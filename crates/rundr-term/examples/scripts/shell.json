@@ -1,0 +1,6 @@
+{"events": [
+  {"t": 0.6, "type": "tap", "x": 100, "y": 100},
+  {"t": 0.8, "type": "type", "text": "printf '\\033[1;32mhello\\033[0m \\344\\270\\255\\n'; ls -1 | head -5; echo $COLUMNS x $LINES", "every": 0.02},
+  {"t": 2.6, "type": "key", "name": "Enter"},
+  {"t": 4.5, "type": "mark", "name": "end"}
+]}

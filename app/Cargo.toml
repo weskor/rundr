@@ -1,0 +1,25 @@
+[package]
+name = "rundr"
+version = "0.0.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "rundr"
+path = "src/main.rs"
+
+[dependencies]
+rundr-core.workspace = true
+rundr-term.workspace = true
+rune.workspace = true
+rune-kit.workspace = true
+rune-theme-opencode = { git = "https://github.com/anomalyco/rune", rev = "6945e51b5a5cad93aa108152fa60b8f51546ea93" }
+rune-notify = { git = "https://github.com/anomalyco/rune", rev = "6945e51b5a5cad93aa108152fa60b8f51546ea93" }
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+pollster = "1"
+libc = "0.2"
+base64 = "0.22"

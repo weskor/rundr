@@ -1,0 +1,420 @@
+//! The terminals on screen: per visible pane a core attachment (`Core::attach` at the pane's
+//! size), its bytes fed into a `rundr_term::Terminal`, what the terminal sends back going to
+//! `Core::input`, credits, resizes, focus, and what happens when the stream ends or the core
+//! goes away. A hidden terminal is detached; the core repaints it when shown again.
+
+use crate::state::Rundr;
+use rundr_core::hc::{Attached, Stream};
+use rundr_term::Terminal;
+use rune::{Cx, El, KeyEvent, Tx};
+use serde_json::{Value, json};
+
+/// The slot of a terminal shown in a pane in place of its own (`<pane>#swap`).
+pub const SWAP: &str = "#swap";
+
+/// The slot of a peeked terminal.
+pub fn peek_key(address: &str) -> String {
+    format!("peek:{address}")
+}
+
+pub struct TermSlot {
+    /// The pane id, `<pane>#swap`, or `peek:<address>`.
+    pub key: String,
+    pub address: String,
+    pub term: Terminal,
+    pub channel: Option<u32>,
+    /// Which attach this is: answers for an older one are dropped.
+    pub token: u64,
+    pub attaching: bool,
+    /// How the stream ended (`exited`, `killed`, ...), or why it can't attach.
+    pub ended: Option<String>,
+    /// The core connection dropped; waiting to reattach.
+    pub lost: bool,
+    /// The terminal's own title, as shown.
+    pub title: String,
+}
+
+fn display_facts(config: &rundr_term::config::Config) -> Value {
+    let hex = |c: rundr_term::config::Rgb| format!("#{:02x}{:02x}{:02x}", c.0, c.1, c.2);
+    json!({"fg": hex(config.theme.fg), "bg": hex(config.theme.bg), "cursor": hex(config.theme.cursor)})
+}
+
+impl Rundr {
+    /// What should be attached: each pane of the shown tab (what's swapped into it, if
+    /// anything), and a peeked terminal.
+    pub fn wanted_terms(&self) -> Vec<(String, String)> {
+        let mut out = Vec::new();
+        if let Some(tab) = self.model.active_tab() {
+            for n in tab.shown().visible_blocks() {
+                let Some(own) = n.terminal() else { continue };
+                match self.swapped.get(&n.id) {
+                    Some(a) => out.push((format!("{}{SWAP}", n.id), a.clone())),
+                    None => out.push((n.id.clone(), own.to_owned())),
+                }
+            }
+        }
+        if let Some(a) = self.is_peeking() {
+            out.push((peek_key(a), a.to_owned()));
+        }
+        out
+    }
+
+    /// The slot a pane shows: its swapped-in one, else its own.
+    pub fn pane_key(&self, pane: &str) -> String {
+        if self.swapped.contains_key(pane) { format!("{pane}{SWAP}") } else { pane.to_owned() }
+    }
+
+    /// Creates what's visible, drops what isn't.
+    pub fn sync_terms(&mut self) {
+        if self.core.is_none() {
+            return;
+        }
+        let wanted = self.wanted_terms();
+        for (key, address) in &wanted {
+            if self.terms.get(key).is_some_and(|t| &t.address == address) {
+                continue;
+            }
+            self.detach_slot(key);
+            let term = Terminal::new(crate::theme::terminal_config(&self.settings, self.dark()));
+            self.token += 1;
+            self.terms.insert(
+                key.clone(),
+                TermSlot { key: key.clone(), address: address.clone(), term, channel: None, token: self.token, attaching: false, ended: None, lost: false, title: address.clone() },
+            );
+            self.tell_term(key);
+            self.attach(key);
+        }
+        let gone: Vec<String> = self.terms.keys().filter(|k| !wanted.iter().any(|(w, _)| w == *k)).cloned().collect();
+        for key in gone {
+            self.detach_slot(&key);
+        }
+    }
+
+    /// What a terminal takes from the core's facts: its folder (for links to files), the
+    /// words that name other terminals, where right-clicks go.
+    pub fn tell_term(&self, key: &str) {
+        let Some(slot) = self.terms.get(key) else { return };
+        let machine = slot.address.split_once('/').map(|(m, _)| m.to_owned());
+        let live = self.live_addresses.clone();
+        slot.term.set_cwd(self.cwds.get(&slot.address).map(std::path::PathBuf::from));
+        slot.term.set_address_resolver(Some(move |word: &str| {
+            // `t7` is on the machine of the terminal showing it; `vps/t7` names one elsewhere.
+            let address = if word.contains('/') { word.to_owned() } else { rundr_core::mirror::qualify(word, machine.as_deref()) };
+            live.borrow().contains(&address).then_some(address)
+        }));
+        let to_program = self.live.get(&slot.address).and_then(|r| r.pointer("/labels/herdr.right-click")).and_then(Value::as_str) == Some("program");
+        slot.term.set_right_click_to_program(to_program);
+    }
+
+    fn detach_slot(&mut self, key: &str) {
+        if let Some(slot) = self.terms.remove(key)
+            && let (Some(ch), Some(core)) = (slot.channel, self.core.clone())
+        {
+            core.detach(ch);
+        }
+    }
+
+    /// Attaches off the UI thread: a terminal on a machine still dialing can take seconds,
+    /// and the window must keep drawing meanwhile.
+    pub fn attach(&mut self, key: &str) {
+        let Some(core) = self.core.clone() else { return };
+        self.token += 1;
+        let token = self.token;
+        let Some(slot) = self.terms.get_mut(key) else { return };
+        slot.token = token;
+        slot.attaching = true;
+        let (cols, rows) = slot.term.size();
+        let (address, key) = (slot.address.clone(), key.to_owned());
+        let hint = self.live.get(&address).map(|r| (r["cols"].as_u64().unwrap_or(0) as u16, r["rows"].as_u64().unwrap_or(0) as u16));
+        // The terminal's size: attaching a hidden one doesn't resize its program. The core's
+        // record says what it is until the pane's layout does.
+        let (cols, rows) = match hint {
+            Some((c, r)) if cols == 0 || rows == 0 => (c.max(2), r.max(1)),
+            _ => (cols.max(2), rows.max(1)),
+        };
+        let facts = display_facts(&crate::theme::terminal_config(&self.settings, self.dark()));
+        self.host.spawn("rundr-attach", move |host| {
+            let attached = core.attach(&address, cols, rows, facts);
+            host.post(move |s, tx| s.attached(&key, token, (cols, rows), attached, tx));
+        });
+    }
+
+    fn attached(&mut self, key: &str, token: u64, size: (u16, u16), attached: anyhow::Result<Attached>, tx: &mut Tx) {
+        let Some(core) = self.core.clone() else { return };
+        let Some(slot) = self.terms.get_mut(key).filter(|s| s.token == token) else {
+            // The pane went away while the attach was in flight.
+            if let Ok(a) = attached {
+                core.detach(a.channel);
+            }
+            return;
+        };
+        slot.attaching = false;
+        match attached {
+            Ok(a) => {
+                slot.lost = false;
+                slot.channel = Some(a.channel);
+                // The pane may have been laid out while the attach was in flight.
+                let now = slot.term.size();
+                if now != size && now.0 > 0 && now.1 > 0 {
+                    core.resize(a.channel, now.0, now.1);
+                }
+                if let Some(t) = a.terminal.get("title").and_then(Value::as_str).filter(|t| !t.is_empty()) {
+                    slot.title = crate::titles::shown_title(t).to_owned();
+                }
+                let (host, stream_key) = (self.host.clone(), key.to_owned());
+                let rx = a.stream;
+                std::thread::Builder::new()
+                    .name("rundr-stream".into())
+                    .spawn(move || {
+                        while let Ok(first) = rx.recv_blocking() {
+                            let mut batch = vec![first];
+                            while let Ok(more) = rx.try_recv() {
+                                batch.push(more);
+                            }
+                            let key = stream_key.clone();
+                            host.post(move |s, tx| s.stream_batch(&key, token, batch, tx));
+                        }
+                    })
+                    .ok();
+                if self.focused_key.as_deref() == Some(key) {
+                    core.focus(a.channel, self.window_active);
+                }
+            }
+            // Gone for good (removed, finished, unknown) versus a connection problem.
+            Err(e) if rundr_core::hc::error_kind(&e) == Some("unavailable") || format!("{e:#}").contains("lost the core") || format!("{e:#}").contains("no reply") => {
+                slot.lost = true;
+            }
+            // It ended between being listed and being attached: its pane goes, like one whose
+            // program exits while shown.
+            Err(e) if rundr_core::hc::error_kind(&e) == Some("finished") => {
+                slot.ended = Some("finished".into());
+                self.terminal_ended(key, tx);
+            }
+            Err(e) => {
+                slot.ended = Some(format!("{e:#}"));
+            }
+        }
+    }
+
+    /// Feeds relayed bytes in: output, then the stream's end.
+    fn stream_batch(&mut self, key: &str, token: u64, batch: Vec<Stream>, tx: &mut Tx) {
+        let Some(core) = self.core.clone() else { return };
+        let Some(slot) = self.terms.get_mut(key).filter(|s| s.token == token) else { return };
+        let mut ended = false;
+        for item in batch {
+            match item {
+                Stream::Data(bytes) => {
+                    slot.term.write(&bytes);
+                    if let Some(ch) = slot.channel {
+                        core.credit(ch, bytes.len());
+                        // What the core leaves to viewers (e.g. kitty graphics replies).
+                        core.input(ch, &slot.term.take_outgoing());
+                    }
+                    if let [Some(text), _] = slot.term.take_clipboard() {
+                        tx.copy(text);
+                    }
+                }
+                Stream::Closed(why) => {
+                    slot.channel = None;
+                    slot.ended = Some(why.get("reason").and_then(Value::as_str).unwrap_or("ended").to_owned());
+                    ended = true;
+                }
+                Stream::Lost => {
+                    slot.channel = None;
+                    slot.lost = true;
+                    return;
+                }
+            }
+        }
+        if let Some(title) = slot.term.take_title() {
+            let title = if title.is_empty() { slot.address.clone() } else { title };
+            slot.title = crate::titles::shown_title(&title).to_owned();
+        }
+        if ended {
+            self.terminal_ended(key, tx);
+        }
+    }
+
+    /// Attaches to the same terminal on a (new) core connection.
+    pub fn reattach(&mut self, key: &str) {
+        let config = crate::theme::terminal_config(&self.settings, self.dark());
+        let Some(slot) = self.terms.get_mut(key) else { return };
+        if matches!(slot.ended.as_deref(), Some("exited" | "killed" | "finished")) {
+            return;
+        }
+        slot.ended = None;
+        slot.lost = false;
+        slot.channel = None;
+        // The core repaints the whole screen (and history) on attach.
+        slot.term = Terminal::new(config);
+        self.attach(key);
+    }
+
+    /// A kept terminal can restart without its core connection changing.
+    pub fn reattach_if_needed(&mut self, key: &str) {
+        if self.terms.get(key).is_some_and(|t| (t.lost || t.ended.is_some()) && !t.attaching) {
+            self.reattach(key);
+        }
+    }
+
+    /// A stream ended: a program that exited or was killed takes its pane with it. A stream
+    /// that just broke (the core died) says neither, and the next listing decides.
+    fn terminal_ended(&mut self, key: &str, tx: &mut Tx) {
+        let Some(slot) = self.terms.get(key) else { return };
+        let (address, ended) = (slot.address.clone(), slot.ended.clone());
+        if key.starts_with("peek:") {
+            self.overlays.retain(|o| !matches!(o, crate::state::Overlay::Peek { address: a } if *a == address));
+            self.sync(tx);
+            return;
+        }
+        if let Some(pane) = key.strip_suffix(SWAP) {
+            self.swapped.remove(pane);
+            return self.sync(tx);
+        }
+        self.notify_launch_failure(&address);
+        let closed = ended.as_deref().is_some_and(|w| matches!(w, "exited" | "killed" | "finished"));
+        if closed && self.model.address_of(key).as_deref() == Some(address.as_str()) {
+            self.model.remove_pane(key);
+            self.sync(tx);
+            self.flush_documents(false);
+        }
+    }
+
+    // ---- what the terminal sends and how it sits --------------------------------
+
+    pub fn terminal_input(&self, key: &str, bytes: &[u8]) {
+        if let (Some(core), Some(ch)) = (self.core.as_ref(), self.terms.get(key).and_then(|t| t.channel)) {
+            core.input(ch, bytes);
+        }
+    }
+
+    pub fn terminal_resized(&mut self, key: &str, cols: u16, rows: u16) {
+        if let (Some(core), Some(ch)) = (self.core.as_ref(), self.terms.get(key).and_then(|t| t.channel)) {
+            core.resize(ch, cols, rows);
+        }
+    }
+
+    /// Tells the core which terminal has the keyboard (it keeps its own attention rules).
+    pub fn terminal_focused(&self, key: &str, focused: bool) {
+        if let (Some(core), Some(ch)) = (self.core.as_ref(), self.terms.get(key).and_then(|t| t.channel)) {
+            core.focus(ch, focused && self.window_active);
+        }
+    }
+
+    pub fn focused_slot(&self) -> Option<&TermSlot> {
+        let key = self.focused_key.as_deref()?;
+        self.terms.get(key)
+    }
+
+    pub fn copy_selection(&mut self, tx: &mut Tx) {
+        if let Some(text) = self.focused_slot().and_then(|s| s.term.selection_text()).filter(|t| !t.is_empty()) {
+            tx.copy(text);
+        }
+    }
+
+    /// Where the keyboard goes: the peeked terminal, else the focused pane's.
+    pub fn keyboard_key(&self) -> Option<String> {
+        if let Some(a) = self.is_peeking() {
+            return Some(peek_key(a));
+        }
+        let pane = self.model.focused_pane()?;
+        self.model.tab_of(&pane)?;
+        Some(self.pane_key(&pane))
+    }
+
+    /// Keeps the rune keyboard focus on the terminal that should have it.
+    pub fn follow_focus(&mut self, tx: &mut Tx) {
+        let want = self.keyboard_key();
+        if want == self.focused_key {
+            return;
+        }
+        if let Some(old) = self.focused_key.take() {
+            self.terminal_focused(&old, false);
+            if let Some(slot) = self.terms.get(&old) {
+                slot.term.set_focused(false);
+            }
+        }
+        self.focused_key = want.clone();
+        if let Some(key) = want {
+            self.terminal_focused(&key, true);
+            if let Some(slot) = self.terms.get(&key) {
+                slot.term.set_focused(true);
+            }
+            self.focus_element(tx);
+        }
+    }
+
+    /// Asks rune to put the keyboard on the focused terminal's element, once this change is on
+    /// screen (`Tx::focus`): a pane made just now has its element in the very next frame.
+    pub fn focus_element(&mut self, tx: &mut Tx) {
+        let Some(key) = self.focused_key.clone() else { return };
+        let Some(slot) = self.terms.get(&key) else { return };
+        tx.focus(slot.term.key(), false);
+    }
+
+    /// Pushes new settings (font, colours, padding) into every terminal.
+    pub fn restyle_terminals(&mut self) {
+        let config = crate::theme::terminal_config(&self.settings, self.dark());
+        for slot in self.terms.values() {
+            slot.term.set_config(config.clone());
+        }
+    }
+
+    // ---- keys -----------------------------------------------------------------
+
+    /// A key the app might own: reserved reset, the keymap's `global` and `terminal` sections.
+    /// True when taken.
+    pub fn handle_key(&mut self, ev: &KeyEvent, tx: &mut Tx, in_terminal: bool) -> bool {
+        use crate::keys::Action;
+        if let Ok(chord) = crate::keys::chord_of(crate::keys::ESCAPE_HATCH)
+            && chord.matches_tx(ev, tx)
+        {
+            self.run("app.reset", Value::Null, tx);
+            return true;
+        }
+        let Some(binding) = self.keymap.find(ev, tx, in_terminal).cloned() else { return false };
+        match binding.action {
+            // The key itself goes to the program unless there's an image to send instead.
+            Action::Command(name, _) if name == "terminal.paste_image" => {
+                let pressed = in_terminal.then(|| crate::paste::Pressed { event: ev.clone(), physical: tx.physical_key(), base: tx.key_base() });
+                self.paste_image(pressed, tx)
+            }
+            Action::Command(name, args) => {
+                self.run(&name, args, tx);
+                true
+            }
+            Action::Send(text) => {
+                if let Some(key) = self.keyboard_key() {
+                    self.terminal_input(&key, text.as_bytes());
+                }
+                true
+            }
+            Action::Terminal => false,
+        }
+    }
+
+    // ---- the element ----------------------------------------------------------
+
+    /// The terminal drawn for slot `key`, wired to this state.
+    pub fn terminal_element(&self, key: &str, cx: &Cx<Rundr>, pane: Option<&str>) -> Option<El> {
+        use rundr_term::Hooks;
+        let slot = self.terms.get(key)?;
+        let (k_input, k_resize, k_focus, k_drop) = (key.to_owned(), key.to_owned(), key.to_owned(), key.to_owned());
+        let pane = pane.map(str::to_owned);
+        let hooks = Hooks::<Rundr>::new()
+            .on_input(move |s: &mut Rundr, bytes: &[u8]| s.terminal_input(&k_input, bytes))
+            .on_resize(move |s: &mut Rundr, cols, rows| s.terminal_resized(&k_resize, cols, rows))
+            .on_press(move |s: &mut Rundr, tx: &mut Tx| {
+                if let Some(p) = &pane {
+                    s.run("pane.focus", json!({ "pane": p }), tx);
+                }
+            })
+            .on_focus(move |s: &mut Rundr, focused| s.terminal_focused(&k_focus, focused))
+            .on_context_menu(|s: &mut Rundr, at: [f32; 2], tx: &mut Tx| s.terminal_menu(at, tx))
+            .on_link(|s: &mut Rundr, link| s.open_link(link))
+            .intercept(|s: &mut Rundr, ev: &KeyEvent, tx: &mut Tx| s.handle_key(ev, tx, true));
+        // The grid is laid out in the zoomed window's points: its pixels are display pixels times zoom.
+        let view = rundr_term::terminal_view(&slot.term, cx.env().scale * self.settings.zoom, hooks);
+        Some(view.on_drop_files(move |s: &mut Rundr, files, _tx| s.dropped(&k_drop, files)))
+    }
+}

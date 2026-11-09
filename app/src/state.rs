@@ -1,0 +1,363 @@
+//! The window's state: the shared model (spaces, tabs, panes), what the core says about
+//! terminals, and what's on screen. Threads reach it through `Host::post`; everything
+//! else runs on the UI thread. The behaviour is split by concern: `core_sync` (connection,
+//! documents, terminal listing), `dispatch` (commands), `terms` (attached terminals).
+
+use crate::agents::Tracker;
+use crate::icons::Icons;
+use crate::keys::Keymap;
+use crate::settings::{self, Settings};
+use crate::terms::TermSlot;
+use rundr_core::hc::Core;
+use rundr_core::mirror::View;
+use rundr_core::mirror_sync::Slot;
+use rundr_core::model::Model;
+use rune::{AppHandle, Tx};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::cell::{Cell, RefCell};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::Arc;
+use std::time::Instant;
+
+/// Where the core connection is.
+pub enum Phase {
+    Connecting,
+    Failed(Failure),
+    Running,
+}
+
+/// Why rundr can't use the core, in words a person can act on.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Failure {
+    pub title: String,
+    pub detail: String,
+    pub hint: String,
+}
+
+/// Posts work to the UI thread from any other.
+#[derive(Clone)]
+pub struct Host {
+    pub handle: AppHandle<Rundr>,
+}
+
+impl Host {
+    pub fn post(&self, f: impl FnOnce(&mut Rundr, &mut Tx) + Send + 'static) {
+        self.handle.update(f);
+    }
+
+    /// Runs `work` on a thread of its own (a core call can wait for seconds).
+    pub fn spawn(&self, name: &str, work: impl FnOnce(Host) + Send + 'static) {
+        let host = self.clone();
+        let _ = std::thread::Builder::new().name(name.to_owned()).spawn(move || work(host));
+    }
+}
+
+/// A terminal pane being dragged to a new place, and where it would land.
+pub struct PaneDrag {
+    pub pane: String,
+    /// The pointer has moved far enough for this to be a drag, not a click.
+    pub moving: bool,
+    pub target: Option<(String, Option<rundr_core::layout::Edge>)>,
+}
+
+/// A divider being dragged: the container and which gap.
+pub struct DividerDrag {
+    pub container: String,
+    pub index: usize,
+}
+
+/// An overlay over the window. The last one is on top and holds the keyboard.
+pub enum Overlay {
+    Palette,
+    Help,
+    Machines,
+    Confirm { title: String, detail: String, command: String, args: Value },
+    /// Asks for a name (space.rename, tab.rename), then runs the command with it.
+    Prompt { title: String, hint: String, command: String, args: Value },
+    /// A running terminal without a pane, over the tab.
+    Peek { address: String },
+}
+
+pub struct Toast {
+    pub id: u64,
+    pub title: String,
+    pub body: String,
+    pub error: bool,
+    /// An agent to show when the toast is clicked.
+    pub agent: Option<String>,
+    pub until: Instant,
+}
+
+/// What's saved of the window itself, apart from the layout the core keeps: `ui.json`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Ui {
+    pub sidebar_width: f32,
+    /// The width the sidebar opens to from its rail.
+    pub wide_width: f32,
+    /// Machine blocks and agent groups folded in the sidebar.
+    pub folded: Vec<String>,
+}
+
+impl Default for Ui {
+    fn default() -> Self {
+        Ui { sidebar_width: 268.0, wide_width: 268.0, folded: Vec::new() }
+    }
+}
+
+/// The sidebar is a rail below this width (herdr-app: a rail is anything narrower than 160).
+pub const RAIL_BELOW: f32 = 160.0;
+pub const RAIL_WIDTH: f32 = 52.0;
+pub const SIDEBAR_MIN: f32 = 44.0;
+pub const SIDEBAR_MAX: f32 = 520.0;
+
+pub struct Rundr {
+    pub host: Host,
+    pub phase: Phase,
+    pub core: Option<Arc<Core>>,
+    /// Bumped on each (re)connection: work for an older one is dropped.
+    pub generation: u64,
+    pub model: Model,
+    /// One layout document per machine ("" is this one).
+    pub documents: BTreeMap<String, Slot>,
+    pub documents_watching: bool,
+    pub initial_view: Option<View>,
+    pub written_view: String,
+    /// The core's records of live terminals, by address (`terminal.list` shapes), with
+    /// `status` as the word, `report` as core's full status and `program` resolved.
+    pub live: HashMap<String, Value>,
+    /// The addresses in `live`, for the words terminals turn into links (shared with their resolvers).
+    pub live_addresses: std::rc::Rc<RefCell<HashSet<String>>>,
+    /// The machines core lists (`machine.list`), for the sidebar and the machines overlay.
+    pub machines: Vec<Value>,
+    pub cwds: HashMap<String, String>,
+    pub folders_checked: HashMap<String, crate::core_sync::FolderCheck>,
+    pub listed_once: bool,
+    pub born: RefCell<HashMap<String, Instant>>,
+    pub changing_terminals: HashSet<String>,
+    pub checking_closed: bool,
+    pub quitting: bool,
+    pub window_active: bool,
+    pub system_dark: bool,
+    /// The layout rect `[x, y, w, h]` of each node of the shown tab, from the last layout.
+    pub rects: HashMap<String, [f32; 4]>,
+
+    pub settings: Settings,
+    /// The program icons rasterised so far, and device pixels per layout point (display scale
+    /// times zoom) as the last frame drew at, which they are rasterised for.
+    pub icons: Icons,
+    pub pixel_scale: Cell<f32>,
+    pub settings_error: Option<String>,
+    pub settings_stamp: Option<std::time::SystemTime>,
+    pub keymap: Keymap,
+    pub keys_problems: Vec<String>,
+    pub keys_stamp: Option<std::time::SystemTime>,
+    pub ui: Ui,
+    pub ui_written: String,
+    pub tracker: Tracker,
+    pub tracker_written: String,
+    pub folded_subs: HashSet<String>,
+
+    pub terms: HashMap<String, TermSlot>,
+    /// The terminal shown in a pane in place of its own (`terminal.show`), by pane.
+    pub swapped: HashMap<String, String>,
+    pub overlays: Vec<Overlay>,
+    pub palette: crate::views::palette::PaletteState,
+    pub prompt: rune::TextEdit,
+    pub toasts: Vec<Toast>,
+    pub next_toast: u64,
+    pub pane_drag: Option<PaneDrag>,
+    pub divider_drag: Option<DividerDrag>,
+    pub tabs: rune_kit::shell::TabDragState,
+    pub reorder: rune_kit::shell::Reorder,
+    pub sidebar_drag_from: Option<f32>,
+    /// The `where` label last written to the core for each terminal.
+    pub written_where: HashMap<String, String>,
+    /// What the command just run made, or why not (`run_as` reads it).
+    pub reply: Option<Value>,
+    pub settings_win: Option<crate::settings_window::Link>,
+    /// Counts attaches: an answer for an older one is dropped.
+    pub token: u64,
+    /// The slot that has the keyboard.
+    pub focused_key: Option<String>,
+    pub next_poll: Instant,
+    pub aged: Instant,
+}
+
+impl Rundr {
+    pub fn new(host: Host) -> Rundr {
+        let settings_path = settings::file("settings.json");
+        let (settings, settings_error) = match Settings::load(&settings_path) {
+            Ok(s) => (s, None),
+            Err(e) => (Settings::default(), Some(e)),
+        };
+        let (keymap, keys_problems) = crate::keys::load();
+        let read = |name: &str| std::fs::read_to_string(settings::file(name)).ok();
+        let ui: Ui = read("ui.json").and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+        let tracker: Tracker = read("agents.json").and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+        let initial_view = read("view.json").and_then(|s| serde_json::from_str(&s).ok());
+        let wake = host.handle.clone();
+        Rundr {
+            icons: Icons::new(move || wake.update(|_, _| {})),
+            pixel_scale: Cell::new(1.0),
+            host,
+            phase: Phase::Connecting,
+            core: None,
+            generation: 0,
+            model: Model::default(),
+            documents: {
+                let mut local = Slot::default();
+                local.connection(true, None, None);
+                [(String::new(), local)].into()
+            },
+            documents_watching: false,
+            initial_view,
+            written_view: String::new(),
+            live: HashMap::new(),
+            live_addresses: Default::default(),
+            machines: Vec::new(),
+            cwds: HashMap::new(),
+            folders_checked: HashMap::new(),
+            listed_once: false,
+            born: RefCell::new(HashMap::new()),
+            changing_terminals: HashSet::new(),
+            checking_closed: false,
+            quitting: false,
+            window_active: true,
+            system_dark: true,
+            rects: HashMap::new(),
+            settings_stamp: settings::mtime(&settings_path),
+            settings,
+            settings_error,
+            keys_stamp: settings::mtime(&settings::file("keys.json")),
+            keymap,
+            keys_problems,
+            ui,
+            ui_written: String::new(),
+            tracker,
+            tracker_written: String::new(),
+            folded_subs: HashSet::new(),
+            terms: HashMap::new(),
+            swapped: HashMap::new(),
+            overlays: Vec::new(),
+            palette: Default::default(),
+            prompt: rune::TextEdit::new(""),
+            toasts: Vec::new(),
+            next_toast: 0,
+            pane_drag: None,
+            divider_drag: None,
+            tabs: Default::default(),
+            reorder: rune_kit::shell::Reorder::new().gap(2.0),
+            sidebar_drag_from: None,
+            written_where: HashMap::new(),
+            reply: None,
+            settings_win: None,
+            token: 0,
+            focused_key: None,
+            next_poll: Instant::now(),
+            aged: Instant::now(),
+        }
+    }
+
+    pub fn home(&self) -> String {
+        rundr_core::core_bin::home().to_string_lossy().into_owned()
+    }
+
+    /// The sidebar's drawn width: the rail's when narrow.
+    pub fn sidebar_width(&self) -> f32 {
+        if self.rail() { RAIL_WIDTH } else { self.ui.sidebar_width }
+    }
+
+    pub fn rail(&self) -> bool {
+        self.ui.sidebar_width < RAIL_BELOW
+    }
+
+    pub fn toggle_sidebar(&mut self) {
+        // To the rail, or back to the width it had.
+        self.ui.sidebar_width = if self.rail() { self.ui.wide_width } else { SIDEBAR_MIN };
+        self.save_ui();
+    }
+
+    pub fn set_sidebar_width(&mut self, width: f32) {
+        self.ui.sidebar_width = width.clamp(SIDEBAR_MIN, SIDEBAR_MAX);
+    }
+
+    /// A resize drag ended: a width wider than the rail is the one the rail opens back to.
+    pub fn finish_sidebar_drag(&mut self) {
+        if !self.rail() {
+            self.ui.wide_width = self.ui.sidebar_width;
+        }
+        self.save_ui();
+    }
+
+    pub fn save_ui(&mut self) {
+        let text = serde_json::to_string_pretty(&self.ui).unwrap_or_default() + "\n";
+        if text != self.ui_written && settings::write_atomic(&settings::file("ui.json"), &text) {
+            self.ui_written = text;
+        }
+    }
+
+    pub fn save_tracker(&mut self) {
+        let text = serde_json::to_string_pretty(&self.tracker).unwrap_or_default() + "\n";
+        if text != self.tracker_written && settings::write_atomic(&settings::file("agents.json"), &text) {
+            self.tracker_written = text;
+        }
+    }
+
+    pub fn toggle_folded(&mut self, id: &str) {
+        if let Some(i) = self.ui.folded.iter().position(|f| f == id) {
+            self.ui.folded.remove(i);
+        } else {
+            self.ui.folded.push(id.to_owned());
+        }
+        self.save_ui();
+    }
+
+    pub fn folded(&self, id: &str) -> bool {
+        self.ui.folded.iter().any(|f| f == id)
+    }
+
+    pub fn dark(&self) -> bool {
+        self.settings.theme.dark(self.system_dark)
+    }
+
+    pub fn toast(&mut self, title: impl Into<String>, body: impl Into<String>, error: bool, agent: Option<String>) {
+        self.next_toast += 1;
+        let secs = if error { 12 } else { 8 };
+        self.toasts.push(Toast {
+            id: self.next_toast,
+            title: title.into(),
+            body: body.into(),
+            error,
+            agent,
+            until: Instant::now() + std::time::Duration::from_secs(secs),
+        });
+        if self.toasts.len() > 4 {
+            self.toasts.remove(0);
+        }
+    }
+
+    pub fn close_overlay(&mut self) {
+        self.overlays.pop();
+    }
+
+    /// Opens an overlay once (a second palette press doesn't stack another).
+    pub fn open_overlay(&mut self, overlay: Overlay) {
+        let same = |a: &Overlay, b: &Overlay| std::mem::discriminant(a) == std::mem::discriminant(b);
+        if matches!(overlay, Overlay::Palette | Overlay::Help | Overlay::Machines) {
+            self.overlays.retain(|o| !same(o, &overlay));
+        }
+        if matches!(overlay, Overlay::Peek { .. }) {
+            self.overlays.retain(|o| !matches!(o, Overlay::Peek { .. }));
+        }
+        self.overlays.push(overlay);
+    }
+
+    pub fn is_peeking(&self) -> Option<&str> {
+        self.overlays.iter().rev().find_map(|o| match o {
+            Overlay::Peek { address } => Some(address.as_str()),
+            _ => None,
+        })
+    }
+}

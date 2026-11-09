@@ -1,0 +1,343 @@
+//! The shown tab: its split tree of panes (`layout::Node`). Terminal panes are `rundr_term`
+//! elements; mod panes (a herdr-app feature rundr doesn't run) stay in the layout and show
+//! an inert placeholder naming the mod. Dividers resize, a pane's header drags it to a new
+//! place, zoom shows one pane alone.
+
+use crate::geometry;
+use crate::state::{DividerDrag, PaneDrag, Rundr};
+use rundr_core::layout::{Axis, Content, Kind, Node, Size};
+use rundr_core::model::Tab;
+use rune::{Cursor, Cx, Drag, El, Phase, Tx, col, el, row, text};
+use rune_kit::{Button, ButtonVariant, IconButton, IconButtonVariant, Kit, Spinner};
+use rune_theme_opencode::icons as ic;
+use serde_json::{Value, json};
+
+const GAP: f32 = 6.0;
+const HEADER: f32 = 24.0;
+
+pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>) -> El {
+    let frame = col().key("main").grow(1.0).h_full().min_w(0.0).min_h(0.0).pr(8.0).pb(8.0).fill(k.c.bg_deep);
+    let Some(tab) = s.model.active_tab() else {
+        return frame.child(empty(s, k));
+    };
+    let multi = tab.root.panes().len() > 1;
+    let tree = node(s, cx, k, tab.shown(), tab, multi, layer);
+    if let Some(d) = &s.pane_drag
+        && let Some((target, edge)) = &d.target
+        && let Some(rect) = s.rects.get(target)
+    {
+        let [x, y, w, h] = geometry::drop_preview(*rect, *edge);
+        layer.push(el().key("drop-preview").absolute(x, y).size(w, h).radius(6.0).fill(k.c.border_focus.alpha(0.18)).border(2.0, k.c.border_focus).inert());
+    }
+    frame.child(el().key("tree").w_full().h_full().child(tree))
+}
+
+/// Nothing to show: no spaces yet, or the layout hasn't arrived.
+fn empty(s: &Rundr, k: &Kit) -> El {
+    let c = &k.c;
+    let local = s.documents.get("");
+    let waiting = local.is_none_or(|slot| !slot.available);
+    let (title, detail) = match local {
+        Some(slot) if !slot.available => (
+            "Reading the layout\u{2026}".to_owned(),
+            slot.error.clone().unwrap_or_else(|| "From the core, where spaces and tabs are kept.".into()),
+        ),
+        _ => ("No spaces yet".to_owned(), "A space holds work on one machine, usually in one repo.".to_owned()),
+    };
+    let mut card = col()
+        .key("empty")
+        .w(360.0)
+        .gap(10.0)
+        .items_center()
+        .child(text(title).font(k.ty.body_medium).color(c.text_base))
+        .child(text(detail).font(k.ty.ui).color(c.text_muted).wrap());
+    if waiting {
+        card = card.child(Spinner::new().build(k));
+    } else {
+        let shortcut = s.keymap.label_for("space.new");
+        let mut b = Button::new("New space").variant(ButtonVariant::Contrast).on_press_tx(|s: &mut Rundr, tx: &mut Tx| s.run("space.new", Value::Null, tx));
+        if let Some(sc) = shortcut {
+            b = b.shortcut(sc);
+        }
+        card = card.child(b.build(k).key("empty-new-space"));
+    }
+    col().w_full().h_full().center().child(card)
+}
+
+fn slot_size(slot: El, n: &Node, axis: Axis, total_weight: f32) -> El {
+    let row = axis == Axis::Row;
+    let mut slot = match n.size {
+        Some(Size::Px { px }) => {
+            if row { slot.w(px).h_full() } else { slot.h(px).w_full() }
+        }
+        other => {
+            let w = match other {
+                Some(Size::Weight { weight }) => weight,
+                _ => 1.0,
+            };
+            let slot = slot.grow(w / total_weight);
+            if row { slot.h_full() } else { slot.w_full() }
+        }
+    };
+    if let Some(min) = n.min {
+        slot = if row { slot.min_w(min) } else { slot.min_h(min) };
+    }
+    if let Some(max) = n.max {
+        slot = if row { slot.max_w(max) } else { slot.max_h(max) };
+    }
+    slot
+}
+
+/// Reports where layout puts a node, for neighbours, drops and dividers.
+fn tracked(e: El, id: &str) -> El {
+    let id = id.to_owned();
+    e.on_layout(move |s: &mut Rundr, r: [f32; 4]| {
+        if s.rects.get(&id) != Some(&r) {
+            s.rects.insert(id.clone(), r);
+        }
+    })
+}
+
+fn node(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, n: &Node, tab: &Tab, multi: bool, layer: &mut Vec<El>) -> El {
+    match &n.kind {
+        Kind::Block { content } => pane(s, cx, k, n, content, tab, multi),
+        Kind::Row { children } | Kind::Column { children } => {
+            let axis = n.axis().unwrap();
+            let shown: Vec<&Node> = children.iter().filter(|c| !c.hidden).collect();
+            // Weights are shares of what the fixed-size siblings leave, so they always fill it.
+            let total: f32 = shown
+                .iter()
+                .filter_map(|c| match c.size {
+                    Some(Size::Px { .. }) => None,
+                    Some(Size::Weight { weight }) => Some(weight),
+                    None => Some(1.0),
+                })
+                .sum::<f32>()
+                .max(f32::EPSILON);
+            let mut e = if axis == Axis::Row { row() } else { col() };
+            e = e.key(format!("node-{}", n.id)).w_full().h_full().min_w(0.0).min_h(0.0);
+            for (i, child) in shown.iter().enumerate() {
+                if i > 0 {
+                    e = e.child(divider(s, k, n, axis, i - 1, &shown));
+                }
+                let slot = slot_size(el().key(format!("slot-{}", child.id)).min_w(0.0).min_h(0.0), child, axis, total);
+                e = e.child(tracked(slot, &child.id).child(node(s, cx, k, child, tab, multi, layer)));
+            }
+            tracked(e, &n.id)
+        }
+        Kind::Stack { .. } => match n.active_child() {
+            Some(c) => node(s, cx, k, c, tab, multi, layer),
+            None => el(),
+        },
+    }
+}
+
+/// The gap between two siblings, which resizes them when dragged.
+fn divider(s: &Rundr, k: &Kit, container: &Node, axis: Axis, index: usize, shown: &[&Node]) -> El {
+    let horizontal = axis == Axis::Row;
+    let dragging = s.divider_drag.as_ref().is_some_and(|d| d.container == container.id && d.index == index);
+    let line = el().fill(if dragging { k.c.border_focus } else { k.c.border_weak });
+    let line = if horizontal { line.w(1.0).h_full() } else { line.h(1.0).w_full() };
+    let hit = if horizontal { row().w(GAP).h_full() } else { col().w_full().h(GAP) };
+    let mut hit = hit.key(format!("divider-{}-{index}", container.id)).center().cursor(if horizontal { Cursor::ResizeColumn } else { Cursor::ResizeRow }).child(line);
+    if container.resizable() {
+        let (container_id, a_id, b_id) = (container.id.clone(), shown[index].id.clone(), shown[index + 1].id.clone());
+        hit = hit.on_drag(move |s: &mut Rundr, d: &mut Drag, _tx: &mut Tx| {
+            let along = |r: [f32; 4]| if horizontal { (r[0], r[2]) } else { (r[1], r[3]) };
+            match d.phase {
+                Phase::Down => {
+                    s.divider_drag = Some(DividerDrag { container: container_id.clone(), index });
+                }
+                Phase::Move => {
+                    let (Some(ra), Some(rb)) = (s.rects.get(&a_id).copied(), s.rects.get(&b_id).copied()) else { return };
+                    let p = d.window_point();
+                    let pointer = if horizontal { p[0] } else { p[1] };
+                    let Some(parent) = s.find_node_mut(&container_id) else { return };
+                    let Some(children) = parent.children_mut() else { return };
+                    let (Some(ia), Some(ib)) = (children.iter().position(|c| c.id == a_id), children.iter().position(|c| c.id == b_id)) else { return };
+                    let (sa, sb) = (children[ia].size, children[ib].size);
+                    let (min, max) = (children[ia].min, children[ia].max);
+                    let (na, nb) = geometry::resize_pair(along(ra), along(rb), pointer, sa, sb, min, max);
+                    children[ia].size = na;
+                    children[ib].size = nb;
+                }
+                Phase::Up => {
+                    s.divider_drag = None;
+                    s.flush_documents(false);
+                }
+            }
+        });
+    }
+    hit
+}
+
+fn pane(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, n: &Node, content: &Content, tab: &Tab, multi: bool) -> El {
+    let c = &k.c;
+    let focused = tab.focused_pane().as_deref() == Some(n.id.as_str()) && s.model.active_tab().is_some_and(|t| t.id == tab.id);
+    let body = match content {
+        Content::Terminal { terminal } => terminal_body(s, cx, k, n, terminal),
+        Content::Mod { name, .. } => placeholder(k, &format!("mod: {name}"), "This pane is a herdr-app mod. rundr keeps it in the layout untouched but can't show it."),
+        Content::Context { .. } | Content::Agent { .. } => placeholder(k, "layout block", "This block belongs to a herdr-app window layout; rundr doesn't draw it."),
+    };
+    let dark = k.dark;
+    let bg = crate::theme::terminal_theme(dark, 1.0).bg;
+    let fill = crate::theme::hex(&format!("#{:02x}{:02x}{:02x}", bg.0, bg.1, bg.2)).unwrap_or(k.c.bg_base);
+    let mut frame = col()
+        .key(format!("pane-{}", n.id))
+        .w_full()
+        .h_full()
+        .min_w(0.0)
+        .min_h(0.0)
+        .radius(8.0)
+        .clip_rounded(8.0)
+        .fill(fill)
+        .border(1.0, if focused && multi { c.border_focus } else { c.border_weak });
+    if multi || tab.zoomed.is_some() {
+        frame = frame.child(header(s, k, n, content, tab, focused));
+    }
+    tracked(frame.child(body), &format!("{}#frame", n.id))
+}
+
+fn header(s: &Rundr, k: &Kit, n: &Node, content: &Content, tab: &Tab, focused: bool) -> El {
+    let c = &k.c;
+    let id = n.id.clone();
+    let (title, icon) = match content {
+        Content::Terminal { terminal } => {
+            let rec = s.live.get(terminal);
+            let pname = rec.and_then(|r| r["program"]["name"].as_str()).unwrap_or("terminal").to_owned();
+            // Its own title, else the name core knows it by, else the program.
+            let own = s.terms.get(&s.pane_key(&n.id)).map(|t| t.title.clone()).filter(|t| !t.is_empty() && t != terminal);
+            let named = rec.and_then(|r| r["name"].as_str()).filter(|n| !n.is_empty()).map(str::to_owned);
+            let title = own.or_else(|| rec.and_then(|r| r["title"].as_str().filter(|t| !t.is_empty()).map(str::to_owned))).or(named).unwrap_or_else(|| pname.clone());
+            let prog = rec.map(|r| &r["program"]);
+            (title, prog.and_then(|p| p["icon"].as_str()).map(|i| (i.to_owned(), prog.is_none_or(|p| p["tint"] != false))))
+        }
+        Content::Mod { name, .. } => (format!("mod: {name}"), Some(("program".to_owned(), true))),
+        _ => ("layout block".into(), Some(("program".to_owned(), true))),
+    };
+    let zoomed = tab.zoomed.as_deref() == Some(n.id.as_str());
+    let button = |icon: &'static rune::Icon, label: &'static str, key: String, action: &'static str, id: String| {
+        IconButton::new(icon)
+            .variant(IconButtonVariant::GhostMuted)
+            .label(label)
+            .help(label)
+            .on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.run(action, json!({ "pane": id }), tx))
+            .build(k)
+            .key(key)
+    };
+    let buttons = row()
+        .gap(0.0)
+        .center_y()
+        .child(button(if zoomed { &ic::COLLAPSE } else { &ic::EXPAND }, if zoomed { "Show all panes" } else { "Zoom pane" }, format!("zoom-{id}"), "pane.zoom", id.clone()))
+        .child(button(&ic::XMARK_SMALL, "Close pane", format!("close-{id}"), "pane.close", id.clone()));
+    let drag_id = id.clone();
+    let press_id = id.clone();
+    row()
+        .key(format!("header-{id}"))
+        .w_full()
+        .h(HEADER)
+        .px(8.0)
+        .gap(7.0)
+        .center_y()
+        .fill(if focused { c.layer_02 } else { c.layer_01 })
+        .cursor(if s.pane_drag.as_ref().is_some_and(|d| d.pane == id) { Cursor::Grabbing } else { Cursor::Grab })
+        .child(match icon {
+            Some((icon, tint)) => super::program_icon(s, k, &icon, tint, 13.0, if focused { c.text_base } else { c.text_muted }),
+            None => el().size(13.0, 13.0),
+        })
+        .child(text(title).font(k.ty.small).color(if focused { c.text_base } else { c.text_muted }).truncate().grow(1.0))
+        .child(buttons)
+        .on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.run("pane.focus", json!({ "pane": press_id }), tx))
+        .on_drag(move |s: &mut Rundr, d: &mut Drag, tx: &mut Tx| pane_drag(s, d, tx, &drag_id))
+}
+
+/// Dragging a pane by its header: where it would land, then the move on release.
+fn pane_drag(s: &mut Rundr, d: &mut Drag, tx: &mut Tx, pane: &str) {
+    match d.phase {
+        Phase::Down => s.pane_drag = Some(PaneDrag { pane: pane.to_owned(), target: None, moving: false }),
+        Phase::Move => {
+            let Some(drag) = s.pane_drag.as_ref() else { return };
+            if !drag.moving && d.dx.abs().max(d.dy.abs()) < 4.0 {
+                return;
+            }
+            let at = d.window_point();
+            let tab = s.model.active_tab().filter(|t| t.zoomed.is_none());
+            let target = tab.and_then(|tab| {
+                tab.shown().visible_blocks().into_iter().filter(|n| n.is_pane() && n.id != pane).find_map(|n| {
+                    let zone = geometry::drop_zone(*s.rects.get(&format!("{}#frame", n.id))?, at)?;
+                    Some((n.id.clone(), zone))
+                })
+            });
+            if let Some(drag) = s.pane_drag.as_mut() {
+                drag.moving = true;
+                drag.target = target;
+            }
+        }
+        Phase::Up => {
+            let Some(drag) = s.pane_drag.take() else { return };
+            if d.cancelled() || !drag.moving {
+                return;
+            }
+            if let Some((target, edge)) = drag.target
+                && s.model.move_pane(&drag.pane, &target, edge)
+            {
+                s.sync(tx);
+                s.flush_documents(false);
+            }
+        }
+    }
+}
+
+fn placeholder(k: &Kit, title: &str, detail: &str) -> El {
+    let c = &k.c;
+    col()
+        .key("placeholder")
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .center()
+        .gap(6.0)
+        .padding(16.0)
+        .child(text(title.to_owned()).font(k.ty.ui_medium).color(c.text_muted))
+        .child(text(detail.to_owned()).font(k.ty.small).color(c.text_faint).wrap())
+}
+
+/// A terminal: its element once attached, else what it's waiting for.
+fn terminal_body(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, n: &Node, own: &str) -> El {
+    let key = s.pane_key(&n.id);
+    let slot = s.terms.get(&key);
+    let address = s.swapped.get(&n.id).map(String::as_str).unwrap_or(own);
+    let note = |title: &str, detail: String| placeholder(k, title, &detail);
+    let Some(slot) = slot else {
+        return note("Attaching\u{2026}", address.to_owned());
+    };
+    let view = s.terminal_element(&key, cx, Some(&n.id));
+    let mut body = col().key(format!("body-{}", n.id)).w_full().grow(1.0).min_h(0.0);
+    if let Some(view) = view {
+        body = body.child(view);
+    }
+    if let Some(why) = &slot.ended {
+        body = body.child(banner(k, &format!("{address} ended: {why}")));
+    } else if slot.lost {
+        body = body.child(banner(k, "Lost the core; reconnecting\u{2026}"));
+    }
+    body
+}
+
+fn banner(k: &Kit, message: &str) -> El {
+    row()
+        .key("banner")
+        .absolute(8.0, 8.0)
+        .px(10.0)
+        .py(4.0)
+        .radius(6.0)
+        .fill(k.c.layer_03)
+        .child(text(message.to_owned()).font(k.ty.small).color(k.c.text_base))
+}
+
+impl Rundr {
+    /// Any node of any tab (a container to resize), by id.
+    pub fn find_node_mut(&mut self, id: &str) -> Option<&mut Node> {
+        self.model.spaces.iter_mut().flat_map(|p| p.tabs.iter_mut()).find_map(|c| c.root.find_mut(id))
+    }
+}

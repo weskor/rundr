@@ -1,0 +1,8 @@
+{"events": [
+  {"t": 0.6, "type": "tap", "x": 100, "y": 100},
+  {"t": 0.8, "type": "type", "text": "seq 1 200 > /tmp/rundr-term-vim.txt; vim -u NONE -c 'set mouse=a number' /tmp/rundr-term-vim.txt", "every": 0.01},
+  {"t": 2.0, "type": "key", "name": "Enter"},
+  {"t": 4.0, "type": "wheel", "x": 200, "y": 150, "dx": 0, "dy": -120, "precise": false},
+  {"t": 4.5, "type": "tap", "x": 150, "y": 100},
+  {"t": 6.0, "type": "mark", "name": "end"}
+]}

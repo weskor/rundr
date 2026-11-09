@@ -1,0 +1,1035 @@
+//! `Terminal`: a core terminal's state as the UI sees it. Owns the libghostty-vt screen,
+//! takes the program's bytes in and hands back what to send it (replies, encoded keys, mouse
+//! reports, pastes), and builds the quads the compositor draws. Nothing here needs a window;
+//! rune's input events arrive through plain method calls.
+
+use crate::config::Config;
+use crate::draw::{Atlas, Geometry, ImageDraw, Inst, Painter, RowInsts, Scene, Step, IMAGE};
+use crate::font::FontSet;
+use crate::input;
+use crate::links;
+use crate::vt::{Cell, CursorShape, Select, Spans, Vt};
+use ghostty_sys::*;
+use rune::{GesturePhase, Ime, KeyEvent, Mods, PhysicalKeyCode, WheelEvent};
+use std::cell::{Cell as StdCell, RefCell};
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::rc::{Rc, Weak};
+use unicode_width::UnicodeWidthChar;
+
+/// Effect marks of terminals start here; an app's own effect slots must stay below.
+pub const MARK_BASE: u32 = 0x7e00_0000;
+
+thread_local! {
+    static REGISTRY: RefCell<HashMap<u32, Weak<RefCell<Inner>>>> = RefCell::new(HashMap::new());
+    static NEXT_ID: StdCell<u32> = const { StdCell::new(1) };
+}
+
+/// The terminal drawn in the slot tagged `mark`, if it still exists.
+pub(crate) fn lookup(mark: u32) -> Option<Terminal> {
+    let id = mark.checked_sub(MARK_BASE)?;
+    REGISTRY.with(|r| r.borrow().get(&id)?.upgrade()).map(|inner| Terminal { inner })
+}
+
+/// What a link under the pointer opens.
+#[derive(Clone, Debug, PartialEq)]
+pub enum LinkTarget {
+    /// A URL, or a file that exists.
+    External(links::Target),
+    /// Another terminal, named by an address in the text ([`Terminal::set_address_resolver`]).
+    Terminal(String),
+}
+
+/// A mouse button, as a program tracking the mouse knows them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Button {
+    Left,
+    Middle,
+    Right,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MouseAction {
+    Press,
+    Release,
+    Motion,
+}
+
+/// A point in the view, in layout points from its top-left (what rune's handlers give).
+pub type Point = (f32, f32);
+
+type Resolver = Rc<dyn Fn(&str) -> Option<String>>;
+
+struct Inner {
+    id: u32,
+    vt: Vt,
+    config: Config,
+    set: Rc<FontSet>,
+    scale: f32,
+    geo: Geometry,
+    /// The view's size in points, once laid out.
+    area: Option<(f32, f32)>,
+    outgoing: Vec<u8>,
+    /// The grid size changed since a hook was told.
+    resized: bool,
+    focused: bool,
+    /// Focus changed since a hook was told.
+    focus_changed: bool,
+    buttons_down: usize,
+    selecting: bool,
+    /// The press opened a link: its release isn't the program's.
+    link_click: bool,
+    /// Right-clicks go to the program when it takes the mouse (Shift: the app's menu).
+    right_click_to_program: bool,
+    scrolled: f32,
+    /// The pointer over the view, in grid pixels.
+    hover: Option<(f32, f32)>,
+    link: Option<LinkTarget>,
+    link_spans: Spans,
+    /// Text an input method is still composing, drawn at the cursor.
+    marked: Option<String>,
+    cwd: Option<PathBuf>,
+    resolver: Option<Resolver>,
+    /// Each row's quads by position, kept while the row is the same (`Rc`).
+    painted: Vec<Option<(Rc<Vec<Cell>>, Rc<RowInsts>)>>,
+    painted_with: (Geometry, u64),
+    blink_epoch: f64,
+    blink_reset: bool,
+}
+
+impl Drop for Inner {
+    fn drop(&mut self) {
+        let id = self.id;
+        // `try_with`: the registry is gone when the thread is shutting down.
+        let _ = REGISTRY.try_with(|r| r.borrow_mut().remove(&id));
+    }
+}
+
+/// A terminal's state: a cheap handle, shared by the app's model, the view that shows it and
+/// the compositor that draws it. UI thread only.
+#[derive(Clone)]
+pub struct Terminal {
+    inner: Rc<RefCell<Inner>>,
+}
+
+impl Terminal {
+    /// A new 80x24 terminal; its size follows the view once laid out
+    /// ([`resize_to_px`](Self::resize_to_px)), or [`resize`](Self::resize).
+    pub fn new(config: Config) -> Terminal {
+        let id = NEXT_ID.with(|n| n.replace(n.get() + 1));
+        let set = FontSet::get(&config);
+        let scale = 1.0;
+        let geo = Geometry::new(&set, &config, scale);
+        let mut vt = Vt::with_theme(80, 24, config.theme.clone());
+        vt.option_as_alt = config.option_as_alt;
+        vt.allow_clipboard_write(config.clipboard_write);
+        vt.resize(80, 24, geo.cell_w, geo.cell_h);
+        let inner = Rc::new(RefCell::new(Inner {
+            id,
+            vt,
+            config,
+            set,
+            scale,
+            geo,
+            area: None,
+            outgoing: Vec::new(),
+            resized: false,
+            focused: false,
+            focus_changed: false,
+            buttons_down: 0,
+            selecting: false,
+            link_click: false,
+            right_click_to_program: false,
+            scrolled: 0.0,
+            hover: None,
+            link: None,
+            link_spans: Vec::new(),
+            marked: None,
+            cwd: None,
+            resolver: None,
+            painted: Vec::new(),
+            painted_with: (geo, 0),
+            blink_epoch: 0.0,
+            blink_reset: false,
+        }));
+        REGISTRY.with(|r| r.borrow_mut().insert(id, Rc::downgrade(&inner)));
+        Terminal { inner }
+    }
+
+    /// The tag of this terminal's effect slot.
+    pub fn mark(&self) -> u32 {
+        MARK_BASE + self.inner.borrow().id
+    }
+
+    /// The key of the view [`terminal_view`](crate::terminal_view) builds, for `Tx::focus`.
+    pub fn key(&self) -> String {
+        format!("rundr-term-{}", self.inner.borrow().id)
+    }
+
+    pub fn config(&self) -> Config {
+        self.inner.borrow().config.clone()
+    }
+
+    /// Applies a changed config live: colors at once, fonts by re-laying the grid out.
+    pub fn set_config(&self, config: Config) {
+        let mut i = self.inner.borrow_mut();
+        if i.config.theme != config.theme {
+            i.vt.set_theme(config.theme.clone());
+        }
+        i.vt.option_as_alt = config.option_as_alt;
+        i.vt.allow_clipboard_write(config.clipboard_write);
+        let font = !config.same_font(&i.config) || i.config.padding != config.padding;
+        i.config = config;
+        if font {
+            i.set = FontSet::get(&i.config);
+            i.relayout();
+        }
+    }
+
+    /// Feeds the program's output in. True if what's on screen changed (a title or a parked
+    /// cursor needs no new frame). Replies the terminal owes the program queue in
+    /// [`take_outgoing`](Self::take_outgoing).
+    pub fn write(&self, bytes: &[u8]) -> bool {
+        let mut i = self.inner.borrow_mut();
+        let allow = i.config.clipboard_write;
+        i.vt.allow_clipboard_write(allow);
+        i.vt.write(bytes);
+        i.collect_replies();
+        i.vt.shows_change()
+    }
+
+    /// What to send the program since the last call: replies the terminal owes it (device
+    /// attributes, kitty graphics acks, size reports), keys, mouse reports, pastes and focus
+    /// reports its input produced.
+    pub fn take_outgoing(&self) -> Vec<u8> {
+        std::mem::take(&mut self.inner.borrow_mut().outgoing)
+    }
+
+    /// The program's new title, once per change (empty: it cleared it).
+    pub fn take_title(&self) -> Option<String> {
+        self.inner.borrow_mut().vt.take_title()
+    }
+
+    /// Text the program asked to put on the clipboard (OSC 52): [clipboard, primary
+    /// selection (Linux)].
+    pub fn take_clipboard(&self) -> [Option<String>; 2] {
+        self.inner.borrow_mut().vt.take_clipboard()
+    }
+
+    /// The grid size changed (by layout or [`resize`](Self::resize)) since this was last
+    /// called: `Some((cols, rows))`.
+    pub fn take_resize(&self) -> Option<(u16, u16)> {
+        let mut i = self.inner.borrow_mut();
+        std::mem::take(&mut i.resized).then_some((i.vt.cols, i.vt.rows))
+    }
+
+    /// Focus changed since this was last called: the new state.
+    pub fn take_focus_change(&self) -> Option<bool> {
+        let mut i = self.inner.borrow_mut();
+        std::mem::take(&mut i.focus_changed).then_some(i.focused)
+    }
+
+    pub fn size(&self) -> (u16, u16) {
+        let i = self.inner.borrow();
+        (i.vt.cols, i.vt.rows)
+    }
+
+    /// The cell size in device pixels, at the scale the view was last laid out.
+    pub fn cell_px(&self) -> (u32, u32) {
+        let g = self.inner.borrow().geo;
+        (g.cell_w, g.cell_h)
+    }
+
+    /// Sets the grid size directly (headless; a core that sizes the terminal itself).
+    pub fn resize(&self, cols: u16, rows: u16) {
+        let mut i = self.inner.borrow_mut();
+        i.apply_size(cols.max(2), rows.max(1));
+    }
+
+    /// The view is `width` x `height` device pixels at `scale` device pixels per point: fits
+    /// the grid to it. `Some((cols, rows))` when the size changed.
+    pub fn resize_to_px(&self, width: u32, height: u32, scale: f32) -> Option<(u16, u16)> {
+        let mut i = self.inner.borrow_mut();
+        i.set_scale(scale);
+        i.area = Some((width as f32 / i.scale, height as f32 / i.scale));
+        let before = (i.vt.cols, i.vt.rows);
+        i.relayout();
+        let after = (i.vt.cols, i.vt.rows);
+        (before != after).then_some(after)
+    }
+
+    /// The compositor learned the scale it draws at.
+    pub(crate) fn sync_scale(&self, scale: f32) {
+        let mut i = self.inner.borrow_mut();
+        if (i.scale - scale).abs() > f32::EPSILON {
+            i.set_scale(scale);
+            i.relayout();
+        }
+    }
+
+    /// The compositor knows the slot's size before layout has said it (the first frame).
+    pub(crate) fn fit_if_unsized(&self, width: u32, height: u32) {
+        let mut i = self.inner.borrow_mut();
+        if i.area.is_none() {
+            i.area = Some((width as f32 / i.scale, height as f32 / i.scale));
+            i.relayout();
+        }
+    }
+
+    pub fn scroll_viewport(&self, delta: isize) {
+        self.inner.borrow_mut().vt.scroll_viewport(delta);
+    }
+
+    pub fn scroll_to_bottom(&self) {
+        self.inner.borrow_mut().vt.scroll_to_bottom();
+    }
+
+    pub fn selection_text(&self) -> Option<String> {
+        self.inner.borrow().vt.selection_text()
+    }
+
+    pub fn clear_selection(&self) {
+        self.inner.borrow_mut().vt.clear_selection();
+    }
+
+    /// Wraps pasted text the way the program asked (bracketed paste or not).
+    pub fn paste_bytes(&self, text: &str) -> Vec<u8> {
+        self.inner.borrow().vt.paste_bytes(text)
+    }
+
+    /// Pastes `text`: queued for the program.
+    pub fn paste(&self, text: &str) {
+        let mut i = self.inner.borrow_mut();
+        let bytes = i.vt.paste_bytes(text);
+        i.send(&bytes);
+    }
+
+    /// Types `bytes` as they are (a binding's `send:` text).
+    pub fn send(&self, bytes: &[u8]) {
+        self.inner.borrow_mut().send(bytes);
+    }
+
+    /// The terminal's folder, for links to relative paths.
+    pub fn set_cwd(&self, cwd: Option<PathBuf>) {
+        self.inner.borrow_mut().cwd = cwd;
+    }
+
+    /// Words in the text that name another terminal: maps one to its address.
+    pub fn set_address_resolver(&self, resolver: Option<impl Fn(&str) -> Option<String> + 'static>) {
+        self.inner.borrow_mut().resolver = resolver.map(|r| Rc::new(r) as Resolver);
+    }
+
+    /// Right-clicks go to the program when it tracks the mouse (and Shift isn't held).
+    pub fn set_right_click_to_program(&self, on: bool) {
+        self.inner.borrow_mut().right_click_to_program = on;
+    }
+
+    pub fn right_click_to_program(&self) -> bool {
+        self.inner.borrow().right_click_to_program
+    }
+
+    pub fn is_focused(&self) -> bool {
+        self.inner.borrow().focused
+    }
+
+    /// Tells the terminal it has (or lost) the keyboard: the cursor turns solid or hollow,
+    /// and a program that asked for focus reports gets them.
+    pub fn set_focused(&self, focused: bool) {
+        let mut i = self.inner.borrow_mut();
+        if i.focused == focused {
+            return;
+        }
+        i.focused = focused;
+        i.focus_changed = true;
+        i.blink_reset = true;
+        if i.vt.focus_reporting() {
+            i.send(if focused { b"\x1b[I" } else { b"\x1b[O" });
+        }
+    }
+
+    pub fn mouse_tracking(&self) -> bool {
+        self.inner.borrow().vt.mouse_tracking()
+    }
+
+    /// The program tracks the mouse and Shift isn't held (Shift keeps the mouse for selecting).
+    pub fn takes_mouse(&self, mods: Mods) -> bool {
+        !mods.shift && self.inner.borrow().vt.mouse_tracking()
+    }
+
+    /// A key press: encoded for the program (queued in [`take_outgoing`](Self::take_outgoing)).
+    /// Typing clears a selection and jumps to the bottom, as in herdr. False for a key a
+    /// terminal has no use for.
+    pub fn key_down(&self, ev: &KeyEvent, physical: Option<PhysicalKeyCode>, base: Option<char>) -> bool {
+        let mut i = self.inner.borrow_mut();
+        if !matches!(ev.key, rune::Key::Modifier { .. }) {
+            i.vt.clear_selection();
+        }
+        let Some(bytes) = input::key_bytes(&mut i.vt, ev, physical, base) else { return false };
+        i.send(&bytes);
+        true
+    }
+
+    /// The wheel: scrolls the history, or goes to the program (as wheel buttons while it tracks
+    /// the mouse, as arrow keys on the alternate screen). `at`: the pointer in the view.
+    pub fn wheel(&self, e: &WheelEvent, at: Point) {
+        let mut i = self.inner.borrow_mut();
+        let cell_h_pt = i.geo.cell_h as f32 / i.scale;
+        // A notch is 40 points to rune and three lines to a terminal; a touchpad moves points.
+        let lines = if e.precise { e.dy / cell_h_pt } else { e.dy / 40.0 * 3.0 };
+        let rows = i.vt.rows as f32;
+        let steps = input::scroll_steps(&mut i.scrolled, if e.momentum { GesturePhase::Moved } else { e.phase }, lines, rows);
+        let n = steps.unsigned_abs() as usize;
+        if n == 0 {
+            return;
+        }
+        let up = steps > 0;
+        if i.vt.mouse_tracking() {
+            let (x, y) = i.grid_px(at);
+            let button = if up { GHOSTTY_MOUSE_BUTTON_FOUR } else { GHOSTTY_MOUSE_BUTTON_FIVE };
+            let size = i.mouse_size();
+            let mods = input::ghostty_mods(e.mods);
+            let mut out = Vec::new();
+            for _ in 0..n {
+                out.extend(i.vt.encode_mouse(GHOSTTY_MOUSE_ACTION_PRESS, Some(button), mods, x, y, size, false));
+            }
+            i.send(&out);
+        } else if i.vt.alt_screen() {
+            let key = if up { GHOSTTY_KEY_ARROW_UP } else { GHOSTTY_KEY_ARROW_DOWN };
+            let mut out = Vec::new();
+            for _ in 0..n {
+                out.extend(i.vt.encode_key(key, 0, 0, None, None));
+            }
+            i.send(&out);
+        } else {
+            i.vt.scroll_viewport(if up { -(n as isize) } else { n as isize });
+        }
+    }
+
+    /// A mouse event for a program that tracks the mouse. True if it took it: not tracking,
+    /// or Shift held, leaves the mouse to the app. Presses and releases are counted either way,
+    /// so motion with a button held reports it.
+    pub fn mouse(&self, action: MouseAction, button: Option<Button>, at: Point, mods: Mods) -> bool {
+        let mut i = self.inner.borrow_mut();
+        match action {
+            MouseAction::Press => i.buttons_down += 1,
+            MouseAction::Release => i.buttons_down = i.buttons_down.saturating_sub(1),
+            MouseAction::Motion => {}
+        }
+        if !i.vt.mouse_tracking() || mods.shift {
+            return false;
+        }
+        let b = button.map(|b| match b {
+            Button::Left => GHOSTTY_MOUSE_BUTTON_LEFT,
+            Button::Middle => GHOSTTY_MOUSE_BUTTON_MIDDLE,
+            Button::Right => GHOSTTY_MOUSE_BUTTON_RIGHT,
+        });
+        let action = match action {
+            MouseAction::Press => GHOSTTY_MOUSE_ACTION_PRESS,
+            MouseAction::Release => GHOSTTY_MOUSE_ACTION_RELEASE,
+            MouseAction::Motion => GHOSTTY_MOUSE_ACTION_MOTION,
+        };
+        let (x, y) = i.grid_px(at);
+        let size = i.mouse_size();
+        let any = i.buttons_down > 0;
+        let bytes = i.vt.encode_mouse(action, b, input::ghostty_mods(mods), x, y, size, any);
+        i.send(&bytes);
+        true
+    }
+
+    /// How many mouse buttons are down (presses and releases seen by [`mouse`](Self::mouse)).
+    pub fn buttons_down(&self) -> usize {
+        self.inner.borrow().buttons_down
+    }
+
+    /// One step of a selection with the mouse (when the program doesn't take it).
+    pub fn select(&self, step: Select, at: Point) {
+        let mut i = self.inner.borrow_mut();
+        let (x, y) = i.grid_px(at);
+        let (cw, ch) = (i.geo.cell_w as f32, i.geo.cell_h as f32);
+        let (col, row) = ((x / cw) as u16, (y / ch) as u16);
+        let height = ch * i.vt.rows as f32;
+        i.vt.select(step, col, row, x, y, cw, height);
+        i.selecting = !matches!(step, Select::Release);
+    }
+
+    /// A left-button selection drag is in progress.
+    pub fn selecting(&self) -> bool {
+        self.inner.borrow().selecting
+    }
+
+    /// The link at `at` and where it shows.
+    pub fn link_at(&self, at: Point) -> Option<(LinkTarget, Spans)> {
+        let i = self.inner.borrow();
+        let (x, y) = i.grid_px(at);
+        i.link_at_px(x, y)
+    }
+
+    /// The pointer is at `at` (None: it left), with the link modifier held or not: finds the
+    /// link under it. True if what is underlined changed.
+    pub fn hover(&self, at: Option<Point>, link_modifier: bool) -> bool {
+        let mut i = self.inner.borrow_mut();
+        i.hover = at.map(|p| i.grid_px(p));
+        let found = match (i.hover, link_modifier) {
+            (Some((x, y)), true) => i.link_at_px(x, y),
+            _ => None,
+        };
+        let (link, spans) = found.unzip();
+        let changed = i.link != link || i.link_spans != spans.clone().unwrap_or_default();
+        i.link = link;
+        i.link_spans = spans.unwrap_or_default();
+        changed
+    }
+
+    /// The link modifier was pressed or let go with the pointer still. True if what is
+    /// underlined changed.
+    pub fn refresh_link(&self, link_modifier: bool) -> bool {
+        let mut i = self.inner.borrow_mut();
+        let found = match (i.hover, link_modifier) {
+            (Some((x, y)), true) => i.link_at_px(x, y),
+            _ => None,
+        };
+        let (link, spans) = found.unzip();
+        let changed = i.link != link || i.link_spans != spans.clone().unwrap_or_default();
+        i.link = link;
+        i.link_spans = spans.unwrap_or_default();
+        changed
+    }
+
+    /// The link under the pointer while the link modifier is held ([`hover`](Self::hover)).
+    pub fn hovered_link(&self) -> Option<LinkTarget> {
+        self.inner.borrow().link.clone()
+    }
+
+    /// The pointer is over the view.
+    pub fn is_hovered(&self) -> bool {
+        self.inner.borrow().hover.is_some()
+    }
+
+    pub(crate) fn set_link_click(&self, on: bool) -> bool {
+        std::mem::replace(&mut self.inner.borrow_mut().link_click, on)
+    }
+
+    /// Input method events: text composing at the cursor, and what it finished. True if taken.
+    pub fn ime(&self, ev: &Ime) -> bool {
+        let mut i = self.inner.borrow_mut();
+        match ev {
+            Ime::Preedit(text, _) => i.marked = (!text.is_empty()).then(|| text.clone()),
+            Ime::Commit(text) => {
+                i.marked = None;
+                i.vt.clear_selection();
+                i.send(text.as_bytes());
+            }
+            Ime::Enabled | Ime::Disabled => return false,
+        }
+        true
+    }
+
+    /// The text an input method is composing, if any.
+    pub fn marked_text(&self) -> Option<String> {
+        self.inner.borrow().marked.clone()
+    }
+
+    /// The cursor's cell in the view's own points `[x, y, w, h]`: where an input method puts
+    /// its candidate window.
+    pub fn cursor_rect(&self) -> Option<[f32; 4]> {
+        let mut i = self.inner.borrow_mut();
+        let (col, row) = i.vt.cursor_cell()?;
+        let (pad_x, pad_y) = i.pad_px();
+        let (cw, ch) = (i.geo.cell_w as f32, i.geo.cell_h as f32);
+        let s = i.scale;
+        Some([(pad_x + col as f32 * cw) / s, (pad_y + row as f32 * ch) / s, cw / s, ch / s])
+    }
+
+    /// Kitty image pixels as RGBA, for the compositor.
+    pub(crate) fn image_pixels(&self, image: u32, source: [u32; 4]) -> Option<(u32, u32, Vec<u8>)> {
+        self.inner.borrow().vt.image_rgba(image, source)
+    }
+
+    /// The compositor's frame of this terminal: the quads, and whether it wants another frame
+    /// soon (a blinking cursor).
+    pub(crate) fn scene(&self, atlas: &mut dyn Atlas, slot: (f32, f32), t: f64) -> (Scene, bool) {
+        self.inner.borrow_mut().scene(atlas, slot, t)
+    }
+
+    /// What the terminal shows, as text rows (for tests and tooling).
+    pub fn screen_text(&self) -> Vec<String> {
+        let mut i = self.inner.borrow_mut();
+        let line = |row: &[Cell]| {
+            let mut out = String::new();
+            let mut skip = false;
+            for c in row {
+                // The tail of a wide character has no text of its own.
+                if std::mem::take(&mut skip) {
+                    continue;
+                }
+                skip = c.wide;
+                out.push_str(if c.text.is_empty() { " " } else { &c.text });
+            }
+            out.trim_end().to_owned()
+        };
+        i.vt.frame().rows.iter().map(|r| line(r)).collect()
+    }
+}
+
+impl Inner {
+    fn send(&mut self, bytes: &[u8]) {
+        if bytes.is_empty() {
+            return;
+        }
+        // Typing shows at once, and a blinking cursor starts solid.
+        self.vt.scroll_to_bottom();
+        self.blink_reset = true;
+        self.outgoing.extend_from_slice(bytes);
+    }
+
+    fn collect_replies(&mut self) {
+        let replies = self.vt.take_replies();
+        self.outgoing.extend_from_slice(&replies);
+    }
+
+    fn pad_px(&self) -> (f32, f32) {
+        ((self.config.padding[0] * self.scale).round(), (self.config.padding[1] * self.scale).round())
+    }
+
+    /// A point in the view as pixels from the grid's top-left.
+    fn grid_px(&self, (x, y): Point) -> (f32, f32) {
+        let (pad_x, pad_y) = self.pad_px();
+        ((x * self.scale - pad_x).max(0.0), (y * self.scale - pad_y).max(0.0))
+    }
+
+    /// (columns, rows, cell width, cell height) for mouse reports.
+    fn mouse_size(&self) -> (u32, u32, f32, f32) {
+        (self.vt.cols as u32, self.vt.rows as u32, self.geo.cell_w as f32, self.geo.cell_h as f32)
+    }
+
+    fn set_scale(&mut self, scale: f32) {
+        let scale = if scale > 0.0 { scale } else { 1.0 };
+        if (self.scale - scale).abs() > f32::EPSILON {
+            self.scale = scale;
+        }
+    }
+
+    /// Cell geometry and grid size from the font, scale and view size.
+    fn relayout(&mut self) {
+        self.geo = Geometry::new(&self.set, &self.config, self.scale);
+        let (cols, rows) = match self.area {
+            Some((w, h)) => {
+                let (pad_x, pad_y) = self.pad_px();
+                let (w, h) = ((w * self.scale).round(), (h * self.scale).round());
+                let cols = ((w - 2.0 * pad_x) / self.geo.cell_w as f32).floor().max(2.0) as u16;
+                let rows = ((h - 2.0 * pad_y) / self.geo.cell_h as f32).floor().max(1.0) as u16;
+                (cols, rows)
+            }
+            None => (self.vt.cols, self.vt.rows),
+        };
+        self.apply_size(cols, rows);
+    }
+
+    fn apply_size(&mut self, cols: u16, rows: u16) {
+        let changed = (cols, rows) != (self.vt.cols, self.vt.rows);
+        self.vt.resize(cols, rows, self.geo.cell_w, self.geo.cell_h);
+        if changed {
+            self.resized = true;
+            // A program that asked (mode 2048) waits for this report.
+            self.collect_replies();
+        }
+    }
+
+    fn link_at_px(&self, x: f32, y: f32) -> Option<(LinkTarget, Spans)> {
+        let (cw, ch) = (self.geo.cell_w as f32, self.geo.cell_h as f32);
+        let (col, row) = (x / cw, y / ch);
+        let cwd = self.cwd.as_deref();
+        let mut target = None;
+        let hit = self.vt.link_at(col as u16, row as u16, |text, at| {
+            if let Some(range) = links::find(text, at)
+                && let Some(link) = links::resolve(&text[range.clone()], cwd)
+            {
+                target = Some(LinkTarget::External(link));
+                return Some(range);
+            }
+            let range = links::word(text, at)?;
+            let address = self.resolver.as_ref()?(&text[range.clone()])?;
+            target = Some(LinkTarget::Terminal(address));
+            Some(range)
+        })?;
+        // OSC 8 links bypass text detection.
+        let target = target.or_else(|| links::resolve(&hit.target, cwd).map(LinkTarget::External))?;
+        Some((target, hit.spans))
+    }
+
+    fn scene(&mut self, atlas: &mut dyn Atlas, slot: (f32, f32), t: f64) -> (Scene, bool) {
+        let geo = self.geo;
+        let set = self.set.clone();
+        let (pad_x, pad_y) = self.pad_px();
+        let frame = self.vt.frame();
+        let placements = self.vt.placements();
+        let opacity = (self.config.opacity.clamp(0.0, 1.0) * 255.0).round() as u8;
+        let mut scene = Scene { origin: [pad_x, pad_y], ..Default::default() };
+        let mut painter = Painter { geo: &geo, set: &set, atlas };
+
+        // Each row's quads are built once and used again while the row is the same (`Vt::frame`
+        // keeps a row libghostty didn't change): an agent's spinner line rebuilds one row.
+        let with = (geo, painter.atlas.generation());
+        if self.painted_with != with || frame.all {
+            self.painted.clear();
+        }
+        self.painted_with = with;
+        self.painted.resize(frame.rows.len(), None);
+        let mut rows: Vec<Rc<RowInsts>> = Vec::with_capacity(frame.rows.len());
+        for (y, row) in frame.rows.iter().enumerate() {
+            let hit = self.painted[y].as_ref().filter(|(r, _)| Rc::ptr_eq(r, row)).map(|(_, q)| q.clone());
+            let quads = hit.unwrap_or_else(|| {
+                let quads = Rc::new(painter.row(row, 0, y));
+                self.painted[y] = Some((row.clone(), quads.clone()));
+                quads
+            });
+            rows.push(quads);
+        }
+
+        // The view's own background (padding included), then cells a program colored.
+        scene.insts.push(Inst::solid(-pad_x, -pad_y, slot.0 - pad_x, slot.1 - pad_y, frame.bg, opacity));
+        for quads in &rows {
+            scene.insts.extend_from_slice(&quads.bg);
+        }
+        scene.quads(0);
+        let image_insts = |scene: &mut Scene, below: bool| {
+            for p in placements.iter().filter(|p| (p.z < 0) == below) {
+                let inst = scene.insts.len() as u32;
+                scene.insts.push(Inst {
+                    rect: [p.col as f32 * geo.cell_w as f32, p.row as f32 * geo.cell_h as f32, p.width as f32, p.height as f32],
+                    uv: [0.0, 0.0, 1.0, 1.0],
+                    color: [255; 4],
+                    kind: IMAGE,
+                });
+                scene.images.push(ImageDraw { image: p.image, generation: p.generation, source: p.source, inst });
+                scene.steps.push(Step::Image(scene.images.len() - 1));
+            }
+        };
+        image_insts(&mut scene, true);
+
+        let from = scene.insts.len();
+        for quads in &rows {
+            scene.insts.extend_from_slice(&quads.text);
+        }
+        let ul = geo.underline;
+        for &(y, x0, x1) in &self.link_spans {
+            let Some(row) = frame.rows.get(y as usize) else { continue };
+            let color = row.get(x0 as usize).map_or(frame.bg, |c| c.fg);
+            let (x0, x1) = (x0 as usize, (x1 as usize + 1).min(row.len()));
+            let top = y as f32 * geo.cell_h as f32 + ul.0 as f32;
+            scene.insts.push(Inst::solid(x0 as f32 * geo.cell_w as f32, top, x1 as f32 * geo.cell_w as f32, top + ul.1 as f32, color, 255));
+        }
+        scene.quads(from);
+        image_insts(&mut scene, false);
+
+        // The cursor over the text, and what an input method is composing under it.
+        let from = scene.insts.len();
+        let mut wants_frame = false;
+        if let Some(cur) = frame.cursor {
+            let blink = self.config.cursor_blink && self.focused;
+            if self.blink_reset {
+                self.blink_epoch = t;
+                self.blink_reset = false;
+            }
+            wants_frame = blink;
+            let shown = !blink || (((t - self.blink_epoch) * 2.0) as u64).is_multiple_of(2);
+            if shown {
+                let (x, y) = (cur.x as usize, cur.y as usize);
+                let cell = frame.rows.get(y).and_then(|r| r.get(x));
+                let span = if cell.is_some_and(|c| c.wide) { 2.0 } else { 1.0 };
+                let (px, py) = (x as f32 * geo.cell_w as f32, y as f32 * geo.cell_h as f32);
+                let (w, h) = (geo.cell_w as f32 * span, geo.cell_h as f32);
+                let line = (self.scale * 2.0).round().max(1.0);
+                let hairline = self.scale.round().max(1.0);
+                let color = cur.color;
+                match (self.focused, cur.shape) {
+                    (true, CursorShape::Block) => {
+                        scene.insts.push(Inst::solid(px, py, px + w, py + h, color, 255));
+                        if let Some(cell) = cell {
+                            painter.cell(&Cell { underline: false, strike: false, ..cell.clone() }, frame.bg, x, y, &mut scene.insts);
+                        }
+                    }
+                    (true, CursorShape::Bar) => scene.insts.push(Inst::solid(px, py, px + line, py + h, color, 255)),
+                    (true, CursorShape::Underline) => scene.insts.push(Inst::solid(px, py + h - line, px + w, py + h, color, 255)),
+                    _ => {
+                        for [x0, y0, x1, y1] in [[px, py, px + w, py + hairline], [px, py + h - hairline, px + w, py + h], [px, py, px + hairline, py + h], [px + w - hairline, py, px + w, py + h]] {
+                            scene.insts.push(Inst::solid(x0, y0, x1, y1, color, 255));
+                        }
+                    }
+                }
+            }
+        }
+        if let (Some((cx, cy)), Some(text)) = (frame.cursor_cell, self.marked.as_ref().filter(|t| !t.is_empty())) {
+            let cols = frame.rows.first().map_or(0, |r| r.len());
+            let mut cells: Vec<Cell> = Vec::new();
+            for c in text.chars() {
+                let width = c.width().unwrap_or(1).max(1);
+                if cx as usize + cells.len() + width > cols {
+                    break;
+                }
+                cells.push(Cell { text: c.to_string(), fg: self.config.theme.fg, bg: Some(frame.bg), underline: true, wide: width == 2, ..Default::default() });
+                if width == 2 {
+                    cells.push(Cell { fg: self.config.theme.fg, bg: Some(frame.bg), underline: true, ..Default::default() });
+                }
+            }
+            let quads = painter.row(&cells, cx as usize, cy as usize);
+            scene.insts.extend_from_slice(&quads.bg);
+            scene.insts.extend_from_slice(&quads.text);
+        }
+        scene.quads(from);
+        (scene, wants_frame)
+    }
+}
+
+impl std::fmt::Debug for Terminal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let i = self.inner.borrow();
+        write!(f, "Terminal#{} {}x{}", i.id, i.vt.cols, i.vt.rows)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rune::Key;
+
+    fn bare() -> Terminal {
+        Terminal::new(Config { padding: [0.0, 0.0], ..Config::default() })
+    }
+
+    fn sized(cols: u16, rows: u16) -> Terminal {
+        let t = bare();
+        t.resize(cols, rows);
+        t
+    }
+
+    /// The point in the middle of cell (`col`, `row`).
+    fn cell_at(t: &Terminal, col: u16, row: u16) -> Point {
+        cell_part(t, col, row, 0.5)
+    }
+
+    /// The point `part` (0..1) of the way across cell (`col`, `row`): a selection takes a
+    /// cell once the pointer is past its middle.
+    fn cell_part(t: &Terminal, col: u16, row: u16, part: f32) -> Point {
+        let (cw, ch) = t.cell_px();
+        ((col as f32 + part) * cw as f32, (row as f32 + 0.5) * ch as f32)
+    }
+
+    #[test]
+    fn the_grid_fits_inside_the_padding_at_the_views_scale() {
+        let t = Terminal::new(Config { padding: [10.0, 6.0], ..Config::default() });
+        let size = t.resize_to_px(1000, 600, 2.0).expect("a new size");
+        let (cw, ch) = t.cell_px();
+        assert_eq!(size, (((1000 - 40) / cw) as u16, ((600 - 24) / ch) as u16));
+        assert_eq!(t.size(), size);
+        assert_eq!(t.take_resize(), Some(size));
+        assert_eq!(t.take_resize(), None, "told once");
+        assert_eq!(t.resize_to_px(1000, 600, 2.0), None, "the same view changes nothing");
+        // A view too small for a grid still has one.
+        assert_eq!(t.resize_to_px(5, 5, 2.0), Some((2, 1)));
+    }
+
+    #[test]
+    fn a_resize_reports_its_size_to_a_program_that_asked() {
+        let t = sized(20, 5);
+        t.take_outgoing();
+        t.write(b"\x1b[?2048h");
+        t.resize(30, 6);
+        let report = String::from_utf8(t.take_outgoing()).unwrap();
+        assert!(report.starts_with("\x1b[48;6;30;"), "{report:?}");
+    }
+
+    #[test]
+    fn a_wide_character_that_does_not_fit_the_last_column_wraps_whole() {
+        let t = sized(10, 3);
+        t.write("123456789中x".as_bytes());
+        assert_eq!(t.screen_text(), ["123456789", "中x", ""]);
+        // Exactly fitting at the right edge stays on the row.
+        let t = sized(10, 3);
+        t.write("12345678中x".as_bytes());
+        assert_eq!(t.screen_text(), ["12345678中", "x", ""]);
+    }
+
+    #[test]
+    fn a_selection_across_wrapped_lines_copies_as_one_line() {
+        let t = sized(10, 4);
+        t.write(b"abcdefghijklmnopqrstuvwxyz\r\nnext line");
+        t.select(Select::Press, cell_part(&t, 2, 0, 0.25));
+        t.select(Select::Drag, cell_part(&t, 5, 2, 0.75));
+        t.select(Select::Release, cell_part(&t, 5, 2, 0.75));
+        // Wrapped rows join into one line.
+        assert_eq!(t.selection_text().as_deref(), Some("cdefghijklmnopqrstuvwxyz"));
+        t.clear_selection();
+        assert_eq!(t.selection_text(), None);
+        // Across the hard break it is a newline.
+        t.select(Select::Press, cell_part(&t, 2, 2, 0.25));
+        t.select(Select::Drag, cell_part(&t, 3, 3, 0.75));
+        t.select(Select::Release, cell_part(&t, 3, 3, 0.75));
+        assert_eq!(t.selection_text().as_deref(), Some("wxyz\nnext"));
+    }
+
+    #[test]
+    fn the_wheel_scrolls_history_then_the_program_gets_it_when_it_asks() {
+        let t = sized(20, 5);
+        for n in 0..30 {
+            t.write(format!("line {n}\r\n").as_bytes());
+        }
+        let bottom = t.screen_text();
+        let wheel = |dy: f32| WheelEvent::new(0.0, dy).precise(false);
+        // One notch (40 points) is three lines toward older output.
+        t.wheel(&wheel(40.0), (1.0, 1.0));
+        let up = t.screen_text();
+        assert_ne!(up, bottom);
+        assert_eq!(up[0], "line 23", "{up:?}");
+        t.wheel(&wheel(-40.0), (1.0, 1.0));
+        assert_eq!(t.screen_text(), bottom);
+        assert!(t.take_outgoing().is_empty(), "a shell is sent nothing for the wheel");
+
+        // A program tracking the mouse gets wheel buttons.
+        t.write(b"\x1b[?1000h\x1b[?1006h");
+        t.wheel(&wheel(40.0), cell_at(&t, 3, 2));
+        let sent = String::from_utf8(t.take_outgoing()).unwrap();
+        assert_eq!(sent, "\x1b[<64;4;3M".repeat(3));
+        t.write(b"\x1b[?1000l");
+        // The alternate screen gets arrow keys.
+        t.write(b"\x1b[?1049h");
+        t.wheel(&wheel(-40.0), (1.0, 1.0));
+        assert_eq!(t.take_outgoing(), b"\x1b[B".repeat(3));
+    }
+
+    #[test]
+    fn a_touchpad_scrolls_by_whole_lines_of_its_points() {
+        let t = sized(20, 5);
+        for n in 0..30 {
+            t.write(format!("line {n}\r\n").as_bytes());
+        }
+        let line_pt = t.cell_px().1 as f32 / 1.0;
+        t.wheel(&WheelEvent::new(0.0, line_pt * 0.4).phase(GesturePhase::Began).precise(true), (1.0, 1.0));
+        assert_eq!(t.screen_text()[0], "line 26", "less than a line: nothing yet");
+        t.wheel(&WheelEvent::new(0.0, line_pt * 0.7).precise(true), (1.0, 1.0));
+        assert_eq!(t.screen_text()[0], "line 25", "{:?}", t.screen_text());
+    }
+
+    #[test]
+    fn mouse_reports_follow_the_program_and_shift_keeps_the_mouse() {
+        let t = sized(40, 10);
+        let none = Mods::default();
+        assert!(!t.mouse(MouseAction::Press, Some(Button::Left), cell_at(&t, 0, 0), none), "a shell doesn't track the mouse");
+        t.mouse(MouseAction::Release, Some(Button::Left), cell_at(&t, 0, 0), none);
+        t.write(b"\x1b[?1002h\x1b[?1006h");
+        assert!(t.mouse(MouseAction::Press, Some(Button::Left), cell_at(&t, 4, 2), none));
+        assert!(t.mouse(MouseAction::Motion, Some(Button::Left), cell_at(&t, 5, 2), none));
+        assert!(t.mouse(MouseAction::Release, Some(Button::Left), cell_at(&t, 5, 2), none));
+        assert_eq!(String::from_utf8(t.take_outgoing()).unwrap(), "\x1b[<0;5;3M\x1b[<32;6;3M\x1b[<0;6;3m");
+        let shift = Mods { shift: true, ..none };
+        assert!(!t.mouse(MouseAction::Press, Some(Button::Left), cell_at(&t, 4, 2), shift), "Shift selects instead");
+        t.mouse(MouseAction::Release, Some(Button::Left), cell_at(&t, 4, 2), shift);
+        assert!(t.take_outgoing().is_empty());
+        assert_eq!(t.buttons_down(), 0);
+    }
+
+    #[test]
+    fn focus_is_reported_only_when_the_program_asked() {
+        let t = sized(20, 3);
+        t.set_focused(true);
+        assert!(t.take_outgoing().is_empty());
+        assert_eq!(t.take_focus_change(), Some(true));
+        t.write(b"\x1b[?1004h");
+        t.set_focused(false);
+        t.set_focused(false);
+        t.set_focused(true);
+        assert_eq!(t.take_outgoing(), b"\x1b[O\x1b[I");
+    }
+
+    #[test]
+    fn paste_is_bracketed_when_the_program_asks_and_plain_otherwise() {
+        let t = sized(20, 3);
+        t.paste("a\r\nb\nc");
+        assert_eq!(t.take_outgoing(), b"a\rb\rc");
+        t.write(b"\x1b[?2004h");
+        t.paste("x\ny\x1b[201~z");
+        assert_eq!(t.take_outgoing(), b"\x1b[200~x\nyz\x1b[201~");
+    }
+
+    #[test]
+    fn replies_the_terminal_owes_are_queued_for_the_program() {
+        let t = sized(20, 3);
+        t.write(b"\x1b[c");
+        let reply = String::from_utf8(t.take_outgoing()).unwrap();
+        assert!(reply.starts_with("\x1b[?") && reply.ends_with('c'), "{reply:?}");
+        t.write(b"\x1b[6n");
+        assert_eq!(t.take_outgoing(), b"\x1b[1;1R");
+    }
+
+    #[test]
+    fn typing_clears_the_selection_and_returns_to_the_bottom() {
+        let t = sized(20, 5);
+        for n in 0..30 {
+            t.write(format!("line {n}\r\n").as_bytes());
+        }
+        t.select(Select::Press, cell_at(&t, 0, 1));
+        t.select(Select::Drag, cell_at(&t, 3, 1));
+        t.select(Select::Release, cell_at(&t, 3, 1));
+        assert!(t.selection_text().is_some());
+        t.scroll_viewport(-5);
+        let key = KeyEvent { key: Key::Text("q".into()), mods: Mods::default() };
+        assert!(t.key_down(&key, None, None));
+        assert_eq!(t.take_outgoing(), b"q");
+        assert_eq!(t.selection_text(), None);
+        assert_eq!(t.screen_text().last().map(String::as_str), Some(""), "back at the prompt line");
+        assert_eq!(t.screen_text()[3], "line 29");
+        let none = KeyEvent { key: Key::PrintScreen, mods: Mods::default() };
+        assert!(!t.key_down(&none, None, None), "keys a terminal has no use for are left alone");
+    }
+
+    #[test]
+    fn input_methods_compose_at_the_cursor_and_commit_text() {
+        let t = sized(20, 3);
+        t.write(b"ab");
+        assert!(t.ime(&Ime::Preedit("ni".into(), None)));
+        assert_eq!(t.marked_text().as_deref(), Some("ni"));
+        assert!(t.take_outgoing().is_empty(), "the program sees only what's finished");
+        assert!(t.ime(&Ime::Commit("\u{4f60}".into())));
+        assert_eq!(t.marked_text(), None);
+        assert_eq!(t.take_outgoing(), "\u{4f60}".as_bytes());
+        assert!(!t.ime(&Ime::Enabled));
+    }
+
+    #[test]
+    fn the_cursor_cell_is_where_an_input_method_goes() {
+        let t = sized(20, 5);
+        t.write(b"abc\r\nde");
+        let (cw, ch) = t.cell_px();
+        assert_eq!(t.cursor_rect(), Some([2.0 * cw as f32, ch as f32, cw as f32, ch as f32]));
+    }
+
+    #[test]
+    fn titles_and_clipboard_writes_are_handed_over_once() {
+        let t = sized(20, 3);
+        t.write(b"\x1b]2;build\x07\x1b]52;c;aGk=\x07");
+        assert_eq!(t.take_title().as_deref(), Some("build"));
+        assert_eq!(t.take_title(), None);
+        assert_eq!(t.take_clipboard(), [Some("hi".into()), None]);
+        t.set_config(Config { clipboard_write: false, ..t.config() });
+        t.write(b"\x1b]52;c;aGk=\x07");
+        assert_eq!(t.take_clipboard(), [None, None]);
+    }
+
+    #[test]
+    fn links_under_the_pointer_resolve_urls_files_and_terminals() {
+        let t = sized(40, 3);
+        t.write(b"see https://example.com/a and t2 here");
+        let (target, spans) = t.link_at(cell_at(&t, 10, 0)).unwrap();
+        assert_eq!(target, LinkTarget::External(links::Target::Url("https://example.com/a".into())));
+        assert_eq!(spans, vec![(0, 4, 24)]);
+        assert!(t.link_at(cell_at(&t, 1, 0)).is_none());
+        assert!(t.link_at(cell_at(&t, 30, 0)).is_none(), "words name no terminal without a resolver");
+        t.set_address_resolver(Some(|word: &str| (word == "t2").then(|| "t2".to_owned())));
+        assert_eq!(t.link_at(cell_at(&t, 30, 0)).map(|l| l.0), Some(LinkTarget::Terminal("t2".into())));
+        // Hovering with the modifier underlines it; letting go clears it.
+        assert!(t.hover(Some(cell_at(&t, 10, 0)), true));
+        assert!(!t.hover(Some(cell_at(&t, 11, 0)), true), "still the same link");
+        assert!(t.refresh_link(false));
+        assert!(t.hovered_link().is_none());
+    }
+}

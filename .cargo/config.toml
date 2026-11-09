@@ -1,0 +1,3 @@
+[env]
+# libghostty-vt (ghostty-sys) builds with Zig 0.16.
+ZIG = "/Users/wesleyvandekorput/Workspace/herdr/.tools/zig-dl/zig-aarch64-macos-0.16.0/zig"

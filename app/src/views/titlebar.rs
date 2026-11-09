@@ -1,0 +1,103 @@
+//! The titlebar: the space's tabs (herdr-app's tabs mod) with a new-tab button, the sidebar
+//! toggle, and the palette, machines and settings buttons. It drags the window.
+
+use super::data::{self, TabInfo};
+use crate::state::Rundr;
+use rune::{Cx, El, PopupItem, PopupMenu, Tx, row};
+use rune_kit::shell::{TabItem, TabItemStatus, TabOrientation, TabReorder, TabStrip, WindowTitlebar};
+use rune_kit::{ControlSize, IconButton, IconButtonVariant, Kit};
+use rune_theme_opencode::icons as ic;
+use serde_json::json;
+
+/// The titlebar's height at zoom 1, points.
+pub const HEIGHT: f32 = 44.0;
+
+fn item_of<'a>(s: &Rundr, info: &'a TabInfo, k: &Kit) -> TabItem<'a, Rundr> {
+    let status = match info.status {
+        Some("working") => Some(TabItemStatus::Busy),
+        Some("blocked") => Some(TabItemStatus::Attention),
+        Some("done") => Some(TabItemStatus::Unread),
+        _ => None,
+    };
+    let title = if info.zoomed { format!("{} (zoomed)", info.name) } else { info.name.clone() };
+    let id = info.id.clone();
+    let item = TabItem::new(info.id.clone(), title).status(status.filter(|st| !info.active || *st == TabItemStatus::Busy));
+    let item = match info.icon.as_deref() {
+        Some(icon) => item.avatar(super::program_icon(s, k, icon, info.tint, 14.0, k.c.text_muted)),
+        None => item.icon(&ic::EDIT),
+    };
+    item.decorate(move |e, _| {
+        let id = id.clone();
+        e.on_secondary_press(move |_: &mut Rundr, press, tx: &mut Tx| {
+            let id = id.clone();
+            let menu = PopupMenu::new()
+                .item(PopupItem::new("rename", "Rename"))
+                .item(PopupItem::new("settle", "Put away"))
+                .separator()
+                .item(PopupItem::new("close", "Close tab"));
+            tx.popup_menu(menu, press, move |s: &mut Rundr, picked, tx| {
+                let (name, args) = match picked.as_deref() {
+                    Some("rename") => ("tab.rename", json!({ "id": id })),
+                    Some("settle") => ("tab.settle", json!({ "id": id })),
+                    Some("close") => ("tab.close", json!({ "id": id })),
+                    _ => return,
+                };
+                s.run(name, args, tx);
+            });
+        })
+    })
+}
+
+/// A titlebar button that runs a command, with its key as the hint.
+fn tool(k: &Kit, s: &Rundr, icon: &'static rune::Icon, label: &'static str, key: &'static str, action: &'static str) -> El {
+    let mut b = IconButton::new(icon)
+        .control_size(ControlSize::Large)
+        .variant(IconButtonVariant::GhostMuted)
+        .label(label)
+        .help(label)
+        .on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.run_action(action, tx));
+    if let Some(shortcut) = s.keymap.label_for(action) {
+        b = b.shortcut(shortcut);
+    }
+    b.build(k).key(key)
+}
+
+pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>) -> El {
+    let infos: Vec<TabInfo> = s.model.active_space().map(|sp| data::tab_infos(&s.model, sp, &s.live)).unwrap_or_default();
+    let active = infos.iter().find(|t| t.active).map(|t| t.id.clone());
+    let toggle = IconButton::new(&rune_kit::shell::SIDEBAR)
+        .control_size(ControlSize::Large)
+        .variant(IconButtonVariant::GhostMuted)
+        .label("Toggle sidebar")
+        .expanded(!s.rail())
+        .on_press(|s: &mut Rundr| s.toggle_sidebar())
+        .build(k)
+        .key("sidebar-toggle");
+    let plus = IconButton::new(&ic::PLUS)
+        .control_size(ControlSize::Large)
+        .variant(IconButtonVariant::GhostMuted)
+        .label("New tab")
+        .on_press_tx(|s: &mut Rundr, tx: &mut Tx| s.run("tab.new", serde_json::Value::Null, tx))
+        .build(k)
+        .key("new-tab");
+    let strip = TabStrip::new("tabs", TabOrientation::Horizontal)
+        .tabs(infos.iter().map(|i| item_of(s, i, k)))
+        .active(active.as_deref())
+        .viewport_width(cx.layout_size("tabs").map(|z| z[0]))
+        .drag_state(&s.tabs, |s: &mut Rundr| &mut s.tabs)
+        .close_icon(&ic::XMARK_SMALL)
+        .trailing_action(plus)
+        .on_select(|s: &mut Rundr, id: &str, tx: &mut Tx| s.run("tab.select", json!({ "id": id }), tx))
+        .on_close(|s: &mut Rundr, id: &str, tx: &mut Tx| s.run("tab.close", json!({ "id": id }), tx))
+        .on_double_click(|s: &mut Rundr, id: &str, tx: &mut Tx| s.run("tab.rename", json!({ "id": id }), tx))
+        .on_reorder(|s: &mut Rundr, r: TabReorder, tx: &mut Tx| s.run("tab.move", json!({ "id": r.id, "index": r.to + 1 }), tx))
+        .build_layered(k, layer);
+    let tools = row()
+        .key("tools")
+        .gap(2.0)
+        .center_y()
+        .child(tool(k, s, &ic::MAGNIFYING_GLASS, "Command palette", "palette", "app.palette"))
+        .child(tool(k, s, &ic::MONITOR, "Machines", "machines", "app.machines"))
+        .child(tool(k, s, &ic::SETTINGS_GEAR, "Settings", "settings", "app.settings"));
+    WindowTitlebar::from_insets(cx.chrome_insets(), s.settings.zoom).leading(toggle).tabs(strip).trailing(tools).build(k)
+}

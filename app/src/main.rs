@@ -1,0 +1,105 @@
+//! rundr: a desktop client for herdr-core, written with the rune UI framework.
+//!
+//! It is just another client of the core: the same protocol and layout documents as
+//! herdr-app, so both can share a core. See the crate README in `docs/` for what's here.
+
+mod agents;
+mod alerts;
+mod commands;
+mod core_sync;
+mod dispatch;
+mod geometry;
+mod icons;
+mod keys;
+mod launch;
+mod paste;
+mod process_cwd;
+mod programs;
+mod settings;
+mod settings_window;
+mod state;
+mod sync;
+mod terms;
+mod theme;
+mod titles;
+mod views;
+
+use rune::{AppSpec, Cx, El, Ime, KeyEvent, Tx};
+use state::{Host, Rundr};
+
+fn init() -> Rundr {
+    let handle = settings_window::MAIN.get().expect("the app handle is set before the window opens").clone();
+    let mut s = Rundr::new(Host { handle });
+    s.connect();
+    s
+}
+
+fn view(s: &Rundr, cx: &mut Cx<Rundr>) -> El {
+    views::view(s, cx)
+}
+
+/// Keys no focused control took: the app's own chords.
+fn on_key(s: &mut Rundr, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    s.handle_key(ev, tx, false)
+}
+
+fn poll(s: &mut Rundr, _t: f64, tx: &mut Tx) -> bool {
+    s.poll(tx)
+}
+
+/// Text from an input method goes to the terminal that has the keyboard.
+fn on_ime(s: &mut Rundr, ime: &Ime, _tx: &mut Tx) -> bool {
+    let Some(slot) = s.focused_slot() else { return false };
+    let taken = slot.term.ime(ime);
+    let (key, bytes) = (slot.key.clone(), slot.term.take_outgoing());
+    s.terminal_input(&key, &bytes);
+    taken
+}
+
+fn on_focus(s: &mut Rundr, active: bool, tx: &mut Tx) {
+    s.window_active = active;
+    if let Some(key) = s.focused_key.clone() {
+        s.terminal_focused(&key, true);
+        if let Some(slot) = s.terms.get(&key) {
+            slot.term.set_focused(active);
+        }
+    }
+    // Looking again at what finished meanwhile makes it seen.
+    s.sync(tx);
+}
+
+fn on_quit(s: &mut Rundr, _tx: &mut Tx) {
+    s.drain_documents();
+}
+
+fn main() {
+    #[cfg(target_os = "macos")]
+    rundr_core::core_bin::fill_path();
+    rune::prewarm_gpu();
+    let spec = AppSpec {
+        fonts: rune_theme_opencode::FONTS,
+        families: rune_theme_opencode::FAMILIES,
+        min_size: Some((720.0, 460.0)),
+        poll: Some(poll),
+        on_key: Some(on_key),
+        ..AppSpec::new("rundr", (1280.0, 800.0), init, view)
+    };
+    let mut app = rune::App::new(spec)
+        .titlebar(rune::Titlebar::new(views::titlebar::HEIGHT))
+        .compositor(rundr_term::TermCompositor::new())
+        .on_ime(on_ime)
+        .on_focus(on_focus)
+        .on_quit(on_quit);
+    // The terminals outlive the window, as in herdr-app: closing it only hides it, so
+    // alerts keep ringing, and the Dock icon brings it back.
+    if cfg!(target_os = "macos") {
+        app = app.keep_running();
+    }
+    let hidden = rune::WindowOptions { visible: false, ..Default::default() };
+    let settings_spec = AppSpec { min_size: Some((520.0, 480.0)), ..AppSpec::new("rundr Settings", (560.0, 640.0), settings_window::init, settings_window::view) };
+    let (handle, window) = app.window(rune::WindowSpec::new("settings", settings_spec).options(hidden));
+    let main_handle = app.handle();
+    let _ = settings_window::MAIN.set(main_handle.clone());
+    main_handle.update(move |s: &mut Rundr, _| s.settings_win = Some(settings_window::Link { handle, window }));
+    app.run();
+}
