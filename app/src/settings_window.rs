@@ -71,16 +71,17 @@ impl SettingsUi {
 fn stepper(k: &Kit, key: &'static str, label: &str, value: String, set: fn(&mut Settings, f32, bool), reset: fn() -> f32) -> El {
     let c = &k.c;
     let button = |icon: &'static rune::Icon, name: String, up: bool| {
-        IconButton::new(icon)
+        let button = IconButton::new(icon)
             .control_size(ControlSize::Regular)
             .variant(IconButtonVariant::GhostMuted)
-            .label(name)
+            .label(name.clone())
             .on_press(move |s: &mut SettingsUi| {
                 set(&mut s.settings, if up { 1.0 } else { -1.0 }, false);
                 s.apply();
             })
             .build(k)
-            .key(format!("{key}-{}", if up { "up" } else { "down" }))
+            .key(format!("{key}-{}", if up { "up" } else { "down" }));
+        crate::views::tip(button, &name)
     };
     row()
         .key(key)
@@ -253,5 +254,6 @@ pub fn view(s: &SettingsUi, cx: &mut Cx<SettingsUi>) -> El {
     if let Some(e) = &s.error {
         body = body.child(text(format!("settings.json has a problem and isn't changed from here: {e}")).key("settings-error").font(k.ty.small).color(crate::theme::status(dark).blocked).wrap());
     }
-    col().key("settings").w_full().h_full().fill(c.bg_base).child(el().w_full().h(12.0).window_drag()).child(body)
+    crate::views::tooltips(cx, k);
+    col().key("settings").w_full().h_full().fill(c.bg_base).hover_motion_within(rune::Anim::INSTANT, rune::Anim::INSTANT).child(el().w_full().h(12.0).window_drag()).child(body)
 }

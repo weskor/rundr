@@ -141,6 +141,10 @@ impl Settings {
 
 /// Writes through a temporary file and a rename, so a reader never sees half a file.
 pub fn write_atomic(path: &Path, text: &str) -> bool {
+    // A scene is a fixture: it never writes a person's files.
+    if crate::scenes::requested() {
+        return true;
+    }
     if let Some(dir) = path.parent() {
         let _ = std::fs::create_dir_all(dir);
     }

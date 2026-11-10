@@ -1,12 +1,12 @@
 //! What's over the window: the keys help, the machines the core knows, confirm and rename
-//! dialogs, the peek over the tab, and toasts.
+//! dialogs and the peek over the tab. Dialogs are the kit's.
 
 use super::{keycaps, palette};
 use crate::keys::Section;
 use crate::state::{Overlay, Rundr};
 use crate::{commands, theme};
 use rune::{Cx, El, Key, KeyEvent, ScrollSpec, Tx, col, el, row, text};
-use rune_kit::{Button, ButtonVariant, IconButton, IconButtonVariant, Keybind, Kit, TextInput};
+use rune_kit::{Button, ButtonVariant, Dialog, IconButton, IconButtonVariant, Keybind, Kit, TextInput};
 use rune_theme_opencode::icons as ic;
 use serde_json::{Value, json};
 
@@ -14,49 +14,23 @@ pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>) {
     for o in &s.overlays {
         match o {
             Overlay::Palette => palette::build(s, cx, k, layer),
-            Overlay::Help => layer.push(help(s, k)),
-            Overlay::Machines => layer.push(machines(s, k)),
-            Overlay::Confirm { title, detail, command, args } => layer.push(confirm(k, title, detail, command, args)),
-            Overlay::Prompt { title, hint, command, args } => layer.push(prompt(s, k, title, hint, command, args)),
-            Overlay::Peek { address } => layer.push(peek(s, cx, k, address)),
+            Overlay::Help => help(s, k, layer),
+            Overlay::Machines => machines(s, k, layer),
+            Overlay::Confirm { title, detail, action, command, args } => confirm(k, title, detail, action, command, args, layer),
+            Overlay::Prompt { title, hint, command, args } => prompt(s, k, title, hint, command, args, layer),
+            Overlay::Peek { address } => layer.extend(peek(s, cx, k, address)),
         }
     }
-    if let Some(toasts) = toasts(s, k) {
-        layer.push(toasts);
-    }
 }
 
-/// A scrim over the window with `card` centred; a press outside closes the overlay.
-fn dialog(k: &Kit, key: &str, card: El) -> El {
-    col()
-        .key(format!("{key}-scrim"))
-        .absolute(0.0, 0.0)
-        .w_full()
-        .h_full()
-        .center()
-        .fill(k.c.scrim)
-        .on_press(|s: &mut Rundr| s.close_overlay())
-        .child(card)
-}
-
-fn card(k: &Kit, key: &str, title: &str, width: f32) -> El {
-    col()
-        .key(key.to_owned())
-        .w(width)
-        .padding(20.0)
-        .gap(12.0)
-        .radius(k.radius.lg)
-        .fill(k.c.surface_raised)
-        .border(1.0, k.c.border_base)
-        .role("dialog")
-        .label(title.to_owned())
-        .modal(true, |s: &mut Rundr| s.close_overlay())
-        .child(text(title.to_owned()).font(k.ty.body_medium).color(k.c.text_base))
+/// A kit dialog titled `title` over the window; Escape, the close button and a press outside close it.
+fn dialog(key: &str, title: &str, width: f32) -> Dialog {
+    Dialog::new(key, title).width(width).open(true).on_close(|s: &mut Rundr| s.close_overlay())
 }
 
 // ---- keys ----------------------------------------------------------------------
 
-fn help(s: &Rundr, k: &Kit) -> El {
+fn help(s: &Rundr, k: &Kit, layer: &mut Vec<El>) {
     let c = &k.c;
     let mut rows: Vec<El> = Vec::new();
     let mut last: Option<Section> = None;
@@ -84,13 +58,13 @@ fn help(s: &Rundr, k: &Kit) -> El {
                 .child(text(about).font(k.ty.ui).color(c.text_muted).truncate().grow(1.0)),
         );
     }
-    let list = col().key("help-list").w_full().h(420.0).min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).children(rows);
-    let mut body = card(k, "help", "Keys", 560.0).child(list);
+    let list = col().key("help-list").w_full().h(420.0).min_h(0.0).px(16.0).scroll(ScrollSpec { stick_bottom: false }).children(rows);
+    let mut notes = col().key("help-notes").w_full().px(16.0).py(12.0).gap(6.0);
     if !s.keys_problems.is_empty() {
-        body = body.child(text(format!("keys.json: {}", s.keys_problems.join("; "))).font(k.ty.small).color(theme::status(k.dark).blocked).wrap());
+        notes = notes.child(text(format!("keys.json: {}", s.keys_problems.join("; "))).font(k.ty.small).color(c.danger.fg).wrap());
     }
-    body = body.child(text("Override them in keys.json in rundr's folder (herdr-app's format).").font(k.ty.small).color(c.text_faint));
-    dialog(k, "help", body)
+    notes = notes.child(text("Override them in keys.json in rundr\u{2019}s folder (herdr-app\u{2019}s format).").font(k.ty.small).color(c.text_faint));
+    dialog("help", "Keys", 560.0).fit().child(list).child(notes).build(k, layer);
 }
 
 trait AboutExt {
@@ -115,9 +89,8 @@ impl AboutExt for String {
 
 // ---- machines --------------------------------------------------------------------
 
-fn machines(s: &Rundr, k: &Kit) -> El {
+fn machines(s: &Rundr, k: &Kit, layer: &mut Vec<El>) {
     let c = &k.c;
-    let st = theme::status(k.dark);
     let mut rows: Vec<El> = Vec::new();
     let mut names: Vec<Option<String>> = vec![None];
     names.extend(s.documents.keys().filter(|m| !m.is_empty()).map(|m| Some(m.clone())));
@@ -144,7 +117,7 @@ fn machines(s: &Rundr, k: &Kit) -> El {
                 .py(8.0)
                 .gap(10.0)
                 .center_y()
-                .child(el().size(8.0, 8.0).radius(4.0).fill(if connected { theme::color(0x3fae6a) } else { c.text_faint }))
+                .child(el().size(8.0, 8.0).radius(4.0).fill(if connected { c.success.fg } else { c.text_faint }))
                 .child(
                     col()
                         .grow(1.0)
@@ -153,21 +126,30 @@ fn machines(s: &Rundr, k: &Kit) -> El {
                         .child(text(name.clone().unwrap_or_else(|| "This computer".into())).font(k.ty.ui_medium).color(c.text_base))
                         .child(text(detail).font(k.ty.small).color(c.text_muted).wrap()),
                 )
-                .child(text(state.replace('_', " ")).font(k.ty.small).color(if connected { c.text_muted } else { st.blocked })),
+                .child(text(state.replace('_', " ")).font(k.ty.small).color(if connected { c.text_muted } else { c.danger.fg })),
         );
     }
-    let body = card(k, "machines", "Machines", 520.0)
+    let body = col()
+        .key("machines-body")
+        .w_full()
+        .px(16.0)
+        .pb(16.0)
+        .gap(12.0)
         .child(col().key("machines-list").w_full().children(rows))
-        .child(text("Add a machine from a terminal: hc machine add <name> <ssh target>. rundr shows the ones the core knows.").font(k.ty.small).color(c.text_faint).wrap())
-        .child(row().justify_end().child(Button::new("Close").variant(ButtonVariant::Neutral).on_press(|s: &mut Rundr| s.close_overlay()).build(k).key("machines-close")));
-    dialog(k, "machines", body)
+        .child(text("Add a machine from a terminal: hc machine add <name> <ssh target>. rundr shows the ones the core knows.").font(k.ty.small).color(c.text_faint).wrap());
+    dialog("machines", "Machines", 520.0).fit().child(body).build(k, layer);
 }
 
 // ---- confirm and prompt ------------------------------------------------------------
 
-fn confirm(k: &Kit, title: &str, detail: &str, command: &str, args: &Value) -> El {
+fn confirm(k: &Kit, title: &str, detail: &str, action: &str, command: &str, args: &Value, layer: &mut Vec<El>) {
     let (command, args) = (command.to_owned(), args.clone());
-    let body = card(k, "confirm", title, 400.0)
+    let body = col()
+        .key("confirm-body")
+        .w_full()
+        .px(16.0)
+        .pb(16.0)
+        .gap(16.0)
         .child(text(detail.to_owned()).font(k.ty.ui).color(k.c.text_muted).wrap())
         .child(
             row()
@@ -175,8 +157,8 @@ fn confirm(k: &Kit, title: &str, detail: &str, command: &str, args: &Value) -> E
                 .justify_end()
                 .child(Button::new("Cancel").variant(ButtonVariant::Ghost).on_press(|s: &mut Rundr| s.close_overlay()).build(k).key("confirm-cancel"))
                 .child(
-                    Button::new("Close it")
-                        .variant(ButtonVariant::Contrast)
+                    Button::new(action.to_owned())
+                        .variant(ButtonVariant::Danger)
                         .on_press_tx(move |s: &mut Rundr, tx: &mut Tx| {
                             s.close_overlay();
                             s.run(&command, args.clone(), tx);
@@ -185,7 +167,7 @@ fn confirm(k: &Kit, title: &str, detail: &str, command: &str, args: &Value) -> E
                         .key("confirm-ok"),
                 ),
         );
-    dialog(k, "confirm", body)
+    dialog("confirm", title, 400.0).fit().child(body).build(k, layer);
 }
 
 impl Rundr {
@@ -205,7 +187,7 @@ impl Rundr {
     }
 }
 
-fn prompt(s: &Rundr, k: &Kit, title: &str, hint: &str, command: &str, args: &Value) -> El {
+fn prompt(s: &Rundr, k: &Kit, title: &str, hint: &str, command: &str, args: &Value, layer: &mut Vec<El>) {
     let (command, args) = (command.to_owned(), args.clone());
     let input = TextInput::new(&s.prompt)
         .placeholder(hint.to_owned())
@@ -215,14 +197,15 @@ fn prompt(s: &Rundr, k: &Kit, title: &str, hint: &str, command: &str, args: &Val
         .on_submit(move |s: &mut Rundr, tx: &mut Tx| s.commit_prompt(&command, &args, tx))
         .build(k)
         .key("prompt-input");
-    dialog(k, "prompt", card(k, "prompt", title, 380.0).child(input).child(text(hint.to_owned()).font(k.ty.small).color(k.c.text_faint)))
+    let body = col().key("prompt-body").w_full().px(16.0).pb(16.0).gap(8.0).child(input).child(text(hint.to_owned()).font(k.ty.small).color(k.c.text_faint));
+    dialog("prompt", title, 380.0).fit().child(body).build(k, layer);
 }
 
 // ---- peek ------------------------------------------------------------------------
 
 /// A terminal without a pane, over the tab: who it is and how it's doing, go to its pane (or
 /// keep it as a tab of the shown space), close.
-fn peek(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, address: &str) -> El {
+fn peek(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, address: &str) -> [El; 2] {
     let c = &k.c;
     let st = theme::status(k.dark);
     let rec = s.live.get(address);
@@ -258,6 +241,7 @@ fn peek(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, address: &str) -> El {
             .key("peek-keep")
     };
     let close = IconButton::new(&ic::XMARK_SMALL).variant(IconButtonVariant::GhostMuted).label("Close peek").on_press(|s: &mut Rundr| s.close_overlay()).build(k).key("peek-close");
+    let close = super::tip(close, "Close peek");
     let mut bar = row()
         .key("peek-bar")
         .w_full()
@@ -288,47 +272,12 @@ fn peek(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, address: &str) -> El {
         .h((size[1] * 0.8).max(320.0))
         .radius(k.radius.lg)
         .clip_rounded(k.radius.lg)
-        .fill(c.bg_base)
-        .border(1.0, c.border_base)
+        .fill(c.layer_01)
         .role("dialog")
         .label("Peek")
         .modal(true, |s: &mut Rundr| s.close_overlay())
         .child(bar)
         .child(body);
-    dialog(k, "peek", card)
+    super::modal(k, "peek", None, super::elevate(k, card, &k.elevation.overlay))
 }
 
-// ---- toasts ------------------------------------------------------------------------
-
-fn toasts(s: &Rundr, k: &Kit) -> Option<El> {
-    if s.toasts.is_empty() {
-        return None;
-    }
-    let c = &k.c;
-    let st = theme::status(k.dark);
-    let rows = s.toasts.iter().map(|t| {
-        let id = t.id;
-        let agent = t.agent.clone();
-        let mut r = col()
-            .key(format!("toast-{id}"))
-            .w(340.0)
-            .padding(12.0)
-            .gap(2.0)
-            .radius(k.radius.md)
-            .fill(c.surface_raised)
-            .border(1.0, if t.error { st.blocked.alpha(0.6) } else { c.border_base })
-            .role("status")
-            .label(t.title.clone())
-            .child(text(t.title.clone()).font(k.ty.ui_medium).color(c.text_base).wrap());
-        if !t.body.is_empty() {
-            r = r.child(text(t.body.clone()).font(k.ty.small).color(c.text_muted).wrap());
-        }
-        r.on_press_tx(move |s: &mut Rundr, tx: &mut Tx| {
-            s.toasts.retain(|t| t.id != id);
-            if let Some(a) = &agent {
-                s.run("agent.focus", json!({ "terminal": a }), tx);
-            }
-        })
-    });
-    Some(col().key("toasts").pin(None, Some(52.0), Some(16.0), None).gap(8.0).children(rows))
-}

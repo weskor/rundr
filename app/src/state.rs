@@ -72,21 +72,11 @@ pub enum Overlay {
     Palette,
     Help,
     Machines,
-    Confirm { title: String, detail: String, command: String, args: Value },
+    Confirm { title: String, detail: String, action: String, command: String, args: Value },
     /// Asks for a name (space.rename, tab.rename), then runs the command with it.
     Prompt { title: String, hint: String, command: String, args: Value },
     /// A running terminal without a pane, over the tab.
     Peek { address: String },
-}
-
-pub struct Toast {
-    pub id: u64,
-    pub title: String,
-    pub body: String,
-    pub error: bool,
-    /// An agent to show when the toast is clicked.
-    pub agent: Option<String>,
-    pub until: Instant,
 }
 
 /// What's saved of the window itself, apart from the layout the core keeps: `ui.json`.
@@ -165,8 +155,7 @@ pub struct Rundr {
     pub overlays: Vec<Overlay>,
     pub palette: crate::views::palette::PaletteState,
     pub prompt: rune::TextEdit,
-    pub toasts: Vec<Toast>,
-    pub next_toast: u64,
+    pub toasts: crate::toasts::Toasts,
     pub pane_drag: Option<PaneDrag>,
     pub divider_drag: Option<DividerDrag>,
     pub tabs: rune_kit::shell::TabDragState,
@@ -243,8 +232,7 @@ impl Rundr {
             overlays: Vec::new(),
             palette: Default::default(),
             prompt: rune::TextEdit::new(""),
-            toasts: Vec::new(),
-            next_toast: 0,
+            toasts: Default::default(),
             pane_drag: None,
             divider_drag: None,
             tabs: Default::default(),
@@ -320,22 +308,6 @@ impl Rundr {
 
     pub fn dark(&self) -> bool {
         self.settings.theme.dark(self.system_dark)
-    }
-
-    pub fn toast(&mut self, title: impl Into<String>, body: impl Into<String>, error: bool, agent: Option<String>) {
-        self.next_toast += 1;
-        let secs = if error { 12 } else { 8 };
-        self.toasts.push(Toast {
-            id: self.next_toast,
-            title: title.into(),
-            body: body.into(),
-            error,
-            agent,
-            until: Instant::now() + std::time::Duration::from_secs(secs),
-        });
-        if self.toasts.len() > 4 {
-            self.toasts.remove(0);
-        }
     }
 
     pub fn close_overlay(&mut self) {

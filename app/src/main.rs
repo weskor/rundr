@@ -15,6 +15,7 @@ mod launch;
 mod paste;
 mod process_cwd;
 mod programs;
+mod scenes;
 mod settings;
 mod settings_window;
 mod state;
@@ -22,6 +23,7 @@ mod sync;
 mod terms;
 mod theme;
 mod titles;
+mod toasts;
 mod views;
 
 use rune::{AppSpec, Cx, El, Ime, KeyEvent, Tx};
@@ -30,7 +32,10 @@ use state::{Host, Rundr};
 fn init() -> Rundr {
     let handle = settings_window::MAIN.get().expect("the app handle is set before the window opens").clone();
     let mut s = Rundr::new(Host { handle });
-    s.connect();
+    // A scene is its own state; it never meets a core.
+    if !scenes::requested() {
+        s.connect();
+    }
     s
 }
 
@@ -81,6 +86,7 @@ fn main() {
         families: rune_theme_opencode::FAMILIES,
         min_size: Some((720.0, 460.0)),
         poll: Some(poll),
+        scenes: scenes::SCENES,
         on_key: Some(on_key),
         ..AppSpec::new("rundr", (1280.0, 800.0), init, view)
     };

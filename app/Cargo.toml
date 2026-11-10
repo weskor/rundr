@@ -14,8 +14,8 @@ rundr-core.workspace = true
 rundr-term.workspace = true
 rune.workspace = true
 rune-kit.workspace = true
-rune-theme-opencode = { git = "https://github.com/anomalyco/rune", rev = "6945e51b5a5cad93aa108152fa60b8f51546ea93" }
-rune-notify = { git = "https://github.com/anomalyco/rune", rev = "6945e51b5a5cad93aa108152fa60b8f51546ea93" }
+rune-theme-opencode = { git = "https://github.com/anomalyco/rune", rev = "7ed827a2b969ec737323c3e80d2bfc1b8032b609" }
+rune-notify = { git = "https://github.com/anomalyco/rune", rev = "7ed827a2b969ec737323c3e80d2bfc1b8032b609" }
 anyhow.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -23,3 +23,6 @@ tracing.workspace = true
 pollster = "1"
 libc = "0.2"
 base64 = "0.22"
+
+[dev-dependencies]
+png = "0.18"

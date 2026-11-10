@@ -48,18 +48,16 @@ fn item_of<'a>(s: &Rundr, info: &'a TabInfo, k: &Kit) -> TabItem<'a, Rundr> {
     })
 }
 
-/// A titlebar button that runs a command, with its key as the hint.
+/// A titlebar button that runs a command; its tooltip says what it is and which key runs it.
 fn tool(k: &Kit, s: &Rundr, icon: &'static rune::Icon, label: &'static str, key: &'static str, action: &'static str) -> El {
-    let mut b = IconButton::new(icon)
+    let button = IconButton::new(icon)
         .control_size(ControlSize::Large)
         .variant(IconButtonVariant::GhostMuted)
         .label(label)
-        .help(label)
-        .on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.run_action(action, tx));
-    if let Some(shortcut) = s.keymap.label_for(action) {
-        b = b.shortcut(shortcut);
-    }
-    b.build(k).key(key)
+        .on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.run_action(action, tx))
+        .build(k)
+        .key(key);
+    super::tip_keys(&s.keymap, button, label, Some(action))
 }
 
 pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>) -> El {
@@ -73,6 +71,7 @@ pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>) -> El 
         .on_press(|s: &mut Rundr| s.toggle_sidebar())
         .build(k)
         .key("sidebar-toggle");
+    let toggle = super::tip_keys(&s.keymap, toggle, "Toggle sidebar", Some("sidebar.toggle"));
     let plus = IconButton::new(&ic::PLUS)
         .control_size(ControlSize::Large)
         .variant(IconButtonVariant::GhostMuted)
@@ -80,6 +79,7 @@ pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>) -> El 
         .on_press_tx(|s: &mut Rundr, tx: &mut Tx| s.run("tab.new", serde_json::Value::Null, tx))
         .build(k)
         .key("new-tab");
+    let plus = super::tip_keys(&s.keymap, plus, "New tab", Some("tab.new"));
     let strip = TabStrip::new("tabs", TabOrientation::Horizontal)
         .tabs(infos.iter().map(|i| item_of(s, i, k)))
         .active(active.as_deref())

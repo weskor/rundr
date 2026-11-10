@@ -48,7 +48,7 @@ fn rgb(v: u32) -> Rgb {
     Rgb((v >> 16) as u8, (v >> 8) as u8, v as u8)
 }
 
-pub fn color(v: u32) -> Color {
+fn color(v: u32) -> Color {
     rune::color::hex(&format!("#{v:06x}")).unwrap_or(Color::WHITE)
 }
 
@@ -78,7 +78,20 @@ pub fn terminal_config(settings: &Settings, dark: bool) -> Config {
     if !settings.font.trim().is_empty() {
         c.font_family = settings.font.clone();
     }
+    // The font the app ships works by name wherever it is installed.
+    if c.font_family.split(',').any(|f| f.trim().trim_matches(['"', '\'']).eq_ignore_ascii_case(SHIPPED_MONO)) {
+        c.extra_fonts.push(shipped_mono().clone());
+    }
     c
+}
+
+/// The monospace family the app carries (IBM Plex Mono, from the theme crate), by name.
+pub const SHIPPED_MONO: &str = "IBM Plex Mono";
+
+/// Its regular face, one allocation for every terminal (a font set is shared by pointer).
+fn shipped_mono() -> &'static std::sync::Arc<[u8]> {
+    static FACE: std::sync::OnceLock<std::sync::Arc<[u8]>> = std::sync::OnceLock::new();
+    FACE.get_or_init(|| std::sync::Arc::from(rune_theme_opencode::FONTS[1]))
 }
 
 /// The colours the agents list and tabs mark states with.
@@ -111,6 +124,9 @@ impl Status {
     }
 }
 
+/// The letter on a space's avatar: the avatar colours are strong in both appearances.
+pub const AVATAR_INK: Color = Color::WHITE;
+
 /// A space's avatar colour: one strong hue per space, the same every time.
 pub fn avatar(id: &str) -> Color {
     const MARK: [u32; 6] = [0x22a99a, 0xe3814f, 0x5b8def, 0x8b7cf6, 0x3fae6a, 0xd9649a];
@@ -138,6 +154,16 @@ mod tests {
         assert_eq!(light.theme.bg, Rgb(255, 255, 255));
         assert_eq!(light.theme.cursor, light.theme.fg, "paper's cursor is its ink");
         assert_ne!(light.font_family, "", "no font setting: the system's mono");
+    }
+
+    #[test]
+    fn the_shipped_mono_works_by_name_and_other_fonts_stay_the_systems() {
+        let named = |font: &str| terminal_config(&Settings { font: font.into(), ..Default::default() }, true);
+        let shipped = named("Menlo, ibm plex mono");
+        assert_eq!(shipped.extra_fonts.len(), 1);
+        assert!(std::sync::Arc::ptr_eq(&shipped.extra_fonts[0], &named("IBM Plex Mono").extra_fonts[0]), "one face for every terminal");
+        assert!(named("Menlo").extra_fonts.is_empty());
+        assert!(named("").extra_fonts.is_empty());
     }
 
     #[test]

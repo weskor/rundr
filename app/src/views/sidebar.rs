@@ -72,10 +72,10 @@ fn spaces_section(s: &Rundr, k: &Kit, rail: bool, st: &theme::Status) -> El {
         .control_size(ControlSize::Large)
         .variant(IconButtonVariant::GhostMuted)
         .label("New space")
-        .help("New space")
         .on_press_tx(|s: &mut Rundr, tx: &mut Tx| s.run("space.new", serde_json::Value::Null, tx))
         .build(k)
         .key("space-new");
+    let new = super::tip_keys(&s.keymap, new, "New space", Some("space.new"));
     let head = row()
         .key("spaces-head")
         .w_full()
@@ -208,7 +208,7 @@ fn space_row(s: &Rundr, k: &Kit, st: &theme::Status, idx: usize, i: usize, g: &M
         .radius(5.0)
         .center()
         .fill(theme::avatar(&space.id))
-        .child(text(initial).font(rune::TextStyle { size: 10.5, line_height: 12.0, weight: 700.0, ..k.ty.small_medium }).color(rune::Color::WHITE));
+        .child(text(initial).font(rune::TextStyle { size: 10.5, line_height: 12.0, weight: 700.0, ..k.ty.small_medium }).color(theme::AVATAR_INK));
     let mut r = SidebarRow::new(name.clone()).height(30.0).avatar(avatar).selected(selected);
     if !tail.is_empty() {
         r = r.detail(tail);
@@ -290,13 +290,13 @@ fn agents_section(s: &Rundr, k: &Kit, rail: bool, st: &theme::Status) -> El {
         .control_size(ControlSize::Large)
         .variant(IconButtonVariant::GhostMuted)
         .label(if by_priority { "Sorted by priority; press to group by space" } else { "Grouped by space; press to sort by priority" })
-        .help(if by_priority { "Sort: priority" } else { "Sort: grouped by space" })
         .on_press(|s: &mut Rundr| {
             s.tracker.sort = if s.tracker.sort == Sort::Priority { Sort::Grouped } else { Sort::Priority };
             s.save_tracker();
         })
         .build(k)
         .key("agents-sort");
+    let sort = super::tip_keys(&s.keymap, sort, if by_priority { "Group by space" } else { "Sort by priority" }, None);
     let head = row()
         .key("agents-head")
         .w_full()

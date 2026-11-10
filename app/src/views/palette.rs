@@ -3,7 +3,7 @@
 
 use super::keycaps;
 use crate::state::Rundr;
-use rune::{Cx, El, Key, KeyEvent, ScrollSpec, TextEdit, Tx, col, el, row, text};
+use rune::{Color, Cx, El, Key, KeyEvent, ScrollSpec, TextEdit, Tx, col, el, row, text};
 use rune_kit::{Keybind, Kit, TextInput};
 use rune_theme_opencode::icons as ic;
 
@@ -169,7 +169,7 @@ pub fn build(s: &Rundr, _cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>) {
             .gap(8.0)
             .center_y()
             .radius(6.0)
-            .fill(if n == active { c.layer_02 } else { rune::Color::TRANSPARENT })
+            .fill(if n == active { c.layer_02 } else { Color::TRANSPARENT })
             .hover(c.hover)
             .role("button")
             .label(e.title.clone())
@@ -195,26 +195,14 @@ pub fn build(s: &Rundr, _cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>) {
         .padding(8.0)
         .gap(6.0)
         .radius(k.radius.lg)
-        .fill(c.surface_raised)
-        .border(1.0, c.border_base)
+        .fill(c.layer_01)
         .role("dialog")
         .label("Command palette")
         .modal(true, |s: &mut Rundr| s.close_overlay())
         .child(input)
         .child(list)
         .children(empty);
-    layer.push(
-        col()
-            .key("palette-scrim")
-            .absolute(0.0, 0.0)
-            .w_full()
-            .h_full()
-            .items_center()
-            .pt(72.0)
-            .fill(c.scrim)
-            .on_press(|s: &mut Rundr| s.close_overlay())
-            .child(card),
-    );
+    layer.extend(super::modal(k, "palette", Some(72.0), super::elevate(k, card, &k.elevation.overlay)));
 }
 
 #[cfg(test)]

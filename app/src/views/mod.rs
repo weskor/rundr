@@ -8,10 +8,12 @@ pub mod overlays;
 pub mod palette;
 pub mod sidebar;
 pub mod titlebar;
+pub mod toasts;
 
+use crate::keys::Keymap;
 use crate::state::{Phase, Rundr};
-use rune::{Color, Cx, El, col, el, row};
-use rune_kit::Kit;
+use rune::{Anim, Color, Cx, El, Shadow, SpringPair, Transition, col, el, row};
+use rune_kit::{Kit, TooltipAppearance, TooltipStyle};
 
 pub fn keycaps(label: &str) -> Vec<String> {
     let mac = |c: char| "\u{2303}\u{2325}\u{21e7}\u{2318}".contains(c);
@@ -22,6 +24,57 @@ pub fn keycaps(label: &str) -> Vec<String> {
     let glyphs = label.chars().take_while(|c| "\u{2303}\u{2325}\u{21e7}\u{2318}".contains(*c)).count();
     let (mods, key) = label.char_indices().nth(glyphs).map_or((label, ""), |(i, _)| label.split_at(i));
     mods.chars().map(|c| c.to_string()).chain((!key.is_empty()).then(|| key.to_owned())).collect()
+}
+
+/// `e` raised on `layers`, one of the kit's elevation tokens (`k.elevation.overlay` for what
+/// floats over the window), with the kit's ring recolouring.
+pub fn elevate(k: &Kit, mut e: El, layers: &[Shadow]) -> El {
+    for layer in k.shadow_layers(layers) {
+        e = e.box_shadow(layer);
+    }
+    e
+}
+
+/// How a modal surface enters and leaves: scaled from 0.96 about its centre, with a fade, on the
+/// kit's overlay spring (the kit's own Dialog uses the same one).
+pub fn modal_transition(k: &Kit) -> Transition {
+    Transition::scale(0.96).springs(SpringPair::new(k.motion.overlay, k.motion.overlay))
+}
+
+/// The scrim behind a modal: the surface's spring, fading only.
+fn scrim_transition(k: &Kit) -> Transition {
+    Transition::opacity().springs(SpringPair::new(k.motion.overlay, k.motion.overlay))
+}
+
+/// A scrim over the window with `surface` over it, `top` points from the top (centred when
+/// `None`); the surface's own `modal` closes the overlay on Escape and on a press outside.
+pub fn modal(k: &Kit, key: &str, top: Option<f32>, surface: El) -> [El; 2] {
+    let scrim = el().key(format!("{key}-scrim")).absolute(0.0, 0.0).w_full().h_full().fill(k.c.scrim).transition(scrim_transition(k)).a11y_hidden();
+    let place = col().key(format!("{key}-layer")).absolute(0.0, 0.0).w_full().h_full().items_center();
+    let place = match top {
+        Some(top) => place.pt(top),
+        None => place.justify_center(),
+    };
+    [scrim, place.child(surface.transition(modal_transition(k)))]
+}
+
+/// `e`'s tooltip: `label`.
+pub fn tip(e: El, label: &str) -> El {
+    e.help(label)
+}
+
+/// `e`'s tooltip: `label`, with the keycaps of `action`'s key in the live keymap when it has one.
+pub fn tip_keys(keymap: &Keymap, e: El, label: &str, action: Option<&str>) -> El {
+    let e = tip(e, label);
+    match action.and_then(|a| keymap.label_for(a)) {
+        Some(binding) => e.shortcut_hint(binding.clone()).help_keys(keycaps(&binding)),
+        None => e,
+    }
+}
+
+/// How tooltips look in a window: the kit's, so a tooltip's keys are keycaps.
+pub fn tooltips<S: 'static>(cx: &mut Cx<S>, k: &Kit) {
+    cx.help_look(TooltipStyle::from_kit(k, TooltipAppearance::Compact).help_look());
 }
 
 /// A shipped program icon (`claude`, `vim`) at `size` points, in `color` when it's a one-colour
@@ -38,11 +91,15 @@ pub fn program_icon(s: &Rundr, _k: &Kit, icon: &str, tint: bool, size: f32, colo
 /// window's size over `zoom`, so layout is done at the zoomed size and fills the window.
 fn root(base: El, layer: Vec<El>, zoom: f32, window: Option<[f32; 2]>) -> El {
     match window {
-        Some([w, h]) if (zoom - 1.0).abs() > 0.001 => el()
-            .key("kit-root")
-            .w_full()
-            .h_full()
-            .child(el().key("zoom").w(w / zoom).h(h / zoom).scale(zoom).origin(0.0, 0.0).child(base.w_full().h_full()).children(layer)),
+        Some([w, h]) if (zoom - 1.0).abs() > 0.001 => {
+            let within = base.hover_within_curves();
+            let root = el().key("kit-root").w_full().h_full();
+            let root = match within {
+                Some((enter, exit)) => root.hover_motion_within(enter, exit),
+                None => root,
+            };
+            root.child(el().key("zoom").w(w / zoom).h(h / zoom).scale(zoom).origin(0.0, 0.0).child(base.w_full().h_full()).children(layer))
+        }
         _ => rune_kit::root(base, layer),
     }
 }
@@ -77,8 +134,12 @@ pub fn view(s: &Rundr, cx: &mut Cx<Rundr>) -> El {
         .child(main_area::build(s, cx, k, &mut layer))
         .child(sidebar::resize_handle(s));
     overlays::build(s, cx, k, &mut layer);
+    toasts::build(s, cx, k, &mut layer);
+    tooltips(cx, k);
     let window = cx.layout_size("kit-root");
-    root(col().key("window").w_full().h_full().fill(k.c.bg_deep).child(bar).child(body), layer, zoom, window)
+    // Hover lands at once, in both directions, for everything below, popups and the kit's controls included.
+    let base = col().key("window").w_full().h_full().fill(k.c.bg_deep).hover_motion_within(Anim::INSTANT, Anim::INSTANT).child(bar).child(body);
+    root(base, layer, zoom, window)
 }
 
 #[cfg(test)]

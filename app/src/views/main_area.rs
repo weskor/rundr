@@ -27,7 +27,7 @@ pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>) -> El 
         && let Some(rect) = s.rects.get(target)
     {
         let [x, y, w, h] = geometry::drop_preview(*rect, *edge);
-        layer.push(el().key("drop-preview").absolute(x, y).size(w, h).radius(6.0).fill(k.c.border_focus.alpha(0.18)).border(2.0, k.c.border_focus).inert());
+        layer.push(super::elevate(k, el().key("drop-preview").absolute(x, y).size(w, h).radius(6.0).fill(k.c.border_focus.alpha(0.18)).border(2.0, k.c.border_focus).inert(), &k.elevation.floating));
     }
     frame.child(el().key("tree").w_full().h_full().child(tree))
 }
@@ -54,12 +54,8 @@ fn empty(s: &Rundr, k: &Kit) -> El {
     if waiting {
         card = card.child(Spinner::new().build(k));
     } else {
-        let shortcut = s.keymap.label_for("space.new");
-        let mut b = Button::new("New space").variant(ButtonVariant::Contrast).on_press_tx(|s: &mut Rundr, tx: &mut Tx| s.run("space.new", Value::Null, tx));
-        if let Some(sc) = shortcut {
-            b = b.shortcut(sc);
-        }
-        card = card.child(b.build(k).key("empty-new-space"));
+        let button = Button::new("New space").variant(ButtonVariant::Contrast).on_press_tx(|s: &mut Rundr, tx: &mut Tx| s.run("space.new", Value::Null, tx)).build(k).key("empty-new-space");
+        card = card.child(super::tip_keys(&s.keymap, button, "New space", Some("space.new")));
     }
     col().w_full().h_full().center().child(card)
 }
@@ -217,13 +213,14 @@ fn header(s: &Rundr, k: &Kit, n: &Node, content: &Content, tab: &Tab, focused: b
     };
     let zoomed = tab.zoomed.as_deref() == Some(n.id.as_str());
     let button = |icon: &'static rune::Icon, label: &'static str, key: String, action: &'static str, id: String| {
-        IconButton::new(icon)
+        let button = IconButton::new(icon)
             .variant(IconButtonVariant::GhostMuted)
             .label(label)
-            .help(label)
             .on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.run(action, json!({ "pane": id }), tx))
             .build(k)
-            .key(key)
+            .key(key);
+        // The keys act on the focused pane, so only its header shows them.
+        super::tip_keys(&s.keymap, button, label, focused.then_some(action))
     };
     let buttons = row()
         .gap(0.0)

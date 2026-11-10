@@ -89,6 +89,15 @@ impl Rundr {
 
     /// Runs before every frame: true when something the view shows changed.
     pub fn poll(&mut self, tx: &mut Tx) -> bool {
+        let watched = self.watch_files(tx);
+        // Last, so a toast a watcher just queued shows now. They keep their own wakes, so they
+        // run on every poll, not twice a second.
+        let toasts = self.pump_toasts(tx);
+        watched || toasts
+    }
+
+    /// The twice-a-second work: settings.json and keys.json (live reload) and the agents' ages.
+    fn watch_files(&mut self, tx: &mut Tx) -> bool {
         let now = Instant::now();
         if now < self.next_poll {
             return false;
@@ -100,9 +109,6 @@ impl Rundr {
         self.reload_settings();
         self.reload_keys();
         changed |= before != (self.settings.clone(), self.keys_problems.len());
-        let toasts = self.toasts.len();
-        self.toasts.retain(|t| t.until > now);
-        changed |= toasts != self.toasts.len();
         // The agents list's ages ("5m") move on.
         if now.duration_since(self.aged) > Duration::from_secs(30) {
             self.aged = now;

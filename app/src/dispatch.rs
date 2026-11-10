@@ -121,8 +121,8 @@ impl Rundr {
         self.open_overlay(Overlay::Prompt { title: title.into(), hint: hint.into(), command: name.into(), args });
     }
 
-    fn confirm(&mut self, title: &str, detail: &str, command: &str, args: Value) {
-        self.open_overlay(Overlay::Confirm { title: title.into(), detail: detail.into(), command: command.into(), args });
+    fn confirm(&mut self, title: &str, detail: &str, action: &str, command: &str, args: Value) {
+        self.open_overlay(Overlay::Confirm { title: title.into(), detail: detail.into(), action: action.into(), command: command.into(), args });
     }
 
     // ---- creating terminals -------------------------------------------------
@@ -425,7 +425,7 @@ impl Rundr {
                     }
                     let panes: usize = p.tabs.iter().map(|c| c.root.panes().len()).sum();
                     let detail = format!("{} \u{2014} {} tabs, {} terminals", self.model.space_name(p, &self.home()), p.tabs.len(), panes);
-                    self.confirm("Close space?", &detail, "space.close", json!({ "id": id, "confirmed": true }));
+                    self.confirm("Close space?", &detail, "Close space", "space.close", json!({ "id": id, "confirmed": true }));
                     return;
                 }
                 let addrs = self.model.remove_space(&id);
@@ -753,7 +753,7 @@ impl Rundr {
     fn reset(&mut self) {
         for name in ["keys.json", "view.json", "ui.json"] {
             let path = settings::file(name);
-            if path.exists() {
+            if path.exists() && !crate::scenes::requested() {
                 let aside = path.with_extension(format!("old-{}", model::now_ms()));
                 let _ = std::fs::rename(&path, aside);
             }

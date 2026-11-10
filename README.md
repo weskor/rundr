@@ -58,3 +58,31 @@ target/debug/rundr --script events.json --snap out.png --tree out.json --size 12
 
 Scripts can tap by element key (`divider-<container>-0`, `header-<pane>`, `sidebar-resize`),
 drag, answer menus (`menu-pick`) and type.
+
+### Scenes and golden snapshots
+
+`--scene NAME` starts the window from a synthetic state instead of a core (`--list-scenes` names
+them): `empty`, `pane`, `split`, `palette`, `toast`, `toasts`, `needs-you`, `confirm`, `peek`.
+They live in `app/src/scenes.rs` and depend on no core, hostname or shell prompt, so scripts can
+run on top of them:
+
+```sh
+target/debug/rundr --scene split --theme light --snap out.png --size 1280x800 --at 2
+```
+
+The golden tests draw each scene headless in light and dark and compare it with the PNG in
+`app/tests/golden/`, allowing 12 levels per channel on up to 200 pixels. A scene's terminals use IBM Plex Mono (shipped
+with the app, so a family named `IBM Plex Mono` in `settings.json` works too). They run on macOS,
+where the goldens are made, and skip elsewhere.
+
+```sh
+cargo test -p rundr --test golden                          # compare
+RUNDR_UPDATE_GOLDENS=1 cargo test -p rundr --test golden   # rewrite after an intended change
+```
+
+`app/tests/scripted.rs` drives a scene with a `--script` and reads the `--tree` dump back (pressing a
+toast dismisses it and focuses its agent).
+
+A failing scene writes its render to the temporary folder and names it in the failure. See
+[docs/design-system.md](docs/design-system.md) for what the surfaces are built from and the rules
+a UI change follows.

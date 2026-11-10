@@ -1,0 +1,116 @@
+//! Golden snapshots: each scene (`app/src/scenes.rs`) is drawn headless by the real binary,
+//! in light and dark, and compared with the PNG in `tests/golden/`.
+//!
+//! ```sh
+//! cargo test -p rundr --test golden                          # compare
+//! RUNDR_UPDATE_GOLDENS=1 cargo test -p rundr --test golden   # rewrite after an intended change
+//! ```
+//!
+//! A scene is synthetic (no core, no shell), so a render depends only on the drawing. Text and
+//! blending differ by platform, so the comparison runs on macOS, where the goldens are made.
+//! A render that differs is written to the temporary folder, and the failure names it.
+
+use std::path::{Path, PathBuf};
+
+mod common;
+
+/// How far a channel may move before a pixel counts as different: GPU drivers differ in the
+/// last bits of blending and glyph coverage; a layout or colour change moves far more.
+const TOLERANCE: u8 = 12;
+/// How many pixels may differ by more than that: a moved glyph or a changed colour is far over.
+const BUDGET: usize = 200;
+
+fn golden_dir() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden")
+}
+
+fn read_png(path: &Path) -> (u32, u32, Vec<u8>) {
+    let decoder = png::Decoder::new(std::io::BufReader::new(std::fs::File::open(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))));
+    let mut reader = decoder.read_info().unwrap();
+    let mut pixels = vec![0; reader.output_buffer_size().unwrap()];
+    let info = reader.next_frame(&mut pixels).unwrap();
+    pixels.truncate(info.buffer_size());
+    (info.width, info.height, pixels)
+}
+
+fn check(scene: &str) {
+    if cfg!(not(target_os = "macos")) {
+        eprintln!("skipping golden {scene}: goldens are drawn on macOS");
+        return;
+    }
+    let mut misses = Vec::new();
+    for theme in ["light", "dark"] {
+        let name = format!("{scene}-{theme}");
+        let golden = golden_dir().join(format!("{name}.png"));
+        let actual = std::env::temp_dir().join(format!("rundr-golden-{}-{name}-actual.png", std::process::id()));
+        common::run(scene, theme, &[&"--snap", &actual]);
+        if std::env::var("RUNDR_UPDATE_GOLDENS").as_deref() == Ok("1") {
+            std::fs::create_dir_all(golden_dir()).unwrap();
+            std::fs::copy(&actual, &golden).unwrap();
+            let _ = std::fs::remove_file(&actual);
+            continue;
+        }
+        if !golden.exists() {
+            misses.push(format!("{name}: {} is missing; run with RUNDR_UPDATE_GOLDENS=1 (render at {})", golden.display(), actual.display()));
+            continue;
+        }
+        let (width, height, drawn) = read_png(&actual);
+        let (golden_width, golden_height, expected) = read_png(&golden);
+        if (width, height) != (golden_width, golden_height) {
+            misses.push(format!("{name}: size changed from {golden_width}x{golden_height} to {width}x{height}; render at {}", actual.display()));
+            continue;
+        }
+        let differing = drawn.chunks(4).zip(expected.chunks(4)).filter(|(a, b)| a.iter().zip(b.iter()).any(|(x, y)| x.abs_diff(*y) > TOLERANCE)).count();
+        if differing > BUDGET {
+            misses.push(format!("{name}: {differing} pixels differ (limit {BUDGET}); render at {}", actual.display()));
+        } else {
+            let _ = std::fs::remove_file(&actual);
+        }
+    }
+    assert!(misses.is_empty(), "{}", misses.join("\n"));
+}
+
+#[test]
+fn empty() {
+    check("empty");
+}
+
+#[test]
+fn pane() {
+    check("pane");
+}
+
+#[test]
+fn split() {
+    check("split");
+}
+
+#[test]
+fn palette() {
+    check("palette");
+}
+
+#[test]
+fn toast() {
+    check("toast");
+}
+
+#[test]
+fn needs_you() {
+    check("needs-you");
+}
+
+#[test]
+fn toasts() {
+    check("toasts");
+}
+
+#[test]
+fn confirm() {
+    check("confirm");
+}
+
+#[test]
+fn peek() {
+    check("peek");
+}
