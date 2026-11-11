@@ -134,6 +134,7 @@ fn is_chord(ev: &KeyEvent, letter: char) -> bool {
 /// draws into. `scale` is `cx.env().scale`.
 pub fn terminal_view<S: 'static>(term: &Terminal, scale: f32, hooks: Hooks<S>) -> El {
     let hooks = Rc::new(hooks);
+    term.set_view_scale(scale);
     let mut root = effect(term.mark()).key(term.key()).focusable(true).w_full().h_full().min_w(0.0).min_h(0.0).cursor(Cursor::Text).pointer_buttons([PointerButton::Middle]);
 
     {

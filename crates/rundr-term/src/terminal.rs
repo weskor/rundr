@@ -72,6 +72,8 @@ struct Inner {
     outgoing: Vec<u8>,
     /// The grid size changed since a hook was told.
     resized: bool,
+    /// How many times the grid has changed size: each is a resize the program is told of.
+    grid_changes: u32,
     focused: bool,
     /// Focus changed since a hook was told.
     focus_changed: bool,
@@ -134,6 +136,7 @@ impl Terminal {
             area: None,
             outgoing: Vec::new(),
             resized: false,
+            grid_changes: 0,
             focused: false,
             focus_changed: false,
             buttons_down: 0,
@@ -234,6 +237,19 @@ impl Terminal {
         (i.vt.cols, i.vt.rows)
     }
 
+    /// How many times the grid has changed size since this was last called, the first fit to the
+    /// view included: each one resizes the program's terminal (SIGWINCH). A pane whose frame
+    /// animates must add only one.
+    pub fn take_grid_changes(&self) -> u32 {
+        std::mem::take(&mut self.inner.borrow_mut().grid_changes)
+    }
+
+    /// Whether the view has said how big it is (layout, or the first frame's slot): before that
+    /// the grid is only the default size, not the pane's.
+    pub fn is_fitted(&self) -> bool {
+        self.inner.borrow().area.is_some()
+    }
+
     /// The cell size in device pixels, at the scale the view was last laid out.
     pub fn cell_px(&self) -> (u32, u32) {
         let g = self.inner.borrow().geo;
@@ -258,13 +274,21 @@ impl Terminal {
         (before != after).then_some(after)
     }
 
-    /// The compositor learned the scale it draws at.
-    pub(crate) fn sync_scale(&self, scale: f32) {
+    /// The scale the view is laid out at (device pixels per point, as the view passes it):
+    /// the grid is fitted to it. A different scale at draw time is a flight's (see
+    /// [`Terminal::view_scale`]), never a reason to refit.
+    pub(crate) fn set_view_scale(&self, scale: f32) {
         let mut i = self.inner.borrow_mut();
-        if (i.scale - scale).abs() > f32::EPSILON {
+        if (i.scale - scale).abs() > f32::EPSILON && scale > 0.0 {
             i.set_scale(scale);
             i.relayout();
         }
+    }
+
+    /// The scale the grid is laid out at. The compositor draws at another one only in a
+    /// shared-element flight, and scales what it draws by the ratio.
+    pub(crate) fn view_scale(&self) -> f32 {
+        self.inner.borrow().scale
     }
 
     /// The compositor knows the slot's size before layout has said it (the first frame).
@@ -630,6 +654,7 @@ impl Inner {
         self.vt.resize(cols, rows, self.geo.cell_w, self.geo.cell_h);
         if changed {
             self.resized = true;
+            self.grid_changes += 1;
             // A program that asked (mode 2048) waits for this report.
             self.collect_replies();
         }

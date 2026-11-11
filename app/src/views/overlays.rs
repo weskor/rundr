@@ -233,8 +233,14 @@ fn peek(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, address: &str) -> [El; 2] {
         let addr = addr.clone();
         Button::new(if home { "\u{2197} go to" } else { "\u{2197} keep as tab" })
             .variant(ButtonVariant::Neutral)
+            // A second press while the tab is being made would ask for a second one.
+            .disabled(!home && s.keeping.contains_key(address))
             .on_press_tx(move |s: &mut Rundr, tx: &mut Tx| {
-                s.close_overlay();
+                // Going to its pane closes the peek with the move; keeping it as a tab closes the
+                // peek when the tab arrives (`apply_terminal_change`), so the card flies into it.
+                if home {
+                    s.close_overlay();
+                }
                 s.run(if home { "pane.focus" } else { "terminal.keep" }, json!({ "terminal": addr }), tx);
             })
             .build(k)
@@ -273,6 +279,9 @@ fn peek(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, address: &str) -> [El; 2] {
         .radius(k.radius.lg)
         .clip_rounded(k.radius.lg)
         .fill(c.layer_01)
+        // From its pane in the tab (which leaves a hole), or into the tab it is kept as.
+        .matched(s.keeping.get(address).map_or_else(|| super::main_area::flight_id(address), |tab| format!("tab-{tab}")))
+        .motion(k.motion.overlay)
         .role("dialog")
         .label("Peek")
         .modal(true, |s: &mut Rundr| s.close_overlay())

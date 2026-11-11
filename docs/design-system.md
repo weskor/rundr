@@ -45,13 +45,33 @@ terminal itself, whose colours are the terminal palettes in `app/src/theme.rs`.
    every hover below it, kit controls and popups included, switches with no fade either way.
    Never give an element its own `hover_motion`.
 5. **Motion uses one set of springs.** The kit's `k.motion.control` (state changes),
-   `k.motion.overlay` (things opening and closing) and `k.motion.disclosure` (folds). A modal
-   enters and leaves with `views::modal_transition` (scaled from 0.96 with a fade) on
-   `k.motion.overlay`, its scrim fades on the same spring, and the kit's `Toast` and `Dialog`
-   bring their own. **Reduce Motion** is rune's: transitions turn into fades and layout springs
-   land at once, so nothing here checks for it; do not add a motion that bypasses rune's
-   (no hand-run timers for movement). Define a motion or shadow constant only once something
-   uses it.
+   `k.motion.overlay` (things opening and closing) and `k.motion.disclosure` (folds, and layout
+   that moves: the sidebar and its lists, the pane frames). A modal enters and leaves with
+   `views::modal_transition` (scaled from 0.96 with a fade) on `k.motion.overlay`, its scrim fades
+   on the same spring, and the kit's `Toast` and `Dialog` bring their own. A whole screen
+   replacing another (connecting, the window, why it failed) uses `views::presence`: a 1.5 pt blur
+   and a fade on the overlay spring. **Reduce Motion** is rune's: transitions turn into fades and
+   layout springs land at once, so nothing here checks for it; do not add a motion that bypasses
+   rune's (no hand-run timers for movement). Define a motion or shadow constant only once
+   something uses it. What moves, and how:
+
+   | What | How |
+   |---|---|
+   | Sidebar rows, agent rows (new, gone, regrouped, re-sorted) | list on `.motion(disclosure)` (neighbours slide), rows fade on `control` (`sidebar::present`) |
+   | Sidebar width (toggle, resize), panes beside it | the body's `.motion(disclosure)`; a drag's own moves are instant |
+   | Titlebar tabs | the kit `TabStrip`'s own motion; its tabs carry `matched("tab-<id>")` for the peek to land in |
+   | Pane frames: split, close, move, swap, zoom | `El::matched("term:<address>")` + `matched_crop()` on the frame, on `disclosure` (below) |
+   | Peek ↔ its pane, peek → a kept tab | the same `term:<address>` id on the peek card (`overlay`); the pane leaves a hole while it is peeked; the card is `matched("tab-<id>")` while kept |
+   | Palette list while typing | the palette card's `.motion(control)`, and `tx.animated()` on a change of the text |
+   | Drop preview while dragging a pane | `.motion(control)`; the drag's moves are instant, a change of target is `tx.animated()` |
+   | Pane grip (2×3 dots) | `group_opacity`: instant on hover, as rule 4 says |
+
+   **A terminal's grid changes once.** `terminal_view`'s `on_layout` reports where layout puts
+   the view, never a frame of its spring, so the grid is fitted once to the landed size and
+   the program gets one SIGWINCH. While the frame flies, `matched_crop` draws it at its landed
+   size, cropped to the moving rect (scale 1); the compositor never refits to a drawn scale
+   (`Terminal::drawn_scaled` draws the background alone if something scales the view). A new
+   motion over a terminal keeps this: use `matched_crop`, not the default cover scale.
 6. **Floating surfaces are raised, not outlined.** The palette, dialogs, the peek, toasts and the
    pane drop preview take a shadow from `k.elevation.*` (`overlay` for what covers the window,
    `floating` for what sits on it) through `views::elevate`; surfaces fill with `k.c.layer_01`
@@ -97,6 +117,19 @@ use IBM Plex Mono, which the app ships, so the machine's fonts don't matter:
 ```sh
 cargo test -p rundr --test golden
 RUNDR_UPDATE_GOLDENS=1 cargo test -p rundr --test golden   # after an intended visual change
+```
+
+### Motion
+
+`app/tests/motion.rs` runs scenes with a script and stops at fixed times (`--at`), reading
+presented rects and opacities from `--tree` and the statistics rune and the terminals print:
+the grid-size changes during a split and a zoom, animation reaching rest (`at-rest frames`, "the
+window draws none"), and Reduce Motion (`RUNDR_REDUCE_MOTION=1` forces rune's flag, which the
+window otherwise takes from the system). A scene has no core, so a split in one starts a
+terminal that is only a name. To look at a flight, write PNGs at times inside it, in both themes:
+
+```sh
+target/debug/rundr --scene split --script zoom.json --theme light --snap out.png --size 1000x640 --at 0.6
 ```
 
 Goldens are drawn on macOS (text and blending differ elsewhere), so the tests skip on other

@@ -41,6 +41,22 @@ pub fn modal_transition(k: &Kit) -> Transition {
     Transition::scale(0.96).springs(SpringPair::new(k.motion.overlay, k.motion.overlay))
 }
 
+/// How a whole screen replaces another (connecting, the window, why it failed): a soft blur and a
+/// fade on the overlay spring, so the two cross-fade in place.
+pub fn presence(k: &Kit) -> Transition {
+    Transition::blur(PRESENCE_BLUR).springs(SpringPair::new(k.motion.overlay, k.motion.overlay))
+}
+
+/// Tests force Reduce Motion with `RUNDR_REDUCE_MOTION=1` (or `true`); rune takes it from the
+/// system otherwise. Read once.
+fn force_reduced_motion() -> bool {
+    static FORCED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *FORCED.get_or_init(|| matches!(std::env::var("RUNDR_REDUCE_MOTION").as_deref(), Ok("1" | "true")))
+}
+
+/// The blur a screen leaves and arrives with, in points (the kit allows up to 4).
+const PRESENCE_BLUR: f32 = 1.5;
+
 /// The scrim behind a modal: the surface's spring, fading only.
 fn scrim_transition(k: &Kit) -> Transition {
     Transition::opacity().springs(SpringPair::new(k.motion.overlay, k.motion.overlay))
@@ -118,9 +134,12 @@ pub fn view(s: &Rundr, cx: &mut Cx<Rundr>) -> El {
     let zoom = s.settings.zoom;
     s.pixel_scale.set(cx.env().scale * zoom);
     cx.titlebar_height((titlebar::HEIGHT * zoom).max(30.0));
+    if force_reduced_motion() {
+        cx.reduced_motion(true);
+    }
     match &s.phase {
-        Phase::Connecting => return failure::connecting(k),
-        Phase::Failed(f) => return failure::failed(f, k),
+        Phase::Connecting => return failure::connecting(k).transition(presence(k)),
+        Phase::Failed(f) => return failure::failed(f, k).transition(presence(k)),
         Phase::Running => {}
     }
     let mut layer = Vec::new();
@@ -130,6 +149,8 @@ pub fn view(s: &Rundr, cx: &mut Cx<Rundr>) -> El {
         .w_full()
         .grow(1.0)
         .min_h(0.0)
+        // The sidebar's width and the panes it moves reflow on the kit's folding spring.
+        .motion(k.motion.disclosure)
         .child(sidebar::build(s, cx, k, &mut layer))
         .child(main_area::build(s, cx, k, &mut layer))
         .child(sidebar::resize_handle(s));
@@ -139,7 +160,7 @@ pub fn view(s: &Rundr, cx: &mut Cx<Rundr>) -> El {
     let window = cx.layout_size("kit-root");
     // Hover lands at once, in both directions, for everything below, popups and the kit's controls included.
     let base = col().key("window").w_full().h_full().fill(k.c.bg_deep).hover_motion_within(Anim::INSTANT, Anim::INSTANT).child(bar).child(body);
-    root(base, layer, zoom, window)
+    root(base, layer, zoom, window).transition(presence(k))
 }
 
 #[cfg(test)]

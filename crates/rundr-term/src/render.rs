@@ -18,7 +18,8 @@ struct Globals {
     origin: [f32; 2],
     window_origin: [f32; 2],
     flags: u32,
-    pad: u32,
+    /// How much a shared-element flight scales the grid about its slot's top-left (1 at rest).
+    scale: f32,
     clip: [f32; 4],
     fade: [u32; 4],
 }
@@ -218,8 +219,13 @@ fn image_bind(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, sampler: &w
 #[derive(Default)]
 pub struct TermCompositor {
     gpu: Option<Gpu>,
-    slots: HashMap<u32, Slot>,
-    seen: HashSet<u32>,
+    /// By the slot's mark and which of the frame's draws of it this is: one terminal is drawn
+    /// twice in a frame while two frames cross-fade under Reduce Motion, and each draw needs
+    /// its own buffers (the queue lands the last write to a buffer for every draw using it).
+    slots: HashMap<(u32, u32), Slot>,
+    seen: HashSet<(u32, u32)>,
+    /// How many times each mark has been drawn so far this frame.
+    drawn: HashMap<u32, u32>,
     /// Something is still changing on its own: a blinking cursor, an atlas that was emptied.
     animating: bool,
     stats: Stats,
@@ -233,6 +239,8 @@ struct Stats {
     scene: Duration,
     /// All of a slot: scene, uploads and recording.
     total: Duration,
+    /// Grid size changes of the terminals drawn: each is a resize their programs are told of.
+    grid_changes: u32,
 }
 
 impl TermCompositor {
@@ -255,21 +263,26 @@ impl TermCompositor {
         let gpu = self.gpu.as_mut().unwrap();
         gpu.atlas.begin_frame();
         self.seen.clear();
+        self.drawn.clear();
         self.animating = std::mem::take(&mut gpu.atlas.emptied);
-        let (slots, seen, animating, stats) = (&mut self.slots, &mut self.seen, &mut self.animating, &mut self.stats);
+        let (slots, seen, drawn, animating, stats) = (&mut self.slots, &mut self.seen, &mut self.drawn, &mut self.animating, &mut self.stats);
         f.ui.draw_with(f.encoder, f.target, clear, &mut |pass, site| match terminal::lookup(site.mark) {
             Some(term) => {
-                seen.insert(site.mark);
+                let occurrence = drawn.entry(site.mark).or_insert(0);
+                let slot_key = (site.mark, *occurrence);
+                *occurrence += 1;
+                seen.insert(slot_key);
                 let started = Instant::now();
-                let (wants_frame, scene) = draw(gpu, slots, pass, site, &term, t);
+                let (wants_frame, scene) = draw(gpu, slots, slot_key, pass, site, &term, t);
                 *animating |= wants_frame;
+                stats.grid_changes += term.take_grid_changes();
                 stats.draws += 1;
                 stats.scene += scene;
                 stats.total += started.elapsed();
             }
             None => other(pass, site),
         });
-        self.slots.retain(|mark, _| self.seen.contains(mark));
+        self.slots.retain(|key, _| self.seen.contains(key));
     }
 }
 
@@ -285,22 +298,29 @@ impl<S: 'static> Compositor<S> for TermCompositor {
     fn summary(&mut self, _device: &wgpu::Device) -> Option<String> {
         let s = &self.stats;
         let ms = |d: Duration| d.as_secs_f64() * 1000.0 / s.draws.max(1) as f64;
-        (s.draws > 0).then(|| format!("terminals: {} slot draws, mean {:.3} ms of CPU each ({:.3} ms of it reading the screen and building quads)", s.draws, ms(s.total), ms(s.scene)))
+        (s.draws > 0).then(|| format!("terminals: {} slot draws, mean {:.3} ms of CPU each ({:.3} ms of it reading the screen and building quads), {} grid size changes", s.draws, ms(s.total), ms(s.scene), s.grid_changes))
     }
 }
 
 /// One terminal into its slot: whether it wants another frame (a blinking cursor), and how
 /// long its scene took to build.
-fn draw(gpu: &mut Gpu, slots: &mut HashMap<u32, Slot>, pass: &mut wgpu::RenderPass<'_>, site: &EffectSite<'_>, term: &Terminal, t: f64) -> (bool, Duration) {
+fn draw(gpu: &mut Gpu, slots: &mut HashMap<(u32, u32), Slot>, slot_key: (u32, u32), pass: &mut wgpu::RenderPass<'_>, site: &EffectSite<'_>, term: &Terminal, t: f64) -> (bool, Duration) {
     let [x, y, w, h] = site.instance.rect;
-    let slot_px = (w.round(), h.round());
-    term.sync_scale(site.scale);
-    term.fit_if_unsized(slot_px.0 as u32, slot_px.1 as u32);
+    // A shared-element flight can scale the slot (`site.scale` is the view's scale times the
+    // flight's): the grid keeps the size it was laid out at, so the program isn't resized on the
+    // way, and is drawn scaled instead, about the slot's top-left.
+    let k = site.scale / term.view_scale();
+    let k = if (k - 1.0).abs() < 1e-3 { 1.0 } else { k.max(1e-3) };
+    let slot_px = ((w / k).round(), (h / k).round());
+    // The first fit is to the slot as laid out; a scaled slot isn't that size.
+    if k == 1.0 {
+        term.fit_if_unsized(slot_px.0 as u32, slot_px.1 as u32);
+    }
     let started = Instant::now();
     let (scene, wants_frame) = term.scene(&mut gpu.atlas, slot_px, t);
     let built = started.elapsed();
     let Scene { insts, steps, images, origin } = &scene;
-    let slot = slots.entry(site.mark).or_insert_with(|| gpu.slot());
+    let slot = slots.entry(slot_key).or_insert_with(|| gpu.slot());
     // Images are uploaded when first drawn; the ones no longer placed go.
     let keep: HashSet<_> = images.iter().map(|i| (i.image, i.generation, i.source)).collect();
     slot.images.retain(|k, _| keep.contains(k));
@@ -322,10 +342,10 @@ fn draw(gpu: &mut Gpu, slots: &mut HashMap<u32, Slot>, pass: &mut wgpu::RenderPa
     }
     let globals = Globals {
         target: [site.size[0] as f32, site.size[1] as f32],
-        origin: [(x - site.origin[0]).round() + origin[0], (y - site.origin[1]).round() + origin[1]],
+        origin: [(x - site.origin[0]).round() + origin[0] * k, (y - site.origin[1]).round() + origin[1] * k],
         window_origin: site.origin,
         flags: site.srgb_blend as u32,
-        pad: 0,
+        scale: k,
         clip: site.instance.clip,
         fade: site.instance.fade,
     };

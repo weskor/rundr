@@ -24,15 +24,6 @@ fn golden_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden")
 }
 
-fn read_png(path: &Path) -> (u32, u32, Vec<u8>) {
-    let decoder = png::Decoder::new(std::io::BufReader::new(std::fs::File::open(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))));
-    let mut reader = decoder.read_info().unwrap();
-    let mut pixels = vec![0; reader.output_buffer_size().unwrap()];
-    let info = reader.next_frame(&mut pixels).unwrap();
-    pixels.truncate(info.buffer_size());
-    (info.width, info.height, pixels)
-}
-
 fn check(scene: &str) {
     if cfg!(not(target_os = "macos")) {
         eprintln!("skipping golden {scene}: goldens are drawn on macOS");
@@ -54,8 +45,8 @@ fn check(scene: &str) {
             misses.push(format!("{name}: {} is missing; run with RUNDR_UPDATE_GOLDENS=1 (render at {})", golden.display(), actual.display()));
             continue;
         }
-        let (width, height, drawn) = read_png(&actual);
-        let (golden_width, golden_height, expected) = read_png(&golden);
+        let (width, height, drawn) = common::read_png(&actual);
+        let (golden_width, golden_height, expected) = common::read_png(&golden);
         if (width, height) != (golden_width, golden_height) {
             misses.push(format!("{name}: size changed from {golden_width}x{golden_height} to {width}x{height}; render at {}", actual.display()));
             continue;

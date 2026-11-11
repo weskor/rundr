@@ -14,6 +14,7 @@ const POLL: Duration = Duration::from_millis(500);
 impl Rundr {
     /// Creates what's visible, drops what isn't, saves, focuses.
     pub fn sync(&mut self, tx: &mut Tx) {
+        self.colours_on_control(tx);
         self.model.order_spaces();
         let model = &self.model;
         let live = &self.live;
@@ -21,6 +22,7 @@ impl Rundr {
         let panes: std::collections::HashSet<String> = self.model.tabs().flat_map(|c| c.root.walk().into_iter().map(|n| n.id.clone())).collect();
         // `<pane>#frame` is where a pane's frame is, the target of a pane drag.
         self.rects.retain(|id, _| panes.contains(id.strip_suffix("#frame").unwrap_or(id)));
+        self.flights.borrow_mut().retain(|id, _| panes.contains(id));
         self.sync_terms();
         if self.window_active {
             let visible = self.visible_addresses();
@@ -89,6 +91,9 @@ impl Rundr {
 
     /// Runs before every frame: true when something the view shows changed.
     pub fn poll(&mut self, tx: &mut Tx) -> bool {
+        for shift in self.releases.drain(..) {
+            shift.set([0.0, 0.0]);
+        }
         let watched = self.watch_files(tx);
         // Last, so a toast a watcher just queued shows now. They keep their own wakes, so they
         // run on every poll, not twice a second.

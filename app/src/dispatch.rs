@@ -32,6 +32,13 @@ pub enum TerminalChange {
 impl Rundr {
     // ---- running commands ---------------------------------------------------
 
+    /// `El::motion` sets a subtree's colour spring along with its layout's, so the containers that
+    /// move on the folding spring (the sidebar, the pane frames) would fade a focus ring or a
+    /// selection on it too. Commits that change them say colours land on the control spring.
+    pub fn colours_on_control(&self, tx: &mut Tx) {
+        tx.color_motion(rune_theme_opencode::kit(self.dark()).motion.control);
+    }
+
     /// Runs an action string (`pane.split:right`) for the person.
     pub fn run_action(&mut self, action: &str, tx: &mut Tx) {
         match commands::parse_action(action) {
@@ -51,6 +58,7 @@ impl Rundr {
     /// Runs a command and says what it made or why not. A script (`person: false`) never gets
     /// a dialog: a missing argument is an error.
     pub fn run_as(&mut self, name: &str, args: Value, person: bool, tx: &mut Tx) -> Value {
+        self.colours_on_control(tx);
         let Some(command) = commands::find(name) else {
             return json!({ "error": format!("unknown command {name:?}") });
         };
@@ -130,6 +138,13 @@ impl Rundr {
     /// Starts a terminal for `space`, on `on` (another machine) or here. An empty `cwd`: the
     /// machine's home. With no argv, that machine's core picks its own shell.
     pub fn spawn(&self, argv: Option<Vec<String>>, cwd: String, space: &str, ctx: &str, on: Option<&str>) -> Result<String, String> {
+        // A scene has no core: its new terminals are names only, so a script can split, open
+        // tabs and spaces on top of one.
+        if self.core.is_none() && crate::scenes::requested() {
+            let address = format!("scene-t{}", self.born.borrow().len() + 1);
+            self.born.borrow_mut().insert(address.clone(), Instant::now());
+            return Ok(address);
+        }
         let core = self.core.clone().ok_or("not connected to the core")?;
         let argv = argv.unwrap_or_default();
         let cwd = Some(cwd).filter(|c| !c.is_empty());
@@ -245,7 +260,11 @@ impl Rundr {
     }
 
     fn start_terminal_change(&mut self, address: String, change: TerminalChange) {
-        let Some(core) = self.core.clone() else { return };
+        let core = self.core.clone();
+        // A scene has no core: its changes just succeed.
+        if core.is_none() && !crate::scenes::requested() {
+            return;
+        }
         let machine = address.split_once('/').map(|(m, _)| m);
         let (keep, labels) = match &change {
             TerminalChange::Keep { space, tab, .. } => (
@@ -255,11 +274,16 @@ impl Rundr {
             TerminalChange::Park => (false, json!({"herdr.space":"","herdr.tab":""})),
         };
         self.changing_terminals.insert(address.clone());
+        if let TerminalChange::Keep { tab, target: None, .. } = &change {
+            self.keeping.insert(address.clone(), tab.clone());
+        }
         let generation = self.generation;
         self.host.spawn("rundr-change", move |host| {
             let result = (|| {
-                core.call("terminal.label", json!({"terminal":address,"labels":labels}))?;
-                core.call("terminal.keep", json!({"terminal":address,"keep":keep}))?;
+                if let Some(core) = &core {
+                    core.call("terminal.label", json!({"terminal":address,"labels":labels}))?;
+                    core.call("terminal.keep", json!({"terminal":address,"keep":keep}))?;
+                }
                 anyhow::Ok(())
             })()
             .map_err(|e| format!("{e:#}"));
@@ -273,6 +297,7 @@ impl Rundr {
 
     fn apply_terminal_change(&mut self, address: String, change: TerminalChange, result: Result<(), String>, tx: &mut Tx) {
         self.changing_terminals.remove(&address);
+        self.keeping.remove(&address);
         if let Err(error) = result {
             tracing::error!("terminal change for {address} failed: {error}");
             self.toast("Could not change terminal pane", error, true, None);
@@ -280,6 +305,9 @@ impl Rundr {
         }
         match change {
             TerminalChange::Keep { space, tab, pane, name, target, axis } => {
+                // The peek showing it closes with the answer, whatever it is; when the pane
+                // arrives the card flies into it.
+                self.overlays.retain(|o| !matches!(o, Overlay::Peek { address: a } if *a == address));
                 if !self.live.contains_key(&address) {
                     return;
                 }
@@ -290,6 +318,7 @@ impl Rundr {
                     return;
                 }
                 if self.model.pane_of(&address).is_none() {
+                    tx.unclipped_flights();
                     let destination = target
                         .filter(|p| self.model.tab_of(p).is_some_and(|t| t.id == tab))
                         .or_else(|| self.model.tab(&tab).and_then(|t| t.root.panes().first().map(|p| p.id.clone())));

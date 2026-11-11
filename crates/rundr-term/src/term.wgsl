@@ -9,7 +9,8 @@ struct Globals {
     window_origin: vec2<f32>,
     // Bit 0: colors are blended sRGB-encoded (rune's default); else linear.
     flags: u32,
-    pad: u32,
+    // How much a flight scales the grid about `origin` (1 at rest).
+    scale: f32,
     clip: vec4<f32>,
     fade: vec4<u32>,
 }
@@ -40,8 +41,8 @@ struct VOut {
 @vertex
 fn vs(i: VIn) -> VOut {
     let c = vec2<f32>(f32(i.vi & 1u), f32((i.vi >> 1u) & 1u));
-    let top_left = g.origin + i.rect.xy;
-    let p = top_left + c * i.rect.zw;
+    let top_left = g.origin + i.rect.xy * g.scale;
+    let p = top_left + c * i.rect.zw * g.scale;
     var o: VOut;
     o.pos = vec4<f32>(p.x / g.extent.x * 2.0 - 1.0, 1.0 - p.y / g.extent.y * 2.0, 0.0, 1.0);
     o.corner = top_left;
@@ -60,7 +61,8 @@ fn to_linear(c: vec3<f32>) -> vec3<f32> {
 
 @fragment
 fn fs(i: VOut) -> @location(0) vec4<f32> {
-    let texel = vec2<i32>(floor(i.pos.xy - i.corner) + i.uv0);
+    // Nearest, in the grid's own pixels: a scaled flight is brief.
+    let texel = vec2<i32>(floor((i.pos.xy - i.corner) / g.scale) + i.uv0);
     // Always sampled: `textureSample` needs uniform control flow, and the kind isn't.
     let image = textureSampleLevel(image_tex, image_samp, i.tex, 0.0);
     let mask = textureLoad(mask_tex, texel, 0).r;

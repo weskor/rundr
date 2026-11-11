@@ -83,6 +83,11 @@ RUNDR_UPDATE_GOLDENS=1 cargo test -p rundr --test golden   # rewrite after an in
 `app/tests/scripted.rs` drives a scene with a `--script` and reads the `--tree` dump back (pressing a
 toast dismisses it and focuses its agent).
 
+`app/tests/motion.rs` checks motion the same way: frames at fixed times after a scripted split,
+zoom, keep-as-tab or sort (a scene's split starts a terminal that is a name only), the number of
+times a terminal's grid changes size, that the window goes back to drawing nothing, and Reduce
+Motion (`RUNDR_REDUCE_MOTION=1`).
+
 A failing scene writes its render to the temporary folder and names it in the failure. See
 [docs/design-system.md](docs/design-system.md) for what the surfaces are built from and the rules
 a UI change follows.

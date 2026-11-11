@@ -7,11 +7,19 @@ use super::data::{self, MachineGroup};
 use crate::agents::{self, Agent, Arranged, Kid, Sort};
 use crate::state::{RAIL_BELOW, Rundr, SIDEBAR_MAX, SIDEBAR_MIN};
 use crate::theme;
-use rune::{Cursor, Cx, Drag, El, Phase, PopupItem, PopupMenu, ScrollSpec, Tx, col, el, row, text};
+use rune::{Cursor, Cx, Drag, El, Phase, PopupItem, PopupMenu, ScrollSpec, SpringPair, Transition, Tx, col, el, row, text};
 use rune_kit::shell::{RowStatus, SidebarHeader, SidebarRow};
 use rune_kit::{ControlSize, IconButton, IconButtonVariant, Kit};
 use rune_theme_opencode::icons as ic;
 use serde_json::json;
+
+/// How a list's row arrives and leaves (a new space, an agent changing group): a fade on the
+/// control spring. Its neighbours slide to make or close the room on the list's own spring
+/// (`list`), and rows that stay slide to their new places the same way.
+fn present(k: &Kit, rows: Vec<El>) -> Vec<El> {
+    let fade = Transition::opacity().springs(SpringPair::new(k.motion.control, k.motion.control));
+    rows.into_iter().map(|r| r.transition(fade)).collect()
+}
 
 fn dot(color: rune::Color) -> El {
     el().size(7.0, 7.0).radius(3.5).fill(color)
@@ -118,7 +126,7 @@ fn spaces_section(s: &Rundr, k: &Kit, rail: bool, st: &theme::Status) -> El {
         .grow(1.0)
         .min_h(0.0)
         .child(head)
-        .child(col().key("spaces-list").w_full().grow(1.0).min_h(0.0).px(if rail { 4.0 } else { 8.0 }).pb(8.0).gap(2.0).scroll(ScrollSpec { stick_bottom: false }).children(rows))
+        .child(col().key("spaces-list").w_full().grow(1.0).min_h(0.0).px(if rail { 4.0 } else { 8.0 }).pb(8.0).gap(2.0).motion(k.motion.disclosure).scroll(ScrollSpec { stick_bottom: false }).children(present(k, rows)))
 }
 
 fn machine_fold_id(g: &MachineGroup) -> String {
@@ -346,7 +354,7 @@ fn agents_section(s: &Rundr, k: &Kit, rail: bool, st: &theme::Status) -> El {
         .grow(1.0)
         .min_h(0.0)
         .child(head)
-        .child(col().key("agents-list").w_full().grow(1.0).min_h(0.0).px(if rail { 4.0 } else { 8.0 }).pb(8.0).gap(2.0).scroll(ScrollSpec { stick_bottom: false }).children(body))
+        .child(col().key("agents-list").w_full().grow(1.0).min_h(0.0).px(if rail { 4.0 } else { 8.0 }).pb(8.0).gap(2.0).motion(k.motion.disclosure).scroll(ScrollSpec { stick_bottom: false }).children(present(k, body)))
 }
 
 fn rail_agent(k: &Kit, st: &theme::Status, a: &Agent, i: usize) -> El {

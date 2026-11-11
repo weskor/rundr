@@ -1,7 +1,10 @@
 //! The terminals on screen: per visible pane a core attachment (`Core::attach` at the pane's
 //! size), its bytes fed into a `rundr_term::Terminal`, what the terminal sends back going to
 //! `Core::input`, credits, resizes, focus, and what happens when the stream ends or the core
-//! goes away. A hidden terminal is detached; the core repaints it when shown again.
+//! goes away. A terminal of the shown tab stays attached while a zoom hides its pane (it leaves
+//! with a fade and returns whole); one the tab no longer has is detached, and the core repaints it
+//! when shown again. A terminal is attached at the core's size until its pane has been laid out,
+//! and only then is it resized.
 
 use crate::state::Rundr;
 use rundr_core::hc::{Attached, Stream};
@@ -45,12 +48,22 @@ impl Rundr {
     pub fn wanted_terms(&self) -> Vec<(String, String)> {
         let mut out = Vec::new();
         if let Some(tab) = self.model.active_tab() {
-            for n in tab.shown().visible_blocks() {
+            // Every pane of the tab, the zoomed-out ones too: they stay drawn while they leave
+            // and come back whole when the zoom ends.
+            let shown: Vec<&str> = tab.shown().visible_blocks().iter().map(|n| n.id.as_str()).collect();
+            let peeked = self.is_peeking();
+            for n in tab.root.visible_blocks() {
                 let Some(own) = n.terminal() else { continue };
-                match self.swapped.get(&n.id) {
-                    Some(a) => out.push((format!("{}{SWAP}", n.id), a.clone())),
-                    None => out.push((n.id.clone(), own.to_owned())),
+                let (key, address) = match self.swapped.get(&n.id) {
+                    Some(a) => (format!("{}{SWAP}", n.id), a.clone()),
+                    None => (n.id.clone(), own.to_owned()),
+                };
+                // The peek attaches a terminal of its own: a hidden pane showing the same one
+                // would be a second attachment to it for nothing.
+                if peeked == Some(address.as_str()) && !shown.contains(&n.id.as_str()) {
+                    continue;
                 }
+                out.push((key, address));
             }
         }
         if let Some(a) = self.is_peeking() {
@@ -124,12 +137,14 @@ impl Rundr {
         slot.token = token;
         slot.attaching = true;
         let (cols, rows) = slot.term.size();
+        let fitted = slot.term.is_fitted();
         let (address, key) = (slot.address.clone(), key.to_owned());
         let hint = self.live.get(&address).map(|r| (r["cols"].as_u64().unwrap_or(0) as u16, r["rows"].as_u64().unwrap_or(0) as u16));
-        // The terminal's size: attaching a hidden one doesn't resize its program. The core's
-        // record says what it is until the pane's layout does.
+        // The terminal's size: attaching one whose pane hasn't been laid out (hidden by a zoom, or
+        // not drawn yet) doesn't resize its program. The core's record says what it is until the
+        // pane's layout does.
         let (cols, rows) = match hint {
-            Some((c, r)) if cols == 0 || rows == 0 => (c.max(2), r.max(1)),
+            Some((c, r)) if !fitted && c > 0 && r > 0 => (c.max(2), r.max(1)),
             _ => (cols.max(2), rows.max(1)),
         };
         let facts = display_facts(&crate::theme::terminal_config(&self.settings, self.dark()));
@@ -155,7 +170,7 @@ impl Rundr {
                 slot.channel = Some(a.channel);
                 // The pane may have been laid out while the attach was in flight.
                 let now = slot.term.size();
-                if now != size && now.0 > 0 && now.1 > 0 {
+                if slot.term.is_fitted() && now != size {
                     core.resize(a.channel, now.0, now.1);
                 }
                 if let Some(t) = a.terminal.get("title").and_then(Value::as_str).filter(|t| !t.is_empty()) {

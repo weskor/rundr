@@ -83,6 +83,8 @@ pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>) -> El 
     let strip = TabStrip::new("tabs", TabOrientation::Horizontal)
         .tabs(infos.iter().map(|i| item_of(s, i, k)))
         .active(active.as_deref())
+        // A tab can be the place a peek flies to (keep as tab).
+        .matched_prefix(Some("tab"))
         .viewport_width(cx.layout_size("tabs").map(|z| z[0]))
         .drag_state(&s.tabs, |s: &mut Rundr| &mut s.tabs)
         .close_icon(&ic::XMARK_SMALL)

@@ -126,6 +126,9 @@ pub struct Rundr {
     pub listed_once: bool,
     pub born: RefCell<HashMap<String, Instant>>,
     pub changing_terminals: HashSet<String>,
+    /// A terminal being kept in a tab of its own, by address: the new tab's id, which the
+    /// peek showing it flies into when the tab arrives.
+    pub keeping: HashMap<String, String>,
     pub checking_closed: bool,
     pub quitting: bool,
     pub window_active: bool,
@@ -138,6 +141,10 @@ pub struct Rundr {
     /// times zoom) as the last frame drew at, which they are rasterised for.
     pub icons: Icons,
     pub pixel_scale: Cell<f32>,
+    /// Per pane, how its frame last flew (`views::main_area::Flight`).
+    pub flights: RefCell<HashMap<String, crate::views::main_area::Flight>>,
+    /// Flights whose start has been drawn: the next poll lets them go to their spring.
+    pub releases: Vec<rune::Live<[f32; 2]>>,
     pub settings_error: Option<String>,
     pub settings_stamp: Option<std::time::SystemTime>,
     pub keymap: Keymap,
@@ -190,6 +197,8 @@ impl Rundr {
         Rundr {
             icons: Icons::new(move || wake.update(|_, _| {})),
             pixel_scale: Cell::new(1.0),
+            flights: RefCell::new(HashMap::new()),
+            releases: Vec::new(),
             host,
             phase: Phase::Connecting,
             core: None,
@@ -211,6 +220,7 @@ impl Rundr {
             listed_once: false,
             born: RefCell::new(HashMap::new()),
             changing_terminals: HashSet::new(),
+            keeping: HashMap::new(),
             checking_closed: false,
             quitting: false,
             window_active: true,

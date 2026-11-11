@@ -7,7 +7,7 @@ use crate::geometry;
 use crate::state::{DividerDrag, PaneDrag, Rundr};
 use rundr_core::layout::{Axis, Content, Kind, Node, Size};
 use rundr_core::model::Tab;
-use rune::{Cursor, Cx, Drag, El, Phase, Tx, col, el, row, text};
+use rune::{Cursor, Cx, Drag, El, Live, Phase, Tx, col, el, row, text};
 use rune_kit::{Button, ButtonVariant, IconButton, IconButtonVariant, Kit, Spinner};
 use rune_theme_opencode::icons as ic;
 use serde_json::{Value, json};
@@ -27,7 +27,10 @@ pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>) -> El 
         && let Some(rect) = s.rects.get(target)
     {
         let [x, y, w, h] = geometry::drop_preview(*rect, *edge);
-        layer.push(super::elevate(k, el().key("drop-preview").absolute(x, y).size(w, h).radius(6.0).fill(k.c.border_focus.alpha(0.18)).border(2.0, k.c.border_focus).inert(), &k.elevation.floating));
+        // It slides and resizes to the next target on the control spring (the drag's own moves
+        // are instant, so `pane_drag` animates the ones that change the target).
+        let preview = el().key("drop-preview").absolute(x, y).size(w, h).radius(6.0).fill(k.c.border_focus.alpha(0.18)).border(2.0, k.c.border_focus).inert().motion(k.motion.control);
+        layer.push(super::elevate(k, preview, &k.elevation.floating));
     }
     frame.child(el().key("tree").w_full().h_full().child(tree))
 }
@@ -167,19 +170,62 @@ fn divider(s: &Rundr, k: &Kit, container: &Node, axis: Axis, index: usize, shown
     hit
 }
 
+/// The terminal a pane shows: its own, or the one swapped in.
+fn shown_address<'a>(s: &'a Rundr, n: &'a Node, content: &'a Content) -> Option<&'a str> {
+    match content {
+        Content::Terminal { terminal } => Some(s.swapped.get(&n.id).map(String::as_str).unwrap_or(terminal)),
+        _ => None,
+    }
+}
+
+/// The id a terminal's frame carries as `El::matched`, wherever it is drawn (a pane, the zoomed
+/// pane, the peek over the tab), so the frame flies between those places.
+pub fn flight_id(address: &str) -> String {
+    format!("term:{address}")
+}
+
+/// What holds a pane's content at the top of its frame while the frame flies. rune centres a
+/// `matched_crop` flight's content on the moving frame's height, `(moving - landed) / 2` below its
+/// top, so a split that halves a pane's height would float its header mid-frame. rune reports a
+/// flight's rect to no handler, but the view knows both ends: `shift` is set to a share of the
+/// opposite of that offset when the flight starts, and released a frame later to zero on the
+/// overlay spring, quicker than the flight's own (`disclosure`), so it catches up with it. The
+/// shares are below the full offset (the flight has travelled a little by the frame the shift
+/// lands, and a full one pushes the header above the frame): half the height change times
+/// `HOLD_SHRINKING` or `HOLD_GROWING`, found by measuring the header in rendered pixels
+/// (`app/tests/motion.rs`). The header stays whole inside the frame; it sits at most about 14
+/// points below the frame's top on the flight's first frame and 9 after.
+const HOLD_SHRINKING: f32 = 0.375;
+const HOLD_GROWING: f32 = 0.43;
+
+#[derive(Clone)]
+pub struct Flight {
+    /// The pane's parent (or `zoom`) in the last view: a split, a move or a zoom change it, a
+    /// resize doesn't, and only those start a flight.
+    place: String,
+    /// The place changed in the last view: the frame's next layout starts a flight.
+    armed: std::rc::Rc<std::cell::Cell<bool>>,
+    shift: Live<[f32; 2]>,
+}
+
 fn pane(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, n: &Node, content: &Content, tab: &Tab, multi: bool) -> El {
     let c = &k.c;
     let focused = tab.focused_pane().as_deref() == Some(n.id.as_str()) && s.model.active_tab().is_some_and(|t| t.id == tab.id);
+    let address = shown_address(s, n, content);
+    // The peek card shows this terminal: the frame flies out to it, and leaves a hole.
+    let lifted = address.is_some() && s.is_peeking() == address;
     let body = match content {
-        Content::Terminal { terminal } => terminal_body(s, cx, k, n, terminal),
-        Content::Mod { name, .. } => placeholder(k, &format!("mod: {name}"), "This pane is a herdr-app mod. rundr keeps it in the layout untouched but can't show it."),
-        Content::Context { .. } | Content::Agent { .. } => placeholder(k, "layout block", "This block belongs to a herdr-app window layout; rundr doesn't draw it."),
+        _ if lifted => None,
+        Content::Terminal { terminal } => Some(terminal_body(s, cx, k, n, terminal)),
+        Content::Mod { name, .. } => Some(placeholder(k, &format!("mod: {name}"), "This pane is a herdr-app mod. rundr keeps it in the layout untouched but can't show it.")),
+        Content::Context { .. } | Content::Agent { .. } => Some(placeholder(k, "layout block", "This block belongs to a herdr-app window layout; rundr doesn't draw it.")),
     };
     let dark = k.dark;
     let bg = crate::theme::terminal_theme(dark, 1.0).bg;
     let fill = crate::theme::hex(&format!("#{:02x}{:02x}{:02x}", bg.0, bg.1, bg.2)).unwrap_or(k.c.bg_base);
+    let id = address.map_or_else(|| format!("pane-{}", n.id), flight_id);
     let mut frame = col()
-        .key(format!("pane-{}", n.id))
+        .key(if lifted { format!("hole-{}", n.id) } else { format!("pane-{}", n.id) })
         .w_full()
         .h_full()
         .min_w(0.0)
@@ -188,10 +234,46 @@ fn pane(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, n: &Node, content: &Content, tab
         .clip_rounded(8.0)
         .fill(fill)
         .border(1.0, if focused && multi { c.border_focus } else { c.border_weak });
-    if multi || tab.zoomed.is_some() {
-        frame = frame.child(header(s, k, n, content, tab, focused));
+    if !lifted {
+        // A split, a close, a move or a zoom put the frame somewhere else in the tree: it flies there,
+        // its grid already at the size it lands at and cropped to the moving frame.
+        frame = frame.matched(id).matched_crop().motion(k.motion.disclosure);
     }
-    tracked(frame.child(body), &format!("{}#frame", n.id))
+    if let Some(body) = body {
+        let place = if tab.zoomed.as_deref() == Some(n.id.as_str()) { "zoom".to_owned() } else { tab.root.parent_of(&n.id).map_or_else(String::new, |p| p.id.clone()) };
+        let flight = {
+            let mut flights = s.flights.borrow_mut();
+            let f = flights.entry(n.id.clone()).or_insert_with(|| Flight { place: place.clone(), armed: Default::default(), shift: Live::new([0.0; 2]) });
+            if f.place != place {
+                f.place = place;
+                // Under Reduce Motion nothing flies, so nothing needs holding.
+                f.armed.set(!cx.is_reduced_motion());
+            }
+            f.clone()
+        };
+        let mut inner = col().key(format!("content-{}", n.id)).w_full().grow(1.0).min_h(0.0).live_offset(flight.shift.smooth(k.motion.overlay));
+        if multi || tab.zoomed.is_some() {
+            inner = inner.child(header(s, k, n, content, tab, focused));
+        }
+        frame = frame.child(inner.child(body));
+        let (id, armed, shift) = (format!("{}#frame", n.id), flight.armed, flight.shift);
+        return frame.on_layout_tx(move |s: &mut Rundr, r: [f32; 4], tx: &mut Tx| {
+            let before = s.rects.get(&id).copied();
+            if before != Some(r) {
+                s.rects.insert(id.clone(), r);
+            }
+            if armed.replace(false)
+                && let Some(before) = before
+                && (before[3] - r[3]).abs() > 0.5
+            {
+                shift.snap([0.0, (r[3] - before[3]) * if r[3] < before[3] { HOLD_SHRINKING } else { HOLD_GROWING }]);
+                // Drawn at the start of the flight; the next poll lets it go to the spring.
+                s.releases.push(shift.clone());
+                tx.wake_after(std::time::Duration::ZERO);
+            }
+        });
+    }
+    tracked(frame, &format!("{}#frame", n.id))
 }
 
 fn header(s: &Rundr, k: &Kit, n: &Node, content: &Content, tab: &Tab, focused: bool) -> El {
@@ -229,8 +311,23 @@ fn header(s: &Rundr, k: &Kit, n: &Node, content: &Content, tab: &Tab, focused: b
         .child(button(&ic::XMARK_SMALL, "Close pane", format!("close-{id}"), "pane.close", id.clone()));
     let drag_id = id.clone();
     let press_id = id.clone();
+    let dragging = s.pane_drag.as_ref().is_some_and(|d| d.pane == id);
+    // Panes move by their header; the grip takes the icon's place on hover (and while it's being
+    // dragged), so it never covers the title.
+    let movable = tab.zoomed.is_none();
+    let program = match icon {
+        Some((icon, tint)) => super::program_icon(s, k, &icon, tint, 13.0, if focused { c.text_base } else { c.text_muted }),
+        None => el().size(13.0, 13.0),
+    };
+    let lead = if movable {
+        let program = if dragging { program.opacity(0.0) } else { program.group_opacity(1.0, 0.0) };
+        el().key(format!("lead-{id}")).size(13.0, 13.0).child(program).child(grip(k, &id, dragging))
+    } else {
+        program
+    };
     row()
         .key(format!("header-{id}"))
+        .hover_group()
         .w_full()
         .h(HEADER)
         .px(8.0)
@@ -238,14 +335,23 @@ fn header(s: &Rundr, k: &Kit, n: &Node, content: &Content, tab: &Tab, focused: b
         .center_y()
         .fill(if focused { c.layer_02 } else { c.layer_01 })
         .cursor(if s.pane_drag.as_ref().is_some_and(|d| d.pane == id) { Cursor::Grabbing } else { Cursor::Grab })
-        .child(match icon {
-            Some((icon, tint)) => super::program_icon(s, k, &icon, tint, 13.0, if focused { c.text_base } else { c.text_muted }),
-            None => el().size(13.0, 13.0),
-        })
+        .child(lead)
         .child(text(title).font(k.ty.small).color(if focused { c.text_base } else { c.text_muted }).truncate().grow(1.0))
         .child(buttons)
         .on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.run("pane.focus", json!({ "pane": press_id }), tx))
         .on_drag(move |s: &mut Rundr, d: &mut Drag, tx: &mut Tx| pane_drag(s, d, tx, &drag_id))
+}
+
+/// The header's grip: two rows of three dots in the icon's slot, shown while the pointer is over
+/// the header (hover is instant, rule 4) and while the pane is dragged. It takes no input: the
+/// header drags.
+fn grip(k: &Kit, pane: &str, dragging: bool) -> El {
+    let c = &k.c;
+    let dot = || el().size(2.0, 2.0).radius(1.0).fill(if dragging { c.text_base } else { c.text_muted });
+    let line = || row().gap(2.0).child(dot()).child(dot()).child(dot());
+    let dots = col().key(format!("grip-{pane}")).gap(2.0).child(line()).child(line());
+    let dots = if dragging { dots } else { dots.group_opacity(0.0, 1.0) };
+    row().absolute(0.0, 0.0).w_full().h_full().center().inert().a11y_hidden().child(dots)
 }
 
 /// Dragging a pane by its header: where it would land, then the move on release.
@@ -266,6 +372,10 @@ fn pane_drag(s: &mut Rundr, d: &mut Drag, tx: &mut Tx, pane: &str) {
                 })
             });
             if let Some(drag) = s.pane_drag.as_mut() {
+                // The pointer's own moves land at once; a new target animates the preview to it.
+                if drag.target != target {
+                    tx.animated();
+                }
                 drag.moving = true;
                 drag.target = target;
             }

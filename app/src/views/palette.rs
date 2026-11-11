@@ -149,7 +149,11 @@ pub fn build(s: &Rundr, _cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>) {
         .leading_icon(&ic::MAGNIFYING_GLASS)
         .large()
         .on_edit(|s: &mut Rundr| &mut s.palette.edit)
-        .on_change(|s: &mut Rundr, _tx: &mut Tx| s.palette.active = 0)
+        // Typing is an instant change; the list's height follows the matches on the control spring instead of stepping.
+        .on_change(|s: &mut Rundr, tx: &mut Tx| {
+            s.palette.active = 0;
+            tx.animated();
+        })
         .on_key(|s: &mut Rundr, ev: &KeyEvent, tx: &mut Tx| s.palette_key(ev, tx))
         .build(k)
         .key("palette-input");
@@ -196,6 +200,7 @@ pub fn build(s: &Rundr, _cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>) {
         .gap(6.0)
         .radius(k.radius.lg)
         .fill(c.layer_01)
+        .motion(k.motion.control)
         .role("dialog")
         .label("Command palette")
         .modal(true, |s: &mut Rundr| s.close_overlay())
