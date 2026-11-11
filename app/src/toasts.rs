@@ -48,6 +48,12 @@ impl Toasts {
         self.queue.push(Command::Dismiss(id));
     }
 
+    /// The titles of toasts queued and not yet shown (a test has no clock to pump them with).
+    #[cfg(test)]
+    pub fn pending_titles(&self) -> Vec<String> {
+        self.queue.iter().filter_map(|c| if let Command::Show(v) = c { Some(v.title.clone()) } else { None }).collect()
+    }
+
     pub fn stack(&self) -> &ToastStack<ToastView> {
         &self.stack
     }

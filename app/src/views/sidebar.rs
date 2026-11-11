@@ -1,22 +1,35 @@
-//! The sidebar: spaces (herdr-app's spaces mod: avatar, branch, drag to reorder, a header
-//! per machine) over the agents list (its agents mod: Needs you, Done, Working and Idle, or
-//! grouped by space; pins; sub-agents under their parent). It collapses to a rail of numbers
-//! and status marks, and its right edge drags to resize.
+//! The sidebar: one tree of projects. Every level is a place and has at most one agent: a project's header is
+//! the project and its lead; under it a row per worktree (the main checkout, each work item's worker and
+//! request, any other worktree a space is open in); sub-agents hang under their row. Spaces outside any
+//! repository are under Other, and a remote machine keeps its own group. The same list can be flat, most
+//! urgent first (`Sort::Urgency`). It collapses to a rail of numbers and status marks, and its right edge
+//! drags to resize.
 
-use super::data::{self, MachineGroup};
-use crate::agents::{self, Agent, Arranged, Kid, Sort};
+use super::review;
+use crate::agents::{self, Agent, Kid, Sort};
 use crate::state::{RAIL_BELOW, Rundr, SIDEBAR_MAX, SIDEBAR_MIN};
 use crate::theme;
+use crate::tree::{AgentFact, Entry, Group, Row as TreeRow, Tree};
 use rune::{Cursor, Cx, Drag, El, Phase, PopupItem, PopupMenu, ScrollSpec, SpringPair, Transition, Tx, col, el, row, text};
-use rune_kit::shell::{RowStatus, SidebarHeader, SidebarRow};
-use rune_kit::{ControlSize, IconButton, IconButtonVariant, Kit};
+use rune_kit::shell::{ROW_HEIGHT, RowStatus, SidebarHeader, SidebarRow};
+use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Kit};
 use rune_theme_opencode::icons as ic;
-use serde_json::json;
+use serde_json::{Value, json};
+use std::collections::{HashMap, HashSet};
 
-/// How a list's row arrives and leaves (a new space, an agent changing group): a fade on the
-/// control spring. Its neighbours slide to make or close the room on the list's own spring
-/// (`list`), and rows that stay slide to their new places the same way.
-fn present(k: &Kit, rows: Vec<El>) -> Vec<El> {
+/// What every row of one build is drawn from: the state, the kit, the agents and sub-agents (once).
+struct Ctx<'a> {
+    s: &'a Rundr,
+    k: &'a Kit,
+    st: &'a theme::Status,
+    agents: &'a [Agent],
+    kids: &'a [Kid],
+}
+
+/// How a list's row arrives and leaves (a new space, a row changing group): a fade on the control spring. Its
+/// neighbours slide to make or close the room on the list's own spring, and rows that stay slide to their new
+/// places the same way.
+pub(super) fn present(k: &Kit, rows: Vec<El>) -> Vec<El> {
     let fade = Transition::opacity().springs(SpringPair::new(k.motion.control, k.motion.control));
     rows.into_iter().map(|r| r.transition(fade)).collect()
 }
@@ -32,18 +45,14 @@ fn ring(color: rune::Color) -> El {
 pub fn build(s: &Rundr, _cx: &mut Cx<Rundr>, k: &Kit, _layer: &mut Vec<El>) -> El {
     let rail = s.rail();
     let width = s.sidebar_width();
-    let status = theme::status(k.dark);
-    let spaces = spaces_section(s, k, rail, &status);
-    let agents = agents_section(s, k, rail, &status);
-    let divider = el().w_full().h(1.0).fill(k.c.border_weak);
-    let content = col().key("sidebar-content").w_full().h_full().min_h(0.0).child(spaces).child(divider).child(agents);
-    col()
-        .key("sidebar")
-        .w(width)
-        .h_full()
-        .min_h(0.0)
-        .fill(k.c.bg_deep)
-        .child(content)
+    let st = theme::status(k.dark);
+    // The tree and what its rows are drawn from, worked out once for the whole list.
+    let (tree, agents, kids) = s.tree_ctx();
+    let cx = Ctx { s, k, st: &st, agents: &agents, kids: &kids };
+    let head = head(s, k, &tree, rail);
+    let list = if rail { rail_list(&cx, &tree) } else { tree_list(&cx, &tree) };
+    let content = col().key("sidebar-content").w_full().h_full().min_h(0.0).child(head).child(list);
+    col().key("sidebar").w(width).h_full().min_h(0.0).fill(k.c.bg_deep).child(content)
 }
 
 /// The sidebar's right edge, a few points either side of it: drag to resize; below the rail's
@@ -72,19 +81,37 @@ pub fn resize_handle(s: &Rundr) -> El {
         })
 }
 
-// ---- spaces -------------------------------------------------------------------
+// ---- the head ------------------------------------------------------------------
 
-fn spaces_section(s: &Rundr, k: &Kit, rail: bool, st: &theme::Status) -> El {
+fn head(s: &Rundr, k: &Kit, tree: &Tree, rail: bool) -> El {
     let c = &k.c;
-    let new = IconButton::new(&ic::PLUS)
-        .control_size(ControlSize::Large)
-        .variant(IconButtonVariant::GhostMuted)
-        .label("New space")
-        .on_press_tx(|s: &mut Rundr, tx: &mut Tx| s.run("space.new", serde_json::Value::Null, tx))
-        .build(k)
-        .key("space-new");
+    let button = |icon: &'static rune::Icon, label: &str, key: &str, f: fn(&mut Rundr, &mut Tx)| {
+        IconButton::new(icon).control_size(ControlSize::Large).variant(IconButtonVariant::GhostMuted).label(label.to_owned()).on_press_tx(f).build(k).key(key.to_owned())
+    };
+    let new = button(&ic::PLUS, "New space", "space-new", |s, tx| s.run("space.new", Value::Null, tx));
     let new = super::tip_keys(&s.keymap, new, "New space", Some("space.new"));
-    let head = row()
+    let mut tools = row().gap(2.0);
+    // Sorting and the review tools say something only when there is more than one thing to sort or work to review.
+    if !rail && !tree.is_bare() {
+        let urgency = s.tracker.sort == Sort::Urgency;
+        let sort = IconButton::new(if urgency { &ic::OUTLINE_LIST_CHANGELOG } else { &ic::WORKSPACE })
+            .control_size(ControlSize::Large)
+            .variant(IconButtonVariant::GhostMuted)
+            .label(if urgency { "By urgency; press to group by project" } else { "By project; press to list by urgency" })
+            .on_press(|s: &mut Rundr| {
+                s.tracker.sort = if s.tracker.sort == Sort::Urgency { Sort::Project } else { Sort::Urgency };
+                s.save_tracker();
+            })
+            .build(k)
+            .key("agents-sort");
+        tools = tools.child(super::tip_keys(&s.keymap, sort, if urgency { "Group by project" } else { "List by urgency" }, None));
+        if !s.lead.items.is_empty() {
+            let refresh = button(&ic::OUTLINE_ROTATE_CLOCKWISE, "Refresh reviews", "review-refresh", |s, tx| s.run("review.refresh", Value::Null, tx));
+            let board = button(&ic::WINDOW_ANALYTICS, "Review board", "review-board", |s, tx| s.run("review.board", Value::Null, tx));
+            tools = tools.child(super::tip_keys(&s.keymap, refresh, "Refresh reviews", Some("review.refresh"))).child(super::tip_keys(&s.keymap, board, "Review board", Some("review.board")));
+        }
+    }
+    row()
         .key("spaces-head")
         .w_full()
         .h(34.0)
@@ -94,319 +121,479 @@ fn spaces_section(s: &Rundr, k: &Kit, rail: bool, st: &theme::Status) -> El {
         .justify_between()
         .window_drag()
         .child(if rail { el() } else { text("Spaces").font(k.ty.small_medium).color(c.text_faint) })
-        .child(new);
-    let groups = data::machine_groups(&s.model, &s.machines);
-    let several = groups.len() > 1 && groups.iter().skip(1).any(|g| !g.spaces.is_empty() || s.machines.iter().any(|m| m["name"].as_str() == g.machine.as_deref()));
-    let mut rows: Vec<El> = Vec::new();
-    for g in &groups {
-        if several {
-            rows.push(machine_header(s, k, g, rail));
-            if s.folded(&machine_fold_id(g)) {
-                continue;
-            }
-            if g.spaces.is_empty() {
-                rows.push(empty_machine(s, k, g, rail));
-                continue;
-            }
-        }
-        for (i, &idx) in g.spaces.iter().enumerate() {
-            rows.push(space_row(s, k, st, idx, i, g, rail));
-        }
-    }
-    if s.model.spaces.is_empty() {
-        rows.push(
-            col().key("no-spaces").w_full().px(12.0).py(8.0).child(
-                text(if rail { "\u{2026}".into() } else { "No spaces yet. Press + to make one.".to_owned() }).font(k.ty.small).color(c.text_faint).wrap(),
-            ),
-        );
-    }
-    col()
-        .key("spaces")
-        .w_full()
-        .grow(1.0)
-        .min_h(0.0)
-        .child(head)
-        .child(col().key("spaces-list").w_full().grow(1.0).min_h(0.0).px(if rail { 4.0 } else { 8.0 }).pb(8.0).gap(2.0).motion(k.motion.disclosure).scroll(ScrollSpec { stick_bottom: false }).children(present(k, rows)))
+        .child(tools.child(new))
 }
 
-fn machine_fold_id(g: &MachineGroup) -> String {
-    format!("machine:{}", g.machine.as_deref().unwrap_or(""))
-}
+// ---- the list ------------------------------------------------------------------
 
-fn machine_state<'a>(s: &'a Rundr, name: &str) -> Option<&'a str> {
-    s.machines.iter().find(|m| m["name"] == name).and_then(|m| m["state"].as_str())
-}
-
-fn machine_header(s: &Rundr, k: &Kit, g: &MachineGroup, rail: bool) -> El {
-    let name = g.machine.clone();
-    let connected = name.as_deref().is_none_or(|m| machine_state(s, m) == Some("connected"));
-    let id = machine_fold_id(g);
-    let folded = s.folded(&id);
-    let label = name.clone().unwrap_or_else(|| "This computer".into());
-    let mut head = SidebarHeader::new(if rail { String::new() } else { label.clone() }).collapsed(folded).count(g.spaces.len());
-    if !connected && !rail {
-        let state = name.as_deref().and_then(|m| machine_state(s, m)).unwrap_or("asleep").replace('_', " ");
-        head = head.action(text(state).font(k.ty.small).color(k.c.text_faint));
-    }
-    head.on_toggle(move |s: &mut Rundr, _| s.toggle_folded(&id)).build(k).key(format!("machine-{}", name.unwrap_or_default()))
-}
-
-fn empty_machine(s: &Rundr, k: &Kit, g: &MachineGroup, rail: bool) -> El {
-    let name = g.machine.clone();
-    let connected = name.as_deref().is_none_or(|m| machine_state(s, m) == Some("connected"));
-    let label = if !connected { "Not connected".to_owned() } else if rail { "+".into() } else { "New space there".into() };
-    let mut r = row().key(format!("machine-empty-{}", name.clone().unwrap_or_default())).w_full().h(28.0).px(8.0).center_y().radius(7.0).hover(k.c.hover);
-    r = r.child(text(label).font(k.ty.small).color(k.c.text_faint));
-    if connected {
-        r = r.on_press_tx(move |s: &mut Rundr, tx: &mut Tx| {
-            let args = name.as_ref().map(|m| json!({ "machine": m })).unwrap_or(serde_json::Value::Null);
-            s.run("space.new", args, tx);
-        });
-    }
-    r
-}
-
-fn space_row(s: &Rundr, k: &Kit, st: &theme::Status, idx: usize, i: usize, g: &MachineGroup, rail: bool) -> El {
-    let space = &s.model.spaces[idx];
-    let home = s.home();
-    let name = s.model.space_name(space, &home);
-    let selected = s.model.active.as_deref() == Some(space.id.as_str());
-    let state = data::space_status(&s.model, space);
-    let id = space.id.clone();
-    if rail {
-        let glyph = match state {
-            Some(w @ ("blocked" | "done")) => Some(st.of(w)),
-            _ => None,
-        };
-        let number = text((idx + 1).to_string()).font(k.ty.small).color(if selected { k.c.text_base } else { k.c.text_muted });
-        let mut r = row()
-            .key(format!("space-{}", space.id))
-            .w_full()
-            .h(26.0)
-            .center()
-            .gap(4.0)
-            .radius(6.0)
-            .fill(if selected { k.c.layer_02 } else { rune::Color::TRANSPARENT })
-            .hover(k.c.hover)
-            .role("button")
-            .label(name.clone())
-            .on_press_tx({
-                let id = id.clone();
-                move |s: &mut Rundr, tx: &mut Tx| s.run("space.select", json!({ "id": id }), tx)
-            })
-            .child(number);
-        if let Some(c) = glyph {
-            r = r.child(dot(c));
-        }
-        return space_menu(r, id);
-    }
-    let first = space.active_tab().and_then(|c| c.focused_pane()).and_then(|p| s.model.address_of(&p));
-    let info = first.as_deref().and_then(|a| s.model.folder_info.get(a));
-    // A folder that isn't a repo has nothing to say after the name.
-    let tail = info
-        .filter(|f| f.branch.is_some())
-        .map(|f| {
-            let repo = std::path::Path::new(&f.top).file_name().and_then(|n| n.to_str()).unwrap_or("").to_owned();
-            data::git_tail(&name, &repo, f.branch.as_deref())
-        })
-        .unwrap_or_default();
-    let initial = name.chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_else(|| "?".into());
-    let avatar = row()
-        .size(18.0, 18.0)
-        .radius(5.0)
-        .center()
-        .fill(theme::avatar(&space.id))
-        .child(text(initial).font(rune::TextStyle { size: 10.5, line_height: 12.0, weight: 700.0, ..k.ty.small_medium }).color(theme::AVATAR_INK));
-    let mut r = SidebarRow::new(name.clone()).height(30.0).avatar(avatar).selected(selected);
-    if !tail.is_empty() {
-        r = r.detail(tail);
-    }
-    match state {
-        Some("blocked") => r = r.status(RowStatus::Attention),
-        Some("done") => r = r.status(RowStatus::Unread),
-        Some("working") => r = r.status(RowStatus::Busy),
-        _ => {}
-    }
-    let first_global = g.spaces.first().copied().unwrap_or(0);
-    let row = r
-        .on_select({
-            let id = id.clone();
-            move |s: &mut Rundr, tx: &mut Tx| s.run("space.select", json!({ "id": id }), tx)
-        })
-        .on_double_click({
-            let id = id.clone();
-            move |s: &mut Rundr, tx: &mut Tx| s.run("space.rename", json!({ "id": id }), tx)
-        })
-        .reorder(&s.reorder, i, g.spaces.len(), |s: &mut Rundr| &mut s.reorder, {
-            let id = id.clone();
-            move |s: &mut Rundr, _from, to| {
-                // The model's positions are over every space; moves stay inside the machine's block.
-                let mut tx = Tx::default();
-                s.run("space.move", json!({ "id": id, "index": first_global + to + 1 }), &mut tx);
-            }
-        })
-        .build(k)
-        .key(format!("space-{}", space.id));
-    space_menu(row, id)
-}
-
-fn space_menu(row: El, id: String) -> El {
-    row.on_secondary_press(move |_: &mut Rundr, press, tx: &mut Tx| {
-        let id = id.clone();
-        let menu = PopupMenu::new()
-            .item(PopupItem::new("tab", "New tab here"))
-            .item(PopupItem::new("rename", "Rename"))
-            .separator()
-            .item(PopupItem::new("close", "Close space"));
-        tx.popup_menu(menu, press, move |s: &mut Rundr, picked, tx| {
-            let (name, args) = match picked.as_deref() {
-                Some("tab") => ("tab.new", json!({ "space": id })),
-                Some("rename") => ("space.rename", json!({ "id": id })),
-                Some("close") => ("space.close", json!({ "id": id })),
-                _ => return,
-            };
-            s.run(name, args, tx);
-        });
-    })
-}
-
-// ---- agents -------------------------------------------------------------------
-
-fn agent_status(k: &Kit, st: &theme::Status, status: &str, compact: bool) -> El {
-    match status {
-        "working" => rune_kit::Spinner::new().size(12.0).color(st.working).build(k),
-        "blocked" if compact => el()
-            .size(14.0, 14.0)
-            .radius(4.0)
-            .center()
-            .fill(st.blocked.alpha(0.15))
-            .child(text("!").font(k.ty.small_medium).color(st.blocked)),
-        "blocked" => row().px(6.0).h(18.0).radius(5.0).center_y().fill(st.blocked.alpha(0.15)).child(text("Needs you").font(rune::TextStyle { size: 10.5, line_height: 12.0, ..k.ty.small_medium }).color(st.blocked)),
-        "idle" => ring(st.idle),
-        "done" => dot(st.done),
-        _ => dot(st.idle.alpha(0.0)),
-    }
-}
-
-fn agents_section(s: &Rundr, k: &Kit, rail: bool, st: &theme::Status) -> El {
+fn tree_list(cx: &Ctx, tree: &Tree) -> El {
+    let (s, k) = (cx.s, cx.k);
     let c = &k.c;
-    let rows = s.agent_rows();
-    let kids = s.kids();
-    let arranged = agents::arrange(&s.tracker, &rows, &kids);
-    let by_priority = s.tracker.sort == Sort::Priority;
-    let sort = IconButton::new(if by_priority { &ic::OUTLINE_LIST_CHANGELOG } else { &ic::WORKSPACE })
-        .control_size(ControlSize::Large)
-        .variant(IconButtonVariant::GhostMuted)
-        .label(if by_priority { "Sorted by priority; press to group by space" } else { "Grouped by space; press to sort by priority" })
-        .on_press(|s: &mut Rundr| {
-            s.tracker.sort = if s.tracker.sort == Sort::Priority { Sort::Grouped } else { Sort::Priority };
-            s.save_tracker();
-        })
-        .build(k)
-        .key("agents-sort");
-    let sort = super::tip_keys(&s.keymap, sort, if by_priority { "Group by space" } else { "Sort by priority" }, None);
-    let head = row()
-        .key("agents-head")
-        .w_full()
-        .h(34.0)
-        .pl(if rail { 0.0 } else { 16.0 })
-        .pr(if rail { 0.0 } else { 8.0 })
-        .center_y()
-        .justify_between()
-        .child(if rail { el() } else { text("Agents").font(k.ty.small_medium).color(c.text_faint) })
-        .child(if rail { el() } else { sort });
-    let mut body: Vec<El> = Vec::new();
-    if arranged.list.is_empty() {
-        body.push(
-            col().key("no-agents").w_full().px(if rail { 2.0 } else { 8.0 }).py(4.0).child(
-                text(if rail { "\u{2013}".to_owned() } else { "No agent status yet. Agents show up here when they report their status.".to_owned() })
-                    .font(k.ty.small)
-                    .color(c.text_faint)
-                    .wrap(),
-            ),
-        );
-    }
-    let listed = &arranged;
-    if rail {
-        for (i, a) in listed.list.iter().enumerate() {
-            body.push(rail_agent(k, st, a, i));
+    let mut rows: Vec<El> = Vec::new();
+    let pinned = |r: &TreeRow| r.agent.as_ref().is_some_and(|a| s.tracker.pins.contains(&a.address));
+    let review_of = |id: &str| s.lead.state(id);
+    if s.tracker.sort == Sort::Urgency && !tree.is_bare() {
+        for entry in crate::tree::screen(tree, true, &review_of, &pinned) {
+            match entry {
+                Entry::Lead(g) => rows.push(lead_row(cx, g)),
+                Entry::Row(r, g) => rows.extend(tree_row(cx, r, g.map(|g| g.label.as_str()), 0, None, None, g.is_none())),
+            }
+        }
+    } else if tree.is_bare() {
+        // One project with nothing but spaces: as plain as the list was before projects, each row naming its space.
+        for r in crate::tree::pinned_first(&tree.groups[0].rows, &pinned) {
+            rows.extend(tree_row(cx, r, None, 0, None, None, true));
         }
     } else {
-        for g in &listed.groups {
-            let open = !s.folded(&format!("agents:{}", g.id));
-            let top = agents::top_status(g.members.iter().map(|&m| listed.list[m].status.as_str()));
-            let id = format!("agents:{}", g.id);
-            let mut head = SidebarHeader::new(g.label.clone()).collapsed(!open).count(g.members.len());
-            if !open && !by_priority && let Some(t) = top.filter(|t| *t != "idle") {
-                head = head.action(agent_status(k, st, t, true));
+        for g in &tree.groups {
+            let id = format!("project:{}", g.id);
+            let folded = s.folded(&id);
+            rows.push(project_header(cx, g, folded, &id));
+            if folded {
+                continue;
             }
-            body.push(head.on_toggle(move |s: &mut Rundr, _| s.toggle_folded(&id)).build(k).key(format!("group-{}", g.id)));
-            if open {
-                for &m in &g.members {
-                    body.extend(agent_rows(s, k, st, listed, &kids, m, by_priority, g.id == "pinned"));
+            rows.extend(lead_helpers(cx, g));
+            let ordered = crate::tree::pinned_first(&g.rows, &pinned);
+            for r in &ordered {
+                let twin = ordered.iter().filter(|o| o.branch == r.branch && !r.branch.is_empty()).count() > 1;
+                rows.extend(tree_row(cx, r, None, 2, None, Some(&g.name), twin));
+            }
+        }
+        if !tree.other.is_empty() {
+            let folded = s.folded("other");
+            rows.push(other_header(k, folded, tree.other.len()));
+            if !folded {
+                for (i, r) in crate::tree::pinned_first(&tree.other, &pinned).into_iter().enumerate() {
+                    rows.extend(tree_row(cx, r, None, 2, Some((i, &tree.other)), None, true));
                 }
             }
         }
     }
-    col()
-        .key("agents")
-        .w_full()
-        .grow(1.0)
-        .min_h(0.0)
-        .child(head)
-        .child(col().key("agents-list").w_full().grow(1.0).min_h(0.0).px(if rail { 4.0 } else { 8.0 }).pb(8.0).gap(2.0).motion(k.motion.disclosure).scroll(ScrollSpec { stick_bottom: false }).children(present(k, body)))
-}
-
-fn rail_agent(k: &Kit, st: &theme::Status, a: &Agent, i: usize) -> El {
-    let pane = a.pane.clone();
-    row()
-        .key(format!("ag-{}", a.address))
-        .w_full()
-        .h(26.0)
-        .center()
-        .gap(4.0)
-        .radius(6.0)
-        .fill(if a.focused { k.c.layer_02 } else { rune::Color::TRANSPARENT })
-        .hover(k.c.hover)
-        .role("button")
-        .label(format!("{} {}", a.space_name, a.status))
-        .on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.run("pane.focus", json!({ "pane": pane }), tx))
-        .child(text((i + 1).to_string()).font(k.ty.small).color(k.c.text_muted))
-        .child(agent_status(k, st, &a.status, true))
-}
-
-/// An agent's row and its sub-agents (unless folded).
-#[allow(clippy::too_many_arguments)]
-fn agent_rows(s: &Rundr, k: &Kit, st: &theme::Status, arranged: &Arranged, kids: &[Kid], m: usize, by_priority: bool, pinned: bool) -> Vec<El> {
-    let a = &arranged.list[m];
-    let subs = agents::tree(kids, &a.address);
-    let folded = s.folded_subs.contains(&a.address);
-    let mut out = vec![agent_row(s, k, st, a, &subs, folded, by_priority, pinned)];
-    if !folded {
-        let listed: std::collections::HashMap<&str, &str> = arranged.list.iter().map(|a| (a.address.as_str(), a.status.as_str())).collect();
-        for sub in &subs {
-            let kid = &kids[sub.kid];
-            let status = agents::kid_status(kid, &listed);
-            let prefix: String = sub.lines.iter().map(|l| if l.is_empty() { "  " } else { l }).collect::<Vec<_>>().join("");
-            let name = s
-                .live
-                .get(&kid.address)
-                .and_then(|r| r["name"].as_str().filter(|n| !n.is_empty()).or_else(|| r["program"]["name"].as_str()))
-                .unwrap_or(kid.address.as_str());
-            let address = kid.address.clone();
-            let shown = s.is_peeking() == Some(kid.address.as_str());
-            let mut r = SidebarRow::new(format!("{prefix} {name}")).depth(1).height(26.0).selected(shown).on_select({
-                let address = address.clone();
-                move |s: &mut Rundr, tx: &mut Tx| s.run("terminal.peek", json!({ "terminal": address }), tx)
-            });
-            if !status.is_empty() {
-                r = r.status(RowStatus::Other(agent_status(k, st, status, true)));
-            }
-            let address2 = address.clone();
-            out.push(r.build(k).key(format!("sub-{}", kid.address)).on_secondary_press(move |_: &mut Rundr, press, tx: &mut Tx| s_menu(address2.clone(), press, tx)));
+    // Remote machines keep the groups they had: a header per machine (also one the core knows with no space yet).
+    let mut names: Vec<String> = tree.machines.iter().map(|(m, _)| m.clone()).collect();
+    names.extend(s.machines.iter().filter_map(|m| m["name"].as_str().map(str::to_owned)));
+    names.sort();
+    names.dedup();
+    for name in names {
+        let machine_rows = tree.machines.iter().find(|(m, _)| *m == name).map(|(_, r)| r.as_slice()).unwrap_or_default();
+        let id = format!("machine:{name}");
+        let folded = s.folded(&id);
+        rows.push(machine_header(s, k, &name, machine_rows.len(), folded, &id));
+        if folded {
+            continue;
+        }
+        if machine_rows.is_empty() {
+            rows.push(empty_machine(s, k, &name));
+        }
+        for (i, r) in crate::tree::pinned_first(machine_rows, &pinned).into_iter().enumerate() {
+            rows.extend(tree_row(cx, r, None, 1, Some((i, machine_rows)), None, true));
         }
     }
+    if rows.is_empty() {
+        rows.push(col().key("no-spaces").w_full().px(12.0).py(8.0).child(text("No spaces yet. Press + to make one.").font(k.ty.small).color(c.text_faint).wrap()));
+    }
+    col().key("spaces").w_full().grow(1.0).min_h(0.0).child(col().key("spaces-list").w_full().grow(1.0).min_h(0.0).px(8.0).pb(8.0).motion(k.motion.disclosure).scroll(ScrollSpec { stick_bottom: false }).children(present(k, rows)))
+}
+
+// ---- project headers and lead rows --------------------------------------------
+
+/// What a lead's status word looks like: its colour.
+fn word_color(k: &Kit, st: &theme::Status, word: &str) -> rune::Color {
+    match word {
+        "working" => st.working,
+        "blocked" => st.blocked,
+        "done" => st.done,
+        _ => k.c.text_faint,
+    }
+}
+
+/// The header's short words: the lead's, or that there is none.
+fn header_word(word: &str) -> String {
+    if word.is_empty() { "no lead".to_owned() } else { format!("lead {}", lead_label(word)) }
+}
+
+fn lead_label(word: &str) -> &'static str {
+    match word {
+        "working" => "working",
+        "blocked" => "needs you",
+        "done" => "done",
+        "idle" => "idle",
+        _ => "not running",
+    }
+}
+
+/// A project: its name, its lead's status, a way to fold it and (with no lead running) Start. Pressing it opens
+/// the lead (focus, restart or start: `lead.open` for the project); its right-click menu is the lead space's.
+/// Folded, the mark is the most urgent status among the lead and the rows (also the lead's sub-agents).
+fn project_header(cx: &Ctx, g: &Group, folded: bool, fold_id: &str) -> El {
+    let (k, st) = (cx.k, cx.st);
+    let c = &k.c;
+    let running = g.lead.address.is_some();
+    let mark_word = if folded { g.top() } else { g.lead.status };
+    let id = g.id.clone();
+    let fold = {
+        let fold_id = fold_id.to_owned();
+        row()
+            .key(format!("project-fold-{}", g.key))
+            .size(18.0, 24.0)
+            .center()
+            .radius(4.0)
+            .hover(c.hover)
+            .role("button")
+            .label(if folded { format!("Unfold {}", g.name) } else { format!("Fold {}", g.name) })
+            .on_press(move |s: &mut Rundr| s.toggle_folded(&fold_id))
+            .child(text(if folded { "\u{25b8}" } else { "\u{25be}" }).font(k.ty.small).color(c.text_faint))
+    };
+    let mut head = row()
+        .key(format!("project-{}", g.key))
+        .w_full()
+        .h(ROW_HEIGHT)
+        .pl(2.0)
+        .pr(8.0)
+        .gap(6.0)
+        .center_y()
+        .radius(7.0)
+        .hover(c.hover)
+        .role("button")
+        .label(if folded && mark_word == "blocked" && g.lead.status != "blocked" { format!("{} lead {}, an agent needs you", g.label, lead_label(g.lead.status)) } else { format!("{} lead {}", g.label, lead_label(g.lead.status)) })
+        .on_press_tx({
+            let id = id.clone();
+            move |s: &mut Rundr, tx: &mut Tx| s.run("lead.open", json!({ "project": id }), tx)
+        })
+        .child(fold)
+        .child(text(g.label.clone()).font(k.ty.ui_medium).color(c.text_base).truncate())
+        .child(text(header_word(g.lead.status)).key(format!("project-status-{}", g.key)).font(k.ty.small).color(word_color(k, st, g.lead.status)))
+        .children(cx.s.effective_of(&g.id).merge_when_ready.0.then(|| review::may_merge(k, format!("project-maymerge-{}", g.key))))
+        .child(el().grow(1.0));
+    if !running {
+        let start = id.clone();
+        head = head.child(
+            Button::new("Start").variant(ButtonVariant::Ghost).control_size(ControlSize::Small).on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.run("lead.open", json!({ "project": start }), tx)).build(k).key(format!("project-start-{}", g.key)),
+        );
+    }
+    let head = head.child(row().w(20.0).center().child(if mark_word.is_empty() { el().size(14.0, 14.0) } else { agent_status(k, st, mark_word, true) }));
+    header_menu(head, id)
+}
+
+/// The header's right-click menu: what a space row's menu offers for the lead's space (go to it, rename, close, end
+/// its terminal), and Restart when the lead's agent has ended. Built when it opens, from the state then.
+pub(super) fn header_menu(e: El, id: String) -> El {
+    e.on_secondary_press(move |s: &mut Rundr, press, tx: &mut Tx| {
+        let id = id.clone();
+        let running = s.lead_address(&id).is_some();
+        let space = s.lead_space(&id);
+        let terminal = s.lead_address(&id).or_else(|| s.lead_shell(&id));
+        let mut menu = PopupMenu::new().item(PopupItem::new("open", if running { "Open lead" } else { "Start lead" })).item(PopupItem::new("memory", "Memory")).item(PopupItem::new("settings", "Project settings\u{2026}"));
+        if !running && s.lead_shell(&id).is_some() {
+            menu = menu.item(PopupItem::new("restart", "Restart lead"));
+        }
+        if space.is_some() {
+            menu = menu.separator().item(PopupItem::new("rename", "Rename")).item(PopupItem::new("close", "Close space"));
+        }
+        if terminal.is_some() {
+            menu = menu.item(PopupItem::new("kill", "End terminal"));
+        }
+        tx.popup_menu(menu, press, move |s: &mut Rundr, picked, tx| match picked {
+            Some("open" | "restart") => s.run("lead.open", json!({ "project": id }), tx),
+            Some("memory") => s.run("memory.open", json!({ "project": id }), tx),
+            Some("settings") => s.run("project.settings", json!({ "project": id }), tx),
+            Some("rename") => s.run("space.rename", json!({ "id": space }), tx),
+            Some("close") => s.run("space.close", json!({ "id": space }), tx),
+            Some("kill") => s.run("terminal.kill", json!({ "terminal": terminal }), tx),
+            _ => {}
+        });
+    })
+}
+
+/// Other: the spaces outside any repository, with the same fold control and place as a project's header.
+fn other_header(k: &Kit, folded: bool, count: usize) -> El {
+    let c = &k.c;
+    row()
+        .key("group-other")
+        .w_full()
+        .h(ROW_HEIGHT)
+        .pl(2.0)
+        .pr(8.0)
+        .gap(6.0)
+        .center_y()
+        .radius(7.0)
+        .hover(c.hover)
+        .role("button")
+        .label(if folded { "Unfold Other" } else { "Fold Other" })
+        .on_press(|s: &mut Rundr| s.toggle_folded("other"))
+        .child(row().size(18.0, 24.0).center().child(text(if folded { "\u{25b8}" } else { "\u{25be}" }).font(k.ty.small).color(c.text_faint)))
+        .child(text("Other").font(k.ty.ui_medium).color(c.text_base))
+        .child(text(count.to_string()).font(k.ty.small).color(c.text_faint))
+}
+
+/// A running lead as an entry of the flat view.
+fn lead_row(cx: &Ctx, g: &Group) -> El {
+    let (k, st) = (cx.k, cx.st);
+    let id = g.id.clone();
+    let r = SidebarRow::new(format!("{} lead", g.label))
+        .height(ROW_HEIGHT)
+        .trailing(text(lead_label(g.lead.status)).font(k.ty.small).color(word_color(k, st, g.lead.status)))
+        .status(RowStatus::Other(agent_status(k, st, g.lead.status, true)));
+    let r = r.on_select({
+        let id = id.clone();
+        move |s: &mut Rundr, tx: &mut Tx| s.run("lead.open", json!({ "project": id }), tx)
+    });
+    header_menu(r.build(k).key(format!("project-{}", g.key)), id)
+}
+
+/// A lead's sub-agents that are not workers of a work item, under the project's header (a worker's own
+/// sub-agents hang under the worker's row).
+fn lead_helpers(cx: &Ctx, g: &Group) -> Vec<El> {
+    let Some(lead) = &g.lead.address else { return Vec::new() };
+    let workers: HashSet<&str> = cx.s.lead.items.iter().map(|i| i.terminal.as_str()).collect();
+    let own: Vec<Kid> = cx.kids.iter().filter(|kid| !workers.contains(kid.address.as_str())).cloned().collect();
+    sub_rows(cx, &own, lead, 2)
+}
+
+// ---- rows ----------------------------------------------------------------------
+
+/// What a row's tooltip says (the second line a row used to have): its title, the project, the space's own name or
+/// the folder, the request's facts or the whole fetch error, the age of the agent. Returns whether a fetch failed.
+fn tooltip(cx: &Ctx, row: &TreeRow, label: &str, project: Option<&str>, given: Option<&str>, age: Option<&str>) -> (String, bool) {
+    let mut lines: Vec<String> = vec![label.to_owned()];
+    lines.extend(project.map(str::to_owned));
+    lines.extend(given.map(str::to_owned));
+    let mut failed = false;
+    if let Some(item) = row.item.as_deref().and_then(|id| cx.s.lead.item(id)) {
+        let tracked = cx.s.lead.tracked.get(&item.id);
+        if let Some(error) = tracked.and_then(|t| t.error.as_deref()) {
+            failed = true;
+            lines.push(format!("Could not read the request: {error}"));
+        }
+        // The facts of the last review that was read (shown also while a fetch fails).
+        lines.push(review::request_facts(tracked.and_then(|t| t.review.as_ref()), tracked.is_some()));
+    }
+    lines.extend(age.map(str::to_owned));
+    (lines.join("\n"), failed)
+}
+
+/// A faint trailing name no longer than `max` characters.
+fn short(text: &str, max: usize) -> String {
+    if text.chars().count() <= max { text.to_owned() } else { format!("{}\u{2026}", text.chars().take(max - 1).collect::<String>()) }
+}
+
+/// The review state's word on a one-line row: as short as reads ("failing" for failing checks).
+fn row_word(state: rundr_lead::ReviewState) -> &'static str {
+    match state {
+        rundr_lead::ReviewState::ChecksFailing => "failing",
+        other => other.label(),
+    }
+}
+
+/// The faint name as it fits the row: what is left of the row's width after the title (at least a dozen characters
+/// of it), the review word and the mark, in characters; `None` when that is too little to read (it is in the tooltip).
+fn fits(name: &str, width: f32, depth: u8, title: &str, word: Option<&str>, item: bool) -> Option<String> {
+    const TITLE: f32 = 6.9;
+    const SMALL: f32 = 6.0;
+    let inner = width - 2.0 * 8.0 - f32::from(depth) * 16.0 - 20.0 - 18.0 - if item { 28.0 } else { 0.0 };
+    let used = TITLE * title.chars().count().min(12) as f32 + SMALL * word.map_or(0, |w| w.chars().count()) as f32;
+    let chars = ((inner - used) / SMALL).floor() as i32;
+    (chars >= 6).then(|| short(name, chars.min(20) as usize))
+}
+
+/// One row (and the agents under it): the branch, what its request says, the agent's mark. `project` is set in the
+/// flat view, where a row says which project it belongs to; `group` is the header above it (a space name equal to it
+/// says nothing more). `named`: no header names the project (the plain list, Other, a machine, two rows on one
+/// branch): the row is titled by its space, as every space row once was, with the branch after it.
+/// `slot`: the row's place among its group's spaces when the group can be reordered by dragging.
+#[allow(clippy::too_many_arguments)]
+fn tree_row(cx: &Ctx, row_: &TreeRow, project: Option<&str>, depth: u8, slot: Option<(usize, &[TreeRow])>, group: Option<&str>, named: bool) -> Vec<El> {
+    let (s, k, st) = (cx.s, cx.k, cx.st);
+    let space = row_.space.as_deref().and_then(|id| s.model.space(id));
+    let item = row_.item.as_deref().and_then(|id| s.lead.item(id));
+    let review_state = item.and_then(|i| s.lead.state(&i.id));
+    let by_space = named && !row_.name.is_empty();
+    let label = if by_space { row_.name.clone() } else if !row_.branch.is_empty() { row_.branch.clone() } else if !row_.name.is_empty() { row_.name.clone() } else { row_.item.clone().unwrap_or_default() };
+    let age = row_.agent.as_ref().map(|a| s.tracker.since(&a.address)).filter(|since| *since > 0).map(|since| agents::duration(rundr_core::model::now_ms().saturating_sub(since)));
+    // What the title does not say: the branch after a space's name; else a name the person gave; else, for a twin
+    // (another row on the same branch), the folder.
+    let tail = if by_space && !row_.branch.is_empty() && !row_.branch.eq_ignore_ascii_case(&label) && !matches!(row_.branch.as_str(), "main" | "master") { Some(row_.branch.clone()) } else { None };
+    let twin = (named && !by_space).then(|| row_.folder.clone()).filter(|f| !f.is_empty());
+    let given = tail.or_else(|| {
+        let own = space.map(|sp| sp.name.clone()).filter(|n| !n.is_empty() && !n.eq_ignore_ascii_case(&label) && group.or(project).is_none_or(|g| !n.eq_ignore_ascii_case(g)));
+        own.or(if named && !by_space { twin } else { None })
+    });
+    // One line: the title, a faint name where none above gives it, the review word, the agent's mark. The rest is the tooltip.
+    let (hint, failed) = tooltip(cx, row_, &label, project, given.as_deref(), age.as_deref());
+    let mut r = SidebarRow::new(label.clone()).depth(depth).height(ROW_HEIGHT).selected(space.is_some_and(|sp| s.model.active.as_deref() == Some(sp.id.as_str())));
+    let word = if failed { Some("error") } else { review_state.map(row_word) };
+    // The faint name takes what the title and the word leave of the row (about, in characters), else it is only in the tooltip.
+    if let Some(name) = project.or(given.as_deref()).and_then(|n| fits(n, s.sidebar_width(), depth, &label, word, row_.item.is_some())) {
+        r = r.detail(name);
+    }
+    let word_el = if failed {
+        // A fetch that failed is a state of the row: the word, in the danger colour (the last review is in the tooltip).
+        Some(text("error").key("fetch-error").font(k.ty.small).color(k.c.danger.fg))
+    } else {
+        review_state.map(|state| text(row_word(state)).font(k.ty.small).color(review::word_ink(k, state)))
+    };
+    // A work item's row also has the way into its review: a small button, always there.
+    let review_button = row_.item.clone().map(|id| {
+        let b = IconButton::new(&ic::REVIEW)
+            .control_size(ControlSize::Small)
+            .variant(IconButtonVariant::GhostMuted)
+            .label("Review changes")
+            .on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.run("review.open", json!({ "id": id }), tx))
+            .build(k)
+            .key(format!("review-open-{}", row_.item.clone().unwrap_or_default()));
+        super::tip(b, "Review the changes")
+    });
+    match (word_el, review_button) {
+        (Some(w), Some(b)) => r = r.trailing(row().gap(4.0).center_y().child(w).child(b)),
+        (None, Some(b)) => r = r.trailing(b),
+        (Some(w), None) => r = r.trailing(w),
+        (None, None) => {}
+    }
+    // Always a slot, so the trailing words and the marks line up in columns whether a row has an agent or not.
+    r = r.status(RowStatus::Other(match row_.top() {
+        "" => el().size(14.0, 14.0),
+        word => agent_status(k, st, word, true),
+    }));
+    let key = match (&row_.item, &row_.space) {
+        (Some(id), _) => format!("review-{id}"),
+        (None, Some(sp)) => format!("space-{sp}"),
+        _ => format!("row-{label}"),
+    };
+    // A row whose agent needs you goes to that agent's pane (it may be in another tab); else to its worktree's space.
+    let blocked = row_.agents().find(|a| a.word == "blocked").map(|a| a.pane.clone());
+    let (go_item, go_space) = (row_.item.clone(), row_.space.clone());
+    r = r.on_select(move |s: &mut Rundr, tx: &mut Tx| match (&blocked, &go_item, &go_space) {
+        (Some(pane), _, _) => s.run("pane.focus", json!({ "pane": pane }), tx),
+        (None, Some(id), _) => s.run("review.go", json!({ "id": id }), tx),
+        (None, None, Some(sp)) => s.run("space.select", json!({ "id": sp }), tx),
+        _ => {}
+    });
+    if let Some(sp) = row_.space.clone() {
+        r = r.on_double_click(move |s: &mut Rundr, tx: &mut Tx| s.run("space.rename", json!({ "id": sp }), tx));
+    }
+    if let Some((i, group)) = slot {
+        let ids: Vec<String> = group.iter().filter_map(|g| g.space.clone()).collect();
+        let me = row_.space.clone();
+        r = r.reorder(&s.reorder, i, group.len(), |s: &mut Rundr| &mut s.reorder, move |s: &mut Rundr, _from, to| {
+            // The model's positions are over every space: the row lands where the space it lands on is.
+            let (Some(id), Some(target)) = (me.clone(), ids.get(to)) else { return };
+            if let Some(at) = s.model.spaces.iter().position(|p| p.id == *target) {
+                s.run("space.move", json!({ "id": id, "index": at + 1 }), &mut Tx::default());
+            }
+        });
+    }
+    let main_agent = row_.agent.as_ref().map(|a| a.address.clone());
+    let built = super::tip(r.build(k).key(key), &hint);
+    let mut out = vec![row_menu(built, row_.space.clone(), row_.item.clone(), main_agent.clone())];
+    if let Some(a) = &main_agent {
+        out.extend(sub_rows(cx, cx.kids, a, depth + 1));
+    }
+    // Further agents of the space (other tabs, panes): a row of their own, each going to its own pane.
+    for extra in &row_.extra {
+        out.extend(agent_row(cx, extra, depth + 1));
+    }
     out
+}
+
+/// A further agent of a space: its tab's name and its mark; pressing it goes to its pane. Its sub-agents hang under it.
+fn agent_row(cx: &Ctx, a: &AgentFact, depth: u8) -> Vec<El> {
+    let (k, st) = (cx.k, cx.st);
+    let pane = a.pane.clone();
+    let r = SidebarRow::new(a.name.clone()).depth(depth).height(ROW_HEIGHT).status(RowStatus::Other(agent_status(k, st, a.word, true))).on_select(move |s: &mut Rundr, tx: &mut Tx| s.run("pane.focus", json!({ "pane": pane }), tx));
+    let mut out = vec![row_menu(r.build(k).key(format!("ag-{}", a.address)), None, None, Some(a.address.clone()))];
+    out.extend(sub_rows(cx, cx.kids, &a.address, depth + 1));
+    out
+}
+
+/// The sub-agents of `addr`, each with the tree lines in front of it; pressing one peeks at it.
+fn sub_rows(cx: &Ctx, kids: &[Kid], addr: &str, depth: u8) -> Vec<El> {
+    let (s, k, st) = (cx.s, cx.k, cx.st);
+    let subs = agents::tree(kids, addr);
+    let listed: HashMap<&str, &str> = cx.agents.iter().map(|a| (a.address.as_str(), a.status.as_str())).collect();
+    let mut out = Vec::new();
+    for sub in &subs {
+        let kid = &kids[sub.kid];
+        let status = agents::kid_status(kid, &listed);
+        let prefix: String = sub.lines.iter().map(|l| if l.is_empty() { "  " } else { l }).collect::<Vec<_>>().join("");
+        let name = s.live.get(&kid.address).and_then(|r| r["name"].as_str().filter(|n| !n.is_empty()).or_else(|| r["program"]["name"].as_str())).unwrap_or(kid.address.as_str());
+        let address = kid.address.clone();
+        let shown = s.is_peeking() == Some(kid.address.as_str());
+        let mut r = SidebarRow::new(format!("{prefix} {name}")).depth(depth).height(ROW_HEIGHT).selected(shown).on_select({
+            let address = address.clone();
+            move |s: &mut Rundr, tx: &mut Tx| s.run("terminal.peek", json!({ "terminal": address }), tx)
+        });
+        if !status.is_empty() {
+            r = r.status(RowStatus::Other(agent_status(k, st, status, true)));
+        }
+        out.push(r.build(k).key(format!("sub-{}", kid.address)).on_secondary_press(move |_: &mut Rundr, press, tx: &mut Tx| s_menu(address.clone(), press, tx)));
+    }
+    out
+}
+
+/// A row's native right-click menu: everything the review rows, the space rows and the agent rows offered,
+/// for what the row has (built when it opens, from the state then).
+fn row_menu(e: El, space: Option<String>, item: Option<String>, agent: Option<String>) -> El {
+    e.on_secondary_press(move |s: &mut Rundr, press, tx: &mut Tx| {
+        let (space, item, agent) = (space.clone(), item.clone(), agent.clone());
+        let mut menu = PopupMenu::new();
+        let mut any = false;
+        if let Some(id) = &item {
+            let has_request = s.lead.review(id).is_some_and(|r| r.number.is_some());
+            menu = menu.item(PopupItem::new("review", "Review changes\u{2026}")).item(PopupItem::new("go", "Go to worker")).item(PopupItem::new("open", "Open request in browser").enabled(has_request));
+            if s.can_merge(id) {
+                menu = menu.item(PopupItem::new("merge", "Merge\u{2026}"));
+            }
+            menu = menu.item(PopupItem::new("refresh", "Refresh"));
+            any = true;
+        }
+        if space.is_some() {
+            if any {
+                menu = menu.separator();
+            }
+            menu = menu.item(PopupItem::new("tab", "New tab here")).item(PopupItem::new("rename", "Rename"));
+            any = true;
+        }
+        if let Some(a) = &agent {
+            let pinned = s.tracker.pins.contains(a);
+            if any {
+                menu = menu.separator();
+            }
+            menu = menu.item(PopupItem::new("peek", "Peek")).item(PopupItem::new("pin", if pinned { "Unpin" } else { "Pin to the top" })).item(PopupItem::new("kill", "End terminal"));
+            any = true;
+        }
+        if any {
+            menu = menu.separator();
+        }
+        if item.is_some() {
+            menu = menu.item(PopupItem::new("done", "Mark done\u{2026}"));
+        }
+        if space.is_some() {
+            menu = menu.item(PopupItem::new("close", "Close space"));
+        }
+        tx.popup_menu(menu, press, move |s: &mut Rundr, picked, tx| {
+            let with = |id: &Option<String>| json!({ "id": id });
+            match picked {
+                Some("go") => s.run("review.go", with(&item), tx),
+                Some("open") => s.run("review.request", with(&item), tx),
+                Some("review") => s.run("review.open", with(&item), tx),
+                Some("merge") => s.run("review.merge", with(&item), tx),
+                Some("refresh") => s.run("review.refresh", with(&item), tx),
+                Some("done") => s.run("review.done", with(&item), tx),
+                Some("tab") => s.run("tab.new", json!({ "space": space }), tx),
+                Some("rename") => s.run("space.rename", with(&space), tx),
+                Some("close") => s.run("space.close", with(&space), tx),
+                Some("peek") => s.run("terminal.peek", json!({ "terminal": agent }), tx),
+                Some("kill") => s.run("terminal.kill", json!({ "terminal": agent }), tx),
+                Some("pin") => {
+                    if let Some(a) = &agent {
+                        s.tracker.toggle_pin(a);
+                        s.save_tracker();
+                    }
+                }
+                _ => {}
+            }
+        });
+    })
 }
 
 fn s_menu(address: String, press: rune::PointerPress, tx: &mut Tx) {
@@ -414,7 +601,7 @@ fn s_menu(address: String, press: rune::PointerPress, tx: &mut Tx) {
     tx.popup_menu(
         PopupMenu::new().item(PopupItem::new("peek", "Peek")).item(PopupItem::new("keep", "Keep as tab")).separator().item(PopupItem::new("kill", "End terminal")),
         press,
-        move |s: &mut Rundr, picked, tx| match picked.as_deref() {
+        move |s: &mut Rundr, picked, tx| match picked {
             Some("peek") => s.run("terminal.peek", json!({ "terminal": address }), tx),
             Some("keep") => s.run("terminal.keep", json!({ "terminal": address }), tx),
             Some("kill") => s.run("terminal.kill", json!({ "terminal": address }), tx),
@@ -423,57 +610,101 @@ fn s_menu(address: String, press: rune::PointerPress, tx: &mut Tx) {
     );
 }
 
-#[allow(clippy::too_many_arguments)]
-fn agent_row(s: &Rundr, k: &Kit, st: &theme::Status, a: &Agent, subs: &[agents::SubRow], folded: bool, by_priority: bool, pinned: bool) -> El {
-    let rec = s.live.get(&a.address);
-    let prog = rec.map(|r| &r["program"]);
-    let pname = prog.and_then(|p| p["name"].as_str()).unwrap_or("agent");
-    let tile_el = match prog.and_then(|p| p["icon"].as_str()) {
-        Some(icon) => super::program_icon(s, k, icon, prog.is_none_or(|p| p["tint"] != false), 16.0, k.c.text_muted),
-        None => el().size(16.0, 16.0),
-    };
-    // Without a space header above (priority, pinned) the row names its space.
-    let tab_name = s.model.space(&a.space).and_then(|sp| sp.tab(&a.tab).map(|t| rundr_core::model::Model::tab_name(sp, t)));
-    let name = if by_priority || pinned { a.space_name.clone() } else { tab_name.clone().filter(|n| !n.chars().all(|c| c.is_ascii_digit())).unwrap_or_else(|| pname.to_owned()) };
-    let machine = a.address.split_once('/').map(|(m, _)| m.to_owned());
-    let since = s.tracker.since(&a.address);
-    let age = (since > 0).then(|| agents::duration(rundr_core::model::now_ms().saturating_sub(since)));
-    let mut r = SidebarRow::new(name).height(30.0).avatar(tile_el).selected(a.focused);
-    let mut detail = Vec::new();
-    if (by_priority || pinned) && let Some(t) = tab_name.as_ref().filter(|t| !t.chars().all(|c| c.is_ascii_digit())) {
-        detail.push(t.clone());
+// ---- machines ------------------------------------------------------------------
+
+fn machine_state<'a>(s: &'a Rundr, name: &str) -> Option<&'a str> {
+    s.machines.iter().find(|m| m["name"] == name).and_then(|m| m["state"].as_str())
+}
+
+fn machine_header(s: &Rundr, k: &Kit, name: &str, count: usize, folded: bool, id: &str) -> El {
+    let connected = machine_state(s, name) == Some("connected");
+    let mut head = SidebarHeader::new(name.to_owned()).collapsed(folded).count(count);
+    if !connected {
+        let state = machine_state(s, name).unwrap_or("asleep").replace('_', " ");
+        head = head.action(text(state).font(k.ty.small).color(k.c.text_faint));
     }
-    if let Some(m) = &machine {
-        detail.push(m.clone());
+    let id = id.to_owned();
+    head.on_toggle(move |s: &mut Rundr, _| s.toggle_folded(&id)).build(k).key(format!("machine-{name}"))
+}
+
+fn empty_machine(s: &Rundr, k: &Kit, name: &str) -> El {
+    let connected = machine_state(s, name) == Some("connected");
+    let label = if connected { "New space there" } else { "Not connected" };
+    let machine = name.to_owned();
+    let mut r = row().key(format!("machine-empty-{name}")).w_full().h(28.0).px(8.0).center_y().radius(7.0).hover(k.c.hover);
+    r = r.child(text(label).font(k.ty.small).color(k.c.text_faint));
+    if connected {
+        r = r.on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.run("space.new", json!({ "machine": machine }), tx));
     }
-    if let Some(age) = age {
-        detail.push(age);
+    r
+}
+
+// ---- the rail ------------------------------------------------------------------
+
+/// The collapsed sidebar: a number and a status mark per entry, in the order the tree shows them (a lead included,
+/// a blocked one with its mark). The number is the place in that order: what Alt+number selects.
+fn rail_list(cx: &Ctx, tree: &Tree) -> El {
+    let (s, k, st) = (cx.s, cx.k, cx.st);
+    let c = &k.c;
+    let review_of = |id: &str| s.lead.state(id);
+    let pinned = |r: &TreeRow| r.agent.as_ref().is_some_and(|a| s.tracker.pins.contains(&a.address));
+    let entries = crate::tree::screen(tree, s.tracker.sort == Sort::Urgency && !tree.is_bare(), &review_of, &pinned);
+    let order = crate::tree::space_order(&entries);
+    let mut rows: Vec<El> = Vec::new();
+    for entry in &entries {
+        let (space, word, key, label, press, item, agent): (Option<String>, &str, String, String, Value, Option<String>, Option<String>) = match entry {
+            Entry::Lead(g) => (g.lead.space.clone(), g.lead.status, format!("project-{}", g.key), format!("{} lead", g.label), json!({ "project": g.id }), None, g.lead.address.clone()),
+            Entry::Row(r, _) => {
+                let Some(id) = r.space.clone() else { continue };
+                let name = s.model.space(&id).map(|sp| s.model.space_name(sp, &s.home())).unwrap_or_default();
+                let key = match &r.item {
+                    Some(item) => format!("review-{item}"),
+                    None => format!("space-{id}"),
+                };
+                (Some(id.clone()), r.top(), key, name, json!({ "id": id }), r.item.clone(), r.agent.as_ref().map(|a| a.address.clone()))
+            }
+        };
+        let Some(id) = space else { continue };
+        let selected = s.model.active.as_deref() == Some(id.as_str());
+        let n = order.iter().position(|o| *o == id).map_or(0, |i| i + 1);
+        let number = text(n.to_string()).font(k.ty.small).color(if selected { c.text_base } else { c.text_muted });
+        let command = if matches!(entry, Entry::Lead(_)) { "lead.open" } else { "space.select" };
+        let mut e = row()
+            .key(key)
+            .w_full()
+            .h(ROW_HEIGHT)
+            .center()
+            .gap(4.0)
+            .radius(6.0)
+            .fill(if selected { c.layer_02 } else { rune::Color::TRANSPARENT })
+            .hover(c.hover)
+            .role("button")
+            .label(format!("{label} {word}"))
+            .on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.run(command, press.clone(), tx))
+            .child(number);
+        if matches!(word, "blocked" | "done" | "working") {
+            e = e.child(dot(st.of(word)));
+        }
+        rows.push(match entry {
+            Entry::Lead(g) => header_menu(e, g.id.clone()),
+            Entry::Row(..) => row_menu(e, Some(id), item, agent),
+        });
     }
-    if !detail.is_empty() {
-        r = r.detail(detail.join(" \u{b7} "));
+    if rows.is_empty() {
+        rows.push(col().key("no-spaces").w_full().px(12.0).py(8.0).child(text("\u{2026}").font(k.ty.small).color(c.text_faint)));
     }
-    r = r.status(RowStatus::Other(agent_status(k, st, &a.status, by_priority && !pinned)));
-    if !subs.is_empty() {
-        let address = a.address.clone();
-        r = r.trailing(
-            row()
-                .key(format!("fold-{}", a.address))
-                .px(3.0)
-                .h(18.0)
-                .center_y()
-                .radius(4.0)
-                .hover(k.c.hover)
-                .on_press(move |s: &mut Rundr| {
-                    if !s.folded_subs.remove(&address) {
-                        s.folded_subs.insert(address.clone());
-                    }
-                })
-                .child(text(if folded { format!("\u{25b8} {}", subs.len()) } else { "\u{25be}".to_owned() }).font(k.ty.small).color(k.c.text_faint)),
-        );
+    col().key("spaces").w_full().grow(1.0).min_h(0.0).child(col().key("spaces-list").w_full().grow(1.0).min_h(0.0).px(4.0).pb(8.0).motion(k.motion.disclosure).scroll(ScrollSpec { stick_bottom: false }).children(present(k, rows)))
+}
+
+// ---- marks ---------------------------------------------------------------------
+
+pub(super) fn agent_status(k: &Kit, st: &theme::Status, status: &str, compact: bool) -> El {
+    match status {
+        "working" => rune_kit::Spinner::new().size(12.0).color(st.working).build(k),
+        "blocked" if compact => el().size(14.0, 14.0).radius(4.0).center().fill(st.blocked.alpha(0.15)).child(text("!").font(k.ty.small_medium).color(st.blocked)),
+        "blocked" => row().px(6.0).h(18.0).radius(5.0).center_y().fill(st.blocked.alpha(0.15)).child(text("Needs you").font(rune::TextStyle { size: 10.5, line_height: 12.0, ..k.ty.small_medium }).color(st.blocked)),
+        "idle" => ring(st.idle),
+        "done" => dot(st.done),
+        _ => dot(st.idle.alpha(0.0)),
     }
-    let (pane, address) = (a.pane.clone(), a.address.clone());
-    r.on_select(move |s: &mut Rundr, tx: &mut Tx| s.run("pane.focus", json!({ "pane": pane }), tx))
-        .build(k)
-        .key(format!("ag-{}", a.address))
-        .on_secondary_press(move |s: &mut Rundr, press, tx: &mut Tx| s.agent_menu(address.clone(), (press.x, press.y), tx))
 }

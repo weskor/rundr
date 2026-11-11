@@ -1,11 +1,16 @@
 //! The window: a titlebar with the space's tabs, the sidebar (spaces and agents), the
 //! shown tab's panes, and what's over them (palette, peek, dialogs, toasts).
 
+pub mod board;
 pub mod data;
+pub mod item;
+pub mod memory;
+pub mod project;
 pub mod failure;
 pub mod main_area;
 pub mod overlays;
 pub mod palette;
+pub mod review;
 pub mod sidebar;
 pub mod titlebar;
 pub mod toasts;

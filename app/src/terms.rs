@@ -381,6 +381,10 @@ impl Rundr {
     /// True when taken.
     pub fn handle_key(&mut self, ev: &KeyEvent, tx: &mut Tx, in_terminal: bool) -> bool {
         use crate::keys::Action;
+        // The review surface's own keys: next and previous hunk and file, Escape clears the line selection.
+        if matches!(self.overlays.last(), Some(crate::state::Overlay::Item)) && self.item_review.diff.key(ev, tx) {
+            return true;
+        }
         if let Ok(chord) = crate::keys::chord_of(crate::keys::ESCAPE_HATCH)
             && chord.matches_tx(ev, tx)
         {

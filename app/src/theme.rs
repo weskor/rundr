@@ -124,16 +124,6 @@ impl Status {
     }
 }
 
-/// The letter on a space's avatar: the avatar colours are strong in both appearances.
-pub const AVATAR_INK: Color = Color::WHITE;
-
-/// A space's avatar colour: one strong hue per space, the same every time.
-pub fn avatar(id: &str) -> Color {
-    const MARK: [u32; 6] = [0x22a99a, 0xe3814f, 0x5b8def, 0x8b7cf6, 0x3fae6a, 0xd9649a];
-    let h = id.bytes().fold(2166136261u32, |h, b| (h ^ b as u32).wrapping_mul(16777619));
-    color(MARK[(h as usize) % MARK.len()])
-}
-
 /// `#rrggbb` as a colour (a program's tile).
 pub fn hex(s: &str) -> Option<Color> {
     rune::color::hex(s.trim())
@@ -167,8 +157,7 @@ mod tests {
     }
 
     #[test]
-    fn avatars_are_stable_and_hex_reads() {
-        assert_eq!(avatar("sp1"), avatar("sp1"));
+    fn hex_reads() {
         assert!(hex("#1c1d21").is_some());
         assert!(hex("nope").is_none());
     }

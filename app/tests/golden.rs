@@ -105,3 +105,23 @@ fn confirm() {
 fn peek() {
     check("peek");
 }
+
+#[test]
+fn review() {
+    check("review");
+}
+
+#[test]
+fn board() {
+    check("board");
+}
+
+#[test]
+fn project() {
+    check("project");
+}
+
+#[test]
+fn projects() {
+    check("projects");
+}

@@ -72,6 +72,14 @@ pub enum Overlay {
     Palette,
     Help,
     Machines,
+    /// The review board over the window: the lead's work items by state.
+    Board,
+    /// The review surface of one work item (`item_review`): its diff, threads and the note to its worker.
+    Item,
+    /// A project's lead memory, read-only (`memory`).
+    Memory,
+    /// A project's own lead settings (`project_dialog`).
+    ProjectSettings,
     Confirm { title: String, detail: String, action: String, command: String, args: Value },
     /// Asks for a name (space.rename, tab.rename), then runs the command with it.
     Prompt { title: String, hint: String, command: String, args: Value },
@@ -88,11 +96,13 @@ pub struct Ui {
     pub wide_width: f32,
     /// Machine blocks and agent groups folded in the sidebar.
     pub folded: Vec<String>,
+    /// The review surface shows the diff split (old and new side by side) rather than unified.
+    pub review_split: bool,
 }
 
 impl Default for Ui {
     fn default() -> Self {
-        Ui { sidebar_width: 268.0, wide_width: 268.0, folded: Vec::new() }
+        Ui { sidebar_width: 268.0, wide_width: 268.0, folded: Vec::new(), review_split: false }
     }
 }
 
@@ -154,7 +164,14 @@ pub struct Rundr {
     pub ui_written: String,
     pub tracker: Tracker,
     pub tracker_written: String,
-    pub folded_subs: HashSet<String>,
+    /// The lead agent's work items and what the forge last said of each (`lead.rs`).
+    pub lead: crate::lead::Lead,
+    /// The review surface of a work item (`item_review.rs`).
+    pub item_review: crate::item_review::ItemReview,
+    /// A project's lead memory, shown read-only (`memory.rs`).
+    pub memory: crate::memory::Memory,
+    /// The project settings dialog (`views/project.rs`).
+    pub project_dialog: crate::views::project::Dialog,
 
     pub terms: HashMap<String, TermSlot>,
     /// The terminal shown in a pane in place of its own (`terminal.show`), by pane.
@@ -190,8 +207,8 @@ impl Rundr {
         };
         let (keymap, keys_problems) = crate::keys::load();
         let read = |name: &str| std::fs::read_to_string(settings::file(name)).ok();
-        let ui: Ui = read("ui.json").and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
-        let tracker: Tracker = read("agents.json").and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+        let ui: Ui = settings::load_json("ui.json").unwrap_or_default();
+        let tracker: Tracker = settings::load_json("agents.json").unwrap_or_default();
         let initial_view = read("view.json").and_then(|s| serde_json::from_str(&s).ok());
         let wake = host.handle.clone();
         Rundr {
@@ -236,7 +253,10 @@ impl Rundr {
             ui_written: String::new(),
             tracker,
             tracker_written: String::new(),
-            folded_subs: HashSet::new(),
+            lead: crate::lead::Lead::load(),
+            item_review: Default::default(),
+            memory: Default::default(),
+            project_dialog: Default::default(),
             terms: HashMap::new(),
             swapped: HashMap::new(),
             overlays: Vec::new(),
@@ -321,13 +341,17 @@ impl Rundr {
     }
 
     pub fn close_overlay(&mut self) {
+        // A base branch typed in the project settings dialog and not yet committed is saved with it.
+        if matches!(self.overlays.last(), Some(Overlay::ProjectSettings)) {
+            self.commit_project_base();
+        }
         self.overlays.pop();
     }
 
     /// Opens an overlay once (a second palette press doesn't stack another).
     pub fn open_overlay(&mut self, overlay: Overlay) {
         let same = |a: &Overlay, b: &Overlay| std::mem::discriminant(a) == std::mem::discriminant(b);
-        if matches!(overlay, Overlay::Palette | Overlay::Help | Overlay::Machines) {
+        if matches!(overlay, Overlay::Palette | Overlay::Help | Overlay::Machines | Overlay::Board | Overlay::Item | Overlay::Memory | Overlay::ProjectSettings) {
             self.overlays.retain(|o| !same(o, &overlay));
         }
         if matches!(overlay, Overlay::Peek { .. }) {

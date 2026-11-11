@@ -26,7 +26,7 @@
 //! - [`core_bin`]: finds the `hc` binary (PATH, `HERDR_CORE_DIRS`,
 //!   `~/.local/bin` and the other usual install places, the login shell's
 //!   PATH) and checks that it says `hc …`. [`hc::Core::connect`] uses it.
-//! - `spawn` (private): starts programs without a console window on Windows.
+//! - [`spawn`]: starts programs without a console window on Windows.
 //!
 //! # API changes vs herdr-app
 //!
@@ -56,4 +56,4 @@ pub mod layout_sync;
 pub mod mirror;
 pub mod mirror_sync;
 pub mod model;
-mod spawn;
+pub mod spawn;

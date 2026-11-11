@@ -82,6 +82,19 @@ pub const COMMANDS: &[Command] = &[
     cmd("window.close", &[], "Close the window (the app keeps running on macOS)."),
     cmd("window.minimize", &[], "Minimize the window."),
     cmd("window.maximize", &[], "Maximize the window, or back."),
+    // The lead agent and the review of its work.
+    cmd("lead.open", &[opt("project")], "Show the lead of a project (default: the project of the shown space; it must be in a git repository), or start it (resuming its last session) in a space of its own when none runs."),
+    cmd("review.board", &[], "Open the review board: the lead's work items by state, and the lead's own status."),
+    cmd("review.refresh", &[opt("id")], "Ask the forge about a work item's request now (default: all of them)."),
+    cmd("review.go", &[req("id")], "Show a work item's worker: its space."),
+    cmd("review.open", &[opt("id")], "Review a work item's change: its diff against the merge base with its target, the request's unresolved threads on their lines, and a note to its worker (default: the work item of the shown space)."),
+    cmd("review.request", &[req("id")], "Open a work item's request in the browser."),
+    cmd("project.settings", &[opt("project")], "A project's own lead settings: the agent, whether its lead may merge, and the base branch (default: the project of the shown space)."),
+    cmd("memory.open", &[opt("project")], "Read a project's lead memory: MEMORY.md, the shared USER.md and the daily notes (default: the project of the shown space)."),
+    cmd("review.merge", &[req("id"), opt("confirmed"), opt("number"), opt("head")], "Merge a work item's request (only when it is ready; asks first unless confirmed). The confirmation names the request number and head commit it was asked about; if either changed, nothing is merged."),
+    cmd("scene.review", &[req("change")], "Scenes only (scripted renders): `<item>:<state>` sets a work item's request state (draft, in-review, comments, failing, ready, merged, closed, none) as a poll would."),
+    cmd("scene.work", &[req("change")], "Scenes only (scripted renders): `<project>:<branch>`: the lead starts a new work item on a branch of a project (by its folder name)."),
+    cmd("review.done", &[req("id"), opt("confirmed")], "Mark a work item done: its worker's terminal ends and it leaves the review list (asks first unless confirmed)."),
 ];
 
 pub fn find(name: &str) -> Option<&'static Command> {
@@ -171,6 +184,12 @@ pub fn palette_entries() -> Vec<(String, String)> {
     add("Paste", "terminal.paste");
     add("Next agent", "agent.next");
     add("Previous agent", "agent.prev");
+    add("Open the lead", "lead.open");
+    add("Review board", "review.board");
+    add("Review a work item's change", "review.open");
+    add("Project settings", "project.settings");
+    add("Lead memory", "memory.open");
+    add("Refresh reviews", "review.refresh");
     add("Toggle sidebar", "sidebar.toggle");
     add("Show the keys", "app.help");
     add("Settings", "app.settings");

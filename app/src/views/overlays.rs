@@ -16,6 +16,10 @@ pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>) {
             Overlay::Palette => palette::build(s, cx, k, layer),
             Overlay::Help => help(s, k, layer),
             Overlay::Machines => machines(s, k, layer),
+            Overlay::Board => super::board::board(s, cx, k, layer),
+            Overlay::Item => super::item::item(s, cx, k, layer),
+            Overlay::Memory => super::memory::memory(s, cx, k, layer),
+            Overlay::ProjectSettings => super::project::project_settings(s, cx, k, layer),
             Overlay::Confirm { title, detail, action, command, args } => confirm(k, title, detail, action, command, args, layer),
             Overlay::Prompt { title, hint, command, args } => prompt(s, k, title, hint, command, args, layer),
             Overlay::Peek { address } => layer.extend(peek(s, cx, k, address)),
@@ -24,7 +28,7 @@ pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>) {
 }
 
 /// A kit dialog titled `title` over the window; Escape, the close button and a press outside close it.
-fn dialog(key: &str, title: &str, width: f32) -> Dialog {
+pub(super) fn dialog(key: &str, title: &str, width: f32) -> Dialog {
     Dialog::new(key, title).width(width).open(true).on_close(|s: &mut Rundr| s.close_overlay())
 }
 

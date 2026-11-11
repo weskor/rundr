@@ -11,6 +11,7 @@ path = "src/main.rs"
 
 [dependencies]
 rundr-core.workspace = true
+rundr-lead.workspace = true
 rundr-term.workspace = true
 rune.workspace = true
 rune-kit.workspace = true

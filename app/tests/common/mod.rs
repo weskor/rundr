@@ -33,9 +33,10 @@ pub fn run_with(scene: &str, theme: &str, extra: &[&dyn AsRef<std::ffi::OsStr>],
     for arg in extra {
         command.arg(arg.as_ref());
     }
+    // The caller may name the home (to look in it afterwards); else it is a scratch folder of its own.
+    command.env("RUNDR_HOME", &home);
     command.envs(env.iter().copied());
     let mut child = command
-        .env("RUNDR_HOME", &home)
         .env("RUNDR_NO_SOUND", "1")
         .env("RUNDR_NO_NOTIFY", "1")
         .env("HC_SESSION", "rundr-test-unused")

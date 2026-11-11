@@ -136,8 +136,9 @@ impl Rundr {
     // ---- creating terminals -------------------------------------------------
 
     /// Starts a terminal for `space`, on `on` (another machine) or here. An empty `cwd`: the
-    /// machine's home. With no argv, that machine's core picks its own shell.
-    pub fn spawn(&self, argv: Option<Vec<String>>, cwd: String, space: &str, ctx: &str, on: Option<&str>) -> Result<String, String> {
+    /// machine's home. With no argv, that machine's core picks its own shell. `extra` labels go on the
+    /// terminal beside the ones that place it (`rundr.role=lead`).
+    pub fn spawn(&self, argv: Option<Vec<String>>, cwd: String, space: &str, ctx: &str, on: Option<&str>, extra: &[(&str, &str)]) -> Result<String, String> {
         // A scene has no core: its new terminals are names only, so a script can split, open
         // tabs and spaces on top of one.
         if self.core.is_none() && crate::scenes::requested() {
@@ -149,7 +150,10 @@ impl Rundr {
         let argv = argv.unwrap_or_default();
         let cwd = Some(cwd).filter(|c| !c.is_empty());
         self.require_document(on)?;
-        let labels = json!({ "herdr.space": rundr_core::mirror::local(space, on), "herdr.tab": rundr_core::mirror::local(ctx, on) });
+        let mut labels = json!({ "herdr.space": rundr_core::mirror::local(space, on), "herdr.tab": rundr_core::mirror::local(ctx, on) });
+        for (key, value) in extra {
+            labels[*key] = json!(value);
+        }
         let addr = match core.run(argv.clone(), cwd.clone(), labels.clone(), on) {
             // An agent on a machine without `sh` (Windows): in its PowerShell instead.
             Err(e) if on.is_some() && argv.first().map(String::as_str) == Some("sh") && format!("{e:#}").contains("not found") => {
@@ -164,7 +168,8 @@ impl Rundr {
 
     /// A space with its first tab and terminal, shown at once.
     /// `machine`: another machine (`hc machine ls`); its space starts in that machine's home.
-    fn new_space(&mut self, name: &str, folder: Option<String>, ctx_name: Option<&str>, argv: Option<Vec<String>>, task: Option<&str>, machine: Option<String>) -> Result<Value, String> {
+    #[allow(clippy::too_many_arguments)]
+    pub fn new_space(&mut self, name: &str, folder: Option<String>, ctx_name: Option<&str>, argv: Option<Vec<String>>, task: Option<&str>, machine: Option<String>, labels: &[(&str, &str)]) -> Result<Value, String> {
         let on = machine.as_deref();
         // The focused pane's folder only means something on its own machine.
         let here = || {
@@ -176,7 +181,7 @@ impl Rundr {
         };
         let folder = folder.or_else(here).unwrap_or_else(|| if on.is_some() { String::new() } else { self.home() });
         let (space, ctx, pane) = (self.model.fresh_id_on("sp", on), self.model.fresh_id_on("tb", on), self.model.fresh_id_on("p", on));
-        let addr = self.spawn(launch::agent_argv(argv.clone(), task, on).or(argv), folder.clone(), &space, &ctx, on)?;
+        let addr = self.spawn(launch::agent_argv(argv.clone(), task, on).or(argv), folder.clone(), &space, &ctx, on, labels)?;
         let ctx_name = ctx_name.map(str::trim).unwrap_or_default();
         self.model.add_space(&space, name.trim(), &folder, Tab::new(&ctx, ctx_name, &pane, &addr));
         if let Some(p) = self.model.space_mut(&space) {
@@ -194,7 +199,7 @@ impl Rundr {
         let folder = folder.unwrap_or_else(|| self.folder_for(&space));
         let on = self.machine_of(&space);
         let (ctx, pane) = (self.model.fresh_id_on("tb", on.as_deref()), self.model.fresh_id_on("p", on.as_deref()));
-        let addr = self.spawn(launch::agent_argv(argv.clone(), task, on.as_deref()).or(argv), folder, &space, &ctx, on.as_deref())?;
+        let addr = self.spawn(launch::agent_argv(argv.clone(), task, on.as_deref()).or(argv), folder, &space, &ctx, on.as_deref(), &[])?;
         self.model.add_tab(&space, Tab::new(&ctx, name.trim(), &pane, &addr));
         self.model.active = Some(space.clone());
         Ok(json!({ "space": space, "tab": ctx, "terminal": addr }))
@@ -209,7 +214,7 @@ impl Rundr {
         // A split stays on the machine of the pane it splits (else its space's).
         let on = target_addr.and_then(|a| a.split_once('/').map(|(m, _)| m.to_owned())).or_else(|| self.machine_of(&space));
         let new = self.model.fresh_id_on("p", on.as_deref());
-        let addr = self.spawn(argv, cwd, &space, &ctx, on.as_deref())?;
+        let addr = self.spawn(argv, cwd, &space, &ctx, on.as_deref(), &[])?;
         self.model.split(&target, axis, &new, &addr);
         Ok(json!({ "pane": new, "terminal": addr }))
     }
@@ -415,7 +420,7 @@ impl Rundr {
 
     /// The order agent.next and agent.prev walk: the list as shown.
     pub fn agent_order(&self) -> Vec<String> {
-        agents::arrange(&self.tracker, &self.agent_rows(), &self.kids()).list.into_iter().map(|a| a.address).collect()
+        self.screen_order().1
     }
 
     /// The agent shown: the focused pane's, else none.
@@ -442,7 +447,7 @@ impl Rundr {
             // ---- spaces
             "space.new" => {
                 let name = arg(a, "name").unwrap_or_default();
-                let r = self.new_space(name, owned(a, "folder"), arg(a, "tab"), argv(a), arg(a, "task"), owned(a, "machine").filter(|m| !m.is_empty()));
+                let r = self.new_space(name, owned(a, "folder"), arg(a, "tab"), argv(a), arg(a, "task"), owned(a, "machine").filter(|m| !m.is_empty()), &[]);
                 self.answer(r);
             }
             "space.close" => {
@@ -473,9 +478,10 @@ impl Rundr {
                 }
             }
             "space.select" => {
+                // By id, or by position in the order the sidebar shows (the rail's numbers).
                 let id = owned(a, "id").or_else(|| {
                     let i = a.get("index").and_then(Value::as_u64)? as usize;
-                    self.model.spaces.get(i.checked_sub(1)?).map(|p| p.id.clone())
+                    self.screen_order().0.get(i.checked_sub(1)?).cloned()
                 });
                 match id.filter(|id| self.model.space(id).is_some()) {
                     Some(id) => self.model.active = Some(id),
@@ -483,10 +489,17 @@ impl Rundr {
                 }
             }
             "space.next" | "space.prev" => {
-                let n = self.model.spaces.len();
-                if let Some(i) = self.model.active_index().filter(|_| n > 0) {
-                    let j = if name == "space.next" { (i + 1) % n } else { (i + n - 1) % n };
-                    self.model.active = Some(self.model.spaces[j].id.clone());
+                // In the order the sidebar shows, a lead's space included.
+                let order = self.screen_order().0;
+                let n = order.len();
+                let at = self.model.active.as_ref().and_then(|id| order.iter().position(|o| o == id));
+                if n > 0 {
+                    let j = match at {
+                        Some(i) if name == "space.next" => (i + 1) % n,
+                        Some(i) => (i + n - 1) % n,
+                        None => 0,
+                    };
+                    self.model.active = Some(order[j].clone());
                 }
             }
             // ---- tabs
@@ -772,6 +785,58 @@ impl Rundr {
             "window.maximize" => {
                 tx.toggle_maximized();
                 return;
+            }
+            // ---- the lead and the review of its work
+            "lead.open" => {
+                let r = self.open_lead(arg(a, "project"));
+                self.answer(r);
+            }
+            "review.board" => self.open_overlay(Overlay::Board),
+            "review.refresh" => {
+                let r = self.refresh_reviews(arg(a, "id"));
+                self.answer(r);
+            }
+            "review.go" => {
+                let r = self.go_to_worker(arg(a, "id").unwrap_or_default());
+                self.answer(r);
+            }
+            "review.open" => {
+                let r = match arg(a, "id").map(str::to_owned).or_else(|| self.default_item()) {
+                    Some(id) => self.open_item_review(&id),
+                    None => Err("no work item to review: show a work item's space, or name one".to_owned()),
+                };
+                self.answer(r);
+            }
+            "review.request" => {
+                let r = self.open_request(arg(a, "id").unwrap_or_default());
+                self.answer(r);
+            }
+            "project.settings" => {
+                let r = self.open_project_settings(arg(a, "project"));
+                self.answer(r);
+            }
+            "memory.open" => {
+                let r = self.open_memory(arg(a, "project"));
+                self.answer(r);
+            }
+            "review.merge" => {
+                let confirmed = a.get("confirmed").and_then(Value::as_bool) == Some(true);
+                let pin = a.get("number").and_then(Value::as_u64).map(|n| (n, arg(a, "head").unwrap_or_default().to_owned()));
+                let r = self.merge_request(arg(a, "id").unwrap_or_default(), confirmed, pin, person, tx);
+                self.answer(r);
+            }
+            "scene.review" | "scene.work" => {
+                if !crate::scenes::requested() {
+                    return self.fail(format!("{name} works only in a scene"));
+                }
+                let (first, second) = arg(a, "change").unwrap_or_default().split_once(':').unwrap_or_default();
+                let r = if name == "scene.review" { crate::scenes::set_review(self, first, second, tx) } else { crate::scenes::add_work(self, first, second, tx) };
+                self.answer(r);
+            }
+            "review.done" => {
+                let confirmed = a.get("confirmed").and_then(Value::as_bool) == Some(true);
+                let r = self.finish_work(arg(a, "id").unwrap_or_default(), confirmed, person);
+                self.answer(r);
             }
             other => return self.fail(format!("command {other:?} is listed but not handled")),
         }

@@ -252,3 +252,191 @@ fn animations_settle_and_the_window_stops_drawing() {
         assert_eq!(soon.after("animating frames"), later.after("animating frames"), "{scene} still animates after 3 s:\n{}\n{}", soon.stderr, later.stderr);
     }
 }
+
+/// The board's scene binds Ctrl+1 to Ctrl+6 to what the forge would say: Ctrl+1 a draft goes into review (w6, drafting →
+/// in review), Ctrl+2 comments are answered (w1, needs fixing → in review, back through the fix loop), Ctrl+3 comments
+/// arrive (w5, in review → needs fixing, out through the loop), Ctrl+4 a ready request is merged (w3), Ctrl+6 a
+/// request is closed (w10, the exit).
+fn key(n: u8) -> String {
+    format!(r#"[{{"t": 0.5, "type": "key", "name": "{n}", "ctrl": true}}]"#)
+}
+
+impl Run {
+    /// The opacity of the element with `key` (`None`: no such element).
+    fn opacity(&self, key: &str) -> Option<f64> {
+        self.tree["elements"].as_array()?.iter().find(|e| e["key"] == key).map(|e| e["opacity"].as_f64().unwrap_or(1.0))
+    }
+
+    /// The keys of the trip marks drawn now (`trip-spark-3`).
+    fn trips(&self) -> Vec<String> {
+        self.tree["elements"].as_array().unwrap().iter().filter_map(|e| e["key"].as_str()).filter(|k| k.starts_with("trip-spark-")).map(str::to_owned).collect()
+    }
+
+    /// How many pixels of `area` differ clearly from the same place in `rest`.
+    fn changed_in(&self, rest: &Run, [x, y, w, h]: [f64; 4]) -> usize {
+        let mut n = 0;
+        for py in (y as usize)..((y + h) as usize) {
+            for px in (x as usize)..((x + w) as usize) {
+                let (a, b) = (self.pixel(px as f64, py as f64), rest.pixel(px as f64, py as f64));
+                if a.iter().zip(b).any(|(a, b)| (*a as i32 - b as i32).abs() > 40) {
+                    n += 1;
+                }
+            }
+        }
+        n
+    }
+}
+
+/// A state change is seen as movement along the line: the old token leaves its station, a spark travels the line
+/// between the stations and lights it, and the token settles in at the next station once the spark has arrived; then
+/// the window stops drawing.
+#[test]
+fn an_items_token_travels_the_line_to_its_new_station_and_the_window_settles() {
+    let script = key(1);
+    let before = at("board", &script, 0.45, &[]);
+    assert!(before.rect("token-w6@drafting").is_some() && before.trips().is_empty());
+    let during = snapped("board", &script, 0.8, &[]);
+    assert_eq!(during.trips().len(), 1, "one trip is under way: {:?}", during.trips());
+    // The old token is going; the new one waits for the spark, so for a moment the item is at neither.
+    assert!(during.opacity("token-w6@drafting").is_none_or(|o| o < 0.9), "{:?}", during.opacity("token-w6@drafting"));
+    assert!(during.opacity("token-w6@in-review").is_none_or(|o| o < 0.5), "{:?}", during.opacity("token-w6@in-review"));
+    // The spark is on the line between the two stations: pixels there differ from the line at rest.
+    let rest = snapped("board", &script, 3.5, &[]);
+    let (d, r) = (rest.rect("node-rundr-drafting").unwrap(), rest.rect("node-rundr-in-review").unwrap());
+    let line = [d[0] + d[2] + 2.0, d[1] + d[3] / 2.0 - 5.0, r[0] - d[0] - d[2] - 4.0, 10.0];
+    let lit = (0..6).map(|i| snapped("board", &script, 0.62 + 0.1 * i as f64, &[]).changed_in(&rest, line)).max().unwrap();
+    assert!(lit > 30, "a spark travels the line between drafting and in review: {lit} pixels changed in {line:?}");
+    assert_eq!(rest.changed_in(&rest, line), 0);
+    // Landed: the token is at in review, in its column, and nothing of the trip is left.
+    assert!(rest.trips().is_empty() && rest.opacity("token-w6@drafting").is_none());
+    assert_eq!(rest.opacity("token-w6@in-review"), Some(1.0));
+    assert!(rest.rect("token-w6@in-review").unwrap()[0] > before.rect("token-w6@drafting").unwrap()[0] + 100.0);
+    let (soon, later) = (at("board", &script, 3.5, &[]), at("board", &script, 4.5, &[]));
+    assert!(soon.after("animating frames") > 5, "{}", soon.stderr);
+    assert_eq!(soon.after("animating frames"), later.after("animating frames"), "still animating after 3.5 s:\n{}\n{}", soon.stderr, later.stderr);
+}
+
+/// The fix cycle is a cycle: comments answered take the loop's way back up its right side into in review, not a
+/// straight line from one station to the other; comments arriving take its way out down the left side.
+#[test]
+fn the_fix_cycle_travels_the_loop_in_both_directions() {
+    let back = key(2);
+    let rest = snapped("board", &back, 3.5, &[]);
+    let (review, fixing) = (rest.rect("node-rundr-in-review").unwrap(), rest.rect("node-rundr-fixing").unwrap());
+    let between = [review[1] + review[3] + 6.0, fixing[1] - 6.0];
+    // The loop's two sides, left and right of the tokens (the tokens fill the middle).
+    let right = [review[0] + review[2] + 6.0, between[0], 16.0, between[1] - between[0]];
+    let left = [review[0] - 24.0, between[0], 16.0, between[1] - between[0]];
+    let spark_at = |script: &str, area: [f64; 4]| (0..8).map(|i| snapped("board", script, 0.55 + 0.08 * i as f64, &[]).changed_in(&rest, area)).max().unwrap();
+    let on_the_right = spark_at(&back, right);
+    assert!(on_the_right > 20, "comments answered travel up the loop's right side: {on_the_right}");
+    // Comments arriving (w5: in review → needs fixing) go out down the left side, and not up the right.
+    let out = key(3);
+    let rest_out = snapped("board", &out, 3.5, &[]);
+    let on_the_left = (0..8).map(|i| snapped("board", &out, 0.55 + 0.08 * i as f64, &[]).changed_in(&rest_out, left)).max().unwrap();
+    assert!(on_the_left > 20, "comments arriving travel out down the loop's left side: {on_the_left}");
+    let wrong_side = (0..4).map(|i| snapped("board", &out, 0.55 + 0.08 * i as f64, &[]).changed_in(&rest_out, right)).max().unwrap();
+    assert!(wrong_side < on_the_left / 4, "and not up the right side: {wrong_side}");
+}
+
+/// Merging: asked for in the detail, the request reads merged and the item's token travels to the end of the line and
+/// settles there; the lead is told, and the news travels back along the line to the lead's node.
+#[test]
+fn a_merged_item_arrives_at_the_end_of_the_line_and_the_news_travels_back_to_the_lead() {
+    let script = key(4);
+    let soon = at("board", &script, 0.8, &[]);
+    assert_eq!(soon.trips().len(), 1, "the move: {:?}", soon.trips());
+    let later = at("board", &script, 1.6, &[]);
+    assert_eq!(later.trips().len(), 2, "the move and the news to the lead: {:?}", later.trips());
+    let landed = at("board", &script, 5.0, &[]);
+    assert!(landed.rect("token-w3@merged").is_some() && landed.rect("token-w3@ready").is_none());
+    assert!(landed.trips().is_empty(), "the trips are over: {:?}", landed.trips());
+    let (a, b) = (at("board", &script, 5.0, &[]), at("board", &script, 6.0, &[]));
+    assert_eq!(a.after("animating frames"), b.after("animating frames"), "the window settles");
+}
+
+/// A new item enters from its lead's node; a request that is closed leaves along the exit line.
+#[test]
+fn a_new_item_enters_from_its_lead_and_a_closed_one_takes_the_exit() {
+    let entering = at("board", &key(5), 0.8, &[]);
+    assert_eq!(entering.trips().len(), 1, "{:?}", entering.trips());
+    let landed = at("board", &key(5), 3.5, &[]);
+    assert!(landed.rect("token-w11@drafting").is_some(), "the lead's new item stands at drafting");
+    assert_eq!(landed.rect("node-rundr-drafting").map(|_| ()), Some(()));
+    let exit = at("board", &key(6), 3.5, &[]);
+    assert!(exit.rect("token-w10@closed").is_some() && exit.rect("token-w10@in-review").is_none());
+}
+
+/// Reduce Motion: nothing travels. The item is at its new station at once, with no spark and no token that fades in
+/// late; the window still settles.
+#[test]
+fn reduce_motion_lands_a_moved_token_without_travel() {
+    let reduced = &[("RUNDR_REDUCE_MOTION", "1")];
+    let script = key(1);
+    for t in [0.6, 0.7, 0.8, 0.9, 1.2] {
+        let run = at("board", &script, t, reduced);
+        assert!(run.trips().is_empty(), "at {t}s a spark travels under Reduce Motion: {:?}", run.trips());
+    }
+    let soon = at("board", &script, 0.8, reduced);
+    assert!(soon.rect("token-w6@in-review").is_some(), "the token is already at its new station");
+    assert!(soon.opacity("token-w6@in-review").is_none_or(|o| o > 0.5) || soon.rect("token-w6@drafting").is_none(), "no late fade-in");
+    let (a, b) = (at("board", &script, 3.0, reduced), at("board", &script, 4.0, reduced));
+    assert_eq!(a.after("animating frames"), b.after("animating frames"), "settled");
+}
+
+/// Folding a project in the sidebar tree: its rows leave and what is below slides up on the kit's spring; the
+/// window then goes back to drawing nothing. Under Reduce Motion it lands at once.
+const FOLD: &str = r#"[{"t": 0.5, "type": "tap", "key": "project-fold-rundr"}]"#;
+
+#[test]
+fn folding_a_project_slides_what_is_below_and_the_window_settles() {
+    let from = at("review", FOLD, 0.45, &[]).rect("project-herdr-core").unwrap()[1];
+    let landed = at("review", FOLD, 3.0, &[]).rect("project-herdr-core").unwrap()[1];
+    assert!(landed < from - 150.0, "the next project moved up: {from} {landed}");
+    let moving: Vec<f64> = [0.54, 0.58, 0.62, 0.7].iter().filter_map(|&t| at("review", FOLD, t, &[]).rect("project-herdr-core")).map(|r| r[1]).collect();
+    assert!(moving.iter().any(|&y| y < from - 10.0 && y > landed + 10.0), "partway on the way: {moving:?} ({from} to {landed})");
+    let (soon, later) = (at("review", FOLD, 3.0, &[]), at("review", FOLD, 4.0, &[]));
+    assert!(soon.after("animating frames") > 5, "{}", soon.stderr);
+    assert_eq!(soon.after("animating frames"), later.after("animating frames"), "still animating after 3 s");
+}
+
+#[test]
+fn reduce_motion_lands_a_fold_without_travel() {
+    let reduced = &[("RUNDR_REDUCE_MOTION", "1")];
+    let landed = at("review", FOLD, 3.0, reduced).rect("project-herdr-core").unwrap()[1];
+    for t in [0.54, 0.6, 0.7] {
+        let y = at("review", FOLD, t, reduced).rect("project-herdr-core").unwrap()[1];
+        assert!(y == landed || y > landed + 150.0, "at {t}s the next project is at {y}: between its places ({landed}): it travelled");
+    }
+}
+
+/// Switching to the urgency list moves rows to their new places on the springs and it settles too.
+#[test]
+fn the_urgency_list_settles_and_the_window_stops_drawing() {
+    const SORT: &str = r#"[{"t": 0.5, "type": "tap", "key": "agents-sort"}]"#;
+    let (soon, later) = (at("review", SORT, 3.0, &[]), at("review", SORT, 4.0, &[]));
+    assert!(soon.after("animating frames") > 5, "{}", soon.stderr);
+    assert_eq!(soon.after("animating frames"), later.after("animating frames"), "still animating after 3 s");
+}
+
+/// The review surface: picking another file in the tree scrolls the diff to it on the kit's motion, and the window goes back to
+/// drawing nothing; under Reduce Motion the diff is at the file at once.
+const PICK: &str = r#"[{"t": 0.5, "type": "tap", "key": "web/login.ts"}]"#;
+
+#[test]
+fn the_review_surface_scrolls_to_the_picked_file_and_the_window_settles() {
+    let (soon, later) = (at("review-item", PICK, 3.0, &[]), at("review-item", PICK, 4.0, &[]));
+    assert!(soon.after("animating frames") > 3, "the surface opens and scrolls: {}", soon.stderr);
+    assert_eq!(soon.after("animating frames"), later.after("animating frames"), "still animating after 3 s:\n{}\n{}", soon.stderr, later.stderr);
+    // The diff's own file header names the file picked once it has scrolled there.
+    let tops = |run: &Run| run.tree["elements"].as_array().unwrap().iter().filter(|e| e["text"].as_str().is_some_and(|t| t == "web/login.ts") && e["path"].as_str().is_some_and(|p| p.contains("item-diff"))).count();
+    assert!(tops(&soon) > 0, "the file picked is at the top of the diff");
+}
+
+#[test]
+fn reduce_motion_lands_the_diff_at_the_picked_file_and_settles() {
+    let reduced = &[("RUNDR_REDUCE_MOTION", "1")];
+    let (a, b) = (at("review-item", PICK, 3.0, reduced), at("review-item", PICK, 4.0, reduced));
+    assert_eq!(a.after("animating frames"), b.after("animating frames"), "settled");
+    assert!(a.tree["elements"].as_array().unwrap().iter().any(|e| e["text"].as_str().is_some_and(|t| t == "web/login.ts") && e["path"].as_str().is_some_and(|p| p.contains("item-diff"))));
+}

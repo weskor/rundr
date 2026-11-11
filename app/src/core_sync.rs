@@ -114,45 +114,43 @@ pub fn adoptable(record: &Value, space: &str, tab: Option<&str>, machine: Option
     record["state"] == "live" && label == Some(mirror::local(space, machine)) && labeled_tab == tab.map(|t| mirror::local(t, machine))
 }
 
-/// The repo and branch from what `git rev-parse --show-toplevel --abbrev-ref HEAD` printed in
-/// `cwd`: the repo a folder is in (a worktree counts as its main checkout's), else the folder
-/// itself, and the branch; and whether it is a repo (or git couldn't say). `ran`: whether git
-/// exited 0, its stdout and stderr; `None` when it couldn't be run at all.
-pub fn folder_facts(cwd: &str, ran: Option<(bool, &str, &str)>) -> (model::FolderInfo, bool) {
-    let none = model::FolderInfo { top: cwd.into(), branch: None };
+/// A folder's checkout, branch and project from what git printed for `rundr_lead::project::GIT_ARGS` in `cwd`
+/// (the one function the CLI uses too: `project::parse_git`), and whether it is a repo (or git couldn't say). `ran`:
+/// whether git exited 0, its stdout and stderr; `None` when it couldn't be run at all. `local`: this computer.
+pub fn folder_facts(cwd: &str, ran: Option<(bool, &str, &str)>, local: bool) -> (model::FolderInfo, bool) {
+    let none = model::FolderInfo { top: cwd.into(), branch: None, main: String::new(), id: String::new() };
     let Some((true, out, _)) = ran else {
         // Only git's own "no" means no repo; a failed run, a repo without commits
         // or one git won't read are asked again.
         let no = ran.is_some_and(|(_, _, err)| err.to_lowercase().contains("not a git repository"));
         return (none, !no);
     };
-    let lines: Vec<&str> = out.lines().collect();
-    let [top, head] = lines.as_slice() else { return (none, true) };
-    let branch = (*head != "HEAD").then(|| (*head).to_owned());
-    (model::FolderInfo { top: (*top).to_owned(), branch }, true)
+    let Some(placed) = rundr_lead::project::parse_git(cwd, out, local) else { return (none, true) };
+    (model::FolderInfo { top: placed.top, branch: placed.branch, main: placed.project.repo.to_string_lossy().into_owned(), id: placed.project.id }, true)
 }
 
-const GIT_ARGS: [&str; 4] = ["rev-parse", "--show-toplevel", "--abbrev-ref", "HEAD"];
+const GIT_ARGS: [&str; 5] = rundr_lead::project::GIT_ARGS;
 
 /// The repo a folder of this machine is in (see `folder_facts`).
 fn folder_info(cwd: &str, home: &str) -> (model::FolderInfo, bool) {
     if cwd == home {
-        return (folder_facts(cwd, Some((false, "", "not a git repository"))).0, false);
+        return (folder_facts(cwd, Some((false, "", "not a git repository")), true).0, false);
     }
-    let ran = std::process::Command::new("git").args(["-C", cwd]).args(GIT_ARGS).output().ok();
-    let ran = ran.map(|o| (o.status.success(), String::from_utf8_lossy(&o.stdout).into_owned(), String::from_utf8_lossy(&o.stderr).into_owned()));
-    folder_facts(cwd, ran.as_ref().map(|(ok, out, err)| (*ok, out.as_str(), err.as_str())))
+    // Through the crate's `git`: the folder's own config may name a program (a filesystem monitor) and must not run one.
+    let ran = rundr_lead::exec::run("git", &["-C", cwd].into_iter().chain(GIT_ARGS).collect::<Vec<_>>(), None, Duration::from_secs(20)).ok();
+    let ran = ran.map(|o| (o.ok, o.stdout, o.stderr));
+    folder_facts(cwd, ran.as_ref().map(|(ok, out, err)| (*ok, out.as_str(), err.as_str())), true)
 }
 
 /// The same for a folder on another machine: git runs there, asked through the core
 /// (`machine.exec`, which is what `hc exec --on` is).
 fn remote_folder_info(core: &Core, machine: &str, cwd: &str) -> (model::FolderInfo, bool) {
     use base64::Engine;
-    let argv: Vec<&str> = ["git", "-C", cwd].into_iter().chain(GIT_ARGS).collect();
+    let argv: Vec<&str> = ["git"].into_iter().chain(rundr_lead::exec::GIT_BASE).chain(["-C", cwd]).chain(GIT_ARGS).collect();
     let params = json!({ "argv": argv, "on": machine, "timeout": 20 });
     let decoded = |v: &Value, k: &str| base64::engine::general_purpose::STANDARD.decode(v[k].as_str().unwrap_or_default()).ok().map(|b| String::from_utf8_lossy(&b).into_owned());
     let ran = core.call_timeout("machine.exec", params, Duration::from_secs(30)).ok().filter(|r| r["timed_out"] != true).and_then(|r| Some((r["code"] == 0, decoded(&r, "stdout")?, decoded(&r, "stderr")?)));
-    folder_facts(cwd, ran.as_ref().map(|(ok, out, err)| (*ok, out.as_str(), err.as_str())))
+    folder_facts(cwd, ran.as_ref().map(|(ok, out, err)| (*ok, out.as_str(), err.as_str())), false)
 }
 
 impl Rundr {
@@ -580,6 +578,8 @@ impl Rundr {
         self.live = shape_listing(&v);
         *self.live_addresses.borrow_mut() = self.live.keys().cloned().collect();
         self.tend_terminals(true, tx);
+        // The lead may be running again: what it did not get is sent.
+        self.retry_when_due();
     }
 
     /// The addresses on screen now, for done-vs-seen.
@@ -955,16 +955,19 @@ mod tests {
 
     #[test]
     fn git_s_answer_becomes_a_repo_and_branch_or_a_reason_to_ask_again() {
-        let facts = |ran| folder_facts("/src/app", ran);
-        let (info, repo) = facts(Some((true, "/src/app\nmain\n", "")));
-        assert_eq!((info.top.as_str(), info.branch.as_deref(), repo), ("/src/app", Some("main"), true));
-        let (info, _) = facts(Some((true, "/src/app\nHEAD\n", "")));
+        let facts = |ran| folder_facts("/src/app", ran, false);
+        let (info, repo) = facts(Some((true, "/src/app/.git\n/src/app\nmain\n", "")));
+        assert_eq!((info.top.as_str(), info.branch.as_deref(), info.main.as_str(), repo), ("/src/app", Some("main"), "/src/app", true));
+        let (info, _) = facts(Some((true, "/src/app/.git\n/src/app\nHEAD\n", "")));
         assert_eq!(info.branch, None, "a detached head has no branch");
         let (info, repo) = facts(Some((false, "", "fatal: not a git repository (or any of the parent directories): .git")));
         assert_eq!((info.top.as_str(), info.branch, repo), ("/src/app", None, false), "git said no: not asked again");
         assert!(facts(Some((false, "", "fatal: bad object HEAD"))).1, "a repo git won't read is asked again");
         assert!(facts(None).1, "git couldn't be run (or the machine didn't answer): asked again");
         assert!(facts(Some((true, "just one line\n", ""))).1);
+        // A linked worktree is placed in its main checkout's project.
+        let (info, _) = facts(Some((true, "/src/app/.git\n/src/app-wt-fix\nfix\n", "")));
+        assert_eq!((info.top.as_str(), info.main.as_str(), info.id.as_str()), ("/src/app-wt-fix", "/src/app", "/src/app/.git"));
     }
 
     #[test]

@@ -5,13 +5,18 @@
 
 mod agents;
 mod alerts;
+mod cli;
 mod commands;
 mod core_sync;
 mod dispatch;
+mod flow;
 mod geometry;
+mod item_review;
 mod icons;
 mod keys;
 mod launch;
+mod lead;
+mod memory;
 mod paste;
 mod process_cwd;
 mod programs;
@@ -24,6 +29,7 @@ mod terms;
 mod theme;
 mod titles;
 mod toasts;
+mod tree;
 mod views;
 
 use rune::{AppSpec, Cx, El, Ime, KeyEvent, Tx};
@@ -35,6 +41,7 @@ fn init() -> Rundr {
     // A scene is its own state; it never meets a core.
     if !scenes::requested() {
         s.connect();
+        s.start_review_poller();
     }
     s
 }
@@ -78,6 +85,11 @@ fn on_quit(s: &mut Rundr, _tx: &mut Tx) {
 }
 
 fn main() {
+    // `rundr work …` / `rundr review …`: the lead's commands. They never open a window or meet the core.
+    let args: Vec<String> = std::env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned()).collect();
+    if let Some(code) = cli::run(&args) {
+        std::process::exit(code);
+    }
     #[cfg(target_os = "macos")]
     rundr_core::core_bin::fill_path();
     rune::prewarm_gpu();
@@ -102,7 +114,7 @@ fn main() {
         app = app.keep_running();
     }
     let hidden = rune::WindowOptions { visible: false, ..Default::default() };
-    let settings_spec = AppSpec { min_size: Some((520.0, 480.0)), ..AppSpec::new("rundr Settings", (560.0, 640.0), settings_window::init, settings_window::view) };
+    let settings_spec = AppSpec { min_size: Some((520.0, 480.0)), ..AppSpec::new("rundr Settings", (560.0, 760.0), settings_window::init, settings_window::view) };
     let (handle, window) = app.window(rune::WindowSpec::new("settings", settings_spec).options(hidden));
     let main_handle = app.handle();
     let _ = settings_window::MAIN.set(main_handle.clone());

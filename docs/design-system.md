@@ -18,12 +18,14 @@ terminal itself, whose colours are the terminal palettes in `app/src/theme.rs`.
 | Surface | Built from | Where |
 |---|---|---|
 | Titlebar tab strip | kit `WindowTitlebar`, `TabStrip`; `IconButton`s for the sidebar toggle, new tab, palette, machines, settings | `views/titlebar.rs` |
-| Sidebar spaces | kit `SidebarRow` (avatar, branch, status), `SidebarHeader` per machine | `views/sidebar.rs` |
-| Sidebar agents | `SidebarHeader` per group (Needs you, Done, Working, Idle), `SidebarRow` per agent and sub-agent; the status mark is rundr's (`agent_status`) | `views/sidebar.rs` |
+| Sidebar tree | one list of projects (`views/sidebar.rs`, structure in `tree.rs`): a rundr header per project (chevron, name, the lead's status word, a bordered `may merge` mark while the project's lead may merge, `Button` Start, the status mark), kit `SidebarRow`s for worktrees, one line each at `ROW_HEIGHT` (the branch; trailing, a faint name where no header gives it, the review state's word, or `error` in the danger colour when the fetch failed; the agent's mark in the status slot, always reserved so words and marks line up in two columns; the request's facts, the full error and the agent's age are the row's tooltip), sub-agent rows with tree lines, a space's further agents as `ROW_HEIGHT` rows (`depth` of the row + 1), `SidebarHeader` for a machine; the review state's word is `review::word_ink` (the state's colour while it reads at 4.5:1 on `bg_deep`, else `text_base`: the warning colour does not on paper); Other has the project header's look. Depth is the row's `depth` (header 0, rows 2, a space's further agents and sub-agents 3). The sort and review tools are `IconButton`s in the head and appear only when there is something to sort or review | `views/sidebar.rs`, `tree.rs` |
 | Terminal panes | rundr's frame and header (the kit has no pane header); `IconButton`s for zoom and close; the grid is `rundr-term` | `views/main_area.rs` |
 | Palette | a rundr list over the kit's `TextInput` and `Keybind`; scoring and entries are rundr's | `views/palette.rs` |
 | Peek overlay | a rundr surface (a header and a live terminal); the kit has no such surface | `views/overlays.rs` |
-| Dialogs: keys, machines, confirm, rename | kit `Dialog` | `views/overlays.rs` |
+| Review board | a flow diagram, a rundr surface like the peek (the kit has no board): a lane per project (`layer_02`, `border_weak`, `radius.lg`) drawn with rune's `canvas` (strokes and arrowheads in `border_strong`, the exit dashed) under absolutely placed kit-styled parts: the lead's node (`layer_03`, `radius.md`), station labels (`layer_03` pills with the state's mark, name and count), and a token per work item (`layer_01`, `border_weak`, `radius.sm`, a 3 pt edge in the state's `tone`, the worker's mark, a `COMMENT` or `CIRCLE_XMARK` glyph in `warning`/`danger`, a `danger` mark for a failed fetch). The detail is a strip under the lanes (`surface_base`) with `Button`s (`Neutral`; Merge… `Contrast`: it is the one thing the strip asks). Geometry and trips are `flow.rs` (pure, tested); the view is `views/board.rs`. All sizes are multiples of the kit's `ROW_HEIGHT` (28: a token), `INDENT` (16: lane padding) and the 4 pt gap | `views/board.rs`, `flow.rs` |
+| Review surface of a work item | a large surface in the board's style (card on `layer_01`, `radius.lg`, `elevation.overlay`, anchored from the top): a head on `surface_base` (branch, the state's `tone` chip, request, what is compared with what, checks and approvals, `Button`s Go to worker / Open request / Merge… `Contrast` only when ready, `IconButton` Refresh and Close, the threads line with `IconButton`s next/previous), the changed files as the kit's `Tree` over a `FileTree` model (`TreeItem::file(..).changes(..)`, `badge` A/D/R and, for a file with no patch, the reason in a word (`too big`, `not read`, `nested repo`, `unreadable`, `binary`, `no patch`), `dot` in `warning` for unresolved threads) and the kit's `diff::DiffView` (unified or split in a `SegmentedControl`, syntax colours, folds that open, annotations built as `layer_01` cards with `Markdown`, line selection); a composer strip (kit `TextInput`, `Button`s Send to worker `Contrast` and Cancel) under the diff while lines are selected. Every word that takes a state's colour (the chip on its tint, the threads count, errors, the sent note, the thread cards' "unresolved") goes through `review::ink_on`: the state's colour while it reads at 4.5:1 on what it sits on, else `text_base` (the warning colour is 2.3:1 on paper; the test `every_state_coloured_word_of_the_review_surface_reads_on_its_own_background` measures both themes). Nothing is drawn by hand | `views/item.rs`, `item_review.rs` |
+| Lead memory | the board's card with a list (`SidebarRow`s, groups in `text_faint`) and the kit's `Markdown`, read-only; "Open in editor" only where the core says an editor is set | `views/memory.rs`, `memory.rs` |
+| Dialogs: keys, machines, confirm, rename, project settings | kit `Dialog`; the project settings dialog is built like the Settings window's rows: label left, `SegmentedControl` (Global / explicit) or `TextInput` right, a `small` `text_muted` caption saying which setting is in force; the base branch is committed on Enter, blur or close, not per key | `views/overlays.rs`, `views/project.rs` |
 | Toasts (at most 3, the ones the stack draws) | kit `Toast`, `ToastRegion` and `ToastStack`; the stack's layout is rundr's (`views/toasts.rs`), its queue and timers are `toasts.rs` | `toasts.rs`, `views/toasts.rs` |
 | Settings window | kit `SegmentedControl`, `Switch`, `TextInput`, `IconButton`, `Button` | `settings_window.rs` |
 
@@ -57,10 +59,12 @@ terminal itself, whose colours are the terminal palettes in `app/src/theme.rs`.
 
    | What | How |
    |---|---|
-   | Sidebar rows, agent rows (new, gone, regrouped, re-sorted) | list on `.motion(disclosure)` (neighbours slide), rows fade on `control` (`sidebar::present`) |
+   | Tree rows (new, gone, folded away, re-sorted by the urgency view) | list on `.motion(disclosure)` (neighbours slide), rows fade on `control` (`sidebar::present`); a row's status mark and review word change colour on the control spring (`colours_on_control`); a fold is the same list motion (a leaving row fades where it was while the rows below slide up) |
    | Sidebar width (toggle, resize), panes beside it | the body's `.motion(disclosure)`; a drag's own moves are instant |
    | Titlebar tabs | the kit `TabStrip`'s own motion; its tabs carry `matched("tab-<id>")` for the peek to land in |
    | Pane frames: split, close, move, swap, zoom | `El::matched("term:<address>")` + `matched_crop()` on the frame, on `disclosure` (below) |
+   | Work item changing station on the board (a state change) | **A trip.** The renderer traces what the app draws: `canvas` strokes on the lane's route polyline, trimmed by `live_trim` bound to a linear `Tween` (render-time, no frame is stepped by the app): a *spark* (a capsule, 26 pt, round caps, 8 wide) runs from `[0, ε]` to `[1, 1]` so it shrinks into where it arrives; a *lit line* (2.5 wide, and a wide faint glow) grows `[0,0]→[0,1]` behind it and fades on a `live_opacity` Tween (twice the trip's time). The trip is 0.32 s per line (0.45 to 1.3 s). The route is over the lines the diagram draws (the fix loop's out and back are two lines; ready → in review backs along the line; a new item starts at its lead's node), under the stations' labels (it passes behind a label). The token is keyed `token-<id>@<station>`: the old one fades out (`Transition::opacity` on the control spring) where it was, the new one mounts at the new station with `enter_delay` = 0.88 × the trip and fades and scales in (0.9 → 1). Tokens below slide up on `.motion(disclosure)`. News to the lead is a second trip along the same lines to the lead's node in `text_accent`, started when the move has arrived (the poll hook's `Tx::wake_at` on the window's clock). Trips end by themselves (the spark has shrunk to nothing, the glow is at 0) and are dropped from the view once over, so the window draws nothing at rest. Reduce Motion (`cx.is_reduced_motion()`): no trip is drawn and no token waits |
+   | Review surface opening and closing; a file picked in its tree | the surface is a modal card on `overlay` like the board; the diff scrolls to the file with the kit's own `scroll_to_file` motion; the composer strip fades and grows on `control`/`disclosure`; threads open under their lines with the kit's annotation rows; nothing animates at rest; Reduce Motion lands the scroll at once |
    | Peek ↔ its pane, peek → a kept tab | the same `term:<address>` id on the peek card (`overlay`); the pane leaves a hole while it is peeked; the card is `matched("tab-<id>")` while kept |
    | Palette list while typing | the palette card's `.motion(control)`, and `tx.animated()` on a change of the text |
    | Drop preview while dragging a pane | `.motion(control)`; the drag's moves are instant, a change of target is `tx.animated()` |
@@ -86,7 +90,7 @@ terminal itself, whose colours are the terminal palettes in `app/src/theme.rs`.
    pane"). Proper nouns keep their capitals (rundr, herdr-core, Claude Code). One character for
    an ellipsis, `…`, for progress ("Attaching…") and for choices that open a further step. Name
    the action on a confirm button ("Close space"), never "OK" or "Yes".
-9. **Native menus stay native.** Right-click menus (space, tab, agent, terminal) are rune
+9. **Native menus stay native.** Right-click menus (space, tab, agent, terminal, review item) are rune
    pop-up menus (`tx.popup_menu`), so they look like the platform's and `menu-pick` scripts
    drive them. Use the kit's `Menu` only for a menu drawn inside the window.
 10. **Verify by looking.** Every UI change is checked with snapshots in light and dark: render
@@ -133,4 +137,22 @@ target/debug/rundr --scene split --script zoom.json --theme light --snap out.png
 ```
 
 Goldens are drawn on macOS (text and blending differ elsewhere), so the tests skip on other
-systems. Look at every changed image and commit it with the change that caused it.
+systems. Look at every changed image and commit it with the change that caused it. The `review`
+and `board` goldens are listed in `tests/golden.rs` and are made on a Mac with
+`RUNDR_UPDATE_GOLDENS=1`.
+
+### The review surfaces
+
+A request's state is a colour from the kit's state tokens (`views::review::tone`): comments `warning`,
+checks failing `danger`, ready `success`, in review `info`, merged `text_accent`, the rest muted. The word is
+always written beside the colour (label, chip), so colour is never the only signal. Merge… is the `Contrast`
+button of the detail strip (one item's detail is open at a time, so the screen asks one thing of the person); its
+confirmation is the shared confirm dialog and carries the action's name. The Settings window has a Lead
+section (kit `SegmentedControl`, `Switch`, stepper like the others) and scrolls when it is taller than the
+window; draw it headless with `rundr --window settings --snap out.png --size 560x760`.
+
+`--scene review` and `--scene board` are the surfaces' scenes: two projects (rundr, herdr-core) each with a lead
+(in `board` herdr-core's agent has ended: "not running", Start lead), work in every state, one item with a fetch error. A merge in a scene has no forge: it succeeds, and the token moves. `--scene board` binds Ctrl+1…6 to scripted changes (`scene.review`, `scene.work`: they work in scenes only) so a script can start a trip at a known time:
+`target/debug/rundr --scene board --script k.json --snap s.png --size 1280x600 --at 0.62` with `[{"t":0.3,"type":"key","name":"1","ctrl":true}]`.
+
+The compact sidebar: every row is `rune_kit::shell::ROW_HEIGHT` (28) high, with no gap between rows (the kit's `Sidebar` default), the header too; a worktree row is the branch and, trailing, the review word (`failing` for failing checks), a faint name where no header gives it (the project in the urgency view, the branch of a space in the plain list), and the agent's mark; the request's facts, the whole fetch error and the agent's age are the row's tooltip (`.help`, rule 7), and a failed fetch is the danger word `error` on the row itself.

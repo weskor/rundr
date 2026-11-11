@@ -69,44 +69,6 @@ pub fn tab_infos(model: &Model, space: &Space, live: &HashMap<String, Value>) ->
         .collect()
 }
 
-/// A space row's git tail: only what's unusual, after the name: the repo or branch goes when
-/// the name already says it (a worktree is named after its branch), and master/main go.
-pub fn git_tail(name: &str, repo: &str, branch: Option<&str>) -> String {
-    let same = |a: &str| a.eq_ignore_ascii_case(name);
-    let branch = branch.unwrap_or("detached");
-    let branch = if same(branch) || branch == "master" || branch == "main" { "" } else { branch };
-    let repo = if same(repo) { "" } else { repo };
-    [repo, branch].into_iter().filter(|p| !p.is_empty()).collect::<Vec<_>>().join(" \u{b7} ")
-}
-
-/// The rollup of a space's terminals: what its row says (a dot for blocked or done).
-pub fn space_status(model: &Model, space: &Space) -> Option<&'static str> {
-    let addrs: Vec<String> = space.tabs.iter().flat_map(|t| rundr_core::model::addresses(&t.root)).collect();
-    model.rollup(&addrs)
-}
-
-/// How the sidebar groups spaces: a header per machine once one isn't this computer.
-pub struct MachineGroup {
-    /// `None`: this computer.
-    pub machine: Option<String>,
-    pub spaces: Vec<usize>,
-}
-
-pub fn machine_groups(model: &Model, known: &[Value]) -> Vec<MachineGroup> {
-    let mut names: Vec<String> = model.spaces.iter().filter_map(|s| s.machine.clone()).collect();
-    names.extend(known.iter().filter_map(|m| m["name"].as_str().map(str::to_owned)));
-    names.sort();
-    names.dedup();
-    let mut groups = vec![MachineGroup { machine: None, spaces: Vec::new() }];
-    groups.extend(names.into_iter().map(|n| MachineGroup { machine: Some(n), spaces: Vec::new() }));
-    for (i, s) in model.spaces.iter().enumerate() {
-        if let Some(g) = groups.iter_mut().find(|g| g.machine == s.machine) {
-            g.spaces.push(i);
-        }
-    }
-    groups
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -161,25 +123,5 @@ mod tests {
         m.split("x1", rundr_core::layout::Axis::Row, "x9", "t2");
         let tab = m.tab("tb1").unwrap();
         assert_eq!(lead(&m, tab, &live()), Some("t2"));
-    }
-
-    #[test]
-    fn a_git_tail_shows_only_what_is_unusual() {
-        assert_eq!(git_tail("herdr", "herdr", Some("main")), "");
-        assert_eq!(git_tail("herdr", "herdr", Some("spike")), "spike");
-        assert_eq!(git_tail("spike", "herdr", Some("spike")), "herdr");
-        assert_eq!(git_tail("api", "herdr", Some("fix/login")), "herdr \u{b7} fix/login");
-        assert_eq!(git_tail("api", "api", None), "detached");
-    }
-
-    #[test]
-    fn machines_group_spaces_with_this_computer_first() {
-        let mut m = model();
-        m.add_space("vps/p9", "web", "/w", Tab::new("vps/tb9", "", "vps/x9", "vps/t9"));
-        m.space_mut("vps/p9").unwrap().machine = Some("vps".into());
-        let known = vec![json!({"name": "vps"}), json!({"name": "nas"})];
-        let groups = machine_groups(&m, &known);
-        let shape: Vec<_> = groups.iter().map(|g| (g.machine.as_deref(), g.spaces.len())).collect();
-        assert_eq!(shape, [(None, 1), (Some("nas"), 0), (Some("vps"), 1)]);
     }
 }

@@ -6,7 +6,6 @@ use crate::settings::{self, Settings};
 use crate::state::Rundr;
 use rune::{PopupItem, PopupMenu, Tx};
 use rundr_term::LinkTarget;
-use serde_json::json;
 use std::time::{Duration, Instant};
 
 const POLL: Duration = Duration::from_millis(500);
@@ -62,6 +61,7 @@ impl Rundr {
                 self.settings_error = None;
                 if s != self.settings {
                     self.settings = s;
+                    self.poll_interval_changed();
                     self.restyle_terminals();
                 }
             }
@@ -98,7 +98,9 @@ impl Rundr {
         // Last, so a toast a watcher just queued shows now. They keep their own wakes, so they
         // run on every poll, not twice a second.
         let toasts = self.pump_toasts(tx);
-        watched || toasts
+        // The board's trips: news that is due, trips that are over.
+        let flow = self.lead.flow.tick(tx.clock(), tx);
+        watched || toasts || flow
     }
 
     /// The twice-a-second work: settings.json and keys.json (live reload) and the agents' ages.
@@ -110,10 +112,15 @@ impl Rundr {
         self.next_poll = now + POLL;
         tx.wake_after(POLL);
         let mut changed = false;
-        let before = (self.settings.clone(), self.keys_problems.len());
+        let before = (self.settings.clone(), self.keys_problems.len(), self.lead.permissions.clone());
         self.reload_settings();
         self.reload_keys();
-        changed |= before != (self.settings.clone(), self.keys_problems.len());
+        // Merging: what the files that decide it say, and a toast when one asks for it without rundr's own dialogs.
+        self.check_permissions();
+        changed |= before != (self.settings.clone(), self.keys_problems.len(), self.lead.permissions.clone());
+        self.project_dialog_blurred();
+        // The memory view shows what is on disk: again when it changed.
+        changed |= self.memory_changed();
         // The agents list's ages ("5m") move on.
         if now.duration_since(self.aged) > Duration::from_secs(30) {
             self.aged = now;
@@ -160,28 +167,5 @@ impl Rundr {
             }
             LinkTarget::External(target) => rundr_term::links::open(&target),
         }
-    }
-
-    /// Where the agents list's row menu goes.
-    pub fn agent_menu(&mut self, address: String, at: (f32, f32), tx: &mut Tx) {
-        let pinned = self.tracker.pins.contains(&address);
-        let in_pane = self.model.pane_of(&address).is_some();
-        let menu = PopupMenu::new()
-            .item(PopupItem::new("show", if in_pane { "Go to pane" } else { "Keep as tab" }))
-            .item(PopupItem::new("peek", "Peek"))
-            .item(PopupItem::new("pin", if pinned { "Unpin" } else { "Pin to the top" }))
-            .separator()
-            .item(PopupItem::new("kill", "End terminal"));
-        tx.popup_menu(menu, at, move |s: &mut Rundr, picked, tx| match picked.as_deref() {
-            Some("show") if in_pane => s.run("pane.focus", json!({ "terminal": address }), tx),
-            Some("show") => s.run("terminal.keep", json!({ "terminal": address }), tx),
-            Some("peek") => s.run("terminal.peek", json!({ "terminal": address }), tx),
-            Some("pin") => {
-                s.tracker.toggle_pin(&address);
-                s.save_tracker();
-            }
-            Some("kill") => s.run("terminal.kill", json!({ "terminal": address }), tx),
-            _ => {}
-        });
     }
 }
