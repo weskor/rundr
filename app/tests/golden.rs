@@ -135,3 +135,8 @@ fn rail() {
 fn avatars() {
     check("avatars");
 }
+
+#[test]
+fn names() {
+    check("names");
+}

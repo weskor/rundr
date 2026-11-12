@@ -26,7 +26,7 @@ pub fn memory(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>) {
         .center_y()
         .fill(c.surface_base)
         .border_sides([0.0, 0.0, 0.0, 1.0], c.border_weak)
-        .child(text(format!("Memory \u{b7} {}", m.name)).key("memory-title").font(k.ty.body_medium).color(c.text_base))
+        .child(text(format!("Memory \u{b7} {}", s.project_label(&m.project, &m.name))).key("memory-title").font(k.ty.body_medium).color(c.text_base))
         .child(text("What the lead remembers. Read-only: the lead writes it.").font(k.ty.ui).color(c.text_faint).truncate().grow(1.0).min_w(0.0));
     // The action to edit the shown file is offered only where it can be done: an editor is set where the pane would run (the core was asked), in a lead space on this machine.
     if s.can_edit_memory() {

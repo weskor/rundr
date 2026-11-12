@@ -1,10 +1,12 @@
 //! The sidebar, down the window's whole left side with the window's controls over its top strip (herdr-app's
 //! layout): the strip, then one tree of projects. Every level is a place and has at most one agent: a project's
-//! header is the project and its lead; under it a row per worktree (the main checkout, each work item's worker and
-//! request, any other worktree a space is open in) with the space's avatar, herdr-app's coloured square with the
-//! name's first letter; sub-agents hang under their row. Spaces outside any repository are under Other, and a
-//! remote machine keeps its own group. The same list can be flat, most urgent first (`Sort::Urgency`). It collapses
-//! to a rail of numbers and status marks, and its right edge drags to resize.
+//! header is the project and its lead, called by the space the person named in it (`tree::Group::name`) and wearing
+//! that space's avatar (herdr-app's coloured square with the name's first letter); under it, always shown, a row per
+//! checkout (the main one, each work item's worker and request, any other worktree a space is open in) with the
+//! branch icon; sub-agents hang under their row. Spaces outside any repository are entries of their own, level with
+//! the headers, each with its own avatar; a remote machine keeps its own group, which still folds. The same list can
+//! be flat, most urgent first (`Sort::Urgency`), its rows with their own avatars. It collapses to a rail of numbers
+//! and status marks, and its right edge drags to resize.
 
 use super::review;
 use crate::agents::{self, Agent, Kid, Sort};
@@ -175,37 +177,27 @@ fn tree_list(cx: &Ctx, tree: &Tree) -> El {
         for entry in crate::tree::screen(tree, true, &review_of, &pinned) {
             match entry {
                 Entry::Lead(g) => rows.push(lead_row(cx, g)),
-                Entry::Row(r, g) => rows.extend(tree_row(cx, r, g.map(|g| g.label.as_str()), 0, None, None, g.is_none())),
+                Entry::Row(r, g) => rows.extend(tree_row(cx, r, g.map(|g| g.label.as_str()), 0, None, None, g.is_none(), Front::Avatar(g.map_or(space_colors::FALLBACK, |g| project_colour(cx, g))))),
             }
         }
     } else if tree.is_bare() {
         // One project with nothing but spaces: as plain as the list was before projects, each row naming its space.
         for r in crate::tree::pinned_first(&tree.groups[0].rows, &pinned) {
-            rows.extend(tree_row(cx, r, None, 0, None, None, true));
+            rows.extend(tree_row(cx, r, None, 0, None, None, true, Front::Avatar(space_colors::FALLBACK)));
         }
     } else {
         for g in &tree.groups {
-            let id = format!("project:{}", g.id);
-            let folded = s.folded(&id);
-            rows.push(project_header(cx, g, folded, &id));
-            if folded {
-                continue;
-            }
+            rows.push(project_header(cx, g));
             rows.extend(lead_helpers(cx, g));
             let ordered = crate::tree::pinned_first(&g.rows, &pinned);
             for r in &ordered {
                 let twin = ordered.iter().filter(|o| o.branch == r.branch && !r.branch.is_empty()).count() > 1;
-                rows.extend(tree_row(cx, r, None, 2, None, Some(&g.name), twin));
+                rows.extend(tree_row(cx, r, None, 1, None, Some(&g.name), twin, Front::Branch));
             }
         }
-        if !tree.other.is_empty() {
-            let folded = s.folded("other");
-            rows.push(other_header(k, folded, tree.other.len()));
-            if !folded {
-                for (i, r) in crate::tree::pinned_first(&tree.other, &pinned).into_iter().enumerate() {
-                    rows.extend(tree_row(cx, r, None, 2, Some((i, &tree.other)), None, true));
-                }
-            }
+        // Spaces outside any repository: each its own entry with its own avatar, level with the projects' headers.
+        for (i, r) in crate::tree::pinned_first(&tree.other, &pinned).into_iter().enumerate() {
+            rows.extend(tree_row(cx, r, None, 0, Some((i, &tree.other)), None, true, Front::Avatar(space_colors::FALLBACK)));
         }
     }
     // Remote machines keep the groups they had: a header per machine (also one the core knows with no space yet).
@@ -225,7 +217,7 @@ fn tree_list(cx: &Ctx, tree: &Tree) -> El {
             rows.push(empty_machine(s, k, &name));
         }
         for (i, r) in crate::tree::pinned_first(machine_rows, &pinned).into_iter().enumerate() {
-            rows.extend(tree_row(cx, r, None, 1, Some((i, machine_rows)), None, true));
+            rows.extend(tree_row(cx, r, None, 1, Some((i, machine_rows)), None, true, Front::Avatar(space_colors::FALLBACK)));
         }
     }
     if rows.is_empty() {
@@ -261,57 +253,73 @@ fn lead_label(word: &str) -> &'static str {
     }
 }
 
-/// A project: its name, its lead's status, a way to fold it and (with no lead running) Start. Pressing it opens
-/// the lead (focus, restart or start: `lead.open` for the project); its right-click menu is the lead space's.
-/// Folded, the mark is the most urgent status among the lead and the rows (also the lead's sub-agents).
-fn project_header(cx: &Ctx, g: &Group, folded: bool, fold_id: &str) -> El {
+/// A project: its avatar (the colour of the space it is named after, the first letter of its name), its name, its lead's
+/// status and (with no lead running) Start. Nothing folds: its rows are always under it. Pressing it opens the lead
+/// (focus, restart or start: `lead.open` for the project); its right-click menu is the lead space's.
+///
+/// **The name has the room first.** What goes after it yields in this order: the part of the name that tells two projects
+/// apart (`(billing-api)`, cut with an ellipsis of its own before the name is), then the status word (the status mark
+/// carries the state, the accessible label and the tooltip say it in words); Start and the `may merge` mark stay. A project
+/// with no lead has no status word ("Start" says it) and no mark slot. Widths are worked out from the measured width of the
+/// header's type (`NAME`, `SMALL`) and the sidebar's, as `fits` does for a row's faint name.
+fn project_header(cx: &Ctx, g: &Group) -> El {
+    /// Points a character of the header's name and of its small words take (measured: 143 pt for 20 characters).
+    const NAME: f32 = 7.3;
+    const SMALL: f32 = 5.8;
+    /// The Start button, the `may merge` mark and the gaps around each, points.
+    const START: f32 = 52.0;
+    const MERGE: f32 = 68.0;
     let (k, st) = (cx.k, cx.st);
     let c = &k.c;
     let running = g.lead.address.is_some();
-    let mark_word = if folded { g.top() } else { g.lead.status };
+    let marked = !g.lead.status.is_empty();
+    let may_merge = cx.s.effective_of(&g.id).merge_when_ready.0;
     let id = g.id.clone();
-    let fold = {
-        let fold_id = fold_id.to_owned();
-        row()
-            .key(format!("project-fold-{}", g.key))
-            .size(18.0, 24.0)
-            .center()
-            .radius(4.0)
-            .hover(c.hover)
-            .role("button")
-            .label(if folded { format!("Unfold {}", g.name) } else { format!("Fold {}", g.name) })
-            .on_press(move |s: &mut Rundr| s.toggle_folded(&fold_id))
-            .child(text(if folded { "\u{25b8}" } else { "\u{25be}" }).font(k.ty.small).color(c.text_faint))
-    };
+    let chars = |t: &str| t.chars().count() as f32;
+    // What is left of the header's content width (the sidebar less the list's and the header's insets, the avatar's slot and
+    // its gap, the mark's slot and its gap) after the name, Start and `may merge`.
+    let inner = cx.s.sidebar_width() - 32.0 - 22.0 - if marked { 26.0 } else { 0.0 };
+    let (name, suffix) = (g.name.as_str(), g.label.strip_prefix(g.name.as_str()).unwrap_or_default());
+    let after_name = inner - NAME * chars(name) - if running { 0.0 } else { START } - if may_merge { MERGE } else { 0.0 };
+    let suffix_room = (after_name - 6.0).max(0.0);
+    let word_room = after_name - NAME * chars(suffix) - 6.0 - SMALL * chars(&header_word(g.lead.status));
     let mut head = row()
         .key(format!("project-{}", g.key))
         .w_full()
         .h(ROW_HEIGHT)
-        .pl(2.0)
+        .pl(8.0)
         .pr(8.0)
         .gap(6.0)
         .center_y()
         .radius(7.0)
         .hover(c.hover)
         .role("button")
-        .label(if folded && mark_word == "blocked" && g.lead.status != "blocked" { format!("{} lead {}, an agent needs you", g.label, lead_label(g.lead.status)) } else { format!("{} lead {}", g.label, lead_label(g.lead.status)) })
+        .label(format!("{} lead {}", g.label, lead_label(g.lead.status)))
         .on_press_tx({
             let id = id.clone();
             move |s: &mut Rundr, tx: &mut Tx| s.run("lead.open", json!({ "project": id }), tx)
         })
-        .child(fold)
-        .child(text(g.label.clone()).font(k.ty.ui_medium).color(c.text_base).truncate())
-        .child(text(header_word(g.lead.status)).key(format!("project-status-{}", g.key)).font(k.ty.small).color(word_color(k, st, g.lead.status)))
-        .children(cx.s.effective_of(&g.id).merge_when_ready.0.then(|| review::may_merge(k, format!("project-maymerge-{}", g.key))))
-        .child(el().grow(1.0));
+        .child(row().size(16.0, 16.0).center().a11y_hidden().child(project_avatar(cx, g)))
+        .child(text(name.to_owned()).font(k.ty.ui_medium).color(c.text_base).truncate());
+    // The suffix is cut before the name is: its own width is capped at what the name leaves.
+    if !suffix.is_empty() && suffix_room >= 12.0 {
+        head = head.child(text(suffix.trim_start().to_owned()).key(format!("project-suffix-{}", g.key)).font(k.ty.ui_medium).color(c.text_muted).truncate().max_w(suffix_room.min(NAME * chars(suffix)) - 4.0));
+    }
+    if marked && word_room >= 0.0 {
+        head = head.child(text(header_word(g.lead.status)).key(format!("project-status-{}", g.key)).font(k.ty.small).color(word_color(k, st, g.lead.status)));
+    }
+    head = head.children(may_merge.then(|| review::may_merge(k, format!("project-maymerge-{}", g.key)))).child(el().grow(1.0));
     if !running {
         let start = id.clone();
         head = head.child(
             Button::new("Start").variant(ButtonVariant::Ghost).control_size(ControlSize::Small).on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.run("lead.open", json!({ "project": start }), tx)).build(k).key(format!("project-start-{}", g.key)),
         );
     }
-    let head = head.child(row().w(20.0).center().child(if mark_word.is_empty() { el().size(14.0, 14.0) } else { agent_status(k, st, mark_word, true) }));
-    header_menu(head, id)
+    if marked {
+        head = head.child(row().w(20.0).center().child(agent_status(k, st, g.lead.status, true)));
+    }
+    // A long name is cut at the sidebar's width: the tooltip has all of it.
+    super::tip(header_menu(head, id), &g.label)
 }
 
 /// The header's right-click menu: what a space row's menu offers for the lead's space (go to it, rename, close, end
@@ -344,25 +352,14 @@ pub(super) fn header_menu(e: El, id: String) -> El {
     })
 }
 
-/// Other: the spaces outside any repository, with the same fold control and place as a project's header.
-fn other_header(k: &Kit, folded: bool, count: usize) -> El {
-    let c = &k.c;
-    row()
-        .key("group-other")
-        .w_full()
-        .h(ROW_HEIGHT)
-        .pl(2.0)
-        .pr(8.0)
-        .gap(6.0)
-        .center_y()
-        .radius(7.0)
-        .hover(c.hover)
-        .role("button")
-        .label(if folded { "Unfold Other" } else { "Fold Other" })
-        .on_press(|s: &mut Rundr| s.toggle_folded("other"))
-        .child(row().size(18.0, 24.0).center().child(text(if folded { "\u{25b8}" } else { "\u{25be}" }).font(k.ty.small).color(c.text_faint)))
-        .child(text("Other").font(k.ty.ui_medium).color(c.text_base))
-        .child(text(count.to_string()).font(k.ty.small).color(c.text_faint))
+/// What a row carries in front of its name.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Front<'a> {
+    /// Its space's avatar (rows that are their own entry: the flat list, Other, a machine's); a row with no space takes the
+    /// colour it holds (its project's).
+    Avatar(&'a str),
+    /// The branch icon: a checkout of the project (its main one, or a worktree) under the header whose avatar is the project's.
+    Branch,
 }
 
 /// A running lead as an entry of the flat view.
@@ -371,7 +368,7 @@ fn lead_row(cx: &Ctx, g: &Group) -> El {
     let id = g.id.clone();
     let r = SidebarRow::new(format!("{} lead", g.label))
         .height(ROW_HEIGHT)
-        .avatar(avatar_of(cx, g.lead.space.as_deref()))
+        .avatar(project_avatar(cx, g))
         .trailing(text(lead_label(g.lead.status)).font(k.ty.small).color(word_color(k, st, g.lead.status)))
         .status(RowStatus::Other(agent_status(k, st, g.lead.status, true)));
     let r = r.on_select({
@@ -443,12 +440,12 @@ fn fits(name: &str, width: f32, depth: u8, title: &str, word: Option<&str>, item
 /// branch): the row is titled by its space, as every space row once was, with the branch after it.
 /// `slot`: the row's place among its group's spaces when the group can be reordered by dragging.
 #[allow(clippy::too_many_arguments)]
-fn tree_row(cx: &Ctx, row_: &TreeRow, project: Option<&str>, depth: u8, slot: Option<(usize, &[TreeRow])>, group: Option<&str>, named: bool) -> Vec<El> {
+fn tree_row(cx: &Ctx, row_: &TreeRow, project: Option<&str>, depth: u8, slot: Option<(usize, &[TreeRow])>, group: Option<&str>, named: bool, front: Front) -> Vec<El> {
     let (s, k, st) = (cx.s, cx.k, cx.st);
     let space = row_.space.as_deref().and_then(|id| s.model.space(id));
     let item = row_.item.as_deref().and_then(|id| s.lead.item(id));
     let review_state = item.and_then(|i| s.lead.state(&i.id));
-    let by_space = named && !row_.name.is_empty();
+    let by_space = named && !row_.name.is_empty() && group.is_none_or(|g| !row_.name.eq_ignore_ascii_case(g));
     let label = if by_space { row_.name.clone() } else if !row_.branch.is_empty() { row_.branch.clone() } else if !row_.name.is_empty() { row_.name.clone() } else { row_.item.clone().unwrap_or_default() };
     let age = row_.agent.as_ref().map(|a| s.tracker.since(&a.address)).filter(|since| *since > 0).map(|since| agents::duration(rundr_core::model::now_ms().saturating_sub(since)));
     // What the title does not say: the branch after a space's name; else a name the person gave; else, for a twin
@@ -461,11 +458,15 @@ fn tree_row(cx: &Ctx, row_: &TreeRow, project: Option<&str>, depth: u8, slot: Op
     });
     // One line: the title, a faint name where none above gives it, the review word, the agent's mark. The rest is the tooltip.
     let (hint, failed) = tooltip(cx, row_, &label, project, given.as_deref(), age.as_deref());
+    let selected = space.is_some_and(|sp| s.model.active.as_deref() == Some(sp.id.as_str()));
     let mut r = SidebarRow::new(label.clone())
         .depth(depth)
         .height(ROW_HEIGHT)
-        .avatar(avatar_of(cx, row_.space.as_deref()))
-        .selected(space.is_some_and(|sp| s.model.active.as_deref() == Some(sp.id.as_str())));
+        .avatar(match front {
+            Front::Avatar(otherwise) => avatar_of(cx, row_, &label, otherwise),
+            Front::Branch => branch_mark(k, selected),
+        })
+        .selected(selected);
     let word = if failed { Some("error") } else { review_state.map(row_word) };
     // The faint name takes what the title and the word leave of the row (about, in characters), else it is only in the tooltip.
     if let Some(name) = project.or(given.as_deref()).and_then(|n| fits(n, s.sidebar_width(), depth, &label, word, row_.item.is_some())) {
@@ -541,18 +542,44 @@ fn tree_row(cx: &Ctx, row_: &TreeRow, project: Option<&str>, depth: u8, slot: Op
     out
 }
 
-/// A space's avatar: herdr-app's rounded square in the space's colour with the first letter of its name
-/// (`space_colors`), 18 points as there. A row with no space at all (a registered work item whose worktree is not open as a
-/// space) shows the same square empty: an outline in `border_muted`, no fill and no letter, key `no-space`, so it reads as
-/// "a place for a space" and the names line up.
-fn avatar_of(cx: &Ctx, space: Option<&str>) -> El {
-    let k = cx.k;
-    let tile = el().size(18.0, 18.0).radius(5.0);
-    let Some(sp) = space.and_then(|id| cx.s.model.space(id)) else { return tile.key("no-space").border(1.0, k.c.border_muted) };
-    let name = cx.s.model.space_name(sp, cx.home);
-    let colour = cx.colors.get(&sp.id).map_or(space_colors::FALLBACK, String::as_str);
+/// The avatar square, 18 points as in herdr-app: `colour` (a palette name) with `letter`.
+fn tile(k: &Kit, key: String, colour: &str, letter: String) -> El {
     let ink = rune::TextStyle { size: 10.5, line_height: 12.0, weight: 700.0, ..k.ty.small_medium };
-    tile.key(format!("avatar-{}", sp.id)).center().fill(theme::space_mark(colour, k.dark)).child(text(space_colors::letter(&name)).font(ink).color(k.c.black))
+    el().size(18.0, 18.0).radius(5.0).key(key).center().fill(theme::space_mark(colour, k.dark)).child(text(letter).font(ink).color(k.c.black))
+}
+
+/// A space's avatar (`space_colors`: its colour, the first letter of its name). A row with no space at all (a registered
+/// work item whose worktree is not open as a space; only in the urgency view, where no header carries the project) takes
+/// `otherwise`, its project's colour, and the first letter of its own label, key `avatar-item-<id>` (or `avatar-row-<label>`);
+/// it becomes the space's the moment a space is open for it.
+fn avatar_of(cx: &Ctx, row_: &TreeRow, label: &str, otherwise: &str) -> El {
+    let Some(sp) = row_.space.as_deref().and_then(|id| cx.s.model.space(id)) else {
+        let key = row_.item.as_deref().map_or_else(|| format!("avatar-row-{label}"), |id| format!("avatar-item-{id}"));
+        return tile(cx.k, key, otherwise, space_colors::letter(label));
+    };
+    let colour = cx.colors.get(&sp.id).map_or(space_colors::FALLBACK, String::as_str);
+    tile(cx.k, format!("avatar-{}", sp.id), colour, space_colors::letter(&cx.s.model.space_name(sp, cx.home)))
+}
+
+/// The colour of a project's avatar: its space's (`Group::space`, by `space_colors::assign`, herdr-app's rule) while one is
+/// open for it, else its own hue (`tree::tone`: a stable choice from the repository's id, kept nowhere).
+fn project_colour<'a>(cx: &'a Ctx, g: &'a Group) -> &'a str {
+    match g.space.as_deref().filter(|id| cx.s.model.space(id).is_some()) {
+        Some(id) => cx.colors.get(id).map_or(space_colors::FALLBACK, String::as_str),
+        None => g.tone,
+    }
+}
+
+/// A project's avatar: `project_colour` and the first letter of the name the header shows, so the two always agree (a
+/// project named after a space has that space's letter and colour in both apps).
+fn project_avatar(cx: &Ctx, g: &Group) -> El {
+    tile(cx.k, format!("project-avatar-{}", g.key), project_colour(cx, g), space_colors::letter(&g.name))
+}
+
+/// The worktree icon in front of a worktree's row: herdr-app's `branch.svg` (13 points, its dim text colour), here 14 points
+/// (whole points in the row's 16 point slot) in the colour the kit gives a row's own icon: muted, base when the row is the shown one.
+fn branch_mark(k: &Kit, selected: bool) -> El {
+    rune::icon(&crate::icons::BRANCH, crate::icons::BRANCH.view).key("branch").color(if selected { k.c.icon_base } else { k.c.icon_muted })
 }
 
 /// A further agent of a space: its tab's name and its mark; pressing it goes to its pane. Its sub-agents hang under it.

@@ -92,13 +92,13 @@ fn with_no_work_the_sidebar_is_as_plain_as_the_spaces_list() {
 
 /// Every space lands at the level of its place: a project header (with its lead), then its main checkout, its work
 /// items' worktrees (the worker's sub-agent under its row) and a worktree opened by hand, each deeper than the
-/// header; a space outside any repository under Other; a lead's own space is not a row.
+/// header; a space outside any repository is an entry of its own, level with the headers; a lead's own space is not a row.
 #[test]
 fn each_space_lands_at_the_level_of_its_place() {
     let tree = dump("review", None);
     let order = [
         "project-rundr", "space-sp1", "review-w1", "sub-t14", "review-w3", "review-w4", "review-w5", "review-w6", "review-w8", "space-spt30",
-        "project-herdr-core", "space-sp2", "review-w2", "review-w7", "review-w9", "review-w10", "group-other", "space-spt31",
+        "project-herdr-core", "space-sp2", "review-w2", "review-w7", "review-w9", "review-w10", "space-spt31",
     ];
     let tops: Vec<f64> = order.iter().map(|key| rect(&tree, key)[1]).collect();
     assert!(tops.windows(2).all(|w| w[0] < w[1]), "rows should run {order:?} from the top: {tops:?}");
@@ -108,28 +108,35 @@ fn each_space_lands_at_the_level_of_its_place() {
     for row in ["review-w1", "review-w3", "space-spt30", "space-sp1"] {
         assert_eq!(x(row), x("review-w1"), "{row} is a row of its project");
     }
-    assert!(x("space-spt31") > x("group-other"), "an Other space is a level under Other");
+    assert!(!has(&tree, "group-other"), "no Other header: its spaces are entries of their own");
+    assert_eq!(x("space-spt31"), x("project-rundr"), "an outside space's name is level with a project's");
+    assert_eq!(rect(&tree, "avatar-spt31")[0], rect(&tree, "project-avatar-rundr")[0], "and its avatar is in the headers' column");
     for lead_space in ["space-sp10", "space-sp20"] {
         assert!(!has(&tree, lead_space), "{lead_space}: the lead is the header, not a row");
     }
     assert_eq!(words(&tree, "project-status-rundr"), "lead working");
-    assert_eq!(words(&tree, "project-status-herdr-core"), "no lead", "its agent ended: not running, with a Start control");
+    assert!(!has(&tree, "project-status-herdr-core"), "no lead: no status word, the Start control says it");
     assert!(has(&tree, "project-start-herdr-core") && !has(&tree, "project-start-rundr"));
 }
 
 /// Pressing a project's header opens that project's lead (a running one is shown; one whose agent ended starts again
-/// in its terminal); folding hides the rows and leaves the header.
+/// in its terminal). The header has no fold control and its rows are always there.
 #[test]
-fn a_header_opens_its_projects_lead_and_folds() {
+fn a_header_opens_its_projects_lead_and_nothing_folds() {
     let rundr = dump("review", Some(r#"[{"t": 0.4, "type": "tap", "key": "project-rundr"}]"#));
     assert_eq!(focused_pane(&rundr).as_deref(), Some("pane-p10"), "rundr's lead");
     let core = dump("review", Some(r#"[{"t": 0.4, "type": "tap", "key": "project-start-herdr-core"}]"#));
     assert_eq!(focused_pane(&core).as_deref(), Some("pane-p20"), "herdr-core's, not rundr's");
     let core = dump("review", Some(r#"[{"t": 0.4, "type": "tap", "key": "project-herdr-core"}]"#));
     assert_eq!(focused_pane(&core).as_deref(), Some("pane-p20"));
-    let folded = dump("review", Some(r#"[{"t": 0.4, "type": "tap", "key": "project-fold-rundr"}]"#));
-    assert!(has(&folded, "project-rundr") && !has(&folded, "review-w1") && !has(&folded, "space-sp1"), "folded: the header only");
-    assert!(has(&folded, "review-w2"), "the other project is untouched");
+    // Where the chevron was is the project's avatar: pressing it is pressing the header (the lead opens), and nothing hides.
+    let (x, y) = centre_of_key(&rundr, "project-avatar-rundr");
+    let on_avatar = dump("review", Some(&format!(r#"[{{"t": 0.4, "type": "tap", "x": {x}, "y": {y}}}]"#)));
+    assert_eq!(focused_pane(&on_avatar).as_deref(), Some("pane-p10"), "the avatar is part of the header's press target");
+    for tree in [&rundr, &on_avatar] {
+        assert!(has(tree, "review-w1") && has(tree, "space-sp1") && has(tree, "review-w2"), "every project's rows are shown");
+        assert!(!elements(tree).iter().any(|e| e["key"].as_str().is_some_and(|k| k.contains("fold")) || e["label"].as_str().is_some_and(|l| l.starts_with("Fold ") || l.starts_with("Unfold "))), "nothing to fold");
+    }
 }
 
 /// By urgency every project's rows are in one list, needs you first, then comments and failing checks, ready,
@@ -137,7 +144,7 @@ fn a_header_opens_its_projects_lead_and_folds() {
 #[test]
 fn the_urgency_view_lists_all_projects_most_urgent_first() {
     let tree = dump("review", Some(r#"[{"t": 0.4, "type": "tap", "key": "agents-sort"}]"#));
-    assert!(!elements(&tree).iter().any(|e| e["key"].as_str().is_some_and(|k| k.starts_with("project-fold-"))), "flat: no headers to fold");
+    assert!(!elements(&tree).iter().any(|e| e["key"].as_str().is_some_and(|k| k.starts_with("project-start-") || k.starts_with("project-status-"))), "flat: no project headers (a running lead is an entry of its own)");
     let order = ["review-w2", "review-w1", "review-w3", "review-w4", "review-w5", "review-w10", "space-spt31"];
     let tops: Vec<f64> = order.iter().map(|key| rect(&tree, key)[1]).collect();
     assert!(tops.windows(2).all(|w| w[0] < w[1]), "{order:?} from the top: {tops:?}");
@@ -155,7 +162,7 @@ fn a_review_row_goes_to_its_worker_and_the_lead_key_goes_to_the_lead() {
     // The lead is the live terminal labelled rundr.role=lead: its key focuses it rather than starting another.
     let to_lead = dump("review", Some(r#"[{"t": 0.5, "type": "key", "name": "a", "ctrl": true, "shift": true}]"#));
     assert_eq!(focused_pane(&to_lead).as_deref(), Some("pane-p10"), "the shown space is in the rundr project: its lead");
-    assert_eq!(elements(&to_lead).iter().filter(|e| e["key"].as_str().is_some_and(|k| k.starts_with("project-") && !k.starts_with("project-s") && !k.starts_with("project-f"))).count(), 2, "no new project, no new lead");
+    assert_eq!(headers(&to_lead).len(), 2, "no new project, no new lead");
 }
 
 /// `lead.open` chooses the lead by the shown space: from a space of the herdr-core project it is herdr-core's
@@ -164,10 +171,10 @@ fn a_review_row_goes_to_its_worker_and_the_lead_key_goes_to_the_lead() {
 fn the_lead_key_opens_the_lead_of_the_project_of_the_shown_space() {
     let from_core = dump("review", Some(r#"[{"t": 0.4, "type": "tap", "key": "space-sp2"}, {"t": 0.9, "type": "key", "name": "a", "ctrl": true, "shift": true}]"#));
     assert_eq!(focused_pane(&from_core).as_deref(), Some("pane-p20"), "herdr-core's lead, not rundr's");
-    // spt31 is open in /tmp/scratch, no repository (the projects are folded to bring it into view): the key says so and starts nothing.
-    let outside = dump("review", Some(r#"[{"t": 0.2, "type": "tap", "key": "project-fold-rundr"}, {"t": 0.3, "type": "tap", "key": "project-fold-herdr-core"}, {"t": 0.5, "type": "tap", "key": "space-spt31"}, {"t": 0.8, "type": "key", "name": "a", "ctrl": true, "shift": true}]"#));
+    // spt31 is open in /tmp/scratch, no repository: the key says so and starts nothing.
+    let outside = dump("review", Some(r#"[{"t": 0.5, "type": "tap", "key": "space-spt31"}, {"t": 0.8, "type": "key", "name": "a", "ctrl": true, "shift": true}]"#));
     assert!(says(&outside, "lead.open failed") && says(&outside, "git repository"), "it says why");
-    assert_eq!(elements(&outside).iter().filter(|e| e["key"].as_str().is_some_and(|k| k.starts_with("project-") && !k.starts_with("project-s") && !k.starts_with("project-f"))).count(), 2, "and starts no lead");
+    assert_eq!(headers(&outside).len(), 2, "and starts no lead");
 }
 
 /// The element with `key` that sits under an element keyed `under` (a token's own parts).
@@ -325,19 +332,19 @@ fn a_scene_never_writes_the_lead_files_or_anything_else_in_the_home() {
     assert!(left.is_empty(), "a scene wrote into the home: {left:?}");
 }
 
-/// The keys of the project headers of a `trees` dump, top to bottom (not their fold, status or start parts).
+/// The keys of the project headers of a `trees` dump, top to bottom (not their avatar, status, start or may-merge parts).
 fn headers(tree: &Value) -> Vec<String> {
     let mut keys: Vec<(f64, String)> = elements(tree)
         .iter()
-        .filter_map(|e| e["key"].as_str().filter(|k| k.starts_with("project-") && !["project-fold-", "project-status-", "project-start-"].iter().any(|p| k.starts_with(p))).map(|k| (e["rect"][1].as_f64().unwrap(), k.to_owned())))
+        .filter_map(|e| e["key"].as_str().filter(|k| k.starts_with("project-") && !["project-avatar-", "project-status-", "project-start-", "project-maymerge-", "project-suffix-"].iter().any(|p| k.starts_with(p))).map(|k| (e["rect"][1].as_f64().unwrap(), k.to_owned())))
         .collect();
     keys.sort_by(|a, b| a.0.total_cmp(&b.0));
     keys.dedup_by(|a, b| a.1 == b.1);
     keys.into_iter().map(|(_, k)| k).collect()
 }
 
-/// Two repositories called `api` are two projects: two headers that say apart which is which, each with its own rows,
-/// fold and lead.
+/// Two repositories called `api` are two projects: two headers that say apart which is which, each with its own rows
+/// and lead.
 #[test]
 fn two_repositories_with_one_folder_name_are_two_projects_in_the_sidebar() {
     let tree = dump("trees", None);
@@ -346,11 +353,9 @@ fn two_repositories_with_one_folder_name_are_two_projects_in_the_sidebar() {
     assert!(heads.iter().all(|k| k.starts_with("project-api-")) && heads[0] != heads[1]);
     assert!(says(&tree, "api (a)") && says(&tree, "api (b)"), "each says where it is");
     assert_eq!(words(&tree, &heads[0].replace("project-", "project-status-")), "lead needs you");
-    assert_eq!(words(&tree, &heads[1].replace("project-", "project-status-")), "no lead");
-    // Folding one leaves the other.
-    let fold = heads[1].replace("project-", "project-fold-");
-    let folded = dump("trees", Some(&format!(r#"[{{"t": 0.4, "type": "tap", "key": "{fold}"}}]"#)));
-    assert!(!has(&folded, "space-sp2") && has(&folded, "space-sp1") && has(&folded, "space-sp3"));
+    assert!(!has(&tree, &heads[1].replace("project-", "project-status-")) && has(&tree, &heads[1].replace("project-", "project-start-")), "no lead: Start alone");
+    // Each has its rows, always shown.
+    assert!(has(&tree, "space-sp2") && has(&tree, "space-sp1") && has(&tree, "space-sp3"));
     // Starting the lead of the second is that repository's, not the first's (the first's lead is running).
     let start = heads[1].replace("project-", "project-start-");
     let started = dump("trees", Some(&format!(r#"[{{"t": 0.4, "type": "tap", "key": "{start}"}}]"#)));
@@ -419,15 +424,14 @@ fn keyboard_order_matches_the_screen_in_the_list_and_the_rail() {
     assert!(says(&rail, "lead blocked"), "a blocked lead is visible in the rail");
 }
 
-/// A blocked agent is never invisible: folded, the header carries its mark (and says it) whatever the lead says.
+/// A blocked agent is never invisible: with nothing folding, its row shows its mark whatever the header says.
 #[test]
-fn a_blocked_agent_in_a_folded_project_shows_on_its_header() {
-    let open = dump("needs-you", None);
-    assert!(!says(&open, "an agent needs you"), "unfolded the row says it");
-    let folded = dump("needs-you", Some(r#"[{"t": 0.4, "type": "tap", "key": "project-fold-herdr-core"}]"#));
-    assert!(!has(&folded, "space-sp2") && has(&folded, "project-herdr-core"));
-    assert!(says(&folded, "herdr-core lead not running, an agent needs you"));
-    assert!(!says(&dump("needs-you", Some(r#"[{"t": 0.4, "type": "tap", "key": "project-fold-rundr"}]"#)), "rundr lead not running, an agent needs you"), "rundr's agent only works");
+fn a_blocked_agent_shows_on_its_row_whatever_the_header_says() {
+    let tree = dump("needs-you", None);
+    assert!(has(&tree, "space-sp2") && has(&tree, "project-herdr-core"));
+    let mark = |row: &str| elements(&tree).iter().any(|e| e["text"] == "!" && e["path"].as_str().is_some_and(|p| p.contains(&format!("/{row}/"))));
+    assert!(mark("space-sp2"), "the row of the agent that needs you says so");
+    assert!(!mark("space-sp1"), "the one that only works does not");
 }
 
 /// What the tooltip of the element with `key` says.
@@ -475,6 +479,12 @@ fn dump_env(scene: &str, script: Option<&str>, env: &[(&str, &str)]) -> Value {
 fn centre_of(tree: &Value, under: &str, key: &str) -> (f64, f64) {
     let e = elements(tree).iter().find(|e| e["key"] == key && e["path"].as_str().is_some_and(|p| p.contains(&format!("/{under}/")))).unwrap_or_else(|| panic!("no {key:?} under {under:?}"));
     let r: Vec<f64> = e["rect"].as_array().unwrap().iter().filter_map(Value::as_f64).collect();
+    (r[0] + r[2] / 2.0, r[1] + r[3] / 2.0)
+}
+
+/// The centre of the element with `key`.
+fn centre_of_key(tree: &Value, key: &str) -> (f64, f64) {
+    let r = rect(tree, key);
     (r[0] + r[2] / 2.0, r[1] + r[3] / 2.0)
 }
 

@@ -9,6 +9,8 @@
 //!   colour the fewest spaces use (the first of them, in palette order), spaces taken in the model's
 //!   order; entries of spaces that no longer exist are dropped. Nothing is derived from the id, so adding,
 //!   closing or renaming a space moves no other colour. A space named `~` (the home folder) is given none.
+//!   (A project with no space open has no space to take one from: its header uses `tree::tone`, a hue chosen from the
+//!   repository's id; that is a fallback in the sidebar's drawing, never stored here.)
 //! - **What a name means** is `theme::space_mark`.
 //!
 //! herdr-app keeps its map in its own folder, so rundr keeps its own (`$RUNDR_HOME/space-colors.json`, same

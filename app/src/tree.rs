@@ -3,16 +3,17 @@
 //!
 //! - a **project** (a git repository, identified by its common git directory, never by its name) with its
 //!   **lead** in the header: it appears when it has a lead (running, or a lead folder), a work item, or a space
-//!   open in the repository;
+//!   open in the repository. It is **called** by the space the person named in it (`naming`), else by its folder;
 //! - under it, **rows**, one per worktree: the main checkout (only while a space is open there), each work
 //!   item's worktree (its worker and its request) and any other worktree a space is open in (a plain row). A
 //!   space is placed by where it lives (its first terminal's checkout, as the space is named), so switching a
 //!   tab or pane never moves it; a work item's row is where its registered worktree is. A row stands for its
 //!   space and its main agent; further agents of that space (other tabs, panes) are rows under it;
-//! - **Other**: spaces outside any git repository; and a group per remote machine.
+//! - **other**: spaces outside any git repository (entries of their own, no header); and a group per remote machine.
 
 use crate::agents::{self, Agent, Kid, rank_of};
 use crate::lead::LeadStatus;
+use crate::space_colors::PALETTE;
 use crate::state::Rundr;
 use rundr_lead::{ReviewState, WorkItem};
 use std::collections::HashMap;
@@ -22,7 +23,8 @@ use std::collections::HashMap;
 pub struct ProjectRef {
     /// The repository's canonical common git directory: what identifies the project.
     pub id: String,
-    /// The repo folder's name.
+    /// The repository folder's name: what the project's own files and folders are named by (never what the sidebar
+    /// calls it: that is `Group::name`).
     pub name: String,
     /// The checkout the lead works from.
     pub repo: String,
@@ -50,6 +52,8 @@ pub struct SpaceFact {
     pub branch: Option<String>,
     /// What the space is called (its name, else its folder's), and its folder's name.
     pub name: String,
+    /// Whether the person gave it that name (a rename in herdr-app or rundr), not the folder's.
+    pub given: bool,
     pub folder: String,
     /// Its agents, the most urgent first.
     pub agents: Vec<AgentFact>,
@@ -82,6 +86,8 @@ pub struct Row {
     pub branch: String,
     /// What the space is called and its folder's name: a row says enough to be told apart where no header does.
     pub name: String,
+    /// Whether the person gave the space its name (`SpaceFact::given`).
+    pub named: bool,
     pub folder: String,
     /// The space's main agent, and the others (rows of their own under it).
     pub agent: Option<AgentFact>,
@@ -108,26 +114,28 @@ impl Row {
 pub struct Group {
     /// The project's id.
     pub id: String,
-    /// A unique name for keys and fold state's readability (two repositories with one name differ).
+    /// A unique name for keys (two repositories with one folder name differ): from the repository's folder, so a rename
+    /// of the space the project is named after changes no key.
     pub key: String,
+    /// What the project is called: the name of the space it is named after (see `build`), else the repository folder's.
     pub name: String,
-    /// What the header says: the name, and with another project of the same name, the folder it is in.
+    /// The repository folder's name (what `name` falls back to, and what the project's folders and files are named by).
+    pub repo_name: String,
+    /// What the header says: the name, and with another project called the same, what tells them apart.
     pub label: String,
     pub repo: String,
     pub lead: LeadFact,
     pub rows: Vec<Row>,
     /// Only a lead folder (or a lead) makes it appear: nothing else is open there.
     pub folder_only: bool,
+    /// The space whose colour the header's avatar has: the one the project is named after, else the main checkout's,
+    /// else the first other space of the project. `None`: no space is open in it (the avatar then has `tone`).
+    pub space: Option<String>,
+    /// The palette hue the header's avatar has while no space gives it a colour: `tone(id)`.
+    pub tone: &'static str,
 }
 
 impl Group {
-    /// The most urgent word among the lead and the rows (what a folded header shows): a blocked agent is never
-    /// hidden by folding.
-    pub fn top(&self) -> &'static str {
-        let words = std::iter::once(self.lead.status).chain(self.rows.iter().map(Row::top));
-        words.fold("", |top, w| if rank_of(w) > rank_of(top) { w } else { top })
-    }
-
     pub fn has_work(&self) -> bool {
         self.rows.iter().any(|r| r.item.is_some())
     }
@@ -158,6 +166,14 @@ fn fnv(bytes: &[u8]) -> u32 {
     (bytes.iter().fold(0xcbf29ce484222325u64, |h, b| (h ^ u64::from(*b)).wrapping_mul(0x100000001b3)) & 0xffff_ffff) as u32
 }
 
+/// The avatar hue of a project no space gives a colour: one of herdr-app's six (`space_colors::PALETTE`), the low 32 bits of the
+/// 64-bit FNV-1a of the project's id (its repository's canonical common git directory: the identity the keys come from, never
+/// its display name) taken modulo six. A pure function of that string, with no seed: the same on every build, every
+/// restart and every machine for the same repository path. It is kept nowhere (`space-colors.json` is per space id).
+pub fn tone(id: &str) -> &'static str {
+    PALETTE[fnv(id.as_bytes()) as usize % PALETTE.len()]
+}
+
 /// The id of the project a work item belongs to (an old item without one: its repository's path).
 pub fn project_id_of(it: &WorkItem) -> String {
     if it.project.is_empty() { it.repo.to_string_lossy().into_owned() } else { it.project.clone() }
@@ -177,7 +193,7 @@ pub fn build(f: &Facts) -> Tree {
     let mut tree = Tree::default();
     let ensure = |tree: &mut Tree, p: &ProjectRef, folder_only: bool| -> usize {
         let i = tree.groups.iter().position(|g| g.id == p.id).unwrap_or_else(|| {
-            tree.groups.push(Group { id: p.id.clone(), key: String::new(), name: p.name.clone(), label: p.name.clone(), repo: p.repo.clone(), lead: (f.lead_of)(&p.id), rows: Vec::new(), folder_only });
+            tree.groups.push(Group { id: p.id.clone(), key: String::new(), name: p.name.clone(), repo_name: p.name.clone(), label: p.name.clone(), repo: p.repo.clone(), lead: (f.lead_of)(&p.id), rows: Vec::new(), folder_only, space: None, tone: tone(&p.id) });
             tree.groups.len() - 1
         });
         if !folder_only {
@@ -191,7 +207,7 @@ pub fn build(f: &Facts) -> Tree {
     let bound = |sp: &SpaceFact| f.items.iter().find(|it| it.space == sp.id && space_ids.contains(&it.space.as_str()));
     for sp in f.spaces {
         let mut agents = sp.agents.iter().cloned();
-        let mut row = Row { level: Level::Plain, space: Some(sp.id.clone()), item: None, branch: sp.branch.clone().unwrap_or_default(), name: sp.name.clone(), folder: sp.folder.clone(), agent: agents.next(), extra: agents.collect() };
+        let mut row = Row { level: Level::Plain, space: Some(sp.id.clone()), item: None, branch: sp.branch.clone().unwrap_or_default(), name: sp.name.clone(), named: sp.given, folder: sp.folder.clone(), agent: agents.next(), extra: agents.collect() };
         if let Some(it) = bound(sp) {
             row.level = Level::Item;
             row.item = Some(it.id.clone());
@@ -221,7 +237,7 @@ pub fn build(f: &Facts) -> Tree {
     for item in f.items {
         let i = ensure(&mut tree, &item_project(item), false);
         if !tree.groups[i].rows.iter().any(|r| r.item.as_deref() == Some(item.id.as_str())) {
-            tree.groups[i].rows.push(Row { level: Level::Item, space: None, item: Some(item.id.clone()), branch: item.branch.clone(), name: String::new(), folder: String::new(), agent: None, extra: Vec::new() });
+            tree.groups[i].rows.push(Row { level: Level::Item, space: None, item: Some(item.id.clone()), branch: item.branch.clone(), name: String::new(), named: false, folder: String::new(), agent: None, extra: Vec::new() });
         }
     }
     for p in f.known {
@@ -234,21 +250,42 @@ pub fn build(f: &Facts) -> Tree {
     for g in &mut tree.groups {
         // The main checkout first, then the items by number, then the other worktrees as they were opened.
         g.rows.sort_by_key(|r| (r.level, r.item.as_deref().map_or(0, number)));
+        (g.name, g.space) = naming(g);
     }
-    // A key for each group: its name, and with eight hex digits of its id when another has that name too.
-    let names: Vec<String> = tree.groups.iter().map(|g| g.name.clone()).collect();
-    for g in &mut tree.groups {
-        let plain: String = g.name.chars().map(|c| if c.is_alphanumeric() || c == '-' || c == '_' { c } else { '-' }).collect();
-        if names.iter().filter(|n| **n == g.name).count() > 1 {
-            g.key = format!("{plain}-{:08x}", fnv(g.id.as_bytes()));
+    // A key for each group: its repository folder's name, and with eight hex digits of its id when another has that
+    // folder name too. A label: its name, and with another project called the same, what tells them apart.
+    let folders: Vec<String> = tree.groups.iter().map(|g| g.repo_name.clone()).collect();
+    let names: Vec<String> = tree.groups.iter().map(|g| g.name.to_lowercase()).collect();
+    for (i, g) in tree.groups.iter_mut().enumerate() {
+        let plain: String = g.repo_name.chars().map(|c| if c.is_alphanumeric() || c == '-' || c == '_' { c } else { '-' }).collect();
+        g.key = if folders.iter().filter(|n| **n == g.repo_name).count() > 1 { format!("{plain}-{:08x}", fnv(g.id.as_bytes())) } else { plain };
+        let same: Vec<usize> = (0..names.len()).filter(|j| names[*j] == names[i]).collect();
+        if same.len() > 1 {
+            // The repository folder tells them apart when the folders differ among them and this one's is not the name
+            // itself; else the folder the repository is in.
+            let distinct = same.iter().all(|j| *j == i || folders[*j] != folders[i]);
             let parent = std::path::Path::new(&g.repo).parent().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned());
-            g.label = parent.map_or_else(|| g.name.clone(), |p| format!("{} ({p})", g.name));
+            let by = if distinct && !g.repo_name.eq_ignore_ascii_case(&g.name) { Some(g.repo_name.clone()) } else { parent };
+            g.label = by.map_or_else(|| g.name.clone(), |b| format!("{} ({b})", g.name));
         } else {
-            g.key = plain;
+            g.label = g.name.clone();
         }
     }
     tree.machines.sort_by(|a, b| a.0.cmp(&b.0));
     tree
+}
+
+/// What a project is called and whose avatar its header wears. Named after the space in its main checkout when that
+/// one has a name its person gave it, else the first such space in the order the model keeps (the rows are in that
+/// order within their kind), whatever its checkout; a work item's space never names it (a worker's space is
+/// rundr's, and a lead's space is not a row). With no named space the repository folder's name, and the avatar of
+/// the main checkout's space, else of the first other space. No space: the folder's name, and `Group::tone`.
+fn naming(g: &Group) -> (String, Option<String>) {
+    let own = |r: &&Row| r.space.is_some() && r.level != Level::Item;
+    let rows = || g.rows.iter().filter(own);
+    let named = rows().find(|r| r.level == Level::Main && r.named).or_else(|| rows().find(|r| r.named));
+    let shown = named.or_else(|| rows().find(|r| r.level == Level::Main)).or_else(|| rows().next());
+    (named.map_or_else(|| g.repo_name.clone(), |r| r.name.clone()), shown.and_then(|r| r.space.clone()))
 }
 
 /// A row's attention class for the flat view: 0 needs you, 1 the worker has comments or failing checks, 2 done
@@ -370,6 +407,7 @@ impl Rundr {
                 project,
                 branch,
                 name: self.model.space_name(sp, &self.home()),
+                given: !sp.name.is_empty(),
                 folder: std::path::Path::new(folder).file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned()),
                 agents: facts,
             });
@@ -459,13 +497,21 @@ mod tests {
             project: Some(ProjectRef { id: format!("/src/{repo}/.git"), name: repo.into(), repo: format!("/src/{repo}") }),
             branch: Some(branch.into()),
             name: id.into(),
+            given: false,
             folder: top.rsplit('/').next().unwrap().into(),
             agents: word.map(|w| agent(id, 0, w)).into_iter().collect(),
         }
     }
 
     fn loose(id: &str, machine: Option<&str>) -> SpaceFact {
-        SpaceFact { id: id.into(), machine: machine.map(str::to_owned), top: None, project: None, branch: None, name: id.into(), folder: id.into(), agents: Vec::new() }
+        SpaceFact { id: id.into(), machine: machine.map(str::to_owned), top: None, project: None, branch: None, name: id.into(), given: false, folder: id.into(), agents: Vec::new() }
+    }
+
+    /// `sp` as the person named it.
+    fn named(mut sp: SpaceFact, name: &str) -> SpaceFact {
+        sp.name = name.into();
+        sp.given = true;
+        sp
     }
 
     fn make(spaces: &[SpaceFact], items: &[WorkItem], known: &[ProjectRef], leads: &[(&str, &'static str)]) -> Tree {
@@ -544,15 +590,123 @@ mod tests {
         assert!(!t.is_bare());
     }
 
+    /// What a project is called, whatever order the spaces are in: the space in the main checkout that has a name, else the first named
+    /// space in the order the model keeps them, else the repository folder's. Each row of the table: the spaces (id, where, name given)
+    /// in model order, and the project's name and the space its avatar is taken from.
     #[test]
-    fn a_folded_header_shows_the_most_urgent_word_of_the_lead_the_rows_and_their_other_agents() {
-        let mut busy = space("sp1", "rundr", "/src/rundr", "main", Some("working"));
-        busy.agents.push(agent("sp1", 1, "blocked"));
-        let t = make(&[busy], &[], &[], &[("rundr", "idle")]);
-        assert_eq!(t.groups[0].top(), "blocked", "a second agent that needs you is not hidden by folding");
-        let t = make(&[space("sp1", "rundr", "/src/rundr", "main", Some("idle"))], &[], &[], &[("rundr", "blocked")]);
-        assert_eq!(t.groups[0].top(), "blocked", "nor is the lead");
-        assert_eq!(make(&[], &[], &[], &[("rundr", "idle")]).groups[0].top(), "idle");
+    fn a_project_is_named_by_its_main_checkouts_space_else_the_first_named_space_else_its_folder() {
+        let (main, wt) = ("/src/api", "/src/api-wt");
+        let table: [(&[(&str, &str, Option<&str>)], &str, Option<&str>); 9] = [
+            (&[("sp1", main, Some("Gateway"))], "Gateway", Some("sp1")),
+            // The main checkout's wins over a worktree's that came first.
+            (&[("sp1", wt, Some("Worktree")), ("sp2", main, Some("Gateway"))], "Gateway", Some("sp2")),
+            // No main checkout open (the owner's `Storefront Toolkit`): the worktree space's name.
+            (&[("sp1", wt, Some("Storefront Toolkit"))], "Storefront Toolkit", Some("sp1")),
+            // Several named worktrees and no named main: the first in the model's order, and the order decides it.
+            (&[("sp1", main, None), ("sp2", wt, Some("B")), ("sp3", wt, Some("C"))], "B", Some("sp2")),
+            (&[("sp1", main, None), ("sp3", wt, Some("C")), ("sp2", wt, Some("B"))], "C", Some("sp3")),
+            // No name anywhere: the repository folder's, with the main checkout's avatar.
+            (&[("sp1", wt, None), ("sp2", main, None)], "api", Some("sp2")),
+            // No main checkout either: the first space's avatar.
+            (&[("sp1", wt, None), ("sp2", wt, None)], "api", Some("sp1")),
+            // A named main checkout beats a named worktree for the avatar as for the name.
+            (&[("sp1", wt, Some("W")), ("sp2", main, Some("M")), ("sp3", main, Some("N"))], "M", Some("sp2")),
+            (&[], "api", None),
+        ];
+        for (spaces, name, shown) in table {
+            let facts: Vec<SpaceFact> = spaces
+                .iter()
+                .map(|(id, top, given)| {
+                    let sp = space(id, "api", top, "b", None);
+                    given.map_or(sp.clone(), |n| named(sp, n))
+                })
+                .collect();
+            let t = make(&facts, &[], &[ProjectRef { id: "/src/api/.git".into(), name: "api".into(), repo: "/src/api".into() }], &[]);
+            assert_eq!((t.groups[0].name.as_str(), t.groups[0].space.as_deref(), t.groups[0].repo_name.as_str()), (name, shown, "api"), "{spaces:?}");
+        }
+    }
+
+    /// Only spaces of the repository that are rows of it count: not a work item's (a worker's space is rundr's), not a lead's
+    /// (it is not a row at all), not one on a machine or outside any repository.
+    #[test]
+    fn a_work_items_space_or_a_space_elsewhere_does_not_name_a_project() {
+        let worker = named(space("spw1", "rundr", "/src/rundr-wt-w1", "feat", None), "w1-feat");
+        let items = [item("w1", "rundr", "feat", "spw1")];
+        let t = make(&[worker.clone(), space("sp2", "rundr", "/src/rundr", "main", None)], &items, &[], &[]);
+        assert_eq!((t.groups[0].name.as_str(), t.groups[0].space.as_deref()), ("rundr", Some("sp2")), "named after the folder, shown by the main checkout");
+        // Only the worker's space is open: the project has a name of its own folder's and no avatar.
+        let t = make(&[worker], &items, &[], &[]);
+        assert_eq!((t.groups[0].name.as_str(), t.groups[0].space.as_deref()), ("rundr", None));
+        let elsewhere = named(loose("sp3", Some("devbox")), "Remote");
+        assert_eq!(make(&[elsewhere], &[], &[], &[]).groups.len(), 0, "a machine's space makes no project");
+    }
+
+    /// A lead folder or work items with no space open: the folder's name, and the hue its repository's id gives it.
+    #[test]
+    fn a_project_with_no_space_is_called_by_its_folder_and_has_a_hue_of_its_own() {
+        let t = make(&[], &[], &[ProjectRef { id: "/src/infra/.git".into(), name: "infra".into(), repo: "/src/infra".into() }], &[]);
+        assert_eq!((t.groups[0].name.as_str(), t.groups[0].label.as_str(), t.groups[0].space.as_deref(), t.groups[0].tone), ("infra", "infra", None, tone("/src/infra/.git")));
+        let t = make(&[], &[item("w1", "rundr", "b", "spx")], &[], &[]);
+        assert_eq!((t.groups[0].name.as_str(), t.groups[0].space.as_deref(), t.groups[0].tone), ("rundr", None, tone(&t.groups[0].id)));
+        let t = make(&[], &[], &[], &[("rundr", "idle")]);
+        assert_eq!((t.groups[0].name.as_str(), t.groups[0].space.as_deref(), t.groups[0].tone), ("rundr", None, tone("/src/rundr/.git")));
+    }
+
+    /// The hue is a pure function of the repository's id: pinned here for known paths, so a build that changes the hash
+    /// (and with it every no-space project's colour) fails. It never depends on the display name, on a space appearing or
+    /// being named, or on another project of the same name.
+    #[test]
+    fn a_no_space_projects_hue_is_stable_and_comes_from_its_repository_not_its_name() {
+        for (id, hue) in [("/src/infra/.git", "ansi6"), ("/src/ledger/.git", "ansi3"), ("/work/infra/.git", "ansi5"), ("/work/ledger/.git", "ansi2"), ("/work/atlas/.git", "ansi4"), ("/src/api/.git", "ansi6")] {
+            assert_eq!(tone(id), hue, "{id}");
+            assert!(PALETTE.contains(&tone(id)));
+        }
+        let folders = [ProjectRef { id: "/src/infra/.git".into(), name: "infra".into(), repo: "/src/infra".into() }, ProjectRef { id: "/src/ledger/.git".into(), name: "ledger".into(), repo: "/src/ledger".into() }];
+        let (a, b) = (make(&[], &[], &folders, &[]), make(&[], &[], &folders, &[]));
+        assert_eq!(a, b, "the same tree twice");
+        assert_ne!(a.groups[0].tone, a.groups[1].tone, "two space-less projects tell apart where the hash allows");
+        // Two projects with one name and one folder name in two places: each its own hue, from its own path.
+        let same = [ProjectRef { id: "/one/api/.git".into(), name: "api".into(), repo: "/one/api".into() }, ProjectRef { id: "/two/api/.git".into(), name: "api".into(), repo: "/two/api".into() }];
+        let t = make(&[], &[], &same, &[]);
+        assert_eq!((t.groups[0].tone, t.groups[1].tone), (tone("/one/api/.git"), tone("/two/api/.git")));
+        // A space appearing for the project: its name and colour take over (the header reads `space`), the hue stays what it was
+        // (it is the fallback, not state), and renaming the space moves no hue.
+        let sp = named(space("sp1", "infra", "/src/infra", "main", None), "Plumbing");
+        let t = make(&[sp.clone()], &[], &folders[..1], &[]);
+        assert_eq!((t.groups[0].name.as_str(), t.groups[0].space.as_deref(), t.groups[0].tone), ("Plumbing", Some("sp1"), tone("/src/infra/.git")));
+        let t = make(&[named(sp, "Else")], &[], &folders[..1], &[]);
+        assert_eq!(t.groups[0].tone, tone("/src/infra/.git"));
+    }
+
+    /// Two repositories whose spaces carry one name are told apart on the header: by the repository folder when they differ,
+    /// else by the folder the repository is in. Keys come from the repository, so a rename moves no key.
+    #[test]
+    fn projects_called_the_same_are_told_apart_and_a_rename_changes_no_key() {
+        let a = named(space("sp1", "api", "/src/api", "main", None), "Billing");
+        let mut b = named(space("sp2", "billing-api", "/src/billing-api", "main", None), "Billing");
+        let t = make(&[a.clone(), b.clone()], &[], &[], &[]);
+        assert_eq!(t.groups.iter().map(|g| (g.name.as_str(), g.label.as_str(), g.key.as_str())).collect::<Vec<_>>(), [("Billing", "Billing (api)", "api"), ("Billing", "Billing (billing-api)", "billing-api")]);
+        // The same folder name in two places: the place tells them apart.
+        let mut c = a.clone();
+        c.id = "sp3".into();
+        c.top = Some("/two/api".into());
+        c.project = Some(ProjectRef { id: "/two/api/.git".into(), name: "api".into(), repo: "/two/api".into() });
+        let t = make(&[a.clone(), c], &[], &[], &[]);
+        assert_eq!(t.groups.iter().map(|g| g.label.as_str()).collect::<Vec<_>>(), ["Billing (src)", "Billing (two)"]);
+        // Renaming one of them: it is its own name, with no suffix, and keys stay.
+        b.name = "Payments".into();
+        let t = make(&[a, b], &[], &[], &[]);
+        assert_eq!(t.groups.iter().map(|g| (g.label.as_str(), g.key.as_str())).collect::<Vec<_>>(), [("Billing", "api"), ("Payments", "billing-api")]);
+    }
+
+    /// A row's name is its space's: the header says the project's, which is the main checkout's space's name, so that row says nothing more.
+    #[test]
+    fn rows_carry_the_names_the_header_does_not_say() {
+        let t = make(&[named(space("sp1", "api", "/src/api", "main", None), "Gateway"), named(space("sp2", "api", "/src/api-wt", "fix", None), "Hotfix")], &[], &[], &[]);
+        let g = &t.groups[0];
+        assert_eq!(g.name, "Gateway");
+        let rows: Vec<(&str, bool)> = g.rows.iter().map(|r| (r.name.as_str(), r.named)).collect();
+        assert_eq!(rows, [("Gateway", true), ("Hotfix", true)], "the rows know their names; the sidebar leaves out the header's");
     }
 
     #[test]

@@ -384,30 +384,19 @@ fn reduce_motion_lands_a_moved_token_without_travel() {
     assert_eq!(a.after("animating frames"), b.after("animating frames"), "settled");
 }
 
-/// Folding a project in the sidebar tree: its rows leave and what is below slides up on the kit's spring; the
-/// window then goes back to drawing nothing. Under Reduce Motion it lands at once.
-const FOLD: &str = r#"[{"t": 0.5, "type": "tap", "key": "project-fold-rundr"}]"#;
-
+/// Nothing in the sidebar tree folds: pressing where a project's chevron used to be (now its avatar) opens its lead and
+/// leaves every row where it was, and the window draws nothing a moment later.
 #[test]
-fn folding_a_project_slides_what_is_below_and_the_window_settles() {
-    let from = at("review", FOLD, 0.45, &[]).rect("project-herdr-core").unwrap()[1];
-    let landed = at("review", FOLD, 3.0, &[]).rect("project-herdr-core").unwrap()[1];
-    assert!(landed < from - 150.0, "the next project moved up: {from} {landed}");
-    let moving: Vec<f64> = [0.54, 0.58, 0.62, 0.7].iter().filter_map(|&t| at("review", FOLD, t, &[]).rect("project-herdr-core")).map(|r| r[1]).collect();
-    assert!(moving.iter().any(|&y| y < from - 10.0 && y > landed + 10.0), "partway on the way: {moving:?} ({from} to {landed})");
-    let (soon, later) = (at("review", FOLD, 3.0, &[]), at("review", FOLD, 4.0, &[]));
-    assert!(soon.after("animating frames") > 5, "{}", soon.stderr);
-    assert_eq!(soon.after("animating frames"), later.after("animating frames"), "still animating after 3 s");
-}
-
-#[test]
-fn reduce_motion_lands_a_fold_without_travel() {
-    let reduced = &[("RUNDR_REDUCE_MOTION", "1")];
-    let landed = at("review", FOLD, 3.0, reduced).rect("project-herdr-core").unwrap()[1];
-    for t in [0.54, 0.6, 0.7] {
-        let y = at("review", FOLD, t, reduced).rect("project-herdr-core").unwrap()[1];
-        assert!(y == landed || y > landed + 150.0, "at {t}s the next project is at {y}: between its places ({landed}): it travelled");
+fn pressing_a_headers_avatar_moves_no_row_and_the_window_settles() {
+    let rest = at("review", NOTHING, 0.45, &[]);
+    let [x, y, w, h] = rest.rect("project-avatar-rundr").unwrap();
+    let tap = format!(r#"[{{"t": 0.5, "type": "tap", "x": {}, "y": {}}}]"#, x + w / 2.0, y + h / 2.0);
+    let after = at("review", &tap, 3.0, &[]);
+    for key in ["project-herdr-core", "space-sp1", "review-w2", "space-spt31"] {
+        assert_eq!(rest.rect(key).unwrap()[1], after.rect(key).unwrap()[1], "{key} did not move");
     }
+    let later = at("review", &tap, 4.0, &[]);
+    assert_eq!(after.after("animating frames"), later.after("animating frames"), "still animating after 3 s");
 }
 
 /// Switching to the urgency list moves rows to their new places on the springs and it settles too.

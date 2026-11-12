@@ -94,7 +94,8 @@ pub struct Ui {
     pub sidebar_width: f32,
     /// The width the sidebar opens to from its rail.
     pub wide_width: f32,
-    /// Machine blocks and agent groups folded in the sidebar.
+    /// Remote machine groups folded in the sidebar (`machine:<name>`). Projects and Other never fold: ids that an older
+    /// version saved for them (`project:<id>`, `other`) are dropped when this is read.
     pub folded: Vec<String>,
     /// The review surface shows the diff split (old and new side by side) rather than unified.
     pub review_split: bool,
@@ -219,7 +220,8 @@ impl Rundr {
         };
         let (keymap, keys_problems) = crate::keys::load();
         let read = |name: &str| std::fs::read_to_string(settings::file(name)).ok();
-        let ui: Ui = settings::load_json("ui.json").unwrap_or_default();
+        let mut ui: Ui = settings::load_json("ui.json").unwrap_or_default();
+        ui.folded.retain(|id| id.starts_with("machine:"));
         let tracker: Tracker = settings::load_json("agents.json").unwrap_or_default();
         let initial_view = read("view.json").and_then(|s| serde_json::from_str(&s).ok());
         let wake = host.handle.clone();

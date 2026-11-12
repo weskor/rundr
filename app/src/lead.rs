@@ -437,7 +437,19 @@ impl Rundr {
     pub fn project_by_id(&self, id: &str) -> Option<Project> {
         let tree = self.tree();
         let g = tree.groups.iter().find(|g| g.id == id)?;
-        (!g.repo.is_empty()).then(|| Project { id: g.id.clone(), name: g.name.clone(), repo: PathBuf::from(&g.repo) })
+        (!g.repo.is_empty()).then(|| Project { id: g.id.clone(), name: g.repo_name.clone(), repo: PathBuf::from(&g.repo) })
+    }
+
+    /// What the sidebar calls a project now (`tree::Group::label`: the name of the space it is named after, else the
+    /// repository folder's), for what is shown to the person. The project's own `name` stays the repository folder's: the
+    /// names of its lead folder and worktrees come from it, and must not change when a space is renamed.
+    pub fn project_label(&self, id: &str, fallback: &str) -> String {
+        self.tree().groups.iter().find(|g| g.id == id).map_or_else(|| fallback.to_owned(), |g| g.label.clone())
+    }
+
+    /// The name of a lead's own space: `Lead · <the project's name in the sidebar>`.
+    pub fn lead_space_name(&self, project: &Project) -> String {
+        format!("Lead \u{b7} {}", self.project_label(&project.id, &project.name))
     }
 
     /// The project `lead.open` works on when none is named: the focused terminal's own project if it is a lead, else
@@ -450,7 +462,7 @@ impl Rundr {
         let tree = self.tree();
         let here = tree.groups.iter().find(|g| g.rows.iter().any(|r| r.space.as_deref() == Some(space.id.as_str())));
         match here {
-            Some(g) if !g.repo.is_empty() => Ok(Project { id: g.id.clone(), name: g.name.clone(), repo: PathBuf::from(&g.repo) }),
+            Some(g) if !g.repo.is_empty() => Ok(Project { id: g.id.clone(), name: g.repo_name.clone(), repo: PathBuf::from(&g.repo) }),
             _ => Err(not_in_a_repository(&self.model.space_name(space, &self.home()))),
         }
     }
@@ -464,7 +476,7 @@ impl Rundr {
     /// `lead.open`: shows the lead of a project (`project`, a project id; else the project of the shown space; when
     /// that is not in a git repository it says so and starts nothing). Shows its terminal; when its agent has
     /// ended (a labelled terminal showing a shell), starts the agent there again; when there is no lead
-    /// terminal, starts the lead in its project folder in a space named `Lead · <project>`. Either way the
+    /// terminal, starts the lead in its project folder in a space named `Lead · <project>` (the name the sidebar shows the project by). Either way the
     /// agent continues its last session in that folder when it has one.
     pub fn open_lead(&mut self, named: Option<&str>) -> Result<Value, String> {
         let project = match named {
@@ -504,7 +516,7 @@ impl Rundr {
             return Ok(json!({ "terminal": address, "project": project.id, "started": true, "restarted": true }));
         }
         let labels = [ROLE, (project::LABEL, project.id.as_str())];
-        let started = self.new_space(&format!("Lead \u{b7} {}", project.name), Some(dir.to_string_lossy().into_owned()), None, Some(argv), None, None, &labels)?;
+        let started = self.new_space(&self.lead_space_name(&project), Some(dir.to_string_lossy().into_owned()), None, Some(argv), None, None, &labels)?;
         if let Some(address) = started["terminal"].as_str() {
             self.lead.starting.insert(project.id.clone(), (address.to_owned(), Instant::now()));
         }
@@ -1596,18 +1608,25 @@ mod tests {
         s.model.folder_info.insert(terminal.into(), info);
     }
 
+    /// Projects and Other do not fold any more: what an older version saved for them (`project:<id>`, `other`) loads harmlessly and
+    /// is dropped, a remote machine's fold is kept (it still folds), and the unknown keys an old file has are ignored.
     #[test]
-    fn fold_state_survives_a_restart_and_belongs_to_the_repository_not_its_name() {
-        let mut s = state("fold", &[]);
-        s.toggle_folded("project:/one/api/.git");
-        s.toggle_folded("other");
-        s.toggle_folded("project:/one/api/.git");
-        s.toggle_folded("project:/two/api/.git");
-        // A new run reads the saved file (the test home is the same).
+    fn old_fold_keys_load_harmlessly_and_only_a_machine_stays_folded() {
+        let s = state("fold", &[]);
+        let home = crate::settings::home_dir();
+        std::fs::write(home.join("ui.json"), r#"{"sidebar_width": 300, "folded": ["project:/one/api/.git", "other", "machine:devbox"], "something_else": 1}"#).unwrap();
+        std::fs::write(home.join("agents.json"), r#"{"sort": "urgency", "folded": ["project:/one/api/.git"], "pins": ["t1"]}"#).unwrap();
         let app = rune::App::new(rune::AppSpec::new("test", (1.0, 1.0), || unreachable!("tests never open a window"), |_: &Rundr, _: &mut rune::Cx<Rundr>| rune::el()));
-        let again = Rundr::new(Host { handle: app.handle() });
-        assert!(again.folded("other") && again.folded("project:/two/api/.git"));
-        assert!(!again.folded("project:/one/api/.git"), "the other repository named api is not folded with it");
+        let mut again = Rundr::new(Host { handle: app.handle() });
+        drop(s);
+        assert_eq!(again.ui.sidebar_width, 300.0, "the file still reads");
+        assert_eq!(again.ui.folded, ["machine:devbox"], "a machine's fold stays; a project's and Other's are dropped");
+        assert!(!again.folded("project:/one/api/.git") && !again.folded("other") && again.folded("machine:devbox"));
+        assert_eq!((again.tracker.pins.clone(), again.tracker.sort), (vec!["t1".to_owned()], crate::agents::Sort::Urgency), "agents.json reads too");
+        // And a machine's fold is what is saved from here on.
+        again.toggle_folded("machine:other");
+        assert!(std::fs::read_to_string(home.join("ui.json")).unwrap().contains("machine:other"));
+        assert!(!std::fs::read_to_string(home.join("ui.json")).unwrap().contains("project:"));
     }
 
     #[test]
@@ -1624,6 +1643,29 @@ mod tests {
         assert_eq!(at(&mut s, "sp1"), Ok(("api".into(), "/work/api/.git".into())), "a worktree belongs to its main checkout's project");
         assert_eq!(at(&mut s, "sp2"), Ok(("app".into(), "/work/app/.git".into())));
         assert!(at(&mut s, "sp3").unwrap_err().contains("not in a git repository"));
+    }
+
+    /// A project is shown by its space's name everywhere the person reads it (the lead's space is `Lead · <that name>`, and a
+    /// rename follows), while the project itself stays the repository's: its name (the lead folder's, the worktrees') is the folder's.
+    #[test]
+    fn a_leads_space_and_the_titles_carry_the_name_the_sidebar_shows_and_the_project_keeps_the_folders() {
+        let mut s = state("title", &[]);
+        s.lead.items.clear();
+        space_in(&mut s, "sp1", "t1", "/work/api", Some("/work/api"));
+        let p = s.project_by_id("/work/api/.git").unwrap();
+        assert_eq!((s.project_label(&p.id, &p.name).as_str(), s.lead_space_name(&p).as_str()), ("api", "Lead \u{b7} api"));
+        s.model.spaces[0].name = "Gateway".into();
+        let p = s.project_by_id("/work/api/.git").unwrap();
+        assert_eq!(p.name, "api", "the project's own name is the repository folder's");
+        assert_eq!((s.project_label(&p.id, &p.name).as_str(), s.lead_space_name(&p).as_str()), ("Gateway", "Lead \u{b7} Gateway"));
+        // The space of a lead that has been asked for, named like that, does not name the project: with the person's name gone
+        // from the first space the folder's name is back.
+        space_in(&mut s, "sp2", "t2", "/work/api", Some("/work/api"));
+        s.model.spaces[1].name = "Lead \u{b7} Gateway".into();
+        s.lead.starting.insert("/work/api/.git".into(), ("t2".into(), std::time::Instant::now()));
+        s.model.spaces[0].name = String::new();
+        assert_eq!(s.project_label("/work/api/.git", "x"), "api");
+        assert_eq!(s.project_label("/nowhere/.git", "fallback"), "fallback");
     }
 
     #[test]

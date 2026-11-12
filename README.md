@@ -248,25 +248,39 @@ counts only once the switch is turned on there, see "Who may merge"), `lead.poll
 One tree replaces the Spaces, Agents and Review lists. Every level is a place, and a place has at most one agent:
 
 ```
-▾ rundr            lead working       project header = the project and its lead (press: open or start the lead)
-    main                              the main checkout, only while a space is open there
-      Refactor the router             a space's further agents (other tabs, panes): a row each, pressing goes to its pane
-    fix/login-redirect   comments     a work item's worktree: its worker (the mark), its request (the words)
-      └ reviewer                      sub-agents hang under their row; a lead's own helpers under its header
-    spike/term-fonts                  another worktree a space is open in: a plain row
-▾ herdr-core       no lead   [Start]
-    feat/rate-limits     checks failing
-▾ Other                               spaces outside any git repository
+[C] Payments API  lead working   project header = the project and its lead (press: open or start the lead)
+    ⑂ main                               a checkout of it, always shown: the main one, only while a space is open there
+      Refactor the router                a space's further agents (other tabs, panes): a row each, pressing goes to its pane
+    ⑂ fix/login-redirect   comments      a work item's worktree: its worker (the mark), its request (the words)
+      └ reviewer                         sub-agents hang under their row; a lead's own helpers under its header
+    ⑂ spike/term-fonts                   another worktree a space is open in: a plain row
+[H] herdr-core                   [Start]  no lead running: Start alone (the name keeps the room; a lead's status word yields first)
+    ⑂ feat/rate-limits     checks failing
+[Q] HQ                                   a space outside any git repository: an entry of its own, with its own avatar
 ```
 
-A project is a git repository (see above). A space sits where it lives (its first terminal's checkout, as the space is
-named), never where the focused pane happens to be, and a work item's row is where its registered worktree is. A row
-stands for its space and its most urgent agent; pressing a row whose agent needs you goes to that agent's pane. With no
-header above it (the plain list, Other, a machine) a row carries the space's name, as the Spaces list did; two rows on
-one branch say their folders. It appears when it has a lead
-(running, or a lead folder), a work item, or a space open in it. The header's chevron folds it (folded, its mark is
-the most urgent status among the lead and the rows); a lead's own space is not a row. Remote-machine spaces stay in
-a group per machine under the projects. The sort button switches to a flat list across all projects, most urgent
+A project is a git repository (see above). **It is called by the space the person named**, as herdr-app shows that space: the
+space in the repository's main checkout when it has a name someone gave it (a rename in herdr-app or rundr, not the folder's),
+else the first such space in the order the layout keeps them (a worktree space counts: `Storefront Toolkit` with no main
+checkout open); a work item's space (rundr's) and a lead's never name it. With no named space it is the repository folder's
+name. Two projects called the same are told apart on the header by their repository folder (`Billing (api)`), or by the folder
+they are in when those match too. A rename shows at once, without a restart; the header's key, the lead's folder under
+`lead/` and the work registry go by the repository, never by the name. The header's **avatar** is that space's: its colour
+and the first letter of the name the header shows (see Space avatars); with no named space it is the main checkout's space's
+colour, else the first other space's; with no space open at all (a lead folder or work items only) it has a hue of its own, chosen
+from the repository's id (see Space avatars).
+Nothing folds: a project's rows are always under its header (only a remote machine's group still folds). A row carries the
+branch icon (herdr-app's `branch.svg`, 14 points) in front of its name, so every name starts in one column, and says only
+what the header does not: a space's own name is left out where it is the header's. With no header above it (the plain list, a
+machine's spaces, a space outside any repository, the flat view) a row is an entry of its own with its space's avatar and
+name, as the Spaces list had them; two rows on one branch say their folders.
+
+A space sits where it lives (its first terminal's checkout, as the space is named), never where the focused pane happens to
+be, and a work item's row is where its registered worktree is. A row stands for its space and its most urgent agent;
+pressing a row whose agent needs you goes to that agent's pane. A project appears when it has a lead (running, or a lead
+folder), a work item, or a space open in it; a lead's own space is not a row. Spaces outside any repository come after the
+projects, with no header of their own (each has its avatar; they were under an "Other" header before). Remote-machine spaces
+stay in a group per machine under them. The sort button switches to a flat list across all projects, most urgent
 first (needs you, comments and failing checks, done or ready, working or in review, idle), each row naming its
 project; the choice is saved in `agents.json` (`"project"` or `"urgency"`; the older `"priority"` / `"grouped"` load as
 `"project"`). With one project and nothing but spaces there is no header and the list is as plain as it always was.
@@ -274,7 +288,7 @@ The collapsed sidebar (rail) shows a number and a status mark per entry, and the
 in the order the sidebar shows (a project's lead first, then its rows, pinned rows first; the flat list in its own
 order): `space.select` by number (Alt+1…9), `space.next` / `space.prev` and the rail all use that order, a lead's space
 included, and `agent.next` / `agent.prev` walk the agents in it (a lead, then each row's agents, the space's own
-first). A blocked agent is never hidden: folded, in the flat list and in the rail, its project (or the lead) shows it.
+first). A blocked agent is never hidden: it is on its row (always shown), in the flat list and in the rail.
 
 ### The window around it
 
@@ -301,7 +315,7 @@ it is open or the rail (herdr-app's Cmd+B hides it; here `sidebar.toggle` folds 
 
 ### Space avatars
 
-Every space row has herdr-app's avatar: an 18-point rounded square in the space's colour with the first letter of its
+A space has herdr-app's avatar: an 18-point rounded square in the space's colour with the first letter of its
 name (upper-cased; `?` for no name; the name is the space's own, else its folder's, as in herdr-app). Rules, from
 herdr-app's `defaults/mods/spaces/main.js` (the picker draws the same):
 
@@ -318,12 +332,23 @@ herdr-app's `defaults/mods/spaces/main.js` (the picker draws the same):
 - rundr's letter is dark ink (the kit's black), not herdr-app's white: white on the hues is 2.8 to 3.4:1; the dark letter is
   6.2 to 7.5:1 (the table is in `docs/design-system.md`).
 
-The avatar is on **every row that stands for a space**: the main checkout, a worktree, a work item's row whose worktree is
-open as a space, a space in Other or on a machine, a lead's row in the flat list. It is not on a project header (a project is not a
-space: an avatar there would take the lead's space's letter and colour, and a project with no lead would have none) and not on sub-agent
-rows. A row with no space at all (a registered work item whose worktree is not open as a space) shows the same square empty: an outline in
-`border_muted`, no fill, no letter. The rail keeps herdr-app's
-numbers: they are the Alt+1…9 places, and a square with a number and a mark does not fit a 52-point cell in line.
+Where it is: in front of **each project header** (the space the project is named after: its colour, and the first letter of the
+name the header shows), and in front of each **space that is an entry of its own**: the spaces outside any repository, a remote
+machine's, and every row of the flat urgency view and the plain list. The rows under a header carry the branch icon instead (the
+header's avatar stands for the project; repeating it on its rows would show one square per row for the same project). A project with
+no space open has an avatar of its own: the first letter of the name its header shows and one of the same six
+hues, chosen from the repository's id (below); once a space is open for it, that space's colour takes over. In the flat urgency
+view, which has no headers, a work item whose worktree is not open as a space has an avatar too: its project's colour and the
+first letter of its own name (its branch). Sub-agent rows and a space's further
+agents have no avatar. The rail keeps herdr-app's numbers: they are the Alt+1…9 places, and a square with a number and a mark does
+not fit a 52-point cell in line.
+
+**The hue of a project with no space** is `PALETTE[low32(FNV-1a-64(id)) mod 6]` (`tree::tone`; the low 32 bits of the 64-bit FNV-1a
+of the project's id, which is the repository's canonical common git directory: the identity the header's key and the lead's
+folder are made from, never the display name): naming a space later, renaming it, or another project with the same
+name moves nothing. It is a pure function of that path text (no random seed, no per-run state), so it is the same on every build,
+every restart and every machine for the same repository path. It is kept nowhere: `space-colors.json` and herdr-app's file are
+per space id and are not written for it.
 
 ## Testing
 
@@ -361,8 +386,8 @@ them): `empty`, `pane`, `split`, `palette`, `toast`, `toasts`, `needs-you`, `con
 `board` (the same under the review board, one lead's agent ended; Ctrl+1 … Ctrl+6 change the work as the forge would, for
 scripted renders: a draft goes into review, comments are answered, comments arrive, a ready request is merged, the lead
 starts an item, a request is closed), `review-item` (a work item's change: patch texts with several files, a rename, a binary file, a deleted file, threads on lines, on none and an outdated one; `-split`, `-note` with lines selected and a note written, `-norequest`, `-error` for a failed fetch, `-empty`, `-missing`, `-files` with 200 changed files and `-huge` with a 30,000-line diff; Ctrl+1 / Ctrl+2 make the request ready or give it comments again), `memory`, `project-settings` (none of them runs `git`, `gh` or `glab`, meets the core or writes a file), `board-one` (one project) and `board-many` (four projects, thirty items with long
-branch names), `projects` (four projects with long names and branches; `rail` is the same with the sidebar folded to its rail), `avatars` (nine
-spaces: the six hues, the first again, a Japanese name, an accented one, `ß`, and the home folder's `~`) and `trees` (the sidebar with two repositories of one name).
+branch names), `projects` (four projects with long names and branches, work items with and without an open space; `rail` is the same with the sidebar folded to its rail), `avatars` (nine
+spaces outside any repository: the six hues, the first again, a Japanese name, an accented one, `ß`, and the home folder's `~`), `names` (how a project gets its name: by its main checkout's space, by a worktree's alone, by its folder, two called `Billing`, a lead folder with no space, two outside spaces) and `trees` (the sidebar with two repositories of one name).
 They live in `app/src/scenes.rs` and depend on no core, hostname or shell prompt, so scripts can
 run on top of them:
 

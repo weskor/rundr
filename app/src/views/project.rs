@@ -190,11 +190,11 @@ pub fn project_settings(s: &Rundr, _cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec
         ));
     // A scene reads and writes no file: it names the place without the machine's path.
     let file = if crate::scenes::requested() { "projects.json in rundr's folder".to_owned() } else { project_settings::path(&crate::settings::home_dir()).display().to_string() };
-    body = body.child(text(format!("Global: the Settings window. Saved for {} in {file}", project.name)).key("project-saved").font(k.ty.small).color(c.text_faint).wrap().pt(8.0));
+    body = body.child(text(format!("Global: the Settings window. Saved for {} in {file}", s.project_label(&project.id, &project.name))).key("project-saved").font(k.ty.small).color(c.text_faint).wrap().pt(8.0));
     if let Some(e) = &d.locked {
         body = body.child(text(format!("This file does not read and is not changed from here: {e}")).key("project-error").font(k.ty.small).color(c.danger.fg).wrap());
     } else if let Some(e) = &d.error {
         body = body.child(text(format!("Not saved: {e}")).key("project-error").font(k.ty.small).color(c.danger.fg).wrap());
     }
-    super::overlays::dialog("project-settings", &format!("Project settings \u{b7} {}", project.name), 520.0).fit().child(body).build(k, layer);
+    super::overlays::dialog("project-settings", &format!("Project settings \u{b7} {}", s.project_label(&project.id, &project.name)), 520.0).fit().child(body).build(k, layer);
 }

@@ -209,6 +209,19 @@ pub fn palette_entries() -> Vec<(String, String)> {
 mod tests {
     use super::*;
 
+    /// Nothing in the sidebar folds by command or by key any more (a remote machine's group folds by pressing its header only): no
+    /// command, palette entry or default key names a fold, and the commands a project's header offered are not there.
+    #[test]
+    fn no_command_palette_entry_or_key_folds_a_project() {
+        assert!(COMMANDS.iter().all(|c| !c.name.contains("fold") && !c.name.contains("collapse")), "a command folds");
+        assert!(palette_entries().iter().all(|(title, action)| !title.to_lowercase().contains("fold") && !action.contains("fold")));
+        let keys = crate::keys::Keymap::defaults();
+        assert!(keys.bindings.iter().all(|b| !b.text.contains("fold")), "a default key folds");
+        for gone in ["project.fold", "sidebar.fold", "sidebar.collapse", "project.toggle"] {
+            assert!(find(gone).is_none(), "{gone}");
+        }
+    }
+
     #[test]
     fn unknown_arguments_are_rejected_for_every_command() {
         for c in COMMANDS {

@@ -38,6 +38,8 @@ struct Cx2<'a> {
     st: &'a theme::Status,
     /// The status word of each agent, by terminal.
     words: HashMap<&'a str, &'a str>,
+    /// What the sidebar calls each project (`Group::label`), by project id.
+    projects: HashMap<String, String>,
     reduced: bool,
 }
 
@@ -83,8 +85,9 @@ pub fn board(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>) {
     let height = (size[1] * 0.88).max(400.0);
     let st = theme::status(k.dark);
     let agents: Vec<Agent> = s.agent_rows();
-    let cx2 = Cx2 { s, k, st: &st, words: agents.iter().map(|a| (a.address.as_str(), a.status.as_str())).collect(), reduced: cx.is_reduced_motion() };
     let tree = s.tree();
+    let projects = tree.groups.iter().map(|g| (g.id.clone(), g.label.clone())).collect();
+    let cx2 = Cx2 { s, k, st: &st, words: agents.iter().map(|a| (a.address.as_str(), a.status.as_str())).collect(), projects, reduced: cx.is_reduced_motion() };
     let lanes: Vec<El> = tree.groups.iter().filter(|g| s.lead.items.iter().any(|i| project_id_of(i) == g.id)).map(|g| lane(&cx2, g, width - 24.0)).collect();
     let body = if lanes.is_empty() {
         col().key("board-empty").w_full().grow(1.0).center().child(text("No work yet. The lead starts work with rundr work start.").font(k.ty.ui).color(c.text_faint))
@@ -351,11 +354,12 @@ fn detail(cx: &Cx2, item: &WorkItem) -> El {
     let id = item.id.clone();
     let chip = row().px(6.0).h(18.0).radius(5.0).center_y().fill(tone.tint).child(text(state_word(state)).font(k.ty.small_medium).color(tone.ink));
     let line = |text_: String, color: Color| text(text_).font(k.ty.small).color(color).wrap();
+    let project = cx.projects.get(&project_id_of(item)).map_or(item.repo_name.as_str(), String::as_str);
     let mut facts = col().key("detail-facts").grow(1.0).min_w(0.0).gap(3.0);
     facts = facts.child(row().gap(8.0).center_y().child(text(item.branch.clone()).font(k.ty.ui_medium).color(c.text_base).truncate()).child(chip));
     match review.filter(|r| r.number.is_some()) {
         Some(r) => {
-            facts = facts.child(line(format!("{} \u{b7} #{} {}", item.repo_name, r.number.unwrap_or(0), r.title), c.text_muted));
+            facts = facts.child(line(format!("{} \u{b7} #{} {}", project, r.number.unwrap_or(0), r.title), c.text_muted));
             if r.checks.state != CheckState::None && r.state != ReviewState::Merged {
                 facts = facts.child(line(r.checks.summary(), if r.checks.state == CheckState::Failing { c.danger.fg } else { c.text_faint }));
             }
@@ -363,7 +367,7 @@ fn detail(cx: &Cx2, item: &WorkItem) -> El {
                 facts = facts.child(line(format!("{} unresolved", r.unresolved), c.warning.fg));
             }
         }
-        None => facts = facts.child(line(format!("{} \u{b7} {}", item.repo_name, request_facts(review, tracked.is_some())), c.text_faint)),
+        None => facts = facts.child(line(format!("{} \u{b7} {}", project, request_facts(review, tracked.is_some())), c.text_faint)),
     }
     if let Some(error) = tracked.and_then(|t| t.error.as_deref()) {
         facts = facts.child(text(error.to_owned()).key("detail-error").font(k.ty.small).color(c.danger.fg).wrap());

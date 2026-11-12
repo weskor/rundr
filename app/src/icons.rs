@@ -167,6 +167,14 @@ pub static DIFF_EXPAND_ALL: Icon = Icon {
     view: 16.0,
     body: r#"<path d="M5.5 5.5L8.5 2.5L11.5 5.5M5.5 10.5L8.5 13.5L11.5 10.5" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" fill="none"/>"#,
 };
+/// The worktree icon in front of a worktree's row (herdr-app's `branch.svg`: two nodes on a line and a third joined to it by a
+/// curve), drawn on the 14 units it is shown at: whole points fill the row's 16 point slot evenly, circles of radius 1 on
+/// pixel centres, the line on a pixel column. Not in `own`: no rune icon is swapped for it, the sidebar draws it directly.
+pub static BRANCH: Icon = Icon {
+    name: "rundr-branch",
+    view: 14.0,
+    body: r#"<circle cx="3.5" cy="3.5" r="1" stroke="currentColor" fill="none"/><circle cx="3.5" cy="10.5" r="1" stroke="currentColor" fill="none"/><circle cx="10.5" cy="4.5" r="1" stroke="currentColor" fill="none"/><path d="M3.5 4.5V9.5M10.5 5.5C10.5 8.2 7.5 8.6 4.2 9.8" stroke="currentColor" fill="none" stroke-linecap="round"/>"#,
+};
 
 /// What draws in place of the icon rune names `name`: rundr's drawing of it, or `None` to keep rune's.
 pub fn own(name: &str) -> Option<&'static Icon> {
@@ -339,6 +347,20 @@ mod tests {
             let r = ridge(icon, pt, weight);
             assert!(r >= SOFT, "{}: ridge {r:.2} at scale 1: redraw it", icon.name);
         }
+    }
+
+    /// The worktree icon is drawn directly (no rune icon is swapped for it): rune's `branch` is a different drawing (a U, where
+    /// herdr-app's has its third node joined by a diagonal), so rundr draws herdr-app's shape on the 14 units it is shown at: the
+    /// line on a pixel column, circles on pixel centres. It measures as crisp as the icons rundr keeps (ridge share over `SOFT`),
+    /// and at scale 2 it weighs what rune's does.
+    #[test]
+    fn the_worktree_icon_is_crisp_at_scale_1_and_weighs_what_runes_branch_does() {
+        assert_eq!(BRANCH.view, 14.0);
+        let (mine, rune) = (ridge(&BRANCH, 14, 1.0), ridge(&ic::BRANCH, 14, 0.875));
+        let (ink_mine, ink_rune) = (ink(&BRANCH, 28), ink(&ic::BRANCH, 28));
+        println!("ridge {:20} 14 pt  rune {rune:.2}  rundr {mine:.2}  | ink at scale 2: rune {ink_rune:.1} rundr {ink_mine:.1}", BRANCH.name);
+        assert!(mine >= SOFT, "ridge {mine:.2} at scale 1 (needs {SOFT})");
+        assert!((0.88..=1.25).contains(&(ink_mine / ink_rune)), "{ink_mine:.0} of ink against rune's {ink_rune:.0}");
     }
 
     #[test]

@@ -32,6 +32,7 @@ pub const SCENES: &[Scene] = &[
     ("projects", projects),
     ("rail", rail),
     ("avatars", avatars),
+    ("names", names),
     ("trees", trees),
     ("board-one", board_one),
     ("board-many", board_many),
@@ -488,6 +489,42 @@ fn avatars(s: &mut Rundr) {
         let (space, folder) = (format!("sp{}", n + 1), if *name == "~" { "/home/wes".to_owned() } else { format!("/work/{name}") });
         s.model.add_space(&space, name, &folder, Tab::new(&format!("tab{}", n + 1), "main", &format!("p{}", n + 1), &format!("t{}", n + 1)));
     }
+    s.model.active = Some("sp1".into());
+    screen(s, "p1", "t1", TESTS);
+    focus(s, "p1");
+}
+
+/// How a project gets its name, from a real sidebar with other names: `Payments API` (a space in the main checkout of the folder
+/// `payments-api` has that name; its other worktree space has none), `Storefront Toolkit` (only a worktree of its repository is
+/// open, and that space has the name), `rundr` (no space has a name: the folder's), two repositories whose spaces are both called
+/// `Billing` (told apart by their folders), `infra` and `ledger` (a lead folder and no space: a letter and a hue of their own), and
+/// two spaces outside any repository.
+fn names(s: &mut Rundr) {
+    base(s);
+    // (space, name it was given, its folder, the repository's main checkout, branch)
+    let spaces = [
+        ("sp1", "Payments API", "/work/payments-api", "/work/payments-api", "main"),
+        ("sp2", "", "/work/payments-api-wt-refunds", "/work/payments-api", "pay-392-refund-worker-deploy"),
+        ("sp3", "Storefront Toolkit", "/work/storefront-toolkit-wt-checkout", "/work/storefront-toolkit", "web-379-checkout-runtime"),
+        ("sp4", "", "/work/rundr", "/work/rundr", "main"),
+        ("sp5", "Billing", "/work/api", "/work/api", "main"),
+        ("sp6", "Billing", "/work/billing-api", "/work/billing-api", "main"),
+    ];
+    let mut terminals: Vec<serde_json::Value> = spaces.iter().enumerate().map(|(n, _)| json!({ "address": format!("t{}", n + 1), "argv": ["/bin/zsh"], "title": "zsh", "state": "live", "status": if n == 1 { json!({ "state": "working", "app": "claude-code" }) } else { json!("idle") } })).collect();
+    terminals.extend(["Office", "Herdr App"].iter().enumerate().map(|(n, name)| json!({ "address": format!("t{}", n + 7), "argv": ["/bin/zsh"], "title": name, "state": "live", "status": "idle" })));
+    listing(s, serde_json::Value::Array(terminals));
+    for (n, (id, name, folder, main, branch)) in spaces.iter().enumerate() {
+        let t = format!("t{}", n + 1);
+        s.model.add_space(id, name, folder, Tab::new(&format!("tab{}", n + 1), "main", &format!("p{}", n + 1), &t));
+        repo(s, &t, folder, main, branch);
+    }
+    s.model.set_word("t2", Some("working".into()), Some("claude-code".into()), true);
+    for (n, name) in ["Office", "Herdr App"].iter().enumerate() {
+        s.model.add_space(&format!("sp{}", n + 7), name, "/work/notes", Tab::new(&format!("tab{}", n + 7), "main", &format!("p{}", n + 7), &format!("t{}", n + 7)));
+    }
+    // Two projects with a lead folder and nothing open: no space gives them a colour, so each has the hue its repository's id gives it.
+    s.lead.folders.push(crate::tree::ProjectRef { id: "/work/infra/.git".into(), name: "infra".into(), repo: "/work/infra".into() });
+    s.lead.folders.push(crate::tree::ProjectRef { id: "/work/ledger/.git".into(), name: "ledger".into(), repo: "/work/ledger".into() });
     s.model.active = Some("sp1".into());
     screen(s, "p1", "t1", TESTS);
     focus(s, "p1");
