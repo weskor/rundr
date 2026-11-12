@@ -1,13 +1,15 @@
-//! The sidebar: one tree of projects. Every level is a place and has at most one agent: a project's header is
-//! the project and its lead; under it a row per worktree (the main checkout, each work item's worker and
-//! request, any other worktree a space is open in); sub-agents hang under their row. Spaces outside any
-//! repository are under Other, and a remote machine keeps its own group. The same list can be flat, most
-//! urgent first (`Sort::Urgency`). It collapses to a rail of numbers and status marks, and its right edge
-//! drags to resize.
+//! The sidebar, down the window's whole left side with the window's controls over its top strip (herdr-app's
+//! layout): the strip, then one tree of projects. Every level is a place and has at most one agent: a project's
+//! header is the project and its lead; under it a row per worktree (the main checkout, each work item's worker and
+//! request, any other worktree a space is open in) with the space's avatar, herdr-app's coloured square with the
+//! name's first letter; sub-agents hang under their row. Spaces outside any repository are under Other, and a
+//! remote machine keeps its own group. The same list can be flat, most urgent first (`Sort::Urgency`). It collapses
+//! to a rail of numbers and status marks, and its right edge drags to resize.
 
 use super::review;
 use crate::agents::{self, Agent, Kid, Sort};
 use crate::state::{RAIL_BELOW, Rundr, SIDEBAR_MAX, SIDEBAR_MIN};
+use crate::space_colors;
 use crate::theme;
 use crate::tree::{AgentFact, Entry, Group, Row as TreeRow, Tree};
 use rune::{Cursor, Cx, Drag, El, Phase, PopupItem, PopupMenu, ScrollSpec, SpringPair, Transition, Tx, col, el, row, text};
@@ -24,6 +26,9 @@ struct Ctx<'a> {
     st: &'a theme::Status,
     agents: &'a [Agent],
     kids: &'a [Kid],
+    /// Each space's colour (`space_colors::assign`) and the home folder, which names the spaces that have no name.
+    colors: &'a space_colors::Colors,
+    home: &'a str,
 }
 
 /// How a list's row arrives and leaves (a new space, a row changing group): a fade on the control spring. Its
@@ -42,17 +47,52 @@ fn ring(color: rune::Color) -> El {
     el().size(7.0, 7.0).radius(3.5).border(1.5, color)
 }
 
-pub fn build(s: &Rundr, _cx: &mut Cx<Rundr>, k: &Kit, _layer: &mut Vec<El>) -> El {
+/// The sidebar: its top strip (`band` points tall, like the tab strip beside it, with `lights` points of the
+/// window's controls at its leading edge), the head of the list, and the list.
+pub fn build(s: &Rundr, _cx: &mut Cx<Rundr>, k: &Kit, _layer: &mut Vec<El>, band: f32, lights: f32) -> El {
     let rail = s.rail();
     let width = s.sidebar_width();
     let st = theme::status(k.dark);
     // The tree and what its rows are drawn from, worked out once for the whole list.
     let (tree, agents, kids) = s.tree_ctx();
-    let cx = Ctx { s, k, st: &st, agents: &agents, kids: &kids };
-    let head = head(s, k, &tree, rail);
+    let home = s.home();
+    let spaces: Vec<(&str, String)> = s.model.spaces.iter().map(|sp| (sp.id.as_str(), s.model.space_name(sp, &home))).collect();
+    let named: Vec<(&str, &str)> = spaces.iter().map(|(id, name)| (*id, name.as_str())).collect();
+    let colors = space_colors::assign(&s.space_colors.kept, &named);
+    let cx = Ctx { s, k, st: &st, agents: &agents, kids: &kids, colors: &colors, home: &home };
+    let top = top(s, k, band, rail, lights);
+    let head = head(s, k, &tree, rail, lights > 0.0);
     let list = if rail { rail_list(&cx, &tree) } else { tree_list(&cx, &tree) };
-    let content = col().key("sidebar-content").w_full().h_full().min_h(0.0).child(head).child(list);
+    let content = col().key("sidebar-content").w_full().h_full().min_h(0.0).child(top).child(head).child(list);
     col().key("sidebar").w(width).h_full().min_h(0.0).fill(k.c.bg_deep).child(content)
+}
+
+/// The top strip: it moves the window (a double press zooms it) and, where the window's controls are over it
+/// (macOS: the traffic lights), leaves them room. It holds the toggle that folds the sidebar to its rail and
+/// opens it again, at its trailing edge as in herdr-app; on a rail wide enough only for the traffic lights the
+/// toggle is in the head row below (herdr-app unfolds from a button of the list there).
+fn top(s: &Rundr, k: &Kit, band: f32, rail: bool, lights: f32) -> El {
+    let strip = row().key("sidebar-top").w_full().h(band).center_y().window_drag();
+    if rail && lights > 0.0 {
+        return strip;
+    }
+    if rail {
+        return strip.center().child(toggle(s, k));
+    }
+    strip.pr(8.0).child(el().grow(1.0)).child(toggle(s, k))
+}
+
+/// The button that folds the sidebar to its rail, or opens it again.
+fn toggle(s: &Rundr, k: &Kit) -> El {
+    let button = IconButton::new(&rune_kit::shell::SIDEBAR)
+        .control_size(ControlSize::Large)
+        .variant(IconButtonVariant::GhostMuted)
+        .label("Toggle sidebar")
+        .expanded(!s.rail())
+        .on_press(|s: &mut Rundr| s.toggle_sidebar())
+        .build(k)
+        .key("sidebar-toggle");
+    super::tip_keys(&s.keymap, button, "Toggle sidebar", Some("sidebar.toggle"))
 }
 
 /// The sidebar's right edge, a few points either side of it: drag to resize; below the rail's
@@ -83,7 +123,7 @@ pub fn resize_handle(s: &Rundr) -> El {
 
 // ---- the head ------------------------------------------------------------------
 
-fn head(s: &Rundr, k: &Kit, tree: &Tree, rail: bool) -> El {
+fn head(s: &Rundr, k: &Kit, tree: &Tree, rail: bool, lights: bool) -> El {
     let c = &k.c;
     let button = |icon: &'static rune::Icon, label: &str, key: &str, f: fn(&mut Rundr, &mut Tx)| {
         IconButton::new(icon).control_size(ControlSize::Large).variant(IconButtonVariant::GhostMuted).label(label.to_owned()).on_press_tx(f).build(k).key(key.to_owned())
@@ -111,17 +151,16 @@ fn head(s: &Rundr, k: &Kit, tree: &Tree, rail: bool) -> El {
             tools = tools.child(super::tip_keys(&s.keymap, refresh, "Refresh reviews", Some("review.refresh"))).child(super::tip_keys(&s.keymap, board, "Review board", Some("review.board")));
         }
     }
-    row()
-        .key("spaces-head")
-        .w_full()
-        .h(34.0)
-        .pl(if rail { 0.0 } else { 16.0 })
-        .pr(if rail { 0.0 } else { 8.0 })
-        .center_y()
-        .justify_between()
-        .window_drag()
-        .child(if rail { el() } else { text("Spaces").font(k.ty.small_medium).color(c.text_faint) })
-        .child(tools.child(new))
+    // The rail under the traffic lights has no room for the toggle in its top strip: it is here, beside New space.
+    if rail && lights {
+        tools = tools.child(toggle(s, k));
+    }
+    let head = row().key("spaces-head").w_full().h(34.0).center_y();
+    if rail {
+        // Centred under the toggle above it.
+        return head.justify_center().child(tools.child(new));
+    }
+    head.pl(16.0).pr(8.0).justify_between().child(text("Spaces").font(k.ty.small_medium).color(c.text_faint)).child(tools.child(new))
 }
 
 // ---- the list ------------------------------------------------------------------
@@ -332,6 +371,7 @@ fn lead_row(cx: &Ctx, g: &Group) -> El {
     let id = g.id.clone();
     let r = SidebarRow::new(format!("{} lead", g.label))
         .height(ROW_HEIGHT)
+        .avatar(avatar_of(cx, g.lead.space.as_deref()))
         .trailing(text(lead_label(g.lead.status)).font(k.ty.small).color(word_color(k, st, g.lead.status)))
         .status(RowStatus::Other(agent_status(k, st, g.lead.status, true)));
     let r = r.on_select({
@@ -390,7 +430,8 @@ fn row_word(state: rundr_lead::ReviewState) -> &'static str {
 fn fits(name: &str, width: f32, depth: u8, title: &str, word: Option<&str>, item: bool) -> Option<String> {
     const TITLE: f32 = 6.9;
     const SMALL: f32 = 6.0;
-    let inner = width - 2.0 * 8.0 - f32::from(depth) * 16.0 - 20.0 - 18.0 - if item { 28.0 } else { 0.0 };
+    // The row's insets, its depth, the avatar's slot and gap (16 + 6), the status mark, and for a work item its review button.
+    let inner = width - 2.0 * 8.0 - f32::from(depth) * 16.0 - 22.0 - 20.0 - 18.0 - if item { 28.0 } else { 0.0 };
     let used = TITLE * title.chars().count().min(12) as f32 + SMALL * word.map_or(0, |w| w.chars().count()) as f32;
     let chars = ((inner - used) / SMALL).floor() as i32;
     (chars >= 6).then(|| short(name, chars.min(20) as usize))
@@ -420,7 +461,11 @@ fn tree_row(cx: &Ctx, row_: &TreeRow, project: Option<&str>, depth: u8, slot: Op
     });
     // One line: the title, a faint name where none above gives it, the review word, the agent's mark. The rest is the tooltip.
     let (hint, failed) = tooltip(cx, row_, &label, project, given.as_deref(), age.as_deref());
-    let mut r = SidebarRow::new(label.clone()).depth(depth).height(ROW_HEIGHT).selected(space.is_some_and(|sp| s.model.active.as_deref() == Some(sp.id.as_str())));
+    let mut r = SidebarRow::new(label.clone())
+        .depth(depth)
+        .height(ROW_HEIGHT)
+        .avatar(avatar_of(cx, row_.space.as_deref()))
+        .selected(space.is_some_and(|sp| s.model.active.as_deref() == Some(sp.id.as_str())));
     let word = if failed { Some("error") } else { review_state.map(row_word) };
     // The faint name takes what the title and the word leave of the row (about, in characters), else it is only in the tooltip.
     if let Some(name) = project.or(given.as_deref()).and_then(|n| fits(n, s.sidebar_width(), depth, &label, word, row_.item.is_some())) {
@@ -485,14 +530,29 @@ fn tree_row(cx: &Ctx, row_: &TreeRow, project: Option<&str>, depth: u8, slot: Op
     let main_agent = row_.agent.as_ref().map(|a| a.address.clone());
     let built = super::tip(r.build(k).key(key), &hint);
     let mut out = vec![row_menu(built, row_.space.clone(), row_.item.clone(), main_agent.clone())];
+    // Agents hang from the row's name, not from its avatar: two levels in, which is where the name starts.
     if let Some(a) = &main_agent {
-        out.extend(sub_rows(cx, cx.kids, a, depth + 1));
+        out.extend(sub_rows(cx, cx.kids, a, depth + 2));
     }
     // Further agents of the space (other tabs, panes): a row of their own, each going to its own pane.
     for extra in &row_.extra {
-        out.extend(agent_row(cx, extra, depth + 1));
+        out.extend(agent_row(cx, extra, depth + 2));
     }
     out
+}
+
+/// A space's avatar: herdr-app's rounded square in the space's colour with the first letter of its name
+/// (`space_colors`), 18 points as there. A row with no space at all (a registered work item whose worktree is not open as a
+/// space) shows the same square empty: an outline in `border_muted`, no fill and no letter, key `no-space`, so it reads as
+/// "a place for a space" and the names line up.
+fn avatar_of(cx: &Ctx, space: Option<&str>) -> El {
+    let k = cx.k;
+    let tile = el().size(18.0, 18.0).radius(5.0);
+    let Some(sp) = space.and_then(|id| cx.s.model.space(id)) else { return tile.key("no-space").border(1.0, k.c.border_muted) };
+    let name = cx.s.model.space_name(sp, cx.home);
+    let colour = cx.colors.get(&sp.id).map_or(space_colors::FALLBACK, String::as_str);
+    let ink = rune::TextStyle { size: 10.5, line_height: 12.0, weight: 700.0, ..k.ty.small_medium };
+    tile.key(format!("avatar-{}", sp.id)).center().fill(theme::space_mark(colour, k.dark)).child(text(space_colors::letter(&name)).font(ink).color(k.c.black))
 }
 
 /// A further agent of a space: its tab's name and its mark; pressing it goes to its pane. Its sub-agents hang under it.

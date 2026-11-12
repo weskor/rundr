@@ -606,3 +606,31 @@ fn the_project_settings_dialog_says_which_setting_is_in_force() {
     assert_eq!(words(&changed, "project-agent-caption"), "In force: Claude Code (the global setting)");
     assert_eq!(words(&changed, "project-merge-caption"), "In force: may merge when a request is ready (this project's setting)");
 }
+
+/// Every space row shows herdr-app's avatar: the colour its rule gives that space (the six hues in order, the home folder's `~` none
+/// of its own, so the first hue and no turn of the palette taken) and the upper-cased first character of its name.
+/// The expected hues are the output of herdr-app's own pass (`defaults/mods/spaces/main.js`) over these spaces, run with bun.
+#[test]
+fn space_avatars_have_herdr_apps_colours_and_letters() {
+    let tree = dump("avatars", None);
+    let want = [
+        ("sp1", "#22a99aff", "N"),
+        ("sp2", "#e3814fff", "A"),
+        ("sp3", "#5b8defff", "D"),
+        ("sp4", "#8b7cf6ff", "\u{c9}"),
+        ("sp5", "#3fae6aff", "\u{65e5}"),
+        ("sp6", "#22a99aff", "~"),
+        ("sp7", "#d9649aff", "W"),
+        ("sp8", "#22a99aff", "O"),
+        ("sp9", "#e3814fff", "SS"),
+    ];
+    for (space, fill, letter) in want {
+        let key = format!("avatar-{space}");
+        let avatar = elements(&tree).iter().find(|e| e["key"] == key.as_str()).unwrap_or_else(|| panic!("no {key}"));
+        assert_eq!(avatar["fill"], fill, "{space}: colour");
+        let path = avatar["path"].as_str().unwrap();
+        let said = elements(&tree).iter().find(|e| e["text"].is_string() && e["path"].as_str().is_some_and(|p| p.starts_with(path) && p != path)).map(|e| e["text"].as_str().unwrap());
+        assert_eq!(said, Some(letter), "{space}: letter");
+        assert!(rect(&tree, &format!("space-{space}"))[0] <= rect(&tree, &key)[0], "{space}: the avatar is in its row");
+    }
+}

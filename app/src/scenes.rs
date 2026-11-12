@@ -30,6 +30,8 @@ pub const SCENES: &[Scene] = &[
     ("board", board),
     ("project", project),
     ("projects", projects),
+    ("rail", rail),
+    ("avatars", avatars),
     ("trees", trees),
     ("board-one", board_one),
     ("board-many", board_many),
@@ -56,7 +58,10 @@ pub fn requested() -> bool {
 fn base(s: &mut Rundr) {
     s.phase = Phase::Running;
     // The mono font the app ships, so a render never depends on the machine's fonts.
-    s.settings = Settings { font: crate::theme::SHIPPED_MONO.into(), ..Settings::default() };
+    // `RUNDR_TERM_SMOOTHING=auto|on|off` renders the terminals' text with that smoothing: a scene ignores settings.json, so
+    // this is the one way to draw it both ways headless.
+    let smoothing = std::env::var("RUNDR_TERM_SMOOTHING").ok().and_then(|v| crate::settings::TextSmoothing::parse(&v)).unwrap_or_default();
+    s.settings = Settings { font: crate::theme::SHIPPED_MONO.into(), terminal_smoothing: smoothing, ..Settings::default() };
     s.keymap = Keymap::defaults();
     s.keys_problems.clear();
     s.ui = Ui::default();
@@ -433,6 +438,11 @@ fn projects(s: &mut Rundr) {
                 "labels": { "herdr.space": format!("sp{l}"), "herdr.tab": format!("tb{l}"), "rundr.role": "lead", "rundr.project": format!("/work/{name}/.git") } }));
         }
     }
+    // Three of the five work items (customer-portal-frontend's first, rundr's, infra's) have their worktree open as a space, with a worker
+    // in it; the other two (herdr-core's, customer-portal-frontend's `fix/a`) are registered with no space open.
+    for n in [0, 1, 3] {
+        terminals.push(json!({ "address": format!("t2{n}"), "argv": ["claude"], "title": "Worker", "state": "live", "status": "idle" }));
+    }
     listing(s, serde_json::Value::Array(terminals));
     for (n, name) in names.iter().enumerate() {
         let t = format!("t{}", n + 1);
@@ -449,8 +459,38 @@ fn projects(s: &mut Rundr) {
         let item = work(&format!("w{}", n + 1), project, branch, &format!("t2{n}"));
         let state = [Comments, Ready, ChecksFailing, InReview, Draft][n];
         s.lead.tracked.insert(item.id.clone(), crate::lead::Tracked { review: Some(request(state, 100 + n as u64, "A title", (4, (n == 2) as u32, 0), (n == 0) as u32 * 12, Approval::Needed)), error: None, fetching: false });
+        if [0, 1, 3].contains(&n) {
+            let t = format!("t2{n}");
+            let top = item.worktree.to_string_lossy().into_owned();
+            s.model.add_space(&item.space, "", &top, Tab::new(&item.tab, "", &format!("pw2{n}"), &t));
+            repo(s, &t, &top, &format!("/work/{project}"), branch);
+        }
         s.lead.items.push(item);
     }
+    // The first space stays the one on screen (`add_space` makes the newest active).
+    s.model.active = Some("sp1".into());
+}
+
+/// `projects` with the sidebar folded to its rail.
+fn rail(s: &mut Rundr) {
+    projects(s);
+    s.ui.sidebar_width = crate::state::SIDEBAR_MIN;
+}
+
+/// Nine spaces outside any repository: the avatar's six colours in order and the first of them again, a name that
+/// is not Latin, an accented one, one whose upper case is two letters, and the home folder's `~`, which is given no
+/// colour of its own.
+fn avatars(s: &mut Rundr) {
+    base(s);
+    let names = ["notes", "api", "docs", "émile", "日本語", "~", "web", "ops", "ßeta"];
+    listing(s, serde_json::Value::Array((1..=names.len()).map(|n| json!({ "address": format!("t{n}"), "argv": ["/bin/zsh"], "title": names[n - 1], "state": "live", "status": "idle" })).collect()));
+    for (n, name) in names.iter().enumerate() {
+        let (space, folder) = (format!("sp{}", n + 1), if *name == "~" { "/home/wes".to_owned() } else { format!("/work/{name}") });
+        s.model.add_space(&space, name, &folder, Tab::new(&format!("tab{}", n + 1), "main", &format!("p{}", n + 1), &format!("t{}", n + 1)));
+    }
+    s.model.active = Some("sp1".into());
+    screen(s, "p1", "t1", TESTS);
+    focus(s, "p1");
 }
 
 /// Two repositories that are both called `api` (one has a lead that needs you; the other none), one with a

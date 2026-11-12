@@ -3,6 +3,7 @@
 //! shared by all terminals on a thread; the GPU atlas lives in `atlas.rs`.
 
 use crate::config::Config;
+use crate::smooth;
 use fontique::{Blob, Collection, CollectionOptions, FontStyle, FontWeight, FontWidth, SourceCache};
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -358,12 +359,18 @@ impl FontSet {
     }
 
     /// Rasterizes `glyph` at `ppem` device pixels per em. A color glyph is scaled down to
-    /// fit `fit` (width, height in pixels) when it is larger.
-    pub fn raster(&self, glyph: GlyphRef, ppem: f32, fit: (f32, f32)) -> Option<Bitmap> {
+    /// fit `fit` (width, height in pixels) when it is larger. `radius` (device pixels, 0 for none) is how far a
+    /// mask glyph's outline is thickened (`smooth`); color glyphs ignore it.
+    pub fn raster(&self, glyph: GlyphRef, ppem: f32, fit: (f32, f32), radius: f32) -> Option<Bitmap> {
         let faces = self.faces.borrow();
         let face = faces.get(glyph.face as usize)?;
         let font = face.font();
         let mut ctx = self.scale.borrow_mut();
+        if radius > 0.0 && !self.is_color(glyph.face) {
+            if let Some(bitmap) = thickened(&mut ctx, face, glyph.glyph, ppem, radius) {
+                return Some(bitmap);
+            }
+        }
         let draw = |ctx: &mut ScaleContext, ppem: f32| {
             let mut scaler = ctx.builder(font).size(ppem).hint(false).variations(face.variations.iter().copied()).build();
             let mut render = Render::new(&[Source::ColorOutline(0), Source::ColorBitmap(StrikeWith::BestFit), Source::Outline]);
@@ -403,6 +410,40 @@ impl FontSet {
         }
         Some(Bitmap { left: image.placement.left, top: image.placement.top, width, height, data, color })
     }
+}
+
+/// `glyph`'s outline in `face` at `ppem`, embolden and skew as `raster` has them, dilated by `radius` (`smooth`)
+/// and rasterized. `None` when the face has no outline for it (a bitmap font): the caller draws it plainly.
+fn thickened(ctx: &mut ScaleContext, face: &Face, glyph: u16, ppem: f32, radius: f32) -> Option<Bitmap> {
+    let mut scaler = ctx.builder(face.font()).size(ppem).hint(false).variations(face.variations.iter().copied()).build();
+    let mut outline = scaler.scale_outline(glyph)?;
+    if face.embolden {
+        // As `Render::embolden` grows it.
+        outline.embolden(ppem / 24.0, ppem / 24.0);
+    }
+    let mut path = smooth::path_of(swash::zeno::PathData::commands(&outline.path()));
+    if let Some(angle) = face.skew {
+        // A synthetic oblique leans before it thickens, as rune's does.
+        let lean = (angle as f64).to_radians().tan();
+        let slant = |p: smooth::Point| [p[1].mul_add(lean, p[0]), p[1]];
+        for c in &mut path {
+            *c = match *c {
+                smooth::Cmd::Move(a) => smooth::Cmd::Move(slant(a)),
+                smooth::Cmd::Line(a) => smooth::Cmd::Line(slant(a)),
+                smooth::Cmd::Quad(a, b) => smooth::Cmd::Quad(slant(a), slant(b)),
+                smooth::Cmd::Cubic(a, b, c) => smooth::Cmd::Cubic(slant(a), slant(b), slant(c)),
+                smooth::Cmd::Close => smooth::Cmd::Close,
+            };
+        }
+    }
+    if path.is_empty() {
+        return None;
+    }
+    let (data, at) = smooth::mask(&smooth::dilate(&path, radius as f64));
+    if at.width == 0 || at.height == 0 {
+        return None;
+    }
+    Some(Bitmap { left: at.left, top: at.top, width: at.width, height: at.height, data, color: false })
 }
 
 /// Text that asks for (or defaults to) emoji presentation: a variation selector 16, a

@@ -440,3 +440,47 @@ fn reduce_motion_lands_the_diff_at_the_picked_file_and_settles() {
     assert_eq!(a.after("animating frames"), b.after("animating frames"), "settled");
     assert!(a.tree["elements"].as_array().unwrap().iter().any(|e| e["text"].as_str().is_some_and(|t| t == "web/login.ts") && e["path"].as_str().is_some_and(|p| p.contains("item-diff"))));
 }
+
+/// Folding the sidebar to its rail with its toggle (at the top of the sidebar, as in herdr-app): the sidebar narrows on the kit's
+/// folding spring, the tab strip starts at its edge the whole way, and the window then draws nothing. Under Reduce Motion it lands at once.
+const TOGGLE: &str = r#"[{"t": 0.5, "type": "tap", "key": "sidebar-toggle"}]"#;
+const WINDOW_HEIGHT: f64 = 640.0;
+
+#[test]
+fn folding_the_sidebar_moves_the_tab_strip_with_its_edge_and_the_window_settles() {
+    for (what, env, rail) in [("plain", &[][..], 52.0), ("macOS traffic lights", &[("RUNDR_TRAFFIC_LIGHTS", "1")][..], 80.0)] {
+        let landed = at("projects", TOGGLE, 3.0, env);
+        assert_eq!(landed.rect("sidebar").unwrap(), [0.0, 0.0, rail, WINDOW_HEIGHT], "{what}: the rail, the window's whole height");
+        assert_eq!(landed.rect("titlebar").unwrap()[0], rail, "{what}: the tab strip starts at the rail's edge");
+        let mut partway = false;
+        for t in [0.54, 0.58, 0.62, 0.7] {
+            let run = at("projects", TOGGLE, t, env);
+            let (side, bar) = (run.rect("sidebar").unwrap(), run.rect("titlebar").unwrap());
+            assert!((bar[0] - (side[0] + side[2])).abs() < 1.0, "{what} at {t}s: the tab strip starts at the sidebar's edge: {side:?} {bar:?}");
+            assert_eq!((side[1], side[3]), (0.0, WINDOW_HEIGHT), "{what} at {t}s: the sidebar keeps the window's whole height");
+            partway |= side[2] > rail + 10.0 && side[2] < 258.0;
+        }
+        assert!(partway, "{what}: the sidebar is partway between open and the rail at some frame");
+        let (soon, later) = (at("projects", TOGGLE, 3.0, env), at("projects", TOGGLE, 4.0, env));
+        assert!(soon.after("animating frames") > 5, "{what}: {}", soon.stderr);
+        assert_eq!(soon.after("animating frames"), later.after("animating frames"), "{what}: still animating after 3 s");
+    }
+}
+
+#[test]
+fn the_toggle_opens_the_rail_again_wherever_it_is_and_reduce_motion_lands_both_at_once() {
+    const BACK: &str = r#"[{"t": 0.5, "type": "tap", "key": "sidebar-toggle"}, {"t": 2.0, "type": "tap", "key": "sidebar-toggle"}]"#;
+    for env in [&[][..], &[("RUNDR_TRAFFIC_LIGHTS", "1")][..]] {
+        let open = at("projects", BACK, 4.0, env);
+        assert_eq!(open.rect("sidebar").unwrap(), [0.0, 0.0, 268.0, WINDOW_HEIGHT], "{env:?}: open again, to the width it had");
+        // On a rail under the traffic lights the toggle is in the head row; elsewhere in the top strip.
+        let toggle = at("projects", TOGGLE, 3.0, env).rect("sidebar-toggle").unwrap();
+        assert_eq!(toggle[1] > 44.0, !env.is_empty(), "{env:?}: the toggle's place on the rail: {toggle:?}");
+    }
+    let reduced = &[("RUNDR_REDUCE_MOTION", "1")];
+    let landed = at("projects", TOGGLE, 3.0, reduced).rect("sidebar").unwrap()[2];
+    for t in [0.54, 0.6, 0.7] {
+        let width = at("projects", TOGGLE, t, reduced).rect("sidebar").unwrap()[2];
+        assert!(width == landed || width > 258.0, "at {t}s the sidebar is {width} wide: between its widths: it travelled");
+    }
+}

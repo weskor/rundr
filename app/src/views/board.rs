@@ -79,7 +79,7 @@ pub fn board(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>) {
         .child(el().grow(1.0))
         .child(refresh)
         .child(close);
-    let width = (size[0] * 0.94).max(760.0).min(size[0] - 16.0).max(520.0);
+    let width = super::centred(size[0], (size[0] * 0.94).max(760.0).min(size[0] - 16.0).max(520.0));
     let height = (size[1] * 0.88).max(400.0);
     let st = theme::status(k.dark);
     let agents: Vec<Agent> = s.agent_rows();
@@ -110,7 +110,7 @@ pub fn board(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>) {
         card = card.child(detail(&cx2, item));
     }
     // From the top, so the detail opening below grows the card downward and nothing above it moves.
-    layer.extend(super::modal(k, "board", Some(size[1] * 0.06), super::elevate(k, card, &k.elevation.overlay)));
+    layer.extend(super::modal(k, "board", Some((size[1] * 0.06).round()), super::elevate(k, card, &k.elevation.overlay)));
 }
 
 // ---- one project's lane ----------------------------------------------------------------
@@ -320,7 +320,8 @@ fn token(cx: &Cx2, item: &WorkItem, station: Station, rect: [f32; 4]) -> El {
         .child(row().size(14.0, 14.0).center().child(worker))
         .child(text(item.branch.clone()).font(k.ty.small).color(c.text_base).truncate().grow(1.0).min_w(0.0));
     if let Some(g) = glyph {
-        t = t.child(g);
+        // An even box: a 13 pt icon centred in an even row would start on half a point and draw soft at scale 1.
+        t = t.child(row().size(13.0, 14.0).child(g));
     }
     if failed {
         t = t.child(row().key("fetch-error").size(14.0, 14.0).radius(4.0).center().fill(c.danger.bg).child(text("!").font(k.ty.small_medium).color(c.danger.fg)));

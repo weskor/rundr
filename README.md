@@ -20,6 +20,15 @@ is missing or too old. Settings, keys and window state live in `$RUNDR_HOME` (de
 `keys.json` (herdr's `keys.json` format, merged over the defaults), `ui.json`, `view.json`,
 `agents.json`, `reviews.json` (the last review of each work item) and `lead/` (see [The lead](#the-lead)).
 
+**Terminal text.** `font` (a family, or a comma-separated list; empty: the system's monospace, Menlo on a Mac) and `font_size` (points,
+13 by default) choose the face. `terminal_smoothing` (`"auto"`, `"on"`, `"off"`; also a row in the Settings window) is macOS font smoothing's
+stem thickening, which rune applies to its own text and herdr-app gets from CoreGraphics: each glyph's outline grows by a radius that rises with the
+ink's brightness and the size, so light text on a dark ground is as firm as the chrome beside it (a 13 pt stem at scale 1 gains about 0.3 px for graphite's
+text and 0.14 px for paper's). `auto` does what rune does to its own text on the platform (thicken, on macOS, Windows and Linux alike), `on` and `off`
+force it, `off` being the plain outlines rundr drew before. Emoji and box-drawing characters are never thickened. To see herdr-app's text
+beside rundr's, give both the same face and size: herdr-app's `settings.json` (`~/.config/herdr-app/`) has `"font": "JetBrains Mono", "font_size": 14` by default and
+ships the font; for rundr, install JetBrains Mono and put the same two lines in rundr's `settings.json`.
+
 ## Layout
 
 - `crates/rundr-core`: the protocol and the shared model, no UI (`hc` connection, layout tree,
@@ -267,6 +276,55 @@ order): `space.select` by number (Alt+1…9), `space.next` / `space.prev` and th
 included, and `agent.next` / `agent.prev` walk the agents in it (a lead, then each row's agents, the space's own
 first). A blocked agent is never hidden: folded, in the flat list and in the rail, its project (or the lead) shows it.
 
+### The window around it
+
+As in herdr-app, the sidebar runs the window's whole height down the left, and the titlebar (the space's tabs, new tab,
+palette, machines, settings) is a strip over the panes, right of it:
+
+```
+┌───────────────┬────────────────────────────────────────────┐
+│ ●●●        ▣  │ ▸ tab  tab  +                      ⌕ ▭ ⚙   │  one band, 44 points tall
+│ Spaces  ⊞ ⟳ + ├────────────────────────────────────────────┤
+│ ▾ rundr  …    │ panes                                      │
+└───────────────┴────────────────────────────────────────────┘
+```
+
+The sidebar's top strip carries the macOS traffic lights (left, over bare strip) and the toggle that folds the sidebar
+to its rail and opens it again (right, as in herdr-app). Both the strip and the tab strip's empty stretch move the
+window and a double press zooms it (macOS follows System Settings); a button in either keeps its press, and nothing
+that is pressed or read sits under the traffic lights. On macOS the rail is as wide as the lights need (80 points, in
+herdr-app 76); there they fill its strip, so the toggle is in the head row below, beside New space. In full screen the
+lights are gone, and the rail is 52 points again. On Windows the caption buttons are at the right end of the tab strip
+(rune keeps clear of them); on Linux the native frame stays. The sidebar's right edge (the full height) drags to resize,
+and folding, resizing and the panes beside it move on the kit's folding spring as before. rundr has no hidden sidebar:
+it is open or the rail (herdr-app's Cmd+B hides it; here `sidebar.toggle` folds it to the rail).
+
+### Space avatars
+
+Every space row has herdr-app's avatar: an 18-point rounded square in the space's colour with the first letter of its
+name (upper-cased; `?` for no name; the name is the space's own, else its folder's, as in herdr-app). Rules, from
+herdr-app's `defaults/mods/spaces/main.js` (the picker draws the same):
+
+- A colour is **kept per space id**, never derived from it: one of six hues (herdr-app's names `ansi6 ansi3 ansi4 ansi5
+  ansi2 ansi1`, teal, orange, blue, purple, green, pink) or a picked `#rrggbb`. A space seen without one gets the hue the
+  fewest spaces use, once (the first in that order on a tie), spaces taken in the order of the layout; the entry of a
+  space that no longer exists is dropped. Closing, adding or renaming a space moves no other colour. A space named `~` (the
+  home folder) gets none and shows the first hue.
+- herdr-app keeps its colours in its own folder (`shared.json`, key `space.colors`; `$HERDR_APP_HOME`, else
+  `~/.config/herdr-app`). rundr keeps its own in `$RUNDR_HOME/space-colors.json` (same shape) and takes herdr-app's colour for every
+  space it names, reading its file (never writing it) when it changes; so on one machine the same space is the same
+  colour in both. A space herdr-app has not coloured yet is coloured by rundr with the same rule over what rundr
+  has, and follows herdr-app's colour once it has one: until then the two may differ, as two herdr-app installs would.
+- rundr's letter is dark ink (the kit's black), not herdr-app's white: white on the hues is 2.8 to 3.4:1; the dark letter is
+  6.2 to 7.5:1 (the table is in `docs/design-system.md`).
+
+The avatar is on **every row that stands for a space**: the main checkout, a worktree, a work item's row whose worktree is
+open as a space, a space in Other or on a machine, a lead's row in the flat list. It is not on a project header (a project is not a
+space: an avatar there would take the lead's space's letter and colour, and a project with no lead would have none) and not on sub-agent
+rows. A row with no space at all (a registered work item whose worktree is not open as a space) shows the same square empty: an outline in
+`border_muted`, no fill, no letter. The rail keeps herdr-app's
+numbers: they are the Alt+1…9 places, and a square with a number and a mark does not fit a 52-point cell in line.
+
 ## Testing
 
 Never run against your own core. Use an isolated core session and a scratch home:
@@ -287,6 +345,14 @@ target/debug/rundr --script events.json --snap out.png --tree out.json --size 12
 Scripts can tap by element key (`divider-<container>-0`, `header-<pane>`, `sidebar-resize`),
 drag, answer menus (`menu-pick`) and type.
 
+`RUNDR_TRAFFIC_LIGHTS=1` lays a run out as macOS's window does (room for the traffic lights; the rail 80 points wide) on a machine that has none, and
+`--chrome` then paints them where macOS puts them and lists any element within 4 points of them:
+`RUNDR_TRAFFIC_LIGHTS=1 target/debug/rundr --scene projects --chrome --snap out.png --size 1280x800 --scale 2 --at 2`.
+It changes nothing in a window that really has the lights.
+
+`RUNDR_TERM_SMOOTHING=auto|on|off` sets the terminals' text smoothing in a scene (a scene ignores `settings.json`; see above):
+`RUNDR_TERM_SMOOTHING=off target/debug/rundr --scene pane --snap plain.png --size 1280x800 --scale 1 --at 2`.
+
 ### Scenes and golden snapshots
 
 `--scene NAME` starts the window from a synthetic state instead of a core (`--list-scenes` names
@@ -295,7 +361,8 @@ them): `empty`, `pane`, `split`, `palette`, `toast`, `toasts`, `needs-you`, `con
 `board` (the same under the review board, one lead's agent ended; Ctrl+1 … Ctrl+6 change the work as the forge would, for
 scripted renders: a draft goes into review, comments are answered, comments arrive, a ready request is merged, the lead
 starts an item, a request is closed), `review-item` (a work item's change: patch texts with several files, a rename, a binary file, a deleted file, threads on lines, on none and an outdated one; `-split`, `-note` with lines selected and a note written, `-norequest`, `-error` for a failed fetch, `-empty`, `-missing`, `-files` with 200 changed files and `-huge` with a 30,000-line diff; Ctrl+1 / Ctrl+2 make the request ready or give it comments again), `memory`, `project-settings` (none of them runs `git`, `gh` or `glab`, meets the core or writes a file), `board-one` (one project) and `board-many` (four projects, thirty items with long
-branch names), and `trees` (the sidebar with two repositories of one name).
+branch names), `projects` (four projects with long names and branches; `rail` is the same with the sidebar folded to its rail), `avatars` (nine
+spaces: the six hues, the first again, a Japanese name, an accented one, `ß`, and the home folder's `~`) and `trees` (the sidebar with two repositories of one name).
 They live in `app/src/scenes.rs` and depend on no core, hostname or shell prompt, so scripts can
 run on top of them:
 

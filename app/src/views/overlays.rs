@@ -278,8 +278,8 @@ fn peek(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, address: &str) -> [El; 2] {
     let size = cx.layout_size("window").unwrap_or([1000.0, 700.0]);
     let card = col()
         .key("peek")
-        .w((size[0] * 0.8).max(480.0))
-        .h((size[1] * 0.8).max(320.0))
+        .w(super::centred(size[0], (size[0] * 0.8).max(480.0)))
+        .h(super::centred(size[1], (size[1] * 0.8).max(320.0)))
         .radius(k.radius.lg)
         .clip_rounded(k.radius.lg)
         .fill(c.layer_01)

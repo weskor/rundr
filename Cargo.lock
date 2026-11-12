@@ -2823,6 +2823,7 @@ dependencies = [
  "png 0.17.16",
  "portable-pty",
  "rune",
+ "rune-theme-opencode",
  "swash",
  "tracing",
  "unicode-width",

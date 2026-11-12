@@ -16,7 +16,8 @@
 //!   for keys, pointer, wheel and secondary press. What happens goes to the app through
 //!   [`Hooks`], closures that get `&mut S` (the app's state).
 //! - [`TermCompositor`]: the `Compositor` that draws every terminal's slot.
-//! - [`Config`] / [`Theme`]: fonts, colors, padding, opacity, option-as-alt, clipboard, blink.
+//! - [`Config`] / [`Theme`]: fonts, colors, padding, opacity, option-as-alt, clipboard, blink, stem thickening
+//!   ([`Smoothing`]).
 //!
 //! # Installing
 //!
@@ -104,7 +105,11 @@
 //! libghostty didn't change reuse their quads from the last frame.
 //!
 //! Fonts come from the system (fontique) and are rasterized with swash, unhinted, at
-//! `font_size * scale` pixels: the configured families, then `Config::extra_fonts`, then the
+//! `font_size * scale` pixels, their stems thickened the way macOS font smoothing does and rune does to its own text (`smooth`: each
+//! outline is dilated by a radius that grows with the ink's brightness and the size, `min(ppem (0.0058 + 0.01 q), 0.3) * 0.93` with
+//! `q` the ink's linear luminance in quarters, so light text on a dark ground is firmer than dark on light; `Config::smoothing`
+//! switches it, `Auto` doing what rune does here). A glyph has one mask per distinct radius (at most five at a size, usually two or three), emoji,
+//! box drawing and the other sprites are never thickened, and cell metrics and glyph positions don't depend on it. The families: the configured families, then `Config::extra_fonts`, then the
 //! platform's monospace fonts, then symbol, CJK and color emoji fallbacks. Bold and italic use
 //! the family's own faces, variable axes or synthesis. An emoji sequence the font makes one glyph
 //! of with OpenType substitution (flags, families, skin tones in Noto Color Emoji) draws as that glyph.
@@ -151,12 +156,13 @@ mod font;
 mod input;
 pub mod links;
 mod render;
+mod smooth;
 pub mod sprites;
 mod terminal;
 pub mod vt;
 pub mod win32_keys;
 
-pub use config::{Config, Rgb, Theme};
+pub use config::{Config, Rgb, Smoothing, Theme};
 pub use element::{Hooks, terminal_view};
 pub use render::TermCompositor;
 pub use vt::Select;

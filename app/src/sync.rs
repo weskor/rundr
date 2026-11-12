@@ -48,6 +48,18 @@ impl Rundr {
         }
     }
 
+    /// Gives every space the model lists an avatar colour, as herdr-app does, once the layout has arrived (before it
+    /// the list is empty, and an empty list would forget what was kept).
+    fn sync_space_colors(&mut self) -> bool {
+        if !self.documents.get("").is_some_and(|slot| slot.available) {
+            return false;
+        }
+        let home = self.home();
+        let names: Vec<(String, String)> = self.model.spaces.iter().map(|sp| (sp.id.clone(), self.model.space_name(sp, &home))).collect();
+        let spaces: Vec<(&str, &str)> = names.iter().map(|(id, name)| (id.as_str(), name.as_str())).collect();
+        self.space_colors.sync(&spaces)
+    }
+
     /// Reads settings.json again when it changed on disk: by hand, or the Settings window.
     pub fn reload_settings(&mut self) {
         let path = settings::file("settings.json");
@@ -118,6 +130,7 @@ impl Rundr {
         // Merging: what the files that decide it say, and a toast when one asks for it without rundr's own dialogs.
         self.check_permissions();
         changed |= before != (self.settings.clone(), self.keys_problems.len(), self.lead.permissions.clone());
+        changed |= self.sync_space_colors();
         self.project_dialog_blurred();
         // The memory view shows what is on disk: again when it changed.
         changed |= self.memory_changed();

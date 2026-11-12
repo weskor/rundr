@@ -4,6 +4,7 @@
 
 use crate::config::{Config, Rgb};
 use crate::font::{FontSet, GlyphRef, prefers_color};
+use crate::smooth;
 use crate::sprites;
 use crate::vt::Cell;
 use bytemuck::{Pod, Zeroable};
@@ -50,8 +51,9 @@ pub struct AtlasGlyph {
 
 /// Where glyph bitmaps are kept. `None`: nothing to draw (blank glyph, or no room left).
 pub trait Atlas {
-    /// A font glyph at `ppem`; a color glyph is scaled down to fit `fit` pixels.
-    fn glyph(&mut self, set: &FontSet, glyph: GlyphRef, ppem: f32, fit: (u32, u32)) -> Option<AtlasGlyph>;
+    /// A font glyph at `ppem`; a color glyph is scaled down to fit `fit` pixels. A mask glyph's outline is thickened
+    /// by `radius` device pixels (0: not at all; a color glyph never is).
+    fn glyph(&mut self, set: &FontSet, glyph: GlyphRef, ppem: f32, fit: (u32, u32), radius: f32) -> Option<AtlasGlyph>;
     /// A sprite's coverage mask, `w` x `h` pixels (`top` = `h`: it fills the cell).
     fn sprite(&mut self, c: char, w: u32, h: u32) -> Option<AtlasGlyph>;
     /// Changes when the atlas was emptied: placed glyphs are stale.
@@ -70,6 +72,8 @@ pub struct Geometry {
     pub underline: (i32, u32),
     /// Top of a strikethrough and its thickness.
     pub strike: (i32, u32),
+    /// Whether mask glyphs are thickened (`Config::smoothing`).
+    pub thicken: bool,
 }
 
 impl Geometry {
@@ -92,6 +96,7 @@ impl Geometry {
             ppem,
             underline: (underline as i32, thick as u32),
             strike: (strike as i32, thick as u32),
+            thicken: config.smoothing.thickens(),
         }
     }
 }
@@ -153,7 +158,8 @@ impl Painter<'_> {
             } else if let Some(glyph) = self.set.lookup(&c.text, c.bold, c.italic) {
                 let color_glyph = self.set.is_color(glyph.face);
                 let fit = (span as u32, g.cell_h);
-                if let Some(ag) = self.atlas.glyph(self.set, glyph, g.ppem, fit) {
+                let radius = self.radius(color, color_glyph);
+                if let Some(ag) = self.atlas.glyph(self.set, glyph, g.ppem, fit, radius) {
                     let mut left = ag.left as f32;
                     if ag.color || (c.wide && !color_glyph) {
                         // A color bitmap sits centered in its cells, and so does a wide glyph a
@@ -178,7 +184,7 @@ impl Painter<'_> {
                     for mark in c.text.chars().skip(1).filter(|m| m.width() == Some(0) && !matches!(*m as u32, 0x200D | 0xFE0E | 0xFE0F)) {
                         let mut buf = [0u8; 4];
                         let Some(glyph) = self.set.lookup(mark.encode_utf8(&mut buf), c.bold, c.italic) else { continue };
-                        if let Some(ag) = self.atlas.glyph(self.set, glyph, g.ppem, fit) {
+                        if let Some(ag) = self.atlas.glyph(self.set, glyph, g.ppem, fit, self.radius(color, false)) {
                             out.push(Inst {
                                 rect: [px + ag.left as f32, py + g.baseline as f32 - ag.top as f32, ag.w as f32, ag.h as f32],
                                 uv: [ag.x as f32, ag.y as f32, 0.0, 0.0],
@@ -198,6 +204,11 @@ impl Painter<'_> {
             let (top, thick) = g.strike;
             out.push(Inst::solid(px, py + top as f32, px + span, py + (top + thick as i32) as f32, color, a));
         }
+    }
+
+    /// How far a glyph drawn in `color` is thickened: by its ink's brightness, never a color glyph's.
+    fn radius(&self, color: Rgb, color_glyph: bool) -> f32 {
+        if self.geo.thicken && !color_glyph { smooth::radius(self.geo.ppem, smooth::bucket(color)) } else { 0.0 }
     }
 
     fn sprite(&mut self, text: &str, (px, py): (f32, f32), color: Rgb, a: u8, out: &mut Vec<Inst>) {

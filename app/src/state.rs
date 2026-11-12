@@ -109,8 +109,15 @@ impl Default for Ui {
 /// The sidebar is a rail below this width (herdr-app: a rail is anything narrower than 160).
 pub const RAIL_BELOW: f32 = 160.0;
 pub const RAIL_WIDTH: f32 = 52.0;
+/// Clear room between the traffic lights and a rail's edge.
+const LIGHTS_GAP: f32 = 4.0;
 pub const SIDEBAR_MIN: f32 = 44.0;
 pub const SIDEBAR_MAX: f32 = 520.0;
+
+/// The collapsed sidebar's width when the window's controls take `lights` points at the leading edge.
+pub fn rail_width(lights: f32) -> f32 {
+    if lights > 0.0 { RAIL_WIDTH.max(lights + LIGHTS_GAP) } else { RAIL_WIDTH }
+}
 
 pub struct Rundr {
     pub host: Host,
@@ -151,6 +158,11 @@ pub struct Rundr {
     /// times zoom) as the last frame drew at, which they are rasterised for.
     pub icons: Icons,
     pub pixel_scale: Cell<f32>,
+    /// Layout points the window's own controls take at the leading edge (the macOS traffic lights, 0 where
+    /// there are none or in full screen), as the last view found them: the rail is as wide as they are.
+    pub lights: Cell<f32>,
+    /// Each space's avatar colour (`space_colors`).
+    pub space_colors: crate::space_colors::SpaceColors,
     /// Per pane, how its frame last flew (`views::main_area::Flight`).
     pub flights: RefCell<HashMap<String, crate::views::main_area::Flight>>,
     /// Flights whose start has been drawn: the next poll lets them go to their spring.
@@ -214,6 +226,8 @@ impl Rundr {
         Rundr {
             icons: Icons::new(move || wake.update(|_, _| {})),
             pixel_scale: Cell::new(1.0),
+            lights: Cell::new(0.0),
+            space_colors: crate::space_colors::SpaceColors::load(),
             flights: RefCell::new(HashMap::new()),
             releases: Vec::new(),
             host,
@@ -282,9 +296,10 @@ impl Rundr {
         rundr_core::core_bin::home().to_string_lossy().into_owned()
     }
 
-    /// The sidebar's drawn width: the rail's when narrow.
+    /// The sidebar's drawn width: the rail's when narrow. The rail holds the macOS traffic lights over its
+    /// top (herdr-app: 76 there, 44 elsewhere), so it is never narrower than they are.
     pub fn sidebar_width(&self) -> f32 {
-        if self.rail() { RAIL_WIDTH } else { self.ui.sidebar_width }
+        if self.rail() { rail_width(self.lights.get()) } else { self.ui.sidebar_width }
     }
 
     pub fn rail(&self) -> bool {

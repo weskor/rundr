@@ -1,8 +1,9 @@
-//! herdr's program icons (the SVGs of `herdr-app/defaults/icons`), embedded, and what draws
-//! them: a one-colour glyph takes the colour it sits in (`tint`), a brand mark keeps its own.
-//! Rasterised through rune's `ImageCache`, once per icon, colour and size.
+//! The icons rundr carries: herdr's program icons (the SVGs of `herdr-app/defaults/icons`), embedded, and
+//! what draws them: a one-colour glyph takes the colour it sits in (`tint`), a brand mark keeps its own,
+//! rasterised through rune's `ImageCache`, once per icon, colour and size; and rundr's own drawings of the
+//! interface icons rune's kit and opencode theme draw soft at scale 1 (`OWN`, installed with [`install`]).
 
-use rune::{Image, ImageCache};
+use rune::{Icon, Image, ImageCache};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -76,6 +77,125 @@ impl Icons {
     }
 }
 
+// ---- interface icons drawn on the pixel grid -----------------------------------------------------------------------
+//
+// rune draws an icon's strokes where its drawing puts them, so a one-unit stroke centred on a whole unit (`M8 3V13`)
+// covers half of two pixels at scale 1 and reads as a soft grey line (at scale 2 the same stroke is two whole pixels and
+// is crisp). These are the icons rundr shows whose drawing does that, redrawn with every stroke on half units (a
+// one-pixel line on one pixel row at scale 1, two whole pixels at scale 2), diagonals through pixel centres and circles
+// with whole-unit extremes. Same shapes and stroke widths as the originals, so the weight at scale 2 is theirs; where
+// the original is drawn on a grid its element does not use (a 20 unit icon at 16 pt, a 16 unit one at 13 pt) the
+// drawing is made on the grid it is shown at, with the stroke width it has there. `swap` hands them to rune
+// (`rune::text::set_icon_swap`), which draws them wherever the original was asked for, the kit's own glyphs included.
+//
+// Which icons is decided by measuring every icon rundr draws (`tests`): the share of ink in pixels at the stroke's
+// full coverage ("ridge share") at scale 1. Those under 0.40 are here; the others (`monitor`, `edit`, `close`,
+// `xmark-small`, `review`, the file and folder glyphs, ...) are 0.46 to 0.98 and stay rune's. The hand-over to
+// rune: a rune release that draws these on half units makes the `rune_still_draws_them_soft` test fail, which is
+// the cue to delete this section.
+
+/// The sidebar toggle (`kit-sidebar`): a window with its leading pane drawn in.
+pub static SIDEBAR: Icon = Icon {
+    name: "rundr-sidebar",
+    view: 16.0,
+    body: r#"<rect x="2.5" y="3.5" width="12" height="10" rx="2" stroke="currentColor" stroke-width="1" fill="none"/><path d="M6.5 4V13" stroke="currentColor" stroke-width="1"/>"#,
+};
+pub static PLUS: Icon = Icon { name: "rundr-plus", view: 16.0, body: r#"<path d="M8.5 3V14M3 8.5H14" stroke="currentColor"/>"# };
+pub static MINUS: Icon = Icon { name: "rundr-minus", view: 16.0, body: r#"<path d="M3 8.5H14" stroke="currentColor"/>"# };
+pub static MAGNIFYING_GLASS: Icon = Icon {
+    name: "rundr-magnifying-glass",
+    view: 16.0,
+    body: r#"<path d="M14 14L11 11M7.5 12.5C10.26 12.5 12.5 10.26 12.5 7.5C12.5 4.74 10.26 2.5 7.5 2.5C4.74 2.5 2.5 4.74 2.5 7.5C2.5 10.26 4.74 12.5 7.5 12.5Z" stroke="currentColor"/>"#,
+};
+pub static SETTINGS_GEAR: Icon = Icon {
+    name: "rundr-settings-gear",
+    view: 16.0,
+    body: r#"<path d="M8.5 1.5L14.5 5V12L8.5 15.5L2.5 12V5L8.5 1.5Z" stroke="currentColor"/><circle cx="8.5" cy="8.5" r="2" stroke="currentColor"/>"#,
+};
+pub static WORKSPACE: Icon = Icon {
+    name: "rundr-workspace",
+    view: 16.0,
+    body: r#"<path d="M2.5 2.5H13.5V13.5H2.5Z" stroke="currentColor" stroke-linejoin="miter"/><path d="M5 5H11V11H5Z" fill="currentColor"/>"#,
+};
+pub static OUTLINE_ROTATE_CLOCKWISE: Icon = Icon {
+    name: "rundr-outline-rotate-clockwise",
+    view: 16.0,
+    body: r#"<path d="M14.5 8A6 6 0 1 1 12.4 3.4L14.5 5.5M11 5.5H14.5V2" stroke="currentColor" stroke-linecap="square" stroke-linejoin="round"/>"#,
+};
+pub static EXPAND: Icon = Icon {
+    name: "rundr-expand",
+    view: 16.0,
+    body: r#"<path d="M8.5 1.5V6M11.5 4.5L8.5 1.5L5.5 4.5M8.5 10V14.5M11.5 11.5L8.5 14.5L5.5 11.5M4 8.5H13" stroke="currentColor"/>"#,
+};
+pub static COLLAPSE: Icon = Icon {
+    name: "rundr-collapse",
+    view: 16.0,
+    body: r#"<path d="M8.5 1V6.5M11.5 3.5L8.5 6.5L5.5 3.5M8.5 15V9.5M11.5 12.5L8.5 9.5L5.5 12.5M4 8.5H6M7 8.5H9M10 8.5H12" stroke="currentColor"/>"#,
+};
+/// Drawn on 16 units, as it is shown (rune's is a 20 unit drawing at 16 pt).
+pub static ARROW_UP: Icon = Icon {
+    name: "rundr-arrow-up",
+    view: 16.0,
+    body: r#"<path d="M8.5 14V2.5M3.5 7.5L8.5 2.5L13.5 7.5" stroke="currentColor"/>"#,
+};
+pub static CHEVRON_DOWN: Icon = Icon { name: "rundr-chevron-down", view: 16.0, body: r#"<path d="M5.5 6.5L8.5 9.5L11.5 6.5" stroke="currentColor"/>"# };
+/// The tree's chevron (`kit-chevron-down`, turned a quarter for a closed row).
+pub static TREE_CHEVRON: Icon = Icon {
+    name: "rundr-tree-chevron",
+    view: 16.0,
+    body: r#"<path d="M5.5 6.5L8.5 9.5L11.5 6.5" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>"#,
+};
+/// Drawn on 13 units, as the board's lanes show it (rune's is a 16 unit drawing at 13 pt: its stroke is 0.8125 there).
+pub static COMMENT: Icon = Icon {
+    name: "rundr-comment",
+    view: 13.0,
+    body: r#"<path d="M11.5 2.5H2.5V11.5H4L5 9.5H11.5V2.5Z" stroke="currentColor" stroke-width="0.8125" stroke-miterlimit="10" stroke-linecap="square"/>"#,
+};
+pub static CIRCLE_EXCLAMATION: Icon = Icon {
+    name: "rundr-circle-exclamation",
+    view: 16.0,
+    body: r#"<path d="M8 1C11.87 1 15 4.13 15 8C15 11.87 11.87 15 8 15C4.13 15 1 11.87 1 8C1 4.13 4.13 1 8 1ZM8 2C4.69 2 2 4.69 2 8C2 11.31 4.69 14 8 14C11.31 14 14 11.31 14 8C14 4.69 11.31 2 8 2Z" fill="currentColor" fill-rule="evenodd"/><path d="M7 4H9V9H7Z" fill="currentColor"/><path d="M7 10H9V12H7Z" fill="currentColor"/>"#,
+};
+/// The review diff's add-a-comment button, drawn on 12 units as it is shown (a 16 unit drawing at 12 pt has a 1.125 stroke).
+pub static DIFF_PLUS: Icon = Icon {
+    name: "rundr-diff-plus",
+    view: 12.0,
+    body: r#"<path d="M6.5 3.5V9.5M3.5 6.5H9.5" stroke="currentColor" stroke-width="1.125" stroke-linecap="round"/>"#,
+};
+pub static DIFF_EXPAND_ALL: Icon = Icon {
+    name: "rundr-diff-expand-all",
+    view: 16.0,
+    body: r#"<path d="M5.5 5.5L8.5 2.5L11.5 5.5M5.5 10.5L8.5 13.5L11.5 10.5" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" fill="none"/>"#,
+};
+
+/// What draws in place of the icon rune names `name`: rundr's drawing of it, or `None` to keep rune's.
+pub fn own(name: &str) -> Option<&'static Icon> {
+    Some(match name {
+        "kit-sidebar" => &SIDEBAR,
+        "plus" => &PLUS,
+        "minus" => &MINUS,
+        "magnifying-glass" => &MAGNIFYING_GLASS,
+        "settings-gear" => &SETTINGS_GEAR,
+        "workspace" => &WORKSPACE,
+        "outline-rotate-clockwise" => &OUTLINE_ROTATE_CLOCKWISE,
+        "expand" => &EXPAND,
+        "collapse" => &COLLAPSE,
+        "arrow-up" => &ARROW_UP,
+        "chevron-down" => &CHEVRON_DOWN,
+        "kit-chevron-down" => &TREE_CHEVRON,
+        "comment" => &COMMENT,
+        "circle-exclamation" => &CIRCLE_EXCLAMATION,
+        "kit-diff-plus" => &DIFF_PLUS,
+        "kit-diff-expand-all" => &DIFF_EXPAND_ALL,
+        _ => return None,
+    })
+}
+
+/// Every icon rune draws as one of rundr's from now on, in every window (`own`).
+pub fn install() {
+    rune::text::set_icon_swap(Some(|icon| own(icon.name)));
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -102,5 +222,139 @@ mod tests {
     fn colours_print_as_hex() {
         assert_eq!(hex(rune::Color::WHITE), "#ffffff");
         assert_eq!(hex(rune::Color::BLACK.alpha(0.5)), "#000000");
+    }
+
+    // ---- the icons drawn on the pixel grid ---------------------------------------------------------------------------
+
+    use rune_theme_opencode::icons as ic;
+
+    /// Where rune's drawing of an icon and rundr's differ in `OWN`'s table: (rune's, rundr's, points it is drawn at,
+    /// its stroke width in pixels at scale 1 where that is under one).
+    fn replaced() -> Vec<(&'static Icon, &'static Icon, u32, f32)> {
+        vec![
+            (&rune_kit::shell::SIDEBAR, &SIDEBAR, 16, 1.0),
+            (&ic::PLUS, &PLUS, 16, 1.0),
+            (&ic::MINUS, &MINUS, 16, 1.0),
+            (&ic::MAGNIFYING_GLASS, &MAGNIFYING_GLASS, 16, 1.0),
+            (&ic::SETTINGS_GEAR, &SETTINGS_GEAR, 16, 1.0),
+            (&ic::WORKSPACE, &WORKSPACE, 16, 1.0),
+            (&ic::OUTLINE_ROTATE_CLOCKWISE, &OUTLINE_ROTATE_CLOCKWISE, 16, 1.0),
+            (&ic::EXPAND, &EXPAND, 16, 1.0),
+            (&ic::COLLAPSE, &COLLAPSE, 16, 1.0),
+            (&ic::ARROW_UP, &ARROW_UP, 16, 1.0),
+            (&ic::CHEVRON_DOWN, &CHEVRON_DOWN, 16, 1.0),
+            (&rune_kit::glyphs::CHEVRON_DOWN, &TREE_CHEVRON, 16, 1.0),
+            (&ic::COMMENT, &COMMENT, 13, 0.8125),
+            (&ic::CIRCLE_EXCLAMATION, &CIRCLE_EXCLAMATION, 16, 1.0),
+            (&DIFF_PLUS_RUNE, &DIFF_PLUS, 12, 1.0),
+            (&DIFF_EXPAND_ALL_RUNE, &DIFF_EXPAND_ALL, 16, 1.0),
+        ]
+    }
+
+    /// rune's drawings of two of the kit's private icons (`rune-kit/src/diff/view.rs`), copied to measure.
+    static DIFF_PLUS_RUNE: Icon = Icon {
+        name: "kit-diff-plus",
+        view: 16.0,
+        body: r#"<path d="M8 4V12M4 8H12" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>"#,
+    };
+    static DIFF_EXPAND_ALL_RUNE: Icon = Icon {
+        name: "kit-diff-expand-all",
+        view: 16.0,
+        body: r#"<path d="M5 5.5L8 2.5L11 5.5M5 10.5L8 13.5L11 10.5" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" fill="none"/>"#,
+    };
+
+    /// The ridge share of `icon` at `px` pixels: the share of its ink (coverage summed) in pixels that hold at least
+    /// 85% of a stroke `weight` pixels wide. A stroke on pixel rows or centred on a pixel diagonal puts its ink there;
+    /// one straddling two rows puts half in each, and none counts. Curves and 45 degree lines are antialiased by
+    /// nature, so the best they reach is about a half; a grid of straight lines reaches 1.
+    fn ridge(icon: &Icon, px: u32, weight: f32) -> f32 {
+        let cov = rune::text::icon_coverage(icon, px);
+        let (mut ink, mut ridge) = (0.0, 0.0);
+        for c in cov.into_iter().map(|c| c as f32 / 255.0).filter(|c| *c > 0.1) {
+            ink += c;
+            if c >= 0.85 * weight.min(1.0) {
+                ridge += c;
+            }
+        }
+        ridge / ink
+    }
+
+    fn ink(icon: &Icon, px: u32) -> f32 {
+        rune::text::icon_coverage(icon, px).into_iter().map(|c| c as f32 / 255.0).sum()
+    }
+
+    /// The share of ridge below which an icon is soft at scale 1: rune's icons rundr draws run from 0.00 to 0.37 (the
+    /// ones replaced) and 0.46 to 0.98 (the ones kept).
+    const SOFT: f32 = 0.40;
+
+    #[test]
+    fn rundrs_icons_have_their_strokes_on_device_pixels_at_scale_1() {
+        for (rune, own, pt, weight) in replaced() {
+            let r = ridge(own, pt, weight);
+            println!("ridge {:28} {pt:>2} pt  rune {:.2}  rundr {r:.2}  | ink at scale 2: rune {:.1} rundr {:.1}", own.name, ridge(rune, pt, weight), ink(rune, pt * 2), ink(own, pt * 2));
+            assert!(r >= SOFT, "{}: ridge {r:.2} at scale 1 (needs {SOFT})", own.name);
+            assert!(r >= ridge(rune, pt, weight) + 0.1, "{}: no sharper than rune's {}", own.name, rune.name);
+        }
+    }
+
+    #[test]
+    fn at_scale_2_they_weigh_what_rune_draws() {
+        for (rune, own, pt, weight) in replaced() {
+            let (a, b) = (ink(rune, pt * 2), ink(own, pt * 2));
+            assert!((0.88..=1.10).contains(&(b / a)), "{}: {b:.0} of ink against rune's {a:.0}", own.name);
+            // And as crisp as rune's, or more: whole-unit strokes are two whole pixels. (The 13 point comment keeps the
+            // 0.8125 stroke it has there, which no grid makes whole at both scales.)
+            if weight == 1.0 {
+                let (x, y) = (ridge(own, pt * 2, 2.0), ridge(rune, pt * 2, 2.0));
+                assert!(x + 0.05 >= y, "{} at scale 2: ridge {x:.2} against rune's {y:.2}", own.name);
+            }
+        }
+    }
+
+    #[test]
+    fn rune_still_draws_them_soft() {
+        // When this fails, rune has fixed an icon: drop rundr's copy (and its `own` arm).
+        for (rune, own, pt, weight) in replaced() {
+            let r = ridge(rune, pt, weight);
+            assert!(r < SOFT, "rune's {} is {r:.2} now: delete rundr's {}", rune.name, own.name);
+        }
+    }
+
+    #[test]
+    fn the_icons_that_stay_rune_s_are_not_soft() {
+        let kept: [(&Icon, u32, f32); 10] = [
+            (&ic::XMARK_SMALL, 16, 1.0),
+            (&ic::CLOSE, 16, 0.8),
+            (&ic::REVIEW, 16, 0.8),
+            (&ic::MONITOR, 16, 1.0),
+            (&ic::EDIT, 16, 1.0),
+            (&ic::CIRCLE_XMARK, 16, 1.0),
+            (&ic::OUTLINE_LIST_CHANGELOG, 16, 1.0),
+            (&ic::WINDOW_ANALYTICS, 16, 1.0),
+            (&ic::FILL_TRIANGLE_DOWN, 12, 1.0),
+            (&rune_kit::glyphs::FOLDER_OPEN, 16, 1.0),
+        ];
+        for (icon, pt, weight) in kept {
+            assert!(own(icon.name).is_none(), "{} is swapped", icon.name);
+            let r = ridge(icon, pt, weight);
+            assert!(r >= SOFT, "{}: ridge {r:.2} at scale 1: redraw it", icon.name);
+        }
+    }
+
+    #[test]
+    fn the_swap_names_what_rune_names_and_nothing_else() {
+        for (rune, own_icon, _, _) in replaced() {
+            assert!(std::ptr::eq(own(rune.name).expect(rune.name), own_icon), "{}", rune.name);
+        }
+        assert_eq!(replaced().len(), 16);
+        assert!(own("monitor").is_none() && own("").is_none() && own("rundr-plus").is_none());
+    }
+
+    #[test]
+    fn a_drawing_is_on_the_grid_it_is_shown_at() {
+        // The 13 and 12 point icons are drawn on 13 and 12 units, so a unit is a pixel at scale 1.
+        for (_, own, pt, _) in replaced() {
+            assert_eq!(own.view, pt as f32, "{}", own.name);
+        }
     }
 }

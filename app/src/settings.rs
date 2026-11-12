@@ -89,6 +89,39 @@ impl Theme {
     }
 }
 
+/// Whether the terminals' text gets macOS font smoothing's stem thickening (`rundr_term::Smoothing`): `auto` does what rune
+/// does to its own text on this platform (thickens everywhere today), so the terminal weighs what the chrome beside it does;
+/// `on` and `off` force it either way, to see the difference or to turn it off.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TextSmoothing {
+    #[default]
+    Auto,
+    On,
+    Off,
+}
+
+impl TextSmoothing {
+    pub const ALL: [TextSmoothing; 3] = [TextSmoothing::Auto, TextSmoothing::On, TextSmoothing::Off];
+
+    pub fn parse(s: &str) -> Option<TextSmoothing> {
+        match s {
+            "auto" => Some(TextSmoothing::Auto),
+            "on" => Some(TextSmoothing::On),
+            "off" => Some(TextSmoothing::Off),
+            _ => None,
+        }
+    }
+
+    pub fn term(self) -> rundr_term::Smoothing {
+        match self {
+            TextSmoothing::Auto => rundr_term::Smoothing::Auto,
+            TextSmoothing::On => rundr_term::Smoothing::On,
+            TextSmoothing::Off => rundr_term::Smoothing::Off,
+        }
+    }
+}
+
 /// The `lead` group of `settings.json`: the orchestrating agent.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -125,6 +158,8 @@ pub struct Settings {
     pub terminal_opacity: f32,
     /// The WCAG contrast ratio text keeps against its background (1: leave colours alone).
     pub minimum_contrast: f32,
+    /// Stem thickening of the terminals' text: `auto`, `on` or `off`.
+    pub terminal_smoothing: TextSmoothing,
     /// A sound when an agent needs you or finishes unseen.
     pub sounds: bool,
     /// A system notification for the same.
@@ -143,6 +178,7 @@ impl Default for Settings {
             terminal_padding: [8.0, 6.0],
             terminal_opacity: 1.0,
             minimum_contrast: 1.0,
+            terminal_smoothing: TextSmoothing::Auto,
             sounds: true,
             notifications: true,
             lead: LeadSettings::default(),
@@ -240,6 +276,20 @@ mod tests {
         assert_eq!(Settings::parse(r#"{"lead": {"poll_seconds": 99999999}}"#).unwrap().lead.poll_seconds, MAX_POLL);
         assert!(Settings::parse(r#"{"lead": {"agent": "gpt"}}"#).is_err());
         assert_eq!(Settings::parse("{}").unwrap(), Settings::default());
+    }
+
+    #[test]
+    fn the_smoothing_setting_reads_auto_on_and_off_and_nothing_else() {
+        assert_eq!(Settings::default().terminal_smoothing, TextSmoothing::Auto);
+        for (text, want) in [("auto", TextSmoothing::Auto), ("on", TextSmoothing::On), ("off", TextSmoothing::Off)] {
+            assert_eq!(Settings::parse(&format!(r#"{{"terminal_smoothing": "{text}"}}"#)).unwrap().terminal_smoothing, want);
+            assert_eq!(TextSmoothing::parse(text), Some(want));
+        }
+        assert!(Settings::parse(r#"{"terminal_smoothing": "heavy"}"#).is_err());
+        assert_eq!(TextSmoothing::parse("heavy"), None);
+        let s = Settings { terminal_smoothing: TextSmoothing::Off, ..Default::default() };
+        assert!(s.text().contains(r#""terminal_smoothing": "off""#), "written where a person looks for it");
+        assert_eq!(Settings::parse(&s.text()).unwrap(), s);
     }
 
     #[test]

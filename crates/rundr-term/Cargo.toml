@@ -20,5 +20,7 @@ unicode-width = "0.2"
 fancy-regex = "0.19"
 
 [dev-dependencies]
+# IBM Plex Mono, the face rundr ships, so the glyph tests need no font installed.
+rune-theme-opencode = { git = "https://github.com/anomalyco/rune", rev = "7ed827a2b969ec737323c3e80d2bfc1b8032b609" }
 base64 = "0.22"
 portable-pty = "0.9"

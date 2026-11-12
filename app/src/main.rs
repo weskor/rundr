@@ -23,6 +23,7 @@ mod programs;
 mod scenes;
 mod settings;
 mod settings_window;
+mod space_colors;
 mod state;
 mod sync;
 mod terms;
@@ -93,6 +94,7 @@ fn main() {
     #[cfg(target_os = "macos")]
     rundr_core::core_bin::fill_path();
     rune::prewarm_gpu();
+    icons::install();
     let spec = AppSpec {
         fonts: rune_theme_opencode::FONTS,
         families: rune_theme_opencode::FAMILIES,
@@ -108,6 +110,9 @@ fn main() {
         .on_ime(on_ime)
         .on_focus(on_focus)
         .on_quit(on_quit);
+    if views::titlebar::emulates_lights() {
+        app = app.chrome(views::titlebar::emulated_chrome());
+    }
     // The terminals outlive the window, as in herdr-app: closing it only hides it, so
     // alerts keep ringing, and the Dock icon brings it back.
     if cfg!(target_os = "macos") {

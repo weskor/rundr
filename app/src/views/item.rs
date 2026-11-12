@@ -23,12 +23,12 @@ const FILES_W: f32 = 288.0;
 pub fn item(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>) {
     let c = &k.c;
     let size = cx.layout_size("window").unwrap_or([1000.0, 700.0]);
-    let width = (size[0] * 0.96).max(760.0).min(size[0] - 16.0).max(520.0);
+    let width = super::centred(size[0], (size[0] * 0.96).max(760.0).min(size[0] - 16.0).max(520.0));
     let height = (size[1] * 0.92).max(420.0);
     let Some(work) = s.reviewed_item() else {
         // The item left the work list while its surface was open.
         let gone = col().key("item").w(width).h(200.0).radius(k.radius.lg).fill(c.layer_01).center().child(text("This work item is gone.").font(k.ty.ui).color(c.text_muted));
-        layer.extend(super::modal(k, "item", Some(size[1] * 0.04), super::elevate(k, gone.modal(true, |s: &mut Rundr| s.close_overlay()), &k.elevation.overlay)));
+        layer.extend(super::modal(k, "item", Some((size[1] * 0.04).round()), super::elevate(k, gone.modal(true, |s: &mut Rundr| s.close_overlay()), &k.elevation.overlay)));
         return;
     };
     let r = &s.item_review;
@@ -49,7 +49,7 @@ pub fn item(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>) {
         .modal(true, |s: &mut Rundr| s.close_overlay())
         .child(head(s, k, work))
         .child(body);
-    layer.extend(super::modal(k, "item", Some(size[1] * 0.04), super::elevate(k, card, &k.elevation.overlay)));
+    layer.extend(super::modal(k, "item", Some((size[1] * 0.04).round()), super::elevate(k, card, &k.elevation.overlay)));
 }
 
 // ---- the head ----------------------------------------------------------------------------

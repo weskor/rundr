@@ -185,3 +185,90 @@ fn kitty_images_are_drawn_over_the_cells_they_cover() {
     }
     assert_eq!(shot.at(2 * cw + 2, ch / 2), [0x21, 0x25, 0x2b], "past it");
 }
+
+/// A terminal in the shipped mono, so the pixels don't depend on the machine's fonts.
+fn plex(smoothing: rundr_term::Smoothing, fg: rundr_term::Rgb, bg: rundr_term::Rgb) -> Terminal {
+    let mut config = Config {
+        font_family: "IBM Plex Mono".into(),
+        font_size: 13.0,
+        extra_fonts: vec![std::sync::Arc::from(rune_theme_opencode::FONTS[1])],
+        padding: [0.0, 0.0],
+        smoothing,
+        ..Config::default()
+    };
+    config.theme.fg = fg;
+    config.theme.bg = bg;
+    Terminal::new(config)
+}
+
+/// The width in pixels of the vertical bar `|` in cell 0 of the first row: its ink across a middle row, as a share of the
+/// difference between ink and ground.
+fn bar(gpu: &Gpu, smoothing: rundr_term::Smoothing, fg: rundr_term::Rgb, bg: rundr_term::Rgb, scale: f32) -> f32 {
+    let term = plex(smoothing, fg, bg);
+    shoot(gpu, &term, true, scale);
+    term.write(b"\x1b[2J\x1b[H|");
+    let shot = shoot(gpu, &term, true, scale);
+    let (cw, ch) = shot.cell;
+    let y = ch / 2;
+    (0..cw).map(|x| (shot.at(x, y)[0] as f32 - bg.0 as f32) / (fg.0 as f32 - bg.0 as f32)).sum()
+}
+
+#[test]
+fn text_is_thickened_on_screen_by_the_brightness_of_its_ink() {
+    use rundr_term::{Rgb, Smoothing};
+    let Some(gpu) = gpu() else { return };
+    // Graphite's text on its ground, and paper's: light ink on dark and dark ink on white.
+    let dark_ground = (Rgb(0xd2, 0xd4, 0xd9), Rgb(0x17, 0x19, 0x1d));
+    let light_ground = (Rgb(0x25, 0x27, 0x2c), Rgb(0xff, 0xff, 0xff));
+    for scale in [1.0f32, 2.0] {
+        let ppem = 13.0 * scale;
+        let plain_dark = bar(&gpu, Smoothing::Off, dark_ground.0, dark_ground.1, scale);
+        let plain_light = bar(&gpu, Smoothing::Off, light_ground.0, light_ground.1, scale);
+        assert!((plain_dark - plain_light).abs() < 0.02, "{scale}: off draws the same bar on both grounds: {plain_dark:.2} {plain_light:.2}");
+        let grew_dark = bar(&gpu, Smoothing::On, dark_ground.0, dark_ground.1, scale) - plain_dark;
+        let grew_light = bar(&gpu, Smoothing::On, light_ground.0, light_ground.1, scale) - plain_light;
+        // The model: a stem gains twice the radius, by the ink's bucket (3 for graphite's text, 0 for paper's).
+        let (want_dark, want_light) = (2.0 * 0.93 * (13.0 * 0.0058 + (13.0 * 0.0025 * 3.0)) * scale as f64, 2.0 * 0.93 * 13.0 * 0.0058 * scale as f64);
+        let cap = 2.0 * 0.3 * 0.93;
+        let (want_dark, want_light) = (want_dark.min(cap), want_light.min(cap));
+        assert!((grew_dark as f64 - want_dark).abs() < 0.08, "{scale} (ppem {ppem}): light ink grew {grew_dark:.2}, the model says {want_dark:.2}");
+        assert!((grew_light as f64 - want_light).abs() < 0.08, "{scale} (ppem {ppem}): dark ink grew {grew_light:.2}, the model says {want_light:.2}");
+        assert!(grew_dark > grew_light + 0.1, "{scale}: light ink on dark is firmer than dark on light");
+        // `Auto` is what rune's own text does here, which thickens.
+        let auto = bar(&gpu, Smoothing::Auto, dark_ground.0, dark_ground.1, scale);
+        assert!((auto - plain_dark - grew_dark).abs() < 0.01, "{scale}: auto {auto:.2}");
+    }
+}
+
+#[test]
+fn thickening_leaves_cells_and_sprites_alone() {
+    use rundr_term::{Rgb, Smoothing};
+    let Some(gpu) = gpu() else { return };
+    let (fg, bg) = (Rgb(0xd2, 0xd4, 0xd9), Rgb(0x17, 0x19, 0x1d));
+    // Box drawing, blocks, a powerline separator and an emoji (when the machine has a font for it), then text.
+    let text = "\u{2500}\u{2502}\u{256d}\u{2588}\u{2593}\u{e0b0}\u{1f600}";
+    let shots: Vec<Shot> = [Smoothing::Off, Smoothing::On]
+        .into_iter()
+        .map(|smoothing| {
+            let term = plex(smoothing, fg, bg);
+            shoot(&gpu, &term, true, 2.0);
+            term.write(format!("\x1b[2J\x1b[H{text}").as_bytes());
+            shoot(&gpu, &term, true, 2.0)
+        })
+        .collect();
+    let ((off, on), (cw, ch)) = ((&shots[0], &shots[1]), shots[0].cell);
+    assert_eq!(shots[1].cell, (cw, ch), "the same cells");
+    for col in 0..6 {
+        for y in 0..ch {
+            for x in 0..cw {
+                assert_eq!(on.at(col * cw + x, y), off.at(col * cw + x, y), "cell {col} ({x},{y}) differs: a sprite is not text");
+            }
+        }
+    }
+    // An emoji takes two cells and is the same too (nothing to compare when no font draws it: the cells are blank in both).
+    for y in 0..ch {
+        for x in 0..2 * cw {
+            assert_eq!(on.at(6 * cw + x, y), off.at(6 * cw + x, y), "emoji ({x},{y})");
+        }
+    }
+}

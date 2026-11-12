@@ -17,8 +17,11 @@ terminal itself, whose colours are the terminal palettes in `app/src/theme.rs`.
 
 | Surface | Built from | Where |
 |---|---|---|
-| Titlebar tab strip | kit `WindowTitlebar`, `TabStrip`; `IconButton`s for the sidebar toggle, new tab, palette, machines, settings | `views/titlebar.rs` |
-| Sidebar tree | one list of projects (`views/sidebar.rs`, structure in `tree.rs`): a rundr header per project (chevron, name, the lead's status word, a bordered `may merge` mark while the project's lead may merge, `Button` Start, the status mark), kit `SidebarRow`s for worktrees, one line each at `ROW_HEIGHT` (the branch; trailing, a faint name where no header gives it, the review state's word, or `error` in the danger colour when the fetch failed; the agent's mark in the status slot, always reserved so words and marks line up in two columns; the request's facts, the full error and the agent's age are the row's tooltip), sub-agent rows with tree lines, a space's further agents as `ROW_HEIGHT` rows (`depth` of the row + 1), `SidebarHeader` for a machine; the review state's word is `review::word_ink` (the state's colour while it reads at 4.5:1 on `bg_deep`, else `text_base`: the warning colour does not on paper); Other has the project header's look. Depth is the row's `depth` (header 0, rows 2, a space's further agents and sub-agents 3). The sort and review tools are `IconButton`s in the head and appear only when there is something to sort or review | `views/sidebar.rs`, `tree.rs` |
+| Window frame | herdr-app's arrangement: the sidebar is the whole left side, full window height; right of it a column of the tab strip over the panes. The band (44 pt at zoom 1, `titlebar::band`) is shared by the sidebar's top strip and the tab strip, and both are `.window_drag()` regions (buttons in them keep their presses). The macOS traffic lights sit over the sidebar's top strip; `titlebar::lights` is what rune reports (`ChromeInsets::leading`, 0 in full screen and off macOS), divided by the zoom, and `Rundr::sidebar_width` makes a rail at least as wide as they are (`state::rail_width`: lights + 4, so 80). The tab strip clears whatever the sidebar's width leaves of them (`titlebar::tabs_room`: nothing now; all of them for a sidebar that is not there). Windows' caption buttons are the tab strip's trailing inset (`WindowTitlebar::from_insets`) | `views/mod.rs`, `views/titlebar.rs`, `views/sidebar.rs` |
+| Titlebar tab strip | kit `WindowTitlebar`, `TabStrip`; `IconButton`s for new tab, palette, machines, settings | `views/titlebar.rs` |
+| Sidebar top strip | a `.window_drag()` row of the band's height with the sidebar toggle (`IconButton`, `sidebar-toggle`) at its trailing edge; on a rail under the traffic lights it is bare (they fill it) and the toggle is in the head row beside New space | `views/sidebar.rs` |
+| Sidebar tree | one list of projects (`views/sidebar.rs`, structure in `tree.rs`): a rundr header per project (chevron, name, the lead's status word, a bordered `may merge` mark while the project's lead may merge, `Button` Start, the status mark), kit `SidebarRow`s for worktrees, one line each at `ROW_HEIGHT` (the space's avatar in the row's `avatar` slot; the branch; trailing, a faint name where no header gives it, the review state's word, or `error` in the danger colour when the fetch failed; the agent's mark in the status slot, always reserved so words and marks line up in two columns; the request's facts, the full error and the agent's age are the row's tooltip), sub-agent rows with tree lines, a space's further agents as `ROW_HEIGHT` rows (two levels in from the row, where its name starts), `SidebarHeader` for a machine; the review state's word is `review::word_ink` (the state's colour while it reads at 4.5:1 on `bg_deep`, else `text_base`: the warning colour does not on paper); Other has the project header's look. Depth is the row's `depth` (header 0, rows 2, a space's further agents and sub-agents 4). The sort and review tools are `IconButton`s in the head and appear only when there is something to sort or review | `views/sidebar.rs`, `tree.rs` |
+| Space avatar | herdr-app's: an 18 pt square, `radius` 5, in the space's colour with the first letter of its name (10.5 pt, 700, `k.c.black`), in the kit row's `avatar` slot, on every row that stands for a space, work item or not (not on a project header, a sub-agent row, or the rail); a row with no space at all (a work item whose worktree is not open) shows the square empty: 1 pt `border_muted` outline, no fill, no letter; the colour and letter rules are `space_colors.rs`, the hues `theme::SPACE_MARKS` | `views/sidebar.rs` (`avatar_of`), `space_colors.rs`, `theme.rs` |
 | Terminal panes | rundr's frame and header (the kit has no pane header); `IconButton`s for zoom and close; the grid is `rundr-term` | `views/main_area.rs` |
 | Palette | a rundr list over the kit's `TextInput` and `Keybind`; scoring and entries are rundr's | `views/palette.rs` |
 | Peek overlay | a rundr surface (a header and a live terminal); the kit has no such surface | `views/overlays.rs` |
@@ -60,7 +63,7 @@ terminal itself, whose colours are the terminal palettes in `app/src/theme.rs`.
    | What | How |
    |---|---|
    | Tree rows (new, gone, folded away, re-sorted by the urgency view) | list on `.motion(disclosure)` (neighbours slide), rows fade on `control` (`sidebar::present`); a row's status mark and review word change colour on the control spring (`colours_on_control`); a fold is the same list motion (a leaving row fades where it was while the rows below slide up) |
-   | Sidebar width (toggle, resize), panes beside it | the body's `.motion(disclosure)`; a drag's own moves are instant |
+   | Sidebar width (toggle, resize), the tab strip and panes beside it | the body's `.motion(disclosure)` (the sidebar, the work column with the tab strip and the panes, all in that one row); a drag's own moves are instant |
    | Titlebar tabs | the kit `TabStrip`'s own motion; its tabs carry `matched("tab-<id>")` for the peek to land in |
    | Pane frames: split, close, move, swap, zoom | `El::matched("term:<address>")` + `matched_crop()` on the frame, on `disclosure` (below) |
    | Work item changing station on the board (a state change) | **A trip.** The renderer traces what the app draws: `canvas` strokes on the lane's route polyline, trimmed by `live_trim` bound to a linear `Tween` (render-time, no frame is stepped by the app): a *spark* (a capsule, 26 pt, round caps, 8 wide) runs from `[0, ε]` to `[1, 1]` so it shrinks into where it arrives; a *lit line* (2.5 wide, and a wide faint glow) grows `[0,0]→[0,1]` behind it and fades on a `live_opacity` Tween (twice the trip's time). The trip is 0.32 s per line (0.45 to 1.3 s). The route is over the lines the diagram draws (the fix loop's out and back are two lines; ready → in review backs along the line; a new item starts at its lead's node), under the stations' labels (it passes behind a label). The token is keyed `token-<id>@<station>`: the old one fades out (`Transition::opacity` on the control spring) where it was, the new one mounts at the new station with `enter_delay` = 0.88 × the trip and fades and scales in (0.9 → 1). Tokens below slide up on `.motion(disclosure)`. News to the lead is a second trip along the same lines to the lead's node in `text_accent`, started when the move has arrived (the poll hook's `Tx::wake_at` on the window's clock). Trips end by themselves (the spark has shrunk to nothing, the glow is at 0) and are dropped from the view once over, so the window draws nothing at rest. Reduce Motion (`cx.is_reduced_motion()`): no trip is drawn and no token waits |
@@ -140,6 +143,50 @@ Goldens are drawn on macOS (text and blending differ elsewhere), so the tests sk
 systems. Look at every changed image and commit it with the change that caused it. The `review`
 and `board` goldens are listed in `tests/golden.rs` and are made on a Mac with
 `RUNDR_UPDATE_GOLDENS=1`.
+
+### Crisp at scale 1
+
+A Mac without a Retina display draws the window at scale 1, where a stroke that is not on whole pixels is a soft grey line. Three things keep
+the app crisp there (each has tests, and `--scale 1` and `--scale 2` renders to look at):
+
+- **Terminal text** is thickened like rune's own text (`rundr-term/src/smooth.rs`; `settings.json`'s `terminal_smoothing`, default `auto`).
+  Sprites (box drawing, blocks, powerline) and emoji are not. Vertical hinting was measured and left out (the module's comment has the numbers).
+- **Icons** have strokes on half units: a one-unit line centred on a whole unit covers half of two pixels at scale 1. rune's kit and the
+  opencode theme draw sixteen of the icons the app shows that way, so `app/src/icons.rs` carries the app's own drawing of each (same shape and stroke
+  width; `icons::install` hands them to rune's icon swap, which draws them wherever the original is asked for). An icon belongs there when its ridge
+  share at scale 1 (the share of ink in pixels at the stroke's full coverage) is under 0.40; the `icons` tests measure every icon the app shows, keep
+  the others (0.46 to 0.98) as rune draws them, and fail when rune fixes one of the sixteen (delete the copy then).
+  A new icon is drawn on half units, 45 degree strokes through pixel centres, circles with whole extremes.
+- **Surfaces the window centres** (the board, a work item's review, the memory view, the peek) have whole-point margins (`views::centred`): a
+  percentage of the window starts on a fraction of a point and everything inside draws soft.
+
+### The window around the sidebar, and traffic lights
+
+The sidebar spans the window top to bottom and the tab strip starts at its right edge (`app/src/views/window_tests.rs`
+draws a scene in process and checks that open, as a rail and with the lights, at three window sizes, and that the
+top strips drag, double-press and let their buttons press). The traffic lights are macOS-only. A headless run can
+lay out as macOS does and paint them: `RUNDR_TRAFFIC_LIGHTS=1 target/debug/rundr --scene projects --chrome --snap out.png --scale 2`
+(room kept at the leading edge, the rail 80 points wide; rune's `--chrome` paints the three lights and lists any element within
+4 points of them: "0 overlapping elements" is the pass). It cannot show the system's own drag, the lights' hover or full screen.
+
+### Space avatars
+
+The colour and letter are herdr-app's rules (`space_colors.rs`; the cases in its tests are outputs of herdr-app's own
+code). The ink is `k.c.black`, not herdr-app's white, because white does not read on the hues (the hues are one set in both
+appearances; the letter's ratio does not depend on the theme, the chip's against the sidebar does):
+
+| Hue | `#rrggbb` | black letter | white letter | chip on dark `bg_deep` | chip on light `bg_deep` |
+|---|---|---|---|---|---|
+| ansi6 teal | `#22a99a` | 7.21 | 2.91 | 6.88 | 2.79 |
+| ansi3 orange | `#e3814f` | 7.52 | 2.79 | 7.17 | 2.68 |
+| ansi4 blue | `#5b8def` | 6.50 | 3.23 | 6.20 | 3.09 |
+| ansi5 purple | `#8b7cf6` | 6.31 | 3.33 | 6.02 | 3.19 |
+| ansi2 green | `#3fae6a` | 7.47 | 2.81 | 7.13 | 2.69 |
+| ansi1 pink | `#d9649a` | 6.24 | 3.37 | 5.95 | 3.22 |
+
+`theme::tests::the_avatar_letter_reads_on_every_hue_in_both_appearances` fails below 4.5:1 for the letter. On paper the
+chip itself is 2.7 to 3.2:1 against the sidebar (under 3:1 for teal, orange and green); the avatar is never the only
+thing that names a space (the row's text does), and the hues are herdr-app's.
 
 ### The review surfaces
 

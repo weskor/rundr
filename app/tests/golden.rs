@@ -125,3 +125,13 @@ fn project() {
 fn projects() {
     check("projects");
 }
+
+#[test]
+fn rail() {
+    check("rail");
+}
+
+#[test]
+fn avatars() {
+    check("avatars");
+}

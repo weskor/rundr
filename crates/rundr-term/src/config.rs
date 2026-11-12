@@ -61,6 +61,31 @@ impl Default for Theme {
     }
 }
 
+/// Whether the glyphs' stems are thickened the way macOS font smoothing does (see `smooth`): by an amount that
+/// grows with the ink's brightness and the size, so light text on a dark ground is as firm as dark on light.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Smoothing {
+    /// What rune does to its own text on this platform, so the grid and the chrome beside it weigh the same:
+    /// thickened (`rune::FontSmoothing::default()` is `On` on macOS and `Windfoil` elsewhere, both dilate).
+    #[default]
+    Auto,
+    /// Thickened, whatever the platform does.
+    On,
+    /// Plain outlines.
+    Off,
+}
+
+impl Smoothing {
+    /// Whether mask glyphs are thickened.
+    pub fn thickens(self) -> bool {
+        match self {
+            Smoothing::On => true,
+            Smoothing::Off => false,
+            Smoothing::Auto => rune::FontSmoothing::default().pipeline().dilate,
+        }
+    }
+}
+
 /// Everything a [`Terminal`](crate::Terminal) takes from its app.
 #[derive(Clone, Debug)]
 pub struct Config {
@@ -86,6 +111,8 @@ pub struct Config {
     /// Font files added beside the system's, tried after `font_family` and before the
     /// platform fallbacks: a symbols font for icons, a bundled mono font.
     pub extra_fonts: Vec<Arc<[u8]>>,
+    /// Stem thickening of the text (emoji, box drawing and the other sprites are never thickened).
+    pub smoothing: Smoothing,
 }
 
 impl Default for Config {
@@ -101,16 +128,19 @@ impl Default for Config {
             cursor_blink: false,
             opacity: 1.0,
             extra_fonts: Vec::new(),
+            smoothing: Smoothing::Auto,
         }
     }
 }
 
 impl Config {
-    /// What changing from `old` to `self` needs redone: the glyphs, or just the colors.
+    /// What changing from `old` to `self` needs redone: the glyphs (a new face, size or thickness; the grid
+    /// keeps its size when only the thickness changes), or just the colors.
     pub(crate) fn same_font(&self, old: &Config) -> bool {
         self.font_family == old.font_family
             && self.font_size == old.font_size
             && self.line_height == old.line_height
+            && self.smoothing.thickens() == old.smoothing.thickens()
             && self.extra_fonts.len() == old.extra_fonts.len()
             && self.extra_fonts.iter().zip(&old.extra_fonts).all(|(a, b)| Arc::ptr_eq(a, b))
     }

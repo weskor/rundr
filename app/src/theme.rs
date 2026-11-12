@@ -73,6 +73,7 @@ pub fn terminal_config(settings: &Settings, dark: bool) -> Config {
         opacity: settings.terminal_opacity,
         theme: terminal_theme(dark, settings.minimum_contrast),
         option_as_alt: cfg!(target_os = "macos"),
+        smoothing: settings.terminal_smoothing.term(),
         ..Config::default()
     };
     if !settings.font.trim().is_empty() {
@@ -129,6 +130,25 @@ pub fn hex(s: &str) -> Option<Color> {
     rune::color::hex(s.trim())
 }
 
+/// herdr-app's avatar hues (`MARK` in its spaces and picker mods), by the name a space's colour is kept
+/// under (`space_colors::PALETTE`): one strong colour per hue, the same in both appearances, so a space is the
+/// same colour in both apps and in light and dark.
+pub const SPACE_MARKS: [(&str, u32); 6] = [("ansi6", 0x22a99a), ("ansi3", 0xe3814f), ("ansi4", 0x5b8def), ("ansi5", 0x8b7cf6), ("ansi2", 0x3fae6a), ("ansi1", 0xd9649a)];
+
+/// What a kept space colour is drawn as: a palette name, a picked `#rrggbb`, or (as in herdr-app, which looks the
+/// name up in its theme) another terminal colour by name (`ansi0` … `ansi15`) in this appearance's palette;
+/// anything else is the first hue.
+pub fn space_mark(spec: &str, dark: bool) -> Color {
+    if let Some((_, v)) = SPACE_MARKS.iter().find(|(name, _)| *name == spec) {
+        return color(*v);
+    }
+    if spec.starts_with('#') && let Some(c) = hex(spec) {
+        return c;
+    }
+    let terminal = spec.strip_prefix("ansi").and_then(|n| n.parse::<usize>().ok()).and_then(|n| palette(dark).ansi.get(n).copied());
+    color(terminal.unwrap_or(SPACE_MARKS[0].1))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -144,6 +164,11 @@ mod tests {
         assert_eq!(light.theme.bg, Rgb(255, 255, 255));
         assert_eq!(light.theme.cursor, light.theme.fg, "paper's cursor is its ink");
         assert_ne!(light.font_family, "", "no font setting: the system's mono");
+        assert_eq!(dark.smoothing, rundr_term::Smoothing::Auto, "the platform's choice unless the settings say");
+        use crate::settings::TextSmoothing;
+        for (setting, want) in [(TextSmoothing::On, rundr_term::Smoothing::On), (TextSmoothing::Off, rundr_term::Smoothing::Off)] {
+            assert_eq!(terminal_config(&Settings { terminal_smoothing: setting, ..Default::default() }, true).smoothing, want);
+        }
     }
 
     #[test]
@@ -160,5 +185,52 @@ mod tests {
     fn hex_reads() {
         assert!(hex("#1c1d21").is_some());
         assert!(hex("nope").is_none());
+    }
+
+    /// WCAG relative luminance of `#rrggbb[aa]`.
+    fn luminance(hex: &str) -> f64 {
+        let channel = |i: usize| {
+            let c = f64::from(u8::from_str_radix(&hex[1 + 2 * i..3 + 2 * i], 16).unwrap()) / 255.0;
+            if c <= 0.03928 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
+        };
+        0.2126 * channel(0) + 0.7152 * channel(1) + 0.0722 * channel(2)
+    }
+
+    fn contrast(a: &str, b: &str) -> f64 {
+        let (a, b) = (luminance(a), luminance(b));
+        (a.max(b) + 0.05) / (a.min(b) + 0.05)
+    }
+
+    #[test]
+    fn the_space_hues_are_herdr_apps_and_a_name_finds_its_own() {
+        let names: Vec<&str> = SPACE_MARKS.iter().map(|(name, _)| *name).collect();
+        assert_eq!(names, crate::space_colors::PALETTE, "the theme names what the rule hands out, in its order");
+        for dark in [true, false] {
+            assert_eq!(space_mark("ansi6", dark).hex(), "#22a99aff");
+            assert_eq!(space_mark("#ff00aa", dark).hex(), "#ff00aaff", "a picked colour is itself");
+            assert_eq!(space_mark("ansi4", dark), space_mark("ansi4", !dark), "a hue is the same in both appearances");
+            assert_eq!(space_mark("nonsense", dark), space_mark("ansi6", dark), "anything else is the first hue");
+            assert_eq!(space_mark("#nothex", dark), space_mark("ansi6", dark));
+        }
+        // A terminal colour herdr-app's theme would have named is the palette's, per appearance.
+        assert_eq!(space_mark("ansi7", true).hex(), format!("#{:06x}ff", GRAPHITE.ansi[7]));
+        assert_eq!(space_mark("ansi7", false).hex(), format!("#{:06x}ff", PAPER.ansi[7]));
+    }
+
+    /// The avatar's letter is the kit's black over each hue (herdr-app draws white: 2.8 to 3.4, which is short of the 4.5 text needs).
+    /// The table is what the design system doc quotes.
+    #[test]
+    fn the_avatar_letter_reads_on_every_hue_in_both_appearances() {
+        for dark in [true, false] {
+            let kit = rune_theme_opencode::kit(dark);
+            let (ink, ground) = (kit.c.black.hex(), kit.c.bg_deep.hex());
+            for (name, _) in SPACE_MARKS {
+                let chip = space_mark(name, dark).hex();
+                let (letter, edge, white) = (contrast(&ink, &chip), contrast(&chip, &ground), contrast("#ffffff", &chip));
+                eprintln!("{} {name} {chip}: letter {letter:.2}:1 (white would be {white:.2}:1), chip on the sidebar {edge:.2}:1", if dark { "dark " } else { "light" });
+                assert!(letter >= 4.5, "{name}, dark={dark}: the letter is {letter:.2}:1");
+                assert!(white < letter, "{name}: white would be worse");
+            }
+        }
     }
 }

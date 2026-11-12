@@ -2,7 +2,7 @@
 //! Every change is written at once and the main window reloads it live (it also watches
 //! the file, so editing by hand works the same way).
 
-use crate::settings::{self, DEFAULT_FONT, DEFAULT_POLL, MAX_FONT, MAX_POLL, MAX_ZOOM, MIN_FONT, MIN_POLL, MIN_ZOOM, Settings, Theme};
+use crate::settings::{self, DEFAULT_FONT, DEFAULT_POLL, MAX_FONT, MAX_POLL, MAX_ZOOM, MIN_FONT, MIN_POLL, MIN_ZOOM, Settings, TextSmoothing, Theme};
 use crate::state::Rundr;
 use rune::{AppHandle, Cx, El, KeyEvent, ScrollSpec, TextEdit, Tx, WindowHandle, col, el, row, text};
 use rune_kit::{ControlSize, IconButton, IconButtonVariant, Kit, SegmentedControl, Switch, TextInput};
@@ -187,6 +187,23 @@ pub fn view(s: &SettingsUi, cx: &mut Cx<SettingsUi>) -> El {
                 })
                 .build(k),
         );
+    let smoothings = ["Auto", "On", "Off"];
+    let smoothing = row()
+        .key("smoothing")
+        .w_full()
+        .py(6.0)
+        .center_y()
+        .justify_between()
+        .child(text("Text smoothing").font(k.ty.ui).color(c.text_base))
+        .child(
+            SegmentedControl::new(&smoothings, TextSmoothing::ALL.iter().position(|m| *m == st.terminal_smoothing))
+                .label("Terminal text smoothing")
+                .on_pick(|s: &mut SettingsUi, i: usize, _tx: &mut Tx| {
+                    s.settings.terminal_smoothing = TextSmoothing::ALL[i.min(2)];
+                    s.apply();
+                })
+                .build(k),
+        );
     let agents = ["Claude Code", "omp"];
     let lead_agent = row()
         .key("lead-agent")
@@ -283,6 +300,7 @@ pub fn view(s: &SettingsUi, cx: &mut Cx<SettingsUi>) -> El {
             |s, d, reset| s.minimum_contrast = if reset { 1.0 } else { (s.minimum_contrast + d * 0.5).clamp(1.0, 21.0) },
             || 1.0,
         ))
+        .child(smoothing)
         .child(section(k, "Alerts"))
         .child(toggle(k, "sounds", "Sounds", "A sound when an agent needs you or finishes unseen", st.sounds, |s| s.sounds = !s.sounds))
         .child(toggle(k, "notifications", "Notifications", "A system notification for the same", st.notifications, |s| s.notifications = !s.notifications))

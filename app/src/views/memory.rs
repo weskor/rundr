@@ -13,7 +13,7 @@ const LIST_W: f32 = 232.0;
 pub fn memory(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>) {
     let c = &k.c;
     let size = cx.layout_size("window").unwrap_or([1000.0, 700.0]);
-    let width = (size[0] * 0.86).max(640.0).min(size[0] - 16.0).max(480.0);
+    let width = super::centred(size[0], (size[0] * 0.86).max(640.0).min(size[0] - 16.0).max(480.0));
     let height = (size[1] * 0.88).max(380.0);
     let m = &s.memory;
     let close = IconButton::new(&ic::XMARK_SMALL).variant(IconButtonVariant::GhostMuted).label("Close").on_press(|s: &mut Rundr| s.close_overlay()).build(k).key("memory-close");
@@ -73,7 +73,7 @@ pub fn memory(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>) {
         .modal(true, |s: &mut Rundr| s.close_overlay())
         .child(bar)
         .child(row().w_full().grow(1.0).min_h(0.0).child(list).child(body));
-    layer.extend(super::modal(k, "memory", Some(size[1] * 0.06), super::elevate(k, card, &k.elevation.overlay)));
+    layer.extend(super::modal(k, "memory", Some((size[1] * 0.06).round()), super::elevate(k, card, &k.elevation.overlay)));
 }
 
 fn document(k: &Kit, d: &Doc) -> El {

@@ -1,5 +1,7 @@
-//! The window: a titlebar with the space's tabs, the sidebar (spaces and agents), the
-//! shown tab's panes, and what's over them (palette, peek, dialogs, toasts).
+//! The window, as herdr-app lays it out: the sidebar (spaces and agents) runs the window's whole
+//! height down the left, its top strip under the window's own controls; right of it a column of the
+//! titlebar with the space's tabs over the shown tab's panes. Over all of it float the palette, peek,
+//! dialogs and toasts.
 
 pub mod board;
 pub mod data;
@@ -14,6 +16,8 @@ pub mod review;
 pub mod sidebar;
 pub mod titlebar;
 pub mod toasts;
+#[cfg(test)]
+mod window_tests;
 
 use crate::keys::Keymap;
 use crate::state::{Phase, Rundr};
@@ -65,6 +69,13 @@ const PRESENCE_BLUR: f32 = 1.5;
 /// The scrim behind a modal: the surface's spring, fading only.
 fn scrim_transition(k: &Kit) -> Transition {
     Transition::opacity().springs(SpringPair::new(k.motion.overlay, k.motion.overlay))
+}
+
+/// `size` points of a surface the window centres, moved to the nearest size that leaves whole points of margin on both sides
+/// of `window`. A percentage of the window is not whole, so the surface, centred, would start on a fraction of a point and
+/// every icon and glyph inside it draw soft at scale 1 (rune draws a quad at a fraction by sampling between texels).
+pub fn centred(window: f32, size: f32) -> f32 {
+    window - 2.0 * ((window - size) / 2.0).round()
 }
 
 /// A scrim over the window with `surface` over it, `top` points from the top (centred when
@@ -138,6 +149,9 @@ pub fn view(s: &Rundr, cx: &mut Cx<Rundr>) -> El {
     let k = rune_theme_opencode::kit(dark);
     let zoom = s.settings.zoom;
     s.pixel_scale.set(cx.env().scale * zoom);
+    // Before anything is laid out: the rail is as wide as the window's controls need.
+    let lights = titlebar::lights(cx, zoom);
+    s.lights.set(lights);
     cx.titlebar_height((titlebar::HEIGHT * zoom).max(30.0));
     if force_reduced_motion() {
         cx.reduced_motion(true);
@@ -148,23 +162,26 @@ pub fn view(s: &Rundr, cx: &mut Cx<Rundr>) -> El {
         Phase::Running => {}
     }
     let mut layer = Vec::new();
-    let bar = titlebar::build(s, cx, k, &mut layer);
+    let band = titlebar::band(cx, zoom);
+    let bar = titlebar::build(s, cx, k, &mut layer, lights);
+    // Right of the sidebar: the tabs over the panes.
+    let work = col().key("work").grow(1.0).min_w(0.0).h_full().child(bar).child(main_area::build(s, cx, k, &mut layer));
     let body = row()
         .key("body")
         .w_full()
         .grow(1.0)
         .min_h(0.0)
-        // The sidebar's width and the panes it moves reflow on the kit's folding spring.
+        // The sidebar's width and what it moves (the tabs, the panes) reflow on the kit's folding spring.
         .motion(k.motion.disclosure)
-        .child(sidebar::build(s, cx, k, &mut layer))
-        .child(main_area::build(s, cx, k, &mut layer))
+        .child(sidebar::build(s, cx, k, &mut layer, band, lights))
+        .child(work)
         .child(sidebar::resize_handle(s));
     overlays::build(s, cx, k, &mut layer);
     toasts::build(s, cx, k, &mut layer);
     tooltips(cx, k);
     let window = cx.layout_size("kit-root");
     // Hover lands at once, in both directions, for everything below, popups and the kit's controls included.
-    let base = col().key("window").w_full().h_full().fill(k.c.bg_deep).hover_motion_within(Anim::INSTANT, Anim::INSTANT).child(bar).child(body);
+    let base = col().key("window").w_full().h_full().fill(k.c.bg_deep).hover_motion_within(Anim::INSTANT, Anim::INSTANT).child(body);
     root(base, layer, zoom, window).transition(presence(k))
 }
 

@@ -16,7 +16,7 @@ const GAP: f32 = 6.0;
 const HEADER: f32 = 24.0;
 
 pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>) -> El {
-    let frame = col().key("main").grow(1.0).h_full().min_w(0.0).min_h(0.0).pr(8.0).pb(8.0).fill(k.c.bg_deep);
+    let frame = col().key("main").grow(1.0).w_full().min_w(0.0).min_h(0.0).pr(8.0).pb(8.0).fill(k.c.bg_deep);
     let Some(tab) = s.model.active_tab() else {
         return frame.child(empty(s, k));
     };

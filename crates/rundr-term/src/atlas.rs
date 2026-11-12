@@ -79,7 +79,11 @@ impl Page {
     }
 }
 
-type Key = (u32, u16, u32, (u32, u32));
+/// Face, glyph, ppem bits, the size a color glyph is cut to, and the thickening radius's bits (0 for none): the
+/// radius is a pure function of the ink's luminance bucket and the ppem, and buckets that reach its cap share
+/// one mask, so a glyph at a size has at most five masks (four at 2x scale, one for a big font) and usually two
+/// or three, since a theme's text colors cluster in a few buckets.
+type Key = (u32, u16, u32, (u32, u32), u32);
 
 pub struct GlyphAtlas {
     queue: wgpu::Queue,
@@ -133,14 +137,15 @@ impl GlyphAtlas {
 }
 
 impl Atlas for GlyphAtlas {
-    fn glyph(&mut self, set: &FontSet, glyph: GlyphRef, ppem: f32, fit: (u32, u32)) -> Option<AtlasGlyph> {
-        // Only a color glyph is cut to a size: the others share one entry for any cell width.
-        let fit = if set.is_color(glyph.face) { fit } else { (0, 0) };
-        let key = (glyph.face, glyph.glyph, ppem.to_bits(), fit);
+    fn glyph(&mut self, set: &FontSet, glyph: GlyphRef, ppem: f32, fit: (u32, u32), radius: f32) -> Option<AtlasGlyph> {
+        // Only a color glyph is cut to a size, and none is thickened: the others share one entry for any cell width.
+        let color = set.is_color(glyph.face);
+        let (fit, radius) = if color { (fit, 0.0) } else { ((0, 0), radius) };
+        let key = (glyph.face, glyph.glyph, ppem.to_bits(), fit, radius.to_bits());
         if let Some(hit) = self.glyphs.get(&key) {
             return *hit;
         }
-        let Some(bitmap) = set.raster(glyph, ppem, (fit.0 as f32, fit.1 as f32)) else {
+        let Some(bitmap) = set.raster(glyph, ppem, (fit.0 as f32, fit.1 as f32), radius) else {
             self.glyphs.insert(key, None);
             return None;
         };

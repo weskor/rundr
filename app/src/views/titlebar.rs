@@ -1,5 +1,7 @@
-//! The titlebar: the space's tabs (herdr-app's tabs mod) with a new-tab button, the sidebar
-//! toggle, and the palette, machines and settings buttons. It drags the window.
+//! The titlebar: the space's tabs (herdr-app's tabs mod) with a new-tab button, and the palette, machines
+//! and settings buttons. As in herdr-app it is the strip over the panes, right of the sidebar, which runs
+//! the window's whole height (its own top strip, with the sidebar toggle, is `sidebar::top`). The empty
+//! stretch of the strip drags the window and double-clicking it zooms it, as the sidebar's top strip does.
 
 use super::data::{self, TabInfo};
 use crate::state::Rundr;
@@ -11,6 +13,46 @@ use serde_json::json;
 
 /// The titlebar's height at zoom 1, points.
 pub const HEIGHT: f32 = 44.0;
+
+/// Where the traffic lights' last edge is from the window's leading edge on macOS: 16 points in, 14 wide, 23
+/// apart (rune places them there in a band this tall, and `rune::Chrome` has the pitch).
+const LIGHTS_END: f32 = 16.0 + 2.0 * rune::Chrome::TRAFFIC_PITCH + rune::Chrome::TRAFFIC_LIGHT;
+
+/// `RUNDR_TRAFFIC_LIGHTS=1` lays a run out as macOS's window does, with room kept for the traffic lights, for a
+/// render or test on a machine that has none; with `--chrome` the headless run also paints them where macOS puts
+/// them. Where the window really has them it changes nothing.
+pub fn emulates_lights() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("RUNDR_TRAFFIC_LIGHTS").is_ok_and(|v| v == "1" || v.eq_ignore_ascii_case("true")))
+}
+
+/// The frame a headless run draws for `RUNDR_TRAFFIC_LIGHTS`: the traffic lights where macOS puts them in this
+/// band (16 points in, centred), which `--chrome` paints and checks the layout against.
+pub fn emulated_chrome() -> rune::Chrome {
+    rune::Chrome { traffic_lights: Some((16.0, ((HEIGHT - rune::Chrome::TRAFFIC_LIGHT) / 2.0).round())), ..rune::Chrome::DEFAULT }
+}
+
+/// Layout points the window's own controls take at the leading edge (the macOS traffic lights; 0 in full screen
+/// and where the window keeps its native frame), at UI zoom `zoom`: insets are window points, the layout is drawn
+/// at `zoom` times their size.
+pub fn lights(cx: &Cx<Rundr>, zoom: f32) -> f32 {
+    let own = cx.chrome_insets().leading;
+    let points = if own > 0.0 || !emulates_lights() { own } else { LIGHTS_END };
+    points / zoom.max(0.01)
+}
+
+/// The height of the window's top band, which the sidebar's top strip and the tab strip share, in layout points.
+pub fn band(cx: &Cx<Rundr>, zoom: f32) -> f32 {
+    let height = cx.chrome_insets().height;
+    if height > 0.0 { height / zoom.max(0.01) } else { HEIGHT }
+}
+
+/// How far the tab strip starts from its left edge to stay clear of the traffic lights: what the sidebar's own
+/// width does not already cover. Nothing in the usual cases (the sidebar, even as a rail, is as wide as the lights
+/// need); the lights' whole width when the sidebar is not there.
+pub fn tabs_room(lights: f32, sidebar_width: f32) -> f32 {
+    (lights - sidebar_width).max(0.0)
+}
 
 fn item_of<'a>(s: &Rundr, info: &'a TabInfo, k: &Kit) -> TabItem<'a, Rundr> {
     let status = match info.status {
@@ -60,18 +102,9 @@ fn tool(k: &Kit, s: &Rundr, icon: &'static rune::Icon, label: &'static str, key:
     super::tip_keys(&s.keymap, button, label, Some(action))
 }
 
-pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>) -> El {
+pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>, lights: f32) -> El {
     let infos: Vec<TabInfo> = s.model.active_space().map(|sp| data::tab_infos(&s.model, sp, &s.live)).unwrap_or_default();
     let active = infos.iter().find(|t| t.active).map(|t| t.id.clone());
-    let toggle = IconButton::new(&rune_kit::shell::SIDEBAR)
-        .control_size(ControlSize::Large)
-        .variant(IconButtonVariant::GhostMuted)
-        .label("Toggle sidebar")
-        .expanded(!s.rail())
-        .on_press(|s: &mut Rundr| s.toggle_sidebar())
-        .build(k)
-        .key("sidebar-toggle");
-    let toggle = super::tip_keys(&s.keymap, toggle, "Toggle sidebar", Some("sidebar.toggle"));
     let plus = IconButton::new(&ic::PLUS)
         .control_size(ControlSize::Large)
         .variant(IconButtonVariant::GhostMuted)
@@ -101,5 +134,8 @@ pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>) -> El 
         .child(tool(k, s, &ic::MAGNIFYING_GLASS, "Command palette", "palette", "app.palette"))
         .child(tool(k, s, &ic::MONITOR, "Machines", "machines", "app.machines"))
         .child(tool(k, s, &ic::SETTINGS_GEAR, "Settings", "settings", "app.settings"));
-    WindowTitlebar::from_insets(cx.chrome_insets(), s.settings.zoom).leading(toggle).tabs(strip).trailing(tools).build(k)
+    // The lights are the sidebar's to keep clear of; the strip's own leading edge starts at the sidebar's right edge.
+    let mut insets = cx.chrome_insets();
+    insets.leading = 0.0;
+    WindowTitlebar::from_insets(insets, s.settings.zoom).leading_padding(tabs_room(lights, s.sidebar_width()) + 10.0).tabs(strip).trailing(tools).build(k)
 }

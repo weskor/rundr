@@ -1,0 +1,216 @@
+//! The window's layout, in process: a scene's state drawn by rune's runtime at a window size, with the window's
+//! own controls as macOS reports them (`ChromeInsets`: the traffic lights at the leading edge, the band's height),
+//! read back as rects, and pressed and dragged at points. No GPU and no core.
+
+use super::titlebar::{self, HEIGHT};
+use crate::settings;
+use crate::state::{Host, RAIL_WIDTH, Rundr, SIDEBAR_MIN, rail_width};
+use rune::{AppSpec, ChromeInsets, Env, Runtime, TitlebarAction};
+
+fn no_state() -> Rundr {
+    unreachable!("the window under test is given its state")
+}
+
+/// Where the window's controls are: macOS's traffic lights end 76 points in, and the band is as tall as the app's.
+fn mac_insets() -> ChromeInsets {
+    let mut insets = ChromeInsets::default();
+    insets.leading = 16.0 + 2.0 * rune::Chrome::TRAFFIC_PITCH + rune::Chrome::TRAFFIC_LIGHT;
+    insets.height = HEIGHT;
+    insets
+}
+
+/// What the sidebar is: as the scene has it, folded to the rail, or (a drag past the rail) as narrow as it goes.
+#[derive(Clone, Copy)]
+enum Sidebar {
+    Scene,
+    Rail,
+}
+
+fn window(scene: &str, size: (f32, f32), insets: ChromeInsets, sidebar: Sidebar) -> Runtime<Rundr> {
+    let home = std::env::temp_dir().join(format!("rundr-window-test-{}-{:?}", std::process::id(), std::thread::current().id()));
+    std::fs::create_dir_all(&home).unwrap();
+    settings::TEST_HOME.with(|h| *h.borrow_mut() = Some(home.clone()));
+    let app = rune::App::new(AppSpec::new("test", (1.0, 1.0), no_state, super::view));
+    let mut s = Rundr::new(Host { handle: app.handle() });
+    let (_, build) = crate::scenes::SCENES.iter().find(|(name, _)| *name == scene).unwrap_or_else(|| panic!("no scene {scene:?}"));
+    build(&mut s);
+    if matches!(sidebar, Sidebar::Rail) {
+        s.ui.sidebar_width = SIDEBAR_MIN;
+    }
+    // Nothing was written to it (a window under test saves nothing): it only had to be where the state looks.
+    let _ = std::fs::remove_dir_all(&home);
+    let mut rt = Runtime::new(s, super::view, size, Env::new(true, 1.0));
+    rt.set_chrome_insets(insets);
+    for _ in 0..4 {
+        rt.frame(1.0 / 60.0);
+    }
+    rt
+}
+
+fn rect(rt: &Runtime<Rundr>, key: &str) -> [f32; 4] {
+    rt.elements().iter().find(|e| e.key.as_deref() == Some(key)).unwrap_or_else(|| panic!("no element {key:?}")).rect
+}
+
+/// What a press at `(x, y)` asks of the window: nothing, a drag, or a double press's zoom (the second of two quick presses).
+fn press(rt: &mut Runtime<Rundr>, x: f32, y: f32) -> Option<TitlebarAction> {
+    rt.pointer_move(x, y);
+    rt.pointer_down(x, y);
+    let action = rt.take_titlebar_action();
+    rt.pointer_up(x, y);
+    action
+}
+
+fn centre([x, y, w, h]: [f32; 4]) -> (f32, f32) {
+    (x + w / 2.0, y + h / 2.0)
+}
+
+const SIZE: (f32, f32) = (1000.0, 640.0);
+
+/// The sidebar is the window's whole left side, and the tab strip starts at its right edge: with the sidebar open,
+/// as a rail (with and without the traffic lights, which make the rail as wide as they are), at any window size.
+#[test]
+fn the_sidebar_runs_the_windows_height_and_the_tabs_start_at_its_edge() {
+    for (what, insets, sidebar, width) in [
+        ("open", ChromeInsets::default(), Sidebar::Scene, 268.0),
+        ("open, traffic lights", mac_insets(), Sidebar::Scene, 268.0),
+        ("rail", ChromeInsets::default(), Sidebar::Rail, RAIL_WIDTH),
+        ("rail, traffic lights", mac_insets(), Sidebar::Rail, rail_width(mac_insets().leading)),
+    ] {
+        for size in [SIZE, (1280.0, 800.0), (720.0, 460.0)] {
+            let rt = window("projects", size, insets, sidebar);
+            let (side, bar, main, work) = (rect(&rt, "sidebar"), rect(&rt, "titlebar"), rect(&rt, "main"), rect(&rt, "work"));
+            assert_eq!(side, [0.0, 0.0, width, size.1], "{what} at {size:?}: the sidebar spans the window top to bottom");
+            assert_eq!((bar[0], bar[1], bar[2]), (width, 0.0, size.0 - width), "{what} at {size:?}: the tab strip is right of the sidebar, to the window's right edge");
+            assert_eq!((work[0], work[1], work[3]), (width, 0.0, size.1), "{what} at {size:?}: the work column is the rest of the window");
+            assert_eq!((main[0], main[1]), (width, bar[3]), "{what} at {size:?}: the panes start under the tab strip");
+            // The strip over the sidebar and the strip over the panes are one band.
+            assert_eq!(rect(&rt, "sidebar-top")[3], bar[3], "{what} at {size:?}: one band's height");
+            assert_eq!(rect(&rt, "sidebar-resize")[1..4], [0.0, 8.0, size.1], "{what} at {size:?}: the resize edge is the window's whole height");
+        }
+    }
+}
+
+/// The rail is 52 points, or as wide as the traffic lights need (their trailing edge and a gap) where there are
+/// some; and the strip beside a sidebar that is not there (none now, but a window may be built so) clears the lights.
+#[test]
+fn the_rail_holds_the_traffic_lights_and_a_missing_sidebar_leaves_them_room() {
+    assert_eq!(rail_width(0.0), RAIL_WIDTH);
+    assert_eq!(rail_width(76.0), 80.0, "lights 76 points in, a gap of 4");
+    assert_eq!(rail_width(30.0), RAIL_WIDTH, "never narrower than the plain rail");
+    // The tab strip's own room for the lights: what the sidebar's width leaves over.
+    assert_eq!(titlebar::tabs_room(76.0, 268.0), 0.0, "open: the sidebar covers them");
+    assert_eq!(titlebar::tabs_room(76.0, 80.0), 0.0, "rail: it covers them");
+    assert_eq!(titlebar::tabs_room(76.0, 44.0), 32.0, "a sidebar narrower than the lights: the rest");
+    assert_eq!(titlebar::tabs_room(76.0, 0.0), 76.0, "no sidebar: all of it");
+    assert_eq!(titlebar::tabs_room(0.0, 0.0), 0.0, "full screen or no lights: none");
+}
+
+/// Entering full screen takes the traffic lights away: the rail goes back to its plain width and nothing is reserved.
+#[test]
+fn without_the_lights_a_rail_is_the_plain_one() {
+    let rt = window("projects", SIZE, ChromeInsets::default(), Sidebar::Rail);
+    assert_eq!(rect(&rt, "sidebar")[2], RAIL_WIDTH);
+    assert_eq!(rt.state.lights.get(), 0.0);
+    let with = window("projects", SIZE, mac_insets(), Sidebar::Rail);
+    assert_eq!(with.state.lights.get(), 76.0);
+}
+
+/// Window dragging: an empty spot of the sidebar's top strip and of the tab strip moves the window, and a double press
+/// there zooms it; a button in either keeps its press; the rest of the sidebar and the panes do not move it.
+#[test]
+fn the_top_strips_drag_the_window_and_their_buttons_press() {
+    for insets in [ChromeInsets::default(), mac_insets()] {
+        let mut rt = window("projects", SIZE, insets, Sidebar::Scene);
+        // Where the traffic lights are (macOS) or would be: bare strip, which AppKit's lights sit over.
+        assert_eq!(press(&mut rt, 30.0, 22.0), Some(TitlebarAction::Drag), "the sidebar's strip, left of its toggle");
+        assert_eq!(press(&mut rt, 150.0, 4.0), Some(TitlebarAction::Drag), "the sidebar's strip, above its toggle");
+        let tabs = rect(&rt, "tabs");
+        assert_eq!(press(&mut rt, tabs[0] + tabs[2] - 6.0, 22.0), Some(TitlebarAction::Drag), "the tab strip's empty stretch");
+        let bar = rect(&rt, "titlebar");
+        assert_eq!(press(&mut rt, bar[0] + 4.0, 4.0), Some(TitlebarAction::Drag), "the tab strip's corner at the sidebar's edge");
+        // Presses the buttons keep.
+        for key in ["sidebar-toggle", "new-tab", "palette", "machines", "settings"] {
+            let (x, y) = centre(rect(&rt, key));
+            assert_eq!(press(&mut rt, x, y), None, "{key} presses");
+        }
+        // Not drag regions.
+        assert_eq!(press(&mut rt, 60.0, 400.0), None, "the sidebar's list");
+        assert_eq!(press(&mut rt, 600.0, 400.0), None, "the panes");
+        assert_eq!(press(&mut rt, 60.0, HEIGHT + 17.0), None, "the sidebar's head is below the strip: it does not drag");
+    }
+    // A double press on the strip is the titlebar's double click.
+    let mut rt = window("projects", SIZE, mac_insets(), Sidebar::Scene);
+    for (x, label) in [(30.0, "the sidebar's strip"), (700.0, "the tab strip")] {
+        rt.pointer_move(x, 22.0);
+        let actions: Vec<_> = (0..2)
+            .map(|_| {
+                rt.pointer_down(x, 22.0);
+                let a = rt.take_titlebar_action();
+                rt.pointer_up(x, 22.0);
+                a
+            })
+            .collect();
+        assert_eq!(actions, [Some(TitlebarAction::Drag), Some(TitlebarAction::DoubleClick)], "{label}: a double press zooms");
+    }
+}
+
+/// Nothing the person presses or reads sits under the traffic lights or the 4 points around them (the zone rune's
+/// `--chrome` checks): not in the open sidebar, not on the rail, and not in the tab strip.
+#[test]
+fn nothing_sits_under_the_traffic_lights() {
+    let lights = rune::Chrome { traffic_lights: Some((16.0, (HEIGHT - rune::Chrome::TRAFFIC_LIGHT) / 2.0)), ..rune::Chrome::DEFAULT };
+    let rects = lights.traffic_light_rects().unwrap();
+    let m = 4.0;
+    let zone = [rects[0][0] - m, rects[0][1] - m, rects[2][0] + rects[2][2] + m, rects[2][1] + rects[2][3] + m];
+    for (what, scene, sidebar) in [("open", "projects", Sidebar::Scene), ("rail", "projects", Sidebar::Rail), ("open, one pane", "pane", Sidebar::Scene), ("rail, review", "review", Sidebar::Rail)] {
+        let rt = window(scene, SIZE, mac_insets(), sidebar);
+        for e in rt.elements() {
+            let drawn = e.text.is_some() || matches!(e.role, "icon" | "button" | "textbox");
+            let v = e.visible;
+            let over = drawn && e.opacity > 0.01 && v[2] > 0.0 && v[3] > 0.0 && v[0] < zone[2] && v[0] + v[2] > zone[0] && v[1] < zone[3] && v[1] + v[3] > zone[1];
+            assert!(!over, "{what} ({scene}): {} is under the traffic lights at {:?}", e.path, v);
+        }
+    }
+}
+
+/// The avatar of a space row: herdr-app's colour for its place in the list and the first letter of its name, in ink
+/// that reads on every one of the six.
+#[test]
+fn a_space_row_has_its_avatar_in_herdr_apps_colour_with_its_letter() {
+    let rt = window("projects", SIZE, ChromeInsets::default(), Sidebar::Scene);
+    let elements = rt.elements();
+    // Four spaces, sp1 … sp4, named rundr, herdr-core, customer-portal-frontend, infra: the palette's first four hues.
+    for (id, hex, letter) in [("sp1", "#22a99aff", "R"), ("sp2", "#e3814fff", "H"), ("sp3", "#5b8defff", "C"), ("sp4", "#8b7cf6ff", "I")] {
+        let avatar = elements.iter().find(|e| e.key.as_deref() == Some(&format!("avatar-{id}"))).unwrap_or_else(|| panic!("no avatar for {id}"));
+        assert_eq!(avatar.fill.hex(), hex, "{id}: colour");
+        assert_eq!((avatar.rect[2], avatar.rect[3]), (18.0, 18.0), "{id}: 18 points, as in herdr-app");
+        let said = elements.iter().find(|e| e.path.starts_with(&avatar.path) && e.text.is_some()).and_then(|e| e.text.clone());
+        assert_eq!(said.as_deref(), Some(letter), "{id}: the first letter of the space's name");
+        // It is in the space's row, ahead of the name.
+        let row = rect(&rt, &format!("space-{id}"));
+        assert!(avatar.rect[0] >= row[0] && avatar.rect[0] + 18.0 < row[0] + 80.0, "{id}: at the row's leading end");
+    }
+    // A header is a project, not a space: no avatar.
+    assert!(!elements.iter().any(|e| e.key.as_deref().is_some_and(|k| k.starts_with("avatar-") && k.contains("project"))));
+    // Every row of the tree stands for a space or for none. A row of a work item whose worktree is open as a space (w1, w2, w4: spaces
+    // spt20, spt21, spt23) carries that space's avatar, like the main checkouts; one registered with no space open (w3, w5) shows the
+    // empty outlined square, never a coloured one.
+    let inside = |row: &str, key: &str| {
+        let path = &elements.iter().find(|e| e.key.as_deref() == Some(row)).unwrap_or_else(|| panic!("no row {row}")).path;
+        elements.iter().filter(|e| e.path.starts_with(path.as_str()) && e.path != *path && e.key.as_deref().is_some_and(|k| k.starts_with(key))).count()
+    };
+    for (row, space) in [("space-sp1", "sp1"), ("review-w1", "spt20"), ("review-w2", "spt21"), ("review-w4", "spt23")] {
+        assert_eq!(inside(row, &format!("avatar-{space}")), 1, "{row} carries the avatar of {space}");
+        assert_eq!(inside(row, "no-space"), 0, "{row} is a space's row");
+    }
+    for row in ["review-w3", "review-w5"] {
+        assert_eq!(inside(row, "avatar-"), 0, "{row} has no space to colour");
+        assert_eq!(inside(row, "no-space"), 1, "{row} shows the empty square");
+    }
+    let name = |key: &str| {
+        let row = rect(&rt, key);
+        elements.iter().filter(|e| e.path.contains(key) && e.key.as_deref() == Some("label")).map(|e| e.rect[0] - row[0]).next().unwrap_or_else(|| panic!("no label in {key}"))
+    };
+    assert_eq!(name("space-sp1"), name("review-w3"), "a row with the empty square lines its name up with the ones that have an avatar");
+    assert_eq!(name("review-w1"), name("review-w3"));
+}
