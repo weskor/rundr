@@ -3,10 +3,11 @@
 
 use super::{keycaps, palette};
 use crate::keys::Section;
+use crate::machine_add::Progress;
 use crate::state::{Overlay, Rundr};
 use crate::{commands, theme};
 use rune::{Cx, El, Key, KeyEvent, ScrollSpec, Tx, col, el, row, text};
-use rune_kit::{Button, ButtonVariant, Dialog, IconButton, IconButtonVariant, Keybind, Kit, TextInput};
+use rune_kit::{Button, ButtonVariant, ControlSize, Dialog, IconButton, IconButtonVariant, Keybind, Kit, TextInput};
 use rune_theme_opencode::icons as ic;
 use serde_json::{Value, json};
 
@@ -16,10 +17,7 @@ pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>) {
             Overlay::Palette => palette::build(s, cx, k, layer),
             Overlay::Help => help(s, k, layer),
             Overlay::Machines => machines(s, k, layer),
-            Overlay::Board => super::board::board(s, cx, k, layer),
-            Overlay::Item => super::item::item(s, cx, k, layer),
-            Overlay::Memory => super::memory::memory(s, cx, k, layer),
-            Overlay::ProjectSettings => super::project::project_settings(s, cx, k, layer),
+            Overlay::AddMachine => add_machine(s, k, layer),
             Overlay::Confirm { title, detail, action, command, args } => confirm(k, title, detail, action, command, args, layer),
             Overlay::Prompt { title, hint, command, args } => prompt(s, k, title, hint, command, args, layer),
             Overlay::Peek { address } => layer.extend(peek(s, cx, k, address)),
@@ -140,8 +138,143 @@ fn machines(s: &Rundr, k: &Kit, layer: &mut Vec<El>) {
         .pb(16.0)
         .gap(12.0)
         .child(col().key("machines-list").w_full().children(rows))
-        .child(text("Add a machine from a terminal: hc machine add <name> <ssh target>. rundr shows the ones the core knows.").font(k.ty.small).color(c.text_faint).wrap());
+        .child(row().justify_end().child(Button::new("Add machine").variant(ButtonVariant::Neutral).on_press_tx(|s: &mut Rundr, tx: &mut Tx| s.run("machine.add", Value::Null, tx)).build(k).key("machines-add")));
     dialog("machines", "Machines", 520.0).fit().child(body).build(k, layer);
+}
+
+// ---- add a machine -----------------------------------------------------------------
+
+/// The right end of a host's row: where adding it stands.
+fn add_state(s: &Rundr, k: &Kit, target: &str) -> El {
+    let c = &k.c;
+    let st = theme::status(k.dark);
+    let key = |what: &str| format!("add-{what}-{target}");
+    if crate::machine_add::is_added(&s.machines, target) {
+        return row().key(key("done")).gap(5.0).center_y().child(rune::icon(&ic::CHECK, 13.0).color(c.success.fg)).child(text("Added").font(k.ty.small).color(c.success.fg));
+    }
+    match s.machine_add.progress.get(target) {
+        Some(Progress::Adding) => row().key(key("adding")).gap(6.0).center_y().child(rune_kit::Spinner::new().size(12.0).color(st.working).build(k)).child(text("Connecting").font(k.ty.small).color(c.text_muted)),
+        Some(Progress::Terminal(address)) => {
+            let address = address.clone();
+            row().key(key("terminal")).gap(8.0).center_y().child(text("Waiting in its terminal").font(k.ty.small).color(st.blocked)).child(
+                Button::new("Open")
+                    .variant(ButtonVariant::Ghost)
+                    .control_size(ControlSize::Small)
+                    .on_press_tx(move |s: &mut Rundr, tx: &mut Tx|  s.run("terminal.peek", json!({ "terminal": address }), tx))
+                    .build(k)
+                    .key(key("open")),
+            )
+        }
+        _ => {
+            let target = target.to_owned();
+            Button::new("Add").variant(ButtonVariant::Neutral).control_size(ControlSize::Small).on_press(move |s: &mut Rundr| s.add_machine(&target)).build(k).key(key("press"))
+        }
+    }
+}
+
+/// What went wrong with a target, under its row, and the note a Mac that was added gets.
+fn add_notes(s: &Rundr, k: &Kit, target: &str) -> Vec<El> {
+    let (c, st) = (&k.c, theme::status(k.dark));
+    let mut out = Vec::new();
+    if let Some(Progress::Failed(why)) = s.machine_add.progress.get(target) {
+        out.push(col().key(format!("add-why-{target}")).w_full().px(35.0).pb(6.0).child(text(why.clone()).font(k.ty.small).color(st.blocked).wrap()));
+    }
+    if let Some(mac) = s.machine_add.macs.get(target) {
+        let opened = s.machine_add.opened.contains(target);
+        let go = {
+            let target = target.to_owned();
+            {
+                let key = format!("add-mac-open-{target}");
+                Button::new(format!("Open the setting on {}", mac.name)).variant(ButtonVariant::Neutral).on_press(move |s: &mut Rundr| s.open_mac_setting(&target)).build(k).key(key)
+            }
+        };
+        let card = col()
+            .key(format!("add-mac-{target}"))
+            .w_full()
+            .padding(12.0)
+            .gap(8.0)
+            .radius(k.radius.lg)
+            .fill(st.blocked.alpha(0.08))
+            .border(1.0, st.blocked.alpha(0.25))
+            .child(text(format!("{} is a Mac: allow its folders once", mac.name)).font(k.ty.ui_medium).color(c.text_base))
+            .child(
+                text("macOS asks on the Mac\u{2019}s own screen before an agent reads Desktop, Documents or Downloads, and waits until someone answers. Give herdr-core Full Disk Access there and it never asks again: in the list, press + and pick this file:")
+                    .font(k.ty.small)
+                    .color(c.text_muted)
+                    .wrap(),
+            )
+            .child(row().w_full().px(8.0).py(4.0).radius(k.radius.md).fill(c.bg_deep).border(1.0, c.border_weak).child(text(mac.core.clone()).font(k.ty.small).color(c.text_base).wrap()))
+            .child(row().gap(8.0).center_y().child(go).children(opened.then(|| text("It\u{2019}s open on the Mac\u{2019}s screen.").font(k.ty.small).color(c.text_faint))));
+        out.push(col().key(format!("add-mac-slot-{target}")).w_full().px(10.0).pb(8.0).child(card));
+    }
+    out
+}
+
+fn add_machine(s: &Rundr, k: &Kit, layer: &mut Vec<El>) {
+    let c = &k.c;
+    let hosts: Vec<El> = match &s.machine_add.hosts {
+        None => vec![text("Reading ~/.ssh/config\u{2026}").key("add-reading").font(k.ty.small).color(c.text_faint)],
+        Some(list) => list
+            .iter()
+            .flat_map(|h| {
+                let line = row()
+                    .key(format!("add-row-{}", h.alias))
+                    .w_full()
+                    .h(40.0)
+                    .px(10.0)
+                    .gap(10.0)
+                    .center_y()
+                    .radius(k.radius.lg)
+                    .hover(c.hover)
+                    .child(rune::icon(&ic::SERVER, 15.0).color(c.icon_muted))
+                    .child(text(h.alias.clone()).font(k.ty.ui).color(c.text_base))
+                    .child(text(h.sub()).font(k.ty.small).color(c.text_faint).truncate().grow(1.0).shrink())
+                    .child(add_state(s, k, &h.alias));
+                std::iter::once(line).chain(add_notes(s, k, &h.alias))
+            })
+            .collect(),
+    };
+    let typed = s.machine_add.input.text.trim().to_owned();
+    let listed: std::collections::HashSet<&str> = s.machine_add.hosts.iter().flatten().map(|h| h.alias.as_str()).collect();
+    let input = TextInput::new(&s.machine_add.input)
+        .placeholder("user@host")
+        .label("How ssh reaches the machine")
+        .on_edit(|s: &mut Rundr| &mut s.machine_add.input)
+        .on_key(|s: &mut Rundr, ev: &KeyEvent, _tx: &mut Tx| s.prompt_key(ev))
+        .on_submit(|s: &mut Rundr, _tx: &mut Tx| {
+            let target = s.machine_add.input.text.to_owned();
+            s.add_machine(&target);
+        })
+        .build(k)
+        .key("add-input");
+    let go = Button::new("Add")
+        .variant(ButtonVariant::Submit)
+        .disabled(typed.is_empty() || matches!(s.machine_add.progress.get(&typed), Some(Progress::Adding)))
+        .on_press(|s: &mut Rundr| {
+            let target = s.machine_add.input.text.to_owned();
+            s.add_machine(&target);
+        })
+        .build(k)
+        .key("add-typed");
+    let heading = |key: &str, label: &str|  row().key(key.to_owned()).w_full().pt(14.0).pb(6.0).child(text(label.to_owned()).font(k.ty.small_medium).color(c.text_faint));
+    let body = col()
+        .key("add-machine-body")
+        .w_full()
+        .px(16.0)
+        .pb(16.0)
+        .child(text("A VPS, a Mac mini, a box at home: rundr reaches it over ssh, and agents there keep running while your laptop sleeps.").font(k.ty.small).color(c.text_muted).wrap())
+        .child(heading("add-h-config", if s.machine_add.hosts.as_ref().is_some_and(Vec::is_empty) { "Your ssh config lists no hosts" } else { "From your ssh config" }))
+        .child(col().key("add-hosts").w_full().max_h(280.0).min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).children(hosts))
+        .child(heading("add-h-typed", "Or type how ssh reaches it"))
+        .child(row().key("add-typed-row").w_full().gap(8.0).center_y().child(input.grow(1.0)).child(go))
+        .children(match s.machine_add.progress.get(&typed) {
+            Some(Progress::Failed(why)) if !typed.is_empty() => Some(row().key("add-typed-why").w_full().pt(6.0).child(text(why.clone()).font(k.ty.small).color(theme::status(k.dark).blocked).wrap())),
+            Some(Progress::Adding | Progress::Terminal(_)) if !typed.is_empty() => Some(row().key("add-typed-state").w_full().pt(8.0).justify_end().child(add_state(s, k, &typed))),
+            _ => None,
+        })
+        // A Mac added by a typed target is in no row above: its note is here, whatever is typed now.
+        .children(s.machine_add.macs.keys().filter(|t| !listed.contains(t.as_str())).flat_map(|t| add_notes(s, k, t)));
+    dialog("add-machine", "Add a machine", 520.0).fit().child(body).build(k, layer);
 }
 
 // ---- confirm and prompt ------------------------------------------------------------

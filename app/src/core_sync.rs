@@ -4,6 +4,7 @@
 //! when the core goes away. Ported from herdr-app's `window.rs`; it is the same protocol, so
 //! rundr and herdr-app can share a core.
 
+use crate::folders::Job;
 use crate::state::{Failure, Phase, Rundr};
 use crate::{programs, titles};
 use rundr_core::hc::{self, Core, EventLines, Mismatch, Stream};
@@ -31,7 +32,8 @@ const FOLDER_FALLBACK: Duration = Duration::from_secs(60);
 
 /// Whether to ask a terminal's folder for its repo and branch again: only when
 /// the answer could have changed. It moved, a command or an agent's turn just
-/// ended there (a checkout, a commit), or a repo's fallback is due.
+/// ended there (a checkout, a commit), or a repo's fallback is due. A commit or fetch in a local repository is seen by
+/// `folders`, which asks again by itself.
 pub fn recheck(last: Option<&FolderCheck>, cwd: &str, busy: bool, active: bool) -> bool {
     let Some(last) = last else { return true };
     last.cwd != cwd || (last.busy && !busy) || (active && last.repo && last.at.elapsed() > FOLDER_FALLBACK)
@@ -112,45 +114,6 @@ pub fn adoptable(record: &Value, space: &str, tab: Option<&str>, machine: Option
     let label = record.pointer("/labels/herdr.space").and_then(Value::as_str);
     let labeled_tab = record.pointer("/labels/herdr.tab").and_then(Value::as_str).filter(|s| !s.is_empty());
     record["state"] == "live" && label == Some(mirror::local(space, machine)) && labeled_tab == tab.map(|t| mirror::local(t, machine))
-}
-
-/// A folder's checkout, branch and project from what git printed for `rundr_lead::project::GIT_ARGS` in `cwd`
-/// (the one function the CLI uses too: `project::parse_git`), and whether it is a repo (or git couldn't say). `ran`:
-/// whether git exited 0, its stdout and stderr; `None` when it couldn't be run at all. `local`: this computer.
-pub fn folder_facts(cwd: &str, ran: Option<(bool, &str, &str)>, local: bool) -> (model::FolderInfo, bool) {
-    let none = model::FolderInfo { top: cwd.into(), branch: None, main: String::new(), id: String::new() };
-    let Some((true, out, _)) = ran else {
-        // Only git's own "no" means no repo; a failed run, a repo without commits
-        // or one git won't read are asked again.
-        let no = ran.is_some_and(|(_, _, err)| err.to_lowercase().contains("not a git repository"));
-        return (none, !no);
-    };
-    let Some(placed) = rundr_lead::project::parse_git(cwd, out, local) else { return (none, true) };
-    (model::FolderInfo { top: placed.top, branch: placed.branch, main: placed.project.repo.to_string_lossy().into_owned(), id: placed.project.id }, true)
-}
-
-const GIT_ARGS: [&str; 5] = rundr_lead::project::GIT_ARGS;
-
-/// The repo a folder of this machine is in (see `folder_facts`).
-fn folder_info(cwd: &str, home: &str) -> (model::FolderInfo, bool) {
-    if cwd == home {
-        return (folder_facts(cwd, Some((false, "", "not a git repository")), true).0, false);
-    }
-    // Through the crate's `git`: the folder's own config may name a program (a filesystem monitor) and must not run one.
-    let ran = rundr_lead::exec::run("git", &["-C", cwd].into_iter().chain(GIT_ARGS).collect::<Vec<_>>(), None, Duration::from_secs(20)).ok();
-    let ran = ran.map(|o| (o.ok, o.stdout, o.stderr));
-    folder_facts(cwd, ran.as_ref().map(|(ok, out, err)| (*ok, out.as_str(), err.as_str())), true)
-}
-
-/// The same for a folder on another machine: git runs there, asked through the core
-/// (`machine.exec`, which is what `hc exec --on` is).
-fn remote_folder_info(core: &Core, machine: &str, cwd: &str) -> (model::FolderInfo, bool) {
-    use base64::Engine;
-    let argv: Vec<&str> = ["git"].into_iter().chain(rundr_lead::exec::GIT_BASE).chain(["-C", cwd]).chain(GIT_ARGS).collect();
-    let params = json!({ "argv": argv, "on": machine, "timeout": 20 });
-    let decoded = |v: &Value, k: &str| base64::engine::general_purpose::STANDARD.decode(v[k].as_str().unwrap_or_default()).ok().map(|b| String::from_utf8_lossy(&b).into_owned());
-    let ran = core.call_timeout("machine.exec", params, Duration::from_secs(30)).ok().filter(|r| r["timed_out"] != true).and_then(|r| Some((r["code"] == 0, decoded(&r, "stdout")?, decoded(&r, "stderr")?)));
-    folder_facts(cwd, ran.as_ref().map(|(ok, out, err)| (*ok, out.as_str(), err.as_str())), false)
 }
 
 impl Rundr {
@@ -476,6 +439,7 @@ impl Rundr {
             self.model.spaces.retain(|s| s.machine.as_deref().is_none_or(|m| states.contains_key(m)));
             changed |= before != self.model.spaces.len();
             self.machines = kept;
+            self.machine_add_seen();
         }
         changed
     }
@@ -578,8 +542,6 @@ impl Rundr {
         self.live = shape_listing(&v);
         *self.live_addresses.borrow_mut() = self.live.keys().cloned().collect();
         self.tend_terminals(true, tx);
-        // The lead may be running again: what it did not get is sent.
-        self.retry_when_due();
     }
 
     /// The addresses on screen now, for done-vs-seen.
@@ -781,7 +743,8 @@ impl Rundr {
     /// Reads each terminal's live folder, and its repo and branch for the sidebar.
     fn track_folders(&mut self) {
         let home = self.home();
-        let mut todo: HashMap<(Option<String>, String), Vec<String>> = HashMap::new();
+        let mut asked: HashSet<crate::folders::Key> = HashSet::new();
+        let mut in_use: HashSet<crate::folders::Key> = HashSet::new();
         let mut moved = false;
         let live: Vec<(String, Value)> = self.live.iter().map(|(a, r)| (a.clone(), r.clone())).collect();
         for (addr, rec) in &live {
@@ -803,50 +766,44 @@ impl Rundr {
             };
             let busy = programs::busy(status, &program);
             let last = self.folders_checked.get_mut(addr);
+            let key = (addr.split_once('/').map(|(m, _)| m.to_owned()), cwd.clone());
             if recheck(last.as_deref(), &cwd, busy, self.window_active) {
                 moved |= self.cwds.get(addr) != Some(&cwd);
                 self.cwds.insert(addr.clone(), cwd.clone());
                 let repo = last.as_ref().is_none_or(|l| l.cwd != cwd || l.repo); // until git says otherwise
                 self.folders_checked.insert(addr.clone(), FolderCheck { at: Instant::now(), cwd: cwd.clone(), busy, repo });
-                // Another machine's terminal (`vps/t7`): git runs there.
-                todo.entry((addr.split_once('/').map(|(m, _)| m.to_owned()), cwd)).or_default().push(addr.clone());
+                // Another machine's terminal (`vps/t7`): git runs there. Once per machine and folder, however many terminals are there.
+                if asked.insert(key.clone()) {
+                    self.folders.ask(key.clone(), Job { core: self.core.clone(), home: home.clone() });
+                }
             } else if let Some(last) = last {
                 last.busy = busy;
             }
+            in_use.insert(key);
         }
         self.folders_checked.retain(|a, _| self.live.contains_key(a));
+        self.folders.retain(&in_use);
         // Refresh unnamed spaces when a terminal moves.
         if moved {
             self.note_pane_folders();
         }
-        // Once per machine and folder, however many terminals are there.
-        for ((on, cwd), addrs) in todo {
-            let home = home.clone();
-            let core = self.core.clone();
-            self.host.spawn("rundr-git", move |host| {
-                let asked = cwd.clone();
-                let (info, repo) = match (&on, &core) {
-                    (None, _) => folder_info(&asked, &home),
-                    (Some(machine), Some(core)) => remote_folder_info(core, machine, &asked),
-                    (Some(_), None) => return,
-                };
-                host.post(move |s, tx| {
-                    let mut changed = false;
-                    // Not one that moved on meanwhile: its own answer is coming.
-                    for addr in addrs.into_iter().filter(|a| s.cwds.get(a) == Some(&cwd)) {
-                        if let Some(check) = s.folders_checked.get_mut(&addr) {
-                            check.repo = repo;
-                        }
-                        if s.model.folder_info.get(&addr) != Some(&info) {
-                            s.model.folder_info.insert(addr, info.clone());
-                            changed = true;
-                        }
-                    }
-                    if changed {
-                        s.sync(tx);
-                    }
-                });
-            });
+    }
+
+    /// What git said about a folder (`folders`): for every terminal there, on the UI thread, the facts the sidebar shows.
+    pub fn folder_answered(&mut self, machine: Option<String>, cwd: String, info: model::FolderInfo, repo: bool, tx: &mut Tx) {
+        let here: Vec<String> = self.cwds.iter().filter(|(a, c)| **c == cwd && a.split_once('/').map(|(m, _)| m) == machine.as_deref()).map(|(a, _)| a.clone()).collect();
+        let mut changed = false;
+        for addr in here {
+            if let Some(check) = self.folders_checked.get_mut(&addr) {
+                check.repo = repo;
+            }
+            if self.model.folder_info.get(&addr) != Some(&info) {
+                self.model.folder_info.insert(addr, info.clone());
+                changed = true;
+            }
+        }
+        if changed {
+            self.sync(tx);
         }
     }
 
@@ -951,23 +908,6 @@ mod tests {
         assert!(!adoptable(&record("finished"), "sp1", Some("tb1"), None));
         assert!(!adoptable(&record("live"), "sp1", Some("tb2"), None));
         assert!(adoptable(&record("live"), "vps/sp1", Some("vps/tb1"), Some("vps")));
-    }
-
-    #[test]
-    fn git_s_answer_becomes_a_repo_and_branch_or_a_reason_to_ask_again() {
-        let facts = |ran| folder_facts("/src/app", ran, false);
-        let (info, repo) = facts(Some((true, "/src/app/.git\n/src/app\nmain\n", "")));
-        assert_eq!((info.top.as_str(), info.branch.as_deref(), info.main.as_str(), repo), ("/src/app", Some("main"), "/src/app", true));
-        let (info, _) = facts(Some((true, "/src/app/.git\n/src/app\nHEAD\n", "")));
-        assert_eq!(info.branch, None, "a detached head has no branch");
-        let (info, repo) = facts(Some((false, "", "fatal: not a git repository (or any of the parent directories): .git")));
-        assert_eq!((info.top.as_str(), info.branch, repo), ("/src/app", None, false), "git said no: not asked again");
-        assert!(facts(Some((false, "", "fatal: bad object HEAD"))).1, "a repo git won't read is asked again");
-        assert!(facts(None).1, "git couldn't be run (or the machine didn't answer): asked again");
-        assert!(facts(Some((true, "just one line\n", ""))).1);
-        // A linked worktree is placed in its main checkout's project.
-        let (info, _) = facts(Some((true, "/src/app/.git\n/src/app-wt-fix\nfix\n", "")));
-        assert_eq!((info.top.as_str(), info.main.as_str(), info.id.as_str()), ("/src/app-wt-fix", "/src/app", "/src/app/.git"));
     }
 
     #[test]

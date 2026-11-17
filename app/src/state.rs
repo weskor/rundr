@@ -72,14 +72,8 @@ pub enum Overlay {
     Palette,
     Help,
     Machines,
-    /// The review board over the window: the lead's work items by state.
-    Board,
-    /// The review surface of one work item (`item_review`): its diff, threads and the note to its worker.
-    Item,
-    /// A project's lead memory, read-only (`memory`).
-    Memory,
-    /// A project's own lead settings (`project_dialog`).
-    ProjectSettings,
+    /// Add a machine over ssh (`machine_add`).
+    AddMachine,
     Confirm { title: String, detail: String, action: String, command: String, args: Value },
     /// Asks for a name (space.rename, tab.rename), then runs the command with it.
     Prompt { title: String, hint: String, command: String, args: Value },
@@ -94,16 +88,13 @@ pub struct Ui {
     pub sidebar_width: f32,
     /// The width the sidebar opens to from its rail.
     pub wide_width: f32,
-    /// Remote machine groups folded in the sidebar (`machine:<name>`). Projects and Other never fold: ids that an older
-    /// version saved for them (`project:<id>`, `other`) are dropped when this is read.
+    /// Machine groups folded in the sidebar (`machine:<name>`).
     pub folded: Vec<String>,
-    /// The review surface shows the diff split (old and new side by side) rather than unified.
-    pub review_split: bool,
 }
 
 impl Default for Ui {
     fn default() -> Self {
-        Ui { sidebar_width: 268.0, wide_width: 268.0, folded: Vec::new(), review_split: false }
+        Ui { sidebar_width: 268.0, wide_width: 268.0, folded: Vec::new() }
     }
 }
 
@@ -141,7 +132,11 @@ pub struct Rundr {
     pub machines: Vec<Value>,
     pub cwds: HashMap<String, String>,
     pub folders_checked: HashMap<String, crate::core_sync::FolderCheck>,
+    /// The git looks at those folders, run off the UI thread.
+    pub folders: crate::folders::Folders,
     pub listed_once: bool,
+    /// Which spaces the sidebar shows yet: a new one waits for its git facts (`spaces::Held`).
+    pub held: crate::spaces::Held,
     pub born: RefCell<HashMap<String, Instant>>,
     pub changing_terminals: HashSet<String>,
     /// A terminal being kept in a tab of its own, by address: the new tab's id, which the
@@ -177,14 +172,6 @@ pub struct Rundr {
     pub ui_written: String,
     pub tracker: Tracker,
     pub tracker_written: String,
-    /// The lead agent's work items and what the forge last said of each (`lead.rs`).
-    pub lead: crate::lead::Lead,
-    /// The review surface of a work item (`item_review.rs`).
-    pub item_review: crate::item_review::ItemReview,
-    /// A project's lead memory, shown read-only (`memory.rs`).
-    pub memory: crate::memory::Memory,
-    /// The project settings dialog (`views/project.rs`).
-    pub project_dialog: crate::views::project::Dialog,
 
     pub terms: HashMap<String, TermSlot>,
     /// The terminal shown in a pane in place of its own (`terminal.show`), by pane.
@@ -192,6 +179,9 @@ pub struct Rundr {
     pub overlays: Vec<Overlay>,
     pub palette: crate::views::palette::PaletteState,
     pub prompt: rune::TextEdit,
+    pub machine_add: crate::machine_add::MachineAdd,
+    /// Agent groups folded in the sidebar (`agents::Group::id`); a session's, as in herdr-app.
+    pub folded_agents: HashSet<String>,
     pub toasts: crate::toasts::Toasts,
     pub pane_drag: Option<PaneDrag>,
     pub divider_drag: Option<DividerDrag>,
@@ -232,6 +222,7 @@ impl Rundr {
             space_colors: crate::space_colors::SpaceColors::load(),
             flights: RefCell::new(HashMap::new()),
             releases: Vec::new(),
+            folders: crate::folders::Folders::new(host.clone()),
             host,
             phase: Phase::Connecting,
             core: None,
@@ -251,6 +242,7 @@ impl Rundr {
             cwds: HashMap::new(),
             folders_checked: HashMap::new(),
             listed_once: false,
+            held: crate::spaces::Held::default(),
             born: RefCell::new(HashMap::new()),
             changing_terminals: HashSet::new(),
             keeping: HashMap::new(),
@@ -269,15 +261,13 @@ impl Rundr {
             ui_written: String::new(),
             tracker,
             tracker_written: String::new(),
-            lead: crate::lead::Lead::load(),
-            item_review: Default::default(),
-            memory: Default::default(),
-            project_dialog: Default::default(),
             terms: HashMap::new(),
             swapped: HashMap::new(),
             overlays: Vec::new(),
             palette: Default::default(),
             prompt: rune::TextEdit::new(""),
+            machine_add: Default::default(),
+            folded_agents: HashSet::new(),
             toasts: Default::default(),
             pane_drag: None,
             divider_drag: None,
@@ -358,17 +348,13 @@ impl Rundr {
     }
 
     pub fn close_overlay(&mut self) {
-        // A base branch typed in the project settings dialog and not yet committed is saved with it.
-        if matches!(self.overlays.last(), Some(Overlay::ProjectSettings)) {
-            self.commit_project_base();
-        }
         self.overlays.pop();
     }
 
     /// Opens an overlay once (a second palette press doesn't stack another).
     pub fn open_overlay(&mut self, overlay: Overlay) {
         let same = |a: &Overlay, b: &Overlay| std::mem::discriminant(a) == std::mem::discriminant(b);
-        if matches!(overlay, Overlay::Palette | Overlay::Help | Overlay::Machines | Overlay::Board | Overlay::Item | Overlay::Memory | Overlay::ProjectSettings) {
+        if matches!(overlay, Overlay::Palette | Overlay::Help | Overlay::Machines | Overlay::AddMachine) {
             self.overlays.retain(|o| !same(o, &overlay));
         }
         if matches!(overlay, Overlay::Peek { .. }) {

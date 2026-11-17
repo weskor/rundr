@@ -241,6 +241,11 @@ impl Model {
         folder_name(&folder, home)
     }
 
+    /// What git said about a space's first terminal's folder.
+    pub fn space_info(&self, p: &Space) -> Option<&FolderInfo> {
+        p.tabs.iter().flat_map(|c| c.root.terminals()).next().and_then(|n| n.terminal()).and_then(|a| self.folder_info.get(a))
+    }
+
     /// What a tab is called: its name, else its place in its space (1, 2, ...).
     pub fn tab_name(p: &Space, c: &Tab) -> String {
         if !c.name.is_empty() {
@@ -552,16 +557,25 @@ pub fn addresses(node: &Node) -> Vec<String> {
     node.terminals().iter().filter_map(|n| n.terminal().map(str::to_owned)).collect()
 }
 
+/// What git says about a terminal's folder: its checkout, branch and distance from upstream, and the repository it
+/// belongs to (spaces in one repository nest under their main checkout in the sidebar).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct FolderInfo {
     /// The checkout's top folder (a worktree's own), else the folder itself.
     pub top: String,
     pub branch: Option<String>,
-    /// The checkout the project works from (the main checkout; a bare repository: the bare directory), empty when
-    /// git did not say (not a repository).
-    pub main: String,
-    /// The project's id: the repository's canonical common git directory (`rundr_lead::project`); empty likewise.
-    pub id: String,
+    /// Commits ahead of and behind the upstream branch (0 without one).
+    pub ahead: u32,
+    pub behind: u32,
+    /// The repository's common git directory: what every checkout of one repository shares. Empty when the folder is not
+    /// in a repository (or git could not say).
+    pub repo: String,
+    /// The checkout's own git directory (a linked worktree's lies inside the repository's).
+    pub git_dir: String,
+    /// The repository's name: the folder that holds its `.git`, else the bare directory without `.git`.
+    pub name: String,
+    /// A linked worktree rather than the repository's own checkout.
+    pub linked: bool,
 }
 
 #[cfg(test)]
@@ -591,7 +605,7 @@ mod tests {
         assert_eq!(m.space_name(&p, "/home/me"), "~");
         m.pane_folders.insert("x1".into(), "/src/notes".into());
         assert_eq!(m.space_name(&p, "/home/me"), "notes");
-        m.folder_info.insert("t1".into(), FolderInfo { top: "/src/herdr".into(), branch: Some("main".into()), main: "/src/herdr".into(), id: "/src/herdr/.git".into() });
+        m.folder_info.insert("t1".into(), FolderInfo { top: "/src/herdr".into(), branch: Some("main".into()), repo: "/src/herdr/.git".into(), name: "herdr".into(), ..Default::default() });
         assert_eq!(m.space_name(&p, "/home/me"), "herdr");
         let names: Vec<String> = p.tabs.iter().map(|c| Model::tab_name(&p, c)).collect();
         assert_eq!(names.iter().map(String::as_str).collect::<Vec<_>>(), ["1", "review", "3"]);

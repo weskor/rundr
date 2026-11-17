@@ -5,18 +5,16 @@
 
 mod agents;
 mod alerts;
-mod cli;
 mod commands;
 mod core_sync;
 mod dispatch;
-mod flow;
+mod folders;
 mod geometry;
-mod item_review;
+mod git;
 mod icons;
 mod keys;
 mod launch;
-mod lead;
-mod memory;
+mod machine_add;
 mod paste;
 mod process_cwd;
 mod programs;
@@ -24,13 +22,13 @@ mod scenes;
 mod settings;
 mod settings_window;
 mod space_colors;
+mod spaces;
 mod state;
 mod sync;
 mod terms;
 mod theme;
 mod titles;
 mod toasts;
-mod tree;
 mod views;
 
 use rune::{AppSpec, Cx, El, Ime, KeyEvent, Tx};
@@ -42,7 +40,6 @@ fn init() -> Rundr {
     // A scene is its own state; it never meets a core.
     if !scenes::requested() {
         s.connect();
-        s.start_review_poller();
     }
     s
 }
@@ -86,11 +83,6 @@ fn on_quit(s: &mut Rundr, _tx: &mut Tx) {
 }
 
 fn main() {
-    // `rundr work …` / `rundr review …`: the lead's commands. They never open a window or meet the core.
-    let args: Vec<String> = std::env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned()).collect();
-    if let Some(code) = cli::run(&args) {
-        std::process::exit(code);
-    }
     #[cfg(target_os = "macos")]
     rundr_core::core_bin::fill_path();
     rune::prewarm_gpu();

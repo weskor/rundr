@@ -2581,17 +2581,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3d595e54a326bc53c1c197b32d295e14b169e3cfeaa8dc82b529f947fba6bcf5"
 
 [[package]]
-name = "pulldown-cmark"
-version = "0.13.6"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3db2be46835f013dd3f4fa7f5f7402c537787b54ebb6fe2b94bbdd7e2669bb7b"
-dependencies = [
- "bitflags 2.13.2",
- "memchr",
- "unicase",
-]
-
-[[package]]
 name = "pxfm"
 version = "0.1.30"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2778,7 +2767,6 @@ dependencies = [
  "png 0.18.1",
  "pollster",
  "rundr-core",
- "rundr-lead",
  "rundr-term",
  "rune",
  "rune-kit",
@@ -2795,17 +2783,6 @@ version = "0.0.0"
 dependencies = [
  "anyhow",
  "async-channel",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "rundr-lead"
-version = "0.0.0"
-dependencies = [
- "blake3",
- "getrandom 0.3.4",
- "rundr-core",
  "serde",
  "serde_json",
 ]
@@ -2923,7 +2900,6 @@ name = "rune-kit"
 version = "0.0.1"
 source = "git+https://github.com/anomalyco/rune?rev=7ed827a2b969ec737323c3e80d2bfc1b8032b609#7ed827a2b969ec737323c3e80d2bfc1b8032b609"
 dependencies = [
- "pulldown-cmark",
  "rune",
  "rune-highlights",
  "rune-motion",
@@ -3686,12 +3662,6 @@ dependencies = [
  "tempfile",
  "windows-sys 0.61.2",
 ]
-
-[[package]]
-name = "unicase"
-version = "2.10.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "357cc3acc6a036009fd6c973ed009037c732d60d0b4f6c673e9041497482a28f"
 
 [[package]]
 name = "unicode-ident"

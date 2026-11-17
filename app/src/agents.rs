@@ -41,17 +41,16 @@ pub struct Kid {
     pub status: Option<String>,
 }
 
-/// How the sidebar lists the work: as a tree of projects (the default), or flat across all projects, most
-/// urgent first. Older saves said `priority` or `grouped` (the agents list's two ways): they load as the
-/// default, since neither means what these do.
+/// How the agents list is ordered (herdr-app's `agents.sort`): by priority (Needs you, Done, Working, Idle), or grouped
+/// by space.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Sort {
-    Urgency,
+    Grouped,
     /// Also what a name this version does not know loads as: one odd value must not reset the whole file.
     #[default]
-    #[serde(alias = "priority", alias = "grouped", other)]
-    Project,
+    #[serde(other)]
+    Priority,
 }
 
 /// A sub-agent without a pane isn't in the list: its raw word, error counting as
@@ -177,6 +176,83 @@ impl Tracker {
     }
 }
 
+/// One group of the list: a header and the agents under it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Group {
+    /// `pinned`, `sec-<rank>` (priority) or `sp-<space>` (grouped): what folding is keyed by.
+    pub id: String,
+    pub label: String,
+    /// The header's colour word (blocked, done, working) in priority sections.
+    pub status: Option<&'static str>,
+    /// Indexes into `Arranged::list`.
+    pub members: Vec<usize>,
+}
+
+pub struct Arranged {
+    /// Every agent in the order the list shows them (also the order agent.next walks).
+    pub list: Vec<Agent>,
+    pub groups: Vec<Group>,
+}
+
+const SECTION: [(u8, &str, Option<&str>); 3] = [(4, "Needs you", Some("blocked")), (3, "Done", Some("done")), (2, "Working", Some("working"))];
+
+fn section_label(rank: u8) -> (&'static str, Option<&'static str>) {
+    SECTION.iter().find(|s| s.0 == rank).map_or(("Idle", None), |s| (s.1, s.2))
+}
+
+/// Orders and groups the agents the way herdr-app's list does.
+pub fn arrange(tracker: &Tracker, agents: &[Agent], kids: &[Kid]) -> Arranged {
+    let listed: HashMap<&str, &str> = agents.iter().map(|a| (a.address.as_str(), a.status.as_str())).collect();
+    let urgency: HashMap<String, u8> = agents
+        .iter()
+        .map(|a| {
+            let kids_max = tree(kids, &a.address).iter().map(|s| rank_of(kid_status(&kids[s.kid], &listed))).max().unwrap_or(0);
+            (a.address.clone(), tracker.rank(a).max(kids_max))
+        })
+        .collect();
+    let by_priority = tracker.sort == Sort::Priority;
+    let mut list: Vec<Agent> = agents.to_vec();
+    if by_priority {
+        list.sort_by(|x, y|  urgency[&y.address].cmp(&urgency[&x.address]).then(tracker.since(&y.address).cmp(&tracker.since(&x.address))).then(y.seq.cmp(&x.seq)));
+    }
+    let pinned: Vec<Agent> = tracker.pins.iter().filter_map(|p| list.iter().find(|a| &a.address == p).cloned()).collect();
+    let rest: Vec<Agent> = list.iter().filter(|a| !tracker.pins.contains(&a.address)).cloned().collect();
+    let pinned_count = pinned.len();
+    let list: Vec<Agent> = pinned.into_iter().chain(rest).collect();
+
+    // Groups in list order: spaces (grouped) or priority sections. Agents of a
+    // space are next to each other in the list, so neighbours make a group.
+    let mut groups: Vec<Group> = Vec::new();
+    if pinned_count > 0 {
+        groups.push(Group { id: "pinned".into(), label: "Pinned".into(), status: None, members: (0..pinned_count).collect() });
+    }
+    for (i, a) in list.iter().enumerate().skip(pinned_count) {
+        let r = match urgency[&a.address] {
+            0 => 1,
+            r => r,
+        };
+        let (id, label, status) = if by_priority {
+            let (label, status) = section_label(r);
+            (format!("sec-{r}"), label.to_owned(), status)
+        } else {
+            (format!("sp-{}", a.space), a.space_name.clone(), None)
+        };
+        match groups.last_mut() {
+            Some(g) if g.id == id => g.members.push(i),
+            _ => groups.push(Group { id, label, status, members: vec![i] }),
+        }
+    }
+    Arranged { list, groups }
+}
+
+/// The most urgent status among a group's agents (for a folded header).
+pub fn top_status<'a>(statuses: impl IntoIterator<Item = &'a str>) -> Option<&'a str> {
+    statuses.into_iter().fold(None, |top: Option<&str>, s| match top {
+        Some(t) if rank_of(t) >= rank_of(s) => Some(t),
+        _ => Some(s),
+    })
+}
+
 /// What an agent's row says: the tracker's word (a done agent being looked at stays done), and when a
 /// sub-agent is more urgent than it, that one's word (a parent takes its most urgent sub-agent's place).
 pub fn family_status(tracker: &Tracker, a: &Agent, kids: &[Kid], listed: &HashMap<&str, &str>) -> &'static str {
@@ -192,6 +268,35 @@ fn word(status: &str) -> &'static str {
         "working" => "working",
         "idle" => "idle",
         _ => "",
+    }
+}
+
+/// What follows a row's name, per row of `(space name, label)` (herdr-app's `detail`): the label is a tab someone named or
+/// the agent's own title, never an automatic tab number (`2`) unless two rows would otherwise read the same.
+pub fn details(rows: &[(&str, &str)]) -> Vec<Option<String>> {
+    let numbered = |label: &str| !label.is_empty() && label.bytes().all(|b| b.is_ascii_digit());
+    let mut out: Vec<Option<String>> = rows.iter().map(|(_, label)| (!numbered(label) && !label.is_empty()).then(|| (*label).to_owned())).collect();
+    let mut unnamed: HashMap<&str, usize> = HashMap::new();
+    for ((space, _), detail) in rows.iter().zip(&out) {
+        if detail.is_none() {
+            *unnamed.entry(space).or_default() += 1;
+        }
+    }
+    for ((space, label), detail) in rows.iter().zip(out.iter_mut()) {
+        if detail.is_none() && !label.is_empty() && unnamed[space] > 1 {
+            *detail = Some((*label).to_owned());
+        }
+    }
+    out
+}
+
+/// The dim words after a row's name: the program, then `>` and what it is doing (its tab's name or its own title) unless that is
+/// the program's name again.
+pub fn detail_line(program: Option<&str>, detail: Option<&str>) -> Option<String> {
+    match (program.filter(|p| !p.is_empty()), detail.filter(|d| !d.is_empty())) {
+        (Some(p), Some(d)) if !p.eq_ignore_ascii_case(d) => Some(format!("{p} > {d}")),
+        (Some(p), _) => Some(p.to_owned()),
+        (None, d) => d.map(str::to_owned),
     }
 }
 
@@ -230,6 +335,49 @@ mod tests {
     }
 
     #[test]
+    fn a_tab_number_names_a_row_only_when_two_rows_would_read_alike() {
+        let rows = [("api", "2"), ("web", "3"), ("web", "3"), ("web", "fix login"), ("db", "")];
+        let shown = details(&rows);
+        assert_eq!(shown, [None, Some("3".into()), Some("3".into()), Some("fix login".into()), None]);
+    }
+
+    #[test]
+    fn the_words_after_a_name_are_the_program_then_what_it_does() {
+        assert_eq!(detail_line(Some("Pi"), Some("HEX: Research")), Some("Pi > HEX: Research".into()));
+        assert_eq!(detail_line(Some("Pi"), Some("pi")), Some("Pi".into()));
+        assert_eq!(detail_line(Some("Pi"), None), Some("Pi".into()));
+        assert_eq!(detail_line(None, Some("2")), Some("2".into()));
+        assert_eq!(detail_line(Some(""), None), None);
+    }
+
+    fn ids(a: &Arranged) -> Vec<&str> {
+        a.list.iter().map(|a| a.address.as_str()).collect()
+    }
+
+    #[test]
+    fn priority_sorts_blocked_done_working_idle_then_recent_change_then_seq() {
+        let mut t = Tracker::default();
+        let agents = vec![agent("t1", "a", "idle", 1), agent("t2", "a", "working", 2), agent("t3", "b", "blocked", 3), agent("t4", "b", "done", 4), agent("t5", "b", "working", 5)];
+        t.track(&agents, 1000);
+        t.changed.get_mut("t5").unwrap().at = 2000; // t5 changed more recently than t2
+        let a = arrange(&t, &agents, &[]);
+        assert_eq!(ids(&a), ["t3", "t4", "t5", "t2", "t1"]);
+        let labels: Vec<_> = a.groups.iter().map(|g| (g.label.as_str(), g.members.len())).collect();
+        assert_eq!(labels, [("Needs you", 1), ("Done", 1), ("Working", 2), ("Idle", 1)]);
+        assert_eq!(a.groups[0].status, Some("blocked"));
+        assert_eq!(a.groups[3].status, None);
+    }
+
+    #[test]
+    fn grouped_keeps_order_and_groups_neighbours_by_space() {
+        let t = Tracker { sort: Sort::Grouped, ..Default::default() };
+        let agents = vec![agent("t1", "a", "idle", 1), agent("t2", "a", "working", 2), agent("t3", "b", "blocked", 3)];
+        let a = arrange(&t, &agents, &[]);
+        assert_eq!(ids(&a), ["t1", "t2", "t3"]);
+        assert_eq!(a.groups.iter().map(|g| (g.label.as_str(), g.members.clone())).collect::<Vec<_>>(), [("A", vec![0, 1]), ("B", vec![2])]);
+    }
+
+    #[test]
     fn a_parent_takes_its_most_urgent_sub_agent_s_place() {
         let t = Tracker::default();
         let agents = [agent("t1", "a", "idle", 1), agent("t2", "a", "working", 2)];
@@ -240,13 +388,14 @@ mod tests {
     }
 
     #[test]
-    fn old_saved_sort_values_load_as_the_default_and_the_new_ones_round_trip() {
+    fn saved_sort_values_load_and_an_odd_one_is_priority() {
         let load = |text: &str| serde_json::from_str::<Tracker>(text).unwrap().sort;
-        assert_eq!(load(r#"{"sort": "priority"}"#), Sort::Project);
-        assert_eq!(load(r#"{"sort": "grouped"}"#), Sort::Project);
-        assert_eq!(load(r#"{"sort": "urgency"}"#), Sort::Urgency);
-        assert_eq!(load("{}"), Sort::Project);
-        assert_eq!(serde_json::to_string(&Sort::Urgency).unwrap(), "\"urgency\"");
+        assert_eq!(load(r#"{"sort": "priority"}"#), Sort::Priority);
+        assert_eq!(load(r#"{"sort": "grouped"}"#), Sort::Grouped);
+        // What an older rundr wrote for its project tree (`urgency`, `project`) is not a way to sort agents.
+        assert_eq!(load(r#"{"sort": "urgency"}"#), Sort::Priority);
+        assert_eq!(load("{}"), Sort::Priority);
+        assert_eq!(serde_json::to_string(&Sort::Grouped).unwrap(), "\"grouped\"");
     }
 
     #[test]
@@ -287,11 +436,16 @@ mod tests {
         assert_eq!(t.rank(&agents[0]), 3);
         let listed: HashMap<&str, &str> = agents.iter().map(|a| (a.address.as_str(), a.status.as_str())).collect();
         assert_eq!(family_status(&t, &agents[0], &[], &listed), "done", "still done while it is looked at");
+        let section = |a: &Arranged, address: &str|  a.groups.iter().find(|g| g.members.iter().any(|m| a.list[*m].address == address)).map(|g| g.label.clone());
+        let arranged = arrange(&t, &agents, &[]);
+        assert_eq!(section(&arranged, "t1").as_deref(), Some("Done"), "it is listed under Done while it is looked at");
+        assert_eq!(section(&arranged, "t2").as_deref(), Some("Working"));
         // Leaving it lets it fall to Idle.
         agents[0].focused = false;
         agents[1].focused = true;
         t.hold(&agents);
         assert_eq!(t.rank(&agents[0]), 1);
+        assert_eq!(section(&arrange(&t, &agents, &[]), "t1").as_deref(), Some("Idle"));
     }
 
     #[test]

@@ -125,6 +125,12 @@ impl Status {
     }
 }
 
+/// A terminal colour of this appearance's palette by number (`ansi2` is green, `ansi1` red, `ansi3` yellow): what the
+/// sidebar draws commits ahead and behind and a request's dot in, as herdr-app does.
+pub fn ansi(dark: bool, n: usize) -> Color {
+    color(palette(dark).ansi[n])
+}
+
 /// `#rrggbb` as a colour (a program's tile).
 pub fn hex(s: &str) -> Option<Color> {
     rune::color::hex(s.trim())

@@ -78,7 +78,7 @@ fn the_sidebar_runs_the_windows_height_and_the_tabs_start_at_its_edge() {
         ("rail, traffic lights", mac_insets(), Sidebar::Rail, rail_width(mac_insets().leading)),
     ] {
         for size in [SIZE, (1280.0, 800.0), (720.0, 460.0)] {
-            let rt = window("projects", size, insets, sidebar);
+            let rt = window("sidebar", size, insets, sidebar);
             let (side, bar, main, work) = (rect(&rt, "sidebar"), rect(&rt, "titlebar"), rect(&rt, "main"), rect(&rt, "work"));
             assert_eq!(side, [0.0, 0.0, width, size.1], "{what} at {size:?}: the sidebar spans the window top to bottom");
             assert_eq!((bar[0], bar[1], bar[2]), (width, 0.0, size.0 - width), "{what} at {size:?}: the tab strip is right of the sidebar, to the window's right edge");
@@ -109,10 +109,10 @@ fn the_rail_holds_the_traffic_lights_and_a_missing_sidebar_leaves_them_room() {
 /// Entering full screen takes the traffic lights away: the rail goes back to its plain width and nothing is reserved.
 #[test]
 fn without_the_lights_a_rail_is_the_plain_one() {
-    let rt = window("projects", SIZE, ChromeInsets::default(), Sidebar::Rail);
+    let rt = window("sidebar", SIZE, ChromeInsets::default(), Sidebar::Rail);
     assert_eq!(rect(&rt, "sidebar")[2], RAIL_WIDTH);
     assert_eq!(rt.state.lights.get(), 0.0);
-    let with = window("projects", SIZE, mac_insets(), Sidebar::Rail);
+    let with = window("sidebar", SIZE, mac_insets(), Sidebar::Rail);
     assert_eq!(with.state.lights.get(), 76.0);
 }
 
@@ -121,7 +121,7 @@ fn without_the_lights_a_rail_is_the_plain_one() {
 #[test]
 fn the_top_strips_drag_the_window_and_their_buttons_press() {
     for insets in [ChromeInsets::default(), mac_insets()] {
-        let mut rt = window("projects", SIZE, insets, Sidebar::Scene);
+        let mut rt = window("sidebar", SIZE, insets, Sidebar::Scene);
         // Where the traffic lights are (macOS) or would be: bare strip, which AppKit's lights sit over.
         assert_eq!(press(&mut rt, 30.0, 22.0), Some(TitlebarAction::Drag), "the sidebar's strip, left of its toggle");
         assert_eq!(press(&mut rt, 150.0, 4.0), Some(TitlebarAction::Drag), "the sidebar's strip, above its toggle");
@@ -140,8 +140,9 @@ fn the_top_strips_drag_the_window_and_their_buttons_press() {
         assert_eq!(press(&mut rt, 60.0, HEIGHT + 17.0), None, "the sidebar's head is below the strip: it does not drag");
     }
     // A double press on the strip is the titlebar's double click.
-    let mut rt = window("projects", SIZE, mac_insets(), Sidebar::Scene);
-    for (x, label) in [(30.0, "the sidebar's strip"), (700.0, "the tab strip")] {
+    let mut rt = window("sidebar", SIZE, mac_insets(), Sidebar::Scene);
+    let tabs = rect(&rt, "tabs");
+    for (x, label) in [(30.0, "the sidebar's strip"), (tabs[0] + tabs[2] - 6.0, "the tab strip")] {
         rt.pointer_move(x, 22.0);
         let actions: Vec<_> = (0..2)
             .map(|_| {
@@ -163,7 +164,7 @@ fn nothing_sits_under_the_traffic_lights() {
     let rects = lights.traffic_light_rects().unwrap();
     let m = 4.0;
     let zone = [rects[0][0] - m, rects[0][1] - m, rects[2][0] + rects[2][2] + m, rects[2][1] + rects[2][3] + m];
-    for (what, scene, sidebar) in [("open", "projects", Sidebar::Scene), ("rail", "projects", Sidebar::Rail), ("open, one pane", "pane", Sidebar::Scene), ("rail, review", "review", Sidebar::Rail)] {
+    for (what, scene, sidebar) in [("open", "sidebar", Sidebar::Scene), ("rail", "sidebar", Sidebar::Rail), ("open, one pane", "pane", Sidebar::Scene), ("rail, agents", "sidebar", Sidebar::Rail)] {
         let rt = window(scene, SIZE, mac_insets(), sidebar);
         for e in rt.elements() {
             let drawn = e.text.is_some() || matches!(e.role, "icon" | "button" | "textbox");
@@ -183,20 +184,6 @@ fn element(rt: &Runtime<Rundr>, key: &str) -> rune::ElementInfo {
     rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).unwrap_or_else(|| panic!("no element {key:?}"))
 }
 
-/// How many elements whose key starts with `key` are inside the element keyed `row`.
-fn inside(rt: &Runtime<Rundr>, row: &str, key: &str) -> usize {
-    let path = element(rt, row).path;
-    rt.elements().iter().filter(|e| e.path.starts_with(path.as_str()) && e.path != path && e.key.as_deref().is_some_and(|k| k.starts_with(key))).count()
-}
-
-/// The x of the name of a row, from the row's own left edge: a row's `label`, or a project header's name (its second child).
-fn name_x(rt: &Runtime<Rundr>, row: &str) -> f32 {
-    let r = element(rt, row);
-    let under = |e: &rune::ElementInfo| e.path.starts_with(r.path.as_str()) && e.path != r.path;
-    let label = rt.elements().into_iter().find(|e| under(e) && (e.key.as_deref() == Some("label") || (e.text.is_some() && e.path.ends_with("/#1"))));
-    label.unwrap_or_else(|| panic!("no name in {row}")).rect[0] - r.rect[0]
-}
-
 /// The avatar of a space row that is its own entry (Other, a machine's, the flat list): herdr-app's colour for its place in
 /// the list and the first letter of its name, 18 points, at the row's leading end.
 #[test]
@@ -210,233 +197,5 @@ fn a_space_that_is_its_own_entry_has_its_avatar_in_herdr_apps_colour_with_its_le
         assert_eq!(said_under(&rt, &avatar.path).as_deref(), Some(letter), "{id}: the first letter of the space's name");
         let row = rect(&rt, &format!("space-{id}"));
         assert!(avatar.rect[0] >= row[0] && avatar.rect[0] + 18.0 < row[0] + 30.0, "{id}: at the row's leading end");
-    }
-}
-
-/// A project is called by the space the person named, and its header's avatar is that space's: the same colour and letter herdr-app
-/// draws for it. The scene is the owner's own sidebar: a main checkout's space named `Payments API`, a repository with only a
-/// named worktree space open, one with no named space, two repositories whose spaces are both `Billing`, a lead folder with no space,
-/// and two spaces outside any repository.
-#[test]
-fn a_project_is_named_by_its_space_and_its_header_wears_that_spaces_avatar() {
-    let rt = window("names", SIZE, ChromeInsets::default(), Sidebar::Scene);
-    // (header key, name, avatar colour: the hue of the space the project is named after, or of the repository's id when no space is open; its letter)
-    for (key, name, colour, letter) in [
-        ("project-payments-api", "Payments API", "#22a99aff", "C"),
-        ("project-storefront-toolkit", "Storefront Toolkit", "#5b8defff", "E"),
-        ("project-rundr", "rundr", "#8b7cf6ff", "R"),
-        ("project-api", "Billing (api)", "#3fae6aff", "B"),
-        ("project-billing-api", "Billing (billing-api)", "#d9649aff", "B"),
-        ("project-infra", "infra", "#8b7cf6ff", "I"),
-        ("project-ledger", "ledger", "#3fae6aff", "L"),
-    ] {
-        let header = element(&rt, key);
-        assert_eq!(header_name(&rt, &header.path).as_deref(), Some(name), "{key}: the header's name");
-        let avatar = element(&rt, &key.replace("project-", "project-avatar-"));
-        assert_eq!((avatar.rect[2], avatar.rect[3]), (18.0, 18.0), "{key}: 18 points");
-        assert_eq!((avatar.fill.hex().as_str(), said_under(&rt, &avatar.path).as_deref()), (colour, Some(letter)), "{key}: its colour and the name's letter");
-    }
-    // A row does not say again what its header says: the name appears once, in the header.
-    for name in ["Payments API", "Storefront Toolkit"] {
-        assert_eq!(rt.elements().iter().filter(|e| e.text.as_deref() == Some(name)).count(), 1, "{name} is on the screen once");
-    }
-    // The two spaces outside any repository are entries of their own with their own avatars, level with the headers.
-    for (id, hex) in [("sp7", "#22a99aff"), ("sp8", "#e3814fff")] {
-        assert_eq!(element(&rt, &format!("avatar-{id}")).fill.hex(), hex);
-    }
-    assert_eq!(element(&rt, "avatar-sp7").rect[0], element(&rt, "project-avatar-payments-api").rect[0], "in the headers' column");
-    assert_eq!(name_x(&rt, "space-sp7"), name_x(&rt, "project-rundr"), "and their names start where the headers' do");
-}
-
-/// A project with no space open (only a lead folder or work items) has an avatar like the others: the first letter of the name its
-/// header shows and one of the six hues, chosen from its repository's id; two such projects differ here. Once a space is open for it
-/// the space's colour takes over, and nothing is kept for the project (`space-colors.json` is per space id).
-#[test]
-fn a_project_with_no_space_has_a_letter_and_a_hue_until_a_space_gives_it_a_colour() {
-    let mut rt = window("names", SIZE, ChromeInsets::default(), Sidebar::Scene);
-    let look = |rt: &Runtime<Rundr>, key: &str| {
-        let a = element(rt, key);
-        (a.fill.hex(), said_under(rt, &a.path))
-    };
-    // `/work/infra/.git` and `/work/ledger/.git` hash to ansi5 (purple) and ansi2 (green).
-    assert_eq!(look(&rt, "project-avatar-infra"), ("#8b7cf6ff".to_owned(), Some("I".to_owned())));
-    assert_eq!(look(&rt, "project-avatar-ledger"), ("#3fae6aff".to_owned(), Some("L".to_owned())));
-    // A space is opened in the repository: its colour (the next one the rule hands out: blue) and the name's letter.
-    rt.update(|s, _| {
-        s.model.add_space("sp9", "", "/work/infra", rundr_core::model::Tab::new("tab9", "main", "p9", "t9"));
-        s.model.folder_info.insert("t9".into(), rundr_core::model::FolderInfo { top: "/work/infra".into(), branch: Some("main".into()), main: "/work/infra".into(), id: "/work/infra/.git".into() });
-        s.model.active = Some("sp1".into());
-    });
-    for _ in 0..120 {
-        rt.frame(1.0 / 60.0);
-    }
-    assert_eq!(look(&rt, "project-avatar-infra"), ("#5b8defff".to_owned(), Some("I".to_owned())), "the space's colour takes over");
-    assert_eq!(look(&rt, "project-avatar-ledger"), ("#3fae6aff".to_owned(), Some("L".to_owned())), "the other project keeps its hue");
-    // The space gone again: the hue it had before, the same on every build.
-    rt.update(|s, _| s.model.spaces.retain(|p| p.id != "sp9"));
-    for _ in 0..120 {
-        rt.frame(1.0 / 60.0);
-    }
-    assert_eq!(look(&rt, "project-avatar-infra"), ("#8b7cf6ff".to_owned(), Some("I".to_owned())));
-    assert!(rt.state.space_colors.kept.keys().all(|id| rt.state.model.space(id).is_some()), "nothing is kept for a project: only space ids");
-}
-
-/// No avatar slot draws an empty square: every avatar the sidebar draws (a space's, a project's, a row with no space's) is a filled
-/// square with a letter, in the plain and urgency views of every scene that shows a sidebar; no element has the old empty square's key.
-#[test]
-fn no_sidebar_scene_has_an_empty_avatar_square() {
-    for scene in ["names", "projects", "review", "avatars", "trees", "rail"] {
-        let rail = scene == "rail";
-        for urgency in [false, true] {
-            let mut rt = window(scene, SIZE, ChromeInsets::default(), Sidebar::Scene);
-            rt.update(|s, _| s.tracker.sort = if urgency { crate::agents::Sort::Urgency } else { crate::agents::Sort::Project });
-            for _ in 0..4 {
-                rt.frame(1.0 / 60.0);
-            }
-            let mut seen = 0;
-            for e in rt.elements() {
-                let key = e.key.as_deref().unwrap_or_default();
-                assert_ne!(key, "no-space", "{scene}: the empty square's key");
-                if key.starts_with("avatar-") || key.starts_with("project-avatar-") {
-                    seen += 1;
-                    assert!(e.fill.hex().ends_with("ff"), "{scene} {key}: filled: {}", e.fill.hex());
-                    assert!(said_under(&rt, &e.path).is_some_and(|t| !t.is_empty()), "{scene} {key}: has a letter");
-                }
-            }
-            // The rail draws numbers and marks, no avatar: nothing to be empty there.
-            assert_eq!(seen > 0, !rail, "{scene} (urgency {urgency}): avatars drawn {seen}");
-        }
-    }
-}
-
-/// In the urgency view no header carries the project: a work item whose worktree is not open as a space still has an avatar: its
-/// project's colour and the first letter of its own name.
-#[test]
-fn a_row_with_no_space_has_its_projects_colour_and_its_own_letter_in_the_urgency_view() {
-    let mut rt = window("projects", SIZE, ChromeInsets::default(), Sidebar::Scene);
-    rt.update(|s, _| s.tracker.sort = crate::agents::Sort::Urgency);
-    for _ in 0..4 {
-        rt.frame(1.0 / 60.0);
-    }
-    let tree = rt.state.tree();
-    // (the row without a space, its project's id, the letter of its branch)
-    for (item, project, letter) in [("w3", "/work/herdr-core/.git", "F"), ("w5", "/work/customer-portal-frontend/.git", "F")] {
-        let avatar = element(&rt, &format!("avatar-item-{item}"));
-        let g = tree.groups.iter().find(|g| g.id == project).unwrap();
-        let want = match g.space.as_deref() {
-            Some(id) => element(&rt, &format!("avatar-{id}")).fill.hex(),
-            None => crate::theme::space_mark(g.tone, true).hex(),
-        };
-        assert_eq!((avatar.fill.hex(), said_under(&rt, &avatar.path).as_deref()), (want, Some(letter)), "{item}");
-    }
-}
-
-/// The text of a header's name and, when it has one, the part that tells two projects apart, as one string.
-fn header_name(rt: &Runtime<Rundr>, header: &str) -> Option<String> {
-    let name = rt.elements().iter().find(|e| e.path.starts_with(header) && e.path.ends_with("/#1") && e.text.is_some()).and_then(|e| e.text.clone())?;
-    let suffix = rt.elements().iter().find(|e| e.path.starts_with(header) && e.key.as_deref().is_some_and(|k| k.starts_with("project-suffix-"))).and_then(|e| e.text.clone());
-    Some(suffix.map_or(name.clone(), |s| format!("{name} {s}")))
-}
-
-/// The sidebar `width` points wide (open, so 160 or more), settled.
-fn widen(rt: &mut Runtime<Rundr>, width: f32) {
-    rt.update(|s, _| s.ui.sidebar_width = width);
-    for _ in 0..180 {
-        rt.frame(1.0 / 60.0);
-    }
-}
-
-/// The width of the text of the element `key` (the header's name is its second child, found by its text).
-fn text_width(rt: &Runtime<Rundr>, header: &str, wanted: &str) -> f32 {
-    let path = element(rt, header).path;
-    rt.elements().into_iter().find(|e| e.path.starts_with(path.as_str()) && e.text.as_deref() == Some(wanted)).unwrap_or_else(|| panic!("no {wanted:?} in {header}")).rect[2]
-}
-
-/// The name has the room first. At the default 268 points the two real names read in full (as wide as they are in a wide sidebar) with
-/// their Start control after them and no status word; where the room is short the part that tells two projects apart is cut before the
-/// name; a running lead's status word goes before the name does (its mark stays) and `may merge`, when on, stays.
-#[test]
-fn a_header_gives_its_name_the_room_first() {
-    let mut rt = window("names", SIZE, ChromeInsets::default(), Sidebar::Scene);
-    let real = [("project-payments-api", "Payments API"), ("project-storefront-toolkit", "Storefront Toolkit"), ("project-rundr", "rundr")];
-    let at_default: Vec<f32> = real.iter().map(|(h, n)| text_width(&rt, h, n)).collect();
-    widen(&mut rt, 480.0);
-    let natural: Vec<f32> = real.iter().map(|(h, n)| text_width(&rt, h, n)).collect();
-    for (((header, name), at), whole) in real.iter().zip(&at_default).zip(&natural) {
-        assert!((at - whole).abs() < 0.5, "{name} is cut at the default width: {at} of {whole}");
-        assert!(whole > &30.0, "{name}: measured {whole}");
-        let start = rect(&rt, &header.replace("project-", "project-start-"));
-        let path = element(&rt, header).path;
-        let shown = rt.elements().into_iter().find(|e| e.path.starts_with(path.as_str()) && e.text.as_deref() == Some(name)).unwrap();
-        assert!(start[0] >= shown.rect[0] + shown.rect[2] + 4.0, "{header}: Start is after the whole name");
-    }
-    assert!(natural[0] > 120.0, "the real name is wide: {}", natural[0]);
-    // No lead, no word: Start says it.
-    assert!(rt.elements().iter().all(|e| !e.key.as_deref().is_some_and(|k| k.starts_with("project-status-"))), "no status word on a project with no lead");
-    // At 268 again, with the suffix: `Billing (billing-api)` shows in full; at the narrowest open sidebar the suffix is cut, the name is not.
-    widen(&mut rt, 268.0);
-    let (billing, whole_suffix) = (text_width(&rt, "project-billing-api", "Billing"), {
-        let s = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("project-suffix-billing-api")).unwrap();
-        s.rect[2]
-    });
-    widen(&mut rt, 200.0);
-    let cut = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("project-suffix-billing-api")).unwrap();
-    assert_eq!(text_width(&rt, "project-billing-api", "Billing"), billing, "the name is whole where the suffix is cut");
-    assert!(cut.rect[2] < whole_suffix - 1.0, "the suffix is cut first: {} of {whole_suffix}", cut.rect[2]);
-}
-
-/// A running lead's status word yields before its name; its mark stays; the `may merge` mark stays when it is on.
-#[test]
-fn the_status_word_yields_before_the_name_and_may_merge_stays() {
-    let mut rt = window("project-settings", (1280.0, 800.0), ChromeInsets::default(), Sidebar::Scene);
-    let has = |rt: &Runtime<Rundr>, key: &str| rt.elements().iter().any(|e| e.key.as_deref() == Some(key));
-    assert!(has(&rt, "project-status-rundr") && has(&rt, "project-maymerge-herdr-core"), "room at the default width");
-    widen(&mut rt, 160.0);
-    assert!(!has(&rt, "project-status-rundr"), "the word yields where the name needs the room");
-    assert!(!has(&rt, "project-status-herdr-core"), "nor does the other project's word fit beside its `may merge`");
-    assert!(has(&rt, "project-maymerge-herdr-core"), "may merge stays");
-    let name = rt.elements().into_iter().find(|e| e.path.contains("/project-herdr-core/") && e.text.as_deref() == Some("herdr-core")).unwrap();
-    let merge = element(&rt, "project-maymerge-herdr-core");
-    assert!(merge.rect[0] >= name.rect[0] + name.rect[2] - 0.5, "may merge is after the name, not over it");
-}
-
-/// A rename shows up at once, without a restart: the header, and the avatar's letter with it.
-#[test]
-fn renaming_the_space_a_project_is_named_after_renames_the_project() {
-    let mut rt = window("names", SIZE, ChromeInsets::default(), Sidebar::Scene);
-    let header = |rt: &Runtime<Rundr>| header_name(rt, &element(rt, "project-payments-api").path);
-    assert_eq!(header(&rt).as_deref(), Some("Payments API"));
-    rt.update(|s, _| s.model.spaces.iter_mut().find(|p| p.id == "sp1").unwrap().name = "Mesh".into());
-    for _ in 0..3 {
-        rt.frame(1.0 / 60.0);
-    }
-    assert_eq!(header(&rt).as_deref(), Some("Mesh"));
-    assert_eq!(said_under(&rt, &element(&rt, "project-avatar-payments-api").path).as_deref(), Some("M"), "the avatar's letter follows the name");
-    // Un-naming it: the repository folder's name.
-    rt.update(|s, _| s.model.spaces.iter_mut().find(|p| p.id == "sp1").unwrap().name = String::new());
-    for _ in 0..3 {
-        rt.frame(1.0 / 60.0);
-    }
-    assert_eq!(header(&rt).as_deref(), Some("payments-api"), "no space has a name now: the folder's");
-}
-
-/// Under a header every row (the main checkout, a worktree, a work item's) carries the branch icon, 14 points on whole points, and
-/// all their names start in one column; the headers and the spaces outside repositories have none and name theirs level with the
-/// header's own name; sub-agents hang deeper.
-#[test]
-fn every_row_under_a_header_has_the_branch_icon_and_the_names_share_one_column() {
-    let rt = window("projects", SIZE, ChromeInsets::default(), Sidebar::Scene);
-    let rows = ["space-sp1", "space-sp2", "review-w1", "review-w2", "review-w3", "review-w4", "review-w5"];
-    for row in rows {
-        assert_eq!(inside(&rt, row, "branch"), 1, "{row} carries the branch icon");
-        assert_eq!(inside(&rt, row, "avatar-"), 0, "{row}: the project's avatar is the header's, not repeated");
-        let icon = rt.elements().into_iter().find(|e| e.path.starts_with(element(&rt, row).path.as_str()) && e.key.as_deref() == Some("branch")).unwrap();
-        assert_eq!((icon.rect[2], icon.rect[3]), (14.0, 14.0), "{row}: 14 points");
-        assert!(icon.rect.iter().all(|v| v.fract() == 0.0), "{row}: on whole points, so it draws crisp at scale 1: {:?}", icon.rect);
-        assert_eq!(name_x(&rt, row), name_x(&rt, "space-sp1"), "{row}: one column of names");
-    }
-    for header in ["project-rundr", "project-herdr-core", "project-customer-portal-frontend", "project-infra"] {
-        assert_eq!(inside(&rt, header, "branch"), 0, "{header} has an avatar, not the icon");
-        assert!(name_x(&rt, header) < name_x(&rt, "space-sp1"), "{header}: a row is a level under it");
     }
 }

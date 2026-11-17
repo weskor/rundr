@@ -25,6 +25,11 @@ fn golden_dir() -> PathBuf {
 }
 
 fn check(scene: &str) {
+    check_sized(scene, None);
+}
+
+/// `check` at a window size other than the usual 1000x640 (a scene that is taller than that).
+fn check_sized(scene: &str, size: Option<&str>) {
     if cfg!(not(target_os = "macos")) {
         eprintln!("skipping golden {scene}: goldens are drawn on macOS");
         return;
@@ -34,7 +39,10 @@ fn check(scene: &str) {
         let name = format!("{scene}-{theme}");
         let golden = golden_dir().join(format!("{name}.png"));
         let actual = std::env::temp_dir().join(format!("rundr-golden-{}-{name}-actual.png", std::process::id()));
-        common::run(scene, theme, &[&"--snap", &actual]);
+        match size {
+            Some(size) => common::run(scene, theme, &[&"--size", &size, &"--snap", &actual]),
+            None => common::run(scene, theme, &[&"--snap", &actual]),
+        };
         if std::env::var("RUNDR_UPDATE_GOLDENS").as_deref() == Ok("1") {
             std::fs::create_dir_all(golden_dir()).unwrap();
             std::fs::copy(&actual, &golden).unwrap();
@@ -107,26 +115,6 @@ fn peek() {
 }
 
 #[test]
-fn review() {
-    check("review");
-}
-
-#[test]
-fn board() {
-    check("board");
-}
-
-#[test]
-fn project() {
-    check("project");
-}
-
-#[test]
-fn projects() {
-    check("projects");
-}
-
-#[test]
 fn rail() {
     check("rail");
 }
@@ -139,4 +127,19 @@ fn avatars() {
 #[test]
 fn names() {
     check("names");
+}
+
+#[test]
+fn trees() {
+    check("trees");
+}
+
+#[test]
+fn sidebar() {
+    check_sized("sidebar", Some("1000x900"));
+}
+
+#[test]
+fn sidebar_local() {
+    check("sidebar-local");
 }

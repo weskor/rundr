@@ -2,7 +2,7 @@
 //! Every change is written at once and the main window reloads it live (it also watches
 //! the file, so editing by hand works the same way).
 
-use crate::settings::{self, DEFAULT_FONT, DEFAULT_POLL, MAX_FONT, MAX_POLL, MAX_ZOOM, MIN_FONT, MIN_POLL, MIN_ZOOM, Settings, TextSmoothing, Theme};
+use crate::settings::{self, DEFAULT_FONT, MAX_FONT, MAX_ZOOM, MIN_FONT, MIN_ZOOM, Settings, TextSmoothing, Theme};
 use crate::state::Rundr;
 use rune::{AppHandle, Cx, El, KeyEvent, ScrollSpec, TextEdit, Tx, WindowHandle, col, el, row, text};
 use rune_kit::{ControlSize, IconButton, IconButtonVariant, Kit, SegmentedControl, Switch, TextInput};
@@ -30,13 +30,10 @@ pub struct SettingsUi {
     /// What's wrong with the file on disk, if a hand edit broke it.
     pub error: Option<String>,
     pub font: TextEdit,
-    /// Whether merging by leads is confirmed for every project (`merge-grants.json`). The file may ask for it without this
-    /// window; the switch shows what is confirmed, and turning it on here is what confirms it.
-    confirmed_merge: bool,
 }
 
 pub fn init() -> SettingsUi {
-    let mut s = SettingsUi { settings: Settings::default(), error: None, font: TextEdit::new(""), confirmed_merge: false };
+    let mut s = SettingsUi { settings: Settings::default(), error: None, font: TextEdit::new("") };
     s.load();
     s
 }
@@ -50,9 +47,6 @@ impl SettingsUi {
                     self.font = TextEdit::new(s.font.clone());
                 }
                 self.settings = s;
-                // `lead.merge_when_ready: true` written by hand (or by a lead) is a request, not a grant: shown off until turned on here.
-                self.confirmed_merge = rundr_lead::grants::load(&settings::home_dir()).global;
-                self.settings.lead.merge_when_ready &= self.confirmed_merge;
             }
             Err(e) => self.error = Some(e),
         }
@@ -64,27 +58,12 @@ impl SettingsUi {
         if self.error.is_some() {
             return;
         }
-        // The switch was pressed here: that is the confirmation, made before the file says so.
-        let confirmed = self.settings.lead.merge_when_ready != self.confirmed_merge;
-        if confirmed {
-            if let Err(e) = rundr_lead::grants::set_global(&settings::home_dir(), self.settings.lead.merge_when_ready) {
-                self.settings.lead.merge_when_ready = self.confirmed_merge;
-                self.error = Some(e);
-                return;
-            }
-            self.confirmed_merge = self.settings.lead.merge_when_ready;
-        }
         if !settings::write_atomic(&settings::file("settings.json"), &self.settings.text()) {
             self.error = Some("cannot write settings.json".into());
             return;
         }
         if let Some(main) = MAIN.get() {
-            main.update(move |s: &mut Rundr, _tx: &mut Tx| {
-                s.reload_settings();
-                if confirmed {
-                    s.accept_grants();
-                }
-            });
+            main.update(move |s: &mut Rundr, _tx: &mut Tx| s.reload_settings());
         }
     }
 }
@@ -204,23 +183,6 @@ pub fn view(s: &SettingsUi, cx: &mut Cx<SettingsUi>) -> El {
                 })
                 .build(k),
         );
-    let agents = ["Claude Code", "omp"];
-    let lead_agent = row()
-        .key("lead-agent")
-        .w_full()
-        .py(6.0)
-        .center_y()
-        .justify_between()
-        .child(text("Lead agent").font(k.ty.ui).color(c.text_base))
-        .child(
-            SegmentedControl::new(&agents, Some(if st.lead.agent == rundr_lead::Agent::Claude { 0 } else { 1 }))
-                .label("Lead agent")
-                .on_pick(|s: &mut SettingsUi, i: usize, _tx: &mut Tx| {
-                    s.settings.lead.agent = if i == 0 { rundr_lead::Agent::Claude } else { rundr_lead::Agent::Omp };
-                    s.apply();
-                })
-                .build(k),
-        );
     let font = row()
         .key("font")
         .w_full()
@@ -255,7 +217,8 @@ pub fn view(s: &SettingsUi, cx: &mut Cx<SettingsUi>) -> El {
             "zoom",
             "Zoom",
             format!("{:.0}%", st.zoom * 100.0),
-            |s, d, reset| s.zoom = if reset { 1.0 } else { settings::next_zoom(s.zoom, d as i32).clamp(MIN_ZOOM, MAX_ZOOM) },
+            |s, d, reset| { s.zoom = if reset { 1.0 } else { settings::next_zoom(s.zoom, d as i32).clamp(MIN_ZOOM, MAX_ZOOM)
+                } },
             || 1.0,
         ))
         .child(section(k, "Terminal"))
@@ -265,7 +228,8 @@ pub fn view(s: &SettingsUi, cx: &mut Cx<SettingsUi>) -> El {
             "font-size",
             "Font size",
             format!("{:.0}", st.font_size),
-            |s, d, reset| s.font_size = if reset { d } else { (s.font_size + d).clamp(MIN_FONT, MAX_FONT) },
+            |s, d, reset| { s.font_size = if reset { d } else { (s.font_size + d).clamp(MIN_FONT, MAX_FONT)
+                } },
             || DEFAULT_FONT,
         ))
         .child(stepper(
@@ -289,7 +253,8 @@ pub fn view(s: &SettingsUi, cx: &mut Cx<SettingsUi>) -> El {
             "opacity",
             "Background opacity",
             format!("{:.0}%", st.terminal_opacity * 100.0),
-            |s, d, reset| s.terminal_opacity = if reset { 1.0 } else { (s.terminal_opacity + d * 0.05).clamp(0.0, 1.0) },
+            |s, d, reset| { s.terminal_opacity = if reset { 1.0 } else { (s.terminal_opacity + d * 0.05).clamp(0.0, 1.0)
+                } },
             || 1.0,
         ))
         .child(stepper(
@@ -297,32 +262,14 @@ pub fn view(s: &SettingsUi, cx: &mut Cx<SettingsUi>) -> El {
             "contrast",
             "Minimum contrast",
             if st.minimum_contrast <= 1.0 { "off".to_owned() } else { format!("{:.1}", st.minimum_contrast) },
-            |s, d, reset| s.minimum_contrast = if reset { 1.0 } else { (s.minimum_contrast + d * 0.5).clamp(1.0, 21.0) },
+            |s, d, reset| { s.minimum_contrast = if reset { 1.0 } else { (s.minimum_contrast + d * 0.5).clamp(1.0, 21.0)
+                } },
             || 1.0,
         ))
         .child(smoothing)
         .child(section(k, "Alerts"))
         .child(toggle(k, "sounds", "Sounds", "A sound when an agent needs you or finishes unseen", st.sounds, |s| s.sounds = !s.sounds))
-        .child(toggle(k, "notifications", "Notifications", "A system notification for the same", st.notifications, |s| s.notifications = !s.notifications))
-        .child(section(k, "Lead"))
-        .child(text("These apply to every project. A project can override the agent, merging and the base branch: right-click its header in the sidebar, then Project settings.").key("lead-override").font(k.ty.small).color(c.text_muted).wrap())
-        .child(lead_agent)
-        .child(toggle(
-            k,
-            "merge-when-ready",
-            "Lead may merge",
-            "Lets the lead merge a ready request itself",
-            st.lead.merge_when_ready,
-            |s| s.lead.merge_when_ready = !s.lead.merge_when_ready,
-        ))
-        .child(stepper(
-            k,
-            "poll-seconds",
-            "Check reviews every",
-            format!("{} s", st.lead.poll_seconds),
-            |s, d, reset| s.lead.poll_seconds = if reset { DEFAULT_POLL } else { (s.lead.poll_seconds as i64 + d as i64 * 15).clamp(MIN_POLL as i64, MAX_POLL as i64) as u64 },
-            || DEFAULT_POLL as f32,
-        ));
+        .child(toggle(k, "notifications", "Notifications", "A system notification for the same", st.notifications, |s| s.notifications = !s.notifications,));
     body = body.child(
         text(format!("Saved in {}", settings::file("settings.json").display())).font(k.ty.small).color(c.text_faint).wrap().pt(12.0),
     );

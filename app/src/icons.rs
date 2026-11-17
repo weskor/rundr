@@ -112,16 +112,6 @@ pub static SETTINGS_GEAR: Icon = Icon {
     view: 16.0,
     body: r#"<path d="M8.5 1.5L14.5 5V12L8.5 15.5L2.5 12V5L8.5 1.5Z" stroke="currentColor"/><circle cx="8.5" cy="8.5" r="2" stroke="currentColor"/>"#,
 };
-pub static WORKSPACE: Icon = Icon {
-    name: "rundr-workspace",
-    view: 16.0,
-    body: r#"<path d="M2.5 2.5H13.5V13.5H2.5Z" stroke="currentColor" stroke-linejoin="miter"/><path d="M5 5H11V11H5Z" fill="currentColor"/>"#,
-};
-pub static OUTLINE_ROTATE_CLOCKWISE: Icon = Icon {
-    name: "rundr-outline-rotate-clockwise",
-    view: 16.0,
-    body: r#"<path d="M14.5 8A6 6 0 1 1 12.4 3.4L14.5 5.5M11 5.5H14.5V2" stroke="currentColor" stroke-linecap="square" stroke-linejoin="round"/>"#,
-};
 pub static EXPAND: Icon = Icon {
     name: "rundr-expand",
     view: 16.0,
@@ -145,27 +135,10 @@ pub static TREE_CHEVRON: Icon = Icon {
     view: 16.0,
     body: r#"<path d="M5.5 6.5L8.5 9.5L11.5 6.5" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>"#,
 };
-/// Drawn on 13 units, as the board's lanes show it (rune's is a 16 unit drawing at 13 pt: its stroke is 0.8125 there).
-pub static COMMENT: Icon = Icon {
-    name: "rundr-comment",
-    view: 13.0,
-    body: r#"<path d="M11.5 2.5H2.5V11.5H4L5 9.5H11.5V2.5Z" stroke="currentColor" stroke-width="0.8125" stroke-miterlimit="10" stroke-linecap="square"/>"#,
-};
 pub static CIRCLE_EXCLAMATION: Icon = Icon {
     name: "rundr-circle-exclamation",
     view: 16.0,
     body: r#"<path d="M8 1C11.87 1 15 4.13 15 8C15 11.87 11.87 15 8 15C4.13 15 1 11.87 1 8C1 4.13 4.13 1 8 1ZM8 2C4.69 2 2 4.69 2 8C2 11.31 4.69 14 8 14C11.31 14 14 11.31 14 8C14 4.69 11.31 2 8 2Z" fill="currentColor" fill-rule="evenodd"/><path d="M7 4H9V9H7Z" fill="currentColor"/><path d="M7 10H9V12H7Z" fill="currentColor"/>"#,
-};
-/// The review diff's add-a-comment button, drawn on 12 units as it is shown (a 16 unit drawing at 12 pt has a 1.125 stroke).
-pub static DIFF_PLUS: Icon = Icon {
-    name: "rundr-diff-plus",
-    view: 12.0,
-    body: r#"<path d="M6.5 3.5V9.5M3.5 6.5H9.5" stroke="currentColor" stroke-width="1.125" stroke-linecap="round"/>"#,
-};
-pub static DIFF_EXPAND_ALL: Icon = Icon {
-    name: "rundr-diff-expand-all",
-    view: 16.0,
-    body: r#"<path d="M5.5 5.5L8.5 2.5L11.5 5.5M5.5 10.5L8.5 13.5L11.5 10.5" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" fill="none"/>"#,
 };
 /// The worktree icon in front of a worktree's row (herdr-app's `branch.svg`: two nodes on a line and a third joined to it by a
 /// curve), drawn on the 14 units it is shown at: whole points fill the row's 16 point slot evenly, circles of radius 1 on
@@ -176,6 +149,19 @@ pub static BRANCH: Icon = Icon {
     body: r#"<circle cx="3.5" cy="3.5" r="1" stroke="currentColor" fill="none"/><circle cx="3.5" cy="10.5" r="1" stroke="currentColor" fill="none"/><circle cx="10.5" cy="4.5" r="1" stroke="currentColor" fill="none"/><path d="M3.5 4.5V9.5M10.5 5.5C10.5 8.2 7.5 8.6 4.2 9.8" stroke="currentColor" fill="none" stroke-linecap="round"/>"#,
 };
 
+/// The agents list's priority sort (Lucide's `clock`, drawn on the 16 unit grid with its strokes on pixel columns).
+pub static CLOCK: Icon = Icon {
+    name: "rundr-clock",
+    view: 16.0,
+    body: r#"<circle cx="8.5" cy="8.5" r="6" stroke="currentColor" fill="none"/><path d="M8.5 5V8.5L11 10" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"/>"#,
+};
+/// The agents list's grouped-by-space sort (Lucide's `layers`, drawn on the 16 unit grid).
+pub static LAYERS: Icon = Icon {
+    name: "rundr-layers",
+    view: 16.0,
+    body: r#"<path d="M8.5 2.5L14.5 5.5L8.5 8.5L2.5 5.5Z" stroke="currentColor" fill="none" stroke-linejoin="round"/><path d="M2.5 8.5L8.5 11.5L14.5 8.5M2.5 11.5L8.5 14.5L14.5 11.5" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"/>"#,
+};
+
 /// What draws in place of the icon rune names `name`: rundr's drawing of it, or `None` to keep rune's.
 pub fn own(name: &str) -> Option<&'static Icon> {
     Some(match name {
@@ -184,17 +170,12 @@ pub fn own(name: &str) -> Option<&'static Icon> {
         "minus" => &MINUS,
         "magnifying-glass" => &MAGNIFYING_GLASS,
         "settings-gear" => &SETTINGS_GEAR,
-        "workspace" => &WORKSPACE,
-        "outline-rotate-clockwise" => &OUTLINE_ROTATE_CLOCKWISE,
         "expand" => &EXPAND,
         "collapse" => &COLLAPSE,
         "arrow-up" => &ARROW_UP,
         "chevron-down" => &CHEVRON_DOWN,
         "kit-chevron-down" => &TREE_CHEVRON,
-        "comment" => &COMMENT,
         "circle-exclamation" => &CIRCLE_EXCLAMATION,
-        "kit-diff-plus" => &DIFF_PLUS,
-        "kit-diff-expand-all" => &DIFF_EXPAND_ALL,
         _ => return None,
     })
 }
@@ -245,31 +226,14 @@ mod tests {
             (&ic::MINUS, &MINUS, 16, 1.0),
             (&ic::MAGNIFYING_GLASS, &MAGNIFYING_GLASS, 16, 1.0),
             (&ic::SETTINGS_GEAR, &SETTINGS_GEAR, 16, 1.0),
-            (&ic::WORKSPACE, &WORKSPACE, 16, 1.0),
-            (&ic::OUTLINE_ROTATE_CLOCKWISE, &OUTLINE_ROTATE_CLOCKWISE, 16, 1.0),
             (&ic::EXPAND, &EXPAND, 16, 1.0),
             (&ic::COLLAPSE, &COLLAPSE, 16, 1.0),
             (&ic::ARROW_UP, &ARROW_UP, 16, 1.0),
             (&ic::CHEVRON_DOWN, &CHEVRON_DOWN, 16, 1.0),
             (&rune_kit::glyphs::CHEVRON_DOWN, &TREE_CHEVRON, 16, 1.0),
-            (&ic::COMMENT, &COMMENT, 13, 0.8125),
             (&ic::CIRCLE_EXCLAMATION, &CIRCLE_EXCLAMATION, 16, 1.0),
-            (&DIFF_PLUS_RUNE, &DIFF_PLUS, 12, 1.0),
-            (&DIFF_EXPAND_ALL_RUNE, &DIFF_EXPAND_ALL, 16, 1.0),
         ]
     }
-
-    /// rune's drawings of two of the kit's private icons (`rune-kit/src/diff/view.rs`), copied to measure.
-    static DIFF_PLUS_RUNE: Icon = Icon {
-        name: "kit-diff-plus",
-        view: 16.0,
-        body: r#"<path d="M8 4V12M4 8H12" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>"#,
-    };
-    static DIFF_EXPAND_ALL_RUNE: Icon = Icon {
-        name: "kit-diff-expand-all",
-        view: 16.0,
-        body: r#"<path d="M5 5.5L8 2.5L11 5.5M5 10.5L8 13.5L11 10.5" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" fill="none"/>"#,
-    };
 
     /// The ridge share of `icon` at `px` pixels: the share of its ink (coverage summed) in pixels that hold at least
     /// 85% of a stroke `weight` pixels wide. A stroke on pixel rows or centred on a pixel diagonal puts its ink there;
@@ -368,13 +332,13 @@ mod tests {
         for (rune, own_icon, _, _) in replaced() {
             assert!(std::ptr::eq(own(rune.name).expect(rune.name), own_icon), "{}", rune.name);
         }
-        assert_eq!(replaced().len(), 16);
+        assert_eq!(replaced().len(), 11);
         assert!(own("monitor").is_none() && own("").is_none() && own("rundr-plus").is_none());
     }
 
     #[test]
     fn a_drawing_is_on_the_grid_it_is_shown_at() {
-        // The 13 and 12 point icons are drawn on 13 and 12 units, so a unit is a pixel at scale 1.
+        // An icon is drawn on as many units as the points it is shown at, so a unit is a pixel at scale 1.
         for (_, own, pt, _) in replaced() {
             assert_eq!(own.view, pt as f32, "{}", own.name);
         }

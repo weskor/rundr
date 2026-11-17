@@ -15,6 +15,7 @@ impl Rundr {
     pub fn sync(&mut self, tx: &mut Tx) {
         self.colours_on_control(tx);
         self.model.order_spaces();
+        self.hold_new_spaces();
         let model = &self.model;
         let live = &self.live;
         self.swapped.retain(|p, a| model.address_of(p).is_some() && live.contains_key(a));
@@ -73,7 +74,6 @@ impl Rundr {
                 self.settings_error = None;
                 if s != self.settings {
                     self.settings = s;
-                    self.poll_interval_changed();
                     self.restyle_terminals();
                 }
             }
@@ -110,9 +110,7 @@ impl Rundr {
         // Last, so a toast a watcher just queued shows now. They keep their own wakes, so they
         // run on every poll, not twice a second.
         let toasts = self.pump_toasts(tx);
-        // The board's trips: news that is due, trips that are over.
-        let flow = self.lead.flow.tick(tx.clock(), tx);
-        watched || toasts || flow
+        watched || toasts
     }
 
     /// The twice-a-second work: settings.json and keys.json (live reload) and the agents' ages.
@@ -124,16 +122,11 @@ impl Rundr {
         self.next_poll = now + POLL;
         tx.wake_after(POLL);
         let mut changed = false;
-        let before = (self.settings.clone(), self.keys_problems.len(), self.lead.permissions.clone());
+        let before = (self.settings.clone(), self.keys_problems.len());
         self.reload_settings();
         self.reload_keys();
-        // Merging: what the files that decide it say, and a toast when one asks for it without rundr's own dialogs.
-        self.check_permissions();
-        changed |= before != (self.settings.clone(), self.keys_problems.len(), self.lead.permissions.clone());
+        changed |= before != (self.settings.clone(), self.keys_problems.len());
         changed |= self.sync_space_colors();
-        self.project_dialog_blurred();
-        // The memory view shows what is on disk: again when it changed.
-        changed |= self.memory_changed();
         // The agents list's ages ("5m") move on.
         if now.duration_since(self.aged) > Duration::from_secs(30) {
             self.aged = now;

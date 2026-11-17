@@ -11,11 +11,6 @@ pub const DEFAULT_FONT: f32 = 13.0;
 /// How big the whole window is drawn, 1 = as designed (herdr-app's range).
 pub const MIN_ZOOM: f32 = 0.5;
 pub const MAX_ZOOM: f32 = 3.0;
-/// How often the review of each work item is polled, in seconds: the default, and the range a value is put
-/// back into (`gh` and `glab` are rate limited, and a poll runs a few processes).
-pub const DEFAULT_POLL: u64 = 60;
-pub const MIN_POLL: u64 = 15;
-pub const MAX_POLL: u64 = 3600;
 
 /// The zoom `steps` tenths from `zoom` (0 resets to 1), within the range.
 pub fn next_zoom(zoom: f32, steps: i32) -> f32 {
@@ -122,25 +117,6 @@ impl TextSmoothing {
     }
 }
 
-/// The `lead` group of `settings.json`: the orchestrating agent.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct LeadSettings {
-    /// Which agent runs as the lead, and the default for `rundr work start --agent`.
-    pub agent: rundr_lead::Agent,
-    /// Let the lead agent merge a request itself when it turns ready (`rundr review merge` from inside an hc
-    /// terminal refuses otherwise). The Merge button in the app always asks you first.
-    pub merge_when_ready: bool,
-    /// Seconds between polls of each work item's request (`MIN_POLL` to `MAX_POLL`).
-    pub poll_seconds: u64,
-}
-
-impl Default for LeadSettings {
-    fn default() -> Self {
-        LeadSettings { agent: rundr_lead::Agent::default(), merge_when_ready: false, poll_seconds: DEFAULT_POLL }
-    }
-}
-
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -164,8 +140,6 @@ pub struct Settings {
     pub sounds: bool,
     /// A system notification for the same.
     pub notifications: bool,
-    /// The lead agent and its review polling.
-    pub lead: LeadSettings,
 }
 
 impl Default for Settings {
@@ -181,7 +155,6 @@ impl Default for Settings {
             terminal_smoothing: TextSmoothing::Auto,
             sounds: true,
             notifications: true,
-            lead: LeadSettings::default(),
         }
     }
 }
@@ -191,10 +164,10 @@ impl Settings {
     pub fn clamped(mut self) -> Self {
         self.font_size = if self.font_size.is_finite() { self.font_size.clamp(MIN_FONT, MAX_FONT) } else { DEFAULT_FONT };
         self.zoom = if self.zoom.is_finite() { self.zoom.clamp(MIN_ZOOM, MAX_ZOOM) } else { 1.0 };
-        self.terminal_padding = self.terminal_padding.map(|p| if p.is_finite() { p.clamp(0.0, 64.0) } else { 0.0 });
+        self.terminal_padding = self.terminal_padding.map(|p| { if p.is_finite() { p.clamp(0.0, 64.0) } else { 0.0
+            } });
         self.terminal_opacity = if self.terminal_opacity.is_finite() { self.terminal_opacity.clamp(0.0, 1.0) } else { 1.0 };
         self.minimum_contrast = if self.minimum_contrast.is_finite() { self.minimum_contrast.clamp(1.0, 21.0) } else { 1.0 };
-        self.lead.poll_seconds = self.lead.poll_seconds.clamp(MIN_POLL, MAX_POLL);
         self
     }
 
@@ -248,7 +221,7 @@ mod tests {
         // An odd value in one field resets that field, not the file: pins and stamps survive.
         std::fs::write(dir.join("agents.json"), r#"{"pins": ["t4"], "sort": "sideways"}"#).unwrap();
         let t: crate::agents::Tracker = super::load_json("agents.json").unwrap();
-        assert_eq!((t.pins, t.sort), (vec!["t4".to_owned()], crate::agents::Sort::Project));
+        assert_eq!((t.pins, t.sort), (vec!["t4".to_owned()], crate::agents::Sort::Priority));
     }
 
     use super::*;
@@ -264,18 +237,15 @@ mod tests {
         assert_eq!(s.minimum_contrast, 1.0);
         assert_eq!(s.theme, Theme::System);
         assert!(s.sounds && s.notifications);
-        // The lead's group is optional, and each of its keys too; merging is off until it is turned on.
-        assert!(!s.lead.merge_when_ready && s.lead.agent == rundr_lead::Agent::Claude);
-        let lead = Settings::parse(r#"{"lead": {"agent": "omp"}}"#).unwrap().lead;
-        assert!(lead.agent == rundr_lead::Agent::Omp && !lead.merge_when_ready);
-        assert!(Settings::parse(r#"{"lead": {"merge_when_ready": true}}"#).unwrap().lead.merge_when_ready);
-        // How often to poll: a default, and a hand edit is put back into range.
-        assert_eq!(lead.poll_seconds, DEFAULT_POLL);
-        assert_eq!(Settings::parse(r#"{"lead": {"poll_seconds": 1}}"#).unwrap().lead.poll_seconds, MIN_POLL);
-        assert_eq!(Settings::parse(r#"{"lead": {"poll_seconds": 120}}"#).unwrap().lead.poll_seconds, 120);
-        assert_eq!(Settings::parse(r#"{"lead": {"poll_seconds": 99999999}}"#).unwrap().lead.poll_seconds, MAX_POLL);
-        assert!(Settings::parse(r#"{"lead": {"agent": "gpt"}}"#).is_err());
         assert_eq!(Settings::parse("{}").unwrap(), Settings::default());
+    }
+
+    #[test]
+    fn a_settings_file_from_before_the_lead_was_removed_still_loads() {
+        let s = Settings::parse(r#"{"font_size": 15, "lead": {"agent": "omp", "merge_when_ready": true, "poll_seconds": 30}}"#).unwrap();
+        assert_eq!(s.font_size, 15.0);
+        assert_eq!(Settings { font_size: 15.0, ..Default::default() }, s);
+        assert!(!s.text().contains("lead"), "the key is not written back");
     }
 
     #[test]
