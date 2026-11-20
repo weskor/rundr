@@ -1,0 +1,649 @@
+/* Walkthrough: a lesson player on a drafting sheet. 12 columns, sizes in multiples of 4,
+   colours and type from tokens.css only. Left: steps and narration. Right: one framed sheet
+   ruled into diagram, "this step" block, transport and code. */
+
+.walk {
+  --walk-fade: 160ms; /* cross-fades keep a duration under reduced motion; movement does not */
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  grid-template-rows: minmax(0, 1fr);
+  column-gap: var(--gutter);
+  height: 100%;
+  padding: var(--margin);
+}
+
+/* Left column: 4 of 12 */
+.walk-side {
+  display: grid;
+  grid-column: span 4;
+  grid-template-rows: auto auto minmax(0, 1fr);
+  row-gap: var(--s6);
+  min-height: 0;
+}
+
+.walk-intro {
+  display: grid;
+  gap: var(--s1);
+}
+
+.walk-title {
+  font: var(--text-transcript);
+  font-weight: 500;
+}
+
+.walk-lede {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+/* A section label on a hairline: 24 px with the rule drawn inside it. */
+.walk-section-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  height: var(--s6);
+  box-shadow: inset 0 -1px 0 var(--rule);
+}
+
+/* Step rail: 32 px rows, the current one carries the accent bar. */
+.walk-rail {
+  display: grid;
+  gap: var(--s2);
+}
+
+.walk-step {
+  display: grid;
+  grid-template-columns: var(--s6) minmax(0, 1fr) fit-content(112px) var(--s2);
+  align-items: center;
+  column-gap: var(--s3);
+  width: 100%;
+  height: var(--row-list);
+  padding: 0 var(--s3);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--muted);
+  font: var(--text-body);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color var(--dur-state) var(--ease),
+    color var(--dur-state) var(--ease);
+}
+
+.walk-step:hover {
+  color: var(--fg);
+}
+
+.walk-step[data-current='true'] {
+  background: var(--raised);
+  box-shadow: inset var(--bar) 0 0 var(--accent);
+  color: var(--fg);
+  font-weight: 500;
+}
+
+.walk-step-no {
+  color: var(--faint);
+  font: var(--text-eyebrow);
+  letter-spacing: var(--track-eyebrow);
+}
+
+.walk-step[data-current='true'] .walk-step-no {
+  color: var(--accent);
+}
+
+.walk-step-file {
+  color: var(--faint);
+  font: var(--text-eyebrow);
+}
+
+/* Seen mark: an empty box, half filled when some changed lines are seen, filled when all are. */
+.walk-step-seen {
+  width: var(--s2);
+  height: var(--s2);
+  border: 1px solid var(--faint);
+  transition:
+    background-color var(--dur-state) var(--ease),
+    border-color var(--dur-state) var(--ease);
+}
+
+.walk-step-seen[data-level='part'] {
+  border-color: var(--read);
+  box-shadow: inset 3px 0 0 var(--read);
+}
+
+.walk-step-seen[data-level='full'] {
+  border-color: var(--read);
+  background: var(--read);
+}
+
+/* Narration: 15/24, upcoming words muted, spoken words full ink, the current word in the accent. */
+.walk-narration {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: var(--s3);
+  min-height: 0;
+}
+
+.walk-words {
+  position: relative; /* words measure their offsetTop against this box */
+  overflow-y: auto;
+  padding-right: var(--s2);
+  font: var(--text-transcript);
+  scroll-behavior: smooth;
+}
+
+.walk-word {
+  display: inline-block;
+  color: var(--muted);
+  transition: color var(--dur-state) var(--ease);
+}
+
+/* Each word reserves the width of its bold form, so lighting one never moves the line. */
+.walk-word::before {
+  display: block;
+  height: 0;
+  overflow: hidden;
+  content: attr(data-text);
+  font-weight: 600;
+  visibility: hidden;
+}
+
+.walk-word[data-state='past'] {
+  color: var(--fg);
+}
+
+.walk-word[data-state='current'] {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+/* Right column: 8 of 12, one sheet with hairline divisions. */
+.walk-sheet {
+  display: grid;
+  grid-column: span 8;
+  grid-template-rows: minmax(0, 5fr) auto auto minmax(0, 4fr);
+  min-height: 0;
+  overflow: hidden;
+  border: var(--hairline);
+  border-radius: var(--radius-panel);
+  background: var(--surface);
+}
+
+.walk-sheet > * + * {
+  border-top: var(--hairline);
+}
+
+/* Diagram: the paper. A dot every 24 px and a crop mark in each corner. */
+.walk-diagram {
+  position: relative;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--bg);
+}
+
+.walk-diagram svg {
+  position: absolute;
+  inset: 0;
+  display: block;
+}
+
+.walk-grid-dot {
+  fill: var(--rule);
+}
+
+.walk-crop {
+  fill: none;
+  stroke: var(--faint);
+}
+
+.walk-node-box {
+  fill: var(--surface);
+  stroke: var(--rule);
+  transition:
+    fill var(--dur-state) var(--ease),
+    stroke var(--dur-state) var(--ease);
+}
+
+.walk-node-bar {
+  fill: var(--accent);
+  opacity: 0;
+  transition: opacity var(--dur-state) var(--ease);
+}
+
+.walk-node-glyph {
+  fill: none;
+  stroke: var(--faint);
+  stroke-width: 1.25;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: stroke var(--dur-state) var(--ease);
+}
+
+.walk-glyph-knob {
+  fill: var(--surface);
+}
+
+.walk-node-kind {
+  fill: var(--faint);
+  font: var(--text-eyebrow);
+  letter-spacing: var(--track-eyebrow);
+  text-transform: uppercase;
+}
+
+.walk-node-label {
+  fill: var(--muted);
+  font: var(--text-code);
+  font-weight: 500;
+  transition: fill var(--dur-state) var(--ease);
+}
+
+.walk-node[data-state='lit'] .walk-node-box {
+  fill: var(--raised);
+  stroke: var(--faint);
+}
+
+.walk-node[data-state='lit'] .walk-node-bar {
+  opacity: 1;
+}
+
+.walk-node[data-state='lit'] .walk-node-glyph {
+  stroke: var(--accent);
+}
+
+.walk-node[data-state='lit'] .walk-glyph-knob {
+  fill: var(--raised);
+}
+
+.walk-node[data-state='lit'] .walk-node-kind {
+  fill: var(--muted);
+}
+
+.walk-node[data-state='lit'] .walk-node-label {
+  fill: var(--fg);
+}
+
+/* Edges: earlier ones are hairlines; the step's own are in the accent and draw in. The dash
+   is the whole line (pathLength 1) and DiagramStage moves its offset with the playhead. */
+.walk-edge {
+  transition: opacity var(--walk-fade) var(--ease);
+}
+
+.walk-edge[data-state='hidden'] {
+  opacity: 0;
+}
+
+.walk-edge-line {
+  fill: none;
+  stroke: var(--faint);
+}
+
+.walk-edge-head {
+  fill: var(--faint);
+}
+
+.walk-edge-label rect {
+  fill: var(--bg);
+}
+
+.walk-edge-label text {
+  fill: var(--faint);
+  font: var(--text-eyebrow);
+}
+
+.walk-edge[data-state='active'] .walk-edge-line {
+  stroke: var(--accent);
+  stroke-width: 1.5;
+  stroke-dasharray: 1;
+}
+
+.walk-edge[data-state='active'] .walk-edge-head {
+  fill: var(--accent);
+}
+
+.walk-edge[data-state='active'] .walk-edge-label text {
+  fill: var(--fg);
+}
+
+/* "This step": the sheet's title block. Cells of an eyebrow over a 28 px line. */
+.walk-block {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr) fit-content(240px);
+  height: 60px;
+}
+
+.walk-block-cell {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: center;
+  min-width: 0;
+  padding: 0 var(--pad);
+}
+
+.walk-block-cell + .walk-block-cell {
+  border-left: var(--hairline);
+}
+
+.walk-block-count {
+  color: var(--faint);
+  font: var(--text-title);
+  font-family: var(--font-mono);
+}
+
+.walk-block-count b {
+  color: var(--accent);
+  font-weight: 500;
+}
+
+.walk-block-focus {
+  font: var(--text-code);
+  line-height: 28px;
+}
+
+/* Transport: 48 px. */
+.walk-transport {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  height: var(--row-bar);
+  padding: 0 var(--pad);
+}
+
+.walk-transport .btn {
+  padding: 0 var(--s2);
+}
+
+.walk-icon {
+  width: var(--s3);
+  height: var(--s3);
+  fill: currentColor;
+}
+
+/* Fixed widths: nothing in the bar shifts when the label or the speed changes. */
+.walk-play-label {
+  width: 44px;
+  text-align: left;
+}
+
+.walk-speed {
+  justify-content: flex-end;
+  width: 104px;
+  font: var(--text-code);
+}
+
+/* One segment per step. Finished steps are full, the current one fills with the playhead. */
+.walk-scrub {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--s1);
+  height: var(--s8);
+  margin: 0 var(--s2);
+}
+
+.walk-seg {
+  flex: 1;
+  height: var(--s1);
+  overflow: hidden;
+  background: var(--rule);
+}
+
+.walk-seg-fill {
+  display: block;
+  height: 100%;
+  background: var(--muted);
+  transform: scaleX(0);
+  transform-origin: left;
+}
+
+.walk-seg[data-state='past'] .walk-seg-fill {
+  transform: scaleX(1);
+}
+
+.walk-seg[data-state='current'] .walk-seg-fill {
+  background: var(--accent);
+}
+
+.walk-position {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s2);
+  font: var(--text-code);
+  white-space: nowrap;
+}
+
+/* Code excerpt: 40 px head, 20 px rows. */
+.walk-code {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  min-height: 0;
+}
+
+.walk-code-head {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  height: var(--s10);
+  padding: 0 var(--s1) 0 var(--pad);
+  border-bottom: var(--hairline);
+  font: var(--text-code);
+}
+
+.walk-code-path {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.walk-code-hunk {
+  flex: 1 1 0;
+  min-width: 0;
+  color: var(--muted);
+}
+
+.walk-code-body {
+  overflow: auto;
+  padding: var(--s2) 0;
+}
+
+.walk-code-lines {
+  width: max-content;
+  min-width: 100%;
+  font: var(--text-code);
+  tab-size: 4;
+}
+
+.walk-code-line {
+  display: grid;
+  grid-template-columns: var(--s12) var(--s12) var(--s6) max-content;
+  height: var(--row-code);
+  padding-right: var(--pad);
+  white-space: pre;
+}
+
+.walk-code-line code {
+  font: inherit;
+}
+
+.walk-code-no {
+  padding-right: var(--s2);
+  color: var(--faint);
+  text-align: right;
+  user-select: none;
+}
+
+.walk-code-mark {
+  color: var(--faint);
+  text-align: center;
+  user-select: none;
+}
+
+.walk-code-line[data-marker='add'] {
+  background: var(--add-bg);
+}
+
+.walk-code-line[data-marker='del'] {
+  background: var(--del-bg);
+}
+
+.walk-code-line[data-marker='add'] .walk-code-mark,
+.walk-add {
+  color: var(--add);
+}
+
+.walk-code-line[data-marker='del'] .walk-code-mark,
+.walk-del {
+  color: var(--del);
+}
+
+/* highlight.js classes, in the sheet's own inks. */
+.walk-code .hljs-comment,
+.walk-code .hljs-quote,
+.walk-code .hljs-meta {
+  color: var(--faint);
+}
+
+.walk-code .hljs-keyword,
+.walk-code .hljs-selector-tag,
+.walk-code .hljs-literal,
+.walk-code .hljs-doctag {
+  color: var(--note);
+}
+
+.walk-code .hljs-string,
+.walk-code .hljs-regexp,
+.walk-code .hljs-symbol,
+.walk-code .hljs-template-tag {
+  color: var(--read);
+}
+
+.walk-code .hljs-number,
+.walk-code .hljs-type,
+.walk-code .hljs-built_in,
+.walk-code .hljs-attr,
+.walk-code .hljs-attribute,
+.walk-code .hljs-selector-class,
+.walk-code .hljs-selector-id {
+  color: color-mix(in srgb, var(--read) 48%, var(--fg));
+}
+
+.walk-code .hljs-title,
+.walk-code .hljs-section,
+.walk-code .hljs-name {
+  font-weight: 500;
+}
+
+/* Nothing to play: no walkthrough yet, or a plain summary. 7 and 5 of 12. */
+.walk-idle {
+  grid-template-rows: auto;
+  align-content: start;
+  overflow: auto;
+  padding-top: var(--s12);
+}
+
+.walk-idle-main {
+  display: grid;
+  grid-column: span 7;
+  align-content: start;
+  gap: var(--s4);
+  padding-right: var(--s8);
+}
+
+.walk-idle-lede {
+  max-width: 64ch;
+  font: var(--text-transcript);
+  white-space: pre-line;
+}
+
+.walk-idle-action {
+  display: flex;
+  align-items: center;
+  gap: var(--s4);
+  min-width: 0;
+  margin-top: var(--s2);
+}
+
+.walk-idle-run {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+}
+
+.walk-idle-run .eyebrow {
+  color: var(--accent);
+}
+
+.walk-idle-stats {
+  grid-template-columns: repeat(2, 112px) minmax(0, 1fr);
+  max-width: 480px;
+  margin-top: var(--s4);
+  border: var(--hairline);
+  border-radius: var(--radius-panel);
+  background: var(--surface);
+}
+
+.walk-idle-stats .walk-block-count {
+  color: var(--fg);
+  white-space: nowrap;
+}
+
+.walk-idle-side {
+  display: grid;
+  grid-column: span 5;
+  align-content: start;
+  gap: var(--s3);
+}
+
+.walk-specimen {
+  display: block;
+  width: 100%;
+  height: 96px;
+  border: var(--hairline);
+  border-radius: var(--radius-panel);
+  background: var(--bg);
+}
+
+.walk-specimen-box {
+  fill: var(--surface);
+  stroke: var(--rule);
+  stroke-dasharray: 4;
+}
+
+.walk-specimen-line {
+  fill: none;
+  stroke: var(--faint);
+  stroke-dasharray: 4;
+}
+
+.walk-specimen-bar {
+  fill: var(--accent);
+}
+
+.walk-idle-list li {
+  display: grid;
+  grid-template-columns: var(--s6) 96px minmax(0, 1fr);
+  align-items: baseline;
+  column-gap: var(--s3);
+  padding: var(--s2) 0;
+  box-shadow: inset 0 -1px 0 var(--rule);
+}
+
+.walk-idle-name {
+  font-weight: 500;
+}
+
+.walk-idle-reasons li {
+  grid-template-columns: var(--s6) minmax(0, 1fr);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .walk-words {
+    scroll-behavior: auto;
+  }
+
+  /* No drawing motion: an edge is whole from the start and DiagramStage cross-fades it in. */
+  .walk-edge[data-state='active'] .walk-edge-line {
+    stroke-dasharray: none;
+  }
+}

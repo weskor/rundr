@@ -2,7 +2,7 @@
 //! Every change is written at once and the main window reloads it live (it also watches
 //! the file, so editing by hand works the same way).
 
-use crate::settings::{self, DEFAULT_FONT, MAX_FONT, MAX_ZOOM, MIN_FONT, MIN_ZOOM, Settings, TextSmoothing, Theme};
+use crate::settings::{self, ChangeStyle, DEFAULT_FONT, MAX_FONT, MAX_ZOOM, MIN_FONT, MIN_ZOOM, Settings, TextSmoothing, Theme};
 use crate::state::Rundr;
 use rune::{AppHandle, Cx, El, KeyEvent, ScrollSpec, TextEdit, Tx, WindowHandle, col, el, row, text};
 use rune_kit::{ControlSize, IconButton, IconButtonVariant, Kit, SegmentedControl, Switch, TextInput};
@@ -166,6 +166,32 @@ pub fn view(s: &SettingsUi, cx: &mut Cx<SettingsUi>) -> El {
                 })
                 .build(k),
         );
+    let styles = ChangeStyle::ALL.map(ChangeStyle::label);
+    let change_style = row()
+        .key("change-style")
+        .w_full()
+        .py(6.0)
+        .gap(16.0)
+        .center_y()
+        .justify_between()
+        .child(
+            col()
+                .key("change-style-words")
+                .gap(2.0)
+                .min_w(0.0)
+                .shrink()
+                .child(text("Added and removed lines").font(k.ty.ui).color(c.text_base))
+                .child(text("How the Change view marks them; changed words stay marked").font(k.ty.small).color(c.text_muted).wrap()),
+        )
+        .child(
+            SegmentedControl::new(&styles, ChangeStyle::ALL.iter().position(|m| *m == st.change_style))
+                .label("Change style")
+                .on_pick(|s: &mut SettingsUi, i: usize, _tx: &mut Tx| {
+                    s.settings.change_style = ChangeStyle::ALL[i.min(2)];
+                    s.apply();
+                })
+                .build(k),
+        );
     let smoothings = ["Auto", "On", "Off"];
     let smoothing = row()
         .key("smoothing")
@@ -267,6 +293,8 @@ pub fn view(s: &SettingsUi, cx: &mut Cx<SettingsUi>) -> El {
             || 1.0,
         ))
         .child(smoothing)
+        .child(section(k, "Change view"))
+        .child(change_style)
         .child(section(k, "Alerts"))
         .child(toggle(k, "sounds", "Sounds", "A sound when an agent needs you or finishes unseen", st.sounds, |s| s.sounds = !s.sounds))
         .child(toggle(k, "notifications", "Notifications", "A system notification for the same", st.notifications, |s| s.notifications = !s.notifications,));
@@ -278,4 +306,67 @@ pub fn view(s: &SettingsUi, cx: &mut Cx<SettingsUi>) -> El {
     }
     crate::views::tooltips(cx, k);
     col().key("settings").w_full().h_full().fill(c.bg_base).hover_motion_within(rune::Anim::INSTANT, rune::Anim::INSTANT).child(el().w_full().h(12.0).window_drag()).child(col().key("settings-scroll").w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).child(body))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rune::{Env, Runtime};
+
+    /// The Settings window drawn in process, over a folder of its own for settings.json.
+    fn window(name: &str) -> (Runtime<SettingsUi>, std::path::PathBuf) {
+        let home = std::env::temp_dir().join(format!("rundr-settings-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        std::fs::create_dir_all(&home).unwrap();
+        settings::TEST_HOME.with(|h| *h.borrow_mut() = Some(home.clone()));
+        let text = rune::text::TextSystem::new(rune_theme_opencode::FONTS, rune_theme_opencode::FAMILIES);
+        let mut rt = Runtime::with_text(init(), view, (560.0, 760.0), Env::new(true, 1.0), text);
+        for _ in 0..4 {
+            rt.frame(1.0 / 60.0);
+        }
+        (rt, home)
+    }
+
+    /// The first element with `key` inside the change style's row (the other controls have segments of the same names).
+    fn rect_of(rt: &Runtime<SettingsUi>, key: &str) -> [f32; 4] {
+        let inside = |path: &str| key == "change-style" || key == "change-style-words" || path.contains("/change-style/");
+        rt.elements().iter().find(|e| e.key.as_deref() == Some(key) && inside(&e.path)).unwrap_or_else(|| panic!("no element {key:?}")).rect
+    }
+
+    #[test]
+    fn the_change_style_is_a_segmented_control_of_three_that_fits_its_row_and_shows_the_current_style() {
+        let (rt, home) = window("fits");
+        let row = rect_of(&rt, "change-style");
+        let group = rt.elements().iter().find(|e| e.role == "radiogroup" && e.path.contains("/change-style/")).expect("the segmented control").rect;
+        assert!(group[0] + group[2] <= row[0] + row[2] + 0.5, "the control ends inside its row: {group:?} in {row:?}");
+        let words = rect_of(&rt, "change-style-words");
+        assert!(words[0] + words[2] <= group[0], "and the words before it never run under it: {words:?} {group:?}");
+        let labels: Vec<String> = rt.elements().iter().filter(|e| e.role == "text" && e.path.contains("/change-style/") && e.path.contains("/segment")).filter_map(|e| e.text.clone()).collect();
+        assert_eq!(labels, ["Fill", "Bars", "Classic"]);
+        // The indicator is under the first segment, which is the default style.
+        let (indicator, first) = (rect_of(&rt, "indicator"), rect_of(&rt, "segment0"));
+        assert!(indicator.iter().zip(first).all(|(a, b)| (a - b).abs() < 0.5 || a.is_nan()), "{indicator:?} {first:?}");
+        let _ = std::fs::remove_dir_all(home);
+    }
+
+    #[test]
+    fn pressing_a_segment_sets_the_change_style_and_writes_it_to_settings_json_where_the_rows_read_it() {
+        let (mut rt, home) = window("press");
+        assert_eq!(rt.state.settings.change_style, ChangeStyle::Fill);
+        for (key, want, written) in [("segment1", ChangeStyle::Bars, "bars"), ("segment2", ChangeStyle::Classic, "classic"), ("segment0", ChangeStyle::Fill, "fill")] {
+            let r = rect_of(&rt, key);
+            let (x, y) = (r[0] + r[2] / 2.0, r[1] + r[3] / 2.0);
+            rt.pointer_move(x, y);
+            rt.pointer_down(x, y);
+            rt.pointer_up(x, y);
+            for _ in 0..3 {
+                rt.frame(1.0 / 60.0);
+            }
+            assert_eq!(rt.state.settings.change_style, want);
+            let text = std::fs::read_to_string(home.join("settings.json")).unwrap();
+            assert!(text.contains(&format!(r#""change_style": "{written}""#)), "{text}");
+            assert_eq!(settings::Settings::parse(&text).unwrap().change_style, want, "what the main window reads back");
+        }
+        let _ = std::fs::remove_dir_all(home);
+    }
 }

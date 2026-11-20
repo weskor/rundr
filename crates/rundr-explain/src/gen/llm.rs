@@ -1,0 +1,598 @@
+//! The one place a model is run: `claude -p` with every tool, MCP server, slash command and setting source off,
+//! the prompt on stdin, in an empty scratch directory, with the stripped environment from [`super::env`]. The child
+//! leads its own process group so a timeout, a cancel or a runaway answer takes down everything it started (the
+//! `claude` on PATH may be a wrapper script). Port of `tools/explain-mr/src/core/gen/llm.ts`.
+//!
+//! Everything blocks. A run polls its [`Cancel`] and its deadline every few milliseconds, so the cancelling side is
+//! another thread (or a signal handler's watcher) that calls [`Cancel::cancel`].
+
+use std::error::Error;
+use std::fmt;
+use std::fs::{self, DirBuilder};
+use std::io::{Read, Write};
+use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+use std::os::unix::process::{CommandExt, ExitStatusExt};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::mpsc::{self, RecvTimeoutError};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::thread;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use serde_json::Value;
+
+use super::env::child_env;
+
+/// Why the model CLI failed. The CLI maps each to exit code 2.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reason {
+    NotFound,
+    Spawn,
+    Timeout,
+    Exit,
+    Envelope,
+    Empty,
+    TooLarge,
+    NoToolsFlag,
+    NotSubscription,
+    Cancelled,
+}
+
+impl Reason {
+    /// The word the JSON error line carries.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Reason::NotFound => "not-found",
+            Reason::Spawn => "spawn",
+            Reason::Timeout => "timeout",
+            Reason::Exit => "exit",
+            Reason::Envelope => "envelope",
+            Reason::Empty => "empty",
+            Reason::TooLarge => "too-large",
+            Reason::NoToolsFlag => "no-tools-flag",
+            Reason::NotSubscription => "not-subscription",
+            Reason::Cancelled => "cancelled",
+        }
+    }
+}
+
+/// Any failure of the model CLI itself. The generator writes nothing for any of them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ModelCliError {
+    pub reason: Reason,
+    pub detail: String,
+}
+
+impl ModelCliError {
+    fn new(reason: Reason, detail: impl Into<String>) -> Self {
+        ModelCliError { reason, detail: detail.into() }
+    }
+
+    /// The error of a run stopped by its [`Cancel`].
+    pub fn cancelled() -> Self {
+        ModelCliError::new(Reason::Cancelled, "Generation was cancelled.")
+    }
+}
+
+impl fmt::Display for ModelCliError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.detail)
+    }
+}
+
+impl Error for ModelCliError {}
+
+/// A flag one side sets and the other polls. Clones share the flag.
+#[derive(Clone, Debug, Default)]
+pub struct Cancel(Arc<AtomicBool>);
+
+impl Cancel {
+    pub fn new() -> Self {
+        Cancel::default()
+    }
+
+    pub fn cancel(&self) {
+        self.0.store(true, Ordering::SeqCst);
+    }
+
+    pub fn is_cancelled(&self) -> bool {
+        self.0.load(Ordering::SeqCst)
+    }
+}
+
+pub struct CallOptions<'a> {
+    pub prompt: &'a str,
+    pub model: Option<&'a str>,
+    /// Per call. Once it passes the call has failed, whatever the child then prints or exits with.
+    pub timeout: Duration,
+    /// The parent environment: `PATH` is searched for `claude` and [`child_env`] builds the child's from it.
+    pub env: &'a [(String, String)],
+    pub cancel: &'a Cancel,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ModelAnswer {
+    pub text: String,
+    /// Model name(s) from the envelope's `modelUsage`, or `None` when it lists none.
+    pub model: Option<String>,
+}
+
+/// Tools, MCP servers, slash commands, customisations, settings and session files all off.
+pub const CLAUDE_PRINT_ARGS: [&str; 11] = [
+    "-p",
+    "--tools",
+    "",
+    "--strict-mcp-config",
+    "--disable-slash-commands",
+    "--safe-mode",
+    "--setting-sources",
+    "",
+    "--no-session-persistence",
+    "--output-format",
+    "json",
+];
+
+pub const MAX_STDOUT_BYTES: usize = 4 * 1024 * 1024;
+const MAX_STDERR_BYTES: usize = 64 * 1024;
+const PREFLIGHT_TIMEOUT: Duration = Duration::from_secs(20);
+const PREFLIGHT_MAX_BYTES: usize = 1024 * 1024;
+/// SIGTERM to the group first; SIGKILL to whatever is left after this long.
+const KILL_GRACE: Duration = Duration::from_secs(3);
+/// After SIGKILL, how long to wait for the pipes before giving up on a process that left the group.
+const PIPE_GRACE: Duration = Duration::from_millis(500);
+const POLL: Duration = Duration::from_millis(10);
+const LOGIN_FIX: &str = "Run `claude login` and sign in with your Claude subscription.";
+
+// Whatever is still alive or on disk when the process has to leave in a hurry (the signal watcher's hard deadline)
+// is found here.
+static LIVE_GROUPS: Mutex<Vec<i32>> = Mutex::new(Vec::new());
+static SCRATCH_DIRS: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+
+fn locked<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// SIGKILLs every model process group still running and removes every scratch directory still on disk. For a
+/// process that is about to leave without unwinding.
+pub fn kill_all_and_clean() {
+    for pgid in locked(&LIVE_GROUPS).iter() {
+        signal_group(*pgid, libc::SIGKILL);
+    }
+    for dir in locked(&SCRATCH_DIRS).iter() {
+        let _ = fs::remove_dir_all(dir);
+    }
+}
+
+fn signal_group(pgid: i32, signal: i32) {
+    // SAFETY: kill(2) with a negative pid signals the process group `pgid` and touches no memory of ours. A group
+    // that is already gone gives ESRCH, which is exactly the outcome wanted, so the result is ignored.
+    unsafe {
+        libc::kill(-pgid, signal);
+    }
+}
+
+/// The first executable file called `name` in the absolute directories of `path_var`.
+pub fn find_on_path(name: &str, path_var: Option<&str>) -> Option<PathBuf> {
+    for dir in path_var.unwrap_or("").split(':') {
+        // An empty or relative entry means "the current directory": never run a CLI from there.
+        if !Path::new(dir).is_absolute() {
+            continue;
+        }
+        let candidate = Path::new(dir).join(name);
+        if let Ok(meta) = fs::metadata(&candidate)
+            && meta.is_file()
+            && meta.permissions().mode() & 0o111 != 0
+        {
+            return Some(candidate);
+        }
+    }
+    None
+}
+
+fn env_value<'a>(env: &'a [(String, String)], name: &str) -> Option<&'a str> {
+    env.iter().find(|(key, _)| key == name).map(|(_, value)| value.as_str())
+}
+
+fn require_claude(env: &[(String, String)]) -> Result<PathBuf, ModelCliError> {
+    find_on_path("claude", env_value(env, "PATH")).ok_or_else(|| {
+        ModelCliError::new(Reason::NotFound, format!("The claude CLI was not found on PATH. Install Claude Code first. {LOGIN_FIX}"))
+    })
+}
+
+/// A fresh empty directory (no CLAUDE.md, no settings, no repo in reach), removed when dropped.
+struct Scratch {
+    path: PathBuf,
+}
+
+impl Scratch {
+    fn create() -> Result<Scratch, ModelCliError> {
+        static COUNTER: AtomicU64 = AtomicU64::new(0);
+        let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos();
+        let mut last = None;
+        for _ in 0..8 {
+            let name = format!("explain-mr-{}-{nanos:x}-{}", std::process::id(), COUNTER.fetch_add(1, Ordering::Relaxed));
+            let path = std::env::temp_dir().join(name);
+            match DirBuilder::new().mode(0o700).create(&path) {
+                Ok(()) => {
+                    locked(&SCRATCH_DIRS).push(path.clone());
+                    return Ok(Scratch { path });
+                }
+                Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => last = Some(err),
+                Err(err) => {
+                    last = Some(err);
+                    break;
+                }
+            }
+        }
+        let why = last.map(|e| e.to_string()).unwrap_or_default();
+        Err(ModelCliError::new(Reason::Spawn, format!("Could not create a scratch directory for claude: {why}")))
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.path);
+        locked(&SCRATCH_DIRS).retain(|p| *p != self.path);
+    }
+}
+
+/// Registers a process group for [`kill_all_and_clean`] while it lives.
+struct LiveGroup(Option<i32>);
+
+impl LiveGroup {
+    fn new(pgid: Option<i32>) -> Self {
+        if let Some(pgid) = pgid {
+            locked(&LIVE_GROUPS).push(pgid);
+        }
+        LiveGroup(pgid)
+    }
+}
+
+impl Drop for LiveGroup {
+    fn drop(&mut self) {
+        if let Some(pgid) = self.0 {
+            locked(&LIVE_GROUPS).retain(|g| *g != pgid);
+        }
+    }
+}
+
+struct RunOptions<'a> {
+    args: &'a [&'a str],
+    cwd: &'a Path,
+    stdin: &'a str,
+    timeout: Duration,
+    max_bytes: usize,
+    env: &'a [(String, String)],
+    cancel: &'a Cancel,
+}
+
+struct RunResult {
+    code: Option<i32>,
+    signal: Option<i32>,
+    stdout: String,
+    stderr: String,
+}
+
+fn spawn_error(command: &Path, err: &dyn fmt::Display) -> ModelCliError {
+    ModelCliError::new(Reason::Spawn, format!("Could not start {}: {err}", command.display()))
+}
+
+fn timeout_text(timeout: Duration) -> String {
+    let tenths = (timeout.as_millis() + 50) / 100;
+    if tenths.is_multiple_of(10) { format!("{}", tenths / 10) } else { format!("{}.{}", tenths / 10, tenths % 10) }
+}
+
+/// Runs the CLI to completion. Returns only for a child that closed on its own; a timeout, a cancel or too much
+/// output marks the run failed at that moment, kills the process group and returns the error once the child is
+/// gone, so nothing it prints or exits with afterwards can count.
+fn run(command: &Path, o: &RunOptions<'_>) -> Result<RunResult, ModelCliError> {
+    if o.cancel.is_cancelled() {
+        return Err(ModelCliError::cancelled());
+    }
+    let mut cmd = Command::new(command);
+    cmd.args(o.args)
+        .current_dir(o.cwd)
+        .env_clear()
+        .envs(child_env(o.env))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .process_group(0);
+    let mut child = cmd.spawn().map_err(|err| spawn_error(command, &err))?;
+    let pgid = i32::try_from(child.id()).ok();
+    let _live = LiveGroup::new(pgid);
+
+    // The child may exit without reading its stdin; that shows up as its exit code, not here.
+    if let Some(mut stdin) = child.stdin.take() {
+        let input = o.stdin.as_bytes().to_vec();
+        thread::spawn(move || {
+            let _ = stdin.write_all(&input);
+        });
+    }
+    let (tx, rx) = mpsc::channel::<Vec<u8>>();
+    if let Some(mut pipe) = child.stdout.take() {
+        thread::spawn(move || {
+            loop {
+                let mut buf = vec![0u8; 64 * 1024];
+                match pipe.read(&mut buf) {
+                    Ok(0) | Err(_) => return,
+                    Ok(n) => {
+                        buf.truncate(n);
+                        if tx.send(buf).is_err() {
+                            return;
+                        }
+                    }
+                }
+            }
+        });
+    }
+    let stderr_buf = Arc::new(Mutex::new(Vec::<u8>::new()));
+    let stderr_reader = child.stderr.take().map(|mut pipe| {
+        let buf = Arc::clone(&stderr_buf);
+        thread::spawn(move || {
+            let mut chunk = [0u8; 4096];
+            // Keeps reading past the cap so the child never blocks on a full pipe.
+            while let Ok(n) = pipe.read(&mut chunk) {
+                if n == 0 {
+                    return;
+                }
+                let mut held = locked(&buf);
+                let room = MAX_STDERR_BYTES.saturating_sub(held.len());
+                held.extend_from_slice(&chunk[..n.min(room)]);
+            }
+        })
+    });
+
+    let deadline = Instant::now() + o.timeout;
+    let mut out: Vec<u8> = Vec::new();
+    // Set the moment the run is given up on; decides the outcome once the child has gone.
+    let mut failure: Option<ModelCliError> = None;
+    let mut terminated_at: Option<Instant> = None;
+    let mut killed_at: Option<Instant> = None;
+    let mut stdout_closed = false;
+    let mut status = None;
+    loop {
+        let now = Instant::now();
+        if failure.is_none() {
+            let why = if o.cancel.is_cancelled() {
+                Some(ModelCliError::cancelled())
+            } else if now >= deadline {
+                Some(ModelCliError::new(
+                    Reason::Timeout,
+                    format!("claude did not answer within {} s and was stopped.", timeout_text(o.timeout)),
+                ))
+            } else if out.len() > o.max_bytes {
+                Some(ModelCliError::new(
+                    Reason::TooLarge,
+                    format!("claude printed more than {} bytes and was stopped.", o.max_bytes),
+                ))
+            } else {
+                None
+            };
+            if let Some(why) = why {
+                failure = Some(why);
+                out = Vec::new();
+                if let Some(pgid) = pgid {
+                    signal_group(pgid, libc::SIGTERM);
+                }
+                terminated_at = Some(now);
+            }
+        }
+        if let Some(at) = terminated_at {
+            if killed_at.is_none() && now >= at + KILL_GRACE {
+                if let Some(pgid) = pgid {
+                    signal_group(pgid, libc::SIGKILL);
+                }
+                killed_at = Some(now);
+            }
+            if killed_at.is_some_and(|at| now >= at + PIPE_GRACE) {
+                break;
+            }
+        }
+        if status.is_none() {
+            status = child.try_wait().map_err(|err| spawn_error(command, &err))?;
+        }
+        if stdout_closed && status.is_some() {
+            break;
+        }
+        if stdout_closed {
+            thread::sleep(POLL);
+            continue;
+        }
+        match rx.recv_timeout(POLL) {
+            Ok(chunk) => {
+                if failure.is_none() {
+                    out.extend_from_slice(&chunk);
+                }
+            }
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => stdout_closed = true,
+        }
+    }
+
+    if let Some(failure) = failure {
+        // Whatever outlived SIGTERM without holding a pipe goes now.
+        if let Some(pgid) = pgid {
+            signal_group(pgid, libc::SIGKILL);
+        }
+        let _ = child.wait();
+        return Err(failure);
+    }
+    // Both pipes close together in practice; give the stderr reader a moment to deliver its last chunk.
+    if let Some(reader) = stderr_reader {
+        let until = Instant::now() + PIPE_GRACE;
+        while !reader.is_finished() && Instant::now() < until {
+            thread::sleep(POLL);
+        }
+    }
+    let status = match status {
+        Some(status) => status,
+        None => child.wait().map_err(|err| spawn_error(command, &err))?,
+    };
+    let stderr = String::from_utf8_lossy(&locked(&stderr_buf)).into_owned();
+    Ok(RunResult { code: status.code(), signal: status.signal(), stdout: String::from_utf8_lossy(&out).into_owned(), stderr })
+}
+
+/// One printable line from the end of some child output, for an error message.
+fn tail(text: &str, max: usize) -> String {
+    let mut flat = String::with_capacity(text.len());
+    let mut in_run = false;
+    for c in text.chars() {
+        if c <= '\u{1f}' || c == '\u{7f}' {
+            if !in_run {
+                flat.push(' ');
+            }
+            in_run = true;
+        } else {
+            flat.push(c);
+            in_run = false;
+        }
+    }
+    let flat = flat.trim();
+    let count = flat.chars().count();
+    if count > max {
+        let rest: String = flat.chars().skip(count - max).collect();
+        format!("…{rest}")
+    } else {
+        flat.to_string()
+    }
+}
+
+fn signal_name(signal: i32) -> String {
+    let known = [
+        (libc::SIGHUP, "SIGHUP"),
+        (libc::SIGINT, "SIGINT"),
+        (libc::SIGQUIT, "SIGQUIT"),
+        (libc::SIGABRT, "SIGABRT"),
+        (libc::SIGKILL, "SIGKILL"),
+        (libc::SIGSEGV, "SIGSEGV"),
+        (libc::SIGPIPE, "SIGPIPE"),
+        (libc::SIGTERM, "SIGTERM"),
+    ];
+    known.iter().find(|(n, _)| *n == signal).map(|(_, name)| (*name).to_string()).unwrap_or_else(|| format!("signal {signal}"))
+}
+
+fn describe_exit(result: &RunResult) -> String {
+    match (result.signal, result.code) {
+        (Some(signal), _) => format!("was killed by {}", signal_name(signal)),
+        (None, Some(code)) => format!("exited with code {code}"),
+        (None, None) => "ended without an exit code".to_string(),
+    }
+}
+
+fn parse_object(text: &str) -> Option<serde_json::Map<String, Value>> {
+    match serde_json::from_str::<Value>(text) {
+        Ok(Value::Object(map)) => Some(map),
+        _ => None,
+    }
+}
+
+/// A stricter form of `/^\s+--tools\b/m`: the option itself on a line of its own, not `--tools-something`.
+fn lists_tools_flag(help: &str) -> bool {
+    help.split(['\n', '\r']).any(|line| {
+        let rest = line.trim_start_matches([' ', '\t']);
+        line.len() > rest.len()
+            && rest.strip_prefix("--tools").is_some_and(|after| after.chars().next().is_none_or(|c| matches!(c, ' ' | '\t' | ',' | '<' | '=')))
+    })
+}
+
+/// Once per run, before any prompt is sent: the installed CLI must list `--tools` in its help (the generator never
+/// runs a model with tools on) and must be logged in through a Claude subscription, not an API key.
+pub fn preflight(env: &[(String, String)], cancel: &Cancel) -> Result<(), ModelCliError> {
+    let claude = require_claude(env)?;
+    let scratch = Scratch::create()?;
+    let base = |args: &'static [&'static str]| RunOptions {
+        args,
+        cwd: &scratch.path,
+        stdin: "",
+        timeout: PREFLIGHT_TIMEOUT,
+        max_bytes: PREFLIGHT_MAX_BYTES,
+        env,
+        cancel,
+    };
+
+    let help = run(&claude, &base(&["--help"]))?;
+    if help.code != Some(0) {
+        return Err(ModelCliError::new(Reason::Exit, format!("`claude --help` {}. {}", describe_exit(&help), tail(&help.stderr, 400))));
+    }
+    if !lists_tools_flag(&help.stdout) {
+        return Err(ModelCliError::new(
+            Reason::NoToolsFlag,
+            "`claude --help` does not list the --tools option, so the model cannot be run with tools off. Update Claude Code (`claude update`) and try again.",
+        ));
+    }
+
+    let auth = run(&claude, &base(&["auth", "status"]))?;
+    let Some(status) = parse_object(&auth.stdout) else {
+        return Err(ModelCliError::new(
+            Reason::NotSubscription,
+            format!("`claude auth status` did not report a login (it {}). {LOGIN_FIX}", describe_exit(&auth)),
+        ));
+    };
+    if status.get("loggedIn") != Some(&Value::Bool(true)) {
+        return Err(ModelCliError::new(Reason::NotSubscription, format!("claude is not logged in. {LOGIN_FIX}")));
+    }
+    if status.get("authMethod").and_then(Value::as_str) != Some("claude.ai") {
+        let method = status.get("authMethod").and_then(Value::as_str).map(|m| tail(m, 40)).unwrap_or_else(|| "unknown".to_string());
+        return Err(ModelCliError::new(
+            Reason::NotSubscription,
+            format!("claude is logged in through \"{method}\", not a Claude subscription. {LOGIN_FIX} The generator never uses an API key."),
+        ));
+    }
+    Ok(())
+}
+
+fn parse_envelope(stdout: &str) -> Result<ModelAnswer, ModelCliError> {
+    let Some(envelope) = parse_object(stdout) else {
+        return Err(ModelCliError::new(Reason::Envelope, format!("claude did not print a JSON result: {}", tail(stdout, 200))));
+    };
+    if envelope.get("is_error") != Some(&Value::Bool(false)) {
+        let subtype = envelope.get("subtype").and_then(Value::as_str).map(|s| format!(" ({})", tail(s, 60))).unwrap_or_default();
+        let message = envelope.get("result").and_then(Value::as_str).map(|r| tail(r, 400)).unwrap_or_else(|| "no message".to_string());
+        return Err(ModelCliError::new(Reason::Envelope, format!("claude reported an error{subtype}: {message}")));
+    }
+    let Some(result) = envelope.get("result").and_then(Value::as_str) else {
+        return Err(ModelCliError::new(Reason::Envelope, "claude printed a result without any text."));
+    };
+    if result.trim().is_empty() {
+        return Err(ModelCliError::new(Reason::Empty, "claude returned an empty answer."));
+    }
+    let names: Vec<&str> = envelope.get("modelUsage").and_then(Value::as_object).map(|m| m.keys().map(String::as_str).collect()).unwrap_or_default();
+    let model = (!names.is_empty()).then(|| names.join(", ").chars().take(200).collect::<String>());
+    Ok(ModelAnswer { text: result.to_string(), model })
+}
+
+/// One model call. Returns only for a clean exit 0 with a non-error envelope holding text; everything else is a
+/// [`ModelCliError`].
+pub fn call_model(options: &CallOptions<'_>) -> Result<ModelAnswer, ModelCliError> {
+    let claude = require_claude(options.env)?;
+    let model_arg = options.model.map(|m| format!("--model={m}"));
+    let mut args: Vec<&str> = CLAUDE_PRINT_ARGS.to_vec();
+    if let Some(arg) = &model_arg {
+        args.push(arg);
+    }
+    let scratch = Scratch::create()?;
+    let result = run(
+        &claude,
+        &RunOptions {
+            args: &args,
+            cwd: &scratch.path,
+            stdin: options.prompt,
+            timeout: options.timeout,
+            max_bytes: MAX_STDOUT_BYTES,
+            env: options.env,
+            cancel: options.cancel,
+        },
+    )?;
+    drop(scratch);
+    if result.code != Some(0) {
+        let envelope = parse_object(&result.stdout);
+        let said = envelope.as_ref().and_then(|e| e.get("result")).and_then(Value::as_str).unwrap_or(&result.stderr);
+        return Err(ModelCliError::new(Reason::Exit, format!("claude {}. {}", describe_exit(&result), tail(said, 400)).trim().to_string()));
+    }
+    if result.stdout.trim().is_empty() {
+        return Err(ModelCliError::new(Reason::Empty, "claude exited without printing anything."));
+    }
+    parse_envelope(&result.stdout)
+}

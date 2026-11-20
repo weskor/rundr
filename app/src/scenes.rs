@@ -30,11 +30,46 @@ pub const SCENES: &[Scene] = &[
     ("trees", trees),
     ("sidebar", sidebar),
     ("sidebar-local", sidebar_local),
+    ("change-review", change_review),
+    ("change-steps", change_steps),
+    ("change-steps-seen", change_steps_seen),
+    ("change-empty", change_empty),
+    ("change-loading", change_loading),
+    ("change-notes", change_notes),
+    ("change-compose", change_compose),
+    ("change-summary", change_summary),
+    ("change-fill", change_fill),
+    ("change-bars", change_bars),
+    ("change-classic", change_classic),
+    ("change-walk", change_walk),
+    ("change-walk-summary", change_walk_summary),
+    ("change-walk-file", change_walk_file),
+    ("change-generating", change_generating),
+    ("change-replace-confirm", change_replace_confirm),
+    ("change-stale", change_stale),
+    ("change-chips", change_chips),
+    ("change-git", change_git),
 ];
 
 /// Whether this run was asked for a scene: the window then starts from it, not from a core.
 pub fn requested() -> bool {
     std::env::args().any(|a| a == "--scene")
+}
+
+/// Whether the test seams are honoured: only for a scene (the headless run the tests and the proof scripts drive) and in this crate's own
+/// tests. A normal launch ignores `RUNDR_TEST_CLAUDE_DIR` (which would put any program in place of `claude`, with the diff on its stdin) and
+/// `RUNDR_EXPLAIN_DWELL_LINE_MS`, `RUNDR_EXPLAIN_DWELL_STEP_MS` and `RUNDR_EXPLAIN_WPM` (a dwell of 0 counts every line in view as read).
+pub fn seams_allowed() -> bool {
+    cfg!(test) || requested()
+}
+
+/// The value of the test seam `name` from the environment, when seams are allowed (see [`seams_allowed`]).
+pub fn seam(name: &str) -> Option<String> {
+    seam_from(seams_allowed(), |n| std::env::var(n).ok(), name)
+}
+
+fn seam_from(allowed: bool, get: impl Fn(&str) -> Option<String>, name: &str) -> Option<String> {
+    if allowed { get(name) } else { None }
 }
 
 /// What every scene starts from: running, with the shipped keys and settings and an empty
@@ -376,3 +411,283 @@ fn sidebar_local(s: &mut Rundr) {
     screen(s, "p6", "t6", TESTS);
     focus(s, "p6");
 }
+
+/// A worktree space of rundr on its feature branch, three commits ahead of its upstream, with its Change view open in
+/// front of its panes (the view itself is the scene's to give). A second space is there for the sidebar to read as one.
+fn change_space(s: &mut Rundr, ahead: u32) {
+    base(s);
+    listing(
+        s,
+        json!([
+            { "address": "t1", "argv": ["/bin/zsh"], "title": "rundr", "state": "live", "status": "idle" },
+            { "address": "t2", "argv": ["/bin/zsh"], "title": "herdr-core", "state": "live", "status": "idle" },
+        ]),
+    );
+    s.model.add_space("sp1", "", "/work/rundr-wt-signatures", Tab::new("tab1", "main", "p1", "t1"));
+    s.model.add_tab("sp1", Tab::new("tab2", "tests", "p2", "t2"));
+    s.model.select_tab("tab1");
+    s.model.add_space("sp2", "herdr-core", "/work/herdr-core", Tab::new("tab3", "main", "p3", "t3"));
+    repo(s, "t1", "/work/rundr-wt-signatures", "/work/rundr", "feature/hunk-signatures");
+    if let Some(info) = s.model.folder_info.get_mut("t1") {
+        info.ahead = ahead;
+    }
+    repo(s, "t3", "/work/herdr-core", "/work/herdr-core", "main");
+    s.model.active = Some("sp1".into());
+    s.ui.change.insert("sp1".into(), crate::change::ChangeUi { open: true, front: true, ..Default::default() });
+}
+
+/// Where a scene's sessions live: under the scene's own `RUNDR_HOME`, as the app's do.
+fn explain_root() -> std::path::PathBuf {
+    crate::settings::home_dir().join("explain")
+}
+
+/// The Change view of a change with four files: two hunks with signatures and a collapsed run between them, a second file,
+/// a lock file and a deleted file (the last two start folded). Its session is read from, and written to, `$RUNDR_HOME`:
+/// a second run over the same home starts with what the first left read.
+fn change_review(s: &mut Rundr) {
+    use crate::change::{ChangeView, fixture};
+    change_space(s, 3);
+    s.changes.insert("sp1".into(), ChangeView::ready(1, fixture::loaded(&explain_root(), fixture::Seed::default()), None));
+}
+
+/// `change-review` with the session's walkthrough: three steps over the diff (two on the first hunk of `parse.rs`, and
+/// one over unchanged lines in `fold.rs`), listed in the rail.
+fn change_steps(s: &mut Rundr) {
+    use crate::change::{ChangeView, fixture};
+    change_space(s, 3);
+    s.changes.insert("sp1".into(), ChangeView::ready(1, fixture::loaded(&explain_root(), fixture::Seed { walkthrough: true, ..Default::default() }), None));
+}
+
+/// `change-steps` part way through: 5 of 10 changed lines seen, the first hunk read (so the first two steps are checked),
+/// and the figure a second space shows on its row. Coverage already in the home is left as it is.
+fn change_steps_seen(s: &mut Rundr) {
+    use crate::change::{Chip, ChangeView, fixture};
+    change_space(s, 3);
+    s.changes.insert("sp1".into(), ChangeView::ready(1, fixture::loaded(&explain_root(), fixture::Seed { walkthrough: true, reading: fixture::Reading::Partial, ..Default::default() }), None));
+    let figure = rundr_explain::coverage::Tally { lines_seen: 12, lines_total: 40, hunks_read: 2, hunks_total: 7 };
+    s.change_chips.insert("sp2".into(), Chip { ahead: 0, session: Some(true), figure: Some(figure) });
+}
+
+/// The Change view in Walkthrough mode over the fixture change: `v` is put in the player, and the space remembers the mode.
+fn in_player(s: &mut Rundr, mut v: crate::change::ChangeView) {
+    v.mode = crate::change::Mode::Walkthrough;
+    if let Some(ui) = s.ui.change.get_mut("sp1") {
+        ui.mode = crate::change::Mode::Walkthrough;
+    }
+    s.changes.insert("sp1".into(), v);
+}
+
+/// The walkthrough player on the fixture change: a walkthrough of three steps with a diagram of six nodes and five edges (three
+/// labelled), at its first step, paused. A script plays it (`space`), and `--at` stops inside a step. `RUNDR_EXPLAIN_WPM` sets how
+/// fast the narration is read.
+fn change_walk(s: &mut Rundr) {
+    use crate::change::{ChangeView, fixture};
+    change_space(s, 3);
+    in_player(s, ChangeView::ready(1, fixture::loaded(&explain_root(), fixture::Seed { walkthrough: true, ..Default::default() }), None));
+}
+
+/// The player over a walkthrough the generator could only summarise: the summary and the reasons.
+fn change_walk_summary(s: &mut Rundr) {
+    use crate::change::{ChangeView, fixture};
+    change_space(s, 3);
+    in_player(s, ChangeView::ready(1, fixture::loaded(&explain_root(), fixture::Seed { summary: true, ..Default::default() }), None));
+}
+
+/// The player over a walkthrough file named by `RUNDR_WALK_FILE` (a `walkthrough.json`, as the generator wrote it), on the fixture
+/// change: only to look at how the layout holds for what a model really wrote. The steps' hunks are not in the fixture's diff, so the
+/// code panel shows each excerpt's own text; with no variable, or a file that cannot be read, it is the fixture's own walkthrough.
+fn change_walk_file(s: &mut Rundr) {
+    use crate::change::{ChangeView, fixture};
+    change_space(s, 3);
+    let mut v = ChangeView::ready(1, fixture::loaded(&explain_root(), fixture::Seed::default()), None);
+    let path = std::env::var_os("RUNDR_WALK_FILE");
+    let read = path.as_ref().map(|p| std::fs::read_to_string(p).map_err(|e| e.to_string()).and_then(|t| serde_json::from_str::<rundr_explain::model::Walkthrough>(&t).map_err(|e| e.to_string())));
+    match read {
+        Some(Ok(w)) => v.install_walkthrough(Some(w)),
+        Some(Err(e)) => {
+            eprintln!("change-walk-file: {e}");
+            v.install_walkthrough(Some(fixture::walkthrough()));
+        }
+        None => v.install_walkthrough(Some(fixture::walkthrough())),
+    }
+    in_player(s, v);
+}
+
+/// A walkthrough being generated, over a change that has none: the card shows the phases the run has been through (it has read the diff
+/// and is asking claude) and "Cancel". No worker is behind it, so a script can look at it and press Cancel without a model.
+fn change_generating(s: &mut Rundr) {
+    use crate::change::{ChangeView, fixture, generate::Gen};
+    use rundr_explain::generator::{Phase, Progress};
+    change_space(s, 3);
+    let mut v = ChangeView::ready(1, fixture::loaded(&explain_root(), fixture::Seed::default()), None);
+    v.generation = Gen::simulated(vec![Progress::phase(Phase::Resolve), Progress::phase(Phase::Diff), Progress { phase: Phase::Call, detail: None, attempt: Some(1) }]);
+    in_player(s, v);
+}
+
+/// The player over a walkthrough, with the "Replace walkthrough?" dialog the Generate button opens when one exists.
+fn change_replace_confirm(s: &mut Rundr) {
+    change_walk(s);
+    let _ = s.change_generate(false);
+}
+
+/// The player with the notice that the worktree has newer commits than the range the view pinned.
+fn change_stale(s: &mut Rundr) {
+    use crate::change::refresh::Newer;
+    change_walk(s);
+    if let Some(v) = s.changes.get_mut("sp1") {
+        v.range.newer = Some(Newer { base: "0".repeat(40), head: "f".repeat(40), commits: 4 });
+    }
+}
+
+/// The sidebar's two chip states: `sp1`, a linked worktree three commits ahead with no session yet, has the quiet "Review"; `sp2` has
+/// the figure of a session part read. Its Change view is closed, so the panes are in front.
+fn change_chips(s: &mut Rundr) {
+    use crate::change::Chip;
+    change_steps_seen(s);
+    s.ui.change.clear();
+    s.changes.clear();
+    screen(s, "p1", "t1", TESTS);
+    focus(s, "p1");
+    s.change_chips.insert("sp1".into(), Chip { ahead: 3, session: Some(false), figure: None });
+}
+
+/// The Change view of a real worktree, named by `RUNDR_CHANGE_REPO`, read by the real loader (git, and a session under `$RUNDR_HOME`): the
+/// one scene that needs git, because generating reads the repository. Generating takes its `claude` from `RUNDR_TEST_CLAUDE_DIR`
+/// (see `change::generate`). The view opens in Walkthrough mode.
+fn change_git(s: &mut Rundr) {
+    use crate::change::ChangeView;
+    change_space(s, 3);
+    let Some(repo) = std::env::var_os("RUNDR_CHANGE_REPO").map(std::path::PathBuf::from) else {
+        eprintln!("change-git: RUNDR_CHANGE_REPO names the worktree to read");
+        return;
+    };
+    if let Some(space) = s.model.space_mut("sp1") {
+        space.folder = repo.to_string_lossy().into_owned();
+    }
+    let view = match crate::change::load(&repo, &explain_root()) {
+        Ok(loaded) => {
+            if let Some(info) = s.model.folder_info.get_mut("t1") {
+                info.ahead = loaded.change.commits.len() as u32;
+            }
+            ChangeView::ready(1, loaded, None)
+        }
+        Err(message) => {
+            let mut v = ChangeView::new(1);
+            v.fail(message);
+            v
+        }
+    };
+    in_player(s, view);
+}
+
+/// Nothing ahead of the upstream.
+fn change_empty(s: &mut Rundr) {
+    use crate::change::{ChangeView, Loaded, fixture};
+    change_space(s, 0);
+    let mut change = fixture::change();
+    change.commits.clear();
+    change.head = change.base.clone();
+    change.title = change.label.clone();
+    let index = rundr_explain::diff::parse("", &[], &change.base, &change.head);
+    let loaded = Loaded { change, patch: String::new(), index, blobs: crate::change::blobs::Blobs::fixed(Vec::new()), session: None, warning: None };
+    s.changes.insert("sp1".into(), ChangeView::ready(1, loaded, None));
+}
+
+/// The change is still being read.
+fn change_loading(s: &mut Rundr) {
+    change_space(s, 3);
+    s.changes.insert("sp1".into(), crate::change::ChangeView::new(1));
+}
+
+/// The first hunk of `parse.rs` selected on its last two changed lines (the removed and the added `Some(Header …)`), the cursor on the
+/// last of them. A view's rows are built, so the selection is only a range of that hunk's lines.
+fn select_two_lines(v: &mut crate::change::ChangeView) {
+    use crate::change::{rows::Row, select::Selection};
+    v.selection = Some(Selection { f: 0, h: 0, anchor: 7, head: 8 });
+    if let Some(at) = v.rows.iter().position(|r| *r == (Row::Line { f: 0, h: 0, i: 8 })) {
+        v.cursor = at;
+    }
+}
+
+/// Two saved notes, one on a line of the first hunk and one on three lines of the second, and a selection of two lines in the first
+/// (what the next note will be written on), with the walkthrough's rail (its first step shows the first note). Part of the change is
+/// read, so the seen marks show beside the notes' marks.
+fn change_notes(s: &mut Rundr) {
+    use crate::change::{ChangeView, fixture};
+    change_space(s, 3);
+    let seed = fixture::Seed { walkthrough: true, reading: fixture::Reading::Partial, notes: true, ..Default::default() };
+    let mut v = ChangeView::ready(1, fixture::loaded(&explain_root(), seed), None);
+    select_two_lines(&mut v);
+    s.changes.insert("sp1".into(), v);
+}
+
+/// The composer open under a selection of two lines, with a note being typed in it.
+fn change_compose(s: &mut Rundr) {
+    use crate::change::{ChangeView, fixture, note::Target};
+    change_space(s, 3);
+    let mut v = ChangeView::ready(1, fixture::loaded(&explain_root(), fixture::Seed { reading: fixture::Reading::Partial, ..Default::default() }), None);
+    select_two_lines(&mut v);
+    v.compose_open(Target::Lines { f: 0, h: 0, start: 7, end: 8 }, None);
+    s.changes.insert("sp1".into(), v);
+    s.change_note_edit = rune::TextEdit::new("The header now carries the section git prints after the second @@.\nDoes anything else read `Header` by its four fields?");
+    s.change_note_edit.focused = true;
+}
+
+/// The closing summary of a change that is part way read: the first hunk of `parse.rs` marked (reviewed), one line of its second
+/// seen by scrolling (scrolled past), and `fold.rs` untouched (pending), with the two notes.
+fn change_summary(s: &mut Rundr) {
+    use crate::change::{ChangeView, Panel, fixture};
+    change_space(s, 3);
+    let seed = fixture::Seed { reading: fixture::Reading::Marked, notes: true, ..Default::default() };
+    let mut v = ChangeView::ready(1, fixture::loaded(&explain_root(), seed), None);
+    v.panel = Panel::Summary { active: 0 };
+    s.changes.insert("sp1".into(), v);
+}
+
+/// The same change, part read and with two notes and a selection, in each of the three change styles.
+fn styled(s: &mut Rundr, style: crate::settings::ChangeStyle) {
+    change_notes(s);
+    s.settings.change_style = style;
+}
+
+fn change_fill(s: &mut Rundr) {
+    styled(s, crate::settings::ChangeStyle::Fill);
+}
+
+fn change_bars(s: &mut Rundr) {
+    styled(s, crate::settings::ChangeStyle::Bars);
+}
+
+fn change_classic(s: &mut Rundr) {
+    styled(s, crate::settings::ChangeStyle::Classic);
+}
+
+#[cfg(test)]
+mod seam_tests {
+    use super::seam_from;
+    use crate::change::{dwell, generate, walk};
+
+    /// An environment where every seam is set to something that would change what the app does.
+    fn set(name: &str) -> Option<String> {
+        Some(if name == "RUNDR_TEST_CLAUDE_DIR" { "/tmp/fake-claude-dir" } else { "0" }.to_owned())
+    }
+
+    #[test]
+    fn review_5_6_a_normal_launch_ignores_every_test_seam_and_a_scene_or_a_test_reads_them() {
+        for name in [generate::CLAUDE_DIR_VAR, "RUNDR_EXPLAIN_DWELL_LINE_MS", "RUNDR_EXPLAIN_DWELL_STEP_MS", "RUNDR_EXPLAIN_WPM"] {
+            assert_eq!(seam_from(false, set, name), None, "{name} in a normal launch");
+            assert!(seam_from(true, set, name).is_some(), "{name} in a scene or a test");
+        }
+        let closed = |name: &str| seam_from(false, set, name);
+        let open = |name: &str| seam_from(true, set, name);
+        assert_eq!(generate::env_from(closed(generate::CLAUDE_DIR_VAR)), None);
+        assert!(generate::env_from(open(generate::CLAUDE_DIR_VAR)).is_some());
+        assert_eq!(dwell::secs_from(closed("RUNDR_EXPLAIN_DWELL_LINE_MS").as_deref()), dwell::LINE, "a dwell of 0 does not count in a normal launch");
+        assert_eq!(dwell::secs_from(open("RUNDR_EXPLAIN_DWELL_LINE_MS").as_deref()), 0.0);
+        assert_eq!(walk::dwell_from(closed("RUNDR_EXPLAIN_DWELL_STEP_MS").as_deref()), walk::STEP_DWELL);
+        assert_eq!(walk::dwell_from(open("RUNDR_EXPLAIN_DWELL_STEP_MS").as_deref()), 0.0);
+        assert_eq!(walk::wpm_from(open("RUNDR_EXPLAIN_WPM").as_deref()), walk::BASE_WPM, "0 is not a speed");
+        assert_eq!(walk::wpm_from(closed("RUNDR_EXPLAIN_WPM").as_deref()), walk::BASE_WPM);
+    }
+}
+

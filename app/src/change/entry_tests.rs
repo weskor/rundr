@@ -1,0 +1,782 @@
+//! The ways into the Change view and what it does with a model: generating a walkthrough from the window (the library on a worker, with a
+//! fake `claude` in a temp folder as the generator's whole `PATH`, over a real throwaway git worktree), the dialog that guards a file that
+//! is there, every key that is bound doing nothing of the kind, the sidebar's two chip states, and "Newer commits available" with a refresh
+//! that carries coverage and notes over.
+
+use super::notes::Scope;
+use super::rows::Row;
+use super::tests::{git, runtime, scene, worktree};
+use super::*;
+use crate::state::{Overlay, Rundr};
+use rune::{Runtime, Tx};
+use rundr_explain::model::WalkthroughKind;
+use serde_json::{Value, json};
+use std::path::PathBuf;
+
+#[path = "../../tests/common/fake_claude.rs"]
+mod fake_claude;
+use fake_claude::{Fake, Mode as Say, good_answer, is_alive, wait_for};
+
+/// The folder a test's worktree and fake live in, removed when the test ends.
+struct Clean(PathBuf);
+
+impl Drop for Clean {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// A window over a real worktree (three commits ahead of its upstream), its view loaded by the real loader and in Walkthrough mode, with a
+/// fake `claude` (`claude` false: none on the generator's PATH) behind `generate_env`.
+struct Win {
+    s: Rundr,
+    wt: PathBuf,
+    fake: Fake,
+    _clean: Clean,
+}
+
+fn window(name: &str, claude: bool) -> Win {
+    let (root, wt) = worktree(name);
+    let mut s = scene(name, "change-review");
+    s.model.space_mut("sp1").unwrap().folder = wt.to_string_lossy().into_owned();
+    let loaded = load(&wt, &crate::settings::home_dir().join("explain")).unwrap();
+    let mut v = ChangeView::ready(1, loaded, None);
+    v.mode = Mode::Walkthrough;
+    s.changes.insert("sp1".into(), v);
+    s.ui.change.get_mut("sp1").unwrap().mode = Mode::Walkthrough;
+    let fake = Fake::new(&root, claude);
+    s.generate_env = Some(fake.env());
+    Win { s, wt, fake, _clean: Clean(root) }
+}
+
+fn view_of(s: &Rundr) -> &ChangeView {
+    &s.changes["sp1"]
+}
+
+/// Where the session's `walkthrough.json` is (or would be).
+fn file_of(s: &Rundr) -> PathBuf {
+    let explain = crate::settings::home_dir().join("explain");
+    paths::session_dir_in(&explain, view_of(s).change.as_ref().unwrap()).unwrap().join(store::WALKTHROUGH_FILE)
+}
+
+/// `sha256sum` of the session's walkthrough file, or `None` when there is none.
+fn sha_of(s: &Rundr) -> Option<String> {
+    let out = std::process::Command::new("sha256sum").arg(file_of(s)).output().ok().filter(|o| o.status.success())?;
+    Some(String::from_utf8_lossy(&out.stdout).split_whitespace().next()?.to_owned())
+}
+
+impl Win {
+    fn view(&self) -> &ChangeView {
+        view_of(&self.s)
+    }
+
+    fn file(&self) -> PathBuf {
+        file_of(&self.s)
+    }
+
+    fn sha(&self) -> Option<String> {
+        sha_of(&self.s)
+    }
+
+    /// Writes a walkthrough file (the fixture's, titled `title`) as one already there, and has the view take it up.
+    fn put_walkthrough(&mut self, title: &str) {
+        let mut w = fixture::walkthrough();
+        w.title = title.to_owned();
+        store::save_walkthrough(self.file().parent().unwrap(), &w).unwrap();
+        self.s.changes.get_mut("sp1").unwrap().install_walkthrough(Some(w));
+    }
+
+    fn answer(&self, title: &str) {
+        let index = self.view().index.clone().unwrap();
+        self.fake.set(Say::Answer(good_answer(&index, title).to_string()));
+    }
+
+    fn run(&mut self, name: &str, args: Value) -> Value {
+        self.s.run_as(name, args, true, &mut Tx::default())
+    }
+
+    /// Polls the window (as the app's poll does) until nothing is being generated; false when 30 s pass first.
+    fn finish(&mut self) -> bool {
+        let mut now = 100.0;
+        wait_for(30.0, || {
+            now += 0.1;
+            self.s.poll_change_at(now, &mut Tx::default());
+            !self.s.changes["sp1"].generation.running()
+        })
+    }
+
+    /// The toasts showing now, as `title: body`.
+    fn toasts(&mut self) -> Vec<String> {
+        self.s.pump_toasts(&mut Tx::default());
+        self.s.toasts.stack().entries().iter().map(|e| format!("{}: {}", e.options.title, e.options.body)).collect()
+    }
+}
+
+fn confirm_of(s: &Rundr) -> Option<(&str, &str, &str, &Value)> {
+    s.overlays.iter().find_map(|o| match o {
+        Overlay::Confirm { title, action, command, args, .. } => Some((title.as_str(), action.as_str(), command.as_str(), args)),
+        _ => None,
+    })
+}
+
+// ---- generating ---------------------------------------------------------------------------------------------------------------
+
+#[test]
+fn without_a_walkthrough_the_command_runs_at_once_the_answer_is_written_and_the_player_opens_on_step_one() {
+    let mut w = window("gen-ok", true);
+    w.answer("Made in the window");
+    assert!(!w.file().exists() && w.view().walkthrough.is_none());
+    assert_eq!(w.run("change.generate", Value::Null)["ok"], true);
+    assert!(w.s.overlays.is_empty(), "with no file there is no dialog");
+    assert!(w.view().generation.running());
+    assert!(w.finish());
+    assert_eq!(w.fake.calls(), 1);
+    let v = w.view();
+    assert_eq!(v.walkthrough.as_ref().map(|x| x.title.as_str()), Some("Made in the window"));
+    assert!(v.walkthrough.as_ref().is_some_and(|x| x.kind == WalkthroughKind::Walkthrough) && v.steps().len() == 3);
+    assert!(v.mode == Mode::Walkthrough && v.walk.step == 0 && v.walk_ready(), "the player is on its first step");
+    assert_eq!(w.s.ui.change["sp1"].mode, Mode::Walkthrough);
+    let on_disk: rundr_explain::model::Walkthrough = serde_json::from_slice(&std::fs::read(w.file()).unwrap()).unwrap();
+    assert_eq!(on_disk.title, "Made in the window");
+    assert!(w.toasts().is_empty(), "a walkthrough that is written needs no toast");
+}
+
+#[test]
+fn the_run_says_which_phase_it_is_in_and_the_generator_was_asked_with_the_librarys_rules() {
+    let mut w = window("gen-phase", true);
+    w.fake.set(Say::Hang);
+    w.run("change.generate", Value::Null);
+    assert!(wait_for(20.0, || {
+        w.s.poll_change_at(1.0, &mut Tx::default());
+        w.fake.calls() == 1
+    }));
+    let seen: Vec<_> = w.view().generation.run.as_ref().unwrap().seen.iter().map(|p| p.phase).collect();
+    assert!(seen.starts_with(&[rundr_explain::generator::Phase::Resolve, rundr_explain::generator::Phase::Diff, rundr_explain::generator::Phase::Call]), "{seen:?}");
+    // The library's own guards, which the app passes through: the prompt is on stdin and the model runs with every tool off and no session kept.
+    assert!(w.fake.prompt().contains("hunk"), "the diff went to the model");
+    let args = w.fake.args();
+    for flag in ["-p", "--tools", "--strict-mcp-config", "--no-session-persistence"] {
+        assert!(args.iter().any(|a| a == flag), "{flag} is in {args:?}");
+    }
+    w.run("change.generate", Value::Null);
+    assert!(w.view().generation.running() && w.fake.calls() == 1, "a second press while one runs starts nothing");
+    w.s.change_generate_cancel();
+    assert!(w.finish());
+}
+
+#[test]
+fn with_a_file_there_the_command_opens_the_dialog_and_nothing_runs_until_the_danger_button_confirms() {
+    let mut w = window("gen-ask", true);
+    w.put_walkthrough("The one that is there");
+    w.answer("The new one");
+    let before = w.sha().unwrap();
+    assert_eq!(w.run("change.generate", Value::Null)["ok"], true);
+    let (title, action, command, args) = confirm_of(&w.s).expect("a dialog");
+    assert_eq!((title, action, command), ("Replace walkthrough?", "Replace walkthrough", "change.generate"));
+    assert_eq!(args["confirmed"], true);
+    assert!(!w.view().generation.running() && w.fake.calls() == 0, "asking starts nothing");
+    // Cancel: the dialog closes, nothing ran, the file is the same.
+    w.s.close_overlay();
+    assert_eq!((w.fake.calls(), w.sha()), (0, Some(before.clone())));
+    // What the Danger button runs: the command with `confirmed`.
+    w.run("change.generate", json!({ "confirmed": true }));
+    assert!(w.view().generation.running());
+    assert!(w.finish());
+    assert_eq!(w.fake.calls(), 1);
+    assert_ne!(w.sha(), Some(before), "the new walkthrough replaced it");
+    assert_eq!(w.view().walkthrough.as_ref().map(|x| x.title.as_str()), Some("The new one"));
+    assert!(w.view().walk.step == 0 && w.view().walk_ready());
+}
+
+#[test]
+fn a_file_that_appeared_since_the_view_loaded_is_not_replaced_without_the_dialog() {
+    let mut w = window("gen-appeared", true);
+    w.answer("Never written");
+    // The view has no walkthrough, but a file is there (another window, or `rundr explain generate`).
+    let mut other = fixture::walkthrough();
+    other.title = "Written elsewhere".into();
+    store::save_walkthrough(w.file().parent().unwrap(), &other).unwrap();
+    let before = w.sha();
+    w.run("change.generate", Value::Null);
+    assert!(w.finish());
+    assert_eq!(w.sha(), before, "the library refused to overwrite without force");
+    assert_eq!(w.fake.calls(), 0, "and never started the model");
+    assert!(confirm_of(&w.s).is_some(), "the person is asked, now that the file is known");
+    assert_eq!(w.view().walkthrough.as_ref().map(|x| x.title.as_str()), Some("Written elsewhere"));
+}
+
+#[test]
+fn review_1_a_walkthrough_file_that_cannot_be_read_gives_one_toast_naming_it_and_never_starts_a_run() {
+    use std::os::unix::fs::PermissionsExt;
+    for kind in ["dangling link", "folder", "no permission"] {
+        let mut w = window(&format!("gen-unreadable-{}", kind.replace(' ', "-")), true);
+        w.answer("Never written");
+        let file = w.file();
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        let _ = std::fs::remove_dir_all(&file);
+        let _ = std::fs::remove_file(&file);
+        match kind {
+            "dangling link" => std::os::unix::fs::symlink(file.with_file_name("nowhere.json"), &file).unwrap(),
+            "folder" => std::fs::create_dir(&file).unwrap(),
+            _ => {
+                std::fs::write(&file, "{}").unwrap();
+                std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o000)).unwrap();
+            }
+        }
+        w.run("change.generate", Value::Null);
+        assert!(w.finish(), "{kind}: the run ends and is not started again");
+        let mut tx = Tx::default();
+        for i in 0..30 {
+            w.s.poll_change_at(200.0 + f64::from(i), &mut tx);
+        }
+        assert!(!w.view().generation.running(), "{kind}: nothing is running");
+        assert_eq!(w.fake.calls(), 0, "{kind}: the model was never asked");
+        assert!(w.s.overlays.is_empty() && w.view().walkthrough.is_none(), "{kind}: nothing was installed, so nothing is asked");
+        let said = w.toasts();
+        assert_eq!(said.len(), 1, "{kind}: one toast, {said:?}");
+        assert!(said[0].contains(&file.display().to_string()), "{kind}: it names the file: {said:?}");
+        let _ = std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644));
+        let _ = std::fs::remove_dir_all(&file);
+        let _ = std::fs::remove_file(&file);
+    }
+}
+
+#[test]
+fn review_1_a_view_opens_over_a_walkthrough_file_that_cannot_be_read_with_its_coverage_and_says_so() {
+    let mut w = window("load-unreadable", true);
+    let file = w.file();
+    std::os::unix::fs::symlink(file.with_file_name("nowhere.json"), &file).unwrap();
+    let root = crate::settings::home_dir().join("explain");
+    let loaded = load(&w.wt, &root).unwrap();
+    assert!(loaded.session.is_some() && loaded.warning.is_none(), "the session is opened: coverage and notes do not depend on the walkthrough");
+    let id = w.view().load_id;
+    w.s.change_loaded("sp1", id, Ok(loaded));
+    assert!(w.view().walkthrough.is_none() && w.view().notes.dir().is_some(), "no walkthrough, and the view saves what is read");
+    let said = w.toasts();
+    assert!(said.iter().any(|t| t.starts_with("The walkthrough file could not be read") && t.contains(&file.display().to_string())), "{said:?}");
+    assert!(!said.iter().any(|t| t.starts_with("Coverage will not be saved")), "{said:?}");
+    let _ = std::fs::remove_file(&file);
+}
+
+#[test]
+fn no_claude_on_the_path_is_a_toast_and_the_file_stays_byte_for_byte() {
+    let mut w = window("gen-absent", false);
+    w.run("change.generate", Value::Null);
+    assert!(w.finish());
+    let said = w.toasts();
+    assert!(said.iter().any(|t| t.starts_with("claude is not on PATH") && t.contains("claude login")), "{said:?}");
+    assert!(!w.file().exists(), "nothing was written");
+    w.put_walkthrough("Keep me");
+    let before = w.sha().unwrap();
+    w.run("change.generate", json!({ "confirmed": true }));
+    assert!(w.finish());
+    assert_eq!(w.sha(), Some(before), "forced, and still untouched: a failed run writes nothing");
+    assert_eq!(w.view().walkthrough.as_ref().map(|x| x.title.as_str()), Some("Keep me"), "the old one is still shown");
+}
+
+#[test]
+fn a_model_that_exits_with_an_error_is_a_toast_and_the_file_stays_byte_for_byte() {
+    let mut w = window("gen-exit1", true);
+    w.put_walkthrough("Keep me");
+    let before = w.sha().unwrap();
+    w.fake.set(Say::Exit1);
+    w.run("change.generate", json!({ "confirmed": true }));
+    assert!(w.finish());
+    assert_eq!(w.fake.calls(), 1);
+    let said = w.toasts();
+    assert!(said.iter().any(|t| t.starts_with("claude stopped with an error") && t.contains("overloaded")), "{said:?}");
+    assert_eq!(w.sha(), Some(before));
+    assert_eq!(w.view().walkthrough.as_ref().map(|x| x.title.as_str()), Some("Keep me"));
+}
+
+#[test]
+fn cancelling_a_hung_model_kills_it_and_leaves_the_file_byte_for_byte() {
+    let mut w = window("gen-cancel", true);
+    w.put_walkthrough("Keep me");
+    let before = w.sha().unwrap();
+    w.fake.set(Say::Hang);
+    w.run("change.generate", json!({ "confirmed": true }));
+    assert!(wait_for(20.0, || {
+        w.s.poll_change_at(1.0, &mut Tx::default());
+        w.fake.calls() == 1
+    }));
+    let pid = w.fake.pids()[0];
+    assert!(is_alive(pid));
+    w.s.change_generate_cancel();
+    assert!(w.finish());
+    assert!(wait_for(10.0, || !is_alive(pid)), "the model's process is gone");
+    let said = w.toasts();
+    assert!(said.iter().any(|t| t.starts_with("Generation cancelled")), "{said:?}");
+    assert_eq!(w.sha(), Some(before));
+    assert_eq!(w.view().walkthrough.as_ref().map(|x| x.title.as_str()), Some("Keep me"));
+}
+
+#[test]
+fn closing_the_view_and_quitting_both_stop_the_model() {
+    for quit in [false, true] {
+        let mut w = window(if quit { "gen-quit" } else { "gen-close" }, true);
+        w.fake.set(Say::Hang);
+        w.run("change.generate", Value::Null);
+        assert!(wait_for(20.0, || {
+            w.s.poll_change_at(1.0, &mut Tx::default());
+            w.fake.calls() == 1
+        }));
+        let pid = w.fake.pids()[0];
+        if quit {
+            w.s.change_generate_stop_all();
+        } else {
+            w.s.close_change(&mut Tx::default());
+        }
+        assert!(!w.view().generation.running());
+        assert!(wait_for(10.0, || !is_alive(pid)), "the model's process is gone after {}", if quit { "quitting" } else { "closing the view" });
+        assert!(w.sha().is_none(), "nothing was written");
+    }
+}
+
+#[test]
+fn an_answer_that_fails_its_checks_twice_keeps_the_file_and_says_why_and_without_a_file_it_writes_a_summary() {
+    let mut w = window("gen-invalid", true);
+    w.fake.set(Say::Answer(json!({ "title": "Nothing usable" }).to_string()));
+    w.put_walkthrough("Keep me");
+    let before = w.sha().unwrap();
+    w.run("change.generate", json!({ "confirmed": true }));
+    assert!(w.finish());
+    assert_eq!(w.fake.calls(), 2, "one retry");
+    assert_eq!(w.sha(), Some(before), "invalid output replaces nothing");
+    let Some(generate::Last::Checks { reasons, kept }) = w.view().generation.last.clone() else { panic!("the state says the answer failed its checks") };
+    assert!(kept && !reasons.is_empty(), "{reasons:?}");
+    assert_eq!(w.view().walkthrough.as_ref().map(|x| x.title.as_str()), Some("Keep me"));
+    let said = w.toasts();
+    assert!(said.iter().any(|t| t.starts_with("The walkthrough is unchanged")), "{said:?}");
+    // The view says so, with the reasons.
+    let mut rt = runtime(w.s, (1280.0, 800.0));
+    for _ in 0..4 {
+        rt.frame(1.0 / 60.0);
+    }
+    let notice: Vec<String> = rt.elements().iter().filter(|e| e.path.contains("generate-notice-body") && e.text.is_some()).filter_map(|e| e.text.clone()).collect();
+    assert!(notice.iter().any(|t| t.contains("failed its checks")), "{notice:?}");
+    assert!(notice.iter().any(|t| reasons.iter().any(|r| t == r)), "the reasons are listed: {notice:?}");
+    drop(rt);
+    // No file: the library writes the summary.
+    let mut w2 = window("gen-invalid-none", true);
+    w2.fake.set(Say::Answer(json!({ "title": "Nothing usable" }).to_string()));
+    w2.run("change.generate", Value::Null);
+    assert!(w2.finish());
+    let v = w2.view();
+    assert!(v.walkthrough.as_ref().is_some_and(|x| x.kind == WalkthroughKind::Summary) && v.steps().is_empty());
+    assert!(matches!(v.generation.last, Some(generate::Last::Checks { kept: false, .. })));
+    assert!(w2.file().is_file());
+}
+
+// ---- keys ---------------------------------------------------------------------------------------------------------------------
+
+/// A `rune::KeyEvent` for a chord's label as `Keymap::listing` writes it (`j`, `Shift+G`, `Ctrl+D`, `Enter`, `Space`, `Right`).
+fn event_of(label: &str) -> rune::KeyEvent {
+    let parts: Vec<String> = label.split('+').map(str::to_lowercase).collect();
+    let (key, mods) = parts.split_last().expect("a key");
+    let mut m = rune::Mods::default();
+    for p in mods {
+        match p.as_str() {
+            "shift" => m.shift = true,
+            "ctrl" => (m.ctrl, m.cmd) = (true, true),
+            other => panic!("{label}: modifier {other}"),
+        }
+    }
+    let key = match key.as_str() {
+        "enter" => rune::Key::Enter,
+        "escape" => rune::Key::Escape,
+        "space" => rune::Key::Text(" ".into()),
+        "left" => rune::Key::Left,
+        "right" => rune::Key::Right,
+        "up" => rune::Key::Up,
+        "down" => rune::Key::Down,
+        k if m.ctrl && k.chars().count() == 1 => rune::Key::Command(k.chars().next().unwrap()),
+        k => rune::Key::Text(if m.shift { k.to_uppercase() } else { k.to_owned() }),
+    };
+    rune::KeyEvent { key, mods: m }
+}
+
+#[test]
+fn no_bound_key_and_no_sequence_makes_a_walkthrough_and_the_keymap_refuses_to_bind_one() {
+    use crate::keys::{Keymap, Section};
+    // Every binding of the keymap's change section, and of the whole keymap: none is the command.
+    let keymap = Keymap::defaults();
+    let listing = keymap.listing();
+    assert!(listing.iter().filter(|(s, ..)| *s == Section::Change).count() > 20);
+    for (section, label, action) in &listing {
+        assert!(!action.starts_with("change.generate"), "{label} in {section:?} is {action}");
+    }
+    // Every sequence the sequencer has fires an act, and no act is a generation: the acts are what each `change.*` command but the
+    // generating ones name, so this is the whole of what a sequence can do.
+    for (keys, act) in keys::BINDINGS {
+        let mut seq = keys::Sequencer::default();
+        let mut fired: Vec<keys::Act> = Vec::new();
+        for k in *keys {
+            fired.extend(seq.feed(k, 0.0).fired);
+        }
+        fired.extend(seq.lapse(10.0));
+        assert_eq!(fired, vec![*act], "{keys:?}");
+    }
+    // A keys.json that binds it in the change section is a problem, not a binding; in another section a modified chord is the person's.
+    let (map, problems) = Keymap::with_overrides(r#"{"change": {"x": "change.generate"}}"#);
+    assert!(problems.iter().any(|p| p.contains("never bound to a key")), "{problems:?}");
+    assert!(map.listing().iter().all(|(_, _, a)| !a.starts_with("change.generate")));
+}
+
+#[test]
+fn pressing_every_bound_key_and_every_sequence_in_both_modes_starts_no_run_and_leaves_the_file_alone() {
+    use crate::keys::{Keymap, Section};
+    let mut w = window("gen-keys", true);
+    w.put_walkthrough("Keep me");
+    w.answer("Never asked for");
+    let before = w.sha().unwrap();
+    let bound: Vec<String> = Keymap::defaults().listing().into_iter().filter(|(s, ..)| *s == Section::Change).map(|(_, label, _)| label).collect();
+    let mut tx = Tx::default();
+    let mut now = 0.0;
+    let mut used = 0usize;
+    for mode in [Mode::Walkthrough, Mode::Review] {
+        // The plain keys, the ones the user named included: g, G (Shift+G), and g g.
+        let mut presses: Vec<Vec<rune::KeyEvent>> = bound.iter().map(|l| vec![event_of(l)]).collect();
+        presses.push(vec![event_of("g")]);
+        presses.push(vec![event_of("Shift+G")]);
+        presses.push(vec![event_of("g"), event_of("g")]);
+        // Every sequence there is.
+        presses.extend(keys::BINDINGS.iter().map(|(keys, _)| keys.iter().map(|k| event_of(if *k == "space" { "Space" } else { k })).collect()));
+        for keys in presses {
+            // The view is open, in front, in `mode`, with nothing over it.
+            w.s.open_change(None, &mut tx).unwrap();
+            let v = w.s.changes.get_mut("sp1").unwrap();
+            v.mode = mode;
+            v.reset_layers();
+            v.search.open = false;
+            w.s.overlays.clear();
+            for ev in &keys {
+                now += 0.01;
+                w.s.poll_change_at(now, &mut tx);
+                used += usize::from(w.s.change_key(ev, &mut tx));
+            }
+            now += 1.0;
+            w.s.poll_change_at(now, &mut tx);
+            assert!(!w.s.changes["sp1"].generation.running(), "{keys:?} in {mode:?} started a run");
+            assert!(confirm_of(&w.s).is_none(), "{keys:?} in {mode:?} opened the dialog");
+            assert_eq!(w.fake.calls(), 0, "{keys:?} in {mode:?} asked a model");
+            assert_eq!(w.sha(), Some(before.clone()), "{keys:?} in {mode:?} changed the file");
+        }
+    }
+    // The presses were real: the view took most of them (a key it has nothing to do with, `n` with no search, is the only kind it hands back).
+    assert!(used > 60, "{used} presses were used by the view");
+}
+
+// ---- the chip ------------------------------------------------------------------------------------------------------------------
+
+#[test]
+fn a_linked_worktree_ahead_with_no_session_has_the_quiet_review_chip_and_a_session_has_its_figure() {
+    let mut s = scene("chips", "change-chips");
+    assert_eq!(s.change_entry("sp1"), Some(Entry::Review), "a worktree three ahead, no session yet");
+    assert!(matches!(s.change_entry("sp2"), Some(Entry::Figure(t)) if (t.lines_seen, t.lines_total) == (12, 40)), "the other has the figure of its session");
+    // Not for nothing ahead ...
+    s.model.folder_info.get_mut("t1").unwrap().ahead = 0;
+    assert_eq!(s.change_entry("sp1"), None);
+    s.model.folder_info.get_mut("t1").unwrap().ahead = 3;
+    // ... nor another machine ...
+    s.model.space_mut("sp1").unwrap().machine = Some("vps".into());
+    assert_eq!(s.change_entry("sp1"), None);
+    s.model.space_mut("sp1").unwrap().machine = None;
+    // ... nor a checkout that is not a linked worktree ...
+    s.model.folder_info.get_mut("t1").unwrap().linked = false;
+    assert_eq!(s.change_entry("sp1"), None);
+    s.model.folder_info.get_mut("t1").unwrap().linked = true;
+    // ... nor before the session is looked at, nor when one exists ...
+    s.change_chips.insert("sp1".into(), Chip { ahead: 3, session: None, figure: None });
+    assert_eq!(s.change_entry("sp1"), None, "unread: the slot stays empty rather than flicker");
+    s.change_chips.insert("sp1".into(), Chip { ahead: 3, session: Some(true), figure: None });
+    assert_eq!(s.change_entry("sp1"), None, "a session with nothing to read has no chip");
+    // ... nor for a number of commits the look was not made for, nor once the view has been made.
+    s.change_chips.insert("sp1".into(), Chip { ahead: 2, session: Some(false), figure: None });
+    assert_eq!(s.change_entry("sp1"), None);
+    s.change_chips.insert("sp1".into(), Chip { ahead: 3, session: Some(false), figure: None });
+    s.changes.insert("sp1".into(), ChangeView::new(1));
+    assert_eq!(s.change_entry("sp1"), None);
+}
+
+/// What pressing the element `key` does to a window drawn from `scene`: the window after the press and the frames after it.
+fn press_key(s: Rundr, key: &str) -> Runtime<Rundr> {
+    let mut rt = runtime(s, (1000.0, 640.0));
+    for _ in 0..4 {
+        rt.frame(1.0 / 60.0);
+    }
+    let at = rt.elements().iter().find(|e| e.key.as_deref() == Some(key)).unwrap_or_else(|| panic!("no element {key:?}")).rect;
+    let (x, y) = (at[0] + at[2] / 2.0, at[1] + at[3] / 2.0);
+    rt.pointer_move(x, y);
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    for _ in 0..4 {
+        rt.frame(1.0 / 60.0);
+    }
+    rt
+}
+
+#[test]
+fn pressing_the_review_chip_or_a_space_s_chip_opens_that_space_s_view_not_the_selected_one() {
+    for (chip, other) in [("sp1", "sp2"), ("sp2", "sp1")] {
+        let mut s = scene(&format!("chip-{chip}"), "change-chips");
+        s.model.active = Some(other.to_owned());
+        assert!(s.ui.change.is_empty() && s.change_front().is_none());
+        let rt = press_key(s, &format!("change-chip-{chip}"));
+        let s = &rt.state;
+        assert_eq!(s.model.active.as_deref(), Some(chip), "the space of the chip is the one shown");
+        assert_eq!(s.change_front(), Some(chip), "and its view is the one in front");
+        assert!(s.ui.change.get(other).is_none_or(|u| !u.open), "the selected one got no view");
+    }
+}
+
+#[test]
+fn the_space_menu_s_open_change_and_the_command_open_the_view_of_the_space_they_name() {
+    // The menu's item runs `change.open` for its own row (`views::sidebar::space_menu`): the same command with that space, whichever is selected.
+    let mut s = scene("menu", "change-chips");
+    s.model.active = Some("sp2".into());
+    let answer = s.run_as("change.open", json!({ "space": "sp1" }), true, &mut Tx::default());
+    assert_eq!(answer["ok"], true);
+    assert_eq!((s.model.active.as_deref(), s.change_front()), (Some("sp1"), Some("sp1")));
+    // With no space named it is the selected one (the palette's "Open change" and its key).
+    s.close_change(&mut Tx::default());
+    s.model.active = Some("sp2".into());
+    s.run_as("change.open", Value::Null, true, &mut Tx::default());
+    assert_eq!(s.change_front(), Some("sp2"));
+    // The palette lists it and the key is bound.
+    assert!(crate::commands::palette_entries().iter().any(|(label, action)| label == "Open change" && action == "change.open"));
+    assert!(crate::keys::Keymap::defaults().listing().iter().any(|(_, _, a)| a == "change.open"));
+    // A space on another machine has no view to open.
+    s.close_change(&mut Tx::default());
+    s.changes.clear();
+    s.model.space_mut("sp1").unwrap().machine = Some("vps".into());
+    s.run_as("change.open", json!({ "space": "sp1" }), true, &mut Tx::default());
+    assert!(!s.changes.contains_key("sp1"), "nothing is loaded for it");
+}
+
+// ---- newer commits -------------------------------------------------------------------------------------------------------------
+
+#[test]
+fn a_commit_after_the_load_raises_the_notice_and_refreshing_carries_coverage_and_notes_over_and_lists_the_orphan() {
+    let mut w = window("refresh", true);
+    w.s.changes.get_mut("sp1").unwrap().mode = Mode::Review;
+    // Read the first hunk of a.rs (marked), and write a note on it and one on b.rs's hunk.
+    {
+        let v = w.s.changes.get_mut("sp1").unwrap();
+        let index = v.index.clone().unwrap();
+        let a = index.files.iter().position(|f| f.path == "a.rs").unwrap();
+        let b = index.files.iter().position(|f| f.path == "b.rs").unwrap();
+        v.cursor = v.rows.iter().position(|r| *r == Row::Hunk { f: a as u32, h: 0 }).unwrap();
+        v.mark(false, 1.0).unwrap();
+        v.notes.commit(&index.files[a], &index.files[a].hunks[0], Scope::Hunk, None, "stays anchored", 1.0);
+        v.notes.commit(&index.files[b], &index.files[b].hunks[0], Scope::Hunk, None, "loses its hunk", 1.0);
+        assert!(v.total().lines_seen > 0);
+        assert!(v.range.newer.is_none());
+    }
+    let (old_head, seen) = {
+        let v = w.view();
+        (v.change.as_ref().unwrap().head.clone(), v.total().lines_seen)
+    };
+    // Nothing happened yet: the look finds the same range, and no notice shows.
+    let (folder, id) = w.s.begin_check_newer("sp1").unwrap();
+    w.s.change_newer_checked("sp1", id, rundr_explain::change::for_space(&folder).map_err(|e| e.message().to_owned()));
+    assert!(w.view().range.newer.is_none() && !w.view().range.checking);
+    // A commit lands: b.rs grows, so its hunk is another hunk; a.rs is as it was.
+    std::fs::write(w.wt.join("b.rs"), "fn b() {}\nfn c() {}\nfn d() {}\n").unwrap();
+    git(&w.wt, &["commit", "-am", "four"]);
+    let (folder, id) = w.s.begin_check_newer("sp1").unwrap();
+    assert!(w.s.begin_check_newer("sp1").is_none(), "one look at a time");
+    w.s.change_newer_checked("sp1", id, refresh::newer_of(&folder));
+    let newer = w.view().range.newer.clone().expect("the notice is up");
+    assert_eq!(newer.commits, 4);
+    assert_ne!(newer.head, old_head);
+    assert_eq!(w.view().change.as_ref().unwrap().head, old_head, "the view still has the range it pinned: nothing refreshed on its own");
+    // The header says so, and offers the button.
+    let mut rt = runtime(w.s, (1280.0, 800.0));
+    for _ in 0..4 {
+        rt.frame(1.0 / 60.0);
+    }
+    let said = |rt: &Runtime<Rundr>, key: &str| rt.elements().iter().find(|e| e.key.as_deref() == Some(key)).and_then(|e| e.text.clone());
+    assert_eq!(said(&rt, "change-newer-text").as_deref(), Some("Newer commits available"));
+    assert!(rt.elements().iter().any(|e| e.key.as_deref() == Some("change-refresh") && e.label.as_deref() == Some("Refresh") || e.path.contains("change-refresh/") && e.text.as_deref() == Some("Refresh")));
+    // Refresh: the new range, read as a first load reads it, with what was done carried into its session.
+    let s = &mut rt.state;
+    let job = s.begin_refresh().unwrap();
+    assert!(s.begin_refresh().is_err(), "once");
+    let loaded = job.run();
+    s.change_refreshed(&job.space, job.load_id, loaded, 5.0);
+    let v = view_of(s);
+    assert_eq!(v.change.as_ref().unwrap().head, newer.head);
+    assert!(v.range.newer.is_none() && !v.range.refreshing);
+    assert_eq!(v.mode, Mode::Review);
+    assert_eq!(v.total().lines_seen, seen, "the coverage of the hunk that did not change is carried over, and b.rs's hunk had none");
+    assert_eq!(v.change.as_ref().unwrap().commits.len(), 4);
+    let listed = v.listed_notes();
+    assert_eq!(listed.len(), 2, "both notes are kept");
+    let anchored: Vec<bool> = listed.iter().map(|n| !v.note_unanchored(*n)).collect();
+    assert_eq!(anchored, [true, false], "the orphan comes last and is unanchored");
+    assert_eq!(v.notes.get(listed[1]).unwrap().body, "loses its hunk");
+    // The export lists it under Unanchored.
+    let md = rundr_explain::notes::notes_to_markdown(v.change.as_ref().unwrap(), v.index.as_ref().unwrap(), &v.notes.file());
+    assert!(md.contains("## Unanchored") && md.contains("loses its hunk"), "{md}");
+    // It is written: the new session on disk has both notes and the one hunk's coverage.
+    let dir = file_of(s).parent().unwrap().to_owned();
+    assert_eq!(store::load_notes(&dir).unwrap().notes.len(), 2);
+    assert_eq!(store::load_coverage(&dir).unwrap().hunks.len(), 1);
+}
+
+// ---- review fixes: what is done while a refresh loads, and two views of one session ---------------------------------------------------
+
+/// A commit lands that rewrites b.rs's hunk, the notice is up, and the refresh has begun: what a person does now is done in the old range's view.
+fn refreshing(name: &str) -> (Win, refresh::Refresh) {
+    let mut w = window(name, true);
+    w.s.changes.get_mut("sp1").unwrap().mode = Mode::Review;
+    std::fs::write(w.wt.join("b.rs"), "fn b() {}\nfn c() {}\nfn d() {}\n").unwrap();
+    git(&w.wt, &["commit", "-am", "four"]);
+    let (folder, id) = w.s.begin_check_newer("sp1").unwrap();
+    w.s.change_newer_checked("sp1", id, refresh::newer_of(&folder));
+    let job = w.s.begin_refresh().unwrap();
+    (w, job)
+}
+
+/// The kit's file number of `path` and the index's first hunk of it.
+fn first_hunk(v: &ChangeView, path: &str) -> (u32, rundr_explain::model::DiffFile, rundr_explain::model::Hunk) {
+    let index = v.index.as_ref().unwrap();
+    let file = index.files.iter().find(|f| f.path == path).unwrap().clone();
+    let hunk = file.hunks[0].clone();
+    (v.diff.file_index(path).unwrap() as u32, file, hunk)
+}
+
+#[test]
+fn review_3_what_is_marked_and_noted_while_the_refresh_loads_is_in_the_new_range_and_on_disk() {
+    let (mut w, job) = refreshing("refresh-edits");
+    {
+        let v = w.s.changes.get_mut("sp1").unwrap();
+        let (f, file, hunk) = first_hunk(v, "a.rs");
+        // A hunk read and a note written after the refresh began (the view stays usable while it loads).
+        v.cursor = v.rows.iter().position(|r| *r == Row::Hunk { f, h: 0 }).unwrap();
+        v.mark(false, 1.0).unwrap();
+        v.notes.commit(&file, &hunk, Scope::Hunk, None, "typed while it loaded", 1.0);
+        assert!(v.cover.unsaved() && v.notes.unsaved(), "not on disk yet: inside the debounce");
+    }
+    let loaded = job.run();
+    w.s.change_refreshed(&job.space, job.load_id, loaded, 1.05);
+    let v = w.view();
+    assert_eq!(v.change.as_ref().unwrap().commits.len(), 4, "the new range is showing");
+    let (_, _, hunk) = first_hunk(v, "a.rs");
+    assert!(v.cover.file().hunks[&hunk.id].marked, "the hunk read meanwhile is read in the new range");
+    assert!(v.notes.all().iter().any(|n| n.body == "typed while it loaded"), "and so is the note");
+    let dir = file_of(&w.s).parent().unwrap().to_owned();
+    assert!(store::load_coverage(&dir).unwrap().hunks[&hunk.id].marked, "written at once, not left to a debounce that the old range would have owned");
+    assert!(store::load_notes(&dir).unwrap().notes.iter().any(|n| n.body == "typed while it loaded"));
+    assert!(!v.cover.unsaved() && !v.notes.unsaved());
+}
+
+#[test]
+fn review_3_a_half_typed_note_on_a_hunk_that_is_still_there_is_open_again_with_its_text_after_the_refresh() {
+    let (mut w, job) = refreshing("refresh-composer");
+    {
+        let v = w.s.changes.get_mut("sp1").unwrap();
+        let (f, _, _) = first_hunk(v, "a.rs");
+        v.compose_open(super::note::Target::Lines { f, h: 1, start: 3, end: 3 }, None);
+    }
+    w.s.change_note_edit = rune::TextEdit::new("half a thought");
+    let loaded = job.run();
+    w.s.change_refreshed(&job.space, job.load_id, loaded, 2.0);
+    let v = w.view();
+    let compose = v.compose.expect("the composer is open again");
+    let (f, _, _) = first_hunk(v, "a.rs");
+    assert!(matches!(compose.target, super::note::Target::Lines { f: cf, h: 1, start: 3, end: 3 } if cf == f), "{compose:?}");
+    assert_eq!(w.s.change_note_edit.text, "half a thought", "what was typed is still in the input");
+    assert_eq!(v.notes.count(), 0, "nothing was saved: it is still being written");
+}
+
+#[test]
+fn review_3_a_half_typed_note_on_a_hunk_the_new_commits_rewrote_is_saved_as_an_unanchored_note_and_says_so() {
+    let (mut w, job) = refreshing("refresh-composer-gone");
+    {
+        let v = w.s.changes.get_mut("sp1").unwrap();
+        let (f, _, _) = first_hunk(v, "b.rs");
+        v.compose_open(super::note::Target::Hunk { f, h: 0 }, None);
+    }
+    w.s.change_note_edit = rune::TextEdit::new("about the old b.rs");
+    let loaded = job.run();
+    w.s.change_refreshed(&job.space, job.load_id, loaded, 2.0);
+    let v = w.view();
+    assert!(v.compose.is_none() && w.s.change_note_edit.text.is_empty());
+    let listed = v.listed_notes();
+    assert_eq!(listed.len(), 1, "the text is a note");
+    assert!(v.note_unanchored(listed[0]) && v.notes.get(listed[0]).unwrap().body == "about the old b.rs");
+    let dir = file_of(&w.s).parent().unwrap().to_owned();
+    assert_eq!(store::load_notes(&dir).unwrap().notes.len(), 1, "and it is on disk");
+    let said = w.toasts();
+    assert!(said.iter().any(|t| t.starts_with("Your note was kept")), "{said:?}");
+}
+
+#[test]
+fn review_4_two_views_of_one_worktree_share_one_coverage_and_one_set_of_notes_so_a_write_keeps_both_views_edits() {
+    let mut w = window("two-views", true);
+    let root = crate::settings::home_dir().join("explain");
+    // A second space on the same worktree, loaded the way the first was.
+    w.s.changes.insert("sp2".into(), ChangeView::ready(2, load(&w.wt, &root).unwrap(), None));
+    let (f, file, hunk0) = first_hunk(w.view(), "a.rs");
+    let hunk1 = file.hunks[1].clone();
+    w.s.changes.get_mut("sp1").unwrap().notes.commit(&file, &hunk0, Scope::Hunk, None, "n1 from the first space", 1.0);
+    // The second space's own copy would not have had it: it has it now, and adds its own.
+    assert_eq!(w.s.changes["sp2"].notes.count(), 1);
+    w.s.changes.get_mut("sp2").unwrap().notes.commit(&file, &hunk1, Scope::Hunk, None, "n2 from the second space", 1.1);
+    {
+        let v = w.s.changes.get_mut("sp2").unwrap();
+        v.cursor = v.rows.iter().position(|r| *r == Row::Hunk { f, h: 0 }).unwrap();
+        v.mark(false, 1.2).unwrap();
+    }
+    assert!(w.s.changes["sp1"].cover.file().hunks[&hunk0.id].marked, "what the second space read, the first shows");
+    // The first space is the one that writes (a poll of the window past the debounce), as the quit hook does for every view.
+    w.s.change_flush(true);
+    let dir = file_of(&w.s).parent().unwrap().to_owned();
+    let mut bodies: Vec<String> = store::load_notes(&dir).unwrap().notes.into_iter().map(|n| n.body).collect();
+    bodies.sort();
+    assert_eq!(bodies, ["n1 from the first space", "n2 from the second space"], "neither space deleted the other's note");
+    assert!(store::load_coverage(&dir).unwrap().hunks[&hunk0.id].marked);
+}
+
+#[test]
+fn review_2_a_save_that_fails_is_tried_again_on_the_next_tick_and_again_when_the_view_closes_with_one_toast_per_streak() {
+    use std::os::unix::fs::PermissionsExt;
+    let mut w = window("save-retry", true);
+    w.s.changes.get_mut("sp1").unwrap().mode = Mode::Review;
+    let dir = file_of(&w.s).parent().unwrap().to_owned();
+    let set_mode = |mode: u32| std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(mode)).unwrap();
+    let mut tx = Tx::default();
+    {
+        let v = w.s.changes.get_mut("sp1").unwrap();
+        let (f, _, _) = first_hunk(v, "a.rs");
+        v.cursor = v.rows.iter().position(|r| *r == Row::Hunk { f, h: 0 }).unwrap();
+        set_mode(0o555);
+        v.mark(false, 1.0).unwrap();
+    }
+    for i in 0..12 {
+        w.s.poll_change_at(1.2 + 0.2 * f64::from(i), &mut tx);
+    }
+    let failures = |w: &mut Win| w.toasts().iter().filter(|t| t.starts_with("Could not save coverage")).count();
+    assert_eq!(failures(&mut w), 1, "a dozen ticks that failed said so once");
+    assert!(!dir.join(store::COVERAGE_FILE).exists() && w.view().cover.unsaved());
+    // The folder is writable again: the next tick that is due writes it.
+    set_mode(0o755);
+    w.s.poll_change_at(10.0, &mut tx);
+    assert!(store::load_coverage(&dir).unwrap().hunks.values().any(|e| e.marked) && !w.view().cover.unsaved());
+    // Closing the view while the disk is failing again: the write is tried, and still wanted afterwards.
+    {
+        let v = w.s.changes.get_mut("sp1").unwrap();
+        let (f, _, _) = first_hunk(v, "a.rs");
+        v.cursor = v.rows.iter().position(|r| *r == Row::Hunk { f, h: 1 }).unwrap();
+        v.mark(false, 11.0).unwrap();
+    }
+    set_mode(0o555);
+    w.s.close_change(&mut tx);
+    w.s.change_flush(true);
+    assert!(w.view().cover.unsaved(), "not forgotten");
+    set_mode(0o755);
+    w.s.change_flush(true);
+    assert_eq!(store::load_coverage(&dir).unwrap().hunks.values().filter(|e| e.marked).count(), 2, "retried at close or quit");
+}

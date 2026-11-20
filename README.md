@@ -9,10 +9,25 @@ herdr-app's: spaces with their worktrees nested under them, and the agents below
 ## Build and run
 
 ```sh
-cargo build -p rundr          # needs the Rust toolchain in rust-toolchain.toml and Zig (see .cargo/config.toml)
+cargo build -p rundr          # needs the Rust toolchain in rust-toolchain.toml; Zig 0.16 comes through scripts/zig (see below)
 cargo run -p rundr
 cargo test -p rundr
 ```
+
+The terminal core, `ghostty-sys`, is a git dependency on [herdr-app](https://github.com/herdrdev/herdr-app), pinned by `rev` in `Cargo.toml`
+(`Cargo.lock` records it; bump it with `cargo update -p ghostty-sys`). Cargo checks out herdr-app's `vendor/ghostty` submodule with it, so the first
+build fetches a few hundred MB into `~/.cargo/git`. Plain `cargo build -p rundr` works with nothing set up by hand: `.cargo/config.toml` points `ZIG` at
+`scripts/zig`, which runs Zig 0.16 through `mise` (version from `mise.toml`; `mise install` fetches it) if `mise` is on `PATH`, else the `zig` on `PATH`.
+To use another binary, set `RUNDR_ZIG` (used by the wrapper) or `ZIG` (replaces the wrapper) in your shell, or `ZIG` in your own `~/.cargo/config.toml`.
+
+To build against a local herdr-app checkout, add this to your own untracked `~/.cargo/config.toml` (or pass it once with `cargo --config`), never to the repo:
+
+```toml
+[patch."https://github.com/herdrdev/herdr-app"]
+ghostty-sys = { path = "/path/to/herdr-app/crates/ghostty-sys" }
+```
+
+Cargo rewrites the `ghostty-sys` source line in `Cargo.lock` while the patch is active; don't commit that.
 
 `hc` (herdr-core) must be installed; rundr starts it if needed and shows an error view when it
 is missing or too old. Settings, keys and window state live in `$RUNDR_HOME` (default
@@ -29,6 +44,41 @@ text and 0.14 px for paper's). `auto` does what rune does to its own text on the
 force it, `off` being the plain outlines rundr drew before. Emoji and box-drawing characters are never thickened. To see herdr-app's text
 beside rundr's, give both the same face and size: herdr-app's `settings.json` (`~/.config/herdr-app/`) has `"font": "JetBrains Mono", "font_size": 14` by default and
 ships the font; for rundr, install JetBrains Mono and put the same two lines in rundr's `settings.json`.
+
+## The Change view
+
+What a worktree space has done, read in the window: `merge-base(upstream, HEAD)..HEAD` of its folder, committed work only, against the upstream the
+sidebar's ahead number uses (so the view's commit count is that number). Open it with the palette ("Open change"), the space's right-click menu,
+or `change.open` (Ctrl+Shift+D; ⌘⇧R on a Mac, where ⌘⇧D splits down). It takes over the space's pane area; the tab strip stays and gains a trailing
+"Change" tab that brings it back; pressing a tab or `tab.select:N` shows that tab and leaves the view open behind it, `q` or Escape closes it.
+Whether it is open, its mode and its cursor are in `ui.json`, per space, and are never part of the layout the core syncs. It reads this computer's
+repositories only; a space on another machine says so.
+
+Review is a unified diff with syntax colours; a hunk's header is the signature git found above it (`path:line` when it found none), and unchanged
+lines between hunks are a bar that reads "N unmodified lines" and their line numbers. Lock files, deleted files and binary files start folded. Keys
+(single keys are in the `change` section of `keys.json`; sequences are fixed and listed in the keys help): `j` `k` rows, `gg` `G` ends, `Ctrl-d`
+`Ctrl-u` half a page, `]c` `[c` hunks, `]` `[` files, `/` search then `n` `N` (smart case; Enter keeps it, Escape puts the cursor back), `Enter` or
+`z o` on a bar or a hunk's header opens lines (the file's two texts are read from git then), `z k` and `z j` on a bar open a chunk of 20 lines up or
+down (the bar's chevrons do the same), `z a` folds a file, `m` marks the hunk under the cursor as read and `M` every hunk of its file, `1`
+Walkthrough (not built yet) `2` Review, `q` closes. Tab is never bound.
+
+What has been read is kept: a changed line is seen once it has stayed in view for 600 ms (`RUNDR_EXPLAIN_DWELL_LINE_MS` sets another dwell, in
+milliseconds, for a scene or a test only: a normal launch ignores it) while the window is active, the view is in front in Review with nothing over it, and a key has been handled by the view since it was
+opened (opening it, or starting the app, marks nothing). Seen lines carry a thin mark in the gutter, hunks and files show `seen/total` and a bar, the
+header says `N of M lines seen · H of K hunks`, and a space's sidebar row shows `seen/total` as a chip that opens its view. Lock files, deleted
+files and binary files are not counted, nor is a file whose type changed (a file that became a symlink, or the reverse: git prints it as two sections, which can never be read as one). Coverage is saved in the change's session folder, `$RUNDR_HOME/explain/sessions/<repo>/<base>..<head>/`
+(`coverage.json`, written atomically a moment after the last change, and when the view closes, the space is switched or the app quits). When the
+session has a `walkthrough.json`, Review lists its steps in a rail on the left, each checked once its lines are read (a step over unchanged lines
+is a dash, checked when its hunk is marked), and names the step that owns the hunk under the cursor above the diff; `space s` moves the keys between
+the rail and the diff, `Enter` on a step puts the cursor on its first line.
+
+Walkthrough mode plays the walkthrough as a lesson (its keys are in the keys help). With no walkthrough, or only a summary, it has a **Generate
+walkthrough** button (also the palette's "Generate walkthrough", and an icon button in the header once one exists; no key does it): it runs the generator of
+`rundr explain generate` in the window, with your Claude subscription login and no API key, shows its phases with a **Cancel** button, and replaces an existing
+walkthrough only after the "Replace walkthrough?" dialog and only if the new one passes its checks; a failure of the `claude` CLI is a toast and leaves the file
+as it was. The view keeps the range it loaded; when the worktree has newer commits it says "Newer commits available" and **Refresh** takes them, carrying
+coverage and notes over for the hunks that did not change (notes whose hunk is gone are kept and listed as unanchored). A linked worktree that is ahead of its
+upstream and has no session yet shows a quiet "Review" chip in its sidebar row; pressing it, or "Open change" in the row's menu, opens that space's view.
 
 ## Layout
 
@@ -186,7 +236,7 @@ It changes nothing in a window that really has the lights, and rune's headless w
 
 `--scene NAME` starts the window from a synthetic state instead of a core (`--list-scenes` names
 them): `empty`, `pane`, `split`, `palette`, `toast`, `toasts`, `needs-you`, `confirm`, `peek`,
-`rail` (the sidebar folded), `avatars` (nine spaces outside any repository: the six hues, the first again, a Japanese name, an accented one, `ß`, and the home folder's `~`), `names` (how a space is named, from a real sidebar with other names), `trees` (two repositories of one name, a worktree, agents of every state), `sidebar` (herdr-app's sidebar in full: worktrees nested under their main checkout, ahead and behind, a request line, a header per machine, an agent in each group; golden at 1000x900) and `sidebar-local` (the same with every space on this computer, as in herdr-app's own screenshot).
+`rail` (the sidebar folded), `avatars` (nine spaces outside any repository: the six hues, the first again, a Japanese name, an accented one, `ß`, and the home folder's `~`), `names` (how a space is named, from a real sidebar with other names), `trees` (two repositories of one name, a worktree, agents of every state), `sidebar` (herdr-app's sidebar in full: worktrees nested under their main checkout, ahead and behind, a request line, a header per machine, an agent in each group; golden at 1000x900) and `sidebar-local` (the same with every space on this computer, as in herdr-app's own screenshot). `change-review` (a synthetic change of four files: two hunks with signatures and a collapsed run between them, a second file, a lock file and a deleted file), `change-steps` (that with a walkthrough of three steps, one over unchanged lines), `change-steps-seen` (that part way read, and a second space's chip), `change-empty` and `change-loading` show the Change view from literal data, with no git; their sessions live under `$RUNDR_HOME/explain`. They have no goldens yet (those are drawn on a Mac).
 They live in `app/src/scenes.rs` and depend on no core, hostname or shell prompt, so scripts can
 run on top of them:
 

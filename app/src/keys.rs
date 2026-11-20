@@ -8,14 +8,18 @@
 //! ```
 //!
 //! The shipped defaults are herdr-app's (`assets/keys.macos.json`, or `assets/keys.json`
-//! elsewhere). `$RUNDR_HOME/keys.json`, when present, is merged over them: an entry replaces
+//! elsewhere), plus rundr's own `change` section. `$RUNDR_HOME/keys.json`, when present, is merged over them: an entry replaces
 //! the default for the same key, and the action `"terminal"` frees a key for the program.
 //! An action is a command (`pane.split:right`: the value fills its first argument), `send:<text>`
-//! (types into the focused terminal) or `terminal`. Sections other than `global` and `terminal`
+//! (types into the focused terminal) or `terminal`. Sections other than `global`, `terminal` and `change`
 //! (herdr-app's `layout:` and `mod:` ones) and commands rundr doesn't have are reported, not bound.
+//!
+//! The `change` section holds the Change view's single keys (`j`, `ctrl-d`, `/`); its keys that are more than one key
+//! (`gg`, `]c`) are `change::keys`'s and are not remappable. Where the view has the keyboard its unmodified keys win over
+//! `global`'s; with a modifier held, `global` wins.
 
 use crate::commands;
-use rune::{Chord, KeyEvent, Tx};
+use rune::{Chord, ChordMod, KeyEvent, KeyPlatform, Tx};
 use std::collections::BTreeMap;
 
 /// The reserved shortcut that sets keys.json and the view aside.
@@ -30,6 +34,19 @@ const DEFAULTS: &str = include_str!("../assets/keys.json");
 pub enum Section {
     Global,
     Terminal,
+    /// The Change view's single keys.
+    Change,
+}
+
+/// Which part of the window has the keyboard, which decides the sections a key is looked up in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Focus {
+    /// Nothing that takes keys of its own.
+    Global,
+    /// A terminal: its `terminal` keys come first.
+    Terminal,
+    /// The Change view: its `change` keys come first, for keys with no modifier.
+    Change,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -82,6 +99,13 @@ pub fn chord_of(keys: &str) -> Result<Chord, String> {
     };
     parts.push(key.to_owned());
     Chord::parse(&parts.join("+")).map_err(|e| format!("{keys}: {e}"))
+}
+
+/// Whether command `name` is one a key may never run: `change.generate` (a model run that can replace a file; its bare form is refused
+/// too) and any command whose first argument, the one `name:value` sets, is `confirmed`, the answer to a confirmation dialog, which a key
+/// could then skip.
+fn never_on_a_key(name: &str) -> bool {
+    name == "change.generate" || commands::find(name).is_some_and(|c| c.args.first().is_some_and(|a| a.name == "confirmed"))
 }
 
 fn action_of(text: &str) -> Result<Action, String> {
@@ -137,14 +161,22 @@ impl Keymap {
             Err(e) => problems.push(e),
             Ok(mine) => {
                 for (section, keys) in mine {
-                    if section != "global" && section != "terminal" {
-                        problems.push(format!("{section}: rundr has the sections global and terminal"));
+                    if !matches!(section.as_str(), "global" | "terminal" | "change") {
+                        problems.push(format!("{section}: rundr has the sections global, terminal and change"));
                         continue;
                     }
                     for (k, a) in keys {
+                        let action = action_of(&a);
                         if k == ESCAPE_HATCH {
                             problems.push(format!("{ESCAPE_HATCH} is reserved for resetting rundr"));
-                        } else if let Err(e) = chord_of(&k).and_then(|_| action_of(&a)) {
+                        } else if let Ok(Action::Command(name, _)) = &action
+                            && never_on_a_key(name)
+                        {
+                            // Generation asks a model and can replace a file, and its `confirmed` is the answer to a dialog: the palette and the
+                            // button are the only ways in, never a key, in any section (the Change view lets a key it does not bind fall
+                            // through to global). The same goes for any command whose shorthand argument is `confirmed`.
+                            problems.push(format!("{section}.{k}: {name} is never bound to a key; use the palette or the Generate walkthrough button"));
+                        } else if let Err(e) = chord_of(&k).and(action) {
                             problems.push(format!("{section}.{k}: {e}"));
                         } else {
                             map.insert((section.clone(), k), a);
@@ -162,7 +194,11 @@ impl Keymap {
         let mut problems = Vec::new();
         let mut bindings = Vec::new();
         for ((section, keys), text) in map {
-            let section = if section == "global" { Section::Global } else { Section::Terminal };
+            let section = match section.as_str() {
+                "global" => Section::Global,
+                "change" => Section::Change,
+                _ => Section::Terminal,
+            };
             match (chord_of(&keys), action_of(&text)) {
                 (Ok(chord), Ok(action)) => {
                     // Off globally: simply not bound.
@@ -177,15 +213,19 @@ impl Keymap {
         (Keymap { bindings }, problems)
     }
 
-    /// What `ev` is bound to. The terminal section wins where a terminal has the keyboard.
-    pub fn find(&self, ev: &KeyEvent, tx: &Tx, in_terminal: bool) -> Option<&Binding> {
+    /// What `ev` is bound to. The terminal section wins where a terminal has the keyboard. The change section wins over
+    /// global where the Change view has it, for a key with no modifier but Shift (`j`, `G`); a key with another modifier
+    /// held (`ctrl-d`) is global's if global binds it, and the view's otherwise.
+    pub fn find(&self, ev: &KeyEvent, tx: &Tx, focus: Focus) -> Option<&Binding> {
         let hit = |s: Section| self.bindings.iter().find(|b| b.section == s && b.chord.matches_tx(ev, tx));
-        if in_terminal {
-            if let Some(b) = hit(Section::Terminal) {
-                return Some(b);
+        match focus {
+            Focus::Terminal => hit(Section::Terminal).or_else(|| hit(Section::Global)),
+            Focus::Change => {
+                let plain = |b: &&Binding| b.chord.mods_on(KeyPlatform::current()).iter().all(|m| *m == ChordMod::Shift);
+                self.bindings.iter().filter(plain).find(|b| b.section == Section::Change && b.chord.matches_tx(ev, tx)).or_else(|| hit(Section::Global)).or_else(|| hit(Section::Change))
             }
+            Focus::Global => hit(Section::Global),
         }
-        hit(Section::Global)
     }
 
     /// The key that runs `action` (`pane.split:right`), as it's drawn on this platform.
@@ -217,6 +257,7 @@ mod tests {
         KeyEvent { key, mods }
     }
 
+    #[cfg(target_os = "macos")]
     fn mac(cmd: bool, shift: bool) -> Mods {
         Mods { cmd, logo: cmd, shift, ..Default::default() }
     }
@@ -279,12 +320,90 @@ mod tests {
         assert!(Keymap::with_overrides("{").1[0].contains("EOF") || !Keymap::with_overrides("{").1.is_empty());
     }
 
+    /// A Ctrl+`c` key press as this platform reports it: off macOS the platform shortcut modifier is Ctrl, so it is a
+    /// `Command` key with `cmd` and `ctrl`; on macOS, a typed letter with `ctrl`.
+    fn ctrl(c: char, shift: bool) -> KeyEvent {
+        if cfg!(target_os = "macos") {
+            ev(Key::Text(c.to_string()), Mods { ctrl: true, shift, ..Default::default() })
+        } else {
+            ev(Key::Command(c), Mods { cmd: true, ctrl: true, shift, ..Default::default() })
+        }
+    }
+
+    #[test]
+    fn the_change_section_wins_over_global_for_keys_without_a_modifier_only() {
+        // A person's global keys on `j` (unmodified) and on ctrl-d (modified), both also bound in the change section.
+        let (map, problems) = Keymap::with_overrides(r#"{"global": {"j": "tab.next", "ctrl-d": "tab.prev"}}"#);
+        assert!(problems.is_empty(), "{problems:?}");
+        let tx = Tx::default();
+        let found = |e: &KeyEvent, focus| map.find(e, &tx, focus).map(|b| b.text.as_str());
+        let j = ev(Key::Text("j".into()), Mods::default());
+        assert_eq!(found(&j, Focus::Change), Some("change.move:down"), "where the view has the keyboard its own key wins");
+        assert_eq!(found(&j, Focus::Global), Some("tab.next"), "elsewhere global's does");
+        assert_eq!(found(&j, Focus::Terminal), Some("tab.next"));
+        assert_eq!(found(&ctrl('d', false), Focus::Change), Some("tab.prev"), "with a modifier held, global's wins even in the view");
+        // Nothing global on ctrl-u or shift-g: the view's keys.
+        assert_eq!(found(&ctrl('u', false), Focus::Change), Some("change.move:half-up"));
+        assert_eq!(found(&ev(Key::Text("G".into()), Mods { shift: true, ..Default::default() }), Focus::Change), Some("change.move:bottom"), "Shift alone is not a modifier here");
+        // The view's keys are not bound anywhere else.
+        assert_eq!(found(&ctrl('u', false), Focus::Global), None);
+        assert_eq!(found(&ev(Key::Text("n".into()), Mods::default()), Focus::Global), None);
+        assert_eq!(found(&ev(Key::Text("n".into()), Mods::default()), Focus::Terminal), None);
+    }
+
+    #[test]
+    fn both_shipped_key_files_bind_the_change_section_and_a_free_key_for_change_open() {
+        for (name, text, platform) in [("keys.json", include_str!("../assets/keys.json"), KeyPlatform::Linux), ("keys.macos.json", include_str!("../assets/keys.macos.json"), KeyPlatform::Mac)] {
+            let all = sections(text).unwrap();
+            let change = &all["change"];
+            for (keys, action) in change {
+                let chord = chord_of(keys).unwrap_or_else(|e| panic!("{name}: {e}"));
+                let (command, _) = commands::parse_action(action).unwrap_or_else(|e| panic!("{name}: {keys}: {e}"));
+                assert!(command.name.starts_with("change."), "{name}: {keys} runs {}", command.name);
+                assert_ne!(chord.key(), rune::ChordKey::Tab, "{name}: Tab is never bound");
+            }
+            for needed in ["j", "k", "shift-g", "ctrl-d", "ctrl-u", "/", "n", "shift-n", "enter", "1", "2", "q", "escape"] {
+                assert!(change.contains_key(needed), "{name}: {needed}");
+            }
+            let open: Vec<&String> = all["global"].iter().filter(|(_, a)| a.as_str() == "change.open").map(|(k, _)| k).collect();
+            assert_eq!(open.len(), 1, "{name}: change.open has one key");
+            let chord = chord_of(open[0]).unwrap();
+            let same = all["global"].keys().filter(|k| chord_of(k).unwrap().same_keys(&chord, platform)).count();
+            assert_eq!(same, 1, "{name}: {} is not used for anything else", open[0]);
+        }
+        assert!(Keymap::defaults().label_for("change.open").is_some());
+        assert!(Keymap::defaults().bindings.iter().any(|b| b.section == Section::Change));
+    }
+
+    #[test]
+    fn review_11_change_generate_is_refused_on_a_key_in_every_section_so_a_plain_key_never_reaches_it() {
+        for section in ["global", "terminal", "change"] {
+            for action in ["change.generate", "change.generate:true"] {
+                let (map, problems) = Keymap::with_overrides(&format!(r#"{{"{section}": {{"x": "{action}"}}}}"#));
+                assert_eq!(problems.len(), 1, "{section} {action}: {problems:?}");
+                assert!(problems[0].starts_with(&format!("{section}.x: change.generate")), "{problems:?}");
+                assert!(!map.listing().iter().any(|(_, _, a)| a.starts_with("change.generate")), "{section} {action}: nothing was bound");
+            }
+        }
+        // In the Change view a key the change section does not bind falls through to global: nothing is there to fall to.
+        let (map, _) = Keymap::with_overrides(r#"{"global": {"x": "change.generate"}}"#);
+        let tx = Tx::default();
+        assert!(map.find(&ev(Key::Text("x".into()), Mods::default()), &tx, Focus::Change).is_none());
+        // Every command whose shorthand argument is `confirmed` is held to the same rule; the others are as free as before.
+        for c in commands::COMMANDS.iter().filter(|c| c.args.first().is_some_and(|a| a.name == "confirmed")) {
+            let (_, problems) = Keymap::with_overrides(&format!(r#"{{"global": {{"x": "{}"}}}}"#, c.name));
+            assert_eq!(problems.len(), 1, "{}: {problems:?}", c.name);
+        }
+        let (_, problems) = Keymap::with_overrides(r#"{"global": {"ctrl-shift-w": "tab.close"}}"#);
+        assert!(problems.is_empty(), "closing a tab is still a key a person can move: {problems:?}");
+    }
+
     #[test]
     #[cfg(target_os = "macos")]
     fn defaults_match_events_and_show_their_keys() {
         let map = Keymap::defaults();
         let tx = Tx::default();
-        let hit = |e: &KeyEvent, term| map.find(e, &tx, term).map(|b| b.text.as_str());
+        let hit = |e: &KeyEvent, term: bool| map.find(e, &tx, if term { Focus::Terminal } else { Focus::Global }).map(|b| b.text.as_str());
         assert_eq!(hit(&ev(Key::Command('t'), mac(true, false)), false), Some("tab.new"));
         assert_eq!(hit(&ev(Key::Command('d'), mac(true, false)), true), Some("pane.split:right"));
         assert_eq!(hit(&ev(Key::Command('d'), mac(true, true)), true), Some("pane.split:down"));

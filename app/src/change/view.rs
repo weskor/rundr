@@ -1,0 +1,1003 @@
+//! Drawing the Change view: a header (the change, its commit count, the mode switch, the coverage figure), the diff
+//! rows (or, in Walkthrough mode, [`super::player`]'s lesson) or a plain state (loading, empty, failed, another machine), the search input and a footer
+//! with the keys typed so far. Kit tokens and components only; the rows are this view's own (see the module docs of
+//! `change`), drawn the way the kit's diff view draws its own: a virtual list, a gutter of two line numbers and a bar,
+//! syntax colours under word changes, one line per row with the code scrolling sideways under a held gutter.
+
+use super::layout::{self, COUNT_GAP, GAP, ICON, NUMBER_PAD, SLOT, TEXT_PAD, TRAIL};
+use super::rows::{self, Row};
+use super::steps::Check;
+use super::{ChangeView, Load, Mode, Open};
+use crate::state::Rundr;
+use crate::icons;
+use crate::settings::ChangeStyle;
+use crate::views;
+use rune::{Color, Cursor, Cx, El, GrowthSpec, Key, KeyEvent, ScrollSpec, Span, TextStyle, Transition, Tx, col, el, icon, rich, row, text};
+use rune_kit::diff::{EXPAND_STEP, FileDiff, FileStatus, LineKind};
+use rune_kit::syntax::SyntaxTheme;
+use rune_kit::shell::{RowStatus, SidebarRow, SidebarSection};
+use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Kit, SegmentedControl, Spinner, TextInput};
+use rundr_explain::coverage::Tally;
+use rune_theme_opencode::file_icons;
+use rune_theme_opencode::icons as ic;
+use serde_json::json;
+use std::borrow::Cow;
+use std::ops::Range;
+
+pub(super) const LINE_H: f32 = 20.0;
+const FILE_H: f32 = 40.0;
+const BAR_H: f32 = 28.0;
+const NOTE_H: f32 = 32.0;
+/// The steps rail, and the figures' bar of a file.
+pub(super) const RAIL_W: f32 = 280.0;
+const COVERAGE_W: f32 = 48.0;
+
+/// The key of a step's row in the rail: what the rail scrolls to, and what a script finds it by.
+pub fn step_key(n: usize) -> String {
+    format!("step-{n}")
+}
+
+/// The key of a row's element: what the list scrolls to, and what a script finds a row by.
+pub fn row_key(row: Row) -> String {
+    match row {
+        Row::File(f) => format!("f{f}"),
+        Row::Note(f) => format!("f{f}.note"),
+        Row::Bar { f, gap } => format!("f{f}.g{gap}"),
+        Row::Ctx { f, old, .. } => format!("f{f}.c{old}"),
+        Row::Hunk { f, h } => format!("f{f}.h{h}"),
+        Row::Line { f, h, i } => format!("f{f}.h{h}.l{i}"),
+        Row::Saved { f, h, n } => format!("f{f}.h{h}.n{n}"),
+        Row::Compose { f, h } => format!("f{f}.h{h}.compose"),
+        Row::Code { no } => format!("code{no}"),
+    }
+}
+
+/// The key of the composer's text field: what focus goes to when `c` opens it.
+pub const COMPOSE_INPUT: &str = "change-note-input";
+/// The key of the repository search's text field.
+pub const GREP_INPUT: &str = "change-grep-input";
+
+/// The key of a result row of the repository search (an index into its grouped rows).
+pub fn grep_row_key(n: usize) -> String {
+    format!("grep-row-{n}")
+}
+
+/// Colours and type, from the kit's palette so themes restyle them.
+#[derive(Clone, Copy)]
+pub(super) struct Look {
+    pub(super) font: TextStyle,
+    /// The weight a file's name is in; its directory is `dir`.
+    pub(super) label: TextStyle,
+    pub(super) dir: TextStyle,
+    pub(super) small: TextStyle,
+    pub(super) adv: f32,
+    pub(super) bg: Color,
+    pub(super) text: Color,
+    pub(super) muted: Color,
+    pub(super) faint: Color,
+    /// Every icon of column A, in every state: the kit's base icon colour (`icon_muted` is too dim on a file's tinted header).
+    pub(super) icon: Color,
+    pub(super) border: Color,
+    pub(super) header_bg: Color,
+    pub(super) hover: Color,
+    pub(super) add: Tints,
+    pub(super) del: Tints,
+    pub(super) gap_bg: Color,
+    pub(super) cursor: Color,
+    pub(super) cursor_gutter: Color,
+    pub(super) cursor_bar: Color,
+    pub(super) hit: Color,
+    pub(super) hit_here: Color,
+    /// The thin mark of a line that has been seen, and the colour of what is read: a check, a bar's fill.
+    pub(super) seen: Color,
+    pub(super) read: Color,
+    pub(super) track: Color,
+    pub(super) check: &'static rune::Icon,
+    pub(super) syntax: SyntaxTheme,
+    /// How added and removed lines are marked (`settings.json`'s `change_style`) and the width of the first column it gives the grid.
+    pub(super) style: ChangeStyle,
+    pub(super) bar: f32,
+    /// The hue of the selection and of a line's note mark; the selection washes a line and its gutter by the two shares.
+    pub(super) accent: Color,
+    pub(super) select: (f32, f32),
+    /// What a saved note and the composer sit on.
+    pub(super) card: Color,
+    /// The kit's radii, for the rows (a `Look` is built from the kit and has no other way to its tokens).
+    pub(super) radius: rune_kit::Radius,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Tints {
+    pub(super) line: Color,
+    pub(super) gutter: Color,
+    pub(super) word: Color,
+    pub(super) number: Color,
+    pub(super) bar: Color,
+    pub(super) count: Color,
+}
+
+impl Look {
+    pub(super) fn new(k: &Kit, style: ChangeStyle) -> Look {
+        let c = &k.c;
+        let bg = c.bg_base;
+        let dark = k.dark;
+        let tints = |hue: Color, fg: Color| Tints {
+            line: tint(bg, hue, if dark { 0.13 } else { 0.1 }),
+            gutter: tint(bg, hue, if dark { 0.2 } else { 0.17 }),
+            word: tint(bg, hue, if dark { 0.32 } else { 0.27 }),
+            number: tint(c.text_muted, hue, 0.7),
+            bar: hue,
+            count: fg,
+        };
+        let font = TextStyle { size: 13.0, line_height: LINE_H, ..k.ty.mono };
+        Look {
+            font,
+            label: TextStyle { size: 13.0, line_height: 20.0, ..k.ty.ui_medium },
+            dir: TextStyle { size: 13.0, line_height: 20.0, ..k.ty.ui },
+            small: TextStyle { size: 12.0, line_height: 16.0, ..k.ty.mono },
+            adv: 0.6 * font.size,
+            bg,
+            text: c.text_base,
+            muted: c.text_muted,
+            faint: c.text_faint,
+            icon: c.icon_base,
+            border: c.border_weak,
+            header_bg: c.layer_01,
+            hover: k.alpha(c.text_base, if dark { 0.06 } else { 0.035 }),
+            add: tints(c.success.icon, c.success.fg),
+            del: tints(c.danger.icon, c.danger.fg),
+            gap_bg: tint(bg, c.info.icon, if dark { 0.1 } else { 0.06 }),
+            cursor: tint(bg, c.info.icon, if dark { 0.2 } else { 0.14 }),
+            cursor_gutter: tint(bg, c.info.icon, if dark { 0.32 } else { 0.26 }),
+            cursor_bar: c.border_focus,
+            hit: tint(bg, c.warning.icon, if dark { 0.4 } else { 0.35 }),
+            hit_here: tint(bg, c.warning.icon, if dark { 0.75 } else { 0.7 }),
+            seen: k.alpha(c.text_base, 0.55),
+            read: c.success.icon,
+            track: c.layer_03,
+            check: k.glyph.check_small,
+            syntax: SyntaxTheme::from_kit(k),
+            style,
+            bar: layout::bar_w(style),
+            accent: c.icon_accent,
+            select: if dark { (0.24, 0.38) } else { (0.2, 0.32) },
+            card: c.layer_01,
+            radius: k.radius,
+        }
+    }
+
+    pub(super) fn tints(&self, kind: LineKind) -> Option<&Tints> {
+        match kind {
+            LineKind::Added => Some(&self.add),
+            LineKind::Removed => Some(&self.del),
+            LineKind::Context => None,
+        }
+    }
+}
+
+/// `t` of the way from `base` toward `hue` in OKLab, as the kit's own diff view washes its tints: a quiet change that keeps
+/// `base`'s lightness close in both themes.
+fn tint(base: Color, hue: Color, t: f32) -> Color {
+    let [a, b] = [base.to_oklab(), hue.to_oklab()];
+    Color::from_oklab([0, 1, 2, 3].map(|i| if i == 3 { a[3] } else { a[i] + (b[i] - a[i]) * t }))
+}
+
+/// The view for the selected space, in place of the panes. `layer` takes what floats over it: the panels and the file picker.
+pub fn build(s: &Rundr, _cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>) -> El {
+    let c = &k.c;
+    let space = s.change_front().unwrap_or_default().to_owned();
+    let v = s.changes.get(&space);
+    let body = match v {
+        None if s.change_is_remote(&space) => state(k, "change-remote", "Change view works on this computer only", "This space lives on another machine, where rundr cannot read its repository.", false),
+        None => state(k, "change-loading", "Loading the change\u{2026}", "Reading the commits ahead of the upstream.", true),
+        Some(v) => match &v.load {
+            Load::Loading => state(k, "change-loading", "Loading the change\u{2026}", "Reading the commits ahead of the upstream.", true),
+            Load::Failed(message) => state(k, "change-failed", "Can\u{2019}t read this change", message, false),
+            Load::Empty => state(k, "change-empty", "Nothing ahead yet", "This branch has no commits beyond its upstream. Commit some work and it shows here.", false),
+            Load::Ready if v.mode == Mode::Walkthrough => super::player::build(s, v, k, &space),
+            Load::Ready => review(s, v, k, &space),
+        },
+    };
+    let mut card = col().key("change-card").w_full().grow(1.0).min_h(0.0).radius(k.radius.lg).clip_rounded(k.radius.lg).fill(c.bg_base).border(1.0, c.border_weak);
+    card = card.child(header(s, v, k, layer)).child(el().key("change-rule").w_full().h(1.0).fill(c.border_weak));
+    // A run going on, while the player or Review is in front (the empty states' card shows it itself).
+    if let Some(strip) = v.filter(|v| v.ready_to_read() && !v.gen_in_card()).and_then(|v| super::genview::running_strip(v, k)) {
+        card = card.child(strip);
+    }
+    // The repository has moved on since the range was pinned: a notice with "Refresh", never a refresh of its own.
+    if let Some(strip) = v.filter(|v| v.ready_to_read()).and_then(|v| super::refresh::strip(v, k)) {
+        card = card.child(strip);
+    }
+    // What a run that failed its checks left, in Walkthrough mode, over the card of the walkthrough it did not replace.
+    if let Some(notice) = v.filter(|v| v.ready_to_read() && v.mode == Mode::Walkthrough && !v.generation.running()).and_then(|v| super::genview::notice(v, k)) {
+        card = card.child(notice).child(el().key("generate-notice-rule").w_full().h(1.0).fill(c.border_weak));
+    }
+    card = card.child(body);
+    if let Some(v) = v.filter(|v| v.ready_to_read() && v.mode == Mode::Review) {
+        if v.search.open {
+            card = card.child(search_bar(s, v, k));
+        }
+        card = card.child(footer(v, k));
+        super::panels::build(s, v, k, layer);
+    }
+    // The player has its own footer: where it is, and the keys to press.
+    if let Some(v) = v.filter(|v| v.walk_ready()) {
+        card = card.child(super::player::footer(s, v, k));
+    }
+    col().key("change").grow(1.0).w_full().min_w(0.0).min_h(0.0).pr(8.0).pb(8.0).fill(c.bg_deep).child(card)
+}
+
+/// A plain, centred state: a title and a line under it.
+fn state(k: &Kit, key: &'static str, title: &str, detail: &str, busy: bool) -> El {
+    let c = &k.c;
+    let mut card = col().key(key).w(380.0).gap(10.0).items_center().child(text(title.to_owned()).font(k.ty.body_medium).color(c.text_base).key("title").wrap());
+    card = card.child(text(detail.to_owned()).font(k.ty.ui).color(c.text_muted).key("detail").wrap());
+    if busy {
+        card = card.child(Spinner::new().build(k));
+    }
+    col().key("change-body").w_full().grow(1.0).min_h(0.0).center().child(card)
+}
+
+fn header(s: &Rundr, v: Option<&ChangeView>, k: &Kit, layer: &mut Vec<El>) -> El {
+    let c = &k.c;
+    let change = v.and_then(|v| v.change.as_ref());
+    let label = change.map_or("Change", |ch| ch.label.as_str()).to_owned();
+    let mut bar = row().key("change-header").w_full().h(44.0).px(14.0).gap(12.0).center_y();
+    // Cut with an ellipsis when the header is full (it is at 1000 pt with the file jump, the mode switch and the regenerate button).
+    bar = bar.child(text(label).font(k.ty.small_medium).color(c.text_muted).truncate().key("change-label").shrink().min_w(0.0));
+    // A change with no commits is named by its label alone: there is no title to add to it.
+    let title = change.filter(|ch| ch.title != ch.label).map_or("", |ch| ch.title.as_str()).to_owned();
+    bar = bar.child(text(title).font(k.ty.ui_medium).color(c.text_base).truncate().key("change-title").min_w(0.0).grow(1.0));
+    if let Some(ch) = change {
+        let n = ch.commits.len();
+        bar = bar.child(text(if n == 1 { "1 commit".to_owned() } else { format!("{n} commits") }).font(k.ty.small).color(c.text_muted).single_line().key("change-commits"));
+    }
+    // What has been read, of the lines that count and the hunks. A change with none has no figure.
+    if let Some(v) = v.filter(|v| v.index.is_some()) {
+        let t = v.total();
+        if t.lines_total > 0 {
+            let figure = format!("{} of {} lines seen \u{b7} {} of {} hunks", t.lines_seen, t.lines_total, t.hunks_read, t.hunks_total);
+            bar = bar.child(text(figure).font(k.ty.small).color(c.text_faint).single_line().key("change-coverage"));
+        }
+    }
+    let reading = v.filter(|v| v.ready_to_read() && v.mode == Mode::Review);
+    if let Some(v) = reading {
+        bar = bar.child(super::panels::picker(s, v, k, layer));
+    }
+    // Making a walkthrough: the icon button for a change that has one (a run going on shows in a strip, or in the card of the empty states).
+    if v.is_some_and(|v| v.ready_to_read() && !v.generation.running() && v.has_walkthrough()) {
+        bar = bar.child(super::genview::regenerate(s, k));
+    }
+    let mode = v.map_or(Mode::Review, |v| v.mode);
+    let switch = SegmentedControl::new(&["Walkthrough", "Review"], Some(if mode == Mode::Walkthrough { 0 } else { 1 }))
+        .label("Mode")
+        .width(Some(208.0))
+        .on_pick(|s: &mut Rundr, i: usize, tx: &mut Tx| s.run("change.mode", json!({ "mode": if i == 0 { "walkthrough" } else { "review" } }), tx))
+        .build(k)
+        .key("change-mode");
+    bar = bar.child(views::tip(switch, "Mode: 1 Walkthrough, 2 Review"));
+    let close = IconButton::new(&ic::XMARK_SMALL)
+        .control_size(ControlSize::Large)
+        .variant(IconButtonVariant::GhostMuted)
+        .label("Close change")
+        .on_press_tx(|s: &mut Rundr, tx: &mut Tx| s.run("change.close", serde_json::Value::Null, tx))
+        .build(k)
+        .key("change-close");
+    bar.child(views::tip_keys(&s.keymap, close, "Close change", Some("change.close")))
+}
+
+fn footer(v: &ChangeView, k: &Kit) -> El {
+    let c = &k.c;
+    let pending = v.seq.pending();
+    let mut bar = row().key("change-footer").w_full().h(28.0).px(14.0).gap(12.0).center_y().fill(c.layer_01);
+    bar = bar.child(text(pending).font(k.ty.small_medium).color(c.text_base).single_line().key("change-pending").min_w(24.0));
+    if v.offer {
+        // Every hunk that counts is read: the summary is offered here, in the footer, until it is opened or the figure drops.
+        bar = bar.child(text("Every hunk is read.").font(k.ty.small_medium).color(c.text_base).single_line().key("change-offer-text"));
+        let open = Button::new("Closing summary")
+            .control_size(ControlSize::Small)
+            .variant(ButtonVariant::Neutral)
+            .on_press_tx(|s: &mut Rundr, tx: &mut Tx| s.run("change.summary", serde_json::Value::Null, tx))
+            .build(k)
+            .key("change-offer");
+        bar = bar.child(open).child(el().key("change-hint").grow(1.0).min_w(0.0));
+    } else {
+        bar = bar.child(text(v.hint()).font(k.ty.small).color(c.text_faint).truncate().key("change-hint").grow(1.0).min_w(0.0));
+    }
+    let place = if v.buffer.is_some() { v.buffer_position() } else { v.position() };
+    bar = bar.child(text(place).font(k.ty.small).color(c.text_muted).single_line().key("change-position"));
+    bar.child(text(format!("row {} of {}", v.cursor + 1, v.rows.len())).font(k.ty.small).color(c.text_faint).single_line().key("change-rows"))
+}
+
+fn search_bar(s: &Rundr, v: &ChangeView, k: &Kit) -> El {
+    let c = &k.c;
+    let count = {
+        let n = rows::search_rows(v.rows.len(), |i| v.text_of(v.rows[i]), &v.search.query).len();
+        match (v.search.query.is_empty(), n) {
+            (true, _) => String::new(),
+            (false, 0) => "no match".to_owned(),
+            (false, n) => format!("{n} matches"),
+        }
+    };
+    let input = TextInput::new(&s.change_edit)
+        .placeholder("Search the change\u{2026}")
+        .label("Search the change")
+        .leading_icon(&ic::MAGNIFYING_GLASS)
+        .on_edit(|s: &mut Rundr| &mut s.change_edit)
+        .on_change(|s: &mut Rundr, tx: &mut Tx| s.change_search_edited(tx))
+        .on_key(|s: &mut Rundr, ev: &KeyEvent, tx: &mut Tx| match ev.key {
+            Key::Escape => {
+                s.change_search_cancel(tx);
+                true
+            }
+            Key::Enter => {
+                s.change_search_commit(tx);
+                true
+            }
+            _ => false,
+        })
+        .trailing(text(count).font(k.ty.small).color(c.text_faint).key("change-search-count"))
+        .build(k)
+        .key("change-search-input");
+    row().key("change-search").w_full().px(10.0).py(6.0).items_center().fill(c.layer_01).child(input.w_full())
+}
+
+// ---- the diff ---------------------------------------------------------------------------------
+
+fn review(s: &Rundr, v: &ChangeView, k: &Kit, space: &str) -> El {
+    let look = Look::new(k, s.settings.change_style);
+    let count = v.rows.len();
+    let content_w = layout::text_x(look.adv, v.gutter_digits(), look.bar) + v.content_columns() as f32 * look.adv + TRAIL;
+    let view_w = rune::memo::layout("chg-diff/scroll").map_or(0.0, |r| r[2]);
+    let (key_space, build_space, visible_space) = (space.to_owned(), space.to_owned(), space.to_owned());
+    let kit = k.clone();
+    let list = col()
+        .key("rows")
+        .w_full()
+        .growth(GrowthSpec::default())
+        .role("list")
+        .label("Change")
+        .min_w(content_w.max(view_w))
+        .virtual_rows(
+            count,
+            LINE_H,
+            move |s: &Rundr, i| Cow::Owned(s.changes.get(&key_space).and_then(|v| v.row(i)).map(row_key).unwrap_or_default()),
+            move |s: &Rundr, i| match s.changes.get(&build_space).and_then(|v| v.row(i).map(|r| (v, r))) {
+                Some((v, r)) => row_el(s, v, &look, &kit, i, r, view_w),
+                None => col(),
+            },
+        )
+        .virtual_rows_version(v.rows_rev)
+        .on_visible_rows(move |s: &mut Rundr, rows: Range<usize>| s.change_visible(&visible_space, rows));
+    let scroll = col().key("scroll").w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).scroll_xy().child(list);
+    let mut diff = col().key("chg-diff").w_full().grow(1.0).min_h(0.0).fill(look.bg);
+    if let Some(head) = super::panels::buffer_head(v, &look) {
+        diff = diff.child(head);
+    }
+    diff = diff.child(scroll);
+    if let Some(sticky) = sticky_file(v, &look) {
+        diff = diff.child(sticky);
+    }
+    if !v.has_rail() {
+        return diff;
+    }
+    let main = col().key("chg-main").grow(1.0).min_w(0.0).min_h(0.0).child(step_strip(v, k)).child(diff);
+    row().key("chg-review").w_full().grow(1.0).min_h(0.0).child(rail(v, k)).child(main)
+}
+
+/// The file row of the file being read, held at the top of the diff while its rows scroll under it: the file of the first
+/// row in view, unless that row is the file's own header. It sits on an element of the view's own background, so the
+/// translucent fill of a header (the kit's `layer_01`) is laid over something opaque, and what scrolls under it does not
+/// show through; the wrapper clips the row to its box.
+fn sticky_file(v: &ChangeView, l: &Look) -> Option<El> {
+    let first = v.rows.get(v.visible.start)?;
+    if matches!(first, Row::File(_) | Row::Code { .. }) {
+        return None;
+    }
+    let f = first.file();
+    let at = rows::file_row(&v.rows, f)?;
+    let head = file_row(v, l, f, false, 0.0).transition(Transition::none());
+    Some(el().key("sticky-file").absolute(0.0, 0.0).w_full().h(FILE_H).fill(l.bg).clip_rounded(0.0).transition(Transition::none()).instant_changes().a11y_hidden().child(head).on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.change_press(at, tx)))
+}
+
+// ---- the steps ----------------------------------------------------------------------------------
+
+/// Above the diff: which step the hunk under the cursor belongs to. The strip keeps its height when no step owns it,
+/// so the diff does not jump as the cursor crosses hunks.
+fn step_strip(v: &ChangeView, k: &Kit) -> El {
+    strip(v, k, v.step_at_cursor())
+}
+
+/// The strip above Review's diff and the player's stage: "Step n of m" and the step's title (the same row, the same paddings).
+pub(super) fn strip(v: &ChangeView, k: &Kit, step: Option<usize>) -> El {
+    let c = &k.c;
+    let mut line = row().key("step-line").w_full().h(27.0).px(14.0).gap(10.0).center_y();
+    if let Some(n) = step.filter(|n| *n < v.steps().len()) {
+        let title = v.steps()[n].title.clone();
+        line = line.child(text(format!("Step {} of {}", n + 1, v.steps().len())).font(k.ty.text_xsmall_medium).color(c.text_muted).single_line().key("step-count"));
+        line = line.child(text(title).font(k.ty.ui_medium).color(c.text_base).truncate().key("step-title").min_w(0.0).grow(1.0));
+    }
+    col().key("step-strip").w_full().child(line).child(el().key("rule").w_full().h(1.0).fill(c.border_weak).a11y_hidden())
+}
+
+/// The walkthrough's steps as a checklist, left of the diff.
+fn rail(v: &ChangeView, k: &Kit) -> El {
+    rail_with(v, k, v.step_at_cursor(), None)
+}
+
+/// The rail of steps with `current` selected and, under the list, `below` (the player's narration). The same rows, the same
+/// checks, in Review and in the player.
+pub(super) fn rail_with(v: &ChangeView, k: &Kit, current: Option<usize>, below: Option<El>) -> El {
+    let c = &k.c;
+    let rows: Vec<El> = (0..v.steps().len()).map(|n| step_row(v, k, n, current)).collect();
+    let list = SidebarSection::new("Steps").key("steps").count(rows.len()).rows(rows).build(k);
+    let scroll = col().key("step-scroll").w_full().min_h(0.0).px(8.0).py(8.0).scroll(ScrollSpec { stick_bottom: false }).child(list);
+    // Alone it fills the rail; over the player's narration it takes what its steps need (and gives way to the narration's minimum).
+    let scroll = if below.is_some() { scroll.shrink() } else { scroll.grow(1.0) };
+    let mut body = col().key("step-rail").w(RAIL_W - 1.0).h_full().fill(c.layer_01).child(scroll);
+    if let Some(below) = below {
+        body = body.child(below);
+    }
+    row().key("rail").w(RAIL_W).h_full().child(body).child(el().key("rule").w(1.0).h_full().fill(c.border_weak).a11y_hidden())
+}
+
+/// One step: its number, title and file, and its box. Selected is the step that owns the cursor's hunk, or, while the
+/// rail has the keys, the one its own cursor is on.
+fn step_row(v: &ChangeView, k: &Kit, n: usize, current: Option<usize>) -> El {
+    let c = &k.c;
+    let step = &v.steps()[n];
+    let notes = v.notes.count_in_lines(&step.hunk_id, step.line_start, step.line_end);
+    let counted = match notes {
+        0 => String::new(),
+        1 => "1 note".to_owned(),
+        n => format!("{n} notes"),
+    };
+    let check = v.check_of(n);
+    let focused = v.rail.focus && v.rail.cursor == n;
+    let selected = if v.rail.focus { focused } else { current == Some(n) };
+    let file = step.path.rsplit('/').next().unwrap_or(&step.path).to_owned();
+    let number = text((n + 1).to_string()).font(k.ty.small_medium).color(c.text_faint).key("number");
+    let state = match check {
+        Check::Done => "read",
+        Check::Open => "not read yet",
+        Check::Context => "context only",
+    };
+    let r = SidebarRow::new(step.title.clone())
+        .avatar(number)
+        .subtitle(if notes == 0 { file.clone() } else { format!("{file} \u{b7} {counted}") })
+        .selected(selected)
+        .select_only()
+        .status(RowStatus::Other(step_mark(k, check)))
+        .on_select(move |s: &mut Rundr, tx: &mut Tx| s.change_step(n, tx))
+        .build(k)
+        .key(step_key(n))
+        .label(format!("Step {}: {}, {file}, {state}{}", n + 1, step.title, if notes == 0 { String::new() } else { format!(", {counted}") }))
+        .help(step.path.clone());
+    if focused { r.child(el().key("rail-cursor").absolute(0.0, 0.0).w(2.0).h_full().fill(c.border_focus).a11y_hidden()) } else { r }
+}
+
+/// A step's box: a check when it is read, a dash (with its tooltip) when its excerpt has nothing to see, else empty.
+fn step_mark(k: &Kit, check: Check) -> El {
+    let c = &k.c;
+    let base = el().size(16.0, 16.0).radius(k.radius.sm).center();
+    match check {
+        Check::Done => base.key("done").fill(c.success.bg).border(1.0, c.success.border).child(icon(k.glyph.check_small, 14.0).color(c.success.icon)),
+        Check::Open => base.key("open").border(1.0, c.border_base),
+        Check::Context => base.key("context").border(1.0, c.border_weak).help("context only").child(icon(k.glyph.dash, 14.0).color(c.icon_faint)),
+    }
+}
+
+/// `e` as wide as the viewport and held to its left edge while the code scrolls sideways under it.
+pub(super) fn pinned(e: El, view_w: f32) -> El {
+    if view_w > 0.0 { e.max_w(view_w).sticky_left(0.0) } else { e }
+}
+
+fn row_el(s: &Rundr, v: &ChangeView, l: &Look, k: &Kit, i: usize, r: Row, view_w: f32) -> El {
+    let here = i == v.cursor;
+    let body = match r {
+        Row::File(f) => file_row(v, l, f as usize, here, view_w),
+        Row::Note(f) => note_row(v, l, f as usize, view_w),
+        Row::Bar { f, gap } => bar_row(v, l, f as usize, gap as usize, here, view_w),
+        Row::Hunk { f, h } => hunk_row(v, l, f as usize, h as usize, here, view_w),
+        Row::Ctx { f, old, new, .. } => ctx_row(v, l, i, f as usize, old, new, here),
+        Row::Line { f, h, i: line } => line_row(v, l, i, f as usize, h as usize, line as usize, here),
+        Row::Saved { n, .. } => super::panels::saved_row(v, l, n as usize, here, view_w),
+        // The composer's own presses are its field's and buttons'.
+        Row::Compose { .. } => return super::panels::compose_row(s, v, l, k, view_w),
+        Row::Code { no } => buffer_row(v, l, i, no, here),
+    };
+    body.on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.change_press(i, tx))
+}
+
+/// The marker of the cursor row: a bar on its left edge in the focus colour.
+pub(super) fn cursor_mark(l: &Look) -> El {
+    el().key("cursor").absolute(0.0, 0.0).w(2.0).h_full().fill(l.cursor_bar).a11y_hidden()
+}
+
+fn file_row(v: &ChangeView, l: &Look, f: usize, here: bool, view_w: f32) -> El {
+    let file = &v.diff.files()[f];
+    let collapsed = v.diff.collapsed(f);
+    let toggle = row()
+        .key("toggle")
+        .size(SLOT, SLOT)
+        .center()
+        .radius(l.radius.md)
+        .hover(l.hover)
+        .cursor(Cursor::Pointer)
+        .role("button")
+        .label(if collapsed { "Expand file" } else { "Collapse file" })
+        .help(if collapsed { "Expand file" } else { "Collapse file" })
+        .expanded(!collapsed)
+        .child(leading_icon(l, if collapsed { &icons::CHEVRON_RIGHT } else { &icons::CHEVRON_DOWN }))
+        .on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.change_fold(f, tx));
+    let kind = icon(file_icons::file(file.path()), ICON).key("file-icon").a11y_hidden();
+    // The path, then for a rename an arrow back to the old one: the new path is what starts column C.
+    let mut path = row().key("path").items_center().gap(GAP).min_w(0.0).shrink().child(path_el(l, file.path()));
+    if let (FileStatus::Renamed | FileStatus::Copied, Some(old)) = (file.status, file.old_path.as_deref()) {
+        path = path.child(text("\u{2190}").font(l.dir).color(l.faint).key("arrow")).child(text(old.to_owned()).font(l.dir).color(l.muted).truncate_head().min_w(0.0).shrink().key("old"));
+    }
+    let status = match file.status {
+        FileStatus::Added => Some(("Added", l.add.count)),
+        FileStatus::Deleted => Some(("Deleted", l.del.count)),
+        FileStatus::Renamed => Some(("Renamed", l.muted)),
+        FileStatus::Copied => Some(("Copied", l.muted)),
+        FileStatus::Modified => None,
+    };
+    let mut cell = row().key("cell").grow(1.0).min_w(0.0).items_center().gap(GAP).pl(TEXT_PAD).pr(TRAIL).child(path);
+    if let Some((word, color)) = status {
+        cell = cell.child(text(word).font(l.small).color(color).key("status"));
+    }
+    if collapsed && !file.hunks.is_empty() {
+        cell = cell.child(text("folded").font(l.small).color(l.faint).key("folded"));
+    }
+    cell = cell.child(row().key("space").grow(1.0).a11y_hidden());
+    let notes = v.notes_in_file(f);
+    if notes > 0 {
+        let said = format!("{notes} {}", if notes == 1 { "note" } else { "notes" });
+        cell = cell.child(row().key("notes").items_center().gap(COUNT_GAP).label(said.clone()).help(said).child(icon(&ic::COMMENT, 14.0).color(l.accent).key("notes-icon")).child(text(notes.to_string()).font(l.small).color(l.muted).key("notes-count")));
+    }
+    cell = match v.file_figures(f) {
+        Some(t) => cell.child(coverage_bar(l, t)),
+        None => cell.child(text("not counted").font(l.small).color(l.faint).key("not-counted")),
+    };
+    let (adds, dels) = (file.additions(), file.deletions());
+    if let Some(d) = delta(l, adds, dels) {
+        cell = cell.child(d);
+    }
+    let inner = row().key("inner").w_full().items_center().child(lead(l, v.digits, FILE_H - 2.0, toggle, Some(kind))).child(cell);
+    let mut label = file.path().to_owned();
+    label.push_str(&format!(", {adds} added, {dels} removed"));
+    // Both edges take a point, a rule or not, so the row's content is centred in the same 38 as on every file row.
+    let edge = |key: &'static str, rule: bool| {
+        let e = col().key(key).w_full().h(1.0).a11y_hidden();
+        if rule { e.fill(l.border) } else { e }
+    };
+    let head = col().w_full().h(FILE_H).fill(if here { l.cursor } else { l.header_bg }).role("heading").label(label).child(edge("top", f > 0));
+    let head = head.child(pinned(row().key("pin").w_full().grow(1.0).items_center().child(inner), view_w)).child(edge("bottom", true));
+    if here { head.child(cursor_mark(l)) } else { head }
+}
+
+/// A file's figure: a thin bar filled by the share of its changed lines that have been seen.
+fn coverage_bar(l: &Look, t: Tally) -> El {
+    let said = format!("{} of {} lines seen", t.lines_seen, t.lines_total);
+    let done = (COVERAGE_W * t.lines_seen as f32 / t.lines_total.max(1) as f32).round();
+    let mut track = row().key("coverage").w(COVERAGE_W).h(4.0).radius(l.radius.xs).fill(l.track).role("progressbar").label(said.clone()).help(said);
+    if done > 0.0 {
+        track = track.child(el().key("fill").w(done).h(4.0).radius(l.radius.xs).fill(l.read).a11y_hidden());
+    }
+    track
+}
+
+fn note_row(v: &ChangeView, l: &Look, f: usize, view_w: f32) -> El {
+    let file = &v.diff.files()[f];
+    let msg = if file.binary {
+        "Binary file not shown"
+    } else if matches!(file.status, FileStatus::Renamed | FileStatus::Copied) {
+        "File moved without changes"
+    } else if file.old_mode != file.new_mode {
+        "File mode changed"
+    } else {
+        "No changes"
+    };
+    let inner = row().key("inner").h(NOTE_H).items_center().pl(layout::text_x(l.adv, v.digits, l.bar)).child(text(msg).font(l.small).color(l.muted).key("note"));
+    row().w_full().h(NOTE_H).fill(l.bg).role("note").label(msg).child(pinned(inner, view_w))
+}
+
+/// Columns bar, A and B of a row that is not a line of code, `h` high: the bar's room, `a` (the leading icon's slot, see
+/// [`slot`]) and, in B, `kind` (a file's type icon, at the right edge of the new line numbers' column) or nothing.
+pub(super) fn lead(l: &Look, digits: u32, h: f32, a: El, kind: Option<El>) -> El {
+    let b = row().key("kind").size(layout::gutter_w(l.adv, digits), h).items_center().justify_end().pr(NUMBER_PAD).a11y_hidden();
+    let b = match kind {
+        Some(k) => b.child(k),
+        None => b,
+    };
+    row().key("lead").h(h).items_center().child(row().key("edge").size(l.bar, h).a11y_hidden()).child(a).child(b)
+}
+
+/// Column A: a [`layout::SLOT`] square with `glyph` centred in it at [`ICON`] and the colour every leading icon has.
+pub(super) fn slot(l: &Look, glyph: &'static rune::Icon) -> El {
+    row().key("slot").size(SLOT, SLOT).center().a11y_hidden().child(leading_icon(l, glyph))
+}
+
+/// The leading icon itself: the element the tree reports as `lead-icon` on every kind of row.
+fn leading_icon(l: &Look, glyph: &'static rune::Icon) -> El {
+    icon(glyph, ICON).color(l.icon).key("lead-icon")
+}
+
+/// Column D's `+N −M`: the counts are right-aligned by the row's trailing padding, the same on every row that has them.
+pub(super) fn delta(l: &Look, adds: usize, dels: usize) -> Option<El> {
+    if adds == 0 && dels == 0 {
+        return None;
+    }
+    let mut d = row().key("delta").items_center().gap(COUNT_GAP);
+    if adds > 0 {
+        d = d.child(text(format!("+{adds}")).font(l.small).color(l.add.count).key("adds"));
+    }
+    if dels > 0 {
+        d = d.child(text(format!("\u{2212}{dels}")).font(l.small).color(l.del.count).key("dels"));
+    }
+    Some(d)
+}
+
+/// A path with its directory dim and its file name in the stronger weight; the directory is what is cut short.
+pub(super) fn path_el(l: &Look, path: &str) -> El {
+    let (dir, name) = path.rsplit_once('/').map_or(("", path), |(d, n)| (&path[..d.len() + 1], n));
+    let mut p = row().key("new").items_center().min_w(0.0).shrink();
+    if !dir.is_empty() {
+        p = p.child(text(dir.to_owned()).font(l.dir).color(l.muted).truncate_head().min_w(0.0).shrink().key("dir"));
+    }
+    p.child(text(name.to_owned()).font(l.label).color(l.text).key("name"))
+}
+
+/// A press target of the grid: a [`SLOT`] square with `glyph` centred in it, a tooltip and the same hover as a file's chevron.
+fn slot_button(l: &Look, key: &'static str, glyph_key: &'static str, glyph: &'static rune::Icon, label: String, on_press: impl Fn(&mut Rundr, &mut Tx) + 'static) -> El {
+    row()
+        .key(key)
+        .size(SLOT, SLOT)
+        .center()
+        .radius(l.radius.md)
+        .hover(l.hover)
+        .cursor(Cursor::Pointer)
+        .role("button")
+        .label(label.clone())
+        .help(label)
+        .child(icon(glyph, ICON).color(l.icon).key(glyph_key))
+        .on_press_tx(on_press)
+}
+
+/// `n lines`, or `1 line`.
+fn lines(n: u32) -> String {
+    if n == 1 { "1 line".to_owned() } else { format!("{n} lines") }
+}
+
+/// The bar of unchanged lines the diff leaves out: "N unmodified lines" and their line numbers in the muted words after it.
+/// Column A's button opens all of them (so does pressing the row, `Enter` and `z o`); two buttons after the words open a chunk
+/// of [`EXPAND_STEP`] lines up or down (`z k`, `z j`). After a file's last hunk there is no hunk below to open upward from, so
+/// only the down button is there.
+fn bar_row(v: &ChangeView, l: &Look, f: usize, gap: usize, here: bool, view_w: f32) -> El {
+    let (words, range) = (v.bar_text(f, gap), v.bar_range(f, gap));
+    let hidden = v.diff.hidden(f, gap).unwrap_or(0);
+    let chunk = hidden.min(EXPAND_STEP);
+    let last = v.diff.files().get(f).is_some_and(|file| gap == file.hunks.len());
+    let all = slot_button(l, "slot", "lead-icon", &icons::EXPAND, format!("Show all {}", lines(hidden)), move |s: &mut Rundr, tx: &mut Tx| s.change_open_bar(f, gap, Open::All, tx));
+    let lead = lead(l, v.digits, BAR_H, all, None);
+    let mut cell = row().key("cell").h(BAR_H).items_center().gap(GAP).pl(TEXT_PAD);
+    cell = cell.child(text(words.clone()).font(l.small).color(l.text).single_line().key("bar-text"));
+    cell = cell.child(text(range.clone()).font(l.small).color(l.muted).single_line().key("bar-range"));
+    if !last {
+        cell = cell.child(slot_button(l, "up", "chunk-icon", &icons::CHEVRON_UP, format!("Show {} above", lines(chunk)), move |s: &mut Rundr, tx: &mut Tx| s.change_open_bar(f, gap, Open::Up, tx)));
+    }
+    cell = cell.child(slot_button(l, "down", "chunk-icon", &icons::CHEVRON_DOWN, format!("Show {} below", lines(chunk)), move |s: &mut Rundr, tx: &mut Tx| s.change_open_bar(f, gap, Open::Down, tx)));
+    let inner = row().key("inner").h(BAR_H).items_center().child(lead).child(cell);
+    let r = row().w_full().h(BAR_H).items_center().fill(if here { l.cursor } else { l.gap_bg }).hover(l.hover).cursor(Cursor::Pointer).role("button").label(format!("{words}, lines {range}")).child(pinned(inner, view_w));
+    if here { r.child(cursor_mark(l)) } else { r }
+}
+
+/// A hunk's header: the signature of what it is in, or `path:line`; pressing it opens the code around the hunk.
+fn hunk_row(v: &ChangeView, l: &Look, f: usize, h: usize, here: bool, view_w: f32) -> El {
+    let title = v.hunk_title(f, h);
+    let hunk = &v.diff.files()[f].hunks[h];
+    let (adds, dels) = hunk.lines.iter().fold((0, 0), |(a, d), line| match line.kind {
+        LineKind::Added => (a + 1, d),
+        LineKind::Removed => (a, d + 1),
+        LineKind::Context => (a, d),
+    });
+    let lead = lead(l, v.digits, BAR_H, slot(l, &icons::CHEVRON_DOWN), None);
+    let mut cell = row().key("cell").grow(1.0).min_w(0.0).h(BAR_H).items_center().gap(GAP).pl(TEXT_PAD).pr(TRAIL).child(text(title.clone()).font(l.small).color(l.text).truncate().min_w(0.0).shrink().key("title"));
+    cell = cell.child(row().key("space").grow(1.0).a11y_hidden());
+    // What has been read of it: lines seen of changed, and a check once all are.
+    if let Some(t) = v.hunk_figures(f, h) {
+        cell = cell.child(text(format!("{}/{}", t.tally.lines_seen, t.tally.lines_total)).font(l.small).color(l.faint).key("figure"));
+        if t.read {
+            cell = cell.child(icon(l.check, ICON).color(l.read).key("read").a11y_hidden());
+        }
+    }
+    if let Some(d) = delta(l, adds, dels) {
+        cell = cell.child(d);
+    }
+    let inner = row().key("inner").w_full().h(BAR_H).items_center().child(lead).child(cell);
+    let r = row().w_full().h(BAR_H).items_center().fill(if here { l.cursor } else { l.gap_bg }).hover(l.hover).cursor(Cursor::Pointer).role("button").label(format!("Hunk {title}")).child(pinned(inner, view_w));
+    if here { r.child(cursor_mark(l)) } else { r }
+}
+
+/// One cell of the gutter: a line number right-aligned in its column (an empty cell where the line has none on that side). When
+/// `select` is the row it is in, a press on either cell selects the line (Shift extends the selection).
+fn number(l: &Look, n: Option<u32>, digits: u32, color: Color, select: Option<usize>) -> El {
+    let mut c = row().w(layout::number_w(l.adv, digits)).min_h(LINE_H).self_stretch().px(NUMBER_PAD).justify_end().items_start().a11y_hidden();
+    if let Some(n) = n {
+        c = c.child(text(n.to_string()).font(l.font).color(color));
+    }
+    match select {
+        Some(at) => c.cursor(Cursor::Pointer).on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.change_select_press(at, tx)),
+        None => c,
+    }
+}
+
+fn ctx_row(v: &ChangeView, l: &Look, i: usize, f: usize, old: u32, new: u32, here: bool) -> El {
+    let text = v.ctx_text(f, new);
+    let colours = v.ctx_colours(f, new);
+    let line = CodeLine { kind: LineKind::Context, old: Some(old), new: Some(new), code: text, colours: &colours, words: &[], no_newline: false, seen: false, note: false, selected: false, emphasised: false, selectable: false, buffer: false };
+    code_row(v, l, i, &line, here)
+}
+
+fn line_row(v: &ChangeView, l: &Look, i: usize, f: usize, h: usize, line: usize, here: bool) -> El {
+    let file: &FileDiff = &v.diff.files()[f];
+    let ln = &file.hunks[h].lines[line];
+    let colours = v.line_colours(f, h, line);
+    let spec = CodeLine {
+        kind: ln.kind,
+        old: ln.old,
+        new: ln.new,
+        code: &ln.text,
+        colours: &colours,
+        words: &ln.changes,
+        no_newline: ln.no_newline,
+        seen: v.line_seen(f, h, line),
+        note: v.has_note(f, h, line as u32),
+        selected: v.selected(f as u32, h as u32, line as u32),
+        emphasised: v.emphasised(f as u32, h as u32, line as u32),
+        selectable: true,
+        buffer: false,
+    };
+    code_row(v, l, i, &spec, here)
+}
+
+/// A line of the whole-file buffer: the new numbers only, in the same grid; a line this change added is marked in the gutter.
+fn buffer_row(v: &ChangeView, l: &Look, i: usize, no: u32, here: bool) -> El {
+    let colours = v.buffer_colours(no);
+    let kind = if v.buffer_changed(no) { LineKind::Added } else { LineKind::Context };
+    let line = CodeLine { kind, old: None, new: Some(no), code: v.buffer_text(no), colours: &colours, words: &[], no_newline: false, seen: false, note: false, selected: false, emphasised: false, selectable: false, buffer: true };
+    code_row(v, l, i, &line, here)
+}
+
+/// What a row of code is, for [`code_row`].
+pub(super) struct CodeLine<'a> {
+    pub(super) kind: LineKind,
+    pub(super) old: Option<u32>,
+    pub(super) new: Option<u32>,
+    pub(super) code: &'a str,
+    pub(super) colours: &'a [rune_kit::syntax::Highlight],
+    /// The words that changed inside the line: tinted in every change style.
+    pub(super) words: &'a [Range<usize>],
+    pub(super) no_newline: bool,
+    pub(super) seen: bool,
+    /// A note covers the line: its mark is in column A.
+    pub(super) note: bool,
+    pub(super) selected: bool,
+    /// Washed for a moment: the line is in the excerpt of the step Review was just opened on from the player.
+    pub(super) emphasised: bool,
+    /// Pressing its numbers selects it.
+    pub(super) selectable: bool,
+    /// A line of the file buffer: never a wash across the row, and its gutter marks an added line.
+    pub(super) buffer: bool,
+}
+
+/// A line of code on the grid: the first column (a bar, or the sign in `classic`), A (a seen line's mark, or the note's), the two
+/// numbers, and the text. What is washed in colour is the change style's; the cursor and the selection tint over it.
+pub(super) fn code_row(v: &ChangeView, l: &Look, i: usize, line: &CodeLine, here: bool) -> El {
+    let tints = l.tints(line.kind);
+    let fill_style = l.style == ChangeStyle::Fill;
+    let base_fill = if fill_style && !line.buffer { tints.map_or(l.bg, |t| t.line) } else { l.bg };
+    let base_gutter = if fill_style { tints.map_or(l.bg, |t| t.gutter) } else { l.bg };
+    // A selected line is washed in the selection's hue over the plain background, so the whole range reads as one thing whichever lines
+    // it holds; the cursor on one of them is a shade stronger, and its bar is the cursor's.
+    let (fill, gutter_fill) = if line.selected {
+        let more = if here { 0.08 } else { 0.0 };
+        (tint(l.bg, l.accent, l.select.0 + more), tint(l.bg, l.accent, l.select.1 + more))
+    } else if line.emphasised {
+        // The lines of a step just opened from the player: the selection's hue, a shade lighter, for a moment.
+        (tint(l.bg, l.accent, l.select.0 * 0.75), tint(l.bg, l.accent, l.select.1 * 0.75))
+    } else if here {
+        (l.cursor, l.cursor_gutter)
+    } else {
+        (base_fill, base_gutter)
+    };
+    // The number carries the colour in `fill` and `bars`; in `classic` the sign does.
+    let number_color = match (tints, l.style) {
+        (Some(t), ChangeStyle::Fill | ChangeStyle::Bars) => t.number,
+        _ => l.faint,
+    };
+    let first = match (tints, l.style) {
+        (Some(t), ChangeStyle::Classic) => row().key("bar").w(l.bar).self_stretch().justify_center().items_start().a11y_hidden().child(text(if line.kind == LineKind::Added { "+" } else { "-" }).font(l.font).color(t.count).key("sign")),
+        (Some(t), _) => col().key("bar").w(l.bar).self_stretch().fill(t.bar).a11y_hidden(),
+        (None, _) => col().key("bar").w(l.bar).self_stretch().a11y_hidden(),
+    };
+    let select = line.selectable.then_some(i);
+    let gutter = row()
+        .key("gutter")
+        .self_stretch()
+        .items_stretch()
+        .fill(gutter_fill)
+        .child(first)
+        .child(mark_slot(l, line.seen, line.note))
+        .child(number(l, line.old, v.gutter_digits(), number_color, select).key("no"))
+        .child(number(l, line.new, v.gutter_digits(), number_color, select).key("nn"))
+        .sticky_left(0.0);
+    let (hits, here_col) = v.hits(i);
+    let hit_marks: Vec<(Range<usize>, Color)> = hits.iter().map(|h| (h.col..h.col + h.len, if here_col == Some(h.col) { l.hit_here } else { l.hit })).collect();
+    let spans = line_spans(l, line, hit_marks);
+    let (shown, spans) = tabbed(line.code, spans);
+    let t = rich(shown, spans).font(l.font).color(l.text).key("text").single_line();
+    let mut cell = col().grow(1.0).min_w(0.0).pl(TEXT_PAD).pr(TRAIL).child(t);
+    if line.no_newline {
+        cell = cell.child(text("No newline at end of file").font(l.small).color(l.muted).opacity(0.6).key("eof").pb(2.0));
+    }
+    let (kind, no) = (kind_word(line.kind), line.new.or(line.old).unwrap_or(0));
+    let mut r = row().w_full().min_h(LINE_H).items_start().fill(fill).hover(l.hover).role("listitem").label(format!("{kind} line {no}: {}", line.code));
+    if line.seen {
+        r = r.description("Seen");
+    }
+    if line.selected {
+        r = r.description("Selected");
+    }
+    let mut r = r.child(gutter).child(cell.key("code"));
+    if line.selected {
+        // The tint is the look; this is the mark a script finds the selected rows by.
+        r = r.child(el().key("selected").absolute(0.0, 0.0).size(1.0, 1.0).a11y_hidden());
+    }
+    if here { r.child(cursor_mark(l)) } else { r }
+}
+
+/// The spans of a line's code: its syntax colours, and as backgrounds the search hits and then the words that changed inside the line.
+/// The words are marked in every change style (the style decides only what is washed across the row).
+fn line_spans(l: &Look, line: &CodeLine, mut backgrounds: Vec<(Range<usize>, Color)>) -> Vec<Span> {
+    let syntax: Vec<(Range<usize>, Color)> = line.colours.iter().map(|(r, p)| (r.clone(), l.syntax.paint(*p))).collect();
+    if let Some(t) = l.tints(line.kind) {
+        backgrounds.extend(line.words.iter().map(|r| (r.clone(), t.word)));
+    }
+    layer(line.code.len(), &syntax, &backgrounds)
+}
+
+/// Column A of a line of code: the note's mark when a note covers the line, else a thin mark, centred in the slot, when the
+/// line has been seen.
+fn mark_slot(l: &Look, seen: bool, note: bool) -> El {
+    let slot = row().key("mark").w(SLOT).self_stretch().center().a11y_hidden();
+    if note {
+        slot.child(icon(&ic::COMMENT, ICON).color(l.accent).key("note-mark"))
+    } else if seen {
+        slot.child(el().key("seen").w(2.0).h(12.0).radius(1.0).fill(l.seen))
+    } else {
+        slot
+    }
+}
+
+fn kind_word(kind: LineKind) -> &'static str {
+    match kind {
+        LineKind::Added => "added",
+        LineKind::Removed => "removed",
+        LineKind::Context => "unchanged",
+    }
+}
+
+/// Spans for a line from its syntax colours and the byte ranges given a background (search hits, then word changes;
+/// the first that covers a place wins): cut where any starts or ends, so each piece has one colour and one background.
+fn layer(len: usize, syntax: &[(Range<usize>, Color)], backgrounds: &[(Range<usize>, Color)]) -> Vec<Span> {
+    let mut cuts: Vec<usize> = syntax.iter().flat_map(|(r, _)| [r.start, r.end]).chain(backgrounds.iter().flat_map(|(r, _)| [r.start, r.end])).collect();
+    cuts.retain(|&c| c <= len);
+    cuts.sort_unstable();
+    cuts.dedup();
+    let mut out: Vec<Span> = Vec::new();
+    for w in cuts.windows(2) {
+        let (a, b) = (w[0], w[1]);
+        let color = syntax.get(syntax.partition_point(|(r, _)| r.end <= a)).filter(|(r, _)| r.start <= a).map(|(_, c)| *c);
+        let bg = backgrounds.iter().find(|(r, _)| r.start <= a && a < r.end).map(|(_, c)| *c);
+        if color.is_none() && bg.is_none() {
+            continue;
+        }
+        match out.last_mut() {
+            Some(last) if last.end as usize == a && last.color == color && last.bg == bg => last.end = b as u32,
+            _ => {
+                let mut sp = Span::new(a, b);
+                sp.color = color;
+                sp.bg = bg;
+                out.push(sp);
+            }
+        }
+    }
+    out
+}
+
+/// `code` as drawn: text layout draws a tab as one space, so each tab is followed by spaces up to the next four-column
+/// stop. The text, and `spans` moved to match.
+fn tabbed(code: &str, mut spans: Vec<Span>) -> (String, Vec<Span>) {
+    if !code.contains('\t') {
+        return (code.to_owned(), spans);
+    }
+    let mut shown = String::with_capacity(code.len() + 8);
+    // (byte in `code` after the tab, bytes added up to and including it)
+    let mut shifts: Vec<(usize, usize)> = Vec::new();
+    let mut col = 0;
+    for (i, ch) in code.char_indices() {
+        shown.push(ch);
+        col += 1;
+        if ch == '\t' {
+            let pad = 3 - (col - 1) % 4;
+            shown.extend(std::iter::repeat_n(' ', pad));
+            col += pad;
+            shifts.push((i + ch.len_utf8(), shifts.last().map_or(0, |s| s.1) + pad));
+        }
+    }
+    let shift = |b: u32| match shifts.partition_point(|s| s.0 <= b as usize) {
+        0 => b,
+        n => b + shifts[n - 1].1 as u32,
+    };
+    for sp in &mut spans {
+        (sp.start, sp.end) = (shift(sp.start), shift(sp.end));
+    }
+    (shown, spans)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tabs_pad_to_four_columns() {
+        let (shown, spans) = tabbed("a\tb\t\tc", vec![Span::new(2, 3)]);
+        assert_eq!(shown, "a\t  b\t  \t   c");
+        assert_eq!(&shown[spans[0].start as usize..spans[0].end as usize], "b");
+        assert_eq!(tabbed("none", vec![]).0, "none");
+    }
+
+    #[test]
+    fn a_background_cuts_a_colour_and_the_first_background_wins() {
+        let (red, green, blue) = (Color::WHITE, Color::BLACK, Color::TRANSPARENT);
+        let spans = layer(10, &[(0..6, red)], &[(3..8, green), (5..9, blue)]);
+        let got: Vec<(u32, u32, Option<Color>, Option<Color>)> = spans.iter().map(|s| (s.start, s.end, s.color, s.bg)).collect();
+        assert_eq!(got, vec![(0, 3, Some(red), None), (3, 6, Some(red), Some(green)), (6, 8, None, Some(green)), (8, 9, None, Some(blue))]);
+    }
+
+    #[test]
+    fn row_keys_name_file_hunk_and_line() {
+        assert_eq!(row_key(Row::Line { f: 1, h: 0, i: 2 }), "f1.h0.l2");
+        assert_eq!(row_key(Row::Hunk { f: 1, h: 3 }), "f1.h3");
+        assert_eq!(row_key(Row::Bar { f: 0, gap: 1 }), "f0.g1");
+        assert_eq!(row_key(Row::File(4)), "f4");
+    }
+
+    #[test]
+    fn the_words_that_changed_are_marked_in_every_change_style_and_only_on_added_and_removed_lines() {
+        let range = 4..11usize;
+        let words = std::slice::from_ref(&range);
+        for dark in [true, false] {
+            let kit = rune_theme_opencode::kit(dark);
+            for style in ChangeStyle::ALL {
+                let l = Look::new(kit, style);
+                let spec = |kind| CodeLine { kind, old: None, new: Some(1), code: "let new_name = 1;", colours: &[], words, no_newline: false, seen: false, note: false, selected: false, emphasised: false, selectable: false, buffer: false };
+                let marked = |kind| line_spans(&l, &spec(kind), Vec::new()).iter().map(|s| (s.start, s.end, s.bg.is_some())).collect::<Vec<_>>();
+                assert_eq!(marked(LineKind::Added), [(4, 11, true)], "{style:?} dark={dark}: the word's own background");
+                assert_eq!(marked(LineKind::Removed), [(4, 11, true)], "{style:?} dark={dark}");
+                assert!(marked(LineKind::Context).is_empty(), "{style:?}: an unchanged line has no marks");
+                assert_eq!(l.bar, layout::bar_w(style));
+            }
+        }
+    }
+
+    #[test]
+    fn the_first_column_is_a_thin_bar_in_fill_and_bars_and_a_sign_column_in_classic_and_the_grid_follows_it() {
+        assert_eq!((layout::bar_w(ChangeStyle::Fill), layout::bar_w(ChangeStyle::Bars)), (layout::BAR, layout::BAR));
+        assert!(layout::bar_w(ChangeStyle::Classic) > layout::BAR, "room for a sign");
+        let (fill, classic) = (layout::text_x(7.8, 3, layout::bar_w(ChangeStyle::Fill)), layout::text_x(7.8, 3, layout::bar_w(ChangeStyle::Classic)));
+        assert_eq!(classic - fill, layout::bar_w(ChangeStyle::Classic) - layout::BAR, "column C moves by what column one gained, on every row alike");
+    }
+}

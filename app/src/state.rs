@@ -90,11 +90,14 @@ pub struct Ui {
     pub wide_width: f32,
     /// Machine groups folded in the sidebar (`machine:<name>`).
     pub folded: Vec<String>,
+    /// Each space's Change view: whether it is open and in front, its mode and its cursor. The app's own, never part of
+    /// the layout the core syncs.
+    pub change: BTreeMap<String, crate::change::ChangeUi>,
 }
 
 impl Default for Ui {
     fn default() -> Self {
-        Ui { sidebar_width: 268.0, wide_width: 268.0, folded: Vec::new() }
+        Ui { sidebar_width: 268.0, wide_width: 268.0, folded: Vec::new(), change: BTreeMap::new() }
     }
 }
 
@@ -170,6 +173,27 @@ pub struct Rundr {
     pub keys_stamp: Option<std::time::SystemTime>,
     pub ui: Ui,
     pub ui_written: String,
+    /// The Change views, by space (`change`): only for spaces on this computer, made when one is opened.
+    pub changes: HashMap<String, crate::change::ChangeView>,
+    /// Counts the loads of Change views: an answer for an older one is dropped.
+    pub change_loads: u64,
+    /// The Change view's search input.
+    pub change_edit: rune::TextEdit,
+    /// The note composer's text, under the line the note is written on.
+    pub change_note_edit: rune::TextEdit,
+    /// The repository search's input.
+    pub change_grep_edit: rune::TextEdit,
+    /// The file jump's popover: open or not, its query and the row the keys are on (the kit's `Combobox`).
+    pub change_picker: rune_kit::ComboboxState,
+    /// When the cursor of the Change view last moved and is not saved yet (`Tx::clock`).
+    pub change_dirty: Option<f64>,
+    /// What a space shows on its sidebar row of the change it has a session for, where its Change view is not open
+    /// (`change::Chip`): read once per space and number of commits ahead, off the UI thread.
+    pub change_chips: HashMap<String, crate::change::Chip>,
+    /// Where the generator looks for `claude` (the whole `PATH` and `HOME` of its environment) instead of this process's: set from
+    /// `RUNDR_TEST_CLAUDE_DIR` when the window is made, only for a scene or a test (`scenes::seam`), and by tests directly. `None` is
+    /// the real thing, and what a normal launch always has (see `change::generate`).
+    pub generate_env: Option<Vec<(String, String)>>,
     pub tracker: Tracker,
     pub tracker_written: String,
 
@@ -259,6 +283,15 @@ impl Rundr {
             keys_problems,
             ui,
             ui_written: String::new(),
+            changes: HashMap::new(),
+            change_loads: 0,
+            change_edit: rune::TextEdit::new(""),
+            change_note_edit: rune::TextEdit::new(""),
+            change_grep_edit: rune::TextEdit::new(""),
+            change_picker: Default::default(),
+            change_dirty: None,
+            change_chips: HashMap::new(),
+            generate_env: crate::change::generate::env_from_process(),
             tracker,
             tracker_written: String::new(),
             terms: HashMap::new(),

@@ -1,0 +1,2211 @@
+//! The Change view, through the real binary headless: scene `change-review` with key scripts on top, and after each step
+//! the cursor's row (file, hunk, line), the row count, the header texts and the tab strip read back from `--tree`. A
+//! scene has no git and no core, so nothing here needs a repository; a real one is `app/src/change/tests.rs`'s.
+//!
+//! One run draws one frame at a time, so a step is a run: the same events up to that step, stopped a moment after it.
+//! Row keys are `f<file>` (a file's header), `f<file>.h<hunk>` (a hunk's header), `f<file>.h<hunk>.l<line>`,
+//! `f<file>.g<gap>` (the bar of collapsed lines before a hunk) and `f<file>.c<line>` (an unchanged line that was opened).
+
+use serde_json::{Value, json};
+use std::path::PathBuf;
+
+mod common;
+
+/// What a run of the scene drew.
+struct Tree(Value);
+
+impl Tree {
+    fn elements(&self) -> &Vec<Value> {
+        self.0["elements"].as_array().expect("a tree with elements")
+    }
+
+    fn with_key(&self, key: &str) -> Vec<&Value> {
+        self.elements().iter().filter(|e| e["key"] == key).collect()
+    }
+
+    fn has(&self, key: &str) -> bool {
+        !self.with_key(key).is_empty()
+    }
+
+    /// The text of the one element with `key`.
+    fn text(&self, key: &str) -> String {
+        let found = self.with_key(key);
+        assert_eq!(found.len(), 1, "{key}: {} elements", found.len());
+        found[0]["text"].as_str().unwrap_or_default().to_owned()
+    }
+
+    /// The text of the one element with `key` inside the element with `container`'s key.
+    fn text_in(&self, container: &str, key: &str) -> String {
+        let found: Vec<&Value> = self.with_key(key).into_iter().filter(|e| e["path"].as_str().is_some_and(|p| p.contains(&format!("/{container}/")))).collect();
+        assert_eq!(found.len(), 1, "{container}/{key}: {} elements", found.len());
+        found[0]["text"].as_str().unwrap_or_default().to_owned()
+    }
+
+    /// The texts of every element with `key`, top to bottom.
+    fn texts(&self, key: &str) -> Vec<String> {
+        self.with_key(key).iter().filter_map(|e| e["text"].as_str().map(str::to_owned)).collect()
+    }
+
+    /// The key of the row the cursor is on: the cursor's mark is inside it. The list keeps rows it built before the
+    /// cursor left them while they are off screen (they are built again as they scroll back); only the shown one counts.
+    fn cursor(&self) -> String {
+        let height = self.0["viewport"][1].as_f64().expect("a viewport");
+        let marks: Vec<&Value> = self.with_key("cursor").into_iter().filter(|m| m["rect"][1].as_f64().is_some_and(|y| y >= 0.0 && y < height)).collect();
+        assert_eq!(marks.len(), 1, "one cursor row on screen: {:?}", marks.iter().map(|m| &m["path"]).collect::<Vec<_>>());
+        marks[0]["path"].as_str().unwrap().rsplit('/').nth(1).unwrap().to_owned()
+    }
+
+    /// `row N of M`, as the footer says: the cursor's row (from 1) and how many rows there are.
+    fn rows(&self) -> (usize, usize) {
+        let words = self.text("change-rows");
+        let numbers: Vec<usize> = words.split_whitespace().filter_map(|w| w.parse().ok()).collect();
+        (numbers[0], numbers[1])
+    }
+
+    fn rect(&self, key: &str) -> [f64; 4] {
+        let e = self.with_key(key)[0];
+        let r = e["rect"].as_array().unwrap();
+        [r[0].as_f64().unwrap(), r[1].as_f64().unwrap(), r[2].as_f64().unwrap(), r[3].as_f64().unwrap()]
+    }
+
+    /// The rect (x, y, width, height) of the one element with `key` inside the row whose element is keyed `row`.
+    fn rect_in(&self, row: &str, key: &str) -> [f64; 4] {
+        let found: Vec<&Value> = self.with_key(key).into_iter().filter(|e| e["path"].as_str().is_some_and(|p| p.contains(&format!("/{row}/")))).collect();
+        assert_eq!(found.len(), 1, "{row}/{key}: {} elements", found.len());
+        let r = found[0]["rect"].as_array().unwrap();
+        [r[0].as_f64().unwrap(), r[1].as_f64().unwrap(), r[2].as_f64().unwrap(), r[3].as_f64().unwrap()]
+    }
+
+    /// The keys of the rows whose lines are selected (each holds a `selected` mark), top to bottom.
+    fn selected(&self) -> Vec<String> {
+        self.with_key("selected").iter().filter_map(|e| e["path"].as_str()).map(|p| p.rsplit('/').nth(1).unwrap().to_owned()).collect()
+    }
+
+    /// The path of the element that has the keyboard, if one has.
+    fn focused(&self) -> Option<String> {
+        self.elements().iter().find(|e| e["focused"] == true).map(|e| e["path"].as_str().unwrap_or_default().to_owned())
+    }
+
+    /// The fill (`#rrggbbaa`) of the one element with `key` inside the row keyed `row`, or of the row itself with `key` equal to `row`.
+    fn fill_in(&self, row: &str, key: &str) -> String {
+        let found: Vec<&Value> = self.with_key(key).into_iter().filter(|e| key == row || e["path"].as_str().is_some_and(|p| p.contains(&format!("/{row}/")))).collect();
+        assert_eq!(found.len(), 1, "{row}/{key}: {} elements", found.len());
+        found[0]["fill"].as_str().unwrap().to_owned()
+    }
+
+    /// The text of the element `key` whose path has `inside` in it, for keys that repeat (`title`, `anchor`).
+    fn texts_in(&self, inside: &str, key: &str) -> Vec<String> {
+        self.with_key(key).into_iter().filter(|e| e["path"].as_str().is_some_and(|p| p.contains(inside))).filter_map(|e| e["text"].as_str().map(str::to_owned)).collect()
+    }
+
+    /// The text of the field of the composer (what is typed in it).
+    fn composer_text(&self) -> String {
+        let found: Vec<&Value> = self.with_key("input").into_iter().filter(|e| e["path"].as_str().is_some_and(|p| p.contains("/change-note-input/"))).collect();
+        assert_eq!(found.len(), 1, "one composer field");
+        found[0]["text"].as_str().unwrap_or_default().to_owned()
+    }
+}
+
+fn scratch() -> PathBuf {
+    static RUNS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let dir = std::env::temp_dir().join(format!("rundr-change-{}-{}", std::process::id(), RUNS.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+/// A script of timed events: each added a little after the last, so a step has settled before the next.
+#[derive(Default)]
+struct Script {
+    events: Vec<Value>,
+    t: f64,
+}
+
+/// Seconds between steps: past the 250 ms a held `]` waits, so the one before has fired.
+const STEP: f64 = 0.4;
+
+impl Script {
+    fn new() -> Script {
+        Script { events: Vec::new(), t: 0.3 }
+    }
+
+    fn push(&mut self, event: Value) -> &mut Script {
+        self.events.push(event);
+        self.t += STEP;
+        self
+    }
+
+    /// A key by its name as the script writes it (`j`, `Enter`, `Escape`), with its modifiers.
+    fn key(&mut self, name: &str) -> &mut Script {
+        let t = self.t;
+        self.push(json!({ "t": t, "type": "key", "name": name }))
+    }
+
+    fn shifted(&mut self, name: &str) -> &mut Script {
+        let t = self.t;
+        self.push(json!({ "t": t, "type": "key", "name": name, "shift": true }))
+    }
+
+    /// The platform's primary modifier with a key (Ctrl here, Command on macOS): the one the global keys use.
+    fn primary(&mut self, name: &str) -> &mut Script {
+        let t = self.t;
+        self.push(json!({ "t": t, "type": "key", "name": name, "cmd": true }))
+    }
+
+    fn ctrl(&mut self, name: &str) -> &mut Script {
+        let t = self.t;
+        self.push(json!({ "t": t, "type": "key", "name": name, "ctrl": true }))
+    }
+
+    /// Two keys quickly one after the other (inside a held `]`'s wait).
+    fn quickly(&mut self, first: &str, second: &str) -> &mut Script {
+        let t = self.t;
+        self.events.push(json!({ "t": t, "type": "key", "name": first }));
+        self.events.push(json!({ "t": t + 0.05, "type": "key", "name": second }));
+        self.t += STEP;
+        self
+    }
+
+    fn tap(&mut self, key: &str) -> &mut Script {
+        let t = self.t;
+        self.push(json!({ "t": t, "type": "tap", "key": key }))
+    }
+
+    /// Holds modifiers down (`"shift"`) until a `hold("")` lets them go: what a Shift-press needs.
+    fn hold(&mut self, mods: &str) -> &mut Script {
+        let t = self.t;
+        self.push(json!({ "t": t, "hold": mods }))
+    }
+
+    /// A press on a line's number with Shift held: the selection stretches to it.
+    fn shift_tap(&mut self, key: &str) -> &mut Script {
+        self.hold("shift").tap(key).hold("")
+    }
+
+    fn type_text(&mut self, text: &str) -> &mut Script {
+        let t = self.t;
+        self.push(json!({ "t": t, "type": "type", "text": text, "every": 0.03 }));
+        self.t += 0.03 * text.chars().count() as f64;
+        self
+    }
+
+    /// The scene after the script so far, and the tree it drew.
+    fn tree(&self, scene: &str) -> Tree {
+        self.tree_run(scene, &Run::default())
+    }
+
+    /// Waits `secs` before the next step (and before the frame the tree is read at).
+    fn wait(&mut self, secs: f64) -> &mut Script {
+        self.t += secs;
+        self
+    }
+
+    /// [`Script::tree`] in a window `run.size` big, over `run.home` when it has one, stopped at `run.at` when it has one.
+    fn tree_run(&self, scene: &str, run: &Run) -> Tree {
+        let dir = scratch();
+        let (tree, events) = (dir.join("tree.json"), dir.join("events.json"));
+        std::fs::write(&events, serde_json::to_string(&self.events).unwrap()).unwrap();
+        // The scroll that follows a move runs on a spring (about half a second); rows shown meanwhile are the ones before it.
+        let at = run.at.unwrap_or(self.t + 0.4).to_string();
+        let size = run.size.unwrap_or("1000x640");
+        let mut env: Vec<(&str, &str)> = run.home.map(|h| ("RUNDR_HOME", h.to_str().unwrap())).into_iter().collect();
+        env.extend(run.dwell_ms.map(|ms| ("RUNDR_EXPLAIN_DWELL_LINE_MS", ms)));
+        env.extend(run.wpm.map(|w| ("RUNDR_EXPLAIN_WPM", w)));
+        env.extend(run.step_ms.map(|ms| ("RUNDR_EXPLAIN_DWELL_STEP_MS", ms)));
+        env.extend(run.env.iter().copied());
+        common::run_with(scene, "dark", &[&"--tree", &tree, &"--script", &events, &"--at", &at, &"--size", &size], &env);
+        let tree = serde_json::from_str(&std::fs::read_to_string(&tree).unwrap()).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        Tree(tree)
+    }
+}
+
+/// How a run differs from the default.
+#[derive(Default)]
+struct Run<'a> {
+    /// `1000x640` unless given.
+    size: Option<&'a str>,
+    /// A folder to keep `$RUNDR_HOME` in, to run again over it.
+    home: Option<&'a std::path::Path>,
+    /// The time to stop at, in seconds: the script's last step and 0.4 s more unless given.
+    at: Option<f64>,
+    /// `RUNDR_EXPLAIN_DWELL_LINE_MS`: the dwell, 600 ms unless given.
+    dwell_ms: Option<&'a str>,
+    /// `RUNDR_EXPLAIN_WPM`: how fast the player reads the narration, 170 words a minute unless given.
+    wpm: Option<&'a str>,
+    /// `RUNDR_EXPLAIN_DWELL_STEP_MS`: how long a step arrived at by hand is shown before its lines count as seen, 1500 ms unless given.
+    step_ms: Option<&'a str>,
+    /// More variables for the process (`RUNDR_CHANGE_REPO`, `RUNDR_TEST_CLAUDE_DIR`).
+    env: &'a [(&'a str, &'a str)],
+}
+
+const REVIEW: &str = "change-review";
+
+const PARSE_FIRST: &str = "pub fn read_header(text: &str) -> Option<Header> {";
+const PARSE_SECOND: &str = "pub fn read_line(raw: &str) -> Option<Line> {";
+const FOLD_FIRST: &str = "pub fn label(file: &File, hidden: usize) -> String {";
+
+#[test]
+fn the_scene_starts_on_the_first_file_with_its_header_its_hunks_named_and_its_counts() {
+    let tree = Script::new().tree(REVIEW);
+    assert_eq!(tree.cursor(), "f0", "the cursor starts on the first file's header");
+    assert_eq!(tree.rows(), (1, 41));
+    assert_eq!(tree.text("change-position"), "file 1/4");
+    // The hunk headers say what they are in, never the `@@` numbers; the lock file and the deleted file are folded.
+    assert_eq!(tree.texts("title"), [PARSE_FIRST, PARSE_SECOND, FOLD_FIRST]);
+    assert!(tree.texts("title").iter().all(|t| !t.contains("@@")));
+    assert_eq!(tree.texts("bar-text"), ["6 unmodified lines", "21 unmodified lines", "26 unmodified lines"]);
+    assert_eq!(tree.texts("folded"), ["folded", "folded"]);
+    // The header: the change, its title, its commits, the coverage (nothing seen yet, the lock file and deletion left out).
+    assert_eq!(tree.text("change-label"), "rundr feature/hunk-signatures");
+    assert_eq!(tree.text("change-title"), "Name each hunk by the signature above it");
+    assert_eq!(tree.text("change-commits"), "3 commits");
+    assert_eq!(tree.text("change-coverage"), "0 of 10 lines seen \u{b7} 0 of 3 hunks");
+    // The sidebar's ahead number for the space is the same 3.
+    let ahead: Vec<String> = tree.elements().iter().filter(|e| e["path"].as_str().is_some_and(|p| p.contains("space-sp1/")) && e["role"] == "text").filter_map(|e| e["text"].as_str().map(str::to_owned)).collect();
+    assert!(ahead.iter().any(|t| t.trim_start_matches(['\u{2191}', '+', ' ']) == "3"), "the sidebar row of the space says 3 ahead: {ahead:?}");
+    // The mode switch has the two modes, Review selected.
+    assert_eq!(tree.texts("label").iter().filter(|t| *t == "Walkthrough" || *t == "Review").count(), 2);
+    // The tab strip stays, with the chip after the tabs and selected.
+    assert!(tree.has("t-tab1") && tree.has("t-tab2") && tree.has("t-change"));
+    assert!(tree.rect("t-change")[0] > tree.rect("t-tab2")[0], "the chip trails the tabs");
+    assert!(tree.with_key("t-change")[0]["itemSelected"] == true && tree.with_key("t-tab1")[0]["itemSelected"] != true);
+    assert!(!tree.has("main"), "the panes are not drawn while the view is in front");
+}
+
+#[test]
+fn j_and_k_move_a_row_and_gg_and_g_the_ends() {
+    let mut s = Script::new();
+    let check = |s: &Script, row: &str, n: usize| {
+        let tree = s.tree(REVIEW);
+        assert_eq!(tree.cursor(), row);
+        assert_eq!(tree.rows().0, n, "{row}: the footer's row");
+    };
+    check(s.key("j"), "f0.g0", 2);
+    check(s.key("j"), "f0.h0", 3);
+    check(s.key("j"), "f0.h0.l0", 4);
+    check(s.key("k"), "f0.h0", 3);
+    check(s.shifted("G"), "f3", 41);
+    check(s.quickly("j", "j"), "f3", 41);
+    check(s.quickly("g", "g"), "f0", 1);
+}
+
+#[test]
+fn ctrl_d_and_ctrl_u_move_half_a_page_and_stop_at_the_ends() {
+    let mut s = Script::new();
+    let down = s.ctrl("d").tree(REVIEW);
+    let moved = down.rows().0 - 1;
+    assert!((6..20).contains(&moved), "half of what fits: {moved} rows");
+    let again = s.ctrl("d").tree(REVIEW);
+    assert_eq!(again.rows().0 - 1, 2 * moved);
+    s.ctrl("u").ctrl("u").ctrl("u");
+    assert_eq!(s.tree(REVIEW).cursor(), "f0", "ctrl-u stops at the top");
+}
+
+#[test]
+fn bracket_c_moves_between_hunks_and_bracket_between_files_and_a_collapsed_file_is_one_stop() {
+    let mut s = Script::new();
+    let check = |s: &Script, row: &str| {
+        assert_eq!(s.tree(REVIEW).cursor(), row);
+    };
+    check(s.quickly("]", "c"), "f0.h0");
+    check(s.quickly("]", "c"), "f0.h1");
+    check(s.quickly("]", "c"), "f1.h0");
+    check(s.quickly("]", "c"), "f1.h0");
+    check(s.quickly("[", "c"), "f0.h1");
+    // A bare `]` waits for a `c`, then goes to the next file.
+    check(s.key("]"), "f1");
+    check(s.key("]"), "f2");
+    check(s.key("]"), "f3");
+    check(s.key("]"), "f3");
+    check(s.key("["), "f2");
+    check(s.key("["), "f1");
+    // `] j` is next file, then down: the file after f1 is the lock file, folded, and down from it is the deleted one.
+    check(s.quickly("]", "j"), "f3");
+    // `[ [` is two files back: the first at once, the second when its own wait ends.
+    check(s.shifted("G").quickly("[", "["), "f1");
+}
+
+#[test]
+fn an_unfinished_sequence_shows_in_the_footer_and_escape_drops_it_without_closing() {
+    let mut s = Script::new();
+    s.key("g");
+    let tree = s.tree(REVIEW);
+    assert_eq!(tree.text("change-pending"), "g");
+    s.key("Escape");
+    let tree = s.tree(REVIEW);
+    assert_eq!(tree.text("change-pending"), "");
+    assert!(tree.has("change"), "Escape with a sequence pending does not close the view");
+    // z a on the first file folds it (the header's row stays under the cursor), and again opens it.
+    s.key("z").key("a");
+    let folded = s.tree(REVIEW);
+    assert_eq!((folded.cursor().as_str(), folded.rows().1), ("f0", 41 - 26), "the file's 26 rows under its header are gone");
+    s.key("z").key("a");
+    assert_eq!(s.tree(REVIEW).rows().1, 41);
+}
+
+#[test]
+fn the_cursor_keeps_four_rows_of_margin_to_the_edge_it_moves_towards() {
+    // Thirty `j` at once: the cursor is well below the first screen, and has scrolled the list to keep rows under it.
+    let mut s = Script::new();
+    let t = s.t;
+    s.push(json!({ "t": t, "type": "type", "text": "j".repeat(30), "every": 0.02 }));
+    let down = s.tree(REVIEW);
+    assert_eq!(down.rows().0, 31);
+    let (list, row) = (down.rect("scroll"), cursor_rect(&down));
+    assert!(row[1] + row[3] <= list[1] + list[3] - 4.0 * 20.0 + 1.0, "four rows under the cursor: row {row:?} in {list:?}");
+    // Back up twelve: the cursor is mid-list, and keeps four rows above it.
+    let t = s.t;
+    s.push(json!({ "t": t, "type": "type", "text": "k".repeat(12), "every": 0.02 }));
+    let up = s.tree(REVIEW);
+    assert_eq!(up.rows().0, 19);
+    let (list, row) = (up.rect("scroll"), cursor_rect(&up));
+    assert!(row[1] >= list[1] + 4.0 * 20.0 - 1.0, "four rows above the cursor: row {row:?} in {list:?}");
+}
+
+fn cursor_rect(tree: &Tree) -> [f64; 4] {
+    let height = tree.0["viewport"][1].as_f64().unwrap();
+    let mark = tree.with_key("cursor").into_iter().find(|m| m["rect"][1].as_f64().is_some_and(|y| y >= 0.0 && y < height)).expect("a cursor row on screen");
+    let r = mark["rect"].as_array().unwrap();
+    [r[0].as_f64().unwrap(), r[1].as_f64().unwrap(), r[2].as_f64().unwrap(), r[3].as_f64().unwrap()]
+}
+
+#[test]
+fn tab_is_never_bound() {
+    let mut s = Script::new();
+    s.key("j").key("Tab");
+    let tree = s.tree(REVIEW);
+    assert!(tree.has("change"), "the view is where it was");
+    assert_eq!(tree.rows().0, 2, "and so is the cursor");
+}
+
+#[test]
+fn pressing_a_bar_opens_its_lines_and_the_rows_grow_by_them() {
+    let before = Script::new().tree(REVIEW);
+    let (_, rows) = before.rows();
+    let mut s = Script::new();
+    let after = s.tap("f0.g1").tree(REVIEW);
+    // 21 unmodified lines become 21 rows and the bar's own row is gone.
+    assert_eq!(after.rows().1, rows + 21 - 1);
+    assert_eq!(after.cursor(), "f0.c17", "the cursor is on the first line that opened");
+    assert_eq!(after.texts("bar-text"), ["6 unmodified lines", "26 unmodified lines"]);
+    // The lines are the file's own: the old and new number of the first, and its code.
+    let shown: Vec<String> = after.elements().iter().filter(|e| e["path"].as_str().is_some_and(|p| p.contains("/f0.c17/")) && e["role"] == "text").filter_map(|e| e["text"].as_str().map(str::to_owned)).collect();
+    assert!(shown.contains(&"fn split_range(range: &str) -> Option<(u32, u32)> {".to_owned()), "{shown:?}");
+    assert_eq!(shown.iter().filter(|t| *t == "17").count(), 2, "17 on both sides: {shown:?}");
+    // The first bar: 6 lines. The keyboard opens one too: Enter on the bar, and `z o`.
+    let enter = Script::new().key("j").key("Enter").tree(REVIEW);
+    assert_eq!(enter.rows().1, rows + 6 - 1, "Enter on the bar");
+    let zo = Script::new().key("j").key("z").key("o").tree(REVIEW);
+    assert_eq!(zo.rows().1, rows + 6 - 1, "z o on the bar");
+}
+
+#[test]
+fn pressing_a_hunk_header_or_enter_on_it_opens_the_code_around_the_hunk() {
+    let rows = Script::new().tree(REVIEW).rows().1;
+    let pressed = Script::new().tap("f0.h1").tree(REVIEW);
+    assert_eq!(pressed.cursor(), "f0.h1");
+    assert_eq!(pressed.rows().1, rows + 20, "twenty of the 21 lines above it; nothing is below it: the file ends");
+    assert_eq!(pressed.texts("bar-text"), ["6 unmodified lines", "1 unmodified line", "26 unmodified lines"]);
+    // From the keyboard: the cursor on the first header, Enter.
+    let enter = Script::new().key("j").key("j").key("Enter").tree(REVIEW);
+    assert_eq!(enter.cursor(), "f0.h0");
+    assert_eq!(enter.rows().1, rows + 5 + 20, "the 6 lines above it (a bar less) and twenty below");
+    // The second file's first hunk: three hunks on, then Enter. Its 26 lines above open 20 at a time.
+    let second = Script::new().quickly("]", "c").quickly("]", "c").quickly("]", "c").key("Enter").tree(REVIEW);
+    assert_eq!(second.cursor(), "f1.h0");
+    assert_eq!(second.rows().1, rows + 20 + 9, "twenty of the 26 above it, and the nine below it that end the file (nothing is left to collapse there)");
+}
+
+#[test]
+fn slash_searches_enter_keeps_it_n_goes_on_and_escape_puts_the_cursor_back() {
+    let mut s = Script::new();
+    s.key("j").key("j");
+    s.key("/");
+    let open = s.tree(REVIEW);
+    assert!(open.has("change-search"), "the input opens under the diff");
+    // Typing moves to the first match at or after where `/` was pressed: smart case, so `section` also finds the lower-case ones.
+    s.type_text("section");
+    let typed = s.tree(REVIEW);
+    assert_eq!(typed.cursor(), "f0.h0.l4");
+    assert_eq!(typed.text("change-search-count"), "3 matches");
+    s.key("Enter");
+    let kept = s.tree(REVIEW);
+    assert_eq!(kept.cursor(), "f0.h0.l4");
+    assert!(!kept.has("change-search"), "Enter closes the input and keeps the query");
+    assert_eq!(kept.text("change-position"), "file 1/4 \u{b7} hunk 1/5 \u{b7} line 10");
+    // The matches are tinted in the rows that show them.
+    s.key("n");
+    assert_eq!(s.tree(REVIEW).cursor(), "f0.h0.l8", "n: the next match, on the next changed line");
+    s.key("n");
+    assert_eq!(s.tree(REVIEW).cursor(), "f0.h0.l8", "two matches in one line are two steps");
+    s.key("n");
+    assert_eq!(s.tree(REVIEW).cursor(), "f0.h0.l4", "and it wraps");
+    s.shifted("N");
+    assert_eq!(s.tree(REVIEW).cursor(), "f0.h0.l8", "N goes back, wrapping the other way");
+    // Escape puts everything back as `/` found it.
+    s.key("/").type_text("tail");
+    let moving = s.tree(REVIEW);
+    assert_ne!(moving.cursor(), "f0.h0.l8");
+    s.key("Escape");
+    let back = s.tree(REVIEW);
+    assert_eq!(back.cursor(), "f0.h0.l8");
+    assert!(back.has("change"), "Escape in the input closes the input, not the view");
+    assert!(!back.has("change-search"));
+}
+
+#[test]
+fn a_search_that_finds_nothing_leaves_the_cursor_where_it_was() {
+    let mut s = Script::new();
+    s.key("j").key("/").type_text("no such words").key("Enter");
+    let tree = s.tree(REVIEW);
+    assert_eq!(tree.cursor(), "f0.g0");
+    assert!(!tree.has("change-search"));
+}
+
+#[test]
+fn one_and_two_switch_the_mode_and_the_walkthrough_is_a_plain_state_for_now() {
+    let mut s = Script::new();
+    s.key("j").key("j");
+    let walk = s.key("1").tree(REVIEW);
+    assert!(walk.has("change-walkthrough"), "no diff in this mode");
+    assert_eq!(walk.texts("title"), ["No walkthrough yet"]);
+    assert!(!walk.has("change-footer"));
+    let review = s.key("2").tree(REVIEW);
+    assert!(!review.has("change-walkthrough"));
+    assert_eq!(review.cursor(), "f0.h0", "the cursor is where it was");
+    // The segmented control presses too.
+    let mut p = Script::new();
+    let pressed = p.tap("segment0").tree(REVIEW);
+    assert!(pressed.has("change-walkthrough"));
+    assert!(p.tap("segment1").tree(REVIEW).has("rows"));
+}
+
+#[test]
+fn q_closes_the_view_and_the_tab_area_is_back_and_a_tab_leaves_it_open_behind() {
+    let mut q = Script::new();
+    let closed = q.key("q").tree(REVIEW);
+    assert!(!closed.has("change") && closed.has("main"), "the panes are back");
+    assert!(!closed.has("t-change"), "and the chip is gone");
+    assert!(closed.has("t-tab1") && closed.has("t-tab2"));
+    let escaped = Script::new().key("Escape").tree(REVIEW);
+    assert!(!escaped.has("change") && escaped.has("main"));
+    // The close button.
+    assert!(!Script::new().tap("change-close").tree(REVIEW).has("change"));
+    // Pressing a tab shows that tab; the view stays open (its chip is there) and the chip returns to it with the cursor.
+    let mut t = Script::new();
+    t.key("j").key("j");
+    let left = t.tap("t-tab2").tree(REVIEW);
+    assert!(!left.has("change") && left.has("main") && left.has("t-change"));
+    assert_eq!(left.with_key("t-tab2")[0]["itemSelected"], true);
+    let back = t.tap("t-change").tree(REVIEW);
+    assert!(back.has("change") && !back.has("main"));
+    assert_eq!(back.cursor(), "f0.h0", "the view comes back as it was left");
+    // The palette's command and the close chip's own button.
+    let key = Script::new().primary("1").tree(REVIEW);
+    assert!(!key.has("change") && key.has("t-change"), "tab.select:1 shows the first tab");
+}
+
+#[test]
+fn the_open_command_brings_the_view_back_in_front_of_the_panes() {
+    let mut s = Script::new();
+    s.key("q");
+    let t = s.tree(REVIEW);
+    assert!(t.has("main"));
+    // ctrl-shift-d off macOS, cmd-shift-r on it (cmd-shift-d splits the pane down there).
+    let (name, at) = (if cfg!(target_os = "macos") { "r" } else { "d" }, s.t);
+    let t = s.push(json!({ "t": at, "type": "key", "name": name, "cmd": true, "shift": true })).tree(REVIEW);
+    assert!(t.has("change") && !t.has("main"), "the key opens the view of the selected space");
+}
+
+#[test]
+fn the_other_scenes_draw_with_no_git_and_no_network() {
+    let loading = Script::new().tree("change-loading");
+    assert_eq!(loading.text_in("change-loading", "title"), "Loading the change\u{2026}");
+    assert!(loading.has("change-loading") && loading.has("t-change"));
+    let empty = Script::new().tree("change-empty");
+    assert_eq!(empty.text_in("change-empty", "title"), "Nothing ahead yet");
+    assert_eq!(empty.text("change-commits"), "0 commits");
+    assert!(!empty.has("change-footer"));
+    // The keys that close the view work in a state with no diff.
+    assert!(!Script::new().key("q").tree("change-empty").has("change"));
+    assert!(!Script::new().key("q").tree("change-loading").has("change"));
+}
+
+#[test]
+fn the_palette_and_the_space_menu_open_a_change_and_the_keys_help_lists_its_keys() {
+    // The palette: "Open change" brings a closed view back.
+    let mut s = Script::new();
+    s.key("q");
+    assert!(Script::new().key("q").tree(REVIEW).has("main"));
+    let t = s.t;
+    s.push(json!({ "t": t, "type": "key", "name": "p", "cmd": true, "shift": true })).type_text("open ch").key("Enter");
+    let opened = s.tree(REVIEW);
+    assert!(opened.has("change") && !opened.has("main"), "the palette's Open change");
+    // The space menu: a space with no view yet gets one (here it fails: its folder is not on this machine's disk).
+    let mut m = Script::new();
+    let t = m.t;
+    m.push(json!({ "t": t, "type": "secondary-click", "key": "space-sp2" }));
+    let t = m.t;
+    m.push(json!({ "t": t, "type": "menu-pick", "id": "change" }));
+    let menu = m.tree(REVIEW);
+    assert!(menu.has("change") && menu.has("t-change"), "Open change in the space menu opens a view for that space");
+    assert_eq!(menu.text_in("change-failed", "title"), "Can\u{2019}t read this change");
+    assert_eq!(menu.with_key("space-sp2")[0]["itemSelected"], true, "and that space is the selected one");
+    assert_eq!(menu.text_in("change-failed", "detail"), "/work/herdr-core is not a directory.", "with the reason, in the words of the load");
+    // The keys help lists the view's single keys (the keymap's) and the sequences (the sequencer's).
+    let mut h = Script::new();
+    let t = h.t;
+    h.push(json!({ "t": t, "type": "key", "name": "/", "cmd": true, "shift": true }));
+    let help = h.tree(REVIEW);
+    assert!(help.elements().iter().any(|e| e["text"] == "In the change view"), "the help has a section for the change view");
+    assert!((0..11).all(|n| help.has(&format!("help-seq-{n}"))), "and a row for each of the sequences");
+    let described: Vec<String> = help.elements().iter().filter(|e| e["path"].as_str().is_some_and(|p| p.contains("help-seq-")) && e["role"] == "text").filter_map(|e| e["text"].as_str().map(str::to_owned)).collect();
+    assert!(described.iter().any(|t| t == "Go to the top") && described.iter().any(|t| t == "Next hunk"), "{described:?}");
+}
+
+/// The Review's column grid (`app/src/change/layout.rs`): for one row of each kind in `tree`, the leading icon slot (A), the
+/// gutter (B), the text (C) and the counts (D) are where every other kind of row puts them.
+fn assert_one_grid(tree: &Tree, file: &str, bar: &str, hunk: &str, code: &str, changed: &str) {
+    let at = |row: &str, key: &str| tree.rect_in(row, key);
+    let centre_y = |r: [f64; 4]| r[1] + r[3] / 2.0;
+    let right = |r: [f64; 4]| r[0] + r[2];
+    let eps = 0.001;
+    let same = |what: &str, got: &[f64]| assert!(got.iter().all(|v| (v - got[0]).abs() < eps), "{what}: {got:?}");
+
+    // A: the file's chevron, the collapsed run's expand icon and the hunk's chevron are one size at one x, whole points
+    // (so whole pixels at scale 1); their slots, and the seen mark's slot of a line of code, are one column.
+    let icons = [at(file, "lead-icon"), at(bar, "lead-icon"), at(hunk, "lead-icon")];
+    same("leading icon x", &icons.map(|r| r[0]));
+    same("leading icon width", &icons.map(|r| r[2]));
+    same("leading icon height", &icons.map(|r| r[3]));
+    assert!(icons.iter().all(|r| r[0].fract() == 0.0 && r[1].fract() == 0.0), "icons on whole points: {icons:?}");
+    let slots = [at(file, "toggle"), at(bar, "slot"), at(hunk, "slot"), at(code, "mark")];
+    same("slot x", &slots.map(|r| r[0]));
+    same("slot width", &slots.map(|r| r[2]));
+    assert!(slots[0][0] + (slots[0][2] - icons[0][2]) / 2.0 - icons[0][0] < eps, "the icon is centred in its slot");
+
+    // B: the two numbers' cells, and the same room on every row, with the file-type icon at the new numbers' right edge.
+    let (no, nn) = (at(code, "no"), at(code, "nn"));
+    assert!((no[0] + no[2] - nn[0]).abs() < eps, "the new numbers follow the old");
+    for row in [file, bar, hunk] {
+        let kind = at(row, "kind");
+        assert!((kind[0] - no[0]).abs() < eps && (kind[2] - (no[2] + nn[2])).abs() < eps, "{row}: B is the gutter's width: {kind:?} against {no:?} {nn:?}");
+    }
+    let file_icon = at(file, "file-icon");
+    assert!((right(file_icon) - (right(nn) - 8.0)).abs() < eps, "the file-type icon ends where the new numbers do: {file_icon:?} {nn:?}");
+    assert!(file_icon[0].fract() == 0.0 && file_icon[1].fract() == 0.0, "on whole points: {file_icon:?}");
+    // The change bar and the cursor's bar take no room: a removed line's gutter starts where a context line's does.
+    let (plain, marked) = (at(code, "gutter"), at(changed, "gutter"));
+    assert!((plain[0] - marked[0]).abs() < eps && (plain[2] - marked[2]).abs() < eps, "the bar shifts nothing: {plain:?} {marked:?}");
+    assert!((at(changed, "no")[0] - no[0]).abs() < eps && (at(changed, "nn")[0] - nn[0]).abs() < eps);
+
+    // C: the path, the collapsed text, the signature and the code start at one x, 12 points after the gutter.
+    let starts = [at(file, "path")[0], at(bar, "bar-text")[0], at(hunk, "title")[0], at(code, "text")[0], at(changed, "text")[0]];
+    same("text column x", &starts);
+    assert!((starts[0] - (right(nn) + 12.0)).abs() < eps, "column C starts 12 after the gutter: {starts:?} {nn:?}");
+
+    // D: `+N −M` ends at one x, whatever else a row carries before it (a file's figures, a hunk's count).
+    let (file_counts, hunk_counts) = (at(file, "delta"), at(hunk, "delta"));
+    assert!((right(file_counts) - right(hunk_counts)).abs() < eps, "counts end at one x: {file_counts:?} {hunk_counts:?}");
+    assert_eq!(tree.rect_in(file, "dels")[0] + tree.rect_in(file, "dels")[2], right(at(hunk, "dels")), "and so do the removed counts");
+
+    // Every icon and every line of text is centred on its row.
+    for (row, items) in [(file, vec!["lead-icon", "path", "delta", "file-icon"]), (bar, vec!["lead-icon", "bar-text"]), (hunk, vec!["lead-icon", "title", "delta"])] {
+        let middle = centre_y(at(row, "lead"));
+        for key in items {
+            assert!((centre_y(at(row, key)) - middle).abs() < eps, "{row}/{key} is centred on its row ({middle})");
+        }
+    }
+}
+
+#[test]
+fn every_kind_of_row_puts_its_icon_gutter_text_and_counts_on_the_same_grid_columns() {
+    // The first file (the cursor is on its row), and the second, which is renamed (the cursor is on that one).
+    let first = Script::new().tree(REVIEW);
+    assert_eq!(first.cursor(), "f0");
+    assert_one_grid(&first, "f0", "f0.g0", "f0.h0", "f0.h0.l0", "f0.h0.l3");
+    let mut s = Script::new();
+    let second = s.key("]").tree(REVIEW);
+    assert_eq!(second.cursor(), "f1");
+    assert_one_grid(&second, "f1", "f1.g0", "f1.h0", "f1.h0.l0", "f1.h0.l3");
+    // The rename: the new path starts column C, then the arrow back and the old path, after the file name.
+    let name = second.rect_in("f1", "name");
+    let (arrow, old) = (second.rect_in("f1", "arrow"), second.rect_in("f1", "old"));
+    assert!(arrow[0] >= name[0] + name[2] && old[0] >= arrow[0] + arrow[2], "new path, arrow, old path: {name:?} {arrow:?} {old:?}");
+    assert_eq!(second.texts("old"), ["src/review/collapse.rs"]);
+    assert_eq!(second.texts("status").iter().filter(|t| *t == "Renamed").count(), 1);
+    assert_eq!(second.rect_in("f1", "path")[0], second.rect_in("f1", "new")[0]);
+    // A plain file has its directory and its name in two pieces, the name after the directory.
+    let (dir, base) = (first.rect_in("f0", "dir"), first.rect_in("f0", "name"));
+    assert_eq!(dir[0] + dir[2], base[0]);
+}
+
+// ---- reading: coverage, its saving, the rail of steps, the sidebar's chip -----------------------------------------------
+
+/// A window short enough that the first screen holds the first hunk's changed lines and nothing of the second.
+const SMALL: &str = "1000x320";
+/// The same with the rail's strip above the diff: the first screen holds the same two changed lines.
+const SMALL_STEPS: &str = "1000x360";
+const STEPS: &str = "change-steps";
+const STEPS_SEEN: &str = "change-steps-seen";
+
+impl Tree {
+    /// The keys of the rows whose changed lines carry the thin "seen" mark in the gutter.
+    fn seen_rows(&self) -> Vec<String> {
+        let mut rows: Vec<String> = self.with_key("seen").iter().filter_map(|e| e["path"].as_str()).filter_map(|p| p.split('/').rev().nth(3)).map(str::to_owned).collect();
+        rows.sort();
+        rows
+    }
+
+    /// The header's figure: `N of M lines seen · H of K hunks`.
+    fn figure(&self) -> String {
+        self.text("change-coverage")
+    }
+
+    /// The text of the chip on `space`'s sidebar row (`seen/total`).
+    fn chip(&self, space: &str) -> String {
+        let chip = format!("/change-chip-{space}/");
+        let found: Vec<&Value> = self.elements().iter().filter(|e| e["role"] == "text" && e["path"].as_str().is_some_and(|p| p.contains(&chip))).collect();
+        assert_eq!(found.len(), 1, "the chip of {space}: {} texts", found.len());
+        found[0]["text"].as_str().unwrap().to_owned()
+    }
+
+    /// Whether the row keyed `row` holds an element keyed `key`.
+    fn has_in(&self, row: &str, key: &str) -> bool {
+        self.with_key(key).iter().any(|e| e["path"].as_str().is_some_and(|p| p.contains(&format!("/{row}/"))))
+    }
+
+    /// Whether any text on screen holds `words`.
+    fn says(&self, words: &str) -> bool {
+        self.elements().iter().any(|e| e["text"].as_str().is_some_and(|t| t.contains(words)))
+    }
+}
+
+/// When the key at `at` seconds into a script has been used and the dwell is over (the dwell is 600 ms and a poll comes within a frame).
+const READ_BY: f64 = 0.9;
+
+#[test]
+fn a_changed_line_is_seen_after_the_dwell_in_view_and_not_before_and_only_once_a_key_has_been_pressed() {
+    // A key, then time: the two changed lines the first screen holds are seen, and the header and the sidebar say so.
+    let mut s = Script::new();
+    let t = s.t;
+    s.key("j");
+    let read = s.tree_run(REVIEW, &Run { size: Some(SMALL), at: Some(t + READ_BY), ..Run::default() });
+    assert_eq!(read.seen_rows(), ["f0.h0.l3", "f0.h0.l4"], "the context lines never are");
+    assert_eq!(read.figure(), "2 of 10 lines seen \u{b7} 0 of 3 hunks");
+    assert_eq!(read.chip("sp1"), "2/10");
+    // Just short of the dwell nothing is.
+    let early = s.tree_run(REVIEW, &Run { size: Some(SMALL), at: Some(t + 0.5), ..Run::default() });
+    assert_eq!(early.seen_rows(), Vec::<String>::new());
+    assert_eq!(early.figure(), "0 of 10 lines seen \u{b7} 0 of 3 hunks");
+    // No key since the view was opened: waiting marks nothing.
+    let idle = Script::new().wait(4.0).tree_run(REVIEW, &Run { size: Some(SMALL), ..Run::default() });
+    assert_eq!(idle.seen_rows(), Vec::<String>::new());
+    assert_eq!(idle.figure(), "0 of 10 lines seen \u{b7} 0 of 3 hunks");
+    // A key the view does not use (Tab) is not one that starts it.
+    let tab = Script::new().key("Tab").wait(3.0).tree_run(REVIEW, &Run { size: Some(SMALL), ..Run::default() });
+    assert_eq!(tab.figure(), "0 of 10 lines seen \u{b7} 0 of 3 hunks");
+}
+
+#[test]
+fn a_jump_that_takes_the_lines_out_of_view_before_the_dwell_marks_nothing() {
+    let mut s = Script::new();
+    let t = s.t;
+    s.key("j").shifted("G");
+    // G came 0.4 s after the first key: the first hunk's lines had 0.2 s of their 0.6 s.
+    let landed = s.tree_run(REVIEW, &Run { size: Some(SMALL), at: Some(t + 0.7), ..Run::default() });
+    assert_eq!(landed.cursor(), "f3");
+    assert_eq!(landed.figure(), "0 of 10 lines seen \u{b7} 0 of 3 hunks");
+    // Later, what stayed in view at the end is seen (the last screen: the second file's three changed lines), and what
+    // left early still is not.
+    let later = s.tree_run(REVIEW, &Run { size: Some(SMALL), at: Some(t + 2.5), ..Run::default() });
+    assert_eq!(later.seen_rows(), ["f1.h0.l3", "f1.h0.l4", "f1.h0.l5"]);
+    assert_eq!(later.figure(), "3 of 10 lines seen \u{b7} 1 of 3 hunks");
+}
+
+/// Where the first `session` under `home` keeps its files.
+fn session_in(home: &std::path::Path) -> PathBuf {
+    let sessions = home.join("explain").join("sessions");
+    let repo = std::fs::read_dir(&sessions).unwrap().next().expect("a repo folder").unwrap().path();
+    std::fs::read_dir(repo).unwrap().next().expect("a session folder").unwrap().path()
+}
+
+#[test]
+fn what_was_read_is_there_after_the_process_exits_and_the_scene_runs_again_over_the_same_home() {
+    let home = scratch();
+    let small = Run { size: Some(SMALL), home: Some(&home), ..Run::default() };
+    let mut s = Script::new();
+    s.key("j").wait(1.0);
+    let first = s.tree_run(REVIEW, &small);
+    assert_eq!(first.seen_rows(), ["f0.h0.l3", "f0.h0.l4"]);
+    assert_eq!((first.figure().as_str(), first.chip("sp1").as_str()), ("2 of 10 lines seen \u{b7} 0 of 3 hunks", "2/10"));
+    // The session on disk: its change, and the lines (by the hunk's id) with the way they were read.
+    let dir = session_in(&home);
+    assert!(dir.join("session.json").is_file());
+    let coverage: Value = serde_json::from_str(&std::fs::read_to_string(dir.join("coverage.json")).unwrap()).unwrap();
+    let hunks = coverage["hunks"].as_object().unwrap();
+    assert_eq!(hunks.len(), 1);
+    let entry = hunks.values().next().unwrap();
+    assert_eq!(entry["seen"], json!([3, 4]));
+    assert_eq!(entry["via"]["review"], true);
+    // The scene again, with no keys at all and a long wait: the same lines, header and chip, and nothing more is marked.
+    let again = Script::new().wait(4.0).tree_run(REVIEW, &small);
+    assert_eq!(again.seen_rows(), first.seen_rows());
+    assert_eq!((again.figure(), again.chip("sp1")), (first.figure(), first.chip("sp1")));
+    let after: Value = serde_json::from_str(&std::fs::read_to_string(dir.join("coverage.json")).unwrap()).unwrap();
+    assert_eq!(after, coverage, "a relaunch marks nothing");
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+/// A dwell no test waits out: only what `m` and `M` mark counts.
+const NO_DWELL: Run<'static> = Run { size: None, home: None, at: None, dwell_ms: Some("600000"), wpm: None, step_ms: None, env: &[] };
+
+#[test]
+fn m_marks_a_hunk_and_shift_m_every_hunk_of_the_file_and_a_lock_file_cannot_be_marked() {
+    // On the first hunk's header: `m` reads that hunk (its four changed lines and a check on its header).
+    let mut s = Script::new();
+    s.key("j").key("j").key("m");
+    let one = s.tree_run(REVIEW, &NO_DWELL);
+    assert_eq!(one.figure(), "4 of 10 lines seen \u{b7} 1 of 3 hunks");
+    assert_eq!(one.text_in("f0.h0", "figure"), "4/4");
+    assert!(one.with_key("read").iter().any(|e| e["path"].as_str().is_some_and(|p| p.contains("/f0.h0/"))), "a check on the read hunk's header");
+    assert_eq!(one.text_in("f0.h1", "figure"), "0/3");
+    assert_eq!(one.seen_rows(), ["f0.h0.l3", "f0.h0.l4", "f0.h0.l7", "f0.h0.l8"]);
+    // `m` again takes the mark off.
+    let off = s.key("m").tree_run(REVIEW, &NO_DWELL);
+    assert_eq!(off.figure(), "0 of 10 lines seen \u{b7} 0 of 3 hunks");
+    // `M` marks both hunks of the file, from a line of either.
+    let all = s.shifted("M").tree_run(REVIEW, &NO_DWELL);
+    assert_eq!(all.figure(), "7 of 10 lines seen \u{b7} 2 of 3 hunks");
+    assert_eq!(all.chip("sp1"), "7/10");
+    assert_eq!(all.rect_in("f0", "fill")[2], 48.0, "the file's bar is full");
+    // The lock file: `]` twice reaches its header, Enter opens it, and the cursor goes to its hunk; neither key counts it.
+    let mut l = Script::new();
+    l.key("]").key("]").key("Enter").key("j").key("j").key("m");
+    let lock = l.tree_run(REVIEW, &NO_DWELL);
+    assert_eq!(lock.cursor(), "f2.h0");
+    assert_eq!(lock.figure(), "0 of 10 lines seen \u{b7} 0 of 3 hunks", "unchanged");
+    assert!(lock.says("Cargo.lock is not counted toward coverage"), "and it says why");
+    assert!(!lock.has("figure") || lock.with_key("figure").iter().all(|e| !e["path"].as_str().unwrap().contains("/f2.h0/")), "no figure on a hunk that is not counted");
+    assert_eq!(lock.text_in("f2", "not-counted"), "not counted", "the lock file's row says so, where the bar would be");
+    let upper = l.shifted("M").tree_run(REVIEW, &NO_DWELL);
+    assert_eq!(upper.figure(), "0 of 10 lines seen \u{b7} 0 of 3 hunks", "M on it neither");
+}
+
+/// The key of the box in a step's row (`done`, `open` or `context`).
+fn box_of(tree: &Tree, step: usize) -> String {
+    let row = format!("/step-{step}/");
+    let boxes: Vec<String> = tree.elements().iter().filter(|e| e["path"].as_str().is_some_and(|p| p.contains(&row) && p.contains("/status-mark/"))).filter_map(|e| e["key"].as_str().map(str::to_owned)).collect();
+    assert_eq!(boxes.len(), 1, "one box in step {step}: {boxes:?}");
+    boxes[0].clone()
+}
+
+#[test]
+fn with_no_walkthrough_there_is_no_rail_and_the_diff_has_the_whole_width() {
+    let plain = Script::new().tree(REVIEW);
+    assert!(!plain.has("rail") && !plain.has("step-strip") && !plain.has("step-0"));
+    let with = Script::new().tree(STEPS);
+    assert!(with.has("rail") && with.has("step-strip"));
+    let (plain_diff, with_diff) = (plain.rect("chg-diff"), with.rect("chg-diff"));
+    let rail = with.rect("rail");
+    assert!((rail[2] - 280.0).abs() < 0.001, "the rail is 280 wide: {rail:?}");
+    assert!((plain_diff[2] - with_diff[2] - rail[2]).abs() < 0.001, "the diff gives the rail its width and no more: {plain_diff:?} {with_diff:?}");
+    assert_eq!(with.rect("rows")[0], with_diff[0], "and the rows start at the diff's left edge");
+    // Pressing the mode switch away and back keeps it either way.
+    assert!(Script::new().key("1").key("2").tree(STEPS).has("rail"));
+    // Walkthrough mode is the player now: the same rail, over a stage and no diff.
+    let player = Script::new().key("1").tree(STEPS);
+    assert!(player.has("rail") && player.has("walk-stage") && !player.has("chg-diff"), "the player has Review's rail and no diff");
+}
+
+#[test]
+fn the_rail_lists_each_step_with_its_number_title_and_file_and_the_strip_names_the_step_that_owns_the_cursor() {
+    let tree = Script::new().tree(STEPS);
+    assert_eq!(tree.texts("number"), ["1", "2", "3"]);
+    let titles: Vec<String> = ["step-0", "step-1", "step-2"].iter().map(|k| tree.with_key(k)[0]["label"].as_str().unwrap().to_owned()).collect();
+    assert_eq!(titles, ["Step 1: Keep the section git finds, parse.rs, not read yet", "Step 2: Carry it in the header, parse.rs, not read yet", "Step 3: Read the surroundings, fold.rs, context only"]);
+    assert!(tree.says("Keep the section git finds") && tree.says("parse.rs") && tree.says("fold.rs"));
+    // The file's header belongs to no step: the strip is blank (and keeps its height).
+    assert!(!tree.has("step-count"));
+    let strip = tree.rect("step-strip");
+    // On the first hunk's header: the first step on it. On line 7 of the hunk (row 10): the second.
+    let mut s = Script::new();
+    s.key("j").key("j");
+    let header = s.tree(STEPS);
+    assert_eq!((header.text("step-count").as_str(), header.text("step-title").as_str()), ("Step 1 of 3", "Keep the section git finds"));
+    assert_eq!(header.rect("step-strip")[3], strip[3], "the strip does not change height as steps come and go");
+    let mut t = Script::new();
+    for _ in 0..10 {
+        t.key("j");
+    }
+    let second = t.tree(STEPS);
+    assert_eq!(second.cursor(), "f0.h0.l7");
+    assert_eq!((second.text("step-count").as_str(), second.text("step-title").as_str()), ("Step 2 of 3", "Carry it in the header"));
+    // The second hunk of parse.rs has no step.
+    let mut u = Script::new();
+    u.quickly("]", "c").quickly("]", "c");
+    let none = u.tree(STEPS);
+    assert_eq!(none.cursor(), "f0.h1");
+    assert!(!none.has("step-count") && !none.has("step-title"));
+}
+
+#[test]
+fn a_step_is_checked_only_after_the_dwell_on_its_hunk_and_a_context_only_step_is_a_dash_until_its_hunk_is_marked() {
+    // Nothing is checked at first; the third step (unchanged lines) has the dash and its tooltip.
+    let first = Script::new().tree_run(STEPS, &Run { size: Some(SMALL_STEPS), ..Run::default() });
+    assert_eq!((0..3).map(|n| box_of(&first, n)).collect::<Vec<_>>(), ["open", "open", "context"]);
+    assert_eq!(first.with_key("context")[0]["help"], "context only");
+    // A key, then the dwell on the screen that holds the first step's two changed lines (and not the second step's).
+    let mut s = Script::new();
+    let t = s.t;
+    s.key("j");
+    let before = s.tree_run(STEPS, &Run { size: Some(SMALL_STEPS), at: Some(t + 0.5), ..Run::default() });
+    assert_eq!((0..3).map(|n| box_of(&before, n)).collect::<Vec<_>>(), ["open", "open", "context"], "not before the dwell");
+    let after = s.tree_run(STEPS, &Run { size: Some(SMALL_STEPS), at: Some(t + READ_BY), ..Run::default() });
+    assert_eq!((0..3).map(|n| box_of(&after, n)).collect::<Vec<_>>(), ["done", "open", "context"], "the first step's lines were seen, the second's were not on screen");
+    // `m` on the fold.rs hunk checks the context-only step (nothing of it could be seen), and `m` again puts the dash back.
+    let mut m = Script::new();
+    m.key("]").key("j").key("j").key("m");
+    let marked = m.tree_run(STEPS, &NO_DWELL);
+    assert_eq!(marked.cursor(), "f1.h0");
+    assert_eq!((0..3).map(|n| box_of(&marked, n)).collect::<Vec<_>>(), ["open", "open", "done"]);
+    assert_eq!(marked.figure(), "3 of 10 lines seen \u{b7} 1 of 3 hunks");
+    let unmarked = m.key("m").tree_run(STEPS, &NO_DWELL);
+    assert_eq!(box_of(&unmarked, 2), "context");
+}
+
+#[test]
+fn space_s_moves_the_keys_to_the_rail_where_j_k_and_enter_work_and_a_press_on_a_step_moves_the_cursor() {
+    // `space s`: j goes down the rail, not the diff; the rail's cursor is drawn on its row.
+    let mut s = Script::new();
+    s.key(" ").key("s");
+    let on_rail = s.tree_run(STEPS, &NO_DWELL);
+    assert!(on_rail.has("rail-cursor"));
+    assert_eq!(on_rail.cursor(), "f0", "the diff's cursor has not moved");
+    s.key("j").key("j");
+    let down = s.tree_run(STEPS, &NO_DWELL);
+    assert_eq!(down.cursor(), "f0", "j moved the rail's cursor");
+    assert!(down.rect_in("step-2", "rail-cursor")[3] > 0.0);
+    // Enter on the third step (in fold.rs, folded first) puts the cursor on its first excerpt line and gives the keys back.
+    let enter = s.key("Enter").tree_run(STEPS, &NO_DWELL);
+    assert_eq!(enter.cursor(), "f1.h0.l0");
+    assert!(!enter.has("rail-cursor"), "the diff has the keys again");
+    assert_eq!((enter.text("step-count").as_str(), enter.text("step-title").as_str()), ("Step 3 of 3", "Read the surroundings"));
+    // And space s again moves them back, Escape too.
+    let back = s.key(" ").key("s").key("Escape").tree_run(STEPS, &NO_DWELL);
+    assert!(!back.has("rail-cursor"));
+    assert!(back.has("change"), "Escape in the rail gives the keys back; it does not close the view");
+    // k goes up the rail; Enter on the first step goes to line 3, the first of its excerpt.
+    let mut k = Script::new();
+    k.key(" ").key("s").key("j").key("k").key("Enter");
+    assert_eq!(k.tree_run(STEPS, &NO_DWELL).cursor(), "f0.h0.l3");
+    // A press on a step does the same.
+    let pressed = Script::new().tap("step-1").tree_run(STEPS, &NO_DWELL);
+    assert_eq!(pressed.cursor(), "f0.h0.l7");
+    // With no rail `space s` does nothing.
+    assert!(!Script::new().key(" ").key("s").tree(REVIEW).has("rail-cursor"));
+}
+
+#[test]
+fn a_step_in_a_folded_file_opens_it_when_the_cursor_goes_to_it() {
+    let mut s = Script::new();
+    s.key("]").key("Enter");
+    let folded = s.tree_run(STEPS, &NO_DWELL);
+    assert_eq!(folded.cursor(), "f1", "fold.rs folded: its header only");
+    assert!(!folded.has("f1.h0"));
+    let shown = s.tap("step-2").tree_run(STEPS, &NO_DWELL);
+    assert_eq!(shown.cursor(), "f1.h0.l0");
+    assert!(shown.has("f1.h0"), "and its hunk is open");
+}
+
+#[test]
+fn pressing_a_chip_in_the_sidebar_opens_that_space_s_view_and_pressing_its_row_only_selects_the_space() {
+    let tree = Script::new().tree(STEPS_SEEN);
+    // The chip is at the trailing edge of the row, after the commits ahead, and says what it is.
+    assert_eq!(tree.chip("sp2"), "12/40");
+    assert_eq!(tree.with_key("change-chip-sp2")[0]["help"], "Open change \u{b7} 12 of 40 lines seen");
+    assert_eq!(tree.chip("sp1"), "5/10");
+    let (row, tail, chip, ahead) = (tree.rect("space-sp1"), tree.rect("tail-sp1"), tree.rect("change-chip-sp1"), tree.rect("ahead"));
+    assert!(chip[0] >= ahead[0] + ahead[2], "after the ahead count: {chip:?} {ahead:?}");
+    assert!(chip[0] + chip[2] <= row[0] + row[2] && tail[0] + tail[2] <= row[0] + row[2], "inside the row");
+    // The row's words (the repository and branch) do not fit beside the figure in a sidebar this wide: they are gone, not a bare "…".
+    let words: Vec<String> = tree.elements().iter().filter(|e| e["role"] == "text" && e["path"].as_str().is_some_and(|p| p.contains("/tail-sp1/"))).filter_map(|e| e["text"].as_str().map(str::to_owned)).collect();
+    assert_eq!(words, ["\u{2191}3", "5/10"], "the counts and the chip, nothing cut: {words:?}");
+    // Pressing the chip of the other space opens its Change view and selects it.
+    let opened = Script::new().tap("change-chip-sp2").tree(STEPS_SEEN);
+    assert!(opened.has("change") && !opened.has("main"), "the view is in front of the panes");
+    assert!(opened.has("t-change"));
+    assert_eq!(opened.with_key("space-sp2")[0]["itemSelected"], true);
+    // Pressing the row (not the chip) is `space.select` and nothing more: the space's panes.
+    let selected = Script::new().tap("space-sp2").tree(STEPS_SEEN);
+    assert!(selected.has("main") && !selected.has("change"), "the row selects: no view opened");
+    assert_eq!(selected.with_key("space-sp2")[0]["itemSelected"], true);
+}
+
+#[test]
+fn the_keys_help_lists_the_mark_keys_and_the_bar_keys() {
+    let mut h = Script::new();
+    let t = h.t;
+    h.push(json!({ "t": t, "type": "key", "name": "/", "cmd": true, "shift": true }));
+    let help = h.tree(REVIEW);
+    assert!(help.says("change.mark hunk") && help.says("change.mark file"), "m and M are in the change section");
+    let described: Vec<String> = help.elements().iter().filter(|e| e["path"].as_str().is_some_and(|p| p.contains("help-seq-")) && e["role"] == "text").filter_map(|e| e["text"].as_str().map(str::to_owned)).collect();
+    assert!(described.iter().any(|t| t.contains("chunk of them, up")) && described.iter().any(|t| t.contains("chunk of them, down")), "{described:?}");
+}
+
+#[test]
+fn the_keys_help_lists_the_note_the_selection_and_the_file_keys_and_the_space_sequences() {
+    let mut h = Script::new();
+    let t = h.t;
+    h.push(json!({ "t": t, "type": "key", "name": "/", "cmd": true, "shift": true }));
+    let help = h.tree(REVIEW);
+    for command in ["change.note line", "change.note hunk", "change.note edit", "change.select start", "change.files", "change.back"] {
+        assert!(help.says(command), "{command} is bound in the change section");
+    }
+    let described: Vec<String> = help.elements().iter().filter(|e| e["path"].as_str().is_some_and(|p| p.contains("help-seq-")) && e["role"] == "text").filter_map(|e| e["text"].as_str().map(str::to_owned)).collect();
+    for part in ["List the notes", "Jump to any file", "Search the whole repository", "closing summary", "Delete the note"] {
+        assert!(described.iter().any(|t| t.contains(part)), "{part}: {described:?}");
+    }
+}
+
+// ---- the bar of unmodified lines ---------------------------------------------------------------------------------------
+
+/// A bar's button by its key (`slot`: all of it; `up` and `down`: a chunk), as the path the script finds it by.
+fn button(bar: &str, key: &str) -> String {
+    match key {
+        "slot" => format!("{bar}/inner/lead/slot"),
+        key => format!("{bar}/inner/cell/{key}"),
+    }
+}
+
+#[test]
+fn a_bar_reads_its_unmodified_lines_and_their_range_and_has_three_buttons_each_with_a_tooltip() {
+    let tree = Script::new().tree(REVIEW);
+    assert_eq!(tree.texts("bar-text"), ["6 unmodified lines", "21 unmodified lines", "26 unmodified lines"]);
+    assert_eq!(tree.texts("bar-range"), ["1\u{2013}6", "17\u{2013}37", "1\u{2013}26"]);
+    let help = |bar: &str, key: &str| tree.with_key(key).into_iter().find(|e| e["path"].as_str().is_some_and(|p| p.contains(&format!("/{bar}/")))).unwrap_or_else(|| panic!("{bar}/{key}"))["help"].as_str().unwrap().to_owned();
+    assert_eq!((help("f0.g1", "slot").as_str(), help("f0.g1", "up").as_str(), help("f0.g1", "down").as_str()), ("Show all 21 lines", "Show 20 lines above", "Show 20 lines below"));
+    assert_eq!((help("f0.g0", "up").as_str(), help("f0.g0", "down").as_str()), ("Show 6 lines above", "Show 6 lines below"), "a chunk is never more than what is left");
+    // On the grid: the text from column C, the range after it, then the two chunk buttons; all three are 24 points square.
+    let (text, range) = (tree.rect_in("f0.g1", "bar-text"), tree.rect_in("f0.g1", "bar-range"));
+    let (all, up, down) = (tree.rect_in("f0.g1", "slot"), tree.rect_in("f0.g1", "up"), tree.rect_in("f0.g1", "down"));
+    assert!(range[0] >= text[0] + text[2] && up[0] >= range[0] + range[2] && down[0] >= up[0] + up[2], "text, range, up, down: {text:?} {range:?} {up:?} {down:?}");
+    assert!([all, up, down].iter().all(|r| r[2] == 24.0 && r[3] == 24.0), "24 points square: {all:?} {up:?} {down:?}");
+    let middle = |r: [f64; 4]| r[1] + r[3] / 2.0;
+    assert!([text, range, all, up, down].iter().all(|r| (middle(*r) - middle(all)).abs() < 0.001), "one line through the middle of the row");
+}
+
+#[test]
+fn each_chunk_press_opens_twenty_lines_and_shrinks_the_bar_and_the_last_chunk_removes_it() {
+    let rows = Script::new().tree(REVIEW).rows().1;
+    // Down on the 21 lines between the hunks: the twenty under the first hunk open, one is left (the last: line 37).
+    let mut s = Script::new();
+    s.tap(&button("f0.g1", "down"));
+    let one = s.tree(REVIEW);
+    assert_eq!(one.rows().1, rows + 20);
+    assert_eq!((one.texts("bar-text"), one.texts("bar-range")), (["6 unmodified lines", "1 unmodified line", "26 unmodified lines"].map(str::to_owned).to_vec(), ["1\u{2013}6", "37", "1\u{2013}26"].map(str::to_owned).to_vec()));
+    assert_eq!(one.cursor(), "f0.g1", "the cursor is on the bar that was pressed");
+    // Down again: the last line opens too and the bar is gone.
+    let two = s.tap(&button("f0.g1", "down")).tree(REVIEW);
+    assert_eq!(two.rows().1, rows + 21 - 1);
+    assert_eq!(two.texts("bar-text"), ["6 unmodified lines", "26 unmodified lines"]);
+    // Up on the 26 lines above fold.rs's hunk (the third bar, below the second file's header): twenty, then the six left.
+    let mut u = Script::new();
+    u.key("]").wait(0.8).tap(&button("f1.g0", "up"));
+    let up = u.tree(REVIEW);
+    // (Reading the file's text shows how many lines follow its hunk: nine, a bar of their own, one row more.)
+    assert_eq!(up.rows().1, rows + 20 + 1);
+    assert_eq!((up.texts("bar-text")[2].as_str(), up.texts("bar-range")[2].as_str()), ("6 unmodified lines", "1\u{2013}6"));
+    let last = u.wait(0.4).tap(&button("f1.g0", "up")).tree(REVIEW);
+    assert_eq!(last.rows().1, rows + 26 - 1 + 1);
+    assert_eq!(last.texts("bar-text"), ["6 unmodified lines", "21 unmodified lines", "9 unmodified lines"]);
+    // All of it: column A's button.
+    let all = Script::new().tap(&button("f0.g1", "slot")).tree(REVIEW);
+    assert_eq!(all.rows().1, rows + 21 - 1);
+    assert_eq!(all.texts("bar-text"), ["6 unmodified lines", "26 unmodified lines"]);
+    // The first file's last range, after its last hunk, has no hunk below: the file's own text shows none is left (it ends
+    // there), and the second file's, once opened, has nine lines after its hunk with only a down button.
+    let mut f = Script::new();
+    f.key("]").wait(0.8).tap(&button("f1.g0", "slot"));
+    let opened = f.tree(REVIEW);
+    let after = opened.texts("bar-text");
+    assert_eq!(after.last().map(String::as_str), Some("9 unmodified lines"));
+    assert!(opened.has_in("f1.g1", "down") && !opened.has_in("f1.g1", "up"), "after the last hunk: down only");
+}
+
+#[test]
+fn z_k_and_z_j_open_a_chunk_of_the_bar_under_the_cursor_and_z_o_and_enter_all_of_it() {
+    let rows = Script::new().tree(REVIEW).rows().1;
+    // The cursor on the first bar (6 lines): z k opens them all (a chunk is never more than what is left).
+    let up = Script::new().key("j").key("z").key("k").tree(REVIEW);
+    assert_eq!(up.rows().1, rows + 6 - 1);
+    // On the second bar (row 15): z j opens twenty of its 21; z k the last; the bar goes.
+    let mut s = Script::new();
+    s.type_text(&"j".repeat(15));
+    assert_eq!(s.tree(REVIEW).cursor(), "f0.g1");
+    s.key("z").key("j");
+    let down = s.tree(REVIEW);
+    assert_eq!(down.rows().1, rows + 20);
+    assert_eq!(down.texts("bar-range")[1], "37");
+    assert_eq!(down.cursor(), "f0.g1");
+    s.key("z").key("k");
+    assert_eq!(s.tree(REVIEW).rows().1, rows + 21 - 1);
+    // z o and Enter open all of it.
+    let mut o = Script::new();
+    o.type_text(&"j".repeat(15));
+    o.key("z").key("o");
+    assert_eq!(o.tree(REVIEW).rows().1, rows + 21 - 1);
+    let mut e = Script::new();
+    e.type_text(&"j".repeat(15));
+    e.key("Enter");
+    assert_eq!(e.tree(REVIEW).rows().1, rows + 21 - 1);
+    // Off a bar the keys do nothing.
+    let none = Script::new().key("z").key("j").tree(REVIEW);
+    assert_eq!((none.rows().1, none.cursor().as_str()), (rows, "f0"));
+}
+
+// ---- the pinned header, line selection, notes, the file jump, the repository search, the summary and the change styles ----
+
+const NOTES: &str = "change-notes";
+
+/// A dwell no test waits out (see `NO_DWELL`): nothing here is read but by `m`.
+const QUIET: Run<'static> = NO_DWELL;
+
+#[test]
+fn the_pinned_file_header_is_opaque_comes_at_once_and_nothing_scrolling_under_it_shows_through() {
+    // The m3 script: thirty-four `j` in a third of a second, then a look 0.1 s after the last (a fade in flight would show here).
+    let mut s = Script::new();
+    s.push(json!({ "t": 0.4, "type": "type", "text": "j".repeat(34), "every": 0.01 }));
+    let tree = s.tree_run(REVIEW, &Run { at: Some(0.85), ..Run::default() });
+    let sticky = tree.with_key("sticky-file");
+    assert_eq!(sticky.len(), 1, "scrolled past its file's header: the header is held at the top");
+    let (fill, view) = (sticky[0]["fill"].as_str().unwrap(), tree.with_key("chg-diff")[0]);
+    assert_eq!(fill, view["fill"].as_str().unwrap(), "its own fill is the view's background, and has no transparency: {fill}");
+    assert!(fill.ends_with("ff"));
+    assert_eq!(sticky[0]["opacity"].as_f64(), Some(1.0), "it does not fade in over the rows: it is there whole");
+    assert!(sticky[0].get("moving").is_none_or(|m| m != true));
+    let (r, v) = (tree.rect("sticky-file"), tree.rect("chg-diff"));
+    assert_eq!((r[0], r[1], r[2]), (v[0], v[1], v[2]), "at the top of the view, as wide as it");
+    let inside = |e: &&Value| e["path"].as_str().is_some_and(|p| p.contains("/sticky-file/"));
+    assert!(tree.elements().iter().filter(inside).all(|e| e["opacity"].as_f64() == Some(1.0)), "the header's own parts are whole too");
+}
+
+#[test]
+fn pressing_a_line_number_selects_that_line_shift_extends_it_inside_the_hunk_and_escape_clears_it() {
+    let line = |i: u32, side: &str| format!("f0.h0.l{i}/gutter/{side}");
+    let one = Script::new().tap(&line(3, "no")).tree(REVIEW);
+    assert_eq!(one.selected(), ["f0.h0.l3"], "the removed line's own number");
+    let mut s = Script::new();
+    s.tap(&line(3, "no")).shift_tap(&line(8, "nn"));
+    let range = s.tree(REVIEW);
+    assert_eq!(range.selected(), ["f0.h0.l3", "f0.h0.l4", "f0.h0.l5", "f0.h0.l6", "f0.h0.l7", "f0.h0.l8"], "the range is selected, whole rows");
+    assert_eq!(range.cursor(), "f0.h0.l8", "the cursor is on the line that was pressed");
+    assert!(range.text("change-hint").contains("c writes a note on it"), "and the footer says what the selection is for");
+    // The wash is the same on every selected row but the cursor's, and the unselected rows have none of it.
+    let tint = |t: &Tree, i: u32| t.fill_in(&format!("f0.h0.l{i}"), &format!("f0.h0.l{i}"));
+    assert!((4..=7).all(|i| tint(&range, i) == tint(&range, 3)), "one tint across the range");
+    assert!(tint(&range, 8) != tint(&range, 7) && tint(&range, 9) != tint(&range, 7), "the cursor's row is a shade stronger, the next row is not selected");
+    // Shift into another hunk starts a selection there.
+    let other = Script::new().tap(&line(3, "no")).shift_tap("f0.h1.l3/gutter/no").tree(REVIEW);
+    assert_eq!(other.selected(), ["f0.h1.l3"]);
+    // From the keyboard: V at the cursor's line, j and k stretch it, Escape clears it.
+    let mut k = Script::new();
+    k.type_text("jjjjj").shifted("V");
+    assert_eq!(k.tree(REVIEW).selected(), ["f0.h0.l2"], "the cursor was on the third line");
+    k.key("j").key("j");
+    let down = k.tree(REVIEW);
+    assert_eq!((down.selected(), down.cursor()), (vec!["f0.h0.l2".to_owned(), "f0.h0.l3".into(), "f0.h0.l4".into()], "f0.h0.l4".to_owned()));
+    k.key("k").key("k").key("k");
+    assert_eq!(k.tree(REVIEW).selected(), ["f0.h0.l1", "f0.h0.l2"], "k past where it began stretches the other way");
+    k.key("Escape");
+    let cleared = k.tree(REVIEW);
+    assert!(cleared.selected().is_empty() && cleared.has("change"), "Escape clears it and does not close the view");
+    // V on a header: nothing to select.
+    assert!(Script::new().key("j").key("j").shifted("V").tree(REVIEW).selected().is_empty());
+}
+
+#[test]
+fn c_opens_the_composer_under_the_last_selected_line_and_adding_saves_the_note_with_its_range() {
+    let home = scratch();
+    let run = |at: Option<f64>| Run { home: Some(&home), dwell_ms: Some("600000"), at, size: None, wpm: None, step_ms: None, env: &[] };
+    let mut s = Script::new();
+    s.tap("f0.h0.l7/gutter/no").shift_tap("f0.h0.l8/gutter/nn").key("c");
+    s.type_text("Name the field after the section.");
+    // The composer: a field and two buttons right under line 8, before line 9; the selection is still drawn.
+    let open = s.tree_run(REVIEW, &run(None));
+    let (l8, compose, l9) = (open.rect("f0.h0.l8"), open.rect("f0.h0.compose"), open.rect("f0.h0.l9"));
+    assert!(compose[1] >= l8[1] + l8[3] - 0.5 && compose[1] + compose[3] <= l9[1] + 0.5, "under line 8 and above line 9: {l8:?} {compose:?} {l9:?}");
+    assert_eq!(open.composer_text(), "Name the field after the section.");
+    assert_eq!(open.selected(), ["f0.h0.l7", "f0.h0.l8"]);
+    assert!(open.focused().is_some_and(|p| p.contains("/change-note-input/")), "typing goes to the field");
+    assert_eq!((open.text_in("compose-add", "label"), open.text_in("compose-cancel", "label")), ("Add note".to_owned(), "Cancel".to_owned()));
+    // Plain Enter is a newline and saves nothing.
+    s.key("Enter").type_text("A second line.");
+    let two = s.tree_run(REVIEW, &run(Some(s.t + 1.0)));
+    assert_eq!(two.composer_text(), "Name the field after the section.\nA second line.");
+    assert!(two.has("f0.h0.compose"), "still open");
+    assert!(!session_in(&home).join("notes.json").exists(), "nothing is saved before Add note");
+    // The add chord: Ctrl-Enter here, Command-Enter on a Mac.
+    s.primary("Enter");
+    let saved = s.tree_run(REVIEW, &run(None));
+    assert!(!saved.has("f0.h0.compose"), "the composer is gone");
+    let (note, l8, l9) = (saved.rect("f0.h0.n0"), saved.rect("f0.h0.l8"), saved.rect("f0.h0.l9"));
+    assert!(note[1] >= l8[1] + l8[3] - 0.5 && note[1] + note[3] <= l9[1] + 0.5, "the note's row is under the last selected line");
+    assert_eq!(saved.text_in("f0.h0.n0", "body"), "Name the field after the section.\nA second line.");
+    assert_eq!(saved.text_in("f0.h0.n0", "place"), "2 lines");
+    assert!(saved.selected().is_empty(), "the selection was what the note was for");
+    assert_eq!(saved.with_key("note-mark").len(), 2, "both lines carry the note mark in the gutter column");
+    assert_eq!(saved.text_in("f0", "notes-count"), "1", "and the file's row says how many notes it has");
+    let stored: Value = serde_json::from_str(&std::fs::read_to_string(session_in(&home).join("notes.json")).unwrap()).unwrap();
+    let notes = stored["notes"].as_array().unwrap();
+    assert_eq!(notes.len(), 1);
+    assert_eq!((&notes[0]["path"], &notes[0]["scope"], &notes[0]["lineIdx"], &notes[0]["lineEnd"]), (&json!("src/review/parse.rs"), &json!("line"), &json!(7), &json!(8)));
+    assert_eq!(notes[0]["body"], "Name the field after the section.\nA second line.");
+    // c on a line that has the note edits it (the field starts with its words, and its row is the composer's).
+    let mut e = Script::new();
+    e.tap("f0.h0.l8/gutter/nn").key("c");
+    let again = e.tree_run(REVIEW, &run(None));
+    assert_eq!(again.composer_text(), "Name the field after the section.\nA second line.");
+    assert!(!again.has("f0.h0.n0"));
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+#[test]
+fn must_pass_7_tab_moves_focus_between_the_note_and_its_two_buttons_and_the_view_does_not_take_it() {
+    let mut s = Script::new();
+    s.type_text("jjjj").key("c");
+    let open = s.tree(REVIEW);
+    assert_eq!(open.cursor(), "f0.h0.l1");
+    assert!(open.focused().is_some_and(|p| p.contains("/change-note-input/")), "the field has the keyboard: {:?}", open.focused());
+    let on = |t: &Tree, key: &str| t.focused().is_some_and(|p| p.ends_with(&format!("/{key}")));
+    s.key("Tab");
+    let one = s.tree(REVIEW);
+    assert!(on(&one, "compose-add"), "Tab: the field, then Add note: {:?}", one.focused());
+    s.key("Tab");
+    let two = s.tree(REVIEW);
+    assert!(on(&two, "compose-cancel"), "Tab again: Cancel: {:?}", two.focused());
+    s.shifted("Tab");
+    let back = s.tree(REVIEW);
+    assert!(on(&back, "compose-add"), "Shift-Tab goes back: {:?}", back.focused());
+    s.shifted("Tab");
+    assert!(s.tree(REVIEW).focused().is_some_and(|p| p.contains("/change-note-input/")), "and back to the field");
+    // Through all of it the view's own state did not move: the same cursor row and mode, the composer still open, nothing typed or saved.
+    for t in [&open, &one, &two, &back] {
+        assert_eq!(t.cursor(), "f0.h0.l1");
+        assert!(t.has("f0.h0.compose") && t.has("rows") && !t.has("change-walkthrough"));
+        assert_eq!(t.composer_text(), "");
+        assert!(t.text("change-position").contains("line 8"), "{}", t.text("change-position"));
+    }
+    // Cancel from the keyboard: Tab Tab, then Space on the focused Cancel (Return is the window's default button's, not a button's)
+    // closes the composer and saves nothing.
+    s.key("Tab").key("Tab").key(" ");
+    let cancelled = s.tree(REVIEW);
+    assert!(!cancelled.has("f0.h0.compose") && !cancelled.has("f0.h0.n0"));
+    // And Escape in the field cancels it too, and only it.
+    let mut e = Script::new();
+    e.type_text("jjjj").key("c").type_text("x").key("Escape");
+    let escaped = e.tree(REVIEW);
+    assert!(!escaped.has("f0.h0.compose") && !escaped.has("f0.h0.n0"));
+    assert!(escaped.has("change"), "Escape peeled the composer, not the view");
+}
+
+#[test]
+fn the_notes_list_jumps_to_a_note_edits_it_and_deletes_it_and_escape_closes_it() {
+    // `space n`: both notes, by place, with the first the active row.
+    let mut s = Script::new();
+    s.key(" ").key("n");
+    let list = s.tree(NOTES);
+    assert_eq!(list.texts("anchor"), ["src/review/parse.rs:10", "src/review/parse.rs:41-42"]);
+    assert_eq!(list.texts_in("notes-row-1", "body"), ["Why a tilde? Only the minus and the plus were in the patch format."]);
+    assert_ne!(list.fill_in("notes-row-0", "notes-row-0"), list.fill_in("notes-row-1", "notes-row-1"), "the active row is drawn on a layer of its own");
+    // j moves, Enter jumps to the note's line and closes the list.
+    s.key("j").key("Enter");
+    let jumped = s.tree(NOTES);
+    assert_eq!(jumped.cursor(), "f0.h1.l3");
+    assert!(!jumped.has("change-notes-dialog"));
+    // Escape closes it without moving.
+    let closed = Script::new().key(" ").key("n").key("Escape").tree(NOTES);
+    assert!(!closed.has("change-notes-dialog") && closed.has("change"));
+    assert_eq!(closed.cursor(), "f0.h0.l8", "where the scene had put it");
+    // e edits the note the list is on: the composer opens under that note's last line, with its words.
+    let editing = Script::new().key(" ").key("n").key("j").key("e").tree(NOTES);
+    assert!(!editing.has("change-notes-dialog") && editing.has("f0.h1.compose"));
+    assert_eq!(editing.composer_text(), "Why a tilde? Only the minus and the plus were in the patch format.");
+    let (last, compose) = (editing.rect("f0.h1.l5"), editing.rect("f0.h1.compose"));
+    assert!(compose[1] >= last[1] + last[3] - 0.5, "under line 5 of its hunk, the last of the three");
+    // d d deletes the note the list is on, and the list keeps going with the other.
+    let home = scratch();
+    let deleted = Script::new().key(" ").key("n").key("j").key("d").key("d").tree_run(NOTES, &Run { home: Some(&home), ..QUIET });
+    assert_eq!(deleted.texts("anchor"), ["src/review/parse.rs:10"]);
+    let stored: Value = serde_json::from_str(&std::fs::read_to_string(session_in(&home).join("notes.json")).unwrap()).unwrap();
+    assert_eq!(stored["notes"].as_array().unwrap().len(), 1, "written a moment after");
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+#[test]
+fn the_note_count_is_on_the_file_row_and_on_the_steps_of_the_rail_whose_lines_have_notes() {
+    let tree = Script::new().tree(NOTES);
+    assert_eq!(tree.text_in("f0", "notes-count"), "2", "parse.rs has both notes");
+    assert!(!tree.with_key("notes-count").iter().any(|e| e["path"].as_str().is_some_and(|p| p.contains("/f1/"))), "fold.rs has none");
+    let label = |n: usize| tree.with_key(&format!("step-{n}"))[0]["label"].as_str().unwrap().to_owned();
+    assert_eq!(label(0), "Step 1: Keep the section git finds, parse.rs, read, 1 note", "the first step's lines hold the first note");
+    assert_eq!(label(1), "Step 2: Carry it in the header, parse.rs, read", "the second step's lines hold none");
+    assert_eq!(label(2), "Step 3: Read the surroundings, fold.rs, context only");
+    assert!(tree.says("parse.rs \u{b7} 1 note"), "and the row says so");
+}
+
+#[test]
+fn the_fuzzy_picker_orders_by_the_kit_s_scoring_marks_what_the_change_touches_and_opens_a_file_in_a_buffer() {
+    let options = |t: &Tree| -> Vec<String> {
+        let mut found: Vec<(f64, String)> = t.elements().iter().filter_map(|e| e["key"].as_str().and_then(|k| k.strip_prefix("change-files-picker-option-")).map(|k| (e["rect"][1].as_f64().unwrap(), k.to_owned()))).collect();
+        found.sort_by(|a, b| a.0.total_cmp(&b.0));
+        found.into_iter().map(|(_, k)| k).collect()
+    };
+    let mut s = Script::new();
+    s.key(" ").key("f");
+    let all = s.tree(REVIEW);
+    assert!(all.has("change-files-picker-content"));
+    // Every file at the head (the deleted one is not there); the change's own first, each marked with what it did.
+    assert_eq!(options(&all), ["src/review/parse.rs", "src/review/fold.rs", "Cargo.lock", "README.md", "src/main.rs", "src/model.rs", "src/review/mod.rs"].map(str::to_owned));
+    assert!(all.elements().iter().any(|e| e["text"].as_str() == Some("+4 \u{2212}3")), "parse.rs: +4 \u{2212}3");
+    // Typing orders by the kit's own scoring: a run that starts a word, in the shorter path, first.
+    s.type_text("rev");
+    assert_eq!(options(&s.tree(REVIEW)), ["src/review/mod.rs", "src/review/fold.rs", "src/review/parse.rs"].map(str::to_owned));
+    let mut m = Script::new();
+    m.key(" ").key("f").type_text("mod");
+    assert_eq!(options(&m.tree(REVIEW)), ["src/model.rs", "src/review/mod.rs"].map(str::to_owned));
+    // ctrl-p opens it too.
+    assert!(Script::new().ctrl("p").tree(REVIEW).has("change-files-picker-content"));
+    // Enter opens the first of what is listed as a whole-file buffer; q goes back to the same cursor and rows.
+    let mut b = Script::new();
+    b.type_text("jjjj");
+    let before = b.tree(REVIEW);
+    assert_eq!((before.cursor().as_str(), before.rows()), ("f0.h0.l1", (5, 41)));
+    let mut f = Script::new();
+    f.type_text("jjjj").key(" ").key("f").type_text("readme").key("Enter");
+    let open = f.tree(REVIEW);
+    assert!(!open.has("change-files-picker-content") && open.has("buffer-head"));
+    assert_eq!(open.text_in("buffer-head", "name"), "README.md");
+    assert_eq!(open.text("change-position"), "README.md \u{b7} line 1 of 5");
+    assert!(open.has("code1") && open.has("code5") && !open.has("code6"), "the file's lines are the rows");
+    f.key("j").key("j");
+    assert_eq!(f.tree(REVIEW).text("change-position"), "README.md \u{b7} line 3 of 5", "the same motions");
+    f.key("q");
+    let back = f.tree(REVIEW);
+    assert!(!back.has("buffer-head"));
+    assert_eq!((back.cursor().as_str(), back.rows()), ("f0.h0.l1", (5, 41)), "the diff, the cursor where it was");
+    // Escape closes the picker and nothing else.
+    let esc = Script::new().key(" ").key("f").key("Escape").tree(REVIEW);
+    assert!(!esc.has("change-files-picker-content") && !esc.has("buffer-head") && esc.has("change"));
+}
+
+#[test]
+fn the_file_buffer_has_the_diff_s_grid_marks_the_lines_this_change_added_jumps_to_them_searches_and_counts_for_nothing() {
+    let mut s = Script::new();
+    s.key(" ").key("f").type_text("parse").key("Enter");
+    let open = s.tree(REVIEW);
+    assert_eq!(open.text_in("buffer-head", "name"), "parse.rs");
+    // The same grid: the new line numbers in the diff's second number column, the text from the diff's column C.
+    let diff = Script::new().tree(REVIEW);
+    let (diff_text, diff_new) = (diff.rect_in("f0.h0.l0", "text"), diff.rect_in("f0.h0.l0", "nn"));
+    let (buf_text, buf_new) = (open.rect_in("code7", "text"), open.rect_in("code7", "nn"));
+    assert_eq!((buf_text[0], buf_new[0], buf_new[2]), (diff_text[0], diff_new[0], diff_new[2]), "text and numbers on the diff's columns");
+    // Lines this diff added are marked in the gutter: 10 and 13 have a coloured bar, 9 and 12 have none.
+    assert!(open.fill_in("code10", "bar") != open.fill_in("code9", "bar") && open.fill_in("code13", "bar") != open.fill_in("code12", "bar"));
+    assert_eq!(open.fill_in("code9", "bar"), open.fill_in("code12", "bar"));
+    // `/` searches the file with the diff's search: the first `section` is on line 10.
+    let mut f = Script::new();
+    f.key(" ").key("f").type_text("parse").key("Enter").key("/").type_text("section").key("Enter");
+    let found = f.tree(REVIEW);
+    assert!(found.text("change-position").starts_with("src/review/parse.rs \u{b7} line 10 of"), "{}", found.text("change-position"));
+    // Enter on a line this change added jumps to it in the diff.
+    let mut j = Script::new();
+    j.key(" ").key("f").type_text("parse").key("Enter").type_text(&"j".repeat(12)).key("Enter");
+    let jumped = j.tree(REVIEW);
+    assert!(!jumped.has("buffer-head"));
+    assert_eq!(jumped.cursor(), "f0.h0.l8", "line 13 of the new file is the diff's ninth line of the first hunk");
+    // Reading the file counts for nothing: it sits in view for longer than the dwell and the figure does not move ...
+    let mut w = Script::new();
+    w.key(" ").key("f").type_text("parse").key("Enter").wait(2.0);
+    assert_eq!(w.tree(REVIEW).figure(), "0 of 10 lines seen \u{b7} 0 of 3 hunks");
+    // ... where the diff, the same wait, does move it.
+    let mut d = Script::new();
+    d.key("j").wait(2.0);
+    assert_ne!(d.tree(REVIEW).figure(), "0 of 10 lines seen \u{b7} 0 of 3 hunks");
+}
+
+#[test]
+fn the_repository_search_groups_results_by_file_moves_with_ctrl_n_and_opens_a_result_at_its_line() {
+    let mut s = Script::new();
+    s.key(" ").key("g");
+    let empty = s.tree(REVIEW);
+    assert!(empty.focused().is_some_and(|p| p.contains("change-grep-input")), "the input has the keyboard");
+    s.type_text("Header").key("Enter");
+    let found = s.tree(REVIEW);
+    assert_eq!(found.text("grep-status-text"), "6 matches in 3 files");
+    assert_eq!(found.texts_in("/grep-list/", "line"), ["5", "6", "10", "3", "6", "13"], "line numbers, grouped by file in path order");
+    assert_eq!(found.texts_in("/grep-list/", "name"), ["model.rs", "mod.rs", "parse.rs"], "the file names are the group headers");
+    // ctrl-n twice from the first result: the third, src/review/mod.rs line 10; Enter opens it there.
+    s.ctrl("n").ctrl("n");
+    let moved = s.tree(REVIEW);
+    assert_ne!(moved.fill_in("grep-row-4", "grep-row-4"), moved.fill_in("grep-row-1", "grep-row-1"), "the highlight is on the third result (the fifth row: three files' headers are rows too), not the first");
+    s.key("Enter");
+    let opened = s.tree(REVIEW);
+    assert!(!opened.has("change-grep-dialog") && opened.has("buffer-head"));
+    assert_eq!(opened.text_in("buffer-head", "name"), "mod.rs");
+    assert!(opened.text("change-position").starts_with("src/review/mod.rs \u{b7} line 10 of"), "{}", opened.text("change-position"));
+    // The arrows move too.
+    let mut a = Script::new();
+    a.key(" ").key("g").type_text("Header").key("Enter").key("Down").key("Enter");
+    assert!(a.tree(REVIEW).text("change-position").starts_with("src/review/mod.rs \u{b7} line 6 of"));
+    // A regular expression is asked for with `re:` (a scene has none: it says so; with a repository git runs it).
+    let regex = Script::new().key(" ").key("g").type_text("re:Hea+der").key("Enter").tree(REVIEW);
+    assert!(regex.text("grep-status-text").contains("regular expressions"));
+    // Escape closes it.
+    let esc = Script::new().key(" ").key("g").key("Escape").tree(REVIEW);
+    assert!(!esc.has("change-grep-dialog") && esc.has("change"));
+}
+
+#[test]
+fn the_closing_summary_has_the_scene_s_figures_jumps_to_a_hunk_and_exports_the_golden_notes() {
+    let home = scratch();
+    let summary = Script::new().tree_run("change-summary", &Run { home: Some(&home), ..QUIET });
+    assert_eq!((summary.text_in("reviewed", "n"), summary.text_in("scrolled", "n"), summary.text_in("pending", "n")), ("1".to_owned(), "1".into(), "1".into()));
+    assert_eq!(
+        (summary.text_in("reviewed", "what"), summary.text_in("scrolled", "what"), summary.text_in("pending", "what")),
+        ("Hunk reviewed".to_owned(), "Hunk only scrolled past".into(), "Hunk pending".into()),
+        "one hunk in each tile: the words are singular"
+    );
+    assert_eq!(summary.text("summary-lines"), "5 of 10 changed lines seen \u{b7} 2 notes");
+    assert_eq!(
+        summary.texts_in("/summary-list/", "title"),
+        ["pub fn read_header(text: &str) -> Option<Header> {", "pub fn read_line(raw: &str) -> Option<Line> {", "pub fn label(file: &File, hidden: usize) -> String {"],
+        "reviewed, only scrolled past, pending"
+    );
+    assert_eq!(summary.text_in("export", "label"), "Export notes");
+    // `space e` gets there from the keys, and j j Enter jumps to the pending hunk.
+    let mut s = Script::new();
+    s.key(" ").key("e").key("j").key("j").key("Enter");
+    let went = s.tree("change-steps-seen");
+    assert!(!went.has("change-summary-dialog"));
+    assert_eq!(went.cursor(), "f1.h0");
+    // Export notes: notes.md in the session folder, equal to the golden, with its path in a toast.
+    let mut e = Script::new();
+    e.tap("export");
+    let exported = e.tree_run("change-summary", &Run { home: Some(&home), ..QUIET });
+    let written = std::fs::read_to_string(session_in(&home).join("notes.md")).unwrap();
+    assert_eq!(written, include_str!("golden/notes-export.md"));
+    assert!(exported.elements().iter().any(|e| e["text"].as_str().is_some_and(|t| t.contains("notes.md"))), "the toast shows the path");
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+#[test]
+fn the_footer_offers_the_summary_once_the_last_hunk_that_counts_is_read_and_its_button_opens_it() {
+    let mut s = Script::new();
+    s.key("j").key("j").key("m").quickly("]", "c").key("m").wait(0.7);
+    let two = s.tree_run(REVIEW, &QUIET);
+    assert!(!two.has("change-offer"), "two of three hunks: not yet");
+    s.quickly("]", "c").key("m").wait(0.7);
+    let all = s.tree_run(REVIEW, &QUIET);
+    assert_eq!(all.text("change-offer-text"), "Every hunk is read.");
+    assert_eq!(all.text_in("change-offer", "label"), "Closing summary");
+    s.tap("change-offer");
+    let opened = s.tree_run(REVIEW, &QUIET);
+    assert!(opened.has("change-summary-dialog") && !opened.has("change-offer"), "the offer goes once it is taken");
+    // Not for a change that was read before it was opened.
+    let seen = Script::new().wait(1.0).tree("change-steps-seen");
+    assert!(!seen.has("change-offer"));
+}
+
+#[test]
+fn each_change_style_draws_its_rows_on_the_same_grid_with_a_wash_a_bar_or_a_sign() {
+    let fill = Script::new().tree("change-fill");
+    let bars = Script::new().tree("change-bars");
+    let classic = Script::new().tree("change-classic");
+    let background = |t: &Tree| t.fill_in("f0.h0.l9", "f0.h0.l9");
+    // fill: the added line is washed across the row; bars and classic: the row is the view's background.
+    assert_ne!(fill.fill_in("f0.h0.l4", "f0.h0.l4"), background(&fill), "fill: a background across the row");
+    assert_eq!(bars.fill_in("f0.h0.l4", "f0.h0.l4"), background(&bars), "bars: no background");
+    assert_eq!(classic.fill_in("f0.h0.l4", "f0.h0.l4"), background(&classic), "classic: no background");
+    // fill and bars: the thin bar, coloured; classic: a sign in the same place, no bar fill.
+    for t in [&fill, &bars] {
+        assert_ne!(t.fill_in("f0.h0.l4", "bar"), "#00000000", "a coloured bar");
+        assert_eq!(t.rect_in("f0.h0.l4", "bar")[2], 3.0);
+        assert!(t.texts("sign").is_empty());
+    }
+    assert_eq!(classic.fill_in("f0.h0.l4", "bar"), "#00000000", "no bar in classic");
+    let signs = classic.texts("sign");
+    assert!(signs.contains(&"+".to_owned()) && signs.contains(&"-".to_owned()) && signs.iter().all(|s| s == "+" || s == "-"), "a + and a - sign: {signs:?}");
+    assert_eq!(classic.rect_in("f0.h0.l4", "bar")[2], 12.0, "the sign column is where the bar was, wider");
+    // The same grid whichever the style: a hunk's title and a line's code start in column C, the numbers end 12 points before it.
+    for (name, t) in [("fill", &fill), ("bars", &bars), ("classic", &classic)] {
+        let (title, code) = (t.rect_in("f0.h0", "title"), t.rect_in("f0.h0.l4", "text"));
+        assert_eq!(title[0], code[0], "{name}: column C");
+        let new = t.rect_in("f0.h0.l4", "nn");
+        assert_eq!(new[0] + new[2] + 12.0, code[0], "{name}: the numbers end 12 points before the text");
+        assert_eq!(t.rect_in("f0.h0.l4", "bar")[0], t.rect_in("f0.h0.l3", "bar")[0], "{name}: the first column is where it is on every row");
+    }
+    let moved = classic.rect_in("f0.h0.l4", "text")[0] - fill.rect_in("f0.h0.l4", "text")[0];
+    assert_eq!(moved, 9.0, "classic's sign column is 9 points wider, and everything after it moves by that on every row");
+}
+
+// ---- the walkthrough player ---------------------------------------------------------------------------------------------
+
+const WALK: &str = "change-walk";
+
+impl Tree {
+    /// The accessible label of the one element with `key`.
+    fn label(&self, key: &str) -> String {
+        let found = self.with_key(key);
+        assert_eq!(found.len(), 1, "{key}: {} elements", found.len());
+        found[0]["label"].as_str().unwrap_or_default().to_owned()
+    }
+
+    /// The lit word of the narration and how many words it has (`-1` before the first): what `walk-word-mark` says.
+    fn word(&self) -> (i64, usize) {
+        let said = self.label("walk-word-mark");
+        let (at, of) = said.split_once('/').unwrap_or_else(|| panic!("a word mark: {said}"));
+        (at.parse().unwrap(), of.parse().unwrap())
+    }
+
+    /// How far edge `n` of the walkthrough is drawn (0 to 1) and whether it is this step's, from its label.
+    fn edge(&self, n: usize) -> Option<(f64, bool)> {
+        let key = format!("edge-{n}");
+        if !self.has(&key) {
+            return None;
+        }
+        let said = self.label(&key);
+        let drawn = said.rsplit_once("drawn ").map(|(_, d)| d.parse().unwrap()).unwrap_or_else(|| panic!("an edge: {said}"));
+        Some((drawn, said.contains("this step")))
+    }
+
+    /// `lit`, `dim` or `None` (absent) for the node `id`.
+    fn node(&self, id: &str) -> Option<String> {
+        let key = format!("node-{id}");
+        self.has(&key).then(|| self.label(&key).rsplit(", ").next().unwrap().to_owned())
+    }
+
+    /// Whether the step in the rail at `n` shows its check.
+    fn checked(&self, n: usize) -> bool {
+        let row = format!("/step-{n}/");
+        self.with_key("done").iter().any(|e| e["path"].as_str().is_some_and(|p| p.contains(&row)))
+    }
+}
+
+/// How the player reads a narration, written out again from the rules (a word of five letters lasts a beat of `60 / wpm`
+/// seconds, shorter and longer words scale with their letters inside a floor and a ceiling, a sentence's end waits 0.8 of a beat
+/// and a clause's 0.4): the start of each word and the total, in seconds.
+fn spoken(text: &str, wpm: f64) -> (Vec<f64>, f64) {
+    let beat = 60.0 / wpm;
+    let (mut starts, mut t) = (Vec::new(), 0.0);
+    for word in text.split_whitespace() {
+        starts.push(t);
+        let letters = word.chars().filter(|c| c.is_alphanumeric()).count().clamp(1, 12);
+        t += beat * (0.5 + 0.1 * letters as f64);
+        let core = word.trim_end_matches(['"', '\'', '\u{2019}', '\u{201d}', ')', ']']);
+        t += beat * match core.chars().last() {
+            Some('.' | '!' | '?') => 0.8,
+            Some(',' | ';' | ':') => 0.4,
+            _ => 0.0,
+        };
+    }
+    (starts, t)
+}
+
+/// The word spoken `at` seconds in: -1 before the first, the word count once it is over.
+fn word_at(starts: &[f64], total: f64, at: f64) -> i64 {
+    if at >= total { starts.len() as i64 } else { starts.iter().filter(|s| **s <= at).count() as i64 - 1 }
+}
+
+const SLOW: Run = Run { size: None, home: None, at: None, dwell_ms: None, wpm: Some("60"), step_ms: None, env: &[] };
+
+/// The first step's narration, read off the scene.
+fn first_narration() -> String {
+    Script::new().tree(WALK).text("narration")
+}
+
+#[test]
+fn the_player_opens_on_the_first_step_paused_with_the_rail_the_strip_the_narration_the_diagram_and_the_code() {
+    let tree = Script::new().tree(WALK);
+    assert_eq!(tree.text("step-count"), "Step 1 of 3");
+    assert_eq!(tree.text("step-title"), "Keep the section git finds");
+    assert_eq!(tree.text("walk-position"), "Step 1 of 3 \u{b7} 1x \u{b7} paused");
+    assert_eq!(tree.word(), (-1, 35), "at rest at the start nothing has been said");
+    assert!(tree.text("narration").starts_with("The parser used to drop"));
+    // The rail is Review's (the same rows, one per step), with the player's step selected.
+    for n in 0..3 {
+        assert!(tree.has(&format!("step-{n}")), "step {n} in the rail");
+    }
+    assert!(tree.with_key("step-0")[0]["itemSelected"] == true && tree.with_key("step-1")[0]["itemSelected"] != true);
+    // At rest the step's edges are whole, the nodes it introduced are there, and the ones it has not are absent.
+    assert_eq!(tree.edge(0), Some((1.0, true)));
+    assert_eq!(tree.edge(1), Some((1.0, true)));
+    assert_eq!([tree.edge(2), tree.edge(3), tree.edge(4)], [None, None, None], "edges of later steps are not drawn");
+    assert_eq!([tree.node("patch"), tree.node("read_header")], [Some("lit".to_owned()), Some("lit".to_owned())]);
+    assert_eq!(tree.node("parse"), Some("dim".to_owned()), "introduced by an edge, not in focus");
+    assert_eq!([tree.node("header"), tree.node("label"), tree.node("viewer")], [None, None, None]);
+    // The code of the step, on the lines it names, with Review's numbers.
+    assert_eq!(tree.texts("signature"), [PARSE_FIRST]);
+    assert!(tree.has("l3") && tree.has("l4") && !tree.has("l2") && !tree.has("l5"), "lines 3 and 4 of the hunk");
+    // Every icon button has a tooltip with its key.
+    for (key, words) in [("walk-prev", "Previous step"), ("walk-play", "Play"), ("walk-next", "Next step")] {
+        let help = tree.with_key(key)[0]["help"].as_str().unwrap_or_default().to_owned();
+        assert!(help.contains(words), "{key}: {help:?}");
+    }
+    assert_eq!(tree.with_key("walk-play")[0]["help"], "Play Space", "the key is in the tooltip with its label");
+    assert!(tree.has("walk-open") && tree.has("walk-speed"));
+    assert_eq!(tree.text("change-hint").split(" \u{b7} ").count(), 7, "the footer names the keys");
+}
+
+#[test]
+fn the_lit_word_is_the_one_the_schedule_says_at_two_times_and_does_not_move_after_a_pause() {
+    let text = first_narration();
+    let (starts, total) = spoken(&text, 60.0);
+    assert_eq!(starts.len(), 35);
+    let mid = |i: usize| (starts[i] + starts.get(i + 1).copied().unwrap_or(total)) / 2.0 - 0.3;
+    // Play at t = 0.7: the position is the time since, at 60 words a minute (a beat a second).
+    let mut play = Script::new();
+    let t0 = play.t;
+    play.key(" ");
+    let mut seen_words = Vec::new();
+    for word in [3, 12] {
+        let at = mid(word);
+        let tree = play.tree_run(WALK, &Run { at: Some(t0 + at), ..SLOW });
+        let (lit, of) = tree.word();
+        assert_eq!(of, 35);
+        assert_eq!(lit, word_at(&starts, total, at), "{at:.2} s in: the schedule's word");
+        assert_eq!(tree.text("walk-position"), "Step 1 of 3 \u{b7} 1x \u{b7} playing");
+        seen_words.push(lit);
+    }
+    assert!(seen_words[1] > seen_words[0], "the lit word moved on: {seen_words:?}");
+    // Paused at 12 s in: whatever time it is later, it is the same word.
+    let pause = mid(12);
+    let mut paused = Script::new();
+    paused.key(" ");
+    paused.t = t0 + pause;
+    paused.key(" ");
+    let held = word_at(&starts, total, pause);
+    for later in [pause + 0.5, pause + 6.0] {
+        let tree = paused.tree_run(WALK, &Run { at: Some(t0 + later), ..SLOW });
+        assert_eq!(tree.word().0, held, "paused at {pause:.2} s, looked at {later:.2} s");
+        assert_eq!(tree.text("walk-position"), "Step 1 of 3 \u{b7} 1x \u{b7} paused");
+    }
+}
+
+#[test]
+fn an_edge_draws_in_along_the_narration_and_a_node_is_absent_dim_or_lit_by_the_step() {
+    let text = first_narration();
+    let (_, total) = spoken(&text, 60.0);
+    let mut play = Script::new();
+    let t0 = play.t;
+    play.key(" ");
+    // The first edge draws between 15% of the narration and 0.9 s after: half drawn is 0.875 of the line with the ease.
+    let start = 0.15 * total;
+    let before = play.tree_run(WALK, &Run { at: Some(t0 + start - 0.5), ..SLOW });
+    assert_eq!(before.edge(0), Some((0.0, true)), "not started");
+    assert_eq!(before.edge(1), Some((0.0, true)));
+    let half = play.tree_run(WALK, &Run { at: Some(t0 + start + 0.45), ..SLOW });
+    let (drawn, active) = half.edge(0).unwrap();
+    assert!(active && (drawn - 0.875).abs() < 0.07, "edge 0 half way along its window: {drawn}");
+    assert_eq!(half.edge(1), Some((0.0, true)), "the second edge waits for the first");
+    // Its label comes in over the second half.
+    assert!(half.has("edge-label-0"));
+    let after = play.tree_run(WALK, &Run { at: Some(t0 + total * 0.9), ..SLOW });
+    assert_eq!([after.edge(0), after.edge(1)], [Some((1.0, true)), Some((1.0, true))], "both drawn by 85% of the narration");
+    // The nodes: this step's focus lit, the rest of what it introduced dim, later ones absent.
+    assert_eq!([half.node("patch"), half.node("read_header"), half.node("parse")], [Some("lit".into()), Some("lit".into()), Some("dim".into())]);
+    assert!(half.node("header").is_none() && half.node("viewer").is_none());
+    // Step 2 by hand: the node it focuses comes in, the first step's go dim, and the first step's edges are hairlines.
+    let mut next = Script::new();
+    next.key("l");
+    let second = next.tree(WALK);
+    assert_eq!(second.node("header"), Some("lit".into()));
+    assert_eq!([second.node("patch"), second.node("read_header"), second.node("parse")], [Some("dim".into()), Some("dim".into()), Some("dim".into())]);
+    assert!(second.node("label").is_none());
+    assert_eq!(second.edge(0), Some((1.0, false)), "an earlier step's edge stays, whole, not this step's");
+    assert_eq!(second.edge(2), Some((1.0, true)), "read_header to header: this step's");
+    // Step 3: earlier nodes dim, its own lit.
+    let mut third = Script::new();
+    third.key("l").key("l");
+    let last = third.tree(WALK);
+    assert_eq!([last.node("label"), last.node("viewer"), last.node("header"), last.node("patch")], [Some("lit".into()), Some("lit".into()), Some("dim".into()), Some("dim".into())]);
+}
+
+#[test]
+fn a_step_arrived_at_by_hand_is_seen_after_the_dwell_and_checked_in_the_rail_and_playing_into_the_next_one_changes_nothing() {
+    let dwell = Run { step_ms: Some("400"), dwell_ms: Some("600000"), ..Default::default() };
+    let mut by_hand = Script::new();
+    by_hand.key("l");
+    let t = by_hand.t;
+    let early = by_hand.tree_run(WALK, &Run { at: Some(t - 0.3 + 0.2), ..dwell });
+    assert_eq!(early.text("change-coverage"), "0 of 10 lines seen \u{b7} 0 of 3 hunks");
+    assert!(!early.checked(1));
+    let late = by_hand.tree_run(WALK, &Run { at: Some(t + 0.6), ..dwell });
+    assert_eq!(late.text("change-coverage"), "2 of 10 lines seen \u{b7} 0 of 3 hunks", "the two changed lines of the step's excerpt");
+    assert!(late.checked(1) && !late.checked(0) && !late.checked(2), "the rail's check, live, on that step only");
+    // The same lines in Review: seen marks on the two lines.
+    by_hand.wait(0.8).key("2");
+    let review = by_hand.tree_run(WALK, &Run { at: Some(by_hand.t + 0.4), ..dwell });
+    assert_eq!(review.with_key("seen").len(), 2);
+    // Play on the first step; it is over (at 12000 words a minute) in about 0.8 s and the second step arrives by itself. Paused there
+    // for four seconds, longer than the dwell: nothing counts, not the first step (left before the dwell) and not the second.
+    let by_clock = Run { wpm: Some("12000"), step_ms: Some("1300"), ..Default::default() };
+    let mut auto = Script::new();
+    let t0 = auto.t;
+    auto.key(" ");
+    auto.t = t0 + 1.1;
+    auto.key(" ");
+    let tree = auto.tree_run(WALK, &Run { at: Some(t0 + 5.0), ..by_clock });
+    assert_eq!(tree.text("walk-position"), "Step 2 of 3 \u{b7} 1x \u{b7} paused", "it moved on by itself");
+    assert_eq!(tree.text("change-coverage"), "0 of 10 lines seen \u{b7} 0 of 3 hunks");
+    assert!(!tree.checked(0) && !tree.checked(1));
+}
+
+#[test]
+fn the_player_plays_on_by_itself_and_stops_at_the_end_of_the_last_step() {
+    let mut play = Script::new();
+    let t0 = play.t;
+    play.key(" ");
+    let end = play.tree_run(WALK, &Run { at: Some(t0 + 8.0), wpm: Some("12000"), ..Default::default() });
+    assert_eq!(end.text("walk-position"), "Step 3 of 3 \u{b7} 1x \u{b7} paused", "stopped at the end of the last step");
+    assert_eq!(end.word(), (end.word().1 as i64, end.word().1), "every word of it spoken");
+    assert_eq!(end.text("change-coverage"), "0 of 10 lines seen \u{b7} 0 of 3 hunks");
+}
+
+#[test]
+fn enter_opens_the_step_in_review_on_its_first_line_and_w_comes_back_to_the_same_step() {
+    let mut s = Script::new();
+    s.key("l").key("Enter");
+    let review = s.tree(WALK);
+    assert_eq!(review.cursor(), "f0.h0.l7", "the first line of step 2's excerpt");
+    assert_eq!(review.text("step-count"), "Step 2 of 3", "Review's strip is the player's step");
+    assert!(review.has("rows") && !review.has("walk-stage"));
+    s.key("w");
+    let back = s.tree(WALK);
+    assert_eq!(back.text("walk-position"), "Step 2 of 3 \u{b7} 1x \u{b7} paused");
+    assert!(back.has("walk-stage") && !back.has("rows"));
+    // o does the same as Enter, from the other step.
+    let mut o = Script::new();
+    o.key("o");
+    assert_eq!(o.tree(WALK).cursor(), "f0.h0.l3");
+    // The cursor moved to the third step's hunk in Review: w goes to that step.
+    o.quickly("]", "c").quickly("]", "c");
+    o.key("w");
+    let third = o.tree(WALK);
+    assert!(third.text("walk-position").starts_with("Step 3 of 3"), "{}", third.text("walk-position"));
+}
+
+#[test]
+fn the_summary_scene_shows_the_summary_and_why_and_a_change_with_no_walkthrough_says_what_one_is() {
+    let tree = Script::new().tree("change-walk-summary");
+    assert!(tree.text("summary").starts_with("The change makes a hunk's header keep the signature"));
+    let reasons = tree.texts("reasons-title");
+    assert_eq!(reasons, ["Why there are no steps"]);
+    assert!(tree.text("reason-0").starts_with("step s2:") && tree.text("reason-1").starts_with("step s3:"));
+    assert!(!tree.has("walk-stage") && !tree.has("step-0"), "no player, no steps");
+    // No walkthrough: Review's scene, in the Walkthrough mode.
+    let mut none = Script::new();
+    none.key("1");
+    let tree = none.tree(REVIEW);
+    assert_eq!(tree.text_in("change-walkthrough", "title"), "No walkthrough yet");
+    assert!(tree.text("what").starts_with("A walkthrough is a guided tour"));
+    assert!(!tree.has("walk-open") && !tree.has("generate-hint"), "the hint of the command line is gone: there is a button now");
+    assert_eq!(tree.with_key("change-generate").len(), 1, "one Generate walkthrough button");
+    assert!(tree.with_key("change-generate")[0]["label"].as_str().is_some_and(|l| l.contains("Generate walkthrough")));
+    assert!(tree.with_key("walk-play").is_empty(), "no button that does nothing");
+}
+
+#[test]
+fn the_players_code_is_on_reviews_column_grid() {
+    let mut walk = Script::new();
+    walk.key("l");
+    let player = walk.tree(WALK);
+    let mut review = Script::new();
+    review.key("l").key("o");
+    let diff = review.tree(WALK);
+    for key in ["l7", "l8"] {
+        let (p, r) = (player.rect_in(key, "text"), diff.rect_in(&format!("f0.h0.{key}"), "text"));
+        let (pg, rg) = (player.rect_in(key, "gutter"), diff.rect_in(&format!("f0.h0.{key}"), "gutter"));
+        assert_eq!(p[0] - pg[0], r[0] - rg[0], "{key}: the code starts the same distance from the gutter's edge");
+        assert_eq!(pg[2], rg[2], "{key}: the same gutter");
+    }
+    // The signature row and the file row use the same columns: the path starts where Review's file row's path does.
+    let head = player.rect("walk-code-head");
+    assert_eq!(player.rect_in("walk-code-head", "kind")[2], diff.rect_in("f0", "kind")[2], "the file icon's column is Review's column B");
+    assert!(head[2] > 300.0);
+}
+
+// ---- generating a walkthrough from the window ----------------------------------------------------------------------------------
+//
+// Scene `change-git` is the Change view of a real worktree (made here, in a temp folder) read by the real loader; the generator takes
+// its `claude` from `RUNDR_TEST_CLAUDE_DIR`: a fake in a temp folder (`common::fake_claude`). Scenes `change-generating`,
+// `change-replace-confirm` and `change-stale` are literal data.
+
+use common::fake_claude::{Fake, Mode, good_answer};
+use common::repo::worktree;
+
+/// A real worktree, a fake `claude` and a `$RUNDR_HOME` for scene `change-git`, removed when it goes.
+struct Git {
+    root: PathBuf,
+    wt: PathBuf,
+    home: PathBuf,
+    fake: Fake,
+}
+
+impl Drop for Git {
+    fn drop(&mut self) {
+        self.reap();
+        let _ = std::fs::remove_dir_all(&self.root);
+    }
+}
+
+impl Git {
+    /// `claude` false: the generator's PATH has no `claude` in it.
+    fn new(name: &str, claude: bool) -> Git {
+        let (root, wt) = worktree(name);
+        let home = root.join("home");
+        std::fs::create_dir_all(&home).unwrap();
+        let fake = Fake::new(&root, claude);
+        Git { root, wt, home, fake }
+    }
+
+    /// Kills every process group the fake was started in (a headless run ends without the app's quit hook, which is what stops a model
+    /// that is still going; the test that wants to see a model stopped by the app presses Cancel instead).
+    fn reap(&self) {
+        for pid in self.fake.pids() {
+            // SAFETY: kill(2) on a process group of the fake's own; a group that is gone gives ESRCH, which is what is wanted.
+            unsafe {
+                libc::kill(-pid, libc::SIGKILL);
+            }
+        }
+    }
+
+    fn change(&self) -> rundr_explain::model::ResolvedChange {
+        rundr_explain::change::for_space(&self.wt).unwrap()
+    }
+
+    /// Where the walkthrough of the worktree's change is kept under this home.
+    fn file(&self) -> PathBuf {
+        rundr_explain::paths::session_dir_in(&self.home.join("explain"), &self.change()).unwrap().join("walkthrough.json")
+    }
+
+    /// An answer that passes the checks, titled `title`, for the worktree's diff.
+    fn answer(&self, title: &str) {
+        let change = self.change();
+        let (_, index) = rundr_explain::diff::load(&self.wt, &change.base, &change.head).unwrap();
+        self.fake.set(Mode::Answer(good_answer(&index, title).to_string()));
+    }
+
+    fn tree(&self, s: &Script, at: Option<f64>) -> Tree {
+        let (repo, dir) = (self.wt.to_str().unwrap().to_owned(), self.fake.dir.to_str().unwrap().to_owned());
+        s.tree_run("change-git", &Run { home: Some(&self.home), at, env: &[("RUNDR_CHANGE_REPO", &repo), ("RUNDR_TEST_CLAUDE_DIR", &dir)], ..Run::default() })
+    }
+}
+
+#[test]
+fn the_generate_button_makes_a_walkthrough_from_the_window_and_the_player_opens_on_its_first_step() {
+    let g = Git::new("gen-button", true);
+    g.answer("Made from the button");
+    let mut s = Script::new();
+    s.tap("change-generate").wait(3.0);
+    let tree = g.tree(&s, None);
+    assert_eq!(g.fake.calls(), 1, "the model was asked once");
+    assert!(g.file().is_file(), "walkthrough.json was written");
+    assert_eq!(tree.text("step-count"), "Step 1 of 3", "the player opens on step 1");
+    assert!(!tree.has("generate-phase-0") && !tree.has("change-generate-cancel"), "the run is over");
+    // The header has the icon button now, and it asks before it replaces.
+    assert!(tree.has("change-generate") && tree.with_key("change-generate")[0]["label"] == "Regenerate walkthrough");
+}
+
+/// Every element of a tree whose text is exactly `text`.
+fn with_text<'a>(tree: &'a Tree, text: &str) -> Vec<&'a Value> {
+    tree.elements().iter().filter(|e| e["text"] == text).collect()
+}
+
+/// Whether any element of the tree (a toast's title or body, say) says something that contains `words`.
+fn says(tree: &Tree, words: &str) -> bool {
+    tree.elements().iter().any(|e| e["text"].as_str().is_some_and(|t| t.contains(words)))
+}
+
+#[test]
+fn the_generate_button_with_a_walkthrough_opens_the_dialog_on_cancel_and_enter_does_not_replace_and_escape_closes() {
+    let mut open = Script::new();
+    open.tap("change-generate");
+    let tree = open.tree(WALK);
+    assert_eq!(with_text(&tree, "Replace walkthrough?").len(), 1, "the dialog is titled as the plan says");
+    assert!(says(&tree, "replaced only if the new one passes its checks"));
+    assert_eq!(with_text(&tree, "Replace walkthrough").len(), 1, "one button named for the action");
+    assert!(tree.has("confirm-ok") && tree.has("confirm-cancel"));
+    assert!(tree.focused().is_some_and(|p| p.contains("confirm-cancel")), "focus starts on Cancel: {:?}", tree.focused());
+    // Enter does not press the focused button (rune gives that to Space, and Return to a default button, which this dialog has none of):
+    // the dialog stays and nothing runs. It is never the Danger button that Enter reaches.
+    let entered = open.key("Enter").tree(WALK);
+    assert!(entered.has("confirm-ok") && !entered.has("change-generating") && !says(&entered, "Could not generate"), "Enter does not replace");
+    assert!(entered.focused().is_some_and(|p| p.contains("confirm-cancel")), "and the focus is still on Cancel");
+    // Space presses the focused Cancel.
+    let spaced = open.key(" ").tree(WALK);
+    assert!(!spaced.has("confirm-ok") && !spaced.has("change-generating"));
+    assert!(spaced.has("walk-stage"), "the player is still there");
+    // Escape closes it too.
+    let mut esc = Script::new();
+    esc.tap("change-generate");
+    let closed = esc.key("Escape").tree(WALK);
+    assert!(!closed.has("confirm-ok") && !closed.has("change-generating"));
+    // The dialog's own Cancel.
+    let mut cancel = Script::new();
+    cancel.tap("change-generate");
+    assert!(!cancel.tap("confirm-cancel").tree(WALK).has("confirm-ok"));
+}
+
+#[test]
+fn enter_keeps_the_file_the_danger_button_replaces_it_and_the_model_is_asked_only_then() {
+    let g = Git::new("gen-danger", true);
+    g.answer("First");
+    let mut first = Script::new();
+    first.tap("change-generate").wait(3.0);
+    g.tree(&first, None);
+    let written = g.file();
+    assert_eq!(g.fake.calls(), 1);
+    let before = common::repo::sha256(&written).expect("the first run wrote the file");
+    // The button asks. Enter replaces nothing (rune gives a focused button to Space, and Return to a default button, of which the dialog has none), and
+    // the model is not asked; Space on the focused Cancel closes the dialog, and the model is still not asked.
+    g.answer("Second");
+    let mut enter = Script::new();
+    enter.tap("change-generate").key("Enter").wait(2.0);
+    let tree = g.tree(&enter, None);
+    assert!(tree.has("confirm-ok") && !tree.has("change-generating") && !says(&tree, "Could not generate"), "the dialog is still asking");
+    assert_eq!((g.fake.calls(), common::repo::sha256(&written)), (1, Some(before.clone())), "Enter replaced nothing and the fake was not invoked");
+    let mut space = Script::new();
+    space.tap("change-generate").key(" ").wait(2.0);
+    let tree = g.tree(&space, None);
+    assert!(!tree.has("confirm-ok") && !tree.has("change-generating"), "Space pressed Cancel");
+    assert_eq!((g.fake.calls(), common::repo::sha256(&written)), (1, Some(before.clone())), "and the file is as it was");
+    // The Danger button replaces it: the model is asked, and the file is the new one.
+    let mut replace = Script::new();
+    replace.tap("change-generate").tap("confirm-ok").wait(3.0);
+    let tree = g.tree(&replace, None);
+    assert_eq!(g.fake.calls(), 2);
+    let after = common::repo::sha256(&written);
+    assert!(after.is_some() && after != Some(before), "the file is the new walkthrough");
+    assert!(std::fs::read_to_string(&written).unwrap().contains("\"Second\""));
+    assert_eq!(tree.text("step-count"), "Step 1 of 3");
+}
+
+#[test]
+fn a_model_that_cannot_be_reached_is_a_toast_naming_the_cause_and_the_file_stays_byte_for_byte() {
+    let g = Git::new("gen-fail", true);
+    g.answer("Keep me");
+    let mut first = Script::new();
+    first.tap("change-generate").wait(3.0);
+    g.tree(&first, None);
+    let written = g.file();
+    let before = common::repo::sha256(&written).expect("the first run wrote the file");
+    let ask = || {
+        let mut s = Script::new();
+        s.tap("change-generate").tap("confirm-ok").wait(3.0);
+        s
+    };
+    // No claude on the PATH.
+    let empty = g.root.join("no-claude");
+    std::fs::create_dir_all(&empty).unwrap();
+    let (repo, dir) = (g.wt.to_str().unwrap().to_owned(), empty.to_str().unwrap().to_owned());
+    let tree = ask().tree_run("change-git", &Run { home: Some(&g.home), env: &[("RUNDR_CHANGE_REPO", &repo), ("RUNDR_TEST_CLAUDE_DIR", &dir)], ..Run::default() });
+    assert!(says(&tree, "claude is not on PATH"), "the toast names the cause");
+    assert!(says(&tree, "claude login"), "and what to do");
+    assert_eq!(common::repo::sha256(&written), Some(before.clone()));
+    assert_eq!(tree.text("step-count"), "Step 1 of 3", "the existing walkthrough is still shown");
+    // The model fails: exit 1.
+    g.fake.set(Mode::Exit1);
+    let tree = g.tree(&ask(), None);
+    assert_eq!(g.fake.calls(), 2, "the first run's call and this one");
+    assert!(says(&tree, "claude stopped with an error") && says(&tree, "overloaded"));
+    assert_eq!(common::repo::sha256(&written), Some(before.clone()));
+    assert_eq!(tree.text("step-count"), "Step 1 of 3");
+    // The answer fails the checks twice: the file is kept, and the view says why.
+    g.fake.set(Mode::Answer(json!({ "title": "Nothing usable" }).to_string()));
+    let tree = g.tree(&ask(), None);
+    assert_eq!(g.fake.calls(), 4, "two more answers: the retry");
+    assert!(says(&tree, "failed its checks"), "the state says so");
+    assert!(tree.has("generate-notice"), "with the reasons, muted");
+    assert_eq!(common::repo::sha256(&written), Some(before));
+}
+
+#[test]
+fn cancelling_while_the_model_hangs_kills_it_and_nothing_is_written() {
+    let g = Git::new("gen-hang", true);
+    g.fake.set(Mode::Hang);
+    let mut s = Script::new();
+    s.tap("change-generate").wait(1.2);
+    let running = g.tree(&s, None);
+    // The run is shown while it hangs: the phases and Cancel.
+    assert!(running.has("generate-phase-0") && running.has("change-generate-cancel"), "progress and a Cancel button");
+    g.reap();
+    s.tap("change-generate-cancel").wait(1.5);
+    let tree = g.tree(&s, None);
+    assert!(says(&tree, "Generation cancelled"));
+    assert!(!tree.has("generate-phase-0"), "the run is over");
+    assert!(!g.file().exists(), "nothing was written");
+    let pids = g.fake.pids();
+    assert!(!pids.is_empty());
+    assert!(pids.iter().all(|p| !common::fake_claude::is_alive(*p)), "the fake's process is gone: {pids:?}");
+}
+
+#[test]
+fn the_generating_scene_shows_the_phases_and_cancel_ends_it() {
+    let tree = Script::new().tree("change-generating");
+    let labels: Vec<String> = (0..4).filter_map(|i| tree.with_key(&format!("generate-phase-{i}")).first().and_then(|e| e["label"].as_str().map(str::to_owned))).collect();
+    assert_eq!(labels, ["Resolve the change, done", "Read the diff, done", "Ask claude, now", "Write the walkthrough, next"]);
+    assert!(tree.has("change-generate-cancel") && !tree.has("change-generate"), "Cancel, and no Generate while it runs");
+    let mut s = Script::new();
+    let after = s.tap("change-generate-cancel").wait(0.5).tree("change-generating");
+    assert!(says(&after, "Generation cancelled"), "a toast");
+    assert!(after.has("change-generate") && !after.has("generate-phase-0"), "back to the button");
+}
+
+#[test]
+fn the_stale_scene_says_newer_commits_are_available_and_offers_refresh() {
+    let tree = Script::new().tree("change-stale");
+    assert_eq!(tree.text("change-newer-text"), "Newer commits available");
+    assert_eq!(tree.text("change-newer-count"), "4 commits now");
+    assert!(tree.has("change-refresh"));
+    // Nothing refreshes by itself: the view is still on the range it pinned (its header says 3 commits).
+    assert_eq!(tree.text("change-commits"), "3 commits");
+}
+
+#[test]
+fn the_chip_scene_has_the_quiet_review_and_the_figure_and_pressing_a_chip_opens_that_space_s_view() {
+    let tree = Script::new().tree("change-chips");
+    // The chip's own words: the text inside its element.
+    let words = |id: &str| -> Vec<String> { tree.elements().iter().filter(|e| e["path"].as_str().is_some_and(|p| p.contains(&format!("/change-chip-{id}/")))).filter_map(|e| e["text"].as_str().map(str::to_owned)).collect() };
+    assert_eq!(words("sp1"), ["Review"]);
+    assert_eq!(words("sp2"), ["12/40"]);
+    assert_eq!(tree.with_key("change-chip-sp1")[0]["label"], "Open change");
+    assert!(!tree.has("t-change"), "no view is open");
+    // sp1 is selected; pressing the chip of sp2 opens sp2's view and selects sp2.
+    let mut s = Script::new();
+    let pressed = s.tap("change-chip-sp2").tree("change-chips");
+    assert!(pressed.has("t-change"), "its Change tab is there");
+    assert!(pressed.with_key("space-sp2")[0]["itemSelected"] == true, "sp2 is the selected space");
+    assert!(pressed.with_key("space-sp1")[0]["itemSelected"] != true);
+}
+
+#[test]
+fn a_run_while_review_is_in_front_shows_in_a_strip_with_cancel_and_the_header_keeps_its_room() {
+    let mut s = Script::new();
+    let tree = s.key("2").tree("change-generating");
+    assert!(tree.has("change-generating") && tree.has("change-generate-cancel"), "the strip, with Cancel");
+    assert!(!tree.has("generate-phase-0"), "the phase list is the card's, and the card is not here");
+    assert_eq!(tree.text("phase"), "Ask claude");
+    // The strip is under the header, not in it, and the label is cut rather than drawn over the figures.
+    let (header, strip) = (tree.rect("change-header"), tree.rect("change-generating"));
+    assert!(strip[1] >= header[1] + header[3], "under the header");
+    let (label, commits) = (tree.rect("change-label"), tree.rect("change-commits"));
+    assert!(label[0] + label[2] <= commits[0] + 0.5, "the label ends before the commit count starts");
+    // Cancel ends it: a toast, and the strip is gone.
+    let after = s.tap("change-generate-cancel").wait(0.5).tree("change-generating");
+    assert!(says(&after, "Generation cancelled") && !after.has("change-generating"));
+}
+
+// ---- the diagram's pan -----------------------------------------------------------------------------------------------------
+
+/// A model's own walkthrough of nudge (11 nodes, 14 edges), played over the fixture change: its diagram is larger than the stage at 1280 x 800.
+const BIG: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../.desk/proof/m1/sessions/nudge-52acd495/62d9bc0e27c3..df23e6a449af/walkthrough.json");
+const WALK_FILE: &str = "change-walk-file";
+
+fn big(size: &'static str) -> Run<'static> {
+    Run { size: Some(size), env: &[("RUNDR_WALK_FILE", BIG)], ..Run::default() }
+}
+
+/// How far the drawing is moved up and left in its stage, from where the two are drawn.
+fn offset(t: &Tree) -> [f64; 2] {
+    let (stage, drawing) = (t.rect("walk-stage"), t.rect("diagram"));
+    [stage[0] - drawing[0], stage[1] - drawing[1]]
+}
+
+fn near(a: f64, b: f64) -> bool {
+    (a - b).abs() <= 0.6
+}
+
+/// Whether the box `r` is whole inside `stage`.
+fn inside(r: [f64; 4], stage: [f64; 4]) -> bool {
+    r[0] >= stage[0] - 0.5 && r[1] >= stage[1] - 0.5 && r[0] + r[2] <= stage[0] + stage[2] + 0.5 && r[1] + r[3] <= stage[1] + stage[3] + 0.5
+}
+
+/// Presses `l` to the last of the six steps, and waits for the pan to the step's focus to land.
+fn to_the_last_step(s: &mut Script) -> &mut Script {
+    for _ in 0..5 {
+        s.key("l");
+    }
+    s.wait(1.0)
+}
+
+#[test]
+fn diagram2_on_the_real_11_node_file_the_top_node_is_out_of_the_stage_until_the_pan_keys_bring_it_in_and_zero_sends_the_view_back() {
+    let mut s = Script::new();
+    to_the_last_step(&mut s);
+    let before = s.tree_run(WALK_FILE, &big("1280x800"));
+    let (stage, top) = (before.rect("walk-stage"), before.rect("node-cli"));
+    assert!(before.has("walk-pan"), "a diagram larger than its stage is in a scroll viewport");
+    assert!(top[1] + top[3] <= stage[1], "the step's own view has the top node above the stage: {top:?} in {stage:?}");
+    assert!(!before.has("walk-recentre"), "and offers nothing while it is where the step put it");
+    // Three presses of shift-k: 192 points up, held to the drawing's start.
+    s.shifted("K").shifted("K").shifted("K").wait(0.3);
+    let panned = s.tree_run(WALK_FILE, &big("1280x800"));
+    let (stage, top) = (panned.rect("walk-stage"), panned.rect("node-cli"));
+    assert!(inside(top, stage), "after the keys the top node is in the stage: {top:?} in {stage:?}");
+    assert!(near(offset(&panned)[1], 0.0), "at the start of the drawing: {:?}", offset(&panned));
+    assert!(panned.has("walk-recentre"), "and the button is there, the step's focus being partly out of the stage");
+    let help = panned.with_key("walk-recentre")[0]["help"].as_str().unwrap_or_default().to_owned();
+    assert_eq!(help, "Recentre 0", "its tooltip says what it is and its key");
+    // `0` goes to the step's focus (the last step's two nodes, whole in the stage), and the button goes.
+    s.key("0").wait(1.0);
+    let back = s.tree_run(WALK_FILE, &big("1280x800"));
+    let stage = back.rect("walk-stage");
+    assert!(inside(back.rect("node-undock"), stage) && inside(back.rect("node-record"), stage), "the step's focus is in the stage");
+    assert!(offset(&back)[1] > 1.0 && offset(&back)[1] < offset(&before)[1], "and it is the step's focus that is centred: {:?}", offset(&back));
+    assert!(!back.has("walk-recentre") && !inside(back.rect("node-cli"), stage));
+}
+
+#[test]
+fn diagram2_the_pan_keys_move_the_drawing_64_points_and_the_other_ones_do_the_same_the_other_way() {
+    let mut s = Script::new();
+    to_the_last_step(&mut s);
+    let first = s.tree_run(WALK_FILE, &big("900x800"));
+    let start = offset(&first);
+    let end = [first.rect("diagram")[2] - first.rect("walk-stage")[2], first.rect("diagram")[3] - first.rect("walk-stage")[3]];
+    assert!(start[0] > 64.0 && start[1] > 0.0 && end[0] > 64.0 && end[1] > 64.0, "a drawing larger than the stage both ways: {start:?} of {end:?}");
+    let hold = |v: f64, to: f64, end: f64| (v + to).clamp(0.0, end);
+    // shift-h shows what is to the left (the offset shrinks) and shift-l brings it back; shift-k and shift-j the same up and down.
+    s.shifted("H").wait(0.3);
+    let left = offset(&s.tree_run(WALK_FILE, &big("900x800")));
+    assert!(near(left[0], hold(start[0], -64.0, end[0])) && near(left[1], start[1]), "{left:?} from {start:?}");
+    s.shifted("L").wait(0.3);
+    let right = offset(&s.tree_run(WALK_FILE, &big("900x800")));
+    assert!(near(right[0], start[0]) && near(right[1], start[1]), "{right:?}");
+    s.shifted("K").wait(0.3);
+    let up = offset(&s.tree_run(WALK_FILE, &big("900x800")));
+    assert!(near(up[1], hold(start[1], -64.0, end[1])) && near(up[0], start[0]), "{up:?}");
+    s.shifted("J").shifted("J").shifted("J").wait(0.3);
+    let down = offset(&s.tree_run(WALK_FILE, &big("900x800")));
+    assert!(near(down[1], end[1]) && near(down[0], start[0]), "shift-j goes as far as the end and no further: {down:?}");
+    s.shifted("L").shifted("L").shifted("L").shifted("L").wait(0.3);
+    let right = offset(&s.tree_run(WALK_FILE, &big("900x800")));
+    assert!(near(right[0], end[0]), "and shift-l: {right:?}");
+}
+
+#[test]
+fn diagram2_dragging_the_background_and_the_wheel_move_the_drawing_both_ways_and_stop_at_its_ends() {
+    let mut s = Script::new();
+    to_the_last_step(&mut s);
+    let start = offset(&s.tree_run(WALK_FILE, &big("900x800")));
+    let t = s.t;
+    // The drawing goes with the pointer: 60 to the right and 50 down shows what was above and to the left.
+    s.push(json!({ "t": t, "type": "drag", "key": "diagram", "dx": 60, "dy": 50, "dur": 0.3 })).wait(0.5);
+    let dragged = s.tree_run(WALK_FILE, &big("900x800"));
+    let moved = offset(&dragged);
+    assert!(near(moved[0], start[0] - 60.0) && near(moved[1], start[1] - 50.0), "{moved:?} from {start:?}");
+    assert!(dragged.has("walk-recentre"), "and it is away from the step's focus");
+    // The wheel moves it the same way (a positive delta shows what is above), on one axis and then the other (a trackpad moves the axis it starts on).
+    let t = s.t;
+    s.push(json!({ "t": t, "type": "wheel", "key": "walk-stage", "dx": 20, "dy": 0 })).wait(0.5);
+    let wheeled = offset(&s.tree_run(WALK_FILE, &big("900x800")));
+    assert!(near(wheeled[0], moved[0] - 20.0) && near(wheeled[1], moved[1]), "{wheeled:?} from {moved:?}");
+    let t = s.t;
+    s.push(json!({ "t": t, "type": "wheel", "key": "walk-stage", "dx": 0, "dy": 10 })).wait(0.5);
+    let wheeled = offset(&s.tree_run(WALK_FILE, &big("900x800")));
+    assert!(near(wheeled[0], moved[0] - 20.0) && near(wheeled[1], moved[1] - 10.0), "{wheeled:?} from {moved:?}");
+    // A long drag stops where the drawing does.
+    let t = s.t;
+    s.push(json!({ "t": t, "type": "drag", "key": "diagram", "dx": 5000, "dy": 5000, "dur": 0.3 })).wait(0.5);
+    let end = s.tree_run(WALK_FILE, &big("900x800"));
+    assert!(near(offset(&end)[0], 0.0) && near(offset(&end)[1], 0.0), "held to the start: {:?}", offset(&end));
+    let (stage, d) = (end.rect("walk-stage"), end.rect("diagram"));
+    assert!(d[0] <= stage[0] + 0.5 && d[0] + d[2] >= stage[0] + 48.0 && d[1] + d[3] >= stage[1] + 48.0, "the drawing is not dragged out of view");
+}
+
+#[test]
+fn diagram2_a_pan_by_hand_holds_while_the_step_does_and_a_step_whose_focus_is_not_whole_puts_the_view_back() {
+    let size = "1280x800";
+    // The step's own view of the second step, and of the third.
+    let second = offset(&Script::new().key("l").wait(1.0).tree_run(WALK_FILE, &big(size)));
+    let third = offset(&Script::new().key("l").key("l").wait(1.0).tree_run(WALK_FILE, &big(size)));
+    // Panned down at the first step (the focus is the top two nodes, so it is out of the stage), left for a good while: it holds.
+    let mut s = Script::new();
+    s.shifted("J").shifted("J").wait(3.0);
+    let held = s.tree_run(WALK_FILE, &big(size));
+    assert!(near(offset(&held)[1], 95.2), "{:?}", offset(&held));
+    assert!(held.has("walk-recentre"), "away from the first step's focus");
+    // The next step's focus (rows two to four) is whole in the stage where the view is: it does not move, and nothing is offered.
+    s.key("l").wait(1.0);
+    let kept = s.tree_run(WALK_FILE, &big(size));
+    assert!(near(offset(&kept)[1], 95.2) && !kept.has("walk-recentre"), "{:?} (the step's own is {second:?})", offset(&kept));
+    // At the second step panned to the top: its focus is no longer whole, the button shows and `0` goes back.
+    let mut s = Script::new();
+    s.key("l").wait(1.0).shifted("K").wait(0.3);
+    let away = s.tree_run(WALK_FILE, &big(size));
+    assert!(near(offset(&away)[1], 0.0) && away.has("walk-recentre"), "{:?}", offset(&away));
+    // A new step puts the view where that step has it, whatever was done by hand, and the button goes.
+    s.key("l").wait(1.0);
+    let arrived = s.tree_run(WALK_FILE, &big(size));
+    assert_eq!(offset(&arrived), third, "the third step's own view");
+    assert!(!arrived.has("walk-recentre"));
+    // And back.
+    let mut s = Script::new();
+    s.key("l").wait(1.0).shifted("K").wait(0.3).key("0").wait(1.0);
+    let zero = s.tree_run(WALK_FILE, &big(size));
+    assert_eq!(offset(&zero), second, "zero is the step's own view");
+    assert!(!zero.has("walk-recentre"));
+}
+
+#[test]
+fn diagram2_a_diagram_that_fits_ignores_the_pan_keys_and_shows_no_viewport_no_offset_and_no_button() {
+    let mut s = Script::new();
+    s.shifted("H").shifted("J").shifted("K").shifted("L").key("0").wait(0.5);
+    let fits = s.tree_run(WALK, &Run { size: Some("1280x800"), ..Run::default() });
+    assert!(!fits.has("walk-pan") && !fits.has("walk-recentre"), "no viewport and no button");
+    assert_eq!(fits.rect("diagram")[..2], fits.rect("walk-stage")[..2], "the drawing starts where the stage does");
+    assert_eq!(fits.rect("diagram")[2..], fits.rect("walk-stage")[2..], "and is the stage's size");
+    assert_eq!(fits.text("step-count"), "Step 1 of 3", "and the keys did nothing else");
+}
+
+#[test]
+fn diagram2_the_keys_help_lists_the_pan_keys_and_the_recentre_key() {
+    let mut h = Script::new();
+    let t = h.t;
+    h.push(json!({ "t": t, "type": "key", "name": "/", "cmd": true, "shift": true }));
+    let help = h.tree(REVIEW);
+    for command in ["change.walk pan-left", "change.walk pan-right", "change.walk pan-up", "change.walk pan-down", "change.walk recentre"] {
+        assert!(help.says(command), "{command} is in the keys help");
+    }
+}
+
+#[test]
+fn diagram2_wrapped_node_labels_sit_on_two_lines_in_a_taller_box_with_the_kind_and_the_glyph_on_the_first_row() {
+    let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../.desk/proof/diagram2/wrapped.json");
+    let run = Run { size: Some("1280x800"), env: &[("RUNDR_WALK_FILE", file)], ..Run::default() };
+    let mut s = Script::new();
+    to_the_last_step(&mut s);
+    let tree = s.tree_run(WALK_FILE, &run);
+    let has_label_2 = |id: &str| tree.elements().iter().any(|e| e["key"] == "label-2" && e["path"].as_str().is_some_and(|p| p.contains(&format!("/node-{id}/"))));
+    let node = |id: &str| tree.rect(&format!("node-{id}"));
+    // `crates/rundr-explain/src/gen/validate.rs` (40) and the other long labels have a second line; `dock.rs` has not.
+    for id in ["window", "files", "layout-files", "herdr-app", "record"] {
+        assert!(has_label_2(id), "{id} wraps");
+    }
+    assert!(!has_label_2("dock") && !has_label_2("edit") && !has_label_2("undock") && !has_label_2("layout"), "the short ones do not");
+    let (one, two) = (node("dock"), node("window"));
+    assert!(near(two[3] / one[3], 64.0 / 48.0), "a box of two lines is 64 high where one of one line is 48: {one:?} {two:?}");
+    // The kind word and the glyph are on the first row of the box, over the label.
+    for id in ["window", "dock"] {
+        let (b, kind, glyph) = (node(id), tree.rect_in(&format!("node-{id}"), "kind"), tree.rect_in(&format!("node-{id}"), "glyph"));
+        let label = tree.rect_in(&format!("node-{id}"), "label");
+        assert!(kind[1] + kind[3] <= label[1] + 0.5 && glyph[1] + glyph[3] <= label[1] + 0.5 + 6.0, "{id}: kind {kind:?} glyph {glyph:?} over label {label:?}");
+        assert!(kind[1] < b[1] + 14.0 && glyph[1] < b[1] + 14.0, "{id}: both are in the top row of {b:?}");
+    }
+    // Only a label that does not fit two lines is cut, and then the whole label is the tooltip; the others have none of their own.
+    let tip = |id: &str| tree.with_key(&format!("node-{id}"))[0]["help"].as_str().map(str::to_owned);
+    assert_eq!(tip("herdr-app").as_deref(), Some("herdr-app command line interface that does everything and then some more stuff"));
+    assert!(tip("window").is_some_and(|t| t.starts_with("Remove deletes only untouched copies: ")), "a label that fits has its detail: {:?}", tip("window"));
+    let ellipses: Vec<String> = tree.texts("label-2").into_iter().filter(|t| t.contains('\u{2026}')).collect();
+    assert_eq!(ellipses.len(), 1, "one label is cut: {ellipses:?}");
+}

@@ -327,10 +327,13 @@ impl Rundr {
         }
     }
 
-    /// Where the keyboard goes: the peeked terminal, else the focused pane's.
+    /// Where the keyboard goes: the peeked terminal, else the focused pane's; none while the Change view is in front.
     pub fn keyboard_key(&self) -> Option<String> {
         if let Some(a) = self.is_peeking() {
             return Some(peek_key(a));
+        }
+        if self.change_front().is_some() {
+            return None;
         }
         let pane = self.model.focused_pane()?;
         self.model.tab_of(&pane)?;
@@ -377,17 +380,22 @@ impl Rundr {
 
     // ---- keys -----------------------------------------------------------------
 
-    /// A key the app might own: reserved reset, the keymap's `global` and `terminal` sections.
+    /// A key the app might own: reserved reset, the keymap's `global`, `terminal` and `change` sections.
     /// True when taken.
     pub fn handle_key(&mut self, ev: &KeyEvent, tx: &mut Tx, in_terminal: bool) -> bool {
-        use crate::keys::Action;
+        use crate::keys::{Action, Focus};
         if let Ok(chord) = crate::keys::chord_of(crate::keys::ESCAPE_HATCH)
             && chord.matches_tx(ev, tx)
         {
             self.run("app.reset", Value::Null, tx);
             return true;
         }
-        let Some(binding) = self.keymap.find(ev, tx, in_terminal).cloned() else { return false };
+        // The Change view, where it has the keyboard: its sequences first, then its keys, then the global ones.
+        if !in_terminal && self.change_has_keys() {
+            return self.change_key(ev, tx);
+        }
+        let focus = if in_terminal { Focus::Terminal } else { Focus::Global };
+        let Some(binding) = self.keymap.find(ev, tx, focus).cloned() else { return false };
         match binding.action {
             // The key itself goes to the program unless there's an image to send instead.
             Action::Command(name, _) if name == "terminal.paste_image" => {

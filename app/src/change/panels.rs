@@ -1,0 +1,385 @@
+//! What the Change view puts over or among its rows besides code: the composer and the saved notes (rows among the lines),
+//! the notes list, the repository search and the closing summary (kit dialogs), the file picker (the kit's `Combobox`) and
+//! the header of an open file buffer. The state and the rules are `note`, `layers` and `files`; this is how they look.
+
+use super::files::{Files, GrepRow};
+use super::layers::Panel;
+use super::layout::{self, GAP, ICON, TEXT_PAD, TRAIL};
+use super::view::{self, COMPOSE_INPUT, GREP_INPUT, Look, cursor_mark, pinned};
+use super::{ChangeView, note::Target};
+use crate::state::Rundr;
+use crate::views;
+use rune::{Color, Cursor, El, Key, KeyEvent, ScrollSpec, Tx, col, el, icon, row, text};
+use rune_kit::{Button, ButtonVariant, Combobox, ControlSize, Dialog, IconButton, IconButtonVariant, Kit, TextArea, TextInput};
+use rundr_explain::coverage::Standing;
+use rundr_explain::model::NoteScope;
+use rune_theme_opencode::file_icons;
+use rune_theme_opencode::icons as ic;
+
+/// The platform's chord that adds a note, as the composer says it.
+const ADD_CHORD: &str = if cfg!(target_os = "macos") { "\u{2318}\u{21a9}" } else { "Ctrl Enter" };
+
+// ---- among the rows ----------------------------------------------------------------------------------------------
+
+/// Columns bar, A and B of a row that is not a line of code and has no height of its own: empty room, so the text starts in
+/// column C like every other row's.
+fn grid_room(v: &ChangeView, l: &Look) -> El {
+    row().key("lead").w(layout::grid_w(l.adv, v.gutter_digits(), l.bar)).self_stretch().a11y_hidden()
+}
+
+/// A saved note: a card in column C under the line (or the hunk's header) it is on. The cursor on it shows the keys that edit
+/// and delete it.
+pub(super) fn saved_row(v: &ChangeView, l: &Look, n: usize, here: bool, view_w: f32) -> El {
+    let Some(note) = v.notes.get(n) else { return col() };
+    let body = note.body.clone();
+    let place = match (note.scope, note.line_idx, note.line_end) {
+        (NoteScope::Hunk, ..) => Some("Whole hunk".to_owned()),
+        (NoteScope::Line, Some(first), Some(last)) if last > first => Some(format!("{} lines", last - first + 1)),
+        _ => None,
+    };
+    let mut card = col().key("note").grow(1.0).min_w(0.0).gap(4.0).px(10.0).py(8.0).radius(l.radius.md).fill(l.card).border(1.0, l.border);
+    if let Some(place) = place {
+        card = card.child(text(place).font(l.small).color(l.muted).key("place"));
+    }
+    card = card.child(text(body.clone()).font(l.dir).color(l.text).wrap().key("body"));
+    if here {
+        card = card.child(text("e edit \u{b7} d d delete").font(l.small).color(l.faint).key("hint"));
+    }
+    let inner = row().key("inner").w_full().items_stretch().child(grid_room(v, l)).child(row().key("cell").grow(1.0).min_w(0.0).pl(TEXT_PAD).pr(TRAIL).py(4.0).child(card));
+    let r = row().w_full().fill(if here { l.cursor } else { l.bg }).role("note").label(format!("Note: {body}")).child(pinned(inner, view_w));
+    if here { r.child(cursor_mark(l)) } else { r }
+}
+
+/// The composer: a multiline field under the line the note is on, then "Add note" and "Cancel" (in that order, which is the
+/// order Tab visits them in after the field).
+pub(super) fn compose_row(s: &Rundr, v: &ChangeView, l: &Look, k: &Kit, view_w: f32) -> El {
+    let what = match v.compose.map(|c| c.target) {
+        Some(Target::Lines { start, end, .. }) if end > start => format!("Note on {} lines", end - start + 1),
+        Some(Target::Lines { .. }) => "Note on the line".to_owned(),
+        _ => "Note on the hunk".to_owned(),
+    };
+    let editing = v.compose.is_some_and(|c| c.existing.is_some());
+    let input = TextArea::new(&s.change_note_edit)
+        .placeholder("Add a note\u{2026}")
+        .label(what.clone())
+        .width(None)
+        .auto_grow(2, 8)
+        .on_edit(|s: &mut Rundr| &mut s.change_note_edit)
+        // The kit's field submits on Return; here Return is a newline, and the platform's chord (Command or Ctrl with Return) adds.
+        .on_key(|s: &mut Rundr, ev: &KeyEvent, tx: &mut Tx| match ev.key {
+            Key::Escape if !tx.key_repeat() => {
+                s.change_compose_cancel(tx);
+                true
+            }
+            Key::Enter if ev.mods.cmd || ev.mods.ctrl || ev.mods.logo => {
+                if !tx.key_repeat() {
+                    s.change_compose_add(tx);
+                }
+                true
+            }
+            Key::Enter if !ev.mods.shift && !ev.mods.alt => {
+                s.change_note_edit.insert("\n");
+                true
+            }
+            _ => false,
+        })
+        .build(k)
+        .key(COMPOSE_INPUT);
+    let add = Button::new(if editing { "Save note" } else { "Add note" })
+        .control_size(ControlSize::Small)
+        .variant(ButtonVariant::Contrast)
+        .on_press_tx(|s: &mut Rundr, tx: &mut Tx| s.change_compose_add(tx))
+        .build(k)
+        .key("compose-add");
+    let cancel = Button::new("Cancel").control_size(ControlSize::Small).variant(ButtonVariant::Neutral).on_press_tx(|s: &mut Rundr, tx: &mut Tx| s.change_compose_cancel(tx)).build(k).key("compose-cancel");
+    let hint = text(format!("{ADD_CHORD} adds \u{b7} Escape cancels")).font(l.small).color(l.faint).single_line().key("compose-hint");
+    let buttons = row().key("buttons").w_full().items_center().gap(GAP).child(add).child(cancel).child(row().key("space").grow(1.0).a11y_hidden()).child(hint);
+    let card = col().key("composer").grow(1.0).min_w(0.0).gap(8.0).pl(TEXT_PAD).pr(TRAIL).py(8.0).child(input).child(buttons);
+    let inner = row().key("inner").w_full().items_stretch().child(grid_room(v, l)).child(card);
+    row().w_full().fill(l.bg).role("group").label(what).child(pinned(inner, view_w))
+}
+
+/// Above the rows while a whole file is open: which file, and what the keys do.
+pub(super) fn buffer_head(v: &ChangeView, l: &Look) -> Option<El> {
+    let buffer = v.buffer.as_ref()?;
+    let (dir, name) = buffer.path.rsplit_once('/').map_or(("", buffer.path.as_str()), |(d, n)| (&buffer.path[..d.len() + 1], n));
+    let mut path = row().key("path").items_center().min_w(0.0).shrink();
+    if !dir.is_empty() {
+        path = path.child(text(dir.to_owned()).font(l.dir).color(l.muted).truncate_head().min_w(0.0).shrink().key("dir"));
+    }
+    path = path.child(text(name.to_owned()).font(l.label).color(l.text).key("name"));
+    let said = if buffer.truncated { "start of the file at the head" } else { "whole file at the head" };
+    let kind = icon(file_icons::file(&buffer.path), ICON).key("file-icon").a11y_hidden();
+    let head = row()
+        .key("buffer-head")
+        .w_full()
+        .h(36.0)
+        .px(14.0)
+        .gap(GAP)
+        .items_center()
+        .fill(l.header_bg)
+        .child(kind)
+        .child(path)
+        .child(text(said).font(l.small).color(l.faint).single_line().key("buffer-said"))
+        .child(row().key("space").grow(1.0).a11y_hidden())
+        .child(text("q back to the diff").font(l.small).color(l.faint).single_line().key("buffer-back"));
+    Some(col().key("buffer").w_full().child(head).child(el().key("rule").w_full().h(1.0).fill(l.border).a11y_hidden()))
+}
+
+// ---- the file picker ----------------------------------------------------------------------------------------------
+
+/// The header's "Go to file" button, and the popover the kit's combobox opens under it: every file of the repository at the head,
+/// fuzzy-searched with the kit's own scoring, the ones this change touches marked with their `+N \u{2212}M`.
+pub(super) fn picker(s: &Rundr, v: &ChangeView, k: &Kit, layer: &mut Vec<El>) -> El {
+    let trigger = IconButton::new(&ic::OPEN_FILE)
+        .control_size(ControlSize::Large)
+        .variant(IconButtonVariant::GhostMuted)
+        .label("Go to file")
+        .expanded(s.change_picker.is_open())
+        .build(k)
+        .key("change-files");
+    let trigger = views::tip_keys(&s.keymap, trigger, "Go to file", Some("change.files"));
+    let empty = match &v.files.state {
+        Files::NotAsked | Files::Loading => "Reading the files\u{2026}".to_owned(),
+        Files::Failed(message) => message.clone(),
+        Files::Ready => "No file matches".to_owned(),
+    };
+    Combobox::new("change-files-picker", &s.change_picker, &v.files.options, |s: &mut Rundr| &mut s.change_picker)
+        .label("Go to file")
+        .search_placeholder("Go to file\u{2026}")
+        .empty_message(empty)
+        .width(320.0)
+        .max_height(336.0)
+        .placement(rune_kit::Placement::BottomEnd)
+        .trigger(trigger)
+        .on_choose(|s: &mut Rundr, id: &str, tx: &mut Tx| s.change_open_file(id, None, tx))
+        .build(k, layer)
+}
+
+// ---- the dialogs --------------------------------------------------------------------------------------------------
+
+pub(super) fn build(s: &Rundr, v: &ChangeView, k: &Kit, layer: &mut Vec<El>) {
+    match v.panel {
+        Panel::None => {}
+        Panel::Notes { active } => notes_list(v, k, active, layer),
+        Panel::Grep => grep(s, v, k, layer),
+        Panel::Summary { active } => summary(v, k, active, layer),
+    }
+}
+
+fn dialog(key: &str, title: &str, width: f32) -> Dialog {
+    Dialog::new(key, title).width(width).open(true).on_close(|s: &mut Rundr| s.change_panel_close())
+}
+
+/// A list the panel's keys act on. It takes the keyboard when the panel opens (a dialog would otherwise put it on its close button,
+/// which Enter would press) and hands every key to the view, whose keys `j`, `k`, `Enter`, `e` and `d d` they are; Tab it leaves to
+/// the focus order.
+fn keyed(list: El) -> El {
+    list.role("list").focusable(true).on_key(|s: &mut Rundr, ev: &KeyEvent, tx: &mut Tx| s.change_key(ev, tx))
+}
+
+/// The keys a panel answers to, as one quiet line under its list.
+fn keys_line(k: &Kit, key: &'static str, said: &str) -> El {
+    row().key(key).w_full().px(16.0).py(10.0).child(text(said.to_owned()).font(k.ty.small).color(k.c.text_faint))
+}
+
+/// One row of a panel's list: `active` is the one the keys are on.
+fn list_row(k: &Kit, key: String, active: bool) -> El {
+    row().key(key).w_full().px(12.0).py(6.0).gap(10.0).items_center().radius(k.radius.md).fill(if active { k.c.layer_02 } else { Color::TRANSPARENT }).hover(k.c.hover).cursor(Cursor::Pointer).role("button")
+}
+
+fn notes_list(v: &ChangeView, k: &Kit, active: usize, layer: &mut Vec<El>) {
+    let c = &k.c;
+    let listed = v.listed_notes();
+    let active = active.min(listed.len().saturating_sub(1));
+    let mut rows: Vec<El> = Vec::new();
+    for (pos, n) in listed.iter().copied().enumerate() {
+        let Some((anchor, body)) = v.note_line(n) else { continue };
+        let here = pos == active;
+        let mut head = row().key("note-head").w_full().gap(8.0).items_center().child(text(anchor.clone()).font(k.ty.small_medium).color(c.text_base).truncate_head().key("anchor").min_w(0.0));
+        let unanchored = v.note_unanchored(n);
+        if unanchored {
+            // Its hunk is not in the diff any more: the note is kept, and says where it was.
+            head = head.child(text("unanchored").font(k.ty.small).color(c.text_faint).single_line().key("unanchored"));
+        }
+        let words = col().key("words").gap(2.0).grow(1.0).min_w(0.0).child(head).child(text(body.clone()).font(k.ty.ui).color(c.text_muted).wrap().key("body"));
+        let mut r = list_row(k, format!("notes-row-{pos}"), here).items_start().label(format!("{anchor}{}: {body}", if unanchored { " (unanchored)" } else { "" })).child(words).on_press_tx(move |s: &mut Rundr, tx: &mut Tx| {
+            if let Some(id) = s.change_front().map(str::to_owned) {
+                s.change_jump_note(&id, n, tx);
+            }
+        });
+        if here {
+            r = r.child(el().key("mark").absolute(0.0, 6.0).w(2.0).h(20.0).radius(1.0).fill(c.border_focus).a11y_hidden());
+        }
+        rows.push(r);
+    }
+    let body = if rows.is_empty() {
+        col().key("notes-empty").w_full().px(16.0).pb(20.0).child(text("No notes yet. Press c on a line to write one.").font(k.ty.ui).color(c.text_muted))
+    } else {
+        keyed(col().key("notes-list").w_full().px(8.0).pb(8.0).max_h(360.0).min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).children(rows))
+    };
+    let count = listed.len();
+    let title = if count == 1 { "1 note".to_owned() } else { format!("{count} notes") };
+    dialog("change-notes", "Notes", 620.0)
+        .description(title)
+        .fit()
+        .child(body)
+        .child(el().key("rule").w_full().h(1.0).fill(c.border_weak).a11y_hidden())
+        .child(keys_line(k, "notes-keys", "j k move \u{b7} Enter jumps to the note \u{b7} e edits \u{b7} d d deletes \u{b7} Escape closes"))
+        .build(k, layer);
+}
+
+/// The grouped results of the repository search, and its state in words.
+fn grep(s: &Rundr, v: &ChangeView, k: &Kit, layer: &mut Vec<El>) {
+    let c = &k.c;
+    let g = &v.grep;
+    let input = TextInput::new(&s.change_grep_edit)
+        .placeholder("Search the repository\u{2026}  (re: for a regular expression)")
+        .label("Search the repository")
+        .leading_icon(&ic::MAGNIFYING_GLASS)
+        .large()
+        .on_edit(|s: &mut Rundr| &mut s.change_grep_edit)
+        .on_change(|s: &mut Rundr, _tx: &mut Tx| s.change_grep_edited())
+        .on_key(|s: &mut Rundr, ev: &KeyEvent, tx: &mut Tx| s.change_grep_key(ev, tx))
+        .build(k)
+        .key(GREP_INPUT);
+    let digits = g.found.as_ref().and_then(|f| f.matches.iter().map(|m| m.line).max()).map_or(1, |n| n.ilog10() + 1);
+    let number_w = (digits as f32 * 7.8 + 8.0).ceil();
+    let mut rows: Vec<El> = Vec::new();
+    for (at, grouped) in g.rows().into_iter().enumerate() {
+        match grouped {
+            GrepRow::Head { path, count } => {
+                let name = path.rsplit('/').next().unwrap_or(&path).to_owned();
+                let dir = path[..path.len() - name.len()].to_owned();
+                rows.push(
+                    row()
+                        .key(view::grep_row_key(at))
+                        .w_full()
+                        .px(12.0)
+                        .pt(8.0)
+                        .pb(2.0)
+                        .gap(6.0)
+                        .items_center()
+                        .child(icon(file_icons::file(&path), 14.0).color(c.icon_base).a11y_hidden())
+                        .child(text(dir).font(k.ty.small).color(c.text_muted).truncate_head().min_w(0.0).shrink().key("dir"))
+                        .child(text(name).font(k.ty.small_medium).color(c.text_base).single_line().key("name"))
+                        .child(text(count.to_string()).font(k.ty.small).color(c.text_faint).single_line()),
+                );
+            }
+            GrepRow::Hit(n) => {
+                let Some(hit) = g.hit(n) else { continue };
+                let line = hit.line;
+                let shown = hit.text.trim().to_owned();
+                let r = list_row(k, view::grep_row_key(at), n == g.active)
+                    .label(format!("{} line {line}: {shown}", hit.path))
+                    .child(text(line.to_string()).font(k.ty.mono).color(c.text_faint).single_line().w(number_w).key("line"))
+                    .child(text(shown).font(k.ty.mono).color(c.text_base).truncate().min_w(0.0).grow(1.0).key("text"))
+                    .on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.change_grep_open(n, tx));
+                rows.push(r);
+            }
+        }
+    }
+    let status = g.status();
+    let colour = if g.error.is_some() { c.danger.fg } else if g.found.as_ref().is_some_and(|f| f.truncated) { c.warning.fg } else { c.text_muted };
+    let status = row().key("grep-status").w_full().px(16.0).py(8.0).child(text(status).font(k.ty.small).color(colour).wrap().key("grep-status-text"));
+    let list = col().key("grep-list").w_full().px(4.0).pb(4.0).max_h(340.0).min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).children(rows);
+    dialog("change-grep", "Search the repository", 760.0)
+        .fit()
+        .child(row().key("grep-input-row").w_full().px(12.0).pb(4.0).child(input.w_full()))
+        .child(status)
+        .child(list)
+        .child(el().key("rule").w_full().h(1.0).fill(c.border_weak).a11y_hidden())
+        .child(keys_line(k, "grep-keys", "Enter searches, then opens the highlighted result \u{b7} ctrl-n ctrl-p or the arrows move \u{b7} Escape closes"))
+        .build(k, layer);
+}
+
+/// A figure of the summary: a number over what it counts.
+fn figure(k: &Kit, key: &'static str, n: u32, what: &'static str) -> El {
+    let c = &k.c;
+    col()
+        .key(key)
+        .grow(1.0)
+        .gap(2.0)
+        .px(12.0)
+        .py(10.0)
+        .radius(k.radius.md)
+        .fill(c.layer_02)
+        .child(text(n.to_string()).font(k.ty.body_medium).color(c.text_base).single_line().key("n"))
+        .child(text(what).font(k.ty.small).color(c.text_muted).single_line().key("what"))
+}
+
+/// A closing-summary tile's words for its count: "Hunk" for exactly one hunk, "Hunks" for any other count.
+pub(super) fn summary_hunk_label(standing: Standing, n: u32) -> &'static str {
+    match (standing, n == 1) {
+        (Standing::Reviewed, true) => "Hunk reviewed",
+        (Standing::Reviewed, false) => "Hunks reviewed",
+        (Standing::Scrolled, true) => "Hunk only scrolled past",
+        (Standing::Scrolled, false) => "Hunks only scrolled past",
+        (Standing::Pending, true) => "Hunk pending",
+        (Standing::Pending, false) => "Hunks pending",
+    }
+}
+
+fn summary(v: &ChangeView, k: &Kit, active: usize, layer: &mut Vec<El>) {
+    let c = &k.c;
+    let Some(summary) = v.summary() else { return };
+    let f = summary.figures;
+    let figures = row()
+        .key("summary-figures")
+        .w_full()
+        .gap(8.0)
+        .child(figure(k, "reviewed", f.hunks_reviewed, summary_hunk_label(Standing::Reviewed, f.hunks_reviewed)))
+        .child(figure(k, "scrolled", f.hunks_scrolled, summary_hunk_label(Standing::Scrolled, f.hunks_scrolled)))
+        .child(figure(k, "pending", f.hunks_pending, summary_hunk_label(Standing::Pending, f.hunks_pending)));
+    let lines = text(format!("{} of {} {} seen \u{b7} {} {}", f.lines_seen, f.lines_total, if f.lines_total == 1 { "changed line" } else { "changed lines" }, f.notes, if f.notes == 1 { "note" } else { "notes" })).font(k.ty.ui).color(c.text_muted).key("summary-lines");
+    let active = active.min(summary.hunks.len().saturating_sub(1));
+    let mut rows: Vec<El> = Vec::new();
+    let mut last: Option<Standing> = None;
+    for (n, h) in summary.hunks.iter().enumerate() {
+        if last != Some(h.standing) {
+            last = Some(h.standing);
+            let name = match h.standing {
+                Standing::Reviewed => "Reviewed",
+                Standing::Scrolled => "Only scrolled past",
+                Standing::Pending => "Pending",
+            };
+            rows.push(row().key(format!("summary-head-{n}")).w_full().px(12.0).pt(8.0).pb(2.0).child(text(name).font(k.ty.small_medium).color(c.text_faint)));
+        }
+        let (file, hunk) = (h.f, h.h);
+        let name = h.path.rsplit('/').next().unwrap_or(&h.path).to_owned();
+        let r = list_row(k, format!("summary-hunk-{n}"), n == active)
+            .label(format!("{}: {}", h.path, h.title))
+            .child(text(h.title.clone()).font(k.ty.small).color(c.text_base).truncate().min_w(0.0).grow(1.0).key("title"))
+            .child(text(name).font(k.ty.small).color(c.text_faint).single_line().key("file"))
+            .on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.change_jump_hunk(file, hunk, tx));
+        rows.push(r);
+    }
+    let list = keyed(col().key("summary-list").w_full().px(4.0).max_h(240.0).min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).children(rows));
+    let export = Button::new("Export notes").variant(ButtonVariant::Contrast).on_press_tx(|s: &mut Rundr, tx: &mut Tx| s.change_export(tx)).build(k).key("export");
+    let footer = row()
+        .key("summary-footer")
+        .w_full()
+        .px(16.0)
+        .py(12.0)
+        .gap(12.0)
+        .items_center()
+        .child(text("Writes notes.md in the session\u{2019}s folder and copies it").font(k.ty.small).color(c.text_faint).truncate().min_w(0.0).grow(1.0).key("export-says"))
+        .child(export);
+    dialog("change-summary", "Closing summary", 620.0)
+        .fit()
+        .child(col().key("summary-head").w_full().px(16.0).pb(12.0).gap(10.0).child(figures).child(lines))
+        .child(list)
+        .child(el().key("rule").w_full().h(1.0).fill(c.border_weak).a11y_hidden())
+        .child(footer)
+        .build(k, layer);
+}
+
+/// What a `j`/`k` in a panel's list scrolls to.
+pub fn notes_row_key(pos: usize) -> String {
+    format!("notes-row-{pos}")
+}
+
+/// What a `j`/`k` in the summary scrolls to: the hunk's row.
+pub fn summary_row_key(n: usize) -> String {
+    format!("summary-hunk-{n}")
+}

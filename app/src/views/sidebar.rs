@@ -13,6 +13,7 @@ use crate::theme;
 use rune::{Cursor, Cx, Drag, El, Phase, PopupItem, PopupMenu, ScrollSpec, SpringPair, Transition, Tx, col, el, row, text};
 use rune_kit::shell::{ROW_HEIGHT, RowStatus, SidebarHeader, SidebarRow};
 use rune_kit::{ControlSize, IconButton, IconButtonVariant, Kit};
+use crate::change::Entry;
 use rune_theme_opencode::icons as ic;
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -227,11 +228,12 @@ fn space_row(cx: &Ctx, items: &[spaces::Item], p: Placed, slot: Option<(usize, &
         Some(request) => r.height(REQUEST_ROW_HEIGHT).subtitle(request.summary.clone()).subtitle_color(request_marks(cx, request).1),
         None => r.height(ROW_HEIGHT),
     };
-    if !tail.is_empty() {
+    let entry = s.change_entry(&sp.id);
+    if !tail.is_empty() || entry.is_some() {
         // The name keeps its room first: what its estimated width and the row's other parts leave is the words' share.
         let name_end = f32::from(depth) * rune_kit::shell::INDENT + 18.0 + 8.0 + name.chars().count() as f32 * NAME_GLYPH;
         let room = s.sidebar_width() - 32.0 - name_end - 8.0;
-        r = r.trailing(tail_words(k, cx.s.dark(), &tail, &sp.id, room));
+        r = r.trailing(tail_words(k, cx.s.dark(), &tail, &sp.id, room, entry));
     }
     let id = sp.id.clone();
     r = r.on_select({
@@ -282,13 +284,14 @@ const WORD_GLYPH: f32 = 6.2;
 /// How wide a glyph of a space's name is on average (13 point type), to leave the name its room.
 const NAME_GLYPH: f32 = 7.6;
 
-/// The words after a name: where it is (dim, cut with an ellipsis first), then the commits ahead (green) and behind (red).
-fn tail_words(k: &Kit, dark: bool, tail: &Tail, id: &str, room: f32) -> El {
+/// The words after a name: where it is (dim, cut with an ellipsis first), then the commits ahead (green) and behind (red),
+/// then, at the trailing edge, the change chip of a space that has a change to read.
+fn tail_words(k: &Kit, dark: bool, tail: &Tail, id: &str, room: f32, entry: Option<Entry>) -> El {
     let small = k.ty.small;
-    // The counts are never cut: the words may take what is left of the row after them.
-    let counts = f32::from(u8::from(tail.ahead > 0) + u8::from(tail.behind > 0)) * 28.0;
+    // The counts and the chip are never cut: the words may take what is left of the row after them.
+    let counts = f32::from(u8::from(tail.ahead > 0) + u8::from(tail.behind > 0)) * 28.0 + entry.map_or(0.0, |e| chip_width(e) + 5.0);
     let mut words = row().key(format!("tail-{id}")).gap(5.0).center_y().justify_end().shrink().min_w(0.0).max_w(room.max(counts));
-    if !tail.place.is_empty() {
+    if keeps_place(&tail.place, counts, room, entry.is_some()) {
         words = words.child(text(tail.place.clone()).font(small).color(k.c.text_faint).truncate().shrink());
     }
     if tail.ahead > 0 {
@@ -298,7 +301,56 @@ fn tail_words(k: &Kit, dark: bool, tail: &Tail, id: &str, room: f32) -> El {
     if tail.behind > 0 {
         words = words.child(text(format!("\u{2193}{}", tail.behind)).key("behind").font(small).color(theme::ansi(dark, 1)));
     }
+    if let Some(e) = entry {
+        words = words.child(change_chip(k, id, e));
+    }
     words
+}
+
+/// Whether the dim words after a name are drawn. Where the row has no chip they always are, and are cut with an ellipsis when
+/// they do not fit. Beside a chip they are drawn whole or not at all (a bare "…" says nothing): they go first, before the
+/// counts or the chip are touched. `counts` is the width of those, `room` what the row leaves after the name.
+fn keeps_place(place: &str, counts: f32, room: f32, chip: bool) -> bool {
+    !place.is_empty() && (!chip || counts + place.chars().count() as f32 * WORD_GLYPH + 5.0 <= room)
+}
+
+/// The chip's text: the figure's lines seen over the lines that count, or "Review".
+fn chip_text(e: Entry) -> String {
+    match e {
+        Entry::Figure(t) => format!("{}/{}", t.lines_seen, t.lines_total),
+        Entry::Review => "Review".to_owned(),
+    }
+}
+
+/// How wide the chip is: its text at the row's small type (about 6.2 points a glyph) and 4 points either side.
+fn chip_width(e: Entry) -> f32 {
+    chip_text(e).chars().count() as f32 * WORD_GLYPH + 8.0
+}
+
+/// A space's chip: `12/40` changed lines seen (green once all are), or, for a worktree that is ahead with no session yet, a quiet
+/// "Review"; pressed it opens the space's Change view (the row's own press selects the space).
+fn change_chip(k: &Kit, id: &str, e: Entry) -> El {
+    let space = id.to_owned();
+    let (color, label, tip) = match e {
+        Entry::Figure(t) => {
+            let said = format!("{} of {} lines seen", t.lines_seen, t.lines_total);
+            (if t.lines_seen >= t.lines_total { k.c.success.fg } else { k.c.text_muted }, format!("Open change, {said}"), format!("Open change \u{b7} {said}"))
+        }
+        Entry::Review => (k.c.text_faint, "Open change".to_owned(), "Open change".to_owned()),
+    };
+    let chip = row()
+        .key(format!("change-chip-{id}"))
+        .h(16.0)
+        .px(4.0)
+        .center()
+        .radius(k.radius.sm)
+        .hover(k.c.hover)
+        .cursor(Cursor::Pointer)
+        .role("button")
+        .label(label)
+        .child(text(chip_text(e)).font(k.ty.small).color(color).single_line().a11y_hidden())
+        .on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.run("change.open", json!({ "space": space }), tx));
+    super::tip(chip, &tip)
 }
 
 /// A request's dot and its words' colours (herdr-app's `spaces-mr`): failing is blocked's colour, approved done's, anything
@@ -339,9 +391,10 @@ fn avatar(cx: &Ctx, id: &str, name: &str) -> El {
 fn space_menu(e: El, space: String) -> El {
     e.on_secondary_press(move |_: &mut Rundr, press, tx: &mut Tx| {
         let space = space.clone();
-        let menu = PopupMenu::new().item(PopupItem::new("tab", "New tab here")).item(PopupItem::new("rename", "Rename")).separator().item(PopupItem::new("close", "Close space"));
+        let menu = PopupMenu::new().item(PopupItem::new("tab", "New tab here")).item(PopupItem::new("change", "Open change")).item(PopupItem::new("rename", "Rename")).separator().item(PopupItem::new("close", "Close space"));
         tx.popup_menu(menu, press, move |s: &mut Rundr, picked, tx| match picked {
             Some("tab") => s.run("tab.new", json!({ "space": space }), tx),
+            Some("change") => s.run("change.open", json!({ "space": space }), tx),
             Some("rename") => s.run("space.rename", json!({ "id": space }), tx),
             Some("close") => s.run("space.close", json!({ "id": space }), tx),
             _ => {}
@@ -712,5 +765,27 @@ pub(super) fn agent_status(k: &Kit, st: &theme::Status, status: &str, compact: b
         "idle" => ring(st.idle),
         "done" => dot(st.done),
         _ => dot(st.idle.alpha(0.0)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rundr_explain::coverage::Tally;
+
+    #[test]
+    fn the_where_words_go_whole_or_not_at_all_beside_a_chip_and_are_cut_without_one() {
+        let place = "rundr \u{b7} feature/hunk-signatures";
+        let chip = chip_width(Entry::Figure(Tally { lines_seen: 12, lines_total: 40, hunks_read: 0, hunks_total: 0 }));
+        let counts = 28.0 + chip + 5.0;
+        // Without a chip they stay, however little room there is: the row cuts them with an ellipsis.
+        assert!(keeps_place(place, 28.0, 10.0, false));
+        // With one they are dropped when they do not fit whole beside the counts and the chip ...
+        assert!(!keeps_place(place, counts, counts + 20.0, true));
+        assert!(!keeps_place(place, counts, counts + place.chars().count() as f32 * WORD_GLYPH + 4.0, true));
+        // ... and kept when they do.
+        assert!(keeps_place(place, counts, counts + place.chars().count() as f32 * WORD_GLYPH + 5.0, true));
+        // No words, nothing to keep.
+        assert!(!keeps_place("", counts, 500.0, true) && !keeps_place("", 0.0, 500.0, false));
     }
 }

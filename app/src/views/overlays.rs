@@ -41,7 +41,11 @@ fn help(s: &Rundr, k: &Kit, layer: &mut Vec<El>) {
     for (i, (section, label, action)) in listing.into_iter().enumerate() {
         if last != Some(section) {
             last = Some(section);
-            let title = if section == Section::Global { "Everywhere" } else { "In a terminal" };
+            let title = match section {
+                Section::Global => "Everywhere",
+                Section::Terminal => "In a terminal",
+                Section::Change => "In the change view",
+            };
             rows.push(el().key(format!("help-h-{i}")).pt(10.0).pb(2.0).child(text(title).font(k.ty.small_medium).color(c.text_faint)));
         }
         let about = if let Some(text) = action.strip_prefix("send:") {
@@ -60,12 +64,31 @@ fn help(s: &Rundr, k: &Kit, layer: &mut Vec<El>) {
                 .child(text(about).font(k.ty.ui).color(c.text_muted).truncate().grow(1.0)),
         );
     }
+    // The Change view's keys of more than one key: fixed, so they are not in the keymap.
+    if last != Some(Section::Change) {
+        rows.push(el().key("help-h-change").pt(10.0).pb(2.0).child(text("In the change view").font(k.ty.small_medium).color(c.text_faint)));
+    }
+    for (n, (keys, about)) in crate::change::keys::listing().into_iter().enumerate() {
+        let caps: Vec<String> = keys.split(' ').map(str::to_owned).collect();
+        rows.push(
+            row()
+                .key(format!("help-seq-{n}"))
+                .w_full()
+                .h(26.0)
+                .gap(8.0)
+                .center_y()
+                .child(row().w(150.0).child(Keybind::new(&caps).build(k)))
+                .child(text(about).font(k.ty.ui).color(c.text_muted).truncate().grow(1.0)),
+        );
+    }
     let list = col().key("help-list").w_full().h(420.0).min_h(0.0).px(16.0).scroll(ScrollSpec { stick_bottom: false }).children(rows);
     let mut notes = col().key("help-notes").w_full().px(16.0).py(12.0).gap(6.0);
     if !s.keys_problems.is_empty() {
         notes = notes.child(text(format!("keys.json: {}", s.keys_problems.join("; "))).font(k.ty.small).color(c.danger.fg).wrap());
     }
     notes = notes.child(text("Override them in keys.json in rundr\u{2019}s folder (herdr-app\u{2019}s format).").font(k.ty.small).color(c.text_faint));
+    // Not a key, so not in the lists above: the one thing of the change view that asks a model and can replace a file.
+    notes = notes.child(text("Making a walkthrough has no key: use Generate walkthrough in the change view or in the palette.").font(k.ty.small).color(c.text_faint).key("help-generate").wrap());
     dialog("help", "Keys", 560.0).fit().child(list).child(notes).build(k, layer);
 }
 
@@ -292,7 +315,8 @@ fn confirm(k: &Kit, title: &str, detail: &str, action: &str, command: &str, args
             row()
                 .gap(8.0)
                 .justify_end()
-                .child(Button::new("Cancel").variant(ButtonVariant::Ghost).on_press(|s: &mut Rundr| s.close_overlay()).build(k).key("confirm-cancel"))
+                // The dialog opens on Cancel, not on its close button (the first control in it) and never on the Danger button: Enter keeps things.
+                .child(Button::new("Cancel").variant(ButtonVariant::Ghost).on_press(|s: &mut Rundr| s.close_overlay()).build(k).key("confirm-cancel").autofocus())
                 .child(
                     Button::new(action.to_owned())
                         .variant(ButtonVariant::Danger)

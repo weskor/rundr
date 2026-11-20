@@ -2,6 +2,7 @@
 //! them (`run`), each producing what it made or why not. Ported from herdr-app's `window.rs`
 //! (`run_as`, `dispatch`, the creating helpers) without the mod and layout commands.
 
+use crate::change::{Mode, keys::Act};
 use crate::state::{Overlay, Rundr};
 use crate::{agents, commands, launch, settings, titles};
 use rundr_core::layout::Axis;
@@ -91,6 +92,22 @@ impl Rundr {
         }
         self.reply = None;
         self.dispatch(name, &args, person, tx);
+        // A tab (or an agent, which is in a tab) shown instead of the Change view puts it behind, still open.
+        let failed = self.reply.as_ref().is_some_and(|r| r.get("error").is_some());
+        if !failed && matches!(name, "tab.select" | "tab.next" | "tab.prev" | "tab.new" | "terminal.open" | "agent.focus" | "agent.next" | "agent.prev" | "pane.focus") {
+            self.leave_change(tx);
+        }
+        // Coverage of a view that is no longer in front (closed, left for a tab, its space switched away from or closed)
+        // is written now rather than when its debounce ends.
+        self.change_flush(false);
+        if name == "space.close" {
+            // A closed space's view goes with it: what it has not written yet is written first.
+            self.change_flush(true);
+            let model = &self.model;
+            self.ui.change.retain(|id, _| model.space(id).is_some());
+            self.changes.retain(|id, _| model.space(id).is_some());
+            self.save_ui();
+        }
         self.flush_documents(false);
         self.reply.take().unwrap_or_else(|| json!({ "ok": true }))
     }
@@ -732,6 +749,83 @@ impl Rundr {
                 let addr = order[next].clone();
                 self.focus_agent(&addr);
             }
+            // ---- the Change view
+            "change.open" => {
+                if let Err(e) = self.open_change(owned(a, "space"), tx) {
+                    return self.fail(e);
+                }
+                return;
+            }
+            "change.close" => {
+                self.close_change(tx);
+                return;
+            }
+            "change.generate" => {
+                if self.change_front().is_none() {
+                    return self.fail("no Change view is shown");
+                }
+                let confirmed = a.get("confirmed").and_then(Value::as_bool) == Some(true);
+                if let Err(e) = self.change_generate(confirmed) {
+                    return self.fail(e);
+                }
+                return;
+            }
+            "change.refresh" => {
+                if self.change_front().is_none() {
+                    return self.fail("no Change view is shown");
+                }
+                if let Err(e) = self.change_refresh() {
+                    return self.fail(e);
+                }
+                return;
+            }
+            "change.back" => {
+                if self.change_front().is_none() {
+                    return self.fail("no Change view is shown");
+                }
+                self.change_back(tx);
+                return;
+            }
+            "change.move" | "change.search" | "change.expand" | "change.toggle_file" | "change.mark" | "change.select" | "change.note" | "change.notes" | "change.files" | "change.grep" | "change.summary" => {
+                let act = match name {
+                    "change.move" => arg(a, "to").and_then(Act::motion),
+                    "change.search" => arg(a, "to").and_then(Act::search),
+                    "change.mark" => arg(a, "scope").and_then(Act::mark),
+                    "change.select" => arg(a, "to").and_then(Act::select),
+                    "change.note" => arg(a, "scope").and_then(Act::note),
+                    "change.notes" => Some(Act::OpenNotes),
+                    "change.files" => Some(Act::OpenFiles),
+                    "change.grep" => Some(Act::OpenGrep),
+                    "change.summary" => Some(Act::OpenSummary),
+                    "change.expand" => Some(Act::Activate),
+                    _ => Some(Act::FoldFile),
+                };
+                let Some(act) = act else { return self.fail(format!("{name}: no such motion {:?}", arg(a, "to").or_else(|| arg(a, "scope")).unwrap_or_default())) };
+                if self.change_front().is_none() {
+                    return self.fail("no Change view is shown");
+                }
+                self.change_act(act, tx);
+                return;
+            }
+            "change.mode" => {
+                let Some(mode) = arg(a, "mode").and_then(Mode::parse) else { return self.fail("change.mode is \"walkthrough\" or \"review\"") };
+                if self.change_front().is_none() {
+                    return self.fail("no Change view is shown");
+                }
+                self.change_mode(mode, tx);
+                return;
+            }
+            "change.walk" => {
+                let to = arg(a, "to").unwrap_or_default();
+                if crate::change::playback::WalkAct::parse(to).is_none() {
+                    return self.fail(format!("change.walk: no such action {to:?}: play, next, previous, replay, faster, slower, speed, open, pan-left, pan-right, pan-up, pan-down, recentre, here"));
+                }
+                if self.change_front().is_none() {
+                    return self.fail("no Change view is shown");
+                }
+                self.change_walk(to, tx);
+                return;
+            }
             // ---- the app
             "sidebar.toggle" => self.toggle_sidebar(),
             "app.help" => self.open_overlay(Overlay::Help),
@@ -766,6 +860,7 @@ impl Rundr {
             }
             "app.quit" => {
                 self.drain_documents();
+                self.change_flush(true);
                 tx.quit();
                 return;
             }

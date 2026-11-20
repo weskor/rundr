@@ -1,0 +1,20 @@
+#!/bin/sh
+# Zig for ghostty-sys's build script (.cargo/config.toml points ZIG here).
+# The build script runs inside ~/.cargo/git/checkouts, where mise.toml does not
+# apply, so the version is passed to mise explicitly.
+#   RUNDR_ZIG=/path/to/zig   use this binary
+#   otherwise mise (version from mise.toml, default 0.16.0), otherwise zig on PATH
+if [ -n "${RUNDR_ZIG:-}" ]; then
+  exec "$RUNDR_ZIG" "$@"
+fi
+root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+version=$(sed -n 's/^[[:space:]]*zig[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' "$root/mise.toml" 2>/dev/null | head -n 1)
+version=${version:-0.16.0}
+if command -v mise >/dev/null 2>&1; then
+  exec mise exec "zig@$version" -- zig "$@"
+fi
+if command -v zig >/dev/null 2>&1; then
+  exec zig "$@"
+fi
+echo "scripts/zig: Zig $version is needed (run \`mise install\`, or set RUNDR_ZIG)" >&2
+exit 127

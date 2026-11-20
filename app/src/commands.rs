@@ -68,6 +68,25 @@ pub const COMMANDS: &[Command] = &[
     cmd("agent.next", &[], "Show the next agent, in the order the agents list shows them."),
     cmd("agent.prev", &[], "Show the previous agent."),
     cmd("sidebar.toggle", &[], "Collapse the sidebar to its rail, or open it again."),
+    // The Change view: what a space's branch has done, read in the window.
+    cmd("change.open", &[opt("space")], "Open the Change view of a space (default: the selected one): the commits ahead of its upstream, read in place of its panes."),
+    cmd("change.close", &[], "Close the Change view of the selected space: its chip goes and the panes come back."),
+    cmd("change.generate", &[opt("confirmed")], "In the Change view: make the walkthrough of the change with claude (a subscription login). With one already there it asks first; it is replaced only if the new one passes its checks. No key is bound to it."),
+    cmd("change.refresh", &[], "In the Change view: take the newer commits the worktree has got since the view was opened. Coverage and notes carry over for the hunks that are unchanged; it never happens on its own."),
+    cmd("change.move", &[req("to")], "In the Change view: move the cursor (down, up, top, bottom, half-down, half-up, next-hunk, prev-hunk, next-file, prev-file)."),
+    cmd("change.search", &[req("to")], "In the Change view: search the diff (begin), or go to the next or previous match (next, prev)."),
+    cmd("change.expand", &[], "In the Change view: open what is under the cursor: the collapsed lines of a bar, the code around a hunk, a folded file; on a file's header fold or unfold it."),
+    cmd("change.toggle_file", &[], "In the Change view: fold the file under the cursor, or open it again."),
+    cmd("change.mark", &[req("scope")], "In the Change view: mark the hunk under the cursor (\"hunk\") or every hunk of its file (\"file\") as read, or take the mark off when every one is already marked."),
+    cmd("change.mode", &[req("mode")], "In the Change view: show the \"walkthrough\" or the \"review\"."),
+    cmd("change.walk", &[req("to")], "In the Walkthrough: \"play\" (play or pause), \"next\" and \"previous\" step, \"replay\" the step, \"faster\" and \"slower\" (\"speed\": the next speed), \"open\" the step in Review, \"pan-left\", \"pan-right\", \"pan-up\" and \"pan-down\" (move the diagram 64 points when it is larger than its stage) and \"recentre\" (back to the step's focus); in Review \"here\": back to the step that owns the hunk under the cursor."),
+    cmd("change.back", &[], "In the Change view: step back: the file picker, the note composer, a panel, an open file or the selection goes first; with none of them, the view closes."),
+    cmd("change.select", &[req("to")], "In the Change view: start a selection of lines at the cursor (\"start\"; again to let it go), or clear it (\"clear\"). j and k stretch it; the next note is written on it."),
+    cmd("change.note", &[req("scope")], "In the Change view: write a note on the cursor's line or the selection (\"line\"; a line that has a note edits it), on the cursor's hunk (\"hunk\"), edit the note under the cursor (\"edit\") or delete it (\"delete\")."),
+    cmd("change.notes", &[], "In the Change view: list every note; Enter jumps to one, e edits it, d d deletes it."),
+    cmd("change.files", &[], "In the Change view: jump to any file of the repository at the head of the change, by fuzzy name."),
+    cmd("change.grep", &[], "In the Change view: search the whole repository at the head of the change (prefix re: for a regular expression)."),
+    cmd("change.summary", &[], "In the Change view: the closing summary: hunks reviewed, only scrolled past and pending, lines seen, notes, and exporting the notes."),
     // The app.
     cmd("app.help", &[], "Show the keys."),
     cmd("app.palette", &[], "Open the command palette: every command by name, with its key."),
@@ -172,6 +191,13 @@ pub fn palette_entries() -> Vec<(String, String)> {
     add("Paste", "terminal.paste");
     add("Next agent", "agent.next");
     add("Previous agent", "agent.prev");
+    add("Open change", "change.open");
+    add("Close change", "change.close");
+    add("Generate walkthrough", "change.generate");
+    add("Closing summary", "change.summary");
+    add("Notes of the change", "change.notes");
+    add("Go to file in the change", "change.files");
+    add("Search the repository", "change.grep");
     add("Toggle sidebar", "sidebar.toggle");
     add("Show the keys", "app.help");
     add("Settings", "app.settings");

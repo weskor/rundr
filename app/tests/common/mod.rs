@@ -3,6 +3,8 @@
 // Each test crate uses some of these.
 #![allow(dead_code)]
 
+pub mod fake_claude;
+pub mod repo;
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};

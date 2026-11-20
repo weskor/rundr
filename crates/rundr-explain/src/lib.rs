@@ -1,0 +1,28 @@
+//! The core of rundr's change review ("explain MR"): the data model, git access, diff parsing, sessions on disk,
+//! coverage, notes export, repository search and the flag parser. A Rust port of the logic of
+//! `tools/explain-mr/` (the Electron reference). No UI and no async: every call blocks, so the app runs them on a
+//! worker thread. No dependency on rune.
+//!
+//! - [`model`]: serde structs that read and write the reference's JSON.
+//! - [`git`]: every child process (`run_git`, `run_tool`): argument arrays, cleaned env, byte cap, timeout.
+//! - [`diff`]: [`diff::parse`] and [`diff::load`] build a [`model::DiffIndex`]; hunk ids and refs are defined there.
+//! - [`change`]: [`change::resolve`] (commit, range, PR) and [`change::for_space`] (a worktree's committed work).
+//! - [`paths`], [`store`]: `$RUNDR_HOME/explain/sessions/<repoKey>/<base12>..<head12>/` and its files.
+//! - [`coverage`], [`notes`], [`search`], [`args`], [`lockfiles`]: as named.
+//! - [`generator`] (the directory `gen/`: `gen` is a reserved word in edition 2024): the model call, prompt, checks and
+//!   the run that writes `walkthrough.json`. [`cli`]: the `rundr explain generate | import` commands.
+
+pub mod args;
+pub mod cli;
+pub mod change;
+pub mod coverage;
+pub mod diff;
+#[path = "gen/mod.rs"]
+pub mod generator;
+pub mod git;
+pub mod lockfiles;
+pub mod model;
+pub mod notes;
+pub mod paths;
+pub mod search;
+pub mod store;

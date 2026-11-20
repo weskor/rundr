@@ -1,0 +1,311 @@
+//! The Walkthrough player on the window's side: what each key and press does to the one [`Walk`] a [`ChangeView`] holds, what
+//! the poll does on every frame (play on, rest, move on, count a manual step's lines as seen), and the two ways between the
+//! player and Review ("Open in Review", and `w` back). The state and its rules are [`super::walk`]'s; what is drawn is
+//! [`super::player`]'s.
+//!
+//! Everything runs on the app clock (`Tx::clock`), which a headless run steps virtually, so `--at` stops inside a step at a
+//! place the schedule names. While a step plays the poll asks for the next frame; it reports a change only when what is drawn
+//! differs (a new word, a pixel of the scrubber, an edge on its way), so a resting player draws nothing.
+
+use super::diagram::{self, Frame, Placed};
+use super::keys::Act;
+use super::pan::Way;
+use super::steps;
+use super::walk::{self, Arrival, Moved};
+use super::{ChangeView, Mode};
+use crate::state::Rundr;
+use rune::Tx;
+use std::rc::Rc;
+use std::time::Duration;
+
+/// How long the lines of a step opened in Review stay washed, in seconds.
+pub const EMPHASIS: f64 = 1.2;
+
+/// The lines of a step's excerpt, picked out in Review for a moment after "Open in Review".
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Emphasis {
+    pub f: u32,
+    pub h: u32,
+    pub from: u32,
+    pub to: u32,
+    /// The clock reading it ends at.
+    pub until: f64,
+}
+
+/// What a key or press asks of the player.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WalkAct {
+    Toggle,
+    Next,
+    Previous,
+    Replay,
+    Faster,
+    Slower,
+    /// The speed button: the next speed, wrapping round.
+    Speed,
+    /// "Open in Review".
+    Open,
+    /// `w` in Review: back to the step that owns the hunk under the cursor.
+    Owner,
+    /// `j` and `k`, `ctrl-d` and `ctrl-u`: scroll the code.
+    Scroll { down: bool, half: bool },
+    /// `shift-h` `shift-j` `shift-k` `shift-l`: move the diagram's window over a drawing larger than its stage.
+    Pan(Way),
+    /// `0`: back to the step's focus.
+    Recentre,
+}
+
+impl WalkAct {
+    /// What a `change.walk` command names.
+    pub fn parse(name: &str) -> Option<WalkAct> {
+        Some(match name {
+            "play" => WalkAct::Toggle,
+            "next" => WalkAct::Next,
+            "previous" => WalkAct::Previous,
+            "replay" => WalkAct::Replay,
+            "faster" => WalkAct::Faster,
+            "slower" => WalkAct::Slower,
+            "speed" => WalkAct::Speed,
+            "open" => WalkAct::Open,
+            "here" => WalkAct::Owner,
+            "recentre" => WalkAct::Recentre,
+            _ => return Way::parse(name).map(WalkAct::Pan),
+        })
+    }
+
+    /// What the Review motions mean in the player: `j` and `k` scroll the code, `n` is the next step (the next match, in Review)
+    /// and `Enter` opens the step in Review.
+    pub fn of(act: Act) -> Option<WalkAct> {
+        Some(match act {
+            Act::Down => WalkAct::Scroll { down: true, half: false },
+            Act::Up => WalkAct::Scroll { down: false, half: false },
+            Act::HalfDown => WalkAct::Scroll { down: true, half: true },
+            Act::HalfUp => WalkAct::Scroll { down: false, half: true },
+            Act::SearchNext => WalkAct::Next,
+            Act::Activate | Act::Open => WalkAct::Open,
+            _ => return None,
+        })
+    }
+}
+
+impl ChangeView {
+    /// Takes `walkthrough` as the one the view plays: the player starts on its first step, not playing, and what was worked out for the
+    /// last one (the reveal plan, the placed diagram, the narration's colours) is dropped.
+    pub fn install_walkthrough(&mut self, walkthrough: Option<rundr_explain::model::Walkthrough>) {
+        self.walkthrough = walkthrough;
+        self.walk = walk::Walk::new(self.steps(), walk::wpm());
+        self.plan = self.walkthrough.as_ref().map(|w| super::reveal::plan(&w.nodes, &w.edges, &w.steps)).unwrap_or_default();
+        self.placed.borrow_mut().take();
+        self.spans.borrow_mut().take();
+        self.emphasis = None;
+        self.pan.forget();
+    }
+
+    /// Whether the player is what the view shows: Walkthrough mode, a change to read and a walkthrough with steps.
+    pub fn walk_ready(&self) -> bool {
+        self.mode == Mode::Walkthrough && self.ready_to_read() && !self.steps().is_empty()
+    }
+
+    /// The diagram placed in a stage `size` points: computed once per walkthrough and stage size, kept until either changes.
+    pub fn placed(&self, size: [f32; 2]) -> Option<Rc<Placed>> {
+        let w = self.walkthrough.as_ref().filter(|_| !self.steps().is_empty())?;
+        if size[0] < 1.0 || size[1] < 1.0 {
+            return None;
+        }
+        let key = [size[0].round() as i32, size[1].round() as i32];
+        let mut cache = self.placed.borrow_mut();
+        if let Some((at, p)) = cache.as_ref()
+            && *at == key
+        {
+            return Some(p.clone());
+        }
+        let p = Rc::new(diagram::layout(&w.nodes, &w.edges, [key[0] as f32, key[1] as f32]));
+        *cache = Some((key, p.clone()));
+        Some(p)
+    }
+
+    /// The diagram's frame at the player's position: what [`diagram::draw`] shows.
+    pub fn frame(&self) -> Option<Frame<'_>> {
+        let walkthrough = self.walkthrough.as_ref()?;
+        let total = self.walk.schedule()?.total;
+        Some(Frame { walkthrough, plan: &self.plan, step: self.walk.step, t: self.walk.head.t, total, playing: self.walk.playing || self.walk.head.t > 0.0 })
+    }
+
+    /// The file and hunk of the kit's state that step `n` is on.
+    pub fn step_place(&self, n: usize) -> Option<(u32, u32)> {
+        let step = self.steps().get(n)?;
+        let f = self.diff.file_index(&step.path)?;
+        let h = super::index_file(&self.index, &self.file_map, f)?.hunks.iter().position(|h| h.id == step.hunk_id)?;
+        Some((f as u32, h as u32))
+    }
+
+    /// Counts the changed lines of step `n`'s excerpt as seen, through the walkthrough (`via.walkthrough`). True when coverage changed.
+    pub fn mark_step(&mut self, n: usize, now: f64) -> bool {
+        let Some(step) = self.steps().get(n) else { return false };
+        let Some(index) = self.index.as_ref() else { return false };
+        let Some((file, hunk)) = index.files.iter().find_map(|f| f.hunks.iter().find(|h| h.id == step.hunk_id).map(|h| (f, h))) else { return false };
+        // Held to the hunk before anything is collected: a range the file names is not trusted.
+        let Some((from, to)) = steps::span(step, hunk.lines.len()) else { return false };
+        let lines: Vec<u32> = (from..=to).collect();
+        self.cover.mark_walkthrough(index, file, hunk, &lines, now)
+    }
+
+    /// What the poll does for the player at `now`: plays on, rests, moves on, counts a manual step as seen once its dwell is over (`active`:
+    /// the window is active and nothing floats over the view), and asks for the next frame while it plays. True when what is drawn changed.
+    pub fn walk_tick(&mut self, active: bool, now: f64, tx: &mut Tx) -> bool {
+        if !self.walk_ready() {
+            self.walk.pause(now);
+            self.walk.unwatch();
+            return false;
+        }
+        let before = self.walk.word();
+        let mut changed = self.walk.update(now) != Moved::No;
+        let dwell = walk::dwell_secs();
+        if let Some(n) = self.walk.watch(active, now, dwell) {
+            changed |= self.mark_step(n, now);
+        }
+        if self.walk.playing {
+            tx.wake_after(Duration::ZERO);
+        } else if let Some(due) = self.walk.next_due(dwell) {
+            tx.wake_at(due);
+        }
+        let drawing = self.frame().is_some_and(|f| f.is_drawing());
+        changed |= self.walk.changed(drawing);
+        // The narration scrolls to keep the word being spoken in sight.
+        if self.walk.word() != before && self.walk.playing {
+            tx.scroll_into_view(super::player::WORD_KEY);
+        }
+        changed
+    }
+
+    /// Scrolls the code panel: a line, or half a panel.
+    pub(super) fn scroll_code(&mut self, down: bool, half: bool, tx: &mut Tx) {
+        let Some(step) = self.steps().get(self.walk.step) else { return };
+        // The lines the panel shows: the step's, held to its hunk's; a step whose hunk is not in this diff shows its own excerpt.
+        let lines = match steps::hunk_len(&self.index, &step.hunk_id) {
+            Some(len) => steps::span(step, len).map_or(0, |(a, b)| (b - a) as usize + 1),
+            None => step.excerpt.split('\n').count(),
+        };
+        let content = lines as f32 * super::view::LINE_H;
+        let room = (content - self.code_box).max(0.0);
+        let by = if half { (self.code_box / super::view::LINE_H / 2.0).floor().max(1.0) } else { 1.0 } * super::view::LINE_H;
+        self.walk.code_y = (self.walk.code_y + if down { by } else { -by }).clamp(0.0, room);
+        tx.scroll_to_y(super::player::code_key(self.walk.step), self.walk.code_y);
+    }
+
+    /// "Open in Review": the player pauses, the view goes to Review with the cursor on the step's first line (its file unfolded) and the
+    /// lines of the excerpt washed for a moment. Err when the step's hunk is not in this diff: nothing changes then.
+    pub fn open_in_review(&mut self, now: f64, tx: &mut Tx) -> Result<(), String> {
+        let n = self.walk.step;
+        let missing = |v: &ChangeView| format!("\u{201c}{}\u{201d} is not in this diff.", v.steps().get(n).map_or("", |s| s.title.as_str()));
+        let Some((f, h)) = self.step_place(n) else { return Err(missing(self)) };
+        let step = self.steps()[n].clone();
+        let Some((from, to)) = super::index_hunk(&self.index, &self.file_map, f as usize, h as usize).and_then(|(_, hunk)| steps::span(&step, hunk.lines.len())) else { return Err(missing(self)) };
+        self.walk.pause(now);
+        self.walk.unwatch();
+        if !self.show_step(n, tx) {
+            return Err(format!("\u{201c}{}\u{201d} is not in this diff.", step.title));
+        }
+        self.mode = Mode::Review;
+        self.emphasis = Some(Emphasis { f, h, from, to, until: now + EMPHASIS });
+        self.rows_rev += 1;
+        Ok(())
+    }
+
+    /// Whether lines `from..=to` of hunk `h` of file `f` are the ones Review is picking out.
+    pub fn emphasised(&self, f: u32, h: u32, line: u32) -> bool {
+        self.emphasis.is_some_and(|e| e.f == f && e.h == h && (e.from..=e.to).contains(&line))
+    }
+}
+
+// ---- the window's side ---------------------------------------------------------------------------------------------------------
+
+impl Rundr {
+    /// Whether the front view's step dwell may run: the window is active and nothing floats over the view. (The view being in front
+    /// in Walkthrough mode is `walk_ready` and the poll's.)
+    pub(super) fn change_watching_walk(&self) -> bool {
+        self.window_active && self.overlays.is_empty() && !self.change_picker.is_open()
+    }
+
+    /// `change.walk`: what a key or a press asks of the player.
+    pub fn change_walk(&mut self, to: &str, tx: &mut Tx) {
+        let Some(act) = WalkAct::parse(to) else { return };
+        let Some(id) = self.change_front().map(str::to_owned) else { return };
+        self.walk_act(&id, act, tx.clock(), tx);
+    }
+
+    /// Runs `act` on the player of view `id` at `now`.
+    pub(super) fn walk_act(&mut self, id: &str, act: WalkAct, now: f64, tx: &mut Tx) {
+        let Some(v) = self.changes.get_mut(id) else { return };
+        if !v.ready_to_read() {
+            return;
+        }
+        if act == WalkAct::Owner {
+            return self.walk_here(id, now, tx);
+        }
+        if !v.walk_ready() {
+            return;
+        }
+        // The position first, so a key acts on where the clock has got to.
+        v.walk.update(now);
+        match act {
+            WalkAct::Toggle => v.walk.toggle(now),
+            WalkAct::Next => v.walk.next(now),
+            WalkAct::Previous => v.walk.previous(now),
+            WalkAct::Replay => v.walk.replay(now),
+            WalkAct::Faster => v.walk.speed_step(true),
+            WalkAct::Slower => v.walk.speed_step(false),
+            WalkAct::Speed => v.walk.speed_cycle(),
+            WalkAct::Scroll { down, half } => v.scroll_code(down, half, tx),
+            WalkAct::Open => {
+                if let Err(message) = v.open_in_review(now, tx) {
+                    return self.toast("Step", message, true, None);
+                }
+                self.change_remember(tx);
+            }
+            WalkAct::Owner => {}
+            WalkAct::Pan(_) | WalkAct::Recentre => return self.walk_pan(id, act, now, tx),
+        }
+        if let Some(v) = self.changes.get_mut(id) {
+            // Playing asks for frames; a step reached by hand starts being watched from this moment.
+            if v.walk.playing {
+                tx.wake_after(Duration::ZERO);
+            }
+        }
+    }
+
+    /// `w` in Review: back to the player, on the step that owns the hunk under the cursor, as a manual arrival.
+    fn walk_here(&mut self, id: &str, now: f64, tx: &mut Tx) {
+        let Some(v) = self.changes.get_mut(id) else { return };
+        if v.mode != Mode::Review {
+            return;
+        }
+        if v.steps().is_empty() {
+            return self.toast("Walkthrough", "This change has no walkthrough with steps yet. rundr explain generate writes one.", false, None);
+        }
+        let Some(n) = v.step_at_cursor() else { return self.toast("Walkthrough", "No step is on this hunk.", false, None) };
+        v.walk.goto(n, Arrival::Manual, now);
+        self.change_mode(Mode::Walkthrough, tx);
+    }
+
+    /// A press on step `n` of the rail while the player is showing: a manual arrival at it (the same step again starts it over).
+    pub(super) fn walk_goto(&mut self, n: usize, tx: &mut Tx) {
+        let now = tx.clock();
+        let Some(id) = self.change_front().map(str::to_owned) else { return };
+        let Some(v) = self.changes.get_mut(&id).filter(|v| v.walk_ready()) else { return };
+        v.walk.update(now);
+        v.walk.goto(n, Arrival::Manual, now);
+        if v.walk.playing {
+            tx.wake_after(Duration::ZERO);
+        }
+    }
+
+    /// The code panel was laid out with `height` points of room.
+    pub fn walk_code_box(&mut self, space: &str, height: f32) {
+        if let Some(v) = self.changes.get_mut(space)
+            && (v.code_box - height).abs() > 0.5
+        {
+            v.code_box = height;
+        }
+    }
+}

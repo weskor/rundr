@@ -143,3 +143,90 @@ fn sidebar() {
 fn sidebar_local() {
     check("sidebar-local");
 }
+
+// The Change view's scenes (`change-git` needs a git repository and `change-walk-file` a file a model wrote, so neither is here).
+
+#[test]
+fn change_review() {
+    check("change-review");
+}
+
+#[test]
+fn change_steps() {
+    check("change-steps");
+}
+
+#[test]
+fn change_steps_seen() {
+    check("change-steps-seen");
+}
+
+#[test]
+fn change_empty() {
+    check("change-empty");
+}
+
+#[test]
+fn change_loading() {
+    check("change-loading");
+}
+
+#[test]
+fn change_notes() {
+    check("change-notes");
+}
+
+#[test]
+fn change_compose() {
+    check("change-compose");
+}
+
+#[test]
+fn change_summary() {
+    check("change-summary");
+}
+
+#[test]
+fn change_fill() {
+    check("change-fill");
+}
+
+#[test]
+fn change_bars() {
+    check("change-bars");
+}
+
+#[test]
+fn change_classic() {
+    check("change-classic");
+}
+
+#[test]
+fn change_walk() {
+    check("change-walk");
+}
+
+#[test]
+fn change_walk_summary() {
+    check("change-walk-summary");
+}
+
+#[test]
+fn change_generating() {
+    check("change-generating");
+}
+
+#[test]
+fn change_replace_confirm() {
+    check("change-replace-confirm");
+}
+
+#[test]
+fn change_stale() {
+    check("change-stale");
+}
+
+#[test]
+fn change_chips() {
+    check("change-chips");
+}

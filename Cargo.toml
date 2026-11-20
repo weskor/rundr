@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/rundr-core", "crates/rundr-term", "app"]
+members = ["crates/rundr-core", "crates/rundr-term", "crates/rundr-explain", "app"]
 
 [workspace.package]
 edition = "2024"
@@ -10,7 +10,12 @@ publish = false
 [workspace.dependencies]
 rundr-core = { path = "crates/rundr-core" }
 rundr-term = { path = "crates/rundr-term" }
-ghostty-sys = { path = "../herdr-app/crates/ghostty-sys" }
+rundr-explain = { path = "crates/rundr-explain" }
+# herdr-app's terminal core, pinned. To build against a local herdr-app checkout, put this in your own untracked
+# ~/.cargo/config.toml (or pass it with `cargo --config`), never in the repo:
+#   [patch."https://github.com/herdrdev/herdr-app"]
+#   ghostty-sys = { path = "/path/to/herdr-app/crates/ghostty-sys" }
+ghostty-sys = { git = "https://github.com/herdrdev/herdr-app", rev = "a547b16ccb5e8811b2dd8b3b901d31df8f05e55a" }
 rune = { git = "https://github.com/anomalyco/rune", rev = "7ed827a2b969ec737323c3e80d2bfc1b8032b609" }
 rune-kit = { git = "https://github.com/anomalyco/rune", rev = "7ed827a2b969ec737323c3e80d2bfc1b8032b609" }
 anyhow = "1"
@@ -18,3 +23,5 @@ async-channel = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tracing = "0.1"
+sha1 = "0.11"
+tempfile = "3"

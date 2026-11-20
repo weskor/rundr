@@ -1,0 +1,95 @@
+/* Design tokens (ARCHITECTURE.md section 8). Dark by default, light under prefers-color-scheme. */
+
+:root {
+  color-scheme: dark;
+
+  /* Colour */
+  --bg: #0e0f11;
+  --surface: #16181b;
+  --raised: #1d2024;
+  --rule: #2a2e33;
+  --fg: #e9e7e2;
+  --muted: #8d9198;
+  --faint: #5a5e65;
+  --accent: #f2b441; /* cursor, current step, current word, the one primary button */
+  --add: #3fb27f;
+  --del: #e5677a;
+  --read: #6aa9ff; /* coverage */
+  --note: #b39df3;
+  --on-accent: #0e0f11;
+  --add-bg: rgb(63 178 127 / 12%);
+  --del-bg: rgb(229 103 122 / 12%);
+  --scrim: rgb(14 15 17 / 72%);
+
+  /* Grid: 8 px base, 4 px half-step inside controls */
+  --s1: 4px;
+  --s2: 8px;
+  --s3: 12px;
+  --s4: 16px;
+  --s5: 20px;
+  --s6: 24px;
+  --s8: 32px;
+  --s10: 40px;
+  --s12: 48px;
+  --s16: 64px;
+  --margin: 24px; /* page margin */
+  --gutter: 16px; /* between columns */
+  --pad: 16px; /* panel padding */
+
+  /* Row heights */
+  --row-code: 20px;
+  --row-status: 24px;
+  --row-list: 32px;
+  --row-bar: 48px;
+  --rail: 288px;
+
+  /* Type: font shorthands, weight size/line-height family */
+  --font-sans: 'IBM Plex Sans', system-ui, sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
+  --text-body: 400 13px/20px var(--font-sans);
+  --text-transcript: 400 15px/24px var(--font-sans);
+  --text-title: 500 20px/28px var(--font-sans);
+  --text-code: 400 12px/20px var(--font-mono);
+  --text-eyebrow: 500 11px/16px var(--font-mono);
+  --track-eyebrow: 0.08em;
+
+  /* Shape */
+  --radius-control: 4px;
+  --radius-panel: 8px;
+  --hairline: 1px solid var(--rule);
+  --bar: 2px; /* focus and cursor bar on the left edge */
+
+  /* Motion */
+  --dur-state: 160ms;
+  --dur-enter: 320ms;
+  --ease: ease-out;
+}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    color-scheme: light;
+    --bg: #f7f6f3;
+    --surface: #ffffff;
+    --raised: #f0eee9;
+    --rule: #dedbd4;
+    --fg: #1b1c1e;
+    --muted: #6b6f76;
+    --faint: #a3a6ab;
+    --accent: #b87400;
+    --add: #1f8a5b;
+    --del: #c43d55;
+    --read: #2f6fd0;
+    --note: #6d4fd6;
+    --on-accent: #ffffff;
+    --add-bg: rgb(31 138 91 / 12%);
+    --del-bg: rgb(196 61 85 / 12%);
+    --scrim: rgb(247 246 243 / 72%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-state: 0ms;
+    --dur-enter: 0ms;
+  }
+}

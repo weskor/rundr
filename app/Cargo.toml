@@ -12,6 +12,7 @@ path = "src/main.rs"
 [dependencies]
 rundr-core.workspace = true
 rundr-term.workspace = true
+rundr-explain.workspace = true
 rune.workspace = true
 rune-kit.workspace = true
 rune-theme-opencode = { git = "https://github.com/anomalyco/rune", rev = "7ed827a2b969ec737323c3e80d2bfc1b8032b609" }

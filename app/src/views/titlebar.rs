@@ -11,6 +11,9 @@ use rune_kit::{ControlSize, IconButton, IconButtonVariant, Kit};
 use rune_theme_opencode::icons as ic;
 use serde_json::json;
 
+/// The id of the Change view's chip among the tabs (a real tab's id is `tb…`).
+const CHANGE_TAB: &str = "change";
+
 /// The titlebar's height at zoom 1, points.
 pub const HEIGHT: f32 = 44.0;
 
@@ -104,7 +107,8 @@ fn tool(k: &Kit, s: &Rundr, icon: &'static rune::Icon, label: &'static str, key:
 
 pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>, lights: f32) -> El {
     let infos: Vec<TabInfo> = s.model.active_space().map(|sp| data::tab_infos(&s.model, sp, &s.live)).unwrap_or_default();
-    let active = infos.iter().find(|t| t.active).map(|t| t.id.clone());
+    // The Change view's chip trails the tabs while it is open; it is the selected one while the view is in front.
+    let active = if s.change_front().is_some() { Some(CHANGE_TAB.to_owned()) } else { infos.iter().find(|t| t.active).map(|t| t.id.clone()) };
     let plus = IconButton::new(&ic::PLUS)
         .control_size(ControlSize::Large)
         .variant(IconButtonVariant::GhostMuted)
@@ -114,7 +118,7 @@ pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>, lights
         .key("new-tab");
     let plus = super::tip_keys(&s.keymap, plus, "New tab", Some("tab.new"));
     let strip = TabStrip::new("tabs", TabOrientation::Horizontal)
-        .tabs(infos.iter().map(|i| item_of(s, i, k)))
+        .tabs(infos.iter().map(|i| item_of(s, i, k)).chain(s.change_open().then(|| TabItem::new(CHANGE_TAB, "Change").icon(&ic::REVIEW))))
         .active(active.as_deref())
         // A tab can be the place a peek flies to (keep as tab).
         .matched_prefix(Some("tab"))
@@ -122,10 +126,18 @@ pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>, lights
         .drag_state(&s.tabs, |s: &mut Rundr| &mut s.tabs)
         .close_icon(&ic::XMARK_SMALL)
         .trailing_action(plus)
-        .on_select(|s: &mut Rundr, id: &str, tx: &mut Tx| s.run("tab.select", json!({ "id": id }), tx))
-        .on_close(|s: &mut Rundr, id: &str, tx: &mut Tx| s.run("tab.close", json!({ "id": id }), tx))
-        .on_double_click(|s: &mut Rundr, id: &str, tx: &mut Tx| s.run("tab.rename", json!({ "id": id }), tx))
-        .on_reorder(|s: &mut Rundr, r: TabReorder, tx: &mut Tx| s.run("tab.move", json!({ "id": r.id, "index": r.to + 1 }), tx))
+        .on_select(|s: &mut Rundr, id: &str, tx: &mut Tx| if id == CHANGE_TAB { s.run("change.open", serde_json::Value::Null, tx) } else { s.run("tab.select", json!({ "id": id }), tx) })
+        .on_close(|s: &mut Rundr, id: &str, tx: &mut Tx| if id == CHANGE_TAB { s.run("change.close", serde_json::Value::Null, tx) } else { s.run("tab.close", json!({ "id": id }), tx) })
+        .on_double_click(|s: &mut Rundr, id: &str, tx: &mut Tx| {
+            if id != CHANGE_TAB {
+                s.run("tab.rename", json!({ "id": id }), tx)
+            }
+        })
+        .on_reorder(|s: &mut Rundr, r: TabReorder, tx: &mut Tx| {
+            if r.id != CHANGE_TAB {
+                s.run("tab.move", json!({ "id": r.id, "index": r.to + 1 }), tx)
+            }
+        })
         .build_layered(k, layer);
     let tools = row()
         .key("tools")

@@ -1,0 +1,340 @@
+//! What sits over the diff or instead of it besides the composer: the panels (the list of notes, the repository grep, the
+//! closing summary), and the way `Escape` and `q` peel them off one at a time before the view itself closes. The keys they
+//! take are routed here first (`Rundr::change_layer_act`); everything else is the diff's.
+
+use super::keys::Act;
+use super::rows::Row;
+use super::{ChangeView, index_file};
+use crate::state::Rundr;
+use rune::Tx;
+use rundr_explain::coverage::{ClosingSummary, Standing, closing_summary, hunk_standings};
+use rundr_explain::model::Note;
+use rundr_explain::notes::{anchor_text, note_anchor, notes_to_markdown, order_notes};
+use rundr_explain::store;
+
+/// The panel in front of the diff, if there is one.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Panel {
+    #[default]
+    None,
+    /// `space n`: every note; `active` is the row the keys are on, in the order of [`ChangeView::listed_notes`].
+    Notes { active: usize },
+    /// `space g`: the repository search (its state is [`ChangeView::grep`]).
+    Grep,
+    /// `space e`: the closing summary; `active` is the hunk the keys are on, in [`ChangeView::summary`]'s list.
+    Summary { active: usize },
+}
+
+impl Panel {
+    /// Whether the panel is a list the view's own keys move in (`j`, `k`, `Enter`), as opposed to one with an input.
+    pub fn is_list(self) -> bool {
+        matches!(self, Panel::Notes { .. } | Panel::Summary { .. })
+    }
+}
+
+/// One line of the closing summary's lists: a hunk and where it stands.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SummaryHunk {
+    pub standing: Standing,
+    /// The kit's file and the hunk in it, which `goto` takes.
+    pub f: usize,
+    pub h: usize,
+    pub path: String,
+    pub title: String,
+}
+
+/// What the closing summary panel shows: the figures and the hunks they count, grouped by where they stand.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Summary {
+    pub figures: ClosingSummary,
+    /// Reviewed, then scrolled past, then pending, each in diff order.
+    pub hunks: Vec<SummaryHunk>,
+}
+
+impl ChangeView {
+    /// Whether keys go to the diff: no search input, composer or grep input has them.
+    pub fn keys_free(&self) -> bool {
+        !self.search.open && self.compose.is_none() && self.panel != Panel::Grep
+    }
+
+    /// Whether something covers the diff, so what is in its rows is not being read.
+    pub fn covered(&self) -> bool {
+        self.compose.is_some() || self.panel != Panel::None || self.buffer.is_some()
+    }
+
+    /// Lets go of everything that sits over the diff (the view closed, or its space was left).
+    pub fn reset_layers(&mut self) {
+        self.panel = Panel::None;
+        self.selection = None;
+        self.compose_cancel();
+        if self.buffer.is_some() {
+            self.leave_buffer();
+        }
+    }
+
+    /// The notes in the order the list and the export read them: by file, hunk and line; those whose hunk is no longer in the
+    /// diff come last. Indices into the view's notes.
+    pub fn listed_notes(&self) -> Vec<usize> {
+        let all = self.notes.all();
+        let Some(index) = &self.index else { return (0..all.len()).collect() };
+        let ordered = order_notes(index, &all);
+        let position = |note: &Note| all.iter().position(|n| n.id == note.id);
+        ordered.placed.iter().map(|p| p.note).chain(ordered.unanchored.iter().copied()).filter_map(position).collect()
+    }
+
+    /// Where note `n` is, as the export says it (`src/app.rs:12-14`), and its body.
+    pub fn note_line(&self, n: usize) -> Option<(String, String)> {
+        let note = self.notes.get(n)?;
+        let hunk = self.index.as_ref().and_then(|i| i.files.iter().find(|f| f.path == note.path)).and_then(|f| f.hunks.iter().find(|h| h.id == note.hunk_id));
+        Some((anchor_text(&note_anchor(&note, hunk)), note.body.clone()))
+    }
+
+    /// Whether note `n`'s hunk is no longer in the diff (a refresh moved the range, or the code was rewritten): the notes list and the
+    /// export say so.
+    pub fn note_unanchored(&self, n: usize) -> bool {
+        let (Some(note), Some(index)) = (self.notes.get(n), self.index.as_ref()) else { return false };
+        !index.files.iter().any(|f| f.hunks.iter().any(|h| h.id == note.hunk_id))
+    }
+
+    /// The closing summary of the change as it stands.
+    pub fn summary(&self) -> Option<Summary> {
+        let index = self.index.as_ref()?;
+        let figures = closing_summary(index, &self.cover.file(), &self.notes.file());
+        let mut hunks: Vec<SummaryHunk> = hunk_standings(index, &self.cover.file())
+            .into_iter()
+            .filter_map(|(fi, hi, standing)| {
+                let file = index.files.get(fi)?;
+                let f = self.diff.file_index(&file.path)?;
+                // The kit's file has the same hunks, or the index would not have been matched to it.
+                index_file(&self.index, &self.file_map, f)?;
+                Some(SummaryHunk { standing, f, h: hi, path: file.path.clone(), title: self.hunk_title(f, hi) })
+            })
+            .collect();
+        let rank = |s: Standing| match s {
+            Standing::Reviewed => 0,
+            Standing::Scrolled => 1,
+            Standing::Pending => 2,
+        };
+        hunks.sort_by_key(|h| rank(h.standing));
+        Some(Summary { figures, hunks })
+    }
+
+    /// Every countable hunk is read: the footer offers the summary.
+    pub fn all_read(&self) -> bool {
+        let t = self.total();
+        t.hunks_total > 0 && t.hunks_read == t.hunks_total
+    }
+
+    /// Looks at whether every hunk that counts is read now, once the view's reading has been looked at: the footer's offer of the
+    /// closing summary appears when the last one has just become read, and goes when one stops being so. A change that is already
+    /// read when it is first looked at offers nothing.
+    pub fn watch_offer(&mut self) {
+        let now = self.all_read();
+        if now && self.was_read == Some(false) {
+            self.offer = true;
+        }
+        if !now {
+            self.offer = false;
+        }
+        self.was_read = Some(now);
+    }
+
+    /// Moves the cursor to line `line` of hunk `h` of file `f` (the hunk's header with none), unfolding the file when it is
+    /// folded and leaving the file buffer when it is open. False when the rows have no such place.
+    pub fn goto(&mut self, f: usize, h: usize, line: Option<u32>, tx: &mut Tx) -> bool {
+        if self.buffer.is_some() {
+            self.leave_buffer();
+        }
+        if self.diff.files().get(f).is_none() {
+            return false;
+        }
+        if self.diff.collapsed(f) {
+            self.diff.set_collapsed(f, false);
+            self.rebuild_rows();
+        }
+        let (fu, hu) = (f as u32, h as u32);
+        let at = line.and_then(|i| self.rows.iter().position(|r| *r == Row::Line { f: fu, h: hu, i })).or_else(|| self.rows.iter().position(|r| *r == Row::Hunk { f: fu, h: hu }));
+        let Some(at) = at else { return false };
+        self.rail.focus = false;
+        self.move_to(at, tx);
+        true
+    }
+}
+
+// ---- the window's side -------------------------------------------------------------------------------------------------
+
+impl Rundr {
+    /// The keys the layers take before the diff does (`true`: this one was taken): opening the panels, the notes and the
+    /// selection, what a panel does with `j`, `k` and `Enter`, the file buffer's own motions, a selection's `j` and `k`.
+    pub(super) fn change_layer_act(&mut self, id: &str, act: Act, tx: &mut Tx) -> bool {
+        match act {
+            Act::OpenNotes => return self.change_open_notes(id, tx),
+            Act::OpenFiles => return self.change_open_files(id),
+            Act::OpenGrep => return self.change_open_grep(id, tx),
+            Act::OpenSummary => return self.change_open_summary(id, tx),
+            _ => {}
+        }
+        if self.change_note_act(id, act, tx) {
+            return true;
+        }
+        let Some(v) = self.changes.get_mut(id) else { return false };
+        let (list, buffer) = (v.panel.is_list(), v.buffer.is_some());
+        if !list && !buffer {
+            // A selection: `j` and `k` stretch it, and any other key lets it go.
+            if v.selection.is_some() && !matches!(act, Act::Down | Act::Up) {
+                v.selection = None;
+            }
+            if v.selection.is_some() {
+                v.select_move(act == Act::Down, tx);
+                return true;
+            }
+            return false;
+        }
+        // A list panel or the file buffer: the keys move in it, and nothing reaches the diff behind it.
+        if list { self.change_panel_list_act(id, act, tx) } else { self.change_buffer_act(id, act, tx) }
+    }
+
+    /// `j`, `k` and `Enter` in the list of notes or the summary. Every other key is the panel's too: none reaches the diff.
+    fn change_panel_list_act(&mut self, id: &str, act: Act, tx: &mut Tx) -> bool {
+        let Some(v) = self.changes.get_mut(id) else { return true };
+        let (notes, hunks) = (v.listed_notes(), v.summary().map(|s| s.hunks).unwrap_or_default());
+        let (summary, active) = match v.panel {
+            Panel::Notes { active } => (false, active),
+            Panel::Summary { active } => (true, active),
+            _ => return false,
+        };
+        let len = if summary { hunks.len() } else { notes.len() };
+        let current = active.min(len.saturating_sub(1));
+        let moved = match act {
+            Act::Down => Some((current + 1).min(len.saturating_sub(1))),
+            Act::Up => Some(current.saturating_sub(1)),
+            Act::Top => Some(0),
+            Act::Bottom => Some(len.saturating_sub(1)),
+            _ => None,
+        };
+        if let Some(to) = moved {
+            v.panel = if summary { Panel::Summary { active: to } } else { Panel::Notes { active: to } };
+            tx.scroll_into_view(if summary { super::panels::summary_row_key(to) } else { super::panels::notes_row_key(to) });
+            return true;
+        }
+        if act == Act::Activate {
+            if summary {
+                if let Some(h) = hunks.get(current) {
+                    v.panel = Panel::None;
+                    v.goto(h.f, h.h, None, tx);
+                    self.change_remember(tx);
+                }
+            } else if let Some(n) = notes.get(current).copied() {
+                self.change_jump_note(id, n, tx);
+            }
+        }
+        true
+    }
+
+    /// Escape and `q`: the innermost thing goes first: the file picker, the composer, a panel, the file buffer, the
+    /// selection; with none of them, the view closes.
+    pub fn change_back(&mut self, tx: &mut Tx) {
+        let Some(id) = self.change_front().map(str::to_owned) else { return };
+        if self.change_picker.is_open() {
+            self.change_picker.close();
+            return;
+        }
+        let Some(v) = self.changes.get_mut(&id) else { return self.close_change(tx) };
+        if v.compose.is_some() {
+            return self.change_compose_cancel(tx);
+        }
+        if v.panel != Panel::None {
+            v.panel = Panel::None;
+            tx.blur();
+        } else if v.buffer.is_some() {
+            v.leave_buffer();
+            self.change_remember(tx);
+        } else if v.selection.is_some() {
+            v.selection = None;
+        } else if v.search.open {
+            self.change_search_cancel(tx);
+        } else {
+            self.close_change(tx);
+        }
+    }
+
+    /// `space n`: the list of notes, on the note the cursor is on or the first.
+    fn change_open_notes(&mut self, id: &str, tx: &mut Tx) -> bool {
+        self.change_picker.close();
+        if let Some(v) = self.changes.get_mut(id) {
+            v.compose_cancel();
+            let listed = v.listed_notes();
+            let active = v.note_at_cursor().and_then(|n| listed.iter().position(|m| *m == n)).unwrap_or(0);
+            v.panel = Panel::Notes { active };
+        }
+        tx.focus("notes-list", false);
+        true
+    }
+
+    /// `space e` and the command `change.summary`: the closing summary.
+    pub fn change_open_summary(&mut self, id: &str, tx: &mut Tx) -> bool {
+        self.change_picker.close();
+        if let Some(v) = self.changes.get_mut(id) {
+            v.compose_cancel();
+            v.offer = false;
+            v.panel = Panel::Summary { active: 0 };
+        }
+        tx.focus("summary-list", false);
+        true
+    }
+
+    /// A panel's close button, Escape, a press outside.
+    pub fn change_panel_close(&mut self) {
+        if let Some(v) = self.change_front().map(str::to_owned).and_then(|id| self.changes.get_mut(&id)) {
+            v.panel = Panel::None;
+        }
+    }
+
+    /// Enter on a note in the list, or a press on it: the cursor goes to the note's line, its file unfolded.
+    pub fn change_jump_note(&mut self, id: &str, n: usize, tx: &mut Tx) {
+        let Some(v) = self.changes.get_mut(id) else { return };
+        let Some(target) = v.note_target_of(n) else {
+            return self.toast("Notes", "That note's hunk is no longer in this diff.", false, None);
+        };
+        let (f, h) = target.hunk();
+        let line = match target {
+            super::note::Target::Lines { start, .. } => Some(start),
+            super::note::Target::Hunk { .. } => None,
+        };
+        v.panel = Panel::None;
+        v.goto(f as usize, h as usize, line, tx);
+        self.change_remember(tx);
+    }
+
+    /// A press on a hunk of the summary: the cursor goes there.
+    pub fn change_jump_hunk(&mut self, f: usize, h: usize, tx: &mut Tx) {
+        let Some(id) = self.change_front().map(str::to_owned) else { return };
+        if let Some(v) = self.changes.get_mut(&id) {
+            v.panel = Panel::None;
+            v.goto(f, h, None, tx);
+        }
+        self.change_remember(tx);
+    }
+
+    /// "Export notes": `notes.md` in the session's folder (written atomically), the same text on the clipboard, and the path
+    /// in a toast. Nothing goes anywhere else.
+    pub fn change_export(&mut self, tx: &mut Tx) {
+        let Some(id) = self.change_front().map(str::to_owned) else { return };
+        let Some(v) = self.changes.get_mut(&id) else { return };
+        let (Some(change), Some(index)) = (v.change.as_ref(), v.index.as_ref()) else { return };
+        let markdown = notes_to_markdown(change, index, &v.notes.file());
+        let Some(dir) = v.notes.dir() else {
+            return self.toast("Could not export the notes", "This change has no session folder to write into.", true, None);
+        };
+        // What was written but not saved yet goes with it: the export and notes.json say the same.
+        let flushed = v.notes.flush();
+        let path = dir.join("notes.md");
+        match flushed.map_err(|e| e.to_string()).and_then(|()| store::write_atomic(&path, markdown.as_bytes()).map_err(|e| e.to_string())) {
+            Ok(()) => {
+                tx.copy(markdown);
+                self.toast("Notes exported", format!("{} \u{b7} copied", path.display()), false, None);
+            }
+            Err(message) => self.toast("Could not export the notes", message, true, None),
+        }
+    }
+}

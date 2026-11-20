@@ -129,6 +129,11 @@ pub static ARROW_UP: Icon = Icon {
     body: r#"<path d="M8.5 14V2.5M3.5 7.5L8.5 2.5L13.5 7.5" stroke="currentColor"/>"#,
 };
 pub static CHEVRON_DOWN: Icon = Icon { name: "rundr-chevron-down", view: 16.0, body: r#"<path d="M5.5 6.5L8.5 9.5L11.5 6.5" stroke="currentColor"/>"# };
+/// The fold chevron of a closed row: `CHEVRON_DOWN`'s path with its axes swapped, so it is on the same half units. Drawn directly
+/// (the Change view's file rows turn between the two); no rune icon is swapped for it.
+pub static CHEVRON_RIGHT: Icon = Icon { name: "rundr-chevron-right", view: 16.0, body: r#"<path d="M6.5 5.5L9.5 8.5L6.5 11.5" stroke="currentColor"/>"# };
+/// The chevron of an up button: `CHEVRON_DOWN` turned over, on the same half units. Drawn directly, as `CHEVRON_RIGHT` is.
+pub static CHEVRON_UP: Icon = Icon { name: "rundr-chevron-up", view: 16.0, body: r#"<path d="M5.5 9.5L8.5 6.5L11.5 9.5" stroke="currentColor"/>"# };
 /// The tree's chevron (`kit-chevron-down`, turned a quarter for a closed row).
 pub static TREE_CHEVRON: Icon = Icon {
     name: "rundr-tree-chevron",
@@ -161,6 +166,110 @@ pub static LAYERS: Icon = Icon {
     view: 16.0,
     body: r#"<path d="M8.5 2.5L14.5 5.5L8.5 8.5L2.5 5.5Z" stroke="currentColor" fill="none" stroke-linejoin="round"/><path d="M2.5 8.5L8.5 11.5L14.5 8.5M2.5 11.5L8.5 14.5L14.5 11.5" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"/>"#,
 };
+/// The Change view's "Regenerate walkthrough" (a circular arrow): an arc of three quarters on pixel centres with a 45 degree head at its
+/// end. Drawn directly (rune's `refresh` is soft at scale 1: ridge 0.07), measured with the diagram glyphs.
+pub static REGENERATE: Icon = Icon {
+    name: "rundr-regenerate",
+    view: 16.0,
+    body: r#"<path d="M14.5 8.5A6 6 0 1 1 8.5 2.5" stroke="currentColor" fill="none" stroke-linecap="round"/><path d="M6 0.5L8.5 2.5L6 4.5" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"/>"#,
+};
+/// The progress list's done mark (a tick): two 45 degree runs through pixel centres. Drawn directly (rune's `check-small` is soft at
+/// scale 1: ridge 0.12), measured with the diagram glyphs.
+pub static CHECK: Icon = Icon {
+    name: "rundr-check",
+    view: 16.0,
+    body: r#"<path d="M3.5 8.5L6.5 11.5L12.5 5.5" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"/>"#,
+};
+/// The diagram stage's "Recentre" (a crosshair): a ring and four ticks, on pixel centres, so it is as crisp at scale 1 as the other glyphs here.
+pub static RECENTRE: Icon = Icon {
+    name: "rundr-recentre",
+    view: 16.0,
+    body: r#"<circle cx="8.5" cy="8.5" r="3" stroke="currentColor" fill="none"/><path d="M8.5 1.5V4.5M8.5 12.5V15.5M1.5 8.5H4.5M12.5 8.5H15.5" stroke="currentColor" fill="none" stroke-linecap="round"/>"#,
+};
+
+// ---- the walkthrough's diagram and transport -----------------------------------------------------------------------------
+//
+// One glyph per kind of node, in the corner of its box, and the transport's four. Drawn on the pixel grid they are shown at,
+// as the icons above are (strokes on half units, whole-unit circle extremes and 45 degree runs through pixel centres), and
+// measured by `tests::the_diagram_glyphs_and_the_transport_icons_are_crisp_at_scale_1`. Drawn directly, no rune icon is
+// swapped for them.
+
+/// A page with its corner turned down.
+pub static KIND_FILE: Icon = Icon {
+    name: "rundr-kind-file",
+    view: 14.0,
+    body: r#"<path d="M3.5 1.5H8.5L11.5 4.5V12.5H3.5Z M8.5 1.5V4.5H11.5" stroke="currentColor" fill="none" stroke-linejoin="round"/>"#,
+};
+/// Four squares.
+pub static KIND_MODULE: Icon = Icon {
+    name: "rundr-kind-module",
+    view: 14.0,
+    body: r#"<path d="M2.5 2.5H6.5V6.5H2.5Z M8.5 2.5H12.5V6.5H8.5Z M2.5 8.5H6.5V12.5H2.5Z M8.5 8.5H12.5V12.5H8.5Z" stroke="currentColor" fill="none" stroke-linejoin="round"/>"#,
+};
+/// A hooked f, as a function is written.
+pub static KIND_FUNCTION: Icon = Icon {
+    name: "rundr-kind-function",
+    view: 14.0,
+    body: r#"<path d="M10.5 2.5H8.5C7.5 2.5 7.5 3.5 7.5 4.5V11.5C7.5 12.5 6.5 12.5 4.5 12.5M4.5 6.5H10.5" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"/>"#,
+};
+/// Angle brackets.
+pub static KIND_TYPE: Icon = Icon {
+    name: "rundr-kind-type",
+    view: 14.0,
+    body: r#"<path d="M5.5 4.5L2.5 7.5L5.5 10.5M8.5 4.5L11.5 7.5L8.5 10.5" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"/>"#,
+};
+/// A cylinder.
+pub static KIND_DATA: Icon = Icon {
+    name: "rundr-kind-data",
+    view: 14.0,
+    body: r#"<path d="M2.5 3.5C2.5 2.4 4.5 1.5 7 1.5C9.5 1.5 11.5 2.4 11.5 3.5C11.5 4.6 9.5 5.5 7 5.5C4.5 5.5 2.5 4.6 2.5 3.5ZM2.5 3.5V10.5C2.5 11.6 4.5 12.5 7 12.5C9.5 12.5 11.5 11.6 11.5 10.5V3.5" stroke="currentColor" fill="none"/>"#,
+};
+/// A head and shoulders.
+pub static KIND_ACTOR: Icon = Icon {
+    name: "rundr-kind-actor",
+    view: 14.0,
+    body: r#"<path d="M5.5 2.5H9.5V6.5H5.5Z M3.5 12.5V10.5L5.5 8.5H9.5L11.5 10.5V12.5" stroke="currentColor" fill="none" stroke-linejoin="round"/>"#,
+};
+/// A box with an arrow leaving it.
+pub static KIND_EXTERNAL: Icon = Icon {
+    name: "rundr-kind-external",
+    view: 14.0,
+    body: r#"<path d="M6.5 2.5H2.5V11.5H11.5V7.5M8.5 1.5H12.5V5.5M12.5 1.5L6.5 7.5" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"/>"#,
+};
+/// A check.
+pub static KIND_TEST: Icon = Icon {
+    name: "rundr-kind-test",
+    view: 14.0,
+    body: r#"<path d="M1.5 7.5L5.5 11.5L12.5 4.5" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"/>"#,
+};
+/// Two sliders.
+pub static KIND_CONFIG: Icon = Icon {
+    name: "rundr-kind-config",
+    view: 14.0,
+    body: r#"<path d="M1.5 4.5H3.5M7.5 4.5H12.5M1.5 9.5H7.5M11.5 9.5H12.5" stroke="currentColor" fill="none" stroke-linecap="round"/><circle cx="5.5" cy="4.5" r="2" stroke="currentColor" fill="none"/><circle cx="9.5" cy="9.5" r="2" stroke="currentColor" fill="none"/>"#,
+};
+
+/// The transport's play, pause, previous step and next step: solid shapes with their straight edges on whole units.
+pub static PLAY: Icon = Icon { name: "rundr-play", view: 16.0, body: r#"<path d="M5 3L13 8L5 13Z" fill="currentColor"/>"# };
+pub static PAUSE: Icon = Icon { name: "rundr-pause", view: 16.0, body: r#"<path d="M4 3H7V13H4Z M9 3H12V13H9Z" fill="currentColor"/>"# };
+pub static STEP_BACK: Icon = Icon { name: "rundr-step-back", view: 16.0, body: r#"<path d="M3 3H5V13H3Z M13 3V13L6 8Z" fill="currentColor"/>"# };
+pub static STEP_FORWARD: Icon = Icon { name: "rundr-step-forward", view: 16.0, body: r#"<path d="M11 3H13V13H11Z M3 3V13L10 8Z" fill="currentColor"/>"# };
+
+/// The glyph in the corner of a node of `kind`.
+pub fn kind(kind: rundr_explain::model::NodeKind) -> &'static Icon {
+    use rundr_explain::model::NodeKind;
+    match kind {
+        NodeKind::File => &KIND_FILE,
+        NodeKind::Module => &KIND_MODULE,
+        NodeKind::Function => &KIND_FUNCTION,
+        NodeKind::Type => &KIND_TYPE,
+        NodeKind::Data => &KIND_DATA,
+        NodeKind::Actor => &KIND_ACTOR,
+        NodeKind::External => &KIND_EXTERNAL,
+        NodeKind::Test => &KIND_TEST,
+        NodeKind::Config => &KIND_CONFIG,
+    }
+}
 
 /// What draws in place of the icon rune names `name`: rundr's drawing of it, or `None` to keep rune's.
 pub fn own(name: &str) -> Option<&'static Icon> {
@@ -325,6 +434,55 @@ mod tests {
         println!("ridge {:20} 14 pt  rune {rune:.2}  rundr {mine:.2}  | ink at scale 2: rune {ink_rune:.1} rundr {ink_mine:.1}", BRANCH.name);
         assert!(mine >= SOFT, "ridge {mine:.2} at scale 1 (needs {SOFT})");
         assert!((0.88..=1.25).contains(&(ink_mine / ink_rune)), "{ink_mine:.0} of ink against rune's {ink_rune:.0}");
+    }
+
+    /// The diagram's glyphs (14 points, in the corner of a node's box) and the transport's icons (16 points): every stroke on a half unit,
+    /// so they are as crisp at scale 1 as the icons rundr keeps of rune's (ridge share over `SOFT`).
+    #[test]
+    fn the_diagram_glyphs_and_the_transport_icons_are_crisp_at_scale_1() {
+        let glyphs: [(&Icon, u32); 16] = [
+            (&KIND_FILE, 14),
+            (&KIND_MODULE, 14),
+            (&KIND_FUNCTION, 14),
+            (&KIND_TYPE, 14),
+            (&KIND_DATA, 14),
+            (&KIND_ACTOR, 14),
+            (&KIND_EXTERNAL, 14),
+            (&KIND_TEST, 14),
+            (&KIND_CONFIG, 14),
+            (&PLAY, 16),
+            (&PAUSE, 16),
+            (&STEP_BACK, 16),
+            (&STEP_FORWARD, 16),
+            (&REGENERATE, 16),
+            (&CHECK, 16),
+            (&RECENTRE, 16),
+        ];
+        for (icon, pt) in glyphs {
+            let r = ridge(icon, pt, 1.0);
+            println!("ridge {:24} {pt:>2} pt  {r:.2}", icon.name);
+            assert!(icon.view == pt as f32, "{}: drawn on the grid it is shown at", icon.name);
+            assert!(r >= SOFT, "{}: ridge {r:.2} at scale 1 (needs {SOFT})", icon.name);
+            assert!(own(icon.name).is_none(), "{} is drawn directly, not swapped for a rune icon", icon.name);
+        }
+    }
+
+    #[test]
+    fn every_kind_of_node_has_its_own_glyph() {
+        use rundr_explain::model::NodeKind::*;
+        let kinds = [File, Module, Function, Type, Data, Actor, External, Test, Config];
+        let names: std::collections::HashSet<&str> = kinds.iter().map(|k| kind(*k).name).collect();
+        assert_eq!(names.len(), kinds.len());
+    }
+
+    /// The closed chevron is the open one turned a quarter: as crisp at scale 1 and as heavy at scale 2.
+    #[test]
+    fn the_closed_chevron_is_as_crisp_and_as_heavy_as_the_open_one() {
+        let (open, closed) = (ridge(&CHEVRON_DOWN, 16, 1.0), ridge(&CHEVRON_RIGHT, 16, 1.0));
+        println!("ridge chevron 16 pt  open {open:.2}  closed {closed:.2}");
+        assert!(closed >= SOFT && (closed - open).abs() < 0.05, "closed {closed:.2}, open {open:.2}");
+        let (a, b) = (ink(&CHEVRON_DOWN, 32), ink(&CHEVRON_RIGHT, 32));
+        assert!((0.98..=1.02).contains(&(b / a)), "{b:.1} of ink against the open chevron's {a:.1}");
     }
 
     #[test]

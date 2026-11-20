@@ -117,6 +117,32 @@ impl TextSmoothing {
     }
 }
 
+/// How the Change view draws what a change added and removed (`settings.json`'s `change_style`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ChangeStyle {
+    /// The whole row is washed in the colour, as a code review tool does.
+    #[default]
+    Fill,
+    /// Only a thin vertical bar and the colour of the line number mark the line.
+    Bars,
+    /// A `+` or `-` in front of the line, as in a terminal's diff; no backgrounds.
+    Classic,
+}
+
+impl ChangeStyle {
+    pub const ALL: [ChangeStyle; 3] = [ChangeStyle::Fill, ChangeStyle::Bars, ChangeStyle::Classic];
+
+    /// The name the Settings window shows.
+    pub fn label(self) -> &'static str {
+        match self {
+            ChangeStyle::Fill => "Fill",
+            ChangeStyle::Bars => "Bars",
+            ChangeStyle::Classic => "Classic",
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -140,6 +166,9 @@ pub struct Settings {
     pub sounds: bool,
     /// A system notification for the same.
     pub notifications: bool,
+    /// How the Change view draws added and removed lines: `fill` (a background across the row), `bars` (a thin bar and a coloured
+    /// line number only) or `classic` (a `+` or `-` sign, no backgrounds). The words that changed inside a line are marked in all three.
+    pub change_style: ChangeStyle,
 }
 
 impl Default for Settings {
@@ -153,6 +182,7 @@ impl Default for Settings {
             terminal_opacity: 1.0,
             minimum_contrast: 1.0,
             terminal_smoothing: TextSmoothing::Auto,
+            change_style: ChangeStyle::Fill,
             sounds: true,
             notifications: true,
         }
@@ -260,6 +290,20 @@ mod tests {
         let s = Settings { terminal_smoothing: TextSmoothing::Off, ..Default::default() };
         assert!(s.text().contains(r#""terminal_smoothing": "off""#), "written where a person looks for it");
         assert_eq!(Settings::parse(&s.text()).unwrap(), s);
+    }
+
+    #[test]
+    fn the_change_style_is_fill_unless_a_file_says_bars_or_classic_and_round_trips() {
+        assert_eq!(Settings::default().change_style, ChangeStyle::Fill);
+        assert_eq!(Settings::parse("{}").unwrap().change_style, ChangeStyle::Fill, "a file from before the setting existed");
+        for (text, want) in [("fill", ChangeStyle::Fill), ("bars", ChangeStyle::Bars), ("classic", ChangeStyle::Classic)] {
+            assert_eq!(Settings::parse(&format!(r#"{{"change_style": "{text}"}}"#)).unwrap().change_style, want);
+            let s = Settings { change_style: want, ..Default::default() };
+            assert!(s.text().contains(&format!(r#""change_style": "{text}""#)), "written where a person looks for it");
+            assert_eq!(Settings::parse(&s.text()).unwrap(), s);
+        }
+        assert!(Settings::parse(r#"{"change_style": "stripes"}"#).is_err());
+        assert_eq!(ChangeStyle::ALL.map(ChangeStyle::label), ["Fill", "Bars", "Classic"]);
     }
 
     #[test]

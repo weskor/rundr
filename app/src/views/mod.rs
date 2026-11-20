@@ -159,8 +159,9 @@ pub fn view(s: &Rundr, cx: &mut Cx<Rundr>) -> El {
     let mut layer = Vec::new();
     let band = titlebar::band(cx, zoom);
     let bar = titlebar::build(s, cx, k, &mut layer, lights);
-    // Right of the sidebar: the tabs over the panes.
-    let work = col().key("work").grow(1.0).min_w(0.0).h_full().child(bar).child(main_area::build(s, cx, k, &mut layer));
+    // Right of the sidebar: the tabs over the panes, or over the Change view when the space has it in front.
+    let main = if s.change_front().is_some() { crate::change::view::build(s, cx, k, &mut layer) } else { main_area::build(s, cx, k, &mut layer) };
+    let work = col().key("work").grow(1.0).min_w(0.0).h_full().child(bar).child(main);
     let body = row()
         .key("body")
         .w_full()

@@ -1,3 +1,5 @@
+# ghostty-sys's build script runs zig from inside ~/.cargo/git/checkouts, where the mise shim cannot see mise.toml.
+# scripts/zig picks Zig 0.16 explicitly (mise if installed, else zig on PATH; RUNDR_ZIG overrides it).
+# Not `force`, so a ZIG exported in your shell or set in your own ~/.cargo/config.toml still wins.
 [env]
-# libghostty-vt (ghostty-sys) builds with Zig 0.16.
-ZIG = "/Users/wesleyvandekorput/Workspace/herdr/.tools/zig-dl/zig-aarch64-macos-0.16.0/zig"
+ZIG = { value = "scripts/zig", relative = true }

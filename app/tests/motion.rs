@@ -91,7 +91,12 @@ fn render(scene: &str, script: &str, at: f64, env: &[(&str, &str)], snap: bool) 
 }
 
 const ZOOM: &str = r#"[{"t": 0.5, "type": "tap", "key": "zoom-p2"}]"#;
-const SPLIT: &str = r#"[{"t": 0.5, "type": "key", "name": "d", "cmd": true}]"#;
+/// Splits the focused pane right: herdr-app's keys differ by platform (`cmd-d` on macOS, `ctrl-shift-o` elsewhere).
+const SPLIT: &str = if cfg!(target_os = "macos") {
+    r#"[{"t": 0.5, "type": "key", "name": "d", "cmd": true}]"#
+} else {
+    r#"[{"t": 0.5, "type": "key", "name": "o", "cmd": true, "shift": true}]"#
+};
 const NOTHING: &str = "[]";
 
 /// The grid is fitted to the landed pane once, not to every frame of the animation on the way:
@@ -204,8 +209,17 @@ fn reduce_motion_cross_fade_draws_every_terminal_copy() {
 /// moving frame; the pane holds it up). Measured in pixels down a column inside the header.
 #[test]
 fn a_pane_keeps_its_header_in_its_frame_while_it_changes_height() {
-    const VSPLIT: &str = r#"[{"t": 0.5, "type": "key", "name": "d", "cmd": true, "shift": true}]"#;
-    const VZOOM: &str = r#"[{"t": 0.3, "type": "key", "name": "d", "cmd": true, "shift": true}, {"t": 1.0, "type": "tap", "key": "zoom-p1"}]"#;
+    // Splits it down: `cmd-shift-d` on macOS, `ctrl-shift-e` elsewhere.
+    const VSPLIT: &str = if cfg!(target_os = "macos") {
+        r#"[{"t": 0.5, "type": "key", "name": "d", "cmd": true, "shift": true}]"#
+    } else {
+        r#"[{"t": 0.5, "type": "key", "name": "e", "cmd": true, "shift": true}]"#
+    };
+    const VZOOM: &str = if cfg!(target_os = "macos") {
+        r#"[{"t": 0.3, "type": "key", "name": "d", "cmd": true, "shift": true}, {"t": 1.0, "type": "tap", "key": "zoom-p1"}]"#
+    } else {
+        r#"[{"t": 0.3, "type": "key", "name": "e", "cmd": true, "shift": true}, {"t": 1.0, "type": "tap", "key": "zoom-p1"}]"#
+    };
     let cases = [("split in two", VSPLIT, [0.52, 0.55, 0.6, 0.7]), ("zoom from a column", VZOOM, [1.05, 1.1, 1.15, 1.3])];
     for (what, script, times) in cases {
         for t in times {

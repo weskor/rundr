@@ -5,6 +5,7 @@
 
 mod agents;
 mod alerts;
+mod change;
 mod commands;
 mod core_sync;
 mod dispatch;
@@ -80,9 +81,20 @@ fn on_focus(s: &mut Rundr, active: bool, tx: &mut Tx) {
 
 fn on_quit(s: &mut Rundr, _tx: &mut Tx) {
     s.drain_documents();
+    s.change_generate_stop_all();
+    s.change_flush(true);
+    s.save_ui();
 }
 
 fn main() {
+    // `rundr explain …` is a command line, not a window: run it and leave before anything else (no GPU, no core
+    // connection, no settings read).
+    let mut args = std::env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned());
+    if args.next().as_deref() == Some("explain") {
+        let rest: Vec<String> = args.collect();
+        let mut io = rundr_explain::cli::Io::from_process();
+        std::process::exit(rundr_explain::cli::run(&rest, &mut io));
+    }
     #[cfg(target_os = "macos")]
     rundr_core::core_bin::fill_path();
     rune::prewarm_gpu();
@@ -101,6 +113,9 @@ fn main() {
         .compositor(rundr_term::TermCompositor::new())
         .on_ime(on_ime)
         .on_focus(on_focus)
+        // Tab visits every control, buttons included, whatever macOS's keyboard navigation setting says: the note composer's Tab
+        // goes field, Add note, Cancel (Windows and Linux always do).
+        .tab_visits_controls(true)
         .on_quit(on_quit);
     if views::titlebar::emulates_lights() {
         app = app.chrome(views::titlebar::emulated_chrome());

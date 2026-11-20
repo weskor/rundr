@@ -1,0 +1,483 @@
+//! The Change view's keys that are more than one key: `gg`, `]c`, `[c`, `z o`, `z a`, `d d`, the bare `]` and `[`, and the
+//! `space` keys (`space s` the steps, `space n` the notes, `space f` files, `space g` the repository, `space e` the summary). A `rune::Chord` is one key, so these live here, with fixed defaults
+//! (they are not remappable; the single keys are, in the `change` section of keys.json). Port of the sequencer in
+//! `tools/explain-mr/src/renderer/keys.ts`, which decides the rules:
+//!
+//! - A key that is also the start of a longer sequence (`]` next to `] c`) waits [`HELD`] for the next key. When
+//!   that key does not continue the sequence, the short one fires at once and the key is then handled on its own:
+//!   `] j` is next file, then down; `] ]` is next file twice.
+//! - A prefix with nothing bound on its own (`g`, `z`, `space`) waits [`PREFIX`] and then lapses.
+//! - The time is the window's clock in seconds (`Tx::clock`, which a headless run steps virtually), so a script
+//!   and a person see the same waits.
+//!
+//! One rule differs from the reference: Escape with keys pending drops them and does nothing else (the reference
+//! drops them and then also acts as Escape, which here would close the view on the way out of a half-typed `g`).
+
+use rune::{Key, KeyEvent};
+
+/// How long a complete sequence that is also a prefix waits for its continuation, in seconds.
+pub const HELD: f64 = 0.250;
+/// How long a prefix with no binding of its own waits before it lapses, in seconds.
+pub const PREFIX: f64 = 2.0;
+
+/// What a key (or sequence) asks of the buffer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Act {
+    Down,
+    Up,
+    Top,
+    Bottom,
+    HalfDown,
+    HalfUp,
+    NextHunk,
+    PrevHunk,
+    NextFile,
+    PrevFile,
+    SearchBegin,
+    SearchNext,
+    SearchPrev,
+    /// `z o`: open all of what is under the cursor (a bar, a header, a folded file).
+    Open,
+    /// `z k` and `z j` on a bar: open a chunk of its lines, the ones next to the hunk below (up) or above (down).
+    OpenUp,
+    OpenDown,
+    /// `Enter`: the same, and fold or unfold on a file's header.
+    Activate,
+    /// `z a`: fold the file under the cursor, or unfold it.
+    FoldFile,
+    /// `m`: mark the cursor's hunk as read, or take the mark off.
+    MarkHunk,
+    /// `M`: the same for every hunk of the cursor's file.
+    MarkFile,
+    /// `space s`: the keys go to the rail of steps, or back to the diff.
+    Rail,
+    /// `V`: starts a selection at the cursor (again: clears it); `j` and `k` then extend it.
+    SelectStart,
+    /// `Escape` with a selection.
+    SelectClear,
+    /// `c`: a note on the cursor's line, or on the selection (edits the note that is there).
+    NoteLine,
+    /// `C`: a note on the cursor's hunk.
+    NoteHunk,
+    /// `e`: edit the note under the cursor, or the list's.
+    NoteEdit,
+    /// `d d`: delete the note under the cursor, or the list's.
+    NoteDelete,
+    /// `space n`: the list of notes.
+    OpenNotes,
+    /// `space f` and `ctrl-p`: jump to any file of the repository.
+    OpenFiles,
+    /// `space g`: search the repository.
+    OpenGrep,
+    /// `space e` and `change.summary`: the closing summary.
+    OpenSummary,
+}
+
+impl Act {
+    /// The motion a `change.move` command names.
+    pub fn motion(name: &str) -> Option<Act> {
+        Some(match name {
+            "down" => Act::Down,
+            "up" => Act::Up,
+            "top" => Act::Top,
+            "bottom" => Act::Bottom,
+            "half-down" => Act::HalfDown,
+            "half-up" => Act::HalfUp,
+            "next-hunk" => Act::NextHunk,
+            "prev-hunk" => Act::PrevHunk,
+            "next-file" => Act::NextFile,
+            "prev-file" => Act::PrevFile,
+            _ => return None,
+        })
+    }
+
+    /// What a `change.search` command names.
+    pub fn search(name: &str) -> Option<Act> {
+        Some(match name {
+            "begin" => Act::SearchBegin,
+            "next" => Act::SearchNext,
+            "prev" => Act::SearchPrev,
+            _ => return None,
+        })
+    }
+
+    /// What a `change.mark` command names.
+    pub fn mark(name: &str) -> Option<Act> {
+        Some(match name {
+            "hunk" => Act::MarkHunk,
+            "file" => Act::MarkFile,
+            _ => return None,
+        })
+    }
+
+    /// What a `change.note` command names.
+    pub fn note(name: &str) -> Option<Act> {
+        Some(match name {
+            "line" => Act::NoteLine,
+            "hunk" => Act::NoteHunk,
+            "edit" => Act::NoteEdit,
+            "delete" => Act::NoteDelete,
+            _ => return None,
+        })
+    }
+
+    /// What a `change.select` command names.
+    pub fn select(name: &str) -> Option<Act> {
+        Some(match name {
+            "start" => Act::SelectStart,
+            "clear" => Act::SelectClear,
+            _ => return None,
+        })
+    }
+}
+
+/// The sequences, as the tokens of their keys.
+pub const BINDINGS: &[(&[&str], Act)] = &[
+    (&["g", "g"], Act::Top),
+    (&["]", "c"], Act::NextHunk),
+    (&["[", "c"], Act::PrevHunk),
+    (&["]"], Act::NextFile),
+    (&["["], Act::PrevFile),
+    (&["z", "o"], Act::Open),
+    (&["z", "k"], Act::OpenUp),
+    (&["z", "j"], Act::OpenDown),
+    (&["z", "a"], Act::FoldFile),
+    (&["d", "d"], Act::NoteDelete),
+    (&["space", "s"], Act::Rail),
+    (&["space", "n"], Act::OpenNotes),
+    (&["space", "f"], Act::OpenFiles),
+    (&["space", "g"], Act::OpenGrep),
+    (&["space", "e"], Act::OpenSummary),
+];
+
+/// Prefixes with nothing bound on their own to fire. After `space` the next key is swallowed even when it starts nothing (a
+/// stray `space` never turns the next key into a motion).
+const RESERVED: &[&str] = &["space"];
+
+/// The key as the sequencer names it (`j`, `G`, `]`, `space`, `ctrl-d`, `escape`, `enter`), or `None` for keys that
+/// are never part of a sequence: Tab, bare modifiers, a platform shortcut (`cmd-`), function keys.
+pub fn token_of(ev: &KeyEvent) -> Option<String> {
+    let m = ev.mods;
+    match &ev.key {
+        Key::Escape => Some("escape".into()),
+        Key::Enter => Some("enter".into()),
+        Key::Text(t) if t.chars().count() == 1 => {
+            let c = t.chars().next()?;
+            // Ctrl+Alt is AltGr off macOS: what it types is plain text (`]` on many layouts).
+            if m.ctrl && !m.alt {
+                Some(format!("ctrl-{}", c.to_ascii_lowercase()))
+            } else if m.logo && !m.ctrl {
+                None
+            } else if c == ' ' {
+                Some("space".into())
+            } else {
+                Some(t.clone())
+            }
+        }
+        // Ctrl-d off macOS arrives as the platform shortcut `d`; on macOS the platform shortcut is ⌘, not a key here.
+        Key::Command(c) if m.ctrl => Some(format!("ctrl-{c}")),
+        _ => None,
+    }
+}
+
+/// What one key did.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Fed {
+    /// Acts to run, in order.
+    pub fired: Vec<Act>,
+    /// The key was used (held as the start of a sequence, completed one, or swallowed): the caller does not handle
+    /// it again. Not set when it did not continue a sequence: `] j` fires `]` and leaves `j` to the caller.
+    pub taken: bool,
+}
+
+#[derive(Debug, Default)]
+pub struct Sequencer {
+    keys: Vec<String>,
+    /// A complete binding waiting to see whether the next key continues it.
+    held: Option<Act>,
+    due: Option<f64>,
+}
+
+impl Sequencer {
+    /// The keys typed so far in an unfinished sequence, as the footer shows them (`g`, `]`, `space`).
+    pub fn pending(&self) -> String {
+        self.keys.join(" ")
+    }
+
+    /// When [`Sequencer::lapse`] has something to do, on the clock `feed` was given.
+    pub fn due(&self) -> Option<f64> {
+        self.due
+    }
+
+    /// Drops the keys without firing anything (the view changed mode, lost the keyboard, or closed).
+    pub fn reset(&mut self) {
+        *self = Sequencer::default();
+    }
+
+    /// Fires the held binding when its wait is over, and drops a prefix whose wait is.
+    pub fn lapse(&mut self, now: f64) -> Option<Act> {
+        if self.due.is_none_or(|due| now < due) {
+            return None;
+        }
+        let held = self.held.take();
+        self.reset();
+        held
+    }
+
+    /// One key at `now` (seconds).
+    pub fn feed(&mut self, token: &str, now: f64) -> Fed {
+        let mut fired = Vec::new();
+        if !self.keys.is_empty() {
+            let mut sequence = self.keys.clone();
+            sequence.push(token.to_owned());
+            if self.step(sequence, now, &mut fired) {
+                return Fed { fired, taken: true };
+            }
+            let (waiting, reserved) = (self.held.take(), RESERVED.contains(&self.keys[0].as_str()));
+            self.reset();
+            if token == "escape" {
+                return Fed { fired, taken: true };
+            }
+            if reserved {
+                return Fed { fired, taken: true };
+            }
+            fired.extend(waiting);
+        }
+        let taken = self.step(vec![token.to_owned()], now, &mut fired);
+        Fed { fired, taken }
+    }
+
+    /// Whether `sequence` is held, or completed and fired.
+    fn step(&mut self, sequence: Vec<String>, now: f64, fired: &mut Vec<Act>) -> bool {
+        let is = |keys: &[&str]| keys.len() == sequence.len() && keys.iter().zip(&sequence).all(|(a, b)| a == b);
+        let exact = BINDINGS.iter().find(|(keys, _)| is(keys)).map(|(_, act)| *act);
+        let longer = BINDINGS.iter().any(|(keys, _)| keys.len() > sequence.len() && keys.iter().zip(&sequence).all(|(a, b)| a == b));
+        let reserved = sequence.len() == 1 && RESERVED.contains(&sequence[0].as_str());
+        if longer || reserved {
+            self.due = Some(now + if exact.is_some() { HELD } else { PREFIX });
+            self.held = exact;
+            self.keys = sequence;
+            return true;
+        }
+        match exact {
+            Some(act) => {
+                self.reset();
+                fired.push(act);
+                true
+            }
+            None => false,
+        }
+    }
+}
+
+/// The sequences for the keys help: the keys as typed, and what they do.
+pub fn listing() -> Vec<(String, &'static str)> {
+    let rows: &[(&str, &str)] = &[
+        ("g g", "Go to the top"),
+        ("] c", "Next hunk"),
+        ("[ c", "Previous hunk"),
+        ("]", "Next file"),
+        ("[", "Previous file"),
+        ("z o", "Open the collapsed lines or the code around a hunk"),
+        ("z k", "On a bar of collapsed lines: open a chunk of them, up"),
+        ("z j", "On a bar of collapsed lines: open a chunk of them, down"),
+        ("z a", "Fold or unfold the file"),
+        ("d d", "Delete the note under the cursor"),
+        ("space s", "Move the keys between the steps rail and the diff"),
+        ("space n", "List the notes: j k move, Enter jumps to one, e edits it, d d deletes it"),
+        ("space f", "Jump to any file of the repository (ctrl-p too)"),
+        ("space g", "Search the whole repository"),
+        ("space e", "The closing summary, and exporting the notes"),
+    ];
+    rows.iter().map(|(k, a)| ((*k).to_owned(), *a)).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rune::Mods;
+
+    fn feed(s: &mut Sequencer, token: &str, now: f64) -> Vec<Act> {
+        let fed = s.feed(token, now);
+        assert!(fed.taken || fed.fired.len() <= 1, "{fed:?}");
+        fed.fired
+    }
+
+    #[test]
+    fn g_g_fires_on_the_second_g_and_a_lone_g_fires_nothing() {
+        let mut s = Sequencer::default();
+        assert_eq!(s.feed("g", 0.0), Fed { fired: vec![], taken: true });
+        assert_eq!(s.pending(), "g");
+        assert_eq!(s.feed("g", 0.1), Fed { fired: vec![Act::Top], taken: true });
+        assert_eq!(s.pending(), "");
+        s.feed("g", 1.0);
+        assert_eq!(s.lapse(2.999), None, "a prefix with nothing of its own waits two seconds");
+        assert_eq!(s.lapse(3.0), None, "and then lapses without firing");
+        assert_eq!(s.pending(), "");
+    }
+
+    #[test]
+    fn a_bare_bracket_fires_after_the_wait_and_not_before() {
+        let mut s = Sequencer::default();
+        assert!(s.feed("]", 10.0).taken);
+        assert_eq!(s.due(), Some(10.25));
+        assert_eq!(s.lapse(10.249), None);
+        assert_eq!(s.pending(), "]");
+        assert_eq!(s.lapse(10.25), Some(Act::NextFile));
+        assert_eq!(s.lapse(12.0), None, "once");
+        assert_eq!(s.pending(), "");
+    }
+
+    #[test]
+    fn bracket_c_is_the_hunk_jump_only() {
+        let mut s = Sequencer::default();
+        s.feed("]", 0.0);
+        assert_eq!(s.feed("c", 0.1), Fed { fired: vec![Act::NextHunk], taken: true });
+        assert_eq!(s.lapse(5.0), None, "the held ] does not fire afterwards");
+        s.feed("[", 1.0);
+        assert_eq!(feed(&mut s, "c", 1.1), [Act::PrevHunk]);
+    }
+
+    #[test]
+    fn bracket_then_j_is_the_file_jump_at_once_and_then_j_for_the_caller() {
+        let mut s = Sequencer::default();
+        s.feed("]", 0.0);
+        assert_eq!(s.feed("j", 0.1), Fed { fired: vec![Act::NextFile], taken: false });
+        assert_eq!(s.lapse(5.0), None);
+        // The same for an unbound key: it is left alone.
+        s.feed("[", 1.0);
+        assert_eq!(s.feed("x", 1.05), Fed { fired: vec![Act::PrevFile], taken: false });
+    }
+
+    #[test]
+    fn bracket_bracket_fires_the_first_at_once_and_the_second_when_its_own_wait_ends() {
+        let mut s = Sequencer::default();
+        s.feed("]", 0.0);
+        assert_eq!(s.feed("]", 0.1), Fed { fired: vec![Act::NextFile], taken: true });
+        assert_eq!(s.pending(), "]", "the second is held now");
+        assert_eq!(s.lapse(0.34), None);
+        assert_eq!(s.lapse(0.35), Some(Act::NextFile));
+    }
+
+    #[test]
+    fn z_o_and_z_a_and_a_z_that_goes_nowhere() {
+        let mut s = Sequencer::default();
+        s.feed("z", 0.0);
+        assert_eq!(feed(&mut s, "o", 0.1), [Act::Open]);
+        s.feed("z", 1.0);
+        assert_eq!(feed(&mut s, "a", 1.1), [Act::FoldFile]);
+        // z k and z j open a chunk of a bar up and down.
+        s.feed("z", 1.5);
+        assert_eq!(feed(&mut s, "k", 1.6), [Act::OpenUp]);
+        s.feed("z", 1.7);
+        assert_eq!(feed(&mut s, "j", 1.8), [Act::OpenDown]);
+        // z then q: nothing fires, and q is handled on its own.
+        s.feed("z", 2.0);
+        assert_eq!(s.feed("q", 2.1), Fed { fired: vec![], taken: false });
+        assert_eq!(s.pending(), "");
+        // g then G: the G is a motion of its own.
+        s.feed("g", 3.0);
+        assert_eq!(s.feed("G", 3.1), Fed { fired: vec![], taken: false });
+    }
+
+    #[test]
+    fn escape_drops_the_pending_keys_without_firing_them_and_is_not_a_close() {
+        let mut s = Sequencer::default();
+        s.feed("]", 0.0);
+        assert_eq!(s.feed("escape", 0.1), Fed { fired: vec![], taken: true });
+        assert_eq!(s.lapse(5.0), None);
+        assert_eq!(s.pending(), "");
+        // With nothing pending it is not the sequencer's.
+        assert_eq!(s.feed("escape", 6.0), Fed { fired: vec![], taken: false });
+    }
+
+    #[test]
+    fn space_is_reserved_and_swallows_the_key_after_it() {
+        let mut s = Sequencer::default();
+        assert!(s.feed("space", 0.0).taken);
+        assert_eq!(s.pending(), "space");
+        assert_eq!(s.feed("j", 1.999), Fed { fired: vec![], taken: true }, "inside the wait the next key is part of the reserved prefix");
+        assert_eq!(s.pending(), "");
+        s.feed("space", 5.0);
+        assert_eq!(s.lapse(7.0), None, "after two seconds it lapses");
+        assert_eq!(s.feed("j", 7.1), Fed { fired: vec![], taken: false }, "and the next key is a motion again");
+    }
+
+    #[test]
+    fn space_keys_open_the_panels_and_any_other_key_after_space_is_swallowed() {
+        let mut s = Sequencer::default();
+        s.feed("space", 0.0);
+        assert_eq!(s.feed("s", 0.5), Fed { fired: vec![Act::Rail], taken: true });
+        assert_eq!(s.pending(), "");
+        for (key, act) in [("n", Act::OpenNotes), ("f", Act::OpenFiles), ("g", Act::OpenGrep), ("e", Act::OpenSummary)] {
+            s.feed("space", 1.0);
+            assert_eq!(s.feed(key, 1.1), Fed { fired: vec![act], taken: true }, "space {key}");
+            assert_eq!(s.pending(), "");
+        }
+        // A bare `s` is nothing, and `space` then another key still does nothing but swallow it.
+        assert_eq!(s.feed("s", 2.0), Fed::default());
+        s.feed("space", 3.0);
+        assert_eq!(s.feed("x", 3.1), Fed { fired: vec![], taken: true });
+    }
+
+    #[test]
+    fn d_d_deletes_a_note_and_a_d_that_goes_nowhere_leaves_the_next_key_to_the_caller() {
+        let mut s = Sequencer::default();
+        assert_eq!(s.feed("d", 0.0), Fed { fired: vec![], taken: true });
+        assert_eq!(s.pending(), "d");
+        assert_eq!(s.feed("d", 0.1), Fed { fired: vec![Act::NoteDelete], taken: true });
+        s.feed("d", 1.0);
+        assert_eq!(s.feed("j", 1.1), Fed { fired: vec![], taken: false }, "d then j: the j is a motion");
+        s.feed("d", 2.0);
+        assert_eq!(s.lapse(4.0), None, "a lone d lapses after two seconds and does nothing");
+        assert_eq!(s.pending(), "");
+    }
+
+    #[test]
+    fn the_mark_commands_name_a_hunk_or_a_file() {
+        assert_eq!(Act::mark("hunk"), Some(Act::MarkHunk));
+        assert_eq!(Act::mark("file"), Some(Act::MarkFile));
+        assert_eq!(Act::mark("all"), None);
+    }
+
+    #[test]
+    fn keys_outside_every_sequence_are_not_taken() {
+        let mut s = Sequencer::default();
+        for token in ["j", "k", "G", "n", "N", "/", "q", "ctrl-d", "enter", "1"] {
+            assert_eq!(s.feed(token, 0.0), Fed::default(), "{token}");
+        }
+    }
+
+    fn ev(key: Key, mods: Mods) -> KeyEvent {
+        KeyEvent { key, mods }
+    }
+
+    #[test]
+    fn keys_become_tokens_and_tab_and_platform_shortcuts_never_do() {
+        let none = Mods::default();
+        let shift = Mods { shift: true, ..none };
+        let ctrl = Mods { ctrl: true, cmd: !cfg!(target_os = "macos"), ..none };
+        let altgr = Mods { ctrl: true, alt: true, cmd: !cfg!(target_os = "macos"), ..none };
+        let mac_cmd = Mods { cmd: true, logo: true, ..none };
+        assert_eq!(token_of(&ev(Key::Text("j".into()), none)).as_deref(), Some("j"));
+        assert_eq!(token_of(&ev(Key::Text("G".into()), shift)).as_deref(), Some("G"));
+        assert_eq!(token_of(&ev(Key::Text(" ".into()), none)).as_deref(), Some("space"));
+        assert_eq!(token_of(&ev(Key::Text("d".into()), ctrl)).as_deref(), Some("ctrl-d"));
+        assert_eq!(token_of(&ev(Key::Command('d'), ctrl)).as_deref(), Some("ctrl-d"));
+        assert_eq!(token_of(&ev(Key::Text("]".into()), altgr)).as_deref(), Some("]"), "AltGr types a character");
+        assert_eq!(token_of(&ev(Key::Escape, none)).as_deref(), Some("escape"));
+        assert_eq!(token_of(&ev(Key::Enter, none)).as_deref(), Some("enter"));
+        assert_eq!(token_of(&ev(Key::Tab, none)), None, "Tab is never bound");
+        assert_eq!(token_of(&ev(Key::Tab, shift)), None);
+        assert_eq!(token_of(&ev(Key::Command('t'), mac_cmd)), None, "a platform shortcut stays the global keymap's");
+        assert_eq!(token_of(&ev(Key::Function(2), none)), None);
+    }
+
+    #[test]
+    fn the_listing_names_every_sequence() {
+        let all: String = listing().iter().map(|(k, _)| k.as_str()).collect::<Vec<_>>().join("|");
+        for keys in ["g g", "] c", "[ c", "z o", "z a", "space"] {
+            assert!(all.contains(keys), "{keys} in {all}");
+        }
+    }
+}

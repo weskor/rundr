@@ -18,14 +18,15 @@ terminal itself, whose colours are the terminal palettes in `app/src/theme.rs`.
 | Surface | Built from | Where |
 |---|---|---|
 | Window frame | herdr-app's arrangement: the sidebar is the whole left side, full window height; right of it a column of the tab strip over the panes. The band (44 pt at zoom 1, `titlebar::band`) is shared by the sidebar's top strip and the tab strip, and both are `.window_drag()` regions (buttons in them keep their presses). The macOS traffic lights sit over the sidebar's top strip; `titlebar::lights` is what rune reports (`ChromeInsets::leading`, 0 in full screen and off macOS), divided by the zoom, and `Rundr::sidebar_width` makes a rail at least as wide as they are (`state::rail_width`: lights + 4, so 80). The tab strip clears whatever the sidebar's width leaves of them (`titlebar::tabs_room`: nothing now; all of them for a sidebar that is not there). Windows' caption buttons are the tab strip's trailing inset (`WindowTitlebar::from_insets`) | `views/mod.rs`, `views/titlebar.rs`, `views/sidebar.rs` |
-| Titlebar tab strip | kit `WindowTitlebar`, `TabStrip`; `IconButton`s for new tab, palette, machines, settings | `views/titlebar.rs` |
+| Titlebar tab strip | kit `WindowTitlebar`, `TabStrip`; `IconButton`s for new tab, palette, machines, settings; while a space has its Change view open, a trailing `Change` tab (`TabItem`, selected while the view is in front, closable) | `views/titlebar.rs` |
 | Sidebar top strip | a `.window_drag()` row of the band's height with the sidebar toggle (`IconButton`, `sidebar-toggle`) at its trailing edge; on a rail under the traffic lights it is bare (they fill it) and the toggle is in the head row beside New space | `views/sidebar.rs` |
-| Spaces list | kit `SidebarRow`s at `ROW_HEIGHT` (28), no gap: the avatar slot holds the space's avatar, or the branch icon on a worktree space nested one `INDENT` under its checkout; trailing, the dim `where` words (`text_faint`, cut with an ellipsis first) then the ahead (`ansi` green) and behind (`ansi` red) counts, never cut; under a worktree with an open request a plain 18 pt line with a 6 pt state dot (`st.blocked` failing, `st.done` approved, the yellow `ansi` otherwise) and the summary in `small`; a machine header per machine when more than one is known (fold chevron, state word when not connected, its own `+`); the selected row is the kit's. Rows of one group drag to reorder when none is nested; right-click is the space menu; a double press renames | `views/sidebar.rs` (`spaces_list`, `space_row`, `request_line`), `spaces.rs` |
+| Spaces list | kit `SidebarRow`s at `ROW_HEIGHT` (28), no gap: the avatar slot holds the space's avatar, or the branch icon on a worktree space nested one `INDENT` under its checkout; trailing, the dim `where` words (`text_faint`, cut with an ellipsis first) then the ahead (`ansi` green) and behind (`ansi` red) counts, never cut, then, for a space on this computer, the change chip (`Rundr::change_entry`), a 16 pt pressable in one of two states: for a session whose diff has lines to read, `seen/total` of changed lines (`small`, `text_muted`, `success.fg` once all are seen) with its tooltip "Open change · N of M lines seen"; for a linked worktree that is ahead of its upstream and has no session yet, a quiet "Review" (`small`, `text_faint`) with the tooltip "Open change" (not for a space with nothing ahead, one on another machine, one whose session has not been looked at yet, or one whose view has been made). Pressing either runs `change.open` for that row's space, whichever space is selected, and the row's own press stays `space.select`. Beside a chip the `where` words are drawn whole or left out (`keeps_place`), never cut to a bare "…", and they go before anything else is cut; under a worktree with an open request a plain 18 pt line with a 6 pt state dot (`st.blocked` failing, `st.done` approved, the yellow `ansi` otherwise) and the summary in `small`; a machine header per machine when more than one is known (fold chevron, state word when not connected, its own `+`); the selected row is the kit's. Rows of one group drag to reorder when none is nested; right-click is the space menu (New tab here, Open change, Rename, Close space; Open change opens the view of the row that was pressed); a double press renames | `views/sidebar.rs` (`spaces_list`, `space_row`, `tail_words`, `change_chip`, `request_line`), `spaces.rs` |
 | Agents list | below the Spaces list, a divider and its own scroll: a header with the sort toggle (`IconButton`), group headers 30 pt high in the status colour (`small_medium`) with the count (Done in `st.done`, the accent), and rows at `ROW_HEIGHT`: the program's 16 pt icon, the space's name in `text_base` (`text_muted` while idle and not the one in front), ` · program > title` in `text_faint`, the age in `small`, and the mark: `Spinner` working, a ring idle, a dot done, a `Needs you` pill (`blocked` at 15 % alpha) blocked; the focused agent's row is on `layer_02`. Sub-agents hang under their row with tree lines | `views/sidebar.rs` (`agents_section`, `agent_row`), `agents.rs` |
 | Sidebar footer | a `border_weak` divider and two `SidebarRow`s (`Settings`, `Add machine`), `IconButton`s on the rail | `views/sidebar.rs` (`footer`) |
 | Space avatar | herdr-app's: an 18 pt square, `radius` 5, in the space's colour with the first letter of its name (10.5 pt, 700, `k.c.black`), in a 16 pt slot (so 1 pt overhangs each side): in front of every space that is its own entry in the Spaces list; not on a worktree space nested under its checkout (the branch icon), sub-agent rows or the rail. Every avatar slot is a filled, lettered tile. The colour and letter rules are `space_colors.rs`, the hues `theme::SPACE_MARKS` | `views/sidebar.rs` (`tile`, `avatar_of`, `project_avatar`, `project_colour`), `tree.rs` (`tone`), `space_colors.rs`, `theme.rs` |
 | Worktree icon | herdr-app's `branch.svg` shape (three nodes, a line and a curve): rundr's own `icons::BRANCH`, 14 pt drawn on 14 units (circles of radius 1 on pixel centres, the line on a pixel column) so it is crisp at scale 1 (`icons::tests::the_worktree_icon_is_crisp_…`); in the kit's row icon colour (`icon_muted`, `icon_base` on the shown row) | `icons.rs`, `views/sidebar.rs` (`branch_mark`) |
 | Terminal panes | rundr's frame and header (the kit has no pane header); `IconButton`s for zoom and close; the grid is `rundr-term` | `views/main_area.rs` |
+| Change view | in place of the pane area while a space has it in front (`change/`, state in `Rundr.changes`, whether it is open, its mode and cursor in `ui.json`, never in the synced layout): a 44 pt header (the change's label and title, `N commits`, the coverage figure `N of M lines seen · H of K hunks`, kit `SegmentedControl` Walkthrough / Review, `IconButton` close), the diff, a kit `TextInput` for `/` search, a 28 pt footer (the keys typed so far, the next useful key, the cursor's file / hunk / line). The rows are the app's own over the kit's `DiffState` (parsed files, collapsed files, the unchanged lines still hidden and `DiffState::expand`): the kit's `DiffView` names a hunk by its `@@` numbers, draws no header where nothing is folded above a hunk, cannot re-word its fold row, has no cursor and tints no search hits. A hunk's header is its signature (`path:line` when git found none); the cursor row is the kit's `info` wash with a `border_focus` bar. The unchanged lines between hunks are a bar that reads "N unmodified lines" and, in `text_muted`, their line numbers (`17–37`), with three pressable targets (each a 24 pt button with a tooltip): column A's expand icon opens all of them (so does pressing the row, `Enter` and `z o`), and a chevron up and one down after the text open a chunk of `EXPAND_STEP` (20) lines (`z k`, `z j`; after a file's last hunk only down, there being no hunk below to grow from). Coverage (what has been read): a changed line is seen once it has stayed in view for the dwell (600 ms, `RUNDR_EXPLAIN_DWELL_LINE_MS` overrides it) while the window is active, the view is in front in Review, nothing floats over it and a key has been handled by it since it opened (opening, or a restart, marks nothing); `m` marks the cursor's hunk and `M` every hunk of its file; lock files, deleted files and binary files never count. A seen line carries a 2 pt mark in column A, a hunk's header `seen/total` and a check once it is read, a file's row a 4 pt bar of the share seen (`success.icon` on `layer_03`) or "not counted"; the file being read has its row pinned at the top of the diff (`sticky-file`). With a walkthrough in the session, Review has a 280 pt rail on the left (`layer_01`, kit `SidebarSection` and `SidebarRow`s: number, title, file name, a 16 pt box that is a check once the step is read and a dash with the tooltip "context only" when its excerpt has no changed line) and a strip above the diff, "Step n of m" in `text_xsmall_medium` and the step title, for the step that owns the hunk under the cursor; `space s` moves the keys between rail and diff. Loading, empty, failed, another machine and "No walkthrough yet" are plain centred states | `change/view.rs`, `change/layout.rs`, `change/mod.rs`, `change/rows.rs`, `change/keys.rs`, `change/cover.rs`, `change/dwell.rs`, `change/steps.rs` |
 | Palette | a rundr list over the kit's `TextInput` and `Keybind`; scoring and entries are rundr's | `views/palette.rs` |
 | Peek overlay | a rundr surface (a header and a live terminal); the kit has no such surface | `views/overlays.rs` |
 | Dialogs: keys, machines, add machine, confirm, rename | kit `Dialog` | `views/overlays.rs` |
@@ -115,6 +116,25 @@ done
 target/debug/rundr --scene split --script ev.json --snap out.png --tree out.json --size 1280x800 --at 2
 ```
 
+The Change view's scenes (`change-review`, `change-steps` (the same with a walkthrough of three steps, one over unchanged lines), `change-steps-seen`
+(that, part way read: 5 of 10 changed lines, the first hunk read, and the chip a second space shows), `change-empty`, `change-loading`) are drawn from
+literal data, with no git and no network, so keys and presses run on them the same way; their sessions are read from and written to `$RUNDR_HOME/explain`
+(coverage a scene already has there is left as it is, so a second run over the same home starts where the first stopped). `app/tests/change.rs` drives
+them with key scripts and reads the cursor's row, the row count, the header texts, the seen marks, the rail's boxes and the sidebar's chip back from
+`--tree` (a row's key is `f<file>.h<hunk>.l<line>`; the cursor row holds the element keyed `cursor`). The dwell is `RUNDR_EXPLAIN_DWELL_LINE_MS`
+(a headless run steps the app's clock virtually, so waits in a script are exact). A headless run ends without the app's quit hook: coverage reaches the
+disk by its 150 ms debounce, so a script leaves the debounce time before `--at`.
+
+Milestone 4 adds `change-notes` (two saved notes, the rail's note count, a selection of two lines), `change-compose` (the composer open under
+that selection, a note being typed), `change-summary` (the closing summary of a part-read change with its two notes) and one scene per change
+style, `change-fill`, `change-bars` and `change-classic` (the `change-notes` state drawn in that style). The file list, a file's text and the
+repository search a scene needs come from the fixture behind the same seam the loader uses (`change/blobs.rs`, `Blobs::Fixed`), so `space f`,
+`space g` and the file buffer run in a scene too (a scene's search takes a fixed string: `re:` says so). Elements a script finds: `selected` (a
+mark inside each selected row), `f<file>.h<hunk>.n<note>` (a saved note's row), `f<file>.h<hunk>.compose`, `change-note-input`, `compose-add`,
+`compose-cancel`, the picker's `change-files-picker-option-<path>`, `buffer-head` and `code<line>` (the file buffer), `grep-row-<n>`, the summary's
+`reviewed`/`scrolled`/`pending` figures and `export`. A script holds Shift for a press with `{"hold": "shift"}` and lets go with `{"hold": ""}`.
+`.desk/proof/m4/commands.sh` rebuilds the pictures of this milestone.
+
 The golden tests render every scene in both appearances and compare them with
 `app/tests/golden/` (12 levels per channel, at most 200 pixels beyond that). A scene's terminals
 use IBM Plex Mono, which the app ships, so the machine's fonts don't matter:
@@ -156,6 +176,136 @@ the app crisp there (each has tests, and `--scale 1` and `--scale 2` renders to 
   A new icon is drawn on half units, 45 degree strokes through pixel centres, circles with whole extremes.
 - **Surfaces the window centres** (the peek) have whole-point margins (`views::centred`): a
   percentage of the window starts on a fraction of a point and everything inside draws soft.
+
+### The Change view's column grid
+
+Every row of the Review is drawn on one grid, `change/layout.rs` (the kit has colours, type, radii, elevation and motion but no spacing
+scale, so its metrics are the ones the kit's diff view and sidebar use: the 3 pt bar, 12 and 24 pt code padding, the 8 pt inset, 16 pt
+icons). Left to right: the bar (3 pt, a spacer on rows that are not added or removed lines; the cursor's bar overlays it), column A (a 24 pt
+slot, the leading icon centred in it at 16 pt in `icon_base`: a file's fold chevron, the bar's expand-all button, a hunk's chevron, a seen
+line's mark), column B (the gutter: the old and new line numbers, right-aligned, mono; the same width on every row of a buffer; on a file row the
+file-type icon sits at the new numbers' right edge), column C (the text from 12 pt after B: path, "N unmodified lines" and its range and chunk buttons, signature, code) and
+column D (`+N −M`, right-aligned 24 pt from the edge). A file row is the chevron, the file-type icon (`file_icons::file`), the path (directory in
+`text_muted` regular, name in `text_base` medium), for a rename an arrow and the old path, then the figures and `+N −M`.
+`app/tests/change.rs` (`every_kind_of_row_puts_its_icon_gutter_text_and_counts_on_the_same_grid_columns`) reads every x and size back from `--tree`.
+
+The change style (`settings.json`'s `change_style`, set in the Settings window by a `SegmentedControl`) decides what is washed across a changed line and
+what the first column holds: `fill` (default) tints the row and its gutter and has the 3 pt bar; `bars` has the bar and the coloured line number and no
+background; `classic` has no background and a 12 pt column with a `+` or `-` in the bar's place (so column C moves 9 pt right, on every row alike). The
+words that changed inside a line are marked in all three. A selection is washed in the kit's `icon_accent` over the plain background (one range, whichever
+lines it holds), a line a note covers carries the comment icon in column A, and a saved note or the composer is a card in column C under its line.
+Floating pieces: the notes list, the repository search and the closing summary are kit `Dialog`s (their list takes the keyboard when they open, so `j`, `k`
+and `Enter` are the view's), the file jump is the kit's `Combobox` under the header's "Go to file" button. The summary's "Export notes" is the one
+`ButtonVariant::Contrast` on that screen, and so is "Add note" while the composer is open (the two are never open together).
+
+### The Walkthrough player
+
+Walkthrough mode (`change/player.rs`, state `change/walk.rs`, window side `change/playback.rs`) is a lesson player in the same card as Review. Left, the step
+rail Review has (`view::rail_with`: the same rows and checks, the player's step selected) with the narration under it; right, the strip ("Step n of m" and
+the title, Review's own), the diagram stage, the transport bar (kit `IconButton`s previous, play or pause (`IconButtonVariant::Contrast`, the one accent
+of the screen), next, each with its tooltip and key; one segment of scrubber per step, the current one filling with the position in the step; the speed
+button; "Open in Review") and the step's code on Review's column grid (`view::code_row`: bar, A holding the seen mark, the two numbers, the text with its
+syntax colours and the change style's tints; the header is a file row's: file icon in B, path in C, `+N −M` in D). The footer says where the player is and the keys.
+
+- **Clock.** One `Walk` per `ChangeView` (step, playing, arrival, speed, position): Review's "Step n of m" strip and `w` read the same step. Playback adds the
+  time between polls (`Tx::clock`, so `--at` is deterministic; at most 0.1 s a poll) times the speed (1, 1.25, 1.5, 2); 170 words a minute, or
+  `RUNDR_EXPLAIN_WPM`. A word of five letters is one beat, a sentence end waits 0.8 of a beat and a clause end 0.4. At the end of a step it rests 600 ms, then the
+  next step arrives by itself and play goes on; the last step stops. Leaving the mode or the view pauses. While a step plays the poll asks for the next frame
+  and reports a change only when what is drawn differs (a new word, a pixel of the scrubber, an edge on its way).
+- **Narration.** One `rich` text: spoken words in `text_base`, the one being spoken in `text_accent` at weight 500, the rest in `text_muted`; the spans are built
+  again when the lit word changes, not every frame, and the text scrolls to keep the word in sight. At rest at the start of a step no word is lit.
+- **Arrival and coverage.** A step is reached `Initial` (the one the mode opened on), `Manual` (next, previous, a press in the rail or the scrubber, replay, `w`
+  from Review, play on an `Initial` step) or `Auto` (the player moved on). Only a manual arrival that has been shown for the dwell (1.5 s,
+  `RUNDR_EXPLAIN_DWELL_STEP_MS`) with the window active and the mode in front counts its changed lines as seen (`via.walkthrough`); the rail's checks and the
+  header's figure follow at once.
+- **Diagram** (`change/diagram.rs`, `change/diagram/labels.rs`, `change/diagram/wrap.rs`, `change/reveal.rs`, `change/pan.rs`). A layered layout of the whole walkthrough, placed once per stage size (left to right, or top to
+  bottom, whichever fits at full size first, the loose spacing before the tight; boxes 48 pt high on the 8 pt grid, 64 pt for a label of two lines; 24 pt of padding; orthogonal edges with a port per edge on a
+  box's side and a lane per bending edge in a gap, the lanes in the order with the fewest crossings, runs that fall on one another moved 4 pt apart, arrowheads with room before the
+  box). **Node labels** longer than 28 characters are on two lines: broken at the best place at or before the 28th, a separator kept at the end of the first line (`/`, then `::`, `.`, `_`, `-`, last a
+  space, which is dropped; of one kind the last wins; a first line of 8 characters at least and a second line that fits whole are wished for before the kind, and given up where nothing grants them),
+  or at the 28th where the label has no place (`diagram/wrap.rs`); the box grows a line on the grid and the layout places it at that size, so nothing overlaps (the kind word and the glyph stay on the box's first row). Only a label
+  longer than two lines is cut, with one ellipsis ending the second, and then the whole label is the node's tooltip (before its detail where it has one). **Edge labels** are chips on their own edge: the gap in the middle of a labelled edge gets a rank of its own (a band) in which the chip is an item and every other edge that
+  crosses the gap passes beside it, so a chip never touches a box, another chip, an arrowhead or another edge's line, and its own line passes behind it (the chip is filled with the
+  stage's `bg_base`, and all chips are drawn over all lines). A chip's label is never cut: it wraps onto two or three lines at 16 characters (left to right, where a chip's width is room
+  between ranks) or 26 (top to bottom). **Composition:** the drawing is centred in the stage both ways; a graph that fits is scaled up to 1.25 at most (three nodes do not
+  look lost) and one that does not fit is scaled down to 0.8 at most (its text still reads), after which it is larger than the stage (`Placed::extent`).
+  **A drawing larger than its stage** is reachable all over: the stage is then a rune `scroll_xy` viewport (`walk-pan`) over it, so the wheel and a trackpad move it on both axes (rune clamps the scroll to the drawing, whose
+  24 pt of padding is all round it, so at either end most of the stage still shows it: at least 48 pt of the drawing, and the tests hold that), a drag of the background moves it with the pointer (the cursor is the grab hand; a press on a node or chip would take
+  the drag from the background only if it were pressable, which they are not; the diagram's text is not selectable, so a drag selects nothing), and `shift-h` `shift-j` `shift-k` `shift-l` move it 64 pt (`pan-left` `pan-down` `pan-up` `pan-right` of `change.walk`; the
+  keys do not collide with the `change` section's, nor with `global`'s, where the only `shift` chords have another modifier or are `f2`, and the Review sequencer is not fed in the player), `0` (`recentre`) goes back to the step's focus. On arriving at a step
+  (by hand or by the player, and when a taller or shorter code panel resizes the stage) the view glides to the step's focus and the ends of the edges it draws (`diagram::pan_of`: a window that holds them with a little room, whose edges cross no box or chip
+  where that can be had) on the kit's `disclosure` spring, unless every node of the focus is already whole in the stage, when it stays; a pan by hand holds until the step changes. Sides that have more of the drawing behind them fade
+  (`scroll_edge_fade`, 12 pt, rune's own: no colour, so no token), and while the view is away from the step's focus (not where the step put it, the focus not whole in the stage, no glide on its way) a 20 pt `Neutral` `IconButton` (`icons::RECENTRE`, a crosshair
+  drawn on the pixel grid), key `walk-recentre`, sits at the stage's top right with the tooltip "Recentre" and its key. A drawing that fits has none of this: no viewport, no drag, no fades, no button, and the keys do nothing.
+  A step decides what shows: nodes not introduced yet are absent, earlier ones dim (`text_muted`, `border_weak`),
+  the step's focus lit (`text_base`, an `icon_accent` border and bar); a node comes in with a rise and a fade on the kit's overlay spring (and its colours change on the control
+  spring); the step's edges draw in along their paths (`Shape::stroke_path` trimmed to the window the narration gives each, in `icon_accent`), earlier ones stay as
+  `border_strong` hairlines, and at rest at the start of a step they are whole. Each node's corner glyph is one of nine drawn in `icons.rs` on the pixel grid
+  (the `icons` tests measure them like the others); the diagram's text is the mono face, 12 pt for a label, 11 pt for the kind and an edge's label.
+- **Keys** (the `change` section of keys.json, bound in the player only, except `w`; listed in the keys help): `space` play or pause, `l` `right` `n` next, `h` `left` `p`
+  previous, `r` replay, `<` `>` speed, `Enter` and `o` open in Review, `j` `k` `ctrl-d` `ctrl-u` scroll the code, `shift-h` `shift-j` `shift-k` `shift-l` pan the diagram and `0` recentre it (all of
+  them `change.walk:…` commands, so the help lists them as `change.walk pan-left` and so on), `1` `2` modes, `w` (in Review) back to the step that owns the
+  hunk under the cursor. `n` and `Enter` are the next match and the open in Review's own keys; in the player they are what the player says. Tab is never taken, and
+  nothing here starts generation (no key does, anywhere: see below).
+- **Open in Review** pauses, puts the cursor on the step's first excerpt line (its file unfolded) and washes the excerpt's lines for 1.2 s.
+- **No walkthrough**, and **summary**: a centred card, as the other states of the view are. The first says what a walkthrough is and how it is made and has the one
+  `ButtonVariant::Contrast` of the screen, "Generate walkthrough"; the second shows the summary and the reasons the steps were dropped and has the same button to try again.
+  While a run is going on the card shows its phases and "Cancel" in place of the button (see below).
+
+Scenes: `change-walk` (the fixture change with a walkthrough of three steps, six nodes and five edges, three of them labelled; a script presses space and `--at`
+stops inside a step), `change-walk-summary`, and `change-review` with `1` pressed for the state with no walkthrough. `change-walk-file` plays a `walkthrough.json` named by
+`RUNDR_WALK_FILE` over the fixture change (the steps' hunks are not in its diff, so the code panel shows each excerpt's own text): only for looking at what a model really
+wrote. The scripted tests read the lit word (`walk-word-mark`: `index/count`), the nodes (`node-<id>`, labelled `…, lit` or `…, dim`; an absent one is not in the tree),
+the edges (`edge-<n>`, labelled `…, drawn 0.88`) and the rail's checks from `--tree`. `.desk/proof/m5/commands.sh` rebuilds the pictures of this milestone.
+
+### Making a walkthrough from the window, and the ways into the Change view
+
+`change/generate.rs` (the work), `change/genview.rs` (what it looks like), `change/refresh.rs` ("Newer commits available").
+
+- **Generating.** `change.generate` (the palette's "Generate walkthrough", and the buttons) runs `rundr_explain::generator::generate`, the library and not a subprocess, on a worker
+  thread for the view's pinned change. Its rules are the library's (a subscription login, the stripped environment, the checks, one retry, an atomic write, nothing on failure); the
+  app passes no key and skips no step. No key in the `change` section and no sequence starts it, and a `keys.json` that binds it there is reported as a problem and ignored
+  (`app/src/change/entry_tests.rs` walks every binding and every sequence and then presses them all, in both modes, with a walkthrough present: no run, no dialog, the file unchanged).
+  Where `claude` is looked up is the process's `PATH`; the one seam is `RUNDR_TEST_CLAUDE_DIR` (read when the window is made, into `Rundr.generate_env`): a folder that is the generator's whole
+  `PATH` and `HOME`, for tests and scenes with a fake `claude`. It, `RUNDR_EXPLAIN_DWELL_LINE_MS`, `RUNDR_EXPLAIN_DWELL_STEP_MS` and `RUNDR_EXPLAIN_WPM` are honoured only for a scene (`--scene`) or in the crate's own tests
+  (`scenes::seam`); a normal launch ignores them. Nothing in the app sets them. `keys.json` cannot bind `change.generate` (or any command whose shorthand argument is `confirmed`) in any section: such a key is a problem and ignored.
+  The child's environment has no `MISE_` names: the generator's allowlist is `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `LANG`, `TERM`, `TMPDIR`, `CLAUDE_CONFIG_DIR`, the proxy and CA variables, `LC_*` and `XDG_*`, minus anything that looks like a credential.
+- **Buttons.** The Walkthrough mode's no-walkthrough and summary cards carry "Generate walkthrough" (`ButtonVariant::Contrast`, the screen's one accent); once a walkthrough exists the header
+  has a `GhostMuted` `IconButton` (the refresh glyph) with the tooltip "Regenerate walkthrough" (and the key of the command where one is bound: none is). Both are keyed `change-generate`.
+- **A file is there.** The button first opens the kit's `Dialog` (`Overlay::Confirm`, the same as Close space): "Replace walkthrough?", a line saying the current one is replaced only if the new one
+  passes its checks, "Cancel" and a `ButtonVariant::Danger` "Replace walkthrough". The dialog opens focused on Cancel (`El::autofocus`, for every confirmation: not on the close button,
+  which is first in the dialog's order, and never on the Danger button). `Enter` does not press a focused button in rune (Space does; Return goes to a default button, which a dialog does not
+  have), so it does nothing; `Escape` closes. Only the Danger button runs `change.generate` with `confirmed: true`, which is `force: true` in the library. With no file there is no dialog and `force` is false;
+  a file that appeared since the view loaded is met by the library's own refusal (`GenError::Existing`), and the view then takes it up and asks.
+- **Progress.** The phases the library reports (resolve, diff, call, validate, retry, write), one row each: a check once done, a `Spinner` for the one going on, a dim dot for the write still to come, with "Cancel" (a
+  `Ghost` `Button`, which raises the library's `Cancel`: it kills the model's process group). In the no-walkthrough and summary cards it is the card's body; with a player or Review in front it is a 32 pt strip under the header
+  (a `Spinner`, "Generating the walkthrough", the phase, Cancel; the header is full at 1000 pt). The poll drains the worker's channel (a headless run gives the worker 40 ms a poll, so a script and `--at` see where the run really is). Closing the view, closing the space and loading the view again drop the
+  run, which cancels it (`Drop for Run`); quitting cancels every run, waits up to four seconds for the library to kill the groups and then kills what is left.
+- **Outcomes.** A walkthrough written: the player opens on step 1. A summary written, or the existing file kept, after two answers that failed the checks: a toast ("Only a summary was made", "The walkthrough is
+  unchanged") and a notice under the header in Walkthrough mode with the reasons, muted, dismissable. Every failure of the model CLI is a toast with the cause and what to do ("claude is not on PATH", "claude is not signed
+  in with a subscription": the library's words, which say "Run `claude login`", "claude took too long", "Generation cancelled"…); the file is never touched and what the view shows stays.
+- **The ways in.** `change.open` from the palette ("Open change") and its key (`ctrl-shift-d`, `cmd-shift-d` on macOS) act on the selected space; "Open change" in the space's right-click menu and the sidebar chip act on the row's
+  own space, which becomes the selected one. A worktree that is ahead of its upstream and has no session yet has the quiet "Review" chip (see the Spaces list) so the way in is there before any coverage exists.
+- **Newer commits.** The view pins the range it loaded. When the `folders` watcher looks at the repository again (`folder_answered`), each ready view of a space in that folder resolves the worktree's range again on a worker
+  (`refresh::newer_of`); if HEAD or the merge-base differs, a 32 pt strip under the header says "Newer commits available" (with how many commits the range is now) and has a `Neutral` "Refresh" button. (A strip of its own and not a
+  part of the header: the 44 pt header already holds the label, the figures, the file jump and the mode switch at the narrowest window.) Refresh (`change.refresh`, never run by itself) loads the new range's session on a worker. The view is not
+  blocked while it loads: what is read, marked or noted meanwhile goes to the old range's coverage and notes, and when the new range lands they are added to the new session's as they are then (coverage for every hunk whose id is
+  still in the diff, lines seen and marks added to what is there, and every note, by id) and written at once. An open composer is put back under its hunk with the text typed so far; where the hunk is gone the text is saved as a note, listed
+  as "unanchored" like any note whose hunk is gone, in the notes list (after the placed ones) and in the export's "Unanchored" section, and a toast says so. The old range's files are left where they are; the walkthrough is the old range's, so it is not carried.
+- **Two views of one session, and saving.** Several spaces can stand on one worktree, so a session can have several views. They share one coverage and one set of notes per session folder (`change/shared.rs`: the first view makes them, the
+  next gets the same ones), so a note or a hunk read in one is in the other at once and neither's write deletes the other's. A write that fails (a full disk, a read-only folder) leaves the change unsaved: the 150 ms debounce tries again,
+  and so does the next forced write (the view closing, the space closing, quitting); one toast ("Could not save coverage" or "…notes") is made for a run of failures, not one per try.
+- **A walkthrough file that cannot be used.** "Is there a file" means the same to the generator and to the store's read: anything at the path, a link to nothing, a folder or a file without permission included
+  (`store::present`, and `read_json` errors on what it cannot read instead of calling it nothing). When the library refuses with `GenError::Existing` the view reads the file; only one that was read goes back to the
+  dialog, and one that cannot be read gets one toast naming its path and nothing starts. A walkthrough read from disk (`store::read_walkthrough`, which `rundr explain import`'s files go through when the view opens) is held to the diff:
+  a step whose hunk is not in it, whose file is not the hunk's or whose lines are not inside the hunk is dropped, and with no step left the file is read as a summary whose reasons say why; what expands a step's line range
+  (`steps::span`) clamps it to the hunk anyway.
+
+Scenes: `change-generating` (no walkthrough, a run that has read the diff and is asking claude, no worker behind it: Cancel ends it), `change-replace-confirm` (the player over a walkthrough with the dialog open), `change-stale` (the notice),
+`change-chips` (the sidebar's two chip states, the view closed) and `change-git` (the Change view of the real worktree named by `RUNDR_CHANGE_REPO`, read by the real loader: the one scene that needs git, for generating over a real diff with a
+fake `claude`). Elements a script finds: `change-generate` (both buttons), `change-generate-cancel`, `generate-phase-<n>` (labelled `…, done|now|next`), `generate-notice`, `change-newer-text`, `change-newer-count`, `change-refresh`,
+`confirm-ok`, `confirm-cancel`, `change-chip-<space>`. `.desk/proof/m6/commands.sh` rebuilds the pictures of this milestone.
+
 
 ### The window around the sidebar, and traffic lights
 
