@@ -83,7 +83,8 @@ impl fmt::Display for ModelCliError {
 
 impl Error for ModelCliError {}
 
-/// A flag one side sets and the other polls. Clones share the flag.
+/// A flag one side sets and the other polls. Clones share the flag. It also names the run: the process groups and scratch
+/// directories a run registers are its own, so [`Cancel::kill_and_clean`] reaches only those.
 #[derive(Clone, Debug, Default)]
 pub struct Cancel(Arc<AtomicBool>);
 
@@ -98,6 +99,23 @@ impl Cancel {
 
     pub fn is_cancelled(&self) -> bool {
         self.0.load(Ordering::SeqCst)
+    }
+
+    /// The run's key in the registries: the shared flag's address, unique while any clone lives (the caller holds one).
+    fn owner(&self) -> usize {
+        Arc::as_ptr(&self.0) as usize
+    }
+
+    /// SIGKILLs the process groups of the runs this flag (or a clone) was given that are still running, and removes
+    /// their scratch directories. Other runs in the process are left alone. For a caller that has waited long enough.
+    pub fn kill_and_clean(&self) {
+        let owner = self.owner();
+        for (_, pgid) in locked(&LIVE_GROUPS).iter().filter(|(o, _)| *o == owner) {
+            signal_group(*pgid, libc::SIGKILL);
+        }
+        for (_, dir) in locked(&SCRATCH_DIRS).iter().filter(|(o, _)| *o == owner) {
+            let _ = fs::remove_dir_all(dir);
+        }
     }
 }
 
@@ -144,22 +162,22 @@ const PIPE_GRACE: Duration = Duration::from_millis(500);
 const POLL: Duration = Duration::from_millis(10);
 const LOGIN_FIX: &str = "Run `claude login` and sign in with your Claude subscription.";
 
-// Whatever is still alive or on disk when the process has to leave in a hurry (the signal watcher's hard deadline)
-// is found here.
-static LIVE_GROUPS: Mutex<Vec<i32>> = Mutex::new(Vec::new());
-static SCRATCH_DIRS: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+// Whatever is still alive or on disk when a run is given up on (a quitting app's deadline, the signal watcher's hard
+// deadline) is found here, each entry under the [`Cancel::owner`] of its run.
+static LIVE_GROUPS: Mutex<Vec<(usize, i32)>> = Mutex::new(Vec::new());
+static SCRATCH_DIRS: Mutex<Vec<(usize, PathBuf)>> = Mutex::new(Vec::new());
 
 fn locked<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// SIGKILLs every model process group still running and removes every scratch directory still on disk. For a
-/// process that is about to leave without unwinding.
+/// SIGKILLs every model process group still running and removes every scratch directory still on disk, whichever run
+/// they belong to. For a process that is about to leave without unwinding.
 pub fn kill_all_and_clean() {
-    for pgid in locked(&LIVE_GROUPS).iter() {
+    for (_, pgid) in locked(&LIVE_GROUPS).iter() {
         signal_group(*pgid, libc::SIGKILL);
     }
-    for dir in locked(&SCRATCH_DIRS).iter() {
+    for (_, dir) in locked(&SCRATCH_DIRS).iter() {
         let _ = fs::remove_dir_all(dir);
     }
 }
@@ -206,7 +224,7 @@ struct Scratch {
 }
 
 impl Scratch {
-    fn create() -> Result<Scratch, ModelCliError> {
+    fn create(cancel: &Cancel) -> Result<Scratch, ModelCliError> {
         static COUNTER: AtomicU64 = AtomicU64::new(0);
         let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos();
         let mut last = None;
@@ -215,7 +233,7 @@ impl Scratch {
             let path = std::env::temp_dir().join(name);
             match DirBuilder::new().mode(0o700).create(&path) {
                 Ok(()) => {
-                    locked(&SCRATCH_DIRS).push(path.clone());
+                    locked(&SCRATCH_DIRS).push((cancel.owner(), path.clone()));
                     return Ok(Scratch { path });
                 }
                 Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => last = Some(err),
@@ -233,17 +251,17 @@ impl Scratch {
 impl Drop for Scratch {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.path);
-        locked(&SCRATCH_DIRS).retain(|p| *p != self.path);
+        locked(&SCRATCH_DIRS).retain(|(_, p)| *p != self.path);
     }
 }
 
-/// Registers a process group for [`kill_all_and_clean`] while it lives.
+/// Registers a process group under its run's [`Cancel`] while it lives.
 struct LiveGroup(Option<i32>);
 
 impl LiveGroup {
-    fn new(pgid: Option<i32>) -> Self {
+    fn new(cancel: &Cancel, pgid: Option<i32>) -> Self {
         if let Some(pgid) = pgid {
-            locked(&LIVE_GROUPS).push(pgid);
+            locked(&LIVE_GROUPS).push((cancel.owner(), pgid));
         }
         LiveGroup(pgid)
     }
@@ -252,7 +270,7 @@ impl LiveGroup {
 impl Drop for LiveGroup {
     fn drop(&mut self) {
         if let Some(pgid) = self.0 {
-            locked(&LIVE_GROUPS).retain(|g| *g != pgid);
+            locked(&LIVE_GROUPS).retain(|(_, g)| *g != pgid);
         }
     }
 }
@@ -301,7 +319,7 @@ fn run(command: &Path, o: &RunOptions<'_>) -> Result<RunResult, ModelCliError> {
         .process_group(0);
     let mut child = cmd.spawn().map_err(|err| spawn_error(command, &err))?;
     let pgid = i32::try_from(child.id()).ok();
-    let _live = LiveGroup::new(pgid);
+    let _live = LiveGroup::new(o.cancel, pgid);
 
     // The child may exit without reading its stdin; that shows up as its exit code, not here.
     if let Some(mut stdin) = child.stdin.take() {
@@ -501,7 +519,7 @@ fn lists_tools_flag(help: &str) -> bool {
 /// runs a model with tools on) and must be logged in through a Claude subscription, not an API key.
 pub fn preflight(env: &[(String, String)], cancel: &Cancel) -> Result<(), ModelCliError> {
     let claude = require_claude(env)?;
-    let scratch = Scratch::create()?;
+    let scratch = Scratch::create(cancel)?;
     let base = |args: &'static [&'static str]| RunOptions {
         args,
         cwd: &scratch.path,
@@ -572,7 +590,7 @@ pub fn call_model(options: &CallOptions<'_>) -> Result<ModelAnswer, ModelCliErro
     if let Some(arg) = &model_arg {
         args.push(arg);
     }
-    let scratch = Scratch::create()?;
+    let scratch = Scratch::create(options.cancel)?;
     let result = run(
         &claude,
         &RunOptions {

@@ -51,8 +51,8 @@ What a worktree space has done, read in the window: `merge-base(target, HEAD)..H
 into: the repository's default branch (`origin/HEAD`, else `origin/main`, `origin/master`, `main`, `master`), or the branch's own upstream when that is another
 branch (`--track origin/develop`). A pushed branch is not compared with its own remote copy, so it keeps its commits and diff. The header says which: "3 commits · vs
 origin/main". The sidebar's ahead number is the tracking branch's and is a different number. Open it with the palette ("Open change"), the space's right-click menu,
-or `change.open` (Ctrl+Shift+D; ⌘⇧R on a Mac, where ⌘⇧D splits down). It takes over the space's pane area; the tab strip stays and gains a trailing
-"Change" tab that brings it back; pressing a tab or `tab.select:N` shows that tab and leaves the view open behind it, `q` or Escape closes it.
+or `change.open` (Ctrl+Shift+D; ⌘⇧R on a Mac, where ⌘⇧D splits down), or the **Changes** button at the right end of the tab strip (herdr-app's panel button). It takes over the space's pane area; the tab strip stays and the
+button is the active one while the view is in front; pressing it again, a tab or `tab.select:N` shows that tab and leaves the view open behind it (a dot on the button says so, and it brings the view back), `q` or Escape closes it.
 Whether it is open, its mode and its cursor are in `ui.json`, per space, and are never part of the layout the core syncs. It reads this computer's
 repositories only; a space on another machine says so.
 
@@ -164,11 +164,11 @@ two entries are icons there.
 ### The window around it
 
 As in herdr-app, the sidebar runs the window's whole height down the left, and the titlebar (the space's tabs, new tab,
-palette, machines, settings) is a strip over the panes, right of it:
+and the Changes button) is a strip over the panes, right of it:
 
 ```
 ┌───────────────┬────────────────────────────────────────────┐
-│ ●●●        ▣  │ ▸ tab  tab  +                      ⌕ ▭ ⚙   │  one band, 44 points tall
+│ ●●●        ▣  │ ▸ tab  tab  +                   ⑂ Changes  │  one band, 44 points tall
 │ Spaces      + ├────────────────────────────────────────────┤
 │ rundr  …      │ panes                                      │
 └───────────────┴────────────────────────────────────────────┘

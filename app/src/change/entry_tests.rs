@@ -334,6 +334,34 @@ fn closing_the_view_and_quitting_both_stop_the_model() {
 }
 
 #[test]
+fn quitting_one_window_stops_its_own_model_and_not_a_model_another_window_in_the_process_is_running() {
+    let hung = |w: &mut Win| {
+        w.fake.set(Say::Hang);
+        w.run("change.generate", Value::Null);
+        assert!(wait_for(20.0, || {
+            w.s.poll_change_at(1.0, &mut Tx::default());
+            w.fake.calls() == 1
+        }));
+        w.fake.pids()[0]
+    };
+    let mut other = window("gen-other", true);
+    let other_pid = hung(&mut other);
+    let mut quitting = window("gen-quitting", true);
+    let pid = hung(&mut quitting);
+    quitting.s.change_generate_stop_all();
+    assert!(wait_for(10.0, || !is_alive(pid)), "the quitting window's model is gone");
+    // The other window's run is its own: still running, its model alive, until it is cancelled.
+    for _ in 0..20 {
+        other.s.poll_change_at(1.0, &mut Tx::default());
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert!(other.view().generation.running() && is_alive(other_pid), "{:?}", other.toasts());
+    other.s.change_generate_cancel();
+    assert!(other.finish());
+    assert!(other.toasts().iter().any(|t| t.starts_with("Generation cancelled")));
+}
+
+#[test]
 fn an_answer_that_fails_its_checks_twice_keeps_the_file_and_says_why_and_without_a_file_it_writes_a_summary() {
     let mut w = window("gen-invalid", true);
     w.fake.set(Say::Answer(json!({ "title": "Nothing usable" }).to_string()));

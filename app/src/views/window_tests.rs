@@ -130,7 +130,7 @@ fn the_top_strips_drag_the_window_and_their_buttons_press() {
         let bar = rect(&rt, "titlebar");
         assert_eq!(press(&mut rt, bar[0] + 4.0, 4.0), Some(TitlebarAction::Drag), "the tab strip's corner at the sidebar's edge");
         // Presses the buttons keep.
-        for key in ["sidebar-toggle", "new-tab", "palette", "machines", "settings"] {
+        for key in ["sidebar-toggle", "new-tab", "titlebar-changes"] {
             let (x, y) = centre(rect(&rt, key));
             assert_eq!(press(&mut rt, x, y), None, "{key} presses");
         }
@@ -141,8 +141,9 @@ fn the_top_strips_drag_the_window_and_their_buttons_press() {
     }
     // A double press on the strip is the titlebar's double click.
     let mut rt = window("sidebar", SIZE, mac_insets(), Sidebar::Scene);
-    let tabs = rect(&rt, "tabs");
-    for (x, label) in [(30.0, "the sidebar's strip"), (tabs[0] + tabs[2] - 6.0, "the tab strip")] {
+    let (tabs, bar) = (rect(&rt, "tabs"), rect(&rt, "titlebar"));
+    // The strip's empty stretch, and the edge right of the Changes button (the freed space stays a drag region).
+    for (x, label) in [(30.0, "the sidebar's strip"), (tabs[0] + tabs[2] - 6.0, "the tab strip"), (bar[0] + bar[2] - 4.0, "the strip right of the Changes button")] {
         rt.pointer_move(x, 22.0);
         let actions: Vec<_> = (0..2)
             .map(|_| {
@@ -153,6 +154,62 @@ fn the_top_strips_drag_the_window_and_their_buttons_press() {
             })
             .collect();
         assert_eq!(actions, [Some(TitlebarAction::Drag), Some(TitlebarAction::DoubleClick)], "{label}: a double press zooms");
+    }
+}
+
+/// The Changes button is a control of the strip: it takes its press (no window drag) and runs the command, the strip beside it
+/// still drags, and it is the height, spacing and baseline of the tabs' row.
+#[test]
+fn the_changes_button_takes_its_press_toggles_the_view_and_leaves_the_strip_beside_it_draggable() {
+    for insets in [ChromeInsets::default(), mac_insets()] {
+        let mut rt = window("split", SIZE, insets, Sidebar::Scene);
+        let (bar, button) = (rect(&rt, "titlebar"), rect(&rt, "titlebar-changes"));
+        assert_eq!(button[3], 26.0, "herdr-app's panel button height");
+        assert_eq!(button[1] + button[3] / 2.0, bar[3] / 2.0, "centred in the band, on the tabs' axis");
+        let tab = rect(&rt, "tabs");
+        assert_eq!(tab[1] + tab[3] / 2.0, bar[3] / 2.0, "as the tabs are");
+        assert_eq!(bar[0] + bar[2] - (button[0] + button[2]), 10.0, "10 points from the window's edge, as the tabs are from the sidebar's");
+        // Beside it: the strip's empty stretch left of it and the margin right of it drag.
+        assert_eq!(press(&mut rt, button[0] - 6.0, 22.0), Some(TitlebarAction::Drag), "the strip left of the button");
+        assert_eq!(press(&mut rt, bar[0] + bar[2] - 4.0, 22.0), Some(TitlebarAction::Drag), "the margin right of the button");
+        let (x, y) = centre(button);
+        assert!(rt.state.change_front().is_none() && !rt.state.change_open());
+        assert_eq!(press(&mut rt, x, y), None, "the button takes the press");
+        for _ in 0..4 {
+            rt.frame(1.0 / 60.0);
+        }
+        assert!(rt.state.change_front().is_some(), "and it opened the view");
+        // Active, now: the look, and the same button gives the tabs back, the view still open.
+        assert!(element(&rt, "titlebar-changes").item_selected);
+        rt.frame(0.5);
+        assert_eq!(press(&mut rt, x, y), None, "pressed again, a press and no drag");
+        for _ in 0..4 {
+            rt.frame(1.0 / 60.0);
+        }
+        assert!(rt.state.change_front().is_none() && rt.state.change_open(), "the tabs are shown, the view open behind them");
+        assert!(!element(&rt, "titlebar-changes").item_selected);
+        // Its tooltip: the label and the keycaps of the key `change.open` has in the live keymap.
+        let label = rt.state.keymap.label_for("change.open").expect("change.open has a key");
+        let caps = super::keycaps(&label);
+        assert!(caps.len() >= 2, "a chord is several caps: {caps:?}");
+        assert_eq!(element(&rt, "titlebar-changes").help.as_deref(), Some(format!("Changes {}", caps.join(" ")).as_str()));
+    }
+}
+
+/// What the palette, machines and settings buttons ran is still one press or key away now they are gone from the titlebar: the palette and
+/// settings have their keys (and Settings the sidebar footer's row), Machines is an entry of the palette.
+#[test]
+fn the_commands_of_the_removed_titlebar_buttons_are_still_reachable() {
+    let keymap = crate::keys::Keymap::defaults();
+    assert!(keymap.label_for("app.palette").is_some() && keymap.label_for("app.settings").is_some());
+    let entries = crate::commands::palette_entries();
+    for (title, action) in [("Settings", "app.settings"), ("Machines", "app.machines")] {
+        assert!(entries.iter().any(|(t, a)| t == title && a == action), "the palette lists {title}");
+    }
+    let rt = window("sidebar", SIZE, ChromeInsets::default(), Sidebar::Scene);
+    assert!(rt.elements().iter().any(|e| e.key.as_deref() == Some("footer-settings")), "the sidebar's footer has Settings");
+    for gone in ["palette", "machines", "settings", "tools"] {
+        assert!(!rt.elements().iter().any(|e| e.key.as_deref() == Some(gone)), "{gone} is not drawn");
     }
 }
 

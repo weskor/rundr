@@ -1,7 +1,8 @@
 //! A stand-in for the `claude` CLI for the tests that generate a walkthrough: a shell script named `claude` in a temp folder that is the
 //! whole `PATH` of the generator (the app's `RUNDR_TEST_CLAUDE_DIR`, or `Rundr::generate_env`), next to symlinks to the two tools it
 //! needs. It answers `--help` and `auth status` like a subscription login, and a `-p` call as the mode says: print an answer, fail with
-//! exit 1, or hang until it is killed. Every `-p` call is recorded (its pid in `pids`, its prompt in `prompt.<n>`), so a test can say how
+//! exit 1, or hang until it is killed. Every `-p` call is recorded (its arguments in `args`, its prompt in `prompt`, then its pid in `pids`: the
+//! pid last, so a test that sees the call counted can read the rest), so a test can say how
 //! many times it ran and whether the process is gone. Port of the idea of `crates/rundr-explain/tests/common/fake.rs`.
 //!
 //! Included by the unit tests of `app/src/change/tests.rs` with `#[path]` and by the integration tests through `mod common`.
@@ -32,9 +33,9 @@ if [ "$1" = auth ] && [ "$2" = status ]; then
 fi
 WANT=-p
 if has "$@"; then
-  echo "$$" >> "$D/pids"
   printf '%s\n' "$@" > "$D/args"
   cat > "$D/prompt"
+  echo "$$" >> "$D/pids"
   read -r mode < "$D/mode"
   case "$mode" in
     answer) cat "$D/answer"; exit 0 ;;

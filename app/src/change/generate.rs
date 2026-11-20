@@ -331,18 +331,17 @@ impl Rundr {
         }
     }
 
-    /// Quitting: every run is stopped, and the library is given a few seconds to kill the model's process group before the process
-    /// goes (a worker thread does not outlive it); whatever group is left after that is killed.
+    /// Quitting: every run of this window is stopped, and the library is given a few seconds to kill the model's process group before the
+    /// process goes (a worker thread does not outlive it); whatever group of these runs is left after that is killed. Runs of another
+    /// window in the process (the tests have many) are not touched.
     pub fn change_generate_stop_all(&mut self) {
         let deadline = Instant::now() + QUIT_WAIT;
-        let mut waited = false;
         for v in self.changes.values_mut() {
             let Some(run) = v.generation.run.take() else { continue };
             run.cancel.cancel();
             if run.simulated.is_some() {
                 continue;
             }
-            waited = true;
             loop {
                 let left = deadline.saturating_duration_since(Instant::now());
                 match run.rx.recv_timeout(left) {
@@ -350,9 +349,7 @@ impl Rundr {
                     Ok(Msg::Done(_)) | Err(RecvTimeoutError::Disconnected | RecvTimeoutError::Timeout) => break,
                 }
             }
-        }
-        if waited {
-            rundr_explain::generator::llm::kill_all_and_clean();
+            run.cancel.kill_and_clean();
         }
     }
 }

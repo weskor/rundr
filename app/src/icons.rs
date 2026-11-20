@@ -153,6 +153,15 @@ pub static BRANCH: Icon = Icon {
     view: 14.0,
     body: r#"<circle cx="3.5" cy="3.5" r="1" stroke="currentColor" fill="none"/><circle cx="3.5" cy="10.5" r="1" stroke="currentColor" fill="none"/><circle cx="10.5" cy="4.5" r="1" stroke="currentColor" fill="none"/><path d="M3.5 4.5V9.5M10.5 5.5C10.5 8.2 7.5 8.6 4.2 9.8" stroke="currentColor" fill="none" stroke-linecap="round"/>"#,
 };
+/// The titlebar's Changes button (herdr-app's `changes.svg`: a node at the top left and one at the bottom right, a line from the first
+/// turning a corner towards the second, ending in an arrowhead that touches its ring), drawn on the 14 units it is shown at: circles of radius 1 on
+/// pixel centres, the vertical on a pixel column, the horizontal on a pixel row and the head's two runs at 45 degrees through pixel
+/// centres. Not in `own`: no rune icon is swapped for it, the titlebar draws it directly.
+pub static CHANGES: Icon = Icon {
+    name: "rundr-changes",
+    view: 14.0,
+    body: r#"<circle cx="3.5" cy="3.5" r="1" stroke="currentColor" fill="none"/><circle cx="10.5" cy="10.5" r="1" stroke="currentColor" fill="none"/><path d="M3.5 4.5V8C3.5 9.4 4.6 10.5 6 10.5H8.5M6.5 8.5L8.5 10.5L6.5 12.5" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"/>"#,
+};
 
 /// The agents list's priority sort (Lucide's `clock`, drawn on the 16 unit grid with its strokes on pixel columns).
 pub static CLOCK: Icon = Icon {
@@ -434,6 +443,25 @@ mod tests {
         println!("ridge {:20} 14 pt  rune {rune:.2}  rundr {mine:.2}  | ink at scale 2: rune {ink_rune:.1} rundr {ink_mine:.1}", BRANCH.name);
         assert!(mine >= SOFT, "ridge {mine:.2} at scale 1 (needs {SOFT})");
         assert!((0.88..=1.25).contains(&(ink_mine / ink_rune)), "{ink_mine:.0} of ink against rune's {ink_rune:.0}");
+    }
+
+    /// The Changes icon is herdr-app's `changes.svg` redrawn on the 14 units it is shown at: the line on pixel columns and rows,
+    /// the circles on pixel centres, so it is as crisp at scale 1 as the icons rundr keeps (ridge share over `SOFT`); and at
+    /// scale 2 it carries about the ink of the original (24 units, stroke 1.5) at 14 points.
+    #[test]
+    fn the_changes_icon_is_crisp_at_scale_1_and_weighs_what_herdr_apps_does() {
+        let original = Icon {
+            name: "herdr-changes",
+            view: 24.0,
+            body: r#"<g stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"><circle cx="6" cy="6" r="2.2"/><circle cx="18" cy="18" r="2.2"/><path d="M6 8.2V14a4 4 0 0 0 4 4h5.8M13 15l2.8 3-2.8 3"/></g>"#,
+        };
+        assert_eq!(CHANGES.view, 14.0);
+        assert!(own(CHANGES.name).is_none(), "drawn directly, not swapped for a rune icon");
+        let (mine, theirs) = (ridge(&CHANGES, 14, 1.0), ridge(&original, 14, 0.875));
+        let (ink_mine, ink_theirs) = (ink(&CHANGES, 28), ink(&original, 28));
+        println!("ridge {:20} 14 pt  herdr-app {theirs:.2}  rundr {mine:.2}  | ink at scale 2: herdr-app {ink_theirs:.1} rundr {ink_mine:.1}", CHANGES.name);
+        assert!(mine >= SOFT, "ridge {mine:.2} at scale 1 (needs {SOFT})");
+        assert!((0.88..=1.25).contains(&(ink_mine / ink_theirs)), "{ink_mine:.0} of ink against herdr-app's {ink_theirs:.0}");
     }
 
     /// The diagram's glyphs (14 points, in the corner of a node's box) and the transport's icons (16 points): every stroke on a half unit,

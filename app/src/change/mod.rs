@@ -1,6 +1,6 @@
 //! The Change view: what a worktree space has done (`merge-base(target, HEAD)..HEAD`, committed work only), read in
-//! the window. It takes over the space's pane area while it is in front; the tab strip stays and carries a trailing
-//! "Change" chip. It is app-local state (`Rundr.changes`, and `Ui.change` in ui.json for whether it is open, its mode and
+//! the window. It takes over the space's pane area while it is in front; the tab strip stays, and the titlebar's Changes
+//! button is the active one (a dot on it says the view is open behind a tab). It is app-local state (`Rundr.changes`, and `Ui.change` in ui.json for whether it is open, its mode and
 //! its cursor), never part of the layout the core syncs, so no other client sees it.
 //!
 //! - [`ChangeView`]: the resolved change, its [`DiffIndex`](rundr_explain::model::DiffIndex) and a kit
@@ -108,7 +108,7 @@ pub struct Anchor {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ChangeUi {
-    /// The view exists for the space: its chip is in the tab strip.
+    /// The view exists for the space: the titlebar's Changes button has its dot while a tab is in front.
     pub open: bool,
     /// It is in front of the panes (a tab selected leaves it open, behind).
     pub front: bool,
@@ -1125,7 +1125,7 @@ impl Rundr {
         self.ui.change.get(id).filter(|c| c.open && c.front).map(|_| id)
     }
 
-    /// Whether the selected space has the view open (its chip is in the tab strip), in front or behind.
+    /// Whether the selected space has the view open (the Changes button is active, or dotted while a tab is in front), in front or behind.
     pub fn change_open(&self) -> bool {
         self.model.active.as_deref().and_then(|id| self.ui.change.get(id)).is_some_and(|c| c.open)
     }
@@ -1235,7 +1235,7 @@ impl Rundr {
         Ok(())
     }
 
-    /// Closes the view: its chip goes and the panes come back.
+    /// Closes the view: its dot goes and the panes come back.
     pub fn close_change(&mut self, tx: &mut Tx) {
         let Some(id) = self.model.active.clone() else { return };
         if let Some(ui) = self.ui.change.get_mut(&id) {
@@ -1253,7 +1253,7 @@ impl Rundr {
         self.change_state_changed(tx);
     }
 
-    /// Shows a tab instead of the view; the view stays open behind it, and its chip returns to it.
+    /// Shows a tab instead of the view; the view stays open behind it, and the Changes button returns to it.
     pub fn leave_change(&mut self, tx: &mut Tx) {
         let Some(id) = self.model.active.clone() else { return };
         if self.ui.change.get(&id).is_some_and(|c| c.front) {
