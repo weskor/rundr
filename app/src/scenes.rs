@@ -412,7 +412,7 @@ fn sidebar_local(s: &mut Rundr) {
     focus(s, "p6");
 }
 
-/// A worktree space of rundr on its feature branch, three commits ahead of its upstream, with its Change view open in
+/// A worktree space of rundr on its feature branch, three commits ahead of `origin/main`, with its Change view open in
 /// front of its panes (the view itself is the scene's to give). A second space is there for the sidebar to read as one.
 fn change_space(s: &mut Rundr, ahead: u32) {
     base(s);
@@ -465,7 +465,7 @@ fn change_steps_seen(s: &mut Rundr) {
     change_space(s, 3);
     s.changes.insert("sp1".into(), ChangeView::ready(1, fixture::loaded(&explain_root(), fixture::Seed { walkthrough: true, reading: fixture::Reading::Partial, ..Default::default() }), None));
     let figure = rundr_explain::coverage::Tally { lines_seen: 12, lines_total: 40, hunks_read: 2, hunks_total: 7 };
-    s.change_chips.insert("sp2".into(), Chip { ahead: 0, session: Some(true), figure: Some(figure) });
+    s.change_chips.insert("sp2".into(), Chip { look: 0, session: Some(true), figure: Some(figure) });
 }
 
 /// The Change view in Walkthrough mode over the fixture change: `v` is put in the player, and the space remembers the mode.
@@ -539,7 +539,7 @@ fn change_stale(s: &mut Rundr) {
     }
 }
 
-/// The sidebar's two chip states: `sp1`, a linked worktree three commits ahead with no session yet, has the quiet "Review"; `sp2` has
+/// The sidebar's two chip states: `sp1`, a linked worktree with commits its target lacks and no session yet, has the quiet "Review"; `sp2` has
 /// the figure of a session part read. Its Change view is closed, so the panes are in front.
 fn change_chips(s: &mut Rundr) {
     use crate::change::Chip;
@@ -548,7 +548,7 @@ fn change_chips(s: &mut Rundr) {
     s.changes.clear();
     screen(s, "p1", "t1", TESTS);
     focus(s, "p1");
-    s.change_chips.insert("sp1".into(), Chip { ahead: 3, session: Some(false), figure: None });
+    s.change_chips.insert("sp1".into(), Chip { look: 0, session: Some(false), figure: None });
 }
 
 /// The Change view of a real worktree, named by `RUNDR_CHANGE_REPO`, read by the real loader (git, and a session under `$RUNDR_HOME`): the
@@ -580,7 +580,7 @@ fn change_git(s: &mut Rundr) {
     in_player(s, view);
 }
 
-/// Nothing ahead of the upstream.
+/// Nothing ahead of `origin/main`.
 fn change_empty(s: &mut Rundr) {
     use crate::change::{ChangeView, Loaded, fixture};
     change_space(s, 0);

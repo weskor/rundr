@@ -189,11 +189,14 @@ pub fn build(s: &Rundr, _cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>) -> El
     let v = s.changes.get(&space);
     let body = match v {
         None if s.change_is_remote(&space) => state(k, "change-remote", "Change view works on this computer only", "This space lives on another machine, where rundr cannot read its repository.", false),
-        None => state(k, "change-loading", "Loading the change\u{2026}", "Reading the commits ahead of the upstream.", true),
+        None => state(k, "change-loading", "Loading the change\u{2026}", LOADING, true),
         Some(v) => match &v.load {
-            Load::Loading => state(k, "change-loading", "Loading the change\u{2026}", "Reading the commits ahead of the upstream.", true),
+            Load::Loading => state(k, "change-loading", "Loading the change\u{2026}", LOADING, true),
             Load::Failed(message) => state(k, "change-failed", "Can\u{2019}t read this change", message, false),
-            Load::Empty => state(k, "change-empty", "Nothing ahead yet", "This branch has no commits beyond its upstream. Commit some work and it shows here.", false),
+            Load::Empty => {
+                let (title, detail) = empty_copy(v.change.as_ref().and_then(|ch| ch.against.as_deref()));
+                state(k, "change-empty", &title, &detail, false)
+            }
             Load::Ready if v.mode == Mode::Walkthrough => super::player::build(s, v, k, &space),
             Load::Ready => review(s, v, k, &space),
         },
@@ -227,6 +230,26 @@ pub fn build(s: &Rundr, _cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>) -> El
     col().key("change").grow(1.0).w_full().min_w(0.0).min_h(0.0).pr(8.0).pb(8.0).fill(c.bg_deep).child(card)
 }
 
+const LOADING: &str = "Reading the commits ahead of the branch it merges into.";
+
+/// What the empty state says, where `against` is what the change was compared with. Nothing in it suggests something is wrong: a
+/// branch that equals its own remote copy, or the default branch fully pushed, has simply nothing to review.
+pub(super) fn empty_copy(against: Option<&str>) -> (String, String) {
+    match against {
+        Some(target) => (format!("Nothing ahead of {target}"), format!("This branch has no changes beyond {target}. Commit some work and it shows here.")),
+        None => ("Nothing ahead yet".to_owned(), "There is nothing to compare this branch with yet. Commit some work and it shows here.".to_owned()),
+    }
+}
+
+/// The header's count: `3 commits · vs origin/main`, or just the count where the change was not compared with a branch.
+pub(super) fn commits_text(n: usize, against: Option<&str>) -> String {
+    let count = if n == 1 { "1 commit".to_owned() } else { format!("{n} commits") };
+    match against {
+        Some(target) => format!("{count} \u{b7} vs {target}"),
+        None => count,
+    }
+}
+
 /// A plain, centred state: a title and a line under it.
 fn state(k: &Kit, key: &'static str, title: &str, detail: &str, busy: bool) -> El {
     let c = &k.c;
@@ -249,8 +272,7 @@ fn header(s: &Rundr, v: Option<&ChangeView>, k: &Kit, layer: &mut Vec<El>) -> El
     let title = change.filter(|ch| ch.title != ch.label).map_or("", |ch| ch.title.as_str()).to_owned();
     bar = bar.child(text(title).font(k.ty.ui_medium).color(c.text_base).truncate().key("change-title").min_w(0.0).grow(1.0));
     if let Some(ch) = change {
-        let n = ch.commits.len();
-        bar = bar.child(text(if n == 1 { "1 commit".to_owned() } else { format!("{n} commits") }).font(k.ty.small).color(c.text_muted).single_line().key("change-commits"));
+        bar = bar.child(text(commits_text(ch.commits.len(), ch.against.as_deref())).font(k.ty.small).color(c.text_muted).single_line().key("change-commits"));
     }
     // What has been read, of the lines that count and the hunks. A change with none has no figure.
     if let Some(v) = v.filter(|v| v.index.is_some()) {

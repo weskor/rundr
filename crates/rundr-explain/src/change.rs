@@ -498,6 +498,7 @@ fn resolve_checked(spec: &ChangeSpec, kind: Kind<'_>) -> Result<ResolvedChange, 
         pr,
         forge,
         label,
+        against: None,
     })
 }
 
@@ -508,32 +509,128 @@ pub fn resolve(spec: &ChangeSpec) -> Result<ResolvedChange, ChangeError> {
     resolve_checked(spec, kind)
 }
 
-/// Whether `rev` names a commit, asked of git with fixed ref names only (never user text).
-fn rev_exists(root: &Path, rev: &str) -> bool {
-    git(root, &["rev-parse", "--verify", "--quiet", "--end-of-options", &format!("{rev}^{{commit}}")], None).is_ok()
+/// What a space's work is compared against: the commit, and the name to show for it (`origin/main`). `sha` is `None` where nothing is
+/// (the default branch itself with no upstream): the change is then empty.
+struct Compared {
+    sha: Option<Sha>,
+    against: Option<String>,
 }
 
-/// The change a space's worktree has made: `merge-base(upstream, HEAD)..HEAD`, committed work only. `upstream` is
-/// the branch's `@{upstream}` when it has one (the one the sidebar's ahead count uses), else `origin/HEAD`, else
-/// `origin/main`, else `main`. The label is `<repo name> <branch>`, or `<repo name> <head7>` on a detached head.
-pub fn for_space(folder: &Path) -> Result<ResolvedChange, ChangeError> {
-    let Repo { root, key, name } = locate_repo(folder)?;
-    let head_text = git(&root, &["rev-parse", "--verify", "--quiet", "--end-of-options", "HEAD^{commit}"], None)
-        .map_err(|_| ChangeError::new(format!("{} has no commits yet.", root.display())))?;
-    let head = head_text.trim().to_string();
-    if !is_sha(&head) {
-        return Err(ChangeError::new(format!("{} has no commits yet.", root.display())));
+/// `refs/remotes/origin/main` as `origin/main`, `refs/heads/main` as `main`.
+fn short_ref(full: &str) -> &str {
+    full.strip_prefix("refs/remotes/").or_else(|| full.strip_prefix("refs/heads/")).unwrap_or(full)
+}
+
+/// The commit a fixed, fully spelled ref names, or `None` when there is no such ref.
+fn ref_commit(root: &Path, full: &str) -> Option<Sha> {
+    let out = git(root, &["rev-parse", "--verify", "--quiet", "--end-of-options", &format!("{full}^{{commit}}")], None).ok()?;
+    let sha = out.trim();
+    is_sha(sha).then(|| sha.to_string())
+}
+
+fn config(root: &Path, key: &str) -> Option<String> {
+    let out = git(root, &["config", "--get", key], None).ok()?;
+    Some(out.trim().to_string()).filter(|v| !v.is_empty())
+}
+
+/// The full ref the branch tracks (`refs/remotes/origin/develop`) and the name of the branch it tracks there (`develop`); `None`
+/// without an upstream, or when the upstream's branch has gone from the remote.
+fn upstream_of(root: &Path, branch: &str) -> Option<(String, String)> {
+    let merge = config(root, &format!("branch.{branch}.merge"))?;
+    let full = git(root, &["rev-parse", "--symbolic-full-name", "@{upstream}"], None).ok()?;
+    let full = full.trim();
+    full.starts_with("refs/").then(|| (full.to_string(), merge.strip_prefix("refs/heads/").unwrap_or(&merge).to_string()))
+}
+
+/// The repository's default branch as a full ref and its name: `<remote>/HEAD` (resolved), `<remote>/main`, `<remote>/master` for each of
+/// `remotes` in turn, then the local `main` and `master`.
+fn default_branch(root: &Path, remotes: &[String]) -> Option<(String, String)> {
+    for remote in remotes {
+        let prefix = format!("refs/remotes/{remote}/");
+        let head = git(root, &["symbolic-ref", "--quiet", &format!("{prefix}HEAD")], None).ok();
+        if let Some(full) = head.as_deref().map(str::trim)
+            && let Some(name) = full.strip_prefix(&prefix)
+            && ref_commit(root, full).is_some()
+        {
+            return Some((full.to_string(), name.to_string()));
+        }
+        for name in ["main", "master"] {
+            let full = format!("{prefix}{name}");
+            if ref_commit(root, &full).is_some() {
+                return Some((full, name.to_string()));
+            }
+        }
     }
-    let candidates = ["@{upstream}", "refs/remotes/origin/HEAD", "refs/remotes/origin/main", "refs/heads/main"];
-    let Some(upstream) = candidates.iter().find(|c| rev_exists(&root, c)) else {
+    ["main", "master"].into_iter().map(|name| (format!("refs/heads/{name}"), name.to_string())).find(|(full, _)| ref_commit(root, full).is_some())
+}
+
+/// What `HEAD` is compared against. The branch's own `@{upstream}` is that only where it is another branch (the user said where this
+/// one merges: `--track origin/develop`, a branch stacked on another). Otherwise the target is the repository's default branch:
+/// `refs/remotes/<remote>/HEAD`, `<remote>/main`, `<remote>/master`, `main`, `master`, the remote being the upstream's, then `origin`.
+/// A pushed feature branch's own upstream is its own remote copy, which equals `HEAD`, so it is never the target. On the default branch
+/// itself the target is its upstream (the unpushed commits), and nothing where it has none.
+fn target_of(root: &Path, branch: &str) -> Result<Compared, ChangeError> {
+    let upstream = (!branch.is_empty()).then(|| upstream_of(root, branch)).flatten();
+    if let Some((full, name)) = &upstream
+        && name != branch
+        && let Some(sha) = ref_commit(root, full)
+    {
+        return Ok(Compared { sha: Some(sha), against: Some(short_ref(full).to_string()) });
+    }
+    let mut remotes = Vec::new();
+    if !branch.is_empty()
+        && let Some(remote) = config(root, &format!("branch.{branch}.remote")).filter(|r| r != ".")
+    {
+        remotes.push(remote);
+    }
+    if !remotes.iter().any(|r| r == "origin") {
+        remotes.push("origin".to_string());
+    }
+    let Some((full, name)) = default_branch(root, &remotes) else {
+        let looked: Vec<String> = remotes
+            .iter()
+            .flat_map(|r| ["HEAD", "main", "master"].map(|n| format!("refs/remotes/{r}/{n}")))
+            .chain(["refs/heads/main".to_string(), "refs/heads/master".to_string()])
+            .collect();
         return Err(ChangeError::new(format!(
-            "{} has no upstream, origin/HEAD, origin/main or main to compare against.",
-            root.display()
+            "{} has no branch to compare against: there is no upstream on another branch, and none of {} exists.",
+            root.display(),
+            looked.join(", ")
         )));
     };
-    let upstream_sha = verify_commit(&root, upstream)?;
-    let base = merge_base(&root, &upstream_sha, &head)?;
-    let branch = git(&root, &["symbolic-ref", "--short", "--quiet", "HEAD"], None).map(|b| b.trim().to_string()).unwrap_or_default();
+    if !branch.is_empty() && name == branch {
+        return Ok(match upstream.and_then(|(full, _)| ref_commit(root, &full).map(|sha| (full, sha))) {
+            Some((full, sha)) => Compared { sha: Some(sha), against: Some(short_ref(&full).to_string()) },
+            None => Compared { sha: None, against: None },
+        });
+    }
+    let sha = ref_commit(root, &full).ok_or_else(|| ChangeError::new(format!("{full} does not name a commit in {}.", root.display())))?;
+    Ok(Compared { sha: Some(sha), against: Some(short_ref(&full).to_string()) })
+}
+
+/// The worktree's HEAD commit and its branch name (empty on a detached head).
+fn head_and_branch(root: &Path) -> Result<(Sha, String), ChangeError> {
+    let no_commits = || ChangeError::new(format!("{} has no commits yet.", root.display()));
+    let head = git(root, &["rev-parse", "--verify", "--quiet", "--end-of-options", "HEAD^{commit}"], None).map_err(|_| no_commits())?;
+    let head = head.trim().to_string();
+    if !is_sha(&head) {
+        return Err(no_commits());
+    }
+    let branch = git(root, &["symbolic-ref", "--short", "--quiet", "HEAD"], None).map(|b| b.trim().to_string()).unwrap_or_default();
+    Ok((head, branch))
+}
+
+/// The change a space's worktree has made: `merge-base(target, HEAD)..HEAD`, committed work only, where the target is the branch it will
+/// merge into (see [`target_of`]); `against` names it (`origin/main`). The label is `<repo name> <branch>`, or `<repo name> <head7>` on a
+/// detached head.
+pub fn for_space(folder: &Path) -> Result<ResolvedChange, ChangeError> {
+    let Repo { root, key, name } = locate_repo(folder)?;
+    let (head, branch) = head_and_branch(&root)?;
+    let Compared { sha, against } = target_of(&root, &branch)?;
+    let base = match sha {
+        Some(sha) => merge_base(&root, &sha, &head)?,
+        None => head.clone(),
+    };
     let label = if branch.is_empty() { format!("{name} {}", short(&head)) } else { format!("{name} {branch}") };
     let named = name_change(&root, &base, &head, &label, None)?;
     Ok(ResolvedChange {
@@ -547,5 +644,16 @@ pub fn for_space(folder: &Path) -> Result<ResolvedChange, ChangeError> {
         pr: None,
         forge: None,
         label,
+        against,
     })
+}
+
+/// How many commits the worktree has that its target lacks (`git rev-list --count <target>..HEAD`), without reading them: what the
+/// sidebar asks to decide whether a worktree has work to review. `None` when git cannot say or there is nothing to compare against.
+pub fn commits_ahead(folder: &Path) -> Option<u32> {
+    let Repo { root, .. } = locate_repo(folder).ok()?;
+    let (head, branch) = head_and_branch(&root).ok()?;
+    let Some(target) = target_of(&root, &branch).ok()?.sha else { return Some(0) };
+    let count = git(&root, &["rev-list", "--count", &format!("{target}..{head}")], None).ok()?;
+    count.trim().parse().ok()
 }

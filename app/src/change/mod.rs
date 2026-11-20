@@ -1,4 +1,4 @@
-//! The Change view: what a worktree space has done (`merge-base(upstream, HEAD)..HEAD`, committed work only), read in
+//! The Change view: what a worktree space has done (`merge-base(target, HEAD)..HEAD`, committed work only), read in
 //! the window. It takes over the space's pane area while it is in front; the tab strip stays and carries a trailing
 //! "Change" chip. It is app-local state (`Rundr.changes`, and `Ui.change` in ui.json for whether it is open, its mode and
 //! its cursor), never part of the layout the core syncs, so no other client sees it.
@@ -121,7 +121,7 @@ pub enum Load {
     Loading,
     Ready,
     Failed(String),
-    /// Nothing is ahead of the upstream, or the diff is empty.
+    /// Nothing is ahead of the target branch, or the diff is empty.
     Empty,
 }
 
@@ -149,8 +149,8 @@ pub fn load(folder: &Path, root: &Path) -> Result<Loaded, String> {
     Ok(Loaded { change, patch, index, blobs, session, warning })
 }
 
-/// What a space shows in the sidebar's chip slot besides what it has read: whether a session exists for its change, and the figure of
-/// it. Read where the Change view is not open. Runs git.
+/// What a space's sidebar row can show of its change while its Change view is not open: whether a session exists for the change, and
+/// the figure of it. Read where the view is not open. Runs git.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Probe {
     /// A session (`session.json`) exists for the change.
@@ -159,8 +159,13 @@ pub struct Probe {
     pub figure: Option<Tally>,
 }
 
-/// [`Probe`] of the worktree at `folder`; `None` when it has no change to read (not a repository, or git could not say).
+/// [`Probe`] of the worktree at `folder`; `None` when it has no change to read: no commits its target lacks (see
+/// `rundr_explain::change::commits_ahead`, one `rev-list --count` after the target is found, which is all a worktree with nothing to
+/// review costs), not a repository, or git could not say.
 pub fn probe_session(folder: &Path, root: &Path) -> Option<Probe> {
+    if rundr_explain::change::commits_ahead(folder)? == 0 {
+        return None;
+    }
     let change = rundr_explain::change::for_space(folder).ok()?;
     let dir = paths::session_dir_in(root, &change).ok()?;
     if !dir.join(store::SESSION_FILE).is_file() {
@@ -174,19 +179,21 @@ pub fn probe_session(folder: &Path, root: &Path) -> Option<Probe> {
     Some(Probe { session: true, figure })
 }
 
-/// What a space's sidebar row shows of its change while its Change view is not open: read once per number of commits ahead (a new
-/// commit is a new session).
+/// What a space's sidebar row shows of its change while its Change view is not open. Read again after each look at the repository
+/// (`Rundr::change_looks`: a commit, a checkout, a fetch, or the folder watcher's own periodic look), so a new commit is a new session
+/// and a push, which changes neither the commits nor the target, changes nothing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Chip {
-    pub ahead: u32,
-    /// `None` until it is read, and where the change cannot be read at all.
+    /// The look at the folder this was read for (or is being read for): the chip is stale when `Rundr::change_looks` has moved on.
+    pub look: u64,
+    /// `None` until it is read, and where the worktree has no commits its target lacks (or git could not say).
     pub session: Option<bool>,
     /// `None` until it is read, and for a space with no session or nothing to read.
     pub figure: Option<Tally>,
 }
 
-/// The chip in a space's row: the figure of the change it has a session for, or, quietly, the way in for a worktree that is ahead of
-/// its upstream and has no session yet.
+/// The chip in a space's row: the figure of the change it has a session for, or, quietly, the way in for a worktree that has commits
+/// its target lacks and no session yet.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Entry {
     Figure(Tally),
@@ -1153,9 +1160,10 @@ impl Rundr {
         }
     }
 
-    /// What a space's row has in its chip slot: the figure of its change (see [`Rundr::change_figure`]) or, for a linked worktree that is
-    /// ahead of its upstream and has no session yet, the quiet "Review" that opens it. Not for a space with nothing ahead, one on
-    /// another machine, or one whose view has been made (its session is there then).
+    /// What a space's row has in its chip slot: the figure of its change (see [`Rundr::change_figure`]) or, for a linked worktree that has
+    /// commits its target lacks (not the commits ahead of its tracking branch: a pushed branch has none and still has work to review)
+    /// and no session yet, the quiet "Review" that opens it. Not for a space with nothing to review, one on another machine, or one
+    /// whose view has been made (its session is there then).
     pub fn change_entry(&self, space: &str) -> Option<Entry> {
         if let Some(t) = self.change_figure(space) {
             return Some(Entry::Figure(t));
@@ -1165,33 +1173,40 @@ impl Rundr {
         }
         let info = self.model.space(space).and_then(|sp| self.model.space_info(sp))?;
         let chip = self.change_chips.get(space)?;
-        (info.linked && info.ahead > 0 && chip.ahead == info.ahead && chip.session == Some(false)).then_some(Entry::Review)
+        (info.linked && chip.session == Some(false)).then_some(Entry::Review)
     }
 
-    /// Reads the session of each space on this computer that is ahead of its upstream, once, off the UI thread.
+    /// The spaces on this computer whose chip is to be read: the space, its folder and the look at it the reading is for. Those with no
+    /// chip yet, and those whose folder was looked at since their chip was read.
+    pub(super) fn chips_to_read(&self) -> Vec<(String, String, u64)> {
+        self.model
+            .spaces
+            .iter()
+            .filter(|sp| !self.change_is_remote(&sp.id) && self.model.space_info(sp).is_some())
+            .filter_map(|sp| {
+                let folder = self.folder_for(&sp.id);
+                let look = self.change_looks.get(&folder).copied().unwrap_or(0);
+                let stale = self.change_chips.get(&sp.id).is_none_or(|c| c.look != look);
+                stale.then(|| (sp.id.clone(), folder, look))
+            })
+            .collect()
+    }
+
+    /// Reads the change of each space that [`Rundr::chips_to_read`] names, once, off the UI thread.
     fn probe_chips(&mut self) {
         if crate::scenes::requested() {
             return;
         }
-        let wants: Vec<(String, String, u32)> = self
-            .model
-            .spaces
-            .iter()
-            .filter(|sp| !self.change_is_remote(&sp.id))
-            .filter_map(|sp| {
-                let ahead = self.model.space_info(sp)?.ahead;
-                let stale = self.change_chips.get(&sp.id).is_none_or(|c| c.ahead != ahead);
-                (ahead > 0 && stale).then(|| (sp.id.clone(), self.folder_for(&sp.id), ahead))
-            })
-            .collect();
+        let wants = self.chips_to_read();
         let root = crate::settings::home_dir().join("explain");
-        for (id, folder, ahead) in wants {
-            self.change_chips.insert(id.clone(), Chip { ahead, session: None, figure: None });
+        for (id, folder, look) in wants {
+            // What was read before stays until the new reading lands, so the chip does not blink at each look.
+            self.change_chips.entry(id.clone()).and_modify(|c| c.look = look).or_insert(Chip { look, session: None, figure: None });
             let root = root.clone();
             self.host.spawn("rundr-change-chip", move |host: Host| {
                 let probed = probe_session(Path::new(&folder), &root);
                 host.post(move |s: &mut Rundr, _tx: &mut Tx| {
-                    if let Some(chip) = s.change_chips.get_mut(&id).filter(|c| c.ahead == ahead) {
+                    if let Some(chip) = s.change_chips.get_mut(&id).filter(|c| c.look == look) {
                         chip.session = probed.map(|p| p.session);
                         chip.figure = probed.and_then(|p| p.figure);
                     }

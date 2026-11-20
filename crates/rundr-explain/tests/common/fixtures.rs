@@ -94,6 +94,7 @@ pub fn change_of() -> ResolvedChange {
         pr: None,
         forge: None,
         label: "fixture bbbbbbb".to_string(),
+        against: None,
     }
 }
 

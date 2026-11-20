@@ -47,8 +47,10 @@ ships the font; for rundr, install JetBrains Mono and put the same two lines in 
 
 ## The Change view
 
-What a worktree space has done, read in the window: `merge-base(upstream, HEAD)..HEAD` of its folder, committed work only, against the upstream the
-sidebar's ahead number uses (so the view's commit count is that number). Open it with the palette ("Open change"), the space's right-click menu,
+What a worktree space has done, read in the window: `merge-base(target, HEAD)..HEAD` of its folder, committed work only, where the target is the branch it will merge
+into: the repository's default branch (`origin/HEAD`, else `origin/main`, `origin/master`, `main`, `master`), or the branch's own upstream when that is another
+branch (`--track origin/develop`). A pushed branch is not compared with its own remote copy, so it keeps its commits and diff. The header says which: "3 commits · vs
+origin/main". The sidebar's ahead number is the tracking branch's and is a different number. Open it with the palette ("Open change"), the space's right-click menu,
 or `change.open` (Ctrl+Shift+D; ⌘⇧R on a Mac, where ⌘⇧D splits down). It takes over the space's pane area; the tab strip stays and gains a trailing
 "Change" tab that brings it back; pressing a tab or `tab.select:N` shows that tab and leaves the view open behind it, `q` or Escape closes it.
 Whether it is open, its mode and its cursor are in `ui.json`, per space, and are never part of the layout the core syncs. It reads this computer's
@@ -77,8 +79,8 @@ walkthrough** button (also the palette's "Generate walkthrough", and an icon but
 `rundr explain generate` in the window, with your Claude subscription login and no API key, shows its phases with a **Cancel** button, and replaces an existing
 walkthrough only after the "Replace walkthrough?" dialog and only if the new one passes its checks; a failure of the `claude` CLI is a toast and leaves the file
 as it was. The view keeps the range it loaded; when the worktree has newer commits it says "Newer commits available" and **Refresh** takes them, carrying
-coverage and notes over for the hunks that did not change (notes whose hunk is gone are kept and listed as unanchored). A linked worktree that is ahead of its
-upstream and has no session yet shows a quiet "Review" chip in its sidebar row; pressing it, or "Open change" in the row's menu, opens that space's view.
+coverage and notes over for the hunks that did not change (notes whose hunk is gone are kept and listed as unanchored). A linked worktree that has commits its target lacks
+and no session yet shows a quiet "Review" chip in its sidebar row; pressing it, or "Open change" in the row's menu, opens that space's view.
 
 ## Layout
 

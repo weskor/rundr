@@ -26,7 +26,7 @@ impl Drop for Clean {
     }
 }
 
-/// A window over a real worktree (three commits ahead of its upstream), its view loaded by the real loader and in Walkthrough mode, with a
+/// A window over a real worktree (three commits ahead of `origin/main`), its view loaded by the real loader and in Walkthrough mode, with a
 /// fake `claude` (`claude` false: none on the generator's PATH) behind `generate_env`.
 struct Win {
     s: Rundr,
@@ -470,14 +470,18 @@ fn pressing_every_bound_key_and_every_sequence_in_both_modes_starts_no_run_and_l
 // ---- the chip ------------------------------------------------------------------------------------------------------------------
 
 #[test]
-fn a_linked_worktree_ahead_with_no_session_has_the_quiet_review_chip_and_a_session_has_its_figure() {
+fn a_linked_worktree_with_work_for_its_target_and_no_session_has_the_quiet_review_chip_and_a_session_has_its_figure() {
     let mut s = scene("chips", "change-chips");
-    assert_eq!(s.change_entry("sp1"), Some(Entry::Review), "a worktree three ahead, no session yet");
+    assert_eq!(s.change_entry("sp1"), Some(Entry::Review), "a worktree with commits its target lacks, no session yet");
     assert!(matches!(s.change_entry("sp2"), Some(Entry::Figure(t)) if (t.lines_seen, t.lines_total) == (12, 40)), "the other has the figure of its session");
-    // Not for nothing ahead ...
+    // The sidebar's ahead number is the tracking branch's: a pushed branch has none ahead and still has work to review.
     s.model.folder_info.get_mut("t1").unwrap().ahead = 0;
-    assert_eq!(s.change_entry("sp1"), None);
+    assert_eq!(s.change_entry("sp1"), Some(Entry::Review), "pushed: ahead 0, and the chip is there");
+    // Nothing to review is what the probe found (no commits its target lacks), whatever the tracking branch says ...
+    s.change_chips.insert("sp1".into(), Chip { look: 0, session: None, figure: None });
     s.model.folder_info.get_mut("t1").unwrap().ahead = 3;
+    assert_eq!(s.change_entry("sp1"), None, "unread, or nothing to review: the slot stays empty rather than flicker");
+    s.change_chips.insert("sp1".into(), Chip { look: 0, session: Some(false), figure: None });
     // ... nor another machine ...
     s.model.space_mut("sp1").unwrap().machine = Some("vps".into());
     assert_eq!(s.change_entry("sp1"), None);
@@ -486,17 +490,51 @@ fn a_linked_worktree_ahead_with_no_session_has_the_quiet_review_chip_and_a_sessi
     s.model.folder_info.get_mut("t1").unwrap().linked = false;
     assert_eq!(s.change_entry("sp1"), None);
     s.model.folder_info.get_mut("t1").unwrap().linked = true;
-    // ... nor before the session is looked at, nor when one exists ...
-    s.change_chips.insert("sp1".into(), Chip { ahead: 3, session: None, figure: None });
-    assert_eq!(s.change_entry("sp1"), None, "unread: the slot stays empty rather than flicker");
-    s.change_chips.insert("sp1".into(), Chip { ahead: 3, session: Some(true), figure: None });
+    // ... nor when a session exists with nothing to read, nor once the view has been made.
+    s.change_chips.insert("sp1".into(), Chip { look: 0, session: Some(true), figure: None });
     assert_eq!(s.change_entry("sp1"), None, "a session with nothing to read has no chip");
-    // ... nor for a number of commits the look was not made for, nor once the view has been made.
-    s.change_chips.insert("sp1".into(), Chip { ahead: 2, session: Some(false), figure: None });
-    assert_eq!(s.change_entry("sp1"), None);
-    s.change_chips.insert("sp1".into(), Chip { ahead: 3, session: Some(false), figure: None });
+    s.change_chips.insert("sp1".into(), Chip { look: 0, session: Some(false), figure: None });
     s.changes.insert("sp1".into(), ChangeView::new(1));
     assert_eq!(s.change_entry("sp1"), None);
+}
+
+#[test]
+fn a_chip_is_read_for_a_pushed_branch_and_again_only_after_its_folder_was_looked_at() {
+    let mut s = scene("chips-looks", "change-chips");
+    s.change_chips.clear();
+    let folder = s.folder_for("sp1");
+    // A pushed branch has nothing ahead of its tracking branch; it is read all the same.
+    s.model.folder_info.get_mut("t1").unwrap().ahead = 0;
+    let wants = |s: &Rundr| s.chips_to_read().into_iter().filter(|(id, ..)| id == "sp1").collect::<Vec<_>>();
+    assert_eq!(wants(&s), [("sp1".to_owned(), folder.clone(), 0)], "no chip yet: read it, whatever ahead says");
+    s.change_chips.insert("sp1".into(), Chip { look: 0, session: Some(false), figure: None });
+    assert!(wants(&s).is_empty(), "read for this look: nothing to do");
+    // A look at the folder (a commit, a checkout, a fetch moved the repository) makes it stale ...
+    *s.change_looks.entry(folder.clone()).or_default() += 1;
+    assert_eq!(wants(&s), [("sp1".to_owned(), folder.clone(), 1)]);
+    // ... a look at another folder does not, and neither does the sidebar's ahead number moving (a push).
+    s.change_chips.insert("sp1".into(), Chip { look: 1, session: Some(false), figure: None });
+    *s.change_looks.entry("/elsewhere".into()).or_default() += 1;
+    s.model.folder_info.get_mut("t1").unwrap().ahead = 2;
+    assert!(wants(&s).is_empty());
+    // A space on another machine is never read.
+    s.change_chips.clear();
+    s.model.space_mut("sp1").unwrap().machine = Some("vps".into());
+    assert!(wants(&s).is_empty());
+}
+
+#[test]
+fn the_sidebar_draws_the_review_chip_for_a_pushed_branch_with_nothing_ahead_of_its_tracking_branch() {
+    let mut s = scene("chip-pushed", "change-chips");
+    s.model.folder_info.get_mut("t1").unwrap().ahead = 0;
+    let mut rt = runtime(s, (1000.0, 640.0));
+    for _ in 0..4 {
+        rt.frame(1.0 / 60.0);
+    }
+    let elements = rt.elements();
+    let chip = elements.iter().find(|e| e.key.as_deref() == Some("change-chip-sp1")).expect("the chip is drawn with ahead 0");
+    assert_eq!(chip.label.as_deref(), Some("Open change"));
+    assert!(elements.iter().any(|e| e.path.contains("change-chip-sp1/") && e.text.as_deref() == Some("Review")));
 }
 
 /// What pressing the element `key` does to a window drawn from `scene`: the window after the press and the frames after it.
@@ -623,6 +661,36 @@ fn a_commit_after_the_load_raises_the_notice_and_refreshing_carries_coverage_and
     let dir = file_of(s).parent().unwrap().to_owned();
     assert_eq!(store::load_notes(&dir).unwrap().notes.len(), 2);
     assert_eq!(store::load_coverage(&dir).unwrap().hunks.len(), 1);
+}
+
+#[test]
+fn a_push_does_not_raise_the_newer_commits_notice_and_a_new_commit_or_a_moved_merge_base_does() {
+    let mut w = window("refresh-push", true);
+    w.s.changes.get_mut("sp1").unwrap().mode = Mode::Review;
+    let pinned = w.view().change.clone().unwrap();
+    assert_eq!((pinned.commits.len(), pinned.against.as_deref()), (3, Some("origin/main")));
+    let look = |w: &mut Win| {
+        let (folder, id) = w.s.begin_check_newer("sp1").unwrap();
+        w.s.change_newer_checked("sp1", id, refresh::newer_of(&folder));
+        w.view().range.newer.clone()
+    };
+    // Pushing the branch (and making its remote copy its upstream) moves the upstream and nothing else: same HEAD, same target, same range.
+    git(&w.wt, &["push", "-u", "origin", "feature"]);
+    assert_eq!(git(&w.wt, &["rev-list", "--count", "@{upstream}..HEAD"]).trim(), "0");
+    assert!(look(&mut w).is_none(), "a push is no newer commits");
+    // The target taking the branch's first commit (a fast-forward merge, pushed and fetched) moves the merge base while HEAD stays.
+    let main = w.wt.parent().unwrap().join("main");
+    git(&main, &["fetch", "origin", "feature"]);
+    git(&main, &["merge", "--ff-only", "FETCH_HEAD~2"]);
+    git(&main, &["push", "origin", "HEAD:main"]);
+    git(&w.wt, &["fetch", "origin"]);
+    let moved = look(&mut w).expect("the merge base moved");
+    assert_eq!((moved.commits, &moved.head, moved.base == pinned.base), (2, &pinned.head, false));
+    // A new commit is newer commits too.
+    std::fs::write(w.wt.join("b.rs"), "fn b() {}\nfn c() {}\nfn d() {}\n").unwrap();
+    git(&w.wt, &["commit", "-am", "four"]);
+    let committed = look(&mut w).expect("a new commit");
+    assert_eq!((committed.commits, committed.head == pinned.head), (3, false));
 }
 
 // ---- review fixes: what is done while a refresh loads, and two views of one session ---------------------------------------------------

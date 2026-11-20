@@ -294,7 +294,7 @@ const MOD_TEXT: &str = concat!(
     "}\n",
 );
 
-/// The three commits the change is made of: the sidebar's ahead number for this space is 3.
+/// The three commits the change is made of, compared with `origin/main`.
 pub fn change() -> ResolvedChange {
     let commit = |sha: &str, subject: &str| Commit { sha: sha.to_owned(), subject: subject.to_owned(), body: String::new() };
     ResolvedChange {
@@ -312,6 +312,7 @@ pub fn change() -> ResolvedChange {
         pr: None,
         forge: None,
         label: "rundr feature/hunk-signatures".into(),
+        against: Some("origin/main".into()),
     }
 }
 

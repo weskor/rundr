@@ -793,6 +793,9 @@ impl Rundr {
     pub fn folder_answered(&mut self, machine: Option<String>, cwd: String, info: model::FolderInfo, repo: bool, tx: &mut Tx) {
         // A commit, a checkout or a fetch moved the repository: a Change view pinned to its range at that folder asks whether it is behind.
         self.change_folder_moved(machine.as_deref(), &cwd);
+        if machine.is_none() {
+            *self.change_looks.entry(cwd.clone()).or_default() += 1;
+        }
         let here: Vec<String> = self.cwds.iter().filter(|(a, c)| **c == cwd && a.split_once('/').map(|(m, _)| m) == machine.as_deref()).map(|(a, _)| a.clone()).collect();
         let mut changed = false;
         for addr in here {

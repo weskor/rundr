@@ -188,8 +188,11 @@ pub struct Rundr {
     /// When the cursor of the Change view last moved and is not saved yet (`Tx::clock`).
     pub change_dirty: Option<f64>,
     /// What a space shows on its sidebar row of the change it has a session for, where its Change view is not open
-    /// (`change::Chip`): read once per space and number of commits ahead, off the UI thread.
+    /// (`change::Chip`): read again off the UI thread each time its folder was looked at (`change_looks`).
     pub change_chips: HashMap<String, crate::change::Chip>,
+    /// How many times each folder (as `folder_for` names it) of this computer has been looked at by `folders`: bumped by every answer,
+    /// which comes when a commit, a checkout or a fetch moved the repository, and as the periodic look. A chip older than it is read again.
+    pub change_looks: HashMap<String, u64>,
     /// Where the generator looks for `claude` (the whole `PATH` and `HOME` of its environment) instead of this process's: set from
     /// `RUNDR_TEST_CLAUDE_DIR` when the window is made, only for a scene or a test (`scenes::seam`), and by tests directly. `None` is
     /// the real thing, and what a normal launch always has (see `change::generate`).
@@ -291,6 +294,7 @@ impl Rundr {
             change_picker: Default::default(),
             change_dirty: None,
             change_chips: HashMap::new(),
+            change_looks: HashMap::new(),
             generate_env: crate::change::generate::env_from_process(),
             tracker,
             tracker_written: String::new(),

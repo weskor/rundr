@@ -180,6 +180,10 @@ pub struct ResolvedChange {
     pub forge: Option<Forge>,
     /// For example `nudge #12` or `rundr 479b583`.
     pub label: String,
+    /// What a worktree's work is compared against, for example `origin/main` (the branch it will merge into). `None` for a change that
+    /// was not made from a worktree, for the default branch with nothing to compare against, and for sessions saved before this was kept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub against: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

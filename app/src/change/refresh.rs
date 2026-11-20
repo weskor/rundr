@@ -1,4 +1,4 @@
-//! "Newer commits available": the view pins the range it loaded (`merge-base(upstream, HEAD)..HEAD` at that moment), so what is read
+//! "Newer commits available": the view pins the range it loaded (`merge-base(target, HEAD)..HEAD` at that moment), so what is read
 //! and noted keeps its meaning while an agent commits on. When the worktree's HEAD or merge-base no longer matches, the header
 //! says so and offers "Refresh"; nothing is ever refreshed on its own.
 //!

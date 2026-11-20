@@ -41,25 +41,24 @@ fn subjects(c: &rundr_explain::model::ResolvedChange) -> Vec<&str> {
 }
 
 #[test]
-fn a_branch_with_an_upstream_diffs_the_unpushed_commits_and_the_count_is_the_ahead_number() {
+fn a_pushed_branch_is_compared_with_the_default_branch_not_with_its_own_remote_copy() {
     let s = Space::new();
     let w = s.work();
     git(&w, &["checkout", "-q", "-b", "feat"]);
-    let pushed = commit_file(&w, "f1.txt", "feature one");
+    commit_file(&w, "f1.txt", "feature one");
     git(&w, &["push", "-q", "-u", "origin", "feat"]);
-    let head = commit_file(&w, "f2.txt", "feature two");
-    commit_file(&w, "f3.txt", "feature three");
-    let head3 = git(&w, &["rev-parse", "HEAD"]);
-    assert_ne!(head, head3);
+    commit_file(&w, "f2.txt", "feature two");
+    let head = commit_file(&w, "f3.txt", "feature three");
 
     let c = for_space(&w).expect("for_space");
-    assert_eq!(c.base, pushed);
-    assert_eq!(c.head, head3);
-    assert_eq!(subjects(&c), ["feature two", "feature three"]);
-    let ahead: usize = git(&w, &["rev-list", "--count", "@{upstream}..HEAD"]).parse().expect("count");
-    assert_eq!(c.commits.len(), ahead, "the view's commit count equals the sidebar's ahead number");
+    assert_eq!(c.base, s.c2, "the merge base with origin/main, not the pushed commit");
+    assert_eq!(c.head, head);
+    assert_eq!(subjects(&c), ["feature one", "feature two", "feature three"]);
+    let count: usize = git(&w, &["rev-list", "--count", "origin/main..HEAD"]).parse().expect("count");
+    assert_eq!(c.commits.len(), count, "the commit count is what `git rev-list --count <target>..HEAD` says");
     assert_eq!(c.label, "work feat");
-    assert_eq!(c.title, "feature two");
+    assert_eq!(c.title, "feature one");
+    assert_eq!(c.against.as_deref(), Some("origin/main"));
     assert_eq!((c.pr, c.forge), (None, None));
     assert_eq!(c.repo_root, w.to_str().expect("utf8"));
 }

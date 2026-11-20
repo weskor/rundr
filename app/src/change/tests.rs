@@ -423,14 +423,6 @@ pub(super) fn scene(name: &str, scene: &str) -> Rundr {
 }
 
 #[test]
-fn the_view_counts_the_commits_the_sidebar_counts_as_ahead() {
-    let s = scene("ahead", "change-review");
-    let ahead = s.model.folder_info.get("t1").map(|i| i.ahead);
-    assert_eq!(ahead, Some(s.changes["sp1"].change.as_ref().unwrap().commits.len() as u32));
-    assert_eq!(scene("ahead-empty", "change-empty").model.folder_info.get("t1").map(|i| i.ahead), Some(0));
-}
-
-#[test]
 fn a_space_on_another_machine_has_no_view_and_says_so() {
     let mut s = scene("remote", "change-review");
     s.model.space_mut("sp1").unwrap().machine = Some("vps".into());
@@ -613,15 +605,51 @@ pub(super) fn worktree(name: &str) -> (std::path::PathBuf, std::path::PathBuf) {
 }
 
 #[test]
-fn a_real_worktree_loads_with_the_commit_count_the_sidebar_reads_as_ahead() {
-    let (root, wt) = worktree("ahead");
+fn a_pushed_worktree_branch_has_the_same_change_and_the_chip_probe_sees_its_work() {
+    let (root, wt) = worktree("pushed");
     let folder = wt.to_str().unwrap();
-    // What the sidebar says (`git status --porcelain=v2 --branch`, in `git.rs`) and what the view loads (`for_space`).
-    let (info, is_repo) = crate::git::local(folder);
-    assert!(is_repo);
+    let explain = root.join("home").join("explain");
+    let before = load(&wt, &explain).unwrap();
+    assert_eq!(crate::git::local(folder).0.ahead, 3, "ahead of its tracking branch, which here is the target");
+    // Pushed under its own name: nothing is ahead of the tracking branch any more, and the change is the same.
+    git(&wt, &["push", "-u", "origin", "feature"]);
+    assert_eq!(crate::git::local(folder).0.ahead, 0);
+    let pushed = load(&wt, &explain).unwrap();
+    assert_eq!((pushed.change.commits.len(), pushed.change.against.as_deref()), (3, Some("origin/main")));
+    assert_eq!((&pushed.change.base, &pushed.change.head), (&before.change.base, &before.change.head));
+    assert!(!pushed.patch.is_empty(), "the diff is there");
+    // The sidebar's chip: the probe sees work to review (no session in this home yet) with the tracking branch at 0 ahead.
+    assert_eq!(probe_session(&wt, &explain.join("other")), Some(Probe { session: false, figure: None }));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_worktree_with_nothing_to_review_has_no_probe() {
+    let (root, wt) = worktree("nothing");
+    git(&wt, &["reset", "--hard", "origin/main"]);
+    assert_eq!(probe_session(&wt, &root.join("home").join("explain")), None, "no commits its target lacks");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn the_header_and_the_empty_state_name_what_the_change_was_compared_with() {
+    use super::view::{commits_text, empty_copy};
+    assert_eq!(commits_text(3, Some("origin/main")), "3 commits \u{b7} vs origin/main");
+    assert_eq!(commits_text(1, Some("origin/develop")), "1 commit \u{b7} vs origin/develop");
+    assert_eq!(commits_text(2, None), "2 commits", "a change not made from a worktree names nothing");
+    let (title, detail) = empty_copy(Some("origin/main"));
+    assert_eq!(title, "Nothing ahead of origin/main");
+    assert!(!detail.to_lowercase().contains("upstream") && !detail.contains("wrong"), "{detail}");
+    assert_eq!(empty_copy(None).0, "Nothing ahead yet");
+}
+
+#[test]
+fn a_real_worktree_loads_with_the_commit_count_of_its_target() {
+    let (root, wt) = worktree("ahead");
     let loaded = load(&wt, &root.join("home").join("explain")).unwrap();
-    assert_eq!(info.ahead, 3);
-    assert_eq!(loaded.change.commits.len() as u32, info.ahead, "the view's commit count is the sidebar's ahead number");
+    let count = git(&wt, &["rev-list", "--count", "origin/main..HEAD"]).trim().parse::<usize>().unwrap();
+    assert_eq!((count, loaded.change.commits.len()), (3, 3), "the commit count is `git rev-list --count <target>..HEAD`");
+    assert_eq!(loaded.change.against.as_deref(), Some("origin/main"));
     assert_eq!(loaded.index.files.iter().map(|f| f.path.as_str()).collect::<Vec<_>>(), ["a.rs", "b.rs"]);
     assert!(loaded.change.label.ends_with("feature"), "{}", loaded.change.label);
 

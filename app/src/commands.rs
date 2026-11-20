@@ -69,7 +69,7 @@ pub const COMMANDS: &[Command] = &[
     cmd("agent.prev", &[], "Show the previous agent."),
     cmd("sidebar.toggle", &[], "Collapse the sidebar to its rail, or open it again."),
     // The Change view: what a space's branch has done, read in the window.
-    cmd("change.open", &[opt("space")], "Open the Change view of a space (default: the selected one): the commits ahead of its upstream, read in place of its panes."),
+    cmd("change.open", &[opt("space")], "Open the Change view of a space (default: the selected one): its commits not yet in the branch it merges into, read in place of its panes."),
     cmd("change.close", &[], "Close the Change view of the selected space: its chip goes and the panes come back."),
     cmd("change.generate", &[opt("confirmed")], "In the Change view: make the walkthrough of the change with claude (a subscription login). With one already there it asks first; it is replaced only if the new one passes its checks. No key is bound to it."),
     cmd("change.refresh", &[], "In the Change view: take the newer commits the worktree has got since the view was opened. Coverage and notes carry over for the hunks that are unchanged; it never happens on its own."),

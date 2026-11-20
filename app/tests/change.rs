@@ -258,11 +258,8 @@ fn the_scene_starts_on_the_first_file_with_its_header_its_hunks_named_and_its_co
     // The header: the change, its title, its commits, the coverage (nothing seen yet, the lock file and deletion left out).
     assert_eq!(tree.text("change-label"), "rundr feature/hunk-signatures");
     assert_eq!(tree.text("change-title"), "Name each hunk by the signature above it");
-    assert_eq!(tree.text("change-commits"), "3 commits");
+    assert_eq!(tree.text("change-commits"), "3 commits \u{b7} vs origin/main");
     assert_eq!(tree.text("change-coverage"), "0 of 10 lines seen \u{b7} 0 of 3 hunks");
-    // The sidebar's ahead number for the space is the same 3.
-    let ahead: Vec<String> = tree.elements().iter().filter(|e| e["path"].as_str().is_some_and(|p| p.contains("space-sp1/")) && e["role"] == "text").filter_map(|e| e["text"].as_str().map(str::to_owned)).collect();
-    assert!(ahead.iter().any(|t| t.trim_start_matches(['\u{2191}', '+', ' ']) == "3"), "the sidebar row of the space says 3 ahead: {ahead:?}");
     // The mode switch has the two modes, Review selected.
     assert_eq!(tree.texts("label").iter().filter(|t| *t == "Walkthrough" || *t == "Review").count(), 2);
     // The tab strip stays, with the chip after the tabs and selected.
@@ -523,8 +520,9 @@ fn the_other_scenes_draw_with_no_git_and_no_network() {
     assert_eq!(loading.text_in("change-loading", "title"), "Loading the change\u{2026}");
     assert!(loading.has("change-loading") && loading.has("t-change"));
     let empty = Script::new().tree("change-empty");
-    assert_eq!(empty.text_in("change-empty", "title"), "Nothing ahead yet");
-    assert_eq!(empty.text("change-commits"), "0 commits");
+    assert_eq!(empty.text_in("change-empty", "title"), "Nothing ahead of origin/main");
+    assert_eq!(empty.text_in("change-empty", "detail"), "This branch has no changes beyond origin/main. Commit some work and it shows here.");
+    assert_eq!(empty.text("change-commits"), "0 commits \u{b7} vs origin/main");
     assert!(!empty.has("change-footer"));
     // The keys that close the view work in a state with no diff.
     assert!(!Script::new().key("q").tree("change-empty").has("change"));
@@ -1969,7 +1967,7 @@ fn the_stale_scene_says_newer_commits_are_available_and_offers_refresh() {
     assert_eq!(tree.text("change-newer-count"), "4 commits now");
     assert!(tree.has("change-refresh"));
     // Nothing refreshes by itself: the view is still on the range it pinned (its header says 3 commits).
-    assert_eq!(tree.text("change-commits"), "3 commits");
+    assert_eq!(tree.text("change-commits"), "3 commits \u{b7} vs origin/main");
 }
 
 #[test]
