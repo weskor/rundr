@@ -22,7 +22,7 @@ fn reasons() -> Vec<String> {
 }
 
 fn meta() -> SummaryMeta {
-    SummaryMeta { cli: Cli::Claude, model: Some("claude-fake-1".to_string()), attempts: 2, generated_at: "2026-11-18T22:00:00.000Z".to_string() }
+    SummaryMeta { cli: Cli::Claude, model: Some("claude-fake-1".to_string()), tools_off: None, attempts: 2, generated_at: "2026-11-18T22:00:00.000Z".to_string() }
 }
 
 #[test]

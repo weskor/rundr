@@ -2,6 +2,7 @@
 //! the Settings window, edited by hand, reloaded live (see `App::reload_settings`).
 //! Per-window view state (focus, zoom, sidebar) lives apart, in `view.json` and `ui.json`.
 
+use rundr_explain::generator::env::{is_env_name, is_reserved};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -241,6 +242,10 @@ pub struct Settings {
     /// `auto`, a name with a `/` goes to omp only and one without to claude only (the run says so when the CLI that ran did not get it).
     /// Empty: omp's own default model (`omp config get`), and claude's.
     pub explain_model: String,
+    /// Extra environment variables passed to omp for custom providers (providers defined in your own omp configuration): exact names, default none. A
+    /// credential helper of a custom provider may need one; the usual ones (`AZURE_CONFIG_DIR`, `AWS_PROFILE`, `KUBECONFIG`, `SSH_AUTH_SOCK` and a few
+    /// more) are passed when set without being listed. Only a name written here can pass a variable that looks like a secret.
+    pub explain_env: Vec<String>,
     /// Look for the open pull or merge request of each space's branch in the background (`gh`, `glab`) and show it under the space.
     pub watch_requests: bool,
 }
@@ -259,11 +264,34 @@ impl Default for Settings {
             change_style: ChangeStyle::Fill,
             explain_cli: ExplainCli::Auto,
             explain_model: String::new(),
+            explain_env: Vec::new(),
             watch_requests: true,
             sounds: true,
             notifications: true,
         }
     }
+}
+
+/// The exact variable names among `names`, trimmed and without repeats, in order: a name has letters, digits and `_`, and is not `HOME` or one of omp's
+/// own (`PI_*`, `OMP_*`), which the generator decides itself. At most 64.
+pub fn clean_env_names<'a>(names: impl IntoIterator<Item = &'a str>) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for name in names.into_iter().map(str::trim) {
+        if is_env_name(name) && !is_reserved(name) && !out.iter().any(|have| have == name) && out.len() < 64 {
+            out.push(name.to_owned());
+        }
+    }
+    out
+}
+
+/// What the Settings window's field holds for `explain_env`: the names, separated by commas.
+pub fn env_names_text(names: &[String]) -> String {
+    names.join(", ")
+}
+
+/// The names a person typed in that field: separated by commas or spaces; anything that is not an exact name is left out.
+pub fn env_names_from_text(text: &str) -> Vec<String> {
+    clean_env_names(text.split([',', ' ', '\t', ';']).filter(|part| !part.is_empty()))
 }
 
 impl Settings {
@@ -276,6 +304,7 @@ impl Settings {
         self.terminal_opacity = if self.terminal_opacity.is_finite() { self.terminal_opacity.clamp(0.0, 1.0) } else { 1.0 };
         self.minimum_contrast = if self.minimum_contrast.is_finite() { self.minimum_contrast.clamp(1.0, 21.0) } else { 1.0 };
         self.explain_model = self.explain_model.trim().chars().take(100).collect();
+        self.explain_env = clean_env_names(self.explain_env.iter().map(String::as_str));
         self
     }
 

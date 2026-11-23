@@ -1,8 +1,9 @@
 //! The Settings window's "Walkthrough model" section: which provider and model write walkthroughs, chosen from what omp and claude really offer
 //! (`rundr_explain::generator::catalogue`, read off the UI thread whenever the window opens) instead of typed from memory.
 //!
-//! - **Provider** (a kit `Combobox`): "Auto", every provider omp lists (one with no OAuth login is shown disabled, "not logged in", and cannot be
-//!   chosen: the generator never uses an API key), and "Claude Code".
+//! - **Provider** (a kit `Combobox`): "Auto", every provider omp lists (one with no OAuth login that is not a custom provider is shown disabled, "not
+//!   logged in", and cannot be chosen: the generator never uses an API key; a custom provider, one your own omp configuration defines, is "custom
+//!   provider from your omp configuration" and can be chosen), and "Claude Code".
 //! - **Model**: for an omp provider a searchable kit `Combobox` of its chat models, "Provider default" first (your own omp default when it is on that
 //!   provider, else the first model omp lists for it: `catalogue::provider_default`; choosing it writes that model, so what runs is never a moving
 //!   target the file does not name); for Claude Code a text field for an optional alias.
@@ -11,12 +12,14 @@
 //!   until the person chooses another: it is never replaced by anything the window thinks better.
 //! - **While it is read** a spinner row says so; where omp cannot be used (not on PATH, no login file) an error row has the reason, whole, and a
 //!   "Retry" button; Auto and Claude Code stay choosable.
+//! - **Environment for custom providers** (`explain_env`, a text field of names separated by commas, shown unless Claude Code is the pick): extra
+//!   environment variables passed to omp when the model is a custom provider's, for a credential helper that needs one.
 
 use crate::settings::{ModelPick, Settings};
 use crate::settings_window::SettingsUi;
 use rune::{El, Tx, col, row, text};
 use rune_kit::{Button, ButtonVariant, Combobox, ComboboxOption, ControlSize, Kit, Spinner, TextInput};
-use rundr_explain::generator::catalogue::{Catalogue, CatalogueOptions, OmpCatalogue, ProviderEntry, catalogue};
+use rundr_explain::generator::catalogue::{Catalogue, CatalogueOptions, OmpCatalogue, ProviderEntry, ProviderKind, catalogue};
 use rundr_explain::generator::llm::{Cancel, ModelCliError, Reason};
 use rundr_explain::model::Cli;
 use std::path::Path;
@@ -45,7 +48,7 @@ pub enum Offer {
 
 /// Reads what omp and claude offer: blocking, so a worker thread calls it.
 pub fn read_offer(env: &[(String, String)], tmp: &Path) -> Offer {
-    match catalogue(&CatalogueOptions { env, tmp, cancel: &Cancel::new() }) {
+    match catalogue(&CatalogueOptions { env, tmp, home: &rundr_explain::paths::data_home(), cancel: &Cancel::new() }) {
         Ok(found) => Offer::Ready(Box::new(found)),
         Err(error) => Offer::Failed(error),
     }
@@ -96,22 +99,23 @@ impl SettingsUi {
     pub fn provider_options(&self) -> (Vec<ComboboxOption>, String) {
         let mut options = vec![{
             let mut auto = ComboboxOption::new(AUTO, "Auto");
-            auto.detail = "your omp default, else the first provider you are logged in to, else Claude Code".to_owned();
+            auto.detail = "your omp default if usable, else the first provider you are logged in to, else Claude Code".to_owned();
             auto
         }];
         let omp = self.omp();
         for provider in omp.iter().flat_map(|omp| &omp.providers) {
             let mut option = ComboboxOption::new(provider_key(&provider.id), provider.id.clone());
-            match (&provider.problem, provider.logged_in) {
+            match (&provider.problem, provider.kind) {
+                (_, ProviderKind::Custom) => option.detail = "custom provider from your omp configuration".to_owned(),
                 (Some(_), _) => {
                     option.disabled = true;
                     option.detail = "login could not be checked".to_owned();
                 }
-                (None, false) => {
+                (None, ProviderKind::NotLoggedIn) => {
                     option.disabled = true;
                     option.detail = "not logged in".to_owned();
                 }
-                (None, true) => {}
+                (None, ProviderKind::Oauth) => {}
             }
             options.push(option);
         }
@@ -181,7 +185,7 @@ impl SettingsUi {
         let Ok(omp) = &found.omp else { return Some(format!("The saved model {saved} cannot be checked while omp cannot be used.{kept}")) };
         match omp.provider(&provider) {
             None => Some(format!("The saved model {saved} is unavailable: omp does not list the provider {provider}.{kept}")),
-            Some(entry) if !entry.logged_in => Some(format!("The saved model {saved} is unavailable: there is no OAuth login for {provider} (run `omp login {provider}`).{kept}")),
+            Some(entry) if !entry.kind.usable() => Some(format!("The saved model {saved} is unavailable: there is no OAuth login for {provider} (run `omp login {provider}`).{kept}")),
             Some(entry) if !entry.models.iter().any(|m| m.id == *saved) => Some(format!("The saved model {saved} is unavailable: omp does not list it for {provider}.{kept}")),
             Some(_) => None,
         }
@@ -228,9 +232,9 @@ impl SettingsUi {
 
         let (options, current) = self.provider_options();
         let mut about = match &pick {
-            ModelPick::Auto => "Your omp default model when its provider is logged in, else the first provider you are logged in to, else Claude Code. Every run has no tools and a subscription login".to_owned(),
+            ModelPick::Auto => "Your omp default model when its provider is usable (an OAuth login, or a custom provider of your omp configuration), else the first provider you are logged in to, else Claude Code. Every run has no tools and never an API key".to_owned(),
             ModelPick::Claude => "Claude Code runs it, with no tools and your Claude subscription".to_owned(),
-            ModelPick::Omp(_) => "omp runs it, with no tools and a subscription login; a provider you are not logged in to cannot be chosen (omp login <provider>)".to_owned(),
+            ModelPick::Omp(_) => "omp runs it, with no tools: with a subscription login, or with the credential you configured for a custom provider of your omp configuration. A provider you are not logged in to cannot be chosen (omp login <provider>)".to_owned(),
         };
         let mut words = col().key("explain-provider-words").gap(2.0).min_w(0.0).shrink().child(text("Provider").font(k.ty.ui).color(c.text_base));
         if pick == ModelPick::Auto
@@ -311,6 +315,37 @@ impl SettingsUi {
             ModelPick::Auto => {}
         }
 
+        if pick != ModelPick::Claude {
+            let words = col()
+                .key("explain-env-words")
+                .gap(2.0)
+                .min_w(0.0)
+                .shrink()
+                .child(text("Environment for custom providers").font(k.ty.ui).color(c.text_base))
+                .child(
+                    text(
+                        "Extra environment variables passed to omp for custom providers, by name, separated by commas. A credential helper may need one; AZURE_CONFIG_DIR, AWS_PROFILE, KUBECONFIG, SSH_AUTH_SOCK and a few more are passed when set",
+                    )
+                    .font(k.ty.small)
+                    .color(c.text_muted)
+                    .wrap()
+                    .key("explain-env-about"),
+                );
+            let field = TextInput::new(&self.env_input)
+                .placeholder("NAME, NAME")
+                .label("Environment variables for custom providers")
+                .width(Some(CONTROL_W))
+                .on_edit(|s: &mut SettingsUi| &mut s.env_input)
+                .on_key(|_: &mut SettingsUi, _: &rune::KeyEvent, _: &mut Tx| false)
+                .on_change(|s: &mut SettingsUi, _tx: &mut Tx| {
+                    s.settings.explain_env = crate::settings::env_names_from_text(&s.env_input.text);
+                    s.apply();
+                })
+                .build(k)
+                .key("explain-env-input");
+            rows.push(row_of("explain-env", words, field));
+        }
+
         match &self.offer {
             Offer::Loading => rows.push(
                 row()
@@ -386,7 +421,7 @@ mod tests {
         let fake = Fake::new(&root, true).with_omp();
         let offer = read_offer(&fake.env(), &fake.tmp());
         let omp = omp_of(&offer);
-        assert_eq!(omp.providers.iter().map(|p| (p.id.as_str(), p.logged_in, p.models.len())).collect::<Vec<_>>(), [("anthropic", true, 2), ("xai-oauth", true, 1)]);
+        assert_eq!(omp.providers.iter().map(|p| (p.id.as_str(), p.kind, p.models.len())).collect::<Vec<_>>(), [("anthropic", ProviderKind::Oauth, 2), ("xai-oauth", ProviderKind::Oauth, 1)]);
         assert_eq!(omp.default.as_ref().map(|d| d.model.as_str()), Some("anthropic/claude-fake-1"));
         assert!(omp.model("anthropic/claude-fake-1").is_some_and(|m| m.default));
         let Offer::Ready(found) = &offer else { unreachable!() };
@@ -397,7 +432,7 @@ mod tests {
         // Nobody logged in: every provider is there, and none can be chosen.
         fake.omp_accounts("none");
         let offer = read_offer(&fake.env(), &fake.tmp());
-        assert!(omp_of(&offer).providers.iter().all(|p| !p.logged_in));
+        assert!(omp_of(&offer).providers.iter().all(|p| p.kind == ProviderKind::NotLoggedIn));
         // No omp at all: the reason is what the window shows, and claude is still read.
         let bare = crate::tmp::Tmp::new("offer-bare");
         let none = Fake::new(&bare, true);

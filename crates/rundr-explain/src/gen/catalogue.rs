@@ -1,12 +1,14 @@
 //! What omp and claude offer, for the Settings window's choosers and for `rundr explain models` (the support tool): the providers omp lists
-//! with whether each has an OAuth login, their chat models, the user's own default model, and whether `claude` could be used. Nothing is cached
-//! and nothing is stored; every call asks again.
+//! with how each can be used ([`ProviderKind`]: an OAuth login, a custom provider of the user's own omp configuration, or not at all), their chat
+//! models, the user's own default model, and whether `claude` could be used. Nothing is cached and nothing is stored; every call asks again.
 //!
 //! - **omp's list** is `omp models --json` (chat models only, which is its default listing), run like `omp config get`: the cleaned environment
 //!   ([`super::env::omp_config_env`]), the real agent directory, an empty scratch working directory, `--no-extensions`, nothing written by us.
 //! - **Logged in** is `omp token <provider> --list` printing at least one numbered account line, in the isolated run's own view of the agent
 //!   directory ([`omp::has_login`]), so it says what a run will find. At most four are asked at once, each for at most ten seconds. The line holds
 //!   the account's identity: only whether there is one is read, and nothing of it is kept.
+//! - **Custom** is a provider with no OAuth login whose id the user's own `models.yml` defines with models of its own ([`super::custom`]), decided
+//!   from that file's provider ids and never from a name. Its credential is the user's arrangement and nothing is asked of it here.
 //! - **The provider's default model** ([`provider_default`]) is the user's own omp default when it is on that provider, else the first model omp
 //!   lists for it. omp 19.1.0 prints no default or newest flag per model, so there is nothing else to go by; it prints a provider's models
 //!   sorted by id.
@@ -20,8 +22,9 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
-use crate::model::Cli;
+use crate::model::{Cli, ToolsOff};
 
+use super::custom;
 use super::llm::{Cancel, ModelCliError, PREFLIGHT_MAX_BYTES, PREFLIGHT_TIMEOUT, Reason, RunOptions, Scratch, describe_exit, find_on_path, env_value, preflight as claude_preflight, run, tail};
 use super::omp::{self, Ctx, Found, Task};
 
@@ -42,14 +45,52 @@ pub struct Model {
     pub default: bool,
 }
 
+/// How a provider omp lists can be used for a walkthrough: through an OAuth login, as a custom provider the user defined in their own omp configuration
+/// (whose credential is their own arrangement), or not at all (a built-in provider without an OAuth login: the generator never uses an API key).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProviderKind {
+    /// `omp token <id> --list` printed an account.
+    Oauth,
+    /// Defined with its own models in `models.yml` ([`super::custom`]) and has no OAuth login.
+    Custom,
+    NotLoggedIn,
+}
+
+impl ProviderKind {
+    /// Whether a run can use the provider.
+    pub fn usable(self) -> bool {
+        self != ProviderKind::NotLoggedIn
+    }
+
+    /// The word the JSON carries: `oauth`, `custom`, `not logged in`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ProviderKind::Oauth => "oauth",
+            ProviderKind::Custom => "custom",
+            ProviderKind::NotLoggedIn => "not logged in",
+        }
+    }
+}
+
 /// A provider omp lists.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ProviderEntry {
     pub id: String,
-    /// Whether `omp token <id> --list` printed an account. False also where that could not be asked (`problem` says why).
-    pub logged_in: bool,
+    pub kind: ProviderKind,
+    /// Why `omp token <id> --list` could not be asked, for a provider that is not custom (so [`ProviderKind::NotLoggedIn`] may be wrong).
     pub problem: Option<String>,
+    /// For a custom provider: how the tools of its requests are shown to be off, from the last run that verified it with this configuration file, else
+    /// as omp 19.1.0's rule gives it for what the file says ([`custom::reports_tools`]). A run asks omp itself, so this is what it is expected to be.
+    pub tools_off: Option<ToolsOff>,
     pub models: Vec<Model>,
+}
+
+/// What `rundr explain models` says about how a custom provider's tools are shown to be off.
+pub fn tools_words(how: ToolsOff) -> &'static str {
+    match how {
+        ToolsOff::Reported => "omp reports its tools",
+        ToolsOff::Loopback => "checked through a local probe",
+    }
 }
 
 /// The user's `modelRoles.default`.
@@ -69,6 +110,8 @@ pub struct OmpCatalogue {
     pub default: Option<DefaultModel>,
     /// Why there is no default: omp has none set, or it is not written as `provider/name`.
     pub default_problem: Option<String>,
+    /// Why the providers the user's own omp configuration defines could not be told (`models.yml` cannot be read): none is then called custom.
+    pub custom_problem: Option<String>,
     /// In the order omp lists them.
     pub providers: Vec<ProviderEntry>,
 }
@@ -95,11 +138,11 @@ impl OmpCatalogue {
         provider_default(&provider.models, self.default.as_ref().map(|d| d.model.as_str()))
     }
 
-    /// The model an `Auto` run starts with: the user's default when its provider is logged in, else the first logged-in provider's default model.
-    /// The run's own rule ([`omp::plan`]), read off this list.
+    /// The model an `Auto` run starts with: the user's default when its provider is usable (logged in, or custom), else the first provider with an OAuth
+    /// login (never a custom provider that is not the default), and its default model. The run's own rule ([`omp::plan`]), read off this list.
     pub fn auto_model(&self) -> Option<&Model> {
-        let default = self.default.as_ref().and_then(|d| self.model(&d.model)).filter(|m| self.provider(m.id.split('/').next().unwrap_or("")).is_some_and(|p| p.logged_in));
-        default.or_else(|| self.providers.iter().find(|p| p.logged_in).and_then(|p| provider_default(&p.models, None)))
+        let default = self.default.as_ref().and_then(|d| self.model(&d.model)).filter(|m| self.provider(m.id.split('/').next().unwrap_or("")).is_some_and(|p| p.kind.usable()));
+        default.or_else(|| self.providers.iter().find(|p| p.kind == ProviderKind::Oauth).and_then(|p| provider_default(&p.models, None)))
     }
 }
 
@@ -123,6 +166,8 @@ pub struct CatalogueOptions<'a> {
     pub env: &'a [(String, String)],
     /// Where scratch directories are made (see [`super::GenOpts::tmp`]).
     pub tmp: &'a Path,
+    /// The explain data root, where the tools-off probes of custom providers are remembered (what each custom provider is said to need comes from there).
+    pub home: &'a Path,
     pub cancel: &'a Cancel,
 }
 
@@ -154,7 +199,7 @@ fn parse_models(stdout: &str) -> Result<Vec<ProviderEntry>, ModelCliError> {
         let model = Model { id: selector, name: tail(name, 80), default: false };
         match providers.iter_mut().find(|p| p.id == provider) {
             Some(entry) => entry.models.push(model),
-            None => providers.push(ProviderEntry { id: provider.to_string(), logged_in: false, problem: None, models: vec![model] }),
+            None => providers.push(ProviderEntry { id: provider.to_string(), kind: ProviderKind::NotLoggedIn, problem: None, tools_off: None, models: vec![model] }),
         }
     }
     Ok(providers)
@@ -213,15 +258,32 @@ fn omp_part(o: &CatalogueOptions<'_>) -> Result<OmpCatalogue, ModelCliError> {
             model.default = true;
         }
     }
+    let (custom, custom_problem) = match custom::defined_in(&found.login) {
+        Ok(ids) => (ids, None),
+        Err(why) => (Vec::new(), Some(why)),
+    };
+    let config = custom::config_file(&found.login).and_then(|path| custom::ConfigFile::read(&path).ok());
     let answers = logins(&ctx, &providers);
     for (provider, answer) in providers.iter_mut().zip(answers) {
+        let defined = custom.contains(&provider.id);
         match answer {
-            Ok(logged_in) => provider.logged_in = logged_in,
+            Ok(true) => provider.kind = ProviderKind::Oauth,
+            Ok(false) if defined => provider.kind = ProviderKind::Custom,
+            Ok(false) => {}
             Err(error) if error.reason == Reason::Cancelled => return Err(error),
+            Err(_) if defined => provider.kind = ProviderKind::Custom,
             Err(error) => provider.problem = Some(error.detail),
         }
+        if provider.kind == ProviderKind::Custom
+            && let Some(config) = &config
+        {
+            let remembered = version.as_deref().and_then(|version| omp::cached_tools_off(o.home, version, &provider.id, &config.fingerprint()));
+            provider.tools_off = Some(remembered.unwrap_or_else(|| {
+                if custom::reports_tools(&custom::models_of(&config.text, &provider.id)) { ToolsOff::Reported } else { ToolsOff::Loopback }
+            }));
+        }
     }
-    Ok(OmpCatalogue { version, agent_dir: found.login.clone(), profile: omp::profile_name(o.env), default, default_problem, providers })
+    Ok(OmpCatalogue { version, agent_dir: found.login.clone(), profile: omp::profile_name(o.env), default, default_problem, custom_problem, providers })
 }
 
 fn claude_part(o: &CatalogueOptions<'_>) -> ClaudeState {
@@ -260,9 +322,11 @@ impl Catalogue {
                 "profile": omp.profile,
                 "default": omp.default.as_ref().map(|d| json!({ "model": d.model, "thinking": d.thinking })),
                 "defaultProblem": omp.default_problem,
+                "customProblem": omp.custom_problem,
                 "providers": omp.providers.iter().map(|p| json!({
                     "id": p.id,
-                    "loggedIn": p.logged_in,
+                    "kind": p.kind.as_str(),
+                    "toolsOff": p.tools_off.map(ToolsOff::as_str),
                     "problem": p.problem,
                     "models": p.models.iter().map(|m| json!({ "id": m.id, "name": m.name, "default": m.default })).collect::<Vec<_>>(),
                 })).collect::<Vec<_>>(),
@@ -299,14 +363,21 @@ impl Catalogue {
                     (None, Some(problem)) => out.push_str(&format!("  your default model: none ({problem})\n")),
                     (None, None) => out.push_str("  your default model: none\n"),
                 }
+                if let Some(problem) = &omp.custom_problem {
+                    out.push_str(&format!("  custom providers: could not be told ({problem})\n"));
+                }
                 if omp.providers.is_empty() {
                     out.push_str("  providers: none listed\n");
                 }
                 for provider in &omp.providers {
-                    let state = match (&provider.problem, provider.logged_in) {
+                    let state = match (&provider.problem, provider.kind) {
+                        (_, ProviderKind::Custom) => match provider.tools_off {
+                            Some(how) => format!("custom provider from your omp configuration; {}", tools_words(how)),
+                            None => "custom provider from your omp configuration".to_string(),
+                        },
                         (Some(problem), _) => format!("login could not be checked ({problem})"),
-                        (None, true) => "logged in".to_string(),
-                        (None, false) => "not logged in".to_string(),
+                        (None, ProviderKind::Oauth) => "logged in".to_string(),
+                        (None, ProviderKind::NotLoggedIn) => "not logged in".to_string(),
                     };
                     out.push_str(&format!("  provider {}: {state}\n", provider.id));
                     for model in &provider.models {

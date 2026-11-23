@@ -26,6 +26,7 @@ use serde::Serialize;
 use crate::args::{ParsedArgs, parse_change_args};
 use crate::change;
 use crate::generator::llm::{Cancel, Reason};
+use crate::generator::env::{is_env_name, is_reserved};
 use crate::generator::omp::is_selector;
 use crate::generator::catalogue::{CatalogueOptions, catalogue};
 use crate::generator::{CliChoice, GenError, GenOpts, Outcome, Phase, Progress, Status, generate, model_fits, tmp_in};
@@ -34,25 +35,32 @@ use crate::store::read_change_file;
 
 pub const USAGE: &str = "rundr explain generate --repo=<path> (--ref=<commit | a..b | a...b> | --pr=<digits>)
                         [--title=<t>] [--description=<d>] [--cli=auto|claude|omp] [--model=<m>]
-                        [--timeout=<seconds per attempt, default 300>] [--out=<file>] [--force] [--json]
-rundr explain generate --change=<session.json> [--cli=auto|claude|omp] [--model=<m>] [--timeout=<s>] [--out=<file>] [--force] [--json]
+                        [--timeout=<seconds per attempt, default 300>] [--out=<file>] [--force] [--explain-env=<NAME,NAME>] [--json]
+rundr explain generate --change=<session.json> [--cli=auto|claude|omp] [--model=<m>] [--timeout=<s>] [--out=<file>] [--force] [--explain-env=<NAME,NAME>] [--json]
 rundr explain import <dir> [--json]
 rundr explain models [--json]
 
---cli picks the model CLI: omp, claude, or auto (the default: omp when it is on PATH, passes its checks (tools off, a subscription login) and has a
-model, else claude when it is on PATH and logged in with a subscription). A model with a / (--model=<provider/name>, for example
-anthropic/claude-sonnet-5-5) is omp's and one without (sonnet) is claude's; with --cli=omp or --cli=claude a model of the other kind is an
-error, and with auto the CLI that cannot use it runs with its own default and the result says so. With no --model, omp uses your own default
-model (`omp config get modelRoles`, its `default` role: provider/name with an optional :level, passed on as --thinking) and claude its own. With
-auto, a default whose provider has no OAuth login is passed over for the first provider that has one (its first model), then claude.
-Both run with tools off and a subscription login, never an API key.
+--cli picks the model CLI: omp, claude, or auto (the default: omp when it is on PATH, passes its checks (tools off, an OAuth login or a custom
+provider of your own omp configuration) and has a model, else claude when it is on PATH and logged in with a subscription). A model with a /
+(--model=<provider/name>, for example anthropic/claude-sonnet-5-5) is omp's and one without (sonnet) is claude's; with --cli=omp or --cli=claude a
+model of the other kind is an error, and with auto the CLI that cannot use it runs with its own default and the result says so. With no --model, omp
+uses your own default model (`omp config get modelRoles`, its `default` role: provider/name with an optional :level, passed on as --thinking) and
+claude its own. With auto, a default whose provider is neither logged in with OAuth nor a custom provider of yours is passed over for the first provider
+with an OAuth login (its first model), then claude; a custom provider that is not your default is used only when you name it with --model.
+Both run with tools off, never an API key: a subscription login, or the credential you configured for a custom provider in your own omp configuration
+(models.yml; its helper command runs with your HOME and the variables --explain-env names). That omp sends no tools is verified before the diff is sent:
+from omp's own events, or, for a custom provider whose events do not say, on a local endpoint that records the request (the result's toolsOff: reported or loopback).
+--explain-env=<NAME,NAME> names extra environment variables passed to omp for a custom provider (the setting explain_env), besides AZURE_CONFIG_DIR,
+AZURE_TENANT_ID, AZURE_CLIENT_ID, AZURE_SUBSCRIPTION_ID, AWS_PROFILE, AWS_REGION, AWS_CONFIG_FILE, AWS_SHARED_CREDENTIALS_FILE, CLOUDSDK_CONFIG,
+GOOGLE_CLOUD_PROJECT, KUBECONFIG and SSH_AUTH_SOCK, which are passed when set.
 
 import copies the sessions of an Electron explain-mr data folder (<dir>/sessions/**) into rundr's own, and never
 overwrites a file that is already there.
 
-models prints what a run can use, for support: the providers omp lists (`omp models --json`) with whether each has an OAuth login (`omp token <provider> --list`:
-only whether there is an account is read, never its name), their chat models as provider/name with your own omp default marked, and whether claude is
-on PATH and ready. --json prints the same as one object.
+models prints what a run can use, for support: the providers omp lists (`omp models --json`) with how each can be used (oauth: `omp token <provider> --list`
+lists an account, only whether there is one is read, never its name; custom: defined in your own models.yml, with how its tools are shown to be off:
+omp reports its tools, or checked through a local probe; not logged in), their chat models as
+provider/name with your own omp default marked, and whether claude is on PATH and ready. --json prints the same as one object.
 
 Exit codes: 0 written (also a summary for a change with no hunk to quote); 1 usage or change error;
 2 model CLI failure (or the run was cancelled); 3 a walkthrough exists and --force was not given;
@@ -210,6 +218,8 @@ struct GenerateFlags {
     timeout: Duration,
     out: Option<PathBuf>,
     force: bool,
+    /// `--explain-env`: names of extra environment variables passed to omp for a custom provider.
+    explain_env: Vec<String>,
     /// What is left for the change flags.
     rest: Vec<String>,
 }
@@ -244,6 +254,7 @@ fn read_generate_flags(args: &[String], cwd: &Path) -> Result<GenerateFlags, Str
         timeout: Duration::from_secs(DEFAULT_TIMEOUT_SECS),
         out: None,
         force: false,
+        explain_env: Vec::new(),
         rest: Vec::new(),
     };
     for arg in args {
@@ -251,7 +262,7 @@ fn read_generate_flags(args: &[String], cwd: &Path) -> Result<GenerateFlags, Str
             flags.force = true;
         } else if arg == "--json" {
             // Read by the caller before anything else.
-        } else if matches!(arg.as_str(), "--cli" | "--model" | "--timeout" | "--out") {
+        } else if matches!(arg.as_str(), "--cli" | "--model" | "--timeout" | "--out" | "--explain-env") {
             return Err(format!("{arg} needs a value, written as {arg}=<value>."));
         } else if let Some(value) = arg.strip_prefix("--cli=") {
             flags.cli = CliChoice::parse(value).ok_or_else(|| format!("--cli takes auto, claude or omp, not {}.", serde_json::to_string(value).unwrap_or_default()))?;
@@ -263,6 +274,16 @@ fn read_generate_flags(args: &[String], cwd: &Path) -> Result<GenerateFlags, Str
         } else if let Some(value) = arg.strip_prefix("--timeout=") {
             flags.timeout = parse_timeout(value)
                 .ok_or_else(|| format!("--timeout takes seconds, more than 0 and at most {MAX_TIMEOUT_SECS}."))?;
+        } else if let Some(value) = arg.strip_prefix("--explain-env=") {
+            for name in value.split(',').map(str::trim).filter(|n| !n.is_empty()) {
+                if !is_env_name(name) || is_reserved(name) {
+                    return Err(format!(
+                        "--explain-env takes exact variable names (letters, digits and _), none of HOME, PI_* or OMP_*; {} is not one.",
+                        serde_json::to_string(name).unwrap_or_default()
+                    ));
+                }
+                flags.explain_env.push(name.to_string());
+            }
         } else if let Some(out) = arg.strip_prefix("--out=") {
             if out.is_empty() {
                 return Err("--out needs the path of the file to write.".to_string());
@@ -332,7 +353,8 @@ fn run_models(args: &[String], io: &mut Io) -> i32 {
         return fail(io, 1, "usage", &message);
     }
     let tmp = tmp_in(&io.env);
-    let result = catalogue(&CatalogueOptions { env: &io.env, tmp: &tmp, cancel: &io.cancel });
+    let data = data_home_in(&io.env);
+    let result = catalogue(&CatalogueOptions { env: &io.env, tmp: &tmp, home: &data, cancel: &io.cancel });
     let home = io.env.iter().find(|(k, _)| k == "HOME").map(|(_, v)| PathBuf::from(v)).filter(|h| h.is_absolute());
     match result {
         Ok(found) if args.is_empty() => {
@@ -374,6 +396,7 @@ fn run_generate(args: &[String], io: &mut Io) -> i32 {
                 opts.force = flags.force;
                 opts.model = flags.model;
                 opts.cli = flags.cli;
+                opts.explain_env = flags.explain_env;
                 opts.timeout = flags.timeout;
                 opts.cancel = io.cancel.clone();
                 opts.env = io.env.clone();

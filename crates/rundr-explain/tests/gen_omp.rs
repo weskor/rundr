@@ -53,7 +53,7 @@ fn with_calls(calls: Vec<Call>) -> Setup {
 
 impl Setup {
     fn preflight_with(&self, env: &[(String, String)], model: Option<&str>, cancel: &Cancel) -> Result<Ready, ModelCliError> {
-        omp::preflight(&PreflightOptions { model, auto: false, env, home: &self.data, tmp: &self.tmp, cancel })
+        omp::preflight(&PreflightOptions { model, auto: false, env, explain_env: &[], home: &self.data, tmp: &self.tmp, cancel })
     }
 
     fn preflight(&self) -> Result<Ready, ModelCliError> {
@@ -487,7 +487,7 @@ fn an_explicit_model_is_provider_slash_name_in_safe_characters() {
 fn no_omp_on_path_is_not_found_decided_before_anything_is_spawned() {
     let root = temp_dir();
     let bin = make_bin_with(&root, Claude::None, OmpBin::None);
-    let error = omp::preflight(&PreflightOptions { model: Some(MODEL), auto: false, env: &bin.env(&[]), home: &root.path, tmp: &root.path, cancel: &Cancel::new() }).expect_err("not found");
+    let error = omp::preflight(&PreflightOptions { model: Some(MODEL), auto: false, env: &bin.env(&[]), explain_env: &[], home: &root.path, tmp: &root.path, cancel: &Cancel::new() }).expect_err("not found");
     assert_eq!((error.reason, error.cli), (Reason::NotFound, rundr_explain::model::Cli::Omp));
     assert!(error.explain().contains("Install oh-my-pi") && error.explain().contains("Dock or Finder"), "{}", error.explain());
     let real = find_on_path("omp", std::env::var("PATH").ok().as_deref());
@@ -498,7 +498,7 @@ fn no_omp_on_path_is_not_found_decided_before_anything_is_spawned() {
 fn an_omp_that_cannot_be_started_is_a_spawn_failure() {
     let root = temp_dir();
     let bin = make_bin_with(&root, Claude::None, OmpBin::Broken);
-    let error = omp::preflight(&PreflightOptions { model: Some(MODEL), auto: false, env: &bin.env(&[]), home: &root.path, tmp: &root.path, cancel: &Cancel::new() }).expect_err("spawn");
+    let error = omp::preflight(&PreflightOptions { model: Some(MODEL), auto: false, env: &bin.env(&[]), explain_env: &[], home: &root.path, tmp: &root.path, cancel: &Cancel::new() }).expect_err("spawn");
     assert_eq!(error.reason, Reason::Spawn);
 }
 

@@ -12,22 +12,42 @@
 //!   message in the `--mode json` event stream); and the answer of the real run is held to the same: any declared tool, any tool call or
 //!   an event stream that does not say what was declared is discarded. A passing probe is remembered in `omp-preflight.json` under the
 //!   version, the flags and the overlay, so it costs one model call per omp version.
-//! - **Subscription only.** omp's order of credentials is: `--api-key`, a `models.yml` key, a stored OAuth login, other stored keys, then
-//!   the environment. The run passes no `--api-key`, has no `models.yml` and no key in its environment, so a stored OAuth login for the
-//!   model's provider is what it uses. `omp token <provider> --list` says whether there is one without printing a secret (one numbered line
-//!   per account; only the count is read, and the identity on the line is never kept, logged or shown); none, or an answer that cannot be read, is
-//!   `not-subscription`, and the error says which provider and model, which agent directory and profile were looked in, and `omp login <provider>`.
+//! - **Tools off for a provider whose events do not say** (a custom provider: omp 19.1.0 reports a request's tools only for an `anthropic-messages`
+//!   model whose `compat` sets `supportsMidConversationToolChanges`). The probe above then finds the events silent, and the tools are checked where
+//!   they cannot be missed: on the wire. The same run (flags, overlay, environment, the user's configuration file) is made once more with one provider
+//!   added to a generated copy of the configuration that lives in the scratch directory, `rundr-loopback`, whose `baseUrl` is a local endpoint
+//!   ([`super::loopback`]) that records the tools of every request omp sends it. It passes only if no request declared any and the events show no tool
+//!   call or result ([`loopback_probe`]); if it cannot run, the run is refused, never sent unverified. The real run's events are held to the same
+//!   (a declared tool, a tool call or a tool result discards the answer; that they do not report the tools is then allowed). `meta.toolsOff` says which
+//!   way it was shown ([`ToolsOff`]).
+//! - **Subscription only, or the user's own provider.** omp's order of credentials is: `--api-key`, a `models.yml` key, a stored OAuth login, other
+//!   stored keys, then the environment. A provider is usable when it has an OAuth login ([`Access::Oauth`]) or is a custom provider the user defined
+//!   in their own omp configuration ([`Access::Custom`], see [`super::custom`]); any other (a built-in provider reached with a stored or environment API
+//!   key) is refused: the generator never uses a paid API key of its own or one omp finds. The run passes no `--api-key` and no key in its
+//!   environment. For an OAuth run there is no `models.yml`, so a stored OAuth login for the model's provider is what it uses. `omp token <provider>
+//!   --list` says whether there is one without printing a secret (one numbered line per account; only the count is read, and the identity on the
+//!   line is never kept, logged or shown); none, or an answer that cannot be read, is `not-subscription` unless the provider is custom, and the
+//!   error says which provider and model, which agent directory and profile were looked in, and `omp login <provider>`.
 //!   The one case this cannot see: every OAuth account of the provider being unusable at that moment, when omp falls back to a stored API key for
 //!   that provider. A login omp keeps where the run does not look (the logins are `agent.db` of the agent directory, which the run links: an auth
 //!   broker, `OMP_AUTH_BROKER_URL` or `auth.broker.url`, holds them at the broker; `XDG_DATA_HOME` with an `omp` folder moves `agent.db` there) is
 //!   named as exactly that, not as "not logged in". On macOS omp 19.1.0 keeps its logins in `~/.omp/agent/agent.db` as on Linux.
+//! - **A custom provider's run** reaches its helper: the credential is whatever the user configured (`apiKey: "!command"` runs `/bin/sh -c` with
+//!   omp's environment and `HOME`), so the run differs from an OAuth one in exactly these ways: the scratch `agent/` also links the file that defines
+//!   the providers (`models.yml`, or `models.yaml`; never `mcp.json`, `config.yml`, extensions, skills or sessions), `HOME` and `PATH` are the
+//!   parent's, [`super::env::HELPER_VARS`] and the `explain_env` names are passed when the parent has them, and omp's config root is moved into the
+//!   scratch directory (`PI_CONFIG_DIR`, see [`super::env::omp_custom_env`]) so its logs and state are not written to the real `~/.omp`. The probe,
+//!   the per-run tool check and the "answered through the expected provider" check are the same, and a failure shows omp's own words with anything
+//!   that looks like a token or key redacted, and never advises `omp login`. The loopback probe's run differs from it only in the model selector, in
+//!   the linked file being replaced by the generated copy, and in `NO_PROXY` naming `127.0.0.1` (a proxy would otherwise be asked for a local address).
 //! - **The model is the caller's, or the user's own default, or, for `Auto`, another provider's.** The scratch directory has no `config.yml`, so omp
 //!   would have no default model of its own: the caller names one as `provider/name`, or the generator reads the user's `modelRoles.default` with
 //!   `omp config get modelRoles --json` ([`default_model`]: the cleaned environment, the real agent directory, an empty working directory,
 //!   no file read by us), accepts only `provider/name` with an optional `:level` that is one of omp's thinking levels (passed on as
 //!   `--thinking=<level>`), and passes the result as `--model`. The answer must come from that provider. With `auto` and a default that cannot be
-//!   used (its provider has no login, or there is none) [`choose_model`] goes on with the first provider `omp models --json` lists that has a login,
-//!   and its first model ([`catalogue::provider_default`]).
+//!   used (its provider is neither logged in nor custom, or there is none) [`choose_model`] goes on with the first provider `omp models --json`
+//!   lists that has an OAuth login, and its first model ([`catalogue::provider_default`]); a custom provider that is not the default is used only
+//!   when it is named.
 
 use std::fs::{self, DirBuilder};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, symlink};
@@ -37,14 +57,16 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::model::Cli;
+use crate::model::{Cli, ToolsOff};
 use crate::store::write_json_atomic;
 
 use super::catalogue;
+use super::custom;
 use super::llm::{
     Cancel, MAX_STDOUT_BYTES, ModelAnswer, ModelCliError, PREFLIGHT_MAX_BYTES, PREFLIGHT_TIMEOUT, Reason, RunOptions, RunResult, Scratch, describe_exit,
-    env_value, find_on_path, lists_flag, path_note, run, tail,
+    env_value, find_on_path, lists_flag, path_note, redact_secrets, run, tail,
 };
+use super::loopback::{self, Endpoint, Shape};
 
 /// How long `omp token <provider> --list` may take.
 pub(super) const TOKEN_TIMEOUT: Duration = Duration::from_secs(10);
@@ -92,7 +114,16 @@ pub const PROBE_PROMPT: &str = "Reply with exactly: ok";
 /// The probe's cache, in the explain data root.
 pub const PROBE_CACHE: &str = "omp-preflight.json";
 
+/// The probe's cache for custom-provider runs, in the explain data root: the same facts as [`PROBE_CACHE`] and the runs they were found for.
+pub const PROBE_CACHE_CUSTOM: &str = "omp-preflight-custom.json";
+
 const PROBE_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// How long the loopback endpoint lives at most: the probe's own limit and some grace, so the endpoint never outlives the run it serves.
+const LOOPBACK_DEADLINE: Duration = Duration::from_secs(70);
+
+/// What a run says when its events do not say which tools the request declared. [`unreported`] recognises it.
+const UNREPORTED: &str = "omp did not say which tools the request declared (requestControls.tools), so it cannot be shown that there were none. The answer was discarded.";
 
 /// The files of the agent directory that hold the login and the model catalogue (SQLite, so `-wal` and `-shm` beside each).
 const LINKED: [&str; 6] = ["agent.db", "agent.db-shm", "agent.db-wal", "models.db", "models.db-shm", "models.db-wal"];
@@ -222,20 +253,66 @@ fn natives_dir(parent: &[(String, String)]) -> Option<PathBuf> {
     (meta.is_dir() && meta.uid() == me && meta.mode() & 0o022 == 0).then_some(dir)
 }
 
-/// One omp call's scratch directory: `home/` (omp's `~`), `agent/` (its agent directory: the links and the overlay) and `cwd/` (empty).
+/// How a run reaches its provider: through the OAuth login of `agent.db`, or through the credential the user configured for a provider of their own
+/// ([`custom`]). It decides the run's whole layout and environment; an OAuth run is the isolated one (the scratch directory is `HOME`, nothing but the
+/// login is linked), a custom run adds only what the provider's credential needs to be produced.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Access {
+    Oauth,
+    Custom,
+}
+
+/// One omp call's scratch directory. An OAuth run: `home/` (omp's `~`), `agent/` (its agent directory: the links and the overlay) and `cwd/` (empty).
+/// A custom run: `agent/` (the same and, linked, the file that defines the user's providers), `cfg/` (omp's config root: its logs and state, kept out of
+/// the real `~/.omp`; see [`super::env::omp_custom_env`]) and `cwd/`; its `HOME` is the user's own, so there is no `home/`.
 struct Layout {
     _scratch: Scratch,
+    /// The user's `HOME` for a custom run, the scratch `home/` for an OAuth one.
     home: PathBuf,
     agent: PathBuf,
     cwd: PathBuf,
+    /// `PI_CONFIG_DIR` of a custom run: the scratch `cfg/` as a path relative to `home`.
+    config_dir: Option<String>,
+    natives: Option<PathBuf>,
+}
+
+/// `to` as a path relative to the directory `from` (both absolute), written with `..` where it has to climb: omp joins `PI_CONFIG_DIR` to `HOME`.
+fn relative_to(from: &Path, to: &Path) -> String {
+    let (from, to): (Vec<_>, Vec<_>) = (from.components().collect(), to.components().collect());
+    let common = from.iter().zip(&to).take_while(|(a, b)| a == b).count();
+    let mut parts: Vec<String> = from[common..].iter().map(|_| "..".to_string()).collect();
+    parts.extend(to[common..].iter().map(|c| c.as_os_str().to_string_lossy().into_owned()));
+    parts.join("/")
 }
 
 impl Layout {
-    fn new(tmp: &Path, cancel: &Cancel, login: &Path) -> Result<Layout, ModelCliError> {
+    /// `generated` is the text of a configuration file to write into `agent/` in place of the link to the user's own (the loopback probe's copy of it,
+    /// mode 0600, in the scratch directory: it goes with it). The user's file itself is never opened for writing.
+    fn new(ctx: &Ctx<'_>, access: Access, generated: Option<&str>) -> Result<Layout, ModelCliError> {
+        let (tmp, cancel, login) = (ctx.tmp, ctx.cancel, ctx.login);
+        let custom_home = match access {
+            Access::Oauth => None,
+            Access::Custom => Some(
+                env_value(ctx.env, "HOME")
+                    .filter(|h| Path::new(h).is_absolute())
+                    .map(PathBuf::from)
+                    .ok_or_else(|| failure(Reason::Spawn, "HOME is not set, and a custom provider's credential helper needs the user's own HOME"))?,
+            ),
+        };
+        let config = match access {
+            Access::Oauth => None,
+            Access::Custom => Some(custom::config_file(login).ok_or_else(|| {
+                failure(Reason::NoModel, format!("there is no models.yml or models.yaml in {}, so no custom provider is defined", login.display()))
+            })?),
+        };
         let scratch = Scratch::create(tmp, cancel, Cli::Omp)?;
-        let (home, agent, cwd) = (scratch.path.join("home"), scratch.path.join("agent"), scratch.path.join("cwd"));
+        let (agent, cwd) = (scratch.path.join("agent"), scratch.path.join("cwd"));
+        let (home, cfg) = match &custom_home {
+            None => (scratch.path.join("home"), None),
+            Some(home) => (home.clone(), Some(scratch.path.join("cfg"))),
+        };
         let set_up = || -> std::io::Result<()> {
-            for dir in [&home, &agent, &cwd] {
+            for dir in [Some(&agent), Some(&cwd), cfg.as_ref(), custom_home.is_none().then_some(&home)].into_iter().flatten() {
                 DirBuilder::new().mode(0o700).create(dir)?;
             }
             for name in LINKED {
@@ -244,11 +321,28 @@ impl Layout {
                     symlink(&target, agent.join(name))?;
                 }
             }
+            if let Some(config) = &config {
+                let name = config.file_name().unwrap_or_default();
+                match generated {
+                    Some(text) => {
+                        let mut copy = fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(agent.join(name))?;
+                        std::io::Write::write_all(&mut copy, text.as_bytes())?;
+                    }
+                    None => symlink(config, agent.join(name))?,
+                }
+            }
             let mut overlay = fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(agent.join("overlay.yml"))?;
             std::io::Write::write_all(&mut overlay, OVERLAY.as_bytes())
         };
         set_up().map_err(|err| failure(Reason::Spawn, format!("Could not set up a scratch directory for omp: {err}")))?;
-        Ok(Layout { _scratch: scratch, home, agent, cwd })
+        let config_dir = cfg.as_ref().map(|cfg| relative_to(&home, cfg));
+        // omp unpacks its compiled add-on (about 140 MB) into `<config root>/natives` when it has none to use; for a custom run that must not be the real `~/.omp`.
+        let natives = match (access, ctx.natives) {
+            (Access::Oauth, _) => None,
+            (Access::Custom, Some(trusted)) => Some(trusted.to_path_buf()),
+            (Access::Custom, None) => Some(scratch.path.join("natives")),
+        };
+        Ok(Layout { _scratch: scratch, home, agent, cwd, config_dir, natives })
     }
 }
 
@@ -262,6 +356,8 @@ pub(super) struct Ctx<'a> {
     pub(super) cancel: &'a Cancel,
     /// Where scratch directories are made.
     pub(super) tmp: &'a Path,
+    /// The `explain_env` setting: extra variable names passed to a custom provider's run.
+    pub(super) explain_env: &'a [String],
 }
 
 pub(super) enum Task<'a> {
@@ -271,9 +367,30 @@ pub(super) enum Task<'a> {
     Prompt { model: &'a str, thinking: Option<&'a str>, prompt: &'a str },
 }
 
+/// [`invoke_as`] for the OAuth view of the agent directory, which is what every call that only looks (help, version, the credential list) uses.
 pub(super) fn invoke(ctx: &Ctx<'_>, task: Task<'_>, timeout: Duration, max_bytes: usize) -> Result<RunResult, ModelCliError> {
-    let layout = Layout::new(ctx.tmp, ctx.cancel, ctx.login)?;
-    let env = super::env::omp_env(ctx.env, &layout.home, &layout.agent, ctx.natives);
+    invoke_as(ctx, Access::Oauth, task, timeout, max_bytes)
+}
+
+pub(super) fn invoke_as(ctx: &Ctx<'_>, access: Access, task: Task<'_>, timeout: Duration, max_bytes: usize) -> Result<RunResult, ModelCliError> {
+    invoke_with(ctx, access, None, task, timeout, max_bytes)
+}
+
+/// [`invoke_as`] with `generated`, the text of the provider configuration that replaces the link to the user's own file (the loopback probe's copy).
+/// That run also names `127.0.0.1` in `NO_PROXY`, so a proxy of the user's is not asked for a local address.
+fn invoke_with(ctx: &Ctx<'_>, access: Access, generated: Option<&str>, task: Task<'_>, timeout: Duration, max_bytes: usize) -> Result<RunResult, ModelCliError> {
+    let layout = Layout::new(ctx, access, generated)?;
+    let mut env = match (&layout.config_dir, &layout.natives) {
+        (Some(config_dir), Some(natives)) => super::env::omp_custom_env(ctx.env, &layout.agent, config_dir, natives, ctx.explain_env),
+        _ => super::env::omp_env(ctx.env, &layout.home, &layout.agent, ctx.natives),
+    };
+    if generated.is_some() {
+        for name in ["NO_PROXY", "no_proxy"] {
+            let had = env_value(&env, name).filter(|v| !v.is_empty()).map(|v| format!("{v},")).unwrap_or_default();
+            env.retain(|(have, _)| have != name);
+            env.push((name.to_string(), format!("{had}127.0.0.1")));
+        }
+    }
     let (args, stdin): (Vec<String>, &str) = match task {
         Task::Plain(args) => (args.iter().map(|a| (*a).to_string()).collect(), ""),
         Task::Prompt { model, thinking, prompt } => {
@@ -340,19 +457,31 @@ fn text_of(content: &Value) -> String {
     }
 }
 
-fn parse_events(stdout: &str) -> Result<Seen, ModelCliError> {
+/// `text` as an error may show it: for a custom provider's run (whose calls carry the user's own credential, and whose helper and endpoint are the
+/// user's) anything that looks like a token or key is replaced first, before the text is cut to length so that a cut cannot leave half of one.
+fn clean(access: Access, text: &str) -> String {
+    match access {
+        Access::Oauth => text.to_string(),
+        Access::Custom => redact_secrets(text),
+    }
+}
+
+fn parse_events(stdout: &str, access: Access) -> Result<Seen, ModelCliError> {
     let mut seen = Seen::default();
     for line in stdout.lines().filter(|l| !l.trim().is_empty()) {
         let Ok(event) = serde_json::from_str::<Value>(line) else {
-            return Err(failure(Reason::Envelope, format!("omp did not print JSON events: {}", tail(line, 200))));
+            return Err(failure(Reason::Envelope, format!("omp did not print JSON events: {}", tail(&clean(access, line), 200))));
         };
         let kind = event.get("type").and_then(Value::as_str).unwrap_or("");
-        if kind.starts_with("tool_") {
+        // A tool result as an event of its own (a message with the role `toolResult`, or the results a turn ended with) is as good as a call.
+        let role = event.get("message").and_then(|m| m.get("role")).and_then(Value::as_str);
+        let results = event.get("toolResults").and_then(Value::as_array).is_some_and(|r| !r.is_empty());
+        if kind.starts_with("tool_") || matches!(role, Some("toolResult" | "tool")) || results {
             seen.tool_call = true;
         }
         if kind == "error" && seen.error.is_none() {
             let said = event.get("message").or_else(|| event.get("error")).map(|m| m.as_str().map_or_else(|| m.to_string(), str::to_string));
-            seen.error = Some(tail(&said.unwrap_or_else(|| "no message".to_string()), 400));
+            seen.error = Some(tail(&clean(access, &said.unwrap_or_else(|| "no message".to_string())), 400));
         }
         let Some(message) = event.get("message").filter(|m| m.get("role").and_then(Value::as_str) == Some("assistant")) else { continue };
         if !matches!(kind, "message_start" | "message_end") {
@@ -373,7 +502,7 @@ fn parse_events(stdout: &str) -> Result<Seen, ModelCliError> {
             Some("toolUse") => seen.tool_call = true,
             Some(reason @ ("error" | "aborted")) if seen.error.is_none() => {
                 let said = message.get("errorMessage").and_then(Value::as_str).unwrap_or("no message");
-                seen.error = Some(format!("the answer stopped ({reason}): {}", tail(said, 400)));
+                seen.error = Some(format!("the answer stopped ({reason}): {}", tail(&clean(access, said), 400)));
             }
             _ => {}
         }
@@ -390,9 +519,12 @@ fn parse_events(stdout: &str) -> Result<Seen, ModelCliError> {
     Ok(seen)
 }
 
-/// The answer of a run whose events were `stdout`, or why it is discarded. The same judgement serves the probe and the real run.
-fn judge(stdout: &str, provider: &str) -> Result<ModelAnswer, ModelCliError> {
-    let seen = parse_events(stdout)?;
+/// The answer of a run whose events were `stdout`, or why it is discarded. The same judgement serves the probe and the real run. With
+/// [`ToolsOff::Reported`] the events must say which tools the request declared (and none); with [`ToolsOff::Loopback`] (omp does not say for this
+/// provider, and what it sends was seen on the loopback endpoint) a declared tool, a tool call and a tool result still discard the answer, and silence
+/// about the declaration is what it is expected to be.
+fn judge(stdout: &str, provider: &str, access: Access, tools_off: ToolsOff) -> Result<ModelAnswer, ModelCliError> {
+    let seen = parse_events(stdout, access)?;
     if !seen.tools.is_empty() {
         return Err(failure(
             Reason::ToolsNotOff,
@@ -400,7 +532,7 @@ fn judge(stdout: &str, provider: &str) -> Result<ModelAnswer, ModelCliError> {
         ));
     }
     if seen.tool_call {
-        return Err(failure(Reason::ToolsNotOff, "omp called a tool. The answer was discarded; the generator only runs a model with no tools at all."));
+        return Err(failure(Reason::ToolsNotOff, "omp called a tool or got a tool result. The answer was discarded; the generator only runs a model with no tools at all."));
     }
     if let Some(error) = seen.error {
         return Err(failure(Reason::Envelope, format!("omp reported an error: {error}")));
@@ -408,17 +540,12 @@ fn judge(stdout: &str, provider: &str) -> Result<ModelAnswer, ModelCliError> {
     let Some(last) = seen.last else {
         return Err(failure(Reason::Envelope, "omp printed no assistant message."));
     };
-    if !last.reported {
-        return Err(failure(
-            Reason::ToolsNotOff,
-            "omp did not say which tools the request declared (requestControls.tools), so it cannot be shown that there were none. The answer was discarded.",
-        ));
+    if !last.reported && tools_off == ToolsOff::Reported {
+        return Err(failure(Reason::ToolsNotOff, UNREPORTED));
     }
     if last.provider != provider {
-        return Err(failure(
-            Reason::Envelope,
-            format!("omp answered through the provider {:?}, not {provider:?}, so the login that was checked is not the one it used.", tail(&last.provider, 40)),
-        ));
+        let checked = if access == Access::Custom { "the provider that was asked for is not the one that answered" } else { "the login that was checked is not the one it used" };
+        return Err(failure(Reason::Envelope, format!("omp answered through the provider {:?}, not {provider:?}, so {checked}.", tail(&last.provider, 40))));
     }
     if last.text.trim().is_empty() {
         return Err(failure(Reason::Empty, "omp returned an empty answer."));
@@ -426,25 +553,60 @@ fn judge(stdout: &str, provider: &str) -> Result<ModelAnswer, ModelCliError> {
     Ok(ModelAnswer { text: last.text, model: Some(format!("{provider}/{}", tail(&last.model, 150))) })
 }
 
+/// Whether `error` is the one of a run whose events do not say which tools the request declared (see [`judge`]).
+fn unreported(error: &ModelCliError) -> bool {
+    error.reason == Reason::ToolsNotOff && error.detail == UNREPORTED
+}
+
 /// What a failed run said, for an error message: the events' error when they have one, else the last `error:` line of stderr, else its tail.
-fn said(result: &RunResult) -> String {
-    if let Ok(Seen { error: Some(error), .. }) = parse_events(&result.stdout) {
+fn said(result: &RunResult, access: Access) -> String {
+    if let Ok(Seen { error: Some(error), .. }) = parse_events(&result.stdout, access) {
         return error;
     }
     let line = result.stderr.lines().rev().find(|l| l.trim_start().starts_with("error:"));
-    tail(line.unwrap_or(&result.stderr), 400)
+    tail(&clean(access, line.unwrap_or(&result.stderr)), 400)
+}
+
+/// What a failure of a custom provider's run says to do: its credential is the user's own arrangement in their omp configuration, so `omp login` is
+/// never the advice, and omp's own words (already trimmed and redacted) are what the error holds.
+fn custom_failure(error: ModelCliError, provider: &str) -> ModelCliError {
+    if error.fix.is_some() {
+        return error;
+    }
+    match error.reason {
+        Reason::Exit | Reason::Envelope => error.with_fix(format!(
+            "Check the credential helper of provider {provider} in your omp configuration; if it needs an environment variable, add its name to explain_env in Settings."
+        )),
+        Reason::ToolsNotOff if unreported(&error) => error.with_fix(
+            "Run it again; if omp keeps leaving the tools of this request unsaid (it did say them for the probe's), update omp (`omp update`) or choose another model.",
+        ),
+        _ => error,
+    }
 }
 
 /// The answer of a finished run: a clean exit 0 whose events declare no tool, call none and end in an assistant message with text.
-fn answer_of(result: &RunResult, provider: &str, during: &str) -> Result<ModelAnswer, ModelCliError> {
+fn answered(result: &RunResult, provider: &str, during: &str, access: Access, tools_off: ToolsOff) -> Result<ModelAnswer, ModelCliError> {
     if result.code != Some(0) {
-        return Err(failure(Reason::Exit, format!("omp {}{during}. {}", describe_exit(result), said(result)).trim().to_string()));
+        return Err(failure(Reason::Exit, format!("omp {}{during}. {}", describe_exit(result), said(result, access)).trim().to_string()));
     }
     if result.stdout.trim().is_empty() {
         return Err(failure(Reason::Empty, format!("omp exited without printing anything{during}.")));
     }
-    judge(&result.stdout, provider)
+    judge(&result.stdout, provider, access, tools_off)
 }
+
+/// [`answered`] with what a custom provider's failure adds: its text redacted and its fix ([`custom_failure`]).
+fn answer_of(result: &RunResult, provider: &str, during: &str, access: Access, tools_off: ToolsOff) -> Result<ModelAnswer, ModelCliError> {
+    answered(result, provider, during, access, tools_off).map_err(|error| as_custom(error, provider, access))
+}
+
+fn as_custom(error: ModelCliError, provider: &str, access: Access) -> ModelCliError {
+    match access {
+        Access::Oauth => error,
+        Access::Custom => custom_failure(ModelCliError { detail: redact_secrets(&error.detail), ..error }, provider),
+    }
+}
+
 
 /// Whether the credential list printed one numbered line per account: `1. name (org)`. Only the count is used.
 fn count_accounts(stdout: &str) -> usize {
@@ -465,6 +627,23 @@ struct Verified {
     overlay: String,
 }
 
+/// The probe cache of custom-provider runs ([`PROBE_CACHE_CUSTOM`]): [`Verified`] and the runs it holds for. Whether omp reports a request's tools, and
+/// what it sends, depend on the provider's own configuration, so a probe counts for one model of one configuration file (its size, modification time
+/// and a hash of its bytes) and one `HOME` only. A run is `"<how> <model> <file> home=<HOME>"`, `how` being a [`ToolsOff`] word.
+#[derive(Serialize, Deserialize)]
+struct VerifiedCustom {
+    #[serde(flatten)]
+    base: Verified,
+    runs: Vec<String>,
+}
+
+/// How many custom runs the cache remembers.
+const CUSTOM_RUNS_KEPT: usize = 16;
+
+fn method_of(word: &str) -> Option<ToolsOff> {
+    [ToolsOff::Reported, ToolsOff::Loopback].into_iter().find(|how| how.as_str() == word)
+}
+
 impl Verified {
     fn of(version: &str) -> Verified {
         Verified { version: version.to_string(), flags: OMP_ARGS.iter().map(|a| (*a).to_string()).collect(), overlay: OVERLAY.to_string() }
@@ -473,6 +652,44 @@ impl Verified {
     fn is_cached(&self, home: &Path) -> bool {
         fs::read(home.join(PROBE_CACHE)).ok().and_then(|bytes| serde_json::from_slice::<Verified>(&bytes).ok()).is_some_and(|cached| cached == *self)
     }
+
+    fn custom_cache(home: &Path) -> Option<VerifiedCustom> {
+        fs::read(home.join(PROBE_CACHE_CUSTOM)).ok().and_then(|bytes| serde_json::from_slice::<VerifiedCustom>(&bytes).ok())
+    }
+
+    /// How the run `key` was verified, when this omp (its version, flags and overlay) was probed for it.
+    fn cached_custom(&self, home: &Path, key: &str) -> Option<ToolsOff> {
+        let cached = Verified::custom_cache(home).filter(|cached| cached.base == *self)?;
+        cached.runs.iter().find_map(|run| run.split_once(' ').filter(|(_, rest)| *rest == key).and_then(|(how, _)| method_of(how)))
+    }
+
+    fn remember_custom(self, home: &Path, how: ToolsOff, key: &str) {
+        let run = format!("{} {key}", how.as_str());
+        let mut runs = Verified::custom_cache(home).filter(|cached| cached.base == self).map(|cached| cached.runs).unwrap_or_default();
+        runs.retain(|r| r.split_once(' ').is_none_or(|(_, rest)| rest != key));
+        runs.push(run);
+        let skip = runs.len().saturating_sub(CUSTOM_RUNS_KEPT);
+        let runs = runs.split_off(skip);
+        // Only a speed-up: where it cannot be written the probe simply runs again next time.
+        let _ = fs::create_dir_all(home).and_then(|()| write_json_atomic(&home.join(PROBE_CACHE_CUSTOM), &VerifiedCustom { base: self, runs }).map_err(std::io::Error::other));
+    }
+}
+
+/// What a custom run's cached probe is keyed by: the model, the configuration file (size, modification time, hash of its bytes: what decides what omp
+/// reports and sends) and the `HOME` the run uses (its helper and its `~` are the user's).
+fn custom_run_key(model: &str, config: &custom::ConfigFile, home: &str) -> String {
+    format!("{model} {} home={home}", config.fingerprint())
+}
+
+/// How the tools of a custom provider's requests were verified the last time `provider` was run with the configuration file whose
+/// [`custom::ConfigFile::fingerprint`] is `fingerprint`, by omp `version`: what `rundr explain models` says in preference to what the file suggests.
+pub(super) fn cached_tools_off(home: &Path, version: &str, provider: &str, fingerprint: &str) -> Option<ToolsOff> {
+    let cached = Verified::custom_cache(home).filter(|cached| cached.base == Verified::of(version))?;
+    cached.runs.iter().rev().find_map(|run| {
+        let (how, rest) = run.split_once(' ')?;
+        let mut parts = rest.split(' ');
+        (parts.next()?.strip_prefix(provider)?.starts_with('/') && parts.next()? == fingerprint).then(|| method_of(how)).flatten()
+    })
 }
 
 /// An omp that passed [`preflight`]: what [`call_model`] needs.
@@ -489,8 +706,13 @@ pub struct Ready {
     pub from_default: bool,
     /// What the person should be told about the choice of model: the default could not be used and another was (see [`choose_model`]).
     pub note: Option<String>,
+    /// How the run reaches the provider: an OAuth login, or a custom provider's own credential.
+    pub access: Access,
+    /// How it was shown that omp sends no tools: omp's own events said so, or the request was seen on the loopback endpoint ([`loopback_probe`]).
+    pub tools_off: ToolsOff,
     provider: String,
     login: PathBuf,
+    explain_env: Vec<String>,
 }
 
 pub struct PreflightOptions<'a> {
@@ -501,6 +723,8 @@ pub struct PreflightOptions<'a> {
     pub auto: bool,
     /// The parent environment: `PATH` is searched for `omp`, its login is looked for under `HOME`, and [`super::env::omp_env`] builds the child's.
     pub env: &'a [(String, String)],
+    /// The `explain_env` setting: names of extra variables passed to omp for a custom provider's run (see [`super::env::omp_custom_env`]).
+    pub explain_env: &'a [String],
     /// The explain data root, where the probe's result is remembered.
     pub home: &'a Path,
     /// Where scratch directories are made (see [`super::GenOpts::tmp`]).
@@ -577,16 +801,17 @@ fn broker_configured(ctx: &Ctx<'_>) -> bool {
 /// see. Never an account's name: only whether the list had any.
 fn no_login(ctx: &Ctx<'_>, provider: &str, model: Option<&str>) -> ModelCliError {
     let place = place(ctx.env, ctx.login);
+    let unread = custom::defined_in(ctx.login).err().map(|why| format!("; and the providers your omp configuration defines could not be read ({why})")).unwrap_or_default();
     let error = if broker_configured(ctx) {
         failure(
             Reason::NotSubscription,
             format!(
-                "omp has no OAuth login for provider {provider} in {place}, and an auth broker is configured (OMP_AUTH_BROKER_URL or auth.broker.url): omp keeps its logins at the broker, which the isolated run the generator uses cannot see"
+                "omp has no OAuth login for provider {provider} in {place}, and an auth broker is configured (OMP_AUTH_BROKER_URL or auth.broker.url): omp keeps its logins at the broker, which the isolated run the generator uses cannot see{unread}"
             ),
         )
         .with_fix(format!("choose Claude Code in Settings, or turn the broker off (`omp config reset auth.broker.url`) and run `omp login {provider}`"))
     } else {
-        failure(Reason::NotSubscription, format!("omp has no OAuth login for provider {provider} in {place} (`omp token {provider} --list` lists no account)"))
+        failure(Reason::NotSubscription, format!("omp has no OAuth login for provider {provider} in {place} (`omp token {provider} --list` lists no account){unread}"))
     };
     error.tried(Some(provider), model)
 }
@@ -598,6 +823,21 @@ pub(super) fn has_login(ctx: &Ctx<'_>, provider: &str) -> Result<bool, ModelCliE
     Ok(accounts.code == Some(0) && count_accounts(&accounts.stdout) > 0)
 }
 
+/// Whether `provider` is a custom provider: one the user's own omp configuration defines with its own models ([`custom::defined_in`]), as omp itself
+/// reads it. A configuration that cannot be read defines none.
+pub(super) fn is_custom(ctx: &Ctx<'_>, provider: &str) -> bool {
+    custom::defined_in(ctx.login).is_ok_and(|ids| ids.iter().any(|id| id == provider))
+}
+
+/// How a run can reach `provider`: through an OAuth login (it wins where there is both), or as a custom provider whose credential the user configured;
+/// `None` for a built-in provider with no OAuth login, which is never used (the generator never uses an API key of its own or one omp finds).
+pub(super) fn access_of(ctx: &Ctx<'_>, provider: &str) -> Result<Option<Access>, ModelCliError> {
+    if has_login(ctx, provider)? {
+        return Ok(Some(Access::Oauth));
+    }
+    Ok(is_custom(ctx, provider).then_some(Access::Custom))
+}
+
 /// What [`choose_model`] settled on.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Chosen {
@@ -606,26 +846,26 @@ pub struct Chosen {
     pub thinking: Option<String>,
     pub from_default: bool,
     pub note: Option<String>,
+    /// How the provider is reached: an OAuth login, or the credential of a custom provider.
+    pub access: Access,
 }
 
-/// The model of a run, and that its provider has an OAuth login. A model named by the caller is checked as it is. With none: the user's default
-/// (`modelRoles.default`) when its provider has a login; with `auto`, else the first provider omp lists (in its order) that has one, with its
-/// default model ([`catalogue::provider_default`]), and a note says so; without `auto`, or when no provider has a login, the failure of the
-/// default (with `auto`, adding that no other provider has a login either).
+/// The model of a run, and how its provider is reached ([`access_of`]). A model named by the caller is checked as it is. With none: the user's default
+/// (`modelRoles.default`) when its provider is usable; with `auto`, else the first provider omp lists (in its order) that has an OAuth login (a custom
+/// provider that is not the default is never picked: it is used only when named), with its default model ([`catalogue::provider_default`]), and a note
+/// says so; without `auto`, or when no provider has a login, the failure of the default (with `auto`, adding that no other provider has a login either).
 fn choose_model(ctx: &Ctx<'_>, requested: Option<&str>, auto: bool) -> Result<Chosen, ModelCliError> {
     if let Some(model) = requested {
-        if !has_login(ctx, provider_of(model))? {
+        let Some(access) = access_of(ctx, provider_of(model))? else {
             return Err(no_login(ctx, provider_of(model), Some(model)));
-        }
-        return Ok(Chosen { model: model.to_string(), thinking: None, from_default: false, note: None });
+        };
+        return Ok(Chosen { model: model.to_string(), thinking: None, from_default: false, note: None, access });
     }
     let skipped = match default_model(ctx) {
-        Ok((model, level)) => {
-            if has_login(ctx, provider_of(&model))? {
-                return Ok(Chosen { model, thinking: level, from_default: true, note: None });
-            }
-            no_login(ctx, provider_of(&model), Some(&model))
-        }
+        Ok((model, level)) => match access_of(ctx, provider_of(&model))? {
+            Some(access) => return Ok(Chosen { model, thinking: level, from_default: true, note: None, access }),
+            None => no_login(ctx, provider_of(&model), Some(&model)),
+        },
         Err(error) if error.reason == Reason::Cancelled => return Err(error),
         Err(error) => error,
     };
@@ -642,7 +882,7 @@ fn choose_model(ctx: &Ctx<'_>, requested: Option<&str>, auto: bool) -> Result<Ch
             Ok(true) => {
                 let Some(model) = catalogue::provider_default(&entry.models, None) else { continue };
                 let note = format!("omp's default model could not be used ({}); {} was used instead.", skipped.detail.trim_end_matches('.'), model.id);
-                return Ok(Chosen { model: model.id.clone(), thinking: None, from_default: false, note: Some(note) });
+                return Ok(Chosen { model: model.id.clone(), thinking: None, from_default: false, note: Some(note), access: Access::Oauth });
             }
             Err(error) if error.reason == Reason::Cancelled => return Err(error),
             _ => {}
@@ -690,7 +930,7 @@ impl Found {
     }
 
     pub(super) fn ctx<'a>(&'a self, env: &'a [(String, String)], tmp: &'a Path, cancel: &'a Cancel) -> Ctx<'a> {
-        Ctx { omp: &self.path, env, login: &self.login, natives: self.natives.as_deref(), cancel, tmp }
+        Ctx { omp: &self.path, env, login: &self.login, natives: self.natives.as_deref(), cancel, tmp, explain_env: &[] }
     }
 }
 
@@ -726,7 +966,7 @@ fn preflight_of(o: &PreflightOptions<'_>, who: &mut Option<String>) -> Result<Re
     check_shape(o.model)?;
     let login = login_dir(o.env)?;
     let natives = natives_dir(o.env);
-    let ctx = Ctx { omp: &omp, env: o.env, login: &login, natives: natives.as_deref(), cancel: o.cancel, tmp: o.tmp };
+    let ctx = Ctx { omp: &omp, env: o.env, login: &login, natives: natives.as_deref(), cancel: o.cancel, tmp: o.tmp, explain_env: o.explain_env };
     let quick = |args: &[&str]| invoke(&ctx, Task::Plain(args), PREFLIGHT_TIMEOUT, PREFLIGHT_MAX_BYTES);
 
     let help = quick(&["--help"])?;
@@ -745,19 +985,154 @@ fn preflight_of(o: &PreflightOptions<'_>, who: &mut Option<String>) -> Result<Re
         return Err(failure(Reason::Exit, format!("`omp --version` {}. {}", describe_exit(&version), tail(&version.stderr, 400))));
     }
 
-    let Chosen { model, thinking, from_default, note } = choose_model(&ctx, o.model, o.auto)?;
+    let Chosen { model, thinking, from_default, note, access } = choose_model(&ctx, o.model, o.auto)?;
     *who = Some(model.clone());
     let provider = provider_of(&model);
 
     let verified = Verified::of(&version_text);
-    if !verified.is_cached(o.home) {
-        let probe = invoke(&ctx, Task::Prompt { model: &model, thinking: thinking.as_deref(), prompt: PROBE_PROMPT }, PROBE_TIMEOUT, PREFLIGHT_MAX_BYTES)?;
-        answer_of(&probe, provider, " on the probe run")?;
-        // Only a speed-up: where it cannot be written the probe simply runs again next time.
-        let _ = fs::create_dir_all(o.home).and_then(|()| write_json_atomic(&o.home.join(PROBE_CACHE), &verified).map_err(std::io::Error::other));
-    }
+    let probe_task = || Task::Prompt { model: &model, thinking: thinking.as_deref(), prompt: PROBE_PROMPT };
+    let mut note = note;
+    let tools_off = match access {
+        Access::Oauth => {
+            if !verified.is_cached(o.home) {
+                let probe = invoke(&ctx, probe_task(), PROBE_TIMEOUT, PREFLIGHT_MAX_BYTES)?;
+                answer_of(&probe, provider, " on the probe run", access, ToolsOff::Reported)?;
+                // Only a speed-up: where it cannot be written the probe simply runs again next time.
+                let _ = fs::create_dir_all(o.home).and_then(|()| write_json_atomic(&o.home.join(PROBE_CACHE), &verified).map_err(std::io::Error::other));
+            }
+            ToolsOff::Reported
+        }
+        Access::Custom => {
+            let name = model.split_once('/').map_or(model.as_str(), |(_, name)| name);
+            let config = custom::config_file(&login)
+                .ok_or_else(|| failure(Reason::NoModel, format!("there is no models.yml or models.yaml in {}, so no custom provider is defined", login.display())))
+                .and_then(|path| custom::ConfigFile::read(&path).map_err(|why| failure(Reason::Spawn, format!("the provider configuration could not be used: {why}"))))?;
+            let key = custom_run_key(&model, &config, env_value(o.env, "HOME").unwrap_or(""));
+            let (shape, shape_note) = loopback_shape(&config, provider, name);
+            let mut checked_now: Option<String> = None;
+            let how = match verified.cached_custom(o.home, &key) {
+                Some(how) => how,
+                None => {
+                    // One tiny real call to the user's own provider (its helper runs, and the request goes to its endpoint).
+                    let probe = invoke_as(&ctx, access, probe_task(), PROBE_TIMEOUT, PREFLIGHT_MAX_BYTES)?;
+                    let how = match answered(&probe, provider, " on the probe run", access, ToolsOff::Reported) {
+                        Ok(_) => ToolsOff::Reported,
+                        // omp does not say which tools it declares for this provider: see what it really sends, on the loopback endpoint.
+                        Err(error) if unreported(&error) => {
+                            checked_now = Some(loopback_probe(&ctx, &model, thinking.as_deref(), &config, shape, |shape| Endpoint::start(shape, LOOPBACK_DEADLINE))?);
+                            ToolsOff::Loopback
+                        }
+                        Err(error) => return Err(as_custom(error, provider, access)),
+                    };
+                    verified.remember_custom(o.home, how, &key);
+                    how
+                }
+            };
+            if how == ToolsOff::Loopback {
+                // What was checked, once (a probe that is remembered says nothing again), and where the check could not look the way the run does.
+                for said in checked_now.into_iter().chain(shape_note) {
+                    note = Some(note.map_or(said.clone(), |note| format!("{note} {said}")));
+                }
+            }
+            how
+        }
+    };
     let provider = provider.to_string();
-    Ok(Ready { path: omp, version: version_text, model, thinking, from_default, note, provider, login })
+    Ok(Ready { path: omp, version: version_text, model, thinking, from_default, note, access, tools_off, provider, login, explain_env: o.explain_env.to_vec() })
+}
+
+/// The shape of the local endpoint the loopback probe of `provider/name` uses: the `api` the user's configuration gives that model when the endpoint
+/// can answer it, so omp's request is built by the same code as the real run's; otherwise `anthropic-messages` (omp's tool handling is shared between
+/// the APIs, what differs is the request's form), with a note saying so. What this covers and what it does not is in the README.
+fn loopback_shape(config: &custom::ConfigFile, provider: &str, name: &str) -> (Shape, Option<String>) {
+    let api = custom::models_of(&config.text, provider).into_iter().find(|m| m.id == name).and_then(|m| m.api);
+    match api.as_deref().map(|api| (api, Shape::of_api(api))) {
+        Some((_, Some(shape))) => (shape, None),
+        Some((api, None)) => (
+            Shape::AnthropicMessages,
+            Some(format!("omp's request was checked for tools through the anthropic-messages form, because its api {} for {provider}/{name} is not one the local check answers.", tail(api, 40))),
+        ),
+        None => (
+            Shape::AnthropicMessages,
+            Some(format!("omp's request was checked for tools through the anthropic-messages form, because the api of {provider}/{name} could not be read from your configuration.")),
+        ),
+    }
+}
+
+/// The loopback probe: omp is run with the flags, overlay, environment and configuration of the real run, against a local endpoint that records what it
+/// is sent ([`super::loopback`]). The configuration is a copy of the user's file in the scratch directory, byte for byte, plus the provider
+/// `rundr-loopback` (see [`custom::with_loopback`]); the user's file is never written. The model selector is the only other difference: it names the
+/// local provider and the real model's own name. `Ok` only if omp answered through the local provider, no request it sent declared a tool of any
+/// kind, and its events show no tool call or result; it holds what was seen, as one sentence (how many requests, which shape, no tool). A probe that
+/// cannot be run (no port, a configuration omp rejects, no request seen) is a refusal with the reason, never a pass.
+fn loopback_probe(
+    ctx: &Ctx<'_>,
+    model: &str,
+    thinking: Option<&str>,
+    config: &custom::ConfigFile,
+    shape: Shape,
+    start: impl FnOnce(Shape) -> Result<Endpoint, String>,
+) -> Result<String, ModelCliError> {
+    let name = model.split_once('/').map_or(model, |(_, name)| name);
+    let file = config.path.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+    let unavailable = |why: String| {
+        failure(
+            Reason::ProbeUnavailable,
+            format!("omp does not say which tools its requests to this provider declare, and the check of what it sends could not be made: {why}. Nothing was sent, and no model runs on your change until it is shown that omp sends no tools."),
+        )
+        .with_fix("fix what the reason above names")
+    };
+    let endpoint = start(shape).map_err(unavailable)?;
+    let base_url = shape.base_url(endpoint.port());
+    let generated = custom::with_loopback(&config.text, &custom::Loopback { base_url: &base_url, api: shape.api(), model: name })
+        .map_err(|why| unavailable(format!("{file} could not be given the local provider ({why})")))?;
+    let selector = format!("{}/{name}", loopback::PROVIDER);
+    let task = Task::Prompt { model: &selector, thinking, prompt: PROBE_PROMPT };
+    let ran = invoke_with(ctx, Access::Custom, Some(&generated), task, PROBE_TIMEOUT, PREFLIGHT_MAX_BYTES);
+    let report = endpoint.finish();
+
+    // A tool in a request is the answer, whatever else happened.
+    let mut tools: Vec<&str> = Vec::new();
+    for name in report.requests.iter().flat_map(|request| &request.tools) {
+        if !tools.contains(&name.as_str()) {
+            tools.push(name);
+        }
+    }
+    if !tools.is_empty() {
+        return Err(failure(
+            Reason::ToolsNotOff,
+            format!(
+                "omp still offers tools: {} (the request it sent to the local check endpoint declared them). Nothing was sent; the generator only runs a model with no tools at all.",
+                tools.join(", ")
+            ),
+        ));
+    }
+    let run = ran.map_err(|error| if error.reason == Reason::Cancelled { error } else { unavailable(format!("the run against the local endpoint failed: {}", redact_secrets(&error.detail))) })?;
+    if let Some(why) = &report.failed {
+        return Err(unavailable(why.clone()));
+    }
+    if let Some(request) = report.requests.iter().find(|r| r.unreadable.is_some()) {
+        return Err(unavailable(format!("a request omp sent could not be read ({}), so it cannot be shown to carry no tools", request.unreadable.as_deref().unwrap_or(""))));
+    }
+    if report.deadline_passed {
+        return Err(unavailable("the local endpoint reached its deadline before omp had finished".to_string()));
+    }
+    // What omp said of its own run (it exited with an error, stopped on one, answered through another provider, called a tool): its words are the reason.
+    match answered(&run, loopback::PROVIDER, " on the loopback probe", Access::Custom, ToolsOff::Loopback) {
+        Ok(_) => {}
+        Err(error) if matches!(error.reason, Reason::ToolsNotOff | Reason::Cancelled) => return Err(error),
+        Err(error) => return Err(unavailable(redact_secrets(&error.detail))),
+    }
+    // A run that went well and sent the endpoint nothing proves nothing about what a request carries.
+    if report.requests.is_empty() {
+        return Err(unavailable("omp sent no request to the local endpoint".to_string()));
+    }
+    let n = report.requests.len();
+    Ok(format!(
+        "omp's request to {model} was checked on a local endpoint before anything was sent: {n} request{} ({}) declared no tool.",
+        if n == 1 { "" } else { "s" },
+        shape.api()
+    ))
 }
 
 pub struct CallOptions<'a> {
@@ -774,8 +1149,97 @@ pub struct CallOptions<'a> {
 /// One model call. Returns only for a clean exit 0 whose events declare no tool, call none and end in an assistant message with text.
 pub fn call_model(ready: &Ready, options: &CallOptions<'_>) -> Result<ModelAnswer, ModelCliError> {
     let natives = natives_dir(options.env);
-    let ctx = Ctx { omp: &ready.path, env: options.env, login: &ready.login, natives: natives.as_deref(), cancel: options.cancel, tmp: options.tmp };
+    let ctx = Ctx {
+        omp: &ready.path,
+        env: options.env,
+        login: &ready.login,
+        natives: natives.as_deref(),
+        cancel: options.cancel,
+        tmp: options.tmp,
+        explain_env: &ready.explain_env,
+    };
     let task = Task::Prompt { model: &ready.model, thinking: ready.thinking.as_deref(), prompt: options.prompt };
-    let result = invoke(&ctx, task, options.timeout, MAX_STDOUT_BYTES)?;
-    answer_of(&result, &ready.provider, "")
+    let result = invoke_as(&ctx, ready.access, task, options.timeout, MAX_STDOUT_BYTES)?;
+    answer_of(&result, &ready.provider, "", ready.access, ready.tools_off)
+}
+
+#[cfg(test)]
+mod tests {
+    //! What only the seam inside the probe can reach: a local port that cannot be opened, and an endpoint that reaches its deadline before omp has
+    //! finished. The run is a shell script standing in for omp that records that it ran.
+    use std::net::TcpListener;
+    use std::os::unix::fs::PermissionsExt;
+
+    use super::*;
+
+    struct Rig {
+        _root: tempfile::TempDir,
+        omp: PathBuf,
+        marker: PathBuf,
+        login: PathBuf,
+        tmp: PathBuf,
+        env: Vec<(String, String)>,
+    }
+
+    fn rig(script_body: &str) -> Rig {
+        let root = tempfile::tempdir().expect("temp dir");
+        let dir = root.path().canonicalize().expect("canonical");
+        let (login, tmp, home) = (dir.join("login"), dir.join("tmp"), dir.join("home"));
+        for folder in [&login, &tmp, &home] {
+            fs::create_dir_all(folder).expect("folder");
+        }
+        fs::write(login.join("models.yml"), "providers:\n  fakecorp:\n    api: anthropic-messages\n    models:\n      - id: m\n").expect("models.yml");
+        let marker = dir.join("ran");
+        let omp = dir.join("omp");
+        fs::write(&omp, format!("#!/bin/sh\necho ran > '{}'\n{script_body}\n", marker.display())).expect("script");
+        fs::set_permissions(&omp, fs::Permissions::from_mode(0o755)).expect("chmod");
+        let env = vec![("HOME".to_string(), home.display().to_string()), ("PATH".to_string(), "/usr/bin:/bin".to_string())];
+        Rig { _root: root, omp, marker, login, tmp, env }
+    }
+
+    fn probe(rig: &Rig, start: impl FnOnce(Shape) -> Result<Endpoint, String>) -> Result<(), ModelCliError> {
+        let cancel = Cancel::new();
+        let ctx = Ctx { omp: &rig.omp, env: &rig.env, login: &rig.login, natives: None, cancel: &cancel, tmp: &rig.tmp, explain_env: &[] };
+        let config = custom::ConfigFile::read(&rig.login.join("models.yml")).expect("config");
+        loopback_probe(&ctx, "fakecorp/m", None, &config, Shape::AnthropicMessages, start).map(|_| ())
+    }
+
+    fn nothing_left(rig: &Rig) {
+        assert_eq!(fs::read_dir(&rig.tmp).expect("tmp").count(), 0, "a scratch directory was left behind");
+    }
+
+    #[test]
+    fn a_port_that_cannot_be_opened_refuses_the_probe_before_omp_is_run() {
+        let rig = rig("exit 0");
+        let held = TcpListener::bind(("127.0.0.1", 0)).expect("a port to hold");
+        let addr = held.local_addr().expect("address");
+        let error = probe(&rig, |shape| Endpoint::start_at(addr, shape, Duration::from_secs(30))).expect_err("the bind fails");
+        assert_eq!(error.reason, Reason::ProbeUnavailable);
+        let text = error.explain();
+        assert!(text.contains("could not be opened") && text.contains("Nothing was sent") && text.contains("until it is shown that omp sends no tools"), "{text}");
+        assert!(!rig.marker.exists(), "omp was not run");
+        nothing_left(&rig);
+    }
+
+    #[test]
+    fn an_endpoint_that_reaches_its_deadline_before_omp_has_finished_refuses_the_probe() {
+        // omp "answers" cleanly, but only after the endpoint's deadline: whatever it printed cannot be trusted to be about what was recorded.
+        let rig = rig("sleep 1\nprintf '%s\\n' '{\"type\":\"agent_start\"}'");
+        let error = probe(&rig, |shape| Endpoint::start(shape, Duration::from_millis(200))).expect_err("the deadline passes");
+        assert_eq!(error.reason, Reason::ProbeUnavailable);
+        assert!(error.explain().contains("reached its deadline"), "{}", error.explain());
+        assert!(rig.marker.exists(), "omp was run");
+        nothing_left(&rig);
+    }
+
+    #[test]
+    fn an_omp_that_never_asks_the_endpoint_anything_is_refused_even_when_it_answers_ok() {
+        let events = r#"{"type":"message_start","message":{"role":"assistant","content":[{"type":"text","text":"ok"}],"provider":"rundr-loopback","model":"m","stopReason":"stop"}}
+{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"ok"}],"provider":"rundr-loopback","model":"m","stopReason":"stop"}}"#;
+        let rig = rig(&format!("cat <<'EOF'\n{events}\nEOF"));
+        let error = probe(&rig, |shape| Endpoint::start(shape, Duration::from_secs(30))).expect_err("nothing was recorded");
+        assert_eq!(error.reason, Reason::ProbeUnavailable);
+        assert!(error.explain().contains("omp sent no request to the local endpoint"), "{}", error.explain());
+        nothing_left(&rig);
+    }
 }

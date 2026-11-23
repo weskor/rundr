@@ -110,11 +110,12 @@ fn auto_picks_omp_first_with_its_own_default_model_and_never_starts_claude_when_
     let ran = w.generate(&out, &[]);
     assert_eq!(ran.code, 0, "{}", ran.stderr);
     let file = written(&out);
+    assert_eq!(file["meta"]["toolsOff"].as_str(), Some("reported"), "meta says how tools-off was shown: omp reported the request's tools");
     assert_eq!((file["meta"]["cli"].as_str(), file["meta"]["model"].as_str(), file["kind"].as_str()), (Some("omp"), Some(DEFAULT_RAN), Some("walkthrough")));
     assert!(w.bin.records().is_empty(), "claude was not started");
     assert_eq!(w.bin.omp_kinds(), ["help", "version", "config", "token", "probe", "print"]);
     assert!(w.bin.omp_prints()[0].argv.iter().any(|a| a == &format!("--model={FAKE_DEFAULT_MODEL}")));
-    assert_eq!(result_of(&ran), json!({ "status": "walkthrough", "path": out.display().to_string(), "attempts": 1, "reasons": [], "cli": "omp", "model": DEFAULT_RAN }));
+    assert_eq!(result_of(&ran), json!({ "status": "walkthrough", "path": out.display().to_string(), "attempts": 1, "reasons": [], "cli": "omp", "model": DEFAULT_RAN, "toolsOff": "reported" }));
     assert_eq!(select_event(&ran), None, "nothing to tell: the first choice ran with the model it was given");
 
     // `--cli=auto` is the same as nothing.

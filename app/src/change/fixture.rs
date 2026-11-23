@@ -397,7 +397,7 @@ pub fn walkthrough() -> Walkthrough {
                 &[("header", "label"), ("label", "viewer")],
             ),
         ],
-        meta: WalkthroughMeta { generated_at: "2026-11-19T10:00:00.000Z".to_owned(), cli: Cli::Claude, model: Some("fixture".to_owned()), attempts: 1, base: BASE.to_owned(), head: HEAD.to_owned(), fallback_reasons: None },
+        meta: WalkthroughMeta { generated_at: "2026-11-19T10:00:00.000Z".to_owned(), cli: Cli::Claude, model: Some("fixture".to_owned()), attempts: 1, base: BASE.to_owned(), head: HEAD.to_owned(), tools_off: None, fallback_reasons: None },
     }
 }
 
@@ -418,6 +418,7 @@ pub fn summary_walkthrough() -> Walkthrough {
             attempts: 2,
             base: BASE.to_owned(),
             head: HEAD.to_owned(),
+            tools_off: None,
             fallback_reasons: Some(vec!["step s2: its excerpt is not lines 7 to 8 of hunk H2".to_owned(), "step s3: the narration has 7 words, 12 to 120 are accepted".to_owned()]),
         },
     }

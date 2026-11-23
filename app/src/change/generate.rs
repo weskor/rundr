@@ -130,6 +130,7 @@ fn options(
     opts.cancel = cancel;
     opts.cli = settings.explain_cli.choice();
     opts.model = Some(settings.explain_model.clone()).filter(|m| !m.is_empty());
+    opts.explain_env = settings.explain_env.clone();
     if let Some(env) = env {
         opts.tmp = tmp_in(&env);
         opts.env = env;
@@ -150,6 +151,7 @@ pub fn failure_words(err: &ModelCliError) -> (String, String) {
         (_, Reason::NotSubscription) => "claude is not signed in with a subscription".to_owned(),
         (_, Reason::NoToolsFlag) => format!("This {who} is too old"),
         (_, Reason::ToolsNotOff) => format!("{who} still offers tools"),
+        (_, Reason::ProbeUnavailable) => "The tools check could not run".to_owned(),
         (_, Reason::Timeout) => format!("{who} took too long"),
         (_, Reason::Exit) => format!("{who} stopped with an error"),
         (_, Reason::Envelope) => format!("{who} reported an error"),

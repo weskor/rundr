@@ -259,6 +259,7 @@ fn summary_walkthrough() -> Walkthrough {
             attempts: 2,
             base: "a".repeat(40),
             head: "b".repeat(40),
+            tools_off: None,
             fallback_reasons: None,
         },
     }

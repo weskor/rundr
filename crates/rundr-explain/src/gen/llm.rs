@@ -41,6 +41,9 @@ pub enum Reason {
     NotSubscription,
     /// omp only: the probe (or the run itself) found the request offering a tool, so no prompt was sent or no answer was kept.
     ToolsNotOff,
+    /// omp only: the check of what omp sends (the loopback probe, see [`super::loopback`]) could not be made, so tools-off could not be shown and
+    /// nothing was sent: a local port could not be opened, omp did not use the local endpoint, or it rejected the probe's configuration.
+    ProbeUnavailable,
     /// The model setting cannot be used: omp has no default model and none was given, the one given or found is not `provider/name`, or it is of
     /// the other CLI's kind (an explicit CLI with a model that has, or lacks, a `/`).
     NoModel,
@@ -61,6 +64,7 @@ impl Reason {
             Reason::NoToolsFlag => "no-tools-flag",
             Reason::NotSubscription => "not-subscription",
             Reason::ToolsNotOff => "tools-not-off",
+            Reason::ProbeUnavailable => "probe-unavailable",
             Reason::NoModel => "no-model",
             Reason::Cancelled => "cancelled",
         }
@@ -110,6 +114,11 @@ fn ended(text: &str) -> String {
 fn capital(text: &str) -> String {
     let mut chars = text.chars();
     chars.next().map_or_else(String::new, |first| first.to_uppercase().chain(chars).collect())
+}
+
+fn lower_first(text: &str) -> String {
+    let mut chars = text.chars();
+    chars.next().map_or_else(String::new, |first| first.to_lowercase().chain(chars).collect())
 }
 
 impl ModelCliError {
@@ -163,7 +172,9 @@ impl ModelCliError {
     /// joins the fixes of several.
     pub fn fix_fragment(&self) -> String {
         if let Some(fix) = &self.fix {
-            return fix.clone();
+            // Whatever it ends with, a fragment ends with no full stop: a text that joins fragments puts its own.
+            let bare = fix.trim().trim_end_matches('.');
+            return if self.complete_fix() { lower_first(bare) } else { bare.to_string() };
         }
         let name = match self.cli {
             Cli::Omp => "omp",
@@ -181,6 +192,7 @@ impl ModelCliError {
             (_, Reason::NotSubscription) => "run `claude login` and sign in with your Claude subscription, not an API key".to_string(),
             (Cli::Omp, Reason::NoToolsFlag | Reason::ToolsNotOff) => "update omp (`omp update`)".to_string(),
             (_, Reason::NoToolsFlag | Reason::ToolsNotOff) => "update Claude Code (`claude update`)".to_string(),
+            (_, Reason::ProbeUnavailable) => "check that a local port can be opened and that the temp folder can be written".to_string(),
             (_, Reason::Timeout) => "try again, or run `rundr explain generate --timeout=900` in a terminal".to_string(),
             (_, Reason::Exit) => format!("run `{name}` in a terminal to see what it says"),
             (_, Reason::Envelope | Reason::Empty | Reason::TooLarge) => "try again".to_string(),
@@ -189,12 +201,26 @@ impl ModelCliError {
         }
     }
 
+    /// The one fix of a failure that joins the failures of several CLIs: their fragments ([`ModelCliError::fix_fragment`], the empty ones left out)
+    /// as one sentence with the way out that is always there, capital and full stop included, so it is shown as it is. `None` where none has a fix.
+    pub(super) fn joined_fix(fragments: impl IntoIterator<Item = String>) -> Option<String> {
+        let joined = fragments.into_iter().filter(|f| !f.is_empty()).collect::<Vec<_>>().join("; or ");
+        (!joined.is_empty()).then(|| format!("{}; or {OTHER_MODEL}.", capital(&joined)))
+    }
+
+    /// Whether the fix was written as a whole sentence (a capital first letter and a full stop), which says everything and is not followed by the way out
+    /// that is always there: the one fix of a custom provider's failure, whose remedy is in the user's own omp configuration.
+    fn complete_fix(&self) -> bool {
+        self.fix.as_deref().is_some_and(|fix| fix.ends_with('.') && fix.chars().next().is_some_and(char::is_uppercase))
+    }
+
     /// The fix as one sentence: this failure's own remedy, then the way out that is always there. Empty for a cancel.
     pub fn fix_text(&self) -> String {
         let own = self.fix_fragment();
         match self.reason {
             Reason::Cancelled => String::new(),
             _ if own.is_empty() => String::new(),
+            _ if self.complete_fix() => self.fix.clone().unwrap_or_default(),
             Reason::NoModel if self.fix.is_none() => format!("{}.", capital(&own)),
             _ => format!("{}; or {OTHER_MODEL}.", capital(&own)),
         }
@@ -655,6 +681,87 @@ pub(super) fn tail(text: &str, max: usize) -> String {
     }
 }
 
+const REDACTED: &str = "[redacted]";
+
+/// Characters of a token, a key or a base64 or hex blob (and of a path, which [`redact_secrets`] tells apart).
+fn is_secret_char(c: char) -> bool {
+    c.is_ascii_alphanumeric() || matches!(c, '_' | '+' | '/' | '=' | '.' | '~' | '-')
+}
+
+/// Whether a run of [`is_secret_char`]s alone looks like a credential: a JWT (`eyJ…`), an `sk-…` key, or a long run of letters mixed with digits that
+/// is not a path and not a hyphenated name.
+fn looks_secret(run: &str) -> bool {
+    let len = run.chars().count();
+    if run.starts_with("eyJ") && len >= 20 {
+        return true;
+    }
+    if (run.starts_with("sk-") || run.starts_with("sk_")) && len >= 12 {
+        return true;
+    }
+    let path = run.starts_with(['/', '~', '.']) || run.contains("./") || run.contains("/.");
+    let name = run.matches('-').count() >= 3 && run.split('-').all(|part| part.chars().count() <= 12);
+    len >= 32 && !path && !name && run.chars().any(|c| c.is_ascii_digit()) && run.chars().any(|c| c.is_ascii_alphabetic())
+}
+
+/// `text` with anything that looks like a credential replaced by `[redacted]`: what follows `Bearer` or `Basic`, the value after a key whose name is
+/// a token, key, secret, password or authorization (`token=…`, `"access_token": "…"`, `Authorization: …`), a JWT, an `sk-…` key, and any long run of
+/// letters and digits that is not a path or a hyphenated name. It errs on the side of hiding: a long identifier with digits is hidden too. Idempotent.
+pub fn redact_secrets(text: &str) -> String {
+    const KEYS: [&str; 8] = ["apikey", "api_key", "api-key", "token", "secret", "password", "passwd", "authorization"];
+    let mut spans: Vec<(usize, usize, bool)> = Vec::new();
+    let mut start = 0;
+    let mut in_run = false;
+    for (at, c) in text.char_indices() {
+        let run = is_secret_char(c);
+        if at == 0 {
+            in_run = run;
+        } else if run != in_run {
+            spans.push((start, at, in_run));
+            start = at;
+            in_run = run;
+        }
+    }
+    if !text.is_empty() {
+        spans.push((start, text.len(), in_run));
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut pending = false;
+    for (n, &(from, to, run)) in spans.iter().enumerate() {
+        let piece = &text[from..to];
+        if !run {
+            out.push_str(piece);
+            continue;
+        }
+        let lower = piece.to_ascii_lowercase();
+        let after = spans.get(n + 1).filter(|next| !next.2).map_or("", |next| &text[next.0..next.1]);
+        let scheme = lower == "bearer" || lower == "basic";
+        if pending && scheme {
+            out.push_str(piece);
+        } else if pending {
+            pending = false;
+            let done = piece == "redacted" && out.ends_with('[');
+            out.push_str(if piece.chars().count() >= 4 && !done { REDACTED } else { piece });
+        } else if scheme && !after.is_empty() && after.chars().all(char::is_whitespace) {
+            pending = true;
+            out.push_str(piece);
+        } else if let Some((key, _)) = piece
+            .split_once('=')
+            .filter(|(key, value)| !key.is_empty() && value.chars().any(|c| c != '=') && KEYS.iter().any(|k| key.to_ascii_lowercase().contains(k)))
+        {
+            // `password=hunter22`: the `=` is part of the run (base64 padding ends with one), so the value is cut here.
+            out.push_str(key);
+            out.push('=');
+            out.push_str(REDACTED);
+        } else if looks_secret(piece) {
+            out.push_str(REDACTED);
+        } else {
+            pending = KEYS.iter().any(|key| lower.contains(key)) && after.contains([':', '=']) && after.chars().all(|c| matches!(c, ':' | '=' | '"' | '\'' | ' ' | '\t'));
+            out.push_str(piece);
+        }
+    }
+    out
+}
+
 fn signal_name(signal: i32) -> String {
     let known = [
         (libc::SIGHUP, "SIGHUP"),
@@ -720,7 +827,12 @@ pub fn preflight(env: &[(String, String)], tmp: &Path, cancel: &Cancel) -> Resul
 
     let auth = run(&claude, &base(&["auth", "status"]))?;
     let Some(status) = parse_object(&auth.stdout) else {
-        return Err(ModelCliError::new(Reason::NotSubscription, format!("`claude auth status` did not report a login (it {})", describe_exit(&auth))));
+        let said = if auth.code == Some(0) {
+            "claude is not logged in (or is configured for another provider through settings), so it is not used".to_string()
+        } else {
+            format!("`claude auth status` printed no login report (it {}), so claude is not used", describe_exit(&auth))
+        };
+        return Err(ModelCliError::new(Reason::NotSubscription, said));
     };
     if status.get("loggedIn") != Some(&Value::Bool(true)) {
         return Err(ModelCliError::new(Reason::NotSubscription, "claude is not logged in"));

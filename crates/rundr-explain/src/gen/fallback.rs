@@ -3,7 +3,7 @@
 //! Port of `tools/explain-mr/src/core/gen/fallback.ts`.
 
 use crate::model::{
-    Cli, DiffFile, DiffIndex, FileStatus, ResolvedChange, Walkthrough, WalkthroughKind, WalkthroughMeta, Version,
+    Cli, DiffFile, DiffIndex, FileStatus, ResolvedChange, ToolsOff, Walkthrough, WalkthroughKind, WalkthroughMeta, Version,
 };
 
 use super::validate::Partial;
@@ -19,6 +19,8 @@ pub struct SummaryMeta {
     pub cli: Cli,
     /// Model name(s) of the answers the partial text came from.
     pub model: Option<String>,
+    /// How it was shown that omp sent no tools in the run that made them.
+    pub tools_off: Option<ToolsOff>,
     /// Model calls made in the run.
     pub attempts: u32,
     /// `meta.generatedAt`, an ISO timestamp.
@@ -106,6 +108,7 @@ pub fn build_summary(
             attempts: meta.attempts,
             base: change.base.clone(),
             head: change.head.clone(),
+            tools_off: if from_model { meta.tools_off } else { None },
             fallback_reasons: Some(reasons.to_vec()),
         },
     }

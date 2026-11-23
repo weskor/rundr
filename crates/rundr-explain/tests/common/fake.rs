@@ -160,6 +160,11 @@ pub struct OmpScenario {
     pub default_model: DefaultModel,
     pub probes: Vec<Call>,
     pub calls: Vec<Call>,
+    /// What the n-th run of the loopback probe does (a `-p` run whose model is `rundr-loopback/<name>`; the last repeats).
+    pub loopbacks: Vec<Call>,
+    /// What that run sends to the local endpoint of the configuration it was given before it prints its events: the request target and the JSON body
+    /// (`None`: nothing at all, as an omp that never used the provider would).
+    pub loopback_request: Option<(&'static str, String)>,
 }
 
 /// The default model of a fake omp whose scenario says nothing about it.
@@ -182,6 +187,8 @@ impl Default for OmpScenario {
             default_model: DefaultModel::Set(FAKE_DEFAULT_MODEL),
             probes: vec![Stream::new("ok").call()],
             calls: Vec::new(),
+            loopbacks: vec![Stream::new("ok").provider("rundr-loopback").model("claude-fake-9").without_controls().call()],
+            loopback_request: Some(("/v1/messages?beta=true", LOOPBACK_BODY.to_string())),
         }
     }
 }
@@ -195,13 +202,14 @@ pub struct Stream {
     declared: Vec<String>,
     controls: bool,
     tool_call: bool,
+    tool_result: bool,
     stop: Option<(&'static str, String)>,
     error_event: Option<String>,
 }
 
 impl Stream {
     pub fn new(text: &str) -> Stream {
-        Stream { text: text.to_string(), provider: "anthropic", model: "claude-fake-1", declared: Vec::new(), controls: true, tool_call: false, stop: None, error_event: None }
+        Stream { text: text.to_string(), provider: "anthropic", model: "claude-fake-1", declared: Vec::new(), controls: true, tool_call: false, tool_result: false, stop: None, error_event: None }
     }
 
     /// The request declared these tools (and they are active).
@@ -219,6 +227,12 @@ impl Stream {
     /// The model called a tool: `tool_execution_*` events, a `toolCall` block and a stop for tool use.
     pub fn calling_a_tool(mut self) -> Stream {
         self.tool_call = true;
+        self
+    }
+
+    /// A tool result as an event of its own: a message with the role `toolResult` (no tool call in the assistant message, no `tool_*` event).
+    pub fn with_a_tool_result(mut self) -> Stream {
+        self.tool_result = true;
         self
     }
 
@@ -274,6 +288,11 @@ impl Stream {
             json!({ "type": "message_start", "message": assistant }),
             json!({ "type": "message_update", "assistantMessageEvent": { "type": "text_delta", "contentIndex": 0, "delta": self.text } }),
         ]);
+        if self.tool_result {
+            let result = json!({ "role": "toolResult", "toolCallId": "toolu_9", "toolName": "read", "content": [{ "type": "text", "text": "file text" }], "isError": false });
+            lines.push(json!({ "type": "message_start", "message": result }));
+            lines.push(json!({ "type": "message_end", "message": result }));
+        }
         if self.tool_call {
             lines.push(json!({ "type": "tool_execution_start", "toolCallId": "toolu_1", "toolName": "bash", "args": { "command": "echo hi" } }));
             lines.push(json!({ "type": "tool_execution_end", "toolCallId": "toolu_1", "toolName": "bash", "result": { "content": [] } }));
@@ -320,6 +339,12 @@ pub struct Record {
     /// The permission strings (`drwx------`) of the directories `.` and `..` (the scratch root, for omp: `cwd/` and its parent) and, for omp,
     /// the agent directory, when the fake started.
     pub modes: Vec<String>,
+    /// The provider configuration (`models.yml` or `models.yaml`) of the agent directory when the fake started, read through a link, and its
+    /// permission string (`-rw-------`); empty where there was none.
+    pub models: String,
+    pub models_mode: String,
+    /// What the local endpoint answered the loopback run's request (the whole response, headers included).
+    pub response: String,
 }
 
 pub struct Bin {
@@ -448,6 +473,13 @@ record() {
       if [ -L "$f" ]; then echo "$n -> $(readlink "$f")" >> "$i.agent"; else echo "$n" >> "$i.agent"; fi
     done
     if [ -f "$PI_CODING_AGENT_DIR/overlay.yml" ]; then cat "$PI_CODING_AGENT_DIR/overlay.yml" > "$i.overlay"; fi
+    for m in models.yml models.yaml; do
+      if [ -e "$PI_CODING_AGENT_DIR/$m" ]; then
+        cat "$PI_CODING_AGENT_DIR/$m" > "$i.models"
+        set -- $(ls -lL "$PI_CODING_AGENT_DIR/$m"); printf '%s\n' "$1" > "$i.modelsmode"
+        break
+      fi
+    done
   fi
   echo "$$" > "$i.pid"
   REC="$i"
@@ -508,12 +540,24 @@ fi
 WANT=-p
 if has "$@"; then
   cat > "$D/omp-stdin.tmp"
-  if [ "$(cat "$D/omp-stdin.tmp")" = "Reply with exactly: ok" ]; then kind=probe; pfx=probe; else kind=print; pfx=call; fi
+  model=""
+  for a in "$@"; do case "$a" in --model=*) model="${a#--model=}" ;; esac; done
+  case "$model" in
+    rundr-loopback/*) kind=loopback; pfx=loopback ;;
+    *) if [ "$(cat "$D/omp-stdin.tmp")" = "Reply with exactly: ok" ]; then kind=probe; pfx=probe; else kind=print; pfx=call; fi ;;
+  esac
   p=$(of_kind "$kind")
   read -r total < "$S/${pfx}s"
   [ "$((p + 1))" -gt "$total" ] && c="$total" || c="$((p + 1))"
   record "$kind" "$@"
   mv "$D/omp-stdin.tmp" "$REC.stdin"
+  if [ "$kind" = loopback ] && [ -e "$S/loopback.body" ]; then
+    # What real omp does with the configuration it is given: reads the base URL of the provider named by the selector and sends it a request.
+    base=$(sed -n '/rundr-loopback/,$p' "$PI_CODING_AGENT_DIR/models.yml" "$PI_CODING_AGENT_DIR/models.yaml" 2>/dev/null | grep -m1 baseUrl | sed 's/.*baseUrl[": ]*//; s/[",}].*//')
+    hostport="${base#http://}"; hostport="${hostport%%/*}"; port="${hostport##*:}"
+    read -r target < "$S/loopback.path"
+    "$D/bash" -c 'exec 3<>"/dev/tcp/127.0.0.1/$1"; body=$(cat "$2"); printf "POST %s HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: %s\r\nConnection: close\r\n\r\n%s" "$3" "${#body}" "$body" >&3; cat <&3 > "$4"' _ "$port" "$S/loopback.body" "$target" "$REC.response"
+  fi
   C="$S/$pfx.$c"
   read -r mode < "$C.mode"
   case "$mode" in
@@ -584,7 +628,7 @@ pub fn make_bin_with(root: &Temp, claude: Claude, omp: OmpBin) -> Bin {
     let dir = root.path.join(format!("bin-{}", COUNT.fetch_add(1, Ordering::Relaxed)));
     fs::create_dir(&dir).expect("bin dir");
     symlink(real_git(), dir.join("git")).expect("link git");
-    for tool in ["cat", "env", "sleep", "head", "tr", "ls", "mkdir", "readlink", "mv", "rm"] {
+    for tool in ["cat", "env", "sleep", "head", "tr", "ls", "mkdir", "readlink", "mv", "rm", "bash", "sed", "grep"] {
         symlink(real_tool(tool), dir.join(tool)).unwrap_or_else(|e| panic!("link {tool}: {e}"));
     }
     let script = |name: &str, text: &str| {
@@ -617,6 +661,18 @@ pub fn make_bin_with(root: &Temp, claude: Claude, omp: OmpBin) -> Bin {
 
 /// What the fake omp's `agent.db` holds: a run that copied or printed it would show this.
 pub const LOGIN_SECRET: &str = "SECRET-LOGIN-agent.db-0123456789";
+
+/// The request a fake loopback run sends to the local endpoint by default: what omp sends for the probe prompt with `--no-tools` (`tools: []`).
+pub const LOOPBACK_BODY: &str = r#"{"model":"claude-fake-9","max_tokens":1024,"stream":true,"messages":[{"role":"user","content":[{"type":"text","text":"Reply with exactly: ok"}]}],"tools":[]}"#;
+
+/// What a tool's description holds in [`loopback_body_with`]: a probe that shows it anywhere has leaked more than the tool's name.
+pub const TOOL_DESCRIPTION: &str = "SECRET-TOOL-DESCRIPTION-do-not-print";
+
+/// [`LOOPBACK_BODY`] with these tools declared (a name, a description and a schema each).
+pub fn loopback_body_with(tools: &[&str]) -> String {
+    let tools: Vec<Value> = tools.iter().map(|name| json!({ "name": name, "description": TOOL_DESCRIPTION, "input_schema": { "type": "object", "properties": {} } })).collect();
+    json!({ "model": "claude-fake-9", "max_tokens": 1024, "stream": true, "messages": [{ "role": "user", "content": [{ "type": "text", "text": "Reply with exactly: ok" }] }], "tools": tools }).to_string()
+}
 
 impl Bin {
     /// Writes `calls` as `<prefix>.N.*` (the last repeats; an empty list is one empty answer) and their number as `<prefix>s`.
@@ -689,6 +745,11 @@ impl Bin {
         fs::write(s.join("config.out"), roles).expect("config output");
         Bin::write_calls(&s, "probe", &scenario.probes);
         Bin::write_calls(&s, "call", &scenario.calls);
+        Bin::write_calls(&s, "loopback", &scenario.loopbacks);
+        if let Some((target, body)) = &scenario.loopback_request {
+            fs::write(s.join("loopback.path"), format!("{target}\n")).expect("loopback path");
+            fs::write(s.join("loopback.body"), body).expect("loopback body");
+        }
     }
 
     /// Every invocation of the fake `claude` so far, in order.
@@ -735,6 +796,9 @@ impl Bin {
                     home_entries: lines("homeentries"),
                     pid: text("pid").trim().parse().unwrap_or(0),
                     modes: lines("modes"),
+                    models: text("models"),
+                    models_mode: text("modelsmode").trim().to_string(),
+                    response: text("response"),
                 }
             })
             .collect()

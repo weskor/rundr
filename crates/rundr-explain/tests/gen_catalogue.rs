@@ -9,7 +9,7 @@ use std::fs;
 use common::fake::*;
 use common::fixtures::*;
 use common::*;
-use rundr_explain::generator::catalogue::{Catalogue, CatalogueOptions, catalogue, provider_default};
+use rundr_explain::generator::catalogue::{Catalogue, CatalogueOptions, ProviderKind, catalogue, provider_default};
 use rundr_explain::generator::llm::{Cancel, ModelCliError, Reason};
 use rundr_explain::generator::omp::{self, PreflightOptions};
 use rundr_explain::generator::{CliChoice, Plan, PlanOptions, plan};
@@ -31,7 +31,7 @@ fn setup(claude: Claude, omp: OmpBin, scenario: OmpScenario) -> Setup {
 
 impl Setup {
     fn catalogue(&self) -> Catalogue {
-        catalogue(&CatalogueOptions { env: &self.bin.env(&[]), tmp: &self.bin.tmp(), cancel: &Cancel::new() }).expect("a catalogue")
+        catalogue(&CatalogueOptions { env: &self.bin.env(&[]), tmp: &self.bin.tmp(), home: &self.root.path.join("data"), cancel: &Cancel::new() }).expect("a catalogue")
     }
 
     fn plan(&self, cli: CliChoice, model: Option<&str>) -> Result<Plan, ModelCliError> {
@@ -44,7 +44,7 @@ impl Setup {
 
     fn preflight(&self, model: Option<&str>) -> Result<omp::Ready, ModelCliError> {
         let home = self.root.path.join("home");
-        omp::preflight(&PreflightOptions { model, auto: false, env: &self.bin.env(&[]), home: &home, tmp: &self.bin.tmp(), cancel: &Cancel::new() })
+        omp::preflight(&PreflightOptions { model, auto: false, env: &self.bin.env(&[]), explain_env: &[], home: &home, tmp: &self.bin.tmp(), cancel: &Cancel::new() })
     }
 }
 
@@ -62,7 +62,7 @@ fn every_provider_omp_lists_comes_with_its_login_its_chat_models_in_omps_order_a
     assert_eq!(omp.version.as_deref(), Some("omp/19.1.0"));
     assert_eq!(omp.agent_dir, s.bin.login_dir());
     assert_eq!(omp.profile, None);
-    assert_eq!(omp.providers.iter().map(|p| (p.id.as_str(), p.logged_in)).collect::<Vec<_>>(), [("anthropic", true), ("xai-oauth", false), ("openai", false)]);
+    assert_eq!(omp.providers.iter().map(|p| (p.id.as_str(), p.kind)).collect::<Vec<_>>(), [("anthropic", ProviderKind::Oauth), ("xai-oauth", ProviderKind::NotLoggedIn), ("openai", ProviderKind::NotLoggedIn)]);
     let anthropic = omp.provider("anthropic").expect("anthropic");
     assert_eq!(
         anthropic.models.iter().map(|m| (m.id.as_str(), m.name.as_str(), m.default)).collect::<Vec<_>>(),
@@ -200,7 +200,7 @@ fn a_cancel_is_an_error_of_the_catalogue_and_nothing_is_left_behind() {
     let s = setup(Claude::Fake, OmpBin::Fake, OmpScenario::default());
     let cancel = Cancel::new();
     cancel.cancel();
-    let error = catalogue(&CatalogueOptions { env: &s.bin.env(&[]), tmp: &s.bin.tmp(), cancel: &cancel }).expect_err("cancelled");
+    let error = catalogue(&CatalogueOptions { env: &s.bin.env(&[]), tmp: &s.bin.tmp(), home: &s.root.path.join("data"), cancel: &cancel }).expect_err("cancelled");
     assert_eq!(error.reason, Reason::Cancelled);
     assert!(s.bin.left_in_tmp().is_empty());
 }
@@ -226,8 +226,8 @@ fn the_models_command_prints_providers_logins_models_the_default_and_claude_and_
     let json = run_cli(&["models", "--json"], s.bin.env(&[]), &s.root.path, Cancel::new());
     let value: serde_json::Value = serde_json::from_str(json.stdout.trim()).expect("one JSON object");
     assert_eq!(value["omp"]["providers"][0]["id"], "anthropic");
-    assert_eq!(value["omp"]["providers"][0]["loggedIn"], true);
-    assert_eq!(value["omp"]["providers"][2]["loggedIn"], false);
+    assert_eq!(value["omp"]["providers"][0]["kind"], "oauth");
+    assert_eq!(value["omp"]["providers"][2]["kind"], "not logged in");
     assert_eq!(value["omp"]["default"]["model"], FAKE_DEFAULT_MODEL);
     assert_eq!(value["omp"]["providers"][0]["models"][1]["default"], true);
     assert_eq!(value["claude"]["ready"], true);
@@ -400,7 +400,7 @@ fn claude_failures_name_claude_its_provider_its_model_and_the_fix() {
     let error = s.plan(CliChoice::Claude, None).expect_err("no claude");
     says_everything(&error, "claude", "Anthropic", "its default model", "not on PATH", "Install Claude Code");
 
-    for (auth, reason) in [("api-key", "api_key"), ("logged-out", "claude is not logged in"), ("garbage", "did not report a login")] {
+    for (auth, reason) in [("api-key", "api_key"), ("logged-out", "claude is not logged in"), ("garbage", "is configured for another provider through settings")] {
         let s = setup(Claude::Fake, OmpBin::None, OmpScenario::default());
         s.bin.set(&Scenario { auth, ..Scenario::default() });
         let error = s.plan(CliChoice::Claude, Some("sonnet")).expect_err(auth);

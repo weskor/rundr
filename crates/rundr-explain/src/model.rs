@@ -248,6 +248,27 @@ pub enum Cli {
     None,
 }
 
+/// How it was verified that a model ran with no tools. Only omp is verified (`claude` is run with `--tools ""` and nothing is checked).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ToolsOff {
+    /// omp's own events (`requestControls.tools` of each assistant message) said which tools the request declared, and there were none.
+    Reported,
+    /// omp does not report them for this provider, so the same flags, overlay and configuration were run against a local endpoint that recorded the
+    /// request omp really sent ([`crate::generator::loopback`]), and it carried none.
+    Loopback,
+}
+
+impl ToolsOff {
+    /// The word the JSON carries.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ToolsOff::Reported => "reported",
+            ToolsOff::Loopback => "loopback",
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WalkthroughMeta {
@@ -257,6 +278,10 @@ pub struct WalkthroughMeta {
     pub attempts: u32,
     pub base: Sha,
     pub head: Sha,
+    /// How it was shown that omp sent no tools (omp only; `claude` has its own flag and nothing is checked): `reported`, omp said so in its own events;
+    /// `loopback`, omp's request was seen on a local endpoint because the provider's own events do not say. Absent from older files.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tools_off: Option<ToolsOff>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fallback_reasons: Option<Vec<String>>,
 }

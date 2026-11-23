@@ -41,6 +41,8 @@ pub struct SettingsUi {
     pub font: TextEdit,
     /// Claude Code's model alias (`explain_model` while Claude Code is what makes walkthroughs).
     pub alias: TextEdit,
+    /// The names of `explain_env`, as typed: separated by commas.
+    pub env_input: TextEdit,
     /// What omp and claude offer, read off the UI thread each time the window opens (`settings_models`).
     pub offer: Offer,
     pub(crate) offer_id: u64,
@@ -56,6 +58,7 @@ pub fn init() -> SettingsUi {
         error: None,
         font: TextEdit::new(""),
         alias: TextEdit::new(""),
+        env_input: TextEdit::new(""),
         offer: Offer::NotAsked,
         offer_id: 0,
         me: None,
@@ -76,6 +79,9 @@ impl SettingsUi {
                 }
                 if s.explain_model != self.settings.explain_model || self.alias.text.is_empty() {
                     self.alias = TextEdit::new(s.claude_alias().to_owned());
+                }
+                if s.explain_env != self.settings.explain_env || self.env_input.text.is_empty() {
+                    self.env_input = TextEdit::new(settings::env_names_text(&s.explain_env));
                 }
                 self.settings = s;
             }
@@ -424,15 +430,16 @@ mod tests {
     }
 
     use crate::settings_models::Offer;
-    use rundr_explain::generator::catalogue::{Catalogue, ClaudeState, DefaultModel, Model, OmpCatalogue, ProviderEntry};
+    use rundr_explain::generator::catalogue::{Catalogue, ClaudeState, DefaultModel, Model, OmpCatalogue, ProviderEntry, ProviderKind};
     use rundr_explain::generator::llm::{ModelCliError, Reason};
     use rundr_explain::model::Cli;
 
-    fn entry(id: &str, logged_in: bool, models: &[(&str, &str)]) -> ProviderEntry {
+    fn entry(id: &str, kind: ProviderKind, models: &[(&str, &str)]) -> ProviderEntry {
         ProviderEntry {
             id: id.to_owned(),
-            logged_in,
+            kind,
             problem: None,
+            tools_off: None,
             models: models.iter().map(|(name, shown)| Model { id: format!("{id}/{name}"), name: (*shown).to_owned(), default: false }).collect(),
         }
     }
@@ -441,9 +448,9 @@ mod tests {
     /// openai (logged in, two models), in that order; and claude as given.
     fn offered(claude: Result<(), ModelCliError>) -> Offer {
         let providers = vec![
-            entry("anthropic", true, &[("claude-opus-5-5", "Claude Opus 5.5"), ("claude-sonnet-5-5", "Claude Sonnet 5.5")]),
-            entry("xai-oauth", false, &[("grok-4.7", "Grok 4.7")]),
-            entry("openai", true, &[("gpt-5.5", "GPT 5.5"), ("gpt-5.5-mini", "GPT 5.5 mini")]),
+            entry("anthropic", ProviderKind::Oauth, &[("claude-opus-5-5", "Claude Opus 5.5"), ("claude-sonnet-5-5", "Claude Sonnet 5.5")]),
+            entry("xai-oauth", ProviderKind::NotLoggedIn, &[("grok-4.7", "Grok 4.7")]),
+            entry("openai", ProviderKind::Oauth, &[("gpt-5.5", "GPT 5.5"), ("gpt-5.5-mini", "GPT 5.5 mini")]),
         ];
         let omp = OmpCatalogue {
             version: Some("omp/19.1.0".into()),
@@ -451,6 +458,7 @@ mod tests {
             profile: None,
             default: Some(DefaultModel { model: "anthropic/claude-sonnet-5-5".into(), thinking: None }),
             default_problem: None,
+            custom_problem: None,
             providers,
         };
         Offer::Ready(Box::new(Catalogue { omp: Ok(omp), claude: ClaudeState { on_path: claude.is_ok(), ready: claude } }))
@@ -467,6 +475,7 @@ mod tests {
         std::fs::write(home.join("settings.json"), settings.text()).unwrap();
         rt.update(|s, _| {
             s.alias = TextEdit::new(settings.claude_alias().to_owned());
+            s.env_input = TextEdit::new(settings::env_names_text(&settings.explain_env));
             s.settings = settings;
             s.offer = offer;
         });
@@ -503,6 +512,9 @@ mod tests {
                 let (rt, _home) = window_with("fits-rows", size, settings, offered(Ok(())));
                 let mut rows = vec![("explain-provider", "explain-provider-words", "explain-provider-chooser")];
                 rows.extend(control.map(|c| ("explain-model", "explain-model-words", c)));
+                if what != "claude" {
+                    rows.push(("explain-env", "explain-env-words", "explain-env-input"));
+                }
                 for (row, words, control) in rows {
                     let (r, w, c) = (rect_in(&rt, row, row), rect_in(&rt, row, words), rect_in(&rt, row, control));
                     assert!(c[0] + c[2] <= r[0] + r[2] + 0.5, "{what} at {size:?}, {row}: the control ends inside its row: {c:?} in {r:?}");
@@ -632,6 +644,62 @@ mod tests {
         assert!(default.iter().any(|t| t == "GPT 5.5"), "{default:?}");
         tap_option(&mut rt, "explain-model-box-option-", 0);
         assert_eq!(rt.state.settings.explain_model, "openai/gpt-5.5");
+    }
+
+    /// What omp offers when it also lists a custom provider (`fakecorp`, defined in the user's own models.yml; no OAuth login) beside `anthropic` and a
+    /// built-in provider with no login.
+    fn offered_with_a_custom_provider() -> Offer {
+        let Offer::Ready(mut found) = offered(Ok(())) else { unreachable!() };
+        let omp = found.omp.as_mut().expect("omp");
+        omp.providers.insert(1, entry("fakecorp", ProviderKind::Custom, &[("claude-fake-9", "Fake 9"), ("claude-fake-10", "Fake 10")]));
+        Offer::Ready(found)
+    }
+
+    #[test]
+    fn a_custom_provider_is_listed_as_one_from_your_omp_configuration_can_be_chosen_and_is_never_called_unavailable() {
+        let (mut rt, home) = window_with("custom-provider", (560.0, 1500.0), Settings::default(), offered_with_a_custom_provider());
+        tap(&mut rt, "explain-provider-box-value-trigger");
+        let listed = options_of(&rt, "explain-provider-box-option-");
+        assert_eq!(listed.iter().map(|(id, _)| id.as_str()).collect::<Vec<_>>(), ["auto", "p:anthropic", "p:fakecorp", "p:xai-oauth", "p:openai", "claude-code"]);
+        let said = texts_in(&rt, "explain-provider-box-option-p:fakecorp");
+        assert!(said.iter().any(|t| t == "custom provider from your omp configuration"), "{said:?}");
+        assert!(!said.iter().any(|t| t == "not logged in"), "{said:?}");
+        // Chosen, it is omp's provider, with its first model (the user's default is not on it).
+        press(&mut rt, listed[2].1);
+        assert_eq!((rt.state.settings.explain_cli, rt.state.settings.explain_model.as_str()), (settings::ExplainCli::Omp, "fakecorp/claude-fake-9"));
+        assert_eq!(written(&home), rt.state.settings);
+        assert!(texts_in(&rt, "explain-unavailable").is_empty(), "a custom provider's saved model is not unavailable: {:?}", texts_in(&rt, "explain-unavailable"));
+        // The built-in provider with no login is still the one that cannot be chosen.
+        tap(&mut rt, "explain-provider-box-value-trigger");
+        let before = std::fs::read_to_string(home.join("settings.json")).unwrap();
+        let blocked = options_of(&rt, "explain-provider-box-option-")[3].1;
+        press(&mut rt, blocked);
+        assert_eq!(std::fs::read_to_string(home.join("settings.json")).unwrap(), before);
+    }
+
+    #[test]
+    fn the_environment_row_writes_exact_names_to_explain_env_and_is_not_there_for_claude_code() {
+        let (mut rt, home) = window_with("explain-env", (560.0, 1500.0), Settings::default(), offered(Ok(())));
+        assert!(texts_in(&rt, "explain-env").iter().any(|t| t == "Environment for custom providers"), "{:?}", texts_in(&rt, "explain-env"));
+        assert_eq!(written(&home).explain_env, Vec::<String>::new());
+        let field = rect_in(&rt, "explain-env", "explain-env-input");
+        press(&mut rt, field);
+        rt.paste("MY_VAR, AZURE_CONFIG_DIR HOME not-a-name MY_VAR PI_X");
+        frames(&mut rt, 3);
+        let want = vec!["MY_VAR".to_owned(), "AZURE_CONFIG_DIR".to_owned()];
+        assert_eq!(rt.state.settings.explain_env, want, "exact names only, once each, none of HOME or omp's own");
+        assert_eq!(written(&home).explain_env, want);
+        let file = std::fs::read_to_string(home.join("settings.json")).unwrap();
+        assert!(file.contains("\"explain_env\": [") && file.contains("\"MY_VAR\""), "{file}");
+        // An old settings.json (no key) reads as no names; a hand edit is cleaned the same way.
+        assert!(Settings::parse(r#"{"explain_cli": "auto"}"#).unwrap().explain_env.is_empty());
+        assert_eq!(Settings::parse(r#"{"explain_env": [" A ", "A", "B-C", "OMP_PROFILE", "D_1"]}"#).unwrap().explain_env, ["A", "D_1"]);
+        // Claude Code runs no custom provider: the row is not there.
+        let claude = Settings { explain_cli: settings::ExplainCli::Claude, explain_model: "sonnet".into(), ..Default::default() };
+        let (mut rt, _home) = window_with("explain-env-claude", (560.0, 1500.0), claude, offered(Ok(())));
+        frames(&mut rt, 90);
+        let leftover: Vec<String> = rt.elements().iter().filter(|e| e.key.as_deref().is_some_and(|k| k.contains("explain-env"))).map(|e| format!("{:?} {}", e.key, e.path)).collect();
+        assert!(leftover.is_empty(), "{leftover:?}");
     }
 
     #[test]

@@ -61,7 +61,7 @@ fn opts(world: &World, out: &Path) -> GenOpts {
 
 /// What a run against the fake claude says it did: claude answered, and said no more about the choice.
 fn claude_outcome(status: Status, out: &Path, attempts: u32, reasons: Vec<String>) -> Outcome {
-    Outcome { status, path: out.display().to_string(), attempts, reasons, cli: Cli::Claude, model: Some("claude-fake-1".into()), notes: vec![] }
+    Outcome { status, path: out.display().to_string(), attempts, reasons, cli: Cli::Claude, model: Some("claude-fake-1".into()), tools_off: None, notes: vec![] }
 }
 
 fn run(world: &World, out: &Path, force: bool) -> Result<Outcome, GenError> {

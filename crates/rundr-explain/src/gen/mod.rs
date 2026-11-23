@@ -15,8 +15,10 @@
 
 pub mod env;
 pub mod catalogue;
+pub mod custom;
 pub mod fallback;
 pub mod llm;
+pub mod loopback;
 pub mod omp;
 pub mod prompt;
 pub mod validate;
@@ -30,7 +32,7 @@ use std::time::Duration;
 use serde::Serialize;
 
 use crate::diff;
-use crate::model::{Cli, ResolvedChange, Version, Walkthrough, WalkthroughKind, WalkthroughMeta};
+use crate::model::{Cli, ResolvedChange, ToolsOff, Version, Walkthrough, WalkthroughKind, WalkthroughMeta};
 use crate::paths::{self, data_home, resolve_path};
 use crate::store::{StoreError, WALKTHROUGH_FILE, now_iso, present, write_json_atomic, write_json_new};
 
@@ -96,6 +98,8 @@ pub struct GenOpts {
     pub home: PathBuf,
     /// The directory every scratch directory of the run is made in (`explain-mr-*`, mode 0700, always removed): this process's temp directory.
     pub tmp: PathBuf,
+    /// The `explain_env` setting: names of extra environment variables passed to omp when the model is a custom provider's (see [`env::omp_custom_env`]).
+    pub explain_env: Vec<String>,
 }
 
 impl GenOpts {
@@ -112,6 +116,7 @@ impl GenOpts {
             env: std::env::vars_os().filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?))).collect(),
             home: data_home(),
             tmp: std::env::temp_dir(),
+            explain_env: Vec::new(),
         }
     }
 }
@@ -138,6 +143,9 @@ pub struct Outcome {
     /// The model that answered last, as the CLI reported it (`provider/name` for omp); `None` when it named none.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
+    /// How it was shown that omp sent no tools (`reported`, or `loopback` where omp does not report them for the provider); `None` for claude.
+    #[serde(skip_serializing_if = "Option::is_none", rename = "toolsOff")]
+    pub tools_off: Option<ToolsOff>,
     /// What the person should know about the choice of CLI and model: omp could not be used and why, or a model setting that did not reach the CLI.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<String>,
@@ -196,9 +204,10 @@ fn check(answer: &str, diff: &crate::model::DiffIndex, built: &BuiltPrompt) -> R
 /// Which CLI runs the model (`--cli=auto|claude|omp`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum CliChoice {
-    /// omp when it is on PATH and passes its preflight (its flags, the tools-off probe, an OAuth login, a model: the one named, else the user's
-    /// own default if its provider has a login, else the first provider that has one, with its first model), else `claude` when it is on PATH and
-    /// passes its own. What the skipped candidates said is shown only if none works.
+    /// omp when it is on PATH and passes its preflight (its flags, the tools-off probe, a usable provider, a model: the one named, else the user's
+    /// own default if its provider is usable (an OAuth login, or a custom provider of the user's own omp configuration), else the first provider
+    /// that has an OAuth login, with its first model), else `claude` when it is on PATH and passes its own. What the skipped candidates said is
+    /// shown only if none works.
     #[default]
     Auto,
     Claude,
@@ -235,6 +244,14 @@ impl Provider {
         match self {
             Provider::Claude { .. } => Cli::Claude,
             Provider::Omp(_) => Cli::Omp,
+        }
+    }
+
+    /// How it was shown that this CLI's request carries no tools: only omp's is verified ([`omp::Ready::tools_off`]).
+    fn tools_off(&self) -> Option<ToolsOff> {
+        match self {
+            Provider::Claude { .. } => None,
+            Provider::Omp(ready) => Some(ready.tools_off),
         }
     }
 
@@ -292,9 +309,12 @@ fn neither(omp: ModelCliError, claude: ModelCliError) -> ModelCliError {
     } else {
         omp.reason
     };
-    let fix = [omp.fix_fragment(), claude.fix_fragment()].into_iter().filter(|f| !f.is_empty()).collect::<Vec<_>>().join("; or ");
+    let fix = ModelCliError::joined_fix([omp.fix_fragment(), claude.fix_fragment()]);
     let error = ModelCliError::of(Cli::None, reason, format!("Neither omp nor claude can be used.\n{}\n{}", omp.said(), claude.said()));
-    if fix.is_empty() { error } else { error.with_fix(fix) }
+    match fix {
+        Some(fix) => error.with_fix(fix),
+        None => error,
+    }
 }
 
 /// What one CLI's step of a selection came to, and what to say about it.
@@ -309,8 +329,8 @@ struct Picked<T> {
 /// setting and `Auto`'s order are this one function's, so the card says what the run does.
 ///
 /// A model with a `/` is omp's, one without is claude's ([`is_omp_model`]). An explicit CLI refuses a model of the other shape and fails with its
-/// own failure. `Auto` tries omp (with the model if it is omp's; else its own default, or, when that cannot be used because its provider has no OAuth
-/// login, the first provider that has one: see [`omp::preflight`]), then claude (the model if it is claude's, else its default). Notes say whenever
+/// own failure. `Auto` tries omp (with the model if it is omp's; else its own default, or, when that cannot be used because its provider is neither
+/// logged in with OAuth nor a custom provider, the first provider that has an OAuth login: see [`omp::preflight`]), then claude (the model if it is claude's, else its default). Notes say whenever
 /// the setting did not reach the CLI that ran, a model other than the default was used, or omp could not be used. When nothing works the one error
 /// says who was tried and why, for both.
 fn pick<T>(
@@ -365,9 +385,17 @@ struct Selected {
 const CLAUDE_PROVIDER: &str = "Anthropic";
 
 /// Runs the preflight of the chosen CLI (of each in turn for `Auto`, see [`pick`]; a cancel is never tried against the other).
-fn select(choice: CliChoice, model: Option<&str>, env: &[(String, String)], home: &Path, tmp: &Path, cancel: &Cancel) -> Result<Selected, ModelCliError> {
+fn select(
+    choice: CliChoice,
+    model: Option<&str>,
+    env: &[(String, String)],
+    explain_env: &[String],
+    home: &Path,
+    tmp: &Path,
+    cancel: &Cancel,
+) -> Result<Selected, ModelCliError> {
     let omp = |model: Option<&str>, auto: bool| {
-        omp::preflight(&omp::PreflightOptions { model, auto, env, home, tmp, cancel }).map(|ready| {
+        omp::preflight(&omp::PreflightOptions { model, auto, env, explain_env, home, tmp, cancel }).map(|ready| {
             let (model, note) = (ready.model.clone(), ready.note.clone());
             Picked { value: Provider::Omp(ready), model, note }
         })
@@ -440,7 +468,7 @@ fn plural(n: usize, word: &str) -> String {
 /// Returns [`GenError::Existing`] before anything is spawned when the target exists and `force` is false, and
 /// [`GenError::Model`] for every failure of the model CLI (cancel included).
 pub fn generate(opts: GenOpts, on: &dyn Fn(Progress)) -> Result<Outcome, GenError> {
-    let GenOpts { change, out, force, model, cli, timeout, cancel, env, home, tmp } = opts;
+    let GenOpts { change, out, force, model, cli, timeout, cancel, env, home, tmp, explain_env } = opts;
     let path = match out {
         Some(out) => resolve_path(&std::env::current_dir().unwrap_or_default(), &out),
         None => paths::session_dir_in(&home, &change)
@@ -463,7 +491,7 @@ pub fn generate(opts: GenOpts, on: &dyn Fn(Progress)) -> Result<Outcome, GenErro
     let mut next_token = random_token;
     let first = build_prompt(&change, &diff, &PromptOptions::default(), &mut next_token)
         .map_err(|err| GenError::Other(err.to_string()))?;
-    let Selected { provider, notes } = select(cli, model.as_deref(), &env, &home, &tmp, &cancel)?;
+    let Selected { provider, notes } = select(cli, model.as_deref(), &env, &explain_env, &home, &tmp, &cancel)?;
     if !notes.is_empty() {
         on(Progress { phase: Phase::Select, detail: Some(notes.join(" ")), attempt: None });
     }
@@ -504,6 +532,7 @@ pub fn generate(opts: GenOpts, on: &dyn Fn(Progress)) -> Result<Outcome, GenErro
                         attempts,
                         base: change.base.clone(),
                         head: change.head.clone(),
+                        tools_off: provider.tools_off(),
                         fallback_reasons: None,
                     },
                 };
@@ -528,6 +557,7 @@ pub fn generate(opts: GenOpts, on: &dyn Fn(Progress)) -> Result<Outcome, GenErro
                     reasons: Vec::new(),
                     cli: provider.cli(),
                     model: answer_model,
+                    tools_off: provider.tools_off(),
                     notes,
                 });
             }
@@ -557,6 +587,7 @@ pub fn generate(opts: GenOpts, on: &dyn Fn(Progress)) -> Result<Outcome, GenErro
             reasons: reasons.clone(),
             cli: provider.cli(),
             model: answer_model.clone(),
+            tools_off: provider.tools_off(),
             notes: notes.clone(),
         })
     };
@@ -569,12 +600,44 @@ pub fn generate(opts: GenOpts, on: &dyn Fn(Progress)) -> Result<Outcome, GenErro
         &diff,
         &partial,
         &reasons,
-        SummaryMeta { cli: provider.cli(), model: answer_model.clone(), attempts, generated_at: now_iso() },
+        SummaryMeta { cli: provider.cli(), model: answer_model.clone(), tools_off: provider.tools_off(), attempts, generated_at: now_iso() },
     );
     // Published only where nothing is: a file that appeared since the check above is kept, as the check would have kept it.
     match write_json_new(&path, &summary) {
-        Ok(()) => Ok(Outcome { status: Status::Summary, path: path.display().to_string(), attempts, reasons, cli: provider.cli(), model: answer_model, notes }),
+        Ok(()) => Ok(Outcome { status: Status::Summary, path: path.display().to_string(), attempts, reasons, cli: provider.cli(), model: answer_model, tools_off: provider.tools_off(), notes }),
         Err(StoreError::Io(err)) if err.kind() == io::ErrorKind::AlreadyExists => kept(),
         Err(err) => Err(GenError::Other(err.to_string())),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every way the two failures of an `Auto` run can combine says who was tried and why, then one sentence of fix, and ends with a full stop.
+    #[test]
+    fn the_combined_auto_error_always_ends_with_its_full_stop() {
+        let own = "Check the credential helper of provider bol in your omp configuration; if it needs an environment variable, add its name to explain_env in Settings.";
+        let omp_errors = [
+            ModelCliError::of(Cli::Omp, Reason::Exit, "omp exited with code 1").with_fix(own),
+            ModelCliError::of(Cli::Omp, Reason::ToolsNotOff, "omp still offers tools: bash").with_fix("Update omp (`omp update`), or choose another model."),
+            ModelCliError::of(Cli::Omp, Reason::ProbeUnavailable, "no port").with_fix("Fix what is named above."),
+            ModelCliError::of(Cli::Omp, Reason::NotSubscription, "no login"),
+            ModelCliError::of(Cli::Omp, Reason::NotFound, "`omp` is not on PATH"),
+            ModelCliError::of(Cli::Omp, Reason::NoModel, "omp has no default model"),
+        ];
+        let claude_errors = [
+            ModelCliError::new(Reason::NotFound, "`claude` is not on PATH"),
+            ModelCliError::new(Reason::NotSubscription, "claude is logged in through api_key"),
+            ModelCliError::new(Reason::Exit, "`claude --help` exited with code 99"),
+            ModelCliError::new(Reason::Exit, "x").with_fix("Run it by hand."),
+        ];
+        for omp in &omp_errors {
+            for claude in &claude_errors {
+                let text = neither(omp.clone(), claude.clone()).explain();
+                assert!(text.ends_with('.'), "{:?} + {:?}: {text}", omp.reason, claude.reason);
+                assert!(!text.contains(".;"), "{:?} + {:?}: a full stop inside the sentence: {text}", omp.reason, claude.reason);
+            }
+        }
     }
 }
