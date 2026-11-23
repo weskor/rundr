@@ -51,8 +51,10 @@ What a worktree space has done, read in the window: `merge-base(target, HEAD)..H
 into: the repository's default branch (`origin/HEAD`, else `origin/main`, `origin/master`, `main`, `master`), or the branch's own upstream when that is another
 branch (`--track origin/develop`). A pushed branch is not compared with its own remote copy, so it keeps its commits and diff. The header says which: "3 commits · vs
 origin/main". The sidebar's ahead number is the tracking branch's and is a different number. Open it with the palette ("Open change"), the space's right-click menu,
-or `change.open` (Ctrl+Shift+D; ⌘⇧R on a Mac, where ⌘⇧D splits down), or the **Changes** button at the right end of the tab strip (herdr-app's panel button). It takes over the space's pane area; the tab strip stays and the
-button is the active one while the view is in front; pressing it again, a tab or `tab.select:N` shows that tab and leaves the view open behind it (a dot on the button says so, and it brings the view back), `q` or Escape closes it.
+or `change.open` (Ctrl+Shift+D; ⌘⇧R on a Mac, where ⌘⇧D splits down), or the **Changes** button at the right end of the tab strip (herdr-app's panel button). While a space's view is open it is a **tab** of that space's tab strip, "Changes" (or the request's number, `!565`, where the space has a merge request), always the last one, with the tab's own look and close button.
+It is rundr's own: it is kept in `ui.json` (and so is there, in front or behind, after a restart) and is never part of the layout the core syncs, so no other client sees it. It cannot be dragged, and real tabs cannot be dropped after it. While its tab is the selected one it takes over the space's pane area and no real tab looks selected.
+Pressing the tab, `tab.next` / `tab.prev` (which walk the real tabs and then it) or `tab.select:N` (it is the position after the last tab) shows the view; pressing a real tab shows that tab and leaves the Changes tab in the strip. The Changes button opens it, selects it, and, while it is in front, goes back to the tab that was shown before it.
+The tab's close button, a middle press, `q` in the view (after it has taken off whatever is over the diff) and the key for `tab.close` (Ctrl+Shift+W; ⌘W on a Mac) close the view and bring back the real tab that was shown before it; Escape never closes it. While it is in front, commands that act on "the shown tab" or "the focused pane" (rename, put away, split, close or zoom a pane, `pane.go`, `pane.swap`, …) are refused rather than acting on a terminal hidden behind the view.
 Whether it is open, its mode and its cursor are in `ui.json`, per space, and are never part of the layout the core syncs. It reads this computer's
 repositories only; a space on another machine says so.
 
@@ -62,7 +64,7 @@ lines between hunks are a bar that reads "N unmodified lines" and their line num
 `Ctrl-u` half a page, `]c` `[c` hunks, `]` `[` files, `/` search then `n` `N` (smart case; Enter keeps it, Escape puts the cursor back), `Enter` or
 `z o` on a bar or a hunk's header opens lines (the file's two texts are read from git then), `z k` and `z j` on a bar open a chunk of 20 lines up or
 down (the bar's chevrons do the same), `z a` folds a file, `m` marks the hunk under the cursor as read and `M` every hunk of its file, `1`
-Walkthrough (not built yet) `2` Review, `q` closes. Tab is never bound.
+Walkthrough (not built yet) `2` Review, `q` closes the tab (Escape takes off what is over the diff, a selection or an open input, and never closes it). Tab is never bound.
 
 What has been read is kept: a changed line is seen once it has stayed in view for 600 ms (`RUNDR_EXPLAIN_DWELL_LINE_MS` sets another dwell, in
 milliseconds, for a scene or a test only: a normal launch ignores it) while the window is active, the view is in front in Review with nothing over it, and a key has been handled by the view since it was

@@ -53,6 +53,7 @@ pub const SCENES: &[Scene] = &[
     ("change-chips", change_chips),
     ("requests-native", requests_native),
     ("change-request", change_request),
+    ("change-tab-behind", change_tab_behind),
     ("change-git", change_git),
 ];
 
@@ -451,6 +452,17 @@ fn requests_native(s: &mut Rundr) {
     sidebar_local(s);
     found(s, "sp3", request(Forge::Gitlab, 561, "Make the refund tables joinable", "acme/payments-api", Checks::Failing, Review::Pending, "main"));
     found(s, "sp5", request(Forge::Github, 212, "Emit the order task events", "acme/storefront-app", Checks::Passing, Review::Approved, "main"));
+}
+
+/// `change-review` with a real tab in front: the Change view is still open, so its tab is in the strip after the two real tabs, not selected, and
+/// the space shows the panes of its first tab.
+fn change_tab_behind(s: &mut Rundr) {
+    change_review(s);
+    if let Some(ui) = s.ui.change.get_mut("sp1") {
+        ui.front = false;
+    }
+    screen(s, "p1", "t1", TESTS);
+    focus(s, "p1");
 }
 
 /// `change-review` for a worktree whose merge request is aimed at `develop`, not `origin/main` (what the view compares with): the request's

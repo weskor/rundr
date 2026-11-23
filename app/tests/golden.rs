@@ -253,3 +253,9 @@ fn requests_native() {
 fn change_request() {
     check_sized("change-request", Some("1280x800"));
 }
+
+// The Change view open behind a real tab: its tab in the strip, not selected, the panes of the first tab below.
+#[test]
+fn change_tab_behind() {
+    check("change-tab-behind");
+}

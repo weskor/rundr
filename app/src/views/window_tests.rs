@@ -164,6 +164,31 @@ fn the_top_strips_drag_the_window_and_their_buttons_press() {
     }
 }
 
+/// The Changes tab is a tab of the strip like the others: it takes its press (no window drag, as a real tab does), the strip's empty stretch
+/// after the tabs still drags the window and a double press there zooms it, and the tab, the strip and the button keep one row.
+#[test]
+fn the_changes_tab_takes_its_press_and_the_empty_strip_beside_it_still_drags_the_window() {
+    for insets in [ChromeInsets::default(), mac_insets()] {
+        let mut rt = window("change-review", (1280.0, 800.0), insets, Sidebar::Scene);
+        let (bar, tab, other) = (rect(&rt, "titlebar"), rect(&rt, "t-rundr:changes"), rect(&rt, "t-tab2"));
+        assert_eq!((tab[1], tab[3]), (other[1], other[3]), "the same row and height as the real tabs");
+        assert!(tab[0] >= other[0] + other[2], "after the last real tab");
+        for key in ["t-tab1", "t-tab2", "t-rundr:changes"] {
+            let (x, y) = centre(rect(&rt, key));
+            assert_eq!(press(&mut rt, x, y), None, "{key} takes its press and does not move the window");
+            rt.frame(1.0 / 60.0);
+        }
+        assert!(rt.state.change_front().is_some(), "the last press selected the Changes tab");
+        // The empty stretch between the new-tab button and the Changes button, and the strip's edge.
+        let (plus, button) = (rect(&rt, "new-tab"), rect(&rt, "titlebar-changes"));
+        let gap = (plus[0] + plus[2] + button[0]) / 2.0;
+        assert_eq!(press(&mut rt, gap, 22.0), Some(TitlebarAction::Drag), "the empty strip after the new-tab button drags");
+        assert_eq!(press(&mut rt, bar[0] + 4.0, 4.0), Some(TitlebarAction::Drag), "the strip's corner drags");
+        // Above and below the tab (the strip's band around it) drags too: only the tab takes presses.
+        assert_eq!(press(&mut rt, tab[0] + tab[2] / 2.0, 3.0), Some(TitlebarAction::Drag), "above the tab");
+    }
+}
+
 /// The Changes button is a control of the strip: it takes its press (no window drag) and runs the command, the strip beside it
 /// still drags, and it is the height, spacing and baseline of the tabs' row.
 #[test]

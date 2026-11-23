@@ -2,7 +2,7 @@
 //! them (`run`), each producing what it made or why not. Ported from herdr-app's `window.rs`
 //! (`run_as`, `dispatch`, the creating helpers) without the mod and layout commands.
 
-use crate::change::{Mode, keys::Act};
+use crate::change::{CHANGES_TAB, Mode, Place, keys::Act};
 use crate::state::{Overlay, Rundr};
 use crate::{agents, commands, launch, settings, titles};
 use rundr_core::layout::Axis;
@@ -66,6 +66,9 @@ impl Rundr {
         if let Err(error) = commands::validate_args(command, &args) {
             return json!({ "error": error });
         }
+        if let Some(why) = self.needs_a_shown_tab(name, &args) {
+            return json!({ "error": why });
+        }
         if person && name.ends_with(".rename") && args.get("name").is_none_or(Value::is_null) {
             self.ask_name(name, args);
             return json!({ "asked": "name" });
@@ -73,10 +76,14 @@ impl Rundr {
         if let Some(arg) = commands::missing(command, &args) {
             return json!({ "error": format!("{name} needs {arg}") });
         }
-        if matches!(
-            name,
-            "space.new" | "space.close" | "space.rename" | "space.move" | "tab.new" | "tab.close" | "tab.rename" | "tab.move" | "pane.split" | "pane.close" | "pane.swap" | "terminal.keep" | "terminal.park"
-        ) {
+        // Closing the Changes tab ends nothing and is rundr's own state, so it needs no document.
+        let closes_view = name == "tab.close" && self.closes_changes_tab(&args);
+        if !closes_view
+            && matches!(
+                name,
+                "space.new" | "space.close" | "space.rename" | "space.move" | "tab.new" | "tab.close" | "tab.rename" | "tab.move" | "pane.split" | "pane.close" | "pane.swap" | "terminal.keep" | "terminal.park"
+            )
+        {
             let node = ["id", "space", "pane"].into_iter().find_map(|k| arg(&args, k));
             let target = node.and_then(|id| self.model.space(id).or_else(|| self.model.space_of(id))).or_else(|| self.model.active_space());
             let machine = if name == "space.new" {
@@ -92,9 +99,10 @@ impl Rundr {
         }
         self.reply = None;
         self.dispatch(name, &args, person, tx);
-        // A tab (or an agent, which is in a tab) shown instead of the Change view puts it behind, still open.
+        // A real tab (or an agent, which is in a tab) shown instead of the Change view puts it behind, its tab still in the strip.
+        // `tab.select`, `tab.next` and `tab.prev` do it themselves (they may land on the Changes tab).
         let failed = self.reply.as_ref().is_some_and(|r| r.get("error").is_some());
-        if !failed && matches!(name, "tab.select" | "tab.next" | "tab.prev" | "tab.new" | "terminal.open" | "agent.focus" | "agent.next" | "agent.prev" | "pane.focus") {
+        if !failed && matches!(name, "tab.new" | "terminal.open" | "agent.focus" | "agent.next" | "agent.prev" | "pane.focus") {
             self.leave_change(tx);
         }
         // Coverage of a view that is no longer in front (closed, left for a tab, its space switched away from or closed)
@@ -110,6 +118,35 @@ impl Rundr {
         }
         self.flush_documents(false);
         self.reply.take().unwrap_or_else(|| json!({ "ok": true }))
+    }
+
+    /// Whether `tab.close` with these arguments closes the Changes tab: it is named, or nothing is and the tab is in front.
+    fn closes_changes_tab(&self, a: &Value) -> bool {
+        match arg(a, "id") {
+            Some(id) => id == CHANGES_TAB,
+            None => self.change_front().is_some(),
+        }
+    }
+
+    /// Why a command is refused while the Changes tab is shown. The tab is rundr's own and not a tab of the layout, so it cannot be renamed,
+    /// moved or put away; and a command that acts on "the shown tab" or "the focused pane" would act on the real tab hidden behind the view
+    /// (its pane, its terminal) without the person seeing it, so it needs the target said (a script's `id`, `pane` or `terminal`) or the
+    /// real tab shown first. `terminal.copy`, `terminal.paste` and `terminal.paste_image` need no rule: no terminal has the keyboard while
+    /// the view is in front (`keyboard_key`), so they do nothing.
+    fn needs_a_shown_tab(&self, name: &str, a: &Value) -> Option<String> {
+        if arg(a, "id") == Some(CHANGES_TAB) && matches!(name, "tab.rename" | "tab.move" | "tab.settle" | "tab.unsettle") {
+            return Some("the Changes tab is not a tab of the layout: it cannot be renamed, moved or put away (tab.close closes it)".into());
+        }
+        self.change_front()?;
+        let named = match name {
+            "tab.rename" | "tab.settle" | "tab.unsettle" => arg(a, "id"),
+            "pane.split" | "pane.close" | "pane.zoom" | "terminal.show" => arg(a, "pane"),
+            "terminal.right_click" => arg(a, "terminal"),
+            "pane.go" | "pane.swap" => None,
+            "terminal.open" | "terminal.keep" if matches!(arg(a, "place"), Some("right" | "down")) => None,
+            _ => return None,
+        };
+        named.is_none().then(|| format!("{name} acts on a tab or pane, and the Changes tab is shown: show a tab first"))
     }
 
     fn answer(&mut self, r: Result<Value, String>) {
@@ -347,6 +384,8 @@ impl Rundr {
                 }
                 if let Some(pane) = self.model.pane_of(&address) {
                     self.model.focus_pane(&pane);
+                    // The kept terminal is shown: the Changes tab, if it was in front, goes behind it.
+                    self.leave_change(tx);
                 }
             }
             TerminalChange::Park => {
@@ -520,6 +559,11 @@ impl Rundr {
                 self.answer(r);
             }
             "tab.close" => {
+                // The Changes tab is the view's: closing it closes the view and the real tab that was shown before it is back.
+                if self.closes_changes_tab(a) {
+                    self.close_change(tx);
+                    return;
+                }
                 let Some(id) = owned(a, "id").or(active_ctx) else { return self.fail("no tab to close") };
                 let Some(p) = self.model.space_of(&id) else { return self.fail(format!("no tab {id:?}")) };
                 // The last tab takes its space with it: ask like closing the space.
@@ -561,23 +605,32 @@ impl Rundr {
                 }
             }
             "tab.select" => {
-                // By position among the tabs the lists show (settled ones are put away).
-                let id = owned(a, "id").or_else(|| {
-                    let i = a.get("index").and_then(Value::as_u64)? as usize;
-                    self.model.active_space()?.tabs.iter().filter(|c| c.settled.is_none()).nth(i.checked_sub(1)?).map(|c| c.id.clone())
-                });
-                if !id.is_some_and(|id| self.model.select_tab(&id)) {
+                // By position among the tabs the lists show (settled ones are put away), the Changes tab (while the view is open) the one after them.
+                let place = match owned(a, "id") {
+                    Some(id) if id == CHANGES_TAB => self.change_open().then_some(Place::Changes),
+                    Some(id) => Some(Place::Tab(id)),
+                    None => a.get("index").and_then(Value::as_u64).and_then(|i| {
+                        let k = (i as usize).checked_sub(1)?;
+                        let tabs: Vec<&Tab> = self.model.active_space()?.tabs.iter().filter(|c| c.settled.is_none()).collect();
+                        match tabs.get(k) {
+                            Some(tab) => Some(Place::Tab(tab.id.clone())),
+                            None => (k == tabs.len() && self.change_open()).then_some(Place::Changes),
+                        }
+                    }),
+                };
+                if !place.is_some_and(|p| self.show_place(&p, tx)) {
                     return self.fail("no such tab");
                 }
             }
             "tab.next" | "tab.prev" => {
-                if let Some(p) = self.model.active_space()
-                    && let Some(i) = active_ctx.as_ref().and_then(|c| p.tabs.iter().position(|x| x.id == *c))
-                {
-                    let n = p.tabs.len();
-                    let step = |k: usize| if name == "tab.next" { (i + k) % n } else { (i + n * k - k) % n };
-                    if let Some(id) = (1..n).map(|k| &p.tabs[step(k)]).find(|c| c.settled.is_none()).map(|c| c.id.clone()) {
-                        self.model.select_tab(&id);
+                // The strip's order: the real tabs it draws, then the Changes tab; it wraps.
+                let places = self.strip_places();
+                let here = self.strip_selected().and_then(|now| places.iter().position(|p| *p == now));
+                if let Some(i) = here {
+                    let n = places.len();
+                    let j = if name == "tab.next" { (i + 1) % n } else { (i + n - 1) % n };
+                    if j != i {
+                        self.show_place(&places[j], tx);
                     }
                 }
             }
@@ -779,11 +832,15 @@ impl Rundr {
                 }
                 return;
             }
-            "change.back" => {
+            "change.back" | "change.peel" => {
                 if self.change_front().is_none() {
                     return self.fail("no Change view is shown");
                 }
-                self.change_back(tx);
+                if name == "change.back" {
+                    self.change_back(tx);
+                } else {
+                    self.change_peel(tx);
+                }
                 return;
             }
             "change.move" | "change.search" | "change.expand" | "change.toggle_file" | "change.mark" | "change.select" | "change.note" | "change.notes" | "change.files" | "change.grep" | "change.summary" | "change.tree" => {

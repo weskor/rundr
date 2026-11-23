@@ -1,6 +1,7 @@
 //! The Change view: what a worktree space has done (`merge-base(target, HEAD)..HEAD`, committed work only), read in
-//! the window. It takes over the space's pane area while it is in front; the tab strip stays, and the titlebar's Changes
-//! button is the active one (a dot on it says the view is open behind a tab). It is app-local state (`Rundr.changes`, and `Ui.change` in ui.json for whether it is open, its mode and
+//! the window. It is a tab of the space's tab strip, the last one, drawn by rundr and not part of the layout the core syncs
+//! ([`CHANGES_TAB`]); while it is in front it takes the space's pane area and no real tab looks selected, and a real tab pressed
+//! puts it behind, still in the strip. The titlebar's Changes button is the way in and the toggle. It is app-local state (`Rundr.changes`, and `Ui.change` in ui.json for whether it is open, in front, its mode and
 //! its cursor), never part of the layout the core syncs, so no other client sees it.
 //!
 //! - [`ChangeView`]: the resolved change, its [`DiffIndex`](rundr_explain::model::DiffIndex) and a kit
@@ -48,6 +49,8 @@ pub mod view;
 pub mod walk;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tab_tests;
 #[cfg(test)]
 pub(crate) mod entry_tests;
 
@@ -1061,9 +1064,9 @@ impl ChangeView {
             Some(Row::Bar { .. }) => "Enter opens the collapsed lines",
             Some(Row::Hunk { .. }) => "Enter shows the code around it · c note on the hunk · ] c next hunk",
             Some(Row::Saved { .. }) => "e edits the note · d d deletes it",
-            Some(Row::Line { .. }) if self.search.query.is_empty() => "j k move · c note · V select lines · / search · q close",
+            Some(Row::Line { .. }) if self.search.query.is_empty() => "j k move · c note · V select lines · / search · q closes the tab",
             Some(_) if !self.search.query.is_empty() => "n next match · N previous",
-            Some(_) => "j k move · ] c next hunk · / search · q close",
+            Some(_) => "j k move · ] c next hunk · / search · q closes the tab",
             None => "",
         }
     }
@@ -1129,6 +1132,19 @@ fn index_hunk<'a>(index: &'a Option<DiffIndex>, map: &[Option<usize>], f: usize,
 
 // ---- the window's side ---------------------------------------------------------------------------
 
+/// The id the Changes tab has in the tab strip: no tab id the core makes has a colon (`tb` and 32 hex digits, a machine's `m/…`, the scenes'
+/// `tab1`), so a handler told the id of a tab knows which it was. It is never in the model.
+pub const CHANGES_TAB: &str = "rundr:changes";
+
+/// One place in the selected space's tab strip.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Place {
+    /// A real tab of the space, by id.
+    Tab(String),
+    /// The Changes tab, which follows the real ones.
+    Changes,
+}
+
 impl Rundr {
     /// The selected space's id, when it has a Change view in front of its panes.
     pub fn change_front(&self) -> Option<&str> {
@@ -1136,9 +1152,40 @@ impl Rundr {
         self.ui.change.get(id).filter(|c| c.open && c.front).map(|_| id)
     }
 
-    /// Whether the selected space has the view open (the Changes button is active, or dotted while a tab is in front), in front or behind.
+    /// Whether the selected space has the view open, in front or behind: its Changes tab is in the strip.
     pub fn change_open(&self) -> bool {
         self.model.active.as_deref().and_then(|id| self.ui.change.get(id)).is_some_and(|c| c.open)
+    }
+
+    /// What the selected space's tab strip shows, left to right: the real tabs it draws (the ones put away stay out unless shown), then
+    /// the Changes tab while the view is open.
+    pub fn strip_places(&self) -> Vec<Place> {
+        let Some(space) = self.model.active_space() else { return Vec::new() };
+        let shown = space.active_tab().map(|t| t.id.as_str());
+        let tabs = space.tabs.iter().filter(|t| t.settled.is_none() || Some(t.id.as_str()) == shown).map(|t| Place::Tab(t.id.clone()));
+        tabs.chain(self.change_open().then_some(Place::Changes)).collect()
+    }
+
+    /// The place the strip shows as selected: the Changes tab while the view is in front, else the space's shown tab.
+    pub fn strip_selected(&self) -> Option<Place> {
+        if self.change_front().is_some() {
+            return Some(Place::Changes);
+        }
+        self.model.active_tab().map(|t| Place::Tab(t.id.clone()))
+    }
+
+    /// Shows a place of the strip: a real tab (the view, if it was in front, goes behind it) or the Changes tab (the view comes to the front).
+    pub fn show_place(&mut self, place: &Place, tx: &mut Tx) -> bool {
+        match place {
+            Place::Tab(id) => {
+                if !self.model.select_tab(id) {
+                    return false;
+                }
+                self.leave_change(tx);
+                true
+            }
+            Place::Changes => self.open_change(None, tx).is_ok(),
+        }
     }
 
     /// Whether keys go to the view: it is in front, nothing floats over it, and no input of its own (the search, the composer,
@@ -1246,7 +1293,7 @@ impl Rundr {
         Ok(())
     }
 
-    /// Closes the view: its dot goes and the panes come back.
+    /// Closes the view: its tab leaves the strip and the real tab that was shown before it (the model's, which the view never changed) is back.
     pub fn close_change(&mut self, tx: &mut Tx) {
         let Some(id) = self.model.active.clone() else { return };
         if let Some(ui) = self.ui.change.get_mut(&id) {
@@ -1264,7 +1311,7 @@ impl Rundr {
         self.change_state_changed(tx);
     }
 
-    /// Shows a tab instead of the view; the view stays open behind it, and the Changes button returns to it.
+    /// Shows the space's real tab instead of the view; the view stays open, its tab still in the strip, and pressing that tab brings it back.
     pub fn leave_change(&mut self, tx: &mut Tx) {
         let Some(id) = self.model.active.clone() else { return };
         if self.ui.change.get(&id).is_some_and(|c| c.front) {

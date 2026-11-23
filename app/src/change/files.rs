@@ -433,7 +433,7 @@ impl Rundr {
             Key::Command('n') if control => 1,
             Key::Command('p') if control => -1,
             Key::Escape => {
-                self.change_back(tx);
+                self.change_peel(tx);
                 return true;
             }
             Key::Enter if !ev.mods.cmd && !ev.mods.shift => {

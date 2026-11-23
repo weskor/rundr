@@ -34,11 +34,32 @@ impl Tree {
         button[0]["itemSelected"] == true
     }
 
-    /// Whether the Changes button carries the dot that says a view is open behind the tabs.
-    fn changes_dot(&self) -> bool {
-        let dots = self.with_key("changes-open");
-        assert!(dots.len() <= 1, "one dot at most");
-        dots.first().is_some_and(|d| d["path"].as_str().is_some_and(|p| p.contains("/titlebar-changes/")))
+    /// The tabs the strip draws, left to right, by id (each is the element `t-<id>`, role `tab`).
+    fn strip(&self) -> Vec<String> {
+        let mut tabs: Vec<(f64, String)> = self
+            .elements()
+            .iter()
+            .filter(|e| e["role"] == "tab" && e["exiting"] != true)
+            .filter_map(|e| Some((e["rect"][0].as_f64()?, e["key"].as_str()?.strip_prefix("t-")?.to_owned())))
+            .collect();
+        tabs.sort_by(|a, b| a.0.total_cmp(&b.0));
+        tabs.into_iter().map(|t| t.1).collect()
+    }
+
+    /// The ids of the tabs the strip draws as selected.
+    fn selected_tabs(&self) -> Vec<String> {
+        let wanted = self.strip();
+        wanted.into_iter().filter(|id| self.with_key(&format!("t-{id}")).iter().any(|e| e["itemSelected"] == true)).collect()
+    }
+
+    /// Whether the strip has the Changes tab (the view is open, in front or behind).
+    fn has_changes_tab(&self) -> bool {
+        self.strip().last().is_some_and(|id| id == CHANGES_TAB)
+    }
+
+    /// Whether the Changes tab is the selected one: the view is in front.
+    fn changes_tab_selected(&self) -> bool {
+        self.selected_tabs() == [CHANGES_TAB]
     }
 
     /// The text of the one element with `key`.
@@ -181,6 +202,25 @@ impl Script {
         self.push(json!({ "t": t, "type": "tap", "key": key }))
     }
 
+    /// A press with the middle button, which closes a tab that closes.
+    fn middle(&mut self, key: &str) -> &mut Script {
+        let t = self.t;
+        self.push(json!({ "t": t, "type": "tap", "key": key, "button": "middle" }))
+    }
+
+    /// A drag from the element's centre `dx` points along the strip.
+    fn drag(&mut self, key: &str, dx: f64) -> &mut Script {
+        let t = self.t;
+        self.push(json!({ "t": t, "type": "drag", "key": key, "dx": dx, "dy": 0.0, "dur": 0.3 }))
+    }
+
+    /// The key the platform has for `tab.close`: Ctrl+Shift+W, and Command+W on a Mac.
+    fn close_tab_key(&mut self) -> &mut Script {
+        let t = self.t;
+        let shift = !cfg!(target_os = "macos");
+        self.push(json!({ "t": t, "type": "key", "name": "w", "cmd": true, "shift": shift }))
+    }
+
     /// Holds modifiers down (`"shift"`) until a `hold("")` lets them go: what a Shift-press needs.
     fn hold(&mut self, mods: &str) -> &mut Script {
         let t = self.t;
@@ -250,6 +290,9 @@ struct Run<'a> {
 
 const REVIEW: &str = "change-review";
 
+/// The id of the Changes tab in the tab strip (its element is `t-rundr:changes`).
+const CHANGES_TAB: &str = "rundr:changes";
+
 const PARSE_FIRST: &str = "pub fn read_header(text: &str) -> Option<Header> {";
 const PARSE_SECOND: &str = "pub fn read_line(raw: &str) -> Option<Line> {";
 const FOLD_FIRST: &str = "pub fn label(file: &File, hidden: usize) -> String {";
@@ -272,10 +315,10 @@ fn the_scene_starts_on_the_first_file_with_its_header_its_hunks_named_and_its_co
     assert_eq!(tree.text("change-coverage"), "0 of 10 lines seen \u{b7} 0 of 3 hunks");
     // The mode switch has the two modes, Review selected.
     assert_eq!(tree.texts("label").iter().filter(|t| *t == "Walkthrough" || *t == "Review").count(), 2);
-    // The tab strip stays and has no Change tab: no tab is the shown one, the Changes button is, with no dot (the view is in front).
-    assert!(tree.has("t-tab1") && tree.has("t-tab2") && !tree.has("t-change"));
-    assert!(tree.with_key("t-tab1")[0]["itemSelected"] != true && tree.with_key("t-tab2")[0]["itemSelected"] != true);
-    assert!(tree.changes_active() && !tree.changes_dot());
+    // The tab strip has the Changes tab after the real ones, selected: no real tab is, and the Changes button is the active one too.
+    assert_eq!(tree.strip(), ["tab1", "tab2", CHANGES_TAB]);
+    assert_eq!(tree.selected_tabs(), [CHANGES_TAB]);
+    assert!(tree.changes_active());
     assert!(!tree.has("main"), "the panes are not drawn while the view is in front");
 }
 
@@ -488,67 +531,154 @@ fn one_and_two_switch_the_mode_and_the_walkthrough_is_a_plain_state_for_now() {
 }
 
 #[test]
-fn q_closes_the_view_and_the_tab_area_is_back_and_a_tab_leaves_it_open_behind() {
-    let mut q = Script::new();
-    let closed = q.key("q").tree(REVIEW);
+fn q_closes_the_tab_and_the_tab_that_was_shown_before_it_is_back_and_escape_does_not_close_it() {
+    let closed = Script::new().key("q").tree(REVIEW);
     assert!(!closed.has("change") && closed.has("main"), "the panes are back");
-    assert!(!closed.changes_active() && !closed.changes_dot(), "and the Changes button is quiet: no view is open");
-    assert!(closed.has("t-tab1") && closed.has("t-tab2"));
+    assert!(!closed.changes_active() && !closed.has_changes_tab(), "and the Changes tab is gone from the strip: no view is open");
+    assert_eq!(closed.strip(), ["tab1", "tab2"]);
+    assert_eq!(closed.selected_tabs(), ["tab1"], "the tab shown before the view is the selected one");
+    // Escape leaves it: the view, its tab, selected.
     let escaped = Script::new().key("Escape").tree(REVIEW);
-    assert!(!escaped.has("change") && escaped.has("main"));
-    // The close button.
-    assert!(!Script::new().tap("change-close").tree(REVIEW).has("change"));
-    // Pressing a tab shows that tab; the view stays open (the button's dot says so) and the button returns to it with the cursor.
+    assert!(escaped.has("change") && !escaped.has("main"), "Escape does not close the view");
+    assert_eq!(escaped.strip(), ["tab1", "tab2", CHANGES_TAB]);
+    assert!(escaped.changes_tab_selected());
+    // Escape with a selection clears the selection and nothing else; q, with the selection gone, closes it.
+    let mut v = Script::new();
+    v.type_text("jjjjj").shifted("V");
+    assert!(!v.tree(REVIEW).selected().is_empty());
+    let cleared = v.key("Escape").tree(REVIEW);
+    assert!(cleared.selected().is_empty() && cleared.has("change") && cleared.has_changes_tab());
+    assert!(v.key("Escape").tree(REVIEW).has("change"), "a second Escape finds nothing to take off and still does not close it");
+    assert!(!v.key("q").tree(REVIEW).has("change"));
+    // The view's own close button closes the tab too.
+    let button = Script::new().tap("change-close").tree(REVIEW);
+    assert!(!button.has("change") && !button.has_changes_tab());
+    // Pressing a real tab shows it; the view stays open and its tab stays in the strip, and pressing that brings the view back with its cursor.
     let mut t = Script::new();
     t.key("j").key("j");
     let left = t.tap("t-tab2").tree(REVIEW);
-    assert!(!left.has("change") && left.has("main") && left.changes_dot() && !left.changes_active());
-    assert_eq!(left.with_key("t-tab2")[0]["itemSelected"], true);
-    let back = t.tap("titlebar-changes").tree(REVIEW);
+    assert!(!left.has("change") && left.has("main") && !left.changes_active());
+    assert_eq!(left.strip(), ["tab1", "tab2", CHANGES_TAB]);
+    assert_eq!(left.selected_tabs(), ["tab2"], "the pressed tab is the selected one and the Changes tab is not");
+    let back = t.tap(&format!("t-{CHANGES_TAB}")).tree(REVIEW);
     assert!(back.has("change") && !back.has("main"));
+    assert!(back.changes_tab_selected());
     assert_eq!(back.cursor(), "f0.h0", "the view comes back as it was left");
-    // The key for the first tab.
+    // The key for the first tab, and the one for the position after the last: the Changes tab is the third.
     let key = Script::new().primary("1").tree(REVIEW);
-    assert!(!key.has("change") && key.changes_dot(), "tab.select:1 shows the first tab");
+    assert!(!key.has("change") && key.has_changes_tab(), "tab.select:1 shows the first tab and leaves the Changes tab where it is");
+    assert_eq!(key.selected_tabs(), ["tab1"]);
+    let last = Script::new().primary("2").primary("3").tree(REVIEW);
+    assert!(last.has("change") && last.changes_tab_selected(), "tab.select:3 is the Changes tab (two real tabs and one more)");
 }
 
 #[test]
-fn the_changes_button_opens_the_view_goes_back_to_the_tabs_with_it_open_behind_and_returns_to_it() {
+fn the_changes_tab_closes_by_its_close_button_by_a_middle_press_and_by_the_close_key() {
+    // The close button in the tab's status slot (it shows under the pointer, which the press moves there first).
+    let by_button = Script::new().tap(&format!("t-{CHANGES_TAB}/pill/status/close")).tree(REVIEW);
+    assert!(!by_button.has("change") && by_button.has("main") && !by_button.has_changes_tab());
+    assert_eq!(by_button.selected_tabs(), ["tab1"]);
+    // With the second tab shown before it, the second tab is the one that is back.
+    let mut after = Script::new();
+    after.tap("t-tab2").tap(&format!("t-{CHANGES_TAB}")).tap(&format!("t-{CHANGES_TAB}/pill/status/close"));
+    let back = after.tree(REVIEW);
+    assert!(!back.has("change") && !back.has_changes_tab());
+    assert_eq!(back.strip(), ["tab1", "tab2"], "no real tab closed");
+    assert_eq!(back.selected_tabs(), ["tab2"], "the tab shown before the view is back");
+    // A middle press, as on the real tabs.
+    let by_middle = Script::new().middle(&format!("t-{CHANGES_TAB}")).tree(REVIEW);
+    assert!(!by_middle.has("change") && !by_middle.has_changes_tab() && by_middle.has("main"));
+    // The key the platform has for tab.close (Ctrl+Shift+W, Command+W on a Mac) closes it while it is in front, and no real tab.
+    let by_key = Script::new().close_tab_key().tree(REVIEW);
+    assert_eq!(by_key.strip(), ["tab1", "tab2"], "the key closed the view's tab and no real one");
+    assert!(!by_key.has("change") && by_key.has("main"));
+}
+
+#[test]
+fn the_changes_button_opens_the_tab_goes_back_to_the_real_tab_with_the_tab_still_there_and_returns_to_it() {
     let mut s = Script::new();
-    // Closed: the button is quiet, with no dot. Pressing it opens the selected space's view in front of the panes.
+    // Closed: no tab, a quiet button. Pressing the button opens the selected space's view, in front of the panes, as a selected tab.
     let closed = s.key("q").tree(REVIEW);
-    assert!(closed.has("main") && !closed.changes_active() && !closed.changes_dot());
+    assert!(closed.has("main") && !closed.changes_active() && !closed.has_changes_tab());
     let opened = s.tap("titlebar-changes").tree(REVIEW);
     assert!(opened.has("change") && !opened.has("main"), "the press opens the view");
-    assert!(opened.changes_active() && !opened.changes_dot(), "active while it is in front");
+    assert!(opened.changes_active() && opened.changes_tab_selected(), "active while it is in front, and its tab is the selected one");
+    assert_eq!(opened.strip(), ["tab1", "tab2", CHANGES_TAB]);
     assert_eq!(opened.with_key("space-sp1")[0]["itemSelected"], true, "of the selected space");
-    // Pressed again it shows the tabs, as a press on a tab does; the view stays open behind them, and the dot says so.
+    // Pressed again it shows the real tab that was shown before, as a press on that tab does; the tab stays in the strip. There is no dot.
     s.key("j");
     let back_to_tabs = s.tap("titlebar-changes").tree(REVIEW);
     assert!(!back_to_tabs.has("change") && back_to_tabs.has("main"), "the panes are back");
-    assert!(back_to_tabs.changes_dot() && !back_to_tabs.changes_active(), "the view is open behind: the dot, and no active look");
-    assert_eq!(back_to_tabs.with_key("t-tab1")[0]["itemSelected"], true, "the tab that was shown before is shown again");
-    // Another tab, then the button: the view, where it was left.
+    assert!(!back_to_tabs.changes_active() && back_to_tabs.has_changes_tab(), "the view is open behind: its tab is in the strip, the button has no active look");
+    assert!(!back_to_tabs.has("changes-open"), "the button has no mark of an open view: the tab says it");
+    assert_eq!(back_to_tabs.selected_tabs(), ["tab1"], "the tab that was shown before is shown again");
+    // Another tab, then the button: the tab, selected, with the view where it was left.
     let other = s.primary("2").tree(REVIEW);
-    assert!(!other.has("change") && other.changes_dot());
-    assert_eq!(other.with_key("t-tab2")[0]["itemSelected"], true);
+    assert!(!other.has("change") && other.has_changes_tab());
+    assert_eq!(other.selected_tabs(), ["tab2"]);
     let again = s.tap("titlebar-changes").tree(REVIEW);
-    assert!(again.has("change") && !again.has("main") && again.changes_active() && !again.changes_dot());
+    assert!(again.has("change") && !again.has("main") && again.changes_active() && again.changes_tab_selected());
     assert_eq!(again.cursor(), "f0.g0", "the view comes back as it was left");
-    // The same press on a tab leaves it, and the tab is the shown one.
+    // Pressing the tab does what the button does when the view is behind; a real tab leaves it.
     let by_tab = s.tap("t-tab2").tree(REVIEW);
-    assert!(!by_tab.has("change") && by_tab.changes_dot() && !by_tab.changes_active());
+    assert!(!by_tab.has("change") && by_tab.has_changes_tab() && !by_tab.changes_active());
+    assert_eq!(by_tab.selected_tabs(), ["tab2"]);
+    let by_changes_tab = s.tap(&format!("t-{CHANGES_TAB}")).tree(REVIEW);
+    assert!(by_changes_tab.has("change") && by_changes_tab.changes_tab_selected());
+}
+
+#[test]
+fn the_new_tab_button_while_the_changes_tab_is_in_front_makes_a_real_tab_shows_it_and_the_changes_tab_stays_last() {
+    let mut s = Script::new();
+    let tree = s.tap("new-tab").tree(REVIEW);
+    assert!(!tree.has("change") && tree.has("main"), "the new tab is shown, not the view");
+    let strip = tree.strip();
+    assert_eq!(strip.len(), 4, "{strip:?}");
+    assert_eq!(strip.last().map(String::as_str), Some(CHANGES_TAB), "the Changes tab is still last");
+    let new: Vec<String> = strip.iter().filter(|id| !["tab1", "tab2", CHANGES_TAB].contains(&id.as_str())).cloned().collect();
+    assert_eq!(tree.selected_tabs(), new, "the new tab, whichever place the strip gave it among the real ones, is the selected one");
+}
+
+#[test]
+fn the_tab_is_not_draggable_and_real_tabs_reorder_among_themselves_but_never_after_it() {
+    // A real tab dragged past the Changes tab lands last among the real ones, in front of it.
+    let dragged = Script::new().drag("t-tab1", 700.0).tree(REVIEW);
+    assert_eq!(dragged.strip(), ["tab2", "tab1", CHANGES_TAB]);
+    // Dragged back towards the front it reorders as it always did.
+    let mut back = Script::new();
+    back.drag("t-tab1", 700.0).wait(0.6).drag("t-tab1", -300.0);
+    assert_eq!(back.tree(REVIEW).strip(), ["tab1", "tab2", CHANGES_TAB]);
+    // The Changes tab is not lifted by a drag: dragged towards the front it stays last, and nothing is reordered.
+    let mut s = Script::new();
+    s.tap("t-tab2").drag(&format!("t-{CHANGES_TAB}"), -500.0);
+    let held = s.tree(REVIEW);
+    assert_eq!(held.strip(), ["tab1", "tab2", CHANGES_TAB], "the Changes tab did not move, and no real tab moved for it");
 }
 
 #[test]
 fn the_changes_button_is_there_for_a_space_the_view_cannot_read_and_says_so_inside_the_view() {
     // The scene's spaces have folders that are not on this disk: no disabled button, the view's own plain state.
     let tree = Script::new().tree("split");
-    assert!(!tree.has("change") && !tree.changes_active() && !tree.changes_dot());
+    assert!(!tree.has("change") && !tree.changes_active() && !tree.has_changes_tab());
     assert!(tree.with_key("titlebar-changes")[0]["focusable"] == true, "a button that can be pressed");
     let pressed = Script::new().tap("titlebar-changes").tree("split");
-    assert!(pressed.has("change") && !pressed.has("main") && pressed.changes_active());
+    assert!(pressed.has("change") && !pressed.has("main") && pressed.changes_active() && pressed.has_changes_tab());
     assert!(pressed.has("change-failed"), "the view's plain state says why: {:?}", pressed.texts("title"));
+}
+
+#[test]
+fn the_tab_says_changes_and_the_key_and_with_a_request_its_number_and_the_title_in_the_tooltip() {
+    let key = if cfg!(target_os = "macos") { "\u{2318} \u{21e7} R" } else { "Ctrl Shift D" };
+    let plain = Script::new().tree(REVIEW);
+    let tab = plain.with_key(&format!("t-{CHANGES_TAB}"))[0];
+    assert_eq!(tab["label"], "Changes");
+    assert_eq!(tab["help"], format!("Changes {key}"));
+    // `change-request` is the same space with a merge request: the tab is called by its number.
+    let with = Script::new().tree("change-request");
+    let tab = with.with_key(&format!("t-{CHANGES_TAB}"))[0];
+    assert_eq!(tab["label"], "!565");
+    assert_eq!(tab["help"], format!("Changes \u{b7} !565 \u{b7} Carry the section git prints after the second @@ {key}"));
+    assert_eq!(with.strip(), ["tab1", "tab2", CHANGES_TAB]);
 }
 
 /// The titlebar holds the tabs' new-tab button and the Changes button and no other control: the palette, machines and
@@ -2054,11 +2184,11 @@ fn the_chip_scene_has_the_quiet_review_and_the_figure_and_pressing_a_chip_opens_
     assert_eq!(words("sp1"), ["Review"]);
     assert_eq!(words("sp2"), ["12/40"]);
     assert_eq!(tree.with_key("change-chip-sp1")[0]["label"], "Open change");
-    assert!(!tree.changes_active() && !tree.changes_dot(), "no view is open");
+    assert!(!tree.changes_active() && !tree.has_changes_tab(), "no view is open");
     // sp1 is selected; pressing the chip of sp2 opens sp2's view and selects sp2.
     let mut s = Script::new();
     let pressed = s.tap("change-chip-sp2").tree("change-chips");
-    assert!(pressed.changes_active(), "the Changes button is the active one");
+    assert!(pressed.changes_active() && pressed.changes_tab_selected(), "the Changes button is the active one, and sp2's strip has the Changes tab selected");
     assert!(pressed.with_key("space-sp2")[0]["itemSelected"] == true, "sp2 is the selected space");
     assert!(pressed.with_key("space-sp1")[0]["itemSelected"] != true);
 }

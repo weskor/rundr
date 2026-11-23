@@ -414,7 +414,7 @@ pub(super) fn home(name: &str) -> std::path::PathBuf {
 }
 
 /// A window over a folder as it was left: what a restart is.
-fn restart(name: &str) -> Rundr {
+pub(super) fn restart(name: &str) -> Rundr {
     std::fs::create_dir_all(home(name)).unwrap();
     crate::settings::TEST_HOME.with(|h| *h.borrow_mut() = Some(home(name)));
     let app = rune::App::new(AppSpec::new("test", (1.0, 1.0), || unreachable!("tests never open a window"), |_: &Rundr, _: &mut rune::Cx<Rundr>| rune::el()));

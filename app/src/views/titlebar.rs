@@ -1,20 +1,20 @@
-//! The titlebar: the space's tabs (herdr-app's tabs mod) with a new-tab button, and the Changes button that opens the
-//! selected space's Change view. As in herdr-app it is the strip over the panes, right of the sidebar, which runs
+//! The titlebar: the space's tabs (herdr-app's tabs mod) and, while its Change view is open, one more tab after them (the Changes tab,
+//! rundr's own), with a new-tab button, and the Changes button that opens or toggles that view. As in herdr-app it is the strip over the panes, right of the sidebar, which runs
 //! the window's whole height (its own top strip, with the sidebar toggle, is `sidebar::top`). The empty
 //! stretch of the strip drags the window and double-clicking it zooms it, as the sidebar's top strip does.
 
 use super::data::{self, TabInfo};
+use crate::change::CHANGES_TAB;
 use crate::state::Rundr;
-use rune::{Cx, El, PopupItem, PopupMenu, Tx, el, icon, row, text};
+use rune::{Cx, Drag, El, PopupItem, PopupMenu, Tx, icon, row, text};
 use rune_kit::shell::{TabItem, TabItemStatus, TabOrientation, TabReorder, TabStrip, WindowTitlebar};
 use rune_kit::{ControlSize, IconButton, IconButtonVariant, Kit};
 use rune_theme_opencode::icons as ic;
 use serde_json::json;
 
-/// The Changes button's height (herdr-app's panel buttons), its icon's size and the dot that says a view is open behind the tabs.
+/// The Changes button's height (herdr-app's panel buttons) and its icon's size.
 const HEIGHT_BUTTON: f32 = 26.0;
 const ICON: f32 = 14.0;
-const DOT: f32 = 6.0;
 
 /// The titlebar's height at zoom 1, points.
 pub const HEIGHT: f32 = 44.0;
@@ -68,7 +68,9 @@ fn item_of<'a>(s: &Rundr, info: &'a TabInfo, k: &Kit) -> TabItem<'a, Rundr> {
     };
     let title = if info.zoomed { format!("{} (zoomed)", info.name) } else { info.name.clone() };
     let id = info.id.clone();
-    let item = TabItem::new(info.id.clone(), title).status(status.filter(|st| !info.active || *st == TabItemStatus::Busy));
+    // The tab that was shown looks selected, and so has no status dot (the busy ring apart), unless the Changes tab is in front of it.
+    let selected = info.active && s.change_front().is_none();
+    let item = TabItem::new(info.id.clone(), title).status(status.filter(|st| !selected || *st == TabItemStatus::Busy));
     let item = match info.icon.as_deref() {
         Some(icon) => item.avatar(super::program_icon(s, k, icon, info.tint, 14.0, k.c.text_muted)),
         None => item.icon(&ic::EDIT),
@@ -95,27 +97,46 @@ fn item_of<'a>(s: &Rundr, info: &'a TabInfo, k: &Kit) -> TabItem<'a, Rundr> {
     })
 }
 
+/// The Changes tab: the last tab of the strip while the selected space's Change view is open, built with the kit's own tab (the same pill,
+/// icon slot, title, close button, hover and `matched`, motion and separators as the real tabs), as a `TabItem` after theirs. It is rundr's
+/// own, not a tab of the synced layout, so it differs in what the strip cannot know: its label is the request's number where the space has
+/// a request (`!565`, `#12`) and "Changes" where it has none, its tooltip has the label and the key of `change.open`, it is never dragged
+/// (its `on_drag` is replaced by one that does nothing; the strip's own would lift it) and it stays where it is while real tabs are dragged
+/// past it (`on_reorder` keeps them in front of it), it has no rename and no status, and its menu has only Close tab.
+fn changes_item<'a>(s: &'a Rundr) -> TabItem<'a, Rundr> {
+    let (label, tip) = crate::change::request::tab_words(s, s.model.active.as_deref().unwrap_or_default());
+    TabItem::new(CHANGES_TAB, label).icon(&crate::icons::CHANGES).decorate(move |e, _| {
+        let e = e
+            .on_drag(|_: &mut Rundr, _: &mut Drag, _: &mut Tx| {})
+            .offset(0.0, 0.0)
+            .on_secondary_press(|_: &mut Rundr, press, tx: &mut Tx| {
+                let menu = PopupMenu::new().item(PopupItem::new("close", "Close tab"));
+                tx.popup_menu(menu, press, |s: &mut Rundr, picked, tx| {
+                    if picked == Some("close") {
+                        s.run("tab.close", json!({ "id": CHANGES_TAB }), tx);
+                    }
+                });
+            });
+        super::tip_keys(&s.keymap, e, &tip, Some("change.open"))
+    })
+}
+
 /// The trailing Changes button, herdr-app's panel button (its tab strip's `panelButton`): a 14 pt icon and a label in a 26 pt
 /// pill on the tab's own radius, dim until hovered. The kit's `Button` has no 26 pt size and its icons are 16 (or 14 at 20 pt),
 /// so it is built here on the kit's tokens, with the tab's own fills: `pressed` while the Change view is in front, as the
-/// selected tab has. Pressing it shows the selected space's view, and, while the view is in front, goes back to the tabs, as
-/// pressing a tab does (`tab.select` on the tab that was shown), leaving the view open behind them: then a quiet dot on the
-/// icon says there is a review to return to. Shown for every space (not on the empty window, which has none); a space the view cannot read (another machine, not a
-/// git checkout) says so inside the view.
+/// selected tab has. It is the way in and the toggle: pressing it opens the selected space's view (its Changes tab, selected, or
+/// the tab that already exists) and, while the view is in front, goes back to the real tab that was shown before it (`tab.select` on that tab),
+/// leaving the Changes tab in the strip. The tab says a view is open; the button carries no mark of it. Shown for every space (not on the
+/// empty window, which has none); a space the view cannot read (another machine, not a git checkout) says so inside the view.
 fn changes_button(s: &Rundr, k: &Kit, back_to: Option<String>) -> El {
     let c = &k.c;
-    let (front, open) = (s.change_front().is_some(), s.change_open());
+    let front = s.change_front().is_some();
     let (ink, glyph) = if front { (c.text_base, c.icon_base) } else { (c.text_muted, c.icon_muted) };
-    let mut mark = row().key("icon").size(ICON, ICON).center().child(icon(&crate::icons::CHANGES, ICON).color(glyph).a11y_hidden());
-    if open && !front {
-        mark = mark.child(el().key("changes-open").absolute(ICON - DOT / 2.0 - 1.0, -DOT / 2.0 + 1.0).size(DOT, DOT).radius(DOT / 2.0).fill(c.bg_accent));
-    }
-    let words = if open && !front { "Open behind the tabs" } else { "" };
+    let mark = row().key("icon").size(ICON, ICON).center().child(icon(&crate::icons::CHANGES, ICON).color(glyph).a11y_hidden());
     let button = row()
         .key("titlebar-changes")
         .role("button")
         .label("Changes")
-        .description(words)
         .h(HEIGHT_BUTTON)
         .px(8.0)
         .gap(5.0)
@@ -142,9 +163,11 @@ fn changes_button(s: &Rundr, k: &Kit, back_to: Option<String>) -> El {
 
 pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>, lights: f32) -> El {
     let infos: Vec<TabInfo> = s.model.active_space().map(|sp| data::tab_infos(&s.model, sp, &s.live)).unwrap_or_default();
-    // While the Change view is in front no tab is the shown one: the Changes button is.
-    let active = if s.change_front().is_some() { None } else { infos.iter().find(|t| t.active).map(|t| t.id.clone()) };
+    // While the Change view is in front its tab is the selected one and no real tab is.
+    let front = s.change_front().is_some();
+    let active = if front { Some(CHANGES_TAB) } else { infos.iter().find(|t| t.active).map(|t| t.id.as_str()) };
     let back_to = infos.iter().find(|t| t.active).map(|t| t.id.clone());
+    let real = infos.len();
     let plus = IconButton::new(&ic::PLUS)
         .control_size(ControlSize::Large)
         .variant(IconButtonVariant::GhostMuted)
@@ -154,8 +177,8 @@ pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>, lights
         .key("new-tab");
     let plus = super::tip_keys(&s.keymap, plus, "New tab", Some("tab.new"));
     let strip = TabStrip::new("tabs", TabOrientation::Horizontal)
-        .tabs(infos.iter().map(|i| item_of(s, i, k)))
-        .active(active.as_deref())
+        .tabs(infos.iter().map(|i| item_of(s, i, k)).chain(s.change_open().then(|| changes_item(s))))
+        .active(active)
         // A tab can be the place a peek flies to (keep as tab).
         .matched_prefix(Some("tab"))
         .viewport_width(cx.layout_size("tabs").map(|z| z[0]))
@@ -164,8 +187,18 @@ pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>, lights
         .trailing_action(plus)
         .on_select(|s: &mut Rundr, id: &str, tx: &mut Tx| s.run("tab.select", json!({ "id": id }), tx))
         .on_close(|s: &mut Rundr, id: &str, tx: &mut Tx| s.run("tab.close", json!({ "id": id }), tx))
-        .on_double_click(|s: &mut Rundr, id: &str, tx: &mut Tx| s.run("tab.rename", json!({ "id": id }), tx))
-        .on_reorder(|s: &mut Rundr, r: TabReorder, tx: &mut Tx| s.run("tab.move", json!({ "id": r.id, "index": r.to + 1 }), tx))
+        .on_double_click(|s: &mut Rundr, id: &str, tx: &mut Tx| {
+            if id != CHANGES_TAB {
+                s.run("tab.rename", json!({ "id": id }), tx);
+            }
+        })
+        // The Changes tab is after the real ones, and a real tab dropped on or after it lands last among them.
+        .on_reorder(move |s: &mut Rundr, r: TabReorder, tx: &mut Tx| {
+            let to = r.to.min(real.saturating_sub(1));
+            if to != r.from {
+                s.run("tab.move", json!({ "id": r.id, "index": to + 1 }), tx);
+            }
+        })
         .build_layered(k, layer);
     // The lights are the sidebar's to keep clear of; the strip's own leading edge starts at the sidebar's right edge.
     let mut insets = cx.chrome_insets();

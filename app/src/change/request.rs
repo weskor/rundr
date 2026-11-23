@@ -35,6 +35,19 @@ pub fn link(s: &Rundr, space: &str, k: &Kit) -> Option<El> {
     Some(crate::views::tip(link, &request_tip(info)))
 }
 
+/// The words of the Changes tab in the tab strip: its label, the request's number (`!565`, `#12`) where the space has a request and
+/// "Changes" where it has none, and its tooltip, which says "Changes" and, for a request, its number and title.
+pub fn tab_words(s: &Rundr, space: &str) -> (String, String) {
+    match s.request_info(space) {
+        Some(info) => {
+            let number = forge::reference(info);
+            let tip = if info.title.is_empty() { format!("Changes \u{b7} {number}") } else { format!("Changes \u{b7} {number} \u{b7} {}", info.title) };
+            (number, tip)
+        }
+        None => ("Changes".to_owned(), "Changes".to_owned()),
+    }
+}
+
 fn request_tip(info: &RequestInfo) -> String {
     if info.title.is_empty() { forge::summary(info) } else { format!("{} \u{b7} {}", forge::summary(info), info.title) }
 }

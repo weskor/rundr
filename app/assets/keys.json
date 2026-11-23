@@ -96,7 +96,7 @@
     "shift-v": "change.select:start",
     "ctrl-p": "change.files",
     "q": "change.back",
-    "escape": "change.back"
+    "escape": "change.peel"
   },
   "terminal": {
     "ctrl-backspace": "send:\u0017",

@@ -11,7 +11,7 @@
 //!   and a person see the same waits.
 //!
 //! One rule differs from the reference: Escape with keys pending drops them and does nothing else (the reference
-//! drops them and then also acts as Escape, which here would close the view on the way out of a half-typed `g`).
+//! drops them and then also acts as Escape, which here would take a selection or a panel off the view on the way out of a half-typed `g`).
 
 use rune::{Key, KeyEvent};
 

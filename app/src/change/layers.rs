@@ -1,6 +1,6 @@
 //! What sits over the diff or instead of it besides the composer: the panels (the list of notes, the repository grep, the
-//! closing summary), and the way `Escape` and `q` peel them off one at a time before the view itself closes. The keys they
-//! take are routed here first (`Rundr::change_layer_act`); everything else is the diff's.
+//! closing summary), and the way `Escape` and `q` peel them off one at a time; with nothing left to peel `q` closes the view's tab and
+//! `Escape` does nothing. The keys the panels take are routed here first (`Rundr::change_layer_act`); everything else is the diff's.
 
 use super::keys::Act;
 use super::rows::Row;
@@ -232,19 +232,18 @@ impl Rundr {
         true
     }
 
-    /// Escape and `q`: the innermost thing goes first: the file picker, the composer, a panel, the file buffer, the
-    /// selection; with none of them, the view closes.
-    pub fn change_back(&mut self, tx: &mut Tx) {
-        let Some(id) = self.change_front().map(str::to_owned) else { return };
+    /// `Escape`: takes off the innermost thing: the file picker, the composer, a panel, the file buffer, the selection, the search.
+    /// False when there was none; the view stays whatever the answer.
+    pub fn change_peel(&mut self, tx: &mut Tx) -> bool {
+        let Some(id) = self.change_front().map(str::to_owned) else { return false };
         if self.change_picker.is_open() {
             self.change_picker.close();
-            return;
+            return true;
         }
-        let Some(v) = self.changes.get_mut(&id) else { return self.close_change(tx) };
+        let Some(v) = self.changes.get_mut(&id) else { return false };
         if v.compose.is_some() {
-            return self.change_compose_cancel(tx);
-        }
-        if v.panel != Panel::None {
+            self.change_compose_cancel(tx);
+        } else if v.panel != Panel::None {
             v.panel = Panel::None;
             tx.blur();
         } else if v.buffer.is_some() {
@@ -255,6 +254,14 @@ impl Rundr {
         } else if v.search.open {
             self.change_search_cancel(tx);
         } else {
+            return false;
+        }
+        true
+    }
+
+    /// `q`: what `Escape` takes off goes first; with none of it left, the view's tab closes.
+    pub fn change_back(&mut self, tx: &mut Tx) {
+        if !self.change_peel(tx) {
             self.close_change(tx);
         }
     }
