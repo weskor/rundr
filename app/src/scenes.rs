@@ -46,9 +46,13 @@ pub const SCENES: &[Scene] = &[
     ("change-walk-summary", change_walk_summary),
     ("change-walk-file", change_walk_file),
     ("change-generating", change_generating),
+    ("change-plan", change_plan),
+    ("change-auth-failed", change_auth_failed),
     ("change-replace-confirm", change_replace_confirm),
     ("change-stale", change_stale),
     ("change-chips", change_chips),
+    ("requests-native", requests_native),
+    ("change-request", change_request),
     ("change-git", change_git),
 ];
 
@@ -413,6 +417,51 @@ fn sidebar_local(s: &mut Rundr) {
     focus(s, "p6");
 }
 
+/// A request as the native watcher found it, for a scene (which never calls a forge).
+fn found(s: &mut Rundr, space: &str, request: rundr_explain::forge::RequestInfo) {
+    s.requests.found.insert(space.to_owned(), request);
+}
+
+fn request(forge: rundr_explain::model::Forge, number: u64, title: &str, path: &str, checks: rundr_explain::forge::Checks, review: rundr_explain::forge::Review, target: &str) -> rundr_explain::forge::RequestInfo {
+    use rundr_explain::model::Forge;
+    let (host, url) = match forge {
+        Forge::Gitlab => ("gitlab.com", format!("https://gitlab.com/{path}/-/merge_requests/{number}")),
+        Forge::Github => ("github.com", format!("https://github.com/{path}/pull/{number}")),
+    };
+    rundr_explain::forge::RequestInfo {
+        number,
+        forge,
+        host: host.into(),
+        title: title.into(),
+        url,
+        draft: false,
+        checks,
+        review,
+        conflicts: false,
+        target_branch: target.into(),
+        head_sha: None,
+    }
+}
+
+/// The sidebar with requests from both sources: two found by the native watcher (`refunds-as-a-joined-table`: failing checks on GitLab;
+/// `Shop App`: approved, on GitHub) and one a `herdr-mr-watch` terminal reports by its labels (`holiday-banner`, `!565 in review`).
+fn requests_native(s: &mut Rundr) {
+    use rundr_explain::forge::{Checks, Review};
+    use rundr_explain::model::Forge;
+    sidebar_local(s);
+    found(s, "sp3", request(Forge::Gitlab, 561, "Make the refund tables joinable", "acme/payments-api", Checks::Failing, Review::Pending, "main"));
+    found(s, "sp5", request(Forge::Github, 212, "Emit the order task events", "acme/storefront-app", Checks::Passing, Review::Approved, "main"));
+}
+
+/// `change-review` for a worktree whose merge request is aimed at `develop`, not `origin/main` (what the view compares with): the request's
+/// number is a link in the header, and a notice says where the request goes.
+fn change_request(s: &mut Rundr) {
+    use rundr_explain::forge::{Checks, Review};
+    use rundr_explain::model::Forge;
+    change_review(s);
+    found(s, "sp1", request(Forge::Gitlab, 565, "Carry the section git prints after the second @@", "acme/rundr", Checks::Running, Review::Pending, "develop"));
+}
+
 /// A worktree space of rundr on its feature branch, three commits ahead of `origin/main`, with its Change view open in
 /// front of its panes (the view itself is the scene's to give). A second space is there for the sidebar to read as one.
 fn change_space(s: &mut Rundr, ahead: u32) {
@@ -532,6 +581,38 @@ fn change_generating(s: &mut Rundr) {
     change_space(s, 3);
     let mut v = ChangeView::ready(1, fixture::loaded(&explain_root(), fixture::Seed::default()), None);
     v.generation = Gen::simulated(vec![Progress::phase(Phase::Resolve), Progress::phase(Phase::Diff), Progress { phase: Phase::Call, detail: Some("claude".into()), attempt: Some(1) }]);
+    in_player(s, v);
+}
+
+/// The card of a change that has no walkthrough, saying before a run what will be used: Auto, which chose omp and the model the user's omp default is.
+fn change_plan(s: &mut Rundr) {
+    use crate::change::plan::{PlanState, WalkPlan};
+    use crate::change::{ChangeView, fixture};
+    use rundr_explain::generator::Plan;
+    use rundr_explain::model::Cli;
+    change_space(s, 3);
+    in_player(s, ChangeView::ready(1, fixture::loaded(&explain_root(), fixture::Seed::default()), None));
+    let plan = Plan { cli: Cli::Omp, model: Some("anthropic/claude-sonnet-5-5".into()), thinking: None, auto: true, notes: Vec::new() };
+    s.walk_plan = WalkPlan::fixed(s.settings.explain_cli, &s.settings.explain_model, PlanState::Ready(plan));
+}
+
+/// What a run that could not use its model CLI leaves on the card of a change with no walkthrough: Auto tried omp, whose default model is on a provider with
+/// no OAuth login, then claude, which is signed in with an API key. The text is the library's wording for that case (the tests that run the real
+/// preflight against fakes hold it), written out here because a scene calls no CLI; the path is made up.
+fn change_auth_failed(s: &mut Rundr) {
+    use crate::change::generate::{Gen, Last};
+    use crate::change::{ChangeView, fixture};
+    use rundr_explain::generator::llm::{ModelCliError, Reason};
+    use rundr_explain::model::Cli;
+    change_space(s, 3);
+    let mut v = ChangeView::ready(1, fixture::loaded(&explain_root(), fixture::Seed::default()), None);
+    let error = ModelCliError::of(
+        Cli::None,
+        Reason::NotSubscription,
+        "Neither omp nor claude can be used.\nomp \u{b7} anthropic/claude-opus-5-5: omp has no OAuth login for provider anthropic in the agent directory /Users/example/.omp/agent (the default profile) (`omp token anthropic --list` lists no account).\nclaude \u{b7} Anthropic \u{b7} its default model: claude is logged in through \"api_key\", not with a Claude subscription, and the generator never uses an API key.",
+    )
+    .with_fix("run `omp login anthropic` and sign in with a subscription, not an API key; or run `claude login` and sign in with your Claude subscription, not an API key");
+    v.generation = Gen { run: None, last: Some(Last::Failed(error)) };
     in_player(s, v);
 }
 

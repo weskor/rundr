@@ -122,15 +122,41 @@ impl DefaultModel {
     }
 }
 
+/// What `omp models --json` of the fake prints.
+#[derive(Clone, Debug)]
+pub enum ModelList {
+    /// [`FAKE_MODELS`]: three providers, a model that is not a chat model among them.
+    Standard,
+    /// This text, exit 0.
+    Text(String),
+    /// Exit 1.
+    Fails,
+}
+
+/// The fake's catalogue: `anthropic` (two chat models, one embedding model that must be dropped), `xai-oauth` (one chat model) and `openai` (one).
+pub const FAKE_MODELS: &str = r#"{"models":[
+{"provider":"anthropic","kind":"chat","id":"claude-fake-1","selector":"anthropic/claude-fake-1","name":"Claude Fake 1"},
+{"provider":"anthropic","kind":"embedding","id":"embed-fake-1","selector":"anthropic/embed-fake-1","name":"Embedding Fake 1"},
+{"provider":"anthropic","kind":"chat","id":"claude-fake-default","selector":"anthropic/claude-fake-default","name":"Claude Fake Default"},
+{"provider":"xai-oauth","kind":"chat","id":"grok-fake-1","selector":"xai-oauth/grok-fake-1","name":"Grok Fake 1"},
+{"provider":"xai-oauth","kind":"image","id":"imagine-fake-1","selector":"xai-oauth/imagine-fake-1","name":"Imagine Fake 1"},
+{"provider":"openai","kind":"chat","id":"gpt-fake-1","selector":"openai/gpt-fake-1","name":"GPT Fake 1"}
+]}"#;
+
 /// What the fake `omp` is: its help (every flag but the ones left out), its version, the answer of `omp token <provider> --list` (`oauth`:
-/// one numbered account line, exit 0; `none`: "No OAuth accounts", exit 1; `garbage`: exit 0 and a line that is no account), what
-/// `omp config get modelRoles --json` says, what the n-th probe run (the fixed prompt with no repository data) does and what the n-th other
-/// prompt run does (the last of each repeats).
+/// one numbered account line, exit 0; `none`: "No OAuth accounts", exit 1; `garbage`: exit 0 and a line that is no account; `accounts_for`
+/// overrides it for one provider), the models it lists, what `omp config get modelRoles --json` says and `auth.broker.url` (empty: not set),
+/// what the n-th probe run (the fixed prompt with no repository data) does and what the n-th other prompt run does (the last of each repeats).
 #[derive(Clone, Debug)]
 pub struct OmpScenario {
     pub version: &'static str,
     pub missing_flags: Vec<&'static str>,
     pub accounts: &'static str,
+    pub accounts_for: Vec<(&'static str, &'static str)>,
+    pub models: ModelList,
+    pub broker: &'static str,
+    /// Each `omp token` call takes a moment, so concurrent ones overlap (see [`Bin::most_tokens_at_once`]).
+    pub slow_tokens: bool,
     pub default_model: DefaultModel,
     pub probes: Vec<Call>,
     pub calls: Vec<Call>,
@@ -139,12 +165,20 @@ pub struct OmpScenario {
 /// The default model of a fake omp whose scenario says nothing about it.
 pub const FAKE_DEFAULT_MODEL: &str = "anthropic/claude-fake-default";
 
+/// What the fake's `omp token <provider> --list` prints for an account: a person's name and organisation. A test that plants it and finds it in
+/// anything the code under test printed, returned or logged has found an account identity that leaked.
+pub const FAKE_IDENTITY: &str = "someone@example.com";
+
 impl Default for OmpScenario {
     fn default() -> Self {
         OmpScenario {
             version: "omp/19.1.0",
             missing_flags: Vec::new(),
             accounts: "oauth",
+            accounts_for: Vec::new(),
+            models: ModelList::Standard,
+            broker: "",
+            slow_tokens: false,
             default_model: DefaultModel::Set(FAKE_DEFAULT_MODEL),
             probes: vec![Stream::new("ok").call()],
             calls: Vec::new(),
@@ -397,7 +431,7 @@ perms() { for d in "$@"; do set -- $(ls -ld "$d"); printf '%s\n' "$1"; done; }
 count() { n=0; for f in "$R"/*.kind; do [ -e "$f" ] && n=$((n+1)); done; echo "$n"; }
 of_kind() { n=0; for f in "$R"/*.kind; do [ -e "$f" ] || continue; read -r k < "$f"; [ "$k" = "$1" ] && n=$((n+1)); done; echo "$n"; }
 record() {
-  i="$R/$(printf '%04d' "$(count)")"
+  i="$R/$(printf '%04d' "$(count)").$$"
   kind="$1"; shift
   printf '%s' "$kind" > "$i.kind"
   printf '%s\0' "$@" > "$i.argv"
@@ -433,6 +467,13 @@ if has "$@"; then
   exit 0
 fi
 
+if [ "$1" = config ] && [ "$3" = auth.broker.url ]; then
+  record broker-check "$@"
+  read -r broker < "$S/broker"
+  if [ -n "$broker" ]; then echo "{\"key\":\"auth.broker.url\",\"value\":\"$broker\",\"type\":\"string\",\"description\":\"\"}"; else echo '{"key":"auth.broker.url","type":"string","description":""}'; fi
+  exit 0
+fi
+
 if [ "$1" = config ]; then
   record config "$@"
   read -r mode < "$S/config.mode"
@@ -441,9 +482,22 @@ if [ "$1" = config ]; then
   exit 0
 fi
 
+if [ "$1" = models ]; then
+  record models "$@"
+  read -r mode < "$S/models.mode"
+  if [ "$mode" = fail ]; then echo "error: the catalogue could not be read" >&2; exit 1; fi
+  cat "$S/models.out"
+  exit 0
+fi
+
 if [ "$1" = token ]; then
   record token "$@"
-  read -r accounts < "$S/accounts"
+  # How many `token` calls are running at once (the most is what a test reads), and a pause that lets them overlap when the scenario says slow.
+  : > "$D/inflight.$$"
+  n=0; for f in "$D"/inflight.*; do [ -e "$f" ] && n=$((n+1)); done; echo "$n" >> "$D/inflight-log"
+  if [ -e "$S/slow" ]; then sleep 0.4; fi
+  rm -f "$D/inflight.$$"
+  if [ -e "$S/accounts.$2" ]; then read -r accounts < "$S/accounts.$2"; else read -r accounts < "$S/accounts"; fi
   case "$accounts" in
     oauth) echo "1. someone@example.com (Someone's Organization)"; exit 0 ;;
     garbage) echo "Not logged in"; exit 0 ;;
@@ -530,7 +584,7 @@ pub fn make_bin_with(root: &Temp, claude: Claude, omp: OmpBin) -> Bin {
     let dir = root.path.join(format!("bin-{}", COUNT.fetch_add(1, Ordering::Relaxed)));
     fs::create_dir(&dir).expect("bin dir");
     symlink(real_git(), dir.join("git")).expect("link git");
-    for tool in ["cat", "env", "sleep", "head", "tr", "ls", "mkdir", "readlink", "mv"] {
+    for tool in ["cat", "env", "sleep", "head", "tr", "ls", "mkdir", "readlink", "mv", "rm"] {
         symlink(real_tool(tool), dir.join(tool)).unwrap_or_else(|e| panic!("link {tool}: {e}"));
     }
     let script = |name: &str, text: &str| {
@@ -616,6 +670,20 @@ impl Bin {
         fs::write(s.join("help"), omp_help(&scenario.missing_flags)).expect("help");
         fs::write(s.join("version"), format!("{}\n", scenario.version)).expect("version");
         fs::write(s.join("accounts"), format!("{}\n", scenario.accounts)).expect("accounts");
+        if scenario.slow_tokens {
+            fs::write(s.join("slow"), "yes\n").expect("slow");
+        }
+        for (provider, accounts) in &scenario.accounts_for {
+            fs::write(s.join(format!("accounts.{provider}")), format!("{accounts}\n")).expect("accounts for a provider");
+        }
+        fs::write(s.join("broker"), format!("{}\n", scenario.broker)).expect("broker");
+        let (list_mode, list) = match &scenario.models {
+            ModelList::Standard => ("ok", FAKE_MODELS),
+            ModelList::Text(text) => ("ok", text.as_str()),
+            ModelList::Fails => ("fail", ""),
+        };
+        fs::write(s.join("models.mode"), format!("{list_mode}\n")).expect("models mode");
+        fs::write(s.join("models.out"), list).expect("models output");
         let (mode, roles) = scenario.default_model.config_get();
         fs::write(s.join("config.mode"), format!("{mode}\n")).expect("config mode");
         fs::write(s.join("config.out"), roles).expect("config output");
@@ -693,6 +761,11 @@ impl Bin {
     /// The fake omp's own agent directory: where the login is looked for.
     pub fn login_dir(&self) -> PathBuf {
         self.dir.join(".omp").join("agent")
+    }
+
+    /// The most `omp token` calls that were running at the same moment.
+    pub fn most_tokens_at_once(&self) -> usize {
+        fs::read_to_string(self.dir.join("inflight-log")).unwrap_or_default().lines().filter_map(|l| l.trim().parse().ok()).max().unwrap_or(0)
     }
 
     /// A directory of this bin's own to make the scratch directories of the runs against it in (`GenOpts.tmp`, `CallOptions.tmp`): the shared

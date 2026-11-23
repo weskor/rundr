@@ -2,10 +2,11 @@
 //! Every change is written at once and the main window reloads it live (it also watches
 //! the file, so editing by hand works the same way).
 
-use crate::settings::{self, ChangeStyle, DEFAULT_FONT, ExplainCli, MAX_FONT, MAX_ZOOM, MIN_FONT, MIN_ZOOM, Settings, TextSmoothing, Theme};
+use crate::settings::{self, ChangeStyle, DEFAULT_FONT, MAX_FONT, MAX_ZOOM, MIN_FONT, MIN_ZOOM, Settings, TextSmoothing, Theme};
+use crate::settings_models::Offer;
 use crate::state::Rundr;
 use rune::{AppHandle, Cx, El, KeyEvent, ScrollSpec, TextEdit, Tx, WindowHandle, col, el, row, text};
-use rune_kit::{ControlSize, IconButton, IconButtonVariant, Kit, SegmentedControl, Switch, TextInput};
+use rune_kit::{ComboboxState, ControlSize, IconButton, IconButtonVariant, Kit, SegmentedControl, Switch, TextInput};
 use rune_theme_opencode::icons as ic;
 use std::sync::OnceLock;
 
@@ -19,8 +20,16 @@ pub struct Link {
 }
 
 impl Link {
-    pub fn open(&self) {
-        self.handle.update(|s: &mut SettingsUi, _| s.load());
+    /// Shows the window, with what omp and claude offer read again, scrolled to `section` (a key of the window: `settings_models::SECTION`).
+    pub fn open_at(&self, section: Option<&str>) {
+        let section = section.map(str::to_owned);
+        self.handle.update(move |s: &mut SettingsUi, tx: &mut Tx| {
+            s.load();
+            s.begin_offer();
+            if let Some(section) = section {
+                tx.scroll_center(section);
+            }
+        });
         self.window.open();
     }
 }
@@ -30,12 +39,29 @@ pub struct SettingsUi {
     /// What's wrong with the file on disk, if a hand edit broke it.
     pub error: Option<String>,
     pub font: TextEdit,
-    /// The model for the walkthrough CLI (`explain_model`).
-    pub model: TextEdit,
+    /// Claude Code's model alias (`explain_model` while Claude Code is what makes walkthroughs).
+    pub alias: TextEdit,
+    /// What omp and claude offer, read off the UI thread each time the window opens (`settings_models`).
+    pub offer: Offer,
+    pub(crate) offer_id: u64,
+    /// This window's own handle, for the worker that reads the offer to answer on.
+    pub me: Option<AppHandle<SettingsUi>>,
+    pub provider_box: ComboboxState,
+    pub model_box: ComboboxState,
 }
 
 pub fn init() -> SettingsUi {
-    let mut s = SettingsUi { settings: Settings::default(), error: None, font: TextEdit::new(""), model: TextEdit::new("") };
+    let mut s = SettingsUi {
+        settings: Settings::default(),
+        error: None,
+        font: TextEdit::new(""),
+        alias: TextEdit::new(""),
+        offer: Offer::NotAsked,
+        offer_id: 0,
+        me: None,
+        provider_box: ComboboxState::default(),
+        model_box: ComboboxState::default(),
+    };
     s.load();
     s
 }
@@ -48,8 +74,8 @@ impl SettingsUi {
                 if s.font != self.settings.font || self.font.text.is_empty() {
                     self.font = TextEdit::new(s.font.clone());
                 }
-                if s.explain_model != self.settings.explain_model || self.model.text.is_empty() {
-                    self.model = TextEdit::new(s.explain_model.clone());
+                if s.explain_model != self.settings.explain_model || self.alias.text.is_empty() {
+                    self.alias = TextEdit::new(s.claude_alias().to_owned());
                 }
                 self.settings = s;
             }
@@ -58,7 +84,7 @@ impl SettingsUi {
     }
 
     /// Writes the change, unless the file on disk is broken (then it is left for its owner).
-    fn apply(&mut self) {
+    pub(crate) fn apply(&mut self) {
         self.settings = self.settings.clone().clamped();
         if self.error.is_some() {
             return;
@@ -197,62 +223,6 @@ pub fn view(s: &SettingsUi, cx: &mut Cx<SettingsUi>) -> El {
                 })
                 .build(k),
         );
-    let clis = ExplainCli::ALL.map(ExplainCli::label);
-    let explain_cli = row()
-        .key("explain-cli")
-        .w_full()
-        .py(6.0)
-        .gap(16.0)
-        .center_y()
-        .justify_between()
-        .child(
-            col()
-                .key("explain-cli-words")
-                .gap(2.0)
-                .min_w(0.0)
-                .shrink()
-                .child(text("Model CLI").font(k.ty.ui).color(c.text_base))
-                .child(text("Who writes walkthroughs. Auto prefers omp, and uses Claude when omp cannot be used. Both run with no tools and a subscription login").font(k.ty.small).color(c.text_muted).wrap()),
-        )
-        .child(
-            SegmentedControl::new(&clis, ExplainCli::ALL.iter().position(|m| *m == st.explain_cli))
-                .label("Model CLI")
-                .on_pick(|s: &mut SettingsUi, i: usize, _tx: &mut Tx| {
-                    s.settings.explain_cli = ExplainCli::ALL[i.min(2)];
-                    s.apply();
-                })
-                .build(k),
-        );
-    let explain_model = row()
-        .key("explain-model")
-        .w_full()
-        .py(6.0)
-        .gap(16.0)
-        .center_y()
-        .justify_between()
-        .child(
-            col()
-                .key("explain-model-words")
-                .gap(2.0)
-                .min_w(0.0)
-                .shrink()
-                .child(text("Model").font(k.ty.ui).color(c.text_base))
-                .child(text("provider/name, for example anthropic/claude-sonnet-5-5. Empty is your own default in omp. A name with no / is a Claude name").font(k.ty.small).color(c.text_muted).wrap()),
-        )
-        .child(
-            TextInput::new(&s.model)
-                .placeholder("Your omp default")
-                .label("Model for walkthroughs")
-                .width(Some(240.0))
-                .on_edit(|s: &mut SettingsUi| &mut s.model)
-                .on_key(|_: &mut SettingsUi, _: &KeyEvent, _: &mut Tx| false)
-                .on_change(|s: &mut SettingsUi, _tx: &mut Tx| {
-                    s.settings.explain_model = s.model.text.trim().to_owned();
-                    s.apply();
-                })
-                .build(k)
-                .key("explain-model-input"),
-        );
     let smoothings = ["Auto", "On", "Off"];
     let smoothing = row()
         .key("smoothing")
@@ -291,6 +261,7 @@ pub fn view(s: &SettingsUi, cx: &mut Cx<SettingsUi>) -> El {
                 .build(k)
                 .key("font-input"),
         );
+    let mut layer: Vec<El> = Vec::new();
     let mut body = col()
         .key("settings-body")
         .w_full()
@@ -356,9 +327,10 @@ pub fn view(s: &SettingsUi, cx: &mut Cx<SettingsUi>) -> El {
         .child(smoothing)
         .child(section(k, "Change view"))
         .child(change_style)
-        .child(section(k, "Walkthroughs"))
-        .child(explain_cli)
-        .child(explain_model)
+        .child(section(k, "Merge requests"))
+        .child(toggle(k, "watch-requests", "Watch merge requests", "Show a space's open pull or merge request under it", st.watch_requests, |s| s.watch_requests = !s.watch_requests))
+        .child(section(k, "Walkthrough model").key(crate::settings_models::SECTION))
+        .children(s.model_rows(k, dark, &mut layer))
         .child(section(k, "Alerts"))
         .child(toggle(k, "sounds", "Sounds", "A sound when an agent needs you or finishes unseen", st.sounds, |s| s.sounds = !s.sounds))
         .child(toggle(k, "notifications", "Notifications", "A system notification for the same", st.notifications, |s| s.notifications = !s.notifications,));
@@ -369,7 +341,8 @@ pub fn view(s: &SettingsUi, cx: &mut Cx<SettingsUi>) -> El {
         body = body.child(text(format!("settings.json has a problem and isn't changed from here: {e}")).key("settings-error").font(k.ty.small).color(crate::theme::status(dark).blocked).wrap());
     }
     crate::views::tooltips(cx, k);
-    col().key("settings").w_full().h_full().fill(c.bg_base).hover_motion_within(rune::Anim::INSTANT, rune::Anim::INSTANT).child(el().w_full().h(12.0).window_drag()).child(col().key("settings-scroll").w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).child(body))
+    let base = col().key("settings").w_full().h_full().fill(c.bg_base).hover_motion_within(rune::Anim::INSTANT, rune::Anim::INSTANT).child(el().w_full().h(12.0).window_drag()).child(col().key("settings-scroll").w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).child(body));
+    rune_kit::root(base, layer)
 }
 
 #[cfg(test)]
@@ -450,49 +423,312 @@ mod tests {
         }
     }
 
-    #[test]
-    fn the_model_cli_is_a_segmented_control_of_three_and_a_model_field_that_fit_their_rows_and_show_the_current_settings() {
-        let (rt, _home) = window_sized("explain-fits", (560.0, 1100.0));
-        for row in ["explain-cli", "explain-model"] {
-            let r = rect_in(&rt, row, row);
-            let words = rect_in(&rt, row, &format!("{row}-words"));
-            let control = if row == "explain-cli" {
-                rt.elements().iter().find(|e| e.role == "radiogroup" && e.path.contains("/explain-cli/")).expect("the segmented control").rect
-            } else {
-                rect_in(&rt, row, "explain-model-input")
-            };
-            assert!(control[0] + control[2] <= r[0] + r[2] + 0.5, "{row}: the control ends inside its row: {control:?} in {r:?}");
-            assert!(words[0] + words[2] <= control[0], "{row}: and the words before it never run under it: {words:?} {control:?}");
+    use crate::settings_models::Offer;
+    use rundr_explain::generator::catalogue::{Catalogue, ClaudeState, DefaultModel, Model, OmpCatalogue, ProviderEntry};
+    use rundr_explain::generator::llm::{ModelCliError, Reason};
+    use rundr_explain::model::Cli;
+
+    fn entry(id: &str, logged_in: bool, models: &[(&str, &str)]) -> ProviderEntry {
+        ProviderEntry {
+            id: id.to_owned(),
+            logged_in,
+            problem: None,
+            models: models.iter().map(|(name, shown)| Model { id: format!("{id}/{name}"), name: (*shown).to_owned(), default: false }).collect(),
         }
-        let labels: Vec<String> = rt.elements().iter().filter(|e| e.role == "text" && e.path.contains("/explain-cli/") && e.path.contains("/segment")).filter_map(|e| e.text.clone()).collect();
-        assert_eq!(labels, ["Auto", "omp", "Claude"]);
-        // The indicator is under the first segment, the default.
-        let (indicator, first) = (rect_in(&rt, "explain-cli", "indicator"), rect_in(&rt, "explain-cli", "segment0"));
-        assert!(indicator.iter().zip(first).all(|(a, b)| (a - b).abs() < 0.5 || a.is_nan()), "{indicator:?} {first:?}");
+    }
+
+    /// What omp offers in these tests: anthropic (logged in, two models, and the user's own default is the second), xai-oauth (not logged in) and
+    /// openai (logged in, two models), in that order; and claude as given.
+    fn offered(claude: Result<(), ModelCliError>) -> Offer {
+        let providers = vec![
+            entry("anthropic", true, &[("claude-opus-5-5", "Claude Opus 5.5"), ("claude-sonnet-5-5", "Claude Sonnet 5.5")]),
+            entry("xai-oauth", false, &[("grok-4.7", "Grok 4.7")]),
+            entry("openai", true, &[("gpt-5.5", "GPT 5.5"), ("gpt-5.5-mini", "GPT 5.5 mini")]),
+        ];
+        let omp = OmpCatalogue {
+            version: Some("omp/19.1.0".into()),
+            agent_dir: "/home/x/.omp/agent".into(),
+            profile: None,
+            default: Some(DefaultModel { model: "anthropic/claude-sonnet-5-5".into(), thinking: None }),
+            default_problem: None,
+            providers,
+        };
+        Offer::Ready(Box::new(Catalogue { omp: Ok(omp), claude: ClaudeState { on_path: claude.is_ok(), ready: claude } }))
+    }
+
+    fn omp_missing() -> Offer {
+        let error = ModelCliError::of(Cli::Omp, Reason::NotFound, "`omp` is not on PATH (its 3 folders were searched)");
+        Offer::Ready(Box::new(Catalogue { omp: Err(error), claude: ClaudeState { on_path: true, ready: Ok(()) } }))
+    }
+
+    /// A window whose settings are `settings` and whose offer is `offer`, drawn at `size`.
+    fn window_with(name: &str, size: (f32, f32), settings: Settings, offer: Offer) -> (Runtime<SettingsUi>, crate::tmp::Tmp) {
+        let (mut rt, home) = window_sized(name, size);
+        std::fs::write(home.join("settings.json"), settings.text()).unwrap();
+        rt.update(|s, _| {
+            s.alias = TextEdit::new(settings.claude_alias().to_owned());
+            s.settings = settings;
+            s.offer = offer;
+        });
+        frames(&mut rt, 4);
+        (rt, home)
+    }
+
+    fn omp_pick(model: &str) -> Settings {
+        Settings { explain_cli: settings::ExplainCli::Omp, explain_model: model.to_owned(), ..Default::default() }
+    }
+
+    fn rect_by_key(rt: &Runtime<SettingsUi>, key: &str) -> [f32; 4] {
+        rt.elements().iter().find(|e| e.key.as_deref() == Some(key)).unwrap_or_else(|| panic!("no element {key:?}")).rect
+    }
+
+    fn frames(rt: &mut Runtime<SettingsUi>, n: usize) {
+        for _ in 0..n {
+            rt.frame(1.0 / 60.0);
+        }
     }
 
     #[test]
-    fn pressing_a_cli_segment_and_typing_a_model_write_both_to_settings_json_where_the_generator_reads_them() {
-        let (mut rt, home) = window_sized("explain-press", (560.0, 1100.0));
-        assert_eq!((rt.state.settings.explain_cli, rt.state.settings.explain_model.as_str()), (ExplainCli::Auto, ""));
-        for (key, want, written) in [("segment2", ExplainCli::Claude, "claude"), ("segment1", ExplainCli::Omp, "omp"), ("segment0", ExplainCli::Auto, "auto")] {
-            let r = rect_in(&rt, "explain-cli", key);
-            press(&mut rt, r);
-            assert_eq!(rt.state.settings.explain_cli, want);
-            let text = std::fs::read_to_string(home.join("settings.json")).unwrap();
-            assert!(text.contains(&format!(r#""explain_cli": "{written}""#)), "{text}");
-            assert_eq!(settings::Settings::parse(&text).unwrap().explain_cli, want, "what the main window reads back");
+    fn every_row_of_the_walkthrough_model_section_fits_at_the_narrowest_window_for_every_pick_and_state() {
+        let claude = Settings { explain_cli: settings::ExplainCli::Claude, explain_model: "sonnet".into(), ..Default::default() };
+        let by_hand = Settings { explain_cli: settings::ExplainCli::Omp, ..Default::default() };
+        for size in [(520.0, 1700.0), (560.0, 1700.0), (900.0, 1700.0)] {
+            for (what, settings, control) in [
+                ("auto", Settings::default(), None),
+                ("omp", omp_pick("anthropic/claude-sonnet-5-5"), Some("explain-model-chooser")),
+                ("a stored model that is gone", omp_pick("anthropic/a-model-with-a-rather-long-name-that-omp-no-longer-lists"), Some("explain-model-chooser")),
+                ("claude", claude.clone(), Some("explain-model-input")),
+                ("omp by hand", by_hand.clone(), Some("explain-model-input")),
+            ] {
+                let (rt, _home) = window_with("fits-rows", size, settings, offered(Ok(())));
+                let mut rows = vec![("explain-provider", "explain-provider-words", "explain-provider-chooser")];
+                rows.extend(control.map(|c| ("explain-model", "explain-model-words", c)));
+                for (row, words, control) in rows {
+                    let (r, w, c) = (rect_in(&rt, row, row), rect_in(&rt, row, words), rect_in(&rt, row, control));
+                    assert!(c[0] + c[2] <= r[0] + r[2] + 0.5, "{what} at {size:?}, {row}: the control ends inside its row: {c:?} in {r:?}");
+                    assert!(w[0] + w[2] <= c[0], "{what} at {size:?}, {row}: the words end before the control: {w:?} {c:?}");
+                    assert!(r[0] + r[2] <= size.0, "{what} at {size:?}, {row}: the row is inside the window: {r:?}");
+                }
+            }
+            // The rows under them: reading, and omp that cannot be used (the reason is the whole of its text).
+            for (what, offer, row) in [("reading", Offer::Loading, "explain-status"), ("omp missing", omp_missing(), "explain-error")] {
+                let (rt, _home) = window_with("fits-state", size, Settings::default(), offer);
+                let r = rect_by_key(&rt, row);
+                assert!(r[0] + r[2] <= size.0 && r[2] > 100.0, "{what} at {size:?}: {r:?}");
+                for e in rt.elements().iter().filter(|e| e.path.contains(&format!("/{row}/")) && e.text.is_some()) {
+                    assert!(e.rect[0] + e.rect[2] <= r[0] + r[2] + 0.5, "{what} at {size:?}: {:?} ends inside the row {r:?}", e.text);
+                }
+            }
         }
-        // Focus the field, type (as a paste does), and the trimmed text is saved.
+    }
+
+    /// The rows of an open chooser whose list rows are keyed `<prefix><id>`: the ids, top to bottom, and the row's rect.
+    fn options_of(rt: &Runtime<SettingsUi>, prefix: &str) -> Vec<(String, [f32; 4])> {
+        let mut found: Vec<(String, [f32; 4])> =
+            rt.elements().iter().filter_map(|e| e.key.as_deref().and_then(|k| k.strip_prefix(prefix)).map(|id| (id.to_owned(), e.rect))).collect();
+        found.sort_by(|a, b| a.1[1].total_cmp(&b.1[1]));
+        found.dedup_by(|a, b| a.0 == b.0);
+        found
+    }
+
+    fn texts_in(rt: &Runtime<SettingsUi>, key: &str) -> Vec<String> {
+        rt.elements().iter().filter(|e| e.path.contains(&format!("/{key}/")) && e.text.is_some()).filter_map(|e| e.text.clone()).collect()
+    }
+
+    fn written(home: &crate::tmp::Tmp) -> Settings {
+        Settings::parse(&std::fs::read_to_string(home.join("settings.json")).unwrap()).unwrap()
+    }
+
+    /// Presses the element with `key`.
+    fn tap(rt: &mut Runtime<SettingsUi>, key: &str) {
+        let at = rect_by_key(rt, key);
+        press(rt, at);
+    }
+
+    /// Presses the `n`th row, top to bottom, of the open chooser whose rows are keyed `prefix` and an id.
+    fn tap_option(rt: &mut Runtime<SettingsUi>, prefix: &str, n: usize) {
+        let at = options_of(rt, prefix)[n].1;
+        press(rt, at);
+    }
+
+    #[test]
+    fn the_provider_chooser_lists_auto_every_omp_provider_and_claude_code_and_never_lets_a_provider_without_a_login_be_chosen() {
+        let (mut rt, home) = window_with("providers", (560.0, 1500.0), Settings::default(), offered(Ok(())));
+        let before = std::fs::read_to_string(home.join("settings.json")).unwrap();
+        tap(&mut rt, "explain-provider-box-value-trigger");
+        let listed = options_of(&rt, "explain-provider-box-option-");
+        assert_eq!(listed.iter().map(|(id, _)| id.as_str()).collect::<Vec<_>>(), ["auto", "p:anthropic", "p:xai-oauth", "p:openai", "claude-code"]);
+        let said = texts_in(&rt, "explain-provider-box-option-p:xai-oauth");
+        assert!(said.iter().any(|t| t == "xai-oauth") && said.iter().any(|t| t == "not logged in"), "{said:?}");
+        assert!(!texts_in(&rt, "explain-provider-box-option-p:anthropic").iter().any(|t| t == "not logged in"));
+        // It cannot be chosen: pressing it changes nothing and writes nothing.
+        let xai = listed[2].1;
+        press(&mut rt, xai);
+        assert_eq!(rt.state.settings, Settings::default());
+        assert_eq!(std::fs::read_to_string(home.join("settings.json")).unwrap(), before, "nothing was written");
+        // A provider that has a login: omp, and the model is the user's own default when it is on that provider, else the provider's first.
+        if options_of(&rt, "explain-provider-box-option-").is_empty() {
+            tap(&mut rt, "explain-provider-box-value-trigger");
+        }
+        let anthropic = options_of(&rt, "explain-provider-box-option-")[1].1;
+        press(&mut rt, anthropic);
+        assert_eq!((rt.state.settings.explain_cli, rt.state.settings.explain_model.as_str()), (settings::ExplainCli::Omp, "anthropic/claude-sonnet-5-5"));
+        let file = std::fs::read_to_string(home.join("settings.json")).unwrap();
+        assert!(file.contains(r#""explain_cli": "omp""#) && file.contains(r#""explain_model": "anthropic/claude-sonnet-5-5""#), "{file}");
+        assert_eq!(written(&home), rt.state.settings, "what the main window reads back");
+        assert!(texts_in(&rt, "explain-provider").iter().any(|t| t == "anthropic"), "the chooser shows the provider");
+        tap(&mut rt, "explain-provider-box-value-trigger");
+        let openai = options_of(&rt, "explain-provider-box-option-")[3].1;
+        press(&mut rt, openai);
+        assert_eq!(rt.state.settings.explain_model, "openai/gpt-5.5", "the first model omp lists for it");
+        // Claude Code: the cli changes, the alias is empty, and the field for it is there.
+        tap(&mut rt, "explain-provider-box-value-trigger");
+        let claude = options_of(&rt, "explain-provider-box-option-")[4].1;
+        press(&mut rt, claude);
+        assert_eq!((rt.state.settings.explain_cli, rt.state.settings.explain_model.as_str()), (settings::ExplainCli::Claude, ""));
         let field = rect_in(&rt, "explain-model", "explain-model-input");
         press(&mut rt, field);
-        rt.paste(" anthropic/claude-sonnet-5-5 ");
-        for _ in 0..3 {
-            rt.frame(1.0 / 60.0);
-        }
+        rt.paste(" sonnet ");
+        frames(&mut rt, 3);
+        assert_eq!((rt.state.settings.explain_cli, rt.state.settings.explain_model.as_str()), (settings::ExplainCli::Claude, "sonnet"));
+        assert_eq!(written(&home), rt.state.settings);
+        // Auto again: the two keys are `auto` and nothing.
+        tap(&mut rt, "explain-provider-box-value-trigger");
+        let auto = options_of(&rt, "explain-provider-box-option-")[0].1;
+        press(&mut rt, auto);
+        let file = std::fs::read_to_string(home.join("settings.json")).unwrap();
+        assert!(file.contains(r#""explain_cli": "auto""#) && file.contains(r#""explain_model": """#), "{file}");
+    }
+
+    #[test]
+    fn the_model_chooser_searches_the_providers_models_resolves_provider_default_and_writes_the_model() {
+        let (mut rt, home) = window_with("models", (560.0, 1500.0), omp_pick("anthropic/claude-opus-5-5"), offered(Ok(())));
+        tap(&mut rt, "explain-model-box-value-trigger");
+        let listed = options_of(&rt, "explain-model-box-option-");
+        assert_eq!(listed.iter().map(|(id, _)| id.as_str()).collect::<Vec<_>>(), ["provider-default", "anthropic/claude-opus-5-5", "anthropic/claude-sonnet-5-5"], "provider default first, then omp's own list");
+        let default = texts_in(&rt, "explain-model-box-option-provider-default");
+        assert!(default.iter().any(|t| t == "Provider default") && default.iter().any(|t| t == "Claude Sonnet 5.5"), "it says what it is now: {default:?}");
+        // Typing narrows the list (the search field has the keys when it opens).
+        rt.paste("sonn");
+        frames(&mut rt, 3);
+        assert_eq!(
+            options_of(&rt, "explain-model-box-option-").iter().map(|(id, _)| id.as_str()).collect::<Vec<_>>(),
+            ["provider-default", "anthropic/claude-sonnet-5-5"],
+            "the search matches the name and the id, and Provider default carries the name of the model it is now"
+        );
+        tap_option(&mut rt, "explain-model-box-option-", 1);
         assert_eq!(rt.state.settings.explain_model, "anthropic/claude-sonnet-5-5");
-        let text = std::fs::read_to_string(home.join("settings.json")).unwrap();
-        assert_eq!(settings::Settings::parse(&text).unwrap().explain_model, "anthropic/claude-sonnet-5-5", "{text}");
-        assert_eq!(settings::Settings::parse(&text).unwrap().explain_cli, ExplainCli::Auto, "the other setting is kept");
+        assert_eq!(written(&home).explain_model, "anthropic/claude-sonnet-5-5");
+        // Provider default writes the model it is now (the user's default is on this provider), not a word the file would have to resolve later.
+        let (mut rt, home) = window_with("models-default", (560.0, 1500.0), omp_pick("anthropic/claude-opus-5-5"), offered(Ok(())));
+        tap(&mut rt, "explain-model-box-value-trigger");
+        tap_option(&mut rt, "explain-model-box-option-", 0);
+        assert_eq!(rt.state.settings.explain_model, "anthropic/claude-sonnet-5-5");
+        assert_eq!(written(&home), rt.state.settings);
+        // On a provider the default is not on, it is the first model omp lists.
+        let (mut rt, _home) = window_with("models-first", (560.0, 1500.0), omp_pick("openai/gpt-5.5-mini"), offered(Ok(())));
+        tap(&mut rt, "explain-model-box-value-trigger");
+        let default = texts_in(&rt, "explain-model-box-option-provider-default");
+        assert!(default.iter().any(|t| t == "GPT 5.5"), "{default:?}");
+        tap_option(&mut rt, "explain-model-box-option-", 0);
+        assert_eq!(rt.state.settings.explain_model, "openai/gpt-5.5");
+    }
+
+    #[test]
+    fn a_saved_model_that_omp_no_longer_offers_is_shown_as_unavailable_with_why_and_is_never_replaced() {
+        let cases = [
+            ("a model that is gone", "anthropic/claude-gone", "anthropic/claude-gone (unavailable)", "omp does not list it for anthropic"),
+            ("a provider without a login", "xai-oauth/grok-4.7", "Grok 4.7", "no OAuth login for xai-oauth (run `omp login xai-oauth`)"),
+            ("a provider that went away", "ghost/x-1", "ghost/x-1 (unavailable)", "omp does not list the provider ghost"),
+        ];
+        for (what, saved, shown, why) in cases {
+            let (mut rt, home) = window_with("unavailable", (560.0, 1500.0), omp_pick(saved), offered(Ok(())));
+            let before = std::fs::read_to_string(home.join("settings.json")).unwrap();
+            let warning = texts_in(&rt, "explain-unavailable").join(" ");
+            assert!(warning.contains(&format!("The saved model {saved} is unavailable")) && warning.contains(why) && warning.contains("kept as it is until you choose another"), "{what}: {warning}");
+            assert!(texts_in(&rt, "explain-model").iter().any(|t| t == shown), "{what}: the chooser shows {shown:?}: {:?}", texts_in(&rt, "explain-model"));
+            // Reading it again (the window opened again) changes nothing it holds.
+            rt.update(|s, _| s.offer = offered(Ok(())));
+            frames(&mut rt, 4);
+            assert_eq!(rt.state.settings.explain_model, saved, "{what}: never silently replaced");
+            assert_eq!(std::fs::read_to_string(home.join("settings.json")).unwrap(), before, "{what}: nothing was written");
+        }
+        // Where omp cannot be used at all the saved model cannot be checked, and stays.
+        let (rt, _home) = window_with("unavailable-omp", (560.0, 1500.0), omp_pick("anthropic/claude-sonnet-5-5"), omp_missing());
+        let warning = texts_in(&rt, "explain-unavailable").join(" ");
+        assert!(warning.contains("cannot be checked") && warning.contains("kept as it is"), "{warning}");
+        assert_eq!(rt.state.settings.explain_model, "anthropic/claude-sonnet-5-5");
+    }
+
+    #[test]
+    fn a_spinner_row_says_the_list_is_being_read_and_an_error_row_has_the_reason_in_full_and_a_retry_that_reads_again() {
+        let (rt, _home) = window_with("reading", (560.0, 1500.0), Settings::default(), Offer::Loading);
+        assert!(texts_in(&rt, "explain-status").iter().any(|t| t.contains("Reading omp\u{2019}s providers and logins")));
+        assert!(rt.elements().iter().any(|e| e.path.contains("/explain-status/") && e.role == "progressbar"), "a spinner");
+        let (mut rt, _home) = window_with("missing", (560.0, 1500.0), Settings::default(), omp_missing());
+        let error = ModelCliError::of(Cli::Omp, Reason::NotFound, "`omp` is not on PATH (its 3 folders were searched)");
+        let shown = texts_in(&rt, "explain-error");
+        assert!(shown.iter().any(|t| t == &error.explain()), "the reason, whole: {shown:?}");
+        assert!(rt.elements().iter().any(|e| e.key.as_deref() == Some("explain-error-text") && e.role == "text"));
+        // Auto and Claude Code stay choosable while omp is out.
+        tap(&mut rt, "explain-provider-box-value-trigger");
+        assert_eq!(options_of(&rt, "explain-provider-box-option-").iter().map(|(id, _)| id.as_str()).collect::<Vec<_>>(), ["auto", "claude-code"]);
+        tap_option(&mut rt, "explain-provider-box-option-", 1);
+        assert_eq!(rt.state.settings.explain_cli, settings::ExplainCli::Claude);
+        // Retry reads again: the rows go back to the spinner until the answer lands.
+        let before = rt.state.offer_id;
+        tap(&mut rt, "explain-retry");
+        assert!(matches!(rt.state.offer, Offer::Loading) && rt.state.offer_id == before + 1);
+        assert!(rt.elements().iter().any(|e| e.key.as_deref() == Some("explain-status")));
+        // An answer for an older read is dropped; the one waited for is taken.
+        rt.update(|s, _| s.offer_found(before, offered(Ok(()))));
+        assert!(matches!(rt.state.offer, Offer::Loading));
+        rt.update(|s, _| s.offer_found(before + 1, offered(Ok(()))));
+        assert!(matches!(rt.state.offer, Offer::Ready(_)));
+    }
+
+    #[test]
+    fn claude_code_says_why_it_cannot_be_used_in_the_chooser_and_a_hand_edited_omp_file_with_no_model_is_kept() {
+        let signed_out = ModelCliError::of(Cli::Claude, Reason::NotSubscription, "claude is not logged in");
+        let (mut rt, _home) = window_with("claude-detail", (560.0, 1500.0), Settings::default(), offered(Err(signed_out)));
+        tap(&mut rt, "explain-provider-box-value-trigger");
+        assert!(texts_in(&rt, "explain-provider-box-option-claude-code").iter().any(|t| t == "not signed in with a subscription"));
+        let (mut rt, home) = window_with("by-hand", (560.0, 1500.0), Settings { explain_cli: settings::ExplainCli::Omp, ..Default::default() }, offered(Ok(())));
+        assert!(texts_in(&rt, "explain-provider").iter().any(|t| t == "omp, your default model"), "{:?}", texts_in(&rt, "explain-provider"));
+        assert!(texts_in(&rt, "explain-model").iter().any(|t| t == "Your omp default"));
+        frames(&mut rt, 3);
+        assert_eq!(written(&home).explain_model, "", "it is shown, not rewritten");
+    }
+
+    #[test]
+    fn asking_for_the_walkthrough_model_section_scrolls_the_window_to_it() {
+        let (mut rt, _home) = window_with("scroll", (560.0, 420.0), Settings::default(), offered(Ok(())));
+        let top = |rt: &Runtime<SettingsUi>| rect_by_key(rt, crate::settings_models::SECTION)[1];
+        assert!(top(&rt) > 420.0, "below the fold at first: {}", top(&rt));
+        // What `Link::open_at` asks of the window.
+        rt.update(|_, tx| tx.scroll_center(crate::settings_models::SECTION));
+        frames(&mut rt, 120);
+        assert!((40.0..380.0).contains(&top(&rt)), "the section is in view, with room under it: {}", top(&rt));
+    }
+
+    #[test]
+    fn the_watch_switch_is_on_by_default_fits_its_row_and_pressing_it_writes_settings_json_and_back_again() {
+        let (mut rt, home) = window_sized("watch", (560.0, 1100.0));
+        assert!(rt.state.settings.watch_requests);
+        let row = rect_in(&rt, "watch-requests", "watch-requests");
+        let switch = rt.elements().iter().find(|e| e.role == "switch" && e.path.contains("/watch-requests/")).expect("the switch").clone();
+        assert!(switch.rect[0] + switch.rect[2] <= row[0] + row[2] + 0.5, "the switch ends inside its row: {:?} in {row:?}", switch.rect);
+        let words: Vec<String> = rt.elements().iter().filter(|e| e.role == "text" && e.path.contains("/watch-requests/")).filter_map(|e| e.text.clone()).collect();
+        assert_eq!(words[0], "Watch merge requests");
+        let widest = rt.elements().iter().filter(|e| e.role == "text" && e.path.contains("/watch-requests/")).map(|e| e.rect[0] + e.rect[2]).fold(0.0, f32::max);
+        assert!(widest <= switch.rect[0], "the words end before the switch: {widest} {:?}", switch.rect);
+        for want in [false, true] {
+            let switch = rt.elements().iter().find(|e| e.role == "switch" && e.path.contains("/watch-requests/")).expect("the switch").rect;
+            press(&mut rt, switch);
+            assert_eq!(rt.state.settings.watch_requests, want);
+            let text = std::fs::read_to_string(home.join("settings.json")).unwrap();
+            assert_eq!(settings::Settings::parse(&text).unwrap().watch_requests, want, "what the main window reads back: {text}");
+            assert!(text.contains(&format!(r#""watch_requests": {want}"#)), "{text}");
+        }
     }
 }

@@ -68,12 +68,48 @@ impl Reason {
 }
 
 /// Any failure of the model CLI itself. The generator writes nothing for any of them.
+///
+/// Every failure says three things, and [`ModelCliError::explain`] puts them in one text: who was tried (the CLI, its provider and the model), the
+/// precise reason (`detail`: what was looked at and not found, no remedy in it), and the fix, one sentence ([`ModelCliError::fix_text`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ModelCliError {
     pub reason: Reason,
+    /// The precise reason: what failed and where it was looked for. It holds no remedy; the fix is [`ModelCliError::fix_text`].
     pub detail: String,
     /// Which CLI failed; [`Cli::None`] for a cancel and for the error that says neither CLI could be used.
     pub cli: Cli,
+    /// The provider that was tried: omp's (`anthropic`); `Anthropic` for claude. `None` where it was not known when this failed.
+    pub provider: Option<String>,
+    /// The model that was tried: omp's `provider/name`, claude's alias. `None` for the user's own default that was not read yet, and for claude's.
+    pub model: Option<String>,
+    /// A fix that is not the one the reason and CLI have by default.
+    pub fix: Option<String>,
+}
+
+/// What a fix ends with: the way out that is always there.
+const OTHER_MODEL: &str = "pick another model in Settings or with --cli and --model";
+
+/// `omp · anthropic/claude-sonnet-5-5`, `omp · your default model`, `claude · Anthropic · sonnet`, `claude · Anthropic · its default model`:
+/// who is tried, as the card says it before a run and an error says it after.
+pub fn label(cli: Cli, model: Option<&str>) -> String {
+    match (cli, model.filter(|m| !m.is_empty())) {
+        (Cli::Omp, Some(model)) => format!("omp \u{b7} {model}"),
+        (Cli::Omp, None) => "omp \u{b7} your default model".to_string(),
+        (Cli::Claude, Some(model)) => format!("claude \u{b7} Anthropic \u{b7} {model}"),
+        (Cli::Claude, None) => "claude \u{b7} Anthropic \u{b7} its default model".to_string(),
+        (Cli::None, _) => "the model CLI".to_string(),
+    }
+}
+
+/// `text` as a sentence: ended with a full stop unless it ends with another mark.
+fn ended(text: &str) -> String {
+    let text = text.trim();
+    if text.ends_with(['.', '!', '?']) { text.to_string() } else { format!("{text}.") }
+}
+
+fn capital(text: &str) -> String {
+    let mut chars = text.chars();
+    chars.next().map_or_else(String::new, |first| first.to_uppercase().chain(chars).collect())
 }
 
 impl ModelCliError {
@@ -82,19 +118,104 @@ impl ModelCliError {
         ModelCliError::of(Cli::Claude, reason, detail)
     }
 
-    pub(super) fn of(cli: Cli, reason: Reason, detail: impl Into<String>) -> Self {
-        ModelCliError { reason, detail: detail.into(), cli }
+    pub fn of(cli: Cli, reason: Reason, detail: impl Into<String>) -> Self {
+        ModelCliError { reason, detail: detail.into(), cli, provider: None, model: None, fix: None }
     }
 
     /// The error of a run stopped by its [`Cancel`].
     pub fn cancelled() -> Self {
         ModelCliError::of(Cli::None, Reason::Cancelled, "Generation was cancelled.")
     }
+
+    /// Says which provider and model were tried, unless the failure already said.
+    pub fn tried(mut self, provider: Option<&str>, model: Option<&str>) -> Self {
+        if self.provider.is_none() {
+            self.provider = provider.map(str::to_string);
+        }
+        if self.model.is_none() {
+            self.model = model.filter(|m| !m.is_empty()).map(str::to_string);
+        }
+        self
+    }
+
+    /// [`ModelCliError::tried`] for omp's `provider/name`.
+    pub fn tried_selector(self, selector: Option<&str>) -> Self {
+        let provider = selector.and_then(|s| s.split_once('/')).map(|(provider, _)| provider);
+        self.tried(provider, selector)
+    }
+
+    pub fn with_fix(mut self, fix: impl Into<String>) -> Self {
+        self.fix = Some(fix.into());
+        self
+    }
+
+    /// Who was tried: [`label`] of the CLI and the model.
+    pub fn subject(&self) -> String {
+        label(self.cli, self.model.as_deref())
+    }
+
+    /// Who was tried and why it failed, with no fix: one part of a text that joins several failures.
+    pub(super) fn said(&self) -> String {
+        format!("{}: {}", self.subject(), ended(&self.detail))
+    }
+
+    /// What to do, lower case and with no end: the part of the fix that is this failure's own, for [`ModelCliError::fix_text`] and for a text that
+    /// joins the fixes of several.
+    pub fn fix_fragment(&self) -> String {
+        if let Some(fix) = &self.fix {
+            return fix.clone();
+        }
+        let name = match self.cli {
+            Cli::Omp => "omp",
+            Cli::Claude => "claude",
+            Cli::None => "the model CLI",
+        };
+        match (self.cli, self.reason) {
+            (_, Reason::Cancelled) => String::new(),
+            (Cli::Omp, Reason::NotFound) => "install oh-my-pi so that `omp` is on PATH".to_string(),
+            (_, Reason::NotFound) => "install Claude Code so that `claude` is on PATH".to_string(),
+            (Cli::Omp, Reason::NotSubscription) => match self.provider.as_deref() {
+                Some(provider) => format!("run `omp login {provider}` and sign in with a subscription, not an API key"),
+                None => "run `omp login` and sign in with a subscription, not an API key".to_string(),
+            },
+            (_, Reason::NotSubscription) => "run `claude login` and sign in with your Claude subscription, not an API key".to_string(),
+            (Cli::Omp, Reason::NoToolsFlag | Reason::ToolsNotOff) => "update omp (`omp update`)".to_string(),
+            (_, Reason::NoToolsFlag | Reason::ToolsNotOff) => "update Claude Code (`claude update`)".to_string(),
+            (_, Reason::Timeout) => "try again, or run `rundr explain generate --timeout=900` in a terminal".to_string(),
+            (_, Reason::Exit) => format!("run `{name}` in a terminal to see what it says"),
+            (_, Reason::Envelope | Reason::Empty | Reason::TooLarge) => "try again".to_string(),
+            (_, Reason::Spawn) => format!("check that `{name}` starts in a terminal and that the temp folder can be written"),
+            (_, Reason::NoModel) => "choose a model in Settings or pass --model".to_string(),
+        }
+    }
+
+    /// The fix as one sentence: this failure's own remedy, then the way out that is always there. Empty for a cancel.
+    pub fn fix_text(&self) -> String {
+        let own = self.fix_fragment();
+        match self.reason {
+            Reason::Cancelled => String::new(),
+            _ if own.is_empty() => String::new(),
+            Reason::NoModel if self.fix.is_none() => format!("{}.", capital(&own)),
+            _ => format!("{}; or {OTHER_MODEL}.", capital(&own)),
+        }
+    }
+
+    /// Everything a person needs, in one text: who was tried and why it failed (a line for each CLI where several were tried), then, after a blank
+    /// line, what to do. This is what [`fmt::Display`] prints.
+    pub fn explain(&self) -> String {
+        let fix = self.fix_text();
+        let head = match (self.cli, self.reason) {
+            (_, Reason::Cancelled) => return self.detail.clone(),
+            (Cli::None, _) => self.detail.trim().to_string(),
+            _ => format!("{} could not be used: {}", self.subject(), ended(&self.detail)),
+        };
+        if fix.is_empty() { head } else { format!("{head}\n\n{fix}") }
+    }
 }
 
 impl fmt::Display for ModelCliError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.detail)
+        f.write_str(&self.explain())
     }
 }
 
@@ -179,7 +300,15 @@ const KILL_GRACE: Duration = Duration::from_secs(3);
 /// After SIGKILL, how long to wait for the pipes before giving up on a process that left the group.
 const PIPE_GRACE: Duration = Duration::from_millis(500);
 const POLL: Duration = Duration::from_millis(10);
-const LOGIN_FIX: &str = "Run `claude login` and sign in with your Claude subscription.";
+/// Where a CLI was looked for, for a not-found message: how many folders of PATH were searched (the folders themselves are the person's business).
+pub(super) fn path_note(env: &[(String, String)]) -> String {
+    let folders = env_value(env, "PATH").unwrap_or("").split(':').filter(|d| Path::new(d).is_absolute()).count();
+    match folders {
+        0 => "PATH holds no folder to look in".to_string(),
+        1 => "its one folder was searched".to_string(),
+        n => format!("its {n} folders were searched"),
+    }
+}
 
 // Whatever is still alive or on disk when a run is given up on (a quitting app's deadline, the signal watcher's hard
 // deadline) is found here, each entry under the [`Cancel::owner`] of its run.
@@ -233,7 +362,10 @@ pub(super) fn env_value<'a>(env: &'a [(String, String)], name: &str) -> Option<&
 
 fn require_claude(env: &[(String, String)]) -> Result<PathBuf, ModelCliError> {
     find_on_path("claude", env_value(env, "PATH")).ok_or_else(|| {
-        ModelCliError::new(Reason::NotFound, format!("The claude CLI was not found on PATH. Install Claude Code first. {LOGIN_FIX}"))
+        ModelCliError::new(
+            Reason::NotFound,
+            format!("`claude` is not on PATH ({}; an app started from the Dock or Finder has a shorter PATH than a terminal)", path_note(env)),
+        )
     })
 }
 
@@ -583,27 +715,21 @@ pub fn preflight(env: &[(String, String)], tmp: &Path, cancel: &Cancel) -> Resul
         return Err(ModelCliError::new(Reason::Exit, format!("`claude --help` {}. {}", describe_exit(&help), tail(&help.stderr, 400))));
     }
     if !lists_flag(&help.stdout, "--tools") {
-        return Err(ModelCliError::new(
-            Reason::NoToolsFlag,
-            "`claude --help` does not list the --tools option, so the model cannot be run with tools off. Update Claude Code (`claude update`) and try again.",
-        ));
+        return Err(ModelCliError::new(Reason::NoToolsFlag, "`claude --help` does not list the --tools option, so the model cannot be run with tools off"));
     }
 
     let auth = run(&claude, &base(&["auth", "status"]))?;
     let Some(status) = parse_object(&auth.stdout) else {
-        return Err(ModelCliError::new(
-            Reason::NotSubscription,
-            format!("`claude auth status` did not report a login (it {}). {LOGIN_FIX}", describe_exit(&auth)),
-        ));
+        return Err(ModelCliError::new(Reason::NotSubscription, format!("`claude auth status` did not report a login (it {})", describe_exit(&auth))));
     };
     if status.get("loggedIn") != Some(&Value::Bool(true)) {
-        return Err(ModelCliError::new(Reason::NotSubscription, format!("claude is not logged in. {LOGIN_FIX}")));
+        return Err(ModelCliError::new(Reason::NotSubscription, "claude is not logged in"));
     }
     if status.get("authMethod").and_then(Value::as_str) != Some("claude.ai") {
         let method = status.get("authMethod").and_then(Value::as_str).map(|m| tail(m, 40)).unwrap_or_else(|| "unknown".to_string());
         return Err(ModelCliError::new(
             Reason::NotSubscription,
-            format!("claude is logged in through \"{method}\", not a Claude subscription. {LOGIN_FIX} The generator never uses an API key."),
+            format!("claude is logged in through \"{method}\", not with a Claude subscription, and the generator never uses an API key"),
         ));
     }
     Ok(())

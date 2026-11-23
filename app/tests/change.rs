@@ -1980,7 +1980,7 @@ fn a_model_that_cannot_be_reached_is_a_toast_naming_the_cause_and_the_file_stays
     let (repo, dir) = (g.wt.to_str().unwrap().to_owned(), empty.to_str().unwrap().to_owned());
     let tree = ask().tree_run("change-git", &Run { home: Some(&g.home), env: &[("RUNDR_CHANGE_REPO", &repo), ("RUNDR_TEST_CLAUDE_DIR", &dir)], ..Run::default() });
     assert!(says(&tree, "Neither omp nor claude is on PATH"), "the toast names the cause");
-    assert!(says(&tree, "claude login"), "and what to do");
+    assert!(says(&tree, "Install oh-my-pi") && says(&tree, "install Claude Code"), "and what to do");
     assert_eq!(common::repo::sha256(&written), Some(before.clone()));
     assert_eq!(tree.text("step-count"), "Step 1 of 3", "the existing walkthrough is still shown");
     // The model fails: exit 1.
@@ -2644,4 +2644,52 @@ fn the_keys_help_lists_the_tree_s_keys() {
     assert!(help.says("Show or hide the file tree"), "space t");
     assert!(help.says("Move the keys into the file tree and back"), "space o");
     assert!(help.says("Escape gives the keys back"));
+}
+
+// ---- the model that makes walkthroughs: what the card says before a run, and why, whole, after a failure ----------------------------
+
+#[test]
+fn the_failure_card_keeps_the_whole_reason_with_try_again_and_choose_model_and_the_plan_card_says_what_will_be_used() {
+    let failed = Script::new().tree_run("change-auth-failed", &Run { size: Some("1280x800"), ..Run::default() });
+    let reason = failed.text("generate-failure-reason");
+    for needle in [
+        "Neither omp nor claude can be used.",
+        "omp \u{b7} anthropic/claude-opus-5-5: omp has no OAuth login for provider anthropic in the agent directory",
+        "claude \u{b7} Anthropic \u{b7} its default model: claude is logged in through \"api_key\"",
+        "Run `omp login anthropic`",
+        "or run `claude login`",
+    ] {
+        assert!(reason.contains(needle), "{needle:?} is missing from: {reason}");
+    }
+    assert!(failed.has("change-try-again") && failed.has("change-choose-model") && !failed.has("change-generate"), "two buttons, and not the first card's");
+    // The card before any run says what will be used, from the same choice the run makes.
+    let plan = Script::new().tree_run("change-plan", &Run { size: Some("1280x800"), ..Run::default() });
+    assert_eq!(plan.text("walk-plan-label"), "Auto: omp \u{b7} anthropic/claude-sonnet-5-5");
+    assert!(plan.has("change-generate") && !plan.has("generate-failure-reason") && !plan.has("change-try-again"));
+}
+
+#[test]
+fn a_run_with_no_cli_leaves_the_card_with_the_whole_reason_and_two_buttons_that_press_and_keep_it_so() {
+    // A real worktree; an empty folder is the generator's whole PATH and HOME: neither CLI is there, whatever this machine has.
+    let g = Git::new("gen-card", false);
+    let empty = g.root.join("no-cli");
+    std::fs::create_dir_all(&empty).unwrap();
+    let (repo, dir) = (g.wt.to_str().unwrap().to_owned(), empty.to_str().unwrap().to_owned());
+    let run = |script: &Script| script.tree_run("change-git", &Run { home: Some(&g.home), size: Some("1280x800"), env: &[("RUNDR_CHANGE_REPO", &repo), ("RUNDR_TEST_CLAUDE_DIR", &dir)], ..Run::default() });
+    let mut once = Script::new();
+    once.tap("change-generate").wait(3.0);
+    let failed = run(&once);
+    let reason = failed.text("generate-failure-reason");
+    for needle in ["Neither omp nor claude can be used.", "omp \u{b7} your default model: `omp` is not on PATH", "claude \u{b7} Anthropic \u{b7} its default model: `claude` is not on PATH", "Install oh-my-pi so that `omp` is on PATH"] {
+        assert!(reason.contains(needle), "{needle:?} is missing from: {reason}");
+    }
+    assert!(failed.has("change-try-again") && failed.has("change-choose-model") && !failed.has("change-generate"), "the two buttons of the failure card");
+    assert!(says(&failed, "Neither omp nor claude is on PATH"), "and the toast, which is only a line of it");
+    // Pressing "Try again" is the same command as the first press: it runs again, fails the same way, and leaves the same card (a press that did
+    // nothing would leave it too, so the run itself is shown by `try_again_starts_the_run_again…` in the crate's own tests, over a CLI that works by then).
+    let mut twice = Script::new();
+    twice.tap("change-generate").wait(3.0).tap("change-try-again").wait(3.0);
+    let again = run(&twice);
+    assert_eq!(again.text("generate-failure-reason"), reason);
+    assert!(again.has("change-try-again") && again.has("change-choose-model") && !again.has("change-generating-card"));
 }

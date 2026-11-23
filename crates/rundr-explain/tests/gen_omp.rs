@@ -53,7 +53,7 @@ fn with_calls(calls: Vec<Call>) -> Setup {
 
 impl Setup {
     fn preflight_with(&self, env: &[(String, String)], model: Option<&str>, cancel: &Cancel) -> Result<Ready, ModelCliError> {
-        omp::preflight(&PreflightOptions { model, env, home: &self.data, tmp: &self.tmp, cancel })
+        omp::preflight(&PreflightOptions { model, auto: false, env, home: &self.data, tmp: &self.tmp, cancel })
     }
 
     fn preflight(&self) -> Result<Ready, ModelCliError> {
@@ -301,7 +301,7 @@ fn the_login_directory_is_where_omp_would_look_for_it() {
         assert_eq!(error.reason, Reason::NotSubscription, "{what}");
     }
     let error = find(&[("HOME", home), ("PI_PROFILE", "nobody")]).expect_err("no login");
-    assert!(error.detail.contains("omp login") && error.detail.contains("nobody"), "{}", error.detail);
+    assert!(error.explain().contains("omp login") && error.detail.contains("nobody") && error.detail.contains("profile nobody"), "{}", error.explain());
 }
 
 #[test]
@@ -318,7 +318,7 @@ fn a_profile_s_login_is_what_gets_linked_and_nothing_runs_without_a_login() {
     fs::remove_file(bare.bin.login_dir().join("agent.db")).expect("remove the login");
     let error = bare.preflight().expect_err("no login");
     assert_eq!(error.reason, Reason::NotSubscription);
-    assert!(error.detail.contains("omp login"), "{}", error.detail);
+    assert!(error.explain().contains("omp login"), "{}", error.explain());
     assert!(bare.bin.omp_records().is_empty(), "omp was not started");
 }
 
@@ -330,7 +330,7 @@ fn the_help_must_list_no_tools_mode_and_config_as_flag_lines_and_nothing_else_ru
         let s = setup(OmpScenario { missing_flags: vec![missing], calls: omp_answers(&["ok"]), ..OmpScenario::default() });
         let error = s.preflight().expect_err(missing);
         assert_eq!(error.reason, Reason::NoToolsFlag, "{missing}");
-        assert!(error.detail.contains(missing) && error.detail.contains("omp update"), "{}", error.detail);
+        assert!(error.detail.contains(missing) && error.explain().contains("omp update"), "{}", error.explain());
         // The help still mentions the flag in an example, which is not a flag line.
         assert_eq!(s.bin.omp_kinds(), ["help"], "{missing}");
     }
@@ -445,8 +445,8 @@ fn a_provider_with_no_oauth_login_or_an_account_list_that_cannot_be_read_is_not_
         let s = setup(OmpScenario { accounts, calls: omp_answers(&["x"]), ..OmpScenario::default() });
         let error = s.preflight().expect_err(accounts);
         assert_eq!(error.reason, Reason::NotSubscription, "{accounts}");
-        assert!(error.detail.contains("omp login") && error.detail.contains("anthropic") && error.detail.contains("never uses an API key"), "{}", error.detail);
-        assert_eq!(s.bin.omp_kinds(), ["help", "version", "token"], "{accounts}: no probe and no prompt");
+        assert!(error.explain().contains("omp login anthropic") && error.explain().contains("not an API key") && error.detail.contains("anthropic"), "{}", error.explain());
+        assert_eq!(s.bin.omp_kinds(), ["help", "version", "token", "broker-check"], "{accounts}: no probe and no prompt; the broker was looked for to say why");
     }
 }
 
@@ -487,9 +487,9 @@ fn an_explicit_model_is_provider_slash_name_in_safe_characters() {
 fn no_omp_on_path_is_not_found_decided_before_anything_is_spawned() {
     let root = temp_dir();
     let bin = make_bin_with(&root, Claude::None, OmpBin::None);
-    let error = omp::preflight(&PreflightOptions { model: Some(MODEL), env: &bin.env(&[]), home: &root.path, tmp: &root.path, cancel: &Cancel::new() }).expect_err("not found");
+    let error = omp::preflight(&PreflightOptions { model: Some(MODEL), auto: false, env: &bin.env(&[]), home: &root.path, tmp: &root.path, cancel: &Cancel::new() }).expect_err("not found");
     assert_eq!((error.reason, error.cli), (Reason::NotFound, rundr_explain::model::Cli::Omp));
-    assert!(error.detail.contains("omp login"), "{}", error.detail);
+    assert!(error.explain().contains("Install oh-my-pi") && error.explain().contains("Dock or Finder"), "{}", error.explain());
     let real = find_on_path("omp", std::env::var("PATH").ok().as_deref());
     assert_ne!(find_on_path("omp", Some(&bin.dir.display().to_string())), real, "the test path never reaches the real omp");
 }
@@ -498,7 +498,7 @@ fn no_omp_on_path_is_not_found_decided_before_anything_is_spawned() {
 fn an_omp_that_cannot_be_started_is_a_spawn_failure() {
     let root = temp_dir();
     let bin = make_bin_with(&root, Claude::None, OmpBin::Broken);
-    let error = omp::preflight(&PreflightOptions { model: Some(MODEL), env: &bin.env(&[]), home: &root.path, tmp: &root.path, cancel: &Cancel::new() }).expect_err("spawn");
+    let error = omp::preflight(&PreflightOptions { model: Some(MODEL), auto: false, env: &bin.env(&[]), home: &root.path, tmp: &root.path, cancel: &Cancel::new() }).expect_err("spawn");
     assert_eq!(error.reason, Reason::Spawn);
 }
 
@@ -727,8 +727,9 @@ fn a_default_model_that_is_not_provider_slash_name_with_a_known_level_is_no_mode
 fn no_default_model_set_is_the_documented_message_and_an_unreadable_answer_is_an_error_of_its_own() {
     let none = with_default(DefaultModel::Unset);
     let error = none.preflight_with(&none.bin.env(&[]), None, &Cancel::new()).expect_err("no default");
-    assert_eq!((error.reason, error.detail.as_str()), (Reason::NoModel, "omp has no default model: set one in Settings or with --model."));
+    assert_eq!((error.reason, error.detail.as_str()), (Reason::NoModel, "omp has no default model"));
     assert_eq!(error.detail, omp::NO_DEFAULT_MODEL);
+    assert_eq!(error.explain(), "omp \u{b7} your default model could not be used: omp has no default model.\n\nChoose a model in Settings or pass --model.");
     assert_eq!(none.bin.omp_kinds(), ["help", "version", "config"]);
 
     let not_json = with_default(DefaultModel::NotJson);

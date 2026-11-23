@@ -32,10 +32,12 @@ pub mod note;
 pub mod notes;
 pub mod pan;
 pub mod panels;
+pub mod plan;
 pub mod playback;
 pub mod player;
 pub mod reveal;
 pub mod refresh;
+pub mod request;
 pub mod rows;
 pub mod select;
 pub mod shared;
@@ -47,7 +49,7 @@ pub mod walk;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
-mod entry_tests;
+pub(crate) mod entry_tests;
 
 use crate::state::{Host, Rundr};
 use blobs::Blobs;

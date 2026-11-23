@@ -88,10 +88,13 @@ pub const COMMANDS: &[Command] = &[
     cmd("change.grep", &[], "In the Change view: search the whole repository at the head of the change (prefix re: for a regular expression)."),
     cmd("change.summary", &[], "In the Change view: the closing summary: hunks reviewed, only scrolled past and pending, lines seen, notes, and exporting the notes."),
     cmd("change.tree", &[opt("to")], "In the Change view: show the file tree beside the diff or hide it (\"toggle\", the default), or move the keys into it and back (\"focus\"). It follows the file being read; Enter or a press on a file jumps the diff to it."),
+    // Merge requests.
+    cmd("request.open", &[opt("space")], "Open the pull or merge request of a space (default: the selected one) in the browser."),
+    cmd("requests.refresh", &[], "Look for the pull or merge request of every space now, and ask again a forge that was given up on (its CLI is missing or not logged in)."),
     // The app.
     cmd("app.help", &[], "Show the keys."),
     cmd("app.palette", &[], "Open the command palette: every command by name, with its key."),
-    cmd("app.settings", &[], "Open the settings window."),
+    cmd("app.settings", &[opt("section")], "Open the settings window, at a section (\"walkthrough-model\": which provider and model make walkthroughs)."),
     cmd("app.machines", &[], "Show the machines the core knows and whether they are connected."),
     cmd("machine.add", &[], "Add a machine you reach over ssh (`hc machine add`): pick a host from ~/.ssh/config or type how ssh reaches it."),
     cmd("app.reset", &[], "The escape hatch: set keys.json and the saved view aside, back to the default keys and screen."),
@@ -201,6 +204,8 @@ pub fn palette_entries() -> Vec<(String, String)> {
     add("Notes of the change", "change.notes");
     add("Go to file in the change", "change.files");
     add("Search the repository", "change.grep");
+    add("Open request in browser", "request.open");
+    add("Refresh merge requests", "requests.refresh");
     add("Toggle sidebar", "sidebar.toggle");
     add("Show the keys", "app.help");
     add("Settings", "app.settings");

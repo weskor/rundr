@@ -155,17 +155,6 @@ pub enum ExplainCli {
 }
 
 impl ExplainCli {
-    pub const ALL: [ExplainCli; 3] = [ExplainCli::Auto, ExplainCli::Omp, ExplainCli::Claude];
-
-    /// The name the Settings window shows.
-    pub fn label(self) -> &'static str {
-        match self {
-            ExplainCli::Auto => "Auto",
-            ExplainCli::Claude => "Claude",
-            ExplainCli::Omp => "omp",
-        }
-    }
-
     /// The generator's own word for it.
     pub fn choice(self) -> rundr_explain::generator::CliChoice {
         use rundr_explain::generator::CliChoice;
@@ -174,6 +163,49 @@ impl ExplainCli {
             ExplainCli::Claude => CliChoice::Claude,
             ExplainCli::Omp => CliChoice::Omp,
         }
+    }
+}
+
+/// What the Settings window's "Walkthrough model" chooser shows for the stored pair `explain_cli` and `explain_model` (the keys are kept as they were,
+/// so an existing file reads the same): Auto, Claude Code (the model is its alias, empty for its own default), or omp.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ModelPick {
+    Auto,
+    Claude,
+    /// omp with the model's provider; `None` is the user's own default model in omp (an `omp` file with no model, which the window never writes).
+    Omp(Option<String>),
+}
+
+impl Settings {
+    pub fn model_pick(&self) -> ModelPick {
+        match self.explain_cli {
+            ExplainCli::Auto => ModelPick::Auto,
+            ExplainCli::Claude => ModelPick::Claude,
+            ExplainCli::Omp => ModelPick::Omp(self.explain_model.split_once('/').map(|(provider, _)| provider.to_owned())),
+        }
+    }
+
+    /// Auto: `auto` and no model.
+    pub fn pick_auto(&mut self) {
+        self.explain_cli = ExplainCli::Auto;
+        self.explain_model.clear();
+    }
+
+    /// Claude Code with `alias` (empty: its own default). A model that is omp's (`provider/name`) is not a Claude alias, so it does not stay.
+    pub fn pick_claude(&mut self, alias: &str) {
+        self.explain_cli = ExplainCli::Claude;
+        self.explain_model = alias.trim().chars().take(100).collect();
+    }
+
+    /// omp with `selector` (`provider/name`).
+    pub fn pick_omp(&mut self, selector: &str) {
+        self.explain_cli = ExplainCli::Omp;
+        self.explain_model = selector.trim().chars().take(100).collect();
+    }
+
+    /// The Claude alias that is stored: the model when Claude Code is the pick (and it is not omp-shaped), else none.
+    pub fn claude_alias(&self) -> &str {
+        if self.explain_cli == ExplainCli::Claude && !self.explain_model.contains('/') { &self.explain_model } else { "" }
     }
 }
 
@@ -209,6 +241,8 @@ pub struct Settings {
     /// `auto`, a name with a `/` goes to omp only and one without to claude only (the run says so when the CLI that ran did not get it).
     /// Empty: omp's own default model (`omp config get`), and claude's.
     pub explain_model: String,
+    /// Look for the open pull or merge request of each space's branch in the background (`gh`, `glab`) and show it under the space.
+    pub watch_requests: bool,
 }
 
 impl Default for Settings {
@@ -225,6 +259,7 @@ impl Default for Settings {
             change_style: ChangeStyle::Fill,
             explain_cli: ExplainCli::Auto,
             explain_model: String::new(),
+            watch_requests: true,
             sounds: true,
             notifications: true,
         }
@@ -362,9 +397,50 @@ mod tests {
         }
         assert!(Settings::parse(r#"{"explain_cli": "gemini"}"#).is_err());
         assert_eq!(Settings::parse(&format!(r#"{{"explain_model": "{}"}}"#, "m".repeat(300))).unwrap().explain_model.len(), 100);
-        assert_eq!(ExplainCli::ALL.map(ExplainCli::label), ["Auto", "omp", "Claude"]);
         use rundr_explain::generator::CliChoice;
-        assert_eq!(ExplainCli::ALL.map(ExplainCli::choice), [CliChoice::Auto, CliChoice::Omp, CliChoice::Claude]);
+        assert_eq!([ExplainCli::Auto, ExplainCli::Omp, ExplainCli::Claude].map(ExplainCli::choice), [CliChoice::Auto, CliChoice::Omp, CliChoice::Claude]);
+    }
+
+    #[test]
+    fn the_model_chooser_writes_the_two_keys_that_were_already_there_and_reads_every_old_file_back_as_a_pick() {
+        let mut s = Settings::default();
+        s.pick_omp(" anthropic/claude-sonnet-5-5 ");
+        assert_eq!((s.explain_cli, s.explain_model.as_str(), s.model_pick()), (ExplainCli::Omp, "anthropic/claude-sonnet-5-5", ModelPick::Omp(Some("anthropic".into()))));
+        let text = s.text();
+        assert!(text.contains(r#""explain_cli": "omp""#) && text.contains(r#""explain_model": "anthropic/claude-sonnet-5-5""#), "{text}");
+        assert_eq!(Settings::parse(&text).unwrap(), s);
+        s.pick_claude(" sonnet ");
+        assert_eq!((s.explain_cli, s.explain_model.as_str(), s.model_pick(), s.claude_alias()), (ExplainCli::Claude, "sonnet", ModelPick::Claude, "sonnet"));
+        assert_eq!(Settings::parse(&s.text()).unwrap(), s);
+        s.pick_claude("");
+        assert!(s.text().contains(r#""explain_cli": "claude""#) && s.text().contains(r#""explain_model": """#));
+        s.pick_omp("openrouter/anthropic/claude-x");
+        assert_eq!(s.model_pick(), ModelPick::Omp(Some("openrouter".into())), "a gateway's model has its provider first");
+        assert_eq!(s.claude_alias(), "", "an omp model is no Claude alias");
+        s.pick_auto();
+        assert!(s.text().contains(r#""explain_cli": "auto""#) && s.text().contains(r#""explain_model": """#), "{}", s.text());
+        assert_eq!(s.model_pick(), ModelPick::Auto);
+        // Files from before the chooser mean the same as they did.
+        for (file, want) in [
+            (r#"{"explain_cli": "omp", "explain_model": "openrouter/anthropic/claude-x"}"#, ModelPick::Omp(Some("openrouter".into()))),
+            (r#"{"explain_cli": "omp"}"#, ModelPick::Omp(None)),
+            (r#"{"explain_cli": "claude", "explain_model": "opus"}"#, ModelPick::Claude),
+            (r#"{"explain_cli": "auto", "explain_model": "anthropic/claude-x"}"#, ModelPick::Auto),
+            (r#"{"font_size": 15}"#, ModelPick::Auto),
+        ] {
+            assert_eq!(Settings::parse(file).unwrap().model_pick(), want, "{file}");
+        }
+    }
+
+    #[test]
+    fn merge_requests_are_watched_unless_a_file_says_false_and_it_round_trips() {
+        assert!(Settings::default().watch_requests);
+        assert!(Settings::parse(r#"{"font_size": 15}"#).unwrap().watch_requests, "a file from before the setting existed");
+        let off = Settings::parse(r#"{"watch_requests": false}"#).unwrap();
+        assert!(!off.watch_requests);
+        assert!(off.text().contains(r#""watch_requests": false"#), "written where a person looks for it");
+        assert_eq!(Settings::parse(&off.text()).unwrap(), off);
+        assert!(Settings::parse(r#"{"watch_requests": "no"}"#).is_err());
     }
 
     #[test]

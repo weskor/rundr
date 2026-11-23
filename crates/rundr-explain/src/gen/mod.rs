@@ -14,6 +14,7 @@
 //! - [`fallback`]: the summary written when the checks fail twice.
 
 pub mod env;
+pub mod catalogue;
 pub mod fallback;
 pub mod llm;
 pub mod omp;
@@ -196,7 +197,8 @@ fn check(answer: &str, diff: &crate::model::DiffIndex, built: &BuiltPrompt) -> R
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum CliChoice {
     /// omp when it is on PATH and passes its preflight (its flags, the tools-off probe, an OAuth login, a model: the one named, else the user's
-    /// own default), else `claude` when it is on PATH and passes its own.
+    /// own default if its provider has a login, else the first provider that has one, with its first model), else `claude` when it is on PATH and
+    /// passes its own. What the skipped candidates said is shown only if none works.
     #[default]
     Auto,
     Claude,
@@ -248,6 +250,14 @@ impl Provider {
             },
         }
     }
+
+    /// A failure of this CLI's model call, saying which provider and model it was.
+    fn named(&self, error: ModelCliError) -> ModelCliError {
+        match self {
+            Provider::Claude { model } => error.tried(Some(CLAUDE_PROVIDER), model.as_deref()),
+            Provider::Omp(ready) => error.tried_selector(Some(&ready.model)),
+        }
+    }
 }
 
 /// Whether a model setting is omp's: `provider/name` has a `/`, a Claude name (`sonnet`, `claude-opus-4-5`) has none.
@@ -272,20 +282,77 @@ pub fn model_fits(choice: CliChoice, model: Option<&str>) -> Result<(), ModelCli
     }
 }
 
-/// The one error of an `Auto` run where neither CLI could be used: it names both reasons, omp's first, and carries the more telling one's CLI
-/// and reason: omp's, unless it is simply not installed (or has no model) and claude has a reason of its own.
+/// The one error of an `Auto` run where neither CLI could be used: it says who was tried and why for each, omp first, and one fix sentence that
+/// joins both. It carries the more telling reason: omp's, unless it is simply not installed (or has no model) and claude has a reason of its own.
 fn neither(omp: ModelCliError, claude: ModelCliError) -> ModelCliError {
-    let detail = format!("Neither omp nor claude can be used. omp: {} claude: {}", omp.detail, claude.detail);
-    let (cli, reason) = if !matches!(omp.reason, Reason::NotFound | Reason::NoModel) {
-        (omp.cli, omp.reason)
+    let reason = if !matches!(omp.reason, Reason::NotFound | Reason::NoModel) {
+        omp.reason
     } else if claude.reason != Reason::NotFound {
-        (claude.cli, claude.reason)
-    } else if omp.reason == Reason::NoModel {
-        (omp.cli, omp.reason)
+        claude.reason
     } else {
-        (Cli::None, Reason::NotFound)
+        omp.reason
     };
-    ModelCliError::of(cli, reason, detail)
+    let fix = [omp.fix_fragment(), claude.fix_fragment()].into_iter().filter(|f| !f.is_empty()).collect::<Vec<_>>().join("; or ");
+    let error = ModelCliError::of(Cli::None, reason, format!("Neither omp nor claude can be used.\n{}\n{}", omp.said(), claude.said()));
+    if fix.is_empty() { error } else { error.with_fix(fix) }
+}
+
+/// What one CLI's step of a selection came to, and what to say about it.
+struct Picked<T> {
+    value: T,
+    /// omp's `provider/name`.
+    model: String,
+    note: Option<String>,
+}
+
+/// Picks the CLI, whatever `T` is made of (a preflight that passed for a run; the model it would use for the card): the choice, the model
+/// setting and `Auto`'s order are this one function's, so the card says what the run does.
+///
+/// A model with a `/` is omp's, one without is claude's ([`is_omp_model`]). An explicit CLI refuses a model of the other shape and fails with its
+/// own failure. `Auto` tries omp (with the model if it is omp's; else its own default, or, when that cannot be used because its provider has no OAuth
+/// login, the first provider that has one: see [`omp::preflight`]), then claude (the model if it is claude's, else its default). Notes say whenever
+/// the setting did not reach the CLI that ran, a model other than the default was used, or omp could not be used. When nothing works the one error
+/// says who was tried and why, for both.
+fn pick<T>(
+    choice: CliChoice,
+    model: Option<&str>,
+    omp: impl FnOnce(Option<&str>, bool) -> Result<Picked<T>, ModelCliError>,
+    claude: impl FnOnce(Option<&str>) -> Result<T, ModelCliError>,
+) -> Result<(T, Vec<String>), ModelCliError> {
+    model_fits(choice, model)?;
+    match choice {
+        CliChoice::Claude => claude(model).map(|value| (value, Vec::new())),
+        CliChoice::Omp => omp(model, false).map(|picked| (picked.value, picked.note.into_iter().collect())),
+        CliChoice::Auto => {
+            let (for_omp, for_claude) = (model.filter(|m| is_omp_model(m)), model.filter(|m| !is_omp_model(m)));
+            let first = match omp(for_omp, true) {
+                Ok(picked) => {
+                    let mut notes: Vec<String> = picked.note.into_iter().collect();
+                    if let Some(setting) = for_claude {
+                        notes.push(format!("omp used its default model ({}); the model setting {} applies to claude.", picked.model, llm::tail(setting, 60)));
+                    }
+                    return Ok((picked.value, notes));
+                }
+                Err(err) if err.reason == Reason::Cancelled => return Err(err),
+                Err(err) => err,
+            };
+            match claude(for_claude) {
+                Ok(value) => {
+                    // An omp that is not installed is no news; one that is there and could not be used is.
+                    let mut notes = Vec::new();
+                    if first.reason != Reason::NotFound {
+                        notes.push(format!("omp could not be used, so claude was used instead: {}", first.said()));
+                    }
+                    if for_omp.is_some() {
+                        notes.push("claude used its default model; the model setting applies to omp.".to_string());
+                    }
+                    Ok((value, notes))
+                }
+                Err(second) if second.reason != Reason::Cancelled => Err(neither(first, second)),
+                Err(cancelled) => Err(cancelled),
+            }
+        }
+    }
 }
 
 /// What [`select`] chose, and what it says to the person about it: a setting that went to the other CLI, a fallback and why.
@@ -294,50 +361,70 @@ struct Selected {
     notes: Vec<String>,
 }
 
-/// Runs the preflight of the chosen CLI (of each in turn for `Auto`, omp first; a cancel is never tried against the other).
-///
-/// A model with a `/` is omp's, one without is claude's ([`is_omp_model`]). An explicit CLI refuses a model of the other shape. `Auto` gives omp
-/// the model if it is omp's (else omp resolves its own default) and claude the model if it is claude's (else claude uses its default), and
-/// says in `notes` whenever the setting did not reach the CLI that ran, or omp could not be used.
+/// What claude's models are made by: it is the provider of every model `claude` runs.
+const CLAUDE_PROVIDER: &str = "Anthropic";
+
+/// Runs the preflight of the chosen CLI (of each in turn for `Auto`, see [`pick`]; a cancel is never tried against the other).
 fn select(choice: CliChoice, model: Option<&str>, env: &[(String, String)], home: &Path, tmp: &Path, cancel: &Cancel) -> Result<Selected, ModelCliError> {
-    model_fits(choice, model)?;
-    let claude = |model: Option<&str>| preflight(env, tmp, cancel).map(|()| Provider::Claude { model: model.map(str::to_string) });
-    let omp = |model: Option<&str>| omp::preflight(&omp::PreflightOptions { model, env, home, tmp, cancel }).map(Provider::Omp);
-    let plain = |provider| Selected { provider, notes: Vec::new() };
-    match choice {
-        CliChoice::Claude => claude(model).map(plain),
-        CliChoice::Omp => omp(model).map(plain),
-        CliChoice::Auto => {
-            let (for_omp, for_claude) = (model.filter(|m| is_omp_model(m)), model.filter(|m| !is_omp_model(m)));
-            let first = match omp(for_omp) {
-                Ok(Provider::Omp(ready)) => {
-                    let mut notes = Vec::new();
-                    if let Some(setting) = for_claude {
-                        notes.push(format!("omp used its default model ({}); the model setting {} applies to claude.", ready.model, llm::tail(setting, 60)));
-                    }
-                    return Ok(Selected { provider: Provider::Omp(ready), notes });
-                }
-                Ok(other) => return Ok(plain(other)),
-                Err(err) if err.reason == Reason::Cancelled => return Err(err),
-                Err(err) => err,
-            };
-            match claude(for_claude) {
-                Ok(provider) => {
-                    // An omp that is not installed is no news; one that is there and could not be used is.
-                    let mut notes = Vec::new();
-                    if first.reason != Reason::NotFound {
-                        notes.push(format!("omp could not be used, so claude was used instead: {}", first.detail));
-                    }
-                    if for_omp.is_some() {
-                        notes.push("claude used its default model; the model setting applies to omp.".to_string());
-                    }
-                    Ok(Selected { provider, notes })
-                }
-                Err(second) if second.reason != Reason::Cancelled => Err(neither(first, second)),
-                Err(cancelled) => Err(cancelled),
-            }
-        }
+    let omp = |model: Option<&str>, auto: bool| {
+        omp::preflight(&omp::PreflightOptions { model, auto, env, home, tmp, cancel }).map(|ready| {
+            let (model, note) = (ready.model.clone(), ready.note.clone());
+            Picked { value: Provider::Omp(ready), model, note }
+        })
+    };
+    let claude = |model: Option<&str>| {
+        preflight(env, tmp, cancel).map(|()| Provider::Claude { model: model.map(str::to_string) }).map_err(|err| err.tried(Some(CLAUDE_PROVIDER), model))
+    };
+    pick(choice, model, omp, claude).map(|(provider, notes)| Selected { provider, notes })
+}
+
+/// What a run will use, from the same choice the run makes ([`pick`]) but without calling a model: the Walkthrough card says it before a run.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Plan {
+    pub cli: Cli,
+    /// omp's `provider/name`, or claude's alias; `None` for claude's own default.
+    pub model: Option<String>,
+    /// The `--thinking` level of omp's default model, when that is the model.
+    pub thinking: Option<String>,
+    /// Whether `Auto` chose.
+    pub auto: bool,
+    pub notes: Vec<String>,
+}
+
+impl Plan {
+    /// `omp · anthropic/claude-sonnet-5-5`, `Auto: omp · anthropic/claude-opus-5-5 (medium thinking)`, `claude · Anthropic · its default model`.
+    pub fn label(&self) -> String {
+        let who = llm::label(self.cli, self.model.as_deref());
+        let who = match &self.thinking {
+            Some(level) => format!("{who} ({level} thinking)"),
+            None => who,
+        };
+        if self.auto { format!("Auto: {who}") } else { who }
     }
+}
+
+pub struct PlanOptions<'a> {
+    pub cli: CliChoice,
+    pub model: Option<&'a str>,
+    pub env: &'a [(String, String)],
+    pub tmp: &'a Path,
+    pub cancel: &'a Cancel,
+}
+
+/// What a run with these settings would use: omp's step is [`omp::plan`] (on PATH, a login, the model: no help, version or probe run), claude's is
+/// its whole preflight (no model is called by it either). The error is the run's own: who was tried, why not, and what to do.
+pub fn plan(o: &PlanOptions<'_>) -> Result<Plan, ModelCliError> {
+    let omp = |model: Option<&str>, auto: bool| {
+        omp::plan(&omp::PlanOptions { model, auto, env: o.env, tmp: o.tmp, cancel: o.cancel }).map(|chosen| {
+            let (model, note) = (chosen.model.clone(), chosen.note.clone());
+            Picked { value: (Cli::Omp, Some(chosen.model), chosen.thinking), model, note }
+        })
+    };
+    let claude = |model: Option<&str>| {
+        preflight(o.env, o.tmp, o.cancel).map(|()| (Cli::Claude, model.map(str::to_string), None)).map_err(|err| err.tried(Some(CLAUDE_PROVIDER), model))
+    };
+    let ((cli, model, thinking), notes) = pick(o.cli, o.model, omp, claude)?;
+    Ok(Plan { cli, model, thinking, auto: o.cli == CliChoice::Auto, notes })
 }
 
 /// Where a run's scratch directories go for a parent environment `env`: its `TMPDIR` when that is an absolute path, else this process's temp
@@ -393,11 +480,10 @@ pub fn generate(opts: GenOpts, on: &dyn Fn(Progress)) -> Result<Outcome, GenErro
         attempts += 1;
         on(Progress { phase: Phase::Call, detail: Some(provider.describe()), attempt: Some(attempts) });
         let answer = match &provider {
-            Provider::Claude { model } => {
-                call_model(&CallOptions { prompt: &prompt, model: model.as_deref(), timeout, env: &env, cancel: &cancel, tmp: &tmp })?
-            }
-            Provider::Omp(ready) => omp::call_model(ready, &omp::CallOptions { prompt: &prompt, timeout, env: &env, cancel: &cancel, tmp: &tmp })?,
-        };
+            Provider::Claude { model } => call_model(&CallOptions { prompt: &prompt, model: model.as_deref(), timeout, env: &env, cancel: &cancel, tmp: &tmp }),
+            Provider::Omp(ready) => omp::call_model(ready, &omp::CallOptions { prompt: &prompt, timeout, env: &env, cancel: &cancel, tmp: &tmp }),
+        }
+        .map_err(|error| provider.named(error))?;
         answer_model = answer.model.clone();
 
         on(Progress::attempt(Phase::Validate, attempts));

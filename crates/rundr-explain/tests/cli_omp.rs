@@ -153,18 +153,14 @@ fn auto_with_a_claude_model_name_gives_omp_its_own_default_and_says_the_setting_
 }
 
 #[test]
-fn auto_falls_back_to_claude_when_omp_is_missing_cannot_start_fails_a_check_or_has_no_usable_default_model() {
+fn auto_falls_back_to_claude_when_omp_is_missing_cannot_start_fails_a_check_or_has_no_login_at_all() {
     let tools = OmpScenario { probes: vec![Stream::new("ok").declaring(&["report_issue"]).call()], ..OmpScenario::default() };
     let cases: Vec<(&str, OmpBin, OmpScenario, Option<&str>)> = vec![
         ("no omp", OmpBin::None, OmpScenario::default(), None),
         ("an omp that cannot start", OmpBin::Broken, OmpScenario::default(), Some("Could not start")),
         ("a probe that reports a tool", OmpBin::Fake, tools, Some("omp still offers tools: report_issue")),
         ("no --no-tools in its help", OmpBin::Fake, OmpScenario { missing_flags: vec!["--no-tools"], ..OmpScenario::default() }, Some("--no-tools")),
-        ("no OAuth login", OmpBin::Fake, OmpScenario { accounts: "none", ..OmpScenario::default() }, Some("not logged in with a subscription")),
-        ("no default model", OmpBin::Fake, OmpScenario { default_model: DefaultModel::Unset, ..OmpScenario::default() }, Some("omp has no default model: set one in Settings or with --model")),
-        ("a default model that is not provider/name", OmpBin::Fake, OmpScenario { default_model: DefaultModel::Set("sonnet"), ..OmpScenario::default() }, Some("omp has no usable default model")),
-        ("a default model with an unknown suffix", OmpBin::Fake, OmpScenario { default_model: DefaultModel::Set("anthropic/x:turbo"), ..OmpScenario::default() }, Some("turbo")),
-        ("a failing omp config get", OmpBin::Fake, OmpScenario { default_model: DefaultModel::Fails, ..OmpScenario::default() }, Some("omp config get modelRoles")),
+        ("no OAuth login", OmpBin::Fake, OmpScenario { accounts: "none", ..OmpScenario::default() }, Some("no OAuth login for provider anthropic")),
     ];
     for (name, omp, scenario, reported) in cases {
         let w = world(Claude::Fake, omp);
@@ -192,6 +188,48 @@ fn auto_falls_back_to_claude_when_omp_is_missing_cannot_start_fails_a_check_or_h
             }
         }
     }
+}
+
+#[test]
+fn auto_runs_the_first_logged_in_providers_model_when_the_defaults_provider_has_no_login_and_says_so() {
+    let w = world(Claude::Fake, OmpBin::Fake);
+    let from_xai = |text: &str| Stream::new(text).provider("xai-oauth").model("grok-fake-1").call();
+    w.bin.set_omp(&OmpScenario { accounts_for: vec![("anthropic", "none")], probes: vec![from_xai("ok")], calls: vec![from_xai(&w.good)], ..OmpScenario::default() });
+    let out = w.target();
+    let ran = w.generate(&out, &[]);
+    assert_eq!(ran.code, 0, "{}", ran.stderr);
+    assert_eq!((written(&out)["meta"]["cli"].as_str(), written(&out)["meta"]["model"].as_str()), (Some("omp"), Some("xai-oauth/grok-fake-1")));
+    assert!(w.bin.omp_prints()[0].argv.iter().any(|a| a == "--model=xai-oauth/grok-fake-1"), "{:?}", w.bin.omp_prints()[0].argv);
+    assert!(w.bin.records().is_empty(), "claude was not started");
+    let notes = notes_of(&result_of(&ran));
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    assert!(notes[0].contains("no OAuth login for provider anthropic") && notes[0].contains("xai-oauth/grok-fake-1 was used instead"), "{notes:?}");
+    assert_eq!(select_event(&ran).as_deref(), Some(notes[0].as_str()));
+    // The fake's account list names a person and an organisation; neither is in what the run printed, on stdout or in the progress on stderr, nor in the file.
+    let file = fs::read_to_string(&out).expect("the walkthrough");
+    for secret in ["someone@example.com", "Someone's Organization"] {
+        assert!(!ran.stdout.contains(secret) && !ran.stderr.contains(secret) && !file.contains(secret), "{secret:?} leaked");
+    }
+}
+
+#[test]
+fn a_failed_model_call_names_the_cli_the_provider_the_model_and_the_fix() {
+    let w = world(Claude::Fake, OmpBin::Fake);
+    w.bin.set_omp(&OmpScenario { calls: vec![exit_with(1, "error: omp: the model is overloaded\n", "")], ..OmpScenario::default() });
+    let ran = w.generate(&w.target(), &["--cli=omp", &format!("--model={MODEL}")]);
+    let (code, reason, message) = error_of(&ran);
+    assert_eq!((ran.code, code, reason.as_str()), (2, 2, "exit"));
+    for needle in ["omp \u{b7} anthropic/claude-fake-1 could not be used", "overloaded", "Run `omp` in a terminal to see what it says; or pick another model in Settings or with --cli and --model."] {
+        assert!(message.contains(needle), "{needle:?} is missing from: {message}");
+    }
+
+    // The same for claude: its provider and its model alias are named.
+    let w = world(Claude::Fake, OmpBin::None);
+    w.bin.set(&Scenario { calls: vec![exit_with(1, "error: claude: overloaded\n", "")], ..Scenario::default() });
+    let ran = w.generate(&w.target(), &["--cli=claude", "--model=sonnet"]);
+    let (_, reason, message) = error_of(&ran);
+    assert_eq!((ran.code, reason.as_str()), (2, "exit"));
+    assert!(message.contains("claude \u{b7} Anthropic \u{b7} sonnet could not be used") && message.contains("Run `claude` in a terminal"), "{message}");
 }
 
 #[test]
@@ -237,7 +275,7 @@ fn auto_with_neither_cli_usable_names_both_reasons_omps_first_and_sends_no_promp
     let ran = w.generate(&w.target(), &[&format!("--model={MODEL}")]);
     let (code, reason, message) = error_of(&ran);
     assert_eq!((ran.code, code, reason.as_str()), (2, 2, "not-found"));
-    let (omp_at, claude_at) = (message.find("The omp CLI was not found"), message.find("The claude CLI was not found"));
+    let (omp_at, claude_at) = (message.find("`omp` is not on PATH"), message.find("`claude` is not on PATH"));
     assert!(omp_at.is_some() && claude_at.is_some() && omp_at < claude_at, "omp's reason comes first: {message}");
 
     // omp still offers a tool, claude has an API key login: omp's reason leads, both are in the message.
@@ -257,7 +295,7 @@ fn auto_with_neither_cli_usable_names_both_reasons_omps_first_and_sends_no_promp
     let ran = w.generate(&w.target(), &[&format!("--model={MODEL}")]);
     let (_, reason, message) = error_of(&ran);
     assert_eq!((ran.code, reason.as_str()), (2, "not-subscription"));
-    assert!(message.contains("omp is not logged in with a subscription") && message.contains("The claude CLI was not found"), "{message}");
+    assert!(message.contains("omp has no OAuth login for provider anthropic") && message.contains("`claude` is not on PATH"), "{message}");
     w.no_prompt_was_sent();
 
     // omp is not installed, claude is not signed in with a subscription: claude's reason is the one there is.
@@ -266,21 +304,21 @@ fn auto_with_neither_cli_usable_names_both_reasons_omps_first_and_sends_no_promp
     let ran = w.generate(&w.target(), &[]);
     let (_, reason, message) = error_of(&ran);
     assert_eq!((ran.code, reason.as_str()), (2, "not-subscription"));
-    assert!(message.contains("The omp CLI was not found") && message.contains("claude login"), "{message}");
+    assert!(message.contains("`omp` is not on PATH") && message.contains("claude login"), "{message}");
 
     // omp is installed but has no default model and claude is not installed: a usage error (exit 1) that still says what claude lacked.
     let w = world(Claude::None, OmpBin::Fake);
-    w.bin.set_omp(&OmpScenario { default_model: DefaultModel::Unset, calls: omp_answers(&[&w.good]), ..OmpScenario::default() });
+    w.bin.set_omp(&OmpScenario { default_model: DefaultModel::Unset, models: ModelList::Fails, calls: omp_answers(&[&w.good]), ..OmpScenario::default() });
     let ran = w.generate(&w.target(), &[]);
     let (code, reason, message) = error_of(&ran);
     assert_eq!((ran.code, code, reason.as_str()), (1, 1, "usage"));
-    assert!(message.contains("omp has no default model: set one in Settings or with --model") && message.contains("The claude CLI was not found"), "{message}");
+    assert!(message.contains("omp has no default model") && message.contains("Choose a model in Settings") && message.contains("`claude` is not on PATH"), "{message}");
     w.no_prompt_was_sent();
 
     // omp has no default model and claude is not signed in: the failure is claude's (exit 2), and the message says both.
     let w = world(Claude::Fake, OmpBin::Fake);
     w.bin.set(&Scenario { auth: "logged-out", ..Scenario::default() });
-    w.bin.set_omp(&OmpScenario { default_model: DefaultModel::Unset, ..OmpScenario::default() });
+    w.bin.set_omp(&OmpScenario { default_model: DefaultModel::Unset, models: ModelList::Fails, ..OmpScenario::default() });
     let ran = w.generate(&w.target(), &[]);
     let (_, reason, message) = error_of(&ran);
     assert_eq!((ran.code, reason.as_str()), (2, "not-subscription"));
@@ -344,7 +382,7 @@ fn an_explicit_omp_resolves_the_default_model_and_without_one_is_exit_1_with_the
         let ran = w.generate(&out, &["--cli=omp"]);
         let (code, reason, message) = error_of(&ran);
         assert_eq!((ran.code, code, reason.as_str()), (1, 1, "usage"), "{message}");
-        assert!(message.starts_with("omp has no ") && message.ends_with("set one in Settings or with --model."), "{message}");
+        assert!(message.contains("omp has no ") && message.ends_with("Choose a model in Settings or pass --model."), "{message}");
         assert!(!out.exists() && ran.stdout.is_empty());
         w.no_prompt_was_sent();
         assert!(w.bin.records().is_empty(), "claude was not tried");

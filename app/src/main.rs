@@ -19,8 +19,10 @@ mod machine_add;
 mod paste;
 mod process_cwd;
 mod programs;
+mod requests;
 mod scenes;
 mod settings;
+mod settings_models;
 mod settings_window;
 mod space_colors;
 mod spaces;
@@ -73,6 +75,10 @@ fn on_ime(s: &mut Rundr, ime: &Ime, _tx: &mut Tx) -> bool {
 
 fn on_focus(s: &mut Rundr, active: bool, tx: &mut Tx) {
     s.window_active = active;
+    // Back from a terminal where a login may have been made, or a CLI installed: what the Walkthrough card says will be used is asked again.
+    if active {
+        s.forget_walk_plan();
+    }
     if let Some(key) = s.focused_key.clone() {
         s.terminal_focused(&key, true);
         if let Some(slot) = s.terms.get(&key) {
@@ -132,6 +138,9 @@ fn main() {
     let hidden = rune::WindowOptions { visible: false, ..Default::default() };
     let settings_spec = AppSpec { min_size: Some((520.0, 480.0)), ..AppSpec::new("rundr Settings", (560.0, 760.0), settings_window::init, settings_window::view) };
     let (handle, window) = app.window(rune::WindowSpec::new("settings", settings_spec).options(hidden));
+    // The window reads what omp and claude offer on a worker thread, which answers through this handle.
+    let own = handle.clone();
+    handle.update(move |s: &mut settings_window::SettingsUi, _| s.me = Some(own));
     let main_handle = app.handle();
     let _ = settings_window::MAIN.set(main_handle.clone());
     main_handle.update(move |s: &mut Rundr, _| s.settings_win = Some(settings_window::Link { handle, window }));

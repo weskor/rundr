@@ -17,8 +17,9 @@
 //! - **Outcomes.** A written walkthrough replaces what the view plays and the player opens on step 1, and a quiet toast names the CLI and the
 //!   model that made it (and says so when a model setting did not reach the CLI that ran, or omp could not be used and claude ran: the
 //!   library's `notes`). A summary (or an existing file kept) after two answers that failed the checks is a toast naming who answered and a
-//!   notice in the view with the reasons, muted. Any failure of the model CLI is a toast naming the cause and what to do; the file is not
-//!   touched and what the view shows stays.
+//!   notice in the view with the reasons, muted. Any failure of the model CLI is a toast naming the cause in a line and giving the library's whole
+//!   text (who was tried, why, what to do), and the view keeps that text ([`Last::Failed`]) for the card to show, selectable, with "Try again" and
+//!   "Choose model…"; the file is not touched and what the view shows stays.
 
 use super::{ChangeView, Mode};
 use crate::settings::Settings;
@@ -70,6 +71,9 @@ impl Drop for Run {
 pub enum Last {
     /// Two answers failed the checks: `kept` the existing walkthrough was left as it was, else a summary was written.
     Checks { reasons: Vec<String>, kept: bool },
+    /// The model CLI could not be used or failed: who was tried, why and what to do, whole ([`ModelCliError::explain`]), for the card to show and
+    /// the person to copy. A toast says it in a line for a few seconds; this stays until the next run starts.
+    Failed(ModelCliError),
 }
 
 /// A view's generation: the run, if one is going on, and the notice the last one left.
@@ -133,30 +137,27 @@ fn options(
     opts
 }
 
-/// A toast's title and body for a model CLI failure: the cause, and what to do about it.
+/// A toast's title and body for a model CLI failure: the cause in one line, and the library's whole text for it (who was tried, why, what to do).
 pub fn failure_words(err: &ModelCliError) -> (String, String) {
     let who = if err.cli == Cli::Omp { "omp" } else { "claude" };
-    let (title, hint): (String, String) = match (err.cli, err.reason) {
-        (_, Reason::Cancelled) => ("Generation cancelled".to_owned(), " The walkthrough is unchanged.".to_owned()),
-        (_, Reason::NoModel) => ("The model setting cannot be used".to_owned(), String::new()),
-        (Cli::None, Reason::NotFound) => ("Neither omp nor claude is on PATH".to_owned(), String::new()),
-        (Cli::None, _) => ("No model CLI can be used".to_owned(), String::new()),
-        (_, Reason::NotFound) => (format!("{who} is not on PATH"), String::new()),
-        (Cli::Omp, Reason::NotSubscription) => ("omp is not logged in with a subscription".to_owned(), String::new()),
-        (_, Reason::NotSubscription) => ("claude is not signed in with a subscription".to_owned(), String::new()),
-        (_, Reason::NoToolsFlag) => (format!("This {who} is too old"), String::new()),
-        (_, Reason::ToolsNotOff) => (format!("{who} still offers tools"), String::new()),
-        (_, Reason::Timeout) => (format!("{who} took too long"), " Try again, or run `rundr explain generate --timeout=900` in a terminal.".to_owned()),
-        (_, Reason::Exit) => (format!("{who} stopped with an error"), format!(" Run `{who}` in a terminal to see what it says.")),
-        (_, Reason::Envelope) => (format!("{who} reported an error"), String::new()),
-        (_, Reason::Empty) => (format!("{who} gave no answer"), " Try again.".to_owned()),
-        (_, Reason::TooLarge) => (format!("{who}\u{2019}s answer was too long"), " Try again.".to_owned()),
-        (_, Reason::Spawn) => (format!("{who} could not start"), String::new()),
+    let title: String = match (err.cli, err.reason) {
+        (_, Reason::Cancelled) => return ("Generation cancelled".to_owned(), format!("{} The walkthrough is unchanged.", err.explain())),
+        (_, Reason::NoModel) => "The model setting cannot be used".to_owned(),
+        (Cli::None, Reason::NotFound) => "Neither omp nor claude is on PATH".to_owned(),
+        (Cli::None, _) => "No model CLI can be used".to_owned(),
+        (_, Reason::NotFound) => format!("{who} is not on PATH"),
+        (Cli::Omp, Reason::NotSubscription) => "omp is not logged in with a subscription".to_owned(),
+        (_, Reason::NotSubscription) => "claude is not signed in with a subscription".to_owned(),
+        (_, Reason::NoToolsFlag) => format!("This {who} is too old"),
+        (_, Reason::ToolsNotOff) => format!("{who} still offers tools"),
+        (_, Reason::Timeout) => format!("{who} took too long"),
+        (_, Reason::Exit) => format!("{who} stopped with an error"),
+        (_, Reason::Envelope) => format!("{who} reported an error"),
+        (_, Reason::Empty) => format!("{who} gave no answer"),
+        (_, Reason::TooLarge) => format!("{who}\u{2019}s answer was too long"),
+        (_, Reason::Spawn) => format!("{who} could not start"),
     };
-    // The library's sentence, ended, then what to do.
-    let said = err.detail.trim_end();
-    let said = if said.ends_with(['.', '!', '?']) || hint.is_empty() { said.to_owned() } else { format!("{said}.") };
-    (title, format!("{said}{hint}"))
+    (title, err.explain())
 }
 
 /// Who a run asks, as the library said it on the model call (`omp (provider/name)`, `claude (default model)`): "the model" where an event names no one.
@@ -346,7 +347,16 @@ impl Rundr {
             }
             Err(GenError::Model(err)) => {
                 let (title, body) = failure_words(&err);
-                self.toast(title, body, err.reason != Reason::Cancelled, None);
+                let failed = err.reason != Reason::Cancelled;
+                self.toast(title, body, failed, None);
+                if failed {
+                    // The toast goes in a few seconds and its title is one line: the view keeps the whole reason, with the way to the fix. What the
+                    // card said it would use may be what failed, so it is found again.
+                    if let Some(v) = self.changes.get_mut(id) {
+                        v.generation.last = Some(Last::Failed(err));
+                    }
+                    self.forget_walk_plan();
+                }
                 return;
             }
             Err(GenError::Other(message)) => {

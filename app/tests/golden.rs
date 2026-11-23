@@ -243,3 +243,13 @@ fn change_stale() {
 fn change_chips() {
     check("change-chips");
 }
+
+#[test]
+fn requests_native() {
+    check_sized("requests-native", Some("1280x800"));
+}
+
+#[test]
+fn change_request() {
+    check_sized("change-request", Some("1280x800"));
+}

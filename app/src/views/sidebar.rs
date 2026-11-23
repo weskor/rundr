@@ -62,7 +62,7 @@ pub fn build(s: &Rundr, cx_: &mut Cx<Rundr>, k: &Kit, _layer: &mut Vec<El>, band
     let colors = space_colors::assign(&s.space_colors.kept, &named);
     let agents = s.agent_rows();
     let kids = s.kids();
-    let requests = spaces::requests(&s.live);
+    let requests = spaces::requests(&s.live, &s.requests.found);
     let window_height = cx_.layout_size("window").map_or(700.0, |[_, h]| h) / s.settings.zoom.max(0.01);
     let cx = Ctx { s, k, st: &st, agents: &agents, kids: &kids, colors: &colors, home: &home, requests: &requests, agents_height: (window_height * 0.46).clamp(180.0, 560.0) };
     let top = top(s, k, band, rail, lights);
@@ -222,6 +222,7 @@ fn space_row(cx: &Ctx, items: &[spaces::Item], p: Placed, slot: Option<(usize, &
     tip.extend((tail.ahead > 0).then(|| format!("{} ahead of its upstream", tail.ahead)));
     tip.extend((tail.behind > 0).then(|| format!("{} behind its upstream", tail.behind)));
     let request = request_of(cx, sp);
+    tip.extend(request.filter(|r| !r.title.is_empty()).map(|r| format!("{} \u{b7} {}", r.summary, r.title)));
     let title = rune::TextStyle { weight: 500.0, ..k.ty.ui_compact };
     let mut r = SidebarRow::new(name.clone()).depth(depth).title_style(title).selected(selected).avatar(if p.tree { branch_mark(k, selected) } else { avatar(cx, &sp.id, &name) });
     r = match request {
@@ -230,8 +231,10 @@ fn space_row(cx: &Ctx, items: &[spaces::Item], p: Placed, slot: Option<(usize, &
     };
     let entry = s.change_entry(&sp.id);
     if !tail.is_empty() || entry.is_some() {
-        // The name keeps its room first: what its estimated width and the row's other parts leave is the words' share.
-        let name_end = f32::from(depth) * rune_kit::shell::INDENT + 18.0 + 8.0 + name.chars().count() as f32 * NAME_GLYPH;
+        // The name and the request's line under it keep their room first (the wider of the two): what their estimated width and the row's other parts leave is the words' share.
+        let first = name.chars().count() as f32 * NAME_GLYPH;
+        let second = request.map_or(0.0, |r| r.summary.chars().count() as f32 * WORD_GLYPH);
+        let name_end = f32::from(depth) * rune_kit::shell::INDENT + 18.0 + 8.0 + first.max(second);
         let room = s.sidebar_width() - 32.0 - name_end - 8.0;
         r = r.trailing(tail_words(k, cx.s.dark(), &tail, &sp.id, room, entry));
     }
@@ -265,7 +268,7 @@ fn space_row(cx: &Ctx, items: &[spaces::Item], p: Placed, slot: Option<(usize, &
     if let Some(request) = request {
         built = built.child(request_dot(cx, &id, request, depth));
     }
-    space_menu(super::tip(built, &tip.join("\n")), id)
+    space_menu(super::tip(built, &tip.join("\n")), id, request.is_some_and(|r| r.url.is_some()))
 }
 
 /// A row with a request line: the name's line and the line under it (the kit's two-line row height).
@@ -368,9 +371,17 @@ fn request_marks(cx: &Ctx, r: &Request) -> (rune::Color, rune::Color) {
 /// The dot of a request's line (`!565 in review`), on the second line of its space's row under the avatar or branch icon, centred
 /// on the icon's slot as the row's own parts are.
 fn request_dot(cx: &Ctx, id: &str, r: &Request, depth: u8) -> El {
-    let x = ROW_INSET + f32::from(depth) * rune_kit::shell::INDENT + (16.0 - REQUEST_DOT) / 2.0;
-    let y = (REQUEST_ROW_HEIGHT - 32.0) / 2.0 + 16.0 + (16.0 - REQUEST_DOT) / 2.0;
-    el().key(format!("request-{id}")).absolute(x, y).size(REQUEST_DOT, REQUEST_DOT).radius(REQUEST_DOT / 2.0).fill(request_marks(cx, r).0).a11y_hidden()
+    let x = ROW_INSET + f32::from(depth) * rune_kit::shell::INDENT;
+    let y = (REQUEST_ROW_HEIGHT - 32.0) / 2.0 + 16.0;
+    let dot = el().key(format!("request-dot-{id}")).size(REQUEST_DOT, REQUEST_DOT).radius(REQUEST_DOT / 2.0).fill(request_marks(cx, r).0).a11y_hidden();
+    // The dot sits in the icon's own 16 point slot, and is the press that opens the request where there is an address that may be opened.
+    let slot = el().key(format!("request-{id}")).absolute(x, y).size(16.0, 16.0).center().child(dot);
+    if r.url.is_none() {
+        return slot.a11y_hidden();
+    }
+    let space = id.to_owned();
+    let open = slot.radius(cx.k.radius.sm).cursor(Cursor::Pointer).role("button").label("Open request in browser").on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.run("request.open", json!({ "space": space }), tx));
+    super::tip(open, "Open request in browser")
 }
 
 /// The worktree icon in front of a worktree's row: herdr-app's `branch.svg` (13 points, its dim text colour), here 14 points
@@ -388,13 +399,18 @@ fn avatar(cx: &Ctx, id: &str, name: &str) -> El {
 }
 
 /// A space's right-click menu.
-fn space_menu(e: El, space: String) -> El {
+fn space_menu(e: El, space: String, request: bool) -> El {
     e.on_secondary_press(move |_: &mut Rundr, press, tx: &mut Tx| {
         let space = space.clone();
-        let menu = PopupMenu::new().item(PopupItem::new("tab", "New tab here")).item(PopupItem::new("change", "Open change")).item(PopupItem::new("rename", "Rename")).separator().item(PopupItem::new("close", "Close space"));
+        let mut menu = PopupMenu::new().item(PopupItem::new("tab", "New tab here")).item(PopupItem::new("change", "Open change"));
+        if request {
+            menu = menu.item(PopupItem::new("request", "Open request in browser"));
+        }
+        let menu = menu.item(PopupItem::new("rename", "Rename")).separator().item(PopupItem::new("close", "Close space"));
         tx.popup_menu(menu, press, move |s: &mut Rundr, picked, tx| match picked {
             Some("tab") => s.run("tab.new", json!({ "space": space }), tx),
             Some("change") => s.run("change.open", json!({ "space": space }), tx),
+            Some("request") => s.run("request.open", json!({ "space": space }), tx),
             Some("rename") => s.run("space.rename", json!({ "id": space }), tx),
             Some("close") => s.run("space.close", json!({ "id": space }), tx),
             _ => {}
@@ -727,7 +743,7 @@ fn rail_list(cx: &Ctx) -> El {
         if matches!(word, "blocked" | "done" | "working") {
             e = e.child(dot(st.of(word)));
         }
-        rows.push(super::tip(space_menu(e, id.clone()), &name));
+        rows.push(super::tip(space_menu(e, id.clone(), cx.requests.get(id).is_some_and(|r| r.url.is_some())), &name));
     }
     if rows.is_empty() {
         rows.push(col().key("no-spaces").w_full().px(12.0).py(8.0).child(text("\u{2026}").font(k.ty.small).color(c.text_faint)));

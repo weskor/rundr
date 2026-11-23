@@ -831,6 +831,20 @@ impl Rundr {
                 self.change_walk(to, tx);
                 return;
             }
+            // ---- merge requests
+            "request.open" => {
+                let Some(id) = owned(a, "space").or_else(|| self.model.active.clone()) else { return self.fail("no space to open a request for") };
+                if let Err(e) = self.open_request(&id) {
+                    return self.fail(e);
+                }
+                return;
+            }
+            "requests.refresh" => {
+                if let Err(e) = self.refresh_requests() {
+                    return self.fail(e);
+                }
+                return;
+            }
             // ---- the app
             "sidebar.toggle" => self.toggle_sidebar(),
             "app.help" => self.open_overlay(Overlay::Help),
@@ -842,9 +856,12 @@ impl Rundr {
                 return;
             }
             "app.settings" => {
+                let section = arg(a, "section");
                 if let Some(link) = &self.settings_win {
-                    link.open();
+                    link.open_at(section);
                 }
+                // Whatever is fixed in there (a login, a model) is met when the window comes back: what will be used is found again.
+                self.forget_walk_plan();
                 return;
             }
             "app.reset" => self.reset(),

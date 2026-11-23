@@ -9,6 +9,8 @@ use super::genview;
 use super::layout::{self, GAP, ICON, SLOT, TEXT_PAD, TRAIL};
 use super::pan;
 use super::view::{self, CodeLine, Look};
+use super::generate::Last;
+use super::plan::PlanState;
 use super::ChangeView;
 use crate::icons;
 use crate::state::Rundr;
@@ -47,8 +49,8 @@ pub struct Spans {
 /// What a person sees in Walkthrough mode.
 pub fn build(s: &Rundr, v: &ChangeView, k: &Kit, space: &str) -> El {
     match v.walkthrough.as_ref() {
-        None => none_state(v, k),
-        Some(w) if v.steps().is_empty() => summary_state(w, v, k),
+        None => none_state(s, v, k),
+        Some(w) if v.steps().is_empty() => summary_state(s, w, v, k),
         Some(w) => player(s, v, w, k, space),
     }
 }
@@ -68,23 +70,36 @@ fn card(k: &Kit, key: &'static str, title: &str, paragraphs: Vec<(&'static str, 
     col().key("change-body").w_full().grow(1.0).min_h(0.0).center().child(card)
 }
 
-/// No `walkthrough.json` for this change: what a walkthrough is and how one is made, and the button that makes it. While a run is
-/// going on the card shows its phases and "Cancel" instead.
-fn none_state(v: &ChangeView, k: &Kit) -> El {
+/// No `walkthrough.json` for this change: what a walkthrough is and how one is made, what will make it (found before the run, see
+/// [`super::plan`]), and the button that makes it. While a run is going on the card shows its phases and "Cancel" instead; after a run that could
+/// not use its model CLI it shows why, whole, with "Try again" and "Choose model…".
+fn none_state(s: &Rundr, v: &ChangeView, k: &Kit) -> El {
     let c = &k.c;
     let what = ("what", "A walkthrough is a guided tour of a change: it is cut into steps, each with a short narration that lights up word by word, a diagram that builds up as you go and the code the step is about.".to_owned(), c.text_muted);
     if v.generation.running() {
-        let how = ("how", format!("{} is writing it for this change. It checks what it wrote against the diff before anything is saved, and the walkthrough shows here when it is done.", genview::who(v)), c.text_muted);
+        let how = ("how", format!("{} is writing it for this change. It checks what it wrote against the diff before anything is saved, and the walkthrough shows here when it is done.", genview::who(s, v)), c.text_muted);
         return card(k, "change-generating-card", "Generating the walkthrough\u{2026}", vec![what, how], Some(genview::card_extra(v, k)));
     }
+    if let Some(Last::Failed(error)) = &v.generation.last {
+        let after = col().key("after").gap(16.0).child(genview::failure_text(error, k)).child(genview::failure_actions(k, ControlSize::Regular));
+        return card(k, "change-walkthrough-failed", "The walkthrough could not be made", Vec::new(), Some(after));
+    }
     let how = ("how", "Writing one takes a model, so it is made on request: rundr asks claude or omp (the Settings window says which), signed in with your subscription and with its tools off, and checks the answer against the diff before it saves anything.".to_owned(), c.text_muted);
-    let after = col().key("after").gap(10.0).child(row().key("generate-actions").child(genview::button(k))).child(text("Press 2 to read the diff in the meantime.").font(k.ty.ui).color(c.text_faint).key("read").wrap());
+    let mut after = col().key("after").gap(10.0);
+    if let Some(plan) = genview::plan_line(s, k) {
+        after = after.child(plan);
+    }
+    let mut actions = row().key("generate-actions").gap(8.0).child(genview::button(k));
+    if matches!(s.walk_plan.state, PlanState::Failed(_)) {
+        actions = actions.child(genview::choose_model(k, ControlSize::Regular));
+    }
+    after = after.child(actions).child(text("Press 2 to read the diff in the meantime.").font(k.ty.ui).color(c.text_faint).key("read").wrap());
     card(k, "change-walkthrough", "No walkthrough yet", vec![what, how], Some(after))
 }
 
 /// A walkthrough the generator could only make a summary of: the summary, why there are no steps, and the button to try again (which
 /// asks first, as for any file there). While a run is going on the card shows its phases and "Cancel" instead.
-fn summary_state(w: &Walkthrough, v: &ChangeView, k: &Kit) -> El {
+fn summary_state(s: &Rundr, w: &Walkthrough, v: &ChangeView, k: &Kit) -> El {
     let c = &k.c;
     let mut extra = col().key("reasons").gap(4.0);
     let reasons: &[String] = w.meta.fallback_reasons.as_deref().unwrap_or(&[]);
@@ -99,7 +114,20 @@ fn summary_state(w: &Walkthrough, v: &ChangeView, k: &Kit) -> El {
     if v.generation.running() {
         return card(k, "change-generating-card", &w.title, paragraphs, Some(col().key("after").gap(16.0).child(extra).child(genview::card_extra(v, k))));
     }
-    let after = col().key("after").gap(16.0).child(extra).child(row().key("generate-actions").child(genview::button(k)));
+    if let Some(Last::Failed(error)) = &v.generation.last {
+        let failed = col().key("failed").gap(8.0).child(text("The walkthrough could not be made again").font(k.ty.small_medium).color(c.text_muted).key("failed-title")).child(genview::failure_text(error, k));
+        let after = col().key("after").gap(16.0).child(extra).child(failed).child(genview::failure_actions(k, ControlSize::Regular));
+        return card(k, "change-walkthrough-summary", &w.title, paragraphs, Some(after));
+    }
+    let mut after = col().key("after").gap(16.0).child(extra);
+    if let Some(plan) = genview::plan_line(s, k) {
+        after = after.child(plan);
+    }
+    let mut actions = row().key("generate-actions").gap(8.0).child(genview::button(k));
+    if matches!(s.walk_plan.state, PlanState::Failed(_)) {
+        actions = actions.child(genview::choose_model(k, ControlSize::Regular));
+    }
+    let after = after.child(actions);
     card(k, "change-walkthrough-summary", &w.title, paragraphs, Some(after))
 }
 

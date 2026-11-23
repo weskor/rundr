@@ -7,6 +7,7 @@
 //! - [`git`]: every child process (`run_git`, `run_tool`): argument arrays, cleaned env, byte cap, timeout.
 //! - [`diff`]: [`diff::parse`] and [`diff::load`] build a [`model::DiffIndex`]; hunk ids and refs are defined there.
 //! - [`change`]: [`change::resolve`] (commit, range, PR) and [`change::for_space`] (a worktree's committed work).
+//! - [`forge`]: the open pull or merge request of a branch, read-only through `gh` and `glab`, for the sidebar's request line.
 //! - [`paths`], [`store`]: `$RUNDR_HOME/explain/sessions/<repoKey>/<base12>..<head12>/` and its files.
 //! - [`coverage`], [`notes`], [`search`], [`args`], [`lockfiles`]: as named.
 //! - [`generator`] (the directory `gen/`: `gen` is a reserved word in edition 2024): the model call, prompt, checks and
@@ -17,6 +18,7 @@ pub mod cli;
 pub mod change;
 pub mod coverage;
 pub mod diff;
+pub mod forge;
 #[path = "gen/mod.rs"]
 pub mod generator;
 pub mod git;

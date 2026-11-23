@@ -158,7 +158,7 @@ fn no_cli_on_path_is_not_found_decided_before_anything_is_spawned() {
     let bin = make_bin(&root, Claude::None);
     let error = call(&bin, "x", None, secs(20)).expect_err("not found");
     assert_eq!(error.reason, Reason::NotFound);
-    assert!(error.detail.contains("claude login"));
+    assert!(error.explain().contains("Install Claude Code"), "{}", error.explain());
     assert_eq!(reason(preflight(&bin.env(&[]), &bin.tmp(), &Cancel::new())), Reason::NotFound);
 }
 
@@ -319,7 +319,7 @@ fn preflight_refuses_an_api_key_login_with_a_message_naming_the_fix() {
     bin.set(&Scenario { auth: "api-key", ..Scenario::default() });
     let error = preflight(&bin.env(&[]), &bin.tmp(), &Cancel::new()).expect_err("api key");
     assert_eq!(error.reason, Reason::NotSubscription);
-    assert!(error.detail.contains("claude login") && error.detail.contains("api_key"), "{}", error.detail);
+    assert!(error.explain().contains("claude login") && error.detail.contains("api_key"), "{}", error.explain());
 }
 
 #[test]
@@ -330,6 +330,6 @@ fn preflight_refuses_a_logged_out_cli_and_unreadable_status_the_same_way() {
         bin.set(&Scenario { auth, ..Scenario::default() });
         let error = preflight(&bin.env(&[]), &bin.tmp(), &Cancel::new()).expect_err(auth);
         assert_eq!(error.reason, Reason::NotSubscription, "{auth}");
-        assert!(error.detail.contains("claude login"), "{auth}: {}", error.detail);
+        assert!(error.explain().contains("claude login"), "{auth}: {}", error.explain());
     }
 }

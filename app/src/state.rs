@@ -201,10 +201,14 @@ pub struct Rundr {
     /// How many times each folder (as `folder_for` names it) of this computer has been looked at by `folders`: bumped by every answer,
     /// which comes when a commit, a checkout or a fetch moved the repository, and as the periodic look. A chip older than it is read again.
     pub change_looks: HashMap<String, u64>,
+    /// The merge request watcher: the request each space's branch has, found in the background (`requests`).
+    pub requests: crate::requests::Watcher,
     /// Where the generator looks for `claude` (the whole `PATH` and `HOME` of its environment) instead of this process's: set from
     /// `RUNDR_TEST_CLAUDE_DIR` when the window is made, only for a scene or a test (`scenes::seam`), and by tests directly. `None` is
     /// the real thing, and what a normal launch always has (see `change::generate`).
     pub generate_env: Option<Vec<(String, String)>>,
+    /// What a walkthrough run would use, found off the UI thread and kept for the session (`change::plan`): the Walkthrough card says it before a run.
+    pub walk_plan: crate::change::plan::WalkPlan,
     pub tracker: Tracker,
     pub tracker_written: String,
 
@@ -306,7 +310,9 @@ impl Rundr {
             change_dirty: None,
             change_chips: HashMap::new(),
             change_looks: HashMap::new(),
+            requests: Default::default(),
             generate_env: crate::change::generate::env_from_process(),
+            walk_plan: Default::default(),
             tracker,
             tracker_written: String::new(),
             terms: HashMap::new(),

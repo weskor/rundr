@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 use std::path::PathBuf;
 
 #[path = "../../tests/common/fake_claude.rs"]
-mod fake_claude;
+pub(crate) mod fake_claude;
 use fake_claude::{Fake, Mode as Say, OmpMode, good_answer, is_alive, wait_for};
 
 /// A window over a real worktree (three commits ahead of `origin/main`), its view loaded by the real loader and in Walkthrough mode, with a
@@ -263,7 +263,10 @@ fn no_cli_on_the_path_is_a_toast_naming_both_and_the_file_stays_byte_for_byte() 
     w.run("change.generate", Value::Null);
     assert!(w.finish());
     let said = w.toasts();
-    assert!(said.iter().any(|t| t.starts_with("Neither omp nor claude is on PATH") && t.contains("claude login") && t.contains("omp login")), "{said:?}");
+    assert!(
+        said.iter().any(|t| t.starts_with("Neither omp nor claude is on PATH") && t.contains("`omp` is not on PATH") && t.contains("`claude` is not on PATH") && t.contains("Install oh-my-pi") && t.contains("install Claude Code")),
+        "{said:?}"
+    );
     assert!(!w.file().exists(), "nothing was written");
     w.put_walkthrough("Keep me");
     let before = w.sha().unwrap();
@@ -319,7 +322,7 @@ fn omp_chosen_in_settings_with_a_model_writes_the_walkthrough_and_the_run_says_w
     w.s.poll_change_at(1.1, &mut Tx::default());
     let labels: Vec<String> = w.view().generation.run.as_ref().unwrap().seen.iter().map(generate::phase_label).collect();
     assert_eq!(labels.last().map(String::as_str), Some("Ask omp (anthropic/claude-fake-1)"), "{labels:?}");
-    assert_eq!(genview::who(w.view()), "omp (anthropic/claude-fake-1)");
+    assert_eq!(genview::who(&w.s, w.view()), "omp (anthropic/claude-fake-1)");
     w.s.change_generate_cancel();
     assert!(w.finish());
 
@@ -429,7 +432,7 @@ fn omp_with_no_model_in_settings_runs_the_users_own_default_and_without_one_the_
     w.run("change.generate", json!({ "confirmed": true }));
     assert!(w.finish());
     let said = w.toasts();
-    assert!(said.iter().any(|t| t.starts_with("The model setting cannot be used") && t.contains("omp has no default model: set one in Settings or with --model")), "{said:?}");
+    assert!(said.iter().any(|t| t.starts_with("The model setting cannot be used") && t.contains("omp has no default model") && t.contains("Choose a model in Settings")), "{said:?}");
     assert_eq!(w.fake.omp_calls(), 0);
     assert_eq!(w.sha(), Some(before));
     assert_eq!(w.view().walkthrough.as_ref().map(|x| x.title.as_str()), Some("Keep me"));
@@ -494,6 +497,68 @@ fn omp_with_no_subscription_login_is_a_toast_that_says_to_log_in_and_sends_nothi
     assert!(said.iter().any(|t| t.starts_with("omp is not logged in with a subscription") && t.contains("omp login")), "{said:?}");
     assert_eq!(w.fake.omp_calls(), 0);
     assert!(!w.file().exists(), "nothing was written");
+}
+
+#[test]
+fn a_run_that_could_not_use_its_cli_leaves_the_whole_reason_on_the_card_with_try_again_and_choose_model() {
+    use crate::settings::ExplainCli;
+    let mut w = window_with("gen-card", false, true);
+    choose(&mut w, ExplainCli::Omp, OMP_MODEL);
+    w.fake.omp_accounts("none");
+    w.run("change.generate", Value::Null);
+    assert!(w.finish());
+    let Some(generate::Last::Failed(error)) = w.view().generation.last.clone() else { panic!("the view keeps why the run failed") };
+    let text = error.explain();
+    for needle in ["omp \u{b7} anthropic/claude-fake-1 could not be used", "no OAuth login for provider anthropic", "the agent directory", "Run `omp login anthropic`"] {
+        assert!(text.contains(needle), "{needle:?} is missing from: {text}");
+    }
+    assert!(w.toasts().iter().any(|t| t.starts_with("omp is not logged in with a subscription") && t.contains(&text)), "the toast says the same, whole");
+    // The card shows it, selectable, with the two buttons and without the "Generate walkthrough" of the card that has had no run.
+    let mut rt = runtime(w.s, (1280.0, 800.0));
+    for _ in 0..4 {
+        rt.frame(1.0 / 60.0);
+    }
+    let elements = rt.elements();
+    let shown = elements.iter().find(|e| e.key.as_deref() == Some("generate-failure-reason")).expect("the reason is on the card");
+    assert_eq!(shown.text.as_deref(), Some(text.as_str()), "the whole text, not a part of it");
+    let labelled = |key: &str| elements.iter().filter(|e| e.key.as_deref() == Some(key)).count();
+    assert_eq!((labelled("change-try-again"), labelled("change-choose-model"), labelled("change-generate")), (1, 1, 0));
+    let button = |key: &str| elements.iter().find(|e| e.path.contains(&format!("{key}/")) && e.text.is_some()).and_then(|e| e.text.clone());
+    assert_eq!((button("change-try-again").as_deref(), button("change-choose-model").as_deref()), (Some("Try again"), Some("Choose model\u{2026}")));
+    // Selecting the text and copying it takes what is shown: the element is the kit's selectable text.
+    assert!(elements.iter().any(|e| e.key.as_deref() == Some("generate-failure-reason") && e.role == "text"));
+}
+
+#[test]
+fn try_again_starts_the_run_again_and_choose_model_is_the_settings_window_at_the_section() {
+    use crate::settings::ExplainCli;
+    let mut w = window_with("gen-again", false, true);
+    choose(&mut w, ExplainCli::Omp, OMP_MODEL);
+    w.fake.omp_accounts("none");
+    w.run("change.generate", Value::Null);
+    assert!(w.finish());
+    assert!(matches!(w.view().generation.last, Some(generate::Last::Failed(_))));
+    // Logged in meanwhile: the button runs the same command the first press did, and it works now (nothing was kept of the failure).
+    w.fake.omp_accounts("oauth");
+    w.fake.omp_set(OmpMode::Answer(good_answer(w.view().index.as_ref().unwrap(), "Made after logging in").to_string(), vec![]));
+    let mut rt = press_key(w.s, "change-try-again");
+    let mut now = 100.0;
+    assert!(
+        wait_for(30.0, || {
+            now += 0.1;
+            rt.state.poll_change_at(now, &mut Tx::default());
+            !rt.state.changes["sp1"].generation.running()
+        }),
+        "the run ended"
+    );
+    let v = &rt.state.changes["sp1"];
+    assert!(v.generation.last.is_none() && v.walkthrough.as_ref().is_some_and(|x| x.title == "Made after logging in"), "{:?}", v.generation.last);
+    assert_eq!(w.fake.omp_calls(), 1);
+    drop(rt);
+    // "Choose model…" runs `app.settings` with the section the window scrolls to; with no window to open the command still accepts it.
+    let mut w = window_with("gen-choose", false, true);
+    let reply = w.run("app.settings", json!({ "section": crate::settings_models::SECTION }));
+    assert!(reply.get("error").is_none(), "{reply}");
 }
 
 #[test]

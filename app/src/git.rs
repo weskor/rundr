@@ -99,6 +99,11 @@ pub fn parse_status(out: &str) -> (Option<String>, u32, u32) {
     (branch, ahead, behind)
 }
 
+/// The commit HEAD is at, from a status's `# branch.oid` header: empty before the first commit (git prints `(initial)`).
+pub fn parse_head(out: &str) -> String {
+    out.lines().find_map(|l| l.strip_prefix("# branch.oid ")).map(str::trim).filter(|h| *h != "(initial)").unwrap_or_default().to_owned()
+}
+
 /// The repository's name, its common git directory's: the folder that holds `.git`, else the bare directory's own
 /// name without `.git`.
 fn repo_name(common: &str) -> String {
@@ -147,8 +152,9 @@ pub fn facts(cwd: &str, status: Option<&Ran>, place: Option<&Ran>, local: bool) 
     let (common, git_dir) = (absolute(cwd, common, local), absolute(cwd, git_dir, local));
     let top = if local { absolute(cwd, top, true) } else { top.to_owned() };
     let (branch, ahead, behind) = parse_status(&status.stdout);
+    let head = parse_head(&status.stdout);
     let linked = common != git_dir;
-    (FolderInfo { name: repo_name(&common), top, branch, ahead, behind, repo: common, git_dir, linked }, true)
+    (FolderInfo { name: repo_name(&common), top, branch, head, ahead, behind, repo: common, git_dir, linked }, true)
 }
 
 /// The facts of a folder of this computer (runs git).
@@ -196,6 +202,15 @@ mod tests {
         // No upstream: no `branch.ab` line, nothing ahead or behind. A detached head has no branch.
         assert_eq!(parse_status("# branch.oid abc\n# branch.head main\n"), (Some("main".into()), 0, 0));
         assert_eq!(parse_status("# branch.oid abc\n# branch.head (detached)\n"), (None, 0, 0));
+    }
+
+    #[test]
+    fn the_head_is_the_commit_the_status_names_and_empty_before_the_first_commit() {
+        assert_eq!(parse_head(STATUS_OUT), "9fceb02");
+        assert_eq!(parse_head("# branch.oid (initial)\n# branch.head main\n"), "");
+        assert_eq!(parse_head(""), "");
+        let (info, _) = facts("/src/app", Some(&ran(true, STATUS_OUT, "")), Some(&ran(true, ".git\n/src/app\n.git\n", "")), false);
+        assert_eq!(info.head, "9fceb02", "a commit or a checkout makes the folder's facts differ, so it is looked at again");
     }
 
     #[test]

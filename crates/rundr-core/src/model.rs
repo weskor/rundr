@@ -564,6 +564,8 @@ pub struct FolderInfo {
     /// The checkout's top folder (a worktree's own), else the folder itself.
     pub top: String,
     pub branch: Option<String>,
+    /// The commit HEAD is at (`# branch.oid` of the status); empty on a branch with no commit yet. A move of it is a commit, a checkout or a pull.
+    pub head: String,
     /// Commits ahead of and behind the upstream branch (0 without one).
     pub ahead: u32,
     pub behind: u32,

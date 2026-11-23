@@ -98,14 +98,22 @@ as it was. The view keeps the range it loaded; when the worktree has newer commi
 coverage and notes over for the hunks that did not change (notes whose hunk is gone are kept and listed as unanchored). A linked worktree that has commits its target lacks
 and no session yet shows a quiet "Review" chip in its sidebar row; pressing it, or "Open change" in the row's menu, opens that space's view.
 
-The generator runs `omp` or `claude` (Settings, Walkthroughs: **Model CLI** Auto, omp or Claude, and **Model**; on the command line `--cli=auto|omp|claude` and
-`--model=<provider/name>`). **omp is the default**: Auto tries omp first, and uses it when it is on PATH and passes its preflight (flags, the tools-off probe, an OAuth
-login, a model), else `claude` when it is on PATH and passes its own; where neither works the error names both reasons, omp's first. When an omp that is installed
-could not be used, the run says why (a `select` progress line, the result's `notes`, and the outcome toast). With no model given, omp runs the model of your own omp
+The generator runs `omp` or `claude`. **Choosing** (Settings, **Walkthrough model**; on the command line `--cli=auto|omp|claude` and `--model=<provider/name>`): a provider chooser lists **Auto**, every provider omp lists
+(one with no OAuth login is shown disabled, "not logged in", and cannot be chosen: the generator never uses an API key) and **Claude Code**; under it a searchable model chooser for the chosen omp provider (**Provider default**
+first: your own omp default when it is on that provider, else the first model omp lists for it, since omp 19.1.0 prints no default or newest flag; choosing it writes that model by name) or, for Claude Code, a field for
+an optional alias. The window writes the two keys that were already in `settings.json`: `explain_cli: "omp"` and `explain_model: "<provider>/<name>"`, or `"claude"` and the alias, or `"auto"` and nothing, so an old file
+reads the same. A saved model omp does not list any more is shown as unavailable, with why, and is kept until you choose another. The list is read when the window opens (a spinner row meanwhile; where omp cannot be used an
+error row has the reason and **Retry**); a Walkthrough card's **Choose model…** opens the window at this section.
+
+**Auto** tries, in order: your omp default model if its provider has an OAuth login; else the first provider omp lists that has one, with its first model (the run says so in a note); else `claude` (on PATH, `--tools`
+listed, logged in with a subscription). Each candidate goes through its whole preflight (flags, the tools-off probe), and the reasons the skipped ones gave are shown only if nothing works, in one error that names each CLI,
+its provider and model, the precise reason, and one sentence of what to do. Before a run the Walkthrough card and the generating view say what will be used ("Uses omp · anthropic/claude-sonnet-5-5", "Auto: omp · …"), from
+the same choice the run makes (`rundr_explain::generator::plan`: no model call), found on a worker thread and kept for the session. When a run fails the card keeps the whole text, selectable, with **Try again** and **Choose model…**;
+the toast is one line of it. When an omp that is installed could not be used, the run says why (a `select` progress line, the result's `notes`, and the outcome toast). With no model given and `--cli=omp`, omp runs the model of your own omp
 settings: `omp config get modelRoles --json`, its `default` role, `provider/name` with an optional `:level` that is one of omp's thinking levels (`off`, `minimal`,
 `low`, `medium`, `high`, `xhigh`, `max`, `auto`) and is passed on as `--thinking=<level>`; run in the cleaned environment, in an empty directory, against your real agent
-directory, and nothing else of it is read. Anything that is not `provider/name` (or has another suffix) is no default model: in Auto that fails omp's preflight ("omp has no
-default model: set one in Settings or with --model.") and claude is tried, with `--cli=omp` it is exit 1 with that message. A model you give always wins. A model with a
+directory, and nothing else of it is read. Anything that is not `provider/name` (or has another suffix) is no default model: with `--cli=omp` it is exit 1 with "omp has no default model" and what to do, and in Auto it passes to the
+next candidate. A model you give always wins. A model with a
 `/` is omp's (`anthropic/claude-sonnet-5-5`) and one without is claude's (`sonnet`): `--cli=omp` or `--cli=claude` with a model of the other kind is exit 1, and in Auto the
 CLI that cannot use the setting runs with its own default and the result says so ("claude used its default model; the model setting applies to omp."). The window's progress and its
 outcome toast name the CLI and the model that actually ran, and so does `--json` (`cli`, `model`, `notes`). Every guard is the same for both: no overwrite without
@@ -126,9 +134,19 @@ requires `omp --help` to list `--no-tools`, `--mode` and `--config`, then runs a
 data): the assistant message's `requestControls.tools` must list no declared, deferred or active tool, else the run stops with `tools-not-off` (exit 2) naming them,
 before the diff is sent. A passing probe is remembered in `omp-preflight.json` in the explain data folder, keyed by omp's version, the flags and the overlay. The real
 run's events are held to the same: a declared tool, a tool call, or events that do not say what was declared discard the answer. The login must be a subscription's:
-`omp token <provider> --list` lists the provider's OAuth accounts (an index and an identity, never a secret; only the count is read), and none is `not-subscription`
-(exit 2, "Log in with `omp login`"); no key is passed and none is in the environment. One case this cannot see: every OAuth account of the provider unusable at that
+`omp token <provider> --list` lists the provider's OAuth accounts (an index and an identity, never a secret; only the count is read, and the identity is never stored, logged or shown), and none is `not-subscription`
+(exit 2, and the error says whose login is missing, where it looked, and `omp login <provider>`); no key is passed and none is in the environment. One case this cannot see: every OAuth account of the provider unusable at that
 moment, when omp falls back to a stored API key for it.
+
+**Which login omp holds, and where (omp 19.1.0, read from its own program and `--help`; not run on a Mac).** The config root is `~/.omp` (`PI_CONFIG_DIR` renames it), the agent directory `~/.omp/agent` (a profile's
+is `~/.omp/profiles/<name>/agent`), and the logins are in `agent.db` there, a SQLite file, on macOS as on Linux: omp reads the macOS Keychain only to decrypt a browser's cookies, never for its own logins. What the isolated run
+(which links `agent.db` and nothing else) cannot see is a login omp keeps elsewhere, and the error then says exactly that instead of "not logged in": an **auth broker** (`OMP_AUTH_BROKER_URL`, or `auth.broker.url` in
+omp's settings, which `omp config get auth.broker.url` shows) holds the logins at the broker, and **`XDG_DATA_HOME`** pointing at a folder that has an `omp` folder moves `agent.db` to `<XDG_DATA_HOME>/omp`. Neither is
+the ordinary case on a Mac. If the login is somewhere else than this, run `rundr explain models` (below) and send its output.
+
+`rundr explain models [--json]` is the support tool: it prints every provider omp lists (`omp models --json`, chat models only) with whether it has an OAuth login (only whether an account exists; its name is never kept or shown), its models as
+`provider/name` with your own omp default marked, and whether `claude` is on PATH and logged in with a subscription (`claude auth status`; no model is called by any of it). Nothing is kept on disk; the Settings window runs the same
+call off the UI thread each time it opens.
 
 ## Layout
 
@@ -185,9 +203,22 @@ UI thread (`git.rs`: in this process for a folder here, through the core's `mach
 terminal's folder changes, when a local repository's HEAD, reflog or fetch record changes, and on a timer (60 seconds, while the window is in front)
 for what moves no file, such as a push. A worktree space (a linked checkout of a repository whose main checkout is a space) sits under that
 space, in the main checkout's machine group, with the branch icon in place of an avatar. A space whose branch has an open
-request (in practice a worktree) is a taller row with a second line: a state dot under its icon and the summary (`!565 in review`): the data of herdr-app's `spaces-mr` mod,
-which reads the labels `mr-watch.space`, `mr-watch.summary` and `mr-watch.status` of the running `herdr-mr-watch` terminal
-(herdr-app-utils); rundr reads the same labels from the core's terminal list, so the line appears when that watcher runs. With more than one machine
+request (in practice a worktree) is a taller row with a second line: a state dot under its icon and the summary (`!565 in review` on GitLab,
+`#12 in review` on GitHub; the word is the first that applies of draft, conflicts, checks failing, changes requested, checks running, approved, in review),
+the colour of the dot being `blocked` for failing checks, conflicts or changes requested, `done` for approved, and the plain waiting colour otherwise.
+rundr finds the request itself (`requests.rs`, `rundr-explain`'s `forge.rs`): in the background, for each space on this computer whose folder is a
+checkout on a branch with a GitHub or GitLab `origin`, `gh pr list --head <branch>` or `glab mr list --source-branch <branch>` (read-only: it never
+creates, comments on, approves or merges anything; the branch is always an argument of its own, no prompts, 20 seconds at most). A space is looked at when
+it first appears, when its branch or HEAD changes, every 90 seconds while it has an open request and every 5 minutes while it has none (the window active,
+or inactive for less than 10 minutes), and at once on the palette's "Refresh merge requests" (`requests.refresh`); at most two looks run at once, a failure
+waits twice as long each time (up to 15 minutes), and a missing or logged-out CLI stops that forge until the app restarts or a refresh, with one quiet toast
+per forge ("glab is not installed: merge requests are not watched", "Run `gh auth login` to watch pull requests"). Settings has "Watch merge requests"
+(`watch_requests`, on by default) to turn it off. Pressing the dot, or "Open request in browser" in the space's menu, opens the request with the opener a link in
+a terminal uses, only when its address is `https://` on the origin's own host; the row's tooltip adds the request's title. When a watched request becomes
+`blocked` or `done` a toast (and, with Notifications on, a system notification) names the space and the new state, once, never on the first look. The Change
+view's header shows the number as a link, and a strip says "This request targets <branch>" when that is not the branch the view compares with. `herdr-mr-watch`
+is no longer needed and its terminal tab can be closed; where it still runs, rundr reads the labels `mr-watch.space`, `mr-watch.summary` and `mr-watch.status`
+of its terminal (herdr-app's `spaces-mr` mod reads the same) for the spaces its own watcher has nothing for (another machine's, or the watcher off). With more than one machine
 known, each machine has a header (a fold, its state when it is not connected, its own `+`). Rows drag to reorder in a group where none is nested and none has a request line (the rows must be one height). A new space waits up to 1.5 seconds for its git facts before it is listed, so a worktree appears under its repository instead of jumping there.
 A right-click opens the space's menu; a double press renames it.
 
@@ -287,6 +318,9 @@ It changes nothing in a window that really has the lights, and rune's headless w
 `--scene NAME` starts the window from a synthetic state instead of a core (`--list-scenes` names
 them): `empty`, `pane`, `split`, `palette`, `toast`, `toasts`, `needs-you`, `confirm`, `peek`,
 `rail` (the sidebar folded), `avatars` (nine spaces outside any repository: the six hues, the first again, a Japanese name, an accented one, `ß`, and the home folder's `~`), `names` (how a space is named, from a real sidebar with other names), `trees` (two repositories of one name, a worktree, agents of every state), `sidebar` (herdr-app's sidebar in full: worktrees nested under their main checkout, ahead and behind, a request line, a header per machine, an agent in each group; golden at 1000x900) and `sidebar-local` (the same with every space on this computer, as in herdr-app's own screenshot). `change-review` (a synthetic change of four files: two hunks with signatures and a collapsed run between them, a second file, a lock file and a deleted file), `change-steps` (that with a walkthrough of three steps, one over unchanged lines), `change-steps-seen` (that part way read, and a second space's chip), `change-empty` and `change-loading` show the Change view from literal data, with no git; their sessions live under `$RUNDR_HOME/explain`. They have no goldens yet (those are drawn on a Mac).
+`change-plan` (the card of a change with no walkthrough, saying before a run what will be used: "Uses Auto: omp · anthropic/claude-sonnet-5-5") and `change-auth-failed` (the card after a run that could not use its model CLI: the whole
+reason as selectable text, "Try again" and "Choose model…"; the failure is fixed data, since a scene calls no CLI). Both are checked through `--tree` in `app/tests/change.rs`; they have no golden yet (goldens are drawn on a Mac). The Settings window
+is a window of its own that `--scene` cannot draw, so its "Walkthrough model" section is held by in-process layout tests in `app/src/settings_window.rs` (every row ends inside its window at 520, 560 and 900 points, for every pick and state).
 They live in `app/src/scenes.rs` and depend on no core, hostname or shell prompt, so scripts can
 run on top of them:
 

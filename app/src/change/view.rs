@@ -218,6 +218,10 @@ pub fn build(s: &Rundr, _cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>) -> El
     if let Some(strip) = v.filter(|v| v.ready_to_read()).and_then(|v| super::refresh::strip(v, k)) {
         card = card.child(strip);
     }
+    // The request is aimed at another branch than the one this view compared the work with: said, not acted on.
+    if let Some(strip) = v.filter(|v| v.ready_to_read()).and_then(|v| super::request::notice(s, &space, v.change.as_ref().and_then(|ch| ch.against.as_deref()), k)) {
+        card = card.child(strip);
+    }
     // What a run that failed its checks left, in Walkthrough mode, over the card of the walkthrough it did not replace.
     if let Some(notice) = v.filter(|v| v.ready_to_read() && v.mode == Mode::Walkthrough && !v.generation.running()).and_then(|v| super::genview::notice(v, k)) {
         card = card.child(notice).child(el().key("generate-notice-rule").w_full().h(1.0).fill(c.border_weak));
@@ -275,6 +279,11 @@ fn header(s: &Rundr, v: Option<&ChangeView>, k: &Kit, layer: &mut Vec<El>) -> El
     let mut bar = row().key("change-header").w_full().h(44.0).px(14.0).gap(12.0).center_y();
     // Cut with an ellipsis when the header is full (it is at 1000 pt with the file jump, the mode switch and the regenerate button).
     bar = bar.child(text(label).font(k.ty.small_medium).color(c.text_muted).truncate().key("change-label").shrink().min_w(0.0));
+    // The space's request, as a quiet link next to the label.
+    let space = s.change_front().unwrap_or_default();
+    if let Some(link) = super::request::link(s, space, k) {
+        bar = bar.child(link);
+    }
     // A change with no commits is named by its label alone: there is no title to add to it.
     let title = change.filter(|ch| ch.title != ch.label).map_or("", |ch| ch.title.as_str()).to_owned();
     bar = bar.child(text(title).font(k.ty.ui_medium).color(c.text_base).truncate().key("change-title").min_w(0.0).grow(1.0));

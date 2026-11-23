@@ -232,6 +232,10 @@ if [ "$1" = config ]; then
   cat "$D/omp-config"
   exit 0
 fi
+if [ "$1" = models ]; then
+  cat "$D/omp-models"
+  exit 0
+fi
 if [ "$1" = token ]; then
   read -r accounts < "$D/omp-accounts"
   if [ "$accounts" = oauth ]; then echo "1. someone@example.com (Org)"; exit 0; fi
@@ -291,6 +295,11 @@ impl Fake {
         std::fs::create_dir_all(&agent).expect("agent dir");
         std::fs::write(agent.join("agent.db"), "a login").expect("agent.db");
         std::fs::write(self.dir.join("omp-accounts"), "oauth\n").expect("accounts");
+        std::fs::write(
+            self.dir.join("omp-models"),
+            r#"{"models":[{"provider":"anthropic","kind":"chat","id":"claude-fake-1","name":"Claude Fake 1"},{"provider":"anthropic","kind":"chat","id":"claude-fake-2","name":"Claude Fake 2"},{"provider":"xai-oauth","kind":"chat","id":"grok-fake-1","name":"Grok Fake 1"}]}"#,
+        )
+        .expect("models");
         std::fs::write(self.dir.join("omp-probe"), omp_events("ok", &[])).expect("probe");
         self.omp_default(Some("anthropic/claude-fake-1"));
         self.omp_set(OmpMode::Exit1);

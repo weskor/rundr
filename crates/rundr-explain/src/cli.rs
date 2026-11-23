@@ -27,6 +27,7 @@ use crate::args::{ParsedArgs, parse_change_args};
 use crate::change;
 use crate::generator::llm::{Cancel, Reason};
 use crate::generator::omp::is_selector;
+use crate::generator::catalogue::{CatalogueOptions, catalogue};
 use crate::generator::{CliChoice, GenError, GenOpts, Outcome, Phase, Progress, Status, generate, model_fits, tmp_in};
 use crate::paths::{resolve_path, rundr_home_from};
 use crate::store::read_change_file;
@@ -36,16 +37,22 @@ pub const USAGE: &str = "rundr explain generate --repo=<path> (--ref=<commit | a
                         [--timeout=<seconds per attempt, default 300>] [--out=<file>] [--force] [--json]
 rundr explain generate --change=<session.json> [--cli=auto|claude|omp] [--model=<m>] [--timeout=<s>] [--out=<file>] [--force] [--json]
 rundr explain import <dir> [--json]
+rundr explain models [--json]
 
 --cli picks the model CLI: omp, claude, or auto (the default: omp when it is on PATH, passes its checks (tools off, a subscription login) and has a
 model, else claude when it is on PATH and logged in with a subscription). A model with a / (--model=<provider/name>, for example
 anthropic/claude-sonnet-5-5) is omp's and one without (sonnet) is claude's; with --cli=omp or --cli=claude a model of the other kind is an
 error, and with auto the CLI that cannot use it runs with its own default and the result says so. With no --model, omp uses your own default
-model (`omp config get modelRoles`, its `default` role: provider/name with an optional :level, passed on as --thinking) and claude its own.
+model (`omp config get modelRoles`, its `default` role: provider/name with an optional :level, passed on as --thinking) and claude its own. With
+auto, a default whose provider has no OAuth login is passed over for the first provider that has one (its first model), then claude.
 Both run with tools off and a subscription login, never an API key.
 
 import copies the sessions of an Electron explain-mr data folder (<dir>/sessions/**) into rundr's own, and never
 overwrites a file that is already there.
+
+models prints what a run can use, for support: the providers omp lists (`omp models --json`) with whether each has an OAuth login (`omp token <provider> --list`:
+only whether there is an account is read, never its name), their chat models as provider/name with your own omp default marked, and whether claude is
+on PATH and ready. --json prints the same as one object.
 
 Exit codes: 0 written (also a summary for a change with no hunk to quote); 1 usage or change error;
 2 model CLI failure (or the run was cancelled); 3 a walkthrough exists and --force was not given;
@@ -189,6 +196,7 @@ pub fn run(args: &[String], io: &mut Io) -> i32 {
     match command.as_str() {
         "generate" => run_generate(&args[1..], io),
         "import" => run_import(&args[1..], io),
+        "models" => run_models(&args[1..], io),
         other => {
             let message = format!("unknown command {}. See `rundr explain --help`.", serde_json::to_string(other).unwrap_or_default());
             fail(io, 1, "usage", &message)
@@ -315,6 +323,28 @@ fn data_home_in(env: &[(String, String)]) -> PathBuf {
     let get = |name: &str| env.iter().find(|(k, _)| k == name).map(|(_, v)| v.as_str());
     let home = get("HOME").map_or_else(|| PathBuf::from("/"), PathBuf::from);
     rundr_home_from(get("RUNDR_HOME").map(OsStr::new), &home).join("explain")
+}
+
+/// `models [--json]`: what a run can use ([`catalogue`]). Informational: exit 0 whatever is or is not available; 2 only for a cancel.
+fn run_models(args: &[String], io: &mut Io) -> i32 {
+    if let Some(other) = args.iter().find(|a| *a != "--json") {
+        let message = format!("unexpected argument {}. See `rundr explain --help`.", serde_json::to_string(other).unwrap_or_default());
+        return fail(io, 1, "usage", &message);
+    }
+    let tmp = tmp_in(&io.env);
+    let result = catalogue(&CatalogueOptions { env: &io.env, tmp: &tmp, cancel: &io.cancel });
+    let home = io.env.iter().find(|(k, _)| k == "HOME").map(|(_, v)| PathBuf::from(v)).filter(|h| h.is_absolute());
+    match result {
+        Ok(found) if args.is_empty() => {
+            text(&mut *io.stdout, &found.to_text(home.as_deref()));
+            0
+        }
+        Ok(found) => {
+            line(&mut *io.stdout, &found.to_json());
+            0
+        }
+        Err(err) => fail(io, 2, err.reason.as_str(), &err.explain()),
+    }
 }
 
 fn run_generate(args: &[String], io: &mut Io) -> i32 {
