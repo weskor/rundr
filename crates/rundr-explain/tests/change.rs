@@ -8,7 +8,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, OnceLock};
 
-use common::{Temp, commit_all, git, make_repo, temp_dir, write};
+use common::{Temp, commit_all, git, make_repo, temp_dir, temp_dir_until_exit, write};
 use rundr_explain::change::{EMPTY_TREE, Origin, parse_origin, resolve, validate_pr, validate_rev};
 use rundr_explain::model::{ChangeSpec, Forge, ResolvedChange, Target};
 
@@ -27,7 +27,9 @@ struct Fixture {
 fn fixture() -> &'static Fixture {
     static F: OnceLock<Fixture> = OnceLock::new();
     F.get_or_init(|| {
-        let repo = make_repo();
+        // A static is never dropped: both folders go when the process exits.
+        let repo = temp_dir_until_exit();
+        git(&repo.path, &["init", "-q"]);
         let r = &repo.path;
         write(r, "a.txt", "one\n");
         let c1 = commit_all(r, "first");
@@ -41,7 +43,7 @@ fn fixture() -> &'static Fixture {
         // Untracked, so it does not move HEAD: the "; rm -rf x" payload must leave it alone.
         write(r, "x", "still here\n");
 
-        let shim = temp_dir();
+        let shim = temp_dir_until_exit();
         let log = shim.path.join("spawn.log");
         let pwned = shim.path.join("pwned");
         let record = |name: &str| format!("#!/bin/sh\nprintf '%s\\n' \"{name} $*\" >> \"$EMR_SPAWN_LOG\"\n");

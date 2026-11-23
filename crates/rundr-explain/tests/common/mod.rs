@@ -4,7 +4,7 @@
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::{Once, OnceLock};
+use std::sync::{Mutex, Once, OnceLock};
 
 pub mod fake;
 pub mod fixtures;
@@ -38,9 +38,9 @@ pub fn real_git() -> &'static Path {
     REAL_GIT.get().map(PathBuf::as_path).unwrap_or(Path::new("git"))
 }
 
-/// A fresh directory under the system temp dir, removed when dropped.
+/// A fresh directory under the system temp dir, named `rundr-explain-<random>`, removed when dropped (also when the test panics).
 pub struct Temp {
-    _dir: TempDir,
+    _dir: Option<TempDir>,
     pub path: PathBuf,
 }
 
@@ -48,7 +48,31 @@ pub fn temp_dir() -> Temp {
     init();
     let dir = tempfile::Builder::new().prefix("rundr-explain-").tempdir().expect("temp dir");
     let path = dir.path().canonicalize().expect("canonical temp dir");
-    Temp { _dir: dir, path }
+    Temp { _dir: Some(dir), path }
+}
+
+/// Folders that must outlive every test of the binary (a fixture in a `static`, which is never dropped); removed by [`remove_at_exit`].
+static UNTIL_EXIT: Mutex<Vec<TempDir>> = Mutex::new(Vec::new());
+
+extern "C" fn remove_at_exit() {
+    // Dropping a `TempDir` removes it. The test harness ends the process with `exit`, which runs this hook.
+    UNTIL_EXIT.lock().unwrap_or_else(|e| e.into_inner()).clear();
+}
+
+/// [`temp_dir`] for a fixture that lives in a `static`: nothing drops a static, so the folder is removed when the process exits instead.
+pub fn temp_dir_until_exit() -> Temp {
+    static HOOK: Once = Once::new();
+    let mut temp = temp_dir();
+    HOOK.call_once(|| {
+        // SAFETY: `remove_at_exit` is an `extern "C"` function that takes no arguments and does not unwind.
+        unsafe {
+            libc::atexit(remove_at_exit);
+        }
+    });
+    if let Some(dir) = temp._dir.take() {
+        UNTIL_EXIT.lock().unwrap_or_else(|e| e.into_inner()).push(dir);
+    }
+    temp
 }
 
 /// Test setup only: runs the real git with a throwaway identity. Returns trimmed stdout.

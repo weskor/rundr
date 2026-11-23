@@ -87,6 +87,7 @@ pub const COMMANDS: &[Command] = &[
     cmd("change.files", &[], "In the Change view: jump to any file of the repository at the head of the change, by fuzzy name."),
     cmd("change.grep", &[], "In the Change view: search the whole repository at the head of the change (prefix re: for a regular expression)."),
     cmd("change.summary", &[], "In the Change view: the closing summary: hunks reviewed, only scrolled past and pending, lines seen, notes, and exporting the notes."),
+    cmd("change.tree", &[opt("to")], "In the Change view: show the file tree beside the diff or hide it (\"toggle\", the default), or move the keys into it and back (\"focus\"). It follows the file being read; Enter or a press on a file jumps the diff to it."),
     // The app.
     cmd("app.help", &[], "Show the keys."),
     cmd("app.palette", &[], "Open the command palette: every command by name, with its key."),
@@ -195,6 +196,8 @@ pub fn palette_entries() -> Vec<(String, String)> {
     add("Close change", "change.close");
     add("Generate walkthrough", "change.generate");
     add("Closing summary", "change.summary");
+    add("Toggle file tree", "change.tree");
+    add("Focus file tree", "change.tree:focus");
     add("Notes of the change", "change.notes");
     add("Go to file in the change", "change.files");
     add("Search the repository", "change.grep");

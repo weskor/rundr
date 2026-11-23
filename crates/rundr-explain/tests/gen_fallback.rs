@@ -22,7 +22,7 @@ fn reasons() -> Vec<String> {
 }
 
 fn meta() -> SummaryMeta {
-    SummaryMeta { model: Some("claude-fake-1".to_string()), attempts: 2, generated_at: "2026-11-18T22:00:00.000Z".to_string() }
+    SummaryMeta { cli: Cli::Claude, model: Some("claude-fake-1".to_string()), attempts: 2, generated_at: "2026-11-18T22:00:00.000Z".to_string() }
 }
 
 #[test]
@@ -80,6 +80,15 @@ fn mixes_them_per_field_and_names_the_change_by_its_label_when_it_has_no_title()
     assert!(only_title.summary.contains("Files changed (3), +3 -2:"));
     assert_eq!(only_title.meta.cli, Cli::Claude);
 
+    // The summary names the CLI that wrote the text it kept.
+    let from_omp = build_summary(
+        &change_of(),
+        &diff(),
+        &Partial { title: Some("Model title".into()), summary: None },
+        &reasons(),
+        SummaryMeta { cli: Cli::Omp, ..meta() },
+    );
+    assert_eq!(from_omp.meta.cli, Cli::Omp);
     let mut untitled = change_of();
     untitled.title = "  ".into();
     untitled.description = String::new();

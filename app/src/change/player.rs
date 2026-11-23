@@ -74,10 +74,10 @@ fn none_state(v: &ChangeView, k: &Kit) -> El {
     let c = &k.c;
     let what = ("what", "A walkthrough is a guided tour of a change: it is cut into steps, each with a short narration that lights up word by word, a diagram that builds up as you go and the code the step is about.".to_owned(), c.text_muted);
     if v.generation.running() {
-        let how = ("how", "claude is writing it for this change. It checks what it wrote against the diff before anything is saved, and the walkthrough shows here when it is done.".to_owned(), c.text_muted);
+        let how = ("how", format!("{} is writing it for this change. It checks what it wrote against the diff before anything is saved, and the walkthrough shows here when it is done.", genview::who(v)), c.text_muted);
         return card(k, "change-generating-card", "Generating the walkthrough\u{2026}", vec![what, how], Some(genview::card_extra(v, k)));
     }
-    let how = ("how", "Writing one takes a model, so it is made on request: rundr asks claude, signed in with your Claude subscription and with its tools off, and checks the answer against the diff before it saves anything.".to_owned(), c.text_muted);
+    let how = ("how", "Writing one takes a model, so it is made on request: rundr asks claude or omp (the Settings window says which), signed in with your subscription and with its tools off, and checks the answer against the diff before it saves anything.".to_owned(), c.text_muted);
     let after = col().key("after").gap(10.0).child(row().key("generate-actions").child(genview::button(k))).child(text("Press 2 to read the diff in the meantime.").font(k.ty.ui).color(c.text_faint).key("read").wrap());
     card(k, "change-walkthrough", "No walkthrough yet", vec![what, how], Some(after))
 }

@@ -69,7 +69,8 @@ fn refuses_a_key_that_could_leave_the_sessions_directory() {
 
 #[test]
 fn atomic_write_creates_the_parent_directory_and_leaves_only_the_file() {
-    let dir = temp_dir().path.join("deep").join("er");
+    let root = temp_dir();
+    let dir = root.path.join("deep").join("er");
     write_json_atomic(&dir.join("v.json"), &serde_json::json!({ "a": 1 })).expect("write");
     assert_eq!(names(&dir), ["v.json"]);
     let text = fs::read_to_string(dir.join("v.json")).expect("read");

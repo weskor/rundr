@@ -2,6 +2,7 @@
 mod common;
 
 use std::fs;
+use std::path::Path;
 use std::time::{Duration, Instant};
 
 use common::fake::*;
@@ -19,11 +20,11 @@ const SECRETS: [(&str, &str); 7] = [
 ];
 
 fn call(bin: &Bin, prompt: &str, model: Option<&str>, timeout: Duration) -> Result<ModelAnswer, ModelCliError> {
-    call_with(&bin.env(&[]), prompt, model, timeout, &Cancel::new())
+    call_with(&bin.tmp(), &bin.env(&[]), prompt, model, timeout, &Cancel::new())
 }
 
-fn call_with(env: &[(String, String)], prompt: &str, model: Option<&str>, timeout: Duration, cancel: &Cancel) -> Result<ModelAnswer, ModelCliError> {
-    call_model(&CallOptions { prompt, model, timeout, env, cancel })
+fn call_with(tmp: &Path, env: &[(String, String)], prompt: &str, model: Option<&str>, timeout: Duration, cancel: &Cancel) -> Result<ModelAnswer, ModelCliError> {
+    call_model(&CallOptions { prompt, model, timeout, env, cancel, tmp })
 }
 
 fn secs(n: u64) -> Duration {
@@ -91,8 +92,8 @@ fn none_of_the_named_api_keys_reach_the_child_when_the_parent_has_them_all() {
     let mut extra: Vec<(&str, &str)> = SECRETS.to_vec();
     extra.push(("CLAUDE_CODE_USE_BEDROCK", "1"));
     let env = bin.env(&extra);
-    call_with(&env, "x", None, secs(20), &Cancel::new()).expect("answer");
-    preflight(&env, &Cancel::new()).expect("preflight");
+    call_with(&bin.tmp(), &env, "x", None, secs(20), &Cancel::new()).expect("answer");
+    preflight(&env, &bin.tmp(), &Cancel::new()).expect("preflight");
 
     let records = bin.records();
     assert_eq!(records.iter().map(|r| r.kind.as_str()).collect::<Vec<_>>(), ["print", "help", "auth"]);
@@ -107,18 +108,19 @@ fn none_of_the_named_api_keys_reach_the_child_when_the_parent_has_them_all() {
 }
 
 #[test]
-fn runs_in_a_fresh_empty_directory_outside_the_project_and_removes_it() {
+fn runs_in_a_fresh_empty_directory_outside_the_project_made_in_the_temp_root_it_was_given_and_removes_it() {
     let root = temp_dir();
     let bin = fake(&root, vec![answer("ok")]);
     call(&bin, "x", None, secs(20)).expect("answer");
     let record = &bin.prints()[0];
-    let tmp = std::env::temp_dir().canonicalize().expect("temp dir");
+    let tmp = bin.tmp().canonicalize().expect("temp root");
     let name = record.cwd.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     assert_eq!(record.cwd.parent(), Some(tmp.as_path()));
     assert!(name.starts_with("explain-mr-"), "{name}");
     assert_ne!(record.cwd, std::env::current_dir().expect("cwd"));
     assert!(record.cwd_entries.is_empty());
     assert!(!record.cwd.exists());
+    assert!(bin.left_in_tmp().is_empty(), "{:?}", bin.left_in_tmp());
 }
 
 #[test]
@@ -157,7 +159,7 @@ fn no_cli_on_path_is_not_found_decided_before_anything_is_spawned() {
     let error = call(&bin, "x", None, secs(20)).expect_err("not found");
     assert_eq!(error.reason, Reason::NotFound);
     assert!(error.detail.contains("claude login"));
-    assert_eq!(reason(preflight(&bin.env(&[]), &Cancel::new())), Reason::NotFound);
+    assert_eq!(reason(preflight(&bin.env(&[]), &bin.tmp(), &Cancel::new())), Reason::NotFound);
 }
 
 #[test]
@@ -165,7 +167,7 @@ fn a_cli_that_cannot_be_started_is_a_spawn_failure() {
     let root = temp_dir();
     let bin = make_bin(&root, Claude::Broken);
     assert_eq!(reason(call(&bin, "x", None, secs(20))), Reason::Spawn);
-    assert_eq!(reason(preflight(&bin.env(&[]), &Cancel::new())), Reason::Spawn);
+    assert_eq!(reason(preflight(&bin.env(&[]), &bin.tmp(), &Cancel::new())), Reason::Spawn);
 }
 
 #[test]
@@ -253,7 +255,8 @@ fn a_cancel_kills_the_group_with_sigkill_for_a_grandchild_that_ignores_sigterm()
     let env = bin.env(&[]);
     let worker = {
         let cancel = cancel.clone();
-        std::thread::spawn(move || call_with(&env, "x", None, secs(60), &cancel))
+        let tmp = bin.tmp();
+        std::thread::spawn(move || call_with(&tmp, &env, "x", None, secs(60), &cancel))
     };
     assert!(wait_for(secs(20), || read_pid(&pid_file).is_some()), "no grandchild pid");
     let pid = read_pid(&pid_file).expect("pid");
@@ -275,7 +278,7 @@ fn a_cancel_that_is_already_set_starts_nothing() {
     let bin = fake(&root, vec![answer("ok")]);
     let cancel = Cancel::new();
     cancel.cancel();
-    assert_eq!(reason(call_with(&bin.env(&[]), "x", None, secs(20), &cancel)), Reason::Cancelled);
+    assert_eq!(reason(call_with(&bin.tmp(), &bin.env(&[]), "x", None, secs(20), &cancel)), Reason::Cancelled);
     assert!(bin.records().is_empty());
 }
 
@@ -294,7 +297,7 @@ fn more_than_4_mb_of_output_is_too_large_and_the_child_is_killed() {
 fn preflight_passes_for_a_cli_that_lists_tools_and_is_logged_in_through_a_subscription() {
     let root = temp_dir();
     let bin = make_bin(&root, Claude::Fake);
-    preflight(&bin.env(&[]), &Cancel::new()).expect("preflight");
+    preflight(&bin.env(&[]), &bin.tmp(), &Cancel::new()).expect("preflight");
     let argv: Vec<Vec<String>> = bin.records().into_iter().map(|r| r.argv).collect();
     assert_eq!(argv, [vec!["--help".to_string()], vec!["auth".to_string(), "status".to_string()]]);
 }
@@ -304,7 +307,7 @@ fn preflight_help_without_tools_aborts_before_any_prompt_is_sent() {
     let root = temp_dir();
     let bin = make_bin(&root, Claude::Fake);
     bin.set(&Scenario { help_without_tools: true, calls: vec![answer("ok")], ..Scenario::default() });
-    let error = preflight(&bin.env(&[]), &Cancel::new()).expect_err("no tools flag");
+    let error = preflight(&bin.env(&[]), &bin.tmp(), &Cancel::new()).expect_err("no tools flag");
     assert_eq!(error.reason, Reason::NoToolsFlag);
     assert_eq!(bin.kinds(), ["help"]);
 }
@@ -314,7 +317,7 @@ fn preflight_refuses_an_api_key_login_with_a_message_naming_the_fix() {
     let root = temp_dir();
     let bin = make_bin(&root, Claude::Fake);
     bin.set(&Scenario { auth: "api-key", ..Scenario::default() });
-    let error = preflight(&bin.env(&[]), &Cancel::new()).expect_err("api key");
+    let error = preflight(&bin.env(&[]), &bin.tmp(), &Cancel::new()).expect_err("api key");
     assert_eq!(error.reason, Reason::NotSubscription);
     assert!(error.detail.contains("claude login") && error.detail.contains("api_key"), "{}", error.detail);
 }
@@ -325,7 +328,7 @@ fn preflight_refuses_a_logged_out_cli_and_unreadable_status_the_same_way() {
     let bin = make_bin(&root, Claude::Fake);
     for auth in ["logged-out", "garbage"] {
         bin.set(&Scenario { auth, ..Scenario::default() });
-        let error = preflight(&bin.env(&[]), &Cancel::new()).expect_err(auth);
+        let error = preflight(&bin.env(&[]), &bin.tmp(), &Cancel::new()).expect_err(auth);
         assert_eq!(error.reason, Reason::NotSubscription, "{auth}");
         assert!(error.detail.contains("claude login"), "{auth}: {}", error.detail);
     }

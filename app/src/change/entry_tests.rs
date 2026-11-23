@@ -15,27 +15,24 @@ use std::path::PathBuf;
 
 #[path = "../../tests/common/fake_claude.rs"]
 mod fake_claude;
-use fake_claude::{Fake, Mode as Say, good_answer, is_alive, wait_for};
-
-/// The folder a test's worktree and fake live in, removed when the test ends.
-struct Clean(PathBuf);
-
-impl Drop for Clean {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
+use fake_claude::{Fake, Mode as Say, OmpMode, good_answer, is_alive, wait_for};
 
 /// A window over a real worktree (three commits ahead of `origin/main`), its view loaded by the real loader and in Walkthrough mode, with a
-/// fake `claude` (`claude` false: none on the generator's PATH) behind `generate_env`.
+/// fake `claude` (`claude` false: none on the generator's PATH) behind `generate_env`. The folder the worktree and the fake live in goes
+/// when the window does, after every process the fake started has been killed.
 struct Win {
     s: Rundr,
     wt: PathBuf,
     fake: Fake,
-    _clean: Clean,
+    _clean: crate::tmp::Tmp,
 }
 
 fn window(name: &str, claude: bool) -> Win {
+    window_with(name, claude, false)
+}
+
+/// [`window`] with a fake `omp` next to the fake `claude` (`omp` true) as well; which one runs is the Settings' choice.
+fn window_with(name: &str, claude: bool, omp: bool) -> Win {
     let (root, wt) = worktree(name);
     let mut s = scene(name, "change-review");
     s.model.space_mut("sp1").unwrap().folder = wt.to_string_lossy().into_owned();
@@ -45,8 +42,9 @@ fn window(name: &str, claude: bool) -> Win {
     s.changes.insert("sp1".into(), v);
     s.ui.change.get_mut("sp1").unwrap().mode = Mode::Walkthrough;
     let fake = Fake::new(&root, claude);
+    let fake = if omp { fake.with_omp() } else { fake };
     s.generate_env = Some(fake.env());
-    Win { s, wt, fake, _clean: Clean(root) }
+    Win { s, wt, fake, _clean: root }
 }
 
 fn view_of(s: &Rundr) -> &ChangeView {
@@ -138,7 +136,8 @@ fn without_a_walkthrough_the_command_runs_at_once_the_answer_is_written_and_the_
     assert_eq!(w.s.ui.change["sp1"].mode, Mode::Walkthrough);
     let on_disk: rundr_explain::model::Walkthrough = serde_json::from_slice(&std::fs::read(w.file()).unwrap()).unwrap();
     assert_eq!(on_disk.title, "Made in the window");
-    assert!(w.toasts().is_empty(), "a walkthrough that is written needs no toast");
+    assert_eq!(w.toasts(), ["Walkthrough made with claude: Model claude-fake-1."], "a quiet toast names the CLI and the model that made it");
+    assert!(w.fake.left_in_tmp().is_empty(), "{:?}", w.fake.left_in_tmp());
 }
 
 #[test]
@@ -259,12 +258,12 @@ fn review_1_a_view_opens_over_a_walkthrough_file_that_cannot_be_read_with_its_co
 }
 
 #[test]
-fn no_claude_on_the_path_is_a_toast_and_the_file_stays_byte_for_byte() {
+fn no_cli_on_the_path_is_a_toast_naming_both_and_the_file_stays_byte_for_byte() {
     let mut w = window("gen-absent", false);
     w.run("change.generate", Value::Null);
     assert!(w.finish());
     let said = w.toasts();
-    assert!(said.iter().any(|t| t.starts_with("claude is not on PATH") && t.contains("claude login")), "{said:?}");
+    assert!(said.iter().any(|t| t.starts_with("Neither omp nor claude is on PATH") && t.contains("claude login") && t.contains("omp login")), "{said:?}");
     assert!(!w.file().exists(), "nothing was written");
     w.put_walkthrough("Keep me");
     let before = w.sha().unwrap();
@@ -287,6 +286,214 @@ fn a_model_that_exits_with_an_error_is_a_toast_and_the_file_stays_byte_for_byte(
     assert!(said.iter().any(|t| t.starts_with("claude stopped with an error") && t.contains("overloaded")), "{said:?}");
     assert_eq!(w.sha(), Some(before));
     assert_eq!(w.view().walkthrough.as_ref().map(|x| x.title.as_str()), Some("Keep me"));
+}
+
+// ---- the model CLI and model of the Settings window ------------------------------------------------------------------------------
+
+const OMP_MODEL: &str = "anthropic/claude-fake-1";
+
+/// Settings: the CLI `cli` and the model `model`, as the Settings window would have written them.
+fn choose(w: &mut Win, cli: crate::settings::ExplainCli, model: &str) {
+    w.s.settings.explain_cli = cli;
+    w.s.settings.explain_model = model.to_owned();
+}
+
+fn meta_of(w: &Win) -> (rundr_explain::model::Cli, Option<String>) {
+    let on_disk: rundr_explain::model::Walkthrough = serde_json::from_slice(&std::fs::read(w.file()).unwrap()).unwrap();
+    (on_disk.meta.cli, on_disk.meta.model)
+}
+
+#[test]
+fn omp_chosen_in_settings_with_a_model_writes_the_walkthrough_and_the_run_says_which_cli_and_model_it_asks() {
+    use crate::settings::ExplainCli;
+    let mut w = window_with("gen-omp-ok", false, true);
+    choose(&mut w, ExplainCli::Omp, OMP_MODEL);
+
+    // A run that is under way says who it asks, in the list and in the card's sentence.
+    w.fake.omp_set(OmpMode::Hang);
+    w.run("change.generate", Value::Null);
+    assert!(wait_for(20.0, || {
+        w.s.poll_change_at(1.0, &mut Tx::default());
+        w.fake.omp_calls() == 1
+    }));
+    w.s.poll_change_at(1.1, &mut Tx::default());
+    let labels: Vec<String> = w.view().generation.run.as_ref().unwrap().seen.iter().map(generate::phase_label).collect();
+    assert_eq!(labels.last().map(String::as_str), Some("Ask omp (anthropic/claude-fake-1)"), "{labels:?}");
+    assert_eq!(genview::who(w.view()), "omp (anthropic/claude-fake-1)");
+    w.s.change_generate_cancel();
+    assert!(w.finish());
+
+    // Then one that is answered: omp's own flags, the diff on stdin, and the file says omp.
+    let index = w.view().index.clone().unwrap();
+    w.fake.omp_set(OmpMode::Answer(good_answer(&index, "Made by omp").to_string(), vec![]));
+    w.run("change.generate", Value::Null);
+    assert!(w.finish());
+    assert_eq!(w.fake.omp_calls(), 2);
+    let args = w.fake.omp_args();
+    for flag in ["-p", "--no-tools", "--no-session", "--model=anthropic/claude-fake-1"] {
+        assert!(args.iter().any(|a| a == flag), "{flag} is in {args:?}");
+    }
+    assert_eq!(args[args.iter().position(|a| a == "--mode").expect("--mode") + 1], "json");
+    assert!(w.fake.omp_prompt().contains("hunk"), "the diff went to omp on stdin");
+    assert_eq!(w.view().walkthrough.as_ref().map(|x| x.title.as_str()), Some("Made by omp"));
+    assert_eq!(meta_of(&w), (rundr_explain::model::Cli::Omp, Some(OMP_MODEL.to_owned())));
+    let said = w.toasts();
+    assert!(said.iter().any(|t| t.starts_with("Generation cancelled")) && said.iter().any(|t| t.starts_with("Walkthrough made with omp: Model anthropic/claude-fake-1.")), "{said:?}");
+    assert!(w.fake.left_in_tmp().is_empty(), "{:?}", w.fake.left_in_tmp());
+}
+
+#[test]
+fn auto_asks_omp_first_even_when_claude_is_installed_and_falls_back_to_claude_saying_what_the_model_setting_did() {
+    use crate::settings::ExplainCli;
+    // Both installed, no model: omp, with its own default. Claude is not started.
+    let mut w = window_with("gen-auto-omp-first", true, true);
+    choose(&mut w, ExplainCli::Auto, "");
+    let index = w.view().index.clone().unwrap();
+    w.fake.omp_set(OmpMode::Answer(good_answer(&index, "Made by omp first").to_string(), vec![]));
+    w.answer("Made by claude");
+    w.run("change.generate", Value::Null);
+    assert!(w.finish());
+    assert_eq!(w.view().walkthrough.as_ref().map(|x| x.title.as_str()), Some("Made by omp first"));
+    assert_eq!((meta_of(&w).0, w.fake.calls()), (rundr_explain::model::Cli::Omp, 0), "claude was not asked");
+
+    // omp offers a tool in its probe: claude runs (with its own default: the setting was omp's), and the toast says both things.
+    let mut w = window_with("gen-auto-fallback", true, true);
+    choose(&mut w, ExplainCli::Auto, OMP_MODEL);
+    w.fake.omp_probe_declares(&["report_issue"]);
+    w.answer("Made by claude after omp");
+    w.run("change.generate", Value::Null);
+    assert!(w.finish());
+    assert_eq!(w.view().walkthrough.as_ref().map(|x| x.title.as_str()), Some("Made by claude after omp"));
+    assert_eq!((meta_of(&w).0, w.fake.omp_calls()), (rundr_explain::model::Cli::Claude, 0), "no diff went to omp");
+    assert!(!w.fake.args().iter().any(|a| a.starts_with("--model")), "claude ran with its own default model: {:?}", w.fake.args());
+    let said = w.toasts();
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(said[0].starts_with("Walkthrough made with claude: Model claude-fake-1."), "{said:?}");
+    assert!(said[0].contains("omp still offers tools: report_issue") && said[0].contains("claude used its default model; the model setting applies to omp."), "{said:?}");
+
+    // omp not installed, a model that is omp's: claude's default, and the toast says the setting applies to omp.
+    let mut w = window_with("gen-omp-absent", true, false);
+    choose(&mut w, ExplainCli::Auto, OMP_MODEL);
+    w.answer("Made by claude, no omp");
+    w.run("change.generate", Value::Null);
+    assert!(w.finish());
+    assert_eq!(meta_of(&w).0, rundr_explain::model::Cli::Claude);
+    let said = w.toasts();
+    assert_eq!(said, ["Walkthrough made with claude: Model claude-fake-1. claude used its default model; the model setting applies to omp."]);
+
+    // A claude model name with omp installed: omp runs with its own default, and says the setting applies to claude.
+    let mut w = window_with("gen-omp-claude-model", true, true);
+    choose(&mut w, ExplainCli::Auto, "sonnet");
+    let index = w.view().index.clone().unwrap();
+    w.fake.omp_set(OmpMode::Answer(good_answer(&index, "Made by omp").to_string(), vec![]));
+    w.run("change.generate", Value::Null);
+    assert!(w.finish());
+    assert_eq!((meta_of(&w).0, w.fake.calls()), (rundr_explain::model::Cli::Omp, 0));
+    let said = w.toasts();
+    assert!(said.len() == 1 && said[0].contains("the model setting sonnet applies to claude"), "{said:?}");
+
+    // omp absent, a claude name: claude gets it, nothing to say.
+    let mut w = window_with("gen-claude-model", true, false);
+    choose(&mut w, ExplainCli::Auto, "sonnet");
+    w.answer("Made by claude");
+    w.run("change.generate", Value::Null);
+    assert!(w.finish());
+    assert!(w.fake.args().iter().any(|a| a == "--model=sonnet"), "{:?}", w.fake.args());
+    assert_eq!(w.toasts(), ["Walkthrough made with claude: Model claude-fake-1."]);
+}
+
+#[test]
+fn omp_with_no_model_in_settings_runs_the_users_own_default_and_without_one_the_toast_says_so_and_nothing_is_sent() {
+    use crate::settings::ExplainCli;
+    // No model in Settings: omp's own default (`omp config get modelRoles`), with its thinking level as --thinking.
+    let mut w = window_with("gen-omp-default", false, true);
+    choose(&mut w, ExplainCli::Omp, "");
+    w.fake.omp_default(Some("anthropic/claude-fake-1:medium"));
+    let index = w.view().index.clone().unwrap();
+    w.fake.omp_set(OmpMode::Answer(good_answer(&index, "Made with the default").to_string(), vec![]));
+    w.run("change.generate", Value::Null);
+    assert!(w.finish());
+    assert_eq!(w.fake.omp_config_args(), "config get modelRoles --json");
+    let args = w.fake.omp_args();
+    assert!(args.iter().any(|a| a == "--model=anthropic/claude-fake-1") && args.iter().any(|a| a == "--thinking=medium"), "{args:?}");
+    assert_eq!(meta_of(&w), (rundr_explain::model::Cli::Omp, Some(OMP_MODEL.to_owned())), "the model that ran is recorded");
+    let said = w.toasts();
+    assert_eq!(said, ["Walkthrough made with omp: Model anthropic/claude-fake-1."], "the toast names the CLI and the model that ran");
+
+    // No default model set: the explicit omp says so, nothing is sent and the file stays.
+    let mut w = window_with("gen-omp-nomodel", false, true);
+    w.put_walkthrough("Keep me");
+    let before = w.sha().unwrap();
+    choose(&mut w, ExplainCli::Omp, "");
+    w.fake.omp_default(None);
+    w.run("change.generate", json!({ "confirmed": true }));
+    assert!(w.finish());
+    let said = w.toasts();
+    assert!(said.iter().any(|t| t.starts_with("The model setting cannot be used") && t.contains("omp has no default model: set one in Settings or with --model")), "{said:?}");
+    assert_eq!(w.fake.omp_calls(), 0);
+    assert_eq!(w.sha(), Some(before));
+    assert_eq!(w.view().walkthrough.as_ref().map(|x| x.title.as_str()), Some("Keep me"));
+
+    // A Claude model name with omp chosen is the same kind of mistake, and is told before anything runs.
+    let mut w = window_with("gen-omp-claude-name", true, true);
+    choose(&mut w, ExplainCli::Omp, "sonnet");
+    w.run("change.generate", Value::Null);
+    assert!(w.finish());
+    let said = w.toasts();
+    assert!(said.iter().any(|t| t.starts_with("The model setting cannot be used") && t.contains("Claude model name")), "{said:?}");
+    assert_eq!((w.fake.omp_calls(), w.fake.calls()), (0, 0));
+    choose(&mut w, ExplainCli::Claude, OMP_MODEL);
+    w.run("change.generate", Value::Null);
+    assert!(w.finish());
+    let said = w.toasts();
+    assert!(said.iter().any(|t| t.starts_with("The model setting cannot be used") && t.contains("model for omp")), "{said:?}");
+    assert_eq!((w.fake.omp_calls(), w.fake.calls()), (0, 0));
+}
+
+#[test]
+fn omp_that_still_offers_tools_is_a_toast_naming_them_and_the_file_stays_byte_for_byte() {
+    use crate::settings::ExplainCli;
+    // The probe finds them: no diff is sent.
+    let mut w = window_with("gen-omp-probe-tools", false, true);
+    w.put_walkthrough("Keep me");
+    let before = w.sha().unwrap();
+    choose(&mut w, ExplainCli::Omp, OMP_MODEL);
+    w.fake.omp_probe_declares(&["report_issue", "mcp__basic_memory_delete_note"]);
+    w.run("change.generate", json!({ "confirmed": true }));
+    assert!(w.finish());
+    let said = w.toasts();
+    assert!(said.iter().any(|t| t.starts_with("omp still offers tools") && t.contains("omp still offers tools: report_issue, mcp__basic_memory_delete_note")), "{said:?}");
+    assert_eq!(w.fake.omp_calls(), 0, "the diff was never sent");
+    assert_eq!(w.sha(), Some(before.clone()));
+
+    // The real run's events show one: the answer is discarded.
+    let mut w = window_with("gen-omp-run-tools", false, true);
+    w.put_walkthrough("Keep me");
+    let before_run = w.sha().unwrap();
+    choose(&mut w, ExplainCli::Omp, OMP_MODEL);
+    let index = w.view().index.clone().unwrap();
+    w.fake.omp_set(OmpMode::Answer(good_answer(&index, "Must not be written").to_string(), vec!["bash"]));
+    w.run("change.generate", json!({ "confirmed": true }));
+    assert!(w.finish());
+    assert_eq!(w.fake.omp_calls(), 1);
+    let said = w.toasts();
+    assert!(said.iter().any(|t| t.starts_with("omp still offers tools") && t.contains("bash")), "{said:?}");
+    assert_eq!(w.sha(), Some(before_run));
+    assert_eq!(w.view().walkthrough.as_ref().map(|x| x.title.as_str()), Some("Keep me"));
+}
+
+#[test]
+fn omp_with_no_subscription_login_is_a_toast_that_says_to_log_in_and_sends_nothing() {
+    use crate::settings::ExplainCli;
+    let mut w = window_with("gen-omp-login", false, true);
+    choose(&mut w, ExplainCli::Omp, OMP_MODEL);
+    w.fake.omp_accounts("none");
+    w.run("change.generate", Value::Null);
+    assert!(w.finish());
+    let said = w.toasts();
+    assert!(said.iter().any(|t| t.starts_with("omp is not logged in with a subscription") && t.contains("omp login")), "{said:?}");
+    assert_eq!(w.fake.omp_calls(), 0);
+    assert!(!w.file().exists(), "nothing was written");
 }
 
 #[test]

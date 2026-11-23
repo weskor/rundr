@@ -40,6 +40,8 @@ pub mod rows;
 pub mod select;
 pub mod shared;
 pub mod steps;
+pub mod tree;
+pub mod treeview;
 pub mod view;
 pub mod walk;
 #[cfg(test)]
@@ -114,6 +116,9 @@ pub struct ChangeUi {
     pub front: bool,
     pub mode: Mode,
     pub cursor: Option<Anchor>,
+    /// Whether the file tree beside the diff was shown or hidden by hand (see `tree`); by default it shows where there is room.
+    #[serde(skip_serializing_if = "tree::Pref::is_auto")]
+    pub tree: tree::Pref,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -327,6 +332,8 @@ pub struct ChangeView {
     pub generation: generate::Gen,
     /// Where the pinned range stands with the repository: a newer one known, a look or a refresh going on (see `refresh`).
     pub range: refresh::Range,
+    /// The file tree beside the diff: its model, scope, filter and what it follows (see `tree`).
+    pub tree: tree::Pane,
 }
 
 impl ChangeView {
@@ -376,6 +383,7 @@ impl ChangeView {
             offer: false,
             generation: generate::Gen::default(),
             range: refresh::Range::default(),
+            tree: tree::Pane::default(),
             was_read: None,
             columns: 0,
             digits: 3,
@@ -453,6 +461,7 @@ impl ChangeView {
         self.change = Some(change);
         self.index = Some(index);
         self.blobs = Some(blobs);
+        self.tree_rebuild();
         if let Some((compose, place)) = put_back {
             self.compose = self.compose_placed(compose, &place);
         }
@@ -1389,6 +1398,7 @@ impl Rundr {
                 }
             }
             changed |= self.pan_poll(&id, now, tx);
+            changed |= self.change_tree_follow(&id, tx);
         }
         self.change_save(now, tx);
         if let Some(at) = self.change_dirty
@@ -1403,6 +1413,7 @@ impl Rundr {
     /// Writes the cursor and mode of the front view into `ui.change`, to be saved a moment later.
     fn change_remember(&mut self, tx: &mut Tx) {
         let Some(id) = self.change_front().map(str::to_owned) else { return };
+        self.change_tree_follow(&id, tx);
         let Some(v) = self.changes.get_mut(&id) else { return };
         // Lines opened above the cursor (a bar's down button) push its row down, maybe out of the window.
         if let Some(from) = v.reveal.take() {
@@ -1471,11 +1482,11 @@ impl Rundr {
         used
     }
 
-    fn change_key_used(&mut self, ev: &rune::KeyEvent, tx: &mut Tx) -> bool {
-        use crate::keys::{Action, Focus};
-        let Some(id) = self.change_front().map(str::to_owned) else { return false };
+    /// The sequencer's share of a key: sequences it completes run, and whether the key was used (held as the start of one, completed
+    /// one, or swallowed after `space`). The file tree feeds it too, so `space t` works from inside it.
+    pub(super) fn change_sequence(&mut self, id: &str, ev: &rune::KeyEvent, tx: &mut Tx) -> bool {
         if let Some(token) = keys::token_of(ev)
-            && let Some(v) = self.changes.get_mut(&id).filter(|v| v.ready_to_read() && v.mode == Mode::Review)
+            && let Some(v) = self.changes.get_mut(id).filter(|v| v.ready_to_read() && v.mode == Mode::Review)
         {
             let fed = v.seq.feed(&token, tx.clock());
             if let Some(due) = v.seq.due() {
@@ -1484,9 +1495,16 @@ impl Rundr {
             for act in fed.fired {
                 self.change_act(act, tx);
             }
-            if fed.taken {
-                return true;
-            }
+            return fed.taken;
+        }
+        false
+    }
+
+    fn change_key_used(&mut self, ev: &rune::KeyEvent, tx: &mut Tx) -> bool {
+        use crate::keys::{Action, Focus};
+        let Some(id) = self.change_front().map(str::to_owned) else { return false };
+        if self.change_sequence(&id, ev, tx) {
+            return true;
         }
         // Escape in the rail gives the keys back to the diff before it closes anything.
         if matches!(ev.key, rune::Key::Escape)
@@ -1553,7 +1571,13 @@ impl Rundr {
                         toast = Some(("Coverage", message));
                     }
                 }
-                Act::Rail => v.toggle_rail(),
+                Act::Rail => {
+                    v.toggle_rail();
+                    // The keys of the rail are the window's: the file tree gives its own back.
+                    if v.rail.focus {
+                        tx.blur();
+                    }
+                }
                 Act::Down | Act::Up if v.rail.focus => v.rail_move(act == Act::Down, tx),
                 Act::Activate if v.rail.focus => {
                     let n = v.rail.cursor;

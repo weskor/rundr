@@ -26,8 +26,15 @@ enum Sidebar {
     Rail,
 }
 
+thread_local! {
+    /// The folder the windows of this test keep their files in. Windows write to it after `window` returns (what `Rundr` saves as it goes), so
+    /// the guard lives as long as the test's thread, which is the test.
+    static HOME: crate::tmp::Tmp = crate::tmp::Tmp::new("window-test");
+}
+
 fn window(scene: &str, size: (f32, f32), insets: ChromeInsets, sidebar: Sidebar) -> Runtime<Rundr> {
-    let home = std::env::temp_dir().join(format!("rundr-window-test-{}-{:?}", std::process::id(), std::thread::current().id()));
+    let home = HOME.with(|h| h.to_path_buf());
+    let _ = std::fs::remove_dir_all(&home);
     std::fs::create_dir_all(&home).unwrap();
     settings::TEST_HOME.with(|h| *h.borrow_mut() = Some(home.clone()));
     let app = rune::App::new(AppSpec::new("test", (1.0, 1.0), no_state, super::view));

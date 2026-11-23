@@ -1,7 +1,8 @@
-//! The one place a model is run: `claude -p` with every tool, MCP server, slash command and setting source off,
+//! The place `claude` is run: `claude -p` with every tool, MCP server, slash command and setting source off,
 //! the prompt on stdin, in an empty scratch directory, with the stripped environment from [`super::env`]. The child
 //! leads its own process group so a timeout, a cancel or a runaway answer takes down everything it started (the
-//! `claude` on PATH may be a wrapper script). Port of `tools/explain-mr/src/core/gen/llm.ts`.
+//! `claude` on PATH may be a wrapper script). Port of `tools/explain-mr/src/core/gen/llm.ts`. The pieces that run any
+//! CLI (`run`, the scratch directory, the error type) are shared with [`super::omp`], which runs omp.
 //!
 //! Everything blocks. A run polls its [`Cancel`] and its deadline every few milliseconds, so the cancelling side is
 //! another thread (or a signal handler's watcher) that calls [`Cancel::cancel`].
@@ -16,15 +17,17 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, Once, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde_json::Value;
 
+use crate::model::Cli;
+
 use super::env::child_env;
 
-/// Why the model CLI failed. The CLI maps each to exit code 2.
+/// Why the model CLI failed. The CLI maps each to exit code 2 (`NoModel` to exit code 1: it is a usage error).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Reason {
     NotFound,
@@ -36,6 +39,11 @@ pub enum Reason {
     TooLarge,
     NoToolsFlag,
     NotSubscription,
+    /// omp only: the probe (or the run itself) found the request offering a tool, so no prompt was sent or no answer was kept.
+    ToolsNotOff,
+    /// The model setting cannot be used: omp has no default model and none was given, the one given or found is not `provider/name`, or it is of
+    /// the other CLI's kind (an explicit CLI with a model that has, or lacks, a `/`).
+    NoModel,
     Cancelled,
 }
 
@@ -52,6 +60,8 @@ impl Reason {
             Reason::TooLarge => "too-large",
             Reason::NoToolsFlag => "no-tools-flag",
             Reason::NotSubscription => "not-subscription",
+            Reason::ToolsNotOff => "tools-not-off",
+            Reason::NoModel => "no-model",
             Reason::Cancelled => "cancelled",
         }
     }
@@ -62,16 +72,23 @@ impl Reason {
 pub struct ModelCliError {
     pub reason: Reason,
     pub detail: String,
+    /// Which CLI failed; [`Cli::None`] for a cancel and for the error that says neither CLI could be used.
+    pub cli: Cli,
 }
 
 impl ModelCliError {
-    fn new(reason: Reason, detail: impl Into<String>) -> Self {
-        ModelCliError { reason, detail: detail.into() }
+    /// A failure of the `claude` CLI.
+    pub(super) fn new(reason: Reason, detail: impl Into<String>) -> Self {
+        ModelCliError::of(Cli::Claude, reason, detail)
+    }
+
+    pub(super) fn of(cli: Cli, reason: Reason, detail: impl Into<String>) -> Self {
+        ModelCliError { reason, detail: detail.into(), cli }
     }
 
     /// The error of a run stopped by its [`Cancel`].
     pub fn cancelled() -> Self {
-        ModelCliError::new(Reason::Cancelled, "Generation was cancelled.")
+        ModelCliError::of(Cli::None, Reason::Cancelled, "Generation was cancelled.")
     }
 }
 
@@ -127,6 +144,8 @@ pub struct CallOptions<'a> {
     /// The parent environment: `PATH` is searched for `claude` and [`child_env`] builds the child's from it.
     pub env: &'a [(String, String)],
     pub cancel: &'a Cancel,
+    /// The directory the call's scratch directory is made in (see [`super::GenOpts::tmp`]).
+    pub tmp: &'a Path,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -153,8 +172,8 @@ pub const CLAUDE_PRINT_ARGS: [&str; 11] = [
 
 pub const MAX_STDOUT_BYTES: usize = 4 * 1024 * 1024;
 const MAX_STDERR_BYTES: usize = 64 * 1024;
-const PREFLIGHT_TIMEOUT: Duration = Duration::from_secs(20);
-const PREFLIGHT_MAX_BYTES: usize = 1024 * 1024;
+pub(super) const PREFLIGHT_TIMEOUT: Duration = Duration::from_secs(20);
+pub(super) const PREFLIGHT_MAX_BYTES: usize = 1024 * 1024;
 /// SIGTERM to the group first; SIGKILL to whatever is left after this long.
 const KILL_GRACE: Duration = Duration::from_secs(3);
 /// After SIGKILL, how long to wait for the pipes before giving up on a process that left the group.
@@ -208,7 +227,7 @@ pub fn find_on_path(name: &str, path_var: Option<&str>) -> Option<PathBuf> {
     None
 }
 
-fn env_value<'a>(env: &'a [(String, String)], name: &str) -> Option<&'a str> {
+pub(super) fn env_value<'a>(env: &'a [(String, String)], name: &str) -> Option<&'a str> {
     env.iter().find(|(key, _)| key == name).map(|(_, value)| value.as_str())
 }
 
@@ -218,19 +237,43 @@ fn require_claude(env: &[(String, String)]) -> Result<PathBuf, ModelCliError> {
     })
 }
 
-/// A fresh empty directory (no CLAUDE.md, no settings, no repo in reach), removed when dropped.
-struct Scratch {
-    path: PathBuf,
+/// The CLI's name as a person writes it.
+pub(super) fn cli_name(cli: Cli) -> &'static str {
+    match cli {
+        Cli::Claude => "claude",
+        Cli::Omp => "omp",
+        Cli::None => "the model CLI",
+    }
+}
+
+/// A fresh empty directory (no CLAUDE.md, no settings, no repo in reach), removed when dropped, by [`Cancel::kill_and_clean`] and
+/// [`kill_all_and_clean`], and, for a process that leaves while a run is still going on, by the hook [`Scratch::create`] installs
+/// (`atexit`, so every ordinary way out of the process: `main` returning, `std::process::exit`).
+pub(super) struct Scratch {
+    pub(super) path: PathBuf,
 }
 
 impl Scratch {
-    fn create(cancel: &Cancel) -> Result<Scratch, ModelCliError> {
+    /// `explain-mr-<pid>-<time>-<n>` under `tmp` (an absolute, existing directory), mode 0700.
+    pub(super) fn create(tmp: &Path, cancel: &Cancel, cli: Cli) -> Result<Scratch, ModelCliError> {
         static COUNTER: AtomicU64 = AtomicU64::new(0);
+        static EXIT_HOOK: Once = Once::new();
+        extern "C" fn at_exit() {
+            kill_all_and_clean();
+        }
+        let refused = |why: String| ModelCliError::of(cli, Reason::Spawn, format!("Could not create a scratch directory for {}: {why}", cli_name(cli)));
+        if !tmp.is_absolute() {
+            return Err(refused(format!("{} is not an absolute path", tmp.display())));
+        }
+        // SAFETY: `at_exit` is a plain `extern "C" fn()` that only takes the registries' locks, kills process groups and removes directories.
+        EXIT_HOOK.call_once(|| unsafe {
+            libc::atexit(at_exit);
+        });
         let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos();
         let mut last = None;
         for _ in 0..8 {
             let name = format!("explain-mr-{}-{nanos:x}-{}", std::process::id(), COUNTER.fetch_add(1, Ordering::Relaxed));
-            let path = std::env::temp_dir().join(name);
+            let path = tmp.join(name);
             match DirBuilder::new().mode(0o700).create(&path) {
                 Ok(()) => {
                     locked(&SCRATCH_DIRS).push((cancel.owner(), path.clone()));
@@ -243,8 +286,7 @@ impl Scratch {
                 }
             }
         }
-        let why = last.map(|e| e.to_string()).unwrap_or_default();
-        Err(ModelCliError::new(Reason::Spawn, format!("Could not create a scratch directory for claude: {why}")))
+        Err(refused(last.map(|e| e.to_string()).unwrap_or_default()))
     }
 }
 
@@ -275,25 +317,27 @@ impl Drop for LiveGroup {
     }
 }
 
-struct RunOptions<'a> {
-    args: &'a [&'a str],
-    cwd: &'a Path,
-    stdin: &'a str,
-    timeout: Duration,
-    max_bytes: usize,
-    env: &'a [(String, String)],
-    cancel: &'a Cancel,
+pub(super) struct RunOptions<'a> {
+    pub(super) cli: Cli,
+    pub(super) args: &'a [&'a str],
+    pub(super) cwd: &'a Path,
+    pub(super) stdin: &'a str,
+    pub(super) timeout: Duration,
+    pub(super) max_bytes: usize,
+    /// The child's whole environment: whatever the caller built from [`child_env`] (and, for omp, [`super::env::omp_env`]).
+    pub(super) env: &'a [(String, String)],
+    pub(super) cancel: &'a Cancel,
 }
 
-struct RunResult {
-    code: Option<i32>,
-    signal: Option<i32>,
-    stdout: String,
-    stderr: String,
+pub(super) struct RunResult {
+    pub(super) code: Option<i32>,
+    pub(super) signal: Option<i32>,
+    pub(super) stdout: String,
+    pub(super) stderr: String,
 }
 
-fn spawn_error(command: &Path, err: &dyn fmt::Display) -> ModelCliError {
-    ModelCliError::new(Reason::Spawn, format!("Could not start {}: {err}", command.display()))
+fn spawn_error(cli: Cli, command: &Path, err: &dyn fmt::Display) -> ModelCliError {
+    ModelCliError::of(cli, Reason::Spawn, format!("Could not start {}: {err}", command.display()))
 }
 
 fn timeout_text(timeout: Duration) -> String {
@@ -304,7 +348,7 @@ fn timeout_text(timeout: Duration) -> String {
 /// Runs the CLI to completion. Returns only for a child that closed on its own; a timeout, a cancel or too much
 /// output marks the run failed at that moment, kills the process group and returns the error once the child is
 /// gone, so nothing it prints or exits with afterwards can count.
-fn run(command: &Path, o: &RunOptions<'_>) -> Result<RunResult, ModelCliError> {
+pub(super) fn run(command: &Path, o: &RunOptions<'_>) -> Result<RunResult, ModelCliError> {
     if o.cancel.is_cancelled() {
         return Err(ModelCliError::cancelled());
     }
@@ -312,12 +356,12 @@ fn run(command: &Path, o: &RunOptions<'_>) -> Result<RunResult, ModelCliError> {
     cmd.args(o.args)
         .current_dir(o.cwd)
         .env_clear()
-        .envs(child_env(o.env))
+        .envs(o.env.iter().map(|(name, value)| (name, value)))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .process_group(0);
-    let mut child = cmd.spawn().map_err(|err| spawn_error(command, &err))?;
+    let mut child = cmd.spawn().map_err(|err| spawn_error(o.cli, command, &err))?;
     let pgid = i32::try_from(child.id()).ok();
     let _live = LiveGroup::new(o.cancel, pgid);
 
@@ -376,14 +420,16 @@ fn run(command: &Path, o: &RunOptions<'_>) -> Result<RunResult, ModelCliError> {
             let why = if o.cancel.is_cancelled() {
                 Some(ModelCliError::cancelled())
             } else if now >= deadline {
-                Some(ModelCliError::new(
+                Some(ModelCliError::of(
+                    o.cli,
                     Reason::Timeout,
-                    format!("claude did not answer within {} s and was stopped.", timeout_text(o.timeout)),
+                    format!("{} did not answer within {} s and was stopped.", cli_name(o.cli), timeout_text(o.timeout)),
                 ))
             } else if out.len() > o.max_bytes {
-                Some(ModelCliError::new(
+                Some(ModelCliError::of(
+                    o.cli,
                     Reason::TooLarge,
-                    format!("claude printed more than {} bytes and was stopped.", o.max_bytes),
+                    format!("{} printed more than {} bytes and was stopped.", cli_name(o.cli), o.max_bytes),
                 ))
             } else {
                 None
@@ -409,7 +455,7 @@ fn run(command: &Path, o: &RunOptions<'_>) -> Result<RunResult, ModelCliError> {
             }
         }
         if status.is_none() {
-            status = child.try_wait().map_err(|err| spawn_error(command, &err))?;
+            status = child.try_wait().map_err(|err| spawn_error(o.cli, command, &err))?;
         }
         if stdout_closed && status.is_some() {
             break;
@@ -446,14 +492,14 @@ fn run(command: &Path, o: &RunOptions<'_>) -> Result<RunResult, ModelCliError> {
     }
     let status = match status {
         Some(status) => status,
-        None => child.wait().map_err(|err| spawn_error(command, &err))?,
+        None => child.wait().map_err(|err| spawn_error(o.cli, command, &err))?,
     };
     let stderr = String::from_utf8_lossy(&locked(&stderr_buf)).into_owned();
     Ok(RunResult { code: status.code(), signal: status.signal(), stdout: String::from_utf8_lossy(&out).into_owned(), stderr })
 }
 
 /// One printable line from the end of some child output, for an error message.
-fn tail(text: &str, max: usize) -> String {
+pub(super) fn tail(text: &str, max: usize) -> String {
     let mut flat = String::with_capacity(text.len());
     let mut in_run = false;
     for c in text.chars() {
@@ -491,7 +537,7 @@ fn signal_name(signal: i32) -> String {
     known.iter().find(|(n, _)| *n == signal).map(|(_, name)| (*name).to_string()).unwrap_or_else(|| format!("signal {signal}"))
 }
 
-fn describe_exit(result: &RunResult) -> String {
+pub(super) fn describe_exit(result: &RunResult) -> String {
     match (result.signal, result.code) {
         (Some(signal), _) => format!("was killed by {}", signal_name(signal)),
         (None, Some(code)) => format!("exited with code {code}"),
@@ -499,34 +545,36 @@ fn describe_exit(result: &RunResult) -> String {
     }
 }
 
-fn parse_object(text: &str) -> Option<serde_json::Map<String, Value>> {
+pub(super) fn parse_object(text: &str) -> Option<serde_json::Map<String, Value>> {
     match serde_json::from_str::<Value>(text) {
         Ok(Value::Object(map)) => Some(map),
         _ => None,
     }
 }
 
-/// A stricter form of `/^\s+--tools\b/m`: the option itself on a line of its own, not `--tools-something`.
-fn lists_tools_flag(help: &str) -> bool {
+/// A stricter form of `/^\s+--flag\b/m`: the option itself on a line of its own, not `--flag-something` and not a mention in prose.
+pub(super) fn lists_flag(help: &str, flag: &str) -> bool {
     help.split(['\n', '\r']).any(|line| {
         let rest = line.trim_start_matches([' ', '\t']);
         line.len() > rest.len()
-            && rest.strip_prefix("--tools").is_some_and(|after| after.chars().next().is_none_or(|c| matches!(c, ' ' | '\t' | ',' | '<' | '=')))
+            && rest.strip_prefix(flag).is_some_and(|after| after.chars().next().is_none_or(|c| matches!(c, ' ' | '\t' | ',' | '<' | '=')))
     })
 }
 
 /// Once per run, before any prompt is sent: the installed CLI must list `--tools` in its help (the generator never
-/// runs a model with tools on) and must be logged in through a Claude subscription, not an API key.
-pub fn preflight(env: &[(String, String)], cancel: &Cancel) -> Result<(), ModelCliError> {
+/// runs a model with tools on) and must be logged in through a Claude subscription, not an API key. Its scratch directory is made in `tmp`.
+pub fn preflight(env: &[(String, String)], tmp: &Path, cancel: &Cancel) -> Result<(), ModelCliError> {
     let claude = require_claude(env)?;
-    let scratch = Scratch::create(cancel)?;
+    let scratch = Scratch::create(tmp, cancel, Cli::Claude)?;
+    let child_env = child_env(env);
     let base = |args: &'static [&'static str]| RunOptions {
+        cli: Cli::Claude,
         args,
         cwd: &scratch.path,
         stdin: "",
         timeout: PREFLIGHT_TIMEOUT,
         max_bytes: PREFLIGHT_MAX_BYTES,
-        env,
+        env: &child_env,
         cancel,
     };
 
@@ -534,7 +582,7 @@ pub fn preflight(env: &[(String, String)], cancel: &Cancel) -> Result<(), ModelC
     if help.code != Some(0) {
         return Err(ModelCliError::new(Reason::Exit, format!("`claude --help` {}. {}", describe_exit(&help), tail(&help.stderr, 400))));
     }
-    if !lists_tools_flag(&help.stdout) {
+    if !lists_flag(&help.stdout, "--tools") {
         return Err(ModelCliError::new(
             Reason::NoToolsFlag,
             "`claude --help` does not list the --tools option, so the model cannot be run with tools off. Update Claude Code (`claude update`) and try again.",
@@ -590,16 +638,18 @@ pub fn call_model(options: &CallOptions<'_>) -> Result<ModelAnswer, ModelCliErro
     if let Some(arg) = &model_arg {
         args.push(arg);
     }
-    let scratch = Scratch::create(options.cancel)?;
+    let scratch = Scratch::create(options.tmp, options.cancel, Cli::Claude)?;
+    let child_env = child_env(options.env);
     let result = run(
         &claude,
         &RunOptions {
+            cli: Cli::Claude,
             args: &args,
             cwd: &scratch.path,
             stdin: options.prompt,
             timeout: options.timeout,
             max_bytes: MAX_STDOUT_BYTES,
-            env: options.env,
+            env: &child_env,
             cancel: options.cancel,
         },
     )?;

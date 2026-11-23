@@ -31,6 +31,10 @@ mod theme;
 mod titles;
 mod toasts;
 mod views;
+/// The scratch folder guard the integration tests use too: the only way a unit test makes a folder under the system temp dir.
+#[cfg(test)]
+#[path = "../tests/common/tmp.rs"]
+mod tmp;
 
 use rune::{AppSpec, Cx, El, Ime, KeyEvent, Tx};
 use state::{Host, Rundr};

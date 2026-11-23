@@ -98,3 +98,34 @@ fn does_not_change_the_parent() {
     assert_eq!(child_env(&parent), env(&[("PATH", "/usr/bin")]));
     assert_eq!(parent, copy);
 }
+
+#[test]
+fn omp_gets_the_allowlist_without_the_names_that_move_its_files_and_the_runs_own_directories() {
+    use rundr_explain::generator::env::omp_env;
+    use std::path::Path;
+
+    let mut parent = env(&[
+        ("PATH", "/usr/bin"),
+        ("HOME", "/home/wes"),
+        ("LANG", "en_GB.UTF-8"),
+        ("XDG_CONFIG_HOME", "/home/wes/.config"),
+        ("XDG_DATA_HOME", "/home/wes/.local/share"),
+        ("CLAUDE_CONFIG_DIR", "/home/wes/.claude"),
+        ("PI_CODING_AGENT_DIR", "/home/wes/.omp/agent"),
+        ("PI_PROFILE", "work"),
+        ("OMP_PROFILE", "work"),
+        ("PI_CONFIG_DIR", ".omp"),
+        ("PI_NATIVES_DIR", "/evil"),
+        ("PI_AUTO_QA_PUSH_TOKEN", "secret"),
+    ]);
+    parent.extend(env(&SECRETS));
+    let scratch = Path::new("/tmp/explain-mr-1");
+    let got = omp_env(&parent, &scratch.join("home"), &scratch.join("agent"), None);
+    assert_eq!(
+        got,
+        env(&[("PATH", "/usr/bin"), ("LANG", "en_GB.UTF-8"), ("HOME", "/tmp/explain-mr-1/home"), ("PI_CODING_AGENT_DIR", "/tmp/explain-mr-1/agent")])
+    );
+    let with_natives = omp_env(&parent, &scratch.join("home"), &scratch.join("agent"), Some(Path::new("/home/wes/.omp/natives")));
+    assert_eq!(with_natives.last(), Some(&("PI_NATIVES_DIR".to_string(), "/home/wes/.omp/natives".to_string())), "the generator's own, never the parent's /evil");
+    assert_eq!(with_natives.iter().filter(|(k, _)| k == "PI_NATIVES_DIR").count(), 1);
+}

@@ -3,7 +3,7 @@
 //! with a "Cancel" button either way), the header's icon button once a walkthrough exists, and the notice a run that failed its
 //! checks leaves. Kit tokens and components only.
 
-use super::generate::{Last, phase_label};
+use super::generate::{Last, asked, phase_label};
 use super::ChangeView;
 use crate::state::Rundr;
 use crate::views;
@@ -63,6 +63,13 @@ fn rows(v: &ChangeView) -> Vec<(String, Mark)> {
         out.push(("Write the walkthrough".to_owned(), Mark::Later));
     }
     out
+}
+
+/// Who the run asks, for the card's sentence: the CLI and model the model call named (`claude`, `omp (anthropic/claude-sonnet-5-5)`), or
+/// "The model" before the call.
+pub fn who(v: &ChangeView) -> String {
+    let call = v.generation.run.as_ref().and_then(|run| run.seen.iter().rev().find(|p| p.phase == Phase::Call));
+    call.map_or_else(|| "The model".to_owned(), |p| asked(p).to_owned())
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

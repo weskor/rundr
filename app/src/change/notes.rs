@@ -388,8 +388,8 @@ mod tests {
 
     #[test]
     fn notes_are_written_a_moment_after_the_last_change_and_once() {
-        let dir = std::env::temp_dir().join(format!("rundr-notes-{}-{:?}", std::process::id(), std::thread::current().id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let tmp = crate::tmp::Tmp::new("notes");
+        let dir = tmp.join("session");
         let (file, hunk) = first();
         let notes = Notes::open(NotesFile::default(), Some(dir.clone()));
         assert!(notes.save_at().is_none());
@@ -406,14 +406,11 @@ mod tests {
         notes.delete(1, 20.0);
         notes.flush().unwrap();
         assert_eq!(store::load_notes(&dir).unwrap().notes.len(), 1, "a flush writes at once");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn review_2_a_note_whose_save_failed_is_kept_tried_again_and_reported_once() {
-        let base = std::env::temp_dir().join(format!("rundr-notes-blocked-{}-{:?}", std::process::id(), std::thread::current().id()));
-        let _ = std::fs::remove_dir_all(&base);
-        std::fs::create_dir_all(&base).unwrap();
+        let base = crate::tmp::Tmp::new("notes-blocked");
         let dir = base.join("session");
         std::fs::write(&dir, "in the way").unwrap();
         let (file, hunk) = first();
@@ -427,13 +424,12 @@ mod tests {
         notes.flush().unwrap();
         assert!(!notes.unsaved());
         assert_eq!(store::load_notes(&dir).unwrap().notes.len(), 1);
-        let _ = std::fs::remove_dir_all(&base);
     }
 
     #[test]
     fn review_4_views_of_one_session_hold_the_same_notes_so_neither_deletes_what_the_other_added() {
-        let dir = std::env::temp_dir().join(format!("rundr-notes-shared-{}-{:?}", std::process::id(), std::thread::current().id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let tmp = crate::tmp::Tmp::new("notes-shared");
+        let dir = tmp.join("session");
         let (file, hunk) = first();
         let a = Notes::open(NotesFile::default(), Some(dir.clone()));
         let b = Notes::open(NotesFile::default(), Some(dir.clone()));
@@ -445,7 +441,6 @@ mod tests {
         let mut bodies: Vec<String> = store::load_notes(&dir).unwrap().notes.into_iter().map(|n| n.body).collect();
         bodies.sort();
         assert_eq!(bodies, ["n1 from a", "n2 from b"], "one write holds both");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -454,7 +449,8 @@ mod tests {
         let old = Notes::default();
         old.commit(&file, &hunk, lines(3, 3), None, "typed during the refresh", 1.0);
         let shared = old.get(0).unwrap().id.clone();
-        let dir = std::env::temp_dir().join(format!("rundr-notes-new-{}-{:?}", std::process::id(), std::thread::current().id()));
+        let tmp = crate::tmp::Tmp::new("notes-new");
+        let dir = tmp.join("session");
         let new = Notes::open(NotesFile { notes: vec![old.get(0).unwrap().clone()], ..NotesFile::default() }, Some(dir.clone()));
         old.commit(&file, &hunk, lines(8, 8), None, "and another", 2.0);
         assert!(new.absorb(&old, 3.0));
@@ -462,6 +458,5 @@ mod tests {
         assert!(new.all().iter().any(|n| n.id == shared) && new.all().iter().any(|n| n.body == "and another"));
         assert!(new.unsaved());
         assert!(!new.absorb(&old, 4.0), "the same again adds nothing");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

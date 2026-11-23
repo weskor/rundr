@@ -2,7 +2,7 @@
 //! Every change is written at once and the main window reloads it live (it also watches
 //! the file, so editing by hand works the same way).
 
-use crate::settings::{self, ChangeStyle, DEFAULT_FONT, MAX_FONT, MAX_ZOOM, MIN_FONT, MIN_ZOOM, Settings, TextSmoothing, Theme};
+use crate::settings::{self, ChangeStyle, DEFAULT_FONT, ExplainCli, MAX_FONT, MAX_ZOOM, MIN_FONT, MIN_ZOOM, Settings, TextSmoothing, Theme};
 use crate::state::Rundr;
 use rune::{AppHandle, Cx, El, KeyEvent, ScrollSpec, TextEdit, Tx, WindowHandle, col, el, row, text};
 use rune_kit::{ControlSize, IconButton, IconButtonVariant, Kit, SegmentedControl, Switch, TextInput};
@@ -30,10 +30,12 @@ pub struct SettingsUi {
     /// What's wrong with the file on disk, if a hand edit broke it.
     pub error: Option<String>,
     pub font: TextEdit,
+    /// The model for the walkthrough CLI (`explain_model`).
+    pub model: TextEdit,
 }
 
 pub fn init() -> SettingsUi {
-    let mut s = SettingsUi { settings: Settings::default(), error: None, font: TextEdit::new("") };
+    let mut s = SettingsUi { settings: Settings::default(), error: None, font: TextEdit::new(""), model: TextEdit::new("") };
     s.load();
     s
 }
@@ -45,6 +47,9 @@ impl SettingsUi {
                 self.error = None;
                 if s.font != self.settings.font || self.font.text.is_empty() {
                     self.font = TextEdit::new(s.font.clone());
+                }
+                if s.explain_model != self.settings.explain_model || self.model.text.is_empty() {
+                    self.model = TextEdit::new(s.explain_model.clone());
                 }
                 self.settings = s;
             }
@@ -192,6 +197,62 @@ pub fn view(s: &SettingsUi, cx: &mut Cx<SettingsUi>) -> El {
                 })
                 .build(k),
         );
+    let clis = ExplainCli::ALL.map(ExplainCli::label);
+    let explain_cli = row()
+        .key("explain-cli")
+        .w_full()
+        .py(6.0)
+        .gap(16.0)
+        .center_y()
+        .justify_between()
+        .child(
+            col()
+                .key("explain-cli-words")
+                .gap(2.0)
+                .min_w(0.0)
+                .shrink()
+                .child(text("Model CLI").font(k.ty.ui).color(c.text_base))
+                .child(text("Who writes walkthroughs. Auto prefers omp, and uses Claude when omp cannot be used. Both run with no tools and a subscription login").font(k.ty.small).color(c.text_muted).wrap()),
+        )
+        .child(
+            SegmentedControl::new(&clis, ExplainCli::ALL.iter().position(|m| *m == st.explain_cli))
+                .label("Model CLI")
+                .on_pick(|s: &mut SettingsUi, i: usize, _tx: &mut Tx| {
+                    s.settings.explain_cli = ExplainCli::ALL[i.min(2)];
+                    s.apply();
+                })
+                .build(k),
+        );
+    let explain_model = row()
+        .key("explain-model")
+        .w_full()
+        .py(6.0)
+        .gap(16.0)
+        .center_y()
+        .justify_between()
+        .child(
+            col()
+                .key("explain-model-words")
+                .gap(2.0)
+                .min_w(0.0)
+                .shrink()
+                .child(text("Model").font(k.ty.ui).color(c.text_base))
+                .child(text("provider/name, for example anthropic/claude-sonnet-5-5. Empty is your own default in omp. A name with no / is a Claude name").font(k.ty.small).color(c.text_muted).wrap()),
+        )
+        .child(
+            TextInput::new(&s.model)
+                .placeholder("Your omp default")
+                .label("Model for walkthroughs")
+                .width(Some(240.0))
+                .on_edit(|s: &mut SettingsUi| &mut s.model)
+                .on_key(|_: &mut SettingsUi, _: &KeyEvent, _: &mut Tx| false)
+                .on_change(|s: &mut SettingsUi, _tx: &mut Tx| {
+                    s.settings.explain_model = s.model.text.trim().to_owned();
+                    s.apply();
+                })
+                .build(k)
+                .key("explain-model-input"),
+        );
     let smoothings = ["Auto", "On", "Off"];
     let smoothing = row()
         .key("smoothing")
@@ -295,6 +356,9 @@ pub fn view(s: &SettingsUi, cx: &mut Cx<SettingsUi>) -> El {
         .child(smoothing)
         .child(section(k, "Change view"))
         .child(change_style)
+        .child(section(k, "Walkthroughs"))
+        .child(explain_cli)
+        .child(explain_model)
         .child(section(k, "Alerts"))
         .child(toggle(k, "sounds", "Sounds", "A sound when an agent needs you or finishes unseen", st.sounds, |s| s.sounds = !s.sounds))
         .child(toggle(k, "notifications", "Notifications", "A system notification for the same", st.notifications, |s| s.notifications = !s.notifications,));
@@ -314,13 +378,15 @@ mod tests {
     use rune::{Env, Runtime};
 
     /// The Settings window drawn in process, over a folder of its own for settings.json.
-    fn window(name: &str) -> (Runtime<SettingsUi>, std::path::PathBuf) {
-        let home = std::env::temp_dir().join(format!("rundr-settings-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&home);
-        std::fs::create_dir_all(&home).unwrap();
-        settings::TEST_HOME.with(|h| *h.borrow_mut() = Some(home.clone()));
+    fn window(name: &str) -> (Runtime<SettingsUi>, crate::tmp::Tmp) {
+        window_sized(name, (560.0, 760.0))
+    }
+
+    fn window_sized(name: &str, size: (f32, f32)) -> (Runtime<SettingsUi>, crate::tmp::Tmp) {
+        let home = crate::tmp::Tmp::new(&format!("settings-{name}"));
+        settings::TEST_HOME.with(|h| *h.borrow_mut() = Some(home.to_path_buf()));
         let text = rune::text::TextSystem::new(rune_theme_opencode::FONTS, rune_theme_opencode::FAMILIES);
-        let mut rt = Runtime::with_text(init(), view, (560.0, 760.0), Env::new(true, 1.0), text);
+        let mut rt = Runtime::with_text(init(), view, size, Env::new(true, 1.0), text);
         for _ in 0..4 {
             rt.frame(1.0 / 60.0);
         }
@@ -335,7 +401,7 @@ mod tests {
 
     #[test]
     fn the_change_style_is_a_segmented_control_of_three_that_fits_its_row_and_shows_the_current_style() {
-        let (rt, home) = window("fits");
+        let (rt, _home) = window("fits");
         let row = rect_of(&rt, "change-style");
         let group = rt.elements().iter().find(|e| e.role == "radiogroup" && e.path.contains("/change-style/")).expect("the segmented control").rect;
         assert!(group[0] + group[2] <= row[0] + row[2] + 0.5, "the control ends inside its row: {group:?} in {row:?}");
@@ -346,7 +412,6 @@ mod tests {
         // The indicator is under the first segment, which is the default style.
         let (indicator, first) = (rect_of(&rt, "indicator"), rect_of(&rt, "segment0"));
         assert!(indicator.iter().zip(first).all(|(a, b)| (a - b).abs() < 0.5 || a.is_nan()), "{indicator:?} {first:?}");
-        let _ = std::fs::remove_dir_all(home);
     }
 
     #[test]
@@ -367,6 +432,67 @@ mod tests {
             assert!(text.contains(&format!(r#""change_style": "{written}""#)), "{text}");
             assert_eq!(settings::Settings::parse(&text).unwrap().change_style, want, "what the main window reads back");
         }
-        let _ = std::fs::remove_dir_all(home);
+    }
+
+    /// The first element with `key` inside the row called `row`.
+    fn rect_in(rt: &Runtime<SettingsUi>, row: &str, key: &str) -> [f32; 4] {
+        let inside = |path: &str| key == row || path.contains(&format!("/{row}/"));
+        rt.elements().iter().find(|e| e.key.as_deref() == Some(key) && inside(&e.path)).unwrap_or_else(|| panic!("no element {key:?} in {row:?}")).rect
+    }
+
+    fn press(rt: &mut Runtime<SettingsUi>, r: [f32; 4]) {
+        let (x, y) = (r[0] + r[2] / 2.0, r[1] + r[3] / 2.0);
+        rt.pointer_move(x, y);
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        for _ in 0..3 {
+            rt.frame(1.0 / 60.0);
+        }
+    }
+
+    #[test]
+    fn the_model_cli_is_a_segmented_control_of_three_and_a_model_field_that_fit_their_rows_and_show_the_current_settings() {
+        let (rt, _home) = window_sized("explain-fits", (560.0, 1100.0));
+        for row in ["explain-cli", "explain-model"] {
+            let r = rect_in(&rt, row, row);
+            let words = rect_in(&rt, row, &format!("{row}-words"));
+            let control = if row == "explain-cli" {
+                rt.elements().iter().find(|e| e.role == "radiogroup" && e.path.contains("/explain-cli/")).expect("the segmented control").rect
+            } else {
+                rect_in(&rt, row, "explain-model-input")
+            };
+            assert!(control[0] + control[2] <= r[0] + r[2] + 0.5, "{row}: the control ends inside its row: {control:?} in {r:?}");
+            assert!(words[0] + words[2] <= control[0], "{row}: and the words before it never run under it: {words:?} {control:?}");
+        }
+        let labels: Vec<String> = rt.elements().iter().filter(|e| e.role == "text" && e.path.contains("/explain-cli/") && e.path.contains("/segment")).filter_map(|e| e.text.clone()).collect();
+        assert_eq!(labels, ["Auto", "omp", "Claude"]);
+        // The indicator is under the first segment, the default.
+        let (indicator, first) = (rect_in(&rt, "explain-cli", "indicator"), rect_in(&rt, "explain-cli", "segment0"));
+        assert!(indicator.iter().zip(first).all(|(a, b)| (a - b).abs() < 0.5 || a.is_nan()), "{indicator:?} {first:?}");
+    }
+
+    #[test]
+    fn pressing_a_cli_segment_and_typing_a_model_write_both_to_settings_json_where_the_generator_reads_them() {
+        let (mut rt, home) = window_sized("explain-press", (560.0, 1100.0));
+        assert_eq!((rt.state.settings.explain_cli, rt.state.settings.explain_model.as_str()), (ExplainCli::Auto, ""));
+        for (key, want, written) in [("segment2", ExplainCli::Claude, "claude"), ("segment1", ExplainCli::Omp, "omp"), ("segment0", ExplainCli::Auto, "auto")] {
+            let r = rect_in(&rt, "explain-cli", key);
+            press(&mut rt, r);
+            assert_eq!(rt.state.settings.explain_cli, want);
+            let text = std::fs::read_to_string(home.join("settings.json")).unwrap();
+            assert!(text.contains(&format!(r#""explain_cli": "{written}""#)), "{text}");
+            assert_eq!(settings::Settings::parse(&text).unwrap().explain_cli, want, "what the main window reads back");
+        }
+        // Focus the field, type (as a paste does), and the trimmed text is saved.
+        let field = rect_in(&rt, "explain-model", "explain-model-input");
+        press(&mut rt, field);
+        rt.paste(" anthropic/claude-sonnet-5-5 ");
+        for _ in 0..3 {
+            rt.frame(1.0 / 60.0);
+        }
+        assert_eq!(rt.state.settings.explain_model, "anthropic/claude-sonnet-5-5");
+        let text = std::fs::read_to_string(home.join("settings.json")).unwrap();
+        assert_eq!(settings::Settings::parse(&text).unwrap().explain_model, "anthropic/claude-sonnet-5-5", "{text}");
+        assert_eq!(settings::Settings::parse(&text).unwrap().explain_cli, ExplainCli::Auto, "the other setting is kept");
     }
 }

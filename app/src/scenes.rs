@@ -31,6 +31,7 @@ pub const SCENES: &[Scene] = &[
     ("sidebar", sidebar),
     ("sidebar-local", sidebar_local),
     ("change-review", change_review),
+    ("change-tree", change_tree),
     ("change-steps", change_steps),
     ("change-steps-seen", change_steps_seen),
     ("change-empty", change_empty),
@@ -450,6 +451,16 @@ fn change_review(s: &mut Rundr) {
     s.changes.insert("sp1".into(), ChangeView::ready(1, fixture::loaded(&explain_root(), fixture::Seed::default()), None));
 }
 
+/// `change-review` with part of the change read and two notes on its first file, for the file tree beside the diff (it needs room: a
+/// golden at 1280x800): every kind of mark (a modified, a renamed, a deleted and a lock file), the counts, the folder's, a bar part
+/// way, and a note count. The tree is on the file under the cursor.
+fn change_tree(s: &mut Rundr) {
+    use crate::change::{ChangeView, fixture};
+    change_space(s, 3);
+    let seed = fixture::Seed { reading: fixture::Reading::Partial, notes: true, ..Default::default() };
+    s.changes.insert("sp1".into(), ChangeView::ready(1, fixture::loaded(&explain_root(), seed), None));
+}
+
 /// `change-review` with the session's walkthrough: three steps over the diff (two on the first hunk of `parse.rs`, and
 /// one over unchanged lines in `fold.rs`), listed in the rail.
 fn change_steps(s: &mut Rundr) {
@@ -520,7 +531,7 @@ fn change_generating(s: &mut Rundr) {
     use rundr_explain::generator::{Phase, Progress};
     change_space(s, 3);
     let mut v = ChangeView::ready(1, fixture::loaded(&explain_root(), fixture::Seed::default()), None);
-    v.generation = Gen::simulated(vec![Progress::phase(Phase::Resolve), Progress::phase(Phase::Diff), Progress { phase: Phase::Call, detail: None, attempt: Some(1) }]);
+    v.generation = Gen::simulated(vec![Progress::phase(Phase::Resolve), Progress::phase(Phase::Diff), Progress { phase: Phase::Call, detail: Some("claude".into()), attempt: Some(1) }]);
     in_player(s, v);
 }
 

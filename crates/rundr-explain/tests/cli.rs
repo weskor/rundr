@@ -77,7 +77,10 @@ fn writes_the_walkthrough_prints_one_json_result_on_stdout_and_json_progress_lin
     let ran = w.generate(&out, &[]);
     assert_eq!(ran.code, 0, "{}", ran.stderr);
     assert!(ran.stdout.ends_with('\n'));
-    assert_eq!(Ran::json_lines(&ran.stdout), [json!({ "status": "walkthrough", "path": out.display().to_string(), "attempts": 1, "reasons": [] })]);
+    assert_eq!(
+        Ran::json_lines(&ran.stdout),
+        [json!({ "status": "walkthrough", "path": out.display().to_string(), "attempts": 1, "reasons": [], "cli": "claude", "model": "claude-fake-1" })]
+    );
     assert_eq!(ran.phases(), ["resolve", "diff", "call", "validate", "write"]);
     assert_eq!(walkthrough(&out)["kind"], "walkthrough");
     assert_eq!(w.bin.prints().len(), 1);
@@ -142,7 +145,7 @@ fn without_json_it_prints_a_sentence_and_a_failure_still_ends_with_the_json_erro
     let args = [format!("--change={}", w.repo.change_file().display()), format!("--out={}", out.display())];
     let [change, out_arg] = &args;
     let ok = w.cli(&["generate", change, out_arg]);
-    assert_eq!((ok.code, ok.stdout.as_str()), (0, format!("Walkthrough written to {} (1 model call).\n", out.display()).as_str()));
+    assert_eq!((ok.code, ok.stdout.as_str()), (0, format!("Walkthrough written to {} (1 model call to claude, model claude-fake-1).\n", out.display()).as_str()));
     let again = w.cli(&["generate", change, out_arg]);
     assert_eq!((again.code, again.stdout.as_str()), (3, ""));
     assert_eq!(again.last_error()["reason"], "exists");
@@ -155,7 +158,7 @@ fn help_prints_the_usage() {
         let ran = w.cli(&args);
         assert_eq!((ran.code, ran.stdout.as_str(), ran.stderr.as_str()), (0, USAGE, ""));
     }
-    assert!(!USAGE.contains("--cli"));
+    assert!(USAGE.contains("--cli=auto|claude|omp") && USAGE.contains("--model=<provider/name>"));
 }
 
 #[test]
@@ -224,7 +227,9 @@ mod usage {
         let not_a_repo = format!("--repo={}", w.repo.work.path.display());
         let cases: Vec<(&str, Vec<&str>)> = vec![
             ("an unknown command", vec!["explain"]),
-            ("an unknown flag", vec!["generate", &change, &out_arg, "--json", "--cli=omp"]),
+            ("an unknown flag", vec!["generate", &change, &out_arg, "--json", "--unknown-flag"]),
+            ("omp with a Claude model name", vec!["generate", &change, &out_arg, "--cli=omp", "--model=sonnet"]),
+            ("claude with an omp model", vec!["generate", &change, &out_arg, "--cli=claude", "--model=anthropic/claude-sonnet-5-5"]),
             ("a timeout that is not a number", vec!["generate", &change, &out_arg, "--timeout=soon"]),
             ("a timeout of zero", vec!["generate", &change, &out_arg, "--timeout=0"]),
             ("a timeout without a value", vec!["generate", &change, &out_arg, "--timeout"]),

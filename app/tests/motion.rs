@@ -3,7 +3,6 @@
 //! split starts a terminal that is only a name (`Rundr::spawn`).
 
 use serde_json::Value;
-use std::path::PathBuf;
 
 mod common;
 
@@ -57,12 +56,6 @@ impl Run {
     }
 }
 
-fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("rundr-motion-{}-{name}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
-}
-
 /// Draws `scene` with `script` and stops at `at` seconds.
 fn at(scene: &str, script: &str, at: f64, env: &[(&str, &str)]) -> Run {
     render(scene, script, at, env, false)
@@ -74,8 +67,7 @@ fn snapped(scene: &str, script: &str, at: f64, env: &[(&str, &str)]) -> Run {
 }
 
 fn render(scene: &str, script: &str, at: f64, env: &[(&str, &str)], snap: bool) -> Run {
-    static RUNS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-    let dir = scratch(&format!("{scene}-{}", RUNS.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+    let dir = common::tmp::Tmp::new(&format!("motion-{scene}"));
     let (tree, events, png) = (dir.join("tree.json"), dir.join("events.json"), dir.join("frame.png"));
     std::fs::write(&events, script).unwrap();
     let at = at.to_string();
@@ -86,7 +78,6 @@ fn render(scene: &str, script: &str, at: f64, env: &[(&str, &str)], snap: bool) 
     let stderr = common::run_with(scene, "dark", &extra, env);
     let tree = serde_json::from_str(&std::fs::read_to_string(&tree).unwrap()).unwrap();
     let pixels = snap.then(|| common::read_png(&png));
-    let _ = std::fs::remove_dir_all(&dir);
     Run { tree, stderr, pixels }
 }
 

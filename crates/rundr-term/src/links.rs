@@ -309,7 +309,8 @@ mod tests {
 
     #[test]
     fn files_resolve_only_when_they_exist() {
-        let dir = std::env::temp_dir().join(format!("herdr-links-{}", std::process::id()));
+        let tmp = tempfile::Builder::new().prefix("rundr-links-").tempdir().unwrap();
+        let dir = tmp.path().to_path_buf();
         std::fs::create_dir_all(dir.join("src")).unwrap();
         std::fs::write(dir.join("src/main.rs"), "").unwrap();
         let file = Target::File(dir.join("src/main.rs"));
@@ -329,6 +330,5 @@ mod tests {
             std::fs::write(&dotted, "").unwrap();
             assert_eq!(resolve("src/main.rs.", Some(&dir)), Some(Target::File(dotted)));
         }
-        std::fs::remove_dir_all(dir).unwrap();
     }
 }

@@ -74,13 +74,61 @@ session has a `walkthrough.json`, Review lists its steps in a rail on the left, 
 is a dash, checked when its hunk is marked), and names the step that owns the hunk under the cursor above the diff; `space s` moves the keys between
 the rail and the diff, `Enter` on a step puts the cursor on its first line.
 
+Review has a **file tree** on the right of the diff, in the manner of Pierre's `@pierre/trees` beside `@pierre/diffs`: the files of the change as one outline (a
+chain of folders that hold nothing else is one row, `crates/rundr-explain/src`; folders before files, names sorted without regard to case), each with its git
+status as a quiet letter (`A` `M` `D` `R`, and `T` for a type change), its `+N −M`, a check once every countable hunk of it is read (else the thin bar the diff's
+file rows have) and a note count; a folder shows how many changed files are beneath it, and lock, deleted, binary and type-changed files are dimmed, since they
+are outside the totals. The highlighted row follows the diff: the file under the cursor, or the one pinned in the sticky header while the wheel scrolls,
+with its folders open and in view. A press on a file, or `Enter` on it, puts the diff's cursor on that file's header (unfolding it) at the top of the view; it is
+a jump like any other, so the tree never marks anything as read. The scope switch at the head of the panel lists **Changed** files (the default) or **All**
+of them at the head of the change (the list `space f` reads, loaded once off the UI thread: a file the change does not touch opens as the whole-file buffer);
+the field under it filters by path (every word in it, case aside; folders of the matches stay), Escape clears it. `space t` shows or hides the tree (the
+button in the header does too, and it is in the palette as "Toggle file tree"; the choice is kept per space in `ui.json`), `space o` moves the keys into it and
+back: there `j` `k` move, `h` `l` close and open a folder (or go to its parent), `Enter` selects, `/` focuses the filter and Escape gives the keys back (the
+arrows, Home, End and the page keys are the kit's; typing to find a row and Space are not used, since letters are the diff's keys and Space is the leader).
+Drag its hairline to resize it (200 to 420 points, 264 by default, saved in `ui.json` as `tree_width`). It hides itself where the Change view is narrower
+than 900 points, comes back when there is room, is never drawn where it would leave the diff less than 480 points (it gives up width first), and Walkthrough mode
+does not show it; `space t` opens it by hand in a narrow view as long as the diff keeps its 480.
+
 Walkthrough mode plays the walkthrough as a lesson (its keys are in the keys help). With no walkthrough, or only a summary, it has a **Generate
 walkthrough** button (also the palette's "Generate walkthrough", and an icon button in the header once one exists; no key does it): it runs the generator of
-`rundr explain generate` in the window, with your Claude subscription login and no API key, shows its phases with a **Cancel** button, and replaces an existing
-walkthrough only after the "Replace walkthrough?" dialog and only if the new one passes its checks; a failure of the `claude` CLI is a toast and leaves the file
+`rundr explain generate` in the window, with your subscription login (Claude's, or omp's) and no API key, shows its phases with a **Cancel** button, and replaces an existing
+walkthrough only after the "Replace walkthrough?" dialog and only if the new one passes its checks; a failure of the model CLI is a toast and leaves the file
 as it was. The view keeps the range it loaded; when the worktree has newer commits it says "Newer commits available" and **Refresh** takes them, carrying
 coverage and notes over for the hunks that did not change (notes whose hunk is gone are kept and listed as unanchored). A linked worktree that has commits its target lacks
 and no session yet shows a quiet "Review" chip in its sidebar row; pressing it, or "Open change" in the row's menu, opens that space's view.
+
+The generator runs `omp` or `claude` (Settings, Walkthroughs: **Model CLI** Auto, omp or Claude, and **Model**; on the command line `--cli=auto|omp|claude` and
+`--model=<provider/name>`). **omp is the default**: Auto tries omp first, and uses it when it is on PATH and passes its preflight (flags, the tools-off probe, an OAuth
+login, a model), else `claude` when it is on PATH and passes its own; where neither works the error names both reasons, omp's first. When an omp that is installed
+could not be used, the run says why (a `select` progress line, the result's `notes`, and the outcome toast). With no model given, omp runs the model of your own omp
+settings: `omp config get modelRoles --json`, its `default` role, `provider/name` with an optional `:level` that is one of omp's thinking levels (`off`, `minimal`,
+`low`, `medium`, `high`, `xhigh`, `max`, `auto`) and is passed on as `--thinking=<level>`; run in the cleaned environment, in an empty directory, against your real agent
+directory, and nothing else of it is read. Anything that is not `provider/name` (or has another suffix) is no default model: in Auto that fails omp's preflight ("omp has no
+default model: set one in Settings or with --model.") and claude is tried, with `--cli=omp` it is exit 1 with that message. A model you give always wins. A model with a
+`/` is omp's (`anthropic/claude-sonnet-5-5`) and one without is claude's (`sonnet`): `--cli=omp` or `--cli=claude` with a model of the other kind is exit 1, and in Auto the
+CLI that cannot use the setting runs with its own default and the result says so ("claude used its default model; the model setting applies to omp."). The window's progress and its
+outcome toast name the CLI and the model that actually ran, and so does `--json` (`cli`, `model`, `notes`). Every guard is the same for both: no overwrite without
+`--force` and a passing check, a failure never writes, the child's environment is an allowlist with no key, the prompt goes in on stdin only, the child leads its own process
+group, and there are timeouts. The walkthrough's `meta.cli` and `meta.model` say which wrote it.
+
+Every model call (and `omp config get`) runs in a scratch directory `explain-mr-<pid>-…` of mode 0700 in the temp directory (`TMPDIR` for the command line, a
+`GenOpts.tmp` for the library) and it is removed on every way out: success, each failure, cancel, timeout, the owner's kill, SIGTERM or SIGINT, and the process
+leaving while a run goes on (an `atexit` hook kills the model's process group and removes what is left). omp's holds only symlinks to your login, and removing it never touches what they point at.
+
+omp is the harder one to run safely, because `omp --no-tools` leaves the MCP tools of your `mcp.json` on (they can write and delete notes) and has tools of its own
+(`report_issue`, `goal`), so tools off is checked and not assumed. Each omp call gets a scratch agent directory (`PI_CODING_AGENT_DIR`, and `HOME`, inside its
+own temp directory, removed afterwards) with only symlinks to the login and the model catalogue (`agent.db`, `models.db` and their `-wal` and `-shm` files, from the
+agent directory omp itself would use, a profile's included) and a settings overlay passed with `--config` (`dev.autoqa`, `goal.enabled`, `mcp.enableProjectConfig`,
+`memory.backend`, `telemetry.otlpExportEnabled` all off); no `mcp.json`, `config.yml` or extension is reachable. The flags are `-p --no-tools --no-session
+--no-extensions --no-skills --no-rules --no-context-files --no-title --no-lsp --offline --no-judge --no-spotlight --mode json`, in an empty working directory. The preflight
+requires `omp --help` to list `--no-tools`, `--mode` and `--config`, then runs a probe with the same flags and the fixed prompt "Reply with exactly: ok" (no repository
+data): the assistant message's `requestControls.tools` must list no declared, deferred or active tool, else the run stops with `tools-not-off` (exit 2) naming them,
+before the diff is sent. A passing probe is remembered in `omp-preflight.json` in the explain data folder, keyed by omp's version, the flags and the overlay. The real
+run's events are held to the same: a declared tool, a tool call, or events that do not say what was declared discard the answer. The login must be a subscription's:
+`omp token <provider> --list` lists the provider's OAuth accounts (an index and an identity, never a secret; only the count is read), and none is `not-subscription`
+(exit 2, "Log in with `omp login`"); no key is passed and none is in the environment. One case this cannot see: every OAuth account of the provider unusable at that
+moment, when omp falls back to a stored API key for it.
 
 ## Layout
 

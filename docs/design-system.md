@@ -31,7 +31,7 @@ terminal itself, whose colours are the terminal palettes in `app/src/theme.rs`.
 | Peek overlay | a rundr surface (a header and a live terminal); the kit has no such surface | `views/overlays.rs` |
 | Dialogs: keys, machines, add machine, confirm, rename | kit `Dialog` | `views/overlays.rs` |
 | Toasts (at most 3, the ones the stack draws) | kit `Toast`, `ToastRegion` and `ToastStack`; the stack's layout is rundr's (`views/toasts.rs`), its queue and timers are `toasts.rs` | `toasts.rs`, `views/toasts.rs` |
-| Settings window | kit `SegmentedControl`, `Switch`, `TextInput`, `IconButton`, `Button` | `settings_window.rs` |
+| Settings window | kit `SegmentedControl`, `Switch`, `TextInput`, `IconButton`, `Button`. Under "Walkthroughs" two rows of the window's own row shape (words on the left, `min_w(0)` and shrinking, the control at the right edge, both keyed `explain-cli` and `explain-model`): **Model CLI**, a `SegmentedControl` Auto / omp / Claude in that order (`settings.json`'s `explain_cli`, default `auto`; the words say Auto prefers omp), and **Model**, a 240 pt `TextInput` with the placeholder "Your omp default" (`explain_model`, trimmed and cut at 100 characters, empty by default: omp's own default model, and Claude's; `provider/name` is omp's, a name with no `/` is Claude's). A test measures that each control ends inside its row and the words end before it | `settings_window.rs` |
 
 ## Rules
 
@@ -199,6 +199,42 @@ Floating pieces: the notes list, the repository search and the closing summary a
 and `Enter` are the view's), the file jump is the kit's `Combobox` under the header's "Go to file" button. The summary's "Export notes" is the one
 `ButtonVariant::Contrast` on that screen, and so is "Add note" while the composer is open (the two are never open together).
 
+### The file tree
+
+The tree on the right of Review's diff (`change/tree.rs`: the model, the rules and the keys; `change/treeview.rs`: the drawing) is the kit's `TreeModel` built
+by `FileTree` from the change's `DiffIndex` (or, in the `All` scope, from the repository's files at the head: the list the file jump reads), drawn by the kit's `Tree`
+inside a panel of the card: the scope switch (`SegmentedControl`, "Changed" and "All") on a row as tall as a file header (40 pt, its rule on the line the diff's first
+file row's bottom edge is on), the filter (`TextInput::plain` on a faint fill, an outline only while it has the keys) and the rows. The panel is `layer_01` like the
+steps rail, one 1 pt `border_weak` rule from the diff, no card or shadow; the rule's grab area (6 pt, `chg-tree-resize`) resizes it.
+
+What was taken from Pierre's trees, and what was not. Taken: the tree beside the diff following it (`TreeModel::reveal` on the file being read, only when that
+file changes, so a row the person moved to stays until the diff goes elsewhere; paused while a filter narrows the tree); empty folders flattened into one row (the
+kit's `FileTree` does it); a git status per path as a trailing mark in the status colour (`success` A, `warning` M, `danger` D, `info` R and T; deleted names dimmed) with
+folders carrying the count of what changed beneath them (Pierre lets folders reflect their descendants' status); a filter that hides what does not match
+(`hide-non-matches`); decorations kept short and quiet, as Pierre's `renderRowDecoration` advises (here the note count and the read coverage); a row height that
+is one setting for the whole tree (Pierre's `density`). Left: its search modes beyond hiding, renaming and drag and drop (a diff reader has no use for them), the
+type-to-find the kit has (letters are the diff's keys here), fuzzy matching (the filter is a plain per-word substring, like the diff's search), and Pierre's own
+icon set (the rows use `file_icons::file`, the one the diff's file rows draw, so one file has one icon in both panels).
+
+Rows are 28 pt (the diff's hunk and bar rows; the diff's file rows are 40 pt headers with rules, which a tree of dozens of files cannot afford), the label 13/20 in the file
+rows' medium weight (`text_base`, folders `text_muted`), icons 16 pt on a 14 pt indent grid with a chevron lane on every row so file and folder icons share a column, 8 pt
+inset. After the label, right-aligned: the kit's `+N −M` (a file outside the totals draws its own at half strength), a note count (comment icon in `icon_accent`, as
+the file row's), then two fixed columns, 24 pt for read coverage (the file row's 4 pt bar at 24 pt, or a check in `success` once every countable hunk is read) and 12 pt
+for the status letter, so both line up row under row at any depth. Selection is the kit's (`text_accent` at 24%); a focused tree draws a 1 pt `border_focus` ring inside the panel.
+
+Behaviour that is rundr's. Width: `Ui.tree_width` (264 by default, 200 to 420), the view's width from the card's own `on_layout_tx` (`ChangeView.tree.card_w`); `tree::width` is the one
+rule: hidden below 900 pt unless opened by hand (`ChangeUi.tree`: `shown` or `hidden`, absent when it was never said), never leaving the diff under 480 pt (it gives up
+width down to 200 before it hides), none in Walkthrough mode. The rail, when there is one, takes its 280 pt before the tree is given any. Keys: `space t` and `space o` are
+sequences in `change/keys.rs` (and the commands `change.tree` and `change.tree:focus`); the tree's own handler (`Rundr::change_tree_key`) replaces the kit's, feeds the
+leader sequencer first (so the sequences work from inside the tree), moves only the row on the arrows (a move is not a jump; Enter and a press are), and returns false for
+anything else, Tab included, so the diff's keys go on working. Coverage: a jump from the tree is `ChangeView::goto_file` (or the whole-file buffer), counted like any other
+only once a key has been handled by the view and the lines have stayed in view for the dwell; a press alone marks nothing.
+
+`app/tests/change.rs` (the tests named for the tree, at 1280x800: at the usual 1000x640 the view is 724 pt wide and the tree hides itself) reads the rows, marks, counts, the
+selected row, the widths and the keys back from `--tree` (rows are `treeitem`s keyed by path inside the element `change-tree`; the panel is `chg-tree`, its grab `chg-tree-resize`,
+the header button `change-tree-toggle`, the scope switch `change-tree-scope`, the filter `change-tree-filter`). `change-tree` is the scene (part read, two notes), a golden at 1280x800.
+`.desk/proof/tree/commands.sh` rebuilds the pictures.
+
 ### The Walkthrough player
 
 Walkthrough mode (`change/player.rs`, state `change/walk.rs`, window side `change/playback.rs`) is a lesson player in the same card as Review. Left, the step
@@ -264,11 +300,11 @@ the edges (`edge-<n>`, labelled `…, drawn 0.88`) and the rail's checks from `-
 `change/generate.rs` (the work), `change/genview.rs` (what it looks like), `change/refresh.rs` ("Newer commits available").
 
 - **Generating.** `change.generate` (the palette's "Generate walkthrough", and the buttons) runs `rundr_explain::generator::generate`, the library and not a subprocess, on a worker
-  thread for the view's pinned change. Its rules are the library's (a subscription login, the stripped environment, the checks, one retry, an atomic write, nothing on failure); the
+  thread for the view's pinned change. Its rules are the library's (a subscription login, the stripped environment, the checks, one retry, an atomic write, nothing on failure; for omp also the verified tools-off, below); the
   app passes no key and skips no step. No key in the `change` section and no sequence starts it, and a `keys.json` that binds it there is reported as a problem and ignored
   (`app/src/change/entry_tests.rs` walks every binding and every sequence and then presses them all, in both modes, with a walkthrough present: no run, no dialog, the file unchanged).
-  Where `claude` is looked up is the process's `PATH`; the one seam is `RUNDR_TEST_CLAUDE_DIR` (read when the window is made, into `Rundr.generate_env`): a folder that is the generator's whole
-  `PATH` and `HOME`, for tests and scenes with a fake `claude`. It, `RUNDR_EXPLAIN_DWELL_LINE_MS`, `RUNDR_EXPLAIN_DWELL_STEP_MS` and `RUNDR_EXPLAIN_WPM` are honoured only for a scene (`--scene`) or in the crate's own tests
+  Which CLI runs is the Settings window's (`explain_cli` Auto, omp or Claude, and `explain_model`; `options` in `generate.rs` copies them into `GenOpts.cli` and `.model`). Auto tries omp first (it must be on PATH and pass its preflight: flags, the tools-off probe, an OAuth login, a model), then claude. A model with a `/` is omp's and one without is claude's; with an empty model omp runs the user's own default (`omp config get modelRoles --json`, the `default` role, `provider/name[:level]`, the level passed as `--thinking`) and claude its own; an explicit CLI with a model of the other kind is an error, and in Auto the CLI that cannot use the setting runs with its own default and the run says so. Where `claude` and `omp` are looked up is the process's `PATH`; the one seam is `RUNDR_TEST_CLAUDE_DIR` (read when the window is made, into `Rundr.generate_env`): a folder that is the generator's whole
+  `PATH` and `HOME` (omp's login is then that folder's `.omp/agent`) and, where it holds a `tmp` folder, `TMPDIR` (the generator's scratch folders `explain-mr-*`, mode 0700, are made there and every one is removed when its run ends in any way, the process leaving mid-run included: the tests look in it), for tests and scenes with a fake `claude` or `omp`. It, `RUNDR_EXPLAIN_DWELL_LINE_MS`, `RUNDR_EXPLAIN_DWELL_STEP_MS` and `RUNDR_EXPLAIN_WPM` are honoured only for a scene (`--scene`) or in the crate's own tests
   (`scenes::seam`); a normal launch ignores them. Nothing in the app sets them. `keys.json` cannot bind `change.generate` (or any command whose shorthand argument is `confirmed`) in any section: such a key is a problem and ignored.
   The child's environment has no `MISE_` names: the generator's allowlist is `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `LANG`, `TERM`, `TMPDIR`, `CLAUDE_CONFIG_DIR`, the proxy and CA variables, `LC_*` and `XDG_*`, minus anything that looks like a credential.
 - **Buttons.** The Walkthrough mode's no-walkthrough and summary cards carry "Generate walkthrough" (`ButtonVariant::Contrast`, the screen's one accent); once a walkthrough exists the header
@@ -278,13 +314,15 @@ the edges (`edge-<n>`, labelled `…, drawn 0.88`) and the rail's checks from `-
   which is first in the dialog's order, and never on the Danger button). `Enter` does not press a focused button in rune (Space does; Return goes to a default button, which a dialog does not
   have), so it does nothing; `Escape` closes. Only the Danger button runs `change.generate` with `confirmed: true`, which is `force: true` in the library. With no file there is no dialog and `force` is false;
   a file that appeared since the view loaded is met by the library's own refusal (`GenError::Existing`), and the view then takes it up and asks.
-- **Progress.** The phases the library reports (resolve, diff, call, validate, retry, write), one row each: a check once done, a `Spinner` for the one going on, a dim dot for the write still to come, with "Cancel" (a
+- **Progress.** The phases the library reports (resolve, diff, select, call, validate, retry, write; `select` only when there is something to tell), one row each: a check once done, a `Spinner` for the one going on, a dim dot for the write still to come, with "Cancel" (a
   `Ghost` `Button`, which raises the library's `Cancel`: it kills the model's process group). In the no-walkthrough and summary cards it is the card's body; with a player or Review in front it is a 32 pt strip under the header
   (a `Spinner`, "Generating the walkthrough", the phase, Cancel; the header is full at 1000 pt). The poll drains the worker's channel (a headless run gives the worker 40 ms a poll, so a script and `--at` see where the run really is). Closing the view, closing the space and loading the view again drop the
   run, which cancels it (`Drop for Run`); quitting cancels every run, waits up to four seconds for the library to kill the groups and then kills what is left.
-- **Outcomes.** A walkthrough written: the player opens on step 1. A summary written, or the existing file kept, after two answers that failed the checks: a toast ("Only a summary was made", "The walkthrough is
-  unchanged") and a notice under the header in Walkthrough mode with the reasons, muted, dismissable. Every failure of the model CLI is a toast with the cause and what to do ("claude is not on PATH", "claude is not signed
-  in with a subscription": the library's words, which say "Run `claude login`", "claude took too long", "Generation cancelled"…); the file is never touched and what the view shows stays.
+- **Outcomes.** A walkthrough written: the player opens on step 1 and a quiet toast (title "Walkthrough made with omp", one line and cut, so the model comes first in the body: "Model anthropic/claude-opus-5-5.") names the CLI and the model that made it, with the library's `notes` after it when there are any
+  (omp could not be used and claude ran, with the reason; a model setting that did not reach the CLI that ran: "claude used its default model; the model setting applies to omp." or "omp used its default model (…); the model setting … applies to claude."). A summary written, or the existing file kept, after two answers that failed the checks: a toast ("Only a summary was made", "The walkthrough is
+  unchanged"; the body names who answered and has the notes) and a notice under the header in Walkthrough mode with the reasons, muted, dismissable. Every failure of the model CLI is a toast with the cause and what to do ("claude is not on PATH", "claude is not signed
+  in with a subscription": the library's words, which say "Run `claude login`", "claude took too long", "Generation cancelled"…; for omp "omp is not logged in with a subscription", "omp still offers tools" with the tool names in the body, "The model setting cannot be used" whose body is the library's sentence ("omp has no default model: set one in Settings or with --model.", a Claude name given to omp or an omp model given to Claude) and "Neither omp nor claude is on PATH" for Auto, whose body names both reasons, omp's first); the file is never touched and what the view shows stays.
+  The progress row for the model call names who is asked (`Ask omp (anthropic/claude-opus-5-5, medium thinking)`, `Ask claude (default model)`, from the library's event), and so does the generating card's sentence; when Auto chose in a way worth telling (a fallback to claude, a model setting that went to the other CLI) a row "Choose the model CLI" (the library's `select` phase, whose detail is the notes) comes before it.
 - **What it is compared with** (`rundr_explain::change::for_space`). The work is `merge-base(target, HEAD)..HEAD`, where the target is the branch it will merge into, never its own remote copy (a pushed branch's `@{upstream}` equals HEAD, which would make the change empty).
   The target, in order: the branch's `@{upstream}` when it names another branch than the current one (`--track origin/develop`, a branch stacked on another: the user said where it merges); else the repository's default branch, found as
   `refs/remotes/<remote>/HEAD` (resolved), `<remote>/main`, `<remote>/master`, then the local `main`, `master`, where `<remote>` is the upstream's remote (`branch.<name>.remote`) before `origin`. HEAD on the default branch itself

@@ -171,8 +171,8 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn only_a_binary_that_says_hc_counts() {
-        let dir = std::env::temp_dir().join(format!("herdr-core-find-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let tmp = tempfile::Builder::new().prefix("rundr-core-find-").tempdir().unwrap();
+        let dir = tmp.path().to_path_buf();
         let fake = dir.join("hc");
         std::fs::write(&fake, "#!/bin/sh\necho 'herbstclient 0.9'\n").unwrap();
         std::fs::set_permissions(&fake, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
@@ -182,6 +182,5 @@ mod tests {
         std::fs::set_permissions(&real, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
         assert_eq!(version(&real).as_deref(), Some("hc 0.1.1"));
         assert_eq!(find(Some(real.to_str().unwrap())), Some(real.clone()));
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

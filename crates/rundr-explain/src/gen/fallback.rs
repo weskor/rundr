@@ -15,6 +15,8 @@ const MAX_FILES: usize = 20;
 /// What a run knows besides the change when it falls back.
 #[derive(Clone, Debug)]
 pub struct SummaryMeta {
+    /// The CLI that wrote the answers the partial text came from.
+    pub cli: Cli,
     /// Model name(s) of the answers the partial text came from.
     pub model: Option<String>,
     /// Model calls made in the run.
@@ -99,7 +101,7 @@ pub fn build_summary(
         steps: Vec::new(),
         meta: WalkthroughMeta {
             generated_at: meta.generated_at,
-            cli: if from_model { Cli::Claude } else { Cli::None },
+            cli: if from_model { meta.cli } else { Cli::None },
             model: if from_model { meta.model } else { None },
             attempts: meta.attempts,
             base: change.base.clone(),

@@ -22,11 +22,9 @@ fn numbered(n: u32) -> String {
 }
 
 /// `(root, worktree)`: the worktree is `root/wt`, on branch `feature` tracking `origin/main`, three commits ahead (`a.rs` changed in two
-/// places, `b.rs` added and then extended).
-pub fn worktree(name: &str) -> (PathBuf, PathBuf) {
-    let root = std::env::temp_dir().join(format!("rundr-test-repo-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir_all(&root).unwrap();
+/// places, `b.rs` added and then extended). The folder goes when the `Tmp` does.
+pub fn worktree(name: &str) -> (super::tmp::Tmp, PathBuf) {
+    let root = super::tmp::Tmp::new(&format!("repo-{name}"));
     let (origin, main, wt) = (root.join("origin.git"), root.join("main"), root.join("wt"));
     git(&root, &["init", "--bare", "-b", "main", origin.to_str().unwrap()]);
     git(&root, &["clone", origin.to_str().unwrap(), main.to_str().unwrap()]);

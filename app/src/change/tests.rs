@@ -326,7 +326,7 @@ fn the_cursor_survives_as_an_anchor_through_a_restart() {
     v.cursor = at(&v, Row::Line { f: 1, h: 0, i: 4 });
     let anchor = v.anchor().unwrap();
     assert_eq!(anchor, Anchor { path: fixture::FOLD.into(), hunk: Some(0), line: Some(4) });
-    let ui = ChangeUi { open: true, front: true, mode: Mode::Walkthrough, cursor: Some(anchor) };
+    let ui = ChangeUi { open: true, front: true, mode: Mode::Walkthrough, cursor: Some(anchor), ..ChangeUi::default() };
     let text = serde_json::to_string(&ui).unwrap();
     let back: ChangeUi = serde_json::from_str(&text).unwrap();
     assert_eq!(back, ui);
@@ -403,8 +403,14 @@ pub(super) fn state(name: &str) -> Rundr {
     restart(name)
 }
 
+thread_local! {
+    /// The folders `home` has made on this thread: each test runs on a thread of its own, and they go with it, whether the test passed or not.
+    static HOMES: std::cell::RefCell<std::collections::HashMap<String, crate::tmp::Tmp>> = std::cell::RefCell::new(Default::default());
+}
+
+/// The folder of the window `name` of this test: made empty on first use, and the same one after, so a restart finds what was left.
 pub(super) fn home(name: &str) -> std::path::PathBuf {
-    std::env::temp_dir().join(format!("rundr-change-{name}-{}-{:?}", std::process::id(), std::thread::current().id()))
+    HOMES.with(|homes| homes.borrow_mut().entry(name.to_owned()).or_insert_with(|| crate::tmp::Tmp::new(&format!("change-{name}"))).to_path_buf())
 }
 
 /// A window over a folder as it was left: what a restart is.
@@ -579,10 +585,8 @@ fn numbered(n: u32) -> String {
 }
 
 /// A worktree on a branch three commits ahead of `origin/main`, made with git in a temporary folder: no network.
-pub(super) fn worktree(name: &str) -> (std::path::PathBuf, std::path::PathBuf) {
-    let root = std::env::temp_dir().join(format!("rundr-change-git-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir_all(&root).unwrap();
+pub(super) fn worktree(name: &str) -> (crate::tmp::Tmp, std::path::PathBuf) {
+    let root = crate::tmp::Tmp::new(&format!("change-git-{name}"));
     let (origin, main, wt) = (root.join("origin.git"), root.join("main"), root.join("wt"));
     git(&root, &["init", "--bare", "-b", "main", origin.to_str().unwrap()]);
     git(&root, &["clone", origin.to_str().unwrap(), main.to_str().unwrap()]);
@@ -620,7 +624,6 @@ fn a_pushed_worktree_branch_has_the_same_change_and_the_chip_probe_sees_its_work
     assert!(!pushed.patch.is_empty(), "the diff is there");
     // The sidebar's chip: the probe sees work to review (no session in this home yet) with the tracking branch at 0 ahead.
     assert_eq!(probe_session(&wt, &explain.join("other")), Some(Probe { session: false, figure: None }));
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[test]
@@ -628,7 +631,6 @@ fn a_worktree_with_nothing_to_review_has_no_probe() {
     let (root, wt) = worktree("nothing");
     git(&wt, &["reset", "--hard", "origin/main"]);
     assert_eq!(probe_session(&wt, &root.join("home").join("explain")), None, "no commits its target lacks");
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[test]
@@ -670,19 +672,16 @@ fn a_real_worktree_loads_with_the_commit_count_of_its_target() {
     // Git's default pattern names a hunk by the last line above it that starts with a letter: the signature comes from git.
     assert_eq!((v.hunk_title(0, 0).as_str(), v.hunk_title(0, 1).as_str()), ("fn line_6() {}", "fn line_86() {}"));
     assert_eq!(v.hunk_title(1, 0), "b.rs:1", "a file added in the change has nothing above its first line: the path and the line");
-    let _ = std::fs::remove_dir_all(root);
 }
 
 #[test]
 fn a_folder_that_is_no_repository_fails_with_git_s_words_and_the_view_says_so() {
-    let dir = std::env::temp_dir().join(format!("rundr-change-nogit-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::tmp::Tmp::new("change-nogit");
     let message = load(&dir, &dir.join("home").join("explain")).err().expect("not a repository");
     assert!(!message.is_empty());
     let mut v = ChangeView::new(1);
     v.fail(message.clone());
     assert_eq!(v.load, Load::Failed(message));
-    let _ = std::fs::remove_dir_all(dir);
 }
 
 // ---- a restart ----------------------------------------------------------------------------------------------------
@@ -1012,7 +1011,6 @@ fn a_space_with_a_session_shows_what_was_read_of_it_without_its_view_being_open(
     let read = probe_session(&wt, &explain).and_then(|p| p.figure).unwrap();
     assert_eq!(read, v.total());
     assert!(read.lines_seen > 0 && read.lines_seen < read.lines_total);
-    let _ = std::fs::remove_dir_all(root);
 }
 
 // ---- selection, notes, the closing summary and the export --------------------------------------------------------
@@ -1571,4 +1569,89 @@ fn a_summary_and_a_change_with_no_walkthrough_have_no_steps_and_no_player() {
     assert!(v.walkthrough.as_ref().is_some_and(|w| w.kind == rundr_explain::model::WalkthroughKind::Summary));
     let none = scene("walk-none", "change-review");
     assert!(none.changes["sp1"].walkthrough.is_none() && !none.changes["sp1"].walk_ready());
+}
+
+// ---- the file tree -------------------------------------------------------------------------------------------------------
+
+#[test]
+fn the_tree_command_hides_and_shows_the_tree_and_the_choice_and_the_dragged_width_are_kept_in_ui_json() {
+    use super::tree::Pref;
+    let mut s = scene("tree-ui", "change-review");
+    let mut tx = tx();
+    let pref = |s: &Rundr| s.ui.change["sp1"].tree;
+    assert_eq!(pref(&s), Pref::Auto, "nobody said anything yet");
+    assert!(!serde_json::to_string(&s.ui).unwrap().contains("\"tree\""), "and nothing is saved for it");
+    assert_eq!(s.run_as("change.tree", serde_json::Value::Null, false, &mut tx)["ok"], true);
+    assert_eq!(pref(&s), Pref::Hidden, "shown by default, so the command hides it");
+    assert!(serde_json::to_string(&s.ui).unwrap().contains("\"tree\":\"hidden\""));
+    s.run_as("change.tree", serde_json::json!({ "to": "toggle" }), false, &mut tx);
+    assert_eq!(pref(&s), Pref::Shown);
+    // Another word is refused, and nothing changes.
+    assert!(s.run_as("change.tree", serde_json::json!({ "to": "sideways" }), false, &mut tx)["error"].is_string());
+    assert_eq!(pref(&s), Pref::Shown);
+    // The width follows the pointer to the left, held between 200 and 420, and is saved with the rest of ui.json.
+    s.change_tree_drag(264.0, -60.0);
+    assert_eq!(s.ui.tree_width, 324.0);
+    s.change_tree_drag(264.0, -9000.0);
+    assert_eq!(s.ui.tree_width, 420.0);
+    s.change_tree_drag(264.0, 9000.0);
+    assert_eq!(s.ui.tree_width, 200.0);
+    let saved: crate::state::Ui = serde_json::from_str(&serde_json::to_string(&s.ui).unwrap()).unwrap();
+    assert_eq!((saved.tree_width, saved.change["sp1"].tree), (200.0, Pref::Shown));
+    // A ui.json from before the tree has the default width.
+    let old: crate::state::Ui = serde_json::from_str(r#"{ "sidebar_width": 300.0, "change": { "sp1": { "open": true } } }"#).unwrap();
+    assert_eq!((old.tree_width, old.change["sp1"].tree), (264.0, Pref::Auto));
+}
+
+#[test]
+fn the_tree_command_refuses_when_no_view_is_shown_and_a_narrow_view_says_there_is_no_room() {
+    let mut s = scene("tree-room", "change-review");
+    let mut tx = tx();
+    // A view only 600 wide has no room for a tree beside a diff of 480, hand-opened or not.
+    s.changes.get_mut("sp1").unwrap().tree.card_w = 600.0;
+    s.run_as("change.tree", serde_json::Value::Null, false, &mut tx);
+    assert_eq!(s.ui.change["sp1"].tree, super::tree::Pref::Shown, "the command opened it by hand");
+    assert!(s.change_tree_width(&s.changes["sp1"], "sp1").is_none(), "and there is no room");
+    s.pump_toasts(&mut tx);
+    assert!(s.toasts.stack().entries().iter().any(|e| e.options.title == "File tree"), "which it says");
+    s.close_change(&mut tx);
+    assert!(s.run_as("change.tree", serde_json::Value::Null, false, &mut tx)["error"].is_string(), "no view in front: it says so");
+}
+
+#[test]
+fn going_to_a_file_from_the_tree_unfolds_it_and_puts_the_cursor_on_its_header_and_leaves_an_open_file() {
+    let mut v = view();
+    let mut tx = tx();
+    let lock = v.diff.file_index(fixture::LOCK).unwrap();
+    assert!(v.diff.collapsed(lock), "the lock file starts folded");
+    assert!(v.goto_file(lock, &mut tx));
+    assert!(!v.diff.collapsed(lock));
+    assert_eq!(v.rows[v.cursor], Row::File(lock as u32));
+    assert_eq!(v.followed_path().as_deref(), Some(fixture::LOCK), "the tree follows what the cursor is on");
+    assert!(!v.goto_file(99, &mut tx), "a file that is not in the diff is not gone to");
+    // With a whole file open, the tree follows it; going to a changed file leaves it.
+    v.open_buffer(fixture::MOD, super::blobs::FileText { text: "mod a;\n".into(), truncated: false }, None, &mut tx);
+    assert_eq!(v.followed_path().as_deref(), Some(fixture::MOD));
+    let first = v.diff.file_index(fixture::PARSE).unwrap();
+    assert!(v.goto_file(first, &mut tx));
+    assert!(v.buffer.is_none());
+    assert_eq!(v.rows[v.cursor], Row::File(first as u32));
+}
+
+#[test]
+fn the_tree_is_built_again_when_the_files_at_the_head_arrive_in_the_all_scope_only() {
+    use super::tree::Scope;
+    let mut v = view();
+    let changed = v.tree.model.len();
+    v.set_files(&[fixture::README.to_owned(), fixture::MOD.to_owned(), fixture::PARSE.to_owned()]);
+    assert_eq!(v.tree.model.len(), changed, "the change's own tree does not take the others");
+    v.tree.scope = Scope::All;
+    v.set_files(&[fixture::README.to_owned(), fixture::MOD.to_owned(), fixture::PARSE.to_owned()]);
+    assert!(v.tree.model.contains(fixture::README) && v.tree.model.contains(fixture::MOD));
+    assert_eq!(v.files.paths.len(), 3, "the file jump and the tree read one list");
+    // The filter is kept over the new tree.
+    v.tree.query = "readme".into();
+    v.tree_rebuild();
+    assert_eq!((0..v.tree.model.visible_len()).filter_map(|r| v.tree.model.visible_id(r)).collect::<Vec<_>>(), [fixture::README]);
+    assert_eq!(v.tree_matches(), 1);
 }

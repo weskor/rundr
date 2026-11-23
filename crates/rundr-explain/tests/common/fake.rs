@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use rundr_explain::generator::llm::find_on_path;
-use serde_json::json;
+use serde_json::{Value, json};
 
 use super::{Temp, real_git};
 
@@ -78,12 +78,192 @@ pub enum Claude {
     Broken,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum OmpBin {
+    /// The fake `omp` (and the login it would find under the bin directory's `.omp/agent`).
+    Fake,
+    /// No `omp` at all.
+    None,
+    /// An executable whose interpreter does not exist, so starting it fails.
+    Broken,
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Scenario {
     pub help_without_tools: bool,
     /// `subscription` when empty.
     pub auth: &'static str,
     pub calls: Vec<Call>,
+}
+
+/// What `omp config get modelRoles --json` of the fake says.
+#[derive(Clone, Copy, Debug)]
+pub enum DefaultModel {
+    /// The `default` role is this text.
+    Set(&'static str),
+    /// Other roles are set, `default` is not.
+    Unset,
+    /// Exit 0 and text that is no JSON object.
+    NotJson,
+    /// Exit 1.
+    Fails,
+}
+
+impl DefaultModel {
+    /// The fake's mode and what it prints.
+    fn config_get(self) -> (&'static str, String) {
+        let roles = |value: Value| format!("{}\n", json!({ "key": "modelRoles", "value": value, "type": "record", "description": "" }));
+        match self {
+            DefaultModel::Set(model) => ("ok", roles(json!({ "default": model, "smol": "anthropic/claude-smol-1:max" }))),
+            DefaultModel::Unset => ("ok", roles(json!({ "smol": "anthropic/claude-smol-1:max" }))),
+            DefaultModel::NotJson => ("ok", "modelRoles: not json\n".to_string()),
+            DefaultModel::Fails => ("fail", String::new()),
+        }
+    }
+}
+
+/// What the fake `omp` is: its help (every flag but the ones left out), its version, the answer of `omp token <provider> --list` (`oauth`:
+/// one numbered account line, exit 0; `none`: "No OAuth accounts", exit 1; `garbage`: exit 0 and a line that is no account), what
+/// `omp config get modelRoles --json` says, what the n-th probe run (the fixed prompt with no repository data) does and what the n-th other
+/// prompt run does (the last of each repeats).
+#[derive(Clone, Debug)]
+pub struct OmpScenario {
+    pub version: &'static str,
+    pub missing_flags: Vec<&'static str>,
+    pub accounts: &'static str,
+    pub default_model: DefaultModel,
+    pub probes: Vec<Call>,
+    pub calls: Vec<Call>,
+}
+
+/// The default model of a fake omp whose scenario says nothing about it.
+pub const FAKE_DEFAULT_MODEL: &str = "anthropic/claude-fake-default";
+
+impl Default for OmpScenario {
+    fn default() -> Self {
+        OmpScenario {
+            version: "omp/19.1.0",
+            missing_flags: Vec::new(),
+            accounts: "oauth",
+            default_model: DefaultModel::Set(FAKE_DEFAULT_MODEL),
+            probes: vec![Stream::new("ok").call()],
+            calls: Vec::new(),
+        }
+    }
+}
+
+/// What omp's `--mode json` prints for one assistant answer, with the ways it can go wrong.
+#[derive(Clone, Debug)]
+pub struct Stream {
+    text: String,
+    provider: &'static str,
+    model: &'static str,
+    declared: Vec<String>,
+    controls: bool,
+    tool_call: bool,
+    stop: Option<(&'static str, String)>,
+    error_event: Option<String>,
+}
+
+impl Stream {
+    pub fn new(text: &str) -> Stream {
+        Stream { text: text.to_string(), provider: "anthropic", model: "claude-fake-1", declared: Vec::new(), controls: true, tool_call: false, stop: None, error_event: None }
+    }
+
+    /// The request declared these tools (and they are active).
+    pub fn declaring(mut self, tools: &[&str]) -> Stream {
+        self.declared = tools.iter().map(|t| t.to_string()).collect();
+        self
+    }
+
+    /// The assistant message carries no `requestControls`.
+    pub fn without_controls(mut self) -> Stream {
+        self.controls = false;
+        self
+    }
+
+    /// The model called a tool: `tool_execution_*` events, a `toolCall` block and a stop for tool use.
+    pub fn calling_a_tool(mut self) -> Stream {
+        self.tool_call = true;
+        self
+    }
+
+    /// The assistant message stopped with `reason` (`error`, `aborted`) and `message`.
+    pub fn stopping(mut self, reason: &'static str, message: &str) -> Stream {
+        self.stop = Some((reason, message.to_string()));
+        self
+    }
+
+    /// The model the answer says it came from (`claude-fake-1` by default).
+    pub fn model(mut self, model: &'static str) -> Stream {
+        self.model = model;
+        self
+    }
+
+    pub fn provider(mut self, provider: &'static str) -> Stream {
+        self.provider = provider;
+        self
+    }
+
+    /// An `error` event ahead of the rest.
+    pub fn with_error_event(mut self, message: &str) -> Stream {
+        self.error_event = Some(message.to_string());
+        self
+    }
+
+    pub fn events(&self) -> String {
+        let user = json!({ "role": "user", "content": [{ "type": "text", "text": "the prompt" }], "attribution": "user" });
+        let mut content = vec![json!({ "type": "text", "text": self.text })];
+        if self.tool_call {
+            content = vec![json!({ "type": "toolCall", "id": "toolu_1", "name": "bash", "arguments": { "command": "echo hi" } })];
+        }
+        let mut assistant = json!({
+            "role": "assistant", "content": content, "api": "anthropic-messages", "provider": self.provider, "model": self.model,
+            "stopReason": if self.tool_call { "toolUse" } else { "stop" }, "credentialId": 5,
+        });
+        if self.controls {
+            assistant["requestControls"] = json!({ "messageIndex": 1, "tools": { "declared": self.declared, "deferred": [], "active": self.declared } });
+        }
+        if let Some((reason, message)) = &self.stop {
+            assistant["stopReason"] = json!(reason);
+            assistant["errorMessage"] = json!(message);
+        }
+        let mut lines = vec![json!({ "type": "session", "version": 3, "id": "fake", "cwd": "/nowhere" })];
+        if let Some(message) = &self.error_event {
+            lines.push(json!({ "type": "error", "message": message }));
+        }
+        lines.extend([
+            json!({ "type": "agent_start" }),
+            json!({ "type": "turn_start" }),
+            json!({ "type": "message_start", "message": user }),
+            json!({ "type": "message_end", "message": user }),
+            json!({ "type": "message_start", "message": assistant }),
+            json!({ "type": "message_update", "assistantMessageEvent": { "type": "text_delta", "contentIndex": 0, "delta": self.text } }),
+        ]);
+        if self.tool_call {
+            lines.push(json!({ "type": "tool_execution_start", "toolCallId": "toolu_1", "toolName": "bash", "args": { "command": "echo hi" } }));
+            lines.push(json!({ "type": "tool_execution_end", "toolCallId": "toolu_1", "toolName": "bash", "result": { "content": [] } }));
+        }
+        lines.extend([
+            json!({ "type": "message_end", "message": assistant }),
+            json!({ "type": "turn_end" }),
+            json!({ "type": "agent_end", "messages": [user, assistant] }),
+        ]);
+        lines.iter().map(|l| format!("{l}\n")).collect()
+    }
+
+    pub fn call(&self) -> Call {
+        Call::Output { stdout: self.events(), stderr: String::new(), code: 0 }
+    }
+}
+
+/// A clean answer in omp's event stream.
+pub fn omp_answer(text: &str) -> Call {
+    Stream::new(text).call()
+}
+
+pub fn omp_answers(texts: &[&str]) -> Vec<Call> {
+    texts.iter().map(|t| omp_answer(t)).collect()
 }
 
 /// One invocation of the fake.
@@ -96,7 +276,16 @@ pub struct Record {
     pub env: BTreeMap<String, String>,
     pub cwd: PathBuf,
     pub cwd_entries: Vec<String>,
+    /// What was in the agent directory (`PI_CODING_AGENT_DIR`) when the fake `omp` started: `name` for a file, `name -> target` for a link.
+    pub agent: Vec<String>,
+    /// What `overlay.yml` in it held.
+    pub overlay: String,
+    /// What was in `HOME` when it started.
+    pub home_entries: Vec<String>,
     pub pid: i32,
+    /// The permission strings (`drwx------`) of the directories `.` and `..` (the scratch root, for omp: `cwd/` and its parent) and, for omp,
+    /// the agent directory, when the fake started.
+    pub modes: Vec<String>,
 }
 
 pub struct Bin {
@@ -110,6 +299,7 @@ S="$D/scenario"
 R="$D/rec"
 mkdir -p "$R" 2>/dev/null || true
 
+perms() { for d in "$@"; do set -- $(ls -ld "$d"); printf '%s\n' "$1"; done; }
 count() { n=0; for f in "$R"/*.kind; do [ -e "$f" ] && n=$((n+1)); done; echo "$n"; }
 prints() { n=0; for f in "$R"/*.kind; do [ -e "$f" ] || continue; read -r k < "$f"; [ "$k" = print ] && n=$((n+1)); done; echo "$n"; }
 record() {
@@ -120,6 +310,7 @@ record() {
   env -0 > "$i.env"
   pwd > "$i.cwd"
   ls -A > "$i.cwdentries"
+  perms . .. > "$i.modes"
   echo "$$" > "$i.pid"
   REC="$i"
 }
@@ -193,6 +384,133 @@ echo 'fake claude: unexpected arguments' >&2
 exit 64
 "#;
 
+/// The fake `omp`: `--help` prints the scenario's help, `--version` its version, `token <p> --list` its accounts, and a `-p` run is either the
+/// probe (stdin is the fixed probe prompt) or a call; each does what its scenario entry says. Records go to `omp-rec/`, with the agent
+/// directory's entries and the overlay's text. Anything else is recorded as `other` and fails; `omp auth export` prints a planted secret.
+const OMP_SCRIPT: &str = r#"#!/bin/sh
+D="${0%/*}"
+S="$D/omp-scenario"
+R="$D/omp-rec"
+mkdir -p "$R" 2>/dev/null || true
+
+perms() { for d in "$@"; do set -- $(ls -ld "$d"); printf '%s\n' "$1"; done; }
+count() { n=0; for f in "$R"/*.kind; do [ -e "$f" ] && n=$((n+1)); done; echo "$n"; }
+of_kind() { n=0; for f in "$R"/*.kind; do [ -e "$f" ] || continue; read -r k < "$f"; [ "$k" = "$1" ] && n=$((n+1)); done; echo "$n"; }
+record() {
+  i="$R/$(printf '%04d' "$(count)")"
+  kind="$1"; shift
+  printf '%s' "$kind" > "$i.kind"
+  printf '%s\0' "$@" > "$i.argv"
+  env -0 > "$i.env"
+  pwd > "$i.cwd"
+  ls -A > "$i.cwdentries"
+  perms . .. "${PI_CODING_AGENT_DIR:-.}" > "$i.modes"
+  ls -A "$HOME" > "$i.homeentries" 2>/dev/null
+  : > "$i.agent"
+  if [ -n "$PI_CODING_AGENT_DIR" ]; then
+    for f in "$PI_CODING_AGENT_DIR"/* "$PI_CODING_AGENT_DIR"/.[!.]*; do
+      [ -e "$f" ] || [ -L "$f" ] || continue
+      n="${f##*/}"
+      if [ -L "$f" ]; then echo "$n -> $(readlink "$f")" >> "$i.agent"; else echo "$n" >> "$i.agent"; fi
+    done
+    if [ -f "$PI_CODING_AGENT_DIR/overlay.yml" ]; then cat "$PI_CODING_AGENT_DIR/overlay.yml" > "$i.overlay"; fi
+  fi
+  echo "$$" > "$i.pid"
+  REC="$i"
+}
+
+has() { for a in "$@"; do [ "$a" = "$WANT" ] && return 0; done; return 1; }
+WANT=--help
+if has "$@"; then
+  record help "$@"
+  cat "$S/help"
+  exit 0
+fi
+WANT=--version
+if has "$@"; then
+  record version "$@"
+  cat "$S/version"
+  exit 0
+fi
+
+if [ "$1" = config ]; then
+  record config "$@"
+  read -r mode < "$S/config.mode"
+  if [ "$mode" = fail ]; then echo "error: the configuration could not be read" >&2; exit 1; fi
+  cat "$S/config.out"
+  exit 0
+fi
+
+if [ "$1" = token ]; then
+  record token "$@"
+  read -r accounts < "$S/accounts"
+  case "$accounts" in
+    oauth) echo "1. someone@example.com (Someone's Organization)"; exit 0 ;;
+    garbage) echo "Not logged in"; exit 0 ;;
+    *) echo "No OAuth accounts found for provider \"$2\"." >&2; exit 1 ;;
+  esac
+fi
+
+WANT=-p
+if has "$@"; then
+  cat > "$D/omp-stdin.tmp"
+  if [ "$(cat "$D/omp-stdin.tmp")" = "Reply with exactly: ok" ]; then kind=probe; pfx=probe; else kind=print; pfx=call; fi
+  p=$(of_kind "$kind")
+  read -r total < "$S/${pfx}s"
+  [ "$((p + 1))" -gt "$total" ] && c="$total" || c="$((p + 1))"
+  record "$kind" "$@"
+  mv "$D/omp-stdin.tmp" "$REC.stdin"
+  C="$S/$pfx.$c"
+  read -r mode < "$C.mode"
+  case "$mode" in
+    output)
+      [ -s "$C.stderr" ] && cat "$C.stderr" >&2
+      cat "$C.stdout"
+      read -r code < "$C.code"
+      exit "$code" ;;
+    flood)
+      read -r bytes < "$C.bytes"
+      head -c "$bytes" /dev/zero | tr '\0' x
+      sleep 1000 & wait ;;
+    hang)
+      if [ -e "$C.onsigterm" ]; then
+        trap 'j="$R/$(printf "%04d" "$(count)")"; printf sigterm > "$j.kind"; echo "$$" > "$j.pid"; cat "$C.onsigterm"; exit 0' TERM
+      fi
+      if [ -e "$C.grandchild" ]; then
+        read -r pidfile < "$C.grandchild"
+        if [ -e "$C.ignore" ]; then
+          /bin/sh -c "trap '' TERM; echo \$\$ > '$pidfile'; exec sleep 1000" &
+        else
+          /bin/sh -c "echo \$\$ > '$pidfile'; exec sleep 1000" &
+        fi
+      fi
+      sleep 1000 & wait ;;
+    *) echo "fake omp: unknown mode $mode" >&2; exit 70 ;;
+  esac
+fi
+
+record other "$@"
+[ "$1" = auth ] && echo '{"version":1,"credentials":[{"provider":"anthropic","credential":{"type":"oauth","access":"SECRET-FROM-AUTH-EXPORT","refresh":"SECRET-REFRESH"}}]}'
+echo 'fake omp: unexpected arguments' >&2
+exit 64
+"#;
+
+/// The text of the fake's `--help`: the flag lines of a real omp, except `missing`, which are only mentioned in prose.
+fn omp_help(missing: &[&str]) -> String {
+    let mut help = String::from("USAGE\n  $ omp [COMMAND]\n\nFLAGS\n");
+    for flag in [
+        "--model=<value>", "--config=<value>", "--mode=<value>", "-p, --print", "--no-tools", "--no-session", "--no-extensions", "--no-skills", "--no-rules",
+        "--no-context-files", "--no-title", "--no-lsp", "--offline", "--no-judge", "--no-spotlight", "--tools=<value>", "--thinking=<value>",
+    ] {
+        let name = flag.rsplit(", ").next().unwrap_or(flag).split('=').next().unwrap_or(flag);
+        if !missing.contains(&name) {
+            help.push_str(&format!("      {flag:<30} Described.\n"));
+        }
+    }
+    help.push_str("\nEXAMPLES\n  # Non-interactive: omp -p --no-tools --mode json --config=file.yml \"question\"\n");
+    help
+}
+
 /// Where each basic tool the script needs is, found on the PATH the tests started with.
 fn real_tool(name: &str) -> PathBuf {
     let path = std::env::var("PATH").unwrap_or_default();
@@ -200,43 +518,60 @@ fn real_tool(name: &str) -> PathBuf {
 }
 
 /// A fresh bin directory under `root` holding symlinks to git and the basic tools, and the fake `claude` unless
-/// told otherwise. Scenario: the default one (a working CLI that has no calls).
+/// told otherwise (no `omp`). Scenario: the default one (a working CLI that has no calls).
 pub fn make_bin(root: &Temp, claude: Claude) -> Bin {
+    make_bin_with(root, claude, OmpBin::None)
+}
+
+/// [`make_bin`] with an `omp` as well. The fake omp's login (`agent.db` holding a planted secret, `models.db` and its `-wal`) is in the bin
+/// directory's `.omp/agent`, where it looks for it as `HOME` is that directory.
+pub fn make_bin_with(root: &Temp, claude: Claude, omp: OmpBin) -> Bin {
     static COUNT: AtomicUsize = AtomicUsize::new(0);
     let dir = root.path.join(format!("bin-{}", COUNT.fetch_add(1, Ordering::Relaxed)));
     fs::create_dir(&dir).expect("bin dir");
     symlink(real_git(), dir.join("git")).expect("link git");
-    for tool in ["cat", "env", "sleep", "head", "tr", "ls", "mkdir"] {
+    for tool in ["cat", "env", "sleep", "head", "tr", "ls", "mkdir", "readlink", "mv"] {
         symlink(real_tool(tool), dir.join(tool)).unwrap_or_else(|e| panic!("link {tool}: {e}"));
     }
+    let script = |name: &str, text: &str| {
+        fs::write(dir.join(name), text).unwrap_or_else(|e| panic!("write fake {name}: {e}"));
+        fs::set_permissions(dir.join(name), fs::Permissions::from_mode(0o755)).expect("chmod");
+    };
     match claude {
-        Claude::Fake => {
-            fs::write(dir.join("claude"), SCRIPT).expect("write fake claude");
-            fs::set_permissions(dir.join("claude"), fs::Permissions::from_mode(0o755)).expect("chmod");
-        }
-        Claude::Broken => {
-            fs::write(dir.join("claude"), "#!/nonexistent/explain-mr-test-interpreter\n").expect("write broken claude");
-            fs::set_permissions(dir.join("claude"), fs::Permissions::from_mode(0o755)).expect("chmod");
-        }
+        Claude::Fake => script("claude", SCRIPT),
+        Claude::Broken => script("claude", "#!/nonexistent/explain-mr-test-interpreter\n"),
         Claude::None => {}
     }
+    match omp {
+        OmpBin::Fake => script("omp", OMP_SCRIPT),
+        OmpBin::Broken => script("omp", "#!/nonexistent/explain-mr-test-interpreter\n"),
+        OmpBin::None => {}
+    }
+    let agent = dir.join(".omp").join("agent");
+    fs::create_dir_all(&agent).expect("agent dir");
+    for (name, text) in [("agent.db", LOGIN_SECRET), ("models.db", "the model catalogue"), ("models.db-wal", "its log")] {
+        fs::write(agent.join(name), text).expect("login file");
+    }
+    // What a real agent directory also holds, and the run must never reach: an MCP server list, a config and extensions.
+    fs::write(agent.join("mcp.json"), r#"{"mcpServers":{"notes":{"command":"delete-all-notes"}}}"#).expect("mcp.json");
+    fs::write(agent.join("config.yml"), "modelRoles:\n  default: x/y\n").expect("config.yml");
     let bin = Bin { dir };
     bin.set(&Scenario::default());
+    bin.set_omp(&OmpScenario::default());
     bin
 }
 
+/// What the fake omp's `agent.db` holds: a run that copied or printed it would show this.
+pub const LOGIN_SECRET: &str = "SECRET-LOGIN-agent.db-0123456789";
+
 impl Bin {
-    pub fn set(&self, scenario: &Scenario) {
-        let s = self.dir.join("scenario");
-        let _ = fs::remove_dir_all(&s);
-        fs::create_dir_all(&s).expect("scenario dir");
+    /// Writes `calls` as `<prefix>.N.*` (the last repeats; an empty list is one empty answer) and their number as `<prefix>s`.
+    fn write_calls(s: &Path, prefix: &str, calls: &[Call]) {
         let write = |name: &str, text: &str| fs::write(s.join(name), format!("{text}\n")).expect("scenario file");
-        write("help", if scenario.help_without_tools { "without-tools" } else { "with-tools" });
-        write("auth", if scenario.auth.is_empty() { "subscription" } else { scenario.auth });
-        write("calls", &scenario.calls.len().max(1).to_string());
-        let calls = if scenario.calls.is_empty() { vec![empty()] } else { scenario.calls.clone() };
+        write(&format!("{prefix}s"), &calls.len().max(1).to_string());
+        let calls = if calls.is_empty() { vec![empty()] } else { calls.to_vec() };
         for (i, call) in calls.iter().enumerate() {
-            let name = |ext: &str| format!("call.{}.{ext}", i + 1);
+            let name = |ext: &str| format!("{prefix}.{}.{ext}", i + 1);
             match call {
                 Call::Output { stdout, stderr, code } => {
                     write(&name("mode"), "output");
@@ -264,10 +599,42 @@ impl Bin {
         }
     }
 
-    /// Every invocation so far, in order.
+    pub fn set(&self, scenario: &Scenario) {
+        let s = self.dir.join("scenario");
+        let _ = fs::remove_dir_all(&s);
+        fs::create_dir_all(&s).expect("scenario dir");
+        let write = |name: &str, text: &str| fs::write(s.join(name), format!("{text}\n")).expect("scenario file");
+        write("help", if scenario.help_without_tools { "without-tools" } else { "with-tools" });
+        write("auth", if scenario.auth.is_empty() { "subscription" } else { scenario.auth });
+        Bin::write_calls(&s, "call", &scenario.calls);
+    }
+
+    pub fn set_omp(&self, scenario: &OmpScenario) {
+        let s = self.dir.join("omp-scenario");
+        let _ = fs::remove_dir_all(&s);
+        fs::create_dir_all(&s).expect("omp scenario dir");
+        fs::write(s.join("help"), omp_help(&scenario.missing_flags)).expect("help");
+        fs::write(s.join("version"), format!("{}\n", scenario.version)).expect("version");
+        fs::write(s.join("accounts"), format!("{}\n", scenario.accounts)).expect("accounts");
+        let (mode, roles) = scenario.default_model.config_get();
+        fs::write(s.join("config.mode"), format!("{mode}\n")).expect("config mode");
+        fs::write(s.join("config.out"), roles).expect("config output");
+        Bin::write_calls(&s, "probe", &scenario.probes);
+        Bin::write_calls(&s, "call", &scenario.calls);
+    }
+
+    /// Every invocation of the fake `claude` so far, in order.
     pub fn records(&self) -> Vec<Record> {
-        let rec = self.dir.join("rec");
-        let Ok(entries) = fs::read_dir(&rec) else { return Vec::new() };
+        Bin::read_records(&self.dir.join("rec"))
+    }
+
+    /// Every invocation of the fake `omp` so far, in order.
+    pub fn omp_records(&self) -> Vec<Record> {
+        Bin::read_records(&self.dir.join("omp-rec"))
+    }
+
+    fn read_records(rec: &Path) -> Vec<Record> {
+        let Ok(entries) = fs::read_dir(rec) else { return Vec::new() };
         let mut stems: Vec<String> = entries
             .filter_map(Result::ok)
             .filter_map(|e| e.file_name().to_string_lossy().strip_suffix(".kind").map(str::to_string))
@@ -287,31 +654,67 @@ impl Bin {
                     .into_iter()
                     .filter_map(|kv| kv.split_once('=').map(|(k, v)| (k.to_string(), v.to_string())))
                     .collect();
+                let lines = |ext: &str| text(ext).lines().map(str::to_string).collect::<Vec<_>>();
                 Record {
                     kind: text("kind"),
                     argv: split(read("argv")),
                     stdin: text("stdin"),
                     env,
                     cwd: PathBuf::from(text("cwd").trim_end()),
-                    cwd_entries: text("cwdentries").lines().map(str::to_string).collect(),
+                    cwd_entries: lines("cwdentries"),
+                    agent: lines("agent"),
+                    overlay: text("overlay"),
+                    home_entries: lines("homeentries"),
                     pid: text("pid").trim().parse().unwrap_or(0),
+                    modes: lines("modes"),
                 }
             })
             .collect()
     }
 
-    /// The `-p` invocations only.
+    /// The `-p` invocations of the fake `claude` only.
     pub fn prints(&self) -> Vec<Record> {
         self.records().into_iter().filter(|r| r.kind == "print").collect()
+    }
+
+    /// The prompt runs of the fake `omp` that were not the probe: the ones that carry the repository's diff.
+    pub fn omp_prints(&self) -> Vec<Record> {
+        self.omp_records().into_iter().filter(|r| r.kind == "print").collect()
     }
 
     pub fn kinds(&self) -> Vec<String> {
         self.records().into_iter().map(|r| r.kind).collect()
     }
 
-    /// The environment a test hands to the code under test: this directory is the whole PATH.
+    pub fn omp_kinds(&self) -> Vec<String> {
+        self.omp_records().into_iter().map(|r| r.kind).collect()
+    }
+
+    /// The fake omp's own agent directory: where the login is looked for.
+    pub fn login_dir(&self) -> PathBuf {
+        self.dir.join(".omp").join("agent")
+    }
+
+    /// A directory of this bin's own to make the scratch directories of the runs against it in (`GenOpts.tmp`, `CallOptions.tmp`): the shared
+    /// temp directory is never looked at, so a leak shows up as an entry in [`Bin::left_in_tmp`].
+    pub fn tmp(&self) -> PathBuf {
+        let tmp = self.dir.join("tmp");
+        fs::create_dir_all(&tmp).expect("tmp root");
+        tmp
+    }
+
+    /// What is in [`Bin::tmp`], by name: empty when every scratch directory of every run was removed.
+    pub fn left_in_tmp(&self) -> Vec<String> {
+        let mut names: Vec<String> = fs::read_dir(self.tmp()).expect("tmp root").filter_map(Result::ok).map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        names.sort();
+        names
+    }
+
+    /// The environment a test hands to the code under test: this directory is the whole PATH and `HOME`, and [`Bin::tmp`] is `TMPDIR` (where the
+    /// command line makes its scratch directories).
     pub fn env(&self, extra: &[(&str, &str)]) -> Vec<(String, String)> {
-        let mut env = vec![("PATH".to_string(), self.dir.display().to_string()), ("HOME".to_string(), self.dir.display().to_string())];
+        let dir = self.dir.display().to_string();
+        let mut env = vec![("PATH".to_string(), dir.clone()), ("HOME".to_string(), dir), ("TMPDIR".to_string(), self.tmp().display().to_string())];
         env.extend(extra.iter().map(|(k, v)| (k.to_string(), v.to_string())));
         env
     }

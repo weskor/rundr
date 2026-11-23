@@ -33,6 +33,8 @@ pub enum Files {
 pub struct FileList {
     pub state: Files,
     pub options: Vec<ComboboxOption>,
+    /// The same files as plain paths, for the file tree's `All` scope.
+    pub paths: Vec<String>,
 }
 
 /// What the diff was in when a file buffer took its place: the rows, the cursor and the search.
@@ -100,7 +102,10 @@ impl ChangeView {
             })
             .collect();
         options.extend(paths.iter().filter(|p| !touched.contains_key(p.as_str())).map(|p| ComboboxOption::new(p.as_str(), p.as_str())));
-        self.files = FileList { state: Files::Ready, options };
+        self.files = FileList { state: Files::Ready, options, paths: paths.to_vec() };
+        if self.tree.scope == super::tree::Scope::All {
+            self.tree_rebuild();
+        }
     }
 
     /// Opens `file` as a whole-file buffer, the cursor on `at` (a line number from 1) or the first line. The diff's rows, cursor and
@@ -333,7 +338,12 @@ impl Rundr {
         let Some(v) = self.changes.get_mut(id).filter(|v| v.load_id == load_id) else { return };
         match result {
             Ok(paths) => v.set_files(&paths),
-            Err(message) => v.files = FileList { state: Files::Failed(message), options: Vec::new() },
+            Err(message) => {
+                v.files = FileList { state: Files::Failed(message), options: Vec::new(), paths: Vec::new() };
+                if v.tree.scope == super::tree::Scope::All {
+                    v.tree_rebuild();
+                }
+            }
         }
     }
 

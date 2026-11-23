@@ -8,7 +8,7 @@
 //!
 //! A scene is synthetic (no core, no shell), so a render depends only on the drawing. Text and
 //! blending differ by platform, so the comparison runs on macOS, where the goldens are made.
-//! A render that differs is written to the temporary folder, and the failure names it.
+//! A render that differs is copied to `target/tmp/golden-actual/`, and the failure names it.
 
 use std::path::{Path, PathBuf};
 
@@ -28,17 +28,28 @@ fn check(scene: &str) {
     check_sized(scene, None);
 }
 
+/// A render that missed, kept for looking at: in cargo's own scratch folder under `target`, which a failure names, not in the system's
+/// temp dir. The render the test made is removed with its folder.
+fn keep(actual: &Path, name: &str) -> PathBuf {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("golden-actual");
+    std::fs::create_dir_all(&dir).unwrap();
+    let kept = dir.join(format!("{name}-actual.png"));
+    std::fs::copy(actual, &kept).unwrap();
+    kept
+}
+
 /// `check` at a window size other than the usual 1000x640 (a scene that is taller than that).
 fn check_sized(scene: &str, size: Option<&str>) {
     if cfg!(not(target_os = "macos")) {
         eprintln!("skipping golden {scene}: goldens are drawn on macOS");
         return;
     }
+    let tmp = common::tmp::Tmp::new("golden");
     let mut misses = Vec::new();
     for theme in ["light", "dark"] {
         let name = format!("{scene}-{theme}");
         let golden = golden_dir().join(format!("{name}.png"));
-        let actual = std::env::temp_dir().join(format!("rundr-golden-{}-{name}-actual.png", std::process::id()));
+        let actual = tmp.join(format!("{name}-actual.png"));
         match size {
             Some(size) => common::run(scene, theme, &[&"--size", &size, &"--snap", &actual]),
             None => common::run(scene, theme, &[&"--snap", &actual]),
@@ -46,24 +57,21 @@ fn check_sized(scene: &str, size: Option<&str>) {
         if std::env::var("RUNDR_UPDATE_GOLDENS").as_deref() == Ok("1") {
             std::fs::create_dir_all(golden_dir()).unwrap();
             std::fs::copy(&actual, &golden).unwrap();
-            let _ = std::fs::remove_file(&actual);
             continue;
         }
         if !golden.exists() {
-            misses.push(format!("{name}: {} is missing; run with RUNDR_UPDATE_GOLDENS=1 (render at {})", golden.display(), actual.display()));
+            misses.push(format!("{name}: {} is missing; run with RUNDR_UPDATE_GOLDENS=1 (render at {})", golden.display(), keep(&actual, &name).display()));
             continue;
         }
         let (width, height, drawn) = common::read_png(&actual);
         let (golden_width, golden_height, expected) = common::read_png(&golden);
         if (width, height) != (golden_width, golden_height) {
-            misses.push(format!("{name}: size changed from {golden_width}x{golden_height} to {width}x{height}; render at {}", actual.display()));
+            misses.push(format!("{name}: size changed from {golden_width}x{golden_height} to {width}x{height}; render at {}", keep(&actual, &name).display()));
             continue;
         }
         let differing = drawn.chunks(4).zip(expected.chunks(4)).filter(|(a, b)| a.iter().zip(b.iter()).any(|(x, y)| x.abs_diff(*y) > TOLERANCE)).count();
         if differing > BUDGET {
-            misses.push(format!("{name}: {differing} pixels differ (limit {BUDGET}); render at {}", actual.display()));
-        } else {
-            let _ = std::fs::remove_file(&actual);
+            misses.push(format!("{name}: {differing} pixels differ (limit {BUDGET}); render at {}", keep(&actual, &name).display()));
         }
     }
     assert!(misses.is_empty(), "{}", misses.join("\n"));
@@ -149,6 +157,11 @@ fn sidebar_local() {
 #[test]
 fn change_review() {
     check("change-review");
+}
+
+#[test]
+fn change_tree() {
+    check_sized("change-tree", Some("1280x800"));
 }
 
 #[test]

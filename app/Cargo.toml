@@ -27,3 +27,4 @@ base64 = "0.22"
 
 [dev-dependencies]
 png = "0.18"
+tempfile.workspace = true

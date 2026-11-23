@@ -25,7 +25,7 @@ use std::borrow::Cow;
 use std::ops::Range;
 
 pub(super) const LINE_H: f32 = 20.0;
-const FILE_H: f32 = 40.0;
+pub(super) const FILE_H: f32 = 40.0;
 const BAR_H: f32 = 28.0;
 const NOTE_H: f32 = 32.0;
 /// The steps rail, and the figures' bar of a file.
@@ -102,6 +102,9 @@ pub(super) struct Look {
     pub(super) select: (f32, f32),
     /// What a saved note and the composer sit on.
     pub(super) card: Color,
+    /// The colours of a file's status letter in the file tree besides added and deleted's: modified and renamed.
+    pub(super) warn: Color,
+    pub(super) info: Color,
     /// The kit's radii, for the rows (a `Look` is built from the kit and has no other way to its tokens).
     pub(super) radius: rune_kit::Radius,
 }
@@ -162,6 +165,8 @@ impl Look {
             accent: c.icon_accent,
             select: if dark { (0.24, 0.38) } else { (0.2, 0.32) },
             card: c.layer_01,
+            warn: c.warning.fg,
+            info: c.info.fg,
             radius: k.radius,
         }
     }
@@ -202,6 +207,8 @@ pub fn build(s: &Rundr, _cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>) -> El
         },
     };
     let mut card = col().key("change-card").w_full().grow(1.0).min_h(0.0).radius(k.radius.lg).clip_rounded(k.radius.lg).fill(c.bg_base).border(1.0, c.border_weak);
+    let card_space = space.clone();
+    card = card.on_layout_tx(move |s: &mut Rundr, r: [f32; 4], tx: &mut Tx| s.change_card_laid_out(&card_space, r[2], tx));
     card = card.child(header(s, v, k, layer)).child(el().key("change-rule").w_full().h(1.0).fill(c.border_weak));
     // A run going on, while the player or Review is in front (the empty states' card shows it itself).
     if let Some(strip) = v.filter(|v| v.ready_to_read() && !v.gen_in_card()).and_then(|v| super::genview::running_strip(v, k)) {
@@ -285,6 +292,9 @@ fn header(s: &Rundr, v: Option<&ChangeView>, k: &Kit, layer: &mut Vec<El>) -> El
     let reading = v.filter(|v| v.ready_to_read() && v.mode == Mode::Review);
     if let Some(v) = reading {
         bar = bar.child(super::panels::picker(s, v, k, layer));
+    }
+    if let Some(v) = reading {
+        bar = bar.child(tree_button(s, v, k));
     }
     // Making a walkthrough: the icon button for a change that has one (a run going on shows in a strip, or in the card of the empty states).
     if v.is_some_and(|v| v.ready_to_read() && !v.generation.running() && v.has_walkthrough()) {
@@ -400,11 +410,21 @@ fn review(s: &Rundr, v: &ChangeView, k: &Kit, space: &str) -> El {
     if let Some(sticky) = sticky_file(v, &look) {
         diff = diff.child(sticky);
     }
-    if !v.has_rail() {
+    let tree = s.change_tree_width(v, space).map(|w| super::treeview::panel(s, v, k, &look, w));
+    if !v.has_rail() && tree.is_none() {
         return diff;
     }
-    let main = col().key("chg-main").grow(1.0).min_w(0.0).min_h(0.0).child(step_strip(v, k)).child(diff);
-    row().key("chg-review").w_full().grow(1.0).min_h(0.0).child(rail(v, k)).child(main)
+    // Between the rail and the tree the diff takes what is left, and is never narrower than the tree's width rule leaves it.
+    let main = if v.has_rail() { col().key("chg-main").grow(1.0).min_w(0.0).min_h(0.0).child(step_strip(v, k)).child(diff) } else { col().key("chg-main").grow(1.0).min_w(0.0).min_h(0.0).child(diff) };
+    let mut review = row().key("chg-review").w_full().grow(1.0).min_h(0.0);
+    if v.has_rail() {
+        review = review.child(rail(v, k));
+    }
+    review = review.child(main);
+    match tree {
+        Some(tree) => review.child(tree),
+        None => review,
+    }
 }
 
 /// The file row of the file being read, held at the top of the diff while its rows scroll under it: the file of the first
@@ -601,13 +621,32 @@ fn file_row(v: &ChangeView, l: &Look, f: usize, here: bool, view_w: f32) -> El {
 
 /// A file's figure: a thin bar filled by the share of its changed lines that have been seen.
 fn coverage_bar(l: &Look, t: Tally) -> El {
+    coverage_bar_of(l, t, COVERAGE_W, "coverage")
+}
+
+/// [`coverage_bar`] `w` points wide and keyed `key` (the file tree draws it narrower, under its own key).
+pub(super) fn coverage_bar_of(l: &Look, t: Tally, w: f32, key: &'static str) -> El {
     let said = format!("{} of {} lines seen", t.lines_seen, t.lines_total);
-    let done = (COVERAGE_W * t.lines_seen as f32 / t.lines_total.max(1) as f32).round();
-    let mut track = row().key("coverage").w(COVERAGE_W).h(4.0).radius(l.radius.xs).fill(l.track).role("progressbar").label(said.clone()).help(said);
+    let done = (w * t.lines_seen as f32 / t.lines_total.max(1) as f32).round();
+    let mut track = row().key(key).w(w).h(4.0).radius(l.radius.xs).fill(l.track).role("progressbar").label(said.clone()).help(said);
     if done > 0.0 {
         track = track.child(el().key("fill").w(done).h(4.0).radius(l.radius.xs).fill(l.read).a11y_hidden());
     }
     track
+}
+
+/// The header's button for the file tree, active while the tree is shown (`space t`).
+fn tree_button(s: &Rundr, v: &ChangeView, k: &Kit) -> El {
+    let space = s.change_front().unwrap_or_default();
+    let button = IconButton::new(&ic::FILETREE)
+        .control_size(ControlSize::Large)
+        .variant(IconButtonVariant::GhostMuted)
+        .label("File tree")
+        .expanded(s.change_tree_width(v, space).is_some())
+        .on_press_tx(|s: &mut Rundr, tx: &mut Tx| s.run("change.tree", serde_json::Value::Null, tx))
+        .build(k)
+        .key("change-tree-toggle");
+    views::tip(button, "File tree").help_keys(["space", "t"])
 }
 
 fn note_row(v: &ChangeView, l: &Look, f: usize, view_w: f32) -> El {

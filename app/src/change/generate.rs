@@ -3,24 +3,30 @@
 //!
 //! - **Rules are the library's.** Preflight (a subscription login, no API key), the stripped child environment, the checks,
 //!   the one retry, the atomic write and "never overwrite on failure" are all in `generate`; this module passes no key and
-//!   skips no step. The only thing it decides is `force`, which is true only after the "Replace walkthrough" dialog.
-//! - **Where `claude` is looked up.** The process's `PATH`, as the command line does. The one seam is
+//!   skips no step. The only things it decides are `force`, which is true only after the "Replace walkthrough" dialog, and the model
+//!   CLI and model, which are the Settings window's (`explain_cli`, `explain_model`).
+//! - **Where `claude` and `omp` are looked up.** The process's `PATH`, as the command line does. The one seam is
 //!   [`CLAUDE_DIR_VAR`] (`RUNDR_TEST_CLAUDE_DIR`): when set, `PATH` and `HOME` of the generator's environment are that
-//!   folder and nothing else, which is how the tests and the scenes put a fake `claude` in front of it. It is honoured only for a
-//!   scene (`--scene`) or in this crate's tests; a normal launch ignores it, and nothing in the app sets it.
+//!   folder and nothing else (omp's login is looked for under its `.omp/agent`), which is how the tests and the scenes put a fake
+//!   `claude` or `omp` in front of it. It is honoured only for a scene (`--scene`) or in this crate's tests; a normal launch
+//!   ignores it, and nothing in the app sets it.
 //! - **One worker per view.** It reports on a channel ([`Msg`]) that the window's poll drains (and the worker also posts a wake,
 //!   so a window that is idle draws the next phase). Dropping a [`Run`] raises its [`Cancel`], so closing the view, closing the
 //!   space or loading the view again stops the model; quitting stops every run and waits for the library to kill the group
 //!   ([`Rundr::change_generate_stop_all`]).
-//! - **Outcomes.** A written walkthrough replaces what the view plays and the player opens on step 1. A summary (or an existing
-//!   file kept) after two answers that failed the checks is a toast and a notice in the view with the reasons, muted. Any failure of
-//!   the model CLI is a toast naming the cause and what to do; the file is not touched and what the view shows stays.
+//! - **Outcomes.** A written walkthrough replaces what the view plays and the player opens on step 1, and a quiet toast names the CLI and the
+//!   model that made it (and says so when a model setting did not reach the CLI that ran, or omp could not be used and claude ran: the
+//!   library's `notes`). A summary (or an existing file kept) after two answers that failed the checks is a toast naming who answered and a
+//!   notice in the view with the reasons, muted. Any failure of the model CLI is a toast naming the cause and what to do; the file is not
+//!   touched and what the view shows stays.
 
 use super::{ChangeView, Mode};
+use crate::settings::Settings;
 use crate::state::{Overlay, Rundr};
 use rune::Tx;
 use rundr_explain::generator::llm::{Cancel, ModelCliError, Reason};
-use rundr_explain::generator::{GenError, GenOpts, Outcome, Phase, Progress, Status};
+use rundr_explain::generator::{GenError, GenOpts, Outcome, Phase, Progress, Status, tmp_in};
+use rundr_explain::model::Cli;
 use std::path::Path;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
 use std::time::{Duration, Instant};
@@ -92,19 +98,36 @@ pub fn env_from_process() -> Option<Vec<(String, String)>> {
     env_from(crate::scenes::seam(CLAUDE_DIR_VAR))
 }
 
+/// `PATH` and `HOME` are `dir`; where `dir/tmp` is a folder it is `TMPDIR` too, so the run's scratch folders are made there and a test can see
+/// that none is left.
 pub(crate) fn env_from(dir: Option<String>) -> Option<Vec<(String, String)>> {
     let dir = dir?;
-    Some(vec![("PATH".to_owned(), dir.clone()), ("HOME".to_owned(), dir)])
+    let mut env = vec![("PATH".to_owned(), dir.clone()), ("HOME".to_owned(), dir.clone())];
+    let tmp = Path::new(&dir).join("tmp");
+    if tmp.is_dir() {
+        env.push(("TMPDIR".to_owned(), tmp.display().to_string()));
+    }
+    Some(env)
 }
 
-/// The generator's options for `change` in a session root: the library's defaults, the root the view's session is in, and `env` (the test
-/// seam) when there is one.
-fn options(change: rundr_explain::model::ResolvedChange, root: &Path, force: bool, cancel: Cancel, env: Option<Vec<(String, String)>>) -> GenOpts {
+/// The generator's options for `change` in a session root: the library's defaults, the root the view's session is in, the model CLI and
+/// model of the Settings window, and `env` (the test seam) when there is one.
+fn options(
+    change: rundr_explain::model::ResolvedChange,
+    root: &Path,
+    force: bool,
+    cancel: Cancel,
+    env: Option<Vec<(String, String)>>,
+    settings: &Settings,
+) -> GenOpts {
     let mut opts = GenOpts::new(change);
     opts.home = root.to_owned();
     opts.force = force;
     opts.cancel = cancel;
+    opts.cli = settings.explain_cli.choice();
+    opts.model = Some(settings.explain_model.clone()).filter(|m| !m.is_empty());
     if let Some(env) = env {
+        opts.tmp = tmp_in(&env);
         opts.env = env;
     }
     opts
@@ -112,22 +135,49 @@ fn options(change: rundr_explain::model::ResolvedChange, root: &Path, force: boo
 
 /// A toast's title and body for a model CLI failure: the cause, and what to do about it.
 pub fn failure_words(err: &ModelCliError) -> (String, String) {
-    let (title, hint) = match err.reason {
-        Reason::NotFound => ("claude is not on PATH", ""),
-        Reason::NotSubscription => ("claude is not signed in with a subscription", ""),
-        Reason::NoToolsFlag => ("This claude is too old", ""),
-        Reason::Timeout => ("claude took too long", " Try again, or run `rundr explain generate --timeout=900` in a terminal."),
-        Reason::Exit => ("claude stopped with an error", " Run `claude` in a terminal to see what it says."),
-        Reason::Envelope => ("claude reported an error", ""),
-        Reason::Empty => ("claude gave no answer", " Try again."),
-        Reason::TooLarge => ("claude\u{2019}s answer was too long", " Try again."),
-        Reason::Spawn => ("claude could not start", ""),
-        Reason::Cancelled => ("Generation cancelled", " The walkthrough is unchanged."),
+    let who = if err.cli == Cli::Omp { "omp" } else { "claude" };
+    let (title, hint): (String, String) = match (err.cli, err.reason) {
+        (_, Reason::Cancelled) => ("Generation cancelled".to_owned(), " The walkthrough is unchanged.".to_owned()),
+        (_, Reason::NoModel) => ("The model setting cannot be used".to_owned(), String::new()),
+        (Cli::None, Reason::NotFound) => ("Neither omp nor claude is on PATH".to_owned(), String::new()),
+        (Cli::None, _) => ("No model CLI can be used".to_owned(), String::new()),
+        (_, Reason::NotFound) => (format!("{who} is not on PATH"), String::new()),
+        (Cli::Omp, Reason::NotSubscription) => ("omp is not logged in with a subscription".to_owned(), String::new()),
+        (_, Reason::NotSubscription) => ("claude is not signed in with a subscription".to_owned(), String::new()),
+        (_, Reason::NoToolsFlag) => (format!("This {who} is too old"), String::new()),
+        (_, Reason::ToolsNotOff) => (format!("{who} still offers tools"), String::new()),
+        (_, Reason::Timeout) => (format!("{who} took too long"), " Try again, or run `rundr explain generate --timeout=900` in a terminal.".to_owned()),
+        (_, Reason::Exit) => (format!("{who} stopped with an error"), format!(" Run `{who}` in a terminal to see what it says.")),
+        (_, Reason::Envelope) => (format!("{who} reported an error"), String::new()),
+        (_, Reason::Empty) => (format!("{who} gave no answer"), " Try again.".to_owned()),
+        (_, Reason::TooLarge) => (format!("{who}\u{2019}s answer was too long"), " Try again.".to_owned()),
+        (_, Reason::Spawn) => (format!("{who} could not start"), String::new()),
     };
     // The library's sentence, ended, then what to do.
     let said = err.detail.trim_end();
     let said = if said.ends_with(['.', '!', '?']) || hint.is_empty() { said.to_owned() } else { format!("{said}.") };
-    (title.to_owned(), format!("{said}{hint}"))
+    (title, format!("{said}{hint}"))
+}
+
+/// Who a run asks, as the library said it on the model call (`omp (provider/name)`, `claude (default model)`): "the model" where an event names no one.
+pub fn asked(p: &Progress) -> &str {
+    p.detail.as_deref().unwrap_or("the model")
+}
+
+/// The CLI as a person writes it.
+pub fn cli_word(cli: Cli) -> &'static str {
+    match cli {
+        Cli::Omp => "omp",
+        Cli::Claude => "claude",
+        Cli::None => "the model",
+    }
+}
+
+/// Who ran, for the outcome's toast: the CLI and the model that answered (`omp (anthropic/claude-opus-5-5)`, `claude (claude-opus-4-5)`), or just
+/// the CLI where it named no model.
+pub fn ran_with(outcome: &Outcome) -> String {
+    let cli = cli_word(outcome.cli);
+    outcome.model.as_deref().map_or_else(|| cli.to_owned(), |model| format!("{cli} ({model})"))
 }
 
 /// The label of one progress event, as the list says it.
@@ -135,8 +185,9 @@ pub fn phase_label(p: &Progress) -> String {
     match p.phase {
         Phase::Resolve => "Resolve the change".to_owned(),
         Phase::Diff => "Read the diff".to_owned(),
-        Phase::Call if p.attempt.unwrap_or(1) > 1 => "Ask claude again".to_owned(),
-        Phase::Call => "Ask claude".to_owned(),
+        Phase::Select => "Choose the model CLI".to_owned(),
+        Phase::Call if p.attempt.unwrap_or(1) > 1 => format!("Ask {} again", asked(p)),
+        Phase::Call => format!("Ask {}", asked(p)),
         Phase::Validate => "Check the answer".to_owned(),
         Phase::Retry => format!("Retry: {}", p.detail.as_deref().unwrap_or("the answer failed its checks")),
         Phase::Write => "Write the walkthrough".to_owned(),
@@ -169,7 +220,7 @@ impl Rundr {
         if existing && !confirmed {
             self.open_overlay(Overlay::Confirm {
                 title: "Replace walkthrough?".into(),
-                detail: "The current walkthrough is replaced only if the new one passes its checks. If it does not, or claude fails, the current one stays as it is.".into(),
+                detail: "The current walkthrough is replaced only if the new one passes its checks. If it does not, or the model fails, the current one stays as it is.".into(),
                 action: "Replace walkthrough".into(),
                 command: "change.generate".into(),
                 args: serde_json::json!({ "confirmed": true }),
@@ -183,7 +234,7 @@ impl Rundr {
     fn start_generation(&mut self, id: &str, change: rundr_explain::model::ResolvedChange, force: bool) {
         let root = crate::settings::home_dir().join("explain");
         let cancel = Cancel::new();
-        let opts = options(change, &root, force, cancel.clone(), self.generate_env.clone());
+        let opts = options(change, &root, force, cancel.clone(), self.generate_env.clone(), &self.settings);
         let (send, rx) = mpsc::channel();
         self.host.spawn("rundr-generate", move |host| {
             let say = |msg: Msg| {
@@ -304,6 +355,7 @@ impl Rundr {
             }
         };
         let written = self.walkthrough_in(id, Path::new(&outcome.path).parent()).ok().flatten();
+        let (who, notes) = (ran_with(&outcome), outcome.notes.join(" "));
         let Some(v) = self.changes.get_mut(id) else { return };
         match outcome.status {
             Status::Walkthrough => {
@@ -318,15 +370,21 @@ impl Rundr {
                     ui.mode = Mode::Walkthrough;
                 }
                 self.save_ui();
+                // The player opens by itself; the toast says who made it (the title is one line and cut, so the CLI is there and the model, which
+                // can be long, is the body's first words) and, with the model setting, what did not reach it.
+                let body = [outcome.model.as_ref().map(|m| format!("Model {m}.")), Some(notes).filter(|n| !n.is_empty())].into_iter().flatten().collect::<Vec<_>>().join(" ");
+                self.toast(format!("Walkthrough made with {}", cli_word(outcome.cli)), body, false, None);
             }
             Status::Summary => {
                 v.generation.last = Some(Last::Checks { reasons: outcome.reasons, kept: false });
                 v.install_walkthrough(written);
-                self.toast("Only a summary was made", "The model\u{2019}s answer failed its checks twice, so there are no steps. The reasons are in the view.", true, None);
+                let body = format!("The answer of {who} failed its checks twice, so there are no steps. The reasons are in the view. {notes}");
+                self.toast("Only a summary was made", body.trim_end().to_owned(), true, None);
             }
             Status::KeptExisting => {
                 v.generation.last = Some(Last::Checks { reasons: outcome.reasons, kept: true });
-                self.toast("The walkthrough is unchanged", "The new answer failed its checks twice, so the current walkthrough was kept. The reasons are in the view.", true, None);
+                let body = format!("The new answer of {who} failed its checks twice, so the current walkthrough was kept. The reasons are in the view. {notes}");
+                self.toast("The walkthrough is unchanged", body.trim_end().to_owned(), true, None);
             }
         }
     }

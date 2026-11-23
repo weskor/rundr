@@ -238,10 +238,13 @@ pub struct Step {
     pub edges: Vec<(String, String)>,
 }
 
+/// The model CLI that wrote a walkthrough (`none`: a summary with no model text in it). A file written before `omp` existed only says
+/// `claude` or `none` and still loads.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Cli {
     Claude,
+    Omp,
     None,
 }
 

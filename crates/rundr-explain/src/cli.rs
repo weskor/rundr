@@ -10,8 +10,8 @@
 //!
 //! stderr carries one JSON object per line: progress `{ phase, detail?, attempt? }`, and as the last line of any
 //! failed run `{ phase: "error", code, reason, message }`. stdout carries the result: with `--json` exactly one line
-//! (`{ status, path, attempts, reasons }` for `generate`, `{ copied, existing, ignored, sessions, to }` for
-//! `import`).
+//! (`{ status, path, attempts, reasons, cli, model?, notes? }` for `generate`: the CLI and model that ran, and what the choice of them
+//! should tell the person; `{ copied, existing, ignored, sessions, to }` for `import`).
 
 use std::cell::RefCell;
 use std::collections::BTreeSet;
@@ -25,16 +25,24 @@ use serde::Serialize;
 
 use crate::args::{ParsedArgs, parse_change_args};
 use crate::change;
-use crate::generator::llm::Cancel;
-use crate::generator::{GenError, GenOpts, Outcome, Phase, Progress, Status, generate};
+use crate::generator::llm::{Cancel, Reason};
+use crate::generator::omp::is_selector;
+use crate::generator::{CliChoice, GenError, GenOpts, Outcome, Phase, Progress, Status, generate, model_fits, tmp_in};
 use crate::paths::{resolve_path, rundr_home_from};
 use crate::store::read_change_file;
 
 pub const USAGE: &str = "rundr explain generate --repo=<path> (--ref=<commit | a..b | a...b> | --pr=<digits>)
-                        [--title=<t>] [--description=<d>] [--model=<m>]
+                        [--title=<t>] [--description=<d>] [--cli=auto|claude|omp] [--model=<m>]
                         [--timeout=<seconds per attempt, default 300>] [--out=<file>] [--force] [--json]
-rundr explain generate --change=<session.json> [--model=<m>] [--timeout=<s>] [--out=<file>] [--force] [--json]
+rundr explain generate --change=<session.json> [--cli=auto|claude|omp] [--model=<m>] [--timeout=<s>] [--out=<file>] [--force] [--json]
 rundr explain import <dir> [--json]
+
+--cli picks the model CLI: omp, claude, or auto (the default: omp when it is on PATH, passes its checks (tools off, a subscription login) and has a
+model, else claude when it is on PATH and logged in with a subscription). A model with a / (--model=<provider/name>, for example
+anthropic/claude-sonnet-5-5) is omp's and one without (sonnet) is claude's; with --cli=omp or --cli=claude a model of the other kind is an
+error, and with auto the CLI that cannot use it runs with its own default and the result says so. With no --model, omp uses your own default
+model (`omp config get modelRoles`, its `default` role: provider/name with an optional :level, passed on as --thinking) and claude its own.
+Both run with tools off and a subscription login, never an API key.
 
 import copies the sessions of an Electron explain-mr data folder (<dir>/sessions/**) into rundr's own, and never
 overwrites a file that is already there.
@@ -189,6 +197,7 @@ pub fn run(args: &[String], io: &mut Io) -> i32 {
 }
 
 struct GenerateFlags {
+    cli: CliChoice,
     model: Option<String>,
     timeout: Duration,
     out: Option<PathBuf>,
@@ -222,6 +231,7 @@ fn is_model_name(value: &str) -> bool {
 /// Takes the generator's own flags out of `args`. Values are written `--flag=value`.
 fn read_generate_flags(args: &[String], cwd: &Path) -> Result<GenerateFlags, String> {
     let mut flags = GenerateFlags {
+        cli: CliChoice::Auto,
         model: None,
         timeout: Duration::from_secs(DEFAULT_TIMEOUT_SECS),
         out: None,
@@ -233,8 +243,10 @@ fn read_generate_flags(args: &[String], cwd: &Path) -> Result<GenerateFlags, Str
             flags.force = true;
         } else if arg == "--json" {
             // Read by the caller before anything else.
-        } else if matches!(arg.as_str(), "--model" | "--timeout" | "--out") {
+        } else if matches!(arg.as_str(), "--cli" | "--model" | "--timeout" | "--out") {
             return Err(format!("{arg} needs a value, written as {arg}=<value>."));
+        } else if let Some(value) = arg.strip_prefix("--cli=") {
+            flags.cli = CliChoice::parse(value).ok_or_else(|| format!("--cli takes auto, claude or omp, not {}.", serde_json::to_string(value).unwrap_or_default()))?;
         } else if let Some(model) = arg.strip_prefix("--model=") {
             if !is_model_name(model) {
                 return Err(format!("--model={} is not a model name.", serde_json::to_string(model).unwrap_or_default()));
@@ -254,12 +266,22 @@ fn read_generate_flags(args: &[String], cwd: &Path) -> Result<GenerateFlags, Str
             flags.rest.push(arg.clone());
         }
     }
+    if let Some(model) = flags.model.as_deref() {
+        model_fits(flags.cli, Some(model)).map_err(|err| err.detail)?;
+        if flags.cli == CliChoice::Omp && !is_selector(model) {
+            return Err(format!("--model={} is not a model for omp: write it as provider/name.", serde_json::to_string(model).unwrap_or_default()));
+        }
+    }
     Ok(flags)
 }
 
 /// The one sentence that says what the run did.
 fn headline(outcome: &Outcome) -> String {
-    let calls = format!("{} model {}", outcome.attempts, if outcome.attempts == 1 { "call" } else { "calls" });
+    let who = match (&outcome.cli, &outcome.model) {
+        (cli, Some(model)) => format!("{}, model {model}", cli_word(*cli)),
+        (cli, None) => cli_word(*cli).to_string(),
+    };
+    let calls = format!("{} model {} to {who}", outcome.attempts, if outcome.attempts == 1 { "call" } else { "calls" });
     match outcome.status {
         Status::Walkthrough => format!("Walkthrough written to {} ({calls}).", outcome.path),
         Status::Summary => {
@@ -271,12 +293,20 @@ fn headline(outcome: &Outcome) -> String {
     }
 }
 
-fn describe(outcome: &Outcome) -> String {
-    if outcome.status == Status::Walkthrough {
-        return headline(outcome);
+fn cli_word(cli: crate::model::Cli) -> &'static str {
+    match cli {
+        crate::model::Cli::Claude => "claude",
+        crate::model::Cli::Omp => "omp",
+        crate::model::Cli::None => "the model CLI",
     }
+}
+
+fn describe(outcome: &Outcome) -> String {
     let mut lines = vec![headline(outcome)];
-    lines.extend(outcome.reasons.iter().map(|reason| format!("  - {reason}")));
+    lines.extend(outcome.notes.iter().map(|note| format!("  {note}")));
+    if outcome.status != Status::Walkthrough {
+        lines.extend(outcome.reasons.iter().map(|reason| format!("  - {reason}")));
+    }
     lines.join("\n")
 }
 
@@ -313,10 +343,12 @@ fn run_generate(args: &[String], io: &mut Io) -> i32 {
                 opts.out = flags.out;
                 opts.force = flags.force;
                 opts.model = flags.model;
+                opts.cli = flags.cli;
                 opts.timeout = flags.timeout;
                 opts.cancel = io.cancel.clone();
                 opts.env = io.env.clone();
                 opts.home = data_home_in(&io.env);
+                opts.tmp = tmp_in(&io.env);
                 generate(opts, &on).map_err(Failed::from)
             }
         }
@@ -350,6 +382,7 @@ impl From<GenError> for Failed {
         let message = err.to_string();
         match err {
             GenError::Existing { .. } => Failed { code: 3, reason: "exists".to_string(), message },
+            GenError::Model(err) if err.reason == Reason::NoModel => Failed { code: 1, reason: "usage".to_string(), message },
             GenError::Model(err) => Failed { code: 2, reason: err.reason.as_str().to_string(), message },
             GenError::Other(_) => Failed { code: 1, reason: "error".to_string(), message },
         }

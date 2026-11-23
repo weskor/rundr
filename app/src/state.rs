@@ -88,6 +88,8 @@ pub struct Ui {
     pub sidebar_width: f32,
     /// The width the sidebar opens to from its rail.
     pub wide_width: f32,
+    /// The width of the Change view's file tree (`change::tree`), kept between its minimum and maximum.
+    pub tree_width: f32,
     /// Machine groups folded in the sidebar (`machine:<name>`).
     pub folded: Vec<String>,
     /// Each space's Change view: whether it is open and in front, its mode and its cursor. The app's own, never part of
@@ -97,7 +99,7 @@ pub struct Ui {
 
 impl Default for Ui {
     fn default() -> Self {
-        Ui { sidebar_width: 268.0, wide_width: 268.0, folded: Vec::new(), change: BTreeMap::new() }
+        Ui { sidebar_width: 268.0, wide_width: 268.0, tree_width: crate::change::tree::DEFAULT_W, folded: Vec::new(), change: BTreeMap::new() }
     }
 }
 
@@ -183,6 +185,12 @@ pub struct Rundr {
     pub change_note_edit: rune::TextEdit,
     /// The repository search's input.
     pub change_grep_edit: rune::TextEdit,
+    /// The file tree's filter field.
+    pub change_tree_edit: rune::TextEdit,
+    /// What a view's tree model stands in for where it has none (a `Tree` finds its model by a plain function of the state).
+    pub change_tree_none: crate::change::tree::Model,
+    /// The tree's width when its hairline was pressed, while it is dragged.
+    pub tree_drag_from: Option<f32>,
     /// The file jump's popover: open or not, its query and the row the keys are on (the kit's `Combobox`).
     pub change_picker: rune_kit::ComboboxState,
     /// When the cursor of the Change view last moved and is not saved yet (`Tx::clock`).
@@ -291,6 +299,9 @@ impl Rundr {
             change_edit: rune::TextEdit::new(""),
             change_note_edit: rune::TextEdit::new(""),
             change_grep_edit: rune::TextEdit::new(""),
+            change_tree_edit: rune::TextEdit::new(""),
+            change_tree_none: Default::default(),
+            tree_drag_from: None,
             change_picker: Default::default(),
             change_dirty: None,
             change_chips: HashMap::new(),

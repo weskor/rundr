@@ -143,6 +143,40 @@ impl ChangeStyle {
     }
 }
 
+/// Which model CLI makes walkthroughs (`settings.json`'s `explain_cli`): `auto` is `omp` when it is on PATH and passes its checks (tools off,
+/// a subscription login, a model), else `claude`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ExplainCli {
+    #[default]
+    Auto,
+    Claude,
+    Omp,
+}
+
+impl ExplainCli {
+    pub const ALL: [ExplainCli; 3] = [ExplainCli::Auto, ExplainCli::Omp, ExplainCli::Claude];
+
+    /// The name the Settings window shows.
+    pub fn label(self) -> &'static str {
+        match self {
+            ExplainCli::Auto => "Auto",
+            ExplainCli::Claude => "Claude",
+            ExplainCli::Omp => "omp",
+        }
+    }
+
+    /// The generator's own word for it.
+    pub fn choice(self) -> rundr_explain::generator::CliChoice {
+        use rundr_explain::generator::CliChoice;
+        match self {
+            ExplainCli::Auto => CliChoice::Auto,
+            ExplainCli::Claude => CliChoice::Claude,
+            ExplainCli::Omp => CliChoice::Omp,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -169,6 +203,12 @@ pub struct Settings {
     /// How the Change view draws added and removed lines: `fill` (a background across the row), `bars` (a thin bar and a coloured
     /// line number only) or `classic` (a `+` or `-` sign, no backgrounds). The words that changed inside a line are marked in all three.
     pub change_style: ChangeStyle,
+    /// The model CLI that makes walkthroughs: `auto` (omp when it passes its checks, else claude), `omp` or `claude`.
+    pub explain_cli: ExplainCli,
+    /// The model for `--model`: omp's is `provider/name` (for example `anthropic/claude-sonnet-5-5`), claude's a name without a `/`. With
+    /// `auto`, a name with a `/` goes to omp only and one without to claude only (the run says so when the CLI that ran did not get it).
+    /// Empty: omp's own default model (`omp config get`), and claude's.
+    pub explain_model: String,
 }
 
 impl Default for Settings {
@@ -183,6 +223,8 @@ impl Default for Settings {
             minimum_contrast: 1.0,
             terminal_smoothing: TextSmoothing::Auto,
             change_style: ChangeStyle::Fill,
+            explain_cli: ExplainCli::Auto,
+            explain_model: String::new(),
             sounds: true,
             notifications: true,
         }
@@ -198,6 +240,7 @@ impl Settings {
             } });
         self.terminal_opacity = if self.terminal_opacity.is_finite() { self.terminal_opacity.clamp(0.0, 1.0) } else { 1.0 };
         self.minimum_contrast = if self.minimum_contrast.is_finite() { self.minimum_contrast.clamp(1.0, 21.0) } else { 1.0 };
+        self.explain_model = self.explain_model.trim().chars().take(100).collect();
         self
     }
 
@@ -240,10 +283,8 @@ pub fn mtime(path: &Path) -> Option<std::time::SystemTime> {
 mod tests {
     #[test]
     fn a_file_that_does_not_read_is_set_aside_not_overwritten() {
-        let dir = std::env::temp_dir().join(format!("rundr-broken-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        super::TEST_HOME.with(|h| *h.borrow_mut() = Some(dir.clone()));
+        let dir = crate::tmp::Tmp::new("broken");
+        super::TEST_HOME.with(|h| *h.borrow_mut() = Some(dir.to_path_buf()));
         std::fs::write(dir.join("agents.json"), "{ not json").unwrap();
         assert!(super::load_json::<crate::agents::Tracker>("agents.json").is_none());
         assert_eq!(std::fs::read_to_string(dir.join("agents.json.broken")).unwrap(), "{ not json", "kept for the person to look at");
@@ -307,6 +348,26 @@ mod tests {
     }
 
     #[test]
+    fn the_walkthrough_cli_is_auto_unless_a_file_says_claude_or_omp_and_the_model_is_empty_and_both_round_trip() {
+        let d = Settings::default();
+        assert_eq!((d.explain_cli, d.explain_model.as_str()), (ExplainCli::Auto, ""));
+        let old = Settings::parse(r#"{"font_size": 15}"#).unwrap();
+        assert_eq!((old.explain_cli, old.explain_model.as_str()), (ExplainCli::Auto, ""), "a file from before the settings existed");
+        for (text, want) in [("auto", ExplainCli::Auto), ("claude", ExplainCli::Claude), ("omp", ExplainCli::Omp)] {
+            let s = Settings::parse(&format!(r#"{{"explain_cli": "{text}", "explain_model": "  anthropic/claude-sonnet-5-5 "}}"#)).unwrap();
+            assert_eq!((s.explain_cli, s.explain_model.as_str()), (want, "anthropic/claude-sonnet-5-5"), "a hand edit is trimmed");
+            let s = Settings { explain_cli: want, explain_model: "anthropic/claude-sonnet-5-5".into(), ..Default::default() };
+            assert!(s.text().contains(&format!(r#""explain_cli": "{text}""#)) && s.text().contains(r#""explain_model": "anthropic/claude-sonnet-5-5""#), "written where a person looks for it");
+            assert_eq!(Settings::parse(&s.text()).unwrap(), s);
+        }
+        assert!(Settings::parse(r#"{"explain_cli": "gemini"}"#).is_err());
+        assert_eq!(Settings::parse(&format!(r#"{{"explain_model": "{}"}}"#, "m".repeat(300))).unwrap().explain_model.len(), 100);
+        assert_eq!(ExplainCli::ALL.map(ExplainCli::label), ["Auto", "omp", "Claude"]);
+        use rundr_explain::generator::CliChoice;
+        assert_eq!(ExplainCli::ALL.map(ExplainCli::choice), [CliChoice::Auto, CliChoice::Omp, CliChoice::Claude]);
+    }
+
+    #[test]
     fn a_broken_file_says_why_and_a_missing_one_is_the_defaults() {
         assert!(Settings::parse(r#"{"theme": "purple"}"#).is_err());
         assert!(Settings::parse("{").is_err());
@@ -315,12 +376,11 @@ mod tests {
 
     #[test]
     fn settings_round_trip_through_their_text_and_the_file() {
-        let dir = std::env::temp_dir().join(format!("rundr-settings-{}", std::process::id()));
-        let path = dir.join("settings.json");
+        let tmp = crate::tmp::Tmp::new("settings");
+        let path = tmp.join("rundr").join("settings.json");
         let s = Settings { font: "Menlo".into(), font_size: 15.0, theme: Theme::Dark, terminal_opacity: 0.9, ..Default::default() };
         assert!(write_atomic(&path, &s.text()));
         assert_eq!(Settings::load(&path).unwrap(), s);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

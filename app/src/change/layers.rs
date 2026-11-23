@@ -172,6 +172,7 @@ impl Rundr {
             Act::OpenFiles => return self.change_open_files(id),
             Act::OpenGrep => return self.change_open_grep(id, tx),
             Act::OpenSummary => return self.change_open_summary(id, tx),
+            Act::TreeToggle | Act::TreeFocus => return self.change_tree_act(id, act, tx),
             _ => {}
         }
         if self.change_note_act(id, act, tx) {

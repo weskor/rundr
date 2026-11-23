@@ -1,5 +1,5 @@
 //! The Change view's keys that are more than one key: `gg`, `]c`, `[c`, `z o`, `z a`, `d d`, the bare `]` and `[`, and the
-//! `space` keys (`space s` the steps, `space n` the notes, `space f` files, `space g` the repository, `space e` the summary). A `rune::Chord` is one key, so these live here, with fixed defaults
+//! `space` keys (`space s` the steps, `space n` the notes, `space f` files, `space g` the repository, `space e` the summary, `space t` the file tree, `space o` the keys into it). A `rune::Chord` is one key, so these live here, with fixed defaults
 //! (they are not remappable; the single keys are, in the `change` section of keys.json). Port of the sequencer in
 //! `tools/explain-mr/src/renderer/keys.ts`, which decides the rules:
 //!
@@ -71,6 +71,10 @@ pub enum Act {
     OpenGrep,
     /// `space e` and `change.summary`: the closing summary.
     OpenSummary,
+    /// `space t` and `change.tree`: show the file tree beside the diff, or hide it.
+    TreeToggle,
+    /// `space o` and `change.tree:focus`: the keys go into the file tree (showing it first), or back to the diff.
+    TreeFocus,
 }
 
 impl Act {
@@ -148,6 +152,8 @@ pub const BINDINGS: &[(&[&str], Act)] = &[
     (&["space", "f"], Act::OpenFiles),
     (&["space", "g"], Act::OpenGrep),
     (&["space", "e"], Act::OpenSummary),
+    (&["space", "t"], Act::TreeToggle),
+    (&["space", "o"], Act::TreeFocus),
 ];
 
 /// Prefixes with nothing bound on their own to fire. After `space` the next key is swallowed even when it starts nothing (a
@@ -288,6 +294,8 @@ pub fn listing() -> Vec<(String, &'static str)> {
         ("space f", "Jump to any file of the repository (ctrl-p too)"),
         ("space g", "Search the whole repository"),
         ("space e", "The closing summary, and exporting the notes"),
+        ("space t", "Show or hide the file tree beside the diff"),
+        ("space o", "Move the keys into the file tree and back: j k move, h l close or open a folder, Enter jumps to the file, / filters, Escape gives the keys back"),
     ];
     rows.iter().map(|(k, a)| ((*k).to_owned(), *a)).collect()
 }
@@ -409,7 +417,7 @@ mod tests {
         s.feed("space", 0.0);
         assert_eq!(s.feed("s", 0.5), Fed { fired: vec![Act::Rail], taken: true });
         assert_eq!(s.pending(), "");
-        for (key, act) in [("n", Act::OpenNotes), ("f", Act::OpenFiles), ("g", Act::OpenGrep), ("e", Act::OpenSummary)] {
+        for (key, act) in [("n", Act::OpenNotes), ("f", Act::OpenFiles), ("g", Act::OpenGrep), ("e", Act::OpenSummary), ("t", Act::TreeToggle), ("o", Act::TreeFocus)] {
             s.feed("space", 1.0);
             assert_eq!(s.feed(key, 1.1), Fed { fired: vec![act], taken: true }, "space {key}");
             assert_eq!(s.pending(), "");

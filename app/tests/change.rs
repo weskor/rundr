@@ -120,11 +120,8 @@ impl Tree {
     }
 }
 
-fn scratch() -> PathBuf {
-    static RUNS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-    let dir = std::env::temp_dir().join(format!("rundr-change-{}-{}", std::process::id(), RUNS.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
+fn scratch() -> common::tmp::Tmp {
+    common::tmp::Tmp::new("change")
 }
 
 /// A script of timed events: each added a little after the last, so a step has settled before the next.
@@ -228,7 +225,6 @@ impl Script {
         env.extend(run.env.iter().copied());
         common::run_with(scene, "dark", &[&"--tree", &tree, &"--script", &events, &"--at", &at, &"--size", &size], &env);
         let tree = serde_json::from_str(&std::fs::read_to_string(&tree).unwrap()).unwrap();
-        let _ = std::fs::remove_dir_all(&dir);
         Tree(tree)
     }
 }
@@ -831,7 +827,6 @@ fn what_was_read_is_there_after_the_process_exits_and_the_scene_runs_again_over_
     assert_eq!((again.figure(), again.chip("sp1")), (first.figure(), first.chip("sp1")));
     let after: Value = serde_json::from_str(&std::fs::read_to_string(dir.join("coverage.json")).unwrap()).unwrap();
     assert_eq!(after, coverage, "a relaunch marks nothing");
-    let _ = std::fs::remove_dir_all(&home);
 }
 
 /// A dwell no test waits out: only what `m` and `M` mark counts.
@@ -1244,7 +1239,6 @@ fn c_opens_the_composer_under_the_last_selected_line_and_adding_saves_the_note_w
     let again = e.tree_run(REVIEW, &run(None));
     assert_eq!(again.composer_text(), "Name the field after the section.\nA second line.");
     assert!(!again.has("f0.h0.n0"));
-    let _ = std::fs::remove_dir_all(&home);
 }
 
 #[test]
@@ -1316,7 +1310,6 @@ fn the_notes_list_jumps_to_a_note_edits_it_and_deletes_it_and_escape_closes_it()
     assert_eq!(deleted.texts("anchor"), ["src/review/parse.rs:10"]);
     let stored: Value = serde_json::from_str(&std::fs::read_to_string(session_in(&home).join("notes.json")).unwrap()).unwrap();
     assert_eq!(stored["notes"].as_array().unwrap().len(), 1, "written a moment after");
-    let _ = std::fs::remove_dir_all(&home);
 }
 
 #[test]
@@ -1473,7 +1466,6 @@ fn the_closing_summary_has_the_scene_s_figures_jumps_to_a_hunk_and_exports_the_g
     let written = std::fs::read_to_string(session_in(&home).join("notes.md")).unwrap();
     assert_eq!(written, include_str!("golden/notes-export.md"));
     assert!(exported.elements().iter().any(|e| e["text"].as_str().is_some_and(|t| t.contains("notes.md"))), "the toast shows the path");
-    let _ = std::fs::remove_dir_all(&home);
 }
 
 #[test]
@@ -1823,7 +1815,7 @@ use common::repo::worktree;
 
 /// A real worktree, a fake `claude` and a `$RUNDR_HOME` for scene `change-git`, removed when it goes.
 struct Git {
-    root: PathBuf,
+    root: common::tmp::Tmp,
     wt: PathBuf,
     home: PathBuf,
     fake: Fake,
@@ -1832,7 +1824,6 @@ struct Git {
 impl Drop for Git {
     fn drop(&mut self) {
         self.reap();
-        let _ = std::fs::remove_dir_all(&self.root);
     }
 }
 
@@ -1846,8 +1837,8 @@ impl Git {
         Git { root, wt, home, fake }
     }
 
-    /// Kills every process group the fake was started in (a headless run ends without the app's quit hook, which is what stops a model
-    /// that is still going; the test that wants to see a model stopped by the app presses Cancel instead).
+    /// Kills every process group the fake was started in: a safety net for a test that failed half way. A headless run that ends with a model
+    /// still going takes its group with it (the library's exit hook), and the test that wants to see a model stopped by the app presses Cancel.
     fn reap(&self) {
         for pid in self.fake.pids() {
             // SAFETY: kill(2) on a process group of the fake's own; a group that is gone gives ESRCH, which is what is wanted.
@@ -1890,6 +1881,7 @@ fn the_generate_button_makes_a_walkthrough_from_the_window_and_the_player_opens_
     assert!(g.file().is_file(), "walkthrough.json was written");
     assert_eq!(tree.text("step-count"), "Step 1 of 3", "the player opens on step 1");
     assert!(!tree.has("generate-phase-0") && !tree.has("change-generate-cancel"), "the run is over");
+    assert!(g.fake.left_in_tmp().is_empty(), "scratch folders left behind: {:?}", g.fake.left_in_tmp());
     // The header has the icon button now, and it asks before it replaces.
     assert!(tree.has("change-generate") && tree.with_key("change-generate")[0]["label"] == "Regenerate walkthrough");
 }
@@ -1987,7 +1979,7 @@ fn a_model_that_cannot_be_reached_is_a_toast_naming_the_cause_and_the_file_stays
     std::fs::create_dir_all(&empty).unwrap();
     let (repo, dir) = (g.wt.to_str().unwrap().to_owned(), empty.to_str().unwrap().to_owned());
     let tree = ask().tree_run("change-git", &Run { home: Some(&g.home), env: &[("RUNDR_CHANGE_REPO", &repo), ("RUNDR_TEST_CLAUDE_DIR", &dir)], ..Run::default() });
-    assert!(says(&tree, "claude is not on PATH"), "the toast names the cause");
+    assert!(says(&tree, "Neither omp nor claude is on PATH"), "the toast names the cause");
     assert!(says(&tree, "claude login"), "and what to do");
     assert_eq!(common::repo::sha256(&written), Some(before.clone()));
     assert_eq!(tree.text("step-count"), "Step 1 of 3", "the existing walkthrough is still shown");
@@ -2016,7 +2008,11 @@ fn cancelling_while_the_model_hangs_kills_it_and_nothing_is_written() {
     let running = g.tree(&s, None);
     // The run is shown while it hangs: the phases and Cancel.
     assert!(running.has("generate-phase-0") && running.has("change-generate-cancel"), "progress and a Cancel button");
-    g.reap();
+    // The first process ended (its script was over) with the run still going on: it took the model's process group with it and left no scratch
+    // folder in the temp root the run was given (`TMPDIR` is the fake's own `tmp`, so this is not about the shared /tmp).
+    let pids = g.fake.pids();
+    assert!(!pids.is_empty() && common::fake_claude::wait_for(5.0, || pids.iter().all(|p| !common::fake_claude::is_alive(*p))), "the model outlived the process that ran it: {pids:?}");
+    assert!(g.fake.left_in_tmp().is_empty(), "scratch folders left behind by a process that ended mid-run: {:?}", g.fake.left_in_tmp());
     s.tap("change-generate-cancel").wait(1.5);
     let tree = g.tree(&s, None);
     assert!(says(&tree, "Generation cancelled"));
@@ -2025,6 +2021,7 @@ fn cancelling_while_the_model_hangs_kills_it_and_nothing_is_written() {
     let pids = g.fake.pids();
     assert!(!pids.is_empty());
     assert!(pids.iter().all(|p| !common::fake_claude::is_alive(*p)), "the fake's process is gone: {pids:?}");
+    assert!(g.fake.left_in_tmp().is_empty(), "scratch folders left behind after the cancel: {:?}", g.fake.left_in_tmp());
 }
 
 #[test]
@@ -2285,4 +2282,366 @@ fn diagram2_wrapped_node_labels_sit_on_two_lines_in_a_taller_box_with_the_kind_a
     assert!(tip("window").is_some_and(|t| t.starts_with("Remove deletes only untouched copies: ")), "a label that fits has its detail: {:?}", tip("window"));
     let ellipses: Vec<String> = tree.texts("label-2").into_iter().filter(|t| t.contains('\u{2026}')).collect();
     assert_eq!(ellipses.len(), 1, "one label is cut: {ellipses:?}");
+}
+
+// ---- the file tree beside the diff ---------------------------------------------------------------------------------------
+//
+// At 1000x640 (a test's usual window) the Change view is 724 points wide, under the 900 the tree needs, so it hides itself and every
+// test above sees the diff alone; these run at 1280x800, where the view is about 1004 wide and the tree has its 264.
+
+const WIDE: &str = "1280x800";
+
+fn wide() -> Run<'static> {
+    Run { size: Some(WIDE), ..Run::default() }
+}
+
+const T_PARSE: &str = "src/review/parse.rs";
+const T_FOLD: &str = "src/review/fold.rs";
+const T_LEGACY: &str = "src/review/legacy.rs";
+const T_MOD: &str = "src/review/mod.rs";
+
+impl Tree {
+    /// The rows of the file tree that are drawn, top to bottom: each row's id (its path).
+    fn tree_rows(&self) -> Vec<String> {
+        let panel = self.rect("chg-tree");
+        let mut rows: Vec<(f64, String)> = self
+            .elements()
+            .iter()
+            .filter(|e| e["role"] == "treeitem" && e["path"].as_str().is_some_and(|p| p.contains("/change-tree/")))
+            .filter(|e| e["rect"][1].as_f64().is_some_and(|y| y >= panel[1] - 0.5 && y < panel[1] + panel[3]))
+            .map(|e| (e["rect"][1].as_f64().unwrap(), e["key"].as_str().unwrap_or_default().to_owned()))
+            .collect();
+        rows.sort_by(|a, b| a.0.total_cmp(&b.0));
+        rows.into_iter().map(|(_, k)| k).collect()
+    }
+
+    /// The rows of the tree that are the highlighted ones.
+    fn tree_selected(&self) -> Vec<String> {
+        self.elements().iter().filter(|e| e["role"] == "treeitem" && e["itemSelected"] == true && e["path"].as_str().is_some_and(|p| p.contains("/change-tree/"))).filter_map(|e| e["key"].as_str().map(str::to_owned)).collect()
+    }
+
+    /// Whether the tree has the keyboard.
+    fn tree_has_keys(&self) -> bool {
+        self.focused().is_some_and(|p| p.ends_with("/change-tree"))
+    }
+
+    /// The right edge of `key` inside the row `row` of the tree.
+    fn right_in(&self, row: &str, key: &str) -> f64 {
+        let r = self.rect_in(row, key);
+        r[0] + r[2]
+    }
+}
+
+#[test]
+fn the_tree_lists_the_fixture_s_files_folders_first_with_their_status_letter_counts_and_the_folder_s_count() {
+    let tree = Script::new().tree_run(REVIEW, &wide());
+    // `src` holds only `review`, so the two are one row; the folder, then its files by name, then the file at the top level.
+    assert_eq!(tree.tree_rows(), ["src/review", T_FOLD, T_LEGACY, T_PARSE, "Cargo.lock"]);
+    assert_eq!(tree.text_in(T_PARSE, "tree-letter"), "M");
+    assert_eq!(tree.text_in(T_FOLD, "tree-letter"), "R");
+    assert_eq!(tree.text_in(T_LEGACY, "tree-letter"), "D");
+    assert_eq!(tree.text_in("Cargo.lock", "tree-letter"), "M");
+    // The counts are the diff's: `+4 −3` for the first file; the folder says how many changed files are beneath it.
+    assert_eq!((tree.text_in(T_PARSE, "added"), tree.text_in(T_PARSE, "removed")), ("+4".to_owned(), "\u{2212}3".to_owned()));
+    assert_eq!((tree.text_in(T_FOLD, "added"), tree.text_in(T_FOLD, "removed")), ("+2".to_owned(), "\u{2212}1".to_owned()));
+    assert_eq!(tree.text_in("src/review", "badge"), "3");
+    // A file outside the totals (deleted, a lock file) is dimmed: its name is fainter than a counted file's, and so are its counts.
+    let ink = |row: &str| tree.with_key("label").into_iter().find(|e| e["path"].as_str().is_some_and(|p| p.contains(&format!("/{row}/")))).and_then(|e| e["color"].as_str().map(str::to_owned)).unwrap();
+    assert_ne!(ink(T_LEGACY), ink(T_PARSE));
+    assert_eq!(ink(T_LEGACY), ink("Cargo.lock"), "the same dimming for every file outside the totals");
+    assert_eq!(tree.text_in("Cargo.lock", "tree-added"), "+1");
+    // The rows are as tall as the diff's hunk rows and their icons the size the diff's file rows draw theirs.
+    for row in tree.tree_rows() {
+        assert_eq!(tree.rect(&row)[3], 28.0, "{row}");
+    }
+    let diff_icon = tree.rect_in("f0", "file-icon");
+    assert_eq!(tree.rect_in(T_PARSE, "icon")[2..], diff_icon[2..], "the file-type icon is the diff's, at its size");
+    // Status letters share one right edge, and so do the counts of the rows that have them, whatever the depth of the row.
+    let letters: Vec<f64> = [T_PARSE, T_FOLD, T_LEGACY, "Cargo.lock"].iter().map(|r| tree.right_in(r, "tree-letter")).collect();
+    assert!(letters.windows(2).all(|w| (w[0] - w[1]).abs() < 0.001), "{letters:?}");
+    assert!((tree.right_in(T_PARSE, "changes") - tree.right_in(T_FOLD, "changes")).abs() < 0.001);
+    // The tree sits right of the diff, one hairline apart, and starts below the same header.
+    let (diff, panel) = (tree.rect("chg-diff"), tree.rect("chg-tree"));
+    assert!((diff[0] + diff[2] - panel[0]).abs() < 0.001 && (panel[2] - 264.0).abs() < 0.001, "{diff:?} {panel:?}");
+    assert_eq!(tree.rect("chg-tree-body")[2], 263.0, "the hairline takes one of its 264");
+    assert_eq!(diff[1], panel[1]);
+}
+
+#[test]
+fn the_tree_follows_the_diff_the_cursor_moving_into_another_file_or_the_wheel_pinning_another_in_the_header() {
+    let mut s = Script::new();
+    assert_eq!(s.tree_run(REVIEW, &wide()).tree_selected(), [T_PARSE], "the cursor starts on the first file");
+    assert_eq!(s.key("]").tree_run(REVIEW, &wide()).tree_selected(), [T_FOLD]);
+    s.key("]");
+    let lock = s.tree_run(REVIEW, &wide());
+    assert_eq!((lock.cursor().as_str(), lock.tree_selected()), ("f2", vec!["Cargo.lock".to_owned()]));
+    s.shifted("G");
+    assert_eq!(s.tree_run(REVIEW, &wide()).tree_selected(), [T_LEGACY]);
+    // The wheel moves the view and not the cursor: the file pinned in the sticky header is the one that is followed.
+    let t = Script::new().t;
+    let mut w = Script::new();
+    w.push(json!({ "t": t, "type": "wheel", "key": "scroll", "dy": -900 })).wait(0.5);
+    let wheeled = w.tree_run(REVIEW, &Run { size: Some("1280x420"), ..Run::default() });
+    assert_eq!(wheeled.text("change-position"), "file 1/4", "the cursor stayed in the first file");
+    assert_eq!(wheeled.texts_in("sticky-file", "name"), ["fold.rs"]);
+    assert_eq!(wheeled.tree_selected(), [T_FOLD]);
+}
+
+#[test]
+fn selecting_a_row_of_the_tree_moves_the_diff_s_cursor_to_that_file_s_header_unfolding_it_and_the_keys_move_the_row_only() {
+    let mut s = Script::new();
+    // Space then o: the tree has the keys, on the row it follows. j and k move its row and leave the diff where it was.
+    s.key(" ").key("o");
+    let inside = s.tree_run(REVIEW, &wide());
+    assert!(inside.tree_has_keys());
+    s.key("k");
+    let moved = s.tree_run(REVIEW, &wide());
+    assert_eq!((moved.cursor().as_str(), moved.tree_selected()), ("f0", vec![T_LEGACY.to_owned()]), "the row moved, the diff did not");
+    s.key("k");
+    assert_eq!(s.tree_run(REVIEW, &wide()).tree_selected(), [T_FOLD]);
+    // Enter selects: the cursor is on the file's header, and the tree still has the keys.
+    s.key("Enter");
+    let jumped = s.tree_run(REVIEW, &wide());
+    assert_eq!(jumped.cursor(), "f1");
+    assert_eq!(jumped.text("change-position"), "file 2/4");
+    assert!(jumped.tree_has_keys());
+    // A folded file (the lock file) is unfolded by selecting it.
+    assert_eq!(jumped.texts("folded"), ["folded", "folded"]);
+    s.key("j").key("j").key("j").key("Enter");
+    let lock = s.tree_run(REVIEW, &wide());
+    assert_eq!((lock.cursor().as_str(), lock.tree_selected()), ("f2", vec!["Cargo.lock".to_owned()]));
+    assert_eq!(lock.texts("folded"), ["folded"], "Cargo.lock is open now, legacy.rs is still folded");
+    // Escape gives the keys back to the diff, where j is a move of the cursor again.
+    s.key("Escape");
+    assert!(!s.tree_run(REVIEW, &wide()).tree_has_keys());
+    s.key("j");
+    assert_eq!(s.tree_run(REVIEW, &wide()).cursor(), "f2.g0");
+}
+
+#[test]
+fn h_and_l_close_and_open_a_folder_and_a_press_on_a_row_is_a_jump() {
+    let mut s = Script::new();
+    // h on a file goes to its folder, h again closes it: the folder's three files leave the tree; l opens it.
+    s.key(" ").key("o").key("h").key("h");
+    let closed = s.tree_run(REVIEW, &wide());
+    assert_eq!(closed.tree_rows(), ["src/review", "Cargo.lock"]);
+    assert_eq!(closed.cursor(), "f0", "closing a folder is not a jump");
+    s.key("l");
+    assert_eq!(s.tree_run(REVIEW, &wide()).tree_rows(), ["src/review", T_FOLD, T_LEGACY, T_PARSE, "Cargo.lock"]);
+    // A press on a file selects it, as Enter does; the keys are the tree's now.
+    let mut p = Script::new();
+    p.tap(T_FOLD);
+    let pressed = p.tree_run(REVIEW, &wide());
+    assert_eq!(pressed.cursor(), "f1");
+    assert!(pressed.tree_has_keys());
+}
+
+#[test]
+fn space_t_hides_the_tree_and_shows_it_again_and_the_diff_takes_the_freed_width() {
+    let shown = Script::new().tree_run(REVIEW, &wide());
+    let mut s = Script::new();
+    s.key(" ").key("t");
+    let hidden = s.tree_run(REVIEW, &wide());
+    assert!(!hidden.has("chg-tree") && !hidden.has("change-tree"));
+    let freed = hidden.rect("chg-diff")[2] - shown.rect("chg-diff")[2];
+    assert!((freed - shown.rect("chg-tree")[2]).abs() < 0.001, "the diff grew by the tree's {freed}");
+    s.key(" ").key("t");
+    let back = s.tree_run(REVIEW, &wide());
+    assert_eq!(back.rect("chg-diff"), shown.rect("chg-diff"));
+    assert_eq!(back.tree_rows(), shown.tree_rows());
+    // The button in the header has a tooltip with the keys, and looks pressed while the tree is shown.
+    let button = shown.with_key("change-tree-toggle");
+    assert_eq!(button.len(), 1);
+    assert!(button[0]["help"].as_str().is_some_and(|h| h.starts_with("File tree")), "{:?}", button[0]["help"]);
+    assert_ne!(shown.fill_in("change-tree-toggle", "change-tree-toggle"), hidden.fill_in("change-tree-toggle", "change-tree-toggle"), "active while shown");
+    // Pressing it does what the key does.
+    let mut p = Script::new();
+    p.tap("change-tree-toggle");
+    assert!(!p.tree_run(REVIEW, &wide()).has("chg-tree"));
+}
+
+#[test]
+fn space_o_moves_the_keys_into_the_tree_and_back_showing_a_hidden_tree_first() {
+    let mut s = Script::new();
+    s.key(" ").key("o");
+    assert!(s.tree_run(REVIEW, &wide()).tree_has_keys());
+    s.key(" ").key("o");
+    assert!(!s.tree_run(REVIEW, &wide()).tree_has_keys(), "the same keys again give them back");
+    // With the tree hidden it opens and takes the keys.
+    let mut h = Script::new();
+    h.key(" ").key("t").key(" ").key("o");
+    let opened = h.tree_run(REVIEW, &wide());
+    assert!(opened.has("chg-tree") && opened.tree_has_keys());
+    // Tab is never taken by the tree: it moves the keyboard on.
+    let mut t = Script::new();
+    t.key(" ").key("o").key("Tab");
+    assert!(!t.tree_run(REVIEW, &wide()).tree_has_keys());
+    // And the diff's own keys still work from inside it: `]` goes to the next file.
+    let mut d = Script::new();
+    d.key(" ").key("o").key("]");
+    let next = d.tree_run(REVIEW, &wide());
+    assert_eq!((next.cursor().as_str(), next.tree_selected(), next.tree_has_keys()), ("f1", vec![T_FOLD.to_owned()], true));
+}
+
+#[test]
+fn the_filter_narrows_the_tree_to_matching_paths_and_escape_clears_it() {
+    let mut s = Script::new();
+    s.key(" ").key("o").key("/").type_text("lock");
+    let narrowed = s.tree_run(REVIEW, &wide());
+    assert_eq!(narrowed.tree_rows(), ["Cargo.lock"]);
+    assert_eq!(narrowed.text("change-tree-count"), "1 file");
+    // Folders of the matches stay: a path in a folder keeps its folder.
+    let mut f = Script::new();
+    f.key(" ").key("o").key("/").type_text("fol");
+    assert_eq!(f.tree_rows_after(), ["src/review", T_FOLD]);
+    // Every word has to be in the path, case aside.
+    let mut w = Script::new();
+    w.key(" ").key("o").key("/").type_text("REVIEW pa");
+    assert_eq!(w.tree_rows_after(), ["src/review", T_PARSE]);
+    // Nothing matches: it says so.
+    let mut n = Script::new();
+    n.key(" ").key("o").key("/").type_text("zzz");
+    let none = n.tree_run(REVIEW, &wide());
+    assert!(none.tree_rows().is_empty() && none.says("No file matches") && none.text("change-tree-count") == "none");
+    // Escape: the whole tree is back, the field is empty and the keys are the diff's.
+    s.key("Escape");
+    let cleared = s.tree_run(REVIEW, &wide());
+    assert_eq!(cleared.tree_rows(), ["src/review", T_FOLD, T_LEGACY, T_PARSE, "Cargo.lock"]);
+    assert_eq!(cleared.text("change-tree-count"), "");
+    assert!(!cleared.tree_has_keys() && cleared.focused().is_none());
+    // Enter in the field goes on to the matches: the tree has the keys, on its first row of them... and j then moves it.
+    let mut e = Script::new();
+    e.key(" ").key("o").key("/").type_text("rs").key("Enter");
+    assert!(e.tree_run(REVIEW, &wide()).tree_has_keys());
+}
+
+impl Script {
+    fn tree_rows_after(&self) -> Vec<String> {
+        self.tree_run(REVIEW, &wide()).tree_rows()
+    }
+}
+
+#[test]
+fn the_all_scope_lists_every_file_at_the_head_keeps_the_marks_and_opens_a_file_the_change_does_not_touch() {
+    let mut s = Script::new();
+    s.tap("change-tree-scope/segment1");
+    let all = s.tree_run(REVIEW, &wide());
+    // The followed file's folders are open; the rest of the repository is in the tree around them.
+    assert_eq!(all.tree_rows(), ["src", "src/review", T_FOLD, T_LEGACY, T_MOD, T_PARSE, "src/main.rs", "src/model.rs", "Cargo.lock", "README.md"]);
+    assert_eq!(all.tree_selected(), [T_PARSE]);
+    assert_eq!(all.text_in(T_PARSE, "tree-letter"), "M", "a changed file keeps its mark and counts");
+    assert_eq!(all.text_in(T_PARSE, "added"), "+4");
+    assert!(!all.with_key("tree-letter").iter().any(|e| e["path"].as_str().is_some_and(|p| p.contains(&format!("/{T_MOD}/")) || p.contains("/README.md/"))), "an unchanged file has none");
+    let badges: Vec<(String, String)> = all.with_key("badge").iter().filter_map(|e| Some((e["path"].as_str()?.to_owned(), e["text"].as_str()?.to_owned()))).collect();
+    assert!(badges.iter().any(|(p, t)| p.ends_with("/rows/src/badge") && t == "3") && badges.iter().any(|(p, t)| p.ends_with("/rows/src/review/badge") && t == "3"), "folders count the changed files beneath them only: {badges:?}");
+    // Selecting a file the change does not touch opens the whole file, as the file jump does.
+    s.tap(T_MOD);
+    let opened = s.tree_run(REVIEW, &wide());
+    assert!(opened.text("change-position").starts_with(&format!("{T_MOD} \u{b7} line 1 of ")), "{}", opened.text("change-position"));
+    assert_eq!(opened.tree_selected(), [T_MOD], "and the tree follows the open file");
+    // A changed file leaves the buffer for its place in the diff.
+    s.tap(T_FOLD);
+    let back = s.tree_run(REVIEW, &wide());
+    assert_eq!((back.cursor().as_str(), back.text("change-position")), ("f1", "file 2/4".to_owned()));
+    // The switch goes back to the change's own files.
+    s.tap("change-tree-scope/segment0");
+    assert_eq!(s.tree_run(REVIEW, &wide()).tree_rows(), ["src/review", T_FOLD, T_LEGACY, T_PARSE, "Cargo.lock"]);
+}
+
+#[test]
+fn a_file_gets_its_check_in_the_tree_after_the_dwell_and_never_from_the_tree_alone() {
+    // Select a file with the keys: the view has been used, so what lands in view is read after the dwell, not before.
+    let mut s = Script::new();
+    s.key(" ").key("o").key("k").key("k");
+    let t = s.t;
+    s.key("Enter");
+    let in_fold = |tree: &Tree, key: &str| tree.with_key(key).iter().any(|e| e["path"].as_str().is_some_and(|p| p.contains(&format!("/{T_FOLD}/"))));
+    let early = s.tree_run(REVIEW, &Run { size: Some(WIDE), at: Some(t + 0.5), ..Run::default() });
+    assert_eq!(early.cursor(), "f1");
+    assert!(!in_fold(&early, "tree-read") && in_fold(&early, "tree-coverage"), "the dwell is not over: the bar, no check");
+    // fold.rs's one hunk is on screen and read after the dwell: a check where its bar was.
+    // (The bar leaves with a short fade, so the picture is taken a moment after the check comes.)
+    let read = s.tree_run(REVIEW, &Run { size: Some(WIDE), at: Some(t + READ_BY + 0.7), ..Run::default() });
+    assert!(in_fold(&read, "tree-read") && !in_fold(&read, "tree-coverage"), "the bar gave way to the check");
+    // A press on the tree alone is a jump that the view does not count as use: nothing is marked, however long it stays in view.
+    let mut p = Script::new();
+    p.tap(T_FOLD).wait(3.0);
+    let pressed = p.tree_run(REVIEW, &wide());
+    assert_eq!(pressed.cursor(), "f1");
+    assert_eq!(pressed.figure(), "0 of 10 lines seen \u{b7} 0 of 3 hunks");
+    assert!(!pressed.has("tree-read"));
+}
+
+#[test]
+fn a_file_with_notes_shows_their_count_in_the_tree() {
+    let tree = Script::new().tree_run("change-notes", &wide());
+    assert_eq!(tree.text_in(T_PARSE, "tree-notes-count"), "2");
+    assert!(!tree.with_key("tree-notes-count").iter().any(|e| e["path"].as_str().is_some_and(|p| p.contains(&format!("/{T_FOLD}/")))));
+}
+
+#[test]
+fn in_a_narrow_view_the_tree_hides_itself_and_the_diff_keeps_480_when_it_is_opened_by_hand() {
+    // 1000 wide: the view is 724 wide, under 900.
+    let narrow = Script::new().tree_run(REVIEW, &Run::default());
+    assert!(!narrow.has("chg-tree"));
+    assert!(narrow.rect("chg-diff")[2] >= 480.0, "{:?}", narrow.rect("chg-diff"));
+    assert!(narrow.has("change-tree-toggle"), "the button is there to open it");
+    // Opened by hand it takes what the diff can spare, which leaves the diff its 480.
+    let mut s = Script::new();
+    s.key(" ").key("t");
+    let opened = s.tree_run(REVIEW, &Run::default());
+    assert!(opened.has("chg-tree"));
+    let (diff, panel) = (opened.rect("chg-diff"), opened.rect("chg-tree"));
+    assert!((diff[2] - 480.0).abs() < 0.001 && panel[2] >= 200.0 && panel[2] <= 264.0, "{diff:?} {panel:?}");
+    // 1600 wide: the tree is back by itself, at its width.
+    let big = Script::new().tree_run(REVIEW, &Run { size: Some("1600x1000"), ..Run::default() });
+    assert_eq!(big.rect("chg-tree")[2], 264.0);
+    // The walkthrough player has no tree.
+    let mut p = Script::new();
+    p.key("1");
+    assert!(!p.tree_run(STEPS, &wide()).has("chg-tree"));
+}
+
+#[test]
+fn with_the_steps_rail_the_three_panels_share_the_view_and_the_diff_keeps_480() {
+    let tree = Script::new().tree_run(STEPS, &wide());
+    let (rail, diff, panel) = (tree.rect("rail"), tree.rect("chg-diff"), tree.rect("chg-tree"));
+    assert!(rail[0] < diff[0] && diff[0] < panel[0], "rail, diff, tree from left to right: {rail:?} {diff:?} {panel:?}");
+    assert!(diff[2] >= 480.0 - 0.001, "{diff:?}");
+    assert!((200.0..=264.0).contains(&panel[2]), "the tree gave up width for the diff: {panel:?}");
+    assert_eq!(tree.rect("chg-diff")[1], tree.rect("chg-tree")[1] + tree.rect("step-strip")[3], "the strip is above the diff only");
+    // Both side panels end at the card's bottom edge.
+    assert_eq!(rail[1] + rail[3], panel[1] + panel[3]);
+}
+
+#[test]
+fn dragging_the_hairline_resizes_the_tree_between_200_and_420() {
+    let run = |dx: i32| {
+        let mut s = Script::new();
+        let t = s.t;
+        s.push(json!({ "t": t, "type": "drag", "key": "chg-tree-resize", "dx": dx, "dy": 0, "dur": 0.3 })).wait(0.5);
+        s.tree_run(REVIEW, &Run { size: Some("1600x1000"), ..Run::default() })
+    };
+    let wider = run(-60);
+    assert!((wider.rect("chg-tree")[2] - 324.0).abs() < 1.0, "{:?}", wider.rect("chg-tree"));
+    assert_eq!(run(-2000).rect("chg-tree")[2], 420.0, "no wider than 420");
+    assert_eq!(run(2000).rect("chg-tree")[2], 200.0, "no narrower than 200");
+}
+
+#[test]
+fn the_diff_keeps_its_one_grid_with_the_tree_beside_it() {
+    let first = Script::new().tree_run(REVIEW, &wide());
+    assert!(first.has("chg-tree"));
+    assert_one_grid(&first, "f0", "f0.g0", "f0.h0", "f0.h0.l0", "f0.h0.l3");
+}
+
+#[test]
+fn the_keys_help_lists_the_tree_s_keys() {
+    let mut h = Script::new();
+    let t = h.t;
+    h.push(json!({ "t": t, "type": "key", "name": "/", "cmd": true, "shift": true }));
+    let help = h.tree(REVIEW);
+    assert!(help.says("Show or hide the file tree"), "space t");
+    assert!(help.says("Move the keys into the file tree and back"), "space o");
+    assert!(help.says("Escape gives the keys back"));
 }

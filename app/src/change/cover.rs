@@ -211,11 +211,11 @@ mod tests {
     use rundr_explain::model::HunkCoverage;
     use crate::change::fixture;
 
-    fn setup() -> (DiffIndex, Cover, PathBuf) {
-        let dir = std::env::temp_dir().join(format!("rundr-cover-{}-{:?}", std::process::id(), std::thread::current().id()));
-        let _ = std::fs::remove_dir_all(&dir);
+    /// A coverage over a scratch folder, which goes when the returned guard does: keep it for as long as the coverage is used.
+    fn setup() -> (DiffIndex, Cover, crate::tmp::Tmp) {
+        let dir = crate::tmp::Tmp::new("cover");
         let index = fixture::index();
-        let cover = Cover::open(&index, CoverageFile::default(), Some(dir.clone()));
+        let cover = Cover::open(&index, CoverageFile::default(), Some(dir.to_path_buf()));
         (index, cover, dir)
     }
 
@@ -229,7 +229,7 @@ mod tests {
 
     #[test]
     fn lines_dwelt_on_are_seen_and_the_summary_follows() {
-        let (index, c, dir) = setup();
+        let (index, c, _dir) = setup();
         let file = parse(&index);
         let lines = changed_lines(&file.hunks[0]);
         assert_eq!(c.summary().total.lines_seen, 0);
@@ -239,12 +239,11 @@ mod tests {
         assert!(!c.mark_seen(&index, file, &file.hunks[0], &lines[..2], 1.1), "the same lines again change nothing");
         assert_eq!(c.save_at(), Some(1.0 + SAVE_AFTER), "and the debounce runs from the change that did something");
         assert!(!c.line_seen(&file.hunks[0], 0), "a context line is never seen");
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
     fn lock_files_and_deleted_files_cannot_be_marked_or_seen() {
-        let (index, c, dir) = setup();
+        let (index, c, _dir) = setup();
         for path in [fixture::LOCK, fixture::LEGACY] {
             let file = index.files.iter().find(|f| f.path == path).unwrap();
             let lines = changed_lines(&file.hunks[0]);
@@ -253,12 +252,11 @@ mod tests {
         }
         assert!(!c.unsaved());
         assert_eq!(c.summary().total, coverage::summarize(&index, &CoverageFile::default()).total);
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
     fn marking_toggles_a_hunk_and_the_group_of_a_file() {
-        let (index, c, dir) = setup();
+        let (index, c, _dir) = setup();
         let file = parse(&index);
         assert!(c.toggle_marked(&index, file, &[0], 2.0));
         assert_eq!(c.summary().total.hunks_read, 1);
@@ -269,7 +267,6 @@ mod tests {
         assert_eq!(c.summary().files[fixture::PARSE].hunks_read, 2);
         assert!(c.toggle_marked(&index, file, &[0, 1], 4.0));
         assert_eq!(c.summary().files[fixture::PARSE].hunks_read, 0);
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -287,7 +284,6 @@ mod tests {
         assert_eq!(on_disk, *c.file());
         assert_eq!(on_disk.hunks[&file.hunks[0].id].seen.len(), 2);
         assert!(!c.save_if_due(9.0).unwrap(), "nothing more to write");
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -300,7 +296,6 @@ mod tests {
         let bare = Cover::open(&index, CoverageFile::default(), None);
         bare.toggle_marked(&index, file, &[1], 1.0);
         assert!(bare.flush().is_ok() && !bare.unsaved());
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -310,20 +305,17 @@ mod tests {
         let mut start = CoverageFile::default();
         start.hunks.insert("0123456789ab".into(), HunkCoverage { seen: vec![1], marked: false, via: Default::default() });
         start.hunks.insert(file.hunks[0].id.clone(), HunkCoverage { seen: vec![], marked: true, via: Default::default() });
-        let c = Cover::open(&index, start, Some(dir.clone()));
+        let c = Cover::open(&index, start, Some(dir.to_path_buf()));
         assert_eq!(c.summary().total.hunks_read, 1);
         c.toggle_marked(&index, file, &[1], 1.0);
         c.flush().unwrap();
         let back = store::load_coverage(&dir).unwrap();
         assert!(back.hunks.contains_key("0123456789ab"), "a hunk of another range is kept for when it is back");
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     /// A session folder that cannot be written to: a file stands where its folder should be.
-    fn blocked() -> (PathBuf, PathBuf) {
-        let base = std::env::temp_dir().join(format!("rundr-cover-blocked-{}-{:?}", std::process::id(), std::thread::current().id()));
-        let _ = std::fs::remove_dir_all(&base);
-        std::fs::create_dir_all(&base).unwrap();
+    fn blocked() -> (crate::tmp::Tmp, PathBuf) {
+        let base = crate::tmp::Tmp::new("cover-blocked");
         let dir = base.join("session");
         std::fs::write(&dir, "in the way").unwrap();
         (base, dir)
@@ -331,7 +323,7 @@ mod tests {
 
     #[test]
     fn review_2_a_failed_save_stays_unsaved_is_tried_again_and_is_reported_once_for_a_run_of_failures() {
-        let (base, dir) = blocked();
+        let (_base, dir) = blocked();
         let index = fixture::index();
         let c = Cover::open(&index, CoverageFile::default(), Some(dir.clone()));
         let file = parse(&index);
@@ -347,12 +339,11 @@ mod tests {
         assert!(matches!(c.save_if_due(1.5), Ok(true)));
         assert!(!c.unsaved());
         assert!(store::load_coverage(&dir).unwrap().hunks[&file.hunks[0].id].marked, "what was marked before the failures is on the disk");
-        let _ = std::fs::remove_dir_all(base);
     }
 
     #[test]
     fn review_2_a_forced_write_that_fails_keeps_the_change_for_the_next_try() {
-        let (base, dir) = blocked();
+        let (_base, dir) = blocked();
         let index = fixture::index();
         let c = Cover::open(&index, CoverageFile::default(), Some(dir.clone()));
         c.toggle_marked(&index, parse(&index), &[1], 1.0);
@@ -361,13 +352,12 @@ mod tests {
         std::fs::remove_file(&dir).unwrap();
         c.flush().unwrap();
         assert!(!c.unsaved() && store::load_coverage(&dir).unwrap().hunks.len() == 1);
-        let _ = std::fs::remove_dir_all(base);
     }
 
     #[test]
     fn review_4_views_of_one_session_hold_one_coverage_so_neither_deletes_what_the_other_added() {
         let (index, a, dir) = setup();
-        let b = Cover::open(&index, CoverageFile::default(), Some(dir.clone()));
+        let b = Cover::open(&index, CoverageFile::default(), Some(dir.to_path_buf()));
         assert!(a.is_same(&b));
         let file = parse(&index);
         a.toggle_marked(&index, file, &[0], 1.0);
@@ -376,20 +366,19 @@ mod tests {
         a.flush().unwrap();
         let on_disk = store::load_coverage(&dir).unwrap();
         assert!(on_disk.hunks[&file.hunks[0].id].marked && on_disk.hunks[&file.hunks[1].id].marked, "one write holds both");
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
     fn review_3_what_was_read_in_the_range_a_view_left_is_added_to_the_new_one_for_the_hunks_still_there() {
-        let (index, old, dir) = setup();
+        let (index, old, _dir) = setup();
         let file = parse(&index);
         old.toggle_marked(&index, file, &[0], 1.0);
         old.mark_seen(&index, file, &file.hunks[1], &changed_lines(&file.hunks[1])[..1], 1.0);
         // The new range knows the second hunk already, with another line seen, and does not have the first.
         let mut start = CoverageFile::default();
         start.hunks.insert(file.hunks[1].id.clone(), HunkCoverage { seen: vec![changed_lines(&file.hunks[1])[1]], marked: false, via: Default::default() });
-        let other = std::env::temp_dir().join(format!("rundr-cover-new-{}-{:?}", std::process::id(), std::thread::current().id()));
-        let new = Cover::open(&index, start, Some(other.clone()));
+        let other = crate::tmp::Tmp::new("cover-new");
+        let new = Cover::open(&index, start, Some(other.to_path_buf()));
         assert!(new.absorb(&index, &old, 2.0));
         assert!(new.file().hunks[&file.hunks[0].id].marked);
         assert_eq!(new.file().hunks[&file.hunks[1].id].seen.len(), 2, "lines seen in both are added together");
@@ -399,7 +388,5 @@ mod tests {
         gone.hunks.insert("0123456789ab".into(), HunkCoverage { seen: vec![1], marked: true, via: Default::default() });
         let foreign = Cover::open(&index, gone, None);
         assert!(!new.absorb(&index, &foreign, 4.0), "a hunk that is not in the new diff is not carried");
-        let _ = std::fs::remove_dir_all(dir);
-        let _ = std::fs::remove_dir_all(other);
     }
 }

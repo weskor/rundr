@@ -55,7 +55,13 @@ fn opts(world: &World, out: &Path) -> GenOpts {
     opts.timeout = Duration::from_secs(20);
     opts.env = world.bin.env(&[]);
     opts.home = world.repo.work.path.join("home");
+    opts.tmp = world.bin.tmp();
     opts
+}
+
+/// What a run against the fake claude says it did: claude answered, and said no more about the choice.
+fn claude_outcome(status: Status, out: &Path, attempts: u32, reasons: Vec<String>) -> Outcome {
+    Outcome { status, path: out.display().to_string(), attempts, reasons, cli: Cli::Claude, model: Some("claude-fake-1".into()), notes: vec![] }
 }
 
 fn run(world: &World, out: &Path, force: bool) -> Result<Outcome, GenError> {
@@ -108,7 +114,7 @@ fn a_good_answer_writes_a_checked_walkthrough_after_one_call() {
     let (result, seen) = phases(o);
     let outcome = result.expect("outcome");
 
-    assert_eq!(outcome, Outcome { status: Status::Walkthrough, path: out.display().to_string(), attempts: 1, reasons: vec![] });
+    assert_eq!(outcome, claude_outcome(Status::Walkthrough, &out, 1, vec![]));
     assert_eq!(w.bin.kinds(), ["help", "auth", "print"]);
     assert_eq!(phase_names(&seen), [Phase::Diff, Phase::Call, Phase::Validate, Phase::Write]);
     assert_eq!(names(out.parent().expect("parent")), ["walkthrough.json"]);
@@ -184,7 +190,7 @@ fn bad_then_good_one_retry_whose_prompt_carries_the_reasons_and_the_previous_ans
     let (result, seen) = phases(opts(&w, &out));
     let outcome = result.expect("outcome");
 
-    assert_eq!(outcome, Outcome { status: Status::Walkthrough, path: out.display().to_string(), attempts: 2, reasons: vec![] });
+    assert_eq!(outcome, claude_outcome(Status::Walkthrough, &out, 2, vec![]));
     assert_eq!(
         phase_names(&seen),
         [Phase::Diff, Phase::Call, Phase::Validate, Phase::Retry, Phase::Call, Phase::Validate, Phase::Write]
@@ -215,7 +221,7 @@ fn bad_twice_with_no_existing_file_writes_a_summary_with_no_third_call() {
     let out = target(&w, false);
     let outcome = run(&w, &out, false).expect("outcome");
 
-    assert_eq!(outcome, Outcome { status: Status::Summary, path: out.display().to_string(), attempts: 2, reasons: vec![BAD_REASON.to_string()] });
+    assert_eq!(outcome, claude_outcome(Status::Summary, &out, 2, vec![BAD_REASON.to_string()]));
     assert_eq!(w.bin.prints().len(), 2);
     let s = written(&out);
     assert_eq!(s.kind, WalkthroughKind::Summary);
@@ -245,7 +251,7 @@ fn bad_twice_with_an_existing_file_keeps_it_byte_identical_even_with_force() {
     let w = world(|_, bad| answers(&[bad, bad]));
     let out = target(&w, true);
     let outcome = run(&w, &out, true).expect("outcome");
-    assert_eq!(outcome, Outcome { status: Status::KeptExisting, path: out.display().to_string(), attempts: 2, reasons: vec![BAD_REASON.to_string()] });
+    assert_eq!(outcome, claude_outcome(Status::KeptExisting, &out, 2, vec![BAD_REASON.to_string()]));
     assert_eq!(w.bin.prints().len(), 2);
     expect_untouched(&out);
 }

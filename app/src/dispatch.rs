@@ -786,7 +786,7 @@ impl Rundr {
                 self.change_back(tx);
                 return;
             }
-            "change.move" | "change.search" | "change.expand" | "change.toggle_file" | "change.mark" | "change.select" | "change.note" | "change.notes" | "change.files" | "change.grep" | "change.summary" => {
+            "change.move" | "change.search" | "change.expand" | "change.toggle_file" | "change.mark" | "change.select" | "change.note" | "change.notes" | "change.files" | "change.grep" | "change.summary" | "change.tree" => {
                 let act = match name {
                     "change.move" => arg(a, "to").and_then(Act::motion),
                     "change.search" => arg(a, "to").and_then(Act::search),
@@ -797,6 +797,11 @@ impl Rundr {
                     "change.files" => Some(Act::OpenFiles),
                     "change.grep" => Some(Act::OpenGrep),
                     "change.summary" => Some(Act::OpenSummary),
+                    "change.tree" => match arg(a, "to") {
+                        None | Some("toggle") => Some(Act::TreeToggle),
+                        Some("focus") => Some(Act::TreeFocus),
+                        _ => None,
+                    },
                     "change.expand" => Some(Act::Activate),
                     _ => Some(Act::FoldFile),
                 };
@@ -938,14 +943,13 @@ mod tests {
         assert_eq!(argv(&json!({})), None);
     }
 
-    /// A state with no core and its files in a folder of its own, as a headless test needs.
-    fn state(name: &str) -> Rundr {
-        let home = std::env::temp_dir().join(format!("rundr-dispatch-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&home);
-        crate::settings::TEST_HOME.with(|h| *h.borrow_mut() = Some(home));
+    /// A state with no core and its files in a folder of its own, as a headless test needs; the folder goes when the guard does.
+    fn state(name: &str) -> (Rundr, crate::tmp::Tmp) {
+        let home = crate::tmp::Tmp::new(&format!("dispatch-{name}"));
+        crate::settings::TEST_HOME.with(|h| *h.borrow_mut() = Some(home.to_path_buf()));
         // The handle is only for posting to a window that never opens in a test.
         let app = rune::App::new(rune::AppSpec::new("test", (1.0, 1.0), || unreachable!("tests never open a window"), |_: &Rundr, _: &mut rune::Cx<Rundr>| rune::el()));
-        Rundr::new(crate::state::Host { handle: app.handle() })
+        (Rundr::new(crate::state::Host { handle: app.handle() }), home)
     }
 
     #[test]
@@ -953,7 +957,7 @@ mod tests {
         // A name in the table that `dispatch` doesn't match (a typo, a command added to one and
         // not the other) is answered "not handled"; any other answer, an error about missing
         // arguments or no core included, came from the command's own code.
-        let mut s = state("table");
+        let (mut s, _home) = state("table");
         let mut tx = Tx::default();
         for c in commands::COMMANDS {
             s.reply = None;
@@ -966,7 +970,7 @@ mod tests {
 
     #[test]
     fn a_name_the_table_does_not_list_is_refused_before_dispatch() {
-        let mut s = state("unknown");
+        let (mut s, _home) = state("unknown");
         let answer = s.run_as("space.explode", json!({}), false, &mut Tx::default());
         assert!(answer["error"].as_str().unwrap().contains("unknown command"));
         let typo = s.run_as("tab.new", json!({ "nam": "x" }), false, &mut Tx::default());
@@ -975,7 +979,7 @@ mod tests {
 
     #[test]
     fn zoom_commands_step_by_tenths_and_save_it() {
-        let mut s = state("zoom");
+        let (mut s, _home) = state("zoom");
         let mut tx = Tx::default();
         s.run_as("app.zoom_in", Value::Null, true, &mut tx);
         s.run_as("app.zoom_in", Value::Null, true, &mut tx);

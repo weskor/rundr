@@ -5,6 +5,7 @@
 
 pub mod fake_claude;
 pub mod repo;
+pub mod tmp;
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -19,12 +20,34 @@ pub fn run(scene: &str, theme: &str, extra: &[&dyn AsRef<std::ffi::OsStr>]) -> S
     run_with(scene, theme, extra, &[])
 }
 
+/// A started process that is killed and reaped when it goes out of scope, so a panic cannot leave it running in a folder being removed.
+struct Reaped(std::process::Child);
+
+impl std::ops::Deref for Reaped {
+    type Target = std::process::Child;
+    fn deref(&self) -> &std::process::Child {
+        &self.0
+    }
+}
+
+impl std::ops::DerefMut for Reaped {
+    fn deref_mut(&mut self) -> &mut std::process::Child {
+        &mut self.0
+    }
+}
+
+impl Drop for Reaped {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
 /// [`run`] with environment variables set for the process (`RUNDR_REDUCE_MOTION`).
 pub fn run_with(scene: &str, theme: &str, extra: &[&dyn AsRef<std::ffi::OsStr>], env: &[(&str, &str)]) -> String {
-    static RUNS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-    let tag = format!("{}-{scene}-{theme}-{}", std::process::id(), RUNS.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
-    let home = std::env::temp_dir().join(format!("rundr-test-home-{tag}"));
-    let log = std::env::temp_dir().join(format!("rundr-test-stderr-{tag}.txt"));
+    // The folder holds the run's home and its stderr. It is declared before the child, so the child is ended before the folder goes.
+    let tmp = tmp::Tmp::new(&format!("run-{scene}-{theme}"));
+    let (home, log) = (tmp.join("home"), tmp.join("stderr.txt"));
     std::fs::create_dir_all(&home).unwrap();
     let mut command = Command::new(env!("CARGO_BIN_EXE_rundr"));
     command.args(["--scene", scene, "--theme", theme, "--size", "1000x640", "--scale", "2"]);
@@ -35,17 +58,17 @@ pub fn run_with(scene: &str, theme: &str, extra: &[&dyn AsRef<std::ffi::OsStr>],
     for arg in extra {
         command.arg(arg.as_ref());
     }
-    // The caller may name the home (to look in it afterwards); else it is a scratch folder of its own.
+    // A scratch home of its own.
     command.env("RUNDR_HOME", &home);
     command.envs(env.iter().copied());
-    let mut child = command
+    let mut child = Reaped(command
         .env("RUNDR_NO_SOUND", "1")
         .env("RUNDR_NO_NOTIFY", "1")
         .env("HC_SESSION", "rundr-test-unused")
         .stdout(Stdio::null())
         .stderr(std::fs::File::create(&log).unwrap())
         .spawn()
-        .unwrap();
+        .unwrap());
     let started = Instant::now();
     let status = loop {
         if let Some(status) = child.try_wait().unwrap() {
@@ -59,8 +82,6 @@ pub fn run_with(scene: &str, theme: &str, extra: &[&dyn AsRef<std::ffi::OsStr>],
         std::thread::sleep(Duration::from_millis(50));
     };
     let stderr = std::fs::read_to_string(&log).unwrap_or_default();
-    let _ = std::fs::remove_dir_all(&home);
-    let _ = std::fs::remove_file(&log);
     match status {
         Some(status) if status.success() => stderr,
         Some(status) => panic!("{scene} {theme}: rundr failed ({status})\n{stderr}"),
