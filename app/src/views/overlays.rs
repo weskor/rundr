@@ -51,7 +51,9 @@ fn help(s: &Rundr, k: &Kit, layer: &mut Vec<El>) {
         let about = if let Some(text) = action.strip_prefix("send:") {
             format!("types {text:?}")
         } else {
-            action.split_once(':').map_or(action.as_str(), |(n, _)| n).to_owned().pipe_about(&action)
+            let about = action.split_once(':').map_or(action.as_str(), |(n, _)| n).to_owned().pipe_about(&action);
+            // The player reads this key as its mute (`WalkAct::of`), so the help says so.
+            if action == "change.mark:hunk" { format!("{about} (mute, in the walkthrough)") } else { about }
         };
         rows.push(
             row()

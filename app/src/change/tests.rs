@@ -1531,7 +1531,7 @@ fn the_narration_is_respanned_when_the_lit_word_changes_and_not_every_frame_and_
     s.walk_act("sp1", WalkAct::Toggle, 0.0, &mut tx);
     let build = |s: &Rundr| {
         let v = &s.changes["sp1"];
-        super::player::narration(v, &v.steps()[v.walk.step], kit);
+        super::player::narration(v, &v.steps()[v.walk.step], kit, 100.0);
         v.spans.borrow().as_ref().map(|c| c.built).unwrap()
     };
     assert_eq!(build(&s), 1);
@@ -1604,6 +1604,31 @@ fn the_tree_command_hides_and_shows_the_tree_and_the_choice_and_the_dragged_widt
 }
 
 #[test]
+fn the_players_code_share_follows_the_boundary_is_held_to_its_range_and_is_kept_in_ui_json() {
+    let mut s = scene("walk-code-ui", "change-walk");
+    s.changes.get_mut("sp1").unwrap().main_h = 800.0;
+    assert_eq!(s.ui.walk_code, 0.35, "about a third of the column by default");
+    // The panel is 280 points tall when pressed; the pointer moving up 80 makes it 360 of 800.
+    s.walk_code_drag("sp1", 280.0, -80.0);
+    assert_eq!(s.ui.walk_code, 0.45);
+    s.walk_code_drag("sp1", 280.0, -9000.0);
+    assert_eq!(s.ui.walk_code, 0.7);
+    s.walk_code_drag("sp1", 280.0, 9000.0);
+    assert_eq!(s.ui.walk_code, 0.15);
+    // The layout can give the panel less than its share (the stage and the caption band come first): a drag is held to that, so the
+    // pointer past it stores nothing the layout would not give, and moving back down starts to shrink the panel at once.
+    s.changes.get_mut("sp1").unwrap().code_cap = 300.0;
+    s.walk_code_drag("sp1", 280.0, -9000.0);
+    assert_eq!(s.ui.walk_code, 0.375);
+    s.walk_code_drag("sp1", 300.0, 40.0);
+    assert_eq!(s.ui.walk_code, 0.325);
+    let saved: crate::state::Ui = serde_json::from_str(&serde_json::to_string(&s.ui).unwrap()).unwrap();
+    assert_eq!(saved.walk_code, 0.325);
+    let old: crate::state::Ui = serde_json::from_str(r#"{ "sidebar_width": 300.0 }"#).unwrap();
+    assert_eq!(old.walk_code, 0.35, "a ui.json from before it has the default");
+}
+
+#[test]
 fn the_tree_command_refuses_when_no_view_is_shown_and_a_narrow_view_says_there_is_no_room() {
     let mut s = scene("tree-room", "change-review");
     let mut tx = tx();
@@ -1654,4 +1679,242 @@ fn the_tree_is_built_again_when_the_files_at_the_head_arrive_in_the_all_scope_on
     v.tree_rebuild();
     assert_eq!((0..v.tree.model.visible_len()).filter_map(|r| v.tree.model.visible_id(r)).collect::<Vec<_>>(), [fixture::README]);
     assert_eq!(v.tree_matches(), 1);
+}
+
+// ---- the narration's voice ---------------------------------------------------------------------------------------------------
+
+mod voice {
+    use super::*;
+    use crate::speech::{Engine, Event};
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    /// What the engine was asked, in order (serial and text for a new utterance).
+    #[derive(Clone, Debug, PartialEq)]
+    enum Call {
+        Speak(u64, String, f32),
+        Pause,
+        Resume,
+        Stop,
+    }
+
+    struct Recorder(Rc<RefCell<Vec<Call>>>);
+
+    impl Engine for Recorder {
+        fn speak(&mut self, serial: u64, text: &str, rate: f32, _voice: &str, _language: &str) {
+            self.0.borrow_mut().push(Call::Speak(serial, text.to_owned(), rate));
+        }
+        fn pause(&mut self) {
+            self.0.borrow_mut().push(Call::Pause);
+        }
+        fn resume(&mut self) {
+            self.0.borrow_mut().push(Call::Resume);
+        }
+        fn stop(&mut self) {
+            self.0.borrow_mut().push(Call::Stop);
+        }
+    }
+
+    fn talking(name: &str) -> (Rundr, Rc<RefCell<Vec<Call>>>) {
+        let mut s = player(name);
+        let calls = Rc::new(RefCell::new(Vec::new()));
+        s.speech.install(Box::new(Recorder(calls.clone())));
+        (s, calls)
+    }
+
+    /// Polls every sixtieth of a second, the voice synced after each, as the window's frames do.
+    fn frames(s: &mut Rundr, from: f64, until: f64) -> f64 {
+        let mut now = from;
+        while now < until {
+            now += 1.0 / 60.0;
+            let mut tx = Tx::default();
+            s.poll_change_at(now, &mut tx);
+            s.speech_sync(&mut tx);
+        }
+        now
+    }
+
+    fn word(s: &Rundr) -> isize {
+        playing(s).word()
+    }
+
+    fn last_serial(calls: &Rc<RefCell<Vec<Call>>>) -> u64 {
+        calls.borrow().iter().rev().find_map(|c| if let Call::Speak(n, ..) = c { Some(*n) } else { None }).expect("something was spoken")
+    }
+
+    fn spoken(calls: &Rc<RefCell<Vec<Call>>>) -> usize {
+        calls.borrow().iter().filter(|c| matches!(c, Call::Speak(..))).count()
+    }
+
+    #[test]
+    fn playing_speaks_the_step_and_the_lit_word_is_the_voices_never_the_clocks_and_pausing_resuming_and_moving_on_follow_the_transport() {
+        let (mut s, calls) = talking("voice-play");
+        let mut tx = Tx::default();
+        s.walk_act("sp1", WalkAct::Toggle, 10.0, &mut tx);
+        let narration = s.changes["sp1"].steps()[0].narration.clone();
+        assert_eq!(calls.borrow().as_slice(), [Call::Speak(1, narration.clone(), crate::speech::rate_for(1.0, 0.5))], "the whole narration, at the default rate");
+        assert!(playing(&s).voiced);
+        // The clock runs for two seconds and the voice has said nothing: the first word is as far as it gets.
+        let now = frames(&mut s, 10.0, 12.0);
+        assert!(word(&s) <= 0, "the clock does not run ahead of a voice that is silent: word {}", word(&s));
+        // The voice reaches the third word (it is UTF-16 units into the text).
+        let third = s.changes["sp1"].walk.schedule().unwrap().words[2].range.start;
+        let unit = narration[..third].encode_utf16().count();
+        s.speech_event(1, Event::Started, &mut tx);
+        s.speech_event(1, Event::Word { start: unit, len: 3 }, &mut tx);
+        assert_eq!(word(&s), 2);
+        let now = frames(&mut s, now, now + 1.5);
+        assert_eq!(word(&s), 2, "a second and a half on, the clock still does not leave the word the voice is on");
+        // Another voice's report, and an old one, change nothing.
+        s.speech_event(99, Event::Word { start: 0, len: 1 }, &mut tx);
+        assert_eq!(word(&s), 2);
+        // Pause and play: the same utterance.
+        s.walk_act("sp1", WalkAct::Toggle, now, &mut tx);
+        assert_eq!(calls.borrow().last(), Some(&Call::Pause));
+        s.walk_act("sp1", WalkAct::Toggle, now, &mut tx);
+        assert_eq!(calls.borrow().last(), Some(&Call::Resume));
+        assert_eq!(spoken(&calls), 1);
+        // The voice finishes: the step rests, then the player moves on and speaks the next step from its start.
+        s.speech_event(1, Event::Finished, &mut tx);
+        assert!(playing(&s).head.t >= playing(&s).schedule().unwrap().total);
+        frames(&mut s, now, now + 1.0);
+        assert_eq!(playing(&s).step, 1);
+        assert_eq!(spoken(&calls), 2);
+        let second = s.changes["sp1"].steps()[1].narration.clone();
+        assert!(matches!(calls.borrow().last(), Some(Call::Speak(2, text, _)) if *text == second));
+    }
+
+    #[test]
+    fn next_replay_speed_mute_and_a_press_in_the_rail_stop_what_was_said_and_speak_the_new_state() {
+        let (mut s, calls) = talking("voice-transport");
+        let mut tx = Tx::default();
+        s.walk_act("sp1", WalkAct::Toggle, 10.0, &mut tx);
+        s.speech_event(1, Event::Started, &mut tx);
+        s.walk_act("sp1", WalkAct::Next, 11.0, &mut tx);
+        assert_eq!((playing(&s).step, spoken(&calls)), (1, 2), "next: the new step from its start");
+        s.walk_act("sp1", WalkAct::Replay, 12.0, &mut tx);
+        assert_eq!(spoken(&calls), 3, "replay: the same step again");
+        // Speed: the rest of the step goes on at the new rate, from the word the position is in.
+        s.speech_event(3, Event::Started, &mut tx);
+        let narration = s.changes["sp1"].steps()[1].narration.clone();
+        let fourth = s.changes["sp1"].walk.schedule().unwrap().words[3].range.start;
+        s.speech_event(3, Event::Word { start: narration[..fourth].encode_utf16().count(), len: 2 }, &mut tx);
+        s.walk_act("sp1", WalkAct::Faster, 13.0, &mut tx);
+        let Some(Call::Speak(4, text, rate)) = calls.borrow().last().cloned() else { panic!("{:?}", calls.borrow()) };
+        assert_eq!(text, narration[fourth..], "from the word it was on");
+        assert_eq!(rate, crate::speech::rate_for(1.25, 0.5));
+        // A press in the rail starts that step over.
+        s.walk_goto(0, &mut tx);
+        assert_eq!(spoken(&calls), 5);
+        // Paused, a step change stops the voice and nothing is spoken until play.
+        s.speech_event(5, Event::Started, &mut tx);
+        s.walk_act("sp1", WalkAct::Toggle, 14.0, &mut tx);
+        s.walk_act("sp1", WalkAct::Next, 14.0, &mut tx);
+        assert_eq!((calls.borrow().last(), spoken(&calls)), (Some(&Call::Stop), 5));
+        assert!(!playing(&s).voiced);
+        s.walk_act("sp1", WalkAct::Toggle, 15.0, &mut tx);
+        assert_eq!(spoken(&calls), 6);
+    }
+
+    #[test]
+    fn muting_stops_the_voice_and_hands_the_clock_back_and_unmuting_speaks_on_and_it_is_saved() {
+        let (mut s, calls) = talking("voice-mute");
+        let mut tx = Tx::default();
+        s.walk_act("sp1", WalkAct::Toggle, 10.0, &mut tx);
+        s.speech_event(1, Event::Started, &mut tx);
+        let now = frames(&mut s, 10.0, 12.0);
+        let narration = s.changes["sp1"].steps()[0].narration.clone();
+        let third = s.changes["sp1"].walk.schedule().unwrap().words[2].range.start;
+        s.speech_event(1, Event::Word { start: narration[..third].encode_utf16().count(), len: 3 }, &mut tx);
+        s.walk_act("sp1", WalkAct::Mute, now, &mut tx);
+        assert!(!s.settings.speak_narration);
+        assert_eq!(calls.borrow().last(), Some(&Call::Stop));
+        assert!(!playing(&s).voiced);
+        let saved = crate::settings::Settings::load(&crate::settings::file("settings.json")).unwrap();
+        assert!(!saved.speak_narration, "written to settings.json");
+        // The clock runs the step in silence again, past the word the voice had reached.
+        frames(&mut s, now, now + 6.0);
+        assert!(word(&s) > 2, "word {}", word(&s));
+        assert_eq!(spoken(&calls), 1, "nothing more is spoken");
+        // `m` in the player is the same key as the mute button.
+        assert!(press(&mut s, "m", &mut tx));
+        assert!(s.settings.speak_narration);
+    }
+
+    #[test]
+    fn a_voice_that_starts_but_reports_no_words_is_given_the_step_back_after_two_seconds_and_a_word_gives_it_two_more() {
+        let (mut s, calls) = talking("voice-silent");
+        let mut tx = Tx::default();
+        s.walk_act("sp1", WalkAct::Toggle, 10.0, &mut tx);
+        // Not started yet: the voice owns the clock for as long as the start limit lets it, whatever the time.
+        let now = frames(&mut s, 10.0, 13.0);
+        assert!(word(&s) <= 0 && playing(&s).voiced);
+        s.speech_event(1, Event::Started, &mut tx);
+        let now = frames(&mut s, now, now + 1.5);
+        assert!(word(&s) <= 0 && !playing(&s).voice_released, "a started voice has two seconds: word {}", word(&s));
+        // A word starts the two seconds again.
+        s.speech_event(1, Event::Word { start: 0, len: 3 }, &mut tx);
+        let now = frames(&mut s, now, now + 1.5);
+        assert!(word(&s) <= 0 && !playing(&s).voice_released);
+        // Then nothing for two seconds: released, and the schedule lights the words from here on.
+        let now = frames(&mut s, now, now + 1.0);
+        assert!(playing(&s).voice_released);
+        let now = frames(&mut s, now, now + 3.0);
+        assert!(word(&s) >= 2, "the clock runs on: word {}", word(&s));
+        assert_eq!(spoken(&calls), 1, "the utterance is not restarted");
+        // A pause is not silence: time with the player paused does not count.
+        s.walk_act("sp1", WalkAct::Replay, now, &mut tx);
+        assert_eq!(spoken(&calls), 2);
+        assert!(!playing(&s).voice_released, "a new utterance starts afresh");
+        s.speech_event(2, Event::Started, &mut tx);
+        let now = frames(&mut s, now, now + 1.5);
+        s.walk_act("sp1", WalkAct::Toggle, now, &mut tx);
+        let now = now + 30.0;
+        s.walk_act("sp1", WalkAct::Toggle, now, &mut tx);
+        frames(&mut s, now, now + 0.4);
+        assert!(!playing(&s).voice_released && word(&s) <= 0);
+    }
+
+    #[test]
+    fn a_new_speed_or_an_unmute_while_a_step_rests_after_its_last_word_does_not_say_that_word_again() {
+        let (mut s, calls) = talking("voice-rest");
+        let mut tx = Tx::default();
+        s.walk_act("sp1", WalkAct::Toggle, 10.0, &mut tx);
+        s.speech_event(1, Event::Started, &mut tx);
+        s.speech_event(1, Event::Finished, &mut tx);
+        assert!(playing(&s).at_end());
+        s.walk_act("sp1", WalkAct::Faster, 10.1, &mut tx);
+        assert_eq!((spoken(&calls), playing(&s).step), (1, 0), "a new speed during the rest: nothing is said");
+        s.walk_act("sp1", WalkAct::Mute, 10.2, &mut tx);
+        s.walk_act("sp1", WalkAct::Mute, 10.3, &mut tx);
+        assert_eq!(spoken(&calls), 1, "mute and unmute during the rest");
+        // The step moves on after its rest and the next one is spoken from its start, at the new speed.
+        frames(&mut s, 10.3, 11.5);
+        assert_eq!(playing(&s).step, 1);
+        let rate = crate::speech::rate_for(1.25, 0.5);
+        assert!(matches!(calls.borrow().last(), Some(Call::Speak(2, _, r)) if *r == rate), "{:?}", calls.borrow().last());
+    }
+
+    #[test]
+    fn leaving_the_player_stops_the_voice_and_a_voice_the_system_cut_off_leaves_the_clock_to_the_step() {
+        let (mut s, calls) = talking("voice-leave");
+        let mut tx = Tx::default();
+        s.walk_act("sp1", WalkAct::Toggle, 10.0, &mut tx);
+        s.speech_event(1, Event::Started, &mut tx);
+        s.change_mode(Mode::Review, &mut tx);
+        s.speech_sync(&mut tx);
+        assert_eq!(calls.borrow().last(), Some(&Call::Stop), "the mode left");
+        // Back in the player and playing: a new utterance, which the system then cancels: the clock has the step, and it is not asked again.
+        s.change_mode(Mode::Walkthrough, &mut tx);
+        s.walk_act("sp1", WalkAct::Replay, 20.0, &mut tx);
+        let n = spoken(&calls);
+        s.speech_event(last_serial(&calls), Event::Cancelled, &mut tx);
+        assert!(!playing(&s).voiced);
+        let now = frames(&mut s, 20.0, 24.0);
+        assert!(word(&s) >= 1, "silent playback goes on");
+        assert_eq!(spoken(&calls), n);
+        s.speech_stop();
+        let _ = now;
+        assert!(calls.borrow().last() == Some(&Call::Stop));
+    }
 }

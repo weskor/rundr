@@ -6,7 +6,7 @@ use super::{EDGE_LABEL_PAD, SMALL_ADV};
 
 /// A chip's line height and the padding above and below its lines, in points.
 const LINE_H: f32 = 16.0;
-const PAD_Y: f32 = 1.0;
+const PAD_Y: f32 = 2.0;
 /// The longest line a chip is wrapped to when it is drawn along the ranks (left to right: a chip's width is the room it takes in
 /// the gap) and across them (top to bottom), in characters.
 const ALONG_CHARS: usize = 16;

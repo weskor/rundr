@@ -43,6 +43,8 @@ pub enum WalkAct {
     Slower,
     /// The speed button: the next speed, wrapping round.
     Speed,
+    /// The mute button, `m`: the narration is spoken or not (`settings.json`'s `speak_narration`).
+    Mute,
     /// "Open in Review".
     Open,
     /// `w` in Review: back to the step that owns the hunk under the cursor.
@@ -66,6 +68,7 @@ impl WalkAct {
             "faster" => WalkAct::Faster,
             "slower" => WalkAct::Slower,
             "speed" => WalkAct::Speed,
+            "mute" => WalkAct::Mute,
             "open" => WalkAct::Open,
             "here" => WalkAct::Owner,
             "recentre" => WalkAct::Recentre,
@@ -73,8 +76,8 @@ impl WalkAct {
         })
     }
 
-    /// What the Review motions mean in the player: `j` and `k` scroll the code, `n` is the next step (the next match, in Review)
-    /// and `Enter` opens the step in Review.
+    /// What the Review motions mean in the player: `j` and `k` scroll the code, `n` is the next step (the next match, in Review),
+    /// `m` mutes the narration (marks the hunk, in Review) and `Enter` opens the step in Review.
     pub fn of(act: Act) -> Option<WalkAct> {
         Some(match act {
             Act::Down => WalkAct::Scroll { down: true, half: false },
@@ -82,6 +85,7 @@ impl WalkAct {
             Act::HalfDown => WalkAct::Scroll { down: true, half: true },
             Act::HalfUp => WalkAct::Scroll { down: false, half: true },
             Act::SearchNext => WalkAct::Next,
+            Act::MarkHunk => WalkAct::Mute,
             Act::Activate | Act::Open => WalkAct::Open,
             _ => return None,
         })
@@ -234,8 +238,13 @@ impl Rundr {
         self.walk_act(&id, act, tx.clock(), tx);
     }
 
-    /// Runs `act` on the player of view `id` at `now`.
+    /// Runs `act` on the player of view `id` at `now`, and brings the voice to where it leaves the player.
     pub(super) fn walk_act(&mut self, id: &str, act: WalkAct, now: f64, tx: &mut Tx) {
+        self.walk_act_run(id, act, now, tx);
+        self.speech_sync(tx);
+    }
+
+    fn walk_act_run(&mut self, id: &str, act: WalkAct, now: f64, tx: &mut Tx) {
         let Some(v) = self.changes.get_mut(id) else { return };
         if !v.ready_to_read() {
             return;
@@ -249,6 +258,11 @@ impl Rundr {
         // The position first, so a key acts on where the clock has got to.
         v.walk.update(now);
         match act {
+            WalkAct::Mute => {
+                self.settings.speak_narration = !self.settings.speak_narration;
+                self.write_settings();
+                return;
+            }
             WalkAct::Toggle => v.walk.toggle(now),
             WalkAct::Next => v.walk.next(now),
             WalkAct::Previous => v.walk.previous(now),
@@ -298,6 +312,35 @@ impl Rundr {
         if v.walk.playing {
             tx.wake_after(Duration::ZERO);
         }
+        self.speech_sync(tx);
+    }
+
+    /// The player's main column was laid out `size` points, and the code panel can be as tall as `cap` in it.
+    pub fn walk_main_box(&mut self, space: &str, size: [f32; 2], cap: f32) {
+        if let Some(v) = self.changes.get_mut(space) {
+            if (v.main_w - size[0]).abs() > 0.5 {
+                v.main_w = size[0];
+            }
+            if (v.main_h - size[1]).abs() > 0.5 {
+                v.main_h = size[1];
+            }
+            v.code_cap = cap;
+        }
+    }
+
+    /// The code panel's boundary is dragged: `dy` is how far the pointer moved down since the press, which makes the panel shorter. The
+    /// panel is `from` points tall when it is pressed; its share of the column is kept in `ui.json` when the drag ends.
+    pub fn walk_code_drag(&mut self, space: &str, from: f32, dy: f32) {
+        let Some((h, cap)) = self.changes.get(space).map(|v| (v.main_h, v.code_cap)).filter(|(h, _)| *h > 0.0) else { return };
+        // Held to what the panel can be now, so the pointer past that does not store a share the layout would not give, and a drag back
+        // starts at once.
+        let cap = if cap > 0.0 { cap } else { super::player::clamp_share(f32::MAX) * h };
+        self.ui.walk_code = super::player::clamp_share((from - dy).min(cap) / h);
+    }
+
+    /// The drag ended: the share is kept.
+    pub fn walk_code_drag_done(&mut self) {
+        self.save_ui();
     }
 
     /// The code panel was laid out with `height` points of room.

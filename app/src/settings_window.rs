@@ -25,6 +25,8 @@ impl Link {
         let section = section.map(str::to_owned);
         self.handle.update(move |s: &mut SettingsUi, tx: &mut Tx| {
             s.load();
+            s.voices = crate::speech::voices();
+            s.voice_language = crate::speech::narration_language(&crate::speech::system_language());
             s.begin_offer();
             if let Some(section) = section {
                 tx.scroll_center(section);
@@ -50,6 +52,11 @@ pub struct SettingsUi {
     pub me: Option<AppHandle<SettingsUi>>,
     pub provider_box: ComboboxState,
     pub model_box: ComboboxState,
+    /// The voices installed on this computer, read each time the window opens (`settings_voice`).
+    pub voices: Vec<crate::speech::Voice>,
+    /// The language the narration is spoken in, read with the voices (`speech::narration_language`).
+    pub voice_language: String,
+    pub voice_box: ComboboxState,
 }
 
 pub fn init() -> SettingsUi {
@@ -64,8 +71,13 @@ pub fn init() -> SettingsUi {
         me: None,
         provider_box: ComboboxState::default(),
         model_box: ComboboxState::default(),
+        voices: Vec::new(),
+        voice_language: String::new(),
+        voice_box: ComboboxState::default(),
     };
     s.load();
+    s.voices = crate::speech::voices();
+    s.voice_language = crate::speech::narration_language(&crate::speech::system_language());
     s
 }
 
@@ -337,6 +349,9 @@ pub fn view(s: &SettingsUi, cx: &mut Cx<SettingsUi>) -> El {
         .child(toggle(k, "watch-requests", "Watch merge requests", "Show a space's open pull or merge request under it", st.watch_requests, |s| s.watch_requests = !s.watch_requests))
         .child(section(k, "Walkthrough model").key(crate::settings_models::SECTION))
         .children(s.model_rows(k, dark, &mut layer))
+        .children(crate::speech::supported().then(|| section(k, "Narration")))
+        .children(crate::speech::supported().then(|| toggle(k, "speak-narration", "Speak narration", "Read a walkthrough's narration aloud with the system voice, the lit word following it; the mute button in the player does the same", st.speak_narration, |s| s.speak_narration = !s.speak_narration)))
+        .children(s.voice_rows(k, &mut layer))
         .child(section(k, "Alerts"))
         .child(toggle(k, "sounds", "Sounds", "A sound when an agent needs you or finishes unseen", st.sounds, |s| s.sounds = !s.sounds))
         .child(toggle(k, "notifications", "Notifications", "A system notification for the same", st.notifications, |s| s.notifications = !s.notifications,));

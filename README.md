@@ -36,6 +36,11 @@ is missing or too old. Settings, keys and window state live in `$RUNDR_HOME` (de
 `agents.json` and `space-colors.json`. An older `settings.json` may still have keys rundr no longer reads (such as `lead`): they are
 ignored and not written back.
 
+**Narration.** `speak_narration` (`true` by default; the Settings window's "Speak narration", the mute button in the walkthrough player, and `m` there) reads a
+walkthrough's narration aloud with the system's speech engine (macOS: `AVSpeechSynthesizer`; elsewhere the setting does nothing). `narration_voice` is the
+identifier of the voice that speaks it (`com.apple.voice.compact.en-US.Samantha`; the Settings window's "Narration voice" lists the voices installed on the Mac); empty, or
+a voice that is not installed, is the system's default voice for the narration's language (walkthroughs are written in English: the system's own English, else `en-US`).
+
 **Terminal text.** `font` (a family, or a comma-separated list; empty: the system's monospace, Menlo on a Mac) and `font_size` (points,
 13 by default) choose the face. `terminal_smoothing` (`"auto"`, `"on"`, `"off"`; also a row in the Settings window) is macOS font smoothing's
 stem thickening, which rune applies to its own text and herdr-app gets from CoreGraphics: each glyph's outline grows by a radius that rises with the
@@ -92,7 +97,7 @@ Drag its hairline to resize it (200 to 420 points, 264 by default, saved in `ui.
 than 900 points, comes back when there is room, is never drawn where it would leave the diff less than 480 points (it gives up width first), and Walkthrough mode
 does not show it; `space t` opens it by hand in a narrow view as long as the diff keeps its 480.
 
-Walkthrough mode plays the walkthrough as a lesson (its keys are in the keys help). With no walkthrough, or only a summary, it has a **Generate
+Walkthrough mode plays the walkthrough as a lesson (its keys are in the keys help). The narration is a caption band under the diagram (the word being spoken has a soft accent fill; no word changes width, so the lines never move); the step's code takes about a third of the column, and its top edge can be dragged (the share is kept in `ui.json` as `walk_code`). On macOS it is **spoken**: the narration is read aloud by the system voice (`speak_narration` and `narration_voice` in `settings.json`, see above) and the lit word follows the voice, not a timer, so the two cannot drift. Play and pause pause and resume the voice; next, previous, a press in the rail and replay stop it and speak the new step from its start; the speed button (1x, 1.25x, 1.5x, 2x) sets the voice's rate, and changing it mid-step goes on from the word being said; the speaker button next to the speed (and `m`, which is "mark hunk" in Review) mutes and unmutes. Muted, with no speech engine, with `RUNDR_NO_SOUND=1`, or if the voice does not start within 5 seconds (a toast says so; a voice that starts but names no word for 2 seconds hands the highlight back to the schedule for that step), the narration plays in silence at its schedule's pace, as it always did. Speech stops when the view closes or loses the player, the tab or space changes, and when rundr quits. With no walkthrough, or only a summary, it has a **Generate
 walkthrough** button (also the palette's "Generate walkthrough", and an icon button in the header once one exists; no key does it): it runs the generator of
 `rundr explain generate` in the window, with your subscription login (Claude's, or omp's) and no API key, shows its phases with a **Cancel** button, and replaces an existing
 walkthrough only after the "Replace walkthrough?" dialog and only if the new one passes its checks; a failure of the model CLI is a toast and leaves the file
@@ -335,7 +340,7 @@ cargo run -p rundr
 hc server stop      # with the same HC_SESSION, when done
 ```
 
-`RUNDR_NO_SOUND=1` and `RUNDR_NO_NOTIFY=1` silence alerts. rune's headless tooling drives the app
+`RUNDR_NO_SOUND=1` and `RUNDR_NO_NOTIFY=1` silence alerts; `RUNDR_NO_SOUND=1` also keeps a walkthrough's narration from being spoken (a scene, `--scene`, and the tests never speak). rune's headless tooling drives the app
 with scripted input and writes a PNG or element tree, against the same session core:
 
 ```sh

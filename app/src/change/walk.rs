@@ -9,6 +9,9 @@
 //! - **Clock**: playback adds the time between two polls (at most [`MAX_FRAME`], so a stalled window does not jump)
 //!   times the speed; at the end of a step it rests [`STEP_HOLD`] seconds, then moves on to the next step as an
 //!   [`Arrival::Auto`] arrival and goes on playing, and the last step simply stops.
+//! - **Voice**: where the system speaks the narration ([`crate::speech`]) the clock is the voice's: it says which word it is on
+//!   ([`Walk::heard`]) and when it is done ([`Walk::heard_end`]), and the clock only fills in between, never ahead of the next word
+//!   (see [`Walk::voiced`]). Without a voice (muted, unavailable) the schedule's own clock runs the step as before.
 //! - **Arrival and coverage**: a step's changed lines count as seen (`via.walkthrough`) only when it was arrived at
 //!   [`Arrival::Manual`]ly and has been shown for the dwell with the window active and the mode in front. `Auto` and
 //!   `Initial` arrivals never count.
@@ -24,6 +27,9 @@ pub const SPEEDS: [f64; 4] = [1.0, 1.25, 1.5, 2.0];
 pub const STEP_HOLD: f64 = 0.6;
 /// A longer gap between two polls (a stalled or hidden window) counts as this much, in seconds.
 pub const MAX_FRAME: f64 = 0.1;
+/// How long a started voice may say no word before the clock takes the step back from it, in seconds (a long clause with its pause is well
+/// under it; a voice that reports no words at all is the case it is for).
+pub const VOICE_SILENCE: f64 = 2.0;
 /// How long a manually arrived step must be shown before its lines count as seen, in seconds.
 pub const STEP_DWELL: f64 = 1.5;
 
@@ -181,6 +187,15 @@ pub struct Walk {
     pub head: Playhead,
     /// How far the code panel is scrolled, in points (what `j` and `k` move).
     pub code_y: f32,
+    /// Bumped whenever the narration starts again from its first word (a step arrived at, a replay, play at the very end): the voice then
+    /// starts again too, and does not go on from where it was.
+    pub epoch: u64,
+    /// A voice is speaking this step (see [`crate::speech`]): the clock does not carry the position past the word being spoken, the voice does.
+    pub voiced: bool,
+    /// Seconds since the voice last said it was on a word (or started), counted while the step plays; `None` until the voice has started.
+    pub voice_quiet: Option<f64>,
+    /// The voice has said no word for [`VOICE_SILENCE`] seconds: the clock runs the rest of this utterance (some voices never report words).
+    pub voice_released: bool,
     schedules: Vec<Schedule>,
     /// The clock reading of the last time `head` was brought up to date, while playing.
     last: Option<f64>,
@@ -224,7 +239,24 @@ impl Walk {
         let Some(last) = self.last.filter(|_| self.playing) else { return Moved::No };
         self.last = Some(now);
         let (factor, total) = (self.factor(), self.total());
-        if advance(&mut self.head, now - last, factor, total) {
+        let done = if self.voiced && !self.voice_released && self.head.t < total {
+            // A voice that has started and then says no word for too long is not reporting them: the clock has the rest of the utterance.
+            if let Some(quiet) = self.voice_quiet.as_mut() {
+                *quiet += (now - last).clamp(0.0, MAX_FRAME);
+                if *quiet >= VOICE_SILENCE {
+                    self.voice_released = true;
+                }
+            }
+            // Between two words the voice reports, the clock moves on, but not into the next word: the voice is what says when that is.
+            let cap = self.voice_cap();
+            advance(&mut self.head, now - last, factor, total);
+            self.head.t = self.head.t.min(cap.max(0.0));
+            self.head.hold = 0.0;
+            false
+        } else {
+            advance(&mut self.head, now - last, factor, total)
+        };
+        if done {
             if self.step + 1 < self.len() {
                 self.goto(self.step + 1, Arrival::Auto, now);
                 return Moved::Step;
@@ -241,6 +273,7 @@ impl Walk {
     pub fn goto(&mut self, i: usize, arrival: Arrival, now: f64) {
         self.step = i.min(self.len().saturating_sub(1));
         self.head = Playhead::default();
+        self.epoch += 1;
         self.arrival = arrival;
         self.since = None;
         self.marked = false;
@@ -255,6 +288,7 @@ impl Walk {
         }
         if self.step + 1 == self.len() && self.head.t >= self.total() {
             self.head = Playhead::default();
+            self.epoch += 1;
         }
         if self.arrival == Arrival::Initial {
             self.arrival = Arrival::Manual;
@@ -310,6 +344,53 @@ impl Walk {
     /// The speed button: the next speed, wrapping round.
     pub fn speed_cycle(&mut self) {
         self.speed = (self.speed + 1) % SPEEDS.len();
+    }
+
+    // ---- the voice ---------------------------------------------------------------------------------------------------
+
+    /// The latest the position may be while the voice is on the current word: just before the next word starts (the end of the narration
+    /// for the last word).
+    fn voice_cap(&self) -> f64 {
+        const EDGE: f64 = 1e-6;
+        let Some(s) = self.schedule() else { return 0.0 };
+        let next = usize::try_from(word_at(s, self.head.t)).ok().and_then(|i| s.words.get(i + 1));
+        next.map_or(s.total, |w| w.start) - EDGE
+    }
+
+    /// The voice is on word `i` of the step: the position moves to its start when that is further on than where the clock has got to. A
+    /// word the position is already in or past (a voice that says a word in two goes) changes nothing.
+    pub fn heard(&mut self, i: usize) {
+        self.voice_quiet = Some(0.0);
+        let Some(start) = self.schedule().and_then(|s| s.words.get(i)).map(|w| w.start) else { return };
+        if self.head.t < start {
+            self.head.t = start;
+            self.head.hold = 0.0;
+        }
+    }
+
+    /// The position is at the end of the narration.
+    pub fn at_end(&self) -> bool {
+        self.schedule().is_some_and(|s| self.head.t >= s.total)
+    }
+
+    /// The voice started speaking: from now on it is expected to report words.
+    pub fn voice_started(&mut self) {
+        self.voice_quiet.get_or_insert(0.0);
+    }
+
+    /// A new utterance is asked for: nothing is known of it yet.
+    pub fn voice_reset(&mut self) {
+        self.voice_quiet = None;
+        self.voice_released = false;
+    }
+
+    /// The voice finished the step's narration: the position is its end, and the rest before moving on is the clock's.
+    pub fn heard_end(&mut self) {
+        let total = self.total();
+        if self.head.t < total {
+            self.head.t = total;
+            self.head.hold = 0.0;
+        }
     }
 
     // ---- the dwell ---------------------------------------------------------------------------------------------------

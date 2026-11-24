@@ -292,6 +292,13 @@ pub struct ChangeView {
     /// The size of the diagram's stage and the room of the code panel, as the last layout reported them.
     pub stage: [f32; 2],
     pub code_box: f32,
+    /// The height of the player's main column (strip, stage, narration, transport, code), as the last layout reported it: the code panel's
+    /// height is a share of it.
+    pub main_h: f32,
+    /// Its width, which the caption band's lines are counted at.
+    pub main_w: f32,
+    /// The tallest the code panel can be made, as the layout around the stage works out: a drag is held to it.
+    pub code_cap: f32,
     /// The lines of a step's excerpt Review is picking out after "Open in Review".
     pub emphasis: Option<playback::Emphasis>,
     /// The narration's spans for a step, word and appearance: built again only when one of them changes.
@@ -369,6 +376,9 @@ impl ChangeView {
             pan: pan::Pan::default(),
             stage: [0.0; 2],
             code_box: 0.0,
+            main_h: 0.0,
+            main_w: 0.0,
+            code_cap: 0.0,
             emphasis: None,
             spans: RefCell::new(None),
             dwell: Dwell::default(),
@@ -595,6 +605,11 @@ impl ChangeView {
             (Some(step), Some(index)) => steps::check(step, index, &self.cover.file()),
             _ => Check::Open,
         }
+    }
+
+    /// How many changed lines of step `n`'s excerpt are still to be read, where its hunk is in the diff.
+    pub fn unread_of(&self, n: usize) -> Option<usize> {
+        steps::unread(self.steps().get(n)?, self.index.as_ref()?, &self.cover.file())
     }
 
     /// The step the cursor is in: the one the player is on (`walk.step`) when its excerpt holds the cursor's line, so Review and the

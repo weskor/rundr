@@ -15,7 +15,7 @@ use crate::views;
 use rune::{Color, Cursor, Cx, El, GrowthSpec, Key, KeyEvent, ScrollSpec, Span, TextStyle, Transition, Tx, col, el, icon, rich, row, text};
 use rune_kit::diff::{EXPAND_STEP, FileDiff, FileStatus, LineKind};
 use rune_kit::syntax::SyntaxTheme;
-use rune_kit::shell::{RowStatus, SidebarRow, SidebarSection};
+use rune_kit::shell::SidebarSection;
 use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Kit, SegmentedControl, Spinner, TextInput};
 use rundr_explain::coverage::Tally;
 use rune_theme_opencode::file_icons;
@@ -277,25 +277,29 @@ fn header(s: &Rundr, v: Option<&ChangeView>, k: &Kit, layer: &mut Vec<El>) -> El
     let change = v.and_then(|v| v.change.as_ref());
     let label = change.map_or("Change", |ch| ch.label.as_str()).to_owned();
     let mut bar = row().key("change-header").w_full().h(44.0).px(14.0).gap(12.0).center_y();
-    // Cut with an ellipsis when the header is full (it is at 1000 pt with the file jump, the mode switch and the regenerate button).
-    bar = bar.child(text(label).font(k.ty.small_medium).color(c.text_muted).truncate().key("change-label").shrink().min_w(0.0));
+    // Two sizes: `ui_medium` (what names the change) and `text_xsmall` for the figures about it. On the left what the change is called,
+    // cut with an ellipsis when the header is full (it is at 1000 pt with the file jump, the mode switch and the regenerate button); on the
+    // right what it holds and how much of it is read, then the controls.
+    let mut name = row().key("change-name").grow(1.0).min_w(0.0).gap(8.0).center_y();
     // The space's request, as a quiet link next to the label.
     let space = s.change_front().unwrap_or_default();
     if let Some(link) = super::request::link(s, space, k) {
-        bar = bar.child(link);
+        name = name.child(link);
     }
+    name = name.child(text(label).font(k.ty.ui_medium).color(c.text_muted).truncate().key("change-label").shrink().min_w(0.0));
     // A change with no commits is named by its label alone: there is no title to add to it.
     let title = change.filter(|ch| ch.title != ch.label).map_or("", |ch| ch.title.as_str()).to_owned();
-    bar = bar.child(text(title).font(k.ty.ui_medium).color(c.text_base).truncate().key("change-title").min_w(0.0).grow(1.0));
+    name = name.child(text(title).font(k.ty.ui_medium).color(c.text_base).truncate().key("change-title").min_w(0.0).grow(1.0));
+    bar = bar.child(name);
     if let Some(ch) = change {
-        bar = bar.child(text(commits_text(ch.commits.len(), ch.against.as_deref())).font(k.ty.small).color(c.text_muted).single_line().key("change-commits"));
+        bar = bar.child(text(commits_text(ch.commits.len(), ch.against.as_deref())).font(k.ty.text_xsmall).color(c.text_muted).single_line().key("change-commits"));
     }
     // What has been read, of the lines that count and the hunks. A change with none has no figure.
     if let Some(v) = v.filter(|v| v.index.is_some()) {
         let t = v.total();
         if t.lines_total > 0 {
             let figure = format!("{} of {} lines seen \u{b7} {} of {} hunks", t.lines_seen, t.lines_total, t.hunks_read, t.hunks_total);
-            bar = bar.child(text(figure).font(k.ty.small).color(c.text_faint).single_line().key("change-coverage"));
+            bar = bar.child(text(figure).font(k.ty.text_xsmall).color(c.text_muted).single_line().key("change-coverage"));
         }
     }
     let reading = v.filter(|v| v.ready_to_read() && v.mode == Mode::Review);
@@ -473,24 +477,23 @@ pub(super) fn strip(v: &ChangeView, k: &Kit, step: Option<usize>) -> El {
 
 /// The walkthrough's steps as a checklist, left of the diff.
 fn rail(v: &ChangeView, k: &Kit) -> El {
-    rail_with(v, k, v.step_at_cursor(), None)
+    rail_with(v, k, v.step_at_cursor())
 }
 
-/// The rail of steps with `current` selected and, under the list, `below` (the player's narration). The same rows, the same
-/// checks, in Review and in the player.
-pub(super) fn rail_with(v: &ChangeView, k: &Kit, current: Option<usize>, below: Option<El>) -> El {
+/// The rail of steps with `current` selected. The same rows, the same checks, in Review and in the player.
+pub(super) fn rail_with(v: &ChangeView, k: &Kit, current: Option<usize>) -> El {
     let c = &k.c;
     let rows: Vec<El> = (0..v.steps().len()).map(|n| step_row(v, k, n, current)).collect();
     let list = SidebarSection::new("Steps").key("steps").count(rows.len()).rows(rows).build(k);
-    let scroll = col().key("step-scroll").w_full().min_h(0.0).px(8.0).py(8.0).scroll(ScrollSpec { stick_bottom: false }).child(list);
-    // Alone it fills the rail; over the player's narration it takes what its steps need (and gives way to the narration's minimum).
-    let scroll = if below.is_some() { scroll.shrink() } else { scroll.grow(1.0) };
-    let mut body = col().key("step-rail").w(RAIL_W - 1.0).h_full().fill(c.layer_01).child(scroll);
-    if let Some(below) = below {
-        body = body.child(below);
-    }
+    let scroll = col().key("step-scroll").w_full().min_h(0.0).px(8.0).py(8.0).scroll(ScrollSpec { stick_bottom: false }).grow(1.0).child(list);
+    let body = col().key("step-rail").w(RAIL_W - 1.0).h_full().fill(c.layer_01).child(scroll);
     row().key("rail").w(RAIL_W).h_full().child(body).child(el().key("rule").w(1.0).h_full().fill(c.border_weak).a11y_hidden())
 }
+
+/// A step's row at least as tall as the kit's two-line row, taller where its title wraps (to two lines at most, then cut): the kit's `SidebarRow`
+/// cuts a title to one line, which hides most of what a step is called. Its look is the kit's: the number in the leading slot, the file as
+/// the caption, the box in the 20 pt status slot, the pressed fill when selected.
+const STEP_ROW_H: f32 = 40.0;
 
 /// One step: its number, title and file, and its box. Selected is the step that owns the cursor's hunk, or, while the
 /// rail has the keys, the one its own cursor is on.
@@ -513,27 +516,62 @@ fn step_row(v: &ChangeView, k: &Kit, n: usize, current: Option<usize>) -> El {
         Check::Open => "not read yet",
         Check::Context => "context only",
     };
-    let r = SidebarRow::new(step.title.clone())
-        .avatar(number)
-        .subtitle(if notes == 0 { file.clone() } else { format!("{file} \u{b7} {counted}") })
-        .selected(selected)
-        .select_only()
-        .status(RowStatus::Other(step_mark(k, check)))
-        .on_select(move |s: &mut Rundr, tx: &mut Tx| s.change_step(n, tx))
-        .build(k)
-        .key(step_key(n))
+    let subtitle = if notes == 0 { file.clone() } else { format!("{file} \u{b7} {counted}") };
+    let ink = if selected { c.text_base } else { c.text_muted };
+    let title = text(step.title.clone()).key("label").font(TextStyle { weight: 500.0, ..k.ty.ui_compact }).color(ink).max_lines(2).w_full().a11y_hidden();
+    let lines = col()
+        .key("lines")
+        .grow(1.0)
+        .shrink()
+        .min_w(0.0)
+        .child(title)
+        .child(text(subtitle).key("subtitle").font(k.ty.caption()).color(c.text_faint).truncate().w_full().a11y_hidden());
+    let lead = row().key("avatar").size(16.0, 16.0).center().child(number).a11y_hidden();
+    let status = row().key("status").size(20.0, 20.0).center().child(row().key("status-mark").size(20.0, 20.0).center().child(step_mark(k, check, v.unread_of(n))));
+    let mut r = row()
         .label(format!("Step {}: {}, {file}, {state}{}", n + 1, step.title, if notes == 0 { String::new() } else { format!(", {counted}") }))
+        .w_full()
+        .min_h(STEP_ROW_H)
+        .px(8.0)
+        .py(4.0)
+        .gap(6.0)
+        .center_y()
+        .radius(k.radius.md)
+        .motion(k.motion.control)
+        .hover_group()
+        .focusable(false)
+        .focus_selected(selected)
+        .preserve_focus_on_press(true);
+    r = k.interactive(r);
+    if selected {
+        r = r.fill(c.pressed);
+    }
+    let r = r
+        .child(lead)
+        .child(lines)
+        .child(status)
+        .on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.change_step(n, tx))
+        .role("listitem")
+        .key(step_key(n))
         .help(step.path.clone());
     if focused { r.child(el().key("rail-cursor").absolute(0.0, 0.0).w(2.0).h_full().fill(c.border_focus).a11y_hidden()) } else { r }
 }
 
-/// A step's box: a check when it is read, a dash (with its tooltip) when its excerpt has nothing to see, else empty.
-fn step_mark(k: &Kit, check: Check) -> El {
+/// A step's box: a check when it is read, a dash (with its tooltip) when its excerpt has nothing to see, else empty with a tooltip that says what
+/// is left (`unread` changed lines of its excerpt, where its hunk is in the diff).
+fn step_mark(k: &Kit, check: Check, unread: Option<usize>) -> El {
     let c = &k.c;
     let base = el().size(16.0, 16.0).radius(k.radius.sm).center();
     match check {
         Check::Done => base.key("done").fill(c.success.bg).border(1.0, c.success.border).child(icon(k.glyph.check_small, 14.0).color(c.success.icon)),
-        Check::Open => base.key("open").border(1.0, c.border_base),
+        Check::Open => {
+            let why = match unread {
+                Some(1) => "1 line not read yet".to_owned(),
+                Some(n) if n > 1 => format!("{n} lines not read yet"),
+                _ => "Not read yet".to_owned(),
+            };
+            base.key("open").border(1.0, c.border_base).help(why)
+        }
         Check::Context => base.key("context").border(1.0, c.border_weak).help("context only").child(icon(k.glyph.dash, 14.0).color(c.icon_faint)),
     }
 }

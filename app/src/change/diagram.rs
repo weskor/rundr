@@ -35,14 +35,17 @@ use std::collections::{BTreeSet, HashMap};
 pub const PAD: f32 = 24.0;
 pub const NODE_H: f32 = 48.0;
 const NODE_MIN_W: f32 = 104.0;
-const NODE_MAX_W: f32 = 232.0;
+const NODE_MAX_W: f32 = 248.0;
 const NODE_PAD: f32 = 12.0;
 /// What the kind line needs besides its words: the corner glyph and the gap before it.
 const GLYPH_ROOM: f32 = 26.0;
 const GRID: f32 = 8.0;
-/// Advance of the labels' font (the mono face): 12 pt for a node's label, 11 pt for its kind and for an edge's label.
-pub const LABEL_ADV: f32 = 7.2;
-pub const SMALL_ADV: f32 = 6.6;
+/// Advance of the labels' font (the mono face, 0.6 of its size): 13 pt for a node's label, 12 pt for its kind and for an edge's label.
+pub const LABEL_ADV: f32 = 7.8;
+pub const SMALL_ADV: f32 = 7.2;
+/// The sizes those advances are of.
+const LABEL_SIZE: f32 = 13.0;
+const SMALL_SIZE: f32 = 12.0;
 const EDGE_LABEL_PAD: f32 = 6.0;
 pub const HEAD_LEN: f32 = 8.0;
 const HEAD_HALF: f32 = 3.5;
@@ -60,7 +63,7 @@ const DUMMY_SEP: f32 = 10.0;
 const SWEEPS: usize = 24;
 const SETTLE: usize = 8;
 /// A drawing is drawn at most this many times its size, and at least this many (it pans over the stage from there).
-pub const MAX_SCALE: f32 = 1.25;
+pub const MAX_SCALE: f32 = 1.5;
 pub const MIN_SCALE: f32 = 0.8;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -132,6 +135,10 @@ pub struct Placed {
     /// The drawing's own size, with its padding: `size` when it fits, larger on an axis where it does not (the stage then shows a
     /// window of it, see [`Placed::pan`]).
     pub extent: [f32; 2],
+    /// How tall a box of this width has to be for the drawing to be shown whole at [`MIN_SCALE`] (the smallest of the arrangements tried
+    /// that is narrow enough), or 0 where none is: the room the stage asks of the layout around it, which does not depend on the height
+    /// it was placed in.
+    pub need_h: f32,
     pub nodes: Vec<PlacedNode>,
     pub edges: Vec<PlacedEdge>,
 }
@@ -855,7 +862,7 @@ pub fn layout(nodes: &[WNode], edges: &[WEdge], size: [f32; 2]) -> Placed {
         }
     }
     if kept.is_empty() {
-        return Placed { dir: Dir::LeftRight, scale: 1.0, size, extent: size, nodes: Vec::new(), edges: Vec::new() };
+        return Placed { dir: Dir::LeftRight, scale: 1.0, size, extent: size, need_h: 0.0, nodes: Vec::new(), edges: Vec::new() };
     }
     let boxes: Vec<NodeBox> = kept.iter().map(|&i| node_box(&nodes[i])).collect();
     let ends: Vec<Option<(usize, usize)>> = edges.iter().map(|e| Some((*ids.get(e.from.as_str())?, *ids.get(e.to.as_str())?))).collect();
@@ -875,8 +882,13 @@ pub fn layout(nodes: &[WNode], edges: &[WEdge], size: [f32; 2]) -> Placed {
     let core = core(kept.len(), &links, &labelled);
     let room = [(size[0] - 2.0 * (PAD + 1.0)).max(1.0), (size[1] - 2.0 * (PAD + 1.0)).max(1.0)];
     let mut best: Option<(f32, Drawing)> = None;
+    let mut need_h: Option<f32> = None;
     for (dir, sp) in CANDIDATES {
         let drawing = arrange(&core, &graph, dir, sp);
+        if drawing.size[0] * MIN_SCALE <= room[0] {
+            let h = drawing.size[1] * MIN_SCALE + 2.0 * (PAD + 1.0);
+            need_h = Some(need_h.map_or(h, |n| n.min(h)));
+        }
         let fit = (room[0] / drawing.size[0].max(1.0)).min(room[1] / drawing.size[1].max(1.0));
         let better = best.as_ref().is_none_or(|(s, _)| fit > *s);
         if better {
@@ -911,7 +923,7 @@ pub fn layout(nodes: &[WNode], edges: &[WEdge], size: [f32; 2]) -> Placed {
             Some(PlacedEdge { index, from, to, points, head, label })
         })
         .collect();
-    Placed { dir: d.dir, scale, size, extent, nodes: placed, edges: placed_edges }
+    Placed { dir: d.dir, scale, size, extent, need_h: need_h.unwrap_or(0.0), nodes: placed, edges: placed_edges }
 }
 
 // ---- drawing a step ----------------------------------------------------------------------------------------------------
@@ -1001,8 +1013,8 @@ pub fn draw(p: &Placed, f: &Frame, k: &Kit) -> El {
     let c = &k.c;
     let walkthrough = f.walkthrough;
     let Some(step) = walkthrough.steps.get(f.step) else { return el().key("diagram") };
-    let mono = TextStyle { size: 12.0, line_height: LABEL_LINE, ..k.ty.mono };
-    let small = TextStyle { size: 11.0, line_height: 16.0, ..k.ty.mono };
+    let mono = TextStyle { size: LABEL_SIZE, line_height: LABEL_LINE, ..k.ty.mono };
+    let small = TextStyle { size: SMALL_SIZE, line_height: 16.0, ..k.ty.mono };
     let mut stage = el().key("diagram").size(p.extent[0], p.extent[1]);
     // The lines first, then the chips over them (a chip hides the line of its own edge and no other), then the boxes.
     let mut chips: Vec<El> = Vec::new();
@@ -1013,7 +1025,7 @@ pub fn draw(p: &Placed, f: &Frame, k: &Kit) -> El {
         }
         let drawn = f.drawn(e.index) as f32;
         let active = state == EdgeState::Active;
-        let (width, color) = if active { (1.5, c.icon_accent) } else { (1.0, c.border_strong) };
+        let (width, color) = if active { (1.5, c.icon_accent) } else { (1.0, c.border_weak) };
         let mut shape = Shape::new().stroke_path(&path_of(&e.points), width, LineCap::Round, color);
         shape = shape.fill(e.head.to_vec(), color);
         let (from, to) = (&p.nodes[e.from].id, &p.nodes[e.to].id);
@@ -1022,9 +1034,9 @@ pub fn draw(p: &Placed, f: &Frame, k: &Kit) -> El {
         if let Some(label) = &e.label {
             // The label comes in over the second half of the drawing.
             let shown = ((drawn - 0.5) / 0.5).clamp(0.0, 1.0);
-            let mut chip = col().key(format!("edge-label-{}", e.index)).items_center().justify_center().radius(k.radius.sm).fill(c.bg_base).opacity(shown);
+            let mut chip = col().key(format!("edge-label-{}", e.index)).items_center().justify_center().radius(k.radius.sm).fill(c.bg_base).border(1.0, if active { c.border_base } else { c.border_weak }).opacity(shown);
             for line in &label.lines {
-                chip = chip.child(text(line.clone()).font(small).color(if active { c.text_base } else { c.text_muted }).single_line());
+                chip = chip.child(text(line.clone()).font(small).color(if active { c.text_base } else { c.text_faint }).single_line());
             }
             chips.push(placed(chip, label.rect, label.size, p.scale));
         }
@@ -1040,7 +1052,7 @@ pub fn draw(p: &Placed, f: &Frame, k: &Kit) -> El {
         }
         let lit = state == NodeState::Lit;
         let wnode = &walkthrough.nodes[n.index];
-        let (label_c, kind_c, glyph_c, border, fill) = if lit { (c.text_base, c.text_muted, c.icon_accent, c.icon_accent, c.layer_01) } else { (c.text_muted, c.text_faint, c.icon_faint, c.border_weak, c.bg_base) };
+        let (label_c, kind_c, glyph_c, border, fill) = if lit { (c.text_base, c.text_muted, c.icon_accent, c.icon_accent, c.layer_01) } else { (c.text_faint, c.text_faint, c.icon_faint, c.border_weak, c.bg_base) };
         let [w, h] = n.size;
         let mut body = el().key(format!("node-{}", n.id)).radius(k.radius.md).clip_rounded(k.radius.md).fill(fill).border(1.0, border).motion(k.motion.control).transition(enter);
         if lit {

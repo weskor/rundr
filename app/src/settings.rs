@@ -248,6 +248,12 @@ pub struct Settings {
     pub explain_env: Vec<String>,
     /// Look for the open pull or merge request of each space's branch in the background (`gh`, `glab`) and show it under the space.
     pub watch_requests: bool,
+    /// Speak a walkthrough's narration with the system's speech (macOS), the lit word following the voice. Off, or where there is no
+    /// speech engine, the narration plays in silence at its own pace. The mute button and `m` in the player flip it.
+    pub speak_narration: bool,
+    /// The system voice that speaks it, by its identifier (`com.apple.voice.compact.en-US.Samantha`); empty: the system's default voice for the
+    /// narration's language. A voice that is not installed (any more) is the default one too.
+    pub narration_voice: String,
 }
 
 impl Default for Settings {
@@ -266,6 +272,8 @@ impl Default for Settings {
             explain_model: String::new(),
             explain_env: Vec::new(),
             watch_requests: true,
+            speak_narration: true,
+            narration_voice: String::new(),
             sounds: true,
             notifications: true,
         }
@@ -304,6 +312,7 @@ impl Settings {
         self.terminal_opacity = if self.terminal_opacity.is_finite() { self.terminal_opacity.clamp(0.0, 1.0) } else { 1.0 };
         self.minimum_contrast = if self.minimum_contrast.is_finite() { self.minimum_contrast.clamp(1.0, 21.0) } else { 1.0 };
         self.explain_model = self.explain_model.trim().chars().take(100).collect();
+        self.narration_voice = self.narration_voice.trim().chars().take(200).collect();
         self.explain_env = clean_env_names(self.explain_env.iter().map(String::as_str));
         self
     }
@@ -470,6 +479,20 @@ mod tests {
         assert!(off.text().contains(r#""watch_requests": false"#), "written where a person looks for it");
         assert_eq!(Settings::parse(&off.text()).unwrap(), off);
         assert!(Settings::parse(r#"{"watch_requests": "no"}"#).is_err());
+    }
+
+    #[test]
+    fn narration_is_spoken_in_the_default_voice_unless_a_file_says_otherwise_and_both_keys_round_trip() {
+        let d = Settings::default();
+        assert!(d.speak_narration && d.narration_voice.is_empty());
+        let old = Settings::parse(r#"{"font_size": 15}"#).unwrap();
+        assert!(old.speak_narration && old.narration_voice.is_empty(), "a file from before the settings existed");
+        let s = Settings::parse(r#"{"speak_narration": false, "narration_voice": "  com.apple.voice.compact.en-US.Samantha "}"#).unwrap();
+        assert!(!s.speak_narration);
+        assert_eq!(s.narration_voice, "com.apple.voice.compact.en-US.Samantha", "a hand edit is trimmed");
+        assert!(s.text().contains(r#""speak_narration": false"#) && s.text().contains(r#""narration_voice": "com.apple.voice.compact.en-US.Samantha""#), "written where a person looks for it");
+        assert_eq!(Settings::parse(&s.text()).unwrap(), s);
+        assert!(Settings::parse(r#"{"speak_narration": "no"}"#).is_err());
     }
 
     #[test]

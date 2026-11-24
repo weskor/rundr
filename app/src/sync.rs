@@ -107,6 +107,7 @@ impl Rundr {
             shift.set([0.0, 0.0]);
         }
         let changed = self.poll_change(tx);
+        self.speech_sync(tx);
         let watched = self.watch_files(tx) || changed;
         // Last, so a toast a watcher just queued shows now. They keep their own wakes, so they
         // run on every poll, not twice a second.

@@ -880,7 +880,7 @@ impl Rundr {
             "change.walk" => {
                 let to = arg(a, "to").unwrap_or_default();
                 if crate::change::playback::WalkAct::parse(to).is_none() {
-                    return self.fail(format!("change.walk: no such action {to:?}: play, next, previous, replay, faster, slower, speed, open, pan-left, pan-right, pan-up, pan-down, recentre, here"));
+                    return self.fail(format!("change.walk: no such action {to:?}: play, next, previous, replay, faster, slower, speed, mute, open, pan-left, pan-right, pan-up, pan-down, recentre, here"));
                 }
                 if self.change_front().is_none() {
                     return self.fail("no Change view is shown");

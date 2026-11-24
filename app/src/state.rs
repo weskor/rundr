@@ -90,6 +90,8 @@ pub struct Ui {
     pub wide_width: f32,
     /// The width of the Change view's file tree (`change::tree`), kept between its minimum and maximum.
     pub tree_width: f32,
+    /// The share of the Walkthrough player's column its code panel takes (`change::player`), kept between its minimum and maximum.
+    pub walk_code: f32,
     /// Machine groups folded in the sidebar (`machine:<name>`).
     pub folded: Vec<String>,
     /// Each space's Change view: whether it is open and in front, its mode and its cursor. The app's own, never part of
@@ -99,7 +101,7 @@ pub struct Ui {
 
 impl Default for Ui {
     fn default() -> Self {
-        Ui { sidebar_width: 268.0, wide_width: 268.0, tree_width: crate::change::tree::DEFAULT_W, folded: Vec::new(), change: BTreeMap::new() }
+        Ui { sidebar_width: 268.0, wide_width: 268.0, tree_width: crate::change::tree::DEFAULT_W, walk_code: crate::change::player::CODE_SHARE, folded: Vec::new(), change: BTreeMap::new() }
     }
 }
 
@@ -191,6 +193,8 @@ pub struct Rundr {
     pub change_tree_none: crate::change::tree::Model,
     /// The tree's width when its hairline was pressed, while it is dragged.
     pub tree_drag_from: Option<f32>,
+    /// The height the player's code panel had when its boundary was pressed, while it is dragged.
+    pub walk_drag_from: Option<f32>,
     /// The file jump's popover: open or not, its query and the row the keys are on (the kit's `Combobox`).
     pub change_picker: rune_kit::ComboboxState,
     /// When the cursor of the Change view last moved and is not saved yet (`Tx::clock`).
@@ -209,6 +213,8 @@ pub struct Rundr {
     pub generate_env: Option<Vec<(String, String)>>,
     /// What a walkthrough run would use, found off the UI thread and kept for the session (`change::plan`): the Walkthrough card says it before a run.
     pub walk_plan: crate::change::plan::WalkPlan,
+    /// The voice that speaks a walkthrough's narration (`speech`).
+    pub speech: crate::speech::Speech,
     pub tracker: Tracker,
     pub tracker_written: String,
 
@@ -306,6 +312,7 @@ impl Rundr {
             change_tree_edit: rune::TextEdit::new(""),
             change_tree_none: Default::default(),
             tree_drag_from: None,
+            walk_drag_from: None,
             change_picker: Default::default(),
             change_dirty: None,
             change_chips: HashMap::new(),
@@ -313,6 +320,7 @@ impl Rundr {
             requests: Default::default(),
             generate_env: crate::change::generate::env_from_process(),
             walk_plan: Default::default(),
+            speech: Default::default(),
             tracker,
             tracker_written: String::new(),
             terms: HashMap::new(),

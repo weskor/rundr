@@ -73,6 +73,19 @@ pub fn check(step: &Step, index: &DiffIndex, coverage: &CoverageFile) -> Check {
     }
 }
 
+/// How many changed lines of the step's excerpt are not seen yet (all of them where its hunk has no coverage), `None` where the hunk is not in
+/// the diff. A marked hunk has none to read.
+pub fn unread(step: &Step, index: &DiffIndex, coverage: &CoverageFile) -> Option<usize> {
+    let hunk = hunk_of(index, step)?;
+    let entry = coverage.hunks.get(&hunk.id);
+    if entry.is_some_and(|e| e.marked) {
+        return Some(0);
+    }
+    let end = (step.line_end as usize).min(hunk.lines.len().saturating_sub(1));
+    let seen = |i: usize| entry.is_some_and(|e| e.seen.contains(&(i as u32)));
+    Some((step.line_start as usize..=end).filter(|&i| hunk.lines.get(i).is_some_and(|l| l.is_changed()) && !seen(i)).count())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -134,6 +147,25 @@ mod tests {
         // Marking the hunk checks it too.
         cov.hunks.insert(first.hunk_id.clone(), entry(vec![], true));
         assert_eq!(check(first, &index, &cov), Check::Done);
+    }
+
+    #[test]
+    fn the_unread_count_is_the_changed_lines_of_the_excerpt_not_seen_and_none_where_the_hunk_is_gone() {
+        let index = fixture::index();
+        let w = fixture::walkthrough();
+        let first = &w.steps[0];
+        let all = lines(&index, fixture::PARSE, 0);
+        let inside: Vec<u32> = all.iter().copied().filter(|i| (first.line_start..=first.line_end).contains(i)).collect();
+        let mut cov = CoverageFile::default();
+        assert_eq!(unread(first, &index, &cov), Some(inside.len()), "nothing read: every changed line of it");
+        let entry = |seen: Vec<u32>, marked: bool| HunkCoverage { seen, marked, via: Default::default() };
+        cov.hunks.insert(first.hunk_id.clone(), entry(vec![inside[0]], false));
+        assert_eq!(unread(first, &index, &cov), Some(inside.len() - 1));
+        cov.hunks.insert(first.hunk_id.clone(), entry(vec![], true));
+        assert_eq!(unread(first, &index, &cov), Some(0), "a marked hunk has none to read");
+        let mut gone = first.clone();
+        gone.hunk_id = "ffffffffffff".into();
+        assert_eq!(unread(&gone, &index, &CoverageFile::default()), None);
     }
 
     #[test]

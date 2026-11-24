@@ -1753,7 +1753,7 @@ fn the_player_opens_on_the_first_step_paused_with_the_rail_the_strip_the_narrati
     }
     assert_eq!(tree.with_key("walk-play")[0]["help"], "Play Space", "the key is in the tooltip with its label");
     assert!(tree.has("walk-open") && tree.has("walk-speed"));
-    assert_eq!(tree.text("change-hint").split(" \u{b7} ").count(), 7, "the footer names the keys");
+    assert_eq!(tree.text("change-hint").split(" \u{b7} ").count(), 8, "the footer names the keys");
 }
 
 #[test]

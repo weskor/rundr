@@ -23,9 +23,11 @@ mod requests;
 mod scenes;
 mod settings;
 mod settings_models;
+mod settings_voice;
 mod settings_window;
 mod space_colors;
 mod spaces;
+mod speech;
 mod state;
 mod sync;
 mod terms;
@@ -91,6 +93,7 @@ fn on_focus(s: &mut Rundr, active: bool, tx: &mut Tx) {
 
 fn on_quit(s: &mut Rundr, _tx: &mut Tx) {
     s.drain_documents();
+    s.speech_stop();
     s.change_generate_stop_all();
     s.change_flush(true);
     s.save_ui();

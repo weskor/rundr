@@ -264,6 +264,18 @@ pub static PAUSE: Icon = Icon { name: "rundr-pause", view: 16.0, body: r#"<path 
 pub static STEP_BACK: Icon = Icon { name: "rundr-step-back", view: 16.0, body: r#"<path d="M3 3H5V13H3Z M13 3V13L6 8Z" fill="currentColor"/>"# };
 pub static STEP_FORWARD: Icon = Icon { name: "rundr-step-forward", view: 16.0, body: r#"<path d="M11 3H13V13H11Z M3 3V13L10 8Z" fill="currentColor"/>"# };
 
+/// The transport's narration switch: a speaker with sound coming out of it, and the same crossed out.
+pub static SPEAKER: Icon = Icon {
+    name: "rundr-speaker",
+    view: 16.0,
+    body: r#"<path d="M2 6H5L9 3V13L5 10H2Z" fill="currentColor"/><path d="M11 6H12V10H11Z M13 4H14V12H13Z" fill="currentColor"/>"#,
+};
+pub static SPEAKER_MUTED: Icon = Icon {
+    name: "rundr-speaker-muted",
+    view: 16.0,
+    body: r#"<path d="M2 6H5L9 3V13L5 10H2Z" fill="currentColor"/><path d="M11.5 6.5L14.5 9.5M14.5 6.5L11.5 9.5" stroke="currentColor" fill="none" stroke-linecap="round"/>"#,
+};
+
 /// The glyph in the corner of a node of `kind`.
 pub fn kind(kind: rundr_explain::model::NodeKind) -> &'static Icon {
     use rundr_explain::model::NodeKind;
@@ -468,7 +480,7 @@ mod tests {
     /// so they are as crisp at scale 1 as the icons rundr keeps of rune's (ridge share over `SOFT`).
     #[test]
     fn the_diagram_glyphs_and_the_transport_icons_are_crisp_at_scale_1() {
-        let glyphs: [(&Icon, u32); 16] = [
+        let glyphs: [(&Icon, u32); 18] = [
             (&KIND_FILE, 14),
             (&KIND_MODULE, 14),
             (&KIND_FUNCTION, 14),
@@ -482,6 +494,8 @@ mod tests {
             (&PAUSE, 16),
             (&STEP_BACK, 16),
             (&STEP_FORWARD, 16),
+            (&SPEAKER, 16),
+            (&SPEAKER_MUTED, 16),
             (&REGENERATE, 16),
             (&CHECK, 16),
             (&RECENTRE, 16),
