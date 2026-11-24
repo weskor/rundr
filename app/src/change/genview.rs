@@ -19,17 +19,20 @@ use serde_json::Value;
 pub const GENERATE: &str = "change-generate";
 pub const CANCEL: &str = "change-generate-cancel";
 
-/// "Generate walkthrough", the one thing the empty states ask of the person.
+/// "Generate walkthrough", the one thing the empty states ask of the person. A press does not take the keyboard (see `view::leaves_keys`): the
+/// player's keys stay the view's, and the command has the palette ("Generate walkthrough") for a keyboard.
 pub fn button(k: &Kit) -> El {
-    Button::new("Generate walkthrough")
+    let b = Button::new("Generate walkthrough")
         .variant(ButtonVariant::Contrast)
         .control_size(ControlSize::Regular)
         .on_press_tx(|s: &mut Rundr, tx: &mut Tx| s.run("change.generate", Value::Null, tx))
         .build(k)
-        .key(GENERATE)
+        .key(GENERATE);
+    super::view::leaves_keys(b)
 }
 
-/// The header's icon button for a change that has a walkthrough: it asks before it replaces anything.
+/// The header's icon button for a change that has a walkthrough: it asks before it replaces anything. A press leaves the keyboard with the
+/// view (see `view::leaves_keys`), so closing the dialog gives the keys back to it.
 pub fn regenerate(s: &Rundr, k: &Kit) -> El {
     let b = IconButton::new(&crate::icons::REGENERATE)
         .control_size(ControlSize::Large)
@@ -38,6 +41,7 @@ pub fn regenerate(s: &Rundr, k: &Kit) -> El {
         .on_press_tx(|s: &mut Rundr, tx: &mut Tx| s.run("change.generate", Value::Null, tx))
         .build(k)
         .key(GENERATE);
+    let b = super::view::leaves_keys(b);
     views::tip_keys(&s.keymap, b, "Regenerate walkthrough", Some("change.generate"))
 }
 
@@ -199,18 +203,19 @@ pub fn notice(v: &ChangeView, k: &Kit) -> Option<El> {
 pub const CHOOSE_MODEL: &str = "change-choose-model";
 pub const TRY_AGAIN: &str = "change-try-again";
 
-/// "Choose model…": the Settings window, at the walkthrough model section.
+/// "Choose model…": the Settings window, at the walkthrough model section. A press leaves the keyboard with the view, as the card's other buttons do.
 pub fn choose_model(k: &Kit, size: ControlSize) -> El {
-    Button::new("Choose model\u{2026}")
+    let b = Button::new("Choose model\u{2026}")
         .variant(ButtonVariant::Neutral)
         .control_size(size)
         .on_press_tx(|s: &mut Rundr, tx: &mut Tx| s.run("app.settings", serde_json::json!({ "section": "walkthrough-model" }), tx))
         .build(k)
-        .key(CHOOSE_MODEL)
+        .key(CHOOSE_MODEL);
+    super::view::leaves_keys(b)
 }
 
 /// What a card (or the notice) offers after a failure of the model CLI: "Try again" (the one accent of a card, which has the screen's only
-/// `Contrast` button; the small notice has none) and "Choose model…".
+/// `Contrast` button; the small notice has none) and "Choose model…". Neither takes the keyboard.
 pub fn failure_actions(k: &Kit, size: ControlSize) -> El {
     let again = Button::new("Try again")
         .variant(if size == ControlSize::Small { ButtonVariant::Neutral } else { ButtonVariant::Contrast })
@@ -218,7 +223,7 @@ pub fn failure_actions(k: &Kit, size: ControlSize) -> El {
         .on_press_tx(|s: &mut Rundr, tx: &mut Tx| s.run("change.generate", Value::Null, tx))
         .build(k)
         .key(TRY_AGAIN);
-    row().key("generate-failure-actions").gap(8.0).child(again).child(choose_model(k, size))
+    row().key("generate-failure-actions").gap(8.0).child(super::view::leaves_keys(again)).child(choose_model(k, size))
 }
 
 /// The whole text of a failure of the model CLI, selectable for copy: who was tried (the CLI, its provider and the model), why it failed, and the

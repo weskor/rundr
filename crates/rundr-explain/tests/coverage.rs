@@ -1,6 +1,6 @@
 //! Port of `tests/unit/shared/coverage.test.ts`, plus `step_covered` and `closing_summary`.
 use rundr_explain::coverage::{
-    ClosingSummary, SeenVia, Tally, closing_summary, is_countable, mark_seen, step_covered, summarize, toggle_marked,
+    ClosingSummary, Excluded, SeenVia, Tally, closing_summary, is_countable, mark_seen, step_covered, summarize, toggle_marked,
 };
 use rundr_explain::model::{
     CoverageFile, DiffFile, DiffIndex, DiffLine, FileStatus, Hunk, HunkCoverage, Marker, NotesFile, Step, Via,
@@ -175,7 +175,7 @@ fn summarize_counts_changed_lines_and_hunks_per_hunk_per_file_and_overall() {
     let mut c = empty();
     mark_seen(&mut c, &h1(), &[1, 2], SeenVia::Review);
     mark_seen(&mut c, &h2(), &[0], SeenVia::Walkthrough);
-    let s = summarize(&diff_of(vec![source()]), &c);
+    let s = summarize(&diff_of(vec![source()]), &c, &Excluded::new());
     assert_eq!(s.hunks["h1"].tally, tally(2, 2, 1, 1));
     assert!(s.hunks["h1"].read && s.hunks["h1"].countable);
     assert_eq!(s.hunks["h2"].tally, tally(1, 3, 0, 1));
@@ -186,7 +186,7 @@ fn summarize_counts_changed_lines_and_hunks_per_hunk_per_file_and_overall() {
 
 #[test]
 fn summarize_starts_at_zero_with_empty_coverage() {
-    let s = summarize(&diff_of(vec![source()]), &empty());
+    let s = summarize(&diff_of(vec![source()]), &empty(), &Excluded::new());
     assert_eq!(s.total, tally(0, 5, 0, 2));
     assert!(!s.hunks["h1"].read);
 }
@@ -195,7 +195,7 @@ fn summarize_starts_at_zero_with_empty_coverage() {
 fn summarize_counts_every_changed_line_of_a_marked_hunk_as_seen() {
     let mut c = empty();
     toggle_marked(&mut c, &["h2"]);
-    let s = summarize(&diff_of(vec![source()]), &c);
+    let s = summarize(&diff_of(vec![source()]), &c, &Excluded::new());
     assert_eq!(s.hunks["h2"].tally, tally(3, 3, 1, 1));
     assert!(s.hunks["h2"].read);
     assert_eq!(s.total, tally(3, 5, 1, 2));
@@ -205,7 +205,7 @@ fn summarize_counts_every_changed_line_of_a_marked_hunk_as_seen() {
 fn summarize_ignores_context_line_and_stale_indices_found_in_a_stored_file() {
     let mut c = empty();
     c.hunks.insert("h1".into(), HunkCoverage { seen: vec![0, 1, 1, 3, 42], marked: false, via: Via { review: true, walkthrough: false } });
-    let s = summarize(&diff_of(vec![source()]), &c);
+    let s = summarize(&diff_of(vec![source()]), &c, &Excluded::new());
     assert_eq!(s.hunks["h1"].tally, tally(1, 2, 0, 1));
     assert!(!s.hunks["h1"].read);
     assert_eq!(s.total.lines_seen, 1);
@@ -215,7 +215,7 @@ fn summarize_ignores_context_line_and_stale_indices_found_in_a_stored_file() {
 fn summarize_ignores_coverage_for_hunks_that_are_not_in_the_diff() {
     let mut c = empty();
     c.hunks.insert("gone".into(), HunkCoverage { seen: vec![0, 1], marked: true, via: Via::default() });
-    let s = summarize(&diff_of(vec![source()]), &c);
+    let s = summarize(&diff_of(vec![source()]), &c, &Excluded::new());
     assert_eq!(s.total, tally(0, 5, 0, 2));
     assert!(!s.hunks.contains_key("gone"));
 }
@@ -229,7 +229,7 @@ fn summarize_keeps_lockfiles_deleted_files_and_binary_files_outside_totals() {
     let mut c = empty();
     mark_seen(&mut c, &lock.hunks[0], &[0, 1, 2, 3, 4, 5, 6, 7], SeenVia::Review);
     toggle_marked(&mut c, &["del", "bin"]);
-    let s = summarize(&diff_of(vec![source(), lock, deleted, binary]), &c);
+    let s = summarize(&diff_of(vec![source(), lock, deleted, binary]), &c, &Excluded::new());
 
     assert_eq!(s.total, tally(0, 5, 0, 2));
     for path in ["Cargo.lock", "old.ts", "logo.png"] {
@@ -246,7 +246,7 @@ fn summarize_keeps_lockfiles_deleted_files_and_binary_files_outside_totals() {
 fn summarize_keeps_files_with_zero_changed_lines_outside_totals() {
     let mode_only = file("bin/run.sh", vec![]);
     let rename_only = DiffFile { status: FileStatus::Renamed, old_path: Some("src/old-name.ts".into()), ..file("src/new-name.ts", vec![]) };
-    let s = summarize(&diff_of(vec![source(), mode_only, rename_only]), &empty());
+    let s = summarize(&diff_of(vec![source(), mode_only, rename_only]), &empty(), &Excluded::new());
     assert_eq!(s.files["bin/run.sh"], tally(0, 0, 0, 0));
     assert_eq!(s.files["src/new-name.ts"], tally(0, 0, 0, 0));
     assert_eq!(s.total, tally(0, 5, 0, 2));
@@ -254,7 +254,7 @@ fn summarize_keeps_files_with_zero_changed_lines_outside_totals() {
 
 #[test]
 fn summarize_gives_an_empty_diff_an_empty_summary() {
-    let s = summarize(&diff_of(vec![]), &empty());
+    let s = summarize(&diff_of(vec![]), &empty(), &Excluded::new());
     assert_eq!(s.total, tally(0, 0, 0, 0));
     assert!(s.files.is_empty() && s.hunks.is_empty());
 }
@@ -283,12 +283,12 @@ fn a_step_is_covered_when_every_changed_line_of_its_excerpt_is_seen() {
     let mut c = empty();
     // h2 is "+ ++": changed lines 0, 2, 3. The excerpt 0..=2 holds changed lines 0 and 2.
     let s = step("h2", 0, 2);
-    assert!(!step_covered(&s, &d, &c));
+    assert!(!step_covered(&s, &d, &c, &Excluded::new()));
     mark_seen(&mut c, &h2(), &[0], SeenVia::Walkthrough);
-    assert!(!step_covered(&s, &d, &c), "line 2 is still unseen");
+    assert!(!step_covered(&s, &d, &c, &Excluded::new()), "line 2 is still unseen");
     mark_seen(&mut c, &h2(), &[2], SeenVia::Review);
-    assert!(step_covered(&s, &d, &c), "lines seen from any source count");
-    assert!(!step_covered(&step("h2", 0, 3), &d, &c), "an excerpt that reaches line 3 needs it too");
+    assert!(step_covered(&s, &d, &c, &Excluded::new()), "lines seen from any source count");
+    assert!(!step_covered(&step("h2", 0, 3), &d, &c, &Excluded::new()), "an excerpt that reaches line 3 needs it too");
 }
 
 #[test]
@@ -297,7 +297,7 @@ fn a_context_line_in_the_excerpt_needs_no_seeing() {
     let mut c = empty();
     mark_seen(&mut c, &h1(), &[1, 2], SeenVia::Walkthrough);
     // h1 is " +- ": the excerpt 0..=3 has context at both ends.
-    assert!(step_covered(&step("h1", 0, 3), &d, &c));
+    assert!(step_covered(&step("h1", 0, 3), &d, &c, &Excluded::new()));
 }
 
 #[test]
@@ -305,8 +305,8 @@ fn a_marked_hunk_covers_its_steps() {
     let d = diff_of(vec![source()]);
     let mut c = empty();
     toggle_marked(&mut c, &["h2"]);
-    assert!(step_covered(&step("h2", 0, 3), &d, &c));
-    assert!(!step_covered(&step("h1", 0, 3), &d, &c));
+    assert!(step_covered(&step("h2", 0, 3), &d, &c, &Excluded::new()));
+    assert!(!step_covered(&step("h1", 0, 3), &d, &c, &Excluded::new()));
 }
 
 #[test]
@@ -314,8 +314,8 @@ fn a_step_with_no_changed_line_or_an_unknown_hunk_is_not_covered_by_seeing() {
     let d = diff_of(vec![source()]);
     let mut c = empty();
     mark_seen(&mut c, &h1(), &[1, 2], SeenVia::Review);
-    assert!(!step_covered(&step("h1", 0, 0), &d, &c), "an excerpt of one context line has nothing to see");
-    assert!(!step_covered(&step("nope", 0, 3), &d, &c));
+    assert!(!step_covered(&step("h1", 0, 0), &d, &c, &Excluded::new()), "an excerpt of one context line has nothing to see");
+    assert!(!step_covered(&step("nope", 0, 3), &d, &c, &Excluded::new()));
 }
 
 #[test]
@@ -323,8 +323,8 @@ fn a_stale_line_range_is_clamped_to_the_hunk() {
     let d = diff_of(vec![source()]);
     let mut c = empty();
     mark_seen(&mut c, &h1(), &[1, 2], SeenVia::Review);
-    assert!(step_covered(&step("h1", 1, 99), &d, &c));
-    assert!(!step_covered(&step("h1", 50, 99), &d, &c));
+    assert!(step_covered(&step("h1", 1, 99), &d, &c, &Excluded::new()));
+    assert!(!step_covered(&step("h1", 50, 99), &d, &c, &Excluded::new()));
 }
 
 // ---- closing_summary ----
@@ -360,7 +360,7 @@ fn four_hunk_diff() -> DiffIndex {
 
 #[test]
 fn closing_summary_of_an_untouched_diff_is_all_pending() {
-    let c = closing_summary(&four_hunk_diff(), &empty(), &notes(0));
+    let c = closing_summary(&four_hunk_diff(), &empty(), &notes(0), &Excluded::new());
     assert_eq!(
         c,
         ClosingSummary { hunks_reviewed: 0, hunks_scrolled: 0, hunks_pending: 4, lines_seen: 0, lines_total: 9, notes: 0 }
@@ -383,12 +383,12 @@ fn closing_summary_tells_marked_and_walkthrough_hunks_from_scrolled_past_ones() 
     // The lockfile and the deleted file are outside every figure, seen or not.
     toggle_marked(&mut c, &["lock", "del"]);
 
-    let summary = closing_summary(&d, &c, &notes(2));
+    let summary = closing_summary(&d, &c, &notes(2), &Excluded::new());
     assert_eq!(
         summary,
         ClosingSummary { hunks_reviewed: 2, hunks_scrolled: 2, hunks_pending: 0, lines_seen: 2 + 2 + 2 + 1, lines_total: 9, notes: 2 }
     );
-    let total = summarize(&d, &c).total;
+    let total = summarize(&d, &c, &Excluded::new()).total;
     assert_eq!(summary.hunks_reviewed + summary.hunks_scrolled + summary.hunks_pending, total.hunks_total);
 }
 
@@ -398,7 +398,7 @@ fn closing_summary_puts_a_partly_walked_hunk_with_the_scrolled_ones_so_the_figur
     let b1 = d.files[1].hunks[0].clone();
     let mut c = empty();
     mark_seen(&mut c, &b1, &[0], SeenVia::Walkthrough);
-    let s = closing_summary(&d, &c, &notes(0));
+    let s = closing_summary(&d, &c, &notes(0), &Excluded::new());
     assert_eq!((s.hunks_reviewed, s.hunks_scrolled, s.hunks_pending), (0, 1, 3));
 }
 
@@ -409,7 +409,7 @@ fn closing_summary_counts_a_hunk_seen_fully_in_review_and_walkthrough_as_reviewe
     let mut c = empty();
     mark_seen(&mut c, &a2, &[0], SeenVia::Review);
     mark_seen(&mut c, &a2, &[1], SeenVia::Walkthrough);
-    let s = closing_summary(&d, &c, &notes(0));
+    let s = closing_summary(&d, &c, &notes(0), &Excluded::new());
     assert_eq!((s.hunks_reviewed, s.hunks_scrolled, s.hunks_pending), (1, 0, 3));
 }
 
@@ -421,13 +421,348 @@ fn the_standings_list_the_same_hunks_the_closing_figures_count_and_leave_out_wha
     let mut c = empty();
     mark_seen(&mut c, &find("a1"), &[1, 2], SeenVia::Review);
     toggle_marked(&mut c, &["a2", "lock"]);
-    let standings = hunk_standings(&d, &c);
+    let standings = hunk_standings(&d, &c, &Excluded::new());
     // The lockfile, the deleted file and the hunk with no changed line (`ctx`) are not there; the rest are in diff order.
     assert_eq!(
         standings,
         vec![(0, 0, Standing::Scrolled), (0, 1, Standing::Reviewed), (0, 2, Standing::Pending), (1, 0, Standing::Pending)]
     );
-    let figures = closing_summary(&d, &c, &notes(0));
+    let figures = closing_summary(&d, &c, &notes(0), &Excluded::new());
     let count = |s: Standing| standings.iter().filter(|(_, _, standing)| *standing == s).count() as u32;
     assert_eq!((figures.hunks_reviewed, figures.hunks_scrolled, figures.hunks_pending), (count(Standing::Reviewed), count(Standing::Scrolled), count(Standing::Pending)));
+}
+
+// ---- hide whitespace changes: excluded lines, file ticks ----
+
+use rundr_explain::coverage::{
+    Tick, all_read, carry_files, excluded_lines, file_digest, file_tick, hunk_standings, set_file_viewed, sync_file,
+};
+use rundr_explain::model::FileView;
+use sha1::{Digest, Sha1};
+use std::collections::BTreeSet;
+
+fn excl(items: &[(&str, &[u32])]) -> Excluded {
+    items.iter().map(|(id, idx)| (id.to_string(), idx.iter().copied().collect::<BTreeSet<u32>>())).collect()
+}
+
+fn view(digest: &str) -> FileView {
+    FileView { viewed: true, digest: digest.to_string() }
+}
+
+fn seen(c: &mut CoverageFile, h: &Hunk, idx: &[u32]) {
+    mark_seen(c, h, idx, SeenVia::Review);
+}
+
+#[test]
+fn excluded_lines_are_in_no_total_and_restoring_the_set_restores_the_figures_from_the_same_coverage() {
+    let mut c = empty();
+    seen(&mut c, &h1(), &[2]);
+    c.hunks.insert("h2".into(), HunkCoverage { seen: vec![], marked: true, via: Via::default() });
+    let d = diff_of(vec![source()]);
+    let ex = excl(&[("h1", &[1]), ("h2", &[0, 2])]);
+    let before = c.clone();
+
+    let s = summarize(&d, &c, &ex);
+    assert_eq!(s.hunks["h1"].tally, tally(1, 1, 1, 1), "line 1 is excluded, line 2 seen: the hunk is read");
+    assert!(s.hunks["h1"].read);
+    assert_eq!(s.hunks["h2"].tally, tally(1, 1, 1, 1), "a marked hunk counts only its line 3");
+    assert_eq!(s.files["src/app.ts"], tally(2, 2, 2, 2));
+    assert_eq!(s.total, tally(2, 2, 2, 2));
+    assert_eq!(s.excluded, 3);
+
+    let plain = summarize(&d, &c, &Excluded::new());
+    assert_eq!(plain.hunks["h1"].tally, tally(1, 2, 0, 1));
+    assert_eq!(plain.total, tally(4, 5, 1, 2));
+    assert_eq!(plain.excluded, 0);
+    assert_eq!(c, before, "summarizing never changes coverage");
+    assert_eq!(summarize(&d, &c, &ex), s, "and toggling back and forth gives the same figures");
+}
+
+#[test]
+fn a_hunk_of_only_excluded_lines_adds_nothing_to_the_totals() {
+    let d = diff_of(vec![source()]);
+    let mut c = empty();
+    c.hunks.insert("h1".into(), HunkCoverage { seen: vec![], marked: true, via: Via::default() });
+    let s = summarize(&d, &c, &excl(&[("h1", &[1, 2])]));
+    assert_eq!(s.hunks["h1"].tally.lines_total, 0);
+    assert_eq!(s.files["src/app.ts"], tally(0, 3, 0, 1), "only h2 counts, and h1's mark adds no read hunk");
+    assert_eq!(s.total.hunks_total, 1);
+    assert_eq!(s.excluded, 2);
+    let standings = hunk_standings(&d, &c, &excl(&[("h1", &[1, 2])]));
+    assert_eq!(standings.iter().map(|(_, h, _)| *h).collect::<Vec<_>>(), vec![1], "the closing lists skip it too");
+}
+
+#[test]
+fn excluded_entries_outside_countable_changed_lines_do_not_count() {
+    let lock = DiffFile { is_lock: true, ..file("Cargo.lock", vec![hunk("lock", "++")]) };
+    let d = diff_of(vec![source(), lock]);
+    // Index 0 and 3 of h1 are context lines.
+    let s = summarize(&d, &empty(), &excl(&[("h1", &[0, 3]), ("lock", &[0, 1])]));
+    assert_eq!(s.excluded, 0);
+    assert_eq!(s.total, tally(0, 5, 0, 2));
+}
+
+#[test]
+fn step_covered_does_not_require_excluded_lines() {
+    let d = diff_of(vec![source()]);
+    let mut c = empty();
+    seen(&mut c, &h2(), &[0, 3]);
+    let step_h2 = step("h2", 0, 3);
+    assert!(!step_covered(&step_h2, &d, &c, &Excluded::new()), "line 2 is unseen");
+    assert!(step_covered(&step_h2, &d, &c, &excl(&[("h2", &[2])])));
+    assert!(!step_covered(&step("h1", 0, 3), &d, &empty(), &excl(&[("h1", &[1, 2])])), "no countable line: only marking covers it");
+    let mut marked = empty();
+    marked.hunks.insert("h1".into(), HunkCoverage { seen: vec![], marked: true, via: Via::default() });
+    assert!(step_covered(&step("h1", 0, 3), &d, &marked, &excl(&[("h1", &[1, 2])])));
+}
+
+#[test]
+fn closing_summary_follows_the_excluded_lines() {
+    let d = diff_of(vec![source()]);
+    let mut c = empty();
+    seen(&mut c, &h1(), &[2]);
+    let ex = excl(&[("h1", &[1])]);
+    let s = closing_summary(&d, &c, &notes(0), &ex);
+    assert_eq!((s.lines_seen, s.lines_total, s.hunks_scrolled, s.hunks_pending), (1, 4, 1, 1));
+    let s = closing_summary(&d, &c, &notes(0), &Excluded::new());
+    assert_eq!((s.lines_seen, s.lines_total), (1, 5));
+}
+
+#[test]
+fn excluded_lines_finds_the_whitespace_only_lines_of_countable_files_only() {
+    let mut h = hunk("w", "-+-+ ");
+    h.lines[0].text = "a()".into();
+    h.lines[1].text = "  a()".into();
+    h.lines[2].text = "b()".into();
+    h.lines[3].text = "c()".into();
+    let lock = DiffFile { is_lock: true, ..file("Cargo.lock", vec![{
+        let mut l = hunk("lk", "-+");
+        l.lines[0].text = "x".into();
+        l.lines[1].text = " x".into();
+        l
+    }]) };
+    let blank = {
+        let mut b = hunk("bl", " +");
+        b.lines[1].text = "  ".into();
+        b
+    };
+    let d = diff_of(vec![file("a.rs", vec![h, blank]), lock]);
+    assert_eq!(excluded_lines(&d), excl(&[("w", &[0, 1]), ("bl", &[1])]));
+}
+
+#[test]
+fn file_digest_is_the_first_twelve_hex_of_sha1_over_the_ids_joined_by_newlines() {
+    let f = source();
+    let expect: String = Sha1::digest(b"h1\nh2").iter().take(6).map(|b| format!("{b:02x}")).collect();
+    assert_eq!(file_digest(&f), expect);
+    assert_eq!(file_digest(&f).len(), 12);
+    assert_eq!(file_digest(&file("x", vec![])), "da39a3ee5e6b", "sha1 of the empty string");
+    assert_eq!(file_digest(&file("x", vec![h1()])), {
+        let s: String = Sha1::digest(b"h1").iter().take(6).map(|b| format!("{b:02x}")).collect();
+        s
+    });
+    assert_ne!(file_digest(&file("x", vec![h2(), h1()])), file_digest(&f), "order matters");
+}
+
+#[test]
+fn set_file_viewed_marks_every_hunk_with_countable_lines_and_ticks_the_file() {
+    let f = file("src/a.ts", vec![h1(), hunk("ctx", "  "), hunk("e", "+-")]);
+    let ex = excl(&[("e", &[0, 1])]);
+    let mut c = empty();
+    seen(&mut c, &h1(), &[1]);
+    assert!(set_file_viewed(&mut c, &f, true, &ex));
+    assert!(c.hunks["h1"].marked);
+    assert_eq!(c.hunks["h1"].seen, vec![1], "seen is kept");
+    assert!(!c.hunks.contains_key("ctx") && !c.hunks.contains_key("e"), "hunks with nothing countable are left alone");
+    assert_eq!(c.files["src/a.ts"], view(&file_digest(&f)));
+    assert_eq!(file_tick(&f, &c, &ex), Some(Tick::Viewed));
+    assert!(!set_file_viewed(&mut c, &f, true, &ex), "already ticked: nothing changes");
+}
+
+#[test]
+fn unticking_takes_back_marks_seen_lines_and_the_entry() {
+    let f = source();
+    let mut c = empty();
+    seen(&mut c, &h1(), &[1]);
+    set_file_viewed(&mut c, &f, true, &Excluded::new());
+    assert!(set_file_viewed(&mut c, &f, false, &Excluded::new()));
+    assert_eq!(c, empty(), "marks, seen lists, via flags and the entry are all gone");
+    assert_eq!(file_tick(&f, &c, &Excluded::new()), None);
+    assert!(!set_file_viewed(&mut c, &f, false, &Excluded::new()), "nothing left to clear");
+}
+
+#[test]
+fn a_file_read_by_dwell_alone_can_be_unticked() {
+    let f = source();
+    let mut c = empty();
+    seen(&mut c, &h1(), &[1, 2]);
+    seen(&mut c, &h2(), &[0, 2, 3]);
+    assert!(sync_file(&mut c, &f, &Excluded::new()));
+    assert_eq!(file_tick(&f, &c, &Excluded::new()), Some(Tick::Viewed));
+    assert!(set_file_viewed(&mut c, &f, false, &Excluded::new()));
+    assert_eq!(file_tick(&f, &c, &Excluded::new()), None);
+    assert!(c.hunks.is_empty() && c.files.is_empty());
+}
+
+#[test]
+fn unticking_keeps_what_was_seen_on_excluded_lines_and_removes_a_stale_entry() {
+    let f = source();
+    let ex = excl(&[("h1", &[1])]);
+    let mut c = empty();
+    seen(&mut c, &h1(), &[1, 2]);
+    seen(&mut c, &h2(), &[0]);
+    c.hunks.get_mut("h2").unwrap().marked = true;
+    c.files.insert("src/app.ts".into(), view("000000000000"));
+    assert!(set_file_viewed(&mut c, &f, false, &ex));
+    assert_eq!(c.hunks.len(), 1, "h2 had nothing hidden and is dropped");
+    assert_eq!(c.hunks["h1"], HunkCoverage { seen: vec![1], marked: false, via: Via { review: true, walkthrough: false } });
+    assert!(c.files.is_empty(), "the entry goes even when its digest is not the current one");
+    assert_eq!(file_tick(&f, &c, &ex), None);
+}
+
+#[test]
+fn not_countable_files_never_tick() {
+    let lock = DiffFile { is_lock: true, ..file("Cargo.lock", vec![hunk("lock", "++")]) };
+    let mut c = empty();
+    assert!(!set_file_viewed(&mut c, &lock, true, &Excluded::new()));
+    assert!(!sync_file(&mut c, &lock, &Excluded::new()));
+    assert_eq!(c, empty());
+    assert!(!all_read(&lock, &c, &Excluded::new()));
+    let ctx_only = file("c.ts", vec![hunk("c", "  ")]);
+    assert!(!all_read(&ctx_only, &c, &Excluded::new()), "no countable lines");
+    assert_eq!(file_tick(&ctx_only, &c, &Excluded::new()), None);
+    assert_eq!(file_tick(&file("e.ts", vec![]), &c, &Excluded::new()), None);
+}
+
+#[test]
+fn sync_file_writes_the_entry_when_every_hunk_is_read_and_removes_it_when_one_is_not() {
+    let f = source();
+    let mut c = empty();
+    seen(&mut c, &h1(), &[1, 2]);
+    assert!(!sync_file(&mut c, &f, &Excluded::new()), "h2 is unread");
+    seen(&mut c, &h2(), &[0, 2, 3]);
+    assert!(sync_file(&mut c, &f, &Excluded::new()));
+    assert_eq!(c.files["src/app.ts"], view(&file_digest(&f)));
+    assert!(!sync_file(&mut c, &f, &Excluded::new()), "second call changes nothing");
+    // One hunk is unmarked (its lines forgotten): the tick is taken off.
+    c.hunks.remove("h2");
+    assert!(sync_file(&mut c, &f, &Excluded::new()));
+    assert!(c.files.is_empty());
+}
+
+#[test]
+fn sync_file_never_touches_hunks_and_all_read_respects_the_excluded_lines() {
+    let f = source();
+    let mut c = empty();
+    seen(&mut c, &h1(), &[2]);
+    seen(&mut c, &h2(), &[3]);
+    let before = c.hunks.clone();
+    let ex = excl(&[("h1", &[1]), ("h2", &[0, 2])]);
+    assert!(sync_file(&mut c, &f, &ex));
+    assert_eq!(c.hunks, before);
+    assert!(!all_read(&f, &c, &Excluded::new()), "without the exclusions lines are still unseen");
+}
+
+#[test]
+fn an_edited_file_shows_changed_and_reading_the_new_hunks_clears_it() {
+    let old = source();
+    let mut c = empty();
+    set_file_viewed(&mut c, &old, true, &Excluded::new());
+    let edited = file("src/app.ts", vec![h1(), hunk("h3", "+ ++")]);
+    seen(&mut c, &h1(), &[1, 2]);
+    assert_eq!(file_tick(&edited, &c, &Excluded::new()), Some(Tick::Changed), "the old digest is not the file's now");
+    let s = summarize(&diff_of(vec![edited.clone()]), &c, &Excluded::new());
+    assert_eq!((s.files_total, s.files_viewed, s.files_changed), (1, 0, 1));
+    assert_eq!(s.ticks["src/app.ts"], Tick::Changed);
+    // Unread new hunk: the entry stays, still Changed.
+    assert!(!sync_file(&mut c, &edited, &Excluded::new()));
+    assert_eq!(file_tick(&edited, &c, &Excluded::new()), Some(Tick::Changed));
+    // Reading the new hunk clears Changed.
+    seen(&mut c, &hunk("h3", "+ ++"), &[0, 2, 3]);
+    assert!(sync_file(&mut c, &edited, &Excluded::new()));
+    assert_eq!(c.files["src/app.ts"], view(&file_digest(&edited)));
+    assert_eq!(file_tick(&edited, &c, &Excluded::new()), Some(Tick::Viewed));
+}
+
+#[test]
+fn file_figures_count_only_files_with_countable_lines() {
+    let a = source();
+    let b = file("b.ts", vec![hunk("b1", "+")]);
+    let c_only_ws = file("w.ts", vec![hunk("w1", "-+")]);
+    let ctx = file("ctx.ts", vec![hunk("c1", "  ")]);
+    let lock = DiffFile { is_lock: true, ..file("Cargo.lock", vec![hunk("lock", "++")]) };
+    let d = diff_of(vec![a.clone(), b.clone(), c_only_ws, ctx, lock]);
+    let ex = excl(&[("w1", &[0, 1])]);
+    let mut c = empty();
+    set_file_viewed(&mut c, &a, true, &ex);
+    c.files.insert("b.ts".into(), view("000000000000"));
+    let s = summarize(&d, &c, &ex);
+    assert_eq!((s.files_total, s.files_viewed, s.files_changed), (2, 1, 1));
+    assert_eq!(s.ticks.len(), 2);
+    assert_eq!(s.ticks["src/app.ts"], Tick::Viewed);
+    assert_eq!(s.ticks["b.ts"], Tick::Changed);
+    let s = summarize(&d, &c, &Excluded::new());
+    assert_eq!(s.files_total, 3, "w.ts counts once its lines count");
+}
+
+#[test]
+fn carry_files_keeps_viewed_changed_and_drops_what_is_gone() {
+    let kept = source();
+    let edited_old = file("edit.ts", vec![hunk("e1", "+"), hunk("e2", "+")]);
+    let edited_new = file("edit.ts", vec![hunk("e1", "+"), hunk("e3", "+")]);
+    let already = file("already.ts", vec![hunk("a1", "+")]);
+    let gone = file("gone.ts", vec![hunk("g1", "+")]);
+    let unviewed = file("unviewed.ts", vec![hunk("u1", "+")]);
+    let old_index = diff_of(vec![kept.clone(), edited_old.clone(), already.clone(), gone.clone(), unviewed.clone()]);
+    let new_index = diff_of(vec![
+        kept.clone(),
+        edited_new.clone(),
+        already.clone(),
+        unviewed.clone(),
+        file("fresh.ts", vec![hunk("f1", "+")]),
+    ]);
+    let ex = Excluded::new();
+    let mut old = empty();
+    for f in [&kept, &edited_old, &gone] {
+        set_file_viewed(&mut old, f, true, &ex);
+    }
+    old.files.insert("already.ts".into(), view("deadbeef0000"));
+    let mut new = empty();
+    // The hunks of the unchanged file are carried by the app: here the whole old coverage.
+    new.hunks = old.hunks.clone();
+    assert!(carry_files(&old_index, &old, &ex, &new_index, &mut new));
+    assert_eq!(new.files["src/app.ts"], view(&file_digest(&kept)));
+    assert_eq!(file_tick(&kept, &new, &ex), Some(Tick::Viewed));
+    assert_eq!(new.files["edit.ts"], view(&file_digest(&edited_old)));
+    assert_eq!(file_tick(&edited_new, &new, &ex), Some(Tick::Changed));
+    assert_eq!(new.files["already.ts"], view("deadbeef0000"), "a Changed file stays Changed");
+    assert_eq!(file_tick(&already, &new, &ex), Some(Tick::Changed));
+    assert!(!new.files.contains_key("gone.ts"), "absent from the new range");
+    assert!(!new.files.contains_key("fresh.ts"), "new in the range: no entry");
+    assert!(!new.files.contains_key("unviewed.ts"));
+    assert_eq!(new.hunks, old.hunks, "hunks are not touched");
+    assert!(!carry_files(&old_index, &old, &ex, &new_index, &mut new), "second carry changes nothing");
+}
+
+#[test]
+fn carry_files_carries_a_file_viewed_by_dwell_alone_and_never_overwrites_an_entry() {
+    let f = source();
+    let ex = Excluded::new();
+    let mut old = empty();
+    seen(&mut old, &h1(), &[1, 2]);
+    seen(&mut old, &h2(), &[0, 2, 3]);
+    assert!(old.files.is_empty());
+    let index = diff_of(vec![f.clone()]);
+    let mut new = empty();
+    assert!(carry_files(&index, &old, &ex, &index, &mut new));
+    assert_eq!(new.files["src/app.ts"], view(&file_digest(&f)));
+    let mut existing = empty();
+    existing.files.insert("src/app.ts".into(), view("111111111111"));
+    assert!(!carry_files(&index, &old, &ex, &index, &mut existing));
+    assert_eq!(existing.files["src/app.ts"], view("111111111111"));
+    // Not countable in the new range: nothing carried.
+    let lock = DiffFile { is_lock: true, ..f.clone() };
+    let mut none = empty();
+    assert!(!carry_files(&index, &old, &ex, &diff_of(vec![lock]), &mut none));
+    assert!(none.files.is_empty());
 }

@@ -207,6 +207,8 @@ pub struct Rundr {
     pub walk_drag_from: Option<f32>,
     /// The file jump's popover: open or not, its query and the row the keys are on (the kit's `Combobox`).
     pub change_picker: rune_kit::ComboboxState,
+    /// The Change view's Diff options menu (the kit's `Menu`) is open.
+    pub change_options_open: bool,
     /// When the cursor of the Change view last moved and is not saved yet (`Tx::clock`).
     pub change_dirty: Option<f64>,
     /// What a space shows on its sidebar row of the change it has a session for, where its Change view is not open
@@ -324,6 +326,7 @@ impl Rundr {
             tree_drag_from: None,
             walk_drag_from: None,
             change_picker: Default::default(),
+            change_options_open: false,
             change_dirty: None,
             change_chips: HashMap::new(),
             change_looks: HashMap::new(),

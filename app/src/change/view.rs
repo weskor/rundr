@@ -6,18 +6,20 @@
 
 use super::layout::{self, COUNT_GAP, GAP, ICON, NUMBER_PAD, SLOT, TEXT_PAD, TRAIL};
 use super::rows::{self, Row};
+use super::splitrow;
 use super::steps::Check;
 use super::{ChangeView, Load, Mode, Open};
 use crate::state::Rundr;
 use crate::icons;
 use crate::settings::ChangeStyle;
 use crate::views;
-use rune::{Color, Cursor, Cx, El, GrowthSpec, Key, KeyEvent, ScrollSpec, Span, TextStyle, Transition, Tx, col, el, icon, rich, row, text};
-use rune_kit::diff::{EXPAND_STEP, FileDiff, FileStatus, LineKind};
+use rune::{Anim, Color, Cursor, Cx, El, GrowthSpec, Key, KeyEvent, ScrollSpec, Span, TextStyle, Transition, Tx, col, el, icon, rich, row, text};
+use rune_kit::diff::{EXPAND_STEP, FileDiff, FileStatus, LineKind, Side};
 use rune_kit::syntax::SyntaxTheme;
 use rune_kit::shell::SidebarSection;
-use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Kit, SegmentedControl, Spinner, TextInput};
-use rundr_explain::coverage::Tally;
+use rune_kit::{Button, ButtonVariant, Checkbox, ControlSize, IconButton, IconButtonVariant, Kit, SegmentedControl, Spinner, TextInput};
+use rundr_explain::coverage::{Tally, Tick};
+use rundr_explain::whitespace::Ws;
 use rune_theme_opencode::file_icons;
 use rune_theme_opencode::icons as ic;
 use serde_json::json;
@@ -26,8 +28,11 @@ use std::ops::Range;
 
 pub(super) const LINE_H: f32 = 20.0;
 pub(super) const FILE_H: f32 = 40.0;
-const BAR_H: f32 = 28.0;
-const NOTE_H: f32 = 32.0;
+pub(super) const BAR_H: f32 = 28.0;
+/// The code's font size, and the width of one character of it (the font is monospaced): what columns are counted in.
+const CODE_SIZE: f32 = 13.0;
+pub(super) const ADV: f32 = 0.6 * CODE_SIZE;
+pub(super) const NOTE_H: f32 = 32.0;
 /// The steps rail, and the figures' bar of a file.
 pub(super) const RAIL_W: f32 = 280.0;
 const COVERAGE_W: f32 = 48.0;
@@ -45,6 +50,7 @@ pub fn row_key(row: Row) -> String {
         Row::Bar { f, gap } => format!("f{f}.g{gap}"),
         Row::Ctx { f, old, .. } => format!("f{f}.c{old}"),
         Row::Hunk { f, h } => format!("f{f}.h{h}"),
+        Row::Ws { f, h } => format!("f{f}.h{h}.ws"),
         Row::Line { f, h, i } => format!("f{f}.h{h}.l{i}"),
         Row::Saved { f, h, n } => format!("f{f}.h{h}.n{n}"),
         Row::Compose { f, h } => format!("f{f}.h{h}.compose"),
@@ -97,6 +103,15 @@ pub(super) struct Look {
     /// How added and removed lines are marked (`settings.json`'s `change_style`) and the width of the first column it gives the grid.
     pub(super) style: ChangeStyle,
     pub(super) bar: f32,
+    /// Long lines wrap inside the text column (the Diff options' "Wrap lines"): the rows are as tall as their text, and nothing scrolls sideways.
+    pub(super) wrap: bool,
+    /// How far a split row's text is shifted sideways (`z l`, `z h`), in points: the same for both halves of every row.
+    pub(super) xscroll: f32,
+    /// The width of the old half's text cell of a split row, with its padding, in whole points; 0 until the first layout, when both halves share
+    /// what the row has.
+    pub(super) half: f32,
+    /// The rows of the diff are in the split layout: column B holds one line-number cell (the old side's) and a line of code is two halves.
+    pub(super) split: bool,
     /// The hue of the selection and of a line's note mark; the selection washes a line and its gutter by the two shares.
     pub(super) accent: Color,
     pub(super) select: (f32, f32),
@@ -104,6 +119,10 @@ pub(super) struct Look {
     pub(super) card: Color,
     /// The colours of a file's status letter in the file tree besides added and deleted's: modified and renamed.
     pub(super) warn: Color,
+    /// The kit's warning fill and outline, and the face of its `Badge`: what the "Changed" badge is drawn with.
+    pub(super) warn_fill: Color,
+    pub(super) warn_border: Color,
+    pub(super) badge: TextStyle,
     pub(super) info: Color,
     /// The kit's radii, for the rows (a `Look` is built from the kit and has no other way to its tokens).
     pub(super) radius: rune_kit::Radius,
@@ -132,13 +151,13 @@ impl Look {
             bar: hue,
             count: fg,
         };
-        let font = TextStyle { size: 13.0, line_height: LINE_H, ..k.ty.mono };
+        let font = TextStyle { size: CODE_SIZE, line_height: LINE_H, ..k.ty.mono };
         Look {
             font,
             label: TextStyle { size: 13.0, line_height: 20.0, ..k.ty.ui_medium },
             dir: TextStyle { size: 13.0, line_height: 20.0, ..k.ty.ui },
             small: TextStyle { size: 12.0, line_height: 16.0, ..k.ty.mono },
-            adv: 0.6 * font.size,
+            adv: ADV,
             bg,
             text: c.text_base,
             muted: c.text_muted,
@@ -162,13 +181,25 @@ impl Look {
             syntax: SyntaxTheme::from_kit(k),
             style,
             bar: layout::bar_w(style),
+            wrap: false,
+            xscroll: 0.0,
+            half: 0.0,
+            split: false,
             accent: c.icon_accent,
             select: if dark { (0.24, 0.38) } else { (0.2, 0.32) },
             card: c.layer_01,
             warn: c.warning.fg,
+            warn_fill: c.warning.bg,
+            warn_border: c.warning.border,
+            badge: TextStyle { line_height: 11.0, ..k.ty.small_medium },
             info: c.info.fg,
             radius: k.radius,
         }
+    }
+
+    /// How many line-number cells column B holds on the rows that span both sides, and so where column C starts.
+    pub(super) fn cells(&self) -> u32 {
+        if self.split { layout::CELLS_SPLIT } else { layout::CELLS_UNIFIED }
     }
 
     pub(super) fn tints(&self, kind: LineKind) -> Option<&Tints> {
@@ -292,14 +323,28 @@ fn header(s: &Rundr, v: Option<&ChangeView>, k: &Kit, layer: &mut Vec<El>) -> El
     name = name.child(text(title).font(k.ty.ui_medium).color(c.text_base).truncate().key("change-title").min_w(0.0).grow(1.0));
     bar = bar.child(name);
     if let Some(ch) = change {
-        bar = bar.child(text(commits_text(ch.commits.len(), ch.against.as_deref())).font(k.ty.text_xsmall).color(c.text_muted).single_line().key("change-commits"));
+        bar = bar.child(text(commits_text(ch.commits.len(), ch.against.as_deref())).font(k.ty.text_xsmall).color(c.text_muted).truncate().shrink().min_w(0.0).key("change-commits"));
     }
     // What has been read, of the lines that count and the hunks. A change with none has no figure.
     if let Some(v) = v.filter(|v| v.index.is_some()) {
         let t = v.total();
+        let sum = v.cover.summary();
         if t.lines_total > 0 {
-            let figure = format!("{} of {} lines seen \u{b7} {} of {} hunks", t.lines_seen, t.lines_total, t.hunks_read, t.hunks_total);
+            let mut figure = format!("{} of {} lines seen \u{b7} {} of {} hunks", t.lines_seen, t.lines_total, t.hunks_read, t.hunks_total);
+            // Changes that are only whitespace are in no total while they are hidden: said, so the figure is not read as the whole change.
+            if v.hide_ws && sum.excluded > 0 {
+                figure.push_str(&format!(" \u{b7} {} whitespace-only not counted", sum.excluded));
+            }
+            // The name and the commits' words give way first when the header is full; the figures are not cut while there is anything else to give.
             bar = bar.child(text(figure).font(k.ty.text_xsmall).color(c.text_muted).single_line().key("change-coverage"));
+        }
+        // The files ticked, of the files that count, and the ones pushed to since they were.
+        if sum.files_total > 0 {
+            let mut files = format!("{} of {} files viewed", sum.files_viewed, sum.files_total);
+            if sum.files_changed > 0 {
+                files.push_str(&format!(" \u{b7} {} changed", sum.files_changed));
+            }
+            bar = bar.child(text(files).font(k.ty.text_xsmall).color(c.text_muted).single_line().key("change-files-viewed"));
         }
     }
     let reading = v.filter(|v| v.ready_to_read() && v.mode == Mode::Review);
@@ -308,6 +353,7 @@ fn header(s: &Rundr, v: Option<&ChangeView>, k: &Kit, layer: &mut Vec<El>) -> El
     }
     if let Some(v) = reading {
         bar = bar.child(tree_button(s, v, k));
+        bar = bar.child(super::options::menu(s, Some(v), k, layer));
     }
     // Making a walkthrough: the icon button for a change that has one (a run going on shows in a strip, or in the card of the empty states).
     if v.is_some_and(|v| v.ready_to_read() && !v.generation.running() && v.has_walkthrough()) {
@@ -390,10 +436,20 @@ fn search_bar(s: &Rundr, v: &ChangeView, k: &Kit) -> El {
 // ---- the diff ---------------------------------------------------------------------------------
 
 fn review(s: &Rundr, v: &ChangeView, k: &Kit, space: &str) -> El {
-    let look = Look::new(k, s.settings.change_style);
-    let count = v.rows.len();
-    let content_w = layout::text_x(look.adv, v.gutter_digits(), look.bar) + v.content_columns() as f32 * look.adv + TRAIL;
+    let mut look = Look::new(k, s.settings.change_style);
+    look.wrap = v.wrap;
+    look.split = v.drawn_split();
+    look.xscroll = v.xscroll;
+    // The old half's text cell, in whole points (the new half takes what is left), so the divider and everything after it is on whole pixels.
     let view_w = rune::memo::layout("chg-diff/scroll").map_or(0.0, |r| r[2]);
+    let grids = layout::grid_w(look.adv, v.gutter_digits(), look.bar, layout::CELLS_SPLIT) + layout::DIVIDER + layout::new_gutter_w(look.adv, v.gutter_digits(), look.bar);
+    look.half = if look.split && view_w > grids { ((view_w - grids) / 2.0).floor() } else { 0.0 };
+    let count = v.rows.len();
+    let content_w = layout::text_x(look.adv, v.gutter_digits(), look.bar, layout::CELLS_UNIFIED) + v.content_columns() as f32 * look.adv + TRAIL;
+    let scroll_box = rune::memo::layout("chg-diff/scroll");
+    let view_w = scroll_box.map_or(0.0, |r| r[2]);
+    // Where the scroll margin is measured (see `ChangeView::show`).
+    v.scroll_box.set(scroll_box.map_or([0.0; 2], |r| [r[2], r[3]]));
     let (key_space, build_space, visible_space) = (space.to_owned(), space.to_owned(), space.to_owned());
     let kit = k.clone();
     let list = col()
@@ -402,7 +458,7 @@ fn review(s: &Rundr, v: &ChangeView, k: &Kit, space: &str) -> El {
         .growth(GrowthSpec::default())
         .role("list")
         .label("Change")
-        .min_w(content_w.max(view_w))
+        .min_w(if look.wrap || look.split { 0.0 } else { content_w.max(view_w) })
         .virtual_rows(
             count,
             LINE_H,
@@ -414,13 +470,16 @@ fn review(s: &Rundr, v: &ChangeView, k: &Kit, space: &str) -> El {
         )
         .virtual_rows_version(v.rows_rev)
         .on_visible_rows(move |s: &mut Rundr, rows: Range<usize>| s.change_visible(&visible_space, rows));
-    let scroll = col().key("scroll").w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).scroll_xy().child(list);
+    // Wrapped, or split, the rows are as wide as the view and scroll up and down only (the viewport holds the width the text wraps to, or a split
+    // half's clip shows; see `layout`); in the unified layout not wrapped, the code is as wide as its longest line and scrolls sideways too.
+    let scroll = col().key("scroll").w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec { stick_bottom: false });
+    let scroll = if look.wrap || look.split { scroll } else { scroll.scroll_xy() }.child(list);
     let mut diff = col().key("chg-diff").w_full().grow(1.0).min_h(0.0).fill(look.bg);
     if let Some(head) = super::panels::buffer_head(v, &look) {
         diff = diff.child(head);
     }
     diff = diff.child(scroll);
-    if let Some(sticky) = sticky_file(v, &look) {
+    if let Some(sticky) = sticky_file(v, &look, k) {
         diff = diff.child(sticky);
     }
     let tree = s.change_tree_width(v, space).map(|w| super::treeview::panel(s, v, k, &look, w));
@@ -444,14 +503,14 @@ fn review(s: &Rundr, v: &ChangeView, k: &Kit, space: &str) -> El {
 /// row in view, unless that row is the file's own header. It sits on an element of the view's own background, so the
 /// translucent fill of a header (the kit's `layer_01`) is laid over something opaque, and what scrolls under it does not
 /// show through; the wrapper clips the row to its box.
-fn sticky_file(v: &ChangeView, l: &Look) -> Option<El> {
+fn sticky_file(v: &ChangeView, l: &Look, k: &Kit) -> Option<El> {
     let first = v.rows.get(v.visible.start)?;
     if matches!(first, Row::File(_) | Row::Code { .. }) {
         return None;
     }
     let f = first.file();
     let at = rows::file_row(&v.rows, f)?;
-    let head = file_row(v, l, f, false, 0.0).transition(Transition::none());
+    let head = file_row(v, l, k, f, false, 0.0).transition(Transition::none());
     Some(el().key("sticky-file").absolute(0.0, 0.0).w_full().h(FILE_H).fill(l.bg).clip_rounded(0.0).transition(Transition::none()).instant_changes().a11y_hidden().child(head).on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.change_press(at, tx)))
 }
 
@@ -584,11 +643,14 @@ pub(super) fn pinned(e: El, view_w: f32) -> El {
 fn row_el(s: &Rundr, v: &ChangeView, l: &Look, k: &Kit, i: usize, r: Row, view_w: f32) -> El {
     let here = i == v.cursor;
     let body = match r {
-        Row::File(f) => file_row(v, l, f as usize, here, view_w),
+        Row::File(f) => file_row(v, l, k, f as usize, here, view_w),
         Row::Note(f) => note_row(v, l, f as usize, view_w),
         Row::Bar { f, gap } => bar_row(v, l, f as usize, gap as usize, here, view_w),
         Row::Hunk { f, h } => hunk_row(v, l, f as usize, h as usize, here, view_w),
+        Row::Ws { f, h } => ws_row(v, l, f as usize, h as usize, here, view_w),
+        Row::Ctx { f, old, new, .. } if l.split && v.split_file(f as usize) => splitrow::ctx_row(v, l, i, f as usize, old, new, here),
         Row::Ctx { f, old, new, .. } => ctx_row(v, l, i, f as usize, old, new, here),
+        Row::Line { f, h, i: line } if l.split && v.split_file(f as usize) => splitrow::line_row(v, l, i, f as usize, h as usize, line as usize, here),
         Row::Line { f, h, i: line } => line_row(v, l, i, f as usize, h as usize, line as usize, here),
         Row::Saved { n, .. } => super::panels::saved_row(v, l, n as usize, here, view_w),
         // The composer's own presses are its field's and buttons'.
@@ -603,9 +665,10 @@ pub(super) fn cursor_mark(l: &Look) -> El {
     el().key("cursor").absolute(0.0, 0.0).w(2.0).h_full().fill(l.cursor_bar).a11y_hidden()
 }
 
-fn file_row(v: &ChangeView, l: &Look, f: usize, here: bool, view_w: f32) -> El {
+fn file_row(v: &ChangeView, l: &Look, k: &Kit, f: usize, here: bool, view_w: f32) -> El {
     let file = &v.diff.files()[f];
     let collapsed = v.diff.collapsed(f);
+    let tick = v.tick(f);
     let toggle = row()
         .key("toggle")
         .size(SLOT, SLOT)
@@ -620,10 +683,14 @@ fn file_row(v: &ChangeView, l: &Look, f: usize, here: bool, view_w: f32) -> El {
         .child(leading_icon(l, if collapsed { &icons::CHEVRON_RIGHT } else { &icons::CHEVRON_DOWN }))
         .on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.change_fold(f, tx));
     let kind = icon(file_icons::file(file.path()), ICON).key("file-icon").a11y_hidden();
-    // The path, then for a rename an arrow back to the old one: the new path is what starts column C.
+    // The path, then for a rename an arrow back to the old one: the new path is what starts column C. A file that is ticked and folded is
+    // out of the way: its words are dimmed, its box is not.
     let mut path = row().key("path").items_center().gap(GAP).min_w(0.0).shrink().child(path_el(l, file.path()));
     if let (FileStatus::Renamed | FileStatus::Copied, Some(old)) = (file.status, file.old_path.as_deref()) {
         path = path.child(text("\u{2190}").font(l.dir).color(l.faint).key("arrow")).child(text(old.to_owned()).font(l.dir).color(l.muted).truncate_head().min_w(0.0).shrink().key("old"));
+    }
+    if collapsed && tick == Some(Tick::Viewed) {
+        path = path.opacity(DIMMED);
     }
     let status = match file.status {
         FileStatus::Added => Some(("Added", l.add.count)),
@@ -639,6 +706,10 @@ fn file_row(v: &ChangeView, l: &Look, f: usize, here: bool, view_w: f32) -> El {
     if collapsed && !file.hunks.is_empty() {
         cell = cell.child(text("folded").font(l.small).color(l.faint).key("folded"));
     }
+    // Pushed to since the person viewed it: the badge is how a file that unfolded itself is told from the rest.
+    if tick == Some(Tick::Changed) {
+        cell = cell.child(changed_badge(l));
+    }
     cell = cell.child(row().key("space").grow(1.0).a11y_hidden());
     let notes = v.notes_in_file(f);
     if notes > 0 {
@@ -647,12 +718,31 @@ fn file_row(v: &ChangeView, l: &Look, f: usize, here: bool, view_w: f32) -> El {
     }
     cell = match v.file_figures(f) {
         Some(t) => cell.child(coverage_bar(l, t)),
+        None if v.file_quiet(f) => cell.child(text("whitespace only").font(l.small).color(l.faint).key("not-counted")),
         None => cell.child(text("not counted").font(l.small).color(l.faint).key("not-counted")),
     };
-    let (adds, dels) = (file.additions(), file.deletions());
-    if let Some(d) = delta(l, adds, dels) {
-        cell = cell.child(d);
+    // The box: only for a file that counts. Ticking marks every hunk of it and folds it; unticking takes that back and unfolds it.
+    if v.file_figures(f).is_some() {
+        let viewed = tick == Some(Tick::Viewed);
+        let said = if viewed { "Viewed. Press to read it again" } else { "Mark file as viewed" };
+        let mut tick_box = Checkbox::new(viewed).label(said).hide_label().on_toggle_tx(move |s: &mut Rundr, tx: &mut Tx| s.change_tick(f, tx)).build(k).key("tick").w(TICK_W).help(said).help_keys(["shift", "m"]).cursor(Cursor::Pointer);
+        if !viewed {
+            // The kit's empty box is outlined in `border_weak`, which is all but gone on a header's `layer_01` in the dark theme: the outline is
+            // drawn once more over it in `border_base`, on the same 16 points, so a file that is not ticked has a box to find.
+            tick_box = tick_box.child(el().key("tick-edge").absolute(0.0, 0.0).size(TICK_W, TICK_W).radius(k.radius.sm).border(1.0, k.c.border_base).a11y_hidden());
+        }
+        cell = cell.child(tick_box);
     }
+    // `+N −M` in a block as wide as the widest of the change's files has, so the boxes of the files stand in one column whatever their figures are
+    // (the figures' right edge is column D's, as on every row).
+    let (adds, dels) = (file.additions(), file.deletions());
+    let mut counts = row().key("counts").w(v.delta_chars as f32 * 0.6 * l.small.size + COUNT_GAP).items_center().justify_end();
+    if let Some(d) = delta(l, adds, dels) {
+        // The figures are the change as git has it: whitespace-only lines are in them even while those are hidden, and the tooltip says so.
+        let d = if v.hide_ws { d.help(format!("{adds} added, {dels} removed (whitespace hidden)")) } else { d };
+        counts = counts.child(d);
+    }
+    cell = cell.child(counts);
     let inner = row().key("inner").w_full().items_center().child(lead(l, v.digits, FILE_H - 2.0, toggle, Some(kind))).child(cell);
     let mut label = file.path().to_owned();
     label.push_str(&format!(", {adds} added, {dels} removed"));
@@ -664,6 +754,29 @@ fn file_row(v: &ChangeView, l: &Look, f: usize, here: bool, view_w: f32) -> El {
     let head = col().w_full().h(FILE_H).fill(if here { l.cursor } else { l.header_bg }).role("heading").label(label).child(edge("top", f > 0));
     let head = head.child(pinned(row().key("pin").w_full().grow(1.0).items_center().child(inner), view_w)).child(edge("bottom", true));
     if here { head.child(cursor_mark(l)) } else { head }
+}
+
+/// How much of a ticked, folded file's path shows.
+const DIMMED: f32 = 0.55;
+
+/// The box of a file's header: the kit's checkbox control, 16 points, without the room for a label it keeps beside it.
+const TICK_W: f32 = 16.0;
+
+/// "Changed": the badge a file that was viewed carries after the range moved under it and its hunks are not the ones that were viewed. The
+/// kit's `Badge` (16 pt high, 4 pt padding, radius 2, `small_medium`) in the kit's warning tokens, which its variants do not have.
+fn changed_badge(l: &Look) -> El {
+    row()
+        .key("changed")
+        .role("status")
+        .label("Changed")
+        .help("Pushed to since you viewed it")
+        .h(16.0)
+        .px(4.0)
+        .center()
+        .radius(2.0)
+        .fill(l.warn_fill)
+        .border(0.5, l.warn_border)
+        .child(text("Changed").font(l.badge).color(l.warn).a11y_hidden())
 }
 
 /// A file's figure: a thin bar filled by the share of its changed lines that have been seen.
@@ -696,6 +809,16 @@ fn tree_button(s: &Rundr, v: &ChangeView, k: &Kit) -> El {
     views::tip(button, "File tree").help_keys(["space", "t"])
 }
 
+/// A button that opens something floating over the view (the file jump, the Diff options menu, the replace-walkthrough dialog) or that the
+/// view has a key for (the player's transport, its Recentre, "Generate walkthrough", "Try again", "Choose model…"): a press does not take the
+/// keyboard, as a press on the rail does not. The kit hands focus back to a popover's trigger as it closes, and a focused button takes `Space`
+/// (the start of every `space …` sequence, the player's play and pause) and `Enter` before the window's keys, which are the view's; so the
+/// button stays out of focus, a press leaves focus where it was, and closing leaves the keys with the view. Every action has its key or a
+/// palette command, and the element keeps its role, label and press action for assistive technology (only the Tab stop and the focus action go).
+pub(super) fn leaves_keys(button: El) -> El {
+    button.focusable(false).preserve_focus_on_press(true)
+}
+
 fn note_row(v: &ChangeView, l: &Look, f: usize, view_w: f32) -> El {
     let file = &v.diff.files()[f];
     let msg = if file.binary {
@@ -707,14 +830,14 @@ fn note_row(v: &ChangeView, l: &Look, f: usize, view_w: f32) -> El {
     } else {
         "No changes"
     };
-    let inner = row().key("inner").h(NOTE_H).items_center().pl(layout::text_x(l.adv, v.digits, l.bar)).child(text(msg).font(l.small).color(l.muted).key("note"));
+    let inner = row().key("inner").h(NOTE_H).items_center().pl(layout::text_x(l.adv, v.digits, l.bar, l.cells())).child(text(msg).font(l.small).color(l.muted).key("note"));
     row().w_full().h(NOTE_H).fill(l.bg).role("note").label(msg).child(pinned(inner, view_w))
 }
 
 /// Columns bar, A and B of a row that is not a line of code, `h` high: the bar's room, `a` (the leading icon's slot, see
 /// [`slot`]) and, in B, `kind` (a file's type icon, at the right edge of the new line numbers' column) or nothing.
 pub(super) fn lead(l: &Look, digits: u32, h: f32, a: El, kind: Option<El>) -> El {
-    let b = row().key("kind").size(layout::gutter_w(l.adv, digits), h).items_center().justify_end().pr(NUMBER_PAD).a11y_hidden();
+    let b = row().key("kind").size(layout::gutter_w(l.adv, digits, l.cells()), h).items_center().justify_end().pr(NUMBER_PAD).a11y_hidden();
     let b = match kind {
         Some(k) => b.child(k),
         None => b,
@@ -828,15 +951,28 @@ fn hunk_row(v: &ChangeView, l: &Look, f: usize, h: usize, here: bool, view_w: f3
     if here { r.child(cursor_mark(l)) } else { r }
 }
 
+/// The bar a hunk of whitespace-only changes is folded to while those are hidden: "whitespace only · N lines", opening like the bar of
+/// unmodified lines (column A's button, a press on the row, `Enter`, `z o`) to the hunk as it is.
+fn ws_row(v: &ChangeView, l: &Look, f: usize, h: usize, here: bool, view_w: f32) -> El {
+    let words = v.ws_text(f, h);
+    let n = v.quiet_count(f, h) as u32;
+    let all = slot_button(l, "slot", "lead-icon", &icons::EXPAND, format!("Show {}", lines(n)), move |s: &mut Rundr, tx: &mut Tx| s.change_open_ws(f, h, tx));
+    let lead = lead(l, v.digits, BAR_H, all, None);
+    let cell = row().key("cell").h(BAR_H).items_center().gap(GAP).pl(TEXT_PAD).child(text(words.clone()).font(l.small).color(l.text).single_line().key("bar-text"));
+    let inner = row().key("inner").h(BAR_H).items_center().child(lead).child(cell);
+    let r = row().w_full().h(BAR_H).items_center().fill(if here { l.cursor } else { l.gap_bg }).hover(l.hover).cursor(Cursor::Pointer).role("button").label(words).child(pinned(inner, view_w));
+    if here { r.child(cursor_mark(l)) } else { r }
+}
+
 /// One cell of the gutter: a line number right-aligned in its column (an empty cell where the line has none on that side). When
-/// `select` is the row it is in, a press on either cell selects the line (Shift extends the selection).
-fn number(l: &Look, n: Option<u32>, digits: u32, color: Color, select: Option<usize>) -> El {
+/// `select` is the row it is in and the half the number belongs to, a press on the cell selects the line (Shift extends the selection).
+pub(super) fn number(l: &Look, n: Option<u32>, digits: u32, color: Color, select: Option<(usize, Side)>) -> El {
     let mut c = row().w(layout::number_w(l.adv, digits)).min_h(LINE_H).self_stretch().px(NUMBER_PAD).justify_end().items_start().a11y_hidden();
     if let Some(n) = n {
         c = c.child(text(n.to_string()).font(l.font).color(color));
     }
     match select {
-        Some(at) => c.cursor(Cursor::Pointer).on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.change_select_press(at, tx)),
+        Some((at, side)) => c.cursor(Cursor::Pointer).on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.change_select_press(at, side, tx)),
         None => c,
     }
 }
@@ -844,28 +980,38 @@ fn number(l: &Look, n: Option<u32>, digits: u32, color: Color, select: Option<us
 fn ctx_row(v: &ChangeView, l: &Look, i: usize, f: usize, old: u32, new: u32, here: bool) -> El {
     let text = v.ctx_text(f, new);
     let colours = v.ctx_colours(f, new);
-    let line = CodeLine { kind: LineKind::Context, old: Some(old), new: Some(new), code: text, colours: &colours, words: &[], no_newline: false, seen: false, note: false, selected: false, emphasised: false, selectable: false, buffer: false };
+    let line = CodeLine { kind: LineKind::Context, old: Some(old), new: Some(new), code: text, colours: &colours, words: &[], no_newline: false, seen: false, note: false, selected: false, emphasised: false, selectable: false, buffer: false, quiet: false };
     code_row(v, l, i, &line, here)
 }
 
 fn line_row(v: &ChangeView, l: &Look, i: usize, f: usize, h: usize, line: usize, here: bool) -> El {
     let file: &FileDiff = &v.diff.files()[f];
-    let ln = &file.hunks[h].lines[line];
+    let lines = &file.hunks[h].lines;
+    let ln = &lines[line];
     let colours = v.line_colours(f, h, line);
+    // A change that is only whitespace, while those are hidden, is drawn as an unchanged line: no tint, no bar, no marked words, the new
+    // text; a pair of lines is this one row, with the old number of the removed line it was paired with next to the new one.
+    let class = v.quiet_class(f, h, line);
+    let (kind, old, words): (LineKind, Option<u32>, &[Range<usize>]) = match class {
+        Ws::No => (ln.kind, ln.old, &ln.changes),
+        Ws::Pair(p) => (LineKind::Context, lines.get(p as usize).and_then(|partner| partner.old).or(ln.old), &[]),
+        Ws::Blank => (LineKind::Context, ln.old, &[]),
+    };
     let spec = CodeLine {
-        kind: ln.kind,
-        old: ln.old,
+        kind,
+        old,
         new: ln.new,
         code: &ln.text,
         colours: &colours,
-        words: &ln.changes,
+        words,
         no_newline: ln.no_newline,
         seen: v.line_seen(f, h, line),
         note: v.has_note(f, h, line as u32),
         selected: v.selected(f as u32, h as u32, line as u32),
-        emphasised: v.emphasised(f as u32, h as u32, line as u32),
+        emphasised: v.emphasised_row(f as u32, h as u32, line as u32),
         selectable: true,
         buffer: false,
+        quiet: class != Ws::No,
     };
     code_row(v, l, i, &spec, here)
 }
@@ -874,7 +1020,7 @@ fn line_row(v: &ChangeView, l: &Look, i: usize, f: usize, h: usize, line: usize,
 fn buffer_row(v: &ChangeView, l: &Look, i: usize, no: u32, here: bool) -> El {
     let colours = v.buffer_colours(no);
     let kind = if v.buffer_changed(no) { LineKind::Added } else { LineKind::Context };
-    let line = CodeLine { kind, old: None, new: Some(no), code: v.buffer_text(no), colours: &colours, words: &[], no_newline: false, seen: false, note: false, selected: false, emphasised: false, selectable: false, buffer: true };
+    let line = CodeLine { kind, old: None, new: Some(no), code: v.buffer_text(no), colours: &colours, words: &[], no_newline: false, seen: false, note: false, selected: false, emphasised: false, selectable: false, buffer: true, quiet: false };
     code_row(v, l, i, &line, here)
 }
 
@@ -898,18 +1044,19 @@ pub(super) struct CodeLine<'a> {
     pub(super) selectable: bool,
     /// A line of the file buffer: never a wash across the row, and its gutter marks an added line.
     pub(super) buffer: bool,
+    /// A change of whitespace only, hidden while the option says so: drawn as an unchanged line, with a faint mark in column A.
+    pub(super) quiet: bool,
 }
 
-/// A line of code on the grid: the first column (a bar, or the sign in `classic`), A (a seen line's mark, or the note's), the two
-/// numbers, and the text. What is washed in colour is the change style's; the cursor and the selection tint over it.
-pub(super) fn code_row(v: &ChangeView, l: &Look, i: usize, line: &CodeLine, here: bool) -> El {
+/// How a line of code is washed, as (the text's fill, the gutter's): the change style's tint of its kind, a selection's hue over the plain
+/// background (so the whole range reads as one thing whichever lines it holds; the cursor on one of them is a shade stronger), a step's
+/// excerpt just opened from the player, or the cursor's own colour.
+pub(super) fn wash(l: &Look, line: &CodeLine, here: bool) -> (Color, Color) {
     let tints = l.tints(line.kind);
     let fill_style = l.style == ChangeStyle::Fill;
     let base_fill = if fill_style && !line.buffer { tints.map_or(l.bg, |t| t.line) } else { l.bg };
     let base_gutter = if fill_style { tints.map_or(l.bg, |t| t.gutter) } else { l.bg };
-    // A selected line is washed in the selection's hue over the plain background, so the whole range reads as one thing whichever lines
-    // it holds; the cursor on one of them is a shade stronger, and its bar is the cursor's.
-    let (fill, gutter_fill) = if line.selected {
+    if line.selected {
         let more = if here { 0.08 } else { 0.0 };
         (tint(l.bg, l.accent, l.select.0 + more), tint(l.bg, l.accent, l.select.1 + more))
     } else if line.emphasised {
@@ -919,38 +1066,78 @@ pub(super) fn code_row(v: &ChangeView, l: &Look, i: usize, line: &CodeLine, here
         (l.cursor, l.cursor_gutter)
     } else {
         (base_fill, base_gutter)
-    };
-    // The number carries the colour in `fill` and `bars`; in `classic` the sign does.
-    let number_color = match (tints, l.style) {
-        (Some(t), ChangeStyle::Fill | ChangeStyle::Bars) => t.number,
-        _ => l.faint,
-    };
-    let first = match (tints, l.style) {
-        (Some(t), ChangeStyle::Classic) => row().key("bar").w(l.bar).self_stretch().justify_center().items_start().a11y_hidden().child(text(if line.kind == LineKind::Added { "+" } else { "-" }).font(l.font).color(t.count).key("sign")),
+    }
+}
+
+/// The first column of a line of code: a thin bar in the colour of its kind, the `+` or `-` of the classic style, or a spacer.
+pub(super) fn first_col(l: &Look, kind: LineKind) -> El {
+    match (l.tints(kind), l.style) {
+        (Some(t), ChangeStyle::Classic) => row().key("bar").w(l.bar).self_stretch().justify_center().items_start().a11y_hidden().child(text(if kind == LineKind::Added { "+" } else { "-" }).font(l.font).color(t.count).key("sign")),
         (Some(t), _) => col().key("bar").w(l.bar).self_stretch().fill(t.bar).a11y_hidden(),
         (None, _) => col().key("bar").w(l.bar).self_stretch().a11y_hidden(),
-    };
-    let select = line.selectable.then_some(i);
-    let gutter = row()
-        .key("gutter")
-        .self_stretch()
-        .items_stretch()
-        .fill(gutter_fill)
-        .child(first)
-        .child(mark_slot(l, line.seen, line.note))
-        .child(number(l, line.old, v.gutter_digits(), number_color, select).key("no"))
-        .child(number(l, line.new, v.gutter_digits(), number_color, select).key("nn"))
-        .sticky_left(0.0);
-    let (hits, here_col) = v.hits(i);
-    let hit_marks: Vec<(Range<usize>, Color)> = hits.iter().map(|h| (h.col..h.col + h.len, if here_col == Some(h.col) { l.hit_here } else { l.hit })).collect();
-    let spans = line_spans(l, line, hit_marks);
+    }
+}
+
+/// The colour of a line number: the kind's in `fill` and `bars` (in `classic` the sign carries it).
+pub(super) fn number_color(l: &Look, kind: LineKind) -> Color {
+    match (l.tints(kind), l.style) {
+        (Some(t), ChangeStyle::Fill | ChangeStyle::Bars) => t.number,
+        _ => l.faint,
+    }
+}
+
+/// The text of a line of code in a cell of column C: wrapped, it takes the column's width and as many lines as it needs, breaking inside a word
+/// only where the word alone is longer than a line; not wrapped, it is one line as wide as itself, and in the unified layout the list scrolls
+/// sideways to it. In the split layout not wrapped, the text is clipped to its half and shifted by the view's sideways offset (`xscroll`),
+/// the same in every row, so both halves move together. `hits` are the search hits to tint (byte ranges of the line, and the colour of each).
+/// `width` is the cell's own width (the old half of a split row, whole points so the divider is on a pixel); without it the cell takes what
+/// the row has left.
+pub(super) fn text_cell(l: &Look, line: &CodeLine, hits: Vec<(Range<usize>, Color)>, text_key: &'static str, width: Option<f32>) -> El {
+    let spans = line_spans(l, line, hits);
     let (shown, spans) = tabbed(line.code, spans);
-    let t = rich(shown, spans).font(l.font).color(l.text).key("text").single_line();
-    let mut cell = col().grow(1.0).min_w(0.0).pl(TEXT_PAD).pr(TRAIL).child(t);
+    // A text takes the width it is given and wraps there (`rich` wraps), so one that is not to wrap, in a half that clips it, is given its own width
+    // (the font is monospaced): a character to spare, and room for a tab, whose own advance the layout does not tell.
+    let own = (shown.chars().count() as f32 + 1.0 + 8.0 * shown.matches('\t').count() as f32) * l.adv;
+    let t = rich(shown, spans).font(l.font).color(l.text).key(text_key);
+    let t = if l.wrap { t.wrap_anywhere() } else { t.single_line() };
+    let body = if l.split && !l.wrap { col().key("clip").w_full().min_w(0.0).clip_rounded(0.0).child(t.w(own).offset(-l.xscroll, 0.0).offset_motion(Anim::INSTANT)) } else { t };
+    let mut cell = match width {
+        Some(w) => col().w(w).min_w(0.0).pl(TEXT_PAD).pr(TRAIL),
+        None => col().grow(1.0).min_w(0.0).pl(TEXT_PAD).pr(TRAIL),
+    }
+    .child(body);
+    if l.wrap {
+        cell = cell.shrink();
+    }
     if line.no_newline {
         cell = cell.child(text("No newline at end of file").font(l.small).color(l.muted).opacity(0.6).key("eof").pb(2.0));
     }
-    let (kind, no) = (kind_word(line.kind), line.new.or(line.old).unwrap_or(0));
+    cell
+}
+
+/// A line of code on the grid: the first column (a bar, or the sign in `classic`), A (a seen line's mark, or the note's), the two
+/// numbers, and the text. What is washed in colour is the change style's; the cursor and the selection tint over it.
+pub(super) fn code_row(v: &ChangeView, l: &Look, i: usize, line: &CodeLine, here: bool) -> El {
+    let (fill, gutter_fill) = wash(l, line, here);
+    let color = number_color(l, line.kind);
+    let select = line.selectable.then_some(i);
+    // In the split layout a file with one side only is drawn in one column across the whole width: one number cell (the side it has), so its
+    // text starts where every other row's does.
+    let numbers = |gutter: El| {
+        if l.split {
+            let (no, side) = if line.new.is_some() { (line.new, "nn") } else { (line.old, "no") };
+            gutter.child(number(l, no, v.gutter_digits(), color, select.map(|at| (at, Side::New))).key(side))
+        } else {
+            gutter
+                .child(number(l, line.old, v.gutter_digits(), color, select.map(|at| (at, Side::New))).key("no"))
+                .child(number(l, line.new, v.gutter_digits(), color, select.map(|at| (at, Side::New))).key("nn"))
+        }
+    };
+    let gutter = numbers(row().key("gutter").self_stretch().items_stretch().fill(gutter_fill).child(first_col(l, line.kind)).child(mark_slot(l, line.seen, line.note, line.quiet))).sticky_left(0.0);
+    let (hits, here_col) = v.hits(i);
+    let hit_marks: Vec<(Range<usize>, Color)> = hits.iter().map(|h| (h.col..h.col + h.len, if here_col == Some(h.col) { l.hit_here } else { l.hit })).collect();
+    let cell = text_cell(l, line, hit_marks, "text", None);
+    let (kind, no) = (if line.quiet { "whitespace-only change" } else { kind_word(line.kind) }, line.new.or(line.old).unwrap_or(0));
     let mut r = row().w_full().min_h(LINE_H).items_start().fill(fill).hover(l.hover).role("listitem").label(format!("{kind} line {no}: {}", line.code));
     if line.seen {
         r = r.description("Seen");
@@ -976,20 +1163,23 @@ fn line_spans(l: &Look, line: &CodeLine, mut backgrounds: Vec<(Range<usize>, Col
     layer(line.code.len(), &syntax, &backgrounds)
 }
 
-/// Column A of a line of code: the note's mark when a note covers the line, else a thin mark, centred in the slot, when the
-/// line has been seen.
-fn mark_slot(l: &Look, seen: bool, note: bool) -> El {
-    let slot = row().key("mark").w(SLOT).self_stretch().center().a11y_hidden();
+/// Column A of a line of code: the note's mark when a note covers the line, else the faint mark of a whitespace-only change that is hidden,
+/// else a thin mark when the line has been seen. A line that wraps is one row with one mark, on its first visual line: the slot is as tall
+/// as the row and the mark sits in its first [`LINE_H`].
+pub(super) fn mark_slot(l: &Look, seen: bool, note: bool, quiet: bool) -> El {
+    let slot = row().key("mark").w(SLOT).self_stretch().justify_center().items_start().a11y_hidden();
     if note {
-        slot.child(icon(&ic::COMMENT, ICON).color(l.accent).key("note-mark"))
+        slot.pt((LINE_H - ICON) / 2.0).child(icon(&ic::COMMENT, ICON).color(l.accent).key("note-mark"))
+    } else if quiet {
+        slot.help("whitespace only").child(text("\u{b7}").font(l.font).color(l.faint).key("quiet-mark"))
     } else if seen {
-        slot.child(el().key("seen").w(2.0).h(12.0).radius(1.0).fill(l.seen))
+        slot.pt((LINE_H - 12.0) / 2.0).child(el().key("seen").w(2.0).h(12.0).radius(1.0).fill(l.seen))
     } else {
         slot
     }
 }
 
-fn kind_word(kind: LineKind) -> &'static str {
+pub(super) fn kind_word(kind: LineKind) -> &'static str {
     match kind {
         LineKind::Added => "added",
         LineKind::Removed => "removed",
@@ -1091,7 +1281,7 @@ mod tests {
             let kit = rune_theme_opencode::kit(dark);
             for style in ChangeStyle::ALL {
                 let l = Look::new(kit, style);
-                let spec = |kind| CodeLine { kind, old: None, new: Some(1), code: "let new_name = 1;", colours: &[], words, no_newline: false, seen: false, note: false, selected: false, emphasised: false, selectable: false, buffer: false };
+                let spec = |kind| CodeLine { kind, old: None, new: Some(1), code: "let new_name = 1;", colours: &[], words, no_newline: false, seen: false, note: false, selected: false, emphasised: false, selectable: false, buffer: false, quiet: false };
                 let marked = |kind| line_spans(&l, &spec(kind), Vec::new()).iter().map(|s| (s.start, s.end, s.bg.is_some())).collect::<Vec<_>>();
                 assert_eq!(marked(LineKind::Added), [(4, 11, true)], "{style:?} dark={dark}: the word's own background");
                 assert_eq!(marked(LineKind::Removed), [(4, 11, true)], "{style:?} dark={dark}");
@@ -1105,7 +1295,7 @@ mod tests {
     fn the_first_column_is_a_thin_bar_in_fill_and_bars_and_a_sign_column_in_classic_and_the_grid_follows_it() {
         assert_eq!((layout::bar_w(ChangeStyle::Fill), layout::bar_w(ChangeStyle::Bars)), (layout::BAR, layout::BAR));
         assert!(layout::bar_w(ChangeStyle::Classic) > layout::BAR, "room for a sign");
-        let (fill, classic) = (layout::text_x(7.8, 3, layout::bar_w(ChangeStyle::Fill)), layout::text_x(7.8, 3, layout::bar_w(ChangeStyle::Classic)));
+        let (fill, classic) = (layout::text_x(7.8, 3, layout::bar_w(ChangeStyle::Fill), layout::CELLS_UNIFIED), layout::text_x(7.8, 3, layout::bar_w(ChangeStyle::Classic), layout::CELLS_UNIFIED));
         assert_eq!(classic - fill, layout::bar_w(ChangeStyle::Classic) - layout::BAR, "column C moves by what column one gained, on every row alike");
     }
 }

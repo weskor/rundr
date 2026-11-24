@@ -3,7 +3,6 @@
 //! `Escape` does nothing. The keys the panels take are routed here first (`Rundr::change_layer_act`); everything else is the diff's.
 
 use super::keys::Act;
-use super::rows::Row;
 use super::{ChangeView, index_file};
 use crate::state::Rundr;
 use rune::Tx;
@@ -99,8 +98,8 @@ impl ChangeView {
     /// The closing summary of the change as it stands.
     pub fn summary(&self) -> Option<Summary> {
         let index = self.index.as_ref()?;
-        let figures = closing_summary(index, &self.cover.file(), &self.notes.file());
-        let mut hunks: Vec<SummaryHunk> = hunk_standings(index, &self.cover.file())
+        let figures = closing_summary(index, &self.cover.file(), &self.notes.file(), &self.cover.excluded());
+        let mut hunks: Vec<SummaryHunk> = hunk_standings(index, &self.cover.file(), &self.cover.excluded())
             .into_iter()
             .filter_map(|(fi, hi, standing)| {
                 let file = index.files.get(fi)?;
@@ -139,22 +138,14 @@ impl ChangeView {
         self.was_read = Some(now);
     }
 
-    /// Moves the cursor to line `line` of hunk `h` of file `f` (the hunk's header with none), unfolding the file when it is
-    /// folded and leaving the file buffer when it is open. False when the rows have no such place.
+    /// Moves the cursor to line `line` of hunk `h` of file `f` (the hunk's own row with none), unfolding the file when it is folded, opening the
+    /// bar of a whitespace-only hunk a line of it is asked for in (see [`ChangeView::reveal`]) and leaving the file buffer when it is open. False
+    /// when the rows have no such place.
     pub fn goto(&mut self, f: usize, h: usize, line: Option<u32>, tx: &mut Tx) -> bool {
         if self.buffer.is_some() {
             self.leave_buffer();
         }
-        if self.diff.files().get(f).is_none() {
-            return false;
-        }
-        if self.diff.collapsed(f) {
-            self.diff.set_collapsed(f, false);
-            self.rebuild_rows();
-        }
-        let (fu, hu) = (f as u32, h as u32);
-        let at = line.and_then(|i| self.rows.iter().position(|r| *r == Row::Line { f: fu, h: hu, i })).or_else(|| self.rows.iter().position(|r| *r == Row::Hunk { f: fu, h: hu }));
-        let Some(at) = at else { return false };
+        let Some(at) = self.reveal(f, h, line) else { return false };
         self.rail.focus = false;
         self.move_to(at, tx);
         true
@@ -173,6 +164,11 @@ impl Rundr {
             Act::OpenGrep => return self.change_open_grep(id, tx),
             Act::OpenSummary => return self.change_open_summary(id, tx),
             Act::TreeToggle | Act::TreeFocus => return self.change_tree_act(id, act, tx),
+            Act::ToggleWhitespace | Act::ToggleWrap | Act::CycleStyle | Act::ToggleLayout => return self.change_option_act(act, tx),
+            Act::ScrollRight | Act::ScrollLeft => {
+                self.change_scroll_x(act == Act::ScrollRight, tx);
+                return true;
+            }
             _ => {}
         }
         if self.change_note_act(id, act, tx) {

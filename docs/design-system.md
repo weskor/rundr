@@ -189,7 +189,7 @@ line's mark), column B (the gutter: the old and new line numbers, right-aligned,
 file-type icon sits at the new numbers' right edge), column C (the text from 12 pt after B: path, "N unmodified lines" and its range and chunk buttons, signature, code) and
 column D (`+N −M`, right-aligned 24 pt from the edge). A file row is the chevron, the file-type icon (`file_icons::file`), the path (directory in
 `text_muted` regular, name in `text_base` medium), for a rename an arrow and the old path, then the figures and `+N −M`.
-`app/tests/change.rs` (`every_kind_of_row_puts_its_icon_gutter_text_and_counts_on_the_same_grid_columns`) reads every x and size back from `--tree`.
+`app/tests/change.rs` (`every_kind_of_row_puts_its_icon_gutter_text_and_counts_on_the_same_grid_columns`) reads every x and size back from `--tree`. The split layout has its own columns on the same grid (below, "Split layout"; `layout.rs` has them).
 
 The change style (`settings.json`'s `change_style`, set in the Settings window by a `SegmentedControl`) decides what is washed across a changed line and
 what the first column holds: `fill` (default) tints the row and its gutter and has the 3 pt bar; `bars` has the bar and the coloured line number and no
@@ -199,6 +199,80 @@ lines it holds), a line a note covers carries the comment icon in column A, and 
 Floating pieces: the notes list, the repository search and the closing summary are kit `Dialog`s (their list takes the keyboard when they open, so `j`, `k`
 and `Enter` are the view's), the file jump is the kit's `Combobox` under the header's "Go to file" button. The summary's "Export notes" is the one
 `ButtonVariant::Contrast` on that screen, and so is "Add note" while the composer is open (the two are never open together).
+
+### Diff options, file ticks and the changed badge
+
+**The Diff options button** (`change/options.rs`, `IconButton` `change-options`, `ic::SLIDERS`, `GhostMuted`, tooltip "Diff options") sits in Review's header between the file tree's button and the mode switch,
+and opens the kit's `Menu` (rule 9: a menu inside the window; placement bottom-end, 264 pt wide, kept open by a pick so one visit sets several): two checked items, *Hide whitespace changes* and
+*Wrap lines*, each with its key as the item's shortcut (`space w`, `space l`), a separator, the group label "Change style · space y" and three checked items (Fill, Bars, Classic: the setting the Settings
+window has), a separator, the group label "Layout · space v" and two checked items (Unified, Split; see below). It adds no accent button. A pick, a key, the palette's command and `settings.json` are one path (`change.option`, `Rundr::change_set_option`): the settings are the window's, so every
+Change view takes them (`Rundr::change_apply_options`), a hand edit of the file too (`reload_settings`). A scene never writes `settings.json` (`settings::write_atomic`), so the file is held by in-process tests.
+
+**The keyboard around it.** The view has the keys while nothing is focused (its keys reach it through the window's `on_key`), and the kit hands focus back to a menu's or popover's trigger as it closes
+(`focus_return`), where a focused button would take `Space`, the start of every `space …` sequence, and press itself again. So the header's buttons that open something floating (Diff options, Go to file,
+Regenerate walkthrough) do not take the keyboard (`view::leaves_keys`: not focusable, a press leaves focus where it was, as the rail's rows; each has its key or palette command), and however the menu,
+the file jump or the replace dialog closes the keys are the view's at once. While the menu is open it keeps the keys that move its highlight, `Enter` (which picks), `Escape` (which closes the menu and
+nothing under it) and Tab; any other key closes it and goes to the view (`Rundr::change_options_key`), so `j` moves the cursor and `space w` hides whitespace changes as the item's shortcut says (`Space` does
+not pick). `app/tests/change.rs` has it as the `menu_focus_…` tests, and the tests from `closing_the_file_jump_…` on check the other floating pieces, closed by Escape, by their own buttons and by a press outside them (a press on the
+scrim of the popover or the dialog closes it and does nothing else: it does not reach the row under it). The walkthrough's own buttons are in the same class (see "Buttons", below).
+
+**Hide whitespace changes** (rules: `rundr_explain::whitespace`; rows: `rows::Quiet`). Display only: the diff, its hunk ids, the notes and `coverage.json` are the same either way. A whitespace-only
+pair is one row on the grid: the added line's text and numbers (the old number is the removed line's), column A holding a faint `·` in `text_faint` with the tooltip "whitespace only"
+(instead of the seen mark; a note's mark wins), no bar, no tint, no marked words, `kind` unchanged context. The removed line of a pair has no row (a note under it follows its partner's place). A hunk whose every
+change is whitespace only is one 28 pt bar on the bar's own grid (`Row::Ws`, key `f<f>.h<h>.ws`: A's button with `icons::EXPAND`, C the words "whitespace only · N lines", no range) that opens like the bar of
+unmodified lines (a press, `Enter`, `z o`); a hunk with a note, the composer or the selection in it is never folded. The file row's `+N −M` stay the real figures and say "(whitespace hidden)" in their tooltip; a
+file whose changes are all whitespace says "whitespace only" where "not counted" would be, with no box. The header reads `N of M lines seen · H of K hunks · K whitespace-only not counted`; the excluded lines
+(`rundr_explain::coverage::Excluded`, an argument of `summarize`) are in no total, `Cover::mark_via` drops them, and the sidebar's chip is read with the same set.
+
+**Jumps while whitespace changes are hidden** (`ChangeView::reveal`, `line_row`, `quiet_partner`, `row_lines`, `emphasised_row`; `app/src/change/ws_jump_tests.rs` and the `change-spaces-steps` tests in `app/tests/change.rs`). Every jump to a
+line (a step in the rail, "Open in Review" and `Enter` on the rail, a note in the notes list, the summary and the keys that go to a place) goes to the row that stands for the line, and never to a row that is not there: a removed line
+that is drawn with its added partner is the partner's row; a line in a hunk that is one bar (`Row::Ws`) **opens the bar first**, as a press on it does (the person asked to see that code), and lands on the line's row; a jump to
+a hunk, not a line (the summary's, a hunk note), lands on its header or its bar and opens nothing; the tree's jump to a file lands on its header. The washed rows of "Open in Review" are the rows that stand for the excerpt's
+lines, so a row drawn for a removed line the excerpt names is washed, and in the split layout each half by its own line. `w` finds the step of a bar by its hunk and of a pair's row by either line (the step the player is on
+wins when both hold). Search looks at the words of the rows that are drawn: it never looks inside a bar, a folded hunk or a collapsed file, as it does not inside a bar of unmodified lines; it finds a bar by its own words
+("whitespace only", "unmodified") and a hunk once it is open. `n` onto a bar lands on the bar. The scene is `change-spaces-steps` (the whitespace fixture with the changes hidden and `fixture_ws::walkthrough`: step 1 starts on a removed
+half of a pair, step 2 on an added half, step 3 in a hunk that is one bar, step 4 in a file that is one).
+
+**Wrap lines.** `Look.wrap` makes a code row's text `wrap_anywhere` in column C (words break at spaces, a word longer than the column breaks where it ends) and the list the viewport's width, scrolling
+vertically only (`scroll_xy` is dropped, since a horizontal scroll area gives its content its own width). A wrapped line is one row: its numbers sit on the first visual line (the cells are `items_start`),
+column A's mark sits in the first 20 pt (`mark_slot`, `items_start` with `pt`), the bar, the gutter and the cursor's wash take the whole height (`self_stretch`, `h_full`). The grid is unchanged.
+Row heights are rune's (`virtual_rows` measures the mounted rows and estimates the rest), so a 16 000-line diff still builds a screen and its margin; `ChangeView::row_height` estimates a row from its
+text (`rows::wrapped_lines`) only to shorten the cursor's scroll margin where four rows would not fit with the cursor in the viewport (`rows::margin_row_tall`).
+
+**Split layout** (`change/split.rs`: the pairing, pure; `change/splitrow.rs`: a split row; `change/splitview.rs`: the layout the width allows, and `z l`/`z h`; `Look.split`). `settings.json`'s `change_layout`
+(`unified`, the default, or `split`) is the person's choice, put in by the same path as the other options (`space v`, the Diff options menu's group "Layout · space v" with two checked items, *Unified* and *Split*,
+`change.option` with `layout`, the palette's "Toggle split view"). What a view draws is `ChangeView.split`: the choice, when the diff column (the Change card less its 1 pt border, the steps rail and the tree, from the
+card's own layout, so nothing waits for a built frame) is at least 2 × `layout::MIN_HALF` = 840 pt wide, or has not been laid out yet; `Rundr::change_fit_layouts` runs it before every frame and a change of the answer builds the
+rows again with the cursor on its line. Where there is less the view is unified, the choice stays, and the *Split* item carries the kit `MenuItem::description` "Split needs a wider view".
+
+The rows are the unified model's list, with the pairs sharing a row: `Row::Line { f, h, i }` is named by the added line of a pair (the one line of any other row), `split::Mates` says which line shares a row with which (the
+kit's `Line::pair`, which also gives the word marks; with hide whitespace on, whitespace-only pairs by `rundr_explain::whitespace`, whose partners win), `ChangeView::line_row` finds the row of any line, and every
+consumer (dwell, step lookup, anchors, jumps, notes, selection, search text) goes through those, so nothing else knows there are two layouts. A file with one side (`FileDiff::sole_side`: added or deleted) has no mates and is
+drawn unified in one column: bar, A, one number cell (the side it has), text, so its text starts in column C.
+
+The grid of a split row, left to right: bar (3 pt, or the 12 pt sign column of `classic`), A (24 pt: the seen mark, a note's mark, the faint `·` of a whitespace-only pair), the old number cell (key `no`; B is one cell wide on every row,
+`layout::CELLS_SPLIT`), the old text cell (`code`: 12 pt padding, the text `text`, 24 pt trailing; its width is `look.half`, whole points, so the divider stands on a pixel), the 1 pt `divider` (`border_weak`), the new half's own
+bar (`bar-new`, the same width), its number cell (`nn`) and its text cell (`code-new`, `text-new`; what is left, so it is a point wider than the old one at most, when the row's width is odd). The old gutter (bar, A, number) is
+`sticky_left` as unified's is; the new half's is not. Rows that span both sides (file, hunk signature, bar of unmodified lines, note card, composer, the pinned header) keep bar, A and B, B one cell wide, and start their text at
+the old text's x, so column C is one x on every kind of row; `+N −M` is column D as ever. Each half is washed in its own kind's tint (`view::wash`, `first_col`, `number_color` are the unified row's), the empty half of a pure
+removal or addition in `layer_01` (in the cursor's colour on the cursor row, so the row reads as one), the selection and the step emphasis per half by the half's own line, the cursor's bar over the first two points.
+Pressing a half's number selects that half's line; the unmarked half of a selected row stays unwashed. A pair's marks of the words that changed are the kit's (`marked_words`: not drawn when the pair here is another than the
+kit's, as under whitespace pairing). Not wrapped, a half clips its text (`clip_rounded(0)`, the text given its own width because `rich` wraps whatever width it is given) and shifts it by `ChangeView.xscroll`, one offset for both
+halves of every row (`z l` and `z h`, eight columns, up to `layout::split_reach`; no native scroll, so the wheel does not move it); wrapped, each half wraps in its own column and the row is as tall as the taller half
+(`ChangeView::row_height`). Elements a script finds: the row `f<f>.h<h>.l<i>` (by the added line of a pair), `selected` (one per row with any selected line) with `selected-old` and `selected-new`, `gutter-new`, `bar-new`, `divider`, `code`, `code-new`.
+`change-split` draws it (`fixture_split`), and `app/tests/change.rs` (the tests named for the split layout, at 1600x1000, and 1280x800 for the fall back) and `app/src/change/split_tests.rs` read it back.
+
+**The file's box and its count.** On a file's header the kit's `Checkbox` (16 pt, key `tick`, no label; tooltip "Mark file as viewed" or "Viewed. Press to read it again" and the keycaps of `M`) stands before
+the `+N −M`, which are in a block as wide as the widest file's figures (key `counts`, right-aligned to column D's edge as always), so the boxes of all files are one column. Ticking marks every hunk
+that counts and folds the file (its header stays, its path and words at 55% opacity, the box not); unticking clears what was read in it and unfolds it; a file read through by dwell is ticked and not folded.
+Files that are not counted have no box. The header shows `N of M files viewed`, and ` · K changed` when some were pushed to; both are single-line texts that shrink with an ellipsis before the figures
+that were there do. A file's `files` entry in `coverage.json` (`FileView`: `viewed`, `digest`) is written when it is read through and taken away when a hunk of it is unread; a refresh carries it
+(`Cover::carry_files`), and a file whose digest then differs from its hunks' is "Changed".
+
+**The "Changed" badge.** The kit's `Badge` geometry (16 pt high, 4 pt padding, radius 2, `small_medium` at 11 pt line height, 0.5 pt outline) in the kit's warning tokens (`warning.bg`, `warning.border`,
+`warning.fg`), built by hand because `Badge` has no warning variant; key `changed`, tooltip "Pushed to since you viewed it", after the file's path and status words. The tree's check column shows a 16 pt square of the same
+colours with the letter `C` (tooltip "Changed: pushed to since you viewed it") in place of the bar or check. `change-options`, `change-spaces`, `change-spaces-hidden`, `change-wrap` and `change-ticks` draw
+all of it; `app/tests/change.rs` (the tests from `space_w_hides_whitespace_changes…` on) and `app/src/change/options_tests.rs` read it back.
 
 ### The file tree
 
@@ -220,7 +294,7 @@ icon set (the rows use `file_icons::file`, the one the diff's file rows draw, so
 Rows are 28 pt (the diff's hunk and bar rows; the diff's file rows are 40 pt headers with rules, which a tree of dozens of files cannot afford), the label 13/20 in the file
 rows' medium weight (`text_base`, folders `text_muted`), icons 16 pt on a 14 pt indent grid with a chevron lane on every row so file and folder icons share a column, 8 pt
 inset. After the label, right-aligned: the kit's `+N −M` (a file outside the totals draws its own at half strength), a note count (comment icon in `icon_accent`, as
-the file row's), then two fixed columns, 24 pt for read coverage (the file row's 4 pt bar at 24 pt, or a check in `success` once every countable hunk is read) and 12 pt
+the file row's), then two fixed columns, 24 pt for read coverage (the file row's 4 pt bar at 24 pt; a check in `success` once the file is viewed, that is every countable hunk of it read; the "Changed" badge's letter `C` for a file viewed that was pushed to since) and 12 pt
 for the status letter, so both line up row under row at any depth. Selection is the kit's (`text_accent` at 24%); a focused tree draws a 1 pt `border_focus` ring inside the panel.
 
 Behaviour that is rundr's. Width: `Ui.tree_width` (264 by default, 200 to 420), the view's width from the card's own `on_layout_tx` (`ChangeView.tree.card_w`); `tree::width` is the one
@@ -295,7 +369,8 @@ syntax colours and the change style's tints; the header is a file row's: file ic
   them `change.walk:…` commands, so the help lists them as `change.walk pan-left` and so on), `1` `2` modes, `w` (in Review) back to the step that owns the
   hunk under the cursor. `n` and `Enter` are the next match and the open in Review's own keys; in the player they are what the player says. Tab is never taken, and
   nothing here starts generation (no key does, anywhere: see below).
-- **Open in Review** pauses, puts the cursor on the step's first excerpt line (its file unfolded) and washes the excerpt's lines for 1.2 s.
+- **Open in Review** pauses, puts the cursor on the row of the step's first excerpt line (its file unfolded) and washes the rows that stand for the excerpt's lines for 1.2 s. With "Hide whitespace changes" on, that
+  line may have no row of its own, and the jump is to the row that stands for it (see "Hide whitespace changes", above).
 - **No walkthrough**, and **summary**: a centred card, as the other states of the view are. The first says what a walkthrough is and how it is made and has the one
   `ButtonVariant::Contrast` of the screen, "Generate walkthrough"; the second shows the summary and the reasons the steps were dropped and has the same button to try again.
   While a run is going on the card shows its phases and "Cancel" in place of the button (see below). Before a run the no-walkthrough card says what will be used, and after a failed run it is the failure card (both below).
@@ -321,6 +396,12 @@ The column's layout is read the same way: the parts are `step-strip`, `walk-stag
   The child's environment has no `MISE_` names: the generator's allowlist is `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `LANG`, `TERM`, `TMPDIR`, `CLAUDE_CONFIG_DIR`, the proxy and CA variables, `LC_*` and `XDG_*`, minus anything that looks like a credential. A run whose model is a **custom provider's** (below) differs from that in exactly these ways, for omp only: `HOME` is the user's own and `XDG_*` are still not passed; `AZURE_CONFIG_DIR`, `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_SUBSCRIPTION_ID`, `AWS_PROFILE`, `AWS_REGION`, `AWS_CONFIG_FILE`, `AWS_SHARED_CREDENTIALS_FILE`, `CLOUDSDK_CONFIG`, `GOOGLE_CLOUD_PROJECT`, `KUBECONFIG` and `SSH_AUTH_SOCK` are passed when the parent has them, and so is every name in `explain_env`, even one the denylist would drop (the user named it; `HOME`, `PI_*` and `OMP_*` cannot be named); `PI_CONFIG_DIR` and `PI_NATIVES_DIR` are set by the generator (`env::omp_custom_env`).
 - **Buttons.** The Walkthrough mode's no-walkthrough and summary cards carry "Generate walkthrough" (`ButtonVariant::Contrast`, the screen's one accent); once a walkthrough exists the header
   has a `GhostMuted` `IconButton` (the refresh glyph) with the tooltip "Regenerate walkthrough" (and the key of the command where one is bound: none is). Both are keyed `change-generate`.
+  None of the walkthrough's own buttons takes the keyboard (`view::leaves_keys`): "Generate walkthrough", "Try again", "Choose model…", the player's previous, play and pause, next, speed, mute, "Open in Review" and Recentre
+  are not Tab stops and a press leaves focus where it was, so the next `Space` is the player's play and pause (a focused button would press itself again: `next` moved two steps) and `l`, `j` and the rest are the view's.
+  They stay controls for assistive technology, as the step rail's rows do: each keeps its role (`button`), its label and its press action (`Click`: the element is in the tree, labelled, enabled and pressable), and
+  only the focus action and the Tab stop are gone. A screen reader user reaches them with the reader's own cursor and presses them from there; from the keyboard every one of them has its key (`space`, `h`, `l`, `<` `>`, `m`,
+  `Enter` or `o`, `0`) or a palette command ("Generate walkthrough" for the first two; Settings, "Walkthrough model", for "Choose model…"). The replace dialog's own buttons ("Cancel", "Replace walkthrough") and the
+  note composer's are ordinary focusable buttons and Tab visits them (`the_replace_dialog_s_own_buttons_stay_focusable_and_tab_reaches_them`, must-pass 7).
 - **A file is there.** The button first opens the kit's `Dialog` (`Overlay::Confirm`, the same as Close space): "Replace walkthrough?", a line saying the current one is replaced only if the new one
   passes its checks, "Cancel" and a `ButtonVariant::Danger` "Replace walkthrough". The dialog opens focused on Cancel (`El::autofocus`, for every confirmation: not on the close button,
   which is first in the dialog's order, and never on the Danger button). `Enter` does not press a focused button in rune (Space does; Return goes to a default button, which a dialog does not

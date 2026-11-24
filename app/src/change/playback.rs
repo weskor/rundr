@@ -263,6 +263,12 @@ impl ChangeView {
     pub fn emphasised(&self, f: u32, h: u32, line: u32) -> bool {
         self.emphasis.is_some_and(|e| e.f == f && e.h == h && (e.from..=e.to).contains(&line))
     }
+
+    /// [`ChangeView::emphasised`] for a unified row: also when the line it is drawn with (the removed half of a whitespace-only pair, which has no row
+    /// of its own) is one of the excerpt's, so the row that stands for a line of the excerpt is washed whichever of the two the excerpt names.
+    pub fn emphasised_row(&self, f: u32, h: u32, line: u32) -> bool {
+        self.emphasised(f, h, line) || self.quiet_partner(f as usize, h as usize, line as usize).is_some_and(|p| self.emphasised(f, h, p))
+    }
 }
 
 // ---- the window's side ---------------------------------------------------------------------------------------------------------

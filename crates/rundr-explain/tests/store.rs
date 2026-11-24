@@ -459,3 +459,27 @@ fn now_iso_has_the_shape_of_to_iso_string() {
     assert_eq!(s.len(), 24, "{s}");
     assert!(s.starts_with("20") && s.ends_with('Z') && s.as_bytes()[10] == b'T');
 }
+
+#[test]
+fn load_coverage_reads_file_views_and_ignores_unknown_keys_without_setting_the_file_aside() {
+    let dir = temp_dir();
+    let text = r#"{ "version": 1, "hunks": {}, "later": 1,
+        "files": { "a.ts": { "viewed": true, "digest": "0123456789ab", "extra": [1] } } }"#;
+    fs::write(dir.path.join(COVERAGE_FILE), text).expect("write");
+    let c = load_coverage(&dir.path).expect("load");
+    assert_eq!(c.files["a.ts"], FileView { viewed: true, digest: "0123456789ab".into() });
+    assert_eq!(names(&dir.path), vec![COVERAGE_FILE.to_string()], "nothing was moved aside");
+
+    save_coverage(&dir.path, &c).expect("save");
+    assert_eq!(load_coverage(&dir.path).expect("load"), c);
+}
+
+#[test]
+fn an_old_coverage_file_without_files_loads_and_saves_back_without_the_key() {
+    let dir = temp_dir();
+    fs::write(dir.path.join(COVERAGE_FILE), r#"{"version":1,"hunks":{}}"#).expect("write");
+    let c = load_coverage(&dir.path).expect("load");
+    assert!(c.files.is_empty());
+    save_coverage(&dir.path, &c).expect("save");
+    assert!(!fs::read_to_string(dir.path.join(COVERAGE_FILE)).expect("read").contains("files"));
+}

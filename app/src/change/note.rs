@@ -10,6 +10,7 @@ use super::{ChangeView, Panel, index_hunk, view};
 use crate::state::Rundr;
 use rune::{TextEdit, Tx};
 use rundr_explain::model::{Note, NoteScope};
+use rune_kit::diff::Side;
 
 /// What a note is written on, in the kit's numbers for files and hunks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -147,23 +148,53 @@ impl ChangeView {
         }
     }
 
-    /// A press on the number of the line in row `row`: a selection of that line, or with Shift one that stretches to it.
-    pub fn select_press(&mut self, row: usize, shift: bool, tx: &mut Tx) {
+    /// A press on a number of the line in row `row` (the old half's number is on `Side::Old`, every number of a unified row is the new
+    /// side's): a selection of that line, or with Shift one that stretches to it.
+    pub fn select_press(&mut self, row: usize, side: Side, shift: bool, tx: &mut Tx) {
         let Some(Row::Line { f, h, i }) = self.row(row) else { return };
-        self.selection = Some(Selection::press(self.selection, f, h, i, shift));
+        let line = if self.split_file(f as usize) { self.pair_at(f as usize, h as usize, i).on(side).unwrap_or(i) } else { i };
+        self.selection = Some(Selection::press(self.selection, f, h, line, shift));
         self.rail.focus = false;
         self.move_to(row, tx);
     }
 
-    /// `j` and `k` with a selection: the end that moves goes a line, and the cursor with it.
+    /// `j` and `k` with a selection: the end that moves goes a line (in the split layout a row: the same half of the next row, or the other
+    /// where the next row has none), and the cursor with it.
     pub fn select_move(&mut self, down: bool, tx: &mut Tx) {
         let Some(sel) = self.selection else { return };
-        let lines = self.diff.files().get(sel.f as usize).and_then(|file| file.hunks.get(sel.h as usize)).map_or(0, |h| h.lines.len() as u32);
-        let moved = sel.moved(down, lines);
+        let moved = if self.split_file(sel.f as usize) {
+            self.select_move_split(sel, down)
+        } else {
+            let lines = self.diff.files().get(sel.f as usize).and_then(|file| file.hunks.get(sel.h as usize)).map_or(0, |h| h.lines.len() as u32);
+            let mut moved = sel.moved(down, lines);
+            // A removed line that is drawn with its partner has no row: the end goes on to the next line that has.
+            while self.line_hidden(moved.f as usize, moved.h as usize, moved.head as usize) {
+                let next = moved.moved(down, lines);
+                if next.head == moved.head {
+                    break;
+                }
+                moved = next;
+            }
+            moved
+        };
         self.selection = Some(moved);
-        if let Some(at) = self.rows.iter().position(|r| *r == Row::Line { f: moved.f, h: moved.h, i: moved.head }) {
+        if let Some(at) = self.line_row(moved.f, moved.h, moved.head) {
             self.move_to(at, tx);
         }
+    }
+
+    /// The selection `sel` with its end one row down or up in the split layout, inside its hunk: it stops at the hunk's first and last row.
+    fn select_move_split(&self, sel: Selection, down: bool) -> Selection {
+        let (f, h) = (sel.f, sel.h);
+        let Some(at) = self.line_row(f, h, sel.head) else { return sel };
+        let pair = self.pair_at(f as usize, h as usize, sel.head);
+        let side = if pair.old == Some(sel.head) && pair.new != Some(sel.head) { Side::Old } else { Side::New };
+        let in_hunk = |r: &usize| matches!(self.rows[*r], Row::Line { f: rf, h: rh, .. } if (rf, rh) == (f, h));
+        let next = if down { (at + 1..self.rows.len()).find(in_hunk) } else { (0..at).rev().find(in_hunk) };
+        let Some(Row::Line { i, .. }) = next.map(|r| self.rows[r]) else { return sel };
+        let there = self.pair_at(f as usize, h as usize, i);
+        let other = if side == Side::Old { Side::New } else { Side::Old };
+        Selection { head: there.on(side).or(there.on(other)).unwrap_or(i), ..sel }
     }
 
     // ---- notes ----------------------------------------------------------------------------------
@@ -224,9 +255,8 @@ impl ChangeView {
         self.rebuild_rows();
         let (f, h) = target.hunk();
         // The row the cursor was on may have been the note's own, which is gone now.
-        let line = Row::Line { f, h, i: target.after().unwrap_or(0) };
         let on_compose = self.row(self.cursor).is_some_and(|r| matches!(r, Row::Compose { .. }));
-        if on_compose && let Some(at) = self.rows.iter().position(|r| *r == line) {
+        if on_compose && let Some(at) = self.line_row(f, h, target.after().unwrap_or(0)) {
             self.cursor = at;
         }
         seed
@@ -359,12 +389,12 @@ impl Rundr {
         true
     }
 
-    /// A press on a line's number (Shift extends): the line is selected.
-    pub fn change_select_press(&mut self, row: usize, tx: &mut Tx) {
+    /// A press on a line's number (Shift extends): the line is selected. `side` is the half whose number it is.
+    pub fn change_select_press(&mut self, row: usize, side: rune_kit::diff::Side, tx: &mut Tx) {
         let Some(id) = self.change_front().map(str::to_owned) else { return };
         let shift = tx.mods().shift;
         if let Some(v) = self.changes.get_mut(&id) {
-            v.select_press(row, shift, tx);
+            v.select_press(row, side, shift, tx);
         }
         self.change_remember(tx);
     }

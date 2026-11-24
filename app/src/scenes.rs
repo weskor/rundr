@@ -32,6 +32,13 @@ pub const SCENES: &[Scene] = &[
     ("sidebar-local", sidebar_local),
     ("change-review", change_review),
     ("change-tree", change_tree),
+    ("change-options", change_options),
+    ("change-spaces", change_spaces),
+    ("change-spaces-hidden", change_spaces_hidden),
+    ("change-spaces-steps", change_spaces_steps),
+    ("change-wrap", change_wrap),
+    ("change-split", change_split),
+    ("change-ticks", change_ticks),
     ("change-steps", change_steps),
     ("change-steps-seen", change_steps_seen),
     ("change-empty", change_empty),
@@ -510,6 +517,68 @@ fn change_review(s: &mut Rundr) {
     use crate::change::{ChangeView, fixture};
     change_space(s, 3);
     s.changes.insert("sp1".into(), ChangeView::ready(1, fixture::loaded(&explain_root(), fixture::Seed::default()), None));
+}
+
+/// `change-review` with the Diff options menu open under its button in the header: hide whitespace changes and wrap lines (both off), and the
+/// three change styles with the one in force checked.
+fn change_options(s: &mut Rundr) {
+    change_review(s);
+    s.change_options_open = true;
+}
+
+/// The second fixture (`fixture_ws`: whitespace-only changes, one 300-character line) in the view, under the options as `options` says: what
+/// `settings.json` would have, put into the scene's settings and its view.
+fn spaces(s: &mut Rundr, reading: crate::change::fixture_ws::Reading, hide_whitespace: bool, wrap: bool) {
+    use crate::change::{ChangeView, fixture_ws};
+    change_space(s, 2);
+    s.settings.change_hide_whitespace = hide_whitespace;
+    s.settings.change_wrap = wrap;
+    let mut v = ChangeView::new(1);
+    v.hide_ws = hide_whitespace;
+    v.wrap = wrap;
+    v.fill(fixture_ws::loaded(&explain_root(), reading), None);
+    s.changes.insert("sp1".into(), v);
+}
+
+/// The whitespace fixture with every change shown (the option is off): a script presses `space w` to hide the whitespace-only ones.
+fn change_spaces(s: &mut Rundr) {
+    spaces(s, crate::change::fixture_ws::Reading::Nothing, false, false);
+}
+
+/// The same with "hide whitespace changes" on: pairs are single rows, the whitespace-only hunk is a bar, and the header says how many lines
+/// are not counted.
+fn change_spaces_hidden(s: &mut Rundr) {
+    spaces(s, crate::change::fixture_ws::Reading::Nothing, true, false);
+}
+
+/// The whitespace fixture with "hide whitespace changes" on and a walkthrough of four steps whose first lines are whitespace-only (`fixture_ws::walkthrough`):
+/// in the rail, in the player, and for what "Open in Review" and the rail do with a line that is a bar or a pair drawn as one row.
+fn change_spaces_steps(s: &mut Rundr) {
+    spaces(s, crate::change::fixture_ws::Reading::Steps, true, false);
+}
+
+/// The same with "wrap lines" on: the 300-character line is whole in the text column, over three lines.
+fn change_wrap(s: &mut Rundr) {
+    spaces(s, crate::change::fixture_ws::Reading::Nothing, false, true);
+}
+
+/// The split layout (`change_layout`: split): the change made for it (`fixture_split`), whose first file has a changed pair with its words
+/// marked, a run of three removed lines against two added, a pure addition, a pure removal, a reindented block and two long lines; its second
+/// is an added file, which is drawn unified. It needs room for two halves: a golden at 1600x1000.
+fn change_split(s: &mut Rundr) {
+    use crate::change::{ChangeView, fixture_split};
+    change_space(s, 2);
+    s.settings.change_layout = crate::settings::ChangeLayout::Split;
+    let mut v = ChangeView::new(1);
+    v.fit_layout(crate::settings::ChangeLayout::Split, 0.0);
+    v.fill(fixture_split::loaded(&explain_root()), None);
+    s.changes.insert("sp1".into(), v);
+}
+
+/// The whitespace fixture with two files ticked (`src/render.rs` and `src/table.rs`, folded, their boxes checked) and one, `src/layout.rs`,
+/// that was viewed when it had other hunks: open, with the "Changed" badge, its box empty. The file tree beside the diff shows the same.
+fn change_ticks(s: &mut Rundr) {
+    spaces(s, crate::change::fixture_ws::Reading::Ticks, false, false);
 }
 
 /// `change-review` with part of the change read and two notes on its first file, for the file tree beside the diff (it needs room: a

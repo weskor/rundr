@@ -239,6 +239,24 @@ fn change_stale() {
     check("change-stale");
 }
 
+// The Diff options menu open under its button, and the file ticks (two files ticked and folded, one that was pushed to since it was viewed).
+#[test]
+fn change_options() {
+    check("change-options");
+}
+
+#[test]
+fn change_ticks() {
+    check_sized("change-ticks", Some("1280x800"));
+}
+
+// The split layout: a changed pair with its words marked on both halves, a run with an unpaired removal, a pure addition and a pure removal
+// (their empty halves), a reindent and a wrapped pair, and an added file drawn unified. It needs room for two halves.
+#[test]
+fn change_split() {
+    check_sized("change-split", Some("1600x1000"));
+}
+
 #[test]
 fn change_chips() {
     check("change-chips");

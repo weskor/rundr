@@ -13,7 +13,7 @@ use rune::{Cursor, Drag, El, Key, KeyEvent, Phase, TextStyle, Tx, col, el, icon,
 use rune_kit::{Kit, SegmentedControl, TextInput, Tree, TreeItem, TreeRow, TreeStyle};
 use rune_theme_opencode::file_icons;
 use rune_theme_opencode::icons as ic;
-use rundr_explain::coverage::Tally;
+use rundr_explain::coverage::{Tally, Tick};
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -34,6 +34,8 @@ const GRAB_W: f32 = 6.0;
 struct Decor {
     look: Look,
     tallies: HashMap<String, Tally>,
+    /// The files that are viewed, or were and have been pushed to since (see [`ChangeView::tick`]).
+    ticks: HashMap<String, Tick>,
     notes: HashMap<String, usize>,
     query: String,
     scope: Scope,
@@ -161,10 +163,14 @@ fn rows(s: &Rundr, v: &ChangeView, k: &Kit, look: &Look) -> El {
         return said("No file matches");
     }
     let mut tallies = HashMap::new();
+    let mut ticks = HashMap::new();
     let mut notes = HashMap::new();
     for (f, file) in v.diff.files().iter().enumerate() {
         if let Some(t) = v.file_figures(f) {
             tallies.insert(file.path().to_owned(), t);
+        }
+        if let Some(tick) = v.tick(f) {
+            ticks.insert(file.path().to_owned(), tick);
         }
         let n = v.notes_in_file(f);
         if n > 0 {
@@ -174,6 +180,7 @@ fn rows(s: &Rundr, v: &ChangeView, k: &Kit, look: &Look) -> El {
     let decor = Rc::new(Decor {
         look: *look,
         tallies,
+        ticks,
         notes,
         query: v.tree.query.clone(),
         scope: v.tree.scope,
@@ -247,12 +254,19 @@ fn tail(d: &Decor, n: &Node, e: &Entry) -> El {
         tail = tail.child(row().key("tree-notes").items_center().gap(COUNT_GAP).help(said).child(icon(&ic::COMMENT, 14.0).color(l.accent).key("tree-notes-icon")).child(text(count.to_string()).font(l.small).color(l.muted).key("tree-notes-count")));
     }
     let mut cover = row().key("tree-cover").w(COVER_W).items_center().justify_end();
-    if let Some(t) = d.tallies.get(&n.path) {
-        cover = if t.hunks_total > 0 && t.hunks_read == t.hunks_total {
-            cover.help("Every hunk is read").child(icon(l.check, ICON).color(l.read).key("tree-read"))
-        } else {
-            cover.child(coverage_bar_of(l, *t, COVER_W, "tree-coverage"))
-        };
+    // The box of the file's header, as the tree shows it: a check once the file is viewed, the "Changed" badge's letter when it was and has
+    // been pushed to since, else the bar of what has been read.
+    match d.ticks.get(&n.path) {
+        Some(Tick::Viewed) => cover = cover.help("Viewed").child(icon(l.check, ICON).color(l.read).key("tree-read")),
+        Some(Tick::Changed) => {
+            let letter = row().key("tree-changed").size(16.0, 16.0).center().radius(2.0).fill(l.warn_fill).border(0.5, l.warn_border).help("Changed: pushed to since you viewed it");
+            cover = cover.child(letter.child(text("C").font(l.badge).color(l.warn).a11y_hidden()));
+        }
+        None => {
+            if let Some(t) = d.tallies.get(&n.path) {
+                cover = cover.child(coverage_bar_of(l, *t, COVER_W, "tree-coverage"));
+            }
+        }
     }
     let mut mark = row().key("tree-mark").w(MARK_W).items_center().justify_end();
     if let Some(m) = e.mark {

@@ -155,7 +155,7 @@ fn review_7_a_type_change_is_flagged_from_the_raw_status_and_is_outside_the_cove
     let index = parse(&patch, raw, &base(), &head());
     assert!(index.files[0].typechange && !index.files[1].typechange);
     assert!(!rundr_explain::coverage::is_countable(&index.files[0]));
-    let total = rundr_explain::coverage::summarize(&index, &rundr_explain::model::CoverageFile::default()).total;
+    let total = rundr_explain::coverage::summarize(&index, &rundr_explain::model::CoverageFile::default(), &rundr_explain::coverage::Excluded::new()).total;
     assert_eq!((total.lines_total, total.hunks_total), (2, 1), "only next.txt's two changed lines and one hunk count");
 }
 

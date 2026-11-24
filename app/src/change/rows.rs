@@ -7,7 +7,11 @@
 //! range are still hidden) and [`Reveals`], the app's own record of how many lines of each range were opened from
 //! the top and from the bottom: the kit keeps that private and tells only the count still hidden.
 
-use rune_kit::diff::{DiffState, Expand, FileDiff, FileStatus, Hunk, Line};
+use super::split::Mates;
+use rundr_explain::model::Marker;
+use rundr_explain::whitespace::{self, Ws};
+use rune_kit::diff::{DiffState, Expand, FileDiff, FileStatus, Hunk, Line, LineKind};
+use std::collections::HashSet;
 use std::borrow::Cow;
 
 /// Rows kept between the cursor and the top or bottom edge of the view.
@@ -34,13 +38,16 @@ pub enum Row {
     Compose { f: u32, h: u32 },
     /// Line `no` (from 1) of a whole file open in the file buffer. The buffer's rows replace the diff's while it is open.
     Code { no: u32 },
+    /// A hunk whose every change is whitespace only, folded to one bar while "hide whitespace changes" is on; it opens like the bar of
+    /// unmodified lines (see [`Quiet`]).
+    Ws { f: u32, h: u32 },
 }
 
 impl Row {
     /// The file the row belongs to, as the kit's state numbers them. A line of the file buffer has none (`usize::MAX`).
     pub fn file(self) -> usize {
         match self {
-            Row::File(f) | Row::Note(f) | Row::Bar { f, .. } | Row::Ctx { f, .. } | Row::Hunk { f, .. } | Row::Line { f, .. } | Row::Saved { f, .. } | Row::Compose { f, .. } => f as usize,
+            Row::File(f) | Row::Note(f) | Row::Bar { f, .. } | Row::Ctx { f, .. } | Row::Hunk { f, .. } | Row::Ws { f, .. } | Row::Line { f, .. } | Row::Saved { f, .. } | Row::Compose { f, .. } => f as usize,
             Row::Code { .. } => usize::MAX,
         }
     }
@@ -125,6 +132,11 @@ pub struct Inserts {
 }
 
 impl Inserts {
+    /// Whether a note, or the composer, is in hunk `h` of file `f`.
+    fn has_hunk(&self, f: u32, h: u32) -> bool {
+        self.notes.iter().any(|p| (p.f, p.h) == (f, h)) || self.compose.is_some_and(|c| (c.f, c.h) == (f, h))
+    }
+
     /// The rows that go under line `after` (or the header) of hunk `h` of file `f`: its notes in their order, then the
     /// composer. A note being edited has no row of its own while the composer is there.
     fn rows_at(&self, f: u32, h: u32, after: Option<u32>, out: &mut Vec<Row>) {
@@ -136,16 +148,65 @@ impl Inserts {
     }
 }
 
+/// What "hide whitespace changes" does to the rows. Per file and hunk (as the kit numbers them), what each line is (see
+/// [`whitespace::classify`]); the hunks that were opened by hand stay as they are. A removed line that has a partner is not a
+/// row: its added partner is drawn alone, as an unchanged line. A hunk whose every change is whitespace only is one [`Row::Ws`]
+/// bar unless it is open, or has a note or the composer in it.
+pub struct Quiet<'a> {
+    pub classes: &'a [Vec<Vec<Ws>>],
+    pub open: &'a HashSet<(u32, u32)>,
+}
+
+impl Quiet<'_> {
+    fn of(&self, f: usize, h: usize) -> &[Ws] {
+        self.classes.get(f).and_then(|hunks| hunks.get(h)).map_or(&[], Vec::as_slice)
+    }
+
+    /// Whether line `i` of hunk `h` of file `f` is a removed line that is drawn with its partner, so it has no row.
+    pub fn hidden(&self, diff: &DiffState, f: usize, h: usize, i: usize) -> bool {
+        let removed = diff.files().get(f).and_then(|file| file.hunks.get(h)).and_then(|hunk| hunk.lines.get(i)).is_some_and(|l| l.kind == LineKind::Removed);
+        removed && matches!(self.of(f, h).get(i), Some(Ws::Pair(_)))
+    }
+
+    /// How many changed lines a hunk has when every one of them is whitespace only; `None` when any is a real change (or it has none).
+    pub fn only(&self, diff: &DiffState, f: usize, h: usize) -> Option<usize> {
+        let hunk = diff.files().get(f).and_then(|file| file.hunks.get(h))?;
+        let changed = hunk.lines.iter().filter(|l| l.kind != LineKind::Context).count();
+        let quiet = self.of(f, h).iter().filter(|w| **w != Ws::No).count();
+        (quiet > 0 && quiet == changed).then_some(quiet)
+    }
+}
+
+/// What each line of the kit's hunk `hunk` is under "hide whitespace changes": the same rule as the index's
+/// ([`whitespace::classify_hunk`]), over the kit's own lines.
+pub fn classify_kit(hunk: &Hunk) -> Vec<Ws> {
+    let lines: Vec<(Marker, &str)> = hunk
+        .lines
+        .iter()
+        .map(|l| {
+            let marker = match l.kind {
+                LineKind::Added => Marker::Add,
+                LineKind::Removed => Marker::Del,
+                LineKind::Context => Marker::Context,
+            };
+            (marker, l.text.as_str())
+        })
+        .collect();
+    whitespace::classify(&lines)
+}
+
 /// Every row of `diff`: under each file's header, unless it is collapsed, each unchanged range before a hunk (lines
 /// opened under the hunk above, the bar for what is still hidden, the hunk's header, lines opened above the hunk)
 /// and the hunk's lines; after the last hunk, the range to the end of the file when its length is known.
 #[cfg(test)]
 pub fn build(diff: &DiffState, reveals: &Reveals) -> Vec<Row> {
-    build_with(diff, reveals, &Inserts::default())
+    build_with(diff, reveals, &Inserts::default(), None, None)
 }
 
-/// [`build`] with the saved notes and the composer among the rows of the hunks.
-pub fn build_with(diff: &DiffState, reveals: &Reveals, inserts: &Inserts) -> Vec<Row> {
+/// [`build`] with the saved notes and the composer among the rows of the hunks, and, with `quiet`, whitespace-only changes hidden. With `split`
+/// a file that is drawn split has one row for a removed line and the added line beside it (see [`Mates`]), named by the added one; the rows of
+/// every other file are the unified layout's.
+pub fn build_with(diff: &DiffState, reveals: &Reveals, inserts: &Inserts, quiet: Option<&Quiet>, split: Option<&Mates>) -> Vec<Row> {
     let mut rows = Vec::new();
     for (f, file) in diff.files().iter().enumerate() {
         let fu = f as u32;
@@ -166,18 +227,35 @@ pub fn build_with(diff: &DiffState, reveals: &Reveals, inserts: &Inserts) -> Vec
             if hidden.is_some_and(|n| n > 0) {
                 rows.push(Row::Bar { f: fu, gap: gap as u32 });
             }
+            // A hunk of whitespace-only changes is one bar, unless something of the person's is in it.
+            let folded = gap < file.hunks.len() && quiet.is_some_and(|q| q.only(diff, f, gap).is_some() && !q.open.contains(&(fu, gap as u32)) && !inserts.has_hunk(fu, gap as u32));
             if gap < file.hunks.len() {
-                rows.push(Row::Hunk { f: fu, h: gap as u32 });
-                inserts.rows_at(fu, gap as u32, None, &mut rows);
+                rows.push(if folded { Row::Ws { f: fu, h: gap as u32 } } else { Row::Hunk { f: fu, h: gap as u32 } });
+                if !folded {
+                    inserts.rows_at(fu, gap as u32, None, &mut rows);
+                }
             }
             if let Some(hidden) = hidden {
                 let len = hidden + top + bottom;
                 rows.extend((len - bottom.min(len)..len).map(ctx));
             }
             let Some(h) = file.hunks.get(gap) else { break };
-            for i in 0..h.lines.len() as u32 {
-                rows.push(Row::Line { f: fu, h: gap as u32, i });
-                inserts.rows_at(fu, gap as u32, Some(i), &mut rows);
+            if !folded {
+                if let Some(mates) = split.filter(|m| m.splits(f)) {
+                    for pair in mates.rows(h, f, gap) {
+                        rows.push(Row::Line { f: fu, h: gap as u32, i: pair.anchor() });
+                        for line in pair.lines() {
+                            inserts.rows_at(fu, gap as u32, Some(line), &mut rows);
+                        }
+                    }
+                } else {
+                    for i in 0..h.lines.len() as u32 {
+                        if !quiet.is_some_and(|q| q.hidden(diff, f, gap, i as usize)) {
+                            rows.push(Row::Line { f: fu, h: gap as u32, i });
+                        }
+                        inserts.rows_at(fu, gap as u32, Some(i), &mut rows);
+                    }
+                }
             }
             let ((_, old_end), (_, new_end)) = spans(h);
             (old, new) = (old_end, new_end);
@@ -244,7 +322,7 @@ pub fn position(diff: &DiffState, rows: &[Row], cursor: usize) -> String {
     let before: usize = files.iter().take(f).map(|f| f.hunks.len()).sum();
     let mut out = format!("file {}/{}", f + 1, files.len());
     let hunk = match row {
-        Row::Hunk { h, .. } | Row::Line { h, .. } | Row::Saved { h, .. } | Row::Compose { h, .. } => Some(h as usize),
+        Row::Hunk { h, .. } | Row::Ws { h, .. } | Row::Line { h, .. } | Row::Saved { h, .. } | Row::Compose { h, .. } => Some(h as usize),
         Row::Bar { gap, .. } | Row::Ctx { gap, .. } => Some(gap as usize).filter(|g| *g < files[f].hunks.len()),
         Row::File(_) | Row::Note(_) | Row::Code { .. } => None,
     };
@@ -303,7 +381,7 @@ fn seek_backward(rows: &[Row], cursor: usize, test: impl Fn(Row) -> bool) -> usi
 }
 
 fn is_hunk(r: Row) -> bool {
-    matches!(r, Row::Hunk { .. })
+    matches!(r, Row::Hunk { .. } | Row::Ws { .. })
 }
 
 fn is_file(r: Row) -> bool {
@@ -353,6 +431,61 @@ pub fn keep(rows: &[Row], before: Row, at: usize) -> usize {
 /// direction the cursor moved.
 pub fn margin_row(count: usize, from: usize, to: usize) -> usize {
     if to < from { to.saturating_sub(SCROLL_MARGIN) } else { clamp(count, to + SCROLL_MARGIN) }
+}
+
+/// [`margin_row`] for rows of different heights (`height` of row `i`, in points; wrapped lines make some tall): the margin is as many rows as
+/// [`SCROLL_MARGIN`] says, but never so many that the cursor's own row and the rows between it and the margin row do not fit in `viewport`
+/// points, which would scroll the cursor itself out of view. At the very least the cursor's row.
+pub fn margin_row_tall(count: usize, from: usize, to: usize, viewport: f32, height: impl Fn(usize) -> f32) -> usize {
+    let want = margin_row(count, from, to);
+    let mut used = height(to);
+    let mut at = to;
+    while at != want {
+        let next = if want > to { at + 1 } else { at - 1 };
+        let h = height(next);
+        if used + h > viewport {
+            break;
+        }
+        used += h;
+        at = next;
+    }
+    at
+}
+
+/// How many lines `text` takes in a text column `cols` characters wide, tabs stopping every four columns: a word that does not fit goes to the
+/// next line, a word longer than a line starts on a line of its own and is broken where lines end, and spaces never start a line. An estimate of
+/// what the text layout does, for what has to be known before a row is laid out (the scroll margin); always at least one line.
+pub fn wrapped_lines(text: &str, cols: usize) -> usize {
+    let cols = cols.max(1);
+    let (mut lines, mut col, mut word) = (1usize, 0usize, 0usize);
+    let end_word = |lines: &mut usize, col: &mut usize, word: &mut usize| {
+        let w = std::mem::take(word);
+        if w == 0 {
+            return;
+        }
+        if *col + w <= cols {
+            *col += w;
+        } else if w <= cols {
+            *lines += 1;
+            *col = w;
+        } else {
+            if *col > 0 {
+                *lines += 1;
+            }
+            *lines += (w - 1) / cols;
+            *col = (w - 1) % cols + 1;
+        }
+    };
+    for c in text.chars() {
+        if c.is_whitespace() {
+            end_word(&mut lines, &mut col, &mut word);
+            col = (if c == '\t' { col + 4 - col % 4 } else { col + 1 }).min(cols);
+        } else {
+            word += 1;
+        }
+    }
+    end_word(&mut lines, &mut col, &mut word);
+    lines
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -624,5 +757,39 @@ index 1111111..2222222 100644
         assert_eq!(next_match(&m, (2, None), true), Some(2), "off a match: the next one after the row's start");
         assert_eq!(next_match(&m, (2, None), false), Some(1));
         assert_eq!(next_match(&[], (0, None), true), None);
+    }
+
+    #[test]
+    fn the_margin_is_four_rows_of_whatever_height_until_the_cursor_would_not_fit_with_them() {
+        let same = |_: usize| 20.0;
+        assert_eq!(margin_row_tall(100, 3, 10, 400.0, same), margin_row(100, 3, 10), "rows of a line each: the usual margin");
+        assert_eq!(margin_row_tall(100, 10, 3, 400.0, same), margin_row(100, 10, 3), "and upward");
+        // Rows of 300 points in a viewport of 700: the cursor's row and one more is all that fits, whichever way it moves.
+        let tall = |_: usize| 300.0;
+        assert_eq!(margin_row_tall(100, 3, 10, 700.0, tall), 11);
+        assert_eq!(margin_row_tall(100, 10, 3, 700.0, tall), 2);
+        // A row that leaves no room for another is the margin alone: the cursor is what has to be in sight.
+        assert_eq!(margin_row_tall(100, 3, 10, 500.0, tall), 10);
+        assert_eq!(margin_row_tall(100, 3, 10, 200.0, tall), 10);
+        // Mixed heights: the short rows take their share, the tall one stops the margin where it would not fit.
+        let mixed = |i: usize| if i == 12 { 400.0 } else { 20.0 };
+        assert_eq!(margin_row_tall(100, 3, 10, 100.0, mixed), 11, "12 is 400 points: it does not fit in 100");
+        assert_eq!(margin_row_tall(100, 3, 10, 480.0, mixed), 14, "but it does in 480");
+        assert_eq!(margin_row_tall(10, 0, 9, 400.0, same), 9, "the last row ends the margin");
+    }
+
+    #[test]
+    fn a_line_wraps_to_as_many_lines_as_its_words_need_in_a_column_of_so_many_characters() {
+        assert_eq!(wrapped_lines("", 10), 1);
+        assert_eq!(wrapped_lines("short", 10), 1);
+        assert_eq!(wrapped_lines("aaaa bbbb", 9), 1, "exactly the width");
+        assert_eq!(wrapped_lines("aaaa bbbb cccc", 9), 2, "the word that does not fit goes down");
+        assert_eq!(wrapped_lines("aaaa bbbb cccc dddd", 9), 2);
+        assert_eq!(wrapped_lines("aaaa bbbb cccc dddd eeee", 9), 3);
+        assert_eq!(wrapped_lines(&"x".repeat(25), 10), 3, "a word longer than the line is broken where the line ends");
+        assert_eq!(wrapped_lines(&format!("ab {}", "x".repeat(25)), 10), 4, "and it starts on a line of its own");
+        assert_eq!(wrapped_lines("\t\tx", 6), 2, "a tab is up to four columns");
+        assert_eq!(wrapped_lines("a    ", 3), 1, "spaces at the end of a line never start another");
+        assert_eq!(wrapped_lines(&"word ".repeat(60), 100), 3, "300 characters of words in a hundred columns");
     }
 }

@@ -89,6 +89,7 @@ pub const COMMANDS: &[Command] = &[
     cmd("change.grep", &[], "In the Change view: search the whole repository at the head of the change (prefix re: for a regular expression)."),
     cmd("change.summary", &[], "In the Change view: the closing summary: hunks reviewed, only scrolled past and pending, lines seen, notes, and exporting the notes."),
     cmd("change.tree", &[opt("to")], "In the Change view: show the file tree beside the diff or hide it (\"toggle\", the default), or move the keys into it and back (\"focus\"). It follows the file being read; Enter or a press on a file jumps the diff to it."),
+    cmd("change.option", &[req("name"), opt("value")], "In the Change view: a Diff option, as the Diff options menu has them. \"whitespace\" hides the changes that are only whitespace or shows them again (value \"on\", \"off\" or \"toggle\", the default): a display filter, so hunk ids, notes and stored coverage do not change, and those lines are outside the totals while it is on. \"wrap\" wraps long lines inside the text column (the same values). \"style\" is the change style: \"fill\", \"bars\", \"classic\" or \"next\" (the default). \"layout\" is \"unified\" or \"split\" (old text left, new right; \"toggle\", the default): split needs a diff column of two halves and is drawn unified where there is less, keeping the choice. Each is remembered in settings.json for every Change view."),
     // Merge requests.
     cmd("request.open", &[opt("space")], "Open the pull or merge request of a space (default: the selected one) in the browser."),
     cmd("requests.refresh", &[], "Look for the pull or merge request of every space now, and ask again a forge that was given up on (its CLI is missing or not logged in)."),
@@ -201,6 +202,10 @@ pub fn palette_entries() -> Vec<(String, String)> {
     add("Generate walkthrough", "change.generate");
     add("Closing summary", "change.summary");
     add("Toggle file tree", "change.tree");
+    add("Toggle hide whitespace changes", "change.option:whitespace");
+    add("Toggle wrap lines", "change.option:wrap");
+    add("Next change style", "change.option:style");
+    add("Toggle split view", "change.option:layout");
     add("Focus file tree", "change.tree:focus");
     add("Notes of the change", "change.notes");
     add("Go to file in the change", "change.files");

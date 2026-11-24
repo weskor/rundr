@@ -869,6 +869,16 @@ impl Rundr {
                 self.change_act(act, tx);
                 return;
             }
+            "change.option" => {
+                let Some(opt) = arg(a, "name").and_then(crate::change::options::Opt::parse) else { return self.fail("change.option: name is \"whitespace\", \"wrap\", \"style\" or \"layout\"") };
+                if self.change_front().is_none() {
+                    return self.fail("no Change view is shown");
+                }
+                if let Err(e) = self.change_set_option(opt, arg(a, "value"), tx) {
+                    return self.fail(e);
+                }
+                return;
+            }
             "change.mode" => {
                 let Some(mode) = arg(a, "mode").and_then(Mode::parse) else { return self.fail("change.mode is \"walkthrough\" or \"review\"") };
                 if self.change_front().is_none() {

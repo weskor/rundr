@@ -261,6 +261,7 @@ fn stage(s: &Rundr, v: &ChangeView, k: &Kit, space: &str, height: f32) -> El {
             .on_press_tx(|s: &mut Rundr, tx: &mut Tx| s.run("change.walk", serde_json::json!({ "to": "recentre" }), tx))
             .build(k)
             .key("walk-recentre");
+        let button = super::view::leaves_keys(button);
         stage = stage.child(views::tip_keys(&s.keymap, button, "Recentre", Some("change.walk:recentre")).pin(None, Some(8.0), Some(8.0), None));
     }
     stage
@@ -281,6 +282,7 @@ fn transport(s: &Rundr, v: &ChangeView, k: &Kit, n: usize) -> El {
             .on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.run("change.walk", serde_json::json!({ "to": action.rsplit(':').next().unwrap_or_default() }), tx))
             .build(k)
             .key(key);
+        let b = super::view::leaves_keys(b);
         views::tip_keys(&s.keymap, b, label, Some(action))
     };
     let previous = button(&icons::STEP_BACK, "walk-prev", "Previous step", "change.walk:previous", n == 0, IconButtonVariant::GhostMuted);
@@ -335,6 +337,7 @@ fn transport(s: &Rundr, v: &ChangeView, k: &Kit, n: usize) -> El {
             .on_press_tx(|s: &mut Rundr, tx: &mut Tx| s.run("change.walk", serde_json::json!({ "to": "speed" }), tx))
             .build(k)
             .key("walk-speed");
+        let b = super::view::leaves_keys(b);
         views::tip(b, "Speed: < slower, > faster")
     };
     let mute = crate::speech::supported().then(|| {
@@ -346,6 +349,7 @@ fn transport(s: &Rundr, v: &ChangeView, k: &Kit, n: usize) -> El {
             .on_press_tx(|s: &mut Rundr, tx: &mut Tx| s.run("change.walk", serde_json::json!({ "to": "mute" }), tx))
             .build(k)
             .key("walk-mute");
+        let b = super::view::leaves_keys(b);
         views::tip(b, if speaking { "Mute narration: M" } else { "Speak narration: M" })
     });
     let open = {
@@ -355,6 +359,7 @@ fn transport(s: &Rundr, v: &ChangeView, k: &Kit, n: usize) -> El {
             .on_press_tx(|s: &mut Rundr, tx: &mut Tx| s.run("change.walk", serde_json::json!({ "to": "open" }), tx))
             .build(k)
             .key("walk-open");
+        let b = super::view::leaves_keys(b);
         views::tip(b, "Open this step in Review: Enter or O")
     };
     let rule = || el().w_full().h(1.0).fill(c.border_weak).a11y_hidden();
@@ -407,6 +412,7 @@ fn code(s: &Rundr, v: &ChangeView, step: &Step, n: usize, k: &Kit, sizes: Sizes)
                     emphasised: false,
                     selectable: false,
                     buffer: false,
+                    quiet: false,
                 };
                 rows.push(view::code_row(v, &l, usize::MAX, &spec, false).key(format!("l{i}")));
             }
@@ -426,7 +432,7 @@ fn code(s: &Rundr, v: &ChangeView, step: &Step, n: usize, k: &Kit, sizes: Sizes)
                     LineKind::Context => {}
                 }
                 widest = widest.max(super::columns(code));
-                let spec = CodeLine { kind, old: None, new: None, code, colours: &[], words: &[], no_newline: false, seen: false, note: false, selected: false, emphasised: false, selectable: false, buffer: false };
+                let spec = CodeLine { kind, old: None, new: None, code, colours: &[], words: &[], no_newline: false, seen: false, note: false, selected: false, emphasised: false, selectable: false, buffer: false, quiet: false };
                 rows.push(view::code_row(v, &l, usize::MAX, &spec, false).key(format!("l{i}")));
             }
             step.hunk_ref.clone()
@@ -435,7 +441,7 @@ fn code(s: &Rundr, v: &ChangeView, step: &Step, n: usize, k: &Kit, sizes: Sizes)
     let digits = v.gutter_digits();
     // The viewport's width as the last frame laid it out, so the rows fill it when the code is narrower than it.
     let view_w = rune::memo::layout(&code_key(n)).map_or(0.0, |r| r[2]);
-    let content_w = layout::text_x(l.adv, digits, l.bar) + widest as f32 * l.adv + TRAIL;
+    let content_w = layout::text_x(l.adv, digits, l.bar, l.cells()) + widest as f32 * l.adv + TRAIL;
     let kind = icon(file_icons::file(&step.path), ICON).key("file-icon").a11y_hidden();
     let mut cell = row()
         .key("cell")

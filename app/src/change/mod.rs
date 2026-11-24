@@ -24,6 +24,8 @@ pub mod diagram;
 pub mod dwell;
 pub mod files;
 pub mod fixture;
+pub mod fixture_split;
+pub mod fixture_ws;
 pub mod generate;
 pub mod genview;
 pub mod keys;
@@ -39,8 +41,12 @@ pub mod player;
 pub mod reveal;
 pub mod refresh;
 pub mod request;
+pub mod options;
 pub mod rows;
 pub mod select;
+pub mod split;
+pub mod splitrow;
+pub mod splitview;
 pub mod shared;
 pub mod sizing;
 pub mod steps;
@@ -53,6 +59,12 @@ mod tests;
 #[cfg(test)]
 mod tab_tests;
 #[cfg(test)]
+mod options_tests;
+#[cfg(test)]
+mod ws_jump_tests;
+#[cfg(test)]
+mod split_tests;
+#[cfg(test)]
 pub(crate) mod entry_tests;
 
 use crate::state::{Host, Rundr};
@@ -62,11 +74,13 @@ use keys::{Act, Sequencer};
 pub use layers::Panel;
 use note::Compose;
 use notes::Notes;
-use rows::{Reveals, Row};
+use rows::{Quiet, Reveals, Row};
 use select::Selection;
+use split::Mates;
 use cover::Cover;
 use dwell::Dwell;
-use rundr_explain::coverage::{HunkTally, Tally, is_countable};
+use rundr_explain::coverage::{HunkTally, Tally, Tick, is_countable};
+use rundr_explain::whitespace::Ws;
 use rundr_explain::model::{CoverageFile, DiffFile, DiffIndex, Hunk, NotesFile, ResolvedChange, Step, Walkthrough};
 use rundr_explain::{paths, store};
 use steps::Check;
@@ -76,7 +90,7 @@ use rune_kit::syntax::{Highlight, Highlighter};
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ops::Range;
 use std::path::Path;
 use std::rc::Rc;
@@ -172,8 +186,8 @@ pub struct Probe {
 
 /// [`Probe`] of the worktree at `folder`; `None` when it has no change to read: no commits its target lacks (see
 /// `rundr_explain::change::commits_ahead`, one `rev-list --count` after the target is found, which is all a worktree with nothing to
-/// review costs), not a repository, or git could not say.
-pub fn probe_session(folder: &Path, root: &Path) -> Option<Probe> {
+/// review costs), not a repository, or git could not say. With `hide_ws` the figure leaves out the whitespace-only lines, as the view's does.
+pub fn probe_session(folder: &Path, root: &Path, hide_ws: bool) -> Option<Probe> {
     if rundr_explain::change::commits_ahead(folder)? == 0 {
         return None;
     }
@@ -185,7 +199,10 @@ pub fn probe_session(folder: &Path, root: &Path) -> Option<Probe> {
     let figure = rundr_explain::diff::load(Path::new(&change.repo_root), &change.base, &change.head)
         .ok()
         .zip(store::load_coverage(&dir).ok())
-        .map(|((_, index), coverage)| rundr_explain::coverage::summarize(&index, &coverage).total)
+        .map(|((_, index), coverage)| {
+            let excluded = if hide_ws { rundr_explain::coverage::excluded_lines(&index) } else { Default::default() };
+            rundr_explain::coverage::summarize(&index, &coverage, &excluded).total
+        })
         .filter(|t| t.lines_total > 0);
     Some(Probe { session: true, figure })
 }
@@ -350,6 +367,27 @@ pub struct ChangeView {
     pub range: refresh::Range,
     /// The file tree beside the diff: its model, scope, filter and what it follows (see `tree`).
     pub tree: tree::Pane,
+    /// "Hide whitespace changes" is on (`settings.json`'s `change_hide_whitespace`, set by the window: see `options`). A display filter over
+    /// the rows and the figures; the diff, the hunk ids, the notes and the stored coverage are the same either way.
+    pub hide_ws: bool,
+    /// Long lines wrap inside the text column (`settings.json`'s `change_wrap`, set by the window like [`ChangeView::hide_ws`]): rows are as
+    /// tall as their text and nothing scrolls sideways.
+    pub wrap: bool,
+    /// The diff's scroll viewport, width and height, as the last build of Review saw it: what the scroll margin and wrapped lines are counted in.
+    pub scroll_box: Cell<[f32; 2]>,
+    /// The most characters the `+N −M` of any file takes: what the block of figures on a file's header is as wide as.
+    pub delta_chars: usize,
+    /// What each line of each hunk is under that option (see [`rows::classify_kit`]), by the kit's file and hunk numbers.
+    ws: Vec<Vec<Vec<Ws>>>,
+    /// The hunks of whitespace-only changes that were opened by hand from their bar (by the kit's file and hunk numbers).
+    ws_open: HashSet<(u32, u32)>,
+    /// The diff is drawn in the split layout: `settings.json`'s `change_layout` says split and the diff column has room for two halves (see
+    /// [`ChangeView::fit_layout`]). The stored choice is the window's; this is what it comes to at the width there is.
+    pub split: bool,
+    /// Which lines share a row in the split layout, while it is on (see [`split`]).
+    mates: Mates,
+    /// How far the code is scrolled sideways by `z l` and `z h`, in points (the wheel moves the same viewport; this is where the keys left it).
+    pub xscroll: f32,
 }
 
 impl ChangeView {
@@ -404,6 +442,15 @@ impl ChangeView {
             generation: generate::Gen::default(),
             range: refresh::Range::default(),
             tree: tree::Pane::default(),
+            hide_ws: false,
+            wrap: false,
+            scroll_box: Cell::new([0.0; 2]),
+            delta_chars: 0,
+            ws: Vec::new(),
+            ws_open: HashSet::new(),
+            split: false,
+            mates: Mates::default(),
+            xscroll: 0.0,
             was_read: None,
             columns: 0,
             digits: 3,
@@ -449,7 +496,22 @@ impl ChangeView {
         self.columns = files.iter().flat_map(|f| f.hunks.iter().flat_map(|h| h.lines.iter())).map(|l| columns(&l.text)).max().unwrap_or(0);
         let last = files.iter().flat_map(|f| f.hunks.last().map(|h| h.new_start.max(h.old_start) + h.new_count.max(h.old_count))).max().unwrap_or(0);
         self.digits = (last.max(1).ilog10() + 1).max(3);
+        // What a refresh leaves folded stays folded, when its file is still viewed (below).
+        let was_folded: HashSet<String> = if left.is_some() { self.diff.files().iter().enumerate().filter(|(f, _)| self.diff.collapsed(*f)).map(|(_, file)| file.path().to_owned()).collect() } else { HashSet::new() };
+        self.ws = files.iter().map(|f| f.hunks.iter().map(rows::classify_kit).collect()).collect();
+        self.ws_open.clear();
         self.diff = DiffState::new(files);
+        self.delta_chars = self
+            .diff
+            .files()
+            .iter()
+            .map(|f| {
+                let (adds, dels) = (f.additions(), f.deletions());
+                let part = |n: usize| if n > 0 { 1 + n.to_string().len() } else { 0 };
+                part(adds) + part(dels) + usize::from(adds > 0 && dels > 0)
+            })
+            .max()
+            .unwrap_or(0);
         for (f, file) in self.diff.files().to_vec().iter().enumerate() {
             let lock = index.files.iter().find(|x| x.path == file.path()).is_some_and(|x| x.is_lock);
             if rows::initially_collapsed(file, lock) {
@@ -463,9 +525,23 @@ impl ChangeView {
         };
         self.cover = Cover::open(&index, coverage, dir.clone());
         self.notes = Notes::open(notes, dir);
+        self.cover.set_excluded(&index, if self.hide_ws { rundr_explain::coverage::excluded_lines(&index) } else { Default::default() });
         if let Some(left) = &left {
             self.cover.absorb(&index, left.cover, left.now);
             self.notes.absorb(left.notes, left.now);
+            // Which files were viewed: the same hunks, still viewed; other hunks, "Changed" (the digest the person saw stays in the coverage).
+            if let Some(old) = self.index.as_ref() {
+                self.cover.carry_files(old, left.cover, &index, left.now);
+            }
+        }
+        // A file that was ticked (every hunk marked) starts folded, as it was when it was ticked; one that is read by dwell alone does not.
+        for f in 0..self.diff.files().len() {
+            let file = &self.diff.files()[f];
+            let viewed = self.cover.summary().ticks.get(file.path()) == Some(&Tick::Viewed);
+            let ticked = viewed && self.file_map.get(f).copied().flatten().and_then(|n| index.files.get(n)).is_some_and(|x| self.cover.all_marked(x));
+            if ticked || (viewed && was_folded.contains(file.path())) {
+                self.diff.set_collapsed(f, true);
+            }
         }
         self.install_walkthrough(walkthrough);
         self.selection = None;
@@ -520,6 +596,14 @@ impl ChangeView {
         self.cover.summary().files.get(path).copied().filter(|t| t.lines_total > 0)
     }
 
+    /// A file that counts whose every changed line is whitespace only, while those are hidden: it has no figure of its own then, and its header
+    /// says why instead of "not counted".
+    pub fn file_quiet(&self, f: usize) -> bool {
+        let Some(file) = index_file(&self.index, &self.file_map, f).filter(|file| is_countable(file)) else { return false };
+        let all: Vec<(usize, usize)> = file.hunks.iter().enumerate().flat_map(|(h, hunk)| hunk.lines.iter().enumerate().filter(|(_, l)| l.is_changed()).map(move |(i, _)| (h, i))).collect();
+        self.hide_ws && !all.is_empty() && all.iter().all(|(h, i)| self.quiet_class(f, *h, *i) != Ws::No)
+    }
+
     /// The change's changed lines seen and in all, and its hunks read and in all.
     pub fn total(&self) -> Tally {
         self.cover.summary().total
@@ -527,7 +611,8 @@ impl ChangeView {
 
     /// A changed line of a counted file that has not been seen yet.
     fn unseen(&self, f: u32, h: u32, i: u32) -> bool {
-        index_hunk(&self.index, &self.file_map, f as usize, h as usize).is_some_and(|(file, hunk)| is_countable(file) && hunk.lines.get(i as usize).is_some_and(|l| l.is_changed()) && !self.cover.line_seen(hunk, i))
+        index_hunk(&self.index, &self.file_map, f as usize, h as usize)
+            .is_some_and(|(file, hunk)| is_countable(file) && hunk.lines.get(i as usize).is_some_and(|l| l.is_changed()) && !self.cover.is_excluded(&hunk.id, i) && !self.cover.line_seen(hunk, i))
     }
 
     /// Looks at what is in view at `now` (the window's clock) and marks the changed lines that have been in view for
@@ -540,11 +625,12 @@ impl ChangeView {
             return false;
         }
         let end = self.visible.end.min(self.rows.len());
+        // A split row holds two lines, and both are read with it.
         let in_view: Vec<dwell::Key> = self.rows[self.visible.start.min(end)..end]
             .iter()
-            .filter_map(|row| match *row {
-                Row::Line { f, h, i } if self.unseen(f, h, i) => Some((f, h, i)),
-                _ => None,
+            .flat_map(|row| match *row {
+                Row::Line { f, h, i } => [Some(i), self.mate(f as usize, h as usize, i as usize)].into_iter().flatten().filter(|&line| self.unseen(f, h, line)).map(|line| (f, h, line)).collect::<Vec<_>>(),
+                _ => Vec::new(),
             })
             .collect();
         self.dwell.observe(in_view, now);
@@ -571,25 +657,53 @@ impl ChangeView {
         self.dwell.clear();
     }
 
-    /// `m` marks the hunk under the cursor as read (or takes the mark off), `M` every hunk of its file; on a file's
-    /// header both mean the file. A file that is not counted says so instead.
-    pub fn mark(&mut self, whole_file: bool, now: f64) -> Result<(), String> {
+    /// `m` marks the hunk under the cursor as read (or takes the mark off); `M`, and `m` on a file's header, tick the file (see
+    /// [`ChangeView::tick_file`]). A file that is not counted says so instead.
+    pub fn mark(&mut self, whole_file: bool, now: f64, tx: &mut Tx) -> Result<(), String> {
         let Some(row) = self.row(self.cursor) else { return Ok(()) };
         let Some(file) = index_file(&self.index, &self.file_map, row.file()) else { return Ok(()) };
         if !is_countable(file) {
             return Err(format!("{} is not counted toward coverage", file.path));
         }
         let hunk = match row {
-            Row::Hunk { h, .. } | Row::Line { h, .. } | Row::Saved { h, .. } | Row::Compose { h, .. } => Some(h as usize),
+            Row::Hunk { h, .. } | Row::Ws { h, .. } | Row::Line { h, .. } | Row::Saved { h, .. } | Row::Compose { h, .. } => Some(h as usize),
             Row::Bar { gap, .. } | Row::Ctx { gap, .. } => Some(gap as usize),
             Row::File(_) | Row::Note(_) | Row::Code { .. } => None,
         };
-        let hunks: Vec<usize> = match hunk.filter(|_| !whole_file) {
-            Some(h) => vec![h],
-            None => (0..file.hunks.len()).collect(),
-        };
+        match hunk.filter(|_| !whole_file) {
+            Some(h) => {
+                if let Some(index) = self.index.as_ref() {
+                    self.cover.toggle_marked(index, file, &[h], now);
+                }
+                Ok(())
+            }
+            None => self.tick_file(row.file(), now, tx),
+        }
+    }
+
+    /// What a file's box shows: `Viewed` when every hunk of it that counts is read (marked, or every line seen), `Changed` when the file was
+    /// viewed and the range now has other hunks in it, none when it is not viewed or does not count.
+    pub fn tick(&self, f: usize) -> Option<Tick> {
+        let path = self.diff.files().get(f)?.path();
+        self.cover.summary().ticks.get(path).copied()
+    }
+
+    /// The box of a file's header, or `M`: a file that is not ticked, or is ticked only because it was read by dwell, gets every hunk marked
+    /// and is folded to its header (what is read is read; the file is out of the way). A file that was ticked this way is unticked: what was
+    /// read in it is taken back and it is unfolded. Not for a file that is not counted.
+    pub fn tick_file(&mut self, f: usize, now: f64, tx: &mut Tx) -> Result<(), String> {
+        let Some(file) = index_file(&self.index, &self.file_map, f) else { return Ok(()) };
+        if !is_countable(file) {
+            return Err(format!("{} is not counted toward coverage", file.path));
+        }
+        let untick = self.tick(f) == Some(Tick::Viewed) && self.cover.all_marked(file);
         if let Some(index) = self.index.as_ref() {
-            self.cover.toggle_marked(index, file, &hunks, now);
+            self.cover.set_file_viewed(index, file, !untick, now);
+        }
+        self.diff.set_collapsed(f, !untick);
+        self.rebuild_rows();
+        if let Some(i) = rows::file_row(&self.rows, f) {
+            self.move_to(i, tx);
         }
         Ok(())
     }
@@ -607,50 +721,65 @@ impl ChangeView {
     /// How step `n`'s box in the rail looks.
     pub fn check_of(&self, n: usize) -> Check {
         match (self.steps().get(n), self.index.as_ref()) {
-            (Some(step), Some(index)) => steps::check(step, index, &self.cover.file()),
+            (Some(step), Some(index)) => steps::check(step, index, &self.cover.file(), &self.cover.excluded()),
             _ => Check::Open,
         }
     }
 
     /// How many changed lines of step `n`'s excerpt are still to be read, where its hunk is in the diff.
     pub fn unread_of(&self, n: usize) -> Option<usize> {
-        steps::unread(self.steps().get(n)?, self.index.as_ref()?, &self.cover.file())
+        steps::unread(self.steps().get(n)?, self.index.as_ref()?, &self.cover.file(), &self.cover.excluded())
     }
 
     /// The step the cursor is in: the one the player is on (`walk.step`) when its excerpt holds the cursor's line, so Review and the
     /// player agree about the step when two overlap; else the step that owns the hunk under the cursor: the first on that hunk whose
     /// lines hold the cursor's line, else the first on the hunk; none when no step is on it (or the cursor is on a file's header).
     pub fn step_at_cursor(&self) -> Option<usize> {
-        let (f, h, line) = match self.row(self.cursor)? {
-            Row::Hunk { f, h } | Row::Saved { f, h, .. } | Row::Compose { f, h } => (f, h, None),
-            Row::Line { f, h, i } => (f, h, Some(i)),
-            Row::Bar { f, gap } | Row::Ctx { f, gap, .. } => (f, gap, None),
+        let (f, h, lines): (u32, u32, Vec<u32>) = match self.row(self.cursor)? {
+            Row::Hunk { f, h } | Row::Ws { f, h } | Row::Saved { f, h, .. } | Row::Compose { f, h } => (f, h, Vec::new()),
+            // A row can hold two lines (a split row; a whitespace-only pair drawn as one): either may be the step's.
+            Row::Line { f, h, i } => (f, h, self.row_lines(f as usize, h as usize, i)),
+            Row::Bar { f, gap } | Row::Ctx { f, gap, .. } => (f, gap, Vec::new()),
             Row::File(_) | Row::Note(_) | Row::Code { .. } => return None,
         };
         let (_, hunk) = index_hunk(&self.index, &self.file_map, f as usize, h as usize)?;
-        let shown = self.steps().get(self.walk.step).filter(|s| s.hunk_id == hunk.id && line.is_some_and(|l| (s.line_start..=s.line_end).contains(&l)));
-        if shown.is_some() {
+        let holds = |s: &Step, l: &u32| s.hunk_id == hunk.id && (s.line_start..=s.line_end).contains(l);
+        if self.steps().get(self.walk.step).is_some_and(|s| lines.iter().any(|l| holds(s, l))) {
             return Some(self.walk.step);
         }
-        steps::owner(self.steps(), &hunk.id, line)
+        let holding = lines.iter().find_map(|l| steps::owner(self.steps(), &hunk.id, Some(*l)).filter(|n| holds(&self.steps()[*n], l)));
+        holding.or_else(|| steps::owner(self.steps(), &hunk.id, lines.first().copied()))
     }
 
-    /// Moves the cursor to the first line of step `n`'s excerpt, unfolding its file when it is folded. The keyboard goes
-    /// back to the diff. False when the step's hunk is not in this diff.
+    /// Moves the cursor to the row of the first line of step `n`'s excerpt (see [`ChangeView::reveal`]: its file unfolded, and, under "hide
+    /// whitespace changes", the bar of a hunk of whitespace-only changes opened, so the excerpt is on screen: the person asked to see that code),
+    /// the hunk's own row where the line has none. The keyboard goes back to the diff. False when the step's hunk is not in this diff.
     pub fn show_step(&mut self, n: usize, tx: &mut Tx) -> bool {
         let Some(step) = self.steps().get(n).cloned() else { return false };
         let Some(f) = self.diff.file_index(&step.path) else { return false };
         let Some(h) = index_file(&self.index, &self.file_map, f).and_then(|file| file.hunks.iter().position(|h| h.id == step.hunk_id)) else { return false };
+        let Some(at) = self.reveal(f, h, Some(step.line_start)) else { return false };
+        self.rail = Rail { focus: false, cursor: n };
+        self.move_to(at, tx);
+        true
+    }
+
+    /// The row to put the cursor on for line `line` of hunk `h` of file `f` (the hunk's own row with none), after opening what hides it: a
+    /// folded file unfolds, and a hunk folded to one bar of whitespace-only changes (`Row::Ws`) opens when a line of it is asked for, like a
+    /// press on the bar does, so that the line is a row and is seen. A jump to a hunk itself lands on its bar. A line with no row of its own (the
+    /// removed half of a whitespace-only pair, which is drawn with its added partner) is its partner's row; a line that is nowhere falls back to the
+    /// hunk's row. `None` when the file or the hunk is not in the rows.
+    pub(super) fn reveal(&mut self, f: usize, h: usize, line: Option<u32>) -> Option<usize> {
+        self.diff.files().get(f)?;
         if self.diff.collapsed(f) {
             self.diff.set_collapsed(f, false);
             self.rebuild_rows();
         }
-        let (f, h) = (f as u32, h as u32);
-        let at = self.rows.iter().position(|r| *r == Row::Line { f, h, i: step.line_start }).or_else(|| self.rows.iter().position(|r| *r == Row::Hunk { f, h }));
-        let Some(at) = at else { return false };
-        self.rail = Rail { focus: false, cursor: n };
-        self.move_to(at, tx);
-        true
+        let (fu, hu) = (f as u32, h as u32);
+        if line.is_some() && self.rows.contains(&Row::Ws { f: fu, h: hu }) {
+            self.open_quiet(fu, hu);
+        }
+        line.and_then(|i| self.line_row(fu, hu, i)).or_else(|| self.rows.iter().position(|r| matches!(*r, Row::Hunk { f: rf, h: rh } | Row::Ws { f: rf, h: rh } if (rf, rh) == (fu, hu))))
     }
 
     /// `space s`: the keys go to the rail of steps, or back to the diff. Without a rail nothing moves.
@@ -678,15 +807,73 @@ impl ChangeView {
         self.rebuild_rows_keeping(before);
     }
 
+    /// The hunks of whitespace-only changes that stay open while "hide whitespace changes" is on: the ones opened from their bar, and the one
+    /// the selection is in.
+    fn quiet_open(&self) -> HashSet<(u32, u32)> {
+        let mut open = self.ws_open.clone();
+        open.extend(self.selection.map(|s| (s.f, s.h)));
+        open
+    }
+
+    /// "Hide whitespace changes" on or off for this view: the rows and the figures change, the diff and what is stored do not. True when it
+    /// was another setting. Not before the change has loaded: the flag is all there is to set then, and the load reads it.
+    pub fn set_hide_whitespace(&mut self, on: bool) -> bool {
+        if self.hide_ws == on {
+            return false;
+        }
+        self.hide_ws = on;
+        self.ws_open.clear();
+        if let Some(index) = self.index.as_ref() {
+            self.cover.set_excluded(index, if on { rundr_explain::coverage::excluded_lines(index) } else { Default::default() });
+            self.dwell.clear();
+            self.rebuild_rows();
+        }
+        true
+    }
+
+    /// What line `i` of hunk `h` of file `f` is under "hide whitespace changes": [`Ws::No`] while the option is off and for a real change. A
+    /// line that is not `No` is drawn as an unchanged line, is outside the totals, and, removed with a partner, has no row of its own.
+    pub fn quiet_class(&self, f: usize, h: usize, i: usize) -> Ws {
+        if !self.hide_ws {
+            return Ws::No;
+        }
+        self.ws.get(f).and_then(|hunks| hunks.get(h)).and_then(|lines| lines.get(i)).copied().unwrap_or(Ws::No)
+    }
+
+    /// Whether line `i` of hunk `h` of file `f` is a removed line that is drawn together with its added partner: it has no row.
+    pub fn line_hidden(&self, f: usize, h: usize, i: usize) -> bool {
+        let removed = self.diff.files().get(f).and_then(|file| file.hunks.get(h)).and_then(|hunk| hunk.lines.get(i)).is_some_and(|l| l.kind == rune_kit::diff::LineKind::Removed);
+        removed && matches!(self.quiet_class(f, h, i), Ws::Pair(_))
+    }
+
+    /// How many changed lines a folded hunk of whitespace-only changes holds (what its bar says).
+    pub fn quiet_count(&self, f: usize, h: usize) -> usize {
+        self.ws.get(f).and_then(|hunks| hunks.get(h)).map_or(0, |lines| lines.iter().filter(|w| **w != Ws::No).count())
+    }
+
+    /// The whitespace-only hunk bar `Enter`, `z o` or a press opens: its hunk shows as it is, a header and its lines.
+    fn open_quiet(&mut self, f: u32, h: u32) {
+        self.ws_open.insert((f, h));
+        self.rebuild_rows();
+    }
+
     /// [`ChangeView::rebuild_rows`] with the cursor kept on `before` (`None`: on its place in the list). While the file buffer
     /// is open the diff's rows are not the ones drawn: they are laid out again when it closes.
     pub(super) fn rebuild_rows_keeping(&mut self, before: Option<Row>) {
         if self.defer_rows() {
             return;
         }
-        self.rows = rows::build_with(&self.diff, &self.reveals, &self.inserts());
+        let open = self.quiet_open();
+        let quiet = self.hide_ws.then_some(Quiet { classes: &self.ws, open: &open });
+        self.mates = if self.split { Mates::build(self.diff.files(), self.hide_ws.then_some(self.ws.as_slice())) } else { Mates::default() };
+        self.rows = rows::build_with(&self.diff, &self.reveals, &self.inserts(), quiet.as_ref(), self.split.then_some(&self.mates));
         self.rows_rev += 1;
         if let Some(row) = before {
+            // A removed line whose row is its added partner's (the layout changed, or the pairs did) is that row.
+            let row = match row {
+                Row::Line { f, h, i } if !self.rows.contains(&row) => self.mate(f as usize, h as usize, i as usize).map_or(row, |m| Row::Line { f, h, i: m }),
+                row => row,
+            };
             self.cursor = rows::keep(&self.rows, row, self.cursor);
         }
         self.cursor = self.cursor.min(self.rows.len().saturating_sub(1));
@@ -705,7 +892,7 @@ impl ChangeView {
         let hunks = file.hunks.len() as u32;
         Some(match row {
             Row::File(_) | Row::Note(_) | Row::Code { .. } => Anchor { path, hunk: None, line: None },
-            Row::Hunk { h, .. } | Row::Saved { h, .. } | Row::Compose { h, .. } => Anchor { path, hunk: Some(h), line: None },
+            Row::Hunk { h, .. } | Row::Ws { h, .. } | Row::Saved { h, .. } | Row::Compose { h, .. } => Anchor { path, hunk: Some(h), line: None },
             Row::Line { h, i, .. } => Anchor { path, hunk: Some(h), line: Some(i) },
             Row::Bar { gap, .. } | Row::Ctx { gap, .. } => Anchor { path, hunk: Some(gap).filter(|g| *g < hunks), line: None },
         })
@@ -717,8 +904,8 @@ impl ChangeView {
         let find = |row: Row| self.rows.iter().position(|r| *r == row);
         let in_file = || find(Row::File(f));
         match (a.hunk, a.line) {
-            (Some(h), Some(i)) => find(Row::Line { f, h, i }).or_else(|| find(Row::Hunk { f, h })).or_else(in_file),
-            (Some(h), None) => find(Row::Hunk { f, h }).or_else(in_file),
+            (Some(h), Some(i)) => self.line_row(f, h, i).or_else(|| find(Row::Hunk { f, h })).or_else(|| find(Row::Ws { f, h })).or_else(in_file),
+            (Some(h), None) => find(Row::Hunk { f, h }).or_else(|| find(Row::Ws { f, h })).or_else(in_file),
             _ => in_file(),
         }
     }
@@ -742,6 +929,14 @@ impl ChangeView {
         match self.diff.hidden(f, gap).unwrap_or(0) {
             1 => "1 unmodified line".to_owned(),
             n => format!("{n} unmodified lines"),
+        }
+    }
+
+    /// The words of a hunk's bar while its whitespace-only changes are hidden.
+    pub fn ws_text(&self, f: usize, h: usize) -> String {
+        match self.quiet_count(f, h) {
+            1 => "whitespace only \u{b7} 1 line".to_owned(),
+            n => format!("whitespace only \u{b7} {n} lines"),
         }
     }
 
@@ -770,7 +965,20 @@ impl ChangeView {
             Row::Bar { f, gap } => Cow::Owned(self.bar_text(f as usize, gap as usize)),
             Row::Ctx { f, new, .. } => Cow::Borrowed(self.ctx_text(f as usize, new)),
             Row::Hunk { f, h } => Cow::Owned(self.hunk_title(f as usize, h as usize)),
-            Row::Line { f, h, i } => Cow::Borrowed(files[f as usize].hunks[h as usize].lines[i as usize].text.as_str()),
+            Row::Ws { f, h } => Cow::Owned(self.ws_text(f as usize, h as usize)),
+            // A split row's two halves are one text for search (the old half's, a line break, the new half's): a match is on one side or the other
+            // by where it is in it, and no query holds a line break.
+            Row::Line { f, h, i } => {
+                let lines = &files[f as usize].hunks[h as usize].lines;
+                match self.mate(f as usize, h as usize, i as usize) {
+                    Some(_) => {
+                        let pair = self.pair_at(f as usize, h as usize, i);
+                        let (old, new) = (pair.old.unwrap_or(i), pair.new.unwrap_or(i));
+                        Cow::Owned(format!("{}\n{}", lines[old as usize].text, lines[new as usize].text))
+                    }
+                    None => Cow::Borrowed(lines[i as usize].text.as_str()),
+                }
+            }
             Row::Saved { n, .. } => Cow::Owned(self.notes.get(n as usize).map(|note| note.body.clone()).unwrap_or_default()),
             Row::Code { no } => Cow::Borrowed(self.buffer_text(no)),
         }
@@ -835,8 +1043,35 @@ impl ChangeView {
         if self.rows.is_empty() {
             return;
         }
-        let at = rows::margin_row(self.rows.len(), from, self.cursor);
+        let (n, viewport) = (self.rows.len(), self.scroll_box.get()[1]);
+        // Wrapped lines make tall rows: the margin gives way before the cursor's own row would scroll out of view.
+        let at = if self.wrap && viewport > 0.0 { rows::margin_row_tall(n, from, self.cursor, viewport, |i| self.row_height(i)) } else { rows::margin_row(n, from, self.cursor) };
         tx.scroll_into_view(view::row_key(self.rows[at]));
+    }
+
+    /// How tall row `i` is, estimated: a file's header, a bar and a note are what they are drawn as, a line of code takes as many
+    /// lines as its text wraps to in the text column (see [`rows::wrapped_lines`]). What is not laid out yet is only known this way.
+    fn row_height(&self, i: usize) -> f32 {
+        let Some(&row) = self.rows.get(i) else { return view::LINE_H };
+        match row {
+            Row::File(_) => view::FILE_H,
+            Row::Bar { .. } | Row::Hunk { .. } | Row::Ws { .. } => view::BAR_H,
+            Row::Note(_) => view::NOTE_H,
+            Row::Saved { .. } | Row::Compose { .. } => 3.0 * view::LINE_H,
+            Row::Line { .. } | Row::Ctx { .. } | Row::Code { .. } => {
+                let [width, _] = self.scroll_box.get();
+                let bar = layout::bar_w(crate::settings::ChangeStyle::Fill);
+                // A split row is as tall as the taller of its two halves, each wrapped in its own column.
+                if self.drawn_split() && self.split_file(row.file()) {
+                    let cols = (layout::split_text_w(view::ADV, self.gutter_digits(), bar, width) / view::ADV).floor().max(1.0) as usize;
+                    let text = self.text_of(row);
+                    return text.split('\n').map(|half| rows::wrapped_lines(half, cols)).max().unwrap_or(1) as f32 * view::LINE_H;
+                }
+                let text_w = width - layout::text_x(view::ADV, self.gutter_digits(), bar, layout::CELLS_UNIFIED) - layout::TRAIL;
+                let cols = (text_w / view::ADV).floor().max(1.0) as usize;
+                rows::wrapped_lines(&self.text_of(row), cols) as f32 * view::LINE_H
+            }
+        }
     }
 
     /// One motion of the buffer: where the cursor goes.
@@ -883,6 +1118,10 @@ impl ChangeView {
         let want = match row {
             Row::Bar { f, gap } => Want { file: f as usize, gap: gap as usize, how: Open::All },
             Row::Hunk { f, h } => Want { file: f as usize, gap: h as usize, how: Open::Around },
+            Row::Ws { f, h } => {
+                self.open_quiet(f, h);
+                return Ok(true);
+            }
             Row::File(f) if self.diff.collapsed(f as usize) => {
                 self.diff.set_collapsed(f as usize, false);
                 self.rebuild_rows();
@@ -1059,8 +1298,27 @@ impl ChangeView {
 
     // ---- what the footer says ----------------------------------------------------------
 
+    /// Where the cursor is: `file 3/26 · hunk 7/41 · line 212`, and, in the split layout, when the search's match is on a changed pair's row, the
+    /// side it is on (`· match on the old side`).
     pub fn position(&self) -> String {
-        rows::position(&self.diff, &self.rows, self.cursor)
+        let mut place = rows::position(&self.diff, &self.rows, self.cursor);
+        if let (Some(Row::Line { f, h, i }), Some((row, col))) = (self.row(self.cursor), self.search.at)
+            && row == self.cursor
+            && !self.search.query.is_empty()
+            && let Some(side) = self.match_side(f as usize, h as usize, i, col)
+        {
+            place.push_str(&format!(" \u{b7} match on the {} side", if side == Side::Old { "old" } else { "new" }));
+        }
+        place
+    }
+
+    /// The side a search match at byte `col` of the row's text is on, for a row that holds a changed pair (its text is the old half's, a line
+    /// break and the new half's; see [`ChangeView::text_of`]).
+    pub fn match_side(&self, f: usize, h: usize, i: u32, col: usize) -> Option<Side> {
+        self.mate(f, h, i as usize)?;
+        let old = self.pair_at(f, h, i).old?;
+        let len = self.diff.files().get(f)?.hunks.get(h)?.lines.get(old as usize)?.text.len();
+        Some(if col <= len { Side::Old } else { Side::New })
     }
 
     /// The next useful key for what is under the cursor.
@@ -1083,6 +1341,7 @@ impl ChangeView {
             Some(Row::File(_)) => "Enter folds the file · ] next file",
             Some(Row::Bar { .. }) => "Enter opens the collapsed lines",
             Some(Row::Hunk { .. }) => "Enter shows the code around it · c note on the hunk · ] c next hunk",
+            Some(Row::Ws { .. }) => "Enter opens the hunk · every change in it is whitespace only",
             Some(Row::Saved { .. }) => "e edits the note · d d deletes it",
             Some(Row::Line { .. }) if self.search.query.is_empty() => "j k move · c note · V select lines · / search · q closes the tab",
             Some(_) if !self.search.query.is_empty() => "n next match · N previous",
@@ -1211,7 +1470,7 @@ impl Rundr {
     /// Whether keys go to the view: it is in front, nothing floats over it, and no input of its own (the search, the composer,
     /// the grep, the file picker) is typing.
     pub fn change_has_keys(&self) -> bool {
-        self.overlays.is_empty() && !self.change_picker.is_open() && self.change_front().is_some_and(|id| self.changes.get(id).is_none_or(ChangeView::keys_free))
+        self.overlays.is_empty() && !self.change_picker.is_open() && !self.change_options_open && self.change_front().is_some_and(|id| self.changes.get(id).is_none_or(ChangeView::keys_free))
     }
 
     /// Whether the front view's rows in sight are being read: the window is active, nothing floats over the view, it is in
@@ -1221,6 +1480,7 @@ impl Rundr {
         self.window_active
             && self.overlays.is_empty()
             && !self.change_picker.is_open()
+            && !self.change_options_open
             && self.change_front().and_then(|id| self.changes.get(id)).is_some_and(|v| v.started && v.mode == Mode::Review && !v.search.open && !v.covered())
     }
 
@@ -1277,12 +1537,13 @@ impl Rundr {
         }
         let wants = self.chips_to_read();
         let root = crate::settings::home_dir().join("explain");
+        let hide_ws = self.settings.change_hide_whitespace;
         for (id, folder, look) in wants {
             // What was read before stays until the new reading lands, so the chip does not blink at each look.
             self.change_chips.entry(id.clone()).and_modify(|c| c.look = look).or_insert(Chip { look, session: None, figure: None });
             let root = root.clone();
             self.host.spawn("rundr-change-chip", move |host: Host| {
-                let probed = probe_session(Path::new(&folder), &root);
+                let probed = probe_session(Path::new(&folder), &root, hide_ws);
                 host.post(move |s: &mut Rundr, _tx: &mut Tx| {
                     if let Some(chip) = s.change_chips.get_mut(&id).filter(|c| c.look == look) {
                         chip.session = probed.map(|p| p.session);
@@ -1366,7 +1627,11 @@ impl Rundr {
         }
         self.change_loads += 1;
         let load_id = self.change_loads;
-        self.changes.insert(id.to_owned(), ChangeView::new(load_id));
+        let mut view = ChangeView::new(load_id);
+        view.hide_ws = self.settings.change_hide_whitespace;
+        view.wrap = self.settings.change_wrap;
+        view.fit_layout(self.settings.change_layout, 0.0);
+        self.changes.insert(id.to_owned(), view);
         let folder = self.folder_for(id);
         let space = id.to_owned();
         let root = crate::settings::home_dir().join("explain");
@@ -1421,6 +1686,13 @@ impl Rundr {
         for id in open {
             self.ensure_change(&id);
             changed = true;
+        }
+        // The layout the choice and the width come to (the file tree opened, the window resized, the rail appeared): the rows are made again.
+        if self.change_fit_layouts() {
+            changed = true;
+            if let Some(v) = self.change_front().map(str::to_owned).and_then(|id| self.changes.get(&id)) {
+                v.show_cursor(tx);
+            }
         }
         // A view that is not in front is not being read, and when it comes back nothing is marked until a key is pressed in it.
         let front = self.change_front().map(str::to_owned);
@@ -1637,7 +1909,7 @@ impl Rundr {
                 Act::SearchNext | Act::SearchPrev => toast = v.search_step(act == Act::SearchNext, tx).map(|m| ("Search", m)),
                 Act::FoldFile => v.toggle_file(tx),
                 Act::MarkHunk | Act::MarkFile => {
-                    if let Err(message) = v.mark(act == Act::MarkFile, tx.clock()) {
+                    if let Err(message) = v.mark(act == Act::MarkFile, tx.clock(), tx) {
                         toast = Some(("Coverage", message));
                     }
                 }
@@ -1698,7 +1970,7 @@ impl Rundr {
                 return;
             }
             v.rail.focus = false;
-            if matches!(v.rows[i], Row::Bar { .. } | Row::Hunk { .. }) {
+            if matches!(v.rows[i], Row::Bar { .. } | Row::Hunk { .. } | Row::Ws { .. }) {
                 // What opens changes the rows: the row pressed is under the pointer, so nothing is scrolled to it first.
                 v.cursor = i;
                 if let Err(w) = v.open_at_cursor(tx) {
@@ -1724,6 +1996,32 @@ impl Rundr {
         v.rail.focus = false;
         if let Err(w) = v.open(Want { file: f, gap, how }) {
             self.fetch_texts(&id, w, tx);
+        }
+        self.change_remember(tx);
+    }
+
+    /// A press on the bar of a hunk of whitespace-only changes (its button, or the row): the hunk opens, the cursor on its header.
+    pub fn change_open_ws(&mut self, f: usize, h: usize, tx: &mut Tx) {
+        let Some(id) = self.change_front().map(str::to_owned) else { return };
+        let Some(v) = self.changes.get_mut(&id) else { return };
+        let (fu, hu) = (f as u32, h as u32);
+        v.open_quiet(fu, hu);
+        v.rail.focus = false;
+        if let Some(i) = v.rows.iter().position(|r| *r == (Row::Hunk { f: fu, h: hu })) {
+            v.move_to(i, tx);
+        }
+        self.change_remember(tx);
+    }
+
+    /// A press on a file header's box: tick the file (every hunk of it marked, and it folds) or untick it (what was read is taken back, and it unfolds).
+    pub fn change_tick(&mut self, f: usize, tx: &mut Tx) {
+        let Some(id) = self.change_front().map(str::to_owned) else { return };
+        let Some(v) = self.changes.get_mut(&id) else { return };
+        v.rail.focus = false;
+        let ticked = v.tick_file(f, tx.clock(), tx);
+        v.watch_offer();
+        if let Err(message) = ticked {
+            self.toast("Coverage", message, false, None);
         }
         self.change_remember(tx);
     }

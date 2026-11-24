@@ -24,7 +24,7 @@ const ADD_CHORD: &str = if cfg!(target_os = "macos") { "\u{2318}\u{21a9}" } else
 /// Columns bar, A and B of a row that is not a line of code and has no height of its own: empty room, so the text starts in
 /// column C like every other row's.
 fn grid_room(v: &ChangeView, l: &Look) -> El {
-    row().key("lead").w(layout::grid_w(l.adv, v.gutter_digits(), l.bar)).self_stretch().a11y_hidden()
+    row().key("lead").w(layout::grid_w(l.adv, v.gutter_digits(), l.bar, l.cells())).self_stretch().a11y_hidden()
 }
 
 /// A saved note: a card in column C under the line (or the hunk's header) it is on. The cursor on it shows the keys that edit
@@ -138,7 +138,7 @@ pub(super) fn picker(s: &Rundr, v: &ChangeView, k: &Kit, layer: &mut Vec<El>) ->
         .expanded(s.change_picker.is_open())
         .build(k)
         .key("change-files");
-    let trigger = views::tip_keys(&s.keymap, trigger, "Go to file", Some("change.files"));
+    let trigger = views::tip_keys(&s.keymap, super::view::leaves_keys(trigger), "Go to file", Some("change.files"));
     let empty = match &v.files.state {
         Files::NotAsked | Files::Loading => "Reading the files\u{2026}".to_owned(),
         Files::Failed(message) => message.clone(),

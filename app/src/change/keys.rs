@@ -75,6 +75,17 @@ pub enum Act {
     TreeToggle,
     /// `space o` and `change.tree:focus`: the keys go into the file tree (showing it first), or back to the diff.
     TreeFocus,
+    /// `space w` and `change.option:whitespace`: hide the changes that are only whitespace, or show them again.
+    ToggleWhitespace,
+    /// `space l` and `change.option:wrap`: wrap long lines inside the text column, or scroll them sideways again.
+    ToggleWrap,
+    /// `space y` and `change.option:style`: the next change style (fill, bars, classic).
+    CycleStyle,
+    /// `space v` and `change.option:layout`: the other layout, unified or split.
+    ToggleLayout,
+    /// `z l` and `z h`: scroll the code sideways by eight columns (both halves of a split row together).
+    ScrollRight,
+    ScrollLeft,
 }
 
 impl Act {
@@ -154,6 +165,12 @@ pub const BINDINGS: &[(&[&str], Act)] = &[
     (&["space", "e"], Act::OpenSummary),
     (&["space", "t"], Act::TreeToggle),
     (&["space", "o"], Act::TreeFocus),
+    (&["space", "w"], Act::ToggleWhitespace),
+    (&["space", "l"], Act::ToggleWrap),
+    (&["space", "y"], Act::CycleStyle),
+    (&["space", "v"], Act::ToggleLayout),
+    (&["z", "l"], Act::ScrollRight),
+    (&["z", "h"], Act::ScrollLeft),
 ];
 
 /// Prefixes with nothing bound on their own to fire. After `space` the next key is swallowed even when it starts nothing (a
@@ -295,6 +312,12 @@ pub fn listing() -> Vec<(String, &'static str)> {
         ("space g", "Search the whole repository"),
         ("space e", "The closing summary, and exporting the notes"),
         ("space t", "Show or hide the file tree beside the diff"),
+        ("space w", "Hide the changes that are only whitespace, or show them (Diff options)"),
+        ("space l", "Wrap long lines in the text column, or scroll them sideways (Diff options)"),
+        ("space y", "Change style: fill, bars, classic, in turn (Diff options)"),
+        ("space v", "Layout: unified, or split with the old text left and the new right where the diff has room (Diff options)"),
+        ("z l", "Scroll the code sideways to the right (both halves of a split row move together)"),
+        ("z h", "Scroll the code sideways to the left"),
         ("space o", "Move the keys into the file tree and back: j k move, h l close or open a folder, Enter jumps to the file, / filters, Escape gives the keys back"),
     ];
     rows.iter().map(|(k, a)| ((*k).to_owned(), *a)).collect()
@@ -417,7 +440,7 @@ mod tests {
         s.feed("space", 0.0);
         assert_eq!(s.feed("s", 0.5), Fed { fired: vec![Act::Rail], taken: true });
         assert_eq!(s.pending(), "");
-        for (key, act) in [("n", Act::OpenNotes), ("f", Act::OpenFiles), ("g", Act::OpenGrep), ("e", Act::OpenSummary), ("t", Act::TreeToggle), ("o", Act::TreeFocus)] {
+        for (key, act) in [("n", Act::OpenNotes), ("f", Act::OpenFiles), ("g", Act::OpenGrep), ("e", Act::OpenSummary), ("t", Act::TreeToggle), ("o", Act::TreeFocus), ("w", Act::ToggleWhitespace), ("l", Act::ToggleWrap), ("y", Act::CycleStyle), ("v", Act::ToggleLayout)] {
             s.feed("space", 1.0);
             assert_eq!(s.feed(key, 1.1), Fed { fired: vec![act], taken: true }, "space {key}");
             assert_eq!(s.pending(), "");

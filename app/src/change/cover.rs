@@ -9,7 +9,7 @@
 //! failures, not once per try.
 
 use super::shared::Registry;
-use rundr_explain::coverage::{self, SeenVia, Summary, is_countable};
+use rundr_explain::coverage::{self, Excluded, SeenVia, Summary, is_countable};
 use rundr_explain::model::{CoverageFile, DiffFile, DiffIndex, Hunk};
 use rundr_explain::store::{self, StoreError};
 use std::cell::{Ref, RefCell};
@@ -26,6 +26,9 @@ struct State {
     dir: Option<PathBuf>,
     coverage: CoverageFile,
     summary: Summary,
+    /// The changed lines that count for nothing while "hide whitespace changes" is on (see `rundr_explain::whitespace`): in no total, never
+    /// marked as seen, never written. Empty while the option is off. A display filter: `coverage` is the same either way.
+    excluded: Excluded,
     /// The clock reading of the last change that is not written yet.
     changed: Option<f64>,
     /// The last write failed and it has been reported: a failure in a run of them says nothing more.
@@ -45,11 +48,33 @@ impl Cover {
     /// The coverage of the session in `dir`: the one another view of it holds, when there is one (what was read from the disk is
     /// older than that), else a new one starting from `coverage`. Without a folder it is the view's own.
     pub fn open(index: &DiffIndex, coverage: CoverageFile, dir: Option<PathBuf>) -> Cover {
-        let make = || State { summary: coverage::summarize(index, &coverage), coverage, dir: dir.clone(), changed: None, failing: false };
+        let make = || State { summary: coverage::summarize(index, &coverage, &Excluded::new()), coverage, dir: dir.clone(), excluded: Excluded::new(), changed: None, failing: false };
         match &dir {
             Some(dir) => Cover { shared: LIVE.with(|live| live.get_or(dir, make)) },
             None => Cover { shared: Rc::new(RefCell::new(make())) },
         }
+    }
+
+    /// The changed lines that are outside every total (see [`State::excluded`]).
+    pub fn excluded(&self) -> Ref<'_, Excluded> {
+        Ref::map(self.shared.borrow(), |s| &s.excluded)
+    }
+
+    /// Puts `excluded` in force (empty: every line counts). The figures are made again from the coverage as it is; nothing is changed in it
+    /// and nothing is due to be written. True when the set was another one.
+    pub fn set_excluded(&self, index: &DiffIndex, excluded: Excluded) -> bool {
+        let mut s = self.shared.borrow_mut();
+        if s.excluded == excluded {
+            return false;
+        }
+        s.excluded = excluded;
+        s.summary = coverage::summarize(index, &s.coverage, &s.excluded);
+        true
+    }
+
+    /// Whether line `i` of the hunk `id` is outside the totals just now.
+    pub fn is_excluded(&self, id: &str, i: u32) -> bool {
+        self.shared.borrow().excluded.get(id).is_some_and(|lines| lines.contains(&i))
     }
 
     pub fn summary(&self) -> Ref<'_, Summary> {
@@ -60,12 +85,14 @@ impl Cover {
         Ref::map(self.shared.borrow(), |s| &s.coverage)
     }
 
-    /// Whether line `i` of `hunk` has been seen: marked with the hunk, or dwelt on. Only a changed line ever is.
+    /// Whether line `i` of `hunk` has been seen: marked with the hunk, or dwelt on. Only a changed line ever is, and not one that is outside
+    /// the totals.
     pub fn line_seen(&self, hunk: &Hunk, i: u32) -> bool {
         if !hunk.lines.get(i as usize).is_some_and(|l| l.is_changed()) {
             return false;
         }
-        self.shared.borrow().coverage.hunks.get(&hunk.id).is_some_and(|e| e.marked || e.seen.binary_search(&i).is_ok())
+        let s = self.shared.borrow();
+        !s.excluded.get(&hunk.id).is_some_and(|lines| lines.contains(&i)) && s.coverage.hunks.get(&hunk.id).is_some_and(|e| e.marked || e.seen.binary_search(&i).is_ok())
     }
 
     /// Whether this handle and `other` are the one coverage.
@@ -87,9 +114,14 @@ impl Cover {
 
     fn mark_via(&self, index: &DiffIndex, file: &DiffFile, hunk: &Hunk, lines: &[u32], via: SeenVia, now: f64) -> bool {
         let mut s = self.shared.borrow_mut();
-        if !is_countable(file) || !coverage::mark_seen(&mut s.coverage, hunk, lines, via) {
+        let State { coverage, excluded, .. } = &mut *s;
+        // Lines outside the totals cannot be marked seen, and nothing is written for them.
+        let outside = excluded.get(&hunk.id);
+        let counted: Vec<u32> = lines.iter().copied().filter(|i| !outside.is_some_and(|set| set.contains(i))).collect();
+        if !is_countable(file) || !coverage::mark_seen(coverage, hunk, &counted, via) {
             return false;
         }
+        coverage::sync_file(coverage, file, excluded);
         s.changed(index, now);
         true
     }
@@ -100,12 +132,66 @@ impl Cover {
         if !is_countable(file) {
             return false;
         }
-        let ids: Vec<&str> = hunks.iter().filter_map(|h| file.hunks.get(*h)).filter(|h| h.lines.iter().any(|l| l.is_changed())).map(|h| h.id.as_str()).collect();
         let mut s = self.shared.borrow_mut();
-        if !coverage::toggle_marked(&mut s.coverage, &ids) {
+        let State { coverage, excluded, .. } = &mut *s;
+        // A hunk with no line that counts (no change at all, or every change whitespace only while those are hidden) has nothing to mark.
+        let counts = |h: &Hunk| h.lines.iter().enumerate().any(|(i, l)| l.is_changed() && !excluded.get(&h.id).is_some_and(|set| set.contains(&(i as u32))));
+        let ids: Vec<&str> = hunks.iter().filter_map(|h| file.hunks.get(*h)).filter(|h| counts(h)).map(|h| h.id.as_str()).collect();
+        if !coverage::toggle_marked(coverage, &ids) {
+            return false;
+        }
+        coverage::sync_file(coverage, file, excluded);
+        s.changed(index, now);
+        true
+    }
+
+    /// The box of a file's header: ticking marks every hunk of it that has lines to read (and records the file as viewed, with its digest),
+    /// unticking takes back what was read in it, by marks and by dwell alike. Not for a file that is not counted. True when anything changed.
+    pub fn set_file_viewed(&self, index: &DiffIndex, file: &DiffFile, viewed: bool, now: f64) -> bool {
+        if !is_countable(file) {
+            return false;
+        }
+        let mut s = self.shared.borrow_mut();
+        let State { coverage, excluded, .. } = &mut *s;
+        if !coverage::set_file_viewed(coverage, file, viewed, excluded) {
             return false;
         }
         s.changed(index, now);
+        true
+    }
+
+    /// Whether every hunk of `file` that has lines to read is marked (a box ticked, or `M`): not just read by dwell.
+    pub fn all_marked(&self, file: &DiffFile) -> bool {
+        let s = self.shared.borrow();
+        let mut any = false;
+        for h in &file.hunks {
+            let counts = h.lines.iter().enumerate().any(|(i, l)| l.is_changed() && !s.excluded.get(&h.id).is_some_and(|set| set.contains(&(i as u32))));
+            if counts {
+                any = true;
+                if !s.coverage.hunks.get(&h.id).is_some_and(|e| e.marked) {
+                    return false;
+                }
+            }
+        }
+        any
+    }
+
+    /// A view of the next range takes what the range it left held of the files viewed (see `rundr_explain::coverage::carry_files`): a file
+    /// whose hunks are the same stays ticked, one whose hunks changed is left with its old digest, which is what "Changed" is. True when
+    /// this coverage changed (it is then due to be written, from `now`).
+    pub fn carry_files(&self, old_index: &DiffIndex, left: &Cover, new_index: &DiffIndex, now: f64) -> bool {
+        if self.is_same(left) {
+            return false;
+        }
+        let (theirs, outside) = {
+            let l = left.shared.borrow();
+            (l.coverage.clone(), l.excluded.clone())
+        };
+        let mut s = self.shared.borrow_mut();
+        if !coverage::carry_files(old_index, &theirs, &outside, new_index, &mut s.coverage) {
+            return false;
+        }
+        s.changed(new_index, now);
         true
     }
 
@@ -200,7 +286,7 @@ impl Cover {
 
 impl State {
     fn changed(&mut self, index: &DiffIndex, now: f64) {
-        self.summary = coverage::summarize(index, &self.coverage);
+        self.summary = coverage::summarize(index, &self.coverage, &self.excluded);
         self.changed = Some(now);
     }
 }
@@ -251,7 +337,7 @@ mod tests {
             assert!(!c.toggle_marked(&index, file, &[0], 1.0), "{path}");
         }
         assert!(!c.unsaved());
-        assert_eq!(c.summary().total, coverage::summarize(&index, &CoverageFile::default()).total);
+        assert_eq!(c.summary().total, coverage::summarize(&index, &CoverageFile::default(), &Excluded::new()).total);
     }
 
     #[test]

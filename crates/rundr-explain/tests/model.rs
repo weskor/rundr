@@ -217,3 +217,24 @@ fn defaults_are_the_empty_files_the_ts_writes() {
     assert_eq!(serde_json::to_value(CoverageFile::default()).expect("serializes"), json!({ "version": 1, "hunks": {} }));
     assert_eq!(serde_json::to_value(NotesFile::default()).expect("serializes"), json!({ "version": 1, "notes": [] }));
 }
+
+#[test]
+fn coverage_without_files_loads_and_one_with_files_round_trips() {
+    let old: CoverageFile = serde_json::from_str(r#"{"version":1,"hunks":{"0123456789ab":{"seen":[1]}}}"#).expect("loads");
+    assert!(old.files.is_empty());
+    let fixture = json!({
+        "version": 1,
+        "hunks": {},
+        "files": { "src/app.ts": { "viewed": true, "digest": "0123456789ab" } }
+    });
+    let c: CoverageFile = round_trip(fixture);
+    assert_eq!(c.files["src/app.ts"], FileView { viewed: true, digest: "0123456789ab".into() });
+}
+
+#[test]
+fn an_empty_files_map_serialises_to_the_exact_previous_bytes() {
+    let mut c = CoverageFile::default();
+    assert_eq!(serde_json::to_string(&c).expect("serializes"), r#"{"version":1,"hunks":{}}"#);
+    c.files.insert("a".into(), FileView { viewed: true, digest: "x".into() });
+    assert!(serde_json::to_string(&c).expect("serializes").contains(r#""files":{"a":{"viewed":true,"digest":"x"}}"#));
+}

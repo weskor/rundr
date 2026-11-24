@@ -905,7 +905,7 @@ fn a_commit_after_the_load_raises_the_notice_and_refreshing_carries_coverage_and
         let a = index.files.iter().position(|f| f.path == "a.rs").unwrap();
         let b = index.files.iter().position(|f| f.path == "b.rs").unwrap();
         v.cursor = v.rows.iter().position(|r| *r == Row::Hunk { f: a as u32, h: 0 }).unwrap();
-        v.mark(false, 1.0).unwrap();
+        v.mark(false, 1.0, &mut rune::Tx::default()).unwrap();
         v.notes.commit(&index.files[a], &index.files[a].hunks[0], Scope::Hunk, None, "stays anchored", 1.0);
         v.notes.commit(&index.files[b], &index.files[b].hunks[0], Scope::Hunk, None, "loses its hunk", 1.0);
         assert!(v.total().lines_seen > 0);
@@ -961,6 +961,68 @@ fn a_commit_after_the_load_raises_the_notice_and_refreshing_carries_coverage_and
     let dir = file_of(s).parent().unwrap().to_owned();
     assert_eq!(store::load_notes(&dir).unwrap().notes.len(), 2);
     assert_eq!(store::load_coverage(&dir).unwrap().hunks.len(), 1);
+}
+
+#[test]
+fn a_refresh_over_a_commit_that_edits_one_viewed_file_shows_it_changed_and_open_and_keeps_the_other_ticked_and_folded() {
+    use rundr_explain::coverage::Tick;
+    let mut w = window("refresh-ticks", true);
+    w.s.changes.get_mut("sp1").unwrap().mode = Mode::Review;
+    let (a, b) = {
+        let v = w.s.changes.get_mut("sp1").unwrap();
+        let (a, b) = (v.diff.file_index("a.rs").unwrap(), v.diff.file_index("b.rs").unwrap());
+        // The box (or M) on each file's header: every hunk marked, the file folded.
+        for f in [a, b] {
+            v.cursor = v.rows.iter().position(|r| *r == Row::File(f as u32)).unwrap();
+            v.mark(true, 1.0, &mut Tx::default()).unwrap();
+            assert_eq!(v.tick(f), Some(Tick::Viewed));
+            assert!(v.diff.collapsed(f));
+        }
+        assert_eq!((v.cover.summary().files_viewed, v.cover.summary().files_total), (2, 2));
+        (a, b)
+    };
+    // A commit edits b.rs and leaves a.rs alone; the notice is up; refresh.
+    std::fs::write(w.wt.join("b.rs"), "fn b() {}\nfn c() {}\nfn d() {}\n").unwrap();
+    git(&w.wt, &["commit", "-am", "four"]);
+    let (folder, id) = w.s.begin_check_newer("sp1").unwrap();
+    w.s.change_newer_checked("sp1", id, refresh::newer_of(&folder));
+    assert!(w.view().range.newer.is_some());
+    let job = w.s.begin_refresh().unwrap();
+    let loaded = job.run();
+    w.s.change_refreshed(&job.space, job.load_id, loaded, 5.0);
+    let v = view_of(&w.s);
+    assert_eq!(v.change.as_ref().unwrap().commits.len(), 4);
+    let (a, b) = (v.diff.file_index("a.rs").unwrap_or(a), v.diff.file_index("b.rs").unwrap_or(b));
+    assert_eq!((v.tick(a), v.diff.collapsed(a)), (Some(Tick::Viewed), true), "a.rs: the same hunks, still ticked and folded");
+    assert_eq!((v.tick(b), v.diff.collapsed(b)), (Some(Tick::Changed), false), "b.rs: pushed to since it was viewed: not ticked, and open");
+    let s = v.cover.summary().clone();
+    assert_eq!((s.files_viewed, s.files_changed, s.files_total), (1, 1, 2));
+    // What the window draws: the badge on b.rs's header (its tooltip says why), none on a.rs's, and the count in the header.
+    let mut rt = runtime(w.s, (1280.0, 800.0));
+    for _ in 0..4 {
+        rt.frame(1.0 / 60.0);
+    }
+    let els = rt.elements();
+    let badge = |f: usize| els.iter().filter(|e| e.key.as_deref() == Some("changed") && e.path.contains(&format!("/f{f}/"))).count();
+    assert_eq!((badge(a), badge(b)), (0, 1));
+    let badge = els.iter().find(|e| e.key.as_deref() == Some("changed")).unwrap();
+    assert_eq!(badge.help.as_deref(), Some("Pushed to since you viewed it"));
+    let counted = els.iter().find(|e| e.key.as_deref() == Some("change-files-viewed")).and_then(|e| e.text.clone());
+    assert_eq!(counted.as_deref(), Some("1 of 2 files viewed \u{b7} 1 changed"));
+    // On disk, in the new session's folder: both files are recorded, b.rs with the digest it was viewed with, which is not the file's now.
+    let s = &mut rt.state;
+    s.change_flush(true);
+    let v = view_of(s);
+    let dir = paths::session_dir_in(&crate::settings::home_dir().join("explain"), v.change.as_ref().unwrap()).unwrap();
+    let stored = store::load_coverage(&dir).unwrap();
+    let now = |path: &str| rundr_explain::coverage::file_digest(v.index.as_ref().unwrap().files.iter().find(|f| f.path == path).unwrap());
+    assert_eq!(stored.files.keys().map(String::as_str).collect::<Vec<_>>(), ["a.rs", "b.rs"]);
+    assert_eq!(stored.files["a.rs"].digest, now("a.rs"));
+    assert_ne!(stored.files["b.rs"].digest, now("b.rs"));
+    // Ticking b.rs again clears the badge.
+    let v = s.changes.get_mut("sp1").unwrap();
+    v.tick_file(b, 9.0, &mut Tx::default()).unwrap();
+    assert_eq!((v.tick(b), v.diff.collapsed(b), v.cover.summary().files_changed), (Some(Tick::Viewed), true, 0));
 }
 
 #[test]
@@ -1023,7 +1085,7 @@ fn review_3_what_is_marked_and_noted_while_the_refresh_loads_is_in_the_new_range
         let (f, file, hunk) = first_hunk(v, "a.rs");
         // A hunk read and a note written after the refresh began (the view stays usable while it loads).
         v.cursor = v.rows.iter().position(|r| *r == Row::Hunk { f, h: 0 }).unwrap();
-        v.mark(false, 1.0).unwrap();
+        v.mark(false, 1.0, &mut rune::Tx::default()).unwrap();
         v.notes.commit(&file, &hunk, Scope::Hunk, None, "typed while it loaded", 1.0);
         assert!(v.cover.unsaved() && v.notes.unsaved(), "not on disk yet: inside the debounce");
     }
@@ -1096,7 +1158,7 @@ fn review_4_two_views_of_one_worktree_share_one_coverage_and_one_set_of_notes_so
     {
         let v = w.s.changes.get_mut("sp2").unwrap();
         v.cursor = v.rows.iter().position(|r| *r == Row::Hunk { f, h: 0 }).unwrap();
-        v.mark(false, 1.2).unwrap();
+        v.mark(false, 1.2, &mut rune::Tx::default()).unwrap();
     }
     assert!(w.s.changes["sp1"].cover.file().hunks[&hunk0.id].marked, "what the second space read, the first shows");
     // The first space is the one that writes (a poll of the window past the debounce), as the quit hook does for every view.
@@ -1121,7 +1183,7 @@ fn review_2_a_save_that_fails_is_tried_again_on_the_next_tick_and_again_when_the
         let (f, _, _) = first_hunk(v, "a.rs");
         v.cursor = v.rows.iter().position(|r| *r == Row::Hunk { f, h: 0 }).unwrap();
         set_mode(0o555);
-        v.mark(false, 1.0).unwrap();
+        v.mark(false, 1.0, &mut rune::Tx::default()).unwrap();
     }
     for i in 0..12 {
         w.s.poll_change_at(1.2 + 0.2 * f64::from(i), &mut tx);
@@ -1138,7 +1200,7 @@ fn review_2_a_save_that_fails_is_tried_again_on_the_next_tick_and_again_when_the
         let v = w.s.changes.get_mut("sp1").unwrap();
         let (f, _, _) = first_hunk(v, "a.rs");
         v.cursor = v.rows.iter().position(|r| *r == Row::Hunk { f, h: 1 }).unwrap();
-        v.mark(false, 11.0).unwrap();
+        v.mark(false, 11.0, &mut rune::Tx::default()).unwrap();
     }
     set_mode(0o555);
     w.s.close_change(&mut tx);

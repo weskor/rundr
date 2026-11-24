@@ -133,7 +133,7 @@ fn a_rename_a_deletion_a_missing_final_line_break_binary_and_mode_only_agree() {
 
 // ---- a view -----------------------------------------------------------------------------------------
 
-fn loaded() -> Loaded {
+pub(super) fn loaded() -> Loaded {
     Loaded { change: fixture::change(), patch: fixture::patch(), index: fixture::index(), blobs: fixture::blobs(), session: None, warning: None }
 }
 
@@ -565,6 +565,78 @@ fn a_view_over_sixteen_thousand_lines_builds_only_what_is_on_screen() {
     assert!((10..=150).contains(&after), "{after} rows built after the cursor went to the bottom");
 }
 
+/// The same over the split layout: 47 removed lines paired with 47 added make half the rows, and still only the viewport and a margin are built.
+#[test]
+fn a_view_over_sixteen_thousand_lines_in_the_split_layout_builds_only_what_is_on_screen() {
+    let (patch, raw_z) = big();
+    let index = rundr_explain::diff::parse(&patch, &raw_z, &fixture::BASE.to_owned(), &fixture::HEAD.to_owned());
+    let began = std::time::Instant::now();
+    let mut v = ChangeView::ready(1, Loaded { change: fixture::change(), patch, index, blobs: Blobs::fixed(Vec::new()), session: None, warning: None }, None);
+    assert!(v.fit_layout(crate::settings::ChangeLayout::Split, 0.0));
+    let laid_out = began.elapsed();
+    let rows = v.rows.len();
+    assert!((8_000..9_000).contains(&rows), "{rows} rows: the 94 changed lines of each hunk are 47 rows, the 6 unchanged ones 6");
+    let mut s = scene("big-split", "change-review");
+    s.settings.change_layout = crate::settings::ChangeLayout::Split;
+    s.changes.insert("sp1".into(), v);
+    let mut rt = runtime(s, (1600.0, 1000.0));
+    for _ in 0..4 {
+        rt.frame(1.0 / 60.0);
+    }
+    assert!(rt.state.changes["sp1"].split, "a window this wide has room for two halves beside the tree");
+    let built_rows = |rt: &Runtime<Rundr>| {
+        rt.elements().iter().filter(|e| e.key.as_deref().is_some_and(|k| k.starts_with('f') && k[1..].starts_with(|c: char| c.is_ascii_digit()) && !k.contains("-"))).count()
+    };
+    let (built, visible) = (built_rows(&rt), rt.state.changes["sp1"].visible.len());
+    println!("a split view over {rows} rows: patch parsed and both layouts' rows made in {laid_out:?}; rows in view: {visible}; rows built: {built}");
+    assert!((10..80).contains(&visible), "{visible} rows in view");
+    assert!((visible..=200).contains(&built), "{built} rows built for a window 1000 points tall");
+    rt.state.run_as("change.move", serde_json::json!({ "to": "bottom" }), false, &mut Tx::default());
+    for _ in 0..4 {
+        rt.frame(1.0 / 60.0);
+    }
+    assert!((10..=200).contains(&built_rows(&rt)), "{} rows built after the cursor went to the bottom", built_rows(&rt));
+}
+
+/// The same with "wrap lines" on and a 400-character line in every hunk: rows of different heights still build only the viewport and a margin.
+#[test]
+fn a_view_over_sixteen_thousand_lines_with_wrapped_rows_builds_only_what_is_on_screen_and_a_wrapped_row_is_taller() {
+    let (patch, raw_z) = big();
+    let patch = patch.replace("+    let new_5 = ", &format!("+    let new_5 = {}", "word ".repeat(80)));
+    let index = rundr_explain::diff::parse(&patch, &raw_z, &fixture::BASE.to_owned(), &fixture::HEAD.to_owned());
+    let mut v = ChangeView::ready(1, Loaded { change: fixture::change(), patch, index, blobs: Blobs::fixed(Vec::new()), session: None, warning: None }, None);
+    v.wrap = true;
+    assert!(v.rows.len() > 16_000, "{} rows", v.rows.len());
+    let mut s = scene("big-wrap", "change-review");
+    s.settings.change_wrap = true;
+    s.changes.insert("sp1".into(), v);
+    let mut rt = runtime(s, (1280.0, 800.0));
+    for _ in 0..4 {
+        rt.frame(1.0 / 60.0);
+    }
+    let rows = |rt: &Runtime<Rundr>| {
+        rt.elements().iter().filter(|e| e.key.as_deref().is_some_and(|k| k.starts_with('f') && k[1..].starts_with(|c: char| c.is_ascii_digit()) && !k.contains("-"))).count()
+    };
+    let (built, visible) = (rows(&rt), rt.state.changes["sp1"].visible.len());
+    assert!((10..60).contains(&visible), "{visible} rows in view");
+    assert!((visible..=150).contains(&built), "{built} rows built for an 800 point window");
+    // The cursor goes to a line that wraps (the 400-character one of the first hunk, 59 rows down), and then a long way: still a screenful, and
+    // the wrapped row is taller than a line of code.
+    let at = rt.state.changes["sp1"].rows.iter().position(|r| *r == Row::Line { f: 0, h: 0, i: 3 + 47 + 5 }).unwrap();
+    rt.state.changes.get_mut("sp1").unwrap().move_to(at, &mut Tx::default());
+    for _ in 0..8 {
+        rt.frame(1.0 / 60.0);
+    }
+    let long = rt.elements().into_iter().find(|e| e.path.ends_with("/f0.h0.l55")).expect("the long row is built once the cursor is there");
+    assert!(long.rect[3] >= 3.0 * 20.0, "a 400-character line in a column of about 100 takes four lines: {:?}", long.rect);
+    assert!((10..=150).contains(&rows(&rt)), "{} rows built", rows(&rt));
+    rt.state.run_as("change.move", serde_json::json!({ "to": "bottom" }), false, &mut Tx::default());
+    for _ in 0..4 {
+        rt.frame(1.0 / 60.0);
+    }
+    assert!((10..=150).contains(&rows(&rt)), "{} rows built after the cursor went to the bottom", rows(&rt));
+}
+
 // ---- a real repository ----------------------------------------------------------------------------------------
 
 pub(super) fn git(dir: &std::path::Path, args: &[&str]) -> String {
@@ -623,14 +695,14 @@ fn a_pushed_worktree_branch_has_the_same_change_and_the_chip_probe_sees_its_work
     assert_eq!((&pushed.change.base, &pushed.change.head), (&before.change.base, &before.change.head));
     assert!(!pushed.patch.is_empty(), "the diff is there");
     // The sidebar's chip: the probe sees work to review (no session in this home yet) with the tracking branch at 0 ahead.
-    assert_eq!(probe_session(&wt, &explain.join("other")), Some(Probe { session: false, figure: None }));
+    assert_eq!(probe_session(&wt, &explain.join("other"), false), Some(Probe { session: false, figure: None }));
 }
 
 #[test]
 fn a_worktree_with_nothing_to_review_has_no_probe() {
     let (root, wt) = worktree("nothing");
     git(&wt, &["reset", "--hard", "origin/main"]);
-    assert_eq!(probe_session(&wt, &root.join("home").join("explain")), None, "no commits its target lacks");
+    assert_eq!(probe_session(&wt, &root.join("home").join("explain"), false), None, "no commits its target lacks");
 }
 
 #[test]
@@ -881,8 +953,10 @@ fn coverage_is_written_a_moment_after_the_last_change_and_when_the_view_is_left_
     assert_eq!(marked(), 1);
     s.run_as("space.select", serde_json::json!({ "id": "sp2" }), false, &mut tx);
     assert_eq!(marked(), 2, "both hunks of the file, written when the space was switched");
-    // And quitting: `m` on the first hunk takes its mark off.
+    // And quitting: `M` ticked the file, which folded it. Enter unfolds it, and `m` on the bar above its first hunk takes that hunk's mark off.
     s.run_as("space.select", serde_json::json!({ "id": "sp1" }), false, &mut tx);
+    assert!(press(&mut s, "Enter", &mut tx));
+    assert!(press(&mut s, "j", &mut tx));
     s.change_act(keys::Act::MarkHunk, &mut tx);
     assert_eq!(marked(), 2);
     s.change_flush(true);
@@ -894,15 +968,15 @@ fn m_marks_the_hunk_under_the_cursor_and_shift_m_every_hunk_of_its_file_and_a_lo
     let mut v = view();
     let mut tx = Tx::default();
     v.cursor = at(&v, Row::Line { f: 0, h: 1, i: 3 });
-    assert_eq!(v.mark(false, 1.0), Ok(()));
+    assert_eq!(v.mark(false, 1.0, &mut tx), Ok(()));
     assert_eq!(v.total().hunks_read, 1);
     assert_eq!(v.hunk_figures(0, 1).map(|t| (t.read, t.tally.lines_seen)), Some((true, 3)), "all three changed lines of the marked hunk are seen");
     assert_eq!(v.hunk_figures(0, 0).map(|t| t.read), Some(false));
     // Again: the mark comes off.
-    assert_eq!(v.mark(false, 2.0), Ok(()));
+    assert_eq!(v.mark(false, 2.0, &mut tx), Ok(()));
     assert_eq!(v.total().hunks_read, 0);
     // M: every hunk of the file.
-    assert_eq!(v.mark(true, 3.0), Ok(()));
+    assert_eq!(v.mark(true, 3.0, &mut tx), Ok(()));
     assert_eq!((v.total().hunks_read, v.total().lines_seen), (2, 7));
     // The lock file: open its fold and put the cursor on its hunk; neither key counts or marks it.
     v.cursor = at(&v, Row::File(2));
@@ -910,7 +984,7 @@ fn m_marks_the_hunk_under_the_cursor_and_shift_m_every_hunk_of_its_file_and_a_lo
     v.cursor = at(&v, Row::Line { f: 2, h: 0, i: 2 });
     let before = v.total();
     for whole in [false, true] {
-        let said = v.mark(whole, 4.0).unwrap_err();
+        let said = v.mark(whole, 4.0, &mut tx).unwrap_err();
         assert!(said.contains("Cargo.lock") && said.contains("not counted"), "{said}");
     }
     assert_eq!(v.total(), before);
@@ -928,6 +1002,7 @@ fn steps_view(name: &str) -> ChangeView {
 #[test]
 fn the_rail_lists_the_steps_and_each_one_is_checked_only_when_its_own_lines_are_read() {
     let mut v = steps_view("rail-checks");
+    let mut tx = Tx::default();
     assert!(v.has_rail());
     assert_eq!(v.steps().len(), 3);
     assert_eq!((0..3).map(|n| v.check_of(n)).collect::<Vec<_>>(), [Check::Open, Check::Open, Check::Context]);
@@ -938,12 +1013,12 @@ fn the_rail_lists_the_steps_and_each_one_is_checked_only_when_its_own_lines_are_
     assert!(v.cover.mark_seen(&index, file, hunk, &[3, 4], 1.0));
     assert_eq!((0..3).map(|n| v.check_of(n)).collect::<Vec<_>>(), [Check::Done, Check::Open, Check::Context]);
     // Marking the hunk checks the second as well; the step over unchanged lines stays a dash until its own hunk is marked.
-    v.mark(false, 2.0).unwrap();
+    v.mark(false, 2.0, &mut tx).unwrap();
     assert_eq!((0..3).map(|n| v.check_of(n)).collect::<Vec<_>>(), [Check::Done, Check::Done, Check::Context]);
     v.cursor = at(&v, Row::Hunk { f: 1, h: 0 });
-    v.mark(false, 3.0).unwrap();
+    v.mark(false, 3.0, &mut tx).unwrap();
     assert_eq!(v.check_of(2), Check::Done, "marking its hunk checks a context-only step");
-    v.mark(false, 4.0).unwrap();
+    v.mark(false, 4.0, &mut tx).unwrap();
     assert_eq!(v.check_of(2), Check::Context, "and taking the mark off puts the dash back");
 }
 
@@ -997,18 +1072,19 @@ fn enter_on_a_rail_row_puts_the_cursor_on_its_first_line_and_space_s_moves_the_k
 fn a_space_with_a_session_shows_what_was_read_of_it_without_its_view_being_open() {
     let (root, wt) = worktree("probe");
     let explain = root.join("home").join("explain");
-    assert_eq!(probe_session(&wt, &explain), Some(Probe { session: false, figure: None }), "no session yet: the chip slot has the quiet Review, not a figure");
+    assert_eq!(probe_session(&wt, &explain, false), Some(Probe { session: false, figure: None }), "no session yet: the chip slot has the quiet Review, not a figure");
     // Loading the change writes its session; nothing is read yet, but there are lines to read: the chip says 0 of them.
     let loaded = load(&wt, &explain).unwrap();
     assert!(explain.join("sessions").is_dir());
-    let total = probe_session(&wt, &explain).and_then(|p| p.figure).expect("a session with a diff to read");
+    let total = probe_session(&wt, &explain, false).and_then(|p| p.figure).expect("a session with a diff to read");
     assert_eq!((total.lines_seen, total.lines_total > 0), (0, true));
     // Reading some and flushing (what the view's close does) moves it.
+    let mut tx = Tx::default();
     let mut v = ChangeView::ready(1, loaded, None);
     v.cursor = at(&v, Row::Hunk { f: 0, h: 0 });
-    v.mark(false, 1.0).unwrap();
+    v.mark(false, 1.0, &mut tx).unwrap();
     v.cover.flush().unwrap();
-    let read = probe_session(&wt, &explain).and_then(|p| p.figure).unwrap();
+    let read = probe_session(&wt, &explain, false).and_then(|p| p.figure).unwrap();
     assert_eq!(read, v.total());
     assert!(read.lines_seen > 0 && read.lines_seen < read.lines_total);
 }
@@ -1049,11 +1125,11 @@ fn v_starts_a_selection_at_the_cursor_j_and_k_stretch_it_and_it_stays_in_its_hun
     assert_eq!(v.selection, None, "V again lets it go");
     // A press on a line's number selects it; Shift stretches it, in the same hunk only.
     let at_row = |v: &ChangeView, i| at(v, Row::Line { f: 0, h: 0, i });
-    v.select_press(at_row(&v, 4), false, &mut tx);
-    v.select_press(at_row(&v, 8), true, &mut tx);
+    v.select_press(at_row(&v, 4), rune_kit::diff::Side::New, false, &mut tx);
+    v.select_press(at_row(&v, 8), rune_kit::diff::Side::New, true, &mut tx);
     assert_eq!(v.selection.map(|s| s.range()), Some((4, 8)));
     let other = at(&v, Row::Line { f: 0, h: 1, i: 2 });
-    v.select_press(other, true, &mut tx);
+    v.select_press(other, rune_kit::diff::Side::New, true, &mut tx);
     assert_eq!(v.selection, Some(Selection::at(0, 1, 2)), "Shift into another hunk starts again there");
 }
 
@@ -1172,13 +1248,16 @@ fn the_footer_offers_the_summary_when_the_last_hunk_that_counts_becomes_read_and
     assert!(!v.offer && v.was_read == Some(false));
     for f in 0..2 {
         v.cursor = at(&v, Row::File(f));
-        v.mark(true, 1.0).unwrap();
+        v.mark(true, 1.0, &mut Tx::default()).unwrap();
     }
     assert!(v.all_read());
     v.watch_offer();
     assert!(v.offer, "the last one was just read");
+    // `M` ticked both files, which folded them: the first is opened to reach its first hunk.
+    v.cursor = at(&v, Row::File(0));
+    v.toggle_file(&mut Tx::default());
     v.cursor = at(&v, Row::Hunk { f: 0, h: 0 });
-    v.mark(false, 2.0).unwrap();
+    v.mark(false, 2.0, &mut Tx::default()).unwrap();
     v.watch_offer();
     assert!(!v.offer, "a hunk unmarked: nothing to offer");
     // A change that is read already when its view opens offers nothing: its session has the reading, and the view starts from it.
@@ -1187,7 +1266,7 @@ fn the_footer_offers_the_summary_when_the_last_hunk_that_counts_becomes_read_and
     let mut first = ChangeView::ready(1, fixture::loaded(&root, fixture::Seed::default()), None);
     for f in 0..2 {
         first.cursor = at(&first, Row::File(f));
-        first.mark(true, 1.0).unwrap();
+        first.mark(true, 1.0, &mut Tx::default()).unwrap();
     }
     first.cover.flush().unwrap();
     let mut done = ChangeView::ready(2, fixture::loaded(&root, fixture::Seed::default()), None);

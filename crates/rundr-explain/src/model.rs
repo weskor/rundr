@@ -325,10 +325,21 @@ pub struct HunkCoverage {
     pub via: Via,
 }
 
+/// One file's viewed record in coverage.json: `{ "viewed": true, "digest": "<12 hex>" }`. The digest says which hunks
+/// the person had read when they ticked the file, so a later edit shows as Changed.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FileView {
+    pub viewed: bool,
+    pub digest: String,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CoverageFile {
     pub version: Version,
     pub hunks: BTreeMap<HunkId, HunkCoverage>,
+    /// By path. Left out when empty, so files written before it existed load and save unchanged.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub files: BTreeMap<String, FileView>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

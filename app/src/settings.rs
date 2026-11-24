@@ -144,6 +144,28 @@ impl ChangeStyle {
     }
 }
 
+/// How the Change view lays out a changed line (`settings.json`'s `change_layout`): one column with the removed line above the added one
+/// (`unified`), or the old text on the left and the new on the right (`split`). Split needs room (two halves of at least
+/// `change::layout::MIN_HALF` points); where the diff column is narrower the view draws unified and keeps this choice.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ChangeLayout {
+    #[default]
+    Unified,
+    Split,
+}
+
+impl ChangeLayout {
+    pub const ALL: [ChangeLayout; 2] = [ChangeLayout::Unified, ChangeLayout::Split];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            ChangeLayout::Unified => "Unified",
+            ChangeLayout::Split => "Split",
+        }
+    }
+}
+
 /// Which model CLI makes walkthroughs (`settings.json`'s `explain_cli`): `auto` is `omp` when it is on PATH and passes its checks (tools off,
 /// a subscription login, a model), else `claude`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -236,6 +258,14 @@ pub struct Settings {
     /// How the Change view draws added and removed lines: `fill` (a background across the row), `bars` (a thin bar and a coloured
     /// line number only) or `classic` (a `+` or `-` sign, no backgrounds). The words that changed inside a line are marked in all three.
     pub change_style: ChangeStyle,
+    /// The Change view hides changes that are only whitespace (`space w`, the Diff options menu): a display filter over the same diff, so
+    /// hunk ids, notes and stored coverage do not change. Those lines are outside the coverage totals while it is on.
+    pub change_hide_whitespace: bool,
+    /// The Change view wraps long lines inside the text column instead of scrolling them sideways (`space l`, the Diff options menu).
+    pub change_wrap: bool,
+    /// The Change view's layout for a changed line: `unified` (default) or `split`, the old text left and the new right (`space v`, the Diff
+    /// options menu). Split falls back to unified where the diff column is narrower than two halves; the choice stays.
+    pub change_layout: ChangeLayout,
     /// The model CLI that makes walkthroughs: `auto` (omp when it passes its checks, else claude), `omp` or `claude`.
     pub explain_cli: ExplainCli,
     /// The model for `--model`: omp's is `provider/name` (for example `anthropic/claude-sonnet-5-5`), claude's a name without a `/`. With
@@ -268,6 +298,9 @@ impl Default for Settings {
             minimum_contrast: 1.0,
             terminal_smoothing: TextSmoothing::Auto,
             change_style: ChangeStyle::Fill,
+            change_hide_whitespace: false,
+            change_wrap: false,
+            change_layout: ChangeLayout::Unified,
             explain_cli: ExplainCli::Auto,
             explain_model: String::new(),
             explain_env: Vec::new(),
@@ -418,6 +451,37 @@ mod tests {
         }
         assert!(Settings::parse(r#"{"change_style": "stripes"}"#).is_err());
         assert_eq!(ChangeStyle::ALL.map(ChangeStyle::label), ["Fill", "Bars", "Classic"]);
+    }
+
+    #[test]
+    fn the_diff_options_are_off_unless_a_file_says_on_and_are_written_where_a_person_looks_for_them() {
+        let d = Settings::default();
+        assert!(!d.change_hide_whitespace && !d.change_wrap);
+        let old = Settings::parse(r#"{"change_style": "bars"}"#).unwrap();
+        assert!(!old.change_hide_whitespace && !old.change_wrap, "a file from before the options existed");
+        let on = Settings::parse(r#"{"change_hide_whitespace": true, "change_wrap": true}"#).unwrap();
+        assert!(on.change_hide_whitespace && on.change_wrap);
+        for (hide, wrap) in [(true, false), (false, true)] {
+            let s = Settings { change_hide_whitespace: hide, change_wrap: wrap, ..Default::default() };
+            let text = s.text();
+            assert!(text.contains(&format!(r#""change_hide_whitespace": {hide}"#)) && text.contains(&format!(r#""change_wrap": {wrap}"#)), "{text}");
+            assert_eq!(Settings::parse(&text).unwrap(), s);
+        }
+        assert!(Settings::parse(r#"{"change_wrap": "yes"}"#).is_err());
+    }
+
+    #[test]
+    fn the_change_layout_is_unified_unless_a_file_says_split_and_is_written_where_a_person_looks_for_it() {
+        assert_eq!(Settings::default().change_layout, ChangeLayout::Unified);
+        assert_eq!(Settings::parse("{}").unwrap().change_layout, ChangeLayout::Unified, "a file from before the setting existed");
+        for (layout, word) in [(ChangeLayout::Unified, "unified"), (ChangeLayout::Split, "split")] {
+            assert_eq!(Settings::parse(&format!(r#"{{"change_layout": "{word}"}}"#)).unwrap().change_layout, layout);
+            let s = Settings { change_layout: layout, ..Default::default() };
+            assert!(s.text().contains(&format!(r#""change_layout": "{word}""#)), "{}", s.text());
+            assert_eq!(Settings::parse(&s.text()).unwrap(), s);
+        }
+        assert!(Settings::parse(r#"{"change_layout": "columns"}"#).is_err());
+        assert_eq!(ChangeLayout::ALL.map(ChangeLayout::label), ["Unified", "Split"]);
     }
 
     #[test]

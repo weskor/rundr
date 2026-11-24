@@ -75,6 +75,7 @@ impl Rundr {
                 if s != self.settings {
                     self.settings = s;
                     self.restyle_terminals();
+                    self.change_apply_options();
                 }
             }
             Err(e) => {

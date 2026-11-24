@@ -1,7 +1,7 @@
 //! The walkthrough's steps as Review shows them: a checklist in a rail beside the diff, and above the diff the step
 //! that owns the hunk under the cursor. Pure rules over `rundr_explain`'s model; [`super::view`] draws them.
 
-use rundr_explain::coverage::step_covered;
+use rundr_explain::coverage::{Excluded, step_covered};
 use rundr_explain::model::{CoverageFile, DiffIndex, Hunk, Step, Walkthrough, WalkthroughKind};
 
 /// The steps of a walkthrough Review can list: the session's `walkthrough.json` when it is one (a `summary` has no steps).
@@ -63,8 +63,8 @@ fn context_only(step: &Step, hunk: &Hunk) -> bool {
     !(step.line_start as usize..=end).any(|i| hunk.lines.get(i).is_some_and(|l| l.is_changed()))
 }
 
-pub fn check(step: &Step, index: &DiffIndex, coverage: &CoverageFile) -> Check {
-    if step_covered(step, index, coverage) {
+pub fn check(step: &Step, index: &DiffIndex, coverage: &CoverageFile, excluded: &Excluded) -> Check {
+    if step_covered(step, index, coverage, excluded) {
         Check::Done
     } else if hunk_of(index, step).is_some_and(|h| context_only(step, h)) {
         Check::Context
@@ -74,15 +74,15 @@ pub fn check(step: &Step, index: &DiffIndex, coverage: &CoverageFile) -> Check {
 }
 
 /// How many changed lines of the step's excerpt are not seen yet (all of them where its hunk has no coverage), `None` where the hunk is not in
-/// the diff. A marked hunk has none to read.
-pub fn unread(step: &Step, index: &DiffIndex, coverage: &CoverageFile) -> Option<usize> {
+/// the diff. A marked hunk has none to read, and neither does a line that is outside the totals (whitespace only, while those are hidden).
+pub fn unread(step: &Step, index: &DiffIndex, coverage: &CoverageFile, excluded: &Excluded) -> Option<usize> {
     let hunk = hunk_of(index, step)?;
     let entry = coverage.hunks.get(&hunk.id);
     if entry.is_some_and(|e| e.marked) {
         return Some(0);
     }
     let end = (step.line_end as usize).min(hunk.lines.len().saturating_sub(1));
-    let seen = |i: usize| entry.is_some_and(|e| e.seen.contains(&(i as u32)));
+    let seen = |i: usize| entry.is_some_and(|e| e.seen.contains(&(i as u32))) || excluded.get(&hunk.id).is_some_and(|set| set.contains(&(i as u32)));
     Some((step.line_start as usize..=end).filter(|&i| hunk.lines.get(i).is_some_and(|l| l.is_changed()) && !seen(i)).count())
 }
 
@@ -95,6 +95,10 @@ mod tests {
     fn lines(index: &DiffIndex, path: &str, h: usize) -> Vec<u32> {
         let file = index.files.iter().find(|f| f.path == path).unwrap();
         file.hunks[h].lines.iter().enumerate().filter(|(_, l)| l.is_changed()).map(|(i, _)| i as u32).collect()
+    }
+
+    fn none() -> Excluded {
+        Excluded::new()
     }
 
     #[test]
@@ -135,18 +139,18 @@ mod tests {
         let w = fixture::walkthrough();
         let first = &w.steps[0];
         let mut cov = CoverageFile::default();
-        assert_eq!(check(first, &index, &cov), Check::Open);
+        assert_eq!(check(first, &index, &cov, &none()), Check::Open);
         let all = lines(&index, fixture::PARSE, 0);
         let entry = |seen: Vec<u32>, marked: bool| HunkCoverage { seen, marked, via: Default::default() };
         let inside: Vec<u32> = all.iter().copied().filter(|i| (first.line_start..=first.line_end).contains(i)).collect();
         assert!(inside.len() >= 2, "the step covers changed lines");
         cov.hunks.insert(first.hunk_id.clone(), entry(inside[..inside.len() - 1].to_vec(), false));
-        assert_eq!(check(first, &index, &cov), Check::Open, "all but one");
+        assert_eq!(check(first, &index, &cov, &none()), Check::Open, "all but one");
         cov.hunks.insert(first.hunk_id.clone(), entry(inside.clone(), false));
-        assert_eq!(check(first, &index, &cov), Check::Done);
+        assert_eq!(check(first, &index, &cov, &none()), Check::Done);
         // Marking the hunk checks it too.
         cov.hunks.insert(first.hunk_id.clone(), entry(vec![], true));
-        assert_eq!(check(first, &index, &cov), Check::Done);
+        assert_eq!(check(first, &index, &cov, &none()), Check::Done);
     }
 
     #[test]
@@ -157,15 +161,15 @@ mod tests {
         let all = lines(&index, fixture::PARSE, 0);
         let inside: Vec<u32> = all.iter().copied().filter(|i| (first.line_start..=first.line_end).contains(i)).collect();
         let mut cov = CoverageFile::default();
-        assert_eq!(unread(first, &index, &cov), Some(inside.len()), "nothing read: every changed line of it");
+        assert_eq!(unread(first, &index, &cov, &none()), Some(inside.len()), "nothing read: every changed line of it");
         let entry = |seen: Vec<u32>, marked: bool| HunkCoverage { seen, marked, via: Default::default() };
         cov.hunks.insert(first.hunk_id.clone(), entry(vec![inside[0]], false));
-        assert_eq!(unread(first, &index, &cov), Some(inside.len() - 1));
+        assert_eq!(unread(first, &index, &cov, &none()), Some(inside.len() - 1));
         cov.hunks.insert(first.hunk_id.clone(), entry(vec![], true));
-        assert_eq!(unread(first, &index, &cov), Some(0), "a marked hunk has none to read");
+        assert_eq!(unread(first, &index, &cov, &none()), Some(0), "a marked hunk has none to read");
         let mut gone = first.clone();
         gone.hunk_id = "ffffffffffff".into();
-        assert_eq!(unread(&gone, &index, &CoverageFile::default()), None);
+        assert_eq!(unread(&gone, &index, &CoverageFile::default(), &none()), None);
     }
 
     #[test]
@@ -174,13 +178,13 @@ mod tests {
         let w = fixture::walkthrough();
         let context = &w.steps[2];
         let mut cov = CoverageFile::default();
-        assert_eq!(check(context, &index, &cov), Check::Context);
+        assert_eq!(check(context, &index, &cov, &none()), Check::Context);
         // Lines seen elsewhere in the hunk do not check it: there is nothing in its excerpt to see.
         let seen = lines(&index, fixture::FOLD, 0);
         cov.hunks.insert(context.hunk_id.clone(), HunkCoverage { seen, marked: false, via: Default::default() });
-        assert_eq!(check(context, &index, &cov), Check::Context);
+        assert_eq!(check(context, &index, &cov, &none()), Check::Context);
         cov.hunks.get_mut(&context.hunk_id).unwrap().marked = true;
-        assert_eq!(check(context, &index, &cov), Check::Done, "marked: checked");
+        assert_eq!(check(context, &index, &cov, &none()), Check::Done, "marked: checked");
     }
 
     #[test]
@@ -188,6 +192,6 @@ mod tests {
         let index = fixture::index();
         let mut step = fixture::walkthrough().steps[0].clone();
         step.hunk_id = "ffffffffffff".into();
-        assert_eq!(check(&step, &index, &CoverageFile::default()), Check::Open);
+        assert_eq!(check(&step, &index, &CoverageFile::default(), &none()), Check::Open);
     }
 }
