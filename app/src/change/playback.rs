@@ -7,9 +7,10 @@
 //! place the schedule names. While a step plays the poll asks for the next frame; it reports a change only when what is drawn
 //! differs (a new word, a pixel of the scrubber, an edge on its way), so a resting player draws nothing.
 
-use super::diagram::{self, Frame, Placed};
+use super::diagram::{self, Frame, Need, Placed};
 use super::keys::Act;
 use super::pan::Way;
+use super::sizing::{self, Sizes};
 use super::steps;
 use super::walk::{self, Arrival, Moved};
 use super::{ChangeView, Mode};
@@ -55,6 +56,19 @@ pub enum WalkAct {
     Pan(Way),
     /// `0`: back to the step's focus.
     Recentre,
+    /// `=` `-` `\`: the code panel taller, shorter, and back to auto.
+    Code(CodeSize),
+}
+
+/// What `=`, `-` and `\` ask of the code panel.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CodeSize {
+    /// Three rows taller.
+    Grow,
+    /// Three rows shorter.
+    Shrink,
+    /// What the layout gives it when the boundary has not been dragged.
+    Auto,
 }
 
 impl WalkAct {
@@ -72,6 +86,9 @@ impl WalkAct {
             "open" => WalkAct::Open,
             "here" => WalkAct::Owner,
             "recentre" => WalkAct::Recentre,
+            "code-grow" => WalkAct::Code(CodeSize::Grow),
+            "code-shrink" => WalkAct::Code(CodeSize::Shrink),
+            "code-auto" => WalkAct::Code(CodeSize::Auto),
             _ => return Way::parse(name).map(WalkAct::Pan),
         })
     }
@@ -100,9 +117,30 @@ impl ChangeView {
         self.walk = walk::Walk::new(self.steps(), walk::wpm());
         self.plan = self.walkthrough.as_ref().map(|w| super::reveal::plan(&w.nodes, &w.edges, &w.steps)).unwrap_or_default();
         self.placed.borrow_mut().take();
+        self.needed.borrow_mut().take();
         self.spans.borrow_mut().take();
         self.emphasis = None;
         self.pan.forget();
+    }
+
+    /// How tall the stage has to be for the diagram when the stage is `width` points wide in a column `column` high (see [`diagram::needs`]):
+    /// computed once per walkthrough, width and column, kept until any of them changes.
+    pub fn need(&self, width: f32, column: f32) -> Need {
+        let Some(w) = self.walkthrough.as_ref().filter(|_| !self.steps().is_empty()) else { return Need::default() };
+        if width < 1.0 {
+            return Need::default();
+        }
+        let cap = sizing::stage_cap(column);
+        let key = [width.round() as i32, cap as i32];
+        let mut cache = self.needed.borrow_mut();
+        if let Some((at, need)) = cache.as_ref()
+            && *at == key
+        {
+            return *need;
+        }
+        let need = diagram::needs(&w.nodes, &w.edges, key[0] as f32, cap);
+        *cache = Some((key, need));
+        need
     }
 
     /// Whether the player is what the view shows: Walkthrough mode, a change to read and a walkthrough with steps.
@@ -175,24 +213,29 @@ impl ChangeView {
         }
         let drawing = self.frame().is_some_and(|f| f.is_drawing());
         changed |= self.walk.changed(drawing);
-        // The narration scrolls to keep the word being spoken in sight.
+        // The narration scrolls to keep the word being spoken in sight, by whole lines (`Rundr::walk_follow`, which has the kit to measure with).
         if self.walk.word() != before && self.walk.playing {
-            tx.scroll_into_view(super::player::WORD_KEY);
+            self.follow = true;
         }
         changed
     }
 
-    /// Scrolls the code panel: a line, or half a panel.
-    pub(super) fn scroll_code(&mut self, down: bool, half: bool, tx: &mut Tx) {
-        let Some(step) = self.steps().get(self.walk.step) else { return };
-        // The lines the panel shows: the step's, held to its hunk's; a step whose hunk is not in this diff shows its own excerpt.
-        let lines = match steps::hunk_len(&self.index, &step.hunk_id) {
+    /// How many rows step `n`'s excerpt has in the code panel: the step's lines, held to its hunk's; a step whose hunk is not in this diff
+    /// shows its own excerpt.
+    pub fn step_rows(&self, n: usize) -> usize {
+        let Some(step) = self.steps().get(n) else { return 0 };
+        match steps::hunk_len(&self.index, &step.hunk_id) {
             Some(len) => steps::span(step, len).map_or(0, |(a, b)| (b - a) as usize + 1),
             None => step.excerpt.split('\n').count(),
-        };
-        let content = lines as f32 * super::view::LINE_H;
-        let room = (content - self.code_box).max(0.0);
-        let by = if half { (self.code_box / super::view::LINE_H / 2.0).floor().max(1.0) } else { 1.0 } * super::view::LINE_H;
+        }
+    }
+
+    /// Scrolls the code panel: a line, or half a panel (of what the last build gave its viewport).
+    pub(super) fn scroll_code(&mut self, down: bool, half: bool, tx: &mut Tx) {
+        let view = self.sized.get().map_or(0.0, |s| s.code_view());
+        let content = self.step_rows(self.walk.step) as f32 * super::view::LINE_H;
+        let room = (content - view).max(0.0);
+        let by = if half { (view / super::view::LINE_H / 2.0).floor().max(1.0) } else { 1.0 } * super::view::LINE_H;
         self.walk.code_y = (self.walk.code_y + if down { by } else { -by }).clamp(0.0, room);
         tx.scroll_to_y(super::player::code_key(self.walk.step), self.walk.code_y);
     }
@@ -271,6 +314,7 @@ impl Rundr {
             WalkAct::Slower => v.walk.speed_step(false),
             WalkAct::Speed => v.walk.speed_cycle(),
             WalkAct::Scroll { down, half } => v.scroll_code(down, half, tx),
+            WalkAct::Code(size) => return self.walk_code_key(size),
             WalkAct::Open => {
                 if let Err(message) = v.open_in_review(now, tx) {
                     return self.toast("Step", message, true, None);
@@ -315,8 +359,8 @@ impl Rundr {
         self.speech_sync(tx);
     }
 
-    /// The player's main column was laid out `size` points, and the code panel can be as tall as `cap` in it.
-    pub fn walk_main_box(&mut self, space: &str, size: [f32; 2], cap: f32) {
+    /// The player's main column was laid out `size` points: what `sizing::sizes` shares out and the width the caption's lines are counted at.
+    pub fn walk_main_box(&mut self, space: &str, size: [f32; 2]) {
         if let Some(v) = self.changes.get_mut(space) {
             if (v.main_w - size[0]).abs() > 0.5 {
                 v.main_w = size[0];
@@ -324,18 +368,28 @@ impl Rundr {
             if (v.main_h - size[1]).abs() > 0.5 {
                 v.main_h = size[1];
             }
-            v.code_cap = cap;
         }
     }
 
-    /// The code panel's boundary is dragged: `dy` is how far the pointer moved down since the press, which makes the panel shorter. The
-    /// panel is `from` points tall when it is pressed; its share of the column is kept in `ui.json` when the drag ends.
-    pub fn walk_code_drag(&mut self, space: &str, from: f32, dy: f32) {
-        let Some((h, cap)) = self.changes.get(space).map(|v| (v.main_h, v.code_cap)).filter(|(h, _)| *h > 0.0) else { return };
-        // Held to what the panel can be now, so the pointer past that does not store a share the layout would not give, and a drag back
-        // starts at once.
-        let cap = if cap > 0.0 { cap } else { super::player::clamp_share(f32::MAX) * h };
-        self.ui.walk_code = super::player::clamp_share((from - dy).min(cap) / h);
+    /// The code panel's boundary is dragged: `dy` is how far the pointer is below where it was pressed, which makes the panel shorter. The
+    /// panel was `from` points tall when pressed, and the pointer's travel since then is the whole of it (not the last move's), so the
+    /// boundary stays under the pointer, the limits hold the panel and coming back from past one is at once. The share is kept in `ui.json`
+    /// when the drag ends.
+    pub fn walk_code_drag(&mut self, from: f32, dy: f32, sizes: Sizes) {
+        // A press that has not moved a point is not a drag: auto stays auto.
+        if self.ui.walk_code.is_some() || dy.abs() >= 1.0 {
+            self.ui.walk_code = Some(sizes.dragged(from, dy));
+        }
+    }
+
+    /// The pointer went down on the boundary, the `clicks`th time in a run of presses: a second one is a double press, which gives the panel
+    /// back to auto. Returns whether a drag may start (it may not when it was a double press).
+    pub fn walk_code_press(&mut self, clicks: u32) -> bool {
+        if clicks >= 2 {
+            self.walk_code_set(None);
+            return false;
+        }
+        true
     }
 
     /// The drag ended: the share is kept.
@@ -343,12 +397,33 @@ impl Rundr {
         self.save_ui();
     }
 
-    /// The code panel was laid out with `height` points of room.
-    pub fn walk_code_box(&mut self, space: &str, height: f32) {
-        if let Some(v) = self.changes.get_mut(space)
-            && (v.code_box - height).abs() > 0.5
-        {
-            v.code_box = height;
+    /// Sets the share, or gives the panel back to auto, and keeps it.
+    fn walk_code_set(&mut self, share: Option<f32>) {
+        self.ui.walk_code = share;
+        self.save_ui();
+    }
+
+    /// Scrolls the caption band to where the word being spoken is, when the poll said it moved: by whole lines, from the same measure the
+    /// band's height was counted with.
+    pub(super) fn walk_follow(&mut self, id: &str, tx: &mut Tx) {
+        let dark = self.dark();
+        let Some(v) = self.changes.get_mut(id) else { return };
+        if !std::mem::take(&mut v.follow) {
+            return;
+        }
+        let (Some(sizes), Some(step)) = (v.sized.get(), v.steps().get(v.walk.step)) else { return };
+        let y = super::player::narration_top(v, step, rune_theme_opencode::kit(dark), sizes.band_lines);
+        tx.scroll_to_y(super::player::words_key(v.walk.step), y);
+    }
+
+    /// `=` and `-`: the code panel three rows taller or shorter than it is now (a share from here on, whether it was auto or not); `\`: back
+    /// to auto. From what the last layout shared out, so what is on screen is what moves.
+    fn walk_code_key(&mut self, size: CodeSize) {
+        let Some(sizes) = self.change_front().and_then(|id| self.changes.get(id)).and_then(|v| v.sized.get()) else { return };
+        match size {
+            CodeSize::Grow => self.walk_code_set(Some(sizes.nudged(sizing::KEY_ROWS))),
+            CodeSize::Shrink => self.walk_code_set(Some(sizes.nudged(-sizing::KEY_ROWS))),
+            CodeSize::Auto => self.walk_code_set(None),
         }
     }
 }

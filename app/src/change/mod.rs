@@ -42,6 +42,7 @@ pub mod request;
 pub mod rows;
 pub mod select;
 pub mod shared;
+pub mod sizing;
 pub mod steps;
 pub mod tree;
 pub mod treeview;
@@ -74,7 +75,7 @@ use rune_kit::diff::{DiffState, Expand, FileDiff, Side};
 use rune_kit::syntax::{Highlight, Highlighter};
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashMap};
 use std::ops::Range;
 use std::path::Path;
@@ -289,16 +290,19 @@ pub struct ChangeView {
     placed: RefCell<Option<([i32; 2], Rc<diagram::Placed>)>>,
     /// Where the stage is scrolled over a diagram larger than it, and what moves it (see `pan`).
     pub pan: pan::Pan,
-    /// The size of the diagram's stage and the room of the code panel, as the last layout reported them.
+    /// The size of the diagram's stage as the last layout reported it.
     pub stage: [f32; 2],
-    pub code_box: f32,
-    /// The height of the player's main column (strip, stage, narration, transport, code), as the last layout reported it: the code panel's
-    /// height is a share of it.
+    /// The size of the player's main column (strip, stage, caption band, transport, code), as the last layout reported it: what
+    /// `sizing::sizes` shares out, and the width the caption band's lines are counted at.
     pub main_h: f32,
-    /// Its width, which the caption band's lines are counted at.
     pub main_w: f32,
-    /// The tallest the code panel can be made, as the layout around the stage works out: a drag is held to it.
-    pub code_cap: f32,
+    /// How the last build of the player shared the column out (`sizing::sizes`): what the keys and the drag that resize the code panel start
+    /// from, and the code panel's viewport for its scroll.
+    pub sized: Cell<Option<sizing::Sizes>>,
+    /// How tall the stage has to be for the diagram, for a stage of a width in a column of a height (see `playback::ChangeView::need`).
+    needed: RefCell<Option<([i32; 2], diagram::Need)>>,
+    /// The word being spoken moved: the caption band is to be scrolled to it by the next poll (`playback::Rundr::walk_follow`).
+    pub follow: bool,
     /// The lines of a step's excerpt Review is picking out after "Open in Review".
     pub emphasis: Option<playback::Emphasis>,
     /// The narration's spans for a step, word and appearance: built again only when one of them changes.
@@ -375,10 +379,11 @@ impl ChangeView {
             placed: RefCell::new(None),
             pan: pan::Pan::default(),
             stage: [0.0; 2],
-            code_box: 0.0,
             main_h: 0.0,
             main_w: 0.0,
-            code_cap: 0.0,
+            sized: Cell::new(None),
+            needed: RefCell::new(None),
+            follow: false,
             emphasis: None,
             spans: RefCell::new(None),
             dwell: Dwell::default(),
@@ -1461,6 +1466,7 @@ impl Rundr {
                     }
                 }
             }
+            self.walk_follow(&id, tx);
             changed |= self.pan_poll(&id, now, tx);
             changed |= self.change_tree_follow(&id, tx);
         }

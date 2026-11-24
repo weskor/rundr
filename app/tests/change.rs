@@ -2244,29 +2244,31 @@ fn to_the_last_step(s: &mut Script) -> &mut Script {
 }
 
 #[test]
-fn diagram2_on_the_real_11_node_file_the_top_node_is_out_of_the_stage_until_the_pan_keys_bring_it_in_and_zero_sends_the_view_back() {
+fn diagram2_on_the_real_11_node_file_the_first_node_is_out_of_the_stage_until_the_pan_keys_bring_it_in_and_zero_sends_the_view_back() {
+    // A window where the drawing is larger than its stage both ways (a stage 344 x 430 over a drawing of 724 x 540).
+    let size = "900x1200";
     let mut s = Script::new();
     to_the_last_step(&mut s);
-    let before = s.tree_run(WALK_FILE, &big("1280x800"));
-    let (stage, top) = (before.rect("walk-stage"), before.rect("node-cli"));
+    let before = s.tree_run(WALK_FILE, &big(size));
+    let (stage, first) = (before.rect("walk-stage"), before.rect("node-cli"));
     assert!(before.has("walk-pan"), "a diagram larger than its stage is in a scroll viewport");
-    assert!(top[1] + top[3] <= stage[1], "the step's own view has the top node above the stage: {top:?} in {stage:?}");
+    assert!(!inside(first, stage) && first[0] < stage[0], "the step's own view has the first node out of the stage, to its left: {first:?} in {stage:?}");
     assert!(!before.has("walk-recentre"), "and offers nothing while it is where the step put it");
-    // Three presses of shift-k: 192 points up, held to the drawing's start.
-    s.shifted("K").shifted("K").shifted("K").wait(0.3);
-    let panned = s.tree_run(WALK_FILE, &big("1280x800"));
-    let (stage, top) = (panned.rect("walk-stage"), panned.rect("node-cli"));
-    assert!(inside(top, stage), "after the keys the top node is in the stage: {top:?} in {stage:?}");
-    assert!(near(offset(&panned)[1], 0.0), "at the start of the drawing: {:?}", offset(&panned));
+    // Three presses of shift-h: 192 points to the left.
+    s.shifted("H").shifted("H").shifted("H").wait(0.3);
+    let panned = s.tree_run(WALK_FILE, &big(size));
+    let (stage, first) = (panned.rect("walk-stage"), panned.rect("node-cli"));
+    assert!(inside(first, stage), "after the keys the first node is in the stage: {first:?} in {stage:?}");
+    assert!(near(offset(&panned)[0], offset(&before)[0] - 192.0), "{:?} from {:?}", offset(&panned), offset(&before));
     assert!(panned.has("walk-recentre"), "and the button is there, the step's focus being partly out of the stage");
     let help = panned.with_key("walk-recentre")[0]["help"].as_str().unwrap_or_default().to_owned();
     assert_eq!(help, "Recentre 0", "its tooltip says what it is and its key");
     // `0` goes to the step's focus (the last step's two nodes, whole in the stage), and the button goes.
     s.key("0").wait(1.0);
-    let back = s.tree_run(WALK_FILE, &big("1280x800"));
+    let back = s.tree_run(WALK_FILE, &big(size));
     let stage = back.rect("walk-stage");
     assert!(inside(back.rect("node-undock"), stage) && inside(back.rect("node-record"), stage), "the step's focus is in the stage");
-    assert!(offset(&back)[1] > 1.0 && offset(&back)[1] < offset(&before)[1], "and it is the step's focus that is centred: {:?}", offset(&back));
+    assert_eq!(offset(&back), offset(&before), "and it is the step's own view");
     assert!(!back.has("walk-recentre") && !inside(back.rect("node-cli"), stage));
 }
 
@@ -2301,10 +2303,14 @@ fn diagram2_the_pan_keys_move_the_drawing_64_points_and_the_other_ones_do_the_sa
 fn diagram2_dragging_the_background_and_the_wheel_move_the_drawing_both_ways_and_stop_at_its_ends() {
     let mut s = Script::new();
     to_the_last_step(&mut s);
-    let start = offset(&s.tree_run(WALK_FILE, &big("900x800")));
+    let first = s.tree_run(WALK_FILE, &big("900x800"));
+    let start = offset(&first);
+    // The drag starts in the middle of the stage (the drawing's own middle is out of it, to the left, over the rail).
+    let stage = first.rect("walk-stage");
+    let mid = [stage[0] + stage[2] / 2.0, stage[1] + stage[3] / 2.0];
     let t = s.t;
     // The drawing goes with the pointer: 60 to the right and 50 down shows what was above and to the left.
-    s.push(json!({ "t": t, "type": "drag", "key": "diagram", "dx": 60, "dy": 50, "dur": 0.3 })).wait(0.5);
+    s.push(json!({ "t": t, "type": "drag", "x": mid[0], "y": mid[1], "dx": 60, "dy": 50, "dur": 0.3 })).wait(0.5);
     let dragged = s.tree_run(WALK_FILE, &big("900x800"));
     let moved = offset(&dragged);
     assert!(near(moved[0], start[0] - 60.0) && near(moved[1], start[1] - 50.0), "{moved:?} from {start:?}");
@@ -2320,7 +2326,7 @@ fn diagram2_dragging_the_background_and_the_wheel_move_the_drawing_both_ways_and
     assert!(near(wheeled[0], moved[0] - 20.0) && near(wheeled[1], moved[1] - 10.0), "{wheeled:?} from {moved:?}");
     // A long drag stops where the drawing does.
     let t = s.t;
-    s.push(json!({ "t": t, "type": "drag", "key": "diagram", "dx": 5000, "dy": 5000, "dur": 0.3 })).wait(0.5);
+    s.push(json!({ "t": t, "type": "drag", "x": mid[0], "y": mid[1], "dx": 5000, "dy": 5000, "dur": 0.3 })).wait(0.5);
     let end = s.tree_run(WALK_FILE, &big("900x800"));
     assert!(near(offset(&end)[0], 0.0) && near(offset(&end)[1], 0.0), "held to the start: {:?}", offset(&end));
     let (stage, d) = (end.rect("walk-stage"), end.rect("diagram"));
@@ -2329,35 +2335,35 @@ fn diagram2_dragging_the_background_and_the_wheel_move_the_drawing_both_ways_and
 
 #[test]
 fn diagram2_a_pan_by_hand_holds_while_the_step_does_and_a_step_whose_focus_is_not_whole_puts_the_view_back() {
-    let size = "1280x800";
-    // The step's own view of the second step, and of the third.
-    let second = offset(&Script::new().key("l").wait(1.0).tree_run(WALK_FILE, &big(size)));
+    // A window where the drawing is larger than its stage both ways (a stage 344 x 430 over a drawing of 724 x 540).
+    let size = "900x1200";
+    // The step's own view of the third step.
     let third = offset(&Script::new().key("l").key("l").wait(1.0).tree_run(WALK_FILE, &big(size)));
-    // Panned down at the first step (the focus is the top two nodes, so it is out of the stage), left for a good while: it holds.
+    // Panned down a press at the first step (the focus is the top nodes, so the view is away from it), left for a good while: it holds.
     let mut s = Script::new();
-    s.shifted("J").shifted("J").wait(3.0);
+    s.shifted("J").wait(3.0);
     let held = s.tree_run(WALK_FILE, &big(size));
-    assert!(near(offset(&held)[1], 95.2), "{:?}", offset(&held));
+    assert!(near(offset(&held)[1], 64.0), "{:?}", offset(&held));
     assert!(held.has("walk-recentre"), "away from the first step's focus");
-    // The next step's focus (rows two to four) is whole in the stage where the view is: it does not move, and nothing is offered.
+    // The next step's focus is whole in the stage where the view is: it does not move, and nothing is offered.
     s.key("l").wait(1.0);
     let kept = s.tree_run(WALK_FILE, &big(size));
-    assert!(near(offset(&kept)[1], 95.2) && !kept.has("walk-recentre"), "{:?} (the step's own is {second:?})", offset(&kept));
-    // At the second step panned to the top: its focus is no longer whole, the button shows and `0` goes back.
+    assert!(near(offset(&kept)[1], 64.0) && !kept.has("walk-recentre"), "{:?}", offset(&kept));
+    // At the second step panned down to the end of the drawing (540 less the stage's 430): its focus is no longer whole, the button shows.
     let mut s = Script::new();
-    s.key("l").wait(1.0).shifted("K").wait(0.3);
+    s.key("l").wait(1.0).shifted("J").shifted("J").wait(0.3);
     let away = s.tree_run(WALK_FILE, &big(size));
-    assert!(near(offset(&away)[1], 0.0) && away.has("walk-recentre"), "{:?}", offset(&away));
+    assert!(near(offset(&away)[1], 109.6) && away.has("walk-recentre"), "{:?}", offset(&away));
     // A new step puts the view where that step has it, whatever was done by hand, and the button goes.
     s.key("l").wait(1.0);
     let arrived = s.tree_run(WALK_FILE, &big(size));
     assert_eq!(offset(&arrived), third, "the third step's own view");
     assert!(!arrived.has("walk-recentre"));
-    // And back.
+    // And `0` at the second step goes back to its focus: the view leaves where the hand put it and the button goes.
     let mut s = Script::new();
-    s.key("l").wait(1.0).shifted("K").wait(0.3).key("0").wait(1.0);
+    s.key("l").wait(1.0).shifted("J").shifted("J").wait(0.3).key("0").wait(1.0);
     let zero = s.tree_run(WALK_FILE, &big(size));
-    assert_eq!(offset(&zero), second, "zero is the step's own view");
+    assert!(near(offset(&zero)[1], 16.0), "the second step's focus is centred: {:?}", offset(&zero));
     assert!(!zero.has("walk-recentre"));
 }
 
@@ -2365,7 +2371,8 @@ fn diagram2_a_pan_by_hand_holds_while_the_step_does_and_a_step_whose_focus_is_no
 fn diagram2_a_diagram_that_fits_ignores_the_pan_keys_and_shows_no_viewport_no_offset_and_no_button() {
     let mut s = Script::new();
     s.shifted("H").shifted("J").shifted("K").shifted("L").key("0").wait(0.5);
-    let fits = s.tree_run(WALK, &Run { size: Some("1280x800"), ..Run::default() });
+    // A window wide enough for the fixture's drawing at its own size (at 1280 it is wider than its stage and scrolls).
+    let fits = s.tree_run(WALK, &Run { size: Some("1600x900"), ..Run::default() });
     assert!(!fits.has("walk-pan") && !fits.has("walk-recentre"), "no viewport and no button");
     assert_eq!(fits.rect("diagram")[..2], fits.rect("walk-stage")[..2], "the drawing starts where the stage does");
     assert_eq!(fits.rect("diagram")[2..], fits.rect("walk-stage")[2..], "and is the stage's size");
@@ -2378,7 +2385,7 @@ fn diagram2_the_keys_help_lists_the_pan_keys_and_the_recentre_key() {
     let t = h.t;
     h.push(json!({ "t": t, "type": "key", "name": "/", "cmd": true, "shift": true }));
     let help = h.tree(REVIEW);
-    for command in ["change.walk pan-left", "change.walk pan-right", "change.walk pan-up", "change.walk pan-down", "change.walk recentre"] {
+    for command in ["change.walk pan-left", "change.walk pan-right", "change.walk pan-up", "change.walk pan-down", "change.walk recentre", "change.walk code-grow", "change.walk code-shrink", "change.walk code-auto"] {
         assert!(help.says(command), "{command} is in the keys help");
     }
 }
@@ -2822,4 +2829,266 @@ fn a_run_with_no_cli_leaves_the_card_with_the_whole_reason_and_two_buttons_that_
     let again = run(&twice);
     assert_eq!(again.text("generate-failure-reason"), reason);
     assert!(again.has("change-try-again") && again.has("change-choose-model") && !again.has("change-generating-card"));
+}
+
+// ---- the walkthrough player's layout: the code first, and a boundary that follows the pointer ---------------------------------------
+
+/// A code row, and a line of the caption.
+const ROW: f64 = 20.0;
+const CAPTION_LINE: f64 = 26.0;
+
+/// The player's column from the tree, top to bottom: the strip, the stage, the caption band, the transport bar and the code panel.
+struct Column {
+    main: [f64; 4],
+    strip: [f64; 4],
+    stage: [f64; 4],
+    band: [f64; 4],
+    transport: [f64; 4],
+    code: [f64; 4],
+}
+
+fn column(t: &Tree) -> Column {
+    Column { main: t.rect("walk-main"), strip: t.rect("step-strip"), stage: t.rect("walk-stage"), band: t.rect("walk-narration"), transport: t.rect("walk-transport-bar"), code: t.rect("walk-code") }
+}
+
+/// The five parts are one under the other and fill the column to the point, whatever the window, and none is under its least; the caption band is
+/// a rule, its padding and whole lines, of which the text is shown whole when it has four or fewer and four of it when it has more (in `auto`,
+/// where the layout is not squeezed by a drag, which may take lines from the band, but never part of one).
+fn assert_column_is_whole(t: &Tree, step: usize, what: &str, auto: bool) {
+    let c = column(t);
+    let bottom = |r: [f64; 4]| r[1] + r[3];
+    assert_eq!(c.strip[1], c.main[1], "{what}: the strip is the column's first row");
+    assert_eq!([bottom(c.strip), bottom(c.stage), bottom(c.band), bottom(c.transport)], [c.stage[1], c.band[1], c.transport[1], c.code[1]], "{what}: one under the other");
+    assert_eq!(bottom(c.code), bottom(c.main), "{what}: the code panel ends the column");
+    assert!(c.stage[3] >= 120.0 && c.code[3] >= 96.0, "{what}: the least of each: stage {} code {}", c.stage[3], c.code[3]);
+    let lines = (c.band[3] - 25.0) / CAPTION_LINE;
+    assert!(lines.fract() == 0.0 && (1.0..=4.0).contains(&lines), "{what}: the band is whole lines, one to four: {} high", c.band[3]);
+    let (text, view) = (t.rect("narration"), t.rect(&format!("walk-words-{step}")));
+    assert_eq!(view[3], lines * CAPTION_LINE, "{what}: the caption's viewport is exactly the band's lines, so no line is cut at either edge");
+    assert!((text[3] / CAPTION_LINE).fract() == 0.0, "{what}: the text is whole lines: {}", text[3]);
+    if auto {
+        assert_eq!(text[3].min(4.0 * CAPTION_LINE), view[3], "{what}: the band shows what the narration needs, up to four lines");
+    } else {
+        assert!(view[3] <= text[3].min(4.0 * CAPTION_LINE), "{what}: never more than it needs");
+    }
+}
+
+fn at_1280(home: Option<&std::path::Path>) -> Run<'_> {
+    Run { size: Some("1280x800"), home, ..Run::default() }
+}
+
+#[test]
+fn walk_layout_at_1280_by_800_the_code_is_the_main_area_and_the_caption_has_every_line_whole() {
+    let t = Script::new().tree_run(WALK, &at_1280(None));
+    assert_column_is_whole(&t, 0, "change-walk", true);
+    let c = column(&t);
+    assert!(c.stage[3] <= (0.4 * c.main[3]).floor() && c.stage[3] < c.code[3] && c.band[3] < c.code[3], "the code panel is the largest part: {:?}", [c.stage[3], c.band[3], c.code[3]]);
+    // The panel's rows: the viewport under its head holds at least 14 (the fixture's excerpts are two and three lines; the rest is the panel's own background).
+    let rows = t.rect("walk-code-0")[3] / ROW;
+    assert!(rows >= 14.0, "{rows} rows of room");
+    assert_eq!(t.rect("walk-code-0")[1] + t.rect("walk-code-0")[3], c.code[1] + c.code[3], "the scroller reaches the panel's bottom edge, so the background under the last row is the panel's");
+    // The stage is not a hall: it is the height the drawing was laid out for, and what the code panel has beyond the excerpt is the code panel's.
+    assert!(c.stage[3] <= 150.0, "the fixture's three-rank drawing needs no more than that: {}", c.stage[3]);
+}
+
+#[test]
+fn walk_layout_a_long_narration_shows_four_whole_lines_and_scrolls_the_rest_and_every_step_and_window_is_whole() {
+    // The real walkthrough of nudge: the last step's narration is six lines at 1280 wide.
+    let mut last = Script::new();
+    to_the_last_step(&mut last);
+    let long = last.tree_run(WALK_FILE, &big("1280x800"));
+    assert_column_is_whole(&long, 5, "the real file at 1280x800", true);
+    assert!(long.rect("narration")[3] > 4.0 * CAPTION_LINE, "the narration has more than four lines: {}", long.rect("narration")[3]);
+    assert_eq!(column(&long).band[3], 4.0 * CAPTION_LINE + 25.0, "and the band keeps four");
+    // The window sizes in between, and a step with another excerpt and another caption, every time.
+    for size in ["800x600", "1000x640", "1280x800", "1280x1200"] {
+        for steps in [0, 3, 5] {
+            let mut s = Script::new();
+            for _ in 0..steps {
+                s.key("l");
+            }
+            s.wait(1.0);
+            assert_column_is_whole(&s.tree_run(WALK_FILE, &big(size)), steps, &format!("the real file, step {steps}, {size}"), true);
+            assert_column_is_whole(&s.tree_run(WALK, &Run { size: Some(size), ..Run::default() }), steps.min(2), &format!("the fixture, step {steps}, {size}"), true);
+        }
+    }
+}
+
+/// A pointer script: down at (`x`, `from`), then a move to each of `to` (y values) 0.3 s apart from `t0`; with an up after the last when `up`.
+fn pointer(x: f64, from: f64, to: &[f64], t0: f64, up: bool) -> Vec<Value> {
+    let mut ev = vec![json!({ "t": t0, "type": "down", "x": x, "y": from })];
+    for (i, y) in to.iter().enumerate() {
+        ev.push(json!({ "t": t0 + 0.3 * (i + 1) as f64, "type": "move", "x": x, "y": y }));
+    }
+    if up {
+        ev.push(json!({ "t": t0 + 0.3 * (to.len() + 1) as f64, "type": "up", "x": x, "y": to.last().copied().unwrap_or(from) }));
+    }
+    ev
+}
+
+/// Where a press on the handle lands: its x, and the y of the boundary it is centred on.
+fn handle_of(t: &Tree) -> (f64, f64) {
+    let h = t.rect("walk-code-resize");
+    (h[0] + h[2] / 2.0, h[1] + 3.5)
+}
+
+/// The scene after the script `prefix` and then `events`, at `at`.
+fn after(prefix: &Script, events: &[Value], at: f64) -> Tree {
+    let mut s = Script { events: prefix.events.clone(), t: prefix.t };
+    s.events.extend(events.iter().cloned());
+    s.tree_run(WALK, &Run { at: Some(at), ..at_1280(None) })
+}
+
+/// Five presses of `-` (three rows each): the panel is at its least, 96 points.
+fn least_panel() -> Script {
+    let mut s = Script::new();
+    for _ in 0..5 {
+        s.key("-");
+    }
+    s.wait(0.3);
+    s
+}
+
+#[test]
+fn walk_layout_dragging_the_handle_up_200_grows_the_code_200_and_the_pointer_stays_on_the_boundary() {
+    let prefix = least_panel();
+    let rest = prefix.tree_run(WALK, &at_1280(None));
+    let c0 = column(&rest);
+    assert_eq!(c0.code[3], 96.0, "at its least");
+    let (x, y0) = handle_of(&rest);
+    let h = rest.rect("walk-code-resize");
+    assert_eq!((h[2], h[3]), (c0.main[2], 7.0), "a 7 point strip, the column's width");
+    assert!(near(h[1] + 3.5, c0.code[1]), "centred on the boundary: {h:?} over {:?}", c0.code);
+    // Its line shows while the pointer is over it and not otherwise.
+    assert_eq!(rest.with_key("walk-code-line")[0]["opacity"].as_f64(), Some(0.0), "hidden at rest");
+    let hovered = after(&prefix, &[json!({ "t": prefix.t + 0.2, "type": "move", "x": x, "y": y0 })], prefix.t + 0.6);
+    assert_eq!(hovered.with_key("walk-code-line")[0]["opacity"].as_f64(), Some(1.0), "shown under the pointer");
+    // The pointer presses it and goes up by 50, 120 and 200 points; the picture is read at each of the three.
+    let t0 = prefix.t + 0.2;
+    let events = pointer(x, y0, &[y0 - 50.0, y0 - 120.0, y0 - 200.0], t0, false);
+    for (i, dy) in [-50.0, -120.0, -200.0].into_iter().enumerate() {
+        let t = after(&prefix, &events, t0 + 0.3 * (i + 1) as f64 + 0.15);
+        let (c, h) = (column(&t), t.rect("walk-code-resize"));
+        assert!((c.code[3] - (c0.code[3] - dy)).abs() <= 1.0, "the panel grew by {}: {} from {}", -dy, c.code[3], c0.code[3]);
+        assert!(((y0 + dy) - (h[1] + 3.5)).abs() <= 1.0, "the boundary is under the pointer: {} points off at {dy}", (y0 + dy) - (h[1] + 3.5));
+        assert_column_is_whole(&t, 0, &format!("{dy} up"), true);
+    }
+    // The drag ends: the panel stays where it was left, and a later move of the pointer does not take it.
+    let mut s = Script { events: prefix.events.clone(), t: prefix.t };
+    s.events.extend(pointer(x, y0, &[y0 - 200.0], t0, true));
+    s.events.push(json!({ "t": t0 + 1.0, "type": "move", "x": x, "y": y0 - 20.0 }));
+    let t = s.tree_run(WALK, &Run { at: Some(t0 + 1.3), ..at_1280(None) });
+    assert!((column(&t).code[3] - 296.0).abs() <= 1.0, "{}", column(&t).code[3]);
+}
+
+#[test]
+fn walk_layout_dragging_far_past_either_limit_holds_it_and_coming_back_tracks_the_pointer_at_once() {
+    let prefix = Script::new();
+    let rest = prefix.tree_run(WALK, &at_1280(None));
+    let (x, y0) = handle_of(&rest);
+    let (c0, main) = (column(&rest), rest.rect("walk-main")[3]);
+    assert_eq!(c0.code[3], 360.0, "auto");
+    // Up 400 (past the most), down 300 (past the least), then up 60 from the press: three places the same pointer can be.
+    let t0 = prefix.t + 0.2;
+    let events = pointer(x, y0, &[y0 - 400.0, y0 + 300.0, y0 - 60.0], t0, false);
+    let up = column(&after(&prefix, &events, t0 + 0.3 + 0.15));
+    let most = main - 28.0 - 44.0 - 51.0 - 120.0;
+    assert_eq!(up.code[3], most, "held where the stage keeps its 120 and the caption a line");
+    assert_eq!(up.stage[3], 120.0);
+    assert_eq!(up.band[3], 26.0 + 25.0, "the caption gave lines up, whole ones, before the stage gave points");
+    let down = column(&after(&prefix, &events, t0 + 0.6 + 0.15));
+    assert_eq!(down.code[3], 96.0, "and the least");
+    let back = after(&prefix, &events, t0 + 0.9 + 0.15);
+    assert!((column(&back).code[3] - (c0.code[3] + 60.0)).abs() <= 1.0, "up 60 from the press, whatever the pointer did on the way: {} from {}", column(&back).code[3], c0.code[3]);
+    let h = back.rect("walk-code-resize");
+    assert!(((y0 - 60.0) - (h[1] + 3.5)).abs() <= 1.0, "the boundary is under the pointer at once: {h:?}");
+    assert_column_is_whole(&back, 0, "back from the limits", false);
+}
+
+#[test]
+fn walk_layout_a_double_press_on_the_handle_gives_the_panel_back_to_auto() {
+    let mut s = Script::new();
+    s.key("-").key("-").wait(0.3);
+    assert_eq!(column(&s.tree_run(WALK, &at_1280(None))).code[3], 240.0, "two presses of - made it a share");
+    let t = s.t;
+    s.push(json!({ "t": t, "type": "double-click", "key": "walk-code-resize" })).wait(0.6);
+    assert_eq!(column(&s.tree_run(WALK, &at_1280(None))).code[3], 360.0, "auto again");
+    // One press is not enough: it only starts a drag that goes nowhere.
+    let mut one = Script::new();
+    one.key("-").key("-").wait(0.3);
+    let t = one.t;
+    one.push(json!({ "t": t, "type": "tap", "key": "walk-code-resize" })).wait(0.6);
+    assert_eq!(column(&one.tree_run(WALK, &at_1280(None))).code[3], 240.0, "a single press keeps the share");
+}
+
+#[test]
+fn walk_layout_equals_and_minus_change_the_panel_by_three_rows_and_backslash_gives_it_back_to_auto() {
+    let auto = column(&Script::new().tree_run(WALK, &at_1280(None)));
+    assert_eq!(auto.code[3], 360.0);
+    let mut s = Script::new();
+    s.key("=").wait(0.3);
+    assert_eq!(column(&s.tree_run(WALK, &at_1280(None))).code[3], 420.0, "three rows of 20 more");
+    // Held at the most (the stage keeps its 120 and the caption a line): the second press has 12 points to go, and the third none.
+    s.key("=").key("=").wait(0.3);
+    let most = auto.main[3] - 28.0 - 44.0 - 51.0 - 120.0;
+    assert_eq!(column(&s.tree_run(WALK, &at_1280(None))).code[3], most);
+    s.key("-").key("-").wait(0.3);
+    assert_eq!(column(&s.tree_run(WALK, &at_1280(None))).code[3], most - 120.0, "and three rows less each");
+    // `\` is auto again.
+    s.key("\\").wait(0.3);
+    assert_eq!(column(&s.tree_run(WALK, &at_1280(None))).code[3], 360.0);
+    // They are the player's keys: in Review they do nothing, and `\` has not changed what the player shows after them.
+    let mut r = Script::new();
+    r.key("2").key("=").key("=").key("1").wait(0.5);
+    assert_eq!(column(&r.tree_run(WALK, &at_1280(None))).code[3], 360.0);
+}
+
+#[test]
+fn walk_layout_a_manual_share_stays_a_share_across_steps_and_the_auto_layout_runs_again_for_each_step() {
+    let mut s = Script::new();
+    s.key("-").key("-").key("-").wait(0.3);
+    let first = column(&s.tree_run(WALK, &at_1280(None)));
+    assert_eq!(first.code[3], 180.0);
+    for _ in 0..2 {
+        s.key("l").wait(1.0);
+        let c = column(&s.tree_run(WALK, &at_1280(None)));
+        assert_eq!(c.code[3], 180.0, "the same panel at every step");
+        assert_eq!(c.stage[3] + c.band[3], first.stage[3] + first.band[3], "and the stage and the caption share what it leaves");
+    }
+    // Auto: a step with another caption moves the parts by what its lines need and nothing else: the stage is the diagram's, the same at every
+    // step, and the code panel takes what the caption leaves.
+    let steps: Vec<Column> = (0..3)
+        .map(|n| {
+            let mut s = Script::new();
+            for _ in 0..n {
+                s.key("l");
+            }
+            column(&s.wait(1.0).tree_run(WALK, &at_1280(None)))
+        })
+        .collect();
+    for c in &steps {
+        assert_eq!(c.main[3], steps[0].main[3]);
+        assert_eq!(c.stage[3], steps[0].stage[3]);
+        assert_eq!(c.code[3] + c.band[3], steps[0].code[3] + steps[0].band[3]);
+    }
+}
+
+#[test]
+fn walk_layout_the_stage_scrolls_over_a_diagram_that_no_longer_fits_when_the_code_is_made_large() {
+    let run = Run { size: Some("1600x900"), ..Run::default() };
+    // At 1600 x 900 the fixture's diagram fits its stage (see the pan tests): no viewport.
+    let fits = Script::new().tree_run(WALK, &run);
+    assert!(!fits.has("walk-pan"));
+    // A panel made as large as it goes leaves the stage its 120 points, which is less than the drawing needs: a scroll viewport then, and the
+    // keys never refuse.
+    let mut s = Script::new();
+    for _ in 0..6 {
+        s.key("=");
+    }
+    s.wait(0.5);
+    let squeezed = s.tree_run(WALK, &run);
+    assert_eq!(column(&squeezed).stage[3], 120.0);
+    assert!(squeezed.has("walk-pan"), "the stage scrolls");
+    assert!(squeezed.rect("diagram")[3] > 120.0, "over a drawing taller than it: {:?}", squeezed.rect("diagram"));
+    assert_column_is_whole(&squeezed, 0, "squeezed", false);
 }

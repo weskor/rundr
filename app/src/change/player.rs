@@ -1,16 +1,18 @@
 //! Drawing the Walkthrough player, in the Change view's card in place of Review's diff. Left, the step rail (Review's own,
-//! [`view::rail_with`]: the same rows and checks) with the narration under it, whose words light up as they are spoken; right, a
-//! strip ("Step n of m" and the title, Review's own too), the diagram stage, the transport bar and the code of the step on
-//! Review's column grid. A change that has no walkthrough, or only a summary, says so instead. Kit tokens and components only;
-//! the one motion is a node coming in, on the kit's overlay spring (see [`super::diagram`]).
+//! [`view::rail_with`]: the same rows and checks); right, a column: a strip ("Step n of m" and the title, Review's own too), the diagram
+//! stage, the narration as a caption band whose words light up as they are spoken, the transport bar and the code of the step on
+//! Review's column grid, with the handle that resizes it over the boundary between the last two. How the column is shared out is
+//! [`super::sizing`]'s, and this file builds from it. A change that has no walkthrough, or only a summary, says so instead. Kit tokens and
+//! components only; the one motion is a node coming in, on the kit's overlay spring (see [`super::diagram`]).
 
 use super::diagram;
+use super::generate::Last;
 use super::genview;
 use super::layout::{self, GAP, ICON, SLOT, TEXT_PAD, TRAIL};
 use super::pan;
-use super::view::{self, CodeLine, Look};
-use super::generate::Last;
 use super::plan::PlanState;
+use super::sizing::{self, Ask, Sizes, CAPTION_LINE, CAPTION_PAD, HEAD_H, TRANSPORT_H};
+use super::view::{self, CodeLine, Look};
 use super::ChangeView;
 use crate::icons;
 use crate::state::Rundr;
@@ -21,43 +23,25 @@ use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant
 use rune_theme_opencode::file_icons;
 use rundr_explain::model::{Step, Walkthrough};
 
-/// The key a script finds the lit word's mark by, and the narration scrolls to.
+/// The key a script finds the lit word's mark by.
 pub const WORD_KEY: &str = "walk-word";
 /// The narration's type: body copy at 17 on a 26 line (1.5), and the longest line it is set to, about 70 characters of it.
 const NARRATION_SIZE: f32 = 17.0;
-const NARRATION_LINE: f32 = 26.0;
 const NARRATION_MEASURE: f32 = 640.0;
-/// The caption band's padding above and below the text and beside it, and how many lines it is as tall as at least and at most (it
-/// scrolls past that, its edges fading where more is hidden). Three lines is what it asks for at least; two is all it keeps when the stage
-/// needs the room.
-const NARRATION_PAD: f32 = 12.0;
+/// The caption band's padding beside the text.
 const NARRATION_SIDE: f32 = 24.0;
-const NARRATION_ASKS_LINES: usize = 3;
-const NARRATION_MIN_LINES: usize = 2;
-const NARRATION_MAX_LINES: usize = 6;
-const TRANSPORT_H: f32 = 44.0;
-const HEAD_H: f32 = 36.0;
-/// The strip above the stage (`view::strip`): 27 and its rule.
-const STRIP_H: f32 = 28.0;
-/// The stage is never left less than this tall by the code panel and the caption band.
-const STAGE_MIN_H: f32 = 120.0;
-/// The code panel takes this share of the player's column by default (`Ui::walk_code`), at least [`CODE_SHARE_MIN`] and at most [`CODE_SHARE_MAX`].
-pub const CODE_SHARE: f32 = 0.35;
-const CODE_SHARE_MIN: f32 = 0.15;
-const CODE_SHARE_MAX: f32 = 0.7;
-/// As short as this: its header and two lines.
-const CODE_MIN_H: f32 = 96.0;
-/// The grab area of the boundary between the stage and the code, over the code's top edge.
-const GRAB_H: f32 = 8.0;
-
-/// The saved share held to its range.
-pub fn clamp_share(share: f32) -> f32 {
-    share.clamp(CODE_SHARE_MIN, CODE_SHARE_MAX)
-}
+/// The grab strip over the boundary between the transport bar and the code, and the line it shows.
+const GRAB_H: f32 = 7.0;
+const GRAB_LINE: f32 = 2.0;
 
 /// The key of a step's code scroller (a step starts at the top of its excerpt).
 pub fn code_key(step: usize) -> String {
     format!("walk-code-{step}")
+}
+
+/// The key of a step's narration scroller (a step starts at the top of its text).
+pub fn words_key(step: usize) -> String {
+    format!("walk-words-{step}")
 }
 
 /// The narration's colours for a step, a lit word and an appearance: rebuilt only when one of them changes.
@@ -160,57 +144,58 @@ fn player(s: &Rundr, v: &ChangeView, w: &Walkthrough, k: &Kit, space: &str) -> E
     let n = v.walk.step.min(w.steps.len() - 1);
     let step = &w.steps[n];
     let side = view::rail_with(v, k, Some(n));
-    let heights = heights(s, v, step, k);
+    // Every height below is this one call's: the stage, the band, the code and the boundary's handle are built from it, and the layout reports it
+    // back with the column's size for the keys, the drag and the code's scroll.
+    let sizes = sizes_of(s, v, n, k);
+    v.sized.set(Some(sizes));
     let key = space.to_owned();
-    let cap = heights.code_cap;
     let main = col()
         .key("walk-main")
         .grow(1.0)
         .min_w(0.0)
         .min_h(0.0)
-        .on_layout(move |s: &mut Rundr, r: [f32; 4]| s.walk_main_box(&key, [r[2], r[3]], cap))
+        .on_layout(move |s: &mut Rundr, r: [f32; 4]| s.walk_main_box(&key, [r[2], r[3]]))
         .child(view::strip(v, k, Some(n)))
-        .child(stage(s, v, k, space))
-        .child(narration(v, step, k, heights.band))
+        .child(stage(s, v, k, space, sizes.stage))
+        .child(narration(v, step, k, sizes.band))
         .child(transport(s, v, k, n))
-        .child(code(s, v, step, n, k, space, heights.code));
+        .child(code(s, v, step, n, k, sizes))
+        .child(handle(s, k, sizes));
     row().key("walk").w_full().grow(1.0).min_h(0.0).child(side).child(main)
-}
-
-/// How the player's column is shared out, tallest claim first: the strip and the transport bar; the stage, as tall as its drawing has to be
-/// to be shown whole at its smallest scale (never under [`STAGE_MIN_H`]); the code panel's [`CODE_MIN_H`]; the caption band's two lines;
-/// then the band up to the lines the text takes at the width it has, and the code panel up to its saved share.
-struct Heights {
-    band: f32,
-    code: f32,
-    /// The tallest the code panel can be made now (its share and a drag are held to it).
-    code_cap: f32,
-}
-
-fn heights(s: &Rundr, v: &ChangeView, step: &Step, k: &Kit) -> Heights {
-    let column = if v.main_h > 0.0 { v.main_h } else { 600.0 };
-    let need = v.placed(v.stage).map_or(0.0, |p| p.need_h.ceil()).max(STAGE_MIN_H);
-    let spare = column - STRIP_H - TRANSPORT_H - need;
-    let band_of = |lines: usize| lines as f32 * NARRATION_LINE + 2.0 * NARRATION_PAD + 1.0;
-    // Whole lines only: a line cut through is worse than one fewer. Room for them is what the code panel's minimum leaves.
-    let room = ((spare - CODE_MIN_H - 2.0 * NARRATION_PAD - 1.0) / NARRATION_LINE).floor().max(0.0) as usize;
-    let band = band_of(narration_lines(v, step, k).min(room).max(NARRATION_MIN_LINES));
-    let code_cap = (spare - band).max(CODE_MIN_H).round();
-    let code = (clamp_share(s.ui.walk_code) * column).min(code_cap).max(CODE_MIN_H).round();
-    Heights { band, code, code_cap }
 }
 
 /// The narration's type.
 fn narration_style(k: &Kit) -> TextStyle {
-    TextStyle { size: NARRATION_SIZE, line_height: NARRATION_LINE, ..k.ty.body }
+    TextStyle { size: NARRATION_SIZE, line_height: CAPTION_LINE, ..k.ty.body }
 }
 
-/// How many lines the narration takes at the width the band has (the column the last layout reported, less the band's sides, and no wider
-/// than [`NARRATION_MEASURE`]), held to what the band asks for at least and holds at most. Before the first layout, a column of the measure.
-fn narration_lines(v: &ChangeView, step: &Step, k: &Kit) -> usize {
-    let width = if v.main_w > 0.0 { (v.main_w - 2.0 * NARRATION_SIDE).clamp(1.0, NARRATION_MEASURE) } else { NARRATION_MEASURE };
-    let (_, height) = rune::text::measure(&step.narration, &[], narration_style(k), Some(width));
-    ((height / NARRATION_LINE).round() as usize).clamp(NARRATION_ASKS_LINES, NARRATION_MAX_LINES)
+/// The width the caption's text is set at: the column the last layout reported, less the band's sides, and no wider than
+/// [`NARRATION_MEASURE`]. Before the first layout, a column of the measure.
+fn narration_width(v: &ChangeView) -> f32 {
+    if v.main_w > 0.0 { (v.main_w - 2.0 * NARRATION_SIDE).clamp(1.0, NARRATION_MEASURE) } else { NARRATION_MEASURE }
+}
+
+/// How many lines `text` takes at the width the band has (at least one).
+fn lines_of(v: &ChangeView, text: &str, k: &Kit) -> usize {
+    let (_, height) = rune::text::measure(text, &[], narration_style(k), Some(narration_width(v)));
+    ((height / CAPTION_LINE).round() as usize).max(1)
+}
+
+/// How far the narration's viewport is scrolled for the word being spoken: a whole number of lines, so no line is ever cut at the top or the
+/// bottom of the band. Nothing before the first word (and at a replay).
+pub fn narration_top(v: &ChangeView, step: &Step, k: &Kit, visible: usize) -> f32 {
+    let Some(word) = usize::try_from(v.walk.word()).ok().and_then(|i| v.walk.schedule().and_then(|s| s.words.get(i))) else { return 0.0 };
+    let line = lines_of(v, &step.narration[..word.range.end], k) - 1;
+    sizing::top_line(line, lines_of(v, &step.narration, k), visible) as f32 * CAPTION_LINE
+}
+
+/// How the player's column is shared out for step `n`: [`sizing::sizes`], the one place that does, over what this view knows. The caption
+/// is counted at the width the last layout reported and the stage's need is for that width too, so neither depends on a height that is
+/// being worked out.
+pub fn sizes_of(s: &Rundr, v: &ChangeView, n: usize, k: &Kit) -> Sizes {
+    let column = if v.main_h > 0.0 { v.main_h } else { 600.0 };
+    let caption_lines = v.steps().get(n).map_or(1, |step| lines_of(v, &step.narration, k));
+    sizing::sizes(Ask { column, caption_lines, need: v.need(v.main_w, column), rows: v.step_rows(n), share: s.ui.walk_code })
 }
 
 /// The step's narration as a caption band under the diagram, `height` tall: the words spoken in full ink, the one being spoken in the accent
@@ -242,10 +227,13 @@ pub(super) fn narration(v: &ChangeView, step: &Step, k: &Kit, height: f32) -> El
         let wash = k.alpha(c.text_accent, if k.dark { 0.24 } else { 0.16 });
         words = words.text_highlight(TextHighlight::new(w.range.clone(), wash).color(c.text_accent).key(WORD_KEY));
     }
-    let scroll = col().key("walk-words").w_full().grow(1.0).min_h(0.0).items_center().px(NARRATION_SIDE).py(NARRATION_PAD).scroll(ScrollSpec { stick_bottom: false }).scroll_edge_fade(NARRATION_PAD * 1.5).child(words);
+    // The viewport is the band's whole lines and nothing else (the padding is outside it), so what it hides is whole lines too, and a
+    // scroll by a multiple of a line (see [`narration_top`]) never shows part of one.
+    let scroll = col().key(words_key(v.walk.step)).w_full().grow(1.0).min_h(0.0).items_center().px(NARRATION_SIDE).scroll(ScrollSpec { stick_bottom: false }).scroll_edge_fade(CAPTION_PAD).child(words);
+    let body = col().key("walk-caption").w_full().grow(1.0).min_h(0.0).py(CAPTION_PAD).child(scroll);
     // The lit word is also named for a script (and a screen reader): its number among the words, `-1` before the first.
     let mark = el().key("walk-word-mark").absolute(0.0, 0.0).size(1.0, 1.0).a11y_hidden().label(format!("{word}/{}", schedule.words.len()));
-    col().key("walk-narration").w_full().h(height).fill(c.bg_base).child(el().key("rule").w_full().h(1.0).fill(c.border_weak).a11y_hidden()).child(scroll).child(mark)
+    col().key("walk-narration").w_full().h(height).fill(c.bg_base).child(el().key("rule").w_full().h(1.0).fill(c.border_weak).a11y_hidden()).child(body).child(mark)
 }
 
 /// The stage: the diagram of the walkthrough in the room there is. Its size is what the layout last reported; the diagram is
@@ -253,11 +241,11 @@ pub(super) fn narration(v: &ChangeView, step: &Step, k: &Kit, height: f32) -> El
 /// reads at is larger than the stage: the stage is then a scroll viewport over it (the wheel and a trackpad move it both ways, a drag of its
 /// background too, `shift-h` `shift-j` `shift-k` `shift-l` by 64 points), with a fade on each side that has more behind it, and a
 /// "Recentre" button while the view is away from the step's focus (see [`super::pan`]). A drawing that fits is shown whole, with none of it.
-fn stage(s: &Rundr, v: &ChangeView, k: &Kit, space: &str) -> El {
+fn stage(s: &Rundr, v: &ChangeView, k: &Kit, space: &str, height: f32) -> El {
     let c = &k.c;
     let (at, laid) = (space.to_owned(), space.to_owned());
-    let mut stage = col().key("walk-stage").w_full().grow(1.0).min_h(120.0).fill(c.bg_base).clip_rounded(0.0).on_layout(move |s: &mut Rundr, r: [f32; 4]| s.walk_stage(&laid, r));
-    let (Some(placed), Some(frame)) = (v.placed(v.stage), v.frame()) else { return stage };
+    let mut stage = col().key("walk-stage").w_full().h(height).fill(c.bg_base).clip_rounded(0.0).on_layout(move |s: &mut Rundr, r: [f32; 4]| s.walk_stage(&laid, r));
+    let (Some(placed), Some(frame)) = (v.placed([v.stage[0], height]), v.frame()) else { return stage };
     let drawing = diagram::draw(&placed, &frame, k).on_layout_tx(move |s: &mut Rundr, r: [f32; 4], tx: &mut Tx| s.walk_diagram(&at, r, tx));
     if !placed.scrolls() {
         return stage.child(drawing);
@@ -385,7 +373,7 @@ fn walk_speed(v: &ChangeView) -> String {
 /// The step's excerpt: where it is (the file's icon and path, the signature of the hunk, what the excerpt adds and removes), then its
 /// lines on Review's column grid: the bar, column A (a seen line's mark), the two numbers, the code with its syntax colours and
 /// the change style's tints. When the hunk is not in the diff the excerpt's own text is shown, without numbers.
-fn code(s: &Rundr, v: &ChangeView, step: &Step, n: usize, k: &Kit, space: &str, height: f32) -> El {
+fn code(s: &Rundr, v: &ChangeView, step: &Step, n: usize, k: &Kit, sizes: Sizes) -> El {
     let c = &k.c;
     let l = Look::new(k, s.settings.change_style);
     let place = v.step_place(n);
@@ -465,7 +453,6 @@ fn code(s: &Rundr, v: &ChangeView, step: &Step, n: usize, k: &Kit, space: &str, 
     }
     let lead = view::lead(&l, digits, HEAD_H - 1.0, el().key("slot").size(SLOT, SLOT).a11y_hidden(), Some(kind));
     let head = row().key("walk-code-head").w_full().h(HEAD_H - 1.0).items_center().fill(l.header_bg).child(lead).child(cell);
-    let key = space.to_owned();
     let scroll = col()
         .key(code_key(n))
         .w_full()
@@ -474,24 +461,42 @@ fn code(s: &Rundr, v: &ChangeView, step: &Step, n: usize, k: &Kit, space: &str, 
         .fill(l.bg)
         .scroll(ScrollSpec { stick_bottom: false })
         .scroll_xy()
-        .on_layout(move |s: &mut Rundr, r: [f32; 4]| s.walk_code_box(&key, r[3]))
         .child(col().key("lines").w_full().min_w(content_w.max(view_w)).role("list").label("Code of the step").children(rows));
     let rule = |key: &'static str| el().key(key).w_full().h(1.0).fill(c.border_weak).a11y_hidden();
-    // Its top edge is the boundary with the stage: a grab area over it (the cursor is the resize one) takes the drag that moves it.
-    let drag_space = space.to_owned();
-    let grab = el().key("walk-code-resize").absolute(0.0, 0.0).w_full().h(GRAB_H).cursor(Cursor::ResizeRow).on_drag(move |s: &mut Rundr, d: &mut Drag, _tx: &mut Tx| match d.phase {
-        Phase::Down => s.walk_drag_from = Some(height),
-        Phase::Move => {
-            if let Some(from) = s.walk_drag_from {
-                s.walk_code_drag(&drag_space, from, d.dy);
+    col().key("walk-code").w_full().h(sizes.code).child(head).child(rule("rule")).child(scroll)
+}
+
+/// The boundary between the transport bar and the code panel: a strip [`GRAB_H`] tall centred on it, over both, that the pointer resizes the
+/// panel with (see [`Rundr::walk_code_drag`]). Its line shows while the pointer is over it and while it is dragged. A double press gives the
+/// panel back to auto.
+fn handle(s: &Rundr, k: &Kit, sizes: Sizes) -> El {
+    let dragging = s.walk_drag_from.is_some();
+    let line = el().key("walk-code-line").w_full().h(GRAB_LINE).fill(k.c.border_focus).inert().a11y_hidden();
+    let line = if dragging { line } else { line.group_opacity(0.0, 1.0) };
+    // Its bottom edge is `GRAB_H / 2 + 0.5` below the boundary: three points of it are over the stage side and four over the code's.
+    let below = sizes.code - (GRAB_H + 1.0) / 2.0;
+    col()
+        .key("walk-code-resize")
+        .hover_group()
+        .pin(Some(0.0), None, Some(0.0), Some(below))
+        .h(GRAB_H)
+        .pt((GRAB_H - GRAB_LINE) / 2.0 - 0.5)
+        .cursor(Cursor::ResizeRow)
+        .label("Resize the code")
+        .child(line)
+        .on_drag(move |s: &mut Rundr, d: &mut Drag, _tx: &mut Tx| match d.phase {
+            Phase::Down => s.walk_drag_from = s.walk_code_press(d.clicks).then_some(sizes.code),
+            Phase::Move => {
+                if let Some(from) = s.walk_drag_from {
+                    s.walk_code_drag(from, d.dy, sizes);
+                }
             }
-        }
-        Phase::Up => {
-            s.walk_drag_from = None;
-            s.walk_code_drag_done();
-        }
-    });
-    col().key("walk-code").w_full().h(height).child(head).child(rule("rule")).child(scroll).child(grab)
+            Phase::Up => {
+                if s.walk_drag_from.take().is_some() {
+                    s.walk_code_drag_done();
+                }
+            }
+        })
 }
 
 // ---- the footer ---------------------------------------------------------------------------------------------------------------

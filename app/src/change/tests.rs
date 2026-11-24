@@ -1410,7 +1410,7 @@ fn review_8_a_step_whose_line_range_is_far_outside_its_hunk_marks_expands_and_sc
     let seen = v.cover.file().hunks[&hunk_id].seen.clone();
     assert!(!seen.is_empty() && seen.iter().all(|i| (*i as usize) < lines), "{seen:?} in a hunk of {lines} lines");
     // The code panel's height is the hunk's lines, and `u32::MAX - 0 + 1` does not happen.
-    v.code_box = 100.0;
+    give_the_code_a_viewport(&v, 100.0);
     v.scroll_code(true, false, &mut tx);
     assert!(v.walk.code_y.is_finite() && v.walk.code_y <= lines as f32 * view::LINE_H, "{}", v.walk.code_y);
     // Opening it in Review picks out the lines the hunk has.
@@ -1511,7 +1511,7 @@ fn a_press_in_the_rail_arrives_at_the_step_by_hand_without_leaving_the_player_an
     assert_eq!(v.cursor, 0, "the diff's cursor did not move");
     // The code panel's scroll: a line a press, held to the content (three lines of 20 points in a panel with room for two).
     let v = s.changes.get_mut("sp1").unwrap();
-    v.code_box = 40.0;
+    give_the_code_a_viewport(v, 40.0);
     v.scroll_code(true, false, &mut tx);
     assert_eq!(v.walk.code_y, 20.0);
     v.scroll_code(true, false, &mut tx);
@@ -1547,6 +1547,44 @@ fn the_narration_is_respanned_when_the_lit_word_changes_and_not_every_frame_and_
     assert!(std::rc::Rc::ptr_eq(&a, &v.placed([990.0, 400.0]).unwrap()), "placed once for a stage size");
     assert!(!std::rc::Rc::ptr_eq(&a, &v.placed([700.0, 400.0]).unwrap()), "and again when the stage changes size");
     assert!(v.placed([0.0, 0.0]).is_none(), "no stage laid out yet");
+}
+
+#[test]
+fn the_caption_scrolls_to_the_word_being_spoken_by_whole_lines_and_the_diagram_is_needed_once_per_width_and_column() {
+    let kit = rune_theme_opencode::kit(true);
+    let mut v = view();
+    let mut w = fixture::walkthrough();
+    // Seven lines at 640 wide.
+    w.steps[0].narration = "The parser used to drop what follows the second @@ on a hunk header, so a reviewer saw raw line numbers where the code around the hunk had a name. \
+        Git prints that name there already; read_header now keeps it in the header it returns, and every caller that wants a title can ask the header for it. \
+        Nothing is parsed twice, and a hunk with no name falls back to its path and line, as before, so no title is ever empty. \
+        The next step shows where the section is carried, and the last shows who reads it."
+        .to_owned();
+    v.install_walkthrough(Some(w));
+    v.main_w = 724.0;
+    let step = v.steps()[0].clone();
+    let words = v.walk.schedule().unwrap().words.clone();
+    let mut tops = Vec::new();
+    for word in &words {
+        v.walk.head.t = word.start + 0.01;
+        let top = super::player::narration_top(&v, &step, kit, 4);
+        assert_eq!(top % 26.0, 0.0, "a whole number of lines: {top}");
+        tops.push(top);
+    }
+    assert_eq!(tops[0], 0.0, "the text starts at its top");
+    assert!(tops.windows(2).all(|p| p[0] <= p[1]), "and only goes forward while the words do");
+    let total = {
+        let (_, h) = rune::text::measure(&step.narration, &[], rune::TextStyle { size: 17.0, line_height: 26.0, ..kit.ty.body }, Some(640.0));
+        (h / 26.0).round()
+    };
+    assert!(total >= 6.0, "a long narration: {total} lines");
+    assert_eq!(*tops.last().unwrap(), (total - 4.0) * 26.0, "the last words are on the last four lines");
+    // The diagram's need is worked out once for a width and a column and again when either changes.
+    let a = v.need(724.0, 675.0);
+    assert!(a.full > 0.0 && a.roomy >= a.full);
+    assert_eq!(a, v.need(724.0, 675.0));
+    assert_ne!(v.need(300.0, 675.0), a, "a narrower stage has another arrangement or scale");
+    assert_eq!(v.need(0.0, 675.0), super::diagram::Need::default(), "no stage laid out yet");
 }
 
 #[test]
@@ -1603,29 +1641,117 @@ fn the_tree_command_hides_and_shows_the_tree_and_the_choice_and_the_dragged_widt
     assert_eq!((old.tree_width, old.change["sp1"].tree), (264.0, Pref::Auto));
 }
 
+/// What the last build of the player would have left behind: a code panel whose viewport is `view` points.
+fn give_the_code_a_viewport(v: &ChangeView, view: f32) {
+    v.sized.set(Some(super::sizing::Sizes { column: 600.0, stage: 120.0, band: 103.0, band_lines: 3, code: view + super::sizing::HEAD_H, code_min: 96.0, code_max: 400.0, manual: false }));
+}
+
 #[test]
-fn the_players_code_share_follows_the_boundary_is_held_to_its_range_and_is_kept_in_ui_json() {
+fn equals_minus_and_backslash_resize_the_code_by_three_rows_from_what_is_shown_hold_the_limits_and_give_it_back_to_auto() {
+    use super::diagram::Need;
+    use super::sizing::{Ask, sizes};
+    let mut s = player("walk-code-keys");
+    let ask = |share| Ask { column: 675.0, caption_lines: 3, need: Need { full: 140.0, roomy: 140.0 }, rows: 2, share };
+    let show = |s: &Rundr| s.changes["sp1"].sized.set(Some(sizes(ask(s.ui.walk_code))));
+    let code = |s: &Rundr| s.changes["sp1"].sized.get().unwrap().code;
+    let mut tx = tx();
+    show(&s);
+    assert_eq!((code(&s), s.ui.walk_code), (360.0, None), "auto: the code has the rest of the column");
+    assert!(press(&mut s, "=", &mut tx));
+    show(&s);
+    assert_eq!(code(&s), 420.0, "three rows of 20 more than what is shown, which was auto: a share from here on");
+    press(&mut s, "=", &mut tx);
+    show(&s);
+    assert_eq!(code(&s), 432.0, "held where the stage keeps 120 and the caption a line");
+    press(&mut s, "=", &mut tx);
+    show(&s);
+    assert_eq!(code(&s), 432.0);
+    press(&mut s, "-", &mut tx);
+    show(&s);
+    assert_eq!(code(&s), 372.0, "three rows less than what is shown");
+    for _ in 0..9 {
+        press(&mut s, "-", &mut tx);
+        show(&s);
+    }
+    assert_eq!(code(&s), 96.0, "and no less than 96");
+    assert!(press(&mut s, "\\", &mut tx));
+    show(&s);
+    assert_eq!((code(&s), s.ui.walk_code), (360.0, None), "back to auto");
+    // They are the player's keys: in Review nothing moves.
+    s.change_mode(Mode::Review, &mut tx);
+    press(&mut s, "=", &mut tx);
+    press(&mut s, "-", &mut tx);
+    assert_eq!(s.ui.walk_code, None);
+}
+
+#[test]
+fn the_resize_keys_collide_with_no_other_binding_in_any_section_and_are_listed_in_the_keys_help_and_in_the_macos_file_too() {
+    use crate::keys::{Keymap, Section, chord_of};
+    let keymap = Keymap::defaults();
+    let macos: serde_json::Value = serde_json::from_str(include_str!("../../assets/keys.macos.json")).unwrap();
+    for (key, to) in [("=", "code-grow"), ("-", "code-shrink"), ("\\", "code-auto")] {
+        let chord = chord_of(key).unwrap();
+        let found: Vec<_> = keymap.bindings.iter().filter(|b| b.chord == chord).collect();
+        assert_eq!(found.len(), 1, "{key} is bound once, in every section: {found:?}");
+        assert_eq!((found[0].section, found[0].text.as_str()), (Section::Change, format!("change.walk:{to}").as_str()));
+        assert_eq!(macos["change"][key], format!("change.walk:{to}"), "{key} in keys.macos.json");
+        assert!(macos["global"].as_object().is_none_or(|g| !g.contains_key(key)) && macos["terminal"].as_object().is_none_or(|g| !g.contains_key(key)), "{key} is not bound elsewhere in keys.macos.json");
+        assert!(keymap.listing().iter().any(|(s, _, what)| *s == Section::Change && *what == format!("change.walk:{to}")), "change.walk {to} is in the keys help");
+    }
+    // The modified keys that look alike (the app's zoom) are other chords.
+    assert!(keymap.bindings.iter().any(|b| b.chord == chord_of("ctrl--").unwrap() || b.chord == chord_of("cmd--").unwrap()));
+}
+
+#[test]
+fn a_dragged_share_is_written_to_ui_json_and_read_back_by_the_next_start_and_auto_is_written_as_nothing() {
+    let mut s = scene("walk-code-restart", "change-walk");
+    s.ui.walk_code = Some(0.42);
+    s.walk_code_drag_done();
+    let next: crate::state::Ui = crate::settings::load_json("ui.json").expect("the file the start reads");
+    assert_eq!(next.walk_code, Some(0.42), "the share survives a restart");
+    s.walk_code_press(2);
+    let next: crate::state::Ui = crate::settings::load_json("ui.json").expect("the file the start reads");
+    assert_eq!(next.walk_code, None, "and auto is what a double press leaves");
+    assert!(!std::fs::read_to_string(crate::settings::file("ui.json")).unwrap().contains("walk_code"));
+}
+
+#[test]
+fn the_players_code_share_is_auto_until_the_boundary_is_dragged_then_follows_the_pointer_holds_its_limits_and_is_kept_in_ui_json() {
+    use super::diagram::Need;
+    use super::sizing::{Ask, sizes};
     let mut s = scene("walk-code-ui", "change-walk");
-    s.changes.get_mut("sp1").unwrap().main_h = 800.0;
-    assert_eq!(s.ui.walk_code, 0.35, "about a third of the column by default");
-    // The panel is 280 points tall when pressed; the pointer moving up 80 makes it 360 of 800.
-    s.walk_code_drag("sp1", 280.0, -80.0);
-    assert_eq!(s.ui.walk_code, 0.45);
-    s.walk_code_drag("sp1", 280.0, -9000.0);
-    assert_eq!(s.ui.walk_code, 0.7);
-    s.walk_code_drag("sp1", 280.0, 9000.0);
-    assert_eq!(s.ui.walk_code, 0.15);
-    // The layout can give the panel less than its share (the stage and the caption band come first): a drag is held to that, so the
-    // pointer past it stores nothing the layout would not give, and moving back down starts to shrink the panel at once.
-    s.changes.get_mut("sp1").unwrap().code_cap = 300.0;
-    s.walk_code_drag("sp1", 280.0, -9000.0);
-    assert_eq!(s.ui.walk_code, 0.375);
-    s.walk_code_drag("sp1", 300.0, 40.0);
-    assert_eq!(s.ui.walk_code, 0.325);
+    assert_eq!(s.ui.walk_code, None, "auto by default");
+    let ask = |share| Ask { column: 800.0, caption_lines: 3, need: Need { full: 180.0, roomy: 220.0 }, rows: 60, share };
+    let auto = sizes(ask(None));
+    let from = auto.code;
+    // A press that did not move a point is not a drag: auto stays auto.
+    s.walk_code_drag(from, 0.4, auto);
+    assert_eq!(s.ui.walk_code, None);
+    // The panel was `from` tall when pressed; the pointer 80 up makes it 80 taller, measured from the press whatever came between.
+    s.walk_code_drag(from, -80.0, auto);
+    assert_eq!(s.ui.walk_code, Some((from + 80.0) / 800.0));
+    let manual = sizes(ask(s.ui.walk_code));
+    assert!(manual.manual && manual.code == from + 80.0);
+    // Far past the limits stores the limits, and the pointer coming back is on the boundary at once: the share is again a function of the pointer.
+    s.walk_code_drag(from, -9000.0, manual);
+    assert_eq!(s.ui.walk_code.map(|x| (x * 800.0).round()), Some(auto.code_max));
+    s.walk_code_drag(from, 9000.0, manual);
+    assert_eq!(s.ui.walk_code.map(|x| (x * 800.0).round()), Some(auto.code_min));
+    s.walk_code_drag(from, -80.0, manual);
+    assert_eq!(s.ui.walk_code, Some((from + 80.0) / 800.0), "back where it was, not where the limit left it");
+    // Kept in ui.json with the rest, and read back; a double press gives it back to auto.
     let saved: crate::state::Ui = serde_json::from_str(&serde_json::to_string(&s.ui).unwrap()).unwrap();
-    assert_eq!(saved.walk_code, 0.325);
-    let old: crate::state::Ui = serde_json::from_str(r#"{ "sidebar_width": 300.0 }"#).unwrap();
-    assert_eq!(old.walk_code, 0.35, "a ui.json from before it has the default");
+    assert_eq!(saved.walk_code, s.ui.walk_code);
+    assert!(!s.walk_code_press(2), "a double press is not the start of a drag");
+    assert_eq!(s.ui.walk_code, None);
+    assert!(!serde_json::to_string(&s.ui).unwrap().contains("walk_code"), "auto is not written");
+    assert!(s.walk_code_press(1));
+    // What older files say: nothing, null, a share, and the old default (a person who never dragged), which is auto.
+    let read = |json: &str| serde_json::from_str::<crate::state::Ui>(json).unwrap().walk_code;
+    assert_eq!(read(r#"{ "sidebar_width": 300.0 }"#), None, "a ui.json from before it");
+    assert_eq!(read(r#"{ "walk_code": null }"#), None);
+    assert_eq!(read(r#"{ "walk_code": 0.5 }"#), Some(0.5), "an old share keeps working");
+    assert_eq!(read(r#"{ "walk_code": 0.35 }"#), None, "the default of the first versions is not a choice");
 }
 
 #[test]

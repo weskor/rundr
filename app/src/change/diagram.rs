@@ -65,6 +65,17 @@ const SETTLE: usize = 8;
 /// A drawing is drawn at most this many times its size, and at least this many (it pans over the stage from there).
 pub const MAX_SCALE: f32 = 1.5;
 pub const MIN_SCALE: f32 = 0.8;
+/// The scale the stage is given room for when the code panel has rows to spare ([`Need::roomy`]).
+pub const ROOMY_SCALE: f32 = 1.25;
+
+/// How tall a stage has to be for its drawing to be shown whole at its own size (scale 1, or less where it is not narrow enough for that)
+/// and at [`ROOMY_SCALE`] (or less), with the padding all round it: the room the layout around the stage gives it. 0 where there is nothing
+/// to draw. See [`needs`].
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Need {
+    pub full: f32,
+    pub roomy: f32,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Dir {
@@ -135,10 +146,6 @@ pub struct Placed {
     /// The drawing's own size, with its padding: `size` when it fits, larger on an axis where it does not (the stage then shows a
     /// window of it, see [`Placed::pan`]).
     pub extent: [f32; 2],
-    /// How tall a box of this width has to be for the drawing to be shown whole at [`MIN_SCALE`] (the smallest of the arrangements tried
-    /// that is narrow enough), or 0 where none is: the room the stage asks of the layout around it, which does not depend on the height
-    /// it was placed in.
-    pub need_h: f32,
     pub nodes: Vec<PlacedNode>,
     pub edges: Vec<PlacedEdge>,
 }
@@ -848,11 +855,15 @@ pub fn arrow(points: &[[f32; 2]]) -> [[f32; 2]; 3] {
     [tip, [base[0] - uy * HEAD_HALF, base[1] + ux * HEAD_HALF], [base[0] + uy * HEAD_HALF, base[1] - ux * HEAD_HALF]]
 }
 
-/// Places every node and edge of a walkthrough in `size` (`[width, height]`, in points), with [`PAD`] of padding: left to
-/// right, or top to bottom when that fits better; a drawing that fits is drawn up to [`MAX_SCALE`] times its size, one that does
-/// not shrinks to [`MIN_SCALE`] and no further (see [`Placed::extent`]). Edges to a node that does not exist are left out, and a
-/// node named twice is placed once (the first).
-pub fn layout(nodes: &[WNode], edges: &[WEdge], size: [f32; 2]) -> Placed {
+/// What both [`layout`] and [`needs`] start from: the nodes that are placed (the first of each id), their boxes, the graph and its ranks.
+struct Prepared {
+    kept: Vec<usize>,
+    boxes: Vec<NodeBox>,
+    graph: Graph,
+    core: Core,
+}
+
+fn prepare(nodes: &[WNode], edges: &[WEdge]) -> Option<Prepared> {
     let mut ids: HashMap<&str, usize> = HashMap::new();
     let mut kept: Vec<usize> = Vec::new();
     for (i, n) in nodes.iter().enumerate() {
@@ -862,7 +873,7 @@ pub fn layout(nodes: &[WNode], edges: &[WEdge], size: [f32; 2]) -> Placed {
         }
     }
     if kept.is_empty() {
-        return Placed { dir: Dir::LeftRight, scale: 1.0, size, extent: size, need_h: 0.0, nodes: Vec::new(), edges: Vec::new() };
+        return None;
     }
     let boxes: Vec<NodeBox> = kept.iter().map(|&i| node_box(&nodes[i])).collect();
     let ends: Vec<Option<(usize, usize)>> = edges.iter().map(|e| Some((*ids.get(e.from.as_str())?, *ids.get(e.to.as_str())?))).collect();
@@ -880,15 +891,29 @@ pub fn layout(nodes: &[WNode], edges: &[WEdge], size: [f32; 2]) -> Placed {
     let links: Vec<(usize, usize, usize)> = graph.ends.iter().enumerate().filter_map(|(i, e)| e.map(|(a, b)| (a, b, i))).collect();
     let labelled: Vec<bool> = graph.labels.iter().map(Option::is_some).collect();
     let core = core(kept.len(), &links, &labelled);
+    Some(Prepared { kept, boxes, graph, core })
+}
+
+/// How tall a stage `width` points wide has to be for the drawing to be shown whole at its own size and at [`ROOMY_SCALE`] (see [`Need`]):
+/// the arrangement [`layout`] picks in a stage `cap` points tall (the tallest the stage will be of its own accord) and the scale it is
+/// drawn at there (never under [`MIN_SCALE`]), cut to 1 and to 1.25. A smaller stage of exactly that height picks the same arrangement at
+/// that scale, so the stage is no taller than the drawing it holds and no drawing is left in a hall; a drawing that does not fit even
+/// `cap` high is drawn at [`MIN_SCALE`] and its need is more than `cap`, which the caller cuts (the stage then scrolls). It depends on the
+/// width and the cap and not on the stage's own height, so the layout around the stage does not chase itself. Nothing to draw needs nothing.
+pub fn needs(nodes: &[WNode], edges: &[WEdge], width: f32, cap: f32) -> Need {
+    let Some(p) = prepare(nodes, edges) else { return Need::default() };
+    let (fit, d) = choose(&p, [width, cap]);
+    let scale = fit.clamp(MIN_SCALE, MAX_SCALE);
+    let padding = 2.0 * (PAD + 1.0);
+    Need { full: d.size[1] * scale.min(1.0) + padding, roomy: d.size[1] * scale.min(ROOMY_SCALE) + padding }
+}
+
+/// The arrangement that suits a stage `size`: the first that fits at its own size, else the one that fits best, and how well it fits.
+fn choose(p: &Prepared, size: [f32; 2]) -> (f32, Drawing) {
     let room = [(size[0] - 2.0 * (PAD + 1.0)).max(1.0), (size[1] - 2.0 * (PAD + 1.0)).max(1.0)];
     let mut best: Option<(f32, Drawing)> = None;
-    let mut need_h: Option<f32> = None;
     for (dir, sp) in CANDIDATES {
-        let drawing = arrange(&core, &graph, dir, sp);
-        if drawing.size[0] * MIN_SCALE <= room[0] {
-            let h = drawing.size[1] * MIN_SCALE + 2.0 * (PAD + 1.0);
-            need_h = Some(need_h.map_or(h, |n| n.min(h)));
-        }
+        let drawing = arrange(&p.core, &p.graph, dir, sp);
         let fit = (room[0] / drawing.size[0].max(1.0)).min(room[1] / drawing.size[1].max(1.0));
         let better = best.as_ref().is_none_or(|(s, _)| fit > *s);
         if better {
@@ -898,7 +923,19 @@ pub fn layout(nodes: &[WNode], edges: &[WEdge], size: [f32; 2]) -> Placed {
             break;
         }
     }
-    let (fit, d) = best.expect("a candidate");
+    best.expect("a candidate")
+}
+
+/// Places every node and edge of a walkthrough in `size` (`[width, height]`, in points), with [`PAD`] of padding: left to
+/// right, or top to bottom when that fits better; a drawing that fits is drawn up to [`MAX_SCALE`] times its size, one that does
+/// not shrinks to [`MIN_SCALE`] and no further (see [`Placed::extent`]). Edges to a node that does not exist are left out, and a
+/// node named twice is placed once (the first).
+pub fn layout(nodes: &[WNode], edges: &[WEdge], size: [f32; 2]) -> Placed {
+    let Some(prepared) = prepare(nodes, edges) else {
+        return Placed { dir: Dir::LeftRight, scale: 1.0, size, extent: size, nodes: Vec::new(), edges: Vec::new() };
+    };
+    let (fit, d) = choose(&prepared, size);
+    let Prepared { kept, boxes, graph, .. } = prepared;
     let scale = fit.clamp(MIN_SCALE, MAX_SCALE);
     // Centred where it fits; where it does not the padding is all round it and the stage shows a window of it.
     let drawn = [d.size[0] * scale, d.size[1] * scale];
@@ -923,7 +960,7 @@ pub fn layout(nodes: &[WNode], edges: &[WEdge], size: [f32; 2]) -> Placed {
             Some(PlacedEdge { index, from, to, points, head, label })
         })
         .collect();
-    Placed { dir: d.dir, scale, size, extent, need_h: need_h.unwrap_or(0.0), nodes: placed, edges: placed_edges }
+    Placed { dir: d.dir, scale, size, extent, nodes: placed, edges: placed_edges }
 }
 
 // ---- drawing a step ----------------------------------------------------------------------------------------------------

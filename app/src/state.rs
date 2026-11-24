@@ -90,8 +90,10 @@ pub struct Ui {
     pub wide_width: f32,
     /// The width of the Change view's file tree (`change::tree`), kept between its minimum and maximum.
     pub tree_width: f32,
-    /// The share of the Walkthrough player's column its code panel takes (`change::player`), kept between its minimum and maximum.
-    pub walk_code: f32,
+    /// The share of the Walkthrough player's column its code panel takes once the person has dragged its boundary (`change::sizing`), or
+    /// none: auto, where the code panel has all the height the diagram and the caption leave.
+    #[serde(deserialize_with = "share_or_auto", skip_serializing_if = "Option::is_none")]
+    pub walk_code: Option<f32>,
     /// Machine groups folded in the sidebar (`machine:<name>`).
     pub folded: Vec<String>,
     /// Each space's Change view: whether it is open and in front, its mode and its cursor. The app's own, never part of
@@ -101,8 +103,16 @@ pub struct Ui {
 
 impl Default for Ui {
     fn default() -> Self {
-        Ui { sidebar_width: 268.0, wide_width: 268.0, tree_width: crate::change::tree::DEFAULT_W, walk_code: crate::change::player::CODE_SHARE, folded: Vec::new(), change: BTreeMap::new() }
+        Ui { sidebar_width: 268.0, wide_width: 268.0, tree_width: crate::change::tree::DEFAULT_W, walk_code: None, folded: Vec::new(), change: BTreeMap::new() }
     }
+}
+
+/// `ui.json`'s `walk_code`: absent or null is "auto" (the code panel takes what the diagram and the caption leave); a number is the share
+/// of the column the person dragged it to. What the first versions saved for a person who never dragged, their default 0.35, is auto too:
+/// nobody chose it, and it would keep the old layout for everyone who ran them.
+fn share_or_auto<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<f32>, D::Error> {
+    let share = Option::<f32>::deserialize(d)?;
+    Ok(share.filter(|s| s.is_finite() && *s > 0.0 && (*s - crate::change::sizing::OLD_DEFAULT_SHARE).abs() > f32::EPSILON))
 }
 
 /// The sidebar is a rail below this width (herdr-app: a rail is anything narrower than 160).
