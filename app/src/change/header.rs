@@ -87,7 +87,7 @@ fn name_row(s: &Rundr, v: Option<&ChangeView>, k: &Kit, layer: &mut Vec<El>) -> 
     let change = v.and_then(|v| v.change.as_ref());
     let mut bar = row().key("change-header").w_full().h(ROW_H).px(PAD).gap(GAP).center_y();
     // At the left, what is being read: All changes, or one commit of it, and the picker that chooses (see `commitpick`).
-    let picker = v.is_some_and(|v| v.all_ref().ready_to_read());
+    let picker = v.is_some_and(ChangeView::has_picker);
     let mut picker_w = 0.0;
     if let Some(v) = v.filter(|_| picker) {
         picker_w = commitpick::natural_w(v, k);
@@ -101,7 +101,7 @@ fn name_row(s: &Rundr, v: Option<&ChangeView>, k: &Kit, layer: &mut Vec<El>) -> 
     }
     // What the change is called, in `ui_medium`; a commit's view is named by the picker (its subject), the change's own name and title are All changes'.
     let mut name = row().key("change-name").grow(1.0).gap(NAME_GAP).center_y();
-    if !v.is_some_and(ChangeView::is_commit) {
+    if !v.is_some_and(|v| !v.on_range()) {
         let label = change.map_or("Change", |ch| ch.label.as_str()).to_owned();
         // A change with no commits is named by its label alone: there is no title to add to it.
         let title = change.filter(|ch| ch.title != ch.label).map_or("", |ch| ch.title.as_str()).to_owned();
@@ -175,13 +175,23 @@ fn subbar(s: &Rundr, v: Option<&ChangeView>, k: &Kit, layer: &mut Vec<El>) -> El
     let mut figures = row().key("change-subbar-figures").grow(1.0).min_w(0.0).gap(GAP).center_y().clip_soft(0.0);
     let mut tools = row().key("change-subbar-tools").gap(4.0).center_y();
     let change = v.and_then(|v| v.change.as_ref());
-    match v.and_then(|v| v.commit()) {
+    match (v.and_then(|v| v.commit()), v.is_some_and(ChangeView::is_worktree)) {
         // A commit's id and parent are in the picker's tooltip; a merge says that it is read against its first parent.
-        Some(commit) if commit.merge => figures = figures.child(text("merge").font(k.ty.text_xsmall).color(c.text_muted).single_line().key("change-merge").help("Read against its first parent")),
-        Some(_) => {}
-        None => {
+        (Some(commit), _) if commit.merge => figures = figures.child(text("merge").font(k.ty.text_xsmall).color(c.text_muted).single_line().key("change-merge").help("Read against its first parent")),
+        (Some(_), _) => {}
+        // The uncommitted changes are read against the commit HEAD is at.
+        (None, true) => {
+            if let Some(ch) = change {
+                figures = figures.child(figure(k, "change-worktree-head", format!("against HEAD {}", super::commits::short(&ch.head))));
+            }
+        }
+        (None, false) => {
             if let Some(ch) = change {
                 figures = figures.child(figure(k, "change-commits", commits_text(ch.commits.len(), ch.against.as_deref())));
+            }
+            // While the tree is dirty, a quiet way to what is on disk.
+            if let Some(link) = v.and_then(|v| super::uncommitted::link(v, k)) {
+                figures = figures.child(link);
             }
         }
     }
@@ -189,6 +199,7 @@ fn subbar(s: &Rundr, v: Option<&ChangeView>, k: &Kit, layer: &mut Vec<El>) -> El
     if let Some(v) = v.filter(|v| v.index.is_some() && v.mode != Mode::Overview) {
         let t = v.total();
         let sum = v.cover.summary();
+        let hidden = v.hidden_count();
         if v.is_commit() {
             // This commit's own figure, and the whole change's after it: reading a commit counts toward All changes.
             let all = v.all_ref().total();
@@ -199,10 +210,21 @@ fn subbar(s: &Rundr, v: Option<&ChangeView>, k: &Kit, layer: &mut Vec<El>) -> El
             if removed > 0 {
                 marks.push(caveat::mark(k, caveat::KEY_REMOVED, caveat::removed(removed)));
             }
+            if hidden > 0 {
+                marks.push(caveat::mark(k, caveat::KEY_HIDDEN_TESTS, caveat::hidden_tests(hidden)));
+            }
             figures = figures.child(with_marks(figure(k, "change-coverage", words), marks));
         } else if t.lines_total > 0 {
             let mut words = format!("{} of {} lines seen \u{b7} {} of {} hunks", t.lines_seen, t.lines_total, t.hunks_read, t.hunks_total);
             let mut marks = Vec::new();
+            // Test files that are hidden are in the figure all the same: hiding is not reading.
+            if hidden > 0 {
+                marks.push(caveat::mark(k, caveat::KEY_HIDDEN_TESTS, caveat::hidden_tests(hidden)));
+            }
+            // What is read here stays here: the lines are in a commit, with a view of its own, once they are committed.
+            if v.is_worktree() {
+                marks.push(caveat::mark(k, caveat::KEY_UNCOMMITTED, caveat::uncommitted()));
+            }
             // Changes that are only whitespace are in no total while they are hidden: said in words and by a mark, so the figure is not read as the whole change.
             if v.hide_ws && sum.excluded > 0 {
                 words.push_str(&format!(" \u{b7} {} whitespace-only not counted", sum.excluded));
@@ -224,9 +246,17 @@ fn subbar(s: &Rundr, v: Option<&ChangeView>, k: &Kit, layer: &mut Vec<El>) -> El
             figures = figures.child(figure(k, "change-files-viewed", files));
         }
     }
+    // The disk moved on while a note, a selection or a panel was open: the reload waits, and the chip says so and reads it now when pressed.
+    if let Some(chip) = v.and_then(|v| super::uncommitted::stale_chip(v, k)) {
+        figures = figures.child(chip);
+    }
     // What the model did not see whole of the change: the walkthrough's own caveats.
-    if let Some(v) = v.filter(|v| v.mode == Mode::Walkthrough && !v.is_commit() && v.ready_to_read()) {
+    if let Some(v) = v.filter(|v| v.mode == Mode::Walkthrough && v.on_range() && v.ready_to_read()) {
         for mark in walkthrough_marks(v, k) {
+            figures = figures.child(mark);
+        }
+        // A quiet mark, not a warning: the walkthrough was written with the person's own instructions.
+        if let Some(mark) = super::instructions::mark_of(v, k) {
             figures = figures.child(mark);
         }
     }
@@ -236,7 +266,7 @@ fn subbar(s: &Rundr, v: Option<&ChangeView>, k: &Kit, layer: &mut Vec<El>) -> El
     }
     // Making a walkthrough: the icon button for a change that has one (a run going on shows in a strip, or in the card of the empty states). The
     // Overview has its own Refresh, the same glyph, so the walkthrough's button waits for the other modes.
-    if v.is_some_and(|v| v.ready_to_read() && v.mode != Mode::Overview && !v.is_commit() && !v.generation.running() && v.has_walkthrough()) {
+    if v.is_some_and(|v| v.ready_to_read() && v.mode != Mode::Overview && v.on_range() && !v.generation.running() && v.has_walkthrough()) {
         tools = tools.child(super::genview::regenerate(s, k));
     }
     row().key("change-subbar").w_full().h(SUBBAR_H).px(PAD).gap(GAP).center_y().fill(c.layer_01).child(figures).child(tools)

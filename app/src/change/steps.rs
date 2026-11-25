@@ -27,9 +27,10 @@ pub fn hunk_len(index: &Option<DiffIndex>, hunk_id: &str) -> Option<usize> {
     index.as_ref()?.files.iter().flat_map(|f| &f.hunks).find(|h| h.id == hunk_id).map(|h| h.lines.len())
 }
 
-/// Whether one of the step's excerpts is in `hunk_id` and holds `line`.
+/// Whether one of the step's live excerpts is in `hunk_id` and holds `line`. A stale excerpt (see `rundr_explain::lineage`) holds nothing: its
+/// lines are not in the change.
 pub fn holds(step: &Step, hunk_id: &str, line: u32) -> bool {
-    step.excerpts().any(|e| e.hunk_id == hunk_id && (e.line_start..=e.line_end).contains(&line))
+    step.live_excerpts().any(|e| e.hunk_id == hunk_id && (e.line_start..=e.line_end).contains(&line))
 }
 
 /// The step that owns a place in the diff: the first step with an excerpt on that hunk whose lines hold `line`, else the first step with an
@@ -37,7 +38,7 @@ pub fn holds(step: &Step, hunk_id: &str, line: u32) -> bool {
 pub fn owner(steps: &[Step], hunk_id: &str, line: Option<u32>) -> Option<usize> {
     let mut first = None;
     for (i, step) in steps.iter().enumerate() {
-        if !step.excerpts().any(|e| e.hunk_id == hunk_id) {
+        if !step.live_excerpts().any(|e| e.hunk_id == hunk_id) {
             continue;
         }
         first.get_or_insert(i);
@@ -57,6 +58,8 @@ pub enum Check {
     Open,
     /// None of its excerpts has a changed line: there is nothing to see, and only marking a hunk checks it.
     Context,
+    /// Every excerpt is stale: the walkthrough was written for another range and none of what this step quotes is in this one. It counts for nothing.
+    Outdated,
 }
 
 /// The hunk of `excerpt` in `index`.
@@ -71,9 +74,11 @@ fn context_only(excerpt: &ExcerptRef, hunk: &Hunk) -> bool {
 }
 
 pub fn check(step: &Step, index: &DiffIndex, coverage: &CoverageFile, excluded: &Excluded) -> Check {
-    if step_covered(step, index, coverage, excluded) {
+    if step.is_outdated() {
+        Check::Outdated
+    } else if step_covered(step, index, coverage, excluded) {
         Check::Done
-    } else if step.excerpts().all(|e| hunk_of(index, &e).is_some_and(|h| context_only(&e, h))) {
+    } else if step.live_excerpts().all(|e| hunk_of(index, &e).is_some_and(|h| context_only(&e, h))) {
         Check::Context
     } else {
         Check::Open
@@ -86,7 +91,7 @@ pub fn check(step: &Step, index: &DiffIndex, coverage: &CoverageFile, excluded: 
 pub fn unread(step: &Step, index: &DiffIndex, coverage: &CoverageFile, excluded: &Excluded) -> Option<usize> {
     let mut found = false;
     let mut count = 0;
-    for excerpt in step.excerpts() {
+    for excerpt in step.live_excerpts() {
         let Some(hunk) = hunk_of(index, &excerpt) else { continue };
         found = true;
         let entry = coverage.hunks.get(&hunk.id);
@@ -207,5 +212,29 @@ mod tests {
         let mut step = fixture::walkthrough().steps[0].clone();
         step.hunk_id = "ffffffffffff".into();
         assert_eq!(check(&step, &index, &CoverageFile::default(), &none()), Check::Open);
+    }
+
+    #[test]
+    fn a_step_with_every_excerpt_stale_is_outdated_whatever_was_read_and_a_stale_excerpt_holds_no_line_and_owns_no_hunk() {
+        let index = fixture::index();
+        let live = fixture::walkthrough().steps[0].clone();
+        let mut stale = live.clone();
+        let mut excerpt = stale.excerpt_at(0).unwrap().to_excerpt();
+        excerpt.stale = true;
+        stale.set_excerpts(vec![excerpt]);
+        assert!(stale.is_outdated() && !live.is_outdated());
+        // The hunk is in the diff and fully marked, and the step is outdated all the same: nothing of what it quotes is the change's.
+        let mut cov = CoverageFile::default();
+        cov.hunks.insert(live.hunk_id.clone(), HunkCoverage { seen: vec![], marked: true, via: Default::default() });
+        assert_eq!(check(&live, &index, &cov, &none()), Check::Done);
+        assert_eq!(check(&stale, &index, &cov, &none()), Check::Outdated);
+        assert_eq!(unread(&stale, &index, &CoverageFile::default(), &none()), None, "nothing of it is left to read");
+        assert!(!holds(&stale, &live.hunk_id, live.line_start));
+        assert_eq!(owner(&[stale.clone()], &live.hunk_id, Some(live.line_start)), None);
+        assert_eq!(owner(&[stale, live], &live_hunk(), Some(0)), Some(1), "the step that is live owns the hunk");
+    }
+
+    fn live_hunk() -> String {
+        fixture::walkthrough().steps[0].hunk_id.clone()
     }
 }

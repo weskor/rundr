@@ -147,5 +147,7 @@ pub fn change_of(range: &ResolvedChange, commit: &CommitInfo) -> ResolvedChange 
         forge: None,
         label: range.label.clone(),
         against: None,
+        branch: None,
+        worktree: false,
     }
 }

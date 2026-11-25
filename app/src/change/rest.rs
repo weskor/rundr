@@ -174,9 +174,9 @@ impl ChangeView {
 
     /// The row where look step `n`'s excerpt starts as the rows stand now: its first line, else its hunk's row, else its file's header.
     fn look_row(&self, n: usize) -> Option<usize> {
-        let step = self.steps().get(n)?;
+        let first = self.steps().get(n)?.live_excerpts().next()?.line_start;
         let (f, h) = self.step_place(n)?;
-        self.line_row(f, h, step.line_start)
+        self.line_row(f, h, first)
             .or_else(|| self.rows.iter().position(|r| matches!(*r, Row::Hunk { f: rf, h: rh } | Row::Ws { f: rf, h: rh } if (rf, rh) == (f, h))))
             .or_else(|| rows::file_row(&self.rows, f as usize))
     }
@@ -225,7 +225,7 @@ impl ChangeView {
 
     /// "Next" in the player: the next step, and after the last one the closing card where the walkthrough has a rest (nothing otherwise).
     pub fn walk_next(&mut self, now: f64) {
-        let last = self.walk.step + 1 >= self.walk.len();
+        let last = self.walk.next_live().is_none();
         if last && !self.walk.closing && !self.walk.is_empty() && !self.rest().is_empty() {
             self.walk.close();
         } else {

@@ -73,7 +73,8 @@ pub fn next_of<'a>(step: usize, steps: &'a [Step], has_rest: bool, closing: bool
     if closing {
         return Next::Finish;
     }
-    match steps.get(step + 1) {
+    // A step that is outdated (every excerpt stale) is skipped: the button goes to the next one that is not.
+    match steps.get(step + 1..).and_then(|after| after.iter().find(|s| !s.is_outdated())) {
         Some(next) => Next::Step(&next.title),
         None if has_rest => Next::Rest,
         None => Next::Finish,
@@ -740,10 +741,10 @@ pub const READ_COMPOSE: &str = "read-compose";
 impl ChangeView {
     /// Counts the changed lines of excerpt `i` of step `n` as seen, through the walkthrough (`via.walkthrough`). True when coverage changed.
     pub fn mark_excerpt(&mut self, n: usize, i: usize, now: f64) -> bool {
-        let Some(excerpt) = self.steps().get(n).and_then(|s| s.excerpt_at(i)).map(|e| (e.hunk_id.to_owned(), e.line_start, e.line_end)) else { return false };
+        let Some(excerpt) = self.steps().get(n).and_then(|s| s.excerpt_at(i)).filter(|e| !e.stale).map(|e| (e.hunk_id.to_owned(), e.line_start, e.line_end)) else { return false };
         let Some(index) = self.index.as_ref() else { return false };
         let Some((file, hunk)) = index.files.iter().find_map(|f| f.hunks.iter().find(|h| h.id == excerpt.0).map(|h| (f, h))) else { return false };
-        let probe = ExcerptRef { hunk_id: &excerpt.0, hunk_ref: "", path: "", line_start: excerpt.1, line_end: excerpt.2, excerpt: "", caption: "", notes: &[] };
+        let probe = ExcerptRef { hunk_id: &excerpt.0, hunk_ref: "", path: "", line_start: excerpt.1, line_end: excerpt.2, excerpt: "", caption: "", notes: &[], stale: false };
         let Some((from, to)) = super::steps::span(&probe, hunk.lines.len()) else { return false };
         let lines: Vec<u32> = (from..=to).collect();
         self.cover.mark_walkthrough(index, file, hunk, &lines, now)

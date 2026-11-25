@@ -71,6 +71,7 @@ pub const COMMANDS: &[Command] = &[
     // The Change view: what a space's branch has done, read in the window.
     cmd("change.open", &[opt("space")], "Open the Change view of a space (default: the selected one): its commits not yet in the branch it merges into, read in place of its panes."),
     cmd("change.close", &[], "Close the Change view of the selected space: its Changes tab leaves the strip and the tab that was shown before it is back."),
+    cmd("change.instructions", &[opt("space")], "Open the dialog for the walkthrough instructions of a space's repository (default: the selected space), your own text for how its walkthroughs are written: emphasis and ordering only, never the layout or which files are covered. It is kept in rundr's own folder, never in the repository, and replaces the global instructions of the Settings window for this repository. No key is bound to it; nothing here makes a walkthrough."),
     cmd("change.generate", &[opt("confirmed")], "In the Change view: make the walkthrough of the change with claude (a subscription login). With one already there it asks first; it is replaced only if the new one passes its checks. No key is bound to it."),
     cmd("change.refresh", &[], "In the Change view: take the newer commits the worktree has got since the view was opened. Coverage and notes carry over for the hunks that are unchanged; it never happens on its own."),
     cmd("change.move", &[req("to")], "In the Change view: move the cursor (down, up, top, bottom, half-down, half-up, next-hunk, prev-hunk, next-file, prev-file)."),
@@ -87,12 +88,13 @@ pub const COMMANDS: &[Command] = &[
     cmd("change.note", &[req("scope")], "In the Change view: write a note on the cursor's line or the selection (\"line\"; a line that has a note edits it), on the cursor's hunk (\"hunk\"), edit the note under the cursor (\"edit\") or delete it (\"delete\")."),
     cmd("change.notes", &[], "In the Change view: list every note; Enter jumps to one, e edits it, d d deletes it."),
     cmd("change.files", &[], "In the Change view: jump to any file of the repository at the head of the change, by fuzzy name."),
-    cmd("change.commits", &[], "In the Change view: choose what to read, All changes or one commit of the change, from a list of the commits (short id, subject, age, +N \u{2212}M, a tick once every line of a commit that counts is seen), filtered by subject or id. A commit's view is against its first parent, with its own coverage and notes; reading adds up between a commit and All changes by the added lines (removed lines count in All changes only)."),
-    cmd("change.commit", &[req("to")], "In the Change view: show \"next\" (newer) or \"prev\" (older) commit, going round through All changes (from the newest, or the oldest, back to \"all\"), or one commit by at least 4 characters of its id."),
+    cmd("change.commits", &[], "In the Change view: choose what to read, All changes, the uncommitted changes or one commit of the change, from a list (the uncommitted changes with +N \u{2212}M and their file count while the working tree is dirty, \"Working tree clean\" while it is not; each commit with its short id, subject, age, +N \u{2212}M, a tick once every line of a commit that counts is seen), filtered by subject or id. A commit's view is against its first parent, with its own coverage and notes; reading adds up between a commit and All changes by the added lines (removed lines count in All changes only). The uncommitted changes have a session of their own and count toward nothing else."),
+    cmd("change.commit", &[req("to")], "In the Change view: show \"next\" (newer) or \"prev\" (older) source, going round through All changes, the commits (from the oldest to the newest) and the uncommitted changes while the working tree is dirty, \"all\", \"worktree\" (what is on disk and not committed: HEAD against the working tree), or one commit by at least 4 characters of its id."),
+    cmd("change.reload", &[], "In the Change view: read the uncommitted changes again now (they are read again by themselves while they are shown, unless a note composer, a selection or a panel is open: the sub-bar's \"Changed on disk \u{b7} reload\" chip is this)."),
     cmd("change.grep", &[], "In the Change view: search the whole repository at the head of the change (prefix re: for a regular expression)."),
     cmd("change.summary", &[], "In the Change view: the closing summary: hunks reviewed, only scrolled past and pending, lines seen, notes, and exporting the notes."),
     cmd("change.tree", &[opt("to")], "In the Change view: show the file tree beside the diff or hide it (\"toggle\", the default), or move the keys into it and back (\"focus\"). It follows the file being read; Enter or a press on a file jumps the diff to it."),
-    cmd("change.option", &[req("name"), opt("value")], "In the Change view: a Diff option, as the Diff options menu has them. \"whitespace\" hides the changes that are only whitespace or shows them again (value \"on\", \"off\" or \"toggle\", the default): a display filter, so hunk ids, notes and stored coverage do not change, and those lines are outside the totals while it is on. \"wrap\" wraps long lines inside the text column (the same values). \"style\" is the change style: \"fill\", \"bars\", \"classic\" or \"next\" (the default). \"layout\" is \"unified\" or \"split\" (old text left, new right; \"toggle\", the default): split needs a diff column of two halves and is drawn unified where there is less, keeping the choice. Each is remembered in settings.json for every Change view."),
+    cmd("change.option", &[req("name"), opt("value")], "In the Change view: a Diff option, as the Diff options menu has them. \"whitespace\" hides the changes that are only whitespace or shows them again (value \"on\", \"off\" or \"toggle\", the default): a display filter, so hunk ids, notes and stored coverage do not change, and those lines are outside the totals while it is on. \"tests\" hides the files of kind tests (in the diff and the file tree; a bar at the end says how many, and a jump to one shows it for that visit) or lists them again (the same values): they stay in every total. \"wrap\" wraps long lines inside the text column (the same values). \"style\" is the change style: \"fill\", \"bars\", \"classic\" or \"next\" (the default). \"layout\" is \"unified\" or \"split\" (old text left, new right; \"toggle\", the default): split needs a diff column of two halves and is drawn unified where there is less, keeping the choice. Each is remembered in settings.json for every Change view."),
     // Merge requests.
     cmd("request.open", &[opt("space")], "Open the pull or merge request of a space (default: the selected one) in the browser."),
     cmd("request.tell", &[opt("space"), opt("value")], "Turn \"Tell the agent\" on or off for a space (default: the selected one; value \"on\", \"off\" or \"toggle\", the default). On, something that happens to the space's request (a check fails, the checks pass, someone else comments or reviews, the branch conflicts, it is merged or closed) types one short line about it into the space's focused agent terminal: at most one a minute, never while you typed in that terminal in the last ten seconds, plain text with no newline. Off until you turn it on. Text typed into an agent is an instruction to it."),
@@ -204,11 +206,13 @@ pub fn palette_entries() -> Vec<(String, String)> {
     add("Previous agent", "agent.prev");
     add("Open change", "change.open");
     add("Close change", "change.close");
+    add("Walkthrough instructions for this repository\u{2026}", "change.instructions");
     add("Generate walkthrough", "change.generate");
     add("Closing summary", "change.summary");
     add("Show the request and commits", "change.mode:overview");
     add("Toggle file tree", "change.tree");
     add("Toggle hide whitespace changes", "change.option:whitespace");
+    add("Toggle hide test files", "change.option:tests");
     add("Toggle wrap lines", "change.option:wrap");
     add("Next change style", "change.option:style");
     add("Toggle split view", "change.option:layout");
@@ -223,6 +227,8 @@ pub fn palette_entries() -> Vec<(String, String)> {
     add("Next commit", "change.commit:next");
     add("Previous commit", "change.commit:prev");
     add("Show all changes", "change.commit:all");
+    add("Show uncommitted changes", "change.commit:worktree");
+    add("Reload uncommitted changes", "change.reload");
     add("Search the repository", "change.grep");
     add("Open request in browser", "request.open");
     add("Tell the agent about the request", "request.tell");

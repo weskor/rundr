@@ -89,6 +89,8 @@ fn change() -> ResolvedChange {
         forge: Some(rundr_explain::model::Forge::Github),
         label: "nudge #12".into(),
         against: None,
+        branch: None,
+        worktree: false,
     }
 }
 

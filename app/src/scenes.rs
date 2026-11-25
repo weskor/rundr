@@ -59,6 +59,7 @@ pub const SCENES: &[Scene] = &[
     ("change-read-narrow", change_read_narrow),
     ("change-read-rest", change_read_rest),
     ("change-read-agent", change_read_agent),
+    ("change-stale-walk", change_stale_walk),
     ("change-summary-rich", change_summary_rich),
     ("change-summary-look", change_summary_look),
     ("change-generating", change_generating),
@@ -68,9 +69,13 @@ pub const SCENES: &[Scene] = &[
     ("change-stale", change_stale),
     ("change-chips", change_chips),
     ("change-commits", change_commits),
+    ("change-uncommitted", change_uncommitted),
+    ("change-kinds", change_kinds),
+    ("change-tests-hidden", change_tests_hidden),
     ("change-caveats", change_caveats),
     ("change-caveats-review", change_caveats_review),
     ("change-caveats-overview", change_caveats_overview),
+    ("change-instructions", change_instructions),
     ("requests-native", requests_native),
     ("requests-events", requests_events),
     ("change-request", change_request),
@@ -603,6 +608,61 @@ fn change_commits(s: &mut Rundr) {
     s.changes.insert("sp1".into(), v);
 }
 
+/// The same change with the uncommitted changes of its worktree chosen as the source (`change::fixture_commits::loaded_worktree`: two tracked files changed on disk,
+/// an untracked source file and its test, an image and a nested repository as rows that say they are not shown), the range parked under it as a view of one
+/// commit parks it. The working tree is dirty (the picker's row has its figures, `] g` and `[ g` go round to it) and nothing is read from a disk: a scene has a
+/// fixed loader. The header's coverage figure carries the caveat that what is read here does not carry into commits.
+fn change_uncommitted(s: &mut Rundr) {
+    use crate::change::commits::Source;
+    use crate::change::{ChangeView, fixture_commits};
+    change_space(s, 3);
+    // The load ids of the views made later start after the range's (1) and this one's (2).
+    s.change_loads = 2;
+    let root = explain_root();
+    let mut all = ChangeView::ready(1, fixture_commits::loaded(&root), None);
+    all.commits = fixture_commits::commits(&root);
+    all.relink();
+    all.worktree = fixture_commits::worktree_state(&root);
+    let mut v = ChangeView::new(2);
+    v.fill(fixture_commits::loaded_worktree(&root), None);
+    v.source = Source::Worktree;
+    v.parked = Some(Box::new(all));
+    s.changes.insert("sp1".into(), v);
+}
+
+/// A change with a file of every kind (`change::fixture_commits::loaded_kinds`), part of it read, in Overview mode: under the commit the breakdown by kind
+/// (files, `+`, `−`, lines seen), with its Total row.
+fn change_kinds(s: &mut Rundr) {
+    kinds(s, false);
+    in_overview(s);
+}
+
+/// The same in Review with "Hide test files" on: the two test files are in neither the diff nor the tree, the bar at the end of the diff says "2 test files hidden ·
+/// show", the figure carries the mark that they are still counted, and the tree's Tests chip is dimmed with its count. A golden at 1280x800 (the tree needs the room).
+fn change_tests_hidden(s: &mut Rundr) {
+    kinds(s, true);
+}
+
+/// The kinds fixture in `sp1`'s view, with what `settings.json` would say about hiding test files, and the first hunks of three files read.
+fn kinds(s: &mut Rundr, hide_tests: bool) {
+    use crate::change::{ChangeView, fixture_commits};
+    change_space(s, 1);
+    s.settings.change_hide_tests = hide_tests;
+    let mut v = ChangeView::new(1);
+    v.hide_tests = hide_tests;
+    v.fill(fixture_commits::loaded_kinds(&explain_root()), None);
+    v.commits = fixture_commits::kinds_commits();
+    if let Some(index) = v.index.clone() {
+        for path in ["src/head.rs", "tests/head_test.rs", "dist/app.min.js"] {
+            let Some(file) = index.files.iter().find(|f| f.path == path) else { continue };
+            let Some(hunk) = file.hunks.first() else { continue };
+            let lines: Vec<u32> = hunk.lines.iter().enumerate().filter(|(_, l)| l.is_changed()).map(|(i, _)| i as u32).collect();
+            v.cover.mark_seen(&index, file, hunk, &lines, 1.0);
+        }
+    }
+    s.changes.insert("sp1".into(), v);
+}
+
 /// The player over the walkthrough of a run that left things out (`fixture_caveats::walkthrough`): its sub-bar carries the marks for the hunks the
 /// model did not see and the hunk it saw cut short, and for the 4 lines read in the range before a refresh; the rail's last group of the rest is the
 /// one the generator filled, with its mark. Part of the change is read, so the figure has lines to carry.
@@ -638,6 +698,29 @@ fn change_caveats_overview(s: &mut Rundr) {
     let mut details = fixture_overview::details(rundr_core::model::now_ms());
     details.checks_more = true;
     s.requests.details.insert("sp1".into(), crate::requests::Detail::new(crate::requests::Fetch::Ready, Some(details)));
+}
+
+/// What the repository's own instructions say in `change-instructions` (the file `$RUNDR_HOME/explain/instructions/rundr-5c1e9a3f.md` the scene writes).
+pub const INSTRUCTIONS_TEXT: &str = "Start with the behaviour changes.\nPut the tests in the rest.\nKeep each narration short.";
+
+/// The player over the fixture walkthrough written with the repository's own instructions (`meta.instructions`: scope repo, their hash): its sub-bar has the quiet
+/// instructions mark. The repository has that text (written under the scene's own home), so the dialog a script opens (`space` menu's item, the palette's command, or
+/// the Overview's button) says its own instructions apply and holds it. The dialog is not open.
+fn change_instructions(s: &mut Rundr) {
+    use crate::change::{ChangeView, fixture};
+    use rundr_explain::instructions::{sha256_hex, write_repo};
+    use rundr_explain::model::{InstructionsMeta, InstructionsScope};
+    change_space(s, 3);
+    let root = explain_root();
+    let key = fixture::change().repo_key;
+    let _ = write_repo(&root, &key, INSTRUCTIONS_TEXT);
+    let mut v = ChangeView::ready(1, fixture::loaded(&root, fixture::Seed { walkthrough: true, ..Default::default() }), None);
+    if let Some(mut w) = v.walkthrough.clone() {
+        w.meta.instructions = Some(InstructionsMeta { scope: InstructionsScope::Repo, sha256: sha256_hex(INSTRUCTIONS_TEXT) });
+        v.install_walkthrough(Some(w));
+    }
+    s.instructions_read(&key);
+    in_player(s, v);
 }
 
 /// `change-review` with the Diff options menu open under its button in the header: hide whitespace changes and wrap lines (both off), and the
@@ -821,6 +904,19 @@ fn change_read_agent(s: &mut Rundr) {
     s.set_tell("sp1", Some(true), None);
 }
 
+/// The Read layout on a walkthrough that was carried into this range from an earlier head (`fixture::walkthrough_stale`), at its fourth step, for a window 1600
+/// points wide: the quiet banner under the header ("Written for 5a9c1e0 · 3 of 5 excerpts still match · 1 new file" and "Rewrite walkthrough"), the steps' rail
+/// with the second step struck through and marked outdated, the first excerpt of the page live and the second folded under "This excerpt no longer matches the
+/// change" with its disclosure.
+fn change_stale_walk(s: &mut Rundr) {
+    use crate::change::{ChangeView, fixture};
+    change_space(s, 3);
+    s.settings.walk_layout = Settings::default().walk_layout;
+    let mut v = ChangeView::ready(1, fixture::loaded(&explain_root(), fixture::Seed { stale: true, ..Default::default() }), None);
+    v.walk.step = 3;
+    in_player(s, v);
+}
+
 /// Review with the same walkthrough, part read: the rail has "The rest" under the steps, its first group open on the files it lists (a lockfile and a deleted file,
 /// with the marks the file tree gives them).
 fn change_rest(s: &mut Rundr) {
@@ -960,7 +1056,7 @@ fn change_empty(s: &mut Rundr) {
     change.head = change.base.clone();
     change.title = change.label.clone();
     let index = rundr_explain::diff::parse("", &[], &change.base, &change.head);
-    let loaded = Loaded { change, patch: String::new(), index, blobs: crate::change::blobs::Blobs::fixed(Vec::new()), session: None, warning: None };
+    let loaded = Loaded { change, patch: String::new(), index, blobs: crate::change::blobs::Blobs::fixed(Vec::new()), session: None, warning: None, extra: Default::default() };
     s.changes.insert("sp1".into(), ChangeView::ready(1, loaded, None));
 }
 

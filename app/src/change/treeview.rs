@@ -14,6 +14,7 @@ use rune_kit::{Kit, SegmentedControl, TextInput, Tree, TreeItem, TreeRow, TreeSt
 use rune_theme_opencode::file_icons;
 use rune_theme_opencode::icons as ic;
 use rundr_explain::coverage::{Tally, Tick};
+use rundr_explain::kinds::Kind;
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -59,6 +60,52 @@ fn model_mut(s: &mut Rundr) -> &mut Model {
     }
 }
 
+/// The kind chips under the scope switch (`All`, `Source`, `Tests`, `Generated`, `Docs`, `Config`, each with how many changed files it has): a press narrows
+/// the tree to that kind, a press on the chosen one lets go of it. They filter the tree only, never the diff, and are there for the `Changed` scope, since only a
+/// changed file has a kind. A kind with no file is dimmed and does nothing; while test files are hidden (see `kinds`) so is Tests, with the way back in its tooltip.
+fn chips(v: &ChangeView, k: &Kit) -> Option<El> {
+    if v.tree.scope != Scope::Changed || v.index.is_none() {
+        return None;
+    }
+    let c = &k.c;
+    let counts = v.kind_counts();
+    let chip = |key: String, label: &'static str, n: usize, to: Option<Kind>, off: Option<&'static str>| -> El {
+        let on = v.tree.kind == to;
+        let ink = if off.is_some() { c.text_faint } else if on { c.text_base } else { c.text_muted };
+        let mut chip = row()
+            .key(key)
+            .h(20.0)
+            .px(6.0)
+            .gap(4.0)
+            .center_y()
+            .radius(k.radius.sm)
+            .role("button")
+            .label(format!("{label}, {n}"))
+            .child(text(label).font(k.ty.text_xsmall_medium).color(ink).single_line().a11y_hidden())
+            .child(text(n.to_string()).font(k.ty.text_xsmall).color(c.text_faint).single_line().a11y_hidden());
+        chip = match off {
+            Some(why) => crate::views::tip(chip.disabled(true), why),
+            None => {
+                let chip = chip.cursor(Cursor::Pointer).on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.change_tree_kind(if on { None } else { to }, tx));
+                if on { chip.fill(c.pressed) } else { chip.hover(c.hover) }
+            }
+        };
+        super::view::leaves_keys(chip)
+    };
+    let mut wrap = row().key("change-tree-kinds").w_full().px(8.0).py(6.0).gap(4.0).flex_wrap().child(chip("kind-chip-all".to_owned(), "All", counts.iter().sum(), None, None));
+    for (kind, n) in Kind::ALL.into_iter().zip(counts) {
+        let off = if n == 0 {
+            Some("No changed file of this kind")
+        } else if kind == Kind::Tests && v.hide_tests {
+            Some("Test files are hidden: turn off Hide test files (space h) to list them")
+        } else {
+            None
+        };
+        wrap = wrap.child(chip(format!("kind-chip-{}", kind.word()), kind.label(), n, Some(kind), off));
+    }
+    Some(col().key("change-tree-kinds-wrap").w_full().child(wrap).child(el().key("tree-kinds-rule").w_full().h(1.0).fill(k.c.border_weak).a11y_hidden()))
+}
+
 /// The panel at `width`: its left hairline (the grab handle of the resize is over it), the scope switch, the filter and the tree.
 pub(super) fn panel(s: &Rundr, v: &ChangeView, k: &Kit, look: &Look, width: f32) -> El {
     let c = &k.c;
@@ -68,6 +115,7 @@ pub(super) fn panel(s: &Rundr, v: &ChangeView, k: &Kit, look: &Look, width: f32)
         .h_full()
         .fill(c.layer_01)
         .child(head(v, k))
+        .children(chips(v, k))
         .child(filter(s, v, k))
         .child(rows(s, v, k, look));
     let grab = el().key("chg-tree-resize").absolute(0.0, 0.0).w(GRAB_W).h_full().cursor(Cursor::ResizeColumn).on_drag(move |s: &mut Rundr, d: &mut Drag, _tx: &mut Tx| match d.phase {

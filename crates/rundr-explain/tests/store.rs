@@ -265,6 +265,8 @@ fn summary_walkthrough() -> Walkthrough {
             omitted_hunks: None,
             cut_hunks: None,
             appended_files: None,
+            stale_from: None,
+            instructions: None,
         },
     }
 }
@@ -421,6 +423,7 @@ fn excerpt_on(hunk: &Hunk, path: &str, from: u32, to: u32) -> Excerpt {
         excerpt: String::new(),
         caption: "Why".into(),
         notes: vec![],
+        stale: false,
     }
 }
 

@@ -282,6 +282,19 @@ pub fn notes_to_markdown_with_commits(
     looks: &[LookEntry],
     from_commits: &[CommitNote],
 ) -> String {
+    notes_to_markdown_with_walkthrough(change, diff, notes, looks, from_commits, None)
+}
+
+/// [`notes_to_markdown_with_commits`] for a walkthrough that was carried from an earlier range (`stale`, the words [`crate::lineage::stale_note`] gives):
+/// the header says so in one more line, `- Walkthrough written for abc1234; 3 excerpts outdated`, under the range and the count of notes.
+pub fn notes_to_markdown_with_walkthrough(
+    change: &ResolvedChange,
+    diff: &DiffIndex,
+    notes: &NotesFile,
+    looks: &[LookEntry],
+    from_commits: &[CommitNote],
+    stale: Option<&str>,
+) -> String {
     // Own notes first, then the mapped ones: `origin[i]` is the commit of `all[i]` (`None` for an own note).
     let mut all: Vec<Note> = notes.notes.clone();
     let mut origin: Vec<Option<&str>> = vec![None; all.len()];
@@ -295,7 +308,7 @@ pub fn notes_to_markdown_with_commits(
     let title = change.title.trim();
     let mut blocks = vec![
         format!("# Review notes: {}{}", change.label, if title.is_empty() { String::new() } else { format!(": {title}") }),
-        format!("- Range: `{}..{}`\n- Notes: {total}", short(&diff.base), short(&diff.head)),
+        format!("- Range: `{}..{}`\n- Notes: {total}{}", short(&diff.base), short(&diff.head), stale.map(|words| format!("\n- {words}")).unwrap_or_default()),
     ];
     blocks.extend(look_blocks(looks).into_iter().flatten());
     if total == 0 {

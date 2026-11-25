@@ -184,6 +184,14 @@ pub struct ResolvedChange {
     /// was not made from a worktree, for the default branch with nothing to compare against, and for sessions saved before this was kept.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub against: Option<String>,
+    /// The branch the worktree was on when the change was made from it (`None` for a detached head, a change that was not made from a worktree, and
+    /// sessions saved before this was kept). It is what a walkthrough is carried across a rebase by ([`crate::lineage`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+    /// The change is the uncommitted state of a worktree (see [`crate::worktree`]): `base` and `head` are both the commit HEAD was at, and the session is
+    /// `<head12>..worktree` ([`crate::paths`]). Left out of the file when false, so every other session is written as it was.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub worktree: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -235,6 +243,10 @@ pub struct Excerpt {
     /// Remarks on single lines of the excerpt, at most 4; the UI letters them A, B, C... across the step (the letters are not stored).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<ExcerptNote>,
+    /// The excerpt was carried from an older range and its lines are no longer in the change ([`crate::lineage`]): it keeps its old text for
+    /// reference, is held to no hunk and counts for nothing. Left out when false.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub stale: bool,
 }
 
 /// A remark on one line of an excerpt.
@@ -268,12 +280,29 @@ pub struct ExcerptRef<'a> {
     pub excerpt: &'a str,
     pub caption: &'a str,
     pub notes: &'a [ExcerptNote],
+    /// Carried from an older range and no longer in the change (see [`Excerpt::stale`]).
+    pub stale: bool,
 }
 
 impl ExcerptRef<'_> {
     /// How many lines the excerpt has by its range (at least one).
     pub fn line_count(&self) -> usize {
         (self.line_end.saturating_sub(self.line_start) + 1) as usize
+    }
+
+    /// The excerpt as it is stored.
+    pub fn to_excerpt(&self) -> Excerpt {
+        Excerpt {
+            hunk_id: self.hunk_id.to_owned(),
+            hunk_ref: self.hunk_ref.to_owned(),
+            path: self.path.to_owned(),
+            line_start: self.line_start,
+            line_end: self.line_end,
+            excerpt: self.excerpt.to_owned(),
+            caption: self.caption.to_owned(),
+            notes: self.notes.to_vec(),
+            stale: self.stale,
+        }
     }
 }
 
@@ -337,6 +366,7 @@ impl Step {
                 excerpt: &e.excerpt,
                 caption: &e.caption,
                 notes: &e.notes,
+                stale: e.stale,
             }),
             None if i == 0 && self.excerpts.is_empty() => Some(ExcerptRef {
                 hunk_id: &self.hunk_id,
@@ -347,6 +377,7 @@ impl Step {
                 excerpt: &self.excerpt,
                 caption: "",
                 notes: &[],
+                stale: false,
             }),
             None => None,
         }
@@ -357,10 +388,21 @@ impl Step {
         (0..self.excerpt_count()).filter_map(|i| self.excerpt_at(i))
     }
 
-    /// Every note of the step with its letter and the index of the excerpt it is in, in order: A, B, C...
+    /// The excerpts that are still in the change: what coverage, jumps and the rail's checks look at.
+    pub fn live_excerpts(&self) -> impl Iterator<Item = ExcerptRef<'_>> {
+        self.excerpts().filter(|e| !e.stale)
+    }
+
+    /// Every one of its excerpts is stale: the step is outdated, and counts for nothing.
+    pub fn is_outdated(&self) -> bool {
+        self.excerpts().all(|e| e.stale)
+    }
+
+    /// Every note of the step with its letter and the index of the excerpt it is in, in order: A, B, C... A stale excerpt's notes are not lettered: they are
+    /// about lines the change no longer has.
     pub fn lettered_notes(&self) -> Vec<(char, usize, &ExcerptNote)> {
         let mut out = Vec::new();
-        for (i, e) in self.excerpts().enumerate() {
+        for (i, e) in self.excerpts().enumerate().filter(|(_, e)| !e.stale) {
             for note in e.notes {
                 out.push((note_letter(out.len()), i, note));
             }
@@ -399,7 +441,7 @@ impl Step {
         }
         self.excerpts = list;
         self.mirror_first();
-        if self.excerpts.len() == 1 && self.excerpts[0].caption.is_empty() && self.excerpts[0].notes.is_empty() {
+        if self.excerpts.len() == 1 && self.excerpts[0].caption.is_empty() && self.excerpts[0].notes.is_empty() && !self.excerpts[0].stale {
             self.excerpts.clear();
         }
     }
@@ -533,6 +575,54 @@ pub struct WalkthroughMeta {
     /// Paths the generator appended to the `rest` groups because the model left them out, in diff order. Absent when none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub appended_files: Option<Vec<String>>,
+    /// Where a walkthrough was carried from: it was written for another range (an earlier head of the branch) and re-fitted to this one by
+    /// [`crate::lineage`]. Its presence is what makes a walkthrough "stale", as does any [`Excerpt::stale`]. Absent from a walkthrough written for
+    /// the range it is in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stale_from: Option<StaleFrom>,
+    /// The custom instructions the walkthrough was written with (never their text). Absent when none applied.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub instructions: Option<InstructionsMeta>,
+}
+
+/// The range and time a carried walkthrough was written for.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StaleFrom {
+    pub base: Sha,
+    pub head: Sha,
+    pub generated_at: String,
+}
+
+/// Where the instructions a walkthrough was written with came from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum InstructionsScope {
+    /// The Settings window's text (`explain_instructions`).
+    Global,
+    /// The repository's own, kept in rundr's state.
+    Repo,
+    /// A file named on the command line.
+    File,
+}
+
+impl InstructionsScope {
+    /// The word the JSON carries.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            InstructionsScope::Global => "global",
+            InstructionsScope::Repo => "repo",
+            InstructionsScope::File => "file",
+        }
+    }
+}
+
+/// What a walkthrough records of the instructions it was written with: where they came from and the SHA-256 of their text (the text itself is
+/// not stored, so a walkthrough file can be shared without it).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InstructionsMeta {
+    pub scope: InstructionsScope,
+    pub sha256: String,
 }
 
 /// One hunk named by [`WalkthroughMeta::unseen_hunks`].
@@ -590,6 +680,28 @@ pub struct Walkthrough {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub rest: Vec<RestGroup>,
     pub meta: WalkthroughMeta,
+}
+
+impl Walkthrough {
+    /// How many excerpts the steps hold in all.
+    pub fn excerpt_total(&self) -> usize {
+        self.steps.iter().map(Step::excerpt_count).sum()
+    }
+
+    /// How many of them are stale ([`Excerpt::stale`]).
+    pub fn stale_excerpts(&self) -> usize {
+        self.steps.iter().flat_map(Step::excerpts).filter(|e| e.stale).count()
+    }
+
+    /// It was written for another range (`meta.staleFrom`) or has an excerpt that no longer matches the change.
+    pub fn is_stale(&self) -> bool {
+        self.meta.stale_from.is_some() || self.stale_excerpts() > 0
+    }
+
+    /// How many files the group of the files that came after the walkthrough was written holds (see [`crate::lineage::NEW_SINCE_TITLE`]).
+    pub fn new_files(&self) -> usize {
+        self.rest.iter().filter(|g| g.title == crate::lineage::NEW_SINCE_TITLE).map(|g| g.files.len()).sum()
+    }
 }
 
 /// Where a hunk's lines were seen from.

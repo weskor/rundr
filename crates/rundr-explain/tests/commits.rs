@@ -117,6 +117,8 @@ fn range() -> ResolvedChange {
         forge: Some(Forge::Github),
         label: "repo #7".into(),
         against: Some("origin/main".into()),
+        branch: None,
+        worktree: false,
     }
 }
 
@@ -149,6 +151,8 @@ fn the_change_of_a_commit_is_its_diff_against_its_first_parent() {
             forge: None,
             label: "repo #7".into(),
             against: None,
+            branch: None,
+            worktree: false,
         }
     );
 }

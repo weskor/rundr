@@ -80,6 +80,8 @@ pub enum Act {
     TreeFocus,
     /// `space w` and `change.option:whitespace`: hide the changes that are only whitespace, or show them again.
     ToggleWhitespace,
+    /// `space h` and `change.option:tests`: hide the files of kind tests (their lines stay in every total), or list them again.
+    ToggleTests,
     /// `space l` and `change.option:wrap`: wrap long lines inside the text column, or scroll them sideways again.
     ToggleWrap,
     /// `space y` and `change.option:style`: the next change style (fill, bars, classic).
@@ -179,6 +181,7 @@ pub const BINDINGS: &[(&[&str], Act)] = &[
     (&["space", "t"], Act::TreeToggle),
     (&["space", "o"], Act::TreeFocus),
     (&["space", "w"], Act::ToggleWhitespace),
+    (&["space", "h"], Act::ToggleTests),
     (&["space", "l"], Act::ToggleWrap),
     (&["space", "y"], Act::CycleStyle),
     (&["space", "v"], Act::ToggleLayout),
@@ -316,8 +319,8 @@ pub fn listing() -> Vec<(String, &'static str)> {
         ("[", "Previous file"),
         ("] l", "Next step that asks for a close look (Look closely), in the diff's order"),
         ("[ l", "Previous step that asks for a close look"),
-        ("] g", "Next commit of the change (newer), and from the newest back to All changes"),
-        ("[ g", "Previous commit of the change (older), and from the oldest back to All changes"),
+        ("] g", "Next source: the commits of the change from the oldest to the newest, then the uncommitted changes while the tree is dirty, then All changes"),
+        ("[ g", "Previous source, the other way round: from All changes to the uncommitted changes, then the newest commit and so back"),
         ("z o", "Open the collapsed lines or the code around a hunk"),
         ("z k", "On a bar of collapsed lines: open a chunk of them, up"),
         ("z j", "On a bar of collapsed lines: open a chunk of them, down"),
@@ -325,12 +328,13 @@ pub fn listing() -> Vec<(String, &'static str)> {
         ("d d", "Delete the note under the cursor"),
         ("space s", "Move the keys between the steps rail and the diff (there: j k move, Enter or l opens a group of The rest, h closes it, Enter on a file jumps to it)"),
         ("space n", "List the notes: j k move, Enter jumps to one, e edits it, d d deletes it"),
-        ("space c", "Choose what to read: All changes or one commit of the change, by subject or id (the picker's footer: removed lines count in All changes only)"),
+        ("space c", "Choose what to read: All changes, the uncommitted changes (HEAD against what is on disk, while the tree is dirty) or one commit of the change, by subject or id (the picker's footer: removed lines count in All changes only)"),
         ("space f", "Jump to any file of the repository (ctrl-p too)"),
         ("space g", "Search the whole repository"),
         ("space e", "The closing summary, and exporting the notes"),
         ("space t", "Show or hide the file tree beside the diff"),
         ("space w", "Hide the changes that are only whitespace, or show them (Diff options)"),
+        ("space h", "Hide the test files (their lines stay in every total), or list them again (Diff options)"),
         ("space l", "Wrap long lines in the text column, or scroll them sideways (Diff options)"),
         ("space y", "Change style: fill, bars, classic, in turn (Diff options)"),
         ("space v", "Layout: unified, or split with the old text left and the new right where the diff has room (Diff options)"),
@@ -476,7 +480,7 @@ mod tests {
         s.feed("space", 0.0);
         assert_eq!(s.feed("s", 0.5), Fed { fired: vec![Act::Rail], taken: true });
         assert_eq!(s.pending(), "");
-        for (key, act) in [("n", Act::OpenNotes), ("f", Act::OpenFiles), ("c", Act::OpenCommits), ("g", Act::OpenGrep), ("e", Act::OpenSummary), ("t", Act::TreeToggle), ("o", Act::TreeFocus), ("w", Act::ToggleWhitespace), ("l", Act::ToggleWrap), ("y", Act::CycleStyle), ("v", Act::ToggleLayout)] {
+        for (key, act) in [("n", Act::OpenNotes), ("f", Act::OpenFiles), ("c", Act::OpenCommits), ("g", Act::OpenGrep), ("e", Act::OpenSummary), ("t", Act::TreeToggle), ("o", Act::TreeFocus), ("w", Act::ToggleWhitespace), ("h", Act::ToggleTests), ("l", Act::ToggleWrap), ("y", Act::CycleStyle), ("v", Act::ToggleLayout)] {
             s.feed("space", 1.0);
             assert_eq!(s.feed(key, 1.1), Fed { fired: vec![act], taken: true }, "space {key}");
             assert_eq!(s.pending(), "");

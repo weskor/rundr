@@ -42,6 +42,8 @@ pub enum Source {
     All,
     /// One commit of it, against its first parent.
     Commit(CommitInfo),
+    /// What is on disk against HEAD, before it is committed (see `uncommitted`).
+    Worktree,
 }
 
 /// Which source a request names.
@@ -50,6 +52,8 @@ pub enum Pick {
     All,
     /// By full commit id.
     Commit(Sha),
+    /// The uncommitted changes of the worktree.
+    Worktree,
 }
 
 /// Where the list of commits stands.
@@ -163,25 +167,25 @@ impl Commits {
             .collect()
     }
 
-    /// The source `]g` (`forward`) or `[g` goes to from `from`: through the commits from the oldest to the newest and then back to All changes,
-    /// or the other way round. Where there are no commits it stays on All changes.
-    pub fn neighbour(&self, from: &Source, forward: bool) -> Pick {
+    /// The source `]g` (`forward`) or `[g` goes to from `from`, round a ring: All changes, the commits from the oldest to the newest, the uncommitted
+    /// changes (while the working tree is `dirty`, or while they are shown), and back to All changes; `[g` goes the other way. Where there is
+    /// nothing but All changes it stays on it.
+    pub fn neighbour(&self, from: &Source, forward: bool, dirty: bool) -> Pick {
         let n = self.list.len();
-        if n == 0 {
+        let slots = n + 1 + usize::from(dirty || *from == Source::Worktree);
+        if slots == 1 {
             return Pick::All;
         }
-        // The list is newest first; the order of `]g` is the order they were written in.
-        let chronological = |i: usize| Pick::Commit(self.list[n - 1 - i].sha.clone());
-        match from {
-            Source::All => chronological(if forward { 0 } else { n - 1 }),
-            Source::Commit(c) => {
-                let at = self.index_of(&c.sha).map(|i| n - 1 - i);
-                match (at, forward) {
-                    (Some(i), true) if i + 1 < n => chronological(i + 1),
-                    (Some(i), false) if i > 0 => chronological(i - 1),
-                    _ => Pick::All,
-                }
-            }
+        // The list is newest first; slot k (1 to n) is the k-th commit in the order they were written, so `list[n - k]`.
+        let at = match from {
+            Source::All => 0,
+            Source::Commit(c) => self.index_of(&c.sha).map_or(0, |i| n - i),
+            Source::Worktree => n + 1,
+        };
+        match if forward { (at + 1) % slots } else { (at + slots - 1) % slots } {
+            0 => Pick::All,
+            k if k <= n => Pick::Commit(self.list[n - k].sha.clone()),
+            _ => Pick::Worktree,
         }
     }
 
@@ -197,11 +201,21 @@ impl ChangeView {
         matches!(self.source, Source::Commit(_))
     }
 
+    /// Whether the view shows the uncommitted changes of the worktree (see `uncommitted`).
+    pub fn is_worktree(&self) -> bool {
+        self.source == Source::Worktree
+    }
+
+    /// Whether the view shows the range, All changes: what only the range has (its walkthrough, its closing summary, its refresh) is for it alone.
+    pub fn on_range(&self) -> bool {
+        self.source == Source::All
+    }
+
     /// The commit shown, if one is.
     pub fn commit(&self) -> Option<&CommitInfo> {
         match &self.source {
             Source::Commit(c) => Some(c),
-            Source::All => None,
+            Source::All | Source::Worktree => None,
         }
     }
 
@@ -217,6 +231,13 @@ impl ChangeView {
         self
     }
 
+    /// Whether the header has the source picker: the range is loaded, with commits to read or with none (a branch with nothing committed yet still has the
+    /// uncommitted changes to choose).
+    pub fn has_picker(&self) -> bool {
+        let all = self.all_ref();
+        all.change.is_some() && matches!(all.load, super::Load::Ready | super::Load::Empty)
+    }
+
     /// The commit's session, as the range's view holds it.
     pub fn commit_session(&self) -> Option<(Sha, Session)> {
         let (c, index) = (self.commit()?, self.index.clone()?);
@@ -226,9 +247,14 @@ impl ChangeView {
     /// The header's words for the source: "All changes · 7 commits", or "3 of 7 · the subject".
     pub fn source_text(&self) -> String {
         let all = self.all_ref();
-        match self.commit() {
-            None => format!("{} \u{b7} {}", super::commitpick::ALL, count_text(all.commits.total.max(all.change.as_ref().map_or(0, |c| c.commits.len())))),
-            Some(c) => match all.commits.number(&c.sha) {
+        match &self.source {
+            Source::All => format!("{} \u{b7} {}", super::commitpick::ALL, count_text(all.commits.total.max(all.change.as_ref().map_or(0, |c| c.commits.len())))),
+            Source::Worktree => match self.index.as_ref().map(|i| i.files.len()) {
+                Some(0) => format!("{} \u{b7} {}", super::uncommitted::TITLE, super::uncommitted::CLEAN.to_lowercase()),
+                Some(n) => format!("{} \u{b7} {}", super::uncommitted::TITLE, super::uncommitted::files_count(n as u32)),
+                None => super::uncommitted::TITLE.to_owned(),
+            },
+            Source::Commit(c) => match all.commits.number(&c.sha) {
                 Some((n, of)) => format!("{n} of {of} \u{b7} {}", c.subject),
                 None => c.subject.clone(),
             },
@@ -333,7 +359,9 @@ pub fn load_commit(repo: &Path, root: &Path, range: &ResolvedChange, info: &Comm
         Ok(session) => (Some(session), None),
         Err(e) => (None, Some(e.to_string())),
     };
-    Ok(Loaded { change, patch, index, blobs, session, warning })
+    let paths: Vec<&str> = index.files.iter().map(|f| f.path.as_str()).collect();
+    let extra = super::Extra { generated: rundr_explain::kinds::generated_by_attrs(repo, &paths), ..super::Extra::default() };
+    Ok(Loaded { change, patch, index, blobs, session, warning, extra })
 }
 
 // ---- the window's side ----------------------------------------------------------------------------------------------------
@@ -427,11 +455,22 @@ impl Rundr {
 
     /// Shows `want` as the space's source. Says why it cannot when the change or its commits are not loaded or the commit is not one of them.
     pub fn change_pick_source(&mut self, space: &str, want: Pick, tx: &mut Tx) -> Result<(), String> {
+        match &want {
+            Pick::Worktree => return self.change_pick_worktree(space, tx),
+            // Back to All changes, which a range with no commits has too: the uncommitted changes of a branch with nothing committed yet are the one thing it can leave.
+            Pick::All if self.changes.get(space).is_some_and(|v| !v.on_range() && v.all_ref().change.is_some()) => {
+                self.change_leave_commit(space, tx);
+                return Ok(());
+            }
+            _ => {}
+        }
         let v = self.changes.get(space).filter(|v| v.all_ref().ready_to_read()).ok_or("the change is not loaded")?;
         let all = v.all_ref();
         match want {
+            // Taken above: it needs no commits to be read.
+            Pick::Worktree => Ok(()),
             Pick::All => {
-                if v.is_commit() {
+                if !v.on_range() {
                     self.change_leave_commit(space, tx);
                 }
                 Ok(())
@@ -494,10 +533,7 @@ impl Rundr {
             None => cur,
         };
         let _ = (all.cover.flush(), all.notes.flush());
-        let mut view = ChangeView::new(load_id);
-        view.hide_ws = self.settings.change_hide_whitespace;
-        view.wrap = self.settings.change_wrap;
-        view.fit_layout(self.settings.change_layout, 0.0);
+        let mut view = self.change_fresh_view(load_id);
         view.fill(loaded, None);
         view.source = Source::Commit(info.clone());
         view.mode = all.mode;
@@ -552,14 +588,16 @@ impl Rundr {
         self.walk_goto(n, tx);
     }
 
-    /// `]g` and `[g`: the next (newer) or the previous (older) commit, and from the newest or the oldest back to All changes.
+    /// `]g` and `[g`: the next or the previous source round the ring of All changes, the commits (oldest to newest) and the uncommitted changes while the tree
+    /// is dirty (see [`Commits::neighbour`]).
     pub fn change_step_commit(&mut self, forward: bool, tx: &mut Tx) {
         let Some(space) = self.change_front().map(str::to_owned) else { return };
-        let Some(v) = self.changes.get(&space).filter(|v| v.all_ref().ready_to_read()) else { return };
-        if v.all_ref().commits.state != Listing::Ready {
+        let Some(v) = self.changes.get(&space).filter(|v| v.all_ref().change.is_some()) else { return };
+        let all = v.all_ref();
+        if all.ready_to_read() && all.commits.state != Listing::Ready {
             return self.toast("Commits", "The commits of the change are still being read.", false, None);
         }
-        let to = v.all_ref().commits.neighbour(&v.source, forward);
+        let to = all.commits.neighbour(&v.source, forward, all.worktree.dirty().is_some());
         if let Err(message) = self.change_pick_source(&space, to, tx) {
             self.toast("Commits", message, false, None);
         }
@@ -572,11 +610,13 @@ impl Rundr {
         v.panel = super::Panel::None;
         self.change_picker.close();
         self.change_options_open = false;
+        // What is on disk now: the picker's uncommitted row is as fresh as opening it.
+        self.change_probe_uncommitted(space);
         self.change_commits.open();
         true
     }
 
-    /// `change.commit`: `next`, `prev`, `all`, or a commit by its id (a prefix of at least 4 characters of the id, which names one commit).
+    /// `change.commit`: `next`, `prev`, `all`, `worktree` (the uncommitted changes), or a commit by its id (a prefix of at least 4 characters of the id, which names one commit).
     pub fn change_commit_command(&mut self, to: &str, tx: &mut Tx) -> Result<(), String> {
         let space = self.change_front().map(str::to_owned).ok_or("no Change view is shown")?;
         match to {
@@ -585,6 +625,7 @@ impl Rundr {
                 Ok(())
             }
             "all" => self.change_pick_source(&space, Pick::All, tx),
+            "worktree" => self.change_pick_source(&space, Pick::Worktree, tx),
             prefix => {
                 let all = self.changes.get(&space).map(ChangeView::all_ref).ok_or("the change is not loaded")?;
                 let mut found = all.commits.list.iter().filter(|c| prefix.len() >= 4 && c.sha.starts_with(prefix));

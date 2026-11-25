@@ -372,6 +372,7 @@ fn set_excerpts_makes_the_flat_fields_the_first_one_and_stores_nothing_extra_for
         excerpt: text.into(),
         caption: String::new(),
         notes: vec![],
+        stale: false,
     };
     let mut step = Step { id: "s1".into(), title: "T".into(), narration: "N".into(), ..Step::default() };
     step.set_excerpts(vec![excerpt("aaaaaaaaaaaa", "a.rs", 3, 4, "+x\n+y")]);

@@ -383,10 +383,11 @@ pub fn excerpt_reading(excerpt: &ExcerptRef, diff: &DiffIndex, coverage: &Covera
 /// A walkthrough step counts as covered when every excerpt of it is read ([`Reading`]): its hunk is marked or every counting (non-excluded
 /// changed) line of it is seen, so one excerpt read out of two is not enough. An excerpt with no changed line has nothing to see and does not
 /// hold the step back, but a step none of whose excerpts has a changed line is never covered by this rule (only by marking a hunk), as is a
-/// step with an excerpt whose hunk is not in the diff.
+/// step with an excerpt whose hunk is not in the diff. Only live excerpts count ([`Step::live_excerpts`]): a stale one quotes lines the change no
+/// longer has, so a step with no live excerpt is never covered.
 pub fn step_covered(step: &Step, diff: &DiffIndex, coverage: &CoverageFile, excluded: &Excluded) -> bool {
     let mut read = false;
-    for excerpt in step.excerpts() {
+    for excerpt in step.live_excerpts() {
         match excerpt_reading(&excerpt, diff, coverage, excluded) {
             Reading::Unread => return false,
             Reading::Read => read = true,
@@ -403,7 +404,7 @@ pub fn step_covered(step: &Step, diff: &DiffIndex, coverage: &CoverageFile, excl
 /// summary uses for a reviewed hunk ([`Standing::Reviewed`]), per step.
 pub fn look_read(step: &Step, diff: &DiffIndex, coverage: &CoverageFile, excluded: &Excluded) -> bool {
     step_covered(step, diff, coverage, excluded)
-        && step.excerpts().all(|excerpt| {
+        && step.live_excerpts().all(|excerpt| {
             excerpt_reading(&excerpt, diff, coverage, excluded) != Reading::Read
                 || coverage.hunks.get(excerpt.hunk_id).is_some_and(|e| e.marked || e.via.walkthrough)
         })
@@ -480,7 +481,10 @@ pub fn look_entries(steps: &[Step], diff: &DiffIndex, coverage: &CoverageFile, e
         .enumerate()
         .filter_map(|(n, step)| {
             let look = step.look.as_ref()?;
-            let places: Vec<String> = step.excerpts().map(|e| excerpt_place(diff, &e)).collect();
+            if step.is_outdated() {
+                return None;
+            }
+            let places: Vec<String> = step.live_excerpts().map(|e| excerpt_place(diff, &e)).collect();
             let notes = step
                 .lettered_notes()
                 .into_iter()

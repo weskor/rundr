@@ -470,6 +470,7 @@ fn read_excerpt(
         excerpt: located.hunk.lines[start..=end].iter().map(|line| format!("{}{}", line.marker.as_char(), line.text)).collect::<Vec<_>>().join("\n"),
         caption,
         notes,
+        stale: false,
     })
 }
 

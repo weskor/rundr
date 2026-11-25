@@ -1,7 +1,7 @@
-//! The Diff options of the Change view: hide whitespace changes, wrap lines, the change style and the layout. Four settings of the window
-//! (`settings.json`'s `change_hide_whitespace`, `change_wrap`, `change_style` and `change_layout`; the Settings window also has the style), so
-//! they apply to every Change view and are remembered. A header button opens the kit's `Menu` with the four; each also has a key in the
-//! sequencer (`space w`, `space l`, `space y`, `space v`) and the command `change.option` the palette lists.
+//! The Diff options of the Change view: hide whitespace changes, hide test files, wrap lines, the change style and the layout. Five settings of the window
+//! (`settings.json`'s `change_hide_whitespace`, `change_hide_tests`, `change_wrap`, `change_style` and `change_layout`; the Settings window also has the style), so
+//! they apply to every Change view and are remembered. A header button opens the kit's `Menu` with the five; each also has a key in the
+//! sequencer (`space w`, `space h`, `space l`, `space y`, `space v`) and the command `change.option` the palette lists.
 //!
 //! Hiding whitespace changes is a display filter: the diff, its hunk ids, the notes and what is stored of the coverage are the same
 //! with it on or off. Its rules are `rundr_explain::whitespace` (what a whitespace-only line is) and `rundr_explain::coverage` (such lines
@@ -23,6 +23,8 @@ pub enum Opt {
     Wrap,
     Style,
     Layout,
+    /// Hide test files (`settings.json`'s `change_hide_tests`): see `kinds`.
+    HideTests,
 }
 
 impl Opt {
@@ -33,6 +35,7 @@ impl Opt {
             "wrap" => Some(Opt::Wrap),
             "style" => Some(Opt::Style),
             "layout" => Some(Opt::Layout),
+            "tests" => Some(Opt::HideTests),
             _ => None,
         }
     }
@@ -44,6 +47,7 @@ impl Opt {
             Act::ToggleWrap => Some(Opt::Wrap),
             Act::CycleStyle => Some(Opt::Style),
             Act::ToggleLayout => Some(Opt::Layout),
+            Act::ToggleTests => Some(Opt::HideTests),
             _ => None,
         }
     }
@@ -99,6 +103,7 @@ impl Rundr {
     pub fn change_set_option(&mut self, opt: Opt, value: Option<&str>, tx: &mut Tx) -> Result<(), String> {
         match opt {
             Opt::Whitespace => self.settings.change_hide_whitespace = flag(value, self.settings.change_hide_whitespace)?,
+            Opt::HideTests => self.settings.change_hide_tests = flag(value, self.settings.change_hide_tests)?,
             Opt::Wrap => self.settings.change_wrap = flag(value, self.settings.change_wrap)?,
             Opt::Style => {
                 self.settings.change_style = match value {
@@ -138,6 +143,7 @@ impl Rundr {
                 v.rows_rev += 1;
             }
         }
+        self.change_apply_kinds();
         self.change_fit_layouts();
         if moved {
             for chip in self.change_chips.values_mut() {
@@ -202,6 +208,7 @@ pub(super) fn menu(s: &Rundr, v: Option<&ChangeView>, k: &Kit, layer: &mut Vec<E
         .on_close(|s: &mut Rundr| s.change_options_open = false);
     menu = menu
         .item(MenuItem::new("Hide whitespace changes").checked(st.change_hide_whitespace).shortcut("space w").on_select_tx(|s: &mut Rundr, tx: &mut Tx| s.change_pick_option(Opt::Whitespace, None, tx)))
+        .item(MenuItem::new("Hide test files").checked(st.change_hide_tests).shortcut("space h").on_select_tx(|s: &mut Rundr, tx: &mut Tx| s.change_pick_option(Opt::HideTests, None, tx)))
         .item(MenuItem::new("Wrap lines").checked(st.change_wrap).shortcut("space l").on_select_tx(|s: &mut Rundr, tx: &mut Tx| s.change_pick_option(Opt::Wrap, None, tx)))
         .separator()
         .group_label("Change style \u{b7} space y");

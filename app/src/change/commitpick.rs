@@ -7,7 +7,7 @@
 //! The control does not take the keyboard ([`super::view::leaves_keys`]), so however the popover closes the keys are the view's again;
 //! `space c` opens it, and `]g` and `[g` move through the commits without it.
 
-use super::ChangeView;
+use super::{ChangeView, uncommitted};
 use super::commits::{Listing, Pick as Source, Tick, short};
 use super::view::leaves_keys;
 use crate::agents;
@@ -32,6 +32,8 @@ pub(super) const MIN_W: f32 = 150.0;
 const MAX_W: f32 = 440.0;
 /// The id of the "All changes" row; a commit's row is its full id.
 const ALL_ID: &str = "all";
+/// The id of the uncommitted changes' row.
+const WORKTREE_ID: &str = "worktree";
 
 /// The popover's state: whether it is open, the filter, and the row the keys or the pointer chose.
 #[derive(Debug, Default)]
@@ -79,6 +81,8 @@ pub struct Entry {
     pub current: bool,
     /// The row's second line of words for "All changes": the commits and the figure.
     pub detail: String,
+    /// The row cannot be chosen: the working tree is clean.
+    pub disabled: bool,
 }
 
 /// The rows, "All changes" first and then the commits, newest first. `now_ms` is the wall clock the ages are counted from.
@@ -98,9 +102,32 @@ pub fn entries(v: &ChangeView, now_ms: u64) -> Vec<Entry> {
         merge: false,
         done: false,
         half: false,
-        current: current.is_none(),
+        current: v.on_range(),
         detail: format!("{commits} {}{figure}", if commits == 1 { "commit" } else { "commits" }),
+        disabled: false,
     }];
+    // The uncommitted changes, after All changes and before the commits: pickable while the tree is dirty (or while they are shown), "Working tree clean" and
+    // disabled while the last look found it clean. Before the first look there is no row.
+    let tree = all.worktree.probe;
+    if v.is_worktree() || tree.is_some() {
+        let dirty = tree.filter(|p| p.files > 0);
+        let shown = v.is_worktree();
+        let (adds, dels, files) = dirty.map_or((0, 0, 0), |p| (p.additions, p.deletions, p.files));
+        out.push(Entry {
+            id: WORKTREE_ID.to_owned(),
+            short: String::new(),
+            subject: if dirty.is_some() || shown { uncommitted::TITLE.to_owned() } else { uncommitted::CLEAN.to_owned() },
+            age: String::new(),
+            adds,
+            dels,
+            merge: false,
+            done: false,
+            half: false,
+            current: shown,
+            detail: uncommitted::files_count(files),
+            disabled: dirty.is_none() && !shown,
+        });
+    }
     let ticks = all.index.as_ref().map(|range| all.commits.ticks(range, &all.cover.file(), &all.cover.excluded())).unwrap_or_default();
     for c in &all.commits.list {
         out.push(Entry {
@@ -115,6 +142,7 @@ pub fn entries(v: &ChangeView, now_ms: u64) -> Vec<Entry> {
             half: ticks.get(&c.sha) == Some(&Tick::Half),
             current: current == Some(c.sha.as_str()),
             detail: String::new(),
+            disabled: false,
         });
     }
     out
@@ -157,7 +185,7 @@ pub fn filtered(entries: &[Entry], query: &str) -> Vec<usize> {
 }
 
 fn row_key(id: &str) -> String {
-    format!("change-commits-option-{}", if id == ALL_ID { id } else { short(id) })
+    format!("change-commits-option-{}", if id == ALL_ID || id == WORKTREE_ID { id } else { short(id) })
 }
 
 /// The row the keys are on: the chosen one when the filter still lists it; else, with nothing typed, what is shown now (the picker opens on
@@ -201,9 +229,10 @@ pub(super) fn build(s: &Rundr, v: &ChangeView, k: &Kit, layer: &mut Vec<El>) -> 
         .shrink()
         .min_w(MIN_W)
         .max_w(MAX_W);
-    let tip = match v.commit() {
-        Some(commit) => format!("Commit {} against {}", short(&commit.sha), commit.parent.as_deref().map_or("the empty tree".to_owned(), |p| format!("{}{}", if commit.merge { "its first parent " } else { "its parent " }, short(p)))),
-        None => "Choose what to read: All changes or one commit".to_owned(),
+    let tip = match (&v.source, v.commit()) {
+        (_, Some(commit)) => format!("Commit {} against {}", short(&commit.sha), commit.parent.as_deref().map_or("the empty tree".to_owned(), |p| format!("{}{}", if commit.merge { "its first parent " } else { "its parent " }, short(p)))),
+        (super::commits::Source::Worktree, None) => "Uncommitted changes: the last commit against what is on disk now, staged, unstaged and untracked files together".to_owned(),
+        _ => "Choose what to read: All changes, the uncommitted changes or one commit".to_owned(),
     };
     let button = views::tip(leaves_keys(button), &tip).help_keys(["space", "c"]);
     let anchor = row().key("change-commits-trigger").shrink().min_w(MIN_W).child(button);
@@ -279,7 +308,13 @@ fn entry_row(k: &Kit, e: &Entry, active: bool, pos: usize, of: usize) -> El {
     let c = &k.c;
     let id = e.id.clone();
     let hover_id = e.id.clone();
-    let label = if e.id == ALL_ID { format!("{ALL}, {}", e.detail) } else { format!("{} {}", e.short, e.subject) };
+    let label = if e.id == ALL_ID {
+        format!("{ALL}, {}", e.detail)
+    } else if e.id == WORKTREE_ID {
+        if e.disabled { format!("{}, not available", e.subject) } else { format!("{}, {}", e.subject, e.detail) }
+    } else {
+        format!("{} {}", e.short, e.subject)
+    };
     // The tick is there only for a commit every line of which has been seen: a script finds it by its key.
     let mut slot = el().key("tick-slot").size(16.0, 16.0).center().a11y_hidden();
     if e.done {
@@ -306,6 +341,16 @@ fn entry_row(k: &Kit, e: &Entry, active: bool, pos: usize, of: usize) -> El {
         item = item
             .child(text(ALL).font(k.ty.ui_compact).color(if e.current { c.text_accent } else { c.text_base }).single_line().key("subject"))
             .child(text(e.detail.clone()).font(k.ty.small).color(c.text_faint).grow(1.0).min_w(0.0).truncate().key("detail"));
+    } else if e.id == WORKTREE_ID {
+        // The uncommitted changes: no id and no age, the file count where the age is, and the same `+N −M` column as a commit's. Clean, the row is disabled.
+        let ink = if e.disabled { c.text_faint } else if e.current { c.text_accent } else { c.text_base };
+        item = item.child(el().key("sha").w(64.0).a11y_hidden());
+        item = item.child(text(e.subject.clone()).font(k.ty.ui_compact).color(ink).grow(1.0).shrink().min_w(0.0).truncate().key("subject"));
+        if !e.disabled {
+            item = item
+                .child(text(e.detail.clone()).font(k.ty.small).color(c.text_faint).single_line().key("detail"))
+                .child(row().key("delta").gap(6.0).w(72.0).justify_end().child(text(format!("+{}", e.adds)).font(k.ty.small).color(c.success.fg).single_line().key("adds")).child(text(format!("\u{2212}{}", e.dels)).font(k.ty.small).color(c.danger.fg).single_line().key("dels")));
+        }
     } else {
         let sha_color = if e.current { c.text_accent } else { c.text_muted };
         item = item.child(text(e.short.clone()).font(k.ty.mono).color(sha_color).single_line().key("sha").w(64.0));
@@ -317,7 +362,7 @@ fn entry_row(k: &Kit, e: &Entry, active: bool, pos: usize, of: usize) -> El {
             .child(text(e.age.clone()).font(k.ty.small).color(c.text_faint).single_line().key("age"))
             .child(row().key("delta").gap(6.0).w(72.0).justify_end().child(text(format!("+{}", e.adds)).font(k.ty.small).color(c.success.fg).single_line().key("adds")).child(text(format!("\u{2212}{}", e.dels)).font(k.ty.small).color(c.danger.fg).single_line().key("dels")));
     }
-    item.on_hover(move |s: &mut Rundr| s.change_commits.highlight = Some(hover_id.clone())).on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.change_commits_choose(&id, tx))
+    item.disabled(e.disabled).on_hover(move |s: &mut Rundr| s.change_commits.highlight = Some(hover_id.clone())).on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.change_commits_choose(&id, tx))
 }
 
 impl Rundr {
@@ -326,7 +371,11 @@ impl Rundr {
         self.change_commits.close();
         tx.blur();
         let Some(space) = self.change_front().map(str::to_owned) else { return };
-        let want = if id == ALL_ID { Source::All } else { Source::Commit(id.to_owned()) };
+        let want = match id {
+            ALL_ID => Source::All,
+            WORKTREE_ID => Source::Worktree,
+            sha => Source::Commit(sha.to_owned()),
+        };
         if let Err(message) = self.change_pick_source(&space, want, tx) {
             self.toast("Commits", message, false, None);
         }
@@ -384,8 +433,8 @@ impl Rundr {
 
 // ---- the walkthrough in a commit's view ---------------------------------------------------------------------------------------
 
-/// What Walkthrough mode shows while a commit is the source: the walkthrough explains All changes, so a card says so, with the way back and
-/// the steps that are about this commit's files, as links to them.
+/// What Walkthrough mode shows while a commit or the uncommitted changes are the source: the walkthrough explains All changes, so a card says so, with the
+/// way back and, for a commit, the steps that are about its files, as links to them.
 pub(super) fn walkthrough_card(v: &ChangeView, k: &Kit) -> El {
     let c = &k.c;
     let paths: std::collections::HashSet<&str> = v.index.iter().flat_map(|i| i.files.iter().map(|f| f.path.as_str())).collect();
@@ -395,15 +444,22 @@ pub(super) fn walkthrough_card(v: &ChangeView, k: &Kit) -> El {
         .on_press_tx(|s: &mut Rundr, tx: &mut Tx| s.run("change.commit", json!({ "to": "all" }), tx))
         .build(k)
         .key("commit-card-all");
+    // What is on disk and not committed has no walkthrough (nothing is generated for it): the card says so and nothing else.
+    let worktree = v.is_worktree();
+    let (title, detail) = if worktree {
+        ("Walkthroughs cover committed changes", "They are written for the commits of the change. What is on disk and not committed yet is read in Review.")
+    } else {
+        ("The walkthrough covers all changes", "It explains the whole change, so it is read in All changes. This commit is one part of it.")
+    };
     let mut card = col()
-        .key("commit-walkthrough")
+        .key(if worktree { "worktree-walkthrough" } else { "commit-walkthrough" })
         .w(420.0)
         .gap(10.0)
         .items_center()
-        .child(text("The walkthrough covers all changes").font(k.ty.body_medium).color(c.text_base).key("title").wrap())
-        .child(text("It explains the whole change, so it is read in All changes. This commit is one part of it.").font(k.ty.ui).color(c.text_muted).key("detail").wrap())
+        .child(text(title).font(k.ty.body_medium).color(c.text_base).key("title").wrap())
+        .child(text(detail).font(k.ty.ui).color(c.text_muted).key("detail").wrap())
         .child(leaves_keys(back));
-    if !steps.is_empty() {
+    if !steps.is_empty() && !worktree {
         let mut list = col().key("commit-steps").w_full().gap(2.0).items_start().child(text("Steps in this commit's files").font(k.ty.small_medium).color(c.text_faint).key("heading"));
         for (n, title) in steps {
             let link = Button::new(format!("{}. {title}", n + 1)).variant(ButtonVariant::Ghost).control_size(ControlSize::Small).on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.change_commit_step(n, tx)).build(k).key(format!("commit-step-{n}"));

@@ -384,7 +384,8 @@ fn run(program: &str, args: Vec<OsString>, shown: String, mut opts: RunOptions<'
 /// Runs `git <args>` in `opts.cwd`. Fails with a [`GitError`] on a non-zero exit, a missing binary, a timeout or
 /// output over the cap.
 pub fn run_git<S: AsRef<OsStr>>(args: &[S], opts: RunOptions<'_>) -> Result<Output, GitError> {
-    let shown = match args.first() {
+    // The subcommand, after any global option (`--no-optional-locks`).
+    let shown = match args.iter().find(|a| !a.as_ref().to_string_lossy().starts_with('-')) {
         Some(first) => format!("git {}", first.as_ref().to_string_lossy()),
         None => "git".to_string(),
     };

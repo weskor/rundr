@@ -160,6 +160,8 @@ pub fn change() -> ResolvedChange {
         forge: None,
         label: "rundr feature/table-tidy".into(),
         against: Some("origin/main".into()),
+        branch: Some("feature/table-tidy".into()),
+        worktree: false,
     }
 }
 
@@ -191,7 +193,7 @@ pub fn loaded(root: &Path, reading: Reading) -> Loaded {
         Ok(session) => (Some(session), None),
         Err(e) => (None, Some(e.to_string())),
     };
-    Loaded { change, patch: patch(), index, blobs: Blobs::fixed(Vec::new()), session, warning }
+    Loaded { change, patch: patch(), index, blobs: Blobs::fixed(Vec::new()), session, warning, extra: Default::default() }
 }
 
 /// A walkthrough over the whitespace changes, for what a step's first line is when those are hidden: step 1 starts on the removed line of a
@@ -240,7 +242,7 @@ pub fn walkthrough() -> Walkthrough {
             step(4, "Indent the fields", LAYOUT, 0, 2, 5, &["layout"], &[("column_width", "layout")]),
         ],
         rest: Vec::new(),
-        meta: WalkthroughMeta { generated_at: "2026-11-24T10:00:00.000Z".to_owned(), cli: Cli::Claude, model: Some("fixture".to_owned()), attempts: 1, base: BASE.to_owned(), head: HEAD.to_owned(), tools_off: None, fallback_reasons: None, omitted_hunks: None, cut_hunks: None, appended_files: None },
+        meta: WalkthroughMeta { generated_at: "2026-11-24T10:00:00.000Z".to_owned(), cli: Cli::Claude, model: Some("fixture".to_owned()), attempts: 1, base: BASE.to_owned(), head: HEAD.to_owned(), tools_off: None, fallback_reasons: None, omitted_hunks: None, cut_hunks: None, appended_files: None, stale_from: None, instructions: None },
     }
 }
 
@@ -276,5 +278,5 @@ pub fn pushed(root: &Path) -> Loaded {
         Ok(session) => (Some(session), None),
         Err(e) => (None, Some(e.to_string())),
     };
-    Loaded { change, patch, index, blobs: Blobs::fixed(Vec::new()), session, warning }
+    Loaded { change, patch, index, blobs: Blobs::fixed(Vec::new()), session, warning, extra: Default::default() }
 }

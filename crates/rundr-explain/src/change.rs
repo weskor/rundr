@@ -512,6 +512,8 @@ fn resolve_checked(spec: &ChangeSpec, kind: Kind<'_>) -> Result<ResolvedChange, 
         forge,
         label,
         against: None,
+        branch: None,
+        worktree: false,
     })
 }
 
@@ -658,7 +660,15 @@ pub fn for_space(folder: &Path) -> Result<ResolvedChange, ChangeError> {
         forge: None,
         label,
         against,
+        branch: Some(branch).filter(|b| !b.is_empty()),
+        worktree: false,
     })
+}
+
+/// The key of the repository `folder` is in (`<name>-<hash of the common git dir>`, the same for every worktree of it, as [`ResolvedChange::repo_key`]),
+/// without resolving a change: what keys the repository's own walkthrough instructions. `None` when `folder` is not inside a git repository.
+pub fn repo_key_of(folder: &Path) -> Option<String> {
+    locate_repo(folder).ok().map(|repo| repo.key)
 }
 
 /// How many commits the worktree has that its target lacks (`git rev-list --count <target>..HEAD`), without reading them: what the

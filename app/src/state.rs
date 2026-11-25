@@ -79,6 +79,8 @@ pub enum Overlay {
     Prompt { title: String, hint: String, command: String, args: Value },
     /// A running terminal without a pane, over the tab.
     Peek { address: String },
+    /// The walkthrough instructions of one repository (`change::instructions`): its key, and its name for the title.
+    Instructions { repo_key: String, name: String },
 }
 
 /// What's saved of the window itself, apart from the layout the core keeps: `ui.json`.
@@ -221,6 +223,9 @@ pub struct Rundr {
     /// How many times each folder (as `folder_for` names it) of this computer has been looked at by `folders`: bumped by every answer,
     /// which comes when a commit, a checkout or a fetch moved the repository, and as the periodic look. A chip older than it is read again.
     pub change_looks: HashMap<String, u64>,
+    /// The walkthrough instructions the app knows of: which repository each space is in, what applies to each repository, the dialog's text
+    /// (`change::instructions`).
+    pub instructions: crate::change::instructions::State,
     /// The merge request watcher: the request each space's branch has, found in the background (`requests`).
     pub requests: crate::requests::Watcher,
     /// What waits to be typed into spaces' agents, and when the person last typed (`requests::tell`).
@@ -337,6 +342,7 @@ impl Rundr {
             change_dirty: None,
             change_chips: HashMap::new(),
             change_looks: HashMap::new(),
+            instructions: Default::default(),
             requests: Default::default(),
             tell: Default::default(),
             generate_env: crate::change::generate::env_from_process(),
@@ -439,6 +445,9 @@ impl Rundr {
         let same = |a: &Overlay, b: &Overlay| std::mem::discriminant(a) == std::mem::discriminant(b);
         if matches!(overlay, Overlay::Palette | Overlay::Help | Overlay::Machines | Overlay::AddMachine) {
             self.overlays.retain(|o| !same(o, &overlay));
+        }
+        if matches!(overlay, Overlay::Instructions { .. }) {
+            self.overlays.retain(|o| !matches!(o, Overlay::Instructions { .. }));
         }
         if matches!(overlay, Overlay::Peek { .. }) {
             self.overlays.retain(|o| !matches!(o, Overlay::Peek { .. }));

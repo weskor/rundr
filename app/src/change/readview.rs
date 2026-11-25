@@ -113,7 +113,7 @@ fn strip(s: &Rundr, v: &ChangeView, k: &Kit, rest: bool) -> El {
     let count = v.steps().len();
     let folded = read::rail_folded(v.tree.card_w);
     let label = if rest { format!("After step {count}") } else { format!("Step {} of {count}", v.walk.step + 1) };
-    let first = !rest && v.walk.step == 0;
+    let first = !rest && v.walk.previous_live().is_none();
     let last = v.read_next() == read::Next::Finish;
     let step_button = |icon: &'static rune::Icon, key: &'static str, label: &'static str, to: &'static str, off: bool| {
         let b = IconButton::new(icon).control_size(ControlSize::Small).variant(IconButtonVariant::GhostMuted).label(label).disabled(off).on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.run("change.walk", json!({ "to": to }), tx)).build(k).key(key);
@@ -277,22 +277,30 @@ fn excerpt(s: &Rundr, v: &ChangeView, k: &Kit, l: &Look, step: &Step, i: usize, 
         _ => None,
     };
     let reading = stack::Reading { s, k, view_w, hot, cursor: at };
-    let p = stack::part(v, l, i, e, letters, Some(&reading));
+    let p = stack::part(v, l, k, i, e, letters, Some(&reading));
     let digits = v.gutter_digits();
     let on_head = cursor == Some(Stop::Excerpt(i));
-    let mut head = p.head.key(head_key(i)).cursor(Cursor::Pointer).hover(l.hover).role("button").label(format!("{}: open in Review", e.path)).help("Open this excerpt in Review").on_press_tx(move |s: &mut Rundr, tx: &mut Tx| {
-        s.read_cursor_to(Stop::Excerpt(i));
-        if let Some(id) = s.change_front().map(str::to_owned) {
-            s.read_open_excerpt(&id, i, tx);
-        }
-    });
+    let head = p.head.key(head_key(i));
+    // A stale excerpt is not a place in the diff: its header opens nothing, and is not a button.
+    let mut head = if e.stale {
+        head.label(format!("{}: outdated", e.path)).help("This excerpt no longer matches the change")
+    } else {
+        head.cursor(Cursor::Pointer).hover(l.hover).role("button").label(format!("{}: open in Review", e.path)).help("Open this excerpt in Review").on_press_tx(move |s: &mut Rundr, tx: &mut Tx| {
+            s.read_cursor_to(Stop::Excerpt(i));
+            if let Some(id) = s.change_front().map(str::to_owned) {
+                s.read_open_excerpt(&id, i, tx);
+            }
+        })
+    };
     if on_head {
         head = head.child(view::cursor_mark(l));
     }
     let rule = |key: String| el().key(key).w_full().h(1.0).fill(l.border).a11y_hidden();
     let mut block = col().key(format!("read-excerpt-{i}")).w_full().min_w(0.0).radius(k.radius.md).clip_rounded(k.radius.md).border(1.0, l.border).fill(l.bg).drawn_rect_into(&v.read.frame.blocks[i.min(read::MAX_BLOCKS - 1)]);
     block = block.child(head).child(rule(format!("read-rule-{i}")));
-    if !e.caption.is_empty() {
+    if e.stale {
+        block = block.children(p.caption);
+    } else if !e.caption.is_empty() {
         block = block.child(caption(l, digits, i, e.caption));
     }
     let content_w = layout::text_x(l.adv, digits, l.bar, l.cells()) + p.widest as f32 * l.adv + TRAIL;
@@ -631,6 +639,8 @@ pub(super) fn rail_popover(_s: &Rundr, v: &ChangeView, k: &Kit, layer: &mut Vec<
 fn dropdown(v: &ChangeView, k: &Kit) -> El {
     let c = &k.c;
     let steps = v.steps().len();
+    // An outdated step is none of the count: nothing of it is in this change to be read.
+    let counted = (0..steps).filter(|n| v.check_of(*n) != Check::Outdated).count();
     let read = (0..steps).filter(|n| v.check_of(*n) == Check::Done).count();
     let current = if v.walk.closing { None } else { Some(v.walk.step) };
     let in_review = v.mode == super::Mode::Review;
@@ -643,7 +653,7 @@ fn dropdown(v: &ChangeView, k: &Kit) -> El {
         .items_center()
         .child(text("Steps").font(k.ty.ui_medium).color(c.text_base).key("steps-title"))
         .child(row().key("space").grow(1.0).a11y_hidden())
-        .child(text(format!("{read} of {steps} read")).font(k.ty.small).color(c.text_faint).single_line().key("steps-read"));
+        .child(text(format!("{read} of {counted} read")).font(k.ty.small).color(c.text_faint).single_line().key("steps-read"));
     let mut rows = col().key("step-rail-list").w_full().padding(4.0).role("list").label("Steps");
     for n in 0..steps {
         rows = rows.child(dropdown_row(v, k, n, current == Some(n), v.rail.cursor == n));
@@ -674,8 +684,10 @@ fn dropdown_row(v: &ChangeView, k: &Kit, n: usize, current: bool, cursor: bool) 
     let bullet = match check {
         Check::Done => bullet.fill(c.success.bg).border(1.0, c.success.border).help("Read").child(icon(k.glyph.check_small, 14.0).color(c.success.icon).key("done")),
         Check::Open | Check::Context => bullet.border(1.0, c.border_base).child(text((n + 1).to_string()).font(k.ty.small_medium).color(c.text_muted).key("number")),
+        Check::Outdated => bullet.border(1.0, c.border_weak).help("Outdated").child(text((n + 1).to_string()).font(k.ty.small_medium).color(c.text_faint).key("number")),
     };
-    let ink = if current { c.text_base } else { c.text_muted };
+    let outdated = check == Check::Outdated;
+    let ink = if outdated { c.text_faint } else if current { c.text_base } else { c.text_muted };
     let mut r = row()
         .key(view::step_key(n))
         .w_full()
@@ -690,10 +702,11 @@ fn dropdown_row(v: &ChangeView, k: &Kit, n: usize, current: bool, cursor: bool) 
         .focusable(false)
         .preserve_focus_on_press(true)
         .role("listitem")
-        .label(format!("Step {}: {}, {}{}", n + 1, step.title, if check == Check::Done { "read" } else { "not read yet" }, v.look_of(n).map_or_else(String::new, |reason| format!(", look closely: {reason}"))))
+        .label(format!("Step {}: {}, {}{}", n + 1, step.title, match check { Check::Done => "read", Check::Outdated => "outdated", _ => "not read yet" }, v.look_of(n).map_or_else(String::new, |reason| format!(", look closely: {reason}"))))
         .on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.change_step(n, tx))
         .child(bullet)
-        .child(text(step.title.clone()).font(TextStyle { weight: if current { 560.0 } else { 400.0 }, ..k.ty.ui }).color(ink).truncate().min_w(0.0).shrink().grow(1.0).key("label"));
+        .child(view::step_title(k, &step.title, ink, if current { 560.0 } else { 400.0 }, outdated).key("label"))
+        .children(outdated.then(|| text("outdated").font(k.ty.small).color(c.text_faint).single_line().key("outdated")));
     r = k.interactive(r);
     if current || cursor {
         r = r.fill(c.pressed);

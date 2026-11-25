@@ -8,6 +8,8 @@ use std::path::{Path, PathBuf};
 
 pub const MIN_FONT: f32 = 8.0;
 pub const MAX_FONT: f32 = 36.0;
+/// The most of the person's own kind rules (`change_kinds`) that are kept.
+pub const MAX_KIND_RULES: usize = 64;
 pub const DEFAULT_FONT: f32 = 13.0;
 /// How big the whole window is drawn, 1 = as designed (herdr-app's range).
 pub const MIN_ZOOM: f32 = 0.5;
@@ -289,6 +291,12 @@ pub struct Settings {
     /// The Change view hides changes that are only whitespace (`space w`, the Diff options menu): a display filter over the same diff, so
     /// hunk ids, notes and stored coverage do not change. Those lines are outside the coverage totals while it is on.
     pub change_hide_whitespace: bool,
+    /// The Change view does not list the files of kind `tests` (in the diff or the file tree; `space h`, the Diff options menu): a display filter
+    /// like the one above, so they stay in every total, and a bar at the end of the diff says how many are hidden. A jump to one shows it for that visit.
+    pub change_hide_tests: bool,
+    /// The person's own rules for what kind a file is (`source`, `tests`, `generated`, `docs`, `config`): `{ "glob": "legacy/", "kind": "docs" }`, the
+    /// first that matches a path wins and they come before the built-in rules (see `rundr_explain::kinds`).
+    pub change_kinds: Vec<rundr_explain::kinds::KindRule>,
     /// The Change view wraps long lines inside the text column instead of scrolling them sideways (`space l`, the Diff options menu).
     pub change_wrap: bool,
     /// The Change view's layout for a changed line: `unified` (default) or `split`, the old text left and the new right (`space v`, the Diff
@@ -309,6 +317,10 @@ pub struct Settings {
     /// credential helper of a custom provider may need one; the usual ones (`AZURE_CONFIG_DIR`, `AWS_PROFILE`, `KUBECONFIG`, `SSH_AUTH_SOCK` and a few
     /// more) are passed when set without being listed. Only a name written here can pass a variable that looks like a secret.
     pub explain_env: Vec<String>,
+    /// The person's own instructions for every walkthrough (emphasis and ordering only, never the layout or which files are covered): at most
+    /// `rundr_explain::instructions::MAX_CHARS` characters, kept sanitised. A repository's own instructions (`explain/instructions/<repoKey>.md` in
+    /// rundr's own folder) are used instead where it has any. Empty: none.
+    pub explain_instructions: String,
     /// Look for the open pull or merge request of each space's branch in the background (`gh`, `glab`) and show it under the space.
     pub watch_requests: bool,
     /// Speak a walkthrough's narration with the system's speech (macOS), the lit word following the voice. Off, or where there is no
@@ -332,6 +344,8 @@ impl Default for Settings {
             terminal_smoothing: TextSmoothing::Auto,
             change_style: ChangeStyle::Fill,
             change_hide_whitespace: false,
+            change_hide_tests: false,
+            change_kinds: Vec::new(),
             change_wrap: false,
             change_layout: ChangeLayout::Unified,
             walk_layout: WalkLayout::Read,
@@ -339,6 +353,7 @@ impl Default for Settings {
             explain_cli: ExplainCli::Auto,
             explain_model: String::new(),
             explain_env: Vec::new(),
+            explain_instructions: String::new(),
             watch_requests: true,
             speak_narration: true,
             narration_voice: String::new(),
@@ -382,6 +397,10 @@ impl Settings {
         self.explain_model = self.explain_model.trim().chars().take(100).collect();
         self.narration_voice = self.narration_voice.trim().chars().take(200).collect();
         self.explain_env = clean_env_names(self.explain_env.iter().map(String::as_str));
+        // The person's own kind rules: a rule with no glob names nothing, and a hand edit that lists hundreds is cut at what a person writes.
+        self.change_kinds.retain(|rule| !rule.glob.trim().is_empty());
+        self.change_kinds.truncate(MAX_KIND_RULES);
+        self.explain_instructions = rundr_explain::instructions::sanitize(&self.explain_instructions);
         self
     }
 

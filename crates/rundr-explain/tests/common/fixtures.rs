@@ -95,6 +95,8 @@ pub fn change_of() -> ResolvedChange {
         forge: None,
         label: "fixture bbbbbbb".to_string(),
         against: None,
+        branch: None,
+        worktree: false,
     }
 }
 

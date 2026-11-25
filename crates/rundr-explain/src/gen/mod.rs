@@ -33,6 +33,8 @@ use std::time::Duration;
 use serde::Serialize;
 
 use crate::diff;
+use crate::instructions::Instructions;
+use crate::kinds::{self, KindRule};
 use crate::model::{Cli, ResolvedChange, ToolsOff, Version, Walkthrough, WalkthroughKind, WalkthroughMeta};
 use crate::paths::{self, data_home, resolve_path};
 use crate::store::{StoreError, WALKTHROUGH_FILE, now_iso, present, write_json_atomic, write_json_new};
@@ -101,6 +103,12 @@ pub struct GenOpts {
     pub tmp: PathBuf,
     /// The `explain_env` setting: names of extra environment variables passed to omp when the model is a custom provider's (see [`env::omp_custom_env`]).
     pub explain_env: Vec<String>,
+    /// The person's own instructions for this run (see [`crate::instructions`]): put in the prompt before the fixed rules, and recorded in the
+    /// walkthrough as `meta.instructions` (where they came from and the SHA-256 of the text, never the text). The caller chooses which apply.
+    pub instructions: Option<Instructions>,
+    /// The person's own rules for what kind a file is (`settings.json`'s `change_kinds`), which put a kind in the prompt's table of changed files before the
+    /// built-in rules do (see [`crate::kinds`]).
+    pub kind_rules: Vec<KindRule>,
 }
 
 impl GenOpts {
@@ -118,6 +126,8 @@ impl GenOpts {
             home: data_home(),
             tmp: std::env::temp_dir(),
             explain_env: Vec::new(),
+            instructions: None,
+            kind_rules: Vec::new(),
         }
     }
 }
@@ -163,8 +173,9 @@ impl Outcome {
 
 #[derive(Debug)]
 pub enum GenError {
-    /// A walkthrough file is already there and `force` was not given. The CLI exits 3 on it.
-    Existing { path: PathBuf },
+    /// A walkthrough file is already there and `force` was not given. The CLI exits 3 on it. `carried_from` is the short head of the range it was
+    /// written for when the file is a stale walkthrough carried into this session ([`crate::lineage`]): replacing it is a rewrite.
+    Existing { path: PathBuf, carried_from: Option<String> },
     /// The model CLI failed in any way (a cancel included). The CLI exits 2.
     Model(ModelCliError),
     /// The diff could not be read, the prompt could not be fenced, or the file could not be written.
@@ -174,9 +185,14 @@ pub enum GenError {
 impl fmt::Display for GenError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            GenError::Existing { path } => {
+            GenError::Existing { path, carried_from: None } => {
                 write!(f, "A walkthrough already exists at {}. Pass --force to replace it.", path.display())
             }
+            GenError::Existing { path, carried_from: Some(head) } => write!(
+                f,
+                "The walkthrough at {} is a stale one carried over from an earlier range (written for {head}): it was not written for this change. Pass --force to rewrite it.",
+                path.display()
+            ),
             GenError::Model(err) => err.fmt(f),
             GenError::Other(message) => f.write_str(message),
         }
@@ -471,10 +487,19 @@ fn plural(n: usize, word: &str) -> String {
     format!("{n} failed {word}{}", if n == 1 { "" } else { "s" })
 }
 
+/// [`GenError::Existing`] for a file at `path`: naming the range it was written for when it is a carried, stale walkthrough.
+fn existing(path: PathBuf) -> GenError {
+    let carried_from = std::fs::read(&path)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
+        .and_then(|v| v.pointer("/meta/staleFrom/head")?.as_str().map(|head| head.chars().take(7).collect()));
+    GenError::Existing { path, carried_from }
+}
+
 /// Returns [`GenError::Existing`] before anything is spawned when the target exists and `force` is false, and
 /// [`GenError::Model`] for every failure of the model CLI (cancel included).
 pub fn generate(opts: GenOpts, on: &dyn Fn(Progress)) -> Result<Outcome, GenError> {
-    let GenOpts { change, out, force, model, cli, timeout, cancel, env, home, tmp, explain_env } = opts;
+    let GenOpts { change, out, force, model, cli, timeout, cancel, env, home, tmp, explain_env, instructions, kind_rules } = opts;
     let path = match out {
         Some(out) => resolve_path(&std::env::current_dir().unwrap_or_default(), &out),
         None => paths::session_dir_in(&home, &change)
@@ -486,7 +511,7 @@ pub fn generate(opts: GenOpts, on: &dyn Fn(Progress)) -> Result<Outcome, GenErro
     };
 
     if present(&path) && !force {
-        return Err(GenError::Existing { path });
+        return Err(existing(path));
     }
     stop_if_cancelled()?;
 
@@ -495,7 +520,14 @@ pub fn generate(opts: GenOpts, on: &dyn Fn(Progress)) -> Result<Outcome, GenErro
         .map_err(|err| GenError::Other(err.message))?;
     stop_if_cancelled()?;
     let mut next_token = random_token;
-    let first = build_prompt(&change, &diff, &PromptOptions::default(), &mut next_token)
+    let paths: Vec<&str> = diff.files.iter().map(|f| f.path.as_str()).collect();
+    let prompt_options = PromptOptions {
+        instructions: instructions.as_ref().map(|i| i.text.clone()),
+        kind_rules,
+        generated: kinds::generated_by_attrs(std::path::Path::new(&change.repo_root), &paths),
+        ..PromptOptions::default()
+    };
+    let first = build_prompt(&change, &diff, &prompt_options, &mut next_token)
         .map_err(|err| GenError::Other(err.to_string()))?;
     let Selected { provider, notes } = select(cli, model.as_deref(), &env, &explain_env, &home, &tmp, &cancel)?;
     if !notes.is_empty() {
@@ -548,12 +580,14 @@ pub fn generate(opts: GenOpts, on: &dyn Fn(Progress)) -> Result<Outcome, GenErro
                         omitted_hunks: non_empty(first.omitted.clone()),
                         cut_hunks: non_empty(first.cut.clone()),
                         appended_files: non_empty(appended),
+                        stale_from: None,
+                        instructions: instructions.as_ref().map(Instructions::meta),
                     },
                 };
                 stop_if_cancelled()?;
                 // Checked again right before the write: a file may have appeared while the model ran.
                 if present(&path) && !force {
-                    return Err(GenError::Existing { path });
+                    return Err(existing(path));
                 }
                 on(Progress { phase: Phase::Write, detail: Some(path.display().to_string()), attempt: None });
                 // Without `force` the write is published only where nothing is, in one step, so a file that appears between the
@@ -561,7 +595,7 @@ pub fn generate(opts: GenOpts, on: &dyn Fn(Progress)) -> Result<Outcome, GenErro
                 let written = if force { write_json_atomic(&path, &walkthrough) } else { write_json_new(&path, &walkthrough) };
                 match written {
                     Ok(()) => {}
-                    Err(StoreError::Io(err)) if !force && err.kind() == io::ErrorKind::AlreadyExists => return Err(GenError::Existing { path }),
+                    Err(StoreError::Io(err)) if !force && err.kind() == io::ErrorKind::AlreadyExists => return Err(existing(path)),
                     Err(err) => return Err(GenError::Other(err.to_string())),
                 }
                 return Ok(Outcome {
@@ -614,7 +648,7 @@ pub fn generate(opts: GenOpts, on: &dyn Fn(Progress)) -> Result<Outcome, GenErro
         &diff,
         &partial,
         &reasons,
-        SummaryMeta { cli: provider.cli(), model: answer_model.clone(), tools_off: provider.tools_off(), attempts, generated_at: now_iso() },
+        SummaryMeta { cli: provider.cli(), model: answer_model.clone(), tools_off: provider.tools_off(), attempts, generated_at: now_iso(), instructions: instructions.as_ref().map(Instructions::meta) },
     );
     summary.meta.omitted_hunks = non_empty(first.omitted.clone());
     summary.meta.cut_hunks = non_empty(first.cut.clone());

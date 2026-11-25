@@ -287,7 +287,7 @@ fn review_9_a_file_that_appears_between_the_last_check_and_the_publish_is_not_re
     let w = world(|good, _| answers(&[good]));
     let out = target(&w, false);
     match generate(opts(&w, &out), &appears_at_write(&out)) {
-        Err(GenError::Existing { path }) => assert_eq!(path, out),
+        Err(GenError::Existing { path, .. }) => assert_eq!(path, out),
         other => panic!("expected Existing, got {other:?}"),
     }
     expect_untouched(&out);
@@ -335,7 +335,7 @@ fn an_existing_file_without_force_is_refused_before_anything_is_spawned() {
     let w = world(|good, _| answers(&[good]));
     let out = target(&w, true);
     match run(&w, &out, false) {
-        Err(GenError::Existing { path }) => assert_eq!(path, out),
+        Err(GenError::Existing { path, .. }) => assert_eq!(path, out),
         other => panic!("expected Existing, got {other:?}"),
     }
     assert!(w.bin.records().is_empty());

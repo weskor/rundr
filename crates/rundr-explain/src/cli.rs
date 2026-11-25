@@ -30,13 +30,16 @@ use crate::generator::env::{is_env_name, is_reserved};
 use crate::generator::omp::is_selector;
 use crate::generator::catalogue::{CatalogueOptions, catalogue};
 use crate::generator::{CliChoice, GenError, GenOpts, Outcome, Phase, Progress, Status, generate, model_fits, tmp_in};
+use crate::instructions::{self, Instructions};
 use crate::paths::{resolve_path, rundr_home_from};
 use crate::store::read_change_file;
 
 pub const USAGE: &str = "rundr explain generate --repo=<path> (--ref=<commit | a..b | a...b> | --pr=<digits>)
                         [--title=<t>] [--description=<d>] [--cli=auto|claude|omp] [--model=<m>]
-                        [--timeout=<seconds per attempt, default 300>] [--out=<file>] [--force] [--explain-env=<NAME,NAME>] [--json]
-rundr explain generate --change=<session.json> [--cli=auto|claude|omp] [--model=<m>] [--timeout=<s>] [--out=<file>] [--force] [--explain-env=<NAME,NAME>] [--json]
+                        [--timeout=<seconds per attempt, default 300>] [--out=<file>] [--force] [--explain-env=<NAME,NAME>]
+                        [--instructions-file=<path> | --no-instructions] [--json]
+rundr explain generate --change=<session.json> [--cli=auto|claude|omp] [--model=<m>] [--timeout=<s>] [--out=<file>] [--force] [--explain-env=<NAME,NAME>]
+                        [--instructions-file=<path> | --no-instructions] [--json]
 rundr explain import <dir> [--json]
 rundr explain models [--json]
 
@@ -53,6 +56,12 @@ from omp's own events, or, for a custom provider whose events do not say, on a l
 --explain-env=<NAME,NAME> names extra environment variables passed to omp for a custom provider (the setting explain_env), besides AZURE_CONFIG_DIR,
 AZURE_TENANT_ID, AZURE_CLIENT_ID, AZURE_SUBSCRIPTION_ID, AWS_PROFILE, AWS_REGION, AWS_CONFIG_FILE, AWS_SHARED_CREDENTIALS_FILE, CLOUDSDK_CONFIG,
 GOOGLE_CLOUD_PROJECT, KUBECONFIG and SSH_AUTH_SOCK, which are passed when set.
+
+--instructions-file=<path> gives the walkthrough your own instructions (what to show first, what to skip or group into the rest, tone and detail; never the
+answer's shape, its checks, the number of steps or which files it covers): the file is read from your machine, must not be inside the repository being
+reviewed (exit 1 if it is: repository content is not trusted) and is at most 2000 characters. Without it the repository's own instructions apply
+($RUNDR_HOME/explain/instructions/<repoKey>.md, edited in the app), else the global ones (settings.json, explain_instructions); --no-instructions ignores all of
+them. The walkthrough records where they came from and a SHA-256 of the text, never the text.
 
 import copies the sessions of an Electron explain-mr data folder (<dir>/sessions/**) into rundr's own, and never
 overwrites a file that is already there.
@@ -220,6 +229,10 @@ struct GenerateFlags {
     force: bool,
     /// `--explain-env`: names of extra environment variables passed to omp for a custom provider.
     explain_env: Vec<String>,
+    /// `--instructions-file`: the file the person named.
+    instructions_file: Option<PathBuf>,
+    /// `--no-instructions`: none apply, not even the repository's or the global ones.
+    no_instructions: bool,
     /// What is left for the change flags.
     rest: Vec<String>,
 }
@@ -255,6 +268,8 @@ fn read_generate_flags(args: &[String], cwd: &Path) -> Result<GenerateFlags, Str
         out: None,
         force: false,
         explain_env: Vec::new(),
+        instructions_file: None,
+        no_instructions: false,
         rest: Vec::new(),
     };
     for arg in args {
@@ -262,6 +277,15 @@ fn read_generate_flags(args: &[String], cwd: &Path) -> Result<GenerateFlags, Str
             flags.force = true;
         } else if arg == "--json" {
             // Read by the caller before anything else.
+        } else if arg == "--no-instructions" {
+            flags.no_instructions = true;
+        } else if arg == "--instructions-file" {
+            return Err("--instructions-file needs the path of the file, written as --instructions-file=<path>.".to_string());
+        } else if let Some(path) = arg.strip_prefix("--instructions-file=") {
+            if path.is_empty() {
+                return Err("--instructions-file needs the path of the file.".to_string());
+            }
+            flags.instructions_file = Some(resolve_path(cwd, Path::new(path)));
         } else if matches!(arg.as_str(), "--cli" | "--model" | "--timeout" | "--out" | "--explain-env") {
             return Err(format!("{arg} needs a value, written as {arg}=<value>."));
         } else if let Some(value) = arg.strip_prefix("--cli=") {
@@ -300,6 +324,9 @@ fn read_generate_flags(args: &[String], cwd: &Path) -> Result<GenerateFlags, Str
         if flags.cli == CliChoice::Omp && !is_selector(model) {
             return Err(format!("--model={} is not a model for omp: write it as provider/name.", serde_json::to_string(model).unwrap_or_default()));
         }
+    }
+    if flags.no_instructions && flags.instructions_file.is_some() {
+        return Err("Give either --instructions-file or --no-instructions, not both.".to_string());
     }
     Ok(flags)
 }
@@ -344,6 +371,27 @@ fn data_home_in(env: &[(String, String)]) -> PathBuf {
     let get = |name: &str| env.iter().find(|(k, _)| k == name).map(|(_, v)| v.as_str());
     let home = get("HOME").map_or_else(|| PathBuf::from("/"), PathBuf::from);
     rundr_home_from(get("RUNDR_HOME").map(OsStr::new), &home).join("explain")
+}
+
+/// The instructions a run applies: the file the person named (read from outside the repository), else the repository's own, else the global text in
+/// `settings.json`; none at all with `--no-instructions`. `home` is the explain data root.
+fn chosen_instructions(file: Option<&Path>, none: bool, change: &crate::model::ResolvedChange, home: &Path) -> Result<Option<Instructions>, String> {
+    if none {
+        return Ok(None);
+    }
+    let from_file = match file {
+        Some(path) => {
+            let text = instructions::read_file(path, Path::new(&change.repo_root))?;
+            if instructions::sanitize(&text).is_empty() {
+                return Err(format!("The instructions file {} has no text in it.", path.display()));
+            }
+            Some(text)
+        }
+        None => None,
+    };
+    let global = home.parent().and_then(instructions::global_from_settings);
+    let repo = instructions::read_repo(home, &change.repo_key);
+    Ok(instructions::choose(from_file.as_deref(), repo.as_deref(), global.as_deref()))
 }
 
 /// `models [--json]`: what a run can use ([`catalogue`]). Informational: exit 0 whatever is or is not available; 2 only for a cancel.
@@ -392,17 +440,24 @@ fn run_generate(args: &[String], io: &mut Io) -> i32 {
             Err(err) => Err(Failed { code: 1, reason: "change".to_string(), message: err.message().to_string() }),
             Ok(change) => {
                 let mut opts = GenOpts::new(change);
-                opts.out = flags.out;
-                opts.force = flags.force;
-                opts.model = flags.model;
-                opts.cli = flags.cli;
-                opts.explain_env = flags.explain_env;
-                opts.timeout = flags.timeout;
-                opts.cancel = io.cancel.clone();
-                opts.env = io.env.clone();
-                opts.home = data_home_in(&io.env);
-                opts.tmp = tmp_in(&io.env);
-                generate(opts, &on).map_err(Failed::from)
+                let home = data_home_in(&io.env);
+                match chosen_instructions(flags.instructions_file.as_deref(), flags.no_instructions, &opts.change, &home) {
+                    Err(message) => Err(Failed { code: 1, reason: "instructions".to_string(), message }),
+                    Ok(chosen) => {
+                        opts.instructions = chosen;
+                        opts.out = flags.out;
+                        opts.force = flags.force;
+                        opts.model = flags.model;
+                        opts.cli = flags.cli;
+                        opts.explain_env = flags.explain_env;
+                        opts.timeout = flags.timeout;
+                        opts.cancel = io.cancel.clone();
+                        opts.env = io.env.clone();
+                        opts.home = home;
+                        opts.tmp = tmp_in(&io.env);
+                        generate(opts, &on).map_err(Failed::from)
+                    }
+                }
             }
         }
     };

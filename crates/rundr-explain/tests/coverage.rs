@@ -834,6 +834,7 @@ fn excerpt(hunk_id: &str, from: u32, to: u32) -> rundr_explain::model::Excerpt {
         excerpt: String::new(),
         caption: String::new(),
         notes: vec![],
+        stale: false,
     }
 }
 

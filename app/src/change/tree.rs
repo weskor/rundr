@@ -16,9 +16,10 @@ use super::{ChangeView, Mode};
 use crate::state::Rundr;
 use rune::{Key, KeyEvent, TextEdit, Tx};
 use rune_kit::{FileNode, FileTree, TreeKey, TreeModel};
+use rundr_explain::kinds::Kind;
 use rundr_explain::model::{DiffFile, DiffIndex, FileStatus};
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
 /// The key of the tree's element: what its rows are scrolled in, and what a script finds it by.
@@ -140,15 +141,17 @@ pub struct Entry {
     pub mark: Option<Mark>,
     pub added: u32,
     pub removed: u32,
-    /// A lock file, a deleted or binary file, one whose type changed: outside the totals, so drawn dimmed.
+    /// A lock file, a deleted or binary file, one whose type changed, or any generated file: dimmed (the first are outside the totals; a generated file
+    /// that is not a lockfile still counts toward them).
     pub dimmed: bool,
     /// Folders: the changed files beneath it, however deep.
     pub changed_files: u32,
 }
 
 impl Entry {
-    fn of(file: &DiffFile) -> Entry {
-        Entry { mark: Some(Mark::of(file)), added: file.additions, removed: file.deletions, dimmed: !rundr_explain::coverage::is_countable(file), changed_files: 0 }
+    fn of(file: &DiffFile, kind: Kind) -> Entry {
+        let dimmed = !rundr_explain::coverage::is_countable(file) || kind == Kind::Generated;
+        Entry { mark: Some(Mark::of(file)), added: file.additions, removed: file.deletions, dimmed, changed_files: 0 }
     }
 }
 
@@ -159,8 +162,11 @@ pub type Model = TreeModel<Node>;
 /// before files and names sort as people read them (case aside, numbers by value); a chain of folders with nothing else in them is one
 /// row (`crates/rundr-explain/src`); each folder carries how many changed files lie beneath it. The changed files' folders start open,
 /// and an `All` tree starts closed (`ChangeView::tree_follow` opens what it needs).
-pub fn model(index: Option<&DiffIndex>, scope: Scope, all: &[String]) -> Model {
-    let mut items: Vec<(String, Entry)> = index.map(|i| i.files.iter().map(|f| (f.path.clone(), Entry::of(f))).collect()).unwrap_or_default();
+pub fn model(index: Option<&DiffIndex>, scope: Scope, all: &[String], kinds: &HashMap<String, Kind>, hide_tests: bool) -> Model {
+    let kind = |file: &DiffFile| kinds.get(&file.path).copied().unwrap_or(Kind::Source);
+    // Hidden test files are left out of the files of the change; the `All` tree lists the repository, so it lists them (they are what a jump to a file asks for).
+    let hidden = |file: &DiffFile| hide_tests && scope == Scope::Changed && kind(file) == Kind::Tests;
+    let mut items: Vec<(String, Entry)> = index.map(|i| i.files.iter().filter(|f| !hidden(f)).map(|f| (f.path.clone(), Entry::of(f, kind(f)))).collect()).unwrap_or_default();
     if scope == Scope::All {
         let changed: HashSet<&str> = index.map(|i| i.files.iter().map(|f| f.path.as_str()).collect()).unwrap_or_default();
         items.extend(all.iter().filter(|p| !changed.contains(p.as_str())).map(|p| (p.clone(), Entry::default())));
@@ -214,6 +220,9 @@ pub struct Pane {
     pub scope: Scope,
     /// What the filter field holds.
     pub query: String,
+    /// The kind the chips at the head of the tree narrowed it to (`None`: all of them): only the changed files have a kind, so it applies to the
+    /// `Changed` scope.
+    pub kind: Option<Kind>,
     /// The file the tree last followed: it follows again when the file being read is another one, never while it is the same (so a row
     /// the person moved to in the tree stays where it is until the diff goes to another file).
     pub followed: Option<String>,
@@ -223,7 +232,7 @@ pub struct Pane {
 
 impl Default for Pane {
     fn default() -> Pane {
-        Pane { model: TreeModel::new().key(KEY), scope: Scope::Changed, query: String::new(), followed: None, card_w: 0.0 }
+        Pane { model: TreeModel::new().key(KEY), scope: Scope::Changed, query: String::new(), kind: None, followed: None, card_w: 0.0 }
     }
 }
 
@@ -231,18 +240,21 @@ impl ChangeView {
     /// The tree built again for the index, the scope and the files at the head, with the filter applied. It follows the diff again
     /// the next time the view is polled.
     pub fn tree_rebuild(&mut self) {
-        self.tree.model = model(self.index.as_ref(), self.tree.scope, &self.files.paths);
+        self.tree.model = model(self.index.as_ref(), self.tree.scope, &self.files.paths, &self.kind_map, self.hide_tests);
         self.tree.followed = None;
         self.tree_filter();
     }
 
-    /// Narrows the tree to the files the filter matches (folders of matches stay), or shows it all again.
+    /// Narrows the tree to the files the filter matches and, in the `Changed` scope, to the kind the chips chose (folders of matches stay), or shows
+    /// it all again. The kind narrows the tree only, never the diff.
     pub fn tree_filter(&mut self) {
         let query = self.tree.query.clone();
-        if query.trim().is_empty() {
+        let kind = self.tree.kind.filter(|_| self.tree.scope == Scope::Changed);
+        if query.trim().is_empty() && kind.is_none() {
             self.tree.model.clear_filter();
         } else {
-            self.tree.model.filter(|n| !n.dir && matches(&n.path, &query));
+            let kinds = &self.kind_map;
+            self.tree.model.filter(|n| !n.dir && matches(&n.path, &query) && kind.is_none_or(|k| kinds.get(&n.path) == Some(&k)));
         }
     }
 
@@ -270,6 +282,8 @@ impl ChangeView {
         if self.diff.files().get(f).is_none() {
             return false;
         }
+        // A jump to a test file that is hidden shows it for this visit.
+        self.show_hidden(f);
         if self.diff.collapsed(f) {
             self.diff.set_collapsed(f, false);
             self.rebuild_rows();
@@ -390,6 +404,16 @@ impl Rundr {
         };
         if ask {
             self.change_load_files(&id);
+        }
+        tx.blur();
+    }
+
+    /// A chip at the head of the tree: it narrows the tree to the files of one kind (`None`: every kind). Only the tree: the diff keeps every file.
+    pub fn change_tree_kind(&mut self, to: Option<Kind>, tx: &mut Tx) {
+        if let Some(v) = self.change_front().map(str::to_owned).and_then(|id| self.changes.get_mut(&id)) {
+            v.tree.kind = to;
+            v.tree_filter();
+            v.tree.followed = None;
         }
         tx.blur();
     }
@@ -515,7 +539,7 @@ mod tests {
 
     #[test]
     fn the_fixture_change_is_a_tree_of_two_levels_with_each_file_s_status_and_counts() {
-        let m = model(Some(&fixture::index()), Scope::Changed, &[]);
+        let m = model(Some(&fixture::index()), Scope::Changed, &[], &HashMap::new(), false);
         // `src/review` is the only folder under `src`, so the two are one row; folders first, then files, case aside.
         assert_eq!(outline(&m), ["src/review/", " fold.rs", " legacy.rs", " parse.rs", "Cargo.lock"]);
         let at = |p: &str| m.get(p).and_then(|n| n.data.clone()).unwrap_or_else(|| panic!("{p}"));
@@ -536,7 +560,7 @@ mod tests {
             file("crates/rundr-explain/tests/cli.rs", FileStatus::Modified, 2, 1),
             file("README.md", FileStatus::Modified, 1, 1),
         ]);
-        let m = model(Some(&index), Scope::Changed, &[]);
+        let m = model(Some(&index), Scope::Changed, &[], &HashMap::new(), false);
         assert_eq!(
             outline(&m),
             ["crates/rundr-explain/", " src/", "  gen/", "   omp.rs", "  cli.rs", " tests/", "  cli.rs", "README.md"],
@@ -556,7 +580,7 @@ mod tests {
             file("lib/x.rs", FileStatus::Modified, 1, 0),
             file("Alpha/y.rs", FileStatus::Modified, 1, 0),
         ]);
-        let m = model(Some(&index), Scope::Changed, &[]);
+        let m = model(Some(&index), Scope::Changed, &[], &HashMap::new(), false);
         assert_eq!(outline(&m), ["Alpha/", " y.rs", "lib/", " x.rs", "a2.rs", "a10.rs", "b.rs", "Zed.rs"]);
     }
 
@@ -572,20 +596,23 @@ mod tests {
             (typed, Mark::TypeChanged, "T", true),
         ];
         for (file, mark, letter, dimmed) in kinds {
-            let entry = Entry::of(&file);
+            let entry = Entry::of(&file, Kind::Source);
             assert_eq!((entry.mark, entry.mark.map(Mark::letter), entry.dimmed), (Some(mark), Some(letter), dimmed), "{}", file.path);
         }
         let mut lock = file("Cargo.lock", FileStatus::Modified, 3, 3);
         lock.is_lock = true;
         let mut binary = file("logo.png", FileStatus::Added, 0, 0);
         binary.binary = true;
-        assert!(Entry::of(&lock).dimmed && Entry::of(&binary).dimmed);
+        assert!(Entry::of(&lock, Kind::Source).dimmed && Entry::of(&binary, Kind::Source).dimmed);
+        // A generated file that is not a lockfile still counts toward the totals, and is drawn dimmed like one.
+        let generated = file("dist/app.min.js", FileStatus::Added, 4, 0);
+        assert!(Entry::of(&generated, Kind::Generated).dimmed && !Entry::of(&generated, Kind::Source).dimmed);
     }
 
     #[test]
     fn the_all_scope_adds_every_file_at_the_head_and_the_changed_ones_keep_their_marks() {
         let head: Vec<String> = ["Cargo.lock", "README.md", "src/review/parse.rs", "src/review/mod.rs", "src/lib.rs"].map(str::to_owned).to_vec();
-        let m = model(Some(&fixture::index()), Scope::All, &head);
+        let m = model(Some(&fixture::index()), Scope::All, &head, &HashMap::new(), false);
         assert!(m.contains("README.md") && m.contains("src/lib.rs") && m.contains("src/review/mod.rs"));
         assert_eq!(m.get("src/review/parse.rs").and_then(|n| n.data.as_ref()).and_then(|e| e.mark), Some(Mark::Modified));
         assert_eq!(m.get("README.md").and_then(|n| n.data.as_ref()).map(|e| e.mark), Some(None), "an unchanged file has no mark");
@@ -600,7 +627,7 @@ mod tests {
 
     #[test]
     fn the_filter_keeps_the_files_whose_path_has_every_word_and_the_folders_that_lead_to_them() {
-        let mut m = model(Some(&fixture::index()), Scope::Changed, &[]);
+        let mut m = model(Some(&fixture::index()), Scope::Changed, &[], &HashMap::new(), false);
         m.filter(|n| !n.dir && matches(&n.path, "REVIEW pa"));
         assert_eq!(outline(&m), ["src/review/", " parse.rs"]);
         m.filter(|n| !n.dir && matches(&n.path, "lock"));

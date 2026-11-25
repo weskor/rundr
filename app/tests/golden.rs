@@ -250,6 +250,11 @@ fn change_read_rest() {
 }
 
 #[test]
+fn change_stale_walk() {
+    check_sized("change-stale-walk", Some("1600x1000"));
+}
+
+#[test]
 fn change_summary_look() {
     check("change-summary-look");
 }
@@ -298,6 +303,25 @@ fn change_commits() {
     check_sized("change-commits", Some("1280x800"));
 }
 
+// The uncommitted changes of the worktree as the source: two tracked files changed on disk, two untracked files and two rows that say they are not shown; the
+// caveat mark on the figure says what is read here does not carry into commits.
+#[test]
+fn change_uncommitted() {
+    check_sized("change-uncommitted", Some("1280x800"));
+}
+
+// A change with a file of every kind, in Overview: the breakdown by kind under the commit.
+#[test]
+fn change_kinds() {
+    check_sized("change-kinds", Some("1280x800"));
+}
+
+// The same in Review with "Hide test files" on: the bar at the end of the diff, the figure's mark, the tree's chips.
+#[test]
+fn change_tests_hidden() {
+    check_sized("change-tests-hidden", Some("1280x800"));
+}
+
 #[test]
 fn requests_native() {
     check_sized("requests-native", Some("1280x800"));
@@ -341,4 +365,10 @@ fn change_caveats_review() {
 #[test]
 fn change_caveats_overview() {
     check_sized("change-caveats-overview", Some("1280x800"));
+}
+
+// The Walkthrough written with the repository's own instructions: the quiet mark in the sub-bar (the dialog is not open; a script opens it).
+#[test]
+fn change_instructions() {
+    check_sized("change-instructions", Some("1280x800"));
 }

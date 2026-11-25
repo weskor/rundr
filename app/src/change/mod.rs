@@ -29,6 +29,7 @@ pub mod diagram;
 pub mod dwell;
 pub mod files;
 pub mod header;
+pub mod instructions;
 pub mod fixture_caveats;
 pub mod fixture;
 pub mod fixture_commits;
@@ -52,6 +53,7 @@ pub mod reveal;
 pub mod rest;
 pub mod restview;
 pub mod refresh;
+pub mod stale;
 pub mod request;
 pub mod options;
 pub mod overview;
@@ -68,6 +70,8 @@ pub mod sizing;
 pub mod steps;
 pub mod tree;
 pub mod treeview;
+pub mod uncommitted;
+pub mod kinds;
 pub mod view;
 pub mod walk;
 #[cfg(test)]
@@ -94,6 +98,12 @@ mod commits_tests;
 mod ticks_tests;
 #[cfg(test)]
 mod overview_tests;
+#[cfg(test)]
+mod instructions_tests;
+#[cfg(test)]
+mod uncommitted_tests;
+#[cfg(test)]
+mod kinds_tests;
 
 use crate::state::{Host, Rundr};
 use blobs::Blobs;
@@ -109,6 +119,7 @@ use cover::Cover;
 use dwell::Dwell;
 use rundr_explain::coverage::{HunkTally, Tally, Tick, is_countable};
 use rundr_explain::whitespace::Ws;
+use rundr_explain::kinds::{Kind, KindRule};
 use rundr_explain::model::{CoverageFile, DiffFile, DiffIndex, Hunk, NotesFile, ResolvedChange, Step, Walkthrough};
 use rundr_explain::{paths, store};
 use steps::Check;
@@ -191,6 +202,20 @@ pub struct Loaded {
     /// The session on disk; `None` when it could not be opened (`warning` says why) or the change has none.
     pub session: Option<store::Session>,
     pub warning: Option<String>,
+    /// What else the load found out: see [`Extra`].
+    pub extra: Extra,
+}
+
+/// What a load brings besides the diff and its session.
+#[derive(Clone, Debug, Default)]
+pub struct Extra {
+    /// Files shown as a row that says why their lines are not: a binary file, one over 2 MB, a nested repository (by path; only the uncommitted
+    /// changes have any, see `rundr_explain::worktree`).
+    pub notices: BTreeMap<String, String>,
+    /// The files git marks `linguist-generated` (`rundr_explain::kinds::generated_by_attrs`).
+    pub generated: BTreeSet<String>,
+    /// The fingerprint of the working tree just before it was read (the uncommitted changes only): what a later look is compared with.
+    pub print: Option<u64>,
 }
 
 /// Reads the change of the worktree at `folder` (runs git) and opens its session under `root`.
@@ -199,11 +224,17 @@ pub fn load(folder: &Path, root: &Path) -> Result<Loaded, String> {
     let repo = Path::new(&change.repo_root);
     let (patch, index) = rundr_explain::diff::load(repo, &change.base, &change.head).map_err(|e| e.message)?;
     let blobs = Blobs::Git { repo: repo.to_owned(), base: change.base.clone(), head: change.head.clone() };
+    // A range with no walkthrough of its own gets the lineage's latest one, re-fitted to this diff and marked stale where its lines moved or went. Best
+    // effort: a copy that cannot be written leaves the range with none, as it was before.
+    let _ = rundr_explain::lineage::carry(root, &change, &index);
     let (session, warning) = match store::open_session(root, &change, &index) {
         Ok(session) => (Some(session), None),
         Err(e) => (None, Some(e.to_string())),
     };
-    Ok(Loaded { change, patch, index, blobs, session, warning })
+    // The files git says are generated (`linguist-generated`): one `git check-attr`, which reads and writes nothing.
+    let paths: Vec<&str> = index.files.iter().map(|f| f.path.as_str()).collect();
+    let extra = Extra { generated: rundr_explain::kinds::generated_by_attrs(repo, &paths), ..Extra::default() };
+    Ok(Loaded { change, patch, index, blobs, session, warning, extra })
 }
 
 /// What a space's sidebar row can show of its change while its Change view is not open: whether a session exists for the change, and
@@ -430,6 +461,22 @@ pub struct ChangeView {
     pub overview: overview::State,
     /// The Read layout of Walkthrough mode: the page's cursor, what is lit, what is unfolded and where the last frame drew it (see `read`).
     pub read: read::State,
+    /// The stale excerpts whose old text is shown, by (step, excerpt): see `stale`.
+    pub stale_open: BTreeSet<(usize, usize)>,
+    /// What is known of the working tree, on the range's view: the last look at it and how fresh the uncommitted changes shown are (see `uncommitted`).
+    pub worktree: uncommitted::State,
+    /// Files shown as a row that says why their lines are not (a binary file, one over 2 MB, a nested repository), by path: the uncommitted changes' own.
+    pub notices: BTreeMap<String, String>,
+    /// The person's own rules for what kind a file is (`settings.json`'s `change_kinds`), the files git marks `linguist-generated`, and the kind of each
+    /// changed file by path (see `kinds`).
+    pub kind_rules: Rc<Vec<KindRule>>,
+    generated: BTreeSet<String>,
+    kind_map: HashMap<String, Kind>,
+    /// "Hide test files" is on (`settings.json`'s `change_hide_tests`, set by the window like [`ChangeView::hide_ws`]): the files of kind tests are not rows and not in the
+    /// tree, and a bar at the end says how many (see `kinds`). They stay in every total.
+    pub hide_tests: bool,
+    /// The one hidden test file that is shown for this visit, because a jump went to it: it hides again when the cursor leaves it.
+    visit: Option<String>,
 }
 
 impl ChangeView {
@@ -498,6 +545,14 @@ impl ChangeView {
             commits: commits::Commits::default(),
             overview: overview::State::default(),
             read: read::State::default(),
+            stale_open: BTreeSet::new(),
+            worktree: uncommitted::State::default(),
+            notices: BTreeMap::new(),
+            kind_rules: Rc::new(Vec::new()),
+            generated: BTreeSet::new(),
+            kind_map: HashMap::new(),
+            hide_tests: false,
+            visit: None,
             was_read: None,
             columns: 0,
             digits: 3,
@@ -522,7 +577,7 @@ impl ChangeView {
     /// loaded is not lost, and the open composer is put back under the same hunk; where its hunk is gone, what was typed is saved as a
     /// note (listed as unanchored) rather than dropped. True when that is what became of the draft.
     pub fn fill_carrying(&mut self, loaded: Loaded, anchor: Option<&Anchor>, left: Option<Left<'_>>) -> bool {
-        let Loaded { change, patch, index, blobs, session, .. } = loaded;
+        let Loaded { change, patch, index, blobs, session, extra, .. } = loaded;
         // The composer first, while the range it is in is still the view's.
         let mut put_back = None;
         let mut draft_saved = false;
@@ -604,6 +659,10 @@ impl ChangeView {
         self.change = Some(change);
         self.index = Some(index);
         self.blobs = Some(blobs);
+        self.notices = extra.notices;
+        self.generated = extra.generated;
+        self.visit = None;
+        self.recompute_kinds();
         self.tree_rebuild();
         if let Some((compose, place)) = put_back {
             self.compose = self.compose_placed(compose, &place);
@@ -722,7 +781,7 @@ impl ChangeView {
         let hunk = match row {
             Row::Hunk { h, .. } | Row::Ws { h, .. } | Row::Line { h, .. } | Row::Saved { h, .. } | Row::Compose { h, .. } => Some(h as usize),
             Row::Bar { gap, .. } | Row::Ctx { gap, .. } => Some(gap as usize),
-            Row::File(_) | Row::Note(_) | Row::Code { .. } => None,
+            Row::File(_) | Row::Note(_) | Row::Code { .. } | Row::HiddenTests { .. } => None,
         };
         match hunk.filter(|_| !whole_file) {
             Some(h) => {
@@ -800,7 +859,7 @@ impl ChangeView {
             // A row can hold two lines (a split row; a whitespace-only pair drawn as one): either may be the step's.
             Row::Line { f, h, i } => (f, h, self.row_lines(f as usize, h as usize, i)),
             Row::Bar { f, gap } | Row::Ctx { f, gap, .. } => (f, gap, Vec::new()),
-            Row::File(_) | Row::Note(_) | Row::Code { .. } => return None,
+            Row::File(_) | Row::Note(_) | Row::Code { .. } | Row::HiddenTests { .. } => return None,
         };
         let (_, hunk) = index_hunk(&self.index, &self.file_map, f as usize, h as usize)?;
         let holds = |s: &Step, l: &u32| steps::holds(s, &hunk.id, *l);
@@ -816,9 +875,11 @@ impl ChangeView {
     /// the hunk's own row where the line has none. The keyboard goes back to the diff. False when the step's hunk is not in this diff.
     pub fn show_step(&mut self, n: usize, tx: &mut Tx) -> bool {
         let Some(step) = self.steps().get(n).cloned() else { return false };
-        let Some(f) = self.diff.file_index(&step.path) else { return false };
-        let Some(h) = index_file(&self.index, &self.file_map, f).and_then(|file| file.hunks.iter().position(|h| h.id == step.hunk_id)) else { return false };
-        let Some(at) = self.reveal(f, h, Some(step.line_start)) else { return false };
+        // The first excerpt that is still in the change: a stale one has no place in the diff.
+        let Some(first) = step.live_excerpts().next().map(|e| (e.path.to_owned(), e.hunk_id.to_owned(), e.line_start)) else { return false };
+        let Some(f) = self.diff.file_index(&first.0) else { return false };
+        let Some(h) = index_file(&self.index, &self.file_map, f).and_then(|file| file.hunks.iter().position(|h| h.id == first.1)) else { return false };
+        let Some(at) = self.reveal(f, h, Some(first.2)) else { return false };
         self.rail.focus = false;
         self.rail.cursor = n;
         self.move_to(at, tx);
@@ -832,6 +893,8 @@ impl ChangeView {
     /// hunk's row. `None` when the file or the hunk is not in the rows.
     pub(super) fn reveal(&mut self, f: usize, h: usize, line: Option<u32>) -> Option<usize> {
         self.diff.files().get(f)?;
+        // A jump to a test file that is hidden shows it for this visit: the person asked for that code.
+        self.show_hidden(f);
         if self.diff.collapsed(f) {
             self.diff.set_collapsed(f, false);
             self.rebuild_rows();
@@ -930,7 +993,8 @@ impl ChangeView {
         let open = self.quiet_open();
         let quiet = self.hide_ws.then_some(Quiet { classes: &self.ws, open: &open });
         self.mates = if self.split { Mates::build(self.diff.files(), self.hide_ws.then_some(self.ws.as_slice())) } else { Mates::default() };
-        self.rows = rows::build_with(&self.diff, &self.reveals, &self.inserts(), quiet.as_ref(), self.split.then_some(&self.mates));
+        let hidden = self.hidden_files();
+        self.rows = rows::build_with(&self.diff, &self.reveals, &self.inserts(), quiet.as_ref(), self.split.then_some(&self.mates), &hidden);
         self.rows_rev += 1;
         if let Some(row) = before {
             // A removed line whose row is its added partner's (the layout changed, or the pairs did) is that row.
@@ -955,7 +1019,7 @@ impl ChangeView {
         let path = file.path().to_owned();
         let hunks = file.hunks.len() as u32;
         Some(match row {
-            Row::File(_) | Row::Note(_) | Row::Code { .. } => Anchor { path, hunk: None, line: None },
+            Row::File(_) | Row::Note(_) | Row::Code { .. } | Row::HiddenTests { .. } => Anchor { path, hunk: None, line: None },
             Row::Hunk { h, .. } | Row::Ws { h, .. } | Row::Saved { h, .. } | Row::Compose { h, .. } => Anchor { path, hunk: Some(h), line: None },
             Row::Line { h, i, .. } => Anchor { path, hunk: Some(h), line: Some(i) },
             Row::Bar { gap, .. } | Row::Ctx { gap, .. } => Anchor { path, hunk: Some(gap).filter(|g| *g < hunks), line: None },
@@ -1045,6 +1109,7 @@ impl ChangeView {
             }
             Row::Saved { n, .. } => Cow::Owned(self.notes.get(n as usize).map(|note| note.body.clone()).unwrap_or_default()),
             Row::Code { no } => Cow::Borrowed(self.buffer_text(no)),
+            Row::HiddenTests { n } => Cow::Owned(kinds::bar_text(n)),
         }
     }
 
@@ -1099,6 +1164,7 @@ impl ChangeView {
         let to = to.min(self.rows.len().saturating_sub(1));
         let from = self.cursor;
         self.cursor = to;
+        self.prune_visit();
         self.show(from, tx);
     }
 
@@ -1119,7 +1185,7 @@ impl ChangeView {
         let Some(&row) = self.rows.get(i) else { return view::LINE_H };
         match row {
             Row::File(_) => view::FILE_H,
-            Row::Bar { .. } | Row::Hunk { .. } | Row::Ws { .. } => view::BAR_H,
+            Row::Bar { .. } | Row::Hunk { .. } | Row::Ws { .. } | Row::HiddenTests { .. } => view::BAR_H,
             Row::Note(_) => view::NOTE_H,
             Row::Saved { .. } | Row::Compose { .. } => 3.0 * view::LINE_H,
             Row::Line { .. } | Row::Ctx { .. } | Row::Code { .. } => {
@@ -1626,10 +1692,12 @@ impl Rundr {
             let root = root.clone();
             self.host.spawn("rundr-change-chip", move |host: Host| {
                 let probed = probe_session(Path::new(&folder), &root, hide_ws);
+                let repo = rundr_explain::change::repo_key_of(Path::new(&folder));
                 host.post(move |s: &mut Rundr, _tx: &mut Tx| {
                     if let Some(chip) = s.change_chips.get_mut(&id).filter(|c| c.look == look) {
                         chip.session = probed.map(|p| p.session);
                         chip.figure = probed.and_then(|p| p.figure);
+                        s.instructions_note_repo(&id, repo);
                     }
                 });
             });
@@ -1700,6 +1768,18 @@ impl Rundr {
         self.follow_focus(tx);
     }
 
+    /// A view waiting for the answer to load `load_id`, with the window's settings in it: whitespace hidden or not, wrapped lines, test files hidden or not,
+    /// the person's own kind rules and the layout.
+    pub(super) fn change_fresh_view(&self, load_id: u64) -> ChangeView {
+        let mut view = ChangeView::new(load_id);
+        view.hide_ws = self.settings.change_hide_whitespace;
+        view.wrap = self.settings.change_wrap;
+        view.hide_tests = self.settings.change_hide_tests;
+        view.kind_rules = Rc::new(self.settings.change_kinds.clone());
+        view.fit_layout(self.settings.change_layout, 0.0);
+        view
+    }
+
     /// Makes sure a view exists for an open space and is loading, when it can: this computer's spaces only.
     pub fn ensure_change(&mut self, id: &str) {
         // One that is loading or ready stays (its range is pinned); one that failed or was empty is read again.
@@ -1711,10 +1791,7 @@ impl Rundr {
         }
         self.change_loads += 1;
         let load_id = self.change_loads;
-        let mut view = ChangeView::new(load_id);
-        view.hide_ws = self.settings.change_hide_whitespace;
-        view.wrap = self.settings.change_wrap;
-        view.fit_layout(self.settings.change_layout, 0.0);
+        let view = self.change_fresh_view(load_id);
         self.changes.insert(id.to_owned(), view);
         let folder = self.folder_for(id);
         let space = id.to_owned();
@@ -1753,6 +1830,8 @@ impl Rundr {
         if ready {
             self.change_load_files(space);
             self.change_load_commits(space);
+            self.change_probe_uncommitted(space);
+            self.instructions_read_for(space);
         }
     }
 
@@ -1767,6 +1846,7 @@ impl Rundr {
         let mut changed = false;
         self.probe_chips();
         changed |= self.change_generate_pump(tx);
+        changed |= self.poll_uncommitted(now, tx);
         let open: Vec<String> = self.model.active.iter().filter(|id| self.ui.change.get(*id).is_some_and(|c| c.open && c.front) && !self.changes.contains_key(*id)).cloned().collect();
         for id in open {
             self.ensure_change(&id);
@@ -1860,8 +1940,8 @@ impl Rundr {
             v.show(from, tx);
         }
         let (mode, cursor) = (v.mode, v.anchor());
-        // What ui.json keeps is the range's: a commit's view is not restored by a restart, so its cursor and mode are not written over it.
-        let commit = v.is_commit();
+        // What ui.json keeps is the range's: a commit's or the uncommitted changes' view is not restored by a restart, so its cursor and mode are not written over it.
+        let commit = !v.on_range();
         if let Some(ui) = self.ui.change.get_mut(&id).filter(|_| !commit) {
             if let Some(cursor) = cursor {
                 ui.cursor = Some(cursor);
@@ -2030,6 +2110,7 @@ impl Rundr {
         }
         let mut toast: Option<(&str, String)> = None;
         let mut want = None;
+        let mut show_tests = false;
         {
             let Some(v) = self.changes.get_mut(&id) else { return };
             match act {
@@ -2060,6 +2141,7 @@ impl Rundr {
                         toast = Some(("Walkthrough", message));
                     }
                 }
+                Act::Open | Act::Activate if v.on_hidden_bar() => show_tests = true,
                 Act::Open | Act::Activate => {
                     let on_file = matches!(v.row(v.cursor), Some(Row::File(f)) if !v.diff.collapsed(f as usize));
                     if act == Act::Activate && on_file {
@@ -2080,6 +2162,9 @@ impl Rundr {
                 }
             }
         }
+        if show_tests {
+            self.change_show_tests(tx);
+        }
         if let Some(w) = want {
             self.fetch_texts(&id, w, tx);
         }
@@ -2096,6 +2181,7 @@ impl Rundr {
     pub fn change_press(&mut self, i: usize, tx: &mut Tx) {
         let Some(id) = self.change_front().map(str::to_owned) else { return };
         let mut want = None;
+        let mut show_tests = false;
         {
             let Some(v) = self.changes.get_mut(&id) else { return };
             if i >= v.rows.len() {
@@ -2105,7 +2191,10 @@ impl Rundr {
                 return;
             }
             v.rail.focus = false;
-            if matches!(v.rows[i], Row::Bar { .. } | Row::Hunk { .. } | Row::Ws { .. }) {
+            if matches!(v.rows[i], Row::HiddenTests { .. }) {
+                // The bar is the setting's way back: a press on it lists the test files again.
+                show_tests = true;
+            } else if matches!(v.rows[i], Row::Bar { .. } | Row::Hunk { .. } | Row::Ws { .. }) {
                 // What opens changes the rows: the row pressed is under the pointer, so nothing is scrolled to it first.
                 v.cursor = i;
                 if let Err(w) = v.open_at_cursor(tx) {
@@ -2114,6 +2203,9 @@ impl Rundr {
             } else {
                 v.move_to(i, tx);
             }
+        }
+        if show_tests {
+            self.change_show_tests(tx);
         }
         if let Some(w) = want {
             self.fetch_texts(&id, w, tx);

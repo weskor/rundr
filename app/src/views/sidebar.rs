@@ -404,6 +404,10 @@ fn space_menu(e: El, space: String, request: bool) -> El {
     e.on_secondary_press(move |s: &mut Rundr, press, tx: &mut Tx| {
         let space = space.clone();
         let mut menu = PopupMenu::new().item(PopupItem::new("tab", "New tab here")).item(PopupItem::new("change", "Open change"));
+        // Only for a space whose repository is on this computer: the instructions are kept per repository.
+        if s.instructions_repo(&space).is_some() {
+            menu = menu.item(PopupItem::new("instructions", crate::change::instructions::MENU_LABEL));
+        }
         if request {
             let tell = s.tell_setting(&space);
             menu = menu
@@ -417,6 +421,7 @@ fn space_menu(e: El, space: String, request: bool) -> El {
         tx.popup_menu(menu, press, move |s: &mut Rundr, picked, tx| match picked {
             Some("tab") => s.run("tab.new", json!({ "space": space }), tx),
             Some("change") => s.run("change.open", json!({ "space": space }), tx),
+            Some("instructions") => s.run("change.instructions", json!({ "space": space }), tx),
             Some("request") => s.run("request.open", json!({ "space": space }), tx),
             Some("tell") => s.run("request.tell", json!({ "space": space }), tx),
             Some("tell-enter") => s.run("request.tell_enter", json!({ "space": space }), tx),

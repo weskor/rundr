@@ -186,6 +186,8 @@ pub fn change() -> ResolvedChange {
         forge: None,
         label: "rundr feature/split-view".into(),
         against: Some("origin/main".into()),
+        branch: Some("feature/split-view".into()),
+        worktree: false,
     }
 }
 
@@ -197,5 +199,5 @@ pub fn loaded(root: &Path) -> Loaded {
         Ok(session) => (Some(session), None),
         Err(e) => (None, Some(e.to_string())),
     };
-    Loaded { change, patch: patch(), index, blobs: blobs(), session, warning }
+    Loaded { change, patch: patch(), index, blobs: blobs(), session, warning, extra: Default::default() }
 }

@@ -115,8 +115,9 @@ pub(crate) fn env_from(dir: Option<String>) -> Option<Vec<(String, String)>> {
 }
 
 /// The generator's options for `change` in a session root: the library's defaults, the root the view's session is in, the model CLI and
-/// model of the Settings window, and `env` (the test seam) when there is one.
-fn options(
+/// model of the Settings window, the person's instructions that apply to the change's repository (its own, else the global ones, read from `root` now;
+/// never a file inside the repository) and `env` (the test seam) when there is one.
+pub(super) fn options(
     change: rundr_explain::model::ResolvedChange,
     root: &Path,
     force: bool,
@@ -124,13 +125,16 @@ fn options(
     env: Option<Vec<(String, String)>>,
     settings: &Settings,
 ) -> GenOpts {
+    let instructions = rundr_explain::instructions::applying(root, &change.repo_key, Some(&settings.explain_instructions));
     let mut opts = GenOpts::new(change);
+    opts.instructions = instructions;
     opts.home = root.to_owned();
     opts.force = force;
     opts.cancel = cancel;
     opts.cli = settings.explain_cli.choice();
     opts.model = Some(settings.explain_model.clone()).filter(|m| !m.is_empty());
     opts.explain_env = settings.explain_env.clone();
+    opts.kind_rules = settings.change_kinds.clone();
     if let Some(env) = env {
         opts.tmp = tmp_in(&env);
         opts.env = env;
@@ -215,6 +219,9 @@ impl Rundr {
     pub fn change_generate(&mut self, confirmed: bool) -> Result<(), String> {
         let id = self.change_front().map(str::to_owned).ok_or("no Change view is shown")?;
         let Some(v) = self.changes.get(&id) else { return Err("the change is not loaded yet".into()) };
+        if v.is_worktree() {
+            return Err("walkthroughs cover committed changes: choose All changes (space c) to make one".into());
+        }
         if v.is_commit() {
             return Err("the walkthrough covers all changes: choose All changes (space c) to make one".into());
         }
@@ -239,6 +246,7 @@ impl Rundr {
 
     fn start_generation(&mut self, id: &str, change: rundr_explain::model::ResolvedChange, force: bool) {
         let root = crate::settings::home_dir().join("explain");
+        self.instructions_read(&change.repo_key);
         let cancel = Cancel::new();
         let opts = options(change, &root, force, cancel.clone(), self.generate_env.clone(), &self.settings);
         let (send, rx) = mpsc::channel();
@@ -334,7 +342,7 @@ impl Rundr {
             // never started again from here: only a walkthrough that was read and installed goes back to `change_generate`, which then
             // asks (a view with a walkthrough never starts without the person's say). A file that cannot be read (a link to nothing, a
             // folder, no permission, or one that was set aside as damaged) says so, naming it, and stops.
-            Err(GenError::Existing { path }) => {
+            Err(GenError::Existing { path, .. }) => {
                 let found = self.walkthrough_in(id, path.parent());
                 match found {
                     Ok(Some(found)) => {

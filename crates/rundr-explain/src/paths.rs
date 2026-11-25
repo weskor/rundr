@@ -1,4 +1,5 @@
-//! Where sessions live: `<data_home>/sessions/<repoKey>/<base12>..<head12>/`. Nothing is ever written into the
+//! Where sessions live: `<data_home>/sessions/<repoKey>/<base12>..<head12>/`; a worktree's uncommitted changes (see [`crate::worktree`]) are at
+//! `<repoKey>/<head12>..worktree`, which no pair of commit ids can be named. Nothing is ever written into the
 //! reviewed repository. Port of `tools/explain-mr/src/core/paths.ts`, with rundr's own home as the root.
 
 use std::error::Error;
@@ -42,25 +43,28 @@ pub(crate) fn is_repo_key(key: &str) -> bool {
         && !key.chars().all(|c| c == '.')
 }
 
-fn span(repo_key: &str, base: &str, head: &str) -> Result<(String, String), KeyError> {
-    if !is_repo_key(repo_key) {
+fn span(change: &ResolvedChange) -> Result<(String, String), KeyError> {
+    if !is_repo_key(&change.repo_key) {
         return Err(KeyError("Invalid repository key.".to_string()));
     }
-    if !is_sha(base) || !is_sha(head) {
+    if !is_sha(&change.base) || !is_sha(&change.head) {
         return Err(KeyError("A session needs two full commit ids.".to_string()));
     }
-    Ok((repo_key.to_string(), format!("{}..{}", &base[..12], &head[..12])))
+    if change.worktree {
+        return Ok((change.repo_key.clone(), format!("{}..worktree", &change.head[..12])));
+    }
+    Ok((change.repo_key.clone(), format!("{}..{}", &change.base[..12], &change.head[..12])))
 }
 
 /// `<repoKey>/<base12>..<head12>`: what a UI keeps instead of paths and revisions.
 pub fn session_id(change: &ResolvedChange) -> Result<String, KeyError> {
-    let (key, span) = span(&change.repo_key, &change.base, &change.head)?;
+    let (key, span) = span(change)?;
     Ok(format!("{key}/{span}"))
 }
 
 /// `<root>/sessions/<repoKey>/<base12>..<head12>`.
 pub fn session_dir_in(root: &Path, change: &ResolvedChange) -> Result<PathBuf, KeyError> {
-    let (key, span) = span(&change.repo_key, &change.base, &change.head)?;
+    let (key, span) = span(change)?;
     Ok(root.join("sessions").join(key).join(span))
 }
 

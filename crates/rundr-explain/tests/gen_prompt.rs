@@ -73,8 +73,8 @@ fn writes_each_hunk_as_a_header_line_followed_by_its_marked_lines() {
         h2().header
     );
     assert!(built.data.contains(&expected));
-    assert!(built.data.contains("modified +1 -1 src/queue.ts [hunks: H1]"));
-    assert!(built.data.contains("added +3 -0 src/retry.ts [hunks: H2]"));
+    assert!(built.data.contains("modified source +1 -1 src/queue.ts [hunks: H1]"));
+    assert!(built.data.contains("added source +3 -0 src/retry.ts [hunks: H2]"));
     assert_eq!(refs(&built), ["H1", "H2"]);
     assert!(built.omitted.is_empty());
 }
@@ -148,10 +148,10 @@ fn budget_lockfile_binary_and_deleted_files_are_in_the_file_table_and_their_hunk
     assert_eq!(refs(&built), ["H1"]);
     assert!(built.omitted.is_empty());
     for row in [
-        "modified +1 -1 package-lock.json [lockfile, hunks not shown]",
-        "deleted +0 -1 src/old.ts [deleted file, hunks not shown]",
-        "modified +1 -0 logo.png [binary file, not shown]",
-        "added +0 -0 assets/icon.png [binary file, not shown]",
+        "modified generated +1 -1 package-lock.json [lockfile, hunks not shown]",
+        "deleted source +0 -1 src/old.ts [deleted file, hunks not shown]",
+        "modified source +1 -0 logo.png [binary file, not shown]",
+        "added source +0 -0 assets/icon.png [binary file, not shown]",
     ] {
         assert!(built.data.contains(row), "{row}");
     }
@@ -200,7 +200,7 @@ fn budget_a_hunk_is_cut_before_a_line_too_long_to_quote_and_left_out_when_that_i
     }
     assert_eq!(refs(&built), ["H1"]);
     assert_eq!(built.omitted, ["H2"]);
-    assert!(built.data.contains("modified +1 -0 dist/app.min.js [no hunks shown]"));
+    assert!(built.data.contains("modified generated +1 -0 dist/app.min.js [no hunks shown]"));
     assert!(built.data.contains("[not shown because of their size, and not to be used: H2]"));
 }
 
@@ -224,7 +224,7 @@ fn budget_over_budget_the_largest_hunks_are_dropped_first_and_listed_as_omitted(
     assert_eq!(without_big.omitted, ["H2"]);
     assert!(!without_big.data.contains("+big0000"));
     assert!(without_big.data.contains("+medium0000"));
-    assert!(without_big.data.contains("modified +50 -0 b.ts [no hunks shown]"));
+    assert!(without_big.data.contains("modified source +50 -0 b.ts [no hunks shown]"));
     assert!(without_big.data.contains("[not shown because of their size, and not to be used: H2]"));
 
     let only_little = with_budget(plen(&without_big) - 1);
@@ -402,4 +402,37 @@ fn the_instructions_are_a_small_fraction_of_the_budget_and_a_tiny_change_is_well
     assert!(instructions < PROMPT_BUDGET / 20, "instructions are {instructions} characters");
     assert!(plen(&built) < PROMPT_BUDGET / 10, "the prompt is {} characters", plen(&built));
     assert!(built.omitted.is_empty());
+}
+
+#[test]
+fn the_table_of_changed_files_has_a_kind_column_from_the_built_in_rules_the_persons_own_and_git_s_generated_marks() {
+    use rundr_explain::kinds::{Kind, KindRule};
+    let diff = diff_of(vec![
+        file_of("src/queue.ts", vec![h1()]),
+        file_of("tests/queue.test.ts", vec![hunk_of("H2", &["+it('retries', () => {});"])]),
+        file_of("docs/guide.md", vec![hunk_of("H3", &["+# Guide"])]),
+        file_of("config/app.yml", vec![hunk_of("H4", &["+retries: 3"])]),
+        file_of("legacy/old.ts", vec![hunk_of("H5", &["+old"])]),
+        file_of("proto/queue.ts", vec![hunk_of("H6", &["+made by a tool"])]),
+    ]);
+    let options = PromptOptions {
+        kind_rules: vec![KindRule { glob: "legacy/".into(), kind: Kind::Docs }],
+        generated: ["proto/queue.ts".to_owned()].into_iter().collect(),
+        ..PromptOptions::default()
+    };
+    let built = build_with(&change_of(), &diff, options);
+    for row in [
+        "modified source +1 -1 src/queue.ts [hunks: H1]",
+        "modified tests +1 -0 tests/queue.test.ts [hunks: H2]",
+        "modified docs +1 -0 docs/guide.md [hunks: H3]",
+        "modified config +1 -0 config/app.yml [hunks: H4]",
+        "modified docs +1 -0 legacy/old.ts [hunks: H5]",
+        "modified generated +1 -0 proto/queue.ts [hunks: H6]",
+    ] {
+        assert!(built.data.contains(row), "{row}\n{}", built.data);
+    }
+    // The rules tell the model what the column is for, and that it excuses no file.
+    assert!(built.prompt.contains("names the file's kind after its status"));
+    assert!(built.prompt.contains("a kind never excuses a file"));
+    assert!(built.prompt.contains("Every changed file of the table must appear in at least one step"), "the every-file rule is unchanged");
 }

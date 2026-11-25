@@ -14,6 +14,8 @@
 //!   the run that writes `walkthrough.json`. [`cli`]: the `rundr explain generate | import` commands.
 //! - [`commits`], [`blame`], [`credit`]: reviewing one commit of a range at a time: the commit list, where every added line of the
 //!   range came from (`git blame`), and the reading each view credits to the other.
+//! - [`kinds`]: the kind of a changed file (`source`, `tests`, `generated`, `docs`, `config`) and the breakdown of a change by kind.
+//! - [`worktree`]: the uncommitted changes (HEAD against the working tree) as a change to read; the one reader here of the working tree, and strictly read-only.
 
 pub mod args;
 pub mod blame;
@@ -27,6 +29,9 @@ pub mod forge;
 #[path = "gen/mod.rs"]
 pub mod generator;
 pub mod git;
+pub mod instructions;
+pub mod lineage;
+pub mod kinds;
 pub mod lockfiles;
 pub mod model;
 pub mod notes;
@@ -34,3 +39,4 @@ pub mod paths;
 pub mod search;
 pub mod store;
 pub mod whitespace;
+pub mod worktree;

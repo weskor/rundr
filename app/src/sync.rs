@@ -76,6 +76,7 @@ impl Rundr {
                     self.settings = s;
                     self.restyle_terminals();
                     self.change_apply_options();
+                    self.instructions_read_all();
                 }
             }
             Err(e) => {

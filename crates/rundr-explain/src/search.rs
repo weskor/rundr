@@ -1,6 +1,6 @@
-//! Reading the repository at a commit: the file list, one file, and grep. All through the object database; the
-//! working tree is never read. Port of `tools/explain-mr/src/core/search.ts` without the fuzzy scorer (the UI uses
-//! rune's).
+//! Reading the repository at a commit: the file list, one file, and grep. All through the object database. The one exception is
+//! [`grep_worktree`], which the uncommitted changes of a worktree use (see [`crate::worktree`], which reads the working tree and never writes to it).
+//! Port of `tools/explain-mr/src/core/search.ts` without the fuzzy scorer (the UI uses rune's).
 
 use std::collections::HashSet;
 use std::error::Error;
@@ -181,17 +181,30 @@ fn index_of(haystack: &[u8], byte: u8, from: usize) -> Option<usize> {
 /// [`GitError`] whose message is git's own.
 pub fn grep(repo: &Path, head: &Sha, query: &str, opts: GrepOptions) -> Result<GrepResult, SearchError> {
     require_sha(head)?;
+    grep_in(repo, Some(head), query, opts)
+}
+
+/// [`grep`] in the working tree: the tracked files as they are on disk and the untracked files that are not ignored (`git grep --untracked`, which
+/// takes no index lock, does not follow a symbolic link out of the repository and does not enter a submodule). Only for the uncommitted changes of
+/// a worktree (see [`crate::worktree`]).
+pub fn grep_worktree(repo: &Path, query: &str, opts: GrepOptions) -> Result<GrepResult, SearchError> {
+    grep_in(repo, None, query, opts)
+}
+
+fn grep_in(repo: &Path, head: Option<&Sha>, query: &str, opts: GrepOptions) -> Result<GrepResult, SearchError> {
     let max = opts.max;
     if query.is_empty() || query.contains('\0') || max == 0 {
         return Ok(GrepResult::default());
     }
-    let mut args = vec!["grep", "--no-color", "-n", "-I", "--column", "-z", "--no-recurse-submodules", if opts.regex { "-E" } else { "-F" }];
+    let mut args = vec!["--no-optional-locks", "grep", "--no-color", "-n", "-I", "--column", "-z", "--no-recurse-submodules", if opts.regex { "-E" } else { "-F" }];
     if opts.ignore_case {
         args.push("-i");
     }
-    args.extend(["-e", query, head, "--"]);
-
-    // One record per line: "<head>:<path> NUL <line> NUL <column> NUL <text> LF".
+    match head {
+        Some(head) => args.extend(["-e", query, head, "--"]),
+        None => args.extend(["--untracked", "-e", query, "--"]),
+    }
+    // One record per line: "<head>:<path> NUL <line> NUL <column> NUL <text> LF" (no "<head>:" in the working tree).
     let mut newlines = 0usize;
     let run = RunOptions::new(repo).max_bytes(GREP_CAP).overflow(Overflow::Truncate).on_data(|chunk| {
         newlines += chunk.iter().filter(|b| **b == b'\n').count();
@@ -205,7 +218,7 @@ pub fn grep(repo: &Path, head: &Sha, query: &str, opts: GrepOptions) -> Result<G
     };
 
     let stdout = &out.stdout;
-    let prefix = format!("{head}:");
+    let prefix = head.map(|head| format!("{head}:")).unwrap_or_default();
     let mut matches = Vec::new();
     let mut truncated = out.truncated;
     let mut at = 0;

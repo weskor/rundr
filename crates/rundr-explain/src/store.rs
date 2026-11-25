@@ -295,10 +295,18 @@ pub fn fit_walkthrough(mut w: Walkthrough, index: &DiffIndex) -> Walkthrough {
 }
 
 /// Why `step` cannot stand in `index`, when it cannot: for each of its excerpts the hunk is in the diff, in the file the excerpt names, with
-/// its lines and its notes' lines inside it, and no two of them share a line of one hunk.
+/// its lines and its notes' lines inside it, and no two of them share a line of one hunk. A stale excerpt (see [`crate::lineage`]) is held to none of
+/// that but its notes being inside it: it quotes lines the change no longer has.
 fn step_reason(step: &Step, index: &DiffIndex) -> Option<String> {
     let mut taken: Vec<(&str, u32, u32)> = Vec::new();
     for (i, e) in step.excerpts().enumerate() {
+        if e.stale {
+            let why = e.notes.iter().find(|n| n.line as usize >= e.line_count()).map(|n| format!("a note is on line {} of an excerpt of {} lines", n.line, e.line_count()));
+            if let Some(why) = why {
+                return Some(if i == 0 { why } else { format!("excerpt {}: {why}", i + 1) });
+            }
+            continue;
+        }
         let found = index.files.iter().find_map(|f| f.hunks.iter().find(|h| h.id == e.hunk_id).map(|h| (f, h)));
         let why = match found {
             None => Some("its hunk is not in this diff".to_owned()),

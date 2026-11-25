@@ -8,7 +8,7 @@ use crate::state::Rundr;
 use rune::Tx;
 use rundr_explain::coverage::{ClosingSummary, LookEntry, Standing, closing_summary, hunk_standings};
 use rundr_explain::model::Note;
-use rundr_explain::notes::{anchor_text, note_anchor, notes_to_markdown_with_commits, order_notes};
+use rundr_explain::notes::{anchor_text, note_anchor, order_notes};
 use rundr_explain::store;
 
 /// The panel in front of the diff, if there is one.
@@ -146,8 +146,8 @@ impl ChangeView {
     /// closing summary appears when the last one has just become read, and goes when one stops being so. A change that is already
     /// read when it is first looked at offers nothing.
     pub fn watch_offer(&mut self) {
-        // The closing summary is about All changes, so a commit that is read through offers nothing.
-        let now = self.all_read() && !self.is_commit();
+        // The closing summary is about All changes, so a commit that is read through, and the uncommitted changes, offer nothing.
+        let now = self.all_read() && self.on_range();
         if now && self.was_read == Some(false) {
             self.offer = true;
         }
@@ -188,7 +188,7 @@ impl Rundr {
             Act::OpenGrep => return self.change_open_grep(id, tx),
             Act::OpenSummary => return self.change_open_summary(id, tx),
             Act::TreeToggle | Act::TreeFocus => return self.change_tree_act(id, act, tx),
-            Act::ToggleWhitespace | Act::ToggleWrap | Act::CycleStyle | Act::ToggleLayout => return self.change_option_act(act, tx),
+            Act::ToggleWhitespace | Act::ToggleTests | Act::ToggleWrap | Act::CycleStyle | Act::ToggleLayout => return self.change_option_act(act, tx),
             Act::ScrollRight | Act::ScrollLeft => {
                 self.change_scroll_x(act == Act::ScrollRight, tx);
                 return true;
@@ -308,11 +308,12 @@ impl Rundr {
         true
     }
 
-    /// `space e` and the command `change.summary`: the closing summary, which is about All changes: a commit's view goes back to it first.
+    /// `space e` and the command `change.summary`: the closing summary, which is about All changes: a commit's view, or the uncommitted changes', goes back
+    /// to it first.
     pub fn change_open_summary(&mut self, id: &str, tx: &mut Tx) -> bool {
         self.change_picker.close();
         self.change_commits.close();
-        if self.changes.get(id).is_some_and(ChangeView::is_commit) {
+        if self.changes.get(id).is_some_and(|v| !v.on_range()) {
             self.change_leave_commit(id, tx);
         }
         if let Some(v) = self.changes.get_mut(id) {
@@ -373,8 +374,9 @@ impl Rundr {
         let Some(id) = self.change_front().map(str::to_owned) else { return };
         let Some(v) = self.changes.get_mut(&id) else { return };
         let looks = v.looks();
+        let stale = v.all_ref().walkthrough.as_ref().and_then(rundr_explain::lineage::stale_note);
         let (Some(change), Some(index)) = (v.change.as_ref(), v.index.as_ref()) else { return };
-        let markdown = notes_to_markdown_with_commits(change, index, &v.notes.file(), &looks, &v.notes.foreign());
+        let markdown = rundr_explain::notes::notes_to_markdown_with_walkthrough(change, index, &v.notes.file(), &looks, &v.notes.foreign(), stale.as_deref());
         let Some(dir) = v.notes.dir() else {
             return self.toast("Could not export the notes", "This change has no session folder to write into.", true, None);
         };

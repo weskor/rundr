@@ -201,6 +201,9 @@ pub struct Walk {
     /// The Read layout is showing: a step that has been spoken to its end stops there, and the page stays (nothing moves on by itself).
     pub stay: bool,
     schedules: Vec<Schedule>,
+    /// For each step, whether it is outdated (every excerpt stale, see `Step::is_outdated`): next, previous and the player's own move on skip it; a
+    /// step picked directly (the rail, the scrubber) is shown all the same.
+    outdated: Vec<bool>,
     /// The clock reading of the last time `head` was brought up to date, while playing.
     last: Option<f64>,
     /// Since when the step has been shown with the dwell running, and whether its lines have been marked.
@@ -211,9 +214,25 @@ pub struct Walk {
 }
 
 impl Walk {
-    /// A player on the first step of `steps`, at `wpm`, not playing.
+    /// A player on the first step of `steps` that is not outdated (the first step when all are), at `wpm`, not playing.
     pub fn new(steps: &[Step], wpm: f64) -> Walk {
-        Walk { schedules: steps.iter().map(|s| schedule(&s.narration, wpm)).collect(), ..Walk::default() }
+        let outdated: Vec<bool> = steps.iter().map(Step::is_outdated).collect();
+        let step = outdated.iter().position(|o| !o).unwrap_or(0);
+        Walk { step, schedules: steps.iter().map(|s| schedule(&s.narration, wpm)).collect(), outdated, ..Walk::default() }
+    }
+
+    fn live(&self, i: usize) -> bool {
+        !self.outdated.get(i).copied().unwrap_or(false)
+    }
+
+    /// The next step after the current one that is not outdated.
+    pub fn next_live(&self) -> Option<usize> {
+        (self.step + 1..self.len()).find(|i| self.live(*i))
+    }
+
+    /// The last step before the current one that is not outdated.
+    pub fn previous_live(&self) -> Option<usize> {
+        (0..self.step.min(self.len())).rev().find(|i| self.live(*i))
     }
 
     pub fn len(&self) -> usize {
@@ -261,8 +280,8 @@ impl Walk {
             advance(&mut self.head, now - last, factor, total)
         };
         if done {
-            if self.step + 1 < self.len() && !self.stay {
-                self.goto(self.step + 1, Arrival::Auto, now);
+            if let Some(next) = self.next_live().filter(|_| !self.stay) {
+                self.goto(next, Arrival::Auto, now);
                 return Moved::Step;
             }
             self.playing = false;
@@ -291,7 +310,7 @@ impl Walk {
         if self.playing || self.is_empty() || self.closing {
             return;
         }
-        if self.step + 1 == self.len() && self.head.t >= self.total() {
+        if self.next_live().is_none() && self.head.t >= self.total() {
             self.head = Playhead::default();
             self.epoch += 1;
         }
@@ -322,8 +341,8 @@ impl Walk {
     /// The next step, as a manual arrival. At the last one there is nothing to arrive at, so nothing changes (a walkthrough with a rest goes on to
     /// [`Walk::close`], which the player asks for).
     pub fn next(&mut self, now: f64) {
-        if !self.closing && self.step + 1 < self.len() {
-            self.goto(self.step + 1, Arrival::Manual, now);
+        if let Some(next) = self.next_live().filter(|_| !self.closing) {
+            self.goto(next, Arrival::Manual, now);
         }
     }
 
@@ -341,8 +360,8 @@ impl Walk {
     pub fn previous(&mut self, now: f64) {
         if self.closing {
             self.goto(self.step, Arrival::Manual, now);
-        } else if self.step > 0 {
-            self.goto(self.step - 1, Arrival::Manual, now);
+        } else if let Some(previous) = self.previous_live() {
+            self.goto(previous, Arrival::Manual, now);
         }
     }
 
@@ -816,5 +835,57 @@ mod tests {
         w.close();
         w.replay(6.0);
         assert!(!w.closing && w.playing, "replay leaves it too");
+    }
+
+    /// `count` steps of six words, the ones named in `outdated` having every excerpt stale.
+    fn with_outdated(count: usize, outdated: &[usize]) -> Walk {
+        let mut list = steps(&vec!["one two three four five six"; count]);
+        for &i in outdated {
+            let mut stale = list[i].excerpt_at(0).unwrap().to_excerpt();
+            stale.stale = true;
+            list[i].set_excerpts(vec![stale]);
+        }
+        Walk::new(&list, 60.0)
+    }
+
+    #[test]
+    fn next_and_previous_skip_the_steps_that_are_outdated_and_a_step_that_is_picked_is_shown() {
+        let mut w = with_outdated(5, &[0, 2, 3]);
+        assert_eq!(w.step, 1, "the player opens on the first step that is not outdated");
+        assert_eq!((w.previous_live(), w.next_live()), (None, Some(4)));
+        w.next(1.0);
+        assert_eq!((w.step, w.arrival), (4, Arrival::Manual), "steps three and four are passed over");
+        w.next(2.0);
+        assert_eq!(w.step, 4, "nothing live after the last live step");
+        w.previous(3.0);
+        assert_eq!(w.step, 1);
+        w.previous(4.0);
+        assert_eq!(w.step, 1, "nothing live before the first live step");
+        w.goto(2, Arrival::Manual, 5.0);
+        assert_eq!(w.step, 2, "picked directly, an outdated step is the current one");
+        assert_eq!((w.previous_live(), w.next_live()), (Some(1), Some(4)));
+        w.next(6.0);
+        assert_eq!(w.step, 4);
+    }
+
+    #[test]
+    fn the_players_own_move_to_the_next_step_skips_outdated_steps_too_and_stops_after_the_last_live_one() {
+        let mut w = with_outdated(4, &[1, 3]);
+        let total = w.schedule().unwrap().total;
+        w.play(0.0);
+        let moves = run(&mut w, 0.0, 2.0 * (total + STEP_HOLD) + 0.5);
+        assert_eq!(moves[0].1, Moved::Step);
+        assert_eq!((w.step, w.arrival), (2, Arrival::Auto), "from step one to step three, over the outdated second");
+        assert_eq!(moves.get(1).map(|m| m.1), Some(Moved::Stopped), "and then nothing live is left: it stops");
+        assert!(!w.playing && w.step == 2, "step four is outdated: it stays on step three");
+    }
+
+    #[test]
+    fn with_every_step_outdated_the_player_opens_on_the_first_and_has_nowhere_to_go() {
+        let mut w = with_outdated(3, &[0, 1, 2]);
+        assert_eq!(w.step, 0);
+        w.next(1.0);
+        w.previous(2.0);
+        assert_eq!(w.step, 0);
     }
 }

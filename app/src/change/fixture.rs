@@ -314,6 +314,8 @@ pub fn change() -> ResolvedChange {
         forge: None,
         label: "rundr feature/hunk-signatures".into(),
         against: Some("origin/main".into()),
+        branch: Some("feature/hunk-signatures".into()),
+        worktree: false,
     }
 }
 
@@ -401,7 +403,7 @@ pub fn walkthrough() -> Walkthrough {
             ),
         ],
         rest: Vec::new(),
-        meta: WalkthroughMeta { generated_at: "2026-11-19T10:00:00.000Z".to_owned(), cli: Cli::Claude, model: Some("fixture".to_owned()), attempts: 1, base: BASE.to_owned(), head: HEAD.to_owned(), tools_off: None, fallback_reasons: None, omitted_hunks: None, cut_hunks: None, appended_files: None },
+        meta: WalkthroughMeta { generated_at: "2026-11-19T10:00:00.000Z".to_owned(), cli: Cli::Claude, model: Some("fixture".to_owned()), attempts: 1, base: BASE.to_owned(), head: HEAD.to_owned(), tools_off: None, fallback_reasons: None, omitted_hunks: None, cut_hunks: None, appended_files: None, stale_from: None, instructions: None },
     }
 }
 
@@ -439,6 +441,7 @@ pub fn walkthrough_rich() -> Walkthrough {
             excerpt: hunk.lines[from as usize..=to as usize].iter().map(|l| format!("{}{}", l.marker.as_char(), l.text)).collect::<Vec<_>>().join("\n"),
             caption: caption.to_owned(),
             notes: notes.iter().map(|(line, title, body)| ExcerptNote { line: *line, title: (*title).to_owned(), body: (*body).to_owned() }).collect(),
+            stale: false,
         }
     };
     let mut step = Step {
@@ -467,6 +470,33 @@ pub fn walkthrough_rich() -> Walkthrough {
     w
 }
 
+/// [`walkthrough_rich`] as it reads after a push, carried into the new range by `rundr_explain::lineage` and written for the head `STALE_HEAD`: the second step's
+/// excerpts and the second excerpt of the fourth no longer match (they are stale: the old text stays, under an id the diff does not have), the other
+/// excerpts still do, and `legacy.rs`, which the walkthrough never placed, is in the generated group "New since the walkthrough".
+pub fn walkthrough_stale() -> Walkthrough {
+    let mut w = walkthrough_rich();
+    let outdate = |e: &mut Excerpt| {
+        e.stale = true;
+        e.hunk_id = "0".repeat(12);
+        e.hunk_ref = "H0".to_owned();
+    };
+    let mut second = w.steps[1].excerpts().map(|e| e.to_excerpt()).collect::<Vec<_>>();
+    second.iter_mut().for_each(outdate);
+    w.steps[1].set_excerpts(second);
+    let mut fourth = w.steps[3].excerpts().map(|e| e.to_excerpt()).collect::<Vec<_>>();
+    fourth.iter_mut().skip(1).for_each(outdate);
+    w.steps[3].set_excerpts(fourth);
+    w.steps[3].also.clear();
+    w.rest[0].files = vec![LOCK.to_owned()];
+    w.rest.push(RestGroup { title: rundr_explain::lineage::NEW_SINCE_TITLE.to_owned(), note: rundr_explain::lineage::NEW_SINCE_NOTE.to_owned(), files: vec![LEGACY.to_owned()] });
+    w.meta.stale_from = Some(rundr_explain::model::StaleFrom { base: BASE.to_owned(), head: STALE_HEAD.to_owned(), generated_at: w.meta.generated_at.clone() });
+    w.meta.generated_at = "2026-11-24T10:00:00.000Z".to_owned();
+    w
+}
+
+/// The head [`walkthrough_stale`] was written for: a commit before the fixture's own.
+pub const STALE_HEAD: &str = "5a9c1e07f3d24b86a1c0e9d57b3f48a2c6d10e93";
+
 /// A walkthrough the generator could only summarise: its checks failed twice, so it has no steps, nodes or edges, and says why.
 pub fn summary_walkthrough() -> Walkthrough {
     Walkthrough {
@@ -490,6 +520,8 @@ pub fn summary_walkthrough() -> Walkthrough {
             omitted_hunks: None,
             cut_hunks: None,
             appended_files: None,
+            stale_from: None,
+            instructions: None,
         },
     }
 }
@@ -574,6 +606,8 @@ pub struct Seed {
     pub rich: bool,
     /// [`summary_walkthrough`] as `walkthrough.json` instead.
     pub summary: bool,
+    /// [`walkthrough_stale`] (the rich variant carried from an earlier head, with stale excerpts) as `walkthrough.json` instead.
+    pub stale: bool,
     pub reading: Reading,
     /// [`two_notes`] as `notes.json`.
     pub notes: bool,
@@ -587,6 +621,8 @@ pub fn loaded(root: &Path, seed: Seed) -> Loaded {
     if let Ok(dir) = paths::session_dir_in(root, &change) {
         if seed.summary {
             let _ = store::save_walkthrough(&dir, &summary_walkthrough());
+        } else if seed.stale {
+            let _ = store::save_walkthrough(&dir, &walkthrough_stale());
         } else if seed.rich {
             let _ = store::save_walkthrough(&dir, &walkthrough_rich());
         } else if seed.look {
@@ -613,5 +649,5 @@ pub fn loaded(root: &Path, seed: Seed) -> Loaded {
         Ok(session) => (Some(session), None),
         Err(e) => (None, Some(e.to_string())),
     };
-    Loaded { change, patch: patch(), index, blobs: blobs(), session, warning }
+    Loaded { change, patch: patch(), index, blobs: blobs(), session, warning, extra: Default::default() }
 }

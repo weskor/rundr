@@ -22,6 +22,7 @@ mod programs;
 mod requests;
 mod scenes;
 mod settings;
+mod settings_instructions;
 mod settings_models;
 mod settings_voice;
 mod settings_window;

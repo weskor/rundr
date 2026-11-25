@@ -1210,3 +1210,232 @@ fn review_2_a_save_that_fails_is_tried_again_on_the_next_tick_and_again_when_the
     w.s.change_flush(true);
     assert_eq!(store::load_coverage(&dir).unwrap().hunks.values().filter(|e| e.marked).count(), 2, "retried at close or quit");
 }
+
+// ---- a walkthrough that outlives its range --------------------------------------------------------------------------------------
+
+/// The window's walkthrough is made for the worktree's range (the fake model: three steps, on `a.rs`'s two hunks and `b.rs`'s one), step one is read, then one
+/// commit edits the first line of `b.rs` (the one excerpt of step three) and leaves `a.rs` alone, and the view refreshes. What it holds then is the copy carried
+/// into the new range. Returns the window, the head the walkthrough was written for, the original file's bytes and its path.
+fn after_a_push(name: &str) -> (Win, String, Vec<u8>, PathBuf) {
+    let mut w = window(name, true);
+    w.answer("Written for the first range");
+    w.run("change.generate", Value::Null);
+    assert!(w.finish());
+    let original = w.file();
+    let old_head = w.view().change.as_ref().unwrap().head.clone();
+    let bytes = std::fs::read(&original).unwrap();
+    {
+        let v = w.s.changes.get_mut("sp1").unwrap();
+        assert!(v.mark_step(0, 1.0), "step one's lines are read");
+        assert_eq!(v.check_of(0), steps::Check::Done);
+    }
+    std::fs::write(w.wt.join("b.rs"), "fn bee() {}\nfn c() {}\n").unwrap();
+    git(&w.wt, &["commit", "-am", "four"]);
+    let (folder, id) = w.s.begin_check_newer("sp1").unwrap();
+    w.s.change_newer_checked("sp1", id, refresh::newer_of(&folder));
+    let job = w.s.begin_refresh().unwrap();
+    let loaded = job.run();
+    w.s.change_refreshed(&job.space, job.load_id, loaded, 5.0);
+    (w, old_head, bytes, original)
+}
+
+fn said(rt: &Runtime<Rundr>, key: &str) -> Option<String> {
+    rt.elements().iter().find(|e| e.key.as_deref() == Some(key)).and_then(|e| e.text.clone())
+}
+
+/// Draws a few frames of the window, after what the test did to its state (the runtime draws again only when told).
+fn frames(rt: &mut Runtime<Rundr>) {
+    rt.invalidate();
+    for _ in 0..4 {
+        rt.frame(1.0 / 60.0);
+    }
+}
+
+#[test]
+fn a_refresh_carries_the_walkthrough_refitted_with_the_live_excerpts_and_their_coverage_and_leaves_the_original_alone() {
+    let (w, old_head, bytes, original) = after_a_push("stale-carry");
+    let v = w.view();
+    let carried = v.walkthrough.as_ref().expect("the range has a walkthrough again");
+    assert!(carried.is_stale() && carried.kind == WalkthroughKind::Walkthrough);
+    assert_eq!((carried.excerpt_total(), carried.stale_excerpts()), (3, 1), "b.rs's first line changed under step three's excerpt");
+    assert_eq!(carried.meta.stale_from.as_ref().map(|f| f.head.as_str()), Some(old_head.as_str()));
+    assert_eq!(carried.title, "Written for the first range");
+    assert_ne!(w.file(), original, "it is in the new range's session");
+    // The live excerpts are re-anchored on the new diff, and what was read of them is carried by the hunk's id.
+    assert_eq!((v.check_of(0), v.check_of(1), v.check_of(2)), (steps::Check::Done, steps::Check::Open, steps::Check::Outdated));
+    assert!(v.steps()[2].is_outdated() && !v.steps()[0].is_outdated() && !v.steps()[1].is_outdated());
+    let index = v.index.as_ref().unwrap();
+    for n in 0..2 {
+        let e = v.steps()[n].excerpt_at(0).unwrap();
+        assert!(!e.stale && index.files.iter().flat_map(|f| &f.hunks).any(|h| h.id == e.hunk_id), "step {n} is on a hunk of this diff");
+    }
+    assert_eq!(std::fs::read(&original).unwrap(), bytes, "the walkthrough in the old range's session is byte for byte what it was");
+}
+
+#[test]
+fn the_banner_counts_what_still_matches_and_rewrite_asks_first_and_nothing_runs_until_the_danger_button() {
+    let (mut w, old_head, ..) = after_a_push("stale-banner");
+    let asked = w.fake.calls();
+    w.answer("Rewritten for this range");
+    w.s.settings.walk_layout = crate::settings::WalkLayout::Read;
+    let mut rt = runtime(w.s, (1600.0, 1000.0));
+    frames(&mut rt);
+    assert_eq!(said(&rt, "change-stale-text"), Some(format!("Written for {} \u{b7} 2 of 3 excerpts still match", &old_head[..7])));
+    let button = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("change-rewrite")).expect("the Rewrite button");
+    assert!(button.path.contains("change-stale"), "{}", button.path);
+    // The button is the header's regenerate: with a file there it asks, and the model is not asked until the Danger button says so.
+    let mut tx = Tx::default();
+    assert_eq!(rt.state.run_as("change.generate", Value::Null, true, &mut tx)["ok"], true);
+    let (title, action, command, args) = confirm_of(&rt.state).expect("the replace dialog");
+    assert_eq!((title, action, command, &args["confirmed"]), ("Replace walkthrough?", "Replace walkthrough", "change.generate", &json!(true)));
+    assert!(!rt.state.changes["sp1"].generation.running() && w.fake.calls() == asked, "asking starts nothing");
+    rt.state.close_overlay();
+    assert!(rt.state.changes["sp1"].walkthrough.as_ref().unwrap().is_stale(), "cancelled: it is still the carried one");
+    rt.state.run_as("change.generate", json!({ "confirmed": true }), true, &mut tx);
+    let mut now = 100.0;
+    assert!(wait_for(30.0, || {
+        now += 0.1;
+        rt.state.poll_change_at(now, &mut Tx::default());
+        !rt.state.changes["sp1"].generation.running()
+    }));
+    assert_eq!(w.fake.calls(), asked + 1);
+    let v = &rt.state.changes["sp1"];
+    assert_eq!(v.walkthrough.as_ref().map(|x| x.title.as_str()), Some("Rewritten for this range"));
+    assert!(!v.walkthrough.as_ref().unwrap().is_stale(), "a rewrite is written for this range");
+    frames(&mut rt);
+    frames(&mut rt);
+    assert!(rt.elements().iter().all(|e| e.exiting || e.key.as_deref() != Some("change-stale")), "and the banner is gone");
+}
+
+#[test]
+fn a_stale_excerpt_is_folded_with_its_words_and_a_disclosure_that_shows_the_old_text_and_nothing_of_it_is_a_place_in_the_diff() {
+    let (mut w, ..) = after_a_push("stale-fold");
+    w.s.settings.walk_layout = crate::settings::WalkLayout::Read;
+    w.s.changes.get_mut("sp1").unwrap().walk.goto(2, walk::Arrival::Manual, 6.0);
+    let mut rt = runtime(w.s, (1600.0, 1000.0));
+    frames(&mut rt);
+    assert_eq!(said(&rt, "stale-words").as_deref(), Some("This excerpt no longer matches the change"));
+    assert!(rt.elements().iter().any(|e| e.path.contains("stale-toggle-0") && e.text.as_deref() == Some("Show old text")), "the disclosure says what it shows");
+    let code_rows = |rt: &Runtime<Rundr>| rt.elements().iter().filter(|e| !e.exiting && e.key.as_deref().is_some_and(|k| k.len() > 1 && k.starts_with('l') && k[1..].chars().all(|c| c.is_ascii_digit()))).count();
+    assert_eq!(code_rows(&rt), 0, "folded: none of its lines is drawn");
+    let head = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("read-head-0")).expect("its header");
+    assert_ne!(head.role, "button", "it opens nothing in Review");
+    rt.state.change_stale_toggle(0);
+    frames(&mut rt);
+    assert!(code_rows(&rt) >= 2, "the old text is drawn, dimmed");
+    rt.state.change_stale_toggle(0);
+    frames(&mut rt);
+    assert_eq!(code_rows(&rt), 0);
+    // Not jumpable, and it marks nothing: the lines are not in the change.
+    let mut tx = Tx::default();
+    let v = rt.state.changes.get_mut("sp1").unwrap();
+    let seen = v.total().lines_seen;
+    assert!(v.open_in_review(7.0, &mut tx).unwrap_err().contains("no longer matches"));
+    assert!(!v.mark_excerpt(2, 0, 8.0) && v.total().lines_seen == seen);
+    assert_eq!(v.mode, Mode::Walkthrough, "nothing moved");
+}
+
+#[test]
+fn the_live_excerpts_of_a_carried_walkthrough_are_jumpable_in_review_on_their_new_place() {
+    let (mut w, ..) = after_a_push("stale-jump");
+    let mut tx = Tx::default();
+    let v = w.s.changes.get_mut("sp1").unwrap();
+    v.walk.goto(1, walk::Arrival::Manual, 6.0);
+    v.open_in_review(7.0, &mut tx).expect("step two's excerpt is in this diff");
+    assert_eq!(v.mode, Mode::Review);
+    let e = v.steps()[1].excerpt_at(0).unwrap();
+    let (f, h) = v.excerpt_place(&e).expect("a place");
+    assert_eq!(v.rows[v.cursor], Row::Line { f, h, i: e.line_start }, "the cursor is on the excerpt's first line");
+    assert_eq!(v.step_at_cursor(), Some(1));
+}
+
+#[test]
+fn an_outdated_step_is_skipped_by_next_and_previous_unless_it_is_picked_and_is_not_in_the_count_of_steps_read() {
+    let (mut w, ..) = after_a_push("stale-skip");
+    {
+        let v = w.s.changes.get_mut("sp1").unwrap();
+        v.walk.goto(1, walk::Arrival::Manual, 6.0);
+        v.walk_next(6.1);
+        assert_eq!((v.walk.step, v.walk.closing), (1, false), "step three is outdated: next goes nowhere, and there is no rest to close on");
+        assert_eq!(v.read_next(), read::Next::Finish, "the footer's button finishes the review instead of naming it");
+        v.walk.goto(2, walk::Arrival::Manual, 6.2);
+        assert_eq!(v.walk.step, 2, "a step picked directly is shown");
+        v.walk.previous(6.3);
+        assert_eq!(v.walk.step, 1);
+        v.walk.goto(0, walk::Arrival::Manual, 6.4);
+        v.walk.next(6.5);
+        assert_eq!(v.walk.step, 1);
+    }
+    // The dropdown (the card is narrow at 1000): "1 of 2 read", the outdated step struck and said so.
+    w.s.changes.get_mut("sp1").unwrap().rail.focus = true;
+    let mut rt = runtime(w.s, (1000.0, 700.0));
+    frames(&mut rt);
+    assert_eq!(said(&rt, "steps-read").as_deref(), Some("1 of 2 read"));
+    let row = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("step-2")).expect("step three's row");
+    assert!(row.label.as_deref().is_some_and(|l| l.ends_with("outdated")), "{:?}", row.label);
+    assert!(rt.elements().iter().any(|e| e.key.as_deref() == Some("outdated") && e.path.contains("step-2")));
+}
+
+#[test]
+fn the_rail_has_the_outdated_step_struck_through_with_its_word_in_review() {
+    let (mut w, ..) = after_a_push("stale-rail");
+    let v = w.s.changes.get_mut("sp1").unwrap();
+    v.mode = Mode::Review;
+    let mut rt = runtime(w.s, (1600.0, 1000.0));
+    frames(&mut rt);
+    let row = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("step-2")).expect("step three's row in the rail");
+    assert!(row.label.as_deref().is_some_and(|l| l.contains("outdated")), "{:?}", row.label);
+    let subtitle = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("subtitle") && e.path.contains("step-2")).and_then(|e| e.text);
+    assert_eq!(subtitle.as_deref(), Some("b.rs \u{b7} outdated"));
+    assert!(rt.elements().iter().any(|e| e.key.as_deref() == Some("change-stale")), "the banner is there in Review too");
+}
+
+#[test]
+fn the_export_and_the_closing_summary_say_the_walkthrough_was_stale() {
+    let (mut w, old_head, ..) = after_a_push("stale-export");
+    let note = format!("Walkthrough written for {}; 1 excerpt outdated", &old_head[..7]);
+    let mut tx = Tx::default();
+    w.s.change_export(&mut tx);
+    let md = std::fs::read_to_string(w.file().parent().unwrap().join("notes.md")).unwrap();
+    assert!(md.contains(&format!("- Notes: 0\n- {note}")), "{md}");
+    w.s.changes.get_mut("sp1").unwrap().mode = Mode::Review;
+    w.s.change_open_summary("sp1", &mut tx);
+    let mut rt = runtime(w.s, (1280.0, 800.0));
+    frames(&mut rt);
+    assert_eq!(said(&rt, "summary-stale"), Some(note));
+}
+
+#[test]
+fn pressing_every_bound_key_and_every_sequence_over_a_stale_walkthrough_starts_no_run_and_opens_no_dialog() {
+    use crate::keys::{Keymap, Section};
+    let (mut w, ..) = after_a_push("stale-keys");
+    w.answer("Never asked for");
+    let before = w.sha().unwrap();
+    let asked = w.fake.calls();
+    let bound: Vec<String> = Keymap::defaults().listing().into_iter().filter(|(s, ..)| *s == Section::Change).map(|(_, label, _)| label).collect();
+    let mut tx = Tx::default();
+    let mut now = 10.0;
+    for mode in [Mode::Walkthrough, Mode::Review] {
+        let mut presses: Vec<Vec<rune::KeyEvent>> = bound.iter().map(|l| vec![event_of(l)]).collect();
+        presses.extend(keys::BINDINGS.iter().map(|(keys, _)| keys.iter().map(|k| event_of(if *k == "space" { "Space" } else { k })).collect()));
+        for keys in presses {
+            w.s.open_change(None, &mut tx).unwrap();
+            let v = w.s.changes.get_mut("sp1").unwrap();
+            v.mode = mode;
+            v.reset_layers();
+            v.search.open = false;
+            w.s.overlays.clear();
+            for ev in &keys {
+                now += 0.01;
+                w.s.poll_change_at(now, &mut tx);
+                w.s.change_key(ev, &mut tx);
+            }
+            now += 1.0;
+            w.s.poll_change_at(now, &mut tx);
+            assert!(!w.s.changes["sp1"].generation.running(), "{keys:?} in {mode:?} started a run");
+            assert!(confirm_of(&w.s).is_none(), "{keys:?} in {mode:?} opened the dialog");
+            assert_eq!(w.fake.calls(), asked, "{keys:?} in {mode:?} asked a model");
+            assert_eq!(w.sha(), Some(before.clone()), "{keys:?} in {mode:?} changed the file");
+        }
+    }
+}

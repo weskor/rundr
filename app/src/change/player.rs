@@ -305,7 +305,7 @@ fn transport(s: &Rundr, v: &ChangeView, k: &Kit, n: usize) -> El {
         views::tip_keys(&s.keymap, b, label, Some(action))
     };
     let closing = v.walk.closing;
-    let previous = button(&icons::STEP_BACK, "walk-prev", "Previous step", "change.walk:previous", n == 0 && !closing, IconButtonVariant::GhostMuted);
+    let previous = button(&icons::STEP_BACK, "walk-prev", "Previous step", "change.walk:previous", v.walk.previous_live().is_none() && !closing, IconButtonVariant::GhostMuted);
     let play = button(
         if playing { &icons::PAUSE } else { &icons::PLAY },
         "walk-play",
@@ -314,7 +314,7 @@ fn transport(s: &Rundr, v: &ChangeView, k: &Kit, n: usize) -> El {
         closing,
         IconButtonVariant::Contrast,
     );
-    let next = button(&icons::STEP_FORWARD, "walk-next", "Next step", "change.walk:next", closing || (n + 1 >= count && v.rest().is_empty()), IconButtonVariant::GhostMuted);
+    let next = button(&icons::STEP_FORWARD, "walk-next", "Next step", "change.walk:next", closing || (v.walk.next_live().is_none() && v.rest().is_empty()), IconButtonVariant::GhostMuted);
     // One segment per step: the ones before this one full, this one filling with the position inside the step (all of them, on the closing card).
     let progress = v.walk.progress() as f32;
     let segments: Vec<El> = (0..count)
@@ -332,6 +332,7 @@ fn transport(s: &Rundr, v: &ChangeView, k: &Kit, n: usize) -> El {
                 Some(reason) => (format!("Step {}: {title}. Look closely: {reason}", i + 1), true),
                 None => (format!("Step {}: {title}", i + 1), false),
             };
+            let said = if v.steps()[i].is_outdated() { format!("{said}. Outdated: it no longer matches the change") } else { said };
             let mut segment = row()
                 .key(format!("scrub-{i}"))
                 .grow(1.0)

@@ -45,6 +45,8 @@ pub struct SettingsUi {
     pub alias: TextEdit,
     /// The names of `explain_env`, as typed: separated by commas.
     pub env_input: TextEdit,
+    /// The text of `explain_instructions`, as typed (`settings_instructions`).
+    pub instructions: TextEdit,
     /// What omp and claude offer, read off the UI thread each time the window opens (`settings_models`).
     pub offer: Offer,
     pub(crate) offer_id: u64,
@@ -66,6 +68,7 @@ pub fn init() -> SettingsUi {
         font: TextEdit::new(""),
         alias: TextEdit::new(""),
         env_input: TextEdit::new(""),
+        instructions: TextEdit::new(""),
         offer: Offer::NotAsked,
         offer_id: 0,
         me: None,
@@ -94,6 +97,9 @@ impl SettingsUi {
                 }
                 if s.explain_env != self.settings.explain_env || self.env_input.text.is_empty() {
                     self.env_input = TextEdit::new(settings::env_names_text(&s.explain_env));
+                }
+                if s.explain_instructions != self.settings.explain_instructions || self.instructions.text.is_empty() {
+                    self.instructions = TextEdit::new(s.explain_instructions.clone());
                 }
                 self.settings = s;
             }
@@ -349,6 +355,8 @@ pub fn view(s: &SettingsUi, cx: &mut Cx<SettingsUi>) -> El {
         .child(toggle(k, "watch-requests", "Watch merge requests", "Show a space's open pull or merge request under it", st.watch_requests, |s| s.watch_requests = !s.watch_requests))
         .child(section(k, "Walkthrough model").key(crate::settings_models::SECTION))
         .children(s.model_rows(k, dark, &mut layer))
+        .child(section(k, "Walkthrough instructions").key(crate::settings_instructions::SECTION))
+        .children(s.instruction_rows(k))
         .children(crate::speech::supported().then(|| section(k, "Narration")))
         .children(crate::speech::supported().then(|| toggle(k, "speak-narration", "Speak narration", "Read a walkthrough's narration aloud with the system voice, the lit word following it; the mute button in the player does the same", st.speak_narration, |s| s.speak_narration = !s.speak_narration)))
         .children(s.voice_rows(k, &mut layer))

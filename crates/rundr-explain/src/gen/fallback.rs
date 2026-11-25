@@ -3,7 +3,7 @@
 //! Port of `tools/explain-mr/src/core/gen/fallback.ts`.
 
 use crate::model::{
-    Cli, DiffFile, DiffIndex, FileStatus, ResolvedChange, ToolsOff, Walkthrough, WalkthroughKind, WalkthroughMeta, Version,
+    Cli, DiffFile, DiffIndex, FileStatus, InstructionsMeta, ResolvedChange, ToolsOff, Walkthrough, WalkthroughKind, WalkthroughMeta, Version,
 };
 
 use super::validate::Partial;
@@ -25,6 +25,8 @@ pub struct SummaryMeta {
     pub attempts: u32,
     /// `meta.generatedAt`, an ISO timestamp.
     pub generated_at: String,
+    /// The custom instructions the run was given, as the file records them.
+    pub instructions: Option<InstructionsMeta>,
 }
 
 pub(crate) fn status_text(status: FileStatus) -> &'static str {
@@ -114,6 +116,8 @@ pub fn build_summary(
             omitted_hunks: None,
             cut_hunks: None,
             appended_files: None,
+            stale_from: None,
+            instructions: meta.instructions,
         },
     }
 }

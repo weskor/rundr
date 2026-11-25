@@ -437,7 +437,12 @@ fn summary(v: &ChangeView, k: &Kit, active: usize, layer: &mut Vec<El>) {
         .items_center()
         .child(text("Writes notes.md in the session\u{2019}s folder and copies it").font(k.ty.small).color(c.text_faint).truncate().min_w(0.0).grow(1.0).key("export-says"))
         .child(export);
-    let mut dialog = dialog("change-summary", "Closing summary", 620.0).fit().child(col().key("summary-head").w_full().px(16.0).pb(12.0).gap(10.0).child(figures).child(lines));
+    // A walkthrough carried from an earlier range says so here and in the export: how many of its excerpts no longer match.
+    let stale = v.all_ref().walkthrough.as_ref().and_then(rundr_explain::lineage::stale_note).map(|words| text(words).font(k.ty.small).color(c.text_muted).key("summary-stale").wrap());
+    // The change by kind: files, lines and lines seen of each, and the total (see `kinds`).
+    let by_kind = v.breakdown();
+    let kinds = (!by_kind.rows.is_empty()).then(|| col().key("summary-kinds").w_full().gap(4.0).child(text("By kind").font(k.ty.small_medium).color(c.text_faint).key("summary-kinds-head")).child(super::kinds::grid(&by_kind, k, "summary-kinds-grid")));
+    let mut dialog = dialog("change-summary", "Closing summary", 620.0).fit().child(col().key("summary-head").w_full().px(16.0).pb(12.0).gap(10.0).child(figures).child(lines).children(stale).children(kinds));
     if let Some(look) = look_section(k, &summary.looks, (active < summary.looks.len()).then_some(active)) {
         dialog = dialog.child(look);
     }

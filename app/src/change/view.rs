@@ -54,6 +54,7 @@ pub fn row_key(row: Row) -> String {
         Row::Saved { f, h, n } => format!("f{f}.h{h}.n{n}"),
         Row::Compose { f, h } => format!("f{f}.h{h}.compose"),
         Row::Code { no } => format!("code{no}"),
+        Row::HiddenTests { .. } => "hidden-tests".to_owned(),
     }
 }
 
@@ -233,12 +234,14 @@ pub fn build(s: &Rundr, _cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>) -> El
             Load::Empty => {
                 let (title, detail) = if v.is_commit() {
                     ("No changes in this commit".to_owned(), "It changes no file against its first parent.".to_owned())
+                } else if v.is_worktree() {
+                    (super::uncommitted::CLEAN.to_owned(), "Nothing on disk differs from the last commit. Edits show here as they are made.".to_owned())
                 } else {
                     empty_copy(v.change.as_ref().and_then(|ch| ch.against.as_deref()))
                 };
                 state(k, "change-empty", &title, &detail, false)
             }
-            Load::Ready if v.mode == Mode::Walkthrough && v.is_commit() => super::commitpick::walkthrough_card(v, k),
+            Load::Ready if v.mode == Mode::Walkthrough && !v.on_range() => super::commitpick::walkthrough_card(v, k),
             Load::Ready if v.mode == Mode::Walkthrough => super::player::build(s, v, k, &space),
             Load::Ready => review(s, v, k, &space),
         },
@@ -261,12 +264,17 @@ pub fn build(s: &Rundr, _cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>) -> El
         card = card.child(strip);
     }
     // What a run that failed its checks left, in Walkthrough mode, over the card of the walkthrough it did not replace.
-    if let Some(notice) = v.filter(|v| v.ready_to_read() && v.mode == Mode::Walkthrough && !v.is_commit() && !v.generation.running()).and_then(|v| super::genview::notice(v, k)) {
+    if let Some(notice) = v.filter(|v| v.ready_to_read() && v.mode == Mode::Walkthrough && v.on_range() && !v.generation.running()).and_then(|v| super::genview::notice(v, k)) {
         card = card.child(notice).child(el().key("generate-notice-rule").w_full().h(1.0).fill(c.border_weak));
+    }
+    // A walkthrough written for another range (its excerpts looked for again in this one), or with other instructions than the ones that apply
+    // now: said under the header with the button that rewrites it, which asks before it replaces anything. Nothing here starts a run.
+    if let Some(strip) = v.filter(|v| v.on_range()).and_then(|v| super::stale::banner(v, super::instructions::changed(v, s), k)) {
+        card = card.child(strip);
     }
     card = card.child(body);
     // Where the card is too narrow for the rail, the steps are a dropdown of the strip's "Step n of m" (see `readview::rail_popover`).
-    if let Some(v) = v.filter(|v| v.ready_to_read() && v.rail.focus && super::read::rail_folded(v.tree.card_w) && !v.steps().is_empty() && matches!(v.mode, Mode::Review | Mode::Walkthrough) && !v.is_commit()) {
+    if let Some(v) = v.filter(|v| v.ready_to_read() && v.rail.focus && super::read::rail_folded(v.tree.card_w) && !v.steps().is_empty() && matches!(v.mode, Mode::Review | Mode::Walkthrough) && v.on_range()) {
         super::readview::rail_popover(s, v, k, layer);
     }
     if let Some(v) = v.filter(|v| v.ready_to_read() && v.mode == Mode::Review) {
@@ -442,7 +450,7 @@ fn review(s: &Rundr, v: &ChangeView, k: &Kit, space: &str) -> El {
 /// show through; the wrapper clips the row to its box.
 fn sticky_file(v: &ChangeView, l: &Look, k: &Kit) -> Option<El> {
     let first = v.rows.get(v.visible.start)?;
-    if matches!(first, Row::File(_) | Row::Code { .. }) {
+    if matches!(first, Row::File(_) | Row::Code { .. } | Row::HiddenTests { .. }) {
         return None;
     }
     let f = first.file();
@@ -476,7 +484,14 @@ pub(super) fn strip(v: &ChangeView, k: &Kit, step: Option<usize>, layout: Option
     if let Some(n) = step.filter(|n| *n < v.steps().len()) {
         let title = v.steps()[n].title.clone();
         line = line.child(step_count(v, k, format!("Step {} of {}", n + 1, v.steps().len()), folded));
-        line = line.child(text(title).font(k.ty.ui_medium).color(c.text_base).truncate().key("step-title").min_w(0.0).grow(1.0));
+        if v.steps()[n].is_outdated() {
+            // Picked directly: shown, and said to be outdated beside its struck-through title.
+            line = line.child(text(title.clone()).font(k.ty.ui_medium).color(c.text_faint).truncate().key("step-title").min_w(0.0).shrink().strike(0, title.len(), None));
+            line = line.child(text("outdated").font(k.ty.text_xsmall).color(c.text_faint).single_line().key("step-outdated"));
+            line = line.child(el().key("step-title-space").grow(1.0).min_w(0.0).a11y_hidden());
+        } else {
+            line = line.child(text(title).font(k.ty.ui_medium).color(c.text_base).truncate().key("step-title").min_w(0.0).grow(1.0));
+        }
         // A step that asks for a close look says so next to its title, with why: the words are cut when the strip is full, the tooltip has them whole.
         if let Some(reason) = v.look_of(n) {
             let words = text(reason.to_owned()).font(k.ty.text_xsmall).color(c.text_muted).truncate().min_w(0.0).shrink().key("step-look-reason");
@@ -542,7 +557,7 @@ const STEP_ROW_H: f32 = 40.0;
 fn step_row(v: &ChangeView, k: &Kit, n: usize, current: Option<usize>) -> El {
     let c = &k.c;
     let step = &v.steps()[n];
-    let notes: usize = step.excerpts().map(|e| v.notes.count_in_lines(e.hunk_id, e.line_start, e.line_end)).sum();
+    let notes: usize = step.live_excerpts().map(|e| v.notes.count_in_lines(e.hunk_id, e.line_start, e.line_end)).sum();
     let counted = match notes {
         0 => String::new(),
         1 => "1 note".to_owned(),
@@ -562,14 +577,20 @@ fn step_row(v: &ChangeView, k: &Kit, n: usize, current: Option<usize>) -> El {
         if files.len() > 1 { format!("{first} +{}", files.len() - 1) } else { first }
     };
     let number = text((n + 1).to_string()).font(k.ty.small_medium).color(c.text_faint).key("number");
+    let outdated = check == Check::Outdated;
     let state = match check {
         Check::Done => "read",
         Check::Open => "not read yet",
         Check::Context => "context only",
+        Check::Outdated => "outdated",
     };
-    let subtitle = if notes == 0 { file.clone() } else { format!("{file} \u{b7} {counted}") };
-    let ink = if selected { c.text_base } else { c.text_muted };
-    let title = text(step.title.clone()).key("label").font(TextStyle { weight: 500.0, ..k.ty.ui_compact }).color(ink).max_lines(2).w_full().a11y_hidden();
+    // An outdated step says so where the file would go and has its title struck through: nothing of it is in this change.
+    let subtitle = if outdated { format!("{file} \u{b7} outdated") } else if notes == 0 { file.clone() } else { format!("{file} \u{b7} {counted}") };
+    let ink = if outdated { c.text_faint } else if selected { c.text_base } else { c.text_muted };
+    let mut title = text(step.title.clone()).key("label").font(TextStyle { weight: 500.0, ..k.ty.ui_compact }).color(ink).max_lines(2).w_full().a11y_hidden();
+    if outdated {
+        title = title.strike(0, step.title.len(), None);
+    }
     let subtitle = text(subtitle).key("subtitle").font(k.ty.caption()).color(c.text_faint).truncate().min_w(0.0).shrink().a11y_hidden();
     // The file (and the notes) first, then, for a step that asks for a close look, its badge (the tooltip is the reason).
     let mut under = row().key("under").w_full().items_center().gap(6.0).child(subtitle);
@@ -630,7 +651,14 @@ pub(super) fn step_mark(k: &Kit, check: Check, unread: Option<usize>) -> El {
             base.key("open").border(1.0, c.border_base).help(why)
         }
         Check::Context => base.key("context").border(1.0, c.border_weak).help("context only").child(icon(k.glyph.dash, 14.0).color(c.icon_faint)),
+        Check::Outdated => base.key("outdated").border(1.0, c.border_weak).help("Outdated: no excerpt of this step is in this change").child(icon(k.glyph.dash, 14.0).color(c.icon_faint)),
     }
+}
+
+/// A step's title in the steps' dropdown: one line cut with an ellipsis, struck through when the step is outdated.
+pub(super) fn step_title(k: &Kit, title: &str, ink: Color, weight: f32, outdated: bool) -> El {
+    let t = text(title.to_owned()).font(TextStyle { weight, ..k.ty.ui }).color(ink).truncate().min_w(0.0).shrink().grow(1.0);
+    if outdated { t.strike(0, title.len(), None) } else { t }
 }
 
 /// "Look closely": the badge of a step that needs a reviewer's judgement (a behaviour change, a trade-off, a risk, a contract others rely on). The
@@ -690,6 +718,7 @@ fn row_body(s: &Rundr, v: &ChangeView, l: &Look, k: &Kit, i: usize, r: Row, view
         // The composer's own presses are its field's and buttons'.
         Row::Compose { .. } => super::panels::compose_row(s, v, l, k, view_w),
         Row::Code { no } => buffer_row(v, l, i, no, here),
+        Row::HiddenTests { n } => hidden_row(v, l, n, here, view_w),
     }
 }
 
@@ -790,7 +819,7 @@ fn file_row(v: &ChangeView, l: &Look, k: &Kit, f: usize, here: bool, view_w: f32
 }
 
 /// How much of a ticked, folded file's path shows.
-const DIMMED: f32 = 0.55;
+pub(super) const DIMMED: f32 = 0.55;
 
 /// The box of a file's header: the kit's checkbox control, 16 points, without the room for a label it keeps beside it.
 const TICK_W: f32 = 16.0;
@@ -840,7 +869,10 @@ pub(super) fn leaves_keys(button: El) -> El {
 
 fn note_row(v: &ChangeView, l: &Look, f: usize, view_w: f32) -> El {
     let file = &v.diff.files()[f];
-    let msg = if file.binary {
+    // A file of the uncommitted changes that is not shown says why (a nested repository, one over 2 MB, one that could not be read).
+    let msg = if let Some(why) = v.notices.get(file.path()) {
+        why.as_str()
+    } else if file.binary {
         "Binary file not shown"
     } else if matches!(file.status, FileStatus::Renamed | FileStatus::Copied) {
         "File moved without changes"
@@ -977,6 +1009,18 @@ fn ws_row(v: &ChangeView, l: &Look, f: usize, h: usize, here: bool, view_w: f32)
     let n = v.quiet_count(f, h) as u32;
     let all = slot_button(l, "slot", "lead-icon", &icons::EXPAND, format!("Show {}", lines(n)), move |s: &mut Rundr, tx: &mut Tx| s.change_open_ws(f, h, tx));
     let lead = lead(l, v.digits, BAR_H, all, None);
+    let cell = row().key("cell").h(BAR_H).items_center().gap(GAP).pl(TEXT_PAD).child(text(words.clone()).font(l.small).color(l.text).single_line().key("bar-text"));
+    let inner = row().key("inner").h(BAR_H).items_center().child(lead).child(cell);
+    let r = row().w_full().h(BAR_H).items_center().fill(if here { l.cursor } else { l.gap_bg }).hover(l.hover).cursor(Cursor::Pointer).role("button").label(words).child(pinned(inner, view_w));
+    if here { r.child(cursor_mark(l)) } else { r }
+}
+
+/// The bar at the end of the diff while test files are hidden: "12 test files hidden · show". Column A's button, a press on the row and `Enter` turn
+/// "Hide test files" off (the setting, so every view and the next launch have them listed); it is the bar of whitespace-only changes' shape on the grid.
+fn hidden_row(v: &ChangeView, l: &Look, n: u32, here: bool, view_w: f32) -> El {
+    let words = super::kinds::bar_text(n);
+    let show = slot_button(l, "slot", "lead-icon", &icons::EXPAND, "Show the test files".to_owned(), |s: &mut Rundr, tx: &mut Tx| s.change_show_tests(tx));
+    let lead = lead(l, v.digits, BAR_H, show, None);
     let cell = row().key("cell").h(BAR_H).items_center().gap(GAP).pl(TEXT_PAD).child(text(words.clone()).font(l.small).color(l.text).single_line().key("bar-text"));
     let inner = row().key("inner").h(BAR_H).items_center().child(lead).child(cell);
     let r = row().w_full().h(BAR_H).items_center().fill(if here { l.cursor } else { l.gap_bg }).hover(l.hover).cursor(Cursor::Pointer).role("button").label(words).child(pinned(inner, view_w));

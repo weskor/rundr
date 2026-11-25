@@ -259,7 +259,12 @@ fn request_head(s: &Rundr, v: &ChangeView, k: &Kit, space: &str, info: &RequestI
             head = head.child(people);
         }
     }
-    head.child(tell_rows(s, k, space))
+    head = head.child(tell_rows(s, k, space));
+    // Quiet and last: the person's instructions for this repository's walkthroughs.
+    match super::instructions::overview_button(v, k, space) {
+        Some(button) => head.child(button),
+        None => head,
+    }
 }
 
 /// The words of a request that is not read yet, failed, or is not there.
@@ -361,6 +366,29 @@ fn commit_row(k: &Kit, space: &str, i: usize, e: &Entry, cursor: bool) -> El {
     r
 }
 
+/// "N uncommitted files": the quiet line above the commits while the working tree is dirty, a press on it shows them in Review (see `uncommitted`).
+fn uncommitted_line(v: &ChangeView, k: &Kit, space: &str) -> Option<El> {
+    let c = &k.c;
+    let dirty = v.all_ref().worktree.dirty()?;
+    let words = super::uncommitted::files_text(dirty.files);
+    let space = space.to_owned();
+    let mut r = row().key("overview-uncommitted").w_full().h(ROW_H).px(8.0).gap(10.0).center_y().radius(k.radius.md).label(words.clone());
+    r = r.child(text(words).font(if v.is_worktree() { k.ty.ui_medium } else { k.ty.ui }).color(c.text_base).truncate().key("words").grow(1.0).min_w(0.0));
+    r = r.child(text(format!("+{}", dirty.additions)).font(k.ty.small).color(c.success.fg).single_line().key("adds")).child(text(format!("\u{2212}{}", dirty.deletions)).font(k.ty.small).color(c.danger.fg).single_line().key("dels"));
+    let help = if v.is_worktree() { "Shown in Review now" } else { "Show what is on disk and not committed yet in Review" };
+    Some(leaves_keys(r.role("button").cursor(Cursor::Pointer).hover(c.hover).help(help).on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.overview_open_worktree(&space, tx))))
+}
+
+/// The change by kind, as a grid (see `kinds::grid`): the files, lines and lines seen of each kind and the total. None while there is no file.
+fn kinds_section(v: &ChangeView, k: &Kit) -> Option<El> {
+    let b = v.all_ref().breakdown();
+    if b.rows.is_empty() {
+        return None;
+    }
+    let note = if b.total.files == 1 { "1 file".to_owned() } else { format!("{} files", b.total.files) };
+    Some(col().key("overview-kinds").w_full().gap(6.0).child(heading(k, "overview-kinds-head", "By kind", Some(note), None)).child(super::kinds::grid(&b, k, "overview-kinds-grid")))
+}
+
 fn commits_section(v: &ChangeView, k: &Kit, space: &str) -> El {
     use super::commits::Listing;
     let all = v.all_ref();
@@ -371,6 +399,10 @@ fn commits_section(v: &ChangeView, k: &Kit, space: &str) -> El {
         (n, _) => n,
     };
     let mut section = col().key("overview-commits").w_full().gap(2.0).child(heading(k, "overview-commits-head", "Commits", note, None));
+    // What is on disk and not committed yet, while the tree is dirty: a line before the commits, and a way to it.
+    if let Some(line) = uncommitted_line(v, k, space) {
+        section = section.child(line);
+    }
     match (&all.load, &all.commits.state) {
         (Load::Loading, _) => return section.child(quiet(k, "overview-commits-state", "Loading the change\u{2026}")),
         (Load::Failed(message), _) => return section.child(quiet(k, "overview-commits-state", message.clone())),
@@ -430,6 +462,9 @@ pub fn build(s: &Rundr, v: &ChangeView, k: &Kit, space: &str) -> El {
             let mut head = col().key("overview-head").w_full().gap(8.0);
             head = head.child(row().key("overview-title").w_full().gap(10.0).items_start().child(text(subject.to_owned()).font(k.ty.body_medium).color(c.text_base).key("title").wrap().grow(1.0).min_w(0.0)).child(refresh_button(s, k, fetching)));
             head = head.child(text(none).font(k.ty.small).color(c.text_muted).key("overview-none").wrap());
+            if let Some(button) = super::instructions::overview_button(v, k, space) {
+                head = head.child(button);
+            }
             page = page.child(head);
             let description = if body.trim().is_empty() { quiet(k, "overview-no-description", "No description.") } else { description_body(k, body, "") };
             page = page.child(col().key("overview-description").w_full().gap(8.0).drawn_rect_into(&frame.tops[0]).child(heading(k, "overview-description-head", "Description", Some("from the first commit".to_owned()), None)).child(description));
@@ -437,6 +472,10 @@ pub fn build(s: &Rundr, v: &ChangeView, k: &Kit, space: &str) -> El {
         }
     }
     page = page.child(commits_section(v, k, space).drawn_rect_into(&frame.tops[2]));
+    // The change by kind, under the commits (see `kinds`).
+    if let Some(section) = kinds_section(v, k) {
+        page = page.child(section);
+    }
     let cell = frame.scroll.clone();
     let scroll = col()
         .key(overview::SCROLL)

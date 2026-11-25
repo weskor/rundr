@@ -9,6 +9,7 @@
 
 use super::layout::{self, GAP, ICON, SLOT, TEXT_PAD, TRAIL};
 use super::sizing::{HEAD_H, Sizes};
+use super::stale;
 use super::steps;
 use super::view::{self, ADV, CodeLine, LINE_H, Look};
 use super::ChangeView;
@@ -49,6 +50,10 @@ fn note_cols(v: &ChangeView) -> usize {
 
 /// How many lines of `excerpt` the panel draws: those of its hunk when the hunk is in the diff (the range held to it), else those of its own text.
 pub(super) fn line_count(v: &ChangeView, excerpt: &ExcerptRef) -> usize {
+    // A stale excerpt has no lines of the change to move over: its old text is shown folded, dimmed, and the cursor never goes into it.
+    if excerpt.stale {
+        return 0;
+    }
     match steps::hunk_len(&v.index, excerpt.hunk_id) {
         Some(len) => steps::span(excerpt, len).map_or(0, |(a, b)| (b - a) as usize + 1),
         None => excerpt.excerpt.split('\n').count(),
@@ -63,8 +68,14 @@ pub(super) fn rows_of(v: &ChangeView, step: &Step) -> usize {
     step.excerpts()
         .enumerate()
         .map(|(i, e)| {
+            let header = usize::from(i > 0) * HEADER_ROWS;
+            if e.stale {
+                // The one row of its words and the old text where it is shown.
+                let shown = if v.stale_open.contains(&(v.walk.step, i)) { e.excerpt.split('\n').count() } else { 0 };
+                return header + 1 + shown;
+            }
             let notes: usize = e.notes.iter().map(|n| 1 + wrapped(n.body.chars().count(), cols)).sum();
-            usize::from(i > 0) * HEADER_ROWS + usize::from(!e.caption.is_empty()) + line_count(v, &e) + notes
+            header + usize::from(!e.caption.is_empty()) + line_count(v, &e) + notes
         })
         .sum()
 }
@@ -157,7 +168,10 @@ pub(super) fn note(l: &Look, digits: u32, key: String, letter: char, n: &Excerpt
 }
 
 /// The pieces of excerpt `i` of step `n`. `reading` is the Read layout's: its cursor and lit note on the lines, and the person's notes among them.
-pub(super) fn part(v: &ChangeView, l: &Look, i: usize, e: &ExcerptRef, letters: &[(char, usize, &ExcerptNote)], reading: Option<&Reading>) -> Part {
+pub(super) fn part(v: &ChangeView, l: &Look, k: &Kit, i: usize, e: &ExcerptRef, letters: &[(char, usize, &ExcerptNote)], reading: Option<&Reading>) -> Part {
+    if e.stale {
+        return stale_part(v, l, k, i, e);
+    }
     let digits = v.gutter_digits();
     let letter_at = |line: u32| letters.iter().find(|(_, at, n)| *at == i && n.line == line).map(|(ch, _, _)| *ch);
     // A line in the Read layout is pressed to put the cursor on it, and a lettered one lights its note while the pointer is on it.
@@ -272,6 +286,30 @@ pub(super) fn part(v: &ChangeView, l: &Look, i: usize, e: &ExcerptRef, letters: 
     Part { head: head(l, digits, head_key(i), e.path, title, adds, dels), caption, lines, notes, widest, numbers }
 }
 
+/// The pieces of a stale excerpt (see [`stale`]): its header (the path, "outdated"), the one row that says it no longer matches the change and holds
+/// the disclosure, and, where the person asked for it, the old text, dimmed. No row of it is pressable, none marks anything seen, and it has no notes: all
+/// of that is about lines the change no longer has.
+fn stale_part(v: &ChangeView, l: &Look, k: &Kit, i: usize, e: &ExcerptRef) -> Part {
+    let digits = v.gutter_digits();
+    let open = v.stale_open.contains(&(v.walk.step, i));
+    let mut lines: Vec<El> = Vec::new();
+    let mut widest = 0u32;
+    if open {
+        for (at, raw) in e.excerpt.lines().enumerate() {
+            let (kind, code) = match raw.chars().next() {
+                Some('+') => (LineKind::Added, &raw[1..]),
+                Some('-') => (LineKind::Removed, &raw[1..]),
+                Some(_) => (LineKind::Context, &raw[raw.char_indices().nth(1).map_or(raw.len(), |(at, _)| at)..]),
+                None => (LineKind::Context, raw),
+            };
+            widest = widest.max(super::columns(code));
+            let spec = CodeLine { kind, old: None, new: None, code, colours: &[], words: &[], no_newline: false, seen: false, note: false, selected: false, emphasised: false, selectable: false, buffer: false, quiet: false };
+            lines.push(view::code_row_with(v, l, usize::MAX, &spec, false, None).key(line_key(i, at)).opacity(view::DIMMED));
+        }
+    }
+    Part { head: head(l, digits, head_key(i), e.path, "outdated".to_owned(), 0, 0), caption: Some(stale::excerpt_row(l, k, digits, i, open)), lines, notes: Vec::new(), widest, numbers: Vec::new() }
+}
+
 /// The code panel of step `n`: its first excerpt's header fixed on top, then, in one scroll, everything the step quotes. `sizes.code` is its
 /// height, header included.
 pub(super) fn panel(s: &Rundr, v: &ChangeView, step: &Step, n: usize, k: &Kit, sizes: Sizes) -> El {
@@ -288,7 +326,7 @@ pub(super) fn panel(s: &Rundr, v: &ChangeView, step: &Step, n: usize, k: &Kit, s
     // it, so a note's words wrap at the width the person sees.
     let pin = |e: El| view::pinned(e, view_w);
     for (i, e) in step.excerpts().enumerate() {
-        let p = part(v, &l, i, &e, &letters, None);
+        let p = part(v, &l, k, i, &e, &letters, None);
         widest = widest.max(p.widest);
         if i == 0 {
             fixed = Some(p.head);

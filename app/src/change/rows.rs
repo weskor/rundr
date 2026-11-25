@@ -41,6 +41,8 @@ pub enum Row {
     /// A hunk whose every change is whitespace only, folded to one bar while "hide whitespace changes" is on; it opens like the bar of
     /// unmodified lines (see [`Quiet`]).
     Ws { f: u32, h: u32 },
+    /// The bar at the end of the buffer while "hide test files" is on and there are test files: "12 test files hidden · show". It belongs to no file.
+    HiddenTests { n: u32 },
 }
 
 impl Row {
@@ -48,7 +50,7 @@ impl Row {
     pub fn file(self) -> usize {
         match self {
             Row::File(f) | Row::Note(f) | Row::Bar { f, .. } | Row::Ctx { f, .. } | Row::Hunk { f, .. } | Row::Ws { f, .. } | Row::Line { f, .. } | Row::Saved { f, .. } | Row::Compose { f, .. } => f as usize,
-            Row::Code { .. } => usize::MAX,
+            Row::Code { .. } | Row::HiddenTests { .. } => usize::MAX,
         }
     }
 }
@@ -200,16 +202,21 @@ pub fn classify_kit(hunk: &Hunk) -> Vec<Ws> {
 /// and the hunk's lines; after the last hunk, the range to the end of the file when its length is known.
 #[cfg(test)]
 pub fn build(diff: &DiffState, reveals: &Reveals) -> Vec<Row> {
-    build_with(diff, reveals, &Inserts::default(), None, None)
+    build_with(diff, reveals, &Inserts::default(), None, None, &HashSet::new())
 }
 
 /// [`build`] with the saved notes and the composer among the rows of the hunks, and, with `quiet`, whitespace-only changes hidden. With `split`
 /// a file that is drawn split has one row for a removed line and the added line beside it (see [`Mates`]), named by the added one; the rows of
-/// every other file are the unified layout's.
-pub fn build_with(diff: &DiffState, reveals: &Reveals, inserts: &Inserts, quiet: Option<&Quiet>, split: Option<&Mates>) -> Vec<Row> {
+/// every other file are the unified layout's. The files in `skip` (the kit's numbers) have no rows, and when there are any the last row is the bar
+/// that says how many are not listed ([`Row::HiddenTests`]).
+pub fn build_with(diff: &DiffState, reveals: &Reveals, inserts: &Inserts, quiet: Option<&Quiet>, split: Option<&Mates>, skip: &HashSet<u32>) -> Vec<Row> {
     let mut rows = Vec::new();
     for (f, file) in diff.files().iter().enumerate() {
         let fu = f as u32;
+        // A hidden file (see `kinds`) has no row at all: not its header, not its lines.
+        if skip.contains(&fu) {
+            continue;
+        }
         rows.push(Row::File(fu));
         if diff.collapsed(f) {
             continue;
@@ -260,6 +267,9 @@ pub fn build_with(diff: &DiffState, reveals: &Reveals, inserts: &Inserts, quiet:
             let ((_, old_end), (_, new_end)) = spans(h);
             (old, new) = (old_end, new_end);
         }
+    }
+    if !skip.is_empty() {
+        rows.push(Row::HiddenTests { n: skip.len() as u32 });
     }
     rows
 }
@@ -313,7 +323,7 @@ pub fn line_number(l: &Line) -> u32 {
 pub fn position(diff: &DiffState, rows: &[Row], cursor: usize) -> String {
     let Some(&row) = rows.get(cursor) else { return String::new() };
     // A line of a whole-file buffer belongs to no file of the diff: the buffer says where the cursor is.
-    if matches!(row, Row::Code { .. }) {
+    if matches!(row, Row::Code { .. } | Row::HiddenTests { .. }) {
         return String::new();
     }
     let files = diff.files();
@@ -324,7 +334,7 @@ pub fn position(diff: &DiffState, rows: &[Row], cursor: usize) -> String {
     let hunk = match row {
         Row::Hunk { h, .. } | Row::Ws { h, .. } | Row::Line { h, .. } | Row::Saved { h, .. } | Row::Compose { h, .. } => Some(h as usize),
         Row::Bar { gap, .. } | Row::Ctx { gap, .. } => Some(gap as usize).filter(|g| *g < files[f].hunks.len()),
-        Row::File(_) | Row::Note(_) | Row::Code { .. } => None,
+        Row::File(_) | Row::Note(_) | Row::Code { .. } | Row::HiddenTests { .. } => None,
     };
     if let Some(h) = hunk {
         out.push_str(&format!(" \u{b7} hunk {}/{total}", before + h + 1));

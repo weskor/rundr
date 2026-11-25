@@ -813,6 +813,12 @@ impl Rundr {
                 self.close_change(tx);
                 return;
             }
+            "change.instructions" => {
+                if let Err(e) = self.open_instructions(owned(a, "space"), tx) {
+                    return self.fail(e);
+                }
+                return;
+            }
             "change.generate" => {
                 if self.change_front().is_none() {
                     return self.fail("no Change view is shown");
@@ -870,7 +876,7 @@ impl Rundr {
                 return;
             }
             "change.option" => {
-                let Some(opt) = arg(a, "name").and_then(crate::change::options::Opt::parse) else { return self.fail("change.option: name is \"whitespace\", \"wrap\", \"style\" or \"layout\"") };
+                let Some(opt) = arg(a, "name").and_then(crate::change::options::Opt::parse) else { return self.fail("change.option: name is \"whitespace\", \"tests\", \"wrap\", \"style\" or \"layout\"") };
                 if self.change_front().is_none() {
                     return self.fail("no Change view is shown");
                 }
@@ -882,6 +888,12 @@ impl Rundr {
             "change.commits" => {
                 let Some(id) = self.change_front().map(str::to_owned) else { return self.fail("no Change view is shown") };
                 self.change_open_commits(&id);
+                return;
+            }
+            "change.reload" => {
+                if let Err(e) = self.change_reload_uncommitted() {
+                    return self.fail(e);
+                }
                 return;
             }
             "change.commit" => {

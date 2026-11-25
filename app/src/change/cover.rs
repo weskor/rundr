@@ -77,7 +77,12 @@ impl Cover {
             carried: 0,
         };
         match &dir {
-            Some(dir) => Cover { shared: LIVE.with(|live| live.get_or(dir, make)) },
+            Some(dir) => {
+                let shared = LIVE.with(|live| live.get_or(dir, make));
+                // A live one may have been made for another diff of this session (the uncommitted changes, read again): its figures are of that diff.
+                shared.borrow_mut().refresh(index);
+                Cover { shared }
+            }
             None => Cover { shared: Rc::new(RefCell::new(make())) },
         }
     }

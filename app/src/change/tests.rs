@@ -134,7 +134,7 @@ fn a_rename_a_deletion_a_missing_final_line_break_binary_and_mode_only_agree() {
 // ---- a view -----------------------------------------------------------------------------------------
 
 pub(super) fn loaded() -> Loaded {
-    Loaded { change: fixture::change(), patch: fixture::patch(), index: fixture::index(), blobs: fixture::blobs(), session: None, warning: None }
+    Loaded { change: fixture::change(), patch: fixture::patch(), index: fixture::index(), blobs: fixture::blobs(), session: None, warning: None, extra: Default::default() }
 }
 
 fn view() -> ChangeView {
@@ -531,7 +531,7 @@ fn a_view_over_sixteen_thousand_lines_builds_only_what_is_on_screen() {
     let index = rundr_explain::diff::parse(&patch, &raw_z, &fixture::BASE.to_owned(), &fixture::HEAD.to_owned());
     assert_eq!(index.files.iter().flat_map(|f| &f.hunks).map(|h| h.lines.len()).sum::<usize>(), 16_000);
     let began = std::time::Instant::now();
-    let v = ChangeView::ready(1, Loaded { change: fixture::change(), patch, index, blobs: Blobs::fixed(Vec::new()), session: None, warning: None }, None);
+    let v = ChangeView::ready(1, Loaded { change: fixture::change(), patch, index, blobs: Blobs::fixed(Vec::new()), session: None, warning: None, extra: Default::default() }, None);
     let parsed = began.elapsed();
     assert!(v.rows.len() > 16_000, "{} rows", v.rows.len());
 
@@ -571,7 +571,7 @@ fn a_view_over_sixteen_thousand_lines_in_the_split_layout_builds_only_what_is_on
     let (patch, raw_z) = big();
     let index = rundr_explain::diff::parse(&patch, &raw_z, &fixture::BASE.to_owned(), &fixture::HEAD.to_owned());
     let began = std::time::Instant::now();
-    let mut v = ChangeView::ready(1, Loaded { change: fixture::change(), patch, index, blobs: Blobs::fixed(Vec::new()), session: None, warning: None }, None);
+    let mut v = ChangeView::ready(1, Loaded { change: fixture::change(), patch, index, blobs: Blobs::fixed(Vec::new()), session: None, warning: None, extra: Default::default() }, None);
     assert!(v.fit_layout(crate::settings::ChangeLayout::Split, 0.0));
     let laid_out = began.elapsed();
     let rows = v.rows.len();
@@ -604,7 +604,7 @@ fn a_view_over_sixteen_thousand_lines_with_wrapped_rows_builds_only_what_is_on_s
     let (patch, raw_z) = big();
     let patch = patch.replace("+    let new_5 = ", &format!("+    let new_5 = {}", "word ".repeat(80)));
     let index = rundr_explain::diff::parse(&patch, &raw_z, &fixture::BASE.to_owned(), &fixture::HEAD.to_owned());
-    let mut v = ChangeView::ready(1, Loaded { change: fixture::change(), patch, index, blobs: Blobs::fixed(Vec::new()), session: None, warning: None }, None);
+    let mut v = ChangeView::ready(1, Loaded { change: fixture::change(), patch, index, blobs: Blobs::fixed(Vec::new()), session: None, warning: None, extra: Default::default() }, None);
     v.wrap = true;
     assert!(v.rows.len() > 16_000, "{} rows", v.rows.len());
     let mut s = scene("big-wrap", "change-review");
@@ -1550,7 +1550,7 @@ fn review_7_a_type_change_is_two_files_to_the_kit_and_one_file_outside_the_total
     assert!(index.files[0].typechange && !index.files[1].typechange);
     // Everything else about the files that both can show is still the same.
     assert_eq!(index.files[1].hunks[0].header, kit[2].hunks[0].header());
-    let v = ChangeView::ready(1, Loaded { change: fixture::change(), patch: patch.into(), index, blobs: Blobs::fixed(Vec::new()), session: None, warning: None }, None);
+    let v = ChangeView::ready(1, Loaded { change: fixture::change(), patch: patch.into(), index, blobs: Blobs::fixed(Vec::new()), session: None, warning: None, extra: Default::default() }, None);
     let total = v.total();
     assert_eq!((total.lines_total, total.hunks_total), (2, 1), "only tail.txt counts: the link's three lines can never be seen, so they are not asked for");
     assert!((0..3).all(|f| f == 2 || v.file_figures(f).is_none()), "the link's two halves show no figure");

@@ -3245,7 +3245,7 @@ fn the_diff_options_menu_sets_each_option_and_the_style_and_stays_open_for_the_n
     s.tap("change-options");
     let open = s.tree_run(SPACES, &run);
     let item = |t: &Tree, n: usize| t.with_key(&format!("change-options-menu-item{n}")).first().and_then(|e| e["label"].as_str().map(str::to_owned));
-    assert_eq!([0, 1, 4, 5, 6].map(|n| item(&open, n)), ["Hide whitespace changes", "Wrap lines", "Fill", "Bars", "Classic"].map(|s| Some(s.to_owned())));
+    assert_eq!([0, 1, 2, 5, 6, 7].map(|n| item(&open, n)), ["Hide whitespace changes", "Hide test files", "Wrap lines", "Fill", "Bars", "Classic"].map(|s| Some(s.to_owned())));
     assert!(open.says("space w") && open.says("space l") && open.says("Change style"), "each has its key");
     assert!(open.rect("rows")[2] > open.rect("scroll")[2], "not wrapped: the list is as wide as its longest line");
     // Hide whitespace changes: the rows and the figure change at once, and the menu is still there.
@@ -3253,15 +3253,15 @@ fn the_diff_options_menu_sets_each_option_and_the_style_and_stays_open_for_the_n
     let one = s.tree_run(SPACES, &run);
     assert!(one.figure().ends_with("17 whitespace-only not counted") && one.has("f0.h1.ws") && one.has("change-options-menu-menu"));
     // Wrap lines: the list is the view's width, with no sideways to scroll.
-    s.tap("change-options-menu-item1");
+    s.tap("change-options-menu-item2");
     let two = s.tree_run(SPACES, &run);
     assert_eq!(two.rect("rows")[2], two.rect("scroll")[2]);
     // The change style is the setting the Settings window has: Bars washes no row.
-    s.tap("change-options-menu-item5");
+    s.tap("change-options-menu-item6");
     let bars = s.tree_run(SPACES, &run);
     assert_eq!(bars.fill_in("f0.h0.l12", "f0.h0.l12"), bars.fill_in("f0.h0.l0", "f0.h0.l0"), "bars: no wash across a changed line any more");
     // Toggled off again by the same items, and Fill picked.
-    s.tap("change-options-menu-item0").tap("change-options-menu-item1").tap("change-options-menu-item4");
+    s.tap("change-options-menu-item0").tap("change-options-menu-item2").tap("change-options-menu-item5");
     let off = s.tree_run(SPACES, &run);
     assert!(!off.figure().contains("whitespace-only") && !off.has("f0.h1.ws"));
     assert!(off.rect("rows")[2] > off.rect("scroll")[2]);
@@ -3683,14 +3683,14 @@ fn space_v_the_diff_options_menu_and_the_palette_switch_the_layout_and_the_rows_
     m.tap("change-options");
     let open = m.tree_run(SPLIT, &run);
     let item = |t: &Tree, n: usize| t.with_key(&format!("change-options-menu-item{n}")).first().and_then(|e| e["label"].as_str().map(str::to_owned));
-    assert_eq!([9, 10].map(|n| item(&open, n)), ["Unified", "Split"].map(|s| Some(s.to_owned())));
+    assert_eq!([10, 11].map(|n| item(&open, n)), ["Unified", "Split"].map(|s| Some(s.to_owned())));
     assert!(open.says("Layout") && open.says("space v"), "the group says its key");
     assert!(!open.says("Split needs a wider view"), "there is room: nothing to say");
     assert!(in_split(&open));
-    m.tap("change-options-menu-item9");
+    m.tap("change-options-menu-item10");
     let picked = m.tree_run(SPLIT, &run);
     assert!(!in_split(&picked) && picked.has("change-options-menu-menu"), "Unified, and the menu is still open");
-    m.tap("change-options-menu-item10");
+    m.tap("change-options-menu-item11");
     assert!(in_split(&m.tree_run(SPLIT, &run)), "Split");
     // The palette's command.
     let mut p = Script::new();
@@ -4056,16 +4056,16 @@ fn menu_focus_a_press_outside_closes_the_menu_and_the_view_has_the_keys() {
 #[test]
 fn menu_focus_choosing_an_item_by_press_keeps_the_menu_open_and_the_next_key_of_the_view_closes_it_and_is_the_view_s() {
     let mut s = Script::new();
-    s.tap(OPTIONS).tap("change-options-menu-item1");
+    s.tap(OPTIONS).tap("change-options-menu-item2");
     let picked = s.tree(REVIEW);
     assert!(picked.has(OPTIONS_MENU), "a pick keeps the menu open");
     assert_eq!(picked.rect("rows")[2], picked.rect("scroll")[2], "Wrap lines is on");
     the_view_has_the_keys_after(REVIEW, &Run::default(), |s| {
-        s.tap(OPTIONS).tap("change-options-menu-item1");
+        s.tap(OPTIONS).tap("change-options-menu-item2");
     });
     // Escape after the pick closes it the same way.
     the_view_has_the_keys_after(REVIEW, &Run::default(), |s| {
-        s.tap(OPTIONS).tap("change-options-menu-item1").key("Escape");
+        s.tap(OPTIONS).tap("change-options-menu-item2").key("Escape");
     });
 }
 
@@ -5157,7 +5157,7 @@ fn j_and_k_scroll_the_page_by_a_line_and_gg_g_and_the_control_keys_go_further() 
     assert_eq!(at(s.key("k")).page_offset(), 0.0, "held at the top");
     let end = at(s.shifted("G"));
     let viewport = end.rect("overview-scroll");
-    let last = end.rect(&format!("overview-commit-{}", "a1a1a1a"));
+    let last = end.rect("overview-kinds-grid-total");
     assert!(end.page_offset() > 400.0, "the page is longer than the window: {}", end.page_offset());
     assert!(last[1] + last[3] <= viewport[1] + viewport[3] + 1.0 && last[1] + last[3] >= viewport[1] + viewport[3] - 40.0, "G puts the end of the page at the bottom: {last:?} in {viewport:?}");
     let more = end.page_offset();
@@ -6401,4 +6401,93 @@ impl Tree {
     fn read_offset_or_zero(&self) -> f64 {
         if self.elements().iter().any(|e| e["key"].as_str().is_some_and(|k| k.starts_with("read-scroll-"))) { self.read_offset() } else { 0.0 }
     }
+}
+
+// ---- the uncommitted changes, and the kinds of file -------------------------------------------------------------------------------
+
+/// The scene whose front view is the uncommitted changes of the commits scene's worktree (a fixed loader: no git), the same with files of every kind in
+/// Overview, and the same in Review with the test files hidden.
+const UNCOMMITTED: &str = "change-uncommitted";
+const KINDS: &str = "change-kinds";
+const TESTS_HIDDEN: &str = "change-tests-hidden";
+
+#[test]
+fn the_uncommitted_changes_are_the_third_source_in_the_picker_the_header_and_the_ring_and_carry_the_caveat() {
+    let front = Script::new().tree_run(UNCOMMITTED, &tall());
+    assert_eq!(front.source(), "Uncommitted changes \u{b7} 6 files");
+    assert!(front.has("change-worktree-head") && front.has("caveat-uncommitted"), "against HEAD, and coverage here does not carry into commits");
+    assert!(front.text("change-worktree-head").starts_with("against HEAD "));
+    assert!(!front.has("change-worktree-stale"), "nothing waits");
+    // The picker: after All changes and before the commits; its row says the files and the lines.
+    let mut s = Script::new();
+    s.key(" ").key("c");
+    let open = s.tree_run(UNCOMMITTED, &tall());
+    assert!(open.picking());
+    assert_eq!(open.picker(), ["all", "worktree", C3, B2, A1]);
+    let row = "change-commits-option-worktree";
+    assert_eq!(open.text_in(row, "subject"), "Uncommitted changes");
+    assert_eq!(open.text_in(row, "detail"), "6 files");
+    assert!(open.text_in(row, "adds").starts_with('+') && open.text_in(row, "dels").starts_with('\u{2212}'));
+    // The ring: `] g` from it is All changes, `[ g` the newest commit, and `[ g` from All changes is it again.
+    let mut next = Script::new();
+    step_commit(&mut next, true);
+    assert!(next.tree_run(UNCOMMITTED, &tall()).source().starts_with("All changes"));
+    let mut back = Script::new();
+    step_commit(&mut back, false);
+    assert_eq!(back.tree_run(UNCOMMITTED, &tall()).source(), C3_WORDS);
+    step_commit(&mut back, true);
+    let round = back.tree_run(UNCOMMITTED, &tall());
+    assert_eq!(round.source(), "Uncommitted changes \u{b7} 6 files", "c3 forward is the uncommitted changes: they are after the newest commit");
+}
+
+#[test]
+fn the_uncommitted_changes_say_what_is_not_shown_and_walkthrough_mode_says_walkthroughs_cover_committed_changes() {
+    let mut end = Script::new();
+    end.shifted("G").key("Enter").key("k").key("Enter");
+    let front = end.tree_run(UNCOMMITTED, &tall());
+    // A file that is not shown says why when it is unfolded: the nested repository, and the image above it.
+    assert!(front.says("A nested repository: listed, not entered"), "{:?}", front.texts("note"));
+    let mut s = Script::new();
+    s.key("1");
+    let walk = s.tree_run(UNCOMMITTED, &tall());
+    assert!(walk.says("Walkthroughs cover committed changes"));
+    assert!(walk.has("commit-card-all"), "the way back to All changes");
+}
+
+#[test]
+fn the_breakdown_by_kind_is_a_grid_in_the_overview_with_a_total_that_is_the_figure() {
+    let tree = Script::new().tree_run(KINDS, &tall());
+    assert!(tree.has("overview-kinds-grid"));
+    let cell = |row: &str, col: &str| {
+        let found: Vec<&Value> = tree.elements().iter().filter(|e| e["text"].is_string() && e["path"].as_str().is_some_and(|p| p.contains(&format!("overview-kinds-grid-{row}")) && p.contains(&format!("/{col}/")))).collect();
+        found.first().and_then(|e| e["text"].as_str()).unwrap_or_default().to_owned()
+    };
+    assert_eq!(["files", "adds", "dels", "seen"].map(|c| cell("source", c)), ["2", "+6", "\u{2212}2", "6 of 8"]);
+    assert_eq!(["files", "adds", "dels", "seen"].map(|c| cell("tests", c)), ["2", "+17", "\u{2212}0", "6 of 17"]);
+    assert_eq!(["files", "adds", "dels", "seen"].map(|c| cell("generated", c)), ["2", "+3", "\u{2212}1", "2 of 2"]);
+    assert_eq!(["files", "adds", "dels", "seen"].map(|c| cell("docs", c)), ["1", "+3", "\u{2212}0", "0 of 3"]);
+    assert_eq!(["files", "adds", "dels", "seen"].map(|c| cell("config", c)), ["2", "+9", "\u{2212}1", "0 of 10"]);
+    assert_eq!(["files", "adds", "dels", "seen"].map(|c| cell("total", c)), ["9", "+38", "\u{2212}4", "14 of 40"]);
+}
+
+#[test]
+fn hide_test_files_leaves_the_diff_and_the_tree_says_so_in_a_bar_and_a_mark_and_space_h_turns_it_off() {
+    let hidden = Script::new().tree_run(TESTS_HIDDEN, &tall());
+    assert!(hidden.has("caveat-hidden-tests"), "the figure says they are still counted");
+    assert!(!hidden.has("f3") || !hidden.says("head_test.rs"), "no row of a test file");
+    let mut end = Script::new();
+    end.shifted("G");
+    let bottom = end.tree_run(TESTS_HIDDEN, &tall());
+    assert!(bottom.texts("hidden-tests").iter().any(|t| t == "2 test files hidden \u{b7} show") || bottom.says("2 test files hidden"), "the bar at the end of the diff");
+    // Enter on the bar, then the figure's mark is gone and the files are back.
+    end.key("Enter");
+    let shown = end.tree_run(TESTS_HIDDEN, &tall());
+    assert!(!shown.has("caveat-hidden-tests") && !shown.says("test files hidden"));
+    // And the key from the top does the same, both ways.
+    let mut s = Script::new();
+    s.key(" ").key("h");
+    let off = s.tree_run(TESTS_HIDDEN, &tall());
+    assert!(!off.has("caveat-hidden-tests"));
+    s.key(" ").key("h");
+    assert!(s.tree_run(TESTS_HIDDEN, &tall()).has("caveat-hidden-tests"));
 }

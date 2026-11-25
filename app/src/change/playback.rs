@@ -138,6 +138,7 @@ impl ChangeView {
         self.spans.borrow_mut().take();
         self.emphasis = None;
         self.pan.forget();
+        self.stale_open.clear();
     }
 
     /// How tall the stage has to be for the diagram when the stage is `width` points wide in a column `column` high (see [`diagram::needs`]):
@@ -192,14 +193,18 @@ impl ChangeView {
 
     /// The file and hunk of the kit's state that `excerpt` is in.
     pub fn excerpt_place(&self, excerpt: &ExcerptRef) -> Option<(u32, u32)> {
+        // A stale excerpt (its lines are not in this change) is in no hunk, whatever id it still carries.
+        if excerpt.stale {
+            return None;
+        }
         let f = self.diff.file_index(excerpt.path)?;
         let h = super::index_file(&self.index, &self.file_map, f)?.hunks.iter().position(|h| h.id == excerpt.hunk_id)?;
         Some((f as u32, h as u32))
     }
 
-    /// The file and hunk of the kit's state that step `n`'s first excerpt (the one "Open in Review" goes to) is in.
+    /// The file and hunk of the kit's state that step `n`'s first live excerpt (the one "Open in Review" goes to) is in.
     pub fn step_place(&self, n: usize) -> Option<(u32, u32)> {
-        self.excerpt_place(&self.steps().get(n)?.excerpt_at(0)?)
+        self.excerpt_place(&self.steps().get(n)?.live_excerpts().next()?)
     }
 
     /// Counts the changed lines of every excerpt of step `n` as seen, through the walkthrough (`via.walkthrough`). True when coverage changed.
@@ -267,14 +272,19 @@ impl ChangeView {
     /// "Open in Review": the player pauses, the view goes to Review with the cursor on the step's first line (its file unfolded) and the
     /// lines of the excerpt washed for a moment. Err when the step's hunk is not in this diff: nothing changes then.
     pub fn open_in_review(&mut self, now: f64, tx: &mut Tx) -> Result<(), String> {
-        self.open_excerpt_in_review(self.walk.step, 0, now, tx)
+        // The first excerpt that is still in the change: a stale one has nowhere to go.
+        let first = self.steps().get(self.walk.step).and_then(|s| s.excerpts().position(|e| !e.stale)).unwrap_or(0);
+        self.open_excerpt_in_review(self.walk.step, first, now, tx)
     }
 
     /// [`ChangeView::open_in_review`] for excerpt `i` of step `n`: the cursor on its first line (its file unfolded), its lines washed for a moment.
     pub fn open_excerpt_in_review(&mut self, n: usize, i: usize, now: f64, tx: &mut Tx) -> Result<(), String> {
-        let missing = |v: &ChangeView| format!("\u{201c}{}\u{201d} is not in this diff.", v.steps().get(n).map_or("", |s| s.title.as_str()));
-        let Some(excerpt) = self.steps().get(n).and_then(|s| s.excerpt_at(i)).map(|e| (e.path.to_owned(), e.hunk_id.to_owned(), e.line_start, e.line_end)) else { return Err(missing(self)) };
-        let probe = ExcerptRef { hunk_id: &excerpt.1, hunk_ref: "", path: &excerpt.0, line_start: excerpt.2, line_end: excerpt.3, excerpt: "", caption: "", notes: &[] };
+        let missing = |v: &ChangeView| match v.steps().get(n) {
+            Some(s) if s.excerpt_at(i).is_some_and(|e| e.stale) => format!("\u{201c}{}\u{201d} no longer matches this change.", s.title),
+            other => format!("\u{201c}{}\u{201d} is not in this diff.", other.map_or("", |s| s.title.as_str())),
+        };
+        let Some(excerpt) = self.steps().get(n).and_then(|s| s.excerpt_at(i)).filter(|e| !e.stale).map(|e| (e.path.to_owned(), e.hunk_id.to_owned(), e.line_start, e.line_end)) else { return Err(missing(self)) };
+        let probe = ExcerptRef { hunk_id: &excerpt.1, hunk_ref: "", path: &excerpt.0, line_start: excerpt.2, line_end: excerpt.3, excerpt: "", caption: "", notes: &[], stale: false };
         let Some((f, h)) = self.excerpt_place(&probe) else { return Err(missing(self)) };
         let Some((from, to)) = super::index_hunk(&self.index, &self.file_map, f as usize, h as usize).and_then(|(_, hunk)| steps::span(&probe, hunk.lines.len())) else { return Err(missing(self)) };
         self.walk.pause(now);

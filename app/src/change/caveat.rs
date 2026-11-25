@@ -1,6 +1,6 @@
 //! Caveat marks: wherever a figure is partial or something was left out, a small warning glyph next to it whose tooltip says exactly what.
 //! A figure is never a silent partial number. One helper draws every mark ([`mark`]) and one pure function per caveat says what the
-//! tooltip reads ([`whitespace`], [`omitted`], [`cut`], [`appended`], [`grep`], [`buffer`], [`removed`], [`checks`], [`carried`]), so every
+//! tooltip reads ([`whitespace`], [`omitted`], [`cut`], [`appended`], [`grep`], [`buffer`], [`removed`], [`checks`], [`carried`], [`uncommitted`], [`hidden_tests`]), so every
 //! mark reads alike and the words are tested without a window. The keys are `caveat-<site>` (the `KEY_*` constants): what a script finds a
 //! mark by; the tooltip is the element's `help` and its accessible label is `Caveat: <what>`.
 
@@ -18,6 +18,8 @@ pub const KEY_BUFFER: &str = "caveat-buffer";
 pub const KEY_REMOVED: &str = "caveat-removed";
 pub const KEY_CHECKS: &str = "caveat-checks";
 pub const KEY_CARRIED: &str = "caveat-carried";
+pub const KEY_UNCOMMITTED: &str = "caveat-uncommitted";
+pub const KEY_HIDDEN_TESTS: &str = "caveat-hidden-tests";
 
 /// The mark's size, a 14 pt glyph: next to `text_xsmall` and `small` figures without outweighing them.
 pub const SIZE: f32 = 14.0;
@@ -100,6 +102,16 @@ pub fn carried(n: u32) -> String {
     format!("Includes {n} {} read in the previous range of this change", if n == 1 { "line" } else { "lines" })
 }
 
+/// What is read in the uncommitted changes stays in their own session: when they are committed the lines are in a commit that has its own.
+pub fn uncommitted() -> &'static str {
+    "Coverage of uncommitted changes does not carry into commits"
+}
+
+/// `n` files of kind tests are not listed (Hide test files): their lines are still in every total, so the figure is not about the files in view.
+pub fn hidden_tests(n: usize) -> String {
+    format!("{n} test {} hidden, still counted", if n == 1 { "file" } else { "files" })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -131,6 +143,13 @@ mod tests {
         assert_eq!(omitted(&many).as_deref(), Some("The model did not see 8 hunks: f0.rs, f1.rs, f2.rs, f3.rs, f4.rs and 3 more"));
         assert_eq!(omitted(&many[..5]).as_deref(), Some("The model did not see 5 hunks: f0.rs, f1.rs, f2.rs, f3.rs, f4.rs"));
         assert_eq!(omitted(&many[..6]).as_deref(), Some("The model did not see 6 hunks: f0.rs, f1.rs, f2.rs, f3.rs, f4.rs and 1 more"));
+    }
+
+    #[test]
+    fn the_uncommitted_and_hidden_test_caveats_say_what_is_not_carried_and_what_is_still_counted() {
+        assert_eq!(uncommitted(), "Coverage of uncommitted changes does not carry into commits");
+        assert_eq!(hidden_tests(12), "12 test files hidden, still counted");
+        assert_eq!(hidden_tests(1), "1 test file hidden, still counted");
     }
 
     #[test]

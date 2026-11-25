@@ -28,6 +28,8 @@ fn meta_with(omitted: Option<Vec<&str>>, cut: Option<Vec<&str>>) -> WalkthroughM
         omitted_hunks: list(omitted),
         cut_hunks: list(cut),
         appended_files: None,
+        stale_from: None,
+        instructions: None,
     }
 }
 

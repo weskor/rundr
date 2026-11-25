@@ -10,8 +10,9 @@
 
 use rundr_explain::model::Sha;
 use rundr_explain::search::{self, GrepMatch, GrepOptions, GrepResult};
+use rundr_explain::worktree;
 use rune_kit::diff::{FileDiff, LineKind, Side, parse};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 /// Lines of context a patch from `git diff` keeps around a change (`diff::load` asks for three).
@@ -50,6 +51,9 @@ pub struct FileText {
 pub enum Blobs {
     /// The repository's object database at the change's two ends (`rundr_explain::search`): runs git.
     Git { repo: PathBuf, base: Sha, head: Sha },
+    /// The commit HEAD is at and the working tree (`rundr_explain::worktree`, the uncommitted changes): the old text from the object database and the
+    /// new from the disk, which is read and never written, and never through a symbolic link. Runs git and reads files.
+    Worktree { repo: PathBuf, head: Sha },
     /// Files given up front, for a scene and for tests: no git.
     Fixed(Fixed),
 }
@@ -90,6 +94,17 @@ impl Blobs {
                 };
                 Ok((read(base, old_path)?, read(head, path)?))
             }
+            Blobs::Worktree { repo, head } => {
+                let old = search::read_at(repo, head, old_path).map_err(|e| format!("{old_path}: {e}"))?;
+                if old.binary || old.truncated {
+                    return Err(format!("{old_path} is not a text that can be opened"));
+                }
+                let new = read_disk(repo, path)?;
+                if new.truncated {
+                    return Err(format!("{path} is too large to open"));
+                }
+                Ok((old.text, new.text))
+            }
         }
     }
 
@@ -103,6 +118,7 @@ impl Blobs {
                 Ok(Arc::new(paths))
             }
             Blobs::Git { repo, head, .. } => search::list_files(repo, head).map_err(|e| e.to_string()),
+            Blobs::Worktree { repo, .. } => worktree::list_files(repo).map_err(|e| e.to_string()),
         }
     }
 
@@ -124,6 +140,7 @@ impl Blobs {
                 }
                 Ok(FileText { text: c.text, truncated: c.truncated })
             }
+            Blobs::Worktree { repo, .. } => read_disk(repo, path),
         }
     }
 
@@ -132,6 +149,7 @@ impl Blobs {
         let Some((pattern, opts)) = search::parse_query(typed) else { return Ok(GrepResult::default()) };
         match self {
             Blobs::Git { repo, head, .. } => search::grep(repo, head, &pattern, opts).map_err(|e| e.to_string()),
+            Blobs::Worktree { repo, .. } => search::grep_worktree(repo, &pattern, opts).map_err(|e| e.to_string()),
             Blobs::Fixed(f) => f.grep(&pattern, opts),
         }
     }
@@ -160,6 +178,16 @@ impl Fixed {
         }
         Ok(out)
     }
+}
+
+/// A file of the working tree, whole up to the cap (the uncommitted changes' reader): never through a symbolic link, never written.
+fn read_disk(repo: &Path, path: &str) -> Result<FileText, String> {
+    let bytes = worktree::read_inside(repo, path, worktree::FILE_CAP).map_err(|e| format!("{path}: {e}"))?;
+    if bytes.iter().take(8000).any(|b| *b == 0) {
+        return Err(format!("{path} is a binary file"));
+    }
+    let end = bytes.len().min(worktree::FILE_CAP);
+    Ok(FileText { text: String::from_utf8_lossy(&bytes[..end]).into_owned(), truncated: bytes.len() > worktree::FILE_CAP })
 }
 
 fn push(body: &mut String, marker: char, text: &str, no_newline: bool) {
