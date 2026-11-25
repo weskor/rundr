@@ -1,6 +1,7 @@
 //! Port of `tests/unit/review/notesExport.test.ts` (rule 8 of the must-pass list).
 use rundr_explain::model::{DiffFile, DiffIndex, DiffLine, FileStatus, Hunk, Marker, Note, NoteScope, NotesFile, ResolvedChange};
-use rundr_explain::notes::{anchor_text, note_anchor, note_quote, notes_to_markdown, order_notes};
+use rundr_explain::credit::CommitNote;
+use rundr_explain::notes::{anchor_text, note_anchor, note_quote, notes_to_markdown, notes_to_markdown_with_commits, order_notes};
 
 fn sha_a() -> String {
     "a".repeat(40)
@@ -402,4 +403,267 @@ fn a_selection_is_anchored_at_the_new_side_range_or_the_old_one_when_it_holds_on
     assert_eq!(anchor_text(&note_anchor(&stored, None)), "src/app.ts:12");
     assert_eq!(note_quote(&stored, None), Some("+log(a);".to_string()));
     assert_eq!(note_quote(&on(2, Some(4)), Some(&h)), Some("+send(a, retry);\n+log(a);\n }".to_string()));
+}
+
+// ---- look-closely steps --------------------------------------------------------------------------------------------------
+
+fn looks() -> Vec<rundr_explain::coverage::LookEntry> {
+    let entry = |step: usize, title: &str, place: &str, reason: &str, read: bool| rundr_explain::coverage::LookEntry {
+        step,
+        title: title.into(),
+        place: place.into(),
+        places: vec![place.into()],
+        notes: vec![],
+        reason: reason.into(),
+        read,
+    };
+    vec![
+        entry(0, "Retry the send", "src/app.ts:11-12", "The retry count is a contract others rely on.", true),
+        entry(2, "Wait\nbetween  tries", "src/util/retry_helper.ts:1-2", "Ten seconds is hard-coded.\nNothing says why.", false),
+    ]
+}
+
+#[test]
+fn the_export_lists_the_look_closely_steps_under_the_header_with_their_lines_reason_and_whether_they_were_read() {
+    let md = rundr_explain::notes::notes_to_markdown_with_looks(&change(), &diff(), &NotesFile::default(), &looks());
+    assert_eq!(
+        md,
+        "# Review notes: nudge #12: Add retry to sender\n\n- Range: `aaaaaaa..bbbbbbb`\n- Notes: 0\n\n## Look closely\n\n1 of 2 read.\n\n\
+         - [x] **Retry the send** (`src/app.ts:11-12`, read): The retry count is a contract others rely on.\n\
+         - [ ] **Wait between tries** (`src/util/retry_helper.ts:1-2`, not read): Ten seconds is hard-coded. Nothing says why.\n\nNo notes.\n"
+    );
+}
+
+#[test]
+fn the_look_closely_list_comes_before_the_notes_and_leaves_them_as_they_are() {
+    let with = rundr_explain::notes::notes_to_markdown_with_looks(&change(), &diff(), &notes(), &looks());
+    let (head, rest) = with.split_once("\n\n## `").expect("the first file's section");
+    assert!(head.contains("## Look closely") && head.find("- Notes: ").unwrap() < head.find("## Look closely").unwrap());
+    assert_eq!(format!("{}\n\n## `{rest}", head.split_once("\n\n## Look closely").unwrap().0), notes_to_markdown(&change(), &diff(), &notes()), "everything but the list is the plain export");
+    assert_eq!(notes_to_markdown(&change(), &diff(), &notes()), rundr_explain::notes::notes_to_markdown_with_looks(&change(), &diff(), &notes(), &[]), "no looks, no section");
+}
+
+#[test]
+fn the_export_shows_every_excerpt_of_a_look_step_and_its_lettered_notes_under_it() {
+    use rundr_explain::coverage::{LookEntry, LookNote};
+    let note = |letter: char, place: &str, title: &str, body: &str| LookNote { letter, place: place.into(), title: title.into(), body: body.into() };
+    let two = LookEntry {
+        step: 1,
+        title: "The cap\nand its caller".into(),
+        place: "src/app.ts:11-12".into(),
+        places: vec!["src/app.ts:11-12".into(), "src/util/retry_helper.ts:1-2".into()],
+        notes: vec![
+            note('A', "src/app.ts:12", "Off by one?", "It allows five tries,\nnot four."),
+            note('B', "src/util/retry_helper.ts:2 (old)", "The old wait", "Ten seconds, fixed."),
+            note('C', "src/util/retry_helper.ts:1", "Name", "Says nothing."),
+        ],
+        reason: "Callers relied on endless retries.".into(),
+        read: false,
+    };
+    let one = LookEntry { step: 2, title: "After".into(), place: "src/app.ts:14".into(), places: vec!["src/app.ts:14".into()], notes: vec![], reason: "Plain.".into(), read: true };
+    let md = rundr_explain::notes::notes_to_markdown_with_looks(&change(), &diff(), &NotesFile::default(), &[two, one]);
+    assert_eq!(
+        md,
+        "# Review notes: nudge #12: Add retry to sender\n\n- Range: `aaaaaaa..bbbbbbb`\n- Notes: 0\n\n## Look closely\n\n1 of 2 read.\n\n\
+         - [ ] **The cap and its caller** (`src/app.ts:11-12`, `src/util/retry_helper.ts:1-2`, not read): Callers relied on endless retries.\n\
+         \x20 - **A** `src/app.ts:12`: Off by one?: It allows five tries, not four.\n\
+         \x20 - **B** `src/util/retry_helper.ts:2 (old)`: The old wait: Ten seconds, fixed.\n\
+         \x20 - **C** `src/util/retry_helper.ts:1`: Name: Says nothing.\n\
+         - [x] **After** (`src/app.ts:14`, read): Plain.\n\nNo notes.\n"
+    );
+}
+
+// ---- notes written while reading one commit -------------------------------------------------------------------------------
+
+fn commit_note(sha_digit: char, mapped: bool, note: Note) -> CommitNote {
+    CommitNote { commit: sha_digit.to_string().repeat(40), mapped, note }
+}
+
+/// A note of a commit's view: one that moved to the range's diff (`mapped`), and three that stay as stored on the commit's own diff.
+fn commit_notes() -> Vec<CommitNote> {
+    vec![
+        commit_note('d', false, note("u1", |n| {
+            n.hunk_id = "commit-hunk".into();
+            n.path = "src/util/retry_helper.ts".into();
+            n.line_idx = Some(1);
+            n.new_no = Some(7);
+            n.quote = Some("+export const wait = 7;".into());
+            n.body = "Only seen in the commit.".into();
+        })),
+        // Moved to the range's diff: `src/app.ts` hunk h1, line index 2, written an hour after n1 which is on the same line.
+        commit_note('c', true, note("m1", |n| {
+            n.line_idx = Some(2);
+            n.new_no = Some(11);
+            n.quote = Some("+send(a, retry);".into());
+            n.body = "From the commit view.".into();
+            n.created_at = "2026-11-18T11:00:00.000Z".into();
+        })),
+        commit_note('c', false, note("u2", |n| {
+            n.hunk_id = "other-hunk".into();
+            n.path = "src/zeta.ts".into();
+            n.scope = NoteScope::Hunk;
+            n.quote = Some("@@ -3,0 +3,2 @@".into());
+            n.body = "The hunk is gone from the range.".into();
+        })),
+        commit_note('d', false, note("u3", |n| {
+            n.hunk_id = "commit-hunk-2".into();
+            n.path = "src/app.ts".into();
+            n.line_idx = Some(4);
+            n.new_no = Some(20);
+            n.quote = Some("+let x = 1;".into());
+            n.body = "Older than the rest.".into();
+        })),
+    ]
+}
+
+const GOLDEN_COMMITS: &str = "# Review notes: nudge #12: Add retry to sender
+
+- Range: `aaaaaaa..bbbbbbb`
+- Notes: 9
+
+## `src/app.ts`
+
+### `src/app.ts:11` (old)
+
+```diff
+-send(a);
+```
+
+This call had no retry.
+Good to see it go.
+
+### `src/app.ts:11`
+
+```diff
++send(a, retry);
+```
+
+Why not a constant?
+
+### `src/app.ts:11` (commit ccccccc)
+
+```diff
++send(a, retry);
+```
+
+From the commit view.
+
+### `src/app.ts:12-13`
+
+```diff
++log(a);
+ }
+```
+
+Both lines want the constant.
+
+## `src/util/retry_helper.ts`
+
+### `src/util/retry_helper.ts:1-2`
+
+```diff
+@@ -0,0 +1,2 @@
+```
+
+Needs a test.
+
+## By commit
+
+### `src/app.ts:20` (commit ddddddd)
+
+```diff
++let x = 1;
+```
+
+Older than the rest.
+
+### `src/util/retry_helper.ts:7` (commit ddddddd)
+
+```diff
++export const wait = 7;
+```
+
+Only seen in the commit.
+
+### `src/zeta.ts` (commit ccccccc)
+
+```diff
+@@ -3,0 +3,2 @@
+```
+
+The hunk is gone from the range.
+
+## Unanchored
+
+### `src/old.ts:42`
+
+```diff
++removed later
+```
+
+Stale.
+";
+
+#[test]
+fn the_export_places_a_mapped_commit_note_among_the_others_and_lists_the_rest_by_commit_before_unanchored() {
+    let md = notes_to_markdown_with_commits(&change(), &diff(), &notes(), &[], &commit_notes());
+    assert_eq!(md, GOLDEN_COMMITS);
+}
+
+#[test]
+fn with_no_commit_notes_the_export_is_the_old_one_byte_for_byte() {
+    assert_eq!(notes_to_markdown_with_commits(&change(), &diff(), &notes(), &[], &[]), GOLDEN);
+    assert_eq!(notes_to_markdown_with_commits(&change(), &diff(), &notes(), &looks(), &[]), rundr_explain::notes::notes_to_markdown_with_looks(&change(), &diff(), &notes(), &looks()));
+}
+
+#[test]
+fn commit_notes_alone_are_counted_and_do_not_say_no_notes() {
+    let md = notes_to_markdown_with_commits(&change(), &diff(), &NotesFile::default(), &[], &commit_notes()[2..3]);
+    assert!(md.contains("- Notes: 1\n"), "{md}");
+    assert!(!md.contains("No notes."), "{md}");
+    assert!(md.contains("## By commit\n\n### `src/zeta.ts` (commit ccccccc)\n"), "{md}");
+    assert!(!md.contains("\n## `"), "no file section for a note that is not on the range's diff");
+}
+
+#[test]
+fn an_old_anchor_puts_the_commit_after_the_old_marker() {
+    let on_removed = commit_note('c', true, note("m2", |n| {
+        n.line_idx = Some(1);
+        n.old_no = Some(11);
+        n.quote = Some("-send(a);".into());
+        n.body = "Removed in the commit.".into();
+    }));
+    let md = notes_to_markdown_with_commits(&change(), &diff(), &NotesFile::default(), &[], &[on_removed]);
+    assert!(md.contains("### `src/app.ts:11` (old) (commit ccccccc)\n\n```diff\n-send(a);\n```\n\nRemoved in the commit.\n"), "{md}");
+}
+
+#[test]
+fn the_notes_of_one_commit_are_listed_by_path_then_line_then_age_whatever_order_they_come_in() {
+    let make = |id: &str, path: &str, line: u32, at: &str| {
+        commit_note('e', false, note(id, |n| {
+            n.hunk_id = "x".into();
+            n.path = path.into();
+            n.line_idx = Some(0);
+            n.new_no = Some(line);
+            n.quote = Some(format!("+{id}"));
+            n.created_at = at.into();
+        }))
+    };
+    let forward = vec![make("a", "b.ts", 3, "2026-11-18T10:00:00.000Z"), make("b", "a.ts", 9, "2026-11-18T10:00:00.000Z"), make("c", "a.ts", 2, "2026-11-18T12:00:00.000Z"), make("d", "a.ts", 2, "2026-11-18T09:00:00.000Z")];
+    let mut backward = forward.clone();
+    backward.reverse();
+    let md = notes_to_markdown_with_commits(&change(), &diff(), &NotesFile::default(), &[], &forward);
+    let order: Vec<&str> = md.lines().filter_map(|l| l.strip_prefix("### `")).collect();
+    assert_eq!(order, vec!["a.ts:2` (commit eeeeeee)", "a.ts:2` (commit eeeeeee)", "a.ts:9` (commit eeeeeee)", "b.ts:3` (commit eeeeeee)"]);
+    let quotes: Vec<&str> = md.lines().filter_map(|l| l.strip_prefix('+')).collect();
+    assert_eq!(quotes, vec!["d", "c", "b", "a"], "the older of the two on a.ts:2 first");
+    assert_eq!(md, notes_to_markdown_with_commits(&change(), &diff(), &NotesFile::default(), &[], &backward), "the same text whatever the order");
+}
+
+#[test]
+fn two_commits_keep_the_order_they_were_given_in() {
+    let one = |digit: char, id: &str| commit_note(digit, false, note(id, |n| n.path = format!("{id}.ts")));
+    let md = notes_to_markdown_with_commits(&change(), &diff(), &NotesFile::default(), &[], &[one('f', "z"), one('a', "a"), one('f', "b")]);
+    let order: Vec<&str> = md.lines().filter_map(|l| l.strip_prefix("### `")).collect();
+    assert_eq!(order, vec!["b.ts` (commit fffffff)", "z.ts` (commit fffffff)", "a.ts` (commit aaaaaaa)"]);
 }

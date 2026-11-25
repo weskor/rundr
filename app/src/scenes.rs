@@ -52,14 +52,31 @@ pub const SCENES: &[Scene] = &[
     ("change-walk", change_walk),
     ("change-walk-summary", change_walk_summary),
     ("change-walk-file", change_walk_file),
+    ("change-walk-look", change_walk_look),
+    ("change-walk-rich", change_walk_rich),
+    ("change-rest", change_rest),
+    ("change-read", change_read),
+    ("change-read-narrow", change_read_narrow),
+    ("change-read-rest", change_read_rest),
+    ("change-read-agent", change_read_agent),
+    ("change-summary-rich", change_summary_rich),
+    ("change-summary-look", change_summary_look),
     ("change-generating", change_generating),
     ("change-plan", change_plan),
     ("change-auth-failed", change_auth_failed),
     ("change-replace-confirm", change_replace_confirm),
     ("change-stale", change_stale),
     ("change-chips", change_chips),
+    ("change-commits", change_commits),
+    ("change-caveats", change_caveats),
+    ("change-caveats-review", change_caveats_review),
+    ("change-caveats-overview", change_caveats_overview),
     ("requests-native", requests_native),
+    ("requests-events", requests_events),
     ("change-request", change_request),
+    ("change-overview", change_overview),
+    ("change-overview-tell", change_overview_tell),
+    ("change-overview-none", change_overview_none),
     ("change-tab-behind", change_tab_behind),
     ("change-git", change_git),
 ];
@@ -93,7 +110,8 @@ fn base(s: &mut Rundr) {
     // `RUNDR_TERM_SMOOTHING=auto|on|off` renders the terminals' text with that smoothing: a scene ignores settings.json, so
     // this is the one way to draw it both ways headless.
     let smoothing = std::env::var("RUNDR_TERM_SMOOTHING").ok().and_then(|v| crate::settings::TextSmoothing::parse(&v)).unwrap_or_default();
-    s.settings = Settings { font: crate::theme::SHIPPED_MONO.into(), terminal_smoothing: smoothing, ..Settings::default() };
+    // Walkthrough mode is drawn as the player in every scene (what their pictures and tests were made of); the scenes of the Read layout choose it themselves.
+    s.settings = Settings { font: crate::theme::SHIPPED_MONO.into(), terminal_smoothing: smoothing, walk_layout: crate::settings::WalkLayout::Play, ..Settings::default() };
     s.keymap = Keymap::defaults();
     s.keys_problems.clear();
     s.ui = Ui::default();
@@ -481,6 +499,57 @@ fn change_request(s: &mut Rundr) {
     found(s, "sp1", request(Forge::Gitlab, 565, "Carry the section git prints after the second @@", "acme/rundr", Checks::Running, Review::Pending, "develop"));
 }
 
+/// `requests-native` with the latest event's words on two lines, as the watcher leaves them for ten minutes after an event: the GitLab request's
+/// checks just failed (`checks failed`, in the blocked colour), and on the GitHub one someone else approved (`review from alice`, in the done colour).
+fn requests_events(s: &mut Rundr) {
+    requests_native(s);
+    let now = std::time::Instant::now();
+    s.requests.show_event("sp3", "checks failed", true, false, now);
+    s.requests.show_event("sp5", "review from alice", false, true, now);
+}
+
+/// The Change view of the three-commit change (`change-commits`) in Overview mode, for a worktree with a merge request: its number and title,
+/// state, "targets develop" (the view compares with `origin/main`, so the notice shows too), who and when, labels, reviewers in each state, the
+/// description (a heading, lists, a task list, a table, code, an image as text and links, one of which may not be pressed) and the checks of four
+/// stages and every status, failing first, over the commits (`change::fixture_overview`). The request is fixed data: a scene calls no forge.
+fn change_overview(s: &mut Rundr) {
+    use crate::change::fixture_overview;
+    use rundr_explain::forge::{Checks, Review};
+    use rundr_explain::model::Forge;
+    change_commits(s);
+    in_overview(s);
+    found(s, "sp1", request(Forge::Gitlab, fixture_overview::NUMBER, fixture_overview::TITLE, "acme/rundr", Checks::Failing, Review::ChangesRequested, "develop"));
+    s.requests.details.insert("sp1".into(), crate::requests::Detail::new(crate::requests::Fetch::Ready, Some(fixture_overview::details(rundr_core::model::now_ms()))));
+}
+
+/// `change-overview` after an event and with "Tell the agent" on for the space (and "Press Enter after it" off): the state row shows the event's words
+/// (`review from alice`), and the two switches are under the reviewers.
+fn change_overview_tell(s: &mut Rundr) {
+    change_overview(s);
+    s.requests.show_event("sp1", "review from alice", false, false, std::time::Instant::now());
+    s.ui.tell.insert("sp1".into(), crate::requests::tell::Setting { on: true, enter: false });
+}
+
+/// `change-overview` for a branch that has no open request: the change is named by its first commit (its subject, and its body as the
+/// description), a quiet line says there is no request, and the commits are listed.
+fn change_overview_none(s: &mut Rundr) {
+    change_commits(s);
+    in_overview(s);
+    if let Some(first) = s.changes.get_mut("sp1").and_then(|v| v.change.as_mut()).and_then(|change| change.commits.first_mut()) {
+        first.body = "Reads the **section** git prints after the second `@@`.\n\n- the parser keeps it\n- the index carries it\n".to_owned();
+    }
+}
+
+/// The Change view of `sp1` in Overview mode: the view, and the space's saved mode.
+fn in_overview(s: &mut Rundr) {
+    if let Some(v) = s.changes.get_mut("sp1") {
+        v.mode = crate::change::Mode::Overview;
+    }
+    if let Some(ui) = s.ui.change.get_mut("sp1") {
+        ui.mode = crate::change::Mode::Overview;
+    }
+}
+
 /// A worktree space of rundr on its feature branch, three commits ahead of `origin/main`, with its Change view open in
 /// front of its panes (the view itself is the scene's to give). A second space is there for the sidebar to read as one.
 fn change_space(s: &mut Rundr, ahead: u32) {
@@ -517,6 +586,58 @@ fn change_review(s: &mut Rundr) {
     use crate::change::{ChangeView, fixture};
     change_space(s, 3);
     s.changes.insert("sp1".into(), ChangeView::ready(1, fixture::loaded(&explain_root(), fixture::Seed::default()), None));
+}
+
+/// The Change view of a change of three commits, read as All changes: the picker over "All changes · 3 commits" in the header, the commits'
+/// own sessions loaded when they are opened (`change::fixture_commits`: the newest is a merge; the lines each commit wrote are known, so
+/// reading adds up between the range and its commits). Its walkthrough has a step on each of two files. No git: a script picks commits by key
+/// (`space c`, `] g`) or by pressing the picker's rows.
+fn change_commits(s: &mut Rundr) {
+    use crate::change::{ChangeView, fixture_commits};
+    change_space(s, 3);
+    // The load ids of the commits' views start after the range's (1).
+    s.change_loads = 1;
+    let mut v = ChangeView::ready(1, fixture_commits::loaded(&explain_root()), None);
+    v.commits = fixture_commits::commits(&explain_root());
+    v.relink();
+    s.changes.insert("sp1".into(), v);
+}
+
+/// The player over the walkthrough of a run that left things out (`fixture_caveats::walkthrough`): its sub-bar carries the marks for the hunks the
+/// model did not see and the hunk it saw cut short, and for the 4 lines read in the range before a refresh; the rail's last group of the rest is the
+/// one the generator filled, with its mark. Part of the change is read, so the figure has lines to carry.
+fn change_caveats(s: &mut Rundr) {
+    use crate::change::{ChangeView, fixture, fixture_caveats};
+    change_space(s, 3);
+    let mut v = ChangeView::ready(1, fixture::loaded(&explain_root(), fixture::Seed { reading: fixture::Reading::Partial, ..Default::default() }), None);
+    v.install_walkthrough(Some(fixture_caveats::walkthrough()));
+    v.cover.set_carried(4);
+    v.rail.open.insert(1);
+    in_player(s, v);
+}
+
+/// Review over the whitespace fixture with the changes hidden and its files ticked (so the figure says how many lines it leaves out, with its
+/// mark) after a refresh that carried 6 lines over; the repository's files hold `docs/log.txt`, which a buffer reads as the start of a longer file,
+/// and a search for `needle` stops at three of its four matches.
+fn change_caveats_review(s: &mut Rundr) {
+    use crate::change::{fixture_caveats, fixture_ws};
+    spaces(s, fixture_ws::Reading::Ticks, true, false);
+    if let Some(v) = s.changes.get_mut("sp1") {
+        v.cover.set_carried(6);
+        if let Some(blobs) = v.blobs.as_mut() {
+            fixture_caveats::blobs(blobs);
+        }
+    }
+}
+
+/// The Overview of `change-overview` over a request whose list of checks was cut at the page the forge gave (`checks_more`): the Checks heading
+/// carries its mark.
+fn change_caveats_overview(s: &mut Rundr) {
+    use crate::change::fixture_overview;
+    change_overview(s);
+    let mut details = fixture_overview::details(rundr_core::model::now_ms());
+    details.checks_more = true;
+    s.requests.details.insert("sp1".into(), crate::requests::Detail::new(crate::requests::Fetch::Ready, Some(details)));
 }
 
 /// `change-review` with the Diff options menu open under its button in the header: hide whitespace changes and wrap lines (both off), and the
@@ -632,6 +753,83 @@ fn change_walk_summary(s: &mut Rundr) {
     use crate::change::{ChangeView, fixture};
     change_space(s, 3);
     in_player(s, ChangeView::ready(1, fixture::loaded(&explain_root(), fixture::Seed { summary: true, ..Default::default() }), None));
+}
+
+/// The player over the walkthrough with steps that ask for a close look and a rest of two groups (`fixture::walkthrough_look`), on its second step, which does: its
+/// strip says "Look closely" and why, the rail marks it and the third, and the scrubber has a dot over each of them. "Next" twice lands on the closing card.
+fn change_walk_look(s: &mut Rundr) {
+    use crate::change::{ChangeView, fixture};
+    change_space(s, 3);
+    let mut v = ChangeView::ready(1, fixture::loaded(&explain_root(), fixture::Seed { look: true, ..Default::default() }), None);
+    v.walk.step = 1;
+    in_player(s, v);
+}
+
+/// The player over `fixture::walkthrough_rich` on its fourth step: two excerpts from two files, each under its own header with a caption, the lines
+/// that carry a note lettered A, B and C in column A and the notes listed under their excerpt, and a look of kind "A contract to check" in the strip.
+/// The rail says "parse.rs +1" for the step. (Its `also` file and questions are in the data, and not drawn by this player.)
+fn change_walk_rich(s: &mut Rundr) {
+    use crate::change::{ChangeView, fixture};
+    change_space(s, 3);
+    let mut v = ChangeView::ready(1, fixture::loaded(&explain_root(), fixture::Seed { rich: true, ..Default::default() }), None);
+    v.walk.step = 3;
+    in_player(s, v);
+}
+
+/// The Read layout (`walk_layout`: read, the default) on `fixture::walkthrough_rich`'s fourth step, for a window 1600 points wide: the title and the prose at
+/// their measure, the look-closely callout (a contract), two excerpts from two files each under its header and caption with their notes in a column to the
+/// right, "Also in this step" (one file), "Questions to consider" and the footer's "Next" button (the last step: "Next: the rest").
+fn change_read(s: &mut Rundr) {
+    use crate::change::{ChangeView, fixture};
+    change_space(s, 3);
+    s.settings.walk_layout = Settings::default().walk_layout;
+    let mut v = ChangeView::ready(1, fixture::loaded(&explain_root(), fixture::Seed { rich: true, ..Default::default() }), None);
+    v.walk.step = 3;
+    in_player(s, v);
+}
+
+/// [`change_read`] for a narrow window (1000 by 700): the notes are listed under their excerpt and the steps' rail is the dropdown of the strip's "Step n of
+/// m", shown open.
+fn change_read_narrow(s: &mut Rundr) {
+    use crate::change::{ChangeView, fixture};
+    change_space(s, 3);
+    s.settings.walk_layout = Settings::default().walk_layout;
+    let mut v = ChangeView::ready(1, fixture::loaded(&explain_root(), fixture::Seed { rich: true, ..Default::default() }), None);
+    v.walk.step = 3;
+    v.rail.focus = true;
+    v.rail.cursor = 3;
+    in_player(s, v);
+}
+
+/// The page of the rest in the Read layout: the groups of files that need no close reading, with their notes and files, and "Finish review".
+fn change_read_rest(s: &mut Rundr) {
+    use crate::change::{ChangeView, fixture};
+    change_space(s, 3);
+    s.settings.walk_layout = Settings::default().walk_layout;
+    let mut v = ChangeView::ready(1, fixture::loaded(&explain_root(), fixture::Seed { rich: true, ..Default::default() }), None);
+    v.walk.step = 3;
+    v.walk.closing = true;
+    in_player(s, v);
+}
+
+/// [`change_read`] in a space whose agent terminal is there (`p1`, on `t1`, running Claude Code) and that tells its agent: a question pressed on the
+/// page is typed into that terminal, not copied.
+fn change_read_agent(s: &mut Rundr) {
+    change_read(s);
+    s.model.set_word("t1", Some("working".into()), Some("claude-code".into()), true);
+    screen(s, "p1", "t1", "claude> ");
+    s.set_tell("sp1", Some(true), None);
+}
+
+/// Review with the same walkthrough, part read: the rail has "The rest" under the steps, its first group open on the files it lists (a lockfile and a deleted file,
+/// with the marks the file tree gives them).
+fn change_rest(s: &mut Rundr) {
+    use crate::change::{ChangeView, fixture};
+    change_space(s, 3);
+    let seed = fixture::Seed { look: true, reading: fixture::Reading::Partial, ..Default::default() };
+    let mut v = ChangeView::ready(1, fixture::loaded(&explain_root(), seed), None);
+    v.rail.open.insert(0);
+    s.changes.insert("sp1".into(), v);
 }
 
 /// The player over a walkthrough file named by `RUNDR_WALK_FILE` (a `walkthrough.json`, as the generator wrote it), on the fixture
@@ -812,6 +1010,29 @@ fn change_summary(s: &mut Rundr) {
     use crate::change::{ChangeView, Panel, fixture};
     change_space(s, 3);
     let seed = fixture::Seed { reading: fixture::Reading::Marked, notes: true, ..Default::default() };
+    let mut v = ChangeView::ready(1, fixture::loaded(&explain_root(), seed), None);
+    v.panel = Panel::Summary { active: 0 };
+    s.changes.insert("sp1".into(), v);
+}
+
+/// [`change_summary`] over the walkthrough that marks steps for a close look (`fixture::walkthrough_look`: the second step, over the header's new field, and the
+/// third, over unchanged lines): the first hunk of `parse.rs` is marked, so the second step is read and the third is not, and the summary lists both under
+/// "Look closely", the one still to read first.
+fn change_summary_look(s: &mut Rundr) {
+    use crate::change::{ChangeView, Panel, fixture};
+    change_space(s, 3);
+    let seed = fixture::Seed { look: true, reading: fixture::Reading::Marked, notes: true, ..Default::default() };
+    let mut v = ChangeView::ready(1, fixture::loaded(&explain_root(), seed), None);
+    v.panel = Panel::Summary { active: 0 };
+    s.changes.insert("sp1".into(), v);
+}
+
+/// [`change_summary_look`] over `fixture::walkthrough_rich`: the closing summary also lists the fourth step, which has two excerpts and three notes, and the export
+/// (`notes-export-rich.md`) names both of its excerpts' lines and its lettered notes.
+fn change_summary_rich(s: &mut Rundr) {
+    use crate::change::{ChangeView, Panel, fixture};
+    change_space(s, 3);
+    let seed = fixture::Seed { rich: true, reading: fixture::Reading::Marked, notes: true, ..Default::default() };
     let mut v = ChangeView::ready(1, fixture::loaded(&explain_root(), seed), None);
     v.panel = Panel::Summary { active: 0 };
     s.changes.insert("sp1".into(), v);

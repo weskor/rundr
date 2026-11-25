@@ -215,6 +215,9 @@ impl Rundr {
     pub fn change_generate(&mut self, confirmed: bool) -> Result<(), String> {
         let id = self.change_front().map(str::to_owned).ok_or("no Change view is shown")?;
         let Some(v) = self.changes.get(&id) else { return Err("the change is not loaded yet".into()) };
+        if v.is_commit() {
+            return Err("the walkthrough covers all changes: choose All changes (space c) to make one".into());
+        }
         let (Some(change), true) = (v.change.clone(), v.ready_to_read()) else { return Err("there is no change to make a walkthrough of".into()) };
         if v.generation.running() {
             return Err("a walkthrough is already being generated".into());
@@ -250,14 +253,14 @@ impl Rundr {
             let result = rundr_explain::generator::generate(opts, &|p: Progress| say(Msg::Progress(p)));
             say(Msg::Done(result));
         });
-        if let Some(v) = self.changes.get_mut(id) {
+        if let Some(v) = self.change_all_mut(id) {
             v.generation = Gen { run: Some(Run { cancel, seen: Vec::new(), rx, simulated: None }), last: None };
         }
     }
 
     /// "Cancel": the model is stopped (the library kills its process group) and the run ends with a toast saying so.
     pub fn change_generate_cancel(&mut self) {
-        if let Some(run) = self.change_front().and_then(|id| self.changes.get(id)).and_then(|v| v.generation.run.as_ref()) {
+        if let Some(run) = self.change_front().and_then(|id| self.changes.get(id)).map(ChangeView::all_ref).and_then(|v| v.generation.run.as_ref()) {
             run.cancel.cancel();
         }
     }
@@ -266,10 +269,10 @@ impl Rundr {
     /// is going on.
     pub fn change_generate_pump(&mut self, tx: &mut Tx) -> bool {
         let mut changed = false;
-        let running: Vec<String> = self.changes.iter().filter(|(_, v)| v.generation.running()).map(|(id, _)| id.clone()).collect();
+        let running: Vec<String> = self.changes.iter().filter(|(_, v)| v.all_ref().generation.running()).map(|(id, _)| id.clone()).collect();
         for id in running {
             let mut ended = None;
-            if let Some(run) = self.changes.get_mut(&id).and_then(|v| v.generation.run.as_mut()) {
+            if let Some(run) = self.change_all_mut(&id).and_then(|v| v.generation.run.as_mut()) {
                 // A headless run (a scene) steps its clock faster than a worker runs, so the poll gives the worker a moment to say something
                 // before it goes on: what a script presses and `--at` stops at is then where the run really is.
                 let mut wait = crate::scenes::requested() && run.simulated.is_none();
@@ -317,13 +320,13 @@ impl Rundr {
 
     /// What `walkthrough.json` in `dir` holds, held to the diff of view `id` (the store's read: steps that do not fit it are dropped).
     fn walkthrough_in(&self, id: &str, dir: Option<&Path>) -> std::io::Result<Option<rundr_explain::model::Walkthrough>> {
-        let (Some(dir), Some(index)) = (dir, self.changes.get(id).and_then(|v| v.index.as_ref())) else { return Ok(None) };
+        let (Some(dir), Some(index)) = (dir, self.changes.get(id).map(ChangeView::all_ref).and_then(|v| v.index.as_ref())) else { return Ok(None) };
         rundr_explain::store::read_walkthrough(dir, index)
     }
 
     /// A run ended with `result`: what the view shows, and the toast.
     fn generation_ended(&mut self, id: &str, result: Result<Outcome, GenError>) {
-        let Some(v) = self.changes.get_mut(id) else { return };
+        let Some(v) = self.change_all_mut(id) else { return };
         v.generation.run = None;
         let outcome = match result {
             Ok(outcome) => outcome,
@@ -335,7 +338,7 @@ impl Rundr {
                 let found = self.walkthrough_in(id, path.parent());
                 match found {
                     Ok(Some(found)) => {
-                        if let Some(v) = self.changes.get_mut(id) {
+                        if let Some(v) = self.change_all_mut(id) {
                             v.install_walkthrough(Some(found));
                         }
                         if self.change_front() == Some(id) {
@@ -354,7 +357,7 @@ impl Rundr {
                 if failed {
                     // The toast goes in a few seconds and its title is one line: the view keeps the whole reason, with the way to the fix. What the
                     // card said it would use may be what failed, so it is found again.
-                    if let Some(v) = self.changes.get_mut(id) {
+                    if let Some(v) = self.change_all_mut(id) {
                         v.generation.last = Some(Last::Failed(err));
                     }
                     self.forget_walk_plan();
@@ -368,7 +371,7 @@ impl Rundr {
         };
         let written = self.walkthrough_in(id, Path::new(&outcome.path).parent()).ok().flatten();
         let (who, notes) = (ran_with(&outcome), outcome.notes.join(" "));
-        let Some(v) = self.changes.get_mut(id) else { return };
+        let Some(v) = self.change_all_mut(id) else { return };
         match outcome.status {
             Status::Walkthrough => {
                 v.generation.last = None;
@@ -406,7 +409,7 @@ impl Rundr {
     /// window in the process (the tests have many) are not touched.
     pub fn change_generate_stop_all(&mut self) {
         let deadline = Instant::now() + QUIT_WAIT;
-        for v in self.changes.values_mut() {
+        for v in self.changes.values_mut().map(ChangeView::all_mut) {
             let Some(run) = v.generation.run.take() else { continue };
             run.cancel.cancel();
             if run.simulated.is_some() {

@@ -126,6 +126,50 @@ fn walkthrough_round_trips() {
     assert_eq!(w.meta.cli, Cli::Claude);
 }
 
+fn walkthrough_with_look_and_rest() -> Value {
+    let mut w = walkthrough_fixture();
+    w["steps"][0]["look"] = json!({ "reason": "Callers relied on endless retries." });
+    w["rest"] = json!([{ "title": "Snapshots", "note": "Regenerated output.", "files": ["a.snap", "b.snap"] }]);
+    w
+}
+
+#[test]
+fn look_and_rest_round_trip() {
+    let w: Walkthrough = round_trip(walkthrough_with_look_and_rest());
+    assert_eq!(w.steps[0].look, Some(Look::new("Callers relied on endless retries.")));
+    assert_eq!(w.rest, vec![RestGroup { title: "Snapshots".into(), note: "Regenerated output.".into(), files: vec!["a.snap".into(), "b.snap".into()] }]);
+}
+
+#[test]
+fn an_old_walkthrough_loads_without_look_or_rest_and_is_written_back_unchanged() {
+    let old = walkthrough_fixture();
+    let w: Walkthrough = serde_json::from_value(old.clone()).expect("loads");
+    assert_eq!(w.steps[0].look, None);
+    assert!(w.rest.is_empty());
+    let back = serde_json::to_value(&w).expect("serializes");
+    assert_eq!(back, old);
+    assert!(back.get("rest").is_none() && back["steps"][0].get("look").is_none());
+
+    let compact = concat!(
+        r#"{"version":1,"kind":"walkthrough","title":"T","summary":"S","nodes":[],"edges":[],"#,
+        r#""steps":[{"id":"s1","title":"A","narration":"N","hunkId":"0123456789ab","hunkRef":"H1","path":"p","lineStart":0,"lineEnd":0,"excerpt":"+x","focus":[],"edges":[]}],"#,
+        r#""meta":{"generatedAt":"2026-11-19T10:00:00.000Z","cli":"claude","model":"m","attempts":1,"base":"a","head":"b"}}"#
+    );
+    let w: Walkthrough = serde_json::from_str(compact).expect("loads");
+    assert_eq!(serde_json::to_string(&w).expect("serializes"), compact);
+}
+
+#[test]
+fn look_is_written_inside_its_step_and_rest_between_steps_and_meta() {
+    let w: Walkthrough = serde_json::from_value(walkthrough_with_look_and_rest()).expect("loads");
+    let text = serde_json::to_string(&w).expect("serializes");
+    let at = |needle: &str| text.find(needle).unwrap_or_else(|| panic!("{needle} is not in {text}"));
+    assert!(at(r#""look":{"reason":"Callers relied on endless retries."}"#) > at(r#""steps":["#));
+    assert!(at(r#""look""#) < at(r#""rest""#));
+    assert!(at(r#""steps""#) < at(r#""rest""#) && at(r#""rest""#) < at(r#""meta""#));
+    assert!(text.contains(r#""rest":[{"title":"Snapshots","note":"Regenerated output.","files":["a.snap","b.snap"]}]"#));
+}
+
 #[test]
 fn a_fallback_summary_round_trips() {
     let fixture = json!({
@@ -160,8 +204,24 @@ fn coverage_round_trips_including_marked_and_via() {
     });
     let c: CoverageFile = round_trip(fixture);
     assert!(c.hunks["ba9876543210"].marked);
-    assert_eq!(c.hunks["ffffffffffff"].via, Via { review: true, walkthrough: true });
+    assert_eq!(c.hunks["ffffffffffff"].via, Via { review: true, walkthrough: true, ..Via::default() });
     assert!(!c.hunks["0123456789ab"].marked);
+}
+
+#[test]
+fn via_commit_is_written_only_when_set_and_a_file_without_it_loads() {
+    let c: CoverageFile = round_trip(json!({
+        "version": 1,
+        "hunks": {
+            "0123456789ab": { "seen": [1], "via": { "review": true, "commit": true } },
+            "ba9876543210": { "seen": [2], "via": { "commit": true } },
+            "ffffffffffff": { "seen": [3], "via": { "review": true } }
+        }
+    }));
+    assert_eq!(c.hunks["0123456789ab"].via, Via { review: true, commit: true, ..Via::default() });
+    assert_eq!(c.hunks["ba9876543210"].via, Via { commit: true, ..Via::default() });
+    assert!(!c.hunks["ffffffffffff"].via.commit);
+    assert_eq!(serde_json::to_value(Via::default()).expect("serializes"), json!({}));
 }
 
 #[test]
@@ -237,4 +297,105 @@ fn an_empty_files_map_serialises_to_the_exact_previous_bytes() {
     assert_eq!(serde_json::to_string(&c).expect("serializes"), r#"{"version":1,"hunks":{}}"#);
     c.files.insert("a".into(), FileView { viewed: true, digest: "x".into() });
     assert!(serde_json::to_string(&c).expect("serializes").contains(r#""files":{"a":{"viewed":true,"digest":"x"}}"#));
+}
+
+// ---- steps with several excerpts, look kinds, `also` and questions -------------------------------------------------------------
+
+fn walkthrough_with_a_rich_step() -> Value {
+    let mut w = walkthrough_fixture();
+    w["steps"][0]["excerpts"] = json!([
+        {
+            "hunkId": "0123456789ab", "hunkRef": "H1", "path": "src/app.ts", "lineStart": 1, "lineEnd": 2,
+            "excerpt": "-send(a);\n+send(a, retry);", "caption": "The call",
+            "notes": [{ "line": 1, "title": "Retry here", "body": "The count comes from config." }]
+        },
+        {
+            "hunkId": "ba9876543210", "hunkRef": "H2", "path": "src/util.ts", "lineStart": 0, "lineEnd": 1,
+            "excerpt": "+a\n+b", "notes": [{ "line": 0, "title": "A", "body": "B" }, { "line": 1, "title": "C", "body": "D" }]
+        }
+    ]);
+    w["steps"][0]["look"] = json!({ "reason": "Callers relied on endless retries.", "kind": "contract" });
+    w["steps"][0]["also"] = json!([{ "path": "docs/retry.md", "note": "Says retries are unlimited." }, { "path": "src/config.ts" }]);
+    w["steps"][0]["questions"] = json!(["What does the sixth failure do?"]);
+    w
+}
+
+#[test]
+fn excerpts_captions_notes_a_look_kind_also_and_questions_round_trip() {
+    let w: Walkthrough = round_trip(walkthrough_with_a_rich_step());
+    let step = &w.steps[0];
+    assert_eq!(step.excerpts.len(), 2);
+    assert_eq!(step.excerpts[0].caption, "The call");
+    assert_eq!(step.excerpts[1].caption, "", "no caption is an empty one");
+    assert_eq!(step.excerpts[1].notes.len(), 2);
+    assert_eq!(step.look.as_ref().map(|l| l.kind()), Some(LookKind::Contract));
+    assert_eq!(step.also[0], AlsoFile { path: "docs/retry.md".into(), note: Some("Says retries are unlimited.".into()) });
+    assert_eq!(step.also[1].note, None);
+    assert_eq!(step.questions, ["What does the sixth failure do?"]);
+    // The views of the step: its two excerpts, the letters across them, and every file it names once.
+    assert_eq!(step.excerpt_count(), 2);
+    assert_eq!(step.excerpts().map(|e| e.path).collect::<Vec<_>>(), ["src/app.ts", "src/util.ts"]);
+    assert_eq!(step.excerpts().map(|e| e.line_count()).collect::<Vec<_>>(), [2, 2]);
+    assert_eq!(step.lettered_notes().iter().map(|(letter, at, n)| (*letter, *at, n.line)).collect::<Vec<_>>(), [('A', 0, 1), ('B', 1, 0), ('C', 1, 1)]);
+    assert_eq!(step.paths(), ["src/app.ts", "src/util.ts", "docs/retry.md", "src/config.ts"]);
+}
+
+#[test]
+fn a_step_without_excerpts_is_read_as_one_built_from_its_flat_fields_and_written_back_as_it_was() {
+    let old = walkthrough_fixture();
+    let w: Walkthrough = serde_json::from_value(old.clone()).expect("loads");
+    let step = &w.steps[0];
+    assert!(step.excerpts.is_empty() && step.also.is_empty() && step.questions.is_empty());
+    let only: Vec<ExcerptRef> = step.excerpts().collect();
+    assert_eq!(only.len(), 1);
+    assert_eq!((only[0].hunk_id, only[0].hunk_ref, only[0].path, only[0].line_start, only[0].line_end), ("0123456789ab", "H1", "src/app.ts", 1, 2));
+    assert_eq!((only[0].excerpt, only[0].caption, only[0].notes.len()), ("-send(a);\n+send(a, retry);", "", 0));
+    assert_eq!(step.excerpt_at(1), None);
+    assert!(step.lettered_notes().is_empty());
+    assert_eq!(step.paths(), ["src/app.ts"]);
+    assert_eq!(serde_json::to_value(&w).expect("serializes"), old);
+    // And a look with no kind has none to write, and is read as a risk.
+    let mut with_look = old;
+    with_look["steps"][0]["look"] = json!({ "reason": "Callers relied on endless retries." });
+    let w: Walkthrough = round_trip(with_look);
+    assert_eq!(w.steps[0].look.as_ref().map(|l| (l.kind, l.kind())), Some((None, LookKind::Risk)));
+}
+
+#[test]
+fn set_excerpts_makes_the_flat_fields_the_first_one_and_stores_nothing_extra_for_a_plain_single_excerpt() {
+    let excerpt = |hunk: &str, path: &str, from: u32, to: u32, text: &str| Excerpt {
+        hunk_id: hunk.into(),
+        hunk_ref: "H9".into(),
+        path: path.into(),
+        line_start: from,
+        line_end: to,
+        excerpt: text.into(),
+        caption: String::new(),
+        notes: vec![],
+    };
+    let mut step = Step { id: "s1".into(), title: "T".into(), narration: "N".into(), ..Step::default() };
+    step.set_excerpts(vec![excerpt("aaaaaaaaaaaa", "a.rs", 3, 4, "+x\n+y")]);
+    assert!(step.excerpts.is_empty(), "the flat fields already say it");
+    assert_eq!((step.hunk_id.as_str(), step.hunk_ref.as_str(), step.path.as_str(), step.line_start, step.line_end, step.excerpt.as_str()), ("aaaaaaaaaaaa", "H9", "a.rs", 3, 4, "+x\n+y"));
+    let json = serde_json::to_string(&step).expect("json");
+    assert!(!json.contains("excerpts") && !json.contains("caption") && !json.contains("also") && !json.contains("questions"), "{json}");
+    // Two excerpts: both stored, the flat fields the first's.
+    step.set_excerpts(vec![excerpt("bbbbbbbbbbbb", "b.rs", 0, 0, "+z"), excerpt("cccccccccccc", "c.rs", 5, 6, "+p\n+q")]);
+    assert_eq!(step.excerpts.len(), 2);
+    assert_eq!((step.hunk_id.as_str(), step.path.as_str(), step.line_start), ("bbbbbbbbbbbb", "b.rs", 0));
+    // A caption alone is worth storing.
+    let mut captioned = excerpt("dddddddddddd", "d.rs", 1, 1, "+w");
+    captioned.caption = "Why".into();
+    step.set_excerpts(vec![captioned]);
+    assert_eq!(step.excerpts.len(), 1);
+    assert_eq!(step.path, "d.rs");
+    // The mirror is held on demand too: a file whose flat fields disagree with its first excerpt is made to agree.
+    step.path = "elsewhere.rs".into();
+    step.mirror_first();
+    assert_eq!(step.path, "d.rs");
+}
+
+#[test]
+fn the_letters_of_notes_run_on_across_a_step_in_order() {
+    assert_eq!((0..5).map(note_letter).collect::<String>(), "ABCDE");
 }

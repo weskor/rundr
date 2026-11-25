@@ -8,19 +8,17 @@
 use super::diagram;
 use super::generate::Last;
 use super::genview;
-use super::layout::{self, GAP, ICON, SLOT, TEXT_PAD, TRAIL};
 use super::pan;
 use super::plan::PlanState;
-use super::sizing::{self, Ask, Sizes, CAPTION_LINE, CAPTION_PAD, HEAD_H, TRANSPORT_H};
-use super::view::{self, CodeLine, Look};
+use super::sizing::{self, Ask, Sizes, CAPTION_LINE, CAPTION_PAD, TRANSPORT_H};
+use super::view;
 use super::ChangeView;
 use crate::icons;
+use crate::settings::WalkLayout;
 use crate::state::Rundr;
 use crate::views;
-use rune::{Color, Cursor, Drag, El, Phase, ScrollSpec, Span, TextHighlight, TextStyle, Tx, col, el, icon, rich, row, text};
-use rune_kit::diff::LineKind;
+use rune::{Color, Cursor, Drag, El, Phase, ScrollSpec, Span, TextHighlight, TextStyle, Tx, col, el, rich, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Kit};
-use rune_theme_opencode::file_icons;
 use rundr_explain::model::{Step, Walkthrough};
 
 /// The key a script finds the lit word's mark by.
@@ -58,6 +56,7 @@ pub fn build(s: &Rundr, v: &ChangeView, k: &Kit, space: &str) -> El {
     match v.walkthrough.as_ref() {
         None => none_state(s, v, k),
         Some(w) if v.steps().is_empty() => summary_state(s, w, v, k),
+        Some(_) if s.walk_is_read() => super::readview::build(s, v, k, space),
         Some(w) => player(s, v, w, k, space),
     }
 }
@@ -142,8 +141,11 @@ fn summary_state(s: &Rundr, w: &Walkthrough, v: &ChangeView, k: &Kit) -> El {
 
 fn player(s: &Rundr, v: &ChangeView, w: &Walkthrough, k: &Kit, space: &str) -> El {
     let n = v.walk.step.min(w.steps.len() - 1);
+    if v.walk.closing && !v.rest().is_empty() {
+        return closing(s, v, k, space, n);
+    }
     let step = &w.steps[n];
-    let side = view::rail_with(v, k, Some(n));
+    let side = (!super::read::rail_folded(v.tree.card_w)).then(|| view::rail_with(v, k, Some(n)));
     // Every height below is this one call's: the stage, the band, the code and the boundary's handle are built from it, and the layout reports it
     // back with the column's size for the keys, the drag and the code's scroll.
     let sizes = sizes_of(s, v, n, k);
@@ -155,13 +157,30 @@ fn player(s: &Rundr, v: &ChangeView, w: &Walkthrough, k: &Kit, space: &str) -> E
         .min_w(0.0)
         .min_h(0.0)
         .on_layout(move |s: &mut Rundr, r: [f32; 4]| s.walk_main_box(&key, [r[2], r[3]]))
-        .child(view::strip(v, k, Some(n)))
+        .child(view::strip(v, k, Some(n), Some(WalkLayout::Play)))
         .child(stage(s, v, k, space, sizes.stage))
         .child(narration(v, step, k, sizes.band))
         .child(transport(s, v, k, n))
-        .child(code(s, v, step, n, k, sizes))
+        .child(super::stack::panel(s, v, step, n, k, sizes))
         .child(handle(s, k, sizes));
-    row().key("walk").w_full().grow(1.0).min_h(0.0).child(side).child(main)
+    row().key("walk").w_full().grow(1.0).min_h(0.0).children(side).child(main)
+}
+
+/// After the last step of a walkthrough that has a rest: the rail with no step selected, then a strip, the closing card (see
+/// [`super::restview`]) and the transport, whose previous button goes back to the last step. No narration, no diagram, no code.
+fn closing(s: &Rundr, v: &ChangeView, k: &Kit, space: &str, n: usize) -> El {
+    let key = space.to_owned();
+    let main = col()
+        .key("walk-main")
+        .grow(1.0)
+        .min_w(0.0)
+        .min_h(0.0)
+        .on_layout(move |s: &mut Rundr, r: [f32; 4]| s.walk_main_box(&key, [r[2], r[3]]))
+        .child(super::restview::strip(v, k))
+        .child(super::restview::card(v, k))
+        .child(transport(s, v, k, n));
+    let side = (!super::read::rail_folded(v.tree.card_w)).then(|| view::rail_with(v, k, None));
+    row().key("walk").w_full().grow(1.0).min_h(0.0).children(side).child(main)
 }
 
 /// The narration's type.
@@ -285,21 +304,22 @@ fn transport(s: &Rundr, v: &ChangeView, k: &Kit, n: usize) -> El {
         let b = super::view::leaves_keys(b);
         views::tip_keys(&s.keymap, b, label, Some(action))
     };
-    let previous = button(&icons::STEP_BACK, "walk-prev", "Previous step", "change.walk:previous", n == 0, IconButtonVariant::GhostMuted);
+    let closing = v.walk.closing;
+    let previous = button(&icons::STEP_BACK, "walk-prev", "Previous step", "change.walk:previous", n == 0 && !closing, IconButtonVariant::GhostMuted);
     let play = button(
         if playing { &icons::PAUSE } else { &icons::PLAY },
         "walk-play",
         if playing { "Pause" } else { "Play" },
         "change.walk:play",
-        false,
+        closing,
         IconButtonVariant::Contrast,
     );
-    let next = button(&icons::STEP_FORWARD, "walk-next", "Next step", "change.walk:next", n + 1 >= count, IconButtonVariant::GhostMuted);
-    // One segment per step: the ones before this one full, this one filling with the position inside the step.
+    let next = button(&icons::STEP_FORWARD, "walk-next", "Next step", "change.walk:next", closing || (n + 1 >= count && v.rest().is_empty()), IconButtonVariant::GhostMuted);
+    // One segment per step: the ones before this one full, this one filling with the position inside the step (all of them, on the closing card).
     let progress = v.walk.progress() as f32;
     let segments: Vec<El> = (0..count)
         .map(|i| {
-            let fill = if i < n { 1.0 } else if i == n { progress } else { 0.0 };
+            let fill = if i < n || closing { 1.0 } else if i == n { progress } else { 0.0 };
             let mut track = row().key("track").w_full().h(4.0).radius(k.radius.xs).fill(c.layer_03);
             if fill > 0.0 {
                 track = track.child(el().key("fill").grow(fill).h(4.0).radius(k.radius.xs).fill(c.icon_accent).a11y_hidden());
@@ -308,17 +328,26 @@ fn transport(s: &Rundr, v: &ChangeView, k: &Kit, n: usize) -> El {
                 track = track.child(el().grow(1.0 - fill).h(4.0).a11y_hidden());
             }
             let title = v.steps()[i].title.clone();
-            row()
+            let (said, dot) = match v.look_of(i) {
+                Some(reason) => (format!("Step {}: {title}. Look closely: {reason}", i + 1), true),
+                None => (format!("Step {}: {title}", i + 1), false),
+            };
+            let mut segment = row()
                 .key(format!("scrub-{i}"))
                 .grow(1.0)
                 .min_w(0.0)
                 .h(TRANSPORT_H - 12.0)
                 .items_center()
                 .cursor(rune::Cursor::Pointer)
-                .label(format!("Step {}: {title}", i + 1))
-                .help(format!("Step {}: {title}", i + 1))
+                .label(said.clone())
+                .help(said)
                 .on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.change_step(i, tx))
-                .child(track)
+                .child(track);
+            // A step that asks for a close look is marked above its segment: a dot in the warning colour, which the words of its tooltip explain.
+            if dot {
+                segment = segment.child(el().key(format!("scrub-look-{i}")).absolute(0.0, 5.0).size(6.0, 6.0).radius(3.0).fill(c.warning.icon).a11y_hidden());
+            }
+            segment
         })
         .collect();
     let scrub = row()
@@ -373,104 +402,7 @@ fn walk_speed(v: &ChangeView) -> String {
     if f.fract() == 0.0 { format!("{f:.0}") } else { format!("{f}") }
 }
 
-// ---- the code ----------------------------------------------------------------------------------------------------------------
-
-/// The step's excerpt: where it is (the file's icon and path, the signature of the hunk, what the excerpt adds and removes), then its
-/// lines on Review's column grid: the bar, column A (a seen line's mark), the two numbers, the code with its syntax colours and
-/// the change style's tints. When the hunk is not in the diff the excerpt's own text is shown, without numbers.
-fn code(s: &Rundr, v: &ChangeView, step: &Step, n: usize, k: &Kit, sizes: Sizes) -> El {
-    let c = &k.c;
-    let l = Look::new(k, s.settings.change_style);
-    let place = v.step_place(n);
-    let mut rows: Vec<El> = Vec::new();
-    let (mut adds, mut dels, mut widest) = (0usize, 0usize, 0u32);
-    let title = match place {
-        Some((f, h)) => {
-            let (f, h) = (f as usize, h as usize);
-            let hunk = &v.diff.files()[f].hunks[h];
-            let end = (step.line_end as usize).min(hunk.lines.len().saturating_sub(1));
-            for i in step.line_start as usize..=end {
-                let Some(ln) = hunk.lines.get(i) else { break };
-                match ln.kind {
-                    LineKind::Added => adds += 1,
-                    LineKind::Removed => dels += 1,
-                    LineKind::Context => {}
-                }
-                widest = widest.max(super::columns(&ln.text));
-                let colours = v.line_colours(f, h, i);
-                let spec = CodeLine {
-                    kind: ln.kind,
-                    old: ln.old,
-                    new: ln.new,
-                    code: &ln.text,
-                    colours: &colours,
-                    words: &ln.changes,
-                    no_newline: ln.no_newline,
-                    seen: v.line_seen(f, h, i),
-                    note: false,
-                    selected: false,
-                    emphasised: false,
-                    selectable: false,
-                    buffer: false,
-                    quiet: false,
-                };
-                rows.push(view::code_row(v, &l, usize::MAX, &spec, false).key(format!("l{i}")));
-            }
-            v.hunk_title(f, h)
-        }
-        None => {
-            for (i, raw) in step.excerpt.lines().enumerate() {
-                let (kind, code) = match raw.chars().next() {
-                    Some('+') => (LineKind::Added, &raw[1..]),
-                    Some('-') => (LineKind::Removed, &raw[1..]),
-                    Some(_) => (LineKind::Context, &raw[raw.char_indices().nth(1).map_or(raw.len(), |(at, _)| at)..]),
-                    None => (LineKind::Context, raw),
-                };
-                match kind {
-                    LineKind::Added => adds += 1,
-                    LineKind::Removed => dels += 1,
-                    LineKind::Context => {}
-                }
-                widest = widest.max(super::columns(code));
-                let spec = CodeLine { kind, old: None, new: None, code, colours: &[], words: &[], no_newline: false, seen: false, note: false, selected: false, emphasised: false, selectable: false, buffer: false, quiet: false };
-                rows.push(view::code_row(v, &l, usize::MAX, &spec, false).key(format!("l{i}")));
-            }
-            step.hunk_ref.clone()
-        }
-    };
-    let digits = v.gutter_digits();
-    // The viewport's width as the last frame laid it out, so the rows fill it when the code is narrower than it.
-    let view_w = rune::memo::layout(&code_key(n)).map_or(0.0, |r| r[2]);
-    let content_w = layout::text_x(l.adv, digits, l.bar, l.cells()) + widest as f32 * l.adv + TRAIL;
-    let kind = icon(file_icons::file(&step.path), ICON).key("file-icon").a11y_hidden();
-    let mut cell = row()
-        .key("cell")
-        .grow(1.0)
-        .min_w(0.0)
-        .items_center()
-        .gap(GAP)
-        .pl(TEXT_PAD)
-        .pr(TRAIL)
-        .child(row().key("path").items_center().min_w(0.0).shrink().child(view::path_el(&l, &step.path)))
-        .child(text(title).font(l.small).color(l.muted).truncate().min_w(0.0).shrink().key("signature"))
-        .child(row().key("space").grow(1.0).a11y_hidden());
-    if let Some(d) = view::delta(&l, adds, dels) {
-        cell = cell.child(d);
-    }
-    let lead = view::lead(&l, digits, HEAD_H - 1.0, el().key("slot").size(SLOT, SLOT).a11y_hidden(), Some(kind));
-    let head = row().key("walk-code-head").w_full().h(HEAD_H - 1.0).items_center().fill(l.header_bg).child(lead).child(cell);
-    let scroll = col()
-        .key(code_key(n))
-        .w_full()
-        .grow(1.0)
-        .min_h(0.0)
-        .fill(l.bg)
-        .scroll(ScrollSpec { stick_bottom: false })
-        .scroll_xy()
-        .child(col().key("lines").w_full().min_w(content_w.max(view_w)).role("list").label("Code of the step").children(rows));
-    let rule = |key: &'static str| el().key(key).w_full().h(1.0).fill(c.border_weak).a11y_hidden();
-    col().key("walk-code").w_full().h(sizes.code).child(head).child(rule("rule")).child(scroll)
-}
+// ---- the code (the panel is [`super::stack`]'s) ---------------------------------------------------------------------------------
 
 /// The boundary between the transport bar and the code panel: a strip [`GRAB_H`] tall centred on it, over both, that the pointer resizes the
 /// panel with (see [`Rundr::walk_code_drag`]). Its line shows while the pointer is over it and while it is dragged. A double press gives the
@@ -508,10 +440,30 @@ fn handle(s: &Rundr, k: &Kit, sizes: Sizes) -> El {
 // ---- the footer ---------------------------------------------------------------------------------------------------------------
 
 /// Where the player is and the keys it has, as the footer of Review says its own.
-pub fn footer(_s: &Rundr, v: &ChangeView, k: &Kit) -> El {
+pub fn footer(s: &Rundr, v: &ChangeView, k: &Kit) -> El {
     let c = &k.c;
-    let place = format!("Step {} of {} \u{b7} {}x \u{b7} {}", v.walk.step + 1, v.steps().len(), walk_speed(v), if v.walk.playing { "playing" } else { "paused" });
-    let hint = "space play or pause \u{b7} n next \u{b7} p previous \u{b7} r replay \u{b7} < > speed \u{b7} m mute \u{b7} j k scroll the code \u{b7} Enter open in Review";
+    let read = s.walk_is_read();
+    let place = if v.walk.closing {
+        format!("After step {} \u{b7} The rest", v.steps().len())
+    } else if read {
+        format!("Step {} of {}{}", v.walk.step + 1, v.steps().len(), if v.walk.playing { " \u{b7} speaking" } else { "" })
+    } else {
+        format!("Step {} of {} \u{b7} {}x \u{b7} {}", v.walk.step + 1, v.steps().len(), walk_speed(v), if v.walk.playing { "playing" } else { "paused" })
+    };
+    let speak = if !s.speech.available() {
+        "space speaking is not available here"
+    } else if v.walk.playing {
+        "space pause"
+    } else {
+        "space speak the step"
+    };
+    let hint = if read {
+        format!("{speak} \u{b7} h l previous, next \u{b7} j k scroll \u{b7} ]c [c blocks \u{b7} Enter open in Review \u{b7} d map \u{b7} v play layout \u{b7} c note on a line")
+    } else if v.walk.closing {
+        "p previous \u{b7} r replay the last step \u{b7} press a file to open it in Review \u{b7} Enter open the first file in Review".to_owned()
+    } else {
+        "space play or pause \u{b7} n next \u{b7} p previous \u{b7} r replay \u{b7} < > speed \u{b7} m mute \u{b7} j k scroll the code \u{b7} Enter open in Review \u{b7} v read layout".to_owned()
+    };
     row()
         .key("change-footer")
         .w_full()

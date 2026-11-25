@@ -6,9 +6,9 @@ use super::keys::Act;
 use super::{ChangeView, index_file};
 use crate::state::Rundr;
 use rune::Tx;
-use rundr_explain::coverage::{ClosingSummary, Standing, closing_summary, hunk_standings};
+use rundr_explain::coverage::{ClosingSummary, LookEntry, Standing, closing_summary, hunk_standings};
 use rundr_explain::model::Note;
-use rundr_explain::notes::{anchor_text, note_anchor, notes_to_markdown, order_notes};
+use rundr_explain::notes::{anchor_text, note_anchor, notes_to_markdown_with_commits, order_notes};
 use rundr_explain::store;
 
 /// The panel in front of the diff, if there is one.
@@ -48,6 +48,8 @@ pub struct Summary {
     pub figures: ClosingSummary,
     /// Reviewed, then scrolled past, then pending, each in diff order.
     pub hunks: Vec<SummaryHunk>,
+    /// The steps of the walkthrough that ask for a close look, not read yet first.
+    pub looks: Vec<LookEntry>,
 }
 
 impl ChangeView {
@@ -89,16 +91,29 @@ impl ChangeView {
     }
 
     /// Whether note `n`'s hunk is no longer in the diff (a refresh moved the range, or the code was rewritten): the notes list and the
-    /// export say so.
+    /// export say so. A note written in a commit's view that has no line here is not "unanchored": it is listed under its commit
+    /// ([`ChangeView::note_origin`]).
     pub fn note_unanchored(&self, n: usize) -> bool {
+        if self.notes.foreign_of(n).is_some() {
+            return false;
+        }
         let (Some(note), Some(index)) = (self.notes.get(n), self.index.as_ref()) else { return false };
         !index.files.iter().any(|f| f.hunks.iter().any(|h| h.id == note.hunk_id))
+    }
+
+    /// What the notes list says of a note written in a commit's view: "commit 1a2b3c4" where it is on a line of this diff, "From commit
+    /// 1a2b3c4" where it has none.
+    pub fn note_origin(&self, n: usize) -> Option<String> {
+        let (sha, mapped) = self.notes.foreign_of(n)?;
+        let short = super::commits::short(&sha);
+        Some(if mapped { format!("commit {short}") } else { format!("From commit {short}") })
     }
 
     /// The closing summary of the change as it stands.
     pub fn summary(&self) -> Option<Summary> {
         let index = self.index.as_ref()?;
-        let figures = closing_summary(index, &self.cover.file(), &self.notes.file(), &self.cover.excluded());
+        // Its notes are the ones the view shows: those written here and those written in the commits.
+        let figures = ClosingSummary { notes: self.notes.count() as u32, ..closing_summary(index, &self.cover.file(), &self.notes.file(), &self.cover.excluded()) };
         let mut hunks: Vec<SummaryHunk> = hunk_standings(index, &self.cover.file(), &self.cover.excluded())
             .into_iter()
             .filter_map(|(fi, hi, standing)| {
@@ -115,7 +130,10 @@ impl ChangeView {
             Standing::Pending => 2,
         };
         hunks.sort_by_key(|h| rank(h.standing));
-        Some(Summary { figures, hunks })
+        // The look-closely steps, the ones not read yet first (the walkthrough's order within each).
+        let mut looks = self.looks();
+        looks.sort_by_key(|l| l.read);
+        Some(Summary { figures, hunks, looks })
     }
 
     /// Every countable hunk is read: the footer offers the summary.
@@ -128,7 +146,8 @@ impl ChangeView {
     /// closing summary appears when the last one has just become read, and goes when one stops being so. A change that is already
     /// read when it is first looked at offers nothing.
     pub fn watch_offer(&mut self) {
-        let now = self.all_read();
+        // The closing summary is about All changes, so a commit that is read through offers nothing.
+        let now = self.all_read() && !self.is_commit();
         if now && self.was_read == Some(false) {
             self.offer = true;
         }
@@ -161,6 +180,11 @@ impl Rundr {
         match act {
             Act::OpenNotes => return self.change_open_notes(id, tx),
             Act::OpenFiles => return self.change_open_files(id),
+            Act::OpenCommits => return self.change_open_commits(id),
+            Act::NextCommit | Act::PrevCommit => {
+                self.change_step_commit(act == Act::NextCommit, tx);
+                return true;
+            }
             Act::OpenGrep => return self.change_open_grep(id, tx),
             Act::OpenSummary => return self.change_open_summary(id, tx),
             Act::TreeToggle | Act::TreeFocus => return self.change_tree_act(id, act, tx),
@@ -194,13 +218,15 @@ impl Rundr {
     /// `j`, `k` and `Enter` in the list of notes or the summary. Every other key is the panel's too: none reaches the diff.
     fn change_panel_list_act(&mut self, id: &str, act: Act, tx: &mut Tx) -> bool {
         let Some(v) = self.changes.get_mut(id) else { return true };
-        let (notes, hunks) = (v.listed_notes(), v.summary().map(|s| s.hunks).unwrap_or_default());
+        let (notes, summary_rows) = (v.listed_notes(), v.summary());
         let (summary, active) = match v.panel {
             Panel::Notes { active } => (false, active),
             Panel::Summary { active } => (true, active),
             _ => return false,
         };
-        let len = if summary { hunks.len() } else { notes.len() };
+        // The summary has one cursor over its rows as drawn: the look-closely steps, then the hunks.
+        let (looks, hunks) = summary_rows.map_or_else(|| (Vec::new(), Vec::new()), |s| (s.looks, s.hunks));
+        let len = if summary { looks.len() + hunks.len() } else { notes.len() };
         let current = active.min(len.saturating_sub(1));
         let moved = match act {
             Act::Down => Some((current + 1).min(len.saturating_sub(1))),
@@ -211,12 +237,14 @@ impl Rundr {
         };
         if let Some(to) = moved {
             v.panel = if summary { Panel::Summary { active: to } } else { Panel::Notes { active: to } };
-            tx.scroll_into_view(if summary { super::panels::summary_row_key(to) } else { super::panels::notes_row_key(to) });
+            tx.scroll_into_view(if summary { super::panels::summary_row_key(to, &looks) } else { super::panels::notes_row_key(to) });
             return true;
         }
         if act == Act::Activate {
             if summary {
-                if let Some(h) = hunks.get(current) {
+                if let Some(l) = looks.get(current) {
+                    self.change_jump_step(l.step, tx);
+                } else if let Some(h) = hunks.get(current - looks.len()) {
                     v.panel = Panel::None;
                     v.goto(h.f, h.h, None, tx);
                     self.change_remember(tx);
@@ -232,8 +260,9 @@ impl Rundr {
     /// False when there was none; the view stays whatever the answer.
     pub fn change_peel(&mut self, tx: &mut Tx) -> bool {
         let Some(id) = self.change_front().map(str::to_owned) else { return false };
-        if self.change_picker.is_open() {
+        if self.change_picker.is_open() || self.change_commits.is_open() {
             self.change_picker.close();
+            self.change_commits.close();
             return true;
         }
         let Some(v) = self.changes.get_mut(&id) else { return false };
@@ -249,6 +278,9 @@ impl Rundr {
             v.selection = None;
         } else if v.search.open {
             self.change_search_cancel(tx);
+        } else if v.mode == super::Mode::Overview && v.overview.cursor.is_some() {
+            // The cursor on a check or a commit lets go, and `j` and `k` scroll the page again.
+            v.overview.cursor = None;
         } else {
             return false;
         }
@@ -265,6 +297,7 @@ impl Rundr {
     /// `space n`: the list of notes, on the note the cursor is on or the first.
     fn change_open_notes(&mut self, id: &str, tx: &mut Tx) -> bool {
         self.change_picker.close();
+        self.change_commits.close();
         if let Some(v) = self.changes.get_mut(id) {
             v.compose_cancel();
             let listed = v.listed_notes();
@@ -275,9 +308,13 @@ impl Rundr {
         true
     }
 
-    /// `space e` and the command `change.summary`: the closing summary.
+    /// `space e` and the command `change.summary`: the closing summary, which is about All changes: a commit's view goes back to it first.
     pub fn change_open_summary(&mut self, id: &str, tx: &mut Tx) -> bool {
         self.change_picker.close();
+        self.change_commits.close();
+        if self.changes.get(id).is_some_and(ChangeView::is_commit) {
+            self.change_leave_commit(id, tx);
+        }
         if let Some(v) = self.changes.get_mut(id) {
             v.compose_cancel();
             v.offer = false;
@@ -296,6 +333,16 @@ impl Rundr {
 
     /// Enter on a note in the list, or a press on it: the cursor goes to the note's line, its file unfolded.
     pub fn change_jump_note(&mut self, id: &str, n: usize, tx: &mut Tx) {
+        // A note written in a commit that has no line in this diff (the line was rewritten later, or it was on a removed line): the commit's view.
+        if let Some((sha, false)) = self.changes.get(id).and_then(|v| v.notes.foreign_of(n)) {
+            if let Some(v) = self.changes.get_mut(id) {
+                v.panel = Panel::None;
+            }
+            if let Err(message) = self.change_pick_source(id, super::commits::Pick::Commit(sha), tx) {
+                self.toast("Notes", message, false, None);
+            }
+            return;
+        }
         let Some(v) = self.changes.get_mut(id) else { return };
         let Some(target) = v.note_target_of(n) else {
             return self.toast("Notes", "That note's hunk is no longer in this diff.", false, None);
@@ -325,8 +372,9 @@ impl Rundr {
     pub fn change_export(&mut self, tx: &mut Tx) {
         let Some(id) = self.change_front().map(str::to_owned) else { return };
         let Some(v) = self.changes.get_mut(&id) else { return };
+        let looks = v.looks();
         let (Some(change), Some(index)) = (v.change.as_ref(), v.index.as_ref()) else { return };
-        let markdown = notes_to_markdown(change, index, &v.notes.file());
+        let markdown = notes_to_markdown_with_commits(change, index, &v.notes.file(), &looks, &v.notes.foreign());
         let Some(dir) = v.notes.dir() else {
             return self.toast("Could not export the notes", "This change has no session folder to write into.", true, None);
         };

@@ -1,0 +1,13 @@
+{
+  "iid": 42,
+  "title": "Add MR thread creation",
+  "web_url": "https://gitlab.com/pingdotgg/t3code/-/merge_requests/42",
+  "target_branch": "main",
+  "source_branch": "feature/mr-threads",
+  "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "state": "closed",
+  "closed_at": "2026-08-23T10:00:00Z",
+  "source_project_id": 101,
+  "target_project_id": 100,
+  "source_project": { "path_with_namespace": "octocat/t3code" }
+}

@@ -879,18 +879,41 @@ impl Rundr {
                 }
                 return;
             }
+            "change.commits" => {
+                let Some(id) = self.change_front().map(str::to_owned) else { return self.fail("no Change view is shown") };
+                self.change_open_commits(&id);
+                return;
+            }
+            "change.commit" => {
+                if let Err(e) = self.change_commit_command(arg(a, "to").unwrap_or_default(), tx) {
+                    return self.fail(e);
+                }
+                return;
+            }
             "change.mode" => {
-                let Some(mode) = arg(a, "mode").and_then(Mode::parse) else { return self.fail("change.mode is \"walkthrough\" or \"review\"") };
+                let Some(mode) = arg(a, "mode").and_then(Mode::parse) else { return self.fail("change.mode is \"overview\", \"walkthrough\" or \"review\"") };
                 if self.change_front().is_none() {
                     return self.fail("no Change view is shown");
                 }
                 self.change_mode(mode, tx);
                 return;
             }
+            "change.overview" => {
+                let Some(section) = arg(a, "section").and_then(crate::change::overview::Section::parse) else { return self.fail("change.overview: section is \"description\", \"checks\" or \"commits\"") };
+                let Some(id) = self.change_front().map(str::to_owned) else { return self.fail("no Change view is shown") };
+                // The page is shown first; the jump is made once it has been laid out.
+                if self.changes.get(&id).is_none_or(|v| v.mode != Mode::Overview) {
+                    self.change_mode(Mode::Overview, tx);
+                }
+                if let Some(v) = self.changes.get_mut(&id) {
+                    v.overview.pending = Some(section);
+                }
+                return;
+            }
             "change.walk" => {
                 let to = arg(a, "to").unwrap_or_default();
                 if crate::change::playback::WalkAct::parse(to).is_none() {
-                    return self.fail(format!("change.walk: no such action {to:?}: play, next, previous, replay, faster, slower, speed, mute, open, pan-left, pan-right, pan-up, pan-down, recentre, code-grow, code-shrink, code-auto, here"));
+                    return self.fail(format!("change.walk: no such action {to:?}: layout, layout-read, layout-play, map, steps, up, down, play, next, previous, replay, faster, slower, speed, mute, open, pan-left, pan-right, pan-up, pan-down, recentre, code-grow, code-shrink, code-auto, here"));
                 }
                 if self.change_front().is_none() {
                     return self.fail("no Change view is shown");
@@ -904,6 +927,26 @@ impl Rundr {
                 if let Err(e) = self.open_request(&id) {
                     return self.fail(e);
                 }
+                return;
+            }
+            "request.tell" | "request.tell_enter" => {
+                let Some(id) = owned(a, "space").or_else(|| self.model.active.clone()) else { return self.fail("no space to tell the agent of") };
+                if self.model.space(&id).is_none() {
+                    return self.fail(format!("no space {id:?}"));
+                }
+                let now = self.tell_setting(&id);
+                let enter = name == "request.tell_enter";
+                let current = if enter { now.enter } else { now.on };
+                let value = match arg(a, "value").unwrap_or("toggle") {
+                    "on" => true,
+                    "off" => false,
+                    "toggle" => !current,
+                    other => return self.fail(format!("{name}: value is on, off or toggle, not {other:?}")),
+                };
+                if enter && value && !now.on {
+                    return self.fail("turn on Tell the agent first");
+                }
+                self.set_tell(&id, (!enter).then_some(value), enter.then_some(value));
                 return;
             }
             "requests.refresh" => {

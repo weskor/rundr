@@ -1,8 +1,9 @@
 //! The walkthrough's steps as Review shows them: a checklist in a rail beside the diff, and above the diff the step
-//! that owns the hunk under the cursor. Pure rules over `rundr_explain`'s model; [`super::view`] draws them.
+//! that owns the hunk under the cursor. Pure rules over `rundr_explain`'s model; [`super::view`] draws them. A step has one to four
+//! excerpts ([`Step::excerpts`]); each rule here looks at all of them.
 
 use rundr_explain::coverage::{Excluded, step_covered};
-use rundr_explain::model::{CoverageFile, DiffIndex, Hunk, Step, Walkthrough, WalkthroughKind};
+use rundr_explain::model::{CoverageFile, DiffIndex, ExcerptRef, Hunk, Step, Walkthrough, WalkthroughKind};
 
 /// The steps of a walkthrough Review can list: the session's `walkthrough.json` when it is one (a `summary` has no steps).
 pub fn of(walkthrough: Option<&Walkthrough>) -> &[Step] {
@@ -12,13 +13,13 @@ pub fn of(walkthrough: Option<&Walkthrough>) -> &[Step] {
     }
 }
 
-/// The lines of `step` that exist: its `line_start..=line_end` held to a hunk of `hunk_lines` lines. `None` when it names none of them. A
+/// The lines of `excerpt` that exist: its `line_start..=line_end` held to a hunk of `hunk_lines` lines. `None` when it names none of them. A
 /// walkthrough read through the store is already held to the diff (`store::fit_walkthrough`), so this changes nothing for it; whatever
-/// expands or counts a step's range goes through here anyway, so a range that is wrong never allocates or overflows.
-pub fn span(step: &Step, hunk_lines: usize) -> Option<(u32, u32)> {
+/// expands or counts an excerpt's range goes through here anyway, so a range that is wrong never allocates or overflows.
+pub fn span(excerpt: &ExcerptRef, hunk_lines: usize) -> Option<(u32, u32)> {
     let last = u32::try_from(hunk_lines.checked_sub(1)?).unwrap_or(u32::MAX);
-    let end = step.line_end.min(last);
-    (step.line_start <= end).then_some((step.line_start, end))
+    let end = excerpt.line_end.min(last);
+    (excerpt.line_start <= end).then_some((excerpt.line_start, end))
 }
 
 /// How many lines the hunk `hunk_id` has in the diff, when it is in it.
@@ -26,16 +27,21 @@ pub fn hunk_len(index: &Option<DiffIndex>, hunk_id: &str) -> Option<usize> {
     index.as_ref()?.files.iter().flat_map(|f| &f.hunks).find(|h| h.id == hunk_id).map(|h| h.lines.len())
 }
 
-/// The step that owns a place in the diff: the first step on that hunk whose lines hold `line`, else the first step on
-/// that hunk (always, for a place with no line: a hunk's header). `None` when no step is on the hunk.
+/// Whether one of the step's excerpts is in `hunk_id` and holds `line`.
+pub fn holds(step: &Step, hunk_id: &str, line: u32) -> bool {
+    step.excerpts().any(|e| e.hunk_id == hunk_id && (e.line_start..=e.line_end).contains(&line))
+}
+
+/// The step that owns a place in the diff: the first step with an excerpt on that hunk whose lines hold `line`, else the first step with an
+/// excerpt on that hunk (always, for a place with no line: a hunk's header). `None` when no step is on the hunk.
 pub fn owner(steps: &[Step], hunk_id: &str, line: Option<u32>) -> Option<usize> {
     let mut first = None;
     for (i, step) in steps.iter().enumerate() {
-        if step.hunk_id != hunk_id {
+        if !step.excerpts().any(|e| e.hunk_id == hunk_id) {
             continue;
         }
         first.get_or_insert(i);
-        if line.is_some_and(|l| (step.line_start..=step.line_end).contains(&l)) {
+        if line.is_some_and(|l| holds(step, hunk_id, l)) {
             return Some(i);
         }
     }
@@ -45,45 +51,53 @@ pub fn owner(steps: &[Step], hunk_id: &str, line: Option<u32>) -> Option<usize> 
 /// How a step's box in the rail looks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Check {
-    /// Every changed line of its excerpt is seen, or its hunk is marked.
+    /// Every changed line of its excerpts is seen, or their hunks are marked.
     Done,
     /// Something of it is still to be read.
     Open,
-    /// Its excerpt has no changed line: there is nothing to see, and only marking its hunk checks it.
+    /// None of its excerpts has a changed line: there is nothing to see, and only marking a hunk checks it.
     Context,
 }
 
-fn hunk_of<'a>(index: &'a DiffIndex, step: &Step) -> Option<&'a Hunk> {
-    index.files.iter().flat_map(|f| &f.hunks).find(|h| h.id == step.hunk_id)
+/// The hunk of `excerpt` in `index`.
+pub fn hunk_of<'a>(index: &'a DiffIndex, excerpt: &ExcerptRef) -> Option<&'a Hunk> {
+    index.files.iter().flat_map(|f| &f.hunks).find(|h| h.id == excerpt.hunk_id)
 }
 
-/// Whether the lines of the step's excerpt hold no `+` or `-` line.
-fn context_only(step: &Step, hunk: &Hunk) -> bool {
-    let end = (step.line_end as usize).min(hunk.lines.len().saturating_sub(1));
-    !(step.line_start as usize..=end).any(|i| hunk.lines.get(i).is_some_and(|l| l.is_changed()))
+/// Whether the lines of the excerpt hold no `+` or `-` line.
+fn context_only(excerpt: &ExcerptRef, hunk: &Hunk) -> bool {
+    let end = (excerpt.line_end as usize).min(hunk.lines.len().saturating_sub(1));
+    !(excerpt.line_start as usize..=end).any(|i| hunk.lines.get(i).is_some_and(|l| l.is_changed()))
 }
 
 pub fn check(step: &Step, index: &DiffIndex, coverage: &CoverageFile, excluded: &Excluded) -> Check {
     if step_covered(step, index, coverage, excluded) {
         Check::Done
-    } else if hunk_of(index, step).is_some_and(|h| context_only(step, h)) {
+    } else if step.excerpts().all(|e| hunk_of(index, &e).is_some_and(|h| context_only(&e, h))) {
         Check::Context
     } else {
         Check::Open
     }
 }
 
-/// How many changed lines of the step's excerpt are not seen yet (all of them where its hunk has no coverage), `None` where the hunk is not in
-/// the diff. A marked hunk has none to read, and neither does a line that is outside the totals (whitespace only, while those are hidden).
+/// How many changed lines of the step's excerpts are not seen yet (all of them where their hunks have no coverage), `None` where none of the
+/// excerpts' hunks is in the diff. A marked hunk has none to read, and neither does a line that is outside the totals (whitespace only, while
+/// those are hidden).
 pub fn unread(step: &Step, index: &DiffIndex, coverage: &CoverageFile, excluded: &Excluded) -> Option<usize> {
-    let hunk = hunk_of(index, step)?;
-    let entry = coverage.hunks.get(&hunk.id);
-    if entry.is_some_and(|e| e.marked) {
-        return Some(0);
+    let mut found = false;
+    let mut count = 0;
+    for excerpt in step.excerpts() {
+        let Some(hunk) = hunk_of(index, &excerpt) else { continue };
+        found = true;
+        let entry = coverage.hunks.get(&hunk.id);
+        if entry.is_some_and(|e| e.marked) {
+            continue;
+        }
+        let end = (excerpt.line_end as usize).min(hunk.lines.len().saturating_sub(1));
+        let seen = |i: usize| entry.is_some_and(|e| e.seen.contains(&(i as u32))) || excluded.get(&hunk.id).is_some_and(|set| set.contains(&(i as u32)));
+        count += (excerpt.line_start as usize..=end).filter(|&i| hunk.lines.get(i).is_some_and(|l| l.is_changed()) && !seen(i)).count();
     }
-    let end = (step.line_end as usize).min(hunk.lines.len().saturating_sub(1));
-    let seen = |i: usize| entry.is_some_and(|e| e.seen.contains(&(i as u32))) || excluded.get(&hunk.id).is_some_and(|set| set.contains(&(i as u32)));
-    Some((step.line_start as usize..=end).filter(|&i| hunk.lines.get(i).is_some_and(|l| l.is_changed()) && !seen(i)).count())
+    found.then_some(count)
 }
 
 #[cfg(test)]

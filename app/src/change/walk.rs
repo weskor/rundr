@@ -181,6 +181,8 @@ pub type Sig = (usize, bool, isize, u32, i64);
 pub struct Walk {
     pub step: usize,
     pub playing: bool,
+    /// The closing card ("The rest") is showing, after the last step: no step plays, nothing is counted as seen, and `step` is still the last one.
+    pub closing: bool,
     pub arrival: Arrival,
     /// Index into [`SPEEDS`].
     pub speed: usize,
@@ -196,6 +198,8 @@ pub struct Walk {
     pub voice_quiet: Option<f64>,
     /// The voice has said no word for [`VOICE_SILENCE`] seconds: the clock runs the rest of this utterance (some voices never report words).
     pub voice_released: bool,
+    /// The Read layout is showing: a step that has been spoken to its end stops there, and the page stays (nothing moves on by itself).
+    pub stay: bool,
     schedules: Vec<Schedule>,
     /// The clock reading of the last time `head` was brought up to date, while playing.
     last: Option<f64>,
@@ -257,7 +261,7 @@ impl Walk {
             advance(&mut self.head, now - last, factor, total)
         };
         if done {
-            if self.step + 1 < self.len() {
+            if self.step + 1 < self.len() && !self.stay {
                 self.goto(self.step + 1, Arrival::Auto, now);
                 return Moved::Step;
             }
@@ -271,6 +275,7 @@ impl Walk {
 
     /// Shows step `i` from its first word, as `arrival` says; playing goes on.
     pub fn goto(&mut self, i: usize, arrival: Arrival, now: f64) {
+        self.closing = false;
         self.step = i.min(self.len().saturating_sub(1));
         self.head = Playhead::default();
         self.epoch += 1;
@@ -283,7 +288,7 @@ impl Walk {
 
     /// Starts playing. Play at the very end of the last step starts that step again; play on an `Initial` step makes it a manual arrival.
     pub fn play(&mut self, now: f64) {
-        if self.playing || self.is_empty() {
+        if self.playing || self.is_empty() || self.closing {
             return;
         }
         if self.step + 1 == self.len() && self.head.t >= self.total() {
@@ -314,15 +319,29 @@ impl Walk {
         }
     }
 
-    /// The next step, as a manual arrival. At the last one there is nothing to arrive at, so nothing changes.
+    /// The next step, as a manual arrival. At the last one there is nothing to arrive at, so nothing changes (a walkthrough with a rest goes on to
+    /// [`Walk::close`], which the player asks for).
     pub fn next(&mut self, now: f64) {
-        if self.step + 1 < self.len() {
+        if !self.closing && self.step + 1 < self.len() {
             self.goto(self.step + 1, Arrival::Manual, now);
         }
     }
 
+    /// The closing card: no narration is spoken and nothing is playing; the step it came from stays the current one.
+    pub fn close(&mut self) {
+        self.playing = false;
+        self.last = None;
+        self.head.hold = 0.0;
+        self.closing = true;
+        self.since = None;
+        self.epoch += 1;
+    }
+
+    /// The previous step, as a manual arrival; from the closing card, the last step again.
     pub fn previous(&mut self, now: f64) {
-        if self.step > 0 {
+        if self.closing {
+            self.goto(self.step, Arrival::Manual, now);
+        } else if self.step > 0 {
             self.goto(self.step - 1, Arrival::Manual, now);
         }
     }
@@ -398,7 +417,7 @@ impl Walk {
     /// Looks at the step at `now`: `active` says the window is active and the mode in front. The step whose lines are due to
     /// count as seen, once; the time starts again whenever the step is not being watched.
     pub fn watch(&mut self, active: bool, now: f64, dwell: f64) -> Option<usize> {
-        if !active || self.arrival != Arrival::Manual || self.marked || self.is_empty() {
+        if !active || self.arrival != Arrival::Manual || self.marked || self.is_empty() || self.closing {
             self.since = None;
             return None;
         }
@@ -426,7 +445,7 @@ impl Walk {
     /// The lit word of the narration: none at rest at the start of a step, where nothing has been said.
     pub fn word(&self) -> isize {
         match self.schedule() {
-            Some(s) if self.playing || self.head.t > 0.0 => word_at(s, self.head.t),
+            Some(s) if !self.closing && (self.playing || self.head.t > 0.0) => word_at(s, self.head.t),
             _ => -1,
         }
     }
@@ -772,5 +791,30 @@ mod tests {
         w.update(1.1);
         assert!(w.changed(false), "the scrubber moved");
         assert!(w.changed(true) && !w.changed(true), "while an edge draws every frame is a change");
+    }
+
+    #[test]
+    fn the_closing_card_stops_the_player_and_counts_and_says_nothing_until_a_step_is_arrived_at_again() {
+        let mut w = walk(2);
+        w.goto(1, Arrival::Manual, 0.0);
+        w.play(0.0);
+        w.update(0.1);
+        assert!(w.playing && w.word() >= 0);
+        w.close();
+        assert!(w.closing && !w.playing && w.step == 1, "the last step stays the current one");
+        assert_eq!(w.word(), -1, "nothing is lit on the card");
+        assert_eq!(w.watch(true, 1.0, 0.0), None, "and nothing is due to count as seen, even with no dwell");
+        w.play(2.0);
+        assert!(!w.playing, "play does nothing on the card");
+        w.next(3.0);
+        assert!(w.closing, "nor does next");
+        w.previous(4.0);
+        assert!(!w.closing && (w.step, w.arrival) == (1, Arrival::Manual), "previous is the last step again, by hand");
+        w.close();
+        w.goto(0, Arrival::Manual, 5.0);
+        assert!(!w.closing && w.step == 0, "arriving at a step leaves the card");
+        w.close();
+        w.replay(6.0);
+        assert!(!w.closing && w.playing, "replay leaves it too");
     }
 }

@@ -8,7 +8,8 @@
 use super::blobs::{Blobs, Pair};
 use super::Loaded;
 use rundr_explain::model::{
-    Cli, Commit, CoverageFile, DiffIndex, HunkCoverage, NodeKind, Note, NoteScope, NotesFile, ResolvedChange, Step, WEdge, WNode, Walkthrough, WalkthroughKind, WalkthroughMeta,
+    AlsoFile, Cli, Commit, CoverageFile, DiffIndex, Excerpt, ExcerptNote, HunkCoverage, Look, LookKind, NodeKind, Note, NoteScope, NotesFile, ResolvedChange, RestGroup, Step, WEdge, WNode, Walkthrough,
+    WalkthroughKind, WalkthroughMeta,
 };
 use rundr_explain::{paths, store};
 use std::path::Path;
@@ -338,6 +339,8 @@ pub fn walkthrough() -> Walkthrough {
             excerpt,
             focus: focus.iter().map(|f| (*f).to_owned()).collect(),
             edges: edges.iter().map(|(a, b)| ((*a).to_owned(), (*b).to_owned())).collect(),
+            look: None,
+            ..Step::default()
         }
     };
     let node = |id: &str, label: &str, kind: NodeKind, detail: &str| WNode { id: id.to_owned(), label: label.to_owned(), kind, detail: Some(detail.to_owned()) };
@@ -397,8 +400,71 @@ pub fn walkthrough() -> Walkthrough {
                 &[("header", "label"), ("label", "viewer")],
             ),
         ],
-        meta: WalkthroughMeta { generated_at: "2026-11-19T10:00:00.000Z".to_owned(), cli: Cli::Claude, model: Some("fixture".to_owned()), attempts: 1, base: BASE.to_owned(), head: HEAD.to_owned(), tools_off: None, fallback_reasons: None },
+        rest: Vec::new(),
+        meta: WalkthroughMeta { generated_at: "2026-11-19T10:00:00.000Z".to_owned(), cli: Cli::Claude, model: Some("fixture".to_owned()), attempts: 1, base: BASE.to_owned(), head: HEAD.to_owned(), tools_off: None, fallback_reasons: None, omitted_hunks: None, cut_hunks: None, appended_files: None },
     }
+}
+
+/// [`walkthrough`] as a model that marks what needs a person would write it: the second and the third step ask for a close look (the second
+/// changes a header every caller builds, the third is the unchanged surroundings of a renamed file, where only marking the hunk reads it), and
+/// the mechanical rest of the change is in two groups: the lockfile with the deleted file, and the renamed file (which the third step also
+/// names: a file may be in a step and in a group). The first step has no mark.
+pub fn walkthrough_look() -> Walkthrough {
+    let mut w = walkthrough();
+    let look = |reason: &str| Some(Look::new(reason));
+    w.steps[1].look = look("Every caller that builds a Header by hand must now give a section.");
+    w.steps[2].look = look("The bar's words changed with no test over them: check the wording.");
+    w.rest = vec![
+        RestGroup { title: "Lockfile and removal".to_owned(), note: "Cargo.lock is regenerated and legacy.rs is only deleted, so neither needs a close reading.".to_owned(), files: vec![LOCK.to_owned(), LEGACY.to_owned()] },
+        RestGroup { title: "Renamed file".to_owned(), note: "fold.rs moved from collapse.rs with its text kept, apart from the label that the steps above explain.".to_owned(), files: vec![FOLD.to_owned()] },
+    ];
+    w
+}
+
+/// [`walkthrough_look`] and a fourth step, "Two small follow-ups", that has what a model may now write: two excerpts from two files (the
+/// tilde arm of `read_line` in `parse.rs`, the two pushes of `label` in `fold.rs`), each with a caption, three notes lettered A, B and C across
+/// them (one on the first excerpt, two on the second), a look of kind `contract`, `also` naming the deleted `legacy.rs` (which a rest group lists
+/// too) and two questions. The other three steps are the look variant's, as they were.
+pub fn walkthrough_rich() -> Walkthrough {
+    let mut w = walkthrough_look();
+    let index = index();
+    let excerpt = |path: &str, h: usize, from: u32, to: u32, caption: &str, notes: &[(u32, &str, &str)]| {
+        let hunk = index.files.iter().find(|f| f.path == path).map(|f| f.hunks[h].clone()).expect("a hunk of the fixture");
+        Excerpt {
+            hunk_id: hunk.id.clone(),
+            hunk_ref: hunk.ref_.clone(),
+            path: path.to_owned(),
+            line_start: from,
+            line_end: to,
+            excerpt: hunk.lines[from as usize..=to as usize].iter().map(|l| format!("{}{}", l.marker.as_char(), l.text)).collect::<Vec<_>>().join("\n"),
+            caption: caption.to_owned(),
+            notes: notes.iter().map(|(line, title, body)| ExcerptNote { line: *line, title: (*title).to_owned(), body: (*body).to_owned() }).collect(),
+        }
+    };
+    let mut step = Step {
+        id: "s4".to_owned(),
+        title: "Two small follow-ups".to_owned(),
+        narration: "Two smaller edits go with the header change. The line reader now takes a tilde for a removed line, and the label of a fold bar is built in two pushes, so the file name can be dropped from it later without touching the count.".to_owned(),
+        focus: vec!["parse".to_owned(), "label".to_owned()],
+        edges: vec![("parse".to_owned(), "read_header".to_owned())],
+        look: Some(Look { reason: "The markers the reader accepts are a contract with whatever prints the patch.".to_owned(), kind: Some(LookKind::Contract) }),
+        also: vec![AlsoFile { path: LEGACY.to_owned(), note: Some("Its show() was the only other reader of the old format.".to_owned()) }],
+        questions: vec!["Does anything else print a tilde in a patch?".to_owned(), "Why are the two pushes not one?".to_owned()],
+        ..Step::default()
+    };
+    step.set_excerpts(vec![
+        excerpt(PARSE, 1, 3, 4, "The reader takes a tilde as a removed line", &[(1, "Why a tilde?", "Only the minus and the plus were in the patch format.")]),
+        excerpt(
+            FOLD,
+            0,
+            3,
+            5,
+            "The count and the name are pushed apart",
+            &[(1, "The count alone", "The bar's number no longer shares a format string with the name."), (2, "The name", "It keeps its own push, so dropping it later is a one-line delete.")],
+        ),
+    ]);
+    w.steps.push(step);
+    w
 }
 
 /// A walkthrough the generator could only summarise: its checks failed twice, so it has no steps, nodes or edges, and says why.
@@ -411,6 +477,7 @@ pub fn summary_walkthrough() -> Walkthrough {
         nodes: Vec::new(),
         edges: Vec::new(),
         steps: Vec::new(),
+        rest: Vec::new(),
         meta: WalkthroughMeta {
             generated_at: "2026-11-19T10:00:00.000Z".to_owned(),
             cli: Cli::Claude,
@@ -420,6 +487,9 @@ pub fn summary_walkthrough() -> Walkthrough {
             head: HEAD.to_owned(),
             tools_off: None,
             fallback_reasons: Some(vec!["step s2: its excerpt is not lines 7 to 8 of hunk H2".to_owned(), "step s3: the narration has 7 words, 12 to 120 are accepted".to_owned()]),
+            omitted_hunks: None,
+            cut_hunks: None,
+            appended_files: None,
         },
     }
 }
@@ -429,7 +499,7 @@ pub fn summary_walkthrough() -> Walkthrough {
 pub fn partial_coverage() -> CoverageFile {
     let index = index();
     let parse = index.files.iter().find(|f| f.path == PARSE).expect("parse.rs");
-    let entry = |seen: Vec<u32>| HunkCoverage { seen, marked: false, via: rundr_explain::model::Via { review: true, walkthrough: false } };
+    let entry = |seen: Vec<u32>| HunkCoverage { seen, marked: false, via: rundr_explain::model::Via { review: true, walkthrough: false, commit: false } };
     let mut coverage = CoverageFile::default();
     coverage.hunks.insert(parse.hunks[0].id.clone(), entry(vec![3, 4, 7, 8]));
     coverage.hunks.insert(parse.hunks[1].id.clone(), entry(vec![3]));
@@ -498,6 +568,10 @@ pub enum Reading {
 pub struct Seed {
     /// The fixture's `walkthrough.json`.
     pub walkthrough: bool,
+    /// [`walkthrough_look`] (steps that ask for a close look, and the rest in two groups) as `walkthrough.json` instead.
+    pub look: bool,
+    /// [`walkthrough_rich`] (the look variant and a fourth step with two excerpts, notes, a kind, `also` and questions) as `walkthrough.json` instead.
+    pub rich: bool,
     /// [`summary_walkthrough`] as `walkthrough.json` instead.
     pub summary: bool,
     pub reading: Reading,
@@ -513,6 +587,10 @@ pub fn loaded(root: &Path, seed: Seed) -> Loaded {
     if let Ok(dir) = paths::session_dir_in(root, &change) {
         if seed.summary {
             let _ = store::save_walkthrough(&dir, &summary_walkthrough());
+        } else if seed.rich {
+            let _ = store::save_walkthrough(&dir, &walkthrough_rich());
+        } else if seed.look {
+            let _ = store::save_walkthrough(&dir, &walkthrough_look());
         } else if seed.walkthrough {
             let _ = store::save_walkthrough(&dir, &self::walkthrough());
         }

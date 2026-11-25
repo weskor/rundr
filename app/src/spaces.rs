@@ -177,13 +177,14 @@ pub struct Request {
     pub url: Option<String>,
 }
 
-/// The requests of each space (by space id): what rundr's own watcher found (`requests::Watcher`), and for the spaces it has nothing for (another
-/// machine's, or the watcher off) what a still-running `herdr-mr-watch` reports. The native result wins.
+/// The requests of each space (by space id): what rundr's own watcher found (`requests::Watcher`), with the words of its latest event where there
+/// is one (`events`: words, bad, good), and for the spaces it has nothing for (another machine's, or the watcher off) what a still-running
+/// `herdr-mr-watch` reports. The native result wins.
 ///
 /// That program's terminal, while it runs in front, has the labels `mr-watch.space`, `mr-watch.summary` and `mr-watch.status` (herdr-app's
 /// `spaces-mr` mod reads exactly these). A terminal on another machine (`vps/t7`) names its space as that machine does: the id here carries the
 /// machine.
-pub fn requests(live: &HashMap<String, Value>, native: &HashMap<String, RequestInfo>) -> HashMap<String, Request> {
+pub fn requests(live: &HashMap<String, Value>, native: &HashMap<String, RequestInfo>, events: &HashMap<String, (String, bool, bool)>) -> HashMap<String, Request> {
     let mut out = HashMap::new();
     for (address, rec) in live {
         let labels = &rec["labels"];
@@ -202,10 +203,13 @@ pub fn requests(live: &HashMap<String, Value>, native: &HashMap<String, RequestI
         out.insert(id, Request { summary: summary.to_owned(), status: labels["mr-watch.status"].as_str().unwrap_or_default().to_owned(), ..Default::default() });
     }
     for (id, info) in native {
-        out.insert(
-            id.clone(),
-            Request { summary: forge::summary(info), status: forge::status(info).to_owned(), title: info.title.clone(), url: info.openable_url().map(str::to_owned) },
-        );
+        // The latest event's words (`review from alice`, `checks passed`) stand in for the state for a while (`requests::EVENT_SHOWN`), in the
+        // colour of the news: blocked for bad, done for settled good news, the state's own otherwise.
+        let (summary, status) = match events.get(id) {
+            Some((words, bad, good)) => (format!("{} {words}", forge::reference(info)), if *bad { "blocked" } else if *good { "done" } else { forge::status(info) }.to_owned()),
+            None => (forge::summary(info), forge::status(info).to_owned()),
+        };
+        out.insert(id.clone(), Request { summary, status, title: info.title.clone(), url: info.openable_url().map(str::to_owned) });
     }
     out
 }
@@ -387,7 +391,7 @@ mod tests {
             ("t6".to_owned(), json!({ "state": "live", "foreground": { "argv": ["herdr-mr-watch"] }, "labels": {} })),
         ]
         .into();
-        let found = requests(&live, &HashMap::new());
+        let found = requests(&live, &HashMap::new(), &HashMap::new());
         assert_eq!(found.len(), 2);
         assert_eq!(found["p3"], Request { summary: "!565 in review".into(), status: "idle".into(), ..Default::default() });
         assert!(found.contains_key("vps/p3"), "a machine's watcher names its space with the machine in front");
@@ -423,7 +427,7 @@ mod tests {
             ("p5".to_owned(), native(Forge::Github, 12, "https://evil.example/a/b/pull/12", Checks::Passing, Review::Approved)),
         ]
         .into();
-        let found = requests(&live, &mine);
+        let found = requests(&live, &mine, &HashMap::new());
         assert_eq!(found.len(), 3);
         // The native watcher's request replaces the label's for the same space, with its title and address.
         assert_eq!(
@@ -435,6 +439,6 @@ mod tests {
         // An address off the origin's host is still a request line, and is not openable.
         assert_eq!((found["p5"].summary.as_str(), found["p5"].status.as_str(), found["p5"].url.clone()), ("#12 approved", "done", None));
         // The watcher off: the labels alone, as before.
-        assert_eq!(requests(&live, &HashMap::new()).len(), 2);
+        assert_eq!(requests(&live, &HashMap::new(), &HashMap::new()).len(), 2);
     }
 }

@@ -130,7 +130,7 @@ impl Rundr {
         self.reload_keys();
         changed |= before != (self.settings.clone(), self.keys_problems.len());
         changed |= self.sync_space_colors();
-        self.poll_requests();
+        changed |= self.poll_requests();
         self.poll_walk_plan();
         // The agents list's ages ("5m") move on.
         if now.duration_since(self.aged) > Duration::from_secs(30) {

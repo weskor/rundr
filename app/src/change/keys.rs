@@ -1,5 +1,5 @@
-//! The Change view's keys that are more than one key: `gg`, `]c`, `[c`, `z o`, `z a`, `d d`, the bare `]` and `[`, and the
-//! `space` keys (`space s` the steps, `space n` the notes, `space f` files, `space g` the repository, `space e` the summary, `space t` the file tree, `space o` the keys into it). A `rune::Chord` is one key, so these live here, with fixed defaults
+//! The Change view's keys that are more than one key: `gg`, `]c`, `[c`, `]g`, `[g`, `z o`, `z a`, `d d`, the bare `]` and `[`, and the
+//! `space` keys (`space s` the steps, `space n` the notes, `space f` files, `space c` the commit picker, `space g` the repository, `space e` the summary, `space t` the file tree, `space o` the keys into it). A `rune::Chord` is one key, so these live here, with fixed defaults
 //! (they are not remappable; the single keys are, in the `change` section of keys.json). Port of the sequencer in
 //! `tools/explain-mr/src/renderer/keys.ts`, which decides the rules:
 //!
@@ -33,6 +33,9 @@ pub enum Act {
     PrevHunk,
     NextFile,
     PrevFile,
+    /// `] l` and `[ l`: the next and the previous step of the walkthrough that asks for a close look (`look`), in the diff's order.
+    NextLook,
+    PrevLook,
     SearchBegin,
     SearchNext,
     SearchPrev,
@@ -86,6 +89,11 @@ pub enum Act {
     /// `z l` and `z h`: scroll the code sideways by eight columns (both halves of a split row together).
     ScrollRight,
     ScrollLeft,
+    /// `space c` and `change.commits`: the source picker, All changes or one commit.
+    OpenCommits,
+    /// `] g` and `[ g`: the next (newer) and the previous (older) commit, and from the newest or the oldest back to All changes.
+    NextCommit,
+    PrevCommit,
 }
 
 impl Act {
@@ -153,6 +161,10 @@ pub const BINDINGS: &[(&[&str], Act)] = &[
     (&["[", "c"], Act::PrevHunk),
     (&["]"], Act::NextFile),
     (&["["], Act::PrevFile),
+    (&["]", "l"], Act::NextLook),
+    (&["[", "l"], Act::PrevLook),
+    (&["]", "g"], Act::NextCommit),
+    (&["[", "g"], Act::PrevCommit),
     (&["z", "o"], Act::Open),
     (&["z", "k"], Act::OpenUp),
     (&["z", "j"], Act::OpenDown),
@@ -161,6 +173,7 @@ pub const BINDINGS: &[(&[&str], Act)] = &[
     (&["space", "s"], Act::Rail),
     (&["space", "n"], Act::OpenNotes),
     (&["space", "f"], Act::OpenFiles),
+    (&["space", "c"], Act::OpenCommits),
     (&["space", "g"], Act::OpenGrep),
     (&["space", "e"], Act::OpenSummary),
     (&["space", "t"], Act::TreeToggle),
@@ -301,13 +314,18 @@ pub fn listing() -> Vec<(String, &'static str)> {
         ("[ c", "Previous hunk"),
         ("]", "Next file"),
         ("[", "Previous file"),
+        ("] l", "Next step that asks for a close look (Look closely), in the diff's order"),
+        ("[ l", "Previous step that asks for a close look"),
+        ("] g", "Next commit of the change (newer), and from the newest back to All changes"),
+        ("[ g", "Previous commit of the change (older), and from the oldest back to All changes"),
         ("z o", "Open the collapsed lines or the code around a hunk"),
         ("z k", "On a bar of collapsed lines: open a chunk of them, up"),
         ("z j", "On a bar of collapsed lines: open a chunk of them, down"),
         ("z a", "Fold or unfold the file"),
         ("d d", "Delete the note under the cursor"),
-        ("space s", "Move the keys between the steps rail and the diff"),
+        ("space s", "Move the keys between the steps rail and the diff (there: j k move, Enter or l opens a group of The rest, h closes it, Enter on a file jumps to it)"),
         ("space n", "List the notes: j k move, Enter jumps to one, e edits it, d d deletes it"),
+        ("space c", "Choose what to read: All changes or one commit of the change, by subject or id (the picker's footer: removed lines count in All changes only)"),
         ("space f", "Jump to any file of the repository (ctrl-p too)"),
         ("space g", "Search the whole repository"),
         ("space e", "The closing summary, and exporting the notes"),
@@ -345,6 +363,24 @@ mod tests {
         assert_eq!(s.lapse(2.999), None, "a prefix with nothing of its own waits two seconds");
         assert_eq!(s.lapse(3.0), None, "and then lapses without firing");
         assert_eq!(s.pending(), "");
+    }
+
+    #[test]
+    fn bracket_l_fires_the_look_jump_and_does_not_take_the_bracket_s_own_meaning_with_it() {
+        let mut s = Sequencer::default();
+        s.feed("]", 0.0);
+        assert_eq!(s.feed("l", 0.1), Fed { fired: vec![Act::NextLook], taken: true });
+        assert_eq!(s.pending(), "");
+        s.feed("[", 1.0);
+        assert_eq!(s.feed("l", 1.1), Fed { fired: vec![Act::PrevLook], taken: true });
+        // A bare bracket still waits and fires the file jump; `] c` is still the hunk jump.
+        s.feed("]", 2.0);
+        assert_eq!(s.lapse(2.25), Some(Act::NextFile));
+        s.feed("]", 3.0);
+        assert_eq!(s.feed("c", 3.1), Fed { fired: vec![Act::NextHunk], taken: true });
+        // Every sequence is listed in the keys help, `] l` and `[ l` included.
+        let help: Vec<String> = listing().into_iter().map(|(k, _)| k).collect();
+        assert!(help.contains(&"] l".to_owned()) && help.contains(&"[ l".to_owned()));
     }
 
     #[test]
@@ -440,7 +476,7 @@ mod tests {
         s.feed("space", 0.0);
         assert_eq!(s.feed("s", 0.5), Fed { fired: vec![Act::Rail], taken: true });
         assert_eq!(s.pending(), "");
-        for (key, act) in [("n", Act::OpenNotes), ("f", Act::OpenFiles), ("g", Act::OpenGrep), ("e", Act::OpenSummary), ("t", Act::TreeToggle), ("o", Act::TreeFocus), ("w", Act::ToggleWhitespace), ("l", Act::ToggleWrap), ("y", Act::CycleStyle), ("v", Act::ToggleLayout)] {
+        for (key, act) in [("n", Act::OpenNotes), ("f", Act::OpenFiles), ("c", Act::OpenCommits), ("g", Act::OpenGrep), ("e", Act::OpenSummary), ("t", Act::TreeToggle), ("o", Act::TreeFocus), ("w", Act::ToggleWhitespace), ("l", Act::ToggleWrap), ("y", Act::CycleStyle), ("v", Act::ToggleLayout)] {
             s.feed("space", 1.0);
             assert_eq!(s.feed(key, 1.1), Fed { fired: vec![act], taken: true }, "space {key}");
             assert_eq!(s.pending(), "");
@@ -510,5 +546,34 @@ mod tests {
         for keys in ["g g", "] c", "[ c", "z o", "z a", "space"] {
             assert!(all.contains(keys), "{keys} in {all}");
         }
+    }
+
+    #[test]
+    fn bracket_g_goes_to_a_commit_and_the_keys_it_used_to_be_are_still_what_they_were() {
+        let mut s = Sequencer::default();
+        s.feed("]", 0.0);
+        assert_eq!(feed(&mut s, "g", 0.1), [Act::NextCommit]);
+        s.feed("[", 1.0);
+        assert_eq!(feed(&mut s, "g", 1.1), [Act::PrevCommit]);
+        // A bare `]` still waits and is the next file; `] j` is the next file and then down, as before.
+        s.feed("]", 2.0);
+        assert_eq!(s.lapse(2.3), Some(Act::NextFile));
+        s.feed("]", 3.0);
+        assert_eq!(s.feed("j", 3.1), Fed { fired: vec![Act::NextFile], taken: false });
+        // A `g` after nothing is the start of `g g`, not a commit.
+        assert_eq!(s.feed("g", 4.0), Fed { fired: vec![], taken: true });
+        assert_eq!(feed(&mut s, "g", 4.1), [Act::Top]);
+    }
+
+    #[test]
+    fn no_sequence_is_bound_twice_and_each_one_is_in_the_keys_help() {
+        let help = listing();
+        for (i, (keys, act)) in BINDINGS.iter().enumerate() {
+            assert!(BINDINGS[i + 1..].iter().all(|(other, _)| other != keys), "{keys:?} is bound twice");
+            assert!(BINDINGS[..i].iter().all(|(_, other)| other != act), "{act:?} is bound to two sequences");
+            let said = keys.join(" ");
+            assert!(help.iter().any(|(k, _)| *k == said), "{said} is not in the keys help: {help:?}");
+        }
+        assert_eq!(help.len(), BINDINGS.len(), "the help has a row for every sequence and no other");
     }
 }

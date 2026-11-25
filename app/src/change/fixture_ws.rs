@@ -217,6 +217,8 @@ pub fn walkthrough() -> Walkthrough {
             excerpt,
             focus: focus.iter().map(|f| (*f).to_owned()).collect(),
             edges: edges.iter().map(|(a, b)| ((*a).to_owned(), (*b).to_owned())).collect(),
+            look: None,
+            ..Step::default()
         }
     };
     let node = |id: &str, label: &str, kind: NodeKind, detail: &str| WNode { id: id.to_owned(), label: label.to_owned(), kind, detail: Some(detail.to_owned()) };
@@ -237,7 +239,8 @@ pub fn walkthrough() -> Walkthrough {
             step(3, "Indent the chain", RENDER, 1, 2, 5, &["column_width"], &[]),
             step(4, "Indent the fields", LAYOUT, 0, 2, 5, &["layout"], &[("column_width", "layout")]),
         ],
-        meta: WalkthroughMeta { generated_at: "2026-11-24T10:00:00.000Z".to_owned(), cli: Cli::Claude, model: Some("fixture".to_owned()), attempts: 1, base: BASE.to_owned(), head: HEAD.to_owned(), tools_off: None, fallback_reasons: None },
+        rest: Vec::new(),
+        meta: WalkthroughMeta { generated_at: "2026-11-24T10:00:00.000Z".to_owned(), cli: Cli::Claude, model: Some("fixture".to_owned()), attempts: 1, base: BASE.to_owned(), head: HEAD.to_owned(), tools_off: None, fallback_reasons: None, omitted_hunks: None, cut_hunks: None, appended_files: None },
     }
 }
 
@@ -247,7 +250,7 @@ pub fn ticks() -> CoverageFile {
     let mut c = CoverageFile::default();
     for file in index.files.iter().filter(|f| f.path != LAYOUT) {
         for hunk in &file.hunks {
-            c.hunks.insert(hunk.id.clone(), HunkCoverage { seen: Vec::new(), marked: true, via: Via { review: true, walkthrough: false } });
+            c.hunks.insert(hunk.id.clone(), HunkCoverage { seen: Vec::new(), marked: true, via: Via { review: true, walkthrough: false, commit: false } });
         }
         c.files.insert(file.path.clone(), FileView { viewed: true, digest: coverage::file_digest(file) });
     }

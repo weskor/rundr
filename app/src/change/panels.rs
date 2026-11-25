@@ -5,13 +5,14 @@
 use super::files::{Files, GrepRow};
 use super::layers::Panel;
 use super::layout::{self, GAP, ICON, TEXT_PAD, TRAIL};
-use super::view::{self, COMPOSE_INPUT, GREP_INPUT, Look, cursor_mark, pinned};
+use super::steps::Check;
+use super::view::{self, COMPOSE_INPUT, GREP_INPUT, Look, cursor_mark, pinned, step_mark};
 use super::{ChangeView, note::Target};
 use crate::state::Rundr;
 use crate::views;
 use rune::{Color, Cursor, El, Key, KeyEvent, ScrollSpec, Tx, col, el, icon, row, text};
 use rune_kit::{Button, ButtonVariant, Combobox, ControlSize, Dialog, IconButton, IconButtonVariant, Kit, TextArea, TextInput};
-use rundr_explain::coverage::Standing;
+use rundr_explain::coverage::{LookEntry, Standing};
 use rundr_explain::model::NoteScope;
 use rune_theme_opencode::file_icons;
 use rune_theme_opencode::icons as ic;
@@ -37,13 +38,19 @@ pub(super) fn saved_row(v: &ChangeView, l: &Look, n: usize, here: bool, view_w: 
         (NoteScope::Line, Some(first), Some(last)) if last > first => Some(format!("{} lines", last - first + 1)),
         _ => None,
     };
+    // A note written in a commit's view: said, since it is edited there and not here.
+    let origin = v.note_origin(n);
     let mut card = col().key("note").grow(1.0).min_w(0.0).gap(4.0).px(10.0).py(8.0).radius(l.radius.md).fill(l.card).border(1.0, l.border);
     if let Some(place) = place {
         card = card.child(text(place).font(l.small).color(l.muted).key("place"));
     }
+    if let Some(origin) = &origin {
+        card = card.child(text(origin.clone()).font(l.small).color(l.muted).key("commit"));
+    }
     card = card.child(text(body.clone()).font(l.dir).color(l.text).wrap().key("body"));
     if here {
-        card = card.child(text("e edit \u{b7} d d delete").font(l.small).color(l.faint).key("hint"));
+        let hint = if origin.is_some() { "Edit it in that commit" } else { "e edit \u{b7} d d delete" };
+        card = card.child(text(hint).font(l.small).color(l.faint).key("hint"));
     }
     let inner = row().key("inner").w_full().items_stretch().child(grid_room(v, l)).child(row().key("cell").grow(1.0).min_w(0.0).pl(TEXT_PAD).pr(TRAIL).py(4.0).child(card));
     let r = row().w_full().fill(if here { l.cursor } else { l.bg }).role("note").label(format!("Note: {body}")).child(pinned(inner, view_w));
@@ -100,7 +107,7 @@ pub(super) fn compose_row(s: &Rundr, v: &ChangeView, l: &Look, k: &Kit, view_w: 
 }
 
 /// Above the rows while a whole file is open: which file, and what the keys do.
-pub(super) fn buffer_head(v: &ChangeView, l: &Look) -> Option<El> {
+pub(super) fn buffer_head(v: &ChangeView, l: &Look, k: &Kit) -> Option<El> {
     let buffer = v.buffer.as_ref()?;
     let (dir, name) = buffer.path.rsplit_once('/').map_or(("", buffer.path.as_str()), |(d, n)| (&buffer.path[..d.len() + 1], n));
     let mut path = row().key("path").items_center().min_w(0.0).shrink();
@@ -121,6 +128,7 @@ pub(super) fn buffer_head(v: &ChangeView, l: &Look) -> Option<El> {
         .child(kind)
         .child(path)
         .child(text(said).font(l.small).color(l.faint).single_line().key("buffer-said"))
+        .children(buffer.truncated.then(|| super::caveat::mark(k, super::caveat::KEY_BUFFER, super::caveat::buffer())))
         .child(row().key("space").grow(1.0).a11y_hidden())
         .child(text("q back to the diff").font(l.small).color(l.faint).single_line().key("buffer-back"));
     Some(col().key("buffer").w_full().child(head).child(el().key("rule").w_full().h(1.0).fill(l.border).a11y_hidden()))
@@ -132,7 +140,7 @@ pub(super) fn buffer_head(v: &ChangeView, l: &Look) -> Option<El> {
 /// fuzzy-searched with the kit's own scoring, the ones this change touches marked with their `+N \u{2212}M`.
 pub(super) fn picker(s: &Rundr, v: &ChangeView, k: &Kit, layer: &mut Vec<El>) -> El {
     let trigger = IconButton::new(&ic::OPEN_FILE)
-        .control_size(ControlSize::Large)
+        .control_size(super::header::TOOL)
         .variant(IconButtonVariant::GhostMuted)
         .label("Go to file")
         .expanded(s.change_picker.is_open())
@@ -202,8 +210,13 @@ fn notes_list(v: &ChangeView, k: &Kit, active: usize, layer: &mut Vec<El>) {
             // Its hunk is not in the diff any more: the note is kept, and says where it was.
             head = head.child(text("unanchored").font(k.ty.small).color(c.text_faint).single_line().key("unanchored"));
         }
+        // Written in a commit's view: on its line here when it has one, else listed under its commit.
+        let origin = v.note_origin(n);
+        if let Some(origin) = &origin {
+            head = head.child(text(origin.clone()).font(k.ty.small).color(c.text_faint).single_line().key("commit"));
+        }
         let words = col().key("words").gap(2.0).grow(1.0).min_w(0.0).child(head).child(text(body.clone()).font(k.ty.ui).color(c.text_muted).wrap().key("body"));
-        let mut r = list_row(k, format!("notes-row-{pos}"), here).items_start().label(format!("{anchor}{}: {body}", if unanchored { " (unanchored)" } else { "" })).child(words).on_press_tx(move |s: &mut Rundr, tx: &mut Tx| {
+        let mut r = list_row(k, format!("notes-row-{pos}"), here).items_start().label(format!("{anchor}{}{}: {body}", if unanchored { " (unanchored)" } else { "" }, origin.as_ref().map_or(String::new(), |o| format!(" ({o})")))).child(words).on_press_tx(move |s: &mut Rundr, tx: &mut Tx| {
             if let Some(id) = s.change_front().map(str::to_owned) {
                 s.change_jump_note(&id, n, tx);
             }
@@ -281,7 +294,8 @@ fn grep(s: &Rundr, v: &ChangeView, k: &Kit, layer: &mut Vec<El>) {
     }
     let status = g.status();
     let colour = if g.error.is_some() { c.danger.fg } else if g.found.as_ref().is_some_and(|f| f.truncated) { c.warning.fg } else { c.text_muted };
-    let status = row().key("grep-status").w_full().px(16.0).py(8.0).child(text(status).font(k.ty.small).color(colour).wrap().key("grep-status-text"));
+    let cut = g.found.as_ref().filter(|f| f.truncated).map(|f| super::caveat::mark(k, super::caveat::KEY_GREP, super::caveat::grep(f.matches.len())));
+    let status = row().key("grep-status").w_full().px(16.0).py(8.0).gap(8.0).items_center().child(text(status).font(k.ty.small).color(colour).wrap().grow(1.0).min_w(0.0).key("grep-status-text")).children(cut);
     let list = col().key("grep-list").w_full().px(4.0).pb(4.0).max_h(340.0).min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).children(rows);
     dialog("change-grep", "Search the repository", 760.0)
         .fit()
@@ -320,6 +334,63 @@ pub(super) fn summary_hunk_label(standing: Standing, n: u32) -> &'static str {
     }
 }
 
+/// The closing summary's "Look closely" section: the steps the walkthrough asked for a close look at, the ones not read yet first, each with where its
+/// lines are and why; the count says how many were read, which is a manual arrival at the step that stayed for the dwell, or the hunk marked, and neither
+/// auto-play nor scrolling past in Review. A press on a step goes to its lines in Review. `None` when the walkthrough has no such steps.
+fn look_section(k: &Kit, looks: &[LookEntry], active: Option<usize>) -> Option<El> {
+    let c = &k.c;
+    if looks.is_empty() {
+        return None;
+    }
+    let read = looks.iter().filter(|l| l.read).count();
+    let count = format!("{read} of {} look-closely {} read", looks.len(), if looks.len() == 1 { "step" } else { "steps" });
+    let head = row()
+        .key("look-head")
+        .w_full()
+        .px(12.0)
+        .pt(8.0)
+        .pb(2.0)
+        .gap(8.0)
+        .items_center()
+        .child(text("Look closely").font(k.ty.small_medium).color(c.text_faint).single_line().key("look-title"))
+        .child(text(count).font(k.ty.small).color(c.text_muted).single_line().key("look-count"));
+    let rows: Vec<El> = looks
+        .iter()
+        .enumerate()
+        .map(|(pos, l)| {
+            let n = l.step;
+            let mark = if l.read { step_mark(k, Check::Done, None) } else { step_mark(k, Check::Open, None).help("Not read yet") };
+            let words = col()
+                .key("words")
+                .grow(1.0)
+                .min_w(0.0)
+                .child(text(l.title.clone()).font(k.ty.small).color(c.text_base).truncate().key("title"))
+                .child(text(l.reason.clone()).font(k.ty.small).color(c.text_muted).truncate().key("reason"));
+            let state = if l.read { "read" } else { "not read yet" };
+            let here = active == Some(pos);
+            row()
+                .key(format!("look-row-{n}"))
+                .w_full()
+                .px(12.0)
+                .py(6.0)
+                .gap(10.0)
+                .items_center()
+                .radius(k.radius.md)
+                .fill(if here { c.layer_02 } else { Color::TRANSPARENT })
+                .hover(c.hover)
+                .cursor(Cursor::Pointer)
+                .role("button")
+                .label(format!("{}, {}, {state}: {}", l.title, l.places.join(", "), l.reason))
+                .help(l.reason.clone())
+                .child(mark)
+                .child(words)
+                .child(text(if l.places.len() > 1 { format!("{} +{}", l.place, l.places.len() - 1) } else { l.place.clone() }).font(k.ty.small).color(c.text_faint).truncate_head().min_w(0.0).max_w(220.0).key("place"))
+                .on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.change_jump_step(n, tx))
+        })
+        .collect();
+    Some(col().key("summary-look").w_full().px(4.0).pb(8.0).child(head).child(col().key("look-list").w_full().max_h(168.0).min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).children(rows)))
+}
+
 fn summary(v: &ChangeView, k: &Kit, active: usize, layer: &mut Vec<El>) {
     let c = &k.c;
     let Some(summary) = v.summary() else { return };
@@ -332,7 +403,8 @@ fn summary(v: &ChangeView, k: &Kit, active: usize, layer: &mut Vec<El>) {
         .child(figure(k, "scrolled", f.hunks_scrolled, summary_hunk_label(Standing::Scrolled, f.hunks_scrolled)))
         .child(figure(k, "pending", f.hunks_pending, summary_hunk_label(Standing::Pending, f.hunks_pending)));
     let lines = text(format!("{} of {} {} seen \u{b7} {} {}", f.lines_seen, f.lines_total, if f.lines_total == 1 { "changed line" } else { "changed lines" }, f.notes, if f.notes == 1 { "note" } else { "notes" })).font(k.ty.ui).color(c.text_muted).key("summary-lines");
-    let active = active.min(summary.hunks.len().saturating_sub(1));
+    let active = active.min((summary.looks.len() + summary.hunks.len()).saturating_sub(1));
+    let hunk_active = active.checked_sub(summary.looks.len());
     let mut rows: Vec<El> = Vec::new();
     let mut last: Option<Standing> = None;
     for (n, h) in summary.hunks.iter().enumerate() {
@@ -347,7 +419,7 @@ fn summary(v: &ChangeView, k: &Kit, active: usize, layer: &mut Vec<El>) {
         }
         let (file, hunk) = (h.f, h.h);
         let name = h.path.rsplit('/').next().unwrap_or(&h.path).to_owned();
-        let r = list_row(k, format!("summary-hunk-{n}"), n == active)
+        let r = list_row(k, format!("summary-hunk-{n}"), Some(n) == hunk_active)
             .label(format!("{}: {}", h.path, h.title))
             .child(text(h.title.clone()).font(k.ty.small).color(c.text_base).truncate().min_w(0.0).grow(1.0).key("title"))
             .child(text(name).font(k.ty.small).color(c.text_faint).single_line().key("file"))
@@ -365,9 +437,11 @@ fn summary(v: &ChangeView, k: &Kit, active: usize, layer: &mut Vec<El>) {
         .items_center()
         .child(text("Writes notes.md in the session\u{2019}s folder and copies it").font(k.ty.small).color(c.text_faint).truncate().min_w(0.0).grow(1.0).key("export-says"))
         .child(export);
-    dialog("change-summary", "Closing summary", 620.0)
-        .fit()
-        .child(col().key("summary-head").w_full().px(16.0).pb(12.0).gap(10.0).child(figures).child(lines))
+    let mut dialog = dialog("change-summary", "Closing summary", 620.0).fit().child(col().key("summary-head").w_full().px(16.0).pb(12.0).gap(10.0).child(figures).child(lines));
+    if let Some(look) = look_section(k, &summary.looks, (active < summary.looks.len()).then_some(active)) {
+        dialog = dialog.child(look);
+    }
+    dialog
         .child(list)
         .child(el().key("rule").w_full().h(1.0).fill(c.border_weak).a11y_hidden())
         .child(footer)
@@ -379,7 +453,10 @@ pub fn notes_row_key(pos: usize) -> String {
     format!("notes-row-{pos}")
 }
 
-/// What a `j`/`k` in the summary scrolls to: the hunk's row.
-pub fn summary_row_key(n: usize) -> String {
-    format!("summary-hunk-{n}")
+/// What a `j`/`k` in the summary scrolls to: the row at `n` of the one cursor, which is over the look rows, then the hunks.
+pub fn summary_row_key(n: usize, looks: &[LookEntry]) -> String {
+    match looks.get(n) {
+        Some(l) => format!("look-row-{}", l.step),
+        None => format!("summary-hunk-{}", n - looks.len()),
+    }
 }

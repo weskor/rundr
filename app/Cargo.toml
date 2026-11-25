@@ -14,7 +14,7 @@ rundr-core.workspace = true
 rundr-term.workspace = true
 rundr-explain.workspace = true
 rune.workspace = true
-rune-kit.workspace = true
+rune-kit = { workspace = true, features = ["markdown"] }
 rune-theme-opencode = { git = "https://github.com/anomalyco/rune", rev = "7ed827a2b969ec737323c3e80d2bfc1b8032b609" }
 rune-notify = { git = "https://github.com/anomalyco/rune", rev = "7ed827a2b969ec737323c3e80d2bfc1b8032b609" }
 anyhow.workspace = true
@@ -22,6 +22,9 @@ serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true
 pollster = "1"
+# The Overview's description is Markdown: its source is read once for links and images before the kit draws it (`change/overview.rs`). The
+# kit's own parser, so the same version and no extras.
+pulldown-cmark = { version = "0.13", default-features = false }
 libc = "0.2"
 base64 = "0.22"
 

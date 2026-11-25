@@ -1182,7 +1182,7 @@ mod tests {
     }
 
     fn rig(script_body: &str) -> Rig {
-        let root = tempfile::tempdir().expect("temp dir");
+        let root = tempfile::Builder::new().prefix("rundr-explain-omp-rig-").tempdir().expect("temp dir");
         let dir = root.path().canonicalize().expect("canonical");
         let (login, tmp, home) = (dir.join("login"), dir.join("tmp"), dir.join("home"));
         for folder in [&login, &tmp, &home] {

@@ -13,7 +13,7 @@ use crate::settings::{ChangeLayout, ChangeStyle};
 use crate::state::Rundr;
 use crate::views;
 use rune::{El, Key, KeyEvent, Tx};
-use rune_kit::{ControlSize, IconButton, IconButtonVariant, Kit, Menu, MenuItem};
+use rune_kit::{IconButton, IconButtonVariant, Kit, Menu, MenuItem};
 use rune_theme_opencode::icons as ic;
 
 /// One of the options.
@@ -185,7 +185,7 @@ const MENU_W: f32 = 264.0;
 /// ([`Rundr::change_options_key`]).
 pub(super) fn menu(s: &Rundr, v: Option<&ChangeView>, k: &Kit, layer: &mut Vec<El>) -> El {
     let button = IconButton::new(&ic::SLIDERS)
-        .control_size(ControlSize::Large)
+        .control_size(super::header::TOOL)
         .variant(IconButtonVariant::GhostMuted)
         .label("Diff options")
         .expanded(s.change_options_open)

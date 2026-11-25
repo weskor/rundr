@@ -124,7 +124,7 @@ impl ChangeView {
 
     /// Whether a note covers line `i` of hunk `h` of file `f`: the line carries a note mark in the gutter.
     pub fn has_note(&self, f: usize, h: usize, i: u32) -> bool {
-        index_hunk(&self.index, &self.file_map, f, h).is_some_and(|(_, hunk)| self.notes.find(hunk, Scope::Lines { start: i, end: i }).is_some())
+        index_hunk(&self.index, &self.file_map, f, h).is_some_and(|(_, hunk)| self.notes.find(hunk, Scope::Lines { start: i, end: i }).is_some() || self.notes.foreign_covers(&hunk.id, i))
     }
 
     /// Notes on a file of the diff, by the kit's number for it.
@@ -208,6 +208,9 @@ impl ChangeView {
         };
         let row = self.row(self.cursor).ok_or("Nothing to write a note on.")?;
         if let (Row::Saved { n, .. }, false) = (row, whole_hunk) {
+            if let Some((sha, _)) = self.notes.foreign_of(n as usize) {
+                return Err(format!("Written in commit {}: edit it there.", super::commits::short(&sha)));
+            }
             return self.note_target_of(n as usize).map(|t| (t, Some(n as usize))).ok_or_else(|| "That note's hunk is not in this diff.".to_owned());
         }
         match (whole_hunk, self.selection, row) {
@@ -309,7 +312,13 @@ impl Rundr {
     pub(super) fn change_compose(&mut self, id: &str, whole_hunk: bool, only_existing: bool, tx: &mut Tx) {
         let Some(v) = self.changes.get_mut(id) else { return };
         let picked = match v.panel {
-            Panel::Notes { active } => v.listed_notes().get(active).and_then(|n| v.note_target_of(*n).map(|t| (t, Some(*n)))).ok_or_else(|| "No note to edit.".to_owned()),
+            Panel::Notes { active } => match v.listed_notes().get(active).copied() {
+                Some(n) => match v.notes.foreign_of(n) {
+                    Some((sha, _)) => Err(format!("Written in commit {}: edit it there.", super::commits::short(&sha))),
+                    None => v.note_target_of(n).map(|t| (t, Some(n))).ok_or_else(|| "No note to edit.".to_owned()),
+                },
+                None => Err("No note to edit.".to_owned()),
+            },
             _ => v.note_target(whole_hunk),
         };
         let (target, existing) = match picked {
@@ -360,6 +369,10 @@ impl Rundr {
             _ => v.note_at_cursor(),
         };
         let Some(n) = n else { return self.toast("Notes", "No note under the cursor to delete.", false, None) };
+        if let Some((sha, _)) = self.changes.get(id).and_then(|v| v.notes.foreign_of(n)) {
+            return self.toast("Notes", format!("Written in commit {}: delete it there.", super::commits::short(&sha)), false, None);
+        }
+        let Some(v) = self.changes.get_mut(id) else { return };
         v.note_delete(n, now);
         if let Panel::Notes { active } = &mut v.panel {
             *active = (*active).min(v.notes.count().saturating_sub(1));

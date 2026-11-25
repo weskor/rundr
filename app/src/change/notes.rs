@@ -8,7 +8,8 @@
 //! the same rules for a failed write: it stays unsaved, is tried again, and is reported once for a run of failures).
 
 use super::shared::Registry;
-use rundr_explain::model::{DiffFile, Hunk, Note, NoteScope, NotesFile};
+use rundr_explain::credit::CommitNote;
+use rundr_explain::model::{DiffFile, Hunk, Note, NoteScope, NotesFile, Sha};
 use rundr_explain::store::{self, StoreError};
 use std::cell::{Ref, RefCell};
 use std::path::PathBuf;
@@ -40,11 +41,31 @@ pub enum Outcome {
 struct State {
     /// The session's folder; without one (a view with no session) nothing is written.
     dir: Option<PathBuf>,
+    /// The notes written in this session: the file as it is written.
     file: NotesFile,
+    /// Notes written in commit views, shown here (see `commits`): in memory only, read-only here, never written to this session's file.
+    foreign: Vec<CommitNote>,
+    /// `file`'s notes, then the foreign ones: what the rows, the list and the counts read. A note's number is its place in this list,
+    /// so a saved one keeps its number whatever the foreign ones are.
+    all: Vec<Note>,
     /// The clock reading of the last change that is not written yet.
     changed: Option<f64>,
     /// The last write failed and it has been reported: a failure in a run of them says nothing more.
     failing: bool,
+    /// Counts the changes made to `file`: what the foreign notes are made again on.
+    generation: u64,
+}
+
+impl State {
+    fn rebuild(&mut self) {
+        self.all = self.file.notes.iter().cloned().chain(self.foreign.iter().map(|c| c.note.clone())).collect();
+    }
+
+    fn touched(&mut self, now: f64) {
+        self.changed = Some(now);
+        self.generation += 1;
+        self.rebuild();
+    }
 }
 
 thread_local! {
@@ -60,7 +81,11 @@ impl Notes {
     /// The notes of the session in `dir`: the ones another view of it holds, when there are some (what was read from the disk is
     /// older than that), else new ones starting from `file`. Without a folder they are the view's own.
     pub fn open(file: NotesFile, dir: Option<PathBuf>) -> Notes {
-        let make = || State { dir: dir.clone(), file, changed: None, failing: false };
+        let make = || {
+            let mut state = State { dir: dir.clone(), file, foreign: Vec::new(), all: Vec::new(), changed: None, failing: false, generation: 0 };
+            state.rebuild();
+            state
+        };
         match &dir {
             Some(dir) => Notes { shared: LIVE.with(|live| live.get_or(dir, make)) },
             None => Notes { shared: Rc::new(RefCell::new(make())) },
@@ -72,8 +97,10 @@ impl Notes {
         Rc::ptr_eq(&self.shared, &other.shared)
     }
 
+    /// Every note the view shows: the saved ones (in the order of the file, so their numbers are the file's), then the ones written in commit
+    /// views (see [`Notes::set_foreign`]).
     pub fn all(&self) -> Ref<'_, [Note]> {
-        Ref::map(self.shared.borrow(), |s| s.file.notes.as_slice())
+        Ref::map(self.shared.borrow(), |s| s.all.as_slice())
     }
 
     /// The file as stored, for the export.
@@ -87,31 +114,70 @@ impl Notes {
     }
 
     pub fn get(&self, n: usize) -> Option<Ref<'_, Note>> {
-        Ref::filter_map(self.shared.borrow(), |s| s.file.notes.get(n)).ok()
+        Ref::filter_map(self.shared.borrow(), |s| s.all.get(n)).ok()
     }
 
+    /// How many notes the view shows, those written in commit views included.
     pub fn count(&self) -> usize {
-        self.shared.borrow().file.notes.len()
+        self.shared.borrow().all.len()
     }
 
+    /// The commit note `n` was written in, and whether it is on a line of this diff, when it is one of the foreign notes (those after the saved
+    /// ones). Those are read-only here: they are edited in the commit's own view.
+    pub fn foreign_of(&self, n: usize) -> Option<(Sha, bool)> {
+        let s = self.shared.borrow();
+        s.foreign.get(n.checked_sub(s.file.notes.len())?).map(|c| (c.commit.clone(), c.mapped))
+    }
+
+    /// The notes written in commit views that this session shows, for the export.
+    pub fn foreign(&self) -> Ref<'_, [CommitNote]> {
+        Ref::map(self.shared.borrow(), |s| s.foreign.as_slice())
+    }
+
+    /// Puts the notes written in commit views in force (see `rundr_explain::credit::map_notes`). Nothing is written. True when they were others
+    /// than before.
+    pub fn set_foreign(&self, foreign: Vec<CommitNote>) -> bool {
+        let mut s = self.shared.borrow_mut();
+        if s.foreign == foreign {
+            return false;
+        }
+        s.foreign = foreign;
+        s.rebuild();
+        true
+    }
+
+    /// How many times a note of this session was written, edited or deleted (what the foreign notes in other sessions are made again on).
+    pub fn generation(&self) -> u64 {
+        self.shared.borrow().generation
+    }
+
+    /// How many notes are on a file: the saved ones and the foreign ones that are on its lines. A foreign note that has no line here (listed
+    /// under its commit) is on no file.
     pub fn count_in_file(&self, path: &str) -> usize {
-        self.shared.borrow().file.notes.iter().filter(|n| n.path == path).count()
+        let s = self.shared.borrow();
+        let own = s.file.notes.iter().filter(|n| n.path == path).count();
+        own + s.foreign.iter().filter(|c| c.mapped && c.note.path == path).count()
     }
 
     /// How many notes are on lines `first` to `last` of hunk `hunk_id`: those whose lines overlap them, and a note on the whole hunk,
     /// which is on every line of it. What a step of the walkthrough shows of its own excerpt.
     pub fn count_in_lines(&self, hunk_id: &str, first: u32, last: u32) -> usize {
-        self.shared
-            .borrow()
-            .file
-            .notes
-            .iter()
+        let s = self.shared.borrow();
+        let placed = s.file.notes.iter().chain(s.foreign.iter().filter(|c| c.mapped).map(|c| &c.note));
+        placed
             .filter(|n| n.hunk_id == hunk_id)
             .filter(|n| match (n.scope, n.line_idx) {
                 (NoteScope::Line, Some(from)) => from <= last && n.line_end.unwrap_or(from).max(from) >= first,
                 _ => true,
             })
             .count()
+    }
+
+    /// Whether a note written in a commit view is on line `i` of hunk `hunk_id` (the line shows the note's mark; the note itself cannot be
+    /// edited here).
+    pub fn foreign_covers(&self, hunk_id: &str, i: u32) -> bool {
+        let s = self.shared.borrow();
+        s.foreign.iter().filter(|c| c.mapped && c.note.hunk_id == hunk_id).any(|c| c.note.line_idx.is_some_and(|from| (from..=c.note.line_end.unwrap_or(from).max(from)).contains(&i)))
     }
 
     /// The note that writing on `scope` of `hunk` edits, if there is one. On a hunk: the hunk's own note. On one line: the
@@ -144,7 +210,7 @@ impl Notes {
             return match existing {
                 Some(n) => {
                     s.file.notes.remove(n);
-                    s.changed = Some(now);
+                    s.touched(now);
                     Outcome::Deleted
                 }
                 None => Outcome::Nothing,
@@ -155,13 +221,13 @@ impl Notes {
             if note.body != body {
                 note.body = body;
                 note.updated_at = store::now_iso();
-                s.changed = Some(now);
+                s.touched(now);
             }
             return Outcome::Updated(n);
         }
         let Some(note) = draft(file, hunk, scope, body) else { return Outcome::Nothing };
         s.file.notes.push(note);
-        s.changed = Some(now);
+        s.touched(now);
         Outcome::Created(s.file.notes.len() - 1)
     }
 
@@ -171,8 +237,9 @@ impl Notes {
         if n >= s.file.notes.len() {
             return None;
         }
-        s.changed = Some(now);
-        Some(s.file.notes.remove(n))
+        let removed = s.file.notes.remove(n);
+        s.touched(now);
+        Some(removed)
     }
 
     /// Adds to these notes every note of `other` (the notes of the range a view has left) that they do not have yet, by id; the ones they
@@ -192,7 +259,7 @@ impl Notes {
         }
         let added = s.file.notes.len() != before;
         if added {
-            s.changed = Some(now);
+            s.touched(now);
         }
         added
     }
@@ -458,5 +525,45 @@ mod tests {
         assert!(new.all().iter().any(|n| n.id == shared) && new.all().iter().any(|n| n.body == "and another"));
         assert!(new.unsaved());
         assert!(!new.absorb(&old, 4.0), "the same again adds nothing");
+    }
+
+    #[test]
+    fn notes_written_in_commits_are_after_the_saved_ones_counted_and_listed_but_never_written_or_edited() {
+        use rundr_explain::credit::CommitNote;
+        let tmp = crate::tmp::Tmp::new("notes-foreign");
+        let dir = tmp.join("session");
+        let (file, hunk) = first();
+        let notes = Notes::open(NotesFile::default(), Some(dir.clone()));
+        notes.commit(&file, &hunk, lines(3, 3), None, "mine", 1.0);
+        let mut theirs = notes.get(0).unwrap().clone();
+        theirs.id = "from-b2".into();
+        theirs.body = "written in a commit".into();
+        let mapped = CommitNote { commit: "b2".repeat(20), mapped: true, note: theirs.clone() };
+        let mut loose = theirs.clone();
+        loose.id = "from-c3".into();
+        loose.hunk_id = "000000000000".into();
+        let unmapped = CommitNote { commit: "c3".repeat(20), mapped: false, note: loose };
+        assert!(notes.set_foreign(vec![mapped.clone(), unmapped.clone()]));
+        assert!(!notes.set_foreign(vec![mapped.clone(), unmapped]), "the same again changes nothing");
+        assert_eq!((notes.count(), notes.file().notes.len()), (3, 1), "the view shows three, the session has one");
+        assert_eq!(notes.get(0).unwrap().body, "mine");
+        assert_eq!(notes.get(1).unwrap().body, "written in a commit");
+        assert_eq!((notes.foreign_of(0), notes.foreign_of(1).map(|(_, m)| m), notes.foreign_of(2).map(|(_, m)| m)), (None, Some(true), Some(false)));
+        // The mapped one is on lines of this diff, the other is on none.
+        assert_eq!(notes.count_in_file(&file.path), 2);
+        assert!(notes.foreign_covers(&hunk.id, 3) && !notes.foreign_covers(&hunk.id, 4) && !notes.foreign_covers("000000000000", 3));
+        assert_eq!(notes.count_in_lines(&hunk.id, 3, 3), 2);
+        // Editing and deleting reach the saved ones only: a number past them is not a note of this session.
+        assert_eq!(notes.find(&hunk, lines(3, 3)), Some(0), "writing on the line edits the saved note, never the foreign one");
+        assert!(notes.delete(1, 2.0).is_none() && notes.delete(2, 2.0).is_none());
+        assert_eq!(notes.commit(&file, &hunk, lines(3, 3), Some(1), "edited", 3.0), Outcome::Created(1), "a foreign number is no note to edit: a new one is written");
+        assert_eq!(notes.file().notes.len(), 2);
+        // Deleting a saved note renumbers the foreign ones after the rest.
+        assert!(notes.delete(0, 4.0).is_some());
+        assert_eq!(notes.get(1).unwrap().body, "written in a commit");
+        // What is written is the session's own notes.
+        notes.flush().unwrap();
+        let written: Vec<String> = store::load_notes(&dir).unwrap().notes.into_iter().map(|n| n.body).collect();
+        assert_eq!(written, ["edited"]);
     }
 }

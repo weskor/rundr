@@ -9,6 +9,10 @@
 //! - Range: `<base7>..<head7>`
 //! - Notes: <count>
 //!
+//! ## Look closely                  only when the walkthrough has such steps: "N of M read.", then one line each:
+//!                                   `- [x] **<step title>** (`<path>:<lines>`, one per excerpt, read): <reason>`, and under it one line per
+//!                                   lettered note of the step: `  - **A** `<path>:<line>`: <title>: <body>`
+//!
 //! ## `<path>`                      one section per file, in diff order
 //!
 //! ### `<path>:<line>`              a line note: new-side number; a deleted line is
@@ -23,6 +27,10 @@
 //!
 //! <body>
 //!
+//! ## By commit                     notes written while reading one commit that cannot sit on the range's diff (see
+//!                                   `notes_to_markdown_with_commits`), as stored; the others are in their file's section
+//!                                   with ` (commit <sha7>)` after the anchor
+//!
 //! ## Unanchored                    notes whose hunk is no longer in the diff
 //! ````
 //!
@@ -31,6 +39,8 @@
 use std::cmp::Ordering;
 use std::collections::HashMap;
 
+use crate::coverage::LookEntry;
+use crate::credit::CommitNote;
 use crate::model::{DiffFile, DiffIndex, DiffLine, Hunk, Note, NoteScope, NotesFile, ResolvedChange};
 
 /// Where a note points. `old` marks a line or range numbered on the old side.
@@ -194,9 +204,12 @@ fn diff_fence(text: &str) -> String {
     format!("{ticks}diff\n{text}\n{ticks}")
 }
 
-fn note_blocks(note: &Note, hunk: Option<&Hunk>) -> Vec<String> {
+/// The blocks of one note. `commit` is the commit a note written in the view of one commit of the change comes from (7 hex): its
+/// heading ends with ` (commit <sha7>)`.
+fn note_blocks(note: &Note, hunk: Option<&Hunk>, commit: Option<&str>) -> Vec<String> {
     let anchor = note_anchor(note, hunk);
-    let mut blocks = vec![format!("### {}{}", code_span(&anchor.reference), if anchor.old { " (old)" } else { "" })];
+    let from = commit.map(|sha| format!(" (commit {})", short(sha))).unwrap_or_default();
+    let mut blocks = vec![format!("### {}{}{from}", code_span(&anchor.reference), if anchor.old { " (old)" } else { "" })];
     if let Some(quote) = note_quote(note, hunk) {
         blocks.push(diff_fence(quote.strip_suffix('\r').unwrap_or(&quote)));
     }
@@ -212,16 +225,80 @@ fn short(sha: &str) -> &str {
     &sha[..sha.len().min(7)]
 }
 
-/// The notes of a change as one markdown document. Deterministic: the same notes always give the same text, whatever
-/// order they were stored in. Ends with one newline.
+/// A model's one-line text (a step's title, a reason) as one line of markdown: runs of whitespace, newlines included, become one space.
+fn one_line(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// The "Look closely" section: the steps the walkthrough marked as needing a reviewer's judgement, each with where its lines are, why, and
+/// whether they were read, in walkthrough order. `None` when there are none.
+fn look_blocks(looks: &[LookEntry]) -> Option<Vec<String>> {
+    if looks.is_empty() {
+        return None;
+    }
+    let read = looks.iter().filter(|l| l.read).count();
+    let rows: Vec<String> = looks
+        .iter()
+        .map(|l| {
+            let places = l.places.iter().map(|p| code_span(p)).collect::<Vec<_>>().join(", ");
+            let mut row = format!("- [{}] **{}** ({}, {}): {}", if l.read { "x" } else { " " }, one_line(&l.title), places, if l.read { "read" } else { "not read" }, one_line(&l.reason));
+            for note in &l.notes {
+                row.push_str(&format!("\n  - **{}** {}: {}: {}", note.letter, code_span(&note.place), one_line(&note.title), one_line(&note.body)));
+            }
+            row
+        })
+        .collect();
+    Some(vec!["## Look closely".to_string(), format!("{read} of {} read.", looks.len()), rows.join("\n")])
+}
+
+/// The notes of a change as one markdown document ([`notes_to_markdown_with_looks`] with no look-closely steps, which is what a change
+/// with no walkthrough has).
 pub fn notes_to_markdown(change: &ResolvedChange, diff: &DiffIndex, notes: &NotesFile) -> String {
-    let OrderedNotes { placed, unanchored } = order_notes(diff, &notes.notes);
+    notes_to_markdown_with_looks(change, diff, notes, &[])
+}
+
+/// The notes of a change as one markdown document, with the walkthrough's look-closely steps (`looks`, see
+/// [`crate::coverage::look_entries`]) listed under the header ([`notes_to_markdown_with_commits`] with no notes from commits).
+/// Deterministic: the same notes always give the same text, whatever order they were stored in. Ends with one newline.
+pub fn notes_to_markdown_with_looks(change: &ResolvedChange, diff: &DiffIndex, notes: &NotesFile, looks: &[LookEntry]) -> String {
+    notes_to_markdown_with_commits(change, diff, notes, looks, &[])
+}
+
+/// Where an unmapped note of a commit sorts inside its commit: by path, then by the line it stored, then by age.
+fn by_stored_place(a: &Note, b: &Note) -> Ordering {
+    let stored_line = |n: &Note| n.new_no.or(n.old_no).unwrap_or(0);
+    a.path.cmp(&b.path).then(stored_line(a).cmp(&stored_line(b))).then_with(|| by_age(a, b))
+}
+
+/// [`notes_to_markdown_with_looks`] with the notes that were written while reading one commit of the change (`from_commits`, see
+/// [`crate::credit::map_notes`]). The count line counts them with the change's own notes. A note that was moved to the range's diff
+/// (`mapped`) sits in its file's section among the others, in the same order, and its heading ends with ` (commit <sha7>)`. The
+/// others are listed apart in `## By commit`, before `## Unanchored`: commits in the order they first appear in `from_commits`,
+/// and in each the notes by path, line and age, as stored on the commit's own diff, with the same heading ending.
+pub fn notes_to_markdown_with_commits(
+    change: &ResolvedChange,
+    diff: &DiffIndex,
+    notes: &NotesFile,
+    looks: &[LookEntry],
+    from_commits: &[CommitNote],
+) -> String {
+    // Own notes first, then the mapped ones: `origin[i]` is the commit of `all[i]` (`None` for an own note).
+    let mut all: Vec<Note> = notes.notes.clone();
+    let mut origin: Vec<Option<&str>> = vec![None; all.len()];
+    for c in from_commits.iter().filter(|c| c.mapped) {
+        all.push(c.note.clone());
+        origin.push(Some(c.commit.as_str()));
+    }
+    let OrderedNotes { placed, unanchored } = order_notes(diff, &all);
+    let commit_of = |note: &Note| all.iter().position(|n| std::ptr::eq(n, note)).and_then(|i| origin[i]);
+    let total = notes.notes.len() + from_commits.len();
     let title = change.title.trim();
     let mut blocks = vec![
         format!("# Review notes: {}{}", change.label, if title.is_empty() { String::new() } else { format!(": {title}") }),
-        format!("- Range: `{}..{}`\n- Notes: {}", short(&diff.base), short(&diff.head), notes.notes.len()),
+        format!("- Range: `{}..{}`\n- Notes: {total}", short(&diff.base), short(&diff.head)),
     ];
-    if notes.notes.is_empty() {
+    blocks.extend(look_blocks(looks).into_iter().flatten());
+    if total == 0 {
         blocks.push("No notes.".to_string());
     }
     let mut current_file: Option<usize> = None;
@@ -230,12 +307,28 @@ pub fn notes_to_markdown(change: &ResolvedChange, diff: &DiffIndex, notes: &Note
             current_file = Some(p.file_idx);
             blocks.push(format!("## {}", code_span(&p.file.path)));
         }
-        blocks.extend(note_blocks(p.note, Some(p.hunk)));
+        blocks.extend(note_blocks(p.note, Some(p.hunk), commit_of(p.note)));
+    }
+    let mut commit_order: Vec<&str> = Vec::new();
+    for c in from_commits.iter().filter(|c| !c.mapped) {
+        if !commit_order.contains(&c.commit.as_str()) {
+            commit_order.push(c.commit.as_str());
+        }
+    }
+    if !commit_order.is_empty() {
+        blocks.push("## By commit".to_string());
+        for sha in commit_order {
+            let mut of_commit: Vec<&Note> = from_commits.iter().filter(|c| !c.mapped && c.commit == sha).map(|c| &c.note).collect();
+            of_commit.sort_by(|a, b| by_stored_place(a, b));
+            for note in of_commit {
+                blocks.extend(note_blocks(note, None, Some(sha)));
+            }
+        }
     }
     if !unanchored.is_empty() {
         blocks.push("## Unanchored".to_string());
         for note in unanchored {
-            blocks.extend(note_blocks(note, None));
+            blocks.extend(note_blocks(note, None, commit_of(note)));
         }
     }
     format!("{}\n", blocks.join("\n\n"))

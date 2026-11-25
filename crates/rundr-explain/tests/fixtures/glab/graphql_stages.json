@@ -1,0 +1,43 @@
+{
+  "data": {
+    "project": {
+      "mergeRequest": {
+        "headPipeline": {
+          "path": "/fork/web/-/pipelines/9",
+          "stages": {
+            "nodes": [
+              {
+                "name": "build",
+                "status": "success",
+                "jobs": {
+                  "nodes": [
+                    { "name": "compile", "status": "FAILED", "retried": true, "webPath": "/acme/web/-/jobs/1" },
+                    { "name": "compile", "status": "SUCCESS", "detailedStatus": { "label": "passed" }, "webPath": "/acme/web/-/jobs/2" }
+                  ]
+                }
+              },
+              {
+                "name": "test",
+                "status": "failed",
+                "jobs": {
+                  "nodes": [
+                    { "name": "unit", "status": "FAILED", "allowFailure": false, "webPath": "/acme/web/-/jobs/3" },
+                    { "name": "lint", "status": "FAILED", "allowFailure": true, "webPath": "/acme/web/-/jobs/4" },
+                    { "name": "slow", "status": "CANCELED", "webPath": "/acme/web/-/jobs/5" },
+                    { "name": "e2e", "status": "RUNNING", "webPath": "/acme/web/-/jobs/6" }
+                  ]
+                }
+              },
+              {
+                "name": "deploy",
+                "status": "manual",
+                "jobs": { "nodes": [{ "name": "release", "status": "MANUAL", "webPath": "/acme/web/-/jobs/7" }] }
+              }
+            ],
+            "pageInfo": { "hasNextPage": false }
+          }
+        }
+      }
+    }
+  }
+}

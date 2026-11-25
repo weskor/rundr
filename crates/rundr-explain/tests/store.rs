@@ -202,7 +202,7 @@ fn open_session_gives_back_saved_coverage_and_notes() {
     let data = open_session(&f.home.path, &f.first, &index).expect("session");
     let hunk_id = index.files[0].hunks[0].id.clone();
     let mut coverage = CoverageFile::default();
-    coverage.hunks.insert(hunk_id.clone(), HunkCoverage { seen: vec![1], marked: false, via: Via { review: true, walkthrough: false } });
+    coverage.hunks.insert(hunk_id.clone(), HunkCoverage { seen: vec![1], marked: false, via: Via { review: true, ..Via::default() } });
     let notes = NotesFile {
         notes: vec![Note {
             id: "n1".into(),
@@ -252,6 +252,7 @@ fn summary_walkthrough() -> Walkthrough {
         nodes: vec![],
         edges: vec![],
         steps: vec![],
+        rest: vec![],
         meta: WalkthroughMeta {
             generated_at: "2026-11-18T22:00:00.000Z".into(),
             cli: Cli::None,
@@ -261,6 +262,9 @@ fn summary_walkthrough() -> Walkthrough {
             head: "b".repeat(40),
             tools_off: None,
             fallback_reasons: None,
+            omitted_hunks: None,
+            cut_hunks: None,
+            appended_files: None,
         },
     }
 }
@@ -320,7 +324,7 @@ fn review_1_a_session_opens_with_no_walkthrough_and_says_why_when_the_file_canno
     fs::create_dir_all(&dir).expect("dir");
     std::os::unix::fs::symlink(dir.join("nowhere.json"), dir.join("walkthrough.json")).expect("link");
     let mut coverage = CoverageFile::default();
-    coverage.hunks.insert("0123456789ab".into(), HunkCoverage { seen: vec![1], marked: false, via: Via { review: true, walkthrough: false } });
+    coverage.hunks.insert("0123456789ab".into(), HunkCoverage { seen: vec![1], marked: false, via: Via { review: true, ..Via::default() } });
     save_coverage(&dir, &coverage).expect("save");
     let session = open_session(&f.home.path, &f.first, &index_of(&f.first)).expect("coverage and notes do not depend on the walkthrough");
     assert!(session.walkthrough.is_none());
@@ -342,6 +346,8 @@ fn step_on(hunk: &Hunk, path: &str, id: &str, start: u32, end: u32) -> Step {
         excerpt: String::new(),
         focus: vec![],
         edges: vec![],
+        look: None,
+        ..Step::default()
     }
 }
 
@@ -376,6 +382,131 @@ fn review_8_a_walkthrough_read_from_disk_loses_the_steps_that_do_not_fit_the_dif
     assert_eq!(reasons.len(), 4, "{reasons:?}");
     assert!(reasons[0].starts_with("step s2:") && reasons[0].contains("4294967295"), "{reasons:?}");
     assert!(reasons[1].contains("not in this diff") && reasons[3].contains("other.txt"), "{reasons:?}");
+}
+
+#[test]
+fn a_stored_walkthrough_is_held_to_the_diff_for_rest_too_and_keeps_look_as_it_is() {
+    let f = fixture();
+    let index = index_of(&f.first);
+    let dir = session_dir_in(&f.home.path, &f.first).expect("dir");
+    let hunk = &index.files[0].hunks[0];
+    let mut walkthrough = Walkthrough { kind: WalkthroughKind::Walkthrough, ..summary_walkthrough() };
+    let mut step = step_on(hunk, "a.txt", "s1", 0, 0);
+    step.look = Some(Look::new("Any reason of ten or more."));
+    walkthrough.steps = vec![step.clone()];
+    let group = |title: &str, files: &[&str]| RestGroup { title: title.into(), note: "n".into(), files: files.iter().map(|f| f.to_string()).collect() };
+    walkthrough.rest = vec![group("Mixed", &["gone.txt", "a.txt"]), group("Gone", &["gone.txt", "other.txt"]), group("Kept", &["a.txt"])];
+    save_walkthrough(&dir, &walkthrough).expect("save");
+    let read = read_walkthrough(&dir, &index).expect("read").expect("a walkthrough");
+    assert_eq!(read.kind, WalkthroughKind::Walkthrough);
+    assert_eq!(read.steps, vec![step]);
+    assert_eq!(read.rest, vec![group("Mixed", &["a.txt"]), group("Kept", &["a.txt"])]);
+
+    // A walkthrough with no step left is a summary with no rest groups.
+    walkthrough.steps.clear();
+    save_walkthrough(&dir, &walkthrough).expect("save");
+    let read = read_walkthrough(&dir, &index).expect("read").expect("a summary");
+    assert_eq!((read.kind, read.rest.len()), (WalkthroughKind::Summary, 0));
+}
+
+// ---- steps with several excerpts, held to the diff -----------------------------------------------------------------------------
+
+fn excerpt_on(hunk: &Hunk, path: &str, from: u32, to: u32) -> Excerpt {
+    Excerpt {
+        hunk_id: hunk.id.clone(),
+        hunk_ref: hunk.ref_.clone(),
+        path: path.into(),
+        line_start: from,
+        line_end: to,
+        excerpt: String::new(),
+        caption: "Why".into(),
+        notes: vec![],
+    }
+}
+
+fn step_of(id: &str, list: Vec<Excerpt>) -> Step {
+    let mut step = Step { id: id.into(), title: format!("Step {id}"), narration: "n".into(), ..Step::default() };
+    step.set_excerpts(list);
+    step
+}
+
+/// The diff of the first commit: `a.txt` with one hunk of two lines (`one` unchanged, `two` added) and, in the second, `b.txt`.
+#[test]
+fn a_step_with_several_excerpts_stays_when_each_fits_and_its_flat_fields_are_made_to_mirror_the_first() {
+    let f = fixture();
+    let index = index_of(&f.first);
+    let hunk = &index.files[0].hunks[0];
+    assert_eq!(hunk.lines.len(), 2);
+    let walkthrough = |steps: Vec<Step>| Walkthrough { kind: WalkthroughKind::Walkthrough, steps, ..summary_walkthrough() };
+    let mut good = step_of("s1", vec![excerpt_on(hunk, "a.txt", 0, 0), excerpt_on(hunk, "a.txt", 1, 1)]);
+    good.also = vec![AlsoFile { path: "a.txt".into(), note: None }, AlsoFile { path: "gone.txt".into(), note: Some("Not in the diff.".into()) }];
+    // A file that says something else in its flat fields than its first excerpt does is read as the first excerpt says.
+    good.path = "elsewhere.txt".into();
+    good.line_start = 9;
+    let read = fit_walkthrough(walkthrough(vec![good]), &index);
+    assert_eq!(read.kind, WalkthroughKind::Walkthrough);
+    let step = &read.steps[0];
+    assert_eq!((step.path.as_str(), step.line_start, step.line_end, step.hunk_ref.as_str()), ("a.txt", 0, 0, hunk.ref_.as_str()));
+    assert_eq!(step.excerpts.len(), 2);
+    assert_eq!(step.also, vec![AlsoFile { path: "a.txt".into(), note: None }], "an `also` file that is not in the diff is dropped");
+}
+
+#[test]
+fn a_step_with_an_excerpt_that_does_not_fit_the_diff_is_dropped_and_the_reason_names_the_excerpt() {
+    let f = fixture();
+    let index = index_of(&f.first);
+    let hunk = &index.files[0].hunks[0];
+    let first = excerpt_on(hunk, "a.txt", 0, 0);
+    let mut gone = excerpt_on(hunk, "a.txt", 1, 1);
+    gone.hunk_id = "0123456789ab".into();
+    let mut note_out = excerpt_on(hunk, "a.txt", 1, 1);
+    note_out.notes = vec![ExcerptNote { line: 1, title: "T".into(), body: "B".into() }];
+    let mut note_in = excerpt_on(hunk, "a.txt", 1, 1);
+    note_in.notes = vec![ExcerptNote { line: 0, title: "T".into(), body: "B".into() }];
+    let past = excerpt_on(hunk, "a.txt", 1, 2);
+    let other_file = excerpt_on(hunk, "b.txt", 1, 1);
+    let steps = vec![
+        step_of("s1", vec![first.clone(), gone]),
+        step_of("s2", vec![first.clone(), note_out]),
+        step_of("s3", vec![first.clone(), past]),
+        step_of("s4", vec![first.clone(), other_file]),
+        step_of("s5", vec![first.clone(), excerpt_on(hunk, "a.txt", 0, 1)]),
+        step_of("s6", vec![first.clone(), note_in]),
+    ];
+    let read = fit_walkthrough(Walkthrough { kind: WalkthroughKind::Walkthrough, steps, ..summary_walkthrough() }, &index);
+    assert_eq!(read.steps.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(), ["s6"], "only the step whose excerpts all fit stays");
+    // With nothing left the file is a summary that says why, naming the excerpt.
+    let none = fit_walkthrough(
+        Walkthrough {
+            kind: WalkthroughKind::Walkthrough,
+            steps: vec![step_of("s1", vec![first.clone(), excerpt_on(hunk, "a.txt", 1, 2)]), step_of("s2", vec![first.clone(), excerpt_on(hunk, "a.txt", 0, 1)]), step_of("s3", vec![first, excerpt_on(hunk, "b.txt", 1, 1)])],
+            ..summary_walkthrough()
+        },
+        &index,
+    );
+    let reasons = none.meta.fallback_reasons.expect("reasons");
+    assert_eq!(none.kind, WalkthroughKind::Summary);
+    assert_eq!(reasons.len(), 3, "{reasons:?}");
+    assert!(reasons[0].starts_with("step s1: excerpt 2: lines 1 to 2 are not inside its hunk of 2 lines"), "{reasons:?}");
+    assert!(reasons[1].starts_with("step s2: excerpt 2: it shares lines of ") && reasons[1].contains("with an earlier excerpt"), "{reasons:?}");
+    assert!(reasons[2].starts_with("step s3: excerpt 2: its hunk is in a.txt, not b.txt"), "{reasons:?}");
+}
+
+#[test]
+fn a_file_with_several_excerpts_is_saved_and_read_back_whole_and_one_without_is_untouched_by_the_hold() {
+    let f = fixture();
+    let index = index_of(&f.first);
+    let dir = session_dir_in(&f.home.path, &f.first).expect("dir");
+    let hunk = &index.files[0].hunks[0];
+    let mut rich = step_of("s1", vec![excerpt_on(hunk, "a.txt", 0, 0), excerpt_on(hunk, "a.txt", 1, 1)]);
+    rich.look = Some(Look { reason: "Any reason of ten or more.".into(), kind: Some(LookKind::Product) });
+    rich.questions = vec!["Is it enough?".into()];
+    let plain = step_of("s2", vec![Excerpt { caption: String::new(), ..excerpt_on(hunk, "a.txt", 0, 1) }]);
+    assert!(plain.excerpts.is_empty());
+    let walkthrough = Walkthrough { kind: WalkthroughKind::Walkthrough, steps: vec![rich, plain], ..summary_walkthrough() };
+    save_walkthrough(&dir, &walkthrough).expect("save");
+    let read = read_walkthrough(&dir, &index).expect("read").expect("a walkthrough");
+    assert_eq!(read, walkthrough);
 }
 
 #[test]

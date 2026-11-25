@@ -295,7 +295,7 @@ impl Rundr {
             return None;
         }
         let pref = self.ui.change.get(space).map_or(Pref::Auto, |c| c.tree);
-        let rail = if v.has_rail() { super::view::RAIL_W } else { 0.0 };
+        let rail = if v.rail_shown() { super::view::RAIL_W } else { 0.0 };
         width(v.tree.card_w, rail, self.ui.tree_width, pref)
     }
 

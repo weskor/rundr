@@ -26,7 +26,7 @@ pub(super) fn ctx_row(v: &ChangeView, l: &Look, i: usize, f: usize, old: u32, ne
     let (hits, here_col) = v.hits(i);
     let marks = hit_marks(l, &hits, here_col, None, Side::New);
     let (left, right) = (half(Some(old), None), half(None, Some(new)));
-    halves(v, l, i, Some(&left), Some(&right), Parts { here, seen: false, note: false, quiet: false, label: format!("unchanged line {new}: {text}"), old_hits: marks.clone(), new_hits: marks })
+    halves(v, l, i, Some(&left), Some(&right), Parts { here, seen: false, credit: None, note: false, quiet: false, label: format!("unchanged line {new}: {text}"), old_hits: marks.clone(), new_hits: marks })
 }
 
 /// The words that changed inside line `idx` of a row, which are marked on its half: the kit's, against the line it paired with. Where the
@@ -87,7 +87,8 @@ pub(super) fn line_row(v: &ChangeView, l: &Look, i: usize, f: usize, h: usize, l
         (None, Some(b)) => format!("{} line {}: {}", if quiet { "whitespace-only change" } else { kind_word(b.kind) }, b.new.unwrap_or(0), b.code),
         (None, None) => String::new(),
     };
-    let parts = Parts { here, seen, note, quiet, label, old_hits: hit_marks(l, &hits, here_col, joined, Side::Old), new_hits: hit_marks(l, &hits, here_col, joined, Side::New) };
+    let credit = pair.lines().find_map(|x| v.line_credit(f, h, x as usize));
+    let parts = Parts { here, seen, credit, note, quiet, label, old_hits: hit_marks(l, &hits, here_col, joined, Side::Old), new_hits: hit_marks(l, &hits, here_col, joined, Side::New) };
     halves(v, l, i, left.as_ref(), right.as_ref(), parts)
 }
 
@@ -111,6 +112,8 @@ fn hit_marks(l: &Look, hits: &[super::rows::Hit], here_col: Option<usize>, joine
 struct Parts {
     here: bool,
     seen: bool,
+    /// The commit (seven characters) whose reading made the line count as seen.
+    credit: Option<String>,
     note: bool,
     quiet: bool,
     label: String,
@@ -138,7 +141,7 @@ fn halves(v: &ChangeView, l: &Look, i: usize, old: Option<&CodeLine>, new: Optio
         .items_stretch()
         .fill(old_gutter_fill)
         .child(bar(old))
-        .child(mark_slot(l, parts.seen, parts.note, parts.quiet))
+        .child(mark_slot(l, parts.seen, parts.note, parts.quiet, None, parts.credit.as_deref()))
         .child(numbers(old, Side::Old).key("no"))
         .sticky_left(0.0);
     let new_gutter = row().key("gutter-new").self_stretch().items_stretch().fill(new_gutter_fill).child(bar(new).key("bar-new")).child(numbers(new, Side::New).key("nn"));

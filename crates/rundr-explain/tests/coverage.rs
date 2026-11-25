@@ -1,6 +1,6 @@
 //! Port of `tests/unit/shared/coverage.test.ts`, plus `step_covered` and `closing_summary`.
 use rundr_explain::coverage::{
-    ClosingSummary, Excluded, SeenVia, Tally, closing_summary, is_countable, mark_seen, step_covered, summarize, toggle_marked,
+    ClosingSummary, Excluded, SeenVia, Tally, closing_summary, is_countable, look_entries, look_read, mark_seen, step_covered, summarize, toggle_marked,
 };
 use rundr_explain::model::{
     CoverageFile, DiffFile, DiffIndex, DiffLine, FileStatus, Hunk, HunkCoverage, Marker, NotesFile, Step, Via,
@@ -90,7 +90,7 @@ fn is_countable_excludes_lockfiles_deleted_files_and_binary_files() {
 fn mark_seen_keeps_only_indices_of_changed_lines_sorted_and_without_duplicates() {
     let mut c = empty();
     assert!(mark_seen(&mut c, &h1(), &[3, 2, 0, 1, 2], SeenVia::Review));
-    assert_eq!(c.hunks["h1"], HunkCoverage { seen: vec![1, 2], marked: false, via: Via { review: true, walkthrough: false } });
+    assert_eq!(c.hunks["h1"], HunkCoverage { seen: vec![1, 2], marked: false, via: Via { review: true, ..Via::default() } });
 }
 
 #[test]
@@ -106,7 +106,7 @@ fn mark_seen_records_a_second_source_and_keeps_the_first() {
     let mut c = empty();
     mark_seen(&mut c, &h1(), &[1], SeenVia::Review);
     assert!(mark_seen(&mut c, &h1(), &[2], SeenVia::Walkthrough));
-    assert_eq!(c.hunks["h1"], HunkCoverage { seen: vec![1, 2], marked: false, via: Via { review: true, walkthrough: true } });
+    assert_eq!(c.hunks["h1"], HunkCoverage { seen: vec![1, 2], marked: false, via: Via { review: true, walkthrough: true, ..Via::default() } });
 }
 
 #[test]
@@ -123,7 +123,7 @@ fn mark_seen_records_a_new_source_for_lines_already_seen() {
     let mut c = empty();
     mark_seen(&mut c, &h1(), &[1], SeenVia::Review);
     assert!(mark_seen(&mut c, &h1(), &[1], SeenVia::Walkthrough));
-    assert_eq!(c.hunks["h1"].via, Via { review: true, walkthrough: true });
+    assert_eq!(c.hunks["h1"].via, Via { review: true, walkthrough: true, ..Via::default() });
     assert_eq!(c.hunks["h1"].seen, vec![1]);
 }
 
@@ -132,7 +132,7 @@ fn mark_seen_keeps_the_marked_flag() {
     let mut c = empty();
     toggle_marked(&mut c, &["h1"]);
     mark_seen(&mut c, &h1(), &[1], SeenVia::Review);
-    assert_eq!(c.hunks["h1"], HunkCoverage { seen: vec![1], marked: true, via: Via { review: true, walkthrough: false } });
+    assert_eq!(c.hunks["h1"], HunkCoverage { seen: vec![1], marked: true, via: Via { review: true, ..Via::default() } });
 }
 
 #[test]
@@ -150,7 +150,7 @@ fn toggle_marked_keeps_seen_lines_when_unmarking() {
     mark_seen(&mut c, &h1(), &[1], SeenVia::Review);
     toggle_marked(&mut c, &["h1"]);
     toggle_marked(&mut c, &["h1"]);
-    assert_eq!(c.hunks["h1"], HunkCoverage { seen: vec![1], marked: false, via: Via { review: true, walkthrough: false } });
+    assert_eq!(c.hunks["h1"], HunkCoverage { seen: vec![1], marked: false, via: Via { review: true, ..Via::default() } });
 }
 
 #[test]
@@ -204,7 +204,7 @@ fn summarize_counts_every_changed_line_of_a_marked_hunk_as_seen() {
 #[test]
 fn summarize_ignores_context_line_and_stale_indices_found_in_a_stored_file() {
     let mut c = empty();
-    c.hunks.insert("h1".into(), HunkCoverage { seen: vec![0, 1, 1, 3, 42], marked: false, via: Via { review: true, walkthrough: false } });
+    c.hunks.insert("h1".into(), HunkCoverage { seen: vec![0, 1, 1, 3, 42], marked: false, via: Via { review: true, ..Via::default() } });
     let s = summarize(&diff_of(vec![source()]), &c, &Excluded::new());
     assert_eq!(s.hunks["h1"].tally, tally(1, 2, 0, 1));
     assert!(!s.hunks["h1"].read);
@@ -274,6 +274,8 @@ fn step(hunk_id: &str, line_start: u32, line_end: u32) -> Step {
         excerpt: String::new(),
         focus: vec!["a".into()],
         edges: vec![],
+        look: None,
+        ..Step::default()
     }
 }
 
@@ -615,7 +617,7 @@ fn unticking_keeps_what_was_seen_on_excluded_lines_and_removes_a_stale_entry() {
     c.files.insert("src/app.ts".into(), view("000000000000"));
     assert!(set_file_viewed(&mut c, &f, false, &ex));
     assert_eq!(c.hunks.len(), 1, "h2 had nothing hidden and is dropped");
-    assert_eq!(c.hunks["h1"], HunkCoverage { seen: vec![1], marked: false, via: Via { review: true, walkthrough: false } });
+    assert_eq!(c.hunks["h1"], HunkCoverage { seen: vec![1], marked: false, via: Via { review: true, ..Via::default() } });
     assert!(c.files.is_empty(), "the entry goes even when its digest is not the current one");
     assert_eq!(file_tick(&f, &c, &ex), None);
 }
@@ -765,4 +767,158 @@ fn carry_files_carries_a_file_viewed_by_dwell_alone_and_never_overwrites_an_entr
     let mut none = empty();
     assert!(!carry_files(&index, &old, &ex, &diff_of(vec![lock]), &mut none));
     assert!(none.files.is_empty());
+}
+
+// ---- look-closely steps ---------------------------------------------------------------------------------------------------
+
+fn look_step(hunk_id: &str, from: u32, to: u32, reason: &str) -> Step {
+    Step { look: Some(rundr_explain::model::Look::new(reason)), ..step(hunk_id, from, to) }
+}
+
+#[test]
+fn a_look_step_is_read_by_a_manual_arrival_or_a_marked_hunk_and_not_by_scrolling_past_or_auto_play() {
+    let d = diff_of(vec![source()]);
+    let s = look_step("h2", 0, 2, "The retry count is a contract.");
+    let ex = Excluded::new();
+    let mut c = empty();
+    assert!(!look_read(&s, &d, &c, &ex), "nothing seen");
+    // Every line of the excerpt seen by scrolling past in Review: covered, but not read by a person.
+    mark_seen(&mut c, &h2(), &[0, 2], SeenVia::Review);
+    assert!(step_covered(&s, &d, &c, &ex) && !look_read(&s, &d, &c, &ex), "scrolling past is not reading");
+    // A manual arrival adds `via.walkthrough` (auto-play never records anything, so it is never here).
+    mark_seen(&mut c, &h2(), &[0, 2], SeenVia::Walkthrough);
+    assert!(look_read(&s, &d, &c, &ex));
+    // A manual arrival that saw only part of the excerpt does not read it.
+    let mut part = empty();
+    mark_seen(&mut part, &h2(), &[0], SeenVia::Walkthrough);
+    assert!(!look_read(&s, &d, &part, &ex), "line 2 is unseen");
+    // Marking the hunk reads it, and a step whose hunk is gone is not read.
+    let mut marked = empty();
+    toggle_marked(&mut marked, &["h2"]);
+    assert!(look_read(&s, &d, &marked, &ex));
+    assert!(!look_read(&look_step("gone", 0, 1, "Reason of a gone step."), &d, &marked, &ex));
+}
+
+#[test]
+fn the_look_entries_are_the_steps_with_a_look_in_order_with_their_lines_and_whether_they_were_read() {
+    let d = diff_of(vec![source()]);
+    let steps = vec![
+        step("h1", 0, 3),
+        look_step("h2", 0, 2, "The retry count is a contract others rely on."),
+        step("h1", 1, 2),
+        look_step("h1", 2, 2, "A removed line only: the old number is quoted."),
+        look_step("nope", 0, 1, "Its hunk is not in this diff."),
+    ];
+    let mut c = empty();
+    mark_seen(&mut c, &h2(), &[0, 2], SeenVia::Walkthrough);
+    let entries = look_entries(&steps, &d, &c, &Excluded::new());
+    assert_eq!(entries.iter().map(|e| e.step).collect::<Vec<_>>(), [1, 3, 4], "walkthrough order, the steps without a look are left out");
+    assert_eq!(entries[0].place, "src/app.ts:1-3", "the new-side numbers of the excerpt");
+    assert_eq!(entries[0].title, "t");
+    assert_eq!(entries[0].reason, "The retry count is a contract others rely on.");
+    assert_eq!((entries[0].read, entries[1].read, entries[2].read), (true, false, false));
+    assert_eq!(entries[1].place, "src/app.ts:3 (old)", "an excerpt of removed lines only is numbered on the old side");
+    assert_eq!(entries[2].place, "src/app.ts", "no hunk, no lines");
+    assert!(look_entries(&[step("h1", 0, 3)], &d, &c, &Excluded::new()).is_empty());
+}
+
+// ---- steps with several excerpts --------------------------------------------------------------------------------------------
+
+fn excerpt(hunk_id: &str, from: u32, to: u32) -> rundr_explain::model::Excerpt {
+    rundr_explain::model::Excerpt {
+        hunk_id: hunk_id.into(),
+        hunk_ref: hunk_id.into(),
+        path: "src/app.ts".into(),
+        line_start: from,
+        line_end: to,
+        excerpt: String::new(),
+        caption: String::new(),
+        notes: vec![],
+    }
+}
+
+fn step_over(list: Vec<rundr_explain::model::Excerpt>) -> Step {
+    let mut s = step("x", 0, 0);
+    s.set_excerpts(list);
+    s
+}
+
+#[test]
+fn a_step_with_two_excerpts_is_covered_only_when_every_changed_line_of_both_is_seen() {
+    let d = diff_of(vec![source()]);
+    let ex = Excluded::new();
+    // h2 "+ ++": lines 0 and 2 changed in 0..=2. h1 " +- ": lines 1 and 2 changed in 1..=2.
+    let s = step_over(vec![excerpt("h2", 0, 2), excerpt("h1", 1, 2)]);
+    let mut c = empty();
+    assert!(!step_covered(&s, &d, &c, &ex));
+    mark_seen(&mut c, &h2(), &[0, 2], SeenVia::Walkthrough);
+    assert!(!step_covered(&s, &d, &c, &ex), "one read is not covered: the other excerpt is untouched");
+    mark_seen(&mut c, &h1(), &[1], SeenVia::Walkthrough);
+    assert!(!step_covered(&s, &d, &c, &ex), "a line of the second is still unseen");
+    mark_seen(&mut c, &h1(), &[2], SeenVia::Review);
+    assert!(step_covered(&s, &d, &c, &ex));
+    // The first excerpt alone is the step it always was.
+    assert!(step_covered(&step("h2", 0, 2), &d, &c, &ex));
+    assert_eq!(s.line_start, 0, "the flat fields are the first excerpt's");
+}
+
+#[test]
+fn a_marked_hunk_covers_its_excerpt_and_a_context_only_excerpt_does_not_hold_the_step_back() {
+    let d = diff_of(vec![source()]);
+    let ex = Excluded::new();
+    let s = step_over(vec![excerpt("h2", 0, 2), excerpt("h1", 1, 2)]);
+    let mut c = empty();
+    toggle_marked(&mut c, &["h1"]);
+    assert!(!step_covered(&s, &d, &c, &ex), "h2's excerpt is unread");
+    mark_seen(&mut c, &h2(), &[0, 2], SeenVia::Review);
+    assert!(step_covered(&s, &d, &c, &ex), "h1 is marked, h2's lines are seen");
+    // An excerpt of context lines has nothing to see: it neither covers nor blocks.
+    let with_context = step_over(vec![excerpt("h2", 0, 2), excerpt("h1", 0, 0)]);
+    let mut seen = empty();
+    assert!(!step_covered(&with_context, &d, &seen, &ex));
+    mark_seen(&mut seen, &h2(), &[0, 2], SeenVia::Review);
+    assert!(step_covered(&with_context, &d, &seen, &ex));
+    // A step whose excerpts are all context is covered only by marking a hunk, as with one excerpt.
+    let only_context = step_over(vec![excerpt("h1", 0, 0), excerpt("h1", 3, 3)]);
+    assert!(!step_covered(&only_context, &d, &seen, &ex));
+    toggle_marked(&mut seen, &["h1"]);
+    assert!(step_covered(&only_context, &d, &seen, &ex));
+    // An excerpt whose hunk is not in the diff holds the step back.
+    assert!(!step_covered(&step_over(vec![excerpt("h2", 0, 2), excerpt("gone", 0, 1)]), &d, &seen, &ex));
+}
+
+#[test]
+fn a_look_step_with_two_excerpts_is_read_only_when_both_hunks_were_arrived_at_by_hand_or_marked() {
+    let d = diff_of(vec![source()]);
+    let ex = Excluded::new();
+    let mut s = step_over(vec![excerpt("h2", 0, 2), excerpt("h1", 1, 2)]);
+    s.look = Some(rundr_explain::model::Look::new("Two places to judge together."));
+    let mut c = empty();
+    mark_seen(&mut c, &h2(), &[0, 2], SeenVia::Walkthrough);
+    mark_seen(&mut c, &h1(), &[1, 2], SeenVia::Review);
+    assert!(step_covered(&s, &d, &c, &ex) && !look_read(&s, &d, &c, &ex), "h1 was only scrolled past");
+    mark_seen(&mut c, &h1(), &[1, 2], SeenVia::Walkthrough);
+    assert!(look_read(&s, &d, &c, &ex));
+    let mut marked = empty();
+    toggle_marked(&mut marked, &["h1", "h2"]);
+    assert!(look_read(&s, &d, &marked, &ex));
+}
+
+#[test]
+fn the_look_entry_of_a_step_with_two_excerpts_has_every_place_and_the_lettered_notes_with_their_lines() {
+    use rundr_explain::model::ExcerptNote;
+    let d = diff_of(vec![source()]);
+    let note = |line: u32, title: &str, body: &str| ExcerptNote { line, title: title.into(), body: body.into() };
+    let mut first = excerpt("h2", 0, 2);
+    first.notes = vec![note(2, "The last one", "It is added.")];
+    let mut second = excerpt("h1", 1, 2);
+    second.notes = vec![note(0, "The plus", "New."), note(1, "The minus", "Old.")];
+    let mut s = step_over(vec![first, second]);
+    s.look = Some(rundr_explain::model::Look::new("Two places to judge together."));
+    let entries = look_entries(&[s], &d, &empty(), &Excluded::new());
+    assert_eq!(entries[0].place, "src/app.ts:1-3");
+    assert_eq!(entries[0].places, ["src/app.ts:1-3", "src/app.ts:2"], "h1's lines 1..=2 are a new line 2 and a removed line, which has no new number");
+    let lettered: Vec<(char, &str, &str)> = entries[0].notes.iter().map(|n| (n.letter, n.place.as_str(), n.title.as_str())).collect();
+    assert_eq!(lettered, [('A', "src/app.ts:3", "The last one"), ('B', "src/app.ts:2", "The plus"), ('C', "src/app.ts:3 (old)", "The minus")]);
+    assert_eq!(entries[0].notes[2].body, "Old.");
 }

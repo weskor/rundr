@@ -166,6 +166,34 @@ impl ChangeLayout {
     }
 }
 
+/// How Walkthrough mode lays a step out (`settings.json`'s `walk_layout`): `read` (default) is a reading page per step, scrolling vertically,
+/// `play` is the player (diagram stage, caption band, transport, code panel).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum WalkLayout {
+    #[default]
+    Read,
+    Play,
+}
+
+impl WalkLayout {
+    pub const ALL: [WalkLayout; 2] = [WalkLayout::Read, WalkLayout::Play];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            WalkLayout::Read => "Read",
+            WalkLayout::Play => "Play",
+        }
+    }
+
+    pub fn other(self) -> WalkLayout {
+        match self {
+            WalkLayout::Read => WalkLayout::Play,
+            WalkLayout::Play => WalkLayout::Read,
+        }
+    }
+}
+
 /// Which model CLI makes walkthroughs (`settings.json`'s `explain_cli`): `auto` is `omp` when it is on PATH and passes its checks (tools off,
 /// a subscription login, a model), else `claude`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -266,6 +294,11 @@ pub struct Settings {
     /// The Change view's layout for a changed line: `unified` (default) or `split`, the old text left and the new right (`space v`, the Diff
     /// options menu). Split falls back to unified where the diff column is narrower than two halves; the choice stays.
     pub change_layout: ChangeLayout,
+    /// How Walkthrough mode lays a step out: `read` (default), a page per step, or `play`, the player (`v` in Walkthrough mode, the Read | Play
+    /// control in the step strip).
+    pub walk_layout: WalkLayout,
+    /// The Read layout's "Map" section (the walkthrough's diagram) is open (`d`); folded by default.
+    pub walk_map: bool,
     /// The model CLI that makes walkthroughs: `auto` (omp when it passes its checks, else claude), `omp` or `claude`.
     pub explain_cli: ExplainCli,
     /// The model for `--model`: omp's is `provider/name` (for example `anthropic/claude-sonnet-5-5`), claude's a name without a `/`. With
@@ -301,6 +334,8 @@ impl Default for Settings {
             change_hide_whitespace: false,
             change_wrap: false,
             change_layout: ChangeLayout::Unified,
+            walk_layout: WalkLayout::Read,
+            walk_map: false,
             explain_cli: ExplainCli::Auto,
             explain_model: String::new(),
             explain_env: Vec::new(),

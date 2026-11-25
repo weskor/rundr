@@ -1,0 +1,39 @@
+{
+  "data": {
+    "project": {
+      "mergeRequest": {
+        "state": "opened",
+        "mergeStatusEnum": "CAN_BE_MERGED",
+        "detailedMergeStatus": "MERGEABLE",
+        "conflicts": false,
+        "diffHeadSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "userPermissions": { "updateMergeRequest": true },
+        "headPipeline": {
+          "id": "gid://gitlab/Ci::Pipeline/9",
+          "status": "RUNNING",
+          "succeeded": { "count": 0 },
+          "failed": { "count": 0 },
+          "stopped": { "count": 0 },
+          "jobs": {
+            "pageInfo": { "hasNextPage": false },
+            "nodes": [
+              {
+                "name": "deploy",
+                "status": "RUNNING",
+                "downstreamPipeline": { "id": "gid://gitlab/Ci::Pipeline/10", "status": "RUNNING" }
+              }
+            ]
+          }
+        },
+        "userNotesCount": 2,
+        "notes": {
+          "nodes": [
+            { "lastEditedAt": "2026-07-02T00:00:00Z", "lastEditedBy": { "username": "reviewer" }, "resolved": false },
+            { "lastEditedAt": null, "lastEditedBy": null, "resolved": null },
+            { "lastEditedAt": "2026-07-01T00:00:00Z", "lastEditedBy": { "username": "reviewer" }, "resolved": false }
+          ]
+        }
+      }
+    }
+  }
+}

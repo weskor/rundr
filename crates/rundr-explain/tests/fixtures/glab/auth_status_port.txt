@@ -1,0 +1,3 @@
+self-hosted.example.test:8443
+  ✓ Logged in to self-hosted.example.test:8443 as gitlab-user
+  ✓ Token found: ******

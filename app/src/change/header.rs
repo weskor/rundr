@@ -1,0 +1,300 @@
+//! The Change view's header, two rows on the same 14 pt padding and 12 pt gaps as every other row of the card.
+//!
+//! Row 1 (`change-header`, 44 pt) is what is being read and how: the source picker, the request's number, the change's label and title, the mode
+//! switch and the close button. Nothing else lives there, so it holds at the narrowest window: the name group is the one thing that gives way
+//! (the title leaves first, then the label; never as a bare `…`, see [`name_shows`]) and the picker, the request and the controls never vanish.
+//!
+//! Row 2 (`change-subbar`, 28 pt, `layer_01`, under it the card's `change-rule`) is quiet: at the left the figures of the current mode
+//! (`change-subbar-figures`: the commits, the coverage, the files viewed, and a caveat mark by each figure that is partial, see
+//! [`super::caveat`]), at the right the mode's tools (`change-subbar-tools`: Review has the file jump, the file tree and Diff options, and
+//! Review and Walkthrough Regenerate where a walkthrough exists). The figures shrink with an ellipsis; the tools never do. The Overview has
+//! the commits' figure and no tools, in a bar of the same height, so nothing jumps as the mode changes.
+
+use super::view::commits_text;
+use super::{ChangeView, Mode, caveat, commitpick, request};
+use crate::state::Rundr;
+use crate::views;
+use rune::{El, Tx, row, text};
+use rune_kit::{ControlSize, IconButton, IconButtonVariant, Kit, SegmentedControl};
+use rune_theme_opencode::icons as ic;
+use rundr_explain::coverage::is_countable;
+use serde_json::json;
+
+/// Row 1's height.
+pub(super) const ROW_H: f32 = 44.0;
+/// The sub-bar's height.
+pub(super) const SUBBAR_H: f32 = 28.0;
+/// The size of the buttons in the sub-bar: 24 pt, in the 28 pt bar.
+pub(super) const TOOL: ControlSize = ControlSize::Regular;
+const PAD: f32 = 14.0;
+const GAP: f32 = 12.0;
+/// The mode switch's width and the close button's side.
+const MODE_W: f32 = 312.0;
+const CLOSE_W: f32 = 28.0;
+/// The card's own 1 pt border, either side.
+const BORDER: f32 = 2.0;
+/// The least the label and the title are given, in points: what they are cut to with an ellipsis, never less.
+const LABEL_MIN: f32 = 72.0;
+const TITLE_MIN: f32 = 64.0;
+/// The least a figure is given in the sub-bar before it is cut to nothing.
+const FIGURE_MIN: f32 = 56.0;
+/// The gap between the label and the title.
+const NAME_GAP: f32 = 8.0;
+
+/// What of the name group is drawn, by the room it has.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Name {
+    /// Nothing: the room is less than the label's least.
+    Hidden,
+    /// The label, cut with an ellipsis where it is long.
+    Label,
+    /// The label and the title.
+    Both,
+}
+
+/// What the name group shows, by the room row 1 leaves it: `whole` with the source picker drawn whole and `least` with it squeezed to its least
+/// (see [`name_room`]). The title leaves first, while the picker still has its words; the label goes only when even the squeezed picker leaves it
+/// less than its least. A card not laid out yet (`None`) shows everything: the first frame is drawn again with the width.
+pub(super) fn name_shows(room: Option<(f32, f32)>) -> Name {
+    match room {
+        None => Name::Both,
+        Some((whole, _)) if whole >= LABEL_MIN + NAME_GAP + TITLE_MIN => Name::Both,
+        Some((whole, least)) if whole >= LABEL_MIN || least >= LABEL_MIN => Name::Label,
+        Some(_) => Name::Hidden,
+    }
+}
+
+/// The room row 1 leaves the name group in a card `card_w` wide: what is left of the width once every other item of the row has its own and the
+/// gaps between them, as a pair: with the picker at `picker_w` (its words whole; 0 for no picker) and at its least, since it shrinks to that.
+/// `None` while the card has no width yet.
+fn name_room(card_w: f32, picker_w: f32, request_w: f32) -> Option<(f32, f32)> {
+    if card_w <= 0.0 {
+        return None;
+    }
+    let picker = picker_w > 0.0;
+    let items = 3 + usize::from(picker) + usize::from(request_w > 0.0);
+    let others = BORDER + 2.0 * PAD + request_w + MODE_W + CLOSE_W + GAP * (items - 1) as f32;
+    Some((card_w - others - picker_w, card_w - others - if picker { commitpick::MIN_W } else { 0.0 }))
+}
+
+/// Both rows of the header: row 1 and the sub-bar. `layer` takes what floats over them (the source picker's list, the file jump, the options menu).
+pub(super) fn build(s: &Rundr, v: Option<&ChangeView>, k: &Kit, layer: &mut Vec<El>) -> [El; 2] {
+    [name_row(s, v, k, layer), subbar(s, v, k, layer)]
+}
+
+fn name_row(s: &Rundr, v: Option<&ChangeView>, k: &Kit, layer: &mut Vec<El>) -> El {
+    let c = &k.c;
+    let change = v.and_then(|v| v.change.as_ref());
+    let mut bar = row().key("change-header").w_full().h(ROW_H).px(PAD).gap(GAP).center_y();
+    // At the left, what is being read: All changes, or one commit of it, and the picker that chooses (see `commitpick`).
+    let picker = v.is_some_and(|v| v.all_ref().ready_to_read());
+    let mut picker_w = 0.0;
+    if let Some(v) = v.filter(|_| picker) {
+        picker_w = commitpick::natural_w(v, k);
+        bar = bar.child(commitpick::build(s, v, k, layer));
+    }
+    // The space's request, as a quiet link: it never gives way.
+    let space = s.change_front().unwrap_or_default();
+    let request_w = request::link_width(s, space, k);
+    if let Some(link) = request::link(s, space, k) {
+        bar = bar.child(link);
+    }
+    // What the change is called, in `ui_medium`; a commit's view is named by the picker (its subject), the change's own name and title are All changes'.
+    let mut name = row().key("change-name").grow(1.0).gap(NAME_GAP).center_y();
+    if !v.is_some_and(ChangeView::is_commit) {
+        let label = change.map_or("Change", |ch| ch.label.as_str()).to_owned();
+        // A change with no commits is named by its label alone: there is no title to add to it.
+        let title = change.filter(|ch| ch.title != ch.label).map_or("", |ch| ch.title.as_str()).to_owned();
+        let shows = match name_shows(name_room(v.map_or(0.0, |v| v.tree.card_w), picker_w, request_w)) {
+            Name::Both if title.is_empty() => Name::Label,
+            shows => shows,
+        };
+        // The group is never narrower than what it shows at its least, so the row's flexing cannot cut a text to a sliver: the picker, which
+        // shrinks too, is what gives the room back (the budget in `name_room` counts it at its least as well).
+        name = name.min_w(match shows {
+            Name::Hidden => 0.0,
+            Name::Label => LABEL_MIN,
+            Name::Both => LABEL_MIN + NAME_GAP + TITLE_MIN,
+        });
+        if shows != Name::Hidden {
+            name = name.child(text(label).font(k.ty.ui_medium).color(c.text_muted).truncate().key("change-label").shrink().min_w(LABEL_MIN));
+        }
+        if shows == Name::Both {
+            name = name.child(text(title).font(k.ty.ui_medium).color(c.text_base).truncate().key("change-title").shrink().min_w(TITLE_MIN).grow(1.0));
+        }
+    } else {
+        name = name.min_w(0.0);
+    }
+    bar = bar.child(name);
+    let mode = v.map_or(Mode::Review, |v| v.mode);
+    let selected = match mode {
+        Mode::Overview => 0,
+        Mode::Walkthrough => 1,
+        Mode::Review => 2,
+    };
+    let switch = SegmentedControl::new(&["Overview", "Walkthrough", "Review"], Some(selected))
+        .label("Mode")
+        .width(Some(MODE_W))
+        .on_pick(|s: &mut Rundr, i: usize, tx: &mut Tx| {
+            let mode = ["overview", "walkthrough", "review"][i.min(2)];
+            s.run("change.mode", json!({ "mode": mode }), tx)
+        })
+        .build(k)
+        .key("change-mode");
+    bar = bar.child(views::tip(switch, "Mode: 3 Overview, 1 Walkthrough, 2 Review"));
+    let close = IconButton::new(&ic::XMARK_SMALL)
+        .control_size(ControlSize::Large)
+        .variant(IconButtonVariant::GhostMuted)
+        .label("Close change")
+        .on_press_tx(|s: &mut Rundr, tx: &mut Tx| s.run("change.close", serde_json::Value::Null, tx))
+        .build(k)
+        .key("change-close");
+    bar.child(views::tip_keys(&s.keymap, close, "Close change", Some("change.close")))
+}
+
+/// One figure of the sub-bar: `text_xsmall` in `text_muted`, one line, cut with an ellipsis (never to less than [`FIGURE_MIN`]).
+fn figure(k: &Kit, key: &'static str, words: String) -> El {
+    text(words).font(k.ty.text_xsmall).color(k.c.text_muted).truncate().shrink().min_w(FIGURE_MIN).key(key)
+}
+
+/// A figure and the caveat marks that qualify it, close together.
+fn with_marks(figure: El, marks: Vec<El>) -> El {
+    if marks.is_empty() {
+        return figure;
+    }
+    row().gap(4.0).center_y().shrink().min_w(FIGURE_MIN).child(figure).children(marks)
+}
+
+/// The removed lines of a commit's countable files: what its figure cannot be credited from reading All changes (see [`caveat::removed`]).
+pub(super) fn removed_lines(v: &ChangeView) -> u32 {
+    v.index.as_ref().map_or(0, |i| i.files.iter().filter(|f| is_countable(f)).map(|f| f.deletions).sum())
+}
+
+fn subbar(s: &Rundr, v: Option<&ChangeView>, k: &Kit, layer: &mut Vec<El>) -> El {
+    let c = &k.c;
+    let mut figures = row().key("change-subbar-figures").grow(1.0).min_w(0.0).gap(GAP).center_y().clip_soft(0.0);
+    let mut tools = row().key("change-subbar-tools").gap(4.0).center_y();
+    let change = v.and_then(|v| v.change.as_ref());
+    match v.and_then(|v| v.commit()) {
+        // A commit's id and parent are in the picker's tooltip; a merge says that it is read against its first parent.
+        Some(commit) if commit.merge => figures = figures.child(text("merge").font(k.ty.text_xsmall).color(c.text_muted).single_line().key("change-merge").help("Read against its first parent")),
+        Some(_) => {}
+        None => {
+            if let Some(ch) = change {
+                figures = figures.child(figure(k, "change-commits", commits_text(ch.commits.len(), ch.against.as_deref())));
+            }
+        }
+    }
+    // What has been read, of the lines that count and the hunks. A change with none has no figure, and the Overview, which reads nothing, has none.
+    if let Some(v) = v.filter(|v| v.index.is_some() && v.mode != Mode::Overview) {
+        let t = v.total();
+        let sum = v.cover.summary();
+        if v.is_commit() {
+            // This commit's own figure, and the whole change's after it: reading a commit counts toward All changes.
+            let all = v.all_ref().total();
+            let this = if t.lines_total > 0 { format!("this commit {} of {}", t.lines_seen, t.lines_total) } else { "this commit has no lines to read".to_owned() };
+            let words = format!("{this} \u{b7} all changes {} of {}", all.lines_seen, all.lines_total);
+            let mut marks = Vec::new();
+            let removed = removed_lines(v);
+            if removed > 0 {
+                marks.push(caveat::mark(k, caveat::KEY_REMOVED, caveat::removed(removed)));
+            }
+            figures = figures.child(with_marks(figure(k, "change-coverage", words), marks));
+        } else if t.lines_total > 0 {
+            let mut words = format!("{} of {} lines seen \u{b7} {} of {} hunks", t.lines_seen, t.lines_total, t.hunks_read, t.hunks_total);
+            let mut marks = Vec::new();
+            // Changes that are only whitespace are in no total while they are hidden: said in words and by a mark, so the figure is not read as the whole change.
+            if v.hide_ws && sum.excluded > 0 {
+                words.push_str(&format!(" \u{b7} {} whitespace-only not counted", sum.excluded));
+                marks.push(caveat::mark(k, caveat::KEY_WHITESPACE, caveat::whitespace(sum.excluded)));
+            }
+            // After a refresh the figure holds lines that were read in the range before it.
+            let carried = v.cover.carried_in_figure();
+            if carried > 0 {
+                marks.push(caveat::mark(k, caveat::KEY_CARRIED, caveat::carried(carried)));
+            }
+            figures = figures.child(with_marks(figure(k, "change-coverage", words), marks));
+        }
+        // The files ticked, of the files that count, and the ones pushed to since they were.
+        if sum.files_total > 0 {
+            let mut files = format!("{} of {} files viewed", sum.files_viewed, sum.files_total);
+            if sum.files_changed > 0 {
+                files.push_str(&format!(" \u{b7} {} changed", sum.files_changed));
+            }
+            figures = figures.child(figure(k, "change-files-viewed", files));
+        }
+    }
+    // What the model did not see whole of the change: the walkthrough's own caveats.
+    if let Some(v) = v.filter(|v| v.mode == Mode::Walkthrough && !v.is_commit() && v.ready_to_read()) {
+        for mark in walkthrough_marks(v, k) {
+            figures = figures.child(mark);
+        }
+    }
+    let reading = v.filter(|v| v.ready_to_read() && v.mode == Mode::Review);
+    if let Some(v) = reading {
+        tools = tools.child(super::panels::picker(s, v, k, layer)).child(tree_button(s, v, k)).child(super::options::menu(s, Some(v), k, layer));
+    }
+    // Making a walkthrough: the icon button for a change that has one (a run going on shows in a strip, or in the card of the empty states). The
+    // Overview has its own Refresh, the same glyph, so the walkthrough's button waits for the other modes.
+    if v.is_some_and(|v| v.ready_to_read() && v.mode != Mode::Overview && !v.is_commit() && !v.generation.running() && v.has_walkthrough()) {
+        tools = tools.child(super::genview::regenerate(s, k));
+    }
+    row().key("change-subbar").w_full().h(SUBBAR_H).px(PAD).gap(GAP).center_y().fill(c.layer_01).child(figures).child(tools)
+}
+
+/// The marks of the walkthrough in front: hunks the model did not see (left out of its prompt for size) and hunks it saw only the start of. The
+/// Read layout draws the same marks, from here.
+pub(super) fn walkthrough_marks(v: &ChangeView, k: &Kit) -> Vec<El> {
+    let mut marks = Vec::new();
+    let (Some(w), Some(index)) = (v.walkthrough.as_ref(), v.index.as_ref()) else { return marks };
+    let unseen = w.meta.unseen_hunks(index);
+    if let Some(what) = caveat::omitted(&unseen.omitted) {
+        marks.push(caveat::mark(k, caveat::KEY_OMITTED, what));
+    }
+    if let Some(what) = caveat::cut(&unseen.cut) {
+        marks.push(caveat::mark(k, caveat::KEY_CUT, what));
+    }
+    marks
+}
+
+/// The sub-bar's button for the file tree, active while the tree is shown (`space t`).
+fn tree_button(s: &Rundr, v: &ChangeView, k: &Kit) -> El {
+    let space = s.change_front().unwrap_or_default();
+    let button = IconButton::new(&ic::FILETREE)
+        .control_size(TOOL)
+        .variant(IconButtonVariant::GhostMuted)
+        .label("File tree")
+        .expanded(s.change_tree_width(v, space).is_some())
+        .on_press_tx(|s: &mut Rundr, tx: &mut Tx| s.run("change.tree", serde_json::Value::Null, tx))
+        .build(k)
+        .key("change-tree-toggle");
+    views::tip(button, "File tree").help_keys(["space", "t"])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_title_leaves_first_then_the_label_and_never_a_sliver_of_either() {
+        let both = LABEL_MIN + NAME_GAP + TITLE_MIN;
+        assert_eq!(name_shows(None), Name::Both, "a card not laid out yet draws it all");
+        assert_eq!(name_shows(Some((both, both))), Name::Both);
+        assert_eq!(name_shows(Some((both - 1.0, both + 90.0))), Name::Label, "the title does not wait for the picker to squeeze");
+        assert_eq!(name_shows(Some((LABEL_MIN, LABEL_MIN))), Name::Label);
+        assert_eq!(name_shows(Some((LABEL_MIN - 1.0, LABEL_MIN))), Name::Label, "the picker gives up its words before the label goes");
+        assert_eq!(name_shows(Some((LABEL_MIN - 1.0, LABEL_MIN - 1.0))), Name::Hidden);
+        assert_eq!(name_shows(Some((-40.0, -40.0))), Name::Hidden);
+    }
+
+    #[test]
+    fn row_one_budgets_the_picker_whole_and_at_its_least_the_request_the_switch_the_close_button_and_the_gaps() {
+        assert_eq!(name_room(0.0, 200.0, 40.0), None);
+        // A 724 pt card (a 1000 pt window): 2 border, 28 padding, 40 request, 312 switch, 28 close, four 12 pt gaps, and a picker of 200 or 150.
+        let others = 724.0 - 2.0 - 28.0 - 40.0 - 312.0 - 28.0 - 48.0;
+        assert_eq!(name_room(724.0, 200.0, 40.0), Some((others - 200.0, others - 150.0)));
+        // Without a picker or a request there are two gaps fewer.
+        let others = 724.0 - 2.0 - 28.0 - 312.0 - 28.0 - 24.0;
+        assert_eq!(name_room(724.0, 0.0, 0.0), Some((others, others)));
+    }
+}

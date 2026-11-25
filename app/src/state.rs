@@ -99,11 +99,13 @@ pub struct Ui {
     /// Each space's Change view: whether it is open and in front, its mode and its cursor. The app's own, never part of
     /// the layout the core syncs.
     pub change: BTreeMap<String, crate::change::ChangeUi>,
+    /// Each space's "Tell the agent" choice (`requests::tell`): the app's own, never synced; a space with both off has no entry.
+    pub tell: BTreeMap<String, crate::requests::tell::Setting>,
 }
 
 impl Default for Ui {
     fn default() -> Self {
-        Ui { sidebar_width: 268.0, wide_width: 268.0, tree_width: crate::change::tree::DEFAULT_W, walk_code: None, folded: Vec::new(), change: BTreeMap::new() }
+        Ui { sidebar_width: 268.0, wide_width: 268.0, tree_width: crate::change::tree::DEFAULT_W, walk_code: None, folded: Vec::new(), change: BTreeMap::new(), tell: BTreeMap::new() }
     }
 }
 
@@ -207,6 +209,8 @@ pub struct Rundr {
     pub walk_drag_from: Option<f32>,
     /// The file jump's popover: open or not, its query and the row the keys are on (the kit's `Combobox`).
     pub change_picker: rune_kit::ComboboxState,
+    /// The source picker's popover (see `change::commitpick`): open or not, its filter and the row the keys are on.
+    pub change_commits: crate::change::commitpick::Pick,
     /// The Change view's Diff options menu (the kit's `Menu`) is open.
     pub change_options_open: bool,
     /// When the cursor of the Change view last moved and is not saved yet (`Tx::clock`).
@@ -219,6 +223,8 @@ pub struct Rundr {
     pub change_looks: HashMap<String, u64>,
     /// The merge request watcher: the request each space's branch has, found in the background (`requests`).
     pub requests: crate::requests::Watcher,
+    /// What waits to be typed into spaces' agents, and when the person last typed (`requests::tell`).
+    pub tell: crate::requests::tell::Teller,
     /// Where the generator looks for `claude` (the whole `PATH` and `HOME` of its environment) instead of this process's: set from
     /// `RUNDR_TEST_CLAUDE_DIR` when the window is made, only for a scene or a test (`scenes::seam`), and by tests directly. `None` is
     /// the real thing, and what a normal launch always has (see `change::generate`).
@@ -326,11 +332,13 @@ impl Rundr {
             tree_drag_from: None,
             walk_drag_from: None,
             change_picker: Default::default(),
+            change_commits: Default::default(),
             change_options_open: false,
             change_dirty: None,
             change_chips: HashMap::new(),
             change_looks: HashMap::new(),
             requests: Default::default(),
+            tell: Default::default(),
             generate_env: crate::change::generate::env_from_process(),
             walk_plan: Default::default(),
             speech: Default::default(),

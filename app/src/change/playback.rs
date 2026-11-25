@@ -8,6 +8,7 @@
 //! differs (a new word, a pixel of the scrubber, an edge on its way), so a resting player draws nothing.
 
 use super::diagram::{self, Frame, Need, Placed};
+use rundr_explain::model::ExcerptRef;
 use super::keys::Act;
 use super::pan::Way;
 use super::sizing::{self, Sizes};
@@ -15,6 +16,7 @@ use super::steps;
 use super::walk::{self, Arrival, Moved};
 use super::{ChangeView, Mode};
 use crate::state::Rundr;
+use crate::settings::WalkLayout;
 use rune::Tx;
 use std::rc::Rc;
 use std::time::Duration;
@@ -58,6 +60,14 @@ pub enum WalkAct {
     Recentre,
     /// `=` `-` `\`: the code panel taller, shorter, and back to auto.
     Code(CodeSize),
+    /// `v`, and the Read | Play control: the layout of Walkthrough mode (`None`: the other one).
+    Layout(Option<WalkLayout>),
+    /// `d`: the Read layout's Map section opens or folds.
+    Map,
+    /// `s`: the steps' dropdown (where the rail is folded into one).
+    Steps,
+    /// The up and down arrows: in the Read layout a step inside the list the cursor is in; in the player they scroll the code like `j` and `k`.
+    Cursor { down: bool },
 }
 
 /// What `=`, `-` and `\` ask of the code panel.
@@ -89,6 +99,13 @@ impl WalkAct {
             "code-grow" => WalkAct::Code(CodeSize::Grow),
             "code-shrink" => WalkAct::Code(CodeSize::Shrink),
             "code-auto" => WalkAct::Code(CodeSize::Auto),
+            "layout" => WalkAct::Layout(None),
+            "layout-read" => WalkAct::Layout(Some(WalkLayout::Read)),
+            "layout-play" => WalkAct::Layout(Some(WalkLayout::Play)),
+            "map" => WalkAct::Map,
+            "steps" => WalkAct::Steps,
+            "up" => WalkAct::Cursor { down: false },
+            "down" => WalkAct::Cursor { down: true },
             _ => return Way::parse(name).map(WalkAct::Pan),
         })
     }
@@ -173,61 +190,68 @@ impl ChangeView {
         Some(Frame { walkthrough, plan: &self.plan, step: self.walk.step, t: self.walk.head.t, total, playing: self.walk.playing || self.walk.head.t > 0.0 })
     }
 
-    /// The file and hunk of the kit's state that step `n` is on.
-    pub fn step_place(&self, n: usize) -> Option<(u32, u32)> {
-        let step = self.steps().get(n)?;
-        let f = self.diff.file_index(&step.path)?;
-        let h = super::index_file(&self.index, &self.file_map, f)?.hunks.iter().position(|h| h.id == step.hunk_id)?;
+    /// The file and hunk of the kit's state that `excerpt` is in.
+    pub fn excerpt_place(&self, excerpt: &ExcerptRef) -> Option<(u32, u32)> {
+        let f = self.diff.file_index(excerpt.path)?;
+        let h = super::index_file(&self.index, &self.file_map, f)?.hunks.iter().position(|h| h.id == excerpt.hunk_id)?;
         Some((f as u32, h as u32))
     }
 
-    /// Counts the changed lines of step `n`'s excerpt as seen, through the walkthrough (`via.walkthrough`). True when coverage changed.
+    /// The file and hunk of the kit's state that step `n`'s first excerpt (the one "Open in Review" goes to) is in.
+    pub fn step_place(&self, n: usize) -> Option<(u32, u32)> {
+        self.excerpt_place(&self.steps().get(n)?.excerpt_at(0)?)
+    }
+
+    /// Counts the changed lines of every excerpt of step `n` as seen, through the walkthrough (`via.walkthrough`). True when coverage changed.
     pub fn mark_step(&mut self, n: usize, now: f64) -> bool {
-        let Some(step) = self.steps().get(n) else { return false };
-        let Some(index) = self.index.as_ref() else { return false };
-        let Some((file, hunk)) = index.files.iter().find_map(|f| f.hunks.iter().find(|h| h.id == step.hunk_id).map(|h| (f, h))) else { return false };
-        // Held to the hunk before anything is collected: a range the file names is not trusted.
-        let Some((from, to)) = steps::span(step, hunk.lines.len()) else { return false };
-        let lines: Vec<u32> = (from..=to).collect();
-        self.cover.mark_walkthrough(index, file, hunk, &lines, now)
+        let count = self.steps().get(n).map_or(0, |s| s.excerpt_count());
+        let mut changed = false;
+        for i in 0..count {
+            changed |= self.mark_excerpt(n, i, now);
+        }
+        changed
     }
 
     /// What the poll does for the player at `now`: plays on, rests, moves on, counts a manual step as seen once its dwell is over (`active`:
     /// the window is active and nothing floats over the view), and asks for the next frame while it plays. True when what is drawn changed.
-    pub fn walk_tick(&mut self, active: bool, now: f64, tx: &mut Tx) -> bool {
+    /// `read`: the Read layout is showing: the step does not move on by itself, and what is counted is each excerpt's own dwell (see
+    /// [`ChangeView::read_watch`]), not the step's.
+    pub fn walk_tick(&mut self, read: bool, active: bool, now: f64, tx: &mut Tx) -> bool {
         if !self.walk_ready() {
             self.walk.pause(now);
             self.walk.unwatch();
             return false;
         }
+        self.walk.stay = read;
         let before = self.walk.word();
         let mut changed = self.walk.update(now) != Moved::No;
         let dwell = walk::dwell_secs();
-        if let Some(n) = self.walk.watch(active, now, dwell) {
+        if read {
+            self.walk.unwatch();
+            changed |= self.read_watch(active, now, dwell);
+            if let Some(due) = self.read_next_due(dwell) {
+                tx.wake_at(due);
+            }
+        } else if let Some(n) = self.walk.watch(active, now, dwell) {
             changed |= self.mark_step(n, now);
         }
         if self.walk.playing {
             tx.wake_after(Duration::ZERO);
-        } else if let Some(due) = self.walk.next_due(dwell) {
+        } else if !read && let Some(due) = self.walk.next_due(dwell) {
             tx.wake_at(due);
         }
-        let drawing = self.frame().is_some_and(|f| f.is_drawing());
+        let drawing = !read && self.frame().is_some_and(|f| f.is_drawing());
         changed |= self.walk.changed(drawing);
         // The narration scrolls to keep the word being spoken in sight, by whole lines (`Rundr::walk_follow`, which has the kit to measure with).
-        if self.walk.word() != before && self.walk.playing {
+        if self.walk.word() != before && self.walk.playing && !read {
             self.follow = true;
         }
         changed
     }
 
-    /// How many rows step `n`'s excerpt has in the code panel: the step's lines, held to its hunk's; a step whose hunk is not in this diff
-    /// shows its own excerpt.
+    /// How many rows of [`super::view::LINE_H`] step `n`'s excerpts take in the code panel's scroll under its fixed head (see [`super::stack`]).
     pub fn step_rows(&self, n: usize) -> usize {
-        let Some(step) = self.steps().get(n) else { return 0 };
-        match steps::hunk_len(&self.index, &step.hunk_id) {
-            Some(len) => steps::span(step, len).map_or(0, |(a, b)| (b - a) as usize + 1),
-            None => step.excerpt.split('\n').count(),
-        }
+        self.steps().get(n).map_or(0, |step| super::stack::rows_of(self, step))
     }
 
     /// Scrolls the code panel: a line, or half a panel (of what the last build gave its viewport).
@@ -243,16 +267,22 @@ impl ChangeView {
     /// "Open in Review": the player pauses, the view goes to Review with the cursor on the step's first line (its file unfolded) and the
     /// lines of the excerpt washed for a moment. Err when the step's hunk is not in this diff: nothing changes then.
     pub fn open_in_review(&mut self, now: f64, tx: &mut Tx) -> Result<(), String> {
-        let n = self.walk.step;
+        self.open_excerpt_in_review(self.walk.step, 0, now, tx)
+    }
+
+    /// [`ChangeView::open_in_review`] for excerpt `i` of step `n`: the cursor on its first line (its file unfolded), its lines washed for a moment.
+    pub fn open_excerpt_in_review(&mut self, n: usize, i: usize, now: f64, tx: &mut Tx) -> Result<(), String> {
         let missing = |v: &ChangeView| format!("\u{201c}{}\u{201d} is not in this diff.", v.steps().get(n).map_or("", |s| s.title.as_str()));
-        let Some((f, h)) = self.step_place(n) else { return Err(missing(self)) };
-        let step = self.steps()[n].clone();
-        let Some((from, to)) = super::index_hunk(&self.index, &self.file_map, f as usize, h as usize).and_then(|(_, hunk)| steps::span(&step, hunk.lines.len())) else { return Err(missing(self)) };
+        let Some(excerpt) = self.steps().get(n).and_then(|s| s.excerpt_at(i)).map(|e| (e.path.to_owned(), e.hunk_id.to_owned(), e.line_start, e.line_end)) else { return Err(missing(self)) };
+        let probe = ExcerptRef { hunk_id: &excerpt.1, hunk_ref: "", path: &excerpt.0, line_start: excerpt.2, line_end: excerpt.3, excerpt: "", caption: "", notes: &[] };
+        let Some((f, h)) = self.excerpt_place(&probe) else { return Err(missing(self)) };
+        let Some((from, to)) = super::index_hunk(&self.index, &self.file_map, f as usize, h as usize).and_then(|(_, hunk)| steps::span(&probe, hunk.lines.len())) else { return Err(missing(self)) };
         self.walk.pause(now);
         self.walk.unwatch();
-        if !self.show_step(n, tx) {
-            return Err(format!("\u{201c}{}\u{201d} is not in this diff.", step.title));
-        }
+        let Some(at) = self.reveal(f as usize, h as usize, Some(excerpt.2)) else { return Err(missing(self)) };
+        self.rail.focus = false;
+        self.rail.cursor = n;
+        self.move_to(at, tx);
         self.mode = Mode::Review;
         self.emphasis = Some(Emphasis { f, h, from, to, until: now + EMPHASIS });
         self.rows_rev += 1;
@@ -277,7 +307,7 @@ impl Rundr {
     /// Whether the front view's step dwell may run: the window is active and nothing floats over the view. (The view being in front
     /// in Walkthrough mode is `walk_ready` and the poll's.)
     pub(super) fn change_watching_walk(&self) -> bool {
-        self.window_active && self.overlays.is_empty() && !self.change_picker.is_open()
+        self.window_active && self.overlays.is_empty() && !self.change_picker.is_open() && !self.change_commits.is_open()
     }
 
     /// `change.walk`: what a key or a press asks of the player.
@@ -294,12 +324,20 @@ impl Rundr {
     }
 
     fn walk_act_run(&mut self, id: &str, act: WalkAct, now: f64, tx: &mut Tx) {
+        let read = self.walk_is_read();
+        let folded = self.changes.get(id).is_some_and(|v| super::read::rail_folded(v.tree.card_w));
         let Some(v) = self.changes.get_mut(id) else { return };
         if !v.ready_to_read() {
             return;
         }
         if act == WalkAct::Owner {
             return self.walk_here(id, now, tx);
+        }
+        if let WalkAct::Layout(to) = act {
+            if v.walk_ready() {
+                self.change_set_walk_layout(to, tx);
+            }
+            return;
         }
         if !v.walk_ready() {
             return;
@@ -312,22 +350,63 @@ impl Rundr {
                 self.write_settings();
                 return;
             }
+            // Where there is no voice the Read layout has nothing to play: the page stays as it is (its footer says so).
+            WalkAct::Toggle | WalkAct::Replay if read && !self.speech.available() => return,
+            WalkAct::Toggle if read && !self.settings.speak_narration => {
+                self.settings.speak_narration = true;
+                self.write_settings();
+                if let Some(v) = self.changes.get_mut(id) {
+                    v.walk.play(now);
+                }
+            }
             WalkAct::Toggle => v.walk.toggle(now),
-            WalkAct::Next => v.walk.next(now),
+            WalkAct::Next => v.walk_next(now),
             WalkAct::Previous => v.walk.previous(now),
             WalkAct::Replay => v.walk.replay(now),
             WalkAct::Faster => v.walk.speed_step(true),
             WalkAct::Slower => v.walk.speed_step(false),
             WalkAct::Speed => v.walk.speed_cycle(),
-            WalkAct::Scroll { down, half } => v.scroll_code(down, half, tx),
+            WalkAct::Scroll { down, half } if read => {
+                let by = if half { v.read.scroll()[2] / 2.0 } else { super::read::STEP };
+                return self.read_scroll(id, Some(if down { by } else { -by }), None, tx);
+            }
+            WalkAct::Cursor { down } if read => return self.read_move(id, down, false, tx),
+            WalkAct::Cursor { down } => {
+                if !v.walk.closing {
+                    v.scroll_code(down, false, tx);
+                }
+            }
+            WalkAct::Scroll { down, half } => {
+                if !v.walk.closing {
+                    v.scroll_code(down, half, tx);
+                }
+            }
+            WalkAct::Code(_) | WalkAct::Pan(_) | WalkAct::Recentre if read => return,
             WalkAct::Code(size) => return self.walk_code_key(size),
+            WalkAct::Open if read => return self.read_activate(id, true, tx),
             WalkAct::Open => {
-                if let Err(message) = v.open_in_review(now, tx) {
-                    return self.toast("Step", message, true, None);
+                let closing = v.walk.closing;
+                let opened = if closing { v.open_rest_in_review(now, tx) } else { v.open_in_review(now, tx) };
+                if let Err(message) = opened {
+                    return self.toast(if closing { "The rest" } else { "Step" }, message, true, None);
                 }
                 self.change_remember(tx);
             }
-            WalkAct::Owner => {}
+            WalkAct::Map => {
+                if read {
+                    self.change_toggle_map();
+                }
+                return;
+            }
+            WalkAct::Steps => {
+                // Where the rail is shown the steps are in front of the person already; folded, they are a dropdown, and this opens it.
+                if folded {
+                    v.rail.cursor = if v.walk.closing { v.steps().len() } else { v.walk.step };
+                    v.rail.focus = !v.rail.focus;
+                }
+                return;
+            }
+            WalkAct::Layout(_) | WalkAct::Owner => {}
             WalkAct::Pan(_) | WalkAct::Recentre => return self.walk_pan(id, act, now, tx),
         }
         if let Some(v) = self.changes.get_mut(id) {
@@ -359,6 +438,7 @@ impl Rundr {
         let Some(v) = self.changes.get_mut(&id).filter(|v| v.walk_ready()) else { return };
         v.walk.update(now);
         v.walk.goto(n, Arrival::Manual, now);
+        v.rail.focus = false;
         if v.walk.playing {
             tx.wake_after(Duration::ZERO);
         }

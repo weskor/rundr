@@ -1,0 +1,2 @@
+gitlab.com
+Logged in to gitlab.com as gitlab-user

@@ -101,6 +101,7 @@ pub fn build_summary(
         nodes: Vec::new(),
         edges: Vec::new(),
         steps: Vec::new(),
+        rest: Vec::new(),
         meta: WalkthroughMeta {
             generated_at: meta.generated_at,
             cli: if from_model { meta.cli } else { Cli::None },
@@ -110,6 +111,9 @@ pub fn build_summary(
             head: change.head.clone(),
             tools_off: if from_model { meta.tools_off } else { None },
             fallback_reasons: Some(reasons.to_vec()),
+            omitted_hunks: None,
+            cut_hunks: None,
+            appended_files: None,
         },
     }
 }

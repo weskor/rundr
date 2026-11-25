@@ -78,21 +78,26 @@ pub const COMMANDS: &[Command] = &[
     cmd("change.expand", &[], "In the Change view: open what is under the cursor: the collapsed lines of a bar, the code around a hunk, a folded file; on a file's header fold or unfold it."),
     cmd("change.toggle_file", &[], "In the Change view: fold the file under the cursor, or open it again."),
     cmd("change.mark", &[req("scope")], "In the Change view: mark the hunk under the cursor (\"hunk\") or every hunk of its file (\"file\") as read, or take the mark off when every one is already marked."),
-    cmd("change.mode", &[req("mode")], "In the Change view: show the \"walkthrough\" or the \"review\"."),
-    cmd("change.walk", &[req("to")], "In the Walkthrough: \"play\" (play or pause), \"next\" and \"previous\" step, \"replay\" the step, \"faster\" and \"slower\" (\"speed\": the next speed), \"mute\" (speak the narration or not; `m` does it in the player), \"open\" the step in Review, \"pan-left\", \"pan-right\", \"pan-up\" and \"pan-down\" (move the diagram 64 points when it is larger than its stage), \"recentre\" (back to the step's focus), \"code-grow\" and \"code-shrink\" (the code panel three rows taller or shorter; `=` and `-`) and \"code-auto\" (the code panel as the layout gives it, `\\`); in Review \"here\": back to the step that owns the hunk under the cursor."),
+    cmd("change.mode", &[req("mode")], "In the Change view: show the \"overview\" (the request's description, reviewers and checks, and the commits), the \"walkthrough\" or the \"review\"."),
+    cmd("change.overview", &[req("section")], "In the Change view: show the overview scrolled to its \"description\", \"checks\" or \"commits\", with the cursor on the first check or commit. In the overview j and k scroll the page (or move the cursor once ]c has put it on a row), gg and G go to its ends, ]c and [c jump between the three sections, Enter acts on the row with the cursor (a check opens its page, a commit shows it in Review) and o opens the request in the browser."),
+    cmd("change.walk", &[req("to")], "In the Walkthrough: \"layout\" (the layout of Walkthrough mode, Read or Play; `v`; \"layout-read\" and \"layout-play\" choose one; remembered), \"map\" (the Read layout's Map opens or folds; `d`, remembered), \"steps\" (the steps' dropdown where the card is too narrow for the rail; `s`), \"up\" and \"down\" (the arrows: a step inside the list the Read page's cursor is in; in the player they scroll the code), \"play\" (play or pause; in Read, speak the step or pause it, where the system speaks), \"next\" and \"previous\" step (in Read, page), \"replay\" the step, \"faster\" and \"slower\" (\"speed\": the next speed), \"mute\" (speak the narration or not; `m` does it in the player), \"open\" the step in Review (in Read, what has the cursor: an excerpt, an also-file), \"pan-left\", \"pan-right\", \"pan-up\" and \"pan-down\" (move the diagram 64 points when it is larger than its stage), \"recentre\" (back to the step's focus), \"code-grow\" and \"code-shrink\" (the code panel three rows taller or shorter; `=` and `-`) and \"code-auto\" (the code panel as the layout gives it, `\\`); in Review \"here\": back to the step that owns the hunk under the cursor."),
     cmd("change.back", &[], "In the Change view (the q key): step back: the file picker, the note composer, a panel, an open file, the selection or the search goes first; with none of them, the view's tab closes."),
     cmd("change.peel", &[], "In the Change view (the Escape key): the same steps as change.back, but with none of them left nothing happens: Escape never closes the Changes tab."),
     cmd("change.select", &[req("to")], "In the Change view: start a selection of lines at the cursor (\"start\"; again to let it go), or clear it (\"clear\"). j and k stretch it; the next note is written on it."),
     cmd("change.note", &[req("scope")], "In the Change view: write a note on the cursor's line or the selection (\"line\"; a line that has a note edits it), on the cursor's hunk (\"hunk\"), edit the note under the cursor (\"edit\") or delete it (\"delete\")."),
     cmd("change.notes", &[], "In the Change view: list every note; Enter jumps to one, e edits it, d d deletes it."),
     cmd("change.files", &[], "In the Change view: jump to any file of the repository at the head of the change, by fuzzy name."),
+    cmd("change.commits", &[], "In the Change view: choose what to read, All changes or one commit of the change, from a list of the commits (short id, subject, age, +N \u{2212}M, a tick once every line of a commit that counts is seen), filtered by subject or id. A commit's view is against its first parent, with its own coverage and notes; reading adds up between a commit and All changes by the added lines (removed lines count in All changes only)."),
+    cmd("change.commit", &[req("to")], "In the Change view: show \"next\" (newer) or \"prev\" (older) commit, going round through All changes (from the newest, or the oldest, back to \"all\"), or one commit by at least 4 characters of its id."),
     cmd("change.grep", &[], "In the Change view: search the whole repository at the head of the change (prefix re: for a regular expression)."),
     cmd("change.summary", &[], "In the Change view: the closing summary: hunks reviewed, only scrolled past and pending, lines seen, notes, and exporting the notes."),
     cmd("change.tree", &[opt("to")], "In the Change view: show the file tree beside the diff or hide it (\"toggle\", the default), or move the keys into it and back (\"focus\"). It follows the file being read; Enter or a press on a file jumps the diff to it."),
     cmd("change.option", &[req("name"), opt("value")], "In the Change view: a Diff option, as the Diff options menu has them. \"whitespace\" hides the changes that are only whitespace or shows them again (value \"on\", \"off\" or \"toggle\", the default): a display filter, so hunk ids, notes and stored coverage do not change, and those lines are outside the totals while it is on. \"wrap\" wraps long lines inside the text column (the same values). \"style\" is the change style: \"fill\", \"bars\", \"classic\" or \"next\" (the default). \"layout\" is \"unified\" or \"split\" (old text left, new right; \"toggle\", the default): split needs a diff column of two halves and is drawn unified where there is less, keeping the choice. Each is remembered in settings.json for every Change view."),
     // Merge requests.
     cmd("request.open", &[opt("space")], "Open the pull or merge request of a space (default: the selected one) in the browser."),
-    cmd("requests.refresh", &[], "Look for the pull or merge request of every space now, and ask again a forge that was given up on (its CLI is missing or not logged in)."),
+    cmd("request.tell", &[opt("space"), opt("value")], "Turn \"Tell the agent\" on or off for a space (default: the selected one; value \"on\", \"off\" or \"toggle\", the default). On, something that happens to the space's request (a check fails, the checks pass, someone else comments or reviews, the branch conflicts, it is merged or closed) types one short line about it into the space's focused agent terminal: at most one a minute, never while you typed in that terminal in the last ten seconds, plain text with no newline. Off until you turn it on. Text typed into an agent is an instruction to it."),
+    cmd("request.tell_enter", &[opt("space"), opt("value")], "Turn \"press Enter after it\" on or off for a space's \"Tell the agent\" (value \"on\", \"off\" or \"toggle\", the default). On, the line is submitted: the agent acts on it without you. Off until you turn it on."),
+    cmd("requests.refresh", &[], "Look for the pull or merge request of every space now, and ask again a forge that was given up on (its CLI is missing or not logged in). With the Change view's Overview in front it also reads that request's description and checks again, which it does even while Watch merge requests is off."),
     // The app.
     cmd("app.help", &[], "Show the keys."),
     cmd("app.palette", &[], "Open the command palette: every command by name, with its key."),
@@ -201,16 +206,27 @@ pub fn palette_entries() -> Vec<(String, String)> {
     add("Close change", "change.close");
     add("Generate walkthrough", "change.generate");
     add("Closing summary", "change.summary");
+    add("Show the request and commits", "change.mode:overview");
     add("Toggle file tree", "change.tree");
     add("Toggle hide whitespace changes", "change.option:whitespace");
     add("Toggle wrap lines", "change.option:wrap");
     add("Next change style", "change.option:style");
     add("Toggle split view", "change.option:layout");
+    add("Toggle Read and Play layout", "change.walk:layout");
+    add("Read layout", "change.walk:layout-read");
+    add("Play layout", "change.walk:layout-play");
+    add("Toggle the map in the Read layout", "change.walk:map");
     add("Focus file tree", "change.tree:focus");
     add("Notes of the change", "change.notes");
     add("Go to file in the change", "change.files");
+    add("Choose commit or all changes", "change.commits");
+    add("Next commit", "change.commit:next");
+    add("Previous commit", "change.commit:prev");
+    add("Show all changes", "change.commit:all");
     add("Search the repository", "change.grep");
     add("Open request in browser", "request.open");
+    add("Tell the agent about the request", "request.tell");
+    add("Press Enter after telling the agent", "request.tell_enter");
     add("Refresh merge requests", "requests.refresh");
     add("Toggle sidebar", "sidebar.toggle");
     add("Show the keys", "app.help");

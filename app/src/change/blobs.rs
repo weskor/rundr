@@ -30,6 +30,10 @@ pub struct Pair {
 pub struct Fixed {
     pub pairs: Vec<Pair>,
     pub others: Vec<(String, String)>,
+    /// Paths whose text is only the start of a longer file, as `read_file` reports one that git read up to its cap.
+    pub cut: Vec<String>,
+    /// The most matches a search gives before it stops and says so (git's own limit is 2000, more than a fixture has lines): none, the options'.
+    pub grep_max: Option<usize>,
 }
 
 /// What the repository says about one file at the change's head.
@@ -53,7 +57,7 @@ pub enum Blobs {
 impl Blobs {
     /// A fixture with the texts of the changed files and no other file.
     pub fn fixed(pairs: Vec<Pair>) -> Blobs {
-        Blobs::Fixed(Fixed { pairs, others: Vec::new() })
+        Blobs::Fixed(Fixed { pairs, ..Fixed::default() })
     }
 
     /// A fixture that also holds `others`, the repository's files that the change does not touch: (path, text).
@@ -111,7 +115,7 @@ impl Blobs {
                 .find(|p| p.path == path)
                 .map(|p| p.new.clone())
                 .or_else(|| f.others.iter().find(|(p, _)| p == path).map(|(_, t)| t.clone()))
-                .map(|text| FileText { text, truncated: false })
+                .map(|text| FileText { text, truncated: f.cut.iter().any(|p| p == path) })
                 .ok_or_else(|| format!("{path} is not a file at the head")),
             Blobs::Git { repo, head, .. } => {
                 let c = search::read_at(repo, head, path).map_err(|e| e.to_string())?;
@@ -147,7 +151,7 @@ impl Fixed {
         for (path, text) in files {
             for (i, line) in lines(text).into_iter().enumerate() {
                 let Some(at) = key(line).find(&needle) else { continue };
-                if out.matches.len() == opts.max {
+                if out.matches.len() == self.grep_max.unwrap_or(opts.max) {
                     out.truncated = true;
                     return Ok(out);
                 }

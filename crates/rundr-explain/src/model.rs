@@ -159,7 +159,7 @@ pub struct Commit {
     pub body: String,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Forge {
     Github,
@@ -217,13 +217,80 @@ pub struct WEdge {
     pub label: Option<String>,
 }
 
+/// One quoted run of a hunk with the words that say why it is shown (a step has one to four of them; see [`Step::excerpts`]).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Excerpt {
+    pub hunk_id: HunkId,
+    pub hunk_ref: String,
+    pub path: String,
+    /// Inclusive indices into `hunk.lines`, set by the validator.
+    pub line_start: u32,
+    pub line_end: u32,
+    /// `"\n"`-joined lines, each marker + text, equal to `hunk.lines[line_start..=line_end]`.
+    pub excerpt: String,
+    /// Why this excerpt is shown, at most 120 characters; left out when empty.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub caption: String,
+    /// Remarks on single lines of the excerpt, at most 4; the UI letters them A, B, C... across the step (the letters are not stored).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<ExcerptNote>,
+}
+
+/// A remark on one line of an excerpt.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExcerptNote {
+    /// Index into this excerpt's lines (0-based), so `0..=line_end - line_start`.
+    pub line: u32,
+    /// At most 60 characters.
+    pub title: String,
+    /// At most 280 characters.
+    pub body: String,
+}
+
+/// What a step is about but does not quote: a file of the diff and, optionally, a sentence on why.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AlsoFile {
+    pub path: String,
+    /// At most 120 characters.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+}
+
+/// One excerpt of a step, borrowed: what [`Step::excerpts`] yields whether the step stores a list or only the single excerpt of its flat fields.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ExcerptRef<'a> {
+    pub hunk_id: &'a str,
+    pub hunk_ref: &'a str,
+    pub path: &'a str,
+    pub line_start: u32,
+    pub line_end: u32,
+    pub excerpt: &'a str,
+    pub caption: &'a str,
+    pub notes: &'a [ExcerptNote],
+}
+
+impl ExcerptRef<'_> {
+    /// How many lines the excerpt has by its range (at least one).
+    pub fn line_count(&self) -> usize {
+        (self.line_end.saturating_sub(self.line_start) + 1) as usize
+    }
+}
+
+/// The letter the UI gives the `n`th note of a step (0-based, in order across its excerpts): A, B, C...
+pub fn note_letter(n: usize) -> char {
+    char::from(b'A' + u8::try_from(n % 26).unwrap_or(0))
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Step {
     pub id: String,
     pub title: String,
     /// Plain text transcript.
     pub narration: String,
+    /// The flat fields `hunk_id` to `excerpt` always mirror the FIRST excerpt, so a reader that knows one excerpt per step still works, and a
+    /// file written before there were several is read as one excerpt built from them.
     pub hunk_id: HunkId,
     pub hunk_ref: String,
     pub path: String,
@@ -236,6 +303,178 @@ pub struct Step {
     pub focus: Vec<String>,
     /// Edges active in this step (a subset of `Walkthrough.edges`).
     pub edges: Vec<(String, String)>,
+    /// Present when the step needs a reviewer's judgement; absent when it only needs reading. Left out when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub look: Option<Look>,
+    /// The step's excerpts, 1 to 4, from any files and hunks (two of one step never overlap in a hunk). Empty means the one excerpt of the flat
+    /// fields (what a file written before this existed holds, and what is written for one excerpt with no caption and no notes); otherwise the
+    /// first one is what the flat fields say. Read them through [`Step::excerpts`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub excerpts: Vec<Excerpt>,
+    /// Files the step is about without quoting them, 0 to 8. They count as placed for the every-file rule.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub also: Vec<AlsoFile>,
+    /// What the reviewer should be able to answer after the step, 0 to 3, each at most 160 characters.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub questions: Vec<String>,
+}
+
+impl Step {
+    /// How many excerpts the step has (at least one).
+    pub fn excerpt_count(&self) -> usize {
+        self.excerpts.len().max(1)
+    }
+
+    /// Excerpt `i`: of the stored list, or, for a step that has none stored, the one the flat fields are.
+    pub fn excerpt_at(&self, i: usize) -> Option<ExcerptRef<'_>> {
+        match self.excerpts.get(i) {
+            Some(e) => Some(ExcerptRef {
+                hunk_id: &e.hunk_id,
+                hunk_ref: &e.hunk_ref,
+                path: &e.path,
+                line_start: e.line_start,
+                line_end: e.line_end,
+                excerpt: &e.excerpt,
+                caption: &e.caption,
+                notes: &e.notes,
+            }),
+            None if i == 0 && self.excerpts.is_empty() => Some(ExcerptRef {
+                hunk_id: &self.hunk_id,
+                hunk_ref: &self.hunk_ref,
+                path: &self.path,
+                line_start: self.line_start,
+                line_end: self.line_end,
+                excerpt: &self.excerpt,
+                caption: "",
+                notes: &[],
+            }),
+            None => None,
+        }
+    }
+
+    /// Every excerpt in order, the first one first.
+    pub fn excerpts(&self) -> impl Iterator<Item = ExcerptRef<'_>> {
+        (0..self.excerpt_count()).filter_map(|i| self.excerpt_at(i))
+    }
+
+    /// Every note of the step with its letter and the index of the excerpt it is in, in order: A, B, C...
+    pub fn lettered_notes(&self) -> Vec<(char, usize, &ExcerptNote)> {
+        let mut out = Vec::new();
+        for (i, e) in self.excerpts().enumerate() {
+            for note in e.notes {
+                out.push((note_letter(out.len()), i, note));
+            }
+        }
+        out
+    }
+
+    /// Every path the step puts a file in: those of its excerpts, then its `also` files, each once.
+    pub fn paths(&self) -> Vec<&str> {
+        let mut out: Vec<&str> = Vec::new();
+        for path in self.excerpts().map(|e| e.path).chain(self.also.iter().map(|a| a.path.as_str())) {
+            if !out.contains(&path) {
+                out.push(path);
+            }
+        }
+        out
+    }
+
+    /// Makes the flat fields say what the first stored excerpt says (a no-op for a step that stores none), so the mirror rule holds whatever
+    /// a file said.
+    pub fn mirror_first(&mut self) {
+        let Some(first) = self.excerpts.first() else { return };
+        self.hunk_id.clone_from(&first.hunk_id);
+        self.hunk_ref.clone_from(&first.hunk_ref);
+        self.path.clone_from(&first.path);
+        self.line_start = first.line_start;
+        self.line_end = first.line_end;
+        self.excerpt.clone_from(&first.excerpt);
+    }
+
+    /// Sets the excerpts and the flat fields with them (the first one). One excerpt with no caption and no notes is what the flat fields already
+    /// say, so it is not stored twice: the file then reads as it did before there were several.
+    pub fn set_excerpts(&mut self, list: Vec<Excerpt>) {
+        if list.is_empty() {
+            return;
+        }
+        self.excerpts = list;
+        self.mirror_first();
+        if self.excerpts.len() == 1 && self.excerpts[0].caption.is_empty() && self.excerpts[0].notes.is_empty() {
+            self.excerpts.clear();
+        }
+    }
+}
+
+/// What kind of judgement a step asks of the reviewer.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LookKind {
+    Tradeoff,
+    Contract,
+    Product,
+    /// What a `look` with no kind is.
+    #[default]
+    Risk,
+    Accessibility,
+}
+
+impl LookKind {
+    /// Every kind, in the order the prompt and the validator name them.
+    pub const ALL: [LookKind; 5] = [LookKind::Tradeoff, LookKind::Contract, LookKind::Product, LookKind::Risk, LookKind::Accessibility];
+
+    /// The word the JSON carries.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            LookKind::Tradeoff => "tradeoff",
+            LookKind::Contract => "contract",
+            LookKind::Product => "product",
+            LookKind::Risk => "risk",
+            LookKind::Accessibility => "accessibility",
+        }
+    }
+
+    /// The words the UI says it with.
+    pub fn label(self) -> &'static str {
+        match self {
+            LookKind::Tradeoff => "A tradeoff to weigh",
+            LookKind::Contract => "A contract to check",
+            LookKind::Product => "A product call",
+            LookKind::Risk => "A risk to judge",
+            LookKind::Accessibility => "An accessibility call",
+        }
+    }
+}
+
+/// Why a step needs a close look: a behaviour change, a trade-off, a risk, a contract others rely on.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Look {
+    /// 10 to 200 characters.
+    pub reason: String,
+    /// What kind of judgement it is; absent means [`LookKind::Risk`]. Left out when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<LookKind>,
+}
+
+impl Look {
+    /// A look with a reason and no stated kind.
+    pub fn new(reason: impl Into<String>) -> Look {
+        Look { reason: reason.into(), kind: None }
+    }
+
+    /// The kind it has: the stated one, else a risk.
+    pub fn kind(&self) -> LookKind {
+        self.kind.unwrap_or_default()
+    }
+}
+
+/// A group of files that need no close reading, and why.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RestGroup {
+    pub title: String,
+    /// One sentence saying why these files need no close reading.
+    pub note: String,
+    /// Paths of the diff's files, in the order the group lists them.
+    pub files: Vec<String>,
 }
 
 /// The model CLI that wrote a walkthrough (`none`: a summary with no model text in it). A file written before `omp` existed only says
@@ -284,6 +523,48 @@ pub struct WalkthroughMeta {
     pub tools_off: Option<ToolsOff>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fallback_reasons: Option<Vec<String>>,
+    /// Refs of hunks whose lines were not in the model's prompt because of the size budget (hunks of withheld files are not here: they are in a rest
+    /// group). The generator's own record, never asked of the model. Absent when none, and from older files.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub omitted_hunks: Option<Vec<String>>,
+    /// Refs of hunks that were in the prompt but cut (too many lines, or a line too long), in diff order. Absent when none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cut_hunks: Option<Vec<String>>,
+    /// Paths the generator appended to the `rest` groups because the model left them out, in diff order. Absent when none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub appended_files: Option<Vec<String>>,
+}
+
+/// One hunk named by [`WalkthroughMeta::unseen_hunks`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HunkNote {
+    pub path: String,
+    pub hunk_ref: String,
+    pub hunk_id: HunkId,
+}
+
+/// The hunks of a diff the model did not see whole.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Unseen {
+    pub omitted: Vec<HunkNote>,
+    pub cut: Vec<HunkNote>,
+}
+
+impl WalkthroughMeta {
+    /// `omitted_hunks` and `cut_hunks` resolved through `diff`; a ref that is not in the diff is skipped.
+    pub fn unseen_hunks(&self, diff: &DiffIndex) -> Unseen {
+        let resolve = |refs: &Option<Vec<String>>| -> Vec<HunkNote> {
+            refs.iter()
+                .flatten()
+                .filter_map(|r| {
+                    diff.files.iter().find_map(|f| {
+                        f.hunks.iter().find(|h| h.ref_ == *r).map(|h| HunkNote { path: f.path.clone(), hunk_ref: h.ref_.clone(), hunk_id: h.id.clone() })
+                    })
+                })
+                .collect()
+        };
+        Unseen { omitted: resolve(&self.omitted_hunks), cut: resolve(&self.cut_hunks) }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -303,6 +584,11 @@ pub struct Walkthrough {
     pub nodes: Vec<WNode>,
     pub edges: Vec<WEdge>,
     pub steps: Vec<Step>,
+    /// The mechanical remainder of the change, in groups: renames, moves, generated files, snapshots, lockfiles. Left out when empty, so a file
+    /// written before it existed loads and saves unchanged. Every changed file is in a step or in one group of this list (the generator completes
+    /// what the model left out, see `generator::rest`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rest: Vec<RestGroup>,
     pub meta: WalkthroughMeta,
 }
 
@@ -313,6 +599,11 @@ pub struct Via {
     pub review: bool,
     #[serde(default, skip_serializing_if = "is_false")]
     pub walkthrough: bool,
+    /// Some of the hunk's lines count as seen because the same lines (by origin, see [`crate::credit`]) were read in another view of
+    /// the change: the whole range or one of its commits. The app never stores it: it only exists on the effective coverage
+    /// [`crate::credit::with_credits`] returns.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub commit: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

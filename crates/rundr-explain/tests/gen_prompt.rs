@@ -342,3 +342,64 @@ fn retry_picks_a_delimiter_that_occurs_in_neither_the_material_nor_the_previous_
     assert!(lines.contains(&format!("<<END-ANSWER-{fresh}>>").as_str()));
     assert!(!lines.contains(&format!("<<ANSWER-{in_answer}>>").as_str()));
 }
+
+#[test]
+fn the_instructions_describe_excerpts_captions_notes_kinds_also_and_questions_with_one_example() {
+    let built = build(&change_of(), &small());
+    for text in [
+        "\"excerpts\": [{ \"hunk\": \"H7\", \"excerpt\": string, \"caption\": string (optional), \"notes\": [{ \"line\": number, \"title\": string, \"body\": string }] (optional) }]",
+        "\"also\": [{ \"path\": string, \"note\": string (optional) }] (optional)",
+        "\"questions\": [string] (optional)",
+        "1 to 3 excerpts per step",
+        "must not share a line of a hunk",
+        "at most 120 characters saying why THIS excerpt is shown",
+        "counted from 0",
+        "\"title\" is at most 60 characters, \"body\" at most 280",
+        "tradeoff, contract, product, risk, accessibility",
+        "0 to 8 changed files the step is about but does not quote",
+        "0 to 3 questions of at most 160 characters",
+        "or a path in its \"also\"",
+        "\"kind\": \"risk\"",
+        "\"caption\": \"The cap is read here\"",
+    ] {
+        assert!(built.prompt.contains(text), "{text}");
+    }
+    // One example only.
+    assert_eq!(built.prompt.matches("Example of a step").count(), 1);
+}
+
+#[test]
+fn the_instructions_ask_for_look_closely_steps_and_rest_groups_that_cover_every_file() {
+    let built = build(&change_of(), &small());
+    for text in [
+        "\"look\": { \"reason\": string, \"kind\": string (optional) } (optional)",
+        "\"rest\": [{ \"title\": string, \"note\": string, \"files\": [path] }] (optional)",
+        "a behaviour change, a trade-off, a risk, a contract others rely on",
+        "10 to 200 characters",
+        "At most half of the steps (rounded up)",
+        "a tour where everything is look closely says nothing",
+        "0 to 6 groups",
+        "renames, moves, generated files, snapshots, formatting, lockfiles, bulk find-and-replace, test fixture churn",
+        "ONE sentence",
+        "exactly as in the table of changed files",
+        "or in exactly one rest group",
+        "A path that is not in the table is a failed check",
+        "Example of a step with two excerpts, a note, a \"look\", \"also\" and \"questions\", and of a rest group",
+        "\"rest\": [{ \"title\": \"Snapshots\"",
+    ] {
+        assert!(built.prompt.contains(text), "{text}");
+    }
+    // The instructions are outside the DATA block.
+    let open = built.prompt.find(&format!("<<DATA-{}>>", built.token)).expect("open line");
+    assert!(built.prompt[..open].contains("\"look\""));
+    assert!(!built.data.contains("look closely"));
+}
+
+#[test]
+fn the_instructions_are_a_small_fraction_of_the_budget_and_a_tiny_change_is_well_under_it() {
+    let built = build(&change_of(), &small());
+    let instructions = plen(&built) - built.data.chars().count();
+    assert!(instructions < PROMPT_BUDGET / 20, "instructions are {instructions} characters");
+    assert!(plen(&built) < PROMPT_BUDGET / 10, "the prompt is {} characters", plen(&built));
+    assert!(built.omitted.is_empty());
+}

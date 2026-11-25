@@ -408,6 +408,7 @@ impl Rundr {
             }
             Action::Send(text) => {
                 if let Some(key) = self.keyboard_key() {
+                    self.tell.typed(&key, std::time::Instant::now());
                     self.terminal_input(&key, text.as_bytes());
                 }
                 true
@@ -425,7 +426,10 @@ impl Rundr {
         let (k_input, k_resize, k_focus, k_drop) = (key.to_owned(), key.to_owned(), key.to_owned(), key.to_owned());
         let pane = pane.map(str::to_owned);
         let hooks = Hooks::<Rundr>::new()
-            .on_input(move |s: &mut Rundr, bytes: &[u8]| s.terminal_input(&k_input, bytes))
+            .on_input(move |s: &mut Rundr, bytes: &[u8]| {
+                s.tell.typed(&k_input, std::time::Instant::now());
+                s.terminal_input(&k_input, bytes)
+            })
             .on_resize(move |s: &mut Rundr, cols, rows| s.terminal_resized(&k_resize, cols, rows))
             .on_press(move |s: &mut Rundr, tx: &mut Tx| {
                 if let Some(p) = &pane {

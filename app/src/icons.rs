@@ -195,6 +195,13 @@ pub static RECENTRE: Icon = Icon {
     view: 16.0,
     body: r#"<circle cx="8.5" cy="8.5" r="3" stroke="currentColor" fill="none"/><path d="M8.5 1.5V4.5M8.5 12.5V15.5M1.5 8.5H4.5M12.5 8.5H15.5" stroke="currentColor" fill="none" stroke-linecap="round"/>"#,
 };
+/// The "Look closely" mark (an eye): a hexagonal outline with 45 degree flanks and a pupil on whole pixels, 12 pt, on the grid it is shown at, so it is
+/// as crisp at scale 1 as the glyphs above.
+pub static EYE: Icon = Icon {
+    name: "rundr-eye",
+    view: 12.0,
+    body: r#"<path d="M1.5 6.5L4.5 3.5H7.5L10.5 6.5L7.5 9.5H4.5Z" stroke="currentColor" fill="none" stroke-linejoin="round"/><path d="M5 5H7V8H5Z" fill="currentColor"/>"#,
+};
 
 // ---- the walkthrough's diagram and transport -----------------------------------------------------------------------------
 //
@@ -480,7 +487,7 @@ mod tests {
     /// so they are as crisp at scale 1 as the icons rundr keeps of rune's (ridge share over `SOFT`).
     #[test]
     fn the_diagram_glyphs_and_the_transport_icons_are_crisp_at_scale_1() {
-        let glyphs: [(&Icon, u32); 18] = [
+        let glyphs: [(&Icon, u32); 19] = [
             (&KIND_FILE, 14),
             (&KIND_MODULE, 14),
             (&KIND_FUNCTION, 14),
@@ -499,6 +506,7 @@ mod tests {
             (&REGENERATE, 16),
             (&CHECK, 16),
             (&RECENTRE, 16),
+            (&EYE, 12),
         ];
         for (icon, pt) in glyphs {
             let r = ridge(icon, pt, 1.0);

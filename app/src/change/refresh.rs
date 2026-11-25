@@ -86,7 +86,7 @@ impl Rundr {
     /// The state side of a look: marks it as going on and says what to resolve, for a ready view with nothing else out.
     pub fn begin_check_newer(&mut self, space: &str) -> Option<(PathBuf, u64)> {
         let folder = PathBuf::from(self.folder_for(space));
-        let v = self.changes.get_mut(space).filter(|v| v.ready_to_read() && !v.range.checking && !v.range.refreshing)?;
+        let v = self.change_all_mut(space).filter(|v| v.ready_to_read() && !v.range.checking && !v.range.refreshing)?;
         v.range.checking = true;
         Some((folder, v.load_id))
     }
@@ -94,7 +94,7 @@ impl Rundr {
     /// The answer of a look: the notice is up when the range is not the pinned one. An error leaves things as they are (the repository may
     /// be in the middle of a rebase).
     pub fn change_newer_checked(&mut self, space: &str, load_id: u64, now: Result<ResolvedChange, String>) {
-        let Some(v) = self.changes.get_mut(space).filter(|v| v.load_id == load_id) else { return };
+        let Some(v) = self.change_for_load(space, load_id) else { return };
         v.range.checking = false;
         let (Ok(now), Some(pinned)) = (now, v.change.as_ref()) else { return };
         v.range.newer = (now.base != pinned.base || now.head != pinned.head).then(|| Newer { base: now.base.clone(), head: now.head.clone(), commits: now.commits.len() });
@@ -117,7 +117,7 @@ impl Rundr {
         let folder = PathBuf::from(self.folder_for(&space));
         let root = crate::settings::home_dir().join("explain");
         let load_id = self.change_loads + 1;
-        let Some(v) = self.changes.get_mut(&space).filter(|v| v.ready_to_read()) else { return Err("the change is not loaded".into()) };
+        let Some(v) = self.change_all_mut(&space).filter(|v| v.ready_to_read()) else { return Err("the change is not loaded".into()) };
         if v.range.newer.is_none() || v.range.refreshing {
             return Err("there are no newer commits to refresh to".into());
         }
@@ -135,7 +135,7 @@ impl Rundr {
     /// it, and with what was read, noted or typed in the old range since the refresh began (see [`ChangeView::fill_carrying`]).
     pub fn change_refreshed(&mut self, space: &str, load_id: u64, loaded: Result<Loaded, String>, now: f64) {
         let draft = self.change_note_edit.text.clone();
-        let Some(v) = self.changes.get_mut(space).filter(|v| v.load_id == load_id) else { return };
+        let Some(v) = self.change_for_load(space, load_id) else { return };
         v.range.refreshing = false;
         match loaded {
             Ok(loaded) => {
@@ -168,6 +168,8 @@ impl Rundr {
                 }
                 self.change_load_files(space);
                 self.change_check_newer(space);
+                // The picker's list is the new range's; a commit that was shown and is not in it goes back to All changes when the list lands.
+                self.change_load_commits(space);
             }
             // The notice stays: the range is still behind, and pressing Refresh tries again.
             Err(message) => self.toast("Could not refresh the change", message, true, None),

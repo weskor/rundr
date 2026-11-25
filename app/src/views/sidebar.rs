@@ -62,7 +62,7 @@ pub fn build(s: &Rundr, cx_: &mut Cx<Rundr>, k: &Kit, _layer: &mut Vec<El>, band
     let colors = space_colors::assign(&s.space_colors.kept, &named);
     let agents = s.agent_rows();
     let kids = s.kids();
-    let requests = spaces::requests(&s.live, &s.requests.found);
+    let requests = spaces::requests(&s.live, &s.requests.found, &s.request_events());
     let window_height = cx_.layout_size("window").map_or(700.0, |[_, h]| h) / s.settings.zoom.max(0.01);
     let cx = Ctx { s, k, st: &st, agents: &agents, kids: &kids, colors: &colors, home: &home, requests: &requests, agents_height: (window_height * 0.46).clamp(180.0, 560.0) };
     let top = top(s, k, band, rail, lights);
@@ -398,19 +398,28 @@ fn avatar(cx: &Ctx, id: &str, name: &str) -> El {
     el().size(18.0, 18.0).radius(5.0).key(format!("avatar-{id}")).center().fill(theme::space_mark(colour, k.dark)).child(text(space_colors::letter(name)).font(ink).color(k.c.black))
 }
 
-/// A space's right-click menu.
+/// A space's right-click menu. A space whose request is watched also has "Tell the agent" and "and press Enter" in it, as checked items: the
+/// menu is the platform's own (design rule 9), which has no switch; the kit's `Switch` is in the Change view's Overview.
 fn space_menu(e: El, space: String, request: bool) -> El {
-    e.on_secondary_press(move |_: &mut Rundr, press, tx: &mut Tx| {
+    e.on_secondary_press(move |s: &mut Rundr, press, tx: &mut Tx| {
         let space = space.clone();
         let mut menu = PopupMenu::new().item(PopupItem::new("tab", "New tab here")).item(PopupItem::new("change", "Open change"));
         if request {
-            menu = menu.item(PopupItem::new("request", "Open request in browser"));
+            let tell = s.tell_setting(&space);
+            menu = menu
+                .item(PopupItem::new("request", "Open request in browser"))
+                .separator()
+                .item(PopupItem::new("tell", "Tell the agent").checked(tell.on))
+                .item(PopupItem::new("tell-enter", "Press Enter after it").checked(tell.enter).enabled(tell.on))
+                .separator();
         }
         let menu = menu.item(PopupItem::new("rename", "Rename")).separator().item(PopupItem::new("close", "Close space"));
         tx.popup_menu(menu, press, move |s: &mut Rundr, picked, tx| match picked {
             Some("tab") => s.run("tab.new", json!({ "space": space }), tx),
             Some("change") => s.run("change.open", json!({ "space": space }), tx),
             Some("request") => s.run("request.open", json!({ "space": space }), tx),
+            Some("tell") => s.run("request.tell", json!({ "space": space }), tx),
+            Some("tell-enter") => s.run("request.tell_enter", json!({ "space": space }), tx),
             Some("rename") => s.run("space.rename", json!({ "id": space }), tx),
             Some("close") => s.run("space.close", json!({ "id": space }), tx),
             _ => {}

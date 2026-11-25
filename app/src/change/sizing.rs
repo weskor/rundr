@@ -16,8 +16,8 @@
 use super::diagram::Need;
 use super::view::LINE_H;
 
-/// The strip above the stage (`view::strip`): 27 and its rule.
-pub const STRIP_H: f32 = 28.0;
+/// The strip above the stage (`view::strip`): its row of `view::STRIP_LINE_H` (36, which holds the Read | Play control) and its rule.
+pub const STRIP_H: f32 = 37.0;
 /// The transport bar: 42, between two rules.
 pub const TRANSPORT_H: f32 = 44.0;
 /// The code panel's head: the file row (35) and its rule.
@@ -221,10 +221,12 @@ mod tests {
         assert_eq!(big.stage, 270.0);
         // The excerpt that exactly fills the panel gives nothing back; one row more or less gives the difference.
         let fill = ((long.code - HEAD_H) / LINE_H).floor();
-        assert_eq!(fill, 13.0, "{}", long.code);
-        assert_eq!(sizes(ask(676.0, 3, n, 14, None)).stage, 200.0, "one row more than the panel holds gives nothing back");
-        assert_eq!(sizes(ask(676.0, 3, n, 13, None)).stage, 205.0, "the five points under the last row of 13 go to the stage");
-        assert_eq!(sizes(ask(676.0, 3, n, 12, None)).stage, 225.0, "and a row less gives twenty more");
+        // (The code is 292 tall now that the strip is 36 and its rule: twelve rows and 16 points over.)
+        assert_eq!(fill, 12.0, "{}", long.code);
+        let spare = long.code - HEAD_H - fill * LINE_H;
+        assert_eq!(sizes(ask(676.0, 3, n, 13, None)).stage, 200.0, "one row more than the panel holds gives nothing back");
+        assert_eq!(sizes(ask(676.0, 3, n, 12, None)).stage, 200.0 + spare, "the points under the last row of 12 go to the stage");
+        assert_eq!(sizes(ask(676.0, 3, n, 11, None)).stage, 200.0 + spare + LINE_H, "and a row less gives twenty more");
     }
 
     #[test]
@@ -256,7 +258,7 @@ mod tests {
         assert_eq!((min.code, below.code), (96.0, 96.0));
         whole(&min);
         // Most, and a share beyond it: the stage has its 120 and the band one line.
-        let most = 676.0 - 28.0 - 44.0 - band_of(1) - 120.0;
+        let most = 676.0 - STRIP_H - 44.0 - band_of(1) - 120.0;
         let (max, beyond) = (sizes(ask(column, 3, n, 60, Some(most / column))), sizes(ask(column, 3, n, 60, Some(5.0))));
         assert_eq!((max.code, beyond.code), (most, most));
         for s in [max, beyond] {

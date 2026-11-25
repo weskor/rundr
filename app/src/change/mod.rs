@@ -12,6 +12,8 @@
 //! - The Walkthrough mode is a lesson player over the session's walkthrough: [`walk`] (schedule, clock, arrival and dwell, pure),
 //!   [`reveal`] and [`diagram`] (what shows when, the layout and the drawing of the diagram), [`playback`] (keys, the poll, the way
 //!   to and from Review) and [`player`] (the view). The one [`walk::Walk`] a view holds is shared with Review's step strip and `w`.
+//! - One commit at a time: the view shows All changes or one commit of the range ([`commits`]: the sources, their sessions, the credit that adds up
+//!   between them; [`commitpick`]: the picker and the card Walkthrough mode shows in a commit's view).
 //!
 //! Why the app draws the rows itself: the kit's `DiffView` names a hunk by its `@@` numbers, draws no header at all where
 //! no lines are folded above a hunk, folds unchanged lines into a bar that cannot be re-worded, has no cursor and
@@ -19,11 +21,17 @@
 //! collapsed, how many lines of each unchanged range are hidden and the expansion of them (`DiffState::expand`).
 
 pub mod blobs;
+pub mod caveat;
+pub mod commitpick;
+pub mod commits;
 pub mod cover;
 pub mod diagram;
 pub mod dwell;
 pub mod files;
+pub mod header;
+pub mod fixture_caveats;
 pub mod fixture;
+pub mod fixture_commits;
 pub mod fixture_split;
 pub mod fixture_ws;
 pub mod generate;
@@ -38,15 +46,23 @@ pub mod panels;
 pub mod plan;
 pub mod playback;
 pub mod player;
+pub mod read;
+pub mod readview;
 pub mod reveal;
+pub mod rest;
+pub mod restview;
 pub mod refresh;
 pub mod request;
 pub mod options;
+pub mod overview;
+pub mod fixture_overview;
+pub mod overview_view;
 pub mod rows;
 pub mod select;
 pub mod split;
 pub mod splitrow;
 pub mod splitview;
+pub mod stack;
 pub mod shared;
 pub mod sizing;
 pub mod steps;
@@ -66,6 +82,18 @@ mod ws_jump_tests;
 mod split_tests;
 #[cfg(test)]
 pub(crate) mod entry_tests;
+#[cfg(test)]
+mod rest_tests;
+#[cfg(test)]
+mod stack_tests;
+#[cfg(test)]
+mod read_tests;
+#[cfg(test)]
+mod commits_tests;
+#[cfg(test)]
+mod ticks_tests;
+#[cfg(test)]
+mod overview_tests;
 
 use crate::state::{Host, Rundr};
 use blobs::Blobs;
@@ -90,7 +118,7 @@ use rune_kit::syntax::{Highlight, Highlighter};
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ops::Range;
 use std::path::Path;
 use std::rc::Rc;
@@ -99,6 +127,9 @@ use std::rc::Rc;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Mode {
+    /// The request (its description, reviewers and checks) and the commits of the change on one page (see `overview`, `overview_view`): for
+    /// every change, with a request or without one.
+    Overview,
     /// The walkthrough player (see `walk`, `playback`, `player`): a lesson over the change's steps; a card instead where it has none.
     Walkthrough,
     #[default]
@@ -108,6 +139,7 @@ pub enum Mode {
 impl Mode {
     pub fn parse(name: &str) -> Option<Mode> {
         match name {
+            "overview" => Some(Mode::Overview),
             "walkthrough" => Some(Mode::Walkthrough),
             "review" => Some(Mode::Review),
             _ => None,
@@ -388,6 +420,16 @@ pub struct ChangeView {
     mates: Mates,
     /// How far the code is scrolled sideways by `z l` and `z h`, in points (the wheel moves the same viewport; this is where the keys left it).
     pub xscroll: f32,
+    /// What this view shows: the range, or one commit of it (see [`commits`]).
+    pub source: commits::Source,
+    /// While a commit is shown, the range's own view, parked here (see [`commits`]).
+    pub parked: Option<Box<ChangeView>>,
+    /// The range's commits, their sessions and where their lines come from; on the view of the range.
+    pub commits: commits::Commits,
+    /// The Overview page: the row with the cursor, the section the keys went to and where the last frame drew the page (see [`overview`]).
+    pub overview: overview::State,
+    /// The Read layout of Walkthrough mode: the page's cursor, what is lit, what is unfolded and where the last frame drew it (see `read`).
+    pub read: read::State,
 }
 
 impl ChangeView {
@@ -451,6 +493,11 @@ impl ChangeView {
             split: false,
             mates: Mates::default(),
             xscroll: 0.0,
+            source: commits::Source::default(),
+            parked: None,
+            commits: commits::Commits::default(),
+            overview: overview::State::default(),
+            read: read::State::default(),
             was_read: None,
             columns: 0,
             digits: 3,
@@ -620,13 +667,20 @@ impl ChangeView {
     /// open over it and a key has been pressed); when it is not, what was watched is forgotten, so the time starts
     /// again. True when coverage changed.
     pub fn watch(&mut self, active: bool, now: f64, dwell: f64) -> bool {
+        let end = self.visible.end.min(self.rows.len());
+        let rows: Vec<Row> = if active && self.ready_to_read() { self.rows[self.visible.start.min(end)..end].to_vec() } else { Vec::new() };
+        self.watch_rows(&rows, active, now, dwell)
+    }
+
+    /// [`ChangeView::watch`] for the rows `rows` (Review's are the ones in its viewport; the Read layout's, those of the also-files it unfolded in
+    /// place that are in its own).
+    pub fn watch_rows(&mut self, rows: &[Row], active: bool, now: f64, dwell: f64) -> bool {
         if !active || !self.ready_to_read() {
             self.dwell.clear();
             return false;
         }
-        let end = self.visible.end.min(self.rows.len());
         // A split row holds two lines, and both are read with it.
-        let in_view: Vec<dwell::Key> = self.rows[self.visible.start.min(end)..end]
+        let in_view: Vec<dwell::Key> = rows
             .iter()
             .flat_map(|row| match *row {
                 Row::Line { f, h, i } => [Some(i), self.mate(f as usize, h as usize, i as usize)].into_iter().flatten().filter(|&line| self.unseen(f, h, line)).map(|line| (f, h, line)).collect::<Vec<_>>(),
@@ -718,6 +772,12 @@ impl ChangeView {
         self.mode == Mode::Review && self.ready_to_read() && !self.steps().is_empty()
     }
 
+    /// Whether the rail of steps is drawn beside the diff: Review has one, and the Change card is wide enough for it (see `read::rail_folded`;
+    /// narrower, the steps are the dropdown of the strip's "Step n of m").
+    pub fn rail_shown(&self) -> bool {
+        self.has_rail() && !read::rail_folded(self.tree.card_w)
+    }
+
     /// How step `n`'s box in the rail looks.
     pub fn check_of(&self, n: usize) -> Check {
         match (self.steps().get(n), self.index.as_ref()) {
@@ -743,7 +803,7 @@ impl ChangeView {
             Row::File(_) | Row::Note(_) | Row::Code { .. } => return None,
         };
         let (_, hunk) = index_hunk(&self.index, &self.file_map, f as usize, h as usize)?;
-        let holds = |s: &Step, l: &u32| s.hunk_id == hunk.id && (s.line_start..=s.line_end).contains(l);
+        let holds = |s: &Step, l: &u32| steps::holds(s, &hunk.id, *l);
         if self.steps().get(self.walk.step).is_some_and(|s| lines.iter().any(|l| holds(s, l))) {
             return Some(self.walk.step);
         }
@@ -759,7 +819,8 @@ impl ChangeView {
         let Some(f) = self.diff.file_index(&step.path) else { return false };
         let Some(h) = index_file(&self.index, &self.file_map, f).and_then(|file| file.hunks.iter().position(|h| h.id == step.hunk_id)) else { return false };
         let Some(at) = self.reveal(f, h, Some(step.line_start)) else { return false };
-        self.rail = Rail { focus: false, cursor: n };
+        self.rail.focus = false;
+        self.rail.cursor = n;
         self.move_to(at, tx);
         true
     }
@@ -788,16 +849,19 @@ impl ChangeView {
             return;
         }
         if !self.rail.focus {
-            self.rail.cursor = self.step_at_cursor().unwrap_or(self.rail.cursor).min(self.steps().len() - 1);
+            self.rail.cursor = self.step_at_cursor().unwrap_or(self.rail.cursor).min(self.rail_items().len().saturating_sub(1));
         }
         self.rail.focus = !self.rail.focus;
     }
 
     /// `j` and `k` while the rail has the keys.
     pub fn rail_move(&mut self, down: bool, tx: &mut Tx) {
-        let last = self.steps().len().saturating_sub(1);
+        let items = self.rail_items();
+        let last = items.len().saturating_sub(1);
         self.rail.cursor = if down { (self.rail.cursor + 1).min(last) } else { self.rail.cursor.saturating_sub(1) };
-        tx.scroll_into_view(view::step_key(self.rail.cursor));
+        if let Some(item) = items.get(self.rail.cursor) {
+            tx.scroll_into_view(rest::rail_key(*item));
+        }
     }
 
     // ---- rows ---------------------------------------------------------------------
@@ -1382,11 +1446,28 @@ pub fn columns(line: &str) -> u32 {
     line.chars().fold(0, |col, c| if c == '\t' { col + 4 - col % 4 } else { col + 1 })
 }
 
-/// The rail of steps: whether it has the keys, and the step its cursor is on.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+/// The rail of steps and the rest: whether it has the keys, the row its cursor is on (an index into [`ChangeView::rail_items`]: the steps come
+/// first, so for a step it is the step's number) and which groups of the rest are open.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Rail {
     pub focus: bool,
     pub cursor: usize,
+    pub open: BTreeSet<usize>,
+}
+
+/// `l` and `right` are `true`, `h` and `left` are `false`, with no modifier: what opens and closes a group of the rest in the rail.
+fn rail_expand_key(ev: &rune::KeyEvent) -> Option<bool> {
+    let m = ev.mods;
+    if m.ctrl || m.alt || m.logo || m.shift {
+        return None;
+    }
+    match &ev.key {
+        rune::Key::Right => Some(true),
+        rune::Key::Left => Some(false),
+        rune::Key::Text(t) if t == "l" => Some(true),
+        rune::Key::Text(t) if t == "h" => Some(false),
+        _ => None,
+    }
 }
 
 /// What a view takes from the range it leaves when it refreshes (see [`ChangeView::fill_carrying`]): its coverage and notes, the text typed in
@@ -1470,7 +1551,7 @@ impl Rundr {
     /// Whether keys go to the view: it is in front, nothing floats over it, and no input of its own (the search, the composer,
     /// the grep, the file picker) is typing.
     pub fn change_has_keys(&self) -> bool {
-        self.overlays.is_empty() && !self.change_picker.is_open() && !self.change_options_open && self.change_front().is_some_and(|id| self.changes.get(id).is_none_or(ChangeView::keys_free))
+        self.overlays.is_empty() && !self.change_picker.is_open() && !self.change_commits.is_open() && !self.change_options_open && self.change_front().is_some_and(|id| self.changes.get(id).is_none_or(ChangeView::keys_free))
     }
 
     /// Whether the front view's rows in sight are being read: the window is active, nothing floats over the view, it is in
@@ -1480,6 +1561,7 @@ impl Rundr {
         self.window_active
             && self.overlays.is_empty()
             && !self.change_picker.is_open()
+            && !self.change_commits.is_open()
             && !self.change_options_open
             && self.change_front().and_then(|id| self.changes.get(id)).is_some_and(|v| v.started && v.mode == Mode::Review && !v.search.open && !v.covered())
     }
@@ -1493,7 +1575,7 @@ impl Rundr {
     /// that has loaded (so it moves as it is read), else what was read of its session; none where there is nothing to read.
     pub fn change_figure(&self, space: &str) -> Option<Tally> {
         match self.changes.get(space) {
-            Some(v) if v.ready_to_read() => Some(v.total()).filter(|t| t.lines_total > 0),
+            Some(v) if v.all_ref().ready_to_read() => Some(v.all_ref().total()).filter(|t| t.lines_total > 0),
             _ => self.change_chips.get(space).and_then(|c| c.figure),
         }
     }
@@ -1581,13 +1663,14 @@ impl Rundr {
             (ui.open, ui.front) = (false, false);
         }
         self.change_picker.close();
+        self.change_commits.close();
         if let Some(v) = self.changes.get_mut(&id) {
             v.seq.reset();
             v.search.open = false;
             v.reset_layers();
             v.unwatch();
             // The model stops with the view: closing it cancels a run that is going on, and says nothing.
-            v.generation.run = None;
+            v.all_mut().generation.run = None;
         }
         self.change_state_changed(tx);
     }
@@ -1600,6 +1683,7 @@ impl Rundr {
                 ui.front = false;
             }
             self.change_picker.close();
+            self.change_commits.close();
             if let Some(v) = self.changes.get_mut(&id) {
                 v.seq.reset();
                 v.search.open = false;
@@ -1668,6 +1752,7 @@ impl Rundr {
         // Every file at the head, for the file jump: read once per change, off the UI thread, so the picker has them when it opens.
         if ready {
             self.change_load_files(space);
+            self.change_load_commits(space);
         }
     }
 
@@ -1709,14 +1794,23 @@ impl Rundr {
                 self.change_act(act, tx);
                 changed = true;
             }
+            changed |= self.overview_poll(&id, tx);
             if let Some(due) = self.changes.get(&id).and_then(|v| v.seq.due()) {
                 tx.wake_at(due);
             }
             // What stays in view long enough is read, while the view is being read (`change_reading`).
             let reading = self.change_reading();
+            let read = self.walk_is_read();
+            let reading_read = self.change_reading_read();
             if let Some(v) = self.changes.get_mut(&id) {
                 let dwell = dwell::line_secs();
-                changed |= v.watch(reading, now, dwell);
+                // The Read layout reads the rows of the also-files it unfolded in place, by the same rule; Review reads the rows in its viewport.
+                if read && v.mode == Mode::Walkthrough {
+                    let rows = v.read_rows_in_view();
+                    changed |= v.watch_rows(&rows, reading_read, now, dwell);
+                } else {
+                    changed |= v.watch(reading, now, dwell);
+                }
                 if v.ready_to_read() {
                     v.watch_offer();
                 }
@@ -1726,7 +1820,7 @@ impl Rundr {
             }
             let watching = self.change_watching_walk();
             if let Some(v) = self.changes.get_mut(&id) {
-                changed |= v.walk_tick(watching, now, tx);
+                changed |= v.walk_tick(read, watching, now, tx);
                 // The lines Review picked out after "Open in Review" are let go of when their moment is over.
                 if let Some(e) = v.emphasis {
                     if now >= e.until {
@@ -1741,6 +1835,10 @@ impl Rundr {
             self.walk_follow(&id, tx);
             changed |= self.pan_poll(&id, now, tx);
             changed |= self.change_tree_follow(&id, tx);
+        }
+        // What was read or noted in a commit counts in All changes and the other way round: the credits are made again when either moved.
+        for v in self.changes.values_mut() {
+            changed |= v.all_mut().refresh_credits();
         }
         self.change_save(now, tx);
         if let Some(at) = self.change_dirty
@@ -1762,7 +1860,9 @@ impl Rundr {
             v.show(from, tx);
         }
         let (mode, cursor) = (v.mode, v.anchor());
-        if let Some(ui) = self.ui.change.get_mut(&id) {
+        // What ui.json keeps is the range's: a commit's view is not restored by a restart, so its cursor and mode are not written over it.
+        let commit = v.is_commit();
+        if let Some(ui) = self.ui.change.get_mut(&id).filter(|_| !commit) {
             if let Some(cursor) = cursor {
                 ui.cursor = Some(cursor);
             }
@@ -1777,15 +1877,18 @@ impl Rundr {
     /// Writes the coverage and the notes of the views whose debounce is over, and asks to be woken when the others' is.
     fn change_save(&mut self, now: f64, tx: &mut Tx) {
         let mut failed = Vec::new();
-        for v in self.changes.values_mut() {
-            if let Err(e) = v.cover.save_if_due(now) {
-                failed.push(("coverage", e.to_string()));
-            }
-            if let Err(e) = v.notes.save_if_due(now) {
-                failed.push(("notes", e.to_string()));
-            }
-            for at in [v.cover.save_at(), v.notes.save_at()].into_iter().flatten() {
-                tx.wake_at(at);
+        for top in self.changes.values() {
+            // The range's view is parked under a commit's: what was read in either is written.
+            for v in [Some(top), top.parked.as_deref()].into_iter().flatten() {
+                if let Err(e) = v.cover.save_if_due(now) {
+                    failed.push(("coverage", e.to_string()));
+                }
+                if let Err(e) = v.notes.save_if_due(now) {
+                    failed.push(("notes", e.to_string()));
+                }
+                for at in [v.cover.save_at(), v.notes.save_at()].into_iter().flatten() {
+                    tx.wake_at(at);
+                }
             }
         }
         for (what, message) in failed {
@@ -1798,15 +1901,17 @@ impl Rundr {
     pub fn change_flush(&mut self, all: bool) {
         let front = self.change_front().map(str::to_owned);
         let mut failed = Vec::new();
-        for (id, v) in &mut self.changes {
-            if !(all || front.as_deref() != Some(id.as_str())) {
-                continue;
-            }
-            if let Err(e) = v.cover.flush() {
-                failed.push(("coverage", e.to_string()));
-            }
-            if let Err(e) = v.notes.flush() {
-                failed.push(("notes", e.to_string()));
+        for (id, top) in &self.changes {
+            // The range's view parked under a commit's is not in front: what was done in it is written whatever `all` says.
+            let parked = top.parked.as_deref().into_iter();
+            let shown = (all || front.as_deref() != Some(id.as_str())).then_some(top);
+            for v in parked.chain(shown) {
+                if let Err(e) = v.cover.flush() {
+                    failed.push(("coverage", e.to_string()));
+                }
+                if let Err(e) = v.notes.flush() {
+                    failed.push(("notes", e.to_string()));
+                }
             }
         }
         for (what, message) in failed {
@@ -1827,8 +1932,11 @@ impl Rundr {
     /// The sequencer's share of a key: sequences it completes run, and whether the key was used (held as the start of one, completed
     /// one, or swallowed after `space`). The file tree feeds it too, so `space t` works from inside it.
     pub(super) fn change_sequence(&mut self, id: &str, ev: &rune::KeyEvent, tx: &mut Tx) -> bool {
+        let read = self.walk_is_read();
         if let Some(token) = keys::token_of(ev)
-            && let Some(v) = self.changes.get_mut(id).filter(|v| v.ready_to_read() && v.mode == Mode::Review)
+            && let Some(v) = self.changes.get_mut(id).filter(|v| {
+                (v.mode == Mode::Review && v.ready_to_read()) || (v.mode == Mode::Overview && v.overview_feeds(&token)) || (read && v.mode == Mode::Walkthrough && v.walk_ready() && v.overview_feeds(&token))
+            })
         {
             let fed = v.seq.feed(&token, tx.clock());
             if let Some(due) = v.seq.due() {
@@ -1855,14 +1963,31 @@ impl Rundr {
             v.rail.focus = false;
             return true;
         }
+        // `l` and `h` (or the arrows) open and close a group of the rest while the rail has the keys: elsewhere in Review they are bound to
+        // nothing (they are the player's next and previous step).
+        if let Some(open) = rail_expand_key(ev)
+            && let Some(v) = self.changes.get_mut(&id).filter(|v| v.rail.focus && v.mode == Mode::Review)
+        {
+            v.rail_expand(open, tx);
+            return true;
+        }
         let Some(binding) = self.keymap.find(ev, tx, Focus::Change).cloned() else { return false };
         match binding.action {
             // The player's keys are the player's: in Review (`w` apart, which is how Review gets back to it) they are not bound, so
             // the arrows and letters they use are left to whoever else wants them.
             Action::Command(name, args) if name == "change.walk" => {
                 let here = args.get("to").and_then(|v| v.as_str()) == Some("here");
-                let player = self.changes.get(&id).is_some_and(|v| v.mode == Mode::Walkthrough);
-                if !(here || player) {
+                let to = args.get("to").and_then(|v| v.as_str());
+                let mode = self.changes.get(&id).map(|v| v.mode);
+                // In the Overview `o` opens the request in the browser, as "Open request in browser" does; the rest of the player's keys are not its.
+                if mode == Some(Mode::Overview) {
+                    if to == Some("open") {
+                        self.run("request.open", serde_json::json!({ "space": id }), tx);
+                        return true;
+                    }
+                    return false;
+                }
+                if !(here || mode == Some(Mode::Walkthrough)) {
                     return false;
                 }
                 self.run(&name, args, tx);
@@ -1883,11 +2008,19 @@ impl Rundr {
             Some((true, Mode::Review)) => {}
             // In the player the same keys mean what the player's do (see `playback::WalkAct::of`).
             Some((true, Mode::Walkthrough)) => {
+                if self.walk_is_read() {
+                    return self.read_key(&id, act, tx);
+                }
+                if self.walk_rail_key(&id, act, tx) {
+                    return;
+                }
                 if let Some(walk) = playback::WalkAct::of(act) {
                     self.walk_act(&id, walk, tx.clock(), tx);
                 }
                 return;
             }
+            // The page of the request and the commits scrolls, whether or not the change loaded (see `overview`).
+            Some((_, Mode::Overview)) => return self.overview_act(&id, act, tx),
             _ => return,
         }
         // The panels, the notes, the file buffer and a selection take their own keys first.
@@ -1921,9 +2054,11 @@ impl Rundr {
                     }
                 }
                 Act::Down | Act::Up if v.rail.focus => v.rail_move(act == Act::Down, tx),
-                Act::Activate if v.rail.focus => {
-                    let n = v.rail.cursor;
-                    v.show_step(n, tx);
+                Act::Activate if v.rail.focus => v.rail_activate(tx),
+                Act::NextLook | Act::PrevLook => {
+                    if let Err(message) = v.jump_look(act == Act::NextLook, tx) {
+                        toast = Some(("Walkthrough", message));
+                    }
                 }
                 Act::Open | Act::Activate => {
                     let on_file = matches!(v.row(v.cursor), Some(Row::File(f)) if !v.diff.collapsed(f as usize));
@@ -2097,6 +2232,7 @@ impl Rundr {
     pub fn change_mode(&mut self, mode: Mode, tx: &mut Tx) {
         let Some(id) = self.change_front().map(str::to_owned) else { return };
         self.change_picker.close();
+        self.change_commits.close();
         if let Some(v) = self.changes.get_mut(&id) {
             v.mode = mode;
             v.seq.reset();
@@ -2106,6 +2242,11 @@ impl Rundr {
             v.walk.pause(tx.clock());
             v.walk.unwatch();
             v.pan.forget();
+        }
+        // The Overview is read when it is first shown (and again by its Refresh): a request's description and checks are not asked for before.
+        if mode == Mode::Overview {
+            self.requests.want_details(&id, false);
+            self.poll_request_details();
         }
         self.change_remember(tx);
     }

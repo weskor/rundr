@@ -19,7 +19,7 @@ use sha1::{Digest, Sha1};
 
 use crate::change::{ChangeError, is_sha};
 use crate::git::GitError;
-use crate::model::{CoverageFile, DiffIndex, NotesFile, ResolvedChange, Walkthrough, WalkthroughKind};
+use crate::model::{CoverageFile, DiffIndex, NotesFile, ResolvedChange, Step, Walkthrough, WalkthroughKind};
 use crate::paths::{self, KeyError, is_repo_key};
 
 pub const SESSION_FILE: &str = "session.json";
@@ -253,34 +253,37 @@ pub fn read_walkthrough(dir: &Path, index: &DiffIndex) -> io::Result<Option<Walk
     Ok(read_json(&dir.join(WALKTHROUGH_FILE))?.map(|w| fit_walkthrough(w, index)))
 }
 
-/// Holds a walkthrough's steps to the diff: a step whose hunk is not in it, whose file is not the hunk's, or whose line
-/// range (`line_start..=line_end`, inclusive indices) is not inside the hunk's lines is dropped, with a reason. When no step
-/// is left the file is a `summary` (no steps, no diagram) carrying the reasons in `meta.fallbackReasons`, which is where a
-/// summary says why it has no steps. A summary is returned as it is.
+/// Holds a walkthrough's steps to the diff: a step with an excerpt whose hunk is not in it, whose file is not the hunk's, whose line
+/// range (`line_start..=line_end`, inclusive indices) is not inside the hunk's lines, that has a note outside its excerpt or that overlaps
+/// another excerpt of the step in one hunk is dropped, with a reason (an excerpt after the first is named in it). The flat fields of a step
+/// that stores its excerpts are made to mirror the first one, and an `also` file that is not in the diff is dropped. `rest` is held
+/// to the diff too: a file that is not in it is dropped from its group, and a group left with no files is dropped; `look` is
+/// kept as it is. When no step is left the file is a `summary` (no steps, no diagram, no rest groups) carrying the reasons in
+/// `meta.fallbackReasons`, which is where a summary says why it has no steps. A summary is returned as it is.
 pub fn fit_walkthrough(mut w: Walkthrough, index: &DiffIndex) -> Walkthrough {
     if w.kind != WalkthroughKind::Walkthrough {
         return w;
     }
     let mut reasons = Vec::new();
-    for step in std::mem::take(&mut w.steps) {
-        let found = index.files.iter().find_map(|f| f.hunks.iter().find(|h| h.id == step.hunk_id).map(|h| (f, h)));
-        let why = match found {
-            None => Some("its hunk is not in this diff".to_owned()),
-            Some((file, _)) if file.path != step.path => Some(format!("its hunk is in {}, not {}", file.path, step.path)),
-            Some((_, hunk)) if step.line_start > step.line_end || step.line_end as usize >= hunk.lines.len() => {
-                Some(format!("lines {} to {} are not inside its hunk of {} lines", step.line_start, step.line_end, hunk.lines.len()))
-            }
-            Some(_) => None,
-        };
-        match why {
+    for mut step in std::mem::take(&mut w.steps) {
+        step.mirror_first();
+        match step_reason(&step, index) {
             Some(why) => reasons.push(format!("step {}: {why}", step.id)),
-            None => w.steps.push(step),
+            None => {
+                step.also.retain(|a| index.files.iter().any(|f| f.path == a.path));
+                w.steps.push(step);
+            }
         }
     }
+    for group in &mut w.rest {
+        group.files.retain(|path| index.files.iter().any(|f| f.path == *path));
+    }
+    w.rest.retain(|group| !group.files.is_empty());
     if w.steps.is_empty() {
         w.kind = WalkthroughKind::Summary;
         w.nodes.clear();
         w.edges.clear();
+        w.rest.clear();
         let mut all = w.meta.fallback_reasons.take().unwrap_or_default();
         if reasons.is_empty() {
             reasons.push("the file has no steps".to_owned());
@@ -289,6 +292,34 @@ pub fn fit_walkthrough(mut w: Walkthrough, index: &DiffIndex) -> Walkthrough {
         w.meta.fallback_reasons = Some(all);
     }
     w
+}
+
+/// Why `step` cannot stand in `index`, when it cannot: for each of its excerpts the hunk is in the diff, in the file the excerpt names, with
+/// its lines and its notes' lines inside it, and no two of them share a line of one hunk.
+fn step_reason(step: &Step, index: &DiffIndex) -> Option<String> {
+    let mut taken: Vec<(&str, u32, u32)> = Vec::new();
+    for (i, e) in step.excerpts().enumerate() {
+        let found = index.files.iter().find_map(|f| f.hunks.iter().find(|h| h.id == e.hunk_id).map(|h| (f, h)));
+        let why = match found {
+            None => Some("its hunk is not in this diff".to_owned()),
+            Some((file, _)) if file.path != e.path => Some(format!("its hunk is in {}, not {}", file.path, e.path)),
+            Some((_, hunk)) if e.line_start > e.line_end || e.line_end as usize >= hunk.lines.len() => {
+                Some(format!("lines {} to {} are not inside its hunk of {} lines", e.line_start, e.line_end, hunk.lines.len()))
+            }
+            Some(_) => e.notes.iter().find(|n| n.line as usize >= e.line_count()).map(|n| format!("a note is on line {} of an excerpt of {} lines", n.line, e.line_count())),
+        }
+        .or_else(|| {
+            taken
+                .iter()
+                .any(|(id, from, to)| *id == e.hunk_id && *from <= e.line_end && e.line_start <= *to)
+                .then(|| format!("it shares lines of {} with an earlier excerpt", e.hunk_ref))
+        });
+        if let Some(why) = why {
+            return Some(if i == 0 { why } else { format!("excerpt {}: {why}", i + 1) });
+        }
+        taken.push((e.hunk_id, e.line_start, e.line_end));
+    }
+    None
 }
 
 pub fn save_walkthrough(dir: &Path, walkthrough: &Walkthrough) -> Result<(), StoreError> {

@@ -12,11 +12,16 @@
 //! - [`coverage`], [`notes`], [`search`], [`args`], [`lockfiles`]: as named.
 //! - [`generator`] (the directory `gen/`: `gen` is a reserved word in edition 2024): the model call, prompt, checks and
 //!   the run that writes `walkthrough.json`. [`cli`]: the `rundr explain generate | import` commands.
+//! - [`commits`], [`blame`], [`credit`]: reviewing one commit of a range at a time: the commit list, where every added line of the
+//!   range came from (`git blame`), and the reading each view credits to the other.
 
 pub mod args;
-pub mod cli;
+pub mod blame;
 pub mod change;
+pub mod cli;
+pub mod commits;
 pub mod coverage;
+pub mod credit;
 pub mod diff;
 pub mod forge;
 #[path = "gen/mod.rs"]

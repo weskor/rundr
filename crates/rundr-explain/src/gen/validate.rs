@@ -3,20 +3,34 @@
 //!
 //! 1. 3 to 6 steps, 2 to 12 nodes, unique node ids, known kinds, non-empty title, summary and narration, narration
 //!    of 12 to 120 words;
-//! 2. every step names an existing hunk that was shown in the prompt;
+//! 2. every excerpt names an existing hunk that was shown in the prompt;
 //! 3. every excerpt is 1 to 40 marked lines equal to one contiguous run of that hunk, in order, marker and text (a
 //!    trailing `\r` aside);
 //! 4. no excerpt is blank-only;
 //! 5. every node a step or an edge names exists, and every step edge is a top-level edge.
+//! 6. a step's optional `look` is an object with a `reason` of 10 to 200 characters, and at most half of the steps
+//!    (rounded up) carry one;
+//! 7. the optional `rest` is 0 to 6 groups, each with a title, a note and files; every file is a changed file of the
+//!    diff and goes in one group only. (A file placed nowhere is not a failure: the generator completes the list, see
+//!    [`super::rest`].)
+//! 8. a step has 1 to 4 `excerpts` (or, as before, the one `hunk` and `excerpt` of the step itself), and two of them
+//!    do not overlap in one hunk;
+//! 9. an excerpt's optional `caption` is at most 120 characters;
+//! 10. an excerpt has 0 to 4 `notes`, each with a `title` of at most 60 characters and a `body` of at most 280;
+//! 11. a note's `line` is a whole number inside its excerpt (counted from 0);
+//! 12. a `look`'s optional `kind` is one of tradeoff, contract, product, risk, accessibility;
+//! 13. a step's optional `also` is 0 to 8 objects `{ path, note }`, each path a changed file of the diff, each note at
+//!     most 120 characters;
+//! 14. a step's optional `questions` is 0 to 3 texts of at most 160 characters.
 //!
 //! Every failed rule adds one reason that names the step, node or edge. Port of
-//! `tools/explain-mr/src/core/gen/validate.ts`.
+//! `tools/explain-mr/src/core/gen/validate.ts`, with rules 8 to 14 added.
 
 use std::collections::HashSet;
 
 use serde_json::{Map, Value};
 
-use crate::model::{DiffFile, DiffIndex, Hunk, NodeKind, Step, WEdge, WNode};
+use crate::model::{AlsoFile, DiffFile, DiffIndex, Excerpt, ExcerptNote, Hunk, Look, LookKind, NodeKind, RestGroup, Step, WEdge, WNode};
 
 use super::prompt::RefSet;
 
@@ -31,6 +45,18 @@ const MAX_EXCERPT_LINES: usize = 40;
 const MAX_JSON_STARTS: usize = 64;
 /// Reasons past this many are counted, not listed: they end up in a prompt and in `meta.fallbackReasons`.
 const MAX_REASONS: usize = 40;
+const MIN_LOOK_CHARS: usize = 10;
+const MAX_LOOK_CHARS: usize = 200;
+const MAX_REST_GROUPS: usize = 6;
+const MAX_EXCERPTS: usize = 4;
+const MAX_CAPTION_CHARS: usize = 120;
+const MAX_NOTES: usize = 4;
+const MAX_NOTE_TITLE_CHARS: usize = 60;
+const MAX_NOTE_BODY_CHARS: usize = 280;
+const MAX_ALSO: usize = 8;
+const MAX_ALSO_NOTE_CHARS: usize = 120;
+const MAX_QUESTIONS: usize = 3;
+const MAX_QUESTION_CHARS: usize = 160;
 
 const NODE_KINDS: [(&str, NodeKind); 9] = [
     ("file", NodeKind::File),
@@ -52,6 +78,7 @@ pub struct Checked {
     pub nodes: Vec<WNode>,
     pub edges: Vec<WEdge>,
     pub steps: Vec<Step>,
+    pub rest: Vec<RestGroup>,
 }
 
 /// The title and summary of a rejected answer that did parse, for the fallback summary.
@@ -317,6 +344,178 @@ fn check_excerpt(name: &str, step: &Map<String, Value>, located: Option<&Located
     found
 }
 
+/// Rule 2 for one excerpt: its `hunk` names a hunk that exists and was shown in the prompt.
+fn locate<'a>(
+    name: &str,
+    object: &Map<String, Value>,
+    by_ref: &'a std::collections::HashMap<&str, Located<'a>>,
+    included: &RefSet,
+    reasons: &mut Vec<String>,
+) -> Option<&'a Located<'a>> {
+    let Some(reference) = object.get("hunk").and_then(Value::as_str) else {
+        reasons.push(format!("{name}: hunk must be a hunk ref such as \"H1\", not {}", shown(object.get("hunk"))));
+        return None;
+    };
+    match by_ref.get(reference) {
+        None => {
+            reasons.push(format!("{name}: hunk {} does not exist in the diff", shown_str(reference)));
+            None
+        }
+        Some(found) if !included.contains(&found.hunk.ref_) => {
+            reasons.push(format!("{name}: hunk {} was not shown (lockfile, binary, deleted or omitted) and cannot be used", found.hunk.ref_));
+            None
+        }
+        Some(found) => Some(found),
+    }
+}
+
+/// Rule 9 for one excerpt: `caption`, absent or null for none, else text of at most 120 characters (empty is none).
+fn check_caption(name: &str, object: &Map<String, Value>, reasons: &mut Vec<String>) -> String {
+    let Some(value) = object.get("caption").filter(|v| !v.is_null()) else { return String::new() };
+    let Some(text) = value.as_str().map(str::trim) else {
+        reasons.push(format!("{name}: caption must be text, not {}", shown(Some(value))));
+        return String::new();
+    };
+    let chars = text.chars().count();
+    if chars > MAX_CAPTION_CHARS {
+        reasons.push(format!("{name}: caption has {chars} characters; at most {MAX_CAPTION_CHARS} are allowed"));
+        return String::new();
+    }
+    text.to_string()
+}
+
+/// Rules 10 and 11 for one excerpt of `lines` lines: `notes`, absent or null for none, else 0 to 4 objects `{ line, title, body }`: `line` a
+/// whole number inside the excerpt (0 to `lines - 1`), `title` of 1 to 60 characters, `body` of 1 to 280.
+fn check_notes(name: &str, object: &Map<String, Value>, lines: Option<usize>, reasons: &mut Vec<String>) -> Vec<ExcerptNote> {
+    let Some(value) = object.get("notes").filter(|v| !v.is_null()) else { return Vec::new() };
+    let Some(list) = value.as_array() else {
+        reasons.push(format!("{name}: notes must be a list of {{ \"line\", \"title\", \"body\" }} objects"));
+        return Vec::new();
+    };
+    if list.len() > MAX_NOTES {
+        reasons.push(format!("{name}: there are {} notes; 0 to {MAX_NOTES} are allowed per excerpt", list.len()));
+    }
+    let mut out = Vec::new();
+    for (i, item) in list.iter().take(MAX_NOTES).enumerate() {
+        let label = format!("{name}, note {}", i + 1);
+        let Some(item) = item.as_object() else {
+            reasons.push(format!("{label} is not an object"));
+            continue;
+        };
+        let before = reasons.len();
+        let line = match item.get("line").and_then(Value::as_u64) {
+            None => {
+                reasons.push(format!("{label}: line must be a whole number (the excerpt's line, counted from 0), not {}", shown(item.get("line"))));
+                None
+            }
+            Some(n) => match lines {
+                Some(count) if !usize::try_from(n).is_ok_and(|n| n < count) => {
+                    reasons.push(format!("{label}: line {n} is outside the excerpt, which has {count} lines (0 to {})", count - 1));
+                    None
+                }
+                _ => u32::try_from(n).ok(),
+            },
+        };
+        let title = non_empty(item.get("title"));
+        match &title {
+            None => reasons.push(format!("{label}: title is missing or empty")),
+            Some(t) if t.chars().count() > MAX_NOTE_TITLE_CHARS => {
+                reasons.push(format!("{label}: title has {} characters; at most {MAX_NOTE_TITLE_CHARS} are allowed", t.chars().count()));
+            }
+            Some(_) => {}
+        }
+        let body = non_empty(item.get("body"));
+        match &body {
+            None => reasons.push(format!("{label}: body is missing or empty")),
+            Some(b) if b.chars().count() > MAX_NOTE_BODY_CHARS => {
+                reasons.push(format!("{label}: body has {} characters; at most {MAX_NOTE_BODY_CHARS} are allowed", b.chars().count()));
+            }
+            Some(_) => {}
+        }
+        if let (Some(line), Some(title), Some(body)) = (line, title, body)
+            && reasons.len() == before
+        {
+            out.push(ExcerptNote { line, title, body });
+        }
+    }
+    out
+}
+
+/// Rules 2 to 4 and 9 to 11 for one excerpt object. `Some` when it passed every check.
+fn read_excerpt(
+    name: &str,
+    object: &Map<String, Value>,
+    by_ref: &std::collections::HashMap<&str, Located<'_>>,
+    included: &RefSet,
+    reasons: &mut Vec<String>,
+) -> Option<Excerpt> {
+    let before = reasons.len();
+    let located = locate(name, object, by_ref, included, reasons);
+    let run = check_excerpt(name, object, located, reasons);
+    let caption = check_caption(name, object, reasons);
+    let lines = object.get("excerpt").and_then(Value::as_str).map(|text| text.split('\n').count());
+    let notes = check_notes(name, object, lines, reasons);
+    let (Some(located), Some((start, count))) = (located, run) else { return None };
+    if reasons.len() > before {
+        return None;
+    }
+    let end = start + count - 1;
+    let (Ok(line_start), Ok(line_end)) = (u32::try_from(start), u32::try_from(end)) else { return None };
+    Some(Excerpt {
+        hunk_id: located.hunk.id.clone(),
+        hunk_ref: located.hunk.ref_.clone(),
+        path: located.file.path.clone(),
+        line_start,
+        line_end,
+        excerpt: located.hunk.lines[start..=end].iter().map(|line| format!("{}{}", line.marker.as_char(), line.text)).collect::<Vec<_>>().join("\n"),
+        caption,
+        notes,
+    })
+}
+
+/// The step's excerpts: the list `excerpts` of 1 to 4, or, when the step has none, the single `hunk` and `excerpt` of the step itself (the shape
+/// before there were several). Each passes rules 2 to 4 and 9 to 11, and two of them may not overlap in one hunk (rule 8). `Some` only when
+/// every excerpt did.
+fn read_excerpts(
+    name: &str,
+    step: &Map<String, Value>,
+    by_ref: &std::collections::HashMap<&str, Located<'_>>,
+    included: &RefSet,
+    reasons: &mut Vec<String>,
+) -> Option<Vec<Excerpt>> {
+    let Some(value) = step.get("excerpts").filter(|v| !v.is_null()) else {
+        return read_excerpt(name, step, by_ref, included, reasons).map(|e| vec![e]);
+    };
+    let Some(list) = value.as_array() else {
+        reasons.push(format!("{name}: excerpts must be a list of 1 to {MAX_EXCERPTS} excerpts, not {}", shown(Some(value))));
+        return None;
+    };
+    if list.is_empty() || list.len() > MAX_EXCERPTS {
+        reasons.push(format!("{name}: there are {} excerpts; 1 to {MAX_EXCERPTS} are needed", list.len()));
+    }
+    let before = reasons.len();
+    let mut read: Vec<Option<Excerpt>> = Vec::new();
+    for (i, item) in list.iter().take(MAX_EXCERPTS).enumerate() {
+        let label = format!("{name} excerpt {}", i + 1);
+        read.push(match item.as_object() {
+            Some(object) => read_excerpt(&label, object, by_ref, included, reasons),
+            None => {
+                reasons.push(format!("{label} is not an object"));
+                None
+            }
+        });
+    }
+    for (b, second) in read.iter().enumerate().filter_map(|(i, e)| e.as_ref().map(|e| (i, e))) {
+        if let Some((a, _)) = read[..b].iter().enumerate().filter_map(|(i, e)| e.as_ref().map(|e| (i, e))).find(|(_, first)| {
+            first.hunk_id == second.hunk_id && first.line_start <= second.line_end && second.line_start <= first.line_end
+        }) {
+            reasons.push(format!("{name}: excerpts {} and {} overlap in {}; each line may be quoted once", a + 1, b + 1, second.hunk_ref));
+        }
+    }
+    let all: Option<Vec<Excerpt>> = read.into_iter().collect();
+    all.filter(|list| !list.is_empty() && reasons.len() == before)
+}
+
 /// Rule 5 for one step's `focus` and `edges`.
 fn check_links(
     name: &str,
@@ -378,6 +577,193 @@ fn check_links(
     (focus, step_edges)
 }
 
+/// Rules 6 and 12 for one step: `look`, absent or null for none, else an object with a `reason` of 10 to 200 characters and, optionally, a
+/// `kind` that is one of the five.
+fn check_look(name: &str, step: &Map<String, Value>, reasons: &mut Vec<String>) -> Option<Look> {
+    let value = step.get("look").filter(|v| !v.is_null())?;
+    let Some(object) = value.as_object() else {
+        reasons.push(format!("{name}: look must be an object with a reason"));
+        return None;
+    };
+    let before = reasons.len();
+    let kind = match object.get("kind").filter(|v| !v.is_null()) {
+        None => None,
+        Some(raw) => match raw.as_str().and_then(|word| LookKind::ALL.into_iter().find(|k| k.as_str() == word)) {
+            Some(kind) => Some(kind),
+            None => {
+                let all: Vec<&str> = LookKind::ALL.iter().map(|k| k.as_str()).collect();
+                reasons.push(format!("{name}: look.kind {} is not one of {}", shown(Some(raw)), all.join(", ")));
+                None
+            }
+        },
+    };
+    let Some(reason) = object.get("reason").and_then(Value::as_str) else {
+        reasons.push(format!("{name}: look must be an object with a reason"));
+        return None;
+    };
+    let reason = reason.trim();
+    let chars = reason.chars().count();
+    if !(MIN_LOOK_CHARS..=MAX_LOOK_CHARS).contains(&chars) {
+        reasons.push(format!("{name}: look.reason has {chars} characters; {MIN_LOOK_CHARS} to {MAX_LOOK_CHARS} are needed"));
+        return None;
+    }
+    (reasons.len() == before).then(|| Look { reason: reason.to_string(), kind })
+}
+
+/// Rule 13 for one step: `also`, absent or null for none, else 0 to 8 objects `{ path, note }` of files of the diff; `note` is optional, at most
+/// 120 characters. A path listed twice is kept once.
+fn check_also(name: &str, step: &Map<String, Value>, known: &HashSet<&str>, reasons: &mut Vec<String>) -> Vec<AlsoFile> {
+    let Some(value) = step.get("also").filter(|v| !v.is_null()) else { return Vec::new() };
+    let Some(list) = value.as_array() else {
+        reasons.push(format!("{name}: also must be a list of {{ \"path\", \"note\" }} objects"));
+        return Vec::new();
+    };
+    if list.len() > MAX_ALSO {
+        reasons.push(format!("{name}: also has {} files; 0 to {MAX_ALSO} are allowed", list.len()));
+    }
+    let mut out: Vec<AlsoFile> = Vec::new();
+    for (i, item) in list.iter().take(MAX_ALSO).enumerate() {
+        let Some(item) = item.as_object() else {
+            reasons.push(format!("{name}: also {} must be an object with a path, not {}", i + 1, shown(Some(item))));
+            continue;
+        };
+        let Some(path) = item.get("path").and_then(Value::as_str) else {
+            reasons.push(format!("{name}: also {} has no path", i + 1));
+            continue;
+        };
+        if !known.contains(path) {
+            reasons.push(format!("{name}: also path {} is not a changed file of this diff", shown_str(path)));
+            continue;
+        }
+        let note = match item.get("note").filter(|v| !v.is_null()) {
+            None => None,
+            Some(raw) => match raw.as_str().map(str::trim) {
+                None => {
+                    reasons.push(format!("{name}: also note for {path} must be text, not {}", shown(Some(raw))));
+                    continue;
+                }
+                Some(text) if text.chars().count() > MAX_ALSO_NOTE_CHARS => {
+                    reasons.push(format!("{name}: also note for {path} has {} characters; at most {MAX_ALSO_NOTE_CHARS} are allowed", text.chars().count()));
+                    continue;
+                }
+                Some("") => None,
+                Some(text) => Some(text.to_string()),
+            },
+        };
+        if !out.iter().any(|a| a.path == path) {
+            out.push(AlsoFile { path: path.to_string(), note });
+        }
+    }
+    out
+}
+
+/// Rule 14 for one step: `questions`, absent or null for none, else 0 to 3 texts of at most 160 characters.
+fn check_questions(name: &str, step: &Map<String, Value>, reasons: &mut Vec<String>) -> Vec<String> {
+    let Some(value) = step.get("questions").filter(|v| !v.is_null()) else { return Vec::new() };
+    let Some(list) = value.as_array() else {
+        reasons.push(format!("{name}: questions must be a list of texts"));
+        return Vec::new();
+    };
+    if list.len() > MAX_QUESTIONS {
+        reasons.push(format!("{name}: there are {} questions; 0 to {MAX_QUESTIONS} are allowed", list.len()));
+    }
+    let mut out = Vec::new();
+    for (i, item) in list.iter().take(MAX_QUESTIONS).enumerate() {
+        let Some(text) = item.as_str().map(str::trim).filter(|t| !t.is_empty()) else {
+            reasons.push(format!("{name}: question {} must be text, not {}", i + 1, shown(Some(item))));
+            continue;
+        };
+        let chars = text.chars().count();
+        if chars > MAX_QUESTION_CHARS {
+            reasons.push(format!("{name}: question {} has {chars} characters; at most {MAX_QUESTION_CHARS} are allowed", i + 1));
+            continue;
+        }
+        out.push(text.to_string());
+    }
+    out
+}
+
+/// Rule 7: `rest`, absent or null for none, else 0 to 6 groups of files of the diff, each file in one group.
+fn read_rest(raw: &Map<String, Value>, diff: &DiffIndex, reasons: &mut Vec<String>) -> Vec<RestGroup> {
+    let Some(value) = raw.get("rest").filter(|v| !v.is_null()) else { return Vec::new() };
+    let Some(list) = value.as_array() else {
+        reasons.push("rest must be a list".to_string());
+        return Vec::new();
+    };
+    if list.len() > MAX_REST_GROUPS {
+        reasons.push(format!("there are {} rest groups; 0 to {MAX_REST_GROUPS} are needed", list.len()));
+    }
+    let known: HashSet<&str> = diff.files.iter().map(|f| f.path.as_str()).collect();
+    let mut placed: std::collections::HashMap<String, Vec<usize>> = std::collections::HashMap::new();
+    let mut order: Vec<String> = Vec::new();
+    let mut groups = Vec::new();
+    for (index, group) in list.iter().enumerate() {
+        let number = index + 1;
+        let name = format!("rest group {number}");
+        let before = reasons.len();
+        let Some(group) = group.as_object() else {
+            reasons.push(format!("{name} is not an object"));
+            continue;
+        };
+        let title = non_empty(group.get("title"));
+        if title.is_none() {
+            reasons.push(format!("{name}: title is missing or empty"));
+        }
+        let note = non_empty(group.get("note"));
+        if note.is_none() {
+            reasons.push(format!("{name}: note is missing or empty"));
+        }
+        let mut files: Vec<String> = Vec::new();
+        match group.get("files").and_then(Value::as_array) {
+            None => reasons.push(format!("{name}: files must be a list of paths")),
+            Some(list) if list.is_empty() => reasons.push(format!("{name}: has no files")),
+            Some(list) => {
+                for file in list {
+                    let Some(path) = file.as_str() else {
+                        reasons.push(format!("{name}: files must be a list of paths, not {}", shown(Some(file))));
+                        continue;
+                    };
+                    if !known.contains(path) {
+                        reasons.push(format!("{name}: {path} is not a changed file of this diff"));
+                        continue;
+                    }
+                    let slots = placed.entry(path.to_string()).or_default();
+                    if slots.is_empty() {
+                        order.push(path.to_string());
+                    }
+                    slots.push(number);
+                    if !files.iter().any(|f| f == path) {
+                        files.push(path.to_string());
+                    }
+                }
+            }
+        }
+        if let (Some(title), Some(note)) = (title, note)
+            && reasons.len() == before
+        {
+            groups.push(RestGroup { title, note, files });
+        }
+    }
+    for path in order {
+        let slots = &placed[&path];
+        if slots.len() > 1 {
+            let mut names: Vec<usize> = slots.clone();
+            names.dedup();
+            let text = if names.len() == 1 {
+                format!("rest group {}", names[0])
+            } else {
+                let (last, head) = names.split_last().unwrap_or((&0, &[]));
+                format!(
+                    "rest groups {} and {last}",
+                    head.iter().map(usize::to_string).collect::<Vec<_>>().join(", ")
+                )
+            };
+            reasons.push(format!("{path} is in {text}; each file goes in one"));
+        }
+    }
+    groups
+}
+
 fn push_unique(list: &mut Vec<String>, item: String) {
     if !list.contains(&item) {
         list.push(item);
@@ -414,6 +800,7 @@ pub fn validate(raw: &Value, diff: &DiffIndex, included: &RefSet) -> Result<Chec
             by_ref.insert(hunk.ref_.as_str(), Located { hunk, file });
         }
     }
+    let known: HashSet<&str> = diff.files.iter().map(|f| f.path.as_str()).collect();
 
     // Rule 1: step count; then rules 1 to 5 per step.
     let mut steps: Vec<Step> = Vec::new();
@@ -422,6 +809,14 @@ pub fn validate(raw: &Value, diff: &DiffIndex, included: &RefSet) -> Result<Chec
         Some(list) => {
             if list.len() < MIN_STEPS || list.len() > MAX_STEPS {
                 reasons.push(format!("there are {} steps; {MIN_STEPS} to {MAX_STEPS} are needed", list.len()));
+            }
+            let looked = list.iter().filter(|s| s.as_object().is_some_and(|s| s.get("look").is_some_and(|l| !l.is_null()))).count();
+            let most = list.len().div_ceil(2);
+            if looked > most {
+                reasons.push(format!(
+                    "{looked} of {} steps are marked look; at most {most} may be (a tour where everything is \"look closely\" says nothing)",
+                    list.len()
+                ));
             }
             for (index, step) in list.iter().enumerate() {
                 let name = format!("step {}", index + 1);
@@ -449,62 +844,47 @@ pub fn validate(raw: &Value, diff: &DiffIndex, included: &RefSet) -> Result<Chec
                     }
                 }
 
-                // Rule 2.
-                let mut located: Option<&Located> = None;
-                match step.get("hunk").and_then(Value::as_str) {
-                    None => reasons.push(format!(
-                        "{name}: hunk must be a hunk ref such as \"H1\", not {}",
-                        shown(step.get("hunk"))
-                    )),
-                    Some(reference) => match by_ref.get(reference) {
-                        None => reasons.push(format!("{name}: hunk {} does not exist in the diff", shown_str(reference))),
-                        Some(found) if !included.contains(&found.hunk.ref_) => reasons.push(format!(
-                            "{name}: hunk {} was not shown (lockfile, binary, deleted or omitted) and cannot be used",
-                            found.hunk.ref_
-                        )),
-                        Some(found) => located = Some(found),
-                    },
-                }
-
-                // Rules 3 and 4.
-                let run = check_excerpt(&name, step, located, &mut reasons);
+                // Rules 2 to 4 and 8 to 11: the step's excerpts, each in its hunk, with their captions and notes.
+                let excerpts = read_excerpts(&name, step, &by_ref, included, &mut reasons);
 
                 // Rule 5.
                 let (focus, step_edges) = check_links(&name, step, &node_ids, &edge_keys, &mut reasons);
 
-                let (Some(step_title), Some(narration), Some(located), Some((line_start, count))) =
-                    (step_title, narration, located, run)
-                else {
+                // Rules 6 and 12.
+                let look = check_look(&name, step, &mut reasons);
+
+                // Rules 13 and 14.
+                let also = check_also(&name, step, &known, &mut reasons);
+                let questions = check_questions(&name, step, &mut reasons);
+
+                let (Some(step_title), Some(narration), Some(excerpts)) = (step_title, narration, excerpts) else {
                     continue;
                 };
                 if reasons.len() > before {
                     continue;
                 }
-                let line_end = line_start + count - 1;
-                let (Ok(start), Ok(end)) = (u32::try_from(line_start), u32::try_from(line_end)) else { continue };
-                steps.push(Step {
+                let mut built = Step {
                     id: format!("s{}", index + 1),
                     title: step_title,
                     narration,
-                    hunk_id: located.hunk.id.clone(),
-                    hunk_ref: located.hunk.ref_.clone(),
-                    path: located.file.path.clone(),
-                    line_start: start,
-                    line_end: end,
-                    excerpt: located.hunk.lines[line_start..=line_end]
-                        .iter()
-                        .map(|line| format!("{}{}", line.marker.as_char(), line.text))
-                        .collect::<Vec<_>>()
-                        .join("\n"),
                     focus,
                     edges: step_edges,
-                });
+                    look,
+                    also,
+                    questions,
+                    ..Step::default()
+                };
+                built.set_excerpts(excerpts);
+                steps.push(built);
             }
         }
     }
 
+    // Rule 7: the rest groups.
+    let rest = read_rest(raw, diff, &mut reasons);
+
     match (reasons.is_empty(), title, summary) {
-        (true, Some(title), Some(summary)) => Ok(Checked { title, summary, nodes, edges, steps }),
+        (true, Some(title), Some(summary)) => Ok(Checked { title, summary, nodes, edges, steps, rest }),
         _ => {
             if reasons.len() > MAX_REASONS {
                 let more = reasons.len() - MAX_REASONS;

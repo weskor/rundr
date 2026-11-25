@@ -225,6 +225,36 @@ fn change_walk_summary() {
 }
 
 #[test]
+fn change_walk_look() {
+    check("change-walk-look");
+}
+
+#[test]
+fn change_rest() {
+    check("change-rest");
+}
+
+#[test]
+fn change_read() {
+    check_sized("change-read", Some("1600x1000"));
+}
+
+#[test]
+fn change_read_narrow() {
+    check_sized("change-read-narrow", Some("1000x700"));
+}
+
+#[test]
+fn change_read_rest() {
+    check_sized("change-read-rest", Some("1280x800"));
+}
+
+#[test]
+fn change_summary_look() {
+    check("change-summary-look");
+}
+
+#[test]
 fn change_generating() {
     check("change-generating");
 }
@@ -262,6 +292,12 @@ fn change_chips() {
     check("change-chips");
 }
 
+// The change of three commits read as All changes: the source picker at the left of the header.
+#[test]
+fn change_commits() {
+    check_sized("change-commits", Some("1280x800"));
+}
+
 #[test]
 fn requests_native() {
     check_sized("requests-native", Some("1280x800"));
@@ -272,8 +308,37 @@ fn change_request() {
     check_sized("change-request", Some("1280x800"));
 }
 
+// The Change view's Overview for a worktree with a merge request: its title, state, people, description (Markdown), checks and commits.
+#[test]
+fn change_overview() {
+    check_sized("change-overview", Some("1280x800"));
+}
+
+// The same page for a branch with no request: named by its first commit, a quiet line, the commits.
+#[test]
+fn change_overview_none() {
+    check_sized("change-overview-none", Some("1280x800"));
+}
+
 // The Change view open behind a real tab: its tab in the strip, not selected, the panes of the first tab below.
 #[test]
 fn change_tab_behind() {
     check("change-tab-behind");
+}
+
+// The caveat marks (task F): a walkthrough header with marks for the hunks the model did not see, the hunk it saw cut, the lines carried over and the
+// group the generator filled; Review with whitespace hidden after a refresh; the Overview over a list of checks the forge cut.
+#[test]
+fn change_caveats() {
+    check_sized("change-caveats", Some("1280x800"));
+}
+
+#[test]
+fn change_caveats_review() {
+    check_sized("change-caveats-review", Some("1280x800"));
+}
+
+#[test]
+fn change_caveats_overview() {
+    check_sized("change-caveats-overview", Some("1280x800"));
 }

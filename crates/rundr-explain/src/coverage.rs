@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use sha1::{Digest, Sha1};
 
 use crate::model::{
-    CoverageFile, DiffFile, DiffIndex, FileStatus, FileView, Hunk, HunkCoverage, HunkId, NotesFile, Step,
+    CoverageFile, DiffFile, DiffIndex, ExcerptRef, FileStatus, FileView, Hunk, HunkCoverage, HunkId, NotesFile, Step,
 };
 use crate::whitespace::{Ws, classify_hunk};
 
@@ -349,28 +349,157 @@ fn find_hunk<'a>(diff: &'a DiffIndex, id: &str) -> Option<&'a Hunk> {
     diff.files.iter().flat_map(|f| &f.hunks).find(|h| h.id == id)
 }
 
-/// A walkthrough step counts as covered when its hunk is marked or every counting (non-excluded changed) line of its excerpt
-/// (`step.line_start..=step.line_end` of the hunk) is seen. An excerpt with no changed line has nothing to see and is
-/// never covered by this rule (only by marking its hunk), as is a step whose hunk is not in the diff.
-pub fn step_covered(step: &Step, diff: &DiffIndex, coverage: &CoverageFile, excluded: &Excluded) -> bool {
-    let Some(hunk) = find_hunk(diff, &step.hunk_id) else { return false };
+/// How far one excerpt of a step has been read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reading {
+    /// Its hunk is marked, or every counting (non-excluded changed) line of it is seen.
+    Read,
+    /// A counting line of it is not seen, or its hunk is not in the diff.
+    Unread,
+    /// It has no counting line and its hunk is not marked: nothing to see.
+    Nothing,
+}
+
+/// [`Reading`] of one excerpt (`excerpt.line_start..=excerpt.line_end` of its hunk).
+pub fn excerpt_reading(excerpt: &ExcerptRef, diff: &DiffIndex, coverage: &CoverageFile, excluded: &Excluded) -> Reading {
+    let Some(hunk) = find_hunk(diff, excerpt.hunk_id) else { return Reading::Unread };
     let entry = coverage.hunks.get(&hunk.id);
     if entry.is_some_and(|e| e.marked) {
-        return true;
+        return Reading::Read;
     }
-    let Some(entry) = entry else { return false };
-    let end = (step.line_end as usize).min(hunk.lines.len().saturating_sub(1));
-    let start = step.line_start as usize;
+    let end = (excerpt.line_end as usize).min(hunk.lines.len().saturating_sub(1));
     let mut any = false;
-    for idx in start..=end {
+    for idx in excerpt.line_start as usize..=end {
         if counts(hunk, idx as u32, excluded) {
             any = true;
-            if !entry.seen.contains(&(idx as u32)) {
-                return false;
+            if !entry.is_some_and(|e| e.seen.contains(&(idx as u32))) {
+                return Reading::Unread;
             }
         }
     }
-    any
+    if any { Reading::Read } else { Reading::Nothing }
+}
+
+/// A walkthrough step counts as covered when every excerpt of it is read ([`Reading`]): its hunk is marked or every counting (non-excluded
+/// changed) line of it is seen, so one excerpt read out of two is not enough. An excerpt with no changed line has nothing to see and does not
+/// hold the step back, but a step none of whose excerpts has a changed line is never covered by this rule (only by marking a hunk), as is a
+/// step with an excerpt whose hunk is not in the diff.
+pub fn step_covered(step: &Step, diff: &DiffIndex, coverage: &CoverageFile, excluded: &Excluded) -> bool {
+    let mut read = false;
+    for excerpt in step.excerpts() {
+        match excerpt_reading(&excerpt, diff, coverage, excluded) {
+            Reading::Unread => return false,
+            Reading::Read => read = true,
+            Reading::Nothing => {}
+        }
+    }
+    read
+}
+
+/// Whether a look-closely step has been read by a person: it is covered ([`step_covered`]) and the hunk of every excerpt that has lines to see is
+/// marked or was seen through a manual walkthrough arrival (`via.walkthrough`, which only a manual arrival that has been shown for the dwell records:
+/// auto-play never does), not by scrolling past in Review alone (`via.review`). `via` is the hunk's, not the line's, so a hunk that
+/// two steps share is read for both once one of them was arrived at by hand and the other's lines were seen; this is the rule the closing
+/// summary uses for a reviewed hunk ([`Standing::Reviewed`]), per step.
+pub fn look_read(step: &Step, diff: &DiffIndex, coverage: &CoverageFile, excluded: &Excluded) -> bool {
+    step_covered(step, diff, coverage, excluded)
+        && step.excerpts().all(|excerpt| {
+            excerpt_reading(&excerpt, diff, coverage, excluded) != Reading::Read
+                || coverage.hunks.get(excerpt.hunk_id).is_some_and(|e| e.marked || e.via.walkthrough)
+        })
+}
+
+/// A remark of a look-closely step, as the closing summary and the export list it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LookNote {
+    /// A, B, C... across the step's excerpts, in order.
+    pub letter: char,
+    /// `path:line` of the line it is on (the new-side number; the old side with ` (old)` for a removed line).
+    pub place: String,
+    pub title: String,
+    pub body: String,
+}
+
+/// One step that asks for a close look, as the closing summary and the export list it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LookEntry {
+    /// The step's index in the walkthrough.
+    pub step: usize,
+    pub title: String,
+    /// `path:lines` of the first excerpt (new-side numbers; old-side with ` (old)` when the excerpt holds removed lines only), or just the path when
+    /// its hunk is not in the diff.
+    pub place: String,
+    /// The `place` of every excerpt, the first one first.
+    pub places: Vec<String>,
+    /// The step's lettered notes.
+    pub notes: Vec<LookNote>,
+    pub reason: String,
+    pub read: bool,
+}
+
+fn span_text(first: u32, last: u32) -> String {
+    if first == last { first.to_string() } else { format!("{first}-{last}") }
+}
+
+/// `path:lines` of an excerpt: the new-side numbers of its lines, the old side with ` (old)` when it holds removed lines only, the path alone
+/// when its hunk is not in the diff or it has no numbered line.
+pub fn excerpt_place(diff: &DiffIndex, excerpt: &ExcerptRef) -> String {
+    let path = excerpt.path;
+    let Some(hunk) = find_hunk(diff, excerpt.hunk_id) else { return path.to_string() };
+    let end = (excerpt.line_end as usize).min(hunk.lines.len().saturating_sub(1));
+    let lines = hunk.lines.get(excerpt.line_start as usize..=end).unwrap_or(&[]);
+    let numbers = |pick: fn(&crate::model::DiffLine) -> Option<u32>| {
+        let all: Vec<u32> = lines.iter().filter_map(pick).collect();
+        all.iter().min().copied().zip(all.iter().max().copied())
+    };
+    match (numbers(|l| l.new_no), numbers(|l| l.old_no)) {
+        (Some((a, b)), _) => format!("{path}:{}", span_text(a, b)),
+        (None, Some((a, b))) => format!("{path}:{} (old)", span_text(a, b)),
+        (None, None) => path.to_string(),
+    }
+}
+
+/// `path:line` of line `line` (0-based, inside the excerpt) of an excerpt, numbered as [`excerpt_place`] numbers.
+fn note_place(diff: &DiffIndex, excerpt: &ExcerptRef, line: u32) -> String {
+    let path = excerpt.path;
+    let at = find_hunk(diff, excerpt.hunk_id).and_then(|h| h.lines.get((excerpt.line_start + line) as usize));
+    match at {
+        Some(l) => match (l.new_no, l.old_no) {
+            (Some(n), _) => format!("{path}:{n}"),
+            (None, Some(o)) => format!("{path}:{o} (old)"),
+            (None, None) => path.to_string(),
+        },
+        None => path.to_string(),
+    }
+}
+
+/// The steps that carry a `look`, in walkthrough order, each with where its excerpts are, its notes and whether it was read ([`look_read`]).
+pub fn look_entries(steps: &[Step], diff: &DiffIndex, coverage: &CoverageFile, excluded: &Excluded) -> Vec<LookEntry> {
+    steps
+        .iter()
+        .enumerate()
+        .filter_map(|(n, step)| {
+            let look = step.look.as_ref()?;
+            let places: Vec<String> = step.excerpts().map(|e| excerpt_place(diff, &e)).collect();
+            let notes = step
+                .lettered_notes()
+                .into_iter()
+                .filter_map(|(letter, at, note)| {
+                    let excerpt = step.excerpt_at(at)?;
+                    Some(LookNote { letter, place: note_place(diff, &excerpt, note.line), title: note.title.clone(), body: note.body.clone() })
+                })
+                .collect();
+            Some(LookEntry {
+                step: n,
+                title: step.title.clone(),
+                place: places.first().cloned().unwrap_or_else(|| step.path.clone()),
+                places,
+                notes,
+                reason: look.reason.clone(),
+                read: look_read(step, diff, coverage, excluded),
+            })
+        })
+        .collect()
 }
 
 /// What the closing panel shows. Counts only countable hunks with changed lines, so the three hunk figures add up

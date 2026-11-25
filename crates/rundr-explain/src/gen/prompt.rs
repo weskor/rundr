@@ -45,7 +45,8 @@ Answer with one raw JSON object and nothing else: no prose before or after it, n
   "summary": string,
   "nodes": [{ "id": string, "label": string, "kind": string, "detail": string (optional) }],
   "edges": [{ "from": nodeId, "to": nodeId, "label": string (optional) }],
-  "steps": [{ "title": string, "narration": string, "hunk": "H7", "excerpt": string, "focus": [nodeId], "edges": [[fromNodeId, toNodeId]] }]
+  "steps": [{ "title": string, "narration": string, "excerpts": [{ "hunk": "H7", "excerpt": string, "caption": string (optional), "notes": [{ "line": number, "title": string, "body": string }] (optional) }], "focus": [nodeId], "edges": [[fromNodeId, toNodeId]], "look": { "reason": string, "kind": string (optional) } (optional), "also": [{ "path": string, "note": string (optional) }] (optional), "questions": [string] (optional) }],
+  "rest": [{ "title": string, "note": string, "files": [path] }] (optional)
 }
 
 Rules for the object:
@@ -54,10 +55,27 @@ Rules for the object:
 - "edges": how the nodes relate. "from" and "to" are node ids.
 - "steps": 3 to 6 steps, ordered so that the change makes sense to someone reading it for the first time.
 - "narration": plain text, 20 to 90 words, said the way you would explain the step aloud. No markdown.
-- "hunk": the ref of one hunk from the DATA block, written exactly as there, for example "H7". Use only hunks whose lines are shown.
-- "excerpt": 1 to 40 consecutive lines of that hunk, copied exactly, joined with "\n". Keep the lines in their order and skip none. Every line keeps its first character (the "+", "-" or space marker) and the rest of the line unchanged, including indentation. An empty unchanged line is a single space. At least one line of the excerpt must have text.
+- "excerpts": 1 to 3 excerpts per step (4 are accepted), in the order the reader should look at them. Use more than one when the change spans places: a definition and its caller, the code and its test, two files. They may come from different hunks and files; two excerpts of one step must not share a line of a hunk. Each excerpt has:
+  - "hunk": the ref of one hunk from the DATA block, written exactly as there, for example "H7". Use only hunks whose lines are shown.
+  - "excerpt": 1 to 40 consecutive lines of that hunk, copied exactly, joined with "\n". Keep the lines in their order and skip none. Every line keeps its first character (the "+", "-" or space marker) and the rest of the line unchanged, including indentation. An empty unchanged line is a single space. At least one line of the excerpt must have text.
+  - "caption" (optional): at most 120 characters saying why THIS excerpt is shown (what it adds to the step), not what its lines say.
+  - "notes" (optional): 0 to 4 remarks, only where a line needs one. "line" is the number of the line inside this excerpt's lines, counted from 0, and should be a "+" or "-" line where the excerpt has one; "title" is at most 60 characters, "body" at most 280.
 - "focus": one or more ids of the nodes this step is about.
-- "edges" inside a step: the pairs [from, to] that this step brings into play. Each pair must also be in the top-level "edges". It may be empty."####;
+- "edges" inside a step: the pairs [from, to] that this step brings into play. Each pair must also be in the top-level "edges". It may be empty.
+- "look" (optional, on a step): only for a step that needs a reviewer's judgement: a behaviour change, a trade-off, a risk, a contract others rely on. "reason" is 10 to 200 characters saying what to judge. "kind" (optional) is exactly one of: tradeoff, contract, product, risk, accessibility; without it the step is a risk. At most half of the steps (rounded up) may have one: a tour where everything is look closely says nothing.
+- "also" (optional, on a step): 0 to 8 changed files the step is about but does not quote, each { "path": written exactly as in the table of changed files, "note": at most 120 characters (optional) }. It does not replace an excerpt of the step's own file.
+- "questions" (optional, on a step): 0 to 3 questions of at most 160 characters each that the reviewer should be able to answer after reading the step.
+- "rest" (optional): 0 to 6 groups for the mechanical remainder: renames, moves, generated files, snapshots, formatting, lockfiles, bulk find-and-replace, test fixture churn. Each group has a "title", a "note" of ONE sentence saying why these files need no close reading, and "files": paths written exactly as in the table of changed files.
+- Every changed file of the table must appear in at least one step (the file of one of its excerpts, or a path in its "also") or in exactly one rest group. A path that is not in the table is a failed check, and so is a file in two rest groups.
+
+Example of a step with two excerpts, a note, a "look", "also" and "questions", and of a rest group (shortened):
+
+{ "steps": [{ "title": "Retries stop at five", "narration": "...", "excerpts": [
+      { "hunk": "H3", "excerpt": "...", "caption": "The cap is read here", "notes": [{ "line": 2, "title": "Off by one?", "body": "attempt starts at 0, so this allows five tries, not four." }] },
+      { "hunk": "H5", "excerpt": "...", "caption": "The one caller that depended on endless retries" }],
+    "focus": ["client"], "edges": [], "look": { "kind": "risk", "reason": "Callers relied on endless retries; five may be too few." },
+    "also": [{ "path": "docs/retries.md", "note": "Says retries are unlimited." }], "questions": ["What happens to a caller on the sixth failure?"] }],
+  "rest": [{ "title": "Snapshots", "note": "Regenerated output with no hand edits.", "files": ["tests/snapshots/a.snap"] }] }"####;
 
 const NO_HUNKS_NOTE: &str = r#"No hunk lines of this change can be shown (it only touches lockfiles, binary files, deleted files or files too large to quote). Answer with "title" and "summary" and leave "nodes", "edges" and "steps" as empty lists."#;
 
@@ -143,6 +161,8 @@ pub struct BuiltPrompt {
     pub included_refs: RefSet,
     /// Refs of the hunks left out for their size, in diff order.
     pub omitted: Vec<String>,
+    /// Refs of the hunks that are in the prompt but cut (after too many lines, or before a line too long), in diff order.
+    pub cut: Vec<String>,
     /// The fenced material without its delimiters, kept so the retry prompt can fence it afresh.
     pub data: String,
     /// The delimiter token used in `prompt`.
@@ -222,7 +242,7 @@ fn commits_section(change: &ResolvedChange) -> String {
 }
 
 /// Why a file's hunks are never shown, or `None` when they may be.
-fn withheld(file: &DiffFile) -> Option<&'static str> {
+pub(crate) fn withheld(file: &DiffFile) -> Option<&'static str> {
     if file.binary {
         Some("binary file, not shown")
     } else if file.typechange {
@@ -255,6 +275,7 @@ struct HunkBlock<'a> {
     hunk: &'a Hunk,
     text: String,
     len: usize,
+    cut: bool,
 }
 
 fn hunk_block<'a>(file: &DiffFile, hunk: &'a Hunk, max_lines: usize) -> Option<HunkBlock<'a>> {
@@ -280,7 +301,8 @@ fn hunk_block<'a>(file: &DiffFile, hunk: &'a Hunk, max_lines: usize) -> Option<H
     }
     let text = rows.join("\n");
     let len = chars(&text);
-    Some(HunkBlock { hunk, text, len })
+    let cut = shown < hunk.lines.len();
+    Some(HunkBlock { hunk, text, len, cut })
 }
 
 /// 16 bytes of OS randomness as 32 hex digits. `/dev/urandom` first; where that cannot be read, the keys std seeds
@@ -382,6 +404,11 @@ pub fn build_prompt(
         let dropped: HashSet<&str> = largest_first[..drop_count].iter().map(|b| b.hunk.ref_.as_str()).collect();
         let kept: Vec<&&HunkBlock> = blocks.iter().filter(|b| !dropped.contains(b.hunk.ref_.as_str())).collect();
         let included: RefSet = kept.iter().map(|b| b.hunk.ref_.as_str()).collect();
+        let cut: Vec<String> = candidates
+            .iter()
+            .filter(|(r, block)| included.contains(r) && block.as_ref().is_some_and(|b| b.cut))
+            .map(|(r, _)| (*r).to_string())
+            .collect();
         let omitted: Vec<String> =
             candidates.iter().filter(|(r, _)| !included.contains(r)).map(|(r, _)| (*r).to_string()).collect();
         let mut data_parts: Vec<String> = vec![
@@ -401,7 +428,7 @@ pub fn build_prompt(
         let token = fence(&mut *next_token, &[&data])?;
         let prompt = format!("{}\n\n{CLOSING}", render(&data, &token, !included.is_empty()));
         if chars(&prompt) <= options.budget || drop_count >= largest_first.len() {
-            return Ok(BuiltPrompt { prompt, included_refs: included, omitted, data, token });
+            return Ok(BuiltPrompt { prompt, included_refs: included, omitted, cut, data, token });
         }
         drop_count += 1;
     }

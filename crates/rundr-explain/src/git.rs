@@ -95,6 +95,8 @@ pub struct RunOptions<'a> {
     pub overflow: Overflow,
     /// Called per stdout chunk.
     pub on_data: Option<OnData<'a>>,
+    /// Set in the child's environment after the cleaned parent's (a value may be empty: the variable is then present and blank).
+    pub env: Vec<(OsString, OsString)>,
 }
 
 impl<'a> RunOptions<'a> {
@@ -106,6 +108,7 @@ impl<'a> RunOptions<'a> {
             input: None,
             overflow: Overflow::Reject,
             on_data: None,
+            env: Vec::new(),
         }
     }
 
@@ -126,6 +129,11 @@ impl<'a> RunOptions<'a> {
 
     pub fn overflow(mut self, overflow: Overflow) -> Self {
         self.overflow = overflow;
+        self
+    }
+
+    pub fn env(mut self, key: impl Into<OsString>, value: impl Into<OsString>) -> Self {
+        self.env.push((key.into(), value.into()));
         self
     }
 
@@ -214,6 +222,7 @@ fn run(program: &str, args: Vec<OsString>, shown: String, mut opts: RunOptions<'
         .current_dir(&opts.cwd)
         .env_clear()
         .envs(clean_env(std::env::vars_os()))
+        .envs(opts.env.iter().map(|(k, v)| (k, v)))
         .stdin(if opts.input.is_some() { Stdio::piped() } else { Stdio::null() })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());

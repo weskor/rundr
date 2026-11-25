@@ -1500,17 +1500,17 @@ fn review_8_a_step_whose_line_range_is_far_outside_its_hunk_marks_expands_and_sc
 }
 
 #[test]
-fn review_8_the_span_of_a_step_is_held_to_its_hunk() {
-    let step = |a, b| {
+fn review_8_the_span_of_an_excerpt_is_held_to_its_hunk() {
+    let span = |a, b, lines| {
         let mut s = fixture::walkthrough().steps.remove(0);
         (s.line_start, s.line_end) = (a, b);
-        s
+        steps::span(&s.excerpt_at(0).expect("the step's excerpt"), lines)
     };
-    assert_eq!(steps::span(&step(2, 5), 12), Some((2, 5)));
-    assert_eq!(steps::span(&step(2, u32::MAX), 12), Some((2, 11)));
-    assert_eq!(steps::span(&step(12, 13), 12), None, "wholly outside");
-    assert_eq!(steps::span(&step(5, 2), 12), None, "backwards");
-    assert_eq!(steps::span(&step(0, 0), 0), None, "a hunk with no lines");
+    assert_eq!(span(2, 5, 12), Some((2, 5)));
+    assert_eq!(span(2, u32::MAX, 12), Some((2, 11)));
+    assert_eq!(span(12, 13, 12), None, "wholly outside");
+    assert_eq!(span(5, 2, 12), None, "backwards");
+    assert_eq!(span(0, 0, 0), None, "a hunk with no lines");
 }
 
 #[test]
@@ -1735,19 +1735,19 @@ fn equals_minus_and_backslash_resize_the_code_by_three_rows_from_what_is_shown_h
     let code = |s: &Rundr| s.changes["sp1"].sized.get().unwrap().code;
     let mut tx = tx();
     show(&s);
-    assert_eq!((code(&s), s.ui.walk_code), (360.0, None), "auto: the code has the rest of the column");
+    assert_eq!((code(&s), s.ui.walk_code), (351.0, None), "auto: the code has the rest of the column (the strip is 36 and its rule)");
     assert!(press(&mut s, "=", &mut tx));
     show(&s);
-    assert_eq!(code(&s), 420.0, "three rows of 20 more than what is shown, which was auto: a share from here on");
+    assert_eq!(code(&s), 411.0, "three rows of 20 more than what is shown, which was auto: a share from here on");
     press(&mut s, "=", &mut tx);
     show(&s);
-    assert_eq!(code(&s), 432.0, "held where the stage keeps 120 and the caption a line");
+    assert_eq!(code(&s), 423.0, "held where the stage keeps 120 and the caption a line");
     press(&mut s, "=", &mut tx);
     show(&s);
-    assert_eq!(code(&s), 432.0);
+    assert_eq!(code(&s), 423.0);
     press(&mut s, "-", &mut tx);
     show(&s);
-    assert_eq!(code(&s), 372.0, "three rows less than what is shown");
+    assert_eq!(code(&s), 363.0, "three rows less than what is shown");
     for _ in 0..9 {
         press(&mut s, "-", &mut tx);
         show(&s);
@@ -1755,7 +1755,7 @@ fn equals_minus_and_backslash_resize_the_code_by_three_rows_from_what_is_shown_h
     assert_eq!(code(&s), 96.0, "and no less than 96");
     assert!(press(&mut s, "\\", &mut tx));
     show(&s);
-    assert_eq!((code(&s), s.ui.walk_code), (360.0, None), "back to auto");
+    assert_eq!((code(&s), s.ui.walk_code), (351.0, None), "back to auto");
     // They are the player's keys: in Review nothing moves.
     s.change_mode(Mode::Review, &mut tx);
     press(&mut s, "=", &mut tx);

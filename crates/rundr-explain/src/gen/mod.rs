@@ -21,6 +21,7 @@ pub mod llm;
 pub mod loopback;
 pub mod omp;
 pub mod prompt;
+pub mod rest;
 pub mod validate;
 
 use std::error::Error;
@@ -461,6 +462,11 @@ pub fn tmp_in(env: &[(String, String)]) -> PathBuf {
     env.iter().find(|(k, _)| k == "TMPDIR").map(|(_, v)| PathBuf::from(v)).filter(|p| p.is_absolute()).unwrap_or_else(std::env::temp_dir)
 }
 
+/// `None` for an empty list, so a clean run writes no key.
+fn non_empty(list: Vec<String>) -> Option<Vec<String>> {
+    if list.is_empty() { None } else { Some(list) }
+}
+
 fn plural(n: usize, word: &str) -> String {
     format!("{n} failed {word}{}", if n == 1 { "" } else { "s" })
 }
@@ -516,7 +522,11 @@ pub fn generate(opts: GenOpts, on: &dyn Fn(Progress)) -> Result<Outcome, GenErro
 
         on(Progress::attempt(Phase::Validate, attempts));
         match check(&answer.text, &diff, &first) {
-            Ok(checked) => {
+            Ok(mut checked) => {
+                let placed_before = checked.rest.len();
+                checked.rest = rest::complete(checked.rest, &checked.steps, &diff, &first.included_refs);
+                let mut appended: Vec<String> = checked.rest[placed_before..].iter().flat_map(|g| g.files.iter().cloned()).collect();
+                appended.sort_by_key(|p| diff.files.iter().position(|f| f.path == *p));
                 let walkthrough = Walkthrough {
                     version: Version,
                     kind: WalkthroughKind::Walkthrough,
@@ -525,6 +535,7 @@ pub fn generate(opts: GenOpts, on: &dyn Fn(Progress)) -> Result<Outcome, GenErro
                     nodes: checked.nodes,
                     edges: checked.edges,
                     steps: checked.steps,
+                    rest: checked.rest,
                     meta: WalkthroughMeta {
                         generated_at: now_iso(),
                         cli: provider.cli(),
@@ -534,6 +545,9 @@ pub fn generate(opts: GenOpts, on: &dyn Fn(Progress)) -> Result<Outcome, GenErro
                         head: change.head.clone(),
                         tools_off: provider.tools_off(),
                         fallback_reasons: None,
+                        omitted_hunks: non_empty(first.omitted.clone()),
+                        cut_hunks: non_empty(first.cut.clone()),
+                        appended_files: non_empty(appended),
                     },
                 };
                 stop_if_cancelled()?;
@@ -595,13 +609,15 @@ pub fn generate(opts: GenOpts, on: &dyn Fn(Progress)) -> Result<Outcome, GenErro
         return kept();
     }
     on(Progress { phase: Phase::Write, detail: Some(path.display().to_string()), attempt: None });
-    let summary = build_summary(
+    let mut summary = build_summary(
         &change,
         &diff,
         &partial,
         &reasons,
         SummaryMeta { cli: provider.cli(), model: answer_model.clone(), tools_off: provider.tools_off(), attempts, generated_at: now_iso() },
     );
+    summary.meta.omitted_hunks = non_empty(first.omitted.clone());
+    summary.meta.cut_hunks = non_empty(first.cut.clone());
     // Published only where nothing is: a file that appeared since the check above is kept, as the check would have kept it.
     match write_json_new(&path, &summary) {
         Ok(()) => Ok(Outcome { status: Status::Summary, path: path.display().to_string(), attempts, reasons, cli: provider.cli(), model: answer_model, tools_off: provider.tools_off(), notes }),

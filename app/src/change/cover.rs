@@ -10,6 +10,7 @@
 
 use super::shared::Registry;
 use rundr_explain::coverage::{self, Excluded, SeenVia, Summary, is_countable};
+use rundr_explain::credit::{self, Credits};
 use rundr_explain::model::{CoverageFile, DiffFile, DiffIndex, Hunk};
 use rundr_explain::store::{self, StoreError};
 use std::cell::{Ref, RefCell};
@@ -24,7 +25,13 @@ pub const SAVE_AFTER: f64 = 0.15;
 struct State {
     /// The session's folder; without one (a view with no session) nothing is written.
     dir: Option<PathBuf>,
+    /// What the person read in this session: the file as it is written.
     coverage: CoverageFile,
+    /// Lines of this session's diff that count as seen because they were read where they came from (the commit they were written in, or the
+    /// range they are in; see `commits`). In memory only: recomputed from the origins whenever either side changes, never written.
+    credit: Credits,
+    /// `coverage` with the credits added (`via.commit` on the hunks that gained a line): what every figure and mark reads.
+    effective: CoverageFile,
     summary: Summary,
     /// The changed lines that count for nothing while "hide whitespace changes" is on (see `rundr_explain::whitespace`): in no total, never
     /// marked as seen, never written. Empty while the option is off. A display filter: `coverage` is the same either way.
@@ -33,6 +40,11 @@ struct State {
     changed: Option<f64>,
     /// The last write failed and it has been reported: a failure in a run of them says nothing more.
     failing: bool,
+    /// Counts the changes the person made (`coverage`); what the credits are recomputed on.
+    generation: u64,
+    /// How many lines of the figure were read in the range this session's view was refreshed from (see [`Cover::absorb`]): in memory only, so a
+    /// restart forgets it, and the lines then count as plain reading. Never cleared while the session is open.
+    carried: u32,
 }
 
 thread_local! {
@@ -46,9 +58,24 @@ pub struct Cover {
 
 impl Cover {
     /// The coverage of the session in `dir`: the one another view of it holds, when there is one (what was read from the disk is
-    /// older than that), else a new one starting from `coverage`. Without a folder it is the view's own.
-    pub fn open(index: &DiffIndex, coverage: CoverageFile, dir: Option<PathBuf>) -> Cover {
-        let make = || State { summary: coverage::summarize(index, &coverage, &Excluded::new()), coverage, dir: dir.clone(), excluded: Excluded::new(), changed: None, failing: false };
+    /// older than that), else a new one starting from `coverage`. Without a folder it is the view's own. A credit (`via.commit`) in a
+    /// file is never believed: credits are made again from the origins of the lines.
+    pub fn open(index: &DiffIndex, mut coverage: CoverageFile, dir: Option<PathBuf>) -> Cover {
+        for entry in coverage.hunks.values_mut() {
+            entry.via.commit = false;
+        }
+        let make = || State {
+            summary: coverage::summarize(index, &coverage, &Excluded::new()),
+            effective: coverage.clone(),
+            coverage,
+            credit: Credits::new(),
+            dir: dir.clone(),
+            excluded: Excluded::new(),
+            changed: None,
+            failing: false,
+            generation: 0,
+            carried: 0,
+        };
         match &dir {
             Some(dir) => Cover { shared: LIVE.with(|live| live.get_or(dir, make)) },
             None => Cover { shared: Rc::new(RefCell::new(make())) },
@@ -68,7 +95,7 @@ impl Cover {
             return false;
         }
         s.excluded = excluded;
-        s.summary = coverage::summarize(index, &s.coverage, &s.excluded);
+        s.summary = coverage::summarize(index, &s.effective, &s.excluded);
         true
     }
 
@@ -81,18 +108,50 @@ impl Cover {
         Ref::map(self.shared.borrow(), |s| &s.summary)
     }
 
+    /// What every figure and mark reads: what was read here and the lines credited from where they came from.
     pub fn file(&self) -> Ref<'_, CoverageFile> {
+        Ref::map(self.shared.borrow(), |s| &s.effective)
+    }
+
+    /// What was read in this session itself, without the credits: the file that is written, and what credits are made from.
+    pub fn own(&self) -> Ref<'_, CoverageFile> {
         Ref::map(self.shared.borrow(), |s| &s.coverage)
     }
 
-    /// Whether line `i` of `hunk` has been seen: marked with the hunk, or dwelt on. Only a changed line ever is, and not one that is outside
-    /// the totals.
+    /// How many times what was read here changed (credits are not such a change): a cheap way to know the credits are stale.
+    pub fn generation(&self) -> u64 {
+        self.shared.borrow().generation
+    }
+
+    /// Puts `credit` in force: the lines of this session's diff that count as seen because the commit (or the range) they came from
+    /// was read. The figures are made again; nothing is due to be written. True when the credits were others than before.
+    pub fn set_credits(&self, index: &DiffIndex, credit: Credits) -> bool {
+        let mut s = self.shared.borrow_mut();
+        if s.credit == credit {
+            return false;
+        }
+        s.credit = credit;
+        s.refresh(index);
+        true
+    }
+
+    /// Whether line `i` of `hunk` has been seen: marked with the hunk, dwelt on, or credited. Only a changed line ever is, and not one that
+    /// is outside the totals.
     pub fn line_seen(&self, hunk: &Hunk, i: u32) -> bool {
         if !hunk.lines.get(i as usize).is_some_and(|l| l.is_changed()) {
             return false;
         }
         let s = self.shared.borrow();
-        !s.excluded.get(&hunk.id).is_some_and(|lines| lines.contains(&i)) && s.coverage.hunks.get(&hunk.id).is_some_and(|e| e.marked || e.seen.binary_search(&i).is_ok())
+        !s.excluded.get(&hunk.id).is_some_and(|lines| lines.contains(&i)) && s.effective.hunks.get(&hunk.id).is_some_and(|e| e.marked || e.seen.binary_search(&i).is_ok())
+    }
+
+    /// Whether line `i` of `hunk` is seen only because the commit that wrote it was read: credited, and not read here itself.
+    pub fn line_credited(&self, hunk: &Hunk, i: u32) -> bool {
+        if !self.line_seen(hunk, i) {
+            return false;
+        }
+        let s = self.shared.borrow();
+        s.credit.get(&hunk.id).is_some_and(|lines| lines.contains(&i)) && !s.coverage.hunks.get(&hunk.id).is_some_and(|e| e.marked || e.seen.contains(&i))
     }
 
     /// Whether this handle and `other` are the one coverage.
@@ -205,7 +264,7 @@ impl Cover {
         let theirs = other.shared.borrow().coverage.hunks.clone();
         let in_diff: HashSet<&str> = index.files.iter().flat_map(|f| f.hunks.iter().map(|h| h.id.as_str())).collect();
         let mut s = self.shared.borrow_mut();
-        let mut changed = false;
+        let (mut changed, was) = (false, s.summary.total.lines_seen);
         for (id, entry) in theirs {
             if !in_diff.contains(id.as_str()) {
                 continue;
@@ -229,8 +288,27 @@ impl Cover {
         }
         if changed {
             s.changed(index, now);
+            // What the figure gained from the range it left: the caveat mark says so (see [`Cover::carried`]).
+            s.carried += s.summary.total.lines_seen.saturating_sub(was);
         }
         changed
+    }
+
+    /// The lines of the figure that a refresh took from the range before it (see [`Cover::absorb`]); the mark by the coverage figure says so.
+    /// It is what was gained when the range was refreshed, summed over this session's refreshes while it is open; lines a hunk loses by being
+    /// unmarked later are not taken off, so the mark reads `min(carried, lines seen)` ([`Cover::carried_in_figure`]).
+    pub fn carried(&self) -> u32 {
+        self.shared.borrow().carried
+    }
+
+    /// [`Cover::carried`], never more than the lines the figure counts as seen now.
+    pub fn carried_in_figure(&self) -> u32 {
+        self.carried().min(self.shared.borrow().summary.total.lines_seen)
+    }
+
+    /// Puts `n` as the lines carried over from the previous range: what a scene of a refreshed change starts from.
+    pub fn set_carried(&self, n: u32) {
+        self.shared.borrow_mut().carried = n;
     }
 
     /// When the coverage is due to be written, on the clock the changes were stamped with.
@@ -285,8 +363,15 @@ impl Cover {
 }
 
 impl State {
+    /// The effective coverage and the figures, made again from what was read and what is credited.
+    fn refresh(&mut self, index: &DiffIndex) {
+        self.effective = if self.credit.is_empty() { self.coverage.clone() } else { credit::with_credits(&self.coverage, &self.credit) };
+        self.summary = coverage::summarize(index, &self.effective, &self.excluded);
+    }
+
     fn changed(&mut self, index: &DiffIndex, now: f64) {
-        self.summary = coverage::summarize(index, &self.coverage, &self.excluded);
+        self.generation += 1;
+        self.refresh(index);
         self.changed = Some(now);
     }
 }
@@ -474,5 +559,63 @@ mod tests {
         gone.hunks.insert("0123456789ab".into(), HunkCoverage { seen: vec![1], marked: true, via: Default::default() });
         let foreign = Cover::open(&index, gone, None);
         assert!(!new.absorb(&index, &foreign, 4.0), "a hunk that is not in the new diff is not carried");
+    }
+
+    #[test]
+    fn the_lines_a_refresh_took_from_the_range_before_are_counted_for_the_mark_and_never_more_than_the_figure_holds() {
+        let (index, old, _dir) = setup();
+        let file = parse(&index);
+        old.toggle_marked(&index, file, &[0], 1.0);
+        old.mark_seen(&index, file, &file.hunks[1], &changed_lines(&file.hunks[1])[..1], 1.0);
+        let mut start = CoverageFile::default();
+        start.hunks.insert(file.hunks[1].id.clone(), HunkCoverage { seen: vec![changed_lines(&file.hunks[1])[1]], marked: false, via: Default::default() });
+        let other = crate::tmp::Tmp::new("cover-carried");
+        let new = Cover::open(&index, start, Some(other.to_path_buf()));
+        assert_eq!((old.carried(), new.carried()), (0, 0), "nothing was carried before the refresh");
+        let before = new.summary().total.lines_seen;
+        assert!(new.absorb(&index, &old, 2.0));
+        assert_eq!(new.carried(), new.summary().total.lines_seen - before, "what the figure gained from the range it left");
+        assert_eq!(new.carried(), old.summary().total.lines_seen, "here, every line the old range had read that the new one had not");
+        assert!(!new.absorb(&index, &old, 3.0));
+        assert_eq!(new.carried(), old.summary().total.lines_seen, "the same again gains nothing more");
+        assert_eq!(new.carried_in_figure(), new.carried());
+        // Taking the hunk's mark off leaves fewer lines in the figure than were carried: the mark says no more than is there.
+        new.toggle_marked(&index, file, &[0], 4.0);
+        assert!(new.summary().total.lines_seen < new.carried());
+        assert_eq!(new.carried_in_figure(), new.summary().total.lines_seen);
+        new.set_carried(3);
+        assert_eq!(new.carried(), 3);
+    }
+
+    #[test]
+    fn a_credit_is_seen_in_the_figures_and_the_marks_but_is_never_written_and_one_in_a_file_is_not_believed() {
+        let (index, c, dir) = setup();
+        let file = parse(&index);
+        let lines = changed_lines(&file.hunks[0]);
+        let mut credit = Credits::new();
+        credit.insert(file.hunks[0].id.clone(), lines[..2].iter().copied().collect());
+        assert!(c.set_credits(&index, credit.clone()));
+        assert!(!c.set_credits(&index, credit), "the same credits again change nothing");
+        assert_eq!(c.summary().total.lines_seen, 2);
+        assert!(c.line_seen(&file.hunks[0], lines[0]) && !c.line_seen(&file.hunks[0], lines[2]));
+        assert!(c.file().hunks[&file.hunks[0].id].via.commit, "the effective coverage says it came from a commit");
+        assert!(c.own().hunks.is_empty() && !c.unsaved(), "what was read here is nothing, and nothing is due to be written");
+        // Reading the other lines on top adds to them; what is written is what was read here, not the credits.
+        let generation = c.generation();
+        c.mark_seen(&index, file, &file.hunks[0], &lines[2..], 1.0);
+        assert!(c.generation() > generation);
+        assert_eq!(c.summary().total.lines_seen, lines.len() as u32);
+        c.flush().unwrap();
+        let on_disk = store::load_coverage(&dir).unwrap();
+        assert_eq!(on_disk.hunks[&file.hunks[0].id].seen, lines[2..].to_vec());
+        assert!(!on_disk.hunks[&file.hunks[0].id].via.commit);
+        // A file that says `via.commit` (written by hand, or by something older than this) is opened as read there: the claim is dropped.
+        let mut claimed = CoverageFile::default();
+        claimed.hunks.insert(file.hunks[1].id.clone(), HunkCoverage { seen: vec![3], marked: false, via: rundr_explain::model::Via { review: true, walkthrough: false, commit: true } });
+        let other = crate::tmp::Tmp::new("cover-claim");
+        let opened = Cover::open(&index, claimed, Some(other.to_path_buf()));
+        assert!(!opened.file().hunks[&file.hunks[1].id].via.commit);
+        // No credits: the effective coverage is the own one.
+        assert!(!opened.set_credits(&index, Credits::new()) && opened.file().hunks == opened.own().hunks);
     }
 }

@@ -1,0 +1,20 @@
+[
+  {
+    "iid": 1,
+    "title": "MR 0",
+    "web_url": "https://gitlab.com/acme/web/-/merge_requests/1",
+    "target_branch": "main",
+    "source_branch": "feature",
+    "source_project_id": 101,
+    "target_project_id": 100
+  },
+  {
+    "iid": 4,
+    "title": "MR 3",
+    "web_url": "https://gitlab.com/acme/web/-/merge_requests/4",
+    "target_branch": "main",
+    "source_branch": "feature",
+    "source_project_id": 100,
+    "target_project_id": 100
+  }
+]

@@ -412,6 +412,7 @@ impl Rundr {
     /// `space g`: the repository search, with the last query in its input.
     pub(super) fn change_open_grep(&mut self, id: &str, tx: &mut Tx) -> bool {
         self.change_picker.close();
+        self.change_commits.close();
         if let Some(v) = self.changes.get_mut(id) {
             v.compose_cancel();
             v.panel = Panel::Grep;

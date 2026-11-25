@@ -174,8 +174,9 @@ fn split_scp(url: &str) -> Option<(&str, &str)> {
     userinfo.and_then(|at| after_host(&url[at + 1..])).or_else(|| after_host(url))
 }
 
-/// Reads the forge and the repository out of an `origin` URL. `None` when it is neither GitHub nor GitLab. Pure.
-pub fn parse_origin(url: &str) -> Option<Origin> {
+/// The host (lower case, no port) and the path (no `.git`, no trailing slash) of a remote URL, where both are names that are safe to hand to a
+/// CLI; none for anything else. Pure.
+pub fn remote_parts(url: &str) -> Option<(String, String)> {
     let (host, path) = split_url(url).or_else(|| split_scp(url))?;
     let host = host.to_ascii_lowercase();
     let slug = path.trim_end_matches('/');
@@ -183,23 +184,35 @@ pub fn parse_origin(url: &str) -> Option<Origin> {
     if !is_name_part(&host) || host.starts_with('-') {
         return None;
     }
-    let segments: Vec<&str> = slug.split('/').collect();
-    if segments.iter().any(|s| !is_name_part(s) || s.starts_with('-')) {
+    if slug.split('/').any(|s| !is_name_part(s) || s.starts_with('-')) {
         return None;
     }
+    Some((host, slug.to_string()))
+}
+
+/// A GitLab project on `host`: `group/name`, and subgroups, so at least two segments; `owner/name` for gitlab.com, the full URL for another host
+/// (what `glab -R` takes).
+pub fn gitlab_origin(host: &str, slug: &str) -> Option<Origin> {
+    if slug.split('/').count() < 2 {
+        return None;
+    }
+    let repo_arg = if host == "gitlab.com" { slug.to_string() } else { format!("https://{host}/{slug}") };
+    Some(Origin { forge: Forge::Gitlab, repo_arg })
+}
+
+/// Reads the forge and the repository out of an `origin` URL by the host's name (`github` or `gitlab` in it). `None` when it is neither GitHub
+/// nor GitLab by name: a self-hosted GitLab with another name is told by `glab` (`forge::request_for_branch`). Pure.
+pub fn parse_origin(url: &str) -> Option<Origin> {
+    let (host, slug) = remote_parts(url)?;
     if host.contains("github") {
-        if segments.len() != 2 {
+        if slug.split('/').count() != 2 {
             return None;
         }
-        let repo_arg = if host == "github.com" { slug.to_string() } else { format!("{host}/{slug}") };
+        let repo_arg = if host == "github.com" { slug } else { format!("{host}/{slug}") };
         return Some(Origin { forge: Forge::Github, repo_arg });
     }
     if host.contains("gitlab") {
-        if segments.len() < 2 {
-            return None;
-        }
-        let repo_arg = if host == "gitlab.com" { slug.to_string() } else { format!("https://{host}/{slug}") };
-        return Some(Origin { forge: Forge::Gitlab, repo_arg });
+        return gitlab_origin(&host, &slug);
     }
     None
 }

@@ -1,0 +1,121 @@
+{
+  "author": {
+    "is_bot": true,
+    "login": "app/dependabot"
+  },
+  "baseRefName": "trunk",
+  "body": "Bumps [actions/create-github-app-token](https://github.com/actions/create-github-app-token) from 3.3.0 to 3.4.0.\n<details>\n<summary>Release notes</summary>\n<p><em>Sourced from <a href=\"https://github.",
+  "comments": [
+    {
+      "id": "IC_kwDODKw3uc8AAAABp3E7_Q",
+      "author": {
+        "login": "cli-triage"
+      },
+      "authorAssociation": "NONE",
+      "body": "**Recommendation: Review before merging, Confidence: High**\n\nThe [upstream release](https://github.com/actions/create-gi",
+      "createdAt": "2026-11-23T14:33:38Z",
+      "includesCreatedEdit": false,
+      "isMinimized": false,
+      "minimizedReason": "",
+      "reactionGroups": [],
+      "url": "https://github.com/cli/cli/pull/15143#issuecomment-7104183293",
+      "viewerDidAuthor": false
+    }
+  ],
+  "createdAt": "2026-11-23T14:03:24Z",
+  "headRefName": "dependabot/github_actions/actions/create-github-app-token-3.4.0",
+  "headRefOid": "d6ec7fecc3554032b2a2afc9b9047014333f213c",
+  "isDraft": false,
+  "labels": [
+    {
+      "id": "LA_kwDODKw3uc8AAAABYP6ixA",
+      "name": "dependencies",
+      "description": "Pull requests that update a dependency file",
+      "color": "0366d6"
+    },
+    {
+      "id": "LA_kwDODKw3uc8AAAABYP6iyg",
+      "name": "github_actions",
+      "description": "Pull requests that update GitHub Actions code",
+      "color": "000000"
+    }
+  ],
+  "latestReviews": [
+    {
+      "id": "",
+      "author": {
+        "login": "copilot-pull-request-reviewer"
+      },
+      "authorAssociation": "CONTRIBUTOR",
+      "body": "<!-- ccr-overview-v2 -->\n\n### \ud83d\udfe1 Changes recommended\n\nWorkflow source references and action-resolution metadata still pin",
+      "submittedAt": "2026-11-23T14:07:23Z",
+      "includesCreatedEdit": false,
+      "reactionGroups": [],
+      "state": "COMMENTED",
+      "commit": {
+        "oid": ""
+      }
+    },
+    {
+      "id": "",
+      "author": {
+        "login": "tidy-dev"
+      },
+      "authorAssociation": "CONTRIBUTOR",
+      "body": "",
+      "submittedAt": "2026-11-23T15:07:34Z",
+      "includesCreatedEdit": false,
+      "reactionGroups": [],
+      "state": "APPROVED",
+      "commit": {
+        "oid": ""
+      }
+    }
+  ],
+  "mergeStateStatus": "UNKNOWN",
+  "mergeable": "UNKNOWN",
+  "number": 15143,
+  "reviewDecision": "APPROVED",
+  "reviewRequests": [
+    {
+      "__typename": "User",
+      "login": "sergiou87"
+    }
+  ],
+  "state": "MERGED",
+  "statusCheckRollup": [
+    {
+      "__typename": "CheckRun",
+      "completedAt": "2026-11-23T14:03:33Z",
+      "conclusion": "SKIPPED",
+      "detailsUrl": "https://github.com/cli/cli/actions/runs/45190124007/job/137745959240",
+      "name": "label-external",
+      "startedAt": "2026-11-23T14:03:34Z",
+      "status": "COMPLETED",
+      "workflowName": "PR Triaging"
+    },
+    {
+      "__typename": "CheckRun",
+      "completedAt": "2026-11-23T14:03:34Z",
+      "conclusion": "SKIPPED",
+      "detailsUrl": "https://github.com/cli/cli/actions/runs/45190125099/job/137745962063",
+      "name": "label-external",
+      "startedAt": "2026-11-23T14:03:34Z",
+      "status": "COMPLETED",
+      "workflowName": "PR Triaging"
+    },
+    {
+      "__typename": "CheckRun",
+      "completedAt": "2026-11-23T14:06:33Z",
+      "conclusion": "SUCCESS",
+      "detailsUrl": "https://github.com/cli/cli/actions/runs/45190125094/job/137745949719",
+      "name": "CodeQL-Build (go, manual, ./.github/codeql/codeql-config.yml)",
+      "startedAt": "2026-11-23T14:03:36Z",
+      "status": "COMPLETED",
+      "workflowName": "Code Scanning"
+    }
+  ],
+  "title": "chore(deps): Bump actions/create-github-app-token from 3.3.0 to 3.4.0",
+  "updatedAt": "2026-11-23T15:07:44Z",
+  "url": "https://github.com/cli/cli/pull/15143"
+}

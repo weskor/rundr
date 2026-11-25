@@ -35,7 +35,7 @@ pub fn button(k: &Kit) -> El {
 /// view (see `view::leaves_keys`), so closing the dialog gives the keys back to it.
 pub fn regenerate(s: &Rundr, k: &Kit) -> El {
     let b = IconButton::new(&crate::icons::REGENERATE)
-        .control_size(ControlSize::Large)
+        .control_size(super::header::TOOL)
         .variant(IconButtonVariant::GhostMuted)
         .label("Regenerate walkthrough")
         .on_press_tx(|s: &mut Rundr, tx: &mut Tx| s.run("change.generate", Value::Null, tx))

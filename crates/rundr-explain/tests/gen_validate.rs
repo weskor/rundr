@@ -114,6 +114,8 @@ fn a_valid_answer_passes_and_sets_hunk_id_path_lines_and_the_excerpt_from_the_hu
         excerpt: excerpt.into(),
         focus: focus.iter().map(|s| s.to_string()).collect(),
         edges: edges.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect(),
+        look: None,
+        ..Step::default()
     };
     assert_eq!(
         checked.steps,
@@ -479,4 +481,184 @@ fn extract_json_returns_none_when_there_is_no_json_object() {
     for text in ["", "I could not produce a walkthrough.", "{\"title\": \"cut off", "[1, 2, 3]"] {
         assert_eq!(extract_json(text), None, "{text:?}");
     }
+}
+
+// ---- look and rest ----
+
+const LOOK: &str = "Callers relied on endless retries.";
+
+fn steps_n(count: usize) -> Value {
+    let mut answer = valid();
+    let steps = answer["steps"].as_array().expect("steps").clone();
+    answer["steps"] = Value::Array((0..count).map(|i| steps[i % steps.len()].clone()).collect());
+    answer
+}
+
+fn looking(mut answer: Value, which: &[usize]) -> Value {
+    for &i in which {
+        answer["steps"][i]["look"] = json!({ "reason": LOOK });
+    }
+    answer
+}
+
+fn with_rest(rest: Value) -> Value {
+    let mut answer = valid();
+    answer["rest"] = rest;
+    answer
+}
+
+fn group(title: &str, files: &[&str]) -> Value {
+    json!({ "title": title, "note": "Nothing to read here.", "files": files })
+}
+
+#[test]
+fn look_is_optional_and_null_is_none_and_a_good_one_is_kept_trimmed() {
+    assert!(run(&valid()).expect("no look").steps.iter().all(|s| s.look.is_none()));
+    let mut null = valid();
+    null["steps"][1]["look"] = Value::Null;
+    assert!(run(&null).expect("null look").steps[1].look.is_none());
+    let mut padded = valid();
+    padded["steps"][1]["look"] = json!({ "reason": format!("  {LOOK}\n") });
+    let checked = run(&padded).expect("look");
+    assert_eq!(checked.steps[1].look, Some(Look::new(LOOK)));
+    assert!(checked.steps[0].look.is_none());
+}
+
+#[test]
+fn look_reason_is_10_to_200_characters_counted_after_trimming() {
+    for (text, ok) in [("é".repeat(10), true), ("é".repeat(200), true), ("é".repeat(9), false), ("é".repeat(201), false), (format!("  {}  ", "x".repeat(9)), false)] {
+        let mut answer = valid();
+        answer["steps"][1]["look"] = json!({ "reason": text });
+        assert_eq!(run(&answer).is_ok(), ok, "{text:?}");
+    }
+    let mut short = valid();
+    short["steps"][1]["look"] = json!({ "reason": "four" });
+    assert_eq!(reasons_of(&short), only("step 2: look.reason has 4 characters; 10 to 200 are needed"));
+    let mut long = valid();
+    long["steps"][1]["look"] = json!({ "reason": "x".repeat(201) });
+    assert_eq!(reasons_of(&long), only("step 2: look.reason has 201 characters; 10 to 200 are needed"));
+}
+
+#[test]
+fn look_that_is_not_an_object_with_a_string_reason_is_a_reason() {
+    for bad in [json!("look here"), json!(true), json!([1]), json!({}), json!({ "reason": 5 }), json!({ "why": LOOK })] {
+        let mut answer = valid();
+        answer["steps"][1]["look"] = bad.clone();
+        assert_eq!(reasons_of(&answer), only("step 2: look must be an object with a reason"), "{bad}");
+    }
+}
+
+#[test]
+fn at_most_half_of_the_steps_rounded_up_may_look() {
+    // 3 steps: 2 may; 4 steps: 2 may; 5: 3; 6: 3.
+    for (count, most) in [(3, 2), (4, 2), (5, 3), (6, 3)] {
+        let all: Vec<usize> = (0..count).collect();
+        assert_eq!(reasons_of(&looking(steps_n(count), &all[..most])), Vec::<String>::new(), "{count} steps, {most} look");
+        assert_eq!(
+            reasons_of(&looking(steps_n(count), &all[..most + 1])),
+            only(&format!("{} of {count} steps are marked look; at most {most} may be (a tour where everything is \"look closely\" says nothing)", most + 1)),
+            "{count} steps, {} look",
+            most + 1
+        );
+    }
+}
+
+#[test]
+fn a_null_look_does_not_count_toward_the_half() {
+    let mut answer = looking(steps_n(3), &[0, 1]);
+    answer["steps"][2]["look"] = Value::Null;
+    assert_eq!(reasons_of(&answer), Vec::<String>::new());
+}
+
+#[test]
+fn rest_is_optional_and_null_is_empty() {
+    assert!(run(&valid()).expect("no rest").rest.is_empty());
+    assert!(run(&with_rest(Value::Null)).expect("null rest").rest.is_empty());
+    assert!(run(&with_rest(json!([]))).expect("empty rest").rest.is_empty());
+}
+
+#[test]
+fn a_good_rest_is_kept_and_a_file_may_be_in_a_step_and_a_group() {
+    let checked = run(&with_rest(json!([group("Lock", &["package-lock.json", "src/old.ts"]), group("Same file", &["src/queue.ts"])]))).expect("rest");
+    assert_eq!(
+        checked.rest,
+        vec![
+            RestGroup { title: "Lock".into(), note: "Nothing to read here.".into(), files: vec!["package-lock.json".into(), "src/old.ts".into()] },
+            RestGroup { title: "Same file".into(), note: "Nothing to read here.".into(), files: vec!["src/queue.ts".into()] },
+        ]
+    );
+    assert!(checked.steps.iter().any(|s| s.path == "src/queue.ts"));
+}
+
+#[test]
+fn rest_takes_0_to_6_groups() {
+    let paths = ["package-lock.json", "src/old.ts", "src/big.ts", "src/long.ts", "src/repeat.ts", "src/queue.ts", "src/retry.ts"];
+    let groups = |n: usize| Value::Array((0..n).map(|i| group(&format!("G{i}"), &[paths[i]])).collect());
+    assert_eq!(run(&with_rest(groups(6))).expect("six groups").rest.len(), 6);
+    assert_eq!(reasons_of(&with_rest(groups(7))), only("there are 7 rest groups; 0 to 6 are needed"));
+    assert_eq!(reasons_of(&with_rest(json!("all of it"))), only("rest must be a list"));
+}
+
+#[test]
+fn a_rest_group_needs_a_title_a_note_and_files() {
+    assert_eq!(reasons_of(&with_rest(json!([group("Lock", &["package-lock.json"]), group("Empty", &[])]))), only("rest group 2: has no files"));
+    assert_eq!(reasons_of(&with_rest(json!([{ "title": "T", "note": "n" }]))), only("rest group 1: files must be a list of paths"));
+    assert_eq!(reasons_of(&with_rest(json!([{ "title": " ", "note": "n", "files": ["src/old.ts"] }]))), only("rest group 1: title is missing or empty"));
+    assert_eq!(reasons_of(&with_rest(json!([{ "title": "T", "files": ["src/old.ts"] }]))), only("rest group 1: note is missing or empty"));
+    assert_eq!(reasons_of(&with_rest(json!(["src/old.ts"]))), only("rest group 1 is not an object"));
+    assert_eq!(reasons_of(&with_rest(json!([{ "title": "T", "note": "n", "files": [3] }]))), only("rest group 1: files must be a list of paths, not 3"));
+}
+
+#[test]
+fn a_rest_file_must_be_a_changed_file_by_its_exact_path() {
+    assert_eq!(
+        reasons_of(&with_rest(json!([group("Lock", &["package-lock.json"]), group("Gone", &["src/nope.ts"])]))),
+        only("rest group 2: src/nope.ts is not a changed file of this diff")
+    );
+    assert_eq!(
+        reasons_of(&with_rest(json!([group("Lock", &["./package-lock.json"])]))),
+        only("rest group 1: ./package-lock.json is not a changed file of this diff")
+    );
+}
+
+#[test]
+fn a_renamed_file_is_named_by_its_new_path() {
+    let renamed = diff_of(vec![with(file_of("src/queue.ts", vec![h1()]), |f| {
+        f.status = FileStatus::Renamed;
+        f.old_path = Some("src/old-queue.ts".into());
+    })]);
+    let included: RefSet = ["H1"].into_iter().collect();
+    let rest_reasons = |path: &str| -> Vec<String> {
+        let answer = with_rest(json!([group("Moved", &[path])]));
+        let reasons = validate(&answer, &renamed, &included).err().map(|r| r.reasons).unwrap_or_default();
+        reasons.into_iter().filter(|r| r.starts_with("rest group")).collect()
+    };
+    assert_eq!(rest_reasons("src/queue.ts"), Vec::<String>::new());
+    assert_eq!(rest_reasons("src/old-queue.ts"), only("rest group 1: src/old-queue.ts is not a changed file of this diff"));
+}
+
+#[test]
+fn a_file_in_two_rest_groups_is_a_reason_naming_it_and_the_groups() {
+    let answer = with_rest(json!([group("A", &["package-lock.json"]), group("B", &["src/old.ts"]), group("C", &["package-lock.json"])]));
+    assert_eq!(reasons_of(&answer), only("package-lock.json is in rest groups 1 and 3; each file goes in one"));
+    let thrice = with_rest(json!([group("A", &["src/old.ts"]), group("B", &["src/old.ts"]), group("C", &["src/old.ts"])]));
+    assert_eq!(reasons_of(&thrice), only("src/old.ts is in rest groups 1, 2 and 3; each file goes in one"));
+    let twice = with_rest(json!([group("A", &["src/old.ts", "src/old.ts"])]));
+    assert_eq!(reasons_of(&twice), only("src/old.ts is in rest group 1; each file goes in one"));
+}
+
+#[test]
+fn a_file_left_out_of_every_step_and_group_is_not_a_failure() {
+    let checked = run(&with_rest(json!([group("Lock", &["package-lock.json"])]))).expect("left-out files are the generator's to complete");
+    assert_eq!(checked.rest.len(), 1);
+}
+
+#[test]
+fn look_and_rest_reasons_come_with_the_others() {
+    let mut answer = looking(steps_n(3), &[0, 1, 2]);
+    answer["rest"] = json!([group("Lock", &["src/nope.ts"])]);
+    let reasons = reasons_of(&answer);
+    assert_eq!(reasons.len(), 2, "{reasons:?}");
+    assert!(reasons[0].starts_with("3 of 3 steps are marked look"));
+    assert_eq!(reasons[1], "rest group 1: src/nope.ts is not a changed file of this diff");
 }
