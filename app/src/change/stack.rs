@@ -226,6 +226,10 @@ pub(super) fn part(v: &ChangeView, l: &Look, k: &Kit, i: usize, e: &ExcerptRef, 
                 lines.push(wired(view::code_row_with(v, l, usize::MAX, &spec, here, letter).key(line_key(i, at)), inside, letter));
                 // The notes the person wrote on this line sit under it, as in Review, and so does the composer that is writing one.
                 if let (Some(r), Some(inserts)) = (reading, inserts.as_ref()) {
+                    // The request's threads on this line sit under it too, read-only (the same rows Review draws).
+                    for placed in inserts.threads.iter().filter(|p| (p.f, p.h) == (f as u32, h as u32) && p.after == at as u32) {
+                        lines.push(super::discussview::thread_row(v, l, k, placed.t as usize, false, r.view_w).key(format!("read-thread-{}", placed.t)));
+                    }
                     for placed in inserts.notes.iter().filter(|p| (p.f, p.h) == (f as u32, h as u32) && p.after == Some(at as u32)) {
                         if inserts.compose.is_some_and(|c| c.editing == Some(placed.n)) {
                             continue;

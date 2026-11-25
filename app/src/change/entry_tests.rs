@@ -671,7 +671,7 @@ fn an_answer_that_fails_its_checks_twice_keeps_the_file_and_says_why_and_without
 // ---- keys ---------------------------------------------------------------------------------------------------------------------
 
 /// A `rune::KeyEvent` for a chord's label as `Keymap::listing` writes it (`j`, `Shift+G`, `Ctrl+D`, `Enter`, `Space`, `Right`).
-fn event_of(label: &str) -> rune::KeyEvent {
+pub(super) fn event_of(label: &str) -> rune::KeyEvent {
     let parts: Vec<String> = label.split('+').map(str::to_lowercase).collect();
     let (key, mods) = parts.split_last().expect("a key");
     let mut m = rune::Mods::default();
@@ -697,14 +697,15 @@ fn event_of(label: &str) -> rune::KeyEvent {
 }
 
 #[test]
-fn no_bound_key_and_no_sequence_makes_a_walkthrough_and_the_keymap_refuses_to_bind_one() {
+fn no_bound_key_and_no_sequence_makes_a_walkthrough_or_sends_a_review_and_the_keymap_refuses_to_bind_either() {
     use crate::keys::{Keymap, Section};
-    // Every binding of the keymap's change section, and of the whole keymap: none is the command.
+    // Every binding of the keymap's change section, and of the whole keymap: none is a generation and none is the way into sending a review.
     let keymap = Keymap::defaults();
     let listing = keymap.listing();
     assert!(listing.iter().filter(|(s, ..)| *s == Section::Change).count() > 20);
     for (section, label, action) in &listing {
         assert!(!action.starts_with("change.generate"), "{label} in {section:?} is {action}");
+        assert!(!action.starts_with("change.send"), "{label} in {section:?} is {action}");
     }
     // Every sequence the sequencer has fires an act, and no act is a generation: the acts are what each `change.*` command but the
     // generating ones name, so this is the whole of what a sequence can do.
@@ -717,10 +718,14 @@ fn no_bound_key_and_no_sequence_makes_a_walkthrough_and_the_keymap_refuses_to_bi
         fired.extend(seq.lapse(10.0));
         assert_eq!(fired, vec![*act], "{keys:?}");
     }
-    // A keys.json that binds it in the change section is a problem, not a binding; in another section a modified chord is the person's.
-    let (map, problems) = Keymap::with_overrides(r#"{"change": {"x": "change.generate"}}"#);
-    assert!(problems.iter().any(|p| p.contains("never bound to a key")), "{problems:?}");
-    assert!(map.listing().iter().all(|(_, _, a)| !a.starts_with("change.generate")));
+    // A keys.json that binds either in any section is a problem, not a binding.
+    for command in ["change.generate", "change.send"] {
+        for section in ["change", "global", "terminal"] {
+            let (map, problems) = Keymap::with_overrides(&format!(r#"{{"{section}": {{"x": "{command}"}}}}"#));
+            assert!(problems.iter().any(|p| p.contains("never bound to a key")), "{section} {command}: {problems:?}");
+            assert!(map.listing().iter().all(|(_, _, a)| !a.starts_with(command)), "{section} {command}: nothing was bound");
+        }
+    }
 }
 
 #[test]

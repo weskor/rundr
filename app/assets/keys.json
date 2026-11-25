@@ -103,6 +103,7 @@
     "shift-c": "change.note:hunk",
     "e": "change.note:edit",
     "shift-v": "change.select:start",
+    "a": "change.ask",
     "ctrl-p": "change.files",
     "q": "change.back",
     "escape": "change.peel"

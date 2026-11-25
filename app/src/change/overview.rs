@@ -26,16 +26,19 @@ const STEP: f32 = 48.0;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Section {
     Description,
+    /// The request's existing review threads (see `discuss`): only on a page whose request has some.
+    Discussion,
     Checks,
     Commits,
 }
 
 impl Section {
-    pub const ALL: [Section; 3] = [Section::Description, Section::Checks, Section::Commits];
+    pub const ALL: [Section; 4] = [Section::Description, Section::Discussion, Section::Checks, Section::Commits];
 
     pub fn parse(name: &str) -> Option<Section> {
         match name {
             "description" => Some(Section::Description),
+            "discussion" => Some(Section::Discussion),
             "checks" => Some(Section::Checks),
             "commits" => Some(Section::Commits),
             _ => None,
@@ -47,9 +50,11 @@ impl Section {
     }
 }
 
-/// A row that acts: a check (by its place in the order the page lists them) or a commit (by its place in the list, newest first).
+/// A row that acts: a thread of the discussion (by its place in the order the page lists them), a check (by its place in the order the page lists
+/// them) or a commit (by its place in the list, newest first).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Item {
+    Thread(usize),
     Check(usize),
     Commit(usize),
 }
@@ -60,12 +65,12 @@ pub struct Frame {
     /// The scroll offset, its end and the viewport's height, as the scroll viewport last reported them.
     pub scroll: Rc<Cell<[f32; 3]>>,
     pub view: Live<[f32; 4]>,
-    pub tops: [Live<[f32; 4]>; 3],
+    pub tops: [Live<[f32; 4]>; 4],
 }
 
 impl Default for Frame {
     fn default() -> Frame {
-        Frame { scroll: Rc::new(Cell::new([0.0; 3])), view: Live::new([0.0; 4]), tops: [Live::new([0.0; 4]), Live::new([0.0; 4]), Live::new([0.0; 4])] }
+        Frame { scroll: Rc::new(Cell::new([0.0; 3])), view: Live::new([0.0; 4]), tops: [Live::new([0.0; 4]), Live::new([0.0; 4]), Live::new([0.0; 4]), Live::new([0.0; 4])] }
     }
 }
 
@@ -325,34 +330,39 @@ pub fn sanitize(source: &str, host: &str) -> String {
 // ---- keys ------------------------------------------------------------------------------------------------------------------------------
 
 impl Rundr {
-    /// How many checks and commits the page lists for the space.
-    fn overview_counts(&self, id: &str) -> (usize, usize) {
+    /// How many threads, checks and commits the page lists for the space.
+    fn overview_counts(&self, id: &str) -> (usize, usize, usize) {
+        let threads = self.changes.get(id).map_or(0, |v| v.all_ref().discuss.list.len());
         let checks = self.request_details_of(id).map_or(0, |d| d.checks.len());
         let commits = self.changes.get(id).map_or(0, |v| v.all_ref().commits.list.len());
-        (checks, commits)
+        (threads, checks, commits)
     }
 
     fn overview_item_at(&self, id: &str, n: usize) -> Option<Item> {
-        let (checks, commits) = self.overview_counts(id);
+        let (threads, checks, commits) = self.overview_counts(id);
         match n {
-            n if n < checks => Some(Item::Check(n)),
-            n if n < checks + commits => Some(Item::Commit(n - checks)),
+            n if n < threads => Some(Item::Thread(n)),
+            n if n < threads + checks => Some(Item::Check(n - threads)),
+            n if n < threads + checks + commits => Some(Item::Commit(n - threads - checks)),
             _ => None,
         }
     }
 
     fn overview_position(&self, id: &str, item: Item) -> usize {
+        let (threads, checks, _) = self.overview_counts(id);
         match item {
-            Item::Check(i) => i,
-            Item::Commit(i) => self.overview_counts(id).0 + i,
+            Item::Thread(i) => i,
+            Item::Check(i) => threads + i,
+            Item::Commit(i) => threads + checks + i,
         }
     }
 
     /// The first row of `section`, if it has one.
     fn overview_first(&self, id: &str, section: Section) -> Option<Item> {
-        let (checks, commits) = self.overview_counts(id);
+        let (threads, checks, commits) = self.overview_counts(id);
         match section {
             Section::Description => None,
+            Section::Discussion => (threads > 0).then_some(Item::Thread(0)),
             Section::Checks => (checks > 0).then_some(Item::Check(0)),
             Section::Commits => (commits > 0).then_some(Item::Commit(0)),
         }
@@ -360,6 +370,7 @@ impl Rundr {
 
     fn overview_row_key(&self, id: &str, item: Item) -> Option<String> {
         match item {
+            Item::Thread(i) => Some(super::discussview::thread_key(i)),
             Item::Check(i) => Some(check_key(i)),
             Item::Commit(i) => self.changes.get(id)?.all_ref().commits.list.get(i).map(|c| commit_key(super::commits::short(&c.sha))),
         }
@@ -399,6 +410,7 @@ impl Rundr {
                         if let Some(v) = self.changes.get_mut(id) {
                             v.overview.cursor = Some(item);
                             v.overview.section = Some(match item {
+                                Item::Thread(_) => Section::Discussion,
                                 Item::Check(_) => Section::Checks,
                                 Item::Commit(_) => Section::Commits,
                             });
@@ -431,6 +443,26 @@ impl Rundr {
                 self.overview_scroll(id, None, Some(if act == Act::Top { 0.0 } else { end }), tx);
             }
             Act::NextHunk | Act::PrevHunk => self.overview_step_section(id, act == Act::NextHunk, tx),
+            Act::NextThread | Act::PrevThread => {
+                let (threads, ..) = self.overview_counts(id);
+                let at = match self.changes.get(id).and_then(|v| v.overview.cursor) {
+                    Some(Item::Thread(i)) => Some(i),
+                    _ => None,
+                };
+                let to = match (at, act == Act::NextThread) {
+                    (None, true) => Some(0),
+                    (None, false) => threads.checked_sub(1),
+                    (Some(i), true) => Some(i + 1),
+                    (Some(i), false) => i.checked_sub(1),
+                };
+                if let Some(to) = to.filter(|n| *n < threads) {
+                    if let Some(v) = self.changes.get_mut(id) {
+                        v.overview.cursor = Some(Item::Thread(to));
+                        v.overview.section = Some(Section::Discussion);
+                    }
+                    tx.scroll_into_view(super::discussview::thread_key(to));
+                }
+            }
             Act::Activate => {
                 if let Some(item) = self.changes.get(id).and_then(|v| v.overview.cursor) {
                     self.overview_do(id, item, tx);
@@ -489,6 +521,11 @@ impl Rundr {
     /// A press on a row, or `Enter` on the one with the cursor.
     pub fn overview_do(&mut self, id: &str, item: Item, tx: &mut Tx) {
         match item {
+            Item::Thread(n) => {
+                // The page lists the threads unresolved first (`Threads::listed`): the n-th row is that thread.
+                let Some(t) = self.changes.get(id).and_then(|v| v.all_ref().discuss.listed().get(n).copied()) else { return };
+                self.change_goto_thread(id, t, tx);
+            }
             Item::Check(i) => {
                 let Some(details) = self.request_details_of(id) else { return };
                 let (host, check) = (details.host.clone(), listed(details).into_iter().nth(i));

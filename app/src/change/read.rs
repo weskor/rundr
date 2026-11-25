@@ -25,7 +25,6 @@ use std::cell::Cell;
 use std::collections::BTreeSet;
 use std::ops::Range;
 use std::rc::Rc;
-use std::time::Instant;
 
 /// The Change card's width from which the notes of an excerpt stand in a column to the right of it (the page is about a column's width less than
 /// this: the rail, when it is there, takes 280); under it they are listed under the excerpt.
@@ -638,43 +637,17 @@ impl Rundr {
         }
     }
 
-    /// A press on a question (`Some`), or on "Ask about this step" (`None`): the question goes to the space's agent, typed into its terminal where the
-    /// space has one and its "Tell the agent" is on (with the same cleaning, the same one-a-minute rule and the same Enter rule as that feature: Enter
-    /// only where "Press Enter after it" is on, and never for no question), else it is put on the clipboard. Never starts a generation.
+    /// A press on a question (`Some`), or on "Ask about this step" (`None`): the question goes to the space's agent by the one rule that asking about
+    /// lines has too (`ask_the_agent`, `requests::ask`): it is the person's own press, so it does not need "Tell the agent", and it is typed into the
+    /// agent's terminal (the person picks where there are several) with the same cleaning, Enter only where "Press Enter after it" is on and never for
+    /// no question, else it is put on the clipboard. Never starts a generation.
     pub fn read_ask(&mut self, id: &str, question: Option<usize>, tx: &mut Tx) {
         let Some(v) = self.changes.get(id).filter(|v| v.walk_ready() && !v.walk.closing) else { return };
         let n = v.walk.step;
         let Some(reference) = v.read_reference(n) else { return };
         let words = question.and_then(|q| v.steps().get(n).and_then(|s| s.questions.get(q))).cloned().unwrap_or_default();
         let text = question_text(&reference, &words);
-        let setting = self.tell_setting(id);
-        let now = Instant::now();
-        let mut why: Option<String> = None;
-        if setting.on {
-            match self.tell_target(id) {
-                Some(key) => match self.tell.may_type(id, &key, now) {
-                    Ok(()) => {
-                        let mut bytes = text.clone().into_bytes();
-                        if setting.enter && !words.is_empty() {
-                            bytes.push(b'\r');
-                        }
-                        let sent = bytes.last() == Some(&b'\r');
-                        if self.type_into(&key, &bytes) {
-                            self.tell.sent(id, bytes, now);
-                            let body = if sent { "Typed into the agent\u{2019}s terminal and sent." } else { "Typed into the agent\u{2019}s terminal. Press Enter there to send it." };
-                            self.toast("Asked the agent", body, false, None);
-                            return;
-                        }
-                        why = Some("The agent\u{2019}s terminal could not be typed into.".to_owned());
-                    }
-                    Err(refusal) => why = Some(refusal.words().to_owned()),
-                },
-                None => why = Some("This space has no agent terminal to type into.".to_owned()),
-            }
-        }
-        tx.copy(text);
-        let body = why.map_or_else(|| "Paste it where the agent can read it.".to_owned(), |w| format!("{w} Paste it where the agent can read it."));
-        self.toast("Question copied", body, false, None);
+        self.ask_the_agent(id, text, !tell::clean(&words, 160).is_empty(), tx);
     }
 
     /// "Finish review": Review, with the closing summary over it.

@@ -573,6 +573,7 @@ pub fn two_notes() -> NotesFile {
             body: body.to_owned(),
             created_at: stamp(n),
             updated_at: stamp(n),
+            posted: None,
         }
     };
     NotesFile {
@@ -582,6 +583,58 @@ pub fn two_notes() -> NotesFile {
         ],
         ..NotesFile::default()
     }
+}
+
+/// What `change-send-review` has written, with times counted back from `now_ms` so the picture reads the same on any day: the two notes of [`two_notes`]
+/// (a line, and a selection of three lines that starts on a removed one), a note on a removed line, a note on the whole first hunk of `fold.rs`, a note
+/// whose hunk is no longer in the change (it goes as a comment on the request, its place quoted), one written and left empty, one that was sent two hours
+/// ago and has not been touched, and one that was sent and edited since (the preview offers "Send again"). Five of them are sent.
+pub fn send_notes(now_ms: u64) -> NotesFile {
+    let index = index();
+    let at = |ago_ms: u64| store::iso_from_millis(now_ms.saturating_sub(ago_ms) as i64);
+    let hours = |n: u64| n * 3_600_000;
+    let mut notes = two_notes().notes;
+    let mut next = 3u32;
+    let mut make = |hunk: &rundr_explain::model::Hunk, path: &str, scope: NoteScope, line: Option<u32>, body: &str| {
+        let line_of = line.and_then(|i| hunk.lines.get(i as usize));
+        let note = Note {
+            id: format!("nfixture{next}"),
+            hunk_id: hunk.id.clone(),
+            path: path.to_owned(),
+            scope,
+            line_idx: line,
+            line_end: None,
+            old_no: line_of.and_then(|l| l.old_no),
+            new_no: line_of.and_then(|l| l.new_no),
+            quote: line_of.map(|l| format!("{}{}", l.marker.as_char(), l.text)),
+            body: body.to_owned(),
+            created_at: at(hours(30)),
+            updated_at: at(hours(30)),
+            posted: None,
+        };
+        next += 1;
+        note
+    };
+    let parse = index.files.iter().find(|f| f.path == PARSE).expect("parse.rs");
+    let fold = index.files.iter().find(|f| f.path == FOLD).expect("fold.rs");
+    notes.push(make(&parse.hunks[1], PARSE, NoteScope::Line, Some(3), "Was the minus arm used by anything outside this file?"));
+    notes.push(make(&fold.hunks[0], FOLD, NoteScope::Hunk, None, "The new label reads well; the plural could come from one place."));
+    let mut gone = make(&parse.hunks[0], "src/review/older.rs", NoteScope::Line, Some(2), "This file's reader was dropped: is the fallback still needed?");
+    gone.hunk_id = "0f0f0f0f0f0f".to_owned();
+    gone.line_idx = Some(2);
+    gone.new_no = Some(17);
+    notes.push(gone);
+    notes.push(make(&parse.hunks[0], PARSE, NoteScope::Line, Some(1), "   "));
+    let mark = |ago: u64| rundr_explain::model::PostMark { at: at(ago), url: Some("https://gitlab.com/acme/rundr/-/merge_requests/565".to_owned()), request_number: 565, head_sha: HEAD.to_owned() };
+    let mut sent = make(&fold.hunks[0], FOLD, NoteScope::Line, Some(2), "Nit: name this after what it counts.");
+    sent.posted = Some(mark(hours(2)));
+    notes.push(sent);
+    let mut edited = make(&parse.hunks[0], PARSE, NoteScope::Line, Some(5), "Should this keep the trailing space the header has?");
+    edited.posted = Some(mark(hours(2)));
+    edited.updated_at = at(hours(1));
+    edited.body = "Should this keep the trailing space the header has? (I tried it: it does.)".to_owned();
+    notes.push(edited);
+    NotesFile { notes, ..NotesFile::default() }
 }
 
 /// How read the fixture's session is when a scene opens it.

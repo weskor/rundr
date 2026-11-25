@@ -176,11 +176,14 @@ fn toggle(k: &Kit, key: &'static str, label: &str, detail: &str, on: bool, flip:
         .py(8.0)
         .center_y()
         .justify_between()
+        .gap(16.0)
         .child(
             col()
                 .gap(2.0)
+                .min_w(0.0)
+                .shrink()
                 .child(text(label.to_owned()).font(k.ty.ui).color(k.c.text_base))
-                .child(text(detail.to_owned()).font(k.ty.small).color(k.c.text_muted)),
+                .child(text(detail.to_owned()).font(k.ty.small).color(k.c.text_muted).wrap()),
         )
         .child(
             Switch::new(on)
@@ -353,6 +356,14 @@ pub fn view(s: &SettingsUi, cx: &mut Cx<SettingsUi>) -> El {
         .child(change_style)
         .child(section(k, "Merge requests"))
         .child(toggle(k, "watch-requests", "Watch merge requests", "Show a space's open pull or merge request under it", st.watch_requests, |s| s.watch_requests = !s.watch_requests))
+        .child(toggle(
+            k,
+            "allow-posting",
+            "Allow sending reviews to GitLab",
+            "With this on, \"Send review\" posts your notes as comments on the merge request under your account. Nothing is ever sent without the preview and its confirm button, and rundr never approves, merges, replies or resolves.",
+            st.allow_posting,
+            |s| s.allow_posting = !s.allow_posting,
+        ))
         .child(section(k, "Walkthrough model").key(crate::settings_models::SECTION))
         .children(s.model_rows(k, dark, &mut layer))
         .child(section(k, "Walkthrough instructions").key(crate::settings_instructions::SECTION))

@@ -102,10 +102,10 @@ pub fn chord_of(keys: &str) -> Result<Chord, String> {
 }
 
 /// Whether command `name` is one a key may never run: `change.generate` (a model run that can replace a file; its bare form is refused
-/// too) and any command whose first argument, the one `name:value` sets, is `confirmed`, the answer to a confirmation dialog, which a key
-/// could then skip.
+/// too), `change.send` (the way into sending a review to a forge, which only a button or the palette opens, and then only a preview) and any command
+/// whose first argument, the one `name:value` sets, is `confirmed`, the answer to a confirmation dialog, which a key could then skip.
 fn never_on_a_key(name: &str) -> bool {
-    name == "change.generate" || commands::find(name).is_some_and(|c| c.args.first().is_some_and(|a| a.name == "confirmed"))
+    name == "change.generate" || name == "change.send" || commands::find(name).is_some_and(|c| c.args.first().is_some_and(|a| a.name == "confirmed"))
 }
 
 fn action_of(text: &str) -> Result<Action, String> {
@@ -172,10 +172,11 @@ impl Keymap {
                         } else if let Ok(Action::Command(name, _)) = &action
                             && never_on_a_key(name)
                         {
-                            // Generation asks a model and can replace a file, and its `confirmed` is the answer to a dialog: the palette and the
-                            // button are the only ways in, never a key, in any section (the Change view lets a key it does not bind fall
-                            // through to global). The same goes for any command whose shorthand argument is `confirmed`.
-                            problems.push(format!("{section}.{k}: {name} is never bound to a key; use the palette or the Generate walkthrough button"));
+                            // Generation asks a model and can replace a file, and its `confirmed` is the answer to a dialog; sending a review is
+                            // the one write to a forge: the palette and the buttons are the only ways in, never a key, in any section (the Change
+                            // view lets a key it does not bind fall through to global). The same goes for any command whose shorthand argument is
+                            // `confirmed`.
+                            problems.push(format!("{section}.{k}: {name} is never bound to a key; use the palette or its button in the Change view"));
                         } else if let Err(e) = chord_of(&k).and(action) {
                             problems.push(format!("{section}.{k}: {e}"));
                         } else {

@@ -65,6 +65,7 @@ pub fn details(now_ms: u64) -> RequestDetails {
         source_branch: "feature/hunk-signatures".to_owned(),
         target_branch: "develop".to_owned(),
         head_sha: Some("0123456789abcdef0123456789abcdef01234567".to_owned()),
+        diff_refs: None,
         created_at: Some(now - 3 * 86_400),
         updated_at: Some(now - 2 * 3_600),
         reviewers: vec![reviewer("bo", ReviewState::ChangesRequested), reviewer("ana", ReviewState::Approved), reviewer("di", ReviewState::Commented), reviewer("cy", ReviewState::Pending)],

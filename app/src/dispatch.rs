@@ -829,6 +829,12 @@ impl Rundr {
                 }
                 return;
             }
+            "change.send" => {
+                if let Err(e) = self.change_send_open() {
+                    return self.fail(e);
+                }
+                return;
+            }
             "change.refresh" => {
                 if self.change_front().is_none() {
                     return self.fail("no Change view is shown");
@@ -849,7 +855,7 @@ impl Rundr {
                 }
                 return;
             }
-            "change.move" | "change.search" | "change.expand" | "change.toggle_file" | "change.mark" | "change.select" | "change.note" | "change.notes" | "change.files" | "change.grep" | "change.summary" | "change.tree" => {
+            "change.move" | "change.search" | "change.expand" | "change.toggle_file" | "change.mark" | "change.select" | "change.note" | "change.notes" | "change.ask" | "change.files" | "change.grep" | "change.summary" | "change.tree" => {
                 let act = match name {
                     "change.move" => arg(a, "to").and_then(Act::motion),
                     "change.search" => arg(a, "to").and_then(Act::search),
@@ -857,6 +863,7 @@ impl Rundr {
                     "change.select" => arg(a, "to").and_then(Act::select),
                     "change.note" => arg(a, "scope").and_then(Act::note),
                     "change.notes" => Some(Act::OpenNotes),
+                    "change.ask" => Some(Act::Ask),
                     "change.files" => Some(Act::OpenFiles),
                     "change.grep" => Some(Act::OpenGrep),
                     "change.summary" => Some(Act::OpenSummary),
@@ -876,7 +883,7 @@ impl Rundr {
                 return;
             }
             "change.option" => {
-                let Some(opt) = arg(a, "name").and_then(crate::change::options::Opt::parse) else { return self.fail("change.option: name is \"whitespace\", \"tests\", \"wrap\", \"style\" or \"layout\"") };
+                let Some(opt) = arg(a, "name").and_then(crate::change::options::Opt::parse) else { return self.fail("change.option: name is \"whitespace\", \"tests\", \"wrap\", \"style\", \"layout\" or \"discussion\"") };
                 if self.change_front().is_none() {
                     return self.fail("no Change view is shown");
                 }
@@ -910,8 +917,18 @@ impl Rundr {
                 self.change_mode(mode, tx);
                 return;
             }
+            "change.discussion" => {
+                if arg(a, "to").is_some_and(|to| to != "unresolved") {
+                    return self.fail("change.discussion: to is \"unresolved\"");
+                }
+                if self.change_front().is_none() {
+                    return self.fail("no Change view is shown");
+                }
+                self.change_discussion_jump(tx);
+                return;
+            }
             "change.overview" => {
-                let Some(section) = arg(a, "section").and_then(crate::change::overview::Section::parse) else { return self.fail("change.overview: section is \"description\", \"checks\" or \"commits\"") };
+                let Some(section) = arg(a, "section").and_then(crate::change::overview::Section::parse) else { return self.fail("change.overview: section is \"description\", \"discussion\", \"checks\" or \"commits\"") };
                 let Some(id) = self.change_front().map(str::to_owned) else { return self.fail("no Change view is shown") };
                 // The page is shown first; the jump is made once it has been laid out.
                 if self.changes.get(&id).is_none_or(|v| v.mode != Mode::Overview) {

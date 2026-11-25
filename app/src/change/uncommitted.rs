@@ -426,7 +426,7 @@ impl ChangeView {
                 let l = file.hunks.get(h as usize).and_then(|hunk| hunk.lines.get(i as usize));
                 (l.map(super::rows::line_number), l.is_none_or(|l| l.new.is_some()))
             }
-            Row::Hunk { h, .. } | Row::Ws { h, .. } | Row::Saved { h, .. } | Row::Compose { h, .. } => (file.hunks.get(h as usize).map(|hunk| super::rows::hunk_line(file, hunk)), true),
+            Row::Hunk { h, .. } | Row::Ws { h, .. } | Row::Saved { h, .. } | Row::Thread { h, .. } | Row::Compose { h, .. } => (file.hunks.get(h as usize).map(|hunk| super::rows::hunk_line(file, hunk)), true),
             _ => (None, true),
         };
         Some(Place { path: file.path().to_owned(), line, new_side })

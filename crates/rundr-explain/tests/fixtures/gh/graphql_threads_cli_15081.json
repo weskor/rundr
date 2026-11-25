@@ -1,0 +1,99 @@
+{
+  "data": {
+    "repository": {
+      "pullRequest": {
+        "headRefOid": "8a46b4ed8669cf886f27656ecc32210159c880cb",
+        "reviewThreads": {
+          "pageInfo": {
+            "hasNextPage": false,
+            "endCursor": "Y3Vyc29yOnYyOpK0MjAyNi0xMS0xN1QxNzoyNToxOFrOuJBGog=="
+          },
+          "nodes": [
+            {
+              "id": "PRRT_kwDODKw3uc64kEVt",
+              "isResolved": false,
+              "isOutdated": false,
+              "path": "pkg/cmd/event/shared/hint.go",
+              "line": 35,
+              "originalLine": 35,
+              "startLine": 33,
+              "originalStartLine": 33,
+              "diffSide": "RIGHT",
+              "startDiffSide": "RIGHT",
+              "subjectType": "LINE",
+              "comments": {
+                "pageInfo": {
+                  "hasNextPage": false
+                },
+                "nodes": [
+                  {
+                    "id": "PRRC_kwDODKw3uc8AAAABEmBN7A",
+                    "author": {
+                      "login": "copilot-pull-request-reviewer"
+                    },
+                    "createdAt": "2026-11-17T17:25:16Z",
+                    "body": "🛑 Requirement: Handle pending commit statuses separately\n\n`gh pr checks` includes commit status contexts, whose completion does not emit a c",
+                    "commit": {
+                      "oid": "8a46b4ed8669cf886f27656ecc32210159c880cb"
+                    },
+                    "originalCommit": {
+                      "oid": "8a46b4ed8669cf886f27656ecc32210159c880cb"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "id": "PRRT_kwDODKw3uc64kEXm",
+              "isResolved": true,
+              "isOutdated": false,
+              "path": "pkg/cmd/event/shared/completion_test.go",
+              "line": 37,
+              "originalLine": 37,
+              "startLine": 37,
+              "originalStartLine": null,
+              "diffSide": "RIGHT",
+              "startDiffSide": null,
+              "subjectType": "LINE",
+              "comments": {
+                "pageInfo": {
+                  "hasNextPage": false
+                },
+                "nodes": [
+                  {
+                    "id": "PRRC_kwDODKw3uc8AAAABEmBOsQ",
+                    "author": {
+                      "login": "copilot-pull-request-reviewer"
+                    },
+                    "createdAt": "2026-11-17T17:25:17Z",
+                    "body": "🛑 Requirement: Test completion of the new event type\n\nThe completion test only changes an unknown-prefix case; none of its positive cases ex",
+                    "commit": {
+                      "oid": "8a46b4ed8669cf886f27656ecc32210159c880cb"
+                    },
+                    "originalCommit": {
+                      "oid": "8a46b4ed8669cf886f27656ecc32210159c880cb"
+                    }
+                  },
+                  {
+                    "id": "PRRC_kwDODKw3uc8AAAABEmPPbQ",
+                    "author": {
+                      "login": "b…"
+                    },
+                    "createdAt": "2026-11-17T17:45:28Z",
+                    "body": "Addressed in https://github.com/cli/cli/commit/91c13965ef8357ec9a52494daed501fa4d9bd1b9 (#15083).",
+                    "commit": {
+                      "oid": "8a46b4ed8669cf886f27656ecc32210159c880cb"
+                    },
+                    "originalCommit": {
+                      "oid": "8a46b4ed8669cf886f27656ecc32210159c880cb"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+}

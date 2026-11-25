@@ -190,7 +190,7 @@ fn longest_backtick_run(text: &str) -> usize {
 }
 
 /// Inline code that survives backticks in its text.
-fn code_span(text: &str) -> String {
+pub(crate) fn code_span(text: &str) -> String {
     if !text.contains('`') {
         return format!("`{text}`");
     }

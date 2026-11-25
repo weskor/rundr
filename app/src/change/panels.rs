@@ -48,6 +48,9 @@ pub(super) fn saved_row(v: &ChangeView, l: &Look, n: usize, here: bool, view_w: 
         card = card.child(text(origin.clone()).font(l.small).color(l.muted).key("commit"));
     }
     card = card.child(text(body.clone()).font(l.dir).color(l.text).wrap().key("body"));
+    if let Some(words) = super::sendview::sent_words(&note, rundr_core::model::now_ms()) {
+        card = card.child(text(words).font(l.small).color(l.faint).key("sent"));
+    }
     if here {
         let hint = if origin.is_some() { "Edit it in that commit" } else { "e edit \u{b7} d d delete" };
         card = card.child(text(hint).font(l.small).color(l.faint).key("hint"));
@@ -100,7 +103,11 @@ pub(super) fn compose_row(s: &Rundr, v: &ChangeView, l: &Look, k: &Kit, view_w: 
         .key("compose-add");
     let cancel = Button::new("Cancel").control_size(ControlSize::Small).variant(ButtonVariant::Neutral).on_press_tx(|s: &mut Rundr, tx: &mut Tx| s.change_compose_cancel(tx)).build(k).key("compose-cancel");
     let hint = text(format!("{ADD_CHORD} adds \u{b7} Escape cancels")).font(l.small).color(l.faint).single_line().key("compose-hint");
-    let buttons = row().key("buttons").w_full().items_center().gap(GAP).child(add).child(cancel).child(row().key("space").grow(1.0).a11y_hidden()).child(hint);
+    let mut buttons = row().key("buttons").w_full().items_center().gap(GAP).child(add).child(cancel);
+    if v.ask_composer().is_some() {
+        buttons = buttons.child(super::askview::composer_button(k));
+    }
+    let buttons = buttons.child(row().key("space").grow(1.0).a11y_hidden()).child(hint);
     let card = col().key("composer").grow(1.0).min_w(0.0).gap(8.0).pl(TEXT_PAD).pr(TRAIL).py(8.0).child(input).child(buttons);
     let inner = row().key("inner").w_full().items_stretch().child(grid_room(v, l)).child(card);
     row().w_full().fill(l.bg).role("group").label(what).child(pinned(inner, view_w))
@@ -169,9 +176,9 @@ pub(super) fn picker(s: &Rundr, v: &ChangeView, k: &Kit, layer: &mut Vec<El>) ->
 pub(super) fn build(s: &Rundr, v: &ChangeView, k: &Kit, layer: &mut Vec<El>) {
     match v.panel {
         Panel::None => {}
-        Panel::Notes { active } => notes_list(v, k, active, layer),
+        Panel::Notes { active } => notes_list(s, v, k, active, layer),
         Panel::Grep => grep(s, v, k, layer),
-        Panel::Summary { active } => summary(v, k, active, layer),
+        Panel::Summary { active } => summary(s, v, k, active, layer),
     }
 }
 
@@ -182,21 +189,21 @@ fn dialog(key: &str, title: &str, width: f32) -> Dialog {
 /// A list the panel's keys act on. It takes the keyboard when the panel opens (a dialog would otherwise put it on its close button,
 /// which Enter would press) and hands every key to the view, whose keys `j`, `k`, `Enter`, `e` and `d d` they are; Tab it leaves to
 /// the focus order.
-fn keyed(list: El) -> El {
+pub(super) fn keyed(list: El) -> El {
     list.role("list").focusable(true).on_key(|s: &mut Rundr, ev: &KeyEvent, tx: &mut Tx| s.change_key(ev, tx))
 }
 
 /// The keys a panel answers to, as one quiet line under its list.
-fn keys_line(k: &Kit, key: &'static str, said: &str) -> El {
+pub(super) fn keys_line(k: &Kit, key: &'static str, said: &str) -> El {
     row().key(key).w_full().px(16.0).py(10.0).child(text(said.to_owned()).font(k.ty.small).color(k.c.text_faint))
 }
 
 /// One row of a panel's list: `active` is the one the keys are on.
-fn list_row(k: &Kit, key: String, active: bool) -> El {
+pub(super) fn list_row(k: &Kit, key: String, active: bool) -> El {
     row().key(key).w_full().px(12.0).py(6.0).gap(10.0).items_center().radius(k.radius.md).fill(if active { k.c.layer_02 } else { Color::TRANSPARENT }).hover(k.c.hover).cursor(Cursor::Pointer).role("button")
 }
 
-fn notes_list(v: &ChangeView, k: &Kit, active: usize, layer: &mut Vec<El>) {
+fn notes_list(s: &Rundr, v: &ChangeView, k: &Kit, active: usize, layer: &mut Vec<El>) {
     let c = &k.c;
     let listed = v.listed_notes();
     let active = active.min(listed.len().saturating_sub(1));
@@ -215,6 +222,9 @@ fn notes_list(v: &ChangeView, k: &Kit, active: usize, layer: &mut Vec<El>) {
         if let Some(origin) = &origin {
             head = head.child(text(origin.clone()).font(k.ty.small).color(c.text_faint).single_line().key("commit"));
         }
+        if let Some(words) = v.notes.get(n).and_then(|note| super::sendview::sent_words(&note, rundr_core::model::now_ms())) {
+            head = head.child(text(words).font(k.ty.small).color(c.text_faint).single_line().key("sent"));
+        }
         let words = col().key("words").gap(2.0).grow(1.0).min_w(0.0).child(head).child(text(body.clone()).font(k.ty.ui).color(c.text_muted).wrap().key("body"));
         let mut r = list_row(k, format!("notes-row-{pos}"), here).items_start().label(format!("{anchor}{}{}: {body}", if unanchored { " (unanchored)" } else { "" }, origin.as_ref().map_or(String::new(), |o| format!(" ({o})")))).child(words).on_press_tx(move |s: &mut Rundr, tx: &mut Tx| {
             if let Some(id) = s.change_front().map(str::to_owned) {
@@ -231,12 +241,15 @@ fn notes_list(v: &ChangeView, k: &Kit, active: usize, layer: &mut Vec<El>) {
     } else {
         keyed(col().key("notes-list").w_full().px(8.0).pb(8.0).max_h(360.0).min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).children(rows))
     };
+    // "Send review…", where sending is allowed (Settings): it opens a preview and sends nothing itself.
+    let send = s.change_front().and_then(|id| super::sendview::button(s, k, id)).map(|b| row().key("notes-send").w_full().px(16.0).pb(10.0).justify_end().child(b));
     let count = listed.len();
     let title = if count == 1 { "1 note".to_owned() } else { format!("{count} notes") };
-    dialog("change-notes", "Notes", 620.0)
-        .description(title)
-        .fit()
-        .child(body)
+    let mut dialog = dialog("change-notes", "Notes", 620.0).description(title).fit().child(body);
+    if let Some(send) = send {
+        dialog = dialog.child(send);
+    }
+    dialog
         .child(el().key("rule").w_full().h(1.0).fill(c.border_weak).a11y_hidden())
         .child(keys_line(k, "notes-keys", "j k move \u{b7} Enter jumps to the note \u{b7} e edits \u{b7} d d deletes \u{b7} Escape closes"))
         .build(k, layer);
@@ -391,7 +404,7 @@ fn look_section(k: &Kit, looks: &[LookEntry], active: Option<usize>) -> Option<E
     Some(col().key("summary-look").w_full().px(4.0).pb(8.0).child(head).child(col().key("look-list").w_full().max_h(168.0).min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).children(rows)))
 }
 
-fn summary(v: &ChangeView, k: &Kit, active: usize, layer: &mut Vec<El>) {
+fn summary(s: &Rundr, v: &ChangeView, k: &Kit, active: usize, layer: &mut Vec<El>) {
     let c = &k.c;
     let Some(summary) = v.summary() else { return };
     let f = summary.figures;
@@ -428,6 +441,8 @@ fn summary(v: &ChangeView, k: &Kit, active: usize, layer: &mut Vec<El>) {
     }
     let list = keyed(col().key("summary-list").w_full().px(4.0).max_h(240.0).min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).children(rows));
     let export = Button::new("Export notes").variant(ButtonVariant::Contrast).on_press_tx(|s: &mut Rundr, tx: &mut Tx| s.change_export(tx)).build(k).key("export");
+    // "Send review…", where sending is allowed (Settings): it opens a preview and sends nothing itself.
+    let send = s.change_front().and_then(|id| super::sendview::button(s, k, id));
     let footer = row()
         .key("summary-footer")
         .w_full()
@@ -436,6 +451,7 @@ fn summary(v: &ChangeView, k: &Kit, active: usize, layer: &mut Vec<El>) {
         .gap(12.0)
         .items_center()
         .child(text("Writes notes.md in the session\u{2019}s folder and copies it").font(k.ty.small).color(c.text_faint).truncate().min_w(0.0).grow(1.0).key("export-says"))
+        .children(send)
         .child(export);
     // A walkthrough carried from an earlier range says so here and in the export: how many of its excerpts no longer match.
     let stale = v.all_ref().walkthrough.as_ref().and_then(rundr_explain::lineage::stale_note).map(|words| text(words).font(k.ty.small).color(c.text_muted).key("summary-stale").wrap());

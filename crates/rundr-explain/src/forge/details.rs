@@ -135,6 +135,21 @@ pub enum RequestState {
     Closed,
 }
 
+/// The three commits GitLab places a comment on a diff by (`diff_refs` of a merge request): the merge base, the target branch's tip it was compared with, and
+/// the head. t3code reads them the same way for a review's positions (`getDiffRefs`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DiffRefs {
+    pub base_sha: String,
+    pub start_sha: String,
+    pub head_sha: String,
+}
+
+fn diff_refs_of(mr: &Value) -> Option<DiffRefs> {
+    let refs = mr.get("diff_refs").filter(|r| r.is_object())?;
+    let sha = |k: &str| text(refs, k).filter(|s| !s.is_empty()).map(str::to_string);
+    Some(DiffRefs { base_sha: sha("base_sha")?, start_sha: sha("start_sha")?, head_sha: sha("head_sha")? })
+}
+
 /// Everything the Overview shows of one request.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RequestDetails {
@@ -154,6 +169,8 @@ pub struct RequestDetails {
     pub source_branch: String,
     pub target_branch: String,
     pub head_sha: Option<String>,
+    /// GitLab's `diff_refs` of the request (the three commits a comment's position is placed against); none on GitHub, and where GitLab has not made the diff yet.
+    pub diff_refs: Option<DiffRefs>,
     /// Unix seconds.
     pub created_at: Option<i64>,
     pub updated_at: Option<i64>,
@@ -273,7 +290,7 @@ impl CheckCounts {
 // ---- reading -----------------------------------------------------------------------------------------------------------------------
 
 /// `text` with every control character but a line break or a tab replaced by a space, and cut to `max` bytes at a character boundary.
-fn cap_text(raw: &str, max: usize) -> (String, bool) {
+pub(super) fn cap_text(raw: &str, max: usize) -> (String, bool) {
     let mut out = String::with_capacity(raw.len().min(max));
     let mut cut = false;
     for c in raw.chars() {
@@ -477,6 +494,7 @@ pub fn parse_github_details(raw: &str, number: u64, host: &str) -> Result<Reques
         source_branch: line(text(&v, "headRefName")),
         target_branch: line(text(&v, "baseRefName")),
         head_sha: text(&v, "headRefOid").filter(|s| !s.is_empty()).map(str::to_string),
+        diff_refs: None,
         created_at: text(&v, "createdAt").and_then(parse_time),
         updated_at: text(&v, "updatedAt").and_then(parse_time),
         reviewers: reviewers_sorted(reviewers),
@@ -700,6 +718,7 @@ pub fn gitlab_details(mr: &Value, graphql: Option<&Value>, approvals: Option<&Va
         source_branch: line(field_text(mr, &["source_branch", "sourceBranch"])),
         target_branch: line(field_text(mr, &["target_branch", "targetBranch"])),
         head_sha: text(mr, "sha").filter(|s| !s.is_empty()).map(str::to_string),
+        diff_refs: diff_refs_of(mr),
         created_at: field_text(mr, &["created_at", "createdAt"]).and_then(parse_time),
         updated_at: field_text(mr, &["updated_at", "updatedAt"]).and_then(parse_time),
         reviewers: gitlab_reviewers(mr, node, approvals),

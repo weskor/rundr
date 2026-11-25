@@ -25,6 +25,10 @@ pub mod caveat;
 pub mod commitpick;
 pub mod commits;
 pub mod cover;
+pub mod discuss;
+pub mod discussview;
+pub mod ask;
+pub mod askview;
 pub mod diagram;
 pub mod dwell;
 pub mod files;
@@ -32,6 +36,7 @@ pub mod header;
 pub mod instructions;
 pub mod fixture_caveats;
 pub mod fixture;
+pub mod fixture_discuss;
 pub mod fixture_commits;
 pub mod fixture_split;
 pub mod fixture_ws;
@@ -61,6 +66,8 @@ pub mod fixture_overview;
 pub mod overview_view;
 pub mod rows;
 pub mod select;
+pub mod send;
+pub mod sendview;
 pub mod split;
 pub mod splitrow;
 pub mod splitview;
@@ -104,6 +111,12 @@ mod instructions_tests;
 mod uncommitted_tests;
 #[cfg(test)]
 mod kinds_tests;
+#[cfg(test)]
+mod ask_tests;
+#[cfg(test)]
+mod discuss_tests;
+#[cfg(test)]
+mod send_tests;
 
 use crate::state::{Host, Rundr};
 use blobs::Blobs;
@@ -354,6 +367,8 @@ pub struct ChangeView {
     pub cursor: usize,
     pub seq: Sequencer,
     pub search: Search,
+    /// The prompt asking the agent about lines, or the list of agents it waits on ([`ask`]).
+    pub ask: Option<ask::Ask>,
     /// The rows in the scroll viewport, as the list last reported.
     pub visible: Range<usize>,
     /// What has been read, and the session it is saved in.
@@ -477,6 +492,8 @@ pub struct ChangeView {
     pub hide_tests: bool,
     /// The one hidden test file that is shown for this visit, because a jump went to it: it hides again when the cursor leaves it.
     visit: Option<String>,
+    /// The request's existing discussion on this view's diff: its threads, where they sit among the rows and which are unfolded (see `discuss`).
+    pub discuss: discuss::Threads,
 }
 
 impl ChangeView {
@@ -497,6 +514,7 @@ impl ChangeView {
             cursor: 0,
             seq: Sequencer::default(),
             search: Search::default(),
+            ask: None,
             visible: 0..0,
             cover: Cover::default(),
             walkthrough: None,
@@ -553,6 +571,7 @@ impl ChangeView {
             kind_map: HashMap::new(),
             hide_tests: false,
             visit: None,
+            discuss: discuss::Threads::default(),
             was_read: None,
             columns: 0,
             digits: 3,
@@ -578,6 +597,8 @@ impl ChangeView {
     /// note (listed as unanchored) rather than dropped. True when that is what became of the draft.
     pub fn fill_carrying(&mut self, loaded: Loaded, anchor: Option<&Anchor>, left: Option<Left<'_>>) -> bool {
         let Loaded { change, patch, index, blobs, session, extra, .. } = loaded;
+        // Where threads sit is by the old range's numbers: they are placed again for the new one (`requests::discussion`).
+        self.discuss_forget_places();
         // The composer first, while the range it is in is still the view's.
         let mut put_back = None;
         let mut draft_saved = false;
@@ -779,7 +800,7 @@ impl ChangeView {
             return Err(format!("{} is not counted toward coverage", file.path));
         }
         let hunk = match row {
-            Row::Hunk { h, .. } | Row::Ws { h, .. } | Row::Line { h, .. } | Row::Saved { h, .. } | Row::Compose { h, .. } => Some(h as usize),
+            Row::Hunk { h, .. } | Row::Ws { h, .. } | Row::Line { h, .. } | Row::Saved { h, .. } | Row::Thread { h, .. } | Row::Compose { h, .. } => Some(h as usize),
             Row::Bar { gap, .. } | Row::Ctx { gap, .. } => Some(gap as usize),
             Row::File(_) | Row::Note(_) | Row::Code { .. } | Row::HiddenTests { .. } => None,
         };
@@ -855,7 +876,7 @@ impl ChangeView {
     /// lines hold the cursor's line, else the first on the hunk; none when no step is on it (or the cursor is on a file's header).
     pub fn step_at_cursor(&self) -> Option<usize> {
         let (f, h, lines): (u32, u32, Vec<u32>) = match self.row(self.cursor)? {
-            Row::Hunk { f, h } | Row::Ws { f, h } | Row::Saved { f, h, .. } | Row::Compose { f, h } => (f, h, Vec::new()),
+            Row::Hunk { f, h } | Row::Ws { f, h } | Row::Saved { f, h, .. } | Row::Thread { f, h, .. } | Row::Compose { f, h } => (f, h, Vec::new()),
             // A row can hold two lines (a split row; a whitespace-only pair drawn as one): either may be the step's.
             Row::Line { f, h, i } => (f, h, self.row_lines(f as usize, h as usize, i)),
             Row::Bar { f, gap } | Row::Ctx { f, gap, .. } => (f, gap, Vec::new()),
@@ -1020,7 +1041,7 @@ impl ChangeView {
         let hunks = file.hunks.len() as u32;
         Some(match row {
             Row::File(_) | Row::Note(_) | Row::Code { .. } | Row::HiddenTests { .. } => Anchor { path, hunk: None, line: None },
-            Row::Hunk { h, .. } | Row::Ws { h, .. } | Row::Saved { h, .. } | Row::Compose { h, .. } => Anchor { path, hunk: Some(h), line: None },
+            Row::Hunk { h, .. } | Row::Ws { h, .. } | Row::Saved { h, .. } | Row::Thread { h, .. } | Row::Compose { h, .. } => Anchor { path, hunk: Some(h), line: None },
             Row::Line { h, i, .. } => Anchor { path, hunk: Some(h), line: Some(i) },
             Row::Bar { gap, .. } | Row::Ctx { gap, .. } => Anchor { path, hunk: Some(gap).filter(|g| *g < hunks), line: None },
         })
@@ -1108,6 +1129,7 @@ impl ChangeView {
                 }
             }
             Row::Saved { n, .. } => Cow::Owned(self.notes.get(n as usize).map(|note| note.body.clone()).unwrap_or_default()),
+            Row::Thread { t, .. } => Cow::Owned(self.discuss.text_of(t as usize)),
             Row::Code { no } => Cow::Borrowed(self.buffer_text(no)),
             Row::HiddenTests { n } => Cow::Owned(kinds::bar_text(n)),
         }
@@ -1187,7 +1209,7 @@ impl ChangeView {
             Row::File(_) => view::FILE_H,
             Row::Bar { .. } | Row::Hunk { .. } | Row::Ws { .. } | Row::HiddenTests { .. } => view::BAR_H,
             Row::Note(_) => view::NOTE_H,
-            Row::Saved { .. } | Row::Compose { .. } => 3.0 * view::LINE_H,
+            Row::Saved { .. } | Row::Compose { .. } | Row::Thread { .. } => 3.0 * view::LINE_H,
             Row::Line { .. } | Row::Ctx { .. } | Row::Code { .. } => {
                 let [width, _] = self.scroll_box.get();
                 let bar = layout::bar_w(crate::settings::ChangeStyle::Fill);
@@ -1453,6 +1475,9 @@ impl ChangeView {
 
     /// The next useful key for what is under the cursor.
     pub fn hint(&self) -> &'static str {
+        if self.ask_typing() {
+            return "Enter types the question into the agent's terminal \u{b7} an empty one is fine \u{b7} Escape cancels";
+        }
         if self.compose.is_some() {
             return "Tab moves between the note, Add note and Cancel \u{b7} Escape cancels";
         }
@@ -1464,7 +1489,7 @@ impl ChangeView {
             };
         }
         if self.selection.is_some() {
-            return "j k stretch the selection · c writes a note on it · Escape clears it";
+            return "j k stretch the selection · c writes a note on it · space a asks the agent · Escape clears it";
         }
         match self.row(self.cursor) {
             Some(Row::File(f)) if self.diff.collapsed(f as usize) => "Enter unfolds the file",
@@ -1473,7 +1498,8 @@ impl ChangeView {
             Some(Row::Hunk { .. }) => "Enter shows the code around it · c note on the hunk · ] c next hunk",
             Some(Row::Ws { .. }) => "Enter opens the hunk · every change in it is whitespace only",
             Some(Row::Saved { .. }) => "e edits the note · d d deletes it",
-            Some(Row::Line { .. }) if self.search.query.is_empty() => "j k move · c note · V select lines · / search · q closes the tab",
+            Some(Row::Thread { .. }) => "Enter shows or hides the replies · ] d next thread · [ d previous · space d hides the discussion",
+            Some(Row::Line { .. }) if self.search.query.is_empty() => "j k move · c note · V select lines · space a asks the agent · / search · q closes the tab",
             Some(_) if !self.search.query.is_empty() => "n next match · N previous",
             Some(_) => "j k move · ] c next hunk · / search · q closes the tab",
             None => "",
@@ -1775,6 +1801,7 @@ impl Rundr {
         view.hide_ws = self.settings.change_hide_whitespace;
         view.wrap = self.settings.change_wrap;
         view.hide_tests = self.settings.change_hide_tests;
+        view.discuss.shown = self.settings.change_discussion;
         view.kind_rules = Rc::new(self.settings.change_kinds.clone());
         view.fit_layout(self.settings.change_layout, 0.0);
         view
@@ -1832,6 +1859,7 @@ impl Rundr {
             self.change_load_commits(space);
             self.change_probe_uncommitted(space);
             self.instructions_read_for(space);
+            self.sync_talks();
         }
     }
 
@@ -2084,6 +2112,9 @@ impl Rundr {
     /// Runs one motion or action on the front view.
     pub fn change_act(&mut self, act: Act, tx: &mut Tx) {
         let Some(id) = self.change_front().map(str::to_owned) else { return };
+        if self.change_ask_act(&id, act, tx) {
+            return;
+        }
         match self.changes.get(&id).map(|v| (v.ready_to_read(), v.mode)) {
             Some((true, Mode::Review)) => {}
             // In the player the same keys mean what the player's do (see `playback::WalkAct::of`).
@@ -2142,6 +2173,11 @@ impl Rundr {
                     }
                 }
                 Act::Open | Act::Activate if v.on_hidden_bar() => show_tests = true,
+                Act::Activate if v.discuss_on_thread().is_some() => {
+                    if let Some(t) = v.discuss_on_thread() {
+                        v.discuss_activate(t);
+                    }
+                }
                 Act::Open | Act::Activate => {
                     let on_file = matches!(v.row(v.cursor), Some(Row::File(f)) if !v.diff.collapsed(f as usize));
                     if act == Act::Activate && on_file {
@@ -2199,6 +2235,12 @@ impl Rundr {
                 v.cursor = i;
                 if let Err(w) = v.open_at_cursor(tx) {
                     want = Some(w);
+                }
+            } else if let Row::Thread { t, .. } = v.rows[i] {
+                // A thread's card takes a press for its cursor only (its buttons and links are its own); a resolved one folded to its line opens.
+                v.move_to(i, tx);
+                if v.discuss.folded(t as usize) {
+                    v.discuss_activate(t as usize);
                 }
             } else {
                 v.move_to(i, tx);
@@ -2339,6 +2381,11 @@ impl Rundr {
         if mode == Mode::Overview {
             self.requests.want_details(&id, false);
             self.poll_request_details();
+        }
+        // The request's threads are read when Review or the Overview is first shown (see `requests::discussion`).
+        if matches!(mode, Mode::Review | Mode::Overview) {
+            self.requests.want_talk(&id, false);
+            self.poll_request_discussions();
         }
         self.change_remember(tx);
     }

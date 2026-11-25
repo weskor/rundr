@@ -2,14 +2,15 @@
 //! A note sits on a line of a hunk, on a selection of its lines or on the whole hunk. Writing a note where one already
 //! is edits that one, and saving a note empty deletes it. Like coverage the file is written through `rundr_explain::store`
 //! (atomic), a moment after the last change, and at once when the view closes, the space is left or the app quits. Notes
-//! stay in the session's folder on this computer; nothing here sends them anywhere.
+//! stay in the session's folder on this computer. The one way they leave it is "Send review" (`super::send`, GitLab only, off unless
+//! the setting allows it, after a preview and its confirm button), which stamps each note it sent with `posted` ([`Notes::mark_posted`]).
 //!
 //! [`Notes`] is a handle shared by every view of one session in this process (see [`super::shared`] and [`super::cover`], which has
 //! the same rules for a failed write: it stays unsaved, is tried again, and is reported once for a run of failures).
 
 use super::shared::Registry;
 use rundr_explain::credit::CommitNote;
-use rundr_explain::model::{DiffFile, Hunk, Note, NoteScope, NotesFile, Sha};
+use rundr_explain::model::{DiffFile, Hunk, Note, NoteScope, NotesFile, PostMark, Sha};
 use rundr_explain::store::{self, StoreError};
 use std::cell::{Ref, RefCell};
 use std::path::PathBuf;
@@ -242,6 +243,28 @@ impl Notes {
         Some(removed)
     }
 
+    /// Stamps the notes with these ids as sent in a review (their text and `updated_at` are untouched, so a later edit shows as one). The notes are written
+    /// at once: a note that was sent must never be sent again because a write was late. How many were stamped.
+    pub fn mark_posted(&self, ids: &[String], mark: &PostMark, now: f64) -> usize {
+        let stamped = {
+            let mut s = self.shared.borrow_mut();
+            let mut n = 0;
+            for note in s.file.notes.iter_mut().filter(|note| ids.contains(&note.id)) {
+                note.posted = Some(mark.clone());
+                n += 1;
+            }
+            if n > 0 {
+                s.touched(now);
+            }
+            n
+        };
+        if stamped > 0 {
+            // A write that fails stays unsaved and is tried again by the debounce, as every write of the notes is.
+            let _ = self.flush();
+        }
+        stamped
+    }
+
     /// Adds to these notes every note of `other` (the notes of the range a view has left) that they do not have yet, by id; the ones they
     /// have are left as they are. What was written in `other` while the new range loaded is kept this way. True when notes were added
     /// (they are then due to be written, from `now`).
@@ -331,6 +354,7 @@ fn draft(file: &DiffFile, hunk: &Hunk, scope: Scope, body: String) -> Option<Not
         body,
         created_at: now.clone(),
         updated_at: now.clone(),
+        posted: None,
     };
     Some(match scope {
         Scope::Hunk => note(NoteScope::Hunk, None, None, None, None, None),

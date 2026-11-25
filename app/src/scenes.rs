@@ -82,8 +82,13 @@ pub const SCENES: &[Scene] = &[
     ("change-overview", change_overview),
     ("change-overview-tell", change_overview_tell),
     ("change-overview-none", change_overview_none),
+    ("change-discussion", change_discussion),
+    ("change-discussion-split", change_discussion_split),
+    ("change-discussion-overview", change_discussion_overview),
     ("change-tab-behind", change_tab_behind),
     ("change-git", change_git),
+    ("change-ask", change_ask),
+    ("change-send-review", change_send_review),
 ];
 
 /// Whether this run was asked for a scene: the window then starts from it, not from a core.
@@ -545,6 +550,54 @@ fn change_overview_none(s: &mut Rundr) {
     }
 }
 
+/// The request of `sp1` (a GitLab merge request, !565) with its seven threads (`change::fixture_discuss`) as the cache has them, for the view `v`
+/// (put in the scene): the threads are placed against its diff by hand and the view takes them. A scene never calls a forge.
+fn with_discussion(s: &mut Rundr, v: crate::change::ChangeView) {
+    use crate::change::fixture_discuss;
+    use rundr_explain::forge::{Checks, Review};
+    use rundr_explain::model::Forge;
+    found(s, "sp1", request(Forge::Gitlab, 565, "Carry the section git prints after the second @@", "acme/rundr", Checks::Running, Review::ChangesRequested, "main"));
+    let index = v.index.clone().unwrap_or_else(|| unreachable!("the scene's view has loaded"));
+    let range = (index.base.clone(), index.head.clone());
+    let talk = crate::requests::discussion::Talk::new(fixture_discuss::discussions(rundr_core::model::now_ms()), fixture_discuss::placements(&index), Some(range));
+    s.requests.talks.insert("sp1".into(), talk);
+    s.changes.insert("sp1".into(), v);
+    s.sync_talks();
+}
+
+/// `change-review` for a worktree whose merge request has a discussion: five of its seven threads wait for an answer. Under the lines they are on
+/// are a thread with two replies ("2 replies"), one on a removed line, one with a picture that is not fetched (its address is text), and a resolved
+/// one folded to a muted line; a bubble marks each line in column A; the header says "5 unresolved". One thread is about a line that has since
+/// changed and one is about a file this change does not touch (both only in the Overview), and one is on the request as a whole.
+fn change_discussion(s: &mut Rundr) {
+    use crate::change::{ChangeView, fixture};
+    change_space(s, 3);
+    let v = ChangeView::ready(1, fixture::loaded(&explain_root(), fixture::Seed::default()), None);
+    with_discussion(s, v);
+}
+
+/// `change-discussion` in the split layout (a golden at 1600x1000): a thread is a row across both halves, under the pair it is on.
+fn change_discussion_split(s: &mut Rundr) {
+    use crate::change::{ChangeView, fixture};
+    change_space(s, 3);
+    s.settings.change_layout = crate::settings::ChangeLayout::Split;
+    let mut v = ChangeView::new(1);
+    v.fit_layout(crate::settings::ChangeLayout::Split, 0.0);
+    v.fill(fixture::loaded(&explain_root(), fixture::Seed::default()), None);
+    with_discussion(s, v);
+}
+
+/// The Overview of `change-discussion`: the Discussion section lists the seven threads, the five that wait for an answer first, the outdated ones
+/// flagged with the caveat mark and the place they were written on.
+fn change_discussion_overview(s: &mut Rundr) {
+    use crate::change::{ChangeView, fixture, fixture_overview};
+    change_space(s, 3);
+    let v = ChangeView::ready(1, fixture::loaded(&explain_root(), fixture::Seed::default()), None);
+    with_discussion(s, v);
+    s.requests.details.insert("sp1".into(), crate::requests::Detail::new(crate::requests::Fetch::Ready, Some(fixture_overview::details(rundr_core::model::now_ms()))));
+    in_overview(s);
+}
+
 /// The Change view of `sp1` in Overview mode: the view, and the space's saved mode.
 fn in_overview(s: &mut Rundr) {
     if let Some(v) = s.changes.get_mut("sp1") {
@@ -895,13 +948,18 @@ fn change_read_rest(s: &mut Rundr) {
     in_player(s, v);
 }
 
-/// [`change_read`] in a space whose agent terminal is there (`p1`, on `t1`, running Claude Code) and that tells its agent: a question pressed on the
-/// page is typed into that terminal, not copied.
+/// [`change_read`] in a space whose agent terminal is there (`p1`, on `t1`, running Claude Code): a question pressed on the page is typed into that
+/// terminal, not copied. The space's "Tell the agent" is off, as it is by default: a question is the person's own press and does not need it.
 fn change_read_agent(s: &mut Rundr) {
     change_read(s);
-    s.model.set_word("t1", Some("working".into()), Some("claude-code".into()), true);
+    listing(
+        s,
+        json!([
+            { "address": "t1", "argv": ["claude"], "title": "rundr", "state": "live", "status": { "state": "idle", "app": "claude-code" } },
+            { "address": "t2", "argv": ["/bin/zsh"], "title": "herdr-core", "state": "live", "status": "idle" },
+        ]),
+    );
     screen(s, "p1", "t1", "claude> ");
-    s.set_tell("sp1", Some(true), None);
 }
 
 /// The Read layout on a walkthrough that was carried into this range from an earlier head (`fixture::walkthrough_stale`), at its fourth step, for a window 1600
@@ -1150,6 +1208,58 @@ fn change_bars(s: &mut Rundr) {
 
 fn change_classic(s: &mut Rundr) {
     styled(s, crate::settings::ChangeStyle::Classic);
+}
+
+/// Review with a selection of two lines and the prompt that asks the agent about them open, a question typed in it. The second tab (`tests`, `p2` on
+/// `t2`) runs Claude Code, so Enter types the question into it (nothing reaches a core here: the terminal is only a name) and the toast's "Show
+/// terminal" selects that tab.
+fn change_ask(s: &mut Rundr) {
+    use crate::change::{ChangeView, ask::Ask, fixture, rows::Row, select::Selection};
+    change_space(s, 3);
+    listing(
+        s,
+        json!([
+            { "address": "t1", "argv": ["/bin/zsh"], "title": "rundr", "state": "live", "status": "idle" },
+            { "address": "t2", "argv": ["claude"], "title": "herdr-core", "state": "live", "status": { "state": "idle", "app": "claude-code" } },
+        ]),
+    );
+    let mut v = ChangeView::ready(1, fixture::loaded(&explain_root(), fixture::Seed { reading: fixture::Reading::Partial, ..Default::default() }), None);
+    v.selection = Some(Selection { f: 0, h: 0, anchor: 4, head: 5 });
+    if let Some(at) = v.rows.iter().position(|r| *r == (Row::Line { f: 0, h: 0, i: 5 })) {
+        v.cursor = at;
+    }
+    v.ask = v.ask_review().ok().map(Ask::Prompt);
+    s.changes.insert("sp1".into(), v);
+    s.change_ask_edit = rune::TextEdit::new("Why is the section trimmed here and not where it is read?");
+    s.change_ask_edit.focused = true;
+}
+
+/// The preview of sending a review (a golden at 1280x800): Review with the Change view's dialog open over it: "Send 5 comments to !565?", the request's
+/// title and target, "As weskor on gitlab.com", the five comments as they will be posted (a line, a selection, a removed line, a whole hunk, and a note
+/// whose hunk is gone, which goes as a comment on the request with its place quoted) and, under "Not sent", an empty note and a note that was sent and
+/// edited since ("Send again"), with a line for the one that was sent and is as it was. The request is fixed data and the send is
+/// [`crate::change::send::scene_post`]: a scene calls no forge, and a script can press the buttons (`RUNDR_SEND_OUTCOME` says how it ends). The session's
+/// notes are the scene's own (`fixture::send_notes`).
+fn change_send_review(s: &mut Rundr) {
+    use crate::change::{ChangeView, fixture, fixture_overview};
+    use rundr_explain::forge::{Checks, DiffRefs, Review};
+    use rundr_explain::model::Forge;
+    change_space(s, 3);
+    s.settings.allow_posting = true;
+    let now = rundr_core::model::now_ms();
+    let root = explain_root();
+    if let Ok(dir) = rundr_explain::paths::session_dir_in(&root, &fixture::change()) {
+        let _ = rundr_explain::store::save_notes(&dir, &fixture::send_notes(now));
+    }
+    let seed = fixture::Seed { reading: fixture::Reading::Marked, ..Default::default() };
+    s.changes.insert("sp1".into(), ChangeView::ready(1, fixture::loaded(&root, seed), None));
+    found(s, "sp1", request(Forge::Gitlab, fixture_overview::NUMBER, fixture_overview::TITLE, "acme/rundr", Checks::Passing, Review::Pending, "develop"));
+    let mut details = fixture_overview::details(now);
+    details.head_sha = Some(fixture::HEAD.to_owned());
+    details.diff_refs = Some(DiffRefs { base_sha: fixture::BASE.to_owned(), start_sha: fixture::BASE.to_owned(), head_sha: fixture::HEAD.to_owned() });
+    s.requests.details.insert("sp1".into(), crate::requests::Detail::new(crate::requests::Fetch::Ready, Some(details)));
+    s.requests.know_viewer("gitlab.com", "weskor");
+    let _ = s.change_send_open();
 }
 
 #[cfg(test)]

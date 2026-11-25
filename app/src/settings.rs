@@ -299,6 +299,9 @@ pub struct Settings {
     pub change_kinds: Vec<rundr_explain::kinds::KindRule>,
     /// The Change view wraps long lines inside the text column instead of scrolling them sideways (`space l`, the Diff options menu).
     pub change_wrap: bool,
+    /// The Change view shows the request's existing discussion (its review threads) under the lines they are on, read-only (`space d`, the Diff options
+    /// menu). On by default; it does something only for a space that has a request.
+    pub change_discussion: bool,
     /// The Change view's layout for a changed line: `unified` (default) or `split`, the old text left and the new right (`space v`, the Diff
     /// options menu). Split falls back to unified where the diff column is narrower than two halves; the choice stays.
     pub change_layout: ChangeLayout,
@@ -323,6 +326,10 @@ pub struct Settings {
     pub explain_instructions: String,
     /// Look for the open pull or merge request of each space's branch in the background (`gh`, `glab`) and show it under the space.
     pub watch_requests: bool,
+    /// Allow "Send review" in the Change view: with it on, the person can send their own notes to the space's open GitLab merge request as one review,
+    /// under their account, after a preview and its confirm button (`rundr_explain::forge::post`). Off by default: until it is turned on, rundr only reads
+    /// from forges. Never approves, merges, replies or resolves, with this on or off.
+    pub allow_posting: bool,
     /// Speak a walkthrough's narration with the system's speech (macOS), the lit word following the voice. Off, or where there is no
     /// speech engine, the narration plays in silence at its own pace. The mute button and `m` in the player flip it.
     pub speak_narration: bool,
@@ -347,6 +354,7 @@ impl Default for Settings {
             change_hide_tests: false,
             change_kinds: Vec::new(),
             change_wrap: false,
+            change_discussion: true,
             change_layout: ChangeLayout::Unified,
             walk_layout: WalkLayout::Read,
             walk_map: false,
@@ -355,6 +363,7 @@ impl Default for Settings {
             explain_env: Vec::new(),
             explain_instructions: String::new(),
             watch_requests: true,
+            allow_posting: false,
             speak_narration: true,
             narration_voice: String::new(),
             sounds: true,

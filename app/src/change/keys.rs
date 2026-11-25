@@ -96,6 +96,13 @@ pub enum Act {
     /// `] g` and `[ g`: the next (newer) and the previous (older) commit, and from the newest or the oldest back to All changes.
     NextCommit,
     PrevCommit,
+    /// `] d` and `[ d`: the next and the previous thread of the request's discussion among the rows (see `discuss`).
+    NextThread,
+    PrevThread,
+    /// `space d` and `change.option:discussion`: show the request's discussion under the lines, or hide it (Diff options).
+    ToggleDiscussion,
+    /// `space a`, `a` and `change.ask`: ask the agent about the selection, the cursor's line, or in the Read layout the line of an excerpt (see `ask`).
+    Ask,
 }
 
 impl Act {
@@ -167,6 +174,8 @@ pub const BINDINGS: &[(&[&str], Act)] = &[
     (&["[", "l"], Act::PrevLook),
     (&["]", "g"], Act::NextCommit),
     (&["[", "g"], Act::PrevCommit),
+    (&["]", "d"], Act::NextThread),
+    (&["[", "d"], Act::PrevThread),
     (&["z", "o"], Act::Open),
     (&["z", "k"], Act::OpenUp),
     (&["z", "j"], Act::OpenDown),
@@ -185,8 +194,10 @@ pub const BINDINGS: &[(&[&str], Act)] = &[
     (&["space", "l"], Act::ToggleWrap),
     (&["space", "y"], Act::CycleStyle),
     (&["space", "v"], Act::ToggleLayout),
+    (&["space", "d"], Act::ToggleDiscussion),
     (&["z", "l"], Act::ScrollRight),
     (&["z", "h"], Act::ScrollLeft),
+    (&["space", "a"], Act::Ask),
 ];
 
 /// Prefixes with nothing bound on their own to fire. After `space` the next key is swallowed even when it starts nothing (a
@@ -321,6 +332,8 @@ pub fn listing() -> Vec<(String, &'static str)> {
         ("[ l", "Previous step that asks for a close look"),
         ("] g", "Next source: the commits of the change from the oldest to the newest, then the uncommitted changes while the tree is dirty, then All changes"),
         ("[ g", "Previous source, the other way round: from All changes to the uncommitted changes, then the newest commit and so back"),
+        ("] d", "Next thread of the request's discussion under a line (read-only: it is the forge's, and nothing you do to a thread is sent to it)"),
+        ("[ d", "Previous thread of the request's discussion"),
         ("z o", "Open the collapsed lines or the code around a hunk"),
         ("z k", "On a bar of collapsed lines: open a chunk of them, up"),
         ("z j", "On a bar of collapsed lines: open a chunk of them, down"),
@@ -338,9 +351,11 @@ pub fn listing() -> Vec<(String, &'static str)> {
         ("space l", "Wrap long lines in the text column, or scroll them sideways (Diff options)"),
         ("space y", "Change style: fill, bars, classic, in turn (Diff options)"),
         ("space v", "Layout: unified, or split with the old text left and the new right where the diff has room (Diff options)"),
+        ("space d", "Show the request's discussion under the lines it is on, or hide it (Diff options)"),
         ("z l", "Scroll the code sideways to the right (both halves of a split row move together)"),
         ("z h", "Scroll the code sideways to the left"),
         ("space o", "Move the keys into the file tree and back: j k move, h l close or open a folder, Enter jumps to the file, / filters, Escape gives the keys back"),
+        ("space a", "Ask the agent about the selection (the cursor's line with none): a one-line prompt, Enter types a reference to the lines into the space's agent terminal (a is the same key, and the one in the Read layout)"),
     ];
     rows.iter().map(|(k, a)| ((*k).to_owned(), *a)).collect()
 }

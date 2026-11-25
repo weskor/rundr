@@ -246,6 +246,10 @@ fn subbar(s: &Rundr, v: Option<&ChangeView>, k: &Kit, layer: &mut Vec<El>) -> El
             figures = figures.child(figure(k, "change-files-viewed", files));
         }
     }
+    // The request's threads that wait for an answer: pressing it goes to the first (see `discuss`).
+    if let Some(chip) = v.filter(|v| matches!(v.mode, Mode::Review | Mode::Overview)).and_then(|v| super::discussview::unresolved_chip(v, k)) {
+        figures = figures.child(chip);
+    }
     // The disk moved on while a note, a selection or a panel was open: the reload waits, and the chip says so and reads it now when pressed.
     if let Some(chip) = v.and_then(|v| super::uncommitted::stale_chip(v, k)) {
         figures = figures.child(chip);

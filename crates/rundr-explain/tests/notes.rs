@@ -71,6 +71,7 @@ fn note(id: &str, f: impl FnOnce(&mut Note)) -> Note {
         body: String::new(),
         created_at: "2026-11-18T10:00:00.000Z".to_string(),
         updated_at: "2026-11-18T10:00:00.000Z".to_string(),
+        posted: None,
     };
     f(&mut n);
     n

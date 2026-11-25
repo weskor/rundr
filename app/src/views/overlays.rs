@@ -21,6 +21,7 @@ pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>) {
             Overlay::Confirm { title, detail, action, command, args } => confirm(k, title, detail, action, command, args, layer),
             Overlay::Prompt { title, hint, command, args } => prompt(s, k, title, hint, command, args, layer),
             Overlay::Instructions { repo_key, name } => crate::change::instructions::dialog(s, k, repo_key, name, layer),
+            Overlay::SendReview => crate::change::sendview::build(s, k, layer),
             Overlay::Peek { address } => layer.extend(peek(s, cx, k, address)),
         }
     }

@@ -42,9 +42,17 @@ case "$tool $1 $2" in
           *"notes(filter: ONLY_COMMENTS, last: 50)"*) key=glab_watch_lean;;
           *) key=glab_graphql;;
         esac;;
+      */draft_notes/bulk_publish) key=glab_publish;;
+      */draft_notes/[0-9]*) key=glab_draft_delete;;
+      */draft_notes|*/draft_notes\?*)
+        case " $* " in
+          *" POST "*) key=glab_draft_create;;
+          *) key=glab_drafts;;
+        esac;;
       *pipelines/*/jobs*) key=glab_jobs;;
       */approvals) key=glab_approvals;;
       */notes\?*) key=glab_notes;;
+      */discussions\?*) key=glab_discussions;;
       user) key=glab_user;;
       projects/[0-9]*) key=glab_project;;
       *) key=glab_api;;
@@ -183,20 +191,43 @@ impl World {
         self
     }
 
+    /// The calls in the log. An argument (or the stdin) of several lines, as a GraphQL query is, is one argument: the lines after the marked one are its.
     pub fn calls(&self) -> Vec<Call> {
+        #[derive(Clone, Copy, PartialEq)]
+        enum Open {
+            Arg,
+            Input,
+            Neither,
+        }
         let text = std::fs::read_to_string(self.shim.path.join("calls.log")).unwrap_or_default();
         let mut calls: Vec<Call> = Vec::new();
+        let mut open = Open::Neither;
         for line in text.lines() {
             if let Some(tool) = line.strip_prefix("CALL ") {
                 calls.push(Call { tool: tool.to_string(), args: Vec::new(), env: String::new(), input: String::new(), login: String::new() });
+                open = Open::Neither;
             } else if let (Some(arg), Some(call)) = (line.strip_prefix("ARG "), calls.last_mut()) {
                 call.args.push(arg.to_string());
+                open = Open::Arg;
             } else if let (Some(env), Some(call)) = (line.strip_prefix("ENV "), calls.last_mut()) {
                 call.env = env.to_string();
+                open = Open::Neither;
             } else if let (Some(login), Some(call)) = (line.strip_prefix("LOGIN "), calls.last_mut()) {
                 call.login = login.to_string();
+                open = Open::Neither;
             } else if let (Some(input), Some(call)) = (line.strip_prefix("IN "), calls.last_mut()) {
                 call.input = input.to_string();
+                open = Open::Input;
+            } else if let Some(call) = calls.last_mut() {
+                let target = match open {
+                    Open::Arg => call.args.last_mut(),
+                    Open::Input => Some(&mut call.input),
+                    Open::Neither => None,
+                };
+                if let Some(target) = target {
+                    target.push('\n');
+                    target.push_str(line);
+                }
             }
         }
         calls

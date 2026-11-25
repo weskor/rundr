@@ -94,7 +94,7 @@ impl ChangeView {
         Some(Compose { target, existing })
     }
 
-    /// What goes among the diff's rows besides its lines: the saved notes, and the composer.
+    /// What goes among the diff's rows besides its lines: the request's threads, the saved notes, and the composer.
     pub(super) fn inserts(&self) -> Inserts {
         let notes = self
             .notes
@@ -114,7 +114,7 @@ impl ChangeView {
             let (f, h) = c.target.hunk();
             ComposeAt { f, h, after: c.target.after(), editing: c.existing.map(|n| n as u32) }
         });
-        Inserts { notes, compose }
+        Inserts { threads: self.discuss.inserts(), notes, compose }
     }
 
     /// Whether line `i` of hunk `h` of file `f` is in the selection.
@@ -214,7 +214,7 @@ impl ChangeView {
             return self.note_target_of(n as usize).map(|t| (t, Some(n as usize))).ok_or_else(|| "That note's hunk is not in this diff.".to_owned());
         }
         match (whole_hunk, self.selection, row) {
-            (true, _, Row::Hunk { f, h } | Row::Line { f, h, .. } | Row::Saved { f, h, .. }) => hunk_note(f, h),
+            (true, _, Row::Hunk { f, h } | Row::Line { f, h, .. } | Row::Saved { f, h, .. } | Row::Thread { f, h, .. }) => hunk_note(f, h),
             (true, ..) => Err("Put the cursor in a hunk to write a note on it.".to_owned()),
             (false, Some(sel), _) => {
                 let (start, end) = sel.range();

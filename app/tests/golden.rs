@@ -344,6 +344,24 @@ fn change_overview_none() {
     check_sized("change-overview-none", Some("1280x800"));
 }
 
+// The request's existing discussion in Review: threads under their lines (one with replies, one on a removed line, one with a picture shown as words, a
+// resolved one folded to a line), a bubble in column A, "5 unresolved" in the header.
+#[test]
+fn change_discussion() {
+    check_sized("change-discussion", Some("1280x800"));
+}
+
+// The same in the split layout (a thread is a row across both halves), and the Overview's list of every thread.
+#[test]
+fn change_discussion_split() {
+    check_sized("change-discussion-split", Some("1600x1000"));
+}
+
+#[test]
+fn change_discussion_overview() {
+    check_sized("change-discussion-overview", Some("1280x800"));
+}
+
 // The Change view open behind a real tab: its tab in the strip, not selected, the panes of the first tab below.
 #[test]
 fn change_tab_behind() {
@@ -371,4 +389,16 @@ fn change_caveats_overview() {
 #[test]
 fn change_instructions() {
     check_sized("change-instructions", Some("1280x800"));
+}
+
+// Asking the agent about a selection: Review with two lines selected and the prompt open under the diff, a question typed in it.
+#[test]
+fn change_ask() {
+    check_sized("change-ask", Some("1280x800"));
+}
+
+// Sending a review: the preview dialog over Review ("Send 5 comments to !565?", the five comments as they will be posted, what is not sent and why).
+#[test]
+fn change_send_review() {
+    check_sized("change-send-review", Some("1280x800"));
 }

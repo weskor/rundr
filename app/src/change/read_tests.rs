@@ -1,5 +1,5 @@
 //! The Read layout's rules and its window side, in process: pages and the footer's one button, the thresholds, the question's text and what is done
-//! with it (typed into the agent's terminal under the "Tell the agent" rules, else copied), the cursor's moves, the layout's choice and its memory, and
+//! with it (typed into the agent's terminal by the rule asking about lines has too, `ask_tests.rs`, else copied), the cursor's moves, the layout's choice and its memory, and
 //! the dwell that counts an excerpt. What the page draws is read back from `--tree` in `app/tests/change.rs`.
 
 use super::fixture;
@@ -22,9 +22,9 @@ fn read(name: &str) -> Rundr {
     scene(name, "change-read")
 }
 
-/// Terminal `address` runs an agent and `pane` shows it (the helper of the "Tell the agent" tests).
+/// Terminal `address` runs Claude Code, as the core's listing says (a known agent program), and `pane` shows it.
 fn agent(s: &mut Rundr, pane: &str, address: &str) {
-    s.model.set_word(address, Some("working".into()), Some("claude-code".into()), true);
+    s.live.insert(address.to_owned(), serde_json::json!({ "title": address, "program": { "name": "Claude Code", "key": "claude", "icon": "claude", "tint": false, "shell": false, "agent": true } }));
     let term = rundr_term::Terminal::new(crate::theme::terminal_config(&s.settings, s.dark()));
     s.terms.insert(pane.to_owned(), crate::terms::TermSlot { key: pane.to_owned(), address: address.to_owned(), term, channel: None, token: 0, attaching: false, ended: None, lost: false, title: address.to_owned() });
 }
@@ -288,46 +288,42 @@ fn the_poll_marks_a_manual_pages_excerpt_in_read_and_the_whole_step_only_in_play
 const QUESTION: &str = "[rundr] step 4 \"Two small follow-ups\" (src/review/parse.rs:41): Does anything else print a tilde in a patch?";
 
 #[test]
-fn a_question_is_copied_with_a_toast_when_the_space_has_no_agent_or_does_not_tell_it() {
+fn a_question_is_copied_with_a_toast_where_the_space_has_no_agent_and_typed_where_it_has_one_with_tell_the_agent_off() {
     let mut s = read("read-ask-copy");
     let mut tx = Tx::default();
     s.read_ask("sp1", Some(0), &mut tx);
-    assert_eq!(toast_titles(&mut s).first().map(|t| t.0.as_str()), Some("Question copied"));
+    assert_eq!(toast_titles(&mut s).first().map(|t| t.0.as_str()), Some("No agent in this space \u{b7} question copied"));
     assert_eq!(typed(&s), None, "nothing was typed anywhere");
-    // An agent, but the space does not tell it: copied.
-    agent(&mut s, "p1", "t1");
-    assert_eq!(s.tell_target("sp1").as_deref(), Some("p1"));
-    s.read_ask("sp1", Some(0), &mut tx);
-    assert_eq!(typed(&s), None, "Tell the agent is off");
-    // On, but no agent terminal: copied, and the toast says why.
-    let mut s = read("read-ask-none");
-    s.set_tell("sp1", Some(true), None);
+    // A terminal that is not an agent is none either.
+    s.live.insert("t1".to_owned(), serde_json::json!({ "title": "t1", "program": { "name": "zsh", "key": "zsh", "shell": true, "agent": false } }));
     s.read_ask("sp1", Some(1), &mut tx);
-    let toasts = toast_titles(&mut s);
-    assert_eq!(toasts[0].0, "Question copied");
-    assert!(toasts[0].1.contains("no agent terminal"), "{toasts:?}");
     assert_eq!(typed(&s), None);
+    // An agent, and the space does not tell it (the switch is off, as it is by default): the person's own press types the question all the same.
+    agent(&mut s, "p1", "t1");
+    assert!(!s.tell_setting("sp1").on);
+    s.read_ask("sp1", Some(0), &mut tx);
+    assert_eq!(typed(&s).as_deref(), Some(QUESTION), "Tell the agent is for the watcher's lines, not for this");
+    assert!(!s.tell_setting("sp1").on, "and it was not turned on");
 }
 
 #[test]
-fn a_question_is_typed_into_the_agents_terminal_when_the_space_tells_it_with_no_enter_and_at_most_one_a_minute() {
+fn a_question_is_typed_into_the_agents_terminal_with_no_enter_a_toast_that_shows_the_terminal_and_no_minute_between_two() {
     let mut s = read("read-ask-type");
     let mut tx = Tx::default();
     agent(&mut s, "p1", "t1");
-    s.set_tell("sp1", Some(true), None);
     s.read_ask("sp1", Some(0), &mut tx);
     assert_eq!(typed(&s).as_deref(), Some(QUESTION), "plain text, the step's reference first, no Enter");
     assert!(!typed(&s).unwrap().bytes().any(|b| b < 0x20), "no control byte at all");
-    assert_eq!(toast_titles(&mut s)[0].0, "Asked the agent");
-    // A second one inside the minute is the feature's own rule: not typed, copied.
+    s.pump_toasts(&mut Tx::default());
+    let shown = s.toasts.stack().entries().iter().map(|e| e.options.clone()).collect::<Vec<_>>();
+    assert_eq!((shown[0].title.as_str(), shown[0].show.as_deref()), ("Typed into Claude Code", Some("t1")), "the old \"Asked the agent\" is gone");
+    // A second one at once is typed too: the watcher's one a minute is for the watcher's own lines.
     s.read_ask("sp1", Some(1), &mut tx);
-    assert_eq!(typed(&s).as_deref(), Some(QUESTION), "still the first");
-    let toasts = toast_titles(&mut s);
-    assert!(toasts.iter().any(|t| t.0 == "Question copied" && t.1.contains("less than a minute ago")), "{toasts:?}");
+    assert_eq!(typed(&s).as_deref(), Some("[rundr] step 4 \"Two small follow-ups\" (src/review/parse.rs:41): Why are the two pushes not one?"), "the second question replaced the first, with no minute between");
     // The Enter rule: only with "Press Enter after it", and never after no question.
     let mut s = read("read-ask-enter");
     agent(&mut s, "p1", "t1");
-    s.set_tell("sp1", Some(true), Some(true));
+    s.set_tell("sp1", None, Some(true));
     s.read_ask("sp1", Some(0), &mut tx);
     assert_eq!(typed(&s), Some(format!("{QUESTION}\r")));
     let mut s = read("read-ask-empty");
@@ -335,6 +331,13 @@ fn a_question_is_typed_into_the_agents_terminal_when_the_space_tells_it_with_no_
     s.set_tell("sp1", Some(true), Some(true));
     s.read_ask("sp1", None, &mut tx);
     assert_eq!(typed(&s).as_deref(), Some("[rundr] step 4 \"Two small follow-ups\" (src/review/parse.rs:41): "), "the button asks nothing: no Enter, whatever the setting says");
+    // What the person typed in that terminal a moment ago is left alone: the question is copied and the toast says why.
+    let mut s = read("read-ask-typing");
+    agent(&mut s, "p1", "t1");
+    s.tell.typed("p1", std::time::Instant::now());
+    s.read_ask("sp1", Some(0), &mut tx);
+    assert_eq!(typed(&s), None);
+    assert_eq!(toast_titles(&mut s)[0].0, "You typed in the agent\u{2019}s terminal a moment ago. \u{b7} question copied");
 }
 
 #[test]
@@ -349,7 +352,11 @@ fn asking_never_starts_a_generation_and_a_press_on_a_question_is_the_same_path()
     s.read_cursor_to(Stop::Question(1));
     s.read_activate("sp1", false, &mut tx);
     let toasts = toast_titles(&mut s);
-    assert!(toasts.iter().any(|t| t.0 == "Question copied"), "{toasts:?}");
+    assert!(toasts.iter().any(|t| t.0 == "No agent in this space \u{b7} question copied"), "{toasts:?}");
+    agent(&mut s, "p1", "t1");
+    s.read_cursor_to(Stop::Question(1));
+    s.read_activate("sp1", false, &mut tx);
+    assert_eq!(typed(&s).as_deref(), Some("[rundr] step 4 \"Two small follow-ups\" (src/review/parse.rs:41): Why are the two pushes not one?"), "a press on a question types it");
 }
 
 // ---- speaking ----------------------------------------------------------------------------------------------------------------------------------

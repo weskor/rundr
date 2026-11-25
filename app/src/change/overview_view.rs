@@ -448,7 +448,14 @@ pub fn build(s: &Rundr, v: &ChangeView, k: &Kit, space: &str) -> El {
             };
             let cut = details.filter(|d| d.description_cut).map(|_| "cut at 200 KB".to_owned());
             page = page.child(col().key("overview-description").w_full().gap(8.0).drawn_rect_into(&frame.tops[0]).child(heading(k, "overview-description-head", "Description", cut, None)).child(description));
-            page = page.child(checks_section(k, v, space, details, fetch).drawn_rect_into(&frame.tops[1]));
+            // The request's existing review threads, before its checks (none: no section, and `]c` skips it).
+            match super::discussview::overview_section(v, k, space, v.overview.cursor) {
+                Some(section) => page = page.child(section.drawn_rect_into(&frame.tops[1])),
+                None => {
+                    frame.tops[1].set([0.0; 4]);
+                }
+            }
+            page = page.child(checks_section(k, v, space, details, fetch).drawn_rect_into(&frame.tops[2]));
         }
         None => {
             // No request: the change is named by its first commit, and the page says so quietly.
@@ -469,9 +476,10 @@ pub fn build(s: &Rundr, v: &ChangeView, k: &Kit, space: &str) -> El {
             let description = if body.trim().is_empty() { quiet(k, "overview-no-description", "No description.") } else { description_body(k, body, "") };
             page = page.child(col().key("overview-description").w_full().gap(8.0).drawn_rect_into(&frame.tops[0]).child(heading(k, "overview-description-head", "Description", Some("from the first commit".to_owned()), None)).child(description));
             frame.tops[1].set([0.0; 4]);
+            frame.tops[2].set([0.0; 4]);
         }
     }
-    page = page.child(commits_section(v, k, space).drawn_rect_into(&frame.tops[2]));
+    page = page.child(commits_section(v, k, space).drawn_rect_into(&frame.tops[3]));
     // The change by kind, under the commits (see `kinds`).
     if let Some(section) = kinds_section(v, k) {
         page = page.child(section);

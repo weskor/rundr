@@ -52,6 +52,7 @@ pub fn row_key(row: Row) -> String {
         Row::Ws { f, h } => format!("f{f}.h{h}.ws"),
         Row::Line { f, h, i } => format!("f{f}.h{h}.l{i}"),
         Row::Saved { f, h, n } => format!("f{f}.h{h}.n{n}"),
+        Row::Thread { f, h, t } => format!("f{f}.h{h}.t{t}"),
         Row::Compose { f, h } => format!("f{f}.h{h}.compose"),
         Row::Code { no } => format!("code{no}"),
         Row::HiddenTests { .. } => "hidden-tests".to_owned(),
@@ -281,12 +282,16 @@ pub fn build(s: &Rundr, _cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>) -> El
         if v.search.open {
             card = card.child(search_bar(s, v, k));
         }
+        card = card.children(super::askview::bar(s, v, k));
         card = card.child(footer(v, k));
         super::panels::build(s, v, k, layer);
     }
     // The player has its own footer: where it is, and the keys to press.
     if let Some(v) = v.filter(|v| v.walk_ready()) {
-        card = card.child(super::player::footer(s, v, k));
+        card = card.children(super::askview::bar(s, v, k)).child(super::player::footer(s, v, k));
+    }
+    if let Some(v) = v {
+        super::askview::picker(s, v, k, layer);
     }
     col().key("change").grow(1.0).w_full().min_w(0.0).min_h(0.0).pr(8.0).pb(8.0).fill(c.bg_deep).child(card)
 }
@@ -715,6 +720,7 @@ fn row_body(s: &Rundr, v: &ChangeView, l: &Look, k: &Kit, i: usize, r: Row, view
         Row::Line { f, h, i: line } if l.split && v.split_file(f as usize) => splitrow::line_row(v, l, i, f as usize, h as usize, line as usize, here),
         Row::Line { f, h, i: line } => line_row(v, l, i, f as usize, h as usize, line as usize, here),
         Row::Saved { n, .. } => super::panels::saved_row(v, l, n as usize, here, view_w),
+        Row::Thread { t, .. } => super::discussview::thread_row(v, l, k, t as usize, here, view_w),
         // The composer's own presses are its field's and buttons'.
         Row::Compose { .. } => super::panels::compose_row(s, v, l, k, view_w),
         Row::Code { no } => buffer_row(v, l, i, no, here),
@@ -1202,7 +1208,12 @@ pub(super) fn code_row_with(v: &ChangeView, l: &Look, i: usize, line: &CodeLine,
         }
     };
     let credit = (line.seen && i != usize::MAX).then(|| v.row_credit(i)).flatten();
-    let gutter = numbers(row().key("gutter").self_stretch().items_stretch().fill(gutter_fill).child(first_col(l, line.kind)).child(mark_slot(l, line.seen, line.note, line.quiet, letter, credit.as_deref()))).sticky_left(0.0);
+    // A line of the diff that a thread of the request's discussion is under carries its mark (the Read layout draws no row of the diff).
+    let thread = match v.rows.get(i) {
+        Some(&Row::Line { f, h, i: at }) if i != usize::MAX => v.thread_mark(f as usize, h as usize, at),
+        _ => None,
+    };
+    let gutter = numbers(row().key("gutter").self_stretch().items_stretch().fill(gutter_fill).child(first_col(l, line.kind)).child(mark_slot(l, line.seen, line.note, thread, line.quiet, letter, credit.as_deref()))).sticky_left(0.0);
     let (hits, here_col) = v.hits(i);
     let hit_marks: Vec<(Range<usize>, Color)> = hits.iter().map(|h| (h.col..h.col + h.len, if here_col == Some(h.col) { l.hit_here } else { l.hit })).collect();
     let cell = text_cell(l, line, hit_marks, "text", None);
@@ -1235,12 +1246,15 @@ fn line_spans(l: &Look, line: &CodeLine, mut backgrounds: Vec<(Range<usize>, Col
 /// Column A of a line of code: the letter of a walkthrough note when the player's excerpt has one on the line, else the note's mark when a note
 /// covers the line, else the faint mark of a whitespace-only change that is hidden, else a thin mark when the line has been seen. A line that wraps
 /// is one row with one mark, on its first visual line: the slot is as tall as the row and the mark sits in its first [`LINE_H`].
-pub(super) fn mark_slot(l: &Look, seen: bool, note: bool, quiet: bool, letter: Option<char>, credit: Option<&str>) -> El {
+pub(super) fn mark_slot(l: &Look, seen: bool, note: bool, thread: Option<bool>, quiet: bool, letter: Option<char>, credit: Option<&str>) -> El {
     let slot = row().key("mark").w(SLOT).self_stretch().justify_center().items_start().a11y_hidden();
     if let Some(letter) = letter {
         slot.pt((LINE_H - ICON) / 2.0).child(letter_chip(l, letter))
     } else if note {
         slot.pt((LINE_H - ICON) / 2.0).child(icon(&ic::COMMENT, ICON).color(l.accent).key("note-mark"))
+    } else if let Some(resolved) = thread {
+        // The request's discussion has a thread under this line: a bubble, in the warning hue while it waits for an answer.
+        slot.pt((LINE_H - ICON) / 2.0).help("Discussion thread").child(icon(&ic::SPEECH_BUBBLE, ICON).color(if resolved { l.faint } else { l.warn }).key("thread-mark"))
     } else if quiet {
         slot.help("whitespace only").child(text("\u{b7}").font(l.font).color(l.faint).key("quiet-mark"))
     } else if seen {

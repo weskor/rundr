@@ -23,7 +23,11 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
+pub mod ask;
 mod details;
+pub mod discussion;
+#[cfg(test)]
+mod discussion_tests;
 pub mod tell;
 #[cfg(test)]
 mod tell_tests;
@@ -229,6 +233,9 @@ pub struct Watcher {
     /// What the Change view's Overview shows of each space's request (see [`details`]).
     pub details: HashMap<String, details::Detail>,
     pub details_lookup: details::DetailsLookup,
+    /// The request's discussion of each space, for the Change view's Review and Overview (see [`discussion`]).
+    pub talks: HashMap<String, discussion::Talk>,
+    pub talk_seams: discussion::Seams,
 }
 
 impl Default for Watcher {
@@ -246,6 +253,8 @@ impl Default for Watcher {
             probe: if cfg!(test) { finds_nothing } else { poll_forge },
             details: HashMap::new(),
             details_lookup: if cfg!(test) { finds_no_details } else { details::lookup_details },
+            talks: HashMap::new(),
+            talk_seams: discussion::Seams::default(),
         }
     }
 }
@@ -269,7 +278,16 @@ impl Watcher {
     pub fn clear(&mut self) -> bool {
         let had = !self.found.is_empty();
         // What an explicit refresh read stays (it is read again only by another).
-        *self = Watcher { away_since: self.away_since, told: std::mem::take(&mut self.told), probe: self.probe, details: std::mem::take(&mut self.details), details_lookup: self.details_lookup, ..Default::default() };
+        *self = Watcher {
+            away_since: self.away_since,
+            told: std::mem::take(&mut self.told),
+            probe: self.probe,
+            details: std::mem::take(&mut self.details),
+            details_lookup: self.details_lookup,
+            talks: std::mem::take(&mut self.talks),
+            talk_seams: self.talk_seams,
+            ..Default::default()
+        };
         had
     }
 
@@ -287,6 +305,9 @@ impl Watcher {
         }
         for d in self.details.values_mut().filter(|d| d.wanted) {
             d.force();
+        }
+        for t in self.talks.values_mut().filter(|t| t.wanted) {
+            t.force();
         }
     }
 
@@ -533,6 +554,21 @@ impl Watcher {
     pub fn is_given_up(&self, space: &str) -> bool {
         self.slots.get(space).is_some_and(|s| s.given_up)
     }
+
+    /// Where `space`'s open request is (its project and number), when the watcher has found it.
+    pub fn known_of(&self, space: &str) -> Option<&Known> {
+        self.slots.get(space).and_then(|s| s.known.as_ref())
+    }
+
+    /// The account's login on `host`, once it was asked for (the first read of a request on it asks).
+    pub fn viewer_of(&self, host: &str) -> Option<&str> {
+        self.viewers.get(host).map(String::as_str)
+    }
+
+    /// Says who the account is on `host`, as a read of a request would have found out (a scene or a test: it never asks a forge).
+    pub fn know_viewer(&mut self, host: &str, login: &str) {
+        self.viewers.insert(host.to_owned(), login.to_owned());
+    }
 }
 
 /// Settled good news: the checks passed, an approval, merged.
@@ -567,6 +603,13 @@ impl Rundr {
             .collect()
     }
 
+    /// The checkout of a space on this computer: where its request's calls run.
+    pub fn request_top(&self, space: &str) -> Option<std::path::PathBuf> {
+        let sp = self.model.space(space).filter(|sp| !self.change_is_remote(&sp.id))?;
+        let info = self.model.space_info(sp)?;
+        Some(std::path::PathBuf::from(if info.top.is_empty() { self.folder_for(&sp.id) } else { info.top.clone() }))
+    }
+
     /// The polls to start now (see [`Watcher::plan`]); none under `--scene`, which never calls a forge, and none with the setting off.
     pub fn request_starts(&mut self, now: Instant) -> Vec<(String, Look)> {
         self.requests.note_window(self.window_active, now);
@@ -595,8 +638,9 @@ impl Rundr {
             });
         }
         self.poll_request_details();
+        let landed = self.poll_request_discussions();
         self.poll_tell(now);
-        expired
+        expired || landed
     }
 
     /// A poll ended: what it found is kept, and the person is told what the watcher says: a toast and a system notification for each event, and,
@@ -645,13 +689,18 @@ impl Rundr {
 
     /// `requests.refresh`: look at every space now.
     pub fn refresh_requests(&mut self) -> Result<(), String> {
-        // The Overview in front reads its request again, whatever the setting says: it is the one thing a refresh can do with watching off.
+        // The Overview in front reads its request again, whatever the setting says: it is the one thing a refresh can do with watching off. So does
+        // Review once it has a diff to place the threads of the discussion against.
         let overview = self.change_front().filter(|id| self.changes.get(*id).is_some_and(|v| v.mode == crate::change::Mode::Overview)).map(str::to_owned);
+        let reading = self.change_front().filter(|id| self.changes.get(*id).is_some_and(|v| v.mode == crate::change::Mode::Overview || (v.mode == crate::change::Mode::Review && v.ready_to_read()))).map(str::to_owned);
         if let Some(id) = &overview {
             self.requests.want_details(id, true);
         }
+        if let Some(id) = &reading {
+            self.requests.want_talk(id, true);
+        }
         if !self.settings.watch_requests {
-            return if overview.is_some() { Ok(()) } else { Err("Watching merge requests is off: turn on Watch merge requests in Settings".into()) };
+            return if reading.is_some() { Ok(()) } else { Err("Watching merge requests is off: turn on Watch merge requests in Settings".into()) };
         }
         // What was learned of each host (which reads it takes, whether `glab` is signed in to it) is asked again.
         forge::glab::forget_reads(None);
@@ -743,6 +792,7 @@ mod tests {
                 source_branch: "fix".into(),
                 target_branch: info.target_branch.clone(),
                 head_sha: info.head_sha.clone(),
+                diff_refs: None,
                 created_at: None,
                 updated_at: None,
                 reviewers: Vec::new(),
@@ -1104,6 +1154,9 @@ mod tests {
         // An answer that was still on its way is not kept either.
         s.request_answered("sp1", &l, reply(open(565)), at(t0, 1001));
         assert!(s.request_info("sp1").is_none());
+        // With no view that reads (Review's diff or the Overview) a refresh has nothing to do with watching off: it says so. Review in front has its threads to read
+        // (`change::discuss_tests`).
+        s.changes.clear();
         assert!(s.refresh_requests().unwrap_err().contains("Watch merge requests"));
     }
 
@@ -1334,7 +1387,8 @@ mod tests {
     fn a_refresh_with_the_overview_in_front_reads_even_with_watching_off_and_without_it_says_the_setting_is_off() {
         let (mut s, _home) = window("details-refresh");
         s.settings.watch_requests = false;
-        assert!(s.refresh_requests().unwrap_err().contains("Watch merge requests"), "no Overview: as before");
+        s.changes.clear();
+        assert!(s.refresh_requests().unwrap_err().contains("Watch merge requests"), "no view: as before");
         s.changes.insert("sp1".into(), crate::change::ChangeView::new(1));
         s.changes.get_mut("sp1").unwrap().mode = crate::change::Mode::Overview;
         s.ui.change.insert("sp1".into(), crate::change::ChangeUi { open: true, front: true, ..Default::default() });

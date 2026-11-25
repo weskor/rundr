@@ -36,6 +36,8 @@ pub enum Row {
     Saved { f: u32, h: u32, n: u32 },
     /// The composer, under the line or the hunk header it writes on.
     Compose { f: u32, h: u32 },
+    /// A thread of the request's discussion (thread `t` of the view's list, see `discuss`) under the line it is on, read-only.
+    Thread { f: u32, h: u32, t: u32 },
     /// Line `no` (from 1) of a whole file open in the file buffer. The buffer's rows replace the diff's while it is open.
     Code { no: u32 },
     /// A hunk whose every change is whitespace only, folded to one bar while "hide whitespace changes" is on; it opens like the bar of
@@ -49,7 +51,7 @@ impl Row {
     /// The file the row belongs to, as the kit's state numbers them. A line of the file buffer has none (`usize::MAX`).
     pub fn file(self) -> usize {
         match self {
-            Row::File(f) | Row::Note(f) | Row::Bar { f, .. } | Row::Ctx { f, .. } | Row::Hunk { f, .. } | Row::Ws { f, .. } | Row::Line { f, .. } | Row::Saved { f, .. } | Row::Compose { f, .. } => f as usize,
+            Row::File(f) | Row::Note(f) | Row::Bar { f, .. } | Row::Ctx { f, .. } | Row::Hunk { f, .. } | Row::Ws { f, .. } | Row::Line { f, .. } | Row::Saved { f, .. } | Row::Thread { f, .. } | Row::Compose { f, .. } => f as usize,
             Row::Code { .. } | Row::HiddenTests { .. } => usize::MAX,
         }
     }
@@ -117,6 +119,15 @@ pub struct Placed {
     pub n: u32,
 }
 
+/// Where a thread of the request's discussion goes: under line `after` of hunk `h` of file `f`. `t` is its index in the view's threads.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ThreadAt {
+    pub f: u32,
+    pub h: u32,
+    pub after: u32,
+    pub t: u32,
+}
+
 /// Where the composer is: the same, and the note it is editing, whose own row it takes the place of.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ComposeAt {
@@ -126,9 +137,10 @@ pub struct ComposeAt {
     pub editing: Option<u32>,
 }
 
-/// What is among a hunk's rows besides its lines: the saved notes and the composer.
+/// What is among a hunk's rows besides its lines: the request's threads, the saved notes and the composer.
 #[derive(Clone, Debug, Default)]
 pub struct Inserts {
+    pub threads: Vec<ThreadAt>,
     pub notes: Vec<Placed>,
     pub compose: Option<ComposeAt>,
 }
@@ -136,13 +148,16 @@ pub struct Inserts {
 impl Inserts {
     /// Whether a note, or the composer, is in hunk `h` of file `f`.
     fn has_hunk(&self, f: u32, h: u32) -> bool {
-        self.notes.iter().any(|p| (p.f, p.h) == (f, h)) || self.compose.is_some_and(|c| (c.f, c.h) == (f, h))
+        self.notes.iter().any(|p| (p.f, p.h) == (f, h)) || self.threads.iter().any(|p| (p.f, p.h) == (f, h)) || self.compose.is_some_and(|c| (c.f, c.h) == (f, h))
     }
 
-    /// The rows that go under line `after` (or the header) of hunk `h` of file `f`: its notes in their order, then the
+    /// The rows that go under line `after` (or the header) of hunk `h` of file `f`: the request's threads, its notes in their order, then the
     /// composer. A note being edited has no row of its own while the composer is there.
     fn rows_at(&self, f: u32, h: u32, after: Option<u32>, out: &mut Vec<Row>) {
         let editing = self.compose.and_then(|c| c.editing);
+        if let Some(line) = after {
+            out.extend(self.threads.iter().filter(|p| (p.f, p.h, p.after) == (f, h, line)).map(|p| Row::Thread { f, h, t: p.t }));
+        }
         out.extend(self.notes.iter().filter(|p| (p.f, p.h, p.after) == (f, h, after) && Some(p.n) != editing).map(|p| Row::Saved { f, h, n: p.n }));
         if self.compose.is_some_and(|c| (c.f, c.h, c.after) == (f, h, after)) {
             out.push(Row::Compose { f, h });
@@ -332,7 +347,7 @@ pub fn position(diff: &DiffState, rows: &[Row], cursor: usize) -> String {
     let before: usize = files.iter().take(f).map(|f| f.hunks.len()).sum();
     let mut out = format!("file {}/{}", f + 1, files.len());
     let hunk = match row {
-        Row::Hunk { h, .. } | Row::Ws { h, .. } | Row::Line { h, .. } | Row::Saved { h, .. } | Row::Compose { h, .. } => Some(h as usize),
+        Row::Hunk { h, .. } | Row::Ws { h, .. } | Row::Line { h, .. } | Row::Saved { h, .. } | Row::Thread { h, .. } | Row::Compose { h, .. } => Some(h as usize),
         Row::Bar { gap, .. } | Row::Ctx { gap, .. } => Some(gap as usize).filter(|g| *g < files[f].hunks.len()),
         Row::File(_) | Row::Note(_) | Row::Code { .. } | Row::HiddenTests { .. } => None,
     };
@@ -347,6 +362,7 @@ pub fn position(diff: &DiffState, rows: &[Row], cursor: usize) -> String {
         }
         Row::Ctx { new, .. } => out.push_str(&format!(" \u{b7} line {new}")),
         Row::Saved { .. } => out.push_str(" \u{b7} note"),
+        Row::Thread { .. } => out.push_str(" \u{b7} discussion"),
         _ => {}
     }
     out
@@ -416,6 +432,20 @@ pub fn next_file(rows: &[Row], cursor: usize) -> usize {
 /// `[`: from inside a file, its header; from a header, the header before it.
 pub fn prev_file(rows: &[Row], cursor: usize) -> usize {
     seek_backward(rows, cursor, is_file)
+}
+
+fn is_thread(r: Row) -> bool {
+    matches!(r, Row::Thread { .. })
+}
+
+/// `] d`: the next thread of the request's discussion, in this file or a later one.
+pub fn next_thread(rows: &[Row], cursor: usize) -> usize {
+    seek_forward(rows, cursor, is_thread)
+}
+
+/// `[ d`: the thread before the cursor.
+pub fn prev_thread(rows: &[Row], cursor: usize) -> usize {
+    seek_backward(rows, cursor, is_thread)
 }
 
 /// The index of the file's own row.

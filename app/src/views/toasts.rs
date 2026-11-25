@@ -40,6 +40,18 @@ pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>) {
         if view.error {
             toast = toast.lead(icon(&ic::CIRCLE_EXCLAMATION, 16.0).color(k.c.danger.fg));
         }
+        if let Some(address) = view.show.clone() {
+            toast = toast.action(k, "Show terminal", false, move |s: &mut Rundr, tx: &mut Tx| {
+                s.toasts.dismiss(id);
+                s.run("agent.focus", json!({ "terminal": address }), tx);
+            });
+        }
+        if let Some(address) = view.open.clone() {
+            toast = toast.action(k, "Open request", false, move |s: &mut Rundr, _tx: &mut Tx| {
+                s.toasts.dismiss(id);
+                crate::change::overview::open_url(&address);
+            });
+        }
         let mut toast = toast
             .build(k)
             .pin(None, None, Some(0.0), Some(0.0))

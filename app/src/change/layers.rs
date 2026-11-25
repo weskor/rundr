@@ -55,7 +55,7 @@ pub struct Summary {
 impl ChangeView {
     /// Whether keys go to the diff: no search input, composer or grep input has them.
     pub fn keys_free(&self) -> bool {
-        !self.search.open && self.compose.is_none() && self.panel != Panel::Grep
+        !self.search.open && self.compose.is_none() && self.panel != Panel::Grep && !self.ask_typing()
     }
 
     /// Whether something covers the diff, so what is in its rows is not being read.
@@ -66,6 +66,7 @@ impl ChangeView {
     /// Lets go of everything that sits over the diff (the view closed, or its space was left).
     pub fn reset_layers(&mut self) {
         self.panel = Panel::None;
+        self.ask = None;
         self.selection = None;
         self.compose_cancel();
         if self.buffer.is_some() {
@@ -188,7 +189,13 @@ impl Rundr {
             Act::OpenGrep => return self.change_open_grep(id, tx),
             Act::OpenSummary => return self.change_open_summary(id, tx),
             Act::TreeToggle | Act::TreeFocus => return self.change_tree_act(id, act, tx),
-            Act::ToggleWhitespace | Act::ToggleTests | Act::ToggleWrap | Act::CycleStyle | Act::ToggleLayout => return self.change_option_act(act, tx),
+            Act::ToggleWhitespace | Act::ToggleTests | Act::ToggleWrap | Act::CycleStyle | Act::ToggleLayout | Act::ToggleDiscussion => return self.change_option_act(act, tx),
+            Act::NextThread | Act::PrevThread => {
+                if let Some(message) = self.change_thread_act(id, act, tx) {
+                    self.toast("Discussion", message, false, None);
+                }
+                return true;
+            }
             Act::ScrollRight | Act::ScrollLeft => {
                 self.change_scroll_x(act == Act::ScrollRight, tx);
                 return true;
@@ -265,6 +272,10 @@ impl Rundr {
             self.change_commits.close();
             return true;
         }
+        if self.changes.get(&id).is_some_and(|v| v.ask.is_some()) {
+            self.change_ask_cancel(tx);
+            return true;
+        }
         let Some(v) = self.changes.get_mut(&id) else { return false };
         if v.compose.is_some() {
             self.change_compose_cancel(tx);
@@ -304,6 +315,7 @@ impl Rundr {
             let active = v.note_at_cursor().and_then(|n| listed.iter().position(|m| *m == n)).unwrap_or(0);
             v.panel = Panel::Notes { active };
         }
+        self.change_send_wants(id);
         tx.focus("notes-list", false);
         true
     }
@@ -321,6 +333,7 @@ impl Rundr {
             v.offer = false;
             v.panel = Panel::Summary { active: 0 };
         }
+        self.change_send_wants(id);
         tx.focus("summary-list", false);
         true
     }

@@ -6168,31 +6168,32 @@ fn an_also_file_unfolds_in_place_with_its_diff_enter_toggles_it_and_o_opens_it_i
 }
 
 #[test]
-fn a_question_is_copied_with_a_toast_where_no_agent_is_told_and_typed_where_one_is() {
+fn a_question_is_copied_with_a_toast_where_the_space_has_no_agent_and_typed_where_it_has_one_whatever_tell_the_agent_says() {
     let mut s = Script::new();
     s.shifted("G").tap("read-question-0");
     let copied = s.tree_run(READ, &read_at(READ_WIDE));
-    assert!(copied.says("Question copied"), "the toast");
-    assert!(!copied.says("Asked the agent"));
+    assert!(copied.says("No agent in this space \u{b7} question copied"), "the toast");
+    assert!(!copied.says("Asked the agent") && !copied.says("Typed into"));
     let mut s = Script::new();
     s.shifted("G").tap("read-ask");
-    assert!(s.tree_run(READ, &read_at(READ_WIDE)).says("Question copied"), "the button asks nothing and does the same");
+    assert!(s.tree_run(READ, &read_at(READ_WIDE)).says("No agent in this space"), "the button asks nothing and does the same");
     // From the keyboard: Enter on a question that has the cursor.
     let mut k = Script::new();
     for _ in 0..4 {
         k.quickly("]", "c");
     }
     k.key("Enter");
-    assert!(k.tree_run(READ, &read_at(READ_WIDE)).says("Question copied"));
-    // A space with an agent terminal that is told: typed into it (the scene's terminal is a recorder: nothing reaches a core).
+    assert!(k.tree_run(READ, &read_at(READ_WIDE)).says("No agent in this space"));
+    // A space with an agent terminal, whose "Tell the agent" is off (the scene never turns it on): typed into it (the scene's terminal is a recorder:
+    // nothing reaches a core), with a button that shows the terminal.
     let mut s = Script::new();
     s.shifted("G").tap("read-question-1");
     let typed = s.tree_run(READ_AGENT, &read_at(READ_WIDE));
-    assert!(typed.says("Asked the agent") && !typed.says("Question copied"), "typed, not copied");
-    // One a minute: the second is copied, and the toast says why.
+    assert!(typed.says("Typed into Claude Code") && typed.says("Show terminal") && !typed.says("Question copied"), "typed, not copied");
+    // No minute between two: the second is typed as well.
     s.tap("read-question-0");
     let second = s.tree_run(READ_AGENT, &read_at(READ_WIDE));
-    assert!(second.says("Question copied") && second.says("less than a minute ago"), "the feature's rate limit");
+    assert!(second.says("Typed into Claude Code") && !second.says("Question copied") && !second.says("less than a minute ago"), "a person's own press is not rate limited");
     // Asking never makes a walkthrough: no progress strip, no generating card.
     assert!(!second.has("change-generate-cancel") && !second.has("change-generating-card"));
 }
@@ -6490,4 +6491,184 @@ fn hide_test_files_leaves_the_diff_and_the_tree_says_so_in_a_bar_and_a_mark_and_
     assert!(!off.has("caveat-hidden-tests"));
     s.key(" ").key("h");
     assert!(s.tree_run(TESTS_HIDDEN, &tall()).has("caveat-hidden-tests"));
+}
+
+// ---- the request's discussion ---------------------------------------------------------------------------------------------------------
+
+const DISCUSSION: &str = "change-discussion";
+const DISCUSSION_SPLIT: &str = "change-discussion-split";
+const DISCUSSION_OVERVIEW: &str = "change-discussion-overview";
+/// All the rows of the scene are in the window: nothing scrolls out of the list.
+const DISCUSSION_TALL: &str = "1280x1700";
+
+#[test]
+fn a_thread_row_a_folded_one_and_the_mark_in_column_a_sit_on_the_same_grid_as_every_other_row() {
+    let tree = Script::new().tree_run(DISCUSSION, &Run { size: Some(DISCUSSION_TALL), ..Run::default() });
+    let at = |row: &str, key: &str| tree.rect_in(row, key);
+    let eps = 0.001;
+    let file_icon = at("f0", "lead-icon");
+    // A: the bubble of a thread, folded or not, is the size of every leading icon and at its x; the mark on the line it is under is too.
+    for row in ["f0.h0.t0", "f0.h0.t1", "f0.h1.t2", "f1.h0.t3"] {
+        let icon = at(row, "lead-icon");
+        assert!((icon[0] - file_icon[0]).abs() < eps && (icon[2] - file_icon[2]).abs() < eps && (icon[3] - file_icon[3]).abs() < eps, "{row}: leading icon {icon:?} against {file_icon:?}");
+        assert!(icon[0].fract() == 0.0 && icon[1].fract() == 0.0, "{row}: on whole points");
+    }
+    for line in ["f0.h0.l4", "f0.h0.l7", "f0.h1.l4"] {
+        let mark = at(line, "thread-mark");
+        assert!((mark[0] - file_icon[0]).abs() < eps && (mark[2] - file_icon[2]).abs() < eps, "{line}: the mark is in column A: {mark:?}");
+    }
+    // B: the same room as every row's. C: the card and the folded line's words start where a file's path, a bar's words and the code do.
+    let kind = at("f0", "kind");
+    for row in ["f0.h0.t0", "f0.h1.t2"] {
+        let b = at(row, "kind");
+        assert!((b[0] - kind[0]).abs() < eps && (b[2] - kind[2]).abs() < eps, "{row}: B is the gutter's width: {b:?} against {kind:?}");
+    }
+    let column_c = at("f0", "path")[0];
+    assert!((at("f0.h0.t0", "thread")[0] - column_c).abs() < eps, "the card starts in column C");
+    assert!((at("f0.h1.t2", "folded")[0] - column_c).abs() < eps, "and so do the folded line's words");
+    assert!((at("f0.h0.l0", "text")[0] - column_c).abs() < eps);
+    // The bubble is centred on the folded line.
+    let (lead, row) = (at("f0.h1.t2", "lead-icon"), at("f0.h1.t2", "lead"));
+    assert!(((lead[1] + lead[3] / 2.0) - (row[1] + row[3] / 2.0)).abs() < eps, "centred on the 28 pt line");
+}
+
+#[test]
+fn in_the_split_layout_a_thread_spans_both_halves_and_starts_in_column_c() {
+    let tree = Script::new().tree_run(DISCUSSION_SPLIT, &Run { size: Some("1600x1700"), ..Run::default() });
+    let column_c = tree.rect_in("f0", "path")[0];
+    assert!((tree.rect_in("f0.h0.t0", "thread")[0] - column_c).abs() < 0.001);
+    let (card, divider) = (tree.rect_in("f0.h0.t0", "thread"), tree.rect_in("f0.h0.l4", "divider"));
+    assert!(card[0] + card[2] > divider[0] + divider[2], "the card runs past the divider: it spans both halves");
+    assert!(tree.has("thread-mark"));
+}
+
+#[test]
+fn the_keys_walk_the_threads_unfold_them_and_leave_the_keyboard_with_the_view() {
+    let mut s = Script::new();
+    s.quickly("]", "d");
+    let first = s.tree_run(DISCUSSION, &Run { size: Some(DISCUSSION_TALL), ..Run::default() });
+    assert_eq!(first.cursor(), "f0.h0.t0");
+    assert_eq!(first.text("change-position"), "file 1/4 \u{b7} hunk 1/5 \u{b7} discussion");
+    s.quickly("]", "d").quickly("]", "d");
+    let third = s.tree_run(DISCUSSION, &Run { size: Some(DISCUSSION_TALL), ..Run::default() });
+    assert_eq!(third.cursor(), "f0.h1.t2", "the resolved, folded one");
+    // Enter unfolds it; the next Enter shows its replies; `[ d` goes back a thread.
+    s.key("Enter");
+    assert!(s.tree_run(DISCUSSION, &Run { size: Some(DISCUSSION_TALL), ..Run::default() }).says("a marker git prints"), "unfolded");
+    s.quickly("[", "d");
+    assert_eq!(s.tree_run(DISCUSSION, &Run { size: Some(DISCUSSION_TALL), ..Run::default() }).cursor(), "f0.h0.t1");
+    // The "N replies" button of a thread is a press that takes nothing from the view: `j` still moves the cursor, and no element has the keyboard.
+    let mut pressed = Script::new();
+    pressed.tap("replies").key("j");
+    let after = pressed.tree_run(DISCUSSION, &Run { size: Some(DISCUSSION_TALL), ..Run::default() });
+    assert!(after.says("Hide replies") && after.says("weskor"), "the replies are shown");
+    assert_eq!(after.focused(), None, "the press did not take the keyboard");
+    assert_ne!(after.cursor(), "f0", "and `j` moved the cursor");
+}
+
+#[test]
+fn space_d_hides_the_discussion_and_the_menu_item_is_there_for_a_space_with_a_request() {
+    let mut s = Script::new();
+    s.key(" ").key("d");
+    let off = s.tree_run(DISCUSSION, &Run { size: Some(DISCUSSION_TALL), ..Run::default() });
+    assert!(!off.has("thread-mark") && !off.says("shadows") && off.says("5 unresolved"), "no thread, no mark, and the figure stays");
+    s.key(" ").key("d");
+    assert!(s.tree_run(DISCUSSION, &Run { size: Some(DISCUSSION_TALL), ..Run::default() }).says("shadows"));
+    // The item is in the Diff options menu, after Wrap lines, with its key; a space with no request has no such item.
+    let mut menu = Script::new();
+    menu.tap("change-options");
+    let open = menu.tree_run(DISCUSSION, &Run::default());
+    assert!(open.with_key("change-options-menu-item3").len() == 1 && open.says("Show discussion") && open.says("space d"));
+    let mut none = Script::new();
+    none.tap("change-options");
+    assert!(!none.tree_run(REVIEW, &Run::default()).says("Show discussion"));
+}
+
+#[test]
+fn the_overview_list_presses_and_the_unresolved_figure_go_to_the_thread_in_review() {
+    // A press on the first row of the Discussion section shows that thread in Review with the cursor on it.
+    let mut s = Script::new();
+    s.tap("overview-thread-0");
+    let review = s.tree_run(DISCUSSION_OVERVIEW, &Run { size: Some(DISCUSSION_TALL), ..Run::default() });
+    assert_eq!(review.cursor(), "f0.h0.t0");
+    // The header's figure in the Overview takes the page to the section.
+    let mut jump = Script::new();
+    jump.tap("change-discussion-unresolved");
+    let page = jump.tree_run(DISCUSSION_OVERVIEW, &Run { size: Some("1280x800"), at: Some(3.0), ..Run::default() });
+    assert!(page.has("overview-thread-0"), "the Discussion section is on screen");
+    // `]d` walks the threads of the page; the cursor is the pressed fill with the focus bar, as a check's or a commit's.
+    let mut keys = Script::new();
+    keys.quickly("]", "d");
+    let walked = keys.tree_run(DISCUSSION_OVERVIEW, &Run { size: Some(DISCUSSION_TALL), ..Run::default() });
+    assert!(walked.has_in("overview-thread-0", "cursor"));
+}
+
+// ---- sending a review ------------------------------------------------------------------------------------------------------------------------
+
+const SEND: &str = "change-send-review";
+const SEND_SIZE: &str = "1280x800";
+
+/// `change-send-review` after `script`, in a window of its own size, with the send's outcome the scene's fake poster is told to give (`RUNDR_SEND_OUTCOME`).
+fn send_run(script: &Script, outcome: &str) -> Tree {
+    script.tree_run(SEND, &Run { size: Some(SEND_SIZE), at: Some(script.t + 1.0), env: &[("RUNDR_SEND_OUTCOME", outcome)], ..Run::default() })
+}
+
+#[test]
+fn the_send_review_scene_opens_on_the_preview_with_cancel_focused_and_enter_sends_nothing() {
+    let opened = send_run(&Script::new(), "sent");
+    assert!(opened.says("Send 5 comments to !565?") && opened.says("As weskor on gitlab.com") && opened.says("Not sent (2)"));
+    assert!(opened.says("Send 5 comments") && opened.says("Cancel"));
+    assert!(opened.focused().is_some_and(|p| p.contains("send-cancel")), "Cancel has the keyboard: {:?}", opened.focused());
+    // Enter does not press the focused button: the preview is still there, nothing was sent, no toast.
+    let mut enter = Script::new();
+    enter.key("Enter");
+    let after = send_run(&enter, "sent");
+    assert!(after.says("Send 5 comments to !565?") && !after.says("Review sent to !565"));
+}
+
+#[test]
+fn the_named_button_sends_the_toast_says_so_and_each_note_that_went_shows_a_sent_mark() {
+    let mut s = Script::new();
+    s.tap("send-confirm");
+    let sent = send_run(&s, "sent");
+    assert!(!sent.has("send-review-dialog") && !sent.has("send-review-progress-dialog") && !sent.has("send-review-failed-dialog"), "the dialog is gone");
+    assert!(sent.says("Review sent to !565") && sent.says("5 comments as weskor") && sent.says("Open request"), "the toast, with its button");
+    let marks = sent.texts("sent");
+    assert!(marks.iter().any(|t| t.starts_with("Sent ")), "a note that went says so with when: {marks:?}");
+    assert!(marks.iter().any(|t| t.starts_with("Sent 2h") && t.ends_with("edited since")), "and the one that was edited since says that too: {marks:?}");
+}
+
+#[test]
+fn a_send_that_fails_is_a_dialog_with_the_outcome_and_what_to_do_and_a_toast_is_not_all_there_is() {
+    let mut s = Script::new();
+    s.tap("send-confirm");
+    let failed = send_run(&s, "fail3");
+    assert!(failed.has("send-review-failed-dialog") && failed.says("Nothing was sent"));
+    assert!(failed.texts("send-failure")[0].contains("Making comment 3 of 5 failed") && failed.texts("send-failure")[0].contains("2 drafts made so far were removed again"));
+    assert!(!failed.has("send-open"), "nothing is left on GitLab, so there is no button to go and clean up");
+    assert!(failed.focused().is_some_and(|p| p.contains("send-cancel")), "the dialog opens on Close: {:?}", failed.focused());
+    let stuck = send_run(&s, "stuck");
+    assert!(stuck.says("1 draft left on GitLab") && stuck.has("send-open"));
+    let publish = send_run(&s, "publish");
+    assert!(publish.says("5 drafts left on GitLab, not published") && publish.texts("send-failure")[0].contains("Nothing was retried"));
+    // Nothing was marked as sent by any of the three: the notes in the view show only the two sent before.
+    assert!(failed.texts("sent").iter().all(|t| t.starts_with("Sent 2h")), "{:?}", failed.texts("sent"));
+}
+
+#[test]
+fn a_send_going_on_says_how_far_it_is_and_cancel_takes_back_what_was_made() {
+    let mut s = Script::new();
+    s.tap("send-confirm");
+    let going = send_run(&s, "forever");
+    assert!(going.has("send-progress") && going.says("Creating comment 3 of 5\u{2026}") && going.has("send-cancel"), "{:?}", going.texts("send-progress-text"));
+    s.tap("send-cancel");
+    let cancelled = send_run(&s, "forever");
+    assert!(cancelled.says("Cancelled, nothing was sent") || cancelled.says("Stopping, and taking away what was made\u{2026}"), "{:?}", cancelled.texts("send-failure"));
+}
+
+#[test]
+fn the_summary_has_the_send_button_only_with_the_setting_on() {
+    // `change-summary` has no request, so with the setting off (as every scene but this one has it) the summary has no button and no reason.
+    let tree = Script::new().tree_run("change-summary", &Run::default());
+    assert!(tree.has("export") && !tree.has("send-review-button") && !tree.has("caveat-send"));
 }

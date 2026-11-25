@@ -82,7 +82,8 @@ pub fn now_iso() -> String {
     iso_from_millis(i64::try_from(since.as_millis()).unwrap_or(i64::MAX))
 }
 
-fn iso_from_millis(ms: i64) -> String {
+/// `YYYY-MM-DDTHH:MM:SS.mmmZ` for `ms` milliseconds after the epoch (what scenes and tests stamp a note with).
+pub fn iso_from_millis(ms: i64) -> String {
     let secs = ms.div_euclid(1000);
     let (days, rem) = (secs.div_euclid(86_400), secs.rem_euclid(86_400));
     // Civil date from days since 1970-01-01 (Howard Hinnant's algorithm).

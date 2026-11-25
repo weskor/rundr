@@ -1,0 +1,569 @@
+//! Sending a review, in process: the setting, when the button can open the preview and why not, the preview's words and its focus (Cancel has it, Enter
+//! sends nothing, Tab reaches the confirm button, which sends), "Send again", what a send that went does to the notes and what one that failed shows, the
+//! progress and what cancels it, and that no key, no sequence and no palette command leads to a send. A send is `send::Poster`: here a recorder that
+//! touches nothing (the library's own calls are `crates/rundr-explain/tests/forge_post.rs`'s, against a fake `glab`).
+
+use super::entry_tests::event_of;
+use super::notes::Scope;
+use super::send::{Job, Phase, Ready, Sending};
+use super::tests::{runtime, scene};
+use super::{ChangeView, Mode};
+use crate::requests::{Detail, Fetch};
+use crate::settings::Settings;
+use crate::state::{Overlay, Rundr};
+use crate::toasts::ToastView;
+use rune::{ElementInfo, Key, KeyEvent, Mods, Runtime, Tx};
+use rundr_explain::forge::post::{Cleanup, PostError, Posted, Progress, Sent, Why};
+use rundr_explain::forge::{ForgeError, RequestState};
+use rundr_explain::model::{Forge, Note, PostMark};
+use rundr_explain::{paths, store};
+use serde_json::json;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+/// What a send was asked to do.
+#[derive(Clone, Debug)]
+struct Called {
+    number: u64,
+    expect: String,
+    bodies: Vec<String>,
+    ids: Vec<String>,
+}
+
+static CALLS: Mutex<Vec<Called>> = Mutex::new(Vec::new());
+
+/// Sends nothing and records what it was asked (the tests of one binary run side by side: each is told apart by its request's number).
+fn recording(job: &Job, _: &dyn Fn(Progress)) -> Result<Posted, PostError> {
+    let ids: Vec<String> = job.plan.items.iter().map(|i| i.note.id.clone()).collect();
+    let bodies = job.plan.items.iter().map(|i| i.body.clone()).collect();
+    CALLS.lock().unwrap().push(Called { number: job.number, expect: job.expect_head.clone(), bodies, ids });
+    let results = job.plan.items.iter().enumerate().map(|(i, item)| Sent { note: item.note.clone(), label: item.label.clone(), draft: 100 + i as u64 }).collect();
+    Ok(Posted { url: job.plan.url.clone(), number: job.number, head_sha: job.expect_head.clone(), at: store::now_iso(), results })
+}
+
+fn calls_of(number: u64) -> Vec<Called> {
+    CALLS.lock().unwrap().iter().filter(|c| c.number == number).cloned().collect()
+}
+
+/// `change-send-review` as a person reaches it: sending allowed, the dialog not open yet, a request of this test's own number.
+fn sendable(name: &str, number: u64) -> Rundr {
+    let mut s = scene(name, "change-send-review");
+    s.send = None;
+    s.overlays.clear();
+    s.poster = recording;
+    s.requests.details.get_mut("sp1").unwrap().details.as_mut().unwrap().number = number;
+    s
+}
+
+fn previewed(name: &str, number: u64) -> Rundr {
+    let mut s = sendable(name, number);
+    s.change_send_open().expect("the preview opens");
+    s
+}
+
+fn details(s: &mut Rundr) -> &mut rundr_explain::forge::RequestDetails {
+    s.requests.details.get_mut("sp1").unwrap().details.as_mut().unwrap()
+}
+
+fn sending(s: &Rundr) -> &Sending {
+    s.send.as_ref().expect("a send is open")
+}
+
+fn toasts(s: &mut Rundr) -> Vec<ToastView> {
+    s.pump_toasts(&mut Tx::default());
+    s.toasts.stack().entries().iter().map(|e| e.options.clone()).collect()
+}
+
+fn window(s: Rundr) -> Runtime<Rundr> {
+    let mut rt = runtime(s, (1280.0, 800.0));
+    rt.invalidate();
+    frames(&mut rt, 8);
+    rt
+}
+
+fn frames(rt: &mut Runtime<Rundr>, n: usize) {
+    for _ in 0..n {
+        rt.frame(1.0 / 60.0);
+    }
+}
+
+fn element(rt: &Runtime<Rundr>, key: &str) -> Option<ElementInfo> {
+    rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key) && !e.exiting)
+}
+
+fn keyed(rt: &Runtime<Rundr>, prefix: &str) -> Vec<ElementInfo> {
+    rt.elements().into_iter().filter(|e| !e.exiting && e.key.as_deref().is_some_and(|k| k.starts_with(prefix))).collect()
+}
+
+/// The text of the elements with `key` inside the element keyed `inside`.
+fn said_in(rt: &Runtime<Rundr>, inside: &str, key: &str) -> Vec<String> {
+    let marker = format!("/{inside}/");
+    rt.elements().into_iter().filter(|e| !e.exiting && e.key.as_deref() == Some(key) && e.path.contains(&marker)).filter_map(|e| e.text).collect()
+}
+
+fn texts(rt: &Runtime<Rundr>) -> Vec<String> {
+    rt.elements().into_iter().filter(|e| !e.exiting).filter_map(|e| e.text).collect()
+}
+
+fn tap(rt: &mut Runtime<Rundr>, key: &str) {
+    let e = element(rt, key).unwrap_or_else(|| panic!("{key} is not drawn"));
+    let (x, y) = (e.rect[0] + e.rect[2] / 2.0, e.rect[1] + e.rect[3] / 2.0);
+    rt.pointer_move(x, y);
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    frames(rt, 8);
+}
+
+fn press(rt: &mut Runtime<Rundr>, key: Key, mods: Mods) {
+    rt.key(KeyEvent { key, mods });
+    frames(rt, 4);
+}
+
+fn focused(rt: &Runtime<Rundr>) -> Option<String> {
+    rt.elements().into_iter().find(|e| e.focused).and_then(|e| e.key.clone().or(Some(e.path)))
+}
+
+fn session_dir(s: &Rundr) -> std::path::PathBuf {
+    paths::session_dir_in(&crate::settings::home_dir().join("explain"), s.changes["sp1"].change.as_ref().unwrap()).unwrap()
+}
+
+fn notes_on_disk(s: &Rundr) -> Vec<Note> {
+    store::load_notes(&session_dir(s)).unwrap().notes
+}
+
+// ---- the setting -------------------------------------------------------------------------------------------------------------------------
+
+#[test]
+fn sending_is_off_until_the_person_turns_it_on_and_a_file_from_before_the_setting_loads() {
+    assert!(!Settings::default().allow_posting);
+    assert!(!Settings::parse(r#"{"font_size": 15}"#).unwrap().allow_posting, "a file from before the setting existed");
+    let on = Settings::parse(r#"{"allow_posting": true}"#).unwrap();
+    assert!(on.allow_posting);
+    assert!(Settings::default().text().contains(r#""allow_posting": false"#), "written where a person looks for it");
+    assert!(on.text().contains(r#""allow_posting": true"#));
+    assert!(Settings::parse(r#"{"allow_posting": "yes"}"#).is_err());
+}
+
+#[test]
+fn with_the_setting_off_nothing_about_sending_is_drawn_and_the_command_refuses() {
+    let mut s = sendable("send-off", 9001);
+    s.settings.allow_posting = false;
+    assert_eq!(s.send_ready("sp1"), None);
+    let why = s.change_send_open().expect_err("refused");
+    assert!(why.contains("Allow sending reviews to GitLab"), "{why}");
+    assert!(s.send.is_none() && s.overlays.is_empty());
+    s.change_open_summary("sp1", &mut Tx::default());
+    let rt = window(s);
+    assert!(element(&rt, "export").is_some(), "the closing summary is there");
+    assert!(element(&rt, super::sendview::BUTTON).is_none() && element(&rt, super::sendview::CAVEAT).is_none(), "and has no Send review button or reason");
+    assert!(calls_of(9001).is_empty());
+}
+
+#[test]
+fn the_button_opens_a_preview_where_it_can_and_says_why_where_it_cannot() {
+    // Ready: the request is open, at the head of the range, with notes to send.
+    let mut s = sendable("send-ready", 9002);
+    assert_eq!(s.send_ready("sp1"), Some(Ready::Go(5)));
+    // The ways it cannot, each with its words.
+    let no = |s: &Rundr| match s.send_ready("sp1") {
+        Some(Ready::No(why)) => why,
+        other => panic!("{other:?}"),
+    };
+    details(&mut s).state = RequestState::Merged;
+    assert_eq!(no(&s), "The merge request is merged, so there is nothing to send to");
+    details(&mut s).state = RequestState::Closed;
+    assert!(no(&s).contains("closed"));
+    details(&mut s).state = RequestState::Open;
+    details(&mut s).forge = Forge::Github;
+    assert!(no(&s).contains("GitLab"), "GitHub is read-only here");
+    details(&mut s).forge = Forge::Gitlab;
+    details(&mut s).head_sha = Some("f".repeat(40));
+    assert_eq!(s.send_ready("sp1"), Some(Ready::Refresh), "the request has moved on from the range that was read");
+    details(&mut s).head_sha = Some(super::fixture::HEAD.to_owned());
+    // No request at all, one being read, one that could not be read.
+    let detail = s.requests.details.remove("sp1").unwrap();
+    let info = s.requests.found.remove("sp1");
+    assert_eq!(no(&s), "This branch has no open merge request");
+    s.requests.details.insert("sp1".into(), Detail::new(Fetch::Loading, None));
+    assert_eq!(no(&s), "Reading the request\u{2026}");
+    s.requests.details.insert("sp1".into(), Detail::new(Fetch::Failed(ForgeError::Offline(Forge::Gitlab)), None));
+    assert_eq!(no(&s), "The request could not be read: glab could not reach the forge");
+    s.requests.details.insert("sp1".into(), detail);
+    s.requests.found.extend(info.map(|i| ("sp1".to_owned(), i)));
+    // A commit's view, or the uncommitted changes, is not the range.
+    s.changes.get_mut("sp1").unwrap().source = super::commits::Source::Worktree;
+    assert!(no(&s).contains("All changes"));
+    s.changes.get_mut("sp1").unwrap().source = super::commits::Source::All;
+    // Every note sent already, or empty: nothing to send.
+    let ids: Vec<String> = s.changes["sp1"].notes.file().notes.iter().map(|n| n.id.clone()).collect();
+    let mark = PostMark { at: store::now_iso(), url: None, request_number: 9002, head_sha: super::fixture::HEAD.to_owned() };
+    s.changes["sp1"].notes.mark_posted(&ids, &mark, 0.0);
+    assert!(no(&s).contains("No note is left to send"));
+    // And the command opens the preview only where the button would: here it cannot.
+    assert!(s.change_send_open().is_err() && s.send.is_none() && s.overlays.is_empty());
+}
+
+#[test]
+fn the_closing_summary_and_the_notes_list_carry_the_button_and_a_reason_beside_it_when_it_is_off() {
+    for opener in ["summary", "notes"] {
+        let mut s = sendable(&format!("send-panels-{opener}"), 9003);
+        let mut tx = Tx::default();
+        if opener == "summary" { s.change_open_summary("sp1", &mut tx) } else { s.change_layer_act("sp1", super::keys::Act::OpenNotes, &mut tx) };
+        let rt = window(s);
+        let button = element(&rt, super::sendview::BUTTON).unwrap_or_else(|| panic!("{opener}: the button is there"));
+        assert!(button.focusable, "{opener}: it presses");
+        assert!(texts(&rt).iter().any(|t| t == "Send review\u{2026}"), "{opener}: {:?}", texts(&rt));
+        assert!(element(&rt, super::sendview::CAVEAT).is_none(), "{opener}: nothing is wrong, so no reason");
+        // The same with the request merged: the button is there, off, with the reason beside it in the caveat's look.
+        let mut s = sendable(&format!("send-panels-off-{opener}"), 9004);
+        details(&mut s).state = RequestState::Merged;
+        if opener == "summary" { s.change_open_summary("sp1", &mut tx) } else { s.change_layer_act("sp1", super::keys::Act::OpenNotes, &mut tx) };
+        let rt = window(s);
+        let button = element(&rt, super::sendview::BUTTON).unwrap_or_else(|| panic!("{opener}: the button is still there"));
+        assert!(!button.focusable, "{opener}: and cannot be pressed");
+        let reason = element(&rt, super::sendview::CAVEAT).unwrap_or_else(|| panic!("{opener}: the reason"));
+        assert_eq!(reason.help.as_deref(), Some("The merge request is merged, so there is nothing to send to"));
+        assert_eq!(reason.label.as_deref(), Some("Caveat: The merge request is merged, so there is nothing to send to"));
+    }
+}
+
+#[test]
+fn when_the_request_has_moved_the_button_says_refresh_first_and_the_command_refuses() {
+    let mut s = sendable("send-refresh", 9005);
+    details(&mut s).head_sha = Some("f".repeat(40));
+    s.change_open_summary("sp1", &mut Tx::default());
+    let err = s.change_send_open().expect_err("refused");
+    assert!(err.contains("refresh first"), "{err}");
+    assert!(s.send.is_none() && s.overlays.is_empty());
+    let rt = window(s);
+    assert!(texts(&rt).iter().any(|t| t == "Refresh first"), "{:?}", texts(&rt));
+    assert!(!texts(&rt).iter().any(|t| t == "Send review\u{2026}"));
+    assert!(calls_of(9005).is_empty());
+}
+
+// ---- the preview ---------------------------------------------------------------------------------------------------------------------------
+
+#[test]
+fn the_preview_names_the_request_the_account_and_every_comment_as_it_goes_and_what_is_not_sent() {
+    let rt = window(previewed("send-preview", 9006));
+    let all = texts(&rt);
+    for want in ["Send 5 comments to !9006?", "Carry the section git prints after the second @@", "Merges into develop", "As weskor on gitlab.com", "Not sent (2)"] {
+        assert!(all.iter().any(|t| t == want), "{want}: {all:?}");
+    }
+    // The five comments, in the diff's order, each with where it goes and its text whole.
+    let labels: Vec<String> = (0..5).map(|n| said_in(&rt, &format!("send-item-{n}"), "label").remove(0)).collect();
+    assert_eq!(labels, ["src/review/parse.rs:10", "src/review/parse.rs:41-42", "src/review/parse.rs:41 (old)", "src/review/fold.rs:30 (hunk)", "general comment"]);
+    let bodies: Vec<String> = (0..5).map(|n| said_in(&rt, &format!("send-item-{n}"), "body").remove(0)).collect();
+    assert_eq!(bodies[0], "Is `section` trimmed anywhere else? The header keeps whatever git prints.");
+    assert_eq!(bodies[3], "(on this hunk)\n\nThe new label reads well; the plural could come from one place.");
+    assert_eq!(bodies[4], "`src/review/older.rs:17`\n\nThis file's reader was dropped: is the fallback still needed?");
+    assert_eq!(said_in(&rt, "send-item-4", "general"), ["not on a line"]);
+    // What is not sent, with its reason, and "Send again" only where a note was sent and written to since.
+    assert_eq!(said_in(&rt, "send-unsent-0", "reason"), ["Nothing is written in it."]);
+    assert!(said_in(&rt, "send-unsent-1", "reason")[0].starts_with("Sent before and changed since."));
+    assert_eq!(keyed(&rt, "send-again-").len(), 1);
+    assert!(texts(&rt).iter().any(|t| t == "1 note was already sent, left out."));
+    // The buttons: the confirm button is named for what it does.
+    assert!(texts(&rt).iter().any(|t| t == "Send 5 comments") && texts(&rt).iter().any(|t| t == "Cancel"));
+}
+
+#[test]
+fn cancel_has_the_keyboard_enter_sends_nothing_tab_reaches_the_confirm_button_and_the_named_button_sends() {
+    let mut rt = window(previewed("send-focus", 9007));
+    assert_eq!(focused(&rt).as_deref(), Some("send-cancel"), "the dialog opens on Cancel");
+    press(&mut rt, Key::Enter, Mods::default());
+    assert!(matches!(sending(&rt.state).phase, Phase::Preview), "Enter on Cancel does not send");
+    assert!(calls_of(9007).is_empty());
+    // Tab goes on to the confirm button, and Shift+Tab back to Cancel: both are reachable from the keyboard.
+    press(&mut rt, Key::Tab, Mods::default());
+    assert_eq!(focused(&rt).as_deref(), Some("send-confirm"));
+    press(&mut rt, Key::Tab, Mods { shift: true, ..Mods::default() });
+    assert_eq!(focused(&rt).as_deref(), Some("send-cancel"));
+    // Nothing above sent anything; the named button does, with the plan the preview showed.
+    assert!(calls_of(9007).is_empty());
+    tap(&mut rt, "send-confirm");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while calls_of(9007).is_empty() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let calls = calls_of(9007);
+    assert_eq!(calls.len(), 1, "one send");
+    assert_eq!((calls[0].expect.as_str(), calls[0].ids.len()), (super::fixture::HEAD, 5));
+    assert_eq!(calls[0].bodies[0], "Is `section` trimmed anywhere else? The header keeps whatever git prints.", "the plan the preview showed, in its order");
+    assert!(matches!(sending(&rt.state).phase, Phase::Working { .. }), "the dialog is now a send going on");
+}
+
+#[test]
+fn cancel_and_escape_close_the_preview_and_send_nothing() {
+    let mut rt = window(previewed("send-cancel", 9008));
+    tap(&mut rt, "send-cancel");
+    assert!(rt.state.send.is_none() && rt.state.overlays.is_empty());
+    let mut rt = window(previewed("send-escape", 9008));
+    press(&mut rt, Key::Escape, Mods::default());
+    assert!(rt.state.send.is_none() && rt.state.overlays.is_empty());
+    assert!(calls_of(9008).is_empty());
+}
+
+#[test]
+fn send_again_puts_a_note_that_was_sent_and_written_to_since_back_in_as_a_new_comment_and_leave_out_takes_it_out() {
+    let mut rt = window(previewed("send-again", 9009));
+    let again = keyed(&rt, "send-again-")[0].key.clone().unwrap();
+    tap(&mut rt, &again);
+    assert!(texts(&rt).iter().any(|t| t == "Send 6 comments to !9009?"), "{:?}", texts(&rt));
+    assert!(texts(&rt).iter().any(|t| t == "Send 6 comments") && texts(&rt).iter().any(|t| t == "Not sent (1)"));
+    let item = rt.state.send.as_ref().unwrap().plan.items.iter().find(|i| i.body.contains("(I tried it: it does.)")).expect("the edited text goes").clone();
+    assert!(texts(&rt).iter().any(|t| t == "sent before: a new comment") && texts(&rt).contains(&item.body));
+    let leave = keyed(&rt, "send-leave-")[0].key.clone().unwrap();
+    tap(&mut rt, &leave);
+    assert!(texts(&rt).iter().any(|t| t == "Send 5 comments to !9009?") && keyed(&rt, "send-leave-").is_empty());
+    // Chosen again, it is what goes.
+    let again = keyed(&rt, "send-again-")[0].key.clone().unwrap();
+    tap(&mut rt, &again);
+    let (space, job) = rt.state.change_send_begin().expect("a job");
+    assert_eq!((space.as_str(), job.plan.items.len()), ("sp1", 6));
+    assert!(job.plan.items.iter().any(|i| i.note.id == item.note.id));
+}
+
+// ---- what a send does -------------------------------------------------------------------------------------------------------------------------
+
+#[test]
+fn a_review_that_went_marks_the_notes_so_they_are_not_sent_again_and_is_told_with_a_button_to_open_the_request() {
+    let mut s = previewed("send-done", 9010);
+    let (space, job) = s.change_send_begin().expect("a job");
+    let posted = recording(&job, &|_| {}).expect("recorded");
+    let before: Vec<(String, String)> = s.changes["sp1"].notes.file().notes.iter().map(|n| (n.id.clone(), n.updated_at.clone())).collect();
+    s.change_send_done(&space, Ok(posted), 1.0);
+    assert!(s.send.is_none() && s.overlays.is_empty(), "the dialog is gone");
+    let shown = toasts(&mut s);
+    assert_eq!(shown[0].title, "Review sent to !9010", "the number is the request's own");
+    assert_eq!(shown[0].body, "5 comments as weskor");
+    assert_eq!(shown[0].open.as_deref(), Some("https://gitlab.com/acme/rundr/-/merge_requests/565"), "the button opens the request, on its own host");
+    // The five are stamped in the notes the view holds and in notes.json (written at once), and nothing else about them changed.
+    let on_disk = notes_on_disk(&s);
+    let sent: Vec<&Note> = on_disk.iter().filter(|n| n.posted.as_ref().is_some_and(|p| p.head_sha == super::fixture::HEAD)).collect();
+    assert_eq!(sent.len(), 5 + 2, "the five that went and the two that were sent before");
+    assert_eq!(sent.iter().filter(|n| n.posted.as_ref().is_some_and(|p| p.request_number == 9010 && p.url.is_some())).count(), 5, "stamped with the request's number and address");
+    let after: Vec<(String, String)> = s.changes["sp1"].notes.file().notes.iter().map(|n| (n.id.clone(), n.updated_at.clone())).collect();
+    assert_eq!(before, after, "no note's own time moved: a later edit still shows");
+    // A second plan has nothing left to send but the notes written since; the edited one is listed, not sent.
+    let again = s.send_plan("sp1", &[], false).unwrap();
+    assert_eq!((again.items.len(), again.already_sent), (0, 6));
+    assert!(again.unsent.iter().any(|u| u.why == Why::Edited));
+    assert_eq!(s.send_ready("sp1").map(|r| matches!(r, Ready::No(_))), Some(true), "so there is nothing to offer");
+}
+
+#[test]
+fn editing_a_sent_note_marks_it_edited_since_and_it_goes_again_only_by_send_again_while_a_new_note_goes_by_itself() {
+    let mut s = previewed("send-edit", 9011);
+    let (space, job) = s.change_send_begin().unwrap();
+    let posted = recording(&job, &|_| {}).unwrap();
+    s.change_send_done(&space, Ok(posted), 1.0);
+    std::thread::sleep(Duration::from_millis(15));
+    let (index, notes) = {
+        let v = &s.changes["sp1"];
+        (v.index.clone().unwrap(), v.notes.clone())
+    };
+    let (file, hunk) = (&index.files[0], &index.files[0].hunks[0]);
+    let first = notes.find(hunk, Scope::Lines { start: 4, end: 4 }).expect("the first note");
+    notes.commit(file, hunk, Scope::Lines { start: 4, end: 4 }, Some(first), "Is `section` trimmed anywhere else? (Edited.)", 2.0);
+    assert!(notes.get(first).unwrap().edited_since_posted() && notes.get(first).unwrap().posted.is_some(), "nothing is cleared on the forge's side or here: it is marked");
+    notes.commit(file, hunk, Scope::Lines { start: 6, end: 6 }, None, "A new note.", 2.0);
+    let plan = s.send_plan("sp1", &[], false).unwrap();
+    assert_eq!(plan.items.iter().map(|i| i.body.as_str()).collect::<Vec<_>>(), ["A new note."]);
+    let edited = plan.unsent.iter().find(|u| u.why == Why::Edited && u.note.id == "nfixture1").expect("listed");
+    assert!(edited.reason.contains("Send it again"));
+    let chosen = s.send_plan("sp1", &["nfixture1".to_owned()], false).unwrap();
+    assert!(chosen.items.iter().any(|i| i.body == "Is `section` trimmed anywhere else? (Edited.)"), "Send again posts the new text as a new comment");
+}
+
+#[test]
+fn a_sent_note_says_so_in_its_row_and_in_the_list_with_the_time_and_whether_it_was_edited_since() {
+    let mut s = sendable("send-marks", 9012);
+    let mut rt = window({
+        let v = s.changes.get_mut("sp1").unwrap();
+        v.mode = Mode::Review;
+        s
+    });
+    let sent: Vec<String> = rt.elements().into_iter().filter(|e| !e.exiting && e.key.as_deref() == Some("sent")).filter_map(|e| e.text).collect();
+    assert!(sent.iter().any(|t| t.starts_with("Sent 2h") && t.ends_with("edited since")), "the edited note's card: {sent:?}");
+    rt.state.change_layer_act("sp1", super::keys::Act::OpenNotes, &mut Tx::default());
+    rt.invalidate();
+    frames(&mut rt, 8);
+    let in_list: Vec<String> = rt.elements().into_iter().filter(|e| !e.exiting && e.key.as_deref() == Some("sent") && e.path.contains("notes-row-")).filter_map(|e| e.text).collect();
+    assert_eq!(in_list.len(), 2, "the two notes that were sent: {in_list:?}");
+    assert!(in_list.iter().any(|t| t.starts_with("Sent 2h ago") && !t.contains("edited")) && in_list.iter().any(|t| t.contains("edited since")), "{in_list:?}");
+}
+
+#[test]
+fn a_failure_is_a_dialog_that_says_exactly_what_happened_and_marks_nothing() {
+    let cases = [
+        (
+            PostError::Create { n: 3, of: 5, cause: ForgeError::Failed("422 nope".into()), cleanup: Cleanup { removed: 2, stuck: vec![], unknown: 0 } },
+            "Nothing was sent",
+            "2 drafts made so far were removed again",
+            false,
+        ),
+        (
+            PostError::Create { n: 3, of: 5, cause: ForgeError::Failed("500 nope".into()), cleanup: Cleanup { removed: 1, stuck: vec![(102, ForgeError::Failed("403".into()))], unknown: 0 } },
+            "1 draft left on GitLab",
+            "draft 102",
+            true,
+        ),
+        (PostError::Publish { cause: ForgeError::Failed("500 nope".into()), left: 5 }, "5 drafts left on GitLab, not published", "Nothing was retried", true),
+        (PostError::Refused(rundr_explain::forge::post::Refusal::HeadMoved { expected: "a".into(), actual: None }), "The request has new commits", "The request has new commits; refresh first.", false),
+    ];
+    for (n, (error, title, said, opens)) in cases.into_iter().enumerate() {
+        let mut s = previewed(&format!("send-failed-{n}"), 9013);
+        let (space, _job) = s.change_send_begin().unwrap();
+        let explain = error.explain();
+        s.change_send_done(&space, Err(error), 1.0);
+        assert!(matches!(sending(&s).phase, Phase::Failed(_)), "{title}: the dialog stays");
+        let mut rt = window(s);
+        assert!(texts(&rt).iter().any(|t| t == title), "{title}: {:?}", texts(&rt));
+        assert_eq!(said_in(&rt, "send-body", "send-failure"), std::slice::from_ref(&explain));
+        assert!(explain.contains(said), "{explain}");
+        assert_eq!(element(&rt, "send-open").is_some(), opens, "{title}: the button to the request is there where drafts are left");
+        assert_eq!(focused(&rt).as_deref(), Some("send-cancel"), "{title}: it opens on Close");
+        assert!(notes_on_disk(&rt.state).iter().filter(|n| n.posted.as_ref().is_some_and(|p| p.request_number == 565)).count() <= 2, "nothing was marked as sent");
+        tap(&mut rt, "send-cancel");
+        assert!(rt.state.send.is_none() && rt.state.overlays.is_empty(), "Close closes");
+    }
+}
+
+#[test]
+fn while_it_goes_on_the_dialog_says_how_far_it_is_cannot_be_dismissed_and_cancels_only_until_the_publish() {
+    let mut s = previewed("send-progress", 9014);
+    let (_, job) = s.change_send_begin().unwrap();
+    s.change_send_progress(Progress::Creating { n: 3, of: 5 });
+    let mut rt = window(s);
+    assert_eq!(said_in(&rt, "send-progress", "send-progress-text"), ["Creating comment 3 of 5\u{2026}"]);
+    assert!(element(&rt, "send-cancel").is_some() && texts(&rt).iter().any(|t| t == "Sending 5 comments to !9014"));
+    // Escape and the close button do nothing now; Cancel asks the worker to stop, and the dialog says so.
+    rt.state.change_send_dismiss();
+    assert!(rt.state.send.is_some() && !rt.state.overlays.is_empty());
+    assert!(!job.cancel.load(std::sync::atomic::Ordering::SeqCst));
+    rt.state.change_send_cancel();
+    assert!(job.cancel.load(std::sync::atomic::Ordering::SeqCst) && rt.state.send.is_some(), "the worker is asked; it ends the dialog when it has removed what it made");
+    rt.invalidate();
+    frames(&mut rt, 8);
+    assert_eq!(said_in(&rt, "send-progress", "send-progress-text"), ["Stopping, and taking away what was made\u{2026}"]);
+    assert!(element(&rt, "send-cancel").is_none(), "asked once");
+    // The publish: from there it cannot be cancelled.
+    let mut s = previewed("send-publishing", 9015);
+    let (_, job) = s.change_send_begin().unwrap();
+    s.change_send_progress(Progress::Publishing);
+    s.change_send_cancel();
+    assert!(!job.cancel.load(std::sync::atomic::Ordering::SeqCst), "not after the publish has begun");
+    let rt = window(s);
+    assert_eq!(said_in(&rt, "send-progress", "send-progress-text"), ["Publishing the review\u{2026}"]);
+    assert!(element(&rt, "send-cancel").is_none(), "no Cancel once the publish has begun");
+    assert!(texts(&rt).iter().any(|t| t.contains("cannot be cancelled")));
+}
+
+#[test]
+fn turning_the_setting_off_while_the_preview_is_open_means_its_button_sends_nothing() {
+    let mut s = previewed("send-off-late", 9016);
+    s.settings.allow_posting = false;
+    assert!(s.change_send_begin().is_none());
+    assert!(s.send.is_none() && s.overlays.is_empty());
+    let shown = toasts(&mut s);
+    assert_eq!(shown[0].title, "Nothing was sent");
+    assert!(calls_of(9016).is_empty());
+}
+
+#[test]
+fn notes_marked_as_sent_are_written_at_once_and_survive_a_restart() {
+    let tmp = crate::tmp::Tmp::new("send-mark");
+    let mut note = Note {
+        id: "n1".into(),
+        hunk_id: "h".into(),
+        path: "a".into(),
+        scope: rundr_explain::model::NoteScope::Line,
+        line_idx: Some(0),
+        line_end: None,
+        old_no: None,
+        new_no: Some(1),
+        quote: None,
+        body: "b".into(),
+        created_at: "2026-11-19T10:00:00.000Z".into(),
+        updated_at: "2026-11-19T10:00:00.000Z".into(),
+        posted: None,
+    };
+    let file = rundr_explain::model::NotesFile { notes: vec![note.clone()], ..Default::default() };
+    let notes = super::notes::Notes::open(file, Some(tmp.to_path_buf()));
+    let mark = PostMark { at: "2026-11-19T11:00:00.000Z".into(), url: Some("https://gitlab.com/a/b/-/merge_requests/1".into()), request_number: 1, head_sha: "c".repeat(40) };
+    assert_eq!(notes.mark_posted(&["n1".to_owned(), "nope".to_owned()], &mark, 0.0), 1);
+    assert!(!notes.unsaved(), "written already");
+    note.posted = Some(mark);
+    assert_eq!(store::load_notes(&tmp).unwrap().notes, vec![note], "the note, its time and its mark");
+}
+
+// ---- no key, no sequence and no palette command sends ----------------------------------------------------------------------------------------
+
+#[test]
+fn no_bound_key_no_sequence_and_no_palette_command_sends_and_the_one_command_that_leads_there_only_opens_the_preview() {
+    use crate::keys::{Keymap, Section};
+    let mut s = sendable("send-keys", 9020);
+    let bound: Vec<String> = Keymap::defaults().listing().into_iter().filter(|(sec, ..)| *sec == Section::Change).map(|(_, label, _)| label).collect();
+    let mut tx = Tx::default();
+    let mut presses: Vec<Vec<KeyEvent>> = bound.iter().map(|l| vec![event_of(l)]).collect();
+    presses.extend(super::keys::BINDINGS.iter().map(|(keys, _)| keys.iter().map(|k| event_of(if *k == "space" { "Space" } else { k })).collect()));
+    let mut now = 0.0;
+    let mut used = 0usize;
+    for mode in [Mode::Review, Mode::Walkthrough, Mode::Overview] {
+        for keys in &presses {
+            // The view is open and in front, in `mode`, with nothing over it, sending allowed and ready.
+            open_in_front(&mut s);
+            let v: &mut ChangeView = s.changes.get_mut("sp1").unwrap();
+            v.mode = mode;
+            v.reset_layers();
+            v.search.open = false;
+            s.overlays.clear();
+            s.send = None;
+            for ev in keys {
+                now += 0.01;
+                s.poll_change_at(now, &mut tx);
+                used += usize::from(s.change_key(ev, &mut tx));
+            }
+            now += 1.0;
+            s.poll_change_at(now, &mut tx);
+            assert!(s.send.is_none(), "{keys:?} in {mode:?} opened a send");
+            assert!(!s.overlays.iter().any(|o| matches!(o, Overlay::SendReview)), "{keys:?} in {mode:?} opened the preview");
+            assert!(calls_of(9020).is_empty(), "{keys:?} in {mode:?} sent");
+        }
+    }
+    assert!(used > 60, "{used} presses were used by the view");
+    // The palette: the one entry that is about sending opens the preview; no other entry, and no other command, is the way in.
+    let entries = crate::commands::palette_entries();
+    let sending: Vec<&(String, String)> = entries.iter().filter(|(title, action)| title.to_lowercase().contains("send") || action.contains("send")).collect();
+    assert_eq!(sending.len(), 1, "{sending:?}");
+    assert_eq!((sending[0].0.as_str(), sending[0].1.as_str()), ("Send review\u{2026}", "change.send"));
+    let commands: Vec<&str> = crate::commands::COMMANDS.iter().map(|c| c.name).filter(|n| n.contains("send") || n.contains("post") || n.contains("publish")).collect();
+    assert_eq!(commands, ["change.send"]);
+    open_in_front(&mut s);
+    s.changes.get_mut("sp1").unwrap().mode = Mode::Review;
+    s.overlays.clear();
+    s.send = None;
+    s.run("change.send", serde_json::Value::Null, &mut tx);
+    assert!(matches!(sending_phase(&s), Some(Phase::Preview)), "the command opened the preview");
+    assert!(s.overlays.iter().any(|o| matches!(o, Overlay::SendReview)));
+    assert!(calls_of(9020).is_empty(), "and sent nothing");
+    // With the setting off the command opens nothing at all.
+    s.send = None;
+    s.overlays.clear();
+    s.settings.allow_posting = false;
+    s.run("change.send", json!({}), &mut tx);
+    assert!(s.send.is_none() && s.overlays.is_empty());
+}
+
+fn sending_phase(s: &Rundr) -> Option<&Phase> {
+    s.send.as_ref().map(|s| &s.phase)
+}
+
+/// The Change view of `sp1` is open and in front (a key such as `q` closes it, and the next press must find it again).
+fn open_in_front(s: &mut Rundr) {
+    if let Some(ui) = s.ui.change.get_mut("sp1") {
+        ui.open = true;
+        ui.front = true;
+    }
+}

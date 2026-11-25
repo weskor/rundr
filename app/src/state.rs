@@ -81,6 +81,9 @@ pub enum Overlay {
     Peek { address: String },
     /// The walkthrough instructions of one repository (`change::instructions`): its key, and its name for the title.
     Instructions { repo_key: String, name: String },
+    /// Sending the person's notes to the space's GitLab merge request as one review: the preview, then its progress, then what went wrong if something did.
+    /// The state is `Rundr.send` (`change::send`).
+    SendReview,
 }
 
 /// What's saved of the window itself, apart from the layout the core keeps: `ui.json`.
@@ -199,6 +202,8 @@ pub struct Rundr {
     pub change_edit: rune::TextEdit,
     /// The note composer's text, under the line the note is written on.
     pub change_note_edit: rune::TextEdit,
+    /// The prompt that asks the agent about lines of the change.
+    pub change_ask_edit: rune::TextEdit,
     /// The repository search's input.
     pub change_grep_edit: rune::TextEdit,
     /// The file tree's filter field.
@@ -226,6 +231,10 @@ pub struct Rundr {
     /// The walkthrough instructions the app knows of: which repository each space is in, what applies to each repository, the dialog's text
     /// (`change::instructions`).
     pub instructions: crate::change::instructions::State,
+    /// The review being sent, while its dialog is open (`change::send`).
+    pub send: Option<crate::change::send::Sending>,
+    /// What does the sending: the real one calls `glab`; a test or a scene holds one that touches nothing (`change::send::default_poster`).
+    pub poster: crate::change::send::Poster,
     /// The merge request watcher: the request each space's branch has, found in the background (`requests`).
     pub requests: crate::requests::Watcher,
     /// What waits to be typed into spaces' agents, and when the person last typed (`requests::tell`).
@@ -331,6 +340,7 @@ impl Rundr {
             change_loads: 0,
             change_edit: rune::TextEdit::new(""),
             change_note_edit: rune::TextEdit::new(""),
+            change_ask_edit: rune::TextEdit::new(""),
             change_grep_edit: rune::TextEdit::new(""),
             change_tree_edit: rune::TextEdit::new(""),
             change_tree_none: Default::default(),
@@ -344,6 +354,8 @@ impl Rundr {
             change_looks: HashMap::new(),
             instructions: Default::default(),
             requests: Default::default(),
+            send: None,
+            poster: crate::change::send::default_poster(),
             tell: Default::default(),
             generate_env: crate::change::generate::env_from_process(),
             walk_plan: Default::default(),

@@ -523,3 +523,28 @@ fn a_gitlab_whose_host_name_does_not_say_so_is_one_where_glab_is_signed_in_to_it
     }
     assert!(w.calls().iter().all(|c| c.args[0] != "auth"));
 }
+
+#[test]
+fn the_discussions_of_a_request_are_read_by_the_same_read_only_rule_on_both_forges_and_on_every_page() {
+    let (w, _g) = begin();
+    // Page 1 is full (a hundred plain comments), page 2 is the end.
+    let plain: Vec<Value> = (0..100).map(|i| json!({ "id": format!("d{i}"), "notes": [{ "id": i, "body": "c", "resolvable": false }] })).collect();
+    w.says_nth("glab_discussions", 1, &Value::Array(plain).to_string()).says_nth("glab_discussions", 2, &fixture("discussions_mixed.json"));
+    let gitlab = repo_on("topic", Some("https://gitlab.corp.example/group/sub/widget.git"));
+    let found = forge::discussions_within(&gitlab.path, 565, Duration::from_secs(20)).expect("discussions");
+    assert_eq!((found.threads.len(), found.truncated), (9, false));
+    let calls = w.calls();
+    assert_eq!(calls.len(), 2);
+    assert_read_only(&calls);
+
+    w.reset();
+    let page = |next: Option<&str>| json!({ "data": { "repository": { "pullRequest": { "reviewThreads": { "pageInfo": { "hasNextPage": next.is_some(), "endCursor": next }, "nodes": [] } } } } }).to_string();
+    w.says_nth("gh_graphql", 1, &page(Some("C1"))).says_nth("gh_graphql", 2, &page(Some("C2"))).says_nth("gh_graphql", 3, &page(None));
+    let github = repo_on("topic", Some("git@github.com:acme/widget.git"));
+    let found = forge::discussions_within(&github.path, 7, Duration::from_secs(20)).expect("discussions");
+    assert_eq!((found.threads.len(), found.truncated), (0, false));
+    let calls = w.calls();
+    assert_eq!(calls.len(), 3);
+    assert_read_only(&calls);
+    assert!(calls.iter().all(|c| c.args.iter().any(|a| a.starts_with("query=") && a.contains("reviewThreads") && a.lines().count() > 5)), "the whole multi-line query is what was read");
+}

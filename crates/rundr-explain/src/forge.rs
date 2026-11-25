@@ -1,7 +1,8 @@
 //! The open pull request (GitHub, `gh`) or merge request (GitLab, `glab`) a checkout's branch has, for the sidebar's request line, and what the
 //! request watcher reads of it.
 //!
-//! READ-ONLY. Every forge command here lists or shows; none creates, edits, comments on, approves or merges anything, and
+//! READ-ONLY, with one exception that is not in this file: [`post`] sends the person's own notes to GitLab as one review, by their explicit act, and
+//! has an allowlist and tests of its own. Every forge command here lists or shows; none creates, edits, comments on, approves or merges anything, and
 //! `tests/forge.rs` and `tests/forge_glab.rs` fail if an argument vector names a write subcommand. Children go through [`run_tool`]: argument
 //! arrays (the branch is always an argument of its own, never joined into another), the cleaned environment (no prompts), a timeout that kills
 //! the child. A missing CLI, a CLI that is not logged in for the host, a rate limit, no network, a missing request and a timeout are different
@@ -32,9 +33,12 @@ use crate::model::Forge;
 
 pub mod events;
 pub mod glab;
+pub mod post;
 mod details;
+mod discussions;
 pub mod watch;
 pub use details::*;
+pub use discussions::*;
 
 /// How long one `gh`, `glab` or `git` run may take before it is killed: t3code's default for `glab` (30 s; it allows 60 s for a diff).
 pub const TIMEOUT: Duration = Duration::from_secs(30);
@@ -60,6 +64,11 @@ pub const TIMEOUT: Duration = Duration::from_secs(30);
 //   `upstream` remote on the same GitLab host (origin is the fork), that project is listed too, and a merge request there counts when its
 //   source project is origin's (t3code's `resolveSourceProjectPaths`: `api projects/<source_project_id>` names it).
 // * `api` is asked with an explicit `--method GET` (glab's default; t3code leaves it off): the read-only test reads it.
+//
+// The discussions (module `discussions`): GitLab's `glab api --method GET projects/<encoded path>/merge_requests/<iid>/discussions?per_page=100&page=N`
+// is NOT VERIFIED AGAINST A REAL `glab` (GitLab's documented discussions API, t3code's `RawDiscussionNoteSchema`; the fixtures are shaped by
+// them). GitHub's `gh api graphql` read of `reviewThreads` IS VERIFIED against gh 2.104.0 and real pull requests of cli/cli (#14951, #14952,
+// #15081; `tests/fixtures/gh/`).
 
 /// The fields asked of `gh pr list --json`.
 const GITHUB_FIELDS: &str = "number,title,url,isDraft,reviewDecision,mergeable,mergeStateStatus,baseRefName,headRefOid,isCrossRepository,statusCheckRollup";

@@ -25,6 +25,8 @@ pub enum Opt {
     Layout,
     /// Hide test files (`settings.json`'s `change_hide_tests`): see `kinds`.
     HideTests,
+    /// Show the request's discussion under the lines it is on (`settings.json`'s `change_discussion`): see `discuss`.
+    Discussion,
 }
 
 impl Opt {
@@ -36,6 +38,7 @@ impl Opt {
             "style" => Some(Opt::Style),
             "layout" => Some(Opt::Layout),
             "tests" => Some(Opt::HideTests),
+            "discussion" => Some(Opt::Discussion),
             _ => None,
         }
     }
@@ -48,6 +51,7 @@ impl Opt {
             Act::CycleStyle => Some(Opt::Style),
             Act::ToggleLayout => Some(Opt::Layout),
             Act::ToggleTests => Some(Opt::HideTests),
+            Act::ToggleDiscussion => Some(Opt::Discussion),
             _ => None,
         }
     }
@@ -104,6 +108,7 @@ impl Rundr {
         match opt {
             Opt::Whitespace => self.settings.change_hide_whitespace = flag(value, self.settings.change_hide_whitespace)?,
             Opt::HideTests => self.settings.change_hide_tests = flag(value, self.settings.change_hide_tests)?,
+            Opt::Discussion => self.settings.change_discussion = flag(value, self.settings.change_discussion)?,
             Opt::Wrap => self.settings.change_wrap = flag(value, self.settings.change_wrap)?,
             Opt::Style => {
                 self.settings.change_style = match value {
@@ -133,7 +138,7 @@ impl Rundr {
     /// wrapped or not (the rows are built again, to be as tall as their text) and the layout (unified, or split where there is room; see
     /// [`ChangeView::fit_layout`]). The chips of the spaces whose view is not open were counted under the other setting: they are read again.
     pub fn change_apply_options(&mut self) {
-        let (hide, wrap) = (self.settings.change_hide_whitespace, self.settings.change_wrap);
+        let (hide, wrap, discussion) = (self.settings.change_hide_whitespace, self.settings.change_wrap, self.settings.change_discussion);
         let mut moved = false;
         for v in self.changes.values_mut() {
             moved |= v.set_hide_whitespace(hide);
@@ -142,6 +147,7 @@ impl Rundr {
                 v.xscroll = 0.0;
                 v.rows_rev += 1;
             }
+            v.all_mut().discuss_show(discussion);
         }
         self.change_apply_kinds();
         self.change_fit_layouts();
@@ -209,9 +215,12 @@ pub(super) fn menu(s: &Rundr, v: Option<&ChangeView>, k: &Kit, layer: &mut Vec<E
     menu = menu
         .item(MenuItem::new("Hide whitespace changes").checked(st.change_hide_whitespace).shortcut("space w").on_select_tx(|s: &mut Rundr, tx: &mut Tx| s.change_pick_option(Opt::Whitespace, None, tx)))
         .item(MenuItem::new("Hide test files").checked(st.change_hide_tests).shortcut("space h").on_select_tx(|s: &mut Rundr, tx: &mut Tx| s.change_pick_option(Opt::HideTests, None, tx)))
-        .item(MenuItem::new("Wrap lines").checked(st.change_wrap).shortcut("space l").on_select_tx(|s: &mut Rundr, tx: &mut Tx| s.change_pick_option(Opt::Wrap, None, tx)))
-        .separator()
-        .group_label("Change style \u{b7} space y");
+        .item(MenuItem::new("Wrap lines").checked(st.change_wrap).shortcut("space l").on_select_tx(|s: &mut Rundr, tx: &mut Tx| s.change_pick_option(Opt::Wrap, None, tx)));
+    // The request's discussion: for a space that has a request (the setting is on by default, and does nothing where there is none).
+    if s.change_front().is_some_and(|id| s.request_info(id).is_some() || s.request_details_of(id).is_some()) {
+        menu = menu.item(MenuItem::new("Show discussion").checked(st.change_discussion).shortcut("space d").on_select_tx(|s: &mut Rundr, tx: &mut Tx| s.change_pick_option(Opt::Discussion, None, tx)));
+    }
+    menu = menu.separator().group_label("Change style \u{b7} space y");
     for style in ChangeStyle::ALL {
         let name = match style {
             ChangeStyle::Fill => "fill",

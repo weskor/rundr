@@ -1,0 +1,209 @@
+{
+  "data": {
+    "repository": {
+      "pullRequest": {
+        "headRefOid": "0f95a906f44f80ce4c718d664bc238e4e8cee8b6",
+        "reviewThreads": {
+          "pageInfo": {
+            "hasNextPage": false,
+            "endCursor": "Y3Vyc29yOnYyOpK0MjAyNi0xMS0wNVQyMjo0MzoxMlrOtE2d1w=="
+          },
+          "nodes": [
+            {
+              "id": "PRRT_kwDODKw3uc60TZz0",
+              "isResolved": true,
+              "isOutdated": false,
+              "path": "script/ghmock/graphqlcheck.go",
+              "line": 243,
+              "originalLine": 165,
+              "startLine": 241,
+              "originalStartLine": 163,
+              "diffSide": "RIGHT",
+              "startDiffSide": "RIGHT",
+              "subjectType": "LINE",
+              "comments": {
+                "pageInfo": {
+                  "hasNextPage": false
+                },
+                "nodes": [
+                  {
+                    "id": "PRRC_kwDODKw3uc8AAAABC3F7BA",
+                    "author": {
+                      "login": "copilot-pull-request-reviewer"
+                    },
+                    "createdAt": "2026-11-05T22:43:09Z",
+                    "body": "🛑 Requirement: Guard against cyclic fragment expansion\n\nThe validator reports fragment cycles but leaves the fragment definitions linked, an",
+                    "commit": {
+                      "oid": "0f95a906f44f80ce4c718d664bc238e4e8cee8b6"
+                    },
+                    "originalCommit": {
+                      "oid": "9532b97c64f0f91541122d27eb24339ae74feddd"
+                    }
+                  },
+                  {
+                    "id": "PRRC_kwDODKw3uc8AAAABC4YITQ",
+                    "author": {
+                      "login": "B…"
+                    },
+                    "createdAt": "2026-11-06T02:11:44Z",
+                    "body": "Cyclic documents now stop at shared query validation before response checking starts. The regression checks that the query problem is report",
+                    "commit": {
+                      "oid": "0f95a906f44f80ce4c718d664bc238e4e8cee8b6"
+                    },
+                    "originalCommit": {
+                      "oid": "9532b97c64f0f91541122d27eb24339ae74feddd"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "id": "PRRT_kwDODKw3uc60TZ0q",
+              "isResolved": true,
+              "isOutdated": true,
+              "path": "script/ghmock/checker.go",
+              "line": null,
+              "originalLine": 117,
+              "startLine": null,
+              "originalStartLine": 116,
+              "diffSide": "RIGHT",
+              "startDiffSide": "RIGHT",
+              "subjectType": "LINE",
+              "comments": {
+                "pageInfo": {
+                  "hasNextPage": false
+                },
+                "nodes": [
+                  {
+                    "id": "PRRC_kwDODKw3uc8AAAABC3F7Vw",
+                    "author": {
+                      "login": "copilot-pull-request-reviewer"
+                    },
+                    "createdAt": "2026-11-05T22:43:10Z",
+                    "body": "🛑 Requirement: Validate the GraphQL variables sent by gh\n\nOnly the query text is validated, so a request can omit a required variable or sup",
+                    "commit": {
+                      "oid": "9532b97c64f0f91541122d27eb24339ae74feddd"
+                    },
+                    "originalCommit": {
+                      "oid": "9532b97c64f0f91541122d27eb24339ae74feddd"
+                    }
+                  },
+                  {
+                    "id": "PRRC_kwDODKw3uc8AAAABC4YITw",
+                    "author": {
+                      "login": "B…"
+                    },
+                    "createdAt": "2026-11-06T02:11:44Z",
+                    "body": "Actual requests now validate supplied variables against the selected operation, including required values, types and defaults. Response-only",
+                    "commit": {
+                      "oid": "9532b97c64f0f91541122d27eb24339ae74feddd"
+                    },
+                    "originalCommit": {
+                      "oid": "9532b97c64f0f91541122d27eb24339ae74feddd"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "id": "PRRT_kwDODKw3uc60TZ1w",
+              "isResolved": true,
+              "isOutdated": true,
+              "path": "script/ghmock/graphqlcheck.go",
+              "line": 205,
+              "originalLine": 130,
+              "startLine": 205,
+              "originalStartLine": null,
+              "diffSide": "RIGHT",
+              "startDiffSide": null,
+              "subjectType": "LINE",
+              "comments": {
+                "pageInfo": {
+                  "hasNextPage": false
+                },
+                "nodes": [
+                  {
+                    "id": "PRRC_kwDODKw3uc8AAAABC3F7wg",
+                    "author": {
+                      "login": "copilot-pull-request-reviewer"
+                    },
+                    "createdAt": "2026-11-05T22:43:11Z",
+                    "body": "🛑 Requirement: Reject an empty GraphQL errors list\n\nA GraphQL response's errors member must contain at least one error. This loop accepts an",
+                    "commit": {
+                      "oid": "3138921e9d0854c84d1b7d96001f48df9b7d7bea"
+                    },
+                    "originalCommit": {
+                      "oid": "9532b97c64f0f91541122d27eb24339ae74feddd"
+                    }
+                  },
+                  {
+                    "id": "PRRC_kwDODKw3uc8AAAABC4YJXA",
+                    "author": {
+                      "login": "B…"
+                    },
+                    "createdAt": "2026-11-06T02:11:46Z",
+                    "body": "Empty `errors` lists now fail response validation. Both the errors-only and null-data shapes are covered in the existing checker table.",
+                    "commit": {
+                      "oid": "3138921e9d0854c84d1b7d96001f48df9b7d7bea"
+                    },
+                    "originalCommit": {
+                      "oid": "9532b97c64f0f91541122d27eb24339ae74feddd"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "id": "PRRT_kwDODKw3uc60TZ23",
+              "isResolved": true,
+              "isOutdated": false,
+              "path": "script/ghmock/graphqlcheck.go",
+              "line": 344,
+              "originalLine": 221,
+              "startLine": 219,
+              "originalStartLine": 219,
+              "diffSide": "RIGHT",
+              "startDiffSide": "RIGHT",
+              "subjectType": "LINE",
+              "comments": {
+                "pageInfo": {
+                  "hasNextPage": false
+                },
+                "nodes": [
+                  {
+                    "id": "PRRC_kwDODKw3uc8AAAABC3F8NA",
+                    "author": {
+                      "login": "copilot-pull-request-reviewer"
+                    },
+                    "createdAt": "2026-11-05T22:43:11Z",
+                    "body": "🛑 Requirement: Report response fields absent from the query\n\nA query requesting only viewer.login accepts a fixture containing both login an",
+                    "commit": {
+                      "oid": "0f95a906f44f80ce4c718d664bc238e4e8cee8b6"
+                    },
+                    "originalCommit": {
+                      "oid": "9532b97c64f0f91541122d27eb24339ae74feddd"
+                    }
+                  },
+                  {
+                    "id": "PRRC_kwDODKw3uc8AAAABC4YJEw",
+                    "author": {
+                      "login": "B…"
+                    },
+                    "createdAt": "2026-11-06T02:11:46Z",
+                    "body": "Stored fixtures intentionally allow field supersets. The [scaffolding layer](https://github.com/cli/cli/pull/14953) trims responses to selec",
+                    "commit": {
+                      "oid": "0f95a906f44f80ce4c718d664bc238e4e8cee8b6"
+                    },
+                    "originalCommit": {
+                      "oid": "9532b97c64f0f91541122d27eb24339ae74feddd"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+}

@@ -20,6 +20,10 @@ pub struct ToastView {
     pub error: bool,
     /// An agent to show when the toast is pressed.
     pub agent: Option<String>,
+    /// A terminal the toast's "Show terminal" button takes the person to (its address).
+    pub show: Option<String>,
+    /// A request's address the toast's "Open request" button opens (`https://` on the request's own host: the caller checked).
+    pub open: Option<String>,
 }
 
 enum Command {
@@ -58,7 +62,7 @@ impl Toasts {
         for command in std::mem::take(&mut self.queue) {
             match command {
                 Command::Show(view) => {
-                    let key = format!("{}\n{}\n{}\n{:?}", view.error, view.title, view.body, view.agent);
+                    let key = format!("{}\n{}\n{}\n{:?}\n{:?}\n{:?}", view.error, view.title, view.body, view.agent, view.show, view.open);
                     let secs = Some(seconds(view.error));
                     self.stack.step(ToastEvent::Shown { key, options: view, secs, now });
                 }
@@ -88,7 +92,18 @@ impl Toasts {
 
 impl Rundr {
     pub fn toast(&mut self, title: impl Into<String>, body: impl Into<String>, error: bool, agent: Option<String>) {
-        self.toasts.show(ToastView { title: title.into(), body: body.into(), error, agent });
+        self.toasts.show(ToastView { title: title.into(), body: body.into(), error, agent, show: None, open: None });
+    }
+
+    /// A toast with one button, "Show terminal", that shows the terminal at `address`: its tab is selected (the space, if it is another), and the
+    /// Change view, if it was in front, goes behind it.
+    pub fn toast_show(&mut self, title: impl Into<String>, address: &str) {
+        self.toasts.show(ToastView { title: title.into(), body: String::new(), error: false, agent: None, show: Some(address.to_owned()), open: None });
+    }
+
+    /// A toast with one button, "Open request", that opens the request's page where it has an address.
+    pub fn toast_open(&mut self, title: impl Into<String>, body: impl Into<String>, address: Option<String>) {
+        self.toasts.show(ToastView { title: title.into(), body: body.into(), error: false, agent: None, show: None, open: address });
     }
 
     /// The poll's turn for toasts: queued ones show, timed ones close. True when they changed.
@@ -115,7 +130,7 @@ mod tests {
     use super::*;
 
     fn show(toasts: &mut Toasts, title: &str, error: bool, now: f64) {
-        toasts.show(ToastView { title: title.into(), body: String::new(), error, agent: None });
+        toasts.show(ToastView { title: title.into(), body: String::new(), error, agent: None, show: None, open: None });
         toasts.pump(now);
     }
 

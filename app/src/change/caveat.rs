@@ -20,6 +20,8 @@ pub const KEY_CHECKS: &str = "caveat-checks";
 pub const KEY_CARRIED: &str = "caveat-carried";
 pub const KEY_UNCOMMITTED: &str = "caveat-uncommitted";
 pub const KEY_HIDDEN_TESTS: &str = "caveat-hidden-tests";
+pub const KEY_OUTDATED: &str = "caveat-outdated";
+pub const KEY_THREADS: &str = "caveat-threads";
 
 /// The mark's size, a 14 pt glyph: next to `text_xsmall` and `small` figures without outweighing them.
 pub const SIZE: f32 = 14.0;
@@ -110,6 +112,17 @@ pub fn uncommitted() -> &'static str {
 /// `n` files of kind tests are not listed (Hide test files): their lines are still in every total, so the figure is not about the files in view.
 pub fn hidden_tests(n: usize) -> String {
     format!("{n} test {} hidden, still counted", if n == 1 { "file" } else { "files" })
+}
+
+/// A thread of the request's discussion that is not under a line of this change, and why (see `discuss::outdated_words`): it was written on a
+/// line that is not in the change any more.
+pub fn outdated(why: rundr_explain::discussion::Why) -> String {
+    super::discuss::outdated_words(why).to_owned()
+}
+
+/// The request has more threads than were read (the forge's pages ran out at the cap): `n` are listed.
+pub fn threads(n: usize) -> String {
+    format!("Only the first {n} threads were read; the request has more")
 }
 
 #[cfg(test)]

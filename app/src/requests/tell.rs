@@ -238,6 +238,12 @@ impl Teller {
         if self.sent.get(space).is_some_and(|(at, _)| now.saturating_duration_since(*at) < MIN_GAP) {
             return Err(Refusal::Told);
         }
+        self.quiet(terminal, now)
+    }
+
+    /// The second of the two rules alone: the person did not type in `terminal` in the last ten seconds ([`QUIET_FOR`]). What a person's own
+    /// press (a question asked about a selection) obeys; it is not held to the one line a minute.
+    pub fn quiet(&self, terminal: &str, now: Instant) -> Result<(), Refusal> {
         if self.typed.get(terminal).is_some_and(|at| now.saturating_duration_since(*at) < QUIET_FOR) {
             return Err(Refusal::Typing);
         }
