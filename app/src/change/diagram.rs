@@ -65,16 +65,12 @@ const SETTLE: usize = 8;
 /// A drawing is drawn at most this many times its size, and at least this many (it pans over the stage from there).
 pub const MAX_SCALE: f32 = 1.5;
 pub const MIN_SCALE: f32 = 0.8;
-/// The scale the stage is given room for when the code panel has rows to spare ([`Need::roomy`]).
-pub const ROOMY_SCALE: f32 = 1.25;
 
-/// How tall a stage has to be for its drawing to be shown whole at its own size (scale 1, or less where it is not narrow enough for that)
-/// and at [`ROOMY_SCALE`] (or less), with the padding all round it: the room the layout around the stage gives it. 0 where there is nothing
-/// to draw. See [`needs`].
+/// How tall a stage has to be for its drawing to be shown whole at its own size (scale 1, or less where it is not narrow enough for that), with
+/// the padding all round it: the room the layout around the stage gives it. 0 where there is nothing to draw. See [`needs`].
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Need {
     pub full: f32,
-    pub roomy: f32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -894,10 +890,10 @@ fn prepare(nodes: &[WNode], edges: &[WEdge]) -> Option<Prepared> {
     Some(Prepared { kept, boxes, graph, core })
 }
 
-/// How tall a stage `width` points wide has to be for the drawing to be shown whole at its own size and at [`ROOMY_SCALE`] (see [`Need`]):
+/// How tall a stage `width` points wide has to be for the drawing to be shown whole at its own size (see [`Need`]):
 /// the arrangement [`layout`] picks in a stage `cap` points tall (the tallest the stage will be of its own accord) and the scale it is
-/// drawn at there (never under [`MIN_SCALE`]), cut to 1 and to 1.25. A smaller stage of exactly that height picks the same arrangement at
-/// that scale, so the stage is no taller than the drawing it holds and no drawing is left in a hall; a drawing that does not fit even
+/// drawn at there (never under [`MIN_SCALE`]), cut to 1. A smaller stage of exactly that height picks the same arrangement at
+/// that scale, so the stage is no taller than the drawing it holds until the excerpt under it is short and gives it more room; a drawing that does not fit even
 /// `cap` high is drawn at [`MIN_SCALE`] and its need is more than `cap`, which the caller cuts (the stage then scrolls). It depends on the
 /// width and the cap and not on the stage's own height, so the layout around the stage does not chase itself. Nothing to draw needs nothing.
 pub fn needs(nodes: &[WNode], edges: &[WEdge], width: f32, cap: f32) -> Need {
@@ -905,7 +901,7 @@ pub fn needs(nodes: &[WNode], edges: &[WEdge], width: f32, cap: f32) -> Need {
     let (fit, d) = choose(&p, [width, cap]);
     let scale = fit.clamp(MIN_SCALE, MAX_SCALE);
     let padding = 2.0 * (PAD + 1.0);
-    Need { full: d.size[1] * scale.min(1.0) + padding, roomy: d.size[1] * scale.min(ROOMY_SCALE) + padding }
+    Need { full: d.size[1] * scale.min(1.0) + padding }
 }
 
 /// The arrangement that suits a stage `size`: the first that fits at its own size, else the one that fits best, and how well it fits.

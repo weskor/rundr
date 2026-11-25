@@ -80,7 +80,7 @@ impl ChangeView {
         Some(Marks { f, mark: Mark::of(file), added: file.additions, removed: file.deletions, dimmed: !is_countable(file), counts: self.file_figures(f).is_some(), tick: self.tick(f) })
     }
 
-    /// How many of the files of group `g` that count toward coverage are ticked (viewed: every hunk of the file read), and how many count.
+    /// How many of the files of group `g` that count toward coverage are viewed (ticked: every hunk of the file marked), and how many count.
     /// `None` when none of them does (a group of lock files and deleted files has nothing to read, so no check).
     pub fn group_figures(&self, g: usize) -> Option<(usize, usize)> {
         let group = self.rest().get(g)?;
@@ -165,8 +165,8 @@ impl ChangeView {
         self.steps().get(n)?.look.as_ref()?.kind
     }
 
-    /// The steps that ask for a close look, in walkthrough order, with where each one is and whether it was read by a person (see
-    /// [`rundr_explain::coverage::look_read`]).
+    /// The steps that ask for a close look, in walkthrough order, with where each one is and whether it is done (see
+    /// [`rundr_explain::coverage::step_done`]).
     pub fn looks(&self) -> Vec<LookEntry> {
         let Some(index) = self.index.as_ref() else { return Vec::new() };
         look_entries(self.steps(), index, &self.cover.file(), &self.cover.excluded())
@@ -205,12 +205,15 @@ impl ChangeView {
         if from_player {
             self.walk.pause(now);
             self.walk.unwatch();
+            // Where it came from: the step the player was on, or the page of the rest.
+            self.back = Some(if self.walk.closing { super::Back::Rest } else { super::Back::Step(self.walk.step) });
             self.mode = Mode::Review;
             self.rows_rev += 1;
         }
         let went = self.goto_file(f, tx);
         if !went && from_player {
             self.mode = Mode::Walkthrough;
+            self.back = None;
         }
         went
     }

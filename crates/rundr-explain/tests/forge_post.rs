@@ -172,7 +172,7 @@ fn a_note_with_no_place_in_the_diff_is_a_general_comment_that_quotes_its_place()
     let plan = plan_of(vec![gone, beyond]);
     assert_eq!(plan.items.len(), 2);
     for item in &plan.items {
-        assert_eq!((item.place.clone(), item.label.as_str()), (Place::General, "general comment"));
+        assert_eq!((item.place.clone(), item.label.as_str()), (Place::General, "note on the request"));
         assert_eq!(body_of(item).as_object().map(|o| o.keys().cloned().collect::<Vec<_>>()), Some(vec!["note".to_string()]));
     }
     let bodies: Vec<&str> = plan.items.iter().map(|i| i.body.as_str()).collect();

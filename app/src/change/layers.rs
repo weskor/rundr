@@ -110,7 +110,7 @@ impl ChangeView {
         Some(if mapped { format!("commit {short}") } else { format!("From commit {short}") })
     }
 
-    /// The closing summary of the change as it stands.
+    /// The summary of the change as it stands.
     pub fn summary(&self) -> Option<Summary> {
         let index = self.index.as_ref()?;
         // Its notes are the ones the view shows: those written here and those written in the commits.
@@ -126,29 +126,29 @@ impl ChangeView {
             })
             .collect();
         let rank = |s: Standing| match s {
-            Standing::Reviewed => 0,
-            Standing::Scrolled => 1,
-            Standing::Pending => 2,
+            Standing::Viewed => 0,
+            Standing::Seen => 1,
+            Standing::NotSeen => 2,
         };
         hunks.sort_by_key(|h| rank(h.standing));
-        // The look-closely steps, the ones not read yet first (the walkthrough's order within each).
+        // The look-closely steps, the ones not done yet first (the walkthrough's order within each).
         let mut looks = self.looks();
-        looks.sort_by_key(|l| l.read);
+        looks.sort_by_key(|l| l.done);
         Some(Summary { figures, hunks, looks })
     }
 
-    /// Every countable hunk is read: the footer offers the summary.
-    pub fn all_read(&self) -> bool {
+    /// Every file that counts is viewed: the footer offers the summary.
+    pub fn all_viewed(&self) -> bool {
         let t = self.total();
-        t.hunks_total > 0 && t.hunks_read == t.hunks_total
+        t.files_total > 0 && t.files_viewed == t.files_total
     }
 
-    /// Looks at whether every hunk that counts is read now, once the view's reading has been looked at: the footer's offer of the
-    /// closing summary appears when the last one has just become read, and goes when one stops being so. A change that is already
-    /// read when it is first looked at offers nothing.
+    /// Looks at whether every file that counts is viewed now, once the view's reading has been looked at: the footer's offer of the
+    /// summary appears when the last one has just been viewed, and goes when one stops being so. A change that is already
+    /// viewed when it is first looked at offers nothing.
     pub fn watch_offer(&mut self) {
-        // The closing summary is about All changes, so a commit that is read through, and the uncommitted changes, offer nothing.
-        let now = self.all_read() && self.on_range();
+        // The summary is about All changes, so a commit that is viewed through, and the uncommitted changes, offer nothing.
+        let now = self.all_viewed() && self.on_range();
         if now && self.was_read == Some(false) {
             self.offer = true;
         }

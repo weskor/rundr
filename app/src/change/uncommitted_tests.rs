@@ -329,27 +329,26 @@ fn an_open_composer_or_a_selection_postpones_the_reload_and_the_chip_says_so_unt
     assert!(w.view().all_ref().worktree.behind);
     assert!(!w.reload(3.5, false), "the composer is in the way");
     assert!(w.view().compose.is_some(), "and it is still there");
-    // The chip is in the sub-bar.
-    let kit = rune_theme_opencode::kit(true);
-    assert!(uncommitted::stale_chip(w.view(), kit).is_some());
+    // The notice is up: its chip is in the sub-bar (see `notices`).
+    assert!(uncommitted::notice(w.view()).is_some());
     // Pressing the chip reads it whatever is open (and the composer's text goes back under its hunk, which is still there).
     assert!(w.reload(4.0, true));
     assert!(w.view().compose.is_some() && !w.view().all_ref().worktree.behind);
-    assert!(uncommitted::stale_chip(w.view(), kit).is_none(), "no chip once it is read");
+    assert!(uncommitted::notice(w.view()).is_none(), "no notice once it is read");
     // A selection waits too, and the reload goes ahead on its own once nothing is open.
     w.view_mut().compose_cancel();
     w.view_mut().selection = Some(super::select::Selection::at(f, h, 1));
     w.put("c.txt", "one\n");
     w.look(6.0);
     assert!(!w.reload(6.5, false), "a selection is in the way too");
-    assert!(uncommitted::stale_chip(w.view(), kit).is_some());
+    assert!(uncommitted::notice(w.view()).is_some());
     w.view_mut().selection = None;
     assert!(w.reload(7.0, false), "nothing is open now: the poll reads it");
-    assert!(uncommitted::stale_chip(w.view(), kit).is_none());
+    assert!(uncommitted::notice(w.view()).is_none());
 }
 
 #[test]
-fn the_chip_that_says_the_reload_is_waiting_reads_changed_on_disk_reload() {
+fn the_chip_that_says_the_reload_is_waiting_reads_changed_on_disk_and_is_a_chip_of_the_sub_bar() {
     let mut w = window("uc-chip");
     w.mess();
     w.look(1.0);
@@ -363,8 +362,10 @@ fn the_chip_that_says_the_reload_is_waiting_reads_changed_on_disk_reload() {
         rt.frame(1.0 / 60.0);
     }
     let chip = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("change-worktree-stale")).expect("the chip");
-    assert_eq!(chip.label.as_deref(), Some("Changed on disk: reload"));
-    assert!(rt.elements().iter().any(|e| e.path.contains("change-worktree-stale") && e.text.as_deref() == Some("Changed on disk \u{b7} reload")));
+    assert_eq!(chip.label.as_deref(), Some("Changed on disk: details"));
+    assert!(rt.elements().iter().any(|e| e.path.contains("change-worktree-stale") && e.text.as_deref() == Some("Changed on disk")));
+    let sub = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("change-subbar")).expect("the sub-bar");
+    assert!(chip.rect[1] >= sub.rect[1] && chip.rect[1] + chip.rect[3] <= sub.rect[1] + sub.rect[3] + 0.5, "a chip of the sub-bar, not a strip");
 }
 
 #[test]
@@ -389,8 +390,8 @@ fn what_was_read_of_a_hunk_that_did_not_change_is_read_after_a_reload_and_a_hunk
     assert_eq!(now.hunks[0].id, kept, "the hunk nobody touched has its id");
     assert_ne!(now.hunks[1].id, moved, "the rewritten one has another");
     let summary = v.cover.summary();
-    assert!(summary.hunks[&kept].read, "what was read stays read");
-    assert!(!summary.hunks[&now.hunks[1].id].read, "a hunk that changed is unseen again");
+    assert!(summary.hunks[&kept].viewed, "what was viewed stays viewed");
+    assert!(!summary.hunks[&now.hunks[1].id].viewed, "a hunk that changed is not viewed any more");
     // The note is kept, and listed with the ones whose code moved.
     let listed = v.listed_notes();
     assert_eq!(listed.len(), 1);

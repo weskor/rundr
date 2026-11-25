@@ -1,6 +1,6 @@
 # Requests: what rundr watches and what it tells
 
-rundr watches the open pull request (GitHub) or merge request (GitLab) of every space on this computer that is a checkout on a branch with a GitHub or
+rundr watches the open request (a GitHub pull request or a GitLab merge request) of every space on this computer that is a checkout on a branch with a GitHub or
 GitLab `origin`. Everything it does on its own is a read: `gh pr list|view`, `gh api user`, `gh api graphql` with a query, `glab mr list|view`, `glab api` GETs, `glab api graphql`
 with a query and `glab auth status`. `crates/rundr-explain/tests/forge.rs` and `forge_glab.rs` fail if any call names a write subcommand or posts
 anything but a query. The one exception is [**Sending a review**](#sending-a-review): your own notes, to GitLab only, when you turn it on and confirm a preview. The design follows t3code's watch (MIT, T3 Tools Inc.); `README.md` and `design-system.md` ("Merge requests, found by rundr") give the details.
@@ -10,7 +10,7 @@ anything but a query. The one exception is [**Sending a review**](#sending-a-rev
 - A request is found with the branch's list (the checkout's project; for a fork's checkout, with an `upstream` remote on the same GitLab host, that project too).
   After that it is asked about by its number: a cheap **fingerprint** first (state, mergeability, head commit, time of the last update, the pipeline's job
   figures, who approved, how many comments), and the full read only when the fingerprint moved, when you ask for a refresh, or every 30 minutes.
-- Every 90 seconds while a request is open, every 5 minutes while the branch has none, at once on a new commit, branch or checkout, and on "Refresh merge
+- Every 90 seconds while a request is open, every 5 minutes while the branch has none, at once on a new commit, branch or checkout, and on "Refresh
   requests". Two polls at most run at once. A failure waits twice as long each time, up to 15 minutes.
 - A **rate limit** pauses that host for 30 seconds, doubling to 15 minutes, and is no failure. **8 failed reads in a row** stop watching that request until
   a refresh (the network being down and a timeout do not count). A missing CLI stops that forge, and a login `glab` does not have for a host stops that
@@ -23,7 +23,7 @@ One toast (and a system notification where Notifications is on) for each of thes
 
 | Event | Sidebar and Overview words |
 |---|---|
-| a check fails (the job and its stage are named) | `checks failed` |
+| a check fails (the job and its stage are named) | `checks failing` |
 | the checks pass (none failing, none running) | `checks passed` |
 | the checks that were still running when one failed all finish | `checks finished` |
 | someone else comments | `comment from alice` |
@@ -39,12 +39,12 @@ The sidebar line and the Overview show the latest event's words for ten minutes,
 
 ## Tell the agent
 
-Off by default, per space. Switches **Tell the agent** and **Press Enter after it** are in the Change view's Overview; the space's right-click menu has the same
+Off by default, per space. Switches **Tell the agent** and **Press Enter after it** are in the "⋯" menu at the head of the Changes view's Overview (beside Refresh, with "Walkthrough instructions…"); the space's right-click menu has the same
 two as checked items; the commands are `request.tell` and `request.tell_enter`.
 
 With it on, the events of one poll are typed as one short plain-text line into the focused agent terminal of the space, through the terminal's own input:
 
-    [rundr] !565: pipeline failed: job "test" (stage test). See Overview.
+    [rundr] !565: check failed: "test" (stage test). See Overview.
 
 - **Text typed into an agent is an instruction to it.** The line is built only from the forge's fields (a job's name, a stage, a login, the request's number),
   after control characters, ANSI/OSC escape sequences, line breaks and invisible or bidirectional marks are taken out and each name is cut at 40 characters
@@ -57,7 +57,7 @@ With it on, the events of one poll are typed as one short plain-text line into t
 
 ### Questions you ask yourself
 
-The switches above are about the watcher's own lines. A question you ask is your own act and does not need them: **asking the agent about a selection** (`space a` in Review; the Change view's
+The switches above are about the watcher's own lines. A question you ask is your own act and does not need them: **asking the agent about a selection** (`a` in Review and in the Read layout; `space a` is gone; the Changes view's
 "Ask the agent about this selection") and **a step's question in the Read layout** (a question chip, "Ask about this step") are one path, `Rundr::ask_the_agent`. The step questions used to need
 "Tell the agent" to be on; they no longer do.
 
@@ -67,24 +67,24 @@ The switches above are about the watcher's own lines. A question you ask is your
   (<path>:<lines>): <question>`). The agent opens the lines itself; no code is pasted into the terminal. It is cleaned and cut exactly as the watcher's line is (escape sequences, control characters,
   line breaks and invisible marks out; at most 300 characters); with no question it ends in `: ` and no Enter is ever sent for it.
 - **Where it goes.** The terminals of the space that run a known agent program (`programs.rs`: the terminal reports itself as an agent), the most recently focused first: the tab in front's focused pane, the
-  panes it left, then each other tab's. One agent: it. Several: the Change view lists them (`j` `k` `Enter`, `Escape`, or a press) and nothing is typed until you choose. None: the text is copied and the toast
+  panes it left, then each other tab's. One agent: it. Several: the Changes view lists them (`j` `k` `Enter`, `Escape`, or a press) and nothing is typed until you choose. None: the text is copied and the toast
   says "No agent in this space · question copied". Only a terminal the window has attached can be typed into, so an agent in a tab that is not in front is not chosen: if that is all the space has, the text is
   copied and the toast says "<agent> is in another tab · question copied".
 - **What is typed.** Plain text through the same input as the keyboard (`Rundr::type_into`); a carriage return only with **Press Enter after it** on and a question that is not empty. It is not held to the
   one message a minute (that rule is the watcher's), though what it types counts for the watcher's minute afterwards. The ten quiet seconds still apply: a terminal you typed in a moment ago is not typed over; the text is
   copied and the toast says "You typed in the agent's terminal a moment ago. · question copied".
-- **After.** A toast "Typed into Claude Code" with a "Show terminal" button that selects that terminal's tab (the Change view goes behind it). Nothing is sent to any model by rundr and no key starts a generation.
+- **After.** A toast "Typed into Claude Code" with a "Show terminal" button that selects that terminal's tab (the Changes view goes behind it). Nothing is sent to any model by rundr and no key starts a generation.
 
 ## The request's discussion
 
-The review threads a request already has are shown in the Change view (Review, the Read layout, the Overview), read-only: `README.md` ("The request's discussion") and `design-system.md` say what they look like. What is read, and when:
+The review threads a request already has are shown in the Changes view (Review, the Read layout, the Overview), read-only: `README.md` ("The request's discussion") and `design-system.md` say what they look like. What is read, and when:
 
 - **The call** (`rundr_explain::forge::discussions`, the same read-only rule: `tests/forge_discussions.rs` fails on a write subcommand, a method that is not GET, a GraphQL `mutation` or any variable but the four it knows). GitLab: `glab api --method GET [--hostname <h>]
   "projects/<encoded path>/merge_requests/<iid>/discussions?per_page=100&page=N"` until a page is short, at most 20 pages (then the list says it was cut). GitHub: one `gh api graphql` query of `reviewThreads(first: 100, after: …)` with each thread's first 100 comments, the same
   cap. A note's body is Markdown text cut at 20 KB; system notes are dropped; a thread keeps its id, whether it is resolved, unresolved or cannot be resolved, its notes (login, time, body) and, when it has one, its position: path (new and old), side, line (and the first line of a
   range) and the commits it was made against.
 - **When.** Not before Review or the Overview of a space with a request has been shown; then once for what the watcher found, again when the watcher's look says the request's head moved or its comments changed (the fingerprint's count of comments, reviews and review threads, and the last edit),
-  and on "Refresh" (`requests.refresh`: with Review or the Overview in front, even with Watch merge requests off, which then looks the branch's request up itself). Off the UI thread, on the watcher's schedule: at most two reads or looks at once, a failure backs off as a failed look does, a forge
+  and on "Refresh" (`requests.refresh`: with Review or the Overview in front, even with Watch requests off, which then looks the branch's request up itself). Off the UI thread, on the watcher's schedule: at most two reads or looks at once, a failure backs off as a failed look does, a forge
   whose CLI is missing or not logged in is not asked again before a refresh. Cached per space. Threads are placed against the view's range (`git diff` between the commit a thread was made against and the head, at most 8 pairs of commits) on the same thread, and placed again, not read again, when
   the range changes (a refresh of the view, a new commit).
 - **Never written.** Threads are read-only: there is no reply to a thread and no resolving of one, ever, even with sending reviews allowed (that sends your own notes as new comments, below). Threads are never in `notes.json` or the export, and coverage does not count them.
@@ -94,26 +94,26 @@ The review threads a request already has are shown in the Change view (Review, t
 ## Sending a review
 
 Until this existed rundr was read-only against forges and your notes never left the machine. **Sending a review is the one exception**, and it is narrow: your own notes, as one review on the space's
-**GitLab** merge request, under your `glab` account, when you ask for it and confirm what will be sent. It is off by default.
+**GitLab** request, under your `glab` account, when you ask for it and confirm what will be sent. It is off by default.
 
-**Turning it on.** Settings, "Merge requests": **Allow sending reviews to GitLab** (`allow_posting` in `settings.json`, default off). With it off nothing about sending is drawn: no button, and the palette's
-"Send review…" says it is off. With it on, the closing summary (`space e`) and the notes list (`space n`) have a **Send review…** button, and the palette has "Send review…" (`change.send`). **No key and no key sequence
+**Turning it on.** Settings, "Requests": **Allow sending reviews to GitLab** (`allow_posting` in `settings.json`, default off). With it off nothing about sending is drawn: no button, and the palette's
+"Send review…" says it is off. With it on, the summary (`space e`) and the notes list (`space n`) have a **Send review…** button, and the palette has "Send review…" (`change.send`). **No key and no key sequence
 leads to sending**: `keys.json` cannot bind `change.send` (it is refused like `change.generate`), and `app/src/change/send_tests.rs` presses every binding and every sequence and counts the calls.
 The button is there, off and with its reason beside it (the caveat mark), when the space has no open GitLab request, the request is still being read, is merged or closed, the view is a commit or the uncommitted changes
 (the review is about All changes), or there is no note left to send. It says **Refresh first** when the request's head is not the commit of the range you read; pressing it reads the request again (and loads the range again where
 the repository has moved on). Sending is refused until they agree.
 
-**The preview.** The button, and the command, only open a dialog: **"Send 5 comments to !565?"**, the request's title and where it merges, "As <your login> on <host>" (the login `glab` is signed in as, as the watcher read it), every comment
-exactly as it will be posted (where it goes, `src/review/parse.rs:10` or "general comment", and its text whole), what is **not** sent and why, and two buttons: **Cancel**, which has the keyboard (so Enter sends nothing), and **Send 5 comments**,
+**The preview.** The button, and the command, only open a dialog: **"Send 5 notes as comments to !565?"**, the request's title and where it merges, "As <your login> on <host>" (the login `glab` is signed in as, as the watcher read it), every comment
+exactly as it will be posted, rendered as Markdown as GitLab draws it (where it goes, `src/review/parse.rs:10` or "note on the request", and its text whole), what is **not** sent and why, and two buttons: **Cancel**, which has the keyboard (so Enter sends nothing), and **Send 5 comments**,
 the one button that sends. Tab moves between them. Escape and Cancel close it.
 
 **What is sent.** Each note of the range that was not sent before, as one comment:
 - A note on a line that is in the request's diff (this view is the request's diff at its head) is a comment **on that line**: an added line by its new number, a removed line by its old number, an unchanged line by both (GitLab needs both), a selection as a `line_range`,
   a note on a whole hunk on the hunk's first changed line with "(on this hunk)" in front.
-- A note that has no place in the diff (its hunk is gone) is a **general comment** with its `path:line` quoted at the top.
+- A note that has no place in the diff (its hunk is gone) is a **note on the request** with its `path:line` quoted at the top.
 - Text is trimmed, cut at 60 KB (and says so), an empty note is left out. Nothing else is added: no signature, no label.
 - Notes written in a commit's view go only where the commit-to-range table moved them onto an added line of the range; others are listed as not sent, with the commit. Notes on uncommitted changes are never sent.
-- A note that was sent before is left out; one that was **written to since** is listed with **Send again**, which sends its new text as a new comment (the first one stays on GitLab; rundr cannot remove it).
+- A note that was sent before is left out; one that was **written to since** is listed with a checkbox, **Include: posts it as a new comment**, which sends its new text as a new comment (the first one stays on GitLab; rundr cannot remove it).
 
 **What is never sent.** An approval, a request for changes, a merge, a change of state, labels, assignees or description, a reply to a discussion, the resolving of one. The library has an allowlist
 (`crates/rundr-explain/tests/forge_post.rs`): the only calls it can build are listing your own drafts, creating a draft note, deleting a draft this call made, and publishing; a property test builds plans from random notes and checks every call and body against it.
@@ -134,7 +134,7 @@ a sent note is never sent again by itself. Files written before this load as the
 
 **Verified, and not.** Everything here has run against a **fake `glab`** only (`crates/rundr-explain/tests/common/shim.rs`; the argument vectors and bodies of a five-note review and of a failure at the third note are in
 `tests/fixtures/glab/transcript_five_notes.txt` and `transcript_fail_at_3.txt`). GitLab's draft-note endpoints are its documented API (docs.gitlab.com/api/draft_notes); the position fields and the line codes are t3code's, whose
-tests' fixtures are used as written; t3code itself does not use draft notes. **It has not been run against a real GitLab or a real `glab`.** The first real use should be on a throwaway merge request. GitHub is not supported: `plan_review` works for it, sending answers "not supported", and there is no GitHub write code.
+tests' fixtures are used as written; t3code itself does not use draft notes. **It has not been run against a real GitLab or a real `glab`.** The first real use should be on a throwaway request. GitHub is not supported: `plan_review` works for it, sending answers "not supported", and there is no GitHub write code.
 
 ## GitLab: what is and is not known
 

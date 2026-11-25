@@ -9,10 +9,10 @@
 //! moves between them as it does between any two buttons.
 
 use super::overview;
-use super::send::{Phase, Ready, Sending, comments};
+use super::send::{Phase, Ready, Sending, comments, notes_as_comments};
 use crate::state::Rundr;
 use rune::{El, ScrollSpec, Tx, col, el, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize, Dialog, Kit, Spinner};
+use rune_kit::{Button, ButtonVariant, Checkbox, Dialog, Kit, Markdown, Spinner};
 use rundr_explain::forge::post::{Place, PostError, Progress, Why};
 use rundr_explain::forge;
 use rundr_explain::model::Note;
@@ -106,16 +106,16 @@ fn preview(k: &Kit, send: &Sending, layer: &mut Vec<El>) {
                 top = top.child(text("not on a line").font(k.ty.small).color(c.text_faint).single_line().key("general"));
             }
             if again {
-                top = top.child(text("sent before: a new comment").font(k.ty.small).color(c.text_faint).single_line().key("again"));
+                // Sent before and written to since, and included here: a new comment next to the first. Unchecking leaves it out; the count of the button follows.
+                top = top.child(Checkbox::new(true).label("Included: posts as a new comment").on_toggle_tx(move |s: &mut Rundr, _tx: &mut Tx| s.change_send_again(&id, false)).build(k).key(format!("send-leave-{n}")));
             }
             if item.cut {
                 top = top.child(super::caveat::mark(k, "caveat-send-cut", "This note is longer than 60 KB and is cut there."));
             }
             top = top.child(row().key("space").grow(1.0).a11y_hidden());
-            if again {
-                top = top.child(Button::new("Leave out").control_size(ControlSize::Small).variant(ButtonVariant::Ghost).on_press(move |s: &mut Rundr| s.change_send_again(&id, false)).build(k).key(format!("send-leave-{n}")));
-            }
-            let block = col().key("body-block").w_full().px(10.0).py(8.0).radius(k.radius.md).fill(c.layer_02).child(text(item.body.clone()).font(k.ty.ui).color(c.text_base).wrap().selectable(true).key("body"));
+            // The comment as the forge draws it: Markdown (a code span is code, not backticks), with no link that could be pressed from here.
+            let rendered = Markdown::new(item.body.clone()).autolink(false).selectable(true).build(k).key("body");
+            let block = col().key("body-block").w_full().px(10.0).py(8.0).radius(k.radius.md).fill(c.layer_02).child(rendered);
             col().key(format!("send-item-{n}")).w_full().gap(4.0).label(format!("{}: {}", item.label, item.body)).child(top).child(block)
         })
         .collect();
@@ -136,7 +136,7 @@ fn preview(k: &Kit, send: &Sending, layer: &mut Vec<El>) {
                     .child(muted(k, u.reason.clone()).key("reason")),
             );
             if u.why == Why::Edited {
-                r = r.child(Button::new("Send again").control_size(ControlSize::Small).variant(ButtonVariant::Neutral).on_press(move |s: &mut Rundr| s.change_send_again(&id, true)).build(k).key(format!("send-again-{n}")));
+                r = r.child(Checkbox::new(false).label("Include: posts it as a new comment").on_toggle_tx(move |s: &mut Rundr, _tx: &mut Tx| s.change_send_again(&id, true)).build(k).key(format!("send-again-{n}")));
             }
             rows.push(r);
         }
@@ -150,7 +150,7 @@ fn preview(k: &Kit, send: &Sending, layer: &mut Vec<El>) {
     let cancel = Button::new("Cancel").variant(ButtonVariant::Neutral).on_press(|s: &mut Rundr| s.change_send_cancel()).build(k).key("send-cancel").autofocus();
     let send = Button::new(format!("Send {}", comments(count))).variant(ButtonVariant::Contrast).on_press(|s: &mut Rundr| s.change_send_confirm()).build(k).key("send-confirm");
     body = body.child(row().key("send-buttons").w_full().gap(8.0).justify_end().child(cancel).child(send));
-    dialog("send-review", format!("Send {} to {}?", comments(count), plan.reference())).fit().child(body).build(k, layer);
+    dialog("send-review", format!("Send {} to {}?", notes_as_comments(count), plan.reference())).fit().child(body).build(k, layer);
 }
 
 /// The progress words of a send that is going on.
@@ -173,7 +173,7 @@ fn working(k: &Kit, send: &Sending, progress: Progress, cancelling: bool, layer:
         buttons = buttons.child(Button::new("Cancel").variant(ButtonVariant::Neutral).on_press(|s: &mut Rundr| s.change_send_cancel()).build(k).key("send-cancel"));
     }
     let body = col().key("send-body").w_full().px(16.0).pb(16.0).gap(12.0).child(status).child(muted(k, note).key("send-note")).child(buttons);
-    dialog("send-review-progress", format!("Sending {} to {}", comments(plan.items.len()), plan.reference())).fit().child(body).build(k, layer);
+    dialog("send-review-progress", format!("Sending {} to {}", notes_as_comments(plan.items.len()), plan.reference())).fit().child(body).build(k, layer);
 }
 
 fn failed(k: &Kit, send: &Sending, error: &PostError, layer: &mut Vec<El>) {

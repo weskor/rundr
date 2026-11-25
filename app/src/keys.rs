@@ -232,7 +232,8 @@ impl Keymap {
     /// The key that runs `action` (`pane.split:right`), as it's drawn on this platform.
     pub fn label_for(&self, action: &str) -> Option<String> {
         let mut of = self.bindings.iter().filter(|b| b.text == action);
-        of.clone().find(|b| b.section == Section::Global).or_else(|| of.next()).map(|b| b.chord.label())
+        // The Walkthrough's commands that are `space` keys have no single key in the keymap: their sequence (`space u`) is the label.
+        of.clone().find(|b| b.section == Section::Global).or_else(|| of.next()).map(|b| b.chord.label()).or_else(|| crate::change::keys::sequence_label(action))
     }
 
     /// Every binding as (section, label, action text), for the keys help.
@@ -360,7 +361,8 @@ mod tests {
             for (keys, action) in change {
                 let chord = chord_of(keys).unwrap_or_else(|e| panic!("{name}: {e}"));
                 let (command, _) = commands::parse_action(action).unwrap_or_else(|e| panic!("{name}: {keys}: {e}"));
-                assert!(command.name.starts_with("change."), "{name}: {keys} runs {}", command.name);
+                // The view's keys run the view's commands; `?` (the keys help, in every mode) is the one other command a plain key runs.
+                assert!(command.name.starts_with("change.") || (command.name == "app.help" && keys == "?"), "{name}: {keys} runs {}", command.name);
                 assert_ne!(chord.key(), rune::ChordKey::Tab, "{name}: Tab is never bound");
             }
             for needed in ["j", "k", "shift-g", "ctrl-d", "ctrl-u", "/", "n", "shift-n", "enter", "1", "2", "q", "escape"] {

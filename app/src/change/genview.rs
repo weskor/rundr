@@ -34,7 +34,7 @@ pub fn button(k: &Kit) -> El {
 /// The header's icon button for a change that has a walkthrough: it asks before it replaces anything. A press leaves the keyboard with the
 /// view (see `view::leaves_keys`), so closing the dialog gives the keys back to it.
 pub fn regenerate(s: &Rundr, k: &Kit) -> El {
-    let b = IconButton::new(&crate::icons::REGENERATE)
+    let b = IconButton::new(&crate::icons::GENERATE)
         .control_size(super::header::TOOL)
         .variant(IconButtonVariant::GhostMuted)
         .label("Regenerate walkthrough")
@@ -47,7 +47,7 @@ pub fn regenerate(s: &Rundr, k: &Kit) -> El {
 
 fn cancel(k: &Kit) -> El {
     Button::new("Cancel")
-        .variant(ButtonVariant::Ghost)
+        .variant(ButtonVariant::Neutral)
         .control_size(ControlSize::Small)
         .on_press(|s: &mut Rundr| s.change_generate_cancel())
         .build(k)
@@ -124,8 +124,8 @@ pub fn card_extra(v: &ChangeView, k: &Kit) -> El {
     col().key("generating").gap(12.0).child(progress(v, k)).child(row().key("generating-actions").child(cancel(k)))
 }
 
-/// A run while the player or Review is shown: a strip under the header (as "Newer commits available" is: the 44 pt header is full at the
-/// narrowest window) with where the run is, and "Cancel".
+/// A run while the player or Review is shown: a strip under the header (the 44 pt header is full at the narrowest window, and a run is a state of the
+/// moment, not a notice: it is not a chip) with where the run is, and "Cancel".
 pub fn running_strip(v: &ChangeView, k: &Kit) -> Option<El> {
     let c = &k.c;
     let run = v.generation.run.as_ref()?;
@@ -205,8 +205,12 @@ pub const TRY_AGAIN: &str = "change-try-again";
 
 /// "Choose model…": the Settings window, at the walkthrough model section. A press leaves the keyboard with the view, as the card's other buttons do.
 pub fn choose_model(k: &Kit, size: ControlSize) -> El {
+    choose_model_as(k, size, ButtonVariant::Neutral)
+}
+
+fn choose_model_as(k: &Kit, size: ControlSize, variant: ButtonVariant) -> El {
     let b = Button::new("Choose model\u{2026}")
-        .variant(ButtonVariant::Neutral)
+        .variant(variant)
         .control_size(size)
         .on_press_tx(|s: &mut Rundr, tx: &mut Tx| s.run("app.settings", serde_json::json!({ "section": "walkthrough-model" }), tx))
         .build(k)
@@ -214,29 +218,50 @@ pub fn choose_model(k: &Kit, size: ControlSize) -> El {
     super::view::leaves_keys(b)
 }
 
-/// What a card (or the notice) offers after a failure of the model CLI: "Try again" (the one accent of a card, which has the screen's only
-/// `Contrast` button; the small notice has none) and "Choose model…". Neither takes the keyboard.
+/// What a card (or the notice) offers after a failure of the model CLI: "Choose model…" (the one accent of a card, which has the screen's only
+/// `Contrast` button; the small notice has none: "Try again" fails the same way until something else is chosen) and "Try again". Neither takes
+/// the keyboard.
 pub fn failure_actions(k: &Kit, size: ControlSize) -> El {
     let again = Button::new("Try again")
-        .variant(if size == ControlSize::Small { ButtonVariant::Neutral } else { ButtonVariant::Contrast })
+        .variant(ButtonVariant::Neutral)
         .control_size(size)
         .on_press_tx(|s: &mut Rundr, tx: &mut Tx| s.run("change.generate", Value::Null, tx))
         .build(k)
         .key(TRY_AGAIN);
-    row().key("generate-failure-actions").gap(8.0).child(super::view::leaves_keys(again)).child(choose_model(k, size))
+    let choose = choose_model_as(k, size, if size == ControlSize::Small { ButtonVariant::Neutral } else { ButtonVariant::Contrast });
+    row().key("generate-failure-actions").gap(8.0).child(choose).child(super::view::leaves_keys(again))
 }
 
-/// The whole text of a failure of the model CLI, selectable for copy: who was tried (the CLI, its provider and the model), why it failed, and the
-/// one sentence of what to do. On a raised-by-colour panel, not a border: it is a quote of what the program said.
-pub fn failure_text(error: &ModelCliError, k: &Kit) -> El {
+/// The text of a failure of the model CLI, selectable for copy: the first line of the reason (who was tried and why it failed) in `body_medium`,
+/// and the rest (a line for each CLI tried, the one sentence of what to do) behind "Details". On a raised-by-colour panel, not a border: it is a
+/// quote of what the program said.
+pub fn failure_text(s: &Rundr, error: &ModelCliError, k: &Kit) -> El {
     let c = &k.c;
-    col()
+    let whole = error.explain();
+    let (first, rest) = whole.split_once('\n').map_or((whole.as_str(), ""), |(first, rest)| (first, rest.trim()));
+    let mut card = col()
         .key("generate-failure")
         .w_full()
         .padding(12.0)
+        .gap(8.0)
         .radius(k.radius.md)
         .fill(c.layer_01)
-        .child(text(error.explain()).font(k.ty.ui).color(c.text_base).key("generate-failure-reason").wrap().selectable(true))
+        .child(text(first.to_owned()).font(k.ty.body_medium).color(c.text_base).key("generate-failure-reason").wrap().selectable(true));
+    if !rest.is_empty() {
+        let open = s.walk_details;
+        let details = Button::new("Details")
+            .variant(ButtonVariant::GhostMuted)
+            .control_size(ControlSize::Small)
+            .expanded(open)
+            .on_press_tx(|s: &mut Rundr, _tx: &mut Tx| s.walk_details = !s.walk_details)
+            .build(k)
+            .key("generate-failure-details-toggle");
+        card = card.child(row().key("generate-failure-details-row").child(super::view::leaves_keys(details)));
+        if open {
+            card = card.child(text(rest.to_owned()).font(k.ty.ui).color(c.text_muted).key("generate-failure-details").wrap().selectable(true));
+        }
+    }
+    card
 }
 
 /// What will be used, before a run: `Uses omp · anthropic/claude-sonnet-5-5`, found off the UI thread ([`super::plan`]). While it is being found a
@@ -273,7 +298,7 @@ pub fn plan_line(s: &Rundr, k: &Kit) -> Option<El> {
                 .gap(8.0)
                 .label("No model can be used right now")
                 .child(text("No model can be used right now").font(k.ty.ui_medium).color(c.text_base).key("walk-plan-label"))
-                .child(failure_text(error, k)),
+                .child(failure_text(s, error, k)),
         ),
     }
 }

@@ -95,6 +95,12 @@ fn keyed(rt: &Runtime<Rundr>, prefix: &str) -> Vec<ElementInfo> {
     rt.elements().into_iter().filter(|e| !e.exiting && e.key.as_deref().is_some_and(|k| k.starts_with(prefix))).collect()
 }
 
+/// The texts of the Markdown a comment of the preview is drawn as, top to bottom (the kit pads a code span with narrow spaces, which are left out).
+fn rendered(rt: &Runtime<Rundr>, n: usize) -> Vec<String> {
+    let marker = format!("/send-item-{n}/body-block/");
+    rt.elements().into_iter().filter(|e| !e.exiting && e.path.contains(&marker)).filter_map(|e| e.text).map(|t| t.replace('\u{202f}', "")).collect()
+}
+
 /// The text of the elements with `key` inside the element keyed `inside`.
 fn said_in(rt: &Runtime<Rundr>, inside: &str, key: &str) -> Vec<String> {
     let marker = format!("/{inside}/");
@@ -170,7 +176,7 @@ fn the_button_opens_a_preview_where_it_can_and_says_why_where_it_cannot() {
         other => panic!("{other:?}"),
     };
     details(&mut s).state = RequestState::Merged;
-    assert_eq!(no(&s), "The merge request is merged, so there is nothing to send to");
+    assert_eq!(no(&s), "The request is merged, so there is nothing to send to");
     details(&mut s).state = RequestState::Closed;
     assert!(no(&s).contains("closed"));
     details(&mut s).state = RequestState::Open;
@@ -183,7 +189,7 @@ fn the_button_opens_a_preview_where_it_can_and_says_why_where_it_cannot() {
     // No request at all, one being read, one that could not be read.
     let detail = s.requests.details.remove("sp1").unwrap();
     let info = s.requests.found.remove("sp1");
-    assert_eq!(no(&s), "This branch has no open merge request");
+    assert_eq!(no(&s), "This branch has no open request");
     s.requests.details.insert("sp1".into(), Detail::new(Fetch::Loading, None));
     assert_eq!(no(&s), "Reading the request\u{2026}");
     s.requests.details.insert("sp1".into(), Detail::new(Fetch::Failed(ForgeError::Offline(Forge::Gitlab)), None));
@@ -222,8 +228,8 @@ fn the_closing_summary_and_the_notes_list_carry_the_button_and_a_reason_beside_i
         let button = element(&rt, super::sendview::BUTTON).unwrap_or_else(|| panic!("{opener}: the button is still there"));
         assert!(!button.focusable, "{opener}: and cannot be pressed");
         let reason = element(&rt, super::sendview::CAVEAT).unwrap_or_else(|| panic!("{opener}: the reason"));
-        assert_eq!(reason.help.as_deref(), Some("The merge request is merged, so there is nothing to send to"));
-        assert_eq!(reason.label.as_deref(), Some("Caveat: The merge request is merged, so there is nothing to send to"));
+        assert_eq!(reason.help.as_deref(), Some("The request is merged, so there is nothing to send to"));
+        assert_eq!(reason.label.as_deref(), Some("Caveat: The request is merged, so there is nothing to send to"));
     }
 }
 
@@ -247,16 +253,17 @@ fn when_the_request_has_moved_the_button_says_refresh_first_and_the_command_refu
 fn the_preview_names_the_request_the_account_and_every_comment_as_it_goes_and_what_is_not_sent() {
     let rt = window(previewed("send-preview", 9006));
     let all = texts(&rt);
-    for want in ["Send 5 comments to !9006?", "Carry the section git prints after the second @@", "Merges into develop", "As weskor on gitlab.com", "Not sent (2)"] {
+    for want in ["Send 5 notes as comments to !9006?", "Carry the section git prints after the second @@", "Merges into develop", "As weskor on gitlab.com", "Not sent (2)"] {
         assert!(all.iter().any(|t| t == want), "{want}: {all:?}");
     }
     // The five comments, in the diff's order, each with where it goes and its text whole.
     let labels: Vec<String> = (0..5).map(|n| said_in(&rt, &format!("send-item-{n}"), "label").remove(0)).collect();
-    assert_eq!(labels, ["src/review/parse.rs:10", "src/review/parse.rs:41-42", "src/review/parse.rs:41 (old)", "src/review/fold.rs:30 (hunk)", "general comment"]);
-    let bodies: Vec<String> = (0..5).map(|n| said_in(&rt, &format!("send-item-{n}"), "body").remove(0)).collect();
-    assert_eq!(bodies[0], "Is `section` trimmed anywhere else? The header keeps whatever git prints.");
-    assert_eq!(bodies[3], "(on this hunk)\n\nThe new label reads well; the plural could come from one place.");
-    assert_eq!(bodies[4], "`src/review/older.rs:17`\n\nThis file's reader was dropped: is the fallback still needed?");
+    assert_eq!(labels, ["src/review/parse.rs:10", "src/review/parse.rs:41-42", "src/review/parse.rs:41 (old)", "src/review/fold.rs:30 (hunk)", "note on the request"]);
+    let bodies: Vec<String> = (0..5).map(|n| rendered(&rt, n).join("\n")).collect();
+    assert_eq!(bodies[0], "Is section trimmed anywhere else? The header keeps whatever git prints.", "{:?}", rendered(&rt, 0));
+    assert_eq!(bodies[3], "(on this hunk)\nThe new label reads well; the plural could come from one place.", "{:?}", rendered(&rt, 3));
+    assert_eq!(bodies[4], "src/review/older.rs:17\nThis file's reader was dropped: is the fallback still needed?", "{:?}", rendered(&rt, 4));
+    assert!(bodies.iter().all(|b| !b.contains('`')), "rendered as Markdown: no literal backticks: {bodies:?}");
     assert_eq!(said_in(&rt, "send-item-4", "general"), ["not on a line"]);
     // What is not sent, with its reason, and "Send again" only where a note was sent and written to since.
     assert_eq!(said_in(&rt, "send-unsent-0", "reason"), ["Nothing is written in it."]);
@@ -309,13 +316,13 @@ fn send_again_puts_a_note_that_was_sent_and_written_to_since_back_in_as_a_new_co
     let mut rt = window(previewed("send-again", 9009));
     let again = keyed(&rt, "send-again-")[0].key.clone().unwrap();
     tap(&mut rt, &again);
-    assert!(texts(&rt).iter().any(|t| t == "Send 6 comments to !9009?"), "{:?}", texts(&rt));
+    assert!(texts(&rt).iter().any(|t| t == "Send 6 notes as comments to !9009?"), "{:?}", texts(&rt));
     assert!(texts(&rt).iter().any(|t| t == "Send 6 comments") && texts(&rt).iter().any(|t| t == "Not sent (1)"));
     let item = rt.state.send.as_ref().unwrap().plan.items.iter().find(|i| i.body.contains("(I tried it: it does.)")).expect("the edited text goes").clone();
-    assert!(texts(&rt).iter().any(|t| t == "sent before: a new comment") && texts(&rt).contains(&item.body));
+    assert!(texts(&rt).iter().any(|t| t == "Included: posts as a new comment") && (0..8).any(|n| rendered(&rt, n).iter().any(|t| t.contains("(I tried it: it does.)"))));
     let leave = keyed(&rt, "send-leave-")[0].key.clone().unwrap();
     tap(&mut rt, &leave);
-    assert!(texts(&rt).iter().any(|t| t == "Send 5 comments to !9009?") && keyed(&rt, "send-leave-").is_empty());
+    assert!(texts(&rt).iter().any(|t| t == "Send 5 notes as comments to !9009?") && keyed(&rt, "send-leave-").is_empty());
     // Chosen again, it is what goes.
     let again = keyed(&rt, "send-again-")[0].key.clone().unwrap();
     tap(&mut rt, &again);
@@ -371,7 +378,7 @@ fn editing_a_sent_note_marks_it_edited_since_and_it_goes_again_only_by_send_agai
     let plan = s.send_plan("sp1", &[], false).unwrap();
     assert_eq!(plan.items.iter().map(|i| i.body.as_str()).collect::<Vec<_>>(), ["A new note."]);
     let edited = plan.unsent.iter().find(|u| u.why == Why::Edited && u.note.id == "nfixture1").expect("listed");
-    assert!(edited.reason.contains("Send it again"));
+    assert!(edited.reason.contains("Include it"));
     let chosen = s.send_plan("sp1", &["nfixture1".to_owned()], false).unwrap();
     assert!(chosen.items.iter().any(|i| i.body == "Is `section` trimmed anywhere else? (Edited.)"), "Send again posts the new text as a new comment");
 }
@@ -437,7 +444,7 @@ fn while_it_goes_on_the_dialog_says_how_far_it_is_cannot_be_dismissed_and_cancel
     s.change_send_progress(Progress::Creating { n: 3, of: 5 });
     let mut rt = window(s);
     assert_eq!(said_in(&rt, "send-progress", "send-progress-text"), ["Creating comment 3 of 5\u{2026}"]);
-    assert!(element(&rt, "send-cancel").is_some() && texts(&rt).iter().any(|t| t == "Sending 5 comments to !9014"));
+    assert!(element(&rt, "send-cancel").is_some() && texts(&rt).iter().any(|t| t == "Sending 5 notes as comments to !9014"));
     // Escape and the close button do nothing now; Cancel asks the worker to stop, and the dialog says so.
     rt.state.change_send_dismiss();
     assert!(rt.state.send.is_some() && !rt.state.overlays.is_empty());

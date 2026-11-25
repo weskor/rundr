@@ -95,12 +95,13 @@ fn group_row(v: &ChangeView, k: &Kit, g: usize) -> El {
     if focused { r.child(el().key("rail-cursor").absolute(0.0, 0.0).w(2.0).h_full().fill(c.border_focus).a11y_hidden()) } else { r }
 }
 
-/// The colour of a file's status letter, the file tree's own.
-fn mark_colour(l: &Look, m: Mark) -> rune::Color {
+/// The colour of a file's status letter, the file tree's own: added and deleted have their own tokens, a modified file is quiet (warning yellow is
+/// for caveat marks and "Updated" only), renamed has the info hue.
+pub(super) fn mark_colour(l: &Look, m: Mark) -> rune::Color {
     match m {
         Mark::Added => l.add.count,
         Mark::Deleted => l.del.count,
-        Mark::Modified => l.warn,
+        Mark::Modified => l.muted,
         Mark::Renamed | Mark::TypeChanged => l.info,
     }
 }
@@ -117,8 +118,8 @@ fn marks_tail(l: &Look, m: Option<&Marks>) -> El {
     match m.tick {
         Some(Tick::Viewed) => tick = tick.help("Viewed").child(icon(l.check, ICON).color(l.read).key("tree-read")),
         Some(Tick::Changed) => {
-            let letter = row().key("changed").size(16.0, 16.0).center().radius(2.0).fill(l.warn_fill).border(0.5, l.warn_border).help("Changed: pushed to since you viewed it");
-            tick = tick.child(letter.child(text("C").font(l.badge).color(l.warn).a11y_hidden()));
+            let letter = row().key("changed").size(16.0, 16.0).center().radius(2.0).fill(l.warn_fill).border(0.5, l.warn_border).help("Updated: pushed to since you viewed it");
+            tick = tick.child(letter.child(text("U").font(l.badge).color(l.warn).a11y_hidden()));
         }
         None => {}
     }

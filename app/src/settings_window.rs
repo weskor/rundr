@@ -239,11 +239,11 @@ pub fn view(s: &SettingsUi, cx: &mut Cx<SettingsUi>) -> El {
                 .min_w(0.0)
                 .shrink()
                 .child(text("Added and removed lines").font(k.ty.ui).color(c.text_base))
-                .child(text("How the Change view marks them; changed words stay marked").font(k.ty.small).color(c.text_muted).wrap()),
+                .child(text("How Changes marks them; changed words stay marked").font(k.ty.small).color(c.text_muted).wrap()),
         )
         .child(
             SegmentedControl::new(&styles, ChangeStyle::ALL.iter().position(|m| *m == st.change_style))
-                .label("Change style")
+                .label("Diff style")
                 .on_pick(|s: &mut SettingsUi, i: usize, _tx: &mut Tx| {
                     s.settings.change_style = ChangeStyle::ALL[i.min(2)];
                     s.apply();
@@ -352,15 +352,15 @@ pub fn view(s: &SettingsUi, cx: &mut Cx<SettingsUi>) -> El {
             || 1.0,
         ))
         .child(smoothing)
-        .child(section(k, "Change view"))
+        .child(section(k, "Changes"))
         .child(change_style)
-        .child(section(k, "Merge requests"))
-        .child(toggle(k, "watch-requests", "Watch merge requests", "Show a space's open pull or merge request under it", st.watch_requests, |s| s.watch_requests = !s.watch_requests))
+        .child(section(k, "Requests (GitLab merge requests, GitHub pull requests)"))
+        .child(toggle(k, "watch-requests", "Watch requests", "Show a space's open request under it", st.watch_requests, |s| s.watch_requests = !s.watch_requests))
         .child(toggle(
             k,
             "allow-posting",
             "Allow sending reviews to GitLab",
-            "With this on, \"Send review\" posts your notes as comments on the merge request under your account. Nothing is ever sent without the preview and its confirm button, and rundr never approves, merges, replies or resolves.",
+            "With this on, \"Send review\" posts your notes as comments on the request under your account. Nothing is ever sent without the preview and its confirm button, and rundr never approves, merges, replies or resolves.",
             st.allow_posting,
             |s| s.allow_posting = !s.allow_posting,
         ))
@@ -821,7 +821,7 @@ mod tests {
         let switch = rt.elements().iter().find(|e| e.role == "switch" && e.path.contains("/watch-requests/")).expect("the switch").clone();
         assert!(switch.rect[0] + switch.rect[2] <= row[0] + row[2] + 0.5, "the switch ends inside its row: {:?} in {row:?}", switch.rect);
         let words: Vec<String> = rt.elements().iter().filter(|e| e.role == "text" && e.path.contains("/watch-requests/")).filter_map(|e| e.text.clone()).collect();
-        assert_eq!(words[0], "Watch merge requests");
+        assert_eq!(words[0], "Watch requests");
         let widest = rt.elements().iter().filter(|e| e.role == "text" && e.path.contains("/watch-requests/")).map(|e| e.rect[0] + e.rect[2]).fold(0.0, f32::max);
         assert!(widest <= switch.rect[0], "the words end before the switch: {widest} {:?}", switch.rect);
         for want in [false, true] {

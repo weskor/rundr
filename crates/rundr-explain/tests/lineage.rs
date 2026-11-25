@@ -7,7 +7,7 @@ use std::path::Path;
 
 use common::hunks::{file_at, hunk_at, index_of, sha};
 use common::{commit_all, git, make_repo, write};
-use rundr_explain::coverage::{Excluded, step_covered};
+use rundr_explain::coverage::{Excluded, step_done};
 use rundr_explain::lineage::{NEW_SINCE_TITLE, carry, find_source, refit};
 use rundr_explain::model::*;
 use rundr_explain::paths::session_dir_in;
@@ -284,22 +284,22 @@ fn stale_and_stale_from_are_written_only_when_they_are_set_and_survive_the_store
 }
 
 #[test]
-fn a_step_with_no_live_excerpt_is_never_covered_and_only_live_excerpts_decide_the_others() {
+fn a_step_with_no_live_excerpt_is_never_done_and_only_live_excerpts_decide_the_others() {
     let (diff, a, b) = old_diff();
     let old = walkthrough(vec![step("s1", vec![excerpt("src/a.rs", &a, 1, 3), excerpt("src/b.rs", &b, 0, 2)])], vec![], &diff.base, &diff.head);
     let both_gone = index_of(vec![file_at("src/x.rs", vec![hunk("xxxx", 1, &rows("x", 2))])]);
     let outdated = refit(&old, &both_gone, NOW);
     let mut coverage = CoverageFile::default();
     coverage.hunks.insert("xxxx".into(), HunkCoverage { seen: vec![0, 1], marked: true, via: Via::default() });
-    assert!(!step_covered(&outdated.steps[0], &both_gone, &coverage, &Excluded::new()), "marking an unrelated hunk covers nothing");
-    // One of two excerpts still matches: reading that one covers the step, whatever the stale one said.
+    assert!(!step_done(&outdated.steps[0], &both_gone, &coverage, &Excluded::new()), "marking an unrelated hunk finishes nothing");
+    // One of two excerpts still matches: arriving at that one by hand finishes the step, whatever the stale one said.
     let a_only = index_of(vec![file_at("src/a.rs", vec![a.clone()])]);
     let half = refit(&old, &a_only, NOW);
     assert_eq!((half.stale_excerpts(), half.excerpt_total()), (1, 2));
-    assert!(!step_covered(&half.steps[0], &a_only, &CoverageFile::default(), &Excluded::new()));
+    assert!(!step_done(&half.steps[0], &a_only, &CoverageFile::default(), &Excluded::new()));
     let mut seen = CoverageFile::default();
-    seen.hunks.insert(a.id.clone(), HunkCoverage { seen: vec![1, 2, 3], marked: false, via: Via::default() });
-    assert!(step_covered(&half.steps[0], &a_only, &seen, &Excluded::new()));
+    seen.hunks.insert(a.id.clone(), HunkCoverage { seen: vec![1, 2, 3], marked: false, via: Via { walkthrough: true, ..Via::default() } });
+    assert!(step_done(&half.steps[0], &a_only, &seen, &Excluded::new()));
 }
 
 // ---- which walkthrough a range is carried from --------------------------------------------------------------------------------

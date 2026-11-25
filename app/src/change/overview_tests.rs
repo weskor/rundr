@@ -73,7 +73,7 @@ fn the_page_of_a_request_says_its_title_state_who_when_labels_reviewers_descript
     let rt = shown("page", "change-overview");
     assert_eq!(said_in(&rt, "overview-title", "title"), fx::TITLE);
     assert_eq!(said(&rt, "state"), "checks failing", "the sidebar's word for the request");
-    assert_eq!(said(&rt, "target"), "targets develop");
+    assert_eq!(said(&rt, "target"), "merges into develop");
     assert_eq!(said(&rt, "target-differs"), "this view compares with origin/main", "the view compared with another branch than the request's target");
     assert_eq!(said(&rt, "who"), "weskor opened 3d ago \u{b7} updated 2h ago");
     assert_eq!(texts_in(&rt, "overview-labels"), ["bug", "backend", "needs review"]);
@@ -290,17 +290,20 @@ fn in_the_overview_o_opens_the_request_and_the_players_other_keys_are_not_taken(
     forget_opened();
     assert!(press(&mut s, "o", &mut tx));
     assert_eq!(opened(), ["https://gitlab.com/acme/rundr/-/merge_requests/565"], "the same address \"Open request in browser\" opens");
-    // Space, l, h, p, r and w belong to the player and to Review: here they do nothing and are left to whoever else wants them.
-    for key in [" ", "l", "h", "p", "r", "w"] {
+    // l, h, p, r and w belong to the player and to Review: here they do nothing and are left to whoever else wants them.
+    for key in ["l", "h", "p", "r", "w"] {
         assert!(!press(&mut s, key, &mut tx), "{key:?} is not the Overview's");
     }
+    // Space is the leader here too: it takes the key after it, which does nothing (`space p` is not the Overview's layout key).
+    assert!(press(&mut s, " ", &mut tx) && press(&mut s, "p", &mut tx));
+    assert_eq!(s.changes["sp1"].seq.pending(), "");
     // The keys of Review's own commands (mark, note, search, selection) are taken and do nothing here: no composer, no search, no panel.
     for key in ["m", "c", "e", "/", "n"] {
         press(&mut s, key, &mut tx);
     }
     let v = &s.changes["sp1"];
     assert!(v.compose.is_none() && !v.search.open && v.panel == super::Panel::None && v.selection.is_none(), "nothing of Review happened");
-    assert_eq!((v.mode, v.seq.pending()), (Mode::Overview, String::new()), "and a stray space starts no sequence");
+    assert_eq!((v.mode, v.seq.pending()), (Mode::Overview, String::new()), "and no sequence is left pending");
 }
 
 #[test]
@@ -427,7 +430,7 @@ fn a_branch_with_no_request_and_no_body_has_no_description_and_a_failed_look_is_
     rt.state.requests.details.remove("sp1");
     rt.state.settings.watch_requests = false;
     settle(&mut rt);
-    assert_eq!(said(&rt, "overview-none"), "Watching merge requests is off, so this branch's request is not looked for. Refresh looks once.");
+    assert_eq!(said(&rt, "overview-none"), "Watching requests is off, so this branch's request is not looked for. Refresh looks once.");
 }
 
 #[test]
@@ -466,12 +469,12 @@ fn the_header_has_the_three_modes_and_a_failing_count_next_to_the_request_link()
     let rt = shown("header", "change-overview");
     let els = rt.elements();
     let mode = keyed(&els, "change-mode")[0];
-    assert_eq!(mode.help.as_deref(), Some("Mode: 3 Overview, 1 Walkthrough, 2 Review"));
+    assert_eq!(mode.help.as_deref(), Some("Mode: 1 Walkthrough, 2 Review, 3 Overview"));
     let segments: Vec<String> = els.iter().filter(|e| e.path.contains("/change-mode/") && e.role == "radio").filter_map(|e| e.label.clone()).collect();
-    assert_eq!(segments, ["Overview", "Walkthrough", "Review"]);
-    assert_eq!(texts_in(&rt, "change-request-group"), ["!565", "\u{b7}", "1 failing"]);
+    assert_eq!(segments, ["Walkthrough", "Review", "Overview"]);
+    assert_eq!(texts_in(&rt, "change-request-group"), ["!565", "\u{b7}", "1 check failing"]);
     let chip = keyed(&els, "change-request-failing")[0];
-    assert_eq!((chip.role, chip.label.as_deref()), ("button", Some("1 failing: show the checks")));
+    assert_eq!((chip.role, chip.label.as_deref()), ("button", Some("1 check failing: show the checks")));
     let link = keyed(&els, "change-request")[0];
     assert!(link.help.as_deref().unwrap().ends_with("\n3 passing \u{b7} 1 failing \u{b7} 1 running \u{b7} 1 pending \u{b7} 1 skipped \u{b7} 1 cancelled"), "{:?}", link.help);
     assert!(link.help.as_deref().unwrap().starts_with("!565 checks failing \u{b7} Carry the section"));
@@ -495,10 +498,12 @@ fn before_the_checks_were_read_the_header_says_failing_without_a_count_and_with_
 fn the_overview_has_no_reading_figures_and_the_walkthrough_button_waits_for_the_other_modes() {
     let mut rt = shown("figures", "change-overview");
     let els = rt.elements();
-    assert!(keyed(&els, "change-coverage").is_empty() && keyed(&els, "change-files-viewed").is_empty());
+    assert!(keyed(&els, "change-coverage").is_empty() && keyed(&els, "change-files-viewed").is_empty() && keyed(&els, "change-steps-done").is_empty());
+    assert_eq!(keyed(&els, "change-request-state").len(), 1, "the Overview's sub-bar has the request's state words");
     rt.state.change_mode(Mode::Review, &mut Tx::default());
     settle(&mut rt);
-    assert_eq!(keyed(&rt.elements(), "change-coverage").len(), 1, "Review has them");
+    assert_eq!(keyed(&rt.elements(), "change-files-viewed").len(), 1, "Review has its figure");
+    assert!(keyed(&rt.elements(), "change-request-state").is_empty(), "and the request's words stay in the Overview");
 }
 
 // ---- the rules of the page --------------------------------------------------------------------------------------------------------------
@@ -562,16 +567,226 @@ fn tap(rt: &mut Runtime<Rundr>, key: &str) {
     }
 }
 
+/// Sends `key` to the window and runs the frames after it.
+fn key(rt: &mut Runtime<Rundr>, key: rune::Key) {
+    rt.key(rune::KeyEvent { key, mods: rune::Mods::default() });
+    for _ in 0..6 {
+        rt.frame(1.0 / 60.0);
+    }
+}
+
+fn top_of(rt: &Runtime<Rundr>, key: &str) -> f32 {
+    let els = rt.elements();
+    let found = keyed(&els, key);
+    assert_eq!(found.len(), 1, "{key}: {} elements", found.len());
+    found[0].rect[1]
+}
+
+// ---- D4: the order of the page and the "⋯" menu ---------------------------------------------------------------------------------------
+
 #[test]
-fn the_two_tell_the_agent_switches_start_off_and_each_press_turns_its_own_on_and_off_and_keeps_the_choice() {
+fn the_page_lists_its_sections_head_checks_discussion_description_commits_by_kind_and_the_jumps_go_in_that_order() {
+    assert_eq!(Section::ALL, [Section::Checks, Section::Discussion, Section::Description, Section::Commits]);
+    for scene in ["change-discussion-overview", "change-overview-passing"] {
+        let rt = shown("order", scene);
+        let mut order = vec!["overview-head", "overview-checks"];
+        if scene == "change-discussion-overview" {
+            order.push("overview-discussion");
+        }
+        order.extend(["overview-description", "overview-commits", "overview-kinds"]);
+        let ys: Vec<f32> = order.iter().map(|key| top_of(&rt, key)).collect();
+        assert!(ys.windows(2).all(|w| w[0] < w[1]), "{scene}: {order:?} are in this order down the page: {ys:?}");
+    }
+}
+
+#[test]
+fn the_checks_are_one_summary_line_while_every_one_passed_and_the_list_while_one_failed_or_runs() {
+    let rt = shown("failing", "change-overview");
+    let els = rt.elements();
+    assert_eq!(keyed(&els, "overview-check-0").len(), 1, "a failing check keeps the list open");
+    assert_ne!(keyed(&els, "overview-checks-head")[0].role, "button", "and the heading is no button");
+    drop(els);
+    let mut rt = shown("passing", "change-overview-passing");
+    let els = rt.elements();
+    assert!(keyed(&els, "overview-check-0").is_empty() && keyed(&els, "overview-group-0").is_empty(), "every check passed: no list");
+    assert_eq!(said_in(&rt, "overview-checks-head", "note"), "8 passing", "the summary line");
+    let head = keyed(&els, "overview-checks-head")[0];
+    assert_eq!((head.role, head.help.as_deref()), ("button", Some("Show the checks")));
+    drop(els);
+    // The cursor has no check row to be on: `j` over the page's rows starts at the commits.
+    assert_eq!(rt.state.overview_counts("sp1").1, 0, "the page lists no check rows while they are collapsed");
+    tap(&mut rt, "overview-checks-head");
+    let els = rt.elements();
+    assert_eq!(keyed(&els, "overview-check-7").len(), 1, "a press on the heading opens the list");
+    assert_eq!(keyed(&els, "overview-checks-head")[0].help.as_deref(), Some("Hide the checks"));
+    drop(els);
+    assert_eq!(rt.state.overview_counts("sp1").1, 8);
+    tap(&mut rt, "overview-checks-head");
+    assert!(keyed(&rt.elements(), "overview-check-0").is_empty(), "and closes it again");
+    assert!(rt.state.changes["sp1"].overview.cursor.is_none());
+}
+
+#[test]
+fn the_two_tell_the_agent_items_start_off_and_each_pick_turns_its_own_on_and_off_and_keeps_the_choice_and_the_menu() {
     use crate::requests::tell::Setting;
-    let mut rt = shown("tell-switch", "change-overview");
+    use super::overview_view::{MORE, MORE_ENTER, MORE_MENU, MORE_TELL};
+    let mut rt = shown("tell-menu", "change-overview");
     let space = |rt: &Runtime<Rundr>| rt.state.tell_setting("sp1");
+    // The page has no switch: they are the "⋯" menu's, and the space's right-click menu has them too.
+    let els = rt.elements();
+    for gone in ["overview-tell", "overview-tell-on", "overview-tell-enter", "overview-tell-on-switch", "overview-tell-enter-switch", "overview-instructions", "overview-instructions-row"] {
+        assert!(keyed(&els, gone).is_empty(), "{gone} left the page");
+    }
+    assert!(els.iter().all(|e| e.role != "switch"), "no switch on the page");
+    let more = keyed(&els, MORE)[0];
+    assert_eq!((more.label.as_deref(), more.help.as_deref(), more.focused), (Some("More"), Some("Tell the agent and walkthrough instructions"), false), "a button with a tooltip that takes no keys");
+    assert!(keyed(&els, MORE_MENU).is_empty(), "closed");
+    let refresh = keyed(&els, "overview-refresh")[0].rect;
+    assert!(more.rect[0] > refresh[0] && (more.rect[1] - refresh[1]).abs() < 1.0, "next to Refresh, after it");
+    drop(els);
     assert_eq!(space(&rt), Setting { on: false, enter: false }, "off until it is turned on");
-    tap(&mut rt, "overview-tell-on-switch");
+    tap(&mut rt, MORE);
+    assert!(rt.state.change_options_open && has(&rt, MORE_MENU));
+    assert_eq!(texts_in(&rt, MORE_MENU).iter().filter(|t| ["Text typed into an agent is an instruction to it.", "Tell the agent", "Press Enter after it", crate::requests::tell::DETAIL, crate::requests::tell::ENTER_DETAIL, "Walkthrough instructions\u{2026}"].contains(&t.as_str())).count(), 6, "the risk, both items with their explanation, and the instructions");
+    let els = rt.elements();
+    for (item, label) in [(MORE_TELL, "Tell the agent"), (MORE_ENTER, "Press Enter after it")] {
+        let found = keyed(&els, item)[0];
+        assert_eq!((found.label.as_deref(), found.role), (Some(label), "menuitemcheckbox"));
+    }
+    drop(els);
+    tap(&mut rt, MORE_TELL);
     assert_eq!(space(&rt), Setting { on: true, enter: false });
-    tap(&mut rt, "overview-tell-enter-switch");
+    assert!(rt.state.change_options_open, "a pick keeps the menu open");
+    tap(&mut rt, MORE_ENTER);
     assert_eq!(space(&rt), Setting { on: true, enter: true });
-    tap(&mut rt, "overview-tell-on-switch");
+    tap(&mut rt, MORE_TELL);
     assert!(!space(&rt).on, "the first off again");
+    assert!(rt.state.change_options_open);
+}
+
+#[test]
+fn while_the_more_menu_is_open_escape_closes_it_and_a_key_it_does_not_use_closes_it_and_is_the_view_s() {
+    use super::overview_view::MORE;
+    let mut rt = shown("more-keys", "change-overview");
+    tap(&mut rt, MORE);
+    assert!(rt.state.change_options_open);
+    key(&mut rt, rune::Key::Escape);
+    assert!(!rt.state.change_options_open, "Escape closes it");
+    assert!(rt.state.changes["sp1"].mode == Mode::Overview, "and nothing else");
+    // A key the menu has no use for: the menu closes and the view takes it (`j` moves the cursor from the row it was on).
+    rt.state.changes.get_mut("sp1").unwrap().overview.cursor = Some(Item::Check(1));
+    tap(&mut rt, MORE);
+    assert!(rt.state.change_options_open);
+    key(&mut rt, rune::Key::Text("j".into()));
+    assert!(!rt.state.change_options_open, "j closes the menu");
+    assert_eq!(rt.state.changes["sp1"].overview.cursor, Some(Item::Check(2)), "and is the view's");
+    assert!(rt.elements().iter().all(|e| !e.focused), "the keyboard is the view's again");
+}
+
+#[test]
+fn a_page_with_no_request_still_has_the_menu_for_the_instructions() {
+    use super::overview_view::MORE;
+    let rt = shown("none-menu", "change-overview-none");
+    assert!(has(&rt, MORE), "the instructions are about the repository, not the request");
+}
+
+fn has(rt: &Runtime<Rundr>, key: &str) -> bool {
+    !keyed(&rt.elements(), key).is_empty()
+}
+
+// ---- D5: the colour budget -------------------------------------------------------------------------------------------------------------
+
+/// A runtime for `scene` in the dark or the light theme.
+fn themed(scene_name: &str, dark: bool) -> (Runtime<Rundr>, &'static rune_kit::Kit) {
+    let text = rune::text::TextSystem::new(rune_theme_opencode::FONTS, rune_theme_opencode::FAMILIES);
+    let mut rt = Runtime::with_text(scene(&format!("colour-{scene_name}"), scene_name), crate::views::view, (1280.0, 800.0), rune::Env::new(dark, 1.0), text);
+    settle(&mut rt);
+    (rt, rune_theme_opencode::kit(dark))
+}
+
+/// Every element of the window whose fill or text colour is one of the kit's warning tokens, as (key, path).
+fn warning_elements(rt: &Runtime<Rundr>, k: &rune_kit::Kit) -> Vec<(String, String)> {
+    let w = &k.c.warning;
+    let mine = [w.icon, w.fg, w.bg, w.border];
+    rt.elements()
+        .iter()
+        .filter(|e| !e.exiting && (mine.contains(&e.fill) || e.text_color.is_some_and(|c| mine.contains(&c))))
+        .map(|e| (e.key.clone().unwrap_or_default(), e.path.clone()))
+        .collect()
+}
+
+/// [`warning_elements`] outside the elements that may carry the warning tokens: the caveat marks (`caveat-*`), "Updated" (`changed`, `tree-changed`) and
+/// the sub-bar's notice chips (`change-notices-*`, which are in the caveat style).
+fn warning_users(rt: &Runtime<Rundr>, k: &rune_kit::Kit) -> Vec<String> {
+    warning_elements(rt, k)
+        .into_iter()
+        .filter(|(key, path)| !["/caveat-", "/changed", "/tree-changed", "/change-notices-"].iter().any(|ok| path.contains(ok)) && !(key.starts_with("caveat-") || key == "changed" || key == "tree-changed"))
+        .map(|(key, path)| format!("{key} ({path})"))
+        .collect()
+}
+
+#[test]
+fn warning_yellow_is_on_caveat_marks_and_updated_only_in_every_main_scene_in_both_themes() {
+    let scenes = [
+        "change-review", "change-steps", "change-steps-seen", "change-walk", "change-walk-look", "change-read", "change-read-narrow", "change-overview", "change-overview-passing",
+        "change-overview-none", "change-discussion", "change-discussion-overview", "change-ticks", "change-caveats", "change-caveats-review", "change-caveats-overview", "change-notes",
+        "change-summary", "change-summary-look", "change-commits", "change-stale", "change-stale-walk", "change-split", "change-uncommitted",
+    ];
+    let known: Vec<&str> = crate::scenes::SCENES.iter().map(|(n, _)| *n).collect();
+    for name in scenes {
+        assert!(known.contains(&name), "{name} is a scene");
+        for dark in [true, false] {
+            let (rt, k) = themed(name, dark);
+            let users = warning_users(&rt, k);
+            assert!(users.is_empty(), "{name} ({}): warning tokens outside a caveat mark or \"Updated\": {users:?}", if dark { "dark" } else { "light" });
+            // The scan sees what it is meant to: where the scene draws a caveat mark or "Updated" it finds the warning tokens there.
+            if name == "change-caveats-review" {
+                assert!(!warning_elements(&rt, k).is_empty(), "the caveat marks of {name} are found");
+            }
+        }
+    }
+}
+
+#[test]
+fn look_closely_is_neutral_in_the_steps_list_the_read_callout_and_the_scrubber() {
+    for dark in [true, false] {
+        let (rt, k) = themed("change-walk-look", dark);
+        let (c, els) = (&k.c, rt.elements());
+        let badge = keyed(&els, "look");
+        assert!(!badge.is_empty(), "the steps list has a look badge");
+        assert!(badge.iter().all(|e| e.fill == c.layer_02), "the badge is on the second layer, not the warning fill");
+        assert!(keyed(&els, "look-words").iter().all(|e| e.text_color == Some(c.text_base)), "its words are the base text");
+        let (rt, k) = themed("change-walk-look", dark);
+        let (c, els) = (&k.c, rt.elements());
+        let dots = keyed(&els, "scrub-look-1");
+        let dots = if dots.is_empty() { els.iter().filter(|e| e.key.as_deref().is_some_and(|key| key.starts_with("scrub-look-"))).collect() } else { dots };
+        assert!(!dots.is_empty() && dots.iter().all(|e| e.fill == c.icon_base), "the scrubber's dots are the icon ink");
+        let (rt, k) = themed("change-read", dark);
+        let (c, els) = (&k.c, rt.elements());
+        let callout = keyed(&els, "read-look");
+        assert!(!callout.is_empty(), "Read has the callout of a look-closely step");
+        assert!(callout.iter().all(|e| e.fill == c.layer_02), "the callout is the neutral surface");
+        assert!(keyed(&els, "read-look-kind").iter().all(|e| e.text_color == Some(c.text_base)));
+    }
+}
+
+#[test]
+fn an_unresolved_thread_the_unresolved_count_and_a_modified_file_are_neutral() {
+    use super::view::Look;
+    use crate::settings::ChangeStyle;
+    for dark in [true, false] {
+        let k = rune_theme_opencode::kit(dark);
+        let l = Look::new(k, ChangeStyle::Fill);
+        let w = [k.c.warning.icon, k.c.warning.fg, k.c.warning.bg, k.c.warning.border];
+        assert_eq!(super::restview::mark_colour(&l, super::tree::Mark::Modified), k.c.text_muted, "M is the muted ink, not the warning's");
+        assert!(![l.icon, l.edge, l.muted].iter().any(|c| w.contains(c)), "a thread's bubble and edge are the icon ink and the strong border");
+        assert_eq!((l.icon, l.edge), (k.c.icon_base, k.c.border_strong));
+        let (rt, _) = themed("change-discussion", dark);
+        let els = rt.elements();
+        let marks = keyed(&els, "thread-mark");
+        assert!(!marks.is_empty(), "the diff has thread bubbles in column A");
+        let chip = keyed(&els, "change-discussion-unresolved");
+        assert!(chip.len() == 1, "the header says how many are unresolved");
+        assert!(rt.elements().iter().filter(|e| e.path.contains("/change-discussion-unresolved/")).all(|e| e.text_color.is_none_or(|c| !w.contains(&c))));
+    }
 }

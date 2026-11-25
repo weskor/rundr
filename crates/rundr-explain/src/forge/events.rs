@@ -43,11 +43,11 @@ pub enum Event {
 }
 
 impl Event {
-    /// The words the sidebar line and the Overview show: `checks failed`, `checks passed`, `checks finished`, `comment from alice`,
+    /// The words the sidebar line and the Overview show: `checks failing`, `checks passed`, `checks finished`, `comment from alice`,
     /// `review from alice`, `conflicts`, `merged`, `closed`.
     pub fn words(&self) -> String {
         match self {
-            Event::ChecksFailed { .. } => "checks failed".to_string(),
+            Event::ChecksFailed { .. } => "checks failing".to_string(),
             Event::ChecksPassed { .. } => "checks passed".to_string(),
             Event::ChecksFinished { .. } => "checks finished".to_string(),
             Event::Comment { logins, .. } => match logins.first() {

@@ -138,29 +138,29 @@ impl Commits {
         Some((self.total.max(self.list.len()) - at, self.total.max(self.list.len())))
     }
 
-    /// What was read of a commit whose session is loaded: its changed lines seen and in all.
+    /// What was read of a commit whose session is loaded: its changed lines seen and in all, and its files viewed and in all.
     pub fn figure(&self, sha: &str) -> Option<Tally> {
         let s = self.sessions.get(sha)?;
         let t = s.cover.summary().total;
         (t.lines_total > 0).then_some(t)
     }
 
-    /// Every countable line of the commit's diff has been seen (and there is one). Unknown for a commit whose session is not loaded.
+    /// Every file of the commit that counts is viewed in its own view (and there is one). Unknown for a commit whose session is not loaded.
     pub fn done(&self, sha: &str) -> bool {
-        self.figure(sha).is_some_and(|t| t.lines_seen == t.lines_total)
+        self.figure(sha).is_some_and(|t| t.files_total > 0 && t.files_viewed == t.files_total)
     }
 
-    /// What the picker and the overview mark a commit with, from what was read anywhere: [`tick_of`]. `range` is All changes' diff and `cov` and
-    /// `excluded` what it shows as read (credits in), so a line read through a commit counts for it too.
+    /// What the picker and the overview mark a commit with, from what was ticked anywhere: [`tick_of`]. `range` is All changes' diff and `cov` and
+    /// `excluded` what it shows as read: a file of it that is viewed there counts for the commit that wrote the lines in it.
     pub fn ticks(&self, range: &DiffIndex, cov: &CoverageFile, excluded: &Excluded) -> BTreeMap<Sha, Tick> {
         let tallies = origin_tallies(range, &self.table, cov, excluded);
         self.list
             .iter()
             .map(|c| {
-                let in_range = tallies.get(&c.sha).is_some_and(|&(seen, total)| total > 0 && seen == total);
+                let in_range = tallies.get(&c.sha).is_some_and(|&(viewed, total)| total > 0 && viewed == total);
                 let own = self.sessions.get(&c.sha).filter(|_| c.deletions > 0).is_some_and(|s| {
                     let t = coverage::summarize(&s.index, &s.cover.own(), &Excluded::new()).total;
-                    t.lines_total > 0 && t.lines_seen == t.lines_total
+                    t.files_total > 0 && t.files_viewed == t.files_total
                 });
                 (c.sha.clone(), tick_of(in_range || self.done(&c.sha), own, c.deletions))
             })
@@ -244,11 +244,11 @@ impl ChangeView {
         Some((c.sha.clone(), Session { index, cover: self.cover.clone(), notes: self.notes.clone() }))
     }
 
-    /// The header's words for the source: "All changes · 7 commits", or "3 of 7 · the subject".
+    /// The header's words for the source: "All changes" (the count is the sub-bar's), or "3 of 7 · the subject".
     pub fn source_text(&self) -> String {
         let all = self.all_ref();
         match &self.source {
-            Source::All => format!("{} \u{b7} {}", super::commitpick::ALL, count_text(all.commits.total.max(all.change.as_ref().map_or(0, |c| c.commits.len())))),
+            Source::All => super::commitpick::ALL.to_owned(),
             Source::Worktree => match self.index.as_ref().map(|i| i.files.len()) {
                 Some(0) => format!("{} \u{b7} {}", super::uncommitted::TITLE, super::uncommitted::CLEAN.to_lowercase()),
                 Some(n) => format!("{} \u{b7} {}", super::uncommitted::TITLE, super::uncommitted::files_count(n as u32)),
@@ -304,10 +304,6 @@ impl ChangeView {
         }
         changed
     }
-}
-
-fn count_text(n: usize) -> String {
-    if n == 1 { "1 commit".to_owned() } else { format!("{n} commits") }
 }
 
 // ---- what the workers read ------------------------------------------------------------------------------------------------
@@ -571,6 +567,7 @@ impl Rundr {
         // What was read in the commit is in the range's coverage already (the poll made the credits); make sure of it before the range is drawn.
         all.refresh_credits();
         all.started = false;
+        all.forget_movement();
         all.unwatch();
         all.show_cursor(tx);
         self.changes.insert(space.to_owned(), all);
@@ -647,37 +644,39 @@ pub fn short(sha: &str) -> &str {
     &sha[..sha.len().min(7)]
 }
 
-/// What a commit's row shows of how much of it was read.
+/// What a commit's row shows of how much of it was viewed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tick {
     /// Nothing, or not all of it.
     None,
-    /// Every added line that counts is seen in All changes, and the commit removed lines, which count there only.
+    /// Every added line that counts is in a viewed file of All changes, and the commit removed lines, which count there only.
     Half,
-    /// Every line of the commit that counts is seen.
+    /// Every file of the commit that counts is viewed in the commit's own view.
     Done,
 }
 
-/// The rule of the mark: `added_seen` says every countable added line of the commit that is in All changes is seen there (by reading it there or in
-/// the commit's view); `own_done` says the commit's own view was read through; `removed` is how many lines the commit removed. A commit with no
-/// removed lines is read when its added lines are; one with some is read only in its own view, and its added lines alone give the half mark.
-pub fn tick_of(added_seen: bool, own_done: bool, removed: u32) -> Tick {
-    if own_done || (added_seen && removed == 0) {
+/// The rule of the mark: `added_viewed` says every countable added line of the commit that is in All changes is in a viewed file there (ticked there, or
+/// every hunk marked); `own_done` says every file of the commit's own view is viewed; `removed` is how many lines the commit removed. A commit with no
+/// removed lines is done when its added lines are; one with some is done only in its own view, and its added lines alone give the half mark.
+pub fn tick_of(added_viewed: bool, own_done: bool, removed: u32) -> Tick {
+    if own_done || (added_viewed && removed == 0) {
         Tick::Done
-    } else if added_seen {
+    } else if added_viewed {
         Tick::Half
     } else {
         Tick::None
     }
 }
 
-/// For each commit, the countable added lines of the range it introduced that are seen, and all of them: (seen, total). A hunk that is marked
-/// has every line seen; a line in `excluded` is not counted. Lines without an origin in the table, and a commit with none, are not there.
+/// For each commit, the countable added lines of the range it introduced that are in a viewed file of All changes, and all of them: (viewed, total). A
+/// line in `excluded` is not counted. Lines without an origin in the table, and a commit with none, are not there. Lines that were only seen (by dwell,
+/// or credited from a commit) are not viewed: the mark is a tick of files.
 pub fn origin_tallies(range: &DiffIndex, table: &OriginTable, cov: &CoverageFile, excluded: &Excluded) -> BTreeMap<Sha, (u32, u32)> {
+    let ticks = coverage::summarize(range, cov, excluded).ticks;
     let mut out: BTreeMap<Sha, (u32, u32)> = BTreeMap::new();
     for file in range.files.iter().filter(|f| coverage::is_countable(f)) {
+        let viewed = ticks.get(&file.path) == Some(&coverage::Tick::Viewed);
         for hunk in &file.hunks {
-            let entry = cov.hunks.get(&hunk.id);
             for (i, line) in hunk.lines.iter().enumerate() {
                 let (Marker::Add, Some(n)) = (line.marker, line.new_no) else { continue };
                 if excluded.get(&hunk.id).is_some_and(|lines| lines.contains(&(i as u32))) {
@@ -686,7 +685,7 @@ pub fn origin_tallies(range: &DiffIndex, table: &OriginTable, cov: &CoverageFile
                 let Some(origin) = table.origin(&file.path, n) else { continue };
                 let t = out.entry(origin.commit.clone()).or_default();
                 t.1 += 1;
-                t.0 += u32::from(entry.is_some_and(|e| e.marked || e.seen.binary_search(&(i as u32)).is_ok()));
+                t.0 += u32::from(viewed);
             }
         }
     }

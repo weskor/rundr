@@ -251,7 +251,7 @@ fn merged_or_closed_is_told_once_ends_the_watch_and_a_reopened_request_is_watche
 }
 
 #[test]
-fn the_latest_events_words_stand_in_for_the_state_for_ten_minutes_and_then_the_state_is_back() {
+fn the_latest_events_words_follow_the_state_for_ten_minutes_and_then_only_the_state_is_left() {
     let (mut w, t0) = (Watcher::default(), Instant::now());
     poll(&mut w, "sp1", t0, 0, read(read_of(Checks::Running), None));
     assert!(w.latest_of("sp1", at(t0, 1)).is_none());
@@ -262,19 +262,20 @@ fn the_latest_events_words_stand_in_for_the_state_for_ten_minutes_and_then_the_s
     assert!(w.latest_of("sp1", at(t0, 100 + 600)).is_none());
     // A later event replaces it.
     poll(&mut w, "sp1", t0, 700, read(read_of(Checks::Failing), None));
-    assert_eq!(w.latest_of("sp1", at(t0, 701)).map(|l| (l.words.as_str(), l.bad)), Some(("checks failed", true)));
+    assert_eq!(w.latest_of("sp1", at(t0, 701)).map(|l| (l.words.as_str(), l.bad)), Some(("checks failing", true)));
     // Another branch: the old request's words go with it.
     w.plan(&[("sp1".to_owned(), look("other", "c3"))], at(t0, 710));
     assert!(w.latest_of("sp1", at(t0, 711)).is_none());
 }
 
 #[test]
-fn the_sidebar_line_takes_the_words_of_the_latest_event_in_the_colour_of_the_news() {
+fn the_sidebar_line_keeps_the_state_word_and_adds_the_latest_event_after_it_and_says_nothing_twice() {
     let request = info(Forge::Gitlab, 565, Checks::Running, Review::Pending);
-    let native: HashMap<String, RequestInfo> = [("sp1".to_owned(), request.clone()), ("sp2".to_owned(), request.clone()), ("sp3".to_owned(), request)].into();
-    let events: HashMap<String, (String, bool, bool)> = [("sp1".to_owned(), ("review from ana".to_owned(), false, false)), ("sp2".to_owned(), ("checks failed".to_owned(), true, false))].into();
+    let failing = info(Forge::Gitlab, 565, Checks::Failing, Review::Pending);
+    let native: HashMap<String, RequestInfo> = [("sp1".to_owned(), request.clone()), ("sp2".to_owned(), failing), ("sp3".to_owned(), request)].into();
+    let events: HashMap<String, (String, bool, bool)> = [("sp1".to_owned(), ("review from ana".to_owned(), false, false)), ("sp2".to_owned(), ("checks failing".to_owned(), true, false))].into();
     let lines = crate::spaces::requests(&HashMap::new(), &native, &events);
-    assert_eq!((lines["sp1"].summary.as_str(), lines["sp1"].status.as_str()), ("!565 review from ana", "idle"), "the state's own colour for news that is neither bad nor settled");
-    assert_eq!((lines["sp2"].summary.as_str(), lines["sp2"].status.as_str()), ("!565 checks failed", "blocked"));
+    assert_eq!((lines["sp1"].summary.as_str(), lines["sp1"].status.as_str()), ("!565 checks running \u{b7} review from ana", "idle"), "the state stays; the news follows it, and is not a failure");
+    assert_eq!((lines["sp2"].summary.as_str(), lines["sp2"].status.as_str()), ("!565 checks failing", "blocked"), "the event that is the state says nothing twice; red is for failing");
     assert_eq!((lines["sp3"].summary.as_str(), lines["sp3"].status.as_str()), ("!565 checks running", "idle"), "no event: the state, as before");
 }

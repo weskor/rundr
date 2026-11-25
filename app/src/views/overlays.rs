@@ -34,56 +34,58 @@ pub(super) fn dialog(key: &str, title: &str, width: f32) -> Dialog {
 
 // ---- keys ----------------------------------------------------------------------
 
+/// One line of the keys help: the keys as caps, and what they do.
+fn help_row(k: &Kit, key: String, keys: &str, about: String) -> El {
+    let c = &k.c;
+    row()
+        .key(key)
+        .w_full()
+        .h(26.0)
+        .gap(8.0)
+        .center_y()
+        .child(row().w(150.0).child(Keybind::new(&keycaps(keys)).build(k)))
+        .child(text(about).font(k.ty.ui).color(c.text_muted).truncate().grow(1.0))
+}
+
+fn help_heading(k: &Kit, key: String, title: &str) -> El {
+    el().key(key).pt(10.0).pb(2.0).child(text(title.to_owned()).font(k.ty.small_medium).color(k.c.text_faint))
+}
+
+/// The keys help: "Everywhere" first (the window's chords, then the change view's keys that mean the same in every mode: one list), then what is
+/// only a terminal's, then the keys that are one mode's own (Review's, the Walkthrough's, the Overview's), from the table the view's dispatch is
+/// built on (`change::grammar`).
 fn help(s: &Rundr, k: &Kit, layer: &mut Vec<El>) {
     let c = &k.c;
     let mut rows: Vec<El> = Vec::new();
-    let mut last: Option<Section> = None;
     let mut listing = s.keymap.listing();
     listing.sort_by(|a, b| (a.0, a.2.as_str()).cmp(&(b.0, b.2.as_str())));
-    for (i, (section, label, action)) in listing.into_iter().enumerate() {
-        if last != Some(section) {
-            last = Some(section);
-            let title = match section {
-                Section::Global => "Everywhere",
-                Section::Terminal => "In a terminal",
-                Section::Change => "In the change view",
-            };
-            rows.push(el().key(format!("help-h-{i}")).pt(10.0).pb(2.0).child(text(title).font(k.ty.small_medium).color(c.text_faint)));
+    let about_of = |action: &str| {
+        if let Some(text) = action.strip_prefix("send:") { format!("types {text:?}") } else { action.split_once(':').map_or(action, |(n, _)| n).to_owned().pipe_about(action) }
+    };
+    let groups = crate::change::grammar::groups(&crate::change::grammar::rows(&s.keymap));
+    rows.push(help_heading(k, "help-h-everywhere".into(), "Everywhere"));
+    for (i, (_, label, action)) in listing.iter().enumerate().filter(|(_, (section, ..))| *section == Section::Global) {
+        rows.push(help_row(k, format!("help-{i}"), label, about_of(action)));
+    }
+    for (n, (keys, about)) in groups.everywhere.iter().enumerate() {
+        rows.push(help_row(k, format!("help-key-{n}"), keys, (*about).to_owned()));
+    }
+    if listing.iter().any(|(section, ..)| *section == Section::Terminal) {
+        rows.push(help_heading(k, "help-h-terminal".into(), "In a terminal"));
+    }
+    for (i, (_, label, action)) in listing.iter().enumerate().filter(|(_, (section, ..))| *section == Section::Terminal) {
+        rows.push(help_row(k, format!("help-{i}"), label, about_of(action)));
+    }
+    let mut n = groups.everywhere.len();
+    for (mode, list) in &groups.modes {
+        if list.is_empty() {
+            continue;
         }
-        let about = if let Some(text) = action.strip_prefix("send:") {
-            format!("types {text:?}")
-        } else {
-            let about = action.split_once(':').map_or(action.as_str(), |(n, _)| n).to_owned().pipe_about(&action);
-            // The player reads this key as its mute (`WalkAct::of`), so the help says so.
-            if action == "change.mark:hunk" { format!("{about} (mute, in the walkthrough)") } else { about }
-        };
-        rows.push(
-            row()
-                .key(format!("help-{i}"))
-                .w_full()
-                .h(26.0)
-                .gap(8.0)
-                .center_y()
-                .child(row().w(150.0).child(Keybind::new(&keycaps(&label)).build(k)))
-                .child(text(about).font(k.ty.ui).color(c.text_muted).truncate().grow(1.0)),
-        );
-    }
-    // The Change view's keys of more than one key: fixed, so they are not in the keymap.
-    if last != Some(Section::Change) {
-        rows.push(el().key("help-h-change").pt(10.0).pb(2.0).child(text("In the change view").font(k.ty.small_medium).color(c.text_faint)));
-    }
-    for (n, (keys, about)) in crate::change::keys::listing().into_iter().enumerate() {
-        let caps: Vec<String> = keys.split(' ').map(str::to_owned).collect();
-        rows.push(
-            row()
-                .key(format!("help-seq-{n}"))
-                .w_full()
-                .h(26.0)
-                .gap(8.0)
-                .center_y()
-                .child(row().w(150.0).child(Keybind::new(&caps).build(k)))
-                .child(text(about).font(k.ty.ui).color(c.text_muted).truncate().grow(1.0)),
-        );
+        rows.push(help_heading(k, format!("help-h-{}", mode.to_lowercase()), &format!("In {}", if *mode == "Walkthrough" { "the Walkthrough" } else if *mode == "Overview" { "the Overview" } else { mode })));
+        for (keys, about) in list {
+            rows.push(help_row(k, format!("help-key-{n}"), keys, (*about).to_owned()));
+            n += 1;
+        }
     }
     let list = col().key("help-list").w_full().h(420.0).min_h(0.0).px(16.0).scroll(ScrollSpec { stick_bottom: false }).children(rows);
     let mut notes = col().key("help-notes").w_full().px(16.0).py(12.0).gap(6.0);

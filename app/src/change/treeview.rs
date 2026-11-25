@@ -6,14 +6,14 @@
 
 use super::layout::{COUNT_GAP, ICON};
 use super::tree::{self, Entry, FILTER, Model, Node, Scope};
-use super::view::{FILE_H, Look, coverage_bar_of};
+use super::view::{FILE_H, Look};
 use super::{ChangeView, files::Files};
 use crate::state::Rundr;
 use rune::{Cursor, Drag, El, Key, KeyEvent, Phase, TextStyle, Tx, col, el, icon, row, text};
 use rune_kit::{Kit, SegmentedControl, TextInput, Tree, TreeItem, TreeRow, TreeStyle};
 use rune_theme_opencode::file_icons;
 use rune_theme_opencode::icons as ic;
-use rundr_explain::coverage::{Tally, Tick};
+use rundr_explain::coverage::Tick;
 use rundr_explain::kinds::Kind;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -31,10 +31,9 @@ const TAIL_GAP: f32 = 4.0;
 /// Width of the grab area of the hairline, inside the panel.
 const GRAB_W: f32 = 6.0;
 
-/// What the rows know that the model does not: the figures of each file as the view has them now, read when the view is built.
+/// What the rows know that the model does not: the ticks of each file as the view has them now, read when the view is built.
 struct Decor {
     look: Look,
-    tallies: HashMap<String, Tally>,
     /// The files that are viewed, or were and have been pushed to since (see [`ChangeView::tick`]).
     ticks: HashMap<String, Tick>,
     notes: HashMap<String, usize>,
@@ -62,13 +61,16 @@ fn model_mut(s: &mut Rundr) -> &mut Model {
 
 /// The kind chips under the scope switch (`All`, `Source`, `Tests`, `Generated`, `Docs`, `Config`, each with how many changed files it has): a press narrows
 /// the tree to that kind, a press on the chosen one lets go of it. They filter the tree only, never the diff, and are there for the `Changed` scope, since only a
-/// changed file has a kind. A kind with no file is dimmed and does nothing; while test files are hidden (see `kinds`) so is Tests, with the way back in its tooltip.
+/// changed file has a kind. A kind with no file has no chip, and with one kind only there is nothing to narrow: no row at all. While test files are hidden (see `kinds`) the Tests chip is dimmed and does nothing, with the way back in its tooltip.
 fn chips(v: &ChangeView, k: &Kit) -> Option<El> {
     if v.tree.scope != Scope::Changed || v.index.is_none() {
         return None;
     }
     let c = &k.c;
     let counts = v.kind_counts();
+    if counts.iter().filter(|n| **n > 0).count() < 2 {
+        return None;
+    }
     let chip = |key: String, label: &'static str, n: usize, to: Option<Kind>, off: Option<&'static str>| -> El {
         let on = v.tree.kind == to;
         let ink = if off.is_some() { c.text_faint } else if on { c.text_base } else { c.text_muted };
@@ -93,10 +95,8 @@ fn chips(v: &ChangeView, k: &Kit) -> Option<El> {
         super::view::leaves_keys(chip)
     };
     let mut wrap = row().key("change-tree-kinds").w_full().px(8.0).py(6.0).gap(4.0).flex_wrap().child(chip("kind-chip-all".to_owned(), "All", counts.iter().sum(), None, None));
-    for (kind, n) in Kind::ALL.into_iter().zip(counts) {
-        let off = if n == 0 {
-            Some("No changed file of this kind")
-        } else if kind == Kind::Tests && v.hide_tests {
+    for (kind, n) in Kind::ALL.into_iter().zip(counts).filter(|(_, n)| *n > 0) {
+        let off = if kind == Kind::Tests && v.hide_tests {
             Some("Test files are hidden: turn off Hide test files (space h) to list them")
         } else {
             None
@@ -210,13 +210,9 @@ fn rows(s: &Rundr, v: &ChangeView, k: &Kit, look: &Look) -> El {
     if v.tree.model.visible_len() == 0 {
         return said("No file matches");
     }
-    let mut tallies = HashMap::new();
     let mut ticks = HashMap::new();
     let mut notes = HashMap::new();
     for (f, file) in v.diff.files().iter().enumerate() {
-        if let Some(t) = v.file_figures(f) {
-            tallies.insert(file.path().to_owned(), t);
-        }
         if let Some(tick) = v.tick(f) {
             ticks.insert(file.path().to_owned(), tick);
         }
@@ -227,7 +223,6 @@ fn rows(s: &Rundr, v: &ChangeView, k: &Kit, look: &Look) -> El {
     }
     let decor = Rc::new(Decor {
         look: *look,
-        tallies,
         ticks,
         notes,
         query: v.tree.query.clone(),
@@ -302,28 +297,19 @@ fn tail(d: &Decor, n: &Node, e: &Entry) -> El {
         tail = tail.child(row().key("tree-notes").items_center().gap(COUNT_GAP).help(said).child(icon(&ic::COMMENT, 14.0).color(l.accent).key("tree-notes-icon")).child(text(count.to_string()).font(l.small).color(l.muted).key("tree-notes-count")));
     }
     let mut cover = row().key("tree-cover").w(COVER_W).items_center().justify_end();
-    // The box of the file's header, as the tree shows it: a check once the file is viewed, the "Changed" badge's letter when it was and has
-    // been pushed to since, else the bar of what has been read.
+    // The box of the file's header, as the tree shows it: one check once the file is viewed, the "Updated" badge's letter when it was and has
+    // been pushed to since, nothing else (a file's lines seen are the sub-bar's tooltip, not a second measure here).
     match d.ticks.get(&n.path) {
         Some(Tick::Viewed) => cover = cover.help("Viewed").child(icon(l.check, ICON).color(l.read).key("tree-read")),
         Some(Tick::Changed) => {
-            let letter = row().key("tree-changed").size(16.0, 16.0).center().radius(2.0).fill(l.warn_fill).border(0.5, l.warn_border).help("Changed: pushed to since you viewed it");
-            cover = cover.child(letter.child(text("C").font(l.badge).color(l.warn).a11y_hidden()));
+            let letter = row().key("tree-changed").size(16.0, 16.0).center().radius(2.0).fill(l.warn_fill).border(0.5, l.warn_border).help("Updated: pushed to since you viewed it");
+            cover = cover.child(letter.child(text("U").font(l.badge).color(l.warn).a11y_hidden()));
         }
-        None => {
-            if let Some(t) = d.tallies.get(&n.path) {
-                cover = cover.child(coverage_bar_of(l, *t, COVER_W, "tree-coverage"));
-            }
-        }
+        None => {}
     }
     let mut mark = row().key("tree-mark").w(MARK_W).items_center().justify_end();
     if let Some(m) = e.mark {
-        let color = match m {
-            tree::Mark::Added => l.add.count,
-            tree::Mark::Deleted => l.del.count,
-            tree::Mark::Modified => l.warn,
-            tree::Mark::Renamed | tree::Mark::TypeChanged => l.info,
-        };
+        let color = super::restview::mark_colour(l, m);
         mark = mark.help(m.word()).child(text(m.letter()).font(l.small).color(color).key("tree-letter"));
     }
     tail.child(cover).child(mark)

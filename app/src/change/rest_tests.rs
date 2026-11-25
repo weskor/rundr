@@ -211,11 +211,11 @@ fn bracket_l_is_a_sequence_of_its_own_beside_bracket_c_and_a_bare_bracket() {
 }
 
 #[test]
-fn the_closing_summary_lists_the_look_steps_pending_ones_first_with_whether_they_were_read() {
+fn the_summary_lists_the_look_steps_not_done_first_with_whether_they_are_done() {
     let s = scene("rest-summary", "change-summary-look");
     let summary = files(&s).summary().unwrap();
-    let looks: Vec<(usize, bool, &str)> = summary.looks.iter().map(|l| (l.step, l.read, l.place.as_str())).collect();
-    assert_eq!(looks, [(2, false, "src/review/fold.rs:27-29"), (1, true, "src/review/parse.rs:13")], "the one still to read first; the second step is read: its hunk is marked");
+    let looks: Vec<(usize, bool, &str)> = summary.looks.iter().map(|l| (l.step, l.done, l.place.as_str())).collect();
+    assert_eq!(looks, [(2, false, "src/review/fold.rs:27-29"), (1, true, "src/review/parse.rs:13")], "the one still to do first; the second step is done: its hunk is marked");
     assert_eq!(summary.looks[0].reason, "The bar's words changed with no test over them: check the wording.");
     // Without marks there is nothing to list.
     let plain = scene("rest-summary-plain", "change-summary");
@@ -223,40 +223,40 @@ fn the_closing_summary_lists_the_look_steps_pending_ones_first_with_whether_they
 }
 
 #[test]
-fn a_look_step_is_not_read_by_scrolling_past_or_by_auto_play_and_is_by_a_manual_arrival_that_stays() {
+fn a_look_step_is_not_done_by_scrolling_past_or_by_auto_play_and_is_by_a_manual_arrival_that_stays() {
     let mut s = scene("rest-read", "change-walk-look");
     let mut tx = Tx::default();
     let dwell = super::walk::dwell_secs();
     // Auto-play: play on the first step is a manual arrival (the one the person asked for), and the step after it is reached by the player itself; its lines
-    // are not seen however long it plays, so the second step (the first look step) is not read even though its hunk was reached by hand.
+    // are not seen however long it plays, so the second step (the first look step) is not done even though its hunk was reached by hand.
     s.changes.get_mut("sp1").unwrap().walk.step = 0;
     s.walk_act("sp1", WalkAct::Toggle, 10.0, &mut tx);
     for step in 0..400 {
         s.poll_change_at(10.0 + f64::from(step) * 0.5, &mut tx);
     }
     assert!(files(&s).walk.arrival == Arrival::Auto && files(&s).walk.step >= 1, "the player moved on by itself");
-    assert!(files(&s).looks().iter().all(|l| !l.read), "auto-play reads nothing: {:?}", files(&s).looks());
+    assert!(files(&s).looks().iter().all(|l| !l.done), "auto-play finishes nothing: {:?}", files(&s).looks());
     // A manual arrival at the second step that stays for the dwell.
     let mut s = scene("rest-read-manual", "change-walk-look");
     s.walk_act("sp1", WalkAct::Previous, 1.0, &mut tx);
     s.walk_act("sp1", WalkAct::Next, 2.0, &mut tx);
     s.poll_change_at(2.0, &mut tx);
-    assert!(!files(&s).looks()[0].read, "not yet");
+    assert!(!files(&s).looks()[0].done, "not yet");
     s.poll_change_at(2.0 + dwell, &mut tx);
     let looks = files(&s).looks();
-    assert_eq!((looks[0].step, looks[0].read), (1, true), "a manual arrival that has stayed for the dwell reads it");
-    assert!(!looks[1].read, "the third step has no changed line to see: only marking its hunk reads it");
-    // Scrolling past in Review sees the lines (`via.review`) and does not read it.
+    assert_eq!((looks[0].step, looks[0].done), (1, true), "a manual arrival that has stayed for the dwell finishes it");
+    assert!(!looks[1].done, "the third step has no changed line to see: only marking its hunk finishes it");
+    // Scrolling past in Review sees the lines (`via.review`) and does not finish it: not the rail's box, not the look entry.
     let mut v = looked("rest-read-review");
     let index = v.index.clone().unwrap();
     let file = index.files.iter().find(|f| f.path == fixture::PARSE).unwrap();
     v.cover.mark_seen(&index, file, &file.hunks[0], &[7, 8], 1.0);
-    assert!(v.check_of(1) == steps::Check::Done && !v.looks()[0].read, "seen by scrolling past: the step is checked but not read");
-    // Marking the hunk does read it.
+    assert!(v.check_of(1) != steps::Check::Done && !v.looks()[0].done, "seen by scrolling past: the step is not done");
+    // Marking the hunk does finish it.
     let (f, h) = (0u32, 0u32);
     v.cursor = at(&v, Row::Hunk { f, h });
     v.mark(false, 2.0, &mut tx).unwrap();
-    assert!(v.looks()[0].read);
+    assert!(v.looks()[0].done);
 }
 
 #[test]

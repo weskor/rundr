@@ -106,7 +106,7 @@ pub enum Place {
 pub struct PlanItem {
     pub note: NoteRef,
     pub place: Place,
-    /// `src/a.rs:12`, `src/a.rs:10-14`, `src/a.rs:7 (old)`, `src/a.rs:12 (hunk)`, or `general comment`.
+    /// `src/a.rs:12`, `src/a.rs:10-14`, `src/a.rs:7 (old)`, `src/a.rs:12 (hunk)`, or `note on the request`.
     pub label: String,
     /// The text, whole: what GitLab receives as the comment (the hunk prefix or the quoted place included, the cut notice too).
     pub body: String,
@@ -342,7 +342,7 @@ pub fn plan_review(change: &ResolvedChange, diff: &DiffIndex, notes: &NoteSet, d
                 return;
             }
             Gate::Edited => {
-                let reason = "Sent before and changed since. Send it again to post it as a new comment; the first one stays on GitLab.".to_string();
+                let reason = "Sent before and changed since. Include it to post it as a new comment; the first one stays on GitLab.".to_string();
                 plan.unsent.push(Unsent { note: reference, label: anchor, why: Why::Edited, reason });
                 return;
             }
@@ -358,7 +358,7 @@ pub fn plan_review(change: &ResolvedChange, diff: &DiffIndex, notes: &NoteSet, d
                 let label = if on_hunk { format!("{}:{} (hunk)", p.path, p.end.new.or(p.end.old).unwrap_or(0)) } else { anchor };
                 (Place::Line(p), label, if on_hunk { format!("{HUNK_PREFIX}\n\n{body}") } else { body })
             }
-            None => (Place::General, "general comment".to_string(), format!("{}\n\n{body}", code_span(&anchor))),
+            None => (Place::General, "note on the request".to_string(), format!("{}\n\n{body}", code_span(&anchor))),
         };
         let (body, cut) = capped(body);
         plan.items.push(PlanItem { note: reference, place, label, body, cut });

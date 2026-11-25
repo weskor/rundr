@@ -230,11 +230,11 @@ fn ask(s: &mut Rundr, question: &str) {
 
 const ASKED: &str = "[rundr] src/a.rs:1-2 (new side, all changes): ";
 
-/// A question asked as a person does: `space a` over lines 4 and 5 of the first hunk, the question typed in the prompt, Enter.
+/// A question asked as a person does: `a` over lines 4 and 5 of the first hunk, the question typed in the prompt, Enter.
 fn prompt(s: &mut Rundr, question: &str) {
     select(s, 4, 5);
     let mut tx = Tx::default();
-    assert!(press(s, " ", &mut tx) && press(s, "a", &mut tx));
+    assert!(press(s, "a", &mut tx));
     s.change_ask_edit = TextEdit::new(question);
     s.change_ask_send(&mut tx);
 }
@@ -326,7 +326,7 @@ fn asking_never_starts_a_generation_and_sends_nothing_to_a_model() {
     let mut s = review("ask-no-generation");
     agent(&mut s, "t2", "Claude Code");
     select(&mut s, 4, 5);
-    assert!(press(&mut s, " ", &mut Tx::default()) && press(&mut s, "a", &mut Tx::default()));
+    assert!(press(&mut s, "a", &mut Tx::default()));
     s.change_ask_edit = TextEdit::new("Why?");
     s.change_ask_send(&mut Tx::default());
     assert!(typed(&s).is_some());
@@ -336,13 +336,13 @@ fn asking_never_starts_a_generation_and_sends_nothing_to_a_model() {
 // ---- the prompt and the keyboard ---------------------------------------------------------------------------------------------------------
 
 #[test]
-fn space_a_opens_the_prompt_for_the_selection_with_the_keyboard_and_enter_types_the_reference_and_the_view_has_the_keys_again() {
+fn a_opens_the_prompt_for_the_selection_with_the_keyboard_and_enter_types_the_reference_and_the_view_has_the_keys_again() {
     let mut s = review("ask-keys");
     agent(&mut s, "t2", "Claude Code");
     select(&mut s, 4, 5);
     let mut tx = Tx::default();
     assert!(s.change_has_keys());
-    assert!(press(&mut s, " ", &mut tx) && press(&mut s, "a", &mut tx), "space a is taken");
+    assert!(press(&mut s, "a", &mut tx), "a is taken");
     assert_eq!(view(&s).ask, Some(Ask::Prompt(about("src/review/parse.rs", 10, 11, Side::New, "all changes"))));
     assert!(view(&s).ask_typing() && !s.change_has_keys(), "the prompt has the keyboard while it is open");
     s.change_ask_edit = TextEdit::new("Why is the section trimmed?");
@@ -361,7 +361,7 @@ fn escape_cancels_the_prompt_sends_nothing_and_gives_the_keys_back_and_a_cursor_
     agent(&mut s, "t2", "Claude Code");
     let mut tx = Tx::default();
     // On the file's header: a toast says why, and no prompt opens.
-    assert!(press(&mut s, " ", &mut tx) && press(&mut s, "a", &mut tx));
+    assert!(press(&mut s, "a", &mut tx));
     assert!(view(&s).ask.is_none() && s.change_has_keys());
     let said = toasts(&mut s);
     assert_eq!(said[0].title, "Ask the agent");
@@ -550,7 +550,7 @@ fn in_the_read_layout_the_prompt_opens_for_the_excerpts_line_on_its_side_and_wit
     assert!(toasts(&mut s)[0].body.contains("Move to a line of an excerpt"));
     // The fourth step's first excerpt is the tilde arm: its first line is the removed one, its second the added one.
     s.read_cursor_to(Stop::Line(0, 0));
-    assert!(press(&mut s, "a", &mut tx), "`a` is the key in the Read layout, where `space` speaks the page");
+    assert!(press(&mut s, "a", &mut tx), "`a` is the key in the Read layout, as it is in Review");
     assert_eq!(view(&s).ask, Some(Ask::Prompt(about("src/review/parse.rs", 41, 41, Side::Old, "all changes"))));
     assert!(s.change_peel(&mut tx));
     s.read_cursor_to(Stop::Line(0, 1));
@@ -592,8 +592,8 @@ fn a_step_question_follows_the_same_rule_it_types_with_the_switch_off_picks_amon
 #[test]
 fn the_key_is_in_the_keys_help_the_keymap_and_the_palette() {
     use super::keys::{Act, BINDINGS, listing};
-    assert!(BINDINGS.iter().any(|(keys, act)| *keys == ["space", "a"] && *act == Act::Ask));
-    assert!(listing().iter().any(|(keys, said)| keys == "space a" && said.contains("Ask the agent")));
+    // `a` is the only key: there is no `space a`.
+    assert!(!BINDINGS.iter().any(|(_, act)| *act == Act::Ask) && !listing().iter().any(|(keys, _)| keys == "space a"));
     assert!(crate::keys::Keymap::defaults().label_for("change.ask").is_some(), "`a` runs change.ask");
     assert!(crate::commands::find("change.ask").is_some());
     assert!(crate::commands::palette_entries().iter().any(|(title, action)| title == "Ask the agent about this selection" && action == "change.ask"));

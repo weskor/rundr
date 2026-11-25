@@ -13,7 +13,7 @@ use crate::model::{DiffFile, DiffIndex, RestGroup, Step};
 use super::prompt::{RefSet, withheld};
 
 pub const NOT_SHOWN_TITLE: &str = "Not shown to the model";
-pub const NOT_PLACED_TITLE: &str = "Not on the tour";
+pub const NOT_PLACED_TITLE: &str = "Not covered by the steps";
 pub const NOT_PLACED_NOTE: &str = "The walkthrough did not place these files.";
 
 /// Why a file's lines never reached the model, as a word of the note; `None` when it was shown.

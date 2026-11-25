@@ -7,8 +7,9 @@
 //! - **Auto** (no share): the code panel is the largest part. The strip, the transport bar and the caption band (exactly the lines the
 //!   narration takes at the width it has, one to four, whole lines only) are fixed; the stage is only as tall as its drawing needs at
 //!   scale 1 (never under [`STAGE_MIN`], never over [`STAGE_SHARE_MAX`] of the column, past which the drawing shrinks to 0.8 and then
-//!   scrolls); the code panel has everything that is left. An excerpt shorter than that panel gives the spare back to the stage, up to
-//!   what the drawing needs at 1.25 (and the same 40 % at most); what is still left stays under the last row, the panel's own background.
+//!   scrolls); the code panel has everything that is left. An excerpt shorter than that panel shrinks the panel to its rows and the stage takes the
+//!   rest (so the bottom of the player is not an empty code panel and the diagram has the room), up to [`STAGE_SPARE_MAX`] of the column;
+//!   what is still left stays under the last row, the panel's own background.
 //! - **Manual** (a share): the person's drag always wins. The panel is that share of the column, held between [`CODE_MIN`] and what leaves
 //!   one caption line and [`STAGE_MIN`] of stage; the band keeps as many whole lines as then fit (at least one) and the stage takes the
 //!   rest, scrolling over a drawing that no longer fits it.
@@ -31,6 +32,8 @@ pub const CAPTION_MAX_LINES: usize = 4;
 pub const STAGE_MIN: f32 = 120.0;
 /// The most of the column the stage takes of its own accord.
 pub const STAGE_SHARE_MAX: f32 = 0.4;
+/// The most of the column the stage takes when the excerpt is short and the code panel has rows to spare.
+pub const STAGE_SPARE_MAX: f32 = 0.55;
 /// The code panel is never shorter than this: its head and two rows, a little more.
 pub const CODE_MIN: f32 = 96.0;
 /// What `=` and `-` change the code panel by: three rows.
@@ -45,7 +48,7 @@ pub struct Ask {
     pub column: f32,
     /// How many lines the narration takes at the width the band has, however many (at least one).
     pub caption_lines: usize,
-    /// How tall the stage has to be for the drawing at 0.8, 1 and 1.25 times its size.
+    /// How tall the stage has to be for the drawing at 0.8 and 1 times its size.
     pub need: Need,
     /// How many rows the step's excerpt has.
     pub rows: usize,
@@ -138,15 +141,11 @@ pub fn sizes(ask: Ask) -> Sizes {
     let avail = column - fixed - band_of(lines);
     let drawn = if ask.need.full > 0.0 { ask.need.full.ceil() } else { STAGE_MIN };
     let stage = drawn.clamp(STAGE_MIN, stage_cap).min((avail - CODE_MIN).max(STAGE_MIN));
-    // The excerpt's own height (the panel is never shorter than its least): what the panel has over that goes back to the stage.
+    // The excerpt's own height (the panel is never shorter than its least): what the panel has over that goes to the stage, so a two-line excerpt is not
+    // a hall of empty code panel under a small diagram. The stage takes it up to [`STAGE_SPARE_MAX`] of the column; the rest stays with the panel.
     let content = (HEAD_H + ask.rows as f32 * LINE_H).max(CODE_MIN);
     let spare = (avail - stage - content).max(0.0);
-    let stage = if spare > 0.0 {
-        let roomy = if ask.need.roomy > 0.0 { ask.need.roomy.ceil().min(stage_cap) } else { stage };
-        (stage + spare).min(roomy.max(stage))
-    } else {
-        stage
-    };
+    let stage = if spare > 0.0 { (stage + spare).min((column * STAGE_SPARE_MAX).floor()).max(stage) } else { stage };
     finish(lines, avail - stage, false)
 }
 
@@ -154,10 +153,9 @@ pub fn sizes(ask: Ask) -> Sizes {
 mod tests {
     use super::*;
 
-    /// A drawing a stage of `full` points holds at scale 1 (0.8 and 1.25 of it, with the 50 points of padding the diagram keeps).
+    /// A drawing a stage of `full` points holds at scale 1 (the diagram keeps 50 points of padding).
     fn need(full: f32) -> Need {
-        let inner = full - 50.0;
-        Need { full, roomy: (inner * 1.25 + 50.0).ceil() }
+        Need { full }
     }
 
     fn ask(column: f32, caption_lines: usize, need: Need, rows: usize, share: Option<f32>) -> Ask {
@@ -204,21 +202,24 @@ mod tests {
     }
 
     #[test]
-    fn auto_with_a_short_excerpt_gives_the_spare_back_to_the_stage_up_to_what_the_drawing_needs_at_one_and_a_quarter() {
+    fn auto_with_a_short_excerpt_shrinks_the_panel_to_its_rows_and_the_stage_takes_the_rest_up_to_over_half_the_column() {
         let n = need(200.0);
         let long = sizes(ask(676.0, 3, n, 60, None));
         let short = sizes(ask(676.0, 3, n, 2, None));
         whole(&short);
         assert_eq!(long.stage, 200.0);
-        assert_eq!(short.stage, n.roomy.min(270.0), "the stage grew to the drawing at 1.25 ({}), not further", n.roomy);
+        let most = (676.0f32 * STAGE_SPARE_MAX).floor();
+        assert_eq!(short.stage, most, "the stage grew with the spare, to over half the column and no further");
         assert!(short.code >= HEAD_H + 2.0 * LINE_H, "the excerpt is whole");
-        assert!(short.code > HEAD_H + 2.0 * LINE_H + 100.0, "and what is still left stays with the code panel, under its last row: {}", short.code);
+        assert_eq!(short.code, long.code + long.stage - most, "the panel is what the stage left: {}", short.code);
+        assert!(short.code < long.code - 100.0, "and no hall of empty code panel: {} against {}", short.code, long.code);
         // Where the excerpt is not short, nothing is given back.
         let some = sizes(ask(676.0, 3, n, 25, None));
         assert_eq!(some.stage, 200.0);
-        // A drawing that needs more than 40 % is held there however short the excerpt is.
-        let big = sizes(ask(676.0, 3, need(500.0), 2, None));
+        // A drawing that needs more than 40 % is held there until the excerpt is short, and then the stage takes the spare as well.
+        let big = sizes(ask(676.0, 3, need(500.0), 60, None));
         assert_eq!(big.stage, 270.0);
+        assert_eq!(sizes(ask(676.0, 3, need(500.0), 2, None)).stage, most);
         // The excerpt that exactly fills the panel gives nothing back; one row more or less gives the difference.
         let fill = ((long.code - HEAD_H) / LINE_H).floor();
         // (The code is 292 tall now that the strip is 36 and its rule: twelve rows and 16 points over.)

@@ -32,6 +32,7 @@ pub mod askview;
 pub mod diagram;
 pub mod dwell;
 pub mod files;
+pub mod gate;
 pub mod header;
 pub mod instructions;
 pub mod fixture_caveats;
@@ -42,6 +43,7 @@ pub mod fixture_split;
 pub mod fixture_ws;
 pub mod generate;
 pub mod genview;
+pub mod grammar;
 pub mod keys;
 pub mod layers;
 pub mod layout;
@@ -59,6 +61,7 @@ pub mod rest;
 pub mod restview;
 pub mod refresh;
 pub mod stale;
+pub mod notices;
 pub mod request;
 pub mod options;
 pub mod overview;
@@ -110,6 +113,8 @@ mod instructions_tests;
 #[cfg(test)]
 mod uncommitted_tests;
 #[cfg(test)]
+mod notices_tests;
+#[cfg(test)]
 mod kinds_tests;
 #[cfg(test)]
 mod ask_tests;
@@ -117,6 +122,10 @@ mod ask_tests;
 mod discuss_tests;
 #[cfg(test)]
 mod send_tests;
+#[cfg(test)]
+mod grammar_tests;
+#[cfg(test)]
+mod gate_tests;
 
 use crate::state::{Host, Rundr};
 use blobs::Blobs;
@@ -348,6 +357,9 @@ struct Light {
     range: Vec<Range<usize>>,
 }
 
+/// What the poll last saw of the diff's scroll area (see [`gate`]): its offset, the rows' revision, the viewport's size and the cursor's row.
+type ScrollSeen = (f32, u64, [f32; 2], usize);
+
 pub struct ChangeView {
     /// Which load this view waits for: an answer for an older one is dropped.
     pub load_id: u64,
@@ -400,12 +412,25 @@ pub struct ChangeView {
     pub follow: bool,
     /// The lines of a step's excerpt Review is picking out after "Open in Review".
     pub emphasis: Option<playback::Emphasis>,
+    /// Where "Open in Review" came from, while Review is where the person is: the Review step strip's "Back to step n" and the footer's `w` go
+    /// back to it. Any change of mode lets go of it.
+    pub back: Option<Back>,
     /// The narration's spans for a step, word and appearance: built again only when one of them changes.
     pub spans: RefCell<Option<player::Spans>>,
     /// The changed lines in view that are not seen yet, and since when.
     dwell: Dwell,
-    /// A key has been handled by the view since it was opened: until then nothing is marked.
+    /// A key has been handled by the view since it was opened: until then the player's dwell marks nothing.
     pub started: bool,
+    /// The person has moved in the diff since Review was entered (a motion key, or the wheel): until then nothing is seen by dwell. Gone again when
+    /// the mode changes, the source changes, something opens over the diff, or a header or a link is pressed (see [`ChangeView::forget_movement`]).
+    pub moved: bool,
+    /// Where the diff's scroll area is scrolled to, as the last frame reported it, and where the poll last saw it: a change of it that no key, press or
+    /// rebuild of the rows explains is the wheel or a trackpad, which is movement.
+    pub scroll_y: Rc<Cell<f32>>,
+    scroll_seen: Cell<Option<ScrollSeen>>,
+    /// Until when (the window's clock) a change of the scroll is taken to be this view's own doing: a key was handled or a row was pressed, and the
+    /// view scrolls to the cursor, with a spring.
+    scroll_ours: Cell<f64>,
     /// Lines opened above the cursor's row pushed it toward the window's bottom edge: the row it was on, to scroll from by the
     /// next `change_remember` (the margin of a move down).
     reveal: Option<usize>,
@@ -530,9 +555,14 @@ impl ChangeView {
             needed: RefCell::new(None),
             follow: false,
             emphasis: None,
+            back: None,
             spans: RefCell::new(None),
             dwell: Dwell::default(),
             started: false,
+            moved: false,
+            scroll_y: Rc::new(Cell::new(0.0)),
+            scroll_seen: Cell::new(None),
+            scroll_ours: Cell::new(f64::NEG_INFINITY),
             reveal: None,
             file_map: Vec::new(),
             new_lines: HashMap::new(),
@@ -619,8 +649,6 @@ impl ChangeView {
         self.columns = files.iter().flat_map(|f| f.hunks.iter().flat_map(|h| h.lines.iter())).map(|l| columns(&l.text)).max().unwrap_or(0);
         let last = files.iter().flat_map(|f| f.hunks.last().map(|h| h.new_start.max(h.old_start) + h.new_count.max(h.old_count))).max().unwrap_or(0);
         self.digits = (last.max(1).ilog10() + 1).max(3);
-        // What a refresh leaves folded stays folded, when its file is still viewed (below).
-        let was_folded: HashSet<String> = if left.is_some() { self.diff.files().iter().enumerate().filter(|(f, _)| self.diff.collapsed(*f)).map(|(_, file)| file.path().to_owned()).collect() } else { HashSet::new() };
         self.ws = files.iter().map(|f| f.hunks.iter().map(rows::classify_kit).collect()).collect();
         self.ws_open.clear();
         self.diff = DiffState::new(files);
@@ -657,12 +685,11 @@ impl ChangeView {
                 self.cover.carry_files(old, left.cover, &index, left.now);
             }
         }
-        // A file that was ticked (every hunk marked) starts folded, as it was when it was ticked; one that is read by dwell alone does not.
+        // A file that is viewed (every hunk marked: the box, `M`, or `m` on each hunk) starts collapsed, as it was when it was ticked. A file read through by
+        // dwell alone is not viewed and starts open.
         for f in 0..self.diff.files().len() {
             let file = &self.diff.files()[f];
-            let viewed = self.cover.summary().ticks.get(file.path()) == Some(&Tick::Viewed);
-            let ticked = viewed && self.file_map.get(f).copied().flatten().and_then(|n| index.files.get(n)).is_some_and(|x| self.cover.all_marked(x));
-            if ticked || (viewed && was_folded.contains(file.path())) {
+            if self.cover.summary().ticks.get(file.path()) == Some(&Tick::Viewed) {
                 self.diff.set_collapsed(f, true);
             }
         }
@@ -676,6 +703,8 @@ impl ChangeView {
         self.rail = Rail::default();
         self.dwell.clear();
         self.started = false;
+        self.moved = false;
+        self.scroll_seen.set(None);
         self.load = if index.files.is_empty() { Load::Empty } else { Load::Ready };
         self.change = Some(change);
         self.index = Some(index);
@@ -690,8 +719,8 @@ impl ChangeView {
         }
         self.rebuild_rows();
         self.cursor = anchor.and_then(|a| self.locate(a)).unwrap_or(0);
-        // A change that is read when it opens offers nothing: the offer is for the hunk that completes it while it is being read.
-        self.was_read = Some(self.all_read());
+        // A change that is viewed when it opens offers nothing: the offer is for the file that completes it while it is being read.
+        self.was_read = Some(self.all_viewed());
         draft_saved
     }
 
@@ -702,6 +731,15 @@ impl ChangeView {
     /// Whether there is a diff to read.
     pub fn ready_to_read(&self) -> bool {
         self.load == Load::Ready
+    }
+
+    /// How many files the rule before "viewed is explicit" counted as viewed and this one does not: files read through by dwell alone, never ticked
+    /// (see `rundr_explain::coverage::read_through_unticked`). What the session's own coverage says, so a credit from a commit is not counted.
+    pub fn unticked_reads(&self) -> usize {
+        match self.index.as_ref() {
+            Some(index) => rundr_explain::coverage::read_through_unticked(index, &self.cover.own(), &self.cover.excluded()).len(),
+            None => 0,
+        }
     }
 
     // ---- coverage and the steps ---------------------------------------------------------------
@@ -791,7 +829,7 @@ impl ChangeView {
         self.dwell.clear();
     }
 
-    /// `m` marks the hunk under the cursor as read (or takes the mark off); `M`, and `m` on a file's header, tick the file (see
+    /// `m` marks the hunk under the cursor as viewed (or takes the mark off); `M`, and `m` on a file's header, tick the file (see
     /// [`ChangeView::tick_file`]). A file that is not counted says so instead.
     pub fn mark(&mut self, whole_file: bool, now: f64, tx: &mut Tx) -> Result<(), String> {
         let Some(row) = self.row(self.cursor) else { return Ok(()) };
@@ -815,22 +853,22 @@ impl ChangeView {
         }
     }
 
-    /// What a file's box shows: `Viewed` when every hunk of it that counts is read (marked, or every line seen), `Changed` when the file was
-    /// viewed and the range now has other hunks in it, none when it is not viewed or does not count.
+    /// What a file's box shows: `Viewed` when every hunk of it that counts is marked (lines seen by dwell never make one), `Changed` when the file
+    /// was viewed and the range now has other hunks in it, none when it is not viewed or does not count.
     pub fn tick(&self, f: usize) -> Option<Tick> {
         let path = self.diff.files().get(f)?.path();
         self.cover.summary().ticks.get(path).copied()
     }
 
-    /// The box of a file's header, or `M`: a file that is not ticked, or is ticked only because it was read by dwell, gets every hunk marked
-    /// and is folded to its header (what is read is read; the file is out of the way). A file that was ticked this way is unticked: what was
-    /// read in it is taken back and it is unfolded. Not for a file that is not counted.
+    /// The box of a file's header, or `M`: a file that is not viewed gets every hunk marked and is collapsed to its header (what is viewed is out of the
+    /// way). A file that is viewed is unticked: the marks come off, the lines that were seen stay seen, and it is expanded. Not for a file that is
+    /// not counted.
     pub fn tick_file(&mut self, f: usize, now: f64, tx: &mut Tx) -> Result<(), String> {
         let Some(file) = index_file(&self.index, &self.file_map, f) else { return Ok(()) };
         if !is_countable(file) {
             return Err(format!("{} is not counted toward coverage", file.path));
         }
-        let untick = self.tick(f) == Some(Tick::Viewed) && self.cover.all_marked(file);
+        let untick = self.tick(f) == Some(Tick::Viewed);
         if let Some(index) = self.index.as_ref() {
             self.cover.set_file_viewed(index, file, !untick, now);
         }
@@ -852,18 +890,31 @@ impl ChangeView {
         self.mode == Mode::Review && self.ready_to_read() && !self.steps().is_empty()
     }
 
-    /// Whether the rail of steps is drawn beside the diff: Review has one, and the Change card is wide enough for it (see `read::rail_folded`;
-    /// narrower, the steps are the dropdown of the strip's "Step n of m").
-    pub fn rail_shown(&self) -> bool {
-        self.has_rail() && !read::rail_folded(self.tree.card_w)
-    }
-
     /// How step `n`'s box in the rail looks.
     pub fn check_of(&self, n: usize) -> Check {
         match (self.steps().get(n), self.index.as_ref()) {
             (Some(step), Some(index)) => steps::check(step, index, &self.cover.file(), &self.cover.excluded()),
             _ => Check::Open,
         }
+    }
+
+    /// How far the walkthrough's steps are (see [`rundr_explain::coverage::steps_done`]): the steps that count and how many are done.
+    pub fn steps_progress(&self) -> rundr_explain::coverage::StepsDone {
+        match self.index.as_ref() {
+            Some(index) => rundr_explain::coverage::steps_done(self.steps(), index, &self.cover.file(), &self.cover.excluded()),
+            None => Default::default(),
+        }
+    }
+
+    /// The steps that count and the ones of them that are done: "2 of 6 steps done".
+    pub fn steps_done(&self) -> (usize, usize) {
+        let p = self.steps_progress();
+        (p.done, p.total)
+    }
+
+    /// How many steps that ask for a close look are not done yet.
+    pub fn looks_left(&self) -> usize {
+        self.steps_progress().looks_left
     }
 
     /// How many changed lines of step `n`'s excerpt are still to be read, where its hunk is in the diff.
@@ -1076,8 +1127,8 @@ impl ChangeView {
     /// The words of a bar.
     pub fn bar_text(&self, f: usize, gap: usize) -> String {
         match self.diff.hidden(f, gap).unwrap_or(0) {
-            1 => "1 unmodified line".to_owned(),
-            n => format!("{n} unmodified lines"),
+            1 => "1 unchanged line".to_owned(),
+            n => format!("{n} unchanged lines"),
         }
     }
 
@@ -1198,6 +1249,8 @@ impl ChangeView {
         let (n, viewport) = (self.rows.len(), self.scroll_box.get()[1]);
         // Wrapped lines make tall rows: the margin gives way before the cursor's own row would scroll out of view.
         let at = if self.wrap && viewport > 0.0 { rows::margin_row_tall(n, from, self.cursor, viewport, |i| self.row_height(i)) } else { rows::margin_row(n, from, self.cursor) };
+        // The scroll that follows is this view's own, not the wheel's (see `gate`).
+        self.own_scroll(tx.clock());
         tx.scroll_into_view(view::row_key(self.rows[at]));
     }
 
@@ -1450,10 +1503,10 @@ impl ChangeView {
 
     // ---- what the footer says ----------------------------------------------------------
 
-    /// Where the cursor is: `file 3/26 · hunk 7/41 · line 212`, and, in the split layout, when the search's match is on a changed pair's row, the
+    /// Where the cursor is: `file 3 of 26 · hunk 7 of 41 · line 212`, and, in the split layout, when the search's match is on a changed pair's row, the
     /// side it is on (`· match on the old side`).
     pub fn position(&self) -> String {
-        let mut place = rows::position(&self.diff, &self.rows, self.cursor);
+        let mut place = rows::position(&self.diff, &self.rows, self.cursor, self.total().hunks_total as usize);
         if let (Some(Row::Line { f, h, i }), Some((row, col))) = (self.row(self.cursor), self.search.at)
             && row == self.cursor
             && !self.search.query.is_empty()
@@ -1473,37 +1526,62 @@ impl ChangeView {
         Some(if col <= len { Side::Old } else { Side::New })
     }
 
-    /// The next useful key for what is under the cursor.
-    pub fn hint(&self) -> &'static str {
+    /// The keys worth showing for what is under the cursor: at most three, the most useful first, never a key that does nothing here (the footer
+    /// adds "? all keys" after them: four in all, at most). After "Open in Review" the first is the way back (`w`), until the view's mode changes.
+    /// Nothing while the composer is open: its card says its own keys.
+    pub fn hints(&self) -> Vec<String> {
+        let mut hints: Vec<String> = self.row_hints().into_iter().map(str::to_owned).collect();
+        if let (Some(back), false, false, false) = (self.back, hints.is_empty(), self.selection.is_some(), self.buffer.is_some()) {
+            hints.insert(
+                0,
+                match back {
+                    Back::Step(n) => format!("w back to step {}", n + 1),
+                    Back::Rest => "w back to the rest".to_owned(),
+                },
+            );
+            hints.truncate(3);
+        }
+        hints
+    }
+
+    fn row_hints(&self) -> Vec<&'static str> {
         if self.ask_typing() {
-            return "Enter types the question into the agent's terminal \u{b7} an empty one is fine \u{b7} Escape cancels";
+            return vec!["Enter types the question into the agent's terminal", "Escape cancels"];
         }
         if self.compose.is_some() {
-            return "Tab moves between the note, Add note and Cancel \u{b7} Escape cancels";
+            return Vec::new();
         }
         if self.buffer.is_some() {
             return match self.buffer_in_diff(self.cursor as u32 + 1) {
-                Some(_) if self.search.query.is_empty() => "Enter jumps to this line in the diff · q back to the diff",
-                _ if !self.search.query.is_empty() => "n next match · N previous · q back to the diff",
-                _ => "j k move · / search · ] c next added line · q back to the diff",
+                Some(_) if self.search.query.is_empty() => vec!["Enter jumps to this line in the diff", "q back to the diff"],
+                _ if !self.search.query.is_empty() => vec!["n next match", "N previous", "q back to the diff"],
+                _ => vec!["j k move", "/ search", "q back to the diff"],
             };
         }
         if self.selection.is_some() {
-            return "j k stretch the selection · c writes a note on it · space a asks the agent · Escape clears it";
+            return vec!["j k stretch the selection", "c writes a note on it", "Escape clears it"];
         }
-        match self.row(self.cursor) {
-            Some(Row::File(f)) if self.diff.collapsed(f as usize) => "Enter unfolds the file",
-            Some(Row::File(_)) => "Enter folds the file · ] next file",
-            Some(Row::Bar { .. }) => "Enter opens the collapsed lines",
-            Some(Row::Hunk { .. }) => "Enter shows the code around it · c note on the hunk · ] c next hunk",
-            Some(Row::Ws { .. }) => "Enter opens the hunk · every change in it is whitespace only",
-            Some(Row::Saved { .. }) => "e edits the note · d d deletes it",
-            Some(Row::Thread { .. }) => "Enter shows or hides the replies · ] d next thread · [ d previous · space d hides the discussion",
-            Some(Row::Line { .. }) if self.search.query.is_empty() => "j k move · c note · V select lines · space a asks the agent · / search · q closes the tab",
-            Some(_) if !self.search.query.is_empty() => "n next match · N previous",
-            Some(_) => "j k move · ] c next hunk · / search · q closes the tab",
-            None => "",
+        // A file that is not counted (a lock file, a deleted one) has nothing for `m` and `M` to mark: the footer says so while the cursor is in it, first.
+        let uncounted = self.row(self.cursor).filter(|r| !matches!(r, Row::Code { .. } | Row::HiddenTests { .. } | Row::Note(_))).is_some_and(|r| index_file(&self.index, &self.file_map, r.file()).is_some_and(|file| !is_countable(file)));
+        let mut hints: Vec<&'static str> = match self.row(self.cursor) {
+            Some(Row::File(f)) if self.diff.collapsed(f as usize) => vec!["Enter expands the file", "] next file"],
+            Some(Row::File(_)) => vec!["Enter collapses the file", "] next file", "M marks it viewed"],
+            Some(Row::Bar { .. }) => vec!["Enter shows the unchanged lines", "z k above \u{b7} z j below"],
+            Some(Row::Hunk { .. }) => vec!["Enter shows the code around it", "c note on the hunk", "] c next hunk"],
+            Some(Row::Ws { .. }) => vec!["Enter opens the hunk", "every change in it is whitespace only"],
+            Some(Row::Saved { .. }) => vec!["e edits the note", "d d deletes it"],
+            Some(Row::Thread { .. }) => vec!["Enter shows or hides the replies", "] d next thread", "[ d previous"],
+            Some(Row::Line { .. }) if self.search.query.is_empty() && uncounted => vec!["c note", "V select lines", "j k move"],
+            Some(Row::Line { .. }) if self.search.query.is_empty() => vec!["c note", "m marks the hunk viewed", "V select lines"],
+            Some(_) if !self.search.query.is_empty() => vec!["n next match", "N previous"],
+            Some(_) => vec!["j k move", "] c next hunk", "/ search"],
+            None => Vec::new(),
+        };
+        if uncounted {
+            hints.insert(0, "not counted: m and M have nothing to mark");
+            hints.truncate(3);
         }
+        hints
     }
 }
 
@@ -1536,6 +1614,13 @@ fn slice(marks: &[Highlight], range: Range<usize>) -> Vec<Highlight> {
 /// Columns a line takes with tabs stopping every four.
 pub fn columns(line: &str) -> u32 {
     line.chars().fold(0, |col, c| if c == '\t' { col + 4 - col % 4 } else { col + 1 })
+}
+
+/// Where Review was opened from (see [`ChangeView::back`]): a step of the walkthrough, or the page of the rest.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Back {
+    Step(usize),
+    Rest,
 }
 
 /// The rail of steps and the rest: whether it has the keys, the row its cursor is on (an index into [`ChangeView::rail_items`]: the steps come
@@ -1643,19 +1728,25 @@ impl Rundr {
     /// Whether keys go to the view: it is in front, nothing floats over it, and no input of its own (the search, the composer,
     /// the grep, the file picker) is typing.
     pub fn change_has_keys(&self) -> bool {
-        self.overlays.is_empty() && !self.change_picker.is_open() && !self.change_commits.is_open() && !self.change_options_open && self.change_front().is_some_and(|id| self.changes.get(id).is_none_or(ChangeView::keys_free))
+        self.overlays.is_empty() && !self.change_picker.is_open() && !self.change_commits.is_open() && !self.change_options_open && !self.change_notices_showing() && self.change_front().is_some_and(|id| self.changes.get(id).is_none_or(ChangeView::keys_free))
+    }
+
+    /// Whether a dialog, the commit or file picker, the Diff options menu or the notices popover is open over the view: the footer's keys are not the ones that work then.
+    pub fn change_floating(&self) -> bool {
+        !self.overlays.is_empty() || self.change_picker.is_open() || self.change_commits.is_open() || self.change_options_open || self.change_notices_showing()
     }
 
     /// Whether the front view's rows in sight are being read: the window is active, nothing floats over the view, it is in
-    /// Review with no search field open and nothing over the diff (a composer, a panel, the file buffer), and a key has been
-    /// handled by it since it was opened (opening or restarting marks nothing).
+    /// Review with no search field open and nothing over the diff (a composer, a panel, the file buffer), and the person has moved in the diff since
+    /// Review was entered (opening, a mode key, a source change, an overlay and a press on a header or a link are not movement: see `gate`).
     pub fn change_reading(&self) -> bool {
         self.window_active
             && self.overlays.is_empty()
             && !self.change_picker.is_open()
             && !self.change_commits.is_open()
             && !self.change_options_open
-            && self.change_front().and_then(|id| self.changes.get(id)).is_some_and(|v| v.started && v.mode == Mode::Review && !v.search.open && !v.covered())
+            && !self.change_notices_showing()
+            && self.change_front().and_then(|id| self.changes.get(id)).is_some_and(|v| v.moved && v.mode == Mode::Review && !v.search.open && !v.covered())
     }
 
     /// A space whose Change view cannot load: it is on another machine.
@@ -1743,6 +1834,7 @@ impl Rundr {
         // Opening it marks nothing until a key is pressed in it.
         if !was_front && let Some(v) = self.changes.get_mut(&id) {
             v.started = false;
+            v.moved = false;
             v.unwatch();
         }
         self.ensure_change(&id);
@@ -1758,6 +1850,7 @@ impl Rundr {
         }
         self.change_picker.close();
         self.change_commits.close();
+        self.change_notices_open = false;
         if let Some(v) = self.changes.get_mut(&id) {
             v.seq.reset();
             v.search.open = false;
@@ -1778,6 +1871,7 @@ impl Rundr {
             }
             self.change_picker.close();
             self.change_commits.close();
+            self.change_notices_open = false;
             if let Some(v) = self.changes.get_mut(&id) {
                 v.seq.reset();
                 v.search.open = false;
@@ -1853,6 +1947,10 @@ impl Rundr {
         if let Some(message) = problem {
             self.toast("The walkthrough file could not be read", format!("{message}. The change opens without it; remove or fix the file to see it."), true, None);
         }
+        // The rule changed: a file read through by dwell alone used to count as viewed. Said once per space, when a session that has one opens.
+        if ready && self.changes.get(space).is_some_and(|v| v.unticked_reads() > 0) && self.change_told_viewed.insert(space.to_owned()) {
+            self.toast("Files now count as viewed only when you tick them", "The lines you scrolled over stay seen.", false, None);
+        }
         // Every file at the head, for the file jump: read once per change, off the UI thread, so the picker has them when it opens.
         if ready {
             self.change_load_files(space);
@@ -1891,6 +1989,7 @@ impl Rundr {
         let front = self.change_front().map(str::to_owned);
         for v in self.changes.iter_mut().filter(|(id, _)| front.as_deref() != Some(id.as_str())).map(|(_, v)| v) {
             v.started = false;
+            v.moved = false;
             v.unwatch();
             v.walk.pause(now);
             v.walk.unwatch();
@@ -1906,6 +2005,7 @@ impl Rundr {
             if let Some(due) = self.changes.get(&id).and_then(|v| v.seq.due()) {
                 tx.wake_at(due);
             }
+            self.change_gate(&id, now);
             // What stays in view long enough is read, while the view is being read (`change_reading`).
             let reading = self.change_reading();
             let read = self.walk_is_read();
@@ -2033,6 +2133,7 @@ impl Rundr {
         // Once the view has used a key, what stays on screen is read.
         if used && let Some(v) = self.change_front().map(str::to_owned).and_then(|id| self.changes.get_mut(&id)) {
             v.started = true;
+            v.own_scroll(tx.clock());
         }
         used
     }
@@ -2043,7 +2144,12 @@ impl Rundr {
         let read = self.walk_is_read();
         if let Some(token) = keys::token_of(ev)
             && let Some(v) = self.changes.get_mut(id).filter(|v| {
-                (v.mode == Mode::Review && v.ready_to_read()) || (v.mode == Mode::Overview && v.overview_feeds(&token)) || (read && v.mode == Mode::Walkthrough && v.walk_ready() && v.overview_feeds(&token))
+                let ready = match v.mode {
+                    Mode::Review => v.ready_to_read(),
+                    Mode::Walkthrough => v.walk_ready(),
+                    Mode::Overview => true,
+                };
+                ready && grammar::feeds(grammar::Place::of(v.mode, read), &token, !v.seq.pending().is_empty())
             })
         {
             let fed = v.seq.feed(&token, tx.clock());
@@ -2084,19 +2190,17 @@ impl Rundr {
             // The player's keys are the player's: in Review (`w` apart, which is how Review gets back to it) they are not bound, so
             // the arrows and letters they use are left to whoever else wants them.
             Action::Command(name, args) if name == "change.walk" => {
-                let here = args.get("to").and_then(|v| v.as_str()) == Some("here");
-                let to = args.get("to").and_then(|v| v.as_str());
-                let mode = self.changes.get(&id).map(|v| v.mode);
-                // In the Overview `o` opens the request in the browser, as "Open request in browser" does; the rest of the player's keys are not its.
-                if mode == Some(Mode::Overview) {
-                    if to == Some("open") {
-                        self.run("request.open", serde_json::json!({ "space": id }), tx);
-                        return true;
-                    }
+                let to = args.get("to").and_then(|v| v.as_str()).unwrap_or_default().to_owned();
+                let Some(mode) = self.changes.get(&id).map(|v| v.mode) else { return false };
+                // Each place has the player's keys it has (`grammar::walk_key`): in the Overview `o` opens the request in the browser, as "Open
+                // request in browser" does; in Review only `w` (back to the player) is bound; the rest are the Walkthrough's.
+                let place = grammar::Place::of(mode, self.walk_is_read());
+                if grammar::walk_key(place, &to).is_none() {
                     return false;
                 }
-                if !(here || mode == Some(Mode::Walkthrough)) {
-                    return false;
+                if place == grammar::Place::Overview {
+                    self.run("request.open", serde_json::json!({ "space": id }), tx);
+                    return true;
                 }
                 self.run(&name, args, tx);
                 true
@@ -2113,6 +2217,21 @@ impl Rundr {
     pub fn change_act(&mut self, act: Act, tx: &mut Tx) {
         let Some(id) = self.change_front().map(str::to_owned) else { return };
         if self.change_ask_act(&id, act, tx) {
+            return;
+        }
+        if act == Act::Notices {
+            return self.change_notices_open_act();
+        }
+        // A key that means nothing in this place does nothing in it (see `grammar::honours`).
+        let Some((place, ready)) = self.changes.get(&id).map(|v| (grammar::Place::of(v.mode, self.walk_is_read()), v.ready_to_read())) else { return };
+        if !grammar::honours(place, act) {
+            return;
+        }
+        // The source picker is the header's: `space c` opens it in every mode.
+        if act == Act::OpenCommits && place != grammar::Place::Review {
+            if ready {
+                self.change_open_commits(&id);
+            }
             return;
         }
         match self.changes.get(&id).map(|v| (v.ready_to_read(), v.mode)) {
@@ -2144,6 +2263,7 @@ impl Rundr {
         let mut show_tests = false;
         {
             let Some(v) = self.changes.get_mut(&id) else { return };
+            v.heard(act, tx.clock());
             match act {
                 Act::SearchBegin => {
                     v.search_begin();
@@ -2154,8 +2274,13 @@ impl Rundr {
                 Act::SearchNext | Act::SearchPrev => toast = v.search_step(act == Act::SearchNext, tx).map(|m| ("Search", m)),
                 Act::FoldFile => v.toggle_file(tx),
                 Act::MarkHunk | Act::MarkFile => {
-                    if let Err(message) = v.mark(act == Act::MarkFile, tx.clock(), tx) {
-                        toast = Some(("Coverage", message));
+                    // `M` (or `m` on a file's header) ticks the file and folds it, and the cursor goes on to the next file's header, so a pass over the
+                    // files is `M M M`. A file that is not counted has nothing to mark: nothing happens and the footer says why (`ChangeView::hint`).
+                    let whole = act == Act::MarkFile || matches!(v.row(v.cursor), Some(Row::File(_)));
+                    let at = v.row(v.cursor).map(|r| r.file());
+                    if v.mark(act == Act::MarkFile, tx.clock(), tx).is_ok() && whole && at.is_some_and(|f| v.tick(f) == Some(Tick::Viewed)) {
+                        let next = rows::next_file(&v.rows, v.cursor);
+                        v.move_to(next, tx);
                     }
                 }
                 Act::Rail => {
@@ -2227,6 +2352,9 @@ impl Rundr {
                 return;
             }
             v.rail.focus = false;
+            // A press on a header, a bar or a line is the person pointing, not reading on: the dwell waits for the next movement.
+            v.forget_movement();
+            v.own_scroll(tx.clock());
             if matches!(v.rows[i], Row::HiddenTests { .. }) {
                 // The bar is the setting's way back: a press on it lists the test files again.
                 show_tests = true;
@@ -2367,8 +2495,11 @@ impl Rundr {
         let Some(id) = self.change_front().map(str::to_owned) else { return };
         self.change_picker.close();
         self.change_commits.close();
+        self.change_notices_open = false;
         if let Some(v) = self.changes.get_mut(&id) {
             v.mode = mode;
+            v.forget_movement();
+            v.back = None;
             v.seq.reset();
             v.search.open = false;
             v.reset_layers();

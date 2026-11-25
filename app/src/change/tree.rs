@@ -91,6 +91,37 @@ pub fn width(card: f32, rail: f32, saved: f32, pref: Pref) -> Option<f32> {
     (room >= MIN_W).then(|| clamp_width(saved).min(room))
 }
 
+/// A window at least this wide shows the tree beside the steps' rail by default; narrower, the tree stays away while the rail is there (the person can
+/// still show it: `space t`, and then the rail folds into its dropdown). The window is the card plus the sidebar and the card's own 8 pt margin.
+pub const WIDE_WINDOW: f32 = 1440.0;
+/// The code column's least width where the rail and the tree both stand beside it: with less room, the rail folds into the strip's dropdown.
+pub const CODE_MIN: f32 = 720.0;
+
+/// What stands beside Review's diff: the tree at this width (if any) and whether the steps' rail is drawn (a rail folded into the strip's dropdown
+/// is not).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Layout {
+    pub tree: Option<f32>,
+    pub rail: bool,
+}
+
+/// What Review draws beside the diff, for a card `card` points wide in a window `window` wide (0 for both before the first layout: there is room as
+/// far as anyone knows), the tree's `saved` width, the person's `pref` and whether the view has steps (`has_rail`).
+/// - While the rail shows and the window is under [`WIDE_WINDOW`], an `Auto` tree stays away. `Shown` and `Hidden` are the person's word and win.
+/// - The rail and the tree never leave the code under [`CODE_MIN`]: where both are wanted and do not fit, the rail folds into its dropdown and the
+///   tree keeps its place (the tree is what was asked for; the steps are one press away).
+pub fn layout(card: f32, window: f32, saved: f32, pref: Pref, has_rail: bool) -> Layout {
+    let rail_fits = has_rail && !super::read::rail_folded(card);
+    let pref = if pref == Pref::Auto && rail_fits && window > 0.0 && window < WIDE_WINDOW { Pref::Hidden } else { pref };
+    if rail_fits {
+        let beside = width(card, super::view::RAIL_W + (CODE_MIN - DIFF_MIN), saved, pref);
+        if beside.is_some() || pref == Pref::Hidden {
+            return Layout { tree: beside, rail: true };
+        }
+    }
+    Layout { tree: width(card, 0.0, saved, pref), rail: false }
+}
+
 /// A file's git status, as the tree marks it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mark {
@@ -303,14 +334,32 @@ impl ChangeView {
 
 impl Rundr {
     /// The width of the tree beside the diff of `v` (the view of space `space`), or `None` when it is not drawn: Walkthrough mode,
-    /// no diff yet, hidden by the person, or no room (see [`width`]).
+    /// no diff yet, hidden by the person, or no room (see [`layout`]).
     pub fn change_tree_width(&self, v: &ChangeView, space: &str) -> Option<f32> {
         if v.mode != Mode::Review || !v.ready_to_read() {
             return None;
         }
+        self.change_layout(v, space).tree
+    }
+
+    /// What stands beside Review's diff for the view of `space`: the tree and the steps' rail (see [`layout`]). The window is the card, the sidebar
+    /// and the card's 8 pt margin; before the first layout it is 0 (unknown, so wide).
+    pub fn change_layout(&self, v: &ChangeView, space: &str) -> Layout {
         let pref = self.ui.change.get(space).map_or(Pref::Auto, |c| c.tree);
-        let rail = if v.rail_shown() { super::view::RAIL_W } else { 0.0 };
-        width(v.tree.card_w, rail, self.ui.tree_width, pref)
+        let window = if v.tree.card_w > 0.0 { v.tree.card_w + 8.0 + self.sidebar_width() } else { 0.0 };
+        layout(v.tree.card_w, window, self.ui.tree_width, pref, v.has_rail())
+    }
+
+    /// Whether Review draws the steps' rail beside the diff of `v`: it has steps, the card has room for the rail, and the tree, if it is shown, leaves
+    /// the code its 720 pt.
+    pub fn change_rail_shown(&self, v: &ChangeView, space: &str) -> bool {
+        v.has_rail() && self.change_layout(v, space).rail
+    }
+
+    /// Whether the steps are the strip's dropdown rather than a rail, in the mode `v` is in: in Review the tree takes part in the choice, in Walkthrough
+    /// only the card's width does.
+    pub fn change_rail_folded(&self, v: &ChangeView, space: &str) -> bool {
+        if v.mode == Mode::Review { v.has_rail() && !self.change_layout(v, space).rail } else { super::read::rail_folded(v.tree.card_w) }
     }
 
     /// The Change view's width, as laid out.
@@ -683,6 +732,58 @@ mod tests {
                     if let Some(w) = width(card, rail, 420.0, pref) {
                         assert!(card - rail - w >= DIFF_MIN && (MIN_W..=MAX_W).contains(&w), "{card} {rail} {pref:?} {w}");
                     }
+                }
+            }
+        }
+    }
+
+    /// The window is the card plus the sidebar's 268 and the card's 8 pt margin.
+    fn window_of(card: f32) -> f32 {
+        card + 268.0 + 8.0
+    }
+
+    #[test]
+    fn under_1440_pt_of_window_the_tree_starts_hidden_while_the_rail_shows_and_the_person_s_word_wins() {
+        // 1280 x 800: the card is 1004. Nobody said anything: the rail has the room and the tree stays away.
+        assert_eq!(layout(1004.0, window_of(1004.0), 264.0, Pref::Auto, true), Layout { tree: None, rail: true });
+        // `space t` shows it by hand: the rail folds into its dropdown instead, so the code keeps its width.
+        let by_hand = layout(1004.0, window_of(1004.0), 264.0, Pref::Shown, true);
+        assert_eq!(by_hand, Layout { tree: Some(264.0), rail: false });
+        assert!(1004.0 - by_hand.tree.unwrap() >= CODE_MIN, "the code is not squeezed under 720");
+        // Hidden by hand: never, and the rail shows.
+        assert_eq!(layout(1004.0, window_of(1004.0), 264.0, Pref::Hidden, true), Layout { tree: None, rail: true });
+        // Without a rail (no walkthrough) the tree is where it always was.
+        assert_eq!(layout(1004.0, window_of(1004.0), 264.0, Pref::Auto, false), Layout { tree: Some(264.0), rail: false });
+        // The window at 1440: the tree shows by default, and where the rail beside it would leave the code under 720 the rail folds.
+        assert_eq!(layout(1164.0, 1440.0, 264.0, Pref::Auto, true), Layout { tree: Some(264.0), rail: false });
+        // Wide enough for both: both, and the code keeps 720.
+        let wide = layout(1324.0, window_of(1324.0), 264.0, Pref::Auto, true);
+        assert_eq!(wide, Layout { tree: Some(264.0), rail: true });
+        assert!(1324.0 - RAIL_W_FOR_TESTS - wide.tree.unwrap() >= CODE_MIN);
+        // 1439 is under, 1440 is not: the rule is on the window.
+        assert_eq!(layout(1163.0, 1439.0, 264.0, Pref::Auto, true).tree, None);
+        assert!(layout(1164.0, 1440.0, 264.0, Pref::Auto, true).tree.is_some());
+        // Before the first layout there is room as far as anyone knows, and a card under 900 has no rail, so the tree rule is the old one.
+        assert_eq!(layout(0.0, 0.0, 264.0, Pref::Auto, true), Layout { tree: Some(264.0), rail: true });
+        assert_eq!(layout(800.0, window_of(800.0), 264.0, Pref::Auto, true), Layout { tree: None, rail: false });
+        assert!(!layout(800.0, window_of(800.0), 264.0, Pref::Shown, true).rail);
+    }
+
+    const RAIL_W_FOR_TESTS: f32 = super::super::view::RAIL_W;
+
+    #[test]
+    fn the_rail_and_the_tree_never_leave_the_code_under_720_whatever_the_card_the_choice_and_the_saved_width() {
+        for card in [500.0_f32, 724.0, 899.0, 900.0, 1004.0, 1164.0, 1200.0, 1266.0, 1324.0, 1600.0, 2400.0] {
+            for pref in [Pref::Auto, Pref::Shown, Pref::Hidden] {
+                for saved in [200.0_f32, 264.0, 420.0] {
+                    let l = layout(card, window_of(card), saved, pref, true);
+                    if let (true, Some(w)) = (l.rail, l.tree) {
+                        assert!(card - RAIL_W_FOR_TESTS - w >= CODE_MIN, "{card} {pref:?} {saved}: {l:?}");
+                    }
+                    if let Some(w) = l.tree {
+                        assert!(card - w >= DIFF_MIN - 0.01 && (MIN_W..=MAX_W).contains(&w), "{card} {pref:?} {saved}: {l:?}");
+                    }
+                    assert_eq!(l.rail, !super::super::read::rail_folded(card) && (l.tree.is_none() || card - RAIL_W_FOR_TESTS - l.tree.unwrap() >= CODE_MIN), "{card} {pref:?} {saved}: {l:?}");
                 }
             }
         }

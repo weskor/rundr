@@ -8,7 +8,7 @@ use super::ChangeView;
 use crate::state::Rundr;
 use crate::views;
 use rune::{El, Key, KeyEvent, ScrollSpec, Tx, col, el, row, text};
-use rune_kit::{ControlSize, Dialog, IconButton, IconButtonVariant, Kit, TextInput};
+use rune_kit::{Button, ButtonVariant, ControlSize, Dialog, Kit, TextInput};
 use rune_theme_opencode::icons as ic;
 
 /// The key of agent `n` in the list.
@@ -43,16 +43,10 @@ pub(super) fn bar(s: &Rundr, v: &ChangeView, k: &Kit) -> Option<El> {
     Some(row().key("change-ask").w_full().px(10.0).py(6.0).items_center().fill(c.layer_01).child(input.w_full()))
 }
 
-/// The composer's small button: the prompt for the lines the note is being written on.
+/// The composer's small button, in words: the prompt for the lines the note is being written on.
 pub(super) fn composer_button(k: &Kit) -> El {
-    let button = IconButton::new(&ic::MONITOR)
-        .control_size(ControlSize::Small)
-        .variant(IconButtonVariant::GhostMuted)
-        .label("Ask the agent about this selection")
-        .on_press_tx(|s: &mut Rundr, tx: &mut Tx| s.change_ask_composer(tx))
-        .build(k)
-        .key("compose-ask");
-    views::tip(leaves_keys(button), "Ask the agent about this selection").help_keys(["space", "a"])
+    let button = Button::new("Ask agent").control_size(ControlSize::Small).variant(ButtonVariant::Ghost).on_press_tx(|s: &mut Rundr, tx: &mut Tx| s.change_ask_composer(tx)).build(k).key("compose-ask");
+    views::tip(leaves_keys(button), "Ask the agent about this selection").help_keys(["a"])
 }
 
 /// The list of agents, while a text waits for the person to choose: the most recently focused first, the keys on `active`.

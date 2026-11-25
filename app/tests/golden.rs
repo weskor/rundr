@@ -344,6 +344,12 @@ fn change_overview_none() {
     check_sized("change-overview-none", Some("1280x800"));
 }
 
+// The same request with every check passed: the Checks heading and one summary line, the discussion, the description, the commits, and the head's "⋯" menu closed.
+#[test]
+fn change_overview_passing() {
+    check_sized("change-overview-passing", Some("1280x800"));
+}
+
 // The request's existing discussion in Review: threads under their lines (one with replies, one on a removed line, one with a picture shown as words, a
 // resolved one folded to a line), a bubble in column A, "5 unresolved" in the header.
 #[test]

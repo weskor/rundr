@@ -92,7 +92,7 @@ pub const COMMANDS: &[Command] = &[
     cmd("change.files", &[], "In the Change view: jump to any file of the repository at the head of the change, by fuzzy name."),
     cmd("change.commits", &[], "In the Change view: choose what to read, All changes, the uncommitted changes or one commit of the change, from a list (the uncommitted changes with +N \u{2212}M and their file count while the working tree is dirty, \"Working tree clean\" while it is not; each commit with its short id, subject, age, +N \u{2212}M, a tick once every line of a commit that counts is seen), filtered by subject or id. A commit's view is against its first parent, with its own coverage and notes; reading adds up between a commit and All changes by the added lines (removed lines count in All changes only). The uncommitted changes have a session of their own and count toward nothing else."),
     cmd("change.commit", &[req("to")], "In the Change view: show \"next\" (newer) or \"prev\" (older) source, going round through All changes, the commits (from the oldest to the newest) and the uncommitted changes while the working tree is dirty, \"all\", \"worktree\" (what is on disk and not committed: HEAD against the working tree), or one commit by at least 4 characters of its id."),
-    cmd("change.reload", &[], "In the Change view: read the uncommitted changes again now (they are read again by themselves while they are shown, unless a note composer, a selection or a panel is open: the sub-bar's \"Changed on disk \u{b7} reload\" chip is this)."),
+    cmd("change.reload", &[], "In the Change view: read the uncommitted changes again now (they are read again by themselves while they are shown, unless a note composer, a selection or a panel is open: the sub-bar's \"Changed on disk\" chip, whose popover has Refresh, is this)."),
     cmd("change.grep", &[], "In the Change view: search the whole repository at the head of the change (prefix re: for a regular expression)."),
     cmd("change.summary", &[], "In the Change view: the closing summary: hunks reviewed, only scrolled past and pending, lines seen, notes, and exporting the notes."),
     cmd("change.send", &[], "In the Change view: open the preview of a review made of your notes, to be sent to the space's GitLab merge request under your account. It sends nothing itself: only the preview's confirm button sends, and only with Allow sending reviews to GitLab on in Settings. Never approves, merges, replies or resolves. No key is bound to it."),
@@ -207,18 +207,18 @@ pub fn palette_entries() -> Vec<(String, String)> {
     add("Paste", "terminal.paste");
     add("Next agent", "agent.next");
     add("Previous agent", "agent.prev");
-    add("Open change", "change.open");
-    add("Close change", "change.close");
+    add("Open changes", "change.open");
+    add("Close changes", "change.close");
     add("Walkthrough instructions for this repository\u{2026}", "change.instructions");
     add("Generate walkthrough", "change.generate");
-    add("Closing summary", "change.summary");
+    add("Summary", "change.summary");
     add("Send review\u{2026}", "change.send");
     add("Show the request and commits", "change.mode:overview");
     add("Toggle file tree", "change.tree");
     add("Toggle hide whitespace changes", "change.option:whitespace");
     add("Toggle hide test files", "change.option:tests");
     add("Toggle wrap lines", "change.option:wrap");
-    add("Next change style", "change.option:style");
+    add("Next diff style", "change.option:style");
     add("Toggle split view", "change.option:layout");
     add("Toggle the request's discussion", "change.option:discussion");
     add("Go to the first unresolved thread", "change.discussion");
@@ -235,12 +235,12 @@ pub fn palette_entries() -> Vec<(String, String)> {
     add("Previous commit", "change.commit:prev");
     add("Show all changes", "change.commit:all");
     add("Show uncommitted changes", "change.commit:worktree");
-    add("Reload uncommitted changes", "change.reload");
+    add("Refresh uncommitted changes", "change.reload");
     add("Search the repository", "change.grep");
     add("Open request in browser", "request.open");
     add("Tell the agent about the request", "request.tell");
     add("Press Enter after telling the agent", "request.tell_enter");
-    add("Refresh merge requests", "requests.refresh");
+    add("Refresh requests", "requests.refresh");
     add("Toggle sidebar", "sidebar.toggle");
     add("Show the keys", "app.help");
     add("Settings", "app.settings");

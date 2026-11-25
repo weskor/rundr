@@ -226,7 +226,7 @@ fn merged_or_closed_is_told_once_ends_the_watch_and_a_reopened_request_starts_ov
 #[test]
 fn every_event_has_its_words_and_its_tone() {
     let words = |e: Event| (e.words(), e.is_bad());
-    assert_eq!(words(Event::ChecksFailed { jobs: vec![job("x")] }), ("checks failed".into(), true));
+    assert_eq!(words(Event::ChecksFailed { jobs: vec![job("x")] }), ("checks failing".into(), true));
     assert_eq!(words(Event::ChecksPassed { count: 3 }), ("checks passed".into(), false));
     assert_eq!(words(Event::ChecksFinished { passed: 1, failing: vec![] }), ("checks finished".into(), true));
     assert_eq!(words(Event::Comment { logins: vec!["ana".into()], count: 1 }), ("comment from ana".into(), false));

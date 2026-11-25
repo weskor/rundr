@@ -1,6 +1,6 @@
 //! Asking the agent about lines of the change, the view's side (the rules of what is typed, where and how are `requests::ask`).
 //!
-//! `space a` (or `a`, the palette's "Ask the agent about this selection", the button beside the composer's) opens a one-line prompt under the diff
+//! `a` (or the palette's "Ask the agent about this selection", the button beside the composer's) opens a one-line prompt under the diff
 //! for the selection, or the cursor's line where there is none: "Ask the agent about src/a.rs:12-14". Enter sends, Escape cancels, an empty
 //! question is allowed. In the Read layout the same prompt opens for the line of an excerpt that has the cursor. What is sent is a reference to the
 //! lines (`[rundr] src/a.rs:12-14 (new side, all changes): <question>`), never the code. Where the space has several agents the person picks one
@@ -105,7 +105,7 @@ impl Rundr {
         true
     }
 
-    /// `space a` and the button: the prompt for the lines the view's mode names, or a toast that says why not.
+    /// `a` and the button: the prompt for the lines the view's mode names, or a toast that says why not.
     pub fn change_ask_open(&mut self, id: &str, tx: &mut Tx) {
         let Some(v) = self.changes.get(id) else { return };
         let read = self.walk_is_read();

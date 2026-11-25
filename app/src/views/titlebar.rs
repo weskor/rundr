@@ -121,44 +121,33 @@ fn changes_item<'a>(s: &'a Rundr) -> TabItem<'a, Rundr> {
     })
 }
 
-/// The trailing Changes button, herdr-app's panel button (its tab strip's `panelButton`): a 14 pt icon and a label in a 26 pt
+/// The trailing "Open changes" button, herdr-app's panel button (its tab strip's `panelButton`): a 14 pt icon and a label in a 26 pt
 /// pill on the tab's own radius, dim until hovered. The kit's `Button` has no 26 pt size and its icons are 16 (or 14 at 20 pt),
-/// so it is built here on the kit's tokens, with the tab's own fills: `pressed` while the Change view is in front, as the
-/// selected tab has. It is the way in and the toggle: pressing it opens the selected space's view (its Changes tab, selected, or
-/// the tab that already exists) and, while the view is in front, goes back to the real tab that was shown before it (`tab.select` on that tab),
-/// leaving the Changes tab in the strip. The tab says a view is open; the button carries no mark of it. Shown for every space (not on the
-/// empty window, which has none); a space the view cannot read (another machine, not a git checkout) says so inside the view.
-fn changes_button(s: &Rundr, k: &Kit, back_to: Option<String>) -> El {
+/// so it is built here on the kit's tokens. It is the way in while the selected space's view is closed: pressing it opens the view (its
+/// Changes tab, selected). While the view is open the Changes tab is in the strip and says so, and the button is not drawn: it would only be a
+/// second "Changes" beside the tab, and the tab (or `cmd-1`…`cmd-9`) is what toggles between the view and the terminals. Shown for every
+/// space (not on the empty window, which has none); a space the view cannot read (another machine, not a git checkout) says so inside the view.
+fn changes_button(s: &Rundr, k: &Kit) -> El {
     let c = &k.c;
-    let front = s.change_front().is_some();
-    let (ink, glyph) = if front { (c.text_base, c.icon_base) } else { (c.text_muted, c.icon_muted) };
-    let mark = row().key("icon").size(ICON, ICON).center().child(icon(&crate::icons::CHANGES, ICON).color(glyph).a11y_hidden());
+    let mark = row().key("icon").size(ICON, ICON).center().child(icon(&crate::icons::CHANGES, ICON).color(c.icon_muted).a11y_hidden());
     let button = row()
         .key("titlebar-changes")
         .role("button")
-        .label("Changes")
+        .label("Open changes")
         .h(HEIGHT_BUTTON)
         .px(8.0)
         .gap(5.0)
         .center_y()
         .radius(k.radius.md)
-        .fill(if front { c.pressed } else { rune::Color::TRANSPARENT })
+        .fill(rune::Color::TRANSPARENT)
         .focusable(true)
         .focus_ring(2.0, 2.5, c.border_focus)
-        .focus_selected(front)
         .child(mark)
-        .child(text("Changes").key("label").font(k.ty.text_xsmall_medium).color(ink).a11y_hidden());
-    let button = if front { button } else { button.hover(c.hover).press(c.pressed) };
-    let button = button.on_press_tx(move |s: &mut Rundr, tx: &mut Tx| {
-        if s.change_front().is_none() {
-            return s.run("change.open", serde_json::Value::Null, tx);
-        }
-        match &back_to {
-            Some(id) => s.run("tab.select", json!({ "id": id }), tx),
-            None => s.leave_change(tx),
-        }
-    });
-    super::tip_keys(&s.keymap, button, "Changes", Some("change.open"))
+        .child(text("Open changes").key("label").font(k.ty.text_xsmall_medium).color(c.text_muted).a11y_hidden())
+        .hover(c.hover)
+        .press(c.pressed)
+        .on_press_tx(|s: &mut Rundr, tx: &mut Tx| s.run("change.open", serde_json::Value::Null, tx));
+    super::tip_keys(&s.keymap, button, "Open changes", Some("change.open"))
 }
 
 pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>, lights: f32) -> El {
@@ -166,7 +155,6 @@ pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>, lights
     // While the Change view is in front its tab is the selected one and no real tab is.
     let front = s.change_front().is_some();
     let active = if front { Some(CHANGES_TAB) } else { infos.iter().find(|t| t.active).map(|t| t.id.as_str()) };
-    let back_to = infos.iter().find(|t| t.active).map(|t| t.id.clone());
     let real = infos.len();
     let plus = IconButton::new(&ic::PLUS)
         .control_size(ControlSize::Large)
@@ -205,9 +193,10 @@ pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>, lights
     insets.leading = 0.0;
     // 10 points at the trailing edge as at the leading one, and herdr-app's.
     let bar = WindowTitlebar::from_insets(insets, s.settings.zoom).leading_padding(tabs_room(lights, s.sidebar_width()) + 10.0).trailing_padding(10.0).tabs(strip);
-    // With no space (the empty window) there is nothing to review and no view to open: the button is not drawn.
+    // With no space (the empty window) there is nothing to review and no view to open: the button is not drawn. While the view is open its tab
+    // is in the strip and the button is not drawn either: it is the way in, and the tab is already the way back and forth.
     match s.model.active_space() {
-        Some(_) => bar.trailing(changes_button(s, k, back_to)).build(k),
-        None => bar.build(k),
+        Some(_) if !s.change_open() => bar.trailing(changes_button(s, k)).build(k),
+        _ => bar.build(k),
     }
 }

@@ -80,6 +80,7 @@ pub const SCENES: &[Scene] = &[
     ("requests-events", requests_events),
     ("change-request", change_request),
     ("change-overview", change_overview),
+    ("change-overview-passing", change_overview_passing),
     ("change-overview-tell", change_overview_tell),
     ("change-overview-none", change_overview_none),
     ("change-discussion", change_discussion),
@@ -532,8 +533,22 @@ fn change_overview(s: &mut Rundr) {
     s.requests.details.insert("sp1".into(), crate::requests::Detail::new(crate::requests::Fetch::Ready, Some(fixture_overview::details(rundr_core::model::now_ms()))));
 }
 
+/// `change-overview` with every check passing: the Checks section is its heading and one summary line (a press on the heading opens the list).
+fn change_overview_passing(s: &mut Rundr) {
+    use crate::change::fixture_overview;
+    use rundr_explain::forge::{Checks, CheckStatus, Review};
+    use rundr_explain::model::Forge;
+    change_overview(s);
+    found(s, "sp1", request(Forge::Gitlab, fixture_overview::NUMBER, fixture_overview::TITLE, "acme/rundr", Checks::Passing, Review::ChangesRequested, "develop"));
+    if let Some(details) = s.requests.details.get_mut("sp1").and_then(|d| d.details.as_mut()) {
+        for check in &mut details.checks {
+            check.status = CheckStatus::Passing;
+        }
+    }
+}
+
 /// `change-overview` after an event and with "Tell the agent" on for the space (and "Press Enter after it" off): the state row shows the event's words
-/// (`review from alice`), and the two switches are under the reviewers.
+/// (`review from alice`), and the "⋯" menu has "Tell the agent" checked.
 fn change_overview_tell(s: &mut Rundr) {
     change_overview(s);
     s.requests.show_event("sp1", "review from alice", false, false, std::time::Instant::now());
@@ -862,7 +877,7 @@ fn change_steps_seen(s: &mut Rundr) {
     use crate::change::{Chip, ChangeView, fixture};
     change_space(s, 3);
     s.changes.insert("sp1".into(), ChangeView::ready(1, fixture::loaded(&explain_root(), fixture::Seed { walkthrough: true, reading: fixture::Reading::Partial, ..Default::default() }), None));
-    let figure = rundr_explain::coverage::Tally { lines_seen: 12, lines_total: 40, hunks_read: 2, hunks_total: 7 };
+    let figure = rundr_explain::coverage::Tally { lines_seen: 12, lines_total: 40, hunks_viewed: 2, hunks_total: 7, files_viewed: 1, files_total: 3 };
     s.change_chips.insert("sp2".into(), Chip { look: 0, session: Some(true), figure: Some(figure) });
 }
 

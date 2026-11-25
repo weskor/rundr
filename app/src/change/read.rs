@@ -464,14 +464,15 @@ impl Rundr {
         self.speech_sync(tx);
     }
 
-    /// A key's act in the Read layout: the steps' dropdown first, then the note on a line, the page's motions and `Enter`, and what the player's
-    /// keys mean here (`n` is the next page, `m` mutes the narration).
+    /// A key's act in the Read layout: the steps' dropdown first, then the note on a line (`c`) and its deletion (`d d`), the page's motions and `Enter`, and
+    /// what the player's keys mean here (`space u` mutes the narration, `space m` is the Map; `n` is nothing here: the page has no search).
     pub(super) fn read_key(&mut self, id: &str, act: Act, tx: &mut Tx) {
         if self.walk_rail_key(id, act, tx) {
             return;
         }
         match act {
             Act::NoteLine => self.read_note(id, tx),
+            Act::NoteDelete => self.read_note_delete(id, tx),
             Act::Down | Act::Up | Act::HalfDown | Act::HalfUp | Act::Top | Act::Bottom | Act::NextHunk | Act::PrevHunk | Act::Activate => self.read_act(id, act, tx),
             other => {
                 if let Some(walk) = super::playback::WalkAct::of(other) {
@@ -560,7 +561,7 @@ impl Rundr {
         tx.scroll_into_view(stop_key(to, &v.read_starts()));
     }
 
-    /// A press or `Enter` (`open`: `o`) on what has the cursor: an excerpt (or one of its lines) opens in Review, an also-file unfolds (`o`: opens in
+    /// A press or `Enter` (`open`: the Open in Review button) on what has the cursor: an excerpt (or one of its lines) opens in Review, an also-file unfolds (`open`: opens in
     /// Review), a question is asked.
     pub(super) fn read_activate(&mut self, id: &str, open: bool, tx: &mut Tx) {
         let Some(v) = self.changes.get(id).filter(|v| v.walk_ready()) else { return };
@@ -571,7 +572,7 @@ impl Rundr {
             Some(Stop::Question(q)) if !open => self.read_ask(id, Some(q), tx),
             Some(Stop::Question(_)) => {}
             // Nothing has the cursor: the step's first excerpt, or the first file of the rest, in Review (what "Open in Review" does in the player).
-            None if open => {
+            None => {
                 let now = tx.clock();
                 let Some(v) = self.changes.get_mut(id) else { return };
                 let closing = v.walk.closing;
@@ -581,7 +582,6 @@ impl Rundr {
                 }
                 self.speech_sync(tx);
             }
-            None => {}
         }
     }
 
@@ -624,7 +624,7 @@ impl Rundr {
         let _ = tx;
     }
 
-    /// `o` on an also-file: its header in Review.
+    /// An also-file's header in Review.
     pub fn read_open_also(&mut self, id: &str, j: usize, tx: &mut Tx) {
         let now = tx.clock();
         let Some(v) = self.changes.get_mut(id) else { return };
@@ -705,6 +705,25 @@ impl Rundr {
         self.change_note_edit = rune::TextEdit::new(seed);
         self.change_note_edit.focused = true;
         tx.focus(super::view::COMPOSE_INPUT, false);
+    }
+
+    /// `d d` on a focused line: the note written on it is deleted (the same notes as Review's, one that was written in a commit's view is not
+    /// deleted from here). Says why when there is nothing to delete.
+    pub(super) fn read_note_delete(&mut self, id: &str, tx: &mut Tx) {
+        let now = tx.clock();
+        let Some(v) = self.changes.get_mut(id).filter(|v| v.walk_ready()) else { return };
+        let Some(Stop::Line(i, k)) = v.read_cursor() else {
+            return self.toast("Notes", "Move to a line of an excerpt (the arrows) with a note on it to delete the note.", false, None);
+        };
+        let Some(e) = v.steps().get(v.walk.step).and_then(|s| s.excerpt_at(i)) else { return };
+        let line = e.line_start + k;
+        let Some((f, h)) = v.excerpt_place(&e) else { return };
+        let found = super::index_hunk(&v.index, &v.file_map, f as usize, h as usize).and_then(|(_, hunk)| v.notes.find(hunk, super::notes::Scope::Lines { start: line, end: line }));
+        let Some(n) = found else { return self.toast("Notes", "No note under the cursor to delete.", false, None) };
+        if let Some((sha, _)) = v.notes.foreign_of(n) {
+            return self.toast("Notes", format!("Written in commit {}: delete it there.", super::commits::short(&sha)), false, None);
+        }
+        v.note_delete(n, now);
     }
 }
 

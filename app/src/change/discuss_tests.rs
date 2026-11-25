@@ -271,7 +271,7 @@ fn threads_change_no_figure_of_the_reading_and_are_never_written_into_the_notes(
     let with = scene("d-alone", "change-discussion");
     let without = scene("d-alone-none", "change-review");
     let (a, b) = (view(&with).total(), view(&without).total());
-    assert_eq!((a.lines_total, a.lines_seen, a.hunks_total, a.hunks_read), (b.lines_total, b.lines_seen, b.hunks_total, b.hunks_read), "coverage is the diff's, not the discussion's");
+    assert_eq!((a.lines_total, a.lines_seen, a.hunks_total, a.hunks_viewed), (b.lines_total, b.lines_seen, b.hunks_total, b.hunks_viewed), "coverage is the diff's, not the discussion's");
     assert!(view(&with).notes.all().is_empty(), "no thread is a note");
     // A note written beside threads is the person's alone: the notes file holds it and nothing of the forge's.
     let mut s = scene("d-notes", "change-discussion");
@@ -487,7 +487,7 @@ fn with_watching_off_the_threads_are_read_only_by_a_refresh_with_review_or_the_o
     let mut s = scene("d-refresh-walk", "change-discussion");
     s.settings.watch_requests = false;
     s.changes.get_mut("sp1").unwrap().mode = Mode::Walkthrough;
-    assert!(s.refresh_requests().unwrap_err().contains("Watch merge requests"));
+    assert!(s.refresh_requests().unwrap_err().contains("Watch requests"));
 }
 
 // ---- the Read layout --------------------------------------------------------------------------------------------------------------------

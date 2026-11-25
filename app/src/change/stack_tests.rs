@@ -73,7 +73,7 @@ fn a_manual_arrival_counts_the_lines_of_every_excerpt_of_the_step_as_seen() {
     assert_eq!(v.check_of(3), Check::Done);
     assert_eq!(v.cover.summary().total.lines_seen, 5);
     assert!(!v.mark_step(3, 1.5), "the same lines again change nothing");
-    assert!(v.looks().iter().find(|l| l.step == 3).is_some_and(|l| l.read), "a manual arrival that has stayed reads a look step with two excerpts");
+    assert!(v.looks().iter().find(|l| l.step == 3).is_some_and(|l| l.done), "a manual arrival that has stayed finishes a look step with two excerpts");
 }
 
 #[test]

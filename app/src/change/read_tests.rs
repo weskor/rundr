@@ -148,34 +148,38 @@ fn the_layout_is_read_by_default_and_a_file_that_says_play_keeps_it_and_so_does_
 }
 
 #[test]
-fn v_switches_to_play_and_back_at_the_same_step_and_the_choice_is_written_to_settings_json() {
+fn space_p_switches_to_play_and_back_at_the_same_step_and_the_choice_is_written_to_settings_json() {
     let mut s = read("read-v");
     assert!(s.walk_is_read());
     let mut tx = Tx::default();
-    assert!(press(&mut s, "v", &mut tx));
+    assert!(press(&mut s, " ", &mut tx) && press(&mut s, "p", &mut tx));
     assert_eq!(s.settings.walk_layout, WalkLayout::Play);
     assert_eq!((s.changes["sp1"].mode, s.changes["sp1"].walk.step), (Mode::Walkthrough, 3), "still Walkthrough mode, on the same step");
     let saved = Settings::load(&crate::settings::file("settings.json")).unwrap();
     assert_eq!(saved.walk_layout, WalkLayout::Play, "remembered");
-    assert!(press(&mut s, "v", &mut tx));
+    assert!(press(&mut s, " ", &mut tx) && press(&mut s, "p", &mut tx));
     assert_eq!((s.settings.walk_layout, s.changes["sp1"].walk.step), (WalkLayout::Read, 3));
     assert_eq!(Settings::load(&crate::settings::file("settings.json")).unwrap().walk_layout, WalkLayout::Read);
-    // `v` is the layout's key in Walkthrough mode only: in Review it is nothing.
-    s.change_mode(Mode::Review, &mut tx);
+    // `v` is split view in Review and nothing in Walkthrough mode: it is never the layout's key.
     assert!(!press(&mut s, "v", &mut tx) && s.settings.walk_layout == WalkLayout::Read);
-    // The palette's commands name the layouts, and `d` is the map.
+    // `space p` is the layout's key in Walkthrough mode only: in Review it is swallowed and does nothing.
+    s.change_mode(Mode::Review, &mut tx);
+    assert!(press(&mut s, " ", &mut tx) && press(&mut s, "p", &mut tx) && s.settings.walk_layout == WalkLayout::Read);
+    // The palette's commands name the layouts, and `space m` is the map.
     s.change_mode(Mode::Walkthrough, &mut tx);
     s.run("change.walk", serde_json::json!({ "to": "layout-play" }), &mut tx);
     assert_eq!(s.settings.walk_layout, WalkLayout::Play);
     s.run("change.walk", serde_json::json!({ "to": "layout-read" }), &mut tx);
-    assert!(press(&mut s, "d", &mut tx) && s.settings.walk_map, "d opens the map");
-    assert!(press(&mut s, "d", &mut tx) && !s.settings.walk_map);
+    assert!(press(&mut s, " ", &mut tx) && press(&mut s, "m", &mut tx) && s.settings.walk_map, "space m opens the map");
+    assert!(press(&mut s, " ", &mut tx) && press(&mut s, "m", &mut tx) && !s.settings.walk_map);
+    // `d` is not the map any more: it starts `d d`, which deletes a note.
+    assert!(press(&mut s, "d", &mut tx) && !press(&mut s, "x", &mut tx) && !s.settings.walk_map);
 }
 
 // ---- pages by key --------------------------------------------------------------------------------------------------------------------------
 
 #[test]
-fn l_and_h_turn_the_page_n_and_p_too_the_last_page_is_the_rest_and_finish_review_opens_the_summary_in_review() {
+fn l_and_h_turn_the_page_n_does_not_the_last_page_is_the_rest_and_finish_review_opens_the_summary_in_review() {
     let mut s = read("read-pages");
     let mut tx = Tx::default();
     let at = |s: &Rundr| (s.changes["sp1"].walk.step, s.changes["sp1"].walk.closing);
@@ -183,8 +187,10 @@ fn l_and_h_turn_the_page_n_and_p_too_the_last_page_is_the_rest_and_finish_review
     assert!(press(&mut s, "h", &mut tx));
     assert_eq!(at(&s), (2, false));
     assert!(press(&mut s, "n", &mut tx));
-    assert_eq!(at(&s), (3, false), "n is the next page here");
-    assert!(press(&mut s, "p", &mut tx));
+    assert_eq!(at(&s), (2, false), "n is the next match in Review: the page has no search, so it is not the next page");
+    assert!(press(&mut s, "l", &mut tx));
+    assert_eq!(at(&s), (3, false));
+    assert!(press(&mut s, "h", &mut tx));
     assert_eq!(at(&s), (2, false));
     assert!(press(&mut s, "l", &mut tx));
     assert!(press(&mut s, "l", &mut tx));
@@ -275,7 +281,7 @@ fn the_poll_marks_a_manual_pages_excerpt_in_read_and_the_whole_step_only_in_play
     assert!(seen(v, fixture::PARSE, 1, 4) && !seen(v, fixture::FOLD, 0, 3), "only what was in view");
     // Play: the step's whole page counts once it has been shown for the dwell.
     let mut s = read("read-poll-play");
-    assert!(press(&mut s, "v", &mut tx));
+    assert!(press(&mut s, " ", &mut tx) && press(&mut s, "p", &mut tx));
     assert!(press(&mut s, "h", &mut tx) && press(&mut s, "l", &mut tx));
     let v = s.changes.get_mut("sp1").unwrap();
     v.walk_tick(false, true, 100.0, &mut tx);
@@ -379,26 +385,26 @@ impl crate::speech::Engine for Recorder {
 }
 
 #[test]
-fn space_speaks_the_page_where_a_voice_is_and_does_nothing_where_there_is_none_and_the_page_never_moves_on_by_itself() {
+fn p_speaks_the_page_where_a_voice_is_and_does_nothing_where_there_is_none_and_the_page_never_moves_on_by_itself() {
     let mut s = read("read-speak");
     let mut tx = Tx::default();
-    // No voice (a scene, a test): `space` does nothing, and the footer's hint says so.
+    // No voice (a scene, a test): `p` does nothing, and the footer has no hint for it.
     assert!(!s.speech.available());
-    assert!(press(&mut s, " ", &mut tx));
+    assert!(press(&mut s, "p", &mut tx));
     assert!(!s.changes["sp1"].walk.playing, "nothing plays where nothing can speak");
-    // A voice: space speaks this page, again pauses it.
+    // A voice: p speaks this page, again pauses it.
     let said = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
     s.speech.install(Box::new(Recorder(said.clone())));
     s.changes.get_mut("sp1").unwrap().walk.goto(0, Arrival::Manual, 0.0);
-    assert!(press(&mut s, " ", &mut tx));
+    assert!(press(&mut s, "p", &mut tx));
     assert!(s.changes["sp1"].walk.playing);
     let first = rich_steps()[0].narration.split(' ').next().unwrap_or_default().to_owned();
     assert_eq!(said.borrow().last().cloned(), Some(format!("speak {first}")), "the step's narration, from its first word");
-    assert!(press(&mut s, " ", &mut tx));
+    assert!(press(&mut s, "p", &mut tx));
     assert!(!s.changes["sp1"].walk.playing);
     assert_eq!(said.borrow().last().map(String::as_str), Some("stop"), "before its first word is said, a pause is a stop (the feature's own plan)");
     // Spoken to its end, the page stays: Read has no auto-advance.
-    assert!(press(&mut s, " ", &mut tx));
+    assert!(press(&mut s, "p", &mut tx));
     let serial = 2;
     s.speech_event(serial, crate::speech::Event::Finished, &mut tx);
     let mut now = 10.0;

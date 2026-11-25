@@ -171,7 +171,7 @@ fn with_a_file_there_the_command_opens_the_dialog_and_nothing_runs_until_the_dan
     let before = w.sha().unwrap();
     assert_eq!(w.run("change.generate", Value::Null)["ok"], true);
     let (title, action, command, args) = confirm_of(&w.s).expect("a dialog");
-    assert_eq!((title, action, command), ("Replace walkthrough?", "Replace walkthrough", "change.generate"));
+    assert_eq!((title, action, command), ("Regenerate walkthrough?", "Regenerate", "change.generate"));
     assert_eq!(args["confirmed"], true);
     assert!(!w.view().generation.running() && w.fake.calls() == 0, "asking starts nothing");
     // Cancel: the dialog closes, nothing ran, the file is the same.
@@ -519,8 +519,21 @@ fn a_run_that_could_not_use_its_cli_leaves_the_whole_reason_on_the_card_with_try
         rt.frame(1.0 / 60.0);
     }
     let elements = rt.elements();
+    let (first, rest) = text.split_once('\n').map(|(f, r)| (f.to_owned(), r.trim().to_owned())).expect("the reason has more than a first line");
     let shown = elements.iter().find(|e| e.key.as_deref() == Some("generate-failure-reason")).expect("the reason is on the card");
-    assert_eq!(shown.text.as_deref(), Some(text.as_str()), "the whole text, not a part of it");
+    assert_eq!(shown.text.as_deref(), Some(first.as_str()), "the first line of the reason is on the card; the rest is behind Details");
+    assert!(!elements.iter().any(|e| e.key.as_deref() == Some("generate-failure-details")), "the details are shut");
+    let toggle = elements.iter().find(|e| e.key.as_deref() == Some("generate-failure-details-toggle")).expect("a Details button").rect;
+    let (x, y) = (toggle[0] + toggle[2] / 2.0, toggle[1] + toggle[3] / 2.0);
+    rt.pointer_move(x, y);
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    for _ in 0..4 {
+        rt.frame(1.0 / 60.0);
+    }
+    let elements = rt.elements();
+    let details = elements.iter().find(|e| e.key.as_deref() == Some("generate-failure-details")).expect("Details open the rest");
+    assert_eq!(details.text.as_deref(), Some(rest.as_str()), "the first line and the details are the whole text");
     let labelled = |key: &str| elements.iter().filter(|e| e.key.as_deref() == Some(key)).count();
     assert_eq!((labelled("change-try-again"), labelled("change-choose-model"), labelled("change-generate")), (1, 1, 0));
     let button = |key: &str| elements.iter().find(|e| e.path.contains(&format!("{key}/")) && e.text.is_some()).and_then(|e| e.text.clone());
@@ -838,8 +851,8 @@ fn the_sidebar_draws_the_review_chip_for_a_pushed_branch_with_nothing_ahead_of_i
     }
     let elements = rt.elements();
     let chip = elements.iter().find(|e| e.key.as_deref() == Some("change-chip-sp1")).expect("the chip is drawn with ahead 0");
-    assert_eq!(chip.label.as_deref(), Some("Open change"));
-    assert!(elements.iter().any(|e| e.path.contains("change-chip-sp1/") && e.text.as_deref() == Some("Review")));
+    assert_eq!(chip.label.as_deref(), Some("Open changes"));
+    assert!(elements.iter().any(|e| e.path.contains("change-chip-sp1/") && e.key.as_deref() == Some("chip-ring")), "an empty ring: nothing is seen yet");
 }
 
 /// What pressing the element `key` does to a window drawn from `scene`: the window after the press and the frames after it.
@@ -887,7 +900,7 @@ fn the_space_menu_s_open_change_and_the_command_open_the_view_of_the_space_they_
     s.run_as("change.open", Value::Null, true, &mut Tx::default());
     assert_eq!(s.change_front(), Some("sp2"));
     // The palette lists it and the key is bound.
-    assert!(crate::commands::palette_entries().iter().any(|(label, action)| label == "Open change" && action == "change.open"));
+    assert!(crate::commands::palette_entries().iter().any(|(label, action)| label == "Open changes" && action == "change.open"));
     assert!(crate::keys::Keymap::defaults().listing().iter().any(|(_, _, a)| a == "change.open"));
     // A space on another machine has no view to open.
     s.close_change(&mut Tx::default());
@@ -940,8 +953,13 @@ fn a_commit_after_the_load_raises_the_notice_and_refreshing_carries_coverage_and
         rt.frame(1.0 / 60.0);
     }
     let said = |rt: &Runtime<Rundr>, key: &str| rt.elements().iter().find(|e| e.key.as_deref() == Some(key)).and_then(|e| e.text.clone());
-    assert_eq!(said(&rt, "change-newer-text").as_deref(), Some("Newer commits available"));
-    assert!(rt.elements().iter().any(|e| e.key.as_deref() == Some("change-refresh") && e.label.as_deref() == Some("Refresh") || e.path.contains("change-refresh/") && e.text.as_deref() == Some("Refresh")));
+    assert_eq!(said(&rt, "change-newer-text").as_deref(), Some("Newer commits"));
+    assert!(!rt.elements().iter().any(|e| e.key.as_deref() == Some("change-refresh")), "the button is in the popover, which is closed");
+    rt.state.change_notices_open = true;
+    rt.invalidate();
+    frames(&mut rt);
+    assert!(rt.elements().iter().any(|e| e.key.as_deref() == Some("change-refresh") && e.label.as_deref() == Some("Refresh") && e.path.contains("change-notices")));
+    rt.state.change_notices_open = false;
     // Refresh: the new range, read as a first load reads it, with what was done carried into its session.
     let s = &mut rt.state;
     let job = s.begin_refresh().unwrap();
@@ -1013,7 +1031,7 @@ fn a_refresh_over_a_commit_that_edits_one_viewed_file_shows_it_changed_and_open_
     let badge = els.iter().find(|e| e.key.as_deref() == Some("changed")).unwrap();
     assert_eq!(badge.help.as_deref(), Some("Pushed to since you viewed it"));
     let counted = els.iter().find(|e| e.key.as_deref() == Some("change-files-viewed")).and_then(|e| e.text.clone());
-    assert_eq!(counted.as_deref(), Some("1 of 2 files viewed \u{b7} 1 changed"));
+    assert_eq!(counted.as_deref(), Some("1 of 2 files viewed \u{b7} 1 updated"));
     // On disk, in the new session's folder: both files are recorded, b.rs with the digest it was viewed with, which is not the file's now.
     let s = &mut rt.state;
     s.change_flush(true);
@@ -1278,21 +1296,27 @@ fn a_refresh_carries_the_walkthrough_refitted_with_the_live_excerpts_and_their_c
 }
 
 #[test]
-fn the_banner_counts_what_still_matches_and_rewrite_asks_first_and_nothing_runs_until_the_danger_button() {
+fn the_chip_counts_what_still_matches_in_its_popover_and_regenerate_asks_first_and_nothing_runs_until_the_danger_button() {
     let (mut w, old_head, ..) = after_a_push("stale-banner");
     let asked = w.fake.calls();
     w.answer("Rewritten for this range");
     w.s.settings.walk_layout = crate::settings::WalkLayout::Read;
     let mut rt = runtime(w.s, (1600.0, 1000.0));
     frames(&mut rt);
-    assert_eq!(said(&rt, "change-stale-text"), Some(format!("Written for {} \u{b7} 2 of 3 excerpts still match", &old_head[..7])));
-    let button = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("change-rewrite")).expect("the Rewrite button");
-    assert!(button.path.contains("change-stale"), "{}", button.path);
+    assert_eq!(said(&rt, "change-stale-text").as_deref(), Some("Walkthrough out of date"), "a chip of the sub-bar");
+    assert!(rt.elements().iter().all(|e| e.key.as_deref() != Some("change-rewrite")), "the button is in the popover, which is closed");
+    rt.state.change_notices_open = true;
+    frames(&mut rt);
+    let in_notice = |rt: &Runtime<Rundr>, key: &str| rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key) && e.path.contains("notice-change-stale")).and_then(|e| e.text);
+    assert_eq!(in_notice(&rt, "detail-0"), Some(format!("Written for {} \u{b7} 2 of 3 excerpts still match", &old_head[..7])));
+    let button = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("change-rewrite")).expect("the Regenerate button of the popover");
+    assert!(button.path.contains("change-notices"), "{}", button.path);
+    assert!(!button.focusable, "no key reaches it: Regenerate is a press, never a key");
     // The button is the header's regenerate: with a file there it asks, and the model is not asked until the Danger button says so.
     let mut tx = Tx::default();
     assert_eq!(rt.state.run_as("change.generate", Value::Null, true, &mut tx)["ok"], true);
     let (title, action, command, args) = confirm_of(&rt.state).expect("the replace dialog");
-    assert_eq!((title, action, command, &args["confirmed"]), ("Replace walkthrough?", "Replace walkthrough", "change.generate", &json!(true)));
+    assert_eq!((title, action, command, &args["confirmed"]), ("Regenerate walkthrough?", "Regenerate", "change.generate", &json!(true)));
     assert!(!rt.state.changes["sp1"].generation.running() && w.fake.calls() == asked, "asking starts nothing");
     rt.state.close_overlay();
     assert!(rt.state.changes["sp1"].walkthrough.as_ref().unwrap().is_stale(), "cancelled: it is still the carried one");
@@ -1309,7 +1333,7 @@ fn the_banner_counts_what_still_matches_and_rewrite_asks_first_and_nothing_runs_
     assert!(!v.walkthrough.as_ref().unwrap().is_stale(), "a rewrite is written for this range");
     frames(&mut rt);
     frames(&mut rt);
-    assert!(rt.elements().iter().all(|e| e.exiting || e.key.as_deref() != Some("change-stale")), "and the banner is gone");
+    assert!(rt.elements().iter().all(|e| e.exiting || e.key.as_deref() != Some("change-stale")), "and the chip is gone");
 }
 
 #[test]
@@ -1375,7 +1399,7 @@ fn an_outdated_step_is_skipped_by_next_and_previous_unless_it_is_picked_and_is_n
     w.s.changes.get_mut("sp1").unwrap().rail.focus = true;
     let mut rt = runtime(w.s, (1000.0, 700.0));
     frames(&mut rt);
-    assert_eq!(said(&rt, "steps-read").as_deref(), Some("1 of 2 read"));
+    assert_eq!(said(&rt, "steps-read").as_deref(), Some("1 of 2 steps done"));
     let row = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("step-2")).expect("step three's row");
     assert!(row.label.as_deref().is_some_and(|l| l.ends_with("outdated")), "{:?}", row.label);
     assert!(rt.elements().iter().any(|e| e.key.as_deref() == Some("outdated") && e.path.contains("step-2")));
@@ -1392,7 +1416,7 @@ fn the_rail_has_the_outdated_step_struck_through_with_its_word_in_review() {
     assert!(row.label.as_deref().is_some_and(|l| l.contains("outdated")), "{:?}", row.label);
     let subtitle = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("subtitle") && e.path.contains("step-2")).and_then(|e| e.text);
     assert_eq!(subtitle.as_deref(), Some("b.rs \u{b7} outdated"));
-    assert!(rt.elements().iter().any(|e| e.key.as_deref() == Some("change-stale")), "the banner is there in Review too");
+    assert!(rt.elements().iter().any(|e| e.key.as_deref() == Some("change-stale")), "the chip is there in Review too");
 }
 
 #[test]

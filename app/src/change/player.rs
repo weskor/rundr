@@ -83,11 +83,12 @@ fn none_state(s: &Rundr, v: &ChangeView, k: &Kit) -> El {
     let c = &k.c;
     let what = ("what", "A walkthrough is a guided tour of a change: it is cut into steps, each with a short narration that lights up word by word, a diagram that builds up as you go and the code the step is about.".to_owned(), c.text_muted);
     if v.generation.running() {
-        let how = ("how", format!("{} is writing it for this change. It checks what it wrote against the diff before anything is saved, and the walkthrough shows here when it is done.", genview::who(s, v)), c.text_muted);
-        return card(k, "change-generating-card", "Generating the walkthrough\u{2026}", vec![what, how], Some(genview::card_extra(v, k)));
+        // While the person waits the card shows the run, not what a walkthrough is: who is writing it, and the phases.
+        let how = ("how", format!("{} is writing it for this change.", genview::who(s, v)), c.text_muted);
+        return card(k, "change-generating-card", "Generating the walkthrough\u{2026}", vec![how], Some(genview::card_extra(v, k)));
     }
     if let Some(Last::Failed(error)) = &v.generation.last {
-        let after = col().key("after").gap(16.0).child(genview::failure_text(error, k)).child(genview::failure_actions(k, ControlSize::Regular));
+        let after = col().key("after").gap(16.0).child(genview::failure_text(s, error, k)).child(genview::failure_actions(k, ControlSize::Regular));
         return card(k, "change-walkthrough-failed", "The walkthrough could not be made", Vec::new(), Some(after));
     }
     let how = ("how", "Writing one takes a model, so it is made on request: rundr asks claude or omp (the Settings window says which), signed in with your subscription and with its tools off, and checks the answer against the diff before it saves anything.".to_owned(), c.text_muted);
@@ -116,12 +117,12 @@ fn summary_state(s: &Rundr, w: &Walkthrough, v: &ChangeView, k: &Kit) -> El {
         }
     }
     let mut paragraphs = vec![("summary", w.summary.clone(), c.text_base)];
-    paragraphs.push(("read", "This is a summary: the model\u{2019}s steps did not pass the checks. Press 2 to read the diff.".to_owned(), c.text_muted));
+    paragraphs.push(("read", "This is a walkthrough summary: the model\u{2019}s steps did not pass the checks. Press 2 to read the diff.".to_owned(), c.text_muted));
     if v.generation.running() {
         return card(k, "change-generating-card", &w.title, paragraphs, Some(col().key("after").gap(16.0).child(extra).child(genview::card_extra(v, k))));
     }
     if let Some(Last::Failed(error)) = &v.generation.last {
-        let failed = col().key("failed").gap(8.0).child(text("The walkthrough could not be made again").font(k.ty.small_medium).color(c.text_muted).key("failed-title")).child(genview::failure_text(error, k));
+        let failed = col().key("failed").gap(8.0).child(text("The walkthrough could not be made again").font(k.ty.small_medium).color(c.text_muted).key("failed-title")).child(genview::failure_text(s, error, k));
         let after = col().key("after").gap(16.0).child(extra).child(failed).child(genview::failure_actions(k, ControlSize::Regular));
         return card(k, "change-walkthrough-summary", &w.title, paragraphs, Some(after));
     }
@@ -157,7 +158,7 @@ fn player(s: &Rundr, v: &ChangeView, w: &Walkthrough, k: &Kit, space: &str) -> E
         .min_w(0.0)
         .min_h(0.0)
         .on_layout(move |s: &mut Rundr, r: [f32; 4]| s.walk_main_box(&key, [r[2], r[3]]))
-        .child(view::strip(v, k, Some(n), Some(WalkLayout::Play)))
+        .child(view::strip(v, k, Some(n), Some(WalkLayout::Play), super::read::rail_folded(v.tree.card_w)))
         .child(stage(s, v, k, space, sizes.stage))
         .child(narration(v, step, k, sizes.band))
         .child(transport(s, v, k, n))
@@ -344,9 +345,9 @@ fn transport(s: &Rundr, v: &ChangeView, k: &Kit, n: usize) -> El {
                 .help(said)
                 .on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.change_step(i, tx))
                 .child(track);
-            // A step that asks for a close look is marked above its segment: a dot in the warning colour, which the words of its tooltip explain.
+            // A step that asks for a close look is marked above its segment: a dot in the icon ink (no hue), which the words of its tooltip explain.
             if dot {
-                segment = segment.child(el().key(format!("scrub-look-{i}")).absolute(0.0, 5.0).size(6.0, 6.0).radius(3.0).fill(c.warning.icon).a11y_hidden());
+                segment = segment.child(el().key(format!("scrub-look-{i}")).absolute(0.0, 5.0).size(6.0, 6.0).radius(3.0).fill(c.icon_base).a11y_hidden());
             }
             segment
         })
@@ -380,7 +381,7 @@ fn transport(s: &Rundr, v: &ChangeView, k: &Kit, n: usize) -> El {
             .build(k)
             .key("walk-mute");
         let b = super::view::leaves_keys(b);
-        views::tip(b, if speaking { "Mute narration: M" } else { "Speak narration: M" })
+        views::tip(b, if speaking { "Mute narration" } else { "Speak narration" }).help_keys(["space", "u"])
     });
     let open = {
         let b = Button::new("Open in Review")
@@ -390,7 +391,7 @@ fn transport(s: &Rundr, v: &ChangeView, k: &Kit, n: usize) -> El {
             .build(k)
             .key("walk-open");
         let b = super::view::leaves_keys(b);
-        views::tip(b, "Open this step in Review: Enter or O")
+        views::tip(b, "Open this step in Review").help_keys(["Enter"])
     };
     let rule = || el().w_full().h(1.0).fill(c.border_weak).a11y_hidden();
     let bar = row().key("walk-transport").w_full().h(TRANSPORT_H - 2.0).px(14.0).gap(8.0).center_y().child(previous).child(play).child(next).child(scrub).child(speed).children(mute).child(open);
@@ -440,39 +441,51 @@ fn handle(s: &Rundr, k: &Kit, sizes: Sizes) -> El {
 
 // ---- the footer ---------------------------------------------------------------------------------------------------------------
 
-/// Where the player is and the keys it has, as the footer of Review says its own.
+/// The keys the player has, as the footer of Review says its own: at most three for where the player is, the most useful first (play or pause,
+/// the steps, Open in Review), never one that does nothing here, then "? all keys". Where it is (step n of m, the speed, playing or paused) is
+/// the strip's and the transport's, not the footer's. Blank while a dialog or popover is open. The same left inset as Review's footer.
 pub fn footer(s: &Rundr, v: &ChangeView, k: &Kit) -> El {
     let c = &k.c;
-    let read = s.walk_is_read();
-    let place = if v.walk.closing {
-        format!("After step {} \u{b7} The rest", v.steps().len())
-    } else if read {
-        format!("Step {} of {}{}", v.walk.step + 1, v.steps().len(), if v.walk.playing { " \u{b7} speaking" } else { "" })
-    } else {
-        format!("Step {} of {} \u{b7} {}x \u{b7} {}", v.walk.step + 1, v.steps().len(), walk_speed(v), if v.walk.playing { "playing" } else { "paused" })
-    };
-    let speak = if !s.speech.available() {
-        "space speaking is not available here"
-    } else if v.walk.playing {
-        "space pause"
-    } else {
-        "space speak the step"
-    };
-    let hint = if read {
-        format!("{speak} \u{b7} h l previous, next \u{b7} j k scroll \u{b7} ]c [c blocks \u{b7} Enter open in Review \u{b7} d map \u{b7} v play layout \u{b7} c note on a line")
-    } else if v.walk.closing {
-        "p previous \u{b7} r replay the last step \u{b7} press a file to open it in Review \u{b7} Enter open the first file in Review".to_owned()
-    } else {
-        "space play or pause \u{b7} n next \u{b7} p previous \u{b7} r replay \u{b7} < > speed \u{b7} m mute \u{b7} j k scroll the code \u{b7} Enter open in Review \u{b7} v read layout".to_owned()
-    };
+    let hints: Vec<&str> = if s.change_floating() { Vec::new() } else { walk_hints(s, v) };
+    let line = super::view::hint_line(s, &hints);
     row()
         .key("change-footer")
         .w_full()
         .h(28.0)
         .px(14.0)
-        .gap(12.0)
         .center_y()
         .fill(c.layer_01)
-        .child(text(place).font(k.ty.text_xsmall_medium).color(c.text_base).single_line().key("walk-position"))
-        .child(text(hint).font(k.ty.text_xsmall).color(c.text_muted).truncate().key("change-hint").grow(1.0).min_w(0.0))
+        .child(text(line).font(k.ty.small).color(c.text_faint).truncate().key("change-hint").grow(1.0).min_w(0.0))
+}
+
+/// The Walkthrough's hints for where the player is, in priority order: the voice (`p`, where there is one to play: the Read layout has nothing to
+/// play without a voice), the steps that can be reached (`h`, `l`), and the way into Review (`Enter`). The closing page has the last step before
+/// it (`h`), the replay of that step (where it can play) and the way into the rest.
+pub(super) fn walk_hints(s: &Rundr, v: &ChangeView) -> Vec<&'static str> {
+    let read = s.walk_is_read();
+    let voice = !read || s.speech.available();
+    let mut hints = Vec::new();
+    if v.walk.closing {
+        hints.push("h previous step");
+        if voice {
+            hints.push("r replays the last step");
+        }
+        hints.push("Enter opens the first file in Review");
+        return hints;
+    }
+    if voice {
+        hints.push(match (read, v.walk.playing) {
+            (true, true) => "p pauses",
+            (true, false) => "p speaks the step",
+            (false, _) => "p plays or pauses",
+        });
+    }
+    match (v.walk.previous_live().is_some(), v.walk.next_live().is_some() || !v.rest().is_empty()) {
+        (true, true) => hints.push("h l previous or next step"),
+        (true, false) => hints.push("h previous step"),
+        (false, true) => hints.push("l next step"),
+        (false, false) => {}
+    }
+    hints.push("Enter opens it in Review");
+    hints
 }

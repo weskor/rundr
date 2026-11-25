@@ -173,13 +173,13 @@ fn a_hunk_is_named_by_its_signature_and_by_path_and_line_where_git_found_none() 
 }
 
 #[test]
-fn the_bar_says_how_many_lines_are_unmodified_and_which_and_opening_it_turns_them_into_rows() {
+fn the_bar_says_how_many_lines_are_unchanged_and_which_and_opening_it_turns_them_into_rows() {
     let mut v = view();
     let bar = Row::Bar { f: 0, gap: 1 };
     let before = v.rows.len();
-    assert_eq!(v.bar_text(0, 1), format!("{} unmodified lines", fixture::PARSE_GAP));
-    assert_eq!(v.bar_text(0, 0), "6 unmodified lines");
-    assert_eq!(v.bar_text(1, 0), format!("{} unmodified lines", fixture::FOLD_GAP));
+    assert_eq!(v.bar_text(0, 1), format!("{} unchanged lines", fixture::PARSE_GAP));
+    assert_eq!(v.bar_text(0, 0), "6 unchanged lines");
+    assert_eq!(v.bar_text(1, 0), format!("{} unchanged lines", fixture::FOLD_GAP));
     // The numbers of the lines it stands for: the new side's, from the line after the hunk above to the one before the next.
     assert_eq!((v.bar_range(0, 0).as_str(), v.bar_range(0, 1).as_str(), v.bar_range(1, 0).as_str()), ("1\u{2013}6", "17\u{2013}37", "1\u{2013}26"));
     v.cursor = at(&v, bar);
@@ -212,7 +212,7 @@ fn a_chunk_press_opens_twenty_lines_next_to_the_hunk_and_leaves_the_rest_of_the_
     // range is that one line.
     let mut v = chunked(0, 1, Open::Up);
     assert_eq!(v.rows.len(), rows + 20, "twenty rows more, the bar stays");
-    assert_eq!((v.bar_text(0, 1).as_str(), v.bar_range(0, 1).as_str()), ("1 unmodified line", "17"));
+    assert_eq!((v.bar_text(0, 1).as_str(), v.bar_range(0, 1).as_str()), ("1 unchanged line", "17"));
     let numbers = |v: &ChangeView| -> Vec<u32> { v.rows.iter().filter_map(|r| if let Row::Ctx { f: 0, gap: 1, new, .. } = r { Some(*new) } else { None }).collect() };
     assert_eq!((numbers(&v).first(), numbers(&v).last()), (Some(&18), Some(&37)));
     let (bar, hunk) = (at(&v, Row::Bar { f: 0, gap: 1 }), at(&v, Row::Hunk { f: 0, h: 1 }));
@@ -226,7 +226,7 @@ fn a_chunk_press_opens_twenty_lines_next_to_the_hunk_and_leaves_the_rest_of_the_
     // Down: the twenty lines under the first hunk, above the bar, which keeps the last line.
     let v = chunked(0, 1, Open::Down);
     assert_eq!(v.rows.len(), rows + 20);
-    assert_eq!((v.bar_text(0, 1).as_str(), v.bar_range(0, 1).as_str()), ("1 unmodified line", "37"));
+    assert_eq!((v.bar_text(0, 1).as_str(), v.bar_range(0, 1).as_str()), ("1 unchanged line", "37"));
     assert_eq!((numbers(&v).first(), numbers(&v).last()), (Some(&17), Some(&36)));
     let bar = at(&v, Row::Bar { f: 0, gap: 1 });
     assert!(v.rows[bar - 20..bar].iter().all(|r| matches!(r, Row::Ctx { f: 0, gap: 1, .. })), "they are above the bar");
@@ -236,7 +236,7 @@ fn a_chunk_press_opens_twenty_lines_next_to_the_hunk_and_leaves_the_rest_of_the_
 fn the_first_bar_grows_from_its_hunk_up_or_from_the_top_of_the_file_down_and_the_last_only_downward() {
     // fold.rs has 26 unchanged lines above its hunk. Up: the 20 against the hunk, then the 6 that are left.
     let mut v = chunked(1, 0, Open::Up);
-    assert_eq!((v.bar_text(1, 0).as_str(), v.bar_range(1, 0).as_str()), ("6 unmodified lines", "1\u{2013}6"));
+    assert_eq!((v.bar_text(1, 0).as_str(), v.bar_range(1, 0).as_str()), ("6 unchanged lines", "1\u{2013}6"));
     v.cursor = at(&v, Row::Bar { f: 1, gap: 0 });
     assert_eq!(v.open_chunk_at_cursor(Open::Up), Ok(true));
     assert!(!v.rows.iter().any(|r| matches!(r, Row::Bar { f: 1, gap: 0 })), "the second chunk was the last");
@@ -245,7 +245,7 @@ fn the_first_bar_grows_from_its_hunk_up_or_from_the_top_of_the_file_down_and_the
     assert_eq!(v.bar_range(1, 0), "21\u{2013}26");
     // The file's texts show how many lines follow its hunk: nine, a bar of their own that opens only downward.
     let mut v = chunked(1, 0, Open::All);
-    assert_eq!((v.bar_text(1, 1).as_str(), v.bar_range(1, 1).as_str()), ("9 unmodified lines", "35\u{2013}43"));
+    assert_eq!((v.bar_text(1, 1).as_str(), v.bar_range(1, 1).as_str()), ("9 unchanged lines", "35\u{2013}43"));
     let (bar, rows) = (at(&v, Row::Bar { f: 1, gap: 1 }), v.rows.clone());
     v.cursor = bar;
     assert_eq!(v.open_chunk_at_cursor(Open::Up), Ok(true), "on a bar, so the key is used");
@@ -269,7 +269,7 @@ fn pressing_a_hunk_header_opens_twenty_lines_above_and_below_it() {
     v.texts_arrived(want, Ok((all[0].old.clone(), all[0].new.clone()))).unwrap();
     // 20 of the 21 lines above it (a bar keeps the last one); nothing below it, the file ends there.
     assert_eq!(v.rows.len(), before + 20);
-    assert_eq!(v.bar_text(0, 1), "1 unmodified line");
+    assert_eq!(v.bar_text(0, 1), "1 unchanged line");
     assert_eq!(v.rows[v.cursor], hunk, "the cursor stays on the header it pressed");
     // Pressing again opens the rest.
     v.open_at_cursor(&mut tx()).unwrap();
@@ -439,7 +439,7 @@ fn a_space_on_another_machine_has_no_view_and_says_so() {
     let mut rt = runtime(s, (1000.0, 640.0));
     rt.frame(1.0 / 60.0);
     let said: Vec<String> = rt.elements().iter().filter(|e| e.text.is_some() && e.path.contains("change-remote")).filter_map(|e| e.text.clone()).collect();
-    assert!(said.iter().any(|t| t == "Change view works on this computer only"), "{said:?}");
+    assert!(said.iter().any(|t| t == "Changes are read on this computer only"), "{said:?}");
 }
 
 #[test]
@@ -830,13 +830,13 @@ pub(super) fn press(s: &mut Rundr, name: &str, tx: &mut Tx) -> bool {
 
 /// `change-review` with the rows 0 to 8 in sight (the file's header, the bar, the first hunk's header and its first five
 /// lines: the changed ones are the 4th and 5th of the hunk), as the list would report them.
-fn reading(name: &str) -> Rundr {
+pub(super) fn reading(name: &str) -> Rundr {
     let mut s = scene(name, "change-review");
     assert!(s.change_visible("sp1", 0..9));
     s
 }
 
-fn seen(s: &Rundr) -> u32 {
+pub(super) fn seen(s: &Rundr) -> u32 {
     s.changes["sp1"].total().lines_seen
 }
 
@@ -874,14 +874,15 @@ fn nothing_is_read_before_a_key_has_been_handled_and_the_dwell_is_not_cut_short(
 fn every_condition_of_reading_gates_it_and_when_it_lifts_the_time_starts_afresh() {
     let dwell = dwell::line_secs();
     type Flip = fn(&mut Rundr);
-    let gates: [(&str, Flip, Flip); 5] = [
-        ("the window is not active", |s| s.window_active = false, |s| s.window_active = true),
-        ("an overlay is open", |s| s.overlays.push(crate::state::Overlay::Help), |s| s.overlays.clear()),
-        ("the search field is open", |s| s.changes.get_mut("sp1").unwrap().search.open = true, |s| s.changes.get_mut("sp1").unwrap().search.open = false),
-        ("the view is in Walkthrough", |s| s.changes.get_mut("sp1").unwrap().mode = Mode::Walkthrough, |s| s.changes.get_mut("sp1").unwrap().mode = Mode::Review),
-        ("the view is behind a tab", |s| s.ui.change.get_mut("sp1").unwrap().front = false, |s| s.ui.change.get_mut("sp1").unwrap().front = true),
+    // Each gate with whether closing it ends the movement that opened the dwell: a window that loses focus does not (the person comes back to the place), the others do.
+    let gates: [(&str, Flip, Flip, bool); 5] = [
+        ("the window is not active", |s| s.window_active = false, |s| s.window_active = true, false),
+        ("an overlay is open", |s| s.overlays.push(crate::state::Overlay::Help), |s| s.overlays.clear(), true),
+        ("the search field is open", |s| s.changes.get_mut("sp1").unwrap().search.open = true, |s| s.changes.get_mut("sp1").unwrap().search.open = false, true),
+        ("the view is in Walkthrough", |s| s.changes.get_mut("sp1").unwrap().mode = Mode::Walkthrough, |s| s.changes.get_mut("sp1").unwrap().mode = Mode::Review, true),
+        ("the view is behind a tab", |s| s.ui.change.get_mut("sp1").unwrap().front = false, |s| s.ui.change.get_mut("sp1").unwrap().front = true, true),
     ];
-    for (n, (what, close, lift)) in gates.into_iter().enumerate() {
+    for (n, (what, close, lift, ends)) in gates.into_iter().enumerate() {
         let mut s = reading(&format!("gate-{n}"));
         let mut tx = Tx::default();
         assert!(press(&mut s, "j", &mut tx));
@@ -892,18 +893,18 @@ fn every_condition_of_reading_gates_it_and_when_it_lifts_the_time_starts_afresh(
         s.poll_change_at(50.0, &mut tx);
         assert_eq!(seen(&s), 0, "{what}: nothing is read");
         lift(&mut s);
-        if n == 4 {
-            // Coming back to a view is opening it again: a key must be handled before anything counts.
+        if ends {
+            // What closed the gate was not movement and ended the movement that was: the screen is read again only after the next one.
             s.poll_change_at(60.0, &mut tx);
             s.poll_change_at(70.0, &mut tx);
-            assert_eq!(seen(&s), 0, "{what}: until a key is pressed");
+            assert_eq!(seen(&s), 0, "{what}: until the person moves again");
             assert!(press(&mut s, "j", &mut tx));
         }
         s.poll_change_at(100.0, &mut tx);
         s.poll_change_at(100.0 + dwell - 0.001, &mut tx);
         assert_eq!(seen(&s), 0, "{what}: the dwell starts when it lifts, not before");
         s.poll_change_at(100.0 + dwell, &mut tx);
-        assert_eq!(seen(&s), 2, "{what}: read once it has lifted for the dwell");
+        assert_eq!(seen(&s), 2, "{what}: read once it has lifted and a key has moved, for the dwell");
     }
 }
 
@@ -953,8 +954,12 @@ fn coverage_is_written_a_moment_after_the_last_change_and_when_the_view_is_left_
     assert_eq!(marked(), 1);
     s.run_as("space.select", serde_json::json!({ "id": "sp2" }), false, &mut tx);
     assert_eq!(marked(), 2, "both hunks of the file, written when the space was switched");
-    // And quitting: `M` ticked the file, which folded it. Enter unfolds it, and `m` on the bar above its first hunk takes that hunk's mark off.
+    // And quitting: `M` ticked the file, which folded it and took the cursor on to the next file's header. `gg` is back at the first file's: Enter unfolds
+    // it, and `m` on the bar above its first hunk takes that hunk's mark off.
     s.run_as("space.select", serde_json::json!({ "id": "sp1" }), false, &mut tx);
+    assert!(matches!(s.changes["sp1"].row(s.changes["sp1"].cursor), Some(Row::File(1))), "after M the cursor is on the next file's header");
+    assert!(press(&mut s, "g", &mut tx));
+    assert!(press(&mut s, "g", &mut tx));
     assert!(press(&mut s, "Enter", &mut tx));
     assert!(press(&mut s, "j", &mut tx));
     s.change_act(keys::Act::MarkHunk, &mut tx);
@@ -969,15 +974,15 @@ fn m_marks_the_hunk_under_the_cursor_and_shift_m_every_hunk_of_its_file_and_a_lo
     let mut tx = Tx::default();
     v.cursor = at(&v, Row::Line { f: 0, h: 1, i: 3 });
     assert_eq!(v.mark(false, 1.0, &mut tx), Ok(()));
-    assert_eq!(v.total().hunks_read, 1);
-    assert_eq!(v.hunk_figures(0, 1).map(|t| (t.read, t.tally.lines_seen)), Some((true, 3)), "all three changed lines of the marked hunk are seen");
-    assert_eq!(v.hunk_figures(0, 0).map(|t| t.read), Some(false));
+    assert_eq!(v.total().hunks_viewed, 1);
+    assert_eq!(v.hunk_figures(0, 1).map(|t| (t.viewed, t.tally.lines_seen)), Some((true, 3)), "all three changed lines of the marked hunk are seen");
+    assert_eq!(v.hunk_figures(0, 0).map(|t| t.viewed), Some(false));
     // Again: the mark comes off.
     assert_eq!(v.mark(false, 2.0, &mut tx), Ok(()));
-    assert_eq!(v.total().hunks_read, 0);
+    assert_eq!(v.total().hunks_viewed, 0);
     // M: every hunk of the file.
     assert_eq!(v.mark(true, 3.0, &mut tx), Ok(()));
-    assert_eq!((v.total().hunks_read, v.total().lines_seen), (2, 7));
+    assert_eq!((v.total().hunks_viewed, v.total().lines_seen), (2, 7));
     // The lock file: open its fold and put the cursor on its hunk; neither key counts or marks it.
     v.cursor = at(&v, Row::File(2));
     v.toggle_file(&mut tx);
@@ -1000,17 +1005,21 @@ fn steps_view(name: &str) -> ChangeView {
 }
 
 #[test]
-fn the_rail_lists_the_steps_and_each_one_is_checked_only_when_its_own_lines_are_read() {
+fn the_rail_lists_the_steps_and_each_one_is_checked_only_when_its_own_lines_are_read_by_hand() {
     let mut v = steps_view("rail-checks");
     let mut tx = Tx::default();
     assert!(v.has_rail());
     assert_eq!(v.steps().len(), 3);
     assert_eq!((0..3).map(|n| v.check_of(n)).collect::<Vec<_>>(), [Check::Open, Check::Open, Check::Context]);
-    // Seeing the lines of the first step's excerpt (lines 3 and 4 of the first hunk) checks it and not the second.
+    // Scrolling past the lines of the first step's excerpt (lines 3 and 4 of the first hunk) in Review sees them and checks nothing: a step is done by
+    // a manual arrival at it that stayed, or by marking its hunk.
     v.cursor = at(&v, Row::Line { f: 0, h: 0, i: 3 });
     let index = v.index.clone().unwrap();
     let (file, hunk) = (&index.files[0], &index.files[0].hunks[0]);
     assert!(v.cover.mark_seen(&index, file, hunk, &[3, 4], 1.0));
+    assert_eq!((0..3).map(|n| v.check_of(n)).collect::<Vec<_>>(), [Check::Open, Check::Open, Check::Context]);
+    // The player's dwell on the first step counts its lines through the walkthrough: that step is done, and not the second.
+    assert!(v.cover.mark_walkthrough(&index, file, hunk, &[3, 4], 1.5));
     assert_eq!((0..3).map(|n| v.check_of(n)).collect::<Vec<_>>(), [Check::Done, Check::Open, Check::Context]);
     // Marking the hunk checks the second as well; the step over unchanged lines stays a dash until its own hunk is marked.
     v.mark(false, 2.0, &mut tx).unwrap();
@@ -1212,28 +1221,29 @@ fn goto_unfolds_a_folded_file_and_lands_on_the_line_and_leaves_an_open_file_buff
 }
 
 #[test]
-fn the_closing_summary_counts_the_hunks_by_where_they_stand_and_lists_each_in_that_order() {
+fn the_summary_counts_the_hunks_by_where_they_stand_and_lists_each_in_that_order() {
     let v = session_view("summary", fixture::Seed { reading: fixture::Reading::Marked, notes: true, ..Default::default() });
     let summary = v.summary().unwrap();
     let f = summary.figures;
-    assert_eq!((f.hunks_reviewed, f.hunks_scrolled, f.hunks_pending, f.lines_seen, f.lines_total, f.notes), (1, 1, 1, 5, 10, 2));
+    assert_eq!((f.hunks_viewed, f.hunks_seen, f.hunks_unseen, f.lines_seen, f.lines_total, f.notes), (1, 1, 1, 5, 10, 2));
+    assert_eq!((f.files_viewed, f.files_total), (0, 2), "a file is viewed when every one of its hunks is: parse.rs has one of two marked");
     let listed: Vec<(Standing, usize, usize, &str)> = summary.hunks.iter().map(|h| (h.standing, h.f, h.h, h.title.as_str())).collect();
     assert_eq!(
         listed,
-        [(Standing::Reviewed, 0, 0, fixture::PARSE_FIRST), (Standing::Scrolled, 0, 1, fixture::PARSE_SECOND), (Standing::Pending, 1, 0, fixture::FOLD_FIRST)],
-        "reviewed (marked), only scrolled past, pending: each a place the cursor can go to"
+        [(Standing::Viewed, 0, 0, fixture::PARSE_FIRST), (Standing::Seen, 0, 1, fixture::PARSE_SECOND), (Standing::NotSeen, 1, 0, fixture::FOLD_FIRST)],
+        "viewed (marked), seen but not viewed, not seen: each a place the cursor can go to"
     );
-    assert_eq!(f.hunks_reviewed + f.hunks_scrolled + f.hunks_pending, v.total().hunks_total, "the three add up to the hunks that count");
+    assert_eq!(f.hunks_viewed + f.hunks_seen + f.hunks_unseen, v.total().hunks_total, "the three add up to the hunks that count");
     let untouched = session_view("summary-none", fixture::Seed::default()).summary().unwrap();
-    assert_eq!((untouched.figures.hunks_pending, untouched.figures.lines_seen, untouched.figures.notes), (3, 0, 0));
+    assert_eq!((untouched.figures.hunks_unseen, untouched.figures.lines_seen, untouched.figures.notes), (3, 0, 0));
 }
 
 #[test]
 fn the_summary_tiles_say_hunk_for_one_and_hunks_for_any_other_count() {
     for (standing, one, many) in [
-        (Standing::Reviewed, "Hunk reviewed", "Hunks reviewed"),
-        (Standing::Scrolled, "Hunk only scrolled past", "Hunks only scrolled past"),
-        (Standing::Pending, "Hunk pending", "Hunks pending"),
+        (Standing::Viewed, "Hunk viewed", "Hunks viewed"),
+        (Standing::Seen, "Hunk seen, not viewed", "Hunks seen, not viewed"),
+        (Standing::NotSeen, "Hunk not seen", "Hunks not seen"),
     ] {
         assert_eq!(summary_hunk_label(standing, 0), many);
         assert_eq!(summary_hunk_label(standing, 1), one);
@@ -1242,7 +1252,7 @@ fn the_summary_tiles_say_hunk_for_one_and_hunks_for_any_other_count() {
 }
 
 #[test]
-fn the_footer_offers_the_summary_when_the_last_hunk_that_counts_becomes_read_and_not_for_a_change_already_read() {
+fn the_footer_offers_the_summary_when_the_last_file_that_counts_becomes_viewed_and_not_for_a_change_already_viewed() {
     let mut v = session_view("offer", fixture::Seed::default());
     v.watch_offer();
     assert!(!v.offer && v.was_read == Some(false));
@@ -1250,9 +1260,9 @@ fn the_footer_offers_the_summary_when_the_last_hunk_that_counts_becomes_read_and
         v.cursor = at(&v, Row::File(f));
         v.mark(true, 1.0, &mut Tx::default()).unwrap();
     }
-    assert!(v.all_read());
+    assert!(v.all_viewed());
     v.watch_offer();
-    assert!(v.offer, "the last one was just read");
+    assert!(v.offer, "the last one was just viewed");
     // `M` ticked both files, which folded them: the first is opened to reach its first hunk.
     v.cursor = at(&v, Row::File(0));
     v.toggle_file(&mut Tx::default());
@@ -1260,7 +1270,7 @@ fn the_footer_offers_the_summary_when_the_last_hunk_that_counts_becomes_read_and
     v.mark(false, 2.0, &mut Tx::default()).unwrap();
     v.watch_offer();
     assert!(!v.offer, "a hunk unmarked: nothing to offer");
-    // A change that is read already when its view opens offers nothing: its session has the reading, and the view starts from it.
+    // A change that is viewed already when its view opens offers nothing: its session has the marks, and the view starts from them.
     let root = home("offer-done").join("explain");
     let _ = std::fs::remove_dir_all(&root);
     let mut first = ChangeView::ready(1, fixture::loaded(&root, fixture::Seed::default()), None);
@@ -1270,7 +1280,7 @@ fn the_footer_offers_the_summary_when_the_last_hunk_that_counts_becomes_read_and
     }
     first.cover.flush().unwrap();
     let mut done = ChangeView::ready(2, fixture::loaded(&root, fixture::Seed::default()), None);
-    assert!(done.all_read() && done.was_read == Some(true));
+    assert!(done.all_viewed() && done.was_read == Some(true));
     done.watch_offer();
     assert!(!done.offer);
 }
@@ -1564,12 +1574,16 @@ fn the_players_keys_are_bound_in_the_player_only_and_tab_is_nobody_s() {
     let mut tx = Tx::default();
     assert!(press(&mut s, "l", &mut tx));
     assert_eq!(playing(&s).step, 1);
-    assert!(press(&mut s, "p", &mut tx) && playing(&s).step == 0);
-    assert!(press(&mut s, "n", &mut tx) && playing(&s).step == 1, "n is the next step here, the next match in Review");
+    assert!(press(&mut s, "h", &mut tx) && playing(&s).step == 0);
+    assert!(press(&mut s, "l", &mut tx) && playing(&s).step == 1);
+    assert!(press(&mut s, "n", &mut tx));
+    assert_eq!(playing(&s).step, 1, "n is the next match, and the player has no search: it is not the next step");
     assert!(press(&mut s, ">", &mut tx) && playing(&s).speed == 1);
     assert!(press(&mut s, "<", &mut tx) && playing(&s).speed == 0);
-    assert!(press(&mut s, " ", &mut tx) && playing(&s).playing, "space plays");
-    assert!(press(&mut s, " ", &mut tx) && !playing(&s).playing, "and pauses");
+    assert!(press(&mut s, "p", &mut tx) && playing(&s).playing, "p plays");
+    assert!(press(&mut s, "p", &mut tx) && !playing(&s).playing, "and pauses");
+    assert!(press(&mut s, " ", &mut tx) && press(&mut s, "x", &mut tx), "space is the leader: it takes the key after it");
+    assert!(!playing(&s).playing, "and is never play or pause");
     let tab = rune::KeyEvent { key: rune::Key::Tab, mods: rune::Mods::default() };
     assert!(!s.change_key(&tab, &mut tx), "Tab is never taken");
     // In Review the same keys are not the player's: they are not taken (and w, which is how Review gets back, is).
@@ -1660,7 +1674,7 @@ fn the_caption_scrolls_to_the_word_being_spoken_by_whole_lines_and_the_diagram_i
     assert_eq!(*tops.last().unwrap(), (total - 4.0) * 26.0, "the last words are on the last four lines");
     // The diagram's need is worked out once for a width and a column and again when either changes.
     let a = v.need(724.0, 675.0);
-    assert!(a.full > 0.0 && a.roomy >= a.full);
+    assert!(a.full > 0.0);
     assert_eq!(a, v.need(724.0, 675.0));
     assert_ne!(v.need(300.0, 675.0), a, "a narrower stage has another arrangement or scale");
     assert_eq!(v.need(0.0, 675.0), super::diagram::Need::default(), "no stage laid out yet");
@@ -1730,7 +1744,7 @@ fn equals_minus_and_backslash_resize_the_code_by_three_rows_from_what_is_shown_h
     use super::diagram::Need;
     use super::sizing::{Ask, sizes};
     let mut s = player("walk-code-keys");
-    let ask = |share| Ask { column: 675.0, caption_lines: 3, need: Need { full: 140.0, roomy: 140.0 }, rows: 2, share };
+    let ask = |share| Ask { column: 675.0, caption_lines: 3, need: Need { full: 140.0 }, rows: 60, share };
     let show = |s: &Rundr| s.changes["sp1"].sized.set(Some(sizes(ask(s.ui.walk_code))));
     let code = |s: &Rundr| s.changes["sp1"].sized.get().unwrap().code;
     let mut tx = tx();
@@ -1800,7 +1814,7 @@ fn the_players_code_share_is_auto_until_the_boundary_is_dragged_then_follows_the
     use super::sizing::{Ask, sizes};
     let mut s = scene("walk-code-ui", "change-walk");
     assert_eq!(s.ui.walk_code, None, "auto by default");
-    let ask = |share| Ask { column: 800.0, caption_lines: 3, need: Need { full: 180.0, roomy: 220.0 }, rows: 60, share };
+    let ask = |share| Ask { column: 800.0, caption_lines: 3, need: Need { full: 180.0 }, rows: 60, share };
     let auto = sizes(ask(None));
     let from = auto.code;
     // A press that did not move a point is not a drag: auto stays auto.
@@ -2041,8 +2055,8 @@ mod voice {
         frames(&mut s, now, now + 6.0);
         assert!(word(&s) > 2, "word {}", word(&s));
         assert_eq!(spoken(&calls), 1, "nothing more is spoken");
-        // `m` in the player is the same key as the mute button.
-        assert!(press(&mut s, "m", &mut tx));
+        // `space u` in the player is the same key as the mute button.
+        assert!(press(&mut s, " ", &mut tx) && press(&mut s, "u", &mut tx));
         assert!(s.settings.speak_narration);
     }
 

@@ -52,9 +52,11 @@ impl Tree {
         self.elements().iter().find(|e| e["focused"] == true).map(|e| e["path"].as_str().unwrap_or_default().to_owned())
     }
 
-    /// `row N of M`, as the footer says.
+    /// `row N of M`: the footer's position has it as its tooltip.
     fn rows(&self) -> (usize, usize) {
-        let numbers: Vec<usize> = self.text("change-rows").split_whitespace().filter_map(|w| w.parse().ok()).collect();
+        let found = self.with_key("change-position");
+        assert_eq!(found.len(), 1, "one position in the footer");
+        let numbers: Vec<usize> = found[0]["help"].as_str().unwrap_or_default().split_whitespace().filter_map(|w| w.parse().ok()).collect();
         (numbers[0], numbers[1])
     }
 
@@ -188,10 +190,10 @@ fn escape_closes_the_prompt_sends_nothing_and_the_keys_are_the_views_again() {
 }
 
 #[test]
-fn space_a_asks_about_the_cursors_line_or_the_selection_and_says_why_on_a_header() {
+fn a_asks_about_the_cursors_line_or_the_selection_and_says_why_on_a_header() {
     // On the first file's header there is no line: a toast says so and nothing opens.
     let mut s = Script::new();
-    s.key(" ").key("a");
+    s.key("a");
     let none = s.tree(REVIEW);
     assert!(!none.has("change-ask") && none.says("Put the cursor on a line of a hunk"));
     // Down to the first line of the first hunk: the prompt asks about it alone.
@@ -199,7 +201,7 @@ fn space_a_asks_about_the_cursors_line_or_the_selection_and_says_why_on_a_header
     for _ in 0..3 {
         s.key("j");
     }
-    s.key(" ").key("a");
+    s.key("a");
     let line = s.tree(REVIEW);
     assert_eq!(line.text("change-ask-place"), "src/review/parse.rs:7");
     assert!(line.focused().is_some_and(|p| p.contains("change-ask-input")));
@@ -210,7 +212,7 @@ fn space_a_asks_about_the_cursors_line_or_the_selection_and_says_why_on_a_header
     }
     let t = s.t;
     s.push(json!({ "t": t, "type": "key", "name": "V", "shift": true }));
-    s.key("j").key(" ").key("a");
+    s.key("j").key("a");
     assert_eq!(s.tree(REVIEW).text("change-ask-place"), "src/review/parse.rs:7-8");
     s.type_text("Is this right?").key("Enter");
     let copied = s.tree(REVIEW);

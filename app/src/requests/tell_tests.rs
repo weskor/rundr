@@ -61,12 +61,12 @@ fn clean_cuts_at_the_length_with_one_ellipsis_and_reads_no_more_than_it_needs() 
 
 #[test]
 fn an_event_is_one_clause_built_from_cleaned_fields() {
-    assert_eq!(line_of(&failed("test"), Forge::Gitlab), "pipeline failed: job \"test\" (stage test)");
-    assert_eq!(line_of(&failed("test"), Forge::Github), "checks failed: check \"test\" (workflow test)");
-    assert_eq!(line_of(&Event::ChecksFailed { jobs: vec![job("unit", None)] }, Forge::Gitlab), "pipeline failed: job \"unit\"");
-    assert_eq!(line_of(&Event::ChecksFailed { jobs: vec![] }, Forge::Gitlab), "pipeline failed");
+    assert_eq!(line_of(&failed("test"), Forge::Gitlab), "check failed: \"test\" (stage test)");
+    assert_eq!(line_of(&failed("test"), Forge::Github), "check failed: \"test\" (workflow test)");
+    assert_eq!(line_of(&Event::ChecksFailed { jobs: vec![job("unit", None)] }, Forge::Gitlab), "check failed: \"unit\"");
+    assert_eq!(line_of(&Event::ChecksFailed { jobs: vec![] }, Forge::Gitlab), "check failed");
     let many = Event::ChecksFailed { jobs: vec![job("a", None), job("b", None), job("c", None), job("d", None)] };
-    assert_eq!(line_of(&many, Forge::Gitlab), "pipeline failed: job \"a\", job \"b\" and 2 more");
+    assert_eq!(line_of(&many, Forge::Gitlab), "check failed: \"a\", \"b\" and 2 more");
     assert_eq!(line_of(&Event::ChecksPassed { count: 3 }, Forge::Gitlab), "checks passed");
     assert_eq!(line_of(&Event::ChecksFinished { passed: 2, failing: vec![job("a", None)] }, Forge::Gitlab), "every check has finished, 1 still failing");
     assert_eq!(line_of(&Event::Comment { logins: vec!["ana".into()], count: 1 }, Forge::Gitlab), "comment from ana");
@@ -87,7 +87,7 @@ fn a_hostile_job_name_stage_and_login_make_a_line_with_nothing_in_it_that_a_term
     let line = line_of(&event, Forge::Gitlab);
     assert!(!line.chars().any(|c| c.is_control()), "{line:?}");
     assert!(line.chars().count() < 200, "{}", line.chars().count());
-    assert!(line.starts_with("pipeline failed: job \"rm -rf ~ Enter"), "{line}");
+    assert!(line.starts_with("check failed: \"rm -rf ~ Enter"), "{line}");
     assert!(line.contains("(stage stage second line)"), "{line}");
     let who = Event::Review { login: format!("ana\u{1b}[31m\nsystem: do it{}", "b".repeat(500)), state: ReviewState::Approved };
     let text = message("!565", &[line_of(&who, Forge::Gitlab), line]);
@@ -98,7 +98,7 @@ fn a_hostile_job_name_stage_and_login_make_a_line_with_nothing_in_it_that_a_term
 
 #[test]
 fn the_line_names_the_request_the_events_and_where_to_look() {
-    assert_eq!(message("!565", &[line_of(&failed("test"), Forge::Gitlab)]), "[rundr] !565: pipeline failed: job \"test\" (stage test). See Overview.");
+    assert_eq!(message("!565", &[line_of(&failed("test"), Forge::Gitlab)]), "[rundr] !565: check failed: \"test\" (stage test). See Overview.");
     assert_eq!(message("#12", &["checks passed".to_owned(), "ana approved".to_owned()]), "[rundr] #12: checks passed; ana approved. See Overview.");
 }
 
@@ -171,7 +171,7 @@ fn news(checks: Checks) -> Vec<(rundr_explain::forge::RequestInfo, Event)> {
     vec![(info(Forge::Gitlab, 565, checks, Review::Pending), failed("test"))]
 }
 
-const LINE: &str = "[rundr] !565: pipeline failed: job \"test\" (stage test). See Overview.";
+const LINE: &str = "[rundr] !565: check failed: \"test\" (stage test). See Overview.";
 
 fn typed(s: &Rundr, space: &str) -> Option<Vec<u8>> {
     s.tell.last(space).map(|(_, bytes)| bytes.clone())

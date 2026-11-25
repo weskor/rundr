@@ -98,7 +98,7 @@ impl Rundr {
         if v.tree.card_w <= 0.0 {
             return 0.0;
         }
-        let rail = if v.rail_shown() { super::view::RAIL_W } else { 0.0 };
+        let rail = if self.change_rail_shown(v, space) { super::view::RAIL_W } else { 0.0 };
         let tree = self.change_tree_width(v, space).unwrap_or(0.0);
         (v.tree.card_w - 2.0 - rail - tree).max(0.0)
     }

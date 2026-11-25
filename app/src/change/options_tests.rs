@@ -144,13 +144,13 @@ fn whitespace_only_lines_are_not_marked_seen_by_dwell_while_hidden_and_come_back
     assert_eq!(cov.hunks[&render.hunks[0].id].seen, [11, 12, 13], "the removed truncate and the two lines that replace it");
     assert!(!cov.hunks.contains_key(&render.hunks[1].id), "the whitespace-only hunk has no entry at all");
     assert_eq!((v.total().lines_seen, v.total().lines_total), (5, 5));
-    // Read, so the file is viewed (but not folded: dwell never does that).
-    assert_eq!(v.tick(RENDER_F), Some(Tick::Viewed));
+    // Every line that counts is seen, and the file is not viewed by that (nor folded: dwell never does either).
+    assert_eq!(v.tick(RENDER_F), None);
     assert!(!v.diff.collapsed(RENDER_F));
     // Shown again, the 17 are in the totals and nobody has seen them.
     v.set_hide_whitespace(false);
     assert_eq!((v.total().lines_seen, v.total().lines_total), (5, 22));
-    assert_eq!(v.tick(RENDER_F), None, "the file is not read through any more");
+    assert_eq!(v.tick(RENDER_F), None, "and it was never viewed");
     assert!(!v.line_seen(0, 0, 6));
 }
 
@@ -166,7 +166,7 @@ fn m_on_a_whitespace_only_hunk_marks_nothing_while_it_is_hidden_and_the_whole_hu
     v.set_hide_whitespace(false);
     v.cursor = at(&v, Row::Hunk { f: 0, h: 1 });
     v.mark(false, 2.0, &mut Tx::default()).unwrap();
-    assert_eq!(v.hunk_figures(0, 1).map(|t| (t.read, t.tally.lines_seen)), Some((true, 4)));
+    assert_eq!(v.hunk_figures(0, 1).map(|t| (t.viewed, t.tally.lines_seen)), Some((true, 4)));
 }
 
 #[test]
@@ -223,7 +223,7 @@ fn a_wrapped_line_is_estimated_as_tall_as_its_lines_in_the_text_column_and_the_m
 }
 
 #[test]
-fn ticking_a_file_marks_every_hunk_folds_it_and_unticking_unfolds_it_and_takes_it_back() {
+fn ticking_a_file_marks_every_hunk_collapses_it_and_unticking_expands_it_and_takes_the_marks_back() {
     let mut v = ws_view("ws-tick", Reading::Nothing);
     let mut tx = Tx::default();
     assert_eq!(v.tick(RENDER_F), None);
@@ -240,7 +240,7 @@ fn ticking_a_file_marks_every_hunk_folds_it_and_unticking_unfolds_it_and_takes_i
     v.open_at_cursor(&mut tx).unwrap();
     assert!(!v.diff.collapsed(RENDER_F));
     assert_eq!(v.tick(RENDER_F), Some(Tick::Viewed));
-    // The box again: unticked, and what was read in it is taken back (fold or no fold).
+    // The box again: unticked, and the marks are taken back (collapsed or not).
     v.tick_file(RENDER_F, 2.0, &mut tx).unwrap();
     assert_eq!(v.tick(RENDER_F), None);
     assert!(!v.diff.collapsed(RENDER_F));
@@ -248,19 +248,21 @@ fn ticking_a_file_marks_every_hunk_folds_it_and_unticking_unfolds_it_and_takes_i
 }
 
 #[test]
-fn a_file_read_through_by_dwell_alone_is_ticked_and_not_folded_until_m_or_the_box_folds_it() {
+fn a_file_read_through_by_dwell_alone_is_not_viewed_and_not_collapsed_until_m_or_the_box_ticks_it() {
     let mut v = ws_view("ws-dwell-tick", Reading::Nothing);
     let mut tx = Tx::default();
     let index = v.index.clone().unwrap();
     let table = &index.files[TABLE_F];
     assert!(v.cover.mark_seen(&index, table, &table.hunks[0], &[2], 1.0));
-    assert_eq!(v.tick(TABLE_F), Some(Tick::Viewed));
+    assert_eq!(v.cover.summary().files["src/table.rs"].lines_seen, 1, "the line is seen");
+    assert_eq!(v.tick(TABLE_F), None, "and the file is not viewed by it, whatever is seen");
     assert!(!v.diff.collapsed(TABLE_F), "no surprise jump while reading");
-    assert!(!v.cover.all_marked(table), "seen, not marked");
-    assert!(v.cover.file().files.contains_key(TABLE), "it is recorded as viewed, for a refresh");
-    // The box: marks the hunks, folds it, and it stays ticked.
+    assert!(!rundr_explain::coverage::all_viewed(table, &v.cover.file(), &v.cover.excluded()), "seen, not marked");
+    assert!(!v.cover.file().files.contains_key(TABLE), "no entry is recorded for it");
+    // The box: marks the hunks, collapses it, and it stays ticked.
     v.tick_file(TABLE_F, 2.0, &mut tx).unwrap();
-    assert!(v.diff.collapsed(TABLE_F) && v.tick(TABLE_F) == Some(Tick::Viewed) && v.cover.all_marked(table));
+    assert!(v.diff.collapsed(TABLE_F) && v.tick(TABLE_F) == Some(Tick::Viewed) && rundr_explain::coverage::all_viewed(table, &v.cover.file(), &v.cover.excluded()));
+    assert!(v.cover.file().files.contains_key(TABLE));
 }
 
 #[test]
@@ -281,10 +283,10 @@ fn a_refresh_keeps_a_file_whose_hunks_are_the_same_ticked_and_folded_and_opens_t
     let mut v = ChangeView::ready(1, fixture_ws::loaded(&root, Reading::Nothing), None);
     v.tick_file(RENDER_F, 1.0, &mut tx).unwrap();
     v.tick_file(TABLE_F, 1.0, &mut tx).unwrap();
-    // layout.rs: read through (its one hunk: dwell), and a note on it.
+    // layout.rs: ticked too (its one hunk), and a note on it.
     let index = v.index.clone().unwrap();
     let layout = &index.files[LAYOUT_F];
-    assert!(v.cover.mark_seen(&index, layout, &layout.hunks[0], &[2, 3, 4, 5], 1.0));
+    v.tick_file(LAYOUT_F, 1.0, &mut tx).unwrap();
     assert_eq!(v.tick(LAYOUT_F), Some(Tick::Viewed));
     v.cover.flush().unwrap();
     let old_digest = rundr_explain::coverage::file_digest(layout);
@@ -304,8 +306,8 @@ fn a_refresh_keeps_a_file_whose_hunks_are_the_same_ticked_and_folded_and_opens_t
     let l = f(LAYOUT);
     assert_eq!(v.tick(l), Some(Tick::Changed));
     assert!(!v.diff.collapsed(l));
-    assert_eq!(v.hunk_figures(l, 0).map(|t| (t.read, t.tally.lines_seen)), Some((true, 4)), "the hunk whose id did not change is as it was");
-    assert_eq!(v.hunk_figures(l, 1).map(|t| (t.read, t.tally.lines_seen)), Some((false, 0)), "the new hunk is unseen");
+    assert_eq!(v.hunk_figures(l, 0).map(|t| (t.viewed, t.tally.lines_seen)), Some((true, 4)), "the hunk whose id did not change is as it was");
+    assert_eq!(v.hunk_figures(l, 1).map(|t| (t.viewed, t.tally.lines_seen)), Some((false, 0)), "the new hunk is unseen");
     assert_eq!(v.cover.file().files[LAYOUT].digest, old_digest, "what was seen is what the digest says, so it differs from the file now");
     // A file that is new in the range has no badge and no entry.
     assert_eq!(v.tick(f(DEPTH)), None);
@@ -326,13 +328,14 @@ fn a_refresh_keeps_a_file_whose_hunks_are_the_same_ticked_and_folded_and_opens_t
 }
 
 #[test]
-fn a_changed_file_whose_new_hunks_are_all_read_by_dwell_is_ticked_again() {
+fn a_changed_file_stays_changed_while_its_new_hunks_are_only_seen_and_is_viewed_again_when_they_are_marked() {
     let root = home("ws-carry-dwell").join("explain");
     let _ = std::fs::remove_dir_all(&root);
     let mut v = ChangeView::ready(1, fixture_ws::loaded(&root, Reading::Nothing), None);
     let index = v.index.clone().unwrap();
     let layout = &index.files[LAYOUT_F];
-    v.cover.mark_seen(&index, layout, &layout.hunks[0], &[2, 3, 4, 5], 1.0);
+    v.cover.toggle_marked(&index, layout, &[0], 1.0);
+    assert_eq!(v.tick(LAYOUT_F), Some(Tick::Viewed), "its one hunk is marked");
     let (cover, notes) = (v.cover.clone(), v.notes.clone());
     v.fill_carrying(fixture_ws::pushed(&root), None, Some(Left { cover: &cover, notes: &notes, draft: "", now: 2.0 }));
     let l = v.diff.file_index(LAYOUT).unwrap();
@@ -340,8 +343,10 @@ fn a_changed_file_whose_new_hunks_are_all_read_by_dwell_is_ticked_again() {
     let index = v.index.clone().unwrap();
     let layout = &index.files[l];
     v.cover.mark_seen(&index, layout, &layout.hunks[1], &[1], 3.0);
-    assert_eq!(v.tick(l), Some(Tick::Viewed), "everything in the file has been read now");
-    assert!(!v.diff.collapsed(l), "dwell does not fold it");
+    assert_eq!(v.tick(l), Some(Tick::Changed), "seeing every line of the new hunk does not make the file viewed again");
+    v.cover.toggle_marked(&index, layout, &[1], 4.0);
+    assert_eq!(v.tick(l), Some(Tick::Viewed), "marking it does");
+    assert!(!v.diff.collapsed(l), "marking a hunk does not collapse the file");
 }
 
 #[test]

@@ -182,6 +182,13 @@ pub static REGENERATE: Icon = Icon {
     view: 16.0,
     body: r#"<path d="M14.5 8.5A6 6 0 1 1 8.5 2.5" stroke="currentColor" fill="none" stroke-linecap="round"/><path d="M6 0.5L8.5 2.5L6 4.5" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"/>"#,
 };
+/// The Change view's "Regenerate walkthrough" (a four-pointed spark): the model is asked, which is not what the circular arrow above means
+/// ("read it again"). A filled star on whole and half units, so it is as crisp at scale 1 as the glyphs around it.
+pub static GENERATE: Icon = Icon {
+    name: "rundr-generate",
+    view: 16.0,
+    body: r#"<path d="M8.5 1.5L10 7L15.5 8.5L10 10L8.5 15.5L7 10L1.5 8.5L7 7Z" fill="currentColor"/>"#,
+};
 /// The progress list's done mark (a tick): two 45 degree runs through pixel centres. Drawn directly (rune's `check-small` is soft at
 /// scale 1: ridge 0.12), measured with the diagram glyphs.
 pub static CHECK: Icon = Icon {
@@ -487,7 +494,7 @@ mod tests {
     /// so they are as crisp at scale 1 as the icons rundr keeps of rune's (ridge share over `SOFT`).
     #[test]
     fn the_diagram_glyphs_and_the_transport_icons_are_crisp_at_scale_1() {
-        let glyphs: [(&Icon, u32); 19] = [
+        let glyphs: [(&Icon, u32); 20] = [
             (&KIND_FILE, 14),
             (&KIND_MODULE, 14),
             (&KIND_FUNCTION, 14),
@@ -504,6 +511,7 @@ mod tests {
             (&SPEAKER, 16),
             (&SPEAKER_MUTED, 16),
             (&REGENERATE, 16),
+            (&GENERATE, 16),
             (&CHECK, 16),
             (&RECENTRE, 16),
             (&EYE, 12),

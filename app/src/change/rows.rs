@@ -334,8 +334,9 @@ pub fn line_number(l: &Line) -> u32 {
     l.new.or(l.old).unwrap_or(0)
 }
 
-/// What the status line says about the cursor: `file 3/26 · hunk 7/41 · line 212`.
-pub fn position(diff: &DiffState, rows: &[Row], cursor: usize) -> String {
+/// What the status line says about the cursor: `file 3 of 26 · hunk 7 of 41 · line 212`. `counted` is how many of the hunks count toward the figures
+/// (the sub-bar's "of 3 hunks"): where it is fewer than all of them (a lock file's, a deleted file's) the hunk says so, `hunk 1 of 5 (3 counted)`.
+pub fn position(diff: &DiffState, rows: &[Row], cursor: usize, counted: usize) -> String {
     let Some(&row) = rows.get(cursor) else { return String::new() };
     // A line of a whole-file buffer belongs to no file of the diff: the buffer says where the cursor is.
     if matches!(row, Row::Code { .. } | Row::HiddenTests { .. }) {
@@ -345,14 +346,17 @@ pub fn position(diff: &DiffState, rows: &[Row], cursor: usize) -> String {
     let f = row.file();
     let total: usize = files.iter().map(|f| f.hunks.len()).sum();
     let before: usize = files.iter().take(f).map(|f| f.hunks.len()).sum();
-    let mut out = format!("file {}/{}", f + 1, files.len());
+    let mut out = format!("file {} of {}", f + 1, files.len());
     let hunk = match row {
         Row::Hunk { h, .. } | Row::Ws { h, .. } | Row::Line { h, .. } | Row::Saved { h, .. } | Row::Thread { h, .. } | Row::Compose { h, .. } => Some(h as usize),
         Row::Bar { gap, .. } | Row::Ctx { gap, .. } => Some(gap as usize).filter(|g| *g < files[f].hunks.len()),
         Row::File(_) | Row::Note(_) | Row::Code { .. } | Row::HiddenTests { .. } => None,
     };
     if let Some(h) = hunk {
-        out.push_str(&format!(" \u{b7} hunk {}/{total}", before + h + 1));
+        out.push_str(&format!(" \u{b7} hunk {} of {total}", before + h + 1));
+        if counted != total {
+            out.push_str(&format!(" ({counted} counted)"));
+        }
     }
     match row {
         Row::Line { h, i, .. } => {
@@ -362,7 +366,7 @@ pub fn position(diff: &DiffState, rows: &[Row], cursor: usize) -> String {
         }
         Row::Ctx { new, .. } => out.push_str(&format!(" \u{b7} line {new}")),
         Row::Saved { .. } => out.push_str(" \u{b7} note"),
-        Row::Thread { .. } => out.push_str(" \u{b7} discussion"),
+        Row::Thread { .. } => out.push_str(" \u{b7} thread"),
         _ => {}
     }
     out
@@ -753,11 +757,12 @@ index 1111111..2222222 100644
         assert_eq!(hunk_title("   ", "src/a.rs", 1), "src/a.rs:1");
         let (diff, reveals) = state();
         let r = build(&diff, &reveals);
-        assert_eq!(position(&diff, &r, 0), "file 1/3");
-        assert_eq!(position(&diff, &r, 8), "file 1/3 \u{b7} hunk 2/4");
-        assert_eq!(position(&diff, &r, 12), "file 1/3 \u{b7} hunk 2/4 \u{b7} line 23");
-        assert_eq!(position(&diff, &r, 16), "file 3/3 \u{b7} hunk 4/4 \u{b7} line 1", "a removed line shows its old number");
-        assert_eq!(position(&diff, &[], 0), "");
+        assert_eq!(position(&diff, &r, 0, 4), "file 1 of 3");
+        assert_eq!(position(&diff, &r, 8, 4), "file 1 of 3 \u{b7} hunk 2 of 4");
+        assert_eq!(position(&diff, &r, 12, 4), "file 1 of 3 \u{b7} hunk 2 of 4 \u{b7} line 23");
+        assert_eq!(position(&diff, &r, 16, 4), "file 3 of 3 \u{b7} hunk 4 of 4 \u{b7} line 1", "a removed line shows its old number");
+        assert_eq!(position(&diff, &r, 12, 3), "file 1 of 3 \u{b7} hunk 2 of 4 (3 counted) \u{b7} line 23", "where fewer hunks count than there are, the hunk says so");
+        assert_eq!(position(&diff, &[], 0, 0), "");
         let files = parse(PATCH);
         assert_eq!(hunk_line(&files[0], &files[0].hunks[1]), 20);
         assert_eq!(hunk_line(&files[0], &files[0].hunks[0]), 2);

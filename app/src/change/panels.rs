@@ -33,17 +33,16 @@ fn grid_room(v: &ChangeView, l: &Look) -> El {
 pub(super) fn saved_row(v: &ChangeView, l: &Look, n: usize, here: bool, view_w: f32) -> El {
     let Some(note) = v.notes.get(n) else { return col() };
     let body = note.body.clone();
-    let place = match (note.scope, note.line_idx, note.line_end) {
-        (NoteScope::Hunk, ..) => Some("Whole hunk".to_owned()),
-        (NoteScope::Line, Some(first), Some(last)) if last > first => Some(format!("{} lines", last - first + 1)),
-        _ => None,
+    // The card's head is always where the note is: `parse.rs:41–43` for lines, `parse.rs · hunk` for a hunk (the notes list and the export have the whole path).
+    let base = note.path.rsplit('/').next().unwrap_or(&note.path).to_owned();
+    let place = match note.scope {
+        NoteScope::Hunk => format!("{base} \u{b7} hunk"),
+        NoteScope::Line => v.note_line(n).map_or(base, |(anchor, _)| anchor.rsplit_once('/').map_or(anchor.clone(), |(_, rest)| rest.to_owned())),
     };
     // A note written in a commit's view: said, since it is edited there and not here.
     let origin = v.note_origin(n);
     let mut card = col().key("note").grow(1.0).min_w(0.0).gap(4.0).px(10.0).py(8.0).radius(l.radius.md).fill(l.card).border(1.0, l.border);
-    if let Some(place) = place {
-        card = card.child(text(place).font(l.small).color(l.muted).key("place"));
-    }
+    card = card.child(text(place).font(l.word).color(l.muted).key("place"));
     if let Some(origin) = &origin {
         card = card.child(text(origin.clone()).font(l.small).color(l.muted).key("commit"));
     }
@@ -102,7 +101,7 @@ pub(super) fn compose_row(s: &Rundr, v: &ChangeView, l: &Look, k: &Kit, view_w: 
         .build(k)
         .key("compose-add");
     let cancel = Button::new("Cancel").control_size(ControlSize::Small).variant(ButtonVariant::Neutral).on_press_tx(|s: &mut Rundr, tx: &mut Tx| s.change_compose_cancel(tx)).build(k).key("compose-cancel");
-    let hint = text(format!("{ADD_CHORD} adds \u{b7} Escape cancels")).font(l.small).color(l.faint).single_line().key("compose-hint");
+    let hint = text(format!("{ADD_CHORD} adds \u{b7} Escape cancels")).font(l.word).color(l.faint).single_line().key("compose-hint");
     let mut buttons = row().key("buttons").w_full().items_center().gap(GAP).child(add).child(cancel);
     if v.ask_composer().is_some() {
         buttons = buttons.child(super::askview::composer_button(k));
@@ -143,10 +142,11 @@ pub(super) fn buffer_head(v: &ChangeView, l: &Look, k: &Kit) -> Option<El> {
 
 // ---- the file picker ----------------------------------------------------------------------------------------------
 
-/// The header's "Go to file" button, and the popover the kit's combobox opens under it: every file of the repository at the head,
+/// The header's "Go to file" button (the search glyph: the arrow out of a box is "open elsewhere", which this is not), and the popover the kit's
+/// combobox opens under it: every file of the repository at the head,
 /// fuzzy-searched with the kit's own scoring, the ones this change touches marked with their `+N \u{2212}M`.
 pub(super) fn picker(s: &Rundr, v: &ChangeView, k: &Kit, layer: &mut Vec<El>) -> El {
-    let trigger = IconButton::new(&ic::OPEN_FILE)
+    let trigger = IconButton::new(&ic::MAGNIFYING_GLASS)
         .control_size(super::header::TOOL)
         .variant(IconButtonVariant::GhostMuted)
         .label("Go to file")
@@ -241,17 +241,19 @@ fn notes_list(s: &Rundr, v: &ChangeView, k: &Kit, active: usize, layer: &mut Vec
     } else {
         keyed(col().key("notes-list").w_full().px(8.0).pb(8.0).max_h(360.0).min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).children(rows))
     };
-    // "Send review…", where sending is allowed (Settings): it opens a preview and sends nothing itself.
-    let send = s.change_front().and_then(|id| super::sendview::button(s, k, id)).map(|b| row().key("notes-send").w_full().px(16.0).pb(10.0).justify_end().child(b));
+    // The actions on the notes, as the summary has them: "Send review…", where sending is allowed (Settings; it opens a preview and sends nothing itself),
+    // and "Export notes", which writes notes.md and copies it. With no note there is nothing to do with.
+    let send = s.change_front().and_then(|id| super::sendview::button(s, k, id));
     let count = listed.len();
     let title = if count == 1 { "1 note".to_owned() } else { format!("{count} notes") };
     let mut dialog = dialog("change-notes", "Notes", 620.0).description(title).fit().child(body);
-    if let Some(send) = send {
-        dialog = dialog.child(send);
+    if count > 0 {
+        let export = Button::new("Export notes").variant(ButtonVariant::Contrast).on_press_tx(|s: &mut Rundr, tx: &mut Tx| s.change_export(tx)).build(k).key("export");
+        dialog = dialog.child(row().key("notes-actions").w_full().px(16.0).pb(10.0).gap(12.0).justify_end().children(send).child(export));
     }
     dialog
         .child(el().key("rule").w_full().h(1.0).fill(c.border_weak).a11y_hidden())
-        .child(keys_line(k, "notes-keys", "j k move \u{b7} Enter jumps to the note \u{b7} e edits \u{b7} d d deletes \u{b7} Escape closes"))
+        .child(keys_line(k, "notes-keys", "j k move \u{b7} Enter jumps to the note \u{b7} e edits \u{b7} d d deletes \u{b7} space e summary \u{b7} Escape closes"))
         .build(k, layer);
 }
 
@@ -306,7 +308,7 @@ fn grep(s: &Rundr, v: &ChangeView, k: &Kit, layer: &mut Vec<El>) {
         }
     }
     let status = g.status();
-    let colour = if g.error.is_some() { c.danger.fg } else if g.found.as_ref().is_some_and(|f| f.truncated) { c.warning.fg } else { c.text_muted };
+    let colour = if g.error.is_some() { c.danger.fg } else { c.text_muted };
     let cut = g.found.as_ref().filter(|f| f.truncated).map(|f| super::caveat::mark(k, super::caveat::KEY_GREP, super::caveat::grep(f.matches.len())));
     let status = row().key("grep-status").w_full().px(16.0).py(8.0).gap(8.0).items_center().child(text(status).font(k.ty.small).color(colour).wrap().grow(1.0).min_w(0.0).key("grep-status-text")).children(cut);
     let list = col().key("grep-list").w_full().px(4.0).pb(4.0).max_h(340.0).min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).children(rows);
@@ -335,28 +337,29 @@ fn figure(k: &Kit, key: &'static str, n: u32, what: &'static str) -> El {
         .child(text(what).font(k.ty.small).color(c.text_muted).single_line().key("what"))
 }
 
-/// A closing-summary tile's words for its count: "Hunk" for exactly one hunk, "Hunks" for any other count.
+/// A summary tile's words for its count, in the words every figure of the view has: a hunk is *viewed* (marked, by hand), *seen, not viewed* (some of its
+/// changed lines were in view long enough, by themselves) or *not seen*. "Hunk" for exactly one hunk, "Hunks" for any other count.
 pub(super) fn summary_hunk_label(standing: Standing, n: u32) -> &'static str {
     match (standing, n == 1) {
-        (Standing::Reviewed, true) => "Hunk reviewed",
-        (Standing::Reviewed, false) => "Hunks reviewed",
-        (Standing::Scrolled, true) => "Hunk only scrolled past",
-        (Standing::Scrolled, false) => "Hunks only scrolled past",
-        (Standing::Pending, true) => "Hunk pending",
-        (Standing::Pending, false) => "Hunks pending",
+        (Standing::Viewed, true) => "Hunk viewed",
+        (Standing::Viewed, false) => "Hunks viewed",
+        (Standing::Seen, true) => "Hunk seen, not viewed",
+        (Standing::Seen, false) => "Hunks seen, not viewed",
+        (Standing::NotSeen, true) => "Hunk not seen",
+        (Standing::NotSeen, false) => "Hunks not seen",
     }
 }
 
-/// The closing summary's "Look closely" section: the steps the walkthrough asked for a close look at, the ones not read yet first, each with where its
-/// lines are and why; the count says how many were read, which is a manual arrival at the step that stayed for the dwell, or the hunk marked, and neither
+/// The summary's "Look closely" section: the steps the walkthrough asked for a close look at, the ones not done yet first, each with where its
+/// lines are and why; the count says how many are done, which is a manual arrival at the step that stayed for the dwell, or the hunk marked, and neither
 /// auto-play nor scrolling past in Review. A press on a step goes to its lines in Review. `None` when the walkthrough has no such steps.
 fn look_section(k: &Kit, looks: &[LookEntry], active: Option<usize>) -> Option<El> {
     let c = &k.c;
     if looks.is_empty() {
         return None;
     }
-    let read = looks.iter().filter(|l| l.read).count();
-    let count = format!("{read} of {} look-closely {} read", looks.len(), if looks.len() == 1 { "step" } else { "steps" });
+    let read = looks.iter().filter(|l| l.done).count();
+    let count = format!("{read} of {} look-closely {} done", looks.len(), if looks.len() == 1 { "step" } else { "steps" });
     let head = row()
         .key("look-head")
         .w_full()
@@ -372,14 +375,14 @@ fn look_section(k: &Kit, looks: &[LookEntry], active: Option<usize>) -> Option<E
         .enumerate()
         .map(|(pos, l)| {
             let n = l.step;
-            let mark = if l.read { step_mark(k, Check::Done, None) } else { step_mark(k, Check::Open, None).help("Not read yet") };
+            let mark = if l.done { step_mark(k, Check::Done, None) } else { step_mark(k, Check::Open, None).help("Not done yet") };
             let words = col()
                 .key("words")
                 .grow(1.0)
                 .min_w(0.0)
                 .child(text(l.title.clone()).font(k.ty.small).color(c.text_base).truncate().key("title"))
                 .child(text(l.reason.clone()).font(k.ty.small).color(c.text_muted).truncate().key("reason"));
-            let state = if l.read { "read" } else { "not read yet" };
+            let state = if l.done { "done" } else { "not done yet" };
             let here = active == Some(pos);
             row()
                 .key(format!("look-row-{n}"))
@@ -412,10 +415,39 @@ fn summary(s: &Rundr, v: &ChangeView, k: &Kit, active: usize, layer: &mut Vec<El
         .key("summary-figures")
         .w_full()
         .gap(8.0)
-        .child(figure(k, "reviewed", f.hunks_reviewed, summary_hunk_label(Standing::Reviewed, f.hunks_reviewed)))
-        .child(figure(k, "scrolled", f.hunks_scrolled, summary_hunk_label(Standing::Scrolled, f.hunks_scrolled)))
-        .child(figure(k, "pending", f.hunks_pending, summary_hunk_label(Standing::Pending, f.hunks_pending)));
-    let lines = text(format!("{} of {} {} seen \u{b7} {} {}", f.lines_seen, f.lines_total, if f.lines_total == 1 { "changed line" } else { "changed lines" }, f.notes, if f.notes == 1 { "note" } else { "notes" })).font(k.ty.ui).color(c.text_muted).key("summary-lines");
+        .child(figure(k, "reviewed", f.hunks_viewed, summary_hunk_label(Standing::Viewed, f.hunks_viewed)))
+        .child(figure(k, "scrolled", f.hunks_seen, summary_hunk_label(Standing::Seen, f.hunks_seen)))
+        .child(figure(k, "pending", f.hunks_unseen, summary_hunk_label(Standing::NotSeen, f.hunks_unseen)));
+    let lines = text(format!("{} of {} {} viewed \u{b7} {} of {} {} seen \u{b7} {} {}", f.files_viewed, f.files_total, if f.files_total == 1 { "file" } else { "files" }, f.lines_seen, f.lines_total, if f.lines_total == 1 { "changed line" } else { "changed lines" }, f.notes, if f.notes == 1 { "note" } else { "notes" })).font(k.ty.ui).color(c.text_muted).key("summary-lines");
+    // The notes themselves, under the figures: where each is and what it says (the notes list has the same, and presses to jump).
+    let notes_here = v.listed_notes();
+    let notes_section = (!notes_here.is_empty()).then(|| {
+        let rows: Vec<El> = notes_here
+            .iter()
+            .enumerate()
+            .filter_map(|(pos, n)| {
+                let (anchor, body) = v.note_line(*n)?;
+                let first = body.lines().next().unwrap_or_default().to_owned();
+                Some(
+                    row()
+                        .key(format!("summary-note-{pos}"))
+                        .w_full()
+                        .gap(10.0)
+                        .items_center()
+                        .h(22.0)
+                        .label(format!("{anchor}: {body}"))
+                        .child(text(anchor).font(k.ty.small_medium).color(c.text_base).truncate_head().min_w(0.0).max_w(240.0).key("anchor"))
+                        .child(text(first).font(k.ty.small).color(c.text_muted).truncate().min_w(0.0).grow(1.0).key("body")),
+                )
+            })
+            .collect();
+        col()
+            .key("summary-notes")
+            .w_full()
+            .gap(2.0)
+            .child(text("Notes").font(k.ty.small_medium).color(c.text_faint).key("summary-notes-head"))
+            .child(col().key("summary-notes-list").w_full().max_h(110.0).min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).children(rows))
+    });
     let active = active.min((summary.looks.len() + summary.hunks.len()).saturating_sub(1));
     let hunk_active = active.checked_sub(summary.looks.len());
     let mut rows: Vec<El> = Vec::new();
@@ -424,9 +456,9 @@ fn summary(s: &Rundr, v: &ChangeView, k: &Kit, active: usize, layer: &mut Vec<El
         if last != Some(h.standing) {
             last = Some(h.standing);
             let name = match h.standing {
-                Standing::Reviewed => "Reviewed",
-                Standing::Scrolled => "Only scrolled past",
-                Standing::Pending => "Pending",
+                Standing::Viewed => "Viewed",
+                Standing::Seen => "Seen, not viewed",
+                Standing::NotSeen => "Not seen",
             };
             rows.push(row().key(format!("summary-head-{n}")).w_full().px(12.0).pt(8.0).pb(2.0).child(text(name).font(k.ty.small_medium).color(c.text_faint)));
         }
@@ -458,7 +490,7 @@ fn summary(s: &Rundr, v: &ChangeView, k: &Kit, active: usize, layer: &mut Vec<El
     // The change by kind: files, lines and lines seen of each, and the total (see `kinds`).
     let by_kind = v.breakdown();
     let kinds = (!by_kind.rows.is_empty()).then(|| col().key("summary-kinds").w_full().gap(4.0).child(text("By kind").font(k.ty.small_medium).color(c.text_faint).key("summary-kinds-head")).child(super::kinds::grid(&by_kind, k, "summary-kinds-grid")));
-    let mut dialog = dialog("change-summary", "Closing summary", 620.0).fit().child(col().key("summary-head").w_full().px(16.0).pb(12.0).gap(10.0).child(figures).child(lines).children(stale).children(kinds));
+    let mut dialog = dialog("change-summary", "Summary", 620.0).fit().child(col().key("summary-head").w_full().px(16.0).pb(12.0).gap(10.0).child(figures).child(lines).children(notes_section).children(stale).children(kinds));
     if let Some(look) = look_section(k, &summary.looks, (active < summary.looks.len()).then_some(active)) {
         dialog = dialog.child(look);
     }

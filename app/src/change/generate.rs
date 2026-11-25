@@ -232,9 +232,9 @@ impl Rundr {
         let existing = v.has_walkthrough();
         if existing && !confirmed {
             self.open_overlay(Overlay::Confirm {
-                title: "Replace walkthrough?".into(),
+                title: "Regenerate walkthrough?".into(),
                 detail: "The current walkthrough is replaced only if the new one passes its checks. If it does not, or the model fails, the current one stays as it is.".into(),
-                action: "Replace walkthrough".into(),
+                action: "Regenerate".into(),
                 command: "change.generate".into(),
                 args: serde_json::json!({ "confirmed": true }),
             });
@@ -402,7 +402,7 @@ impl Rundr {
                 v.generation.last = Some(Last::Checks { reasons: outcome.reasons, kept: false });
                 v.install_walkthrough(written);
                 let body = format!("The answer of {who} failed its checks twice, so there are no steps. The reasons are in the view. {notes}");
-                self.toast("Only a summary was made", body.trim_end().to_owned(), true, None);
+                self.toast("Only a walkthrough summary was made", body.trim_end().to_owned(), true, None);
             }
             Status::KeptExisting => {
                 v.generation.last = Some(Last::Checks { reasons: outcome.reasons, kept: true });

@@ -208,8 +208,11 @@ pub(super) fn build(s: &Rundr, v: &ChangeView, k: &Kit, layer: &mut Vec<El>) -> 
     let muted = k.c.icon_muted;
     let words = v.source_text();
     let open = s.change_commits.is_open();
+    // A change with nothing in it, and nothing on disk to read instead, has nothing to choose: the control is there (the header does not jump) and off.
+    let nothing = matches!(v.all_ref().load, super::Load::Empty) && v.all_ref().worktree.dirty().is_none() && v.on_range();
     // The words are cut with an ellipsis when the header is full (a long subject); the chevron is not.
     let button = Button::new(format!("Commits: {words}"))
+        .disabled(nothing)
         .variant(ButtonVariant::GhostMuted)
         .control_size(ControlSize::Large)
         .icon(&icons::BRANCH)

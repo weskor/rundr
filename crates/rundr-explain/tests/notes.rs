@@ -411,14 +411,14 @@ fn a_selection_is_anchored_at_the_new_side_range_or_the_old_one_when_it_holds_on
 // ---- look-closely steps --------------------------------------------------------------------------------------------------
 
 fn looks() -> Vec<rundr_explain::coverage::LookEntry> {
-    let entry = |step: usize, title: &str, place: &str, reason: &str, read: bool| rundr_explain::coverage::LookEntry {
+    let entry = |step: usize, title: &str, place: &str, reason: &str, done: bool| rundr_explain::coverage::LookEntry {
         step,
         title: title.into(),
         place: place.into(),
         places: vec![place.into()],
         notes: vec![],
         reason: reason.into(),
-        read,
+        done,
     };
     vec![
         entry(0, "Retry the send", "src/app.ts:11-12", "The retry count is a contract others rely on.", true),
@@ -427,13 +427,13 @@ fn looks() -> Vec<rundr_explain::coverage::LookEntry> {
 }
 
 #[test]
-fn the_export_lists_the_look_closely_steps_under_the_header_with_their_lines_reason_and_whether_they_were_read() {
+fn the_export_lists_the_look_closely_steps_under_the_header_with_their_lines_reason_and_whether_they_are_done() {
     let md = rundr_explain::notes::notes_to_markdown_with_looks(&change(), &diff(), &NotesFile::default(), &looks());
     assert_eq!(
         md,
-        "# Review notes: nudge #12: Add retry to sender\n\n- Range: `aaaaaaa..bbbbbbb`\n- Notes: 0\n\n## Look closely\n\n1 of 2 read.\n\n\
-         - [x] **Retry the send** (`src/app.ts:11-12`, read): The retry count is a contract others rely on.\n\
-         - [ ] **Wait between tries** (`src/util/retry_helper.ts:1-2`, not read): Ten seconds is hard-coded. Nothing says why.\n\nNo notes.\n"
+        "# Review notes: nudge #12: Add retry to sender\n\n- Range: `aaaaaaa..bbbbbbb`\n- Notes: 0\n\n## Look closely\n\n1 of 2 done.\n\n\
+         - [x] **Retry the send** (`src/app.ts:11-12`, done): The retry count is a contract others rely on.\n\
+         - [ ] **Wait between tries** (`src/util/retry_helper.ts:1-2`, not done): Ten seconds is hard-coded. Nothing says why.\n\nNo notes.\n"
     );
 }
 
@@ -461,18 +461,18 @@ fn the_export_shows_every_excerpt_of_a_look_step_and_its_lettered_notes_under_it
             note('C', "src/util/retry_helper.ts:1", "Name", "Says nothing."),
         ],
         reason: "Callers relied on endless retries.".into(),
-        read: false,
+        done: false,
     };
-    let one = LookEntry { step: 2, title: "After".into(), place: "src/app.ts:14".into(), places: vec!["src/app.ts:14".into()], notes: vec![], reason: "Plain.".into(), read: true };
+    let one = LookEntry { step: 2, title: "After".into(), place: "src/app.ts:14".into(), places: vec!["src/app.ts:14".into()], notes: vec![], reason: "Plain.".into(), done: true };
     let md = rundr_explain::notes::notes_to_markdown_with_looks(&change(), &diff(), &NotesFile::default(), &[two, one]);
     assert_eq!(
         md,
-        "# Review notes: nudge #12: Add retry to sender\n\n- Range: `aaaaaaa..bbbbbbb`\n- Notes: 0\n\n## Look closely\n\n1 of 2 read.\n\n\
-         - [ ] **The cap and its caller** (`src/app.ts:11-12`, `src/util/retry_helper.ts:1-2`, not read): Callers relied on endless retries.\n\
+        "# Review notes: nudge #12: Add retry to sender\n\n- Range: `aaaaaaa..bbbbbbb`\n- Notes: 0\n\n## Look closely\n\n1 of 2 done.\n\n\
+         - [ ] **The cap and its caller** (`src/app.ts:11-12`, `src/util/retry_helper.ts:1-2`, not done): Callers relied on endless retries.\n\
          \x20 - **A** `src/app.ts:12`: Off by one?: It allows five tries, not four.\n\
          \x20 - **B** `src/util/retry_helper.ts:2 (old)`: The old wait: Ten seconds, fixed.\n\
          \x20 - **C** `src/util/retry_helper.ts:1`: Name: Says nothing.\n\
-         - [x] **After** (`src/app.ts:14`, read): Plain.\n\nNo notes.\n"
+         - [x] **After** (`src/app.ts:14`, done): Plain.\n\nNo notes.\n"
     );
 }
 

@@ -1,10 +1,10 @@
-//! What the Change view says of the space's merge request (found by `requests::Watcher`): its number in the header as a quiet link that opens it
-//! in the browser, and a notice under the header when the request is aimed at another branch than the one the view compared the work with.
+//! What the Change view says of the space's request (found by `requests::Watcher`): its number in the header as a quiet link that opens it
+//! in the browser, its title, and a neutral "merges into develop" chip in Review's sub-bar (see [`super::notices`]) when the request is aimed at another branch than the one the view compared the work with.
 //! The view itself still compares with what `rundr_explain::change::for_space` says; this only tells.
 
 use crate::requests::targets_elsewhere;
 use crate::state::Rundr;
-use rune::{Cursor, El, Tx, col, el, row, text};
+use rune::{Cursor, El, Tx, row, text};
 use rune_kit::Kit;
 use rundr_explain::forge::{self, RequestInfo};
 use serde_json::json;
@@ -70,7 +70,7 @@ fn failing_words(s: &Rundr, space: &str, info: &RequestInfo) -> Option<String> {
         Some(d) => d.counts().failing,
         None => usize::from(info.checks == forge::Checks::Failing),
     };
-    (failing > 0).then(|| if s.request_details_of(space).is_some() { format!("{failing} failing") } else { "failing".to_owned() })
+    (failing > 0).then(|| if s.request_details_of(space).is_some() { format!("{failing} {} failing", if failing == 1 { "check" } else { "checks" }) } else { "failing".to_owned() })
 }
 
 /// The words of the Changes tab in the tab strip: its label, the request's number (`!565`, `#12`) where the space has a request and
@@ -94,23 +94,18 @@ fn request_tip(info: &RequestInfo, checks: Option<&str>) -> String {
     }
 }
 
-/// "This request targets develop", when the request's target is not the branch the view compared with (`against`: `origin/main`). A 32 pt strip
-/// under the header, as "Newer commits available" is, and for the same reason (the 44 pt header is full at the narrowest window).
-pub fn notice(s: &Rundr, space: &str, against: Option<&str>, k: &Kit) -> Option<El> {
+/// The request's title, for the header's: from its details where they were read, else the watcher's.
+pub fn title(s: &Rundr, space: &str) -> Option<String> {
+    let title = s.request_details_of(space).map(|d| d.title.as_str()).filter(|t| !t.is_empty()).or_else(|| s.request_info(space).map(|i| i.title.as_str()));
+    title.filter(|t| !t.is_empty()).map(str::to_owned)
+}
+
+/// The notice of the sub-bar's "N commits · vs origin/main" when the request is aimed at another branch than the one the view compared the work with
+/// (`against`): the chip's words (`merges into develop`, neutral) and the sentence of its popover. Said, not acted on; the Overview's state line says it too.
+pub fn target_words(s: &Rundr, space: &str, against: Option<&str>) -> Option<(String, String)> {
     let info = s.request_info(space)?;
     if !targets_elsewhere(against, &info.target_branch) {
         return None;
     }
-    let c = &k.c;
-    let strip = row()
-        .key("change-target")
-        .w_full()
-        .h(32.0)
-        .px(14.0)
-        .gap(12.0)
-        .center_y()
-        .fill(c.layer_01)
-        .child(text(format!("This request targets {}", info.target_branch)).font(k.ty.small).color(c.text_muted).truncate().key("change-target-text").min_w(0.0))
-        .child(el().key("grow").grow(1.0).min_w(0.0));
-    Some(col().key("change-target-strip").w_full().child(strip).child(el().key("change-target-rule").w_full().h(1.0).fill(c.border_weak)))
+    Some((format!("merges into {}", info.target_branch), format!("The request merges into {}; this view compares with {}.", info.target_branch, against.unwrap_or_default())))
 }

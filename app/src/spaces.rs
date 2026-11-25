@@ -203,10 +203,14 @@ pub fn requests(live: &HashMap<String, Value>, native: &HashMap<String, RequestI
         out.insert(id, Request { summary: summary.to_owned(), status: labels["mr-watch.status"].as_str().unwrap_or_default().to_owned(), ..Default::default() });
     }
     for (id, info) in native {
-        // The latest event's words (`review from alice`, `checks passed`) stand in for the state for a while (`requests::EVENT_SHOWN`), in the
-        // colour of the news: blocked for bad, done for settled good news, the state's own otherwise.
+        // The request's state word always stays (`!565 checks failing`); the latest event's words (`review from alice`, `checks passed`) follow it, for
+        // a while (`requests::EVENT_SHOWN`), and say nothing twice. The dot is the state's colour: blocked for failing and conflicts only, done for
+        // settled good news, the state's own otherwise.
         let (summary, status) = match events.get(id) {
-            Some((words, bad, good)) => (format!("{} {words}", forge::reference(info)), if *bad { "blocked" } else if *good { "done" } else { forge::status(info) }.to_owned()),
+            Some((words, _, good)) => {
+                let state = forge::summary(info);
+                (if state.ends_with(words.as_str()) { state } else { format!("{state} \u{b7} {words}") }, if *good { "done" } else { forge::status(info) }.to_owned())
+            }
             None => (forge::summary(info), forge::status(info).to_owned()),
         };
         out.insert(id.clone(), Request { summary, status, title: info.title.clone(), url: info.openable_url().map(str::to_owned) });

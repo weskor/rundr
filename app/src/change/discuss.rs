@@ -96,6 +96,8 @@ pub struct Threads {
     pub unfolded: HashSet<String>,
     /// Threads whose replies are shown (they start as "3 replies"), by id.
     pub replies: HashSet<String>,
+    /// Threads whose first note is shown whole (a long one is cut to three lines, with "Show all"), by id.
+    pub whole: HashSet<String>,
 }
 
 impl Threads {
@@ -124,6 +126,21 @@ impl Threads {
 
     pub fn replies_open(&self, t: usize) -> bool {
         self.list.get(t).is_some_and(|e| self.replies.contains(&e.thread.id))
+    }
+
+    /// Whether thread `t`'s first note is shown whole.
+    pub fn whole_open(&self, t: usize) -> bool {
+        self.list.get(t).is_some_and(|e| self.whole.contains(&e.thread.id))
+    }
+
+    /// Shows the whole of thread `t`'s first note, or cuts it to three lines again.
+    pub fn toggle_whole(&mut self, t: usize) {
+        if let Some(e) = self.list.get(t) {
+            let id = e.thread.id.clone();
+            if !self.whole.remove(&id) {
+                self.whole.insert(id);
+            }
+        }
     }
 
     /// Unfolds a folded resolved thread, or folds an unfolded one.
@@ -278,7 +295,8 @@ impl ChangeView {
         let ids: HashSet<&str> = list.iter().map(|e| e.thread.id.as_str()).collect();
         let unfolded = self.discuss.unfolded.iter().filter(|id| ids.contains(id.as_str())).cloned().collect();
         let replies = self.discuss.replies.iter().filter(|id| ids.contains(id.as_str())).cloned().collect();
-        self.discuss = Threads { list, shown, host: host.to_owned(), forge: Some(d.forge), truncated: d.truncated, stamp: talk.stamp, range, unfolded, replies };
+        let whole = self.discuss.whole.iter().filter(|id| ids.contains(id.as_str())).cloned().collect();
+        self.discuss = Threads { list, shown, host: host.to_owned(), forge: Some(d.forge), truncated: d.truncated, stamp: talk.stamp, range, unfolded, replies, whole };
         if self.index.is_some() {
             self.rebuild_rows();
         }
@@ -317,6 +335,12 @@ impl ChangeView {
     /// A press on "N replies" or its "Hide replies".
     pub fn discuss_replies(&mut self, t: usize) {
         self.discuss.toggle_replies(t);
+        self.rebuild_rows();
+    }
+
+    /// A press on "Show all" under a long first note, or its "Show less".
+    pub fn discuss_whole(&mut self, t: usize) {
+        self.discuss.toggle_whole(t);
         self.rebuild_rows();
     }
 
@@ -448,6 +472,13 @@ impl Rundr {
     pub fn change_thread_replies(&mut self, t: usize) {
         if let Some(v) = self.change_front().map(str::to_owned).and_then(|id| self.changes.get_mut(&id)) {
             v.all_mut().discuss_replies(t);
+        }
+    }
+
+    /// A press on "Show all" or "Show less" under the first note of thread `t` of the front view.
+    pub fn change_thread_whole(&mut self, t: usize) {
+        if let Some(v) = self.change_front().map(str::to_owned).and_then(|id| self.changes.get_mut(&id)) {
+            v.all_mut().discuss_whole(t);
         }
     }
 

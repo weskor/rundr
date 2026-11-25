@@ -164,8 +164,8 @@ impl Cover {
         Rc::ptr_eq(&self.shared, &other.shared)
     }
 
-    /// Records the lines of a hunk that were in view long enough. Lock files, deleted files and binary files never
-    /// count. True when something changed.
+    /// Records the lines of a hunk that were in view long enough: the thin per-line "seen" mark and nothing more (a hunk or a file is never viewed
+    /// by it). Lock files, deleted files and binary files never count. True when something changed.
     pub fn mark_seen(&self, index: &DiffIndex, file: &DiffFile, hunk: &Hunk, lines: &[u32], now: f64) -> bool {
         self.mark_via(index, file, hunk, lines, SeenVia::Review, now)
     }
@@ -185,12 +185,12 @@ impl Cover {
         if !is_countable(file) || !coverage::mark_seen(coverage, hunk, &counted, via) {
             return false;
         }
-        coverage::sync_file(coverage, file, excluded);
+        // Seeing lines changes no mark, so no file's tick (`c.files`) either: nothing to sync.
         s.changed(index, now);
         true
     }
 
-    /// `m` and `M`: marks the hunks as read, or, when every one already is, takes the mark off. Hunks of files that are
+    /// `m` and `M`: marks the hunks as viewed, or, when every one already is, takes the mark off. Hunks of files that are
     /// not counted are left out; false when none is left.
     pub fn toggle_marked(&self, index: &DiffIndex, file: &DiffFile, hunks: &[usize], now: f64) -> bool {
         if !is_countable(file) {
@@ -210,7 +210,7 @@ impl Cover {
     }
 
     /// The box of a file's header: ticking marks every hunk of it that has lines to read (and records the file as viewed, with its digest),
-    /// unticking takes back what was read in it, by marks and by dwell alike. Not for a file that is not counted. True when anything changed.
+    /// unticking takes the marks off (the lines that were seen stay seen). Not for a file that is not counted. True when anything changed.
     pub fn set_file_viewed(&self, index: &DiffIndex, file: &DiffFile, viewed: bool, now: f64) -> bool {
         if !is_countable(file) {
             return false;
@@ -222,22 +222,6 @@ impl Cover {
         }
         s.changed(index, now);
         true
-    }
-
-    /// Whether every hunk of `file` that has lines to read is marked (a box ticked, or `M`): not just read by dwell.
-    pub fn all_marked(&self, file: &DiffFile) -> bool {
-        let s = self.shared.borrow();
-        let mut any = false;
-        for h in &file.hunks {
-            let counts = h.lines.iter().enumerate().any(|(i, l)| l.is_changed() && !s.excluded.get(&h.id).is_some_and(|set| set.contains(&(i as u32))));
-            if counts {
-                any = true;
-                if !s.coverage.hunks.get(&h.id).is_some_and(|e| e.marked) {
-                    return false;
-                }
-            }
-        }
-        any
     }
 
     /// A view of the next range takes what the range it left held of the files viewed (see `rundr_explain::coverage::carry_files`): a file
@@ -418,6 +402,23 @@ mod tests {
     }
 
     #[test]
+    fn every_line_of_every_file_seen_by_dwell_marks_no_hunk_and_ticks_no_file() {
+        let (index, c, _dir) = setup();
+        for file in index.files.iter().filter(|f| is_countable(f)) {
+            for (h, hunk) in file.hunks.iter().enumerate() {
+                let lines = changed_lines(hunk);
+                if !lines.is_empty() {
+                    c.mark_seen(&index, file, &file.hunks[h], &lines, 1.0);
+                }
+            }
+        }
+        let s = c.summary();
+        assert_eq!((s.total.lines_seen, s.total.hunks_viewed, s.total.files_viewed), (s.total.lines_total, 0, 0), "every line is seen and nothing is viewed");
+        assert!(s.ticks.is_empty() && s.total.files_total > 0);
+        assert!(c.file().files.is_empty(), "and no file entry is written for it");
+    }
+
+    #[test]
     fn lock_files_and_deleted_files_cannot_be_marked_or_seen() {
         let (index, c, _dir) = setup();
         for path in [fixture::LOCK, fixture::LEGACY] {
@@ -435,14 +436,14 @@ mod tests {
         let (index, c, _dir) = setup();
         let file = parse(&index);
         assert!(c.toggle_marked(&index, file, &[0], 2.0));
-        assert_eq!(c.summary().total.hunks_read, 1);
+        assert_eq!(c.summary().total.hunks_viewed, 1);
         assert_eq!(c.summary().total.lines_seen, changed_lines(&file.hunks[0]).len() as u32, "a marked hunk counts every changed line as seen");
         assert!(c.line_seen(&file.hunks[0], changed_lines(&file.hunks[0])[0]));
         // M: one is marked and one is not, so the group is marked; then all of them, so the group is unmarked.
         assert!(c.toggle_marked(&index, file, &[0, 1], 3.0));
-        assert_eq!(c.summary().files[fixture::PARSE].hunks_read, 2);
+        assert_eq!(c.summary().files[fixture::PARSE].hunks_viewed, 2);
         assert!(c.toggle_marked(&index, file, &[0, 1], 4.0));
-        assert_eq!(c.summary().files[fixture::PARSE].hunks_read, 0);
+        assert_eq!(c.summary().files[fixture::PARSE].hunks_viewed, 0);
     }
 
     #[test]
@@ -482,7 +483,7 @@ mod tests {
         start.hunks.insert("0123456789ab".into(), HunkCoverage { seen: vec![1], marked: false, via: Default::default() });
         start.hunks.insert(file.hunks[0].id.clone(), HunkCoverage { seen: vec![], marked: true, via: Default::default() });
         let c = Cover::open(&index, start, Some(dir.to_path_buf()));
-        assert_eq!(c.summary().total.hunks_read, 1);
+        assert_eq!(c.summary().total.hunks_viewed, 1);
         c.toggle_marked(&index, file, &[1], 1.0);
         c.flush().unwrap();
         let back = store::load_coverage(&dir).unwrap();
@@ -537,7 +538,7 @@ mod tests {
         assert!(a.is_same(&b));
         let file = parse(&index);
         a.toggle_marked(&index, file, &[0], 1.0);
-        assert_eq!(b.summary().total.hunks_read, 1, "the second view sees what the first marked");
+        assert_eq!(b.summary().total.hunks_viewed, 1, "the second view sees what the first marked");
         b.toggle_marked(&index, file, &[1], 1.1);
         a.flush().unwrap();
         let on_disk = store::load_coverage(&dir).unwrap();

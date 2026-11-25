@@ -55,7 +55,7 @@ fn toasts(s: &mut Rundr) -> Vec<String> {
 fn a_view_of_the_range_is_all_changes_and_a_commit_parks_it_under_its_own() {
     let mut s = scene("park", "change-commits");
     assert_eq!(shown(&s), "all");
-    assert_eq!(s.changes["sp1"].source_text(), "All changes \u{b7} 3 commits");
+    assert_eq!(s.changes["sp1"].source_text(), "All changes", "the count is the sub-bar's, not the picker's");
     pick(&mut s, B);
     let v = &s.changes["sp1"];
     assert_eq!(shown(&s), "b2");

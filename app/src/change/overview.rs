@@ -23,17 +23,19 @@ pub const SCROLL: &str = "overview-scroll";
 /// How far `j` and `k` scroll the page when no row has the cursor.
 const STEP: f32 = 48.0;
 
+/// The page's sections, in the order it draws them (and `]c` visits them): the request's checks first (collapsed to their summary while all of them
+/// passed), then what people said, then the description and the commits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Section {
-    Description,
+    Checks,
     /// The request's existing review threads (see `discuss`): only on a page whose request has some.
     Discussion,
-    Checks,
+    Description,
     Commits,
 }
 
 impl Section {
-    pub const ALL: [Section; 4] = [Section::Description, Section::Discussion, Section::Checks, Section::Commits];
+    pub const ALL: [Section; 4] = [Section::Checks, Section::Discussion, Section::Description, Section::Commits];
 
     pub fn parse(name: &str) -> Option<Section> {
         match name {
@@ -45,7 +47,8 @@ impl Section {
         }
     }
 
-    fn index(self) -> usize {
+    /// Where the section is in the page's order (and in `Frame::tops`).
+    pub fn index(self) -> usize {
         Section::ALL.iter().position(|s| *s == self).unwrap_or(0)
     }
 }
@@ -87,8 +90,10 @@ impl Frame {
 pub struct State {
     /// The row `Enter` acts on: put there by `]c` and `[c` (and moved by `j` and `k` from there); none while the keys scroll the page.
     pub cursor: Option<Item>,
-    /// The section the keys last went to.
+    /// The section the keys last went to; none while the page is above its first section.
     pub section: Option<Section>,
+    /// Whether the person opened the checks of a request whose checks all passed (they are collapsed to their summary until then).
+    pub checks_open: bool,
     /// A jump asked for before the page was drawn (by `change.overview`): made once it has been laid out.
     pub pending: Option<Section>,
     /// Where the pending jump's section was, and how far the page could scroll, at the last poll.
@@ -130,6 +135,17 @@ pub fn grouped(details: &RequestDetails) -> Vec<Group> {
 /// Every check in the order the page lists them (the index of [`Item::Check`]).
 pub fn listed(details: &RequestDetails) -> Vec<Check> {
     grouped(details).into_iter().flat_map(|g| g.checks).collect()
+}
+
+/// Whether the request has checks and every one passed (or was skipped): then the page offers its checks as one summary line. A failing, running or
+/// waiting check keeps the list open: that is what the section is for.
+pub fn checks_passed(details: &RequestDetails) -> bool {
+    !details.checks.is_empty() && details.checks.iter().all(|c| matches!(c.status, CheckStatus::Passing | CheckStatus::Skipped))
+}
+
+/// Whether the page shows the checks as their summary line only: they all passed and the person has not opened them.
+pub fn checks_collapsed(details: &RequestDetails, opened: bool) -> bool {
+    !opened && checks_passed(details)
 }
 
 pub fn check_key(i: usize) -> String {
@@ -330,20 +346,22 @@ pub fn sanitize(source: &str, host: &str) -> String {
 // ---- keys ------------------------------------------------------------------------------------------------------------------------------
 
 impl Rundr {
-    /// How many threads, checks and commits the page lists for the space.
-    fn overview_counts(&self, id: &str) -> (usize, usize, usize) {
+    /// How many threads, checks and commits the page lists for the space (none of the checks while they are collapsed to their summary).
+    pub(super) fn overview_counts(&self, id: &str) -> (usize, usize, usize) {
         let threads = self.changes.get(id).map_or(0, |v| v.all_ref().discuss.list.len());
-        let checks = self.request_details_of(id).map_or(0, |d| d.checks.len());
+        let opened = self.changes.get(id).is_some_and(|v| v.overview.checks_open);
+        let checks = self.request_details_of(id).filter(|d| !checks_collapsed(d, opened)).map_or(0, |d| d.checks.len());
         let commits = self.changes.get(id).map_or(0, |v| v.all_ref().commits.list.len());
         (threads, checks, commits)
     }
 
+    /// The n-th row of the page, which lists the checks, then the threads, then the commits.
     fn overview_item_at(&self, id: &str, n: usize) -> Option<Item> {
         let (threads, checks, commits) = self.overview_counts(id);
         match n {
-            n if n < threads => Some(Item::Thread(n)),
-            n if n < threads + checks => Some(Item::Check(n - threads)),
-            n if n < threads + checks + commits => Some(Item::Commit(n - threads - checks)),
+            n if n < checks => Some(Item::Check(n)),
+            n if n < checks + threads => Some(Item::Thread(n - checks)),
+            n if n < checks + threads + commits => Some(Item::Commit(n - checks - threads)),
             _ => None,
         }
     }
@@ -351,9 +369,18 @@ impl Rundr {
     fn overview_position(&self, id: &str, item: Item) -> usize {
         let (threads, checks, _) = self.overview_counts(id);
         match item {
-            Item::Thread(i) => i,
-            Item::Check(i) => threads + i,
-            Item::Commit(i) => threads + checks + i,
+            Item::Check(i) => i,
+            Item::Thread(i) => checks + i,
+            Item::Commit(i) => checks + threads + i,
+        }
+    }
+
+    /// Opens the checks of a request whose checks all passed, or collapses them to their summary again. The cursor leaves a row that goes.
+    pub fn overview_toggle_checks(&mut self, id: &str) {
+        let Some(v) = self.changes.get_mut(id) else { return };
+        v.overview.checks_open = !v.overview.checks_open;
+        if !v.overview.checks_open && matches!(v.overview.cursor, Some(Item::Check(_))) {
+            v.overview.cursor = None;
         }
     }
 
@@ -382,11 +409,12 @@ impl Rundr {
         let frame = &v.overview.frame;
         let [offset, max, view] = frame.scroll.get();
         let y = to.unwrap_or(offset + by.unwrap_or(0.0)).clamp(0.0, max.max(0.0));
+        // The sections' places come from the last frame, drawn at the old offset: read them before the new one is set.
+        let tops: Vec<(Section, f32)> = Section::ALL.iter().filter_map(|s| frame.top_of(*s).map(|t| (*s, t))).collect();
         frame.scroll.set([y, max, view]);
         tx.scroll_to_y(SCROLL, y);
-        // The section the page is at now: the last whose top has been passed.
-        let tops: Vec<(Section, f32)> = Section::ALL.iter().filter_map(|s| frame.top_of(*s).map(|t| (*s, t))).collect();
-        v.overview.section = tops.iter().rev().find(|(_, t)| *t <= y + 2.0).or(tops.first()).map(|(s, _)| *s);
+        // The section the page is at now: the last whose top has been passed (none above the first).
+        v.overview.section = tops.iter().rev().find(|(_, t)| *t <= y + 2.0).map(|(s, _)| *s);
         if max > 0.0 && y >= max - 1.0 {
             v.overview.section = tops.last().map(|(s, _)| *s).or(v.overview.section);
         }
@@ -475,9 +503,10 @@ impl Rundr {
     /// `]c` and `[c`: the next or the previous section that is on the page, the page scrolled to it and the cursor on its first row.
     fn overview_step_section(&mut self, id: &str, forward: bool, tx: &mut Tx) {
         let Some(v) = self.changes.get(id) else { return };
-        let here = v.overview.section.unwrap_or(Section::Description).index();
+        let here = v.overview.section.map(Section::index);
         let present: Vec<Section> = Section::ALL.iter().copied().filter(|s| v.overview.frame.top_of(*s).is_some()).collect();
-        let target = if forward { present.iter().find(|s| s.index() > here) } else { present.iter().rev().find(|s| s.index() < here) };
+        // Above the first section (none is the page's) `]c` goes to the first and `[c` to nothing.
+        let target = if forward { present.iter().find(|s| here.is_none_or(|h| s.index() > h)) } else { present.iter().rev().find(|s| here.is_some_and(|h| s.index() < h)) };
         if let Some(section) = target.copied() {
             self.overview_goto(id, section, tx);
         }
@@ -565,12 +594,6 @@ impl Rundr {
 }
 
 impl ChangeView {
-    /// Whether the sequencer is to be given `token` in the Overview: only the keys that start a sequence there (`g`, `]`, `[`) and, once one has
-    /// started, the keys that go on with it. Every other key is the keymap's, so a stray `space` swallows nothing.
-    pub fn overview_feeds(&self, token: &str) -> bool {
-        !self.seq.pending().is_empty() || matches!(token, "g" | "]" | "[")
-    }
-
     /// The first commit's subject and body: what a change with no request is titled and described by.
     pub fn first_commit(&self) -> Option<(&str, &str)> {
         self.all_ref().change.as_ref().and_then(|c| c.commits.first()).map(|c| (c.subject.as_str(), c.body.as_str()))

@@ -13,7 +13,7 @@
 //!   nothing changed, and every 10 s in All changes for the link's figure. Nothing is asked while the view is not in front, the window is not active, or in a scene.
 //! - **Freshness.** When the fingerprint differs from the one the shown changes were read at, they are read again on a worker and put in, keeping the
 //!   reader's place: the cursor on the same file and the nearest line, the folded files folded ([`ChangeView::reload_worktree`]). An open note composer, a
-//!   selection or a panel postpones that: the sub-bar shows a quiet "Changed on disk · reload" chip, and the reload goes ahead when they are gone (or when the chip is pressed).
+//!   selection or a panel postpones that: the sub-bar shows a "Changed on disk" chip (a notice, see [`super::notices`]) whose popover has "Refresh", and the reload goes ahead when they are gone (or when Refresh is pressed).
 //! - **Coverage and notes** are in a session of their own, `<head12>..worktree` (`rundr_explain::paths`). Hunk ids are hashes of their content, so what was read of a
 //!   hunk that did not change is read after a reload and a hunk that changed is unseen again; a note on a hunk that changed is kept and listed as unanchored, as any
 //!   note whose hunk is gone. **Nothing here counts toward All changes or the sidebar's chip**, and what is read does not carry into the commit these lines end
@@ -457,7 +457,7 @@ impl ChangeView {
     pub fn reload_worktree(&mut self, loaded: Loaded, left: Left<'_>) -> bool {
         let place = self.place();
         let folds: HashMap<String, bool> = self.diff.files().iter().enumerate().map(|(f, file)| (file.path().to_owned(), self.diff.collapsed(f))).collect();
-        let (started, mode, visit) = (self.started, self.mode, self.visit_path());
+        let (started, moved, mode, visit) = (self.started, self.moved, self.mode, self.visit_path());
         let saved = self.fill_carrying(loaded, None, Some(left));
         for (f, file) in self.diff.files().to_vec().iter().enumerate() {
             if let Some(folded) = folds.get(file.path()) {
@@ -465,6 +465,7 @@ impl ChangeView {
             }
         }
         self.started = started;
+        self.moved = moved;
         self.mode = mode;
         self.rebuild_rows();
         // A hidden test file the reader was in stays in view while the cursor is in it.
@@ -501,24 +502,8 @@ pub(super) fn link(v: &ChangeView, k: &Kit) -> Option<El> {
     Some(leaves_keys(views::tip(link, &format!("Show what is on disk and not committed yet: {} added, {} removed", dirty.additions, dirty.deletions))))
 }
 
-/// The chip beside the figures of the uncommitted changes while the disk has moved on and the reload waits for the composer, the selection or the panel:
-/// "Changed on disk · reload". A press reads it again now.
-pub(super) fn stale_chip(v: &ChangeView, k: &Kit) -> Option<El> {
-    let c = &k.c;
-    if !v.is_worktree() || !v.all_ref().worktree.behind {
-        return None;
-    }
-    let chip = row()
-        .key("change-worktree-stale")
-        .h(20.0)
-        .px(6.0)
-        .center()
-        .radius(k.radius.sm)
-        .hover(c.hover)
-        .cursor(Cursor::Pointer)
-        .role("button")
-        .label("Changed on disk: reload")
-        .child(text("Changed on disk \u{b7} reload").font(k.ty.text_xsmall).color(c.text_muted).single_line().a11y_hidden())
-        .on_press_tx(|s: &mut Rundr, tx: &mut Tx| s.run("change.reload", serde_json::Value::Null, tx));
-    Some(leaves_keys(views::tip(chip, "The files changed on disk while a note or a selection was open. Reload to read them again")))
+/// The sub-bar's "Changed on disk" notice while the disk has moved on and the reload waits for the composer, the selection or the panel (see
+/// [`super::notices`]): the sentence of its popover, whose "Refresh" reads the files again now (`change.reload`).
+pub(super) fn notice(v: &ChangeView) -> Option<&'static str> {
+    (v.is_worktree() && v.all_ref().worktree.behind).then_some("The files changed on disk while a note or a selection was open, so this view still shows the earlier ones. Refresh reads them again.")
 }

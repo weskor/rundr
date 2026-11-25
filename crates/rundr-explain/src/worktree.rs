@@ -34,10 +34,13 @@ pub const FILE_CAP: usize = 2 * MB;
 /// The most untracked files read for one load, and the most bytes in all.
 pub const FILES_MAX: usize = 2000;
 pub const TOTAL_MAX: usize = 32 * MB;
-/// What a probe reads of untracked files, in all, to count their lines (what it read before is remembered by name, size and time).
+/// What a probe reads of untracked files, in all, to count their lines (what it read before is remembered by name and [`Stamp`]).
 const PROBE_READ_MAX: usize = 8 * MB;
-/// How many files' times a probe takes into the fingerprint.
+/// How many files a probe takes a [`Stamp`] of.
 const PRINT_FILES_MAX: usize = 20_000;
+/// The biggest file whose bytes a probe hashes into the fingerprint, and the most bytes it hashes in all: a file past either is told by its size and times.
+const CONTENT_FILE_MAX: usize = 256 * 1024;
+const CONTENT_PROBE_MAX: usize = 16 * MB;
 
 /// A file that is a row saying it is not shown, and why.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -93,15 +96,32 @@ fn git(repo: &Path, args: &[&str], max_bytes: usize) -> Result<Output, GitError>
 /// A private copy of the repository's index, which a `git diff` is given (`GIT_INDEX_FILE`): the porcelain `git diff` brings the index it reads up to date and
 /// writes it back, and neither `--no-optional-locks` nor `GIT_OPTIONAL_LOCKS=0` stops it (measured with git 2.56: the index of a repository whose tracked file was
 /// only touched has another hash after `git --no-optional-locks diff HEAD`). It is the copy that is written; it is removed when this goes.
+///
+/// The copy has the modified time of the index it was made from, not the time it was made at: git takes a file that is not older than the INDEX FILE for one
+/// that may have changed since its entry was written, whatever its `stat` data say (the racily clean entry), and reads its bytes. An index that looks written
+/// after the file was is one that vouches for the entry's `stat` data, and a file rewritten with the same length in the second the index was written in (git
+/// compares seconds) is a file the diff leaves out while `git status` and `git diff-index`, which read the real index, list it.
 struct IndexCopy(PathBuf);
 
 impl IndexCopy {
     fn of(repo: &Path) -> Result<IndexCopy, GitError> {
         static COUNT: AtomicU64 = AtomicU64::new(0);
         let out = git(repo, &["rev-parse", "--path-format=absolute", "--git-path", "index"], MB)?;
-        let copy = std::env::temp_dir().join(format!("rundr-index-{}-{}", std::process::id(), COUNT.fetch_add(1, Ordering::Relaxed)));
-        fs::copy(out.text().trim(), &copy).map_err(|e| GitError::bad_input(format!("could not copy the index to read the changes: {e}")))?;
-        Ok(IndexCopy(copy))
+        let index = out.text();
+        let copy = IndexCopy(std::env::temp_dir().join(format!("rundr-index-{}-{}", std::process::id(), COUNT.fetch_add(1, Ordering::Relaxed))));
+        // From here the file is the copy's to remove, whatever fails.
+        copy.fill(Path::new(index.trim())).map_err(|e| GitError::bad_input(format!("could not copy the index to read the changes: {e}")))?;
+        Ok(copy)
+    }
+
+    /// Makes the file of the copy from `index`: its bytes and its modified time, both of the one file that was opened (an index replaced meanwhile is another
+    /// file, not this one's time on that one's bytes). The file is new (`O_EXCL`), so a name that is taken, a link included, is an error.
+    fn fill(&self, index: &Path) -> io::Result<()> {
+        let mut from = File::open(index)?;
+        let modified = from.metadata()?.modified()?;
+        let mut to = fs::OpenOptions::new().write(true).create_new(true).open(&self.0)?;
+        io::copy(&mut from, &mut to)?;
+        to.set_modified(modified)
     }
 }
 
@@ -315,7 +335,9 @@ pub fn load(repo: &Path, head: &Sha) -> Result<Loaded, GitError> {
 /// What a probe says of the tree.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Probe {
-    /// Changes if anything that [`load`] would read changed: the status (its records, and HEAD) and the size and time of each file in it.
+    /// Changes if anything that [`load`] would read changed: the status (its records, and HEAD) and each file in it as [`Stamp`] takes it (size, modified and
+    /// change time to the nanosecond, and the bytes of a small file or the target of a link), so a rewrite that kept the length and had its modified time put
+    /// back is another print.
     pub print: u64,
     /// The files that are changed, staged, unstaged or untracked; 0 for a clean tree.
     pub files: u32,
@@ -323,12 +345,75 @@ pub struct Probe {
     pub deletions: u32,
 }
 
-/// Lines of an untracked file by (name, size, modified time): read once, so a look every two seconds does not read them again.
-type Counted = HashMap<(PathBuf, u64, u128), u32>;
+#[derive(Clone, Copy, Hash, PartialEq, Eq)]
+enum Kind {
+    File,
+    Link,
+    Other,
+}
+
+/// What a probe takes of one changed file. A `stat` alone is not enough: a tool that restores the modified time (`cp -p`, `touch -r`, a build step) or an
+/// edit in the tick of the clock the file was last written in leaves the length and the modified time as they were, and the change time is read from a clock
+/// that ticks (coarsely). So a regular file of at most [`CONTENT_FILE_MAX`] bytes also brings a hash of its bytes (while the look's [`CONTENT_PROBE_MAX`]
+/// lasts: past it a file is told by its numbers alone) and a symbolic link a hash of its target, the link's content.
+#[derive(Clone, Copy, Hash, PartialEq, Eq)]
+struct Stamp {
+    kind: Kind,
+    len: u64,
+    modified: u128,
+    changed: i128,
+    content: Option<u64>,
+}
+
+impl Stamp {
+    fn of(meta: &fs::Metadata, content: Option<u64>) -> Stamp {
+        let kind = if meta.is_file() {
+            Kind::File
+        } else if meta.file_type().is_symlink() {
+            Kind::Link
+        } else {
+            Kind::Other
+        };
+        Stamp { kind, len: meta.len(), modified: modified(meta), changed: changed(meta), content }
+    }
+}
+
+/// Lines of an untracked file by (name, [`Stamp`]): read once, so a look every two seconds does not read them again.
+type Counted = HashMap<(PathBuf, Stamp), u32>;
 static COUNTED: Mutex<Option<Counted>> = Mutex::new(None);
 
 fn modified(meta: &fs::Metadata) -> u128 {
     meta.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_nanos())
+}
+
+/// When the file's inode last changed, in nanoseconds: its content, its mode, its name. A call cannot set it back (the modified time can be).
+#[cfg(unix)]
+fn changed(meta: &fs::Metadata) -> i128 {
+    use std::os::unix::fs::MetadataExt;
+    i128::from(meta.ctime()) * 1_000_000_000 + i128::from(meta.ctime_nsec())
+}
+
+/// Where there is no change time, the creation time is the nearest thing to it that there is (0 where there is none either).
+#[cfg(not(unix))]
+fn changed(meta: &fs::Metadata) -> i128 {
+    meta.created().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| i128::try_from(d.as_nanos()).unwrap_or(i128::MAX))
+}
+
+fn digest(bytes: &[u8]) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    hasher.write(bytes);
+    hasher.finish()
+}
+
+/// The bytes of a regular file of at most [`CONTENT_FILE_MAX`], while `budget` has them: read inside the repository, never through a link.
+fn small_file(repo: &Path, path: &str, meta: &fs::Metadata, budget: &mut usize) -> Option<Vec<u8>> {
+    let len = usize::try_from(meta.len()).ok()?;
+    if !meta.is_file() || len > CONTENT_FILE_MAX || len > *budget {
+        return None;
+    }
+    let bytes = read_inside(repo, path, CONTENT_FILE_MAX).ok().filter(|b| b.len() <= CONTENT_FILE_MAX)?;
+    *budget = budget.saturating_sub(bytes.len());
+    Some(bytes)
 }
 
 /// The path of each record of a `git status --porcelain=v2 -z` listing that is a changed file: ordinary and renamed changes, unmerged entries and
@@ -387,8 +472,9 @@ fn count_lines(bytes: &[u8]) -> u32 {
     u32::try_from(n).unwrap_or(u32::MAX)
 }
 
-/// The cheap look at a worktree: its fingerprint and how big the uncommitted change is. One `git status` and one `git diff --numstat`, then a `stat` of
-/// each changed file; untracked files' lines are counted from the disk once (up to [`PROBE_READ_MAX`] bytes a look) and remembered. Read-only like [`load`].
+/// The cheap look at a worktree: its fingerprint and how big the uncommitted change is. One `git status` and one `git diff --numstat`, then a [`Stamp`] of each
+/// changed file (a `stat`, and the bytes of a file of up to [`CONTENT_FILE_MAX`], up to [`CONTENT_PROBE_MAX`] a look); untracked files' lines are counted from
+/// the disk once (up to [`PROBE_READ_MAX`] bytes a look) and remembered. Read-only like [`load`].
 pub fn probe(repo: &Path) -> Result<Probe, GitError> {
     let head = head_of(repo)?;
     let status = git(repo, &["status", "--porcelain=v2", "-z", "--branch", "--untracked-files=all"], 32 * MB)?;
@@ -398,6 +484,7 @@ pub fn probe(repo: &Path) -> Result<Probe, GitError> {
     let (mut adds, dels) = numstat(repo, &head)?;
     let new_files: std::collections::HashSet<String> = untracked(repo)?.into_iter().collect();
     let mut budget = PROBE_READ_MAX;
+    let mut content_budget = CONTENT_PROBE_MAX;
     let mut guard = COUNTED.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let counted = guard.get_or_insert_with(HashMap::new);
     if counted.len() > 50_000 {
@@ -406,23 +493,39 @@ pub fn probe(repo: &Path) -> Result<Probe, GitError> {
     for (n, path) in paths.iter().enumerate() {
         let full = repo.join(path.trim_end_matches('/'));
         let meta = fs::symlink_metadata(&full).ok();
-        if n < PRINT_FILES_MAX {
-            match &meta {
-                Some(m) => (m.len(), modified(m), m.is_file()).hash(&mut hasher),
-                None => 0u8.hash(&mut hasher),
+        // The bytes of a small file, read once for the fingerprint and kept for the lines of an untracked one; the target of a link.
+        let (mut bytes, mut content) = (None, None);
+        if n < PRINT_FILES_MAX && let Some(m) = &meta {
+            if let Some(read) = small_file(repo, path, m, &mut content_budget) {
+                content = Some(digest(&read));
+                bytes = Some(read);
+            } else if m.file_type().is_symlink() && let Ok(target) = fs::read_link(&full) {
+                content = Some(digest(target.as_os_str().as_encoded_bytes()));
             }
         }
+        let stamp = meta.as_ref().map(|m| Stamp::of(m, content));
+        if n < PRINT_FILES_MAX {
+            stamp.hash(&mut hasher);
+        }
         // Lines of an untracked file are added lines (tracked ones are in the numstat).
-        let Some(meta) = meta.filter(|m| m.is_file() && new_files.contains(path.as_str())) else { continue };
-        let key = (full.clone(), meta.len(), modified(&meta));
+        let Some(stamp) = stamp.filter(|s| s.kind == Kind::File && new_files.contains(path.as_str())) else { continue };
+        let key = (full, stamp);
         if let Some(lines) = counted.get(&key) {
             adds = adds.saturating_add(*lines);
-        } else if meta.len() as usize <= FILE_CAP
-            && meta.len() as usize <= budget
-            && let Ok(bytes) = read_inside(repo, path, FILE_CAP)
-        {
-            budget = budget.saturating_sub(bytes.len());
-            let lines = if bytes.iter().take(8000).any(|b| *b == 0) { 0 } else { count_lines(&bytes) };
+            continue;
+        }
+        let size = usize::try_from(stamp.len).unwrap_or(usize::MAX);
+        let read = match bytes {
+            Some(read) => Some(read),
+            None if size <= FILE_CAP && size <= budget => {
+                let read = read_inside(repo, path, FILE_CAP).ok();
+                budget = budget.saturating_sub(read.as_ref().map_or(0, Vec::len));
+                read
+            }
+            None => None,
+        };
+        if let Some(read) = read {
+            let lines = if read.iter().take(8000).any(|b| *b == 0) { 0 } else { count_lines(&read) };
             counted.insert(key, lines);
             adds = adds.saturating_add(lines);
         }

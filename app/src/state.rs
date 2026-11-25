@@ -220,6 +220,8 @@ pub struct Rundr {
     pub change_commits: crate::change::commitpick::Pick,
     /// The Change view's Diff options menu (the kit's `Menu`) is open.
     pub change_options_open: bool,
+    /// The sub-bar's notices popover (see `change::notices`) is open.
+    pub change_notices_open: bool,
     /// When the cursor of the Change view last moved and is not saved yet (`Tx::clock`).
     pub change_dirty: Option<f64>,
     /// What a space shows on its sidebar row of the change it has a session for, where its Change view is not open
@@ -228,6 +230,8 @@ pub struct Rundr {
     /// How many times each folder (as `folder_for` names it) of this computer has been looked at by `folders`: bumped by every answer,
     /// which comes when a commit, a checkout or a fetch moved the repository, and as the periodic look. A chip older than it is read again.
     pub change_looks: HashMap<String, u64>,
+    /// The spaces that were told this run that files now count as viewed only when they are ticked (`change::ChangeView::unticked_reads`): once each.
+    pub change_told_viewed: std::collections::HashSet<String>,
     /// The walkthrough instructions the app knows of: which repository each space is in, what applies to each repository, the dialog's text
     /// (`change::instructions`).
     pub instructions: crate::change::instructions::State,
@@ -245,6 +249,8 @@ pub struct Rundr {
     pub generate_env: Option<Vec<(String, String)>>,
     /// What a walkthrough run would use, found off the UI thread and kept for the session (`change::plan`): the Walkthrough card says it before a run.
     pub walk_plan: crate::change::plan::WalkPlan,
+    /// The failure card's "Details" are open: the part of the reason after its first line (`change::genview::failure_text`).
+    pub walk_details: bool,
     /// The voice that speaks a walkthrough's narration (`speech`).
     pub speech: crate::speech::Speech,
     pub tracker: Tracker,
@@ -349,9 +355,11 @@ impl Rundr {
             change_picker: Default::default(),
             change_commits: Default::default(),
             change_options_open: false,
+            change_notices_open: false,
             change_dirty: None,
             change_chips: HashMap::new(),
             change_looks: HashMap::new(),
+            change_told_viewed: Default::default(),
             instructions: Default::default(),
             requests: Default::default(),
             send: None,
@@ -359,6 +367,7 @@ impl Rundr {
             tell: Default::default(),
             generate_env: crate::change::generate::env_from_process(),
             walk_plan: Default::default(),
+            walk_details: false,
             speech: Default::default(),
             tracker,
             tracker_written: String::new(),

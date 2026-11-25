@@ -317,29 +317,52 @@ fn keeps_place(place: &str, counts: f32, room: f32, chip: bool) -> bool {
     !place.is_empty() && (!chip || counts + place.chars().count() as f32 * WORD_GLYPH + 5.0 <= room)
 }
 
-/// The chip's text: the figure's lines seen over the lines that count, or "Review".
-fn chip_text(e: Entry) -> String {
-    match e {
-        Entry::Figure(t) => format!("{}/{}", t.lines_seen, t.lines_total),
-        Entry::Review => "Review".to_owned(),
+/// The ring's size: a 14 pt circle, a little under the row's 16 pt chip.
+const RING: f32 = 14.0;
+
+/// How wide the chip is: the ring and 4 points either side.
+fn chip_width(_e: Entry) -> f32 {
+    RING + 8.0
+}
+
+/// The chip's ring: empty for a change with no file viewed, an arc from the top for the share of the files that count that are viewed, a full green disc
+/// once all are. The numbers are the tooltip's: a ring is the same thing in every row, where "12/40" and "Review" were two different numbers and a third meaning of the word.
+fn progress_ring(k: &Kit, e: Entry) -> El {
+    use rune::{Shape, canvas};
+    let c = &k.c;
+    let share = match e {
+        Entry::Figure(t) if t.files_total > 0 => (t.files_viewed as f32 / t.files_total as f32).clamp(0.0, 1.0),
+        _ => 0.0,
+    };
+    if share >= 1.0 {
+        return el().key("chip-done").size(RING, RING).radius(RING / 2.0).fill(c.success.fg).a11y_hidden();
     }
+    let mut ring = el().key("chip-ring").size(RING, RING).radius(RING / 2.0).border(1.5, c.border_strong).a11y_hidden();
+    if share > 0.0 {
+        // The arc runs clockwise from twelve o'clock on the ring's own stroke (the circle's radius less half the stroke).
+        let r = RING / 2.0 - 0.75;
+        let steps = ((share * 48.0).ceil() as usize).max(2);
+        let points: Vec<[f32; 2]> = (0..=steps)
+            .map(|i| {
+                let a = -std::f32::consts::FRAC_PI_2 + share * std::f32::consts::TAU * i as f32 / steps as f32;
+                [RING / 2.0 + r * a.cos(), RING / 2.0 + r * a.sin()]
+            })
+            .collect();
+        ring = ring.child(canvas(Shape::new().stroke(points, 1.5, c.success.fg)).key("chip-arc").absolute(-1.5, -1.5).size(RING, RING));
+    }
+    ring
 }
 
-/// How wide the chip is: its text at the row's small type (about 6.2 points a glyph) and 4 points either side.
-fn chip_width(e: Entry) -> f32 {
-    chip_text(e).chars().count() as f32 * WORD_GLYPH + 8.0
-}
-
-/// A space's chip: `12/40` changed lines seen (green once all are), or, for a worktree that is ahead with no session yet, a quiet
-/// "Review"; pressed it opens the space's Change view (the row's own press selects the space).
+/// A space's chip: a progress ring (see [`progress_ring`]) for the files viewed, or, for a worktree that is ahead with no session yet, an empty
+/// one; pressed it opens the space's Changes view (the row's own press selects the space), and its tooltip has the numbers.
 fn change_chip(k: &Kit, id: &str, e: Entry) -> El {
     let space = id.to_owned();
-    let (color, label, tip) = match e {
+    let (label, tip) = match e {
         Entry::Figure(t) => {
-            let said = format!("{} of {} lines seen", t.lines_seen, t.lines_total);
-            (if t.lines_seen >= t.lines_total { k.c.success.fg } else { k.c.text_muted }, format!("Open change, {said}"), format!("Open change \u{b7} {said}"))
+            let said = format!("{} of {} files viewed \u{b7} {} of {} lines seen", t.files_viewed, t.files_total, t.lines_seen, t.lines_total);
+            (format!("Open changes, {said}"), format!("Open changes \u{b7} {said}"))
         }
-        Entry::Review => (k.c.text_faint, "Open change".to_owned(), "Open change".to_owned()),
+        Entry::Review => ("Open changes".to_owned(), "Open changes".to_owned()),
     };
     let chip = row()
         .key(format!("change-chip-{id}"))
@@ -351,21 +374,21 @@ fn change_chip(k: &Kit, id: &str, e: Entry) -> El {
         .cursor(Cursor::Pointer)
         .role("button")
         .label(label)
-        .child(text(chip_text(e)).font(k.ty.small).color(color).single_line().a11y_hidden())
+        .child(progress_ring(k, e))
         .on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.run("change.open", json!({ "space": space }), tx));
     super::tip(chip, &tip)
 }
 
-/// A request's dot and its words' colours (herdr-app's `spaces-mr`): failing is blocked's colour, approved done's, anything
-/// else yellow; the words take the dot's colour, but dim while the request waits (`idle`: in review).
+/// A request's dot and its words' colours (herdr-app's `spaces-mr`): failing is blocked's colour, approved done's, anything else yellow, in the dot
+/// only; the words are always the muted ink, so colour says one thing in one place.
 fn request_marks(cx: &Ctx, r: &Request) -> (rune::Color, rune::Color) {
     let (k, st) = (cx.k, cx.st);
-    match r.status.as_str() {
-        "blocked" => (st.blocked, st.blocked),
-        "done" => (st.done, st.done),
-        "idle" => (theme::ansi(k.dark, 3), k.c.text_faint),
-        _ => (theme::ansi(k.dark, 3), theme::ansi(k.dark, 3)),
-    }
+    let dot = match r.status.as_str() {
+        "blocked" => st.blocked,
+        "done" => st.done,
+        _ => theme::ansi(k.dark, 3),
+    };
+    (dot, k.c.text_muted)
 }
 
 /// The dot of a request's line (`!565 in review`), on the second line of its space's row under the avatar or branch icon, centred
@@ -398,8 +421,8 @@ fn avatar(cx: &Ctx, id: &str, name: &str) -> El {
     el().size(18.0, 18.0).radius(5.0).key(format!("avatar-{id}")).center().fill(theme::space_mark(colour, k.dark)).child(text(space_colors::letter(name)).font(ink).color(k.c.black))
 }
 
-/// A space's right-click menu. A space whose request is watched also has "Tell the agent" and "and press Enter" in it, as checked items: the
-/// menu is the platform's own (design rule 9), which has no switch; the kit's `Switch` is in the Change view's Overview.
+/// A space's right-click menu. A space whose request is watched also has "Tell the agent" and "and press Enter" in it, as checked items (the same two
+/// items are in the Overview's "⋯" menu, which is the kit's, inside the window).
 fn space_menu(e: El, space: String, request: bool) -> El {
     e.on_secondary_press(move |s: &mut Rundr, press, tx: &mut Tx| {
         let space = space.clone();
@@ -806,7 +829,7 @@ mod tests {
     #[test]
     fn the_where_words_go_whole_or_not_at_all_beside_a_chip_and_are_cut_without_one() {
         let place = "rundr \u{b7} feature/hunk-signatures";
-        let chip = chip_width(Entry::Figure(Tally { lines_seen: 12, lines_total: 40, hunks_read: 0, hunks_total: 0 }));
+        let chip = chip_width(Entry::Figure(Tally { lines_seen: 12, lines_total: 40, files_viewed: 1, files_total: 3, ..Tally::default() }));
         let counts = 28.0 + chip + 5.0;
         // Without a chip they stay, however little room there is: the row cuts them with an ellipsis.
         assert!(keeps_place(place, 28.0, 10.0, false));

@@ -526,20 +526,20 @@ pub fn summary_walkthrough() -> Walkthrough {
     }
 }
 
-/// Coverage part way through: the first hunk of `parse.rs` read line by line (4 of 4 changed lines), one of the 3 changed
-/// lines of its second hunk, nothing of `fold.rs`: 5 of 10 lines and 1 of 3 hunks.
+/// Coverage part way through: the first hunk of `parse.rs` read line by line (4 of 4 changed lines, by hand through the walkthrough's first steps),
+/// one of the 3 changed lines of its second hunk, nothing of `fold.rs`: 5 of 10 lines seen, no hunk and no file viewed.
 pub fn partial_coverage() -> CoverageFile {
     let index = index();
     let parse = index.files.iter().find(|f| f.path == PARSE).expect("parse.rs");
-    let entry = |seen: Vec<u32>| HunkCoverage { seen, marked: false, via: rundr_explain::model::Via { review: true, walkthrough: false, commit: false } };
+    let entry = |seen: Vec<u32>, by_hand: bool| HunkCoverage { seen, marked: false, via: rundr_explain::model::Via { review: true, walkthrough: by_hand, commit: false } };
     let mut coverage = CoverageFile::default();
-    coverage.hunks.insert(parse.hunks[0].id.clone(), entry(vec![3, 4, 7, 8]));
-    coverage.hunks.insert(parse.hunks[1].id.clone(), entry(vec![3]));
+    coverage.hunks.insert(parse.hunks[0].id.clone(), entry(vec![3, 4, 7, 8], true));
+    coverage.hunks.insert(parse.hunks[1].id.clone(), entry(vec![3], false));
     coverage
 }
 
-/// Coverage part way through with the first hunk of `parse.rs` marked as read (so it is "reviewed" in the closing summary, the
-/// second hunk is "scrolled past" and `fold.rs`'s is pending): 5 of 10 lines, 1 of 3 hunks.
+/// Coverage part way through with the first hunk of `parse.rs` marked as viewed (so it is "viewed" in the summary, the
+/// second hunk is "seen, not viewed" and `fold.rs`'s is not seen): 5 of 10 lines seen, 1 of 3 hunks viewed, no file viewed.
 pub fn marked_coverage() -> CoverageFile {
     let mut coverage = partial_coverage();
     let index = index();

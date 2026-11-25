@@ -21,6 +21,10 @@ use rune_kit::{Kit, TooltipAppearance, TooltipStyle};
 
 pub fn keycaps(label: &str) -> Vec<String> {
     let mac = |c: char| "\u{2303}\u{2325}\u{21e7}\u{2318}".contains(c);
+    // A sequence (`space u`) is one cap a key.
+    if !label.contains('+') && label.contains(' ') {
+        return label.split_whitespace().map(str::to_owned).collect();
+    }
     if !label.starts_with(mac) && label.contains('+') && label.chars().count() > 1 {
         return label.split('+').filter(|p| !p.is_empty()).map(str::to_owned).collect();
     }

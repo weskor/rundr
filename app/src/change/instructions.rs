@@ -1,7 +1,7 @@
 //! The person's own instructions for a walkthrough, in the window (`rundr_explain::instructions` is what they are and how they are kept).
 //!
 //! - **Where they are written.** Globally in the Settings window (`settings.json`'s `explain_instructions`, `settings_instructions`), and per repository
-//!   in a dialog ([`dialog`]) that the space menu's "Walkthrough instructions for this repository…", the Overview's button and the palette's
+//!   in a dialog ([`dialog`]) that the space menu's "Walkthrough instructions for this repository…", the Overview's "⋯" menu and the palette's
 //!   `change.instructions` open. The repository's text is rundr's own state, `$RUNDR_HOME/explain/instructions/<repoKey>.md`; nothing is ever read
 //!   from a file inside the reviewed repository.
 //! - **Which applies.** The repository's own where it has any, else the global text, else none (`instructions::applying`). A run reads that from
@@ -15,19 +15,18 @@
 use super::{ChangeView, caveat};
 use crate::state::{Overlay, Rundr};
 use rune::{El, Key, KeyEvent, ScrollSpec, TextEdit, Tx, col, icon, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize, Dialog, Kit, TextArea};
+use rune_kit::{Button, ButtonVariant, Dialog, Kit, TextArea};
 use rune_theme_opencode::icons as ic;
 use rundr_explain::instructions::{self, Instructions, MAX_CHARS};
 use rundr_explain::model::{InstructionsScope, WalkthroughMeta};
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-/// The header's mark, the dialog's field, and the Overview's button.
+/// The header's mark and the dialog's field.
 pub const MARK_KEY: &str = "instructions-mark";
 pub const INPUT: &str = "instructions-input";
-pub const OVERVIEW_BUTTON: &str = "overview-instructions";
 
-/// The words of a button that opens the dialog.
+/// The words of the Overview's "⋯" menu item that opens the dialog.
 pub const BUTTON_LABEL: &str = "Walkthrough instructions\u{2026}";
 /// The space menu's item and the palette's command.
 pub const MENU_LABEL: &str = "Walkthrough instructions for this repository\u{2026}";
@@ -126,11 +125,11 @@ pub fn counter(chars: usize) -> String {
 
 // ---- the header's mark ----------------------------------------------------------------------------------------------------------
 
-/// The quiet mark for a walkthrough written with instructions: a 14 pt sliders glyph in the muted icon colour (it is information, not a warning, so it is
-/// not a caveat), with the scope in its accessible name and the tooltip. A picture, not a control.
+/// The quiet mark for a walkthrough written with instructions: a 14 pt document glyph in the muted icon colour (the sliders are the Diff options'; this is
+/// information, not a warning, so it is not a caveat), with the scope in its accessible name and the tooltip. A picture, not a control.
 pub fn mark(k: &Kit, scope: InstructionsScope) -> El {
     let word = scope_word(scope);
-    icon(&ic::SLIDERS, caveat::SIZE).color(k.c.icon_muted).key(MARK_KEY).role("img").label(format!("Custom instructions: {word}")).help(format!("Written with your {word} instructions"))
+    icon(&ic::FILE_DOCUMENT, caveat::SIZE).color(k.c.icon_muted).key(MARK_KEY).role("img").label(format!("Custom instructions: {word}")).help(format!("Written with your {word} instructions"))
 }
 
 /// The mark of the walkthrough `v` shows, when it was written with instructions.
@@ -327,19 +326,4 @@ pub fn dialog(s: &Rundr, k: &Kit, key: &str, name: &str, layer: &mut Vec<El>) {
         .child(Button::new("Save").variant(ButtonVariant::Contrast).on_press(move |s: &mut Rundr| s.instructions_save(&save_key)).build(k).key("instructions-save"));
     body = body.child(buttons);
     Dialog::new("instructions", "Walkthrough instructions").width(520.0).open(true).on_close(|s: &mut Rundr| s.close_overlay()).fit().child(body).build(k, layer);
-}
-
-// ---- the Overview's button -----------------------------------------------------------------------------------------------------------
-
-/// The Overview's quiet button that opens the dialog, for a view whose repository is known.
-pub fn overview_button(v: &ChangeView, k: &Kit, space: &str) -> Option<El> {
-    v.all_ref().change.as_ref()?;
-    let target = space.to_owned();
-    let button = Button::new(BUTTON_LABEL)
-        .variant(ButtonVariant::GhostMuted)
-        .control_size(ControlSize::Small)
-        .on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.run("change.instructions", serde_json::json!({ "space": target }), tx))
-        .build(k)
-        .key(OVERVIEW_BUTTON);
-    Some(row().key("overview-instructions-row").w_full().child(crate::views::tip(super::view::leaves_keys(button), "Your instructions for walkthroughs of this repository")))
 }

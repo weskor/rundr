@@ -29,9 +29,14 @@ fn forge_words(forge: Option<Forge>) -> &'static str {
     }
 }
 
-/// The glyph's colour: a thread that waits for an answer is the warning hue (the first thing a review is after), a resolved one is quiet.
-fn glyph_color(l: &Look, e: &Entry) -> rune::Color {
-    if e.is_resolved() { l.faint } else { l.warn }
+/// The glyph's colour: a thread that waits for an answer is the icon ink (neutral: warning yellow is for caveat marks and "Updated" only), a resolved one is quiet.
+pub(super) fn glyph_color(l: &Look, e: &Entry) -> rune::Color {
+    if e.is_resolved() { l.faint } else { l.icon }
+}
+
+/// The colour of a thread card's edge: the strong border while it waits for an answer, the weak one once resolved.
+pub(super) fn edge_color(l: &Look, e: &Entry) -> rune::Color {
+    if e.is_resolved() { l.border } else { l.edge }
 }
 
 /// A note's words as the kit's Markdown draws them, safe: nothing in it is fetched, and a link opens only by the rule `overview::open_rule` makes.
@@ -98,6 +103,9 @@ fn link_button(l: &Look, key: &'static str, words: String, glyph: &'static rune:
     leaves_keys(views::tip(b, &label))
 }
 
+/// The most of a thread's first note a card shows before "Show all": three lines of the diff's 13 pt text.
+const CLAMP_H: f32 = 66.0;
+
 /// Thread `t` as a row under the line it is on. Resolved and not unfolded: one muted line, "Resolved · bo · 2 replies", that a press unfolds. Else a
 /// card in column C: who and how long ago, the first note as Markdown, and its replies as "3 replies" (a press shows them, one after the other,
 /// then "Hide replies"). The row is read-only: nothing in it writes to the forge. The cursor on it shows `Enter` and the keys that move on.
@@ -137,11 +145,19 @@ pub(super) fn thread_row(v: &ChangeView, l: &Look, k: &Kit, t: usize, here: bool
     }
     head = head.child(row().key("space").grow(1.0).min_w(0.0).a11y_hidden());
     if e.is_resolved() {
-        head = head.child(link_button(l, "fold", "Fold".to_owned(), &icons::CHEVRON_UP, "Fold the resolved thread".to_owned(), move |s: &mut Rundr, _tx: &mut Tx| s.change_thread_fold(t)));
+        head = head.child(link_button(l, "fold", "Collapse".to_owned(), &icons::CHEVRON_UP, "Collapse the resolved thread".to_owned(), move |s: &mut Rundr, _tx: &mut Tx| s.change_thread_fold(t)));
     }
     let mut card = col().key("thread").grow(1.0).min_w(0.0).gap(4.0).pl(14.0).pr(10.0).py(8.0).radius(l.radius.md).fill(l.header_bg).child(head);
     if let Some(note) = first {
-        card = card.child(markdown(l, k, &note.body, &host));
+        // A long first note is cut to three lines, with "Show all": two threads do not push the hunk they are on off the screen.
+        let long = note.body.lines().count() > 3 || note.body.chars().count() > 280;
+        let whole = v.discuss.whole_open(t);
+        let body = markdown(l, k, &note.body, &host);
+        card = if long && !whole { card.child(col().key("clamp").w_full().max_h(CLAMP_H).clip_rounded(0.0).child(body)) } else { card.child(body) };
+        if long {
+            let (words, glyph) = if whole { ("Show less", &icons::CHEVRON_UP) } else { ("Show all", &icons::CHEVRON_DOWN) };
+            card = card.child(link_button(l, "whole", words.to_owned(), glyph, words.to_owned(), move |s: &mut Rundr, _tx: &mut Tx| s.change_thread_whole(t)));
+        }
     }
     let replies = e.replies();
     if replies > 0 {
@@ -155,12 +171,13 @@ pub(super) fn thread_row(v: &ChangeView, l: &Look, k: &Kit, t: usize, here: bool
             card = card.child(link_button(l, "replies", replies_words(replies), &icons::CHEVRON_DOWN, format!("Show {}", replies_words(replies)), move |s: &mut Rundr, _tx: &mut Tx| s.change_thread_replies(t)));
         }
     }
-    // The accent edge says what kind it is: a thread that waits for an answer in the warning hue, a resolved one quiet.
-    card = card.child(el().key("edge").absolute(0.0, 0.0).w(3.0).h_full().fill(glyph_color(l, e)).a11y_hidden());
+    // The edge says what kind it is without a hue: a thread that waits for an answer has the strong border, a resolved one the weak.
+    card = card.child(el().key("edge").absolute(0.0, 0.0).w(3.0).h_full().fill(edge_color(l, e)).a11y_hidden());
     let who = first.map_or("someone", |n| if n.author.is_empty() { "someone" } else { n.author.as_str() });
     let said = first.map(|n| n.body.chars().take(200).collect::<String>()).unwrap_or_default();
     let cell = row().key("cell").grow(1.0).min_w(0.0).pl(TEXT_PAD).pr(TRAIL).py(4.0).child(card);
-    let inner = row().key("inner").w_full().items_stretch().child(lead(v, l, glyph(), None)).child(cell);
+    // The card row has no bubble of its own: the line it is under carries the one (`thread-mark`), so a thread is one mark, not two.
+    let inner = row().key("inner").w_full().items_stretch().child(lead(v, l, el(), None)).child(cell);
     let r = row().w_full().fill(fill).role("group").label(format!("{kind}, {state}, {who}: {said}")).child(pinned(inner, view_w));
     if here { r.child(cursor_mark(l)) } else { r }
 }
@@ -184,7 +201,7 @@ pub(super) fn unresolved_chip(v: &ChangeView, k: &Kit) -> Option<El> {
         .cursor(Cursor::Pointer)
         .role("button")
         .label(format!("{words}: show the first"))
-        .child(text(words).font(k.ty.text_xsmall).color(c.warning.fg).single_line().a11y_hidden())
+        .child(text(words).font(k.ty.text_xsmall).color(c.text_muted).single_line().a11y_hidden())
         .on_press_tx(|s: &mut Rundr, tx: &mut Tx| s.run("change.discussion", serde_json::json!({ "to": "unresolved" }), tx));
     Some(leaves_keys(views::tip(chip, "Go to the first thread that waits for an answer")))
 }
@@ -202,7 +219,7 @@ fn overview_row(k: &Kit, v: &ChangeView, space: &str, n: usize, t: usize, cursor
     let mark = {
         let slot = el().key("mark").size(16.0, 16.0).center();
         let state = if e.is_resolved() { "resolved" } else if e.is_unresolved() { "unresolved" } else { "comment" };
-        let color = if e.is_resolved() { c.icon_muted } else { c.warning.icon };
+        let color = if e.is_resolved() { c.icon_muted } else { c.icon_base };
         slot.label(state).help(state).child(icon(&ic::SPEECH_BUBBLE, 16.0).color(color))
     };
     let who = if e.author().is_empty() { "someone" } else { e.author() };

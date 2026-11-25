@@ -180,8 +180,9 @@ fn the_changes_tab_takes_its_press_and_the_empty_strip_beside_it_still_drags_the
         }
         assert!(rt.state.change_front().is_some(), "the last press selected the Changes tab");
         // The empty stretch between the new-tab button and the Changes button, and the strip's edge.
-        let (plus, button) = (rect(&rt, "new-tab"), rect(&rt, "titlebar-changes"));
-        let gap = (plus[0] + plus[2] + button[0]) / 2.0;
+        let (plus, bar_end) = (rect(&rt, "new-tab"), bar[0] + bar[2]);
+        assert!(!rt.elements().iter().any(|e| e.key.as_deref() == Some("titlebar-changes")), "no Changes button beside the Changes tab");
+        let gap = (plus[0] + plus[2] + bar_end) / 2.0;
         assert_eq!(press(&mut rt, gap, 22.0), Some(TitlebarAction::Drag), "the empty strip after the new-tab button drags");
         assert_eq!(press(&mut rt, bar[0] + 4.0, 4.0), Some(TitlebarAction::Drag), "the strip's corner drags");
         // Above and below the tab (the strip's band around it) drags too: only the tab takes presses.
@@ -189,10 +190,11 @@ fn the_changes_tab_takes_its_press_and_the_empty_strip_beside_it_still_drags_the
     }
 }
 
-/// The Changes button is a control of the strip: it takes its press (no window drag) and runs the command, the strip beside it
-/// still drags, and it is the height, spacing and baseline of the tabs' row.
+/// The "Open changes" button is a control of the strip while the view is closed: it takes its press (no window drag) and runs the command, the
+/// strip beside it still drags, it is the height, spacing and baseline of the tabs' row, and once the view is open (its tab is in the strip) the
+/// button is gone: the tab is the way back and forth.
 #[test]
-fn the_changes_button_takes_its_press_toggles_the_view_and_leaves_the_strip_beside_it_draggable() {
+fn the_open_changes_button_takes_its_press_opens_the_view_and_is_gone_while_the_tab_is_there() {
     for insets in [ChromeInsets::default(), mac_insets()] {
         let mut rt = window("split", SIZE, insets, Sidebar::Scene);
         let (bar, button) = (rect(&rt, "titlebar"), rect(&rt, "titlebar-changes"));
@@ -201,6 +203,12 @@ fn the_changes_button_takes_its_press_toggles_the_view_and_leaves_the_strip_besi
         let tab = rect(&rt, "tabs");
         assert_eq!(tab[1] + tab[3] / 2.0, bar[3] / 2.0, "as the tabs are");
         assert_eq!(bar[0] + bar[2] - (button[0] + button[2]), 10.0, "10 points from the window's edge, as the tabs are from the sidebar's");
+        assert_eq!(element(&rt, "titlebar-changes").label.as_deref(), Some("Open changes"), "the way in is named for what it does");
+        // Its tooltip: the label, then the keycaps of the key `change.open` has in the live keymap.
+        let label = rt.state.keymap.label_for("change.open").expect("change.open has a key");
+        let caps = super::keycaps(&label);
+        assert!(caps.len() >= 2, "a chord is several caps: {caps:?}");
+        assert_eq!(element(&rt, "titlebar-changes").help.as_deref(), Some(format!("Open changes {}", caps.join(" ")).as_str()));
         // Beside it: the strip's empty stretch left of it and the margin right of it drag.
         assert_eq!(press(&mut rt, button[0] - 6.0, 22.0), Some(TitlebarAction::Drag), "the strip left of the button");
         assert_eq!(press(&mut rt, bar[0] + bar[2] - 4.0, 22.0), Some(TitlebarAction::Drag), "the margin right of the button");
@@ -211,20 +219,9 @@ fn the_changes_button_takes_its_press_toggles_the_view_and_leaves_the_strip_besi
             rt.frame(1.0 / 60.0);
         }
         assert!(rt.state.change_front().is_some(), "and it opened the view");
-        // Active, now: the look, and the same button gives the tabs back, the view still open.
-        assert!(element(&rt, "titlebar-changes").item_selected);
         rt.frame(0.5);
-        assert_eq!(press(&mut rt, x, y), None, "pressed again, a press and no drag");
-        for _ in 0..4 {
-            rt.frame(1.0 / 60.0);
-        }
-        assert!(rt.state.change_front().is_none() && rt.state.change_open(), "the tabs are shown, the view open behind them");
-        assert!(!element(&rt, "titlebar-changes").item_selected);
-        // Its tooltip: the label and the keycaps of the key `change.open` has in the live keymap.
-        let label = rt.state.keymap.label_for("change.open").expect("change.open has a key");
-        let caps = super::keycaps(&label);
-        assert!(caps.len() >= 2, "a chord is several caps: {caps:?}");
-        assert_eq!(element(&rt, "titlebar-changes").help.as_deref(), Some(format!("Changes {}", caps.join(" ")).as_str()));
+        assert!(!rt.elements().iter().any(|e| e.key.as_deref() == Some("titlebar-changes")), "the view is open: its tab says so, the button is not drawn");
+        assert!(element(&rt, "t-rundr:changes").item_selected, "the tab is the selected one");
     }
 }
 

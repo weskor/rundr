@@ -281,7 +281,7 @@ fn search_looks_at_the_words_of_the_rows_that_are_drawn_never_inside_a_bar_a_fol
     v.search.query = "whitespace only".to_owned();
     assert_eq!(v.search_step(true, &mut tx), None);
     assert!(matches!(v.rows[v.cursor], Row::Ws { .. }), "the cursor is on a bar: {:?}", v.rows[v.cursor]);
-    v.search.query = "unmodified".to_owned();
+    v.search.query = "unchanged".to_owned();
     assert_eq!(v.search_step(true, &mut tx), None);
     assert!(matches!(v.rows[v.cursor], Row::Bar { .. }));
     // Opened, the hunk's lines are rows and are found.

@@ -188,12 +188,12 @@ pub enum Notice {
 /// The words of the CLI notice: one quiet toast per forge, or per host `glab` has no login for.
 pub fn cli_words(forge: Forge, host: Option<&str>, missing: bool) -> String {
     match (forge, missing) {
-        (Forge::Github, true) => "gh is not installed: pull requests are not watched".into(),
-        (Forge::Gitlab, true) => "glab is not installed: merge requests are not watched".into(),
-        (Forge::Github, false) => format!("Run `gh auth login{}` to watch pull requests", host.filter(|h| *h != "github.com").map_or(String::new(), |h| format!(" --hostname {h}"))),
+        (Forge::Github, true) => "gh is not installed: requests are not watched".into(),
+        (Forge::Gitlab, true) => "glab is not installed: requests are not watched".into(),
+        (Forge::Github, false) => format!("Run `gh auth login{}` to watch requests", host.filter(|h| *h != "github.com").map_or(String::new(), |h| format!(" --hostname {h}"))),
         (Forge::Gitlab, false) => match host {
-            Some(host) => format!("glab is not signed in to {host}: run `glab auth login --hostname {host}` to watch its merge requests"),
-            None => "Run `glab auth login` to watch merge requests".into(),
+            Some(host) => format!("glab is not signed in to {host}: run `glab auth login --hostname {host}` to watch its requests"),
+            None => "Run `glab auth login` to watch requests".into(),
         },
     }
 }
@@ -676,9 +676,11 @@ impl Rundr {
         self.requests.found.get(space)
     }
 
-    /// The words of the latest event of a space's request, while they are shown: `(words, bad, good)`.
-    pub fn request_event(&self, space: &str) -> Option<(&str, bool, bool)> {
-        self.requests.latest_of(space, Instant::now()).map(|l| (l.words.as_str(), l.bad, l.good))
+    /// The words of the latest event of a space's request, while they are shown, and how long ago it happened: `(words, age)`. The Overview
+    /// puts them after the request's state word (`checks failing · review from alice 2m ago`), muted: an event never replaces the state.
+    pub fn request_event(&self, space: &str) -> Option<(&str, Duration)> {
+        let now = Instant::now();
+        self.requests.latest_of(space, now).map(|l| (l.words.as_str(), now.saturating_duration_since(l.at)))
     }
 
     /// The latest event's words of every space that has them, for the sidebar's lines.
@@ -700,7 +702,7 @@ impl Rundr {
             self.requests.want_talk(id, true);
         }
         if !self.settings.watch_requests {
-            return if reading.is_some() { Ok(()) } else { Err("Watching merge requests is off: turn on Watch merge requests in Settings".into()) };
+            return if reading.is_some() { Ok(()) } else { Err("Watching requests is off: turn on Watch requests in Settings".into()) };
         }
         // What was learned of each host (which reads it takes, whether `glab` is signed in to it) is asked again.
         forge::glab::forget_reads(None);
@@ -947,9 +949,9 @@ mod tests {
 
     #[test]
     fn the_words_of_the_cli_notices() {
-        assert_eq!(cli_words(Forge::Gitlab, None, true), "glab is not installed: merge requests are not watched");
-        assert_eq!(cli_words(Forge::Github, Some("github.com"), false), "Run `gh auth login` to watch pull requests");
-        assert_eq!(cli_words(Forge::Gitlab, Some("gitlab.corp.example"), false), "glab is not signed in to gitlab.corp.example: run `glab auth login --hostname gitlab.corp.example` to watch its merge requests");
+        assert_eq!(cli_words(Forge::Gitlab, None, true), "glab is not installed: requests are not watched");
+        assert_eq!(cli_words(Forge::Github, Some("github.com"), false), "Run `gh auth login` to watch requests");
+        assert_eq!(cli_words(Forge::Gitlab, Some("gitlab.corp.example"), false), "glab is not signed in to gitlab.corp.example: run `glab auth login --hostname gitlab.corp.example` to watch its requests");
     }
 
     #[test]
@@ -1141,7 +1143,7 @@ mod tests {
     }
 
     #[test]
-    fn with_watch_merge_requests_off_nothing_is_looked_at_and_what_was_found_goes() {
+    fn with_watch_requests_off_nothing_is_looked_at_and_what_was_found_goes() {
         let (mut s, _home) = window("off");
         let t0 = Instant::now();
         let started = s.request_starts(t0);
@@ -1157,7 +1159,7 @@ mod tests {
         // With no view that reads (Review's diff or the Overview) a refresh has nothing to do with watching off: it says so. Review in front has its threads to read
         // (`change::discuss_tests`).
         s.changes.clear();
-        assert!(s.refresh_requests().unwrap_err().contains("Watch merge requests"));
+        assert!(s.refresh_requests().unwrap_err().contains("Watch requests"));
     }
 
     #[test]
@@ -1182,8 +1184,8 @@ mod tests {
         answer(&mut s, 400, Checks::Failing);
         let said = titles(&mut s);
         assert_eq!(said.len(), 2);
-        assert_eq!(said[1], ("rundr-wt-signatures: !565 checks failed".to_owned(), true), "a failing check is an error toast");
-        assert_eq!(s.toasts.stack().entries()[1].options.body, "pipeline failed: job \"build\"", "and says which job");
+        assert_eq!(said[1], ("rundr-wt-signatures: !565 checks failing".to_owned(), true), "a failing check is an error toast");
+        assert_eq!(s.toasts.stack().entries()[1].options.body, "check failed: \"build\"", "and says which check");
     }
 
     #[test]
@@ -1193,7 +1195,7 @@ mod tests {
         let started = s.request_starts(t0);
         s.request_answered("sp1", &started[0].1, Err(ForgeError::MissingCli(Forge::Gitlab)), at(t0, 1));
         s.request_answered("sp2", &started[1].1, Err(ForgeError::MissingCli(Forge::Gitlab)), at(t0, 1));
-        assert_eq!(titles(&mut s), [("glab is not installed: merge requests are not watched".to_owned(), false)]);
+        assert_eq!(titles(&mut s), [("glab is not installed: requests are not watched".to_owned(), false)]);
         s.refresh_requests().expect("the setting is on");
         let again = s.request_starts(at(t0, 2));
         assert_eq!(again.len(), 2, "both are asked again");
@@ -1388,7 +1390,7 @@ mod tests {
         let (mut s, _home) = window("details-refresh");
         s.settings.watch_requests = false;
         s.changes.clear();
-        assert!(s.refresh_requests().unwrap_err().contains("Watch merge requests"), "no view: as before");
+        assert!(s.refresh_requests().unwrap_err().contains("Watch requests"), "no view: as before");
         s.changes.insert("sp1".into(), crate::change::ChangeView::new(1));
         s.changes.get_mut("sp1").unwrap().mode = crate::change::Mode::Overview;
         s.ui.change.insert("sp1".into(), crate::change::ChangeUi { open: true, front: true, ..Default::default() });

@@ -154,6 +154,11 @@ pub fn comments(n: usize) -> String {
     format!("{n} comment{}", if n == 1 { "" } else { "s" })
 }
 
+/// `5 notes as comments`, `1 note as a comment`: what the preview says is going to be posted (a note is the person's own until it is sent).
+pub fn notes_as_comments(n: usize) -> String {
+    if n == 1 { "1 note as a comment".to_owned() } else { format!("{n} notes as comments") }
+}
+
 /// The notes written on uncommitted changes, which no origin table maps onto the request: read from the session they live in (none when there is none).
 fn uncommitted_notes(root: &std::path::Path, all: &ChangeView) -> Vec<Note> {
     let (Some(change), Some(index)) = (all.change.as_ref(), all.index.as_ref()) else { return Vec::new() };
@@ -195,12 +200,12 @@ impl Rundr {
             return match (self.request_detail(space).map(|d| &d.fetch), self.request_info(space)) {
                 (Some(Fetch::Failed(why)), _) => Some(Ready::No(format!("The request could not be read: {why}"))),
                 (Some(Fetch::Loading), _) | (_, Some(_)) => no("Reading the request\u{2026}"),
-                _ if !self.settings.watch_requests => no("Watching merge requests is off and this request has not been read: Refresh in the Overview reads it"),
-                _ => no("This branch has no open merge request"),
+                _ if !self.settings.watch_requests => no("Watching requests is off and this request has not been read: Refresh in the Overview reads it"),
+                _ => no("This branch has no open request"),
             };
         };
         if d.state != RequestState::Open {
-            return Some(Ready::No(format!("The merge request is {}, so there is nothing to send to", if d.state == RequestState::Merged { "merged" } else { "closed" })));
+            return Some(Ready::No(format!("The request is {}, so there is nothing to send to", if d.state == RequestState::Merged { "merged" } else { "closed" })));
         }
         let Some(index) = v.index.as_ref() else { return no("The change is still loading") };
         if d.head_sha.as_deref() != Some(index.head.as_str()) {

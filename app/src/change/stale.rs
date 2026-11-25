@@ -1,9 +1,10 @@
 //! A walkthrough that outlives its range, as the window shows it. The work is the library's (`rundr_explain::lineage`: a walkthrough is carried into
 //! a range that has none, with each excerpt looked for in the new diff and marked stale where its lines are not there); this is what that looks like:
 //!
-//! - **The banner** ([`banner`]): a quiet strip under the header in Review and Walkthrough mode, in the caveat style (the warning mark, `small`/`text_muted`
-//!   words): "Written for abc1234 · 14 of 17 excerpts still match · 3 new files", with the one button "Rewrite walkthrough", which is the ordinary
-//!   generate path (`change.generate`: with a file there the replace dialog asks first, and only its Danger button sets `force`). No key starts it.
+//! - **The notice** ([`notice`]): one of the sub-bar's chips in Review and Walkthrough mode (see [`super::notices`]), in the caveat style (the warning
+//!   mark): "Walkthrough out of date", and in its popover "Written for abc1234 · 14 of 17 excerpts still match · 3 new files" with the one button
+//!   "Regenerate walkthrough", which is the ordinary generate path (`change.generate`: with a file there the replace dialog asks first, and only its
+//!   Danger button sets `force`). No key starts it.
 //! - **A stale excerpt** ([`excerpt_row`], drawn by `stack::part`): folded, with one row, "This excerpt no longer matches the change", and a disclosure
 //!   that shows the old text dimmed. It is not a place in the diff: not jumpable, no seen marks, no letters on its notes, nothing counted.
 //! - The rules for steps (skipped by next and previous, struck through in the rail, left out of "x of y read") are `steps::Check::Outdated` and
@@ -11,20 +12,16 @@
 
 use super::layout::TEXT_PAD;
 use super::view::{LINE_H, Look, leaves_keys};
-use super::{ChangeView, Mode, caveat, stack};
+use super::{ChangeView, Mode, stack};
 use crate::state::Rundr;
-use rune::{El, Tx, col, el, row, text};
+use rune::{El, Tx, el, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
 use rundr_explain::model::{Walkthrough, WalkthroughKind};
-use serde_json::Value;
 
-/// The banner and its button, by the keys a script finds them by.
-pub const BANNER: &str = "change-stale";
+/// The popover's button, by the key a script finds it by.
 pub const REWRITE: &str = "change-rewrite";
-/// The caveat mark in the banner.
-pub const MARK: &str = "caveat-stale";
 
-/// What the banner counts.
+/// What the notice counts.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Figures {
     /// The first seven characters of the head the walkthrough was written for.
@@ -51,7 +48,7 @@ pub fn figures(w: &Walkthrough) -> Option<Figures> {
     Some(Figures { written_for: short(head), total, live: total - w.stale_excerpts(), new_files: w.new_files() })
 }
 
-/// The banner's words: `Written for abc1234 · 14 of 17 excerpts still match · 3 new files`, then ` · instructions changed since` where the
+/// The notice's first paragraph: `Written for abc1234 · 14 of 17 excerpts still match · 3 new files`, then ` · instructions changed since` where the
 /// instructions that apply are not the ones it was written with. With nothing stale and only the instructions changed: `Instructions changed since
 /// this walkthrough was written`. `None` when there is nothing to say.
 pub fn words(f: Option<&Figures>, instructions_changed: bool) -> Option<String> {
@@ -76,44 +73,27 @@ pub fn words(f: Option<&Figures>, instructions_changed: bool) -> Option<String> 
     (!parts.is_empty()).then(|| parts.join(" \u{b7} "))
 }
 
-/// The tooltip of the banner's mark: what the words mean.
+/// The notice's second paragraph: what the words mean.
 fn explanation(f: Option<&Figures>) -> &'static str {
     match f {
-        Some(_) => "This walkthrough was written for an earlier version of the change. Excerpts that no longer match are folded and count for nothing; files that came after it are in the rest.",
+        Some(_) => "This walkthrough was written for an earlier version of the change. Excerpts that no longer match are collapsed and count for nothing; files that came after it are in the rest.",
         None => "This walkthrough was written with other instructions than the ones that apply now.",
     }
 }
 
-/// The banner under the header, for the range's view `v`: stale, or written with instructions that are not the ones that apply now
-/// (`instructions_changed`). `None` for a walkthrough that is neither, and in the Overview. The button starts no run by itself: it is the
-/// "Regenerate walkthrough" of the header (`change.generate`), which asks first.
-pub fn banner(v: &ChangeView, instructions_changed: bool, k: &Kit) -> Option<El> {
-    let c = &k.c;
+/// What the sub-bar's notice says of the walkthrough in front: the chip's words and the paragraphs of its popover. For a walkthrough that is
+/// stale, or written with instructions that are not the ones that apply now (`instructions_changed`). `None` for one that is neither, in the Overview
+/// and where the walkthrough is not the range's. The button that goes with it is the header's "Regenerate walkthrough" (`change.generate`), which
+/// asks first; nothing here starts a run.
+pub fn notice(v: &ChangeView, instructions_changed: bool) -> Option<(&'static str, Vec<String>)> {
     if !v.ready_to_read() || v.mode == Mode::Overview {
         return None;
     }
     let w = v.walkthrough.as_ref().filter(|w| w.kind == WalkthroughKind::Walkthrough && !w.steps.is_empty())?;
     let f = figures(w);
     let said = words(f.as_ref(), instructions_changed)?;
-    let rewrite = Button::new("Rewrite walkthrough")
-        .variant(ButtonVariant::Neutral)
-        .control_size(ControlSize::Small)
-        .on_press_tx(|s: &mut Rundr, tx: &mut Tx| s.run("change.generate", Value::Null, tx))
-        .build(k)
-        .key(REWRITE);
-    let strip = row()
-        .key(BANNER)
-        .w_full()
-        .h(32.0)
-        .px(14.0)
-        .gap(10.0)
-        .center_y()
-        .fill(c.layer_01)
-        .child(caveat::mark(k, MARK, explanation(f.as_ref())))
-        .child(text(said.clone()).font(k.ty.small).color(c.text_muted).truncate().min_w(0.0).shrink().key("change-stale-text").help(said))
-        .child(el().key("grow").grow(1.0).min_w(0.0).a11y_hidden())
-        .children((!v.generation.running()).then(|| leaves_keys(rewrite)));
-    Some(col().key("change-stale-strip").w_full().child(strip).child(el().key("change-stale-rule").w_full().h(1.0).fill(c.border_weak)))
+    let chip = if f.is_some() { "Walkthrough out of date" } else { "Instructions changed" };
+    Some((chip, vec![said, explanation(f.as_ref()).to_owned()]))
 }
 
 /// The one row a stale excerpt shows in place of its lines: its words in column C and the disclosure, `Show old text` or `Hide old text`, at the right

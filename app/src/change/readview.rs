@@ -18,7 +18,7 @@ use crate::settings::WalkLayout;
 use crate::state::Rundr;
 use crate::views;
 use rune::{Cursor, El, ScrollPos, ScrollSpec, Span, TextHighlight, TextStyle, Tx, col, el, icon, rich, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Keybind, Kit, Placement, SegmentedControl, popover, scrim};
+use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Kit, Placement, SegmentedControl, popover, scrim};
 use rune_theme_opencode::file_icons;
 use rundr_explain::model::{ExcerptNote, ExcerptRef, Look as StepLook, Step};
 use serde_json::json;
@@ -104,10 +104,10 @@ pub(super) fn layout_control(k: &Kit, current: WalkLayout) -> El {
         })
         .build(k)
         .key("walk-layout");
-    views::tip(control, "Layout: Read a page per step, or Play the narration").help_keys(["v"])
+    views::tip(control, "Layout: Read a page per step, or Play the narration").help_keys(["space", "p"])
 }
 
-/// The strip across the top of the page: where it is, previous and next with their keys, the layout control and the speaker.
+/// The strip across the top of the page: where it is, previous and next (their keys are in the tooltips, as for every control), the layout control and the speaker.
 fn strip(s: &Rundr, v: &ChangeView, k: &Kit, rest: bool) -> El {
     let c = &k.c;
     let count = v.steps().len();
@@ -119,14 +119,11 @@ fn strip(s: &Rundr, v: &ChangeView, k: &Kit, rest: bool) -> El {
         let b = IconButton::new(icon).control_size(ControlSize::Small).variant(IconButtonVariant::GhostMuted).label(label).disabled(off).on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.run("change.walk", json!({ "to": to }), tx)).build(k).key(key);
         views::tip_keys(&s.keymap, leaves_keys(b), label, Some(if to == "next" { "change.walk:next" } else { "change.walk:previous" }))
     };
-    let keycap = |key: &'static str, name: &'static str| row().key(name).items_center().child(Keybind::new(&[key]).build(k));
     let mut line = row().key("step-line").w_full().h(view::STRIP_LINE_H).px(14.0).gap(8.0).center_y();
     line = line.child(view::step_count(v, k, label, folded));
     line = line
         .child(step_button(&icons::STEP_BACK, "read-prev", "Previous step", "previous", first))
-        .child(keycap("h", "read-prev-key"))
         .child(step_button(&icons::STEP_FORWARD, "read-next-step", "Next step", "next", last || (rest && count == 0)))
-        .child(keycap("l", "read-next-key"))
         .child(row().key("step-space").grow(1.0).a11y_hidden())
         .child(layout_control(k, WalkLayout::Read));
     if crate::speech::supported() {
@@ -193,7 +190,8 @@ fn head(s: &Rundr, v: &ChangeView, k: &Kit, step: &Step, width: f32) -> El {
     col().key("read-head").w_full().gap(12.0).child(title).child(prose.wrap().key("read-prose").max_w(width))
 }
 
-/// A step that needs a close look: the kit's warning tone with an eye, the kind of judgement it is and why.
+/// A step that needs a close look: a neutral callout (the second layer and a hairline, no hue: warning yellow is for caveat marks and "Updated" only)
+/// with an eye, the kind of judgement it is and why.
 fn callout(k: &Kit, look: &StepLook, width: f32) -> El {
     let c = &k.c;
     let words = col()
@@ -201,7 +199,7 @@ fn callout(k: &Kit, look: &StepLook, width: f32) -> El {
         .gap(2.0)
         .shrink()
         .min_w(0.0)
-        .child(text(look.kind().label()).font(TextStyle { line_height: 20.0, ..k.ty.ui_medium }).color(c.warning.fg).key("read-look-kind"))
+        .child(text(look.kind().label()).font(TextStyle { line_height: 20.0, ..k.ty.ui_medium }).color(c.text_base).key("read-look-kind"))
         .child(text(look.reason.clone()).font(prose_style(k)).color(c.text_base).wrap().key("read-look-reason"));
     row()
         .key("read-look")
@@ -214,9 +212,9 @@ fn callout(k: &Kit, look: &StepLook, width: f32) -> El {
         .gap(10.0)
         .items_start()
         .radius(k.radius.md)
-        .fill(c.warning.bg)
-        .border(1.0, c.warning.border)
-        .child(row().key("read-look-icon").size(16.0, 20.0).center().a11y_hidden().child(icon(&icons::EYE, 12.0).color(c.warning.icon)))
+        .fill(c.layer_02)
+        .border(1.0, c.border_base)
+        .child(row().key("read-look-icon").size(16.0, 20.0).center().a11y_hidden().child(icon(&icons::EYE, 12.0).color(c.icon_base)))
         .child(words)
 }
 
@@ -239,9 +237,9 @@ fn map(s: &Rundr, v: &ChangeView, k: &Kit, n: usize) -> Option<El> {
         .radius(k.radius.md)
         .cursor(Cursor::Pointer)
         .role("button")
-        .label(format!("{words}, {}", if open { "open" } else { "folded" }))
-        .help(if open { "Fold the map" } else { "Open the map" })
-        .help_keys(["d"])
+        .label(format!("{words}, {}", if open { "open" } else { "collapsed" }))
+        .help(if open { "Collapse the map" } else { "Open the map" })
+        .help_keys(["space", "m"])
         .hover(k.alpha(c.text_base, if k.dark { 0.06 } else { 0.035 }))
         .on_press_tx(|s: &mut Rundr, tx: &mut Tx| s.run("change.walk", json!({ "to": "map" }), tx))
         .child(icon(if open { &icons::CHEVRON_DOWN } else { &icons::CHEVRON_RIGHT }, 16.0).color(c.icon_base).key("read-map-chevron"))
@@ -400,8 +398,8 @@ fn also(s: &Rundr, v: &ChangeView, k: &Kit, l: &Look, step: &Step, cursor: Optio
             .cursor(Cursor::Pointer)
             .hover(l.hover)
             .role("button")
-            .label(format!("{}{}", a.path, if open { ", unfolded" } else { "" }))
-            .help(if open { "Fold the diff" } else { "Unfold the diff here (O opens it in Review)" })
+            .label(format!("{}{}", a.path, if open { ", expanded" } else { "" }))
+            .help(if open { "Collapse the diff" } else { "Expand the diff here (O opens it in Review)" })
             .on_press_tx(move |s: &mut Rundr, tx: &mut Tx| {
                 if let Some(id) = s.change_front().map(str::to_owned) {
                     s.read_toggle_also(&id, j, tx);
@@ -528,7 +526,7 @@ fn footer(v: &ChangeView, k: &Kit, rest: bool) -> El {
     let (label, key, to) = match next {
         read::Next::Step(title) => (format!("Next: {title}"), "read-next", "next"),
         read::Next::Rest => ("Next: the rest".to_owned(), "read-next", "next"),
-        read::Next::Finish => ("Finish review".to_owned(), "read-finish", "finish"),
+        read::Next::Finish => ("Finish walkthrough".to_owned(), "read-finish", "finish"),
     };
     let width = 380.0;
     let (one, height) = rune::text::measure(&label, &[], k.ty.ui_medium, Some(width));
@@ -546,7 +544,8 @@ fn footer(v: &ChangeView, k: &Kit, rest: bool) -> El {
     let lines = (height / k.ty.ui_medium.line_height.max(1.0)).round().max(1.0);
     let _ = one;
     let button = if lines > 1.0 { button.h(8.0 + lines * k.ty.ui_medium.line_height.max(16.0)).max_w(width + 32.0) } else { button };
-    let button = views::tip(leaves_keys(button), if to == "finish" { "Opens Review with the closing summary" } else { "The next page: L" });
+    let button = views::tip(leaves_keys(button), if to == "finish" { "Opens Review with the summary" } else { "The next page" });
+    let button = if to == "finish" { button } else { button.help_keys(["l"]) };
     let mut bar = row().key("read-footer").w_full().items_center().pt(8.0).gap(12.0);
     let first = !rest && v.walk.step == 0;
     if !first {
@@ -557,7 +556,7 @@ fn footer(v: &ChangeView, k: &Kit, rest: bool) -> El {
             .on_press_tx(|s: &mut Rundr, tx: &mut Tx| s.run("change.walk", json!({ "to": "previous" }), tx))
             .build(k)
             .key("read-previous");
-        bar = bar.child(views::tip(leaves_keys(previous), "The previous page: H"));
+        bar = bar.child(views::tip(leaves_keys(previous), "The previous page").help_keys(["h"]));
     }
     let _ = c;
     bar.child(row().key("space").grow(1.0).a11y_hidden()).child(button)
@@ -653,7 +652,7 @@ fn dropdown(v: &ChangeView, k: &Kit) -> El {
         .items_center()
         .child(text("Steps").font(k.ty.ui_medium).color(c.text_base).key("steps-title"))
         .child(row().key("space").grow(1.0).a11y_hidden())
-        .child(text(format!("{read} of {counted} read")).font(k.ty.small).color(c.text_faint).single_line().key("steps-read"));
+        .child(text(format!("{read} of {counted} steps done")).font(k.ty.small).color(c.text_faint).single_line().key("steps-read"));
     let mut rows = col().key("step-rail-list").w_full().padding(4.0).role("list").label("Steps");
     for n in 0..steps {
         rows = rows.child(dropdown_row(v, k, n, current == Some(n), v.rail.cursor == n));
@@ -702,7 +701,7 @@ fn dropdown_row(v: &ChangeView, k: &Kit, n: usize, current: bool, cursor: bool) 
         .focusable(false)
         .preserve_focus_on_press(true)
         .role("listitem")
-        .label(format!("Step {}: {}, {}{}", n + 1, step.title, match check { Check::Done => "read", Check::Outdated => "outdated", _ => "not read yet" }, v.look_of(n).map_or_else(String::new, |reason| format!(", look closely: {reason}"))))
+        .label(format!("Step {}: {}, {}{}", n + 1, step.title, match check { Check::Done => "done", Check::Outdated => "outdated", _ => "not done yet" }, v.look_of(n).map_or_else(String::new, |reason| format!(", look closely: {reason}"))))
         .on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.change_step(n, tx))
         .child(bullet)
         .child(view::step_title(k, &step.title, ink, if current { 560.0 } else { 400.0 }, outdated).key("label"))

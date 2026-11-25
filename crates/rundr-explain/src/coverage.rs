@@ -15,16 +15,22 @@ use crate::whitespace::{Ws, classify_hunk};
 pub struct Tally {
     pub lines_seen: u32,
     pub lines_total: u32,
-    pub hunks_read: u32,
+    /// Hunks that are viewed: marked (by `m`, or by ticking their file). Lines seen by dwell never make one.
+    pub hunks_viewed: u32,
     pub hunks_total: u32,
+    /// Countable files with changed lines, and how many of them are viewed (see [`Tick`]): on a total, the same two numbers as
+    /// `Summary::files_total` and `files_viewed`, so a figure that is only a `Tally` (the sidebar's chip) has them; on a file, 1 and 0 or 1.
+    pub files_viewed: u32,
+    pub files_total: u32,
 }
 
-/// A hunk's own figures (`hunks_total` is 1, `hunks_read` 0 or 1). `countable: false` means the hunk belongs to a
+/// A hunk's own figures (`hunks_total` is 1, `hunks_viewed` 0 or 1). `countable: false` means the hunk belongs to a
 /// lockfile, a deleted file or a binary file and is in no file or overall total.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct HunkTally {
     pub tally: Tally,
-    pub read: bool,
+    /// Marked: the hunk is viewed. Lines seen by dwell do not make it so.
+    pub viewed: bool,
     pub countable: bool,
 }
 
@@ -32,7 +38,7 @@ pub struct HunkTally {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tick {
     Viewed,
-    /// Ticked once, but its hunks are not the ones that were read.
+    /// Ticked once, but its hunks are not the ones that were viewed.
     Changed,
 }
 
@@ -119,18 +125,18 @@ fn seen_count(hunk: &Hunk, entry: Option<&HunkCoverage>, excluded: &Excluded) ->
 fn tally_hunk(hunk: &Hunk, entry: Option<&HunkCoverage>, countable: bool, excluded: &Excluded) -> HunkTally {
     let lines_total = changed_total(hunk, excluded);
     let lines_seen = seen_count(hunk, entry, excluded);
-    let read = entry.is_some_and(|e| e.marked) || (lines_total > 0 && lines_seen == lines_total);
+    let viewed = entry.is_some_and(|e| e.marked);
     HunkTally {
-        tally: Tally { lines_seen, lines_total, hunks_read: u32::from(read), hunks_total: 1 },
-        read,
+        tally: Tally { lines_seen, lines_total, hunks_viewed: u32::from(viewed), hunks_total: 1, ..Tally::default() },
+        viewed,
         countable,
     }
 }
 
-/// Per hunk, per file and overall tallies. A hunk is read when it is marked or all its counting lines are seen; a
+/// Per hunk, per file and overall tallies. A hunk is viewed when it is marked (the lines seen by dwell are a different, lesser measure); a
 /// marked hunk counts all its counting lines as seen. Excluded lines are in no total, and a hunk whose changed lines
 /// are all excluded has `lines_total == 0` like a hunk with none. Files that are not countable get a zero tally
-/// (`lines_total == 0`: no bar) and add nothing to `total`.
+/// (`lines_total == 0`: no figure) and add nothing to `total`.
 pub fn summarize(diff: &DiffIndex, c: &CoverageFile, excluded: &Excluded) -> Summary {
     let mut out = Summary::default();
     for file in &diff.files {
@@ -150,17 +156,15 @@ pub fn summarize(diff: &DiffIndex, c: &CoverageFile, excluded: &Excluded) -> Sum
             }
             file_tally.lines_seen += tally.tally.lines_seen;
             file_tally.lines_total += tally.tally.lines_total;
-            file_tally.hunks_read += tally.tally.hunks_read;
+            file_tally.hunks_viewed += tally.tally.hunks_viewed;
             file_tally.hunks_total += 1;
         }
-        out.total.lines_seen += file_tally.lines_seen;
-        out.total.lines_total += file_tally.lines_total;
-        out.total.hunks_read += file_tally.hunks_read;
-        out.total.hunks_total += file_tally.hunks_total;
         if file_tally.lines_total > 0 {
+            file_tally.files_total = 1;
             out.files_total += 1;
             match file_tick(file, c, excluded) {
                 Some(Tick::Viewed) => {
+                    file_tally.files_viewed = 1;
                     out.files_viewed += 1;
                     out.ticks.insert(file.path.clone(), Tick::Viewed);
                 }
@@ -171,6 +175,12 @@ pub fn summarize(diff: &DiffIndex, c: &CoverageFile, excluded: &Excluded) -> Sum
                 None => {}
             }
         }
+        out.total.lines_seen += file_tally.lines_seen;
+        out.total.lines_total += file_tally.lines_total;
+        out.total.hunks_viewed += file_tally.hunks_viewed;
+        out.total.hunks_total += file_tally.hunks_total;
+        out.total.files_total += file_tally.files_total;
+        out.total.files_viewed += file_tally.files_viewed;
         out.files.insert(file.path.clone(), file_tally);
     }
     out
@@ -181,36 +191,58 @@ fn counting_hunks<'a>(file: &'a DiffFile, excluded: &'a Excluded) -> impl Iterat
     file.hunks.iter().filter(|h| changed_total(h, excluded) > 0)
 }
 
-/// Every countable hunk-with-counting-lines of `file` is read (marked, or every counting line seen); false for a file
-/// that is not countable or has none.
-pub fn all_read(file: &DiffFile, c: &CoverageFile, excluded: &Excluded) -> bool {
+/// Every countable hunk-with-counting-lines of `file` is marked; false for a file that is not countable or has none. A hunk whose lines have
+/// all been seen by dwell is not viewed: only a mark (`m`, the file's box, `M`) is.
+pub fn all_viewed(file: &DiffFile, c: &CoverageFile, excluded: &Excluded) -> bool {
     if !is_countable(file) {
         return false;
     }
     let mut any = false;
     for hunk in counting_hunks(file, excluded) {
         any = true;
-        if !tally_hunk(hunk, c.hunks.get(&hunk.id), true, excluded).read {
+        if !c.hunks.get(&hunk.id).is_some_and(|e| e.marked) {
             return false;
         }
     }
     any
 }
 
+/// The files that the rule before "viewed is explicit" counted as viewed and this one does not: countable files with counting lines whose
+/// every hunk is marked or has every counting line seen, and not every hunk marked (a file read through by dwell alone). Paths, in diff order.
+/// What the toast "Files now count as viewed only when you tick them" is about.
+pub fn read_through_unticked<'a>(diff: &'a DiffIndex, c: &CoverageFile, excluded: &Excluded) -> Vec<&'a str> {
+    diff.files
+        .iter()
+        .filter(|f| is_countable(f) && !all_viewed(f, c, excluded))
+        .filter(|f| {
+            let mut any = false;
+            for hunk in counting_hunks(f, excluded) {
+                any = true;
+                let entry = c.hunks.get(&hunk.id);
+                if !(entry.is_some_and(|e| e.marked) || seen_count(hunk, entry, excluded) == changed_total(hunk, excluded)) {
+                    return false;
+                }
+            }
+            any
+        })
+        .map(|f| f.path.as_str())
+        .collect()
+}
+
 /// The tick a file shows. `None`: not countable, no counting lines, or not viewed. `Changed`: `c.files` has a viewed
-/// entry whose digest is not the file's now. `Viewed`: otherwise, when every hunk is read.
+/// entry whose digest is not the file's now. `Viewed`: otherwise, when every hunk is marked (the file's box, `M`, or `m` on each hunk).
 pub fn file_tick(file: &DiffFile, c: &CoverageFile, excluded: &Excluded) -> Option<Tick> {
     if !is_countable(file) || counting_hunks(file, excluded).next().is_none() {
         return None;
     }
     match c.files.get(&file.path) {
         Some(v) if v.viewed && v.digest != file_digest(file) => Some(Tick::Changed),
-        _ => all_read(file, c, excluded).then_some(Tick::Viewed),
+        _ => all_viewed(file, c, excluded).then_some(Tick::Viewed),
     }
 }
 
-/// Keeps `c.files` honest for `file` after a mutation that touched it (dwell, marking). When every hunk is read the
-/// entry is written with the current digest (which also clears Changed: the new hunks have now been read). Otherwise
+/// Keeps `c.files` honest for `file` after a mutation that touched it (marking). When every hunk is marked the
+/// entry is written with the current digest (which also clears Changed: the new hunks have now been viewed). Otherwise
 /// an entry with the current digest is removed (the tick was taken off); one with another digest stays (still
 /// Changed). A file that is not countable is left alone. Never touches `c.hunks`. Returns whether `c.files` changed.
 pub fn sync_file(c: &mut CoverageFile, file: &DiffFile, excluded: &Excluded) -> bool {
@@ -218,7 +250,7 @@ pub fn sync_file(c: &mut CoverageFile, file: &DiffFile, excluded: &Excluded) -> 
         return false;
     }
     let digest = file_digest(file);
-    if all_read(file, c, excluded) {
+    if all_viewed(file, c, excluded) {
         let view = FileView { viewed: true, digest };
         if c.files.get(&file.path) == Some(&view) {
             return false;
@@ -234,9 +266,8 @@ pub fn sync_file(c: &mut CoverageFile, file: &DiffFile, excluded: &Excluded) -> 
 }
 
 /// The person's explicit tick (box / key). `true` marks every hunk with counting lines (seen lists are kept) and syncs
-/// the entry, which clears Changed. `false` takes back everything read in the file: every hunk is un-marked and loses
-/// its seen lines except the excluded ones (hidden lines cannot be seen, so they keep what they had); a hunk left with
-/// nothing is dropped, via flags with it; and the file's entry goes whatever its digest. Returns whether `c` changed.
+/// the entry, which clears Changed. `false` takes the marks off every hunk of the file and the file's entry goes whatever its
+/// digest; the lines that were seen stay seen (a hunk left with no seen line is dropped, via flags with it). Returns whether `c` changed.
 pub fn set_file_viewed(c: &mut CoverageFile, file: &DiffFile, viewed: bool, excluded: &Excluded) -> bool {
     if !is_countable(file) {
         return false;
@@ -254,14 +285,12 @@ pub fn set_file_viewed(c: &mut CoverageFile, file: &DiffFile, viewed: bool, excl
     }
     for hunk in &file.hunks {
         let Some(entry) = c.hunks.get_mut(&hunk.id) else { continue };
-        let hidden = excluded.get(&hunk.id);
-        let before = entry.clone();
-        entry.marked = false;
-        entry.seen.retain(|i| hidden.is_some_and(|s| s.contains(i)));
+        if entry.marked {
+            entry.marked = false;
+            changed = true;
+        }
         if entry.seen.is_empty() {
             c.hunks.remove(&hunk.id);
-            changed = true;
-        } else if *entry != before {
             changed = true;
         }
     }
@@ -269,8 +298,8 @@ pub fn set_file_viewed(c: &mut CoverageFile, file: &DiffFile, viewed: bool, excl
 }
 
 /// A refresh or new range of the same branch: carries "viewed" from `old` to `new`. A countable file present in both
-/// indexes that was viewed (an entry in `old_cov.files`, or its tick is Viewed) and has no entry in `new_cov.files`
-/// gets one, with the old entry's digest (else the old file's digest). Same hunks then show Viewed, edited hunks show
+/// indexes whose tick in `old_cov` is Viewed (every hunk marked) or Changed (an entry with another digest) and that has no entry in
+/// `new_cov.files` gets one, with the old file's digest (Viewed) or the old entry's (Changed). Same hunks then show Viewed, edited hunks show
 /// Changed, and a file that was Changed stays so. Files gone from `new_index` are dropped; hunks are not touched.
 /// Returns whether `new_cov.files` changed.
 pub fn carry_files(
@@ -285,10 +314,13 @@ pub fn carry_files(
         if new_cov.files.contains_key(&old.path) || !new_index.files.iter().any(|f| f.path == old.path && is_countable(f)) {
             continue;
         }
-        let digest = match old_cov.files.get(&old.path) {
-            Some(v) if v.viewed => v.digest.clone(),
-            _ if file_tick(old, old_cov, old_excluded) == Some(Tick::Viewed) => file_digest(old),
-            _ => continue,
+        let digest = match file_tick(old, old_cov, old_excluded) {
+            Some(Tick::Viewed) => file_digest(old),
+            Some(Tick::Changed) => match old_cov.files.get(&old.path) {
+                Some(v) => v.digest.clone(),
+                None => continue,
+            },
+            None => continue,
         };
         new_cov.files.insert(old.path.clone(), FileView { viewed: true, digest });
         changed = true;
@@ -380,34 +412,29 @@ pub fn excerpt_reading(excerpt: &ExcerptRef, diff: &DiffIndex, coverage: &Covera
     if any { Reading::Read } else { Reading::Nothing }
 }
 
-/// A walkthrough step counts as covered when every excerpt of it is read ([`Reading`]): its hunk is marked or every counting (non-excluded
-/// changed) line of it is seen, so one excerpt read out of two is not enough. An excerpt with no changed line has nothing to see and does not
-/// hold the step back, but a step none of whose excerpts has a changed line is never covered by this rule (only by marking a hunk), as is a
-/// step with an excerpt whose hunk is not in the diff. Only live excerpts count ([`Step::live_excerpts`]): a stale one quotes lines the change no
-/// longer has, so a step with no live excerpt is never covered.
-pub fn step_covered(step: &Step, diff: &DiffIndex, coverage: &CoverageFile, excluded: &Excluded) -> bool {
+/// Whether a step is done: it was reached by a manual arrival and stayed for the step dwell (`via.walkthrough` on its hunks, which only a manual arrival
+/// that has been shown for the dwell records: auto-play never does), or its hunks are marked, AND every excerpt of it is read ([`Reading`]): its hunk is
+/// marked or every counting (non-excluded changed) line of it is seen, so one excerpt read out of two is not enough. Lines seen by scrolling past
+/// in Review alone (`via.review`) do not make a step done. An excerpt with no changed line has nothing to see and does not hold the step back, but a
+/// step none of whose excerpts has a changed line is never done by this rule (only by marking a hunk), as is a step with an excerpt whose hunk is
+/// not in the diff. Only live excerpts count ([`Step::live_excerpts`]): a stale one quotes lines the change no longer has, so a step with no
+/// live excerpt is never done. `via` is the hunk's, not the line's, so a hunk that two steps share counts for both once one of them was arrived at
+/// by hand and the other's lines were seen. Viewing is a different measure: a done step ticks no file.
+pub fn step_done(step: &Step, diff: &DiffIndex, coverage: &CoverageFile, excluded: &Excluded) -> bool {
     let mut read = false;
     for excerpt in step.live_excerpts() {
         match excerpt_reading(&excerpt, diff, coverage, excluded) {
             Reading::Unread => return false,
-            Reading::Read => read = true,
+            Reading::Read => {
+                read = true;
+                if !coverage.hunks.get(excerpt.hunk_id).is_some_and(|e| e.marked || e.via.walkthrough) {
+                    return false;
+                }
+            }
             Reading::Nothing => {}
         }
     }
     read
-}
-
-/// Whether a look-closely step has been read by a person: it is covered ([`step_covered`]) and the hunk of every excerpt that has lines to see is
-/// marked or was seen through a manual walkthrough arrival (`via.walkthrough`, which only a manual arrival that has been shown for the dwell records:
-/// auto-play never does), not by scrolling past in Review alone (`via.review`). `via` is the hunk's, not the line's, so a hunk that
-/// two steps share is read for both once one of them was arrived at by hand and the other's lines were seen; this is the rule the closing
-/// summary uses for a reviewed hunk ([`Standing::Reviewed`]), per step.
-pub fn look_read(step: &Step, diff: &DiffIndex, coverage: &CoverageFile, excluded: &Excluded) -> bool {
-    step_covered(step, diff, coverage, excluded)
-        && step.live_excerpts().all(|excerpt| {
-            excerpt_reading(&excerpt, diff, coverage, excluded) != Reading::Read
-                || coverage.hunks.get(excerpt.hunk_id).is_some_and(|e| e.marked || e.via.walkthrough)
-        })
 }
 
 /// A remark of a look-closely step, as the closing summary and the export list it.
@@ -435,7 +462,7 @@ pub struct LookEntry {
     /// The step's lettered notes.
     pub notes: Vec<LookNote>,
     pub reason: String,
-    pub read: bool,
+    pub done: bool,
 }
 
 fn span_text(first: u32, last: u32) -> String {
@@ -474,7 +501,7 @@ fn note_place(diff: &DiffIndex, excerpt: &ExcerptRef, line: u32) -> String {
     }
 }
 
-/// The steps that carry a `look`, in walkthrough order, each with where its excerpts are, its notes and whether it was read ([`look_read`]).
+/// The steps that carry a `look`, in walkthrough order, each with where its excerpts are, its notes and whether it is done ([`step_done`]).
 pub fn look_entries(steps: &[Step], diff: &DiffIndex, coverage: &CoverageFile, excluded: &Excluded) -> Vec<LookEntry> {
     steps
         .iter()
@@ -500,37 +527,60 @@ pub fn look_entries(steps: &[Step], diff: &DiffIndex, coverage: &CoverageFile, e
                 places,
                 notes,
                 reason: look.reason.clone(),
-                read: look_read(step, diff, coverage, excluded),
+                done: step_done(step, diff, coverage, excluded),
             })
         })
         .collect()
 }
 
-/// What the closing panel shows. Counts only countable hunks with changed lines, so the three hunk figures add up
-/// to `summarize(..).total.hunks_total`.
+/// The walkthrough's steps by how far they are: the steps that count (an outdated step, whose excerpts the change no longer has, does not), how
+/// many are done ([`step_done`]), and how many of the steps that ask for a close look are not.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct StepsDone {
+    pub done: usize,
+    pub total: usize,
+    pub looks_left: usize,
+}
+
+pub fn steps_done(steps: &[Step], diff: &DiffIndex, coverage: &CoverageFile, excluded: &Excluded) -> StepsDone {
+    let mut out = StepsDone::default();
+    for step in steps.iter().filter(|s| !s.is_outdated()) {
+        let done = step_done(step, diff, coverage, excluded);
+        out.total += 1;
+        out.done += usize::from(done);
+        out.looks_left += usize::from(step.look.is_some() && !done);
+    }
+    out
+}
+
+/// What the summary shows: three buckets of hunks that add up to `summarize(..).total.hunks_total` (countable hunks with changed lines), and
+/// the files' own figure, which is the sub-bar's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ClosingSummary {
-    /// Marked, or fully seen with a manual walkthrough step.
-    pub hunks_reviewed: u32,
-    /// Some or all lines seen by review dwell only, and not marked.
-    pub hunks_scrolled: u32,
-    /// Nothing seen.
-    pub hunks_pending: u32,
+    /// Viewed: marked (by `m`, or by ticking the file, which marks them all).
+    pub hunks_viewed: u32,
+    /// Seen, not viewed: some or all lines seen by dwell (or credited), and not marked.
+    pub hunks_seen: u32,
+    /// Not seen: nothing of it seen.
+    pub hunks_unseen: u32,
     pub lines_seen: u32,
     pub lines_total: u32,
+    pub files_viewed: u32,
+    pub files_total: u32,
     pub notes: u32,
 }
 
-/// Where a hunk stands in the closing summary.
+/// Where a hunk stands in the summary.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Standing {
-    Reviewed,
-    Scrolled,
-    Pending,
+    Viewed,
+    Seen,
+    NotSeen,
 }
 
-/// Every hunk the closing summary counts, as (file index, hunk index, standing) in diff order: the countable hunks that
-/// have changed lines. [`closing_summary`] counts these, so the lists and the figures cannot disagree.
+/// Every hunk the summary counts, as (file index, hunk index, standing) in diff order: the countable hunks that
+/// have changed lines. [`closing_summary`] counts these, so the lists and the figures cannot disagree, and a file's box and its hunks'
+/// marks cannot disagree with them either.
 pub fn hunk_standings(diff: &DiffIndex, coverage: &CoverageFile, excluded: &Excluded) -> Vec<(usize, usize, Standing)> {
     let summary = summarize(diff, coverage, excluded);
     let mut out = Vec::new();
@@ -540,14 +590,12 @@ pub fn hunk_standings(diff: &DiffIndex, coverage: &CoverageFile, excluded: &Excl
             if own.tally.lines_total == 0 {
                 continue;
             }
-            let entry = coverage.hunks.get(&hunk.id);
-            let by_walkthrough = entry.is_some_and(|e| e.via.walkthrough);
-            let standing = if entry.is_some_and(|e| e.marked) || (own.read && by_walkthrough) {
-                Standing::Reviewed
+            let standing = if own.viewed {
+                Standing::Viewed
             } else if own.tally.lines_seen > 0 {
-                Standing::Scrolled
+                Standing::Seen
             } else {
-                Standing::Pending
+                Standing::NotSeen
             };
             out.push((f, h, standing));
         }
@@ -560,11 +608,13 @@ pub fn closing_summary(diff: &DiffIndex, coverage: &CoverageFile, notes: &NotesF
     let standings = hunk_standings(diff, coverage, excluded);
     let count = |s: Standing| standings.iter().filter(|(_, _, standing)| *standing == s).count() as u32;
     ClosingSummary {
-        hunks_reviewed: count(Standing::Reviewed),
-        hunks_scrolled: count(Standing::Scrolled),
-        hunks_pending: count(Standing::Pending),
+        hunks_viewed: count(Standing::Viewed),
+        hunks_seen: count(Standing::Seen),
+        hunks_unseen: count(Standing::NotSeen),
         lines_seen: summary.total.lines_seen,
         lines_total: summary.total.lines_total,
+        files_viewed: summary.files_viewed,
+        files_total: summary.files_total,
         notes: notes.notes.len() as u32,
     }
 }

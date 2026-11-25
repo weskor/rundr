@@ -4,6 +4,7 @@ mod common;
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
+use std::time::{Duration, SystemTime};
 
 use common::{commit_all, git, lines, make_repo, write};
 use rundr_explain::model::{FileStatus, ResolvedChange};
@@ -174,11 +175,22 @@ fn a_symbolic_link_is_never_followed_out_of_the_worktree() {
     assert_eq!(worktree::read_inside(root, "src/lib.rs", FILE_CAP).expect("a file inside"), b"fn lib() {}\n");
 }
 
+/// `path` with the modified time `then`, whatever it was.
+fn set_mtime(path: &Path, then: SystemTime) {
+    fs::OpenOptions::new().write(true).open(path).expect("open").set_modified(then).expect("set mtime");
+}
+
+/// Writes `content` into `path`, in place (the same file, the same inode), and puts its modified time back to `then`: a rewrite whose stat data are the ones the
+/// file had before, but for the change time (which no call can set).
+fn rewrite_at(path: &Path, content: impl AsRef<[u8]>, then: SystemTime) {
+    fs::write(path, content).expect("write");
+    set_mtime(path, then);
+}
+
 /// A tracked file with the bytes it has and another modified time: its content is not a change, but the index's record of its time is out of date, so an
 /// index that is brought up to date is one that is written.
 fn touch_lib(repo: &Path) {
-    let hour_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
-    fs::OpenOptions::new().write(true).open(repo.join("src/lib.rs")).expect("open").set_modified(hour_ago).expect("set mtime");
+    set_mtime(&repo.join("src/lib.rs"), SystemTime::now() - Duration::from_secs(3600));
 }
 
 /// The control for the test below: a worktree whose tracked file was touched with no change of content, which a plain `git diff HEAD` brings the index up to
@@ -255,6 +267,79 @@ fn a_probe_counts_the_files_and_lines_and_its_fingerprint_moves_with_the_disk_an
     assert_eq!(third.files, second.files + 1);
     git(r, &["commit", "-q", "-am", "next"]);
     assert_ne!(worktree::probe(r).expect("probe").print, third.print, "a commit moves it, whatever is on disk");
+}
+
+/// The fingerprint is what tells the Changes view that a file the agent just rewrote is another file, so it has to move for a rewrite that leaves every
+/// number a `stat` gives as it was: the same length and the modified time put back (the change time moves, but a tick of the clock can hide that, so the
+/// bytes are what settle it).
+#[test]
+fn a_rewrite_of_the_same_length_and_modified_time_still_moves_the_fingerprint_of_a_tracked_and_an_untracked_file() {
+    let repo = make_repo();
+    let r = &repo.path;
+    write(r, "a.txt", lines("a", 10));
+    commit_all(r, "base");
+    let then = SystemTime::now() - Duration::from_secs(3600);
+    let one = lines("a", 10).replace("a 1\n", "one\n").replace("a 2\n", "two\n");
+    let other = lines("a", 10).replace("a 5\n", "fiv\n").replace("a 6\n", "six\n");
+    assert_eq!((one.len(), one.matches('\n').count()), (other.len(), other.matches('\n').count()));
+    rewrite_at(&r.join("a.txt"), &one, then);
+    rewrite_at(&r.join("u.txt"), "one\ntwo\n", then);
+    let first = worktree::probe(r).expect("probe");
+    assert_eq!((first.files, first.additions, first.deletions), (2, 2 + 2, 2));
+    assert_eq!(worktree::probe(r).expect("again"), first, "nothing was touched");
+
+    rewrite_at(&r.join("a.txt"), &other, then);
+    let tracked = worktree::probe(r).expect("probe");
+    assert_ne!(tracked.print, first.print, "a tracked file with other bytes of the same length and the same modified time is another tree");
+    assert_eq!((tracked.files, tracked.additions, tracked.deletions), (2, 2 + 2, 2));
+
+    rewrite_at(&r.join("u.txt"), "one two\n", then);
+    let untracked = worktree::probe(r).expect("probe");
+    assert_ne!(untracked.print, tracked.print, "an untracked file with other bytes of the same length and the same modified time is another tree");
+    assert_eq!((untracked.files, untracked.additions, untracked.deletions), (2, 2 + 1, 2), "and its lines are counted again, not the cached ones of its old bytes");
+}
+
+/// A symbolic link that points at another place of the same length is one the fingerprint tells apart: the target is the link's content.
+#[test]
+fn a_symbolic_link_that_is_pointed_somewhere_else_is_another_fingerprint() {
+    let repo = make_repo();
+    let r = &repo.path;
+    write(r, "a.txt", "a\n");
+    commit_all(r, "base");
+    std::os::unix::fs::symlink("aaaa", r.join("link")).expect("symlink");
+    let first = worktree::probe(r).expect("probe");
+    assert_eq!(first.files, 1);
+    fs::remove_file(r.join("link")).expect("remove");
+    std::os::unix::fs::symlink("bbbb", r.join("link")).expect("symlink");
+    assert_ne!(worktree::probe(r).expect("probe").print, first.print);
+}
+
+/// What git is told about a file by its `stat` alone is not enough when the file was changed in the second the index was written in: git compares the
+/// modified time of the INDEX FILE with the file's, and reads the file's bytes for a file that is not older (the racily clean entry). The index that
+/// [`worktree::load`] gives its `git diff` is a copy: a copy that has the time it was made at is an index written after the change, which says the file
+/// is clean, so a rewrite of the same length within the second of the commit was a file the probe listed and the load did not show.
+#[test]
+fn a_file_rewritten_in_the_second_the_index_was_written_is_in_the_load_as_it_is_in_the_probe() {
+    let repo = make_repo();
+    let r = &repo.path;
+    // The change time cannot be put back, so git is told to leave it out of what it compares: what is left of the stat data of the rewrite is the recorded one.
+    git(r, &["config", "core.trustctime", "false"]);
+    let then = SystemTime::now() - Duration::from_secs(3600);
+    let original = lines("a", 10);
+    rewrite_at(&r.join("a.txt"), &original, then);
+    let head = commit_all(r, "base");
+    let rewritten = original.replace("a 3\n", "c 3\n").replace("a 4\n", "c 4\n");
+    assert_eq!(rewritten.len(), original.len());
+    rewrite_at(&r.join("a.txt"), &rewritten, then);
+    // The index as git wrote it in the second the file was modified in (the entry is of that second, and it is not smudged: the file was older than the index).
+    set_mtime(&r.join(".git/index"), then);
+    assert!(status(r).contains(" a.txt"), "git sees the rewrite, by the bytes: {}", status(r));
+
+    let probe = worktree::probe(r).expect("probe");
+    assert_eq!((probe.files, probe.additions, probe.deletions), (1, 2, 2));
+    let loaded = worktree::load(r, &head).expect("load");
+    let seen: Vec<(&str, u32, u32)> = loaded.index.files.iter().map(|f| (f.path.as_str(), f.additions, f.deletions)).collect();
+    assert_eq!(seen, [("a.txt", 2, 2)], "the load shows the file the probe counted");
 }
 
 #[test]

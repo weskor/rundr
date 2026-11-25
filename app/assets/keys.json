@@ -75,12 +75,11 @@
     "1": "change.mode:walkthrough",
     "2": "change.mode:review",
     "3": "change.mode:overview",
-    "space": "change.walk:play",
     "l": "change.walk:next",
     "right": "change.walk:next",
     "h": "change.walk:previous",
     "left": "change.walk:previous",
-    "p": "change.walk:previous",
+    "p": "change.walk:play",
     "r": "change.walk:replay",
     "<": "change.walk:slower",
     ">": "change.walk:faster",
@@ -94,9 +93,6 @@
     "-": "change.walk:code-shrink",
     "\\": "change.walk:code-auto",
     "w": "change.walk:here",
-    "v": "change.walk:layout",
-    "d": "change.walk:map",
-    "s": "change.walk:steps",
     "up": "change.walk:up",
     "down": "change.walk:down",
     "c": "change.note:line",
@@ -106,7 +102,8 @@
     "a": "change.ask",
     "ctrl-p": "change.files",
     "q": "change.back",
-    "escape": "change.peel"
+    "escape": "change.peel",
+    "?": "app.help"
   },
   "terminal": {
     "ctrl-backspace": "send:\u0017",

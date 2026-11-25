@@ -1,6 +1,6 @@
 //! "Newer commits available": the view pins the range it loaded (`merge-base(target, HEAD)..HEAD` at that moment), so what is read
-//! and noted keeps its meaning while an agent commits on. When the worktree's HEAD or merge-base no longer matches, the header
-//! says so and offers "Refresh"; nothing is ever refreshed on its own.
+//! and noted keeps its meaning while an agent commits on. When the worktree's HEAD or merge-base no longer matches, the sub-bar gets a
+//! "Newer commits" chip (see [`super::notices`]) whose popover offers "Refresh"; nothing is ever refreshed on its own.
 //!
 //! - **Noticing.** The `folders` watcher already looks at a repository again when a commit, a checkout or a fetch moves a file, and
 //!   answers through [`Rundr::folder_answered`]; that asks [`Rundr::change_folder_moved`], which resolves the worktree's range again on
@@ -181,42 +181,15 @@ impl Rundr {
 
 // ---- the notice ---------------------------------------------------------------------------------------------------------------
 
-/// The notice under the header while a newer range is known: "Newer commits available" and "Refresh" (or, while it loads, that it is
-/// refreshing). A strip of its own rather than a part of the 44 pt header, which already holds the change, its figures, the file jump and
-/// the mode switch at the narrowest window.
-pub fn strip(v: &ChangeView, k: &rune_kit::Kit) -> Option<rune::El> {
-    use rune::{col, el, row, text};
-    use rune_kit::{Button, ButtonVariant, ControlSize, Spinner};
-    let c = &k.c;
+/// What the sub-bar's "Newer commits" notice says while a newer range is known (see [`super::notices`]): the sentence of its popover and whether the
+/// refresh is running. The "Refresh" button and the chip are the notices module's; the notice is a chip rather than a strip because the 44 pt header
+/// is full at the narrowest window and a band of its own costs the code 32 pt.
+pub fn notice(v: &ChangeView) -> Option<(String, bool)> {
     let newer = v.range.newer.as_ref()?;
     let now = match newer.commits {
-        0 => String::new(),
-        1 => "1 commit now".to_owned(),
-        n => format!("{n} commits now"),
+        0 => "The branch has moved on".to_owned(),
+        1 => "The branch has 1 commit now".to_owned(),
+        n => format!("The branch has {n} commits now"),
     };
-    let action = if v.range.refreshing {
-        row().key("change-refreshing").gap(8.0).center_y().child(Spinner::new().size(14.0).color(c.icon_accent).build(k)).child(text("Refreshing\u{2026}").font(k.ty.small).color(c.text_muted).single_line())
-    } else {
-        row().key("change-refresh-actions").child(
-            Button::new("Refresh")
-                .variant(ButtonVariant::Neutral)
-                .control_size(ControlSize::Small)
-                .on_press_tx(|s: &mut Rundr, tx: &mut Tx| s.run("change.refresh", serde_json::Value::Null, tx))
-                .build(k)
-                .key("change-refresh"),
-        )
-    };
-    let strip = row()
-        .key("change-newer")
-        .w_full()
-        .h(32.0)
-        .px(14.0)
-        .gap(12.0)
-        .center_y()
-        .fill(c.layer_01)
-        .child(text("Newer commits available").font(k.ty.small_medium).color(c.text_muted).single_line().key("change-newer-text"))
-        .child(text(now).font(k.ty.small).color(c.text_faint).single_line().key("change-newer-count"))
-        .child(el().key("grow").grow(1.0).min_w(0.0))
-        .child(action);
-    Some(col().key("change-newer-strip").w_full().child(strip).child(el().key("change-newer-rule").w_full().h(1.0).fill(c.border_weak)))
+    Some((format!("{now}, and this view still shows the commits it was opened with. Refresh reads the new range; what you marked and noted comes with it."), v.range.refreshing))
 }

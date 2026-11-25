@@ -40,11 +40,14 @@ pub struct Setting {
     pub enter: bool,
 }
 
-/// What the setting does, for the switch's description: the risk is in the words.
-pub const RISK: &str = "Types one line about the request into this space's agent when something happens to it. Text typed into an agent is an instruction to it.";
+/// What "Tell the agent" does, as the one line under its item in the Overview's "⋯" menu (a line of a menu does not wrap).
+pub const DETAIL: &str = "Types a line about the request into this space's agent";
 
-/// What pressing Enter after the line does.
-pub const ENTER_RISK: &str = "Presses Enter after the line, so the agent acts on it without you.";
+/// What "Press Enter after it" does, as the one line under its item.
+pub const ENTER_DETAIL: &str = "Presses Enter after the line: the agent acts without you";
+
+/// The risk of the two, said once over them in the menu: text typed into an agent is an instruction to it.
+pub const RISK: &str = "Text typed into an agent is an instruction to it.";
 
 fn is_format(c: char) -> bool {
     matches!(c, '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{2064}' | '\u{2066}'..='\u{206F}' | '\u{FEFF}' | '\u{061C}' | '\u{180E}')
@@ -127,15 +130,15 @@ pub fn clean(raw: &str, max: usize) -> String {
     cut
 }
 
-/// `job "unit" (stage test)`, for each of the first two, then `and N more`.
+/// `"unit" (stage test)`, for each of the first two, then `and N more` (the line says `check failed:` before them).
 fn jobs_text(jobs: &[Job], forge: Forge) -> String {
-    let (noun, group) = match forge {
-        Forge::Gitlab => ("job", "stage"),
-        Forge::Github => ("check", "workflow"),
+    let group = match forge {
+        Forge::Gitlab => "stage",
+        Forge::Github => "workflow",
     };
     let one = |j: &Job| match j.stage.as_deref().map(|s| clean(s, NAME_MAX)).filter(|s| !s.is_empty()) {
-        Some(stage) => format!("{noun} \"{}\" ({group} {stage})", clean(&j.name, NAME_MAX)),
-        None => format!("{noun} \"{}\"", clean(&j.name, NAME_MAX)),
+        Some(stage) => format!("\"{}\" ({group} {stage})", clean(&j.name, NAME_MAX)),
+        None => format!("\"{}\"", clean(&j.name, NAME_MAX)),
     };
     let mut text = jobs.iter().take(2).map(one).collect::<Vec<_>>().join(", ");
     if jobs.len() > 2 {
@@ -144,13 +147,12 @@ fn jobs_text(jobs: &[Job], forge: Forge) -> String {
     text
 }
 
-/// One event as a short clause: `pipeline failed: job "test" (stage test)`, `checks passed`, `alice approved`. Plain text, built from the event's
+/// One event as a short clause: `check failed: "test" (stage test)`, `checks passed`, `alice approved`. Plain text, built from the event's
 /// fields after [`clean`].
 pub fn line_of(event: &Event, forge: Forge) -> String {
-    let what = if forge == Forge::Gitlab { "pipeline" } else { "checks" };
     match event {
-        Event::ChecksFailed { jobs } if jobs.is_empty() => format!("{what} failed"),
-        Event::ChecksFailed { jobs } => format!("{what} failed: {}", jobs_text(jobs, forge)),
+        Event::ChecksFailed { jobs } if jobs.is_empty() => "check failed".to_owned(),
+        Event::ChecksFailed { jobs } => format!("check failed: {}", jobs_text(jobs, forge)),
         Event::ChecksPassed { .. } => "checks passed".to_owned(),
         Event::ChecksFinished { failing, .. } => format!("every check has finished, {} still failing", failing.len()),
         Event::Comment { logins, .. } => match logins.first().map(|l| clean(l, NAME_MAX)) {
@@ -172,7 +174,7 @@ pub fn line_of(event: &Event, forge: Forge) -> String {
     }
 }
 
-/// The line typed: `[rundr] !565: pipeline failed: job "test" (stage test). See Overview.`
+/// The line typed: `[rundr] !565: check failed: "test" (stage test). See Overview.`
 pub fn message(reference: &str, lines: &[String]) -> String {
     let body = lines.iter().take(LINES_MAX).cloned().collect::<Vec<_>>().join("; ");
     clean(&format!("[rundr] {reference}: {body}. See Overview."), MESSAGE_MAX)

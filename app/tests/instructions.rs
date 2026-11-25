@@ -167,15 +167,21 @@ fn the_space_menu_has_the_item_only_for_a_space_whose_repository_is_known_and_it
     assert!(!opened.has("change-generate-cancel"));
 }
 
+/// The Overview's "⋯" button and its "Walkthrough instructions…" item (the menu of a page with a request has the watcher's two items above it).
+fn open_from_the_overview(s: &mut Script) -> &mut Script {
+    s.tap("overview-more").tap("overview-more-menu-item4")
+}
+
 #[test]
 fn the_palette_and_the_overview_open_it_too_and_a_plain_key_in_it_does_not_make_a_walkthrough() {
     let home = common::tmp::Tmp::new("instructions-home");
     let palette = Script::new().palette().tree(SCENE, &home);
     assert!(palette.has("instructions-dialog"), "the palette's command opens it");
-    // The Overview's button, in the fixture whose Overview is for a request.
+    // The Overview's "⋯" menu, in the fixture whose Overview is for a request.
     let other = common::tmp::Tmp::new("instructions-home-overview");
-    let overview = Script::new().tap("overview-instructions").tree("change-overview", &other);
-    assert!(overview.has("instructions-dialog"), "the Overview's button opens it");
+    let mut open = Script::new();
+    let overview = open_from_the_overview(&mut open).tree("change-overview", &other);
+    assert!(overview.has("instructions-dialog"), "the Overview's menu opens it");
     assert_eq!(overview.text("instructions-applies"), "Applies to this repository: none", "this home has no text yet");
     // Keys typed into the field are text, not commands of the view: `g`, `w` and `r` neither move nor start anything.
     let typed = Script::new().menu("space-sp1", "instructions").type_text("grw").tree(SCENE, &home);
@@ -189,16 +195,18 @@ fn typing_a_line_break_and_saving_writes_the_repositorys_file_and_clear_removes_
     assert!(!file(&home).exists());
     // Open from the Overview's button (this home has no text), type two lines and save.
     let mut s = Script::new();
-    s.tap("overview-instructions").type_text("Tests last.").key("Enter").type_text("Be brief.").tap("instructions-save");
+    open_from_the_overview(&mut s).type_text("Tests last.").key("Enter").type_text("Be brief.").tap("instructions-save");
     let saved = s.tree("change-overview", &home);
     assert!(!saved.has("instructions-dialog"), "saving closes it");
     assert_eq!(std::fs::read_to_string(file(&home)).unwrap(), "Tests last.\nBe brief.", "Return is a line break in the field, and the text is the repository's own file");
     // Over the same home the dialog says it applies, and holds the text.
-    let again = Script::new().tap("overview-instructions").tree("change-overview", &home);
+    let mut reopen = Script::new();
+    let again = open_from_the_overview(&mut reopen).tree("change-overview", &home);
     assert_eq!(again.text("instructions-applies"), "Applies to this repository: its own instructions");
     assert_eq!(again.field(), "Tests last.\nBe brief.");
     // Clear removes the file.
-    let cleared = Script::new().tap("overview-instructions").tap("instructions-clear").tree("change-overview", &home);
+    let mut clear = Script::new();
+    let cleared = open_from_the_overview(&mut clear).tap("instructions-clear").tree("change-overview", &home);
     assert!(!cleared.has("instructions-dialog"));
     assert!(!file(&home).exists(), "Clear removed it");
 }
@@ -207,12 +215,12 @@ fn typing_a_line_break_and_saving_writes_the_repositorys_file_and_clear_removes_
 fn cancel_and_escape_write_nothing() {
     let home = common::tmp::Tmp::new("instructions-home");
     let mut s = Script::new();
-    s.tap("overview-instructions").type_text("never saved").tap("instructions-cancel");
+    open_from_the_overview(&mut s).type_text("never saved").tap("instructions-cancel");
     let cancelled = s.tree("change-overview", &home);
     assert!(!cancelled.has("instructions-dialog"));
     assert!(!file(&home).exists(), "Cancel wrote nothing");
     let mut s = Script::new();
-    s.tap("overview-instructions").type_text("never saved").key("Escape");
+    open_from_the_overview(&mut s).type_text("never saved").key("Escape");
     let escaped = s.tree("change-overview", &home);
     assert!(!escaped.has("instructions-dialog"), "Escape closes it");
     assert!(!file(&home).exists(), "Escape wrote nothing");
@@ -220,7 +228,7 @@ fn cancel_and_escape_write_nothing() {
     std::fs::create_dir_all(file(&home).parent().unwrap()).unwrap();
     std::fs::write(file(&home), "kept").unwrap();
     let mut s = Script::new();
-    s.tap("overview-instructions").type_text(" and more").key("Escape");
+    open_from_the_overview(&mut s).type_text(" and more").key("Escape");
     s.tree("change-overview", &home);
     assert_eq!(std::fs::read_to_string(file(&home)).unwrap(), "kept");
 }

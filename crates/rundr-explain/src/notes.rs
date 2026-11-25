@@ -231,24 +231,24 @@ fn one_line(text: &str) -> String {
 }
 
 /// The "Look closely" section: the steps the walkthrough marked as needing a reviewer's judgement, each with where its lines are, why, and
-/// whether they were read, in walkthrough order. `None` when there are none.
+/// whether the step is done, in walkthrough order. `None` when there are none.
 fn look_blocks(looks: &[LookEntry]) -> Option<Vec<String>> {
     if looks.is_empty() {
         return None;
     }
-    let read = looks.iter().filter(|l| l.read).count();
+    let done = looks.iter().filter(|l| l.done).count();
     let rows: Vec<String> = looks
         .iter()
         .map(|l| {
             let places = l.places.iter().map(|p| code_span(p)).collect::<Vec<_>>().join(", ");
-            let mut row = format!("- [{}] **{}** ({}, {}): {}", if l.read { "x" } else { " " }, one_line(&l.title), places, if l.read { "read" } else { "not read" }, one_line(&l.reason));
+            let mut row = format!("- [{}] **{}** ({}, {}): {}", if l.done { "x" } else { " " }, one_line(&l.title), places, if l.done { "done" } else { "not done" }, one_line(&l.reason));
             for note in &l.notes {
                 row.push_str(&format!("\n  - **{}** {}: {}: {}", note.letter, code_span(&note.place), one_line(&note.title), one_line(&note.body)));
             }
             row
         })
         .collect();
-    Some(vec!["## Look closely".to_string(), format!("{read} of {} read.", looks.len()), rows.join("\n")])
+    Some(vec!["## Look closely".to_string(), format!("{done} of {} done.", looks.len()), rows.join("\n")])
 }
 
 /// The notes of a change as one markdown document ([`notes_to_markdown_with_looks`] with no look-closely steps, which is what a change

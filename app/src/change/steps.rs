@@ -2,7 +2,7 @@
 //! that owns the hunk under the cursor. Pure rules over `rundr_explain`'s model; [`super::view`] draws them. A step has one to four
 //! excerpts ([`Step::excerpts`]); each rule here looks at all of them.
 
-use rundr_explain::coverage::{Excluded, step_covered};
+use rundr_explain::coverage::{Excluded, step_done};
 use rundr_explain::model::{CoverageFile, DiffIndex, ExcerptRef, Hunk, Step, Walkthrough, WalkthroughKind};
 
 /// The steps of a walkthrough Review can list: the session's `walkthrough.json` when it is one (a `summary` has no steps).
@@ -52,11 +52,11 @@ pub fn owner(steps: &[Step], hunk_id: &str, line: Option<u32>) -> Option<usize> 
 /// How a step's box in the rail looks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Check {
-    /// Every changed line of its excerpts is seen, or their hunks are marked.
+    /// The step is done: it was reached by hand and stayed (or its hunks are marked) and every changed line of its excerpts is seen.
     Done,
     /// Something of it is still to be read.
     Open,
-    /// None of its excerpts has a changed line: there is nothing to see, and only marking a hunk checks it.
+    /// None of its excerpts has a changed line: there is nothing to see, and only marking a hunk finishes it.
     Context,
     /// Every excerpt is stale: the walkthrough was written for another range and none of what this step quotes is in this one. It counts for nothing.
     Outdated,
@@ -76,7 +76,7 @@ fn context_only(excerpt: &ExcerptRef, hunk: &Hunk) -> bool {
 pub fn check(step: &Step, index: &DiffIndex, coverage: &CoverageFile, excluded: &Excluded) -> Check {
     if step.is_outdated() {
         Check::Outdated
-    } else if step_covered(step, index, coverage, excluded) {
+    } else if step_done(step, index, coverage, excluded) {
         Check::Done
     } else if step.live_excerpts().all(|e| hunk_of(index, &e).is_some_and(|h| context_only(&e, h))) {
         Check::Context
@@ -153,22 +153,24 @@ mod tests {
     }
 
     #[test]
-    fn a_step_is_checked_once_every_changed_line_of_its_excerpt_is_seen_and_not_before() {
+    fn a_step_is_done_once_every_changed_line_of_its_excerpt_is_seen_by_hand_and_not_before() {
         let index = fixture::index();
         let w = fixture::walkthrough();
         let first = &w.steps[0];
         let mut cov = CoverageFile::default();
         assert_eq!(check(first, &index, &cov, &none()), Check::Open);
         let all = lines(&index, fixture::PARSE, 0);
-        let entry = |seen: Vec<u32>, marked: bool| HunkCoverage { seen, marked, via: Default::default() };
+        let entry = |seen: Vec<u32>, marked: bool, by_hand: bool| HunkCoverage { seen, marked, via: rundr_explain::model::Via { review: true, walkthrough: by_hand, commit: false } };
         let inside: Vec<u32> = all.iter().copied().filter(|i| (first.line_start..=first.line_end).contains(i)).collect();
         assert!(inside.len() >= 2, "the step covers changed lines");
-        cov.hunks.insert(first.hunk_id.clone(), entry(inside[..inside.len() - 1].to_vec(), false));
+        cov.hunks.insert(first.hunk_id.clone(), entry(inside[..inside.len() - 1].to_vec(), false, true));
         assert_eq!(check(first, &index, &cov, &none()), Check::Open, "all but one");
-        cov.hunks.insert(first.hunk_id.clone(), entry(inside.clone(), false));
+        cov.hunks.insert(first.hunk_id.clone(), entry(inside.clone(), false, false));
+        assert_eq!(check(first, &index, &cov, &none()), Check::Open, "every line seen in Review alone: seen, not done");
+        cov.hunks.insert(first.hunk_id.clone(), entry(inside.clone(), false, true));
         assert_eq!(check(first, &index, &cov, &none()), Check::Done);
-        // Marking the hunk checks it too.
-        cov.hunks.insert(first.hunk_id.clone(), entry(vec![], true));
+        // Marking the hunk finishes it too.
+        cov.hunks.insert(first.hunk_id.clone(), entry(vec![], true, false));
         assert_eq!(check(first, &index, &cov, &none()), Check::Done);
     }
 

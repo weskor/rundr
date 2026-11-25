@@ -46,7 +46,7 @@ pub enum WalkAct {
     Slower,
     /// The speed button: the next speed, wrapping round.
     Speed,
-    /// The mute button, `m`: the narration is spoken or not (`settings.json`'s `speak_narration`).
+    /// The mute button, `space u`: the narration is spoken or not (`settings.json`'s `speak_narration`).
     Mute,
     /// "Open in Review".
     Open,
@@ -60,11 +60,11 @@ pub enum WalkAct {
     Recentre,
     /// `=` `-` `\`: the code panel taller, shorter, and back to auto.
     Code(CodeSize),
-    /// `v`, and the Read | Play control: the layout of Walkthrough mode (`None`: the other one).
+    /// `space p`, and the Read | Play control: the layout of Walkthrough mode (`None`: the other one).
     Layout(Option<WalkLayout>),
-    /// `d`: the Read layout's Map section opens or folds.
+    /// `space m`: the Read layout's Map section opens or folds.
     Map,
-    /// `s`: the steps' dropdown (where the rail is folded into one).
+    /// `space s`: the steps' dropdown (where the rail is folded into one).
     Steps,
     /// The up and down arrows: in the Read layout a step inside the list the cursor is in; in the player they scroll the code like `j` and `k`.
     Cursor { down: bool },
@@ -110,17 +110,20 @@ impl WalkAct {
         })
     }
 
-    /// What the Review motions mean in the player: `j` and `k` scroll the code, `n` is the next step (the next match, in Review),
-    /// `m` mutes the narration (marks the hunk, in Review) and `Enter` opens the step in Review.
+    /// What the keys of Review's grammar mean in the player (see `grammar`): `j` and `k` scroll the code, `Enter` opens the step in Review, `space s` is
+    /// the steps' dropdown, `space u` mutes the narration, `space m` is the Map and `space p` the other layout. `n` and `m` are not the player's:
+    /// the next match and the mark are Review's.
     pub fn of(act: Act) -> Option<WalkAct> {
         Some(match act {
             Act::Down => WalkAct::Scroll { down: true, half: false },
             Act::Up => WalkAct::Scroll { down: false, half: false },
             Act::HalfDown => WalkAct::Scroll { down: true, half: true },
             Act::HalfUp => WalkAct::Scroll { down: false, half: true },
-            Act::SearchNext => WalkAct::Next,
-            Act::MarkHunk => WalkAct::Mute,
-            Act::Activate | Act::Open => WalkAct::Open,
+            Act::Activate => WalkAct::Open,
+            Act::Rail => WalkAct::Steps,
+            Act::Mute => WalkAct::Mute,
+            Act::Map => WalkAct::Map,
+            Act::WalkLayout => WalkAct::Layout(None),
             _ => return None,
         })
     }
@@ -294,6 +297,8 @@ impl ChangeView {
         self.rail.cursor = n;
         self.move_to(at, tx);
         self.mode = Mode::Review;
+        self.forget_movement();
+        self.back = Some(super::Back::Step(n));
         self.emphasis = Some(Emphasis { f, h, from, to, until: now + EMPHASIS });
         self.rows_rev += 1;
         Ok(())
@@ -436,8 +441,17 @@ impl Rundr {
         if v.steps().is_empty() {
             return self.toast("Walkthrough", "This change has no walkthrough with steps yet. rundr explain generate writes one.", false, None);
         }
-        let Some(n) = v.step_at_cursor() else { return self.toast("Walkthrough", "No step is on this hunk.", false, None) };
-        v.walk.goto(n, Arrival::Manual, now);
+        // The step that owns the hunk under the cursor; where none does, the one Review was opened from; where it was opened from the page of the
+        // rest (or no step is anywhere), back to the player as it was left.
+        let from = v.back;
+        match v.step_at_cursor().or(match from {
+            Some(super::Back::Step(n)) => Some(n),
+            _ => None,
+        }) {
+            Some(n) => v.walk.goto(n, Arrival::Manual, now),
+            None if from == Some(super::Back::Rest) => {}
+            None => return self.toast("Walkthrough", "No step is on this hunk.", false, None),
+        }
         self.change_mode(Mode::Walkthrough, tx);
     }
 

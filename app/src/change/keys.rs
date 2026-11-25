@@ -1,5 +1,5 @@
 //! The Change view's keys that are more than one key: `gg`, `]c`, `[c`, `]g`, `[g`, `z o`, `z a`, `d d`, the bare `]` and `[`, and the
-//! `space` keys (`space s` the steps, `space n` the notes, `space f` files, `space c` the commit picker, `space g` the repository, `space e` the summary, `space t` the file tree, `space o` the keys into it). A `rune::Chord` is one key, so these live here, with fixed defaults
+//! `space` keys (`space s` the steps, `space n` the notes, `space f` files, `space c` the commit picker, `space g` the repository, `space e` the summary, `space t` the file tree, `space o` the keys into it, `space u` mute, `space m` the Map, `space p` the Read | Play layout, `space r` the notices). A `rune::Chord` is one key, so these live here, with fixed defaults
 //! (they are not remappable; the single keys are, in the `change` section of keys.json). Port of the sequencer in
 //! `tools/explain-mr/src/renderer/keys.ts`, which decides the rules:
 //!
@@ -101,8 +101,16 @@ pub enum Act {
     PrevThread,
     /// `space d` and `change.option:discussion`: show the request's discussion under the lines, or hide it (Diff options).
     ToggleDiscussion,
-    /// `space a`, `a` and `change.ask`: ask the agent about the selection, the cursor's line, or in the Read layout the line of an excerpt (see `ask`).
+    /// `a` and `change.ask`: ask the agent about the selection, the cursor's line, or in the Read layout the line of an excerpt (see `ask`).
     Ask,
+    /// `space u`: the narration is spoken or not (Walkthrough).
+    Mute,
+    /// `space m`: the Read layout's Map opens or folds (Walkthrough).
+    Map,
+    /// `space p`: the other layout of Walkthrough mode, Read or Play.
+    WalkLayout,
+    /// `space r`: the sub-bar's notices (every mode).
+    Notices,
 }
 
 impl Act {
@@ -197,7 +205,10 @@ pub const BINDINGS: &[(&[&str], Act)] = &[
     (&["space", "d"], Act::ToggleDiscussion),
     (&["z", "l"], Act::ScrollRight),
     (&["z", "h"], Act::ScrollLeft),
-    (&["space", "a"], Act::Ask),
+    (&["space", "u"], Act::Mute),
+    (&["space", "m"], Act::Map),
+    (&["space", "p"], Act::WalkLayout),
+    (&["space", "r"], Act::Notices),
 ];
 
 /// Prefixes with nothing bound on their own to fire. After `space` the next key is swallowed even when it starts nothing (a
@@ -324,8 +335,8 @@ impl Sequencer {
 pub fn listing() -> Vec<(String, &'static str)> {
     let rows: &[(&str, &str)] = &[
         ("g g", "Go to the top"),
-        ("] c", "Next hunk"),
-        ("[ c", "Previous hunk"),
+        ("] c", "Next hunk (the next block of a page in the Read layout, the next section in the Overview)"),
+        ("[ c", "Previous hunk (the previous block of a page, the previous section)"),
         ("]", "Next file"),
         ("[", "Previous file"),
         ("] l", "Next step that asks for a close look (Look closely), in the diff's order"),
@@ -334,30 +345,45 @@ pub fn listing() -> Vec<(String, &'static str)> {
         ("[ g", "Previous source, the other way round: from All changes to the uncommitted changes, then the newest commit and so back"),
         ("] d", "Next thread of the request's discussion under a line (read-only: it is the forge's, and nothing you do to a thread is sent to it)"),
         ("[ d", "Previous thread of the request's discussion"),
-        ("z o", "Open the collapsed lines or the code around a hunk"),
-        ("z k", "On a bar of collapsed lines: open a chunk of them, up"),
-        ("z j", "On a bar of collapsed lines: open a chunk of them, down"),
-        ("z a", "Fold or unfold the file"),
+        ("z o", "Show the unchanged lines or the code around a hunk"),
+        ("z k", "On a bar of unchanged lines: show 20 more lines, up"),
+        ("z j", "On a bar of unchanged lines: show 20 more lines, down"),
+        ("z a", "Collapse or expand the file"),
         ("d d", "Delete the note under the cursor"),
-        ("space s", "Move the keys between the steps rail and the diff (there: j k move, Enter or l opens a group of The rest, h closes it, Enter on a file jumps to it)"),
+        ("space s", "Steps: move the keys into the list of steps, and back (there: j k move, Enter opens a step or a group of The rest, h closes a group, Enter on a file jumps to it)"),
         ("space n", "List the notes: j k move, Enter jumps to one, e edits it, d d deletes it"),
         ("space c", "Choose what to read: All changes, the uncommitted changes (HEAD against what is on disk, while the tree is dirty) or one commit of the change, by subject or id (the picker's footer: removed lines count in All changes only)"),
         ("space f", "Jump to any file of the repository (ctrl-p too)"),
         ("space g", "Search the whole repository"),
-        ("space e", "The closing summary, and exporting the notes"),
+        ("space e", "The summary, and exporting the notes"),
         ("space t", "Show or hide the file tree beside the diff"),
         ("space w", "Hide the changes that are only whitespace, or show them (Diff options)"),
         ("space h", "Hide the test files (their lines stay in every total), or list them again (Diff options)"),
         ("space l", "Wrap long lines in the text column, or scroll them sideways (Diff options)"),
-        ("space y", "Change style: fill, bars, classic, in turn (Diff options)"),
+        ("space y", "Diff style: fill, bars, classic, in turn (Diff options)"),
         ("space v", "Layout: unified, or split with the old text left and the new right where the diff has room (Diff options)"),
         ("space d", "Show the request's discussion under the lines it is on, or hide it (Diff options)"),
         ("z l", "Scroll the code sideways to the right (both halves of a split row move together)"),
         ("z h", "Scroll the code sideways to the left"),
         ("space o", "Move the keys into the file tree and back: j k move, h l close or open a folder, Enter jumps to the file, / filters, Escape gives the keys back"),
-        ("space a", "Ask the agent about the selection (the cursor's line with none): a one-line prompt, Enter types a reference to the lines into the space's agent terminal (a is the same key, and the one in the Read layout)"),
+        ("space u", "Mute the narration, or speak it (Walkthrough)"),
+        ("space m", "Show or fold the Map of the Read layout (Walkthrough)"),
+        ("space p", "The other Walkthrough layout: Read or Play (Walkthrough)"),
+        ("space r", "Open the notices: newer commits, changed on disk, an old walkthrough, another target branch, each with its button"),
     ];
     rows.iter().map(|(k, a)| ((*k).to_owned(), *a)).collect()
+}
+
+/// The `space` keys of the Walkthrough's commands that have no single key in the keymap, as typed (`space u`): what tooltips and the palette draw for them.
+pub fn sequence_label(action: &str) -> Option<String> {
+    let act = match action {
+        "change.walk:mute" => Act::Mute,
+        "change.walk:map" => Act::Map,
+        "change.walk:layout" => Act::WalkLayout,
+        "change.walk:steps" => Act::Rail,
+        _ => return None,
+    };
+    BINDINGS.iter().find(|(_, a)| *a == act).map(|(keys, _)| keys.join(" "))
 }
 
 #[cfg(test)]

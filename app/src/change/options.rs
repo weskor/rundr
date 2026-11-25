@@ -220,7 +220,8 @@ pub(super) fn menu(s: &Rundr, v: Option<&ChangeView>, k: &Kit, layer: &mut Vec<E
     if s.change_front().is_some_and(|id| s.request_info(id).is_some() || s.request_details_of(id).is_some()) {
         menu = menu.item(MenuItem::new("Show discussion").checked(st.change_discussion).shortcut("space d").on_select_tx(|s: &mut Rundr, tx: &mut Tx| s.change_pick_option(Opt::Discussion, None, tx)));
     }
-    menu = menu.separator().group_label("Change style \u{b7} space y");
+    // The groups' headings are rows of the same shape as the toggles, so their keys stand in the same right column.
+    menu = menu.separator().item(MenuItem::new("Diff style").shortcut("space y").disabled(true));
     for style in ChangeStyle::ALL {
         let name = match style {
             ChangeStyle::Fill => "fill",
@@ -229,7 +230,7 @@ pub(super) fn menu(s: &Rundr, v: Option<&ChangeView>, k: &Kit, layer: &mut Vec<E
         };
         menu = menu.item(MenuItem::new(style.label()).checked(st.change_style == style).on_select_tx(move |s: &mut Rundr, tx: &mut Tx| s.change_pick_option(Opt::Style, Some(name), tx)));
     }
-    menu = menu.separator().group_label("Layout \u{b7} space v");
+    menu = menu.separator().item(MenuItem::new("Layout").shortcut("space v").disabled(true));
     let cramped = v.is_some_and(|v| v.split_wanted_but_cramped(st.change_layout));
     for layout in ChangeLayout::ALL {
         let name = match layout {
