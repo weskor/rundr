@@ -31,6 +31,7 @@ pub mod ask;
 pub mod askview;
 pub mod diagram;
 pub mod dwell;
+pub mod fence;
 pub mod files;
 pub mod gate;
 pub mod header;
@@ -942,6 +943,56 @@ impl ChangeView {
         holding.or_else(|| steps::owner(self.steps(), &hunk.id, lines.first().copied()))
     }
 
+    /// The step the strip names: [`Self::step_at_cursor`], or, with the cursor outside every step (on a file's header, in code no step quotes), the nearest
+    /// step, by the rows between the cursor and where each step starts (its first live excerpt's hunk, or its file's header where the file is folded); the
+    /// earlier of two as near. A walkthrough with steps always names one (the first, where none is in this diff), so the strip is never a blank band. The
+    /// second is true where the step is the nearest and not the one the cursor is in.
+    pub fn strip_step(&self) -> Option<(usize, bool)> {
+        if let Some(n) = self.step_at_cursor() {
+            return Some((n, false));
+        }
+        if self.steps().is_empty() {
+            return None;
+        }
+        let mut at_hunk: std::collections::HashMap<(usize, usize), Vec<usize>> = std::collections::HashMap::new();
+        let mut at_file: std::collections::HashMap<usize, Vec<usize>> = std::collections::HashMap::new();
+        for (n, step) in self.steps().iter().enumerate() {
+            let Some(e) = step.live_excerpts().next() else { continue };
+            let Some(f) = self.diff.file_index(e.path) else { continue };
+            let Some(h) = index_file(&self.index, &self.file_map, f).and_then(|file| file.hunks.iter().position(|h| h.id == e.hunk_id)) else { continue };
+            at_hunk.entry((f, h)).or_default().push(n);
+            at_file.entry(f).or_default().push(n);
+        }
+        let mut best: Option<(usize, usize)> = None;
+        let mut near = |steps: &[usize], row: usize| {
+            let away = row.abs_diff(self.cursor);
+            for &n in steps {
+                if best.is_none_or(|(d, m)| away < d || (away == d && n < m)) {
+                    best = Some((away, n));
+                }
+            }
+        };
+        let mut hunks_seen: std::collections::HashSet<usize> = std::collections::HashSet::new();
+        for (i, r) in self.rows.iter().enumerate() {
+            if let Row::Hunk { f, h } | Row::Ws { f, h } = *r
+                && let Some(steps) = at_hunk.get(&(f as usize, h as usize))
+            {
+                near(steps, i);
+                hunks_seen.extend(steps);
+            }
+        }
+        // A step whose file is folded has no hunk row: its file's header stands for it.
+        for (i, r) in self.rows.iter().enumerate() {
+            if let Row::File(f) = *r
+                && let Some(steps) = at_file.get(&(f as usize))
+            {
+                let unseen: Vec<usize> = steps.iter().copied().filter(|n| !hunks_seen.contains(n)).collect();
+                near(&unseen, i);
+            }
+        }
+        Some((best.map_or(0, |(_, n)| n), true))
+    }
+
     /// Moves the cursor to the row of the first line of step `n`'s excerpt (see [`ChangeView::reveal`]: its file unfolded, and, under "hide
     /// whitespace changes", the bar of a hunk of whitespace-only changes opened, so the excerpt is on screen: the person asked to see that code),
     /// the hunk's own row where the line has none. The keyboard goes back to the diff. False when the step's hunk is not in this diff.
@@ -1540,6 +1591,19 @@ impl ChangeView {
                 },
             );
             hints.truncate(3);
+        }
+        hints
+    }
+
+    /// What the footer says on a screen that is neither Review nor the player: the Overview's own keys (`j` and `k` move its cursor along the rows that press,
+    /// `Enter` presses the row it is on), nothing on a state screen, which has none.
+    pub fn band_hints(&self) -> Vec<&'static str> {
+        if self.mode != Mode::Overview {
+            return Vec::new();
+        }
+        let mut hints = vec!["j k move"];
+        if self.overview.cursor.is_some() {
+            hints.push("Enter opens it");
         }
         hints
     }

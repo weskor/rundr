@@ -24,6 +24,7 @@
 use super::blobs::Blobs;
 use super::commits::Source;
 use super::rows::Row;
+use super::layout::{control, space};
 use super::view::leaves_keys;
 use super::{ChangeView, Extra, Left, Load, Loaded};
 use crate::state::{Host, Rundr};
@@ -489,8 +490,8 @@ pub(super) fn link(v: &ChangeView, k: &Kit) -> Option<El> {
     let words = files_text(dirty.files);
     let link = row()
         .key("change-uncommitted-link")
-        .h(20.0)
-        .px(4.0)
+        .h(control::SMALL)
+        .px(space::XS)
         .center()
         .radius(k.radius.sm)
         .hover(c.hover)

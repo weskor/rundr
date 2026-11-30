@@ -8,7 +8,7 @@
 //! and the footer with its one primary button. The rest of the walkthrough is a page of its own, in the same shapes.
 
 use super::diagram::{self, Frame};
-use super::layout::{self, GAP, ICON, TRAIL};
+use super::layout::{self, GAP, ICON, TRAIL, space, ty};
 use super::read::{self, Stop, head_key};
 use super::stack;
 use super::view::{self, Look, leaves_keys, path_el, row_plain};
@@ -24,12 +24,12 @@ use rundr_explain::model::{ExcerptNote, ExcerptRef, Look as StepLook, Step};
 use serde_json::json;
 
 /// The page's side padding and the room above its first block and below its last.
-const PAGE_PAD: f32 = 24.0;
+const PAGE_PAD: f32 = space::XL;
 /// The column the notes of an excerpt stand in, to the right of it, and the gap before it.
-const NOTES_W: f32 = 300.0;
-const NOTES_GAP: f32 = 16.0;
+const NOTES_W: f32 = layout::PANEL_W;
+const NOTES_GAP: f32 = space::LG;
 /// The height of a pressable row of a list (an also-file, a file of the rest, a step of the dropdown).
-const ROW_H: f32 = 32.0;
+const ROW_H: f32 = layout::row::TALL;
 /// The steps' dropdown: its width and the most of it that shows before its list scrolls.
 const DROPDOWN_W: f32 = 440.0;
 const DROPDOWN_LIST_MAX: f32 = 360.0;
@@ -39,11 +39,6 @@ const SAMPLE: &str = "A step reads best at this width: long enough to hold a tho
 /// Body copy as the kit's Markdown sets it (14 on a 22.4 line), for the narration, the callout and the captions of notes.
 fn prose_style(k: &Kit) -> TextStyle {
     TextStyle { line_height: 22.4, ..k.ty.body }
-}
-
-/// The kit's largest content heading: the Markdown's first level, 17 on a 24 line in a semi-bold weight.
-fn heading_style(k: &Kit) -> TextStyle {
-    TextStyle { size: 17.0, line_height: 24.0, weight: 600.0, ..k.ty.body }
 }
 
 /// How wide a line of prose is: about [`read::MEASURE_CHARS`] characters of the kit's body type.
@@ -115,21 +110,13 @@ fn strip(s: &Rundr, v: &ChangeView, k: &Kit, rest: bool) -> El {
     let label = if rest { format!("After step {count}") } else { format!("Step {} of {count}", v.walk.step + 1) };
     let first = !rest && v.walk.previous_live().is_none();
     let last = v.read_next() == read::Next::Finish;
-    let step_button = |icon: &'static rune::Icon, key: &'static str, label: &'static str, to: &'static str, off: bool| {
-        let b = IconButton::new(icon).control_size(ControlSize::Small).variant(IconButtonVariant::GhostMuted).label(label).disabled(off).on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.run("change.walk", json!({ "to": to }), tx)).build(k).key(key);
-        views::tip_keys(&s.keymap, leaves_keys(b), label, Some(if to == "next" { "change.walk:next" } else { "change.walk:previous" }))
-    };
-    let mut line = row().key("step-line").w_full().h(view::STRIP_LINE_H).px(14.0).gap(8.0).center_y();
+    let mut line = row().key("step-line").w_full().h(view::STRIP_LINE_H).px(space::INSET).gap(space::SM).center_y();
     line = line.child(view::step_count(v, k, label, folded));
-    line = line
-        .child(step_button(&icons::STEP_BACK, "read-prev", "Previous step", "previous", first))
-        .child(step_button(&icons::STEP_FORWARD, "read-next-step", "Next step", "next", last || (rest && count == 0)))
-        .child(row().key("step-space").grow(1.0).a11y_hidden())
-        .child(layout_control(k, WalkLayout::Read));
+    line = line.children(view::step_arrows(s, k, ["read-prev", "read-next-step"], first, last || (rest && count == 0))).child(row().key("step-space").grow(1.0).a11y_hidden()).child(layout_control(k, WalkLayout::Read));
     if crate::speech::supported() {
         let speaking = v.walk.playing;
         let b = IconButton::new(if s.settings.speak_narration { &icons::SPEAKER } else { &icons::SPEAKER_MUTED })
-            .control_size(ControlSize::Small)
+            .control_size(ControlSize::Large)
             .variant(IconButtonVariant::GhostMuted)
             .label(if speaking { "Pause narration" } else { "Speak this step" })
             .on_press_tx(|s: &mut Rundr, tx: &mut Tx| s.run("change.walk", json!({ "to": "play" }), tx))
@@ -137,7 +124,7 @@ fn strip(s: &Rundr, v: &ChangeView, k: &Kit, rest: bool) -> El {
             .key("read-speak");
         line = line.child(views::tip_keys(&s.keymap, leaves_keys(b), if speaking { "Pause narration" } else { "Speak this step" }, Some("change.walk:play")));
     }
-    col().key("step-strip").w_full().child(line).child(el().key("rule").w_full().h(1.0).fill(c.border_weak).a11y_hidden())
+    col().key("step-strip").w_full().child(line).child(el().key("rule").w_full().h(space::HAIR).fill(c.border_weak).a11y_hidden())
 }
 
 /// The page of step `n`.
@@ -149,7 +136,7 @@ fn step_page(s: &Rundr, v: &ChangeView, k: &Kit, n: usize) -> El {
         l
     };
     let width = measure(k);
-    let mut page = col().key("read-page").w_full().px(PAGE_PAD).pt(24.0).pb(40.0).gap(24.0);
+    let mut page = col().key("read-page").w_full().px(PAGE_PAD).pt(space::XL).pb(space::XXL).gap(space::XL);
     page = page.child(head(s, v, k, step, width));
     if let Some(look) = &step.look {
         page = page.child(callout(k, look, width));
@@ -175,7 +162,7 @@ fn step_page(s: &Rundr, v: &ChangeView, k: &Kit, n: usize) -> El {
 /// The step's title and its narration.
 fn head(s: &Rundr, v: &ChangeView, k: &Kit, step: &Step, width: f32) -> El {
     let c = &k.c;
-    let title = text(step.title.clone()).font(heading_style(k)).color(c.text_base).wrap().key("read-title").max_w(width);
+    let title = text(step.title.clone()).font(ty::page_title(k)).color(c.text_base).wrap().key("read-title").max_w(width);
     let style = prose_style(k);
     let word = v.walk.word();
     // Spoken, the word being said is lit; at rest the prose is plain text in full ink.
@@ -187,7 +174,7 @@ fn head(s: &Rundr, v: &ChangeView, k: &Kit, step: &Step, width: f32) -> El {
         }
         None => text(step.narration.clone()).font(style).color(c.text_base),
     };
-    col().key("read-head").w_full().gap(12.0).child(title).child(prose.wrap().key("read-prose").max_w(width))
+    col().key("read-head").w_full().gap(space::MD).child(title).child(prose.wrap().key("read-prose").max_w(width))
 }
 
 /// A step that needs a close look: a neutral callout (the second layer and a hairline, no hue: warning yellow is for caveat marks and "Updated" only)
@@ -196,10 +183,10 @@ fn callout(k: &Kit, look: &StepLook, width: f32) -> El {
     let c = &k.c;
     let words = col()
         .key("read-look-words")
-        .gap(2.0)
+        .gap(space::XS)
         .shrink()
         .min_w(0.0)
-        .child(text(look.kind().label()).font(TextStyle { line_height: 20.0, ..k.ty.ui_medium }).color(c.text_base).key("read-look-kind"))
+        .child(text(look.kind().label()).font(ty::view_title(k)).color(c.text_base).key("read-look-kind"))
         .child(text(look.reason.clone()).font(prose_style(k)).color(c.text_base).wrap().key("read-look-reason"));
     row()
         .key("read-look")
@@ -207,14 +194,14 @@ fn callout(k: &Kit, look: &StepLook, width: f32) -> El {
         .label(format!("Look closely: {}: {}", look.kind().label(), look.reason))
         .w_full()
         .max_w(width)
-        .px(14.0)
-        .py(12.0)
-        .gap(10.0)
+        .px(space::INSET)
+        .py(space::MD)
+        .gap(space::SM)
         .items_start()
         .radius(k.radius.md)
         .fill(c.layer_02)
-        .border(1.0, c.border_base)
-        .child(row().key("read-look-icon").size(16.0, 20.0).center().a11y_hidden().child(icon(&icons::EYE, 12.0).color(c.icon_base)))
+        .border(space::HAIR, c.border_base)
+        .child(row().key("read-look-icon").size(layout::icon::REGULAR, layout::control::SMALL).center().a11y_hidden().child(icon(&icons::EYE, layout::icon::MARK).color(c.icon_base)))
         .child(words)
 }
 
@@ -231,8 +218,8 @@ fn map(s: &Rundr, v: &ChangeView, k: &Kit, n: usize) -> Option<El> {
         .key("read-map-head")
         .w_full()
         .h(ROW_H)
-        .px(8.0)
-        .gap(6.0)
+        .px(space::SM)
+        .gap(space::SM)
         .items_center()
         .radius(k.radius.md)
         .cursor(Cursor::Pointer)
@@ -242,9 +229,9 @@ fn map(s: &Rundr, v: &ChangeView, k: &Kit, n: usize) -> Option<El> {
         .help_keys(["space", "m"])
         .hover(k.alpha(c.text_base, if k.dark { 0.06 } else { 0.035 }))
         .on_press_tx(|s: &mut Rundr, tx: &mut Tx| s.run("change.walk", json!({ "to": "map" }), tx))
-        .child(icon(if open { &icons::CHEVRON_DOWN } else { &icons::CHEVRON_RIGHT }, 16.0).color(c.icon_base).key("read-map-chevron"))
+        .child(icon(if open { &icons::CHEVRON_DOWN } else { &icons::CHEVRON_RIGHT }, layout::icon::REGULAR).color(c.icon_base).key("read-map-chevron"))
         .child(text(words).font(k.ty.ui_medium).color(c.text_muted).single_line().key("read-map-words"));
-    let mut section = col().key("read-map").w_full().gap(8.0).child(head);
+    let mut section = col().key("read-map").w_full().gap(space::SM).child(head);
     if open {
         let width = page_width(v);
         let column = if v.main_h > 0.0 { v.main_h } else { 600.0 };
@@ -254,7 +241,7 @@ fn map(s: &Rundr, v: &ChangeView, k: &Kit, n: usize) -> Option<El> {
             // At rest at the start of the step, its edges are whole.
             let frame = Frame { walkthrough: w, plan: &v.plan, step: n, t: 0.0, total, playing: false };
             let drawing = diagram::draw(&placed, &frame, k);
-            let stage = col().key("read-map-stage").w_full().h(height).fill(c.bg_base).radius(k.radius.md).clip_rounded(k.radius.md).border(1.0, c.border_weak);
+            let stage = col().key("read-map-stage").w_full().h(height).fill(c.bg_base).radius(k.radius.md).clip_rounded(k.radius.md).border(space::HAIR, c.border_weak);
             section = section.child(if placed.scrolls() { stage.child(col().key("read-map-pan").w_full().grow(1.0).min_h(0.0).scroll_xy().child(drawing)) } else { stage.child(drawing) });
         }
     }
@@ -293,7 +280,7 @@ fn excerpt(s: &Rundr, v: &ChangeView, k: &Kit, l: &Look, step: &Step, i: usize, 
     if on_head {
         head = head.child(view::cursor_mark(l));
     }
-    let rule = |key: String| el().key(key).w_full().h(1.0).fill(l.border).a11y_hidden();
+    let rule = |key: String| el().key(key).w_full().h(space::HAIR).fill(l.border).a11y_hidden();
     let mut block = col().key(format!("read-excerpt-{i}")).w_full().min_w(0.0).radius(k.radius.md).clip_rounded(k.radius.md).border(1.0, l.border).fill(l.bg).drawn_rect_into(&v.read.frame.blocks[i.min(read::MAX_BLOCKS - 1)]);
     block = block.child(head).child(rule(format!("read-rule-{i}")));
     if e.stale {
@@ -310,7 +297,7 @@ fn excerpt(s: &Rundr, v: &ChangeView, k: &Kit, l: &Look, step: &Step, i: usize, 
         return block;
     }
     if right {
-        let mut column = col().key(format!("read-notes-{i}")).w(NOTES_W).gap(8.0).role("list").label("Notes");
+        let mut column = col().key(format!("read-notes-{i}")).w(NOTES_W).gap(space::SM).role("list").label("Notes");
         for (ch, n) in notes {
             let number = p.numbers.get(n.line as usize).copied().flatten();
             column = column.child(note_card(k, l, ch, n, number, hot == Some(ch)));
@@ -330,7 +317,7 @@ fn excerpt(s: &Rundr, v: &ChangeView, k: &Kit, l: &Look, step: &Step, i: usize, 
 fn caption(l: &Look, digits: u32, i: usize, words: &str) -> El {
     let [edge, slot, gutter] = stack::grid(l, digits, None);
     let shown = text(words.to_owned()).font(l.dir).color(l.muted).wrap().w_full().key("caption-words");
-    let cell = row().key("cell").grow(1.0).min_w(0.0).items_start().pl(layout::TEXT_PAD).pr(TRAIL).py(4.0).child(shown);
+    let cell = row().key("cell").grow(1.0).min_w(0.0).items_start().pl(layout::TEXT_PAD).pr(TRAIL).py(space::XS).child(shown);
     row().key(format!("caption-{i}")).w_full().min_h(view::LINE_H).items_start().child(edge).child(slot).child(gutter).child(cell)
 }
 
@@ -345,8 +332,8 @@ fn note_card(k: &Kit, l: &Look, letter: char, n: &ExcerptNote, number: Option<u3
     col()
         .key(format!("note-{letter}"))
         .w_full()
-        .padding(12.0)
-        .gap(6.0)
+        .padding(space::MD)
+        .gap(space::SM)
         .radius(k.radius.md)
         .border(1.0, if hot { c.icon_accent } else { l.border })
         .fill(if hot { l.cursor } else { l.bg })
@@ -361,7 +348,7 @@ fn note_card(k: &Kit, l: &Look, letter: char, n: &ExcerptNote, number: Option<u3
 
 /// A heading of a section of the page.
 fn heading(k: &Kit, key: &'static str, words: &str) -> El {
-    text(words.to_owned()).font(k.ty.ui_medium).color(k.c.text_base).key(key)
+    text(words.to_owned()).font(ty::section_heading(k)).color(k.c.text_base).key(key)
 }
 
 /// A bordered list: the rows, with a rule between them.
@@ -369,7 +356,7 @@ fn list(l: &Look, key: String, rows: Vec<El>) -> El {
     let mut out = col().key(key).w_full().radius(l.radius.md).clip_rounded(l.radius.md).border(1.0, l.border).fill(l.bg).role("list");
     for (i, r) in rows.into_iter().enumerate() {
         if i > 0 {
-            out = out.child(el().w_full().h(1.0).fill(l.border).a11y_hidden());
+            out = out.child(el().w_full().h(space::HAIR).fill(l.border).a11y_hidden());
         }
         out = out.child(r);
     }
@@ -392,8 +379,8 @@ fn also(s: &Rundr, v: &ChangeView, k: &Kit, l: &Look, step: &Step, cursor: Optio
             .key(read::also_key(j))
             .w_full()
             .h(ROW_H)
-            .px(8.0)
-            .gap(8.0)
+            .px(space::SM)
+            .gap(space::SM)
             .items_center()
             .cursor(Cursor::Pointer)
             .hover(l.hover)
@@ -420,12 +407,12 @@ fn also(s: &Rundr, v: &ChangeView, k: &Kit, l: &Look, step: &Step, cursor: Optio
         }
         let mut item = col().key(format!("read-also-item-{j}")).w_full().child(line);
         if open {
-            item = item.child(el().w_full().h(1.0).fill(l.border).a11y_hidden()).child(also_rows(s, v, k, l, j));
+            item = item.child(el().w_full().h(space::HAIR).fill(l.border).a11y_hidden()).child(also_rows(s, v, k, l, j));
         }
         rows.push(item);
     }
     let _ = c;
-    Some(col().key("read-also").w_full().gap(8.0).child(heading(k, "read-also-head", "Also in this step")).child(list(l, "read-also-list".to_owned(), rows)))
+    Some(col().key("read-also").w_full().gap(space::SM).child(heading(k, "read-also-head", "Also in this step")).child(list(l, "read-also-list".to_owned(), rows)))
 }
 
 /// The rows of also-file `j` as Review draws them, with no cursor and no presses of their own: its hunks, its bars of unmodified lines and its
@@ -459,7 +446,7 @@ fn also_rows(s: &Rundr, v: &ChangeView, k: &Kit, l: &Look, j: usize) -> El {
             .build(k)
             .key("read-also-open");
         let words = format!("Showing the first {} of {total} rows.", read::ALSO_CAP);
-        rows = rows.child(row().key("read-also-more").w_full().h(40.0).px(12.0).gap(10.0).items_center().child(text(words).font(l.dir).color(l.muted).single_line().key("read-also-cap")).child(leaves_keys(open)));
+        rows = rows.child(row().key("read-also-more").w_full().h(layout::row::TWO_LINE).px(space::MD).gap(space::SM).items_center().child(text(words).font(l.dir).color(l.muted).single_line().key("read-also-cap")).child(leaves_keys(open)));
     }
     rows
 }
@@ -469,17 +456,18 @@ fn also_rows(s: &Rundr, v: &ChangeView, k: &Kit, l: &Look, j: usize) -> El {
 fn questions(s: &Rundr, v: &ChangeView, k: &Kit, step: &Step, cursor: Option<Stop>) -> Option<El> {
     let c = &k.c;
     let l = Look::new(k, s.settings.change_style);
-    let mut section = col().key("read-questions").w_full().gap(8.0).items_start();
+    let mut section = col().key("read-questions").w_full().gap(space::SM).items_start();
     if !step.questions.is_empty() {
         section = section.child(heading(k, "read-questions-head", "Questions to consider"));
-        let mut chips = col().key("read-question-list").w_full().max_w(measure(k)).gap(8.0).role("list").label("Questions");
+        let mut chips = col().key("read-question-list").w_full().max_w(measure(k)).gap(space::SM).role("list").label("Questions");
         for (q, words) in step.questions.iter().enumerate() {
             let here = cursor == Some(Stop::Question(q));
             let mut chip = row()
                 .key(read::question_key(q))
                 .w_full()
-                .px(12.0)
-                .py(6.0)
+                .px(space::MD)
+                .py(space::XS)
+                .min_h(ROW_H)
                 .items_center()
                 .radius(k.radius.md)
                 .border(1.0, c.border_weak)
@@ -528,7 +516,8 @@ fn footer(v: &ChangeView, k: &Kit, rest: bool) -> El {
         read::Next::Rest => ("Next: the rest".to_owned(), "read-next", "next"),
         read::Next::Finish => ("Finish walkthrough".to_owned(), "read-finish", "finish"),
     };
-    let width = 380.0;
+    // The room the button's words have: the prose measure less Previous and its gap and the button's own padding, so the pager fits the column.
+    let width = measure(k) - 160.0;
     let (one, height) = rune::text::measure(&label, &[], k.ty.ui_medium, Some(width));
     let button = Button::new(label.clone())
         .control_size(ControlSize::Large)
@@ -543,10 +532,11 @@ fn footer(v: &ChangeView, k: &Kit, rest: bool) -> El {
     // Where the title takes more than a line the button grows by whole lines.
     let lines = (height / k.ty.ui_medium.line_height.max(1.0)).round().max(1.0);
     let _ = one;
-    let button = if lines > 1.0 { button.h(8.0 + lines * k.ty.ui_medium.line_height.max(16.0)).max_w(width + 32.0) } else { button };
+    let button = if lines > 1.0 { button.h(space::SM + lines * k.ty.ui_medium.line_height.max(layout::icon::REGULAR)).max_w(width + space::XXL) } else { button };
     let button = views::tip(leaves_keys(button), if to == "finish" { "Opens Review with the summary" } else { "The next page" });
     let button = if to == "finish" { button } else { button.help_keys(["l"]) };
-    let mut bar = row().key("read-footer").w_full().items_center().pt(8.0).gap(12.0);
+    // The pager ends where the prose does: Previous at the column's left edge, the primary under the text's right edge, not at the page's.
+    let mut bar = row().key("read-footer").w_full().max_w(measure(k)).items_center().pt(space::SM).gap(space::MD);
     let first = !rest && v.walk.step == 0;
     if !first {
         let previous = Button::new("Previous")
@@ -572,13 +562,13 @@ fn rest_page(s: &Rundr, v: &ChangeView, k: &Kit) -> El {
     let groups = v.rest();
     let files: usize = groups.iter().map(|g| g.files.len()).sum();
     let plural = |n: usize, word: &str| format!("{n} {word}{}", if n == 1 { "" } else { "s" });
-    let mut page = col().key("read-page").w_full().px(PAGE_PAD).pt(24.0).pb(40.0).gap(24.0);
+    let mut page = col().key("read-page").w_full().px(PAGE_PAD).pt(space::XL).pb(space::XXL).gap(space::XL);
     page = page.child(
         col()
             .key("read-head")
             .w_full()
-            .gap(12.0)
-            .child(text("The rest").font(heading_style(k)).color(c.text_base).key("read-title"))
+            .gap(space::MD)
+            .child(text("The rest").font(ty::page_title(k)).color(c.text_base).key("read-title"))
             .child(text(format!("{} in {} need no close reading. Press a file to open it in Review.", plural(files, "file"), plural(groups.len(), "group"))).font(prose_style(k)).color(c.text_base).wrap().max_w(measure(k)).key("read-prose")),
     );
     for (g, group) in groups.iter().enumerate() {
@@ -589,8 +579,8 @@ fn rest_page(s: &Rundr, v: &ChangeView, k: &Kit) -> El {
                 .key(format!("rest-card-file-{g}-{i}"))
                 .w_full()
                 .h(ROW_H)
-                .px(8.0)
-                .gap(8.0)
+                .px(space::SM)
+                .gap(space::SM)
                 .items_center()
                 .cursor(Cursor::Pointer)
                 .hover(l.hover)
@@ -609,14 +599,14 @@ fn rest_page(s: &Rundr, v: &ChangeView, k: &Kit) -> El {
             .key(format!("rest-card-{g}"))
             .w_full()
             .items_center()
-            .gap(8.0)
-            .child(text(group.title.clone()).font(k.ty.ui_medium).color(c.text_base).truncate().min_w(0.0).shrink().key("title"))
+            .gap(space::SM)
+            .child(text(group.title.clone()).font(ty::section_heading(k)).color(c.text_base).truncate().min_w(0.0).shrink().key("title"))
             .child(text(plural(group.files.len(), "file")).font(k.ty.small).color(c.text_faint).single_line().key("count"))
             .children(super::restview::appended_mark(v, k, g));
         let section = col()
             .key(format!("rest-card-group-{g}"))
             .w_full()
-            .gap(8.0)
+            .gap(space::SM)
             .child(head)
             .child(text(group.note.clone()).font(k.ty.ui).color(c.text_muted).wrap().max_w(measure(k)).key("note"))
             .child(list(&l, format!("rest-card-files-{g}"), rows));
@@ -647,13 +637,13 @@ fn dropdown(v: &ChangeView, k: &Kit) -> El {
     let head = row()
         .key("step-rail-head")
         .w_full()
-        .h(36.0)
-        .px(12.0)
+        .h(layout::band::SECOND)
+        .px(space::MD)
         .items_center()
-        .child(text("Steps").font(k.ty.ui_medium).color(c.text_base).key("steps-title"))
+        .child(text("Steps").font(ty::group_label(k)).color(c.text_faint).key("steps-title"))
         .child(row().key("space").grow(1.0).a11y_hidden())
         .child(text(format!("{read} of {counted} steps done")).font(k.ty.small).color(c.text_faint).single_line().key("steps-read"));
-    let mut rows = col().key("step-rail-list").w_full().padding(4.0).role("list").label("Steps");
+    let mut rows = col().key("step-rail-list").w_full().padding(space::XS).role("list").label("Steps");
     for n in 0..steps {
         rows = rows.child(dropdown_row(v, k, n, current == Some(n), v.rail.cursor == n));
     }
@@ -669,7 +659,7 @@ fn dropdown(v: &ChangeView, k: &Kit) -> El {
         .shrink()
         .min_h(0.0)
         .child(head)
-        .child(el().key("divider").w_full().h(1.0).fill(c.border_weak).a11y_hidden())
+        .child(el().key("divider").w_full().h(space::HAIR).fill(c.border_weak).a11y_hidden())
         .child(list)
 }
 
@@ -679,11 +669,11 @@ fn dropdown_row(v: &ChangeView, k: &Kit, n: usize, current: bool, cursor: bool) 
     let c = &k.c;
     let step = &v.steps()[n];
     let check = v.check_of(n);
-    let bullet = row().key("bullet").size(20.0, 20.0).radius(10.0).center();
+    let bullet = row().key("bullet").size(layout::control::SMALL, layout::control::SMALL).radius(layout::radius::circle(layout::control::SMALL)).center();
     let bullet = match check {
-        Check::Done => bullet.fill(c.success.bg).border(1.0, c.success.border).help("Read").child(icon(k.glyph.check_small, 14.0).color(c.success.icon).key("done")),
-        Check::Open | Check::Context => bullet.border(1.0, c.border_base).child(text((n + 1).to_string()).font(k.ty.small_medium).color(c.text_muted).key("number")),
-        Check::Outdated => bullet.border(1.0, c.border_weak).help("Outdated").child(text((n + 1).to_string()).font(k.ty.small_medium).color(c.text_faint).key("number")),
+        Check::Done => bullet.fill(c.success.bg).border(space::HAIR, c.success.border).help("Read").child(icon(k.glyph.check_small, layout::icon::SMALL).color(c.success.icon).key("done")),
+        Check::Open | Check::Context => bullet.border(space::HAIR, c.border_base).child(text((n + 1).to_string()).font(k.ty.small_medium).color(c.text_muted).key("number")),
+        Check::Outdated => bullet.border(space::HAIR, c.border_weak).help("Outdated").child(text((n + 1).to_string()).font(k.ty.small_medium).color(c.text_faint).key("number")),
     };
     let outdated = check == Check::Outdated;
     let ink = if outdated { c.text_faint } else if current { c.text_base } else { c.text_muted };
@@ -691,9 +681,9 @@ fn dropdown_row(v: &ChangeView, k: &Kit, n: usize, current: bool, cursor: bool) 
         .key(view::step_key(n))
         .w_full()
         .min_h(ROW_H)
-        .px(8.0)
-        .py(4.0)
-        .gap(8.0)
+        .px(space::SM)
+        .py(space::XS)
+        .gap(space::SM)
         .items_center()
         .radius(k.radius.md)
         .motion(k.motion.control)
@@ -712,10 +702,10 @@ fn dropdown_row(v: &ChangeView, k: &Kit, n: usize, current: bool, cursor: bool) 
     }
     if let Some(reason) = v.look_of(n) {
         let kind = v.look_kind_of(n).map(|kind| text(kind.label()).font(k.ty.small).color(c.text_muted).single_line().key("step-look-kind"));
-        r = r.child(row().key("step-look").items_center().gap(6.0).child(view::look_badge(k, reason)).children(kind));
+        r = r.child(row().key("step-look").items_center().gap(space::SM).child(view::look_badge(k, reason)).children(kind));
     }
     if cursor {
-        r = r.child(el().key("rail-cursor").absolute(0.0, 0.0).w(2.0).h_full().fill(c.border_focus).a11y_hidden());
+        r = r.child(el().key("rail-cursor").absolute(0.0, 0.0).w(space::NUDGE).h_full().fill(c.border_focus).a11y_hidden());
     }
     r
 }
@@ -729,9 +719,9 @@ fn dropdown_rest(v: &ChangeView, k: &Kit, g: usize, cursor: bool, current: bool)
         .key(super::rest::rail_key(super::rest::RailItem::Group(g)))
         .w_full()
         .min_h(ROW_H)
-        .px(8.0)
-        .py(4.0)
-        .gap(8.0)
+        .px(space::SM)
+        .py(space::XS)
+        .gap(space::SM)
         .items_center()
         .radius(k.radius.md)
         .hover_group()
@@ -741,7 +731,7 @@ fn dropdown_rest(v: &ChangeView, k: &Kit, g: usize, cursor: bool, current: bool)
         .label(format!("The rest: {}, {count}", group.title))
         .help(group.note.clone())
         .on_press_tx(|s: &mut Rundr, tx: &mut Tx| s.walk_rest_page(tx))
-        .child(row().key("bullet").size(20.0, 20.0).center().child(icon(&icons::CHEVRON_RIGHT, 16.0).color(c.icon_base)))
+        .child(row().key("bullet").size(layout::control::SMALL, layout::control::SMALL).center().child(icon(&icons::CHEVRON_RIGHT, layout::icon::REGULAR).color(c.icon_base)))
         .child(text(group.title.clone()).font(k.ty.ui).color(if current { c.text_base } else { c.text_muted }).truncate().min_w(0.0).shrink().grow(1.0).key("label"))
         .child(text(count).font(k.ty.small).color(c.text_faint).single_line().key("count"))
         .children(super::restview::appended_mark(v, k, g));

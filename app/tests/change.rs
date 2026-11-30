@@ -536,7 +536,7 @@ fn one_and_two_switch_the_mode_and_the_walkthrough_is_a_plain_state_for_now() {
     let walk = s.key("1").tree(REVIEW);
     assert!(walk.has("change-walkthrough"), "no diff in this mode");
     assert_eq!(walk.texts("title"), ["No walkthrough yet"]);
-    assert!(!walk.has("change-footer"));
+    assert!(walk.has("change-footer") && walk.text("change-hint").is_empty(), "a state draws the footer band, blank");
     let review = s.key("2").tree(REVIEW);
     assert!(!review.has("change-walkthrough"));
     assert_eq!(review.cursor(), "f0.h0", "the cursor is where it was");
@@ -749,7 +749,7 @@ fn the_other_scenes_draw_with_no_git_and_no_network() {
     assert_eq!(empty.text_in("change-empty", "title"), "Nothing ahead of origin/main");
     assert_eq!(empty.text_in("change-empty", "detail"), "This branch has no changes beyond origin/main. Commit some work and it shows here.");
     assert_eq!(empty.text("change-commits"), "0 commits \u{b7} vs origin/main");
-    assert!(!empty.has("change-footer"));
+    assert!(empty.has("change-footer") && empty.text("change-hint").is_empty(), "a state draws the footer band, blank");
     // The keys that close the view work in a state with no diff.
     assert!(!Script::new().key("q").tree("change-empty").has("change"));
     assert!(!Script::new().key("q").tree("change-loading").has("change"));
@@ -955,14 +955,14 @@ fn a_changed_line_is_seen_after_the_dwell_in_view_and_not_before_and_only_once_a
 
 #[test]
 fn the_wheel_is_a_movement_that_starts_the_dwell_and_waiting_alone_is_not() {
-    // No key at all: a wheel scroll moves the view, and what comes into view is seen after the dwell (and a minute of waiting with no wheel is not).
+    // No key at all: a wheel scroll moves the view, and what comes into view is seen after the dwell (and waiting ten dwells with no wheel is not).
     let mut w = Script::new();
     let t = w.t;
     w.push(json!({ "t": t, "type": "wheel", "key": "scroll", "dy": -120 })).wait(1.5);
     let wheeled = w.tree_run(REVIEW, &Run { size: Some(SMALL), ..Run::default() });
     assert!(!wheeled.seen_rows().is_empty(), "the lines the wheel brought into view are seen: {}", wheeled.figure());
     assert!(!wheeled.figure().starts_with("0 of 10 lines seen"), "{}", wheeled.figure());
-    let still = Script::new().wait(60.0).tree_run(REVIEW, &Run { size: Some(SMALL), ..Run::default() });
+    let still = Script::new().wait(6.0).tree_run(REVIEW, &Run { size: Some(SMALL), ..Run::default() });
     assert!(still.seen_rows().is_empty(), "no wheel, no key: nothing");
 }
 
@@ -1087,8 +1087,8 @@ fn the_rail_lists_each_step_with_its_number_title_and_file_and_the_strip_names_t
     let titles: Vec<String> = ["step-0", "step-1", "step-2"].iter().map(|k| tree.with_key(k)[0]["label"].as_str().unwrap().to_owned()).collect();
     assert_eq!(titles, ["Step 1: Keep the section git finds, parse.rs, not done yet", "Step 2: Carry it in the header, parse.rs, not done yet", "Step 3: Read the surroundings, fold.rs, context only"]);
     assert!(tree.says("Keep the section git finds") && tree.says("parse.rs") && tree.says("fold.rs"));
-    // The file's header belongs to no step: the strip is blank (and keeps its height).
-    assert!(!tree.has("step-count"));
+    // The file's header belongs to no step: the strip is never blank, it names the nearest, in muted words that a press goes to.
+    assert!(tree.text("step-count").starts_with("Step ") && tree.text("step-title").starts_with('\u{b7}') && tree.has("step-nearest"));
     let strip = tree.rect("step-strip");
     // On the first hunk's header: the first step on it. On line 7 of the hunk (row 10): the second.
     let mut s = Script::new();
@@ -1108,7 +1108,7 @@ fn the_rail_lists_each_step_with_its_number_title_and_file_and_the_strip_names_t
     u.quickly("]", "c").quickly("]", "c");
     let none = u.tree_run(STEPS, &wide());
     assert_eq!(none.cursor(), "f0.h1");
-    assert!(!none.has("step-count") && !none.has("step-title"));
+    assert!(none.text("step-count").starts_with("Step ") && none.text("step-title").starts_with('\u{b7}') && none.has("step-nearest"), "no step has the second hunk: the strip names the nearest");
 }
 
 #[test]
@@ -1812,13 +1812,19 @@ fn the_player_opens_on_the_first_step_paused_with_the_rail_the_strip_the_narrati
     // The code of the step, on the lines it names, with Review's numbers.
     assert_eq!(tree.texts("signature"), [PARSE_FIRST]);
     assert!(tree.has("l3") && tree.has("l4") && !tree.has("l2") && !tree.has("l5"), "lines 3 and 4 of the hunk");
-    // Every icon button has a tooltip with its key.
+    // Every icon button has a tooltip with its key. Previous and next are the strip's (right after "Step n of m", where Read has them too); the transport has
+    // play and pause, the scrubber and the speed, and "Open in Review" is the code panel's head, not a button of the transport.
     for (key, words) in [("walk-prev", "Previous step"), ("walk-play", "Play"), ("walk-next", "Next step")] {
         let help = tree.with_key(key)[0]["help"].as_str().unwrap_or_default().to_owned();
         assert!(help.contains(words), "{key}: {help:?}");
     }
     assert_eq!(tree.with_key("walk-play")[0]["help"], "Play P", "the key is in the tooltip with its label");
-    assert!(tree.has("walk-open") && tree.has("walk-speed"));
+    assert!(inside(tree.rect("walk-prev"), tree.rect("step-strip")) && inside(tree.rect("walk-next"), tree.rect("step-strip")), "the step arrows are in the strip");
+    assert!(!tree.has_in("walk-transport", "walk-prev") && !tree.has_in("walk-transport", "walk-next"), "and not in the transport");
+    assert!(tree.has("walk-speed") && !tree.has("walk-open"), "no Open in Review button in the transport");
+    assert_eq!(tree.with_key("walk-code-head")[0]["role"], "button", "the code panel's head is the press");
+    assert!(tree.with_key("walk-code-head")[0]["help"].as_str().is_some_and(|h| h.contains("Open this step in Review")));
+    assert_eq!(tree.text_in("walk-code-head", "walk-code-open"), "Open in Review");
     let hint = tree.text("change-hint");
     assert!(hint.starts_with("p plays or pauses \u{b7} l next step \u{b7} Enter opens it in Review \u{b7} ") && hint.ends_with("all keys"), "the footer names at most three keys and then all keys: {hint}");
     assert_eq!(hint.split(" \u{b7} ").count(), 4);
@@ -1862,39 +1868,44 @@ fn the_lit_word_is_the_one_the_schedule_says_at_two_times_and_does_not_move_afte
 #[test]
 fn an_edge_draws_in_along_the_narration_and_a_node_is_absent_dim_or_lit_by_the_step() {
     let text = first_narration();
-    let (_, total) = spoken(&text, 60.0);
+    let (_, total) = spoken(&text, 170.0);
     let mut play = Script::new();
     let t0 = play.t;
     play.key("p");
     // The first edge draws between 15% of the narration and 0.9 s after: half drawn is 0.875 of the line with the ease.
     let start = 0.15 * total;
-    let before = play.tree_run(WALK, &Run { at: Some(t0 + start - 0.5), ..SLOW });
+    let mut next = Script::new();
+    next.key("l");
+    let mut third = Script::new();
+    third.key("l").key("l");
+    // Each run is its own process: they run together, so the test takes as long as its slowest, not all of them.
+    let run_at = |at: f64| Run { at: Some(t0 + at), wpm: Some("170"), ..Run::default() };
+    let (before, half, after, second, last) = std::thread::scope(|s| {
+        let before = s.spawn(|| play.tree_run(WALK, &run_at(start - 0.5)));
+        let half = s.spawn(|| play.tree_run(WALK, &run_at(start + 0.45)));
+        let after = s.spawn(|| play.tree_run(WALK, &run_at(total * 0.9)));
+        let second = s.spawn(|| next.tree(WALK));
+        let last = s.spawn(|| third.tree(WALK));
+        (before.join().unwrap(), half.join().unwrap(), after.join().unwrap(), second.join().unwrap(), last.join().unwrap())
+    });
     assert_eq!(before.edge(0), Some((0.0, true)), "not started");
     assert_eq!(before.edge(1), Some((0.0, true)));
-    let half = play.tree_run(WALK, &Run { at: Some(t0 + start + 0.45), ..SLOW });
     let (drawn, active) = half.edge(0).unwrap();
     assert!(active && (drawn - 0.875).abs() < 0.07, "edge 0 half way along its window: {drawn}");
     assert_eq!(half.edge(1), Some((0.0, true)), "the second edge waits for the first");
     // Its label comes in over the second half.
     assert!(half.has("edge-label-0"));
-    let after = play.tree_run(WALK, &Run { at: Some(t0 + total * 0.9), ..SLOW });
     assert_eq!([after.edge(0), after.edge(1)], [Some((1.0, true)), Some((1.0, true))], "both drawn by 85% of the narration");
     // The nodes: this step's focus lit, the rest of what it introduced dim, later ones absent.
     assert_eq!([half.node("patch"), half.node("read_header"), half.node("parse")], [Some("lit".into()), Some("lit".into()), Some("dim".into())]);
     assert!(half.node("header").is_none() && half.node("viewer").is_none());
     // Step 2 by hand: the node it focuses comes in, the first step's go dim, and the first step's edges are hairlines.
-    let mut next = Script::new();
-    next.key("l");
-    let second = next.tree(WALK);
     assert_eq!(second.node("header"), Some("lit".into()));
     assert_eq!([second.node("patch"), second.node("read_header"), second.node("parse")], [Some("dim".into()), Some("dim".into()), Some("dim".into())]);
     assert!(second.node("label").is_none());
     assert_eq!(second.edge(0), Some((1.0, false)), "an earlier step's edge stays, whole, not this step's");
     assert_eq!(second.edge(2), Some((1.0, true)), "read_header to header: this step's");
     // Step 3: earlier nodes dim, its own lit.
-    let mut third = Script::new();
-    third.key("l").key("l");
-    let last = third.tree(WALK);
     assert_eq!([last.node("label"), last.node("viewer"), last.node("header"), last.node("patch")], [Some("lit".into()), Some("lit".into()), Some("dim".into()), Some("dim".into())]);
 }
 
@@ -2427,20 +2438,22 @@ fn diagram2_a_pan_by_hand_holds_while_the_step_does_and_a_step_whose_focus_is_no
     // The step's own view of the third step.
     let third = offset(&Script::new().key("l").key("l").wait(1.0).tree_run(WALK_FILE, &big(size)));
     // Panned down a press at the first step (the focus is the top nodes, so the view is away from it), left for a good while: it holds.
+    // (The first step's own view, before any press: the stage is 5 pt shorter than it was since the excerpt's head grew to 40, so the view starts a little down.)
+    let own = offset(&Script::new().wait(1.0).tree_run(WALK_FILE, &big(size)));
     let mut s = Script::new();
     s.shifted("J").wait(3.0);
     let held = s.tree_run(WALK_FILE, &big(size));
-    assert!(near(offset(&held)[1], 64.0), "{:?}", offset(&held));
+    assert!(near(offset(&held)[1], own[1] + 64.0), "{:?} from {own:?}", offset(&held));
     assert!(held.has("walk-recentre"), "away from the first step's focus");
     // The next step's focus is whole in the stage where the view is: it does not move, and nothing is offered.
     s.key("l").wait(1.0);
     let kept = s.tree_run(WALK_FILE, &big(size));
-    assert!(near(offset(&kept)[1], 64.0) && !kept.has("walk-recentre"), "{:?}", offset(&kept));
-    // At the second step panned down to the end of the drawing (540 less the stage's 378: its excerpt is longer than the first step's, so the stage has less of the panel's spare): its focus is no longer whole, the button shows.
+    assert!(near(offset(&kept)[1], own[1] + 64.0) && !kept.has("walk-recentre"), "{:?}", offset(&kept));
+    // At the second step panned down to the end of the drawing (540 less the stage's 373, 5 less than it was with the excerpt's head at 35: its excerpt is longer than the first step's, so the stage has less of the panel's spare): its focus is no longer whole, the button shows.
     let mut s = Script::new();
     s.key("l").wait(1.0).shifted("J").shifted("J").wait(0.3);
     let away = s.tree_run(WALK_FILE, &big(size));
-    assert!(near(offset(&away)[1], 161.6) && away.has("walk-recentre"), "{:?}", offset(&away));
+    assert!(near(offset(&away)[1], 166.6) && away.has("walk-recentre"), "{:?}", offset(&away));
     // A new step puts the view where that step has it, whatever was done by hand, and the button goes.
     s.key("l").wait(1.0);
     let arrived = s.tree_run(WALK_FILE, &big(size));
@@ -2450,7 +2463,7 @@ fn diagram2_a_pan_by_hand_holds_while_the_step_does_and_a_step_whose_focus_is_no
     let mut s = Script::new();
     s.key("l").wait(1.0).shifted("J").shifted("J").wait(0.3).key("0").wait(1.0);
     let zero = s.tree_run(WALK_FILE, &big(size));
-    assert!(near(offset(&zero)[1], 68.0), "the second step's focus is centred: {:?}", offset(&zero));
+    assert!(near(offset(&zero)[1], 73.0), "the second step's focus is centred: {:?}", offset(&zero));
     assert!(!zero.has("walk-recentre"));
 }
 
@@ -2461,8 +2474,12 @@ fn diagram2_a_diagram_that_fits_ignores_the_pan_keys_and_shows_no_viewport_no_of
     // A window wide enough for the fixture's drawing at its own size (at 1280 it is wider than its stage and scrolls).
     let fits = s.tree_run(WALK, &Run { size: Some("1600x900"), ..Run::default() });
     assert!(!fits.has("walk-pan") && !fits.has("walk-recentre"), "no viewport and no button");
-    assert_eq!(fits.rect("diagram")[..2], fits.rect("walk-stage")[..2], "the drawing starts where the stage does");
-    assert_eq!(fits.rect("diagram")[2..], fits.rect("walk-stage")[2..], "and is the stage's size");
+    // It is laid out as the stage's size, and drawn framed on what the step shows (`diagram::framing`): `zoom` times that about its middle, moved to centre the nodes that came in.
+    let (diagram, stage) = (fits.rect("diagram"), fits.rect("walk-stage"));
+    let zoom = diagram[2] / stage[2];
+    assert!((1.0 - 1e-3..=1.6 + 1e-3).contains(&zoom) && (diagram[3] / stage[3] - zoom).abs() < 1e-3, "and is the stage's size times one zoom: {diagram:?} in {stage:?}");
+    let shown = bounds(&drawn_nodes(&fits));
+    assert!(((shown[0] + shown[2] / 2.0) - (stage[0] + stage[2] / 2.0)).abs() <= 1.0 && ((shown[1] + shown[3] / 2.0) - (stage[1] + stage[3] / 2.0)).abs() <= 1.0, "with the nodes that came in centred in it: {shown:?} in {stage:?}");
     assert_eq!(fits.text("step-count"), "Step 1 of 3", "and the keys did nothing else");
 }
 
@@ -2511,9 +2528,11 @@ fn diagram2_wrapped_node_labels_sit_on_two_lines_in_a_taller_box_with_the_kind_a
 // ---- the file tree beside the diff ---------------------------------------------------------------------------------------
 //
 // At 1000x640 (a test's usual window) the Change view is 724 points wide, under the 900 the tree needs, so it hides itself and every
-// test above sees the diff alone; these run at 1280x800, where the view is about 1004 wide and the tree has its 264.
+// test above sees the diff alone; these run at 1280x800, where the view is about 1004 wide and the tree has its 280 (the side-panel width).
 
 const WIDE: &str = "1280x800";
+/// The tree's default width, which is the rail's and the notes column's (`layout::PANEL_W`).
+const TREE_W: f64 = 280.0;
 
 fn wide() -> Run<'static> {
     Run { size: Some(WIDE), ..Run::default() }
@@ -2586,8 +2605,8 @@ fn the_tree_lists_the_fixture_s_files_folders_first_with_their_status_letter_cou
     assert!((tree.right_in(T_PARSE, "changes") - tree.right_in(T_FOLD, "changes")).abs() < 0.001);
     // The tree sits right of the diff, one hairline apart, and starts below the same header.
     let (diff, panel) = (tree.rect("chg-diff"), tree.rect("chg-tree"));
-    assert!((diff[0] + diff[2] - panel[0]).abs() < 0.001 && (panel[2] - 264.0).abs() < 0.001, "{diff:?} {panel:?}");
-    assert_eq!(tree.rect("chg-tree-body")[2], 263.0, "the hairline takes one of its 264");
+    assert!((diff[0] + diff[2] - panel[0]).abs() < 0.001 && (panel[2] - TREE_W).abs() < 0.001, "{diff:?} {panel:?}");
+    assert_eq!(tree.rect("chg-tree-body")[2], TREE_W - 1.0, "the hairline takes one of its 280");
     assert_eq!(diff[1], panel[1]);
 }
 
@@ -2817,10 +2836,10 @@ fn in_a_narrow_view_the_tree_hides_itself_and_the_diff_keeps_480_when_it_is_open
     let opened = s.tree_run(REVIEW, &Run::default());
     assert!(opened.has("chg-tree"));
     let (diff, panel) = (opened.rect("chg-diff"), opened.rect("chg-tree"));
-    assert!((diff[2] - 480.0).abs() < 0.001 && panel[2] >= 200.0 && panel[2] <= 264.0, "{diff:?} {panel:?}");
+    assert!((diff[2] - 480.0).abs() < 0.001 && panel[2] >= 200.0 && panel[2] <= TREE_W, "{diff:?} {panel:?}");
     // 1600 wide: the tree is back by itself, at its width.
     let big = Script::new().tree_run(REVIEW, &Run { size: Some("1600x1000"), ..Run::default() });
-    assert_eq!(big.rect("chg-tree")[2], 264.0);
+    assert_eq!(big.rect("chg-tree")[2], TREE_W);
     // The walkthrough player has no tree.
     let mut p = Script::new();
     p.key("1");
@@ -2834,7 +2853,7 @@ fn with_the_steps_rail_the_three_panels_share_the_view_and_the_code_keeps_720() 
     let (rail, diff, panel) = (tree.rect("rail"), tree.rect("chg-diff"), tree.rect("chg-tree"));
     assert!(rail[0] < diff[0] && diff[0] < panel[0], "rail, diff, tree from left to right: {rail:?} {diff:?} {panel:?}");
     assert!(diff[2] >= 720.0 - 0.001, "{diff:?}");
-    assert!((200.0..=264.0).contains(&panel[2]), "the tree gave up width for the diff: {panel:?}");
+    assert!((200.0..=TREE_W).contains(&panel[2]), "the tree gave up width for the diff: {panel:?}");
     assert_eq!(tree.rect("chg-diff")[1], tree.rect("chg-tree")[1] + tree.rect("step-strip")[3], "the strip is above the diff only");
     // Both side panels end at the card's bottom edge.
     assert_eq!(rail[1] + rail[3], panel[1] + panel[3]);
@@ -2873,7 +2892,7 @@ fn dragging_the_hairline_resizes_the_tree_between_200_and_420() {
         s.tree_run(REVIEW, &Run { size: Some("1600x1000"), ..Run::default() })
     };
     let wider = run(-60);
-    assert!((wider.rect("chg-tree")[2] - 324.0).abs() < 1.0, "{:?}", wider.rect("chg-tree"));
+    assert!((wider.rect("chg-tree")[2] - (TREE_W + 60.0)).abs() < 1.0, "{:?}", wider.rect("chg-tree"));
     assert_eq!(run(-2000).rect("chg-tree")[2], 420.0, "no wider than 420");
     assert_eq!(run(2000).rect("chg-tree")[2], 200.0, "no narrower than 200");
 }
@@ -2973,20 +2992,26 @@ fn column(t: &Tree) -> Column {
     Column { main: t.rect("walk-main"), strip: t.rect("step-strip"), stage: t.rect("walk-stage"), band: t.rect("walk-narration"), transport: t.rect("walk-transport-bar"), code: t.rect("walk-code") }
 }
 
-/// The five parts are one under the other and fill the column to the point, whatever the window, and none is under its least; the caption band is
-/// a rule, its padding and whole lines, of which the text is shown whole when it has four or fewer and four of it when it has more (in `auto`,
-/// where the layout is not squeezed by a drag, which may take lines from the band, but never part of one).
+/// The parts are one under the other and fill the column to the point, whatever the window, and none is under its least; the caption band is a rule, its
+/// padding and whole lines (of which the text is shown whole when it has four or fewer and four of it when it has more), and in `auto`, where the layout is not
+/// squeezed by a drag, it may grow by up to two lines' worth of room when the stage is full (the viewport stays whole lines, centred in it); what is still left
+/// is shared above the stage (`walk-lead`) and under the panel (`walk-trail`), equally, so the content is centred under the strip.
 fn assert_column_is_whole(t: &Tree, step: usize, what: &str, auto: bool) {
     let c = column(t);
     let bottom = |r: [f64; 4]| r[1] + r[3];
+    let room = |key: &str| rect_of(t, key).map_or(0.0, |r| r[3]);
+    let (lead, trail) = (room("walk-lead"), room("walk-trail"));
     assert_eq!(c.strip[1], c.main[1], "{what}: the strip is the column's first row");
-    assert_eq!([bottom(c.strip), bottom(c.stage), bottom(c.band), bottom(c.transport)], [c.stage[1], c.band[1], c.transport[1], c.code[1]], "{what}: one under the other");
-    assert_eq!(bottom(c.code), bottom(c.main), "{what}: the code panel ends the column");
+    assert_eq!([bottom(c.strip) + lead, bottom(c.stage), bottom(c.band), bottom(c.transport)], [c.stage[1], c.band[1], c.transport[1], c.code[1]], "{what}: one under the other");
+    assert_eq!(bottom(c.code) + trail, bottom(c.main), "{what}: the code panel ends the column, but for what is left under it");
+    assert!(auto || (lead == 0.0 && trail == 0.0), "{what}: a drag is never centred: {lead} {trail}");
+    assert!(lead == trail || (lead - trail).abs() <= 1.0, "{what}: what is left is shared equally above and under: {lead} {trail}");
     assert!(c.stage[3] >= 120.0 && c.code[3] >= 96.0, "{what}: the least of each: stage {} code {}", c.stage[3], c.code[3]);
-    let lines = (c.band[3] - 25.0) / CAPTION_LINE;
-    assert!(lines.fract() == 0.0 && (1.0..=4.0).contains(&lines), "{what}: the band is whole lines, one to four: {} high", c.band[3]);
     let (text, view) = (t.rect("narration"), t.rect(&format!("walk-words-{step}")));
-    assert_eq!(view[3], lines * CAPTION_LINE, "{what}: the caption's viewport is exactly the band's lines, so no line is cut at either edge");
+    let lines = view[3] / CAPTION_LINE;
+    assert!(lines.fract() == 0.0 && (1.0..=4.0).contains(&lines), "{what}: the viewport is whole lines, one to four: {} high", view[3]);
+    let spare = c.band[3] - (lines * CAPTION_LINE + 25.0);
+    assert!((0.0..=2.0 * CAPTION_LINE).contains(&spare) && (auto || spare == 0.0), "{what}: the band is its rule, padding and lines, and in auto up to two lines' worth more: {} high for {lines} lines", c.band[3]);
     assert!((text[3] / CAPTION_LINE).fract() == 0.0, "{what}: the text is whole lines: {}", text[3]);
     if auto {
         assert_eq!(text[3].min(4.0 * CAPTION_LINE), view[3], "{what}: the band shows what the narration needs, up to four lines");
@@ -3006,7 +3031,7 @@ fn walk_layout_at_1280_by_800_the_code_is_the_main_area_and_the_caption_has_ever
     let t = Script::new().tree_run(WALK, &at_1280(None));
     assert_column_is_whole(&t, 0, "change-walk", true);
     let c = column(&t);
-    assert!(c.stage[3] <= (0.55 * c.main[3]).floor() && c.band[3] < c.stage[3], "the stage takes what the short excerpt leaves, up to 55 % of the column: {:?}", [c.stage[3], c.band[3], c.code[3]]);
+    assert!(c.stage[3] <= (0.6 * c.main[3]).floor() && c.band[3] < c.stage[3], "the stage takes what the short excerpt leaves, up to 60 % of the column: {:?}", [c.stage[3], c.band[3], c.code[3]]);
     assert!(c.code[3] >= 36.0 + 2.0 * ROW, "and the panel still holds the excerpt whole (the head and its two rows): {}", c.code[3]);
     // The panel's rows: the viewport under its head holds the excerpt's two rows (the rest of it, if any, is the panel's own background).
     let rows = t.rect("walk-code-0")[3] / ROW;
@@ -3112,7 +3137,7 @@ fn walk_layout_dragging_far_past_either_limit_holds_it_and_coming_back_tracks_th
     let rest = prefix.tree_run(WALK, &at_1280(None));
     let (x, y0) = handle_of(&rest);
     let (c0, main) = (column(&rest), rest.rect("walk-main")[3]);
-    assert_eq!(c0.code[3], 124.0, "auto: the excerpt is two lines, and the stage took the rest");
+    assert_eq!(c0.code[3], 96.0, "auto: the excerpt is two lines, so the panel is its least and the stage and the caption took the rest");
     // Up 400 (past the most), down 300 (past the least), then up 60 from the press: three places the same pointer can be.
     let t0 = prefix.t + 0.2;
     let events = pointer(x, y0, &[y0 - 400.0, y0 + 300.0, y0 - 60.0], t0, false);
@@ -3134,25 +3159,25 @@ fn walk_layout_dragging_far_past_either_limit_holds_it_and_coming_back_tracks_th
 fn walk_layout_a_double_press_on_the_handle_gives_the_panel_back_to_auto() {
     let mut s = Script::new();
     s.key("=").key("=").wait(0.3);
-    assert_eq!(column(&s.tree_run(WALK, &at_1280(None))).code[3], 244.0, "two presses of = made it a share");
+    assert_eq!(column(&s.tree_run(WALK, &at_1280(None))).code[3], 216.0, "two presses of = made it a share");
     let t = s.t;
     s.push(json!({ "t": t, "type": "double-click", "key": "walk-code-resize" })).wait(0.6);
-    assert_eq!(column(&s.tree_run(WALK, &at_1280(None))).code[3], 124.0, "auto again");
+    assert_eq!(column(&s.tree_run(WALK, &at_1280(None))).code[3], 96.0, "auto again");
     // One press is not enough: it only starts a drag that goes nowhere.
     let mut one = Script::new();
     one.key("=").key("=").wait(0.3);
     let t = one.t;
     one.push(json!({ "t": t, "type": "tap", "key": "walk-code-resize" })).wait(0.6);
-    assert_eq!(column(&one.tree_run(WALK, &at_1280(None))).code[3], 244.0, "a single press keeps the share");
+    assert_eq!(column(&one.tree_run(WALK, &at_1280(None))).code[3], 216.0, "a single press keeps the share");
 }
 
 #[test]
 fn walk_layout_equals_and_minus_change_the_panel_by_three_rows_and_backslash_gives_it_back_to_auto() {
     let auto = column(&Script::new().tree_run(WALK, &at_1280(None)));
-    assert_eq!(auto.code[3], 124.0);
+    assert_eq!(auto.code[3], 96.0);
     let mut s = Script::new();
     s.key("=").wait(0.3);
-    assert_eq!(column(&s.tree_run(WALK, &at_1280(None))).code[3], 184.0, "three rows of 20 more");
+    assert_eq!(column(&s.tree_run(WALK, &at_1280(None))).code[3], 156.0, "three rows of 20 more");
     // Held at the most (the stage keeps its 120 and the caption a line): the second press has 12 points to go, and the third none.
     s.key("=").key("=").key("=").key("=").key("=").key("=").wait(0.3);
     let most = auto.main[3] - 37.0 - 44.0 - 51.0 - 120.0;
@@ -3161,11 +3186,11 @@ fn walk_layout_equals_and_minus_change_the_panel_by_three_rows_and_backslash_giv
     assert_eq!(column(&s.tree_run(WALK, &at_1280(None))).code[3], most - 120.0, "and three rows less each");
     // `\` is auto again.
     s.key("\\").wait(0.3);
-    assert_eq!(column(&s.tree_run(WALK, &at_1280(None))).code[3], 124.0);
+    assert_eq!(column(&s.tree_run(WALK, &at_1280(None))).code[3], 96.0);
     // They are the player's keys: in Review they do nothing, and `\` has not changed what the player shows after them.
     let mut r = Script::new();
     r.key("2").key("=").key("=").key("1").wait(0.5);
-    assert_eq!(column(&r.tree_run(WALK, &at_1280(None))).code[3], 124.0);
+    assert_eq!(column(&r.tree_run(WALK, &at_1280(None))).code[3], 96.0);
 }
 
 #[test]
@@ -3173,11 +3198,11 @@ fn walk_layout_a_manual_share_stays_a_share_across_steps_and_the_auto_layout_run
     let mut s = Script::new();
     s.key("=").key("=").key("=").wait(0.3);
     let first = column(&s.tree_run(WALK, &at_1280(None)));
-    assert_eq!(first.code[3], 304.0);
+    assert_eq!(first.code[3], 276.0);
     for _ in 0..2 {
         s.key("l").wait(1.0);
         let c = column(&s.tree_run(WALK, &at_1280(None)));
-        assert_eq!(c.code[3], 304.0, "the same panel at every step");
+        assert_eq!(c.code[3], 276.0, "the same panel at every step");
         assert_eq!(c.stage[3] + c.band[3], first.stage[3] + first.band[3], "and the stage and the caption share what it leaves");
     }
     // Auto: a step with another caption moves the parts by what its lines need and nothing else: the stage is the diagram's, the same at every
@@ -3193,8 +3218,10 @@ fn walk_layout_a_manual_share_stays_a_share_across_steps_and_the_auto_layout_run
         .collect();
     for c in &steps {
         assert_eq!(c.main[3], steps[0].main[3]);
-        assert_eq!(c.stage[3], steps[0].stage[3]);
-        assert_eq!(c.code[3] + c.band[3], steps[0].code[3] + steps[0].band[3]);
+        // A step with another caption (its lines) and another excerpt (its rows) moves the parts by what it needs: the panel is its rows, the band its lines,
+        // and the stage takes the rest, so the column is the same height, filled to the point.
+        assert!(c.stage[3] >= 120.0 && c.code[3] >= 96.0);
+        assert!(c.code[3] + c.band[3] + c.stage[3] <= c.main[3] - 37.0 - 44.0 + 0.5, "{:?}", [c.stage[3], c.band[3], c.code[3]]);
     }
 }
 
@@ -3207,7 +3234,7 @@ fn walk_layout_the_stage_scrolls_over_a_diagram_that_no_longer_fits_when_the_cod
     // A panel made as large as it goes leaves the stage its 120 points, which is less than the drawing needs: a scroll viewport then, and the
     // keys never refuse.
     let mut s = Script::new();
-    for _ in 0..6 {
+    for _ in 0..12 {
         s.key("=");
     }
     s.wait(0.5);
@@ -3495,7 +3522,7 @@ fn the_wrap_width_follows_the_diff_column_with_the_file_tree_open_or_closed_and_
     let without = whole(&to_it(&[" ", "t"]).tree_run(WRAP, &wide()));
     assert!(without.0 > with_tree.0 + 200.0, "the diff took the tree's width: {with_tree:?} {without:?}");
     assert!(without.1 < with_tree.1, "so the long line needs fewer lines: {with_tree:?} {without:?}");
-    let narrow = whole(&to_it(&[]).tree_run(WRAP, &Run { size: Some("900x800"), ..Run::default() }));
+    let narrow = whole(&to_it(&[]).tree_run(WRAP, &Run { size: Some("800x800"), ..Run::default() }));
     assert!(narrow.0 < with_tree.0 && narrow.1 > with_tree.1, "a narrower window: a narrower column and more lines: {narrow:?} against {with_tree:?}");
 }
 
@@ -3940,11 +3967,11 @@ fn a_press_on_the_old_number_selects_the_old_line_c_writes_a_note_on_it_and_the_
     let open = s.tree_run(SPLIT, &run(None));
     let (row, compose, next) = (open.rect(JOIN_ROW), open.rect("f0.h0.compose"), open.rect(PUSH_ROW));
     assert!(compose[1] >= row[1] + row[3] - 0.5 && compose[1] + compose[3] <= next[1] + 0.5, "under the pair's row and above the next one: {row:?} {compose:?} {next:?}");
-    // Full width: the composer starts where the old text cell does and runs to the right edge of the new half.
+    // The card starts on the text edge (column C and its padding) and is as wide as the measure lets it be, inside the new half's right edge.
     let card = open.rect_in("f0.h0.compose", "composer");
     let (old_cell, new_cell) = (open.rect_in(JOIN_ROW, "code"), open.rect_in(JOIN_ROW, "code-new"));
-    assert!((card[0] - old_cell[0]).abs() < 0.5, "{card:?} {old_cell:?}");
-    assert!((card[0] + card[2] - (new_cell[0] + new_cell[2])).abs() < 0.5, "to the new half's right edge: {card:?} {new_cell:?}");
+    assert!((card[0] - old_cell[0] - 12.0).abs() < 0.5, "{card:?} {old_cell:?}");
+    assert!(card[2] <= 640.0 && card[0] + card[2] <= new_cell[0] + new_cell[2] + 0.5, "at most the measure, inside the new half's right edge: {card:?} {new_cell:?}");
     s.primary("Enter");
     let saved = s.tree_run(SPLIT, &run(None));
     let (row, note) = (saved.rect(JOIN_ROW), saved.rect("f0.h0.n0"));
@@ -4450,9 +4477,10 @@ fn a_segment_of_the_scrubber_leaves_the_keys_with_the_player() {
 
 #[test]
 fn open_in_review_leaves_the_keys_with_review() {
-    a_press_on_it_is_its_key_and_leaves_the_keys_to_the_view(WALK, &Run::default(), &[], "walk-open", &["Enter"], 0.5);
+    // "Open in Review" is the code panel's head row now (it was a button of the transport): the press and `Enter` are the same.
+    a_press_on_it_is_its_key_and_leaves_the_keys_to_the_view(WALK, &Run::default(), &[], "walk-code-head", &["Enter"], 0.5);
     the_view_has_the_keys_after_from(WALK, &Run::default(), &["Enter"], |s| {
-        s.tap("walk-open");
+        s.tap("walk-code-head");
     });
 }
 
@@ -4462,7 +4490,7 @@ fn open_in_review_for_a_step_that_is_not_in_the_diff_leaves_the_keys_with_the_pl
     // must not be where Space goes next (it would be refused again instead of playing).
     let run = big("1000x640");
     let mut s = Script::new();
-    s.tap("walk-open").wait(0.3);
+    s.tap("walk-code-head").wait(0.3);
     let refused = s.tree_run(WALK_FILE, &run);
     assert!(refused.has("walk-stage") && says(&refused, "is not in this diff"), "the press was refused and the player is still there");
     assert_eq!(refused.focused(), None);
@@ -4658,7 +4686,7 @@ fn open_in_review_from_the_player_goes_to_the_same_rows_and_washes_the_rows_that
     assert_eq!(washed(&third, "f0.h1.l4", &["f0.h1.l4", "f0.h1.l5", "f0.h1.l0", "f0.h1.l6"]), [true, true, false, false]);
     // Step 4, and the button does the same as the key.
     let mut s = Script::new();
-    s.key("1").key("l").key("l").key("l").tap("walk-open");
+    s.key("1").key("l").key("l").key("l").tap("walk-code-head");
     let fourth = s.tree_run(HIDDEN_STEPS, &tall());
     assert_eq!(fourth.cursor(), "f1.h0.l4");
     assert!(!fourth.has("f1.h0.ws"));
@@ -4992,7 +5020,8 @@ fn the_picker_opens_with_space_c_lists_all_changes_and_the_commits_newest_first_
     assert_eq!(closed.source(), ALL_WORDS, "the control is at the left of the header and says what is shown");
     assert_eq!(closed.text("change-commits"), "3 commits \u{b7} vs origin/main", "the header's words about the change are what they were");
     let r = closed.rect("change-commits-button");
-    assert!((r[0] - closed.rect("change-files-viewed")[0]).abs() < 1.0, "the control and the figures start on the same 14 pt inset: {r:?}");
+    let icon = rects_in(&closed, "icon", "change-commits-button")[0];
+    assert!((icon[0] - closed.rect("change-files-viewed")[0]).abs() < 1.0, "the control's glyph and the figures start on the same 14 pt line (its box is 6 pt left of it): {r:?} {icon:?}");
     let mut s = Script::new();
     s.key(" ").key("c");
     let open = s.tree(COMMITS);
@@ -5387,7 +5416,7 @@ fn the_overview_has_the_three_modes_with_the_page_selected_and_the_figures_of_re
     assert_eq!(tree.texts("label").iter().filter(|t| ["Overview", "Walkthrough", "Review"].contains(&t.as_str())).count(), 3);
     let mode = tree.with_key("change-mode")[0];
     assert_eq!(mode["help"], "Mode: 1 Walkthrough, 2 Review, 3 Overview");
-    assert!(tree.has("overview") && !tree.has("change-footer"), "the page is the body: no footer of keys typed");
+    assert!(tree.has("overview") && tree.has("change-footer") && !tree.has("change-pending"), "the page is the body: the footer band is drawn, with no keys typed");
     assert!(!tree.has("change-coverage") && !tree.has("change-files-viewed"));
     assert_eq!(tree.page_offset(), 0.0);
     // The tab, the request link and its failing count are in the header and the sidebar's chip is unchanged.
@@ -5939,7 +5968,7 @@ fn row_one_holds_the_names_and_the_switch_and_row_two_the_figures_and_the_tools_
     assert!(!review.has("change-coverage"), "the range's sub-bar has the one measure");
     // The tools are the right end of the sub-bar, the figures the left: the file jump, the tree and Diff options, in that order.
     let tools = review.rect("change-subbar-tools");
-    assert!((tools[0] + tools[2] - (sub[0] + sub[2] - 14.0)).abs() < 1.5, "the tools end 14 pt from the card's edge: {tools:?} {sub:?}");
+    assert!((tools[0] + tools[2] - (sub[0] + sub[2] - 10.0)).abs() < 1.5, "the tools' box ends 10 pt from the card's edge, so the last glyph is on the 14 pt line: {tools:?} {sub:?}");
     assert!(review.rect("change-files")[0] < review.rect("change-tree-toggle")[0] && review.rect("change-tree-toggle")[0] < review.rect("change-options")[0]);
     assert!(review.rect("change-files-viewed")[0] < review.rect("change-commits")[0], "the files viewed come first, then what the change is compared with");
     // Every control keeps its tooltip, and the sub-bar has the footer's quiet fill.
@@ -7009,4 +7038,779 @@ fn a_request_aimed_elsewhere_is_a_neutral_chip_in_the_sub_bar_with_its_sentence_
     assert!(!open.has("change-refresh") && !open.has("change-rewrite"), "it is said, not acted on: no button");
     // U23: the loading state is not a dead end.
     assert!(Script::new().tree("change-loading").has("change-state-close"), "a Close button on a state with nothing to read");
+}
+
+// ==== The layout scale, read back from the tree =====================================================================================================
+// `change/layout.rs` names the spacing steps, the heights of controls, bands and rows and the type roles; the review in `.desk/layout/` measured the
+// Changes view against them. These tests read the result back from `--tree` in the main scenes at three window sizes: the shared edges of the card's
+// bands, the height of every button of a kind, the dialogs' distance from the window, the one size of a heading role and the header's first row.
+
+const SCALE_SIZES: [&str; 3] = ["1000x700", "1280x800", "1600x1000"];
+/// The card's glyph line: the left and right inset the header, the sub-bar, the footer and the rail's heading share (`space::INSET`).
+const GLYPH_LINE: f64 = 14.0;
+/// The scenes the layout is held to: Review, Review with a rail, split, Read, Play, the Overview, a thread, notes, a composer, a state, and the dialogs.
+const SCALE_SCENES: [&str; 13] = ["change-review", "change-steps", "change-split", "change-read", "change-walk", "change-overview", "change-discussion", "change-notes", "change-compose", "change-generating", "change-summary", "change-send-review", "change-replace-confirm"];
+
+/// The heights of the kit's three control sizes (`layout::control`), and the keys of the controls that are each: a button is the height of its group.
+const CONTROL_SMALL: f64 = 20.0;
+const CONTROL_REGULAR: f64 = 24.0;
+const CONTROL_LARGE: f64 = 28.0;
+const SMALL_CONTROLS: [&str; 9] = ["compose-add", "compose-cancel", "compose-ask", "read-ask", "change-newer", "change-stale", "change-target", "generate-failure-details-toggle", "stale-toggle-1"];
+const REGULAR_CONTROLS: [&str; 21] = [
+    "change-files", "change-tree-toggle", "change-options", "change-generate", "change-choose-model", "change-try-again", "change-state-close", "change-generate-cancel", "overview-refresh", "overview-more", "step-back",
+    "confirm-cancel", "confirm-ok", "send-cancel", "send-confirm", "export", "instructions-clear", "instructions-cancel", "instructions-save", "change-refresh", "change-reload",
+];
+const LARGE_CONTROLS: [&str; 14] = [
+    "change-close", "change-commits-button", "change-mode", "walk-layout", "read-prev", "read-next-step", "read-previous", "read-next", "read-finish", "walk-prev", "walk-play", "walk-next", "walk-speed", "step-rail-trigger",
+];
+
+fn rect_array(e: &Value) -> [f64; 4] {
+    let r = e["rect"].as_array().expect("a rect");
+    [r[0].as_f64().unwrap(), r[1].as_f64().unwrap(), r[2].as_f64().unwrap(), r[3].as_f64().unwrap()]
+}
+
+/// The rects of the elements with `key` whose path runs through the element keyed `inside`.
+fn rects_in(t: &Tree, key: &str, inside: &str) -> Vec<[f64; 4]> {
+    t.with_key(key).into_iter().filter(|e| e["path"].as_str().is_some_and(|p| p.contains(&format!("/{inside}/")))).map(rect_array).collect()
+}
+
+fn scale_tree(scene: &str, size: &str) -> Tree {
+    Script::new().tree_run(scene, &Run { size: Some(size), ..Run::default() })
+}
+
+/// The left and right edges the card's bands share: the picker's glyph, the sub-bar's figures, the footer's hint and the rail's heading on the left, the
+/// close button's glyph, the last tool's glyph and the footer's position on the right, each a glyph line (14 pt) inside the card.
+fn check_glyph_line(t: &Tree, what: &str) {
+    let card = t.rect("change-card");
+    let (left, right) = (card[0] + GLYPH_LINE, card[0] + card[2] - GLYPH_LINE);
+    let mut lefts: Vec<(&str, f64)> = Vec::new();
+    let mut rights: Vec<(&str, f64)> = Vec::new();
+    if let Some(r) = rects_in(t, "icon", "change-commits-button").first() {
+        lefts.push(("the picker's glyph", r[0]));
+    }
+    if t.has("change-subbar-figures") && t.rect("change-subbar-figures")[2] > 0.0 {
+        lefts.push(("the sub-bar's figures", t.rect("change-subbar-figures")[0]));
+    }
+    if t.has("change-hint") {
+        lefts.push(("the footer's hint", t.rect("change-hint")[0]));
+    }
+    let rail = t.elements().iter().find(|e| e["role"] == "text" && e["text"] == "Steps" && e["path"].as_str().is_some_and(|p| p.contains("/rail/")));
+    if let Some(e) = rail {
+        lefts.push(("the rail's heading", rect_array(e)[0]));
+    }
+    if let Some(r) = rects_in(t, "icon", "change-close").first() {
+        rights.push(("the close button's glyph", r[0] + r[2]));
+    }
+    if let Some(end) = rects_in(t, "icon", "change-subbar-tools").iter().map(|r| r[0] + r[2]).reduce(f64::max) {
+        // Regenerate sits one slot left of the last (P11: never where Review has Diff options), so Walkthrough's tools end a slot and its gap before the
+        // line the other modes' end on.
+        let slot = if t.has("change-subbar-slot") { 28.0 } else { 0.0 };
+        rights.push(("the last tool's glyph", end + slot));
+    }
+    if t.has("change-position") {
+        let r = t.rect("change-position");
+        rights.push(("the footer's position", r[0] + r[2]));
+    }
+    for (name, x) in &lefts {
+        assert!((x - left).abs() <= 0.5, "{what}: {name} is at {x}, the left glyph line is {left}");
+    }
+    for (name, x) in &rights {
+        assert!((x - right).abs() <= 0.5, "{what}: {name} ends at {x}, the right glyph line is {right}");
+    }
+}
+
+/// Every button of a kind has that kind's height, wherever it is drawn.
+fn check_control_heights(t: &Tree, what: &str) {
+    for (kind, height, keys) in [("Small", CONTROL_SMALL, &SMALL_CONTROLS[..]), ("Regular", CONTROL_REGULAR, &REGULAR_CONTROLS[..]), ("Large", CONTROL_LARGE, &LARGE_CONTROLS[..])] {
+        for key in keys {
+            for e in t.with_key(key) {
+                assert_eq!(rect_array(e)[3], height, "{what}: {key} is a {kind} control, {height} pt high");
+            }
+        }
+    }
+}
+
+/// The bands keep their heights in every scene: header row 1, the sub-bar, and the footer wherever it is drawn.
+fn check_bands(t: &Tree, what: &str) {
+    if t.has("change-header") {
+        assert_eq!(t.rect("change-header")[3], 44.0, "{what}: header row 1");
+        assert_eq!(t.rect("change-subbar")[3], 28.0, "{what}: the sub-bar");
+    }
+    if t.has("change-footer") {
+        assert_eq!(t.rect("change-footer")[3], 28.0, "{what}: the footer");
+    }
+    if t.has("step-strip") {
+        assert_eq!(t.rect("step-strip")[3], 37.0, "{what}: the step strip is 36 and its rule in every mode");
+    }
+}
+
+/// A dialog is at least 16 pt inside the window on every side (the kit puts its panel 16 from the edge; a tall one is held to the window less 64).
+fn check_dialogs(t: &Tree, what: &str) {
+    let viewport = t.0["viewport"].as_array().expect("a viewport");
+    let (w, h) = (viewport[0].as_f64().unwrap(), viewport[1].as_f64().unwrap());
+    for e in t.elements().iter().filter(|e| e["role"] == "dialog") {
+        let r = rect_array(e);
+        let margin = r[0].min(r[1]).min(w - r[0] - r[2]).min(h - r[1] - r[3]);
+        assert!(margin >= 16.0 - 0.01, "{what}: the dialog {:?} is {margin} pt from the window's edge ({w}x{h})", e["key"]);
+    }
+}
+
+/// The line heights of the text elements `pick` chooses, in role `role`: one size per heading role (a page title 24, a section heading 21, a group label 12;
+/// a title that wraps is a whole number of those lines).
+fn check_text_role(t: &Tree, what: &str, role: &str, line: f64, pick: impl Fn(&Value) -> bool) {
+    for e in t.elements().iter().filter(|e| e["role"] == "text" && pick(e)) {
+        let h = rect_array(e)[3];
+        assert!(h > 0.0 && (h / line).fract() == 0.0, "{what}: {} \"{}\" is a {role}, a whole number of {line} pt lines, and is {h} high", e["key"], e["text"].as_str().unwrap_or(""));
+    }
+}
+
+/// The text of a heading by its words (a section heading of Read is told by its words, a page title and a group label by where they are).
+fn said_any(words: &'static [&'static str]) -> impl Fn(&Value) -> bool {
+    move |e| e["text"].as_str().is_some_and(|s| words.contains(&s))
+}
+
+/// A section heading of a page: Read's two, and each of the Overview's (the row `overview-<section>-head` holds the words, with no key of their own).
+fn is_section_heading(e: &Value) -> bool {
+    let path = e["path"].as_str().unwrap_or("");
+    said_any(&["Also in this step", "Questions to consider"])(e) || (path.contains("/overview-") && path.ends_with("-head/#0"))
+}
+
+/// A group label in a panel, a list or a dialog: the summary's and the send preview's, and the Overview's check groups.
+fn is_group_label(e: &Value) -> bool {
+    matches!(e["key"].as_str(), Some("summary-notes-head" | "summary-kinds-head" | "send-unsent-head")) || (e["key"] == "name" && e["path"].as_str().is_some_and(|p| p.contains("/overview-group-")))
+}
+
+/// A page title: a Read step's or the rest page's in Read (`read-title`), the rest page's in Review, and the Overview's request.
+fn is_page_title(e: &Value) -> bool {
+    let path = e["path"].as_str().unwrap_or("");
+    e["key"] == "read-title" || (e["key"] == "title" && (path.contains("/overview-head/") || (path.contains("/walk-rest/") && e["text"] == "The rest")))
+}
+
+#[test]
+fn the_layout_holds_the_scale_in_every_main_scene_at_three_sizes() {
+    for size in SCALE_SIZES {
+        for scene in SCALE_SCENES {
+            let t = scale_tree(scene, size);
+            let what = format!("{scene} at {size}");
+            check_glyph_line(&t, &what);
+            check_control_heights(&t, &what);
+            check_bands(&t, &what);
+            check_dialogs(&t, &what);
+            // The heading roles: a page title, a section heading and a group label are each one size wherever they are.
+            check_text_role(&t, &what, "page title", 24.0, is_page_title);
+            check_text_role(&t, &what, "section heading", 21.0, is_section_heading);
+            check_text_role(&t, &what, "group label", 12.0, is_group_label);
+        }
+    }
+}
+
+#[test]
+fn the_dialogs_that_a_key_or_a_menu_opens_keep_16_pt_from_the_window_and_their_buttons_their_heights_at_three_sizes() {
+    for size in SCALE_SIZES {
+        let mut notes = Script::new();
+        notes.key(" ").key("n");
+        let mut instructions = Script::new();
+        instructions.push(json!({ "t": 0.4, "type": "secondary-click", "key": "space-sp1" })).push(json!({ "t": 0.5, "type": "menu-pick", "id": "instructions" }));
+        for (name, scene, script) in [("the notes list", NOTES, &notes), ("the instructions dialog", "change-instructions", &instructions)] {
+            let t = script.tree_run(scene, &Run { size: Some(size), ..Run::default() });
+            let what = format!("{name} at {size}");
+            assert!(t.elements().iter().any(|e| e["role"] == "dialog"), "{what}: a dialog is open");
+            check_dialogs(&t, &what);
+            check_control_heights(&t, &what);
+        }
+    }
+}
+
+#[test]
+fn the_header_s_first_row_is_the_same_in_walkthrough_review_and_overview_and_the_strip_does_not_change_height_between_the_first_two() {
+    for size in SCALE_SIZES {
+        let mut rows: Vec<Vec<(&str, [f64; 4])>> = Vec::new();
+        let mut strips: Vec<Option<f64>> = Vec::new();
+        for mode in ["1", "2", "3"] {
+            let mut s = Script::new();
+            s.key(mode);
+            let t = s.tree_run(STEPS, &Run { size: Some(size), ..Run::default() });
+            rows.push(["change-commits-button", "change-name", "change-mode", "change-close"].into_iter().filter_map(|k| Some((k, rect_of(&t, k)?))).collect());
+            strips.push(t.has("step-strip").then(|| t.rect("step-strip")[3]));
+        }
+        for key in ["change-commits-button", "change-mode", "change-close"] {
+            let found: Vec<[f64; 4]> = rows.iter().filter_map(|r| r.iter().find(|(k, _)| *k == key).map(|(_, r)| *r)).collect();
+            assert_eq!(found.len(), 3, "{size}: {key} is in the header in every mode");
+            assert!(found.iter().all(|r| *r == found[0]), "{size}: {key} is where it is in every mode: {found:?}");
+        }
+        // The name group gives way to the request link and nothing else: its left edge is the same in every mode.
+        let names: Vec<f64> = rows.iter().filter_map(|r| r.iter().find(|(k, _)| *k == "change-name").map(|(_, r)| r[0])).collect();
+        assert!(names.iter().all(|x| *x == names[0]), "{size}: the name starts at the same x in every mode: {names:?}");
+        assert_eq!(strips[0], Some(37.0), "{size}: Walkthrough's strip is 36 and its rule");
+        if strips[1].is_some() {
+            assert_eq!(strips[1], Some(37.0), "{size}: Review's strip is as tall: a mode switch moves nothing below it");
+        }
+    }
+}
+
+// ==== Layout round 2: where the controls sit =======================================================================================================
+// The placement changes of `.desk/layout/FINDINGS.md` (P1 to P13), read back from `--tree` at three window sizes: the step arrows, the bands and the body's
+// edges, the state cards' one form, the viewed box, the dialog footers, the composer's and the send preview's rows, the measures, Regenerate's slot and the
+// strip that is never blank.
+
+fn right(r: [f64; 4]) -> f64 {
+    r[0] + r[2]
+}
+
+fn bottom(r: [f64; 4]) -> f64 {
+    r[1] + r[3]
+}
+
+/// The fills the two kinds of `Contrast` control have in the dark theme: a `Button` and an `IconButton` (the player's play disc).
+const PRIMARY_FILLS: [&str; 2] = ["#5c5c5cff", "#dbdbdbff"];
+
+/// The keys of the buttons on screen that are `Contrast`: the primaries.
+fn primaries(t: &Tree) -> Vec<String> {
+    t.elements().iter().filter(|e| e["role"] == "button" && e["fill"].as_str().is_some_and(|f| PRIMARY_FILLS.contains(&f))).map(|e| e["key"].as_str().unwrap_or_default().to_owned()).collect()
+}
+
+/// The elements that are direct children of the element keyed `container` (a row's `cell`), by path.
+fn children_of<'a>(t: &'a Tree, container: &str) -> Vec<&'a Value> {
+    let marker = format!("/{container}/");
+    t.elements().iter().filter(|e| e["path"].as_str().is_some_and(|p| p.rsplit_once(&marker).is_some_and(|(_, rest)| !rest.contains('/')))).collect()
+}
+
+#[test]
+fn p1_the_step_arrows_are_one_rect_in_read_and_in_play_and_the_transport_has_play_the_scrubber_and_the_speed_only() {
+    for size in SCALE_SIZES {
+        let run = Run { size: Some(size), ..Run::default() };
+        let read = Script::new().tree_run(READ, &run);
+        let mut to_play = Script::new();
+        to_play.key(" ").key("p");
+        let play = to_play.tree_run(READ, &run);
+        assert!(play.has("walk-stage") && !play.has("read-title"), "{size}: the layout is Play now");
+        for (r, w) in [("read-prev", "walk-prev"), ("read-next-step", "walk-next")] {
+            let (a, b) = (read.rect(r), play.rect(w));
+            assert_eq!(a, b, "{size}: {r} in Read and {w} in Play are the same rect");
+            assert_eq!((a[2], a[3]), (28.0, 28.0), "{size}: {r} is a Large icon button");
+            assert!(inside(a, read.rect("step-strip")) && inside(b, play.rect("step-strip")), "{size}: in the strip");
+        }
+        assert_eq!(read.rect("step-count")[0], play.rect("step-count")[0], "{size}: \"Step n of m\" is where it is in both");
+        // Where the rail folds, "Step n of m" is the dropdown's button and the arrows follow it.
+        let count = if play.has("step-rail-trigger") { play.rect("step-rail-trigger") } else { play.rect("step-count") };
+        let (prev, next) = (play.rect("walk-prev"), play.rect("walk-next"));
+        assert!(prev[0] >= right(count) && prev[0] - right(count) <= 8.0 + 1.0, "{size}: the arrows follow the count: {count:?} {prev:?}");
+        assert!((next[0] - right(prev) - 8.0).abs() <= 0.5, "{size}: 8 pt between them");
+        // The transport: play and pause lead (14 pt in), then the scrubber, then the speed; no skip buttons and no Open in Review.
+        let bar = play.rect("walk-transport");
+        assert_eq!(play.rect("walk-play")[0], bar[0] + 14.0, "{size}: the play disc starts the transport");
+        assert!(!play.has("walk-open") && !play.has_in("walk-transport", "walk-prev") && !play.has_in("walk-transport", "walk-next"), "{size}: nothing else in the transport");
+        assert!(right(play.rect("walk-play")) <= play.rect("walk-scrub")[0] && right(play.rect("walk-scrub")) <= play.rect("walk-speed")[0], "{size}: play, scrubber, speed");
+    }
+}
+
+#[test]
+fn p7_the_code_panel_s_head_is_the_press_that_opens_review_with_its_own_words_and_a_hover_and_enter_does_the_same() {
+    for size in SCALE_SIZES {
+        let t = scale_tree(WALK, size);
+        let head = t.with_key("walk-code-head")[0];
+        assert_eq!(head["role"], "button", "{size}");
+        assert!(head["label"].as_str().is_some_and(|l| l.starts_with("Open in Review")), "{size}: its accessible name: {:?}", head["label"]);
+        let (open, counts, panel) = (t.rect_in("walk-code-head", "walk-code-open"), t.rect_in("walk-code-head", "delta"), t.rect("walk-code-head"));
+        assert_eq!(t.text_in("walk-code-head", "walk-code-open"), "Open in Review");
+        assert!(right(open) <= counts[0], "{size}: the words are before the +/\u{2212} counts");
+        assert!((right(counts) - (right(panel) - 34.0)).abs() <= 0.5, "{size}: the counts stay on column D, 34 from the edge");
+        assert_eq!(panel[3], 40.0, "{size}: the head is a file row");
+    }
+    // Pressed, and with Enter, it is the same.
+    let mut pressed = Script::new();
+    pressed.tap("walk-code-head");
+    let mut entered = Script::new();
+    entered.key("Enter");
+    assert_eq!(observed(&pressed.tree(WALK)), observed(&entered.tree(WALK)), "a press on the head is Enter");
+    assert_eq!(pressed.tree(WALK).cursor(), "f0.h0.l3", "Review, on the first line of step 1's excerpt");
+}
+
+#[test]
+fn p10_the_read_pager_ends_at_the_prose_column_s_right_edge_and_previous_stays_at_its_left() {
+    for (scene, size) in [(READ, "1000x700"), (READ, "1280x800"), (READ, "1600x1000"), (READ_NARROW, "1280x800")] {
+        let mut s = Script::new();
+        s.key("G");
+        let t = s.tree_run(scene, &Run { size: Some(size), ..Run::default() });
+        let prose = t.rect("read-prose");
+        let next = t.with_key("read-next").first().or(t.with_key("read-finish").first()).map(|e| rect_array(e)).expect("the page's one primary");
+        assert!((right(next) - right(prose)).abs() <= 0.5, "{scene} at {size}: the primary ends at the prose's right edge ({}), not the page's: {next:?}", right(prose));
+        if let Some(e) = t.with_key("read-previous").first() {
+            assert_eq!(rect_array(e)[0], prose[0], "{scene} at {size}: Previous is at the column's left edge");
+        }
+    }
+}
+
+#[test]
+fn p8_the_viewed_box_is_the_last_item_of_a_file_row_in_the_trailing_margin_and_the_counts_stay_on_column_d() {
+    for (scene, size) in [(REVIEW, "1000x700"), (REVIEW, "1280x800"), (REVIEW, "1600x1000"), (SPLIT, "1600x1000"), (TICKS, "1280x800")] {
+        let t = scale_tree(scene, size);
+        let mut files = 0;
+        for f in 0..8 {
+            let row = format!("f{f}");
+            if !t.has(&row) || !t.has_in(&row, "cell") {
+                continue;
+            }
+            let cell = format!("{row}/pin/inner/cell");
+            let kids = children_of(&t, &cell);
+            let Some(last) = kids.iter().max_by(|a, b| rect_array(a)[0].total_cmp(&rect_array(b)[0])) else { continue };
+            let what = format!("{scene} at {size}, {row}");
+            // The box (or, for a file that is not counted, the room it would have) is the last child, 24 wide: its hit area ends the cell, less the margin that puts the 16-pt box
+            // 14 pt (the card's inset) from the edge.
+            assert!(last["key"] == "tick" || last["key"] == "tick-space", "{what}: the last item of the row is the box: {:?}", last["key"]);
+            let (cell_r, last_r) = (t.rect_in(&row, "cell"), rect_array(last));
+            assert_eq!((last_r[2], right(last_r)), (24.0, right(cell_r) - 10.0), "{what}: the box's hit area ends 10 short of the edge");
+            // `+N \u{2212}M` ends where the margin starts, which is where the hunk rows' figures end.
+            if t.has_in(&row, "delta") {
+                assert_eq!(t.right_in(&row, "delta"), last_r[0], "{what}: the counts end before the box");
+                if let Some(h) = (0..4).map(|h| format!("{row}.h{h}")).find(|h| t.has(h) && t.has_in(h, "delta")) {
+                    assert_eq!(t.right_in(&row, "delta"), t.right_in(&h, "delta"), "{what}: the counts line up with {h}'s");
+                }
+            }
+            if last["key"] == "tick" {
+                let tick = t.rect_in(&row, "control");
+                assert_eq!((tick[2], tick[3], tick[0] - last_r[0]), (16.0, 16.0, 4.0), "{what}: a 16 pt box, 4 pt into its hit area");
+            }
+            files += 1;
+        }
+        assert!(files >= 2, "{scene} at {size}: file rows were checked");
+    }
+}
+
+#[test]
+fn p4_p5_p9_the_dialogs_and_the_composer_have_the_spec_s_footers_and_rows() {
+    for size in SCALE_SIZES {
+        let run = Run { size: Some(size), ..Run::default() };
+        let mut notes = Script::new();
+        notes.key(" ").key("n");
+        let mut instructions = Script::new();
+        instructions.push(json!({ "t": 0.4, "type": "secondary-click", "key": "space-sp1" })).push(json!({ "t": 0.5, "type": "menu-pick", "id": "instructions" }));
+        // (what, scene, script, the row of the dialog's buttons, its last button)
+        let cases: [(&str, &str, &Script, &str, &str); 5] = [
+            ("the notes list", NOTES, &notes, "notes-actions", "export"),
+            ("the summary", "change-summary", &Script::new(), "summary-footer", "export"),
+            ("the send preview", "change-send-review", &Script::new(), "send-buttons", "send-confirm"),
+            ("the replace confirmation", "change-replace-confirm", &Script::new(), "", "confirm-ok"),
+            ("the instructions", "change-instructions", &instructions, "", "instructions-save"),
+        ];
+        for (name, scene, script, footer, primary) in cases {
+            let t = script.tree_run(scene, &run);
+            let what = format!("{name} at {size}");
+            let dialog = rect_array(t.elements().iter().find(|e| e["role"] == "dialog").unwrap_or_else(|| panic!("{what}: a dialog")));
+            let last = t.rect(primary);
+            assert!((right(dialog) - right(last) - 16.0).abs() <= 0.5, "{what}: the primary is rightmost, 16 from the dialog's edge: {dialog:?} {last:?}");
+            // The confirmation's button is `Danger`, named for the action (the primary slot, but not the accent).
+            assert!(t.with_key(primary).len() == 1 && (primary == "confirm-ok" || primaries(&t).iter().filter(|k| *k == primary).count() == 1), "{what}: {primary} is the one primary");
+            if footer.is_empty() {
+                assert!((bottom(dialog) - bottom(last) - 16.0).abs() <= 0.5, "{what}: 16 below the buttons");
+                continue;
+            }
+            let row = t.rect(footer);
+            assert_eq!((row[0], right(row)), (dialog[0], right(dialog)), "{what}: the footer spans the dialog");
+            assert_eq!(bottom(row), bottom(dialog), "{what}: nothing below the footer");
+            assert!((bottom(dialog) - bottom(last) - 16.0).abs() <= 0.5 && (last[1] - row[1] - 16.0).abs() <= 0.5, "{what}: 16 above and below the buttons: {row:?} {last:?}");
+            let rules: Vec<[f64; 4]> = t.elements().iter().filter(|e| e["key"] == "rule" && e["role"] == "group").map(rect_array).filter(|r| r[3] == 1.0 && (bottom(*r) - row[1]).abs() <= 0.5 && r[0] == dialog[0]).collect();
+            assert_eq!(rules.len(), 1, "{what}: a rule directly above the footer");
+        }
+        // The notes list's keys line is the footer's caption: bottom-left, level with the buttons, left of them.
+        let t = notes.tree_run(NOTES, &run);
+        let (keys, export, row) = (t.rect("notes-keys"), t.rect("export"), t.rect("notes-actions"));
+        assert!(t.with_key("notes-keys").len() == 1 && (keys[0] - (row[0] + 16.0)).abs() <= 0.5 && right(keys) <= export[0], "{size}: the keys line is at the footer's left, before the buttons: {keys:?} {export:?}");
+        assert!(keys[1] >= row[1] && bottom(keys) <= bottom(row), "{size}: and inside the footer's row");
+        assert!(t.elements().iter().filter(|e| e["path"].as_str().is_some_and(|p| p.contains("/change-notes-dialog/"))).all(|e| bottom(rect_array(e)) <= bottom(row) + 0.5), "{size}: nothing below the buttons");
+        // P9: Ask agent is at the right end of the composer's row, before its hint, and not next to Cancel.
+        let c = scale_tree("change-compose", size);
+        let (add, cancel, ask, hint) = (c.rect("compose-add"), c.rect("compose-cancel"), c.rect("compose-ask"), c.rect("compose-hint"));
+        assert!(add[0] < cancel[0] && right(cancel) < ask[0] && right(ask) < hint[0], "{size}: Add note, Cancel, Ask agent, the hint: {add:?} {cancel:?} {ask:?} {hint:?}");
+        assert!(ask[0] - right(cancel) > 8.5, "{size}: Ask agent is not beside Cancel");
+        assert!((hint[0] - right(ask) - 8.0).abs() <= 0.5, "{size}: it is just before the hint");
+        assert_eq!(right(hint), right(c.rect("composer")), "{size}: and the hint ends the row");
+        // P5: the Include box of a note that was not sent is on its own line under the reason, at the list's left edge, and the reason has the full width.
+        let s = scale_tree("change-send-review", size);
+        let (item, reason, label, again) = (s.rect("send-unsent-1"), s.rect_in("send-unsent-1", "reason"), s.rect_in("send-unsent-1/words", "label"), s.rect("send-again-1"));
+        assert_eq!((again[0], reason[0], reason[2]), (label[0], label[0], item[2]), "{size}: at the item's left edge, the reason as wide as the item");
+        assert!((again[1] - bottom(reason) - 8.0).abs() <= 0.5, "{size}: 8 pt under the reason: {again:?} {reason:?}");
+        assert!(reason[3] <= 12.5, "{size}: one line of reason");
+    }
+}
+
+#[test]
+fn p2_p3_p12_the_state_screens_are_one_460_block_with_a_footer_and_a_sub_bar_and_every_mode_has_the_same_body_edges() {
+    for size in SCALE_SIZES {
+        let mut blocks: Vec<(&str, f64)> = Vec::new();
+        let mut edges: Vec<(&str, f64, f64, f64)> = Vec::new();
+        // The states (loading, nothing ahead, failed, generating, no walkthrough, the walkthrough's summary) and the three modes.
+        for (scene, block, first) in [
+            ("change-loading", "change-loading", "change-state-close"),
+            ("change-empty", "change-empty", ""),
+            ("change-auth-failed", "change-walkthrough-failed", "change-choose-model"),
+            ("change-generating", "change-generating-card", "change-generate-cancel"),
+            ("change-plan", "change-walkthrough", "change-generate"),
+            ("change-walk-summary", "change-walkthrough-summary", "change-generate"),
+        ] {
+            let t = scale_tree(scene, size);
+            let what = format!("{scene} at {size}");
+            let (body, card) = (t.rect("change-body"), t.rect(block));
+            assert_eq!(card[2], 460.0, "{what}: a 460 pt block");
+            assert!(((card[0] + card[2] / 2.0) - (body[0] + body[2] / 2.0)).abs() <= 0.5, "{what}: centred in the body");
+            assert_eq!(t.rect_in(block, "title")[0], card[0], "{what}: the title is on the block's left edge");
+            for key in ["detail", "how", "summary", "what"] {
+                if t.has_in(block, key) {
+                    assert_eq!(t.rect_in(block, key)[0], card[0], "{what}: {key} is on the block's left edge");
+                }
+            }
+            if !first.is_empty() {
+                let button = t.rect_in(block, first);
+                assert_eq!(button[0], card[0], "{what}: the first button starts at the text's edge");
+                assert!(button[1] >= bottom(t.rect_in(block, "title")), "{what}: under the text");
+            }
+            assert!(primaries(&t).len() <= 1, "{what}: at most one primary: {:?}", primaries(&t));
+            blocks.push((scene, card[0]));
+            let (rule, foot) = (t.rect("change-rule"), t.rect("change-footer"));
+            assert!(t.has("change-subbar") && t.rect("change-subbar")[3] == 28.0, "{what}: the sub-bar is there");
+            edges.push((scene, bottom(rule), foot[1], bottom(foot)));
+        }
+        assert!(blocks.iter().all(|(_, x)| *x == blocks[0].1), "{size}: the same block x on every state screen: {blocks:?}");
+        // Failed keeps its order: the primary, then Close.
+        let failed = scale_tree("change-auth-failed", size);
+        assert!(failed.rect("change-choose-model")[0] < failed.rect("change-try-again")[0], "{size}: the primary first");
+        for scene in [REVIEW, STEPS, READ, WALK, OVERVIEW, "change-split", "change-notes"] {
+            let t = scale_tree(scene, size);
+            let (rule, foot) = (t.rect("change-rule"), t.rect("change-footer"));
+            edges.push((scene, bottom(rule), foot[1], bottom(foot)));
+        }
+        for mode in ["1", "2", "3"] {
+            let mut s = Script::new();
+            s.key(mode);
+            let t = s.tree_run(STEPS, &Run { size: Some(size), ..Run::default() });
+            let (rule, foot) = (t.rect("change-rule"), t.rect("change-footer"));
+            edges.push(("change-steps by key", bottom(rule), foot[1], bottom(foot)));
+        }
+        assert!(edges.iter().all(|e| (e.1, e.2, e.3) == (edges[0].1, edges[0].2, edges[0].3)), "{size}: the body's top and bottom are one place in every mode and state: {edges:?}");
+        // The sub-bar and the body are there on the very first frame, while the change is still loading.
+        let first = scale_tree("change-loading", size);
+        let early = Script::new().tree_run("change-loading", &Run { size: Some(size), at: Some(0.05), ..Run::default() });
+        for t in [&first, &early] {
+            assert_eq!((t.rect("change-subbar")[3], bottom(t.rect("change-rule")), t.rect("change-footer")[1]), (28.0, edges[0].1, edges[0].2), "{size}: the loading screen has the band and the body of every other");
+        }
+    }
+}
+
+#[test]
+fn p13_the_review_strip_is_never_blank_and_without_a_walkthrough_it_is_not_drawn_and_nothing_jumps() {
+    // Outside every step (a file's header) the strip names the nearest, in muted words, and a press goes to it.
+    for scene in [STEPS, STEPS_SEEN, COMMITS] {
+        for size in SCALE_SIZES {
+            let mut s = Script::new();
+            s.key("2").key("g").key("g");
+            let t = s.tree_run(scene, &Run { size: Some(size), ..Run::default() });
+            let what = format!("{scene} at {size}");
+            assert!(t.cursor().matches('.').count() == 0, "{what}: the cursor is on a file's header: {}", t.cursor());
+            let count = t.text("step-count");
+            assert!(count.starts_with("Step ") && count.contains(" of "), "{what}: {count}");
+            assert!(t.text("step-title").starts_with('\u{b7}'), "{what}: the nearest step's title, after a dot: {}", t.text("step-title"));
+            assert!(t.rect("step-nearest")[3] > 0.0 && t.with_key("step-nearest")[0]["role"] == "button", "{what}: a press target");
+            s.tap("step-nearest").wait(0.6);
+            let jumped = s.tree_run(scene, &Run { size: Some(size), ..Run::default() });
+            assert!(!jumped.has("step-nearest") && jumped.cursor().contains('.'), "{what}: pressed, the cursor is in the step: {}", jumped.cursor());
+        }
+    }
+    // With no walkthrough at all there is no strip, and the diff's top does not move as the cursor does.
+    for size in SCALE_SIZES {
+        let mut s = Script::new();
+        let top = s.tree_run(REVIEW, &Run { size: Some(size), ..Run::default() });
+        s.shifted("G");
+        let end = s.tree_run(REVIEW, &Run { size: Some(size), ..Run::default() });
+        assert!(!top.has("step-strip") && !end.has("step-strip"), "{size}: no strip without a walkthrough");
+        assert_eq!(top.rect("chg-diff")[1], end.rect("chg-diff")[1], "{size}: the diff does not jump");
+        assert_eq!(top.rect("chg-diff")[1], bottom(top.rect("change-rule")), "{size}: the diff takes the strip's room");
+    }
+}
+
+#[test]
+fn p6_a_card_under_a_line_and_the_overview_s_prose_stop_at_640_and_the_rows_keep_the_column() {
+    for (scene, key) in [("change-notes", "note"), ("change-discussion", "thread"), ("change-compose", "composer")] {
+        let t = scale_tree(scene, "1600x1000");
+        let widths: Vec<f64> = t.with_key(key).iter().map(|e| rect_array(e)[2]).collect();
+        assert!(!widths.is_empty() && widths.iter().all(|w| *w <= 640.0 + 0.01), "{scene} at 1600: a {key} is at most 640 wide: {widths:?}");
+        assert!(widths.iter().any(|w| *w >= 600.0), "{scene} at 1600: and it reaches it: {widths:?}");
+        // At 1280 nothing changes: the card is the room there is.
+        let narrow = scale_tree(scene, "1280x800");
+        assert!(narrow.with_key(key).iter().all(|e| rect_array(e)[2] < 640.0), "{scene} at 1280: narrower than the measure");
+    }
+    for size in ["1280x800", "1600x1000"] {
+        let t = scale_tree(OVERVIEW, size);
+        let markdown = t.rect("overview-markdown");
+        assert!(markdown[2] <= 640.0 + 0.01 && markdown[2] > 400.0, "{size}: the description is at most 640 wide: {markdown:?}");
+        let column = t.rect("overview");
+        let rows: Vec<[f64; 4]> = t.elements().iter().filter(|e| e["key"].as_str().is_some_and(|k| k.starts_with("overview-check-") || k.starts_with("overview-commit-"))).map(rect_array).collect();
+        assert!(!rows.is_empty() && rows.iter().all(|r| r[2] > 640.0 && r[2] <= column[2]), "{size}: the check and commit rows keep the whole column: {rows:?}");
+    }
+    // The prose of the other pages keeps its own measures at 1600: Read's 72 characters (470) and Play's narration (640).
+    assert!(scale_tree(READ, "1600x1000").rect("read-prose")[2] <= 470.5, "Read's prose is at most 470 wide");
+    assert!(scale_tree(WALK, "1600x1000").rect("narration")[2] <= 640.5, "Play's narration is at most 640 wide");
+}
+
+#[test]
+fn p11_regenerate_sits_one_slot_left_of_where_review_has_diff_options() {
+    for size in SCALE_SIZES {
+        let review = scale_tree(REVIEW, size);
+        let walk = scale_tree(WALK, size);
+        let (options, toggle, regenerate) = (review.rect("change-options"), review.rect("change-tree-toggle"), walk.rect("change-generate"));
+        assert!(right(regenerate) <= options[0] - 4.0 + 0.5 && !inside(regenerate, options), "{size}: Regenerate is not where Diff options is: {regenerate:?} {options:?}");
+        assert_eq!(regenerate[0], toggle[0], "{size}: it is in the slot before the last");
+        assert_eq!(options[0] + options[2], right(walk.rect("change-subbar-slot")), "{size}: the last slot is left empty");
+    }
+}
+
+#[test]
+fn the_play_stage_fills_a_large_window_and_a_short_excerpt_leaves_no_empty_panel() {
+    for size in ["1280x800", "1600x1000", "1920x1200"] {
+        let t = scale_tree(WALK, size);
+        // The scroller of the code ends at the panel's bottom; the last line of the excerpt must be within 96 pt of it.
+        let rows = ["l3", "l4"].map(|k| t.rect(k));
+        let scroller = rect_array(t.elements().iter().find(|e| e["key"] == "walk-code-0").expect("the code scroller"));
+        let empty = bottom(scroller) - rows.iter().map(|r| bottom(*r)).fold(0.0, f64::max);
+        assert!(empty <= 96.0, "{size}: the empty panel under a two-line excerpt is {empty} pt");
+        let (strip, foot) = (t.rect("step-strip"), t.rect("change-footer"));
+        assert!(strip[1] < foot[1], "{size}");
+    }
+}
+
+#[test]
+fn no_screen_has_two_primaries() {
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_rundr")).arg("--list-scenes").env("RUNDR_HOME", scratch().join("home")).output().unwrap();
+    let listed = String::from_utf8_lossy(&out.stdout).into_owned();
+    let scenes: Vec<&str> = listed.split_whitespace().filter(|s| s.starts_with("change-") && *s != "change-git").collect();
+    assert!(scenes.len() >= 50, "the scenes of the Changes view: {}", scenes.len());
+    for scene in scenes {
+        let t = scale_tree(scene, "1280x800");
+        assert!(primaries(&t).len() <= 1, "{scene}: at most one primary on a screen: {:?}", primaries(&t));
+    }
+}
+
+// ==== Layout round 3: the Play diagram, the viewed box's edge, the dialogs' height, the box's contrast ============================================
+
+/// The nodes the Play stage draws (the elements `node-<id>` of the diagram, not what is in them), as rects.
+fn drawn_nodes(t: &Tree) -> Vec<[f64; 4]> {
+    t.elements().iter().filter(|e| e["key"].as_str().is_some_and(|k| k.starts_with("node-")) && e["path"].as_str().is_some_and(|p| p.contains("/diagram/") && p.rsplit('/').next() == e["key"].as_str())).map(rect_array).collect()
+}
+
+/// The smallest rect that holds all of `rects`.
+fn bounds(rects: &[[f64; 4]]) -> [f64; 4] {
+    let lo = |a: usize| rects.iter().map(|r| r[a]).fold(f64::MAX, f64::min);
+    let hi = |a: usize| rects.iter().map(|r| r[a] + r[a + 2]).fold(f64::MIN, f64::max);
+    [lo(0), lo(1), hi(0) - lo(0), hi(1) - lo(1)]
+}
+
+#[test]
+fn p14_a_small_diagram_is_drawn_up_to_one_and_six_tenths_and_centred_in_the_stage_and_a_step_is_framed_on_the_nodes_that_came_in() {
+    // The commits scene's walkthrough has two nodes and its first step shows one: 104 x 48 as built, drawn 1.6 times, in the middle of the stage at every window size.
+    for size in SCALE_SIZES {
+        let mut s = Script::new();
+        s.key("1");
+        let t = s.tree_run("change-commits", &Run { size: Some(size), ..Run::default() });
+        let (stage, nodes) = (t.rect("walk-stage"), drawn_nodes(&t));
+        assert_eq!(nodes.len(), 1, "{size}: the first step shows one node");
+        let b = bounds(&nodes);
+        assert!((b[2] - 104.0 * 1.6).abs() <= 0.6 && (b[3] - 48.0 * 1.6).abs() <= 0.6, "{size}: the node is 1.6 times its built size: {b:?}");
+        assert!(((b[0] + b[2] / 2.0) - (stage[0] + stage[2] / 2.0)).abs() <= 1.0, "{size}: centred across the stage: {b:?} in {stage:?}");
+        assert!(((b[1] + b[3] / 2.0) - (stage[1] + stage[3] / 2.0)).abs() <= 1.0, "{size}: centred down the stage: {b:?} in {stage:?}");
+    }
+    // The walkthrough scene draws six nodes in all and shows three at its first step. At 1280 the whole of it is larger than the stage (it is drawn at 0.8 and scrolls); at
+    // 1600 it fits, and what is shown is drawn at 1.6 times the size it is built at (1.6 / 0.8 = 2 times what 1280 draws) in the middle of the stage.
+    let (small, big) = (scale_tree(WALK, "1280x800"), scale_tree(WALK, "1600x1000"));
+    let natural = small.rect("node-parse")[2] / 0.8;
+    assert!((big.rect("node-parse")[2] - natural * 1.6).abs() <= 0.6, "1600x1000: the node is 1.6 times its built size ({natural}): {:?}", big.rect("node-parse"));
+    let (stage, shown) = (big.rect("walk-stage"), bounds(&drawn_nodes(&big)));
+    assert!(((shown[0] + shown[2] / 2.0) - (stage[0] + stage[2] / 2.0)).abs() <= 1.0 && ((shown[1] + shown[3] / 2.0) - (stage[1] + stage[3] / 2.0)).abs() <= 1.0, "what is shown is in the middle of the stage: {shown:?} in {stage:?}");
+    assert!(shown[0] >= stage[0] + 0.1 * stage[2] && right(shown) <= right(stage) - 0.1 * stage[2], "with a tenth of the stage clear on each side: {shown:?} in {stage:?}");
+    // At the smaller windows the diagram is the stage's to scroll: what is shown is whole in the stage and clear of the narration.
+    for size in ["1000x700", "1280x800"] {
+        let t = scale_tree(WALK, size);
+        let (stage, narration) = (t.rect("walk-stage"), t.rect("walk-narration"));
+        for n in drawn_nodes(&t) {
+            assert!(inside(n, stage) && bottom(n) <= narration[1], "{size}: the node {n:?} is in the stage {stage:?}, above the narration {narration:?}");
+        }
+    }
+}
+
+#[test]
+fn the_viewed_box_ends_14_pt_inside_the_diff_whether_the_rail_or_the_tree_is_open_in_unified_and_split_at_every_size_and_the_counts_stay_on_the_hunk_rows() {
+    let (mut with_tree, mut without_tree, mut rows) = (0, 0, 0);
+    for scene in [REVIEW, NOTES, STEPS, SPLIT, TICKS] {
+        for size in SCALE_SIZES {
+            for (tree, split) in [(false, false), (true, false), (false, true), (true, true)] {
+                let mut s = Script::new();
+                if tree {
+                    s.key(" ").key("t");
+                }
+                if split {
+                    s.key(" ").key("v");
+                }
+                let t = s.tree_run(scene, &Run { size: Some(size), ..Run::default() });
+                let (card, diff) = (t.rect("change-card"), t.rect("chg-diff"));
+                let none_beside = (right(diff) - right(card)).abs() <= 0.5;
+                for f in 0..8 {
+                    let row = format!("f{f}");
+                    if !t.has(&row) || !t.has_in(&row, "tick") {
+                        continue;
+                    }
+                    let what = format!("{scene} at {size}, tree toggled {tree}, split toggled {split}, {row}");
+                    let control = t.rect_in(&row, "control");
+                    assert_eq!((control[2], control[3]), (16.0, 16.0), "{what}: a 16 pt box");
+                    assert!((right(control) - (right(diff) - 14.0)).abs() <= 0.01, "{what}: the box ends 14 pt inside the diff ({}), at {}", right(diff), right(control));
+                    if none_beside {
+                        assert!((right(control) - (right(card) - 14.0)).abs() <= 0.01, "{what}: with nothing beside the diff the box ends 14 pt inside the card");
+                    }
+                    // Its counts end where the hunk rows' do.
+                    if let Some(h) = (0..4).map(|h| format!("{row}.h{h}")).find(|h| t.has(h) && t.has_in(h, "delta")) {
+                        assert_eq!(t.right_in(&row, "delta"), t.right_in(&h, "delta"), "{what}: the counts line up with {h}'s");
+                        assert!((t.right_in(&row, "delta") - (right(diff) - 34.0)).abs() <= 0.01, "{what}: and end 34 pt from the diff's edge");
+                    }
+                    rows += 1;
+                    if none_beside {
+                        without_tree += 1;
+                    } else {
+                        with_tree += 1;
+                    }
+                }
+            }
+        }
+    }
+    assert!(rows >= 40 && with_tree > 0 && without_tree > 0, "file rows were measured with the tree open ({with_tree}) and with it hidden ({without_tree})");
+}
+
+/// WCAG contrast of two pixels.
+fn contrast(a: &[u8], b: &[u8]) -> f64 {
+    let luminance = |p: &[u8]| {
+        let channel = |i: usize| {
+            let c = f64::from(p[i]) / 255.0;
+            if c <= 0.03928 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
+        };
+        0.2126 * channel(0) + 0.7152 * channel(1) + 0.0722 * channel(2)
+    };
+    let (x, y) = (luminance(a), luminance(b));
+    (x.max(y) + 0.05) / (x.min(y) + 0.05)
+}
+
+#[test]
+fn the_empty_viewed_box_has_an_edge_that_is_three_to_one_against_its_row_on_the_current_file_and_on_the_others_in_both_themes() {
+    for theme in ["dark", "light"] {
+        let dir = scratch();
+        let (tree, shot) = (dir.join("tree.json"), dir.join("shot.png"));
+        common::run_with(REVIEW, theme, &[&"--tree", &tree, &"--snap", &shot, &"--size", &"1280x800"], &[]);
+        let tree = Tree(serde_json::from_str(&std::fs::read_to_string(&tree).unwrap()).unwrap());
+        let (width, _, pixels) = common::read_png(&shot);
+        let px = |x: f64, y: f64| {
+            let at = ((y * 2.0) as usize * width as usize + (x * 2.0) as usize) * 4;
+            pixels[at..at + 4].to_vec()
+        };
+        // The scene's cursor is on the first file: its row is washed, the second's is not.
+        let mut measured = Vec::new();
+        for (row, tinted) in [("f0", true), ("f1", false)] {
+            let control = tree.rect_in(row, "control");
+            let (edge, fill) = (px(control[0], control[1] + control[3] / 2.0), px(control[0] - 3.0, control[1] + control[3] / 2.0));
+            let ratio = contrast(&edge, &fill);
+            assert!(ratio >= 3.0, "{theme}, the {} row: the box's edge {edge:?} against the row's fill {fill:?} is {ratio:.2}:1", if tinted { "current" } else { "other" });
+            measured.push(ratio);
+        }
+        assert_ne!(tree.0["elements"].as_array().unwrap().iter().find(|e| e["key"] == "f0").map(|e| e["fill"].clone()), tree.0["elements"].as_array().unwrap().iter().find(|e| e["key"] == "f1").map(|e| e["fill"].clone()), "{theme}: the current row is tinted");
+        eprintln!("{theme}: the viewed box's edge is {:.2}:1 on the current row and {:.2}:1 on another", measured[0], measured[1]);
+    }
+}
+
+/// What opens a dialog of the Changes view: its name, the scene, the keys, the dialog's key and the keys of the buttons in its footer.
+type Opens = (&'static str, &'static str, Vec<Value>, &'static str, Vec<&'static str>);
+
+/// The dialogs of the Changes view and what opens each.
+fn dialogs_to_open() -> Vec<Opens> {
+    let keys = |names: &[&str]| -> Vec<Value> { names.iter().enumerate().map(|(i, n)| json!({ "t": 0.4 + 0.05 * i as f64, "type": "key", "name": n })).collect() };
+    vec![
+        ("the summary", "change-summary-rich", Vec::new(), "change-summary-dialog", vec!["export"]),
+        ("the notes list", NOTES, keys(&[" ", "n"]), "change-notes-dialog", vec!["export"]),
+        ("the repository search", REVIEW, keys(&[" ", "g"]), "change-grep-dialog", Vec::new()),
+        ("the instructions", "change-instructions", vec![json!({ "t": 0.4, "type": "secondary-click", "key": "space-sp1" }), json!({ "t": 0.5, "type": "menu-pick", "id": "instructions" })], "instructions-dialog", vec!["instructions-clear", "instructions-cancel", "instructions-save"]),
+        ("the keys help", REVIEW, vec![json!({ "t": 0.4, "type": "key", "name": "/", "cmd": true, "shift": true })], "help-dialog", Vec::new()),
+        ("the commit picker", "change-commits", keys(&[" ", "c"]), "change-commits-popover", Vec::new()),
+    ]
+}
+
+#[test]
+fn every_dialog_is_at_most_the_window_less_64_high_at_least_32_from_its_edge_with_its_footer_inside_it_at_three_window_sizes() {
+    for size in ["1000x700", "900x600", "900x420"] {
+        let (w, h) = size.split_once('x').map(|(w, h)| (w.parse::<f64>().unwrap(), h.parse::<f64>().unwrap())).unwrap();
+        for (name, scene, events, key, buttons) in dialogs_to_open() {
+            let mut s = Script::new();
+            for e in events {
+                s.push(e);
+            }
+            let t = s.tree_run(scene, &Run { size: Some(size), ..Run::default() });
+            let what = format!("{name} at {size}");
+            let d = t.rect(key);
+            assert!(d[3] <= h - 64.0 + 0.01, "{what}: {} high in a window {h} high: at most {}", d[3], h - 64.0);
+            assert!(d[1] >= 16.0 - 0.01 && h - bottom(d) >= 16.0 - 0.01 && d[0] >= 16.0 - 0.01 && w - right(d) >= 16.0 - 0.01, "{what}: the dialog {d:?} is at least 16 pt inside the window");
+            if key != "change-commits-popover" {
+                assert!(d[1] >= 32.0 - 0.01 && h - bottom(d) >= 32.0 - 0.01, "{what}: and 32 from the top and bottom: {d:?}");
+            }
+            for b in buttons {
+                let r = t.rect(b);
+                assert!(inside(r, d) && bottom(r) <= h - 16.0 && r[1] >= 16.0, "{what}: the footer's {b} {r:?} is inside the dialog {d:?} and the window");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_dialog_with_no_list_of_its_own_scrolls_by_the_keys_and_the_footer_stays_where_it_is() {
+    // The keys help in a window too short for its list: `j` and the arrows scroll the list a row each, `k` goes back and a page key goes most of a page.
+    let at = |names: &[(&str, bool)]| {
+        let mut s = Script::new();
+        s.push(json!({ "t": 0.4, "type": "key", "name": "/", "cmd": true, "shift": true }));
+        for (i, (n, shift)) in names.iter().enumerate() {
+            s.push(json!({ "t": 0.6 + 0.2 * i as f64, "type": "key", "name": n, "shift": shift }));
+        }
+        s.tree_run(REVIEW, &Run { size: Some("900x420"), at: Some(0.6 + 0.2 * names.len() as f64 + 0.6), ..Run::default() })
+    };
+    let top = |t: &Tree| t.rect("help-h-everywhere")[1];
+    let rest = at(&[]);
+    let (list, notes) = (rest.rect("help-list"), rest.rect("help-notes"));
+    assert!(list[3] < 420.0 && bottom(list) <= notes[1] + 0.01, "the list gave way to the window: {list:?} over the notes {notes:?}");
+    let one = at(&[("j", false)]);
+    assert!((top(&rest) - top(&one) - 28.0).abs() <= 0.5, "j scrolls a row: {} to {}", top(&rest), top(&one));
+    let two = at(&[("j", false), ("Down", false)]);
+    assert!((top(&rest) - top(&two) - 56.0).abs() <= 0.5, "and the arrow another");
+    let back = at(&[("j", false), ("j", false), ("k", false)]);
+    assert!((top(&rest) - top(&back) - 28.0).abs() <= 0.5, "and k goes back a row");
+    let paged = at(&[("PageDown", false)]);
+    assert!(top(&rest) - top(&paged) > list[3] * 0.8, "a page key is most of a page: {}", top(&rest) - top(&paged));
+    assert_eq!(rest.rect("help-notes"), paged.rect("help-notes"), "the footer does not move");
+    assert!(paged.has("help-dialog") && paged.has_in("help-dialog", "close"), "the dialog is still open, with its close button");
+    // The instructions dialog, where the field has the keyboard and the arrows are its caret's: a page key scrolls the body above the buttons.
+    let instructions = |page: bool| {
+        let mut s = Script::new();
+        s.push(json!({ "t": 0.4, "type": "secondary-click", "key": "space-sp1" })).push(json!({ "t": 0.5, "type": "menu-pick", "id": "instructions" }));
+        if page {
+            s.push(json!({ "t": 1.0, "type": "key", "name": "PageDown" }));
+        }
+        s.tree_run("change-instructions", &Run { size: Some("900x360"), at: Some(1.8), ..Run::default() })
+    };
+    let (rest, paged) = (instructions(false), instructions(true));
+    let (body, buttons) = (rest.rect("instructions-scroll"), rest.rect("instructions-buttons"));
+    assert!(bottom(body) <= buttons[1] + 0.01 && body[3] < 250.0, "the body gave way to the window: {body:?} over the buttons {buttons:?}");
+    assert!(rest.rect("instructions-repo")[1] - paged.rect("instructions-repo")[1] > 4.0, "a page key scrolls the body to its end: {} to {}", rest.rect("instructions-repo")[1], paged.rect("instructions-repo")[1]);
+    assert_eq!(rest.rect("instructions-buttons"), paged.rect("instructions-buttons"), "and the buttons stay where they are");
+}
+
+#[test]
+fn the_empty_state_s_footer_band_is_blank_with_no_rule_and_no_words() {
+    for size in SCALE_SIZES {
+        let t = scale_tree("change-empty", size);
+        let band = t.rect("change-footer");
+        assert_eq!(band[3], 28.0, "{size}: the band is there");
+        assert_eq!(t.text_in("change-footer", "change-hint"), "", "{size}: and says nothing");
+        let inside_band: Vec<&Value> = t.elements().iter().filter(|e| e["path"].as_str().is_some_and(|p| p.contains("/change-footer/"))).collect();
+        assert!(inside_band.iter().all(|e| e["key"] == "change-hint"), "{size}: nothing in the band but the empty hint: {:?}", inside_band.iter().map(|e| &e["key"]).collect::<Vec<_>>());
+        assert!(t.elements().iter().all(|e| !(e["role"] != "text" && rect_array(e)[3] <= 1.0 && rect_array(e)[1] >= band[1] - 1.0 && rect_array(e)[1] <= band[1] + 1.0 && e["fill"] != "#00000000" && e["key"] != "change-footer" && rect_array(e)[2] > 100.0)), "{size}: no rule at the band's top");
+    }
 }

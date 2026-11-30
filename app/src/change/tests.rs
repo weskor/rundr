@@ -1624,7 +1624,7 @@ fn the_narration_is_respanned_when_the_lit_word_changes_and_not_every_frame_and_
     s.walk_act("sp1", WalkAct::Toggle, 0.0, &mut tx);
     let build = |s: &Rundr| {
         let v = &s.changes["sp1"];
-        super::player::narration(v, &v.steps()[v.walk.step], kit, 100.0);
+        super::player::narration(v, &v.steps()[v.walk.step], kit, 100.0, 2);
         v.spans.borrow().as_ref().map(|c| c.built).unwrap()
     };
     assert_eq!(build(&s), 1);
@@ -1721,22 +1721,22 @@ fn the_tree_command_hides_and_shows_the_tree_and_the_choice_and_the_dragged_widt
     assert!(s.run_as("change.tree", serde_json::json!({ "to": "sideways" }), false, &mut tx)["error"].is_string());
     assert_eq!(pref(&s), Pref::Shown);
     // The width follows the pointer to the left, held between 200 and 420, and is saved with the rest of ui.json.
-    s.change_tree_drag(264.0, -60.0);
-    assert_eq!(s.ui.tree_width, 324.0);
-    s.change_tree_drag(264.0, -9000.0);
+    s.change_tree_drag(super::tree::DEFAULT_W, -60.0);
+    assert_eq!(s.ui.tree_width, super::tree::DEFAULT_W + 60.0);
+    s.change_tree_drag(super::tree::DEFAULT_W, -9000.0);
     assert_eq!(s.ui.tree_width, 420.0);
-    s.change_tree_drag(264.0, 9000.0);
+    s.change_tree_drag(super::tree::DEFAULT_W, 9000.0);
     assert_eq!(s.ui.tree_width, 200.0);
     let saved: crate::state::Ui = serde_json::from_str(&serde_json::to_string(&s.ui).unwrap()).unwrap();
     assert_eq!((saved.tree_width, saved.change["sp1"].tree), (200.0, Pref::Shown));
     // A ui.json from before the tree has the default width.
     let old: crate::state::Ui = serde_json::from_str(r#"{ "sidebar_width": 300.0, "change": { "sp1": { "open": true } } }"#).unwrap();
-    assert_eq!((old.tree_width, old.change["sp1"].tree), (264.0, Pref::Auto));
+    assert_eq!((old.tree_width, old.change["sp1"].tree), (super::tree::DEFAULT_W, Pref::Auto));
 }
 
 /// What the last build of the player would have left behind: a code panel whose viewport is `view` points.
 fn give_the_code_a_viewport(v: &ChangeView, view: f32) {
-    v.sized.set(Some(super::sizing::Sizes { column: 600.0, stage: 120.0, band: 103.0, band_lines: 3, code: view + super::sizing::HEAD_H, code_min: 96.0, code_max: 400.0, manual: false }));
+    v.sized.set(Some(super::sizing::Sizes { column: 600.0, lead: 0.0, stage: 120.0, band: 103.0, band_lines: 3, code: view + super::sizing::HEAD_H, trail: 0.0, code_min: 96.0, code_max: 400.0, manual: false }));
 }
 
 #[test]

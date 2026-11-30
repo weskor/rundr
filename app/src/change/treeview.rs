@@ -4,9 +4,9 @@
 //! thin bar the diff's file rows use) and the git status letter. Type, icon size and colours are the diff's file rows' own
 //! ([`Look`]), so the two read as one surface. What a tree does is in [`super::tree`].
 
-use super::layout::{COUNT_GAP, ICON};
+use super::layout::{self, COUNT_GAP, ICON, control, space, ty};
 use super::tree::{self, Entry, FILTER, Model, Node, Scope};
-use super::view::{FILE_H, Look};
+use super::view::{BADGE_H, Look, PANEL_ROW_PAD};
 use super::{ChangeView, files::Files};
 use crate::state::Rundr;
 use rune::{Cursor, Drag, El, Key, KeyEvent, Phase, TextStyle, Tx, col, el, icon, row, text};
@@ -20,14 +20,14 @@ use std::rc::Rc;
 
 /// A tree row's height: the diff's secondary rows' (hunk headers and bars), so a screenful holds more files than the diff's 40 point file
 /// headers would let it.
-pub(super) const ROW_H: f32 = 28.0;
-/// The scope switch and the filter field: the rows above the tree.
-const FILTER_H: f32 = 36.0;
+pub(super) const ROW_H: f32 = layout::row::LIST;
+/// The scope switch and the filter field: the bands above the tree, each a secondary band of 36 and its rule, as the step strip beside it is.
+const FILTER_H: f32 = layout::band::SECOND;
 /// The columns of the trailing block, right to left: the git letter, then the coverage (a bar this wide, or a check centred in it).
-const MARK_W: f32 = 12.0;
-const COVER_W: f32 = 24.0;
+const MARK_W: f32 = space::MD;
+const COVER_W: f32 = control::HIT;
 /// Space between the pieces of the trailing block.
-const TAIL_GAP: f32 = 4.0;
+const TAIL_GAP: f32 = space::XS;
 /// Width of the grab area of the hairline, inside the panel.
 const GRAB_W: f32 = 6.0;
 
@@ -76,9 +76,9 @@ fn chips(v: &ChangeView, k: &Kit) -> Option<El> {
         let ink = if off.is_some() { c.text_faint } else if on { c.text_base } else { c.text_muted };
         let mut chip = row()
             .key(key)
-            .h(20.0)
-            .px(6.0)
-            .gap(4.0)
+            .h(control::SMALL)
+            .px(space::SM)
+            .gap(space::XS)
             .center_y()
             .radius(k.radius.sm)
             .role("button")
@@ -94,7 +94,7 @@ fn chips(v: &ChangeView, k: &Kit) -> Option<El> {
         };
         super::view::leaves_keys(chip)
     };
-    let mut wrap = row().key("change-tree-kinds").w_full().px(8.0).py(6.0).gap(4.0).flex_wrap().child(chip("kind-chip-all".to_owned(), "All", counts.iter().sum(), None, None));
+    let mut wrap = row().key("change-tree-kinds").w_full().px(space::SM).py(space::XS).gap(space::XS).flex_wrap().child(chip("kind-chip-all".to_owned(), "All", counts.iter().sum(), None, None));
     for (kind, n) in Kind::ALL.into_iter().zip(counts).filter(|(_, n)| *n > 0) {
         let off = if kind == Kind::Tests && v.hide_tests {
             Some("Test files are hidden: turn off Hide test files (space h) to list them")
@@ -103,7 +103,7 @@ fn chips(v: &ChangeView, k: &Kit) -> Option<El> {
         };
         wrap = wrap.child(chip(format!("kind-chip-{}", kind.word()), kind.label(), n, Some(kind), off));
     }
-    Some(col().key("change-tree-kinds-wrap").w_full().child(wrap).child(el().key("tree-kinds-rule").w_full().h(1.0).fill(k.c.border_weak).a11y_hidden()))
+    Some(col().key("change-tree-kinds-wrap").w_full().child(wrap).child(el().key("tree-kinds-rule").w_full().h(space::HAIR).fill(k.c.border_weak).a11y_hidden()))
 }
 
 /// The panel at `width`: its left hairline (the grab handle of the resize is over it), the scope switch, the filter and the tree.
@@ -111,7 +111,7 @@ pub(super) fn panel(s: &Rundr, v: &ChangeView, k: &Kit, look: &Look, width: f32)
     let c = &k.c;
     let body = col()
         .key("chg-tree-body")
-        .w(width - 1.0)
+        .w(width - space::HAIR)
         .h_full()
         .fill(c.layer_01)
         .child(head(v, k))
@@ -134,12 +134,12 @@ pub(super) fn panel(s: &Rundr, v: &ChangeView, k: &Kit, look: &Look, width: f32)
         .key("chg-tree")
         .w(width)
         .h_full()
-        .child(el().key("tree-rule").w(1.0).h_full().fill(c.border_weak).a11y_hidden())
+        .child(el().key("tree-rule").w(space::HAIR).h_full().fill(c.border_weak).a11y_hidden())
         .child(body)
         .child(grab)
 }
 
-/// The scope switch, on a row as tall as the diff's file headers so its rule lies on the same line as theirs.
+/// The scope switch, in a secondary band of 36 and its rule: the step strip's height, so the tree's head and the strip beside it are the same band.
 fn head(v: &ChangeView, k: &Kit) -> El {
     let c = &k.c;
     let switch = SegmentedControl::new(&["Changed", "All"], Some(v.tree.scope.index()))
@@ -151,8 +151,8 @@ fn head(v: &ChangeView, k: &Kit) -> El {
     col()
         .key("change-tree-head")
         .w_full()
-        .child(row().key("tree-scope-row").w_full().h(FILE_H - 1.0).px(8.0).items_center().child(switch))
-        .child(el().key("tree-head-rule").w_full().h(1.0).fill(c.border_weak).a11y_hidden())
+        .child(row().key("tree-scope-row").w_full().h(layout::band::SECOND).px(space::SM).items_center().child(switch))
+        .child(el().key("tree-head-rule").w_full().h(space::HAIR).fill(c.border_weak).a11y_hidden())
 }
 
 /// The filter: quiet at rest (a faint fill and no outline), raised and outlined while it has the keys.
@@ -174,7 +174,7 @@ fn filter(s: &Rundr, v: &ChangeView, k: &Kit) -> El {
         .leading_icon(&ic::MAGNIFYING_GLASS)
         .plain()
         .width(None)
-        .height(28.0)
+        .height(control::LARGE)
         .on_edit(|s: &mut Rundr| &mut s.change_tree_edit)
         .on_change(|s: &mut Rundr, _tx: &mut Tx| s.change_tree_filter_edited())
         .on_key(|s: &mut Rundr, ev: &KeyEvent, tx: &mut Tx| match ev.key {
@@ -194,13 +194,14 @@ fn filter(s: &Rundr, v: &ChangeView, k: &Kit) -> El {
         .key(FILTER)
         .radius(k.radius.md);
     let field = if focused { field.fill(c.bg_base).border(1.0, c.border_focus) } else { field.fill(k.alpha(c.text_base, if k.dark { 0.05 } else { 0.04 })) };
-    row().key("change-tree-filter-row").w_full().h(FILTER_H).px(8.0).items_center().child(field)
+    let field_row = row().key("change-tree-filter-row").w_full().h(FILTER_H).px(space::SM).items_center().child(field);
+    col().key("change-tree-filter-band").w_full().child(field_row).child(el().key("tree-filter-rule").w_full().h(space::HAIR).fill(c.border_weak).a11y_hidden())
 }
 
 /// The tree itself, or what stands in for it while there is none to show.
 fn rows(s: &Rundr, v: &ChangeView, k: &Kit, look: &Look) -> El {
     let c = &k.c;
-    let said = |text_: &str| col().key("change-tree-empty").w_full().grow(1.0).min_h(0.0).center().px(16.0).child(text(text_.to_owned()).font(k.ty.small).color(c.text_faint).wrap().key("tree-said"));
+    let said = |text_: &str| col().key("change-tree-empty").w_full().grow(1.0).min_h(0.0).center().px(space::LG).child(text(text_.to_owned()).font(k.ty.small).color(c.text_faint).wrap().key("tree-said"));
     if v.tree.scope == Scope::All && v.tree.model.is_empty() {
         return match &v.files.state {
             Files::Failed(message) => said(message),
@@ -231,11 +232,12 @@ fn rows(s: &Rundr, v: &ChangeView, k: &Kit, look: &Look) -> El {
         add_dim: k.alpha(c.success.icon, 0.5),
         del_dim: k.alpha(c.danger.icon, 0.5),
     });
-    let font = TextStyle { size: 13.0, line_height: 20.0, ..k.ty.ui_medium };
-    let mut style = TreeStyle::from_kit(k).label(font, c.text_base, c.text_base).chevron(&crate::icons::CHEVRON_DOWN);
+    let font = ty::row_title(k, true);
+    let mut style = TreeStyle::from_kit(k).label(font, c.text_base, c.text_base).chevron(&crate::icons::CHEVRON_DOWN).radius(k.radius.md);
     style.row_height = ROW_H;
-    style.indent = 14.0;
-    style.padding = 8.0;
+    style.indent = space::INSET;
+    // The rows are the rail's shape: their fill is inset `space::SM` from the panel's edge (the tree below is padded by it) with the content on the glyph line.
+    style.padding = PANEL_ROW_PAD;
     Tree::new(model_ref, model_mut, Node::label)
         .row(move |n, r| item(&decor, n, r))
         .on_select(|s: &mut Rundr, path: &str, tx: &mut Tx| s.change_tree_select(path, tx))
@@ -243,6 +245,7 @@ fn rows(s: &Rundr, v: &ChangeView, k: &Kit, look: &Look) -> El {
         .name("Files")
         .build(s, k)
         .grow(1.0)
+        .px(space::SM)
         .min_h(0.0)
         // The ring that says the tree has the keys: a point wide, inside the panel.
         .focus_ring(1.0, -1.0, c.border_focus)
@@ -294,7 +297,7 @@ fn tail(d: &Decor, n: &Node, e: &Entry) -> El {
     }
     if let Some(&count) = d.notes.get(&n.path) {
         let said = format!("{count} {}", if count == 1 { "note" } else { "notes" });
-        tail = tail.child(row().key("tree-notes").items_center().gap(COUNT_GAP).help(said).child(icon(&ic::COMMENT, 14.0).color(l.accent).key("tree-notes-icon")).child(text(count.to_string()).font(l.small).color(l.muted).key("tree-notes-count")));
+        tail = tail.child(row().key("tree-notes").items_center().gap(COUNT_GAP).help(said).child(icon(&ic::COMMENT, layout::icon::SMALL).color(l.accent).key("tree-notes-icon")).child(text(count.to_string()).font(l.small).color(l.muted).key("tree-notes-count")));
     }
     let mut cover = row().key("tree-cover").w(COVER_W).items_center().justify_end();
     // The box of the file's header, as the tree shows it: one check once the file is viewed, the "Updated" badge's letter when it was and has
@@ -302,7 +305,7 @@ fn tail(d: &Decor, n: &Node, e: &Entry) -> El {
     match d.ticks.get(&n.path) {
         Some(Tick::Viewed) => cover = cover.help("Viewed").child(icon(l.check, ICON).color(l.read).key("tree-read")),
         Some(Tick::Changed) => {
-            let letter = row().key("tree-changed").size(16.0, 16.0).center().radius(2.0).fill(l.warn_fill).border(0.5, l.warn_border).help("Updated: pushed to since you viewed it");
+            let letter = row().key("tree-changed").size(BADGE_H, BADGE_H).center().radius(l.radius.xs).fill(l.warn_fill).border(0.5, l.warn_border).help("Updated: pushed to since you viewed it");
             cover = cover.child(letter.child(text("U").font(l.badge).color(l.warn).a11y_hidden()));
         }
         None => {}

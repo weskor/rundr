@@ -24,7 +24,7 @@ pub const KEY_OUTDATED: &str = "caveat-outdated";
 pub const KEY_THREADS: &str = "caveat-threads";
 
 /// The mark's size, a 14 pt glyph: next to `text_xsmall` and `small` figures without outweighing them.
-pub const SIZE: f32 = 14.0;
+pub const SIZE: f32 = super::layout::icon::SMALL;
 
 /// The mark: a 14 pt warning glyph (`warning.icon`) with `what` as its tooltip and `Caveat: <what>` as its accessible name, keyed `key`.
 /// It is a picture, not a control: nothing on it presses and it never takes the keyboard.

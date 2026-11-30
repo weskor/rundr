@@ -10,7 +10,7 @@
 //! - The rules for steps (skipped by next and previous, struck through in the rail, left out of "x of y read") are `steps::Check::Outdated` and
 //!   `walk::Walk::next_live`.
 
-use super::layout::TEXT_PAD;
+use super::layout::{TEXT_PAD, space};
 use super::view::{LINE_H, Look, leaves_keys};
 use super::{ChangeView, Mode, stack};
 use crate::state::Rundr;
@@ -108,11 +108,11 @@ pub(super) fn excerpt_row(l: &Look, k: &Kit, digits: u32, i: usize, open: bool) 
         .build(k)
         .key(format!("stale-toggle-{i}"));
     let words = text("This excerpt no longer matches the change").font(l.dir).color(l.muted).truncate().min_w(0.0).shrink().key("stale-words");
-    let cell = row().key("cell").grow(1.0).min_w(0.0).items_center().gap(8.0).pl(TEXT_PAD).pr(8.0).py(2.0).child(words).child(el().key("grow").grow(1.0).a11y_hidden()).child(leaves_keys(toggle));
+    let cell = row().key("cell").grow(1.0).min_w(0.0).items_center().gap(space::SM).pl(TEXT_PAD).pr(space::SM).py(space::NUDGE).child(words).child(el().key("grow").grow(1.0).a11y_hidden()).child(leaves_keys(toggle));
     row()
         .key(format!("stale-{i}"))
         .w_full()
-        .min_h(LINE_H + 4.0)
+        .min_h(LINE_H + 2.0 * space::NUDGE)
         .items_center()
         .label("This excerpt no longer matches the change")
         .help("Written for an earlier version of the change: its lines are not in this one")

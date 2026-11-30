@@ -3,7 +3,7 @@
 //! through `overview::sanitize` before the kit's Markdown draws them, so no image is fetched and no link that is not `https://` is a link.
 
 use super::discuss::{Entry, fold_words, replies_words, unresolved_words};
-use super::layout::{self, GAP, ICON, SLOT, TEXT_PAD, TRAIL};
+use super::layout::{self, BAR, GAP, ICON, SLOT, TEXT_PAD, TRAIL, space};
 use super::overview::{self, Item};
 use super::view::{self, Look, cursor_mark, leaves_keys, pinned};
 use super::ChangeView;
@@ -62,7 +62,7 @@ fn markdown(l: &Look, k: &Kit, source: &str, host: &str) -> El {
 /// `bo · 3d ago`: who wrote a note and how long ago, in muted text.
 fn byline(l: &Look, note: &Note, now_ms: u64) -> El {
     let who = if note.author.is_empty() { "someone" } else { note.author.as_str() };
-    let mut line = row().key("byline").items_center().gap(6.0).min_w(0.0).child(text(who.to_owned()).font(l.label).color(l.muted).single_line().key("author"));
+    let mut line = row().key("byline").items_center().gap(space::SM).min_w(0.0).child(text(who.to_owned()).font(l.label).color(l.muted).single_line().key("author"));
     if let Some(at) = note.created_at {
         line = line.child(text("\u{b7}").font(l.small).color(l.faint).single_line().a11y_hidden()).child(text(overview::ago(now_ms, at)).font(l.small).color(l.muted).single_line().key("age"));
     }
@@ -88,9 +88,9 @@ fn lead(v: &ChangeView, l: &Look, glyph: El, h: Option<f32>) -> El {
 fn link_button(l: &Look, key: &'static str, words: String, glyph: &'static rune::Icon, label: String, on_press: impl Fn(&mut Rundr, &mut Tx) + 'static) -> El {
     let b = row()
         .key(key)
-        .h(24.0)
-        .px(6.0)
-        .gap(4.0)
+        .h(layout::control::REGULAR)
+        .px(space::SM)
+        .gap(space::XS)
         .items_center()
         .radius(l.radius.sm)
         .hover(l.hover)
@@ -98,7 +98,7 @@ fn link_button(l: &Look, key: &'static str, words: String, glyph: &'static rune:
         .role("button")
         .label(label.clone())
         .child(text(words).font(l.small).color(l.muted).single_line().a11y_hidden())
-        .child(icon(glyph, 14.0).color(l.muted).a11y_hidden())
+        .child(icon(glyph, layout::icon::SMALL).color(l.muted).a11y_hidden())
         .on_press_tx(on_press);
     leaves_keys(views::tip(b, &label))
 }
@@ -130,13 +130,13 @@ pub(super) fn thread_row(v: &ChangeView, l: &Look, k: &Kit, t: usize, here: bool
             .pl(TEXT_PAD)
             .pr(TRAIL)
             .child(text(words).font(l.small).color(l.muted).truncate().min_w(0.0).shrink().key("folded"))
-            .child(icon(&icons::CHEVRON_DOWN, 14.0).color(l.muted).key("unfold-icon").a11y_hidden());
+            .child(icon(&icons::CHEVRON_DOWN, layout::icon::SMALL).color(l.muted).key("unfold-icon").a11y_hidden());
         let inner = row().key("inner").w_full().h(FOLDED_H).items_center().child(lead(v, l, glyph(), Some(FOLDED_H))).child(cell);
         let r = row().w_full().h(FOLDED_H).items_center().fill(fill).hover(l.hover).cursor(Cursor::Pointer).role("button").label(unfold.clone()).help(unfold).child(pinned(inner, view_w));
         return if here { r.child(cursor_mark(l)) } else { r };
     }
     let first = e.thread.notes.first();
-    let mut head = row().key("head").w_full().items_center().gap(GAP).min_h(20.0);
+    let mut head = row().key("head").w_full().items_center().gap(GAP).min_h(layout::control::SMALL);
     if let Some(note) = first {
         head = head.child(byline(l, note, now_ms));
     }
@@ -147,7 +147,7 @@ pub(super) fn thread_row(v: &ChangeView, l: &Look, k: &Kit, t: usize, here: bool
     if e.is_resolved() {
         head = head.child(link_button(l, "fold", "Collapse".to_owned(), &icons::CHEVRON_UP, "Collapse the resolved thread".to_owned(), move |s: &mut Rundr, _tx: &mut Tx| s.change_thread_fold(t)));
     }
-    let mut card = col().key("thread").grow(1.0).min_w(0.0).gap(4.0).pl(14.0).pr(10.0).py(8.0).radius(l.radius.md).fill(l.header_bg).child(head);
+    let mut card = col().key("thread").grow(1.0).min_w(0.0).max_w(layout::CARD_MEASURE).gap(space::XS).px(space::MD).py(space::SM).radius(l.radius.md).fill(l.header_bg).child(head);
     if let Some(note) = first {
         // A long first note is cut to three lines, with "Show all": two threads do not push the hunk they are on off the screen.
         let long = note.body.lines().count() > 3 || note.body.chars().count() > 280;
@@ -163,8 +163,8 @@ pub(super) fn thread_row(v: &ChangeView, l: &Look, k: &Kit, t: usize, here: bool
     if replies > 0 {
         if v.discuss.replies_open(t) {
             for (n, note) in e.thread.notes.iter().enumerate().skip(1) {
-                card = card.child(el().key(format!("rule-{n}")).w_full().h(1.0).fill(l.border).a11y_hidden());
-                card = card.child(col().key(format!("reply-{n}")).w_full().gap(4.0).child(byline(l, note, now_ms)).child(markdown(l, k, &note.body, &host)));
+                card = card.child(el().key(format!("rule-{n}")).w_full().h(space::HAIR).fill(l.border).a11y_hidden());
+                card = card.child(col().key(format!("reply-{n}")).w_full().gap(space::XS).child(byline(l, note, now_ms)).child(markdown(l, k, &note.body, &host)));
             }
             card = card.child(link_button(l, "replies", "Hide replies".to_owned(), &icons::CHEVRON_UP, format!("Hide {}", replies_words(replies)), move |s: &mut Rundr, _tx: &mut Tx| s.change_thread_replies(t)));
         } else {
@@ -172,10 +172,10 @@ pub(super) fn thread_row(v: &ChangeView, l: &Look, k: &Kit, t: usize, here: bool
         }
     }
     // The edge says what kind it is without a hue: a thread that waits for an answer has the strong border, a resolved one the weak.
-    card = card.child(el().key("edge").absolute(0.0, 0.0).w(3.0).h_full().fill(edge_color(l, e)).a11y_hidden());
+    card = card.child(el().key("edge").absolute(0.0, 0.0).w(BAR).h_full().fill(edge_color(l, e)).a11y_hidden());
     let who = first.map_or("someone", |n| if n.author.is_empty() { "someone" } else { n.author.as_str() });
     let said = first.map(|n| n.body.chars().take(200).collect::<String>()).unwrap_or_default();
-    let cell = row().key("cell").grow(1.0).min_w(0.0).pl(TEXT_PAD).pr(TRAIL).py(4.0).child(card);
+    let cell = row().key("cell").grow(1.0).min_w(0.0).pl(TEXT_PAD).pr(TRAIL).py(space::XS).child(card);
     // The card row has no bubble of its own: the line it is under carries the one (`thread-mark`), so a thread is one mark, not two.
     let inner = row().key("inner").w_full().items_stretch().child(lead(v, l, el(), None)).child(cell);
     let r = row().w_full().fill(fill).role("group").label(format!("{kind}, {state}, {who}: {said}")).child(pinned(inner, view_w));
@@ -193,8 +193,8 @@ pub(super) fn unresolved_chip(v: &ChangeView, k: &Kit) -> Option<El> {
     let words = unresolved_words(n);
     let chip = row()
         .key("change-discussion-unresolved")
-        .h(20.0)
-        .px(4.0)
+        .h(layout::control::SMALL)
+        .px(space::XS)
         .center()
         .radius(k.radius.sm)
         .hover(c.hover)
@@ -217,19 +217,18 @@ fn overview_row(k: &Kit, v: &ChangeView, space: &str, n: usize, t: usize, cursor
     let c = &k.c;
     let e = &v.discuss.list[t];
     let mark = {
-        let slot = el().key("mark").size(16.0, 16.0).center();
+        let slot = el().key("mark").size(layout::icon::REGULAR, layout::icon::REGULAR).center();
         let state = if e.is_resolved() { "resolved" } else if e.is_unresolved() { "unresolved" } else { "comment" };
         let color = if e.is_resolved() { c.icon_muted } else { c.icon_base };
-        slot.label(state).help(state).child(icon(&ic::SPEECH_BUBBLE, 16.0).color(color))
+        slot.label(state).help(state).child(icon(&ic::SPEECH_BUBBLE, layout::icon::REGULAR).color(color))
     };
     let who = if e.author().is_empty() { "someone" } else { e.author() };
     let place = e.place_words();
     let body: String = e.thread.notes.first().map(|n| super::discuss::plain_text(&n.body)).unwrap_or_default();
-    let mut r = row().key(thread_key(n)).w_full().h(28.0).px(8.0).gap(8.0).center_y().radius(k.radius.md);
+    let mut r = row().key(thread_key(n)).w_full().h(layout::row::LIST).px(space::SM).gap(space::SM).center_y().radius(k.radius.md);
     r = r.child(mark);
     if let Some(place) = &place {
-        let mono = rune::TextStyle { size: 12.0, line_height: 16.0, ..k.ty.mono };
-        r = r.child(text(place.clone()).font(mono).color(c.text_faint).truncate_head().min_w(0.0).max_w(240.0).shrink().key("place"));
+        r = r.child(text(place.clone()).font(layout::ty::list_code(k)).color(c.text_faint).truncate_head().min_w(0.0).max_w(240.0).shrink().key("place"));
     }
     if let Some(why) = e.outdated() {
         r = r.child(super::caveat::mark(k, super::caveat::KEY_OUTDATED, super::caveat::outdated(why)));
@@ -247,7 +246,7 @@ fn overview_row(k: &Kit, v: &ChangeView, space: &str, n: usize, t: usize, cursor
     let space = space.to_owned();
     r = leaves_keys(r.role("button").label(label).cursor(Cursor::Pointer).hover(c.hover).help(help).on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.overview_press(&space, Item::Thread(n), tx)));
     if cursor {
-        r = r.fill(c.pressed).child(el().key("cursor").pin(Some(0.0), Some(4.0), None, Some(4.0)).w(3.0).radius(1.5).fill(c.border_focus).inert());
+        r = r.fill(c.pressed).child(el().key("cursor").pin(Some(0.0), Some(space::XS), None, Some(space::XS)).w(BAR).radius(layout::radius::MARK).fill(c.border_focus).inert());
     }
     r
 }
@@ -264,13 +263,13 @@ pub(super) fn overview_section(v: &ChangeView, k: &Kit, space: &str, cursor: Opt
     let total = d.list.len();
     let note = if unresolved > 0 { format!("{} \u{b7} {total} {}", unresolved_words(unresolved), if total == 1 { "thread" } else { "threads" }) } else { format!("{total} {}", if total == 1 { "thread" } else { "threads" }) };
     let more = d.truncated.then(|| super::caveat::mark(k, super::caveat::KEY_THREADS, super::caveat::threads(total)));
-    let mut head = row().key("overview-discussion-head").w_full().h(28.0).gap(8.0).center_y().child(text("Discussion").font(k.ty.ui_medium).color(c.text_base).single_line());
+    let mut head = row().key("overview-discussion-head").w_full().h(layout::row::LIST).gap(space::SM).center_y().child(text("Discussion").font(k.ty.ui_medium).color(c.text_base).single_line());
     head = head.child(text(note).font(k.ty.small).color(c.text_muted).single_line().key("note").shrink().min_w(0.0));
     if let Some(mark) = more {
         head = head.child(mark);
     }
     head = head.child(el().key("grow").grow(1.0).min_w(0.0));
-    let mut section = col().key("overview-discussion").w_full().gap(2.0).child(head.help("The request's existing review threads: read-only"));
+    let mut section = col().key("overview-discussion").w_full().child(head.help("The request's existing review threads: read-only"));
     for (n, t) in d.listed().into_iter().enumerate() {
         section = section.child(overview_row(k, v.all_ref(), space, n, t, cursor == Some(Item::Thread(n))));
     }

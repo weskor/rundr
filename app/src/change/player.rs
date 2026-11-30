@@ -10,24 +10,24 @@ use super::generate::Last;
 use super::genview;
 use super::pan;
 use super::plan::PlanState;
-use super::sizing::{self, Ask, Sizes, CAPTION_LINE, CAPTION_PAD, TRANSPORT_H};
+use super::layout::{self, band, space, ty};
+use super::sizing::{self, Ask, Sizes, CAPTION_LINE, CAPTION_PAD};
 use super::view;
 use super::ChangeView;
 use crate::icons;
 use crate::settings::WalkLayout;
 use crate::state::Rundr;
 use crate::views;
-use rune::{Color, Cursor, Drag, El, Phase, ScrollSpec, Span, TextHighlight, TextStyle, Tx, col, el, rich, row, text};
+use rune::{Cursor, Drag, El, Phase, ScrollSpec, Span, TextHighlight, Tx, col, el, rich, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Kit};
 use rundr_explain::model::{Step, Walkthrough};
 
 /// The key a script finds the lit word's mark by.
 pub const WORD_KEY: &str = "walk-word";
-/// The narration's type: body copy at 17 on a 26 line (1.5), and the longest line it is set to, about 70 characters of it.
-const NARRATION_SIZE: f32 = 17.0;
+/// The narration's type is [`ty::narration`] (body copy at 17 on a 26 line, 1.5), and the longest line it is set to, about 70 characters of it.
 const NARRATION_MEASURE: f32 = 640.0;
 /// The caption band's padding beside the text.
-const NARRATION_SIDE: f32 = 24.0;
+const NARRATION_SIDE: f32 = space::XL;
 /// The grab strip over the boundary between the transport bar and the code, and the line it shows.
 const GRAB_H: f32 = 7.0;
 const GRAB_LINE: f32 = 2.0;
@@ -63,19 +63,6 @@ pub fn build(s: &Rundr, v: &ChangeView, k: &Kit, space: &str) -> El {
 
 // ---- the states that are not the player ---------------------------------------------------------------------------------------
 
-/// A centred card: a title, paragraphs, and `extra` under them.
-fn card(k: &Kit, key: &'static str, title: &str, paragraphs: Vec<(&'static str, String, Color)>, extra: Option<El>) -> El {
-    let c = &k.c;
-    let mut card = col().key(key).w(460.0).gap(10.0).child(text(title.to_owned()).font(k.ty.body_medium).color(c.text_base).key("title").wrap());
-    for (key, words, color) in paragraphs {
-        card = card.child(text(words).font(k.ty.ui).color(color).key(key).wrap());
-    }
-    if let Some(extra) = extra {
-        card = card.child(extra);
-    }
-    col().key("change-body").w_full().grow(1.0).min_h(0.0).center().child(card)
-}
-
 /// No `walkthrough.json` for this change: what a walkthrough is and how one is made, what will make it (found before the run, see
 /// [`super::plan`]), and the button that makes it. While a run is going on the card shows its phases and "Cancel" instead; after a run that could
 /// not use its model CLI it shows why, whole, with "Try again" and "Choose model…".
@@ -85,33 +72,33 @@ fn none_state(s: &Rundr, v: &ChangeView, k: &Kit) -> El {
     if v.generation.running() {
         // While the person waits the card shows the run, not what a walkthrough is: who is writing it, and the phases.
         let how = ("how", format!("{} is writing it for this change.", genview::who(s, v)), c.text_muted);
-        return card(k, "change-generating-card", "Generating the walkthrough\u{2026}", vec![how], Some(genview::card_extra(v, k)));
+        return view::state_card(k, "change-generating-card", "Generating the walkthrough\u{2026}", vec![how], Some(genview::card_extra(v, k)));
     }
     if let Some(Last::Failed(error)) = &v.generation.last {
-        let after = col().key("after").gap(16.0).child(genview::failure_text(s, error, k)).child(genview::failure_actions(k, ControlSize::Regular));
-        return card(k, "change-walkthrough-failed", "The walkthrough could not be made", Vec::new(), Some(after));
+        let after = col().key("after").gap(space::LG).child(genview::failure_text(s, error, k)).child(genview::failure_actions(k, ControlSize::Regular));
+        return view::state_card(k, "change-walkthrough-failed", "The walkthrough could not be made", Vec::new(), Some(after));
     }
     let how = ("how", "Writing one takes a model, so it is made on request: rundr asks claude or omp (the Settings window says which), signed in with your subscription and with its tools off, and checks the answer against the diff before it saves anything.".to_owned(), c.text_muted);
-    let mut after = col().key("after").gap(10.0);
+    let mut after = col().key("after").gap(space::SM);
     if let Some(plan) = genview::plan_line(s, k) {
         after = after.child(plan);
     }
-    let mut actions = row().key("generate-actions").gap(8.0).child(genview::button(k));
+    let mut actions = row().key("generate-actions").gap(space::SM).child(genview::button(k));
     if matches!(s.walk_plan.state, PlanState::Failed(_)) {
         actions = actions.child(genview::choose_model(k, ControlSize::Regular));
     }
     after = after.child(actions).child(text("Press 2 to read the diff in the meantime.").font(k.ty.ui).color(c.text_faint).key("read").wrap());
-    card(k, "change-walkthrough", "No walkthrough yet", vec![what, how], Some(after))
+    view::state_card(k, "change-walkthrough", "No walkthrough yet", vec![what, how], Some(after))
 }
 
 /// A walkthrough the generator could only make a summary of: the summary, why there are no steps, and the button to try again (which
 /// asks first, as for any file there). While a run is going on the card shows its phases and "Cancel" instead.
 fn summary_state(s: &Rundr, w: &Walkthrough, v: &ChangeView, k: &Kit) -> El {
     let c = &k.c;
-    let mut extra = col().key("reasons").gap(4.0);
+    let mut extra = col().key("reasons").gap(space::XS);
     let reasons: &[String] = w.meta.fallback_reasons.as_deref().unwrap_or(&[]);
     if !reasons.is_empty() {
-        extra = extra.child(text("Why there are no steps").font(k.ty.small_medium).color(c.text_muted).key("reasons-title"));
+        extra = extra.child(text("Why there are no steps").font(ty::group_label(k)).color(c.text_faint).key("reasons-title"));
         for (i, r) in reasons.iter().enumerate() {
             extra = extra.child(text(r.clone()).font(k.ty.small).color(c.text_faint).key(format!("reason-{i}")).wrap());
         }
@@ -119,23 +106,23 @@ fn summary_state(s: &Rundr, w: &Walkthrough, v: &ChangeView, k: &Kit) -> El {
     let mut paragraphs = vec![("summary", w.summary.clone(), c.text_base)];
     paragraphs.push(("read", "This is a walkthrough summary: the model\u{2019}s steps did not pass the checks. Press 2 to read the diff.".to_owned(), c.text_muted));
     if v.generation.running() {
-        return card(k, "change-generating-card", &w.title, paragraphs, Some(col().key("after").gap(16.0).child(extra).child(genview::card_extra(v, k))));
+        return view::state_card(k, "change-generating-card", &w.title, paragraphs, Some(col().key("after").gap(space::LG).child(extra).child(genview::card_extra(v, k))));
     }
     if let Some(Last::Failed(error)) = &v.generation.last {
-        let failed = col().key("failed").gap(8.0).child(text("The walkthrough could not be made again").font(k.ty.small_medium).color(c.text_muted).key("failed-title")).child(genview::failure_text(s, error, k));
-        let after = col().key("after").gap(16.0).child(extra).child(failed).child(genview::failure_actions(k, ControlSize::Regular));
-        return card(k, "change-walkthrough-summary", &w.title, paragraphs, Some(after));
+        let failed = col().key("failed").gap(space::SM).child(text("The walkthrough could not be made again").font(ty::card_title(k)).color(c.text_muted).key("failed-title")).child(genview::failure_text(s, error, k));
+        let after = col().key("after").gap(space::LG).child(extra).child(failed).child(genview::failure_actions(k, ControlSize::Regular));
+        return view::state_card(k, "change-walkthrough-summary", &w.title, paragraphs, Some(after));
     }
-    let mut after = col().key("after").gap(16.0).child(extra);
+    let mut after = col().key("after").gap(space::LG).child(extra);
     if let Some(plan) = genview::plan_line(s, k) {
         after = after.child(plan);
     }
-    let mut actions = row().key("generate-actions").gap(8.0).child(genview::button(k));
+    let mut actions = row().key("generate-actions").gap(space::SM).child(genview::button(k));
     if matches!(s.walk_plan.state, PlanState::Failed(_)) {
         actions = actions.child(genview::choose_model(k, ControlSize::Regular));
     }
     let after = after.child(actions);
-    card(k, "change-walkthrough-summary", &w.title, paragraphs, Some(after))
+    view::state_card(k, "change-walkthrough-summary", &w.title, paragraphs, Some(after))
 }
 
 // ---- the player ---------------------------------------------------------------------------------------------------------------
@@ -148,27 +135,31 @@ fn player(s: &Rundr, v: &ChangeView, w: &Walkthrough, k: &Kit, space: &str) -> E
     let step = &w.steps[n];
     let side = (!super::read::rail_folded(v.tree.card_w)).then(|| view::rail_with(v, k, Some(n)));
     // Every height below is this one call's: the stage, the band, the code and the boundary's handle are built from it, and the layout reports it
-    // back with the column's size for the keys, the drag and the code's scroll.
+    // back with the column's size for the keys, the drag and the code's scroll. Under the strip the column's content sits between the room the
+    // layout left above the stage and under the panel (`Sizes::lead` and `trail`: none unless the excerpt is short and the stage and band are full).
     let sizes = sizes_of(s, v, n, k);
     v.sized.set(Some(sizes));
     let key = space.to_owned();
+    let room = |key: &'static str, height: f32| (height > 0.0).then(|| el().key(key).w_full().h(height).fill(k.c.bg_base).a11y_hidden());
     let main = col()
         .key("walk-main")
         .grow(1.0)
         .min_w(0.0)
         .min_h(0.0)
         .on_layout(move |s: &mut Rundr, r: [f32; 4]| s.walk_main_box(&key, [r[2], r[3]]))
-        .child(view::strip(v, k, Some(n), Some(WalkLayout::Play), super::read::rail_folded(v.tree.card_w)))
+        .child(view::strip(s, v, k, n, false, Some(WalkLayout::Play), super::read::rail_folded(v.tree.card_w)))
+        .children(room("walk-lead", sizes.lead))
         .child(stage(s, v, k, space, sizes.stage))
-        .child(narration(v, step, k, sizes.band))
+        .child(narration(v, step, k, sizes.band, sizes.band_lines))
         .child(transport(s, v, k, n))
         .child(super::stack::panel(s, v, step, n, k, sizes))
+        .children(room("walk-trail", sizes.trail))
         .child(handle(s, k, sizes));
     row().key("walk").w_full().grow(1.0).min_h(0.0).children(side).child(main)
 }
 
 /// After the last step of a walkthrough that has a rest: the rail with no step selected, then a strip, the closing card (see
-/// [`super::restview`]) and the transport, whose previous button goes back to the last step. No narration, no diagram, no code.
+/// [`super::restview`]) and the transport (the strip's previous arrow goes back to the last step). No narration, no diagram, no code.
 fn closing(s: &Rundr, v: &ChangeView, k: &Kit, space: &str, n: usize) -> El {
     let key = space.to_owned();
     let main = col()
@@ -177,16 +168,11 @@ fn closing(s: &Rundr, v: &ChangeView, k: &Kit, space: &str, n: usize) -> El {
         .min_w(0.0)
         .min_h(0.0)
         .on_layout(move |s: &mut Rundr, r: [f32; 4]| s.walk_main_box(&key, [r[2], r[3]]))
-        .child(super::restview::strip(v, k))
+        .child(super::restview::strip(s, v, k))
         .child(super::restview::card(v, k))
         .child(transport(s, v, k, n));
     let side = (!super::read::rail_folded(v.tree.card_w)).then(|| view::rail_with(v, k, None));
     row().key("walk").w_full().grow(1.0).min_h(0.0).children(side).child(main)
-}
-
-/// The narration's type.
-fn narration_style(k: &Kit) -> TextStyle {
-    TextStyle { size: NARRATION_SIZE, line_height: CAPTION_LINE, ..k.ty.body }
 }
 
 /// The width the caption's text is set at: the column the last layout reported, less the band's sides, and no wider than
@@ -197,7 +183,7 @@ fn narration_width(v: &ChangeView) -> f32 {
 
 /// How many lines `text` takes at the width the band has (at least one).
 fn lines_of(v: &ChangeView, text: &str, k: &Kit) -> usize {
-    let (_, height) = rune::text::measure(text, &[], narration_style(k), Some(narration_width(v)));
+    let (_, height) = rune::text::measure(text, &[], ty::narration(k), Some(narration_width(v)));
     ((height / CAPTION_LINE).round() as usize).max(1)
 }
 
@@ -221,7 +207,8 @@ pub fn sizes_of(s: &Rundr, v: &ChangeView, n: usize, k: &Kit) -> Sizes {
 /// The step's narration as a caption band under the diagram, `height` tall: the words spoken in full ink, the one being spoken in the accent
 /// on a soft accent fill, the ones to come muted. One text, its colours respanned when the lit word changes, not every frame. The lit word
 /// changes colour and background only, never weight or size, so no word's advance changes and the lines never re-wrap as the words light up.
-pub(super) fn narration(v: &ChangeView, step: &Step, k: &Kit, height: f32) -> El {
+/// The text's viewport is exactly `lines` whole lines; a band taller than those and its padding (see [`sizing`]) has its text centred in it.
+pub(super) fn narration(v: &ChangeView, step: &Step, k: &Kit, height: f32, lines: usize) -> El {
     let c = &k.c;
     let word = v.walk.word();
     let Some(schedule) = v.walk.schedule() else { return el() };
@@ -241,7 +228,7 @@ pub(super) fn narration(v: &ChangeView, step: &Step, k: &Kit, height: f32) -> El
         *cache = Some(Spans { key, spans, built });
     }
     let spans = cache.as_ref().map(|s| s.spans.clone()).unwrap_or_default();
-    let style = narration_style(k);
+    let style = ty::narration(k);
     let mut words = rich(step.narration.clone(), spans).font(style).color(c.text_muted).key("narration").w_full().max_w(NARRATION_MEASURE);
     if let Some(w) = usize::try_from(word).ok().and_then(|i| schedule.words.get(i)) {
         let wash = k.alpha(c.text_accent, if k.dark { 0.24 } else { 0.16 });
@@ -249,11 +236,11 @@ pub(super) fn narration(v: &ChangeView, step: &Step, k: &Kit, height: f32) -> El
     }
     // The viewport is the band's whole lines and nothing else (the padding is outside it), so what it hides is whole lines too, and a
     // scroll by a multiple of a line (see [`narration_top`]) never shows part of one.
-    let scroll = col().key(words_key(v.walk.step)).w_full().grow(1.0).min_h(0.0).items_center().px(NARRATION_SIDE).scroll(ScrollSpec { stick_bottom: false }).scroll_edge_fade(CAPTION_PAD).child(words);
-    let body = col().key("walk-caption").w_full().grow(1.0).min_h(0.0).py(CAPTION_PAD).child(scroll);
+    let scroll = col().key(words_key(v.walk.step)).w_full().h(lines.max(1) as f32 * CAPTION_LINE).min_h(0.0).items_center().px(NARRATION_SIDE).scroll(ScrollSpec { stick_bottom: false }).scroll_edge_fade(CAPTION_PAD).child(words);
+    let body = col().key("walk-caption").w_full().grow(1.0).min_h(0.0).py(CAPTION_PAD).justify_center().child(scroll);
     // The lit word is also named for a script (and a screen reader): its number among the words, `-1` before the first.
     let mark = el().key("walk-word-mark").absolute(0.0, 0.0).size(1.0, 1.0).a11y_hidden().label(format!("{word}/{}", schedule.words.len()));
-    col().key("walk-narration").w_full().h(height).fill(c.bg_base).child(el().key("rule").w_full().h(1.0).fill(c.border_weak).a11y_hidden()).child(body).child(mark)
+    col().key("walk-narration").w_full().h(height).fill(c.bg_base).child(el().key("rule").w_full().h(space::HAIR).fill(c.border_weak).a11y_hidden()).child(body).child(mark)
 }
 
 /// The stage: the diagram of the walkthrough in the room there is. Its size is what the layout last reported; the diagram is
@@ -282,7 +269,7 @@ fn stage(s: &Rundr, v: &ChangeView, k: &Kit, space: &str, height: f32) -> El {
             .build(k)
             .key("walk-recentre");
         let button = super::view::leaves_keys(button);
-        stage = stage.child(views::tip_keys(&s.keymap, button, "Recentre", Some("change.walk:recentre")).pin(None, Some(8.0), Some(8.0), None));
+        stage = stage.child(views::tip_keys(&s.keymap, button, "Recentre", Some("change.walk:recentre")).pin(None, Some(space::SM), Some(space::SM), None));
     }
     stage
 }
@@ -293,40 +280,30 @@ fn transport(s: &Rundr, v: &ChangeView, k: &Kit, n: usize) -> El {
     let c = &k.c;
     let count = v.steps().len();
     let playing = v.walk.playing;
-    let button = |icon: &'static rune::Icon, key: &'static str, label: &str, action: &'static str, off: bool, variant: IconButtonVariant| {
-        let b = IconButton::new(icon)
-            .control_size(ControlSize::Large)
-            .variant(variant)
-            .label(label.to_owned())
-            .disabled(off)
-            .on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.run("change.walk", serde_json::json!({ "to": action.rsplit(':').next().unwrap_or_default() }), tx))
-            .build(k)
-            .key(key);
-        let b = super::view::leaves_keys(b);
-        views::tip_keys(&s.keymap, b, label, Some(action))
-    };
     let closing = v.walk.closing;
-    let previous = button(&icons::STEP_BACK, "walk-prev", "Previous step", "change.walk:previous", v.walk.previous_live().is_none() && !closing, IconButtonVariant::GhostMuted);
-    let play = button(
-        if playing { &icons::PAUSE } else { &icons::PLAY },
-        "walk-play",
-        if playing { "Pause" } else { "Play" },
-        "change.walk:play",
-        closing,
-        IconButtonVariant::Contrast,
-    );
-    let next = button(&icons::STEP_FORWARD, "walk-next", "Next step", "change.walk:next", closing || (v.walk.next_live().is_none() && v.rest().is_empty()), IconButtonVariant::GhostMuted);
+    let play = {
+        let (label, action) = (if playing { "Pause" } else { "Play" }, "change.walk:play");
+        let b = IconButton::new(if playing { &icons::PAUSE } else { &icons::PLAY })
+            .control_size(ControlSize::Large)
+            .variant(IconButtonVariant::Contrast)
+            .label(label)
+            .disabled(closing)
+            .on_press_tx(|s: &mut Rundr, tx: &mut Tx| s.run("change.walk", serde_json::json!({ "to": "play" }), tx))
+            .build(k)
+            .key("walk-play");
+        views::tip_keys(&s.keymap, super::view::leaves_keys(b), label, Some(action))
+    };
     // One segment per step: the ones before this one full, this one filling with the position inside the step (all of them, on the closing card).
     let progress = v.walk.progress() as f32;
     let segments: Vec<El> = (0..count)
         .map(|i| {
             let fill = if i < n || closing { 1.0 } else if i == n { progress } else { 0.0 };
-            let mut track = row().key("track").w_full().h(4.0).radius(k.radius.xs).fill(c.layer_03);
+            let mut track = row().key("track").w_full().h(space::XS).radius(k.radius.xs).fill(c.layer_03);
             if fill > 0.0 {
-                track = track.child(el().key("fill").grow(fill).h(4.0).radius(k.radius.xs).fill(c.icon_accent).a11y_hidden());
+                track = track.child(el().key("fill").grow(fill).h(space::XS).radius(k.radius.xs).fill(c.icon_accent).a11y_hidden());
             }
             if fill < 1.0 {
-                track = track.child(el().grow(1.0 - fill).h(4.0).a11y_hidden());
+                track = track.child(el().grow(1.0 - fill).h(space::XS).a11y_hidden());
             }
             let title = v.steps()[i].title.clone();
             let (said, dot) = match v.look_of(i) {
@@ -338,7 +315,7 @@ fn transport(s: &Rundr, v: &ChangeView, k: &Kit, n: usize) -> El {
                 .key(format!("scrub-{i}"))
                 .grow(1.0)
                 .min_w(0.0)
-                .h(TRANSPORT_H - 12.0)
+                .h(band::TRANSPORT - space::MD)
                 .items_center()
                 .cursor(rune::Cursor::Pointer)
                 .label(said.clone())
@@ -347,7 +324,7 @@ fn transport(s: &Rundr, v: &ChangeView, k: &Kit, n: usize) -> El {
                 .child(track);
             // A step that asks for a close look is marked above its segment: a dot in the icon ink (no hue), which the words of its tooltip explain.
             if dot {
-                segment = segment.child(el().key(format!("scrub-look-{i}")).absolute(0.0, 5.0).size(6.0, 6.0).radius(3.0).fill(c.icon_base).a11y_hidden());
+                segment = segment.child(el().key(format!("scrub-look-{i}")).absolute(0.0, 5.0).size(6.0, 6.0).radius(layout::radius::circle(6.0)).fill(c.icon_base).a11y_hidden());
             }
             segment
         })
@@ -356,14 +333,14 @@ fn transport(s: &Rundr, v: &ChangeView, k: &Kit, n: usize) -> El {
         .key("walk-scrub")
         .grow(1.0)
         .min_w(0.0)
-        .gap(4.0)
+        .gap(space::XS)
         .role("progressbar")
         .label(format!("Step {} of {count}, {}%", n + 1, (progress * 100.0).round()))
         .children(segments);
     let speed = {
         let label = format!("{}x", walk_speed(v));
         let b = Button::new(label.clone())
-            .control_size(ControlSize::Small)
+            .control_size(ControlSize::Large)
             .variant(ButtonVariant::GhostMuted)
             .on_press_tx(|s: &mut Rundr, tx: &mut Tx| s.run("change.walk", serde_json::json!({ "to": "speed" }), tx))
             .build(k)
@@ -374,7 +351,7 @@ fn transport(s: &Rundr, v: &ChangeView, k: &Kit, n: usize) -> El {
     let mute = crate::speech::supported().then(|| {
         let speaking = s.settings.speak_narration;
         let b = IconButton::new(if speaking { &icons::SPEAKER } else { &icons::SPEAKER_MUTED })
-            .control_size(ControlSize::Small)
+            .control_size(ControlSize::Large)
             .variant(IconButtonVariant::GhostMuted)
             .label(if speaking { "Mute narration" } else { "Speak narration" })
             .on_press_tx(|s: &mut Rundr, tx: &mut Tx| s.run("change.walk", serde_json::json!({ "to": "mute" }), tx))
@@ -383,18 +360,8 @@ fn transport(s: &Rundr, v: &ChangeView, k: &Kit, n: usize) -> El {
         let b = super::view::leaves_keys(b);
         views::tip(b, if speaking { "Mute narration" } else { "Speak narration" }).help_keys(["space", "u"])
     });
-    let open = {
-        let b = Button::new("Open in Review")
-            .control_size(ControlSize::Small)
-            .variant(ButtonVariant::Neutral)
-            .on_press_tx(|s: &mut Rundr, tx: &mut Tx| s.run("change.walk", serde_json::json!({ "to": "open" }), tx))
-            .build(k)
-            .key("walk-open");
-        let b = super::view::leaves_keys(b);
-        views::tip(b, "Open this step in Review").help_keys(["Enter"])
-    };
-    let rule = || el().w_full().h(1.0).fill(c.border_weak).a11y_hidden();
-    let bar = row().key("walk-transport").w_full().h(TRANSPORT_H - 2.0).px(14.0).gap(8.0).center_y().child(previous).child(play).child(next).child(scrub).child(speed).children(mute).child(open);
+    let rule = || el().w_full().h(space::HAIR).fill(c.border_weak).a11y_hidden();
+    let bar = row().key("walk-transport").w_full().h(band::TRANSPORT - 2.0 * space::HAIR).px(space::INSET).gap(space::SM).center_y().child(play).child(scrub).child(speed).children(mute);
     col().key("walk-transport-bar").w_full().child(rule().key("rule-top")).child(bar).child(rule().key("rule-bottom"))
 }
 
@@ -414,7 +381,7 @@ fn handle(s: &Rundr, k: &Kit, sizes: Sizes) -> El {
     let line = el().key("walk-code-line").w_full().h(GRAB_LINE).fill(k.c.border_focus).inert().a11y_hidden();
     let line = if dragging { line } else { line.group_opacity(0.0, 1.0) };
     // Its bottom edge is `GRAB_H / 2 + 0.5` below the boundary: three points of it are over the stage side and four over the code's.
-    let below = sizes.code - (GRAB_H + 1.0) / 2.0;
+    let below = sizes.trail + sizes.code - (GRAB_H + 1.0) / 2.0;
     col()
         .key("walk-code-resize")
         .hover_group()
@@ -451,8 +418,8 @@ pub fn footer(s: &Rundr, v: &ChangeView, k: &Kit) -> El {
     row()
         .key("change-footer")
         .w_full()
-        .h(28.0)
-        .px(14.0)
+        .h(band::FOOTER)
+        .px(space::INSET)
         .center_y()
         .fill(c.layer_01)
         .child(text(line).font(k.ty.small).color(c.text_faint).truncate().key("change-hint").grow(1.0).min_w(0.0))

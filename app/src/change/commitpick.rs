@@ -7,6 +7,7 @@
 //! The control does not take the keyboard ([`super::view::leaves_keys`]), so however the popover closes the keys are the view's again;
 //! `space c` opens it, and `]g` and `[g` move through the commits without it.
 
+use super::layout::{self, band, control, space, ty};
 use super::{ChangeView, uncommitted};
 use super::commits::{Listing, Pick as Source, Tick, short};
 use super::view::leaves_keys;
@@ -24,11 +25,14 @@ pub const ALL: &str = "All changes";
 pub const FOOTER: &str = "Removed lines count in All changes only";
 
 const WIDTH: f32 = 560.0;
-const ROW_H: f32 = 28.0;
+const ROW_H: f32 = layout::row::LIST;
 const LIST_MAX: f32 = 336.0;
 /// The control's least and most width in the header's first row, in points: it shrinks to the least before the row gives anything else up (see
 /// `header`, which budgets the row with it).
 pub(super) const MIN_W: f32 = 150.0;
+/// How far the control's box starts inside the header's 14 pt inset (its box is at card + 8, so its open-state fill clears the card's edge by 8): the
+/// header gives it this as a leading margin, and the control pads its content by the same, so the branch glyph is on the 14 pt line.
+pub(super) const LEAD: f32 = space::LINE;
 const MAX_W: f32 = 440.0;
 /// The id of the "All changes" row; a commit's row is its full id.
 const ALL_ID: &str = "all";
@@ -200,7 +204,7 @@ fn active(pick: &Pick, entries: &[Entry], shown: &[usize]) -> Option<usize> {
 /// the chevron, the gap between them and the button's padding. What the header budgets its first row with; the control itself flexes.
 pub(super) fn natural_w(v: &ChangeView, k: &Kit) -> f32 {
     let words = rune::text::measure(&v.source_text(), &[], TextStyle { weight: 560.0, ..k.ty.ui }, None).0;
-    (words + 16.0 + 16.0 + 4.0 + 40.0).clamp(MIN_W, MAX_W)
+    (words + 2.0 * layout::icon::REGULAR + 2.0 * space::XS + 2.0 * LEAD).clamp(MIN_W, MAX_W)
 }
 
 /// The header's control and, while it is open, the popover under it.
@@ -218,7 +222,7 @@ pub(super) fn build(s: &Rundr, v: &ChangeView, k: &Kit, layer: &mut Vec<El>) -> 
         .icon(&icons::BRANCH)
         .expanded(open)
         .label_with(move |font, ink| {
-            row().key("source").gap(4.0).center_y().min_w(0.0).shrink().child(text(words).font(TextStyle { weight: 560.0, ..font }).color(ink).truncate().shrink().min_w(0.0).key("source-text")).child(icon(&icons::CHEVRON_DOWN, 16.0).color(muted).key("source-chevron"))
+            row().key("source").gap(space::XS).center_y().min_w(0.0).shrink().child(text(words).font(TextStyle { weight: 560.0, ..font }).color(ink).truncate().shrink().min_w(0.0).key("source-text")).child(icon(&icons::CHEVRON_DOWN, layout::icon::REGULAR).color(muted).key("source-chevron"))
         })
         .on_press_tx(|s: &mut Rundr, _tx: &mut Tx| {
             if s.change_commits.is_open() {
@@ -228,6 +232,9 @@ pub(super) fn build(s: &Rundr, v: &ChangeView, k: &Kit, layer: &mut Vec<El>) -> 
             }
         })
         .build(k)
+        .px(LEAD)
+        .gap(space::XS)
+        .justify_start()
         .key("change-commits-button")
         .shrink()
         .min_w(MIN_W)
@@ -238,10 +245,10 @@ pub(super) fn build(s: &Rundr, v: &ChangeView, k: &Kit, layer: &mut Vec<El>) -> 
         _ => "Choose what to read: All changes, the uncommitted changes or one commit".to_owned(),
     };
     let button = views::tip(leaves_keys(button), &tip).help_keys(["space", "c"]);
-    let anchor = row().key("change-commits-trigger").shrink().min_w(MIN_W).child(button);
+    let anchor = row().key("change-commits-trigger").shrink().min_w(MIN_W).ml(-LEAD).child(button);
     if open {
         layer.push(scrim("change-commits-scrim", |s: &mut Rundr| s.change_commits.close()));
-        layer.push(popover::anchored(k, popover::raised(k, content(s, v, k), k.radius.md), "change-commits-trigger", Placement::BottomStart, 4.0));
+        layer.push(popover::anchored(k, popover::raised(k, content(s, v, k), k.radius.md), "change-commits-trigger", Placement::BottomStart, space::XS));
     }
     anchor
 }
@@ -256,7 +263,7 @@ fn content(s: &Rundr, v: &ChangeView, k: &Kit) -> El {
     let field = TextInput::new(&s.change_commits.search)
         .plain()
         .leading_icon(k.glyph.search)
-        .height(36.0)
+        .height(band::SECOND)
         .width(None)
         .placeholder("Find a commit by subject or id\u{2026}")
         .label("Find a commit")
@@ -281,9 +288,9 @@ fn content(s: &Rundr, v: &ChangeView, k: &Kit) -> El {
         .scroll(ScrollSpec { stick_bottom: false })
         .clip_soft(0.0)
         .child(rows);
-    let none = el().key("empty").h(if empty { ROW_H } else { 0.0 }).px(8.0).center_y().clip_soft(0.0).opacity(if empty { 1.0 } else { 0.0 }).child(text(empty_words(v)).font(k.ty.ui_compact).color(c.text_weak));
-    let list = col().key("results").w_full().padding(4.0).shrink().min_h(0.0).child(viewport).child(none);
-    let footer = row().key("footer").w_full().h(32.0).px(12.0).center_y().child(text(FOOTER).font(k.ty.small).color(c.text_faint).single_line().key("footer-text"));
+    let none = el().key("empty").h(if empty { ROW_H } else { 0.0 }).px(space::SM).center_y().clip_soft(0.0).opacity(if empty { 1.0 } else { 0.0 }).child(text(empty_words(v)).font(k.ty.ui_compact).color(c.text_weak));
+    let list = col().key("results").w_full().padding(space::XS).shrink().min_h(0.0).child(viewport).child(none);
+    let footer = row().key("footer").w_full().h(layout::row::TALL).px(space::MD).center_y().child(text(FOOTER).font(k.ty.small).color(c.text_faint).single_line().key("footer-text"));
     col()
         .key("change-commits-popover")
         .role("dialog")
@@ -291,10 +298,11 @@ fn content(s: &Rundr, v: &ChangeView, k: &Kit) -> El {
         .w(WIDTH)
         .shrink()
         .min_h(0.0)
-        .child(row().key("header").w_full().px(4.0).child(field))
-        .child(el().key("divider").w_full().h(1.0).fill(c.border_weak).a11y_hidden())
+        .max_h(layout::dialog::max_h(super::fence::window_h()))
+        .child(row().key("header").w_full().px(space::XS).child(field))
+        .child(el().key("divider").w_full().h(space::HAIR).fill(c.border_weak).a11y_hidden())
         .child(list)
-        .child(el().key("footer-divider").w_full().h(1.0).fill(c.border_weak).a11y_hidden())
+        .child(el().key("footer-divider").w_full().h(space::HAIR).fill(c.border_weak).a11y_hidden())
         .child(footer)
 }
 
@@ -319,11 +327,11 @@ fn entry_row(k: &Kit, e: &Entry, active: bool, pos: usize, of: usize) -> El {
         format!("{} {}", e.short, e.subject)
     };
     // The tick is there only for a commit every line of which has been seen: a script finds it by its key.
-    let mut slot = el().key("tick-slot").size(16.0, 16.0).center().a11y_hidden();
+    let mut slot = el().key("tick-slot").size(control::BOX, control::BOX).center().a11y_hidden();
     if e.done {
-        slot = slot.child(icon(k.glyph.check_small, 14.0).color(c.success.icon).key("tick"));
+        slot = slot.child(icon(k.glyph.check_small, layout::icon::SMALL).color(c.success.icon).key("tick"));
     } else if e.half {
-        slot = slot.child(icon(&icons::MINUS, 14.0).color(c.success.icon).key("tick-half").help(FOOTER));
+        slot = slot.child(icon(&icons::MINUS, layout::icon::SMALL).color(c.success.icon).key("tick-half").help(FOOTER));
     }
     let mut item = row()
         .key(row_key(&e.id))
@@ -333,10 +341,10 @@ fn entry_row(k: &Kit, e: &Entry, active: bool, pos: usize, of: usize) -> El {
         .focus_selected(active)
         .w_full()
         .h(ROW_H)
-        .px(8.0)
-        .gap(8.0)
+        .px(space::SM)
+        .gap(space::SM)
         .center_y()
-        .radius(4.0)
+        .radius(k.radius.sm)
         .fill(if active { c.hover } else { Color::TRANSPARENT })
         .cursor(Cursor::Pointer)
         .child(slot);
@@ -352,18 +360,18 @@ fn entry_row(k: &Kit, e: &Entry, active: bool, pos: usize, of: usize) -> El {
         if !e.disabled {
             item = item
                 .child(text(e.detail.clone()).font(k.ty.small).color(c.text_faint).single_line().key("detail"))
-                .child(row().key("delta").gap(6.0).w(72.0).justify_end().child(text(format!("+{}", e.adds)).font(k.ty.small).color(c.success.fg).single_line().key("adds")).child(text(format!("\u{2212}{}", e.dels)).font(k.ty.small).color(c.danger.fg).single_line().key("dels")));
+                .child(row().key("delta").gap(space::XS).w(72.0).justify_end().child(text(format!("+{}", e.adds)).font(ty::list_code(k)).color(c.success.fg).single_line().key("adds")).child(text(format!("\u{2212}{}", e.dels)).font(ty::list_code(k)).color(c.danger.fg).single_line().key("dels")));
         }
     } else {
         let sha_color = if e.current { c.text_accent } else { c.text_muted };
-        item = item.child(text(e.short.clone()).font(k.ty.mono).color(sha_color).single_line().key("sha").w(64.0));
+        item = item.child(text(e.short.clone()).font(ty::list_code(k)).color(sha_color).single_line().key("sha").w(64.0));
         item = item.child(text(e.subject.clone()).font(k.ty.ui_compact).color(c.text_base).grow(1.0).shrink().min_w(0.0).truncate().key("subject"));
         if e.merge {
             item = item.child(text("merge").font(k.ty.small).color(c.text_faint).single_line().key("merge"));
         }
         item = item
             .child(text(e.age.clone()).font(k.ty.small).color(c.text_faint).single_line().key("age"))
-            .child(row().key("delta").gap(6.0).w(72.0).justify_end().child(text(format!("+{}", e.adds)).font(k.ty.small).color(c.success.fg).single_line().key("adds")).child(text(format!("\u{2212}{}", e.dels)).font(k.ty.small).color(c.danger.fg).single_line().key("dels")));
+            .child(row().key("delta").gap(space::XS).w(72.0).justify_end().child(text(format!("+{}", e.adds)).font(ty::list_code(k)).color(c.success.fg).single_line().key("adds")).child(text(format!("\u{2212}{}", e.dels)).font(ty::list_code(k)).color(c.danger.fg).single_line().key("dels")));
     }
     item.disabled(e.disabled).on_hover(move |s: &mut Rundr| s.change_commits.highlight = Some(hover_id.clone())).on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.change_commits_choose(&id, tx))
 }
@@ -444,6 +452,7 @@ pub(super) fn walkthrough_card(v: &ChangeView, k: &Kit) -> El {
     let steps: Vec<(usize, &str)> = v.all_ref().steps().iter().enumerate().filter(|(_, st)| st.paths().iter().any(|p| paths.contains(p))).map(|(n, st)| (n, st.title.as_str())).collect();
     let back = Button::new("Go to All changes")
         .variant(ButtonVariant::Neutral)
+        .control_size(ControlSize::Regular)
         .on_press_tx(|s: &mut Rundr, tx: &mut Tx| s.run("change.commit", json!({ "to": "all" }), tx))
         .build(k)
         .key("commit-card-all");
@@ -454,21 +463,14 @@ pub(super) fn walkthrough_card(v: &ChangeView, k: &Kit) -> El {
     } else {
         ("The walkthrough covers all changes", "It explains the whole change, so it is read in All changes. This commit is one part of it.")
     };
-    let mut card = col()
-        .key(if worktree { "worktree-walkthrough" } else { "commit-walkthrough" })
-        .w(420.0)
-        .gap(10.0)
-        .items_center()
-        .child(text(title).font(k.ty.body_medium).color(c.text_base).key("title").wrap())
-        .child(text(detail).font(k.ty.ui).color(c.text_muted).key("detail").wrap())
-        .child(leaves_keys(back));
+    let mut under = col().key("commit-card-actions").gap(space::MD).child(leaves_keys(back));
     if !steps.is_empty() && !worktree {
-        let mut list = col().key("commit-steps").w_full().gap(2.0).items_start().child(text("Steps in this commit's files").font(k.ty.small_medium).color(c.text_faint).key("heading"));
+        let mut list = col().key("commit-steps").w_full().items_start().child(text("Steps in this commit's files").font(ty::group_label(k)).color(c.text_faint).key("heading"));
         for (n, title) in steps {
             let link = Button::new(format!("{}. {title}", n + 1)).variant(ButtonVariant::Ghost).control_size(ControlSize::Small).on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.change_commit_step(n, tx)).build(k).key(format!("commit-step-{n}"));
             list = list.child(leaves_keys(link));
         }
-        card = card.child(list);
+        under = under.child(list);
     }
-    col().key("change-body").w_full().grow(1.0).min_h(0.0).center().child(card)
+    super::view::state_card(k, if worktree { "worktree-walkthrough" } else { "commit-walkthrough" }, title, vec![("detail", detail.to_owned(), c.text_muted)], Some(under))
 }

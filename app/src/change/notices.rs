@@ -15,6 +15,7 @@
 //! no key starts it (the button is out of the keyboard's reach, as the strip's was, and the palette has the command).
 
 use super::view::leaves_keys;
+use super::layout::{self, control, space};
 use super::{ChangeView, Mode};
 use crate::state::Rundr;
 use crate::views;
@@ -37,13 +38,13 @@ pub const TARGET: &str = "change-target";
 pub const REFRESH: &str = "change-refresh";
 pub const RELOAD: &str = "change-reload";
 
-const CHIP_H: f32 = 20.0;
-const CHIP_PX: f32 = 6.0;
+const CHIP_H: f32 = control::SMALL;
+const CHIP_PX: f32 = space::SM;
 /// The warning glyph or the spinner at the start of a chip, and the gap after it.
-const LEAD_W: f32 = 14.0;
-const LEAD_GAP: f32 = 4.0;
+const LEAD_W: f32 = layout::icon::SMALL;
+const LEAD_GAP: f32 = space::XS;
 /// The gap between chips.
-const GAP: f32 = 4.0;
+const GAP: f32 = space::XS;
 /// What the sub-bar's figures keep before the chips take the room: the files viewed and the commits figure, whole.
 pub const FIGURES_LEAST: f32 = 240.0;
 
@@ -235,6 +236,8 @@ pub(super) fn build(s: &Rundr, v: &ChangeView, space: &str, k: &Kit, layer: &mut
         .trigger(chips)
         .open(open)
         .placement(Placement::BottomEnd)
+        .gutter(space::XS)
+        .padding(space::MD)
         .on_close(|s: &mut Rundr| s.change_notices_open = false);
     if open {
         popover = popover.child(body(k, &notices));
@@ -252,18 +255,18 @@ pub(super) fn build(s: &Rundr, v: &ChangeView, space: &str, k: &Kit, layer: &mut
 /// The popover's body: each notice's heading, its paragraphs and its button, a hairline between notices.
 fn body(k: &Kit, notices: &[Notice]) -> El {
     let c = &k.c;
-    let mut list = col().key("change-notices-list").w_full().gap(12.0);
+    let mut list = col().key("change-notices-list").w_full().gap(space::MD);
     for (i, n) in notices.iter().enumerate() {
         if i > 0 {
-            list = list.child(el().key(format!("divider-{i}")).w_full().h(1.0).fill(c.border_weak).a11y_hidden());
+            list = list.child(el().key(format!("divider-{i}")).w_full().h(space::HAIR).fill(c.border_weak).a11y_hidden());
         }
-        let mut one = col().key(format!("notice-{}", n.key)).w_full().gap(6.0);
+        let mut one = col().key(format!("notice-{}", n.key)).w_full().gap(space::SM);
         one = one.child(text(n.title.clone()).font(k.ty.small_medium).color(c.text_base).key("title").wrap());
         for (p, paragraph) in n.detail.iter().enumerate() {
             one = one.child(text(paragraph.clone()).font(k.ty.small).color(c.text_muted).key(format!("detail-{p}")).wrap());
         }
         if n.busy {
-            one = one.child(row().key("busy").gap(8.0).center_y().child(Spinner::new().size(LEAD_W).color(c.icon_muted).build(k)).child(text("Refreshing\u{2026}").font(k.ty.small).color(c.text_muted).single_line()));
+            one = one.child(row().key("busy").gap(space::SM).center_y().child(Spinner::new().size(LEAD_W).color(c.icon_muted).build(k)).child(text("Refreshing\u{2026}").font(k.ty.small).color(c.text_muted).single_line()));
         }
         if let Some(action) = n.action {
             let button = Button::new(action.label())

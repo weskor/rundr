@@ -35,7 +35,7 @@ fn shrink(r: Rect, by: f32) -> Rect {
 /// What every drawing must hold, in `size`: the scale in its limits, boxes inside the drawing with the padding, none on another, labels
 /// inside and clear of every box, and each edge's line from the edge of its source box to the edge of its target's.
 fn holds(p: &Placed, size: [f32; 2], what: &str) {
-    assert!((MIN_SCALE..=MAX_SCALE).contains(&p.scale), "{what}: scale {}", p.scale);
+    assert!((MIN_SCALE..=UPSCALE_MAX).contains(&p.scale), "{what}: scale {}", p.scale);
     assert_eq!(p.size, size, "{what}: placed in the box it was given");
     assert!(p.extent[0] >= size[0] && p.extent[1] >= size[1], "{what}: the drawing {:?} is at least the box {size:?}", p.extent);
     let extent = p.extent;
@@ -153,7 +153,7 @@ fn two_nodes_and_an_edge_sit_inside_the_box_left_to_right_with_the_line_between_
     let p = layout(&nodes, &edges, size);
     holds(&p, size, "two nodes");
     reads(&p, &edges, "two nodes");
-    assert_eq!((p.dir, p.scale), (Dir::LeftRight, MAX_SCALE), "two nodes in a big box are drawn at the most they are scaled up to");
+    assert_eq!((p.dir, p.scale), (Dir::LeftRight, UPSCALE_MAX), "two nodes in a big box are drawn at the most they are scaled up to");
     assert_eq!(p.extent, size, "and fit");
     let (a, b) = (p.node("a").unwrap(), p.node("b").unwrap());
     assert!(a.rect[0] + a.rect[2] < b.rect[0], "the target is right of the source");
@@ -174,6 +174,30 @@ fn two_nodes_and_an_edge_sit_inside_the_box_left_to_right_with_the_line_between_
     reads(&q, &edges, "two nodes in a narrow box");
     assert_eq!(q.dir, Dir::TopBottom, "top to bottom when that fits and left to right does not");
     assert!(q.scale >= 1.0);
+}
+
+#[test]
+fn a_small_drawing_is_scaled_up_to_one_and_six_tenths_and_never_further_and_its_text_only_ever_grows() {
+    assert_eq!(UPSCALE_MAX, 1.6);
+    let nodes = vec![node("a", "Parser", NodeKind::Module), node("b", "Header", NodeKind::Type)];
+    let edges = vec![edge("a", "b", Some("builds"))];
+    // However big the stage, the drawing stops at 1.6 and sits centred in it; the node boxes are the size they were built at, drawn that many times.
+    for size in [[900.0, 400.0], [1044.0, 560.0], [1600.0, 900.0]] {
+        let p = layout(&nodes, &edges, size);
+        assert_eq!(p.scale, UPSCALE_MAX, "{size:?}");
+        for n in &p.nodes {
+            assert!(n.rect[2] >= (n.size[0] * UPSCALE_MAX).round() - 1.0 && n.rect[3] >= (n.size[1] * UPSCALE_MAX).round() - 1.0, "{size:?}: {} is {:?} for a box built at {:?}", n.id, n.rect, n.size);
+        }
+    }
+    // A stage only 1.3 times as wide as the drawing needs draws it at less than 1.6 and more than 1: it fills the stage, it does not stop at either end.
+    let wide = layout(&nodes, &edges, [900.0, 400.0]);
+    let span = wide.nodes.iter().map(|n| n.rect[0] + n.rect[2]).fold(0.0f32, f32::max) - wide.nodes.iter().map(|n| n.rect[0]).fold(f32::MAX, f32::min);
+    let tight = [span / UPSCALE_MAX * 1.3 + 2.0 * (PAD + 1.0), 400.0];
+    let q = layout(&nodes, &edges, tight);
+    assert!(q.scale > 1.0 && q.scale < UPSCALE_MAX, "{}", q.scale);
+    // What a stage needs is the drawing at scale 1 (and its padding), whatever the upscale: the layout around the stage gives it the rest.
+    let need = needs(&nodes, &edges, 1044.0, 400.0);
+    assert!(need.full > 2.0 * (PAD + 1.0) && need.full < 400.0, "{need:?}");
 }
 
 #[test]
@@ -352,7 +376,7 @@ fn a_drawing_in_its_stage_is_scaled_within_its_limits_and_pans_with_the_steps_fo
         let plan = reveal::plan(&w.nodes, &w.edges, &w.steps);
         for size in STAGES {
             let p = layout(&w.nodes, &w.edges, size);
-            assert!((MIN_SCALE..=MAX_SCALE).contains(&p.scale), "{name} {size:?}: {}", p.scale);
+            assert!((MIN_SCALE..=UPSCALE_MAX).contains(&p.scale), "{name} {size:?}: {}", p.scale);
             for (n, step) in w.steps.iter().enumerate() {
                 let frame = Frame { walkthrough: w, plan: &plan, step: n, t: 0.0, total: 10.0, playing: false };
                 let pan = pan_of(&p, &frame);
@@ -539,4 +563,76 @@ fn diagram2_in_the_three_real_walkthroughs_no_label_is_cut_and_each_one_over_28_
     }
     eprintln!("{} of {all} real node labels wrap onto two lines, none is cut:\n{}", wrapped.len(), wrapped.join("\n"));
     assert_eq!((wrapped.len(), all), (1, 31));
+}
+
+/// The bounding box of the nodes of `p`, as it is drawn.
+fn span(p: &Placed) -> [f32; 2] {
+    let lo = |a: usize| p.nodes.iter().map(|n| n.rect[a]).fold(f32::MAX, f32::min);
+    let hi = |a: usize| p.nodes.iter().map(|n| n.rect[a] + n.rect[a + 2]).fold(f32::MIN, f32::max);
+    [hi(0) - lo(0), hi(1) - lo(1)]
+}
+
+#[test]
+fn a_drawing_smaller_than_its_stage_is_drawn_up_to_the_least_of_one_and_six_tenths_and_four_fifths_of_the_stage_across_and_one_that_fills_it_is_drawn_as_it_is() {
+    let (nodes, edges) = chain(3);
+    let big = layout(&nodes, &edges, [2400.0, 1400.0]);
+    assert_eq!((big.dir, big.scale), (Dir::LeftRight, UPSCALE_MAX));
+    let natural = [span(&big)[0] / big.scale, span(&big)[1] / big.scale];
+    // The stage's width decides: four fifths of it is what the drawing may take, so it is drawn at 0.8 * width / natural width, whatever is left of the 1.6.
+    for want in [1.1f32, 1.25, 1.4, 1.55] {
+        let size = [(natural[0] * want / FILL).round(), 600.0];
+        let p = layout(&nodes, &edges, size);
+        holds(&p, size, "a stage that bounds the scale");
+        assert!((p.scale - want).abs() < 0.02, "a stage {:.0} wide for a drawing {:.0} wide: {} and not {want}", size[0], natural[0], p.scale);
+        let across = span(&p)[0];
+        assert!((across - FILL * size[0]).abs() <= 2.0, "it takes four fifths of the stage across: {across} of {}", size[0]);
+        // Centred in the stage both ways, to within a point.
+        let (left, right) = (p.nodes.iter().map(|n| n.rect[0]).fold(f32::MAX, f32::min), size[0] - p.nodes.iter().map(|n| n.rect[0] + n.rect[2]).fold(f32::MIN, f32::max));
+        assert!((left - right).abs() <= 1.0, "centred across: {left} and {right}");
+        let (top, bottom) = (p.nodes.iter().map(|n| n.rect[1]).fold(f32::MAX, f32::min), size[1] - p.nodes.iter().map(|n| n.rect[1] + n.rect[3]).fold(f32::MIN, f32::max));
+        assert!((top - bottom).abs() <= 1.0, "centred down: {top} and {bottom}");
+    }
+    // A stage with room to spare is the 1.6 cap; one the drawing only just fits (less than a quarter more across) draws it as it is, not larger.
+    assert_eq!(layout(&nodes, &edges, [natural[0] * 3.0, 600.0]).scale, UPSCALE_MAX);
+    let tight = [natural[0] + 2.0 * (PAD + 1.0) + 2.0, 600.0];
+    assert_eq!(layout(&nodes, &edges, tight).scale, 1.0, "a drawing that fills its stage is drawn at its own size");
+    // The text of a node only grows from the scale it is built at: a node is its built size times the scale, at least.
+    for n in &layout(&nodes, &edges, [natural[0] * 1.25 / FILL, 600.0]).nodes {
+        assert!(n.rect[2] >= n.size[0].round() - 1.0 && n.rect[3] >= n.size[1].round() - 1.0, "{} is {:?} for a box built at {:?}", n.id, n.rect, n.size);
+    }
+}
+
+#[test]
+fn a_step_is_framed_on_what_it_shows_the_nodes_that_came_in_centred_in_the_stage_and_as_large_as_the_cap_and_four_fifths_of_the_stage_allow() {
+    let mut framed = 0;
+    let mut all = real();
+    all.push(("fixture".to_owned(), fixture::walkthrough()));
+    for (name, w) in &all {
+        let plan = reveal::plan(&w.nodes, &w.edges, &w.steps);
+        for size in [[1044.0, 508.0], [1500.0, 700.0], [1600.0, 900.0], [723.0, 395.0]] {
+            let p = layout(&w.nodes, &w.edges, size);
+            for n in 0..w.steps.len() {
+                let frame = Frame { walkthrough: w, plan: &plan, step: n, t: 0.0, total: 10.0, playing: false };
+                let what = format!("{name} {size:?} step {n}");
+                let f = framing(&p, &frame);
+                if p.scrolls() {
+                    assert_eq!(f, Framing::NONE, "{what}: a drawing larger than its stage scrolls and is not framed");
+                    continue;
+                }
+                let Some(b) = shown(&p, &frame) else { continue };
+                assert!(f.zoom >= 1.0 && p.scale * f.zoom <= UPSCALE_MAX + 0.001, "{what}: zoom {} on a drawing at {}", f.zoom, p.scale);
+                assert!(f.zoom <= 1.0 + 0.001 || (b[2] * f.zoom <= FILL * size[0] + 0.5 && b[3] * f.zoom <= FILL * size[1] + 0.5), "{what}: a zoomed view takes at most four fifths of the stage: {b:?} x {}", f.zoom);
+                // Where the middle of what is shown is drawn: about the middle of the drawing, then moved by the shift.
+                for a in 0..2 {
+                    let c = p.extent[a] / 2.0;
+                    let at = c + f.zoom * (b[a] + b[a + 2] / 2.0 - c) + f.shift[a];
+                    assert!((at - size[a] / 2.0).abs() <= 1.0, "{what}: the shown nodes are centred on axis {a}: {at} for a stage {}", size[a]);
+                }
+                if f != Framing::NONE {
+                    framed += 1;
+                }
+            }
+        }
+    }
+    assert!(framed > 0, "some step of some real walkthrough shows a part of its drawing and is framed");
 }

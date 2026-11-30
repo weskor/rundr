@@ -211,6 +211,7 @@ pub(super) fn menu(s: &Rundr, v: Option<&ChangeView>, k: &Kit, layer: &mut Vec<E
         .open(s.change_options_open)
         .min_width(MENU_W)
         .placement(rune_kit::Placement::BottomEnd)
+        .gutter(super::layout::space::XS)
         .on_close(|s: &mut Rundr| s.change_options_open = false);
     menu = menu
         .item(MenuItem::new("Hide whitespace changes").checked(st.change_hide_whitespace).shortcut("space w").on_select_tx(|s: &mut Rundr, tx: &mut Tx| s.change_pick_option(Opt::Whitespace, None, tx)))

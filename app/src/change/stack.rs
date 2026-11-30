@@ -1,27 +1,28 @@
 //! The Walkthrough player's code panel: a step's excerpts stacked, each under its own header (the file's icon and path, the signature of its hunk
 //! and what the excerpt adds and removes), with its caption under the header, its lines on Review's column grid and its notes listed under the lines.
 //! A step with one excerpt and no caption or notes is what the panel always was. The first excerpt's header is the panel's fixed head; the
-//! others scroll with the lines.
+//! others scroll with the lines. In the player a header is the press that opens its excerpt in Review ([`open_head`]); Read draws its own.
 //!
 //! A note's letter (A, B, C... in order across the whole step, `rundr_explain::model::note_letter`) stands in column A of the line it is on, in
 //! place of the seen mark, and again in column A before the note's words under the excerpt: the same grid as the lines, so nothing here is off it.
 //! When an excerpt's hunk is not in this diff the excerpt's own text is shown, without numbers.
 
-use super::layout::{self, GAP, ICON, SLOT, TEXT_PAD, TRAIL};
+use super::layout::{self, COUNTS_END, GAP, ICON, SLOT, TEXT_PAD, TRAIL, space};
 use super::sizing::{HEAD_H, Sizes};
 use super::stale;
 use super::steps;
 use super::view::{self, ADV, CodeLine, LINE_H, Look};
 use super::ChangeView;
 use crate::state::Rundr;
-use rune::{ScrollSpec, Tx, col, el, icon, row, text, El};
+use crate::views;
+use rune::{Cursor, ScrollSpec, Tx, col, el, icon, row, text, El};
 use rune_kit::diff::LineKind;
 use rune_kit::Kit;
 use rune_theme_opencode::file_icons;
 use rundr_explain::model::{ExcerptNote, ExcerptRef, Step};
 
-/// The rows a header and its rule take in the scroll (`HEAD_H` is 36 and a row 20, so a header rounds up to two).
-const HEADER_ROWS: usize = 2;
+/// The rows a header and its rule take in the scroll (`HEAD_H` is 41 and a row 20, so a header rounds up to three).
+const HEADER_ROWS: usize = 3;
 /// How wide a character of a note's words is taken to be when counting how many lines they wrap to: the proportional face is a little narrower
 /// than the code's.
 const NOTE_ADV: f32 = ADV * 0.9;
@@ -31,6 +32,11 @@ const NOTE_SIDE: f32 = 120.0;
 /// The key of the n-th excerpt's header: the fixed head of the panel for the first, a row of the scroll for the others.
 fn head_key(i: usize) -> String {
     if i == 0 { "walk-code-head".to_owned() } else { format!("walk-code-head-{i}") }
+}
+
+/// The key of the "Open in Review" words in the n-th excerpt's header (the player's only: Read's headers say nothing of it).
+fn open_key(i: usize) -> String {
+    if i == 0 { "walk-code-open".to_owned() } else { format!("walk-code-open-{i}") }
 }
 
 /// The key of a line's row: `l<line>` in the first excerpt (as it always was), `e<n>l<line>` in the others.
@@ -105,8 +111,11 @@ pub(super) struct Reading<'a> {
     pub(super) cursor: Option<u32>,
 }
 
-/// The header of an excerpt: the file's icon and path, the signature, what the excerpt adds and removes, on a row [`HEAD_H`] less its rule tall.
-pub(super) fn head(l: &Look, digits: u32, key: String, path: &str, title: String, adds: usize, dels: usize) -> El {
+/// The header of an excerpt: the file's icon and path, the signature, what the excerpt adds and removes, on a row [`HEAD_H`] less its rule tall. With
+/// `open` (the key of its words) it says "Open in Review" in small muted text before the counts: the player's header is the press that opens it
+/// (see [`open_head`]), and the words are in the trailing space, so `+N −M` stays on column D.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn head(l: &Look, digits: u32, key: String, path: &str, title: String, adds: usize, dels: usize, open: Option<String>) -> El {
     let kind = icon(file_icons::file(path), ICON).key("file-icon").a11y_hidden();
     let mut cell = row()
         .key("cell")
@@ -115,15 +124,36 @@ pub(super) fn head(l: &Look, digits: u32, key: String, path: &str, title: String
         .items_center()
         .gap(GAP)
         .pl(TEXT_PAD)
-        .pr(TRAIL)
-        .child(row().key("path").items_center().min_w(0.0).shrink().child(view::path_el(l, path)))
+        .pr(COUNTS_END)
+        // The path keeps its width (its directory still gives way inside it, see `path_el`) and the signature is what is cut first.
+        .child(row().key("path").items_center().child(view::path_el(l, path)))
         .child(text(title).font(l.small).color(l.muted).truncate().min_w(0.0).shrink().key("signature"))
         .child(row().key("space").grow(1.0).a11y_hidden());
+    if let Some(key) = open {
+        cell = cell.child(text("Open in Review").font(l.small).color(l.muted).single_line().key(key));
+    }
     if let Some(d) = view::delta(l, adds, dels) {
         cell = cell.child(d);
     }
-    let lead = view::lead(l, digits, HEAD_H - 1.0, el().key("slot").size(SLOT, SLOT).a11y_hidden(), Some(kind));
-    row().key(key).w_full().h(HEAD_H - 1.0).items_center().fill(l.header_bg).child(lead).child(cell)
+    let lead = view::lead(l, digits, HEAD_H - space::HAIR, el().key("slot").size(SLOT, SLOT).a11y_hidden(), Some(kind));
+    row().key(key).w_full().h(HEAD_H - space::HAIR).items_center().fill(l.header_bg).child(lead).child(cell)
+}
+
+/// The player's header of excerpt `i` of the step as a press: it opens that excerpt in Review (the first, the step, which is what `Enter` does and
+/// what the transport's "Open in Review" button did). Pointer cursor and the kit's hover fill as Read's header, a button for assistive technology
+/// named for the path, and a tooltip (with the key for the first); it leaves the keys with the view.
+fn open_head(l: &Look, head: El, i: usize, path: &str) -> El {
+    let head = head.cursor(Cursor::Pointer).hover(l.hover).role("button").label(format!("Open in Review: {path}"));
+    if i == 0 {
+        let head = head.on_press_tx(|s: &mut Rundr, tx: &mut Tx| s.run("change.walk", serde_json::json!({ "to": "open" }), tx));
+        return views::tip(super::view::leaves_keys(head), "Open this step in Review").help_keys(["Enter"]);
+    }
+    let head = head.on_press_tx(move |s: &mut Rundr, tx: &mut Tx| {
+        if let Some(id) = s.change_front().map(str::to_owned) {
+            s.read_open_excerpt(&id, i, tx);
+        }
+    });
+    views::tip(super::view::leaves_keys(head), "Open this excerpt in Review")
 }
 
 /// The columns A and B of a row that has none of their contents (a caption's, a note's text): the bar's width, the slot (with `mark` in it) and
@@ -287,7 +317,7 @@ pub(super) fn part(v: &ChangeView, l: &Look, k: &Kit, i: usize, e: &ExcerptRef, 
         .map(|(letter, _, n)| note(l, digits, format!("note-{letter}"), *letter, n, numbers.get(n.line as usize).copied().flatten()))
         .collect();
     let caption = (!e.caption.is_empty()).then(|| caption(l, digits, format!("caption-{i}"), e.caption));
-    Part { head: head(l, digits, head_key(i), e.path, title, adds, dels), caption, lines, notes, widest, numbers }
+    Part { head: head(l, digits, head_key(i), e.path, title, adds, dels, reading.is_none().then(|| open_key(i))), caption, lines, notes, widest, numbers }
 }
 
 /// The pieces of a stale excerpt (see [`stale`]): its header (the path, "outdated"), the one row that says it no longer matches the change and holds
@@ -311,7 +341,7 @@ fn stale_part(v: &ChangeView, l: &Look, k: &Kit, i: usize, e: &ExcerptRef) -> Pa
             lines.push(view::code_row_with(v, l, usize::MAX, &spec, false, None).key(line_key(i, at)).opacity(view::DIMMED));
         }
     }
-    Part { head: head(l, digits, head_key(i), e.path, "outdated".to_owned(), 0, 0), caption: Some(stale::excerpt_row(l, k, digits, i, open)), lines, notes: Vec::new(), widest, numbers: Vec::new() }
+    Part { head: head(l, digits, head_key(i), e.path, "outdated".to_owned(), 0, 0, None), caption: Some(stale::excerpt_row(l, k, digits, i, open)), lines, notes: Vec::new(), widest, numbers: Vec::new() }
 }
 
 /// The code panel of step `n`: its first excerpt's header fixed on top, then, in one scroll, everything the step quotes. `sizes.code` is its
@@ -323,7 +353,7 @@ pub(super) fn panel(s: &Rundr, v: &ChangeView, step: &Step, n: usize, k: &Kit, s
     let mut fixed: Option<El> = None;
     let mut body: Vec<El> = Vec::new();
     let mut widest = 0u32;
-    let rule = |key: String| el().key(key).w_full().h(1.0).fill(c.border_weak).a11y_hidden();
+    let rule = |key: String| el().key(key).w_full().h(space::HAIR).fill(c.border_weak).a11y_hidden();
     // The viewport's width as the last frame laid it out, so the rows fill it when the code is narrower than it.
     let view_w = rune::memo::layout(&super::player::code_key(n)).map_or(0.0, |r| r[2]);
     // What is not code (a header, a caption, a note) is as wide as the viewport and stays at its left edge while long lines scroll sideways under
@@ -332,10 +362,12 @@ pub(super) fn panel(s: &Rundr, v: &ChangeView, step: &Step, n: usize, k: &Kit, s
     for (i, e) in step.excerpts().enumerate() {
         let p = part(v, &l, k, i, &e, &letters, None);
         widest = widest.max(p.widest);
+        // A header presses open its excerpt in Review; a stale one is not a place in the diff and opens nothing.
+        let head = if e.stale { p.head } else { open_head(&l, p.head, i, e.path) };
         if i == 0 {
-            fixed = Some(p.head);
+            fixed = Some(head);
         } else {
-            body.push(pin(p.head));
+            body.push(pin(head));
             body.push(pin(rule(format!("rule-{i}"))));
         }
         body.extend(p.caption.map(pin));

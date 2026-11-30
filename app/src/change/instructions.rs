@@ -12,6 +12,9 @@
 //!   (read where it can have changed: a view loads, the dialog saves, settings.json reloads, a run starts), and the dialog's text. Nothing reads
 //!   the disk in a frame.
 
+use super::layout::{self, space};
+use super::fence;
+use super::panels;
 use super::{ChangeView, caveat};
 use crate::state::{Overlay, Rundr};
 use rune::{El, Key, KeyEvent, ScrollSpec, TextEdit, Tx, col, icon, row, text};
@@ -25,6 +28,8 @@ use std::path::PathBuf;
 /// The header's mark and the dialog's field.
 pub const MARK_KEY: &str = "instructions-mark";
 pub const INPUT: &str = "instructions-input";
+/// What the dialog's body scrolls in.
+pub const SCROLL: &str = "instructions-scroll";
 
 /// The words of the Overview's "⋯" menu item that opens the dialog.
 pub const BUTTON_LABEL: &str = "Walkthrough instructions\u{2026}";
@@ -237,9 +242,8 @@ pub fn dialog(s: &Rundr, k: &Kit, key: &str, name: &str, layer: &mut Vec<El>) {
     let mut body = col()
         .key("instructions-body")
         .w_full()
-        .px(16.0)
-        .pb(16.0)
-        .gap(12.0)
+        .px(layout::dialog::PAD)
+        .gap(space::MD)
         .child(text(format!("Repository: {name}")).font(k.ty.small).color(c.text_muted).single_line().key("instructions-repo"))
         .child(text(applies_words(applying)).font(k.ty.ui).color(c.text_base).wrap().key("instructions-applies"));
     // Where the global text is what applies, it is shown: the repository's own text, once saved, replaces it for this repository.
@@ -248,8 +252,8 @@ pub fn dialog(s: &Rundr, k: &Kit, key: &str, name: &str, layer: &mut Vec<El>) {
             .key("instructions-global")
             .w_full()
             .max_h(96.0)
-            .px(10.0)
-            .py(8.0)
+            .px(space::MD)
+            .py(space::SM)
             .radius(k.radius.md)
             .fill(c.layer_02)
             .scroll(ScrollSpec { stick_bottom: false })
@@ -277,6 +281,10 @@ pub fn dialog(s: &Rundr, k: &Kit, key: &str, name: &str, layer: &mut Vec<El>) {
                     }
                     true
                 }
+                Key::PageDown | Key::PageUp if !ev.mods.shift => {
+                    tx.scroll_page(SCROLL, if ev.key == Key::PageDown { 1 } else { -1 });
+                    true
+                }
                 Key::Enter if !ev.mods.shift && !ev.mods.alt => {
                     if s.instructions.edit.text.chars().count() < MAX_CHARS {
                         s.instructions.edit.insert("\n");
@@ -293,7 +301,7 @@ pub fn dialog(s: &Rundr, k: &Kit, key: &str, name: &str, layer: &mut Vec<El>) {
         row()
             .key("instructions-foot")
             .w_full()
-            .gap(12.0)
+            .gap(space::SM)
             .items_start()
             .child(
                 text("They change emphasis and ordering only, not the layout or which files are covered. Saved in rundr\u{2019}s own folder, never in the repository.")
@@ -307,23 +315,17 @@ pub fn dialog(s: &Rundr, k: &Kit, key: &str, name: &str, layer: &mut Vec<El>) {
             .child(text(counter(chars)).font(k.ty.small).color(if chars >= MAX_CHARS { c.text_muted } else { c.text_faint }).single_line().key("instructions-count")),
     );
     let (clear_key, save_key) = (key.to_owned(), key.to_owned());
-    let buttons = row()
-        .key("instructions-buttons")
-        .w_full()
-        .gap(8.0)
-        .items_center()
-        .child(
-            Button::new("Clear")
-                .variant(ButtonVariant::Ghost)
-                .disabled(!own)
-                .on_press(move |s: &mut Rundr| s.instructions_clear(&clear_key))
-                .build(k)
-                .key("instructions-clear")
-                .help("Remove this repository\u{2019}s own instructions"),
-        )
-        .child(row().key("instructions-space").grow(1.0).a11y_hidden())
-        .child(Button::new("Cancel").variant(ButtonVariant::Neutral).on_press(|s: &mut Rundr| s.close_overlay()).build(k).key("instructions-cancel"))
-        .child(Button::new("Save").variant(ButtonVariant::Contrast).on_press(move |s: &mut Rundr| s.instructions_save(&save_key)).build(k).key("instructions-save"));
-    body = body.child(buttons);
-    Dialog::new("instructions", "Walkthrough instructions").width(520.0).open(true).on_close(|s: &mut Rundr| s.close_overlay()).fit().child(body).build(k, layer);
+    let clear = Button::new("Clear")
+        .variant(ButtonVariant::Ghost)
+        .disabled(!own)
+        .on_press(move |s: &mut Rundr| s.instructions_clear(&clear_key))
+        .build(k)
+        .key("instructions-clear")
+        .help("Remove this repository\u{2019}s own instructions");
+    let cancel = Button::new("Cancel").variant(ButtonVariant::Neutral).on_press(|s: &mut Rundr| s.close_overlay()).build(k).key("instructions-cancel");
+    let save = Button::new("Save").variant(ButtonVariant::Contrast).on_press(move |s: &mut Rundr| s.instructions_save(&save_key)).build(k).key("instructions-save");
+    let buttons = panels::footer(k, "instructions-buttons", Some(clear), [cancel, save], false);
+    // Everything above the buttons scrolls where the window is short (a page moves it from the field, where the arrows are the caret's).
+    let scroll = col().key(SCROLL).w_full().scroll(ScrollSpec { stick_bottom: false }).child(body);
+    Dialog::new("instructions", "Walkthrough instructions").width(layout::dialog::M).open(true).on_close(|s: &mut Rundr| s.close_overlay()).fit().child(fence::fenced([], scroll, Some(buttons))).build(k, layer);
 }

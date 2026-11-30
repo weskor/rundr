@@ -4,6 +4,7 @@
 
 use crate::requests::targets_elsewhere;
 use crate::state::Rundr;
+use super::layout::{control, space};
 use rune::{Cursor, El, Tx, row, text};
 use rune_kit::Kit;
 use rundr_explain::forge::{self, RequestInfo};
@@ -18,13 +19,14 @@ pub fn link(s: &Rundr, space: &str, k: &Kit) -> Option<El> {
     let words = forge::reference(info);
     let label = text(words.clone()).font(k.ty.small_medium).color(c.text_muted).single_line().a11y_hidden();
     let number = if info.openable_url().is_none() {
-        row().key("change-request").h(20.0).px(4.0).center().child(label)
+        row().key("change-request").h(control::SMALL).px(space::XS).ml(-space::XS).center().child(label)
     } else {
         let opening = space.to_owned();
         let link = row()
             .key("change-request")
-            .h(20.0)
-            .px(4.0)
+            .h(control::SMALL)
+            .px(space::XS)
+            .ml(-space::XS)
             .center()
             .radius(k.radius.sm)
             .hover(c.hover)
@@ -38,8 +40,8 @@ pub fn link(s: &Rundr, space: &str, k: &Kit) -> Option<El> {
     let Some(said) = failing_words(s, space, info) else { return Some(number) };
     let chip = row()
         .key("change-request-failing")
-        .h(20.0)
-        .px(4.0)
+        .h(control::SMALL)
+        .px(space::XS)
         .center()
         .radius(k.radius.sm)
         .hover(c.hover)
@@ -49,17 +51,17 @@ pub fn link(s: &Rundr, space: &str, k: &Kit) -> Option<El> {
         .child(text(said).font(k.ty.small_medium).color(c.danger.fg).single_line().a11y_hidden())
         .on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.run("change.overview", json!({ "section": "checks" }), tx));
     let chip = super::view::leaves_keys(crate::views::tip(chip, "Show the failing checks"));
-    Some(row().key("change-request-group").gap(2.0).center_y().child(number).child(text("\u{b7}").font(k.ty.small_medium).color(c.text_faint).single_line().a11y_hidden()).child(chip))
+    Some(row().key("change-request-group").center_y().child(number).child(text("\u{b7}").font(k.ty.small_medium).color(c.text_faint).single_line().a11y_hidden()).child(chip))
 }
 
-/// How wide [`link`] draws for the space's request, in points (0 for a space with none): what the header budgets the name group's room with.
-/// The number's 4 pt padding either side, and for failing checks the gap, the dot, the gap and the chip's own padding.
+/// How wide [`link`] takes in the header's row, in points (0 for a space with none): what the header budgets the name group's room with.
+/// The number's 4 pt padding either side less the 4 pt it hangs out to the left (its text is on the line, SPEC §4), and for failing checks the dot and the chip's own padding.
 pub fn link_width(s: &Rundr, space: &str, k: &Kit) -> f32 {
     let Some(info) = s.request_info(space) else { return 0.0 };
     let width = |words: &str| rune::text::measure(words, &[], k.ty.small_medium, None).0;
-    let number = width(&forge::reference(info)) + 8.0;
+    let number = width(&forge::reference(info)) + 2.0 * space::XS - space::XS;
     match failing_words(s, space, info) {
-        Some(said) => number + 2.0 + width("\u{b7}") + 2.0 + width(&said) + 8.0,
+        Some(said) => number + width("\u{b7}") + width(&said) + 2.0 * space::XS,
         None => number,
     }
 }

@@ -4,7 +4,7 @@
 //! `change`), drawn the way the kit's diff view draws its own: a virtual list, a gutter of two line numbers and a bar,
 //! syntax colours under word changes, one line per row with the code scrolling sideways under a held gutter.
 
-use super::layout::{self, COUNT_GAP, GAP, ICON, NUMBER_PAD, SLOT, TEXT_PAD, TRAIL};
+use super::layout::{self, COUNT_GAP, COUNTS_END, GAP, ICON, NUMBER_PAD, SLOT, TEXT_PAD, TICK_MARGIN, TRAIL, band, control, space, ty};
 use super::rows::{self, Row};
 use super::splitrow;
 use super::steps::Check;
@@ -16,8 +16,8 @@ use crate::settings::{ChangeStyle, WalkLayout};
 use rune::{Anim, Color, Cursor, Cx, El, GrowthSpec, Key, KeyEvent, ScrollSpec, Span, TextStyle, Transition, Tx, col, el, icon, rich, row, text};
 use rune_kit::diff::{EXPAND_STEP, FileDiff, FileStatus, LineKind, Side};
 use rune_kit::syntax::SyntaxTheme;
-use rune_kit::shell::SidebarSection;
-use rune_kit::{Button, ButtonVariant, Checkbox, ControlSize, Kit, Spinner, TextInput};
+use rune_kit::shell::SidebarHeader;
+use rune_kit::{Button, ButtonVariant, Checkbox, ControlSize, IconButton, IconButtonVariant, Kit, Spinner, TextInput};
 use rundr_explain::coverage::Tick;
 use rundr_explain::whitespace::Ws;
 use rune_theme_opencode::file_icons;
@@ -25,15 +25,19 @@ use rune_theme_opencode::icons as ic;
 use std::borrow::Cow;
 use std::ops::Range;
 
-pub(super) const LINE_H: f32 = 20.0;
-pub(super) const FILE_H: f32 = 40.0;
-pub(super) const BAR_H: f32 = 28.0;
-/// The code's font size, and the width of one character of it (the font is monospaced): what columns are counted in.
-const CODE_SIZE: f32 = 13.0;
-pub(super) const ADV: f32 = 0.6 * CODE_SIZE;
-pub(super) const NOTE_H: f32 = 32.0;
+pub(super) const LINE_H: f32 = layout::row::CODE;
+pub(super) const FILE_H: f32 = layout::row::FILE;
+pub(super) const BAR_H: f32 = layout::row::LIST;
+/// The width of one character of the code's font (the font is monospaced): what columns are counted in.
+pub(super) const ADV: f32 = 0.6 * ty::CODE_SIZE;
+pub(super) const NOTE_H: f32 = layout::row::TALL;
 /// The steps rail.
-pub(super) const RAIL_W: f32 = 280.0;
+pub(super) const RAIL_W: f32 = layout::PANEL_W;
+/// Where the content of a row of a side panel (the rail's step, the tree's file) starts inside its fill: the fill is inset `space::SM` from the panel's edge
+/// and the content is on the card's glyph line, `space::INSET`.
+pub(super) const PANEL_ROW_PAD: f32 = space::LINE;
+/// The height of a badge, as the kit's `Badge` draws it.
+pub(super) const BADGE_H: f32 = layout::icon::REGULAR;
 
 /// The key of a step's row in the rail: what the rail scrolls to, and what a script finds it by.
 pub fn step_key(n: usize) -> String {
@@ -154,13 +158,13 @@ impl Look {
             bar: hue,
             count: fg,
         };
-        let font = TextStyle { size: CODE_SIZE, line_height: LINE_H, ..k.ty.mono };
+        let font = ty::code(k);
         Look {
             font,
-            label: TextStyle { size: 13.0, line_height: 20.0, ..k.ty.ui_medium },
-            dir: TextStyle { size: 13.0, line_height: 20.0, ..k.ty.ui },
-            small: TextStyle { size: 12.0, line_height: 16.0, ..k.ty.mono },
-            word: k.ty.small,
+            label: ty::row_title(k, true),
+            dir: ty::row_title(k, false),
+            small: ty::list_code(k),
+            word: ty::caption(k),
             adv: ADV,
             bg,
             text: c.text_base,
@@ -240,7 +244,7 @@ pub fn build(s: &Rundr, _cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>) -> El
             Load::Failed(message) => {
                 // What can be done about it: read again (the one accent of the screen), or leave.
                 let again = Button::new("Try again").control_size(ControlSize::Regular).variant(ButtonVariant::Contrast).on_press_tx(|s: &mut Rundr, tx: &mut Tx| s.run("change.open", serde_json::Value::Null, tx)).build(k).key("change-try-again");
-                let actions = row().key("change-failed-actions").gap(8.0).child(leaves_keys(again)).child(close_action(k));
+                let actions = row().key("change-failed-actions").gap(space::SM).child(leaves_keys(again)).child(close_action(k));
                 state(k, "change-failed", "Can\u{2019}t read this change", message, false, Some(actions))
             }
             Load::Empty => {
@@ -267,20 +271,16 @@ pub fn build(s: &Rundr, _cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>) -> El
     let card_space = space.clone();
     card = card.on_layout_tx(move |s: &mut Rundr, r: [f32; 4], tx: &mut Tx| s.change_card_laid_out(&card_space, r[2], tx));
     let [head, subbar] = super::header::build(s, v, k, layer);
-    // A view that has not read its change (loading, failed, another machine) has no figures and no tools: no empty bar under the header, only its rule.
-    let has_bar = v.is_some_and(|v| v.mode == Mode::Overview || matches!(v.load, Load::Ready | Load::Empty));
-    card = card.child(head);
-    if has_bar {
-        card = card.child(subbar);
-    }
-    card = card.child(el().key("change-rule").w_full().h(1.0).fill(c.border_weak));
+    // The sub-bar is drawn from the first frame, in every mode and state (loading, failed and generating too: empty there, or with the mode's figure), so the
+    // body's top is the same y whatever the view is showing and nothing drops when the change arrives.
+    card = card.child(head).child(subbar).child(el().key("change-rule").w_full().h(space::HAIR).fill(c.border_weak));
     // A run going on, while the player or Review is in front (the empty states' card shows it itself).
     if let Some(strip) = v.filter(|v| v.ready_to_read() && !v.all_ref().gen_in_card()).and_then(|v| super::genview::running_strip(v.all_ref(), k)) {
         card = card.child(strip);
     }
     // What a run that failed its checks left, in Walkthrough mode, over the card of the walkthrough it did not replace.
     if let Some(notice) = v.filter(|v| v.ready_to_read() && v.mode == Mode::Walkthrough && v.on_range() && !v.generation.running()).and_then(|v| super::genview::notice(v, k)) {
-        card = card.child(notice).child(el().key("generate-notice-rule").w_full().h(1.0).fill(c.border_weak));
+        card = card.child(notice).child(el().key("generate-notice-rule").w_full().h(space::HAIR).fill(c.border_weak));
     }
     card = card.child(body);
     // Where the card is too narrow for the rail, the steps are a dropdown of the strip's "Step n of m" (see `readview::rail_popover`).
@@ -299,10 +299,16 @@ pub fn build(s: &Rundr, _cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>) -> El
     if let Some(v) = v.filter(|v| v.walk_ready()) {
         card = card.children(super::askview::bar(s, v, k)).child(super::player::footer(s, v, k));
     }
+    // Every other screen (the Overview, loading, failed, empty, the walkthrough's own states) draws the same footer band, with its own hints or blank, so the
+    // card's bottom edge is the same in every mode.
+    if !v.is_some_and(|v| v.walk_ready() || (v.ready_to_read() && v.mode == Mode::Review)) {
+        let line = if s.change_floating() { String::new() } else { v.map(|v| hint_line(s, &v.band_hints())).unwrap_or_default() };
+        card = card.child(plain_footer(k, line));
+    }
     if let Some(v) = v {
         super::askview::picker(s, v, k, layer);
     }
-    col().key("change").grow(1.0).w_full().min_w(0.0).min_h(0.0).pr(8.0).pb(8.0).fill(c.bg_deep).child(card)
+    col().key("change").grow(1.0).w_full().min_w(0.0).min_h(0.0).pr(space::SM).pb(space::SM).fill(c.bg_deep).child(card)
 }
 
 const LOADING: &str = "Reading the commits ahead of the branch it merges into.";
@@ -331,18 +337,39 @@ fn close_action(k: &Kit) -> El {
     row().key("change-state-actions").child(leaves_keys(close))
 }
 
-/// A plain, centred state: a title and a line under it, and what can be done about it (a state never ends with nothing to press).
+/// A state with nothing to read: a title and a line under it, and what can be done about it (a state never ends with nothing to press). The form every
+/// state card has, see [`state_card`].
 fn state(k: &Kit, key: &'static str, title: &str, detail: &str, busy: bool, actions: Option<El>) -> El {
-    let c = &k.c;
-    let mut card = col().key(key).w(380.0).gap(10.0).items_center().child(text(title.to_owned()).font(k.ty.body_medium).color(c.text_base).key("title").wrap());
-    card = card.child(text(detail.to_owned()).font(k.ty.ui).color(c.text_muted).key("detail").wrap());
+    let mut under = col().key("state-under").gap(space::SM);
     if busy {
-        card = card.child(Spinner::new().build(k));
+        under = under.child(row().key("state-busy").child(Spinner::new().build(k)));
     }
     if let Some(actions) = actions {
-        card = card.child(el().h(4.0).a11y_hidden()).child(actions);
+        under = under.child(actions);
+    }
+    state_card(k, key, title, vec![("detail", detail.to_owned(), k.c.text_muted)], Some(under))
+}
+
+/// The one form of every state card (loading, empty, "can't read this change", "nothing ahead", the walkthrough's own states): a block [`layout::STATE_W`]
+/// wide, centred in the body, its title and paragraphs left-aligned on one edge and `extra` (a spinner, the buttons: the primary first, at most one
+/// primary) under them from that same edge.
+pub(super) fn state_card(k: &Kit, key: &'static str, title: &str, paragraphs: Vec<(&'static str, String, Color)>, extra: Option<El>) -> El {
+    let c = &k.c;
+    let mut card = col().key(key).w(layout::STATE_W).gap(space::SM).child(text(title.to_owned()).font(ty::card_title(k)).color(c.text_base).key("title").wrap());
+    for (key, words, color) in paragraphs {
+        card = card.child(text(words).font(k.ty.ui).color(color).key(key).wrap());
+    }
+    if let Some(extra) = extra {
+        card = card.child(extra);
     }
     col().key("change-body").w_full().grow(1.0).min_h(0.0).center().child(card)
+}
+
+/// The footer band of a screen that has no footer of its own: the same 28 pt, the same inset and the same hint line as every mode's, so the bottom edge of the
+/// card is one place everywhere. `line` is its hints, or blank.
+pub(super) fn plain_footer(k: &Kit, line: String) -> El {
+    let c = &k.c;
+    row().key("change-footer").w_full().h(band::FOOTER).px(space::INSET).center_y().fill(c.layer_01).child(text(line).font(k.ty.small).color(c.text_faint).truncate().key("change-hint").grow(1.0).min_w(0.0))
 }
 
 /// "? all keys": the keys help's key in the view's own `change` section (`?`, which opens it from every mode; the global chord opens it too), the
@@ -375,13 +402,15 @@ fn footer(s: &Rundr, v: &ChangeView, k: &Kit) -> El {
     let pending = v.seq.pending();
     let covered = s.change_floating() || v.panel != super::layers::Panel::None;
     // One left inset, the card's 14 pt, in every mode: the typed keys take room only while there are some.
-    let mut bar = row().key("change-footer").w_full().h(28.0).px(14.0).center_y().fill(c.layer_01);
+    let mut bar = row().key("change-footer").w_full().h(band::FOOTER).px(space::INSET).center_y().fill(c.layer_01);
     let typed = if covered { String::new() } else { pending };
-    let gap = if typed.is_empty() { 0.0 } else { 12.0 };
-    bar = bar.child(text(typed).font(k.ty.small_medium).color(c.text_base).single_line().key("change-pending").pr(gap));
+    // The typed keys take room only while there are some: with none the text is no width at all, so the hint is on the card's glyph line in every mode.
+    let empty = typed.is_empty();
+    let typed = text(typed).font(k.ty.small_medium).color(c.text_base).single_line().key("change-pending");
+    bar = bar.child(if empty { typed.w(0.0) } else { typed.pr(space::MD) });
     if v.offer && !covered {
         // Every file is viewed: the summary is offered here, in the footer, until it is opened or the figure drops.
-        bar = bar.child(text("Every file is viewed.").font(k.ty.small_medium).color(c.text_base).single_line().key("change-offer-text").pr(12.0));
+        bar = bar.child(text("Every file is viewed.").font(k.ty.small_medium).color(c.text_base).single_line().key("change-offer-text").pr(space::MD));
         let open = Button::new("Summary")
             .control_size(ControlSize::Small)
             .variant(ButtonVariant::Neutral)
@@ -391,7 +420,7 @@ fn footer(s: &Rundr, v: &ChangeView, k: &Kit) -> El {
         bar = bar.child(open).child(el().key("change-hint").grow(1.0).min_w(0.0));
     } else {
         let line = if covered { String::new() } else { hint_line(s, &v.hints()) };
-        bar = bar.child(text(line).font(k.ty.small).color(c.text_faint).truncate().key("change-hint").grow(1.0).min_w(0.0).pr(12.0));
+        bar = bar.child(text(line).font(k.ty.small).color(c.text_faint).truncate().key("change-hint").grow(1.0).min_w(0.0).pr(space::MD));
     }
     let place = if v.buffer.is_some() { v.buffer_position() } else { v.position() };
     // Where the cursor is: the file, hunk and line; the row's own number is the tooltip's.
@@ -428,7 +457,7 @@ fn search_bar(s: &Rundr, v: &ChangeView, k: &Kit) -> El {
         .trailing(text(count).font(k.ty.small).color(c.text_faint).key("change-search-count"))
         .build(k)
         .key("change-search-input");
-    row().key("change-search").w_full().px(10.0).py(6.0).items_center().fill(c.layer_01).child(input.w_full())
+    row().key("change-search").w_full().px(space::SM).py(space::SM).items_center().fill(c.layer_01).child(input.w_full())
 }
 
 // ---- the diff ---------------------------------------------------------------------------------
@@ -486,7 +515,7 @@ fn review(s: &Rundr, v: &ChangeView, k: &Kit, space: &str) -> El {
         return diff;
     }
     // Between the rail and the tree the diff takes what is left, and is never narrower than the tree's width rule leaves it.
-    let main = if v.has_rail() { col().key("chg-main").grow(1.0).min_w(0.0).min_h(0.0).child(step_strip(v, k, s.change_rail_folded(v, space))).child(diff) } else { col().key("chg-main").grow(1.0).min_w(0.0).min_h(0.0).child(diff) };
+    let main = if v.has_rail() { col().key("chg-main").grow(1.0).min_w(0.0).min_h(0.0).child(step_strip(s, v, k, s.change_rail_folded(v, space))).child(diff) } else { col().key("chg-main").grow(1.0).min_w(0.0).min_h(0.0).child(diff) };
     let mut review = row().key("chg-review").w_full().grow(1.0).min_h(0.0);
     if s.change_rail_shown(v, space) {
         review = review.child(rail(v, k));
@@ -515,10 +544,11 @@ fn sticky_file(v: &ChangeView, l: &Look, k: &Kit) -> Option<El> {
 
 // ---- the steps ----------------------------------------------------------------------------------
 
-/// Above the diff: which step the hunk under the cursor belongs to. The strip keeps its height when no step owns it,
-/// so the diff does not jump as the cursor crosses hunks.
-fn step_strip(v: &ChangeView, k: &Kit, folded: bool) -> El {
-    strip(v, k, v.step_at_cursor(), None, folded)
+/// Above the diff: the step the hunk under the cursor belongs to, or, with the cursor outside every step, the nearest one in muted words (a press goes to
+/// it): the strip is never a blank band, and the diff does not jump as the cursor crosses hunks.
+fn step_strip(s: &Rundr, v: &ChangeView, k: &Kit, folded: bool) -> El {
+    let (step, nearest) = v.strip_step().unwrap_or((0, false));
+    strip(s, v, k, step, nearest, None, folded)
 }
 
 /// The most of the strip a step's look (its badge, its kind and its reason) takes: 480 pt, and never more than half of what the strip has
@@ -533,27 +563,39 @@ const TITLE_LEAST: f32 = 96.0;
 /// What the look's reason is given at least before it is dropped from the strip (the badge's tooltip has it whole).
 const REASON_LEAST: f32 = 64.0;
 
-/// What the strip's row has for the title and the look together: the card's width less the rail, the 14 pt sides, "Step n of m", the layout control
-/// (Walkthrough mode) and the gaps between them.
+/// What the strip's row has for the title and the look together: the card's width less the rail, the 14 pt sides, "Step n of m", the step arrows and the
+/// layout control (Walkthrough mode) and the gaps between them.
 fn strip_room(v: &ChangeView, layout: bool, folded: bool) -> f32 {
     let rail = if v.has_rail() && !folded { RAIL_W } else { 0.0 };
-    (v.tree.card_w - rail - 28.0 - 78.0 - if layout { 150.0 } else { 0.0 } - 30.0).max(0.0)
+    let controls = if layout { 150.0 + 2.0 * control::LARGE + 2.0 * space::SM } else { 0.0 };
+    (v.tree.card_w - rail - 2.0 * space::INSET - 78.0 - controls - 3.0 * space::SM).max(0.0)
 }
 
-/// The height of the strip's row in Walkthrough mode (its rule not counted): it holds the Read | Play control, which is 28 pt tall. Review's is 27.
-pub(super) const STRIP_LINE_H: f32 = 36.0;
+/// The height of the strip's row (its rule not counted): it holds the Read | Play control, which is 28 pt tall, in a band of 36. The same in Review and in
+/// Walkthrough mode, with a step or without one.
+pub(super) const STRIP_LINE_H: f32 = band::SECOND;
 
 /// The strip above Review's diff and the player's stage: "Step n of m" and the step's title (the same row, the same paddings). In Walkthrough mode
-/// (`layout`: the layout the player is in) it ends with the Read | Play control. Where the Change card is too narrow for the rail, "Step n of m"
-/// is the button that opens the steps as a dropdown.
-pub(super) fn strip(v: &ChangeView, k: &Kit, step: Option<usize>, layout: Option<WalkLayout>, rail_folded: bool) -> El {
+/// (`layout`: the layout the player is in) the previous and next step arrows follow the count, where Read has them too (see [`step_arrows`]), and the strip
+/// ends with the Read | Play control. Where the Change card is too narrow for the rail, "Step n of m" is the button that opens the steps as a dropdown.
+/// `nearest`: the cursor is outside every step and `step` is the nearest one, said in muted words that a press goes to.
+pub(super) fn strip(s: &Rundr, v: &ChangeView, k: &Kit, step: usize, nearest: bool, layout: Option<WalkLayout>, rail_folded: bool) -> El {
     let c = &k.c;
-    let mut line = row().key("step-line").w_full().h(if layout.is_some() { STRIP_LINE_H } else { 27.0 }).px(14.0).gap(10.0).center_y();
+    let mut line = row().key("step-line").w_full().h(STRIP_LINE_H).px(space::INSET).gap(space::SM).center_y();
     let folded = rail_folded && !v.steps().is_empty();
-    if let Some(n) = step.filter(|n| *n < v.steps().len()) {
-        let title = v.steps()[n].title.clone();
+    if let Some(st) = v.steps().get(step) {
+        let n = step;
+        let title = st.title.clone();
         line = line.child(step_count(v, k, format!("Step {} of {}", n + 1, v.steps().len()), folded));
-        if v.steps()[n].is_outdated() {
+        if layout.is_some() {
+            let closing = v.walk.closing;
+            let first = v.walk.previous_live().is_none() && !closing;
+            let last = closing || (v.walk.next_live().is_none() && v.rest().is_empty());
+            line = line.children(step_arrows(s, k, ["walk-prev", "walk-next"], first, last));
+        }
+        if nearest {
+            line = line.child(nearest_title(k, n, &title, st.is_outdated()));
+        } else if st.is_outdated() {
             // Picked directly: shown, and said to be outdated beside its struck-through title.
             line = line.child(text(title.clone()).font(k.ty.ui_medium).color(c.text_faint).truncate().key("step-title").min_w(0.0).shrink().strike(0, title.len(), None));
             line = line.child(text("outdated").font(k.ty.text_xsmall).color(c.text_faint).single_line().key("step-outdated"));
@@ -563,23 +605,21 @@ pub(super) fn strip(v: &ChangeView, k: &Kit, step: Option<usize>, layout: Option
         }
         // A step that asks for a close look says so next to its title, with why. The look has at most half of the strip, and gives way in order: the
         // reason first (the badge's tooltip has it whole), then the kind word, so the title keeps its half and never less than its first word.
-        if let Some(reason) = v.look_of(n) {
+        if let Some(reason) = v.look_of(n).filter(|_| !nearest) {
             let cap = if v.tree.card_w > 0.0 { STRIP_LOOK_W.min(strip_room(v, layout.is_some(), rail_folded) / 2.0) } else { STRIP_LOOK_W };
             let width = |words: &str, font: TextStyle| rune::text::measure(words, &[], font, None).0.ceil();
-            let badge_w = width("Look closely", TextStyle { line_height: 11.0, ..k.ty.small_medium }) + 8.0 + 12.0 + 3.0 + 1.0;
-            let kind = v.look_kind_of(n).filter(|kind| badge_w + 8.0 + width(kind.label(), k.ty.text_xsmall_medium) <= cap);
-            let used = badge_w + kind.map_or(0.0, |kind| 8.0 + width(kind.label(), k.ty.text_xsmall_medium));
-            let mut look = row().key("step-look").items_center().gap(8.0).min_w(0.0).max_w(cap.max(badge_w)).shrink().help(reason.to_owned()).child(look_badge(k, reason));
+            let badge_w = width("Look closely", TextStyle { line_height: 11.0, ..k.ty.small_medium }) + 2.0 * space::XS + layout::icon::MARK + space::XS + space::HAIR;
+            let kind = v.look_kind_of(n).filter(|kind| badge_w + space::SM + width(kind.label(), k.ty.text_xsmall_medium) <= cap);
+            let used = badge_w + kind.map_or(0.0, |kind| space::SM + width(kind.label(), k.ty.text_xsmall_medium));
+            let mut look = row().key("step-look").items_center().gap(space::SM).min_w(0.0).max_w(cap.max(badge_w)).shrink().help(reason.to_owned()).child(look_badge(k, reason));
             if let Some(kind) = kind {
                 look = look.child(text(kind.label()).font(k.ty.text_xsmall_medium).color(c.text_base).single_line().key("step-look-kind"));
             }
-            if cap - used - 8.0 >= REASON_LEAST {
+            if cap - used - space::SM >= REASON_LEAST {
                 look = look.child(text(reason.to_owned()).font(k.ty.text_xsmall).color(c.text_muted).truncate().min_w(0.0).shrink().key("step-look-reason"));
             }
             line = line.child(look);
         }
-    } else if folded {
-        line = line.child(step_count(v, k, "Steps".to_owned(), true)).child(row().key("step-space").grow(1.0).a11y_hidden());
     }
     if let Some(layout) = layout {
         line = line.child(super::readview::layout_control(k, layout));
@@ -593,34 +633,72 @@ pub(super) fn strip(v: &ChangeView, k: &Kit, step: Option<usize>, layout: Option
             super::Back::Step(n) => format!("Back to step {}", n + 1),
             super::Back::Rest => "Back to the rest".to_owned(),
         };
-        if step.filter(|n| *n < v.steps().len()).is_none() {
-            line = line.child(row().key("step-back-space").grow(1.0).min_w(0.0).a11y_hidden());
-        }
-        let button = Button::new(label.clone()).variant(ButtonVariant::GhostMuted).control_size(ControlSize::Small).on_press_tx(|s: &mut Rundr, tx: &mut Tx| s.run("change.mode", serde_json::json!({ "mode": "walkthrough" }), tx)).build(k).key("step-back");
+        let button = Button::new(label.clone()).variant(ButtonVariant::GhostMuted).control_size(ControlSize::Regular).on_press_tx(|s: &mut Rundr, tx: &mut Tx| s.run("change.mode", serde_json::json!({ "mode": "walkthrough" }), tx)).build(k).key("step-back");
         line = line.child(views::tip(leaves_keys(button), &label).help_keys(["w"]));
     }
-    col().key("step-strip").w_full().child(line).child(el().key("rule").w_full().h(1.0).fill(c.border_weak).a11y_hidden())
+    col().key("step-strip").w_full().child(line).child(el().key("rule").w_full().h(space::HAIR).fill(c.border_weak).a11y_hidden())
+}
+
+/// The title of the nearest step, in the strip of a cursor that is outside every step: `· title` in muted words after "Step n of m", and a press goes to that
+/// step (the Walkthrough mode's own jump is not it: this is Review's, the cursor to the step's first line).
+fn nearest_title(k: &Kit, n: usize, title: &str, outdated: bool) -> El {
+    let c = &k.c;
+    let words = text(format!("\u{b7} {title}")).font(k.ty.ui).color(c.text_muted).truncate().min_w(0.0).shrink().key("step-title");
+    let words = if outdated { words.strike(2, title.len() + 2, None) } else { words };
+    let said = format!("Go to step {}: {title}", n + 1);
+    let press = row().key("step-nearest").grow(1.0).min_w(TITLE_LEAST).h(control::REGULAR).items_center().px(space::XS).radius(k.radius.md).cursor(Cursor::Pointer).role("button").label(said.clone()).help(said).child(words);
+    k.interactive(leaves_keys(press)).on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.change_step(n, tx))
+}
+
+/// The previous and next step arrows of Read and Play: the strip's two icon buttons right after "Step n of m", 28 pt, the same at the same place in both layouts
+/// (`keys` are their element keys, which a script presses by). Their tooltips carry the live keys. A press does not take the keyboard.
+pub(super) fn step_arrows(s: &Rundr, k: &Kit, keys: [&'static str; 2], first: bool, last: bool) -> [El; 2] {
+    let arrow = |glyph: &'static rune::Icon, key: &'static str, label: &'static str, to: &'static str, off: bool| {
+        let b = IconButton::new(glyph)
+            .control_size(ControlSize::Large)
+            .variant(IconButtonVariant::GhostMuted)
+            .label(label)
+            .disabled(off)
+            .on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.run("change.walk", serde_json::json!({ "to": to }), tx))
+            .build(k)
+            .key(key);
+        views::tip_keys(&s.keymap, leaves_keys(b), label, Some(if to == "next" { "change.walk:next" } else { "change.walk:previous" }))
+    };
+    [arrow(&icons::STEP_BACK, keys[0], "Previous step", "previous", first), arrow(&icons::STEP_FORWARD, keys[1], "Next step", "next", last)]
 }
 
 /// "Step n of m" in the strip: plain words where the rail is beside the diff; where it is folded, the button that opens the steps as a dropdown
 /// (`space s` in Review, `s` in Walkthrough mode, where `space` plays), which does not take the keyboard.
 pub(super) fn step_count(v: &ChangeView, k: &Kit, label: String, folded: bool) -> El {
     let c = &k.c;
+    let steps = v.steps().len();
     if !folded {
-        return text(label).font(k.ty.text_xsmall_medium).color(c.text_muted).single_line().key("step-count");
+        // As wide as the widest count the walkthrough can have, so the step arrows after it stand at one x whatever step it is on (the digits are not all as wide).
+        let room = count_room(steps, |words| rune::text::measure(words, &[], k.ty.text_xsmall_medium, None).0.ceil());
+        return text(label).font(k.ty.text_xsmall_medium).color(c.text_muted).single_line().min_w(room).key("step-count");
     }
     let (muted, words, said) = (c.icon_muted, label.clone(), label.clone());
     let button = Button::new(label)
         .variant(ButtonVariant::GhostMuted)
-        .control_size(ControlSize::Small)
+        .control_size(ControlSize::Large)
         .expanded(v.rail.focus)
-        .label_with(move |font, ink| row().key("source").gap(4.0).center_y().child(text(words).font(TextStyle { weight: 560.0, ..font }).color(ink).single_line().key("step-count")).child(icon(&icons::CHEVRON_DOWN, 16.0).color(muted).key("step-chevron")))
+        .label_with(move |font, ink| {
+            let font = TextStyle { weight: 560.0, ..font };
+            let room = count_room(steps, |words| rune::text::measure(words, &[], font, None).0.ceil());
+            row().key("source").gap(space::XS).center_y().child(text(words).font(font).color(ink).single_line().min_w(room).key("step-count")).child(icon(&icons::CHEVRON_DOWN, layout::icon::REGULAR).color(muted).key("step-chevron"))
+        })
         .on_press_tx(|s: &mut Rundr, _tx: &mut Tx| s.change_steps_dropdown())
         .build(k)
         .key("step-rail-button");
     let keys = ["space", "s"];
     let tip = views::tip(leaves_keys(button), &format!("Steps: {said}")).help_keys(keys);
     row().key("step-rail-trigger").shrink().child(tip)
+}
+
+/// The width of the widest "Step n of m" a walkthrough of `steps` steps can say (`width` measures words): the widest digit, as many times as the count has digits.
+fn count_room(steps: usize, width: impl Fn(&str) -> f32) -> f32 {
+    let digits = steps.max(1).to_string().len();
+    (0..10).map(|d| d.to_string().repeat(digits)).map(|n| width(&format!("Step {n} of {n}"))).fold(0.0, f32::max)
 }
 
 /// The walkthrough's steps as a checklist, left of the diff.
@@ -632,20 +710,23 @@ fn rail(v: &ChangeView, k: &Kit) -> El {
 pub(super) fn rail_with(v: &ChangeView, k: &Kit, current: Option<usize>) -> El {
     let c = &k.c;
     let rows: Vec<El> = (0..v.steps().len()).map(|n| step_row(v, k, n, current)).collect();
-    let list = SidebarSection::new("Steps").key("steps").count(rows.len()).rows(rows).build(k);
-    let mut scroll = col().key("step-scroll").w_full().min_h(0.0).px(8.0).py(8.0).scroll(ScrollSpec { stick_bottom: false }).grow(1.0).child(list);
+    // The kit's section (a header over its rows) as `SidebarSection` draws it, with two differences: the heading is on the card's glyph line (the kit's header
+    // insets itself `space::SM`, and the list `space::SM` more, so it gives back what `space::INSET` leaves) and the rows have no gap between them: a step's row is its pitch.
+    let heading = SidebarHeader::new("Steps").count(rows.len()).build(k).pl(PANEL_ROW_PAD);
+    let list = col().key("steps").role("group").label("Steps").w_full().motion(k.motion.disclosure).child(heading).children(rows);
+    let mut scroll = col().key("step-scroll").w_full().min_h(0.0).px(space::SM).py(space::SM).scroll(ScrollSpec { stick_bottom: false }).grow(1.0).child(list);
     // Under the steps, the files that need no close reading, in the groups the walkthrough made of them.
     if let Some(rest) = super::restview::rail_section(v, k) {
         scroll = scroll.child(rest);
     }
-    let body = col().key("step-rail").w(RAIL_W - 1.0).h_full().fill(c.layer_01).child(scroll);
-    row().key("rail").w(RAIL_W).h_full().child(body).child(el().key("rule").w(1.0).h_full().fill(c.border_weak).a11y_hidden())
+    let body = col().key("step-rail").w(RAIL_W - space::HAIR).h_full().fill(c.layer_01).child(scroll);
+    row().key("rail").w(RAIL_W).h_full().child(body).child(el().key("rule").w(space::HAIR).h_full().fill(c.border_weak).a11y_hidden())
 }
 
 /// A step's row at least as tall as the kit's two-line row, taller where its title wraps (to two lines at most, then cut): the kit's `SidebarRow`
 /// cuts a title to one line, which hides most of what a step is called. Its look is the kit's: the number in the leading slot, the file as
 /// the caption, the box in the 20 pt status slot, the pressed fill when selected.
-const STEP_ROW_H: f32 = 40.0;
+const STEP_ROW_H: f32 = layout::row::TWO_LINE;
 
 /// One step: its number, title and file, and its box. Selected is the step that owns the cursor's hunk, or, while the
 /// rail has the keys, the one its own cursor is on.
@@ -688,13 +769,13 @@ fn step_row(v: &ChangeView, k: &Kit, n: usize, current: Option<usize>) -> El {
     }
     let subtitle = text(subtitle).key("subtitle").font(k.ty.caption()).color(c.text_faint).truncate().min_w(0.0).shrink().a11y_hidden();
     // The file (and the notes) first, then, for a step that asks for a close look, its badge (the tooltip is the reason).
-    let mut under = row().key("under").w_full().items_center().gap(6.0).child(subtitle);
+    let mut under = row().key("under").w_full().items_center().gap(space::SM).child(subtitle);
     if let Some(reason) = v.look_of(n) {
         under = under.child(look_badge(k, reason));
     }
     let lines = col().key("lines").grow(1.0).shrink().min_w(0.0).child(title).child(under);
-    let lead = row().key("avatar").size(16.0, 16.0).center().child(number).a11y_hidden();
-    let status = row().key("status").size(20.0, 20.0).center().child(row().key("status-mark").size(20.0, 20.0).center().child(step_mark(k, check, v.unread_of(n))));
+    let lead = row().key("avatar").size(control::BOX, control::BOX).center().child(number).a11y_hidden();
+    let status = row().key("status").size(control::SMALL, control::SMALL).center().child(row().key("status-mark").size(control::SMALL, control::SMALL).center().child(step_mark(k, check, v.unread_of(n))));
     let mut r = row()
         .label(format!(
             "Step {}: {}, {file}, {state}{}{}",
@@ -705,9 +786,9 @@ fn step_row(v: &ChangeView, k: &Kit, n: usize, current: Option<usize>) -> El {
         ))
         .w_full()
         .min_h(STEP_ROW_H)
-        .px(8.0)
-        .py(4.0)
-        .gap(6.0)
+        .px(PANEL_ROW_PAD)
+        .py(space::XS)
+        .gap(space::SM)
         .center_y()
         .radius(k.radius.md)
         .motion(k.motion.control)
@@ -734,9 +815,9 @@ fn step_row(v: &ChangeView, k: &Kit, n: usize, current: Option<usize>) -> El {
 /// is left (`unread` changed lines of its excerpt, where its hunk is in the diff).
 pub(super) fn step_mark(k: &Kit, check: Check, unread: Option<usize>) -> El {
     let c = &k.c;
-    let base = el().size(16.0, 16.0).radius(k.radius.sm).center();
+    let base = el().size(control::BOX, control::BOX).radius(k.radius.sm).center();
     match check {
-        Check::Done => base.key("done").fill(c.success.bg).border(1.0, c.success.border).child(icon(k.glyph.check_small, 14.0).color(c.success.icon)),
+        Check::Done => base.key("done").fill(c.success.bg).border(1.0, c.success.border).child(icon(k.glyph.check_small, layout::icon::SMALL).color(c.success.icon)),
         Check::Open => {
             let why = match unread {
                 Some(1) => "1 line not seen yet".to_owned(),
@@ -745,8 +826,8 @@ pub(super) fn step_mark(k: &Kit, check: Check, unread: Option<usize>) -> El {
             };
             base.key("open").border(1.0, c.border_base).help(why)
         }
-        Check::Context => base.key("context").border(1.0, c.border_weak).help("context only").child(icon(k.glyph.dash, 14.0).color(c.icon_faint)),
-        Check::Outdated => base.key("outdated").border(1.0, c.border_weak).help("Outdated: no excerpt of this step is in this change").child(icon(k.glyph.dash, 14.0).color(c.icon_faint)),
+        Check::Context => base.key("context").border(1.0, c.border_weak).help("context only").child(icon(k.glyph.dash, layout::icon::SMALL).color(c.icon_faint)),
+        Check::Outdated => base.key("outdated").border(1.0, c.border_weak).help("Outdated: no excerpt of this step is in this change").child(icon(k.glyph.dash, layout::icon::SMALL).color(c.icon_faint)),
     }
 }
 
@@ -767,14 +848,14 @@ pub(super) fn look_badge(k: &Kit, reason: &str) -> El {
         .role("status")
         .label(format!("Look closely: {reason}"))
         .help(reason.to_owned())
-        .h(16.0)
-        .px(4.0)
-        .gap(3.0)
+        .h(BADGE_H)
+        .px(space::XS)
+        .gap(space::XS)
         .center()
-        .radius(2.0)
+        .radius(k.radius.xs)
         .fill(c.layer_02)
         .border(0.5, c.border_base)
-        .child(icon(&icons::EYE, 12.0).color(c.icon_base).key("look-icon").a11y_hidden())
+        .child(icon(&icons::EYE, layout::icon::MARK).color(c.icon_base).key("look-icon").a11y_hidden())
         .child(text("Look closely").font(TextStyle { line_height: 11.0, ..k.ty.small_medium }).color(c.text_base).single_line().key("look-words").a11y_hidden())
 }
 
@@ -859,7 +940,7 @@ fn file_row(v: &ChangeView, l: &Look, k: &Kit, f: usize, here: bool, view_w: f32
         FileStatus::Copied => Some("Copied"),
         FileStatus::Modified => None,
     };
-    let mut cell = row().key("cell").grow(1.0).min_w(0.0).items_center().gap(GAP).pl(TEXT_PAD).pr(TRAIL).child(path);
+    let mut cell = row().key("cell").grow(1.0).min_w(0.0).items_center().gap(GAP).pl(TEXT_PAD).pr(TICK_MARGIN).child(path);
     if let Some(word) = status {
         cell = cell.child(text(word).font(l.word).color(l.faint).single_line().key("status"));
     }
@@ -874,24 +955,12 @@ fn file_row(v: &ChangeView, l: &Look, k: &Kit, f: usize, here: bool, view_w: f32
     let notes = v.notes_in_file(f);
     if notes > 0 {
         let said = format!("{notes} {}", if notes == 1 { "note" } else { "notes" });
-        cell = cell.child(row().key("notes").items_center().gap(COUNT_GAP).label(said.clone()).help(said).child(icon(&ic::COMMENT, 14.0).color(l.accent).key("notes-icon")).child(text(notes.to_string()).font(l.small).color(l.muted).key("notes-count")));
+        cell = cell.child(row().key("notes").items_center().gap(COUNT_GAP).label(said.clone()).help(said).child(icon(&ic::COMMENT, layout::icon::SMALL).color(l.accent).key("notes-icon")).child(text(notes.to_string()).font(l.small).color(l.muted).key("notes-count")));
     }
     // A file that counts has its box (below) and no figure of its own: viewed is the one measure of a file. One that does not count says so.
     if v.file_figures(f).is_none() {
         let word = if v.file_quiet(f) { "whitespace only" } else { "not counted" };
         cell = cell.child(text(word).font(l.word).color(l.faint).single_line().key("not-counted"));
-    }
-    // The box: only for a file that counts. Ticking marks every hunk of it and collapses it; unticking takes the marks off and expands it.
-    if v.file_figures(f).is_some() {
-        let viewed = tick == Some(Tick::Viewed);
-        let said = if viewed { "Viewed. Press to take the mark off" } else { "Mark file as viewed" };
-        let mut tick_box = Checkbox::new(viewed).label(said).hide_label().on_toggle_tx(move |s: &mut Rundr, tx: &mut Tx| s.change_tick(f, tx)).build(k).key("tick").w(TICK_W).help(said).help_keys(["shift", "m"]).cursor(Cursor::Pointer);
-        if !viewed {
-            // The kit's empty box is outlined in `border_weak`, which is all but gone on a header's `layer_01` in the dark theme: the outline is
-            // drawn once more over it in `border_base`, on the same 16 points, so a file that is not ticked has a box to find.
-            tick_box = tick_box.child(el().key("tick-edge").absolute(0.0, 0.0).size(TICK_W, TICK_W).radius(k.radius.sm).border(1.0, k.c.border_base).a11y_hidden());
-        }
-        cell = cell.child(tick_box);
     }
     // `+N −M` in a block as wide as the widest of the change's files has, so the boxes of the files stand in one column whatever their figures are
     // (the figures' right edge is column D's, as on every row).
@@ -903,12 +972,30 @@ fn file_row(v: &ChangeView, l: &Look, k: &Kit, f: usize, here: bool, view_w: f32
         counts = counts.child(d);
     }
     cell = cell.child(counts);
-    let inner = row().key("inner").w_full().items_center().child(lead(l, v.digits, FILE_H - 2.0, toggle, Some(kind))).child(cell);
+    // The box is the row's last item and its right edge is on the card's inset line (`TICK_MARGIN` after its 24-pt hit area, the box 4 pt inside that): `+N −M` ends
+    // on column D (`COUNTS_END`), 4 pt before the box, where the hunk rows' figures end. Only for a file that counts; ticking marks every hunk of it and collapses it,
+    // unticking takes the marks off and expands it. A file with no box keeps the room.
+    if v.file_figures(f).is_some() {
+        let viewed = tick == Some(Tick::Viewed);
+        let said = if viewed { "Viewed. Press to take the mark off" } else { "Mark file as viewed" };
+        let inset = (control::HIT - control::BOX) / 2.0;
+        let mut tick_box = Checkbox::new(viewed).label(said).hide_label().on_toggle_tx(move |s: &mut Rundr, tx: &mut Tx| s.change_tick(f, tx)).build(k).key("tick").size(control::HIT, control::HIT).gap(0.0).center().ml(-GAP).help(said).help_keys(["shift", "m"]).cursor(Cursor::Pointer);
+        if !viewed {
+            // The kit's empty box is outlined in `border_weak`, which is all but gone on a header's `layer_01` in the dark theme and on the current file's tinted row in
+            // both (the kit's `Checkbox` has no colour of its own to set): a 1-pt outline in `text_muted` is drawn over it, on the same 16 points, so a file that is
+            // not ticked has a box to find on any row (at least 3:1 against the row's fill, which `app/tests/change.rs` measures).
+            tick_box = tick_box.child(el().key("tick-edge").absolute(inset, inset).size(control::BOX, control::BOX).radius(k.radius.sm).border(1.0, k.c.text_muted).a11y_hidden());
+        }
+        cell = cell.child(tick_box);
+    } else {
+        cell = cell.child(row().key("tick-space").w(control::HIT).ml(-GAP).a11y_hidden());
+    }
+    let inner = row().key("inner").w_full().items_center().child(lead(l, v.digits, FILE_H - 2.0 * space::HAIR, toggle, Some(kind))).child(cell);
     let mut label = file.path().to_owned();
     label.push_str(&format!(", {adds} added, {dels} removed"));
     // Both edges take a point, a rule or not, so the row's content is centred in the same 38 as on every file row.
     let edge = |key: &'static str, rule: bool| {
-        let e = col().key(key).w_full().h(1.0).a11y_hidden();
+        let e = col().key(key).w_full().h(space::HAIR).a11y_hidden();
         if rule { e.fill(l.border) } else { e }
     };
     let head = col().w_full().h(FILE_H).fill(if here { l.cursor } else { l.header_bg }).role("heading").label(label).child(edge("top", f > 0));
@@ -919,9 +1006,6 @@ fn file_row(v: &ChangeView, l: &Look, k: &Kit, f: usize, here: bool, view_w: f32
 /// How much of a ticked, folded file's path shows.
 pub(super) const DIMMED: f32 = 0.55;
 
-/// The box of a file's header: the kit's checkbox control, 16 points, without the room for a label it keeps beside it.
-const TICK_W: f32 = 16.0;
-
 /// "Changed": the badge a file that was viewed carries after the range moved under it and its hunks are not the ones that were viewed. The
 /// kit's `Badge` (16 pt high, 4 pt padding, radius 2, `small_medium`) in the kit's warning tokens, which its variants do not have.
 fn changed_badge(l: &Look) -> El {
@@ -930,10 +1014,10 @@ fn changed_badge(l: &Look) -> El {
         .role("status")
         .label("Updated")
         .help("Pushed to since you viewed it")
-        .h(16.0)
-        .px(4.0)
+        .h(BADGE_H)
+        .px(space::XS)
         .center()
-        .radius(2.0)
+        .radius(l.radius.xs)
         .fill(l.warn_fill)
         .border(0.5, l.warn_border)
         .child(text("Updated").font(l.badge).color(l.warn).a11y_hidden())
@@ -1080,7 +1164,7 @@ fn hunk_row(v: &ChangeView, l: &Look, f: usize, h: usize, here: bool, view_w: f3
         LineKind::Context => (a, d),
     });
     let lead = lead(l, v.digits, BAR_H, slot(l, &icons::CHEVRON_DOWN), None);
-    let mut cell = row().key("cell").grow(1.0).min_w(0.0).h(BAR_H).items_center().gap(GAP).pl(TEXT_PAD).pr(TRAIL).child(text(title.clone()).font(l.small).color(l.text).truncate().min_w(0.0).shrink().key("title"));
+    let mut cell = row().key("cell").grow(1.0).min_w(0.0).h(BAR_H).items_center().gap(GAP).pl(TEXT_PAD).pr(COUNTS_END).child(text(title.clone()).font(l.small).color(l.text).truncate().min_w(0.0).shrink().key("title"));
     cell = cell.child(row().key("space").grow(1.0).a11y_hidden());
     // Whether it is viewed (marked): a check once it is, and nothing else on the row; the lines seen are the row's tooltip.
     let figures = v.hunk_figures(f, h);
@@ -1270,7 +1354,7 @@ pub(super) fn text_cell(l: &Look, line: &CodeLine, hits: Vec<(Range<usize>, Colo
         cell = cell.shrink();
     }
     if line.no_newline {
-        cell = cell.child(text("No newline at end of file").font(l.small).color(l.muted).opacity(0.6).key("eof").pb(2.0));
+        cell = cell.child(text("No newline at end of file").font(l.small).color(l.muted).opacity(0.6).key("eof").pb(space::NUDGE));
     }
     cell
 }
@@ -1349,7 +1433,7 @@ pub(super) fn mark_slot(l: &Look, seen: bool, note: bool, thread: Option<bool>, 
     } else if quiet {
         slot.help("whitespace only").child(text("\u{b7}").font(l.font).color(l.faint).key("quiet-mark"))
     } else if seen {
-        let mark = slot.pt((LINE_H - 12.0) / 2.0).child(el().key("seen").w(2.0).h(12.0).radius(1.0).fill(l.seen));
+        let mark = slot.pt((LINE_H - layout::icon::MARK) / 2.0).child(el().key("seen").w(2.0).h(layout::icon::MARK).radius(layout::radius::MARK).fill(l.seen));
         // A line counted because the commit that wrote it was read: the same mark, and which commit says so (on the whole slot, so a pointer finds it).
         match credit {
             Some(sha) => mark.help(format!("Seen in commit {sha}")),

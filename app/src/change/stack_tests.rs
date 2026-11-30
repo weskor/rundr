@@ -96,9 +96,29 @@ fn the_rows_of_a_step_count_the_headers_captions_lines_and_notes_of_its_excerpts
     let v = rich("rich-rows");
     // The first step: two lines and nothing else, as before.
     assert_eq!(v.step_rows(0), 2);
-    // The fourth: excerpt 1: caption 1, lines 2, one note (a title and one line of words) 2; excerpt 2: header 2, caption 1, lines 3, two notes 4.
-    assert_eq!(v.step_rows(3), 5 + 10);
+    // The fourth: excerpt 1: caption 1, lines 2, one note (a title and one line of words) 2; excerpt 2: header 3 (the head is 40 and its rule), caption 1, lines 3, two notes 4.
+    assert_eq!(v.step_rows(3), 5 + 11);
     assert_eq!(v.step_rows(9), 0, "no such step");
+}
+
+#[test]
+fn the_panel_of_a_step_is_as_tall_as_its_rows_need_and_the_spare_goes_to_the_stage_not_to_an_empty_panel() {
+    use super::diagram::Need;
+    use super::sizing::{Ask, CODE_MIN, HEAD_H, STAGE_SPARE_MAX, sizes};
+    let v = rich("rich-panel");
+    let ask = |rows: usize, share| Ask { column: 847.0, caption_lines: 2, need: Need { full: 160.0 }, rows, share };
+    // The first step is two lines: its panel is the head and two rows (81, so the panel's least, 96), and no empty region under them is taller than 96.
+    let two = sizes(ask(v.step_rows(0), None));
+    assert_eq!(two.code, CODE_MIN);
+    assert!(two.code - HEAD_H - 2.0 * super::view::LINE_H <= 96.0);
+    assert_eq!(two.stage, (847.0f32 * STAGE_SPARE_MAX).floor(), "the stage took the spare, to its cap");
+    // The fourth is sixteen rows: the panel is exactly its head and those rows, the stage has what that leaves, up to its cap.
+    let four = sizes(ask(v.step_rows(3), None));
+    assert_eq!(four.code, HEAD_H + 16.0 * super::view::LINE_H);
+    assert!(four.stage > 160.0 && four.stage <= two.stage);
+    // A dragged share is the person's, whatever the rows are.
+    let dragged = sizes(ask(v.step_rows(0), Some(0.5)));
+    assert!(dragged.manual && dragged.code == (0.5f32 * 847.0).round() && dragged.lead == 0.0 && dragged.trail == 0.0);
 }
 
 #[test]

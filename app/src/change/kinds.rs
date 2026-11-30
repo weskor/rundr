@@ -14,6 +14,7 @@
 //! No option hides source files, and the kind never changes what counts toward coverage (`coverage::is_countable`: lockfiles out, every other
 //! generated file in).
 
+use super::layout::{self, space};
 use super::rows::Row;
 use super::{ChangeView, Rundr};
 use rune::El;
@@ -172,7 +173,8 @@ const FILES_W: f32 = 52.0;
 const ADDS_W: f32 = 60.0;
 const DELS_W: f32 = 60.0;
 const SEEN_W: f32 = 104.0;
-const ROW_H: f32 = 24.0;
+/// A row of the grid is the height of a Regular control.
+const ROW_H: f32 = layout::control::REGULAR;
 
 /// What the grid's tooltip says about what is counted: the kind decides nothing about it.
 pub const GRID_HELP: &str = "Lines seen are of the changed lines that count. Lockfiles are outside every total, whatever their kind; every other generated file counts, as does every test file, hidden or not.";
@@ -187,35 +189,35 @@ pub fn seen_text(seen: u32, total: u32) -> String {
 pub fn grid(b: &Breakdown, k: &Kit, key: &'static str) -> El {
     use rune::{col, el, row, text};
     let c = &k.c;
-    let cell = |key: &'static str, words: String, w: f32, ink: rune::Color| row().key(key).w(w).h(ROW_H).items_center().justify_end().child(text(words).font(k.ty.small).color(ink).single_line());
+    let cell = |key: &'static str, words: String, w: f32, font: rune::TextStyle, ink: rune::Color| row().key(key).w(w).h(ROW_H).items_center().justify_end().child(text(words).font(font).color(ink).single_line());
     let line = |label: String, t: &kinds::KindTally, strong: bool, row_key: String| {
         row()
             .key(row_key)
             .w_full()
             .h(ROW_H)
-            .gap(12.0)
+            .gap(space::MD)
             .items_center()
             .label(format!("{label}: {} files, {} added, {} removed, {} lines seen", t.files, t.additions, t.deletions, seen_text(t.seen, t.total)))
             .child(text(label).font(if strong { k.ty.ui_medium } else { k.ty.ui }).color(c.text_base).key("name").grow(1.0).min_w(0.0).truncate())
-            .child(cell("files", t.files.to_string(), FILES_W, c.text_muted))
-            .child(cell("adds", format!("+{}", t.additions), ADDS_W, c.success.fg))
-            .child(cell("dels", format!("\u{2212}{}", t.deletions), DELS_W, c.danger.fg))
-            .child(cell("seen", seen_text(t.seen, t.total), SEEN_W, if strong { c.text_base } else { c.text_muted }))
+            .child(cell("files", t.files.to_string(), FILES_W, k.ty.small, c.text_muted))
+            .child(cell("adds", format!("+{}", t.additions), ADDS_W, layout::ty::list_code(k), c.success.fg))
+            .child(cell("dels", format!("\u{2212}{}", t.deletions), DELS_W, layout::ty::list_code(k), c.danger.fg))
+            .child(cell("seen", seen_text(t.seen, t.total), SEEN_W, k.ty.small, if strong { c.text_base } else { c.text_muted }))
     };
     let head = row()
         .key(format!("{key}-head"))
         .w_full()
         .h(ROW_H)
-        .gap(12.0)
+        .gap(space::MD)
         .items_center()
         .child(el().key("kind").grow(1.0).min_w(0.0))
-        .child(cell("files", "Files".to_owned(), FILES_W, c.text_faint))
-        .child(cell("adds", "Added".to_owned(), ADDS_W, c.text_faint))
-        .child(cell("dels", "Removed".to_owned(), DELS_W, c.text_faint))
-        .child(cell("seen", "Lines seen".to_owned(), SEEN_W, c.text_faint));
+        .child(cell("files", "Files".to_owned(), FILES_W, k.ty.small, c.text_faint))
+        .child(cell("adds", "Added".to_owned(), ADDS_W, k.ty.small, c.text_faint))
+        .child(cell("dels", "Removed".to_owned(), DELS_W, k.ty.small, c.text_faint))
+        .child(cell("seen", "Lines seen".to_owned(), SEEN_W, k.ty.small, c.text_faint));
     let mut grid = col().key(key).w_full().help(GRID_HELP).child(head);
     for (kind, t) in &b.rows {
         grid = grid.child(line(kind.label().to_owned(), t, false, format!("{key}-{}", kind.word())));
     }
-    grid.child(el().key(format!("{key}-rule")).w_full().h(1.0).fill(c.border_weak).a11y_hidden()).child(line("Total".to_owned(), &b.total, true, format!("{key}-total")))
+    grid.child(el().key(format!("{key}-rule")).w_full().h(space::HAIR).fill(c.border_weak).a11y_hidden()).child(line("Total".to_owned(), &b.total, true, format!("{key}-total")))
 }

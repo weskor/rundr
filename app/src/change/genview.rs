@@ -5,9 +5,10 @@
 
 use super::generate::{Last, asked, phase_label};
 use super::ChangeView;
+use super::layout::{self, control, space, ty};
 use crate::state::Rundr;
 use crate::views;
-use rune::{El, TextStyle, Tx, col, el, icon, row, text};
+use rune::{El, Tx, col, el, icon, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Kit, Spinner};
 use rune_theme_opencode::icons as ic;
 use super::plan::PlanState;
@@ -48,7 +49,7 @@ pub fn regenerate(s: &Rundr, k: &Kit) -> El {
 fn cancel(k: &Kit) -> El {
     Button::new("Cancel")
         .variant(ButtonVariant::Neutral)
-        .control_size(ControlSize::Small)
+        .control_size(ControlSize::Regular)
         .on_press(|s: &mut Rundr| s.change_generate_cancel())
         .build(k)
         .key(CANCEL)
@@ -88,12 +89,12 @@ enum Mark {
 /// The progress list: a mark, a label, one row to a phase.
 pub fn progress(v: &ChangeView, k: &Kit) -> El {
     let c = &k.c;
-    let mut list = col().key("generate-phases").w_full().gap(2.0);
+    let mut list = col().key("generate-phases").w_full();
     for (i, (label, mark)) in rows(v).into_iter().enumerate() {
         let lead = match mark {
-            Mark::Done => icon(&crate::icons::CHECK, 16.0).key("done").color(c.icon_muted).a11y_hidden(),
-            Mark::Now => Spinner::new().size(14.0).color(c.icon_accent).build(k).key("now"),
-            Mark::Later => el().key("later").size(4.0, 4.0).radius(k.radius.xs).fill(c.border_weak).a11y_hidden(),
+            Mark::Done => icon(&crate::icons::CHECK, layout::icon::REGULAR).key("done").color(c.icon_muted).a11y_hidden(),
+            Mark::Now => Spinner::new().size(layout::icon::SMALL).color(c.icon_accent).build(k).key("now"),
+            Mark::Later => el().key("later").size(space::XS, space::XS).radius(k.radius.xs).fill(c.border_weak).a11y_hidden(),
         };
         let color = match mark {
             Mark::Done => c.text_muted,
@@ -108,11 +109,11 @@ pub fn progress(v: &ChangeView, k: &Kit) -> El {
         list = list.child(
             row()
                 .key(format!("generate-phase-{i}"))
-                .h(24.0)
-                .gap(8.0)
+                .h(control::REGULAR)
+                .gap(space::SM)
                 .items_center()
                 .label(format!("{label}, {said}"))
-                .child(el().key("lead").size(16.0, 16.0).center().child(lead))
+                .child(el().key("lead").size(control::BOX, control::BOX).center().child(lead))
                 .child(text(label).font(k.ty.ui).color(color).single_line().key("label")),
         );
     }
@@ -121,7 +122,7 @@ pub fn progress(v: &ChangeView, k: &Kit) -> El {
 
 /// A run in a state with nothing to play: the phases and "Cancel", as the extra of the state's card.
 pub fn card_extra(v: &ChangeView, k: &Kit) -> El {
-    col().key("generating").gap(12.0).child(progress(v, k)).child(row().key("generating-actions").child(cancel(k)))
+    col().key("generating").gap(space::MD).child(progress(v, k)).child(row().key("generating-actions").child(cancel(k)))
 }
 
 /// A run while the player or Review is shown: a strip under the header (the 44 pt header is full at the narrowest window, and a run is a state of the
@@ -133,18 +134,18 @@ pub fn running_strip(v: &ChangeView, k: &Kit) -> Option<El> {
     let strip = row()
         .key("change-generating")
         .w_full()
-        .h(32.0)
-        .px(14.0)
-        .gap(10.0)
+        .h(layout::row::TALL)
+        .px(space::INSET)
+        .gap(space::SM)
         .center_y()
         .fill(c.layer_01)
         .label(format!("Generating the walkthrough: {label}"))
-        .child(Spinner::new().size(14.0).color(c.icon_accent).build(k))
-        .child(text("Generating the walkthrough").font(k.ty.small_medium).color(c.text_muted).single_line().key("what"))
+        .child(Spinner::new().size(layout::icon::SMALL).color(c.icon_accent).build(k))
+        .child(text("Generating the walkthrough").font(ty::card_title(k)).color(c.text_muted).single_line().key("what"))
         .child(text(label).font(k.ty.small).color(c.text_faint).single_line().key("phase"))
         .child(el().key("grow").grow(1.0).min_w(0.0))
         .child(cancel(k));
-    Some(col().key("change-generating-strip").w_full().child(strip).child(el().key("change-generating-rule").w_full().h(1.0).fill(c.border_weak)))
+    Some(col().key("change-generating-strip").w_full().child(strip).child(el().key("change-generating-rule").w_full().h(space::HAIR).fill(c.border_weak)))
 }
 
 /// What a run that failed its checks, or that could not use its model CLI, left: said under the header, muted, with the reasons. Gone when the person
@@ -155,9 +156,9 @@ pub fn notice(v: &ChangeView, k: &Kit) -> Option<El> {
     let body: El = match v.generation.last.as_ref()? {
         Last::Checks { reasons, kept } => {
             let head = if *kept { "The new answer failed its checks twice, so the walkthrough was kept as it was." } else { "The answer failed its checks twice, so this is a summary." };
-            let mut body = col().key("generate-notice-body").grow(1.0).min_w(0.0).gap(2.0).child(text(head).font(k.ty.small_medium).color(c.text_muted).key("head").wrap());
+            let mut body = col().key("generate-notice-body").grow(1.0).min_w(0.0).gap(space::XS).child(text(head).font(ty::card_title(k)).color(c.text_muted).key("head").wrap());
             for (i, r) in reasons.iter().take(4).enumerate() {
-                body = body.child(text(r.clone()).font(TextStyle { ..k.ty.small }).color(c.text_faint).key(format!("reason-{i}")).wrap());
+                body = body.child(text(r.clone()).font(ty::caption(k)).color(c.text_faint).key(format!("reason-{i}")).wrap());
             }
             if reasons.len() > 4 {
                 body = body.child(text(format!("and {} more", reasons.len() - 4)).font(k.ty.small).color(c.text_faint).key("more"));
@@ -168,8 +169,8 @@ pub fn notice(v: &ChangeView, k: &Kit) -> Option<El> {
             .key("generate-notice-body")
             .grow(1.0)
             .min_w(0.0)
-            .gap(6.0)
-            .child(text("The walkthrough could not be made again, so the current one was kept.").font(k.ty.small_medium).color(c.text_muted).key("head").wrap())
+            .gap(space::SM)
+            .child(text("The walkthrough could not be made again, so the current one was kept.").font(ty::card_title(k)).color(c.text_muted).key("head").wrap())
             .child(text(error.explain()).font(k.ty.small).color(c.text_base).key("generate-failure-reason").wrap().selectable(true))
             .child(failure_actions(k, ControlSize::Small)),
         Last::Failed(_) => return None,
@@ -189,9 +190,9 @@ pub fn notice(v: &ChangeView, k: &Kit) -> Option<El> {
         row()
             .key("generate-notice")
             .w_full()
-            .px(14.0)
-            .py(8.0)
-            .gap(12.0)
+            .px(space::INSET)
+            .py(space::SM)
+            .gap(space::MD)
             .items_start()
             .fill(c.layer_01)
             .child(body)
@@ -229,7 +230,7 @@ pub fn failure_actions(k: &Kit, size: ControlSize) -> El {
         .build(k)
         .key(TRY_AGAIN);
     let choose = choose_model_as(k, size, if size == ControlSize::Small { ButtonVariant::Neutral } else { ButtonVariant::Contrast });
-    row().key("generate-failure-actions").gap(8.0).child(choose).child(super::view::leaves_keys(again))
+    row().key("generate-failure-actions").gap(space::SM).child(choose).child(super::view::leaves_keys(again))
 }
 
 /// The text of a failure of the model CLI, selectable for copy: the first line of the reason (who was tried and why it failed) in `body_medium`,
@@ -242,11 +243,11 @@ pub fn failure_text(s: &Rundr, error: &ModelCliError, k: &Kit) -> El {
     let mut card = col()
         .key("generate-failure")
         .w_full()
-        .padding(12.0)
-        .gap(8.0)
+        .padding(space::MD)
+        .gap(space::SM)
         .radius(k.radius.md)
         .fill(c.layer_01)
-        .child(text(first.to_owned()).font(k.ty.body_medium).color(c.text_base).key("generate-failure-reason").wrap().selectable(true));
+        .child(text(first.to_owned()).font(ty::card_title(k)).color(c.text_base).key("generate-failure-reason").wrap().selectable(true));
     if !rest.is_empty() {
         let open = s.walk_details;
         let details = Button::new("Details")
@@ -273,11 +274,11 @@ pub fn plan_line(s: &Rundr, k: &Kit) -> Option<El> {
         PlanState::Loading => Some(
             row()
                 .key("walk-plan")
-                .h(24.0)
-                .gap(8.0)
+                .h(control::REGULAR)
+                .gap(space::SM)
                 .items_center()
                 .label("Checking which model will be used")
-                .child(Spinner::new().size(14.0).color(c.icon_accent).build(k))
+                .child(Spinner::new().size(layout::icon::SMALL).color(c.icon_accent).build(k))
                 .child(text("Checking which model will be used\u{2026}").font(k.ty.ui).color(c.text_faint).single_line()),
         ),
         PlanState::Ready(plan) => {
@@ -285,19 +286,19 @@ pub fn plan_line(s: &Rundr, k: &Kit) -> Option<El> {
             Some(
                 row()
                     .key("walk-plan")
-                    .gap(8.0)
+                    .gap(space::SM)
                     .items_center()
                     .label(format!("Uses {label}"))
                     .child(text("Uses").font(k.ty.ui).color(c.text_muted).single_line())
-                    .child(text(label).font(k.ty.ui_medium).color(c.text_base).key("walk-plan-label").wrap().selectable(true)),
+                    .child(text(label).font(ty::row_title(k, true)).color(c.text_base).key("walk-plan-label").wrap().selectable(true)),
             )
         }
         PlanState::Failed(error) => Some(
             col()
                 .key("walk-plan")
-                .gap(8.0)
+                .gap(space::SM)
                 .label("No model can be used right now")
-                .child(text("No model can be used right now").font(k.ty.ui_medium).color(c.text_base).key("walk-plan-label"))
+                .child(text("No model can be used right now").font(ty::row_title(k, true)).color(c.text_base).key("walk-plan-label"))
                 .child(failure_text(s, error, k)),
         ),
     }

@@ -142,9 +142,9 @@ fn the_prompt_is_a_bar_under_the_diff_with_the_keyboard_the_lines_it_asks_about_
     assert_eq!(input["text"], QUESTION);
     assert_eq!(input["label"], "Ask the agent about src/review/parse.rs:10-11", "what it asks about, as the field's label");
     assert_eq!(tree.text("change-ask-place"), "src/review/parse.rs:10-11");
-    // One row of the card's width, right above the footer, 28 pt of field with 6 pt above and below.
+    // One row of the card's width, right above the footer, 28 pt of field with 8 pt above and below (the card padding's y).
     let (bar, footer, input) = (tree.rect("change-ask"), tree.rect("change-footer"), tree.rect("change-ask-input"));
-    assert_eq!((bar[2], bar[3]), (footer[2], 40.0), "{bar:?}");
+    assert_eq!((bar[2], bar[3]), (footer[2], 44.0), "{bar:?}");
     assert!((bar[1] + bar[3] - footer[1]).abs() < 0.5, "the bar ends where the footer starts: {bar:?} {footer:?}");
     assert_eq!(input[3], 28.0);
     assert!(tree.says("Enter types the question into the agent"), "the footer says what Enter does");

@@ -12,6 +12,7 @@
 
 use super::keys::Act;
 use super::rows::{self, Row};
+use super::layout::{PANEL_W, space};
 use super::{ChangeView, Mode};
 use crate::state::Rundr;
 use rune::{Key, KeyEvent, TextEdit, Tx};
@@ -27,8 +28,8 @@ pub const KEY: &str = "change-tree";
 /// The key of the filter field: what focus goes to when `/` is pressed in the tree.
 pub const FILTER: &str = "change-tree-filter";
 
-/// The panel's width before the person drags it, and the range a drag keeps it in.
-pub const DEFAULT_W: f32 = 264.0;
+/// The panel's width before the person drags it (the one width of every side panel), and the range a drag keeps it in.
+pub const DEFAULT_W: f32 = PANEL_W;
 pub const MIN_W: f32 = 200.0;
 pub const MAX_W: f32 = 420.0;
 /// A Change view narrower than this hides the tree (unless it was opened by hand).
@@ -346,7 +347,7 @@ impl Rundr {
     /// and the card's 8 pt margin; before the first layout it is 0 (unknown, so wide).
     pub fn change_layout(&self, v: &ChangeView, space: &str) -> Layout {
         let pref = self.ui.change.get(space).map_or(Pref::Auto, |c| c.tree);
-        let window = if v.tree.card_w > 0.0 { v.tree.card_w + 8.0 + self.sidebar_width() } else { 0.0 };
+        let window = if v.tree.card_w > 0.0 { v.tree.card_w + space::SM + self.sidebar_width() } else { 0.0 };
         layout(v.tree.card_w, window, self.ui.tree_width, pref, v.has_rail())
     }
 
@@ -710,22 +711,22 @@ mod tests {
     #[test]
     fn the_tree_hides_in_a_narrow_view_unless_opened_and_never_squeezes_the_diff_below_480() {
         // Wide enough: the saved width, held to 200..420.
-        assert_eq!(width(1000.0, 0.0, 264.0, Pref::Auto), Some(264.0));
+        assert_eq!(width(1000.0, 0.0, DEFAULT_W, Pref::Auto), Some(DEFAULT_W));
         assert_eq!(width(1000.0, 0.0, 100.0, Pref::Auto), Some(MIN_W));
         assert_eq!(width(1400.0, 0.0, 900.0, Pref::Auto), Some(MAX_W));
         // Narrower than 900 it hides by itself, and the person can open it by hand...
-        assert_eq!(width(899.0, 0.0, 264.0, Pref::Auto), None);
-        assert_eq!(width(900.0, 0.0, 264.0, Pref::Auto), Some(264.0));
-        assert_eq!(width(724.0, 0.0, 264.0, Pref::Shown), Some(244.0), "...but the diff keeps its 480");
-        assert_eq!(width(724.0, 0.0, 264.0, Pref::Shown).map(|w| 724.0 - w), Some(480.0));
+        assert_eq!(width(899.0, 0.0, DEFAULT_W, Pref::Auto), None);
+        assert_eq!(width(900.0, 0.0, DEFAULT_W, Pref::Auto), Some(DEFAULT_W));
+        assert_eq!(width(724.0, 0.0, DEFAULT_W, Pref::Shown), Some(244.0), "...but the diff keeps its 480");
+        assert_eq!(width(724.0, 0.0, DEFAULT_W, Pref::Shown).map(|w| 724.0 - w), Some(480.0));
         // No room even for the narrowest tree: it stays away whatever was asked.
-        assert_eq!(width(600.0, 0.0, 264.0, Pref::Shown), None);
+        assert_eq!(width(600.0, 0.0, DEFAULT_W, Pref::Shown), None);
         // The steps' rail takes its 280 first.
-        assert_eq!(width(1004.0, 280.0, 264.0, Pref::Auto), Some(244.0));
-        assert_eq!(width(900.0, 280.0, 264.0, Pref::Auto), None, "200 of 140 left");
+        assert_eq!(width(1004.0, RAIL_W_FOR_TESTS, DEFAULT_W, Pref::Auto), Some(244.0));
+        assert_eq!(width(900.0, RAIL_W_FOR_TESTS, DEFAULT_W, Pref::Auto), None, "200 of 140 left");
         // Hidden by hand, never; a view that has not been laid out yet has room as far as anyone knows.
-        assert_eq!(width(1600.0, 0.0, 264.0, Pref::Hidden), None);
-        assert_eq!(width(0.0, 0.0, 264.0, Pref::Auto), Some(264.0));
+        assert_eq!(width(1600.0, 0.0, DEFAULT_W, Pref::Hidden), None);
+        assert_eq!(width(0.0, 0.0, DEFAULT_W, Pref::Auto), Some(DEFAULT_W));
         for card in [300.0_f32, 700.0, 899.0, 900.0, 1000.0, 1280.0, 2000.0] {
             for rail in [0.0, 280.0] {
                 for pref in [Pref::Auto, Pref::Shown] {
@@ -739,34 +740,34 @@ mod tests {
 
     /// The window is the card plus the sidebar's 268 and the card's 8 pt margin.
     fn window_of(card: f32) -> f32 {
-        card + 268.0 + 8.0
+        card + 268.0 + space::SM
     }
 
     #[test]
     fn under_1440_pt_of_window_the_tree_starts_hidden_while_the_rail_shows_and_the_person_s_word_wins() {
         // 1280 x 800: the card is 1004. Nobody said anything: the rail has the room and the tree stays away.
-        assert_eq!(layout(1004.0, window_of(1004.0), 264.0, Pref::Auto, true), Layout { tree: None, rail: true });
+        assert_eq!(layout(1004.0, window_of(1004.0), DEFAULT_W, Pref::Auto, true), Layout { tree: None, rail: true });
         // `space t` shows it by hand: the rail folds into its dropdown instead, so the code keeps its width.
-        let by_hand = layout(1004.0, window_of(1004.0), 264.0, Pref::Shown, true);
-        assert_eq!(by_hand, Layout { tree: Some(264.0), rail: false });
+        let by_hand = layout(1004.0, window_of(1004.0), DEFAULT_W, Pref::Shown, true);
+        assert_eq!(by_hand, Layout { tree: Some(DEFAULT_W), rail: false });
         assert!(1004.0 - by_hand.tree.unwrap() >= CODE_MIN, "the code is not squeezed under 720");
         // Hidden by hand: never, and the rail shows.
-        assert_eq!(layout(1004.0, window_of(1004.0), 264.0, Pref::Hidden, true), Layout { tree: None, rail: true });
+        assert_eq!(layout(1004.0, window_of(1004.0), DEFAULT_W, Pref::Hidden, true), Layout { tree: None, rail: true });
         // Without a rail (no walkthrough) the tree is where it always was.
-        assert_eq!(layout(1004.0, window_of(1004.0), 264.0, Pref::Auto, false), Layout { tree: Some(264.0), rail: false });
+        assert_eq!(layout(1004.0, window_of(1004.0), DEFAULT_W, Pref::Auto, false), Layout { tree: Some(DEFAULT_W), rail: false });
         // The window at 1440: the tree shows by default, and where the rail beside it would leave the code under 720 the rail folds.
-        assert_eq!(layout(1164.0, 1440.0, 264.0, Pref::Auto, true), Layout { tree: Some(264.0), rail: false });
+        assert_eq!(layout(1164.0, 1440.0, DEFAULT_W, Pref::Auto, true), Layout { tree: Some(DEFAULT_W), rail: false });
         // Wide enough for both: both, and the code keeps 720.
-        let wide = layout(1324.0, window_of(1324.0), 264.0, Pref::Auto, true);
-        assert_eq!(wide, Layout { tree: Some(264.0), rail: true });
+        let wide = layout(1324.0, window_of(1324.0), DEFAULT_W, Pref::Auto, true);
+        assert_eq!(wide, Layout { tree: Some(DEFAULT_W), rail: true });
         assert!(1324.0 - RAIL_W_FOR_TESTS - wide.tree.unwrap() >= CODE_MIN);
         // 1439 is under, 1440 is not: the rule is on the window.
-        assert_eq!(layout(1163.0, 1439.0, 264.0, Pref::Auto, true).tree, None);
-        assert!(layout(1164.0, 1440.0, 264.0, Pref::Auto, true).tree.is_some());
+        assert_eq!(layout(1163.0, 1439.0, DEFAULT_W, Pref::Auto, true).tree, None);
+        assert!(layout(1164.0, 1440.0, DEFAULT_W, Pref::Auto, true).tree.is_some());
         // Before the first layout there is room as far as anyone knows, and a card under 900 has no rail, so the tree rule is the old one.
-        assert_eq!(layout(0.0, 0.0, 264.0, Pref::Auto, true), Layout { tree: Some(264.0), rail: true });
-        assert_eq!(layout(800.0, window_of(800.0), 264.0, Pref::Auto, true), Layout { tree: None, rail: false });
-        assert!(!layout(800.0, window_of(800.0), 264.0, Pref::Shown, true).rail);
+        assert_eq!(layout(0.0, 0.0, DEFAULT_W, Pref::Auto, true), Layout { tree: Some(DEFAULT_W), rail: true });
+        assert_eq!(layout(800.0, window_of(800.0), DEFAULT_W, Pref::Auto, true), Layout { tree: None, rail: false });
+        assert!(!layout(800.0, window_of(800.0), DEFAULT_W, Pref::Shown, true).rail);
     }
 
     const RAIL_W_FOR_TESTS: f32 = super::super::view::RAIL_W;
@@ -775,7 +776,7 @@ mod tests {
     fn the_rail_and_the_tree_never_leave_the_code_under_720_whatever_the_card_the_choice_and_the_saved_width() {
         for card in [500.0_f32, 724.0, 899.0, 900.0, 1004.0, 1164.0, 1200.0, 1266.0, 1324.0, 1600.0, 2400.0] {
             for pref in [Pref::Auto, Pref::Shown, Pref::Hidden] {
-                for saved in [200.0_f32, 264.0, 420.0] {
+                for saved in [MIN_W, DEFAULT_W, MAX_W] {
                     let l = layout(card, window_of(card), saved, pref, true);
                     if let (true, Some(w)) = (l.rail, l.tree) {
                         assert!(card - RAIL_W_FOR_TESTS - w >= CODE_MIN, "{card} {pref:?} {saved}: {l:?}");

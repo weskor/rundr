@@ -1,4 +1,4 @@
-//! The Change view's header, two rows on the same 14 pt padding and 12 pt gaps as every other row of the card.
+//! The Change view's header, two rows on the same 14 pt padding and 12 pt gaps as every other row of the card; the glyph at either end of a row is on the 14 pt line (the picker and the close button hang 6 pt out of the padding, the sub-bar's tools 4).
 //!
 //! Row 1 (`change-header`, 44 pt) is what is being read and how: the source picker, the request's number, the change's label and title, the mode
 //! switch and the close button. Nothing else lives there, so it holds at the narrowest window: the name group is the one thing that gives way
@@ -12,31 +12,36 @@
 //! the mode's tools (`change-subbar-tools`: Review has the file jump, the file tree and Diff options, Walkthrough Regenerate where a walkthrough exists). The
 //! figures shrink with an ellipsis; the chips and the tools never do. The Overview has no tools, in a bar of the same height, so nothing jumps as the mode changes.
 
+use super::layout::{self, band, control, space, ty};
 use super::view::commits_text;
 use super::{ChangeView, Load, Mode, caveat, commitpick, request};
 use crate::state::Rundr;
 use crate::views;
-use rune::{El, Tx, row, text};
+use rune::{El, Tx, el, row, text};
 use rune_kit::{ControlSize, IconButton, IconButtonVariant, Kit, SegmentedControl, State};
 use rune_theme_opencode::icons as ic;
 use rundr_explain::coverage::is_countable;
 use serde_json::json;
 
 /// Row 1's height.
-pub(super) const ROW_H: f32 = 44.0;
+pub(super) const ROW_H: f32 = band::HEADER;
 /// The sub-bar's height.
-pub(super) const SUBBAR_H: f32 = 28.0;
+pub(super) const SUBBAR_H: f32 = band::SUBBAR;
 /// The size of the buttons in the sub-bar: 24 pt, in the 28 pt bar.
 pub(super) const TOOL: ControlSize = ControlSize::Regular;
-const PAD: f32 = 14.0;
+const PAD: f32 = space::INSET;
 /// An icon button of the sub-bar: `TOOL` is `Regular`, 24 pt.
-const TOOL_W: f32 = 24.0;
-const GAP: f32 = 12.0;
+const TOOL_W: f32 = control::REGULAR;
+const GAP: f32 = space::MD;
 /// The mode switch's width and the close button's side.
-const MODE_W: f32 = 312.0;
-const CLOSE_W: f32 = 28.0;
+const MODE_W: f32 = layout::MODE_W;
+const CLOSE_W: f32 = control::LARGE;
+/// How far the close button's box hangs out of the row's padding to the right: its box ends at card - 8 and its glyph at card - 14.
+const CLOSE_TRAIL: f32 = space::LINE;
+/// How far the sub-bar's tools hang out of the padding: the last 24 pt button's glyph (4 inside its box) ends at card - 14.
+const TOOLS_TRAIL: f32 = space::XS;
 /// The card's own 1 pt border, either side.
-const BORDER: f32 = 2.0;
+const BORDER: f32 = 2.0 * space::HAIR;
 /// The least the label and the title are given, in points: what they are cut to with an ellipsis, never less. The title's is 16 characters of
 /// `ui_medium` and its ellipsis (the test `the_title_gets_at_least_sixteen_characters`), so that even at 1000 pt it says what the change is.
 const LABEL_MIN: f32 = 72.0;
@@ -44,7 +49,7 @@ const TITLE_MIN: f32 = 112.0;
 /// The least a figure is given in the sub-bar before it is cut to nothing.
 const FIGURE_MIN: f32 = 56.0;
 /// The gap between the label and the title.
-const NAME_GAP: f32 = 8.0;
+const NAME_GAP: f32 = space::SM;
 
 /// What of the name group is drawn, by the room it has.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -74,7 +79,7 @@ pub(super) fn name_shows(room: Option<(f32, f32)>) -> Name {
 }
 
 /// The room row 1 leaves the name group in a card `card_w` wide: what is left of the width once every other item of the row has its own and the
-/// gaps between them, as a pair: with the picker at `picker_w` (its words whole; 0 for no picker) and at its least, since it shrinks to that.
+/// gaps between them (the picker's and the close button's margins hang out of the padding), as a pair: with the picker at `picker_w` (its words whole; 0 for no picker) and at its least, since it shrinks to that.
 /// `None` while the card has no width yet.
 fn name_room(card_w: f32, picker_w: f32, request_w: f32) -> Option<(f32, f32)> {
     if card_w <= 0.0 {
@@ -82,7 +87,7 @@ fn name_room(card_w: f32, picker_w: f32, request_w: f32) -> Option<(f32, f32)> {
     }
     let picker = picker_w > 0.0;
     let items = 3 + usize::from(picker) + usize::from(request_w > 0.0);
-    let others = BORDER + 2.0 * PAD + request_w + MODE_W + CLOSE_W + GAP * (items - 1) as f32;
+    let others = BORDER + 2.0 * PAD + request_w + MODE_W + CLOSE_W - CLOSE_TRAIL + GAP * (items - 1) as f32 - if picker { commitpick::LEAD } else { 0.0 };
     Some((card_w - others - picker_w, card_w - others - if picker { commitpick::MIN_W } else { 0.0 }))
 }
 
@@ -138,12 +143,12 @@ fn name_row(s: &Rundr, v: Option<&ChangeView>, k: &Kit, layer: &mut Vec<El>) -> 
             Name::Both => LABEL_MIN + NAME_GAP + TITLE_MIN,
         });
         if matches!(shows, Name::Label | Name::Both) {
-            let label = text(label.clone()).font(k.ty.ui_medium).color(c.text_muted).truncate().key("change-label").shrink().min_w(LABEL_MIN);
+            let label = text(label.clone()).font(ty::view_title(k)).color(c.text_muted).truncate().key("change-label").shrink().min_w(LABEL_MIN);
             name = name.child(if whole.is_empty() { label } else { label.help(whole) });
         }
         if matches!(shows, Name::Title | Name::Both) {
             let said = if shows == Name::Title { format!("{title} \u{b7} {label}") } else { title.clone() };
-            name = name.child(text(title).font(k.ty.ui_medium).color(c.text_base).truncate().key("change-title").shrink().min_w(TITLE_MIN).grow(1.0).help(said));
+            name = name.child(text(title).font(ty::view_title(k)).color(c.text_base).truncate().key("change-title").shrink().min_w(TITLE_MIN).grow(1.0).help(said));
         }
     } else {
         name = name.min_w(0.0);
@@ -175,13 +180,14 @@ fn name_row(s: &Rundr, v: Option<&ChangeView>, k: &Kit, layer: &mut Vec<El>) -> 
         .label("Close changes")
         .on_press_tx(|s: &mut Rundr, tx: &mut Tx| s.run("change.close", serde_json::Value::Null, tx))
         .build(k)
+        .mr(-CLOSE_TRAIL)
         .key("change-close");
     bar.child(views::tip_keys(&s.keymap, close, "Close changes", Some("change.close")))
 }
 
 /// One figure of the sub-bar: `text_xsmall` in `text_muted`, one line, cut with an ellipsis (never to less than [`FIGURE_MIN`]).
 fn figure(k: &Kit, key: &'static str, words: String) -> El {
-    text(words).font(k.ty.text_xsmall).color(k.c.text_muted).truncate().shrink().min_w(FIGURE_MIN).key(key)
+    text(words).font(ty::figure(k)).color(k.c.text_muted).truncate().shrink().min_w(FIGURE_MIN).key(key)
 }
 
 /// A figure and the caveat marks that qualify it, close together.
@@ -189,7 +195,7 @@ fn with_marks(figure: El, marks: Vec<El>) -> El {
     if marks.is_empty() {
         return figure;
     }
-    row().gap(4.0).center_y().shrink().min_w(FIGURE_MIN).child(figure).children(marks)
+    row().gap(space::XS).center_y().shrink().min_w(FIGURE_MIN).child(figure).children(marks)
 }
 
 /// The removed lines of a commit's countable files: what its figure cannot be credited from reading All changes (see [`caveat::removed`]).
@@ -225,7 +231,7 @@ pub(super) fn viewed_words(files_viewed: u32, files_total: u32, files_changed: u
 fn subbar(s: &Rundr, v: Option<&ChangeView>, k: &Kit, layer: &mut Vec<El>) -> El {
     let c = &k.c;
     let mut figures = row().key("change-subbar-figures").grow(1.0).min_w(0.0).gap(GAP).center_y().clip_soft(0.0);
-    let mut tools = row().key("change-subbar-tools").gap(4.0).center_y();
+    let mut tools = row().key("change-subbar-tools").gap(space::XS).center_y();
     let mut tools_w = 0.0_f32;
     let change = v.and_then(|v| v.change.as_ref());
     let space = s.change_front().unwrap_or_default();
@@ -258,7 +264,7 @@ fn subbar(s: &Rundr, v: Option<&ChangeView>, k: &Kit, layer: &mut Vec<El>) -> El
         Mode::Review => {
             match (v.and_then(|v| v.commit()), v.is_some_and(ChangeView::is_worktree)) {
                 // A commit's id and parent are in the picker's tooltip; a merge says that it is read against its first parent.
-                (Some(commit), _) if commit.merge => figures = figures.child(text("merge").font(k.ty.text_xsmall).color(c.text_muted).single_line().key("change-merge").help("Read against its first parent")),
+                (Some(commit), _) if commit.merge => figures = figures.child(text("merge").font(ty::figure(k)).color(c.text_muted).single_line().key("change-merge").help("Read against its first parent")),
                 (Some(_), _) => {}
                 // The uncommitted changes are read against the commit HEAD is at.
                 (None, true) => {
@@ -347,18 +353,27 @@ fn subbar(s: &Rundr, v: Option<&ChangeView>, k: &Kit, layer: &mut Vec<El>) -> El
         if v.split_wanted_but_cramped(s.settings.change_layout) {
             let need = 2.0 * super::layout::MIN_HALF;
             let said = "Unified (narrow)";
-            tools_w += rune::text::measure(said, &[], k.ty.text_xsmall, None).0.ceil() + 4.0;
-            tools = tools.child(text(said).font(k.ty.text_xsmall).color(c.text_muted).single_line().key("change-layout-narrow").help(format!("Split needs {need} pt of diff; hide the tree or widen the window")));
+            tools_w += rune::text::measure(said, &[], ty::figure(k), None).0.ceil() + space::XS;
+            tools = tools.child(text(said).font(ty::figure(k)).color(c.text_muted).single_line().key("change-layout-narrow").help(format!("Split needs {need} pt of diff; hide the tree or widen the window")));
         }
         tools = tools.child(super::panels::picker(s, v, k, layer)).child(tree_button(s, v, k)).child(super::options::menu(s, Some(v), k, layer));
-        tools_w += 3.0 * TOOL_W + 8.0;
+        tools_w += 3.0 * TOOL_W + 2.0 * space::XS;
     }
     // Making a walkthrough: the icon button for a change that has one, in Walkthrough mode only (a run going on shows in a strip, or in the card of
     // the empty states). Review's tools are the ones for reading code; the Overview has its own Refresh, which re-reads the forge and has another glyph.
+    // It sits one slot left of the last one, which is Review's Diff options: a control that asks a model never stands where a harmless toggle does in another
+    // mode, so that slot is left empty here.
     if v.is_some_and(|v| v.ready_to_read() && v.mode == Mode::Walkthrough && v.on_range() && !v.generation.running() && v.has_walkthrough()) {
-        tools = tools.child(super::genview::regenerate(s, k));
-        tools_w += TOOL_W;
+        tools = tools.child(super::genview::regenerate(s, k)).child(el().key("change-subbar-slot").size(TOOL_W, TOOL_W).a11y_hidden());
+        tools_w += 2.0 * TOOL_W + space::XS;
     }
+    // The tools hang out of the bar's padding by `TOOLS_TRAIL`, so they take that much less of the row (a bar with no tools has nothing to hang).
+    let tools = if tools_w > 0.0 {
+        tools_w -= TOOLS_TRAIL;
+        tools.mr(-TOOLS_TRAIL)
+    } else {
+        tools
+    };
     let mut bar = row().key("change-subbar").w_full().h(SUBBAR_H).px(PAD).gap(GAP).center_y().fill(c.layer_01).child(figures);
     // The notices: chips before the tools, which they never push off (the figures give way first, and two chips become one where the figures would
     // keep less than they need).
@@ -438,11 +453,11 @@ mod tests {
     #[test]
     fn row_one_budgets_the_picker_whole_and_at_its_least_the_request_the_switch_the_close_button_and_the_gaps() {
         assert_eq!(name_room(0.0, 200.0, 40.0), None);
-        // A 724 pt card (a 1000 pt window): 2 border, 28 padding, 40 request, 312 switch, 28 close, four 12 pt gaps, and a picker of 200 or 150.
-        let others = 724.0 - 2.0 - 28.0 - 40.0 - 312.0 - 28.0 - 48.0;
-        assert_eq!(name_room(724.0, 200.0, 40.0), Some((others - 200.0, others - 150.0)));
-        // Without a picker or a request there are two gaps fewer.
-        let others = 724.0 - 2.0 - 28.0 - 312.0 - 28.0 - 24.0;
+        // A 724 pt card (a 1000 pt window): the border, two paddings, 40 request, the switch, the close button less what it hangs out of the padding, four 12 pt gaps, and a picker of 200 or 150 less what it hangs out of the padding.
+        let others = 724.0 - BORDER - 2.0 * PAD - 40.0 - MODE_W - (CLOSE_W - CLOSE_TRAIL) - 4.0 * GAP + commitpick::LEAD;
+        assert_eq!(name_room(724.0, 200.0, 40.0), Some((others - 200.0, others - commitpick::MIN_W)));
+        // Without a picker or a request there are two gaps fewer, and the picker's margin is not there.
+        let others = 724.0 - BORDER - 2.0 * PAD - MODE_W - (CLOSE_W - CLOSE_TRAIL) - 2.0 * GAP;
         assert_eq!(name_room(724.0, 0.0, 0.0), Some((others, others)));
     }
 }

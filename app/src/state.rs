@@ -178,6 +178,8 @@ pub struct Rundr {
     /// times zoom) as the last frame drew at, which they are rasterised for.
     pub icons: Icons,
     pub pixel_scale: Cell<f32>,
+    /// Where the scroll of the dialog's body that answers to the keys is: its offset, how far it can go and how tall it shows (`change::fence`).
+    pub dialog_scroll: std::rc::Rc<Cell<[f32; 3]>>,
     /// Layout points the window's own controls take at the leading edge (the macOS traffic lights, 0 where
     /// there are none or in full screen), as the last view found them: the rail is as wide as they are.
     pub lights: Cell<f32>,
@@ -301,6 +303,7 @@ impl Rundr {
         Rundr {
             icons: Icons::new(move || wake.update(|_, _| {})),
             pixel_scale: Cell::new(1.0),
+            dialog_scroll: std::rc::Rc::new(Cell::new([0.0; 3])),
             lights: Cell::new(0.0),
             space_colors: crate::space_colors::SpaceColors::load(),
             flights: RefCell::new(HashMap::new()),
