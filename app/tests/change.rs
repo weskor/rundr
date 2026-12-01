@@ -704,7 +704,7 @@ fn the_tab_says_changes_and_the_key_and_with_a_request_its_number_and_the_title_
 /// The titlebar holds the tabs' new-tab button and the Changes button and no other control: the palette, machines and
 /// settings have their keys, the palette's entries and the sidebar's footer instead.
 #[test]
-fn the_titlebar_has_the_new_tab_button_and_the_changes_button_and_nothing_else_to_press() {
+fn the_titlebar_has_the_new_tab_button_the_changes_button_and_the_files_button_and_nothing_else_to_press() {
     let tree = Script::new().tree("split");
     let bar = tree.rect("titlebar");
     let inside = |r: [f64; 4]| r[0] >= bar[0] && r[1] >= bar[1] && r[0] + r[2] <= bar[0] + bar[2] && r[1] + r[3] <= bar[1] + bar[3];
@@ -715,7 +715,7 @@ fn the_titlebar_has_the_new_tab_button_and_the_changes_button_and_nothing_else_t
         .filter_map(|e| e["key"].as_str().map(str::to_owned))
         .collect();
     buttons.sort();
-    assert_eq!(buttons, ["new-tab", "titlebar-changes"], "the controls of the titlebar");
+    assert_eq!(buttons, ["new-tab", "titlebar-changes", "titlebar-files"], "the controls of the titlebar");
     for gone in ["palette", "machines", "settings", "tools"] {
         assert!(!tree.has(gone), "{gone} is not in the titlebar any more");
     }

@@ -101,6 +101,26 @@ pub const COMMANDS: &[Command] = &[
     cmd("change.commit", &[req("to")], "In the Change view: show \"next\" (newer) or \"prev\" (older) source, going round through All changes, the commits (from the oldest to the newest) and the uncommitted changes while the working tree is dirty, \"all\", \"worktree\" (what is on disk and not committed: HEAD against the working tree), or one commit by at least 4 characters of its id."),
     cmd("change.reload", &[], "In the Change view: read the uncommitted changes again now (they are read again by themselves while they are shown, unless a note composer, a selection or a panel is open: the sub-bar's \"Changed on disk\" chip, whose popover has Refresh, is this)."),
     cmd("change.grep", &[], "In the Change view: search the whole repository at the head of the change (prefix re: for a regular expression)."),
+    // The Files pane (`files`): the space's folder as a tree, and its files in tabs. Nothing here writes.
+    cmd("files.open", &[opt("path"), opt("line"), opt("space"), opt("confirmed")],
+        "Open the Files pane of a space (default: the selected one) and bring it in front; with a path (relative to the space's folder, or an absolute one inside it) and optionally a line, open that file in the pane. A link that leaves the folder is asked about first unless confirmed."),
+    cmd("files.close", &[], "Close the Files pane of the selected space: its tab leaves the strip and the tab that was shown before it is back."),
+    cmd("files.jump", &[], "In the Files pane: jump to any file of the folder by fuzzy name (also the files the tree leaves out: ignored ones and dotfiles, when they are shown)."),
+    cmd("files.reload", &[], "In the Files pane: read the shown file again now (a file that changed on disk is read again by itself while the reader is near the top, else the \"Changed on disk\" chip offers it)."),
+    cmd("files.refresh", &[], "In the Files pane: look at the disk again now: the open folders of the tree, git's letters and every open file."),
+    cmd("files.reopen", &[], "In the Files pane: open the tab that was closed last (the last 20 are kept)."),
+    cmd("files.close_tab", &[opt("path")], "In the Files pane: close a file's tab (default: the shown one)."),
+    cmd("files.close_others", &[opt("path")], "In the Files pane: close every tab but one (default: the shown one)."),
+    cmd("files.preview", &[opt("mode")], "In the Files pane: show the shown file as \"source\" or as its \"preview\" (Markdown, SVG, a table, a picture); default: the other one."),
+    cmd("files.wrap", &[], "In the Files pane: wrap long lines of the code, or scroll them sideways again."),
+    cmd("files.ignored", &[], "In the Files pane: show the files git ignores in the tree, or leave them out again."),
+    cmd("files.hidden", &[], "In the Files pane: show the dotfiles in the tree, or leave them out again."),
+    cmd("files.open_all_folders", &[], "In the Files pane: open every folder of the tree that is read (a very big tree opens its first folders only)."),
+    cmd("files.close_all_folders", &[], "In the Files pane: close every folder of the tree."),
+    cmd("files.copy_path", &[opt("line")], "In the Files pane: copy the shown file's path relative to the folder; with line (true), as path:line of the line the reader is on."),
+    cmd("files.goto", &[opt("line")], "In the Files pane: go to a line of the shown file (default: ask for the number)."),
+    cmd("files.find", &[], "In the Files pane: find in the shown file (a preview is shown as source first)."),
+    cmd("files.focus", &[], "In the Files pane: move the keys into the tree and back to the file."),
     cmd("change.summary", &[], "In the Change view: the closing summary: hunks reviewed, only scrolled past and pending, lines seen, notes, and exporting the notes."),
     cmd("change.send", &[], "In the Change view: open the preview of a review made of your notes, to be sent to the space's GitLab merge request under your account. It sends nothing itself: only the preview's confirm button sends, and only with Allow sending reviews to GitLab on in Settings. Never approves, merges, replies or resolves. No key is bound to it."),
     cmd("change.tree", &[opt("to")], "In the Change view: show the file tree beside the diff or hide it (\"toggle\", the default), or move the keys into it and back (\"focus\"). It follows the file being read; Enter or a press on a file jumps the diff to it."),
@@ -250,6 +270,26 @@ pub fn palette_entries() -> Vec<(String, String)> {
     add("Show uncommitted changes", "change.commit:worktree");
     add("Refresh uncommitted changes", "change.reload");
     add("Search the repository", "change.grep");
+    add("Open files", "files.open");
+    add("Close files", "files.close");
+    add("Go to file", "files.jump");
+    add("Reload file", "files.reload");
+    add("Refresh files", "files.refresh");
+    add("Reopen closed file tab", "files.reopen");
+    add("Close file tab", "files.close_tab");
+    add("Close other file tabs", "files.close_others");
+    add("Show file as source", "files.preview:source");
+    add("Show file as preview", "files.preview:preview");
+    add("Wrap lines in file", "files.wrap");
+    add("Show ignored files", "files.ignored");
+    add("Show dotfiles", "files.hidden");
+    add("Open all folders", "files.open_all_folders");
+    add("Close all folders", "files.close_all_folders");
+    add("Copy file path", "files.copy_path");
+    add("Copy file path and line", "files.copy_path:true");
+    add("Go to line", "files.goto");
+    add("Find in file", "files.find");
+    add("Focus files tree", "files.focus");
     add("Open request in browser", "request.open");
     add("Tell the agent about the request", "request.tell");
     add("Press Enter after telling the agent", "request.tell_enter");
@@ -277,14 +317,19 @@ pub fn palette_entries() -> Vec<(String, String)> {
 mod tests {
     use super::*;
 
+    /// Whether `text` is about folding something: the words fold, folds, folded, folding, collapse (a folder is another word, and the Files pane has them).
+    fn names_a_fold(text: &str) -> bool {
+        text.to_lowercase().split(|c: char| !c.is_alphanumeric()).any(|w| matches!(w, "fold" | "folds" | "folded" | "folding" | "collapse" | "collapsed" | "collapses"))
+    }
+
     /// Nothing in the sidebar folds by command or by key any more (a remote machine's group folds by pressing its header only): no
     /// command, palette entry or default key names a fold, and the commands a project's header offered are not there.
     #[test]
     fn no_command_palette_entry_or_key_folds_a_project() {
-        assert!(COMMANDS.iter().all(|c| !c.name.contains("fold") && !c.name.contains("collapse")), "a command folds");
-        assert!(palette_entries().iter().all(|(title, action)| !title.to_lowercase().contains("fold") && !action.contains("fold")));
+        assert!(COMMANDS.iter().all(|c| !names_a_fold(c.name)), "a command folds");
+        assert!(palette_entries().iter().all(|(title, action)| !names_a_fold(title) && !names_a_fold(action)));
         let keys = crate::keys::Keymap::defaults();
-        assert!(keys.bindings.iter().all(|b| !b.text.contains("fold")), "a default key folds");
+        assert!(keys.bindings.iter().all(|b| !names_a_fold(&b.text)), "a default key folds");
         for gone in ["project.fold", "sidebar.fold", "sidebar.collapse", "project.toggle"] {
             assert!(find(gone).is_none(), "{gone}");
         }

@@ -134,7 +134,7 @@ fn head(s: &Rundr, v: &ChangeView, p: &Pal, space: &str, n: usize, step: &Step, 
         };
         prose.wrap().key(key).max_w(width)
     };
-    let site = mermaid_view::Site { v, k: nk, style: markdown_style(p, p.text, width), space, scope: format!("read-{n}"), width };
+    let site = mermaid_view::Site { panes: &v.mermaid, home: mermaid_view::Home::Change, k: nk, style: markdown_style(p, p.text, width), space, scope: format!("read-{n}"), width };
     let head = col().key("read-head").w_full().gap(12.0).child(text(step.title.clone()).font(HEAD).color(p.text).wrap().key("read-title").max_w(width));
     match site.flow(&step.narration, |range, i| paragraph(&step.narration[range.clone()], range.start, if i == 0 { "read-prose".to_owned() } else { format!("read-prose-{i}") })) {
         Some(runs) => head.children(runs),

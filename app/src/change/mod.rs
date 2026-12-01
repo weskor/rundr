@@ -1783,6 +1783,8 @@ pub enum Place {
     Tab(String),
     /// The Changes tab, which follows the real ones.
     Changes,
+    /// The Files tab (`files`), after the Changes one.
+    Files,
 }
 
 impl Rundr {
@@ -1803,13 +1805,16 @@ impl Rundr {
         let Some(space) = self.model.active_space() else { return Vec::new() };
         let shown = space.active_tab().map(|t| t.id.as_str());
         let tabs = space.tabs.iter().filter(|t| t.settled.is_none() || Some(t.id.as_str()) == shown).map(|t| Place::Tab(t.id.clone()));
-        tabs.chain(self.change_open().then_some(Place::Changes)).collect()
+        tabs.chain(self.change_open().then_some(Place::Changes)).chain(self.files_open().then_some(Place::Files)).collect()
     }
 
     /// The place the strip shows as selected: the Changes tab while the view is in front, else the space's shown tab.
     pub fn strip_selected(&self) -> Option<Place> {
         if self.change_front().is_some() {
             return Some(Place::Changes);
+        }
+        if self.files_front().is_some() {
+            return Some(Place::Files);
         }
         self.model.active_tab().map(|t| Place::Tab(t.id.clone()))
     }
@@ -1822,9 +1827,11 @@ impl Rundr {
                     return false;
                 }
                 self.leave_change(tx);
+                self.leave_files(tx);
                 true
             }
             Place::Changes => self.open_change(None, tx).is_ok(),
+            Place::Files => self.open_files(None, tx).is_ok(),
         }
     }
 
@@ -1935,6 +1942,10 @@ impl Rundr {
         let ui = self.ui.change.entry(id.clone()).or_default();
         let was_front = ui.open && ui.front;
         (ui.open, ui.front) = (true, true);
+        // One thing is in front: the Files pane goes behind.
+        if let Some(f) = self.ui.files.get_mut(&id) {
+            f.front = false;
+        }
         // Opening it marks nothing until a key is pressed in it.
         if !was_front && let Some(v) = self.changes.get_mut(&id) {
             v.started = false;

@@ -234,3 +234,55 @@ fn the_all_keys_hint_is_the_question_mark_and_the_question_mark_opens_the_help_i
     assert!(Keymap::defaults().label_for("app.help").is_some());
     let _ = press;
 }
+
+// ---- the Files pane -----------------------------------------------------------------------------------------------------------------------
+
+#[test]
+fn the_files_pane_keeps_the_grammar_one_key_one_meaning_across_it_and_the_changes_modes() {
+    let keymap = Keymap::defaults();
+    let files = grammar::files_rows(&keymap);
+    let mut all = table();
+    all.extend(files.iter().cloned());
+    let allowed: Vec<String> = TWO_MEANINGS.iter().map(|k| label(k)).collect();
+    let keys: BTreeSet<&str> = all.iter().map(|r| r.keys.as_str()).collect();
+    for key in keys {
+        let meanings: BTreeSet<&str> = all.iter().filter(|r| r.keys == key).map(|r| r.about).collect();
+        if !allowed.iter().any(|a| a == key) {
+            assert_eq!(meanings.len(), 1, "{key} means more than one thing across the Changes modes and the Files pane: {meanings:?}");
+        }
+    }
+    // What the pane answers to, in the Changes view's own words.
+    let at = |keys: &str| files.iter().filter(|r| r.keys == keys).map(|r| r.about).collect::<Vec<_>>();
+    for key in ["j", "k", "enter", "/", "n", "shift-n", "a", "shift-v", "shift-g", "ctrl-d", "ctrl-u", "q", "?"] {
+        assert!(!at(&label(key)).is_empty(), "{key} is a key of the Files pane");
+    }
+    for seq in ["g g", "]", "[", "space f", "space t", "space o", "space l", "z R", "z M"] {
+        assert!(!at(seq).is_empty(), "{seq} is a key of the Files pane");
+    }
+    for key in ["m", "shift-m", "p", "c", "shift-c", "e", "o", "r", "0"] {
+        assert!(at(&label(key)).is_empty(), "{key} is not the Files pane's");
+    }
+    for seq in ["space c", "space g", "space n", "space w", "space h", "space v", "space s", "] c", "] d", "z a", "d d"] {
+        assert!(at(seq).is_empty(), "{seq} is not the Files pane's");
+    }
+    // The tree's `h` and `l` are the one thing the table allows two meanings for, and they are said.
+    assert_eq!(at(&label("l")), ["Open the folder or the file under the cursor (the Files tree)"]);
+    assert_eq!(at(&label("h")), ["Close the folder, or go to its parent (the Files tree)"]);
+    // `]` is the next file where it is in the Changes view, and the next tab here: the same words.
+    assert_eq!(at("]"), table().iter().filter(|r| r.keys == "]").map(|r| r.about).take(1).collect::<Vec<_>>());
+    // Every sequence the pane honours reaches the sequencer, and a key it does not honour is not given to it before a `space`.
+    for (sequence, act) in BINDINGS {
+        if honours(Place::Files, *act) {
+            assert!(feeds(Place::Files, sequence[0], false), "{sequence:?} does something in the Files pane and its first key is not given to the sequencer");
+        }
+    }
+    assert!(!honours(Place::Files, Act::MarkHunk) && !honours(Place::Files, Act::OpenCommits) && !honours(Place::Files, Act::NextHunk));
+    assert!(grammar::single(Place::Files, "change.mode:review").is_none(), "the Changes view's modes are not the pane's");
+    assert!(grammar::single(Place::Files, "change.walk:play").is_none());
+    // The keys help lists them under their own heading.
+    let s = scene("files-help-table", "change-review");
+    let help = crate::views::overlays::help_groups(&s);
+    let group = help.iter().find(|g| g.key == "help-h-files").expect("a heading for the Files pane");
+    assert_eq!(group.title, "In the Files pane");
+    assert!(group.rows.iter().any(|(_, keys, about)| keys == "space f" && about == grammar::about(Act::OpenFiles)));
+}

@@ -3,6 +3,7 @@
 //! (`run_as`, `dispatch`, the creating helpers) without the mod and layout commands.
 
 use crate::change::{CHANGES_TAB, Mode, Place, keys::Act};
+use crate::files::FILES_TAB;
 use crate::state::{Overlay, Rundr};
 use crate::{agents, commands, launch, settings, titles};
 use rundr_core::layout::Axis;
@@ -81,7 +82,7 @@ impl Rundr {
             return json!({ "error": format!("{name} needs {arg}") });
         }
         // Closing the Changes tab ends nothing and is rundr's own state, so it needs no document.
-        let closes_view = name == "tab.close" && self.closes_changes_tab(&args);
+        let closes_view = name == "tab.close" && (self.closes_changes_tab(&args) || self.closes_files_tab(&args));
         if !closes_view
             && matches!(
                 name,
@@ -108,6 +109,7 @@ impl Rundr {
         let failed = self.reply.as_ref().is_some_and(|r| r.get("error").is_some());
         if !failed && matches!(name, "tab.new" | "terminal.open" | "agent.focus" | "agent.next" | "agent.prev" | "pane.focus") {
             self.leave_change(tx);
+            self.leave_files(tx);
         }
         // Coverage of a view that is no longer in front (closed, left for a tab, its space switched away from or closed)
         // is written now rather than when its debounce ends.
@@ -132,16 +134,33 @@ impl Rundr {
         }
     }
 
+    /// Whether `tab.close` with these arguments closes the Files tab: it is named, or nothing is and the tab is in front.
+    fn closes_files_tab(&self, a: &Value) -> bool {
+        match arg(a, "id") {
+            Some(id) => id == FILES_TAB,
+            None => self.files_front().is_some(),
+        }
+    }
+
     /// Why a command is refused while the Changes tab is shown. The tab is rundr's own and not a tab of the layout, so it cannot be renamed,
     /// moved or put away; and a command that acts on "the shown tab" or "the focused pane" would act on the real tab hidden behind the view
     /// (its pane, its terminal) without the person seeing it, so it needs the target said (a script's `id`, `pane` or `terminal`) or the
     /// real tab shown first. `terminal.copy`, `terminal.paste` and `terminal.paste_image` need no rule: no terminal has the keyboard while
     /// the view is in front (`keyboard_key`), so they do nothing.
     fn needs_a_shown_tab(&self, name: &str, a: &Value) -> Option<String> {
+        if matches!(arg(a, "id"), Some(FILES_TAB)) && matches!(name, "tab.rename" | "tab.move" | "tab.settle" | "tab.unsettle") {
+            return Some("the Files tab is not a tab of the layout: it cannot be renamed, moved or put away (tab.close closes it)".into());
+        }
         if arg(a, "id") == Some(CHANGES_TAB) && matches!(name, "tab.rename" | "tab.move" | "tab.settle" | "tab.unsettle") {
             return Some("the Changes tab is not a tab of the layout: it cannot be renamed, moved or put away (tab.close closes it)".into());
         }
-        self.change_front()?;
+        let shown = if self.change_front().is_some() {
+            "Changes"
+        } else if self.files_front().is_some() {
+            "Files"
+        } else {
+            return None;
+        };
         let named = match name {
             "tab.rename" | "tab.settle" | "tab.unsettle" => arg(a, "id"),
             "pane.split" | "pane.close" | "pane.zoom" | "terminal.show" => arg(a, "pane"),
@@ -150,7 +169,7 @@ impl Rundr {
             "terminal.open" | "terminal.keep" if matches!(arg(a, "place"), Some("right" | "down")) => None,
             _ => return None,
         };
-        named.is_none().then(|| format!("{name} acts on a tab or pane, and the Changes tab is shown: show a tab first"))
+        named.is_none().then(|| format!("{name} acts on a tab or pane, and the {shown} tab is shown: show a tab first"))
     }
 
     fn answer(&mut self, r: Result<Value, String>) {
@@ -568,6 +587,10 @@ impl Rundr {
                     self.close_change(tx);
                     return;
                 }
+                if self.closes_files_tab(a) {
+                    self.close_files(tx);
+                    return;
+                }
                 let Some(id) = owned(a, "id").or(active_ctx) else { return self.fail("no tab to close") };
                 let Some(p) = self.model.space_of(&id) else { return self.fail(format!("no tab {id:?}")) };
                 // The last tab takes its space with it: ask like closing the space.
@@ -612,13 +635,14 @@ impl Rundr {
                 // By position among the tabs the lists show (settled ones are put away), the Changes tab (while the view is open) the one after them.
                 let place = match owned(a, "id") {
                     Some(id) if id == CHANGES_TAB => self.change_open().then_some(Place::Changes),
+                    Some(id) if id == FILES_TAB => self.files_open().then_some(Place::Files),
                     Some(id) => Some(Place::Tab(id)),
                     None => a.get("index").and_then(Value::as_u64).and_then(|i| {
                         let k = (i as usize).checked_sub(1)?;
                         let tabs: Vec<&Tab> = self.model.active_space()?.tabs.iter().filter(|c| c.settled.is_none()).collect();
                         match tabs.get(k) {
                             Some(tab) => Some(Place::Tab(tab.id.clone())),
-                            None => (k == tabs.len() && self.change_open()).then_some(Place::Changes),
+                            None => [(self.change_open(), Place::Changes), (self.files_open(), Place::Files)].into_iter().filter(|(open, _)| *open).map(|(_, p)| p).nth(k - tabs.len()),
                         }
                     }),
                 };
@@ -819,6 +843,12 @@ impl Rundr {
                 self.focus_agent(&addr);
             }
             // ---- the Change view
+            name if name.starts_with("files.") => {
+                if let Err(e) = self.files_command(name, a, tx) {
+                    return self.fail(e);
+                }
+                return;
+            }
             "change.open" => {
                 if let Err(e) = self.open_change(owned(a, "space"), tx) {
                     return self.fail(e);
@@ -861,6 +891,10 @@ impl Rundr {
                 return;
             }
             "change.back" | "change.peel" => {
+                if self.files_front().is_some() {
+                    self.files_back(name == "change.back", tx);
+                    return;
+                }
                 if self.change_front().is_none() {
                     return self.fail("no Change view is shown");
                 }
@@ -892,6 +926,10 @@ impl Rundr {
                     _ => Some(Act::FoldFile),
                 };
                 let Some(act) = act else { return self.fail(format!("{name}: no such motion {:?}", arg(a, "to").or_else(|| arg(a, "scope")).unwrap_or_default())) };
+                if self.files_front().is_some() {
+                    self.files_act(act, tx);
+                    return;
+                }
                 if self.change_front().is_none() {
                     return self.fail("no Change view is shown");
                 }
@@ -900,6 +938,10 @@ impl Rundr {
             }
             "change.option" => {
                 let Some(opt) = arg(a, "name").and_then(crate::change::options::Opt::parse) else { return self.fail("change.option: name is \"whitespace\", \"tests\", \"wrap\", \"style\", \"layout\" or \"discussion\"") };
+                if arg(a, "name") == Some("wrap") && let Some(space) = self.files_front().map(str::to_owned) {
+                    self.files_toggle_wrap(&space, tx);
+                    return;
+                }
                 if self.change_front().is_none() {
                     return self.fail("no Change view is shown");
                 }

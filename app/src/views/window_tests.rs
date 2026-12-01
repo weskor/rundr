@@ -160,7 +160,7 @@ fn the_top_strips_drag_the_window_and_their_buttons_press() {
         let bar = rect(&rt, "titlebar");
         assert_eq!(dragged(&mut rt, bar[0] + 4.0, 4.0), Some(TitlebarAction::Drag), "the tab strip's corner at the sidebar's edge");
         // Presses the buttons keep.
-        for key in ["sidebar-toggle", "new-tab", "titlebar-changes"] {
+        for key in ["sidebar-toggle", "new-tab", "titlebar-changes", "titlebar-files"] {
             let (x, y) = centre(rect(&rt, key));
             assert_eq!(press(&mut rt, x, y), None, "{key} presses");
         }
@@ -226,7 +226,12 @@ fn the_open_changes_button_takes_its_press_opens_the_view_and_is_gone_while_the_
         assert_eq!(button[1] + button[3] / 2.0, bar[3] / 2.0, "centred in the band, on the tabs' axis");
         let tab = rect(&rt, "tabs");
         assert_eq!(tab[1] + tab[3] / 2.0, bar[3] / 2.0, "as the tabs are");
-        assert_eq!(bar[0] + bar[2] - (button[0] + button[2]), 10.0, "10 points from the window's edge, as the tabs are from the sidebar's");
+        // The Files button is the last, beside it: the same pill with only its icon, 10 points from the edge.
+        let files = rect(&rt, "titlebar-files");
+        assert_eq!((files[2], files[3], files[1] + files[3] / 2.0), (26.0, 26.0, bar[3] / 2.0), "a 26 pt square on the tabs' axis");
+        assert!(files[0] >= button[0] + button[2], "after the Changes button");
+        assert_eq!(bar[0] + bar[2] - (files[0] + files[2]), 10.0, "10 points from the window's edge, as the tabs are from the sidebar's");
+        assert_eq!(element(&rt, "titlebar-files").label.as_deref(), Some("Open files"));
         assert_eq!(element(&rt, "titlebar-changes").label.as_deref(), Some("Open changes"), "the way in is named for what it does");
         // Its tooltip: the label, then the keycaps of the key `change.open` has in the live keymap.
         let label = rt.state.keymap.label_for("change.open").expect("change.open has a key");

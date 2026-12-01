@@ -20,7 +20,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         .on_resize(|s, cols, rows| s.grid = Some((cols, rows)))
         .on_press(|s, _| s.pressed += 1)
         .on_focus(|s, focused| s.focus.push(focused))
-        .on_context_menu(|s, at, _| s.menu = Some(at))
+        .on_context_menu(|s, at, _, _| s.menu = Some(at))
         .intercept(|s, ev, _| {
             // The app's own chord: ctrl-t never reaches the terminal.
             let taken = matches!(&ev.key, Key::Text(t) if t == "T") && ev.mods.ctrl;

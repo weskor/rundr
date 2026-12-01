@@ -335,7 +335,7 @@ impl Rundr {
         if let Some(a) = self.is_peeking() {
             return Some(peek_key(a));
         }
-        if self.change_front().is_some() {
+        if self.change_front().is_some() || self.files_front().is_some() {
             return None;
         }
         let pane = self.model.focused_pane()?;
@@ -405,6 +405,10 @@ impl Rundr {
         if !in_terminal && self.change_has_keys() {
             return self.change_key(ev, tx);
         }
+        // The Files pane, where it has the keyboard: the same grammar over the pane, then the global keys.
+        if !in_terminal && self.files_has_keys() && self.files_key(ev, tx, false) {
+            return true;
+        }
         let focus = if in_terminal { Focus::Terminal } else { Focus::Global };
         let Some(binding) = self.keymap.find(ev, tx, focus).cloned() else { return false };
         match binding.action {
@@ -449,7 +453,7 @@ impl Rundr {
                 }
             })
             .on_focus(move |s: &mut Rundr, focused| s.terminal_focused(&k_focus, focused))
-            .on_context_menu(move |s: &mut Rundr, at: [f32; 2], tx: &mut Tx| crate::menus::terminal(s, &k_menu, at, tx))
+            .on_context_menu(move |s: &mut Rundr, at: [f32; 2], link, tx: &mut Tx| crate::menus::terminal(s, &k_menu, at, link, tx))
             .on_link(|s: &mut Rundr, link, shown: Option<&str>| s.open_link(link, shown))
             .on_paste(move |s: &mut Rundr, text: &str, _tx: &mut Tx| s.paste_text(&k_paste, text))
             .intercept(|s: &mut Rundr, ev: &KeyEvent, tx: &mut Tx| s.handle_key(ev, tx, true));

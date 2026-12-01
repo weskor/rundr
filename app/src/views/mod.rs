@@ -186,6 +186,8 @@ pub fn view(s: &Rundr, cx: &mut Cx<Rundr>) -> El {
         crate::settings_page::build(s, cx, k, &mut layer)
     } else if s.change_front().is_some() {
         if s.changes_next() { crate::change::next::frame::build(s, cx, k, &mut layer) } else { crate::change::view::build(s, cx, k, &mut layer) }
+    } else if s.files_front().is_some() {
+        crate::files::view::build(s, cx, k, &mut layer)
     } else {
         main_area::build(s, cx, k, &mut layer)
     };

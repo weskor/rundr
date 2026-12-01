@@ -68,7 +68,7 @@ fn link_dialog(s: &mut Rundr, target: &str, shown: Option<&str>, doubt: Doubt) {
     // The proofs press Open: the opener seam takes it and nothing real is launched.
     rundr_term::links::set_opener(Some(Box::new(|_| {})));
     shell(s, false);
-    s.safety.link = Some(PendingLink { target: Target::Url(target.to_owned()), shown: shown.map(str::to_owned), doubt });
+    s.safety.link = Some(PendingLink { target: Target::Url(target.to_owned()), shown: shown.map(str::to_owned), doubt, file: None });
     s.open_overlay(Overlay::LinkConfirm);
 }
 

@@ -115,7 +115,8 @@ impl Rundr {
         for shift in self.releases.drain(..) {
             shift.set([0.0, 0.0]);
         }
-        let changed = self.poll_change(tx);
+        let files = self.poll_files(tx);
+        let changed = self.poll_change(tx) || files;
         self.speech_sync(tx);
         let watched = self.watch_files(tx) || changed;
         // Last, so a toast a watcher just queued shows now. They keep their own wakes, so they

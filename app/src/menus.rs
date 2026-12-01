@@ -19,8 +19,8 @@ fn keyed(s: &Rundr, id: &str, title: &str, action: &str) -> Item {
 }
 
 /// The terminal's: copy and paste, the pane's splits, zoom, where it is open in an editor or the file manager (the terminal at `address`'s working directory, where
-/// it is known and on this computer), and close.
-pub fn terminal(s: &mut Rundr, address: &str, at: [f32; 2], tx: &mut Tx) {
+/// it is known and on this computer; with a file link under the press, that file instead, and "Open in rundr" where it is in the space's folder), and close.
+pub fn terminal(s: &mut Rundr, address: &str, at: [f32; 2], link: Option<rundr_term::LinkTarget>, tx: &mut Tx) {
     let mut menu = Menu::new("Terminal")
         .min_width(260.0)
         .item(keyed(s, "copy", "Copy", "terminal.copy"))
@@ -30,14 +30,20 @@ pub fn terminal(s: &mut Rundr, address: &str, at: [f32; 2], tx: &mut Tx) {
         .item(keyed(s, "down", "Split down", "pane.split:down"))
         .item(keyed(s, "zoom", "Zoom pane", "pane.zoom"))
         .separator();
-    let place = s.open_in_terminal(address);
+    let place = match link {
+        Some(rundr_term::LinkTarget::External(rundr_term::links::Target::File(path))) if !address.contains('/') => Some(file_link_place(s, address, &path)),
+        _ => s.open_in_terminal(address),
+    };
     if let Some(place) = &place {
+        if let (Some(shown), true) = (&place.shown, matches!(place.target, crate::open_in::Target::File { .. })) {
+            menu = menu.group(shown.clone());
+        }
         menu = crate::open_in::menu::add(s, menu, place).separator();
     }
     let menu = menu.item(keyed(s, "close", "Close pane", "pane.close").danger(true));
     s.context_menu(menu, at, tx, move |s: &mut Rundr, picked, tx| {
         if let (Some(id), Some(place)) = (picked, &place)
-            && crate::open_in::menu::pick(s, id, place)
+            && crate::open_in::menu::pick(s, id, place, tx)
         {
             return;
         }
@@ -54,10 +60,20 @@ pub fn terminal(s: &mut Rundr, address: &str, at: [f32; 2], tx: &mut Tx) {
     });
 }
 
+/// The place a file link of the terminal at `address` is: the file itself, and, where it is in the folder of the terminal's space, its row in the Files pane
+/// ("Open in rundr").
+fn file_link_place(s: &Rundr, address: &str, path: &std::path::Path) -> crate::open_in::menu::Place {
+    let space = s.model.pane_of(address).and_then(|p| s.model.tab_of(&p).map(|t| t.id.clone())).and_then(|t| s.model.space_of(&t).map(|sp| sp.id.clone()));
+    let pane = space.and_then(|sp| s.files_rel_of(&sp, path).map(|rel| crate::open_in::menu::InPane { space: sp, path: rel, line: None }));
+    crate::open_in::menu::Place::file(&path.to_string_lossy(), None, pane)
+}
+
 /// A space's: a new tab, its Changes view, the walkthrough instructions of its repository, its request (a space whose request is watched also has "Tell the
 /// agent" and "Press Enter after it" as checked rows, the same two as the Changes view's `⋯` menu), rename and close.
 pub fn space(s: &mut Rundr, space: &str, request: bool, at: [f32; 2], tx: &mut Tx) {
     let mut menu = Menu::new("Space").item(Item::new("tab", "New tab here")).item(Item::new("change", "Open change"));
+    // The folder is read on this computer only: for a space on another machine the row is there and off, with its reason.
+    menu = if s.change_is_remote(space) { menu.width(400.0).item(Item::new("files", "Open files").enabled(false).note(crate::files::REMOTE)) } else { menu.item(Item::new("files", "Open files")) };
     // Only for a space whose repository is on this computer: the instructions are kept per repository.
     if s.instructions_repo(space).is_some() {
         menu = menu.item(Item::new("instructions", crate::change::instructions::MENU_LABEL));
@@ -88,13 +104,14 @@ pub fn space(s: &mut Rundr, space: &str, request: bool, at: [f32; 2], tx: &mut T
     let space = space.to_owned();
     s.context_menu(menu, at, tx, move |s: &mut Rundr, picked, tx| {
         if let (Some(id), Some(place)) = (picked, &place)
-            && crate::open_in::menu::pick(s, id, place)
+            && crate::open_in::menu::pick(s, id, place, tx)
         {
             return;
         }
         match picked {
             Some("tab") => s.run("tab.new", json!({ "space": space }), tx),
             Some("change") => s.run("change.open", json!({ "space": space }), tx),
+            Some("files") => s.run("files.open", json!({ "space": space }), tx),
             Some("instructions") => s.run("change.instructions", json!({ "space": space }), tx),
             Some("worktree") => s.run("worktree.new", json!({ "space": space }), tx),
             Some("request") => s.run("request.open", json!({ "space": space }), tx),
@@ -150,7 +167,7 @@ pub fn tab(s: &mut Rundr, id: &str, at: [f32; 2], tx: &mut Tx) {
     let id = id.to_owned();
     s.context_menu(menu, at, tx, move |s: &mut Rundr, picked, tx| {
         if let (Some(picked), Some(place)) = (picked, &place)
-            && crate::open_in::menu::pick(s, picked, place)
+            && crate::open_in::menu::pick(s, picked, place, tx)
         {
             return;
         }
@@ -171,5 +188,15 @@ pub fn changes_tab(s: &mut Rundr, at: [f32; 2], tx: &mut Tx) {
         if picked == Some("close") {
             s.run("tab.close", json!({ "id": crate::change::CHANGES_TAB }), tx);
         }
+    });
+}
+
+/// The Files tab's: Close tab (it is the app's own, not a tab of the synced layout).
+pub fn files_tab(s: &mut Rundr, at: [f32; 2], tx: &mut Tx) {
+    let menu = Menu::new("Tab").item(Item::new("refresh", "Look at the disk again")).separator().item(Item::new("close", "Close tab").danger(true));
+    s.context_menu(menu, at, tx, |s: &mut Rundr, picked, tx| match picked {
+        Some("close") => s.run("tab.close", json!({ "id": crate::files::FILES_TAB }), tx),
+        Some("refresh") => s.run("files.refresh", serde_json::Value::Null, tx),
+        _ => {}
     });
 }

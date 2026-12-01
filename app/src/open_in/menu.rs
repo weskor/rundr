@@ -38,7 +38,18 @@ pub const SUBMENU: &str = "open-in";
 pub const FILES: &str = "open-files";
 pub const CUSTOM: &str = "open-custom";
 pub const NONE: &str = "open-none";
+/// "Open in rundr": the Files pane (the file at a line), beside the editors.
+pub const RUNDR: &str = "open-rundr";
 const APP_PREFIX: &str = "open-app-";
+
+/// Where a file is in the Files pane of a space: what "Open in rundr" opens.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InPane {
+    pub space: String,
+    /// Relative to the space's folder, `/`-separated.
+    pub path: String,
+    pub line: Option<u32>,
+}
 
 /// What the rows of a menu are about.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -48,17 +59,30 @@ pub struct Place {
     pub shown: Option<String>,
     /// Why nothing can be opened here, if so: the rows are off and the first says it.
     pub off: Option<String>,
+    /// Where the Files pane would open it, for a file of a space on this computer: the menu has "Open in rundr" first.
+    pub pane: Option<InPane>,
 }
 
 impl Place {
-    fn folder(path: &str) -> Place {
+    pub fn folder(path: &str) -> Place {
         let off = (!Path::new(path).is_dir()).then(|| FOLDER_GONE.to_owned());
-        Place { target: Target::Folder(path.to_owned()), shown: None, off }
+        Place { target: Target::Folder(path.to_owned()), shown: None, off, pane: None }
     }
 
     /// What a place on another machine is: something to say why nothing can be done with it.
     fn remote() -> Place {
-        Place { target: Target::Folder(String::new()), shown: None, off: Some(ONLY_HERE.to_owned()) }
+        Place { target: Target::Folder(String::new()), shown: None, off: Some(ONLY_HERE.to_owned()), pane: None }
+    }
+
+    /// A file of the working tree of `space` (the Files pane's own, a terminal's link): the file at `line`, in the editor or in the pane.
+    pub fn file(path: &str, line: Option<u32>, pane: Option<InPane>) -> Place {
+        let off = (!Path::new(path).is_file()).then(|| NOT_THERE.to_owned());
+        let name = path.rsplit('/').next().unwrap_or(path);
+        let shown = Some(match line {
+            Some(line) => format!("{name}:{line}"),
+            None => name.to_owned(),
+        });
+        Place { target: Target::File { path: path.to_owned(), line }, shown, off, pane }
     }
 }
 
@@ -110,7 +134,14 @@ impl Rundr {
 
     /// A file, a folder or a place in a file of the Changes view of `space`.
     pub fn open_in_change(&self, space: &str, spot: &Spot) -> Option<Place> {
-        self.changes.get(space)?.open_in_place(spot)
+        let mut place = self.changes.get(space)?.open_in_place(spot)?;
+        // A file of this space's folder can also be opened in the Files pane.
+        if let Target::File { path, line } = &place.target
+            && let Some(rel) = self.files_rel_of(space, Path::new(path))
+        {
+            place.pane = Some(InPane { space: space.to_owned(), path: rel, line: *line });
+        }
+        Some(place)
     }
 
     /// What the window is on, for the command: the Changes view's file and line where it is in front and has one under the cursor, else the working directory
@@ -230,7 +261,7 @@ impl ChangeView {
         let name = path.rsplit('/').next().unwrap_or(&path).to_owned();
         if dir {
             let off = (!full.is_dir()).then(|| NOT_THERE.to_owned());
-            return Some(Place { target: Target::Folder(full_text), shown: Some(name), off });
+            return Some(Place { target: Target::Folder(full_text), shown: Some(name), off, pane: None });
         }
         let off = if deleted {
             Some(DELETED.to_owned())
@@ -252,7 +283,7 @@ impl ChangeView {
             None if line_wanted(spot) => format!("{name} \u{b7} {COPY}"),
             None => name,
         };
-        Some(Place { target: Target::File { path: full_text, line }, shown: Some(shown), off })
+        Some(Place { target: Target::File { path: full_text, line }, shown: Some(shown), off, pane: None })
     }
 }
 
@@ -264,7 +295,7 @@ fn line_wanted(spot: &Spot) -> bool {
 // ---- the rows -----------------------------------------------------------------------------------------------------------------------------------
 
 /// The editors installed, and what the setting comes to for them.
-fn state(s: &Rundr) -> (Vec<Found>, Choice, bool) {
+pub(crate) fn state(s: &Rundr) -> (Vec<Found>, Choice, bool) {
     let found = installed();
     let custom_ok = super::parse_custom(&s.settings.open_in_custom).is_ok();
     let choice = preferred(&s.settings.open_in, &s.settings.open_in_custom, &found);
@@ -288,6 +319,9 @@ pub fn add(s: &Rundr, menu: Menu, place: &Place) -> Menu {
         None => item,
     };
     let mut menu = menu;
+    if place.pane.is_some() {
+        menu = menu.item(say(Item::new(RUNDR, "Open in rundr").icon(&ic::FILETREE).enabled(on)));
+    }
     if choices == 0 {
         let none = Item::new(NONE, "Open in an editor").icon(&ic::CODE).enabled(false).hint("None found: add one in Settings");
         menu = menu.item(say(none));
@@ -314,7 +348,15 @@ pub fn add(s: &Rundr, menu: Menu, place: &Place) -> Menu {
 }
 
 /// A menu's own pick: whether `id` was one of the rows added by [`add`], and what it did.
-pub fn pick(s: &mut Rundr, id: &str, place: &Place) -> bool {
+pub fn pick(s: &mut Rundr, id: &str, place: &Place, tx: &mut Tx) -> bool {
+    if id == RUNDR {
+        if let Some(at) = &place.pane
+            && let Err(why) = s.files_open_path(&at.space, &at.path, at.line, false, false, tx)
+        {
+            s.toast("Files", why, false, None);
+        }
+        return true;
+    }
     let (found, choice, _) = state(s);
     let choice = match id {
         PREFERRED => choice,
@@ -338,9 +380,9 @@ pub fn changes(s: &mut Rundr, spot: Spot, at: [f32; 2], tx: &mut Tx) {
         menu = menu.group(shown.clone());
     }
     let menu = add(s, menu, &place);
-    s.context_menu(menu, at, tx, move |s: &mut Rundr, picked, _tx| {
+    s.context_menu(menu, at, tx, move |s: &mut Rundr, picked, tx| {
         if let Some(id) = picked {
-            pick(s, id, &place);
+            pick(s, id, &place, tx);
         }
     });
 }

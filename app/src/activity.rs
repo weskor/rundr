@@ -65,9 +65,10 @@ impl Activity {
         self.line.is_none() && self.subs.is_empty()
     }
 
-    /// Whether any time on it is still counting up (so the sidebar must redraw each second).
-    pub fn ticking(&self) -> bool {
-        self.line.as_ref().is_some_and(|l| l.since_ms.is_some()) || self.subs.iter().any(|s| s.elapsed_ms.is_some() && matches!(s.mark, Mark::Running | Mark::Waiting | Mark::Unknown))
+    /// The run times it shows, as they read: what the sidebar draws at the row's end (the line's time since its state changed, each sub-agent's run time).
+    /// A time that reads the same as before is nothing for the window to redraw, so a change in these words is what a tick asks for.
+    pub fn times(&self) -> Vec<String> {
+        self.line.iter().filter_map(|l| l.since_ms).chain(self.subs.iter().filter_map(|s| s.elapsed_ms)).map(elapsed).collect()
     }
 }
 
@@ -141,6 +142,8 @@ pub fn derive(live: &HashMap<String, Value>, kids: &[Kid], address: &str, now: u
 pub struct Clock {
     pinned: Option<u64>,
     second: u64,
+    /// The times the unfolded rows read at the last second that was looked at: a tick that finds the same words has nothing to draw.
+    shown: Vec<String>,
 }
 
 impl Clock {
@@ -174,10 +177,11 @@ impl Rundr {
         derive(&self.live, kids, address, self.activity_clock.now(), self.tracker.since(address))
     }
 
-    /// Runs twice a second: true when the second changed and an unfolded row has a time that counts, so the window redraws. A pinned clock
-    /// never ticks.
+    /// Runs twice a second: true when a time an unfolded row shows reads differently from the last look, so the window draws it (the odometer rolls the digits
+    /// that changed). A time that counts in seconds asks once a second, one that counts in minutes (an hour and more) once a minute, and finished
+    /// sub-agents and a folded row ask never. A pinned clock (a scene's, a test's) asks only when it is moved to a time that reads differently.
     pub fn activity_tick(&mut self) -> bool {
-        if self.ui.agents_open.is_empty() || self.activity_clock.pinned.is_some() || self.rail() {
+        if self.ui.agents_open.is_empty() || self.rail() {
             return false;
         }
         let second = self.activity_clock.now() / 1000;
@@ -186,7 +190,12 @@ impl Rundr {
         }
         self.activity_clock.second = second;
         let kids = self.kids();
-        self.ui.agents_open.iter().any(|a| self.activity(&kids, a).ticking())
+        let shown: Vec<String> = self.ui.agents_open.iter().flat_map(|a| self.activity(&kids, a).times()).collect();
+        if shown == self.activity_clock.shown {
+            return false;
+        }
+        self.activity_clock.shown = shown;
+        true
     }
 }
 
@@ -263,7 +272,7 @@ mod tests {
         let kids = [kid("t1", None, true), kid("t2", Some("t1"), false)];
         let a = derive(&live, &kids, "t1", NOW, 0);
         assert!(a.is_empty(), "{a:?}");
-        assert!(!a.ticking());
+        assert!(a.times().is_empty());
         assert!(derive(&live, &kids, "nobody", NOW, 0).is_empty(), "an address the core does not list");
     }
 
@@ -274,7 +283,7 @@ mod tests {
         assert_eq!(derive(&live, &kids, "t1", NOW, NOW - 61_000).line.unwrap().since_ms, Some(61_000));
         let none = derive(&live, &kids, "t1", NOW, 0);
         assert_eq!(none.line.as_ref().unwrap().since_ms, None);
-        assert!(!none.ticking());
+        assert!(none.times().is_empty());
         // A stamp in the future (a clock that moved back) is zero, never a wrapped number.
         assert_eq!(derive(&live, &kids, "t1", NOW, NOW + 9_000).line.unwrap().since_ms, Some(0));
     }

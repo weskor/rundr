@@ -389,3 +389,45 @@ fn the_files_to_jump_to_are_the_tracked_and_the_untracked_that_are_not_ignored_a
     assert!(fresh.matches.iter().any(|m| m.path == "fresh.txt"), "an untracked file is searched: {fresh:?}");
     assert!(!fresh.matches.iter().any(|m| m.path == "ignored.log"));
 }
+
+#[test]
+fn the_status_of_a_folder_has_a_letter_for_each_kind_of_change_and_never_writes_to_the_repository() {
+    use rundr_explain::worktree::{Changed, Letter};
+    let repo = make_repo();
+    write(&repo.path, "keep.txt", "keep\n");
+    write(&repo.path, "edit.txt", "one\n");
+    write(&repo.path, "gone.txt", "gone\n");
+    write(&repo.path, "old-name.txt", "a body long enough to be seen as the same file after a move\n");
+    write(&repo.path, "sub/inner.txt", "inner\n");
+    write(&repo.path, ".gitignore", "*.log\n");
+    commit_all(&repo.path, "base");
+    write(&repo.path, "edit.txt", "two\n");
+    fs::remove_file(repo.path.join("gone.txt")).expect("remove");
+    git(&repo.path, &["mv", "old-name.txt", "new-name.txt"]);
+    write(&repo.path, "staged.txt", "staged\n");
+    git(&repo.path, &["add", "staged.txt"]);
+    write(&repo.path, "fresh.txt", "fresh\n");
+    write(&repo.path, "dir/one.txt", "1\n");
+    write(&repo.path, "dir/two.txt", "2\n");
+    write(&repo.path, "ignored.log", "x\n");
+    write(&repo.path, "sub/inner.txt", "inner, edited\n");
+    let before = snapshot(&repo.path);
+    let found = worktree::status(&repo.path).expect("status");
+    let of = |p: &str| found.iter().find(|c| c.path == p).map(|c| c.letter);
+    assert_eq!(of("edit.txt"), Some(Letter::Modified));
+    assert_eq!(of("gone.txt"), Some(Letter::Deleted));
+    assert_eq!(of("new-name.txt"), Some(Letter::Renamed), "{found:?}");
+    assert_eq!(of("staged.txt"), Some(Letter::Added));
+    assert_eq!(of("fresh.txt"), Some(Letter::Untracked));
+    assert_eq!(of("dir/"), Some(Letter::Untracked), "a folder of untracked files is one entry: {found:?}");
+    assert_eq!(of("sub/inner.txt"), Some(Letter::Modified));
+    assert_eq!(of("keep.txt"), None, "unchanged");
+    assert_eq!(of("ignored.log"), None, "ignored");
+    assert_eq!(snapshot(&repo.path), before, "a status writes nothing under .git");
+    // From a folder of the repository: its own paths, relative to it, and nothing outside it.
+    let inside = worktree::status(&repo.path.join("sub")).expect("status in sub");
+    assert_eq!(inside, vec![Changed { path: "inner.txt".into(), letter: Letter::Modified }]);
+    // Not a repository: an error, which a caller takes as "no status".
+    let plain = common::temp_dir();
+    assert!(worktree::status(&plain.path).is_err());
+}

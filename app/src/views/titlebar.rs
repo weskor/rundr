@@ -70,7 +70,7 @@ fn item_of<'a>(s: &Rundr, info: &'a TabInfo, k: &Kit) -> TabItem<'a, Rundr> {
     let title = if info.zoomed { format!("{} (zoomed)", info.name) } else { info.name.clone() };
     let id = info.id.clone();
     // The tab that was shown looks selected, and so has no status dot (the busy ring apart), unless the Changes tab is in front of it.
-    let selected = info.active && s.change_front().is_none();
+    let selected = info.active && s.change_front().is_none() && s.files_front().is_none();
     let item = TabItem::new(info.id.clone(), title).status(status.filter(|st| !selected || *st == TabItemStatus::Busy));
     let item = match info.icon.as_deref() {
         Some(icon) => item.avatar(super::program_icon(s, k, icon, info.tint, 14.0, k.c.text_muted)),
@@ -97,6 +97,42 @@ fn changes_item<'a>(s: &'a Rundr) -> TabItem<'a, Rundr> {
             .on_secondary_press(|s: &mut Rundr, press, tx: &mut Tx| crate::menus::changes_tab(s, [press.x, press.y], tx));
         super::tip_keys(&s.keymap, e, &tip, Some("change.open"))
     })
+}
+
+/// The Files tab: after the Changes one, built like it (the kit's tab, never dragged, closed with its cross or `tab.close`).
+fn files_item<'a>(s: &'a Rundr) -> TabItem<'a, Rundr> {
+    TabItem::new(crate::files::FILES_TAB, "Files").icon(&ic::FILETREE).decorate(move |e, _| {
+        let e = e
+            .on_drag(|_: &mut Rundr, _: &mut Drag, _: &mut Tx| {})
+            .offset(0.0, 0.0)
+            .on_secondary_press(|s: &mut Rundr, press, tx: &mut Tx| crate::menus::files_tab(s, [press.x, press.y], tx));
+        super::tip_keys(&s.keymap, e, "The files of this space", Some("files.open"))
+    })
+}
+
+/// The trailing "Open files" button, beside "Open changes" while the pane is closed: the same 26 pt pill with only its icon (a second label would take the tab
+/// strip's room), named by its tooltip and its label. For a space on another machine it is there and off, and says why in its tooltip (the folder is on that
+/// machine, which this one does not read).
+fn files_button(s: &Rundr, k: &Kit) -> El {
+    let c = &k.c;
+    let remote = s.model.active.as_deref().is_some_and(|id| s.change_is_remote(id));
+    let mark = icon(&ic::FILETREE, ICON).color(if remote { c.icon_faint } else { c.icon_muted }).a11y_hidden();
+    let button = row()
+        .key("titlebar-files")
+        .role("button")
+        .label(if remote { "Open files (not available: files are read on this computer only)" } else { "Open files" })
+        .size(HEIGHT_BUTTON, HEIGHT_BUTTON)
+        .center()
+        .radius(k.radius.md)
+        .fill(rune::Color::TRANSPARENT)
+        .focusable(true)
+        .focus_default(crate::theme::pal(k.dark))
+        .child(mark);
+    if remote {
+        return super::tip(button, crate::files::REMOTE);
+    }
+    let button = button.hover(c.hover).press(c.pressed).on_press_tx(|s: &mut Rundr, tx: &mut Tx| s.run("files.open", serde_json::Value::Null, tx));
+    super::tip_keys(&s.keymap, button, "Open files", Some("files.open"))
 }
 
 /// The trailing "Open changes" button, herdr-app's panel button (its tab strip's `panelButton`): a 14 pt icon and a label in a 26 pt
@@ -132,7 +168,14 @@ pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>, lights
     let infos: Vec<TabInfo> = s.model.active_space().map(|sp| data::tab_infos(&s.model, sp, &s.live)).unwrap_or_default();
     // While the Change view is in front its tab is the selected one and no real tab is.
     let front = s.change_front().is_some();
-    let active = if front { Some(CHANGES_TAB) } else { infos.iter().find(|t| t.active).map(|t| t.id.as_str()) };
+    let files_front = s.files_front().is_some();
+    let active = if front {
+        Some(CHANGES_TAB)
+    } else if files_front {
+        Some(crate::files::FILES_TAB)
+    } else {
+        infos.iter().find(|t| t.active).map(|t| t.id.as_str())
+    };
     let real = infos.len();
     let plus = IconButton::new(&ic::PLUS)
         .control_size(ControlSize::Large)
@@ -143,7 +186,7 @@ pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>, lights
         .key("new-tab");
     let plus = super::tip_keys(&s.keymap, plus, "New tab", Some("tab.new"));
     let strip = TabStrip::new("tabs", TabOrientation::Horizontal)
-        .tabs(infos.iter().map(|i| item_of(s, i, k)).chain(s.change_open().then(|| changes_item(s))))
+        .tabs(infos.iter().map(|i| item_of(s, i, k)).chain(s.change_open().then(|| changes_item(s))).chain(s.files_open().then(|| files_item(s))))
         .active(active)
         // A tab can be the place a peek flies to (keep as tab).
         .matched_prefix(Some("tab"))
@@ -154,7 +197,7 @@ pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>, lights
         .on_select(|s: &mut Rundr, id: &str, tx: &mut Tx| s.run("tab.select", json!({ "id": id }), tx))
         .on_close(|s: &mut Rundr, id: &str, tx: &mut Tx| s.run("tab.close", json!({ "id": id }), tx))
         .on_double_click(|s: &mut Rundr, id: &str, tx: &mut Tx| {
-            if id != CHANGES_TAB {
+            if id != CHANGES_TAB && id != crate::files::FILES_TAB {
                 s.run("tab.rename", json!({ "id": id }), tx);
             }
         })
@@ -175,10 +218,11 @@ pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>, lights
     insets.height /= zoom;
     // 10 points at the trailing edge as at the leading one, and herdr-app's.
     let bar = WindowTitlebar::from_insets(insets).leading_padding(tabs_room(lights, s.sidebar_width()) + 10.0).trailing_padding(10.0).tabs(strip);
-    // With no space (the empty window) there is nothing to review and no view to open: the button is not drawn. While the view is open its tab
-    // is in the strip and the button is not drawn either: it is the way in, and the tab is already the way back and forth.
+    // With no space (the empty window) there is nothing to review and no view to open: the buttons are not drawn. While a view is open its tab
+    // is in the strip and its button is not drawn either: it is the way in, and the tab is already the way back and forth.
+    let buttons: Vec<El> = [(!s.change_open()).then(|| changes_button(s, k)), (!s.files_open()).then(|| files_button(s, k))].into_iter().flatten().collect();
     match s.model.active_space() {
-        Some(_) if !s.change_open() => bar.trailing(changes_button(s, k)).build(k),
+        Some(_) if !buttons.is_empty() => bar.trailing(row().key("titlebar-views").gap(2.0).center_y().children(buttons)).build(k),
         _ => bar.build(k),
     }
 }

@@ -78,6 +78,22 @@ pub fn help_groups(s: &Rundr) -> Vec<HelpGroup> {
             .collect();
         out.push(HelpGroup { key: format!("help-h-{}", mode.to_lowercase()), title, rows });
     }
+    // The Files pane's own: the keys it answers to that are not already listed as meaning the same everywhere, in the Changes view's words.
+    let files: Vec<(String, String)> = crate::change::grammar::files_rows(&s.keymap)
+        .into_iter()
+        .filter(|r| !groups.everywhere.iter().any(|(keys, about)| *keys == r.keys && *about == r.about))
+        .map(|r| (r.keys, r.about.to_owned()))
+        .collect();
+    if !files.is_empty() {
+        let rows = files
+            .into_iter()
+            .map(|(keys, about)| {
+                n += 1;
+                (format!("help-key-{}", n - 1), keys, about)
+            })
+            .collect();
+        out.push(HelpGroup { key: "help-h-files".into(), title: "In the Files pane".into(), rows });
+    }
     out
 }
 

@@ -142,7 +142,7 @@ pub fn help(s: &Rundr, p: &'static Pal) -> Vec<El> {
 // ---- the walkthrough instructions -------------------------------------------------------------------------------------------------------------
 
 /// A multiline field in a dialog: `layer2` with 4 pt corners (the kit's text area, drawn on OpenCode's kit), no outline of its own.
-fn field_box(p: &Pal, field: El) -> El {
+pub(crate) fn field_box(p: &Pal, field: El) -> El {
     col().key("field-box").w_full().radius(4.0).fill(p.layer2).child(field)
 }
 

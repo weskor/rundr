@@ -17,7 +17,6 @@
 use super::layout::{self, control, space, ty};
 use super::mermaid::{self, Built, Fence, Run, Why};
 use super::view::leaves_keys;
-use super::ChangeView;
 use crate::state::Rundr;
 use crate::views;
 use rune::{Cursor, Drag, El, MagnifyEvent, Phase, ScrollPos, Tx, col, el, row, text};
@@ -101,9 +100,18 @@ pub fn pan_key(id: &str) -> String {
     format!("diagram-{id}-pan")
 }
 
+/// Whose diagrams: a Change view's (kept in the view), or a tab of the Files pane's (kept in the tab, by its number).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Home {
+    Change,
+    Files(u64),
+}
+
 /// Where a text is drawn: what its diagrams need to know.
 pub struct Site<'a> {
-    pub v: &'a ChangeView,
+    /// The zoom of each diagram of the text's home.
+    pub panes: &'a Panes,
+    pub home: Home,
     pub k: &'a Kit,
     /// The look of the code block of a diagram that is not drawn, and the colours of the ones that are.
     pub style: MarkdownStyle,
@@ -153,9 +161,9 @@ impl Site<'_> {
     }
 
     fn card(&self, id: &str, f: &Fence, built: &Built) -> El {
-        let (k, v) = (self.k, self.v);
+        let (k, panes, home) = (self.k, self.panes, self.home);
         let c = &k.c;
-        let zoom = v.mermaid.zoom(id);
+        let zoom = panes.zoom(id);
         let key = pan_key(id);
         let (sheet_w, sheet_h) = (built.size[0] * zoom + 2.0 * PAD, built.size[1] * zoom + 2.0 * PAD);
         let caption = mermaid::caption(&f.source);
@@ -171,9 +179,9 @@ impl Site<'_> {
             .scale(zoom)
             .origin(0.0, 0.0);
         let (drag_space, drag_id) = (self.space.to_owned(), id.to_owned());
-        let sheet = el().key(format!("diagram-{id}-sheet")).size(sheet_w, sheet_h).cursor(Cursor::Grab).child(drawing).on_drag(move |s: &mut Rundr, d: &mut Drag, tx: &mut Tx| s.mermaid_drag(&drag_space, &drag_id, d, tx));
+        let sheet = el().key(format!("diagram-{id}-sheet")).size(sheet_w, sheet_h).cursor(Cursor::Grab).child(drawing).on_drag(move |s: &mut Rundr, d: &mut Drag, tx: &mut Tx| s.mermaid_drag(&drag_space, home, &drag_id, d, tx));
 
-        let seen = v.mermaid.cell(id);
+        let seen = panes.cell(id);
         let (pinch_space, pinch_id) = (self.space.to_owned(), id.to_owned());
         let viewport = col()
             .key(key)
@@ -183,7 +191,7 @@ impl Site<'_> {
             .scroll_edge_fade(space::LG)
             .on_scroll_offset(move |p: ScrollPos| seen.set(Seen { offset: p.offset, viewport: p.viewport }))
             .on_magnify(move |s: &mut Rundr, e: MagnifyEvent, tx: &mut Tx| {
-                s.mermaid_zoom(&pinch_space, &pinch_id, Zoom::By(1.0 + e.delta), Some([e.x, e.y]), tx);
+                s.mermaid_zoom(&pinch_space, home, &pinch_id, Zoom::By(1.0 + e.delta), Some([e.x, e.y]), tx);
                 true
             })
             .child(sheet);
@@ -194,7 +202,7 @@ impl Site<'_> {
         };
         let act = |how: Zoom| {
             let (space, id) = (self.space.to_owned(), id.to_owned());
-            Box::new(move |s: &mut Rundr, tx: &mut Tx| s.mermaid_zoom(&space, &id, how, None, tx)) as Press
+            Box::new(move |s: &mut Rundr, tx: &mut Tx| s.mermaid_zoom(&space, home, &id, how, None, tx)) as Press
         };
         let source = f.source.clone();
         let copy_caption = caption.clone();
@@ -234,32 +242,40 @@ impl Site<'_> {
 }
 
 impl Rundr {
+    /// The zoom state of a home's diagrams: a Change view's, or a Files tab's.
+    fn mermaid_panes(&mut self, space: &str, home: Home) -> Option<&mut Panes> {
+        match home {
+            Home::Change => self.changes.get_mut(space).map(|v| &mut v.mermaid),
+            Home::Files(id) => self.files.panes.get_mut(space)?.tabs.list.iter_mut().find(|t| t.id == id).map(|t| &mut t.diagrams),
+        }
+    }
+
     /// The diagram `id` of the view of `space` is zoomed by `how`, about `about` in its viewport (its middle if none): what is under that point stays under it.
-    pub fn mermaid_zoom(&mut self, space: &str, id: &str, how: Zoom, about: Option<[f32; 2]>, tx: &mut Tx) {
-        let Some(v) = self.changes.get_mut(space) else { return };
-        let from = v.mermaid.zoom(id);
+    pub fn mermaid_zoom(&mut self, space: &str, home: Home, id: &str, how: Zoom, about: Option<[f32; 2]>, tx: &mut Tx) {
+        let Some(panes) = self.mermaid_panes(space, home) else { return };
+        let from = panes.zoom(id);
         let to = zoomed(from, how);
-        let seen = v.mermaid.seen(id);
+        let seen = panes.seen(id);
         let at = about.unwrap_or([seen.viewport[0] / 2.0, seen.viewport[1] / 2.0]);
         let go = if how == Zoom::Fit { [0.0, 0.0] } else { scroll_for(seen.offset, at, from, to) };
         if (to - from).abs() > f32::EPSILON || how == Zoom::Fit {
-            v.mermaid.zoom.insert(id.to_owned(), to);
+            panes.zoom.insert(id.to_owned(), to);
             tx.scroll_to_instant(pan_key(id), go[0], go[1]);
         }
     }
 
     /// The background of the diagram `id` is dragged: it goes with the pointer, held to its ends by the viewport.
-    pub fn mermaid_drag(&mut self, space: &str, id: &str, d: &mut Drag, tx: &mut Tx) {
-        let Some(v) = self.changes.get_mut(space) else { return };
+    pub fn mermaid_drag(&mut self, space: &str, home: Home, id: &str, d: &mut Drag, tx: &mut Tx) {
+        let Some(panes) = self.mermaid_panes(space, home) else { return };
         match d.phase {
-            Phase::Down => v.mermaid.grab = Some((id.to_owned(), v.mermaid.seen(id).offset)),
+            Phase::Down => panes.grab = Some((id.to_owned(), panes.seen(id).offset)),
             Phase::Move => {
-                if let Some((_, from)) = v.mermaid.grab.as_ref().filter(|(g, _)| g == id) {
+                if let Some((_, from)) = panes.grab.as_ref().filter(|(g, _)| g == id) {
                     tx.scroll_to_instant(pan_key(id), (from[0] - d.dx).max(0.0), (from[1] - d.dy).max(0.0));
                 }
             }
             Phase::Up => {
-                if let Some((_, from)) = v.mermaid.grab.take().filter(|(g, _)| g == id && d.cancelled()) {
+                if let Some((_, from)) = panes.grab.take().filter(|(g, _)| g == id && d.cancelled()) {
                     tx.scroll_to_instant(pan_key(id), from[0], from[1]);
                 }
             }

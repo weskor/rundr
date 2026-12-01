@@ -181,7 +181,7 @@ fn head(s: &Rundr, v: &ChangeView, k: &Kit, space: &str, n: usize, step: &Step, 
         };
         prose.wrap().key(key).max_w(width)
     };
-    let site = mermaid_view::Site { v, k, style: MarkdownStyle::from_kit(k), space, scope: format!("read-{n}"), width };
+    let site = mermaid_view::Site { panes: &v.mermaid, home: mermaid_view::Home::Change, k, style: MarkdownStyle::from_kit(k), space, scope: format!("read-{n}"), width };
     let head = col().key("read-head").w_full().gap(space::MD).child(title);
     match site.flow(&step.narration, |range, i| paragraph(&step.narration[range.clone()], range.start, if i == 0 { "read-prose".to_owned() } else { format!("read-prose-{i}") })) {
         Some(runs) => head.children(runs),

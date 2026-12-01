@@ -9,6 +9,7 @@
 
 mod appearance;
 mod changes;
+mod files;
 pub mod machines;
 pub mod models;
 mod notifications;
@@ -36,6 +37,7 @@ pub enum Section {
     Appearance,
     Terminal,
     Changes,
+    Files,
     Requests,
     Walkthrough,
     Notifications,
@@ -44,7 +46,7 @@ pub enum Section {
 }
 
 impl Section {
-    pub const ALL: [Section; 8] = [Section::Appearance, Section::Terminal, Section::Changes, Section::Requests, Section::Walkthrough, Section::Notifications, Section::Shortcuts, Section::Machines];
+    pub const ALL: [Section; 9] = [Section::Appearance, Section::Terminal, Section::Changes, Section::Files, Section::Requests, Section::Walkthrough, Section::Notifications, Section::Shortcuts, Section::Machines];
 
     /// The name the rail, the keys and `app.settings:<section>` use.
     pub fn id(self) -> &'static str {
@@ -52,6 +54,7 @@ impl Section {
             Section::Appearance => "appearance",
             Section::Terminal => "terminal",
             Section::Changes => "changes",
+            Section::Files => "files",
             Section::Requests => "requests",
             Section::Walkthrough => "walkthrough",
             Section::Notifications => "notifications",
@@ -65,6 +68,7 @@ impl Section {
             Section::Appearance => "Appearance",
             Section::Terminal => "Terminal",
             Section::Changes => "Changes",
+            Section::Files => "Files",
             Section::Requests => "Requests",
             Section::Walkthrough => "Walkthrough",
             Section::Notifications => "Notifications",
@@ -78,6 +82,7 @@ impl Section {
             Section::Appearance => "Customize theme, accent, zoom and fonts",
             Section::Terminal => "How a terminal draws its text and background",
             Section::Changes => "How the Changes view draws a diff and a walkthrough",
+            Section::Files => "What the Files pane lists, and how it opens and wraps a file",
             Section::Requests => "GitLab merge requests and GitHub pull requests",
             Section::Walkthrough => "Which model writes walkthroughs, your instructions and the narration",
             Section::Notifications => "What rundr tells you about, and how",
@@ -91,6 +96,7 @@ impl Section {
             Section::Appearance => &ic::APPEARANCE,
             Section::Terminal => &ic::TERMINAL,
             Section::Changes => &ic::REVIEW,
+            Section::Files => &ic::FILETREE,
             Section::Requests => &ic::LINK,
             Section::Walkthrough => &ic::MODELS,
             Section::Notifications => &ic::NOTIFICATIONS,
@@ -137,7 +143,7 @@ pub fn always() -> bool {
 
 /// Every entry, in the page's order.
 pub fn registry() -> Vec<&'static Entry> {
-    [appearance::ENTRIES, terminal::ENTRIES, open_in::ENTRIES, changes::ENTRIES, requests::ENTRIES, walkthrough::ENTRIES, notifications::ENTRIES, machines::ENTRIES].into_iter().flatten().collect()
+    [appearance::ENTRIES, terminal::ENTRIES, open_in::ENTRIES, changes::ENTRIES, files::ENTRIES, requests::ENTRIES, walkthrough::ENTRIES, notifications::ENTRIES, machines::ENTRIES].into_iter().flatten().collect()
 }
 
 /// What the page keeps: where it is, what is typed into its fields, what the model chooser read.

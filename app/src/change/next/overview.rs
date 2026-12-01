@@ -394,7 +394,7 @@ fn description_body(p: &Pal, v: &ChangeView, space: &str, source: &str, host: &s
             .build(kit(p))
             .key(key)
     };
-    let site = mermaid_view::Site { v, k: kit(p), style: style.clone(), space, scope: "overview".to_owned(), width: CONTENT_W - 32.0 };
+    let site = mermaid_view::Site { panes: &v.mermaid, home: mermaid_view::Home::Change, k: kit(p), style: style.clone(), space, scope: "overview".to_owned(), width: CONTENT_W - 32.0 };
     match site.flow(&safe, |range, i| draw(safe[range].to_owned(), format!("overview-markdown-{i}"))) {
         Some(runs) => col().key("overview-markdown").w_full().gap(12.0).children(runs),
         None => draw(safe.clone(), "overview-markdown".to_owned()),

@@ -52,12 +52,14 @@ pub struct PendingPaste {
     pub dont_ask: bool,
 }
 
-/// A link waiting for the person's answer: where it goes, the text the program put on it (OSC 8), and why it is asked about.
+/// A link waiting for the person's answer: where it goes, the text the program put on it (OSC 8), and why it is asked about. `file`: the link is one in a
+/// file the Files pane shows (a Markdown link), whose words are the file's and not the person's: it is always asked about.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PendingLink {
     pub target: Target,
     pub shown: Option<String>,
     pub doubt: Doubt,
+    pub file: Option<String>,
 }
 
 /// What pasting does: goes to the program as this text, or waits for the person.
@@ -177,7 +179,7 @@ impl Rundr {
             LinkTarget::External(target) => match links::doubt(&target, shown) {
                 None => links::open(&target),
                 Some(doubt) => {
-                    self.safety.link = Some(PendingLink { target, shown: shown.map(str::to_owned), doubt });
+                    self.safety.link = Some(PendingLink { target, shown: shown.map(str::to_owned), doubt, file: None });
                     self.open_overlay(Overlay::LinkConfirm);
                 }
             },
@@ -251,10 +253,12 @@ pub fn link_dialog(s: &Rundr, p: &'static Pal) -> Vec<El> {
         Target::File(f) => f.to_string_lossy().into_owned(),
     };
     let scheme = target.split_once(':').map_or("", |(sc, _)| sc).to_ascii_lowercase();
-    let why = match (pending.doubt.text_differs, pending.doubt.odd_scheme) {
-        (true, true) => format!("This link points to a different address than the text shown in the terminal, and it is not a web page: it opens a {scheme} link."),
-        (true, false) => "This link points to a different address than the text shown in the terminal.".to_owned(),
-        _ => format!("This is not a web page: it opens a {scheme} link with whatever program the system has for it."),
+    let why = match (&pending.file, pending.doubt.text_differs, pending.doubt.odd_scheme) {
+        (Some(file), _, true) => format!("This link is in {file}, and what a file says is not what is on the other end. It is not a web page: it opens a {scheme} link."),
+        (Some(file), _, false) => format!("This link is in {file}, and what a file says is not what is on the other end."),
+        (None, true, true) => format!("This link points to a different address than the text shown in the terminal, and it is not a web page: it opens a {scheme} link."),
+        (None, true, false) => "This link points to a different address than the text shown in the terminal.".to_owned(),
+        (None, false, _) => format!("This is not a web page: it opens a {scheme} link with whatever program the system has for it."),
     };
     let label = |t: &str| text(t.to_owned()).font(TextStyle::new(12.0, 520.0).lh(18.0)).color(p.muted);
     let mut body = col().key("link-body").w_full().gap(8.0).child(text(why).key("link-why").font(UI.lh(20.0)).color(p.muted).wrap().w_full());

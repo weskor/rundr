@@ -23,6 +23,9 @@ pub enum Place {
     /// Walkthrough mode, the Play layout.
     Play,
     Overview,
+    /// The Files pane (`files`): not one of the Changes view's modes, so it is not in [`Place::ALL`] and the Changes tables are not built over it; its own
+    /// rows are [`files_rows`]. A key means in it what it means in the places that bind it.
+    Files,
 }
 
 impl Place {
@@ -44,6 +47,7 @@ impl Place {
             Place::Review => "Review",
             Place::Read | Place::Play => "Walkthrough",
             Place::Overview => "Overview",
+            Place::Files => "Files",
         }
     }
 }
@@ -52,16 +56,22 @@ impl Place {
 pub fn honours(place: Place, act: Act) -> bool {
     use Place::*;
     let places: &[Place] = match act {
-        Act::Down | Act::Up | Act::HalfDown | Act::HalfUp | Act::Activate | Act::OpenCommits | Act::Notices => &[Review, Read, Play, Overview],
-        Act::Top | Act::Bottom | Act::NextHunk | Act::PrevHunk => &[Review, Read, Overview],
+        Act::OpenCommits | Act::Notices => &[Review, Read, Play, Overview],
+        Act::Down | Act::Up | Act::HalfDown | Act::HalfUp | Act::Activate => &[Review, Read, Play, Overview, Files],
+        Act::Top | Act::Bottom => &[Review, Read, Overview, Files],
+        Act::NextHunk | Act::PrevHunk => &[Review, Read, Overview],
         Act::NextThread | Act::PrevThread => &[Review, Overview],
-        Act::NoteLine | Act::NoteDelete | Act::Ask => &[Review, Read],
+        Act::NoteLine | Act::NoteDelete => &[Review, Read],
+        Act::Ask => &[Review, Read, Files],
         Act::Rail => &[Review, Read, Play],
         Act::Mute | Act::WalkLayout => &[Read, Play],
         Act::Map => &[Read],
+        // The jumps between files, the search, a selection, the tree, the wrapping and the open-all pair are the diff's and the Files pane's: the tabs of the pane
+        // are its files, its tree has the cursor the way the diff's has.
+        Act::NextFile | Act::PrevFile | Act::SearchBegin | Act::SearchNext | Act::SearchPrev | Act::OpenFiles | Act::TreeToggle | Act::TreeFocus | Act::ToggleWrap | Act::ExpandAll | Act::CollapseAll | Act::SelectStart => &[Review, Files],
         // `Escape` takes a selection off; it is not a key of the table.
         Act::SelectClear => &[],
-        // Everything else is the diff's: marks, notes and selections, search, folds, the panels, the file tree, the Diff options, the jumps between files, commits and looks.
+        // Everything else is the diff's: marks, notes, folds, the panels, the Diff options, commits and looks.
         _ => &[Review],
     };
     places.contains(&place)
@@ -72,6 +82,14 @@ pub fn honours(place: Place, act: Act) -> bool {
 pub fn walk_key(place: Place, to: &str) -> Option<&'static str> {
     use Place::*;
     let walking = matches!(place, Read | Play);
+    if place == Files {
+        // The pane's tree: `l` opens a folder or the file, `h` closes the folder or goes to its parent.
+        return match to {
+            "next" => Some("Open the folder or the file under the cursor (the Files tree)"),
+            "previous" => Some("Close the folder, or go to its parent (the Files tree)"),
+            _ => None,
+        };
+    }
     Some(match to {
         "open" if place == Overview => "Open the request in the browser",
         "here" if place == Review => "Back to the Walkthrough, on the step that owns the hunk under the cursor",
@@ -103,7 +121,7 @@ pub fn walk_key(place: Place, to: &str) -> Option<&'static str> {
 /// Whether the key `token` is given to the sequencer in `place`, `pending` being whether a sequence is already started. Review gives it every
 /// key; the others only the keys that start a sequence they honour (a stray `space` swallows the next key in all of them).
 pub fn feeds(place: Place, token: &str, pending: bool) -> bool {
-    if place == Place::Review || pending {
+    if place == Place::Review || place == Place::Files || pending {
         return true;
     }
     starts(place, token)
@@ -163,6 +181,7 @@ pub fn single(place: Place, text: &str) -> Option<&'static str> {
         "change.notes" => Some(Act::OpenNotes),
         "change.summary" => Some(Act::OpenSummary),
         "change.tree" => Some(if arg == "focus" { Act::TreeFocus } else { Act::TreeToggle }),
+        "change.mode" if place == Place::Files => return None,
         "change.mode" => {
             return Some(match arg {
                 "walkthrough" => "Show the Walkthrough",
@@ -186,6 +205,24 @@ pub struct Row {
     pub keys: String,
     pub place: Place,
     pub about: &'static str,
+}
+
+/// The Files pane's rows of the table: every key of the `change` section and every sequence, where the pane does something with it. Words are the Changes
+/// table's (one key, one meaning), and the same test holds them to it.
+pub fn files_rows(keymap: &Keymap) -> Vec<Row> {
+    let place = Place::Files;
+    let mut out = Vec::new();
+    for binding in keymap.bindings.iter().filter(|b| b.section == Section::Change) {
+        if let Some(about) = single(place, &binding.text) {
+            out.push(Row { keys: binding.chord.label(), place, about });
+        }
+    }
+    for (sequence, act) in keymap.sequences.iter() {
+        if honours(place, *act) {
+            out.push(Row { keys: sequence.join(" "), place, about: about(*act) });
+        }
+    }
+    out
 }
 
 /// The acts that only the `next` view has (its toolbar's expand-all and collapse-all pair): the classic view does nothing with their keys and its keys

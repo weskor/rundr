@@ -134,6 +134,24 @@ fn a_press_on_a_sub_agent_row_peeks_at_it_and_the_chevron_does_not_focus_the_age
 }
 
 #[test]
+fn the_clock_asks_for_a_frame_only_when_a_time_on_screen_reads_differently() {
+    let mut rt = window("agents-open", true);
+    let tick = |rt: &mut Runtime<Rundr>, ms: u64| {
+        rt.state.activity_clock.pin(ms);
+        rt.state.activity_tick()
+    };
+    // Counting in seconds: each second reads differently.
+    assert!(tick(&mut rt, NOW + 1_000), "the first look finds what the view has not been told");
+    assert!(!tick(&mut rt, NOW + 1_500), "half a second on reads the same second");
+    assert!(tick(&mut rt, NOW + 2_000));
+    assert!(tick(&mut rt, NOW + 3_000));
+    // Counting in minutes (an hour and more): at most one word of each of the four times (two lines, two sub-agents) changes in a minute, not one a second.
+    assert!(tick(&mut rt, NOW + 3_600_000));
+    let asked = (1..=60).filter(|s| tick(&mut rt, NOW + 3_600_000 + s * 1_000)).count();
+    assert!((1..=4).contains(&asked), "{asked} of 60 seconds asked");
+}
+
+#[test]
 fn a_running_sub_agent_counts_on_with_the_clock_and_a_done_one_keeps_the_time_it_ran() {
     let mut rt = window("agents-open", true);
     assert_eq!(text_of(&rt, "sub-time-t11"), "2m 05s", "running: since it started");

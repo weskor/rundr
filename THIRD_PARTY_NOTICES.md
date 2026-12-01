@@ -11,6 +11,8 @@ dependencies; `opencode-search`'s `fuzzysort` ranks the command palette. The rec
 
 The list of editors "Open in" offers (`app/src/open_in.rs`: its order, the macOS bundle identifiers, the script that asks macOS which are installed, the `app -- <path>` form every command takes, the file manager's words and how it reveals a path) is adapted from that revision's `features/open-in/src/lib.rs` (`anomalyco/opencode-rune@be828df features/open-in/src/lib.rs`), under the same licence.
 
+The table the Files pane shows for a CSV or TSV file (`app/src/files/preview.rs`: a sticky header row, 28 pt virtual rows, columns as wide as their widest cell, a copy button on the cell under the pointer) is adapted from that revision's `features/files/src/table_view.rs` (`anomalyco/opencode-rune@be828df features/files/src/table_view.rs`), under the same licence; the Files pane's tree measurements (28 pt rows, 21.5 pt a level, the 28 pt filter) are what that revision's `features/files` and its Pierre tree draw.
+
 The licence of all of it, from the repository's `LICENSE` (also at `vendor/opencode/LICENSE`):
 
 ```

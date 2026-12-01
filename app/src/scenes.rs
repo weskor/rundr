@@ -18,6 +18,8 @@ mod term;
 
 mod openin;
 
+mod files;
+
 type Scene = (&'static str, fn(&mut Rundr));
 
 pub const SCENES: &[Scene] = &[
@@ -67,6 +69,42 @@ pub const SCENES: &[Scene] = &[
     ("agents-long", activity_scenes::agents_long),
     ("agents-empty", activity_scenes::agents_empty),
     ("agents-rail", activity_scenes::agents_rail),
+    ("files-tree", files::tree),
+    ("files-code", files::code),
+    ("files-code-wrap", files::code_wrap),
+    ("files-find", files::find),
+    ("files-goto", files::goto),
+    ("files-markdown", files::markdown),
+    ("files-markdown-source", files::markdown_source),
+    ("files-mermaid", files::mermaid),
+    ("files-image", files::image),
+    ("files-svg", files::svg),
+    ("files-svg-source", files::svg_source),
+    ("files-csv", files::csv_table),
+    ("files-csv-source", files::csv_source),
+    ("files-tsv", files::tsv_table),
+    ("files-json", files::json_file),
+    ("files-tabs", files::tabs),
+    ("files-binary", files::binary),
+    ("files-large", files::large),
+    ("files-deleted", files::deleted),
+    ("files-gone", files::gone),
+    ("files-changed", files::changed),
+    ("files-loading", files::loading),
+    ("files-outside", files::outside),
+    ("files-special", files::special),
+    ("files-filter", files::filter),
+    ("files-ignored", files::ignored),
+    ("files-funnel", files::funnel),
+    ("files-jump", files::jump),
+    ("files-ask", files::ask),
+    ("files-tab-menu", files::tab_menu),
+    ("files-row-menu", files::row_menu),
+    ("files-line-menu", files::line_menu),
+    ("files-remote", files::remote),
+    ("files-remote-menu", files::remote_menu),
+    ("files-help", files::help),
+    ("files-link", files::link),
     ("change-review", change_review),
     ("change-tree", change_tree),
     ("change-options", change_options),
@@ -515,8 +553,10 @@ fn settings_machines(s: &mut Rundr) {
 
 fn peek(s: &mut Rundr) {
     waiting(s);
-    // The sub-agent peeked at is under its agent's row, which is unfolded.
+    // The sub-agent peeked at is under its agent's row, which is unfolded. Its time is held where the scene is made, as the Agents scenes hold theirs: a window
+    // draws on the virtual clock of a run, and a clock that ran on the wall's would roll a digit (a few frames of motion) at whatever frame the wall's second ended.
     s.ui.agents_open.push("t2".into());
+    s.activity_clock.pin(rundr_core::model::now_ms());
     screen(s, "peek:t4", "t4", "\x1b[1m$ cargo test\x1b[0m\r\n   Compiling rundr v0.0.0\r\n    Finished `test` profile in 4.2s\r\n\r\nrunning 38 tests\r\ntest agents::arrange ... \x1b[32mok\x1b[0m\r\ntest keys::defaults ... \x1b[32mok\x1b[0m\r\n");
     s.open_overlay(Overlay::Peek { address: "t4".into() });
 }

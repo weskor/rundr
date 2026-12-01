@@ -11,6 +11,7 @@ mod commands;
 mod core_sync;
 mod dispatch;
 mod folders;
+mod files;
 mod fonts;
 mod geometry;
 mod git;
@@ -99,6 +100,9 @@ fn on_focus(s: &mut Rundr, active: bool, tx: &mut Tx) {
     // Back from a terminal where a login may have been made, or a CLI installed: what the Walkthrough card says will be used is asked again.
     if active {
         s.forget_walk_plan();
+        if let Some(space) = s.files_front().map(str::to_owned) {
+            s.files_refresh_soon(&space);
+        }
     }
     if let Some(key) = s.focused_key.clone() {
         s.terminal_focused(&key, true);

@@ -25,6 +25,8 @@ pub struct CodeViewer<S> {
     get_mut: GetMut<S>,
     notes: Option<Rc<dyn LineNotes<S>>>,
     trace: Option<TraceHooks>,
+    /// rundr's patch: told where the scroll area is scrolled to, each time it moves.
+    scroll: Option<Rc<dyn Fn(rune::ScrollPos)>>,
 }
 
 impl<S: 'static> CodeViewer<S> {
@@ -43,6 +45,7 @@ impl<S: 'static> CodeViewer<S> {
             get_mut,
             notes: None,
             trace: None,
+            scroll: None,
         }
     }
 
@@ -55,6 +58,13 @@ impl<S: 'static> CodeViewer<S> {
     /// Optional view/row build instrumentation hooks.
     pub fn trace(mut self, hooks: TraceHooks) -> Self {
         self.trace = Some(hooks);
+        self
+    }
+
+    /// rundr's patch: `f` is told how far the scroll area is scrolled, and how far it can be, as it moves (the host that reloads a file under its reader
+    /// asks where the reader is).
+    pub fn on_scroll(mut self, f: impl Fn(rune::ScrollPos) + 'static) -> Self {
+        self.scroll = Some(Rc::new(f));
         self
     }
 
@@ -113,7 +123,7 @@ impl<S: 'static> CodeViewer<S> {
             )
             .virtual_rows_version(0u32);
 
-        let root = wrap_scroll(root_key, scroll_key, wrap, p, bar, list);
+        let root = wrap_scroll(root_key, scroll_key, wrap, p, bar, list, inner.v.scroll.clone());
         match inner.v.notes.clone() {
             Some(notes) => root.on_pointer_move_local(move |s: &mut S, _, tx: &mut Tx| notes.pointer_moved(s, tx)),
             None => root,
@@ -182,14 +192,20 @@ fn content_width(look: &CodeLook, st: &CodeDocState) -> f32 {
     look.number_w(st.digits()) + (st.columns() + 2) as f32 * look.adv
 }
 
-fn wrap_scroll(root_key: String, scroll_key: String, wrap: bool, p: &Pal, bar: rune_kit::ScrollBarStyle, list: El) -> El {
+fn wrap_scroll(root_key: String, scroll_key: String, wrap: bool, p: &Pal, bar: rune_kit::ScrollBarStyle, list: El, on_scroll: Option<Rc<dyn Fn(rune::ScrollPos)>>) -> El {
     let scroll = col()
         .key(scroll_key)
         .w_full()
         .grow(1.0)
         .min_h(0.0)
         .scroll(ScrollSpec { stick_bottom: false });
-    let scroll = if wrap { scroll } else { scroll.scroll_xy().scroll_edge_fade(EDGE_FADE) }.child(list).scroll_bar_styled(bar);
+    let scroll = if wrap { scroll } else { scroll.scroll_xy().scroll_edge_fade(EDGE_FADE) }.child(list);
+    // On the viewport itself, before the scroll bar wraps it (the bar keeps a handler the viewport has; one set on the wrapper is never called).
+    let scroll = match on_scroll {
+        Some(f) => scroll.on_scroll_offset(move |p| f(p)),
+        None => scroll,
+    };
+    let scroll = scroll.scroll_bar_styled(bar);
     // The rows on `background-stronger`, the panel's own background under them.
     col().key(root_key).w_full().grow(1.0).min_h(0.0).fill(p.bg_base).child(scroll)
 }

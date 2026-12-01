@@ -403,6 +403,15 @@ pub struct Settings {
     /// The system voice that speaks it, by its identifier (`com.apple.voice.compact.en-US.Samantha`); empty: the system's default voice for the
     /// narration's language. A voice that is not installed (any more) is the default one too.
     pub narration_voice: String,
+    /// The Files pane's tree lists the files git ignores (dimmed). Off by default; the file jump and the filter find them either way once it is on.
+    pub files_show_ignored: bool,
+    /// The Files pane's tree lists files and folders whose names start with a dot (`.git` is never listed). Off by default.
+    pub files_show_hidden: bool,
+    /// The Files pane wraps long lines of the code it shows (`space l`, "Wrap lines in file"). Off by default: they scroll sideways.
+    pub files_wrap: bool,
+    /// A press of a file in the Files tree opens it in the preview tab, which the next such press replaces until the person keeps it (a double press, or
+    /// doing something to it). Off: every file opens in a tab of its own. On by default, as OpenCode's.
+    pub files_preview: bool,
 }
 
 impl Default for Settings {
@@ -442,6 +451,10 @@ impl Default for Settings {
             allow_posting: false,
             speak_narration: true,
             narration_voice: String::new(),
+            files_show_ignored: false,
+            files_show_hidden: false,
+            files_wrap: false,
+            files_preview: true,
             sounds: true,
             notifications: true,
             alert_kinds: Default::default(),

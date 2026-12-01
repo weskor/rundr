@@ -121,6 +121,8 @@ pub struct Ui {
     /// Each space's Change view: whether it is open and in front, its mode and its cursor. The app's own, never part of
     /// the layout the core syncs.
     pub change: BTreeMap<String, crate::change::ChangeUi>,
+    /// Each space's Files pane (`files`): whether it is open and in front, its tree's width and what is open in it. The app's own, never synced.
+    pub files: BTreeMap<String, crate::files::FilesUi>,
     /// Each space's "Tell the agent" choice (`requests::tell`): the app's own, never synced; a space with both off has no entry.
     pub tell: BTreeMap<String, crate::requests::tell::Setting>,
     /// The sidebar while a `next` Changes view is in front (`change::next`): it is a rail unless the person opened it there, and the person's last
@@ -138,7 +140,7 @@ pub struct Ui {
 
 impl Default for Ui {
     fn default() -> Self {
-        Ui { sidebar_width: 268.0, wide_width: 268.0, tree_width: crate::change::tree::DEFAULT_W, walk_code: None, walk_split: None, folded: Vec::new(), change: BTreeMap::new(), tell: BTreeMap::new(), changes_sidebar: None, recent: Vec::new(), agents_open: Vec::new() }
+        Ui { sidebar_width: 268.0, wide_width: 268.0, tree_width: crate::change::tree::DEFAULT_W, walk_code: None, walk_split: None, folded: Vec::new(), change: BTreeMap::new(), files: BTreeMap::new(), tell: BTreeMap::new(), changes_sidebar: None, recent: Vec::new(), agents_open: Vec::new() }
     }
 }
 
@@ -312,6 +314,8 @@ pub struct Rundr {
     pub toasts: crate::toasts::Toasts,
     /// What `opencode-ui`'s menu engine and toast stack keep for the window: the `next` Changes view's menus and toasts (`change::next::host`).
     pub oc: crate::change::next::host::OcHost,
+    /// The Files panes of the spaces that have one open, and what decodes their pictures (`files`).
+    pub files: crate::files::Files,
     /// The keys help's search field (the `next` view's help is a list that is found in by typing: `change::next::dialogs`).
     pub help_search: rune::TextEdit,
     pub pane_drag: Option<PaneDrag>,
@@ -350,6 +354,7 @@ impl Rundr {
         let tracker: Tracker = settings::load_json("agents.json").unwrap_or_default();
         let initial_view = read("view.json").and_then(|s| serde_json::from_str(&s).ok());
         let wake = host.handle.clone();
+        let wake_files = host.handle.clone();
         Rundr {
             icons: Icons::new(move || wake.update(|_, _| {})),
             pixel_scale: Cell::new(1.0),
@@ -440,6 +445,7 @@ impl Rundr {
             activity_clock: Default::default(),
             toasts: Default::default(),
             oc: Default::default(),
+            files: crate::files::Files::new(move || wake_files.update(|_, _| {})),
             help_search: rune::TextEdit::new(""),
             pane_drag: None,
             divider_drag: None,

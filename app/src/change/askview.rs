@@ -12,7 +12,7 @@ use rune_kit::{Button, ButtonVariant, ControlSize, Kit, TextInput};
 use rune_theme_opencode::icons as ic;
 
 /// The key of agent `n` in the list.
-pub(super) fn agent_key(n: usize) -> String {
+pub(crate) fn agent_key(n: usize) -> String {
     format!("ask-agent-{n}")
 }
 

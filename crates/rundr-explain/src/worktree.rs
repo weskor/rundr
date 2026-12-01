@@ -440,6 +440,107 @@ fn status_paths(out: &[u8]) -> Vec<String> {
     paths
 }
 
+/// How `git status` marks a path, in the one letter a file tree ends its row with. The same listing [`probe`] fingerprints (`git status --porcelain=v2 -z`,
+/// read-only like it), seen path by path.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Letter {
+    Modified,
+    Added,
+    Deleted,
+    Renamed,
+    /// Not tracked, not ignored: a file, or a folder of such files (git lists a whole untracked folder as one entry).
+    Untracked,
+    /// An unmerged path.
+    Conflict,
+}
+
+impl Letter {
+    /// `M`, `A`, `D`, `R`, `?` and `!`.
+    pub fn glyph(self) -> &'static str {
+        match self {
+            Letter::Modified => "M",
+            Letter::Added => "A",
+            Letter::Deleted => "D",
+            Letter::Renamed => "R",
+            Letter::Untracked => "?",
+            Letter::Conflict => "!",
+        }
+    }
+
+    /// What it says in words, for a tooltip.
+    pub fn word(self) -> &'static str {
+        match self {
+            Letter::Modified => "Modified",
+            Letter::Added => "Added",
+            Letter::Deleted => "Deleted",
+            Letter::Renamed => "Renamed",
+            Letter::Untracked => "Not tracked",
+            Letter::Conflict => "Merge conflict",
+        }
+    }
+}
+
+/// One path `git status` lists, as the working tree has it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Changed {
+    /// Relative to the folder asked about, `/`-separated; a folder of untracked files ends in `/`.
+    pub path: String,
+    pub letter: Letter,
+}
+
+/// The letter of an `XY` pair of a status record: the index's column and the working tree's.
+fn letter_of(xy: &str) -> Letter {
+    let mut cols = xy.chars();
+    let (x, y) = (cols.next().unwrap_or('.'), cols.next().unwrap_or('.'));
+    if x == 'A' || y == 'A' {
+        Letter::Added
+    } else if x == 'D' || y == 'D' {
+        Letter::Deleted
+    } else if x == 'R' || y == 'R' || x == 'C' || y == 'C' {
+        Letter::Renamed
+    } else {
+        Letter::Modified
+    }
+}
+
+/// The records of a `git status --porcelain=v2 -z` listing: ordinary and renamed changes, unmerged entries and untracked paths, each with its letter.
+fn status_records(out: &[u8]) -> Vec<Changed> {
+    let mut found = Vec::new();
+    let mut parts = out.split(|b| *b == 0).filter(|p| !p.is_empty());
+    while let Some(record) = parts.next() {
+        let text = String::from_utf8_lossy(record);
+        let (path, letter) = match text.as_bytes().first() {
+            Some(b'1') => (text.splitn(9, ' ').nth(8), text.split(' ').nth(1).map(letter_of)),
+            Some(b'2') => {
+                parts.next();
+                (text.splitn(10, ' ').nth(9), Some(Letter::Renamed))
+            }
+            Some(b'u') => (text.splitn(11, ' ').nth(10), Some(Letter::Conflict)),
+            Some(b'?') => (text.strip_prefix("? "), Some(Letter::Untracked)),
+            _ => (None, None),
+        };
+        if let (Some(path), Some(letter)) = (path, letter) {
+            found.push(Changed { path: path.to_owned(), letter });
+        }
+    }
+    found
+}
+
+/// What `git status` says of the working tree `repo` is in (a folder of a repository: the paths are relative to it, and what is outside it is left out):
+/// the status the Files pane's rows end with. One `git status` with the optional locks off (nothing is written to the repository), a folder of untracked
+/// files listed as one entry rather than file by file, and the output capped.
+pub fn status(repo: &Path) -> Result<Vec<Changed>, GitError> {
+    let prefix = git(repo, &["rev-parse", "--show-prefix"], MB)?.text().trim().to_owned();
+    let out = git(repo, &["status", "--porcelain=v2", "-z", "--untracked-files=normal", "--ignore-submodules=dirty"], 32 * MB)?;
+    Ok(status_records(&out.stdout)
+        .into_iter()
+        .filter_map(|c| {
+            let path = c.path.strip_prefix(prefix.as_str())?.to_owned();
+            (!path.is_empty()).then_some(Changed { path, letter: c.letter })
+        })
+        .collect())
+}
+
 /// `+N` and `-M` of the tracked changes (`git diff-index --numstat -z HEAD`, the plumbing: it never refreshes the index, so it needs no copy of it, and it
 /// leaves out a file whose time changed but not its content, as `git diff` does): a binary file counts none.
 fn numstat(repo: &Path, head: &str) -> Result<(u32, u32), GitError> {

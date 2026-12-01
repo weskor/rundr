@@ -16,7 +16,7 @@ pub struct Hooks<S> {
     on_resize: Option<Hook<S, (u16, u16)>>,
     on_press: Option<Rc<dyn Fn(&mut S, &mut Tx)>>,
     on_focus: Option<Hook<S, bool>>,
-    on_context_menu: Option<Rc<dyn Fn(&mut S, [f32; 2], &mut Tx)>>,
+    on_context_menu: Option<Rc<dyn Fn(&mut S, [f32; 2], Option<LinkTarget>, &mut Tx)>>,
     on_link: Option<Rc<dyn Fn(&mut S, LinkTarget, Option<&str>)>>,
     on_paste: Option<Rc<dyn Fn(&mut S, &str, &mut Tx)>>,
     intercept: Option<Rc<dyn Fn(&mut S, &KeyEvent, &mut Tx) -> bool>>,
@@ -77,7 +77,7 @@ impl<S: 'static> Hooks<S> {
     }
 
     /// A right-click the program doesn't take, at a window point: the pane's menu.
-    pub fn on_context_menu(mut self, f: impl Fn(&mut S, [f32; 2], &mut Tx) + 'static) -> Self {
+    pub fn on_context_menu(mut self, f: impl Fn(&mut S, [f32; 2], Option<LinkTarget>, &mut Tx) + 'static) -> Self {
         self.on_context_menu = Some(Rc::new(f));
         self
     }
@@ -278,7 +278,9 @@ pub fn terminal_view<S: 'static>(term: &Terminal, scale: f32, hooks: Hooks<S>) -
                 t.mouse(MouseAction::Press, Some(Button::Right), at, mods);
                 t.mouse(MouseAction::Release, Some(Button::Right), at, mods);
             } else if let Some(f) = &h.on_context_menu {
-                f(s, [p.window_x, p.window_y], tx);
+                // The link under the press, whether or not the link modifier is held: what a menu of a link has rows for.
+                let link = t.link_with_text_at(at).map(|(target, _)| target);
+                f(s, [p.window_x, p.window_y], link, tx);
             }
             h.flush(&t, s);
         });
