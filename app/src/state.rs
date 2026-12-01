@@ -36,6 +36,10 @@ pub struct Failure {
 }
 
 /// Posts work to the UI thread from any other.
+///
+/// What a post changes is animated, as every change was before rune gave motion a cause (a commit no input in its frame asked for lands in its
+/// final state, `Tx::unprompted`): a pane, tab or row that the core's answer brings in, takes out or moves is the motion `docs/design-system.md`
+/// names for it, and the answer to a press arrives here.
 #[derive(Clone)]
 pub struct Host {
     pub handle: AppHandle<Rundr>,
@@ -43,7 +47,10 @@ pub struct Host {
 
 impl Host {
     pub fn post(&self, f: impl FnOnce(&mut Rundr, &mut Tx) + Send + 'static) {
-        self.handle.update(f);
+        self.handle.update(move |s: &mut Rundr, tx: &mut Tx| {
+            tx.animated();
+            f(s, tx);
+        });
     }
 
     /// Runs `work` on a thread of its own (a core call can wait for seconds).
@@ -106,11 +113,15 @@ pub struct Ui {
     pub change: BTreeMap<String, crate::change::ChangeUi>,
     /// Each space's "Tell the agent" choice (`requests::tell`): the app's own, never synced; a space with both off has no entry.
     pub tell: BTreeMap<String, crate::requests::tell::Setting>,
+    /// The sidebar while a `next` Changes view is in front (`change::next`): it is a rail unless the person opened it there, and the person's last
+    /// word (open or closed) is kept. `None`: they never touched it there, so it is the rail.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub changes_sidebar: Option<bool>,
 }
 
 impl Default for Ui {
     fn default() -> Self {
-        Ui { sidebar_width: 268.0, wide_width: 268.0, tree_width: crate::change::tree::DEFAULT_W, walk_code: None, folded: Vec::new(), change: BTreeMap::new(), tell: BTreeMap::new() }
+        Ui { sidebar_width: 268.0, wide_width: 268.0, tree_width: crate::change::tree::DEFAULT_W, walk_code: None, folded: Vec::new(), change: BTreeMap::new(), tell: BTreeMap::new(), changes_sidebar: None }
     }
 }
 
@@ -222,6 +233,10 @@ pub struct Rundr {
     pub change_commits: crate::change::commitpick::Pick,
     /// The Change view's Diff options menu (the kit's `Menu`) is open.
     pub change_options_open: bool,
+    /// The `next` Changes view's code view state for a space with no view, so a handler that outlives the view has something to read.
+    pub next_none: opencode_code_view::diff::DiffDocState,
+    /// The `next` header menu's "Diff options" submenu is open.
+    pub next_sub_open: bool,
     /// The sub-bar's notices popover (see `change::notices`) is open.
     pub change_notices_open: bool,
     /// When the cursor of the Change view last moved and is not saved yet (`Tx::clock`).
@@ -358,6 +373,8 @@ impl Rundr {
             change_picker: Default::default(),
             change_commits: Default::default(),
             change_options_open: false,
+            next_none: Default::default(),
+            next_sub_open: false,
             change_notices_open: false,
             change_dirty: None,
             change_chips: HashMap::new(),
@@ -404,14 +421,35 @@ impl Rundr {
     /// The sidebar's drawn width: the rail's when narrow. The rail holds the macOS traffic lights over its
     /// top (herdr-app: 76 there, 44 elsewhere), so it is never narrower than they are.
     pub fn sidebar_width(&self) -> f32 {
-        if self.rail() { rail_width(self.lights.get()) } else { self.ui.sidebar_width }
+        if self.rail() {
+            rail_width(self.lights.get())
+        } else if self.ui.sidebar_width < RAIL_BELOW {
+            // Opened over the rail's width by the person (while a `next` Changes view is in front): it opens to the width it had.
+            self.ui.wide_width
+        } else {
+            self.ui.sidebar_width
+        }
+    }
+
+    /// Whether a `next` Changes view is in front, which owns whether the sidebar is out: the rail unless the person opened it there.
+    fn changes_owns_sidebar(&self) -> Option<bool> {
+        (self.change_front().is_some() && self.changes_next()).then(|| self.ui.changes_sidebar.unwrap_or(false))
     }
 
     pub fn rail(&self) -> bool {
-        self.ui.sidebar_width < RAIL_BELOW
+        match self.changes_owns_sidebar() {
+            Some(open) => !open,
+            None => self.ui.sidebar_width < RAIL_BELOW,
+        }
     }
 
     pub fn toggle_sidebar(&mut self) {
+        // With a `next` Changes view in front the person's choice is about that state, and is remembered; the sidebar's usual width is not touched.
+        if self.changes_owns_sidebar().is_some() {
+            self.ui.changes_sidebar = Some(self.rail());
+            self.save_ui();
+            return;
+        }
         // To the rail, or back to the width it had.
         self.ui.sidebar_width = if self.rail() { self.ui.wide_width } else { SIDEBAR_MIN };
         self.save_ui();

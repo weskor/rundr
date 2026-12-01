@@ -7,7 +7,7 @@ use super::fixture_discuss as fx;
 use super::keys::Act;
 use super::overview::{Item, Section};
 use super::rows::Row;
-use super::tests::{runtime, scene};
+use super::tests::{runtime, scene, without_code_marks};
 use super::{ChangeView, Mode};
 use crate::requests::discussion::Talk;
 use crate::state::Rundr;
@@ -66,7 +66,7 @@ fn keyed<'a>(els: &'a [ElementInfo], key: &str) -> Vec<&'a ElementInfo> {
 /// Every text drawn inside the element with `key`, in tree order.
 fn texts_in(rt: &Runtime<Rundr>, key: &str) -> Vec<String> {
     let marker = format!("/{key}/");
-    rt.elements().iter().filter(|e| e.path.contains(&marker) && !e.exiting).filter_map(|e| e.text.clone()).map(|t| t.replace('\u{202f}', "")).collect()
+    rt.elements().iter().filter(|e| e.path.contains(&marker) && !e.exiting).filter_map(|e| e.text.as_deref()).map(without_code_marks).collect()
 }
 
 fn toasts(s: &mut Rundr) -> Vec<String> {

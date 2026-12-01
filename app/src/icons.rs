@@ -102,31 +102,25 @@ pub static SIDEBAR: Icon = Icon {
 };
 pub static PLUS: Icon = Icon { name: "rundr-plus", view: 16.0, body: r#"<path d="M8.5 3V14M3 8.5H14" stroke="currentColor"/>"# };
 pub static MINUS: Icon = Icon { name: "rundr-minus", view: 16.0, body: r#"<path d="M3 8.5H14" stroke="currentColor"/>"# };
-pub static MAGNIFYING_GLASS: Icon = Icon {
-    name: "rundr-magnifying-glass",
-    view: 16.0,
-    body: r#"<path d="M14 14L11 11M7.5 12.5C10.26 12.5 12.5 10.26 12.5 7.5C12.5 4.74 10.26 2.5 7.5 2.5C4.74 2.5 2.5 4.74 2.5 7.5C2.5 10.26 4.74 12.5 7.5 12.5Z" stroke="currentColor"/>"#,
-};
-pub static SETTINGS_GEAR: Icon = Icon {
-    name: "rundr-settings-gear",
-    view: 16.0,
-    body: r#"<path d="M8.5 1.5L14.5 5V12L8.5 15.5L2.5 12V5L8.5 1.5Z" stroke="currentColor"/><circle cx="8.5" cy="8.5" r="2" stroke="currentColor"/>"#,
-};
+/// Rune's current drawing of the expand and collapse icons (chevrons at both ends of a bar, no arrow shafts: the stems and the dashed bar of the
+/// earlier artwork are gone), drawn on half units: the chevrons are 45 degree strokes through pixel centres, three units across a side, and the
+/// bar and the chevrons are mirrored about the 8.5 line.
 pub static EXPAND: Icon = Icon {
     name: "rundr-expand",
     view: 16.0,
-    body: r#"<path d="M8.5 1.5V6M11.5 4.5L8.5 1.5L5.5 4.5M8.5 10V14.5M11.5 11.5L8.5 14.5L5.5 11.5M4 8.5H13" stroke="currentColor"/>"#,
+    body: r#"<path d="M5.5 5.5L8.5 2.5L11.5 5.5M5.5 11.5L8.5 14.5L11.5 11.5M2.5 8.5H13.5" stroke="currentColor"/>"#,
 };
 pub static COLLAPSE: Icon = Icon {
     name: "rundr-collapse",
     view: 16.0,
-    body: r#"<path d="M8.5 1V6.5M11.5 3.5L8.5 6.5L5.5 3.5M8.5 15V9.5M11.5 12.5L8.5 9.5L5.5 12.5M4 8.5H6M7 8.5H9M10 8.5H12" stroke="currentColor"/>"#,
+    body: r#"<path d="M5.5 2.5L8.5 5.5L11.5 2.5M5.5 14.5L8.5 11.5L11.5 14.5M2.5 8.5H13.5" stroke="currentColor"/>"#,
 };
-/// Drawn on 16 units, as it is shown (rune's is a 20 unit drawing at 16 pt).
+/// Drawn on 16 units, as it is shown, in rune's current drawing (a shaft and a head, the head four units a side on a diagonal through pixel
+/// centres, where rune's is three and a half, which no diagonal through pixel centres has).
 pub static ARROW_UP: Icon = Icon {
     name: "rundr-arrow-up",
     view: 16.0,
-    body: r#"<path d="M8.5 14V2.5M3.5 7.5L8.5 2.5L13.5 7.5" stroke="currentColor"/>"#,
+    body: r#"<path d="M8.5 12.5V3.5M4.5 7.5L8.5 3.5L12.5 7.5" stroke="currentColor"/>"#,
 };
 pub static CHEVRON_DOWN: Icon = Icon { name: "rundr-chevron-down", view: 16.0, body: r#"<path d="M5.5 6.5L8.5 9.5L11.5 6.5" stroke="currentColor"/>"# };
 /// The fold chevron of a closed row: `CHEVRON_DOWN`'s path with its axes swapped, so it is on the same half units. Drawn directly
@@ -139,11 +133,6 @@ pub static TREE_CHEVRON: Icon = Icon {
     name: "rundr-tree-chevron",
     view: 16.0,
     body: r#"<path d="M5.5 6.5L8.5 9.5L11.5 6.5" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>"#,
-};
-pub static CIRCLE_EXCLAMATION: Icon = Icon {
-    name: "rundr-circle-exclamation",
-    view: 16.0,
-    body: r#"<path d="M8 1C11.87 1 15 4.13 15 8C15 11.87 11.87 15 8 15C4.13 15 1 11.87 1 8C1 4.13 4.13 1 8 1ZM8 2C4.69 2 2 4.69 2 8C2 11.31 4.69 14 8 14C11.31 14 14 11.31 14 8C14 4.69 11.31 2 8 2Z" fill="currentColor" fill-rule="evenodd"/><path d="M7 4H9V9H7Z" fill="currentColor"/><path d="M7 10H9V12H7Z" fill="currentColor"/>"#,
 };
 /// The worktree icon in front of a worktree's row (herdr-app's `branch.svg`: two nodes on a line and a third joined to it by a
 /// curve), drawn on the 14 units it is shown at: whole points fill the row's 16 point slot evenly, circles of radius 1 on
@@ -180,7 +169,9 @@ pub static LAYERS: Icon = Icon {
 pub static REGENERATE: Icon = Icon {
     name: "rundr-regenerate",
     view: 16.0,
-    body: r#"<path d="M14.5 8.5A6 6 0 1 1 8.5 2.5" stroke="currentColor" fill="none" stroke-linecap="round"/><path d="M6 0.5L8.5 2.5L6 4.5" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"/>"#,
+    // The arc is three cubic curves, not an `A` command: rune draws a one-pixel stroke as a hairline now, and there an `A` arc's left and right
+    // extremes came out at 0.75 coverage where the same circle as cubics (or a `<circle>`) is whole at them (measured, `tests`).
+    body: r#"<path d="M14.5 8.5C14.5 11.8137 11.8137 14.5 8.5 14.5C5.1863 14.5 2.5 11.8137 2.5 8.5C2.5 5.1863 5.1863 2.5 8.5 2.5" stroke="currentColor" fill="none" stroke-linecap="round"/><path d="M6 0.5L8.5 2.5L6 4.5" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"/>"#,
 };
 /// The Change view's "Regenerate walkthrough" (a four-pointed spark): the model is asked, which is not what the circular arrow above means
 /// ("read it again"). A filled star on whole and half units, so it is as crisp at scale 1 as the glyphs around it.
@@ -312,14 +303,11 @@ pub fn own(name: &str) -> Option<&'static Icon> {
         "kit-sidebar" => &SIDEBAR,
         "plus" => &PLUS,
         "minus" => &MINUS,
-        "magnifying-glass" => &MAGNIFYING_GLASS,
-        "settings-gear" => &SETTINGS_GEAR,
         "expand" => &EXPAND,
         "collapse" => &COLLAPSE,
         "arrow-up" => &ARROW_UP,
         "chevron-down" => &CHEVRON_DOWN,
         "kit-chevron-down" => &TREE_CHEVRON,
-        "circle-exclamation" => &CIRCLE_EXCLAMATION,
         _ => return None,
     })
 }
@@ -368,14 +356,11 @@ mod tests {
             (&rune_kit::shell::SIDEBAR, &SIDEBAR, 16, 1.0),
             (&ic::PLUS, &PLUS, 16, 1.0),
             (&ic::MINUS, &MINUS, 16, 1.0),
-            (&ic::MAGNIFYING_GLASS, &MAGNIFYING_GLASS, 16, 1.0),
-            (&ic::SETTINGS_GEAR, &SETTINGS_GEAR, 16, 1.0),
             (&ic::EXPAND, &EXPAND, 16, 1.0),
             (&ic::COLLAPSE, &COLLAPSE, 16, 1.0),
             (&ic::ARROW_UP, &ARROW_UP, 16, 1.0),
             (&ic::CHEVRON_DOWN, &CHEVRON_DOWN, 16, 1.0),
             (&rune_kit::glyphs::CHEVRON_DOWN, &TREE_CHEVRON, 16, 1.0),
-            (&ic::CIRCLE_EXCLAMATION, &CIRCLE_EXCLAMATION, 16, 1.0),
         ]
     }
 
@@ -438,7 +423,7 @@ mod tests {
 
     #[test]
     fn the_icons_that_stay_rune_s_are_not_soft() {
-        let kept: [(&Icon, u32, f32); 10] = [
+        let kept: [(&Icon, u32, f32); 12] = [
             (&ic::XMARK_SMALL, 16, 1.0),
             (&ic::CLOSE, 16, 0.8),
             (&ic::REVIEW, 16, 0.8),
@@ -449,6 +434,9 @@ mod tests {
             (&ic::WINDOW_ANALYTICS, 16, 1.0),
             (&ic::FILL_TRIANGLE_DOWN, 12, 1.0),
             (&rune_kit::glyphs::FOLDER_OPEN, 16, 1.0),
+            // Under `SOFT` at the old pin (so rundr drew its own); 0.53 and 0.40 at this one, and rundr's copies are gone.
+            (&ic::SETTINGS_GEAR, 16, 1.0),
+            (&ic::CIRCLE_EXCLAMATION, 16, 1.0),
         ];
         for (icon, pt, weight) in kept {
             assert!(own(icon.name).is_none(), "{} is swapped", icon.name);
@@ -494,7 +482,7 @@ mod tests {
     /// so they are as crisp at scale 1 as the icons rundr keeps of rune's (ridge share over `SOFT`).
     #[test]
     fn the_diagram_glyphs_and_the_transport_icons_are_crisp_at_scale_1() {
-        let glyphs: [(&Icon, u32); 20] = [
+        let glyphs: [(&Icon, u32); 18] = [
             (&KIND_FILE, 14),
             (&KIND_MODULE, 14),
             (&KIND_FUNCTION, 14),
@@ -510,10 +498,8 @@ mod tests {
             (&STEP_FORWARD, 16),
             (&SPEAKER, 16),
             (&SPEAKER_MUTED, 16),
-            (&REGENERATE, 16),
             (&GENERATE, 16),
             (&CHECK, 16),
-            (&RECENTRE, 16),
             (&EYE, 12),
         ];
         for (icon, pt) in glyphs {
@@ -543,12 +529,31 @@ mod tests {
         assert!((0.98..=1.02).contains(&(b / a)), "{b:.1} of ink against the open chevron's {a:.1}");
     }
 
+    /// The regenerate arrow (a three-quarter circle with a 45 degree head) and the recentre mark (a ring with four ticks) are round, so they cannot
+    /// reach `SOFT`: with rune's hairline strokes even a whole circle on pixel centres (the crispest one there is) measures 0.3 at these sizes,
+    /// because a curve's diagonal parts cover 0.7 to 0.9 of a pixel at best. What can be asked is that their rings sit on the pixel centres as the
+    /// circle's does: the same ridge share, to within 0.05. (The regenerate arrow's arc as an `A` command in the path measured 0.05: rune drew its
+    /// extremes at 0.75 coverage, not whole.)
+    #[test]
+    fn the_round_icons_are_as_crisp_as_a_circle_on_pixel_centres_can_be() {
+        let big = Icon { name: "circle-6", view: 16.0, body: r#"<circle cx="8.5" cy="8.5" r="6" stroke="currentColor" fill="none"/>"# };
+        let small = Icon { name: "circle-3", view: 16.0, body: r#"<circle cx="8.5" cy="8.5" r="3" stroke="currentColor" fill="none"/>"# };
+        for (icon, circle) in [(&REGENERATE, &big), (&RECENTRE, &small)] {
+            let (mine, best) = (ridge(icon, 16, 1.0), ridge(circle, 16, 1.0));
+            println!("ridge {:24} 16 pt  {mine:.2}  ({}: {best:.2})", icon.name, circle.name);
+            assert!(best < SOFT, "a circle is under {SOFT} now: ask {} for {SOFT} again", icon.name);
+            assert!(mine >= best - 0.05, "{}: ridge {mine:.2} at scale 1, a circle on pixel centres has {best:.2}", icon.name);
+            assert_eq!(icon.view, 16.0, "{} is drawn on the grid it is shown at", icon.name);
+            assert!(own(icon.name).is_none(), "{} is drawn directly, not swapped for a rune icon", icon.name);
+        }
+    }
+
     #[test]
     fn the_swap_names_what_rune_names_and_nothing_else() {
         for (rune, own_icon, _, _) in replaced() {
             assert!(std::ptr::eq(own(rune.name).expect(rune.name), own_icon), "{}", rune.name);
         }
-        assert_eq!(replaced().len(), 11);
+        assert_eq!(replaced().len(), 8);
         assert!(own("monitor").is_none() && own("").is_none() && own("rundr-plus").is_none());
     }
 

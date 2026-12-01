@@ -88,7 +88,7 @@ impl Theme {
 }
 
 /// Whether the terminals' text gets macOS font smoothing's stem thickening (`rundr_term::Smoothing`): `auto` does what rune
-/// does to its own text on this platform (thickens everywhere today), so the terminal weighs what the chrome beside it does;
+/// does to its own text on this platform (thickens on macOS; Windows and Linux draw Chromium's weight, plain), so the terminal weighs what the chrome beside it does;
 /// `on` and `off` force it either way, to see the difference or to turn it off.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -164,6 +164,27 @@ impl ChangeLayout {
         match self {
             ChangeLayout::Unified => "Unified",
             ChangeLayout::Split => "Split",
+        }
+    }
+}
+
+/// Which Changes view a window draws (`settings.json`'s `changes_ui`, or `RUNDR_CHANGES_UI=next` in the environment, which wins): `classic`, the view
+/// as it has been (the default), or `next`, the rebuild on OpenCode (Rune)'s design system and diff viewer (`change/next`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ChangesUi {
+    #[default]
+    Classic,
+    Next,
+}
+
+impl ChangesUi {
+    /// The value of `RUNDR_CHANGES_UI`: `next` or `classic`; anything else says nothing.
+    pub fn parse(word: &str) -> Option<ChangesUi> {
+        match word.trim().to_ascii_lowercase().as_str() {
+            "next" => Some(ChangesUi::Next),
+            "classic" => Some(ChangesUi::Classic),
+            _ => None,
         }
     }
 }
@@ -305,6 +326,10 @@ pub struct Settings {
     /// The Change view's layout for a changed line: `unified` (default) or `split`, the old text left and the new right (`space v`, the Diff
     /// options menu). Split falls back to unified where the diff column is narrower than two halves; the choice stays.
     pub change_layout: ChangeLayout,
+    /// Which Changes view is drawn: `classic` (default) or `next` (`RUNDR_CHANGES_UI` overrides it).
+    pub changes_ui: ChangesUi,
+    /// The `next` Changes view wraps long lines (default on, as OpenCode's review does): its own switch, so the classic view's `change_wrap` is not touched.
+    pub change_next_wrap: bool,
     /// How Walkthrough mode lays a step out: `read` (default), a page per step, or `play`, the player (`v` in Walkthrough mode, the Read | Play
     /// control in the step strip).
     pub walk_layout: WalkLayout,
@@ -356,6 +381,8 @@ impl Default for Settings {
             change_wrap: false,
             change_discussion: true,
             change_layout: ChangeLayout::Unified,
+            changes_ui: ChangesUi::Classic,
+            change_next_wrap: true,
             walk_layout: WalkLayout::Read,
             walk_map: false,
             explain_cli: ExplainCli::Auto,

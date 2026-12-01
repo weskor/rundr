@@ -1,0 +1,62 @@
+--- a/crates/opencode-ui/Cargo.toml	2026-11-30 23:34:36.591423953 +0100
++++ b/crates/opencode-ui/Cargo.toml	2026-11-30 23:34:36.592707025 +0100
+@@ -3,18 +3,15 @@
+ version = "0.0.1"
+ description = "Shared OpenCode UI primitives, panel chrome, popup menus, dialog sizing helpers, and shortcut keymap for Rune apps"
+ edition = "2024"
+-license.workspace = true
++license = "MIT"
+ publish = false
+ 
+ [dependencies]
+-opencode-i18n = { path = "../opencode-i18n" }
+-opencode-kit = { path = "../opencode-kit" }
++opencode-i18n.workspace = true
++opencode-kit.workspace = true
+ rune.workspace = true
+ rune-kit = { workspace = true, features = ["markdown", "mermaid"] }
+ rune-knobs.workspace = true
+ rune-theme-opencode.workspace = true
+ serde = { version = "1", features = ["derive"] }
+ serde_json.workspace = true
+-
+-[lints]
+-workspace = true
+--- a/crates/opencode-code-view/Cargo.toml	2026-11-30 23:34:36.591846424 +0100
++++ b/crates/opencode-code-view/Cargo.toml	2026-11-30 23:34:36.592451075 +0100
+@@ -3,18 +3,15 @@
+ version = "0.0.1"
+ description = "Shared virtualized code and diff rendering primitives and data models for OpenCode (Rune)"
+ edition = "2024"
+-license.workspace = true
++license = "MIT"
+ publish = false
+ 
+ [dependencies]
+-opencode-i18n = { path = "../opencode-i18n" }
+-opencode-kit = { path = "../opencode-kit" }
+-opencode-search = { path = "../opencode-search" }
+-opencode-ui = { path = "../opencode-ui" }
++opencode-i18n.workspace = true
++opencode-kit.workspace = true
++opencode-search.workspace = true
++opencode-ui.workspace = true
+ rune.workspace = true
+ rune-kit.workspace = true
+ rune-theme-opencode.workspace = true
+ serde_json.workspace = true
+-
+-[lints]
+-workspace = true
+--- a/crates/opencode-kit/Cargo.toml	1970-01-01 01:00:00.000000000 +0100
++++ b/crates/opencode-kit/Cargo.toml	1970-01-01 01:00:00.000000000 +0100
+@@ -0,0 +1,9 @@
++[package]
++name = "opencode-kit"
++version = "0.0.1"
++description = "The two modules of OpenCode (Rune)'s opencode-kit that opencode-ui and opencode-code-view use: paths and plain error words. The rest of the crate is a client of the OpenCode server, which rundr does not talk to."
++edition = "2024"
++license = "MIT"
++publish = false
++
++[dependencies]

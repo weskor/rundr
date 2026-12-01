@@ -13,6 +13,16 @@ use std::time::{Duration, Instant};
 /// A run that takes longer than this is hung (a normal one takes a second or two).
 const LIMIT: Duration = Duration::from_secs(30);
 
+/// Whether the element path `path` (from `--tree`) passes through the element keyed `key`, or through the elements keyed as the `/`-separated
+/// `key` says, one inside the other (`send-item-0/words`). A key that has a `/` in it (a file's path: the Changes tree's rows are keyed by them)
+/// is one segment of the path, written as rune writes it: `#!` and the key with `%` as `%25` and `/` as `%2F`; so are an empty key, one that looks
+/// like an unkeyed child's `#<n>` and one that starts `#!`; any other key is itself.
+pub fn within(path: &str, key: &str) -> bool {
+    let numbered = key.strip_prefix('#').is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
+    let segment = if key.is_empty() || key.contains('/') || key.starts_with("#!") || numbered { format!("#!{}", key.replace('%', "%25").replace('/', "%2F")) } else { key.to_owned() };
+    path.contains(&format!("/{segment}/")) || path.contains(&format!("/{key}/"))
+}
+
 /// Runs `rundr --scene SCENE --theme THEME --size 1000x640 --scale 2 --at 2` (`--at` can be given in `extra`) plus `extra` against
 /// a scratch home and no core, and panics with the run's stderr when it fails or hangs.
 /// Returns that stderr: rune's frame statistics and the terminals' summary are in it.

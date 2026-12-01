@@ -105,7 +105,7 @@
 //! libghostty didn't change reuse their quads from the last frame.
 //!
 //! Fonts come from the system (fontique) and are rasterized with swash, unhinted, at
-//! `font_size * scale` pixels, their stems thickened the way macOS font smoothing does and rune does to its own text (`smooth`: each
+//! `font_size * scale` pixels, their stems thickened the way macOS font smoothing does and rune does to its own text on macOS (`smooth`: each
 //! outline is dilated by a radius that grows with the ink's brightness and the size, `min(ppem (0.0058 + 0.01 q), 0.3) * 0.93` with
 //! `q` the ink's linear luminance in quarters, so light text on a dark ground is firmer than dark on light; `Config::smoothing`
 //! switches it, `Auto` doing what rune does here). A glyph has one mask per distinct radius (at most five at a size, usually two or three), emoji,

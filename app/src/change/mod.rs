@@ -68,6 +68,7 @@ pub mod options;
 pub mod overview;
 pub mod fixture_overview;
 pub mod overview_view;
+pub mod next;
 pub mod rows;
 pub mod select;
 pub mod send;
@@ -520,6 +521,8 @@ pub struct ChangeView {
     visit: Option<String>,
     /// The request's existing discussion on this view's diff: its threads, where they sit among the rows and which are unfolded (see `discuss`).
     pub discuss: discuss::Threads,
+    /// The `next` view's state: the code view's own copy of the diff and what it is brought up to date with (see `next`).
+    pub next: next::State,
 }
 
 impl ChangeView {
@@ -603,6 +606,7 @@ impl ChangeView {
             hide_tests: false,
             visit: None,
             discuss: discuss::Threads::default(),
+            next: next::State::default(),
             was_read: None,
             columns: 0,
             digits: 3,
@@ -1026,7 +1030,17 @@ impl ChangeView {
         if line.is_some() && self.rows.contains(&Row::Ws { f: fu, h: hu }) {
             self.open_quiet(fu, hu);
         }
-        line.and_then(|i| self.line_row(fu, hu, i)).or_else(|| self.rows.iter().position(|r| matches!(*r, Row::Hunk { f: rf, h: rh } | Row::Ws { f: rf, h: rh } if (rf, rh) == (fu, hu))))
+        line.and_then(|i| self.line_row(fu, hu, i)).or_else(|| self.hunk_row(fu, hu))
+    }
+
+    /// The row a hunk starts at: its header's, or, where the rows have no headers (the `next` view), the first row of its block.
+    pub(super) fn hunk_row(&self, f: u32, h: u32) -> Option<usize> {
+        self.rows.iter().position(|r| matches!(*r, Row::Hunk { f: rf, h: rh } | Row::Ws { f: rf, h: rh } if (rf, rh) == (f, h))).or_else(|| {
+            if !self.next.on {
+                return None;
+            }
+            self.rows.iter().position(|r| matches!(*r, Row::Line { f: rf, h: rh, .. } | Row::Saved { f: rf, h: rh, .. } | Row::Thread { f: rf, h: rh, .. } | Row::Compose { f: rf, h: rh } if (rf, rh) == (f, h)))
+        })
     }
 
     /// `space s`: the keys go to the rail of steps, or back to the diff. Without a rail nothing moves.
@@ -1117,7 +1131,11 @@ impl ChangeView {
         let quiet = self.hide_ws.then_some(Quiet { classes: &self.ws, open: &open });
         self.mates = if self.split { Mates::build(self.diff.files(), self.hide_ws.then_some(self.ws.as_slice())) } else { Mates::default() };
         let hidden = self.hidden_files();
-        self.rows = rows::build_with(&self.diff, &self.reveals, &self.inserts(), quiet.as_ref(), self.split.then_some(&self.mates), &hidden);
+        self.rows = if self.next.on {
+            rows::build_next(&self.diff, &self.reveals, &self.inserts(), self.split.then_some(&self.mates))
+        } else {
+            rows::build_with(&self.diff, &self.reveals, &self.inserts(), quiet.as_ref(), self.split.then_some(&self.mates), &hidden)
+        };
         self.rows_rev += 1;
         if let Some(row) = before {
             // A removed line whose row is its added partner's (the layout changed, or the pairs did) is that row.
@@ -1155,8 +1173,8 @@ impl ChangeView {
         let find = |row: Row| self.rows.iter().position(|r| *r == row);
         let in_file = || find(Row::File(f));
         match (a.hunk, a.line) {
-            (Some(h), Some(i)) => self.line_row(f, h, i).or_else(|| find(Row::Hunk { f, h })).or_else(|| find(Row::Ws { f, h })).or_else(in_file),
-            (Some(h), None) => find(Row::Hunk { f, h }).or_else(|| find(Row::Ws { f, h })).or_else(in_file),
+            (Some(h), Some(i)) => self.line_row(f, h, i).or_else(|| self.hunk_row(f, h)).or_else(in_file),
+            (Some(h), None) => self.hunk_row(f, h).or_else(in_file),
             _ => in_file(),
         }
     }
@@ -1302,7 +1320,10 @@ impl ChangeView {
         let at = if self.wrap && viewport > 0.0 { rows::margin_row_tall(n, from, self.cursor, viewport, |i| self.row_height(i)) } else { rows::margin_row(n, from, self.cursor) };
         // The scroll that follows is this view's own, not the wheel's (see `gate`).
         self.own_scroll(tx.clock());
-        tx.scroll_into_view(view::row_key(self.rows[at]));
+        match self.next.on.then(|| self.next_key_of(at)).flatten() {
+            Some(key) => tx.scroll_into_view(key),
+            None => tx.scroll_into_view(view::row_key(self.rows[at])),
+        }
     }
 
     /// How tall row `i` is, estimated: a file's header, a bar and a note are what they are drawn as, a line of code takes as many
@@ -1341,6 +1362,8 @@ impl ChangeView {
             Act::Bottom => rows::to_bottom(n),
             Act::HalfDown => rows::half_page_down(n, self.cursor, page),
             Act::HalfUp => rows::half_page_up(n, self.cursor, page),
+            Act::NextHunk if self.next.on => rows::next_hunk_start(&self.rows, self.cursor),
+            Act::PrevHunk if self.next.on => rows::prev_hunk_start(&self.rows, self.cursor),
             Act::NextHunk => rows::next_hunk(&self.rows, self.cursor),
             Act::PrevHunk => rows::prev_hunk(&self.rows, self.cursor),
             Act::NextFile => rows::next_file(&self.rows, self.cursor),
@@ -1956,8 +1979,9 @@ impl Rundr {
     /// the person's own kind rules and the layout.
     pub(super) fn change_fresh_view(&self, load_id: u64) -> ChangeView {
         let mut view = ChangeView::new(load_id);
-        view.hide_ws = self.settings.change_hide_whitespace;
-        view.wrap = self.settings.change_wrap;
+        view.next.on = self.changes_next();
+        view.hide_ws = self.settings.change_hide_whitespace && !view.next.on;
+        view.wrap = if view.next.on { self.settings.change_next_wrap } else { self.settings.change_wrap };
         view.hide_tests = self.settings.change_hide_tests;
         view.discuss.shown = self.settings.change_discussion;
         view.kind_rules = Rc::new(self.settings.change_kinds.clone());
@@ -2033,8 +2057,8 @@ impl Rundr {
 
     /// [`Rundr::poll_change`] at `now` on the window's clock.
     pub fn poll_change_at(&mut self, now: f64, tx: &mut Tx) -> bool {
-        let mut changed = false;
         self.probe_chips();
+        let mut changed = self.next_apply();
         changed |= self.change_generate_pump(tx);
         changed |= self.poll_uncommitted(now, tx);
         let open: Vec<String> = self.model.active.iter().filter(|id| self.ui.change.get(*id).is_some_and(|c| c.open && c.front) && !self.changes.contains_key(*id)).cloned().collect();
@@ -2111,6 +2135,9 @@ impl Rundr {
         // What was read or noted in a commit counts in All changes and the other way round: the credits are made again when either moved.
         for v in self.changes.values_mut() {
             changed |= v.all_mut().refresh_credits();
+        }
+        for v in self.changes.values_mut() {
+            changed |= v.next_sync();
         }
         self.change_save(now, tx);
         if let Some(at) = self.change_dirty
@@ -2320,6 +2347,10 @@ impl Rundr {
         // The panels, the notes, the file buffer and a selection take their own keys first.
         if self.change_layer_act(&id, act, tx) {
             self.change_remember(tx);
+            return;
+        }
+        // The `next` view's search is the code view's find (`next::find`).
+        if self.next_search_act(act, tx) {
             return;
         }
         let mut toast: Option<(&str, String)> = None;
@@ -2588,6 +2619,9 @@ impl Rundr {
     /// A key typed in the search input changed its text.
     pub fn change_search_edited(&mut self, tx: &mut Tx) {
         let Some(id) = self.change_front().map(str::to_owned) else { return };
+        if self.changes.get(&id).is_some_and(|v| v.next.on) {
+            return self.next_find_changed(&id, tx);
+        }
         let text = self.change_edit.text.clone();
         if let Some(v) = self.changes.get_mut(&id) {
             v.search_preview(&text, tx);
@@ -2597,6 +2631,9 @@ impl Rundr {
     /// Enter in the search input.
     pub fn change_search_commit(&mut self, tx: &mut Tx) {
         let Some(id) = self.change_front().map(str::to_owned) else { return };
+        if self.changes.get(&id).is_some_and(|v| v.next.on) {
+            return self.next_find_step(&id, true, tx);
+        }
         let text = self.change_edit.text.clone();
         let said = self.changes.get_mut(&id).and_then(|v| v.search_commit(&text, tx));
         if let Some(said) = said {
@@ -2608,6 +2645,9 @@ impl Rundr {
     /// Escape in the search input.
     pub fn change_search_cancel(&mut self, tx: &mut Tx) {
         let Some(id) = self.change_front().map(str::to_owned) else { return };
+        if self.changes.get(&id).is_some_and(|v| v.next.on) {
+            return self.next_find_close(&id, tx);
+        }
         if let Some(v) = self.changes.get_mut(&id) {
             v.search_cancel(tx);
         }

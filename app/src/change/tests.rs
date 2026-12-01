@@ -494,6 +494,12 @@ pub(super) fn runtime(s: Rundr, size: (f32, f32)) -> Runtime<Rundr> {
     Runtime::with_text(s, crate::views::view, size, Env::new(true, 1.0), text)
 }
 
+/// An element's text without the marks the kit puts around inline code: the thin spaces it padded the code with, and the bidi isolate marks
+/// (U+2066 to U+2069) that make code a left-to-right unit since the isolate change (rune 2026-11-10 "inline code is a left-to-right isolate").
+pub(super) fn without_code_marks(text: &str) -> String {
+    text.replace(|c| matches!(c, '\u{202f}' | '\u{2066}'..='\u{2069}'), "")
+}
+
 // ---- a big diff ---------------------------------------------------------------------------------------------
 
 /// 20 files of 8 hunks of 100 lines: 16 000 lines of patch (and 320 more of headers).

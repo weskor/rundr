@@ -65,8 +65,8 @@ impl Default for Theme {
 /// grows with the ink's brightness and the size, so light text on a dark ground is as firm as dark on light.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Smoothing {
-    /// What rune does to its own text on this platform, so the grid and the chrome beside it weigh the same:
-    /// thickened (`rune::FontSmoothing::default()` is `On` on macOS and `Windfoil` elsewhere, both dilate).
+    /// What rune does to its own text on this platform, so the grid and the chrome beside it weigh the same: thickened where rune dilates
+    /// (`rune::FontSmoothing::default()` is `On` on macOS, which does; everywhere else it is `WindfoilChromium`, Chromium's weight, which does not).
     #[default]
     Auto,
     /// Thickened, whatever the platform does.

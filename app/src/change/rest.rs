@@ -2,7 +2,7 @@
 //! lists them under the steps, the keys that move in it, and Review's jump to the steps that ask for a close look (`]l`, `[l`). Pure rules and
 //! the view's own state; [`super::restview`] draws them.
 
-use super::rows::{self, Row};
+use super::rows;
 use super::tree::Mark;
 use super::{ChangeView, Mode, index_file, view};
 use crate::state::Rundr;
@@ -177,7 +177,7 @@ impl ChangeView {
         let first = self.steps().get(n)?.live_excerpts().next()?.line_start;
         let (f, h) = self.step_place(n)?;
         self.line_row(f, h, first)
-            .or_else(|| self.rows.iter().position(|r| matches!(*r, Row::Hunk { f: rf, h: rh } | Row::Ws { f: rf, h: rh } if (rf, rh) == (f, h))))
+            .or_else(|| self.hunk_row(f, h))
             .or_else(|| rows::file_row(&self.rows, f as usize))
     }
 

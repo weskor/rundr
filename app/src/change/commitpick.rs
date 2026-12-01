@@ -247,10 +247,16 @@ pub(super) fn build(s: &Rundr, v: &ChangeView, k: &Kit, layer: &mut Vec<El>) -> 
     let button = views::tip(leaves_keys(button), &tip).help_keys(["space", "c"]);
     let anchor = row().key("change-commits-trigger").shrink().min_w(MIN_W).ml(-LEAD).child(button);
     if open {
-        layer.push(scrim("change-commits-scrim", |s: &mut Rundr| s.change_commits.close()));
-        layer.push(popover::anchored(k, popover::raised(k, content(s, v, k), k.radius.md), "change-commits-trigger", Placement::BottomStart, space::XS));
+        popover_under(s, v, k, layer, "change-commits-trigger");
     }
     anchor
+}
+
+/// The picker's popover (and the scrim that closes it) under the element keyed `anchor`: the header's control has it under itself; a header without that
+/// control (the next view's, outside Review) has it under what it has.
+pub(super) fn popover_under(s: &Rundr, v: &ChangeView, k: &Kit, layer: &mut Vec<El>, anchor: &str) {
+    layer.push(scrim("change-commits-scrim", |s: &mut Rundr| s.change_commits.close()));
+    layer.push(popover::anchored(k, popover::raised(k, content(s, v, k), k.radius.md), anchor, Placement::BottomStart, space::XS));
 }
 
 fn content(s: &Rundr, v: &ChangeView, k: &Kit) -> El {
@@ -395,7 +401,7 @@ impl Rundr {
     /// A key typed in the filter: Escape closes, Enter chooses, the arrows (and ctrl-n and ctrl-p) move the highlight, wrapping, and PageUp,
     /// PageDown, Home and End (with an empty filter) jump. `ids` are the rows listed and `at` the one the highlight is on. Whether it was taken.
     pub(super) fn change_commits_key(&mut self, ev: &KeyEvent, ids: &[String], at: Option<usize>, tx: &mut Tx) -> bool {
-        if self.change_commits.search.preedit().is_some() {
+        if self.change_commits.search.is_composing() {
             return false;
         }
         if ev.key == Key::Escape {

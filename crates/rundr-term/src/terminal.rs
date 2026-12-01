@@ -537,13 +537,15 @@ impl Terminal {
     pub fn ime(&self, ev: &Ime) -> bool {
         let mut i = self.inner.borrow_mut();
         match ev {
-            Ime::Preedit(text, _) => i.marked = (!text.is_empty()).then(|| text.clone()),
+            Ime::Preedit(text, ..) => i.marked = (!text.is_empty()).then(|| text.clone()),
             Ime::Commit(text) => {
                 i.marked = None;
                 i.vt.clear_selection();
                 i.send(text.as_bytes());
             }
-            Ime::Enabled | Ime::Disabled => return false,
+            // A terminal has no text of its own to take back for reconversion (`Select`), and nothing to say to the program about the
+            // input method turning on or off.
+            Ime::Select(_) | Ime::Enabled | Ime::Disabled => return false,
         }
         true
     }
@@ -1011,13 +1013,14 @@ mod tests {
     fn input_methods_compose_at_the_cursor_and_commit_text() {
         let t = sized(20, 3);
         t.write(b"ab");
-        assert!(t.ime(&Ime::Preedit("ni".into(), None)));
+        assert!(t.ime(&Ime::Preedit("ni".into(), None, Vec::new())));
         assert_eq!(t.marked_text().as_deref(), Some("ni"));
         assert!(t.take_outgoing().is_empty(), "the program sees only what's finished");
         assert!(t.ime(&Ime::Commit("\u{4f60}".into())));
         assert_eq!(t.marked_text(), None);
         assert_eq!(t.take_outgoing(), "\u{4f60}".as_bytes());
         assert!(!t.ime(&Ime::Enabled));
+        assert!(!t.ime(&Ime::Select(0..1)), "reconversion has no text to select in a terminal");
     }
 
     #[test]

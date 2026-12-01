@@ -16,8 +16,27 @@ rundr-explain = { path = "crates/rundr-explain" }
 #   [patch."https://github.com/herdrdev/herdr-app"]
 #   ghostty-sys = { path = "/path/to/herdr-app/crates/ghostty-sys" }
 ghostty-sys = { git = "https://github.com/herdrdev/herdr-app", rev = "a547b16ccb5e8811b2dd8b3b901d31df8f05e55a" }
-rune = { git = "https://github.com/anomalyco/rune", rev = "7ed827a2b969ec737323c3e80d2bfc1b8032b609" }
-rune-kit = { git = "https://github.com/anomalyco/rune", rev = "7ed827a2b969ec737323c3e80d2bfc1b8032b609" }
+# rune, at the revision OpenCode (Rune) builds against. The features are the old defaults with the new ones dropped that rundr does not use:
+# `hunspell` (Linux and web spell check of text fields through the MPL-2.0 `spellbook`; it did not exist at the old pin, so this keeps the old behaviour) and
+# `wayland-csd-title` (a title in the client-side headerbar of a Wayland window without server-side decorations; rundr draws its own title bar).
+# `png`, `svg` and `embedded-fonts` are named as they are in `rune`'s own default list; the sub-crate defaults it also lists (`rune-gpu/default`
+# and the like) are only those same features again. `tooling` links `--scene`,
+# `--snap`, `--tree` and `--script` into release builds too (debug builds always have them).
+rune = { git = "https://github.com/anomalyco/rune", rev = "b649516825047b695fab7287605cc3ec5e0d6421", default-features = false, features = [
+    "accessibility", "dbus", "embedded-fonts", "metal-backend", "ogg-audio", "png", "svg", "tooling",
+] }
+rune-kit = { git = "https://github.com/anomalyco/rune", rev = "b649516825047b695fab7287605cc3ec5e0d6421" }
+# OpenCode (Rune) (anomalyco/opencode-rune, MIT; see THIRD_PARTY_NOTICES.md), at one revision (`vendor/opencode/REV`). `opencode-ui`, `opencode-code-view` and a
+# two-module cut of `opencode-kit` are vendored (`vendor/opencode/`, rebuilt by `scripts/vendor-opencode.sh`, patches in `vendor/opencode/PATCHES.md`): rundr
+# patches the viewer, and the crates' own workspace turns on `serde_json/preserve_order`, which, as a git dependency, would reorder the keys of every JSON
+# object rundr writes. `opencode-i18n` and `opencode-search` are the unmodified crates of that revision.
+opencode-ui = { path = "vendor/opencode/crates/opencode-ui" }
+opencode-code-view = { path = "vendor/opencode/crates/opencode-code-view" }
+opencode-kit = { path = "vendor/opencode/crates/opencode-kit" }
+opencode-i18n = { git = "https://github.com/anomalyco/opencode-rune", rev = "be828df6ee4bbbcacf712bb73d6c7960e633a6c3" }
+opencode-search = { git = "https://github.com/anomalyco/opencode-rune", rev = "be828df6ee4bbbcacf712bb73d6c7960e633a6c3" }
+rune-theme-opencode = { git = "https://github.com/anomalyco/rune", rev = "b649516825047b695fab7287605cc3ec5e0d6421" }
+rune-knobs = { git = "https://github.com/anomalyco/rune", rev = "b649516825047b695fab7287605cc3ec5e0d6421" }
 anyhow = "1"
 async-channel = "2"
 serde = { version = "1", features = ["derive"] }
@@ -26,3 +45,18 @@ tracing = "0.1"
 sha1 = "0.11"
 sha2 = "0.11"
 tempfile = "3"
+
+# Rune's own copies of crates it patches (`vendor/` in the rune repo, at the same rev as `rune` above: keep them equal). A dependency's
+# `[patch]` does not reach the workspace that depends on it, so rundr repeats them. wgpu-hal: partial presents, device-loss handling (rune-gpu
+# calls them, so a build without the patch does not compile); winit and sctk-adwaita: Wayland corner radius and early system reads, and the
+# keep-alive of `zwp_text_input_v3` across seat capability changes; naga: constant-folding fix (gfx-rs/wgpu#7793); parley_engine: UAX #9
+# rule L1 and shaping caches; accesskit_*: headings, landmarks and set sizes reaching the platform's accessibility API.
+[patch.crates-io]
+wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "b649516825047b695fab7287605cc3ec5e0d6421" }
+winit = { git = "https://github.com/anomalyco/rune", rev = "b649516825047b695fab7287605cc3ec5e0d6421" }
+sctk-adwaita = { git = "https://github.com/anomalyco/rune", rev = "b649516825047b695fab7287605cc3ec5e0d6421" }
+naga = { git = "https://github.com/anomalyco/rune", rev = "b649516825047b695fab7287605cc3ec5e0d6421" }
+parley_engine = { git = "https://github.com/anomalyco/rune", rev = "b649516825047b695fab7287605cc3ec5e0d6421" }
+accesskit_windows = { git = "https://github.com/anomalyco/rune", rev = "b649516825047b695fab7287605cc3ec5e0d6421" }
+accesskit_atspi_common = { git = "https://github.com/anomalyco/rune", rev = "b649516825047b695fab7287605cc3ec5e0d6421" }
+accesskit_macos = { git = "https://github.com/anomalyco/rune", rev = "b649516825047b695fab7287605cc3ec5e0d6421" }

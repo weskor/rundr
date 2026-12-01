@@ -63,7 +63,10 @@ fn on_key(s: &mut Rundr, ev: &KeyEvent, tx: &mut Tx) -> bool {
     s.handle_key(ev, tx, false)
 }
 
+/// The app's own clock (what a poll changes: a toast leaving, a step of the player, a request answered) animates as a press's change does, as
+/// `Host::post` says: rune's commit without an input in its frame would land the change in its final state.
 fn poll(s: &mut Rundr, _t: f64, tx: &mut Tx) -> bool {
+    tx.animated();
     s.poll(tx)
 }
 

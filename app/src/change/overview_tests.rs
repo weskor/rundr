@@ -4,7 +4,7 @@
 
 use super::fixture_overview as fx;
 use super::overview::{self, Item, Open, Section};
-use super::tests::{press, runtime, scene};
+use super::tests::{press, runtime, scene, without_code_marks};
 use super::{ChangeView, Mode};
 use crate::requests::{Detail, Fetch};
 use crate::state::Rundr;
@@ -147,7 +147,7 @@ fn an_image_is_its_alt_text_and_address_as_text_and_nothing_is_asked_for_a_pictu
     let rt = shown("image", "change-overview");
     let els = rt.elements();
     let image = els.iter().filter(|e| e.path.contains("/overview-markdown/")).filter_map(|e| e.text.as_deref()).find(|t| t.contains("the new header")).expect("the image's alt text");
-    assert_eq!(image.replace('\u{202f}', ""), "Image: the new header (https://example.com/header.png)", "the address is in code, which the kit pads with thin spaces");
+    assert_eq!(without_code_marks(image), "Image: the new header (https://example.com/header.png)", "the address is in code, which the kit marks as an isolate");
     assert!(!els.iter().any(|e| e.role == "image"), "no picture is drawn, so none was fetched");
 }
 
@@ -405,7 +405,7 @@ fn a_branch_with_no_request_says_so_quietly_names_the_change_by_its_first_commit
     let rt = shown("none", "change-overview-none");
     assert_eq!(said_in(&rt, "overview-title", "title"), "Add the header reader");
     assert_eq!(said(&rt, "overview-none"), "No open request for this branch");
-    let body: Vec<String> = texts_in(&rt, "overview-markdown").into_iter().map(|t| t.replace('\u{202f}', "")).collect();
+    let body: Vec<String> = texts_in(&rt, "overview-markdown").iter().map(|t| without_code_marks(t)).collect();
     assert!(body.iter().any(|t| t.contains("Reads the section git prints after the second @@")), "{body:?}");
     assert!(body.iter().any(|t| t.contains("the parser keeps it")));
     let els = rt.elements();

@@ -70,7 +70,7 @@ impl Tree {
 
     /// The text of the one element with `key` inside the element with `container`'s key.
     fn text_in(&self, container: &str, key: &str) -> String {
-        let found: Vec<&Value> = self.with_key(key).into_iter().filter(|e| e["path"].as_str().is_some_and(|p| p.contains(&format!("/{container}/")))).collect();
+        let found: Vec<&Value> = self.with_key(key).into_iter().filter(|e| e["path"].as_str().is_some_and(|p| common::within(p, container))).collect();
         assert_eq!(found.len(), 1, "{container}/{key}: {} elements", found.len());
         found[0]["text"].as_str().unwrap_or_default().to_owned()
     }
@@ -118,7 +118,7 @@ impl Tree {
 
     /// The rect (x, y, width, height) of the one element with `key` inside the row whose element is keyed `row`.
     fn rect_in(&self, row: &str, key: &str) -> [f64; 4] {
-        let found: Vec<&Value> = self.with_key(key).into_iter().filter(|e| e["path"].as_str().is_some_and(|p| p.contains(&format!("/{row}/")))).collect();
+        let found: Vec<&Value> = self.with_key(key).into_iter().filter(|e| e["path"].as_str().is_some_and(|p| common::within(p, row))).collect();
         assert_eq!(found.len(), 1, "{row}/{key}: {} elements", found.len());
         let r = found[0]["rect"].as_array().unwrap();
         [r[0].as_f64().unwrap(), r[1].as_f64().unwrap(), r[2].as_f64().unwrap(), r[3].as_f64().unwrap()]
@@ -136,7 +136,7 @@ impl Tree {
 
     /// The fill (`#rrggbbaa`) of the one element with `key` inside the row keyed `row`, or of the row itself with `key` equal to `row`.
     fn fill_in(&self, row: &str, key: &str) -> String {
-        let found: Vec<&Value> = self.with_key(key).into_iter().filter(|e| key == row || e["path"].as_str().is_some_and(|p| p.contains(&format!("/{row}/")))).collect();
+        let found: Vec<&Value> = self.with_key(key).into_iter().filter(|e| key == row || e["path"].as_str().is_some_and(|p| common::within(p, row))).collect();
         assert_eq!(found.len(), 1, "{row}/{key}: {} elements", found.len());
         found[0]["fill"].as_str().unwrap().to_owned()
     }
@@ -913,7 +913,7 @@ impl Tree {
 
     /// Whether the row keyed `row` holds an element keyed `key`.
     fn has_in(&self, row: &str, key: &str) -> bool {
-        self.with_key(key).iter().any(|e| e["path"].as_str().is_some_and(|p| p.contains(&format!("/{row}/"))))
+        self.with_key(key).iter().any(|e| e["path"].as_str().is_some_and(|p| common::within(p, row)))
     }
 
     /// Whether any text on screen holds `words`.
@@ -2589,7 +2589,7 @@ fn the_tree_lists_the_fixture_s_files_folders_first_with_their_status_letter_cou
     assert_eq!((tree.text_in(T_FOLD, "added"), tree.text_in(T_FOLD, "removed")), ("+2".to_owned(), "\u{2212}1".to_owned()));
     assert_eq!(tree.text_in("src/review", "badge"), "3");
     // A file outside the totals (deleted, a lock file) is dimmed: its name is fainter than a counted file's, and so are its counts.
-    let ink = |row: &str| tree.with_key("label").into_iter().find(|e| e["path"].as_str().is_some_and(|p| p.contains(&format!("/{row}/")))).and_then(|e| e["color"].as_str().map(str::to_owned)).unwrap();
+    let ink = |row: &str| tree.with_key("label").into_iter().find(|e| e["path"].as_str().is_some_and(|p| common::within(p, row))).and_then(|e| e["color"].as_str().map(str::to_owned)).unwrap();
     assert_ne!(ink(T_LEGACY), ink(T_PARSE));
     assert_eq!(ink(T_LEGACY), ink("Cargo.lock"), "the same dimming for every file outside the totals");
     assert_eq!(tree.text_in("Cargo.lock", "tree-added"), "+1");
@@ -2774,9 +2774,9 @@ fn the_all_scope_lists_every_file_at_the_head_keeps_the_marks_and_opens_a_file_t
     assert_eq!(all.tree_selected(), [T_PARSE]);
     assert_eq!(all.text_in(T_PARSE, "tree-letter"), "M", "a changed file keeps its mark and counts");
     assert_eq!(all.text_in(T_PARSE, "added"), "+4");
-    assert!(!all.with_key("tree-letter").iter().any(|e| e["path"].as_str().is_some_and(|p| p.contains(&format!("/{T_MOD}/")) || p.contains("/README.md/"))), "an unchanged file has none");
+    assert!(!all.with_key("tree-letter").iter().any(|e| e["path"].as_str().is_some_and(|p| common::within(p, T_MOD) || p.contains("/README.md/"))), "an unchanged file has none");
     let badges: Vec<(String, String)> = all.with_key("badge").iter().filter_map(|e| Some((e["path"].as_str()?.to_owned(), e["text"].as_str()?.to_owned()))).collect();
-    assert!(badges.iter().any(|(p, t)| p.ends_with("/rows/src/badge") && t == "3") && badges.iter().any(|(p, t)| p.ends_with("/rows/src/review/badge") && t == "3"), "folders count the changed files beneath them only: {badges:?}");
+    assert!(badges.iter().any(|(p, t)| p.ends_with("/rows/src/badge") && t == "3") && badges.iter().any(|(p, t)| p.ends_with("/rows/#!src%2Freview/badge") && t == "3"), "folders count the changed files beneath them only: {badges:?}");
     // Selecting a file the change does not touch opens the whole file, as the file jump does.
     s.tap(T_MOD);
     let opened = s.tree_run(REVIEW, &wide());
@@ -2798,7 +2798,7 @@ fn a_file_gets_its_check_in_the_tree_only_when_it_is_viewed_never_from_the_dwell
     let mut s = Script::new();
     let t = s.t;
     s.key("]").key("j").key("j");
-    let in_fold = |tree: &Tree, key: &str| tree.with_key(key).iter().any(|e| e["path"].as_str().is_some_and(|p| p.contains(&format!("/{T_FOLD}/"))));
+    let in_fold = |tree: &Tree, key: &str| tree.with_key(key).iter().any(|e| e["path"].as_str().is_some_and(|p| common::within(p, T_FOLD)));
     let early = s.tree_run(REVIEW, &Run { size: Some(WIDE), at: Some(t + 0.5), ..Run::default() });
     assert!(!in_fold(&early, "tree-read") && !in_fold(&early, "tree-coverage"), "one measure per file in the tree: a check or nothing");
     let read = s.tree_run(REVIEW, &Run { size: Some(WIDE), at: Some(t + READ_BY + 0.7), ..Run::default() });
@@ -2820,7 +2820,7 @@ fn a_file_gets_its_check_in_the_tree_only_when_it_is_viewed_never_from_the_dwell
 fn a_file_with_notes_shows_their_count_in_the_tree() {
     let tree = Script::new().tree_run("change-notes", &Run { size: Some("1600x1000"), ..Run::default() });
     assert_eq!(tree.text_in(T_PARSE, "tree-notes-count"), "2");
-    assert!(!tree.with_key("tree-notes-count").iter().any(|e| e["path"].as_str().is_some_and(|p| p.contains(&format!("/{T_FOLD}/")))));
+    assert!(!tree.with_key("tree-notes-count").iter().any(|e| e["path"].as_str().is_some_and(|p| common::within(p, T_FOLD))));
 }
 
 #[test]
@@ -3278,7 +3278,7 @@ impl Tree {
 
     /// The help text of the element `key` in row `row`.
     fn help_in(&self, row: &str, key: &str) -> String {
-        let found: Vec<&Value> = self.with_key(key).into_iter().filter(|e| e["path"].as_str().is_some_and(|p| p.contains(&format!("/{row}/")))).collect();
+        let found: Vec<&Value> = self.with_key(key).into_iter().filter(|e| e["path"].as_str().is_some_and(|p| common::within(p, row))).collect();
         assert_eq!(found.len(), 1, "{row}/{key}: {} elements", found.len());
         found[0]["help"].as_str().unwrap_or_default().to_owned()
     }
@@ -3775,7 +3775,7 @@ fn a_changed_pair_has_the_removed_text_left_and_the_added_text_right_and_the_emp
     assert_eq!((old(PUSH_ROW).trim(), new(PUSH_ROW).trim()), ("out.push(joined);", "out.push(joined.trim().to_owned());"));
     assert_eq!(old(CONTEXT_ROW), new(CONTEXT_ROW), "an unchanged line is the same text on both halves");
     // Their numbers: the removed line's old number left, the added line's new number right.
-    let number = |row: &str, side: &str| -> Vec<String> { t.elements().iter().filter(|e| e["role"] == "text" && e["path"].as_str().is_some_and(|p| p.contains(&format!("/{row}/")) && p.contains(&format!("/{side}/")))).filter_map(|e| e["text"].as_str().map(str::to_owned)).collect() };
+    let number = |row: &str, side: &str| -> Vec<String> { t.elements().iter().filter(|e| e["role"] == "text" && e["path"].as_str().is_some_and(|p| common::within(p, row) && common::within(p, side))).filter_map(|e| e["text"].as_str().map(str::to_owned)).collect() };
     assert_eq!((number(PAIR_ROW, "no"), number(PAIR_ROW, "nn")), (vec!["12".to_owned()], vec!["12".to_owned()]));
     assert_eq!((number(JOIN_ROW, "no"), number(JOIN_ROW, "nn")), (vec!["14".to_owned()], vec!["14".to_owned()]));
     // Once more lines were taken out than put in, the old numbers run ahead of the new ones.
@@ -4796,7 +4796,7 @@ const REASON_3: &str = "The bar's words changed with no test over them: check th
 impl Tree {
     /// The elements keyed `key` inside the element keyed `inside`.
     fn within(&self, inside: &str, key: &str) -> Vec<&Value> {
-        self.with_key(key).into_iter().filter(|e| e["path"].as_str().is_some_and(|p| p.contains(&format!("/{inside}/")))).collect()
+        self.with_key(key).into_iter().filter(|e| e["path"].as_str().is_some_and(|p| common::within(p, inside))).collect()
     }
 
     /// The help text (the tooltip) of the one element keyed `key` inside `inside`.
@@ -4832,8 +4832,9 @@ fn the_rail_marks_the_steps_that_ask_for_a_close_look_with_a_badge_whose_tooltip
 #[test]
 fn the_rail_lists_the_rest_under_the_steps_a_group_opens_to_its_files_with_the_tree_s_marks_and_a_press_on_a_file_goes_to_it() {
     let tree = Script::new().tree_run(REST, &QUIET_RAILED);
-    assert_eq!(tree.texts_in("/rest/", "label"), ["Lockfile and removal", "Renamed file"], "a row per group, under the steps");
-    assert_eq!(tree.texts_in("/rest/", "subtitle"), ["2 files", "1 file"]);
+    // Inside the rail's own `rest` (the kit's tab titles have a part keyed `rest` too).
+    assert_eq!(tree.texts_in("/step-scroll/rest/", "label"), ["Lockfile and removal", "Renamed file"], "a row per group, under the steps");
+    assert_eq!(tree.texts_in("/step-scroll/rest/", "subtitle"), ["2 files", "1 file"]);
     assert!(tree.rect("rest-0")[1] > tree.rect("step-2")[1], "after the last step");
     assert_eq!(tree.with_key("rest-0")[0]["help"].as_str().unwrap(), "Cargo.lock is regenerated and legacy.rs is only deleted, so neither needs a close reading.");
     // The first group is open (the scene's choice): its files have the file tree's marks.
@@ -6201,7 +6202,7 @@ impl Tree {
 
     /// The label of the element `key` inside the element `inside`.
     fn text_in_label(&self, inside: &str, key: &str) -> String {
-        let found: Vec<&Value> = self.with_key(key).into_iter().filter(|e| e["path"].as_str().is_some_and(|p| p.contains(&format!("/{inside}/")))).collect();
+        let found: Vec<&Value> = self.with_key(key).into_iter().filter(|e| e["path"].as_str().is_some_and(|p| common::within(p, inside))).collect();
         assert_eq!(found.len(), 1, "{inside}/{key}: {} elements", found.len());
         found[0]["label"].as_str().unwrap_or_default().to_owned()
     }
@@ -6838,7 +6839,7 @@ fn a_thread_row_a_folded_one_and_the_mark_in_column_a_sit_on_the_same_grid_as_ev
     // A: the bubble of a folded thread is the size of every leading icon and at its x; the mark on the line a thread is under is too. A thread's
     // card has no bubble of its own: one thread, one mark.
     for row in ["f0.h0.t0", "f0.h0.t1", "f1.h0.t3"] {
-        assert!(tree.with_key("lead-icon").iter().all(|e| !e["path"].as_str().is_some_and(|p| p.contains(&format!("/{row}/")))), "{row}: the card row has no bubble");
+        assert!(tree.with_key("lead-icon").iter().all(|e| !e["path"].as_str().is_some_and(|p| common::within(p, row))), "{row}: the card row has no bubble");
     }
     let icon = at("f0.h1.t2", "lead-icon");
     assert!((icon[0] - file_icon[0]).abs() < eps && (icon[2] - file_icon[2]).abs() < eps && (icon[3] - file_icon[3]).abs() < eps, "f0.h1.t2: leading icon {icon:?} against {file_icon:?}");
@@ -7071,7 +7072,7 @@ fn rect_array(e: &Value) -> [f64; 4] {
 
 /// The rects of the elements with `key` whose path runs through the element keyed `inside`.
 fn rects_in(t: &Tree, key: &str, inside: &str) -> Vec<[f64; 4]> {
-    t.with_key(key).into_iter().filter(|e| e["path"].as_str().is_some_and(|p| p.contains(&format!("/{inside}/")))).map(rect_array).collect()
+    t.with_key(key).into_iter().filter(|e| e["path"].as_str().is_some_and(|p| common::within(p, inside))).map(rect_array).collect()
 }
 
 fn scale_tree(scene: &str, size: &str) -> Tree {

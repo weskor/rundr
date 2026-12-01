@@ -69,8 +69,10 @@ terminal itself, whose colours are the terminal palettes in `app/src/theme.rs`.
    replacing another (connecting, the window, why it failed) uses `views::presence`: a 1.5 pt blur
    and a fade on the overlay spring. **Reduce Motion** is rune's: transitions turn into fades and
    layout springs land at once, so nothing here checks for it; do not add a motion that bypasses
-   rune's (no hand-run timers for movement). Define a motion or shadow constant only once
-   something uses it. What moves, and how:
+   rune's (no hand-run timers for movement). Rune lands a change that no input of its frame caused in its final state (`Tx::unprompted`),
+   and in this app an answer from the core and a tick of the app's own clock are such changes, so `Host::post` and `poll` ask for motion
+   (`tx.animated()`): without it a kept peek would not fly into its tab and a split would not slide. Define a motion or shadow constant only
+   once something uses it. What moves, and how:
 
    | What | How |
    |---|---|
@@ -182,13 +184,17 @@ systems. Look at every changed image and commit it with the change that caused i
 A Mac without a Retina display draws the window at scale 1, where a stroke that is not on whole pixels is a soft grey line. Three things keep
 the app crisp there (each has tests, and `--scale 1` and `--scale 2` renders to look at):
 
-- **Terminal text** is thickened like rune's own text (`rundr-term/src/smooth.rs`; `settings.json`'s `terminal_smoothing`, default `auto`).
+- **Terminal text** is thickened like rune's own text, which is dilated on macOS only (Windows and Linux draw Chromium's weight, plain, and so does `auto` there) (`rundr-term/src/smooth.rs`; `settings.json`'s `terminal_smoothing`, default `auto`).
   Sprites (box drawing, blocks, powerline) and emoji are not. Vertical hinting was measured and left out (the module's comment has the numbers).
 - **Icons** have strokes on half units: a one-unit line centred on a whole unit covers half of two pixels at scale 1. rune's kit and the
-  opencode theme draw eleven of the icons the app shows that way, so `app/src/icons.rs` carries the app's own drawing of each (same shape and stroke
+  opencode theme draw eight of the icons the app shows that way (eleven at rune 7ed827a, see below), so `app/src/icons.rs` carries the app's own drawing of each (same shape and stroke
   width; `icons::install` hands them to rune's icon swap, which draws them wherever the original is asked for). An icon belongs there when its ridge
   share at scale 1 (the share of ink in pixels at the stroke's full coverage) is under 0.40; the `icons` tests measure every icon the app shows, keep
-  the others (0.46 to 0.98) as rune draws them, and fail when rune fixes one of the eleven (delete the copy then).
+  the others (0.40 to 0.98) as rune draws them, and fail when rune fixes one of the eight (delete the copy then). Since rune draws a stroke no wider than
+  a device pixel as a hairline (rune 2026-11-11), a curve cannot reach 0.40 (a circle on pixel centres measures 0.31), so the ridge share is a measure of straight strokes
+  and a round icon is compared with a circle (`the_regenerate_arrow_…`). At rune b649516 the settings gear (0.53) and the circle with an exclamation mark (0.40) are
+  rune's own again; the magnifying glass is a smaller drawing there (a circle of radius 4.5 on pixel centres, its handle on a diagonal through them), so its copy, drawn as the
+  old larger one, is gone too; and expand and collapse are chevrons about a bar now, without the arrow shafts, so their copies are drawn that way.
   A new icon is drawn on half units, 45 degree strokes through pixel centres, circles with whole extremes.
 - **Surfaces the window centres** (the peek) have whole-point margins (`views::centred`): a
   percentage of the window starts on a fraction of a point and everything inside draws soft.

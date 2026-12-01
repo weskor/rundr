@@ -1,0 +1,9 @@
+[package]
+name = "opencode-kit"
+version = "0.0.1"
+description = "The two modules of OpenCode (Rune)'s opencode-kit that opencode-ui and opencode-code-view use: paths and plain error words. The rest of the crate is a client of the OpenCode server, which rundr does not talk to."
+edition = "2024"
+license = "MIT"
+publish = false
+
+[dependencies]

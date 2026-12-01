@@ -43,16 +43,17 @@ fn gpu() -> Option<Gpu> {
 }
 
 /// Draws a 320x160 point window holding `term`, as a window does (`srgb`: sRGB-encoded blending
-/// into a plain target, rune's default) or as a linear-light one.
+/// into a plain target, rune's default) or as a linear-light one (blending in linear light into
+/// an sRGB target, `OFFSCREEN_FORMAT_LINEAR`). Both are asked for explicitly: rune's defaults have
+/// been sRGB blending off screen too since `OFFSCREEN_FORMAT` became the plain `Rgba8Unorm`, so
+/// leaving the linear case to them would draw the first case twice.
 fn shoot(gpu: &Gpu, term: &Terminal, srgb: bool, scale: f32) -> Shot {
     let (w, h) = ((320.0 * scale) as u32, (160.0 * scale) as u32);
-    let format = if srgb { wgpu::TextureFormat::Rgba8Unorm } else { rune::render::OFFSCREEN_FORMAT };
+    let format = if srgb { rune::render::OFFSCREEN_FORMAT } else { rune::render::OFFSCREEN_FORMAT_LINEAR };
     let mut renderer = Renderer::new(&gpu.device, format);
     let mut rt = Runtime::new(Fixture { term: term.clone() }, view, (320.0, 160.0), Env::new(true, scale));
-    if srgb {
-        rt.set_srgb_blend(true);
-        renderer.set_srgb_blend(true);
-    }
+    rt.set_srgb_blend(srgb);
+    renderer.set_srgb_blend(srgb);
     // Handlers (the layout's) run between frames: the second one sees the laid-out grid.
     rt.frame(0.0);
     rt.frame(1.0 / 60.0);
@@ -234,9 +235,10 @@ fn text_is_thickened_on_screen_by_the_brightness_of_its_ink() {
         assert!((grew_dark as f64 - want_dark).abs() < 0.08, "{scale} (ppem {ppem}): light ink grew {grew_dark:.2}, the model says {want_dark:.2}");
         assert!((grew_light as f64 - want_light).abs() < 0.08, "{scale} (ppem {ppem}): dark ink grew {grew_light:.2}, the model says {want_light:.2}");
         assert!(grew_dark > grew_light + 0.1, "{scale}: light ink on dark is firmer than dark on light");
-        // `Auto` is what rune's own text does here, which thickens.
+        // `Auto` is what rune's own text does here: macOS dilates it, everywhere else rune draws Chromium's weight, plain.
         let auto = bar(&gpu, Smoothing::Auto, dark_ground.0, dark_ground.1, scale);
-        assert!((auto - plain_dark - grew_dark).abs() < 0.01, "{scale}: auto {auto:.2}");
+        let want_auto = if cfg!(target_os = "macos") { plain_dark + grew_dark } else { plain_dark };
+        assert!((auto - want_auto).abs() < 0.01, "{scale}: auto {auto:.2}, wanted {want_auto:.2}");
     }
 }
 

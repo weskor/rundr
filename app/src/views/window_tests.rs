@@ -59,12 +59,35 @@ fn rect(rt: &Runtime<Rundr>, key: &str) -> [f32; 4] {
     rt.elements().iter().find(|e| e.key.as_deref() == Some(key)).unwrap_or_else(|| panic!("no element {key:?}")).rect
 }
 
-/// What a press at `(x, y)` asks of the window: nothing, a drag, or a double press's zoom (the second of two quick presses).
+/// Where a press on a bare drag region does not ask for the window's drag at once: on Linux (and other desktop Unix) rune waits until the pointer has
+/// travelled 8 points from the press, as GTK and Chromium do, so that a double press reaches the app and zooms instead of being swallowed by the
+/// compositor's move grab. macOS and Windows ask at the press.
+const DRAG_WAITS_FOR_TRAVEL: bool = cfg!(all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android")));
+
+/// What a press at `(x, y)` asks of the window: nothing, or a double press's zoom (the second of two quick presses). A press on a bare drag region
+/// asks for a drag at once only where the platform does not wait (`DRAG_WAITS_FOR_TRAVEL`); see [`dragged`].
 fn press(rt: &mut Runtime<Rundr>, x: f32, y: f32) -> Option<TitlebarAction> {
     rt.pointer_move(x, y);
     rt.pointer_down(x, y);
     let action = rt.take_titlebar_action();
     rt.pointer_up(x, y);
+    action
+}
+
+/// What a press at `(x, y)` on a bare drag region asks of the window: a drag. Where the platform waits for the pointer to travel (the press alone
+/// asks for nothing, which is asserted), the pointer travels 8 points sideways along the band while the button is down.
+fn dragged(rt: &mut Runtime<Rundr>, x: f32, y: f32) -> Option<TitlebarAction> {
+    rt.pointer_move(x, y);
+    rt.pointer_down(x, y);
+    let mut action = rt.take_titlebar_action();
+    let mut end = x;
+    if DRAG_WAITS_FOR_TRAVEL {
+        assert_eq!(action, None, "at ({x}, {y}) the press alone asks for nothing yet");
+        end = if x >= 8.0 { x - 8.0 } else { x + 8.0 };
+        rt.pointer_move(end, y);
+        action = rt.take_titlebar_action();
+    }
+    rt.pointer_up(end, y);
     action
 }
 
@@ -130,12 +153,12 @@ fn the_top_strips_drag_the_window_and_their_buttons_press() {
     for insets in [ChromeInsets::default(), mac_insets()] {
         let mut rt = window("sidebar", SIZE, insets, Sidebar::Scene);
         // Where the traffic lights are (macOS) or would be: bare strip, which AppKit's lights sit over.
-        assert_eq!(press(&mut rt, 30.0, 22.0), Some(TitlebarAction::Drag), "the sidebar's strip, left of its toggle");
-        assert_eq!(press(&mut rt, 150.0, 4.0), Some(TitlebarAction::Drag), "the sidebar's strip, above its toggle");
+        assert_eq!(dragged(&mut rt, 30.0, 22.0), Some(TitlebarAction::Drag), "the sidebar's strip, left of its toggle");
+        assert_eq!(dragged(&mut rt, 150.0, 4.0), Some(TitlebarAction::Drag), "the sidebar's strip, above its toggle");
         let tabs = rect(&rt, "tabs");
-        assert_eq!(press(&mut rt, tabs[0] + tabs[2] - 6.0, 22.0), Some(TitlebarAction::Drag), "the tab strip's empty stretch");
+        assert_eq!(dragged(&mut rt, tabs[0] + tabs[2] - 6.0, 22.0), Some(TitlebarAction::Drag), "the tab strip's empty stretch");
         let bar = rect(&rt, "titlebar");
-        assert_eq!(press(&mut rt, bar[0] + 4.0, 4.0), Some(TitlebarAction::Drag), "the tab strip's corner at the sidebar's edge");
+        assert_eq!(dragged(&mut rt, bar[0] + 4.0, 4.0), Some(TitlebarAction::Drag), "the tab strip's corner at the sidebar's edge");
         // Presses the buttons keep.
         for key in ["sidebar-toggle", "new-tab", "titlebar-changes"] {
             let (x, y) = centre(rect(&rt, key));
@@ -160,7 +183,8 @@ fn the_top_strips_drag_the_window_and_their_buttons_press() {
                 a
             })
             .collect();
-        assert_eq!(actions, [Some(TitlebarAction::Drag), Some(TitlebarAction::DoubleClick)], "{label}: a double press zooms");
+        let first = if DRAG_WAITS_FOR_TRAVEL { None } else { Some(TitlebarAction::Drag) };
+        assert_eq!(actions, [first, Some(TitlebarAction::DoubleClick)], "{label}: a double press zooms");
     }
 }
 
@@ -183,10 +207,10 @@ fn the_changes_tab_takes_its_press_and_the_empty_strip_beside_it_still_drags_the
         let (plus, bar_end) = (rect(&rt, "new-tab"), bar[0] + bar[2]);
         assert!(!rt.elements().iter().any(|e| e.key.as_deref() == Some("titlebar-changes")), "no Changes button beside the Changes tab");
         let gap = (plus[0] + plus[2] + bar_end) / 2.0;
-        assert_eq!(press(&mut rt, gap, 22.0), Some(TitlebarAction::Drag), "the empty strip after the new-tab button drags");
-        assert_eq!(press(&mut rt, bar[0] + 4.0, 4.0), Some(TitlebarAction::Drag), "the strip's corner drags");
+        assert_eq!(dragged(&mut rt, gap, 22.0), Some(TitlebarAction::Drag), "the empty strip after the new-tab button drags");
+        assert_eq!(dragged(&mut rt, bar[0] + 4.0, 4.0), Some(TitlebarAction::Drag), "the strip's corner drags");
         // Above and below the tab (the strip's band around it) drags too: only the tab takes presses.
-        assert_eq!(press(&mut rt, tab[0] + tab[2] / 2.0, 3.0), Some(TitlebarAction::Drag), "above the tab");
+        assert_eq!(dragged(&mut rt, tab[0] + tab[2] / 2.0, 3.0), Some(TitlebarAction::Drag), "above the tab");
     }
 }
 
@@ -210,8 +234,8 @@ fn the_open_changes_button_takes_its_press_opens_the_view_and_is_gone_while_the_
         assert!(caps.len() >= 2, "a chord is several caps: {caps:?}");
         assert_eq!(element(&rt, "titlebar-changes").help.as_deref(), Some(format!("Open changes {}", caps.join(" ")).as_str()));
         // Beside it: the strip's empty stretch left of it and the margin right of it drag.
-        assert_eq!(press(&mut rt, button[0] - 6.0, 22.0), Some(TitlebarAction::Drag), "the strip left of the button");
-        assert_eq!(press(&mut rt, bar[0] + bar[2] - 4.0, 22.0), Some(TitlebarAction::Drag), "the margin right of the button");
+        assert_eq!(dragged(&mut rt, button[0] - 6.0, 22.0), Some(TitlebarAction::Drag), "the strip left of the button");
+        assert_eq!(dragged(&mut rt, bar[0] + bar[2] - 4.0, 22.0), Some(TitlebarAction::Drag), "the margin right of the button");
         let (x, y) = centre(button);
         assert!(rt.state.change_front().is_none() && !rt.state.change_open());
         assert_eq!(press(&mut rt, x, y), None, "the button takes the press");

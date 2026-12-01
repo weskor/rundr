@@ -67,8 +67,9 @@ impl SettingsUi {
             .empty_message("No voice matches")
             .width(CONTROL_W)
             .on_choose(|s: &mut SettingsUi, id: &str, _tx: &mut Tx| s.choose_voice(id))
-            .build(k, layer)
-            .key("narration-voice-chooser");
+            .build(k, layer);
+        // The chooser's own element is the popover's anchor (`narration-voice-box-trigger`): it keeps its key, and the row's key is on a wrapper.
+        let chooser = row().key("narration-voice-chooser").child(chooser);
         vec![row().key("narration-voice").w_full().py(6.0).gap(16.0).center_y().justify_between().child(words).child(chooser)]
     }
 }

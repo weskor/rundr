@@ -251,7 +251,8 @@ impl SettingsUi {
             .width(CONTROL_W)
             .on_choose(|s: &mut SettingsUi, id: &str, _tx: &mut Tx| s.choose_provider(id))
             .build(k, layer);
-        rows.push(row_of("explain-provider", words, chooser.key("explain-provider-chooser")));
+        // The chooser's own element is the popover's anchor (`explain-provider-box-trigger`): it keeps its key, and the row's key is on a wrapper.
+        rows.push(row_of("explain-provider", words, row().key("explain-provider-chooser").child(chooser)));
 
         match &pick {
             ModelPick::Omp(Some(provider)) => {
@@ -277,7 +278,7 @@ impl SettingsUi {
                     .width(CONTROL_W)
                     .on_choose(|s: &mut SettingsUi, id: &str, _tx: &mut Tx| s.choose_model(id))
                     .build(k, layer);
-                rows.push(row_of("explain-model", words, chooser.key("explain-model-chooser")));
+                rows.push(row_of("explain-model", words, row().key("explain-model-chooser").child(chooser)));
             }
             ModelPick::Omp(None) => {
                 let words = col()

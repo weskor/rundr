@@ -323,7 +323,7 @@ impl ChangeView {
         let Some(at) = rows::file_row(&self.rows, f) else { return false };
         self.rail.focus = false;
         self.cursor = at;
-        let key = super::view::row_key(self.rows[at]);
+        let key = self.next.on.then(|| self.next_key_of(at)).flatten().unwrap_or_else(|| super::view::row_key(self.rows[at]));
         // Reveal first (the row may not be built), then hold it at the top of the view.
         tx.scroll_into_view(key.clone());
         tx.scroll_key_to(key, 0.0);
@@ -348,7 +348,8 @@ impl Rundr {
     pub fn change_layout(&self, v: &ChangeView, space: &str) -> Layout {
         let pref = self.ui.change.get(space).map_or(Pref::Auto, |c| c.tree);
         let window = if v.tree.card_w > 0.0 { v.tree.card_w + space::SM + self.sidebar_width() } else { 0.0 };
-        layout(v.tree.card_w, window, self.ui.tree_width, pref, v.has_rail())
+        // The `next` view draws no rail of steps in Review, so none is made room for.
+        layout(v.tree.card_w, window, self.ui.tree_width, pref, v.has_rail() && !v.next.on)
     }
 
     /// Whether Review draws the steps' rail beside the diff of `v`: it has steps, the card has room for the rail, and the tree, if it is shown, leaves

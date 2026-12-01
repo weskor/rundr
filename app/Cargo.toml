@@ -15,8 +15,12 @@ rundr-term.workspace = true
 rundr-explain.workspace = true
 rune.workspace = true
 rune-kit = { workspace = true, features = ["markdown"] }
-rune-theme-opencode = { git = "https://github.com/anomalyco/rune", rev = "7ed827a2b969ec737323c3e80d2bfc1b8032b609" }
-rune-notify = { git = "https://github.com/anomalyco/rune", rev = "7ed827a2b969ec737323c3e80d2bfc1b8032b609" }
+rune-theme-opencode = { git = "https://github.com/anomalyco/rune", rev = "b649516825047b695fab7287605cc3ec5e0d6421" }
+rune-notify = { git = "https://github.com/anomalyco/rune", rev = "b649516825047b695fab7287605cc3ec5e0d6421" }
+# OpenCode (Rune)'s design system and diff viewer, for the `next` Changes view (`change/next/`). The viewer is vendored with patches
+# (`vendor/opencode/PATCHES.md`), and so is the design system.
+opencode-ui.workspace = true
+opencode-code-view.workspace = true
 anyhow.workspace = true
 serde.workspace = true
 serde_json.workspace = true

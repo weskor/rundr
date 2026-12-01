@@ -468,8 +468,9 @@ mod tests {
         let (dark, light) = (painted(Smoothing::On, BLACK, "a").radii, painted(Smoothing::On, WHITE, "a").radii);
         assert_eq!((dark, light), (vec![radius(13.0, 0)], vec![radius(13.0, 4)]));
         assert_eq!(painted(Smoothing::Off, WHITE, "a").radii, vec![0.0], "forced off: the plain outline");
-        // Auto is what rune does to its own text here, which thickens on every platform it knows.
-        assert_eq!(painted(Smoothing::Auto, WHITE, "a").radii, painted(Smoothing::On, WHITE, "a").radii);
+        // Auto is what rune does to its own text here: macOS's font smoothing dilates it, every other platform's default (Chromium's weight) does not.
+        let auto = painted(Smoothing::Auto, WHITE, "a").radii;
+        assert_eq!(auto, painted(if cfg!(target_os = "macos") { Smoothing::On } else { Smoothing::Off }, WHITE, "a").radii);
         // A combining mark is text too.
         assert_eq!(painted(Smoothing::On, WHITE, "e\u{0301}").radii.len(), 2);
     }

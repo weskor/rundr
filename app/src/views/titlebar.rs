@@ -188,11 +188,15 @@ pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>, lights
             }
         })
         .build_layered(k, layer);
-    // The lights are the sidebar's to keep clear of; the strip's own leading edge starts at the sidebar's right edge.
+    // The lights are the sidebar's to keep clear of; the strip's own leading edge starts at the sidebar's right edge. The window zooms its own
+    // layout (`root`'s scale, not `Cx::zoom`), so the insets are window points and the kit, which no longer takes a zoom, is given layout points.
     let mut insets = cx.chrome_insets();
+    let zoom = s.settings.zoom.max(0.01);
     insets.leading = 0.0;
+    insets.trailing /= zoom;
+    insets.height /= zoom;
     // 10 points at the trailing edge as at the leading one, and herdr-app's.
-    let bar = WindowTitlebar::from_insets(insets, s.settings.zoom).leading_padding(tabs_room(lights, s.sidebar_width()) + 10.0).trailing_padding(10.0).tabs(strip);
+    let bar = WindowTitlebar::from_insets(insets).leading_padding(tabs_room(lights, s.sidebar_width()) + 10.0).trailing_padding(10.0).tabs(strip);
     // With no space (the empty window) there is nothing to review and no view to open: the button is not drawn. While the view is open its tab
     // is in the strip and the button is not drawn either: it is the way in, and the tab is already the way back and forth.
     match s.model.active_space() {

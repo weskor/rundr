@@ -6,7 +6,7 @@
 use super::entry_tests::event_of;
 use super::notes::Scope;
 use super::send::{Job, Phase, Ready, Sending};
-use super::tests::{runtime, scene};
+use super::tests::{runtime, scene, without_code_marks};
 use super::{ChangeView, Mode};
 use crate::requests::{Detail, Fetch};
 use crate::settings::Settings;
@@ -95,10 +95,10 @@ fn keyed(rt: &Runtime<Rundr>, prefix: &str) -> Vec<ElementInfo> {
     rt.elements().into_iter().filter(|e| !e.exiting && e.key.as_deref().is_some_and(|k| k.starts_with(prefix))).collect()
 }
 
-/// The texts of the Markdown a comment of the preview is drawn as, top to bottom (the kit pads a code span with narrow spaces, which are left out).
+/// The texts of the Markdown a comment of the preview is drawn as, top to bottom (the kit marks a code span with isolate marks, which are left out).
 fn rendered(rt: &Runtime<Rundr>, n: usize) -> Vec<String> {
     let marker = format!("/send-item-{n}/body-block/");
-    rt.elements().into_iter().filter(|e| !e.exiting && e.path.contains(&marker)).filter_map(|e| e.text).map(|t| t.replace('\u{202f}', "")).collect()
+    rt.elements().into_iter().filter(|e| !e.exiting && e.path.contains(&marker)).filter_map(|e| e.text).map(|t| without_code_marks(&t)).collect()
 }
 
 /// The text of the elements with `key` inside the element keyed `inside`.

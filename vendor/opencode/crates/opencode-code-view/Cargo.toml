@@ -1,0 +1,17 @@
+[package]
+name = "opencode-code-view"
+version = "0.0.1"
+description = "Shared virtualized code and diff rendering primitives and data models for OpenCode (Rune)"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[dependencies]
+opencode-i18n.workspace = true
+opencode-kit.workspace = true
+opencode-search.workspace = true
+opencode-ui.workspace = true
+rune.workspace = true
+rune-kit.workspace = true
+rune-theme-opencode.workspace = true
+serde_json.workspace = true

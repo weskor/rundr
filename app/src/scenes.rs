@@ -90,6 +90,19 @@ pub const SCENES: &[Scene] = &[
     ("change-git", change_git),
     ("change-ask", change_ask),
     ("change-send-review", change_send_review),
+    ("next-review", next_review),
+    ("next-review-split", next_review_split),
+    ("next-notes", next_notes),
+    ("next-compose", next_compose),
+    ("next-thread", next_thread),
+    ("next-thread-split", next_thread_split),
+    ("next-menu", next_menu),
+    ("next-notes-pop", next_notes_pop),
+    ("next-ticks", next_ticks),
+    ("next-overview", next_overview),
+    ("next-walk", next_walk),
+    ("next-empty", next_empty),
+    ("next-loading", next_loading),
 ];
 
 /// Whether this run was asked for a scene: the window then starts from it, not from a core.
@@ -1275,6 +1288,86 @@ fn change_send_review(s: &mut Rundr) {
     s.requests.details.insert("sp1".into(), crate::requests::Detail::new(crate::requests::Fetch::Ready, Some(details)));
     s.requests.know_viewer("gitlab.com", "weskor");
     let _ = s.change_send_open();
+}
+
+// ---- the `next` Changes view (`change::next`): each is a classic scene drawn by it ------------------------------------------------------------
+
+/// A classic Change scene, drawn by the `next` view: the window's setting says so (a scene never writes `settings.json`) and every view's rows are made
+/// the way `next` has them.
+fn next_of(s: &mut Rundr, classic: fn(&mut Rundr)) {
+    classic(s);
+    s.settings.changes_ui = crate::settings::ChangesUi::Next;
+    s.next_apply();
+}
+
+/// `change-review`: four files, the first with two hunks and a run between them, a second file, a lock file and a deleted one (the last two folded).
+fn next_review(s: &mut Rundr) {
+    next_of(s, change_review);
+}
+
+/// The split layout: the whitespace-free fixture of `change-split`.
+fn next_review_split(s: &mut Rundr) {
+    next_of(s, change_split);
+}
+
+/// Two saved notes and a selection of two lines, part of the change read (the seen bars are dimmer).
+fn next_notes(s: &mut Rundr) {
+    next_of(s, change_notes);
+}
+
+/// The composer open under the two selected lines, a note being typed.
+fn next_compose(s: &mut Rundr) {
+    next_of(s, change_compose);
+}
+
+/// A request's discussion: threads under their lines, one with replies, one resolved and folded.
+fn next_thread(s: &mut Rundr) {
+    next_of(s, change_discussion);
+}
+
+/// The same in the split layout.
+fn next_thread_split(s: &mut Rundr) {
+    next_of(s, change_discussion_split);
+}
+
+/// The `⋯` menu open.
+fn next_menu(s: &mut Rundr) {
+    next_of(s, change_review);
+    s.change_options_open = true;
+}
+
+/// The notes of the change as a popover under the toolbar.
+fn next_notes_pop(s: &mut Rundr) {
+    next_of(s, change_notes);
+    if let Some(v) = s.changes.get_mut("sp1") {
+        v.selection = None;
+        v.panel = crate::change::Panel::Notes { active: 0 };
+    }
+}
+
+/// The whitespace fixture with two files viewed, for the tree's check marks and the files' headers.
+fn next_ticks(s: &mut Rundr) {
+    next_of(s, change_ticks);
+}
+
+/// The Overview under the new header (classic content).
+fn next_overview(s: &mut Rundr) {
+    next_of(s, change_overview);
+}
+
+/// The player under the new header (classic content).
+fn next_walk(s: &mut Rundr) {
+    next_of(s, change_walk);
+}
+
+/// A change with nothing in it.
+fn next_empty(s: &mut Rundr) {
+    next_of(s, change_empty);
+}
+
+/// A change that is still being read.
+fn next_loading(s: &mut Rundr) {
+    next_of(s, change_loading);
 }
 
 #[cfg(test)]

@@ -46,11 +46,16 @@ pub fn regenerate(s: &Rundr, k: &Kit) -> El {
     views::tip_keys(&s.keymap, b, "Regenerate walkthrough", Some("change.generate"))
 }
 
+/// Cancel ends the run, and the button goes with it: pressed, it holds the keyboard, and rune hands the keyboard of a control that leaves to a
+/// neighbour (the view's close button), so the press lets go of it (`Tx::blur`) and the card's own keys stay with the view.
 fn cancel(k: &Kit) -> El {
     Button::new("Cancel")
         .variant(ButtonVariant::Neutral)
         .control_size(ControlSize::Regular)
-        .on_press(|s: &mut Rundr| s.change_generate_cancel())
+        .on_press_tx(|s: &mut Rundr, tx: &mut Tx| {
+            s.change_generate_cancel();
+            tx.blur();
+        })
         .build(k)
         .key(CANCEL)
 }

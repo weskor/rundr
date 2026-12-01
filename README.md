@@ -20,6 +20,15 @@ build fetches a few hundred MB into `~/.cargo/git`. Plain `cargo build -p rundr`
 `scripts/zig`, which runs Zig 0.16 through `mise` (version from `mise.toml`; `mise install` fetches it) if `mise` is on `PATH`, else the `zig` on `PATH`.
 To use another binary, set `RUNDR_ZIG` (used by the wrapper) or `ZIG` (replaces the wrapper) in your shell, or `ZIG` in your own `~/.cargo/config.toml`.
 
+The UI framework, [rune](https://github.com/anomalyco/rune), is pinned by `rev` in `Cargo.toml` as well (`rune`, `rune-kit`, and `rune-theme-opencode`, `rune-notify` in the crates' own manifests: one revision for all), with
+the `[patch.crates-io]` block that revision's own workspace carries (its vendored `wgpu-hal`, `winit`, `naga` and the rest: a dependency's patches do not reach the workspace that depends on it, so a bump
+of `rune` bumps those `rev`s too). `rune`'s features are listed in the workspace `Cargo.toml`: they include `tooling`, so a release build keeps `--list-scenes`, `--scene`, `--snap`, `--tree` and
+`--script` (debug builds always have them), and leave out `hunspell` and `wayland-csd-title`, which rune enables by default.
+
+OpenCode (Rune)'s `opencode-ui` and `opencode-code-view` (MIT) draw the optional next Changes view; they are vendored in `vendor/opencode/` at one revision (`vendor/opencode/REV`) with rundr's patches, with a
+two-file cut of `opencode-kit`, and `opencode-i18n` and `opencode-search` are git dependencies at the same revision. They are vendored, not pinned, because the crates' own workspace turns on `serde_json/preserve_order`,
+which would reorder the keys of every JSON object rundr writes (the forge transcripts in `crates/rundr-explain/tests/forge_post.rs` caught it).
+
 To build against a local herdr-app checkout, add this to your own untracked `~/.cargo/config.toml` (or pass it once with `cargo --config`), never to the repo:
 
 ```toml
@@ -45,7 +54,7 @@ a voice that is not installed, is the system's default voice for the narration's
 13 by default) choose the face. `terminal_smoothing` (`"auto"`, `"on"`, `"off"`; also a row in the Settings window) is macOS font smoothing's
 stem thickening, which rune applies to its own text and herdr-app gets from CoreGraphics: each glyph's outline grows by a radius that rises with the
 ink's brightness and the size, so light text on a dark ground is as firm as the chrome beside it (a 13 pt stem at scale 1 gains about 0.3 px for graphite's
-text and 0.14 px for paper's). `auto` does what rune does to its own text on the platform (thicken, on macOS, Windows and Linux alike), `on` and `off`
+text and 0.14 px for paper's). `auto` does what rune does to its own text on the platform (thicken on macOS; on Windows and Linux rune draws Chromium's weight, with no thickening, so `auto` is plain there), `on` and `off`
 force it, `off` being the plain outlines rundr drew before. Emoji and box-drawing characters are never thickened. To see herdr-app's text
 beside rundr's, give both the same face and size: herdr-app's `settings.json` (`~/.config/herdr-app/`) has `"font": "JetBrains Mono", "font_size": 14` by default and
 ships the font; for rundr, install JetBrains Mono and put the same two lines in rundr's `settings.json`.
@@ -387,6 +396,26 @@ in a commit's view that no line of the range carries; uncommitted changes; a not
 if any fails (or you cancel) the drafts made are deleted and nothing is published, and only then one `bulk_publish`; a failed publish leaves the drafts, private to you, and says so with their number, and is never retried. A failure is a dialog with the exact outcome and what to do, a success a toast with "Open request"; each sent note says "Sent 2h ago" in its row and the notes list, is stored with `posted: { at, url, requestNumber, headSha }` and is not sent again unless you include it after
 editing it (a new comment; the old one stays). **Only a fake `glab` has been used**: nothing was run against a real GitLab or `glab`, and t3code (whose position and line-range shapes are used) does not use draft notes; the first real use should be on a throwaway request. GitHub is not supported (no write code for it). `docs/requests.md` ("Sending a review") has the whole rule, the library is `rundr_explain::forge::post` (`forge/post.rs`) with its own allowlist and tests
 (`crates/rundr-explain/tests/forge_post.rs`), the app's side is `change/send.rs` and `change/sendview.rs`, the scene is `change-send-review`.
+
+### The next Changes view (`changes_ui`)
+
+A second drawing of the Changes view, built on [OpenCode (Rune)](https://github.com/anomalyco/opencode-rune)'s `opencode-ui` and `opencode-code-view`, sits beside the classic one. It is **off by default**; the classic
+view is untouched. Turn it on with `"changes_ui": "next"` in `settings.json` (`"classic"` is the default), or for one launch with `RUNDR_CHANGES_UI=next` (the environment wins over the file; `settings.json` is
+reloaded live, so an open view is redrawn). Its code is `app/src/change/next/`; everything that is not drawing (rows, the cursor, notes, threads, ticks, dwell, the keys) is the classic view's, so the
+rules of reading and the key grammar hold in it unchanged. This first slice is the header and Review:
+
+- The header is 48 pt: the tabs `Overview`, `Walkthrough 2/4` and `Review 4` at the left, the title after them, and at the right the spinner while something runs, `⋯` and close. There is no sub-bar and no key-hint
+  footer. `⋯` has Compare against…, Regenerate walkthrough…, Export notes, Send review…, Tell the agent, Diff options ▸ and Keyboard shortcuts. Overview and Walkthrough show the classic content under the new header.
+- Review has OpenCode's 48 pt toolbar (the tree toggle, the source, the numbers, the previous and next file, the layout, the file's viewed toggle), the tree beside the diff (no counts: they are in the tooltip; a letter
+  only for added, deleted and renamed; a viewed file is faint with a check), and a unified or split diff with one number column and no hunk header rows: a hunk's signature is the faint text of the "N unmodified lines"
+  row above it, and `]c` and `[c` stop at a hunk's first line. A file is ticked (viewed) from its sticky header, the toolbar or `M`, and only then; lines that were read keep a dimmer bar. Notes, drafts and threads are cards
+  under their line, and a `+` in the gutter starts a note. `/` opens a floating find bar.
+- The app's sidebar folds to its rail while a Changes tab is in front; opening it by hand is remembered.
+- Not in this slice: hiding whitespace changes and test files (the menu does not offer them), expand/collapse all. A saved note's Edit and Delete are two buttons that appear once the cursor is on its card (`e` and `d d` as before). See `.desk/proof/slice1/DONE.md`.
+
+The scenes are `next-review`, `next-review-split`, `next-notes`, `next-compose`, `next-thread`, `next-thread-split`, `next-menu`, `next-notes-pop`, `next-ticks`, `next-overview`, `next-walk`, `next-empty` and
+`next-loading`; `.desk/proof/slice1/commands.sh` draws them in both themes at 1000x700, 1280x800 and 1600x1000. The OpenCode crates are vendored in `vendor/opencode/` (`scripts/vendor-opencode.sh --check` proves the
+tree is upstream plus `vendor/opencode/patches`; `vendor/opencode/PATCHES.md` says what each patch is for), and `THIRD_PARTY_NOTICES.md` has their licence.
 
 ## Layout
 

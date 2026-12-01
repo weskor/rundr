@@ -109,6 +109,7 @@ impl Rundr {
             Opt::Whitespace => self.settings.change_hide_whitespace = flag(value, self.settings.change_hide_whitespace)?,
             Opt::HideTests => self.settings.change_hide_tests = flag(value, self.settings.change_hide_tests)?,
             Opt::Discussion => self.settings.change_discussion = flag(value, self.settings.change_discussion)?,
+            Opt::Wrap if self.changes_next() => self.settings.change_next_wrap = flag(value, self.settings.change_next_wrap)?,
             Opt::Wrap => self.settings.change_wrap = flag(value, self.settings.change_wrap)?,
             Opt::Style => {
                 self.settings.change_style = match value {
@@ -140,8 +141,11 @@ impl Rundr {
     pub fn change_apply_options(&mut self) {
         let (hide, wrap, discussion) = (self.settings.change_hide_whitespace, self.settings.change_wrap, self.settings.change_discussion);
         let mut moved = false;
+        let next_wrap = self.settings.change_next_wrap;
         for v in self.changes.values_mut() {
-            moved |= v.set_hide_whitespace(hide);
+            // The `next` view does not hide whitespace changes (its rows are the diff's), and wraps by its own setting.
+            moved |= v.set_hide_whitespace(hide && !v.next.on);
+            let wrap = if v.next.on { next_wrap } else { wrap };
             if v.wrap != wrap {
                 v.wrap = wrap;
                 v.xscroll = 0.0;
@@ -180,8 +184,11 @@ impl Rundr {
 impl ChangeView {
     /// Scrolls to the cursor's row (the rows moved under it).
     pub(super) fn show_cursor(&self, tx: &mut Tx) {
-        if let Some(row) = self.rows.get(self.cursor) {
-            tx.scroll_into_view(super::view::row_key(*row));
+        if self.rows.get(self.cursor).is_some() {
+            match self.next.on.then(|| self.next_key_of(self.cursor)).flatten() {
+                Some(key) => tx.scroll_into_view(key),
+                None => tx.scroll_into_view(super::view::row_key(self.rows[self.cursor])),
+            }
         }
     }
 }

@@ -164,7 +164,11 @@ pub fn view(s: &Rundr, cx: &mut Cx<Rundr>) -> El {
     let band = titlebar::band(cx, zoom);
     let bar = titlebar::build(s, cx, k, &mut layer, lights);
     // Right of the sidebar: the tabs over the panes, or over the Change view when the space has it in front.
-    let main = if s.change_front().is_some() { crate::change::view::build(s, cx, k, &mut layer) } else { main_area::build(s, cx, k, &mut layer) };
+    let main = if s.change_front().is_some() {
+        if s.changes_next() { crate::change::next::frame::build(s, cx, k, &mut layer) } else { crate::change::view::build(s, cx, k, &mut layer) }
+    } else {
+        main_area::build(s, cx, k, &mut layer)
+    };
     let work = col().key("work").grow(1.0).min_w(0.0).h_full().child(bar).child(main);
     let body = row()
         .key("body")
@@ -182,7 +186,18 @@ pub fn view(s: &Rundr, cx: &mut Cx<Rundr>) -> El {
     let window = cx.layout_size("kit-root");
     // Hover lands at once, in both directions, for everything below, popups and the kit's controls included.
     let base = col().key("window").w_full().h_full().fill(k.c.bg_deep).hover_motion_within(Anim::INSTANT, Anim::INSTANT).child(body);
-    root(base, layer, zoom, window).transition(presence(k))
+    root(base, layer, zoom, window).on_key_preview(keys_stay_with_the_view_when_the_file_jump_closes).transition(presence(k))
+}
+
+/// Escape in the file jump (the kit's combobox takes it and closes the popover) leaves nothing holding the keyboard, as every other way the
+/// view's floating things close does. Rune hands focus to a neighbouring control when the one that held it goes (and, since a popover's trigger
+/// here takes no focus, to one in the diff, a file's box, whose Space would mark it viewed instead of starting a sequence): `Tx::blur` in the
+/// same key press says nothing should take it. Seen before the field is, so the key is not taken here.
+fn keys_stay_with_the_view_when_the_file_jump_closes(s: &mut Rundr, ev: &rune::KeyEvent, tx: &mut rune::Tx) -> bool {
+    if ev.key == rune::Key::Escape && s.change_picker.is_open() {
+        tx.blur();
+    }
+    false
 }
 
 #[cfg(test)]

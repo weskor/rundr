@@ -18,7 +18,7 @@ use std::borrow::Cow;
 pub const SCROLL_MARGIN: usize = 4;
 
 /// One row of the buffer.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Row {
     /// A file's header.
     File(u32),
@@ -68,7 +68,8 @@ impl Reveals {
         Reveals { files: files.iter().map(|f| vec![(0, 0); f.hunks.len() + 1]).collect() }
     }
 
-    fn get(&self, f: usize, gap: usize) -> (u32, u32) {
+    /// The lines opened at the top and at the bottom of the range before hunk `gap` of file `f`.
+    pub fn get(&self, f: usize, gap: usize) -> (u32, u32) {
         self.files.get(f).and_then(|g| g.get(gap)).copied().unwrap_or((0, 0))
     }
 
@@ -225,6 +226,16 @@ pub fn build(diff: &DiffState, reveals: &Reveals) -> Vec<Row> {
 /// every other file are the unified layout's. The files in `skip` (the kit's numbers) have no rows, and when there are any the last row is the bar
 /// that says how many are not listed ([`Row::HiddenTests`]).
 pub fn build_with(diff: &DiffState, reveals: &Reveals, inserts: &Inserts, quiet: Option<&Quiet>, split: Option<&Mates>, skip: &HashSet<u32>) -> Vec<Row> {
+    build_rows(diff, reveals, inserts, quiet, split, skip, true)
+}
+
+/// [`build_with`] for the `next` view (`change::next`), which draws no row for a hunk's header: what the header said is in the bar of unchanged lines above
+/// the hunk. Hunk-level notes stand where the header was, before the hunk's first line. Whitespace-only changes and test files are not hidden there.
+pub fn build_next(diff: &DiffState, reveals: &Reveals, inserts: &Inserts, split: Option<&Mates>) -> Vec<Row> {
+    build_rows(diff, reveals, inserts, None, split, &HashSet::new(), false)
+}
+
+fn build_rows(diff: &DiffState, reveals: &Reveals, inserts: &Inserts, quiet: Option<&Quiet>, split: Option<&Mates>, skip: &HashSet<u32>, hunk_rows: bool) -> Vec<Row> {
     let mut rows = Vec::new();
     for (f, file) in diff.files().iter().enumerate() {
         let fu = f as u32;
@@ -252,7 +263,9 @@ pub fn build_with(diff: &DiffState, reveals: &Reveals, inserts: &Inserts, quiet:
             // A hunk of whitespace-only changes is one bar, unless something of the person's is in it.
             let folded = gap < file.hunks.len() && quiet.is_some_and(|q| q.only(diff, f, gap).is_some() && !q.open.contains(&(fu, gap as u32)) && !inserts.has_hunk(fu, gap as u32));
             if gap < file.hunks.len() {
-                rows.push(if folded { Row::Ws { f: fu, h: gap as u32 } } else { Row::Hunk { f: fu, h: gap as u32 } });
+                if hunk_rows || folded {
+                    rows.push(if folded { Row::Ws { f: fu, h: gap as u32 } } else { Row::Hunk { f: fu, h: gap as u32 } });
+                }
                 if !folded {
                     inserts.rows_at(fu, gap as u32, None, &mut rows);
                 }
@@ -426,6 +439,25 @@ pub fn next_hunk(rows: &[Row], cursor: usize) -> usize {
 /// `[ c`: from inside a hunk, its header; from a header, the header before it.
 pub fn prev_hunk(rows: &[Row], cursor: usize) -> usize {
     seek_backward(rows, cursor, is_hunk)
+}
+
+/// Where a hunk's block of rows starts in a buffer with no hunk headers (see [`build_next`]): its first line, or the note, thread or composer before it.
+fn is_hunk_start(rows: &[Row], i: usize) -> bool {
+    let of = |r: Row| match r {
+        Row::Line { f, h, .. } | Row::Saved { f, h, .. } | Row::Thread { f, h, .. } | Row::Compose { f, h } => Some((f, h)),
+        _ => None,
+    };
+    of(rows[i]).is_some() && (i == 0 || of(rows[i - 1]) != of(rows[i]))
+}
+
+/// `] c` where the buffer has no hunk headers: the start of the next hunk.
+pub fn next_hunk_start(rows: &[Row], cursor: usize) -> usize {
+    (cursor + 1..rows.len()).find(|&i| is_hunk_start(rows, i)).unwrap_or_else(|| clamp(rows.len(), cursor))
+}
+
+/// `[ c` where the buffer has no hunk headers: from inside a hunk, its start; from a start, the one before it.
+pub fn prev_hunk_start(rows: &[Row], cursor: usize) -> usize {
+    (0..cursor.min(rows.len())).rev().find(|&i| is_hunk_start(rows, i)).unwrap_or_else(|| clamp(rows.len(), cursor))
 }
 
 /// `]`: the next file's header.
