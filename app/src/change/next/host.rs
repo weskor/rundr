@@ -1,0 +1,259 @@
+//! What `opencode-ui`'s own menu engine and toast stack need of their host, so every menu, submenu and toast of the window is OpenCode's component and
+//! not the platform's or the kit's: [`OcHost`] holds their state, `Rundr` implements [`PopupHost`] and [`ToastHost`] over it.
+//!
+//! - **Menus** are `opencode_ui::popup` menus drawn in the window on every platform (`open_drawn`; the right-click menus of the terminal, spaces, agents and
+//!   tabs included, [`Rundr::context_menu`]). They close when a row is picked or the pointer goes outside; Escape and Tab close them; and a key they do not
+//!   use (`j`, `space`) closes them and is the view's, or the window's own chord ([`Rundr::next_menu_key`]). Focus goes back where it was when they closed
+//!   (the popup's own machine for a menu at a trigger or a point; the view's keys for the Changes view's triggers, which do not take the keyboard).
+//! - **Toasts** are `opencode_ui::toast`'s stack (320 wide, bottom right, `layer1`, 8 pt corners): what `Rundr::toast` queues is shown there
+//!   ([`Rundr::pump_toasts`]), a failure with "Copy details", the timers held while the pointer is over the stack and while the window is hidden
+//!   ([`Rundr::toasts_visibility`]).
+
+use crate::state::Rundr;
+use opencode_ui::popup::{self, Item, Menu, Popup, PopupHost};
+use opencode_ui::toast::{self, ActionMeta, Entry, StatusToast, ToastAction, ToastButton, ToastHost};
+use rune::{El, Key, KeyEvent, Tx};
+use rune_knobs::Knobs;
+use rune_theme_opencode::icons as ic;
+use serde_json::json;
+
+/// The element focus rests on when a menu closes: 1 pt, never in the Tab order, no ring, and with no handler of its own, so a key goes on to the view's.
+pub const SINK: &str = "oc-focus-sink";
+
+/// What a toast's button does: the buttons the toasts of the app have (`ToastView`'s `show`, `open` and `agent`), and a failure's "Copy details".
+#[derive(Clone, Debug, PartialEq)]
+pub enum ToastAct {
+    /// "Show terminal": select the terminal at this address.
+    Show(String),
+    /// "Open request": open this `https://` address.
+    Open(String),
+    /// "Show agent": select this agent's terminal.
+    Agent(String),
+    /// "Copy details": put this text (the toast's words) on the clipboard.
+    Copy(String),
+}
+
+/// The state `opencode-ui`'s engines keep for the window.
+#[derive(Default)]
+pub struct OcHost {
+    pub popup: Popup<Rundr>,
+    pub knobs: Knobs,
+    pub toast: StatusToast<ToastAct>,
+    /// The frame clock of the last poll or key, in seconds (what the submenu's aiming and the toasts' timers read).
+    pub clock: f64,
+}
+
+impl PopupHost for Rundr {
+    fn popup(&self) -> &Popup<Self> {
+        &self.oc.popup
+    }
+
+    fn popup_mut(&mut self) -> &mut Popup<Self> {
+        &mut self.oc.popup
+    }
+
+    fn knobs(&self) -> &Knobs {
+        &self.oc.knobs
+    }
+
+    fn clock(&self) -> f64 {
+        self.oc.clock
+    }
+
+    /// A dialog of the view is under the menu where one is open (a menu opened from a dialog's own button).
+    fn over_modal(&self) -> bool {
+        !self.overlays.is_empty() || self.change_front().and_then(|id| self.changes.get(id)).is_some_and(|v| v.panel != crate::change::layers::Panel::None)
+    }
+}
+
+impl ToastHost for Rundr {
+    type CustomAction = ToastAct;
+
+    fn toast(&self) -> &StatusToast<ToastAct> {
+        &self.oc.toast
+    }
+
+    fn toast_mut(&mut self) -> &mut StatusToast<ToastAct> {
+        &mut self.oc.toast
+    }
+
+    fn clock(&self) -> f64 {
+        self.oc.clock
+    }
+
+    fn reduced_motion(&self) -> bool {
+        crate::views::force_reduced_motion()
+    }
+
+    fn custom_action_meta(&self, action: &ToastAct) -> ActionMeta {
+        match action {
+            ToastAct::Show(address) => ActionMeta { key: "toast-show", label: "Show terminal".to_owned(), dedup: address.clone() },
+            ToastAct::Open(address) => ActionMeta { key: "toast-open", label: "Open request".to_owned(), dedup: address.clone() },
+            ToastAct::Agent(address) => ActionMeta { key: "toast-agent", label: "Show agent".to_owned(), dedup: address.clone() },
+            ToastAct::Copy(text) => ActionMeta { key: "toast-copy-details", label: "Copy details".to_owned(), dedup: text.clone() },
+        }
+    }
+
+    fn on_custom_action(&mut self, id: u64, action: ToastAct, tx: &mut Tx) {
+        toast::dismiss_id(self, id);
+        match action {
+            ToastAct::Show(address) | ToastAct::Agent(address) => self.run("agent.focus", json!({ "terminal": address }), tx),
+            ToastAct::Open(address) => crate::change::overview::open_url(&address),
+            ToastAct::Copy(text) => tx.copy_rich(rune::ClipboardContent::new(text)),
+        }
+    }
+}
+
+impl Rundr {
+    /// Moves what `Rundr::toast` queued into OpenCode's stack, at the window's clock (`oc.clock`). A failure carries a "Copy details" button beside its
+    /// own, if it has one.
+    pub(crate) fn show_queued_toasts(&mut self) {
+        for view in self.toasts.take_queue() {
+            let mut entry = Entry::new(view.title.clone(), (!view.body.is_empty()).then(|| view.body.clone()), false);
+            let own = view.show.map(ToastAct::Show).or(view.open.map(ToastAct::Open)).or(view.agent.map(ToastAct::Agent));
+            if view.error {
+                entry.icon = Some(&ic::CIRCLE_EXCLAMATION);
+                let details = if view.body.is_empty() { view.title.clone() } else { format!("{}\n{}", view.title, view.body) };
+                // Both buttons in a row (the stack's single `action` has room for one).
+                entry.buttons = own.map(|a| ToastButton::primary(self.custom_action_meta(&a).label, a)).into_iter().chain([ToastButton::secondary("Copy details", ToastAct::Copy(details)).with_key("toast-copy-details")]).collect();
+            } else {
+                entry.action = own.map(ToastAction::Custom);
+            }
+            toast::show(self, entry, Some(crate::toasts::seconds(view.error)));
+        }
+    }
+
+    /// The poll's turn for the stack and the menus: queued toasts show, timed ones close, a submenu's aim is followed; true when the toasts changed.
+    pub(crate) fn pump_oc_toasts(&mut self, tx: &mut Tx) -> bool {
+        self.oc.clock = tx.clock();
+        let before: Vec<u64> = self.oc.toast.stack.entries().iter().map(|e| e.id).collect();
+        self.show_queued_toasts();
+        popup::poll(self, tx);
+        let now = tx.clock();
+        let ran = toast::poll(self, now, tx);
+        ran || before != self.oc.toast.stack.entries().iter().map(|e| e.id).collect::<Vec<_>>()
+    }
+
+    /// The window was hidden or minimised, or shown again: no toast's time runs while it is hidden.
+    pub fn toasts_visibility(&mut self, shown: bool, tx: &mut Tx) {
+        self.oc.clock = tx.clock();
+        toast::visibility(self, shown, tx);
+    }
+
+    /// Opens `menu` under the element keyed `anchor`; `pick` gets the id of the row chosen, or none when the menu closed some other way. The menu is
+    /// drawn in the window on every platform and closes at once on a pick.
+    pub fn next_menu(&mut self, menu: Menu, anchor: &str, tx: &mut Tx, pick: impl FnOnce(&mut Rundr, Option<&str>, &mut Tx) + 'static) {
+        self.oc.clock = tx.clock();
+        popup::open_drawn(self, menu, anchor.to_owned(), tx, move |s: &mut Rundr, id: Option<&str>, tx: &mut Tx| {
+            // Whichever way it closed, the view has the keys. The popup hands focus back to its trigger, which does not take it (a button that did would press
+            // itself again on `Space`, the leader of the view's sequences), and Rune would then give it to a neighbour in the diff; a request for this
+            // element, which is a place for focus to rest and takes no key, is a request already made, so none of that happens.
+            tx.focus(SINK, false);
+            pick(s, id, tx);
+        });
+    }
+
+    /// Opens `menu` at a right-click, drawn in the window on every platform. `pick` gets the id of the row chosen, or none when the menu closed some other
+    /// way; focus is back where it was before (the popup's machine for a menu at a point). The press is in window points; the window's zoom scales what is drawn.
+    pub fn context_menu(&mut self, menu: Menu, at: [f32; 2], tx: &mut Tx, pick: impl FnOnce(&mut Rundr, Option<&str>, &mut Tx) + 'static) {
+        self.oc.clock = tx.clock();
+        let zoom = self.settings.zoom.max(0.1);
+        popup::open_drawn(self, menu, (at[0] / zoom, at[1] / zoom), tx, pick);
+    }
+
+    /// Whether one of the window's menus is open.
+    pub fn next_menu_open(&self) -> bool {
+        self.oc.popup.is_open()
+    }
+
+    /// Whether a menu of the view is open, the classic one (the kit's `Menu`, `change_options_open`) or `opencode-ui`'s: the view has no keys then.
+    pub fn change_menu_open(&self) -> bool {
+        self.change_options_open || self.oc.popup.is_open()
+    }
+
+    /// A key while a menu of `opencode-ui` is open. The menu keeps the keys that move its highlight, open and close it and pick (`Up` `Down` `Left` `Right`
+    /// `Home` `End` `PageUp` `PageDown` `Enter`, `Escape` and `Tab`); any other key closes it and is the view's (the Changes view: `j` moves the cursor and
+    /// `space w` hides whitespace changes as the item's own key says; a `Space` therefore does not pick: `Enter` does) or the window's own chord, and the
+    /// terminal that had the keyboard has it again. Whether the key was taken.
+    pub fn next_menu_key(&mut self, ev: &KeyEvent, tx: &mut Tx) -> bool {
+        // A searchable menu (the theme picker) has the keyboard in its field, whose own keys the menu answers (`on_input_key`): the typing is the field's.
+        if !self.oc.popup.is_open() || !self.oc.popup.holds_focus() {
+            return false;
+        }
+        self.oc.clock = tx.clock();
+        let menus = matches!(ev.key, Key::Up | Key::Down | Key::Left | Key::Right | Key::Home | Key::End | Key::PageUp | Key::PageDown | Key::Enter | Key::Escape | Key::Tab);
+        if menus {
+            let taken = popup::key(self, ev, tx);
+            // Closed by this key: nothing takes the keyboard where the view's triggers are (the popup hands it to its trigger, which does not hold it, and Rune
+            // would pick a neighbour).
+            if !self.oc.popup.is_open() && self.change_front().is_some() {
+                tx.focus(SINK, false);
+            }
+            return taken;
+        }
+        popup::dismiss(self, tx);
+        if self.change_front().is_some() {
+            tx.blur();
+            self.change_key(ev, tx);
+            return true;
+        }
+        self.focus_element(tx);
+        false
+    }
+
+    /// The window's floating layer: the menu's surface and the scrim under it that closes it, the toast stack, and the element focus rests on.
+    pub fn next_floating(&self, p: &opencode_ui::palette::Pal, layer: &mut Vec<El>) {
+        layer.push(rune::el().key(SINK).absolute(0.0, 0.0).size(1.0, 1.0).focusable(true).tab_index(-1).no_focus_ring().a11y_hidden());
+        layer.extend(toast::view(self, p));
+        layer.extend(popup::view(self, p));
+    }
+}
+
+/// A menu row for a command: its title, the keys that do the same as keycaps at the row's end ("space w": `Space` `W`), enabled or not.
+pub fn cmd(id: &str, title: &str, keys: &str, enabled: bool) -> Item {
+    let item = Item::new(id, title).enabled(enabled);
+    if keys.is_empty() {
+        return item;
+    }
+    let cap = |word: &str| match word {
+        "space" => "Space".to_owned(),
+        "ctrl" => "Ctrl".to_owned(),
+        "enter" => "Enter".to_owned(),
+        w if w.chars().count() == 1 => w.to_uppercase(),
+        w => w.to_owned(),
+    };
+    item.keycaps(keys.split([' ', '+']).filter(|w| !w.is_empty()).map(cap).collect())
+}
+
+/// What a toast on screen shows, for the tests: the words and the one button's target.
+#[cfg(test)]
+impl Rundr {
+    /// The titles of the toasts on screen, oldest first, from the stack the window draws.
+    pub fn toast_titles(&self) -> Vec<String> {
+        self.shown_toasts().into_iter().map(|t| t.title).collect()
+    }
+
+    /// The toasts on screen, oldest first, as `Rundr::toast` queued them.
+    pub fn shown_toasts(&self) -> Vec<crate::toasts::ToastView> {
+        self.oc
+            .toast
+            .stack
+            .entries()
+            .iter()
+            .filter_map(|e| match &e.options {
+                toast::Shown::Status(entry) => {
+                    let target = |want: fn(&ToastAct) -> Option<&String>| entry.buttons.iter().map(|b| &b.action).chain(match &entry.action { Some(ToastAction::Custom(a)) => Some(a), _ => None }).find_map(|a| want(a).cloned());
+                    Some(crate::toasts::ToastView {
+                        title: entry.title.clone(),
+                        body: entry.description.clone().unwrap_or_default(),
+                        error: entry.icon.is_some(),
+                        agent: target(|a| if let ToastAct::Agent(x) = a { Some(x) } else { None }),
+                        show: target(|a| if let ToastAct::Show(x) = a { Some(x) } else { None }),
+                        open: target(|a| if let ToastAct::Open(x) = a { Some(x) } else { None }),
+                    })
+                }
+                toast::Shown::Uploads => None,
+            })
+            .collect()
+    }
+}

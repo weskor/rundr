@@ -1,7 +1,7 @@
 //! The 48 pt header of the `next` view: the three modes as plain tabs at the left (`Overview · Walkthrough 2/4 · Review 4`), the change's title
-//! after them, and at the right a spinner while something is being read or written, the `⋯` menu and close. No sub-bar and no hint line:
+//! after them (not on the Overview, whose page says it), and at the right a spinner while something is being read or written, the `⋯` menu and close. No sub-bar and no hint line:
 //! the keys are in tooltips and in the menu. The tab anatomy is OpenCode's: 28 tall, 6 pt corners, 10 pt of padding; the active tab on `layer2`
-//! and in the medium weight, the others quiet. A count after a name is faint.
+//! and in the medium weight, the others quiet. A count after a name is muted (the faint ink is under 4.5:1 on the tab's fill).
 
 use super::super::{ChangeView, Load, Mode, request, view::leaves_keys};
 use super::frame::{BAR_H, BAR_PAD, CONTROL_H, busy, icon_button};
@@ -9,8 +9,8 @@ use crate::state::Rundr;
 use crate::views;
 use opencode_ui::palette::Pal;
 use opencode_ui::style::{INSTANT, UI, UI_MED};
-use rune::{Color, El, Tx, row, text};
-use rune_kit::Kit;
+use opencode_ui::popup::Align;
+use rune::{Color, El, Tx, col, row, text};
 use rune_theme_opencode::icons as ic;
 use serde_json::json;
 
@@ -45,12 +45,36 @@ fn tab(p: &Pal, Tab { key, name, tip, mode }: Tab, count: Option<String>, active
         .focus_selected(active)
         .child(text(name.to_owned()).font(if active { UI_MED } else { UI }).color(ink).single_line().key("name"));
     if let Some(count) = count {
-        t = t.child(text(count).font(UI.features("'tnum' 1")).color(p.faint).single_line().key("count"));
+        t = t.child(text(count).font(UI.features("'tnum' 1")).color(p.muted).single_line().key("count"));
     }
     if !enabled {
         return t.opacity(0.5).inert();
     }
     leaves_keys(t.on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.run("change.mode", json!({ "mode": mode }), tx)))
+}
+
+/// After "Open in Review" from a step: the way back to it (`w` does the same), a ghost text button after the title.
+fn back(p: &Pal, v: Option<&ChangeView>) -> Option<El> {
+    let v = v.filter(|v| v.mode == Mode::Review)?;
+    let label = match v.back? {
+        super::super::Back::Step(n) => format!("Back to step {}", n + 1),
+        super::super::Back::Rest => "Back to the rest".to_owned(),
+    };
+    let b = row()
+        .key("step-back")
+        .h(24.0)
+        .px(8.0)
+        .radius(6.0)
+        .center()
+        .shrink()
+        .hover(p.hover)
+        .press(p.pressed)
+        .hover_motion(INSTANT, INSTANT)
+        .role("button")
+        .label(label.clone())
+        .help(format!("{label} (w)"))
+        .child(text(label).font(UI_MED).color(p.muted).single_line());
+    Some(leaves_keys(b).on_press_tx(|s: &mut Rundr, tx: &mut Tx| s.run("change.mode", json!({ "mode": "walkthrough" }), tx)))
 }
 
 /// What the change is called: the request's title, else the change's own, else the branch.
@@ -62,34 +86,56 @@ fn title_of(s: &Rundr, v: Option<&ChangeView>, space: &str) -> (String, String) 
     (title, tip)
 }
 
+/// The notices (newer commits, a walkthrough out of date, files changed on disk) as the chips they are in the classic view, and the one popover that lists
+/// them with their buttons, in OpenCode's list look under the chips while it is open (`space r`). Nothing is started by it: its buttons do.
+fn notices(s: &Rundr, v: &ChangeView, p: &'static Pal, space: &str, layer: &mut Vec<El>, room: f32) -> Option<El> {
+    let notices = super::super::notices::list(s, v, space);
+    if notices.is_empty() {
+        return None;
+    }
+    let nk = opencode_ui::palette::kit(p);
+    let chips = row().key("change-notices-trigger").child(super::super::notices::chips(nk, &notices, room));
+    if s.change_notices_open {
+        let body = col().key(super::super::notices::POPOVER).role("dialog").label("Notices").w(360.0).padding(12.0).child(super::super::notices::body(nk, &notices));
+        super::list::under(s, p, super::super::notices::POPOVER, "change-notices-trigger", Align::End, "Notices", body, |s: &mut Rundr| s.change_notices_open = false, true, layer);
+    }
+    Some(chips)
+}
 /// The header: tabs, title, and at the right the notices (newer commits, a walkthrough out of date, files changed on disk: only while there are any, as
 /// the classic view's chips), the spinner, the menu and close. `layer` takes the menu's and the notices' popovers.
-pub fn build(s: &Rundr, v: Option<&ChangeView>, k: &Kit, space: &str, layer: &mut Vec<El>) -> El {
+pub fn build(s: &Rundr, v: Option<&ChangeView>, space: &str, layer: &mut Vec<El>) -> El {
     let p = super::pal(s);
     let mode = v.map_or(Mode::Review, |v| v.mode);
     let empty = v.is_some_and(|v| matches!(v.all_ref().load, Load::Empty));
     let ready = v.is_some_and(|v| v.ready_to_read());
     let files = v.filter(|_| ready).map(|v| v.diff.files().len()).filter(|n| *n > 0);
-    let walk = v.filter(|v| !v.steps().is_empty()).map(|v| {
-        let (done, total) = v.steps_done();
-        format!("{done}/{total}")
-    });
+    // While a walkthrough is being written the tab says so, and how far it is: Writing... 2/5.
+    let (walk_name, walk) = super::states::tab(v);
     let tabs = row()
         .key("change-tabs")
-        .gap(4.0)
+        .gap(8.0)
         .center_y()
         .child(tab(p, Tab { key: "tab-overview", name: "Overview", tip: "Overview (3)", mode: "overview" }, None, mode == Mode::Overview, true))
-        .child(tab(p, Tab { key: "tab-walkthrough", name: "Walkthrough", tip: "Walkthrough (1)", mode: "walkthrough" }, walk, mode == Mode::Walkthrough, !empty))
+        .child(tab(p, Tab { key: "tab-walkthrough", name: walk_name, tip: "Walkthrough (1)", mode: "walkthrough" }, walk, mode == Mode::Walkthrough, !empty))
         .child(tab(p, Tab { key: "tab-review", name: "Review", tip: "Review (2)", mode: "review" }, files.map(|n| n.to_string()), mode == Mode::Review, !empty));
-    let (title, tip) = title_of(s, v, space);
-    let title = text(title).font(UI_MED).color(p.text).truncate().min_w(0.0).shrink().key("change-title").help(tip);
-    let mut bar = row().key("change-header").w_full().h(BAR_H).px(BAR_PAD).gap(12.0).center_y().child(tabs).child(row().key("change-name").grow(1.0).min_w(0.0).child(title));
-    if let Some(chips) = v.and_then(|v| super::super::notices::build(s, v, space, k, layer, (v.tree.card_w - KEPT).max(0.0))) {
+    // The Overview page repeats the request's title in its own head, 60 pt below: there the header holds only the tabs, the request's number and what
+    // fails in it. Every other mode is named by the title after the tabs.
+    let mut name = row().key("change-name").grow(1.0).min_w(0.0).gap(8.0).center_y();
+    if mode != Mode::Overview {
+        let (title, tip) = title_of(s, v, space);
+        name = name.child(text(title).font(UI_MED).color(p.text).truncate().min_w(0.0).shrink().key("change-title").help(tip));
+    }
+    // The request's number, a quiet link that opens it, and what fails in it: pressing that is the Overview at the checks.
+    let request = super::super::request::link(s, space, opencode_ui::palette::kit(p));
+    let mut bar = row().key("change-header").w_full().h(BAR_H).px(BAR_PAD).gap(12.0).center_y().child(tabs).child(name.children(request).children(back(p, v)));
+    if let Some(chips) = v.and_then(|v| notices(s, v, p, space, layer, (v.tree.card_w - KEPT).max(0.0))) {
         bar = bar.child(chips);
     }
-    if busy(v) {
+    // The ring turns while the change is read, a walkthrough is written, or (on the Overview) the request is read.
+    let reading = v.is_some_and(|v| v.mode == Mode::Overview) && s.request_detail(space).is_some_and(|d| d.fetch == crate::requests::Fetch::Loading);
+    if (busy(v) && !s.change_is_remote(space)) || reading {
         bar = bar.child(row().key("change-busy").size(CONTROL_H, CONTROL_H).center().role("status").label("Working").child(opencode_ui::style::activity_ring(p)));
     }
     let close = icon_button(p, "change-close", &ic::CLOSE, "Close changes", 28.0, false).on_press_tx(|s: &mut Rundr, tx: &mut Tx| s.run("change.close", serde_json::Value::Null, tx));
-    bar.child(super::menu::build(s, v, space, layer)).child(views::tip_keys(&s.keymap, close, "Close changes", Some("change.close")))
+    bar.child(super::menu::build(s)).child(views::tip_keys(&s.keymap, close, "Close changes", Some("change.close")))
 }

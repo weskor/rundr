@@ -1,5 +1,5 @@
 //! `$RUNDR_HOME/settings.json` (default `~/.config/rundr`): how rundr looks. Written by
-//! the Settings window, edited by hand, reloaded live (see `App::reload_settings`).
+//! the Settings page, edited by hand, reloaded live (see `App::reload_settings`).
 //! Per-window view state (focus, zoom, sidebar) lives apart, in `view.json` and `ui.json`.
 
 use rundr_explain::generator::env::{is_env_name, is_reserved};
@@ -136,7 +136,7 @@ pub enum ChangeStyle {
 impl ChangeStyle {
     pub const ALL: [ChangeStyle; 3] = [ChangeStyle::Fill, ChangeStyle::Bars, ChangeStyle::Classic];
 
-    /// The name the Settings window shows.
+    /// The name the Settings page shows.
     pub fn label(self) -> &'static str {
         match self {
             ChangeStyle::Fill => "Fill",
@@ -240,7 +240,7 @@ impl ExplainCli {
     }
 }
 
-/// What the Settings window's "Walkthrough model" chooser shows for the stored pair `explain_cli` and `explain_model` (the keys are kept as they were,
+/// What the Settings page's "Walkthrough model" chooser shows for the stored pair `explain_cli` and `explain_model` (the keys are kept as they were,
 /// so an existing file reads the same): Auto, Claude Code (the model is its alias, empty for its own default), or omp.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ModelPick {
@@ -283,6 +283,27 @@ impl Settings {
     }
 }
 
+/// What one kind of alert does (`Settings::alert_kinds`): whether it posts a system notification, and whether it plays its sound (only the kinds that have one).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AlertChoice {
+    pub notify: bool,
+    pub sound: bool,
+}
+
+impl Default for AlertChoice {
+    fn default() -> Self {
+        AlertChoice { notify: true, sound: true }
+    }
+}
+
+impl Settings {
+    /// What the alert kind `kind` (`alerts::Kind::id`) does: both, unless the settings say otherwise.
+    pub fn alert_choice(&self, kind: &str) -> AlertChoice {
+        self.alert_kinds.get(kind).copied().unwrap_or_default()
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -294,6 +315,11 @@ pub struct Settings {
     /// change it.
     pub zoom: f32,
     pub theme: Theme,
+    /// The colour theme, one of OpenCode's by id (`oc-2`, `dracula`, `nord`, …; `theme::known`): every colour of the window and the terminal's ground
+    /// come from it, in the appearance `theme` says (each theme has a light and a dark half). An unknown id is the default.
+    pub color_theme: String,
+    /// An accent the person chose over the theme's own: `#rrggbb`, or empty (the theme's). Appearance › Accent.
+    pub accent: String,
     /// Space between a terminal's edge and its text, points: `[x, y]`.
     pub terminal_padding: [f32; 2],
     /// 0..1: below 1, what's behind a terminal shows through its background.
@@ -302,10 +328,18 @@ pub struct Settings {
     pub minimum_contrast: f32,
     /// Stem thickening of the terminals' text: `auto`, `on` or `off`.
     pub terminal_smoothing: TextSmoothing,
+    /// The font of the code and every other monospace text of the windows: empty, IBM Plex Mono; `OpenMono` (with Nerd Font icons).
+    pub code_font: String,
+    /// File-type badges in colour (Material Icon Theme's artwork) in lists, headers and the file palette; off, they are the grey glyphs the trees have. Trees are
+    /// grey either way (OpenCode's rule).
+    pub coloured_file_icons: bool,
     /// A sound when an agent needs you or finishes unseen.
     pub sounds: bool,
     /// A system notification for the same.
     pub notifications: bool,
+    /// What each kind of alert does (`alerts::Kind::id`: `needs_you`, `finished`, `checks_failed`, …): a system notification, and a sound where the kind
+    /// has one. A kind with no entry does both. `sounds` and `notifications` above are the switches over all of them.
+    pub alert_kinds: std::collections::BTreeMap<String, AlertChoice>,
     /// How the Change view draws added and removed lines: `fill` (a background across the row), `bars` (a thin bar and a coloured
     /// line number only) or `classic` (a `+` or `-` sign, no backgrounds). The words that changed inside a line are marked in all three.
     pub change_style: ChangeStyle,
@@ -370,10 +404,14 @@ impl Default for Settings {
             font_size: DEFAULT_FONT,
             zoom: 1.0,
             theme: Theme::System,
+            color_theme: opencode_ui::themes::DEFAULT.to_owned(),
+            accent: String::new(),
             terminal_padding: [8.0, 6.0],
             terminal_opacity: 1.0,
             minimum_contrast: 1.0,
             terminal_smoothing: TextSmoothing::Auto,
+            code_font: String::new(),
+            coloured_file_icons: true,
             change_style: ChangeStyle::Fill,
             change_hide_whitespace: false,
             change_hide_tests: false,
@@ -395,6 +433,7 @@ impl Default for Settings {
             narration_voice: String::new(),
             sounds: true,
             notifications: true,
+            alert_kinds: Default::default(),
         }
     }
 }
@@ -411,7 +450,7 @@ pub fn clean_env_names<'a>(names: impl IntoIterator<Item = &'a str>) -> Vec<Stri
     out
 }
 
-/// What the Settings window's field holds for `explain_env`: the names, separated by commas.
+/// What the Settings page's field holds for `explain_env`: the names, separated by commas.
 pub fn env_names_text(names: &[String]) -> String {
     names.join(", ")
 }
@@ -430,6 +469,9 @@ impl Settings {
             } });
         self.terminal_opacity = if self.terminal_opacity.is_finite() { self.terminal_opacity.clamp(0.0, 1.0) } else { 1.0 };
         self.minimum_contrast = if self.minimum_contrast.is_finite() { self.minimum_contrast.clamp(1.0, 21.0) } else { 1.0 };
+        self.color_theme = crate::theme::known(&self.color_theme).to_owned();
+        self.accent = crate::theme::accent_normalized(&self.accent);
+        self.code_font = crate::fonts::normalized(&self.code_font);
         self.explain_model = self.explain_model.trim().chars().take(100).collect();
         self.narration_voice = self.narration_voice.trim().chars().take(200).collect();
         self.explain_env = clean_env_names(self.explain_env.iter().map(String::as_str));
@@ -526,6 +568,17 @@ mod tests {
         assert_eq!(TextSmoothing::parse("heavy"), None);
         let s = Settings { terminal_smoothing: TextSmoothing::Off, ..Default::default() };
         assert!(s.text().contains(r#""terminal_smoothing": "off""#), "written where a person looks for it");
+        assert_eq!(Settings::parse(&s.text()).unwrap(), s);
+    }
+
+    #[test]
+    fn the_code_font_is_plex_by_default_and_openmono_by_name_and_nothing_else() {
+        assert_eq!(Settings::default().code_font, "");
+        assert_eq!(Settings::parse(r#"{"code_font": "openmono"}"#).unwrap().code_font, "OpenMono");
+        assert_eq!(Settings::parse(r#"{"code_font": "OpenMono Nerd Font"}"#).unwrap().code_font, "OpenMono");
+        assert_eq!(Settings::parse(r#"{"code_font": "Comic Sans"}"#).unwrap().code_font, "", "a hand edit that names no option is the default");
+        let s = Settings { code_font: "OpenMono".into(), ..Default::default() };
+        assert!(s.text().contains(r#""code_font": "OpenMono""#));
         assert_eq!(Settings::parse(&s.text()).unwrap(), s);
     }
 

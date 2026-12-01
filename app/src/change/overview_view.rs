@@ -8,12 +8,11 @@ use super::overview::{self, Item, Section, check_key, commit_key, grouped, took}
 use super::layout::{self, space, ty};
 use super::view::leaves_keys;
 use super::{ChangeView, Load};
-use crate::icons;
 use crate::requests::Fetch;
 use crate::state::Rundr;
 use crate::views;
 use rune::{Cursor, El, KeyEvent, ScrollPos, ScrollSpec, Tx, col, el, icon, row, text};
-use rune_kit::{ControlSize, IconButton, IconButtonVariant, Kit, Markdown, MarkdownStyle, Menu, MenuItem, Placement, Spinner};
+use rune_kit::{ControlSize, IconButton, IconButtonVariant, Kit, Markdown, MarkdownStyle, Menu, MenuItem, Placement};
 use rune_theme_opencode::icons as ic;
 use rundr_explain::forge::{self, Check, CheckStatus, RequestDetails, RequestInfo, RequestState, ReviewState};
 use serde_json::json;
@@ -37,9 +36,9 @@ fn mark(status: CheckStatus, k: &Kit) -> El {
     let c = &k.c;
     let slot = el().key("mark").size(MARK, MARK).center().label(status.word()).help(status.word());
     match status {
-        CheckStatus::Passing => slot.child(icon(&icons::CHECK, MARK).color(c.success.icon)),
+        CheckStatus::Passing => slot.child(icon(&ic::CHECK, MARK).color(c.success.icon)),
         CheckStatus::Failing => slot.child(icon(&ic::XMARK_SMALL, MARK).color(c.danger.icon)),
-        CheckStatus::Running => slot.child(Spinner::new().size(layout::icon::SMALL).color(c.icon_accent).build(k)),
+        CheckStatus::Running => slot.child(views::spinner(k, layout::icon::SMALL)),
         CheckStatus::Pending => slot.child(el().size(10.0, 10.0).radius(layout::radius::circle(10.0)).border(1.5, c.icon_muted)),
         CheckStatus::Skipped => slot.child(el().size(8.0, 2.0).radius(layout::radius::MARK).fill(c.icon_muted)),
         CheckStatus::Cancelled => slot.child(el().size(8.0, 8.0).radius(layout::radius::circle(8.0)).fill(c.text_faint)),
@@ -51,7 +50,7 @@ fn reviewer_mark(state: ReviewState, k: &Kit) -> El {
     let c = &k.c;
     let slot = el().key("mark").size(layout::icon::SMALL, layout::icon::SMALL).center().label(state.word());
     match state {
-        ReviewState::Approved => slot.child(icon(&icons::CHECK, layout::icon::SMALL).color(c.success.icon)),
+        ReviewState::Approved => slot.child(icon(&ic::CHECK, layout::icon::SMALL).color(c.success.icon)),
         ReviewState::ChangesRequested => slot.child(icon(&ic::XMARK_SMALL, layout::icon::SMALL).color(c.danger.icon)),
         ReviewState::Commented => slot.child(icon(&ic::COMMENT, layout::icon::SMALL).color(c.icon_muted)),
         ReviewState::Pending => slot.child(el().size(8.0, 8.0).radius(layout::radius::circle(8.0)).border(1.5, c.icon_muted)),
@@ -86,7 +85,7 @@ fn heading_with(k: &Kit, key: &'static str, title: &str, note: Option<String>, m
 }
 
 /// The text of the page's request: where it stands in words the sidebar knows, with the figures of its checks in the tooltip.
-fn state_word(info: &RequestInfo, details: Option<&RequestDetails>) -> String {
+pub(super) fn state_word(info: &RequestInfo, details: Option<&RequestDetails>) -> String {
     match details.map(|d| d.state) {
         Some(RequestState::Merged) => "merged".to_owned(),
         Some(RequestState::Closed) => "closed".to_owned(),
@@ -127,7 +126,7 @@ pub fn checks_tip(info: Option<&RequestInfo>, details: Option<&RequestDetails>) 
 }
 
 fn refresh_button(s: &Rundr, k: &Kit, fetching: bool) -> El {
-    let b = IconButton::new(&icons::REGENERATE)
+    let b = IconButton::new(&ic::REFRESH)
         .control_size(ControlSize::Regular)
         .variant(IconButtonVariant::GhostMuted)
         .label("Refresh request")
@@ -136,7 +135,7 @@ fn refresh_button(s: &Rundr, k: &Kit, fetching: bool) -> El {
         .key("overview-refresh");
     let b = views::tip_keys(&s.keymap, leaves_keys(b), "Refresh", Some("requests.refresh"));
     if fetching {
-        return row().key("overview-refreshing").gap(space::SM).center_y().child(Spinner::new().size(layout::icon::SMALL).color(k.c.icon_accent).build(k).key("overview-spinner")).child(b);
+        return row().key("overview-refreshing").gap(space::SM).center_y().child(views::spinner(k, layout::icon::SMALL).key("overview-spinner")).child(b);
     }
     b
 }
@@ -217,7 +216,7 @@ fn head_tools(s: &Rundr, v: &ChangeView, k: &Kit, space: &str, with_tell: bool, 
 }
 
 /// What the watcher's last failure says, and, once the request was given up on after 8 failed reads in a row, what to do.
-fn problem_words(s: &Rundr, space: &str, error: &rundr_explain::forge::ForgeError) -> String {
+pub(super) fn problem_words(s: &Rundr, space: &str, error: &rundr_explain::forge::ForgeError) -> String {
     if s.requests.is_given_up(space) {
         format!("{error}. The request was not read 8 times in a row, so it is not watched until Refresh asks again.")
     } else {
@@ -339,7 +338,7 @@ fn unread(k: &Kit, fetch: Option<&Fetch>) -> El {
     let c = &k.c;
     match fetch {
         Some(Fetch::Failed(error)) => col().key("overview-error").gap(space::XS).child(text("Could not read the request").font(k.ty.ui_medium).color(c.text_base)).child(text(error.to_string()).font(k.ty.ui).color(c.text_muted).key("detail").wrap()),
-        _ => row().key("overview-reading").gap(space::SM).center_y().child(Spinner::new().size(layout::icon::SMALL).color(c.icon_accent).build(k)).child(text("Reading the request\u{2026}").font(k.ty.ui).color(c.text_muted)),
+        _ => row().key("overview-reading").gap(space::SM).center_y().child(views::spinner(k, layout::icon::SMALL)).child(text("Reading the request\u{2026}").font(k.ty.ui).color(c.text_muted)),
     }
 }
 
@@ -393,7 +392,7 @@ fn checks_section(k: &Kit, v: &ChangeView, space: &str, details: Option<&Request
     let more = details.filter(|d| d.checks_more).map(|d| super::caveat::mark(k, super::caveat::KEY_CHECKS, super::caveat::checks(d.checks.len())));
     let opened = v.overview.checks_open;
     let head = if details.is_some_and(overview::checks_passed) {
-        let (glyph, words) = if opened { (&icons::CHEVRON_DOWN, "Hide the checks") } else { (&icons::CHEVRON_RIGHT, "Show the checks") };
+        let (glyph, words) = if opened { (&ic::CHEVRON_DOWN, "Hide the checks") } else { (&ic::CHEVRON_RIGHT, "Show the checks") };
         let lead = icon(glyph, layout::icon::SMALL).color(c.icon_muted).key("overview-checks-chevron").a11y_hidden();
         let target = space.to_owned();
         let head = heading_with(k, "overview-checks-head", "Checks", note, more, Some(lead));
@@ -437,9 +436,9 @@ fn commit_row(k: &Kit, space: &str, i: usize, e: &Entry, cursor: bool) -> El {
     }
     r = r.child(text(e.subject.clone()).font(if e.current { k.ty.ui_medium } else { k.ty.ui }).color(c.text_base).truncate().key("subject").grow(1.0).min_w(0.0));
     if e.done {
-        r = r.child(icon(&icons::CHECK, MARK).color(c.success.icon).key("tick").help("Every line of this commit that counts is seen"));
+        r = r.child(icon(&ic::CHECK, MARK).color(c.success.icon).key("tick").help("Every line of this commit that counts is seen"));
     } else if e.half {
-        r = r.child(icon(&icons::MINUS, MARK).color(c.success.icon).key("tick-half").help(super::commitpick::FOOTER));
+        r = r.child(icon(&ic::MINUS, MARK).color(c.success.icon).key("tick-half").help(super::commitpick::FOOTER));
     }
     r = r.child(text(e.age.clone()).font(k.ty.small).color(c.text_faint).single_line().key("age"));
     if e.adds > 0 || e.dels > 0 {

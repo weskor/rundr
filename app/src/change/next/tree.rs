@@ -1,13 +1,16 @@
 //! The file tree of the `next` view, as OpenCode draws its Review tree (`rune_theme_opencode::tree_icons`, the kit's `Tree` in its style): 28 pt rows,
 //! 21.5 per level, folders as a chevron alone, a grey badge for the file's type, the name in 12/500, the pressed overlay on the selected row. Under
 //! a 28 pt filter that has no fill until it is used. Nothing but what a file is: no counts (they are in the row's tooltip), a letter only for a
-//! file added, deleted or renamed, and a viewed file has its name faint and a check where the letter would be.
+//! file added, deleted or renamed, and a viewed file has its badge faint and a check where the letter would be (the name is `PIERRE`'s 12/500 in the muted ink).
 
-use super::super::tree::{self, Mark, Model, Node};
+use super::super::tree::{self, Mark, Model, Node, Scope};
 use super::super::ChangeView;
+use opencode_ui::popup::{Align, Menu, MenuButton as _};
+use rundr_explain::kinds::Kind;
 use super::frame::ROW_H;
 use crate::state::Rundr;
 use opencode_ui::palette::{Pal, kit};
+use opencode_ui::focus::FocusExt as _;
 use rune::{El, Key, KeyEvent, Tx, col, el, icon, row, text};
 use rune_kit::{Kit, Tree, TreeItem};
 use rune_theme_opencode::{icons as ic, tree_icons};
@@ -44,11 +47,79 @@ struct Decor {
     query: String,
 }
 
-/// The column at `width`: the filter, then the tree.
+/// The column at `width`: the filter and, at its end, the funnel; then the tree.
 pub fn column(s: &Rundr, v: &ChangeView, p: &'static Pal, width: f32) -> El {
     let nk = kit(p);
-    let filter = filter(s, p);
-    col().key("chg-tree").w(width).h_full().child(filter).child(rows(s, v, p, nk))
+    let top = row().key("change-tree-top").w_full().items_center().child(filter(s, p).grow(1.0).min_w(0.0)).child(funnel(s, v, p));
+    col().key("chg-tree").w(width).h_full().child(top).child(rows(s, v, p, nk))
+}
+
+/// The funnel, 24 x 24 at the filter's end (STUDY 4.4): it opens the menu of what the tree lists, the scope and the kinds. Lit while the tree is narrowed.
+const FUNNEL: &str = "change-tree-funnel";
+
+fn funnel(s: &Rundr, v: &ChangeView, p: &'static Pal) -> El {
+    let narrowed = v.tree.scope != Scope::Changed || v.tree.kind.is_some();
+    let open = s.oc.popup.open_at(FUNNEL);
+    let b = el()
+        .key(FUNNEL)
+        .size(24.0, 24.0)
+        .radius(6.0)
+        .center()
+        .fill(if open { p.layer2 } else { rune::Color::TRANSPARENT })
+        .hover(if open { p.layer2 } else { p.hover })
+        .press(p.pressed)
+        .hover_motion(opencode_ui::style::INSTANT, opencode_ui::style::INSTANT)
+        .role("button")
+        .label("Files shown")
+        .help("Files shown")
+        .expanded(open)
+        .child(icon(&ic::SLIDERS, 16.0).color(if narrowed { p.text } else { p.icon }));
+    row().key("change-tree-funnel-slot").w(32.0).h(28.0).pr(8.0).items_center().child(super::super::view::leaves_keys(b).menu_button(FUNNEL, |s: &mut Rundr, tx: &mut Tx| open_funnel(s, tx)))
+}
+
+/// What the menu stands on: the scope, and while it is the changed files, the kind each of them has.
+fn funnel_menu(v: &ChangeView) -> Menu {
+    let mut menu = Menu::new("Files shown").align(Align::End).min_width(200.0);
+    menu = menu.item(row_of("scope-changed", "Changed files", true).checked(v.tree.scope == Scope::Changed)).item(row_of("scope-all", "All files", true).checked(v.tree.scope == Scope::All));
+    let counts = v.kind_counts();
+    if v.tree.scope == Scope::Changed && v.index.is_some() && counts.iter().filter(|n| **n > 0).count() >= 2 {
+        menu = menu.separator().group("Kind").item(row_of("kind-all", &format!("Every kind \u{b7} {}", counts.iter().sum::<usize>()), true).checked(v.tree.kind.is_none()));
+        for (kind, n) in Kind::ALL.into_iter().zip(counts).filter(|(_, n)| *n > 0) {
+            let off = kind == Kind::Tests && v.hide_tests;
+            let mut item = row_of(&format!("kind-{}", kind.word()), &format!("{} \u{b7} {n}", kind.label()), !off).checked(v.tree.kind == Some(kind));
+            if off {
+                item = item.hint("Hidden: turn off Hide test files (space h)");
+            }
+            menu = menu.item(item);
+        }
+    }
+    menu
+}
+
+fn row_of(id: &str, title: &str, enabled: bool) -> opencode_ui::popup::Item {
+    super::host::cmd(id, title, "", enabled)
+}
+
+fn open_funnel(s: &mut Rundr, tx: &mut Tx) {
+    let Some(id) = s.change_front().map(str::to_owned) else { return };
+    let Some(v) = s.changes.get(&id) else { return };
+    let menu = funnel_menu(v);
+    s.next_menu(menu, FUNNEL, tx, |s: &mut Rundr, pick: Option<&str>, tx: &mut Tx| match pick {
+        Some("scope-changed") => s.change_tree_scope(Scope::Changed, tx),
+        Some("scope-all") => s.change_tree_scope(Scope::All, tx),
+        Some("kind-all") => s.change_tree_kind(None, tx),
+        Some(id) => {
+            if let Some(kind) = Kind::ALL.into_iter().find(|k| id == format!("kind-{}", k.word())) {
+                s.change_tree_kind(Some(kind), tx);
+            }
+        }
+        None => {}
+    });
+}
+
+/// The funnel's menu open, for a scene.
+pub fn open_in_scene(s: &mut Rundr) {
+    open_funnel(s, &mut Tx::default());
 }
 
 /// The filter: 28 pt, no fill until hovered or focused, a magnifier and "Filter files".
@@ -104,7 +175,7 @@ fn rows(s: &Rundr, v: &ChangeView, p: &'static Pal, nk: &'static Kit) -> El {
         .build(s, nk)
         .grow(1.0)
         .min_h(0.0)
-        .focus_ring(1.0, -1.0, nk.c.border_focus)
+        .focus_inset(p)
         // The kit's own handler is replaced: the arrows only move the row, Enter and a press select, and the leader keys work inside.
         .on_key(|s: &mut Rundr, ev: &KeyEvent, tx: &mut Tx| s.change_tree_key(ev, tx))
 }
@@ -120,9 +191,10 @@ fn item(d: &Decor, n: &Node) -> TreeItem {
     if let Some(word) = tree::mark_in(&n.name, &d.query) {
         item = item.highlight(word);
     }
-    // Outside the totals (a lock file, a deleted or binary file), and viewed: faint.
+    // Outside the totals (a lock file, a deleted or binary file), and viewed: the badge is faint. The name keeps the muted ink, which is 4.5:1 or more on the
+    // tree's fill in both appearances where the faint one is not (the viewed check and the letter say the rest).
     if viewed || e.dimmed {
-        item = item.label_color(d.faint);
+        item = item.icon_color(d.faint);
     }
     let counts = format!("+{} \u{2212}{}", e.added, e.removed);
     let (letter, ink) = match e.mark {

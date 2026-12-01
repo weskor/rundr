@@ -598,7 +598,7 @@ pub struct StaleFrom {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum InstructionsScope {
-    /// The Settings window's text (`explain_instructions`).
+    /// The Settings page's text (`explain_instructions`).
     Global,
     /// The repository's own, kept in rundr's state.
     Repo,

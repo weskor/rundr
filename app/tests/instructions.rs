@@ -42,13 +42,25 @@ impl Tree {
         found[0]["text"].as_str().unwrap_or_default().to_owned()
     }
 
-    /// The ids of the pop-up menu that is open, in order (empty with none).
+    /// The ids of the drawn menu that is open, in order (empty with none).
     fn menu(&self) -> Vec<String> {
-        self.0["popupMenu"]["items"].as_array().map(|items| items.iter().filter_map(|i| i["id"].as_str().map(str::to_owned)).collect()).unwrap_or_default()
+        self.menu_rows().into_iter().map(|(id, _)| id).collect()
     }
 
     fn menu_titles(&self) -> Vec<String> {
-        self.0["popupMenu"]["items"].as_array().map(|items| items.iter().filter_map(|i| i["title"].as_str().map(str::to_owned)).collect()).unwrap_or_default()
+        self.menu_rows().into_iter().map(|(_, title)| title).collect()
+    }
+
+    /// The rows of the open menu (`popup-item-<id>`), top to bottom: the id and the words.
+    fn menu_rows(&self) -> Vec<(String, String)> {
+        let mut rows: Vec<(f64, String, String)> = self.0["elements"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|e| Some((e["rect"][1].as_f64()?, e["key"].as_str()?.strip_prefix("popup-item-")?.to_owned(), e["label"].as_str().or(e["text"].as_str()).unwrap_or_default().to_owned())))
+            .collect();
+        rows.sort_by(|a, b| a.0.total_cmp(&b.0));
+        rows.into_iter().map(|(_, id, title)| (id, title)).collect()
     }
 }
 
@@ -88,12 +100,13 @@ impl Script {
         self
     }
 
-    /// A right-press on the element, which opens its pop-up menu, and the pick of its item `id`.
+    /// A right-press on the element, which opens its drawn menu, and a press on its row `id` once it has opened.
     fn menu(&mut self, key: &str, id: &str) -> &mut Script {
         let t = self.t;
         self.push(json!({ "t": t, "type": "secondary-click", "key": key }));
+        self.t += 0.4;
         let t = self.t;
-        self.push(json!({ "t": t, "type": "menu-pick", "id": id }))
+        self.push(json!({ "t": t, "type": "tap", "key": format!("popup-item-{id}") }))
     }
 
     /// The right-press alone: the menu is open in the tree.

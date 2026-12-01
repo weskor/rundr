@@ -396,7 +396,7 @@ fn each_option_is_a_command_that_writes_settings_json_and_every_view_takes_it() 
     assert_eq!((written()["change_wrap"].clone(), both(&s).2, both(&s).3), (serde_json::json!(true), true, true));
     run(&mut s, serde_json::json!({ "name": "wrap", "value": "toggle" }), &mut tx);
     assert_eq!(written()["change_wrap"], false);
-    // The style: next, and by name; the Settings window's own key.
+    // The style: next, and by name; the Settings page's own key.
     run(&mut s, serde_json::json!({ "name": "style" }), &mut tx);
     assert_eq!(written()["change_style"], "bars");
     run(&mut s, serde_json::json!({ "name": "style", "value": "next" }), &mut tx);
@@ -421,7 +421,7 @@ fn a_hand_edit_of_settings_json_is_taken_by_the_views_too() {
     let mut tx = Tx::default();
     s.run_as("change.option", serde_json::json!({ "name": "wrap" }), false, &mut tx);
     assert!(s.changes["sp1"].wrap);
-    // The file changes under the window (an editor, or the Settings window): the next look at it puts the settings into the views.
+    // The file changes under the window (an editor, or the Settings page): the next look at it puts the settings into the views.
     std::thread::sleep(std::time::Duration::from_millis(20));
     let text = serde_json::to_string(&serde_json::json!({ "change_wrap": false, "change_hide_whitespace": true })).unwrap();
     std::fs::write(crate::settings::file("settings.json"), text).unwrap();

@@ -130,7 +130,7 @@ pub(super) fn thread_row(v: &ChangeView, l: &Look, k: &Kit, t: usize, here: bool
             .pl(TEXT_PAD)
             .pr(TRAIL)
             .child(text(words).font(l.small).color(l.muted).truncate().min_w(0.0).shrink().key("folded"))
-            .child(icon(&icons::CHEVRON_DOWN, layout::icon::SMALL).color(l.muted).key("unfold-icon").a11y_hidden());
+            .child(icon(&ic::CHEVRON_DOWN, layout::icon::SMALL).color(l.muted).key("unfold-icon").a11y_hidden());
         let inner = row().key("inner").w_full().h(FOLDED_H).items_center().child(lead(v, l, glyph(), Some(FOLDED_H))).child(cell);
         let r = row().w_full().h(FOLDED_H).items_center().fill(fill).hover(l.hover).cursor(Cursor::Pointer).role("button").label(unfold.clone()).help(unfold).child(pinned(inner, view_w));
         return if here { r.child(cursor_mark(l)) } else { r };
@@ -155,7 +155,7 @@ pub(super) fn thread_row(v: &ChangeView, l: &Look, k: &Kit, t: usize, here: bool
         let body = markdown(l, k, &note.body, &host);
         card = if long && !whole { card.child(col().key("clamp").w_full().max_h(CLAMP_H).clip_rounded(0.0).child(body)) } else { card.child(body) };
         if long {
-            let (words, glyph) = if whole { ("Show less", &icons::CHEVRON_UP) } else { ("Show all", &icons::CHEVRON_DOWN) };
+            let (words, glyph) = if whole { ("Show less", &icons::CHEVRON_UP) } else { ("Show all", &ic::CHEVRON_DOWN) };
             card = card.child(link_button(l, "whole", words.to_owned(), glyph, words.to_owned(), move |s: &mut Rundr, _tx: &mut Tx| s.change_thread_whole(t)));
         }
     }
@@ -168,7 +168,7 @@ pub(super) fn thread_row(v: &ChangeView, l: &Look, k: &Kit, t: usize, here: bool
             }
             card = card.child(link_button(l, "replies", "Hide replies".to_owned(), &icons::CHEVRON_UP, format!("Hide {}", replies_words(replies)), move |s: &mut Rundr, _tx: &mut Tx| s.change_thread_replies(t)));
         } else {
-            card = card.child(link_button(l, "replies", replies_words(replies), &icons::CHEVRON_DOWN, format!("Show {}", replies_words(replies)), move |s: &mut Rundr, _tx: &mut Tx| s.change_thread_replies(t)));
+            card = card.child(link_button(l, "replies", replies_words(replies), &ic::CHEVRON_DOWN, format!("Show {}", replies_words(replies)), move |s: &mut Rundr, _tx: &mut Tx| s.change_thread_replies(t)));
         }
     }
     // The edge says what kind it is without a hue: a thread that waits for an answer has the strong border, a resolved one the weak.

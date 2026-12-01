@@ -61,6 +61,8 @@ pub struct Buffer {
     pub digits: u32,
     pub columns: u32,
     parked: Parked,
+    /// Which buffer this is: a new one (even of the same file) is a new number, so what draws it knows to take its text again.
+    pub serial: u64,
     /// The diff's rows changed while the buffer was open: they are laid out again when it closes.
     stale: bool,
 }
@@ -76,6 +78,16 @@ impl Buffer {
     /// The number of lines.
     pub fn len(&self) -> usize {
         self.lines.len()
+    }
+
+    /// The whole text of the file.
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+
+    /// The lines (from 1) this change added.
+    pub fn added(&self) -> std::collections::HashSet<u32> {
+        self.changed.keys().copied().collect()
     }
 }
 
@@ -129,7 +141,9 @@ impl ChangeView {
             Some(open) => open.parked,
             None => Parked { rows: std::mem::take(&mut self.rows), cursor: self.cursor, search: std::mem::take(&mut self.search), visible: std::mem::take(&mut self.visible), selection: self.selection.take() },
         };
-        self.buffer = Some(Buffer { path: path.to_owned(), truncated: file.truncated, text: file.text, lines, marks, changed, digits, columns: widest, parked, stale: false });
+        static SERIALS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        let serial = SERIALS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        self.buffer = Some(Buffer { path: path.to_owned(), truncated: file.truncated, text: file.text, lines, marks, changed, digits, columns: widest, parked, serial, stale: false });
         self.rows = (1..=self.buffer.as_ref().map_or(0, |b| b.len() as u32)).map(|no| Row::Code { no }).collect();
         self.rows_rev += 1;
         self.rail.focus = false;
@@ -313,6 +327,8 @@ impl Rundr {
         }
         if !self.change_picker.is_open() {
             self.change_picker.step(ComboboxEvent::Toggle { current: None });
+            // The `next` view's palette has a field of its own, empty each time it opens.
+            self.next_files.open();
         }
         true
     }

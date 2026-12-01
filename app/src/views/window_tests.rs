@@ -299,10 +299,10 @@ fn element(rt: &Runtime<Rundr>, key: &str) -> rune::ElementInfo {
 #[test]
 fn a_space_that_is_its_own_entry_has_its_avatar_in_herdr_apps_colour_with_its_letter() {
     let rt = window("avatars", SIZE, ChromeInsets::default(), Sidebar::Scene);
-    // Nine spaces notes, api, docs, émile, 日本語, ~, web, ops, ßeta: the hues in order, the home folder's none (the first).
-    for (id, hex, letter) in [("sp1", "#22a99aff", "N"), ("sp2", "#e3814fff", "A"), ("sp4", "#8b7cf6ff", "\u{c9}"), ("sp6", "#22a99aff", "~"), ("sp9", "#e3814fff", "SS")] {
+    // Nine spaces notes, api, docs, émile, 日本語, ~, web, ops, ßeta: the hues in order, the home folder's none (the first); each is the theme's own tile of its hue.
+    for (id, hue, letter) in [("sp1", "ansi6", "N"), ("sp2", "ansi3", "A"), ("sp4", "ansi5", "\u{c9}"), ("sp6", "ansi6", "~"), ("sp9", "ansi3", "SS")] {
         let avatar = element(&rt, &format!("avatar-{id}"));
-        assert_eq!(avatar.fill.hex(), hex, "{id}: colour");
+        assert_eq!(avatar.fill.hex(), crate::theme::space_mark(hue, true).hex(), "{id}: colour");
         assert_eq!((avatar.rect[2], avatar.rect[3]), (18.0, 18.0), "{id}: 18 points, as in herdr-app");
         assert_eq!(said_under(&rt, &avatar.path).as_deref(), Some(letter), "{id}: the first letter of the space's name");
         let row = rect(&rt, &format!("space-{id}"));

@@ -245,7 +245,7 @@ impl Default for Speech {
 }
 
 impl Speech {
-    /// Whether narration can be spoken in this window (for the Settings window's rows and the mute button's tooltip).
+    /// Whether narration can be spoken in this window (for the Settings page's rows and the mute button's tooltip).
     pub fn available(&self) -> bool {
         self.allowed && !self.failed
     }

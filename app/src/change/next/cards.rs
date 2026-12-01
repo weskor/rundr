@@ -1,9 +1,9 @@
-//! The three cards that hang under a line in the `next` diff, OpenCode's way: a flat `layer1` fill with 6 pt corners, 12 in from each side and 8 from the
-//! top and bottom of its slot, no outline and no rule; 13/440 text on 20, the author in the medium weight, times and counts faint.
+//! The three cards that hang under a line in the `next` diff, OpenCode's way: a flat `layer1` fill with 6 pt corners and 12 pt of padding on every side (the
+//! comment card's `padding: 12`), in a slot 12 in from each side, no outline and no rule; 13/440 text on 20, the author in the medium weight, times and counts muted.
 //!
 //! - the composer: a borderless text area of three lines, then `Ask agent` and `Cancel` as ghost buttons and `Add note` as the one filled 24 pt button
 //!   (the key that adds it, and the one that cancels, are in their tooltips, not under the field);
-//! - a saved note: its place (`parse.rs:41–43`) faint, its words;
+//! - a saved note: its place (`parse.rs:41–43`) muted, its words, and at its top right a `⋯` (Edit, Delete, Copy reference) while the pointer is over it or the cursor is on it;
 //! - a thread of the request's discussion: who and how long ago, the first note as Markdown, "N replies" as a quiet text button; a resolved one folds to one 24 pt line.
 //!
 //! The cursor on a card is shown the way it is on a line: a 2 pt accent bar at its left edge and the `layer2` fill.
@@ -18,9 +18,13 @@ use super::super::{ChangeView, layout::CARD_MEASURE};
 use crate::state::Rundr;
 use opencode_ui::palette::{Pal, kit};
 use opencode_ui::style::{INSTANT, UI, UI_MED};
-use rune::{Color, El, Key, KeyEvent, Tx, col, el, row, text};
+use rune::{Color, El, Key, KeyEvent, Tx, col, el, icon, row, text};
 use rune_kit::{Markdown, MarkdownStyle, TextArea};
+use opencode_ui::popup::{Align, Menu, MenuButton as _};
+use super::host::cmd;
+use rune_theme_opencode::icons as ic;
 use rundr_explain::forge::Note;
+use rundr_explain::notes::note_anchor;
 
 /// The platform's chord that adds a note, as its tooltip says it.
 const ADD_CHORD: &str = if cfg!(target_os = "macos") { "\u{2318}\u{21a9}" } else { "Ctrl+Enter" };
@@ -34,15 +38,15 @@ pub fn card(s: &Rundr, v: &ChangeView, p: &Pal, at: Row) -> El {
     let here = v.row(v.cursor) == Some(at);
     match at {
         Row::Compose { .. } => compose(s, v, p, at),
-        Row::Saved { n, .. } => saved(v, p, at, n as usize, here),
+        Row::Saved { n, .. } => saved(v, p, at, n as usize, here, s.oc.popup.open_at(&trigger_key(n as usize))),
         Row::Thread { t, .. } => thread(v, p, at, t as usize, here),
         _ => col(),
     }
 }
 
-/// The card's frame: `layer1`, 6 pt corners, at most 640 wide, the cursor's mark on it.
+/// The card's frame: `layer1`, 6 pt corners, 12 pt of padding, at most 640 wide, the cursor's mark on it.
 fn frame(p: &Pal, at: Row, here: bool) -> El {
-    let c = col().key(row_key(at)).w_full().max_w(CARD_MEASURE).radius(6.0).fill(if here { p.layer2 } else { p.layer1 }).px(12.0).py(8.0).gap(8.0);
+    let c = col().key(row_key(at)).w_full().max_w(CARD_MEASURE).radius(6.0).fill(if here { p.layer2 } else { p.layer1 }).padding(12.0).gap(8.0);
     if here { c.child(el().key("cursor").absolute(0.0, 0.0).w(2.0).h_full().fill(p.accent).a11y_hidden()) } else { c }
 }
 
@@ -112,38 +116,93 @@ fn compose(s: &Rundr, v: &ChangeView, p: &Pal, at: Row) -> El {
     frame(p, at, false).role("group").label(what).child(input).child(buttons.child(cancel).child(add))
 }
 
+/// The key of the `⋯` of note `n`, and so of the anchor its menu opens under (the kit's `{menu}-trigger`).
+fn trigger_key(n: usize) -> String {
+    format!("note-menu-{n}-trigger")
+}
+
+/// The `⋯` of a saved note: 20×20 with 4 pt corners at the card's top right, the 16 pt dots in the muted icon ink, the `hover` and `pressed` overlays. It is
+/// there while the pointer is over the card (the card is the hover group) or the cursor is on it, and does not take the keyboard.
+fn more(p: &Pal, at: Row, n: usize, here: bool) -> El {
+    let b = el()
+        .key(trigger_key(n))
+        .size(20.0, 20.0)
+        .radius(4.0)
+        .center()
+        .hover(p.hover)
+        .press(p.pressed)
+        .hover_motion(INSTANT, INSTANT)
+        .role("button")
+        .label("More options")
+        .help("More options")
+        .child(icon(&ic::OUTLINE_DOTS, 16.0).color(p.icon_muted))
+        .group_opacity(if here { 1.0 } else { 0.0 }, 1.0);
+    leaves_keys(b).menu_button(trigger_key(n), move |s: &mut Rundr, tx: &mut Tx| s.next_note_menu_open(at, n, tx))
+}
+
 /// A saved note: where it is, and what it says.
-fn saved(v: &ChangeView, p: &Pal, at: Row, n: usize, here: bool) -> El {
+fn saved(v: &ChangeView, p: &Pal, at: Row, n: usize, here: bool, menu_open: bool) -> El {
     let Some(note) = v.notes.get(n) else { return col() };
     let base = note.path.rsplit('/').next().unwrap_or(&note.path).to_owned();
     let place = match note.scope {
         rundr_explain::model::NoteScope::Hunk => format!("{base} \u{b7} hunk"),
         rundr_explain::model::NoteScope::Line => v.note_line(n).map_or(base, |(anchor, _)| anchor.rsplit_once('/').map_or(anchor.clone(), |(_, rest)| rest.to_owned())),
     };
-    let mut c = leaves_keys(frame(p, at, here).role("note").label(format!("Note: {}", note.body))).on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.next_card_press(at, tx));
-    let mut head = row().key("head").w_full().gap(8.0).center_y().child(text(place).font(SMALL).color(p.faint).truncate().min_w(0.0).shrink().key("place"));
+    // A press on a card puts the cursor on it.
+    let mut c = leaves_keys(frame(p, at, here).hover_group().role("note").label(format!("Note: {}", note.body))).on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.next_card_press(at, tx));
+    let mut head = row().key("head").w_full().gap(8.0).center_y().min_h(20.0).child(text(place).font(SMALL).color(p.muted).truncate().min_w(0.0).shrink().key("place"));
     if let Some(origin) = v.note_origin(n) {
-        head = head.child(text(origin).font(SMALL).color(p.faint).single_line().key("commit"));
+        head = head.child(text(origin).font(SMALL).color(p.muted).single_line().key("commit"));
     }
-    // A press on a card puts the cursor on it, and with the cursor on it the card offers what `e` and `d d` do.
-    if here {
-        head = head
-            .child(ghost(p, "note-edit", "Edit", "Edit this note (e)".to_owned()).on_press_tx(|s: &mut Rundr, tx: &mut Tx| s.next_note_act(Act::NoteEdit, tx)))
-            .child(ghost(p, "note-delete", "Delete", "Delete this note (d d)".to_owned()).on_press_tx(|s: &mut Rundr, tx: &mut Tx| s.next_note_act(Act::NoteDelete, tx)));
-    }
+    head = head.child(row().key("space").grow(1.0).min_w(0.0).a11y_hidden()).child(more(p, at, n, here || menu_open));
     c = c.child(head).child(text(note.body.clone()).font(BODY).color(p.text).wrap().key("body"));
     if let Some(words) = super::super::sendview::sent_words(&note, rundr_core::model::now_ms()) {
-        c = c.child(text(words).font(SMALL).color(p.faint).key("sent"));
+        c = c.child(text(words).font(SMALL).color(p.muted).key("sent"));
     }
     c
 }
 
-/// Who wrote a note and how long ago: the name in the medium weight, the time faint.
+/// What "Copy reference" copies for note `n`: `path:line`, or `path:start-end` for a note on several lines.
+fn reference(v: &ChangeView, n: usize) -> Option<String> {
+    let note = v.notes.get(n)?;
+    let hunk = v.index.as_ref().and_then(|i| i.files.iter().find(|f| f.path == note.path)).and_then(|f| f.hunks.iter().find(|h| h.id == note.hunk_id));
+    Some(note_anchor(&note, hunk).reference)
+}
+
+impl Rundr {
+    /// A press on a card's `⋯`: the cursor goes to the card, and its menu opens under the button (`opencode-ui`'s popup): Edit and Delete (what `e` and `d d`
+    /// do) and Copy reference. A key it does not use closes it and is the view's, and the wheel closes it.
+    pub fn next_note_menu_open(&mut self, at: Row, n: usize, tx: &mut Tx) {
+        self.next_card_press(at, tx);
+        let menu = Menu::new("Note").align(Align::End).min_width(160.0).item(cmd("edit", "Edit", "e", true)).item(cmd("delete", "Delete", "d d", true)).item(cmd("copy", "Copy reference", "", true));
+        self.next_menu(menu, &trigger_key(n), tx, move |s: &mut Rundr, id: Option<&str>, tx: &mut Tx| match id {
+            Some("edit") => {
+                s.next_card_press(at, tx);
+                s.next_note_act(Act::NoteEdit, tx);
+            }
+            Some("delete") => {
+                s.next_card_press(at, tx);
+                s.next_note_act(Act::NoteDelete, tx);
+            }
+            Some("copy") => s.next_note_copy(n, tx),
+            _ => {}
+        });
+    }
+
+    /// "Copy reference": `path:line` of note `n` is on the clipboard, and a toast says so.
+    pub fn next_note_copy(&mut self, n: usize, tx: &mut Tx) {
+        let Some(text) = self.change_front().and_then(|id| self.changes.get(id)).and_then(|v| reference(v, n)) else { return };
+        tx.copy(text.clone());
+        self.toast("Reference copied", text, false, None);
+    }
+}
+
+/// Who wrote a note and how long ago: the name in the medium weight, the time muted.
 fn byline(p: &Pal, note: &Note, now_ms: u64) -> El {
     let who = if note.author.is_empty() { "someone" } else { note.author.as_str() };
     let mut line = row().key("byline").center_y().gap(8.0).min_w(0.0).child(text(who.to_owned()).font(UI_MED).color(p.text).single_line().key("author"));
     if let Some(at) = note.created_at {
-        line = line.child(text(overview::ago(now_ms, at)).font(SMALL).color(p.faint).single_line().key("age"));
+        line = line.child(text(overview::ago(now_ms, at)).font(SMALL).color(p.muted).single_line().key("age"));
     }
     line
 }
@@ -165,6 +224,113 @@ fn markdown(p: &Pal, source: &str, host: &str) -> El {
         .link_help(|url| Some(url.to_owned()))
         .build(kit(p))
         .key("body")
+}
+
+/// What a long first note shows before "Show all": at most this many lines of its source (a blank line counts) and this many characters.
+const PREVIEW_LINES: usize = 3;
+const PREVIEW_CHARS: usize = 280;
+
+/// The opening of a fenced code block (`` ``` `` or `~~~`, three or more): the character and how many.
+fn fence_open(line: &str) -> Option<(char, usize)> {
+    let line = line.trim_start();
+    let c = line.chars().next().filter(|c| matches!(c, '`' | '~'))?;
+    let n = line.chars().take_while(|x| *x == c).count();
+    (n >= 3).then_some((c, n))
+}
+
+/// Whether `line` closes the fence `(c, n)` opened.
+fn fence_closes(line: &str, (c, n): (char, usize)) -> bool {
+    let line = line.trim();
+    line.chars().count() >= n && line.chars().all(|x| x == c)
+}
+
+/// The blocks of Markdown source: runs of lines that a blank line ends, except inside a fenced code block, which is one block with its fences.
+fn blocks(source: &str) -> Vec<Vec<&str>> {
+    let (mut out, mut block): (Vec<Vec<&str>>, Vec<&str>) = (Vec::new(), Vec::new());
+    let mut fence: Option<(char, usize)> = None;
+    for line in source.trim().lines() {
+        if let Some(open) = fence {
+            block.push(line);
+            if fence_closes(line, open) {
+                fence = None;
+                out.push(std::mem::take(&mut block));
+            }
+        } else if line.trim().is_empty() {
+            if !block.is_empty() {
+                out.push(std::mem::take(&mut block));
+            }
+        } else {
+            // A fence also ends the paragraph above it.
+            if let Some(open) = fence_open(line) {
+                if !block.is_empty() {
+                    out.push(std::mem::take(&mut block));
+                }
+                fence = Some(open);
+            }
+            block.push(line);
+        }
+    }
+    if !block.is_empty() {
+        out.push(block);
+    }
+    out
+}
+
+/// `line` cut to `room` characters at its last space, and an ellipsis.
+fn clipped(line: &str, room: usize) -> String {
+    let head: String = line.chars().take(room).collect();
+    let at = head.rfind(char::is_whitespace).filter(|at| *at > 0).unwrap_or(head.len());
+    format!("{}\u{2026}", head[..at].trim_end())
+}
+
+/// A block that does not fit: its first lines, or for a fenced block its first lines inside the fence, which is closed again. A paragraph ends in an ellipsis.
+fn cut(block: &[&str]) -> String {
+    let fence = fence_open(block[0]);
+    let (opening, rest) = if fence.is_some() { (Some(block[0]), &block[1..]) } else { (None, block) };
+    let closed = fence.is_some_and(|f| rest.last().is_some_and(|l| fence_closes(l, f)));
+    let content = if closed { &rest[..rest.len() - 1] } else { rest };
+    let mut out: Vec<String> = opening.map(str::to_owned).into_iter().collect();
+    let (mut room, mut said) = (PREVIEW_CHARS, 0);
+    for line in content.iter().take(PREVIEW_LINES) {
+        let n = line.chars().count();
+        if n > room {
+            out.push(if fence.is_some() { line.chars().take(room).collect() } else { clipped(line, room) });
+            said += 1;
+            break;
+        }
+        out.push((*line).to_owned());
+        room -= n;
+        said += 1;
+    }
+    match fence {
+        Some((c, n)) => out.push(c.to_string().repeat(n)),
+        None if said < content.len() => {
+            if let Some(last) = out.last_mut().filter(|l| !l.ends_with('\u{2026}')) {
+                last.push('\u{2026}');
+            }
+        }
+        None => {}
+    }
+    out.join("\n")
+}
+
+/// The part of a long note the card shows before "Show all": whole blocks while they fit in [`PREVIEW_LINES`] lines and [`PREVIEW_CHARS`] characters, and the
+/// first block cut to that when it alone does not. What is hidden is not in the card at all, so no box of it is cut through or lies under the button.
+pub(super) fn preview(source: &str) -> String {
+    let (mut shown, mut lines, mut chars): (Vec<String>, usize, usize) = (Vec::new(), 0, 0);
+    for (i, block) in blocks(source).iter().enumerate() {
+        let size: usize = block.iter().map(|l| l.chars().count()).sum();
+        let used = lines + usize::from(i > 0) + block.len();
+        if used > PREVIEW_LINES || chars + size > PREVIEW_CHARS {
+            if i == 0 {
+                shown.push(cut(block));
+            }
+            break;
+        }
+        shown.push(block.join("\n"));
+        (lines, chars) = (used, chars + size);
+    }
+    shown.join("\n\n")
 }
 
 /// A quiet text button inside a card: muted words, the hover fill, no keyboard.
@@ -194,7 +360,7 @@ fn thread(v: &ChangeView, p: &Pal, at: Row, t: usize, here: bool) -> El {
             .role("button")
             .label(unfold.clone())
             .help(unfold)
-            .child(text(format!("\u{2713} {words}")).font(SMALL).color(p.faint).truncate().min_w(0.0).shrink().key("folded"));
+            .child(text(format!("\u{2713} {words}")).font(SMALL).color(p.muted).truncate().min_w(0.0).shrink().key("folded"));
         return leaves_keys(r).on_press_tx(move |s: &mut Rundr, tx: &mut Tx| {
             s.change_thread_fold(t);
             tx.blur();
@@ -206,7 +372,7 @@ fn thread(v: &ChangeView, p: &Pal, at: Row, t: usize, here: bool) -> El {
         head = head.child(byline(p, note, now_ms));
     }
     if e.is_resolved() {
-        head = head.child(text("Resolved").font(SMALL).color(p.faint).single_line().key("resolved"));
+        head = head.child(text("Resolved").font(SMALL).color(p.muted).single_line().key("resolved"));
     }
     head = head.child(row().key("space").grow(1.0).min_w(0.0).a11y_hidden());
     if e.is_resolved() {
@@ -215,10 +381,11 @@ fn thread(v: &ChangeView, p: &Pal, at: Row, t: usize, here: bool) -> El {
     let mut c = leaves_keys(frame(p, at, here).role("group").label(format!("{} discussion, {}, {who}", forge_words(v), state_word(e)))).on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.next_card_press(at, tx));
     c = c.child(head);
     if let Some(note) = first {
-        let long = note.body.lines().count() > 3 || note.body.chars().count() > 280;
+        // A long note shows its first words, not all of it: what is not shown is not drawn, so nothing is cut through (and nothing overlaps "Show all").
+        let long = note.body.trim_end().lines().count() > PREVIEW_LINES || note.body.chars().count() > PREVIEW_CHARS;
         let whole = v.discuss.whole_open(t);
-        let body = markdown(p, &note.body, &v.discuss.host);
-        c = if long && !whole { c.child(col().key("clamp").w_full().max_h(60.0).clip_rounded(0.0).child(body)) } else { c.child(body) };
+        let shown = if long && !whole { preview(&note.body) } else { note.body.clone() };
+        c = c.child(markdown(p, &shown, &v.discuss.host));
         if long {
             let words = if whole { "Show less" } else { "Show all" };
             c = c.child(quiet(p, "whole", words.to_owned(), words.to_owned(), move |s: &mut Rundr, _tx: &mut Tx| s.change_thread_whole(t)));

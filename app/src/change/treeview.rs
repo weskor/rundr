@@ -11,7 +11,8 @@ use super::{ChangeView, files::Files};
 use crate::state::Rundr;
 use rune::{Cursor, Drag, El, Key, KeyEvent, Phase, TextStyle, Tx, col, el, icon, row, text};
 use rune_kit::{Kit, SegmentedControl, TextInput, Tree, TreeItem, TreeRow, TreeStyle};
-use rune_theme_opencode::file_icons;
+use opencode_ui::focus::FocusExt as _;
+use rune_theme_opencode::tree_icons;
 use rune_theme_opencode::icons as ic;
 use rundr_explain::coverage::Tick;
 use rundr_explain::kinds::Kind;
@@ -233,7 +234,7 @@ fn rows(s: &Rundr, v: &ChangeView, k: &Kit, look: &Look) -> El {
         del_dim: k.alpha(c.danger.icon, 0.5),
     });
     let font = ty::row_title(k, true);
-    let mut style = TreeStyle::from_kit(k).label(font, c.text_base, c.text_base).chevron(&crate::icons::CHEVRON_DOWN).radius(k.radius.md);
+    let mut style = TreeStyle::from_kit(k).label(font, c.text_base, c.text_base).chevron(&ic::CHEVRON_DOWN).radius(k.radius.md);
     style.row_height = ROW_H;
     style.indent = space::INSET;
     // The rows are the rail's shape: their fill is inset `space::SM` from the panel's edge (the tree below is padded by it) with the content on the glyph line.
@@ -247,8 +248,8 @@ fn rows(s: &Rundr, v: &ChangeView, k: &Kit, look: &Look) -> El {
         .grow(1.0)
         .px(space::SM)
         .min_h(0.0)
-        // The ring that says the tree has the keys: a point wide, inside the panel.
-        .focus_ring(1.0, -1.0, c.border_focus)
+        // The ring that says the tree has the keys: the app's one focus ring (2 points, inside the panel).
+        .focus_inset(crate::theme::pal(k.dark))
         // The kit's own handler is replaced: the arrows only move the row, Enter and a press select, and the leader keys work inside.
         .on_key(|s: &mut Rundr, ev: &KeyEvent, tx: &mut Tx| s.change_tree_key(ev, tx))
 }
@@ -264,7 +265,7 @@ fn item(d: &Decor, n: &Node, r: &TreeRow) -> TreeItem {
         };
     }
     let e = n.data.clone().unwrap_or_default();
-    let mut item = TreeItem::new(n.name.clone()).icon(file_icons::file(&n.path));
+    let mut item = TreeItem::new(n.name.clone()).icon(tree_icons::file(&n.path).icon());
     if let Some(word) = tree::mark_in(&n.name, &d.query) {
         item = item.highlight(word);
     }

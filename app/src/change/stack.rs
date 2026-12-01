@@ -15,10 +15,9 @@ use super::view::{self, ADV, CodeLine, LINE_H, Look};
 use super::ChangeView;
 use crate::state::Rundr;
 use crate::views;
-use rune::{Cursor, ScrollSpec, Tx, col, el, icon, row, text, El};
+use rune::{Cursor, ScrollSpec, Tx, col, el, row, text, El};
 use rune_kit::diff::LineKind;
 use rune_kit::Kit;
-use rune_theme_opencode::file_icons;
 use rundr_explain::model::{ExcerptNote, ExcerptRef, Step};
 
 /// The rows a header and its rule take in the scroll (`HEAD_H` is 41 and a row 20, so a header rounds up to three).
@@ -116,7 +115,7 @@ pub(super) struct Reading<'a> {
 /// (see [`open_head`]), and the words are in the trailing space, so `+N −M` stays on column D.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn head(l: &Look, digits: u32, key: String, path: &str, title: String, adds: usize, dels: usize, open: Option<String>) -> El {
-    let kind = icon(file_icons::file(path), ICON).key("file-icon").a11y_hidden();
+    let kind = crate::icons::badge(path, ICON, l.icon).key("file-icon").a11y_hidden();
     let mut cell = row()
         .key("cell")
         .grow(1.0)

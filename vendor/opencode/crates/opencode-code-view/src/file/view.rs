@@ -4,7 +4,7 @@ use std::ops::Range;
 use std::rc::Rc;
 
 use rune::{
-    Anim, Color, Drag, El, GrowthSpec, Phase, ScrollSpec, Tx, col, memo, rich, row, text,
+    Anim, Color, Drag, El, GrowthSpec, Phase, ScrollSpec, Tx, col, el, memo, rich, row, text,
 };
 use rune_kit::ScrollBar;
 use rune_kit::diff::Side;
@@ -213,6 +213,10 @@ fn gutter_base(l: &CodeLook, st: &CodeDocState, n: u32, fill: Color, num_color: 
         .justify_end()
         .items_start()
         .child(text(n.to_string()).font(l.mono).color(num_color));
+    // rundr's patch: a line the host marks as added has a diff's bar over its number cell's left edge.
+    if st.is_added(n) {
+        gutter = gutter.child(el().key("bar").absolute(0.0, 0.0).w(crate::BAR_W).h_full().fill(l.add.bar));
+    }
     // Unwrapped, the numbers hold to the left edge over the code scrolling under them.
     if !st.wrap() {
         gutter = gutter.fill(fill).sticky_left(0.0);
@@ -338,6 +342,7 @@ impl<S: 'static> Inner<S> {
                 notes_version,
                 quiet,
                 cursor,
+                (st.is_added(n), st.marked(n)),
             ),
             || {
                 let line = self.line_row(st, n, hl_hash, matches, selected, quiet);
@@ -364,8 +369,19 @@ impl<S: 'static> Inner<S> {
         quiet: bool,
     ) -> El {
         let l = &self.look;
-        let fill = if selected { l.selected } else { l.bg };
-        let num_color = if selected { l.selected_number } else { l.faint };
+        // rundr's patch: a line the host marks as added keeps a diff's added tint (under the selection's wash, as a diff's is), and its number the bar's colour.
+        let added = st.is_added(n);
+        let fill = match (selected, added) {
+            (true, true) => l.picked.add,
+            (true, false) => l.selected,
+            (false, true) => l.add.line,
+            (false, false) => l.bg,
+        };
+        let num_color = match (selected, added) {
+            (true, _) => l.selected_number,
+            (false, true) => l.add.number,
+            (false, false) => l.faint,
+        };
         let get_mut = self.v.get_mut.clone();
         let notes = self.v.notes.clone();
         let gutter = gutter_base(l, st, n, fill, num_color).on_drag(move |s: &mut S, d: &mut Drag, tx: &mut Tx| {
@@ -448,11 +464,26 @@ impl<S: 'static> Inner<S> {
         }
         // A selected line keeps its fill under the pointer, as session-ui sets it outright; and
         // a line redrawn under a still pointer has lost its hover until it moves.
-        if selected || quiet {
+        // rundr's patch: the host's cursor is the hover fill over the whole row and an accent bar on its left edge; an added line lights under no pointer.
+        if st.marked(n) {
+            line = line.child(cursor_mark(&self.pal));
+        }
+        if selected || quiet || added {
             return line;
         }
         line.hover(l.hover).hover_motion(INSTANT, INSTANT)
     }
+}
+
+/// rundr's patch: the mark of the host's cursor on a line (the diff's own, `diff/view.rs`).
+fn cursor_mark(p: &Pal) -> El {
+    el().key("cursor")
+        .absolute(0.0, 0.0)
+        .w_full()
+        .h_full()
+        .fill(p.hover)
+        .a11y_hidden()
+        .child(el().key("cursor-bar").absolute(0.0, 0.0).w(crate::BAR_W).h_full().fill(p.accent))
 }
 
 /// A file view's selected lines as a comment's (a file's lines have no side).

@@ -727,10 +727,11 @@ impl DiffDocState {
             }
             for gap in 0..=file.hunks.len() {
                 let g = self.gaps[f][gap];
-                let (top, bottom) = self.ui[f].folds[gap].shown(g.len);
+                // rundr's patch: a bare doc (an excerpt) has the hunk's lines and no separators.
+                let (top, bottom) = if self.host.bare { (0, 0) } else { self.ui[f].folds[gap].shown(g.len) };
                 let ctx = |k: u32| DiffRow::Ctx { f: fu, old: g.old + k, new: g.new + k };
                 rows.extend((0..top).map(ctx));
-                let hidden = g.len.map(|n| n.saturating_sub(top + bottom));
+                let hidden = if self.host.bare { None } else { g.len.map(|n| n.saturating_sub(top + bottom)) };
                 let first_row = rows.len() as u32;
                 if hidden.is_some_and(|n| n > 0) {
                     rows.push(DiffRow::Gap { f: fu, gap: gap as u32 });
@@ -781,7 +782,17 @@ impl DiffDocState {
         self.refind();
     }
 
+    /// rundr's patch: a row's key, its file number offset by the host's `key_base` (one doc per excerpt on a page: their keys must differ).
     fn key_of(&self, r: DiffRow) -> String {
+        let key = self.key_of_file(r);
+        if self.host.key_base == 0 {
+            return key;
+        }
+        let at = format!("df{}", r.file()).len();
+        format!("df{}{}", r.file() + self.host.key_base, &key[at..])
+    }
+
+    fn key_of_file(&self, r: DiffRow) -> String {
         match r {
             DiffRow::File(f) => format!("df{f}"),
             DiffRow::Note(f) => format!("df{f}.note"),

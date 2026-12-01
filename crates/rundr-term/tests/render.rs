@@ -274,3 +274,44 @@ fn thickening_leaves_cells_and_sprites_alone() {
         }
     }
 }
+
+/// A terminal in OpenMono as the app bundles it (the three faces and its Nerd Font icons), so the pixels don't depend on the machine's fonts.
+fn open_mono() -> Terminal {
+    let files: [&[u8]; 4] = [
+        include_bytes!("../../../app/assets/fonts/OpenMono-Regular.ttf"),
+        include_bytes!("../../../app/assets/fonts/OpenMono-Bold.ttf"),
+        include_bytes!("../../../app/assets/fonts/OpenMono-Italic.ttf"),
+        include_bytes!("../../../app/assets/fonts/OpenMono-Icons.ttf"),
+    ];
+    let mut config = Config {
+        font_family: "OpenMono".into(),
+        font_size: 14.0,
+        extra_fonts: files.map(std::sync::Arc::from).to_vec(),
+        padding: [0.0, 0.0],
+        ..Config::default()
+    };
+    config.theme.bg = rundr_term::Rgb(0x21, 0x25, 0x2b);
+    Terminal::new(config)
+}
+
+#[test]
+fn nerd_font_icons_are_drawn_from_the_bundled_font() {
+    let Some(gpu) = gpu() else { return };
+    let term = open_mono();
+    shoot(&gpu, &term, true, 3.0);
+    // Powerline arrow, Font Awesome terminal, Devicons git branch, Codicons git-branch, Material Design folder: each in its own cell, a space between (an icon's ink may spill into it).
+    term.write("\x1b[2J\x1b[H\u{e0b0} \u{f121} \u{e725} \u{ea68} \u{f07b} \u{e0b2}\r\n\x1b[1;36m\u{e725} main\x1b[0m \x1b[3mitalic\x1b[0m \x1b[1mbold\x1b[0m".as_bytes());
+    let shot = shoot(&gpu, &term, true, 3.0);
+    let bg = [0x21, 0x25, 0x2b];
+    // Cells 0 (a powerline sprite), 2, 4, 6, 8 and 10 hold icons: not one is blank.
+    for col in [0, 2, 4, 6, 8, 10] {
+        assert!(shot.inked(col, 0, bg), "cell {col} holds an icon, not a blank");
+    }
+    // Where a developer looks: the picture is kept when the run is asked to (RUNDR_PROOF_DIR, a PPM that `magick` or PIL reads).
+    if let Ok(dir) = std::env::var("RUNDR_PROOF_DIR") {
+        let (w, h) = (shot.width, shot.pixels.len() as u32 / 4 / shot.width);
+        let mut ppm = format!("P6\n{w} {h}\n255\n").into_bytes();
+        ppm.extend(shot.pixels.chunks(4).flat_map(|p| [p[0], p[1], p[2]]));
+        std::fs::write(std::path::Path::new(&dir).join("terminal-open-mono-nerd.ppm"), ppm).expect("the proof directory is writable");
+    }
+}

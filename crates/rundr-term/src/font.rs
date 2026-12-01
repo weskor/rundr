@@ -451,3 +451,44 @@ fn thickened(ctx: &mut ScaleContext, face: &Face, glyph: u16, ppem: f32, radius:
 pub fn prefers_color(text: &str) -> bool {
     text.chars().any(|c| matches!(c as u32, 0xFE0F | 0x1F1E6..=0x1F1FF | 0x1F300..=0x1F64F | 0x1F680..=0x1F6FF | 0x1F900..=0x1FAFF | 0x2705 | 0x274C | 0x2B50 | 0x231A..=0x231B | 0x23E9..=0x23F3))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Arc;
+
+    /// OpenMono as the app bundles it: regular, bold, italic and the Nerd Font icons (one cell wide), as `extra_fonts`.
+    fn open_mono() -> Config {
+        let files: [&[u8]; 4] = [
+            include_bytes!("../../../app/assets/fonts/OpenMono-Regular.ttf"),
+            include_bytes!("../../../app/assets/fonts/OpenMono-Bold.ttf"),
+            include_bytes!("../../../app/assets/fonts/OpenMono-Italic.ttf"),
+            include_bytes!("../../../app/assets/fonts/OpenMono-Icons.ttf"),
+        ];
+        Config { font_family: "OpenMono".into(), font_size: 14.0, extra_fonts: files.map(Arc::from).to_vec(), ..Config::default() }
+    }
+
+    #[test]
+    fn nerd_font_glyphs_draw_from_the_added_icons_with_no_system_nerd_font() {
+        let set = FontSet::get(&open_mono());
+        let ppem = 28.0;
+        let cell = set.metrics(ppem).advance;
+        assert!(set.lookup("a", false, false).is_some_and(|g| set.advance(g, ppem) > 0.0), "OpenMono itself is the primary face");
+        // Powerline arrow, a terminal prompt icon of Font Awesome, the git branch of Devicons.
+        for c in ['\u{E0B0}', '\u{F121}', '\u{E725}'] {
+            let glyph = set.lookup(&c.to_string(), false, false).unwrap_or_else(|| panic!("U+{:04X} has a glyph", c as u32));
+            assert!(!set.is_color(glyph.face));
+            assert!((set.advance(glyph, ppem) - cell).abs() < 0.5, "U+{:04X} is one cell wide: {} of {cell}", c as u32, set.advance(glyph, ppem));
+            let bitmap = set.raster(glyph, ppem, (cell, ppem), 0.0).unwrap_or_else(|| panic!("U+{:04X} rasterizes", c as u32));
+            let ink: u32 = bitmap.data.iter().map(|b| *b as u32).sum();
+            assert!(bitmap.width > 2 && bitmap.height > 2 && ink > 2000, "U+{:04X} draws ink, not a blank cell: {}x{}, {ink}", c as u32, bitmap.width, bitmap.height);
+        }
+    }
+
+    #[test]
+    fn open_mono_draws_its_bold_and_italic_faces() {
+        let set = FontSet::get(&open_mono());
+        let [regular, bold, italic] = [(false, false), (true, false), (false, true)].map(|(b, i)| set.lookup("g", b, i).expect("a glyph").face);
+        assert!(regular != bold && regular != italic && bold != italic, "three faces of one family");
+    }
+}

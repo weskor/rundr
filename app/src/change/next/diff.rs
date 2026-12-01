@@ -41,6 +41,10 @@ fn doc_mut<'a>(s: &'a mut Rundr, space: &str) -> &'a mut opencode_code_view::dif
 
 /// The diff of the view of `space`, as the column of the code: the code view and the find bar floating over it.
 pub fn column(s: &Rundr, v: &ChangeView, space: &str, p: &'static Pal) -> El {
+    // A whole file open (`ChangeView.buffer`) takes the diff's place.
+    if v.buffer.is_some() {
+        return super::buffer::column(s, v, space, p);
+    }
     let sp = space.to_owned();
     let viewer = DiffViewer::<Rundr>::new(
         DIFF_KEY,
@@ -129,7 +133,7 @@ impl Rundr {
 }
 
 /// A file's header, OpenCode's: the status letter (only for a file added, deleted or renamed), the file's icon, its name in the medium weight and its folder
-/// in the muted ink, the counts at the right, and on hover the viewed toggle and the fold chevron. A viewed file's name is faint and its check stays.
+/// in the muted ink, the counts at the right, and on hover the viewed toggle and the fold chevron. A viewed file's name is muted and its check stays.
 fn file_header(s: &Rundr, space: &str, p: &Pal, f: usize, sticky: bool) -> El {
     let Some(v) = s.changes.get(space) else { return row() };
     let Some(file) = v.diff.files().get(f) else { return row() };
@@ -151,7 +155,7 @@ fn file_header(s: &Rundr, space: &str, p: &Pal, f: usize, sticky: bool) -> El {
     }
     // The grey badge of the file's type, the tree's: no coloured file logo anywhere in the view.
     title = title.child(icon(tree_icons::file(&path).icon(), 16.0).key("file-icon").color(if viewed { p.faint } else { p.icon_muted }));
-    title = title.child(text(name.to_owned()).key("name").font(FILE_NAME).color(if viewed { p.faint } else { p.text }));
+    title = title.child(text(name.to_owned()).key("name").font(FILE_NAME).color(if viewed { p.muted } else { p.text }));
     if !dir.is_empty() {
         title = title.child(text(dir.to_owned()).key("dir").font(FILE_PATH).color(p.muted).shrink().min_w(0.0).truncate_fade());
     }
@@ -185,7 +189,7 @@ fn file_header(s: &Rundr, space: &str, p: &Pal, f: usize, sticky: bool) -> El {
         let b = super::super::view::leaves_keys(b);
         if viewed { b } else { b.group_opacity(0.0, 1.0) }
     });
-    let chevron = icon(if collapsed { &ic::CHEVRON_RIGHT } else { &ic::CHEVRON_DOWN }, 16.0).key("fold").color(p.icon_muted).group_opacity(if collapsed { 1.0 } else { 0.0 }, 1.0);
+    let chevron = icon(if collapsed { &ic::CHEVRON_RIGHT } else { &ic::CHEVRON_DOWN }, 16.0).key("fold").color(p.icon_muted).group_opacity(0.0, 1.0);
     let mut bar = row()
         .key("file-header")
         .w_full()

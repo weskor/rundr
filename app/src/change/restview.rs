@@ -8,13 +8,12 @@ use super::steps::Check;
 use super::tree::Mark;
 use super::view::{Look, PANEL_ROW_PAD, delta, path_el, step_mark};
 use super::{ChangeView, caveat};
-use crate::icons;
 use crate::settings::ChangeStyle;
 use crate::state::Rundr;
 use rune::{Cursor, El, ScrollSpec, TextStyle, Tx, col, el, icon, row, text};
 use rune_kit::Kit;
 use rune_kit::shell::SidebarHeader;
-use rune_theme_opencode::file_icons;
+use rune_theme_opencode::icons as ic;
 use rundr_explain::coverage::Tick;
 use rundr_explain::generator::rest::NOT_PLACED_TITLE;
 
@@ -76,7 +75,7 @@ fn group_row(v: &ChangeView, k: &Kit, g: usize) -> El {
     let open = v.rail.open.contains(&g);
     let focused = v.rail_here() == Some(RailItem::Group(g));
     let count = files_word(group.files.len());
-    let chevron = icon(if open { &icons::CHEVRON_DOWN } else { &icons::CHEVRON_RIGHT }, layout::icon::REGULAR).color(c.icon_base).key("chevron");
+    let chevron = icon(if open { &ic::CHEVRON_DOWN } else { &ic::CHEVRON_RIGHT }, layout::icon::REGULAR).color(c.icon_base).key("chevron");
     let lead = row().key("avatar").size(control::BOX, control::BOX).center().child(chevron).a11y_hidden();
     let title = text(group.title.clone()).key("label").font(TextStyle { weight: 500.0, ..k.ty.ui_compact }).color(c.text_muted).max_lines(2).w_full().a11y_hidden();
     let subtitle = text(count.clone()).key("subtitle").font(k.ty.caption()).color(c.text_faint).truncate().w_full().a11y_hidden();
@@ -135,7 +134,7 @@ fn file_row(v: &ChangeView, k: &Kit, l: &Look, g: usize, i: usize) -> El {
     let focused = v.rail_here() == Some(RailItem::File(g, i));
     let dim = marks.as_ref().is_none_or(|m| m.dimmed);
     let (dir, name) = path.rsplit_once('/').map_or(("", path.as_str()), |(d, n)| (&path[..d.len() + 1], n));
-    let glyph = icon(file_icons::file(path), layout::icon::SMALL).color(if dim { c.icon_faint } else { c.icon_base }).key("file-icon").a11y_hidden();
+    let glyph = crate::icons::badge(path, layout::icon::SMALL, if dim { c.icon_faint } else { c.icon_base }).key("file-icon").a11y_hidden();
     let mut words = row().key("path").items_center().min_w(0.0).shrink().grow(1.0).child(text(dir.to_owned()).font(k.ty.small).color(c.text_faint).truncate_head().min_w(0.0).shrink().key("dir"));
     words = words.child(text(name.to_owned()).font(TextStyle { weight: 500.0, ..k.ty.small }).color(if dim { c.text_faint } else { c.text_muted }).single_line().key("name"));
     let said = match &marks {
@@ -205,7 +204,7 @@ fn card_file(v: &ChangeView, k: &Kit, l: &Look, g: usize, i: usize) -> El {
     let path = &v.rest()[g].files[i];
     let marks = v.rest_marks(path);
     let dim = marks.as_ref().is_none_or(|m| m.dimmed);
-    let glyph = icon(file_icons::file(path), ICON).color(if dim { c.icon_faint } else { c.icon_base }).key("file-icon").a11y_hidden();
+    let glyph = crate::icons::badge(path, ICON, if dim { c.icon_faint } else { c.icon_base }).key("file-icon").a11y_hidden();
     let said = if marks.is_some() { path.clone() } else { format!("{path}, not in this diff") };
     row()
         .key(format!("rest-card-file-{g}-{i}"))

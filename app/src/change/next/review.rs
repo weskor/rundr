@@ -36,6 +36,9 @@ pub fn tree_width(s: &Rundr, v: &ChangeView, space: &str) -> Option<f32> {
     s.change_tree_width(v, space).map(|w| if (w - super::super::tree::DEFAULT_W).abs() < 0.5 { TREE_W } else { w })
 }
 
+/// The weight of the source menu's words ("All changes ▾"): OpenCode's medium, 530 (`plugins/review/panel.luau`: 13/16, `weight = "medium"`).
+const SOURCE_WEIGHT: f32 = opencode_ui::style::UI_MED.weight;
+
 /// Whether the window is under the breakpoint: the view's window is its card, the sidebar and the card's margin; before the first layout it is not known,
 /// so wide.
 pub fn narrow(s: &Rundr, v: &ChangeView) -> bool {
@@ -97,8 +100,8 @@ fn totals(v: &ChangeView, p: &Pal) -> El {
         .key("chg-totals")
         .gap(8.0)
         .center_y()
-        .child(text(format!("+{adds}")).font(font).color(p.success).single_line().key("adds"))
-        .child(text(format!("\u{2212}{dels}")).font(font).color(p.danger).single_line().key("dels"))
+        .child(opencode_ui::odometer::odometer("adds", format!("+{adds}"), adds as f64, font, p.success))
+        .child(opencode_ui::odometer::odometer("dels", format!("\u{2212}{dels}"), dels as f64, font, p.danger))
 }
 
 /// One 40 pt half of an 80 pt group of `layer1`: its icon, whether it is the half that is on (`bg_base`), what it is called, its tooltip and what a press does.
@@ -264,7 +267,7 @@ fn toolbar(s: &Rundr, k: &Kit, v: &ChangeView, space: &str, p: &Pal, tree_w: Opt
     let toggle = views::tip_keys(&s.keymap, icon_button(p, "change-tree-toggle", &opencode_ui::panel_chrome::FILETREE, "Toggle file tree", 36.0, shown).on_press_tx(|s: &mut Rundr, tx: &mut Tx| s.run("change.tree", serde_json::Value::Null, tx)), "Toggle file tree", Some("change.tree"));
     let mut left = row().key("chg-toolbar-tree").h(BAR_H).px(BAR_PAD).gap(8.0).center_y().child(toggle);
     if v.has_picker() {
-        left = left.child(row().key("chg-source").shrink().min_w(0.0).child(super::super::commitpick::build(s, v, k, layer)));
+        left = left.child(row().key("chg-source").shrink().min_w(0.0).child(super::super::commitpick::build_with(s, v, k, layer, SOURCE_WEIGHT)));
     }
     left = left.child(row().key("space").grow(1.0).min_w(0.0).a11y_hidden()).child(totals(v, p));
     left = match tree_w {
@@ -277,7 +280,7 @@ fn toolbar(s: &Rundr, k: &Kit, v: &ChangeView, space: &str, p: &Pal, tree_w: Opt
     let mut right = row().key("chg-toolbar-diff").grow(1.0).min_w(0.0).h(BAR_H).px(BAR_PAD).gap(GAP).center_y();
     let nav = |key: &'static str, glyph: &'static rune::Icon, label: &'static str, to: &'static str, keys: &'static str| icon_button(p, key, glyph, &format!("{label} ({keys})"), 36.0, false).on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.run("change.move", json!({ "to": to }), tx));
     right = right.child(nav("file-prev", &ic::ARROW_LEFT, "Previous file", "prev-file", "[")).child(nav("file-next", &ic::ARROW_RIGHT, "Next file", "next-file", "]"));
-    right = right.child(text(bits.index.clone()).font(FONT.features("'tnum' 1")).color(p.faint).single_line().key("chg-index"));
+    right = right.child(text(bits.index.clone()).font(FONT.features("'tnum' 1")).color(p.muted).single_line().key("chg-index"));
     // A figure that is partial says so, as everywhere in the view: the warning mark is the caveat's.
     let nk = opencode_ui::palette::kit(p);
     if bits.excluded > 0 {
@@ -300,13 +303,13 @@ fn toolbar(s: &Rundr, k: &Kit, v: &ChangeView, space: &str, p: &Pal, tree_w: Opt
             .label(format!("{words}. Show them"))
             .help(format!("{} (space h shows them)", caveat::hidden_tests(n)))
             .child(caveat::mark(nk, caveat::KEY_HIDDEN_TESTS, caveat::hidden_tests(n)))
-            .child(text(words).font(FONT.features("'tnum' 1")).color(p.faint).single_line());
+            .child(text(words).font(FONT.features("'tnum' 1")).color(p.muted).single_line());
         right = right.child(super::super::view::leaves_keys(chip.on_press_tx(|s: &mut Rundr, tx: &mut Tx| s.run("change.option", json!({ "name": "tests", "value": "off" }), tx))));
     }
-    // The counts that are to do something about sit beside the index, faint, and are buttons: "5 open" goes to the first thread that waits for an answer,
+    // The counts that are to do something about sit beside the index, muted, and are buttons: "5 open" goes to the first thread that waits for an answer,
     // "2 notes" opens the notes of the change (also while it is open, with none).
     let link = |key: &'static str, words: String, tip: &'static str, on_press: Press| {
-        let b = row().key(key).h(CONTROL_H).px(6.0).radius(6.0).center_y().hover(p.hover).hover_motion(INSTANT, INSTANT).role("button").label(words.clone()).help(tip.to_owned()).child(text(words).font(FONT.features("'tnum' 1")).color(p.faint).single_line());
+        let b = row().key(key).h(CONTROL_H).px(6.0).radius(6.0).center_y().hover(p.hover).hover_motion(INSTANT, INSTANT).role("button").label(words.clone()).help(tip.to_owned()).child(text(words).font(FONT.features("'tnum' 1")).color(p.muted).single_line());
         super::super::view::leaves_keys(b.on_press_tx(move |s: &mut Rundr, tx: &mut Tx| on_press(s, tx)))
     };
     if !gone.counts {

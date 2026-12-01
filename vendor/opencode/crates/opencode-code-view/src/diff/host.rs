@@ -219,9 +219,25 @@ pub(crate) struct HostRows {
     pub(crate) hidden_files: HashSet<usize>,
     pub(crate) quiet: Quiet,
     pub(crate) signed: HashSet<(usize, usize)>,
+    /// A doc of hunk lines alone (an excerpt): no separators, no unchanged lines opened between hunks.
+    pub(crate) bare: bool,
+    /// Added to the file number in the rows' keys (`df<file + key_base>…`).
+    pub(crate) key_base: usize,
 }
 
 impl DiffDocState {
+    /// A doc of the hunks' lines alone, with no separators (an excerpt of a walkthrough), whose rows' keys count files from `key_base`. Set before the
+    /// first rows are used; True when this changed the rows.
+    pub fn set_bare(&mut self, key_base: usize) -> bool {
+        if self.host.bare && self.host.key_base == key_base {
+            return false;
+        }
+        self.host.bare = true;
+        self.host.key_base = key_base;
+        self.rebuild();
+        true
+    }
+
     /// The files that have no rows at all (not their header, not their lines). True when this changed the rows.
     pub fn set_hidden_files(&mut self, files: HashSet<usize>) -> bool {
         if self.host.hidden_files == files {

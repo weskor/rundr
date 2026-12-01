@@ -660,7 +660,7 @@ impl Rundr {
                         Event::ChecksFailed { .. } | Event::ChecksFinished { .. } => tell::line_of(&event, info.forge),
                         _ => tell::clean(&info.title, 200),
                     };
-                    if self.settings.notifications {
+                    if self.settings.notifications && self.settings.alert_choice(crate::alerts::Kind::of_event(&event).id()).notify {
                         crate::alerts::notify(&format!("request-{}", info.number), &title, &body, "");
                     }
                     self.toast(title, body, event.is_bad(), None);
@@ -1107,8 +1107,8 @@ mod tests {
     }
 
     fn titles(s: &mut Rundr) -> Vec<(String, bool)> {
-        s.toasts.pump(0.0);
-        s.toasts.stack().entries().iter().map(|e| (e.options.title.clone(), e.options.error)).collect()
+        s.pump_toasts(&mut rune::Tx::default());
+        s.shown_toasts().into_iter().map(|t| (t.title, t.error)).collect()
     }
 
     #[test]
@@ -1185,7 +1185,7 @@ mod tests {
         let said = titles(&mut s);
         assert_eq!(said.len(), 2);
         assert_eq!(said[1], ("rundr-wt-signatures: !565 checks failing".to_owned(), true), "a failing check is an error toast");
-        assert_eq!(s.toasts.stack().entries()[1].options.body, "check failed: \"build\"", "and says which check");
+        assert_eq!(s.shown_toasts()[1].body, "check failed: \"build\"", "and says which check");
     }
 
     #[test]

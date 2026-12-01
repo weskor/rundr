@@ -1,4 +1,4 @@
-//! What omp and claude offer, for the Settings window's choosers and for `rundr explain models` (the support tool): the providers omp lists
+//! What omp and claude offer, for the Settings page's choosers and for `rundr explain models` (the support tool): the providers omp lists
 //! with how each can be used ([`ProviderKind`]: an OAuth login, a custom provider of the user's own omp configuration, or not at all), their chat
 //! models, the user's own default model, and whether `claude` could be used. Nothing is cached and nothing is stored; every call asks again.
 //!

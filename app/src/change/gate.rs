@@ -64,7 +64,7 @@ impl Rundr {
     /// Keeps the gate of the front view: what is not Review, or opens over the diff, ends the movement; in Review the scroll is looked at for the
     /// wheel. Runs in every poll, before the dwell is asked to watch.
     pub(super) fn change_gate(&mut self, id: &str, now: f64) {
-        let over = !self.overlays.is_empty() || self.change_picker.is_open() || self.change_commits.is_open() || self.change_options_open || self.change_notices_showing();
+        let over = !self.overlays.is_empty() || self.change_picker.is_open() || self.change_commits.is_open() || self.change_menu_open() || self.change_notices_showing();
         let Some(v) = self.changes.get_mut(id) else { return };
         if over || v.mode != Mode::Review || v.search.open || v.covered() {
             v.forget_movement();

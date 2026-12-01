@@ -37,7 +37,7 @@ impl Rundr {
     /// move on the folding spring (the sidebar, the pane frames) would fade a focus ring or a
     /// selection on it too. Commits that change them say colours land on the control spring.
     pub fn colours_on_control(&self, tx: &mut Tx) {
-        tx.color_motion(rune_theme_opencode::kit(self.dark()).motion.control);
+        tx.color_motion(crate::theme::kit(self.dark()).motion.control);
     }
 
     /// Runs an action string (`pane.split:right`) for the person.
@@ -60,6 +60,10 @@ impl Rundr {
     /// a dialog: a missing argument is an error.
     pub fn run_as(&mut self, name: &str, args: Value, person: bool, tx: &mut Tx) -> Value {
         self.colours_on_control(tx);
+        // What takes a person to a space, a tab, a pane, an agent or the Changes view leaves Settings first: the page is a place, and they are going somewhere else.
+        if ["tab.", "space.", "pane.", "agent.", "terminal.", "change."].iter().any(|prefix| name.starts_with(prefix)) {
+            self.close_settings();
+        }
         let Some(command) = commands::find(name) else {
             return json!({ "error": format!("unknown command {name:?}") });
         };
@@ -996,11 +1000,12 @@ impl Rundr {
             }
             "app.settings" => {
                 let section = arg(a, "section");
-                if let Some(link) = &self.settings_win {
-                    link.open_at(section);
+                // The key and the sidebar's row open the page, and press again to go back; a section asked for opens at it.
+                if self.page.open && section.is_none() {
+                    self.close_settings();
+                } else {
+                    self.open_settings(section);
                 }
-                // Whatever is fixed in there (a login, a model) is met when the window comes back: what will be used is found again.
-                self.forget_walk_plan();
                 return;
             }
             "app.reset" => self.reset(),
@@ -1010,6 +1015,18 @@ impl Rundr {
                 self.settings.theme = theme;
                 self.write_settings();
             }
+            "app.color_theme" => match arg(a, "name") {
+                None => {
+                    self.open_theme_picker(tx);
+                    return;
+                }
+                Some(id) => {
+                    if crate::theme::known(id) != id {
+                        return self.fail(format!("no colour theme {id:?}: see Theme\u{2026} in the palette for the list"));
+                    }
+                    self.choose_color_theme(id);
+                }
+            },
             "app.zoom_in" | "app.zoom_out" | "app.zoom_reset" => {
                 let steps = match name {
                     "app.zoom_in" => 1,
@@ -1052,7 +1069,7 @@ impl Rundr {
             }
         }
         let (keymap, problems) = crate::keys::load();
-        self.keymap = keymap;
+        self.set_keymap(keymap);
         self.keys_problems = problems;
         self.ui = Default::default();
         self.save_ui();

@@ -194,17 +194,20 @@ fn hiding_test_files_in_next_lists_no_row_of_them_counts_them_all_the_same_and_t
 
 #[test]
 fn the_diff_options_submenu_lists_hide_whitespace_changes_and_hide_test_files_with_their_keys_and_a_pick_sets_them() {
-    let mut s = next("options", "next-review");
-    s.change_options_open = true;
-    s.next_sub_open = true;
+    let s = next("options", "next-review");
     let mut rt = runtime(s, (1280.0, 800.0));
     frames(&mut rt, 8);
+    super::tests::click(&mut rt, "change-menu");
+    // The pointer on "Diff options" opens its submenu beside it.
+    let r = rect(&rt, "popup-item-diff-options");
+    rt.pointer_move(r[0] + r[2] / 2.0, r[1] + r[3] / 2.0);
+    frames(&mut rt, 12);
     let items = ["Hide whitespace changes", "Hide test files", "Wrap lines"];
     let said = texts(&rt);
     for item in items {
         assert!(said.iter().any(|t| t == item), "{item}: {said:?}");
     }
-    assert!(said.iter().any(|t| t == "space w") && said.iter().any(|t| t == "space h"), "their keys");
+    assert!(said.iter().any(|t| t == "W") && said.iter().any(|t| t == "H") && said.iter().filter(|t| *t == "SPACE").count() >= 2, "their keys, as keycaps: {said:?}");
     let item = rt.elements().into_iter().find(|e| e.text.as_deref() == Some("Hide test files")).unwrap();
     tap(&mut rt, item.rect);
     assert!(rt.state.settings.change_hide_tests, "a pick is `space h`");
@@ -453,9 +456,10 @@ fn the_controls_the_toolbar_has_no_room_for_are_items_of_the_header_s_menu() {
         (540.0, vec!["change-fold", "change-layout", "change-notes-trigger"], vec!["2 notes"]),
         (440.0, vec!["change-fold", "change-layout", "change-notes-trigger", "change-viewed"], vec!["Viewed"]),
     ] {
-        let mut s = next("narrow-menu", "next-notes");
-        s.change_options_open = true;
+        let s = next("narrow-menu", "next-notes");
         let mut rt = runtime(s, (width, 600.0));
+        frames(&mut rt, 40);
+        super::tests::click(&mut rt, "change-menu");
         frames(&mut rt, 40);
         let said = texts(&rt);
         for item in &menu {
@@ -467,9 +471,10 @@ fn the_controls_the_toolbar_has_no_room_for_are_items_of_the_header_s_menu() {
         assert!(has(&rt, "file-prev") && has(&rt, "file-next") && has(&rt, "chg-index"), "{width}: the arrows and the index stay");
     }
     // At a width with room the menu does not repeat them.
-    let mut s = next("wide-menu", "next-notes");
-    s.change_options_open = true;
+    let s = next("wide-menu", "next-notes");
     let mut rt = runtime(s, (1280.0, 800.0));
+    frames(&mut rt, 40);
+    super::tests::click(&mut rt, "change-menu");
     frames(&mut rt, 40);
     assert!(!texts(&rt).iter().any(|t| t == "Expand all unmodified lines"));
     assert!(has(&rt, "change-fold") && has(&rt, "change-layout"));

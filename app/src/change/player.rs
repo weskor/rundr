@@ -78,7 +78,7 @@ fn none_state(s: &Rundr, v: &ChangeView, k: &Kit) -> El {
         let after = col().key("after").gap(space::LG).child(genview::failure_text(s, error, k)).child(genview::failure_actions(k, ControlSize::Regular));
         return view::state_card(k, "change-walkthrough-failed", "The walkthrough could not be made", Vec::new(), Some(after));
     }
-    let how = ("how", "Writing one takes a model, so it is made on request: rundr asks claude or omp (the Settings window says which), signed in with your subscription and with its tools off, and checks the answer against the diff before it saves anything.".to_owned(), c.text_muted);
+    let how = ("how", "Writing one takes a model, so it is made on request: rundr asks claude or omp (the Settings page says which), signed in with your subscription and with its tools off, and checks the answer against the diff before it saves anything.".to_owned(), c.text_muted);
     let mut after = col().key("after").gap(space::SM);
     if let Some(plan) = genview::plan_line(s, k) {
         after = after.child(plan);

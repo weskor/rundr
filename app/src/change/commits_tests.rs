@@ -48,7 +48,7 @@ fn seen(v: &ChangeView) -> (u32, u32) {
 
 fn toasts(s: &mut Rundr) -> Vec<String> {
     s.pump_toasts(&mut Tx::default());
-    s.toasts.stack().entries().iter().map(|e| e.options.title.clone()).collect()
+    s.toast_titles()
 }
 
 #[test]

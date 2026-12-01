@@ -1,0 +1,390 @@
+//! Walkthrough · Read in the `next` view (STUDY 4.5): the step list at the left (see [`super::stepsview`]) and the page of one step, centred in at most 696,
+//! as OpenCode sets prose and the tools it quotes: the title 17/600, the narration 14/440 on 22.4, a callout as a `layer1` fill with no outline, "Map · 6
+//! nodes" as a collapsible row, the excerpts as inline cards drawn by the code view ([`super::excerpt`]) with their caption above and their notes under
+//! their lines, "Also in this step" and "Questions to consider", and after the last block the one filled button, "Next step →".
+//!
+//! What the page does is the classic Read's, in `change::read` (its cursor, its keys, the dwell that counts an excerpt as seen, the question that is typed to
+//! the agent): this file draws it.
+
+use super::super::diagram::{self, Frame};
+use super::super::read::{self, Stop};
+use super::super::{ChangeView, view::leaves_keys};
+use super::frame::{BAR_H, BAR_PAD, ROW_H, icon_button, text_button};
+use super::{excerpt, stepsview};
+use crate::settings::WalkLayout;
+use crate::state::Rundr;
+use crate::views;
+use opencode_ui::palette::{Pal, kit};
+use opencode_ui::style::{CONTENT_W, INSTANT, MD, UI, UI_MED, arrow};
+use rune::{El, ScrollPos, ScrollSpec, Span, TextHighlight, Tx, col, el, icon, rich, row, text};
+use rune_theme_opencode::{icons as ic, tree_icons};
+use rundr_explain::model::{Look as StepLook, Step};
+use serde_json::json;
+
+/// The page's side padding and its room above the first block.
+const SIDE: f32 = 24.0;
+/// The space between two blocks of the page.
+const GAP: f32 = 24.0;
+
+const HEAD: rune::TextStyle = opencode_ui::style::H1;
+const SMALL: rune::TextStyle = rune::TextStyle::new(11.0, 440.0).lh(16.0).features("'tnum' 1");
+
+/// The width the page's content has: the column the last layout reported less the sides, at most OpenCode's 696.
+fn page_width(v: &ChangeView) -> f32 {
+    if v.main_w > 0.0 { (v.main_w - 2.0 * SIDE).clamp(240.0, CONTENT_W) } else { CONTENT_W }
+}
+
+/// Read: the list and the page (or, where the card is narrow, the page under a header that holds the steps as a button).
+pub fn build(s: &Rundr, v: &ChangeView, p: &'static Pal, space: &str, layer: &mut Vec<El>, layout: WalkLayout) -> El {
+    let keys = if layout == WalkLayout::Read { ["read-prev", "read-next-step"] } else { ["walk-prev", "walk-next"] };
+    let listed = stepsview::list_shown(v);
+    let rest = v.walk.closing && !v.rest().is_empty();
+    let key = space.to_owned();
+    let page = v.read_page();
+    let frame = v.read.frame.clone();
+    let cell = frame.scroll.clone();
+    let content = if rest { rest_page(s, v, p) } else { step_page(s, v, p, space) };
+    let scroll = col()
+        .key(read::scroll_key(page))
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .fill(p.bg_base)
+        .scroll(ScrollSpec { stick_bottom: false })
+        .on_scroll_offset(move |pos: ScrollPos| cell.set([pos.offset[1], pos.max[1], pos.viewport[1]]))
+        .drawn_rect_into(&frame.view)
+        .child(content);
+    let mut main = col().key("walk-main").grow(1.0).min_w(0.0).min_h(0.0).on_layout(move |s: &mut Rundr, r: [f32; 4]| s.walk_main_box(&key, [r[2], r[3]]));
+    if !listed {
+        main = main.child(folded_head(s, v, p, layer, layout, keys));
+        main = main.child(col().key("walk-notes-bar").w_full().px(BAR_PAD).children(stepsview::notes(s, v, p)));
+    }
+    main = main.child(scroll);
+    let mut body = row().key("walk").w_full().grow(1.0).min_h(0.0);
+    if listed {
+        body = body.child(stepsview::column(s, v, p, layout, keys)).child(el().key("walk-rule").w(0.5).h_full().fill(p.border).a11y_hidden());
+    }
+    body.child(main)
+}
+
+/// Where the card is too narrow for the list: a 48 pt header with `Step 4 of 4 ▾` (the steps as a popover), the arrows and the layout pair.
+fn folded_head(s: &Rundr, v: &ChangeView, p: &'static Pal, layer: &mut Vec<El>, layout: WalkLayout, keys: [&'static str; 2]) -> El {
+    stepsview::popover_layer(s, v, p, layer);
+    let mut bar = row().key("steps-head").w_full().h(BAR_H).px(BAR_PAD).gap(8.0).center_y().child(stepsview::menu_button(v, p)).child(stepsview::arrows(s, v, p, keys));
+    bar = bar.child(row().key("grow").grow(1.0).min_w(0.0).a11y_hidden());
+    bar.children(speaker(s, v, p)).child(stepsview::layout_pair(s, p, layout))
+}
+
+/// The speaker: speak this step (where the system speaks). A press leaves the keys with the view.
+fn speaker(s: &Rundr, v: &ChangeView, p: &Pal) -> Option<El> {
+    crate::speech::supported().then(|| {
+        let speaking = v.walk.playing;
+        let label = if speaking { "Pause narration" } else { "Speak this step" };
+        let b = icon_button(p, "read-speak", if s.settings.speak_narration { &crate::icons::SPEAKER } else { &crate::icons::SPEAKER_MUTED }, label, 28.0, speaking).on_press_tx(|s: &mut Rundr, tx: &mut Tx| {
+            s.run("change.walk", json!({ "to": "play" }), tx);
+            tx.blur();
+        });
+        views::tip_keys(&s.keymap, b, label, Some("change.walk:play"))
+    })
+}
+
+/// The page of the step on screen.
+fn step_page(s: &Rundr, v: &ChangeView, p: &'static Pal, space: &str) -> El {
+    let n = v.walk.step.min(v.steps().len().saturating_sub(1));
+    let step = &v.steps()[n];
+    let width = page_width(v);
+    let mut page = col().key("read-page").w_full().max_w(width).pt(SIDE).pb(40.0).gap(GAP);
+    page = page.child(head(s, v, p, step, width));
+    if let Some(look) = &step.look {
+        page = page.child(callout(p, look));
+    }
+    if let Some(map) = map(s, v, p, n, width) {
+        page = page.child(map);
+    }
+    let cursor = v.read_cursor();
+    for i in 0..step.excerpt_count().min(read::MAX_BLOCKS) {
+        page = page.child(excerpt::card(s, v, p, space, i, cursor == Some(Stop::Excerpt(i)), page_width(v)));
+    }
+    if let Some(also) = also(v, p, step, cursor) {
+        page = page.child(also);
+    }
+    if let Some(q) = questions(v, p, step, cursor) {
+        page = page.child(q);
+    }
+    page = page.child(footer(v, p, false));
+    row().key("read-center").w_full().justify_center().px(SIDE).child(page)
+}
+
+/// The title and the narration. Spoken, the word being said is lit; at rest the prose is plain.
+fn head(s: &Rundr, v: &ChangeView, p: &Pal, step: &Step, width: f32) -> El {
+    let nk = kit(p);
+    let word = v.walk.word();
+    let lit = if s.speech.available() && v.walk.playing { usize::try_from(word).ok().and_then(|i| v.walk.schedule().and_then(|sc| sc.words.get(i))) } else { None };
+    let prose = match lit {
+        Some(w) => {
+            let wash = nk.alpha(nk.c.text_accent, if nk.dark { 0.24 } else { 0.16 });
+            rich(step.narration.clone(), vec![Span::new(w.range.start, w.range.end).color(nk.c.text_accent)]).font(MD).color(p.text).text_highlight(TextHighlight::new(w.range.clone(), wash).color(nk.c.text_accent).key(super::super::player::WORD_KEY))
+        }
+        None => text(step.narration.clone()).font(MD).color(p.text),
+    };
+    col()
+        .key("read-head")
+        .w_full()
+        .gap(12.0)
+        .child(text(step.title.clone()).font(HEAD).color(p.text).wrap().key("read-title").max_w(width))
+        .child(prose.wrap().key("read-prose").max_w(width))
+}
+
+/// A step that needs a close look: a `layer1` fill, no outline and no hue, an eye, the kind of judgement it is and why.
+fn callout(p: &Pal, look: &StepLook) -> El {
+    row()
+        .key("read-look")
+        .role("status")
+        .label(format!("Look closely: {}: {}", look.kind().label(), look.reason))
+        .w_full()
+        .px(12.0)
+        .py(10.0)
+        .gap(8.0)
+        .items_start()
+        .radius(6.0)
+        .fill(p.layer1)
+        .child(row().key("read-look-icon").size(16.0, 20.0).center().a11y_hidden().child(icon(&ic::EYE, 14.0).color(p.icon_muted)))
+        .child(
+            col()
+                .key("read-look-words")
+                .gap(2.0)
+                .shrink()
+                .min_w(0.0)
+                .child(text(look.kind().label()).font(UI_MED).color(p.text).key("read-look-kind"))
+                .child(text(look.reason.clone()).font(MD).color(p.text).wrap().key("read-look-reason")),
+        )
+}
+
+/// "Map · 6 nodes": a collapsible row like OpenCode's "Edited 4 files ▾" (13 muted and the triangle), the diagram at this step's state under it while it is open.
+fn map(s: &Rundr, v: &ChangeView, p: &'static Pal, n: usize, width: f32) -> Option<El> {
+    let w = v.walkthrough.as_ref().filter(|w| !w.nodes.is_empty())?;
+    let open = s.settings.walk_map;
+    let words = format!("Map \u{b7} {} node{}", w.nodes.len(), if w.nodes.len() == 1 { "" } else { "s" });
+    let head = leaves_keys(
+        row()
+            .key("read-map-head")
+            .h(ROW_H)
+            .gap(4.0)
+            .center_y()
+            .self_start()
+            .radius(6.0)
+            .hover(p.hover)
+            .hover_motion(INSTANT, INSTANT)
+            .role("button")
+            .label(format!("{words}, {}", if open { "open" } else { "collapsed" }))
+            .help(if open { "Collapse the map" } else { "Open the map" })
+            .help_keys(["space", "m"])
+            .child(text(words).font(UI).color(p.muted).single_line().key("read-map-words"))
+            .child(arrow(p, open)),
+    )
+    .on_press_tx(|s: &mut Rundr, tx: &mut Tx| {
+        s.run("change.walk", json!({ "to": "map" }), tx);
+        tx.blur();
+    });
+    let mut section = col().key("read-map").w_full().gap(8.0).child(head);
+    if open {
+        let nk = kit(p);
+        let column = if v.main_h > 0.0 { v.main_h } else { 600.0 };
+        let need = v.need(width, column);
+        let height = need.full.clamp(160.0, 480.0);
+        if let (Some(placed), Some(total)) = (v.placed([width, height]), v.walk.schedule().map(|sc| sc.total)) {
+            // At rest at the start of the step, its edges are whole.
+            let frame = Frame { walkthrough: w, plan: &v.plan, step: n, t: 0.0, total, playing: false };
+            let drawing = diagram::draw(&placed, &frame, nk);
+            let stage = col().key("read-map-stage").w_full().h(height).fill(p.bg_base).radius(6.0).clip_rounded(6.0).border(0.5, p.border);
+            section = section.child(if placed.scrolls() { stage.child(col().key("read-map-pan").w_full().grow(1.0).min_h(0.0).scroll_xy().child(drawing)) } else { stage.child(drawing) });
+        }
+    }
+    Some(section)
+}
+
+/// A heading of a section of the page: 13/530.
+fn heading(p: &Pal, key: &'static str, words: &str) -> El {
+    text(words.to_owned()).font(UI_MED).color(p.text).key(key)
+}
+
+/// "Also in this step": the files the step is about without quoting them, as 28 pt rows (the badge, the path, the note muted, `+N −M`); a press opens the
+/// file in Review.
+fn also(v: &ChangeView, p: &Pal, step: &Step, cursor: Option<Stop>) -> Option<El> {
+    if step.also.is_empty() {
+        return None;
+    }
+    let mut list = col().key("read-also-list").w_full().role("list").label("Also in this step");
+    for (j, a) in step.also.iter().enumerate() {
+        let marks = v.rest_marks(&a.path);
+        let (dir, name) = a.path.rsplit_once('/').map_or(("", a.path.as_str()), |(d, n)| (&a.path[..d.len() + 1], n));
+        let mut line = row()
+            .key(read::also_key(j))
+            .w_full()
+            .h(ROW_H)
+            .px(8.0)
+            .gap(6.0)
+            .center_y()
+            .radius(6.0)
+            .hover(p.hover)
+            .hover_motion(INSTANT, INSTANT)
+            .cursor(rune::Cursor::Pointer)
+            .role("button")
+            .label(a.path.clone())
+            .help("Open this file in Review")
+            .child(icon(tree_icons::file(&a.path).icon(), 16.0).key("file-icon").color(p.icon_muted))
+            .child(text(dir.to_owned()).font(UI).color(p.muted).truncate_head().min_w(0.0).shrink().key("dir"))
+            .child(text(name.to_owned()).font(UI_MED).color(p.text).single_line().key("name"))
+            .child(el().key("space").grow(1.0).a11y_hidden());
+        if let Some(note) = a.note.as_deref().filter(|n| !n.is_empty()) {
+            line = line.child(text(note.to_owned()).font(UI).color(p.muted).truncate().min_w(0.0).shrink().key("also-note"));
+        }
+        if let Some(m) = marks.filter(|m| m.added + m.removed > 0) {
+            line = line.child(text(format!("+{}", m.added)).font(SMALL).color(p.success).single_line().key("adds")).child(text(format!("\u{2212}{}", m.removed)).font(SMALL).color(p.danger).single_line().key("dels"));
+        }
+        if cursor == Some(Stop::Also(j)) {
+            line = line.child(el().key("cursor").absolute(0.0, 0.0).w(2.0).h_full().fill(p.accent).a11y_hidden());
+        }
+        let line = leaves_keys(line).on_press_tx(move |s: &mut Rundr, tx: &mut Tx| {
+            s.read_cursor_to(Stop::Also(j));
+            if let Some(id) = s.change_front().map(str::to_owned) {
+                s.read_open_also(&id, j, tx);
+            }
+        });
+        list = list.child(line);
+    }
+    Some(col().key("read-also").w_full().gap(4.0).child(heading(p, "read-also-head", "Also in this step")).child(list))
+}
+
+/// "Questions to consider" as quiet rows, and "Ask about this step" as a ghost button. A press asks the agent (typed into its terminal where the space has
+/// one and tells it, else copied). Nothing here makes a walkthrough.
+fn questions(v: &ChangeView, p: &Pal, step: &Step, cursor: Option<Stop>) -> Option<El> {
+    let mut section = col().key("read-questions").w_full().gap(8.0).items_start();
+    if !step.questions.is_empty() {
+        section = section.child(heading(p, "read-questions-head", "Questions to consider"));
+        let mut chips = col().key("read-question-list").w_full().gap(8.0).role("list").label("Questions");
+        for (q, words) in step.questions.iter().enumerate() {
+            let mut chip = row()
+                .key(read::question_key(q))
+                .w_full()
+                .px(12.0)
+                .py(4.0)
+                .min_h(ROW_H)
+                .center_y()
+                .radius(6.0)
+                .border(0.5, p.border)
+                .cursor(rune::Cursor::Pointer)
+                .hover(p.hover)
+                .hover_motion(INSTANT, INSTANT)
+                .role("button")
+                .label(words.clone())
+                .help("Ask the agent this: typed into its terminal when this space tells its agent, else copied")
+                .on_press_tx(move |s: &mut Rundr, tx: &mut Tx| {
+                    s.read_cursor_to(Stop::Question(q));
+                    if let Some(id) = s.change_front().map(str::to_owned) {
+                        s.read_ask(&id, Some(q), tx);
+                    }
+                })
+                .child(text(words.clone()).font(UI).color(p.muted).wrap().w_full().key("question"));
+            if cursor == Some(Stop::Question(q)) {
+                chip = chip.child(el().key("cursor").absolute(0.0, 0.0).w(2.0).h_full().fill(p.accent).a11y_hidden());
+            }
+            chips = chips.child(leaves_keys(chip));
+        }
+        section = section.child(chips);
+    }
+    let _ = v;
+    let ask = super::frame::ghost_button(p, "read-ask", "Ask about this step").on_press_tx(|s: &mut Rundr, tx: &mut Tx| {
+        if let Some(id) = s.change_front().map(str::to_owned) {
+            s.read_ask(&id, None, tx);
+        }
+    });
+    Some(section.child(views::tip(ask, "Types this step's reference into the agent's terminal, or copies it")))
+}
+
+/// The pager: Previous, quiet, at the left, and after the last block the one filled button at the right: "Next step →", "The rest →" or "Finish walkthrough".
+fn footer(v: &ChangeView, p: &Pal, rest: bool) -> El {
+    let (label, key, to) = match v.read_next() {
+        read::Next::Step(_) => ("Next step \u{2192}", "read-next", "next"),
+        read::Next::Rest => ("The rest \u{2192}", "read-next", "next"),
+        read::Next::Finish => ("Finish walkthrough", "read-finish", "finish"),
+    };
+    let next = text_button(p, key, label, true).on_press_tx(move |s: &mut Rundr, tx: &mut Tx| {
+        if to == "finish" {
+            s.read_finish(tx);
+        } else {
+            s.run("change.walk", json!({ "to": "next" }), tx);
+        }
+    });
+    let next = if to == "finish" { views::tip(next, "Opens Review with the summary") } else { views::tip(next, "The next page").help_keys(["l"]) };
+    let mut bar = row().key("read-footer").w_full().pt(8.0).gap(8.0).center_y();
+    if rest || v.walk.step > 0 {
+        let previous = super::frame::ghost_button(p, "read-previous", "Previous").on_press_tx(|s: &mut Rundr, tx: &mut Tx| s.run("change.walk", json!({ "to": "previous" }), tx));
+        bar = bar.child(views::tip(previous, "The previous page").help_keys(["h"]));
+    }
+    bar.child(el().key("space").grow(1.0).a11y_hidden()).child(next)
+}
+
+// ---- the rest --------------------------------------------------------------------------------------------------------------------------
+
+/// The page of the rest: the groups of files that need no close reading, each with why and its files as 28 pt rows. A file opens in Review.
+pub fn rest_page(s: &Rundr, v: &ChangeView, p: &'static Pal) -> El {
+    let _ = s;
+    let width = page_width(v);
+    let groups = v.rest();
+    let files: usize = groups.iter().map(|g| g.files.len()).sum();
+    let plural = |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
+    let mut page = col().key("read-page").w_full().max_w(width).pt(SIDE).pb(40.0).gap(GAP);
+    page = page.child(
+        col()
+            .key("read-head")
+            .w_full()
+            .gap(12.0)
+            .child(text("The rest").font(HEAD).color(p.text).key("read-title"))
+            .child(text(format!("{} in {} need no close reading. Press a file to open it in Review.", plural(files, "file", "files"), plural(groups.len(), "group", "groups"))).font(MD).color(p.text).wrap().key("read-prose").max_w(width)),
+    );
+    for (g, group) in groups.iter().enumerate() {
+        let mut list = col().key("files").w_full().role("list").label(format!("Files of {}", group.title));
+        for (i, path) in group.files.iter().enumerate() {
+            let marks = v.rest_marks(path);
+            let (dir, name) = path.rsplit_once('/').map_or(("", path.as_str()), |(d, n)| (&path[..d.len() + 1], n));
+            let known = marks.is_some();
+            let mut line = row()
+                .key(format!("rest-card-file-{g}-{i}"))
+                .w_full()
+                .h(ROW_H)
+                .px(8.0)
+                .gap(6.0)
+                .center_y()
+                .radius(6.0)
+                .hover(p.hover)
+                .hover_motion(INSTANT, INSTANT)
+                .cursor(rune::Cursor::Pointer)
+                .role("button")
+                .label(if known { path.clone() } else { format!("{path}, not in this diff") })
+                .child(icon(tree_icons::file(path).icon(), 16.0).key("file-icon").color(p.icon_muted))
+                .child(text(dir.to_owned()).font(UI).color(p.muted).truncate_head().min_w(0.0).shrink().key("dir"))
+                .child(text(name.to_owned()).font(UI_MED).color(if known { p.text } else { p.muted }).single_line().key("name"))
+                .child(el().key("space").grow(1.0).a11y_hidden());
+            if let Some(m) = marks.filter(|m| m.added + m.removed > 0) {
+                line = line.child(text(format!("+{}", m.added)).font(SMALL).color(p.success).single_line().key("adds")).child(text(format!("\u{2212}{}", m.removed)).font(SMALL).color(p.danger).single_line().key("dels"));
+            }
+            // A file the diff does not have (a walkthrough carried over a refresh) is dim.
+            let line = if known { line } else { line.opacity(0.6) };
+            list = list.child(leaves_keys(line).on_press_tx(move |s: &mut Rundr, tx: &mut Tx| {
+                s.change_rest_file(g, i, tx);
+                tx.blur();
+            }));
+        }
+        let head = row()
+            .key(format!("rest-card-{g}"))
+            .w_full()
+            .gap(8.0)
+            .center_y()
+            .child(heading(p, "title", &group.title))
+            .child(text(plural(group.files.len(), "file", "files")).font(UI).color(p.muted).single_line().key("count"));
+        page = page.child(col().key(format!("rest-card-group-{g}")).w_full().gap(4.0).child(head).child(text(group.note.clone()).font(UI).color(p.muted).wrap().w_full().key("note")).child(list));
+    }
+    page = page.child(footer(v, p, true));
+    row().key("read-center").w_full().justify_center().px(SIDE).child(page)
+}

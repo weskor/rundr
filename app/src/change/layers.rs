@@ -225,12 +225,30 @@ impl Rundr {
     /// `j`, `k` and `Enter` in the list of notes or the summary. Every other key is the panel's too: none reaches the diff.
     fn change_panel_list_act(&mut self, id: &str, act: Act, tx: &mut Tx) -> bool {
         let Some(v) = self.changes.get_mut(id) else { return true };
-        let (notes, summary_rows) = (v.listed_notes(), v.summary());
         let (summary, active) = match v.panel {
             Panel::Notes { active } => (false, active),
             Panel::Summary { active } => (true, active),
             _ => return false,
         };
+        // The `next` view's summary is three or four rows, each of which goes to what of it is not read yet (`next::summary`).
+        if summary && v.next.on {
+            let len = super::next::summary::rows(v).len();
+            let current = active.min(len.saturating_sub(1));
+            let moved = match act {
+                Act::Down => Some((current + 1).min(len.saturating_sub(1))),
+                Act::Up => Some(current.saturating_sub(1)),
+                Act::Top => Some(0),
+                Act::Bottom => Some(len.saturating_sub(1)),
+                _ => None,
+            };
+            if let Some(to) = moved {
+                v.panel = Panel::Summary { active: to };
+            } else if act == Act::Activate {
+                self.next_summary_go(id, current, tx);
+            }
+            return true;
+        }
+        let (notes, summary_rows) = (v.listed_notes(), v.summary());
         // The summary has one cursor over its rows as drawn: the look-closely steps, then the hunks.
         let (looks, hunks) = summary_rows.map_or_else(|| (Vec::new(), Vec::new()), |s| (s.looks, s.hunks));
         let len = if summary { looks.len() + hunks.len() } else { notes.len() };
@@ -306,7 +324,7 @@ impl Rundr {
     }
 
     /// `space n`: the list of notes, on the note the cursor is on or the first.
-    fn change_open_notes(&mut self, id: &str, tx: &mut Tx) -> bool {
+    pub(super) fn change_open_notes(&mut self, id: &str, tx: &mut Tx) -> bool {
         self.change_picker.close();
         self.change_commits.close();
         if let Some(v) = self.changes.get_mut(id) {

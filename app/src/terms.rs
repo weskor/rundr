@@ -390,6 +390,14 @@ impl Rundr {
             self.run("app.reset", Value::Null, tx);
             return true;
         }
+        // The Settings page, while it is open: recording a shortcut takes every key, and Escape goes back.
+        if !in_terminal && self.settings_key(ev, tx) {
+            return true;
+        }
+        // A menu of `opencode-ui` keeps the keys it uses; any other key closes it and is the view's.
+        if !in_terminal && self.next_menu_open() {
+            return self.next_menu_key(ev, tx);
+        }
         // The Change view, where it has the keyboard: its sequences first, then its keys, then the global ones.
         if !in_terminal && self.change_has_keys() {
             return self.change_key(ev, tx);
@@ -437,7 +445,7 @@ impl Rundr {
                 }
             })
             .on_focus(move |s: &mut Rundr, focused| s.terminal_focused(&k_focus, focused))
-            .on_context_menu(|s: &mut Rundr, at: [f32; 2], tx: &mut Tx| s.terminal_menu(at, tx))
+            .on_context_menu(|s: &mut Rundr, at: [f32; 2], tx: &mut Tx| crate::menus::terminal(s, at, tx))
             .on_link(|s: &mut Rundr, link| s.open_link(link))
             .intercept(|s: &mut Rundr, ev: &KeyEvent, tx: &mut Tx| s.handle_key(ev, tx, true));
         // The grid is laid out in the zoomed window's points: its pixels are display pixels times zoom.

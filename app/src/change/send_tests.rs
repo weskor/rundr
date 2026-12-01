@@ -71,7 +71,7 @@ fn sending(s: &Rundr) -> &Sending {
 
 fn toasts(s: &mut Rundr) -> Vec<ToastView> {
     s.pump_toasts(&mut Tx::default());
-    s.toasts.stack().entries().iter().map(|e| e.options.clone()).collect()
+    s.shown_toasts()
 }
 
 fn window(s: Rundr) -> Runtime<Rundr> {
@@ -109,6 +109,23 @@ fn said_in(rt: &Runtime<Rundr>, inside: &str, key: &str) -> Vec<String> {
 
 fn texts(rt: &Runtime<Rundr>) -> Vec<String> {
     rt.elements().into_iter().filter(|e| !e.exiting).filter_map(|e| e.text).collect()
+}
+
+/// Scrolls the preview's body until the element keyed `key` is on show in the dialog: the dialog is Large (600 high at most), so the notes that are not sent are below
+/// its fold, and a press there would land on what is outside the dialog.
+fn reveal(rt: &mut Runtime<Rundr>, key: &str) {
+    for _ in 0..60 {
+        let dialog = element(rt, "send-review-dialog").expect("the preview is open");
+        let e = element(rt, key).unwrap_or_else(|| panic!("{key} is not drawn"));
+        let y = e.rect[1] + e.rect[3] / 2.0;
+        let (top, bottom) = (dialog.rect[1] + 64.0, dialog.rect[1] + dialog.rect[3] - 64.0);
+        if y >= top && y <= bottom {
+            return;
+        }
+        rt.wheel(dialog.rect[0] + dialog.rect[2] / 2.0, dialog.rect[1] + dialog.rect[3] / 2.0, if y > bottom { -120.0 } else { 120.0 });
+        frames(rt, 3);
+    }
+    panic!("{key} could not be scrolled to");
 }
 
 fn tap(rt: &mut Runtime<Rundr>, key: &str) {
@@ -315,8 +332,9 @@ fn cancel_and_escape_close_the_preview_and_send_nothing() {
 fn send_again_puts_a_note_that_was_sent_and_written_to_since_back_in_as_a_new_comment_and_leave_out_takes_it_out() {
     let mut rt = window(previewed("send-again", 9009));
     let again = keyed(&rt, "send-again-")[0].key.clone().unwrap();
+    reveal(&mut rt, &again);
     tap(&mut rt, &again);
-    assert!(texts(&rt).iter().any(|t| t == "Send 6 notes as comments to !9009?"), "{:?}", texts(&rt));
+    assert!(texts(&rt).iter().any(|t| t == "Send 6 notes as comments to !9009?"), "{:?}", texts(&rt).iter().filter(|t| t.contains("Send") || t.contains("Include")).collect::<Vec<_>>());
     assert!(texts(&rt).iter().any(|t| t == "Send 6 comments") && texts(&rt).iter().any(|t| t == "Not sent (1)"));
     let item = rt.state.send.as_ref().unwrap().plan.items.iter().find(|i| i.body.contains("(I tried it: it does.)")).expect("the edited text goes").clone();
     assert!(texts(&rt).iter().any(|t| t == "Included: posts as a new comment") && (0..8).any(|n| rendered(&rt, n).iter().any(|t| t.contains("(I tried it: it does.)"))));
@@ -427,7 +445,7 @@ fn a_failure_is_a_dialog_that_says_exactly_what_happened_and_marks_nothing() {
         assert!(matches!(sending(&s).phase, Phase::Failed(_)), "{title}: the dialog stays");
         let mut rt = window(s);
         assert!(texts(&rt).iter().any(|t| t == title), "{title}: {:?}", texts(&rt));
-        assert_eq!(said_in(&rt, "send-body", "send-failure"), std::slice::from_ref(&explain));
+        assert_eq!(said_in(&rt, "dialog-body", "send-failure"), std::slice::from_ref(&explain));
         assert!(explain.contains(said), "{explain}");
         assert_eq!(element(&rt, "send-open").is_some(), opens, "{title}: the button to the request is there where drafts are left");
         assert_eq!(focused(&rt).as_deref(), Some("send-cancel"), "{title}: it opens on Close");
@@ -443,7 +461,7 @@ fn while_it_goes_on_the_dialog_says_how_far_it_is_cannot_be_dismissed_and_cancel
     let (_, job) = s.change_send_begin().unwrap();
     s.change_send_progress(Progress::Creating { n: 3, of: 5 });
     let mut rt = window(s);
-    assert_eq!(said_in(&rt, "send-progress", "send-progress-text"), ["Creating comment 3 of 5\u{2026}"]);
+    assert!(texts(&rt).iter().any(|t| t == "Creating comment 3 of 5\u{2026}") && element(&rt, "send-progress").is_some());
     assert!(element(&rt, "send-cancel").is_some() && texts(&rt).iter().any(|t| t == "Sending 5 notes as comments to !9014"));
     // Escape and the close button do nothing now; Cancel asks the worker to stop, and the dialog says so.
     rt.state.change_send_dismiss();
@@ -453,7 +471,7 @@ fn while_it_goes_on_the_dialog_says_how_far_it_is_cannot_be_dismissed_and_cancel
     assert!(job.cancel.load(std::sync::atomic::Ordering::SeqCst) && rt.state.send.is_some(), "the worker is asked; it ends the dialog when it has removed what it made");
     rt.invalidate();
     frames(&mut rt, 8);
-    assert_eq!(said_in(&rt, "send-progress", "send-progress-text"), ["Stopping, and taking away what was made\u{2026}"]);
+    assert!(texts(&rt).iter().any(|t| t == "Stopping, and taking away what was made\u{2026}"));
     assert!(element(&rt, "send-cancel").is_none(), "asked once");
     // The publish: from there it cannot be cancelled.
     let mut s = previewed("send-publishing", 9015);
@@ -462,7 +480,7 @@ fn while_it_goes_on_the_dialog_says_how_far_it_is_cannot_be_dismissed_and_cancel
     s.change_send_cancel();
     assert!(!job.cancel.load(std::sync::atomic::Ordering::SeqCst), "not after the publish has begun");
     let rt = window(s);
-    assert_eq!(said_in(&rt, "send-progress", "send-progress-text"), ["Publishing the review\u{2026}"]);
+    assert!(texts(&rt).iter().any(|t| t == "Publishing the review\u{2026}"));
     assert!(element(&rt, "send-cancel").is_none(), "no Cancel once the publish has begun");
     assert!(texts(&rt).iter().any(|t| t.contains("cannot be cancelled")));
 }

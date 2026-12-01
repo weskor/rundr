@@ -8,7 +8,7 @@ use crate::state::{DividerDrag, PaneDrag, Rundr};
 use rundr_core::layout::{Axis, Content, Kind, Node, Size};
 use rundr_core::model::Tab;
 use rune::{Cursor, Cx, Drag, El, Live, Phase, Tx, col, el, row, text};
-use rune_kit::{Button, ButtonVariant, IconButton, IconButtonVariant, Kit, Spinner};
+use rune_kit::{Button, ButtonVariant, IconButton, IconButtonVariant, Kit};
 use rune_theme_opencode::icons as ic;
 use serde_json::{Value, json};
 
@@ -55,7 +55,7 @@ fn empty(s: &Rundr, k: &Kit) -> El {
         .child(text(title).font(k.ty.body_medium).color(c.text_base))
         .child(text(detail).font(k.ty.ui).color(c.text_muted).wrap());
     if waiting {
-        card = card.child(Spinner::new().build(k));
+        card = card.child(super::spinner(k, 16.0));
     } else {
         let button = Button::new("New space").variant(ButtonVariant::Contrast).on_press_tx(|s: &mut Rundr, tx: &mut Tx| s.run("space.new", Value::Null, tx)).build(k).key("empty-new-space");
         card = card.child(super::tip_keys(&s.keymap, button, "New space", Some("space.new")));
@@ -222,7 +222,7 @@ fn pane(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, n: &Node, content: &Content, tab
     };
     let dark = k.dark;
     let bg = crate::theme::terminal_theme(dark, 1.0).bg;
-    let fill = crate::theme::hex(&format!("#{:02x}{:02x}{:02x}", bg.0, bg.1, bg.2)).unwrap_or(k.c.bg_base);
+    let fill = crate::theme::color_of(bg);
     let id = address.map_or_else(|| format!("pane-{}", n.id), flight_id);
     let mut frame = col()
         .key(if lifted { format!("hole-{}", n.id) } else { format!("pane-{}", n.id) })

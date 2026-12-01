@@ -71,7 +71,7 @@ fn texts_in(rt: &Runtime<Rundr>, key: &str) -> Vec<String> {
 
 fn toasts(s: &mut Rundr) -> Vec<String> {
     s.pump_toasts(&mut Tx::default());
-    s.toasts.stack().entries().iter().map(|e| e.options.title.clone()).collect()
+    s.toast_titles()
 }
 
 // ---- where a thread is ------------------------------------------------------------------------------------------------------------------

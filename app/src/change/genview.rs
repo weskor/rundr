@@ -9,7 +9,7 @@ use super::layout::{self, control, space, ty};
 use crate::state::Rundr;
 use crate::views;
 use rune::{El, Tx, col, el, icon, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Kit, Spinner};
+use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Kit};
 use rune_theme_opencode::icons as ic;
 use super::plan::PlanState;
 use rundr_explain::generator::Phase;
@@ -97,8 +97,8 @@ pub fn progress(v: &ChangeView, k: &Kit) -> El {
     let mut list = col().key("generate-phases").w_full();
     for (i, (label, mark)) in rows(v).into_iter().enumerate() {
         let lead = match mark {
-            Mark::Done => icon(&crate::icons::CHECK, layout::icon::REGULAR).key("done").color(c.icon_muted).a11y_hidden(),
-            Mark::Now => Spinner::new().size(layout::icon::SMALL).color(c.icon_accent).build(k).key("now"),
+            Mark::Done => icon(&ic::CHECK, layout::icon::REGULAR).key("done").color(c.icon_muted).a11y_hidden(),
+            Mark::Now => views::spinner(k, layout::icon::SMALL).key("now"),
             Mark::Later => el().key("later").size(space::XS, space::XS).radius(k.radius.xs).fill(c.border_weak).a11y_hidden(),
         };
         let color = match mark {
@@ -145,7 +145,7 @@ pub fn running_strip(v: &ChangeView, k: &Kit) -> Option<El> {
         .center_y()
         .fill(c.layer_01)
         .label(format!("Generating the walkthrough: {label}"))
-        .child(Spinner::new().size(layout::icon::SMALL).color(c.icon_accent).build(k))
+        .child(views::spinner(k, layout::icon::SMALL))
         .child(text("Generating the walkthrough").font(ty::card_title(k)).color(c.text_muted).single_line().key("what"))
         .child(text(label).font(k.ty.small).color(c.text_faint).single_line().key("phase"))
         .child(el().key("grow").grow(1.0).min_w(0.0))
@@ -209,7 +209,7 @@ pub fn notice(v: &ChangeView, k: &Kit) -> Option<El> {
 pub const CHOOSE_MODEL: &str = "change-choose-model";
 pub const TRY_AGAIN: &str = "change-try-again";
 
-/// "Choose model…": the Settings window, at the walkthrough model section. A press leaves the keyboard with the view, as the card's other buttons do.
+/// "Choose model…": the Settings page, at the walkthrough model section. A press leaves the keyboard with the view, as the card's other buttons do.
 pub fn choose_model(k: &Kit, size: ControlSize) -> El {
     choose_model_as(k, size, ButtonVariant::Neutral)
 }
@@ -218,7 +218,7 @@ fn choose_model_as(k: &Kit, size: ControlSize, variant: ButtonVariant) -> El {
     let b = Button::new("Choose model\u{2026}")
         .variant(variant)
         .control_size(size)
-        .on_press_tx(|s: &mut Rundr, tx: &mut Tx| s.run("app.settings", serde_json::json!({ "section": "walkthrough-model" }), tx))
+        .on_press_tx(|s: &mut Rundr, tx: &mut Tx| s.run("app.settings", serde_json::json!({ "section": crate::settings_page::models::SECTION }), tx))
         .build(k)
         .key(CHOOSE_MODEL);
     super::view::leaves_keys(b)
@@ -283,7 +283,7 @@ pub fn plan_line(s: &Rundr, k: &Kit) -> Option<El> {
                 .gap(space::SM)
                 .items_center()
                 .label("Checking which model will be used")
-                .child(Spinner::new().size(layout::icon::SMALL).color(c.icon_accent).build(k))
+                .child(views::spinner(k, layout::icon::SMALL))
                 .child(text("Checking which model will be used\u{2026}").font(k.ty.ui).color(c.text_faint).single_line()),
         ),
         PlanState::Ready(plan) => {

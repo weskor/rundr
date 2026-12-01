@@ -17,18 +17,45 @@
 //! unchanged lines above a hunk says what it is in.
 
 pub mod cards;
+pub mod dialog;
+pub mod dialogs;
 pub mod diff;
+pub mod excerpt;
 pub mod find;
 pub mod frame;
 pub mod header;
+pub mod host;
+pub mod list;
 pub mod menu;
+pub mod overview;
+pub mod buffer;
+pub mod files;
+pub mod grep;
+pub mod play;
 pub mod pop;
+pub mod read;
 pub mod review;
+pub mod send;
+pub mod source;
+pub mod states;
+pub mod summary;
+pub mod stepsview;
 pub mod tree;
+pub mod walk;
 #[cfg(test)]
 mod slice1b_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod walk_tests;
+#[cfg(test)]
+mod fixes_tests;
+#[cfg(test)]
+mod files_tests;
+#[cfg(test)]
+mod slice2b_tests;
+#[cfg(test)]
+mod polish_tests;
 
 use super::rows::{Reveals, Row};
 use super::{ChangeView, Open, Rundr, Want};
@@ -49,6 +76,10 @@ pub struct State {
     /// Whether this view is drawn by `next` (see [`Rundr::changes_next`]): its rows have no hunk headers and are not filtered.
     pub on: bool,
     pub doc: DiffDocState,
+    /// The whole-file buffer's document (see [`buffer`]), which buffer it holds (`Buffer::serial`) and the line to scroll to once the view is up.
+    pub file: opencode_code_view::file::CodeDocState,
+    pub file_serial: u64,
+    pub file_reveal: Option<u32>,
     /// What the files the code view holds were when they were handed over.
     files_fp: u64,
     /// The model's `rows_rev` and the coverage's generation the code view is brought up to date with.
@@ -61,6 +92,10 @@ pub struct State {
     pub under: HashMap<(u32, u32, u32), Vec<Row>>,
     /// The model's rows by what they are: the row to put the cursor on for something the code view reported.
     index: HashMap<Row, usize>,
+    /// The excerpts of the Walkthrough's step on the page (see [`excerpt`]).
+    pub ex: excerpt::Docs,
+    /// The Play layout's code pane (see [`play`]).
+    pub play: play::Pane,
 }
 
 /// The identity of a set of files for the code view: what is handed over again when it changes (a file's texts arrive, another source is chosen).
@@ -160,7 +195,7 @@ impl ChangeView {
     }
 
     /// Brings the code view's state up to date with the model. True when something it draws changed.
-    pub fn next_sync(&mut self) -> bool {
+    pub fn next_sync(&mut self, play: bool) -> bool {
         if !self.next.on {
             return false;
         }
@@ -253,6 +288,8 @@ impl ChangeView {
         let mark = self.row(self.cursor).and_then(loc_of);
         changed |= self.next.doc.set_mark(mark);
         changed |= self.next_sync_selection();
+        changed |= self.next_walk_sync(play);
+        changed |= self.next_sync_buffer();
         changed
     }
 
@@ -297,7 +334,7 @@ impl ChangeView {
 /// The palette of the `next` view: OpenCode's, for the window's appearance. One source of truth for what it draws: `opencode_ui`'s palette
 /// and the kit built from it (`opencode_ui::palette::kit`), never the app's own kit for what the view puts on the screen.
 pub fn pal(s: &Rundr) -> &'static Pal {
-    opencode_ui::palette::pal(s.dark())
+    crate::theme::pal(s.dark())
 }
 
 impl Rundr {

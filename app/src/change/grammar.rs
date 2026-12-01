@@ -106,17 +106,12 @@ pub fn feeds(place: Place, token: &str, pending: bool) -> bool {
     if place == Place::Review || pending {
         return true;
     }
-    starts(place).contains(&token)
+    starts(place, token)
 }
 
-/// The keys that start a sequence somewhere in `place`.
-fn starts(place: Place) -> &'static [&'static str] {
-    match place {
-        Place::Review => &["g", "]", "[", "z", "d", "space"],
-        Place::Read => &["g", "]", "[", "d", "space"],
-        Place::Play => &["space"],
-        Place::Overview => &["g", "]", "[", "space"],
-    }
+/// Whether `token` starts a sequence somewhere in `place`, in the table in force (`space` always does: a stray one swallows the next key).
+fn starts(place: Place, token: &str) -> bool {
+    token == "space" || keys::table().iter().any(|(tokens, act)| tokens[0] == token && honours(place, *act))
 }
 
 /// What `act` does, in words: the same wording in every place that honours it.
@@ -219,12 +214,40 @@ pub fn rows_for(keymap: &Keymap, next: bool) -> Vec<Row> {
             out.push(Row { keys, place: Place::Review, about: if open { RAIL_OPEN } else { RAIL_CLOSE } });
         }
     }
-    for (sequence, act) in BINDINGS.iter().filter(|(_, act)| next || !NEXT_ONLY.contains(act)) {
+    for (sequence, act) in keymap.sequences.iter().filter(|(_, act)| next || !NEXT_ONLY.contains(act)) {
         let keys = sequence.join(" ");
         for place in Place::ALL {
             if honours(place, *act) {
                 out.push(Row { keys: keys.clone(), place, about: about(*act) });
             }
+        }
+    }
+    out
+}
+
+/// The keys that are allowed to mean two things in the table, with the reason: `h`, `l` and the arrows are the steps' previous and next in the Walkthrough,
+/// and open and close a group of The rest in Review while the steps rail has the keys (they move in the list that has them, as `j` and `k` do).
+pub const TWO_MEANINGS: [&str; 4] = ["h", "l", "left", "right"];
+
+/// The keys of `rows` that mean more than one thing across the places, other than those [`TWO_MEANINGS`] allows, each with its meanings: what a person's own
+/// keys must not make (one key, one meaning, in every mode).
+pub fn ambiguous(rows: &[Row]) -> Vec<(String, Vec<&'static str>)> {
+    let allowed: Vec<String> = TWO_MEANINGS.iter().filter_map(|k| crate::keys::chord_of(k).ok()).map(|c| c.label()).collect();
+    let mut out = Vec::new();
+    let mut seen: Vec<&str> = Vec::new();
+    for row in rows {
+        if seen.contains(&row.keys.as_str()) || allowed.contains(&row.keys) {
+            continue;
+        }
+        seen.push(row.keys.as_str());
+        let mut meanings: Vec<&'static str> = Vec::new();
+        for other in rows.iter().filter(|r| r.keys == row.keys) {
+            if !meanings.contains(&other.about) {
+                meanings.push(other.about);
+            }
+        }
+        if meanings.len() > 1 {
+            out.push((row.keys.clone(), meanings));
         }
     }
     out

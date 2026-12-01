@@ -1,0 +1,16 @@
+--- a/crates/opencode-ui/src/popup/menu.rs
++++ b/crates/opencode-ui/src/popup/menu.rs
+@@ -387,6 +387,13 @@
+         self
+     }
+ 
++    /// rundr's patch: the row `id` is the current one: checked by its own `checked`, lit as the menu opens and scrolled into view, for a menu built row by
++    /// row (a picker's rows with swatches), where `Menu::picker` builds plain ones.
++    pub fn selected(mut self, id: impl Into<String>) -> Menu {
++        self.selected = Some(id.into());
++        self
++    }
++
+     /// Lets the menu grow to `rows` rows before they scroll.
+     pub fn rows_before_scroll(mut self, rows: f32) -> Menu {
+         self.max_h = 2.0 * MENU.inset + rows * MENU.row_h;

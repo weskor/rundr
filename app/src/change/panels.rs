@@ -11,11 +11,10 @@ use super::view::{self, COMPOSE_INPUT, GREP_INPUT, Look, cursor_mark, pinned, st
 use super::{ChangeView, note::Target};
 use crate::state::Rundr;
 use crate::views;
-use rune::{Color, Cursor, El, Key, KeyEvent, ScrollSpec, Tx, col, el, icon, row, text};
+use rune::{Color, Cursor, El, Key, KeyEvent, ScrollSpec, Tx, col, el, row, text};
 use rune_kit::{Button, ButtonVariant, Combobox, ControlSize, Dialog, IconButton, IconButtonVariant, Kit, TextArea, TextInput};
 use rundr_explain::coverage::{LookEntry, Standing};
 use rundr_explain::model::NoteScope;
-use rune_theme_opencode::file_icons;
 use rune_theme_opencode::icons as ic;
 
 /// The platform's chord that adds a note, as the composer says it.
@@ -125,7 +124,7 @@ pub(super) fn buffer_head(v: &ChangeView, l: &Look, k: &Kit) -> Option<El> {
     }
     path = path.child(text(name.to_owned()).font(l.label).color(l.text).key("name"));
     let said = if buffer.truncated { "start of the file at the head" } else { "whole file at the head" };
-    let kind = icon(file_icons::file(&buffer.path), ICON).key("file-icon").a11y_hidden();
+    let kind = crate::icons::badge(&buffer.path, ICON, l.icon).key("file-icon").a11y_hidden();
     let head = row()
         .key("buffer-head")
         .w_full()
@@ -303,7 +302,7 @@ fn grep(s: &Rundr, v: &ChangeView, k: &Kit, layer: &mut Vec<El>) {
                         .pt(space::SM)
                         .gap(space::XS)
                         .items_center()
-                        .child(icon(file_icons::file(&path), layout::icon::SMALL).color(c.icon_base).a11y_hidden())
+                        .child(crate::icons::badge(&path, layout::icon::SMALL, c.icon_base).a11y_hidden())
                         .child(text(dir).font(k.ty.small).color(c.text_muted).truncate_head().min_w(0.0).shrink().key("dir"))
                         .child(text(name).font(k.ty.small_medium).color(c.text_base).single_line().key("name"))
                         .child(text(count.to_string()).font(k.ty.small).color(c.text_faint).single_line()),

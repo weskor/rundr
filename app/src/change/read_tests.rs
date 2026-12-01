@@ -35,7 +35,7 @@ fn typed(s: &Rundr) -> Option<String> {
 
 fn toast_titles(s: &mut Rundr) -> Vec<(String, String)> {
     s.pump_toasts(&mut Tx::default());
-    s.toasts.stack().entries().iter().map(|e| (e.options.title.clone(), e.options.body.clone())).collect()
+    s.shown_toasts().into_iter().map(|t| (t.title, t.body)).collect()
 }
 
 // ---- the rules -----------------------------------------------------------------------------------------------------------------------------
@@ -321,7 +321,7 @@ fn a_question_is_typed_into_the_agents_terminal_with_no_enter_a_toast_that_shows
     assert_eq!(typed(&s).as_deref(), Some(QUESTION), "plain text, the step's reference first, no Enter");
     assert!(!typed(&s).unwrap().bytes().any(|b| b < 0x20), "no control byte at all");
     s.pump_toasts(&mut Tx::default());
-    let shown = s.toasts.stack().entries().iter().map(|e| e.options.clone()).collect::<Vec<_>>();
+    let shown = s.shown_toasts();
     assert_eq!((shown[0].title.as_str(), shown[0].show.as_deref()), ("Typed into Claude Code", Some("t1")), "the old \"Asked the agent\" is gone");
     // A second one at once is typed too: the watcher's one a minute is for the watcher's own lines.
     s.read_ask("sp1", Some(1), &mut tx);

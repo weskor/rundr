@@ -233,13 +233,13 @@ fn the_dialog_names_which_instructions_apply_and_shows_the_global_text_when_the_
     assert!(!has(&rt, "instructions-global"));
     assert_eq!(rt.state.instructions.edit.text, "Tests go in the rest.");
     assert_eq!(text_of(&rt, "instructions-count").as_deref(), Some("21 of 2000"));
-    // The three buttons and the field are the kit's and have their names.
+    // The three buttons and the field have their names.
     for key in ["instructions-clear", "instructions-cancel", "instructions-save", "instructions-input"] {
         assert!(has(&rt, key), "{key}");
     }
     let labels: Vec<String> = ["instructions-clear", "instructions-cancel", "instructions-save"].iter().filter_map(|k| rt.elements().iter().find(|e| e.key.as_deref() == Some(k)).and_then(|e| e.label.clone())).collect();
     assert_eq!(labels, ["Clear", "Cancel", "Save"]);
-    assert!(rt.elements().iter().find(|e| e.key.as_deref() == Some("instructions-clear")).unwrap().focusable, "Clear is on: there is a text of its own to clear");
+    assert!(!rt.elements().iter().find(|e| e.key.as_deref() == Some("instructions-clear")).unwrap().inert, "Clear is on: there is a text of its own to clear");
 }
 
 #[test]
@@ -248,8 +248,8 @@ fn save_writes_the_repositorys_file_sanitised_and_clear_removes_it_and_the_globa
     let file = file_of(KEY);
     assert!(!file.exists());
     // Clear is off where there is no text of its own to clear.
-    let clear_focusable = |rt: &Runtime<Rundr>| rt.elements().iter().find(|e| e.key.as_deref() == Some("instructions-clear")).unwrap().focusable;
-    assert!(!clear_focusable(&rt), "Clear is off: the repository has no text of its own");
+    let clear_off = |rt: &Runtime<Rundr>| rt.elements().iter().find(|e| e.key.as_deref() == Some("instructions-clear")).unwrap().inert;
+    assert!(clear_off(&rt), "Clear is off: the repository has no text of its own");
     rt.state.instructions.edit = rune::TextEdit::new("  Start with the behaviour changes.\r\n\u{7}Tests last.  ");
     settle(&mut rt);
     click(&mut rt, "instructions-save");

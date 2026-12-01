@@ -1,11 +1,19 @@
-//! The command palette: every command by name with its key, plus the spaces, tabs and
-//! agents to jump to. Type to filter, arrows to choose, Return to run, Escape to close.
+//! The command palette: every command by name with its key, plus the spaces, tabs and agents to jump to, in OpenCode's list look (`opencode-ui`'s `popover::LIST`:
+//! a 12 pt surface, a 36 pt search row over a half-point rule, 32 pt rows 6 pt in with 6 pt corners, group headers, the keys as caps at the row's end), like
+//! the Changes view's file palette. Type to filter, arrows to choose, Return to run, Escape to close.
+//!
+//! The ranking is OpenCode's: `opencode-search`'s `fuzzysort` (fuzzysort 3.0.2, the matcher Desktop's lists filter with, ported line for line), so a query finds
+//! what OpenCode's finds and ranks it the same. Before anything is typed the commands last run come first, under "Recent".
 
 use super::keycaps;
+use crate::change::next::files::{LIST_MAX, SEARCH_ROW, WIDTH, place};
 use crate::state::Rundr;
-use rune::{Color, Cx, El, Key, KeyEvent, ScrollSpec, TextEdit, Tx, col, el, row, text};
-use rune_kit::{Keybind, Kit, TextInput};
-use rune_theme_opencode::icons as ic;
+use opencode_search::fuzzysort::{self, Target};
+use opencode_ui::palette::Pal;
+use opencode_ui::popover::{self, LIST, List, Opt};
+use opencode_ui::style::UI;
+use rune::{Color, El, Key, KeyEvent, TextEdit, Tx, row, text};
+use rune_kit::{Keybind, Kit};
 
 /// What choosing an entry does.
 #[derive(Clone, Debug, PartialEq)]
@@ -29,6 +37,7 @@ pub struct Entry {
 
 pub struct PaletteState {
     pub edit: TextEdit,
+    /// The row the keys are on, counted over the rows as listed (headers are not rows).
     pub active: usize,
 }
 
@@ -40,31 +49,64 @@ impl Default for PaletteState {
     }
 }
 
-/// How well `query` matches `title`: lower is better, `None` for no match. A prefix beats a
-/// word's start beats letters in order.
-pub fn score(title: &str, query: &str) -> Option<u32> {
-    let (t, q) = (title.to_lowercase(), query.trim().to_lowercase());
-    if q.is_empty() {
-        return Some(0);
+/// How many commands the palette remembers as recent.
+const RECENT: usize = 5;
+
+/// The entries matching `query`, best first (the table's order for an empty query): OpenCode's fuzzysort over the titles.
+pub fn filter(entries: &[Entry], query: &str) -> Vec<usize> {
+    let query = query.trim();
+    if query.is_empty() {
+        return (0..entries.len()).collect();
     }
-    if t.starts_with(&q) {
-        return Some(1);
-    }
-    if t.split(|c: char| !c.is_alphanumeric()).any(|w| w.starts_with(&q)) {
-        return Some(2);
-    }
-    if t.contains(&q) {
-        return Some(3);
-    }
-    let mut letters = t.chars();
-    q.chars().filter(|c| !c.is_whitespace()).all(|c| letters.any(|l| l == c)).then_some(4)
+    let targets: Vec<[Target; 1]> = entries.iter().map(|e| [Target::new(&e.title)]).collect();
+    let objects: Vec<&[Target]> = targets.iter().map(|t| t.as_slice()).collect();
+    fuzzysort::go(query, &objects)
 }
 
-/// The entries matching `query`, best first (the table's order among equals).
-pub fn filter(entries: &[Entry], query: &str) -> Vec<usize> {
-    let mut hits: Vec<(u32, usize)> = entries.iter().enumerate().filter_map(|(i, e)| Some((score(&e.title, query)?, i))).collect();
-    hits.sort();
-    hits.into_iter().map(|(_, i)| i).collect()
+/// The group an entry is listed under.
+fn group_of(kind: &str) -> &'static str {
+    match kind {
+        "Command" => "Commands",
+        "Space" => "Spaces",
+        "Tab" => "Tabs",
+        _ => "Agents",
+    }
+}
+
+/// One listed row: the entry it is, and the group it is listed under.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Shown {
+    pub group: &'static str,
+    pub entry: usize,
+}
+
+/// The rows as listed. Typed: the matches, best first, grouped by the group of the best match of each and ranked within it. Empty: "Recent" (the commands last
+/// run, newest first, that are still commands), then each group in the table's order.
+pub fn visible(entries: &[Entry], query: &str, recent: &[String]) -> Vec<Shown> {
+    let typed = !query.trim().is_empty();
+    let mut rows: Vec<Shown> = Vec::new();
+    if !typed {
+        for action in recent {
+            if let Some(entry) = entries.iter().position(|e| matches!(&e.pick, Pick::Action(a) if a == action)) {
+                rows.push(Shown { group: "Recent", entry });
+            }
+        }
+    }
+    for entry in filter(entries, query) {
+        let kept = !typed && rows.iter().any(|r| r.group == "Recent" && r.entry == entry);
+        if !kept {
+            rows.push(Shown { group: group_of(entries[entry].kind), entry });
+        }
+    }
+    // A group's rows together, the groups in the order their best row came.
+    let mut order: Vec<&'static str> = Vec::new();
+    for r in &rows {
+        if !order.contains(&r.group) {
+            order.push(r.group);
+        }
+    }
+    rows.sort_by_key(|r| order.iter().position(|g| *g == r.group));
+    rows
 }
 
 /// Everything the palette can run now.
@@ -95,119 +137,138 @@ pub fn entries(s: &Rundr) -> Vec<Entry> {
 }
 
 impl Rundr {
-    /// Chooses an entry: the palette closes, then it runs.
+    /// Chooses an entry: the palette closes, then it runs. A command is remembered as the latest one run.
     pub fn choose_palette(&mut self, pick: Pick, tx: &mut Tx) {
         self.close_overlay();
         match pick {
-            Pick::Action(a) => self.run_action(&a, tx),
+            Pick::Action(a) => {
+                self.ui.recent.retain(|r| r != &a);
+                self.ui.recent.insert(0, a.clone());
+                self.ui.recent.truncate(RECENT);
+                self.save_ui();
+                self.run_action(&a, tx);
+            }
             Pick::Space(id) => self.run("space.select", serde_json::json!({ "id": id }), tx),
             Pick::Tab(id) => self.run("tab.select", serde_json::json!({ "id": id }), tx),
             Pick::Agent(a) => self.run("agent.focus", serde_json::json!({ "terminal": a }), tx),
         }
     }
 
+    /// A key typed in the search field: Escape closes, Enter runs the lit row, the arrows (and ctrl-n and ctrl-p) move it, wrapping, PageUp and PageDown (and Home and
+    /// End with an empty field) jump, as the file palette's do. Whether it was taken.
     fn palette_key(&mut self, ev: &KeyEvent, tx: &mut Tx) -> bool {
-        let shown = filter(&entries(self), &self.palette.edit.text);
-        match ev.key {
-            Key::Escape => {
-                self.close_overlay();
-                true
-            }
-            Key::Down => {
-                self.palette.active = (self.palette.active + 1) % shown.len().max(1);
-                true
-            }
-            Key::Up => {
-                self.palette.active = (self.palette.active + shown.len().max(1) - 1) % shown.len().max(1);
-                true
-            }
-            Key::Enter => {
-                let all = entries(self);
-                if let Some(e) = shown.get(self.palette.active).map(|&i| all[i].clone()) {
-                    self.choose_palette(e.pick, tx);
-                }
-                true
-            }
-            _ => false,
+        if self.palette.edit.is_composing() {
+            return false;
         }
+        let all = entries(self);
+        let shown = visible(&all, &self.palette.edit.text, &self.ui.recent);
+        let active = self.palette.active.min(shown.len().saturating_sub(1));
+        if ev.key == Key::Escape {
+            self.close_overlay();
+            return true;
+        }
+        if ev.mods.alt || ev.mods.logo {
+            return false;
+        }
+        if ev.key == Key::Enter {
+            if !tx.key_repeat() && let Some(r) = shown.get(active) {
+                let pick = all[r.entry].pick.clone();
+                self.choose_palette(pick, tx);
+            }
+            return true;
+        }
+        let control = ev.mods.ctrl && !ev.mods.shift;
+        let empty = self.palette.edit.text.is_empty();
+        let page = (LIST_MAX / LIST.row_h) as isize - 1;
+        let step: isize = match &ev.key {
+            Key::PageDown | Key::PageUp | Key::Home | Key::End if ev.mods.cmd || ev.mods.ctrl || ev.mods.shift => return false,
+            Key::PageDown => page,
+            Key::PageUp => -page,
+            Key::End if empty => isize::MAX,
+            Key::Home if empty => isize::MIN,
+            Key::Down if !ev.mods.cmd && !ev.mods.ctrl => 1,
+            Key::Up if !ev.mods.cmd && !ev.mods.ctrl => -1,
+            Key::Text(c) if control && c == "n" => 1,
+            Key::Text(c) if control && c == "p" => -1,
+            Key::Command('n') if control => 1,
+            Key::Command('p') if control => -1,
+            _ => return false,
+        };
+        if shown.is_empty() {
+            return true;
+        }
+        let now = active as isize;
+        // The arrows loop; the jumps stop at the ends.
+        let to = if step.unsigned_abs() == 1 { (now + step).rem_euclid(shown.len() as isize) } else { now.saturating_add(step).clamp(0, shown.len() as isize - 1) } as usize;
+        self.palette.active = to;
+        tx.scroll_into_view(row_key(to));
+        true
     }
 }
 
-const MAX_ROWS: usize = 12;
-/// A row with a one-line description under its title is taller than one without.
-const ROW: f32 = 32.0;
-const ROW_WITH_ABOUT: f32 = 46.0;
+fn row_key(n: usize) -> String {
+    format!("palette-row-{n}")
+}
 
-pub fn build(s: &Rundr, _cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>) {
-    let c = &k.c;
+/// One row: the command's name, what it does after it (muted, on the lit row only, so the list stays as quiet as OpenCode's), its keys as caps at the end.
+fn entry(s: &Rundr, p: &Pal, k: &Kit, e: &Entry, n: usize, lit: bool) -> El {
+    let action = match &e.pick {
+        Pick::Action(a) => Some(a.as_str()),
+        _ => None,
+    };
+    let mut opt = Opt::new(row_key(n), e.title.clone()).role("option").active(lit);
+    if lit && !e.about.is_empty() {
+        // At most 280 wide, so the name is never what is squeezed: the description gives way to it.
+        opt = opt.after(text(e.about).key("about").font(UI).color(p.muted).shrink().min_w(0.0).max_w(280.0).truncate());
+    }
+    if let Some(label) = action.and_then(|a| s.keymap.label_for(a)) {
+        opt = opt.trailing(Keybind::new(&keycaps(&label)).build(k).key("keys"));
+    }
+    let pick = e.pick.clone();
+    popover::option_tx::<Rundr>(p, LIST, opt, move |s: &mut Rundr, _tx: &mut Tx| s.palette.active = n, move |s: &mut Rundr, tx: &mut Tx| s.choose_palette(pick.clone(), tx))
+        .fill(if lit { p.row_active } else { Color::TRANSPARENT })
+}
+
+pub fn build(s: &Rundr, k: &Kit, layer: &mut Vec<El>) {
+    let p: &'static Pal = crate::theme::pal(k.dark);
     let all = entries(s);
-    let shown = filter(&all, &s.palette.edit.text);
+    let shown = visible(&all, &s.palette.edit.text, &s.ui.recent);
     let active = s.palette.active.min(shown.len().saturating_sub(1));
-    let input = TextInput::new(&s.palette.edit)
-        .placeholder("Type a command\u{2026}")
+    let field = popover::search_field(p, "palette-input", &s.palette.edit, "Type a command\u{2026}")
         .label("Command palette")
-        .leading_icon(&ic::MAGNIFYING_GLASS)
-        .large()
         .on_edit(|s: &mut Rundr| &mut s.palette.edit)
-        // Typing is an instant change; the list's height follows the matches on the control spring instead of stepping.
-        .on_change(|s: &mut Rundr, tx: &mut Tx| {
-            s.palette.active = 0;
-            tx.animated();
-        })
-        .on_key(|s: &mut Rundr, ev: &KeyEvent, tx: &mut Tx| s.palette_key(ev, tx))
-        .build(k)
-        .key("palette-input");
-    let rows = shown.iter().enumerate().map(|(n, &i)| {
-        let e = &all[i];
-        let action = match &e.pick {
-            Pick::Action(a) => Some(a.as_str()),
-            _ => None,
-        };
-        let label = action.and_then(|a| s.keymap.label_for(a));
-        let pick = e.pick.clone();
-        let mut r = row()
-            .key(format!("palette-row-{n}"))
-            .w_full()
-            .h(if e.about.is_empty() { ROW } else { ROW_WITH_ABOUT })
-            .px(10.0)
-            .gap(8.0)
-            .center_y()
-            .radius(6.0)
-            .fill(if n == active { c.layer_02 } else { Color::TRANSPARENT })
-            .hover(c.hover)
-            .role("button")
-            .label(e.title.clone())
-            .on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.choose_palette(pick.clone(), tx));
-        let mut words = col().gap(1.0).min_w(0.0).grow(1.0).child(text(e.title.clone()).font(k.ty.ui).color(c.text_base).truncate());
-        if !e.about.is_empty() {
-            words = words.child(text(e.about).font(k.ty.small).color(c.text_faint).truncate());
+        .on_input_change(|s: &mut Rundr, _tx: &mut Tx| s.palette.active = 0)
+        .on_input_key(|s: &mut Rundr, ev: &KeyEvent, tx: &mut Tx| s.palette_key(ev, tx));
+    let mut list = List::new("palette-rows", LIST);
+    let mut group = "";
+    for (n, r) in shown.iter().enumerate() {
+        if r.group != group {
+            group = r.group;
+            list.header(p, format!("palette-group-{}", r.group.to_lowercase()), r.group);
         }
-        r = r.child(words);
-        if e.kind != "Command" {
-            r = r.child(text(e.kind).font(k.ty.small).color(c.text_faint));
-        }
-        if let Some(label) = label {
-            r = r.child(Keybind::new(&keycaps(&label)).build(k));
-        }
-        r
-    });
-    let list = col().key("palette-list").w_full().max_h(MAX_ROWS as f32 * (ROW + ROW_WITH_ABOUT) / 2.0).min_h(0.0).gap(0.0).scroll(ScrollSpec { stick_bottom: false }).children(rows);
-    let empty = shown.is_empty().then(|| el().key("palette-empty").px(10.0).py(10.0).child(text("Nothing matches.").font(k.ty.ui).color(c.text_muted)));
-    let card = col()
-        .key("palette")
-        .w(560.0)
-        .padding(8.0)
-        .gap(6.0)
-        .radius(k.radius.lg)
-        .fill(c.layer_01)
-        .motion(k.motion.control)
+        list.row(entry(s, p, k, &all[r.entry], n, n == active));
+    }
+    if shown.is_empty() {
+        list.other(row().key("palette-empty").h(LIST.row_h).px(LIST.pad_l).center_y().child(text("Nothing matches.").font(UI).color(p.muted).key("empty-text")), LIST.row_h);
+    }
+    let win = crate::change::next::dialogs::window(s);
+    let (top, max_h) = place(win);
+    let content = rune::col()
+        .key("palette-content")
+        .w_full()
+        .shrink()
+        .min_h(0.0)
+        .child(popover::search_row(p, "palette-search", field, Vec::new()))
+        .child(list.build("palette-list", (max_h - SEARCH_ROW).clamp(LIST.row_h, LIST_MAX)));
+    let surface = popover::surface::<Rundr>(p, LIST, "palette", "Command palette")
         .role("dialog")
-        .label("Command palette")
+        .w((win[0] - 2.0 * crate::change::next::files::EDGE).clamp(0.0, WIDTH))
+        .max_h(max_h)
+        .shrink()
+        .clip_rounded(LIST.radius())
         .modal(true, |s: &mut Rundr| s.close_overlay())
-        .child(input)
-        .child(list)
-        .children(empty);
-    layer.extend(super::modal(k, "palette", Some(72.0), super::elevate(k, card, &k.elevation.overlay)));
+        .child(content);
+    layer.extend(opencode_ui::widgets::modal("palette", p, surface, Some(top)));
 }
 
 #[cfg(test)]
@@ -218,21 +279,182 @@ mod tests {
         Entry { title: title.into(), kind: "Command", about: "", pick: Pick::Action(title.into()) }
     }
 
+    fn names<'a>(entries: &'a [Entry], q: &str) -> Vec<&'a str> {
+        filter(entries, q).into_iter().map(|i| entries[i].title.as_str()).collect()
+    }
+
     #[test]
     fn prefixes_beat_word_starts_beat_substrings_beat_letters_in_order() {
         let entries = [entry("Close pane"), entry("Split right"), entry("New space"), entry("Zoom pane"), entry("Settings")];
-        let names = |q: &str| filter(&entries, q).into_iter().map(|i| entries[i].title.as_str()).collect::<Vec<_>>();
-        assert_eq!(names("sp"), ["Split right", "New space", "Close pane"], "prefix, a word's start, then letters in order");
-        assert_eq!(names("pane"), ["Close pane", "Zoom pane"]);
-        assert_eq!(names("ttin"), ["Settings"], "inside a word");
-        assert_eq!(names("zp"), ["Zoom pane"], "letters in order");
-        assert_eq!(names("xyz"), Vec::<&str>::new());
-        assert_eq!(names("").len(), 5, "an empty query lists everything in the table's order");
+        let sp = names(&entries, "sp");
+        assert!(sp[..2].contains(&"Split right") && sp[..2].contains(&"New space"), "both words that start with it come before the letters spread out: {sp:?}");
+        assert_eq!(names(&entries, "pane").len(), 2);
+        assert!(names(&entries, "pane").iter().all(|t| t.ends_with("pane")));
+        assert_eq!(names(&entries, "ttin"), ["Settings"], "inside a word");
+        assert_eq!(names(&entries, "zp"), ["Zoom pane"], "letters in order");
+        assert_eq!(names(&entries, "xyz"), Vec::<&str>::new());
+        assert_eq!(names(&entries, "").len(), 5, "an empty query lists everything in the table's order");
     }
 
     #[test]
     fn typing_is_case_blind_and_ignores_the_edges() {
-        assert_eq!(score("Split right", "  SPLIT "), Some(1));
-        assert_eq!(score("Split right", "right"), Some(2));
+        let entries = [entry("Close pane"), entry("Split right")];
+        assert_eq!(names(&entries, "  SPLIT "), ["Split right"]);
+        assert_eq!(names(&entries, "RIGHT"), ["Split right"]);
+    }
+
+    fn of(kind: &'static str, title: &str, pick: Pick) -> Entry {
+        Entry { title: title.into(), kind, about: "", pick }
+    }
+
+    #[test]
+    fn the_commands_last_run_head_the_empty_list_and_a_typed_query_groups_the_matches() {
+        let all = [
+            of("Command", "New space", Pick::Action("space.new".into())),
+            of("Command", "Next tab", Pick::Action("tab.next".into())),
+            of("Command", "Close tab", Pick::Action("tab.close".into())),
+            of("Space", "Go to space New project", Pick::Space("sp2".into())),
+            of("Tab", "Go to tab build", Pick::Tab("t3".into())),
+        ];
+        let recent = ["tab.close".to_owned(), "gone.command".to_owned(), "space.new".to_owned()];
+        let listed: Vec<(&str, &str)> = visible(&all, "", &recent).iter().map(|r| (r.group, all[r.entry].title.as_str())).collect();
+        assert_eq!(
+            listed,
+            [("Recent", "Close tab"), ("Recent", "New space"), ("Commands", "Next tab"), ("Spaces", "Go to space New project"), ("Tabs", "Go to tab build")],
+            "recent first, newest first, a command that is no more is skipped, and a recent one is not listed twice"
+        );
+        // Typed: no recent group; a space that matches better than a command puts its group first.
+        let typed: Vec<(&str, &str)> = visible(&all, "new", &recent).iter().map(|r| (r.group, all[r.entry].title.as_str())).collect();
+        assert!(typed.iter().all(|(g, _)| *g != "Recent"), "{typed:?}");
+        assert!(typed.contains(&("Commands", "New space")) && typed.contains(&("Spaces", "Go to space New project")), "{typed:?}");
+        // The groups are whole: no group's rows are split by another's.
+        let groups: Vec<&str> = typed.iter().map(|(g, _)| *g).collect();
+        let mut seen = Vec::new();
+        for g in &groups {
+            if seen.last() != Some(g) {
+                assert!(!seen.contains(g), "{groups:?}");
+                seen.push(g);
+            }
+        }
+    }
+    // ---- drawn, in process --------------------------------------------------------------------------------------------------------------
+
+    use crate::state::Host;
+    use rune::{AppSpec, Env, Mods, Runtime};
+
+    fn no_state() -> Rundr {
+        unreachable!("the window under test is given its state")
+    }
+
+    /// The palette scene (two panes, the palette open), drawn at `size` over a folder of its own for ui.json.
+    fn opened(name: &str, size: (f32, f32)) -> (Runtime<Rundr>, crate::tmp::Tmp) {
+        let home = crate::tmp::Tmp::new(&format!("palette-{name}"));
+        crate::settings::TEST_HOME.with(|h| *h.borrow_mut() = Some(home.to_path_buf()));
+        let app = rune::App::new(AppSpec::new("test", (1.0, 1.0), no_state, crate::views::view));
+        let mut s = Rundr::new(Host { handle: app.handle() });
+        let (_, build) = crate::scenes::SCENES.iter().find(|(n, _)| *n == "palette").expect("the palette scene");
+        build(&mut s);
+        let text = rune::text::TextSystem::new(rune_theme_opencode::FONTS, rune_theme_opencode::FAMILIES);
+        let mut rt = Runtime::with_text(s, crate::views::view, size, Env::new(true, 1.0), text);
+        frames(&mut rt, 4);
+        (rt, home)
+    }
+
+    fn frames(rt: &mut Runtime<Rundr>, n: usize) {
+        for _ in 0..n {
+            rt.frame(1.0 / 60.0);
+        }
+    }
+
+    fn element(rt: &Runtime<Rundr>, key: &str) -> Option<rune::ElementInfo> {
+        rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key) && !e.exiting)
+    }
+
+    fn press(rt: &mut Runtime<Rundr>, key: Key) {
+        let ev = KeyEvent { key, mods: Mods::default() };
+        rt.update(|s, tx| {
+            s.palette_key(&ev, tx);
+        });
+        frames(rt, 3);
+    }
+
+    /// The titles listed, in order, with the group each is under.
+    fn listed(rt: &Runtime<Rundr>) -> Vec<(String, String)> {
+        let mut rows: Vec<(f32, String, String)> = Vec::new();
+        for e in rt.elements().iter().filter(|e| !e.exiting) {
+            let Some(key) = e.key.as_deref() else { continue };
+            if key.starts_with("palette-group-") {
+                rows.push((e.rect[1], "header".into(), key.trim_start_matches("palette-group-").to_owned()));
+            } else if key.starts_with("palette-row-") && !key["palette-row-".len()..].contains('/') {
+                rows.push((e.rect[1], "row".into(), e.label.clone().unwrap_or_default()));
+            }
+        }
+        rows.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut group = String::new();
+        let mut out = Vec::new();
+        for (_, kind, what) in rows {
+            if kind == "header" {
+                group = what;
+            } else {
+                out.push((group.clone(), what));
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn the_palette_is_opencodes_list_a_twelve_point_surface_with_the_search_row_group_headers_thirty_two_point_rows_and_the_keys_as_caps() {
+        let (rt, _home) = opened("look", (1280.0, 800.0));
+        let surface = element(&rt, "palette").expect("the palette");
+        assert_eq!(surface.radius, 12.0, "OpenCode's list surface: 6 pt inset and 6 pt rows inside it");
+        assert!(surface.rect[2] <= 560.0 && surface.rect[2] > 500.0, "{:?}", surface.rect);
+        assert!(element(&rt, "palette-search").is_some() && element(&rt, "palette-input").is_some_and(|f| f.focused || f.focusable), "a search row with the field in it");
+        assert!(element(&rt, "palette-group-commands").is_some(), "the commands are under a group header");
+        let first = element(&rt, "palette-row-0").unwrap();
+        let second = element(&rt, "palette-row-1").unwrap();
+        assert_eq!((first.rect[3], second.rect[3]), (32.0, 32.0), "rows are 32 pt");
+        assert_eq!(second.rect[1] - (first.rect[1] + first.rect[3]), 2.0, "2 pt apart");
+        let inside = |rt: &Runtime<Rundr>, row: &str, key: &str| rt.elements().iter().any(|e| e.key.as_deref() == Some(key) && e.path.contains(&format!("/{row}/")));
+        assert!(inside(&rt, "palette-row-0", "about"), "the lit row says what the command does");
+        assert!(!inside(&rt, "palette-row-1", "about"), "the others stay as quiet as OpenCode's list");
+        // New space has its key: the caps are at the row's end.
+        assert!(inside(&rt, "palette-row-0", "keys"), "the keys of New space are caps at the row's end");
+    }
+
+    #[test]
+    fn typing_narrows_the_rows_to_what_fuzzysort_finds_the_arrows_wrap_and_enter_runs_the_lit_row_and_remembers_it() {
+        let (mut rt, home) = opened("typed", (1280.0, 800.0));
+        let all = listed(&rt).len();
+        rt.update(|s, _| {
+            s.palette.edit = TextEdit::new("zoom pane");
+            s.palette.active = 0;
+        });
+        frames(&mut rt, 3);
+        let narrowed = listed(&rt);
+        assert!(narrowed.len() < all && narrowed.first().is_some_and(|(g, t)| g == "commands" && t == "Zoom pane"), "{narrowed:?}");
+        // The arrows move the lit row and wrap; the lit row is the one with the fill.
+        let lit = |rt: &Runtime<Rundr>| rt.state.palette.active;
+        press(&mut rt, Key::Down);
+        let after_down = lit(&rt);
+        for _ in 0..narrowed.len() {
+            press(&mut rt, Key::Down);
+        }
+        assert_eq!(lit(&rt), after_down, "going round the whole list comes back");
+        press(&mut rt, Key::Up);
+        press(&mut rt, Key::Up);
+        // Enter runs the first match, closes the palette and remembers the command.
+        rt.update(|s, _| s.palette.active = 0);
+        press(&mut rt, Key::Enter);
+        assert!(rt.state.overlays.is_empty(), "the palette closed");
+        assert_eq!(rt.state.ui.recent, ["pane.zoom"]);
+        assert!(std::fs::read_to_string(home.join("ui.json")).unwrap().contains("pane.zoom"), "kept in ui.json");
+        // Opened again with nothing typed, that command is first, under Recent, and is not listed again below.
+        rt.update(|s, tx| {
+            s.run("app.palette", serde_json::Value::Null, tx);
+        });
+        frames(&mut rt, 4);
+        let again = listed(&rt);
+        assert_eq!(again[0], ("recent".to_owned(), "Zoom pane".to_owned()), "{:?}", &again[..3]);
+        assert_eq!(again.iter().filter(|(_, t)| t == "Zoom pane").count(), 1);
     }
 }

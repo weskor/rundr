@@ -1,8 +1,8 @@
 //! The person's own instructions for a walkthrough, in the window (`rundr_explain::instructions` is what they are and how they are kept).
 //!
-//! - **Where they are written.** Globally in the Settings window (`settings.json`'s `explain_instructions`, `settings_instructions`), and per repository
-//!   in a dialog ([`dialog`]) that the space menu's "Walkthrough instructions for this repository…", the Overview's "⋯" menu and the palette's
-//!   `change.instructions` open. The repository's text is rundr's own state, `$RUNDR_HOME/explain/instructions/<repoKey>.md`; nothing is ever read
+//! - **Where they are written.** Globally in the Settings page (`settings.json`'s `explain_instructions`, Walkthrough section), and per repository
+//!   in a dialog (`change::next::dialogs::instructions`) that the space menu's "Walkthrough instructions for this repository…", the Overview's "⋯" menu and the
+//!   palette's `change.instructions` open. The repository's text is rundr's own state, `$RUNDR_HOME/explain/instructions/<repoKey>.md`; nothing is ever read
 //!   from a file inside the reviewed repository.
 //! - **Which applies.** The repository's own where it has any, else the global text, else none (`instructions::applying`). A run reads that from
 //!   disk when it starts (`generate::options`) and records where the text came from and its hash in the walkthrough's `meta.instructions`.
@@ -12,13 +12,10 @@
 //!   (read where it can have changed: a view loads, the dialog saves, settings.json reloads, a run starts), and the dialog's text. Nothing reads
 //!   the disk in a frame.
 
-use super::layout::{self, space};
-use super::fence;
-use super::panels;
 use super::{ChangeView, caveat};
 use crate::state::{Overlay, Rundr};
-use rune::{El, Key, KeyEvent, ScrollSpec, TextEdit, Tx, col, icon, row, text};
-use rune_kit::{Button, ButtonVariant, Dialog, Kit, TextArea};
+use rune::{El, TextEdit, Tx, icon};
+use rune_kit::Kit;
 use rune_theme_opencode::icons as ic;
 use rundr_explain::instructions::{self, Instructions, MAX_CHARS};
 use rundr_explain::model::{InstructionsScope, WalkthroughMeta};
@@ -229,103 +226,4 @@ impl Rundr {
         self.instructions_read(key);
         self.close_overlay();
     }
-}
-
-// ---- the dialog ---------------------------------------------------------------------------------------------------------------------
-
-/// The dialog: which instructions apply to this repository, the repository's own text in a multiline field with its counter, and Clear, Cancel and Save.
-/// Escape and Cancel write nothing; Command or Ctrl with Return saves.
-pub fn dialog(s: &Rundr, k: &Kit, key: &str, name: &str, layer: &mut Vec<El>) {
-    let c = &k.c;
-    let applying = s.instructions.applying(key).and_then(Option::as_ref);
-    let own = applying.is_some_and(|i| i.scope == InstructionsScope::Repo);
-    let mut body = col()
-        .key("instructions-body")
-        .w_full()
-        .px(layout::dialog::PAD)
-        .gap(space::MD)
-        .child(text(format!("Repository: {name}")).font(k.ty.small).color(c.text_muted).single_line().key("instructions-repo"))
-        .child(text(applies_words(applying)).font(k.ty.ui).color(c.text_base).wrap().key("instructions-applies"));
-    // Where the global text is what applies, it is shown: the repository's own text, once saved, replaces it for this repository.
-    if let Some(global) = applying.filter(|i| i.scope == InstructionsScope::Global) {
-        let shown = col()
-            .key("instructions-global")
-            .w_full()
-            .max_h(96.0)
-            .px(space::MD)
-            .py(space::SM)
-            .radius(k.radius.md)
-            .fill(c.layer_02)
-            .scroll(ScrollSpec { stick_bottom: false })
-            .child(text(global.text.clone()).font(k.ty.small).color(c.text_muted).wrap().selectable(true).key("instructions-global-text"));
-        body = body.child(shown);
-    }
-    let chars = s.instructions.edit.text.chars().count();
-    let field = TextArea::new(&s.instructions.edit)
-        .placeholder("Instructions for walkthroughs of this repository\u{2026}")
-        .label("Walkthrough instructions for this repository")
-        .width(None)
-        .auto_grow(5, 10)
-        .on_edit(|s: &mut Rundr| &mut s.instructions.edit)
-        // Return is a newline here; the platform's chord (Command or Ctrl with Return) saves, and Escape closes without writing.
-        .on_key({
-            let key = key.to_owned();
-            move |s: &mut Rundr, ev: &KeyEvent, tx: &mut Tx| match ev.key {
-                Key::Escape if !tx.key_repeat() => {
-                    s.close_overlay();
-                    true
-                }
-                Key::Enter if ev.mods.cmd || ev.mods.ctrl || ev.mods.logo => {
-                    if !tx.key_repeat() {
-                        s.instructions_save(&key);
-                    }
-                    true
-                }
-                Key::PageDown | Key::PageUp if !ev.mods.shift => {
-                    tx.scroll_page(SCROLL, if ev.key == Key::PageDown { 1 } else { -1 });
-                    true
-                }
-                Key::Enter if !ev.mods.shift && !ev.mods.alt => {
-                    if s.instructions.edit.text.chars().count() < MAX_CHARS {
-                        s.instructions.edit.insert("\n");
-                    }
-                    true
-                }
-                _ => false,
-            }
-        })
-        .on_change(|s: &mut Rundr, _tx: &mut Tx| s.instructions.cap())
-        .build(k)
-        .key(INPUT);
-    body = body.child(field).child(
-        row()
-            .key("instructions-foot")
-            .w_full()
-            .gap(space::SM)
-            .items_start()
-            .child(
-                text("They change emphasis and ordering only, not the layout or which files are covered. Saved in rundr\u{2019}s own folder, never in the repository.")
-                    .font(k.ty.small)
-                    .color(c.text_faint)
-                    .wrap()
-                    .grow(1.0)
-                    .min_w(0.0)
-                    .key("instructions-help"),
-            )
-            .child(text(counter(chars)).font(k.ty.small).color(if chars >= MAX_CHARS { c.text_muted } else { c.text_faint }).single_line().key("instructions-count")),
-    );
-    let (clear_key, save_key) = (key.to_owned(), key.to_owned());
-    let clear = Button::new("Clear")
-        .variant(ButtonVariant::Ghost)
-        .disabled(!own)
-        .on_press(move |s: &mut Rundr| s.instructions_clear(&clear_key))
-        .build(k)
-        .key("instructions-clear")
-        .help("Remove this repository\u{2019}s own instructions");
-    let cancel = Button::new("Cancel").variant(ButtonVariant::Neutral).on_press(|s: &mut Rundr| s.close_overlay()).build(k).key("instructions-cancel");
-    let save = Button::new("Save").variant(ButtonVariant::Contrast).on_press(move |s: &mut Rundr| s.instructions_save(&save_key)).build(k).key("instructions-save");
-    let buttons = panels::footer(k, "instructions-buttons", Some(clear), [cancel, save], false);
-    // Everything above the buttons scrolls where the window is short (a page moves it from the field, where the arrows are the caret's).
-    let scroll = col().key(SCROLL).w_full().scroll(ScrollSpec { stick_bottom: false }).child(body);
-    Dialog::new("instructions", "Walkthrough instructions").width(layout::dialog::M).open(true).on_close(|s: &mut Rundr| s.close_overlay()).fit().child(fence::fenced([], scroll, Some(buttons))).build(k, layer);
 }

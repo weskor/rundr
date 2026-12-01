@@ -1863,7 +1863,7 @@ fn the_tree_command_refuses_when_no_view_is_shown_and_a_narrow_view_says_there_i
     assert_eq!(s.ui.change["sp1"].tree, super::tree::Pref::Shown, "the command opened it by hand");
     assert!(s.change_tree_width(&s.changes["sp1"], "sp1").is_none(), "and there is no room");
     s.pump_toasts(&mut tx);
-    assert!(s.toasts.stack().entries().iter().any(|e| e.options.title == "File tree"), "which it says");
+    assert!(s.toast_titles().iter().any(|t| t == "File tree"), "which it says");
     s.close_change(&mut tx);
     assert!(s.run_as("change.tree", serde_json::Value::Null, false, &mut tx)["error"].is_string(), "no view in front: it says so");
 }

@@ -10,22 +10,22 @@ mod commands;
 mod core_sync;
 mod dispatch;
 mod folders;
+mod fonts;
 mod geometry;
 mod git;
 mod icons;
+mod keyedit;
 mod keys;
 mod launch;
 mod machine_add;
+mod menus;
 mod paste;
 mod process_cwd;
 mod programs;
 mod requests;
 mod scenes;
 mod settings;
-mod settings_instructions;
-mod settings_models;
-mod settings_voice;
-mod settings_window;
+mod settings_page;
 mod space_colors;
 mod spaces;
 mod speech;
@@ -33,6 +33,7 @@ mod state;
 mod sync;
 mod terms;
 mod theme;
+mod theme_picker;
 mod titles;
 mod toasts;
 mod views;
@@ -44,8 +45,11 @@ mod tmp;
 use rune::{AppSpec, Cx, El, Ime, KeyEvent, Tx};
 use state::{Host, Rundr};
 
+/// The main window's handle, for the state `init` makes (work on other threads posts to it): known only once the app is made.
+static MAIN: std::sync::OnceLock<rune::AppHandle<Rundr>> = std::sync::OnceLock::new();
+
 fn init() -> Rundr {
-    let handle = settings_window::MAIN.get().expect("the app handle is set before the window opens").clone();
+    let handle = MAIN.get().expect("the app handle is set before the window opens").clone();
     let mut s = Rundr::new(Host { handle });
     // A scene is its own state; it never meets a core.
     if !scenes::requested() {
@@ -66,6 +70,7 @@ fn on_key(s: &mut Rundr, ev: &KeyEvent, tx: &mut Tx) -> bool {
 /// The app's own clock (what a poll changes: a toast leaving, a step of the player, a request answered) animates as a press's change does, as
 /// `Host::post` says: rune's commit without an input in its frame would land the change in its final state.
 fn poll(s: &mut Rundr, _t: f64, tx: &mut Tx) -> bool {
+    fonts::apply(&s.settings, tx);
     tx.animated();
     s.poll(tx)
 }
@@ -93,6 +98,11 @@ fn on_focus(s: &mut Rundr, active: bool, tx: &mut Tx) {
     }
     // Looking again at what finished meanwhile makes it seen.
     s.sync(tx);
+}
+
+/// The window was hidden or minimised, or shown again: no toast's time runs while it is hidden.
+fn on_visibility(s: &mut Rundr, shown: bool, tx: &mut Tx) {
+    s.toasts_visibility(shown, tx);
 }
 
 fn on_quit(s: &mut Rundr, _tx: &mut Tx) {
@@ -130,6 +140,7 @@ fn main() {
         .compositor(rundr_term::TermCompositor::new())
         .on_ime(on_ime)
         .on_focus(on_focus)
+        .on_visibility(on_visibility)
         // Tab visits every control, buttons included, whatever macOS's keyboard navigation setting says: the note composer's Tab
         // goes field, Add note, Cancel (Windows and Linux always do).
         .tab_visits_controls(true)
@@ -142,14 +153,6 @@ fn main() {
     if cfg!(target_os = "macos") {
         app = app.keep_running();
     }
-    let hidden = rune::WindowOptions { visible: false, ..Default::default() };
-    let settings_spec = AppSpec { min_size: Some((520.0, 480.0)), ..AppSpec::new("rundr Settings", (560.0, 760.0), settings_window::init, settings_window::view) };
-    let (handle, window) = app.window(rune::WindowSpec::new("settings", settings_spec).options(hidden));
-    // The window reads what omp and claude offer on a worker thread, which answers through this handle.
-    let own = handle.clone();
-    handle.update(move |s: &mut settings_window::SettingsUi, _| s.me = Some(own));
-    let main_handle = app.handle();
-    let _ = settings_window::MAIN.set(main_handle.clone());
-    main_handle.update(move |s: &mut Rundr, _| s.settings_win = Some(settings_window::Link { handle, window }));
+    let _ = MAIN.set(app.handle());
     app.run();
 }

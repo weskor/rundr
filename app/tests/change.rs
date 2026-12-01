@@ -769,22 +769,30 @@ fn the_palette_and_the_space_menu_open_a_change_and_the_keys_help_lists_its_keys
     let mut m = Script::new();
     let t = m.t;
     m.push(json!({ "t": t, "type": "secondary-click", "key": "space-sp2" }));
-    let t = m.t;
-    m.push(json!({ "t": t, "type": "menu-pick", "id": "change" }));
+    let t = m.t + 0.4;
+    m.push(json!({ "t": t, "type": "tap", "key": "popup-item-change" }));
     let menu = m.tree(REVIEW);
     assert!(menu.has("change") && menu.changes_active(), "Open change in the space menu opens a view for that space");
     assert_eq!(menu.text_in("change-failed", "title"), "Can\u{2019}t read this change");
     assert_eq!(menu.with_key("space-sp2")[0]["itemSelected"], true, "and that space is the selected one");
     assert_eq!(menu.text_in("change-failed", "detail"), "/work/herdr-core is not a directory.", "with the reason, in the words of the load");
-    // The keys help lists the view's single keys (the keymap's) and the sequences (the sequencer's).
-    let mut h = Script::new();
-    let t = h.t;
-    h.push(json!({ "t": t, "type": "key", "name": "/", "cmd": true, "shift": true }));
-    let help = h.tree(REVIEW);
-    assert!(help.elements().iter().any(|e| e["text"] == "In Review") && help.elements().iter().any(|e| e["text"] == "Everywhere"), "the help has Everywhere and a section for Review");
-    assert!((0..30).all(|n| help.has(&format!("help-key-{n}"))), "and a row for each of the keys");
-    let described: Vec<String> = help.elements().iter().filter(|e| e["path"].as_str().is_some_and(|p| p.contains("help-key-")) && e["role"] == "text").filter_map(|e| e["text"].as_str().map(str::to_owned)).collect();
-    assert!(described.iter().any(|t| t == "Go to the top") && described.iter().any(|t| t.starts_with("Next hunk")), "{described:?}");
+    // The keys help lists the view's single keys (the keymap's) and the sequences (the sequencer's): a list that scrolls under a search, so the keys further down are found by typing.
+    let found = |word: &str| {
+        let mut h = Script::new();
+        let t = h.t;
+        h.push(json!({ "t": t, "type": "key", "name": "/", "cmd": true, "shift": true }));
+        if !word.is_empty() {
+            h.push(json!({ "t": t + 0.4, "type": "type", "text": word }));
+        }
+        h.tree(REVIEW)
+    };
+    let help = found("");
+    assert!(help.has("help-search") && help.elements().iter().any(|e| e["text"] == "Everywhere"), "the help has a search and Everywhere");
+    assert!((0..8).all(|n| help.has(&format!("help-key-{n}"))), "and a row for each of the first keys");
+    let described = |t: &Tree| -> Vec<String> { t.elements().iter().filter(|e| e["path"].as_str().is_some_and(|p| p.contains("help-key-")) && e["role"] == "text").filter_map(|e| e["text"].as_str().map(str::to_owned)).collect() };
+    let top = found("go to the top");
+    assert!(top.elements().iter().any(|e| e["text"] == "In Review") && described(&top).iter().any(|t| t == "Go to the top"), "{:?}", described(&top));
+    assert!(described(&found("next hunk")).iter().any(|t| t.starts_with("Next hunk")), "{:?}", described(&found("next hunk")));
 }
 
 /// The Review's column grid (`app/src/change/layout.rs`): for one row of each kind in `tree`, the leading icon slot (A), the
@@ -3392,7 +3400,7 @@ fn the_diff_options_menu_sets_each_option_and_the_style_and_stays_open_for_the_n
     s.tap("change-options-menu-item2");
     let two = s.tree_run(SPACES, &run);
     assert_eq!(two.rect("rows")[2], two.rect("scroll")[2]);
-    // The change style is the setting the Settings window has: Bars washes no row.
+    // The change style is the setting the Settings page has: Bars washes no row.
     s.tap("change-options-menu-item6");
     let bars = s.tree_run(SPACES, &run);
     assert_eq!(bars.fill_in("f0.h0.l12", "f0.h0.l12"), bars.fill_in("f0.h0.l0", "f0.h0.l0"), "bars: no wash across a changed line any more");
@@ -4390,9 +4398,10 @@ fn pressing_the_request_link_leaves_the_keys_with_the_view() {
 
 #[test]
 fn choose_model_then_review_leaves_the_keys_with_the_view() {
-    // A headless run opens no window (rune ignores window requests there), so this is the press and the way back to Review.
+    // "Choose model…" opens the Settings page at the walkthrough model (it replaces the panes under the tab strip); Escape is the way back to the Changes view,
+    // and then the view has the keys again.
     the_view_has_the_keys_after_from("change-auth-failed", &Run::default(), &["2"], |s| {
-        s.tap("change-choose-model").key("2");
+        s.tap("change-choose-model").key("Escape").key("2");
     });
 }
 
@@ -4570,7 +4579,7 @@ fn try_again_leaves_the_keys_with_the_view_and_space_does_not_press_it_again() {
 
 #[test]
 fn choose_model_leaves_the_keys_with_the_view_and_space_does_not_press_it_again() {
-    // It opens the Settings window (a headless run ignores that): nothing holds the keyboard after it.
+    // It opens the Settings page (a headless run ignores that): nothing holds the keyboard after it.
     let g = Git::new("gen-choose", true);
     g.fake.set(Mode::Exit1);
     for follow in [" ", "l", "j"] {
@@ -7057,10 +7066,13 @@ const CONTROL_SMALL: f64 = 20.0;
 const CONTROL_REGULAR: f64 = 24.0;
 const CONTROL_LARGE: f64 = 28.0;
 const SMALL_CONTROLS: [&str; 9] = ["compose-add", "compose-cancel", "compose-ask", "read-ask", "change-newer", "change-stale", "change-target", "generate-failure-details-toggle", "stale-toggle-1"];
-const REGULAR_CONTROLS: [&str; 21] = [
+// The confirmation (`confirm-cancel`, `confirm-ok`) is OpenCode's `DialogSize::Normal` dialog, whose buttons are its own 28 pt ones; it is not a kit control.
+const REGULAR_CONTROLS: [&str; 14] = [
     "change-files", "change-tree-toggle", "change-options", "change-generate", "change-choose-model", "change-try-again", "change-state-close", "change-generate-cancel", "overview-refresh", "overview-more", "step-back",
-    "confirm-cancel", "confirm-ok", "send-cancel", "send-confirm", "export", "instructions-clear", "instructions-cancel", "instructions-save", "change-refresh", "change-reload",
+    "export", "change-refresh", "change-reload",
 ];
+// The buttons of the dialogs that are OpenCode's presets (the send review and the walkthrough instructions, like the confirmation) are its own 28 pt ones.
+const PRESET_CONTROLS: [&str; 5] = ["send-cancel", "send-confirm", "instructions-clear", "instructions-cancel", "instructions-save"];
 const LARGE_CONTROLS: [&str; 14] = [
     "change-close", "change-commits-button", "change-mode", "walk-layout", "read-prev", "read-next-step", "read-previous", "read-next", "read-finish", "walk-prev", "walk-play", "walk-next", "walk-speed", "step-rail-trigger",
 ];
@@ -7122,7 +7134,7 @@ fn check_glyph_line(t: &Tree, what: &str) {
 
 /// Every button of a kind has that kind's height, wherever it is drawn.
 fn check_control_heights(t: &Tree, what: &str) {
-    for (kind, height, keys) in [("Small", CONTROL_SMALL, &SMALL_CONTROLS[..]), ("Regular", CONTROL_REGULAR, &REGULAR_CONTROLS[..]), ("Large", CONTROL_LARGE, &LARGE_CONTROLS[..])] {
+    for (kind, height, keys) in [("Small", CONTROL_SMALL, &SMALL_CONTROLS[..]), ("Regular", CONTROL_REGULAR, &REGULAR_CONTROLS[..]), ("Large", CONTROL_LARGE, &LARGE_CONTROLS[..]), ("preset", CONTROL_LARGE, &PRESET_CONTROLS[..])] {
         for key in keys {
             for e in t.with_key(key) {
                 assert_eq!(rect_array(e)[3], height, "{what}: {key} is a {kind} control, {height} pt high");
@@ -7178,7 +7190,7 @@ fn is_section_heading(e: &Value) -> bool {
 
 /// A group label in a panel, a list or a dialog: the summary's and the send preview's, and the Overview's check groups.
 fn is_group_label(e: &Value) -> bool {
-    matches!(e["key"].as_str(), Some("summary-notes-head" | "summary-kinds-head" | "send-unsent-head")) || (e["key"] == "name" && e["path"].as_str().is_some_and(|p| p.contains("/overview-group-")))
+    matches!(e["key"].as_str(), Some("summary-notes-head" | "summary-kinds-head")) || (e["key"] == "name" && e["path"].as_str().is_some_and(|p| p.contains("/overview-group-")))
 }
 
 /// A page title: a Read step's or the rest page's in Read (`read-title`), the rest page's in Review, and the Overview's request.
@@ -7211,7 +7223,7 @@ fn the_dialogs_that_a_key_or_a_menu_opens_keep_16_pt_from_the_window_and_their_b
         let mut notes = Script::new();
         notes.key(" ").key("n");
         let mut instructions = Script::new();
-        instructions.push(json!({ "t": 0.4, "type": "secondary-click", "key": "space-sp1" })).push(json!({ "t": 0.5, "type": "menu-pick", "id": "instructions" }));
+        instructions.push(json!({ "t": 0.4, "type": "secondary-click", "key": "space-sp1" })).push(json!({ "t": 1.0, "type": "tap", "key": "popup-item-instructions" }));
         for (name, scene, script) in [("the notes list", NOTES, &notes), ("the instructions dialog", "change-instructions", &instructions)] {
             let t = script.tree_run(scene, &Run { size: Some(size), ..Run::default() });
             let what = format!("{name} at {size}");
@@ -7385,12 +7397,12 @@ fn p4_p5_p9_the_dialogs_and_the_composer_have_the_spec_s_footers_and_rows() {
         let mut notes = Script::new();
         notes.key(" ").key("n");
         let mut instructions = Script::new();
-        instructions.push(json!({ "t": 0.4, "type": "secondary-click", "key": "space-sp1" })).push(json!({ "t": 0.5, "type": "menu-pick", "id": "instructions" }));
+        instructions.push(json!({ "t": 0.4, "type": "secondary-click", "key": "space-sp1" })).push(json!({ "t": 1.0, "type": "tap", "key": "popup-item-instructions" }));
         // (what, scene, script, the row of the dialog's buttons, its last button)
         let cases: [(&str, &str, &Script, &str, &str); 5] = [
             ("the notes list", NOTES, &notes, "notes-actions", "export"),
             ("the summary", "change-summary", &Script::new(), "summary-footer", "export"),
-            ("the send preview", "change-send-review", &Script::new(), "send-buttons", "send-confirm"),
+            ("the send preview", "change-send-review", &Script::new(), "", "send-confirm"),
             ("the replace confirmation", "change-replace-confirm", &Script::new(), "", "confirm-ok"),
             ("the instructions", "change-instructions", &instructions, "", "instructions-save"),
         ];
@@ -7401,7 +7413,7 @@ fn p4_p5_p9_the_dialogs_and_the_composer_have_the_spec_s_footers_and_rows() {
             let last = t.rect(primary);
             assert!((right(dialog) - right(last) - 16.0).abs() <= 0.5, "{what}: the primary is rightmost, 16 from the dialog's edge: {dialog:?} {last:?}");
             // The confirmation's button is `Danger`, named for the action (the primary slot, but not the accent).
-            assert!(t.with_key(primary).len() == 1 && (primary == "confirm-ok" || primaries(&t).iter().filter(|k| *k == primary).count() == 1), "{what}: {primary} is the one primary");
+            assert!(t.with_key(primary).len() == 1 && (["confirm-ok", "send-confirm", "instructions-save"].contains(&primary) || primaries(&t).iter().filter(|k| *k == primary).count() == 1), "{what}: {primary} is the one primary");
             if footer.is_empty() {
                 assert!((bottom(dialog) - bottom(last) - 16.0).abs() <= 0.5, "{what}: 16 below the buttons");
                 continue;
@@ -7430,8 +7442,8 @@ fn p4_p5_p9_the_dialogs_and_the_composer_have_the_spec_s_footers_and_rows() {
         let s = scale_tree("change-send-review", size);
         let (item, reason, label, again) = (s.rect("send-unsent-1"), s.rect_in("send-unsent-1", "reason"), s.rect_in("send-unsent-1/words", "label"), s.rect("send-again-1"));
         assert_eq!((again[0], reason[0], reason[2]), (label[0], label[0], item[2]), "{size}: at the item's left edge, the reason as wide as the item");
-        assert!((again[1] - bottom(reason) - 8.0).abs() <= 0.5, "{size}: 8 pt under the reason: {again:?} {reason:?}");
-        assert!(reason[3] <= 12.5, "{size}: one line of reason");
+        assert!((again[1] - bottom(reason) - 4.0).abs() <= 0.5, "{size}: 4 pt under the reason: {again:?} {reason:?}");
+        assert!(reason[3] <= 20.5, "{size}: one line of reason");
     }
 }
 
@@ -7731,7 +7743,7 @@ fn dialogs_to_open() -> Vec<Opens> {
         ("the summary", "change-summary-rich", Vec::new(), "change-summary-dialog", vec!["export"]),
         ("the notes list", NOTES, keys(&[" ", "n"]), "change-notes-dialog", vec!["export"]),
         ("the repository search", REVIEW, keys(&[" ", "g"]), "change-grep-dialog", Vec::new()),
-        ("the instructions", "change-instructions", vec![json!({ "t": 0.4, "type": "secondary-click", "key": "space-sp1" }), json!({ "t": 0.5, "type": "menu-pick", "id": "instructions" })], "instructions-dialog", vec!["instructions-clear", "instructions-cancel", "instructions-save"]),
+        ("the instructions", "change-instructions", vec![json!({ "t": 0.4, "type": "secondary-click", "key": "space-sp1" }), json!({ "t": 1.0, "type": "tap", "key": "popup-item-instructions" })], "instructions-dialog", vec!["instructions-clear", "instructions-cancel", "instructions-save"]),
         ("the keys help", REVIEW, vec![json!({ "t": 0.4, "type": "key", "name": "/", "cmd": true, "shift": true })], "help-dialog", Vec::new()),
         ("the commit picker", "change-commits", keys(&[" ", "c"]), "change-commits-popover", Vec::new()),
     ]
@@ -7763,44 +7775,42 @@ fn every_dialog_is_at_most_the_window_less_64_high_at_least_32_from_its_edge_wit
 }
 
 #[test]
-fn a_dialog_with_no_list_of_its_own_scrolls_by_the_keys_and_the_footer_stays_where_it_is() {
-    // The keys help in a window too short for its list: `j` and the arrows scroll the list a row each, `k` goes back and a page key goes most of a page.
-    let at = |names: &[(&str, bool)]| {
+fn a_dialog_with_no_list_of_its_own_scrolls_and_the_footer_stays_where_it_is() {
+    // The keys help in a window too short for its list: the body scrolls under the pinned search and above the footer, the wheel moves it a few rows, and the
+    // search and Close stay where they are (the search field has the keyboard, so the keys are its own).
+    let at = |dy: Option<f64>| {
         let mut s = Script::new();
         s.push(json!({ "t": 0.4, "type": "key", "name": "/", "cmd": true, "shift": true }));
-        for (i, (n, shift)) in names.iter().enumerate() {
-            s.push(json!({ "t": 0.6 + 0.2 * i as f64, "type": "key", "name": n, "shift": shift }));
+        if let Some(dy) = dy {
+            s.push(json!({ "t": 0.8, "type": "wheel", "key": "dialog-body", "dy": dy }));
         }
-        s.tree_run(REVIEW, &Run { size: Some("900x420"), at: Some(0.6 + 0.2 * names.len() as f64 + 0.6), ..Run::default() })
+        s.tree_run(REVIEW, &Run { size: Some("900x420"), at: Some(1.6), ..Run::default() })
     };
     let top = |t: &Tree| t.rect("help-h-everywhere")[1];
-    let rest = at(&[]);
-    let (list, notes) = (rest.rect("help-list"), rest.rect("help-notes"));
-    assert!(list[3] < 420.0 && bottom(list) <= notes[1] + 0.01, "the list gave way to the window: {list:?} over the notes {notes:?}");
-    let one = at(&[("j", false)]);
-    assert!((top(&rest) - top(&one) - 28.0).abs() <= 0.5, "j scrolls a row: {} to {}", top(&rest), top(&one));
-    let two = at(&[("j", false), ("Down", false)]);
-    assert!((top(&rest) - top(&two) - 56.0).abs() <= 0.5, "and the arrow another");
-    let back = at(&[("j", false), ("j", false), ("k", false)]);
-    assert!((top(&rest) - top(&back) - 28.0).abs() <= 0.5, "and k goes back a row");
-    let paged = at(&[("PageDown", false)]);
-    assert!(top(&rest) - top(&paged) > list[3] * 0.8, "a page key is most of a page: {}", top(&rest) - top(&paged));
-    assert_eq!(rest.rect("help-notes"), paged.rect("help-notes"), "the footer does not move");
-    assert!(paged.has("help-dialog") && paged.has_in("help-dialog", "close"), "the dialog is still open, with its close button");
+    let rest = at(None);
+    let dialog = rest.rect("help-dialog");
+    assert!(dialog[3] <= 420.0 - 64.0 + 0.5 && bottom(dialog) <= 420.0 - 16.0, "the dialog gave way to the window: {dialog:?}");
+    let (search, close) = (rest.rect("help-search"), rest.rect("help-close"));
+    assert!(search[1] >= dialog[1] && bottom(close) <= bottom(dialog), "the search and Close are in the dialog: {search:?} {close:?} {dialog:?}");
+    let scrolled = at(Some(-240.0));
+    assert!(top(&rest) - top(&scrolled) > 100.0, "the wheel scrolls the list: {} to {}", top(&rest), top(&scrolled));
+    assert_eq!(rest.rect("help-search"), scrolled.rect("help-search"), "the search stays where it is");
+    assert_eq!(rest.rect("help-close"), scrolled.rect("help-close"), "and so does the footer");
+    assert!(scrolled.has("help-dialog") && scrolled.has_in("help-dialog", "close"), "the dialog is still open, with its close button");
     // The instructions dialog, where the field has the keyboard and the arrows are its caret's: a page key scrolls the body above the buttons.
     let instructions = |page: bool| {
         let mut s = Script::new();
-        s.push(json!({ "t": 0.4, "type": "secondary-click", "key": "space-sp1" })).push(json!({ "t": 0.5, "type": "menu-pick", "id": "instructions" }));
+        s.push(json!({ "t": 0.4, "type": "secondary-click", "key": "space-sp1" })).push(json!({ "t": 1.0, "type": "tap", "key": "popup-item-instructions" }));
         if page {
-            s.push(json!({ "t": 1.0, "type": "key", "name": "PageDown" }));
+            s.push(json!({ "t": 1.5, "type": "key", "name": "PageDown" }));
         }
-        s.tree_run("change-instructions", &Run { size: Some("900x360"), at: Some(1.8), ..Run::default() })
+        s.tree_run("change-instructions", &Run { size: Some("900x300"), at: Some(1.8), ..Run::default() })
     };
     let (rest, paged) = (instructions(false), instructions(true));
-    let (body, buttons) = (rest.rect("instructions-scroll"), rest.rect("instructions-buttons"));
+    let (body, buttons) = (rest.rect("dialog-body"), rest.rect_in("instructions-dialog", "footer"));
     assert!(bottom(body) <= buttons[1] + 0.01 && body[3] < 250.0, "the body gave way to the window: {body:?} over the buttons {buttons:?}");
     assert!(rest.rect("instructions-repo")[1] - paged.rect("instructions-repo")[1] > 4.0, "a page key scrolls the body to its end: {} to {}", rest.rect("instructions-repo")[1], paged.rect("instructions-repo")[1]);
-    assert_eq!(rest.rect("instructions-buttons"), paged.rect("instructions-buttons"), "and the buttons stay where they are");
+    assert_eq!(rest.rect_in("instructions-dialog", "footer"), paged.rect_in("instructions-dialog", "footer"), "and the buttons stay where they are");
 }
 
 #[test]

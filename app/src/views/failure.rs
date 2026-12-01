@@ -2,7 +2,7 @@
 
 use crate::state::{Failure, Rundr};
 use rune::{El, col, text};
-use rune_kit::{Button, ButtonVariant, Kit, Spinner};
+use rune_kit::{Button, ButtonVariant, Kit};
 
 pub fn connecting(k: &Kit) -> El {
     col()
@@ -13,7 +13,7 @@ pub fn connecting(k: &Kit) -> El {
         .gap(14.0)
         .fill(k.c.bg_deep)
         .window_drag()
-        .child(Spinner::new().size(20.0).build(k))
+        .child(super::spinner(k, 20.0))
         .child(text("Connecting to herdr-core\u{2026}").font(k.ty.ui).color(k.c.text_muted))
 }
 

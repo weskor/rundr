@@ -71,7 +71,7 @@ pub const COMMANDS: &[Command] = &[
     // The Change view: what a space's branch has done, read in the window.
     cmd("change.open", &[opt("space")], "Open the Change view of a space (default: the selected one): its commits not yet in the branch it merges into, read in place of its panes."),
     cmd("change.close", &[], "Close the Change view of the selected space: its Changes tab leaves the strip and the tab that was shown before it is back."),
-    cmd("change.instructions", &[opt("space")], "Open the dialog for the walkthrough instructions of a space's repository (default: the selected space), your own text for how its walkthroughs are written: emphasis and ordering only, never the layout or which files are covered. It is kept in rundr's own folder, never in the repository, and replaces the global instructions of the Settings window for this repository. No key is bound to it; nothing here makes a walkthrough."),
+    cmd("change.instructions", &[opt("space")], "Open the dialog for the walkthrough instructions of a space's repository (default: the selected space), your own text for how its walkthroughs are written: emphasis and ordering only, never the layout or which files are covered. It is kept in rundr's own folder, never in the repository, and replaces the global instructions of the Settings page for this repository. No key is bound to it; nothing here makes a walkthrough."),
     cmd("change.generate", &[opt("confirmed")], "In the Change view: make the walkthrough of the change with claude (a subscription login). With one already there it asks first; it is replaced only if the new one passes its checks. No key is bound to it."),
     cmd("change.refresh", &[], "In the Change view: take the newer commits the worktree has got since the view was opened. Coverage and notes carry over for the hunks that are unchanged; it never happens on its own."),
     cmd("change.move", &[req("to")], "In the Change view: move the cursor (down, up, top, bottom, half-down, half-up, next-hunk, prev-hunk, next-file, prev-file)."),
@@ -106,11 +106,12 @@ pub const COMMANDS: &[Command] = &[
     // The app.
     cmd("app.help", &[], "Show the keys."),
     cmd("app.palette", &[], "Open the command palette: every command by name, with its key."),
-    cmd("app.settings", &[opt("section")], "Open the settings window, at a section (\"walkthrough-model\": which provider and model make walkthroughs)."),
+    cmd("app.settings", &[opt("section")], "Open the settings page, at a section (\"walkthrough-model\": which provider and model make walkthroughs)."),
     cmd("app.machines", &[], "Show the machines the core knows and whether they are connected."),
     cmd("machine.add", &[], "Add a machine you reach over ssh (`hc machine add`): pick a host from ~/.ssh/config or type how ssh reaches it."),
     cmd("app.reset", &[], "The escape hatch: set keys.json and the saved view aside, back to the default keys and screen."),
     cmd("app.theme", &[req("name")], "Use a theme: dark, light or system."),
+    cmd("app.color_theme", &[opt("name")], "Choose the colour theme (one of OpenCode's 47, by id: `oc-2`, `dracula`, `nord`, …) or, with no name, open the picker: a list to search, each theme shown on the window as it is lit, Escape puts the saved one back."),
     cmd("app.zoom_in", &[], "Draw the whole window bigger, terminals included."),
     cmd("app.zoom_out", &[], "Draw the whole window smaller."),
     cmd("app.zoom_reset", &[], "Back to the normal size."),
@@ -249,6 +250,7 @@ pub fn palette_entries() -> Vec<(String, String)> {
     add("Theme: dark", "app.theme:dark");
     add("Theme: light", "app.theme:light");
     add("Theme: system", "app.theme:system");
+    add("Theme\u{2026}", "app.color_theme");
     add("Zoom in", "app.zoom_in");
     add("Zoom out", "app.zoom_out");
     add("Actual size", "app.zoom_reset");

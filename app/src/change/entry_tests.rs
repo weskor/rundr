@@ -106,7 +106,7 @@ impl Win {
     /// The toasts showing now, as `title: body`.
     fn toasts(&mut self) -> Vec<String> {
         self.s.pump_toasts(&mut Tx::default());
-        self.s.toasts.stack().entries().iter().map(|e| format!("{}: {}", e.options.title, e.options.body)).collect()
+        self.s.shown_toasts().iter().map(|t| format!("{}: {}", t.title, t.body)).collect()
     }
 }
 
@@ -291,11 +291,11 @@ fn a_model_that_exits_with_an_error_is_a_toast_and_the_file_stays_byte_for_byte(
     assert_eq!(w.view().walkthrough.as_ref().map(|x| x.title.as_str()), Some("Keep me"));
 }
 
-// ---- the model CLI and model of the Settings window ------------------------------------------------------------------------------
+// ---- the model CLI and model of the Settings page ------------------------------------------------------------------------------
 
 const OMP_MODEL: &str = "anthropic/claude-fake-1";
 
-/// Settings: the CLI `cli` and the model `model`, as the Settings window would have written them.
+/// Settings: the CLI `cli` and the model `model`, as the Settings page would have written them.
 fn choose(w: &mut Win, cli: crate::settings::ExplainCli, model: &str) {
     w.s.settings.explain_cli = cli;
     w.s.settings.explain_model = model.to_owned();
@@ -543,7 +543,7 @@ fn a_run_that_could_not_use_its_cli_leaves_the_whole_reason_on_the_card_with_try
 }
 
 #[test]
-fn try_again_starts_the_run_again_and_choose_model_is_the_settings_window_at_the_section() {
+fn try_again_starts_the_run_again_and_choose_model_is_the_settings_page_at_the_section() {
     use crate::settings::ExplainCli;
     let mut w = window_with("gen-again", false, true);
     choose(&mut w, ExplainCli::Omp, OMP_MODEL);
@@ -568,9 +568,9 @@ fn try_again_starts_the_run_again_and_choose_model_is_the_settings_window_at_the
     assert!(v.generation.last.is_none() && v.walkthrough.as_ref().is_some_and(|x| x.title == "Made after logging in"), "{:?}", v.generation.last);
     assert_eq!(w.fake.omp_calls(), 1);
     drop(rt);
-    // "Choose model…" runs `app.settings` with the section the window scrolls to; with no window to open the command still accepts it.
+    // "Choose model…" runs `app.settings` with the section the page scrolls to.
     let mut w = window_with("gen-choose", false, true);
-    let reply = w.run("app.settings", json!({ "section": crate::settings_models::SECTION }));
+    let reply = w.run("app.settings", json!({ "section": crate::settings_page::models::SECTION }));
     assert!(reply.get("error").is_none(), "{reply}");
 }
 

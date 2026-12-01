@@ -287,6 +287,6 @@ fn a_rest_group_whose_files_the_diff_does_not_have_still_draws_and_a_press_on_su
     s.change_rest_file(0, 2, &mut tx);
     assert_eq!(files(&s).mode, Mode::Review, "nothing moved");
     s.pump_toasts(&mut tx);
-    let said: Vec<String> = s.toasts.stack().entries().iter().map(|e| format!("{}: {}", e.options.title, e.options.body)).collect();
+    let said: Vec<String> = s.shown_toasts().iter().map(|t| format!("{}: {}", t.title, t.body)).collect();
     assert!(said.iter().any(|t| t.contains("src/gone.rs")), "and a toast says why: {said:?}");
 }

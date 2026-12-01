@@ -1823,12 +1823,12 @@ impl Rundr {
     /// Whether keys go to the view: it is in front, nothing floats over it, and no input of its own (the search, the composer,
     /// the grep, the file picker) is typing.
     pub fn change_has_keys(&self) -> bool {
-        self.overlays.is_empty() && !self.change_picker.is_open() && !self.change_commits.is_open() && !self.change_options_open && !self.change_notices_showing() && self.change_front().is_some_and(|id| self.changes.get(id).is_none_or(ChangeView::keys_free))
+        !self.page.open && self.overlays.is_empty() && !self.change_picker.is_open() && !self.change_commits.is_open() && !self.change_menu_open() && !self.change_notices_showing() && self.change_front().is_some_and(|id| self.changes.get(id).is_none_or(ChangeView::keys_free))
     }
 
     /// Whether a dialog, the commit or file picker, the Diff options menu or the notices popover is open over the view: the footer's keys are not the ones that work then.
     pub fn change_floating(&self) -> bool {
-        !self.overlays.is_empty() || self.change_picker.is_open() || self.change_commits.is_open() || self.change_options_open || self.change_notices_showing()
+        !self.overlays.is_empty() || self.change_picker.is_open() || self.change_commits.is_open() || self.change_menu_open() || self.change_notices_showing()
     }
 
     /// Whether the front view's rows in sight are being read: the window is active, nothing floats over the view, it is in
@@ -1836,10 +1836,11 @@ impl Rundr {
     /// Review was entered (opening, a mode key, a source change, an overlay and a press on a header or a link are not movement: see `gate`).
     pub fn change_reading(&self) -> bool {
         self.window_active
+            && !self.page.open
             && self.overlays.is_empty()
             && !self.change_picker.is_open()
             && !self.change_commits.is_open()
-            && !self.change_options_open
+            && !self.change_menu_open()
             && !self.change_notices_showing()
             && self.change_front().and_then(|id| self.changes.get(id)).is_some_and(|v| v.moved && v.mode == Mode::Review && !v.search.open && !v.covered())
     }
@@ -2144,8 +2145,13 @@ impl Rundr {
         for v in self.changes.values_mut() {
             changed |= v.all_mut().refresh_credits();
         }
+        let play = !self.walk_is_read();
         for v in self.changes.values_mut() {
-            changed |= v.next_sync();
+            changed |= v.next_sync(play);
+        }
+        if let Some(id) = self.change_front().map(str::to_owned) {
+            self.next_walk_follow(&id, tx);
+            self.next_buffer_follow(&id, tx);
         }
         self.change_save(now, tx);
         if let Some(at) = self.change_dirty

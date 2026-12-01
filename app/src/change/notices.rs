@@ -20,7 +20,7 @@ use super::{ChangeView, Mode};
 use crate::state::Rundr;
 use crate::views;
 use rune::{Cursor, El, Tx, col, el, icon, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize, Kit, Placement, Popover, Spinner};
+use rune_kit::{Button, ButtonVariant, ControlSize, Kit, Placement, Popover};
 use rune_theme_opencode::icons as ic;
 use serde_json::Value;
 
@@ -122,7 +122,9 @@ pub fn list(s: &Rundr, v: &ChangeView, space: &str) -> Vec<Notice> {
         let chip = if busy { "Refreshing\u{2026}" } else { "Newer commits" };
         out.push(Notice { kind: Kind::Newer, key: NEWER, chip: chip.to_owned(), title: "Newer commits available".to_owned(), detail: vec![detail], caveat: true, action: (!busy).then_some(Action::Refresh), busy });
     }
+    // The next view says it in the step list (a 32 pt row), not in a chip.
     if v.on_range()
+        && !(v.next.on && v.mode == Mode::Walkthrough)
         && let Some((chip, detail)) = super::stale::notice(v, super::instructions::changed(v, s))
     {
         let running = v.generation.running();
@@ -193,7 +195,7 @@ fn chip(k: &Kit, key: &str, words: &str, lead: Lead, caveat: bool) -> El {
     r = match lead {
         Lead::None => r,
         Lead::Warn => r.child(icon(&ic::CIRCLE_EXCLAMATION, LEAD_W).color(c.warning.icon).key("lead").a11y_hidden()),
-        Lead::Busy => r.child(Spinner::new().size(LEAD_W).color(c.icon_muted).build(k).key("lead")),
+        Lead::Busy => r.child(views::spinner(k, LEAD_W).key("lead")),
     };
     let color = if caveat { c.text_base } else { c.text_muted };
     let r = r.child(text(words.to_owned()).font(k.ty.text_xsmall).color(color).single_line().key(format!("{key}-text")).a11y_hidden());
@@ -207,16 +209,11 @@ enum Lead {
     Busy,
 }
 
-/// The chips (or the one chip that stands for them), for the sub-bar's right side, and the popover into `layer` while it is open; `room` is what
-/// [`room`] says. `None` where the view has no notice.
-pub(super) fn build(s: &Rundr, v: &ChangeView, space: &str, k: &Kit, layer: &mut Vec<El>, room: f32) -> Option<El> {
-    let notices = list(s, v, space);
-    if notices.is_empty() {
-        return None;
-    }
+/// The chips (or the one chip that stands for them): one per notice where `room` has the room for them whole, else the one that says how many there are.
+pub(super) fn chips(k: &Kit, notices: &[Notice], room: f32) -> El {
     let mut chips = row().key(CHIPS).gap(GAP).center_y();
-    if separate(k, &notices, room) {
-        for n in &notices {
+    if separate(k, notices, room) {
+        for n in notices {
             let lead = if n.busy {
                 Lead::Busy
             } else if n.caveat {
@@ -230,6 +227,16 @@ pub(super) fn build(s: &Rundr, v: &ChangeView, space: &str, k: &Kit, layer: &mut
         let lead = if notices.iter().any(|n| n.caveat) { Lead::Warn } else { Lead::None };
         chips = chips.child(chip(k, COLLAPSED, &collapsed_words(notices.len()), lead, true));
     }
+    chips
+}
+
+/// The chips and the popover into `layer` while it is open; `room` is what [`room`] says. `None` where the view has no notice.
+pub(super) fn build(s: &Rundr, v: &ChangeView, space: &str, k: &Kit, layer: &mut Vec<El>, room: f32) -> Option<El> {
+    let notices = list(s, v, space);
+    if notices.is_empty() {
+        return None;
+    }
+    let chips = chips(k, &notices, room);
     let open = s.change_notices_open;
     let mut popover = Popover::new(POPOVER)
         .title("Notices")
@@ -253,7 +260,7 @@ pub(super) fn build(s: &Rundr, v: &ChangeView, space: &str, k: &Kit, layer: &mut
 }
 
 /// The popover's body: each notice's heading, its paragraphs and its button, a hairline between notices.
-fn body(k: &Kit, notices: &[Notice]) -> El {
+pub(super) fn body(k: &Kit, notices: &[Notice]) -> El {
     let c = &k.c;
     let mut list = col().key("change-notices-list").w_full().gap(space::MD);
     for (i, n) in notices.iter().enumerate() {
@@ -266,7 +273,7 @@ fn body(k: &Kit, notices: &[Notice]) -> El {
             one = one.child(text(paragraph.clone()).font(k.ty.small).color(c.text_muted).key(format!("detail-{p}")).wrap());
         }
         if n.busy {
-            one = one.child(row().key("busy").gap(space::SM).center_y().child(Spinner::new().size(LEAD_W).color(c.icon_muted).build(k)).child(text("Refreshing\u{2026}").font(k.ty.small).color(c.text_muted).single_line()));
+            one = one.child(row().key("busy").gap(space::SM).center_y().child(views::spinner(k, LEAD_W)).child(text("Refreshing\u{2026}").font(k.ty.small).color(c.text_muted).single_line()));
         }
         if let Some(action) = n.action {
             let button = Button::new(action.label())

@@ -264,6 +264,15 @@ impl ChangeView {
 
     /// Scrolls the code panel: a line, or half a panel (of what the last build gave its viewport).
     pub(super) fn scroll_code(&mut self, down: bool, half: bool, tx: &mut Tx) {
+        // The next view's code pane has the scroll it was last laid out with: (offset, end, viewport).
+        if self.next.on {
+            let [at, end, view] = self.next.play.scroll.get();
+            let by = if half { (view / 2.0).max(super::view::LINE_H) } else { 2.0 * super::view::LINE_H * 1.2 };
+            self.walk.code_y = (at + if down { by } else { -by }).clamp(0.0, end.max(0.0));
+            self.next.play.scroll.set([self.walk.code_y, end, view]);
+            tx.scroll_to_y(super::player::code_key(self.walk.step), self.walk.code_y);
+            return;
+        }
         let view = self.sized.get().map_or(0.0, |s| s.code_view());
         let content = self.step_rows(self.walk.step) as f32 * super::view::LINE_H;
         let room = (content - view).max(0.0);
@@ -340,7 +349,7 @@ impl Rundr {
 
     fn walk_act_run(&mut self, id: &str, act: WalkAct, now: f64, tx: &mut Tx) {
         let read = self.walk_is_read();
-        let folded = self.changes.get(id).is_some_and(|v| super::read::rail_folded(v.tree.card_w));
+        let folded = self.changes.get(id).is_some_and(|v| super::read::rail_folded(v.tree.card_w) || (v.next.on && !read));
         let Some(v) = self.changes.get_mut(id) else { return };
         if !v.ready_to_read() {
             return;
@@ -518,17 +527,33 @@ impl Rundr {
     pub(super) fn walk_follow(&mut self, id: &str, tx: &mut Tx) {
         let dark = self.dark();
         let Some(v) = self.changes.get_mut(id) else { return };
+        if v.next.on {
+            // The next view follows the word by itself (`next::play`), after the poll has said it moved.
+            return;
+        }
         if !std::mem::take(&mut v.follow) {
             return;
         }
         let (Some(sizes), Some(step)) = (v.sized.get(), v.steps().get(v.walk.step)) else { return };
-        let y = super::player::narration_top(v, step, rune_theme_opencode::kit(dark), sizes.band_lines);
+        let y = super::player::narration_top(v, step, crate::theme::kit(dark), sizes.band_lines);
         tx.scroll_to_y(super::player::words_key(v.walk.step), y);
     }
 
     /// `=` and `-`: the code panel three rows taller or shorter than it is now (a share from here on, whether it was auto or not); `\`: back
     /// to auto. From what the last layout shared out, so what is on screen is what moves.
     fn walk_code_key(&mut self, size: CodeSize) {
+        // The next view's two panes: `=` and `-` move the divider by a twentieth of the card, `\` gives the shares back.
+        if self.change_front().and_then(|id| self.changes.get(id)).is_some_and(|v| v.next.on) {
+            let stacked = self.change_front().and_then(|id| self.changes.get(id)).is_some_and(super::next::play::stacked);
+            let now = self.ui.walk_split.unwrap_or(if stacked { super::next::play::SHARE_STACKED } else { super::next::play::SHARE });
+            self.ui.walk_split = match size {
+                CodeSize::Grow => Some((now + 0.05).min(0.9)),
+                CodeSize::Shrink => Some((now - 0.05).max(0.1)),
+                CodeSize::Auto => None,
+            };
+            self.save_ui();
+            return;
+        }
         let Some(sizes) = self.change_front().and_then(|id| self.changes.get(id)).and_then(|v| v.sized.get()) else { return };
         match size {
             CodeSize::Grow => self.walk_code_set(Some(sizes.nudged(sizing::KEY_ROWS))),

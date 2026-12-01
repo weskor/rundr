@@ -1,0 +1,3664 @@
+{
+  "accessibility": {
+    "bounds": [
+      0.0,
+      0.0,
+      1280.0,
+      800.0
+    ],
+    "children": [
+      {
+        "bounds": [
+          0.0,
+          0.0,
+          1280.0,
+          800.0
+        ],
+        "children": [
+          {
+            "bounds": [
+              0.0,
+              0.0,
+              1280.0,
+              800.0
+            ],
+            "children": [
+              {
+                "bounds": [
+                  0.0,
+                  0.0,
+                  1280.0,
+                  800.0
+                ],
+                "children": [
+                  {
+                    "bounds": [
+                      0.0,
+                      0.0,
+                      52.0,
+                      800.0
+                    ],
+                    "children": [
+                      {
+                        "bounds": [
+                          0.0,
+                          0.0,
+                          52.0,
+                          800.0
+                        ],
+                        "children": [
+                          {
+                            "bounds": [
+                              0.0,
+                              0.0,
+                              52.0,
+                              44.0
+                            ],
+                            "children": [
+                              {
+                                "actions": [
+                                  "click",
+                                  "focus",
+                                  "expand"
+                                ],
+                                "bounds": [
+                                  12.0,
+                                  8.0,
+                                  28.0,
+                                  28.0
+                                ],
+                                "key": "sidebar-toggle",
+                                "name": "Toggle sidebar",
+                                "role": "button",
+                                "shortcut": "Ctrl+Shift+B",
+                                "states": [
+                                  "collapsed"
+                                ]
+                              }
+                            ],
+                            "key": "sidebar-top",
+                            "role": "group"
+                          },
+                          {
+                            "bounds": [
+                              0.0,
+                              44.0,
+                              52.0,
+                              34.0
+                            ],
+                            "children": [
+                              {
+                                "actions": [
+                                  "click",
+                                  "focus"
+                                ],
+                                "bounds": [
+                                  12.0,
+                                  47.0,
+                                  28.0,
+                                  28.0
+                                ],
+                                "key": "space-new",
+                                "name": "New space",
+                                "role": "button",
+                                "shortcut": "Ctrl+Shift+N"
+                              }
+                            ],
+                            "key": "spaces-head",
+                            "role": "group"
+                          },
+                          {
+                            "bounds": [
+                              0.0,
+                              78.0,
+                              52.0,
+                              653.0
+                            ],
+                            "children": [
+                              {
+                                "actions": [
+                                  "scroll-up",
+                                  "scroll-down",
+                                  "set-scroll-offset"
+                                ],
+                                "bounds": [
+                                  0.0,
+                                  78.0,
+                                  52.0,
+                                  653.0
+                                ],
+                                "children": [
+                                  {
+                                    "actions": [
+                                      "click",
+                                      "context-menu",
+                                      "scroll-into-view"
+                                    ],
+                                    "bounds": [
+                                      4.0,
+                                      78.0,
+                                      44.0,
+                                      28.0
+                                    ],
+                                    "children": [
+                                      {
+                                        "actions": [
+                                          "scroll-into-view"
+                                        ],
+                                        "bounds": [
+                                          23.7,
+                                          86.0,
+                                          4.6,
+                                          12.0
+                                        ],
+                                        "name": "1",
+                                        "role": "label"
+                                      }
+                                    ],
+                                    "key": "space-sp1",
+                                    "name": "rundr-wt-signatures ",
+                                    "role": "button"
+                                  },
+                                  {
+                                    "actions": [
+                                      "click",
+                                      "context-menu",
+                                      "scroll-into-view"
+                                    ],
+                                    "bounds": [
+                                      4.0,
+                                      106.0,
+                                      44.0,
+                                      28.0
+                                    ],
+                                    "children": [
+                                      {
+                                        "actions": [
+                                          "scroll-into-view"
+                                        ],
+                                        "bounds": [
+                                          22.6,
+                                          114.0,
+                                          6.8,
+                                          12.0
+                                        ],
+                                        "name": "2",
+                                        "role": "label"
+                                      }
+                                    ],
+                                    "key": "space-sp2",
+                                    "name": "herdr-core ",
+                                    "role": "button"
+                                  }
+                                ],
+                                "key": "spaces-list",
+                                "role": "scroll-view",
+                                "scroll": [
+                                  0.0,
+                                  0.0,
+                                  0.0
+                                ],
+                                "states": [
+                                  "clips"
+                                ]
+                              }
+                            ],
+                            "key": "spaces",
+                            "role": "group"
+                          },
+                          {
+                            "bounds": [
+                              0.0,
+                              731.0,
+                              52.0,
+                              69.0
+                            ],
+                            "children": [
+                              {
+                                "bounds": [
+                                  0.0,
+                                  731.0,
+                                  52.0,
+                                  1.0
+                                ],
+                                "key": "footer-divider",
+                                "role": "group"
+                              },
+                              {
+                                "bounds": [
+                                  0.0,
+                                  732.0,
+                                  52.0,
+                                  68.0
+                                ],
+                                "children": [
+                                  {
+                                    "actions": [
+                                      "click",
+                                      "focus"
+                                    ],
+                                    "bounds": [
+                                      12.0,
+                                      738.0,
+                                      28.0,
+                                      28.0
+                                    ],
+                                    "key": "footer-settings",
+                                    "name": "Settings",
+                                    "role": "button",
+                                    "shortcut": "Ctrl+,"
+                                  },
+                                  {
+                                    "actions": [
+                                      "click",
+                                      "focus"
+                                    ],
+                                    "bounds": [
+                                      12.0,
+                                      766.0,
+                                      28.0,
+                                      28.0
+                                    ],
+                                    "key": "footer-add-machine",
+                                    "name": "Add machine",
+                                    "role": "button"
+                                  }
+                                ],
+                                "key": "footer-list",
+                                "role": "group"
+                              }
+                            ],
+                            "key": "footer",
+                            "role": "group"
+                          }
+                        ],
+                        "key": "sidebar-content",
+                        "role": "group"
+                      }
+                    ],
+                    "key": "sidebar",
+                    "role": "group"
+                  },
+                  {
+                    "bounds": [
+                      52.0,
+                      0.0,
+                      1228.0,
+                      800.0
+                    ],
+                    "children": [
+                      {
+                        "bounds": [
+                          52.0,
+                          0.0,
+                          1228.0,
+                          44.0
+                        ],
+                        "children": [
+                          {
+                            "bounds": [
+                              62.0,
+                              0.0,
+                              1208.0,
+                              44.0
+                            ],
+                            "children": [
+                              {
+                                "bounds": [
+                                  62.0,
+                                  8.0,
+                                  1208.0,
+                                  28.0
+                                ],
+                                "children": [
+                                  {
+                                    "actions": [
+                                      "scroll-up",
+                                      "scroll-down",
+                                      "set-scroll-offset"
+                                    ],
+                                    "bounds": [
+                                      62.0,
+                                      8.0,
+                                      684.0,
+                                      28.0
+                                    ],
+                                    "children": [
+                                      {
+                                        "actions": [
+                                          "scroll-into-view"
+                                        ],
+                                        "bounds": [
+                                          62.0,
+                                          8.0,
+                                          684.0,
+                                          28.0
+                                        ],
+                                        "children": [
+                                          {
+                                            "actions": [
+                                              "click",
+                                              "focus",
+                                              "context-menu",
+                                              "scroll-into-view"
+                                            ],
+                                            "bounds": [
+                                              62.0,
+                                              8.0,
+                                              224.0,
+                                              28.0
+                                            ],
+                                            "children": [
+                                              {
+                                                "actions": [
+                                                  "click",
+                                                  "scroll-into-view"
+                                                ],
+                                                "bounds": [
+                                                  262.0,
+                                                  12.0,
+                                                  20.0,
+                                                  20.0
+                                                ],
+                                                "name": "Close tab",
+                                                "role": "button"
+                                              }
+                                            ],
+                                            "key": "t-tab1",
+                                            "name": "main",
+                                            "position": 1,
+                                            "role": "tab",
+                                            "states": [
+                                              "unselected"
+                                            ]
+                                          },
+                                          {
+                                            "actions": [
+                                              "click",
+                                              "focus",
+                                              "context-menu",
+                                              "scroll-into-view"
+                                            ],
+                                            "bounds": [
+                                              292.0,
+                                              8.0,
+                                              224.0,
+                                              28.0
+                                            ],
+                                            "children": [
+                                              {
+                                                "actions": [
+                                                  "click",
+                                                  "scroll-into-view"
+                                                ],
+                                                "bounds": [
+                                                  492.0,
+                                                  12.0,
+                                                  20.0,
+                                                  20.0
+                                                ],
+                                                "name": "Close tab",
+                                                "role": "button"
+                                              }
+                                            ],
+                                            "key": "t-tab2",
+                                            "name": "tests",
+                                            "position": 2,
+                                            "role": "tab",
+                                            "states": [
+                                              "unselected"
+                                            ]
+                                          },
+                                          {
+                                            "actions": [
+                                              "click",
+                                              "focus",
+                                              "context-menu",
+                                              "scroll-into-view"
+                                            ],
+                                            "bounds": [
+                                              522.0,
+                                              8.0,
+                                              224.0,
+                                              28.0
+                                            ],
+                                            "children": [
+                                              {
+                                                "actions": [
+                                                  "click",
+                                                  "scroll-into-view"
+                                                ],
+                                                "bounds": [
+                                                  722.0,
+                                                  12.0,
+                                                  20.0,
+                                                  20.0
+                                                ],
+                                                "name": "Close tab",
+                                                "role": "button"
+                                              }
+                                            ],
+                                            "key": "t-rundr:changes",
+                                            "name": "Changes",
+                                            "position": 3,
+                                            "role": "tab",
+                                            "shortcut": "Ctrl+Shift+D",
+                                            "states": [
+                                              "selected"
+                                            ]
+                                          }
+                                        ],
+                                        "key": "tabs-list",
+                                        "name": "Tabs",
+                                        "role": "tab-list",
+                                        "setSize": 3
+                                      }
+                                    ],
+                                    "key": "tabs-scroll",
+                                    "role": "scroll-view",
+                                    "scroll": [
+                                      0.0,
+                                      0.0,
+                                      0.0
+                                    ],
+                                    "states": [
+                                      "clips"
+                                    ]
+                                  },
+                                  {
+                                    "actions": [
+                                      "click",
+                                      "focus"
+                                    ],
+                                    "bounds": [
+                                      752.0,
+                                      8.0,
+                                      28.0,
+                                      28.0
+                                    ],
+                                    "key": "new-tab",
+                                    "name": "New tab",
+                                    "role": "button",
+                                    "shortcut": "Ctrl+Shift+T"
+                                  }
+                                ],
+                                "key": "tabs",
+                                "role": "group"
+                              }
+                            ],
+                            "key": "titlebar-tabs",
+                            "role": "group"
+                          }
+                        ],
+                        "key": "titlebar",
+                        "role": "toolbar"
+                      },
+                      {
+                        "bounds": [
+                          52.0,
+                          44.0,
+                          1228.0,
+                          756.0
+                        ],
+                        "children": [
+                          {
+                            "bounds": [
+                              52.0,
+                              44.0,
+                              1220.0,
+                              748.0
+                            ],
+                            "children": [
+                              {
+                                "bounds": [
+                                  52.0,
+                                  44.0,
+                                  1220.0,
+                                  48.0
+                                ],
+                                "children": [
+                                  {
+                                    "bounds": [
+                                      64.0,
+                                      54.0,
+                                      273.3,
+                                      28.0
+                                    ],
+                                    "children": [
+                                      {
+                                        "actions": [
+                                          "click"
+                                        ],
+                                        "bounds": [
+                                          64.0,
+                                          54.0,
+                                          78.1,
+                                          28.0
+                                        ],
+                                        "key": "tab-overview",
+                                        "name": "Overview",
+                                        "role": "tab"
+                                      },
+                                      {
+                                        "actions": [
+                                          "click"
+                                        ],
+                                        "bounds": [
+                                          150.1,
+                                          54.0,
+                                          98.8,
+                                          28.0
+                                        ],
+                                        "key": "tab-walkthrough",
+                                        "name": "Walkthrough",
+                                        "role": "tab",
+                                        "states": [
+                                          "selected"
+                                        ]
+                                      },
+                                      {
+                                        "actions": [
+                                          "click"
+                                        ],
+                                        "bounds": [
+                                          257.0,
+                                          54.0,
+                                          80.3,
+                                          28.0
+                                        ],
+                                        "children": [
+                                          {
+                                            "bounds": [
+                                              318.9,
+                                              60.0,
+                                              8.4,
+                                              16.0
+                                            ],
+                                            "key": "count",
+                                            "name": "4",
+                                            "role": "label"
+                                          }
+                                        ],
+                                        "key": "tab-review",
+                                        "name": "Review",
+                                        "role": "tab"
+                                      }
+                                    ],
+                                    "key": "change-tabs",
+                                    "role": "group"
+                                  },
+                                  {
+                                    "bounds": [
+                                      349.3,
+                                      60.0,
+                                      830.7,
+                                      16.0
+                                    ],
+                                    "children": [
+                                      {
+                                        "bounds": [
+                                          349.3,
+                                          60.0,
+                                          259.9,
+                                          16.0
+                                        ],
+                                        "key": "change-title",
+                                        "name": "Name each hunk by the signature above it",
+                                        "role": "label"
+                                      }
+                                    ],
+                                    "key": "change-name",
+                                    "role": "group"
+                                  },
+                                  {
+                                    "bounds": [
+                                      1192.0,
+                                      54.0,
+                                      28.0,
+                                      28.0
+                                    ],
+                                    "children": [
+                                      {
+                                        "actions": [
+                                          "click",
+                                          "expand"
+                                        ],
+                                        "bounds": [
+                                          1192.0,
+                                          54.0,
+                                          28.0,
+                                          28.0
+                                        ],
+                                        "hasPopup": "menu",
+                                        "key": "change-menu",
+                                        "name": "More",
+                                        "role": "button",
+                                        "states": [
+                                          "collapsed"
+                                        ]
+                                      }
+                                    ],
+                                    "key": "change-menu-pop-trigger",
+                                    "role": "group"
+                                  },
+                                  {
+                                    "actions": [
+                                      "click"
+                                    ],
+                                    "bounds": [
+                                      1232.0,
+                                      54.0,
+                                      28.0,
+                                      28.0
+                                    ],
+                                    "key": "change-close",
+                                    "name": "Close changes",
+                                    "role": "button"
+                                  }
+                                ],
+                                "key": "change-header",
+                                "role": "group"
+                              },
+                              {
+                                "bounds": [
+                                  52.0,
+                                  92.5,
+                                  1220.0,
+                                  699.5
+                                ],
+                                "children": [
+                                  {
+                                    "bounds": [
+                                      502.0,
+                                      272.3,
+                                      320.0,
+                                      180.0
+                                    ],
+                                    "children": [
+                                      {
+                                        "bounds": [
+                                          502.0,
+                                          272.3,
+                                          320.0,
+                                          16.0
+                                        ],
+                                        "key": "state-title",
+                                        "name": "No walkthrough yet",
+                                        "role": "label"
+                                      },
+                                      {
+                                        "bounds": [
+                                          502.0,
+                                          292.3,
+                                          320.0,
+                                          80.0
+                                        ],
+                                        "key": "state-detail",
+                                        "name": "A walkthrough cuts the change into steps, each with a narration, a diagram that builds up and the code it is about. It takes a model, so it is made on request.",
+                                        "role": "label"
+                                      },
+                                      {
+                                        "bounds": [
+                                          502.0,
+                                          388.3,
+                                          320.0,
+                                          20.0
+                                        ],
+                                        "children": [
+                                          {
+                                            "bounds": [
+                                              502.0,
+                                              388.3,
+                                              30.9,
+                                              20.0
+                                            ],
+                                            "name": "Uses",
+                                            "role": "label"
+                                          },
+                                          {
+                                            "bounds": [
+                                              540.9,
+                                              388.3,
+                                              255.8,
+                                              20.0
+                                            ],
+                                            "key": "walk-plan-label",
+                                            "name": "Auto: omp · anthropic/claude-sonnet-5-5",
+                                            "role": "label"
+                                          }
+                                        ],
+                                        "key": "walk-plan",
+                                        "name": "Uses Auto: omp · anthropic/claude-sonnet-5-5",
+                                        "role": "group"
+                                      },
+                                      {
+                                        "bounds": [
+                                          502.0,
+                                          412.3,
+                                          320.0,
+                                          40.0
+                                        ],
+                                        "children": [
+                                          {
+                                            "actions": [
+                                              "click"
+                                            ],
+                                            "bounds": [
+                                              502.0,
+                                              424.3,
+                                              159.6,
+                                              28.0
+                                            ],
+                                            "key": "change-generate",
+                                            "name": "Generate walkthrough",
+                                            "role": "button"
+                                          },
+                                          {
+                                            "actions": [
+                                              "click"
+                                            ],
+                                            "bounds": [
+                                              669.6,
+                                              424.3,
+                                              100.6,
+                                              28.0
+                                            ],
+                                            "key": "walk-read-diff",
+                                            "name": "Read the diff",
+                                            "role": "button"
+                                          }
+                                        ],
+                                        "key": "state-actions",
+                                        "role": "group"
+                                      }
+                                    ],
+                                    "key": "walk-none-card",
+                                    "role": "group"
+                                  }
+                                ],
+                                "key": "walk-none",
+                                "role": "group"
+                              }
+                            ],
+                            "key": "change-card",
+                            "role": "group"
+                          }
+                        ],
+                        "key": "change",
+                        "role": "group"
+                      }
+                    ],
+                    "key": "work",
+                    "role": "group"
+                  },
+                  {
+                    "bounds": [
+                      48.0,
+                      0.0,
+                      8.0,
+                      800.0
+                    ],
+                    "key": "sidebar-resize",
+                    "role": "group"
+                  }
+                ],
+                "key": "body",
+                "role": "group"
+              }
+            ],
+            "key": "window",
+            "role": "group"
+          },
+          {
+            "bounds": [
+              928.0,
+              752.0,
+              320.0,
+              0.0
+            ],
+            "children": [
+              {
+                "bounds": [
+                  928.0,
+                  752.0,
+                  320.0,
+                  0.0
+                ],
+                "key": "toast-stack",
+                "role": "group"
+              }
+            ],
+            "key": "toast-region",
+            "name": "Notifications",
+            "role": "region"
+          }
+        ],
+        "key": "kit-root",
+        "role": "group"
+      },
+      {
+        "bounds": [
+          0.0,
+          0.0,
+          1.0,
+          1.0
+        ],
+        "role": "status",
+        "states": [
+          "live-polite"
+        ]
+      }
+    ],
+    "name": "rundr",
+    "role": "window"
+  },
+  "anim_t": 2.9999999999999942,
+  "animating": false,
+  "dark_system": true,
+  "elements": [
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "kit-root",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root",
+      "radius": 0.0,
+      "rect": [
+        0.0,
+        0.0,
+        1280.0,
+        800.0
+      ],
+      "role": "group",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#080808ff",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "window",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/window",
+      "radius": 0.0,
+      "rect": [
+        0.0,
+        0.0,
+        1280.0,
+        800.0
+      ],
+      "role": "group",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "body",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/window/body",
+      "radius": 0.0,
+      "rect": [
+        0.0,
+        0.0,
+        1280.0,
+        800.0
+      ],
+      "role": "group",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#080808ff",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "sidebar",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/window/body/sidebar",
+      "radius": 0.0,
+      "rect": [
+        0.0,
+        0.0,
+        52.0,
+        800.0
+      ],
+      "role": "group",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "sidebar-content",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/window/body/sidebar/sidebar-content",
+      "radius": 0.0,
+      "rect": [
+        0.0,
+        0.0,
+        52.0,
+        800.0
+      ],
+      "role": "group",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "sidebar-top",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/window/body/sidebar/sidebar-content/sidebar-top",
+      "radius": 0.0,
+      "rect": [
+        0.0,
+        0.0,
+        52.0,
+        44.0
+      ],
+      "role": "group",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "expanded": false,
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": true,
+      "focused": false,
+      "help": "Toggle sidebar Ctrl Shift B",
+      "inert": false,
+      "key": "sidebar-toggle",
+      "label": "Toggle sidebar",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/window/body/sidebar/sidebar-content/sidebar-top/sidebar-toggle",
+      "radius": 6.0,
+      "rect": [
+        12.0,
+        8.0,
+        28.0,
+        28.0
+      ],
+      "role": "button",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "color": "#808080ff",
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "icon",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/window/body/sidebar/sidebar-content/sidebar-top/sidebar-toggle/icon",
+      "radius": 0.0,
+      "rect": [
+        18.0,
+        14.0,
+        16.0,
+        16.0
+      ],
+      "role": "icon",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "spaces-head",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/window/body/sidebar/sidebar-content/spaces-head",
+      "radius": 0.0,
+      "rect": [
+        0.0,
+        44.0,
+        52.0,
+        34.0
+      ],
+      "role": "group",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/window/body/sidebar/sidebar-content/spaces-head/#0",
+      "radius": 0.0,
+      "rect": [
+        12.0,
+        47.0,
+        28.0,
+        28.0
+      ],
+      "role": "group",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": true,
+      "focused": false,
+      "help": "New space Ctrl Shift N",
+      "inert": false,
+      "key": "space-new",
+      "label": "New space",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/window/body/sidebar/sidebar-content/spaces-head/#0/space-new",
+      "radius": 6.0,
+      "rect": [
+        12.0,
+        47.0,
+        28.0,
+        28.0
+      ],
+      "role": "button",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "color": "#808080ff",
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "icon",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/window/body/sidebar/sidebar-content/spaces-head/#0/space-new/icon",
+      "radius": 0.0,
+      "rect": [
+        18.0,
+        53.0,
+        16.0,
+        16.0
+      ],
+      "role": "icon",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "spaces",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/window/body/sidebar/sidebar-content/spaces",
+      "radius": 0.0,
+      "rect": [
+        0.0,
+        78.0,
+        52.0,
+        653.0
+      ],
+      "role": "group",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "spaces-list",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/window/body/sidebar/sidebar-content/spaces/spaces-list",
+      "radius": 0.0,
+      "rect": [
+        0.0,
+        78.0,
+        52.0,
+        653.0
+      ],
+      "role": "group",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#2e2e2eff",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "help": "rundr-wt-signatures",
+      "inert": false,
+      "key": "space-sp1",
+      "label": "rundr-wt-signatures ",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/window/body/sidebar/sidebar-content/spaces/spaces-list/space-sp1",
+      "radius": 6.0,
+      "rect": [
+        4.0,
+        78.0,
+        44.0,
+        28.0
+      ],
+      "role": "button",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "color": "#fafafaff",
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/window/body/sidebar/sidebar-content/spaces/spaces-list/space-sp1/#0",
+      "radius": 0.0,
+      "rect": [
+        23.72,
+        86.0,
+        4.56,
+        12.0
+      ],
+      "role": "text",
+      "scale": 1.0,
+      "text": "1",
+      "textStyle": {
+        "family": "Inter",
+        "italic": false,
+        "lineHeight": 12.0,
+        "size": 11.0,
+        "tracking": 0.05,
+        "weight": 440.0
+      }
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "help": "herdr-core",
+      "inert": false,
+      "key": "space-sp2",
+      "label": "herdr-core ",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/window/body/sidebar/sidebar-content/spaces/spaces-list/space-sp2",
+      "radius": 6.0,
+      "rect": [
+        4.0,
+        106.0,
+        44.0,
+        28.0
+      ],
+      "role": "button",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "color": "#aeaeaeff",
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/window/body/sidebar/sidebar-content/spaces/spaces-list/space-sp2/#0",
+      "radius": 0.0,
+      "rect": [
+        22.61,
+        114.0,
+        6.79,
+        12.0
+      ],
+      "role": "text",
+      "scale": 1.0,
+      "text": "2",
+      "textStyle": {
+        "family": "Inter",
+        "italic": false,
+        "lineHeight": 12.0,
+        "size": 11.0,
+        "tracking": 0.05,
+        "weight": 440.0
+      }
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "footer",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/window/body/sidebar/sidebar-content/footer",
+      "radius": 0.0,
+      "rect": [
+        0.0,
+        731.0,
+        52.0,
+        69.0
+      ],
+      "role": "group",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#282828ff",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "footer-divider",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/window/body/sidebar/sidebar-content/footer/footer-divider",
+      "radius": 0.0,
+      "rect": [
+        0.0,
+        731.0,
+        52.0,
+        1.0
+      ],
+      "role": "group",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "footer-list",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/window/body/sidebar/sidebar-content/footer/footer-list",
+      "radius": 0.0,
+      "rect": [
+        0.0,
+        732.0,
+        52.0,
+        68.0
+      ],
+      "role": "group",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": true,
+      "focused": false,
+      "help": "Settings Ctrl ,",
+      "inert": false,
+      "key": "footer-settings",
+      "label": "Settings",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/window/body/sidebar/sidebar-content/footer/footer-list/footer-settings",
+      "radius": 6.0,
+      "rect": [
+        12.0,
+        738.0,
+        28.0,
+        28.0
+      ],
+      "role": "button",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "color": "#808080ff",
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "icon",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/window/body/sidebar/sidebar-content/footer/footer-list/footer-settings/icon",
+      "radius": 0.0,
+      "rect": [
+        18.0,
+        744.0,
+        16.0,
+        16.0
+      ],
+      "role": "icon",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": true,
+      "focused": false,
+      "help": "Add machine",
+      "inert": false,
+      "key": "footer-add-machine",
+      "label": "Add machine",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/window/body/sidebar/sidebar-content/footer/footer-list/footer-add-machine",
+      "radius": 6.0,
+      "rect": [
+        12.0,
+        766.0,
+        28.0,
+        28.0
+      ],
+      "role": "button",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "color": "#808080ff",
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "icon",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/window/body/sidebar/sidebar-content/footer/footer-list/footer-add-machine/icon",
+      "radius": 0.0,
+      "rect": [
+        18.0,
+        772.0,
+        16.0,
+        16.0
+      ],
+      "role": "icon",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "work",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/window/body/work",
+      "radius": 0.0,
+      "rect": [
+        52.0,
+        0.0,
+        1228.0,
+        800.0
+      ],
+      "role": "group",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#080808ff",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "titlebar",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/window/body/work/titlebar",
+      "radius": 0.0,
+      "rect": [
+        52.0,
+        0.0,
+        1228.0,
+        44.0
+      ],
+      "role": "toolbar",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "titlebar-tabs",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/window/body/work/titlebar/titlebar-tabs",
+      "radius": 0.0,
+      "rect": [
+        62.0,
+        0.0,
+        1208.0,
+        44.0
+      ],
+      "role": "group",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "tabs",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/window/body/work/titlebar/titlebar-tabs/tabs",
+      "radius": 0.0,
+      "rect": [
+        62.0,
+        8.0,
+        1208.0,
+        28.0
+      ],
+      "role": "group",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "tabs-scroll",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/window/body/work/titlebar/titlebar-tabs/tabs/tabs-scroll",
+      "radius": 0.0,
+      "rect": [
+        62.0,
+        8.0,
+        684.0,
+        28.0
+      ],
+      "role": "group",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "tabs-list",
+      "label": "Tabs",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/window/body/work/titlebar/titlebar-tabs/tabs/tabs-scroll/tabs-list",
+      "radius": 0.0,
+      "rect": [
+        62.0,
+        8.0,
+        684.0,
+        28.0
+      ],
+      "role": "tablist",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": true,
+      "focused": false,
+      "inert": false,
+      "key": "t-tab1",
+      "label": "main",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/window/body/work/titlebar/titlebar-tabs/tabs/tabs-scroll/tabs-list/t-tab1",
+      "radius": 6.0,
+      "rect": [
+        62.0,
+        8.0,
+        224.0,
+        28.0
+      ],
+      "role": "tab",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "pill",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/window/body/work/titlebar/titlebar-tabs/tabs/tabs-scroll/tabs-list/t-tab1/pill",
+      "radius": 6.0,
+      "rect": [
+        62.0,
+        8.0,
+        224.0,
+        28.0
+      ],
+      "role": "group",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "avatar",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/window/body/work/titlebar/titlebar-tabs/tabs/tabs-scroll/tabs-list/t-tab1/pill/avatar",
+      "radius": 0.0,
+      "rect": [
+        68.0,
+        14.0,
+        16.0,
+        16.0
+      ],
+      "role": "group",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/window/body/work/titlebar/titlebar-tabs/tabs/tabs-scroll/tabs-list/t-tab1/pill/avatar/#0",
+      "radius": 0.0,
+      "rect": [
+        69.0,
+        15.0,
+        14.0,
+        14.0
+      ],
+      "role": "group",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "title",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/window/body/work/titlebar/titlebar-tabs/tabs/tabs-scroll/tabs-list/t-tab1/pill/title",
+      "radius": 0.0,
+      "rect": [
+        90.0,
+        14.0,
+        190.0,
+        16.0
+      ],
+      "role": "group",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "rest",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/window/body/work/titlebar/titlebar-tabs/tabs/tabs-scroll/tabs-list/t-tab1/pill/title/rest",
+      "radius": 0.0,
+      "rect": [
+        90.0,
+        14.0,
+        186.0,
+        16.0
+      ],
+      "role": "group",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "color": "#808080ff",
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "label",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/window/body/work/titlebar/titlebar-tabs/tabs/tabs-scroll/tabs-list/t-tab1/pill/title/rest/label",
+      "radius": 0.0,
+      "rect": [
+        90.0,
+        14.0,
+        186.0,
+        16.0
+      ],
+      "role": "text",
+      "scale": 1.0,
+      "text": "main",
+      "textStyle": {
+        "family": "Inter",
+        "italic": false,
+        "lineHeight": 16.0,
+        "size": 13.0,
+        "tracking": 0.0,
+        "weight": 530.0
+      }
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "hovered",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 0.0,
+      "path": "kit-root/window/body/work/titlebar/titlebar-tabs/tabs/tabs-scroll/tabs-list/t-tab1/pill/title/hovered",
+      "radius": 0.0,
+      "rect": [
+        90.0,
+        14.0,
+        166.0,
+        16.0
+      ],
+      "role": "group",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "color": "#808080ff",
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "label",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 0.0,
+      "path": "kit-root/window/body/work/titlebar/titlebar-tabs/tabs/tabs-scroll/tabs-list/t-tab1/pill/title/hovered/label",
+      "radius": 0.0,
+      "rect": [
+        90.0,
+        14.0,
+        166.0,
+        16.0
+      ],
+      "role": "text",
+      "scale": 1.0,
+      "text": "main",
+      "textStyle": {
+        "family": "Inter",
+        "italic": false,
+        "lineHeight": 16.0,
+        "size": 13.0,
+        "tracking": 0.0,
+        "weight": 530.0
+      }
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "status",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/window/body/work/titlebar/titlebar-tabs/tabs/tabs-scroll/tabs-list/t-tab1/pill/status",
+      "radius": 0.0,
+      "rect": [
+        262.0,
+        12.0,
+        20.0,
+        20.0
+      ],
+      "role": "group",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#080808ff",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "ground-base",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 0.0,
+      "path": "kit-root/window/body/work/titlebar/titlebar-tabs/tabs/tabs-scroll/tabs-list/t-tab1/pill/status/ground-base",
+      "radius": 0.0,
+      "rect": [
+        262.0,
+        12.0,
+        20.0,
+        20.0
+      ],
+      "role": "group",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#ffffff0f",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "ground-hover",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 0.0,
+      "path": "kit-root/window/body/work/titlebar/titlebar-tabs/tabs/tabs-scroll/tabs-list/t-tab1/pill/status/ground-hover",
+      "radius": 0.0,
+      "rect": [
+        262.0,
+        12.0,
+        20.0,
+        20.0
+      ],
+      "role": "group",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "close",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 0.0,
+      "path": "kit-root/window/body/work/titlebar/titlebar-tabs/tabs/tabs-scroll/tabs-list/t-tab1/pill/status/close",
+      "radius": 0.0,
+      "rect": [
+        262.0,
+        12.0,
+        20.0,
+        20.0
+      ],
+      "role": "group",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "label": "Close tab",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 0.0,
+      "path": "kit-root/window/body/work/titlebar/titlebar-tabs/tabs/tabs-scroll/tabs-list/t-tab1/pill/status/close/#0",
+      "radius": 4.0,
+      "rect": [
+        262.0,
+        12.0,
+        20.0,
+        20.0
+      ],
+      "role": "button",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "color": "#808080ff",
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "icon",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 0.0,
+      "path": "kit-root/window/body/work/titlebar/titlebar-tabs/tabs/tabs-scroll/tabs-list/t-tab1/pill/status/close/#0/icon",
+      "radius": 0.0,
+      "rect": [
+        264.0,
+        14.0,
+        16.0,
+        16.0
+      ],
+      "role": "icon",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": true,
+      "focused": false,
+      "inert": false,
+      "key": "t-tab2",
+      "label": "tests",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/window/body/work/titlebar/titlebar-tabs/tabs/tabs-scroll/tabs-list/t-tab2",
+      "radius": 6.0,
+      "rect": [
+        292.0,
+        8.0,
+        224.0,
+        28.0
+      ],
+      "role": "tab",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "separator",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/window/body/work/titlebar/titlebar-tabs/tabs/tabs-scroll/tabs-list/t-tab2/separator",
+      "radius": 0.0,
+      "rect": [
+        288.25,
+        16.0,
+        0.0,
+        0.0
+      ],
+      "role": "group",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#2e2e2eff",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "line",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/window/body/work/titlebar/titlebar-tabs/tabs/tabs-scroll/tabs-list/t-tab2/separator/line",
+      "radius": 0.75,
+      "rect": [
+        288.25,
+        16.0,
+        1.5,
+        12.0
+      ],
+      "role": "group",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "pill",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/window/body/work/titlebar/titlebar-tabs/tabs/tabs-scroll/tabs-list/t-tab2/pill",
+      "radius": 6.0,
+      "rect": [
+        292.0,
+        8.0,
+        224.0,
+        28.0
+      ],
+      "role": "group",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "avatar",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/window/body/work/titlebar/titlebar-tabs/tabs/tabs-scroll/tabs-list/t-tab2/pill/avatar",
+      "radius": 0.0,
+      "rect": [
+        298.0,
+        14.0,
+        16.0,
+        16.0
+      ],
+      "role": "group",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/window/body/work/titlebar/titlebar-tabs/tabs/tabs-scroll/tabs-list/t-tab2/pill/avatar/#0",
+      "radius": 0.0,
+      "rect": [
+        299.0,
+        15.0,
+        14.0,
+        14.0
+      ],
+      "role": "group",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "title",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/window/body/work/titlebar/titlebar-tabs/tabs/tabs-scroll/tabs-list/t-tab2/pill/title",
+      "radius": 0.0,
+      "rect": [
+        320.0,
+        14.0,
+        190.0,
+        16.0
+      ],
+      "role": "group",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "rest",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/window/body/work/titlebar/titlebar-tabs/tabs/tabs-scroll/tabs-list/t-tab2/pill/title/rest",
+      "radius": 0.0,
+      "rect": [
+        320.0,
+        14.0,
+        186.0,
+        16.0
+      ],
+      "role": "group",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "color": "#808080ff",
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "label",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/window/body/work/titlebar/titlebar-tabs/tabs/tabs-scroll/tabs-list/t-tab2/pill/title/rest/label",
+      "radius": 0.0,
+      "rect": [
+        320.0,
+        14.0,
+        186.0,
+        16.0
+      ],
+      "role": "text",
+      "scale": 1.0,
+      "text": "tests",
+      "textStyle": {
+        "family": "Inter",
+        "italic": false,
+        "lineHeight": 16.0,
+        "size": 13.0,
+        "tracking": 0.0,
+        "weight": 530.0
+      }
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "hovered",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 0.0,
+      "path": "kit-root/window/body/work/titlebar/titlebar-tabs/tabs/tabs-scroll/tabs-list/t-tab2/pill/title/hovered",
+      "radius": 0.0,
+      "rect": [
+        320.0,
+        14.0,
+        166.0,
+        16.0
+      ],
+      "role": "group",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "color": "#808080ff",
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "label",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 0.0,
+      "path": "kit-root/window/body/work/titlebar/titlebar-tabs/tabs/tabs-scroll/tabs-list/t-tab2/pill/title/hovered/label",
+      "radius": 0.0,
+      "rect": [
+        320.0,
+        14.0,
+        166.0,
+        16.0
+      ],
+      "role": "text",
+      "scale": 1.0,
+      "text": "tests",
+      "textStyle": {
+        "family": "Inter",
+        "italic": false,
+        "lineHeight": 16.0,
+        "size": 13.0,
+        "tracking": 0.0,
+        "weight": 530.0
+      }
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "status",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/window/body/work/titlebar/titlebar-tabs/tabs/tabs-scroll/tabs-list/t-tab2/pill/status",
+      "radius": 0.0,
+      "rect": [
+        492.0,
+        12.0,
+        20.0,
+        20.0
+      ],
+      "role": "group",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#080808ff",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "ground-base",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 0.0,
+      "path": "kit-root/window/body/work/titlebar/titlebar-tabs/tabs/tabs-scroll/tabs-list/t-tab2/pill/status/ground-base",
+      "radius": 0.0,
+      "rect": [
+        492.0,
+        12.0,
+        20.0,
+        20.0
+      ],
+      "role": "group",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#ffffff0f",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "ground-hover",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 0.0,
+      "path": "kit-root/window/body/work/titlebar/titlebar-tabs/tabs/tabs-scroll/tabs-list/t-tab2/pill/status/ground-hover",
+      "radius": 0.0,
+      "rect": [
+        492.0,
+        12.0,
+        20.0,
+        20.0
+      ],
+      "role": "group",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "close",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 0.0,
+      "path": "kit-root/window/body/work/titlebar/titlebar-tabs/tabs/tabs-scroll/tabs-list/t-tab2/pill/status/close",
+      "radius": 0.0,
+      "rect": [
+        492.0,
+        12.0,
+        20.0,
+        20.0
+      ],
+      "role": "group",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "label": "Close tab",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 0.0,
+      "path": "kit-root/window/body/work/titlebar/titlebar-tabs/tabs/tabs-scroll/tabs-list/t-tab2/pill/status/close/#0",
+      "radius": 4.0,
+      "rect": [
+        492.0,
+        12.0,
+        20.0,
+        20.0
+      ],
+      "role": "button",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "color": "#808080ff",
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "icon",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 0.0,
+      "path": "kit-root/window/body/work/titlebar/titlebar-tabs/tabs/tabs-scroll/tabs-list/t-tab2/pill/status/close/#0/icon",
+      "radius": 0.0,
+      "rect": [
+        494.0,
+        14.0,
+        16.0,
+        16.0
+      ],
+      "role": "icon",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": true,
+      "focused": false,
+      "help": "Changes Ctrl Shift D",
+      "inert": false,
+      "itemSelected": true,
+      "key": "t-rundr:changes",
+      "label": "Changes",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/window/body/work/titlebar/titlebar-tabs/tabs/tabs-scroll/tabs-list/t-rundr:changes",
+      "radius": 0.0,
+      "rect": [
+        522.0,
+        8.0,
+        224.0,
+        28.0
+      ],
+      "role": "tab",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#ffffff1a",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "pill",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/window/body/work/titlebar/titlebar-tabs/tabs/tabs-scroll/tabs-list/t-rundr:changes/pill",
+      "radius": 6.0,
+      "rect": [
+        522.0,
+        8.0,
+        224.0,
+        28.0
+      ],
+      "role": "group",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "avatar",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/window/body/work/titlebar/titlebar-tabs/tabs/tabs-scroll/tabs-list/t-rundr:changes/pill/avatar",
+      "radius": 0.0,
+      "rect": [
+        528.0,
+        14.0,
+        16.0,
+        16.0
+      ],
+      "role": "group",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "color": "#dbdbdbff",
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "icon",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/window/body/work/titlebar/titlebar-tabs/tabs/tabs-scroll/tabs-list/t-rundr:changes/pill/avatar/icon",
+      "radius": 0.0,
+      "rect": [
+        528.0,
+        14.0,
+        16.0,
+        16.0
+      ],
+      "role": "icon",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "title",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/window/body/work/titlebar/titlebar-tabs/tabs/tabs-scroll/tabs-list/t-rundr:changes/pill/title",
+      "radius": 0.0,
+      "rect": [
+        550.0,
+        14.0,
+        166.0,
+        16.0
+      ],
+      "role": "group",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "color": "#fafafaff",
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "label",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/window/body/work/titlebar/titlebar-tabs/tabs/tabs-scroll/tabs-list/t-rundr:changes/pill/title/label",
+      "radius": 0.0,
+      "rect": [
+        550.0,
+        14.0,
+        166.0,
+        16.0
+      ],
+      "role": "text",
+      "scale": 1.0,
+      "text": "Changes",
+      "textStyle": {
+        "family": "Inter",
+        "italic": false,
+        "lineHeight": 16.0,
+        "size": 13.0,
+        "tracking": 0.0,
+        "weight": 530.0
+      }
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#080808ff",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "status",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/window/body/work/titlebar/titlebar-tabs/tabs/tabs-scroll/tabs-list/t-rundr:changes/pill/status",
+      "radius": 0.0,
+      "rect": [
+        722.0,
+        12.0,
+        20.0,
+        20.0
+      ],
+      "role": "group",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#ffffff1a",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "ground",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/window/body/work/titlebar/titlebar-tabs/tabs/tabs-scroll/tabs-list/t-rundr:changes/pill/status/ground",
+      "radius": 0.0,
+      "rect": [
+        722.0,
+        12.0,
+        20.0,
+        20.0
+      ],
+      "role": "group",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "close",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 0.0,
+      "path": "kit-root/window/body/work/titlebar/titlebar-tabs/tabs/tabs-scroll/tabs-list/t-rundr:changes/pill/status/close",
+      "radius": 0.0,
+      "rect": [
+        722.0,
+        12.0,
+        20.0,
+        20.0
+      ],
+      "role": "group",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "label": "Close tab",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 0.0,
+      "path": "kit-root/window/body/work/titlebar/titlebar-tabs/tabs/tabs-scroll/tabs-list/t-rundr:changes/pill/status/close/#0",
+      "radius": 4.0,
+      "rect": [
+        722.0,
+        12.0,
+        20.0,
+        20.0
+      ],
+      "role": "button",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "color": "#808080ff",
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "icon",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 0.0,
+      "path": "kit-root/window/body/work/titlebar/titlebar-tabs/tabs/tabs-scroll/tabs-list/t-rundr:changes/pill/status/close/#0/icon",
+      "radius": 0.0,
+      "rect": [
+        724.0,
+        14.0,
+        16.0,
+        16.0
+      ],
+      "role": "icon",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": true,
+      "focused": false,
+      "help": "New tab Ctrl Shift T",
+      "inert": false,
+      "key": "new-tab",
+      "label": "New tab",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/window/body/work/titlebar/titlebar-tabs/tabs/new-tab",
+      "radius": 6.0,
+      "rect": [
+        752.0,
+        8.0,
+        28.0,
+        28.0
+      ],
+      "role": "button",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "color": "#808080ff",
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "icon",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/window/body/work/titlebar/titlebar-tabs/tabs/new-tab/icon",
+      "radius": 0.0,
+      "rect": [
+        758.0,
+        14.0,
+        16.0,
+        16.0
+      ],
+      "role": "icon",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#080808ff",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "change",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/window/body/work/change",
+      "radius": 0.0,
+      "rect": [
+        52.0,
+        44.0,
+        1228.0,
+        756.0
+      ],
+      "role": "group",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#161616ff",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "change-card",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/window/body/work/change/change-card",
+      "radius": 10.0,
+      "rect": [
+        52.0,
+        44.0,
+        1220.0,
+        748.0
+      ],
+      "role": "group",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "change-header",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/window/body/work/change/change-card/change-header",
+      "radius": 0.0,
+      "rect": [
+        52.0,
+        44.0,
+        1220.0,
+        48.0
+      ],
+      "role": "group",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "change-tabs",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/window/body/work/change/change-card/change-header/change-tabs",
+      "radius": 0.0,
+      "rect": [
+        64.0,
+        54.0,
+        273.31,
+        28.0
+      ],
+      "role": "group",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "help": "Overview (3)",
+      "inert": false,
+      "key": "tab-overview",
+      "label": "Overview",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/window/body/work/change/change-card/change-header/change-tabs/tab-overview",
+      "radius": 6.0,
+      "rect": [
+        64.0,
+        54.0,
+        78.13,
+        28.0
+      ],
+      "role": "tab",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "color": "#aeaeaeff",
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "name",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/window/body/work/change/change-card/change-header/change-tabs/tab-overview/name",
+      "radius": 0.0,
+      "rect": [
+        74.0,
+        60.0,
+        58.13,
+        16.0
+      ],
+      "role": "text",
+      "scale": 1.0,
+      "text": "Overview",
+      "textStyle": {
+        "family": "Inter",
+        "italic": false,
+        "lineHeight": 16.0,
+        "size": 13.0,
+        "tracking": -0.04,
+        "weight": 440.0
+      }
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#2e2e2eff",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "help": "Walkthrough (1)",
+      "inert": false,
+      "itemSelected": true,
+      "key": "tab-walkthrough",
+      "label": "Walkthrough",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/window/body/work/change/change-card/change-header/change-tabs/tab-walkthrough",
+      "radius": 6.0,
+      "rect": [
+        150.13,
+        54.0,
+        98.84,
+        28.0
+      ],
+      "role": "tab",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "color": "#fafafaff",
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "name",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/window/body/work/change/change-card/change-header/change-tabs/tab-walkthrough/name",
+      "radius": 0.0,
+      "rect": [
+        160.13,
+        60.0,
+        78.84,
+        16.0
+      ],
+      "role": "text",
+      "scale": 1.0,
+      "text": "Walkthrough",
+      "textStyle": {
+        "family": "Inter",
+        "italic": false,
+        "lineHeight": 16.0,
+        "size": 13.0,
+        "tracking": -0.04,
+        "weight": 530.0
+      }
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "help": "Review (2)",
+      "inert": false,
+      "key": "tab-review",
+      "label": "Review",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/window/body/work/change/change-card/change-header/change-tabs/tab-review",
+      "radius": 6.0,
+      "rect": [
+        256.97,
+        54.0,
+        80.34,
+        28.0
+      ],
+      "role": "tab",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "color": "#aeaeaeff",
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "name",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/window/body/work/change/change-card/change-header/change-tabs/tab-review/name",
+      "radius": 0.0,
+      "rect": [
+        266.97,
+        60.0,
+        43.95,
+        16.0
+      ],
+      "role": "text",
+      "scale": 1.0,
+      "text": "Review",
+      "textStyle": {
+        "family": "Inter",
+        "italic": false,
+        "lineHeight": 16.0,
+        "size": 13.0,
+        "tracking": -0.04,
+        "weight": 440.0
+      }
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "color": "#aeaeaeff",
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "count",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/window/body/work/change/change-card/change-header/change-tabs/tab-review/count",
+      "radius": 0.0,
+      "rect": [
+        318.92,
+        60.0,
+        8.39,
+        16.0
+      ],
+      "role": "text",
+      "scale": 1.0,
+      "text": "4",
+      "textStyle": {
+        "family": "Inter",
+        "italic": false,
+        "lineHeight": 16.0,
+        "size": 13.0,
+        "tracking": -0.04,
+        "weight": 440.0
+      }
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "change-name",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/window/body/work/change/change-card/change-header/change-name",
+      "radius": 0.0,
+      "rect": [
+        349.31,
+        60.0,
+        830.69,
+        16.0
+      ],
+      "role": "group",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "color": "#fafafaff",
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "help": "Name each hunk by the signature above it\nfeature/hunk-signatures",
+      "inert": false,
+      "key": "change-title",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/window/body/work/change/change-card/change-header/change-name/change-title",
+      "radius": 0.0,
+      "rect": [
+        349.31,
+        60.0,
+        259.87,
+        16.0
+      ],
+      "role": "text",
+      "scale": 1.0,
+      "text": "Name each hunk by the signature above it",
+      "textStyle": {
+        "family": "Inter",
+        "italic": false,
+        "lineHeight": 16.0,
+        "size": 13.0,
+        "tracking": -0.04,
+        "weight": 530.0
+      }
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "change-menu-pop-trigger",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/window/body/work/change/change-card/change-header/change-menu-pop-trigger",
+      "radius": 0.0,
+      "rect": [
+        1192.0,
+        54.0,
+        28.0,
+        28.0
+      ],
+      "role": "group",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "expanded": false,
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "help": "More",
+      "inert": false,
+      "key": "change-menu",
+      "label": "More",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/window/body/work/change/change-card/change-header/change-menu-pop-trigger/change-menu",
+      "radius": 6.0,
+      "rect": [
+        1192.0,
+        54.0,
+        28.0,
+        28.0
+      ],
+      "role": "button",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "color": "#dbdbdbff",
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/window/body/work/change/change-card/change-header/change-menu-pop-trigger/change-menu/#0",
+      "radius": 0.0,
+      "rect": [
+        1198.0,
+        60.0,
+        16.0,
+        16.0
+      ],
+      "role": "icon",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "help": "Close changes",
+      "inert": false,
+      "key": "change-close",
+      "label": "Close changes",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/window/body/work/change/change-card/change-header/change-close",
+      "radius": 6.0,
+      "rect": [
+        1232.0,
+        54.0,
+        28.0,
+        28.0
+      ],
+      "role": "button",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "color": "#dbdbdbff",
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/window/body/work/change/change-card/change-header/change-close/#0",
+      "radius": 0.0,
+      "rect": [
+        1238.0,
+        60.0,
+        16.0,
+        16.0
+      ],
+      "role": "icon",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "borderColor": "#ffffff1a",
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "change-rule",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/window/body/work/change/change-card/change-rule",
+      "radius": 0.0,
+      "rect": [
+        52.0,
+        92.0,
+        1220.0,
+        0.5
+      ],
+      "role": "group",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "walk-none",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/window/body/work/change/change-card/walk-none",
+      "radius": 0.0,
+      "rect": [
+        52.0,
+        92.5,
+        1220.0,
+        699.5
+      ],
+      "role": "group",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "walk-none-card",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/window/body/work/change/change-card/walk-none/walk-none-card",
+      "radius": 0.0,
+      "rect": [
+        502.0,
+        272.25,
+        320.0,
+        180.0
+      ],
+      "role": "group",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "color": "#fafafaff",
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "state-title",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/window/body/work/change/change-card/walk-none/walk-none-card/state-title",
+      "radius": 0.0,
+      "rect": [
+        502.0,
+        272.25,
+        320.0,
+        16.0
+      ],
+      "role": "text",
+      "scale": 1.0,
+      "text": "No walkthrough yet",
+      "textStyle": {
+        "family": "Inter",
+        "italic": false,
+        "lineHeight": 16.0,
+        "size": 13.0,
+        "tracking": -0.04,
+        "weight": 530.0
+      }
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "color": "#aeaeaeff",
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "state-detail",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/window/body/work/change/change-card/walk-none/walk-none-card/state-detail",
+      "radius": 0.0,
+      "rect": [
+        502.0,
+        292.25,
+        320.0,
+        80.0
+      ],
+      "role": "text",
+      "scale": 1.0,
+      "text": "A walkthrough cuts the change into steps, each with a narration, a diagram that builds up and the code it is about. It takes a model, so it is made on request.",
+      "textStyle": {
+        "family": "Inter",
+        "italic": false,
+        "lineHeight": 20.0,
+        "size": 13.0,
+        "tracking": -0.04,
+        "weight": 440.0
+      }
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/window/body/work/change/change-card/walk-none/walk-none-card/#2",
+      "radius": 0.0,
+      "rect": [
+        502.0,
+        376.25,
+        320.0,
+        8.0
+      ],
+      "role": "group",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "walk-plan",
+      "label": "Uses Auto: omp · anthropic/claude-sonnet-5-5",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/window/body/work/change/change-card/walk-none/walk-none-card/walk-plan",
+      "radius": 0.0,
+      "rect": [
+        502.0,
+        388.25,
+        320.0,
+        20.0
+      ],
+      "role": "group",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "color": "#aeaeaeff",
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/window/body/work/change/change-card/walk-none/walk-none-card/walk-plan/#0",
+      "radius": 0.0,
+      "rect": [
+        502.0,
+        388.25,
+        30.94,
+        20.0
+      ],
+      "role": "text",
+      "scale": 1.0,
+      "text": "Uses",
+      "textStyle": {
+        "family": "Inter",
+        "italic": false,
+        "lineHeight": 20.0,
+        "size": 13.0,
+        "tracking": -0.04,
+        "weight": 440.0
+      }
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "color": "#fafafaff",
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "walk-plan-label",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/window/body/work/change/change-card/walk-none/walk-none-card/walk-plan/walk-plan-label",
+      "radius": 0.0,
+      "rect": [
+        540.94,
+        388.25,
+        255.78,
+        20.0
+      ],
+      "role": "text",
+      "scale": 1.0,
+      "text": "Auto: omp · anthropic/claude-sonnet-5-5",
+      "textStyle": {
+        "family": "Inter",
+        "italic": false,
+        "lineHeight": 20.0,
+        "size": 13.0,
+        "tracking": -0.04,
+        "weight": 530.0
+      }
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "state-actions",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/window/body/work/change/change-card/walk-none/walk-none-card/state-actions",
+      "radius": 0.0,
+      "rect": [
+        502.0,
+        412.25,
+        320.0,
+        40.0
+      ],
+      "role": "group",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/window/body/work/change/change-card/walk-none/walk-none-card/state-actions/#0",
+      "radius": 0.0,
+      "rect": [
+        502.0,
+        424.25,
+        320.0,
+        28.0
+      ],
+      "role": "group",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#1456f7ff",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "change-generate",
+      "label": "Generate walkthrough",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/window/body/work/change/change-card/walk-none/walk-none-card/state-actions/#0/change-generate",
+      "radius": 6.0,
+      "rect": [
+        502.0,
+        424.25,
+        159.55,
+        28.0
+      ],
+      "role": "button",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "color": "#ffffffff",
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/window/body/work/change/change-card/walk-none/walk-none-card/state-actions/#0/change-generate/#0",
+      "radius": 0.0,
+      "rect": [
+        513.0,
+        430.25,
+        137.55,
+        16.0
+      ],
+      "role": "text",
+      "scale": 1.0,
+      "text": "Generate walkthrough",
+      "textStyle": {
+        "family": "Inter",
+        "italic": false,
+        "lineHeight": 16.0,
+        "size": 13.0,
+        "tracking": -0.04,
+        "weight": 530.0
+      }
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "walk-read-diff",
+      "label": "Read the diff",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/window/body/work/change/change-card/walk-none/walk-none-card/state-actions/#0/walk-read-diff",
+      "radius": 6.0,
+      "rect": [
+        669.55,
+        424.25,
+        100.61,
+        28.0
+      ],
+      "role": "button",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "color": "#fafafaff",
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/window/body/work/change/change-card/walk-none/walk-none-card/state-actions/#0/walk-read-diff/#0",
+      "radius": 0.0,
+      "rect": [
+        680.55,
+        430.25,
+        78.61,
+        16.0
+      ],
+      "role": "text",
+      "scale": 1.0,
+      "text": "Read the diff",
+      "textStyle": {
+        "family": "Inter",
+        "italic": false,
+        "lineHeight": 16.0,
+        "size": 13.0,
+        "tracking": -0.04,
+        "weight": 530.0
+      }
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "sidebar-resize",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/window/body/sidebar-resize",
+      "radius": 0.0,
+      "rect": [
+        48.0,
+        0.0,
+        8.0,
+        800.0
+      ],
+      "role": "group",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "toast-region",
+      "label": "Notifications",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/toast-region",
+      "radius": 0.0,
+      "rect": [
+        928.0,
+        752.0,
+        320.0,
+        0.0
+      ],
+      "role": "region",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "toast-stack",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/toast-region/toast-stack",
+      "radius": 0.0,
+      "rect": [
+        928.0,
+        752.0,
+        320.0,
+        0.0
+      ],
+      "role": "group",
+      "scale": 1.0
+    }
+  ],
+  "reduced_motion": false,
+  "scale": 2.0,
+  "t": 3.0,
+  "time_scale": 1.0,
+  "title": "rundr",
+  "viewport": [
+    1280.0,
+    800.0
+  ],
+  "warnings": []
+}

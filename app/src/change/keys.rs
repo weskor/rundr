@@ -174,6 +174,75 @@ impl Act {
     }
 }
 
+/// Every act a sequence can be bound to, with the name the keys file writes it by (`seq:<name>`), what it is called in the shortcut editor, and the
+/// command that does the same where there is one (a key of the `change` section can run that command; the editor shows both as one row).
+pub const ACTS: &[(Act, &str, &str, Option<&str>)] = &[
+    (Act::Top, "top", "Go to the top", Some("change.move:top")),
+    (Act::NextHunk, "next-hunk", "Next hunk", Some("change.move:next-hunk")),
+    (Act::PrevHunk, "prev-hunk", "Previous hunk", Some("change.move:prev-hunk")),
+    (Act::NextFile, "next-file", "Next file", Some("change.move:next-file")),
+    (Act::PrevFile, "prev-file", "Previous file", Some("change.move:prev-file")),
+    (Act::NextLook, "next-look", "Next step that asks for a close look", None),
+    (Act::PrevLook, "prev-look", "Previous step that asks for a close look", None),
+    (Act::NextCommit, "next-commit", "Next source (commit or all changes)", Some("change.commit:next")),
+    (Act::PrevCommit, "prev-commit", "Previous source (commit or all changes)", Some("change.commit:prev")),
+    (Act::NextThread, "next-thread", "Next thread of the discussion", None),
+    (Act::PrevThread, "prev-thread", "Previous thread of the discussion", None),
+    (Act::Open, "open", "Show unchanged lines or the code around a hunk", None),
+    (Act::OpenUp, "open-up", "Show 20 more lines up", None),
+    (Act::OpenDown, "open-down", "Show 20 more lines down", None),
+    (Act::FoldFile, "fold-file", "Collapse or expand the file", Some("change.toggle_file")),
+    (Act::ExpandAll, "expand-all", "Expand all unchanged lines", None),
+    (Act::CollapseAll, "collapse-all", "Fold all unchanged lines", None),
+    (Act::NoteDelete, "delete-note", "Delete the note under the cursor", Some("change.note:delete")),
+    (Act::Rail, "steps", "Steps: keys into the list of steps", Some("change.walk:steps")),
+    (Act::OpenNotes, "notes", "List the notes", Some("change.notes")),
+    (Act::OpenFiles, "files", "Jump to any file of the repository", Some("change.files")),
+    (Act::OpenCommits, "commits", "Choose what to read", Some("change.commits")),
+    (Act::OpenGrep, "grep", "Search the whole repository", Some("change.grep")),
+    (Act::OpenSummary, "summary", "The summary, and exporting the notes", Some("change.summary")),
+    (Act::TreeToggle, "tree", "Show or hide the file tree", Some("change.tree")),
+    (Act::TreeFocus, "tree-focus", "Move the keys into the file tree", Some("change.tree:focus")),
+    (Act::ToggleWhitespace, "whitespace", "Hide whitespace-only changes", Some("change.option:whitespace")),
+    (Act::ToggleTests, "tests", "Hide test files", Some("change.option:tests")),
+    (Act::ToggleWrap, "wrap", "Wrap long lines", Some("change.option:wrap")),
+    (Act::CycleStyle, "style", "Next diff style", Some("change.option:style")),
+    (Act::ToggleLayout, "layout", "Unified or split layout", Some("change.option:layout")),
+    (Act::ToggleDiscussion, "discussion", "Show or hide the request's discussion", Some("change.option:discussion")),
+    (Act::ScrollRight, "scroll-right", "Scroll the code to the right", None),
+    (Act::ScrollLeft, "scroll-left", "Scroll the code to the left", None),
+    (Act::Mute, "mute", "Mute or speak the narration", Some("change.walk:mute")),
+    (Act::Map, "map", "Show or fold the Map of the Read layout", Some("change.walk:map")),
+    (Act::WalkLayout, "walk-layout", "The other Walkthrough layout", Some("change.walk:layout")),
+    (Act::Notices, "notices", "Open the notices", None),
+];
+
+impl Act {
+    /// The name the keys file writes a sequence's act by: `seq:<name>`.
+    pub fn name(self) -> Option<&'static str> {
+        ACTS.iter().find(|(a, ..)| *a == self).map(|(_, name, ..)| *name)
+    }
+
+    pub fn from_name(name: &str) -> Option<Act> {
+        ACTS.iter().find(|(_, n, ..)| *n == name).map(|(a, ..)| *a)
+    }
+
+    /// What the shortcut editor calls it.
+    pub fn title(self) -> &'static str {
+        ACTS.iter().find(|(a, ..)| *a == self).map_or("", |(_, _, title, _)| *title)
+    }
+
+    /// The command that does what the act does, as a key of the `change` section writes it, where there is one.
+    pub fn command(self) -> Option<&'static str> {
+        ACTS.iter().find(|(a, ..)| *a == self).and_then(|(.., command)| *command)
+    }
+
+    /// The act a command stands for in a sequence, where it has the form of one.
+    pub fn of_command(action: &str) -> Option<Act> {
+        ACTS.iter().find(|(.., command)| *command == Some(action)).map(|(a, ..)| *a)
+    }
+}
+
 /// The sequences, as the tokens of their keys.
 pub const BINDINGS: &[(&[&str], Act)] = &[
     (&["g", "g"], Act::Top),
@@ -215,6 +284,30 @@ pub const BINDINGS: &[(&[&str], Act)] = &[
     (&["space", "p"], Act::WalkLayout),
     (&["space", "r"], Act::Notices),
 ];
+
+/// One sequence of the table the sequencer reads: the tokens of its keys and what it does.
+pub type Seq = (Vec<String>, Act);
+
+/// The shipped sequences, as a table.
+pub fn default_table() -> Vec<Seq> {
+    BINDINGS.iter().map(|(keys, act)| (keys.iter().map(|k| (*k).to_owned()).collect(), *act)).collect()
+}
+
+thread_local! {
+    /// The sequences this thread's window answers to: the shipped ones with the person's keys file over them (`Keymap::sequences`, handed here by
+    /// `use_table` whenever a keymap is made current). Per thread, as the colour theme's is: a test's window is its own.
+    static TABLE: std::cell::RefCell<std::rc::Rc<Vec<Seq>>> = std::cell::RefCell::new(std::rc::Rc::new(default_table()));
+}
+
+/// The table in force on this thread.
+pub fn table() -> std::rc::Rc<Vec<Seq>> {
+    TABLE.with(|t| t.borrow().clone())
+}
+
+/// Makes `table` the sequences this thread's views answer to.
+pub fn use_table(table: Vec<Seq>) {
+    TABLE.with(|t| *t.borrow_mut() = std::rc::Rc::new(table));
+}
 
 /// Prefixes with nothing bound on their own to fire. After `space` the next key is swallowed even when it starts nothing (a
 /// stray `space` never turns the next key into a motion).
@@ -315,9 +408,10 @@ impl Sequencer {
 
     /// Whether `sequence` is held, or completed and fired.
     fn step(&mut self, sequence: Vec<String>, now: f64, fired: &mut Vec<Act>) -> bool {
-        let is = |keys: &[&str]| keys.len() == sequence.len() && keys.iter().zip(&sequence).all(|(a, b)| a == b);
-        let exact = BINDINGS.iter().find(|(keys, _)| is(keys)).map(|(_, act)| *act);
-        let longer = BINDINGS.iter().any(|(keys, _)| keys.len() > sequence.len() && keys.iter().zip(&sequence).all(|(a, b)| a == b));
+        let table = table();
+        let is = |keys: &[String]| keys.len() == sequence.len() && keys.iter().zip(&sequence).all(|(a, b)| a == b);
+        let exact = table.iter().find(|(keys, _)| is(keys)).map(|(_, act)| *act);
+        let longer = table.iter().any(|(keys, _)| keys.len() > sequence.len() && keys.iter().zip(&sequence).all(|(a, b)| a == b));
         let reserved = sequence.len() == 1 && RESERVED.contains(&sequence[0].as_str());
         if longer || reserved {
             self.due = Some(now + if exact.is_some() { HELD } else { PREFIX });
@@ -382,7 +476,7 @@ pub fn listing() -> Vec<(String, &'static str)> {
 }
 
 /// The `space` keys of the Walkthrough's commands that have no single key in the keymap, as typed (`space u`): what tooltips and the palette draw for them.
-pub fn sequence_label(action: &str) -> Option<String> {
+pub fn sequence_label(action: &str, table: &[Seq]) -> Option<String> {
     let act = match action {
         "change.walk:mute" => Act::Mute,
         "change.walk:map" => Act::Map,
@@ -390,7 +484,7 @@ pub fn sequence_label(action: &str) -> Option<String> {
         "change.walk:steps" => Act::Rail,
         _ => return None,
     };
-    BINDINGS.iter().find(|(_, a)| *a == act).map(|(keys, _)| keys.join(" "))
+    table.iter().find(|(_, a)| *a == act).map(|(keys, _)| keys.join(" "))
 }
 
 #[cfg(test)]

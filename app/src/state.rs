@@ -106,6 +106,10 @@ pub struct Ui {
     /// none: auto, where the code panel has all the height the diagram and the caption leave.
     #[serde(deserialize_with = "share_or_auto", skip_serializing_if = "Option::is_none")]
     pub walk_code: Option<f32>,
+    /// The share of the Change card's width the `next` Walkthrough's code pane takes once the person has dragged the divider between its two panes
+    /// (`change::next::play`), or none: the default share.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub walk_split: Option<f32>,
     /// Machine groups folded in the sidebar (`machine:<name>`).
     pub folded: Vec<String>,
     /// Each space's Change view: whether it is open and in front, its mode and its cursor. The app's own, never part of
@@ -117,11 +121,14 @@ pub struct Ui {
     /// word (open or closed) is kept. `None`: they never touched it there, so it is the rail.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub changes_sidebar: Option<bool>,
+    /// The commands the palette ran last, newest first (their action strings): they head its list before anything is typed (`views::palette`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub recent: Vec<String>,
 }
 
 impl Default for Ui {
     fn default() -> Self {
-        Ui { sidebar_width: 268.0, wide_width: 268.0, tree_width: crate::change::tree::DEFAULT_W, walk_code: None, folded: Vec::new(), change: BTreeMap::new(), tell: BTreeMap::new(), changes_sidebar: None }
+        Ui { sidebar_width: 268.0, wide_width: 268.0, tree_width: crate::change::tree::DEFAULT_W, walk_code: None, walk_split: None, folded: Vec::new(), change: BTreeMap::new(), tell: BTreeMap::new(), changes_sidebar: None, recent: Vec::new() }
     }
 }
 
@@ -181,6 +188,8 @@ pub struct Rundr {
     pub quitting: bool,
     pub window_active: bool,
     pub system_dark: bool,
+    /// `theme::version` the terminals were last coloured for (a preview or a new choice restyles them).
+    pub theme_seen: Cell<u64>,
     /// The layout rect `[x, y, w, h]` of each node of the shown tab, from the last layout.
     pub rects: HashMap<String, [f32; 4]>,
 
@@ -229,14 +238,16 @@ pub struct Rundr {
     pub walk_drag_from: Option<f32>,
     /// The file jump's popover: open or not, its query and the row the keys are on (the kit's `Combobox`).
     pub change_picker: rune_kit::ComboboxState,
+    /// The `next` Changes view's file jump (its field and lit row) and the whole-file buffer's fallback document (see `change::next::files`).
+    pub next_files: crate::change::next::files::Next,
     /// The source picker's popover (see `change::commitpick`): open or not, its filter and the row the keys are on.
     pub change_commits: crate::change::commitpick::Pick,
-    /// The Change view's Diff options menu (the kit's `Menu`) is open.
+    /// The classic Change view's Diff options menu (the kit's `Menu`) is open; the `next` view's menus are `opencode-ui`'s popups (`oc`).
     pub change_options_open: bool,
     /// The `next` Changes view's code view state for a space with no view, so a handler that outlives the view has something to read.
     pub next_none: opencode_code_view::diff::DiffDocState,
-    /// The `next` header menu's "Diff options" submenu is open.
-    pub next_sub_open: bool,
+    /// The share of the code pane when the pointer went down on the `next` Play divider, while it is dragged.
+    pub next_split_from: Option<f32>,
     /// The sub-bar's notices popover (see `change::notices`) is open.
     pub change_notices_open: bool,
     /// When the cursor of the Change view last moved and is not saved yet (`Tx::clock`).
@@ -283,6 +294,10 @@ pub struct Rundr {
     /// Agent groups folded in the sidebar (`agents::Group::id`); a session's, as in herdr-app.
     pub folded_agents: HashSet<String>,
     pub toasts: crate::toasts::Toasts,
+    /// What `opencode-ui`'s menu engine and toast stack keep for the window: the `next` Changes view's menus and toasts (`change::next::host`).
+    pub oc: crate::change::next::host::OcHost,
+    /// The keys help's search field (the `next` view's help is a list that is found in by typing: `change::next::dialogs`).
+    pub help_search: rune::TextEdit,
     pub pane_drag: Option<PaneDrag>,
     pub divider_drag: Option<DividerDrag>,
     pub tabs: rune_kit::shell::TabDragState,
@@ -292,7 +307,8 @@ pub struct Rundr {
     pub written_where: HashMap<String, String>,
     /// What the command just run made, or why not (`run_as` reads it).
     pub reply: Option<Value>,
-    pub settings_win: Option<crate::settings_window::Link>,
+    /// Settings, the page of the main window (`settings_page`).
+    pub page: crate::settings_page::Page,
     /// Counts attaches: an answer for an older one is dropped.
     pub token: u64,
     /// The slot that has the keyboard.
@@ -308,7 +324,9 @@ impl Rundr {
             Ok(s) => (s, None),
             Err(e) => (Settings::default(), Some(e)),
         };
+        crate::theme::apply(&settings);
         let (keymap, keys_problems) = crate::keys::load();
+        crate::change::keys::use_table(keymap.sequences.clone());
         let read = |name: &str| std::fs::read_to_string(settings::file(name)).ok();
         let mut ui: Ui = settings::load_json("ui.json").unwrap_or_default();
         ui.folded.retain(|id| id.starts_with("machine:"));
@@ -351,6 +369,7 @@ impl Rundr {
             quitting: false,
             window_active: true,
             system_dark: true,
+            theme_seen: Cell::new(crate::theme::version()),
             rects: HashMap::new(),
             settings_stamp: settings::mtime(&settings_path),
             settings,
@@ -372,9 +391,10 @@ impl Rundr {
             walk_drag_from: None,
             change_picker: Default::default(),
             change_commits: Default::default(),
+            next_files: Default::default(),
             change_options_open: false,
             next_none: Default::default(),
-            next_sub_open: false,
+            next_split_from: None,
             change_notices_open: false,
             change_dirty: None,
             change_chips: HashMap::new(),
@@ -399,6 +419,8 @@ impl Rundr {
             machine_add: Default::default(),
             folded_agents: HashSet::new(),
             toasts: Default::default(),
+            oc: Default::default(),
+            help_search: rune::TextEdit::new(""),
             pane_drag: None,
             divider_drag: None,
             tabs: Default::default(),
@@ -406,7 +428,7 @@ impl Rundr {
             sidebar_drag_from: None,
             written_where: HashMap::new(),
             reply: None,
-            settings_win: None,
+            page: Default::default(),
             token: 0,
             focused_key: None,
             next_poll: Instant::now(),
@@ -437,6 +459,10 @@ impl Rundr {
     }
 
     pub fn rail(&self) -> bool {
+        // The Settings page has the width: the sidebar is its rail while it is open.
+        if self.page.open {
+            return true;
+        }
         match self.changes_owns_sidebar() {
             Some(open) => !open,
             None => self.ui.sidebar_width < RAIL_BELOW,
@@ -444,6 +470,9 @@ impl Rundr {
     }
 
     pub fn toggle_sidebar(&mut self) {
+        if self.page.open {
+            return;
+        }
         // With a `next` Changes view in front the person's choice is about that state, and is remembered; the sidebar's usual width is not touched.
         if self.changes_owns_sidebar().is_some() {
             self.ui.changes_sidebar = Some(self.rail());
@@ -498,6 +527,12 @@ impl Rundr {
         self.settings.theme.dark(self.system_dark)
     }
 
+    /// Makes `keymap` the one the window answers to: its sequences too, which the Change views' sequencers read (`change::keys::use_table`).
+    pub fn set_keymap(&mut self, keymap: crate::keys::Keymap) {
+        crate::change::keys::use_table(keymap.sequences.clone());
+        self.keymap = keymap;
+    }
+
     pub fn close_overlay(&mut self) {
         self.overlays.pop();
     }
@@ -513,6 +548,9 @@ impl Rundr {
         }
         if matches!(overlay, Overlay::Peek { .. }) {
             self.overlays.retain(|o| !matches!(o, Overlay::Peek { .. }));
+        }
+        if matches!(overlay, Overlay::Help) {
+            self.help_search = rune::TextEdit::new("");
         }
         self.overlays.push(overlay);
     }

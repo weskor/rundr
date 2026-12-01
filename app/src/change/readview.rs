@@ -19,7 +19,7 @@ use crate::state::Rundr;
 use crate::views;
 use rune::{Cursor, El, ScrollPos, ScrollSpec, Span, TextHighlight, TextStyle, Tx, col, el, icon, rich, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Kit, Placement, SegmentedControl, popover, scrim};
-use rune_theme_opencode::file_icons;
+use rune_theme_opencode::icons as ic;
 use rundr_explain::model::{ExcerptNote, ExcerptRef, Look as StepLook, Step};
 use serde_json::json;
 
@@ -201,7 +201,7 @@ fn callout(k: &Kit, look: &StepLook, width: f32) -> El {
         .radius(k.radius.md)
         .fill(c.layer_02)
         .border(space::HAIR, c.border_base)
-        .child(row().key("read-look-icon").size(layout::icon::REGULAR, layout::control::SMALL).center().a11y_hidden().child(icon(&icons::EYE, layout::icon::MARK).color(c.icon_base)))
+        .child(row().key("read-look-icon").size(layout::icon::REGULAR, layout::control::SMALL).center().a11y_hidden().child(icon(&ic::EYE, layout::icon::MARK).color(c.icon_base)))
         .child(words)
 }
 
@@ -229,7 +229,7 @@ fn map(s: &Rundr, v: &ChangeView, k: &Kit, n: usize) -> Option<El> {
         .help_keys(["space", "m"])
         .hover(k.alpha(c.text_base, if k.dark { 0.06 } else { 0.035 }))
         .on_press_tx(|s: &mut Rundr, tx: &mut Tx| s.run("change.walk", json!({ "to": "map" }), tx))
-        .child(icon(if open { &icons::CHEVRON_DOWN } else { &icons::CHEVRON_RIGHT }, layout::icon::REGULAR).color(c.icon_base).key("read-map-chevron"))
+        .child(icon(if open { &ic::CHEVRON_DOWN } else { &ic::CHEVRON_RIGHT }, layout::icon::REGULAR).color(c.icon_base).key("read-map-chevron"))
         .child(text(words).font(k.ty.ui_medium).color(c.text_muted).single_line().key("read-map-words"));
     let mut section = col().key("read-map").w_full().gap(space::SM).child(head);
     if open {
@@ -392,8 +392,8 @@ fn also(s: &Rundr, v: &ChangeView, k: &Kit, l: &Look, step: &Step, cursor: Optio
                     s.read_toggle_also(&id, j, tx);
                 }
             })
-            .child(icon(if open { &icons::CHEVRON_DOWN } else { &icons::CHEVRON_RIGHT }, ICON).color(l.icon).key("chevron"))
-            .child(icon(file_icons::file(&a.path), ICON).color(l.icon).key("file-icon").a11y_hidden())
+            .child(icon(if open { &ic::CHEVRON_DOWN } else { &ic::CHEVRON_RIGHT }, ICON).color(l.icon).key("chevron"))
+            .child(crate::icons::badge(&a.path, ICON, l.icon).key("file-icon").a11y_hidden())
             .child(row().key("path").items_center().min_w(0.0).shrink().child(path_el(l, &a.path)))
             .child(row().key("space").grow(1.0).a11y_hidden());
         if let Some(note) = a.note.as_deref().filter(|n| !n.is_empty()) {
@@ -587,7 +587,7 @@ fn rest_page(s: &Rundr, v: &ChangeView, k: &Kit) -> El {
                 .role("button")
                 .label(if marks.is_some() { path.clone() } else { format!("{path}, not in this diff") })
                 .on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.change_rest_file(g, i, tx))
-                .child(icon(file_icons::file(path), ICON).color(l.icon).key("file-icon").a11y_hidden())
+                .child(crate::icons::badge(path, ICON, l.icon).key("file-icon").a11y_hidden())
                 .child(row().key("path").items_center().min_w(0.0).shrink().child(path_el(&l, path)))
                 .child(row().key("space").grow(1.0).a11y_hidden());
             if let Some(d) = marks.as_ref().and_then(|m| view::delta(&l, m.added as usize, m.removed as usize)) {
@@ -731,7 +731,7 @@ fn dropdown_rest(v: &ChangeView, k: &Kit, g: usize, cursor: bool, current: bool)
         .label(format!("The rest: {}, {count}", group.title))
         .help(group.note.clone())
         .on_press_tx(|s: &mut Rundr, tx: &mut Tx| s.walk_rest_page(tx))
-        .child(row().key("bullet").size(layout::control::SMALL, layout::control::SMALL).center().child(icon(&icons::CHEVRON_RIGHT, layout::icon::REGULAR).color(c.icon_base)))
+        .child(row().key("bullet").size(layout::control::SMALL, layout::control::SMALL).center().child(icon(&ic::CHEVRON_RIGHT, layout::icon::REGULAR).color(c.icon_base)))
         .child(text(group.title.clone()).font(k.ty.ui).color(if current { c.text_base } else { c.text_muted }).truncate().min_w(0.0).shrink().grow(1.0).key("label"))
         .child(text(count).font(k.ty.small).color(c.text_faint).single_line().key("count"))
         .children(super::restview::appended_mark(v, k, g));

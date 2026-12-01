@@ -1,5 +1,5 @@
 //! The Diff options of the Change view: hide whitespace changes, hide test files, wrap lines, the change style and the layout. Five settings of the window
-//! (`settings.json`'s `change_hide_whitespace`, `change_hide_tests`, `change_wrap`, `change_style` and `change_layout`; the Settings window also has the style), so
+//! (`settings.json`'s `change_hide_whitespace`, `change_hide_tests`, `change_wrap`, `change_style` and `change_layout`; the Settings page also has the style), so
 //! they apply to every Change view and are remembered. A header button opens the kit's `Menu` with the five; each also has a key in the
 //! sequencer (`space w`, `space h`, `space l`, `space y`, `space v`) and the command `change.option` the palette lists.
 //!
@@ -67,7 +67,7 @@ fn flag(value: Option<&str>, now: bool) -> Result<bool, String> {
     }
 }
 
-/// The style after `now`, in the order the Settings window lists them.
+/// The style after `now`, in the order the Settings page lists them.
 fn next_style(now: ChangeStyle) -> ChangeStyle {
     let at = ChangeStyle::ALL.iter().position(|s| *s == now).unwrap_or(0);
     ChangeStyle::ALL[(at + 1) % ChangeStyle::ALL.len()]
@@ -96,8 +96,10 @@ impl Rundr {
     /// A key of the sequencer for an option (`true`: it was one).
     pub(super) fn change_option_act(&mut self, act: Act, tx: &mut Tx) -> bool {
         let Some(opt) = Opt::of(act) else { return false };
-        // A toggle or a cycle never fails.
-        let _ = self.change_set_option(opt, None, tx);
+        // A toggle or a cycle never fails, but for the style where the view has only one.
+        if let Err(message) = self.change_set_option(opt, None, tx) {
+            self.toast("Diff style", message, false, None);
+        }
         true
     }
 
@@ -106,6 +108,7 @@ impl Rundr {
     /// at once.
     pub fn change_set_option(&mut self, opt: Opt, value: Option<&str>, tx: &mut Tx) -> Result<(), String> {
         match opt {
+            Opt::Style if self.changes_next() => return Err("The next view draws OpenCode's one diff style; Fill, Bars and Classic are the classic view's.".to_owned()),
             Opt::Whitespace => self.settings.change_hide_whitespace = flag(value, self.settings.change_hide_whitespace)?,
             Opt::HideTests => self.settings.change_hide_tests = flag(value, self.settings.change_hide_tests)?,
             Opt::Discussion => self.settings.change_discussion = flag(value, self.settings.change_discussion)?,

@@ -4,7 +4,7 @@
 
 use crate::settings::{self, Settings};
 use crate::state::Rundr;
-use rune::{PopupItem, PopupMenu, Tx};
+use rune::Tx;
 use rundr_term::LinkTarget;
 use std::time::{Duration, Instant};
 
@@ -61,7 +61,7 @@ impl Rundr {
         self.space_colors.sync(&spaces)
     }
 
-    /// Reads settings.json again when it changed on disk: by hand, or the Settings window.
+    /// Reads settings.json again when it changed on disk: by hand (the Settings page writes it itself and is not told).
     pub fn reload_settings(&mut self) {
         let path = settings::file("settings.json");
         let stamp = settings::mtime(&path);
@@ -74,9 +74,11 @@ impl Rundr {
                 self.settings_error = None;
                 if s != self.settings {
                     self.settings = s;
+                    crate::theme::apply(&self.settings);
                     self.restyle_terminals();
                     self.change_apply_options();
                     self.instructions_read_all();
+                    self.page.sync_edits(&self.settings);
                 }
             }
             Err(e) => {
@@ -92,12 +94,14 @@ impl Rundr {
             return;
         }
         self.keys_stamp = stamp;
+        // What the Shortcuts page holds of the file is read again at its next edit.
+        self.page.shortcuts.editor = None;
         let (keymap, problems) = crate::keys::load();
         if !problems.is_empty() {
             tracing::warn!("keys.json: {}", problems.join("; "));
             self.toast("keys.json has problems", problems.join("\n"), true, None);
         }
-        self.keymap = keymap;
+        self.set_keymap(keymap);
         self.keys_problems = problems;
     }
 
@@ -141,32 +145,7 @@ impl Rundr {
         changed
     }
 
-    // ---- menus and links --------------------------------------------------------
-
-    /// The terminal's right-click menu.
-    pub fn terminal_menu(&mut self, at: [f32; 2], tx: &mut Tx) {
-        let menu = PopupMenu::new()
-            .item(PopupItem::new("copy", "Copy"))
-            .item(PopupItem::new("paste", "Paste"))
-            .separator()
-            .item(PopupItem::new("right", "Split right"))
-            .item(PopupItem::new("down", "Split down"))
-            .item(PopupItem::new("zoom", "Zoom pane"))
-            .separator()
-            .item(PopupItem::new("close", "Close pane"));
-        tx.popup_menu(menu, (at[0], at[1]), |s: &mut Rundr, picked, tx| {
-            let action = match picked.as_deref() {
-                Some("copy") => "terminal.copy",
-                Some("paste") => "terminal.paste",
-                Some("right") => "pane.split:right",
-                Some("down") => "pane.split:down",
-                Some("zoom") => "pane.zoom",
-                Some("close") => "pane.close",
-                _ => return,
-            };
-            s.run_action(action, tx);
-        });
-    }
+    // ---- links ------------------------------------------------------------------
 
     /// A link in terminal text: a terminal address peeks, anything else opens.
     pub fn open_link(&mut self, link: LinkTarget) {

@@ -302,11 +302,35 @@ fn the_tabs_press_through_to_the_modes_and_a_press_does_not_take_the_keys() {
     }
 }
 
+/// Nothing holds the keyboard, as far as the view's keys go: no element is focused but the one focus rests on after a menu has closed (`host::SINK`), which takes
+/// no key of its own.
+pub(super) fn keyboard_free(rt: &Runtime<Rundr>) -> bool {
+    rt.elements().iter().all(|e| !e.focused || e.key.as_deref() == Some(super::host::SINK))
+}
+
+/// A press and release in the middle of the element keyed `key`, then the frames the app needs to settle (what a person's click does).
+pub(super) fn click(rt: &mut Runtime<Rundr>, key: &str) {
+    let r = rect(rt, key);
+    let (x, y) = (r[0] + r[2] / 2.0, r[1] + r[3] / 2.0);
+    rt.pointer_move(x, y);
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    for _ in 0..8 {
+        rt.frame(1.0 / 60.0);
+    }
+    settle(&mut rt.state);
+    rt.invalidate();
+    for _ in 0..8 {
+        rt.frame(1.0 / 60.0);
+    }
+}
+
 #[test]
 fn every_entry_of_the_menu_is_there_and_the_keys_are_the_view_s_again_however_it_closes() {
-    let mut rt = shown("menu", "next-menu", (1280.0, 800.0));
+    let mut rt = shown("menu", "next-review", (1280.0, 800.0));
+    click(&mut rt, "change-menu");
     let els = rt.elements();
-    let items: Vec<String> = els.iter().filter(|e| e.path.contains("change-menu-pop") && e.role.starts_with("menuitem")).filter_map(|e| e.label.clone()).collect();
+    let items: Vec<String> = els.iter().filter(|e| e.path.contains("popup-menu") && e.role.starts_with("menuitem")).filter_map(|e| e.label.clone()).collect();
     for want in ["Compare against\u{2026}", "Regenerate walkthrough\u{2026}", "Export notes", "Send review\u{2026}", "Diff options", "Keyboard shortcuts"] {
         assert!(items.iter().any(|l| l == want), "{want} is in the menu: {items:?}");
     }
@@ -316,21 +340,37 @@ fn every_entry_of_the_menu_is_there_and_the_keys_are_the_view_s_again_however_it
     for _ in 0..6 {
         rt.frame(1.0 / 60.0);
     }
-    assert!(!rt.state.change_options_open);
-    assert!(rt.elements().iter().all(|e| !e.focused), "nothing holds the keyboard");
+    assert!(!rt.state.next_menu_open());
+    assert!(keyboard_free(&rt), "nothing holds the keyboard");
     let before = rt.state.changes["sp1"].cursor;
     let mut tx = Tx::default();
     assert!(press(&mut rt.state, "j", &mut tx));
     assert_eq!(rt.state.changes["sp1"].cursor, before + 1, "j is the view's");
-    // A key the menu does not use closes it and goes to the view.
-    rt.state.change_options_open = true;
-    rt.invalidate();
+    // A press on the button opens it again; a key the menu does not use closes it and goes to the view.
+    click(&mut rt, "change-menu");
+    assert!(rt.state.next_menu_open(), "the button opens the menu");
+    assert!(!rt.state.change_has_keys(), "while it is open the view has no keys");
     rt.key(rune::KeyEvent { key: rune::Key::Text("j".into()), mods: rune::Mods::default() });
     for _ in 0..6 {
         rt.frame(1.0 / 60.0);
     }
-    assert!(!rt.state.change_options_open, "j closes the menu");
+    assert!(!rt.state.next_menu_open(), "j closes the menu");
     assert_eq!(rt.state.changes["sp1"].cursor, before + 2, "and is the view's");
+    assert!(keyboard_free(&rt), "nothing holds the keyboard");
+    // A press outside closes it and does nothing else.
+    click(&mut rt, "change-menu");
+    assert!(rt.state.next_menu_open());
+    let scrim = rect(&rt, "popup-scrim");
+    let (x, y) = (scrim[0] + 40.0, scrim[1] + 400.0);
+    rt.pointer_move(x, y);
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    for _ in 0..8 {
+        rt.frame(1.0 / 60.0);
+    }
+    assert!(!rt.state.next_menu_open(), "a press outside closes it");
+    assert_eq!(rt.state.changes["sp1"].cursor, before + 2, "and does nothing else");
+    assert!(rt.state.change_has_keys() && keyboard_free(&rt));
 }
 
 #[test]
@@ -542,9 +582,9 @@ fn compare_against_opens_the_source_picker_in_every_mode_under_the_tabs_where_th
 }
 
 #[test]
-fn a_press_on_a_saved_note_puts_the_cursor_on_it_and_its_buttons_edit_and_delete_it_as_e_and_d_d_do() {
+fn a_press_on_a_saved_note_puts_the_cursor_on_it_and_the_menu_of_its_more_button_edits_it_as_e_does() {
     let mut rt = shown("note-card", "next-notes", (1280.0, 800.0));
-    assert!(!has(&rt, "note-edit") && !has(&rt, "note-delete"), "no buttons until the cursor is on the note");
+    assert!(!has(&rt, "note-edit") && !has(&rt, "note-delete"), "Edit and Delete are not buttons of the card: they are in its menu (`fixes_tests`)");
     let card = rect(&rt, "f0.h0.n0");
     let (x, y) = (card[0] + card[2] / 2.0, card[1] + card[3] - 6.0);
     rt.pointer_move(x, y);
@@ -559,9 +599,16 @@ fn a_press_on_a_saved_note_puts_the_cursor_on_it_and_its_buttons_edit_and_delete
         rt.frame(1.0 / 60.0);
     }
     assert_eq!(at(&rt.state), Row::Saved { f: 0, h: 0, n: 0 });
-    let (edit, delete) = (rect(&rt, "note-edit"), rect(&rt, "note-delete"));
-    assert_eq!((edit[3], delete[3]), (24.0, 24.0));
-    // Edit opens the composer on it, with its words in it.
+    // Its `⋯` opens the menu, and Edit opens the composer on the note, with its words in it.
+    let more = rect(&rt, "note-menu-0-trigger");
+    let (x, y) = (more[0] + more[2] / 2.0, more[1] + more[3] / 2.0);
+    rt.pointer_move(x, y);
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    for _ in 0..6 {
+        rt.frame(1.0 / 60.0);
+    }
+    let edit = rect(&rt, "popup-item-edit");
     let (x, y) = (edit[0] + edit[2] / 2.0, edit[1] + edit[3] / 2.0);
     rt.pointer_move(x, y);
     rt.pointer_down(x, y);
@@ -579,6 +626,8 @@ fn the_notices_are_in_the_header_while_there_are_any_and_not_otherwise() {
     let mut s = scene("notices-next", "change-stale-walk");
     s.settings.changes_ui = crate::settings::ChangesUi::Next;
     s.next_apply();
+    // Walkthrough says it in its step list (a row, not a chip); Review has the chip.
+    s.changes.get_mut("sp1").unwrap().mode = Mode::Review;
     settle(&mut s);
     let mut rt = runtime(s, (1280.0, 800.0));
     for _ in 0..6 {

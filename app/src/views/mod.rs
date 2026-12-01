@@ -10,7 +10,8 @@ pub mod overlays;
 pub mod palette;
 pub mod sidebar;
 pub mod titlebar;
-pub mod toasts;
+#[cfg(test)]
+mod menus_tests;
 #[cfg(test)]
 mod window_tests;
 
@@ -26,7 +27,9 @@ pub fn keycaps(label: &str) -> Vec<String> {
         return label.split_whitespace().map(str::to_owned).collect();
     }
     if !label.starts_with(mac) && label.contains('+') && label.chars().count() > 1 {
-        return label.split('+').filter(|p| !p.is_empty()).map(str::to_owned).collect();
+        // `Ctrl++` is Ctrl and the plus key.
+        let (rest, plus) = label.strip_suffix("++").map_or((label, false), |rest| (rest, true));
+        return rest.split('+').filter(|p| !p.is_empty()).map(str::to_owned).chain(plus.then(|| "+".to_owned())).collect();
     }
     // The Mac's glyphs are a cap each; what follows them is one key (`F2`, `Tab`).
     let glyphs = label.chars().take_while(|c| "\u{2303}\u{2325}\u{21e7}\u{2318}".contains(*c)).count();
@@ -57,7 +60,7 @@ pub fn presence(k: &Kit) -> Transition {
 
 /// Tests force Reduce Motion with `RUNDR_REDUCE_MOTION=1` (or `true`); rune takes it from the
 /// system otherwise. Read once.
-fn force_reduced_motion() -> bool {
+pub(crate) fn force_reduced_motion() -> bool {
     static FORCED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *FORCED.get_or_init(|| matches!(std::env::var("RUNDR_REDUCE_MOTION").as_deref(), Ok("1" | "true")))
 }
@@ -108,6 +111,12 @@ pub fn tooltips<S: 'static>(cx: &mut Cx<S>, k: &Kit) {
     cx.help_look(TooltipStyle::from_kit(k, TooltipAppearance::Compact).help_look());
 }
 
+/// The one busy ring of the app (OpenCode's `busy_glyph`: the kit's radar spinner at `size` in the kit's muted icon ink): every row, card and dialog that works draws
+/// this, so they all read alike at any size.
+pub fn spinner(k: &Kit, size: f32) -> El {
+    opencode_ui::style::busy_glyph(k, size)
+}
+
 /// A shipped program icon (`claude`, `vim`) at `size` points, in `color` when it's a one-colour
 /// glyph (`tint`); the brand marks keep their own. Empty until the picture has been rasterised.
 pub fn program_icon(s: &Rundr, _k: &Kit, icon: &str, tint: bool, size: f32, color: Color) -> El {
@@ -145,7 +154,12 @@ pub fn view(s: &Rundr, cx: &mut Cx<Rundr>) -> El {
         });
     }
     let dark = s.settings.theme.dark(cx.system_dark());
-    let k = rune_theme_opencode::kit(dark);
+    // A colour theme chosen or previewed since the terminals were coloured: they take its ground, ink and selection.
+    if s.theme_seen.get() != crate::theme::version() {
+        s.theme_seen.set(crate::theme::version());
+        s.host.post(|s, _| s.restyle_terminals());
+    }
+    let k = crate::theme::kit(dark);
     let zoom = s.settings.zoom;
     s.pixel_scale.set(cx.env().scale * zoom);
     // Before anything is laid out: the rail is as wide as the window's controls need.
@@ -163,8 +177,10 @@ pub fn view(s: &Rundr, cx: &mut Cx<Rundr>) -> El {
     let mut layer = Vec::new();
     let band = titlebar::band(cx, zoom);
     let bar = titlebar::build(s, cx, k, &mut layer, lights);
-    // Right of the sidebar: the tabs over the panes, or over the Change view when the space has it in front.
-    let main = if s.change_front().is_some() {
+    // Right of the sidebar: the tabs over the panes, over the Change view when the space has it in front, or over the Settings page while it is open.
+    let main = if s.settings_open() {
+        crate::settings_page::build(s, cx, k, &mut layer)
+    } else if s.change_front().is_some() {
         if s.changes_next() { crate::change::next::frame::build(s, cx, k, &mut layer) } else { crate::change::view::build(s, cx, k, &mut layer) }
     } else {
         main_area::build(s, cx, k, &mut layer)
@@ -181,8 +197,13 @@ pub fn view(s: &Rundr, cx: &mut Cx<Rundr>) -> El {
         .child(work)
         .child(sidebar::resize_handle(s));
     overlays::build(s, cx, k, &mut layer);
-    toasts::build(s, cx, k, &mut layer);
+    // `opencode-ui`'s menus and toast stack, and the tooltip look of the same palette's kit (which `k` is).
+    s.next_floating(crate::theme::pal(dark), &mut layer);
     tooltips(cx, k);
+    // One keyboard focus ring for every control that does not set its own: OpenCode's (`opencode_ui::focus`), 2 points of `border-focus` out from the control.
+    // The kit's widgets draw the same ring from the kit's `border_focus` token (`theme::kit`, built from the same `Pal`); the rows and tabs that sit flush with
+    // an edge draw it inside with `FocusExt::focus_inset`.
+    cx.focus_ring(opencode_ui::focus::WIDTH, opencode_ui::focus::OFFSET, opencode_ui::focus::color(crate::theme::pal(dark)));
     let window = cx.layout_size("kit-root");
     // Hover lands at once, in both directions, for everything below, popups and the kit's controls included.
     let base = col().key("window").w_full().h_full().fill(k.c.bg_deep).hover_motion_within(Anim::INSTANT, Anim::INSTANT).child(body);
@@ -194,6 +215,10 @@ pub fn view(s: &Rundr, cx: &mut Cx<Rundr>) -> El {
 /// here takes no focus, to one in the diff, a file's box, whose Space would mark it viewed instead of starting a sequence): `Tx::blur` in the
 /// same key press says nothing should take it. Seen before the field is, so the key is not taken here.
 fn keys_stay_with_the_view_when_the_file_jump_closes(s: &mut Rundr, ev: &rune::KeyEvent, tx: &mut rune::Tx) -> bool {
+    // A menu of `opencode-ui` keeps the keys it uses and hands every other one to the view (`Rundr::next_menu_key`).
+    if s.next_menu_open() {
+        return s.next_menu_key(ev, tx);
+    }
     if ev.key == rune::Key::Escape && s.change_picker.is_open() {
         tx.blur();
     }
@@ -211,5 +236,6 @@ mod tests {
         assert_eq!(keycaps("\u{2318}+"), ["\u{2318}", "+"]);
         assert_eq!(keycaps("F2"), ["F2"]);
         assert_eq!(keycaps("\u{21e7}F2"), ["\u{21e7}", "F2"]);
+        assert_eq!(keycaps("Ctrl++"), ["Ctrl", "+"]);
     }
 }

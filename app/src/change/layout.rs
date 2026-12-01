@@ -126,12 +126,9 @@ pub mod dialog {
     pub const PAD: f32 = space::LG;
     /// The widths: a confirmation, a form, a list or a preview.
     pub const S: f32 = 400.0;
-    pub const M: f32 = 520.0;
     pub const L: f32 = 620.0;
     /// The window's edge is at least this far from a dialog on each side; a dialog is at most the window less twice this high.
     pub const EDGE: f32 = space::XXL;
-    /// The footer row: the padding above, a regular button, the padding below.
-    pub const FOOTER_H: f32 = PAD + super::control::REGULAR + PAD;
     /// The kit `Dialog`'s header with no description: its padding and a 13-pt title. What a dialog's body and footer have of its height is what is left of [`max_h`] after this.
     pub const HEADER_H: f32 = 50.0;
     /// The tallest a dialog is in a window `window_h` high (its body's list scrolls inside what is left).

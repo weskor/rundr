@@ -68,9 +68,23 @@ pub struct Binding {
     pub action: Action,
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub struct Keymap {
     pub bindings: Vec<Binding>,
+    /// The Change view's keys that are more than one key (`g g`, `] c`, `space f`): the shipped ones with the person's own over them. Not a
+    /// `rune::Chord`, which is one key, so they are the sequencer's (`change::keys`).
+    pub sequences: Vec<crate::change::keys::Seq>,
+}
+
+impl Default for Keymap {
+    fn default() -> Self {
+        Keymap { bindings: Vec::new(), sequences: crate::change::keys::default_table() }
+    }
+}
+
+/// Whether `word` is a key the sequencer can be given in a sequence (`change::keys::token_of`): one character, `space`, `escape`, `enter` or `ctrl-` and one character.
+pub fn is_sequence_token(word: &str) -> bool {
+    matches!(word, "space" | "escape" | "enter") || word.chars().count() == 1 || word.strip_prefix("ctrl-").is_some_and(|rest| rest.chars().count() == 1)
 }
 
 /// herdr-app's key words as a rune chord: `cmd-shift-]` is `cmd+shift+]`.
@@ -146,7 +160,9 @@ impl Keymap {
         Keymap::build(map).0
     }
 
-    /// The defaults with a person's keys.json on top; the problems with their file.
+    /// The defaults with a person's keys.json on top; the problems with their file. An entry whose action is `none` takes the key off (a default's or
+    /// another entry's), which is how a key is freed without giving it to the program. In the `change` section a key of several words (`space f`) is a
+    /// sequence, and so is a key written for `seq:<name>` (an act that has no command: `change::keys::ACTS`).
     pub fn with_overrides(text: &str) -> (Keymap, Vec<String>) {
         let mut map: BTreeMap<(String, String), String> = BTreeMap::new();
         for (section, keys) in sections(DEFAULTS).expect("assets/keys.json is valid") {
@@ -156,6 +172,7 @@ impl Keymap {
                 }
             }
         }
+        let mut sequences = crate::change::keys::default_table();
         let mut problems = Vec::new();
         match sections(text) {
             Err(e) => problems.push(e),
@@ -167,8 +184,29 @@ impl Keymap {
                     }
                     for (k, a) in keys {
                         let action = action_of(&a);
+                        let words: Vec<String> = k.split_whitespace().map(str::to_owned).collect();
                         if k == ESCAPE_HATCH {
                             problems.push(format!("{ESCAPE_HATCH} is reserved for resetting rundr"));
+                        } else if a == "none" {
+                            if let Ok(chord) = chord_of(&k) {
+                                map.retain(|(s, key), _| !(*s == section && chord_of(key).is_ok_and(|c| c.same_keys(&chord, KeyPlatform::current()))));
+                            }
+                            if section == "change" {
+                                sequences.retain(|(tokens, _)| *tokens != words);
+                            }
+                        } else if section == "change" && (words.len() > 1 || a.starts_with("seq:")) {
+                            let act = match a.strip_prefix("seq:") {
+                                Some(name) => crate::change::keys::Act::from_name(name).ok_or_else(|| format!("{a}: no such sequence (the names are in change::keys::ACTS)")),
+                                None => crate::change::keys::Act::of_command(&a).ok_or_else(|| format!("{a} has no form of several keys: bind one key to it")),
+                            };
+                            match act {
+                                _ if words.is_empty() || words.len() > 4 || !words.iter().all(|w| is_sequence_token(w)) => problems.push(format!("{section}.{k}: a sequence is one to four keys (a character, space, enter, escape or ctrl- and a character) written with spaces between")),
+                                Ok(act) => {
+                                    sequences.retain(|(tokens, _)| *tokens != words);
+                                    sequences.push((words, act));
+                                }
+                                Err(e) => problems.push(format!("{section}.{k}: {e}")),
+                            }
                         } else if let Ok(Action::Command(name, _)) = &action
                             && never_on_a_key(name)
                         {
@@ -179,14 +217,17 @@ impl Keymap {
                             problems.push(format!("{section}.{k}: {name} is never bound to a key; use the palette or its button in the Change view"));
                         } else if let Err(e) = chord_of(&k).and(action) {
                             problems.push(format!("{section}.{k}: {e}"));
-                        } else {
+                        } else if let Ok(chord) = chord_of(&k) {
+                            // An entry takes the key over from whatever else had it in the section, however the two are spelled.
+                            map.retain(|(s, key), _| !(*s == section && chord_of(key).is_ok_and(|c| c.same_keys(&chord, KeyPlatform::current()))));
                             map.insert((section.clone(), k), a);
                         }
                     }
                 }
             }
         }
-        let (keymap, more) = Keymap::build(map);
+        let (mut keymap, more) = Keymap::build(map);
+        keymap.sequences = sequences;
         problems.extend(more);
         (keymap, problems)
     }
@@ -211,7 +252,7 @@ impl Keymap {
                 (Err(e), _) | (_, Err(e)) => problems.push(e),
             }
         }
-        (Keymap { bindings }, problems)
+        (Keymap { bindings, sequences: crate::change::keys::default_table() }, problems)
     }
 
     /// What `ev` is bound to. The terminal section wins where a terminal has the keyboard. The change section wins over
@@ -233,7 +274,7 @@ impl Keymap {
     pub fn label_for(&self, action: &str) -> Option<String> {
         let mut of = self.bindings.iter().filter(|b| b.text == action);
         // The Walkthrough's commands that are `space` keys have no single key in the keymap: their sequence (`space u`) is the label.
-        of.clone().find(|b| b.section == Section::Global).or_else(|| of.next()).map(|b| b.chord.label()).or_else(|| crate::change::keys::sequence_label(action))
+        of.clone().find(|b| b.section == Section::Global).or_else(|| of.next()).map(|b| b.chord.label()).or_else(|| crate::change::keys::sequence_label(action, &self.sequences))
     }
 
     /// Every binding as (section, label, action text), for the keys help.

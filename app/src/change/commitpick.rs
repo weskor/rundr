@@ -12,11 +12,11 @@ use super::{ChangeView, uncommitted};
 use super::commits::{Listing, Pick as Source, Tick, short};
 use super::view::leaves_keys;
 use crate::agents;
-use crate::icons;
 use crate::state::Rundr;
 use crate::views;
 use rune::{Color, Cursor, El, GrowthSpec, Key, KeyEvent, ScrollSpec, TextEdit, TextStyle, Tx, col, el, icon, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, Kit, Placement, TextInput, popover, scrim};
+use rune_theme_opencode::icons as ic;
 use serde_json::json;
 
 /// What the first row of the list, and the header's control without a commit, call the whole range.
@@ -37,14 +37,14 @@ const MAX_W: f32 = 440.0;
 /// The id of the "All changes" row; a commit's row is its full id.
 const ALL_ID: &str = "all";
 /// The id of the uncommitted changes' row.
-const WORKTREE_ID: &str = "worktree";
+pub(super) const WORKTREE_ID: &str = "worktree";
 
 /// The popover's state: whether it is open, the filter, and the row the keys or the pointer chose.
 #[derive(Debug, Default)]
 pub struct Pick {
     open: bool,
     pub search: TextEdit,
-    highlight: Option<String>,
+    pub(super) highlight: Option<String>,
 }
 
 impl Pick {
@@ -153,7 +153,7 @@ pub fn entries(v: &ChangeView, now_ms: u64) -> Vec<Entry> {
 }
 
 /// Case-insensitive subsequence matching, contiguous runs and word starts first: the kit's combobox scoring.
-fn score(query: &str, value: &str) -> Option<i32> {
+pub(super) fn score(query: &str, value: &str) -> Option<i32> {
     let needle: Vec<char> = query.chars().collect();
     let (mut n, mut score, mut previous, mut boundary) = (0, 0, false, true);
     for c in value.to_lowercase().chars() {
@@ -188,13 +188,13 @@ pub fn filtered(entries: &[Entry], query: &str) -> Vec<usize> {
     hits.into_iter().map(|(i, _)| i).collect()
 }
 
-fn row_key(id: &str) -> String {
+pub(super) fn row_key(id: &str) -> String {
     format!("change-commits-option-{}", if id == ALL_ID || id == WORKTREE_ID { id } else { short(id) })
 }
 
 /// The row the keys are on: the chosen one when the filter still lists it; else, with nothing typed, what is shown now (the picker opens on
 /// it, as a select does); else the first.
-fn active(pick: &Pick, entries: &[Entry], shown: &[usize]) -> Option<usize> {
+pub(super) fn active(pick: &Pick, entries: &[Entry], shown: &[usize]) -> Option<usize> {
     let chosen = pick.highlight.as_ref().and_then(|id| shown.iter().position(|&i| &entries[i].id == id));
     let current = pick.search.text.trim().is_empty().then(|| shown.iter().position(|&i| entries[i].current)).flatten();
     chosen.or(current).or((!shown.is_empty()).then_some(0))
@@ -209,6 +209,11 @@ pub(super) fn natural_w(v: &ChangeView, k: &Kit) -> f32 {
 
 /// The header's control and, while it is open, the popover under it.
 pub(super) fn build(s: &Rundr, v: &ChangeView, k: &Kit, layer: &mut Vec<El>) -> El {
+    build_with(s, v, k, layer, 560.0)
+}
+
+/// [`build`] with the source's words in the weight `weight` (the `next` view sets them as OpenCode's source menu does, in 530).
+pub(super) fn build_with(s: &Rundr, v: &ChangeView, k: &Kit, layer: &mut Vec<El>, weight: f32) -> El {
     let muted = k.c.icon_muted;
     let words = v.source_text();
     let open = s.change_commits.is_open();
@@ -219,10 +224,10 @@ pub(super) fn build(s: &Rundr, v: &ChangeView, k: &Kit, layer: &mut Vec<El>) -> 
         .disabled(nothing)
         .variant(ButtonVariant::GhostMuted)
         .control_size(ControlSize::Large)
-        .icon(&icons::BRANCH)
+        .icon(&ic::BRANCH)
         .expanded(open)
         .label_with(move |font, ink| {
-            row().key("source").gap(space::XS).center_y().min_w(0.0).shrink().child(text(words).font(TextStyle { weight: 560.0, ..font }).color(ink).truncate().shrink().min_w(0.0).key("source-text")).child(icon(&icons::CHEVRON_DOWN, layout::icon::REGULAR).color(muted).key("source-chevron"))
+            row().key("source").gap(space::XS).center_y().min_w(0.0).shrink().child(text(words).font(TextStyle { weight, ..font }).color(ink).truncate().shrink().min_w(0.0).key("source-text")).child(icon(&ic::CHEVRON_DOWN, layout::icon::REGULAR).color(muted).key("source-chevron"))
         })
         .on_press_tx(|s: &mut Rundr, _tx: &mut Tx| {
             if s.change_commits.is_open() {
@@ -255,6 +260,10 @@ pub(super) fn build(s: &Rundr, v: &ChangeView, k: &Kit, layer: &mut Vec<El>) -> 
 /// The picker's popover (and the scrim that closes it) under the element keyed `anchor`: the header's control has it under itself; a header without that
 /// control (the next view's, outside Review) has it under what it has.
 pub(super) fn popover_under(s: &Rundr, v: &ChangeView, k: &Kit, layer: &mut Vec<El>, anchor: &str) {
+    // The `next` view's picker is OpenCode's list popover (`next::source`).
+    if v.next.on {
+        return super::next::source::popover(s, v, layer, anchor);
+    }
     layer.push(scrim("change-commits-scrim", |s: &mut Rundr| s.change_commits.close()));
     layer.push(popover::anchored(k, popover::raised(k, content(s, v, k), k.radius.md), anchor, Placement::BottomStart, space::XS));
 }
@@ -312,7 +321,7 @@ fn content(s: &Rundr, v: &ChangeView, k: &Kit) -> El {
         .child(footer)
 }
 
-fn empty_words(v: &ChangeView) -> String {
+pub(super) fn empty_words(v: &ChangeView) -> String {
     match &v.all_ref().commits.state {
         Listing::NotAsked | Listing::Loading => "Reading the commits\u{2026}".to_owned(),
         Listing::Failed(message) => message.clone(),
@@ -337,7 +346,7 @@ fn entry_row(k: &Kit, e: &Entry, active: bool, pos: usize, of: usize) -> El {
     if e.done {
         slot = slot.child(icon(k.glyph.check_small, layout::icon::SMALL).color(c.success.icon).key("tick"));
     } else if e.half {
-        slot = slot.child(icon(&icons::MINUS, layout::icon::SMALL).color(c.success.icon).key("tick-half").help(FOOTER));
+        slot = slot.child(icon(&ic::MINUS, layout::icon::SMALL).color(c.success.icon).key("tick-half").help(FOOTER));
     }
     let mut item = row()
         .key(row_key(&e.id))
@@ -441,7 +450,7 @@ impl Rundr {
         }
         let now = at.unwrap_or(0) as isize;
         // The arrows loop; the jumps stop at the ends.
-        let to = if step.abs() == 1 { (now + step).rem_euclid(ids.len() as isize) } else { now.saturating_add(step).clamp(0, ids.len() as isize - 1) } as usize;
+        let to = if step.unsigned_abs() == 1 { (now + step).rem_euclid(ids.len() as isize) } else { now.saturating_add(step).clamp(0, ids.len() as isize - 1) } as usize;
         self.change_commits.highlight = Some(ids[to].clone());
         tx.scroll_into_view(row_key(&ids[to]));
         true

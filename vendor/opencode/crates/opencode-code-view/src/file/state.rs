@@ -134,6 +134,9 @@ pub struct CodeDocState {
     /// The line (1-based) the keyboard's line cursor is on: the view's one Tab stop, which Up
     /// and Down move (a roving tab index).
     pub(super) cursor: u32,
+    /// rundr's patch: the lines the host marks as added (drawn with a diff's added tint, number and bar), and the line its own cursor is on.
+    added: std::collections::HashSet<u32>,
+    mark: Option<u32>,
 }
 
 impl Default for CodeDocState {
@@ -180,6 +183,8 @@ impl CodeDocState {
             rev: 1,
             keys_rev: 1,
             cursor: 1,
+            added: std::collections::HashSet::new(),
+            mark: None,
         };
         if !content.is_empty() {
             s.set_text(content);
@@ -411,6 +416,50 @@ impl CodeDocState {
         self.wrap
     }
 
+    /// rundr's patch: the lines (1-based) the host marks as added. True when this changed what is drawn.
+    pub fn set_added(&mut self, added: std::collections::HashSet<u32>) -> bool {
+        if self.added == added {
+            return false;
+        }
+        self.added = added;
+        self.rev += 1;
+        true
+    }
+
+    pub(crate) fn is_added(&self, n: u32) -> bool {
+        self.added.contains(&n)
+    }
+
+    /// rundr's patch: the line (1-based) the host's cursor is on; `None` draws none. True when it moved.
+    pub fn set_mark(&mut self, at: Option<u32>) -> bool {
+        if self.mark == at {
+            return false;
+        }
+        self.mark = at;
+        self.rev += 1;
+        true
+    }
+
+    pub fn mark(&self) -> Option<u32> {
+        self.mark
+    }
+
+    pub(crate) fn marked(&self, n: u32) -> bool {
+        self.mark == Some(n)
+    }
+
+    /// rundr's patch: scrolls line `line` into view as the keyboard's cursor does (`line_key`): its band is mounted, then the line.
+    pub fn reveal_line(&self, line: u32, tx: &mut Tx) {
+        let last = self.lines();
+        if last == 0 {
+            return;
+        }
+        let line = line.clamp(1, last);
+        tx.instant();
+        tx.scroll_into_view(self.band_key(((line - 1) / BAND_LINES) as usize).into_owned());
+        tx.scroll_into_view(format!("cl{line}"));
+    }
+
     pub fn set_wrap(&mut self, wrap: bool) {
         if self.wrap != wrap {
             self.wrap = wrap;
@@ -571,6 +620,11 @@ impl CodeDocState {
         for (i, (line, range)) in self.matches.iter().enumerate() {
             self.by_line_matches.entry(*line).or_default().push((range.clone(), i == active));
         }
+    }
+
+    /// rundr's patch: the line (1-based) the lit match of Find is on.
+    pub fn active_match_line(&self) -> Option<u32> {
+        self.matches.get(self.find.active()).map(|m| m.0)
     }
 
     pub fn match_count(&self) -> usize {

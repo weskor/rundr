@@ -61,7 +61,7 @@ fn typed(s: &Rundr) -> Option<String> {
 
 fn toasts(s: &mut Rundr) -> Vec<ToastView> {
     s.pump_toasts(&mut Tx::default());
-    s.toasts.stack().entries().iter().map(|e| e.options.clone()).collect()
+    s.shown_toasts()
 }
 
 fn titles(s: &mut Rundr) -> Vec<String> {

@@ -26,14 +26,14 @@ pub struct FindBar<S: 'static> {
     pub target: String,
 }
 
-/// `--shadow-md`.
-fn shadow_md(dark: bool) -> [Shadow; 4] {
-    let black = |light: f32, dark_a: f32| rune::Color::BLACK.alpha(if dark { dark_a } else { light });
+/// `--shadow-md`, and rundr's patch: the 0.5 pt ring of the palette's border (`Pal::ring_out`) in the fourth place, in the stead of the 1 pt border the bar had.
+fn shadow_md(p: &Pal) -> [Shadow; 4] {
+    let black = |light: f32, dark_a: f32| rune::Color::BLACK.alpha(if p.dark { dark_a } else { light });
     [
         Shadow { y: 6.0, blur: 12.0, spread: -2.0, color: black(0.075, 0.1), ..Shadow::default() },
         Shadow { y: 4.0, blur: 8.0, spread: -2.0, color: black(0.075, 0.15), ..Shadow::default() },
         Shadow { y: 1.0, blur: 2.0, color: black(0.1, 0.15), ..Shadow::default() },
-        Shadow::default(),
+        Pal::ring_out(p.border),
     ]
 }
 
@@ -59,7 +59,7 @@ fn find_input_base(p: &Pal, input: &TextEdit, spellcheck: bool) -> El {
         .spellcheck(spellcheck)
         .w(160.0)
         .color(p.text)
-        .placeholder(opencode_i18n::t!("ui.fileSearch.placeholder"), p.faint)
+        .placeholder(opencode_i18n::t!("ui.fileSearch.placeholder"), p.muted)
         .caret(p.text, p.selection)
         .selection_style(p.field_selection)
         .label(opencode_i18n::t!("ui.fileSearch.placeholder"))
@@ -72,20 +72,19 @@ fn find_bar_chrome(p: &Pal, key: &'static str, top: f32, count: usize, index: us
         .key(key)
         .pin(None, Some(top), Some(8.0), None)
         .h(32.0)
-        // px-3 inside the 1 pt border, which takes no room of its own here.
-        .px(13.0)
+        // px-3; the ring is a shadow, so it takes no room.
+        .px(12.0)
         .gap(8.0)
         .center_y()
         .radius(6.0)
-        .border(1.0, p.border)
-        // bg-background-base: v1's --background-base (theme.css), which the v2 palette lacks.
-        .fill(rune::color::hex(if p.dark { "#121212" } else { "#f8f8f8" }).unwrap_or(p.bg_base))
-        .elevate(shadow_md(p.dark))
+        // rundr's patch: the raised fill of the palette (`layer1`, as a menu or a card has it), not the v1 `--background-base` literal the upstream bar paints.
+        .fill(p.layer1)
+        .elevate(shadow_md(p))
         .transition(Transition::none())
         .child(icon(&ic::MAGNIFYING_GLASS, 14.0).color(p.icon_muted))
         .child(field)
         // `width: 10ch`, right-aligned.
-        .child(row().key("find-count").w(82.77).justify_end().child(text(shown).font(COUNT).color(p.faint)))
+        .child(row().key("find-count").w(82.77).justify_end().child(text(shown).font(COUNT).color(p.muted)))
         .child(row().key("find-steps").child(prev).child(next))
         .child(close)
 }

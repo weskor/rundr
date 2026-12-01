@@ -17,10 +17,9 @@ use rune::{Anim, Color, Cursor, Cx, El, GrowthSpec, Key, KeyEvent, ScrollSpec, S
 use rune_kit::diff::{EXPAND_STEP, FileDiff, FileStatus, LineKind, Side};
 use rune_kit::syntax::SyntaxTheme;
 use rune_kit::shell::SidebarHeader;
-use rune_kit::{Button, ButtonVariant, Checkbox, ControlSize, IconButton, IconButtonVariant, Kit, Spinner, TextInput};
+use rune_kit::{Button, ButtonVariant, Checkbox, ControlSize, IconButton, IconButtonVariant, Kit, TextInput};
 use rundr_explain::coverage::Tick;
 use rundr_explain::whitespace::Ws;
-use rune_theme_opencode::file_icons;
 use rune_theme_opencode::icons as ic;
 use std::borrow::Cow;
 use std::ops::Range;
@@ -342,7 +341,7 @@ fn close_action(k: &Kit) -> El {
 fn state(k: &Kit, key: &'static str, title: &str, detail: &str, busy: bool, actions: Option<El>) -> El {
     let mut under = col().key("state-under").gap(space::SM);
     if busy {
-        under = under.child(row().key("state-busy").child(Spinner::new().build(k)));
+        under = under.child(row().key("state-busy").child(views::spinner(k, 16.0)));
     }
     if let Some(actions) = actions {
         under = under.child(actions);
@@ -685,7 +684,7 @@ pub(super) fn step_count(v: &ChangeView, k: &Kit, label: String, folded: bool) -
         .label_with(move |font, ink| {
             let font = TextStyle { weight: 560.0, ..font };
             let room = count_room(steps, |words| rune::text::measure(words, &[], font, None).0.ceil());
-            row().key("source").gap(space::XS).center_y().child(text(words).font(font).color(ink).single_line().min_w(room).key("step-count")).child(icon(&icons::CHEVRON_DOWN, layout::icon::REGULAR).color(muted).key("step-chevron"))
+            row().key("source").gap(space::XS).center_y().child(text(words).font(font).color(ink).single_line().min_w(room).key("step-count")).child(icon(&ic::CHEVRON_DOWN, layout::icon::REGULAR).color(muted).key("step-chevron"))
         })
         .on_press_tx(|s: &mut Rundr, _tx: &mut Tx| s.change_steps_dropdown())
         .build(k)
@@ -839,7 +838,7 @@ pub(super) fn step_title(k: &Kit, title: &str, ink: Color, weight: f32, outdated
 
 /// "Look closely": the badge of a step that needs a reviewer's judgement (a behaviour change, a trade-off, a risk, a contract others rely on). The
 /// kit's `Badge` geometry (16 pt high, 4 pt padding, radius 2, `small_medium` at 11 pt line height, 0.5 pt outline) in neutral tokens (the second
-/// layer, the base border, the base text and icon: warning yellow is for caveat marks and "Updated" only), with the eye glyph (`icons::EYE`, 12 pt)
+/// layer, the base border, the base text and icon: warning yellow is for caveat marks and "Updated" only), with the eye glyph (`ic::EYE`, 12 pt)
 /// before the words. Its tooltip is the reason.
 pub(super) fn look_badge(k: &Kit, reason: &str) -> El {
     let c = &k.c;
@@ -855,7 +854,7 @@ pub(super) fn look_badge(k: &Kit, reason: &str) -> El {
         .radius(k.radius.xs)
         .fill(c.layer_02)
         .border(0.5, c.border_base)
-        .child(icon(&icons::EYE, layout::icon::MARK).color(c.icon_base).key("look-icon").a11y_hidden())
+        .child(icon(&ic::EYE, layout::icon::MARK).color(c.icon_base).key("look-icon").a11y_hidden())
         .child(text("Look closely").font(TextStyle { line_height: 11.0, ..k.ty.small_medium }).color(c.text_base).single_line().key("look-words").a11y_hidden())
 }
 
@@ -920,9 +919,9 @@ fn file_row(v: &ChangeView, l: &Look, k: &Kit, f: usize, here: bool, view_w: f32
         .label(if collapsed { "Expand file" } else { "Collapse file" })
         .help(if collapsed { "Expand file" } else { "Collapse file" })
         .expanded(!collapsed)
-        .child(leading_icon(l, if collapsed { &icons::CHEVRON_RIGHT } else { &icons::CHEVRON_DOWN }))
+        .child(leading_icon(l, if collapsed { &ic::CHEVRON_RIGHT } else { &ic::CHEVRON_DOWN }))
         .on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.change_fold(f, tx));
-    let kind = icon(file_icons::file(file.path()), ICON).key("file-icon").a11y_hidden();
+    let kind = crate::icons::badge(file.path(), ICON, l.icon).key("file-icon").a11y_hidden();
     // The path, then for a rename an arrow back to the old one: the new path is what starts column C. A file that is ticked and folded is
     // out of the way: its words are dimmed, its box is not.
     let mut path = row().key("path").items_center().gap(GAP).min_w(0.0).shrink().child(path_el(l, file.path()));
@@ -1029,7 +1028,7 @@ fn changed_badge(l: &Look) -> El {
 /// (the start of every `space …` sequence, the player's play and pause) and `Enter` before the window's keys, which are the view's; so the
 /// button stays out of focus, a press leaves focus where it was, and closing leaves the keys with the view. Every action has its key or a
 /// palette command, and the element keeps its role, label and press action for assistive technology (only the Tab stop and the focus action go).
-pub(super) fn leaves_keys(button: El) -> El {
+pub(crate) fn leaves_keys(button: El) -> El {
     button.focusable(false).preserve_focus_on_press(true)
 }
 
@@ -1140,7 +1139,7 @@ fn bar_row(v: &ChangeView, l: &Look, f: usize, gap: usize, here: bool, view_w: f
     let hidden = v.diff.hidden(f, gap).unwrap_or(0);
     let chunk = hidden.min(EXPAND_STEP);
     let last = v.diff.files().get(f).is_some_and(|file| gap == file.hunks.len());
-    let all = slot_button(l, "slot", "lead-icon", &icons::EXPAND, format!("Show all {}", lines(hidden)), move |s: &mut Rundr, tx: &mut Tx| s.change_open_bar(f, gap, Open::All, tx));
+    let all = slot_button(l, "slot", "lead-icon", &ic::EXPAND, format!("Show all {}", lines(hidden)), move |s: &mut Rundr, tx: &mut Tx| s.change_open_bar(f, gap, Open::All, tx));
     let lead = lead(l, v.digits, BAR_H, all, None);
     let mut cell = row().key("cell").h(BAR_H).items_center().gap(GAP).pl(TEXT_PAD);
     cell = cell.child(text(words.clone()).font(l.small).color(l.text).single_line().key("bar-text"));
@@ -1148,7 +1147,7 @@ fn bar_row(v: &ChangeView, l: &Look, f: usize, gap: usize, here: bool, view_w: f
     if !last {
         cell = cell.child(slot_button(l, "up", "chunk-icon", &icons::CHEVRON_UP, format!("Show {} above", lines(chunk)), move |s: &mut Rundr, tx: &mut Tx| s.change_open_bar(f, gap, Open::Up, tx)));
     }
-    cell = cell.child(slot_button(l, "down", "chunk-icon", &icons::CHEVRON_DOWN, format!("Show {} below", lines(chunk)), move |s: &mut Rundr, tx: &mut Tx| s.change_open_bar(f, gap, Open::Down, tx)));
+    cell = cell.child(slot_button(l, "down", "chunk-icon", &ic::CHEVRON_DOWN, format!("Show {} below", lines(chunk)), move |s: &mut Rundr, tx: &mut Tx| s.change_open_bar(f, gap, Open::Down, tx)));
     let inner = row().key("inner").h(BAR_H).items_center().child(lead).child(cell);
     let r = row().w_full().h(BAR_H).items_center().fill(if here { l.cursor } else { l.gap_bg }).hover(l.hover).cursor(Cursor::Pointer).role("button").label(format!("{words}, lines {range}")).child(pinned(inner, view_w));
     if here { r.child(cursor_mark(l)) } else { r }
@@ -1163,7 +1162,7 @@ fn hunk_row(v: &ChangeView, l: &Look, f: usize, h: usize, here: bool, view_w: f3
         LineKind::Removed => (a, d + 1),
         LineKind::Context => (a, d),
     });
-    let lead = lead(l, v.digits, BAR_H, slot(l, &icons::CHEVRON_DOWN), None);
+    let lead = lead(l, v.digits, BAR_H, slot(l, &ic::CHEVRON_DOWN), None);
     let mut cell = row().key("cell").grow(1.0).min_w(0.0).h(BAR_H).items_center().gap(GAP).pl(TEXT_PAD).pr(COUNTS_END).child(text(title.clone()).font(l.small).color(l.text).truncate().min_w(0.0).shrink().key("title"));
     cell = cell.child(row().key("space").grow(1.0).a11y_hidden());
     // Whether it is viewed (marked): a check once it is, and nothing else on the row; the lines seen are the row's tooltip.
@@ -1188,7 +1187,7 @@ fn hunk_row(v: &ChangeView, l: &Look, f: usize, h: usize, here: bool, view_w: f3
 fn ws_row(v: &ChangeView, l: &Look, f: usize, h: usize, here: bool, view_w: f32) -> El {
     let words = v.ws_text(f, h);
     let n = v.quiet_count(f, h) as u32;
-    let all = slot_button(l, "slot", "lead-icon", &icons::EXPAND, format!("Show {}", lines(n)), move |s: &mut Rundr, tx: &mut Tx| s.change_open_ws(f, h, tx));
+    let all = slot_button(l, "slot", "lead-icon", &ic::EXPAND, format!("Show {}", lines(n)), move |s: &mut Rundr, tx: &mut Tx| s.change_open_ws(f, h, tx));
     let lead = lead(l, v.digits, BAR_H, all, None);
     let cell = row().key("cell").h(BAR_H).items_center().gap(GAP).pl(TEXT_PAD).child(text(words.clone()).font(l.small).color(l.text).single_line().key("bar-text"));
     let inner = row().key("inner").h(BAR_H).items_center().child(lead).child(cell);
@@ -1200,7 +1199,7 @@ fn ws_row(v: &ChangeView, l: &Look, f: usize, h: usize, here: bool, view_w: f32)
 /// "Hide test files" off (the setting, so every view and the next launch have them listed); it is the bar of whitespace-only changes' shape on the grid.
 fn hidden_row(v: &ChangeView, l: &Look, n: u32, here: bool, view_w: f32) -> El {
     let words = super::kinds::bar_text(n);
-    let show = slot_button(l, "slot", "lead-icon", &icons::EXPAND, "Show the test files".to_owned(), |s: &mut Rundr, tx: &mut Tx| s.change_show_tests(tx));
+    let show = slot_button(l, "slot", "lead-icon", &ic::EXPAND, "Show the test files".to_owned(), |s: &mut Rundr, tx: &mut Tx| s.change_show_tests(tx));
     let lead = lead(l, v.digits, BAR_H, show, None);
     let cell = row().key("cell").h(BAR_H).items_center().gap(GAP).pl(TEXT_PAD).child(text(words.clone()).font(l.small).color(l.text).single_line().key("bar-text"));
     let inner = row().key("inner").h(BAR_H).items_center().child(lead).child(cell);
@@ -1555,7 +1554,7 @@ mod tests {
         let range = 4..11usize;
         let words = std::slice::from_ref(&range);
         for dark in [true, false] {
-            let kit = rune_theme_opencode::kit(dark);
+            let kit = crate::theme::kit(dark);
             for style in ChangeStyle::ALL {
                 let l = Look::new(kit, style);
                 let spec = |kind| CodeLine { kind, old: None, new: Some(1), code: "let new_name = 1;", colours: &[], words, no_newline: false, seen: false, note: false, selected: false, emphasised: false, selectable: false, buffer: false, quiet: false };

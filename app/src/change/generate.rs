@@ -4,7 +4,7 @@
 //! - **Rules are the library's.** Preflight (a subscription login, no API key), the stripped child environment, the checks,
 //!   the one retry, the atomic write and "never overwrite on failure" are all in `generate`; this module passes no key and
 //!   skips no step. The only things it decides are `force`, which is true only after the "Replace walkthrough" dialog, and the model
-//!   CLI and model, which are the Settings window's (`explain_cli`, `explain_model`).
+//!   CLI and model, which are the Settings page's (`explain_cli`, `explain_model`).
 //! - **Where `claude` and `omp` are looked up.** The process's `PATH`, as the command line does. The one seam is
 //!   [`CLAUDE_DIR_VAR`] (`RUNDR_TEST_CLAUDE_DIR`): when set, `PATH` and `HOME` of the generator's environment are that
 //!   folder and nothing else (omp's login is looked for under its `.omp/agent`), which is how the tests and the scenes put a fake
@@ -115,7 +115,7 @@ pub(crate) fn env_from(dir: Option<String>) -> Option<Vec<(String, String)>> {
 }
 
 /// The generator's options for `change` in a session root: the library's defaults, the root the view's session is in, the model CLI and
-/// model of the Settings window, the person's instructions that apply to the change's repository (its own, else the global ones, read from `root` now;
+/// model of the Settings page, the person's instructions that apply to the change's repository (its own, else the global ones, read from `root` now;
 /// never a file inside the repository) and `env` (the test seam) when there is one.
 pub(super) fn options(
     change: rundr_explain::model::ResolvedChange,
@@ -231,10 +231,12 @@ impl Rundr {
         }
         let existing = v.has_walkthrough();
         if existing && !confirmed {
+            // The `next` view names what happens to the file ("Replace"): the classic view keeps its words.
+            let next = self.changes_next();
             self.open_overlay(Overlay::Confirm {
-                title: "Regenerate walkthrough?".into(),
+                title: if next { "Replace walkthrough?" } else { "Regenerate walkthrough?" }.into(),
                 detail: "The current walkthrough is replaced only if the new one passes its checks. If it does not, or the model fails, the current one stays as it is.".into(),
-                action: "Regenerate".into(),
+                action: if next { "Replace" } else { "Regenerate" }.into(),
                 command: "change.generate".into(),
                 args: serde_json::json!({ "confirmed": true }),
             });

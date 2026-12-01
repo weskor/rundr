@@ -417,7 +417,7 @@ impl Rundr {
 
     /// A key's act in the Walkthrough (both layouts): while the steps' dropdown is open it has the keys that move and pick; `true` when it took the act.
     pub(super) fn walk_rail_key(&mut self, id: &str, act: Act, tx: &mut Tx) -> bool {
-        if !self.changes.get(id).is_some_and(|v| v.rail.focus && rail_folded(v.tree.card_w)) {
+        if !self.changes.get(id).is_some_and(|v| v.rail.focus && (rail_folded(v.tree.card_w) || (v.next.on && !self.walk_is_read()))) {
             return false;
         }
         match act {
@@ -558,16 +558,18 @@ impl Rundr {
         let Some(to) = to else { return };
         v.read.cursor = Some(to);
         v.read.hot = v.steps().get(v.walk.step).and_then(|s| letter_of(s, to));
-        tx.scroll_into_view(stop_key(to, &v.read_starts()));
+        tx.scroll_into_view(if v.next.on { v.next_stop_key(to) } else { stop_key(to, &v.read_starts()) });
     }
 
     /// A press or `Enter` (`open`: the Open in Review button) on what has the cursor: an excerpt (or one of its lines) opens in Review, an also-file unfolds (`open`: opens in
     /// Review), a question is asked.
     pub(super) fn read_activate(&mut self, id: &str, open: bool, tx: &mut Tx) {
         let Some(v) = self.changes.get(id).filter(|v| v.walk_ready()) else { return };
+        // The next view opens an also-file in Review (its page has no place to unfold it).
+        let next = v.next.on;
         match v.read_cursor() {
             Some(Stop::Excerpt(i) | Stop::Line(i, _)) => self.read_open_excerpt(id, i, tx),
-            Some(Stop::Also(j)) if open => self.read_open_also(id, j, tx),
+            Some(Stop::Also(j)) if open || next => self.read_open_also(id, j, tx),
             Some(Stop::Also(j)) => self.read_toggle_also(id, j, tx),
             Some(Stop::Question(q)) if !open => self.read_ask(id, Some(q), tx),
             Some(Stop::Question(_)) => {}

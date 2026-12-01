@@ -24,6 +24,158 @@ const PLAYERS: &[(&str, &[&str])] = &[
 ];
 const PLAYER_LIMIT: Duration = Duration::from_secs(15);
 
+/// What an alert is about. Each kind is a row of Settings › Notifications with its own switches (`Settings::alert_kinds`, by [`Kind::id`]) and a Test button.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    /// An agent is waiting for you (core's `blocked`).
+    NeedsYou,
+    /// An agent finished while you were not looking.
+    Finished,
+    /// A space's request has failing checks (also: the checks finished with some still failing).
+    ChecksFailed,
+    ChecksPassed,
+    /// Someone else commented on a space's request.
+    Comment,
+    /// Someone reviewed a space's request (approved, asked for changes, or commented in a review).
+    Review,
+    Conflicts,
+    /// A space's request was merged or closed.
+    Ended,
+}
+
+impl Kind {
+    pub const ALL: [Kind; 8] = [Kind::NeedsYou, Kind::Finished, Kind::ChecksFailed, Kind::ChecksPassed, Kind::Comment, Kind::Review, Kind::Conflicts, Kind::Ended];
+
+    /// The name `settings.json` keeps the kind's switches under.
+    pub fn id(self) -> &'static str {
+        match self {
+            Kind::NeedsYou => "needs_you",
+            Kind::Finished => "finished",
+            Kind::ChecksFailed => "checks_failed",
+            Kind::ChecksPassed => "checks_passed",
+            Kind::Comment => "comment",
+            Kind::Review => "review",
+            Kind::Conflicts => "conflicts",
+            Kind::Ended => "ended",
+        }
+    }
+
+    pub fn title(self) -> &'static str {
+        match self {
+            Kind::NeedsYou => "Agent needs you",
+            Kind::Finished => "Agent finished",
+            Kind::ChecksFailed => "Checks failed",
+            Kind::ChecksPassed => "Checks passed",
+            Kind::Comment => "New comment",
+            Kind::Review => "Review",
+            Kind::Conflicts => "Conflicts",
+            Kind::Ended => "Merged or closed",
+        }
+    }
+
+    pub fn detail(self) -> &'static str {
+        match self {
+            Kind::NeedsYou => "An agent is waiting for an answer or a decision",
+            Kind::Finished => "An agent finished while you were not looking at it",
+            Kind::ChecksFailed => "A check of a space\u{2019}s request is failing",
+            Kind::ChecksPassed => "The checks of a space\u{2019}s request passed",
+            Kind::Comment => "Someone else commented on a space\u{2019}s request",
+            Kind::Review => "Someone reviewed a space\u{2019}s request",
+            Kind::Conflicts => "A space\u{2019}s request has conflicts with its target branch",
+            Kind::Ended => "A space\u{2019}s request was merged or closed",
+        }
+    }
+
+    /// The sound the kind has: the two an agent makes. The requests' kinds are silent.
+    pub fn sound(self) -> Option<Alert> {
+        match self {
+            Kind::NeedsYou => Some(Alert::Blocked),
+            Kind::Finished => Some(Alert::Done),
+            _ => None,
+        }
+    }
+
+    pub fn of_alert(alert: Alert) -> Kind {
+        match alert {
+            Alert::Blocked => Kind::NeedsYou,
+            Alert::Done => Kind::Finished,
+        }
+    }
+
+    /// The kind of a request's event.
+    pub fn of_event(event: &rundr_explain::forge::events::Event) -> Kind {
+        use rundr_explain::forge::events::Event;
+        match event {
+            Event::ChecksFailed { .. } | Event::ChecksFinished { .. } => Kind::ChecksFailed,
+            Event::ChecksPassed { .. } => Kind::ChecksPassed,
+            Event::Comment { .. } => Kind::Comment,
+            Event::Review { .. } => Kind::Review,
+            Event::Conflicts => Kind::Conflicts,
+            Event::Ended { .. } => Kind::Ended,
+        }
+    }
+
+    /// What a Test sends: the title and body the real thing would have, with a place that is plainly an example.
+    pub fn sample(self) -> (String, String) {
+        match self {
+            Kind::NeedsYou => (words(Alert::Blocked, "Claude Code").0, "example space / tab".to_owned()),
+            Kind::Finished => (words(Alert::Done, "Claude Code").0, "example space / tab".to_owned()),
+            _ => {
+                let what = match self {
+                    Kind::ChecksFailed => "checks failing",
+                    Kind::ChecksPassed => "checks passed",
+                    Kind::Comment => "comment from alice",
+                    Kind::Review => "review from alice",
+                    Kind::Conflicts => "conflicts",
+                    _ => "merged",
+                };
+                (format!("example: !12 {what}"), "A sample notification from Settings".to_owned())
+            }
+        }
+    }
+}
+
+/// What went out, as a test or a scene sees it (`RUNDR_NOTIFY_LOG`): nothing real is posted or played then.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Sent {
+    Notification { title: String, body: String },
+    Sound(&'static str),
+}
+
+#[cfg(test)]
+thread_local! {
+    static SENT: std::cell::RefCell<Vec<Sent>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// What this test's thread was told to post or play, oldest first, and forgets it.
+#[cfg(test)]
+pub fn take_sent() -> Vec<Sent> {
+    SENT.with(|s| std::mem::take(&mut *s.borrow_mut()))
+}
+
+/// The seam every notification and sound goes through first: in this crate's tests it records and posts nothing; in a scene with `RUNDR_NOTIFY_LOG` set it
+/// appends a line to that file (`notification<TAB>title<TAB>body`, `sound<TAB>name`) and posts nothing; anywhere else it lets the real thing happen.
+fn seam(sent: Sent) -> bool {
+    #[cfg(test)]
+    {
+        SENT.with(|s| s.borrow_mut().push(sent));
+        true
+    }
+    #[cfg(not(test))]
+    {
+        let Some(path) = crate::scenes::seam("RUNDR_NOTIFY_LOG") else { return false };
+        let line = match &sent {
+            Sent::Notification { title, body } => format!("notification\t{title}\t{body}\n"),
+            Sent::Sound(name) => format!("sound\t{name}\n"),
+        };
+        use std::io::Write as _;
+        if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+            let _ = file.write_all(line.as_bytes());
+        }
+        true
+    }
+}
+
 /// The bundled sound for an alert, written once to a temp file players can open.
 fn bundled(alert: Alert) -> Result<PathBuf, String> {
     let (name, bytes) = if alert == Alert::Done { ("done", DONE) } else { ("blocked", BLOCKED) };
@@ -36,7 +188,7 @@ fn bundled(alert: Alert) -> Result<PathBuf, String> {
 
 /// Plays the alert's sound, off the UI thread. `RUNDR_NO_SOUND` silences it (tests).
 pub fn play(alert: Alert) {
-    if std::env::var_os("RUNDR_NO_SOUND").is_some() {
+    if seam(Sent::Sound(if alert == Alert::Done { "done" } else { "blocked" })) || std::env::var_os("RUNDR_NO_SOUND").is_some() {
         return;
     }
     std::thread::spawn(move || {
@@ -93,7 +245,7 @@ fn run(program: &str, args: &[&str], path: &std::path::Path) -> Result<(), Strin
 /// A system notification: the OS's own where the app can post (a bundled app on macOS, a
 /// registered one on Windows), else a plain `osascript` banner on macOS.
 pub fn notify(id: &str, title: &str, body: &str, agent: &str) {
-    if std::env::var_os("RUNDR_NO_NOTIFY").is_some() {
+    if seam(Sent::Notification { title: title.to_owned(), body: body.to_owned() }) || std::env::var_os("RUNDR_NO_NOTIFY").is_some() {
         return;
     }
     if rune_notify::available() {
@@ -133,7 +285,8 @@ impl Rundr {
     /// Tells the person an agent needs them or finished: a sound, a system notification and
     /// a toast (click it to go there) unless they're looking at that agent.
     pub fn alert(&mut self, addr: &str, alert: Alert, looking: bool) {
-        if self.settings.sounds {
+        let choice = self.settings.alert_choice(Kind::of_alert(alert).id());
+        if self.settings.sounds && choice.sound {
             play(alert);
         }
         // Needing the person brings a settled tab back.
@@ -159,10 +312,23 @@ impl Rundr {
         });
         let (title, error) = words(alert, &name);
         let body = place.unwrap_or_default();
-        if self.settings.notifications {
+        if self.settings.notifications && choice.notify {
             notify(&format!("agent-{addr}"), &title, &body, addr);
         }
         self.toast(title, body, error, Some(addr.to_owned()));
+    }
+}
+
+impl Rundr {
+    /// Settings › Notifications › Test: sends what the kind sends, as its real thing would (its sound where it has one, a system notification, and a toast saying
+    /// so), whatever its switches are. Goes through the same `play` and `notify` as the real alert, and so through their seam.
+    pub fn alert_test(&mut self, kind: Kind) {
+        let (title, body) = kind.sample();
+        if let Some(sound) = kind.sound() {
+            play(sound);
+        }
+        notify(&format!("test-{}", kind.id()), &title, &body, "");
+        self.toast(format!("Test sent: {}", kind.title()), "A notification and its sound, as this kind sends them.", false, None);
     }
 }
 

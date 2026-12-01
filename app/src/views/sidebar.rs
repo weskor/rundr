@@ -10,7 +10,7 @@ use crate::space_colors;
 use crate::spaces::{self, Placed, Request, Tail};
 use crate::state::{RAIL_BELOW, Rundr, SIDEBAR_MAX, SIDEBAR_MIN};
 use crate::theme;
-use rune::{Cursor, Cx, Drag, El, Phase, PopupItem, PopupMenu, ScrollSpec, SpringPair, Transition, Tx, col, el, row, text};
+use rune::{Cursor, Cx, Drag, El, Phase, ScrollSpec, SpringPair, Transition, Tx, col, el, row, text};
 use rune_kit::shell::{ROW_HEIGHT, RowStatus, SidebarHeader, SidebarRow};
 use rune_kit::{ControlSize, IconButton, IconButtonVariant, Kit};
 use crate::change::Entry;
@@ -236,7 +236,7 @@ fn space_row(cx: &Ctx, items: &[spaces::Item], p: Placed, slot: Option<(usize, &
         let second = request.map_or(0.0, |r| r.summary.chars().count() as f32 * WORD_GLYPH);
         let name_end = f32::from(depth) * rune_kit::shell::INDENT + 18.0 + 8.0 + first.max(second);
         let room = s.sidebar_width() - 32.0 - name_end - 8.0;
-        r = r.trailing(tail_words(k, cx.s.dark(), &tail, &sp.id, room, entry));
+        r = r.trailing(tail_words(k, &tail, &sp.id, room, entry));
     }
     let id = sp.id.clone();
     r = r.on_select({
@@ -274,9 +274,8 @@ fn space_row(cx: &Ctx, items: &[spaces::Item], p: Placed, slot: Option<(usize, &
 /// A row with a request line: the name's line and the line under it (the kit's two-line row height).
 const REQUEST_ROW_HEIGHT: f32 = 40.0;
 
-/// The kit's inset of a row, and the size of a request's dot.
+/// The kit's inset of a row.
 const ROW_INSET: f32 = 8.0;
-const REQUEST_DOT: f32 = 6.0;
 
 /// The widest an agent's name is drawn before it is cut.
 const NAME_MAX: f32 = 150.0;
@@ -289,7 +288,7 @@ const NAME_GLYPH: f32 = 7.6;
 
 /// The words after a name: where it is (dim, cut with an ellipsis first), then the commits ahead (green) and behind (red),
 /// then, at the trailing edge, the change chip of a space that has a change to read.
-fn tail_words(k: &Kit, dark: bool, tail: &Tail, id: &str, room: f32, entry: Option<Entry>) -> El {
+fn tail_words(k: &Kit, tail: &Tail, id: &str, room: f32, entry: Option<Entry>) -> El {
     let small = k.ty.small;
     // The counts and the chip are never cut: the words may take what is left of the row after them.
     let counts = f32::from(u8::from(tail.ahead > 0) + u8::from(tail.behind > 0)) * 28.0 + entry.map_or(0.0, |e| chip_width(e) + 5.0);
@@ -298,11 +297,10 @@ fn tail_words(k: &Kit, dark: bool, tail: &Tail, id: &str, room: f32, entry: Opti
         words = words.child(text(tail.place.clone()).font(small).color(k.c.text_faint).truncate().shrink());
     }
     if tail.ahead > 0 {
-        words = words.child(text(format!("\u{2191}{}", tail.ahead)).key("ahead").font(small).color(theme::ansi(dark, 2)),
-        );
+        words = words.child(text(format!("\u{2191}{}", tail.ahead)).key("ahead").font(small).color(k.c.success.fg));
     }
     if tail.behind > 0 {
-        words = words.child(text(format!("\u{2193}{}", tail.behind)).key("behind").font(small).color(theme::ansi(dark, 1)));
+        words = words.child(text(format!("\u{2193}{}", tail.behind)).key("behind").font(small).color(k.c.danger.fg));
     }
     if let Some(e) = entry {
         words = words.child(change_chip(k, id, e));
@@ -386,7 +384,7 @@ fn request_marks(cx: &Ctx, r: &Request) -> (rune::Color, rune::Color) {
     let dot = match r.status.as_str() {
         "blocked" => st.blocked,
         "done" => st.done,
-        _ => theme::ansi(k.dark, 3),
+        _ => st.working,
     };
     (dot, k.c.text_muted)
 }
@@ -396,7 +394,13 @@ fn request_marks(cx: &Ctx, r: &Request) -> (rune::Color, rune::Color) {
 fn request_dot(cx: &Ctx, id: &str, r: &Request, depth: u8) -> El {
     let x = ROW_INSET + f32::from(depth) * rune_kit::shell::INDENT;
     let y = (REQUEST_ROW_HEIGHT - 32.0) / 2.0 + 16.0;
-    let dot = el().key(format!("request-dot-{id}")).size(REQUEST_DOT, REQUEST_DOT).radius(REQUEST_DOT / 2.0).fill(request_marks(cx, r).0).a11y_hidden();
+    // OpenCode's status dot (`widgets::status_dot`): failing is its failed red, approved its connected green, anything else its warning amber.
+    let status = match r.status.as_str() {
+        "blocked" => "failed",
+        "done" => "connected",
+        _ => "needs_auth",
+    };
+    let dot = opencode_ui::widgets::status_dot(theme::pal(cx.k.dark), status).key(format!("request-dot-{id}")).a11y_hidden();
     // The dot sits in the icon's own 16 point slot, and is the press that opens the request where there is an address that may be opened.
     let slot = el().key(format!("request-{id}")).absolute(x, y).size(16.0, 16.0).center().child(dot);
     if r.url.is_none() {
@@ -410,7 +414,7 @@ fn request_dot(cx: &Ctx, id: &str, r: &Request, depth: u8) -> El {
 /// The worktree icon in front of a worktree's row: herdr-app's `branch.svg` (13 points, its dim text colour), here 14 points
 /// (whole points in the row's 16 point slot) in the colour the kit gives a row's own icon: muted, base when the row is the shown one.
 fn branch_mark(k: &Kit, selected: bool) -> El {
-    rune::icon(&icons::BRANCH, icons::BRANCH.view).key("branch").color(if selected { k.c.icon_base } else { k.c.icon_muted })
+    rune::icon(&ic::BRANCH, ic::BRANCH.view).key("branch").color(if selected { k.c.icon_base } else { k.c.icon_muted })
 }
 
 /// The avatar square, 18 points as in herdr-app: the space's colour (`space_colors`) and the first letter of its name.
@@ -418,41 +422,12 @@ fn avatar(cx: &Ctx, id: &str, name: &str) -> El {
     let k = cx.k;
     let colour = cx.colors.get(id).map_or(space_colors::FALLBACK, String::as_str);
     let ink = rune::TextStyle { size: 10.5, line_height: 12.0, weight: 700.0, ..k.ty.small_medium };
-    el().size(18.0, 18.0).radius(5.0).key(format!("avatar-{id}")).center().fill(theme::space_mark(colour, k.dark)).child(text(space_colors::letter(name)).font(ink).color(k.c.black))
+    el().size(18.0, 18.0).radius(5.0).key(format!("avatar-{id}")).center().fill(theme::space_mark(colour, k.dark)).child(text(space_colors::letter(name)).font(ink).color(theme::space_letter(colour, k.dark)))
 }
 
-/// A space's right-click menu. A space whose request is watched also has "Tell the agent" and "and press Enter" in it, as checked items (the same two
-/// items are in the Overview's "⋯" menu, which is the kit's, inside the window).
+/// A space's right-click menu (`menus::space`): opens at the press, drawn in the window.
 fn space_menu(e: El, space: String, request: bool) -> El {
-    e.on_secondary_press(move |s: &mut Rundr, press, tx: &mut Tx| {
-        let space = space.clone();
-        let mut menu = PopupMenu::new().item(PopupItem::new("tab", "New tab here")).item(PopupItem::new("change", "Open change"));
-        // Only for a space whose repository is on this computer: the instructions are kept per repository.
-        if s.instructions_repo(&space).is_some() {
-            menu = menu.item(PopupItem::new("instructions", crate::change::instructions::MENU_LABEL));
-        }
-        if request {
-            let tell = s.tell_setting(&space);
-            menu = menu
-                .item(PopupItem::new("request", "Open request in browser"))
-                .separator()
-                .item(PopupItem::new("tell", "Tell the agent").checked(tell.on))
-                .item(PopupItem::new("tell-enter", "Press Enter after it").checked(tell.enter).enabled(tell.on))
-                .separator();
-        }
-        let menu = menu.item(PopupItem::new("rename", "Rename")).separator().item(PopupItem::new("close", "Close space"));
-        tx.popup_menu(menu, press, move |s: &mut Rundr, picked, tx| match picked {
-            Some("tab") => s.run("tab.new", json!({ "space": space }), tx),
-            Some("change") => s.run("change.open", json!({ "space": space }), tx),
-            Some("instructions") => s.run("change.instructions", json!({ "space": space }), tx),
-            Some("request") => s.run("request.open", json!({ "space": space }), tx),
-            Some("tell") => s.run("request.tell", json!({ "space": space }), tx),
-            Some("tell-enter") => s.run("request.tell_enter", json!({ "space": space }), tx),
-            Some("rename") => s.run("space.rename", json!({ "id": space }), tx),
-            Some("close") => s.run("space.close", json!({ "id": space }), tx),
-            _ => {}
-        });
-    })
+    e.on_secondary_press(move |s: &mut Rundr, press, tx: &mut Tx| crate::menus::space(s, &space, request, [press.x, press.y], tx))
 }
 
 // ---- machines ------------------------------------------------------------------
@@ -562,7 +537,7 @@ fn label_of(cx: &Ctx, a: &Agent) -> String {
 fn group_header(cx: &Ctx, g: &agents::Group, folded: bool, by_priority: bool, words: Vec<&'static str>) -> El {
     let (k, st) = (cx.k, cx.st);
     let c = &k.c;
-    let ink = g.status.map_or(c.text_faint, |w| st.of(w));
+    let ink = g.status.map_or(c.text_faint, |w| theme::legible(st.of(w), c.bg_deep, k.dark, 4.5));
     let id = g.id.clone();
     let mut head = row()
         .key(format!("agents-group-{}", g.id))
@@ -583,7 +558,7 @@ fn group_header(cx: &Ctx, g: &agents::Group, folded: bool, by_priority: bool, wo
         })
         .child(text(g.label.clone()).font(k.ty.small_medium).color(ink).truncate().shrink());
     if by_priority || folded {
-        head = head.child(text(g.members.len().to_string()).font(k.ty.small_medium).color(c.text_faint));
+        head = head.child(opencode_ui::odometer::odometer(format!("agents-count-{}", g.id), g.members.len().to_string(), g.members.len() as f64, k.ty.small_medium, c.text_faint));
     }
     head = head.child(el().grow(1.0));
     if folded {
@@ -688,41 +663,14 @@ fn sub_rows(cx: &Ctx, addr: &str, listed: &HashMap<&str, &str>) -> Vec<El> {
         if !status.is_empty() {
             r = r.status(RowStatus::Other(agent_status(k, st, status, true)));
         }
-        out.push(r.build(k).key(format!("sub-{}", kid.address)).on_secondary_press(move |_: &mut Rundr, press, tx: &mut Tx|  sub_menu(address.clone(), press, tx)));
+        out.push(r.build(k).key(format!("sub-{}", kid.address)).on_secondary_press(move |s: &mut Rundr, press, tx: &mut Tx| crate::menus::sub_agent(s, &address, [press.x, press.y], tx)));
     }
     out
 }
 
-/// An agent's right-click menu: peek at it, pin it to the top of the list (or let it go), end its terminal.
+/// An agent's right-click menu (`menus::agent`).
 fn agent_menu(e: El, address: String) -> El {
-    e.on_secondary_press(move |s: &mut Rundr, press, tx: &mut Tx| {
-        let pinned = s.tracker.pins.contains(&address);
-        let menu = PopupMenu::new().item(PopupItem::new("peek", "Peek")).item(PopupItem::new("pin", if pinned { "Unpin" } else { "Pin to the top" })).separator().item(PopupItem::new("kill", "End terminal"));
-        let address = address.clone();
-        tx.popup_menu(menu, press, move |s: &mut Rundr, picked, tx| match picked {
-            Some("peek") => s.run("terminal.peek", json!({ "terminal": address }), tx),
-            Some("kill") => s.run("terminal.kill", json!({ "terminal": address }), tx),
-            Some("pin") => {
-                s.tracker.toggle_pin(&address);
-                s.save_tracker();
-            }
-            _ => {}
-        });
-    })
-}
-
-fn sub_menu(address: String, press: rune::PointerPress, tx: &mut Tx) {
-    // The menu is built from the state at the time it opens.
-    tx.popup_menu(
-        PopupMenu::new().item(PopupItem::new("peek", "Peek")).item(PopupItem::new("keep", "Keep as tab")).separator().item(PopupItem::new("kill", "End terminal")),
-        press,
-        move |s: &mut Rundr, picked, tx| match picked {
-            Some("peek") => s.run("terminal.peek", json!({ "terminal": address }), tx),
-            Some("keep") => s.run("terminal.keep", json!({ "terminal": address }), tx),
-            Some("kill") => s.run("terminal.kill", json!({ "terminal": address }), tx),
-            _ => {}
-        },
-    );
+    e.on_secondary_press(move |s: &mut Rundr, press, tx: &mut Tx| crate::menus::agent(s, &address, [press.x, press.y], tx))
 }
 
 // ---- the footer ----------------------------------------------------------------

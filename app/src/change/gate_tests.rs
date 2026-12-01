@@ -212,13 +212,13 @@ fn a_session_with_a_file_read_through_by_dwell_alone_says_once_that_files_count_
     assert_eq!(v.total().lines_seen, v.file_figures(0).unwrap().lines_total, "and every line of it is still seen");
     let titles = |s: &mut Rundr| {
         s.pump_toasts(&mut Tx::default());
-        s.toasts.stack().entries().iter().map(|e| e.options.title.clone()).collect::<Vec<_>>()
+        s.toast_titles()
     };
     assert_eq!(titles(&mut s), ["Files now count as viewed only when you tick them"]);
     // Opened again (a refresh, a restart of the view): said once per space and run.
     load(&mut s, 8);
     s.pump_toasts(&mut Tx::default());
-    let again = s.toasts.stack().entries().iter().filter(|e| e.options.title.starts_with("Files now count")).count();
+    let again = s.toast_titles().iter().filter(|t| t.starts_with("Files now count")).count();
     assert_eq!(again, 1, "not a second time");
     // Ticking the file puts it right: nothing left to say about it.
     let mut tx = Tx::default();

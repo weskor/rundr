@@ -20,6 +20,10 @@ rune-notify = { git = "https://github.com/anomalyco/rune", rev = "b649516825047b
 # OpenCode (Rune)'s design system and diff viewer, for the `next` Changes view (`change/next/`). The viewer is vendored with patches
 # (`vendor/opencode/PATCHES.md`), and so is the design system.
 opencode-ui.workspace = true
+# Its popup menus and toasts keep their motion settings in this crate's `Knobs` (`change/next/host.rs`).
+rune-knobs.workspace = true
+# OpenCode's own fuzzy matcher (fuzzysort 3.0.2, ported line for line), the command palette's ranking (`views/palette.rs`).
+opencode-search.workspace = true
 opencode-code-view.workspace = true
 anyhow.workspace = true
 serde.workspace = true

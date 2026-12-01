@@ -19,10 +19,23 @@ pub const SCENES: &[Scene] = &[
     ("pane", pane),
     ("split", split),
     ("palette", palette),
+    ("palette-recent", palette_recent),
+    ("help", help),
+    ("machines", machines),
+    ("add-machine", add_machine),
     ("toast", toast),
     ("toasts", toasts),
     ("needs-you", needs_you),
     ("confirm", confirm),
+    ("settings", settings),
+    ("settings-appearance", settings),
+    ("settings-terminal", settings_terminal),
+    ("settings-changes", settings_changes),
+    ("settings-requests", settings_requests),
+    ("settings-walkthrough", settings_walkthrough),
+    ("settings-notifications", settings_notifications),
+    ("settings-shortcuts", settings_shortcuts),
+    ("settings-machines", settings_machines),
     ("peek", peek),
     ("rail", rail),
     ("avatars", avatars),
@@ -76,6 +89,7 @@ pub const SCENES: &[Scene] = &[
     ("change-caveats-review", change_caveats_review),
     ("change-caveats-overview", change_caveats_overview),
     ("change-instructions", change_instructions),
+    ("change-instructions-dialog", change_instructions_dialog),
     ("requests-native", requests_native),
     ("requests-events", requests_events),
     ("change-request", change_request),
@@ -106,6 +120,46 @@ pub const SCENES: &[Scene] = &[
     ("next-spaces", next_spaces),
     ("next-tests-hidden", next_tests_hidden),
     ("next-files", next_files),
+    ("next-file-picker", next_file_picker),
+    ("next-buffer", next_buffer),
+    ("next-grep", next_grep),
+    ("next-read", next_read),
+    ("next-read-first", next_read_first),
+    ("next-read-look", next_read_look),
+    ("next-read-notes", next_read),
+    ("next-read-rest", next_read_rest),
+    ("next-read-map", next_read_map),
+    ("next-read-narrow", next_read_narrow),
+    ("next-walk-rich", next_walk_rich),
+    ("next-walk-none", next_walk_none),
+    ("next-walk-generating", next_walk_generating),
+    ("next-walk-regenerating", next_walk_regenerating),
+    ("next-walk-failed", next_walk_failed),
+    ("next-walk-summary", next_walk_summary),
+    ("next-walk-stale", next_walk_stale),
+    ("next-walk-instructions", next_walk_instructions),
+    ("next-summary", next_summary),
+    ("next-summary-look", next_summary_look),
+    ("next-send", next_send),
+    ("next-confirm", next_confirm),
+    ("next-ask", next_ask),
+    ("next-agents", next_agents),
+    ("next-instructions-dialog", next_instructions_dialog),
+    ("next-overview-passing", next_overview_passing),
+    ("next-overview-tell", next_overview_tell),
+    ("next-overview-none", next_overview_none),
+    ("next-overview-caveats", next_overview_caveats),
+    ("next-overview-discussion", next_overview_discussion),
+    ("next-overview-kinds", next_overview_kinds),
+    ("next-commits", next_commits),
+    ("next-uncommitted", next_uncommitted),
+    ("next-kinds", next_kinds),
+    ("next-request", next_request),
+    ("next-stale", next_stale),
+    ("next-tree-menu", next_tree_menu),
+    ("next-failed", next_failed),
+    ("next-remote", next_remote),
+    ("next-toasts", next_toasts),
 ];
 
 /// Whether this run was asked for a scene: the window then starts from it, not from a core.
@@ -129,6 +183,21 @@ fn seam_from(allowed: bool, get: impl Fn(&str) -> Option<String>, name: &str) ->
     if allowed { get(name) } else { None }
 }
 
+/// A scene's `--theme` value: the colour theme's id and the appearance it forces (none: the window's own, rune's `--theme dark|light`).
+pub fn theme_arg(arg: Option<&str>) -> (String, Option<bool>) {
+    let Some(arg) = arg else { return (opencode_ui::themes::DEFAULT.to_owned(), None) };
+    if arg == "dark" || arg == "light" {
+        return (opencode_ui::themes::DEFAULT.to_owned(), None);
+    }
+    let (id, how) = arg.split_once(':').unwrap_or((arg, ""));
+    let appearance = match how {
+        "dark" => Some(true),
+        "light" => Some(false),
+        _ => None,
+    };
+    (crate::theme::known(id).to_owned(), appearance)
+}
+
 /// What every scene starts from: running, with the shipped keys and settings and an empty
 /// layout the core has delivered.
 fn base(s: &mut Rundr) {
@@ -137,9 +206,22 @@ fn base(s: &mut Rundr) {
     // `RUNDR_TERM_SMOOTHING=auto|on|off` renders the terminals' text with that smoothing: a scene ignores settings.json, so
     // this is the one way to draw it both ways headless.
     let smoothing = std::env::var("RUNDR_TERM_SMOOTHING").ok().and_then(|v| crate::settings::TextSmoothing::parse(&v)).unwrap_or_default();
+    // `RUNDR_FONT` and `RUNDR_CODE_FONT` put another terminal font and code font in the scene (`OpenMono`), for the proofs of the bundled fonts.
     // Walkthrough mode is drawn as the player in every scene (what their pictures and tests were made of); the scenes of the Read layout choose it themselves.
-    s.settings = Settings { font: crate::theme::SHIPPED_MONO.into(), terminal_smoothing: smoothing, walk_layout: crate::settings::WalkLayout::Play, ..Settings::default() };
-    s.keymap = Keymap::defaults();
+    let font = seam("RUNDR_FONT").unwrap_or_else(|| crate::theme::SHIPPED_MONO.into());
+    let code_font = crate::fonts::normalized(&seam("RUNDR_CODE_FONT").unwrap_or_default());
+    s.settings = Settings { font, code_font, terminal_smoothing: smoothing, walk_layout: crate::settings::WalkLayout::Play, ..Settings::default() };
+    // `--theme dracula` draws OpenCode's theme of that id (dark, as a headless run is); `dracula:light` and `dracula:dark` force the appearance; `dark` and `light`
+    // are rune's own (the default theme in that appearance).
+    let (color, appearance) = theme_arg(std::env::args().skip_while(|a| a != "--theme").nth(1).as_deref());
+    s.settings.color_theme = color;
+    if let Some(dark) = appearance {
+        s.settings.theme = if dark { crate::settings::Theme::Dark } else { crate::settings::Theme::Light };
+    }
+    // `RUNDR_GREY_FILE_ICONS=1`: a render with "Coloured file icons" off (a scene ignores settings.json, so this is the one way to see it).
+    s.settings.coloured_file_icons = std::env::var("RUNDR_GREY_FILE_ICONS").as_deref() != Ok("1");
+    crate::theme::apply(&s.settings);
+    s.set_keymap(Keymap::defaults());
     s.keys_problems.clear();
     s.ui = Ui::default();
     s.tracker = Default::default();
@@ -265,6 +347,37 @@ fn palette(s: &mut Rundr) {
     s.open_overlay(Overlay::Palette);
 }
 
+/// The palette after a few commands were run: they come first, under Recent.
+fn palette_recent(s: &mut Rundr) {
+    two_panes(s);
+    s.ui.recent = vec!["tab.new".into(), "pane.split:right".into(), "app.settings".into()];
+    s.open_overlay(Overlay::Palette);
+}
+
+fn help(s: &mut Rundr) {
+    two_panes(s);
+    s.open_overlay(Overlay::Help);
+}
+
+/// Two machines besides this computer: one connected, one not.
+fn with_machines(s: &mut Rundr) {
+    two_panes(s);
+    s.machines = vec![serde_json::json!({ "name": "vps", "state": "connected" }), serde_json::json!({ "name": "mini", "state": "unreachable" })];
+}
+
+fn machines(s: &mut Rundr) {
+    with_machines(s);
+    s.open_overlay(Overlay::Machines);
+}
+
+/// The add-a-machine dialog with the hosts of an ssh config, one being added and one already there.
+fn add_machine(s: &mut Rundr) {
+    with_machines(s);
+    s.machine_add.hosts = Some(crate::machine_add::parse_config("Host vps\n  HostName 203.0.113.7\n  User deploy\nHost mini\n  HostName mini.local\nHost box\n  HostName 192.168.1.20\n  User wes\n"));
+    s.machine_add.progress.insert("box".into(), crate::machine_add::Progress::Adding);
+    s.open_overlay(Overlay::AddMachine);
+}
+
 fn toast(s: &mut Rundr) {
     two_panes(s);
     s.toast("Claude Code needs you", "Remove the old toast code \u{b7} herdr-core", false, Some("t2".into()));
@@ -290,6 +403,50 @@ fn confirm(s: &mut Rundr) {
         command: "space.close".into(),
         args: json!({ "id": "sp1", "confirmed": true }),
     });
+}
+
+/// Settings open at `section`, over a space with two terminals (the page covers them; the sidebar is its rail).
+fn settings_at(s: &mut Rundr, section: crate::settings_page::Section) {
+    two_panes(s);
+    s.page.open = true;
+    s.page.section = section;
+}
+
+fn settings(s: &mut Rundr) {
+    settings_at(s, crate::settings_page::Section::Appearance);
+}
+
+fn settings_terminal(s: &mut Rundr) {
+    settings_at(s, crate::settings_page::Section::Terminal);
+}
+
+fn settings_changes(s: &mut Rundr) {
+    settings_at(s, crate::settings_page::Section::Changes);
+}
+
+fn settings_requests(s: &mut Rundr) {
+    settings_at(s, crate::settings_page::Section::Requests);
+}
+
+/// The Walkthrough section with what omp and claude offer as a fixed list (no CLI is asked) and instructions typed in.
+fn settings_walkthrough(s: &mut Rundr) {
+    settings_at(s, crate::settings_page::Section::Walkthrough);
+    s.page.offer = crate::settings_page::models::fixture();
+    s.settings.pick_omp("anthropic/claude-sonnet-5-5");
+    s.settings.explain_instructions = "Start with the behaviour changes, and keep each narration short.".into();
+    s.page.sync_edits(&s.settings.clone());
+}
+
+fn settings_notifications(s: &mut Rundr) {
+    settings_at(s, crate::settings_page::Section::Notifications);
+}
+
+fn settings_shortcuts(s: &mut Rundr) {
+    settings_at(s, crate::settings_page::Section::Shortcuts);
+}
+
+fn settings_machines(s: &mut Rundr) {
+    settings_at(s, crate::settings_page::Section::Machines);
 }
 
 fn peek(s: &mut Rundr) {
@@ -1336,7 +1493,7 @@ fn next_thread_split(s: &mut Rundr) {
 /// The `⋯` menu open.
 fn next_menu(s: &mut Rundr) {
     next_of(s, change_review);
-    s.change_options_open = true;
+    crate::change::next::menu::open_in_scene(s);
 }
 
 /// The notes of the change as a popover under the toolbar.
@@ -1356,6 +1513,82 @@ fn next_ticks(s: &mut Rundr) {
 /// The Overview under the new header (classic content).
 fn next_overview(s: &mut Rundr) {
     next_of(s, change_overview);
+}
+
+/// Overview states, under the new header: all checks passing, "Tell the agent" on, a branch with no request, caveats, the discussion and the by-kind breakdown.
+fn next_overview_passing(s: &mut Rundr) {
+    next_of(s, change_overview_passing);
+}
+fn next_overview_tell(s: &mut Rundr) {
+    next_of(s, change_overview_tell);
+}
+fn next_overview_none(s: &mut Rundr) {
+    next_of(s, change_overview_none);
+}
+fn next_overview_caveats(s: &mut Rundr) {
+    next_of(s, change_caveats_overview);
+}
+fn next_overview_discussion(s: &mut Rundr) {
+    next_of(s, change_discussion_overview);
+}
+fn next_overview_kinds(s: &mut Rundr) {
+    next_of(s, change_kinds);
+}
+
+/// Three commits read as All changes (`space c` opens the source picker), the uncommitted changes as the source, a file of every kind in the tree (the funnel
+/// narrows it), a request aimed at another branch, the walkthrough older than the change, the sidebar chips.
+fn next_commits(s: &mut Rundr) {
+    next_of(s, change_commits);
+}
+fn next_uncommitted(s: &mut Rundr) {
+    next_of(s, change_uncommitted);
+}
+fn next_kinds(s: &mut Rundr) {
+    next_of(s, change_kinds);
+    if let Some(v) = s.changes.get_mut("sp1") {
+        v.mode = crate::change::Mode::Review;
+    }
+}
+fn next_request(s: &mut Rundr) {
+    next_of(s, change_request);
+}
+fn next_stale(s: &mut Rundr) {
+    next_of(s, change_stale);
+}
+fn next_tree_menu(s: &mut Rundr) {
+    next_kinds(s);
+    crate::change::next::tree::open_in_scene(s);
+}
+
+/// A change that could not be read: its card says why and has "Try again".
+fn next_failed(s: &mut Rundr) {
+    change_loading(s);
+    if let Some(v) = s.changes.get_mut("sp1") {
+        v.fail("fatal: bad object 7f3c2a1 (the repository is being repacked)".to_owned());
+    }
+    s.settings.changes_ui = crate::settings::ChangesUi::Next;
+    s.next_apply();
+}
+
+/// A space on another machine, where there is no repository to read.
+fn next_remote(s: &mut Rundr) {
+    change_review(s);
+    if let Some(space) = s.model.space_mut("sp1") {
+        space.machine = Some("vps".into());
+    }
+    s.changes.clear();
+    s.settings.changes_ui = crate::settings::ChangesUi::Next;
+    s.next_apply();
+}
+
+/// Toasts: three at once, one with an action, as the stack shows them at the window's lower right.
+fn next_toasts(s: &mut Rundr) {
+    next_of(s, change_review);
+    s.toast("Notes exported", "Nine notes were written to .rundr/review-notes.md", false, None);
+    s.toast("Could not save coverage", "The coverage file is read-only. Reading carries on; nothing is saved until it is fixed.", true, None);
+    s.toast("Search", "No match for \u{201c}fold_all\u{201d}", false, None);
+    let mut tx = rune::Tx::default();
+    s.pump_toasts(&mut tx);
 }
 
 /// The player under the new header (classic content).
@@ -1384,6 +1617,31 @@ fn next_tests_hidden(s: &mut Rundr) {
     next_of(s, change_tests_hidden);
 }
 
+/// The file jump (`space f`) over Review, "rev" typed: the files of `src/review/` first (this change's own, parse.rs and fold.rs, with their `+N −M`), then mod.rs.
+fn next_file_picker(s: &mut Rundr) {
+    next_of(s, change_review);
+    s.run("change.files", serde_json::Value::Null, &mut rune::Tx::default());
+    s.next_files.search = rune::TextEdit::new("rev");
+    s.next_files.search.focused = true;
+}
+
+/// `parse.rs` open as a whole file, the cursor on line 10 (one this change added: the diff's bar and tint are on its added lines).
+fn next_buffer(s: &mut Rundr) {
+    next_of(s, change_review);
+    s.change_open_file("src/review/parse.rs", Some(10), &mut rune::Tx::default());
+}
+
+/// The repository search done for "Header": the results grouped by file, the first hit lit.
+fn next_grep(s: &mut Rundr) {
+    next_of(s, change_review);
+    let mut tx = rune::Tx::default();
+    s.run("change.grep", serde_json::Value::Null, &mut tx);
+    s.change_grep_edit = rune::TextEdit::new("Header");
+    s.change_grep_edit.focused = true;
+    s.change_grep_edited();
+    s.change_grep_key(&rune::KeyEvent { key: rune::Key::Enter, mods: rune::Mods::default() }, &mut tx);
+}
+
 /// A file of each kind that has no lines: an image, a file moved unchanged, one too large to read, beside a file whose first hunk starts on line 1.
 fn next_files(s: &mut Rundr) {
     use crate::change::{ChangeView, fixture_commits};
@@ -1393,6 +1651,146 @@ fn next_files(s: &mut Rundr) {
     s.changes.insert("sp1".into(), v);
     s.settings.changes_ui = crate::settings::ChangesUi::Next;
     s.next_apply();
+}
+
+/// The step `n` of the front view, as a manual arrival at it: what the scenes below start on.
+fn next_step(s: &mut Rundr, n: usize) {
+    if let Some(v) = s.changes.get_mut("sp1") {
+        v.walk.step = n;
+    }
+}
+
+/// Read on `fixture::walkthrough_rich`'s fourth step: the title and the prose, a look-closely callout, two excerpts from two files drawn by the code view, with their
+/// captions and the walkthrough's notes under their lines, "Also in this step", "Questions to consider" and "The rest \u{2192}".
+fn next_read(s: &mut Rundr) {
+    next_of(s, change_read);
+}
+
+/// Read on the first step: the step list at the left, the page, one excerpt.
+fn next_read_first(s: &mut Rundr) {
+    next_of(s, change_read);
+    next_step(s, 0);
+}
+
+/// Read on a step that asks for a close look.
+fn next_read_look(s: &mut Rundr) {
+    next_of(s, change_read);
+    next_step(s, 1);
+}
+
+/// Read with the Map open.
+fn next_read_map(s: &mut Rundr) {
+    next_of(s, change_read);
+    next_step(s, 1);
+    s.settings.walk_map = true;
+}
+
+/// The page of the rest.
+fn next_read_rest(s: &mut Rundr) {
+    next_of(s, change_read_rest);
+}
+
+/// Read in a card under 900: the step list is the `Step n of m` button, shown open.
+fn next_read_narrow(s: &mut Rundr) {
+    next_of(s, change_read_narrow);
+}
+
+/// Play on the rich walkthrough's fourth step: two excerpts in the code pane, with their notes.
+fn next_walk_rich(s: &mut Rundr) {
+    next_of(s, change_walk_rich);
+}
+
+/// No walkthrough yet: what will be used, and the one filled button.
+fn next_walk_none(s: &mut Rundr) {
+    next_of(s, change_plan);
+}
+
+/// A walkthrough being written over a change that has none.
+fn next_walk_generating(s: &mut Rundr) {
+    next_of(s, change_generating);
+}
+
+/// A walkthrough being written again over one that exists: its steps stay, the header has the ring and the list's Cancel.
+fn next_walk_regenerating(s: &mut Rundr) {
+    use crate::change::generate::Gen;
+    use rundr_explain::generator::{Phase, Progress};
+    next_of(s, change_read);
+    if let Some(v) = s.changes.get_mut("sp1") {
+        v.walk.step = 0;
+        v.generation = Gen::simulated(vec![Progress::phase(Phase::Resolve), Progress::phase(Phase::Diff), Progress { phase: Phase::Call, detail: Some("claude".into()), attempt: Some(1) }]);
+    }
+}
+
+/// A run that could not use its model.
+fn next_walk_failed(s: &mut Rundr) {
+    next_of(s, change_auth_failed);
+}
+
+/// The generator could only write a summary.
+fn next_walk_summary(s: &mut Rundr) {
+    next_of(s, change_walk_summary);
+}
+
+/// A walkthrough written for another head: the 32 pt row at the top of the step list.
+fn next_walk_stale(s: &mut Rundr) {
+    next_of(s, change_stale_walk);
+}
+
+/// A walkthrough written with the repository's own instructions, in Read.
+fn next_walk_instructions(s: &mut Rundr) {
+    next_of(s, change_instructions);
+    s.settings.walk_layout = Settings::default().walk_layout;
+}
+
+/// The summary of a part-read change with two notes: three rows on one card and the notes as a link.
+fn next_summary(s: &mut Rundr) {
+    next_of(s, change_summary);
+}
+
+/// The summary of the same change with a walkthrough that asks for a close look at two steps: a fourth row.
+fn next_summary_look(s: &mut Rundr) {
+    next_of(s, change_summary_look);
+}
+
+/// The preview of sending a review: the Large dialog over Review.
+fn next_send(s: &mut Rundr) {
+    next_of(s, change_send_review);
+}
+
+/// "Replace walkthrough?" over the player (the setting is `next` before the dialog is asked for: it names what it does in that view's words).
+fn next_confirm(s: &mut Rundr) {
+    change_walk(s);
+    s.settings.changes_ui = crate::settings::ChangesUi::Next;
+    s.next_apply();
+    let _ = s.change_generate(false);
+}
+
+/// "Ask the agent" over Review, a question typed.
+fn next_ask(s: &mut Rundr) {
+    next_of(s, change_ask);
+}
+
+/// "Which agent?": the question was asked in a space that has two agents in the tab in front (Claude Code and omp), the one used last first.
+fn next_agents(s: &mut Rundr) {
+    use crate::change::ask::Ask;
+    use crate::requests::ask::{Agent, Pending};
+    next_of(s, change_ask);
+    let agent = |n: usize, name: &str, icon: &str, tab: &str| Agent { key: format!("pane{n}"), address: format!("t{n}"), name: name.to_owned(), icon: Some(icon.to_owned()), tint: false, tab: format!("tab{n}"), tab_title: tab.to_owned(), attached: true };
+    if let Some(v) = s.changes.get_mut("sp1") {
+        v.ask = Some(Ask::Pick(Pending { text: "[rundr] src/review/parse.rs:10-11 (new side, all changes): Why is the section trimmed here?".to_owned(), question: true, agents: vec![agent(2, "Claude Code", "claude", "herdr-core"), agent(3, "omp", "omp", "docs")], active: 0 }));
+    }
+}
+
+/// The walkthrough instructions dialog, open on the repository's own text.
+fn next_instructions_dialog(s: &mut Rundr) {
+    next_of(s, change_instructions);
+    let _ = s.open_instructions(Some("sp1".to_owned()), &mut rune::Tx::default());
+}
+
+/// The walkthrough instructions dialog over the classic Changes view.
+fn change_instructions_dialog(s: &mut Rundr) {
+    change_instructions(s);
+    let _ = s.open_instructions(Some("sp1".to_owned()), &mut rune::Tx::default());
 }
 
 #[cfg(test)]

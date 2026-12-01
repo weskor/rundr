@@ -40,18 +40,39 @@ Cargo rewrites the `ghostty-sys` source line in `Cargo.lock` while the patch is 
 
 `hc` (herdr-core) must be installed; rundr starts it if needed and shows an error view when it
 is missing or too old. Settings, keys and window state live in `$RUNDR_HOME` (default
-`~/.config/rundr`): `settings.json` (also edited by the Settings window, ⌘,; reloaded live),
+`~/.config/rundr`): `settings.json` (also edited by the Settings page, ⌘,; reloaded live),
 `keys.json` (herdr's `keys.json` format, merged over the defaults), `ui.json`, `view.json`,
 `agents.json` and `space-colors.json`. An older `settings.json` may still have keys rundr no longer reads (such as `lead`): they are
 ignored and not written back.
 
-**Narration.** `speak_narration` (`true` by default; the Settings window's "Speak narration", the mute button in the walkthrough player, and `m` there) reads a
+**The Settings page** (`app/src/settings_page/`; ⌘, or Ctrl+, or "Settings" in the sidebar's footer, `app.settings` with an optional section) is a page of the main
+window, as in OpenCode: it replaces the panes under the tab strip (the sidebar folds to its rail), a rail of sections at the left (Appearance, Terminal,
+Changes, Requests, Walkthrough, Notifications, Shortcuts, Machines) with a search that finds rows across all of them, each section a column of titled cards
+of rows (the words at the left, the control at the right). Escape (the search first), **Back to app**, or any tab, space or pane command returns. Every row
+edits `settings.json` at once and every field of it has a row (a test holds that); there is no separate Settings page. **Appearance** has the 47 colour
+themes as cards (searchable, with System/Light/Dark), the accent (the theme's own, or one of eight, which tints links, focus rings, selection and the primary
+button), zoom, the code font, the terminal font and size, coloured file icons and the Changes view (classic or next). **Shortcuts** lists every command with
+its keys, records a key when you press a row's key and then the new one (Escape cancels, Backspace takes a key off; a Changes-view sequence such as `space f`
+or `] l` is recorded key by key), says which command has a key you press and offers to reassign it, resets one command or all of them, and refuses a key that
+would give the Changes view two meanings for one key, saying so. It writes `keys.json` in the format rundr loads (an action named `none` takes a key away,
+and a `change` key of several words, `"space f"`, is a sequence); "Reset all" sets the old file aside as `keys.old-<time>.json`. **Notifications** has a
+switch for notifications and one for sound for each kind of alert (an agent needs you, an agent finished, a request's checks failed or passed, a comment, a
+review, conflicts, merged or closed) and a **Test** button for each that sends that notification (and plays its sound) through the path a real one takes;
+`RUNDR_NO_NOTIFY=1` and `RUNDR_NO_SOUND=1` still silence everything, a test included. A scene appends a line to the file `RUNDR_NOTIFY_LOG` names for each
+notification it would have sent.
+
+**The command palette** (Ctrl+Shift+P, ⌘⇧P) is OpenCode's list: a search row, group headers (Recent, Commands, Spaces, Tabs, Agents), 32 pt rows with the
+keys as caps at the end, and the commands last run first (`recent` in `ui.json`) before anything is typed. It ranks with `opencode-search`'s `fuzzysort`
+(fuzzysort 3.0.2, the matcher OpenCode's own lists use), so a query finds and orders what OpenCode's does. The keys help, machines, add machine, walkthrough
+instructions and send review dialogs use OpenCode's dialog and sheet presets, in both Changes views.
+
+**Narration.** `speak_narration` (`true` by default; the Settings page's "Speak narration", the mute button in the walkthrough player, and `m` there) reads a
 walkthrough's narration aloud with the system's speech engine (macOS: `AVSpeechSynthesizer`; elsewhere the setting does nothing). `narration_voice` is the
-identifier of the voice that speaks it (`com.apple.voice.compact.en-US.Samantha`; the Settings window's "Narration voice" lists the voices installed on the Mac); empty, or
+identifier of the voice that speaks it (`com.apple.voice.compact.en-US.Samantha`; the Settings page's "Narration voice" lists the voices installed on the Mac); empty, or
 a voice that is not installed, is the system's default voice for the narration's language (walkthroughs are written in English: the system's own English, else `en-US`).
 
 **Terminal text.** `font` (a family, or a comma-separated list; empty: the system's monospace, Menlo on a Mac) and `font_size` (points,
-13 by default) choose the face. `terminal_smoothing` (`"auto"`, `"on"`, `"off"`; also a row in the Settings window) is macOS font smoothing's
+13 by default) choose the face. `terminal_smoothing` (`"auto"`, `"on"`, `"off"`; also a row in the Settings page) is macOS font smoothing's
 stem thickening, which rune applies to its own text and herdr-app gets from CoreGraphics: each glyph's outline grows by a radius that rises with the
 ink's brightness and the size, so light text on a dark ground is as firm as the chrome beside it (a 13 pt stem at scale 1 gains about 0.3 px for graphite's
 text and 0.14 px for paper's). `auto` does what rune does to its own text on the platform (thicken on macOS; on Windows and Linux rune draws Chromium's weight, with no thickening, so `auto` is plain there), `on` and `off`
@@ -74,7 +95,7 @@ repositories only; a space on another machine says so.
 
 Review is a unified diff with syntax colours; a hunk's header is the signature git found above it (`path:line` when it found none), and unchanged
 lines between hunks are a bar that reads "N unchanged lines" and their line numbers. Lock files, deleted files and binary files start collapsed. Keys
-(single keys are in the `change` section of `keys.json`; sequences are fixed and listed in the keys help): `j` `k` rows, `gg` `G` ends, `Ctrl-d`
+(single keys are in the `change` section of `keys.json`; sequences are in `keys.json` too (the keys help lists them, the Settings page records them)): `j` `k` rows, `gg` `G` ends, `Ctrl-d`
 `Ctrl-u` half a page, `]c` `[c` hunks, `]` `[` files, `/` search then `n` `N` (smart case; Enter keeps it, Escape puts the cursor back), `Enter` or
 `z o` on a bar or a hunk's header opens lines (the file's two texts are read from git then), `z k` and `z j` on a bar open 20 more unchanged lines up or
 down (the bar's chevrons do the same), `z a` collapses a file, `m` marks the hunk under the cursor viewed and `M` every hunk of its file, `1`
@@ -107,7 +128,7 @@ than 900 points, comes back when there is room, is never drawn where it would le
 does not show it; `space t` opens it by hand in a narrow view as long as the diff keeps its 480.
 
 **Diff options** are a button in Review's header (the sliders icon, tooltip "Diff options") that opens the kit's menu: *Hide whitespace changes*, *Hide test files* (below), *Wrap lines*, the Diff style
-(Fill, Bars, Classic: the setting the Settings window has, mirrored) and the layout (Unified, Split; below). Each has a key (`space w`, `space h`, `space l`, `space y`, which steps the style, and `space v`; listed in the keys help) and a
+(Fill, Bars, Classic: the setting the Settings page has, mirrored) and the layout (Unified, Split; below). Each has a key (`space w`, `space h`, `space l`, `space y`, which steps the style, and `space v`; listed in the keys help) and a
 palette command (`change.option` with `whitespace`, `tests`, `wrap`, `style` or `layout`; "Toggle hide whitespace changes", "Toggle hide test files", "Toggle wrap lines", "Next diff style", "Toggle split view"), and is kept in `settings.json`
 (`change_hide_whitespace`, `change_hide_tests` and `change_wrap`, all off by default, `change_style` and `change_layout`) for every Changes view. **Hiding whitespace changes** is a display filter over the same diff, so hunk
 ids, notes and what `coverage.json` holds do not change: in a run of removed lines followed by added ones, a removed and an added line that are equal once every
@@ -335,11 +356,11 @@ in the agent directory (`~/.omp/agent`, the profile's or `PI_CODING_AGENT_DIR`) 
 whatever you configured: `apiKey` is the name of an environment variable (the literal text when it is unset) or `!<command>`, which omp runs as `/bin/sh -c` (10 seconds; stdout, trimmed, is the key) when a request needs it, in omp's own
 environment and with its `HOME`, so `apiKey: "!az account get-access-token --query accessToken -o tsv"` needs `~/.azure`, `PATH` and perhaps `AZURE_CONFIG_DIR`. omp orders credentials: `--api-key`, the `models.yml` key of the provider, a stored
 OAuth login, a stored API key, a registered fallback, the provider's environment variable, any other stored key. rundr calls a provider **custom** when that file gives it models of its own (decided from the file's provider ids, never from a
-name; only the ids are read, never a key or a header; an entry that only overrides a built-in provider with a base URL or a key is not custom; `models.yml` is read as block YAML or JSON, and the Settings window and `rundr explain models` say so when it
+name; only the ids are read, never a key or a header; an entry that only overrides a built-in provider with a base URL or a key is not custom; `models.yml` is read as block YAML or JSON, and the Settings page and `rundr explain models` say so when it
 is written another way). It is **usable** with no OAuth login and with no check of its credential: that is your own arrangement. An OAuth login wins where a provider has both. In Auto it is used only when it is your omp default; otherwise choose it.
 What differs in the run: the scratch agent directory also links the `models.yml` (never `mcp.json`, `config.yml`, extensions, skills or sessions); `HOME` is your own and `PATH` the parent's (an OAuth run keeps the scratch `HOME`); the environment
 also passes, when set, `AZURE_CONFIG_DIR`, `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_SUBSCRIPTION_ID`, `AWS_PROFILE`, `AWS_REGION`, `AWS_CONFIG_FILE`, `AWS_SHARED_CREDENTIALS_FILE`, `CLOUDSDK_CONFIG`, `GOOGLE_CLOUD_PROJECT`, `KUBECONFIG` and
-`SSH_AUTH_SOCK`, and the names in the setting **`explain_env`** (`settings.json`: an array of exact variable names, default empty: "extra environment variables passed to omp for custom providers"; the Settings window has a field for it;
+`SSH_AUTH_SOCK`, and the names in the setting **`explain_env`** (`settings.json`: an array of exact variable names, default empty: "extra environment variables passed to omp for custom providers"; the Settings page has a field for it;
 `rundr explain generate --explain-env=NAME,NAME`), even a name that looks like a secret, because you named it; no other key variable passes, `--api-key` is never given, and `HOME`, `PI_*` and `OMP_*` cannot be named. omp's config root is moved into the
 scratch directory (`PI_CONFIG_DIR` as a path from `HOME`; omp joins the two), so its logs and state are not written to your `~/.omp` (checked: `.desk/proof/custom-provider/`); omp still reads `~/.env`, which is yours, and a compiled add-on it
 has to unpack goes to the scratch directory when there is no trusted one in `~/.omp/natives`. The probe (one tiny real call to your provider, remembered in `omp-preflight-custom.json`, keyed by the model, omp's version, the flags, the overlay, your `models.yml`'s
@@ -374,7 +395,7 @@ the ordinary case on a Mac. If the login is somewhere else than this, run `rundr
 `rundr explain models [--json]` is the support tool: it prints every provider omp lists (`omp models --json`, chat models only) with its **kind** (`oauth`: `omp token <provider> --list` lists an account, only whether one exists is read and its name is never kept or shown;
 `custom`: "custom provider from your omp configuration; omp reports its tools" or "…; checked through a local probe" (what the last run with this `models.yml` found, else what its `api` and `compat` suggest; a run asks omp itself; `toolsOff` in the JSON); `not logged in`), its models as
 `provider/name` with your own omp default marked, and whether `claude` is on PATH and logged in with a subscription (`claude auth status`; no model is called by any of it; where it prints no login report at exit 0 the text is "claude is not logged in (or is
-configured for another provider through settings), so it is not used"). Nothing is kept on disk; the Settings window runs the same
+configured for another provider through settings), so it is not used"). Nothing is kept on disk; the Settings page runs the same
 call off the UI thread each time it opens.
 
 **Ask the agent about a selection.** In Review, `a` (the same key in the Read layout; `space a` is gone; the palette's "Ask the agent about this selection"; the small terminal icon button beside the
@@ -402,20 +423,28 @@ editing it (a new comment; the old one stays). **Only a fake `glab` has been use
 A second drawing of the Changes view, built on [OpenCode (Rune)](https://github.com/anomalyco/opencode-rune)'s `opencode-ui` and `opencode-code-view`, sits beside the classic one. It is **off by default**; the classic
 view is untouched. Turn it on with `"changes_ui": "next"` in `settings.json` (`"classic"` is the default), or for one launch with `RUNDR_CHANGES_UI=next` (the environment wins over the file; `settings.json` is
 reloaded live, so an open view is redrawn). Its code is `app/src/change/next/`; everything that is not drawing (rows, the cursor, notes, threads, ticks, dwell, the keys) is the classic view's, so the
-rules of reading and the key grammar hold in it unchanged. This first slice is the header and Review:
+rules of reading and the key grammar hold in it unchanged. It is complete: everything the classic view does, `next` does, in OpenCode's language (the table of each command, key and menu entry is in
+`.desk/proof/slice2b/DONE.md`).
 
-- The header is 48 pt: the tabs `Overview`, `Walkthrough 2/4` and `Review 4` at the left, the title after them, and at the right the spinner while something runs, `⋯` and close. There is no sub-bar and no key-hint
-  footer. `⋯` has Compare against…, Regenerate walkthrough…, Export notes, Send review…, Tell the agent, Diff options ▸ and Keyboard shortcuts. Overview and Walkthrough show the classic content under the new header.
-- Review has OpenCode's 48 pt toolbar (the tree toggle, the source, the numbers, the previous and next file, the layout, the file's viewed toggle), the tree beside the diff (no counts: they are in the tooltip; a letter
-  only for added, deleted and renamed; a viewed file is faint with a check), and a unified or split diff with one number column and no hunk header rows: a hunk's signature is the faint text of the "N unmodified lines"
-  row above it, and `]c` and `[c` stop at a hunk's first line. A file is ticked (viewed) from its sticky header, the toolbar or `M`, and only then; lines that were read keep a dimmer bar. Notes, drafts and threads are cards
-  under their line, and a `+` in the gutter starts a note. `/` opens a floating find bar.
+- The header is 48 pt: the tabs `Overview`, `Walkthrough 2/4` and `Review 4` at the left, the title after them with the request's number and, while a check fails, `1 check failing` (a press shows the checks), and at the right the notices that
+  apply, the spinner while something runs, `⋯` and close. There is no sub-bar and no key-hint footer. `⋯` is a menu with the keys as keycaps: Compare against…, Regenerate walkthrough…, Walkthrough instructions…, Walkthrough model…, Export notes,
+  Send review…, Refresh request, Tell the agent, Press Enter after it, Diff options ▸ (hide whitespace changes, hide test files, wrap, show discussion, unified, split) and Keyboard shortcuts.
+- Review has OpenCode's 48 pt toolbar (the tree toggle, the source, the numbers, the previous and next file, expand and collapse all, the layout, the file's viewed toggle), the tree beside the diff (no counts: they are in the tooltip; a letter
+  only for added, deleted and renamed; a viewed file is faint with a check; the funnel at the filter's end lists Changed files / All files and the kinds), and a unified or split diff with one number column and no hunk header rows: a hunk's
+  signature is the faint text of the "N unmodified lines" row above it, and `]c` and `[c` stop at a hunk's first line. A file is ticked (viewed) from its sticky header, the toolbar or `M`, and only then; lines that were read keep a dimmer bar. Notes,
+  drafts and threads are cards under their line, and a `+` in the gutter starts a note; a saved note has a `⋯` menu (Edit, Delete, Copy reference). `/` opens a floating find bar.
+- Walkthrough is the lesson as OpenCode draws a session: the step list, Read (a page of at most 696) and Play (the stage, the narration and a transport capsule beside the step's code), with its states.
+- Overview is the request as a settings page of at most 696: title, what it is, labels and reviewers, then Checks, Discussion, Description, Commits and By kind in cards of rows; a branch with no request gets the page with what applies.
+- Dialogs are OpenCode's: Send review (the preview that is the only way to send), Summary, Replace walkthrough?, Ask the agent and Which agent?, Walkthrough instructions, Search the repository and the keys help. Escape closes the top one and the keys are the
+  view's again; no key starts a generation or a send. The file jump (`space f`, `ctrl-p`) is OpenCode's quick open, the whole-file buffer is its code view, and the commit/source picker, the notes, the steps and the notices are its popovers.
+- Toasts are OpenCode's, at the window's lower right. States (loading, failed with `Try again`, empty, another machine) are a title, a sentence and at most one action.
 - The app's sidebar folds to its rail while a Changes tab is in front; opening it by hand is remembered.
-- Not in this slice: hiding whitespace changes and test files (the menu does not offer them), expand/collapse all. A saved note's Edit and Delete are two buttons that appear once the cursor is on its card (`e` and `d d` as before). See `.desk/proof/slice1/DONE.md`.
 
-The scenes are `next-review`, `next-review-split`, `next-notes`, `next-compose`, `next-thread`, `next-thread-split`, `next-menu`, `next-notes-pop`, `next-ticks`, `next-overview`, `next-walk`, `next-empty` and
-`next-loading`; `.desk/proof/slice1/commands.sh` draws them in both themes at 1000x700, 1280x800 and 1600x1000. The OpenCode crates are vendored in `vendor/opencode/` (`scripts/vendor-opencode.sh --check` proves the
-tree is upstream plus `vendor/opencode/patches`; `vendor/opencode/PATCHES.md` says what each patch is for), and `THIRD_PARTY_NOTICES.md` has their licence.
+The scenes are `next-review`, `next-review-split`, `next-notes`, `next-compose`, `next-thread`, `next-thread-split`, `next-menu`, `next-notes-pop`, `next-ticks`, `next-overview`, `next-overview-passing`, `next-overview-tell`,
+`next-overview-none`, `next-overview-caveats`, `next-overview-discussion`, `next-overview-kinds`, `next-walk*`, `next-read*`, `next-summary`, `next-summary-look`, `next-send`, `next-confirm`, `next-ask`, `next-agents`,
+`next-instructions-dialog`, `next-file-picker`, `next-buffer`, `next-grep`, `next-commits`, `next-uncommitted`, `next-kinds`, `next-tree-menu`, `next-request`, `next-stale`, `next-toasts`, `next-empty`, `next-loading`, `next-failed` and
+`next-remote`; `.desk/proof/slice2b/commands.sh` draws every screen, dialog, menu and state in both themes at 1280x800 and in dark at 1000x700, 1600x1000 and 900x600. The OpenCode crates are vendored in `vendor/opencode/`
+(`scripts/vendor-opencode.sh --check` proves the tree is upstream plus `vendor/opencode/patches`; `vendor/opencode/PATCHES.md` says what each patch is for), and `THIRD_PARTY_NOTICES.md` has their licence.
 
 ## Layout
 
@@ -505,7 +534,7 @@ A row focuses its terminal; right-click for peek, pin to the top, end the termin
 **Keep as tab** is in its menu), and a parent takes its most urgent sub-agent's place. The choice of sort is saved in `agents.json`.
 `agent.next` / `agent.prev` walk the agents in the order shown; a blocked agent is never hidden.
 
-**Footer.** `Settings` opens the Settings window. `Add machine` is herdr-app's `machine-add` mod (`machine_add.rs`): the hosts of `~/.ssh/config`
+**Footer.** `Settings` opens the Settings page. `Add machine` is herdr-app's `machine-add` mod (`machine_add.rs`): the hosts of `~/.ssh/config`
 to pick from, or how ssh reaches it typed in, each added with `hc machine add <target> --json`. When the machine needs something
 first (herdr-core installed there, a password, a new host key) the same command runs in a terminal of the core, shown over the
 window, where the person answers it. A Mac that was added gets herdr's one note: macOS asks on its own screen before anything reads Desktop,
@@ -594,8 +623,7 @@ It changes nothing in a window that really has the lights, and rune's headless w
 them): `empty`, `pane`, `split`, `palette`, `toast`, `toasts`, `needs-you`, `confirm`, `peek`,
 `rail` (the sidebar folded), `avatars` (nine spaces outside any repository: the six hues, the first again, a Japanese name, an accented one, `ß`, and the home folder's `~`), `names` (how a space is named, from a real sidebar with other names), `trees` (two repositories of one name, a worktree, agents of every state), `sidebar` (herdr-app's sidebar in full: worktrees nested under their main checkout, ahead and behind, a request line, a header per machine, an agent in each group; golden at 1000x900) and `sidebar-local` (the same with every space on this computer, as in herdr-app's own screenshot). `change-review` (a synthetic change of four files: two hunks with signatures and a collapsed run between them, a second file, a lock file and a deleted file), `change-steps` (that with a walkthrough of three steps, one over unchanged lines), `change-steps-seen` (that part way read, and a second space's chip), `change-empty` and `change-loading` show the Changes view from literal data, with no git; their sessions live under `$RUNDR_HOME/explain`. They have no goldens yet (those are drawn on a Mac).
 `change-plan` (the card of a change with no walkthrough, saying before a run what will be used: "Uses Auto: omp · anthropic/claude-sonnet-5-5") and `change-auth-failed` (the card after a run that could not use its model CLI: the whole
-reason as selectable text, "Try again" and "Choose model…"; the failure is fixed data, since a scene calls no CLI). Both are checked through `--tree` in `app/tests/change.rs`; they have no golden yet (goldens are drawn on a Mac). The Settings window
-is a window of its own that `--scene` cannot draw, so its "Walkthrough model" section is held by in-process layout tests in `app/src/settings_window.rs` (every row ends inside its window at 520, 560 and 900 points, for every pick and state).
+reason as selectable text, "Try again" and "Choose model…"; the failure is fixed data, since a scene calls no CLI). Both are checked through `--tree` in `app/tests/change.rs`; they have no golden yet (goldens are drawn on a Mac). The Settings page has a scene for each section (`settings` and `settings-appearance`, `settings-terminal`, `settings-changes`, `settings-requests`, `settings-walkthrough`, `settings-notifications`, `settings-shortcuts`, `settings-machines`; the theme cards are read back by `app/tests/themes.rs`), and its rows are held by in-process tests in `app/src/settings_page/tests.rs` (every field of `Settings` has a row, every row is drawn and ends inside the window at 1000, 1280 and 1600 points, each control writes `settings.json`, the shortcut editor records, refuses, reassigns and resets). `palette-recent`, `help`, `machines`, `add-machine` and `change-instructions-dialog` draw the palette with recent commands and the dialogs in OpenCode presets.
 `change-options` (`change-review` with the Diff options menu open), `change-spaces` and `change-spaces-hidden` (a second synthetic change of three files, with whitespace-only changes and a 300-character line, with them shown and hidden), `change-wrap` (the same with lines wrapped) and `change-ticks` (the same with two files ticked and collapsed and one that was pushed to since: the "Updated" badge) are drawn from fixed data as the others are; `change-options` and `change-ticks` have goldens (drawn on a Mac). `change-split` (a third synthetic change, made for the split layout: a changed pair, a run of three removed lines against two added, a pure addition, a pure removal, a reindented block, two long lines and an added file; the layout is `split`, and the scene needs a window wide enough for two halves beside the file tree, so its golden test is at 1600x1000) is checked through `--tree` in `app/tests/change.rs`; its goldens are drawn on a Mac, like the others'.
 `change-spaces-steps` (the whitespace fixture with the changes hidden and a walkthrough of four steps whose first lines are whitespace-only: a removed half of a pair, an added half, a hunk that is one bar and a file that is one) shows where the rail, "Open in Review", a note, the tree and search land under "Hide whitespace changes"; it has no golden.
 `change-walk-look` (the player over a walkthrough whose second and third steps ask for a close look, with a rest of two groups, on its second step: the strip, the rail's badges and the scrubber's dots), `change-rest` (Review over the same walkthrough, part read, with the first group of "The rest" open on its files) and `change-summary-look` (the Summary over it, listing the two look-closely steps, one read and one not; its export is the golden `app/tests/golden/notes-export-look.md`) are drawn from the fixture (`fixture::walkthrough_look`) like the others; no golden pictures yet (drawn on a Mac).
@@ -618,6 +646,13 @@ The golden tests draw each scene headless in light and dark and compare it with 
 `app/tests/golden/`, allowing 12 levels per channel on up to 200 pixels. A scene's terminals use IBM Plex Mono (shipped
 with the app, so a family named `IBM Plex Mono` in `settings.json` works too). They run on macOS,
 where the goldens are made, and skip elsewhere.
+
+**Themes, icons and fonts.** The whole window, the terminal's ground, ink, cursor and selection, the space tiles and the agent status colours come from one of OpenCode's 47 colour themes, each with a
+light and a dark half (`color_theme` in `settings.json`, default `oc-2`). Settings has a **Theme** row that opens a searchable picker with swatches and live preview (Escape puts the saved theme back), and the
+command palette has **Theme…**. Scenes take `--theme <id>` (`--theme dracula`, `--theme nord:light`; `light` and `dark` alone are the appearance as before). The terminal's 16 ANSI colours are rundr's own
+and do not change with the theme. Menus on right-click are drawn by the app on every OS. **Coloured file icons** (`coloured_file_icons`, default on; Settings has the switch) draws OpenCode's coloured file
+badges in lists and headers; trees stay grey. The terminal font accepts `OpenMono` and `OpenMono Nerd Font` (Settings, Font), and `code_font` (`""` or `OpenMono`; Settings, Code font) is the diff's.
+Licences of the icons and fonts: `THIRD_PARTY_NOTICES.md`; the rules: `docs/design-system.md`.
 
 ```sh
 cargo test -p rundr --test golden                          # compare

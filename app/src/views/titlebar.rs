@@ -6,7 +6,8 @@
 use super::data::{self, TabInfo};
 use crate::change::CHANGES_TAB;
 use crate::state::Rundr;
-use rune::{Cx, Drag, El, PopupItem, PopupMenu, Tx, icon, row, text};
+use opencode_ui::focus::FocusExt as _;
+use rune::{Cx, Drag, El, Tx, icon, row, text};
 use rune_kit::shell::{TabItem, TabItemStatus, TabOrientation, TabReorder, TabStrip, WindowTitlebar};
 use rune_kit::{ControlSize, IconButton, IconButtonVariant, Kit};
 use rune_theme_opencode::icons as ic;
@@ -77,23 +78,7 @@ fn item_of<'a>(s: &Rundr, info: &'a TabInfo, k: &Kit) -> TabItem<'a, Rundr> {
     };
     item.decorate(move |e, _| {
         let id = id.clone();
-        e.on_secondary_press(move |_: &mut Rundr, press, tx: &mut Tx| {
-            let id = id.clone();
-            let menu = PopupMenu::new()
-                .item(PopupItem::new("rename", "Rename"))
-                .item(PopupItem::new("settle", "Put away"))
-                .separator()
-                .item(PopupItem::new("close", "Close tab"));
-            tx.popup_menu(menu, press, move |s: &mut Rundr, picked, tx| {
-                let (name, args) = match picked.as_deref() {
-                    Some("rename") => ("tab.rename", json!({ "id": id })),
-                    Some("settle") => ("tab.settle", json!({ "id": id })),
-                    Some("close") => ("tab.close", json!({ "id": id })),
-                    _ => return,
-                };
-                s.run(name, args, tx);
-            });
-        })
+        e.on_secondary_press(move |s: &mut Rundr, press, tx: &mut Tx| crate::menus::tab(s, &id, [press.x, press.y], tx))
     })
 }
 
@@ -109,14 +94,7 @@ fn changes_item<'a>(s: &'a Rundr) -> TabItem<'a, Rundr> {
         let e = e
             .on_drag(|_: &mut Rundr, _: &mut Drag, _: &mut Tx| {})
             .offset(0.0, 0.0)
-            .on_secondary_press(|_: &mut Rundr, press, tx: &mut Tx| {
-                let menu = PopupMenu::new().item(PopupItem::new("close", "Close tab"));
-                tx.popup_menu(menu, press, |s: &mut Rundr, picked, tx| {
-                    if picked == Some("close") {
-                        s.run("tab.close", json!({ "id": CHANGES_TAB }), tx);
-                    }
-                });
-            });
+            .on_secondary_press(|s: &mut Rundr, press, tx: &mut Tx| crate::menus::changes_tab(s, [press.x, press.y], tx));
         super::tip_keys(&s.keymap, e, &tip, Some("change.open"))
     })
 }
@@ -141,7 +119,7 @@ fn changes_button(s: &Rundr, k: &Kit) -> El {
         .radius(k.radius.md)
         .fill(rune::Color::TRANSPARENT)
         .focusable(true)
-        .focus_ring(2.0, 2.5, c.border_focus)
+        .focus_default(crate::theme::pal(k.dark))
         .child(mark)
         .child(text("Open changes").key("label").font(k.ty.text_xsmall_medium).color(c.text_muted).a11y_hidden())
         .hover(c.hover)
