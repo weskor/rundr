@@ -14,6 +14,7 @@
 use super::super::commitpick::Entry;
 use super::super::overview::{self, Item, Section, check_key, commit_key, grouped, took};
 use super::super::overview_view::{problem_words, state_word};
+use super::super::{mermaid, mermaid_view};
 use super::super::view::leaves_keys;
 use super::super::{ChangeView, Load, discuss, uncommitted};
 use crate::requests::Fetch;
@@ -371,22 +372,33 @@ fn discussion(p: &Pal, v: &ChangeView, space: &str, cursor: Option<Item>) -> Opt
 }
 
 /// The description as the kit draws Markdown on OpenCode's type: headings, lists, code, tables, task lists (read-only), links that may be pressed (see
-/// `overview::sanitize`).
-fn description_body(p: &Pal, source: &str, host: &str) -> El {
-    let host_for_open = host.to_owned();
-    Markdown::new(overview::sanitize(source, host))
-        .style(markdown_style(p, p.text, CONTENT_W - 32.0))
-        .autolink(false)
-        .tasks_read_only()
-        .selectable(true)
-        .scroll_wide(true)
-        .on_link_tx(move |s: &mut Rundr, url: &str, tx: &mut Tx| {
-            s.change_open_link(url, &host_for_open);
-            tx.blur();
-        })
-        .link_help(|url| Some(url.to_owned()))
-        .build(kit(p))
-        .key("overview-markdown")
+/// `overview::sanitize`). A fenced ```` ```mermaid ```` block is a diagram (see `mermaid_view`): the text is cut at each one and the Markdown draws what is
+/// between; a description with none is one Markdown as it always was.
+fn description_body(p: &Pal, v: &ChangeView, space: &str, source: &str, host: &str) -> El {
+    let style = markdown_style(p, p.text, CONTENT_W - 32.0);
+    let safe = overview::sanitize(source, host);
+    let safe = mermaid::guard(&safe).unwrap_or(safe);
+    let draw = |markdown: String, key: String| {
+        let host_for_open = host.to_owned();
+        Markdown::new(markdown)
+            .style(style.clone())
+            .autolink(false)
+            .tasks_read_only()
+            .selectable(true)
+            .scroll_wide(true)
+            .on_link_tx(move |s: &mut Rundr, url: &str, tx: &mut Tx| {
+                s.change_open_link(url, &host_for_open);
+                tx.blur();
+            })
+            .link_help(|url| Some(url.to_owned()))
+            .build(kit(p))
+            .key(key)
+    };
+    let site = mermaid_view::Site { v, k: kit(p), style: style.clone(), space, scope: "overview".to_owned(), width: CONTENT_W - 32.0 };
+    match site.flow(&safe, |range, i| draw(safe[range].to_owned(), format!("overview-markdown-{i}"))) {
+        Some(runs) => col().key("overview-markdown").w_full().gap(12.0).children(runs),
+        None => draw(safe.clone(), "overview-markdown".to_owned()),
+    }
 }
 
 fn description(p: &Pal, body: El, note: Option<String>) -> El {
@@ -533,14 +545,14 @@ pub fn build(s: &Rundr, v: &ChangeView, p: &'static Pal, space: &str) -> El {
             }
             let (body, note) = match details {
                 Some(d) if d.description.trim().is_empty() => (plain(p, "overview-no-description", "No description."), None),
-                Some(d) => (description_body(p, &d.description, host), d.description_cut.then(|| "cut at 200 KB".to_owned())),
+                Some(d) => (description_body(p, v, space, &d.description, host), d.description_cut.then(|| "cut at 200 KB".to_owned())),
                 None => (unread(p, fetch), None),
             };
             page = page.child(description(p, body, note).drawn_rect_into(top(Section::Description)));
         }
         None => {
             let (_, body) = v.first_commit().unwrap_or(("", ""));
-            let (body, note) = if body.trim().is_empty() { (plain(p, "overview-no-description", "No description."), None) } else { (description_body(p, body, ""), Some("from the first commit".to_owned())) };
+            let (body, note) = if body.trim().is_empty() { (plain(p, "overview-no-description", "No description."), None) } else { (description_body(p, v, space, body, ""), Some("from the first commit".to_owned())) };
             page = page.child(description(p, body, note).drawn_rect_into(top(Section::Description)));
             top(Section::Checks).set([0.0; 4]);
             top(Section::Discussion).set([0.0; 4]);

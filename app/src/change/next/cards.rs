@@ -211,6 +211,7 @@ fn byline(p: &Pal, note: &Note, now_ms: u64) -> El {
 fn markdown(p: &Pal, source: &str, host: &str) -> El {
     let host = host.to_owned();
     let safe = overview::sanitize(source, &host);
+    let safe = super::super::mermaid::cap(&safe).unwrap_or(safe);
     Markdown::new(safe)
         .style(MarkdownStyle::from_kit(kit(p)).body_font(BODY).code_block_font(SMALL))
         .autolink(false)

@@ -12,6 +12,9 @@ pub struct Arg {
 pub struct Command {
     pub name: &'static str,
     pub args: &'static [Arg],
+    /// The command's reference help, for whoever runs it by name: its arguments, their defaults and the literal values they take. Never shown in the window: the palette
+    /// says what a command does in its own words (`views::palette_about`).
+    #[cfg_attr(not(test), expect(dead_code, reason = "the reference text of the table: nothing in the window reads it, the palette's tests hold it apart from what the palette says"))]
     pub about: &'static str,
 }
 
@@ -34,6 +37,7 @@ pub const COMMANDS: &[Command] = &[
     cmd("space.close", &[opt("id"), opt("confirmed")], "Close a space and end its terminals (asks first unless confirmed)."),
     cmd("space.rename", &[opt("id"), opt("name")], "Rename a space (asks when no name; an empty name: called after where its first terminal is again)."),
     cmd("space.move", &[req("id"), req("index")], "Move a space to a position (1 = first)."),
+    cmd("worktree.new", &[opt("space")], "Make a git worktree for a new or an existing branch of a space's repository (default: the selected space), and open it as a space. Never deletes or changes your checkout."),
     cmd("tab.new", &[opt("name"), opt("space"), opt("folder"), opt("argv"), opt("task")],
         "Make a tab in a space (default: the selected one) with a terminal in folder (default: the focused terminal's), optionally an agent (argv) and its first message (task)."),
     cmd("tab.close", &[opt("id"), opt("confirmed")], "Close a tab and end its terminals."),
@@ -64,6 +68,9 @@ pub const COMMANDS: &[Command] = &[
     cmd("terminal.copy", &[], "Copy the focused terminal's selection."),
     cmd("terminal.paste", &[], "Paste into the focused terminal."),
     cmd("terminal.paste_image", &[], "Ctrl+V: the clipboard's image as a file on the focused terminal's machine, when that's another one; otherwise Ctrl+V goes to the terminal."),
+    cmd("terminal.find", &[], "Search the focused terminal's screen and scrollback."),
+    cmd("terminal.prompt-prev", &[], "Scroll to the previous prompt the shell marked."),
+    cmd("terminal.prompt-next", &[], "Scroll to the next prompt the shell marked."),
     cmd("agent.focus", &[req("terminal")], "Show an agent (sub-agents too)."),
     cmd("agent.next", &[], "Show the next agent, in the order the agents list shows them."),
     cmd("agent.prev", &[], "Show the previous agent."),
@@ -108,6 +115,7 @@ pub const COMMANDS: &[Command] = &[
     cmd("app.palette", &[], "Open the command palette: every command by name, with its key."),
     cmd("app.settings", &[opt("section")], "Open the settings page, at a section (\"walkthrough-model\": which provider and model make walkthroughs)."),
     cmd("app.machines", &[], "Show the machines the core knows and whether they are connected."),
+    cmd("app.open_in", &[opt("with")], "Open the folder you are in, or the file and line the Changes view is on, in your editor."),
     cmd("machine.add", &[], "Add a machine you reach over ssh (`hc machine add`): pick a host from ~/.ssh/config or type how ssh reaches it."),
     cmd("app.reset", &[], "The escape hatch: set keys.json and the saved view aside, back to the default keys and screen."),
     cmd("app.theme", &[req("name")], "Use a theme: dark, light or system."),
@@ -186,6 +194,7 @@ pub fn palette_entries() -> Vec<(String, String)> {
     add("New space", "space.new");
     add("Close space", "space.close");
     add("Rename space", "space.rename");
+    add("New worktree\u{2026}", "worktree.new");
     add("Next space", "space.next");
     add("Previous space", "space.prev");
     add("New tab", "tab.new");
@@ -206,6 +215,9 @@ pub fn palette_entries() -> Vec<(String, String)> {
     add("Open terminal in a tab", "terminal.open");
     add("Copy", "terminal.copy");
     add("Paste", "terminal.paste");
+    add("Find in terminal", "terminal.find");
+    add("Jump to previous prompt", "terminal.prompt-prev");
+    add("Jump to next prompt", "terminal.prompt-next");
     add("Next agent", "agent.next");
     add("Previous agent", "agent.prev");
     add("Open changes", "change.open");
@@ -246,6 +258,8 @@ pub fn palette_entries() -> Vec<(String, String)> {
     add("Show the keys", "app.help");
     add("Settings", "app.settings");
     add("Machines", "app.machines");
+    add("Open in editor", "app.open_in");
+    add("Show in file manager", "app.open_in:files");
     add("Add machine", "machine.add");
     add("Theme: dark", "app.theme:dark");
     add("Theme: light", "app.theme:light");

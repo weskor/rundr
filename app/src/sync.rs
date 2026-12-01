@@ -5,7 +5,6 @@
 use crate::settings::{self, Settings};
 use crate::state::Rundr;
 use rune::Tx;
-use rundr_term::LinkTarget;
 use std::time::{Duration, Instant};
 
 const POLL: Duration = Duration::from_millis(500);
@@ -34,6 +33,10 @@ impl Rundr {
         self.tracker.hold(&rows);
         if self.tracker.track(&rows, rundr_core::model::now_ms()) || self.tracker.prune_pins(&self.kids()) {
             self.save_tracker();
+        }
+        let kids = self.kids();
+        if crate::agents::forget_ended(&mut self.ui.agents_open, &kids) {
+            self.save_ui();
         }
     }
 
@@ -142,21 +145,8 @@ impl Rundr {
             self.aged = now;
             changed = true;
         }
+        // The unfolded agent rows' times count up by the second.
+        changed |= self.activity_tick();
         changed
-    }
-
-    // ---- links ------------------------------------------------------------------
-
-    /// A link in terminal text: a terminal address peeks, anything else opens.
-    pub fn open_link(&mut self, link: LinkTarget) {
-        match link {
-            LinkTarget::Terminal(address) => {
-                // The terminal already resolved the word to a live address.
-                if self.live.contains_key(&address) {
-                    self.open_overlay(crate::state::Overlay::Peek { address });
-                }
-            }
-            LinkTarget::External(target) => rundr_term::links::open(&target),
-        }
     }
 }

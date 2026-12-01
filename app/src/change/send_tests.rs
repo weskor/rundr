@@ -234,7 +234,7 @@ fn the_closing_summary_and_the_notes_list_carry_the_button_and_a_reason_beside_i
         if opener == "summary" { s.change_open_summary("sp1", &mut tx) } else { s.change_layer_act("sp1", super::keys::Act::OpenNotes, &mut tx) };
         let rt = window(s);
         let button = element(&rt, super::sendview::BUTTON).unwrap_or_else(|| panic!("{opener}: the button is there"));
-        assert!(button.focusable, "{opener}: it presses");
+        assert!(button.role == "button" && !button.inert, "{opener}: it presses (a preset's ghost button: the keys stay with the view)");
         assert!(texts(&rt).iter().any(|t| t == "Send review\u{2026}"), "{opener}: {:?}", texts(&rt));
         assert!(element(&rt, super::sendview::CAVEAT).is_none(), "{opener}: nothing is wrong, so no reason");
         // The same with the request merged: the button is there, off, with the reason beside it in the caveat's look.
@@ -243,7 +243,7 @@ fn the_closing_summary_and_the_notes_list_carry_the_button_and_a_reason_beside_i
         if opener == "summary" { s.change_open_summary("sp1", &mut tx) } else { s.change_layer_act("sp1", super::keys::Act::OpenNotes, &mut tx) };
         let rt = window(s);
         let button = element(&rt, super::sendview::BUTTON).unwrap_or_else(|| panic!("{opener}: the button is still there"));
-        assert!(!button.focusable, "{opener}: and cannot be pressed");
+        assert!(button.inert, "{opener}: and cannot be pressed");
         let reason = element(&rt, super::sendview::CAVEAT).unwrap_or_else(|| panic!("{opener}: the reason"));
         assert_eq!(reason.help.as_deref(), Some("The request is merged, so there is nothing to send to"));
         assert_eq!(reason.label.as_deref(), Some("Caveat: The request is merged, so there is nothing to send to"));

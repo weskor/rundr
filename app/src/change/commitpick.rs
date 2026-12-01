@@ -153,7 +153,7 @@ pub fn entries(v: &ChangeView, now_ms: u64) -> Vec<Entry> {
 }
 
 /// Case-insensitive subsequence matching, contiguous runs and word starts first: the kit's combobox scoring.
-pub(super) fn score(query: &str, value: &str) -> Option<i32> {
+pub(crate) fn score(query: &str, value: &str) -> Option<i32> {
     let needle: Vec<char> = query.chars().collect();
     let (mut n, mut score, mut previous, mut boundary) = (0, 0, false, true);
     for c in value.to_lowercase().chars() {

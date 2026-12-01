@@ -40,6 +40,7 @@ pub mod fixture_caveats;
 pub mod fixture;
 pub mod fixture_discuss;
 pub mod fixture_commits;
+pub mod fixture_mermaid;
 pub mod fixture_split;
 pub mod fixture_ws;
 pub mod generate;
@@ -51,6 +52,8 @@ pub mod layout;
 pub mod note;
 pub mod notes;
 pub mod pan;
+pub mod mermaid;
+pub mod mermaid_view;
 pub mod panels;
 pub mod plan;
 pub mod playback;
@@ -110,6 +113,8 @@ mod commits_tests;
 mod ticks_tests;
 #[cfg(test)]
 mod overview_tests;
+#[cfg(test)]
+mod mermaid_tests;
 #[cfg(test)]
 mod instructions_tests;
 #[cfg(test)]
@@ -505,6 +510,8 @@ pub struct ChangeView {
     pub overview: overview::State,
     /// The Read layout of Walkthrough mode: the page's cursor, what is lit, what is unfolded and where the last frame drew it (see `read`).
     pub read: read::State,
+    /// The zoom of each diagram drawn from a fence of a step's narration or the description (see `mermaid_view`).
+    pub mermaid: mermaid_view::Panes,
     /// The stale excerpts whose old text is shown, by (step, excerpt): see `stale`.
     pub stale_open: BTreeSet<(usize, usize)>,
     /// What is known of the working tree, on the range's view: the last look at it and how fresh the uncommitted changes shown are (see `uncommitted`).
@@ -599,6 +606,7 @@ impl ChangeView {
             commits: commits::Commits::default(),
             overview: overview::State::default(),
             read: read::State::default(),
+            mermaid: mermaid_view::Panes::default(),
             stale_open: BTreeSet::new(),
             worktree: uncommitted::State::default(),
             notices: BTreeMap::new(),

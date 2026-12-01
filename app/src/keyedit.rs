@@ -201,8 +201,17 @@ pub fn title_of(action: &str) -> String {
         return act.title().to_owned();
     }
     if let Some(text) = action.strip_prefix("send:") {
-        let shown: String = text.chars().map(|c| if c.is_control() { '\u{2423}' } else { c }).collect();
-        return format!("Type {shown:?} into the terminal");
+        // What the key sends, as a person reads a control key: `^W`, `Esc b`.
+        let shown: String = text
+            .chars()
+            .map(|c| match c {
+                '\u{1b}' => "Esc ".to_owned(),
+                '\u{7f}' => "Del ".to_owned(),
+                c if c < ' ' => format!("^{}", char::from((c as u8) + 64)),
+                c => c.to_string(),
+            })
+            .collect();
+        return format!("Type \u{201c}{}\u{201d} into the terminal", shown.trim_end());
     }
     let (name, value) = action.split_once(':').unwrap_or((action, ""));
     match (name, value) {
@@ -284,7 +293,7 @@ fn home_of(id: &str, defaults: &Keymap) -> &'static str {
     let name = id.split(':').next().unwrap_or(id);
     if name.starts_with("change.") && !matches!(name, "change.open" | "change.close" | "change.instructions" | "change.generate" | "change.send") {
         "change"
-    } else if matches!(name, "terminal.copy" | "terminal.paste" | "terminal.paste_image") {
+    } else if matches!(name, "terminal.copy" | "terminal.paste" | "terminal.paste_image" | "terminal.find" | "terminal.prompt-prev" | "terminal.prompt-next") {
         "terminal"
     } else {
         "global"
@@ -785,5 +794,27 @@ mod tests {
             let back = crate::keys::chord_of(&chord_words(&chord)).unwrap_or_else(|e| panic!("{spec}: {e}"));
             assert!(chord.same_keys(&back, KeyPlatform::current()), "{spec} -> {} -> {back:?}", chord_words(&chord));
         }
+    }
+
+    /// The keys help and the editor name every default key in words a person reads: the title of no action holds a command's name, a `name:value` shorthand, a
+    /// quote's escape or a bare control character.
+    #[test]
+    fn no_default_key_is_named_by_a_command_id_or_a_control_character() {
+        let keymap = crate::keys::Keymap::defaults();
+        let listing = keymap.listing();
+        assert!(listing.len() > 30);
+        for (_, label, action) in listing {
+            let title = title_of(&action);
+            let bare = title.split_whitespace().any(|w| w.len() > 3 && w.contains(['.', '_']) && !w.ends_with('.'));
+            assert!(!bare && !title.contains("\\u{") && !title.contains(&action) && !title.chars().any(char::is_control) && title.chars().next().is_some_and(char::is_uppercase), "{label} -> {action}: {title:?}");
+        }
+    }
+
+    #[test]
+    fn a_key_that_types_a_control_character_says_it_as_a_person_reads_it() {
+        assert_eq!(title_of("send:\u{17}"), "Type \u{201c}^W\u{201d} into the terminal");
+        assert_eq!(title_of("send:\u{1b}b"), "Type \u{201c}Esc b\u{201d} into the terminal");
+        assert_eq!(title_of("send:ls\r"), "Type \u{201c}ls^M\u{201d} into the terminal");
+        assert_eq!(title_of("tab.select:3"), "Go to tab 3");
     }
 }

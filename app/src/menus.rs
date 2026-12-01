@@ -18,19 +18,29 @@ fn keyed(s: &Rundr, id: &str, title: &str, action: &str) -> Item {
     }
 }
 
-/// The terminal's: copy and paste, the pane's splits, zoom, and close.
-pub fn terminal(s: &mut Rundr, at: [f32; 2], tx: &mut Tx) {
-    let menu = Menu::new("Terminal")
-        .width(260.0)
+/// The terminal's: copy and paste, the pane's splits, zoom, where it is open in an editor or the file manager (the terminal at `address`'s working directory, where
+/// it is known and on this computer), and close.
+pub fn terminal(s: &mut Rundr, address: &str, at: [f32; 2], tx: &mut Tx) {
+    let mut menu = Menu::new("Terminal")
+        .min_width(260.0)
         .item(keyed(s, "copy", "Copy", "terminal.copy"))
         .item(keyed(s, "paste", "Paste", "terminal.paste"))
         .separator()
         .item(keyed(s, "right", "Split right", "pane.split:right"))
         .item(keyed(s, "down", "Split down", "pane.split:down"))
         .item(keyed(s, "zoom", "Zoom pane", "pane.zoom"))
-        .separator()
-        .item(keyed(s, "close", "Close pane", "pane.close").danger(true));
-    s.context_menu(menu, at, tx, |s: &mut Rundr, picked, tx| {
+        .separator();
+    let place = s.open_in_terminal(address);
+    if let Some(place) = &place {
+        menu = crate::open_in::menu::add(s, menu, place).separator();
+    }
+    let menu = menu.item(keyed(s, "close", "Close pane", "pane.close").danger(true));
+    s.context_menu(menu, at, tx, move |s: &mut Rundr, picked, tx| {
+        if let (Some(id), Some(place)) = (picked, &place)
+            && crate::open_in::menu::pick(s, id, place)
+        {
+            return;
+        }
         let action = match picked {
             Some("copy") => "terminal.copy",
             Some("paste") => "terminal.paste",
@@ -52,6 +62,13 @@ pub fn space(s: &mut Rundr, space: &str, request: bool, at: [f32; 2], tx: &mut T
     if s.instructions_repo(space).is_some() {
         menu = menu.item(Item::new("instructions", crate::change::instructions::MENU_LABEL));
     }
+    // A worktree is made on this computer, in a repository there: a space on another machine shows the row off with its reason, one outside git has none.
+    if s.change_is_remote(space) {
+        // Wide enough for each disabled row's label and its reason side by side ("Open in Cursor" is the longest).
+        menu = menu.width(400.0).item(Item::new("worktree", crate::worktree_dialog::MENU_LABEL).enabled(false).note(crate::worktree_dialog::REMOTE_ONLY));
+    } else if s.worktree_repo_known(space) {
+        menu = menu.item(keyed(s, "worktree", crate::worktree_dialog::MENU_LABEL, "worktree.new"));
+    }
     if request {
         let tell = s.tell_setting(space);
         menu = menu
@@ -63,18 +80,30 @@ pub fn space(s: &mut Rundr, space: &str, request: bool, at: [f32; 2], tx: &mut T
     } else {
         menu = menu.separator();
     }
+    let place = s.open_in_space(space);
+    if let Some(place) = &place {
+        menu = crate::open_in::menu::add(s, menu, place).separator();
+    }
     let menu = menu.item(Item::new("rename", "Rename")).separator().item(Item::new("close", "Close space").danger(true));
     let space = space.to_owned();
-    s.context_menu(menu, at, tx, move |s: &mut Rundr, picked, tx| match picked {
-        Some("tab") => s.run("tab.new", json!({ "space": space }), tx),
-        Some("change") => s.run("change.open", json!({ "space": space }), tx),
-        Some("instructions") => s.run("change.instructions", json!({ "space": space }), tx),
-        Some("request") => s.run("request.open", json!({ "space": space }), tx),
-        Some("tell") => s.run("request.tell", json!({ "space": space }), tx),
-        Some("tell-enter") => s.run("request.tell_enter", json!({ "space": space }), tx),
-        Some("rename") => s.run("space.rename", json!({ "id": space }), tx),
-        Some("close") => s.run("space.close", json!({ "id": space }), tx),
-        _ => {}
+    s.context_menu(menu, at, tx, move |s: &mut Rundr, picked, tx| {
+        if let (Some(id), Some(place)) = (picked, &place)
+            && crate::open_in::menu::pick(s, id, place)
+        {
+            return;
+        }
+        match picked {
+            Some("tab") => s.run("tab.new", json!({ "space": space }), tx),
+            Some("change") => s.run("change.open", json!({ "space": space }), tx),
+            Some("instructions") => s.run("change.instructions", json!({ "space": space }), tx),
+            Some("worktree") => s.run("worktree.new", json!({ "space": space }), tx),
+            Some("request") => s.run("request.open", json!({ "space": space }), tx),
+            Some("tell") => s.run("request.tell", json!({ "space": space }), tx),
+            Some("tell-enter") => s.run("request.tell_enter", json!({ "space": space }), tx),
+            Some("rename") => s.run("space.rename", json!({ "id": space }), tx),
+            Some("close") => s.run("space.close", json!({ "id": space }), tx),
+            _ => {}
+        }
     });
 }
 
@@ -110,11 +139,21 @@ pub fn sub_agent(s: &mut Rundr, address: &str, at: [f32; 2], tx: &mut Tx) {
     });
 }
 
-/// A tab's: rename it, put it away, close it.
+/// A tab's: rename it, put it away, where it is open in an editor or the file manager (its focused pane's folder, else its space's), close it.
 pub fn tab(s: &mut Rundr, id: &str, at: [f32; 2], tx: &mut Tx) {
-    let menu = Menu::new("Tab").item(Item::new("rename", "Rename")).item(Item::new("settle", "Put away")).separator().item(Item::new("close", "Close tab").danger(true));
+    let mut menu = Menu::new("Tab").item(Item::new("rename", "Rename")).item(Item::new("settle", "Put away")).separator();
+    let place = s.open_in_tab(id);
+    if let Some(place) = &place {
+        menu = crate::open_in::menu::add(s, menu, place).separator();
+    }
+    let menu = menu.item(Item::new("close", "Close tab").danger(true));
     let id = id.to_owned();
     s.context_menu(menu, at, tx, move |s: &mut Rundr, picked, tx| {
+        if let (Some(picked), Some(place)) = (picked, &place)
+            && crate::open_in::menu::pick(s, picked, place)
+        {
+            return;
+        }
         let (name, args) = match picked {
             Some("rename") => ("tab.rename", json!({ "id": id })),
             Some("settle") => ("tab.settle", json!({ "id": id })),

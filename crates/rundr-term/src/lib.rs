@@ -166,4 +166,4 @@ pub use config::{Config, Rgb, Smoothing, Theme};
 pub use element::{Hooks, terminal_view};
 pub use render::TermCompositor;
 pub use vt::Select;
-pub use terminal::{Button, LinkTarget, MARK_BASE, MouseAction, Point, Terminal};
+pub use terminal::{Button, FindStatus, LinkTarget, MARK_BASE, MouseAction, Point, PromptJump, Terminal};

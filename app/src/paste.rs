@@ -41,9 +41,9 @@ impl Pressed {
 }
 
 impl Rundr {
-    /// Types text into the terminal that has the keyboard, as a paste (bracketed when the
-    /// program asked for that), and shows its end.
-    fn paste_into(&self, key: &str, text: &str) {
+    /// Types text into the terminal as a paste (bracketed when the program asked for that), and shows its end. What the person pastes goes through
+    /// [`Rundr::paste_text`] first (the paste guard); this is what it ends in.
+    pub(crate) fn paste_into(&self, key: &str, text: &str) {
         let Some(slot) = self.terms.get(key) else { return };
         let bytes = slot.term.paste_bytes(text);
         slot.term.scroll_to_bottom();
@@ -56,7 +56,7 @@ impl Rundr {
         let Some(key) = self.keyboard_key() else { return };
         tx.read_clipboard(move |s: &mut Rundr, content, _| {
             if !content.text().is_empty() {
-                s.paste_into(&key, content.text());
+                s.paste_text(&key, content.text());
             } else if let Some(image) = content.image() {
                 s.send_image(&key, image.png());
             }
@@ -107,7 +107,7 @@ impl Rundr {
         let Some(slot) = self.terms.get(key) else { return };
         if !slot.address.contains('/') {
             let text = quote_paths(paths.iter().map(|p| p.to_string_lossy().into_owned()));
-            return self.paste_into(key, &text);
+            return self.paste_text(key, &text);
         }
         let files: Vec<(String, Vec<u8>)> = paths
             .iter()
@@ -143,7 +143,7 @@ impl Rundr {
                 })
                 .collect();
             if !landed.is_empty() {
-                host.post(move |s, _| s.paste_into(&key, &quote_paths(landed)));
+                host.post(move |s, _| s.paste_text(&key, &quote_paths(landed)));
             }
         });
     }

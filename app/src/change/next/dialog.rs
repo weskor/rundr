@@ -135,6 +135,9 @@ pub fn primary(p: &Pal, key: &'static str, label: &str, press: impl Fn(&mut Rund
 fn dismiss_top(s: &mut Rundr, _tx: &mut Tx) {
     if s.send.is_some() {
         s.change_send_dismiss();
+    } else if matches!(s.overlays.last(), Some(crate::state::Overlay::NewWorktree)) {
+        // Git may be at work in it: it closes when it is not.
+        s.worktree_close();
     } else if !s.overlays.is_empty() {
         s.close_overlay();
     } else {

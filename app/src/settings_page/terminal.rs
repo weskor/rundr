@@ -1,6 +1,6 @@
-//! Settings › Terminal: the room round a terminal's text, its background opacity, the minimum contrast of its text and its text smoothing.
+//! Settings › Terminal: the room round a terminal's text, its background opacity, the minimum contrast of its text, its text smoothing and whether a paste that would run commands is asked about.
 
-use super::rows::{segments, stepper};
+use super::rows::{segments, stepper, switch};
 use super::{Entry, Section, always};
 use crate::settings::{Settings, TextSmoothing};
 use crate::state::Rundr;
@@ -52,7 +52,29 @@ pub const ENTRIES: &[Entry] = &[
         shown: always,
         build: smoothing,
     },
+    Entry {
+        key: "paste-warning",
+        section: Section::Terminal,
+        group: "Safety",
+        title: "Ask before pasting commands",
+        detail: "Show several lines, or control characters, before they are pasted into a program that did not ask for bracketed paste",
+        fields: &["terminal_paste_warning"],
+        find: "paste warning multi-line clipboard confirm bracketed",
+        shown: always,
+        build: paste_warning,
+    },
 ];
+
+fn paste_warning(s: &Rundr, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
+    vec![switch(
+        k,
+        "paste-warning",
+        "Ask before pasting commands",
+        "Show several lines, or control characters, before they are pasted into a program that did not ask for bracketed paste",
+        s.settings.terminal_paste_warning,
+        |st| st.terminal_paste_warning = !st.terminal_paste_warning,
+    )]
+}
 
 fn padding(s: &Rundr, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
     let st = &s.settings;

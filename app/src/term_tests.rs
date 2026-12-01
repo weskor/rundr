@@ -1,0 +1,455 @@
+//! The terminal's safety and navigation, in process (rune's runtime draws a scene at a size, the tests press, type and read back): the paste question,
+//! the link question, the find bar and the prompt jumps. Nothing has a core and nothing opens: what is typed is read back from `Safety::typed`, what
+//! would be opened from the opener seam (`rundr_term::links::set_opener`).
+
+use crate::settings::{self, Settings};
+use crate::state::{Host, Overlay, Rundr};
+use rune::{AppSpec, Env, Key, KeyEvent, Mods, Runtime};
+use rundr_term::LinkTarget;
+use rundr_term::links::{self, Target};
+use serde_json::Value;
+use std::cell::RefCell;
+use std::rc::Rc;
+
+fn no_state() -> Rundr {
+    unreachable!("the window under test is given its state")
+}
+
+fn frames(rt: &mut Runtime<Rundr>, n: usize) {
+    for _ in 0..n {
+        rt.frame(1.0 / 60.0);
+    }
+}
+
+/// The scene drawn at 1280 by 800 over a folder of its own for settings.json.
+fn window(scene: &str) -> (Runtime<Rundr>, crate::tmp::Tmp) {
+    let home = crate::tmp::Tmp::new(&format!("term-{scene}"));
+    settings::TEST_HOME.with(|h| *h.borrow_mut() = Some(home.to_path_buf()));
+    let app = rune::App::new(AppSpec::new("test", (1.0, 1.0), no_state, crate::views::view));
+    let mut s = Rundr::new(Host { handle: app.handle() });
+    let (_, build) = crate::scenes::SCENES.iter().find(|(n, _)| *n == scene).unwrap_or_else(|| panic!("no scene {scene:?}"));
+    build(&mut s);
+    let text = rune::text::TextSystem::new(rune_theme_opencode::FONTS, rune_theme_opencode::FAMILIES);
+    let mut rt = Runtime::with_text(s, crate::views::view, (1280.0, 800.0), Env::new(true, 1.0), text);
+    frames(&mut rt, 4);
+    (rt, home)
+}
+
+fn has(rt: &Runtime<Rundr>, key: &str) -> bool {
+    rt.elements().iter().any(|e| e.key.as_deref() == Some(key) && !e.exiting)
+}
+
+fn rect(rt: &Runtime<Rundr>, key: &str) -> [f32; 4] {
+    rt.elements().iter().find(|e| e.key.as_deref() == Some(key) && !e.exiting).unwrap_or_else(|| panic!("no element {key:?}")).rect
+}
+
+fn tap(rt: &mut Runtime<Rundr>, key: &str) {
+    let r = rect(rt, key);
+    let (x, y) = (r[0] + r[2] / 2.0, r[1] + r[3] / 2.0);
+    rt.pointer_move(x, y);
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    frames(rt, 3);
+}
+
+fn press(rt: &mut Runtime<Rundr>, key: Key) {
+    rt.key(KeyEvent { key, mods: Mods::default() });
+    frames(rt, 3);
+}
+
+fn text_of(rt: &Runtime<Rundr>, key: &str) -> String {
+    rt.elements().iter().find(|e| e.key.as_deref() == Some(key) && !e.exiting && e.text.is_some()).and_then(|e| e.text.clone()).unwrap_or_else(|| panic!("no text {key:?}"))
+}
+
+/// What was typed or pasted into terminals so far, by slot key.
+fn typed(rt: &Runtime<Rundr>) -> Vec<(String, Vec<u8>)> {
+    rt.state.safety.typed.borrow().clone()
+}
+
+fn open_dialog(rt: &Runtime<Rundr>, which: fn(&Overlay) -> bool) -> bool {
+    rt.state.overlays.iter().any(which)
+}
+
+fn paste_open(rt: &Runtime<Rundr>) -> bool {
+    open_dialog(rt, |o| matches!(o, Overlay::PasteGuard))
+}
+
+fn link_open(rt: &Runtime<Rundr>) -> bool {
+    open_dialog(rt, |o| matches!(o, Overlay::LinkConfirm))
+}
+
+/// The paste of `text` into the pane's terminal, as the paste key and the menu's Paste do it.
+fn paste(rt: &mut Runtime<Rundr>, text: &str) {
+    rt.update(|s, _| s.paste_text("p1", text));
+    frames(rt, 3);
+}
+
+fn recorder() -> Rc<RefCell<Vec<Target>>> {
+    let seen = Rc::new(RefCell::new(Vec::new()));
+    let log = seen.clone();
+    links::set_opener(Some(Box::new(move |t| log.borrow_mut().push(t.clone()))));
+    seen
+}
+
+// ---- the paste guard ------------------------------------------------------------------------------------------------------------------------------
+
+#[test]
+fn a_paste_that_would_run_commands_waits_and_cancel_escape_and_enter_on_cancel_paste_nothing() {
+    let (mut rt, _home) = window("pane");
+    paste(&mut rt, "cd ~/work\ngit pull\n");
+    assert!(paste_open(&rt) && has(&rt, "terminal-paste-dialog"), "the question is asked");
+    assert!(typed(&rt).is_empty(), "and nothing is typed while it is");
+    assert_eq!(text_of(&rt, "title"), "Paste 2 lines into the terminal?");
+    assert_eq!((text_of(&rt, "paste-line-0"), text_of(&rt, "paste-line-1")), ("cd ~/work".to_owned(), "git pull".to_owned()), "it shows what would run");
+    assert!(rt.elements().iter().find(|e| e.key.as_deref() == Some("paste-cancel")).unwrap().focused, "Cancel is what the keyboard is on");
+
+    // Enter does not press a button on a desktop, and Cancel is what has the keyboard: Enter pastes nothing; Space presses Cancel.
+    press(&mut rt, Key::Enter);
+    assert!(paste_open(&rt) && typed(&rt).is_empty(), "Enter pastes nothing");
+    press(&mut rt, Key::Text(" ".into()));
+    assert!(!paste_open(&rt) && typed(&rt).is_empty(), "Space on Cancel closes it with nothing pasted");
+    // Escape.
+    paste(&mut rt, "a\nb");
+    press(&mut rt, Key::Escape);
+    assert!(!paste_open(&rt) && typed(&rt).is_empty(), "Escape pastes nothing");
+    // The Cancel button.
+    paste(&mut rt, "a\nb");
+    tap(&mut rt, "paste-cancel");
+    assert!(!paste_open(&rt) && typed(&rt).is_empty(), "Cancel pastes nothing");
+    assert!(rt.state.safety.paste.is_none(), "and nothing is kept of it");
+}
+
+#[test]
+fn paste_sends_exactly_the_text_without_its_last_break_through_the_paste_seam() {
+    let (mut rt, _home) = window("pane");
+    paste(&mut rt, "ls -la\ngit status\n");
+    tap(&mut rt, "paste-confirm");
+    assert!(!paste_open(&rt));
+    // A shell without bracketed paste reads the lines as Enter (CR); the break at the end is not sent: the last line waits for Enter.
+    assert_eq!(typed(&rt), [("p1".to_owned(), b"ls -la\rgit status".to_vec())]);
+    // Control characters are asked about too, and go as they are.
+    paste(&mut rt, "echo \x1b[31mred\x03");
+    assert_eq!(text_of(&rt, "title"), "Paste control characters into the terminal?");
+    assert_eq!(text_of(&rt, "paste-line-0"), "echo ^[[31mred^C", "control characters are shown in caret notation");
+    tap(&mut rt, "paste-confirm");
+    assert_eq!(typed(&rt).last(), Some(&("p1".to_owned(), b"echo \x1b[31mred\x03".to_vec())));
+}
+
+#[test]
+fn dont_ask_again_writes_the_setting_and_the_next_paste_goes_straight_through() {
+    let (mut rt, home) = window("pane");
+    assert!(rt.state.settings.terminal_paste_warning, "the warning is on until it is turned off");
+    paste(&mut rt, "one\ntwo");
+    // Ticking it and cancelling leaves things as they were.
+    tap(&mut rt, "paste-dont-ask");
+    assert!(rt.state.safety.paste.as_ref().is_some_and(|p| p.dont_ask));
+    tap(&mut rt, "paste-cancel");
+    assert!(rt.state.settings.terminal_paste_warning, "a cancelled question changes nothing");
+    paste(&mut rt, "one\ntwo");
+    tap(&mut rt, "paste-dont-ask");
+    tap(&mut rt, "paste-confirm");
+    assert!(!rt.state.settings.terminal_paste_warning);
+    let written = Settings::parse(&std::fs::read_to_string(home.join("settings.json")).unwrap()).unwrap();
+    assert!(!written.terminal_paste_warning, "written to settings.json");
+    assert_eq!(typed(&rt), [("p1".to_owned(), b"one\rtwo".to_vec())]);
+    // Now a script goes in whole, with no question and its last break too: as pastes always did.
+    paste(&mut rt, "a\nb\n");
+    assert!(!paste_open(&rt));
+    assert_eq!(typed(&rt).last(), Some(&("p1".to_owned(), b"a\rb\r".to_vec())));
+}
+
+#[test]
+fn a_program_that_asked_for_bracketed_paste_takes_a_script_whole_but_the_end_marker_asks() {
+    let (mut rt, _home) = window("pane");
+    rt.state.terms["p1"].term.write(b"\x1b[?2004h");
+    paste(&mut rt, "a\nb\x1b[31m\n");
+    assert!(!paste_open(&rt), "several lines and an escape are the program's to take whole");
+    assert_eq!(typed(&rt), [("p1".to_owned(), b"\x1b[200~a\nb\x1b[31m\n\x1b[201~".to_vec())]);
+    paste(&mut rt, "echo hi\x1b[201~; rm -rf ~");
+    assert!(paste_open(&rt), "the sequence that ends the paste early is asked about even then");
+    assert_eq!(text_of(&rt, "title"), "Paste control characters into the terminal?");
+    press(&mut rt, Key::Escape);
+    assert_eq!(typed(&rt).len(), 1);
+}
+
+#[test]
+fn one_line_pastes_and_pastes_with_the_warning_off_ask_nothing() {
+    let (mut rt, _home) = window("pane");
+    paste(&mut rt, "ls -la");
+    paste(&mut rt, "pwd\n");
+    assert!(!paste_open(&rt));
+    assert_eq!(typed(&rt), [("p1".to_owned(), b"ls -la".to_vec()), ("p1".to_owned(), b"pwd".to_vec())], "a line break at the end of one line is not sent: it waits for Enter");
+    rt.update(|s, _| s.settings.terminal_paste_warning = false);
+    paste(&mut rt, "x\ny\n");
+    assert!(!paste_open(&rt));
+    assert_eq!(typed(&rt).last(), Some(&("p1".to_owned(), b"x\ry\r".to_vec())));
+}
+
+#[test]
+fn the_clipboard_the_menu_and_files_dropped_on_a_terminal_all_meet_the_guard() {
+    let (mut rt, _home) = window("pane");
+    let board = rune::clipboard::memory();
+    rt.use_clipboard(&board);
+    board.set_text("first\nsecond");
+    rt.update(|s, tx| s.run("terminal.paste", Value::Null, tx));
+    frames(&mut rt, 4);
+    assert!(paste_open(&rt), "the paste key and the menu's Paste run terminal.paste");
+    assert!(typed(&rt).is_empty());
+    press(&mut rt, Key::Escape);
+    // A name with a line break in it is two lines to a shell, even quoted by us.
+    rt.update(|s, _| s.dropped("p1", &[std::path::PathBuf::from("/tmp/a\nb.txt")]));
+    frames(&mut rt, 3);
+    assert!(paste_open(&rt), "files dropped on a terminal are a paste");
+    press(&mut rt, Key::Escape);
+    rt.update(|s, _| s.dropped("p1", &[std::path::PathBuf::from("/tmp/plain.txt")]));
+    assert_eq!(typed(&rt), [("p1".to_owned(), b"/tmp/plain.txt ".to_vec())], "a plain path goes in at once");
+}
+
+// ---- the link question ------------------------------------------------------------------------------------------------------------------------------
+
+fn url(u: &str) -> LinkTarget {
+    LinkTarget::External(Target::Url(u.to_owned()))
+}
+
+#[test]
+fn a_link_that_is_not_what_it_says_waits_and_nothing_opens_without_open() {
+    let (mut rt, _home) = window("pane");
+    let opened = recorder();
+    rt.update(|s, _| s.open_link(url("https://github.com.evil.example/x"), Some("github.com")));
+    frames(&mut rt, 3);
+    assert!(link_open(&rt), "the text and the target differ: asked");
+    assert!(opened.borrow().is_empty(), "nothing opened by itself");
+    assert_eq!(text_of(&rt, "link-shown"), "github.com");
+    assert_eq!(text_of(&rt, "link-target"), "https://github.com.evil.example/x", "both are shown whole");
+    assert!(rt.elements().iter().find(|e| e.key.as_deref() == Some("link-cancel")).unwrap().focused, "Cancel is focused");
+    press(&mut rt, Key::Enter);
+    assert!(link_open(&rt) && opened.borrow().is_empty(), "Enter opens nothing");
+    press(&mut rt, Key::Text(" ".into()));
+    assert!(!link_open(&rt) && opened.borrow().is_empty(), "Space on Cancel closes it, nothing opened");
+    rt.update(|s, _| s.open_link(url("https://github.com.evil.example/x"), Some("github.com")));
+    frames(&mut rt, 3);
+    press(&mut rt, Key::Escape);
+    assert!(opened.borrow().is_empty(), "nor does Escape");
+    rt.update(|s, _| s.open_link(url("https://github.com.evil.example/x"), Some("github.com")));
+    frames(&mut rt, 3);
+    tap(&mut rt, "link-confirm");
+    assert!(!link_open(&rt));
+    assert_eq!(*opened.borrow(), [Target::Url("https://github.com.evil.example/x".into())], "Open opens exactly that, once");
+    links::set_opener(None);
+}
+
+#[test]
+fn a_link_that_is_not_a_web_page_asks_whatever_its_text_says() {
+    let (mut rt, _home) = window("pane");
+    let opened = recorder();
+    rt.update(|s, _| s.open_link(url("ssh://deploy@build-7.example:2222"), None));
+    frames(&mut rt, 3);
+    assert!(link_open(&rt) && opened.borrow().is_empty());
+    assert!(!has(&rt, "link-shown"), "a link with no text of its own shows only its target");
+    assert_eq!(text_of(&rt, "link-target"), "ssh://deploy@build-7.example:2222");
+    tap(&mut rt, "link-cancel");
+    assert!(opened.borrow().is_empty());
+    rt.update(|s, _| s.open_link(url("mailto:a@b.example"), Some("a@b.example")));
+    frames(&mut rt, 3);
+    assert!(link_open(&rt), "a mail link is asked about, though its text is its target");
+    links::set_opener(None);
+}
+
+#[test]
+fn a_link_that_is_what_it_says_and_a_web_or_file_one_opens_as_it_always_did() {
+    let (mut rt, _home) = window("pane");
+    let opened = recorder();
+    rt.update(|s, _| {
+        s.open_link(url("https://example.com/a"), None);
+        s.open_link(url("http://example.com/b"), None);
+        s.open_link(url("https://example.com/c"), Some("https://example.com/c"));
+        s.open_link(url("https://example.com"), Some("https://example.com/"));
+        s.open_link(LinkTarget::External(Target::File("/tmp/x.txt".into())), None);
+    });
+    frames(&mut rt, 3);
+    assert!(!link_open(&rt), "no question");
+    assert_eq!(opened.borrow().len(), 5);
+    links::set_opener(None);
+}
+
+#[test]
+fn an_osc_8_link_in_the_grid_carries_its_text_to_the_question() {
+    let (mut rt, _home) = window("pane");
+    let opened = recorder();
+    let (target, shown) = {
+        let term = &rt.state.terms["p1"].term;
+        term.write(b"\x1b[H\x1b[2J\x1b]8;;https://evil.example/login\x07https://bank.example\x1b]8;;\x07");
+        let cell = (30.0, term.cell_px().1 as f32 / 2.0);
+        term.link_with_text_at(cell).expect("the link is under the pointer")
+    };
+    rt.update(|s, _| s.open_link(target, shown.as_deref()));
+    frames(&mut rt, 3);
+    assert!(link_open(&rt) && opened.borrow().is_empty());
+    assert_eq!(text_of(&rt, "link-shown"), "https://bank.example");
+    assert_eq!(text_of(&rt, "link-target"), "https://evil.example/login");
+    links::set_opener(None);
+}
+
+// ---- find in the terminal ------------------------------------------------------------------------------------------------------------------------
+
+fn find_open(rt: &mut Runtime<Rundr>) {
+    rt.update(|s, tx| s.run("terminal.find", Value::Null, tx));
+    frames(rt, 4);
+}
+
+#[test]
+fn the_find_bar_opens_over_the_terminal_searches_the_scrollback_and_keeps_every_key_from_the_shell() {
+    let (mut rt, _home) = window("term-find");
+    assert!(!has(&rt, "term-find"));
+    find_open(&mut rt);
+    assert!(has(&rt, "term-find") && has(&rt, "term-find-input"), "the bar is open");
+    assert!(rt.elements().iter().find(|e| e.key.as_deref() == Some("term-find-input")).unwrap().focused, "its field has the keys");
+    rt.paste("warning");
+    frames(&mut rt, 3);
+    let status = rt.state.terms["p1"].term.find_status().expect("a find is on");
+    assert_eq!((status.total, status.current), (9, Some(0)), "nine matches in the screen and the scrollback, the newest first");
+    assert_eq!((text_of(&rt, "term-find-at"), text_of(&rt, "term-find-total")), ("1".to_owned(), "9".to_owned()));
+    // Enter goes older, Shift Enter newer, and past the ends it goes round.
+    press(&mut rt, Key::Enter);
+    assert_eq!(rt.state.terms["p1"].term.find_status().unwrap().current, Some(1));
+    assert_eq!(text_of(&rt, "term-find-at"), "2");
+    rt.key(KeyEvent { key: Key::Enter, mods: Mods { shift: true, ..Mods::default() } });
+    rt.key(KeyEvent { key: Key::Enter, mods: Mods { shift: true, ..Mods::default() } });
+    frames(&mut rt, 3);
+    assert_eq!(rt.state.terms["p1"].term.find_status().unwrap().current, Some(8), "back from the newest is the oldest");
+    assert!(typed(&rt).is_empty(), "nothing typed in the bar went to the shell");
+    // Escape closes it, takes the lights off and the keys are the terminal's again.
+    press(&mut rt, Key::Escape);
+    assert!(!has(&rt, "term-find"));
+    assert_eq!(rt.state.terms["p1"].term.find_status(), None, "the matches are no longer lit");
+    assert!(rt.elements().iter().find(|e| e.key.as_deref() == Some(rt.state.terms["p1"].term.key().as_str())).unwrap().focused, "the terminal has the keys");
+    press(&mut rt, Key::Text("x".into()));
+    assert_eq!(typed(&rt), [("p1".to_owned(), b"x".to_vec())], "and now a key goes to the shell");
+}
+
+#[test]
+fn the_case_switch_and_a_query_with_no_match_show_what_they_found() {
+    let (mut rt, _home) = window("term-find");
+    find_open(&mut rt);
+    rt.paste("Warning");
+    frames(&mut rt, 3);
+    assert_eq!(rt.state.terms["p1"].term.find_status().unwrap().total, 9, "case does not matter until it is asked to");
+    tap(&mut rt, "term-find-case");
+    assert!(rt.state.safety.find.case);
+    assert_eq!(rt.state.terms["p1"].term.find_status().unwrap().total, 3, "only the three written with a capital");
+    tap(&mut rt, "term-find-case");
+    assert_eq!(rt.state.terms["p1"].term.find_status().unwrap().total, 9);
+    rt.update(|s, _| {
+        s.safety.find.edit = rune::TextEdit::new("segfault");
+        s.term_find_run();
+    });
+    frames(&mut rt, 3);
+    assert_eq!(text_of(&rt, "term-find-none"), "No results");
+    assert!(!has(&rt, "term-find-at"), "no count with nothing to count");
+    // Enter with nothing found does not go anywhere.
+    press(&mut rt, Key::Enter);
+    assert_eq!(rt.state.terms["p1"].term.find_status().unwrap().total, 0);
+}
+
+#[test]
+fn the_find_follows_the_pane_it_is_open_on_and_a_second_one_replaces_the_first() {
+    let (mut rt, _home) = window("split");
+    rt.update(|s, tx| s.run("pane.focus", serde_json::json!({ "pane": "p1" }), tx));
+    frames(&mut rt, 2);
+    find_open(&mut rt);
+    let first = rt.state.safety.find.key.clone();
+    assert_eq!(first.as_deref(), Some("p1"));
+    rt.update(|s, tx| {
+        s.run("pane.focus", serde_json::json!({ "pane": "p2" }), tx);
+        s.run("terminal.find", Value::Null, tx);
+    });
+    frames(&mut rt, 3);
+    assert_eq!(rt.state.safety.find.key.as_deref(), Some("p2"));
+    assert_eq!(rt.elements().iter().filter(|e| e.key.as_deref() == Some("term-find") && !e.exiting).count(), 1, "one bar at a time");
+}
+
+#[test]
+fn find_is_a_command_in_the_palette_and_the_shortcut_editor_with_a_key_that_collides_with_nothing() {
+    let entries = crate::commands::palette_entries();
+    for (title, action) in [("Find in terminal", "terminal.find"), ("Jump to previous prompt", "terminal.prompt-prev"), ("Jump to next prompt", "terminal.prompt-next")] {
+        assert!(entries.iter().any(|(t, a)| t == title && a == action), "{title} is in the palette");
+        let about = crate::commands::find(action).unwrap().about;
+        assert!(about.len() < 70 && !about.contains("hc ") && !about.contains('`'), "{about:?}: a short, friendly line");
+    }
+    let defaults = crate::keys::Keymap::defaults();
+    let rows = crate::keyedit::rows_of(&defaults, &defaults);
+    for id in ["terminal.find", "terminal.prompt-prev", "terminal.prompt-next"] {
+        let row = rows.iter().find(|r| r.id == id).unwrap_or_else(|| panic!("{id} has a row in the shortcut editor"));
+        assert_eq!(row.group, crate::keyedit::Group::Terminal, "{id} is a terminal shortcut");
+        assert_eq!(row.keys.len(), 1, "{id} has its default key");
+    }
+    // A command whose key was taken off is still in the editor, to bind again.
+    let (freed, problems) = crate::keys::Keymap::with_overrides(r#"{"terminal": {"ctrl-shift-f": "none"}}"#);
+    assert!(problems.is_empty(), "{problems:?}");
+    let row = crate::keyedit::rows_of(&freed, &defaults).into_iter().find(|r| r.id == "terminal.find").expect("the row stays");
+    assert!(row.keys.is_empty() && row.changed, "no key now, and it says it differs from the shipped one");
+    // The chords of the terminal section are its own: no other command has them.
+    for chord in ["ctrl-shift-f", "ctrl-shift-up", "ctrl-shift-down"] {
+        let want = crate::keys::chord_of(chord).unwrap().label();
+        let owners: Vec<&str> = defaults.bindings.iter().filter(|b| b.chord.label() == want).map(|b| b.text.as_str()).collect();
+        assert_eq!(owners.len(), 1, "{chord} is bound once: {owners:?}");
+    }
+}
+
+// ---- prompts ------------------------------------------------------------------------------------------------------------------------------------
+
+fn top_row(rt: &Runtime<Rundr>) -> String {
+    rt.state.terms["p1"].term.screen_text()[0].clone()
+}
+
+#[test]
+fn the_prompt_jumps_scroll_to_the_prompts_the_shell_marked() {
+    let (mut rt, _home) = window("term-find");
+    let before = top_row(&rt);
+    rt.update(|s, tx| s.run("terminal.prompt-prev", Value::Null, tx));
+    let one = top_row(&rt);
+    assert!(one.contains("user@host:~/rundr$ "), "a prompt is the top row: {one:?}");
+    rt.update(|s, tx| s.run("terminal.prompt-prev", Value::Null, tx));
+    let two = top_row(&rt);
+    assert!(two.contains("$ ") && two != one, "the one before it: {two:?} after {one:?}");
+    rt.update(|s, tx| s.run("terminal.prompt-next", Value::Null, tx));
+    assert_eq!(top_row(&rt), one, "and forward again");
+    assert_ne!(before, one);
+    let queued = rt.state.toasts.take_queue();
+    assert!(queued.is_empty(), "a jump that moved says nothing");
+}
+
+#[test]
+fn a_shell_that_marks_no_prompts_says_so_in_a_quiet_toast_and_does_not_guess() {
+    let (mut rt, _home) = window("term-prompt-none");
+    let before = rt.state.terms["p1"].term.screen_text();
+    rt.update(|s, tx| s.run("terminal.prompt-prev", Value::Null, tx));
+    assert_eq!(rt.state.terms["p1"].term.screen_text(), before, "the view did not move, although the text has lines that look like prompts");
+    let queued = rt.state.toasts.take_queue();
+    assert!(queued.iter().any(|t| t.title == "No prompts to jump to" && !t.error), "{queued:?}");
+}
+
+// ---- the setting --------------------------------------------------------------------------------------------------------------------------------
+
+#[test]
+fn the_terminal_page_has_the_paste_warning_row_and_its_switch_writes_the_setting() {
+    let home = crate::tmp::Tmp::new("term-settings");
+    settings::TEST_HOME.with(|h| *h.borrow_mut() = Some(home.to_path_buf()));
+    let app = rune::App::new(AppSpec::new("test", (1.0, 1.0), no_state, crate::views::view));
+    let mut s = Rundr::new(Host { handle: app.handle() });
+    let (_, build) = crate::scenes::SCENES.iter().find(|(n, _)| *n == "settings-terminal").unwrap();
+    build(&mut s);
+    let text = rune::text::TextSystem::new(rune_theme_opencode::FONTS, rune_theme_opencode::FAMILIES);
+    let mut rt = Runtime::with_text(s, crate::views::view, (1280.0, 1400.0), Env::new(true, 1.0), text);
+    frames(&mut rt, 4);
+    assert!(has(&rt, "paste-warning"), "the row is on the Terminal page");
+    let switch = rt.elements().iter().find(|e| e.path.contains("/paste-warning/") && e.role == "switch").map(|e| e.rect).expect("its switch");
+    let (x, y) = (switch[0] + switch[2] / 2.0, switch[1] + switch[3] / 2.0);
+    rt.pointer_move(x, y);
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    frames(&mut rt, 3);
+    assert!(!rt.state.settings.terminal_paste_warning);
+    let written = Settings::parse(&std::fs::read_to_string(home.join("settings.json")).unwrap()).unwrap();
+    assert!(!written.terminal_paste_warning);
+}

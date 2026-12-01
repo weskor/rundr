@@ -93,7 +93,8 @@ pub fn column(s: &Rundr, v: &ChangeView, space: &str, p: &'static Pal) -> El {
     }
     let content = viewer.build(s, p);
     let find = super::find::bar(s, v, space, p);
-    col().key("chg-diff-col").w_full().grow(1.0).min_w(0.0).min_h(0.0).child(opencode_code_view::find_bar::over(content, find))
+    // A right-click on the code opens "Open in" for the file and line it is on (a file's header has its own, for its file).
+    col().key("chg-diff-col").w_full().grow(1.0).min_w(0.0).min_h(0.0).child(opencode_code_view::find_bar::over(content, find)).on_secondary_press(|_: &mut Rundr, press, tx: &mut Tx| crate::open_in::menu::at_pointer([press.x, press.y], tx))
 }
 
 impl ChangeView {
@@ -211,7 +212,7 @@ fn file_header(s: &Rundr, space: &str, p: &Pal, f: usize, sticky: bool) -> El {
         bar = bar.child(el().key("cursor").absolute(0.0, 0.0).w(2.0).h_full().fill(p.accent).a11y_hidden());
     }
     let _ = sticky;
-    bar
+    bar.on_secondary_press(move |s: &mut Rundr, press, tx: &mut Tx| crate::open_in::menu::changes(s, crate::open_in::menu::Spot::File(f), [press.x, press.y], tx))
 }
 
 impl ChangeView {

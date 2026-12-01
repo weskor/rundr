@@ -664,6 +664,8 @@ pub struct Seed {
     pub reading: Reading,
     /// [`two_notes`] as `notes.json`.
     pub notes: bool,
+    /// [`fixture_mermaid::walkthrough`] (the rich variant with diagrams in the narrations) as `walkthrough.json` instead of any other.
+    pub mermaid: bool,
 }
 
 /// The fixture's change as a worker would load it, its session opened under `root` (`$RUNDR_HOME/explain`), so a scene
@@ -672,7 +674,9 @@ pub struct Seed {
 pub fn loaded(root: &Path, seed: Seed) -> Loaded {
     let change = change();
     if let Ok(dir) = paths::session_dir_in(root, &change) {
-        if seed.summary {
+        if seed.mermaid {
+            let _ = store::save_walkthrough(&dir, &super::fixture_mermaid::walkthrough());
+        } else if seed.summary {
             let _ = store::save_walkthrough(&dir, &summary_walkthrough());
         } else if seed.stale {
             let _ = store::save_walkthrough(&dir, &walkthrough_stale());

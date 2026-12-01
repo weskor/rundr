@@ -43,6 +43,7 @@ pub(super) fn edge_color(l: &Look, e: &Entry) -> rune::Color {
 fn markdown(l: &Look, k: &Kit, source: &str, host: &str) -> El {
     let host = host.to_owned();
     let safe = overview::sanitize(source, &host);
+    let safe = super::mermaid::cap(&safe).unwrap_or(safe);
     Markdown::new(safe)
         // The diff's own sizes: the text is the interface's 13 pt and a fence the code's smaller mono, so a thread does not outweigh the code it is about.
         .style(MarkdownStyle::from_kit(k).body_font(l.dir).code_block_font(l.small))

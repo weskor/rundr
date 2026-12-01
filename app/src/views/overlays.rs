@@ -8,7 +8,7 @@ use crate::state::{Overlay, Rundr};
 use crate::change::next::dialog::{self, Spec, cancel, primary};
 use crate::change::next::dialogs::window;
 use crate::change::next::frame::{ghost_button, text_button};
-use crate::{commands, theme};
+use crate::theme;
 use opencode_ui::dialog::DialogSize;
 use opencode_ui::palette::{Pal, kit};
 use opencode_ui::popover;
@@ -29,6 +29,9 @@ pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>) {
             Overlay::Prompt { title, hint, command, args } => layer.extend(crate::change::next::dialogs::prompt(s, theme::pal(k.dark), title, hint, command, args)),
             Overlay::Instructions { repo_key, name } => layer.extend(crate::change::next::dialogs::instructions(s, crate::change::next::pal(s), repo_key, name)),
             Overlay::SendReview => layer.extend(crate::change::next::send::dialog(s, crate::change::next::pal(s))),
+            Overlay::PasteGuard => layer.extend(crate::term_safety::paste_dialog(s, theme::pal(k.dark))),
+            Overlay::LinkConfirm => layer.extend(crate::term_safety::link_dialog(s, theme::pal(k.dark))),
+            Overlay::NewWorktree => layer.extend(crate::worktree_view::dialog(s, crate::change::next::pal(s))),
             Overlay::Peek { address } => layer.extend(peek(s, cx, k, address)),
         }
     }
@@ -49,18 +52,8 @@ pub struct HelpGroup {
 pub fn help_groups(s: &Rundr) -> Vec<HelpGroup> {
     let mut listing = s.keymap.listing();
     listing.sort_by(|a, b| (a.0, a.2.as_str()).cmp(&(b.0, b.2.as_str())));
-    let listing_titles = commands::palette_entries();
-    let about_of = |action: &str| {
-        // The help says what a key does in the words of the palette ("Next agent"), where the palette has them.
-        if let Some((title, _)) = listing_titles.iter().find(|(_, a)| a == action) {
-            return title.clone();
-        }
-        // The palette does not list itself.
-        if action == "app.palette" {
-            return "Command palette".to_owned();
-        }
-        if let Some(text) = action.strip_prefix("send:") { format!("types {text:?}") } else { action.split_once(':').map_or(action, |(n, _)| n).to_owned().pipe_about(action) }
-    };
+    // The help says what a key does in the shortcut editor's words (`keyedit::title_of`: the palette's "Next agent", "Go to tab 3", "Paste an image"), never a command's name.
+    let about_of = |action: &str| crate::keyedit::title_of(action);
     let groups = crate::change::grammar::groups(&crate::change::grammar::rows_for(&s.keymap, s.changes_next()));
     let mut out = Vec::new();
     let mut everywhere: Vec<(String, String, String)> = listing.iter().enumerate().filter(|(_, (section, ..))| *section == Section::Global).map(|(i, (_, label, action))| (format!("help-{i}"), label.clone(), about_of(action))).collect();
@@ -86,26 +79,6 @@ pub fn help_groups(s: &Rundr) -> Vec<HelpGroup> {
         out.push(HelpGroup { key: format!("help-h-{}", mode.to_lowercase()), title, rows });
     }
     out
-}
-
-trait AboutExt {
-    fn pipe_about(self, action: &str) -> String;
-}
-
-impl AboutExt for String {
-    /// The command's name with what its shorthand says: `pane.split` right.
-    fn pipe_about(self, action: &str) -> String {
-        match commands::parse_action(action) {
-            Ok((c, args)) => {
-                let arg = args.as_object().and_then(|o| o.values().next()).map(|v| v.to_string().trim_matches('"').to_owned());
-                match arg {
-                    Some(a) => format!("{} {a}", c.name),
-                    None => c.name.to_owned(),
-                }
-            }
-            Err(_) => self,
-        }
-    }
 }
 
 // ---- machines --------------------------------------------------------------------

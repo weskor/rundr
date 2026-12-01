@@ -55,7 +55,8 @@ pub fn column(s: &Rundr, v: &ChangeView, space: &str, p: &'static Pal) -> El {
     }
     let content = viewer.build(s, p);
     let find = super::find::bar(s, v, space, p);
-    col().key("chg-file-col").w_full().grow(1.0).min_w(0.0).min_h(0.0).child(head(v, p)).child(rune::rule(0.5, p.border).w_full().key("buffer-rule").a11y_hidden()).child(opencode_code_view::find_bar::over(content, find))
+    // A right-click on the file opens "Open in" for the line it is on.
+    col().key("chg-file-col").w_full().grow(1.0).min_w(0.0).min_h(0.0).child(head(v, p)).child(rune::rule(0.5, p.border).w_full().key("buffer-rule").a11y_hidden()).child(opencode_code_view::find_bar::over(content, find)).on_secondary_press(|_: &mut Rundr, press, tx: &mut Tx| crate::open_in::menu::at_pointer([press.x, press.y], tx))
 }
 
 /// The head: what is open, and the way back.

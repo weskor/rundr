@@ -446,6 +446,24 @@ The scenes are `next-review`, `next-review-split`, `next-notes`, `next-compose`,
 `next-remote`; `.desk/proof/slice2b/commands.sh` draws every screen, dialog, menu and state in both themes at 1280x800 and in dark at 1000x700, 1600x1000 and 900x600. The OpenCode crates are vendored in `vendor/opencode/`
 (`scripts/vendor-opencode.sh --check` proves the tree is upstream plus `vendor/opencode/patches`; `vendor/opencode/PATCHES.md` says what each patch is for), and `THIRD_PARTY_NOTICES.md` has their licence.
 
+## OpenCode adoption, wave 2b
+
+rundr asks before a paste that would run commands (several lines or control characters into a program without bracketed paste; Settings > Terminal), asks before opening a terminal link whose text differs from its target or that is not http/https/file, and has Find in terminal (Ctrl+Shift+F) and prompt jumps (Ctrl+Shift+Up/Down, for shells that send OSC 133 marks).
+
+**Open in.** Right-click a space, a terminal, a tab, a file header, a tree row or a line of the Changes view and choose "Open in <your editor>" (VS Code, Cursor, Zed, Sublime Text on Linux and
+Windows, and more on macOS, found on your `PATH`), pick another from "Open in", or "Show in file manager". A file opens at the line you clicked. Choose the editor, or write your own command with
+`{path}` and `{line}`, in Settings › Terminal › Open in. The palette has "Open in editor" and "Show in file manager" for where you are. Spaces on other machines are not offered it.
+
+Diagrams: a fenced `mermaid` block in a walkthrough step's narration (Read) or in a request's description (Overview) is drawn as a diagram in the page's column, in the colour theme, with zoom buttons, pan by wheel or drag, pinch or Ctrl+wheel to zoom, and a button that copies its source. A block that cannot be drawn (an unknown type, source that does not read, more than 20 KB or more than six in a text) stays a code block with a muted "Could not draw this diagram" line.
+
+**New worktree.** Right-click a space (or run "New worktree…" from the palette) to make a git worktree of its repository for a new or an existing branch. A new branch starts from the current commit (or any local or remote branch you pick); an existing branch is one no other checkout has; a branch that exists only on a remote gets a local branch that tracks it. The folder follows herdr-app's convention, `~/.herdr/worktrees/<repository>/<branch, slashes as dashes>`, and is shown before you create it. "Open as a new space" (on by default) makes a space for it, nested under its repository in the sidebar. It runs one `git worktree add` by argv, off the UI thread; it never deletes, forces, resets or checks anything out in your checkout, and says so if git leaves a folder or a branch behind. It refuses clearly: not a repository, a bare one, no commits, an invalid or duplicate branch name, a branch checked out elsewhere, a folder that is taken or inside the repository. A checkout with uncommitted changes gets a quiet note that they stay where they are. Only for spaces on this computer.
+
+An agent's row in the sidebar's Agents list can be opened with the small arrow at its end (it is folded until you do, and the choice is kept per agent): it shows the agent's last activity line, how long ago it changed, and the agent's sub-agents with a status mark, name, what they are doing and how long they have run. It only uses what the core already reports about each terminal. With no agents the list says "No agents".
+
+The command palette shows a command's name and keys and, on the lit row, one plain sentence of what it does (never a command's argument help). The Changes view's notes list, summary,
+repository search and "Which agent?" are the same OpenCode dialogs as everywhere else in the window, in the classic and the `next` view alike.
+
+
 ## Layout
 
 - `crates/rundr-core`: the protocol and the shared model, no UI (`hc` connection, layout tree,

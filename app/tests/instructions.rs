@@ -163,10 +163,14 @@ fn the_space_menu_has_the_item_only_for_a_space_whose_repository_is_known_and_it
     let home = common::tmp::Tmp::new("instructions-home");
     // `sp1` has its view (its repository is known from it); `sp2` has been read by nothing in a scene, so it has no repository the app knows.
     let with = Script::new().right_press("space-sp1").tree(SCENE, &home);
-    assert_eq!(with.menu(), ["tab", "change", "instructions", "rename", "close"], "{:?}", with.menu_titles());
+    // The rows of Open in (`open-*`: which editors there are depends on the computer) are not what this is about.
+    let without_open_in = |rows: Vec<String>| rows.into_iter().filter(|r| !r.starts_with("open-")).collect::<Vec<_>>();
+    // The repository is on this computer, so the New worktree row is there too (`worktree_dialog`).
+    assert_eq!(without_open_in(with.menu()), ["tab", "change", "instructions", "worktree", "rename", "close"], "{:?}", with.menu_titles());
     assert_eq!(with.menu_titles()[2], "Walkthrough instructions for this repository\u{2026}");
     let without = Script::new().right_press("space-sp2").tree(SCENE, &home);
-    assert_eq!(without.menu(), ["tab", "change", "rename", "close"], "no repository, no item: {:?}", without.menu_titles());
+    // Git has said its folder is in a repository (so it can have a worktree) but nothing read it for instructions: no instructions item.
+    assert_eq!(without_open_in(without.menu()), ["tab", "change", "worktree", "rename", "close"], "no instructions item: {:?}", without.menu_titles());
     // Picking it opens the dialog: which applies, the repository, the text in the field, the counter.
     let opened = Script::new().menu("space-sp1", "instructions").tree(SCENE, &home);
     assert!(opened.has("instructions-dialog"));

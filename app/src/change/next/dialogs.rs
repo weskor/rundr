@@ -22,7 +22,7 @@ pub fn window(s: &Rundr) -> [f32; 2] {
 
 /// A footer button of a confirmation or the rename prompt takes the keyboard (Tab reaches it, Space and Enter press it, the focus ring shows): these dialogs have no
 /// other way to say "keep things as they are" from the keys. The Changes view's own buttons leave the keys with the view (`view::leaves_keys`); a dialog's do not.
-pub(super) fn focusable(p: &Pal, button: El) -> El {
+pub(crate) fn focusable(p: &Pal, button: El) -> El {
     button.focusable(true).preserve_focus_on_press(false).focus_default(p)
 }
 
@@ -296,7 +296,7 @@ pub fn agents(s: &Rundr, v: &super::super::ChangeView, p: &'static Pal) -> Vec<E
                 None => rune::el().size(16.0, 16.0),
             };
             row()
-                .key(format!("ask-agent-{n}"))
+                .key(super::super::askview::agent_key(n))
                 .w_full()
                 .h(32.0)
                 .px(8.0)
@@ -317,6 +317,7 @@ pub fn agents(s: &Rundr, v: &super::super::ChangeView, p: &'static Pal) -> Vec<E
     let spec = Spec::new("change-ask-agents", "Which agent?", DialogSize::Normal, |s: &mut Rundr| s.change_dialog_close())
         .own_keys()
         .body(col().key("ask-agents-body").w_full().gap(8.0).child(text("This space has several. The one you used last is first.").font(UI.lh(20.0)).color(p.muted).wrap().key("ask-agents-help")).child(list))
+        .lead(text("j k move \u{b7} Enter types it into that terminal \u{b7} Escape cancels").font(rune::TextStyle::new(12.0, 440.0).lh(16.0)).color(p.muted).wrap().shrink().min_w(0.0).key("ask-agents-keys"))
         .button(cancel(p, "change-ask-agents-cancel", "Cancel", |s: &mut Rundr| s.change_dialog_close()));
     dialog::layer(s, p, window(s), spec)
 }

@@ -159,6 +159,29 @@ fn text_selection_cursor_and_decorations_are_drawn() {
 }
 
 #[test]
+fn find_matches_are_washed_and_the_current_one_has_its_own_colour() {
+    let Some(gpu) = gpu() else { return };
+    let term = terminal();
+    shoot(&gpu, &term, true, 1.0);
+    // The blanks between the letters show the wash alone: a pixel there is the colour exactly.
+    term.write(b"\x1b[2J\x1b[Hx y z\r\n...\r\nx y z");
+    let theme = term.config().theme;
+    let rgb = |c: rundr_term::Rgb| [c.0, c.1, c.2];
+    assert_eq!(term.find("x y z", false).total, 2);
+    let lit = shoot(&gpu, &term, true, 1.0);
+    assert_eq!(lit.cell(1, 2), rgb(theme.find_current), "the newest match is the current one");
+    assert_eq!(lit.cell(1, 0), rgb(theme.find_match), "the other is washed");
+    assert_eq!(lit.cell(1, 1), rgb(theme.bg), "nothing else is");
+    assert_eq!(lit.cell(5, 0), rgb(theme.bg), "the wash ends with the match");
+    term.find_step(true);
+    let stepped = shoot(&gpu, &term, true, 1.0);
+    assert_eq!((stepped.cell(1, 0), stepped.cell(1, 2)), (rgb(theme.find_current), rgb(theme.find_match)), "stepping moves the colour");
+    term.find_clear();
+    let clear = shoot(&gpu, &term, true, 1.0);
+    assert_eq!((clear.cell(1, 0), clear.cell(1, 2)), (rgb(theme.bg), rgb(theme.bg)), "closing the find takes the wash off");
+}
+
+#[test]
 fn a_resized_view_redraws_at_its_new_grid() {
     let Some(gpu) = gpu() else { return };
     let term = terminal();

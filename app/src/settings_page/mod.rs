@@ -12,6 +12,7 @@ mod changes;
 pub mod machines;
 pub mod models;
 mod notifications;
+mod open_in;
 mod requests;
 pub mod rows;
 pub mod shortcuts;
@@ -136,7 +137,7 @@ pub fn always() -> bool {
 
 /// Every entry, in the page's order.
 pub fn registry() -> Vec<&'static Entry> {
-    [appearance::ENTRIES, terminal::ENTRIES, changes::ENTRIES, requests::ENTRIES, walkthrough::ENTRIES, notifications::ENTRIES, machines::ENTRIES].into_iter().flatten().collect()
+    [appearance::ENTRIES, terminal::ENTRIES, open_in::ENTRIES, changes::ENTRIES, requests::ENTRIES, walkthrough::ENTRIES, notifications::ENTRIES, machines::ENTRIES].into_iter().flatten().collect()
 }
 
 /// What the page keeps: where it is, what is typed into its fields, what the model chooser read.
@@ -155,6 +156,9 @@ pub struct Page {
     pub instructions: TextEdit,
     /// The person's own kind rules, a line each.
     pub kinds: TextEdit,
+    /// The command typed for "Open in" (`open_in_custom`), and its editor chooser.
+    pub open_in_custom: TextEdit,
+    pub open_in_box: ComboboxState,
     pub theme_search: TextEdit,
     /// What omp and claude offer, read off the UI thread each time the page opens (`models`).
     pub offer: Offer,
@@ -180,6 +184,8 @@ impl Default for Page {
             env_input: TextEdit::new(""),
             instructions: TextEdit::new(""),
             kinds: TextEdit::new(""),
+            open_in_custom: TextEdit::new(""),
+            open_in_box: ComboboxState::default(),
             theme_search: TextEdit::new(""),
             offer: Offer::NotAsked,
             offer_id: 0,
@@ -210,6 +216,9 @@ impl Page {
         }
         if changes::rules_from_text(&self.kinds.text) != s.change_kinds {
             self.kinds = TextEdit::new(changes::rules_text(&s.change_kinds));
+        }
+        if self.open_in_custom.text.trim() != s.open_in_custom {
+            self.open_in_custom = TextEdit::new(s.open_in_custom.clone());
         }
     }
 }

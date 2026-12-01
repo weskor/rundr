@@ -156,15 +156,9 @@ impl Tracker {
         if saw_done { rank_of("done") } else { rank_of(&a.status) }
     }
 
-    /// Drops pins of agents that ended. Only for machines the list has heard from:
-    /// right after a start, or while a machine connects, its agents aren't listed yet.
+    /// Drops pins of agents that ended (see [`forget_ended`]).
     pub fn prune_pins(&mut self, all: &[Kid]) -> bool {
-        let machine = |a: &str| a.split_once('/').map(|(m, _)| m.to_owned()).unwrap_or_default();
-        let heard: HashSet<String> = all.iter().map(|k| machine(&k.address)).collect();
-        let live: HashSet<&str> = all.iter().filter(|k| k.live).map(|k| k.address.as_str()).collect();
-        let before = self.pins.len();
-        self.pins.retain(|p| !heard.contains(&machine(p)) || live.contains(p.as_str()));
-        before != self.pins.len()
+        forget_ended(&mut self.pins, all)
     }
 
     pub fn toggle_pin(&mut self, address: &str) {
@@ -174,6 +168,17 @@ impl Tracker {
             self.pins.push(address.to_owned());
         }
     }
+}
+
+/// Drops the addresses in `kept` whose agent ended. Only for machines the list has heard from: right after a start, or while a machine
+/// connects, its agents aren't listed yet.
+pub fn forget_ended(kept: &mut Vec<String>, all: &[Kid]) -> bool {
+    let machine = |a: &str| a.split_once('/').map(|(m, _)| m.to_owned()).unwrap_or_default();
+    let heard: HashSet<String> = all.iter().map(|k| machine(&k.address)).collect();
+    let live: HashSet<&str> = all.iter().filter(|k| k.live).map(|k| k.address.as_str()).collect();
+    let before = kept.len();
+    kept.retain(|p| !heard.contains(&machine(p)) || live.contains(p.as_str()));
+    before != kept.len()
 }
 
 /// One group of the list: a header and the agents under it.

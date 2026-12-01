@@ -292,7 +292,7 @@ pub fn build(s: &Rundr, _cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>) -> El
         }
         card = card.children(super::askview::bar(s, v, k));
         card = card.child(footer(s, v, k));
-        super::panels::build(s, v, k, layer);
+        super::panels::build(s, v, layer);
     }
     // The player has its own footer: where it is, and the keys to press.
     if let Some(v) = v.filter(|v| v.walk_ready()) {
@@ -305,7 +305,8 @@ pub fn build(s: &Rundr, _cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>) -> El
         card = card.child(plain_footer(k, line));
     }
     if let Some(v) = v {
-        super::askview::picker(s, v, k, layer);
+        // "Which agent?" where a question has several to go to: the one dialog both views draw (`next::dialogs::agents`).
+        layer.extend(super::next::dialogs::agents(s, v, super::next::pal(s)));
     }
     col().key("change").grow(1.0).w_full().min_w(0.0).min_h(0.0).pr(space::SM).pb(space::SM).fill(c.bg_deep).child(card)
 }
@@ -869,7 +870,8 @@ fn row_el(s: &Rundr, v: &ChangeView, l: &Look, k: &Kit, i: usize, r: Row, view_w
     if matches!(r, Row::Compose { .. }) {
         return body;
     }
-    body.on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.change_press(i, tx))
+    // A right-click opens "Open in" for the file and line of the row (a line of the whole-file buffer is its own line).
+    body.on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.change_press(i, tx)).on_secondary_press(move |s: &mut Rundr, press, tx: &mut Tx| crate::open_in::menu::changes(s, crate::open_in::menu::Spot::Row(i), [press.x, press.y], tx))
 }
 
 /// A row as [`row_el`] draws it, with no press of its own (the composer has none either): what the Read layout shows of an also-file it unfolds in

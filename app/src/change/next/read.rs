@@ -7,6 +7,7 @@
 //! the agent): this file draws it.
 
 use super::super::diagram::{self, Frame};
+use super::super::mermaid_view;
 use super::super::read::{self, Stop};
 use super::super::{ChangeView, view::leaves_keys};
 use super::frame::{BAR_H, BAR_PAD, ROW_H, icon_button, text_button};
@@ -15,7 +16,7 @@ use crate::settings::WalkLayout;
 use crate::state::Rundr;
 use crate::views;
 use opencode_ui::palette::{Pal, kit};
-use opencode_ui::style::{CONTENT_W, INSTANT, MD, UI, UI_MED, arrow};
+use opencode_ui::style::{CONTENT_W, INSTANT, MD, UI, UI_MED, arrow, markdown_style};
 use rune::{El, ScrollPos, ScrollSpec, Span, TextHighlight, Tx, col, el, icon, rich, row, text};
 use rune_theme_opencode::{icons as ic, tree_icons};
 use rundr_explain::model::{Look as StepLook, Step};
@@ -94,7 +95,7 @@ fn step_page(s: &Rundr, v: &ChangeView, p: &'static Pal, space: &str) -> El {
     let step = &v.steps()[n];
     let width = page_width(v);
     let mut page = col().key("read-page").w_full().max_w(width).pt(SIDE).pb(40.0).gap(GAP);
-    page = page.child(head(s, v, p, step, width));
+    page = page.child(head(s, v, p, space, n, step, width));
     if let Some(look) = &step.look {
         page = page.child(callout(p, look));
     }
@@ -115,24 +116,30 @@ fn step_page(s: &Rundr, v: &ChangeView, p: &'static Pal, space: &str) -> El {
     row().key("read-center").w_full().justify_center().px(SIDE).child(page)
 }
 
-/// The title and the narration. Spoken, the word being said is lit; at rest the prose is plain.
-fn head(s: &Rundr, v: &ChangeView, p: &Pal, step: &Step, width: f32) -> El {
+/// The title and the narration. Spoken, the word being said is lit; at rest the prose is plain. A fenced ```` ```mermaid ```` block in the narration is a diagram
+/// (see `mermaid_view`), the prose around it as plain as it was; a narration with no such block is one paragraph.
+fn head(s: &Rundr, v: &ChangeView, p: &Pal, space: &str, n: usize, step: &Step, width: f32) -> El {
     let nk = kit(p);
     let word = v.walk.word();
     let lit = if s.speech.available() && v.walk.playing { usize::try_from(word).ok().and_then(|i| v.walk.schedule().and_then(|sc| sc.words.get(i))) } else { None };
-    let prose = match lit {
-        Some(w) => {
-            let wash = nk.alpha(nk.c.text_accent, if nk.dark { 0.24 } else { 0.16 });
-            rich(step.narration.clone(), vec![Span::new(w.range.start, w.range.end).color(nk.c.text_accent)]).font(MD).color(p.text).text_highlight(TextHighlight::new(w.range.clone(), wash).color(nk.c.text_accent).key(super::super::player::WORD_KEY))
-        }
-        None => text(step.narration.clone()).font(MD).color(p.text),
+    // A run of the narration that starts at `offset` in it.
+    let paragraph = |run: &str, offset: usize, key: String| {
+        let lit = lit.map(|w| w.range.clone()).filter(|r| r.start >= offset && r.end <= offset + run.len()).map(|r| r.start - offset..r.end - offset);
+        let prose = match lit {
+            Some(w) => {
+                let wash = nk.alpha(nk.c.text_accent, if nk.dark { 0.24 } else { 0.16 });
+                rich(run.to_owned(), vec![Span::new(w.start, w.end).color(nk.c.text_accent)]).font(MD).color(p.text).text_highlight(TextHighlight::new(w, wash).color(nk.c.text_accent).key(super::super::player::WORD_KEY))
+            }
+            None => text(run.to_owned()).font(MD).color(p.text),
+        };
+        prose.wrap().key(key).max_w(width)
     };
-    col()
-        .key("read-head")
-        .w_full()
-        .gap(12.0)
-        .child(text(step.title.clone()).font(HEAD).color(p.text).wrap().key("read-title").max_w(width))
-        .child(prose.wrap().key("read-prose").max_w(width))
+    let site = mermaid_view::Site { v, k: nk, style: markdown_style(p, p.text, width), space, scope: format!("read-{n}"), width };
+    let head = col().key("read-head").w_full().gap(12.0).child(text(step.title.clone()).font(HEAD).color(p.text).wrap().key("read-title").max_w(width));
+    match site.flow(&step.narration, |range, i| paragraph(&step.narration[range.clone()], range.start, if i == 0 { "read-prose".to_owned() } else { format!("read-prose-{i}") })) {
+        Some(runs) => head.children(runs),
+        None => head.child(paragraph(&step.narration, 0, "read-prose".to_owned())),
+    }
 }
 
 /// A step that needs a close look: a `layer1` fill, no outline and no hue, an eye, the kind of judgement it is and why.

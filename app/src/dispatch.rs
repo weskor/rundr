@@ -782,6 +782,18 @@ impl Rundr {
                 self.paste_image(None, tx);
                 return;
             }
+            "terminal.find" => {
+                self.term_find_open(tx);
+                return;
+            }
+            "terminal.prompt-prev" => {
+                self.term_prompt_jump(-1);
+                return;
+            }
+            "terminal.prompt-next" => {
+                self.term_prompt_jump(1);
+                return;
+            }
             // ---- agents
             "agent.focus" => {
                 let t = arg(a, "terminal").unwrap_or_default().to_owned();
@@ -992,7 +1004,19 @@ impl Rundr {
             "sidebar.toggle" => self.toggle_sidebar(),
             "app.help" => self.open_overlay(Overlay::Help),
             "app.machines" => self.open_overlay(Overlay::Machines),
+            "app.open_in" => {
+                if let Err(e) = self.open_in_command(arg(a, "with")) {
+                    return self.fail(e);
+                }
+                return;
+            }
             "machine.add" => self.open_machine_add(),
+            "worktree.new" => {
+                if let Err(e) = self.open_worktree(owned(a, "space")) {
+                    return self.fail(e);
+                }
+                return;
+            }
             "app.palette" => {
                 self.palette = Default::default();
                 self.open_overlay(Overlay::Palette);

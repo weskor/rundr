@@ -38,6 +38,9 @@ pub struct Theme {
     pub bg: Rgb,
     pub cursor: Rgb,
     pub selection_bg: Rgb,
+    /// The wash behind every match of a find in the terminal, and behind the current one.
+    pub find_match: Rgb,
+    pub find_current: Rgb,
     pub palette16: [Rgb; 16],
     pub minimum_contrast: f32,
 }
@@ -55,6 +58,8 @@ impl Default for Theme {
             bg: hex("#21252b"),
             cursor: hex("#abb2bf"),
             selection_bg: hex("#323844"),
+            find_match: hex("#2f3b4d"),
+            find_current: hex("#3e5a80"),
             palette16: ansi.map(hex),
             minimum_contrast: 1.0,
         }

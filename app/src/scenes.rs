@@ -12,6 +12,12 @@ use rundr_core::model::{FolderInfo, Tab};
 use rundr_term::Terminal;
 use serde_json::json;
 
+pub mod activity_scenes;
+
+mod term;
+
+mod openin;
+
 type Scene = (&'static str, fn(&mut Rundr));
 
 pub const SCENES: &[Scene] = &[
@@ -23,6 +29,19 @@ pub const SCENES: &[Scene] = &[
     ("help", help),
     ("machines", machines),
     ("add-machine", add_machine),
+    ("worktree", crate::worktree_scene::empty),
+    ("worktree-valid", crate::worktree_scene::valid),
+    ("worktree-bad-name", crate::worktree_scene::bad_name),
+    ("worktree-duplicate", crate::worktree_scene::duplicate),
+    ("worktree-folder-exists", crate::worktree_scene::folder_exists),
+    ("worktree-inside", crate::worktree_scene::inside_repo),
+    ("worktree-base", crate::worktree_scene::base_list),
+    ("worktree-existing", crate::worktree_scene::existing),
+    ("worktree-existing-picked", crate::worktree_scene::existing_picked),
+    ("worktree-dirty", crate::worktree_scene::dirty),
+    ("worktree-notrepo", crate::worktree_scene::not_a_repo),
+    ("worktree-bare", crate::worktree_scene::bare),
+    ("worktree-unborn", crate::worktree_scene::unborn),
     ("toast", toast),
     ("toasts", toasts),
     ("needs-you", needs_you),
@@ -43,6 +62,11 @@ pub const SCENES: &[Scene] = &[
     ("trees", trees),
     ("sidebar", sidebar),
     ("sidebar-local", sidebar_local),
+    ("agents", activity_scenes::agents),
+    ("agents-open", activity_scenes::agents_open),
+    ("agents-long", activity_scenes::agents_long),
+    ("agents-empty", activity_scenes::agents_empty),
+    ("agents-rail", activity_scenes::agents_rail),
     ("change-review", change_review),
     ("change-tree", change_tree),
     ("change-options", change_options),
@@ -71,6 +95,12 @@ pub const SCENES: &[Scene] = &[
     ("change-read", change_read),
     ("change-read-narrow", change_read_narrow),
     ("change-read-rest", change_read_rest),
+    ("change-read-diagram", change_read_diagram),
+    ("change-read-diagram-wide", change_read_diagram_wide),
+    ("change-read-diagram-bad", change_read_diagram_bad),
+    ("change-read-diagram-cap", change_read_diagram_cap),
+    ("change-read-diagram-many", change_read_diagram_many),
+    ("change-overview-diagram", change_overview_diagram),
     ("change-read-agent", change_read_agent),
     ("change-stale-walk", change_stale_walk),
     ("change-summary-rich", change_summary_rich),
@@ -103,6 +133,7 @@ pub const SCENES: &[Scene] = &[
     ("change-tab-behind", change_tab_behind),
     ("change-git", change_git),
     ("change-ask", change_ask),
+    ("change-ask-agents", change_ask_agents),
     ("change-send-review", change_send_review),
     ("next-review", next_review),
     ("next-review-split", next_review_split),
@@ -128,6 +159,12 @@ pub const SCENES: &[Scene] = &[
     ("next-read-look", next_read_look),
     ("next-read-notes", next_read),
     ("next-read-rest", next_read_rest),
+    ("next-read-diagram", next_read_diagram),
+    ("next-read-diagram-wide", next_read_diagram_wide),
+    ("next-read-diagram-bad", next_read_diagram_bad),
+    ("next-read-diagram-cap", next_read_diagram_cap),
+    ("next-read-diagram-many", next_read_diagram_many),
+    ("next-overview-diagram", next_overview_diagram),
     ("next-read-map", next_read_map),
     ("next-read-narrow", next_read_narrow),
     ("next-walk-rich", next_walk_rich),
@@ -160,6 +197,33 @@ pub const SCENES: &[Scene] = &[
     ("next-failed", next_failed),
     ("next-remote", next_remote),
     ("next-toasts", next_toasts),
+    ("openin-sidebar", openin::sidebar),
+    ("openin-remote", openin::remote),
+    ("openin-terminal", openin::terminal),
+    ("openin-terminal-unknown", openin::terminal_unknown),
+    ("openin-review", openin::review),
+    ("openin-next", openin::next),
+    ("openin-buffer", openin::buffer),
+    ("openin-next-buffer", openin::next_buffer),
+    ("openin-worktree", openin::worktree),
+    ("openin-commit", openin::commit),
+    ("openin-settings", openin::settings),
+    ("openin-settings-bad", openin::settings_bad),
+    ("openin-settings-gone", openin::settings_gone),
+    ("openin-failed", openin::failed),
+    ("term-paste-lines", term::paste_lines),
+    ("term-paste-controls", term::paste_controls),
+    ("term-paste-long", term::paste_long),
+    ("term-paste-ticked", term::paste_ticked),
+    ("term-link-text", term::link_text),
+    ("term-link-scheme", term::link_scheme),
+    ("term-link-both", term::link_both),
+    ("term-find", term::find),
+    ("term-find-matches", term::find_matches),
+    ("term-find-none", term::find_none),
+    ("term-find-case", term::find_case),
+    ("term-prompt-landed", term::prompt_landed),
+    ("term-prompt-none", term::prompt_none),
 ];
 
 /// Whether this run was asked for a scene: the window then starts from it, not from a core.
@@ -200,7 +264,7 @@ pub fn theme_arg(arg: Option<&str>) -> (String, Option<bool>) {
 
 /// What every scene starts from: running, with the shipped keys and settings and an empty
 /// layout the core has delivered.
-fn base(s: &mut Rundr) {
+pub(crate) fn base(s: &mut Rundr) {
     s.phase = Phase::Running;
     // The mono font the app ships, so a render never depends on the machine's fonts.
     // `RUNDR_TERM_SMOOTHING=auto|on|off` renders the terminals' text with that smoothing: a scene ignores settings.json, so
@@ -231,14 +295,14 @@ fn base(s: &mut Rundr) {
 }
 
 /// What the core lists: its terminals, as `terminal.list` shapes them.
-fn listing(s: &mut Rundr, terminals: serde_json::Value) {
+pub(crate) fn listing(s: &mut Rundr, terminals: serde_json::Value) {
     s.live = crate::core_sync::shape_listing(&json!({ "terminals": terminals }));
     *s.live_addresses.borrow_mut() = s.live.keys().cloned().collect();
 }
 
 /// A terminal on screen for `pane`, showing `screen` (plain bytes written from the top, so it
 /// reads the same at any size).
-fn screen(s: &mut Rundr, pane: &str, address: &str, bytes: &str) {
+pub(crate) fn screen(s: &mut Rundr, pane: &str, address: &str, bytes: &str) {
     let term = Terminal::new(crate::theme::terminal_config(&s.settings, s.dark()));
     term.write(bytes.as_bytes());
     let slot = TermSlot { key: pane.to_owned(), address: address.to_owned(), term, channel: None, token: 0, attaching: false, ended: None, lost: false, title: address.to_owned() };
@@ -246,7 +310,7 @@ fn screen(s: &mut Rundr, pane: &str, address: &str, bytes: &str) {
 }
 
 /// Gives the terminal of `pane` the keyboard.
-fn focus(s: &mut Rundr, pane: &str) {
+pub(crate) fn focus(s: &mut Rundr, pane: &str) {
     s.focused_key = Some(pane.to_owned());
     if let Some(slot) = s.terms.get(pane) {
         slot.term.set_focused(true);
@@ -254,7 +318,7 @@ fn focus(s: &mut Rundr, pane: &str) {
 }
 
 /// What git said of the folder of terminal `address`: the checkout `top` of the repository whose main checkout is `main`, on `branch`.
-fn repo(s: &mut Rundr, address: &str, top: &str, main: &str, branch: &str) {
+pub(crate) fn repo(s: &mut Rundr, address: &str, top: &str, main: &str, branch: &str) {
     let name = main.rsplit('/').next().unwrap_or(main).to_owned();
     s.model.folder_info.insert(address.to_owned(), FolderInfo { top: top.to_owned(), branch: Some(branch.to_owned()),
             repo: format!("{main}/.git"),
@@ -451,6 +515,8 @@ fn settings_machines(s: &mut Rundr) {
 
 fn peek(s: &mut Rundr) {
     waiting(s);
+    // The sub-agent peeked at is under its agent's row, which is unfolded.
+    s.ui.agents_open.push("t2".into());
     screen(s, "peek:t4", "t4", "\x1b[1m$ cargo test\x1b[0m\r\n   Compiling rundr v0.0.0\r\n    Finished `test` profile in 4.2s\r\n\r\nrunning 38 tests\r\ntest agents::arrange ... \x1b[32mok\x1b[0m\r\ntest keys::defaults ... \x1b[32mok\x1b[0m\r\n");
     s.open_overlay(Overlay::Peek { address: "t4".into() });
 }
@@ -1136,6 +1202,51 @@ fn change_read_rest(s: &mut Rundr) {
     in_player(s, v);
 }
 
+/// The Read layout on `fixture_mermaid::walkthrough` at its step `n` (0 to 4): the narrations hold fenced mermaid blocks.
+fn read_diagram(s: &mut Rundr, n: usize) {
+    use crate::change::{ChangeView, fixture};
+    change_space(s, 3);
+    s.settings.walk_layout = Settings::default().walk_layout;
+    let mut v = ChangeView::ready(1, fixture::loaded(&explain_root(), fixture::Seed { mermaid: true, ..Default::default() }), None);
+    v.walk.step = n;
+    in_player(s, v);
+}
+
+/// Read on the first step of `fixture_mermaid::walkthrough`: a flowchart and a sequence diagram between the paragraphs of the narration, drawn in the prose column
+/// with their zoom buttons and "Copy source".
+fn change_read_diagram(s: &mut Rundr) {
+    read_diagram(s, 0);
+}
+
+/// Read on the second step: a flowchart wider than the column, which pans (the wheel, a drag of the background) and zooms (the buttons, Ctrl and the wheel).
+fn change_read_diagram_wide(s: &mut Rundr) {
+    read_diagram(s, 1);
+}
+
+/// Read on the third step: a block no diagram type reads and one that names a type with nothing under it are the code block with "Could not draw this diagram",
+/// and the one after them is drawn.
+fn change_read_diagram_bad(s: &mut Rundr) {
+    read_diagram(s, 2);
+}
+
+/// Read on the fourth step: a source over the size cap is the code block with the line over it.
+fn change_read_diagram_cap(s: &mut Rundr) {
+    read_diagram(s, 3);
+}
+
+/// Read on the fifth step: seven diagrams in a row, the seventh over the count cap.
+fn change_read_diagram_many(s: &mut Rundr) {
+    read_diagram(s, 4);
+}
+
+/// `change-overview` with a description that holds diagrams (`fixture_mermaid::DESCRIPTION`): a flowchart, a sequence diagram and a block that is not a diagram.
+fn change_overview_diagram(s: &mut Rundr) {
+    change_overview(s);
+    if let Some(details) = s.requests.details.get_mut("sp1").and_then(|d| d.details.as_mut()) {
+        details.description = crate::change::fixture_mermaid::DESCRIPTION.to_owned();
+    }
+}
+
 /// [`change_read`] in a space whose agent terminal is there (`p1`, on `t1`, running Claude Code): a question pressed on the page is typed into that
 /// terminal, not copied. The space's "Tell the agent" is off, as it is by default: a question is the person's own press and does not need it.
 fn change_read_agent(s: &mut Rundr) {
@@ -1422,6 +1533,22 @@ fn change_ask(s: &mut Rundr) {
     s.change_ask_edit.focused = true;
 }
 
+/// Review with a question waiting for an agent to go to: the space has two (Claude Code on `t1`, Codex on `t2`), so "Which agent?" is open over it, the most recent
+/// first, nothing typed yet.
+fn change_ask_agents(s: &mut Rundr) {
+    use crate::change::{ChangeView, fixture};
+    change_space(s, 3);
+    listing(
+        s,
+        json!([
+            { "address": "t1", "argv": ["claude"], "title": "rundr", "state": "live", "status": { "state": "idle", "app": "claude-code" } },
+            { "address": "t2", "argv": ["codex"], "title": "herdr-core", "state": "live", "status": { "state": "idle", "app": "codex" } },
+        ]),
+    );
+    s.changes.insert("sp1".into(), ChangeView::ready(1, fixture::loaded(&explain_root(), fixture::Seed { reading: fixture::Reading::Partial, ..Default::default() }), None));
+    s.ask_the_agent("sp1", "[rundr] src/review/parse.rs:10-11 (new side, all changes): Why is the section trimmed here?".to_owned(), true, &mut rune::Tx::default());
+}
+
 /// The preview of sending a review (a golden at 1280x800): Review with the Change view's dialog open over it: "Send 5 comments to !565?", the request's
 /// title and target, "As weskor on gitlab.com", the five comments as they will be posted (a line, a selection, a removed line, a whole hunk, and a note
 /// whose hunk is gone, which goes as a comment on the request with its place quoted) and, under "Not sent", an empty note and a note that was sent and
@@ -1683,6 +1810,26 @@ fn next_read_map(s: &mut Rundr) {
     next_of(s, change_read);
     next_step(s, 1);
     s.settings.walk_map = true;
+}
+
+/// The `change-read-diagram*` scenes under the new header, and the Overview's.
+fn next_read_diagram(s: &mut Rundr) {
+    next_of(s, change_read_diagram);
+}
+fn next_read_diagram_wide(s: &mut Rundr) {
+    next_of(s, change_read_diagram_wide);
+}
+fn next_read_diagram_bad(s: &mut Rundr) {
+    next_of(s, change_read_diagram_bad);
+}
+fn next_read_diagram_cap(s: &mut Rundr) {
+    next_of(s, change_read_diagram_cap);
+}
+fn next_read_diagram_many(s: &mut Rundr) {
+    next_of(s, change_read_diagram_many);
+}
+fn next_overview_diagram(s: &mut Rundr) {
+    next_of(s, change_overview_diagram);
 }
 
 /// The page of the rest.

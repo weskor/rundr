@@ -142,8 +142,11 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
                 let _ = pty.master.resize(PtySize { rows, cols, pixel_width: 0, pixel_height: 0 });
             }
         })
-        .on_link(|_, link| {
-            if let rundr_term::LinkTarget::External(target) = link {
+        // The example has no dialog: only links that are what they say (and web or file) open; the app asks about the others.
+        .on_link(|_, link, shown| {
+            if let rundr_term::LinkTarget::External(target) = link
+                && rundr_term::links::doubt(&target, shown).is_none()
+            {
                 rundr_term::links::open(&target);
             }
         });

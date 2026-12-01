@@ -170,6 +170,7 @@ fn rows(s: &Rundr, v: &ChangeView, p: &'static Pal, nk: &'static Kit) -> El {
     Tree::new(model_ref, model_mut, Node::label)
         .row(move |n, _| item(&decor, n))
         .on_select(|s: &mut Rundr, path: &str, tx: &mut Tx| s.change_tree_select(path, tx))
+        .on_menu(|s: &mut Rundr, path: &str, press, tx: &mut Tx| crate::open_in::menu::changes(s, crate::open_in::menu::Spot::Path(path.to_owned()), [press.x, press.y], tx))
         .style(style)
         .name("Files")
         .build(s, nk)

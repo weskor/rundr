@@ -119,18 +119,12 @@ pub mod radius {
     }
 }
 
-/// Floating surfaces. The kit's `Dialog` pads its header 16 and puts its panel 16 from the window's edge; the Changes view's dialogs follow it.
+/// Floating surfaces. The dialogs are OpenCode's presets (`next::dialog`: their widths, paddings and corners are the preset's); what is a scale name here is how far the
+/// window's edge is from one, and so how tall it gets (the popovers under the header are held to it too).
 pub mod dialog {
     use super::space;
-    /// A dialog's padding, and the gap between its body and its footer.
-    pub const PAD: f32 = space::LG;
-    /// The widths: a confirmation, a form, a list or a preview.
-    pub const S: f32 = 400.0;
-    pub const L: f32 = 620.0;
     /// The window's edge is at least this far from a dialog on each side; a dialog is at most the window less twice this high.
     pub const EDGE: f32 = space::XXL;
-    /// The kit `Dialog`'s header with no description: its padding and a 13-pt title. What a dialog's body and footer have of its height is what is left of [`max_h`] after this.
-    pub const HEADER_H: f32 = 50.0;
     /// The tallest a dialog is in a window `window_h` high (its body's list scrolls inside what is left).
     pub fn max_h(window_h: f32) -> f32 {
         (window_h - 2.0 * EDGE).max(0.0)

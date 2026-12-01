@@ -9,6 +9,8 @@
 dependencies; `opencode-search`'s `fuzzysort` ranks the command palette. The recording of a key press in the Settings page's shortcut editor (`app/src/keyedit.rs`,
 `stroke_of`) is adapted from that revision's `features/settings/src/pages/shortcuts.rs`, under the same licence.
 
+The list of editors "Open in" offers (`app/src/open_in.rs`: its order, the macOS bundle identifiers, the script that asks macOS which are installed, the `app -- <path>` form every command takes, the file manager's words and how it reveals a path) is adapted from that revision's `features/open-in/src/lib.rs` (`anomalyco/opencode-rune@be828df features/open-in/src/lib.rs`), under the same licence.
+
 The licence of all of it, from the repository's `LICENSE` (also at `vendor/opencode/LICENSE`):
 
 ```

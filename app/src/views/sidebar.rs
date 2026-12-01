@@ -11,7 +11,7 @@ use crate::spaces::{self, Placed, Request, Tail};
 use crate::state::{RAIL_BELOW, Rundr, SIDEBAR_MAX, SIDEBAR_MIN};
 use crate::theme;
 use rune::{Cursor, Cx, Drag, El, Phase, ScrollSpec, SpringPair, Transition, Tx, col, el, row, text};
-use rune_kit::shell::{ROW_HEIGHT, RowStatus, SidebarHeader, SidebarRow};
+use rune_kit::shell::{ROW_HEIGHT, SidebarHeader, SidebarRow};
 use rune_kit::{ControlSize, IconButton, IconButtonVariant, Kit};
 use crate::change::Entry;
 use rune_theme_opencode::icons as ic;
@@ -517,7 +517,7 @@ fn agents_section(cx: &Ctx) -> El {
         }
     }
     if rows.is_empty() {
-        rows.push(col().key("no-agents").w_full().px(8.0).py(4.0).child(text("No agent status yet. Agents show up here when they report their status.").font(k.ty.small).color(c.text_faint).wrap()));
+        rows.push(row().key("no-agents").w_full().h(28.0).px(8.0).center_y().child(text("No agents").font(k.ty.small).color(c.text_faint)));
     }
     let divider = el().key("agents-divider").w_full().h(1.0).fill(c.border_weak);
     col().key("agents").w_full().h(cx.agents_height).min_h(0.0).child(divider).child(head).child(scroll_list(k, "agents-list", 8.0, rows))
@@ -599,8 +599,9 @@ fn agent_row(cx: &Ctx, a: &Agent, label: &str, detail: Option<&str>, full: bool,
     let all_words = if full { agents::detail_line(program_name, detail) } else { None };
     let machine = a.address.split_once('/').map(|(m, _)| m.to_owned());
     let pane = a.pane.clone();
+    let unfold = super::activity::unfold(s, k, cx.kids, &a.address, &a.pane);
     // The name keeps its room first: the dim words may take what the row leaves after it, the icon, the machine, the age and the mark.
-    let fixed = 16.0 + 20.0 + 8.0 * (2.0 + f32::from(u8::from(machine.is_some()) + u8::from(age.is_some()))) + if machine.is_some() { 30.0 } else { 0.0 } + if age.is_some() { 26.0 } else { 0.0 };
+    let fixed = 16.0 + 20.0 + 8.0 * (2.0 + f32::from(u8::from(machine.is_some()) + u8::from(age.is_some()))) + if machine.is_some() { 30.0 } else { 0.0 } + if age.is_some() { 26.0 } else { 0.0 } + if unfold.is_some() { 8.0 + super::activity::CHEVRON } else { 0.0 };
     let room = s.sidebar_width() - 32.0 - fixed;
     let name_width = (name.chars().count() as f32 * NAME_GLYPH).min(NAME_MAX).min(room);
     // What the name leaves is the words' share: without room for a few letters there are no words, not a dangling ellipsis.
@@ -637,34 +638,15 @@ fn agent_row(cx: &Ctx, a: &Agent, label: &str, detail: Option<&str>, full: bool,
     if let Some(age) = age {
         r = r.child(text(age).font(k.ty.small).color(c.text_faint));
     }
+    let mut opened = Vec::new();
+    if let Some(u) = unfold {
+        r = r.child(u.chevron);
+        opened = u.rows;
+    }
     r = r.child(row().w(20.0).center().child(agent_status(k, st, status, compact)));
     let tip = [Some(name.clone()), words, Some(format!("{}{}", status, if status == "blocked" { ": needs you" } else { "" }))].into_iter().flatten().collect::<Vec<_>>().join("\n");
     let mut out = vec![agent_menu(super::tip(r, &tip), a.address.clone())];
-    out.extend(sub_rows(cx, &a.address, listed));
-    out
-}
-
-/// The sub-agents of `addr`, each with the tree lines in front of it; pressing one peeks at it.
-fn sub_rows(cx: &Ctx, addr: &str, listed: &HashMap<&str, &str>) -> Vec<El> {
-    let (s, k, st) = (cx.s, cx.k, cx.st);
-    let subs = agents::tree(cx.kids, addr);
-    let mut out = Vec::new();
-    for sub in &subs {
-        let kid = &cx.kids[sub.kid];
-        let status = agents::kid_status(kid, listed);
-        let prefix: String = sub.lines.iter().map(|l| if l.is_empty() { "  " } else { l }).collect::<Vec<_>>().join("");
-        let name = s.live.get(&kid.address).and_then(|r| r["name"].as_str().filter(|n| !n.is_empty()).or_else(|| r["program"]["name"].as_str())).unwrap_or(kid.address.as_str());
-        let address = kid.address.clone();
-        let shown = s.is_peeking() == Some(kid.address.as_str());
-        let mut r = SidebarRow::new(format!("{prefix} {name}")).depth(2).height(ROW_HEIGHT).selected(shown).on_select({
-            let address = address.clone();
-            move |s: &mut Rundr, tx: &mut Tx| s.run("terminal.peek", json!({ "terminal": address }), tx)
-        });
-        if !status.is_empty() {
-            r = r.status(RowStatus::Other(agent_status(k, st, status, true)));
-        }
-        out.push(r.build(k).key(format!("sub-{}", kid.address)).on_secondary_press(move |s: &mut Rundr, press, tx: &mut Tx| crate::menus::sub_agent(s, &address, [press.x, press.y], tx)));
-    }
+    out.extend(opened);
     out
 }
 

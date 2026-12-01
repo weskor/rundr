@@ -91,6 +91,12 @@ pub enum Overlay {
     /// Sending the person's notes to the space's GitLab merge request as one review: the preview, then its progress, then what went wrong if something did.
     /// The state is `Rundr.send` (`change::send`).
     SendReview,
+    /// A paste that would run commands, waiting for the person's answer (`term_safety`): the text is `Rundr.safety.paste`.
+    PasteGuard,
+    /// A terminal link that is not what it says, or not a web one, waiting for the person's answer (`term_safety`): it is `Rundr.safety.link`.
+    LinkConfirm,
+    /// Making a git worktree of the repository a space is in (`worktree_dialog`).
+    NewWorktree,
 }
 
 /// What's saved of the window itself, apart from the layout the core keeps: `ui.json`.
@@ -124,11 +130,15 @@ pub struct Ui {
     /// The commands the palette ran last, newest first (their action strings): they head its list before anything is typed (`views::palette`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub recent: Vec<String>,
+    /// The agents whose rows are unfolded in the sidebar (their activity line and sub-agents show), by terminal address: the person's own choice,
+    /// kept here and never synced. Folded until opened; an agent that ended is forgotten (`agents::forget_ended`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub agents_open: Vec<String>,
 }
 
 impl Default for Ui {
     fn default() -> Self {
-        Ui { sidebar_width: 268.0, wide_width: 268.0, tree_width: crate::change::tree::DEFAULT_W, walk_code: None, walk_split: None, folded: Vec::new(), change: BTreeMap::new(), tell: BTreeMap::new(), changes_sidebar: None, recent: Vec::new() }
+        Ui { sidebar_width: 268.0, wide_width: 268.0, tree_width: crate::change::tree::DEFAULT_W, walk_code: None, walk_split: None, folded: Vec::new(), change: BTreeMap::new(), tell: BTreeMap::new(), changes_sidebar: None, recent: Vec::new(), agents_open: Vec::new() }
     }
 }
 
@@ -283,6 +293,8 @@ pub struct Rundr {
     pub speech: crate::speech::Speech,
     pub tracker: Tracker,
     pub tracker_written: String,
+    /// The terminal safety guards and the find bar (`term_safety`, `term_find`).
+    pub safety: crate::term_safety::Safety,
 
     pub terms: HashMap<String, TermSlot>,
     /// The terminal shown in a pane in place of its own (`terminal.show`), by pane.
@@ -291,8 +303,12 @@ pub struct Rundr {
     pub palette: crate::views::palette::PaletteState,
     pub prompt: rune::TextEdit,
     pub machine_add: crate::machine_add::MachineAdd,
+    /// The New worktree dialog: what it read of the repository, the form, and what git is doing (`worktree_dialog`).
+    pub worktree: crate::worktree_dialog::State,
     /// Agent groups folded in the sidebar (`agents::Group::id`); a session's, as in herdr-app.
     pub folded_agents: HashSet<String>,
+    /// What the unfolded agent rows count their times by (`activity`).
+    pub activity_clock: crate::activity::Clock,
     pub toasts: crate::toasts::Toasts,
     /// What `opencode-ui`'s menu engine and toast stack keep for the window: the `next` Changes view's menus and toasts (`change::next::host`).
     pub oc: crate::change::next::host::OcHost,
@@ -319,6 +335,7 @@ pub struct Rundr {
 
 impl Rundr {
     pub fn new(host: Host) -> Rundr {
+        crate::open_in::detect(&host);
         let settings_path = settings::file("settings.json");
         let (settings, settings_error) = match Settings::load(&settings_path) {
             Ok(s) => (s, None),
@@ -411,13 +428,16 @@ impl Rundr {
             speech: Default::default(),
             tracker,
             tracker_written: String::new(),
+            safety: Default::default(),
             terms: HashMap::new(),
             swapped: HashMap::new(),
             overlays: Vec::new(),
             palette: Default::default(),
             prompt: rune::TextEdit::new(""),
             machine_add: Default::default(),
+            worktree: Default::default(),
             folded_agents: HashSet::new(),
+            activity_clock: Default::default(),
             toasts: Default::default(),
             oc: Default::default(),
             help_search: rune::TextEdit::new(""),
@@ -540,11 +560,14 @@ impl Rundr {
     /// Opens an overlay once (a second palette press doesn't stack another).
     pub fn open_overlay(&mut self, overlay: Overlay) {
         let same = |a: &Overlay, b: &Overlay| std::mem::discriminant(a) == std::mem::discriminant(b);
-        if matches!(overlay, Overlay::Palette | Overlay::Help | Overlay::Machines | Overlay::AddMachine) {
+        if matches!(overlay, Overlay::Palette | Overlay::Help | Overlay::Machines | Overlay::AddMachine | Overlay::PasteGuard | Overlay::LinkConfirm) {
             self.overlays.retain(|o| !same(o, &overlay));
         }
         if matches!(overlay, Overlay::Instructions { .. }) {
             self.overlays.retain(|o| !matches!(o, Overlay::Instructions { .. }));
+        }
+        if matches!(overlay, Overlay::NewWorktree) {
+            self.overlays.retain(|o| !matches!(o, Overlay::NewWorktree));
         }
         if matches!(overlay, Overlay::Peek { .. }) {
             self.overlays.retain(|o| !matches!(o, Overlay::Peek { .. }));

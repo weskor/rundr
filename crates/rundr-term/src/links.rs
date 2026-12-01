@@ -112,8 +112,47 @@ pub fn resolve(link: &str, cwd: Option<&Path>) -> Option<Target> {
     Path::new(bare).exists().then(|| Target::File(PathBuf::from(bare)))
 }
 
+/// What a link's target says that makes it worth asking about before it opens (OpenCode's OSC 8 rule,
+/// `terminal-surface/src/osc8.rs`: a link whose text and target differ, or whose scheme is not a web one, is
+/// confirmed so a program can't dress one address up as another). A link that is plainly what it says and
+/// goes to `http`, `https` or a file opens as it always has, with no question; nothing opens by itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Doubt {
+    /// The program marked the link (OSC 8) with text that is not its target.
+    pub text_differs: bool,
+    /// The target is not `http`, `https` or `file`.
+    pub odd_scheme: bool,
+}
+
+/// Whether the link `target`, shown as `shown` when the program marked it (OSC 8; none for a URL or path found in
+/// the text, which is its own text), must be confirmed first: see [`Doubt`]. A file that exists is never in doubt.
+pub fn doubt(target: &Target, shown: Option<&str>) -> Option<Doubt> {
+    let Target::Url(url) = target else { return None };
+    let bare = |s: &str| s.trim().trim_end_matches('/').to_owned();
+    let text_differs = shown.is_some_and(|text| bare(text) != bare(url));
+    let scheme = url.split_once(':').map_or("", |(s, _)| s);
+    let odd_scheme = !["http", "https", "file"].iter().any(|ok| scheme.eq_ignore_ascii_case(ok));
+    (text_differs || odd_scheme).then_some(Doubt { text_differs, odd_scheme })
+}
+
+type Opener = Box<dyn Fn(&Target)>;
+
+thread_local! {
+    /// What opens links on this thread instead of the system (a test's recorder, a headless scene's nothing).
+    static OPENER: std::cell::RefCell<Option<Opener>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Puts `opener` in the place of the system's for links opened on this thread, or the system's again with `None`:
+/// the one seam tests and headless scenes use so that nothing real is ever launched.
+pub fn set_opener(opener: Option<Opener>) {
+    OPENER.with(|o| *o.borrow_mut() = opener);
+}
+
 /// Hands the target to the system (xdg-open, open on macOS, explorer on Windows).
 pub fn open(target: &Target) {
+    if OPENER.with(|o| o.borrow().as_ref().map(|f| f(target)).is_some()) {
+        return;
+    }
     let arg = match target {
         Target::Url(u) => std::ffi::OsStr::new(u),
         Target::File(p) => p.as_os_str(),
@@ -330,5 +369,37 @@ mod tests {
             std::fs::write(&dotted, "").unwrap();
             assert_eq!(resolve("src/main.rs.", Some(&dir)), Some(Target::File(dotted)));
         }
+    }
+
+    #[test]
+    fn only_links_that_are_not_what_they_say_or_not_web_ones_are_in_doubt() {
+        let url = |u: &str| Target::Url(u.to_owned());
+        let doubt = |u: &str, shown: Option<&str>| doubt(&url(u), shown);
+        // Found in the text: its own text. Web and file links open as they always did.
+        assert_eq!(doubt("https://example.com/a", None), None);
+        assert_eq!(doubt("http://example.com", None), None, "plain http is what it says");
+        assert_eq!(doubt("file:///tmp/x", None), None);
+        // The program's own text, when it is the target (with or without a closing slash), is nothing to ask.
+        assert_eq!(doubt("https://example.com/", Some("https://example.com")), None);
+        assert_eq!(doubt("https://example.com", Some(" https://example.com/ ")), None);
+        // A different text is what the check is for; so is the scheme, whatever the text says.
+        assert_eq!(doubt("https://evil.example/x", Some("github.com")), Some(Doubt { text_differs: true, odd_scheme: false }));
+        assert_eq!(doubt("https://github.com.evil.example", Some("https://github.com")), Some(Doubt { text_differs: true, odd_scheme: false }));
+        assert_eq!(doubt("ssh://host", None), Some(Doubt { text_differs: false, odd_scheme: true }));
+        assert_eq!(doubt("mailto:a@b.c", Some("a@b.c")), Some(Doubt { text_differs: true, odd_scheme: true }));
+        assert_eq!(doubt("tel:+123", Some("tel:+123")), Some(Doubt { text_differs: false, odd_scheme: true }));
+        assert_eq!(doubt("HTTPS://example.com", None), None, "schemes are case-blind");
+        // A file that exists is a file, not an address.
+        assert_eq!(super::doubt(&Target::File(PathBuf::from("/tmp/x")), Some("whatever")), None);
+    }
+
+    #[test]
+    fn the_opener_seam_takes_the_place_of_the_system() {
+        let seen = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let log = seen.clone();
+        set_opener(Some(Box::new(move |t| log.borrow_mut().push(t.clone()))));
+        open(&Target::Url("https://example.com".into()));
+        set_opener(None);
+        assert_eq!(*seen.borrow(), vec![Target::Url("https://example.com".into())]);
     }
 }

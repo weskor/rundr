@@ -17,7 +17,8 @@ pub struct Hooks<S> {
     on_press: Option<Rc<dyn Fn(&mut S, &mut Tx)>>,
     on_focus: Option<Hook<S, bool>>,
     on_context_menu: Option<Rc<dyn Fn(&mut S, [f32; 2], &mut Tx)>>,
-    on_link: Option<Hook<S, LinkTarget>>,
+    on_link: Option<Rc<dyn Fn(&mut S, LinkTarget, Option<&str>)>>,
+    on_paste: Option<Rc<dyn Fn(&mut S, &str, &mut Tx)>>,
     intercept: Option<Rc<dyn Fn(&mut S, &KeyEvent, &mut Tx) -> bool>>,
 }
 
@@ -33,6 +34,7 @@ impl<S> Clone for Hooks<S> {
             on_focus: self.on_focus.clone(),
             on_context_menu: self.on_context_menu.clone(),
             on_link: self.on_link.clone(),
+            on_paste: self.on_paste.clone(),
             intercept: self.intercept.clone(),
         }
     }
@@ -40,7 +42,7 @@ impl<S> Clone for Hooks<S> {
 
 impl<S> Default for Hooks<S> {
     fn default() -> Self {
-        Hooks { on_input: None, on_resize: None, on_press: None, on_focus: None, on_context_menu: None, on_link: None, intercept: None }
+        Hooks { on_input: None, on_resize: None, on_press: None, on_focus: None, on_context_menu: None, on_link: None, on_paste: None, intercept: None }
     }
 }
 
@@ -80,10 +82,19 @@ impl<S: 'static> Hooks<S> {
         self
     }
 
-    /// The link modifier (Cmd on macOS, Ctrl elsewhere) was held over a link when it was clicked.
-    /// Opening it is the app's (`links::open` for an external one).
-    pub fn on_link(mut self, f: impl Fn(&mut S, LinkTarget) + 'static) -> Self {
-        self.on_link = Some(Rc::new(move |s, link| f(s, link.clone())));
+    /// The link modifier (Cmd on macOS, Ctrl elsewhere) was held over a link when it was clicked: the link, and
+    /// for one the program marked (OSC 8) the text it shows. Opening it is the app's (`links::open` for an
+    /// external one); the terminal never opens anything itself.
+    pub fn on_link(mut self, f: impl Fn(&mut S, LinkTarget, Option<&str>) + 'static) -> Self {
+        self.on_link = Some(Rc::new(f));
+        self
+    }
+
+    /// The person's paste (the paste chord, a middle click): the clipboard's text goes to the app instead
+    /// of the program, which decides whether and how to type it ([`Terminal::paste`]). Without this hook
+    /// the terminal pastes it at once.
+    pub fn on_paste(mut self, f: impl Fn(&mut S, &str, &mut Tx) + 'static) -> Self {
+        self.on_paste = Some(Rc::new(f));
         self
     }
 
@@ -92,6 +103,17 @@ impl<S: 'static> Hooks<S> {
     pub fn intercept(mut self, f: impl Fn(&mut S, &KeyEvent, &mut Tx) -> bool + 'static) -> Self {
         self.intercept = Some(Rc::new(f));
         self
+    }
+
+    /// The person's paste of `text`: the app's hook decides, else the terminal types it.
+    fn paste(&self, term: &Terminal, s: &mut S, text: &str, tx: &mut Tx) {
+        match &self.on_paste {
+            Some(f) => f(s, text, tx),
+            None => {
+                term.paste(text);
+                self.flush(term, s);
+            }
+        }
     }
 
     /// Hands the app what `term` queued: bytes, a new size, a focus change.
@@ -160,10 +182,9 @@ pub fn terminal_view<S: 'static>(term: &Terminal, scale: f32, hooks: Hooks<S>) -
             }
             if is_chord(ev, 'v') {
                 let (t, h) = (t.clone(), h.clone());
-                tx.read_clipboard(move |s: &mut S, content, _| {
+                tx.read_clipboard(move |s: &mut S, content, tx| {
                     if !content.text().is_empty() {
-                        t.paste(content.text());
-                        h.flush(&t, s);
+                        h.paste(&t, s, content.text(), tx);
                     }
                 });
                 return true;
@@ -191,10 +212,9 @@ pub fn terminal_view<S: 'static>(term: &Terminal, scale: f32, hooks: Hooks<S>) -
                     Phase::Down => {
                         if !t.mouse(MouseAction::Press, Some(Button::Middle), at, mods) {
                             let (t, h) = (t.clone(), h.clone());
-                            tx.read_clipboard(move |s: &mut S, content, _| {
+                            tx.read_clipboard(move |s: &mut S, content, tx| {
                                 if !content.text().is_empty() {
-                                    t.paste(content.text());
-                                    h.flush(&t, s);
+                                    h.paste(&t, s, content.text(), tx);
                                 }
                             });
                         }
@@ -211,10 +231,10 @@ pub fn terminal_view<S: 'static>(term: &Terminal, scale: f32, hooks: Hooks<S>) -
                             f(s, tx);
                         }
                         if link_modifier(mods)
-                            && let Some((target, _)) = t.link_at(at)
+                            && let Some((target, shown)) = t.link_with_text_at(at)
                         {
                             if let Some(f) = &h.on_link {
-                                f(s, &target);
+                                f(s, target, shown.as_deref());
                             }
                             t.set_link_click(true);
                         } else if !t.mouse(MouseAction::Press, Some(Button::Left), at, mods) {

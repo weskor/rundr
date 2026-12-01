@@ -3,13 +3,17 @@
 //! titlebar with the space's tabs over the shown tab's panes. Over all of it float the palette, peek,
 //! dialogs and toasts.
 
+pub mod activity;
 pub mod data;
 pub mod failure;
 pub mod main_area;
 pub mod overlays;
 pub mod palette;
+mod palette_about;
 pub mod sidebar;
 pub mod titlebar;
+#[cfg(test)]
+mod activity_tests;
 #[cfg(test)]
 mod menus_tests;
 #[cfg(test)]

@@ -8,7 +8,7 @@ use crate::draw::{Atlas, Geometry, ImageDraw, Inst, Painter, RowInsts, Scene, St
 use crate::font::FontSet;
 use crate::input;
 use crate::links;
-use crate::vt::{Cell, CursorShape, Select, Spans, Vt};
+use crate::vt::{Cell, CursorShape, Found, Select, Spans, Vt};
 use ghostty_sys::*;
 use rune::{GesturePhase, Ime, KeyEvent, Mods, PhysicalKeyCode, WheelEvent};
 use std::cell::{Cell as StdCell, RefCell};
@@ -60,6 +60,34 @@ pub type Point = (f32, f32);
 
 type Resolver = Rc<dyn Fn(&str) -> Option<String>>;
 
+/// What the find bar asks of a terminal's screen and scrollback (see [`Terminal::find`]): the matches newest first, and which is current.
+struct FindState {
+    needle: String,
+    case_sensitive: bool,
+    matches: Vec<Found>,
+    current: Option<usize>,
+    /// Output or a resize came since the matches were found: they are found again before they are drawn or counted.
+    stale: bool,
+}
+
+/// How a find stands: how many matches there are and which one is current (0 is the newest).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FindStatus {
+    pub total: usize,
+    pub current: Option<usize>,
+}
+
+/// What a jump to another prompt did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PromptJump {
+    /// The viewport moved: that prompt's row is its top.
+    Moved,
+    /// There is no prompt that way (the first or the last is already on screen).
+    NoFurther,
+    /// The shell never marked its prompts (OSC 133), or a full-screen program has the screen.
+    NoMarks,
+}
+
 struct Inner {
     id: u32,
     vt: Vt,
@@ -97,6 +125,7 @@ struct Inner {
     painted_with: (Geometry, u64),
     blink_epoch: f64,
     blink_reset: bool,
+    find: Option<FindState>,
 }
 
 impl Drop for Inner {
@@ -154,6 +183,7 @@ impl Terminal {
             painted_with: (geo, 0),
             blink_epoch: 0.0,
             blink_reset: false,
+            find: None,
         }));
         REGISTRY.with(|r| r.borrow_mut().insert(id, Rc::downgrade(&inner)));
         Terminal { inner }
@@ -197,6 +227,9 @@ impl Terminal {
         let allow = i.config.clipboard_write;
         i.vt.allow_clipboard_write(allow);
         i.vt.write(bytes);
+        if let Some(f) = &mut i.find {
+            f.stale = true;
+        }
         i.collect_replies();
         i.vt.shows_change()
     }
@@ -314,6 +347,65 @@ impl Terminal {
 
     pub fn clear_selection(&self) {
         self.inner.borrow_mut().vt.clear_selection();
+    }
+
+    // ---- find in the terminal -----------------------------------------------------------------------------------------------------------
+
+    /// Finds `needle` in the screen and the scrollback ([`Vt::search`]: libghostty's own search; ASCII letters match without
+    /// case unless `case_sensitive`), highlights every match when drawn, and makes the newest the current one, scrolled into view. An
+    /// empty needle ends the find. Only text this client already has is read: a long-lived terminal's too.
+    pub fn find(&self, needle: &str, case_sensitive: bool) -> FindStatus {
+        let mut i = self.inner.borrow_mut();
+        if needle.is_empty() {
+            i.find = None;
+            return FindStatus::default();
+        }
+        let matches = i.vt.search(needle, case_sensitive);
+        let current = (!matches.is_empty()).then_some(0);
+        i.find = Some(FindState { needle: needle.to_owned(), case_sensitive, matches, current, stale: false });
+        i.reveal_current();
+        i.find_status()
+    }
+
+    /// Makes the next match the current one, toward older output (`older`) or newer, going round at the ends, and scrolls to it.
+    pub fn find_step(&self, older: bool) -> FindStatus {
+        let mut i = self.inner.borrow_mut();
+        i.fresh_find();
+        if let Some(f) = i.find.as_mut()
+            && !f.matches.is_empty()
+        {
+            let n = f.matches.len();
+            let at = f.current.unwrap_or(0);
+            f.current = Some(if older { (at + 1) % n } else { (at + n - 1) % n });
+        }
+        i.reveal_current();
+        i.find_status()
+    }
+
+    /// Ends the find: nothing is highlighted any more.
+    pub fn find_clear(&self) {
+        self.inner.borrow_mut().find = None;
+    }
+
+    /// How the find stands, found again first if output has come since; none while no find is on.
+    pub fn find_status(&self) -> Option<FindStatus> {
+        let mut i = self.inner.borrow_mut();
+        i.find.is_some().then(|| i.find_status())
+    }
+
+    /// Jumps to the previous (`delta` < 0) or next prompt, by the shell's own OSC 133 marks (libghostty keeps them on the rows):
+    /// the prompt's row becomes the viewport's top. Nothing is guessed from the text: a shell that doesn't mark its prompts has none.
+    pub fn jump_prompt(&self, delta: isize) -> PromptJump {
+        let mut i = self.inner.borrow_mut();
+        if i.vt.alt_screen() || !i.vt.has_prompt_marks() {
+            return PromptJump::NoMarks;
+        }
+        if i.vt.scroll_prompts(delta) { PromptJump::Moved } else { PromptJump::NoFurther }
+    }
+
+    /// Whether the program asked for bracketed paste (mode 2004): what the paste guard asks.
+    pub fn bracketed_paste(&self) -> bool {
+        self.inner.borrow().vt.bracketed_paste()
     }
 
     /// Wraps pasted text the way the program asked (bracketed paste or not).
@@ -485,7 +577,14 @@ impl Terminal {
     pub fn link_at(&self, at: Point) -> Option<(LinkTarget, Spans)> {
         let i = self.inner.borrow();
         let (x, y) = i.grid_px(at);
-        i.link_at_px(x, y)
+        i.link_at_px(x, y).map(|(target, spans, _)| (target, spans))
+    }
+
+    /// The link at `at` and, for one the program marked (OSC 8), the text its cells show: what a confirmation compares with its target.
+    pub fn link_with_text_at(&self, at: Point) -> Option<(LinkTarget, Option<String>)> {
+        let i = self.inner.borrow();
+        let (x, y) = i.grid_px(at);
+        i.link_at_px(x, y).map(|(target, _, shown)| (target, shown))
     }
 
     /// The pointer is at `at` (None: it left), with the link modifier held or not: finds the
@@ -497,7 +596,7 @@ impl Terminal {
             (Some((x, y)), true) => i.link_at_px(x, y),
             _ => None,
         };
-        let (link, spans) = found.unzip();
+        let (link, spans) = found.map(|(link, spans, _)| (link, spans)).unzip();
         let changed = i.link != link || i.link_spans != spans.clone().unwrap_or_default();
         i.link = link;
         i.link_spans = spans.unwrap_or_default();
@@ -512,7 +611,7 @@ impl Terminal {
             (Some((x, y)), true) => i.link_at_px(x, y),
             _ => None,
         };
-        let (link, spans) = found.unzip();
+        let (link, spans) = found.map(|(link, spans, _)| (link, spans)).unzip();
         let changed = i.link != link || i.link_spans != spans.clone().unwrap_or_default();
         i.link = link;
         i.link_spans = spans.unwrap_or_default();
@@ -598,6 +697,56 @@ impl Terminal {
 }
 
 impl Inner {
+    /// The find, found again when output or a resize has come since (the current match stays where it was by its cell).
+    fn fresh_find(&mut self) {
+        let Some(f) = self.find.as_mut().filter(|f| f.stale) else { return };
+        let (needle, case) = (f.needle.clone(), f.case_sensitive);
+        let anchor = f.current.and_then(|c| f.matches.get(c).copied());
+        let matches = self.vt.search(&needle, case);
+        if let Some(f) = self.find.as_mut() {
+            f.current = match anchor {
+                _ if matches.is_empty() => None,
+                Some(a) => Some(matches.iter().position(|m| *m == a).unwrap_or_else(|| f.current.unwrap_or(0).min(matches.len() - 1))),
+                None => Some(0),
+            };
+            f.matches = matches;
+            f.stale = false;
+        }
+    }
+
+    fn find_status(&mut self) -> FindStatus {
+        self.fresh_find();
+        self.find.as_ref().map_or_else(FindStatus::default, |f| FindStatus { total: f.matches.len(), current: f.current })
+    }
+
+    /// Scrolls so the current match shows, when it doesn't: a third of the way down the viewport.
+    fn reveal_current(&mut self) {
+        let Some(m) = self.find.as_ref().and_then(|f| f.current.and_then(|c| f.matches.get(c).copied())) else { return };
+        let (Some(top), rows) = (self.vt.viewport_top(), self.vt.rows as u32) else { return };
+        if m.start.0 < top || m.end.0 >= top + rows {
+            self.vt.scroll_to_row(m.start.0.saturating_sub(rows / 3));
+        }
+    }
+
+    /// Where the matches show in the viewport: (viewport row, first column, last column, is the current one).
+    fn find_rects(&mut self) -> Vec<(u16, u16, u16, bool)> {
+        self.fresh_find();
+        let Some(f) = &self.find else { return Vec::new() };
+        let (Some(top), rows, cols) = (self.vt.viewport_top(), self.vt.rows as u32, self.vt.cols) else { return Vec::new() };
+        let mut out = Vec::new();
+        for (n, m) in f.matches.iter().enumerate() {
+            if m.end.0 < top || m.start.0 >= top + rows {
+                continue;
+            }
+            for y in m.start.0.max(top)..=m.end.0.min(top + rows - 1) {
+                let first = if y == m.start.0 { m.start.1 } else { 0 };
+                let last = if y == m.end.0 { m.end.1 } else { cols.saturating_sub(1) };
+                out.push(((y - top) as u16, first, last, f.current == Some(n)));
+            }
+        }
+        out
+    }
+
     fn send(&mut self, bytes: &[u8]) {
         if bytes.is_empty() {
             return;
@@ -655,6 +804,9 @@ impl Inner {
         let changed = (cols, rows) != (self.vt.cols, self.vt.rows);
         self.vt.resize(cols, rows, self.geo.cell_w, self.geo.cell_h);
         if changed {
+            if let Some(f) = &mut self.find {
+                f.stale = true;
+            }
             self.resized = true;
             self.grid_changes += 1;
             // A program that asked (mode 2048) waits for this report.
@@ -662,7 +814,7 @@ impl Inner {
         }
     }
 
-    fn link_at_px(&self, x: f32, y: f32) -> Option<(LinkTarget, Spans)> {
+    fn link_at_px(&self, x: f32, y: f32) -> Option<(LinkTarget, Spans, Option<String>)> {
         let (cw, ch) = (self.geo.cell_w as f32, self.geo.cell_h as f32);
         let (col, row) = (x / cw, y / ch);
         let cwd = self.cwd.as_deref();
@@ -681,7 +833,7 @@ impl Inner {
         })?;
         // OSC 8 links bypass text detection.
         let target = target.or_else(|| links::resolve(&hit.target, cwd).map(LinkTarget::External))?;
-        Some((target, hit.spans))
+        Some((target, hit.spans, hit.shown))
     }
 
     fn scene(&mut self, atlas: &mut dyn Atlas, slot: (f32, f32), t: f64) -> (Scene, bool) {
@@ -717,6 +869,16 @@ impl Inner {
         scene.insts.push(Inst::solid(-pad_x, -pad_y, slot.0 - pad_x, slot.1 - pad_y, frame.bg, opacity));
         for quads in &rows {
             scene.insts.extend_from_slice(&quads.bg);
+        }
+        // What a find matched, as a wash behind the text; the current match in its own colour.
+        for (y, first, last, current) in self.find_rects() {
+            let Some(row) = frame.rows.get(y as usize) else { continue };
+            let wide = row.get(last as usize).is_some_and(|c| c.wide);
+            let theme = &self.config.theme;
+            let color = if current { theme.find_current } else { theme.find_match };
+            let (x0, x1) = (first as f32 * geo.cell_w as f32, (last as f32 + 1.0 + f32::from(u8::from(wide))) * geo.cell_w as f32);
+            let top = y as f32 * geo.cell_h as f32;
+            scene.insts.push(Inst::solid(x0, top, x1, top + geo.cell_h as f32, color, 255));
         }
         scene.quads(0);
         let image_insts = |scene: &mut Scene, below: bool| {
@@ -1059,5 +1221,117 @@ mod tests {
         assert!(!t.hover(Some(cell_at(&t, 11, 0)), true), "still the same link");
         assert!(t.refresh_link(false));
         assert!(t.hovered_link().is_none());
+    }
+
+    /// Thirty numbered lines on a 5-row screen, `needle` on the lines 3, 12 and 25.
+    fn with_needles() -> Terminal {
+        let t = sized(20, 5);
+        for n in 0..30 {
+            let word = if [3, 12, 25].contains(&n) { "needle" } else { "line" };
+            t.write(format!("{word} {n}\r\n").as_bytes());
+        }
+        t
+    }
+
+    #[test]
+    fn find_counts_the_matches_of_the_scrollback_and_steps_through_them_newest_first() {
+        let t = with_needles();
+        assert_eq!(t.find_status(), None, "no find is on until one is asked for");
+        assert_eq!(t.find("needle", false), FindStatus { total: 3, current: Some(0) });
+        assert!(t.screen_text().iter().any(|r| r == "needle 25"), "the newest is on screen: {:?}", t.screen_text());
+        // Toward older output, and the viewport follows the match.
+        assert_eq!(t.find_step(true).current, Some(1));
+        assert!(t.screen_text().iter().any(|r| r == "needle 12"), "{:?}", t.screen_text());
+        assert_eq!(t.find_step(true).current, Some(2));
+        assert!(t.screen_text().iter().any(|r| r == "needle 3"), "{:?}", t.screen_text());
+        // Past the oldest it goes round to the newest, and back from it to the oldest.
+        assert_eq!(t.find_step(true).current, Some(0));
+        assert!(t.screen_text().iter().any(|r| r == "needle 25"), "{:?}", t.screen_text());
+        assert_eq!(t.find_step(false).current, Some(2));
+        assert!(t.screen_text().iter().any(|r| r == "needle 3"), "{:?}", t.screen_text());
+        t.find_clear();
+        assert_eq!(t.find_status(), None);
+        assert_eq!(t.find("", false), FindStatus::default(), "an empty needle finds nothing");
+        assert_eq!(t.find("absent", false), FindStatus { total: 0, current: None });
+        assert_eq!(t.find_step(true), FindStatus { total: 0, current: None }, "nothing to step to");
+    }
+
+    #[test]
+    fn find_is_case_blind_until_the_case_toggle_and_follows_wrapped_lines() {
+        let t = sized(10, 6);
+        t.write(b"Foo foo FOO\r\nabcdefghijklmnop");
+        assert_eq!(t.find("foo", false).total, 3);
+        assert_eq!(t.find("foo", true).total, 1, "only the exact `foo`");
+        assert_eq!(t.find("FOO", true).total, 1);
+        assert_eq!(t.find("Foo", true).total, 1);
+        // The 16 characters wrap after the tenth: a match over the break is one match.
+        assert_eq!(t.find("hijkl", false).total, 1);
+        assert_eq!(t.find("abcdefghijklmnop", true).total, 1);
+    }
+
+    #[test]
+    fn find_is_found_again_when_output_comes() {
+        let t = with_needles();
+        t.find("needle", false);
+        t.find_step(true);
+        t.write(b"another needle\r\n");
+        assert_eq!(t.find_status().map(|s| s.total), Some(4));
+        assert_eq!(t.find_status().and_then(|s| s.current), Some(2), "the match that was current still is: one newer match came");
+    }
+
+    #[test]
+    fn jumping_between_prompts_follows_the_shells_marks_and_stops_at_the_ends() {
+        let t = sized(24, 5);
+        // Six commands of four lines each, a prompt marked as OSC 133 does at the start of its line.
+        for n in 1..=6 {
+            t.write(format!("\x1b]133;A\x07$ cmd{n}\x1b]133;B\x07\r\n\x1b]133;C\x07out {n} a\r\nout {n} b\r\nout {n} c\r\n\x1b]133;D;0\x07").as_bytes());
+        }
+        t.write(b"\x1b]133;A\x07$ ");
+        let top = |t: &Terminal| t.screen_text()[0].clone();
+        assert_eq!(top(&t), "$ cmd6", "the screen opens on the last command's prompt");
+        assert_eq!(t.jump_prompt(-1), PromptJump::Moved);
+        assert_eq!(top(&t), "$ cmd5", "the previous prompt is the top row");
+        assert_eq!(t.jump_prompt(-1), PromptJump::Moved);
+        assert_eq!(top(&t), "$ cmd4");
+        assert_eq!(t.jump_prompt(1), PromptJump::Moved);
+        assert_eq!(top(&t), "$ cmd5");
+        for _ in 0..8 {
+            t.jump_prompt(-1);
+        }
+        assert_eq!(top(&t), "$ cmd1");
+        assert_eq!(t.jump_prompt(-1), PromptJump::NoFurther, "the first prompt has none before it");
+    }
+
+    #[test]
+    fn a_shell_that_marks_nothing_has_no_prompts_to_jump_to() {
+        let t = sized(24, 5);
+        for n in 0..20 {
+            t.write(format!("user@host:~$ ls {n}\r\nfile\r\n").as_bytes());
+        }
+        let before = t.screen_text();
+        assert_eq!(t.jump_prompt(-1), PromptJump::NoMarks, "a line that looks like a prompt is not a mark");
+        assert_eq!(t.screen_text(), before);
+    }
+
+    #[test]
+    fn an_osc_8_link_says_what_its_cells_show_beside_where_it_goes() {
+        let t = sized(40, 3);
+        t.write(b"\x1b]8;;https://evil.example/x\x07github.com\x1b]8;;\x07 and https://example.com/a");
+        let (target, shown) = t.link_with_text_at(cell_at(&t, 3, 0)).unwrap();
+        assert_eq!(target, LinkTarget::External(links::Target::Url("https://evil.example/x".into())));
+        assert_eq!(shown.as_deref(), Some("github.com"));
+        let (target, shown) = t.link_with_text_at(cell_at(&t, 20, 0)).unwrap();
+        assert_eq!(target, LinkTarget::External(links::Target::Url("https://example.com/a".into())));
+        assert_eq!(shown, None, "a link found in the text is its own text");
+    }
+
+    #[test]
+    fn bracketed_paste_is_what_the_program_asked_for() {
+        let t = sized(20, 3);
+        assert!(!t.bracketed_paste());
+        t.write(b"\x1b[?2004h");
+        assert!(t.bracketed_paste());
+        t.write(b"\x1b[?2004l");
+        assert!(!t.bracketed_paste());
     }
 }

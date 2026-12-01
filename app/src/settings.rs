@@ -328,6 +328,9 @@ pub struct Settings {
     pub minimum_contrast: f32,
     /// Stem thickening of the terminals' text: `auto`, `on` or `off`.
     pub terminal_smoothing: TextSmoothing,
+    /// Ask before text that would run commands is pasted into a terminal (several lines, or control characters, into a program that did not ask for
+    /// bracketed paste): the question shows the text. "Don't ask again" in it turns this off.
+    pub terminal_paste_warning: bool,
     /// The font of the code and every other monospace text of the windows: empty, IBM Plex Mono; `OpenMono` (with Nerd Font icons).
     pub code_font: String,
     /// File-type badges in colour (Material Icon Theme's artwork) in lists, headers and the file palette; off, they are the grey glyphs the trees have. Trees are
@@ -383,6 +386,11 @@ pub struct Settings {
     /// `rundr_explain::instructions::MAX_CHARS` characters, kept sanitised. A repository's own instructions (`explain/instructions/<repoKey>.md` in
     /// rundr's own folder) are used instead where it has any. Empty: none.
     pub explain_instructions: String,
+    /// What "Open in" opens a folder or a file with (`open_in::preferred`): `auto` (the first editor found: VS Code, Cursor, Zed, Sublime Text), an editor's id
+    /// (`vscode`, `cursor`, `zed`, `sublime-text`, …) or `custom` (the command below). One that is not installed (any more) is `auto`.
+    pub open_in: String,
+    /// The person's own command for "Open in": words split at blanks (a quote groups) before `{path}` and `{line}` are put in, never run by a shell. It needs `{path}`.
+    pub open_in_custom: String,
     /// Look for the open pull or merge request of each space's branch in the background (`gh`, `glab`) and show it under the space.
     pub watch_requests: bool,
     /// Allow "Send review" in the Change view: with it on, the person can send their own notes to the space's open GitLab merge request as one review,
@@ -410,6 +418,7 @@ impl Default for Settings {
             terminal_opacity: 1.0,
             minimum_contrast: 1.0,
             terminal_smoothing: TextSmoothing::Auto,
+            terminal_paste_warning: true,
             code_font: String::new(),
             coloured_file_icons: true,
             change_style: ChangeStyle::Fill,
@@ -427,6 +436,8 @@ impl Default for Settings {
             explain_model: String::new(),
             explain_env: Vec::new(),
             explain_instructions: String::new(),
+            open_in: crate::open_in::AUTO.to_owned(),
+            open_in_custom: String::new(),
             watch_requests: true,
             allow_posting: false,
             speak_narration: true,
@@ -479,6 +490,11 @@ impl Settings {
         self.change_kinds.retain(|rule| !rule.glob.trim().is_empty());
         self.change_kinds.truncate(MAX_KIND_RULES);
         self.explain_instructions = rundr_explain::instructions::sanitize(&self.explain_instructions);
+        self.open_in = self.open_in.trim().to_lowercase().chars().take(40).collect();
+        if self.open_in.is_empty() {
+            self.open_in = crate::open_in::AUTO.to_owned();
+        }
+        self.open_in_custom = self.open_in_custom.trim().chars().take(500).collect();
         self
     }
 

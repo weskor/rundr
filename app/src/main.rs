@@ -3,6 +3,7 @@
 //! It is just another client of the core: the same protocol and layout documents as
 //! herdr-app, so both can share a core. See the crate README in `docs/` for what's here.
 
+mod activity;
 mod agents;
 mod alerts;
 mod change;
@@ -19,6 +20,7 @@ mod keys;
 mod launch;
 mod machine_add;
 mod menus;
+mod open_in;
 mod paste;
 mod process_cwd;
 mod programs;
@@ -32,11 +34,19 @@ mod speech;
 mod state;
 mod sync;
 mod terms;
+mod term_find;
+mod term_safety;
+#[cfg(test)]
+mod term_tests;
 mod theme;
 mod theme_picker;
 mod titles;
 mod toasts;
 mod views;
+mod worktree;
+mod worktree_dialog;
+mod worktree_scene;
+mod worktree_view;
 /// The scratch folder guard the integration tests use too: the only way a unit test makes a folder under the system temp dir.
 #[cfg(test)]
 #[path = "../tests/common/tmp.rs"]

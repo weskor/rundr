@@ -9,6 +9,7 @@
 
 use super::diagram::{self, Frame};
 use super::layout::{self, GAP, ICON, TRAIL, space, ty};
+use super::mermaid_view;
 use super::read::{self, Stop, head_key};
 use super::stack;
 use super::view::{self, Look, leaves_keys, path_el, row_plain};
@@ -18,7 +19,7 @@ use crate::settings::WalkLayout;
 use crate::state::Rundr;
 use crate::views;
 use rune::{Cursor, El, ScrollPos, ScrollSpec, Span, TextHighlight, TextStyle, Tx, col, el, icon, rich, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Kit, Placement, SegmentedControl, popover, scrim};
+use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Kit, MarkdownStyle, Placement, SegmentedControl, popover, scrim};
 use rune_theme_opencode::icons as ic;
 use rundr_explain::model::{ExcerptNote, ExcerptRef, Look as StepLook, Step};
 use serde_json::json;
@@ -64,7 +65,7 @@ pub fn build(s: &Rundr, v: &ChangeView, k: &Kit, space: &str) -> El {
     let page = v.read_page();
     let frame = v.read.frame.clone();
     let cell = frame.scroll.clone();
-    let content = if rest { rest_page(s, v, k) } else { step_page(s, v, k, n) };
+    let content = if rest { rest_page(s, v, k) } else { step_page(s, v, k, space, n) };
     let scroll = col()
         .key(read::scroll_key(page))
         .w_full()
@@ -128,7 +129,7 @@ fn strip(s: &Rundr, v: &ChangeView, k: &Kit, rest: bool) -> El {
 }
 
 /// The page of step `n`.
-fn step_page(s: &Rundr, v: &ChangeView, k: &Kit, n: usize) -> El {
+fn step_page(s: &Rundr, v: &ChangeView, k: &Kit, space: &str, n: usize) -> El {
     let step = &v.steps()[n];
     let l = {
         let mut l = Look::new(k, s.settings.change_style);
@@ -137,7 +138,7 @@ fn step_page(s: &Rundr, v: &ChangeView, k: &Kit, n: usize) -> El {
     };
     let width = measure(k);
     let mut page = col().key("read-page").w_full().px(PAGE_PAD).pt(space::XL).pb(space::XXL).gap(space::XL);
-    page = page.child(head(s, v, k, step, width));
+    page = page.child(head(s, v, k, space, n, step, width));
     if let Some(look) = &step.look {
         page = page.child(callout(k, look, width));
     }
@@ -159,22 +160,33 @@ fn step_page(s: &Rundr, v: &ChangeView, k: &Kit, n: usize) -> El {
     page.child(footer(v, k, false))
 }
 
-/// The step's title and its narration.
-fn head(s: &Rundr, v: &ChangeView, k: &Kit, step: &Step, width: f32) -> El {
+/// The step's title and its narration. A fenced ```` ```mermaid ```` block in the narration is a diagram (see `mermaid_view`) and the prose around it stays
+/// plain text, in full ink, with the word being spoken lit where it is; a narration with no such block is one paragraph, as it always was.
+fn head(s: &Rundr, v: &ChangeView, k: &Kit, space: &str, n: usize, step: &Step, width: f32) -> El {
     let c = &k.c;
     let title = text(step.title.clone()).font(ty::page_title(k)).color(c.text_base).wrap().key("read-title").max_w(width);
     let style = prose_style(k);
     let word = v.walk.word();
     // Spoken, the word being said is lit; at rest the prose is plain text in full ink.
     let lit = if s.speech.available() && v.walk.playing { usize::try_from(word).ok().and_then(|i| v.walk.schedule().and_then(|sc| sc.words.get(i))) } else { None };
-    let prose = match lit {
-        Some(w) => {
-            let wash = k.alpha(c.text_accent, if k.dark { 0.24 } else { 0.16 });
-            rich(step.narration.clone(), vec![Span::new(w.range.start, w.range.end).color(c.text_accent)]).font(style).color(c.text_base).text_highlight(TextHighlight::new(w.range.clone(), wash).color(c.text_accent).key(super::player::WORD_KEY))
-        }
-        None => text(step.narration.clone()).font(style).color(c.text_base),
+    // `text` is a run of the narration that starts at `offset` in it.
+    let paragraph = |text_of: &str, offset: usize, key: String| {
+        let lit = lit.map(|w| w.range.clone()).filter(|r| r.start >= offset && r.end <= offset + text_of.len()).map(|r| r.start - offset..r.end - offset);
+        let prose = match lit {
+            Some(w) => {
+                let wash = k.alpha(c.text_accent, if k.dark { 0.24 } else { 0.16 });
+                rich(text_of.to_owned(), vec![Span::new(w.start, w.end).color(c.text_accent)]).font(style).color(c.text_base).text_highlight(TextHighlight::new(w, wash).color(c.text_accent).key(super::player::WORD_KEY))
+            }
+            None => text(text_of.to_owned()).font(style).color(c.text_base),
+        };
+        prose.wrap().key(key).max_w(width)
     };
-    col().key("read-head").w_full().gap(space::MD).child(title).child(prose.wrap().key("read-prose").max_w(width))
+    let site = mermaid_view::Site { v, k, style: MarkdownStyle::from_kit(k), space, scope: format!("read-{n}"), width };
+    let head = col().key("read-head").w_full().gap(space::MD).child(title);
+    match site.flow(&step.narration, |range, i| paragraph(&step.narration[range.clone()], range.start, if i == 0 { "read-prose".to_owned() } else { format!("read-prose-{i}") })) {
+        Some(runs) => head.children(runs),
+        None => head.child(paragraph(&step.narration, 0, "read-prose".to_owned())),
+    }
 }
 
 /// A step that needs a close look: a neutral callout (the second layer and a hairline, no hue: warning yellow is for caveat marks and "Updated" only)

@@ -521,12 +521,12 @@ fn escape_closes_the_list_of_agents_and_sends_nothing_and_a_press_on_a_row_choos
 }
 
 #[test]
-fn the_list_is_a_dialog_of_28_point_rows_with_the_programs_name_and_the_tabs_title_the_most_recent_first() {
+fn the_list_is_a_preset_dialog_of_32_point_rows_with_the_programs_name_and_the_tabs_title_the_most_recent_first() {
     let mut s = two_agents("ask-pick-window");
     ask(&mut s, "Why?");
     let rt = window(s);
     let rows: Vec<_> = (0..2).map(|n| element(&rt, &format!("ask-agent-{n}")).unwrap_or_else(|| panic!("row {n}"))).collect();
-    assert!(rows.iter().all(|r| (r.rect[3] - 28.0).abs() < 0.5), "28 pt rows: {:?}", rows.iter().map(|r| r.rect).collect::<Vec<_>>());
+    assert!(rows.iter().all(|r| (r.rect[3] - 32.0).abs() < 0.5), "32 pt rows: {:?}", rows.iter().map(|r| r.rect).collect::<Vec<_>>());
     assert!(rows[0].rect[1] < rows[1].rect[1], "the most recent first");
     let words: Vec<String> = rt.elements().iter().filter(|e| e.path.contains("ask-agent-0") && e.role == "text").filter_map(|e| e.text.clone()).collect();
     assert!(words.contains(&"Claude Code".to_owned()) && words.contains(&"main".to_owned()), "{words:?}");

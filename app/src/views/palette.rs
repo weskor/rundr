@@ -30,7 +30,7 @@ pub struct Entry {
     pub title: String,
     /// The group it belongs to ("Command", "Space", "Tab", "Agent").
     pub kind: &'static str,
-    /// What a command does, from the command table; empty for the rest.
+    /// What a command does in a few plain words (`palette_about`), shown on the lit row; empty where its name says it, and for the rest.
     pub about: &'static str,
     pub pick: Pick,
 }
@@ -114,7 +114,7 @@ pub fn entries(s: &Rundr) -> Vec<Entry> {
     let mut out: Vec<Entry> = crate::commands::palette_entries()
         .into_iter()
         .map(|(title, action)| {
-            let about = crate::commands::parse_action(&action).map_or("", |(c, _)| c.about);
+            let about = super::palette_about::about(&action);
             Entry { title, kind: "Command", about, pick: Pick::Action(action) }
         })
         .collect();
@@ -456,5 +456,72 @@ mod tests {
         let again = listed(&rt);
         assert_eq!(again[0], ("recent".to_owned(), "Zoom pane".to_owned()), "{:?}", &again[..3]);
         assert_eq!(again.iter().filter(|(_, t)| t == "Zoom pane").count(), 1);
+    }
+
+    /// The texts of row `n` (key, text, rect), by the elements inside it.
+    fn words_of(rt: &Runtime<Rundr>, n: usize) -> Vec<(String, String, [f32; 4])> {
+        let inside = format!("/palette-row-{n}/");
+        rt.elements().iter().filter(|e| !e.exiting && e.role == "text" && e.path.contains(&inside)).filter_map(|e| Some((e.key.clone().unwrap_or_default(), e.text.clone()?, e.rect))).collect()
+    }
+
+    #[test]
+    fn the_lit_row_says_what_the_command_does_in_its_own_words_never_the_help_of_the_command_and_never_squeezes_the_name() {
+        let (mut rt, _home) = opened("about", (1280.0, 800.0));
+        let all = entries(&rt.state);
+        let shown = visible(&all, "", &rt.state.ui.recent);
+        let mut said = 0;
+        for (n, r) in shown.iter().enumerate() {
+            let e = &all[r.entry];
+            rt.update(|s, _| s.palette.active = n);
+            frames(&mut rt, 2);
+            let lit = words_of(&rt, n);
+            let about: Vec<&(String, String, [f32; 4])> = lit.iter().filter(|(k, ..)| k == "about").collect();
+            let help = match &e.pick {
+                Pick::Action(a) => crate::commands::parse_action(a).unwrap().0.about,
+                _ => "",
+            };
+            if e.about.is_empty() {
+                assert!(about.is_empty(), "{}: nothing to say, so nothing is said: {about:?}", e.title);
+                continue;
+            }
+            let [(_, words, rect)] = about.as_slice() else { panic!("{}: the lit row has its description: {lit:?}", e.title) };
+            assert_eq!(words, e.about, "{}", e.title);
+            assert!(help.is_empty() || !words.contains(help) && !help.contains(words.as_str()), "{}: the command's help is on the row: {words}", e.title);
+            // The name is whole, and the description is after it and ends before the keys (or the row's end).
+            let title = lit.iter().find(|(_, t, _)| *t == e.title).unwrap_or_else(|| panic!("{}: its name is on the row: {lit:?}", e.title));
+            let row = element(&rt, &row_key(n)).unwrap().rect;
+            assert!(title.2[0] + title.2[2] <= rect[0] + 0.01, "{}: the description starts after the name: {:?} {:?}", e.title, title.2, rect);
+            assert!(rect[0] + rect[2] <= row[0] + row[2] + 0.01, "{}: and ends inside the row", e.title);
+            let caps = rt.elements().into_iter().find(|k| !k.exiting && k.key.as_deref() == Some("keys") && k.path.contains(&format!("/palette-row-{n}/")));
+            if let Some(keys) = caps {
+                assert!(rect[0] + rect[2] <= keys.rect[0] + 0.01, "{}: the description does not run under the keys", e.title);
+            }
+            // The name is as wide lit as it is when the row is not lit: the description gave way, the name did not.
+            rt.update(|s, _| s.palette.active = if n == 0 { 1 } else { 0 });
+            frames(&mut rt, 2);
+            let unlit = words_of(&rt, n);
+            let quiet = unlit.iter().find(|(_, t, _)| *t == e.title).unwrap();
+            assert_eq!(quiet.2[2], title.2[2], "{}: the name keeps its width when it is lit", e.title);
+            said += 1;
+        }
+        assert!(said >= 40, "most commands say something: {said} of {}", shown.len());
+    }
+
+    #[test]
+    fn typing_split_down_lights_a_row_with_a_plain_sentence_and_no_command_help_anywhere_on_the_palette() {
+        let (mut rt, _home) = opened("split-down", (1280.0, 800.0));
+        rt.update(|s, _| {
+            s.palette.edit = TextEdit::new("split down");
+            s.palette.active = 0;
+        });
+        frames(&mut rt, 4);
+        let lit = words_of(&rt, 0);
+        assert!(lit.iter().any(|(_, t, _)| t == "Split down"), "{lit:?}");
+        assert_eq!(lit.iter().find(|(k, ..)| k == "about").map(|(_, t, _)| t.as_str()), Some("A new terminal below this one"));
+        let on_the_palette: Vec<String> = rt.elements().iter().filter(|e| !e.exiting && e.path.contains("/palette/")).filter_map(|e| e.text.clone()).collect();
+        assert!(!on_the_palette.is_empty());
+        for text in &on_the_palette {
+            assert!(!text.contains("default") && !text.contains('"') && !text.contains("pane.split") && !text.contains("terminal."), "command help on the palette: {text}");
+        }
     }
 }

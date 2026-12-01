@@ -226,10 +226,20 @@ type CursorKey = (bool, u16, u16, bool, i32);
 /// Where a link shows: (viewport row, first column, last column) per row.
 pub type Spans = Vec<(u16, u16, u16)>;
 
+/// A search match on the screen: its first and last cell as (row counted from the top of the scrollback, column), the
+/// last one included. A match over a wrapped line spans rows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Found {
+    pub start: (u32, u16),
+    pub end: (u32, u16),
+}
+
 /// A link found in the terminal: what it says, and where it shows.
 #[derive(Clone, Debug, PartialEq)]
 pub struct LinkHit {
     pub target: String,
+    /// What the cells under an OSC 8 link say (the link's visible text); none for a URL or path found in the text.
+    pub shown: Option<String>,
     pub spans: Spans,
 }
 
@@ -573,6 +583,120 @@ impl Vt {
         }
     }
 
+    /// The text of a selection that isn't the terminal's own (a search match), joined across wraps.
+    fn text_of(&self, sel: &GhosttySelection) -> Option<String> {
+        unsafe {
+            let opts = GhosttyTerminalSelectionFormatOptions {
+                size: std::mem::size_of::<GhosttyTerminalSelectionFormatOptions>(),
+                emit: GHOSTTY_FORMATTER_FORMAT_PLAIN,
+                unwrap: true,
+                trim: false,
+                selection: sel,
+                ..Default::default()
+            };
+            let mut ptr: *mut u8 = std::ptr::null_mut();
+            let mut len = 0usize;
+            if ghostty_terminal_selection_format_alloc(self.term, std::ptr::null(), opts, &mut ptr, &mut len) != GHOSTTY_SUCCESS || ptr.is_null() {
+                return None;
+            }
+            let text = String::from_utf8_lossy(std::slice::from_raw_parts(ptr, len)).into_owned();
+            ghostty_free(std::ptr::null(), ptr, len);
+            Some(text)
+        }
+    }
+
+    /// The screen row (counted from the top of the scrollback) shown at the top of the viewport.
+    pub fn viewport_top(&self) -> Option<u32> {
+        let r = self.grid_ref(GHOSTTY_POINT_TAG_VIEWPORT, 0, 0)?;
+        let mut p = GhosttyPointCoordinate::default();
+        (unsafe { ghostty_terminal_point_from_grid_ref(self.term, &r, GHOSTTY_POINT_TAG_SCREEN, &mut p) } == GHOSTTY_SUCCESS).then_some(p.y)
+    }
+
+    /// Every match of `needle` on the active screen, scrollback included, newest first: libghostty's own
+    /// search (`search.h`), which follows wrapped lines and wide characters. It compares ASCII letters
+    /// without case; `case_sensitive` then keeps the matches whose text is exactly `needle`.
+    pub fn search(&mut self, needle: &str, case_sensitive: bool) -> Vec<Found> {
+        if needle.is_empty() {
+            return Vec::new();
+        }
+        let mut selections: Vec<GhosttySelection> = Vec::new();
+        unsafe {
+            let mut search: GhosttySearch = std::ptr::null_mut();
+            if ghostty_search_new(std::ptr::null(), &mut search, self.term) != GHOSTTY_SUCCESS || search.is_null() {
+                return Vec::new();
+            }
+            let string = GhosttyString { ptr: needle.as_ptr(), len: needle.len() };
+            if ghostty_search_set(search, GHOSTTY_SEARCH_OPT_NEEDLE, &string as *const _ as *const c_void) == GHOSTTY_SUCCESS && ghostty_search_run(search) == GHOSTTY_SUCCESS {
+                let mut buf = GhosttySelectionBuffer { ptr: std::ptr::null_mut(), cap: 0, len: 0 };
+                let asked = ghostty_search_get(search, GHOSTTY_SEARCH_DATA_MATCHES, &mut buf as *mut _ as *mut c_void);
+                if (asked == GHOSTTY_OUT_OF_SPACE || asked == GHOSTTY_SUCCESS) && buf.len > 0 {
+                    let blank = GhosttySelection { size: std::mem::size_of::<GhosttySelection>(), ..Default::default() };
+                    selections = vec![blank; buf.len];
+                    let mut buf = GhosttySelectionBuffer { ptr: selections.as_mut_ptr(), cap: selections.len(), len: 0 };
+                    if ghostty_search_get(search, GHOSTTY_SEARCH_DATA_MATCHES, &mut buf as *mut _ as *mut c_void) == GHOSTTY_SUCCESS {
+                        selections.truncate(buf.len);
+                    } else {
+                        selections.clear();
+                    }
+                }
+            }
+            ghostty_search_free(search);
+        }
+        let exact = case_sensitive && needle.chars().any(|c| c.is_ascii_alphabetic());
+        let screen = |r: &GhosttyGridRef| unsafe {
+            let mut p = GhosttyPointCoordinate::default();
+            (ghostty_terminal_point_from_grid_ref(self.term, r, GHOSTTY_POINT_TAG_SCREEN, &mut p) == GHOSTTY_SUCCESS).then_some((p.y, p.x))
+        };
+        let mut found = Vec::with_capacity(selections.len());
+        for sel in &selections {
+            let (Some(a), Some(b)) = (screen(&sel.start), screen(&sel.end)) else { continue };
+            if exact && self.text_of(sel).as_deref() != Some(needle) {
+                continue;
+            }
+            let (start, end) = if a <= b { (a, b) } else { (b, a) };
+            found.push(Found { start, end });
+        }
+        // Newest first, whichever order the library listed them in.
+        found.sort_by(|a, b| b.cmp(a));
+        found
+    }
+
+    /// Scrolls so screen row `row` (from the top of the scrollback) is the first the viewport shows.
+    pub fn scroll_to_row(&mut self, row: u32) {
+        let mut s = GhosttyTerminalScrollViewport { tag: GHOSTTY_SCROLL_VIEWPORT_ROW, ..Default::default() };
+        s.value.row = row as usize;
+        unsafe { ghostty_terminal_scroll_viewport(self.term, s) };
+    }
+
+    /// Moves the viewport by `delta` prompts (negative: back) by the shell's OSC 133 marks, which libghostty
+    /// keeps on the rows: the prompt's row is then the top of the viewport. True when the viewport moved.
+    pub fn scroll_prompts(&mut self, delta: isize) -> bool {
+        let before = self.viewport_top();
+        let mut s = GhosttyTerminalScrollViewport { tag: GHOSTTY_SCROLL_VIEWPORT_DELTA_PROMPT, ..Default::default() };
+        s.value.delta_prompt = delta;
+        unsafe { ghostty_terminal_scroll_viewport(self.term, s) };
+        self.viewport_top() != before
+    }
+
+    /// Whether any row of the screen, scrollback included, carries a prompt mark from the shell.
+    pub fn has_prompt_marks(&self) -> bool {
+        let mut total = 0usize;
+        unsafe { ghostty_terminal_get(self.term, GHOSTTY_TERMINAL_DATA_TOTAL_ROWS, &mut total as *mut _ as *mut c_void) };
+        (0..total as u32).any(|y| unsafe {
+            let Some(r) = self.grid_ref(GHOSTTY_POINT_TAG_SCREEN, 0, y) else { return false };
+            let mut row: GhosttyRow = Default::default();
+            let mut mark: GhosttyRowSemanticPrompt = GHOSTTY_ROW_SEMANTIC_NONE;
+            ghostty_grid_ref_row(&r, &mut row) == GHOSTTY_SUCCESS
+                && ghostty_row_get(row, GHOSTTY_ROW_DATA_SEMANTIC_PROMPT, &mut mark as *mut _ as *mut c_void) == GHOSTTY_SUCCESS
+                && mark != GHOSTTY_ROW_SEMANTIC_NONE
+        })
+    }
+
+    /// Whether the program asked for bracketed paste (mode 2004).
+    pub fn bracketed_paste(&self) -> bool {
+        self.mode(BRACKETED_PASTE)
+    }
+
     fn grid_ref(&self, tag: GhosttyPointTag, x: u16, y: u32) -> Option<GhosttyGridRef> {
         let mut r = GhosttyGridRef { size: std::mem::size_of::<GhosttyGridRef>(), ..Default::default() };
         let mut p = GhosttyPoint { tag, ..Default::default() };
@@ -656,11 +780,14 @@ impl Vt {
             }
         }
         let at = spots.iter().position(|s| s.y == hovered && s.x <= col && col < s.x + s.width)?;
+        let mut shown = None;
         let (target, chosen): (String, Vec<&Spot>) = match spots[at].uri.clone() {
             Some(uri) => {
                 let same = |s: &&Spot| s.uri.as_deref() == Some(uri.as_str());
                 let start = spots[..at].iter().rposition(|s| !same(&s)).map_or(0, |i| i + 1);
                 let end = spots[at..].iter().position(|s| !same(&s)).map_or(spots.len(), |i| at + i);
+                let to = spots.get(end).map_or(text.len(), |s| s.byte);
+                shown = Some(text[spots[start].byte..to].trim().to_owned());
                 (uri, spots[start..end].iter().collect())
             }
             None => {
@@ -677,7 +804,7 @@ impl Vt {
                 _ => spans.push((vy as u16, s.x, end)),
             }
         }
-        Some(LinkHit { target, spans })
+        Some(LinkHit { target, shown, spans })
     }
 
     pub fn clear_selection(&mut self) {

@@ -298,6 +298,9 @@ impl Rundr {
     // ---- what the terminal sends and how it sits --------------------------------
 
     pub fn terminal_input(&self, key: &str, bytes: &[u8]) {
+        // What a test reads back: every byte the person typed or pasted into a terminal, in order, since there is no core to send it to.
+        #[cfg(test)]
+        self.safety.typed.borrow_mut().push((key.to_owned(), bytes.to_vec()));
         if let (Some(core), Some(ch)) = (self.core.as_ref(), self.terms.get(key).and_then(|t| t.channel)) {
             core.input(ch, bytes);
         }
@@ -431,8 +434,9 @@ impl Rundr {
     pub fn terminal_element(&self, key: &str, cx: &Cx<Rundr>, pane: Option<&str>) -> Option<El> {
         use rundr_term::Hooks;
         let slot = self.terms.get(key)?;
-        let (k_input, k_resize, k_focus, k_drop) = (key.to_owned(), key.to_owned(), key.to_owned(), key.to_owned());
+        let (k_input, k_resize, k_focus, k_drop, k_paste) = (key.to_owned(), key.to_owned(), key.to_owned(), key.to_owned(), key.to_owned());
         let pane = pane.map(str::to_owned);
+        let k_menu = slot.address.clone();
         let hooks = Hooks::<Rundr>::new()
             .on_input(move |s: &mut Rundr, bytes: &[u8]| {
                 s.tell.typed(&k_input, std::time::Instant::now());
@@ -445,11 +449,13 @@ impl Rundr {
                 }
             })
             .on_focus(move |s: &mut Rundr, focused| s.terminal_focused(&k_focus, focused))
-            .on_context_menu(|s: &mut Rundr, at: [f32; 2], tx: &mut Tx| crate::menus::terminal(s, at, tx))
-            .on_link(|s: &mut Rundr, link| s.open_link(link))
+            .on_context_menu(move |s: &mut Rundr, at: [f32; 2], tx: &mut Tx| crate::menus::terminal(s, &k_menu, at, tx))
+            .on_link(|s: &mut Rundr, link, shown: Option<&str>| s.open_link(link, shown))
+            .on_paste(move |s: &mut Rundr, text: &str, _tx: &mut Tx| s.paste_text(&k_paste, text))
             .intercept(|s: &mut Rundr, ev: &KeyEvent, tx: &mut Tx| s.handle_key(ev, tx, true));
         // The grid is laid out in the zoomed window's points: its pixels are display pixels times zoom.
         let view = rundr_term::terminal_view(&slot.term, cx.env().scale * self.settings.zoom, hooks);
-        Some(view.on_drop_files(move |s: &mut Rundr, files, _tx| s.dropped(&k_drop, files)))
+        let view = view.on_drop_files(move |s: &mut Rundr, files, _tx| s.dropped(&k_drop, files));
+        Some(crate::term_find::with_bar(self, key, view))
     }
 }

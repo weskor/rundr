@@ -1656,7 +1656,7 @@ fn the_closing_summary_has_the_scene_s_figures_jumps_to_a_hunk_and_exports_the_g
         ["pub fn read_header(text: &str) -> Option<Header> {", "pub fn read_line(raw: &str) -> Option<Line> {", "pub fn label(file: &File, hidden: usize) -> String {"],
         "viewed, seen but not viewed, not seen"
     );
-    assert_eq!(summary.text_in("export", "label"), "Export notes");
+    assert_eq!(summary.with_key("export")[0]["label"], "Export notes");
     // `space e` gets there from the keys, and j j Enter jumps to the pending hunk.
     let mut s = Script::new();
     s.key(" ").key("e").key("j").key("j").key("Enter");
@@ -5791,7 +5791,11 @@ fn in_the_closing_summary_j_and_k_move_one_cursor_over_the_look_rows_and_then_th
     // Enter on a hunk row goes to the hunk, as before.
     let hunk = open(&["j", "j", "Enter"]).tree_run(SUMMARY_LOOK, &QUIET);
     assert!(!hunk.has("change-summary-dialog"));
-    let pressed = open(&[]).tap_then("summary-hunk-0").tree_run(SUMMARY_LOOK, &QUIET);
+    // The dialog is Large (at most 600 high) and the hunk list is under the figures and the look rows: the body is scrolled to it, as a person does, before the press.
+    let mut press = open(&[]);
+    let at = press.t;
+    press.push(json!({ "t": at, "type": "wheel", "key": "dialog-body", "dy": -400.0 })).wait(0.6).tap("summary-hunk-0");
+    let pressed = press.tree_run(SUMMARY_LOOK, &QUIET);
     assert_eq!(hunk.cursor(), pressed.cursor());
     // A summary with no look rows has the hunk list's cursor on its first hunk, as it was.
     let mut plain = Script::new();
@@ -7067,12 +7071,12 @@ const CONTROL_REGULAR: f64 = 24.0;
 const CONTROL_LARGE: f64 = 28.0;
 const SMALL_CONTROLS: [&str; 9] = ["compose-add", "compose-cancel", "compose-ask", "read-ask", "change-newer", "change-stale", "change-target", "generate-failure-details-toggle", "stale-toggle-1"];
 // The confirmation (`confirm-cancel`, `confirm-ok`) is OpenCode's `DialogSize::Normal` dialog, whose buttons are its own 28 pt ones; it is not a kit control.
-const REGULAR_CONTROLS: [&str; 14] = [
+const REGULAR_CONTROLS: [&str; 13] = [
     "change-files", "change-tree-toggle", "change-options", "change-generate", "change-choose-model", "change-try-again", "change-state-close", "change-generate-cancel", "overview-refresh", "overview-more", "step-back",
-    "export", "change-refresh", "change-reload",
+    "change-refresh", "change-reload",
 ];
-// The buttons of the dialogs that are OpenCode's presets (the send review and the walkthrough instructions, like the confirmation) are its own 28 pt ones.
-const PRESET_CONTROLS: [&str; 5] = ["send-cancel", "send-confirm", "instructions-clear", "instructions-cancel", "instructions-save"];
+// The buttons of the dialogs that are OpenCode's presets (the send review, the walkthrough instructions, the notes list, the summary and "Which agent?", like the confirmation) are its own 28 pt ones.
+const PRESET_CONTROLS: [&str; 9] = ["send-cancel", "send-confirm", "instructions-clear", "instructions-cancel", "instructions-save", "export", "notes-close", "summary-close", "change-ask-agents-cancel"];
 const LARGE_CONTROLS: [&str; 14] = [
     "change-close", "change-commits-button", "change-mode", "walk-layout", "read-prev", "read-next-step", "read-previous", "read-next", "read-finish", "walk-prev", "walk-play", "walk-next", "walk-speed", "step-rail-trigger",
 ];
@@ -7398,36 +7402,27 @@ fn p4_p5_p9_the_dialogs_and_the_composer_have_the_spec_s_footers_and_rows() {
         notes.key(" ").key("n");
         let mut instructions = Script::new();
         instructions.push(json!({ "t": 0.4, "type": "secondary-click", "key": "space-sp1" })).push(json!({ "t": 1.0, "type": "tap", "key": "popup-item-instructions" }));
-        // (what, scene, script, the row of the dialog's buttons, its last button)
-        let cases: [(&str, &str, &Script, &str, &str); 5] = [
-            ("the notes list", NOTES, &notes, "notes-actions", "export"),
-            ("the summary", "change-summary", &Script::new(), "summary-footer", "export"),
-            ("the send preview", "change-send-review", &Script::new(), "", "send-confirm"),
-            ("the replace confirmation", "change-replace-confirm", &Script::new(), "", "confirm-ok"),
-            ("the instructions", "change-instructions", &instructions, "", "instructions-save"),
+        // (what, scene, script, the dialog's last button): every one is OpenCode's preset, whose footer is 16 under the buttons and 16 from the right edge.
+        let cases: [(&str, &str, &Script, &str); 5] = [
+            ("the notes list", NOTES, &notes, "export"),
+            ("the summary", "change-summary", &Script::new(), "export"),
+            ("the send preview", "change-send-review", &Script::new(), "send-confirm"),
+            ("the replace confirmation", "change-replace-confirm", &Script::new(), "confirm-ok"),
+            ("the instructions", "change-instructions", &instructions, "instructions-save"),
         ];
-        for (name, scene, script, footer, primary) in cases {
+        for (name, scene, script, primary) in cases {
             let t = script.tree_run(scene, &run);
             let what = format!("{name} at {size}");
             let dialog = rect_array(t.elements().iter().find(|e| e["role"] == "dialog").unwrap_or_else(|| panic!("{what}: a dialog")));
             let last = t.rect(primary);
             assert!((right(dialog) - right(last) - 16.0).abs() <= 0.5, "{what}: the primary is rightmost, 16 from the dialog's edge: {dialog:?} {last:?}");
-            // The confirmation's button is `Danger`, named for the action (the primary slot, but not the accent).
-            assert!(t.with_key(primary).len() == 1 && (["confirm-ok", "send-confirm", "instructions-save"].contains(&primary) || primaries(&t).iter().filter(|k| *k == primary).count() == 1), "{what}: {primary} is the one primary");
-            if footer.is_empty() {
-                assert!((bottom(dialog) - bottom(last) - 16.0).abs() <= 0.5, "{what}: 16 below the buttons");
-                continue;
-            }
-            let row = t.rect(footer);
-            assert_eq!((row[0], right(row)), (dialog[0], right(dialog)), "{what}: the footer spans the dialog");
-            assert_eq!(bottom(row), bottom(dialog), "{what}: nothing below the footer");
-            assert!((bottom(dialog) - bottom(last) - 16.0).abs() <= 0.5 && (last[1] - row[1] - 16.0).abs() <= 0.5, "{what}: 16 above and below the buttons: {row:?} {last:?}");
-            let rules: Vec<[f64; 4]> = t.elements().iter().filter(|e| e["key"] == "rule" && e["role"] == "group").map(rect_array).filter(|r| r[3] == 1.0 && (bottom(*r) - row[1]).abs() <= 0.5 && r[0] == dialog[0]).collect();
-            assert_eq!(rules.len(), 1, "{what}: a rule directly above the footer");
+            // The confirmation's button is `Danger`, named for the action (the primary slot, but not the accent); the others are the preset's one filled button.
+            assert!(t.with_key(primary).len() == 1 && (["confirm-ok", "send-confirm", "instructions-save", "export"].contains(&primary) || primaries(&t).iter().filter(|k| *k == primary).count() == 1), "{what}: {primary} is the one primary");
+            assert!((bottom(dialog) - bottom(last) - 16.0).abs() <= 0.5, "{what}: 16 below the buttons");
         }
         // The notes list's keys line is the footer's caption: bottom-left, level with the buttons, left of them.
         let t = notes.tree_run(NOTES, &run);
-        let (keys, export, row) = (t.rect("notes-keys"), t.rect("export"), t.rect("notes-actions"));
+        let (keys, export, row) = (t.rect("notes-keys"), t.rect("export"), t.rect_in("change-notes-dialog", "footer"));
         assert!(t.with_key("notes-keys").len() == 1 && (keys[0] - (row[0] + 16.0)).abs() <= 0.5 && right(keys) <= export[0], "{size}: the keys line is at the footer's left, before the buttons: {keys:?} {export:?}");
         assert!(keys[1] >= row[1] && bottom(keys) <= bottom(row), "{size}: and inside the footer's row");
         assert!(t.elements().iter().filter(|e| e["path"].as_str().is_some_and(|p| p.contains("/change-notes-dialog/"))).all(|e| bottom(rect_array(e)) <= bottom(row) + 0.5), "{size}: nothing below the buttons");
@@ -7824,4 +7819,92 @@ fn the_empty_state_s_footer_band_is_blank_with_no_rule_and_no_words() {
         assert!(inside_band.iter().all(|e| e["key"] == "change-hint"), "{size}: nothing in the band but the empty hint: {:?}", inside_band.iter().map(|e| &e["key"]).collect::<Vec<_>>());
         assert!(t.elements().iter().all(|e| !(e["role"] != "text" && rect_array(e)[3] <= 1.0 && rect_array(e)[1] >= band[1] - 1.0 && rect_array(e)[1] <= band[1] + 1.0 && e["fill"] != "#00000000" && e["key"] != "change-footer" && rect_array(e)[2] > 100.0)), "{size}: no rule at the band's top");
     }
+}
+
+/// A `#rrggbbaa` fill as its three channels.
+fn rgb(hex: &str) -> [u8; 3] {
+    let n = |i: usize| u8::from_str_radix(&hex[1 + 2 * i..3 + 2 * i], 16).unwrap();
+    [n(0), n(1), n(2)]
+}
+
+/// A run of `scene` in `theme` at `size` with `events`: its tree and the pixels it drew (`(scale, width, rgba)`).
+fn drawn(scene: &str, theme: &str, size: &str, events: &[Value]) -> (Tree, f64, u32, Vec<u8>) {
+    let dir = scratch();
+    let (tree, shot, script) = (dir.join("tree.json"), dir.join("shot.png"), dir.join("events.json"));
+    std::fs::write(&script, serde_json::to_string(events).unwrap()).unwrap();
+    let w: f64 = size.split_once('x').unwrap().0.parse().unwrap();
+    common::run_with(scene, theme, &[&"--tree", &tree, &"--snap", &shot, &"--script", &script, &"--size", &size, &"--at", &"2.6"], &[]);
+    let (width, _, pixels) = common::read_png(&shot);
+    (Tree(serde_json::from_str(&std::fs::read_to_string(&tree).unwrap()).unwrap()), f64::from(width) / w, width, pixels)
+}
+
+/// The four dialogs the classic view had on the kit, each as its scene and the keys that open it, the key of its dialog, and whether it is a Large preset (else Normal).
+fn classic_dialogs() -> Vec<(&'static str, &'static str, Vec<Value>, &'static str, bool)> {
+    let keys = |names: &[&str]| -> Vec<Value> { names.iter().enumerate().map(|(i, n)| json!({ "t": 0.4 + 0.05 * i as f64, "type": "key", "name": n })).collect() };
+    vec![
+        ("the notes list", NOTES, keys(&[" ", "n"]), "change-notes-dialog", true),
+        ("the repository search", REVIEW, keys(&[" ", "g"]), "change-grep-dialog", true),
+        ("the summary", "change-summary", Vec::new(), "change-summary-dialog", true),
+        ("Which agent?", "change-ask-agents", Vec::new(), "change-ask-agents-dialog", false),
+    ]
+}
+
+#[test]
+fn the_notes_the_search_the_summary_and_which_agent_are_opencodes_presets_in_both_themes_at_two_window_sizes() {
+    for theme in ["dark", "light"] {
+        // The preset's own fills, from dialogs that were presets already: the keys help (Large) and the replace confirmation (Normal).
+        let large = drawn("help", theme, "1280x800", &[]).0.with_key("help-dialog")[0]["fill"].as_str().unwrap().to_owned();
+        let normal = drawn("change-replace-confirm", theme, "1280x800", &[]).0.with_key("confirm-dialog")[0]["fill"].as_str().unwrap().to_owned();
+        assert_ne!(large, normal, "{theme}: a Large dialog is `bg_base` and a Normal one `layer1`");
+        for size in ["1280x800", "1000x700"] {
+            let (w, h) = size.split_once('x').map(|(w, h)| (w.parse::<f64>().unwrap(), h.parse::<f64>().unwrap())).unwrap();
+            for (name, scene, events, key, is_large) in classic_dialogs() {
+                let (t, scale, width, pixels) = drawn(scene, theme, size, &events);
+                let what = format!("{name}, {theme}, {size}");
+                let dialog = t.with_key(key);
+                assert_eq!(dialog.len(), 1, "{what}: one dialog");
+                let (d, e) = (rect_array(dialog[0]), dialog[0]);
+                assert_eq!(d[2], (w - 32.0).min(if is_large { 680.0 } else { 480.0 }), "{what}: the preset's width");
+                assert!(d[3] <= (h - 64.0).min(if is_large { 600.0 } else { 368.0 }) + 0.01, "{what}: at most the preset's height and the window less 64: {d:?}");
+                assert!(d[1] >= 32.0 - 0.01 && h - bottom(d) >= 32.0 - 0.01, "{what}: 32 from the window's top and bottom: {d:?}");
+                assert_eq!(e["radius"].as_f64(), Some(if is_large { 12.0 } else { 6.0 }), "{what}: 12 pt corners for a Large dialog, 6 for a Normal one");
+                let fill = e["fill"].as_str().unwrap();
+                assert_eq!(fill, if is_large { &large } else { &normal }, "{what}: `bg_base` for Large, `layer1` for Normal");
+                // The title is the preset's: 15 / 530.
+                let title = t.elements().iter().find(|e| e["key"] == "title" && e["path"].as_str().is_some_and(|p| p.contains(&format!("/{key}/header/title")))).unwrap_or_else(|| panic!("{what}: a title"));
+                assert_eq!((title["textStyle"]["size"].as_f64(), title["textStyle"]["weight"].as_f64()), (Some(15.0), Some(530.0)), "{what}: the title is 15/530");
+                // What is drawn is that fill: a point inside the dialog's padding, clear of every row.
+                let at = (((d[1] + d[3] / 2.0) * scale) as usize * width as usize + ((d[0] + 6.0) * scale) as usize) * 4;
+                assert_eq!(pixels[at..at + 3], rgb(fill), "{what}: the pixel inside the dialog is its fill");
+                // One filled button per dialog, and it is the dialog's: `Export notes` of the summary and the notes list; the search and "Which agent?" have only ghosts.
+                let filled: Vec<&str> = t.elements().iter().filter(|b| b["role"] == "button" && b["path"].as_str().is_some_and(|p| p.contains(&format!("/{key}/footer/")))).filter(|b| b["fill"].as_str().is_some_and(|f| !f.ends_with("00"))).filter_map(|b| b["key"].as_str()).collect();
+                let expected: &[&str] = if key == "change-summary-dialog" || key == "change-notes-dialog" { &["export"] } else { &[] };
+                assert_eq!(filled, expected, "{what}: the filled buttons of the footer");
+            }
+        }
+    }
+}
+
+#[test]
+fn the_notes_list_without_notes_and_the_search_that_finds_nothing_or_fails_are_in_the_same_preset() {
+    let keys = |names: &[&str]| -> Vec<Value> { names.iter().enumerate().map(|(i, n)| json!({ "t": 0.4 + 0.05 * i as f64, "type": "key", "name": n })).collect() };
+    // Notes: none written. The list says how to write one; there is no Export notes.
+    let none = drawn(REVIEW, "dark", "1000x700", &keys(&[" ", "n"])).0;
+    assert!(none.has("notes-empty") && !none.has("notes-list"), "no list of rows, only the sentence");
+    assert!(none.has("change-notes-dialog") && !none.has("export") && none.has("notes-close"), "no note: nothing to export, and Close is there");
+    let said: Vec<String> = none.elements().iter().filter(|e| e["role"] == "text" && e["path"].as_str().is_some_and(|p| p.contains("/notes-empty/"))).filter_map(|e| e["text"].as_str().map(str::to_owned)).collect();
+    assert_eq!(said, ["No notes yet. Press c on a line to write one."]);
+    // Search: a word that is in no file, and a regular expression that does not parse.
+    let search = |typed: &str| {
+        let mut s = keys(&[" ", "g"]);
+        s.push(json!({ "t": 0.8, "type": "type", "text": typed }));
+        s.push(json!({ "t": 1.2, "type": "key", "name": "Enter" }));
+        drawn(REVIEW, "dark", "1000x700", &s).0
+    };
+    let nothing = search("zzzzqqqq");
+    assert!(nothing.has("change-grep-dialog") && nothing.with_key("grep-row-0").is_empty(), "a search that finds nothing lists no rows");
+    let failed = search("re:(");
+    assert!(failed.has("change-grep-dialog") && failed.with_key("grep-row-0").is_empty(), "a failed search lists no rows");
+    assert_ne!(nothing.text("grep-status-text"), failed.text("grep-status-text"), "and each says what happened in its own words");
+    assert_ne!(failed.with_key("grep-status-text")[0]["color"], nothing.with_key("grep-status-text")[0]["color"], "a search that failed says so in the danger colour, not the muted one of an empty result");
 }

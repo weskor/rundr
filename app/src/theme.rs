@@ -277,10 +277,22 @@ pub fn terminal_theme(dark: bool, minimum_contrast: f32) -> Theme {
     terminal_theme_of(pal(dark), minimum_contrast)
 }
 
-/// [`terminal_theme`] for the tokens `p` (the appearance is `p.dark`).
+/// [`terminal_theme`] for the tokens `p` (the appearance is `p.dark`). A find in the terminal washes every match with the accent at a low share
+/// and the current one with it at a high one, over the ground, so the text keeps its contrast on both.
 pub fn terminal_theme_of(p: &Pal, minimum_contrast: f32) -> Theme {
     let selection = palette::over(p.bg_base, p.accent, if p.dark { 0.25 } else { 0.20 });
-    Theme { fg: rgb(p.term_fg), bg: rgb(p.bg_base), cursor: rgb(p.term_fg), selection_bg: rgb(selection), palette16: ansi_set(p.dark).map(|v| Rgb((v >> 16) as u8, (v >> 8) as u8, v as u8)), minimum_contrast }
+    let found = palette::over(p.bg_base, p.accent, if p.dark { 0.18 } else { 0.16 });
+    let current = palette::over(p.bg_base, p.accent, if p.dark { 0.55 } else { 0.45 });
+    Theme {
+        fg: rgb(p.term_fg),
+        bg: rgb(p.bg_base),
+        cursor: rgb(p.term_fg),
+        selection_bg: rgb(selection),
+        find_match: rgb(found),
+        find_current: rgb(current),
+        palette16: ansi_set(p.dark).map(|v| Rgb((v >> 16) as u8, (v >> 8) as u8, v as u8)),
+        minimum_contrast,
+    }
 }
 
 /// The terminal's whole configuration from the settings, at the screen's look.

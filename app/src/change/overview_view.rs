@@ -6,6 +6,7 @@
 use super::commitpick::Entry;
 use super::overview::{self, Item, Section, check_key, commit_key, grouped, took};
 use super::layout::{self, space, ty};
+use super::{mermaid, mermaid_view};
 use super::view::leaves_keys;
 use super::{ChangeView, Load};
 use crate::requests::Fetch;
@@ -344,24 +345,33 @@ fn unread(k: &Kit, fetch: Option<&Fetch>) -> El {
 
 /// The description as the kit draws Markdown: headings, lists, code, tables, task lists (read-only) and links that may be pressed (see `overview`).
 /// Its headings are one step down from the kit's (the first level is `ui_medium`, under the page's own section headings in `body_medium`), so the
-/// page's headings are the largest type on it, in order.
-fn description_body(k: &Kit, source: &str, host: &str) -> El {
-    let host_for_open = host.to_owned();
+/// page's headings are the largest type on it, in order. A fenced ```` ```mermaid ```` block is a diagram (see `mermaid_view`): the text is cut at each
+/// one and the Markdown draws what is between; a description with none is one Markdown as it always was.
+fn description_body(v: &ChangeView, k: &Kit, space: &str, source: &str, host: &str) -> El {
     let style = MarkdownStyle::from_kit(k).heading_font(1, k.ty.ui_medium).heading_font(2, k.ty.ui_medium).heading_font(3, k.ty.ui_medium);
-    Markdown::new(overview::sanitize(source, host))
-        .style(style)
-        .autolink(false)
-        .tasks_read_only()
-        .selectable(true)
-        .scroll_wide(true)
-        .on_link_tx(move |s: &mut Rundr, url: &str, tx: &mut Tx| {
-            s.change_open_link(url, &host_for_open);
-            tx.blur();
-        })
-        .link_help(|url| Some(url.to_owned()))
-        .build(k)
-        .key("overview-markdown")
-        .max_w(layout::PROSE_MEASURE)
+    let safe = overview::sanitize(source, host);
+    let safe = mermaid::guard(&safe).unwrap_or(safe);
+    let draw = |markdown: String, key: String| {
+        let host_for_open = host.to_owned();
+        Markdown::new(markdown)
+            .style(style.clone())
+            .autolink(false)
+            .tasks_read_only()
+            .selectable(true)
+            .scroll_wide(true)
+            .on_link_tx(move |s: &mut Rundr, url: &str, tx: &mut Tx| {
+                s.change_open_link(url, &host_for_open);
+                tx.blur();
+            })
+            .link_help(|url| Some(url.to_owned()))
+            .build(k)
+            .key(key)
+    };
+    let site = mermaid_view::Site { v, k, style: style.clone(), space, scope: "overview".to_owned(), width: layout::PROSE_MEASURE };
+    match site.flow(&safe, |range, i| draw(safe[range].to_owned(), format!("overview-markdown-{i}"))) {
+        Some(runs) => col().key("overview-markdown").w_full().max_w(layout::PROSE_MEASURE).gap(space::MD).children(runs),
+        None => draw(safe.clone(), "overview-markdown".to_owned()).max_w(layout::PROSE_MEASURE),
+    }
 }
 
 fn check_row(k: &Kit, space: &str, i: usize, check: &Check, cursor: bool) -> El {
@@ -539,7 +549,7 @@ pub fn build(s: &Rundr, v: &ChangeView, k: &Kit, space: &str, layer: &mut Vec<El
             }
             let description = match details {
                 Some(d) if d.description.trim().is_empty() => quiet(k, "overview-no-description", "No description."),
-                Some(d) => description_body(k, &d.description, host),
+                Some(d) => description_body(v, k, space, &d.description, host),
                 None => unread(k, fetch),
             };
             let cut = details.filter(|d| d.description_cut).map(|_| "cut at 200 KB".to_owned());
@@ -558,7 +568,7 @@ pub fn build(s: &Rundr, v: &ChangeView, k: &Kit, space: &str, layer: &mut Vec<El
             head = head.child(row().key("overview-title").w_full().gap(space::SM).items_start().child(text(subject.to_owned()).font(ty::page_title(k)).color(c.text_base).key("title").wrap().grow(1.0).min_w(0.0)).child(head_tools(s, v, k, space, false, fetching, layer)));
             head = head.child(text(none).font(k.ty.small).color(c.text_muted).key("overview-none").wrap());
             page = page.child(head);
-            let description = if body.trim().is_empty() { quiet(k, "overview-no-description", "No description.") } else { description_body(k, body, "") };
+            let description = if body.trim().is_empty() { quiet(k, "overview-no-description", "No description.") } else { description_body(v, k, space, body, "") };
             page = page.child(col().key("overview-description").w_full().gap(space::SM).drawn_rect_into(top(Section::Description)).child(heading(k, "overview-description-head", "Description", Some("from the first commit".to_owned()), None)).child(description));
             top(Section::Checks).set([0.0; 4]);
             top(Section::Discussion).set([0.0; 4]);
