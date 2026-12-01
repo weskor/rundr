@@ -103,6 +103,9 @@ pub const SCENES: &[Scene] = &[
     ("next-walk", next_walk),
     ("next-empty", next_empty),
     ("next-loading", next_loading),
+    ("next-spaces", next_spaces),
+    ("next-tests-hidden", next_tests_hidden),
+    ("next-files", next_files),
 ];
 
 /// Whether this run was asked for a scene: the window then starts from it, not from a core.
@@ -1368,6 +1371,28 @@ fn next_empty(s: &mut Rundr) {
 /// A change that is still being read.
 fn next_loading(s: &mut Rundr) {
     next_of(s, change_loading);
+}
+
+/// Whitespace-only changes hidden (the `change-spaces-hidden` fixture): pairs drawn once as unchanged lines, a hunk of nothing else as one row, and the
+/// figure's caveat mark.
+fn next_spaces(s: &mut Rundr) {
+    next_of(s, change_spaces_hidden);
+}
+
+/// Test files hidden (the `change-tests-hidden` fixture): not in the diff or the tree; the toolbar says how many, and that they are counted all the same.
+fn next_tests_hidden(s: &mut Rundr) {
+    next_of(s, change_tests_hidden);
+}
+
+/// A file of each kind that has no lines: an image, a file moved unchanged, one too large to read, beside a file whose first hunk starts on line 1.
+fn next_files(s: &mut Rundr) {
+    use crate::change::{ChangeView, fixture_commits};
+    change_space(s, 1);
+    let mut v = ChangeView::new(1);
+    v.fill(fixture_commits::loaded_files(&explain_root()), None);
+    s.changes.insert("sp1".into(), v);
+    s.settings.changes_ui = crate::settings::ChangesUi::Next;
+    s.next_apply();
 }
 
 #[cfg(test)]

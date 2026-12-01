@@ -1,7 +1,7 @@
 //! rundr's patch: what a host that keeps its own cursor, its own record of what was read and its own
 //! way of opening unchanged lines needs of the diff's rows. Added by `vendor/opencode/patches`.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
 use rune::Tx;
@@ -25,6 +25,10 @@ pub enum RowLoc {
     Line { file: usize, hunk: usize, line: usize },
     /// A split row: the removed line and the added one that sit side by side.
     Pair { file: usize, hunk: usize, del: usize, add: usize },
+    /// The one row of a hunk the host hides (see [`Quiet::folded`]).
+    Fold { file: usize, hunk: usize },
+    /// The signature of the hunk `gap` where it has no separator above it (see [`DiffDocState::set_signed`]).
+    Label { file: usize, gap: usize },
 }
 
 impl From<DiffRow> for RowLoc {
@@ -38,6 +42,8 @@ impl From<DiffRow> for RowLoc {
             DiffRow::Pair { f, h, del, add } => {
                 RowLoc::Pair { file: f as usize, hunk: h as usize, del: del as usize, add: add as usize }
             }
+            DiffRow::Fold { f, h } => RowLoc::Fold { file: f as usize, hunk: h as usize },
+            DiffRow::Label { f, gap } => RowLoc::Label { file: f as usize, gap: gap as usize },
         }
     }
 }
@@ -114,6 +120,14 @@ impl DiffDocState {
                 self.row_of_line(file, side, n)
             }
             RowLoc::Pair { file, hunk, add, .. } => self.row_at(RowLoc::Line { file, hunk, line: add }),
+            RowLoc::Fold { file, hunk } => {
+                let first = *self.file_rows.get(file)? as usize;
+                (first..self.rows.len()).take_while(|&r| self.rows[r].file() == file).find(|&r| matches!(self.rows[r], DiffRow::Fold { h, .. } if h as usize == hunk))
+            }
+            RowLoc::Label { file, gap } => {
+                let first = *self.file_rows.get(file)? as usize;
+                (first..self.rows.len()).take_while(|&r| self.rows[r].file() == file).find(|&r| matches!(self.rows[r], DiffRow::Label { gap: g, .. } if g as usize == gap))
+            }
         }
     }
 
@@ -183,5 +197,59 @@ impl DiffDocState {
     /// Scrolls row `r` into view, below the sticky header.
     pub fn reveal_row(&self, r: usize, tx: &mut Tx) {
         self.reveal_below_header(r as u32, tx);
+    }
+}
+
+/// What the host draws other than the diff's lines as they are (whitespace-only changes hidden, test files not listed): by (file, hunk, line)
+/// and (file, hunk), as the host numbers them, which are the files' own indexes.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Quiet {
+    /// Lines with no row of their own: the removed half of a pair of changes that are whitespace only.
+    pub gone: HashSet<(usize, usize, usize)>,
+    /// Lines drawn as unchanged lines, with the old number they are drawn with (`None`: their own).
+    pub plain: HashMap<(usize, usize, usize), Option<u32>>,
+    /// Hunks drawn as one row, with how many changed lines each holds.
+    pub folded: HashMap<(usize, usize), usize>,
+}
+
+/// What the host asked of the rows, kept in the state (see [`DiffDocState::set_hidden_files`], [`DiffDocState::set_quiet`] and
+/// [`DiffDocState::set_signed`]).
+#[derive(Clone, Debug, Default)]
+pub(crate) struct HostRows {
+    pub(crate) hidden_files: HashSet<usize>,
+    pub(crate) quiet: Quiet,
+    pub(crate) signed: HashSet<(usize, usize)>,
+}
+
+impl DiffDocState {
+    /// The files that have no rows at all (not their header, not their lines). True when this changed the rows.
+    pub fn set_hidden_files(&mut self, files: HashSet<usize>) -> bool {
+        if self.host.hidden_files == files {
+            return false;
+        }
+        self.host.hidden_files = files;
+        self.rebuild();
+        true
+    }
+
+    /// How the host wants changes drawn: see [`Quiet`]. True when this changed the rows.
+    pub fn set_quiet(&mut self, quiet: Quiet) -> bool {
+        if self.host.quiet == quiet {
+            return false;
+        }
+        self.host.quiet = quiet;
+        self.rebuild();
+        true
+    }
+
+    /// The hunks (file, hunk) that have a signature to show (`DiffViewer::gap_hint`): one that has no separator above it gets a row for it.
+    /// True when this changed the rows.
+    pub fn set_signed(&mut self, signed: HashSet<(usize, usize)>) -> bool {
+        if self.host.signed == signed {
+            return false;
+        }
+        self.host.signed = signed;
+        self.rebuild();
+        true
     }
 }

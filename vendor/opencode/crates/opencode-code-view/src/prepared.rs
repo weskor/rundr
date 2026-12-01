@@ -435,6 +435,7 @@ impl PreparedDiffDoc {
             cursor: None,
             seen: Default::default(),
             mark: None,
+            host: Default::default(),
             find: self.find,
         }
     }

@@ -327,6 +327,8 @@ pub enum Open {
     Up,
     /// A chunk of the lines next to the hunk above a range (a bar's down button).
     Down,
+    /// Every range of unchanged lines of a file, whatever `gap` is (the `next` view's expand all).
+    Every,
 }
 
 /// Opening lines of a file that has no texts yet: what to fetch, and what to do with it.
@@ -1132,7 +1134,7 @@ impl ChangeView {
         self.mates = if self.split { Mates::build(self.diff.files(), self.hide_ws.then_some(self.ws.as_slice())) } else { Mates::default() };
         let hidden = self.hidden_files();
         self.rows = if self.next.on {
-            rows::build_next(&self.diff, &self.reveals, &self.inserts(), self.split.then_some(&self.mates))
+            rows::build_next(&self.diff, &self.reveals, &self.inserts(), quiet.as_ref(), self.split.then_some(&self.mates), &hidden)
         } else {
             rows::build_with(&self.diff, &self.reveals, &self.inserts(), quiet.as_ref(), self.split.then_some(&self.mates), &hidden)
         };
@@ -1435,6 +1437,12 @@ impl ChangeView {
             Open::Around => {
                 did |= self.expand(f, gap, Expand::Up);
                 did |= self.expand(f, gap + 1, Expand::Down);
+            }
+            // Every range of the file (the next view's expand all).
+            Open::Every => {
+                for g in 0..=hunks {
+                    did |= self.expand(f, g, Expand::All);
+                }
             }
             // After the last hunk there is nothing below to grow from: the kit would grow the same lines as `Down`.
             Open::Up if gap < hunks => did |= self.expand(f, gap, Expand::Up),
@@ -1980,7 +1988,7 @@ impl Rundr {
     pub(super) fn change_fresh_view(&self, load_id: u64) -> ChangeView {
         let mut view = ChangeView::new(load_id);
         view.next.on = self.changes_next();
-        view.hide_ws = self.settings.change_hide_whitespace && !view.next.on;
+        view.hide_ws = self.settings.change_hide_whitespace;
         view.wrap = if view.next.on { self.settings.change_next_wrap } else { self.settings.change_wrap };
         view.hide_tests = self.settings.change_hide_tests;
         view.discuss.shown = self.settings.change_discussion;
@@ -2318,6 +2326,13 @@ impl Rundr {
         if !grammar::honours(place, act) {
             return;
         }
+        // The next view's expand-all and collapse-all pair; the classic view has no such keys.
+        if grammar::NEXT_ONLY.contains(&act) {
+            if ready && self.changes.get(&id).is_some_and(|v| v.next.on) {
+                self.next_fold_all(act == Act::ExpandAll, tx);
+            }
+            return;
+        }
         // The source picker is the header's: `space c` opens it in every mode.
         if act == Act::OpenCommits && place != grammar::Place::Review {
             if ready {
@@ -2499,7 +2514,7 @@ impl Rundr {
         let (fu, hu) = (f as u32, h as u32);
         v.open_quiet(fu, hu);
         v.rail.focus = false;
-        if let Some(i) = v.rows.iter().position(|r| *r == (Row::Hunk { f: fu, h: hu })) {
+        if let Some(i) = v.hunk_row(fu, hu) {
             v.move_to(i, tx);
         }
         self.change_remember(tx);

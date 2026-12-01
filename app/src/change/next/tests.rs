@@ -15,34 +15,34 @@ use rune::{Runtime, Tx};
 use rune_kit::diff::Side;
 use rundr_explain::coverage::Tick;
 
-fn view(s: &Rundr) -> &ChangeView {
+pub(super) fn view(s: &Rundr) -> &ChangeView {
     &s.changes["sp1"]
 }
 
 /// What the window does each frame of the clock: the models' poll, which brings the code view up to date.
-fn settle(s: &mut Rundr) {
+pub(super) fn settle(s: &mut Rundr) {
     let mut tx = Tx::default();
     s.poll_change_at(1.0, &mut tx);
 }
 
-fn next(name: &str, scene_name: &str) -> Rundr {
+pub(super) fn next(name: &str, scene_name: &str) -> Rundr {
     let mut s = scene(name, scene_name);
     settle(&mut s);
     s
 }
 
-fn at(s: &Rundr) -> Row {
+pub(super) fn at(s: &Rundr) -> Row {
     view(s).rows[view(s).cursor]
 }
 
-fn act(s: &mut Rundr, act: Act) {
+pub(super) fn act(s: &mut Rundr, act: Act) {
     let mut tx = Tx::default();
     s.change_act(act, &mut tx);
     settle(s);
 }
 
 /// A window of `w`×`h` over the scene, a few frames in.
-fn shown(name: &str, scene_name: &str, size: (f32, f32)) -> Runtime<Rundr> {
+pub(super) fn shown(name: &str, scene_name: &str, size: (f32, f32)) -> Runtime<Rundr> {
     let mut rt = runtime(next(name, scene_name), size);
     for _ in 0..6 {
         rt.frame(1.0 / 60.0);
@@ -50,14 +50,14 @@ fn shown(name: &str, scene_name: &str, size: (f32, f32)) -> Runtime<Rundr> {
     rt
 }
 
-fn rect(rt: &Runtime<Rundr>, key: &str) -> [f32; 4] {
+pub(super) fn rect(rt: &Runtime<Rundr>, key: &str) -> [f32; 4] {
     let els = rt.elements();
     let found: Vec<_> = els.iter().filter(|e| e.key.as_deref() == Some(key)).collect();
     assert_eq!(found.len(), 1, "{key}: {} elements", found.len());
     found[0].rect
 }
 
-fn has(rt: &Runtime<Rundr>, key: &str) -> bool {
+pub(super) fn has(rt: &Runtime<Rundr>, key: &str) -> bool {
     rt.elements().iter().any(|e| e.key.as_deref() == Some(key))
 }
 
@@ -502,7 +502,8 @@ fn outcome(s: &Rundr) -> String {
 fn every_key_of_review_does_in_next_what_it_does_in_the_classic_view() {
     let mut done = Vec::new();
     for (_, key) in BINDINGS {
-        if !honours(Place::Review, *key) || done.contains(key) {
+        // Expand all and collapse all are the next view's own pair (the classic view has no such keys: `grammar::NEXT_ONLY`), tested with it.
+        if !honours(Place::Review, *key) || done.contains(key) || super::super::grammar::NEXT_ONLY.contains(key) {
             continue;
         }
         done.push(*key);

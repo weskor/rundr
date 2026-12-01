@@ -143,8 +143,8 @@ impl Rundr {
         let mut moved = false;
         let next_wrap = self.settings.change_next_wrap;
         for v in self.changes.values_mut() {
-            // The `next` view does not hide whitespace changes (its rows are the diff's), and wraps by its own setting.
-            moved |= v.set_hide_whitespace(hide && !v.next.on);
+            // The `next` view wraps by its own setting (the other options are shared).
+            moved |= v.set_hide_whitespace(hide);
             let wrap = if v.next.on { next_wrap } else { wrap };
             if v.wrap != wrap {
                 v.wrap = wrap;

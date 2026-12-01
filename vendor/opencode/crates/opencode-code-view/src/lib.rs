@@ -111,6 +111,15 @@ pub struct DiffTints {
     pub bar: Color,
 }
 
+/// rundr's patch: what a row is washed with, by what the line is. A line a note is on keeps its own tint under a wash of the accent
+/// (about 6 %, so the green or red stays the first thing seen), and a line in the selection under about 20 %.
+#[derive(Clone, Copy)]
+pub struct Washes {
+    pub add: Color,
+    pub del: Color,
+    pub context: Color,
+}
+
 #[derive(Clone)]
 pub struct CodeLook {
     pub dark: bool,
@@ -137,6 +146,9 @@ pub struct CodeLook {
     /// A selected row and its number cell, and the number's colour.
     pub selected: Color,
     pub selected_number: Color,
+    /// rundr's patch: a line a note is on, and a line in the selection, over the line's own tint.
+    pub noted: Washes,
+    pub picked: Washes,
     /// Selected text.
     pub selection: Color,
     pub match_bg: Color,
@@ -149,6 +161,12 @@ pub struct CodeLook {
 fn tint(base: Color, hue: Color, t: f32) -> Color {
     let [a, b] = [base.to_oklab(), hue.to_oklab()];
     Color::from_oklab([0, 1, 2, 3].map(|i| if i == 3 { a[3] } else { a[i] + (b[i] - a[i]) * t }))
+}
+
+/// rundr's patch: the accent at opacity `a` over each kind of row's own fill, the way Chromium paints it (`opencode_ui::palette::over`).
+fn washes(p: &Pal, a: f32) -> Washes {
+    use opencode_ui::palette::over;
+    Washes { add: over(p.diff.add_row, p.bg_accent, a), del: over(p.diff.del_row, p.bg_accent, a), context: over(p.code_bg, p.bg_accent, a) }
 }
 
 impl CodeLook {
@@ -193,6 +211,8 @@ impl CodeLook {
             empty_bg: d.empty,
             selected: d.selected,
             selected_number: p.accent,
+            noted: washes(p, 0.06),
+            picked: washes(p, 0.2),
             // `[data-diff]::selection`: `--timeline-quote-background` (session-ui `pierre/index.ts:76-79`).
             selection: p.timeline_selection,
             match_bg: tint(bg, p.warning, if dark { 0.28 } else { 0.22 }),

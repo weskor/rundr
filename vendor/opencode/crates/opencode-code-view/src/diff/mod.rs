@@ -9,6 +9,6 @@ pub mod view;
 
 pub use chrome::default_file_header;
 pub use find::DiffFind;
-pub use host::RowLoc;
+pub use host::{Quiet, RowLoc};
 pub use state::{DiffDocState, PreparedDiffDoc};
 pub use view::DiffViewer;

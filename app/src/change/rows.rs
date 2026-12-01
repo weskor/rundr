@@ -230,9 +230,11 @@ pub fn build_with(diff: &DiffState, reveals: &Reveals, inserts: &Inserts, quiet:
 }
 
 /// [`build_with`] for the `next` view (`change::next`), which draws no row for a hunk's header: what the header said is in the bar of unchanged lines above
-/// the hunk. Hunk-level notes stand where the header was, before the hunk's first line. Whitespace-only changes and test files are not hidden there.
-pub fn build_next(diff: &DiffState, reveals: &Reveals, inserts: &Inserts, split: Option<&Mates>) -> Vec<Row> {
-    build_rows(diff, reveals, inserts, None, split, &HashSet::new(), false)
+/// the hunk, or, where there is none, in a label row the code view draws and the cursor never stops on. Hunk-level notes stand where the header was, before
+/// the hunk's first line. Whitespace-only changes (`quiet`) and test files (`skip`) are hidden as in the classic view, but the bar that says how many test
+/// files are hidden is the toolbar's (`next::review`), not a row.
+pub fn build_next(diff: &DiffState, reveals: &Reveals, inserts: &Inserts, quiet: Option<&Quiet>, split: Option<&Mates>, skip: &HashSet<u32>) -> Vec<Row> {
+    build_rows(diff, reveals, inserts, quiet, split, skip, false)
 }
 
 fn build_rows(diff: &DiffState, reveals: &Reveals, inserts: &Inserts, quiet: Option<&Quiet>, split: Option<&Mates>, skip: &HashSet<u32>, hunk_rows: bool) -> Vec<Row> {
@@ -296,7 +298,7 @@ fn build_rows(diff: &DiffState, reveals: &Reveals, inserts: &Inserts, quiet: Opt
             (old, new) = (old_end, new_end);
         }
     }
-    if !skip.is_empty() {
+    if !skip.is_empty() && hunk_rows {
         rows.push(Row::HiddenTests { n: skip.len() as u32 });
     }
     rows
@@ -441,10 +443,11 @@ pub fn prev_hunk(rows: &[Row], cursor: usize) -> usize {
     seek_backward(rows, cursor, is_hunk)
 }
 
-/// Where a hunk's block of rows starts in a buffer with no hunk headers (see [`build_next`]): its first line, or the note, thread or composer before it.
+/// Where a hunk's block of rows starts in a buffer with no hunk headers (see [`build_next`]): its first line, or the note, thread or composer before it, or
+/// the one bar a hunk of whitespace-only changes is.
 fn is_hunk_start(rows: &[Row], i: usize) -> bool {
     let of = |r: Row| match r {
-        Row::Line { f, h, .. } | Row::Saved { f, h, .. } | Row::Thread { f, h, .. } | Row::Compose { f, h } => Some((f, h)),
+        Row::Line { f, h, .. } | Row::Ws { f, h } | Row::Saved { f, h, .. } | Row::Thread { f, h, .. } | Row::Compose { f, h } => Some((f, h)),
         _ => None,
     };
     of(rows[i]).is_some() && (i == 0 || of(rows[i - 1]) != of(rows[i]))

@@ -16,7 +16,7 @@ use opencode_ui::palette::Pal;
 use opencode_ui::style::INSTANT;
 use rune::{Color, El, Tx, col, el, icon, row, text};
 use rune_kit::diff::{Expand, FileStatus, Side};
-use rune_theme_opencode::{file_icons, icons as ic};
+use rune_theme_opencode::{icons as ic, tree_icons};
 use rundr_explain::coverage::Tick;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::rc::Rc;
@@ -71,6 +71,14 @@ pub fn column(s: &Rundr, v: &ChangeView, space: &str, p: &'static Pal) -> El {
         move |s: &Rundr, f: usize, gap: usize| s.changes.get(&sp).and_then(|v| v.next_section(f, gap))
     })
     .on_gap(|s: &mut Rundr, f: usize, gap: usize, how: Reveal, tx: &mut Tx| s.next_open_gap(f, gap, how, tx))
+    .on_fold(|s: &mut Rundr, f: usize, h: usize, tx: &mut Tx| s.change_open_ws(f, h, tx))
+    .note_for({
+        let sp = sp.clone();
+        move |s: &Rundr, f: usize| {
+            let v = s.changes.get(&sp)?;
+            v.notices.get(v.diff.files().get(f)?.path()).cloned()
+        }
+    })
     .on_rows({
         let sp = sp.clone();
         move |s: &mut Rundr, rows: std::ops::Range<usize>| s.next_rows_visible(&sp, rows)
@@ -141,7 +149,8 @@ fn file_header(s: &Rundr, space: &str, p: &Pal, f: usize, sticky: bool) -> El {
     if let Some(letter) = letter {
         title = title.child(el().key("status").size(16.0, 16.0).center().child(text(letter).font(LETTER).color(ink)));
     }
-    title = title.child(icon(file_icons::file(&path), 16.0).key("file-icon").color(if viewed { p.faint } else { p.icon }));
+    // The grey badge of the file's type, the tree's: no coloured file logo anywhere in the view.
+    title = title.child(icon(tree_icons::file(&path).icon(), 16.0).key("file-icon").color(if viewed { p.faint } else { p.icon_muted }));
     title = title.child(text(name.to_owned()).key("name").font(FILE_NAME).color(if viewed { p.faint } else { p.text }));
     if !dir.is_empty() {
         title = title.child(text(dir.to_owned()).key("dir").font(FILE_PATH).color(p.muted).shrink().min_w(0.0).truncate_fade());
@@ -180,7 +189,9 @@ fn file_header(s: &Rundr, space: &str, p: &Pal, f: usize, sticky: bool) -> El {
     let mut bar = row()
         .key("file-header")
         .w_full()
-        .px(16.0)
+        // 16 at the left, and at the right the chevron's glyph is on the toolbar's viewed toggle's: its 36 pt button ends 12 from the pane's edge.
+        .pl(16.0)
+        .pr(22.0)
         .h(opencode_code_view::HEADER_H)
         .gap(8.0)
         .center_y()

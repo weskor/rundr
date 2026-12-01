@@ -24,6 +24,10 @@ pub(crate) enum DiffRow {
     Ctx { f: u32, old: u32, new: u32 },
     Line { f: u32, h: u32, i: u32 },
     Pair { f: u32, h: u32, del: u32, add: u32 },
+    /// rundr's patch: a hunk the host hides, as one row (see `host::Quiet::folded`).
+    Fold { f: u32, h: u32 },
+    /// rundr's patch: the signature of a hunk that has no separator above it (see `host::DiffDocState::set_signed`).
+    Label { f: u32, gap: u32 },
 }
 
 impl DiffRow {
@@ -34,7 +38,9 @@ impl DiffRow {
             | Self::Gap { f, .. }
             | Self::Ctx { f, .. }
             | Self::Line { f, .. }
-            | Self::Pair { f, .. } => f as usize,
+            | Self::Pair { f, .. }
+            | Self::Fold { f, .. }
+            | Self::Label { f, .. } => f as usize,
         }
     }
 }
@@ -125,6 +131,8 @@ pub struct DiffDocState {
     pub(crate) seen: HashSet<(u32, Side, u32)>,
     /// rundr's patch (`host.rs`): the row the host's own cursor is on.
     pub(crate) mark: Option<super::host::RowLoc>,
+    /// rundr's patch (`host.rs`): what the host asked of the rows: files not listed, changes drawn another way, hunks that show their signature.
+    pub(crate) host: super::host::HostRows,
 }
 
 impl Default for DiffDocState {
@@ -180,6 +188,7 @@ impl DiffDocState {
             cursor: None,
             seen: HashSet::new(),
             mark: None,
+            host: Default::default(),
             find: Default::default(),
         };
         s.set_files(files);
@@ -241,6 +250,7 @@ impl DiffDocState {
             cursor: None,
             seen: HashSet::new(),
             mark: None,
+            host: Default::default(),
             find: Default::default(),
         };
         if let Some(q) = find_query {
@@ -626,7 +636,7 @@ impl DiffDocState {
         match self.rows[r] {
             DiffRow::File(_) => HEADER_H,
             DiffRow::Note(_) => NOTE_H,
-            DiffRow::Gap { .. } => GAP_H,
+            DiffRow::Gap { .. } | DiffRow::Fold { .. } | DiffRow::Label { .. } => GAP_H,
             _ => LINE_H,
         }
     }
@@ -702,7 +712,7 @@ impl DiffDocState {
         for (f, file) in self.files.iter().enumerate() {
             let fu = f as u32;
             self.file_rows.push(rows.len() as u32);
-            if self.only.is_some_and(|o| o != f) {
+            if self.only.is_some_and(|o| o != f) || self.host.hidden_files.contains(&f) {
                 continue;
             }
             if !self.hide_file_headers {
@@ -731,14 +741,27 @@ impl DiffDocState {
                 let Some(h) = file.hunks.get(gap) else { break };
                 self.hunk_rows.push(first_row);
                 let hu = gap as u32;
+                // rundr's patch: the hunk's signature has a row of its own where there is no separator above it for the words to follow.
+                if hidden.is_none_or(|n| n == 0) && self.host.signed.contains(&(f, gap)) && !self.host.quiet.folded.contains_key(&(f, gap)) {
+                    rows.push(DiffRow::Label { f: fu, gap: gap as u32 });
+                }
+                // rundr's patch: a hunk the host hides is one row.
+                if self.host.quiet.folded.contains_key(&(f, gap)) {
+                    rows.push(DiffRow::Fold { f: fu, h: hu });
+                    continue;
+                }
+                let gone = |i: usize| self.host.quiet.gone.contains(&(f, gap, i));
                 // Split rows pair lines as Pierre does, by similarity in an uneven run
-                // (`realignChangeContent.js`), from rune-kit's `Line::pair`.
+                // (`realignChangeContent.js`), from rune-kit's `Line::pair`. rundr's patch: a removed line the host draws with its partner
+                // has no row (the pair it was in is the partner's row).
                 match self.mode {
-                    DiffMode::Split => rows.extend(h.split_rows().map(|r| match r {
-                        SplitRow::Pair { del, add } => DiffRow::Pair { f: fu, h: hu, del: del as u32, add: add as u32 },
-                        SplitRow::Line(i) => DiffRow::Line { f: fu, h: hu, i: i as u32 },
+                    DiffMode::Split => rows.extend(h.split_rows().filter_map(|r| match r {
+                        SplitRow::Pair { del, add } if gone(del) => Some(DiffRow::Line { f: fu, h: hu, i: add as u32 }),
+                        SplitRow::Pair { del, add } => Some(DiffRow::Pair { f: fu, h: hu, del: del as u32, add: add as u32 }),
+                        SplitRow::Line(i) if gone(i) => None,
+                        SplitRow::Line(i) => Some(DiffRow::Line { f: fu, h: hu, i: i as u32 }),
                     })),
-                    DiffMode::Unified => rows.extend((0..h.lines.len() as u32).map(|i| DiffRow::Line { f: fu, h: hu, i })),
+                    DiffMode::Unified => rows.extend((0..h.lines.len() as u32).filter(|&i| !gone(i as usize)).map(|i| DiffRow::Line { f: fu, h: hu, i })),
                 }
             }
         }
@@ -772,6 +795,8 @@ impl DiffDocState {
                     LineKind::Added => format!("df{f}.n{}", l.new.unwrap_or(0)),
                 }
             }
+            DiffRow::Fold { f, h } => format!("df{f}.w{h}"),
+            DiffRow::Label { f, gap } => format!("df{f}.s{gap}"),
             DiffRow::Pair { f, h, del, .. } => format!(
                 "df{f}.o{}",
                 self.files[f as usize].hunks[h as usize].lines[del as usize]

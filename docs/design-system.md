@@ -1012,6 +1012,21 @@ was true of every other part and is still true of them (threads are read-only, n
   chooses with `RUNDR_SEND_OUTCOME` (`sent`, `fail3`, `stuck`, `publish`, `forever`; honoured for a scene only). `app/src/change/send_tests.rs` (in process: the setting, every reason the button is off, the preview's words, Cancel's focus, Enter, Tab, the named button, Send again, what a send does to the notes, the failure dialogs, the progress and Cancel, and that no key, no sequence and no palette command sends: all the poster seam, never `glab`), `app/tests/change.rs`
   ("sending a review": the real binary) and the library's tests against a fake `glab`. `.desk/proof/n-j/commands.sh` draws the pictures in both themes and writes the transcripts. **Only a fake `glab` has been used; nothing was run against a real GitLab.**
 
+### The next Changes view (preview)
+
+`change/next/` draws Review on OpenCode (Rune)'s own crates (`vendor/opencode/`, patches in `vendor/opencode/PATCHES.md`), chosen by the Settings window's **Changes view** row (a `SegmentedControl`, "Classic" or "Next (preview)", `settings.json`'s `changes_ui`;
+`RUNDR_CHANGES_UI` in the environment of a launch wins over it, and the row says so). The setting is applied to the Changes tabs that are open and to new ones without a restart; classic is the default and is not touched. Its numbers are OpenCode's (48 pt header and
+toolbar, 28 pt controls, 24 pt code and separator rows, a 33 pt sticky file header), its colours `opencode_ui::palette`, and every file is drawn with the tree's grey type badge, never a coloured logo.
+
+- **A line a note is on** keeps its added or removed tint under a wash of the accent at 6 %, a line in the selection under the accent at 20 %; the bar and the word marks keep the diff's colours (`app/tests/next.rs` reads the tint from a picture).
+- **A separator** is one 24 pt row with one button and one glyph centred in the gutter. A range with lines at both ends has one button that opens twenty lines at each end (as its words do, and Shift opens all); one end at a time is `z k` and `z j`.
+  A hunk that has no separator above it (it starts the file, or the lines above it are open) shows its signature on a 24 pt label row of its own, in the separator's look.
+- **Diff options** has *Hide whitespace changes* and *Hide test files* with the semantics, keys (`space w`, `space h`), persistence and caveat marks of the classic view: a whitespace-only pair is one row, a hunk of nothing else is one row ("whitespace only · N lines"),
+  the lines left out of the figure carry the caveat mark in the toolbar, and hidden test files are in no row and in every total, with a chip ("2 test files hidden") that lists them again.
+- **Expand all and collapse all** are an 80×28 pair beside the layout pair (12 apart), on `z R` and `z M` (the next view's own keys; the classic view's help does not list them and they do nothing there).
+- **Narrow.** Below OpenCode's 768 pt breakpoint the tree is a sheet over the diff that its toggle (or `space t`) opens, and a file chosen in it or a press on the scrim closes. Where the diff's half of the toolbar is short of room it gives controls up in one order, and each is an item of the header's `⋯`
+  menu from then on: the expand-all and collapse-all pair, the layout pair (the menu's Diff options has it all along), the counts ("5 open", "2 notes"), the viewed toggle; the arrows, the index and the marks stay (`review::Folded`, `slice1b_tests.rs`).
+
 ### The window around the sidebar, and traffic lights
 
 The sidebar spans the window top to bottom and the tab strip starts at its right edge (`app/src/views/window_tests.rs`

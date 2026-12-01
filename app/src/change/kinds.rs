@@ -55,8 +55,7 @@ impl ChangeView {
 
     /// The files that have no rows now, as the kit's state numbers them: while "hide test files" is on, those of kind tests, except the one a jump showed.
     pub(super) fn hidden_files(&self) -> HashSet<u32> {
-        // The `next` view lists every file (see `rows::build_next`).
-        if !self.hide_tests || self.next.on {
+        if !self.hide_tests {
             return HashSet::new();
         }
         self.diff.files().iter().enumerate().filter(|(_, file)| self.kind_of(file.path()) == Kind::Tests && self.visit.as_deref() != Some(file.path())).map(|(f, _)| f as u32).collect()

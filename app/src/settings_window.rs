@@ -250,6 +250,39 @@ pub fn view(s: &SettingsUi, cx: &mut Cx<SettingsUi>) -> El {
                 })
                 .build(k),
         );
+    // Which Changes view the app draws: Classic as it has been, or the Next preview. Newly opened Changes tabs draw as it says and the ones open follow it at
+    // once (the main window reloads the file); `RUNDR_CHANGES_UI` in the environment of a launch wins over it, and the row says so.
+    let uis = ["Classic", "Next (preview)"];
+    let pinned = std::env::var("RUNDR_CHANGES_UI").ok().and_then(|v| settings::ChangesUi::parse(&v));
+    let ui_words = match pinned {
+        Some(_) => "Set by RUNDR_CHANGES_UI for this launch, which wins over this".to_owned(),
+        None => "Next is OpenCode's design for Review: its header, tree and diff".to_owned(),
+    };
+    let changes_ui = row()
+        .key("changes-ui")
+        .w_full()
+        .py(6.0)
+        .gap(16.0)
+        .center_y()
+        .justify_between()
+        .child(
+            col()
+                .key("changes-ui-words")
+                .gap(2.0)
+                .min_w(0.0)
+                .shrink()
+                .child(text("Changes view").font(k.ty.ui).color(c.text_base))
+                .child(text(ui_words).font(k.ty.small).color(c.text_muted).wrap().key("changes-ui-detail")),
+        )
+        .child(
+            SegmentedControl::new(&uis, Some(if st.changes_ui == settings::ChangesUi::Next { 1 } else { 0 }))
+                .label("Changes view")
+                .on_pick(|s: &mut SettingsUi, i: usize, _tx: &mut Tx| {
+                    s.settings.changes_ui = if i == 1 { settings::ChangesUi::Next } else { settings::ChangesUi::Classic };
+                    s.apply();
+                })
+                .build(k),
+        );
     let smoothings = ["Auto", "On", "Off"];
     let smoothing = row()
         .key("smoothing")
@@ -353,6 +386,7 @@ pub fn view(s: &SettingsUi, cx: &mut Cx<SettingsUi>) -> El {
         ))
         .child(smoothing)
         .child(section(k, "Changes"))
+        .child(changes_ui)
         .child(change_style)
         .child(section(k, "Requests (GitLab merge requests, GitHub pull requests)"))
         .child(toggle(k, "watch-requests", "Watch requests", "Show a space's open request under it", st.watch_requests, |s| s.watch_requests = !s.watch_requests))
@@ -460,6 +494,29 @@ mod tests {
         rt.pointer_up(x, y);
         for _ in 0..3 {
             rt.frame(1.0 / 60.0);
+        }
+    }
+
+    #[test]
+    fn the_changes_view_is_a_chooser_of_classic_and_next_that_fits_its_row_and_sets_changes_ui_and_writes_it_where_the_main_window_reads_it() {
+        let (mut rt, home) = window("changes-ui");
+        assert_eq!(rt.state.settings.changes_ui, settings::ChangesUi::Classic, "classic unless it is chosen");
+        let row = rect_in(&rt, "changes-ui", "changes-ui");
+        let group = rt.elements().iter().find(|e| e.role == "radiogroup" && e.path.contains("/changes-ui/")).expect("the chooser").rect;
+        assert!(group[0] + group[2] <= row[0] + row[2] + 0.5, "the control ends inside its row: {group:?} in {row:?}");
+        let words = rect_in(&rt, "changes-ui", "changes-ui-words");
+        assert!(words[0] + words[2] <= group[0], "and the words before it never run under it: {words:?} {group:?}");
+        let labels: Vec<String> = rt.elements().iter().filter(|e| e.role == "text" && e.path.contains("/changes-ui/") && e.path.contains("/segment")).filter_map(|e| e.text.clone()).collect();
+        assert_eq!(labels, ["Classic", "Next (preview)"]);
+        let title: Vec<String> = rt.elements().iter().filter(|e| e.role == "text" && e.path.contains("/changes-ui-words/")).filter_map(|e| e.text.clone()).collect();
+        assert_eq!(title[0], "Changes view");
+        for (key, want, written) in [("segment1", settings::ChangesUi::Next, "next"), ("segment0", settings::ChangesUi::Classic, "classic")] {
+            let r = rect_in(&rt, "changes-ui", key);
+            press(&mut rt, r);
+            assert_eq!(rt.state.settings.changes_ui, want);
+            let text = std::fs::read_to_string(home.join("settings.json")).unwrap();
+            assert!(text.contains(&format!(r#""changes_ui": "{written}""#)), "{text}");
+            assert_eq!(settings::Settings::parse(&text).unwrap().changes_ui, want, "what the main window reads back");
         }
     }
 

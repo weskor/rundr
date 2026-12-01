@@ -62,7 +62,8 @@ pub fn default_file_header(p: &Pal, path: &str, status: FileStatus, adds: usize,
         .gap(6.0)
         .center_y()
         .child(el().key("status").size(16.0, 16.0).center().child(text(letter).font(STATUS).color(color)))
-        .child(icon(rune_theme_opencode::file_icons::file(path), 16.0).key("file-icon"))
+        // rundr's patch: the tree's grey badge of the file's type, not the file's coloured logo.
+        .child(icon(rune_theme_opencode::tree_icons::file(path).icon(), 16.0).key("file-icon").color(p.icon_muted))
         .child(text(name.to_owned()).key("name").font(FILE_NAME).color(p.text))
         .children((!dir.is_empty()).then(|| text(dir.to_owned()).key("dir").font(FILE_PATH).color(p.muted).shrink().min_w(0.0).truncate_fade()));
     // `DiffChanges` compact: both counts, 8 apart, in 11 px.
@@ -179,22 +180,23 @@ fn code_cell_base(
     code
 }
 
-fn gap_steps(hidden: u32, first: bool, last: bool) -> Vec<(Expand, &'static Icon, String)> {
+/// A separator's buttons. rundr's patch: always one, with one glyph centred in the gutter, as the row is 24 pt and a glyph is 16: a range of
+/// more than twenty lines between two hunks used to get two half-height buttons stacked in the gutter, each glyph overflowing its 11 pt; it
+/// gets one button now, which opens twenty lines at each end (what pressing its words does), and Shift opens all of it. The one end at a time is
+/// the host's keys (`z k` and `z j`).
+fn gap_steps(hidden: u32, first: bool, last: bool) -> Vec<(Reveal, &'static str, &'static Icon, String)> {
     match (first, last) {
-        (true, _) => vec![(Expand::Up, &EXPAND_DOWN, opencode_i18n::t!("rune.diff.showAbove", count = hidden.min(EXPAND_STEP)))],
-        (_, true) => vec![(Expand::Down, &EXPAND_UP, opencode_i18n::t!("rune.diff.showBelow", count = hidden.min(EXPAND_STEP)))],
-        _ if hidden <= EXPAND_STEP => vec![(Expand::All, &EXPAND_ALL, opencode_i18n::t!("rune.diff.showHidden", count = hidden))],
-        _ => vec![
-            (Expand::Down, &EXPAND_UP, opencode_i18n::t!("rune.diff.showBelow", count = EXPAND_STEP)),
-            (Expand::Up, &EXPAND_DOWN, opencode_i18n::t!("rune.diff.showAbove", count = EXPAND_STEP)),
-        ],
+        (true, _) => vec![(Reveal::Step(Expand::Up), "Up", &EXPAND_DOWN, opencode_i18n::t!("rune.diff.showAbove", count = hidden.min(EXPAND_STEP)))],
+        (_, true) => vec![(Reveal::Step(Expand::Down), "Down", &EXPAND_UP, opencode_i18n::t!("rune.diff.showBelow", count = hidden.min(EXPAND_STEP)))],
+        _ if hidden <= EXPAND_STEP => vec![(Reveal::Step(Expand::All), "All", &EXPAND_ALL, opencode_i18n::t!("rune.diff.showHidden", count = hidden))],
+        _ => vec![(Reveal::Around, "Around", &EXPAND_ALL, format!("Show {EXPAND_STEP} more lines above and below"))],
     }
 }
 
 #[allow(clippy::too_many_arguments)]
-fn gap_step_button_base(p: &Pal, look: &CodeLook, how: Expand, glyph: &'static Icon, label: String, w: f32, h: f32, fill: Color) -> El {
+fn gap_step_button_base(p: &Pal, look: &CodeLook, name: &'static str, glyph: &'static Icon, label: String, w: f32, h: f32, fill: Color) -> El {
     row()
-        .key(format!("{how:?}"))
+        .key(name)
         .w(w)
         .h(h)
         .fill(fill)
@@ -277,9 +279,11 @@ fn gap_row_finish(st: &DiffDocState, fill: Color, count: String, mut inner: El, 
     }
 }
 
-pub(super) fn note_row(l: &CodeLook, st: &DiffDocState, f: usize) -> El {
+pub(super) fn note_row(l: &CodeLook, st: &DiffDocState, f: usize, said: Option<&str>) -> El {
     let file = &st.files()[f];
-    let msg = if file.binary {
+    let msg = if let Some(said) = said {
+        said
+    } else if file.binary {
         opencode_i18n::t!("rune.diff.binary")
     } else if matches!(file.status, FileStatus::Renamed | FileStatus::Copied) {
         opencode_i18n::t!("rune.diff.moved")
@@ -476,14 +480,13 @@ impl<S: 'static> Inner<S> {
         };
         let steps = gap_steps(hidden, first, last);
         let w = gutter_w(&self.look, st, f) - SEPARATOR_GAP;
-        let h = if steps.len() == 2 { (GAP_H - SEPARATOR_GAP) / 2.0 } else { GAP_H };
         let buttons = steps
             .into_iter()
-            .map(|(how, glyph, label)| {
+            .map(|(how, name, glyph, label)| {
                 let open = open.clone();
-                gap_step_button_base(p, &self.look, how, glyph, label, w, h, fill).on_press_tx(move |s: &mut S, tx: &mut Tx| {
+                gap_step_button_base(p, &self.look, name, glyph, label, w, GAP_H, fill).on_press_tx(move |s: &mut S, tx: &mut Tx| {
                     tx.instant();
-                    let how = Reveal::Step(if tx.mods().shift { Expand::All } else { how });
+                    let how = if tx.mods().shift { Reveal::Step(Expand::All) } else { how };
                     open(s, how, tx);
                 })
             })
@@ -493,6 +496,46 @@ impl<S: 'static> Inner<S> {
             open(s, Reveal::Around, tx);
         });
         gap_row_expandable(&self.look, st, fill, count, w, buttons, words, hint, cursor)
+    }
+
+    /// rundr's patch: the one row of a hunk the host hides (a hunk of changes that are only whitespace): a separator's look, one glyph in the
+    /// gutter and "whitespace only · N lines"; pressed, the host shows the hunk.
+    pub(super) fn fold_row(&self, st: &DiffDocState, f: usize, h: usize, n: usize, marked: bool) -> El {
+        let p = &self.pal;
+        let fill = p.diff.separator;
+        let count = format!("whitespace only \u{b7} {n} {}", if n == 1 { "line" } else { "lines" });
+        let cursor = marked.then_some(p.accent);
+        let Some(on) = self.d.on_fold.clone() else {
+            return gap_row_static(p, st, fill, count, None, cursor);
+        };
+        let open = Rc::new(move |s: &mut S, tx: &mut Tx| on(s, f, h, tx));
+        let w = gutter_w(&self.look, st, f) - SEPARATOR_GAP;
+        let button = {
+            let open = open.clone();
+            gap_step_button_base(p, &self.look, "Open", &EXPAND_ALL, "Show the whitespace-only changes".to_owned(), w, GAP_H, fill).on_press_tx(move |s: &mut S, tx: &mut Tx| {
+                tx.instant();
+                open(s, tx);
+            })
+        };
+        let words = gap_words_base(p, &count).on_press_tx(move |s: &mut S, tx: &mut Tx| {
+            tx.instant();
+            open(s, tx);
+        });
+        gap_row_expandable(&self.look, st, fill, count, w, vec![button], words, None, cursor)
+    }
+
+    /// rundr's patch: the signature of a hunk that has no separator above it (it starts the file, or the lines above it are all shown): a row
+    /// of the separator's height and look with the words where a separator's count starts.
+    pub(super) fn label_row(&self, st: &DiffDocState, f: usize, hint: &str) -> El {
+        let p = &self.pal;
+        let inner = row()
+            .key("inner")
+            .h(GAP_H)
+            .min_w(0.0)
+            .pl(gutter_w(&self.look, st, f) + self.look.adv)
+            .center_y()
+            .child(gap_hint_base(p, hint));
+        gap_row_finish(st, p.diff.separator, hint.to_owned(), inner, None)
     }
 
     /// A file's header (custom via [`DiffViewer::file_header`] or [`default_file_header`]);

@@ -374,7 +374,9 @@ impl Rundr {
 
     /// `space t`: shows the tree or hides it. Where there is no room for it the person is told.
     pub(super) fn change_tree_toggle(&mut self, id: &str, tx: &mut Tx) -> bool {
-        let shown = self.changes.get(id).is_some_and(|v| self.change_tree_width(v, id).is_some());
+        // In the `next` view of a narrow window the tree is a sheet over the diff, which this opens and closes; there is always room for that.
+        let sheet_view = self.changes.get(id).is_some_and(|v| v.next.on && super::next::review::narrow(self, v));
+        let shown = self.changes.get(id).is_some_and(|v| if sheet_view { super::next::review::sheet_open(self, v, id) } else { self.change_tree_width(v, id).is_some() });
         let pref = if shown { Pref::Hidden } else { Pref::Shown };
         self.ui.change.entry(id.to_owned()).or_default().tree = pref;
         self.save_ui();
@@ -384,7 +386,7 @@ impl Rundr {
         if let Some(v) = self.changes.get_mut(id) {
             v.tree.followed = None;
         }
-        if !shown && self.changes.get(id).is_some_and(|v| self.change_tree_width(v, id).is_none()) {
+        if !shown && !sheet_view && self.changes.get(id).is_some_and(|v| self.change_tree_width(v, id).is_none()) {
             self.toast("File tree", "There is not enough room beside the diff. Make the window wider.", false, None);
         }
         true
@@ -436,6 +438,10 @@ impl Rundr {
             Some(f) => {
                 v.goto_file(f, tx);
                 self.change_remember(tx);
+                // The tree of a narrow window is a sheet over the diff: a file chosen in it closes it.
+                if self.changes.get(&id).is_some_and(|v| v.next.on && super::next::review::sheet_open(self, v, &id)) {
+                    self.next_close_sheet(tx);
+                }
             }
             None => self.change_open_file(path, None, tx),
         }

@@ -195,7 +195,7 @@ impl DiffDocState {
                     out.extend(lines[del as usize].old.map(|n| (i, (f, Side::Old, n))));
                     out.extend(lines[add as usize].new.map(|n| (i, (f, Side::New, n))));
                 }
-                DiffRow::File(_) | DiffRow::Note(_) | DiffRow::Gap { .. } => {}
+                DiffRow::File(_) | DiffRow::Note(_) | DiffRow::Gap { .. } | DiffRow::Fold { .. } | DiffRow::Label { .. } => {}
             }
         }
         out

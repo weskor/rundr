@@ -26,14 +26,17 @@ pub mod pop;
 pub mod review;
 pub mod tree;
 #[cfg(test)]
+mod slice1b_tests;
+#[cfg(test)]
 mod tests;
 
-use super::rows::Row;
-use super::{ChangeView, Rundr};
-use opencode_code_view::diff::{DiffDocState, RowLoc};
+use super::rows::{Reveals, Row};
+use super::{ChangeView, Open, Rundr, Want};
+use opencode_code_view::diff::{DiffDocState, Quiet, RowLoc};
 use opencode_ui::palette::Pal;
 use rune::Tx;
 use rune_kit::diff::{DiffMode, FileDiff, LineKind, Side};
+use rundr_explain::whitespace::Ws;
 use std::collections::{HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 
@@ -83,26 +86,29 @@ pub fn loc_of(row: Row) -> Option<RowLoc> {
         Row::Bar { f, gap } => RowLoc::Gap { file: f as usize, gap: gap as usize },
         Row::Ctx { f, old, new, .. } => RowLoc::Ctx { file: f as usize, old, new },
         Row::Line { f, h, i } => RowLoc::Line { file: f as usize, hunk: h as usize, line: i as usize },
-        Row::Hunk { .. } | Row::Ws { .. } | Row::Saved { .. } | Row::Thread { .. } | Row::Compose { .. } | Row::Code { .. } | Row::HiddenTests { .. } => return None,
+        Row::Ws { f, h } => RowLoc::Fold { file: f as usize, hunk: h as usize },
+        Row::Hunk { .. } | Row::Saved { .. } | Row::Thread { .. } | Row::Compose { .. } | Row::Code { .. } | Row::HiddenTests { .. } => return None,
     })
 }
 
-/// The model's row for what the code view calls `loc`.
-pub fn row_of(loc: RowLoc) -> Row {
-    match loc {
+/// The model's row for what the code view calls `loc`. A label row (a hunk's signature where there is no separator above it) is no row of the model's.
+pub fn row_of(loc: RowLoc) -> Option<Row> {
+    Some(match loc {
         RowLoc::File(f) => Row::File(f as u32),
         RowLoc::Note(f) => Row::Note(f as u32),
         RowLoc::Gap { file, gap } => Row::Bar { f: file as u32, gap: gap as u32 },
         RowLoc::Ctx { file, old, new } => Row::Ctx { f: file as u32, gap: 0, old, new },
         RowLoc::Line { file, hunk, line } => Row::Line { f: file as u32, h: hunk as u32, i: line as u32 },
         RowLoc::Pair { file, hunk, add, .. } => Row::Line { f: file as u32, h: hunk as u32, i: add as u32 },
-    }
+        RowLoc::Fold { file, hunk } => Row::Ws { f: file as u32, h: hunk as u32 },
+        RowLoc::Label { .. } => return None,
+    })
 }
 
 impl ChangeView {
     /// The index of the model's row that is `row`, ignoring which range a context line was opened from.
     fn row_at_loc(&self, loc: RowLoc) -> Option<usize> {
-        let row = row_of(loc);
+        let row = row_of(loc)?;
         match row {
             Row::Ctx { f, old, new, .. } => self.rows.iter().position(|r| matches!(*r, Row::Ctx { f: rf, old: ro, new: rn, .. } if (rf, ro, rn) == (f, old, new))),
             row => self.next.index.get(&row).copied(),
@@ -197,9 +203,19 @@ impl ChangeView {
                 }
             }
             self.next.index = self.rows.iter().enumerate().map(|(i, r)| (*r, i)).collect();
+            self.next.doc.set_hidden_files(self.hidden_files().into_iter().map(|f| f as usize).collect());
+            let quiet = self.next_quiet();
+            self.next.doc.set_quiet(quiet);
+            let signed = self.next_signed();
+            self.next.doc.set_signed(signed);
             let mut under: HashMap<(u32, u32, u32), Vec<Row>> = HashMap::new();
             let inserts = self.inserts();
-            let at = |f: u32, h: u32, after: Option<u32>| (f, h, after.unwrap_or(0));
+            // A card hangs under its line; under a line that is not a row (the removed half of a whitespace-only pair) it hangs under the line it is drawn with.
+            let at = |f: u32, h: u32, after: Option<u32>| {
+                let i = after.unwrap_or(0);
+                let i = if self.line_hidden(f as usize, h as usize, i as usize) { self.quiet_partner(f as usize, h as usize, i as usize).unwrap_or(i) } else { i };
+                (f, h, i)
+            };
             for t in &inserts.threads {
                 under.entry(at(t.f, t.h, Some(t.after))).or_default().push(Row::Thread { f: t.f, h: t.h, t: t.t });
             }
@@ -327,5 +343,110 @@ impl Rundr {
             changed = true;
         }
         changed
+    }
+}
+
+impl ChangeView {
+    /// What the code view draws other than the lines as they are while whitespace changes are hidden: the removed half of a whitespace-only pair is no
+    /// row, the added half is an unchanged line (with the removed one's old number), a blank line that was added or removed is one too, and a hunk
+    /// of nothing else is one row (the model's `Row::Ws`, which says which).
+    fn next_quiet(&self) -> Quiet {
+        let mut quiet = Quiet::default();
+        if !self.hide_ws {
+            return quiet;
+        }
+        let folded: HashSet<(u32, u32)> = self.rows.iter().filter_map(|r| if let Row::Ws { f, h } = *r { Some((f, h)) } else { None }).collect();
+        for (f, file) in self.diff.files().iter().enumerate() {
+            for (h, hunk) in file.hunks.iter().enumerate() {
+                if folded.contains(&(f as u32, h as u32)) {
+                    quiet.folded.insert((f, h), self.quiet_count(f, h));
+                    continue;
+                }
+                for (i, line) in hunk.lines.iter().enumerate() {
+                    match self.quiet_class(f, h, i) {
+                        Ws::No => {}
+                        Ws::Pair(_) if line.kind == LineKind::Removed => {
+                            quiet.gone.insert((f, h, i));
+                        }
+                        Ws::Pair(partner) => {
+                            quiet.plain.insert((f, h, i), hunk.lines.get(partner as usize).and_then(|p| p.old));
+                        }
+                        Ws::Blank => {
+                            quiet.plain.insert((f, h, i), None);
+                        }
+                    }
+                }
+            }
+        }
+        quiet
+    }
+
+    /// The hunks that have a signature to show: where one has no separator of unchanged lines above it, the code view gives it a row of its own.
+    fn next_signed(&self) -> HashSet<(usize, usize)> {
+        let mut signed = HashSet::new();
+        for (f, file) in self.diff.files().iter().enumerate() {
+            for h in 0..file.hunks.len() {
+                if self.next_section(f, h).is_some() {
+                    signed.insert((f, h));
+                }
+            }
+        }
+        signed
+    }
+}
+
+impl ChangeView {
+    /// Expand all: opens every range of unchanged lines of every file that is not folded, where the file has its texts. What has to be fetched first is
+    /// returned (one per file: when the texts arrive, every range of that file opens).
+    pub fn expand_every(&mut self) -> Vec<Want> {
+        let mut wants = Vec::new();
+        for f in 0..self.diff.files().len() {
+            let hunks = self.diff.files()[f].hunks.len();
+            if self.diff.collapsed(f) || !(0..=hunks).any(|g| self.diff.hidden(f, g).is_some_and(|n| n > 0)) {
+                continue;
+            }
+            if let Err(want) = self.open(Want { file: f, gap: 0, how: Open::Every }) {
+                wants.push(want);
+            }
+        }
+        wants
+    }
+
+    /// Collapse all: every range of unchanged lines is folded again, as when the change was loaded. True when any was open.
+    pub fn fold_every(&mut self) -> bool {
+        let open = (0..self.diff.files().len()).any(|f| (0..=self.diff.files()[f].hunks.len()).any(|g| self.reveals.get(f, g) != (0, 0)));
+        if !open {
+            return false;
+        }
+        let folded: Vec<bool> = (0..self.diff.files().len()).map(|f| self.diff.collapsed(f)).collect();
+        let files = self.diff.files().to_vec();
+        self.diff.set_files(files);
+        for (f, folded) in folded.into_iter().enumerate() {
+            self.diff.set_collapsed(f, folded);
+        }
+        self.reveals = Reveals::new(self.diff.files());
+        self.history.clear();
+        self.rebuild_rows();
+        true
+    }
+}
+
+impl Rundr {
+    /// The toolbar's expand-all and collapse-all pair and `z R` and `z M`: every range of unchanged lines of every file open, or folded again. A key or a
+    /// press never reads anything the person did not ask for: the texts it fetches are those of files with ranges to open.
+    pub fn next_fold_all(&mut self, expand: bool, tx: &mut Tx) {
+        let Some(id) = self.change_front().map(str::to_owned) else { return };
+        let Some(v) = self.changes.get_mut(&id) else { return };
+        let wants = if expand {
+            v.expand_every()
+        } else {
+            v.fold_every();
+            Vec::new()
+        };
+        v.show_cursor(tx);
+        for want in wants {
+            self.fetch_texts(&id, want, tx);
+        }
+        self.change_remember(tx);
     }
 }

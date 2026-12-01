@@ -105,7 +105,7 @@ fn compose(s: &Rundr, v: &ChangeView, p: &Pal, at: Row) -> El {
     )
     .on_press_tx(|s: &mut Rundr, tx: &mut Tx| s.change_compose_add(tx));
     let cancel = ghost(p, "compose-cancel", "Cancel", "Cancel (Escape)".to_owned()).on_press_tx(|s: &mut Rundr, tx: &mut Tx| s.change_compose_cancel(tx));
-    let mut buttons = row().key("buttons").w_full().gap(4.0).center_y().justify_end();
+    let mut buttons = row().key("buttons").w_full().gap(8.0).center_y().justify_end();
     if v.ask_composer().is_some() {
         buttons = buttons.child(ghost(p, "compose-ask", "Ask agent", "Ask the agent about these lines instead".to_owned()).on_press_tx(|s: &mut Rundr, tx: &mut Tx| s.change_ask_composer(tx)));
     }

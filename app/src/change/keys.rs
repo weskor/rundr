@@ -48,6 +48,9 @@ pub enum Act {
     Activate,
     /// `z a`: fold the file under the cursor, or unfold it.
     FoldFile,
+    /// `z R` and `z M` (the `next` view's expand-all and collapse-all pair): open every range of unchanged lines of every file, or fold them all again.
+    ExpandAll,
+    CollapseAll,
     /// `m`: mark the cursor's hunk as read, or take the mark off.
     MarkHunk,
     /// `M`: the same for every hunk of the cursor's file.
@@ -188,6 +191,8 @@ pub const BINDINGS: &[(&[&str], Act)] = &[
     (&["z", "k"], Act::OpenUp),
     (&["z", "j"], Act::OpenDown),
     (&["z", "a"], Act::FoldFile),
+    (&["z", "R"], Act::ExpandAll),
+    (&["z", "M"], Act::CollapseAll),
     (&["d", "d"], Act::NoteDelete),
     (&["space", "s"], Act::Rail),
     (&["space", "n"], Act::OpenNotes),
@@ -349,6 +354,8 @@ pub fn listing() -> Vec<(String, &'static str)> {
         ("z k", "On a bar of unchanged lines: show 20 more lines, up"),
         ("z j", "On a bar of unchanged lines: show 20 more lines, down"),
         ("z a", "Collapse or expand the file"),
+        ("z R", "Show every line of every file: all the ranges of unchanged lines open (the next view's Expand all)"),
+        ("z M", "Fold every range of unchanged lines again (the next view's Collapse all)"),
         ("d d", "Delete the note under the cursor"),
         ("space s", "Steps: move the keys into the list of steps, and back (there: j k move, Enter opens a step or a group of The rest, h closes a group, Enter on a file jumps to it)"),
         ("space n", "List the notes: j k move, Enter jumps to one, e edits it, d d deletes it"),

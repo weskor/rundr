@@ -435,3 +435,48 @@ pub fn kinds_commits() -> Commits {
     let info = CommitInfo { sha: K.to_owned(), parent: Some(A.to_owned()), merge: false, subject: "Test the header reader and write it up".to_owned(), time: (rundr_core::model::now_ms() / 1000) as i64 - 3 * 3600, additions: 38, deletions: 3 };
     Commits::fixed(vec![info], 1, Loader::Fixed(Rc::new(|_: &CommitInfo| Err("the scene has the range's view only".to_owned()))), OriginTable::default())
 }
+
+// ---- files with no lines to show, and a hunk at the top of a file -----------------------------------------------------------------------
+
+fn lib_a() -> Vec<String> {
+    lines(&["pub fn open(path: &str) -> Reader {", "    let text = read(path);", "    Reader::new(&text)", "}", "", "pub fn close(reader: Reader) {", "    drop(reader);", "}", "", "pub fn size(reader: &Reader) -> usize {", "    reader.len()", "}"])
+}
+
+fn lib_b() -> Vec<String> {
+    let mut text = lib_a();
+    text[1] = "    let text = read(path).unwrap_or_default();".to_owned();
+    text[10] = "    reader.len().max(1)".to_owned();
+    text
+}
+
+/// The path of the file that is too large to read, and what the uncommitted changes' reader says of such a file (`rundr_explain::worktree`).
+pub const LARGE: &str = "data/dump.json";
+pub const LARGE_WORDS: &str = "Too large to show (over 2 MB)";
+
+/// A change with a file of each kind that has no lines to show: an image that changed (binary), a file that was moved and not changed, and a file too large to
+/// read (a notice of its own), beside `src/lib.rs`, whose first hunk starts on line 1. Git names no function for a hunk there; this patch does, as
+/// the two hunks of it name the one the hunk below them is in, so the signature of the first has a row of its own where no "unmodified lines" row is above it.
+pub fn loaded_files(root: &Path) -> Loaded {
+    let mut change = range_change();
+    change.title = "Move the reader and look at what is not text".into();
+    let section = "pub fn open(path: &str) -> Reader {";
+    let mut patch = file_diff("src/lib.rs", Some(&lib_a()), &lib_b(), section);
+    // The second hunk is in `size`, not `open`.
+    if let Some(at) = patch.rfind(&format!(" {section}\n")) {
+        patch.replace_range(at..at + section.len() + 2, " pub fn size(reader: &Reader) -> usize {\n");
+    }
+    patch.push_str("diff --git a/assets/logo.png b/assets/logo.png\nindex 1111111..2222222 100644\nBinary files a/assets/logo.png and b/assets/logo.png differ\n");
+    patch.push_str("diff --git a/src/old_name.rs b/src/new_name.rs\nsimilarity index 100%\nrename from src/old_name.rs\nrename to src/new_name.rs\n");
+    patch.push_str(&format!("diff --git a/{LARGE} b/{LARGE}\nnew file mode 100644\nBinary files /dev/null and b/{LARGE} differ\n"));
+    let mut raw = raw_z(&[("M", "src/lib.rs"), ("M", "assets/logo.png")]);
+    raw.extend_from_slice(b":100644 100644 0000000 0000000 R100\0src/old_name.rs\0src/new_name.rs\0");
+    raw.extend_from_slice(raw_z(&[("A", LARGE)]).as_slice());
+    let index = rundr_explain::diff::parse(&patch, &raw, &BASE.to_owned(), &C.to_owned());
+    let (session, warning) = match store::open_session(root, &change, &index) {
+        Ok(session) => (Some(session), None),
+        Err(e) => (None, Some(e.to_string())),
+    };
+    let notices = [(LARGE.to_owned(), LARGE_WORDS.to_owned())].into_iter().collect();
+    let extra = Extra { notices, ..Extra::default() };
+    Loaded { change, patch, index, blobs: Blobs::fixed(pairs(&[("src/lib.rs", lib_a(), lib_b())])).with_others(others()), session, warning, extra }
+}

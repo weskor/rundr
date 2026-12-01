@@ -39,6 +39,10 @@ pub struct DiffViewer<S> {
     pub(super) gap_hint: Option<Rc<dyn Fn(&S, usize, usize) -> Option<String>>>,
     /// rundr's patch: a press on a separator: the host opens the lines and tells the view (`DiffDocState::set_gap_shown`).
     pub(super) on_gap: Option<Rc<dyn Fn(&mut S, usize, usize, Reveal, &mut Tx)>>,
+    /// rundr's patch: a press on the row of a hunk the host hides (file, hunk).
+    pub(super) on_fold: Option<Rc<dyn Fn(&mut S, usize, usize, &mut Tx)>>,
+    /// rundr's patch: the host's words for a file with no lines (file).
+    pub(super) note_for: Option<Rc<dyn Fn(&S, usize) -> Option<String>>>,
     /// rundr's patch: the rows in view changed; true when the host changed anything that is drawn.
     pub(super) on_rows: Option<Rc<dyn Fn(&mut S, Range<usize>) -> bool>>,
 }
@@ -68,6 +72,8 @@ impl<S: 'static> DiffViewer<S> {
             on_file_press: None,
             gap_hint: None,
             on_gap: None,
+            on_fold: None,
+            note_for: None,
             on_rows: None,
         }
     }
@@ -141,6 +147,18 @@ impl<S: 'static> DiffViewer<S> {
     /// rundr's patch: told the rows in view each time they change.
     pub fn on_rows(mut self, f: impl Fn(&mut S, Range<usize>) -> bool + 'static) -> Self {
         self.on_rows = Some(Rc::new(f));
+        self
+    }
+
+    /// rundr's patch: a press on the row that stands for a hunk of changes the host hides (`DiffDocState::set_quiet`): the host shows the hunk.
+    pub fn on_fold(mut self, f: impl Fn(&mut S, usize, usize, &mut Tx) + 'static) -> Self {
+        self.on_fold = Some(Rc::new(f));
+        self
+    }
+
+    /// rundr's patch: why a file has no lines to show, in the host's words (a file too large to read): in place of the viewer's own.
+    pub fn note_for(mut self, f: impl Fn(&S, usize) -> Option<String> + 'static) -> Self {
+        self.note_for = Some(Rc::new(f));
         self
     }
 
@@ -254,19 +272,33 @@ pub(super) fn tints(look: &CodeLook, kind: LineKind) -> Option<&DiffTints> {
     }
 }
 
-/// A row's fill, its number cell's too: Pierre draws the cell in the line's colour.
-fn fill(look: &CodeLook, kind: LineKind, selected: bool) -> Color {
-    match (selected, tints(look, kind)) {
-        (true, _) => look.selected,
-        (false, Some(t)) => t.line,
-        (false, None) => look.bg,
+/// rundr's patch: what a row is washed with besides its own tint: the accent a little for a line a note is on, more for a line in the selection.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Wash {
+    No,
+    Noted,
+    Picked,
+}
+
+/// A row's fill, its number cell's too: Pierre draws the cell in the line's colour. A wash goes over the line's own tint, never in place of it.
+fn fill(look: &CodeLook, kind: LineKind, wash: Wash) -> Color {
+    let washes = match wash {
+        Wash::No => None,
+        Wash::Noted => Some(&look.noted),
+        Wash::Picked => Some(&look.picked),
+    };
+    match (washes, kind) {
+        (Some(w), LineKind::Added) => w.add,
+        (Some(w), LineKind::Removed) => w.del,
+        (Some(w), LineKind::Context) => w.context,
+        (None, _) => tints(look, kind).map_or(look.bg, |t| t.line),
     }
 }
 
-/// Only an unchanged, unselected row lights under the pointer: Pierre mixes a changed one's
+/// Only an unchanged, unwashed row lights under the pointer: Pierre mixes a changed one's
 /// fill toward itself, and session-ui sets a selected one's outright (`index.ts:210-216`).
-fn hover(look: &CodeLook, row: El, kind: LineKind, selected: bool, quiet: bool) -> El {
-    if selected || quiet || kind != LineKind::Context {
+fn hover(look: &CodeLook, row: El, kind: LineKind, wash: Wash, quiet: bool) -> El {
+    if wash != Wash::No || quiet || kind != LineKind::Context {
         return row;
     }
     row.hover(look.hover).hover_motion(INSTANT, INSTANT)
@@ -308,6 +340,11 @@ fn wrap_diff_scroll(root_key: String, wrap: bool, p: &Pal, bar: rune_kit::Scroll
 fn cells(st: &DiffDocState, r: DiffRow) -> (Option<CellData<'_>>, Option<CellData<'_>>) {
     let of = |f: u32, h: u32, i: u32| {
         let l = &st.files()[f as usize].hunks[h as usize].lines[i as usize];
+        // rundr's patch: a change the host hides is drawn as an unchanged line, with the old number it is given (a whitespace-only change
+        // is drawn once, the added line with the removed line's number).
+        if let Some(old) = st.host.quiet.plain.get(&(f as usize, h as usize, i as usize)) {
+            return CellData { kind: LineKind::Context, old: old.or(l.old), new: l.new, text: &l.text, changes: &[], no_newline: l.no_newline };
+        }
         CellData {
             kind: l.kind,
             old: l.old,
@@ -442,6 +479,8 @@ impl<S: 'static> Inner<S> {
             DiffRow::Note(f) => {
                 let fu = f as usize;
                 let file = &st.files()[fu];
+                // rundr's patch: the host may say why a file has no lines (it was too large to read), in place of the viewer's own words.
+                let said = self.d.note_for.as_ref().and_then(|n| n(s, fu));
                 memo(
                     key,
                     (
@@ -453,8 +492,9 @@ impl<S: 'static> Inner<S> {
                         &file.old_mode,
                         &file.new_mode,
                         view_w(st).map(f32::to_bits),
+                        said.clone(),
                     ),
-                    || super::chrome::note_row(&self.look, st, fu),
+                    || super::chrome::note_row(&self.look, st, fu, said.as_deref()),
                 )
             }
             DiffRow::Gap { f, gap } => {
@@ -477,6 +517,23 @@ impl<S: 'static> Inner<S> {
                     ),
                     || self.gap_row(st, fu, gu, hint.as_deref(), marked),
                 )
+            }
+            // rundr's patch: the row of a hunk the host hides (one 24 pt row in the separator's look, pressed to show the hunk).
+            DiffRow::Fold { f, h } => {
+                let (fu, hu) = (f as usize, h as usize);
+                let n = st.host.quiet.folded.get(&(fu, hu)).copied().unwrap_or(0);
+                let marked = st.marked(i);
+                memo(
+                    key,
+                    (self.look.version, st.files()[fu].path(), st.digits(fu), n, self.d.on_fold.is_some(), view_w(st).map(f32::to_bits), marked),
+                    || self.fold_row(st, fu, hu, n, marked),
+                )
+            }
+            // rundr's patch: where a hunk has no separator above it (the top of its file), its signature on a row of its own.
+            DiffRow::Label { f, gap } => {
+                let (fu, gu) = (f as usize, gap as usize);
+                let hint = self.d.gap_hint.as_ref().and_then(|h| h(s, fu, gu)).unwrap_or_default();
+                memo(key, (self.look.version, st.files()[fu].path(), st.digits(fu), hint.clone(), view_w(st).map(f32::to_bits)), || self.label_row(st, fu, &hint))
             }
             _ => {
                 let notes = self.d.notes.as_ref().map(|n| {
@@ -569,11 +626,17 @@ impl<S: 'static> Inner<S> {
         let f = r.file();
         let (a, b) = cells(st, r);
         let Some(a) = a else { return col() };
-        // A commented line shows as selected, both halves of its row in a split diff
-        // (markCommentedDiffLines, session-ui pierre/commented-lines.ts).
-        let selected = st.row_selected(i) || commented.contains(&true);
+        // rundr's patch: a commented line keeps its own tint under a wash of the accent (both halves of its row in a split diff), a selected one
+        // under a stronger one (markCommentedDiffLines, session-ui pierre/commented-lines.ts, which paints the selection's colour over it instead).
+        let wash = if st.row_selected(i) {
+            Wash::Picked
+        } else if commented.contains(&true) {
+            Wash::Noted
+        } else {
+            Wash::No
+        };
         let line = match st.mode() {
-            DiffMode::Unified => self.unified_line(st, i, f, a, selected, quiet),
+            DiffMode::Unified => self.unified_line(st, i, f, a, wash, quiet),
             DiffMode::Split => {
                 let (old, new) = match (b, a.kind) {
                     (Some(b), _) => (Some(a), Some(b)),
@@ -581,7 +644,7 @@ impl<S: 'static> Inner<S> {
                     (None, LineKind::Added) => (None, Some(a)),
                     (None, LineKind::Context) => (Some(a), Some(a)),
                 };
-                self.split_line(st, i, f, old, new, selected, quiet)
+                self.split_line(st, i, f, old, new, wash, quiet)
             }
         };
         // rundr's patch: the host's cursor: the hover fill over the row and a bar on its left edge in the accent.
@@ -590,33 +653,34 @@ impl<S: 'static> Inner<S> {
 
     /// A unified row: Pierre's one number column, a removed line's old number and any other's
     /// new one, then the code.
-    fn unified_line(&self, st: &DiffDocState, i: usize, f: usize, c: CellData<'_>, selected: bool, quiet: bool) -> El {
+    fn unified_line(&self, st: &DiffDocState, i: usize, f: usize, c: CellData<'_>, wash: Wash, quiet: bool) -> El {
         let digits = st.digits(f);
         let copy = match c.kind {
             LineKind::Context => true,
             LineKind::Added => st.copy_side() == Side::New,
             LineKind::Removed => st.copy_side() == Side::Old,
         };
-        let (side, n) = if c.kind == LineKind::Removed { (Side::Old, c.old) } else { (Side::New, c.new) };
+        // (A removed line the host draws as an unchanged one has no new number: it keeps its old.)
+        let (side, n) = if c.kind == LineKind::Removed || c.new.is_none() { (Side::Old, c.old) } else { (Side::New, c.new) };
         let mut gutter = row()
             .key("gutter")
             .self_stretch()
             .items_stretch()
-            .child(self.number_cell(st, i, f, n, side, c.kind, selected, digits).key("nn"));
+            .child(self.number_cell(st, i, f, n, side, c.kind, wash == Wash::Picked, digits).key("nn"));
         // Unwrapped, the numbers hold to the left edge over the code scrolling under them.
         if !st.wraps() {
-            gutter = gutter.fill(fill(&self.look, c.kind, selected)).sticky_left(0.0);
+            gutter = gutter.fill(fill(&self.look, c.kind, wash)).sticky_left(0.0);
         }
         let line = row()
             .w_full()
             .min_h(LINE_H)
             .items_start()
-            .fill(fill(&self.look, c.kind, selected))
+            .fill(fill(&self.look, c.kind, wash))
             .role("listitem")
             .child(gutter)
             .child(self.code_cell(st, f, &c, copy, side, n.map(|n| LineRef::new(side, n))).key("code"));
         let line = self.plus(st, f, n, side, quiet, line);
-        hover(&self.look, line, c.kind, selected, quiet)
+        hover(&self.look, line, c.kind, wash, quiet)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -627,7 +691,7 @@ impl<S: 'static> Inner<S> {
         f: usize,
         old: Option<CellData<'a>>,
         new: Option<CellData<'a>>,
-        selected: bool,
+        wash: Wash,
         quiet: bool,
     ) -> El {
         let digits = st.digits(f);
@@ -650,16 +714,16 @@ impl<S: 'static> Inner<S> {
             let kind = cell.kind;
             // Pierre selects rows: both sides of a split row light (`[data-selected-line]`).
             let n = if side == Side::Old { cell.old } else { cell.new };
-            if kind == LineKind::Context {
-                cell.text = st.side_line(f, side, n.unwrap_or(1)).unwrap_or(cell.text);
+            if kind == LineKind::Context && let Some(n) = n {
+                cell.text = st.side_line(f, side, n).unwrap_or(cell.text);
             }
             let copy = st.copy_side() == side;
             h = h
-                .fill(fill(l, kind, selected))
-                .child(self.number_cell(st, i, f, n, side, kind, selected, digits).key("n"))
+                .fill(fill(l, kind, wash))
+                .child(self.number_cell(st, i, f, n, side, kind, wash == Wash::Picked, digits).key("n"))
                 .child(self.code_cell(st, f, &cell, copy, side, n.map(|n| LineRef::new(side, n))).key("code"));
             let h = self.plus(st, f, n, side, quiet, h);
-            hover(l, h, kind, selected, quiet)
+            hover(l, h, kind, wash, quiet)
         };
         // Two halves side by side, nothing between: session-ui takes away the 1 px of diff
         // background Pierre puts between them (`index.ts:167-173`). Desktop's review draws an

@@ -193,10 +193,20 @@ pub struct Row {
     pub about: &'static str,
 }
 
+/// The acts that only the `next` view has (its toolbar's expand-all and collapse-all pair): the classic view does nothing with their keys and its keys
+/// help does not list them.
+pub const NEXT_ONLY: [Act; 2] = [Act::ExpandAll, Act::CollapseAll];
+
 /// The table: every key of the `change` section and every sequence, in every place it does something, from the bindings the view really has.
 /// `h`, `l` and the arrows are also there for Review's rail, which has the keys of a list while it is focused (they close and open a group of
-/// The rest there, and are the player's previous and next step in the Walkthrough).
+/// The rest there, and are the player's previous and next step in the Walkthrough). The keys of [`NEXT_ONLY`] are not in it.
+#[cfg(test)]
 pub fn rows(keymap: &Keymap) -> Vec<Row> {
+    rows_for(keymap, false)
+}
+
+/// [`rows`] for the view that draws the window's Changes tabs: with `next`, the keys only the `next` view has are in it too.
+pub fn rows_for(keymap: &Keymap, next: bool) -> Vec<Row> {
     let mut out = Vec::new();
     for binding in keymap.bindings.iter().filter(|b| b.section == Section::Change) {
         let keys = binding.chord.label();
@@ -209,7 +219,7 @@ pub fn rows(keymap: &Keymap) -> Vec<Row> {
             out.push(Row { keys, place: Place::Review, about: if open { RAIL_OPEN } else { RAIL_CLOSE } });
         }
     }
-    for (sequence, act) in BINDINGS {
+    for (sequence, act) in BINDINGS.iter().filter(|(_, act)| next || !NEXT_ONLY.contains(act)) {
         let keys = sequence.join(" ");
         for place in Place::ALL {
             if honours(place, *act) {

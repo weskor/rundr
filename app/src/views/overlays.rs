@@ -63,7 +63,7 @@ fn help(s: &Rundr, k: &Kit, layer: &mut Vec<El>) {
     let about_of = |action: &str| {
         if let Some(text) = action.strip_prefix("send:") { format!("types {text:?}") } else { action.split_once(':').map_or(action, |(n, _)| n).to_owned().pipe_about(action) }
     };
-    let groups = crate::change::grammar::groups(&crate::change::grammar::rows(&s.keymap));
+    let groups = crate::change::grammar::groups(&crate::change::grammar::rows_for(&s.keymap, s.changes_next()));
     rows.push(help_heading(k, "help-h-everywhere".into(), "Everywhere"));
     for (i, (_, label, action)) in listing.iter().enumerate().filter(|(_, (section, ..))| *section == Section::Global) {
         rows.push(help_row(k, format!("help-{i}"), label, about_of(action)));

@@ -3,6 +3,8 @@
 //! asks first (its own dialog), "Send review…" opens the preview whose confirm button is the only thing that sends.
 
 use super::super::options::{Opt, SPLIT_CRAMPED};
+use super::super::tree::followed;
+use rundr_explain::coverage::Tick;
 use super::super::{ChangeView, Mode};
 use super::frame::icon_button;
 use crate::settings::ChangeLayout;
@@ -61,8 +63,42 @@ pub fn build(s: &Rundr, v: Option<&ChangeView>, space: &str, layer: &mut Vec<El>
             s.run("request.tell", json!({ "space": target, "value": if tell.on { "off" } else { "on" } }), tx);
         }));
     }
+    // What the toolbar has no room for at this width (see `review::Folded`), in the order it gave them up.
+    let gone = v.filter(|v| v.mode == Mode::Review && v.ready_to_read()).map(|v| super::review::folded(s, v, space)).unwrap_or_default();
+    if gone.fold {
+        menu = menu
+            .separator()
+            .item(MenuItem::new("Expand all unmodified lines").shortcut("z R").on_select_tx(|s: &mut Rundr, tx: &mut Tx| {
+                s.change_options_open = false;
+                s.next_fold_all(true, tx);
+            }))
+            .item(MenuItem::new("Collapse all unmodified lines").shortcut("z M").on_select_tx(|s: &mut Rundr, tx: &mut Tx| {
+                s.change_options_open = false;
+                s.next_fold_all(false, tx);
+            }));
+    }
+    if gone.counts {
+        let (open, notes) = v.map_or((0, 0), |v| (v.all_ref().discuss.unresolved(), v.listed_notes().len()));
+        menu = menu.separator();
+        if open > 0 {
+            menu = menu.item(MenuItem::new(format!("{open} open {}", if open == 1 { "thread" } else { "threads" })).shortcut("] d").on_select_tx(run("change.discussion", json!({ "to": "unresolved" }))));
+        }
+        menu = menu.item(MenuItem::new(if notes == 0 { "Notes".to_owned() } else { format!("{notes} {}", if notes == 1 { "note" } else { "notes" }) }).shortcut("space n").on_select_tx(run("change.notes", serde_json::Value::Null)));
+    }
+    if gone.viewed
+        && let Some((f, viewed, allowed)) = v.and_then(|v| followed(&v.rows, v.cursor, &v.visible).map(|f| (f, v.tick(f) == Some(Tick::Viewed), v.tick_allowed(f))))
+    {
+        menu = menu.separator().item(MenuItem::new("Viewed").checked(viewed).shortcut("M").disabled(!allowed).on_select_tx(move |s: &mut Rundr, tx: &mut Tx| {
+            s.change_options_open = false;
+            s.change_tick(f, tx);
+        }));
+    }
     let st = &s.settings;
-    let mut options = vec![MenuEntry::item(MenuItem::new("Wrap lines").checked(st.change_next_wrap).shortcut("space l").on_select_tx(|s: &mut Rundr, tx: &mut Tx| s.change_pick_option(Opt::Wrap, None, tx)))];
+    let mut options = vec![
+        MenuEntry::item(MenuItem::new("Hide whitespace changes").checked(st.change_hide_whitespace).shortcut("space w").on_select_tx(|s: &mut Rundr, tx: &mut Tx| s.change_pick_option(Opt::Whitespace, None, tx))),
+        MenuEntry::item(MenuItem::new("Hide test files").checked(st.change_hide_tests).shortcut("space h").on_select_tx(|s: &mut Rundr, tx: &mut Tx| s.change_pick_option(Opt::HideTests, None, tx))),
+        MenuEntry::item(MenuItem::new("Wrap lines").checked(st.change_next_wrap).shortcut("space l").on_select_tx(|s: &mut Rundr, tx: &mut Tx| s.change_pick_option(Opt::Wrap, None, tx))),
+    ];
     if s.request_info(space).is_some() || s.request_details_of(space).is_some() {
         options.push(MenuEntry::item(MenuItem::new("Show discussion").checked(st.change_discussion).shortcut("space d").on_select_tx(|s: &mut Rundr, tx: &mut Tx| s.change_pick_option(Opt::Discussion, None, tx))));
     }
