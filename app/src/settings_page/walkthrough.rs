@@ -58,6 +58,17 @@ pub const ENTRIES: &[Entry] = &[
         build: speak,
     },
     Entry {
+        key: "walk-rich-blocks",
+        section: Section::Walkthrough,
+        group: "Instructions",
+        title: "Rich blocks in walkthroughs",
+        detail: "Let the model end a step's narration with one card, list or set of facts (a risk list, what a step checks), drawn in the Read page; a block that does not pass the checker is dropped before the walkthrough is saved",
+        fields: &["walk_rich_blocks"],
+        find: "ui card list facts generated block summary risk",
+        shown: always,
+        build: rich_blocks,
+    },
+    Entry {
         key: "narration-voice",
         section: Section::Walkthrough,
         group: "Narration",
@@ -69,6 +80,17 @@ pub const ENTRIES: &[Entry] = &[
         build: voice,
     },
 ];
+
+fn rich_blocks(s: &Rundr, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
+    vec![switch(
+        k,
+        "walk-rich-blocks",
+        "Rich blocks in walkthroughs",
+        "Let the model end a step's narration with one card, list or set of facts (a risk list, what a step checks), drawn in the Read page; a block that does not pass the checker is dropped before the walkthrough is saved",
+        s.settings.walk_rich_blocks,
+        |st| st.walk_rich_blocks = !st.walk_rich_blocks,
+    )]
+}
 
 /// Cuts the field's text at the cap, the caret at the end.
 pub(super) fn cap_instructions(s: &mut Rundr) {

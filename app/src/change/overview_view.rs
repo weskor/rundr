@@ -12,7 +12,7 @@ use super::{ChangeView, Load};
 use crate::requests::Fetch;
 use crate::state::Rundr;
 use crate::views;
-use rune::{Cursor, El, KeyEvent, ScrollPos, ScrollSpec, Tx, col, el, icon, row, text};
+use rune::{Cursor, El, KeyEvent, ScrollPos, Tx, col, el, icon, row, text};
 use rune_kit::{ControlSize, IconButton, IconButtonVariant, Kit, Markdown, MarkdownStyle, Menu, MenuItem, Placement};
 use rune_theme_opencode::icons as ic;
 use rundr_explain::forge::{self, Check, CheckStatus, RequestDetails, RequestInfo, RequestState, ReviewState};
@@ -580,17 +580,8 @@ pub fn build(s: &Rundr, v: &ChangeView, k: &Kit, space: &str, layer: &mut Vec<El
         page = page.child(section);
     }
     let cell = frame.scroll.clone();
-    let scroll = col()
-        .key(overview::SCROLL)
-        .w_full()
-        .grow(1.0)
-        .min_h(0.0)
-        .items_center()
-        .fill(c.bg_base)
-        .scroll(ScrollSpec { stick_bottom: false })
-        .on_scroll_offset(move |p: ScrollPos| cell.set([p.offset[1], p.max[1], p.viewport[1]]))
-        .drawn_rect_into(&frame.view)
-        .child(page);
+    let viewport = col().w_full().grow(1.0).min_h(0.0).fill(c.bg_base).on_scroll_offset(move |p: ScrollPos| cell.set([p.offset[1], p.max[1], p.viewport[1]])).drawn_rect_into(&frame.view);
+    let scroll = crate::scrolls::area(crate::theme::pal(k.dark), overview::SCROLL, crate::scrolls::Cue::Body, viewport, col().w_full().items_center().child(page));
     col().key("change-body").w_full().grow(1.0).min_h(0.0).child(scroll)
 }
 

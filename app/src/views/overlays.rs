@@ -13,7 +13,7 @@ use opencode_ui::dialog::DialogSize;
 use opencode_ui::palette::{Pal, kit};
 use opencode_ui::popover;
 use opencode_ui::style::{UI, UI_MED};
-use rune::{Cx, El, Key, KeyEvent, ScrollSpec, TextStyle, Tx, col, el, row, text};
+use rune::{Cx, El, Key, KeyEvent, TextStyle, Tx, col, el, row, text};
 use rune_kit::{Button, ButtonVariant, IconButton, IconButtonVariant, Kit, TextInput};
 use rune_theme_opencode::icons as ic;
 use serde_json::{Value, json};
@@ -32,6 +32,8 @@ pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>) {
             Overlay::PasteGuard => layer.extend(crate::term_safety::paste_dialog(s, theme::pal(k.dark))),
             Overlay::LinkConfirm => layer.extend(crate::term_safety::link_dialog(s, theme::pal(k.dark))),
             Overlay::NewWorktree => layer.extend(crate::worktree_view::dialog(s, crate::change::next::pal(s))),
+            Overlay::TellNotes(p) => layer.extend(crate::change::next::tell::dialog(s, crate::change::next::pal(s), p)),
+            Overlay::FindFiles => crate::toolbox::find_view::dialog(s, k, layer),
             Overlay::Peek { address } => layer.extend(peek(s, cx, k, address)),
         }
     }
@@ -247,7 +249,7 @@ fn add_machine(s: &Rundr, p: &'static Pal) -> Vec<El> {
         .w_full()
         .child(text("A VPS, a Mac mini, a box at home: rundr reaches it over ssh, and agents there keep running while your laptop sleeps.").font(SMALL).color(p.muted).wrap())
         .child(heading(p, "add-h-config", if s.machine_add.hosts.as_ref().is_some_and(Vec::is_empty) { "Your ssh config lists no hosts" } else { "From your ssh config" }, 12.0))
-        .child(col().key("add-hosts").w_full().max_h(280.0).min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).children(hosts))
+        .child(crate::scrolls::area(p, "add-hosts", crate::scrolls::Cue::List, col().w_full().max_h(280.0).min_h(0.0), col().w_full().children(hosts)))
         .child(heading(p, "add-h-typed", "Or type how ssh reaches it", 12.0))
         .child(row().key("add-typed-row").w_full().gap(8.0).center_y().child(input.grow(1.0)).child(go))
         .children(match s.machine_add.progress.get(&typed) {

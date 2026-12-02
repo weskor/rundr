@@ -18,11 +18,12 @@ use super::super::{mermaid, mermaid_view};
 use super::super::view::leaves_keys;
 use super::super::{ChangeView, Load, discuss, uncommitted};
 use crate::requests::Fetch;
+use crate::progress_row::{self, Progress};
 use crate::state::Rundr;
 use opencode_ui::palette::{Pal, kit};
 use opencode_ui::popover::divider;
 use opencode_ui::style::{CONTENT_W, H1, UI, UI_MED, markdown_style};
-use rune::{Color, El, ScrollPos, ScrollSpec, Tx, col, el, icon, row, text};
+use rune::{Color, El, ScrollPos, Tx, col, el, icon, row, text};
 use rune_kit::Markdown;
 use rune_theme_opencode::icons as ic;
 use rundr_explain::forge::{self, Check, CheckStatus, RequestDetails, RequestInfo, RequestState, ReviewState};
@@ -500,20 +501,16 @@ fn kinds(p: &Pal, v: &ChangeView) -> Option<El> {
         return None;
     }
     let note = if b.total.files == 1 { "1 file".to_owned() } else { format!("{} files", b.total.files) };
-    let line = |key: String, label: String, t: &rundr_explain::kinds::KindTally, strong: bool| {
+    let line = |key: String, label: String, t: &rundr_explain::kinds::KindTally, _strong: bool| {
         let seen = super::super::kinds::seen_text(t.seen, t.total);
-        let figures = row()
-            .key("figures")
-            .gap(12.0)
-            .center_y()
-            .child(text(format!("{} {}", t.files, if t.files == 1 { "file" } else { "files" })).font(UI).color(p.muted).single_line().key("files"))
-            .child(text(format!("+{}", t.additions)).font(MONO).color(p.diff.add_text).single_line().key("adds"))
-            .child(text(format!("\u{2212}{}", t.deletions)).font(MONO).color(p.diff.del_text).single_line().key("dels"))
-            .child(text(format!("{seen} seen")).font(UI.features("'tnum' 1")).color(if strong { p.text } else { p.muted }).single_line().key("seen"));
-        shell(p, key, false)
-            .label(format!("{label}: {} files, {} added, {} removed, {seen} lines seen", t.files, t.additions, t.deletions))
-            .child(text(label).font(if strong { UI_MED } else { UI }).color(p.text).single_line().grow(1.0).min_w(0.0).key("name"))
-            .child(figures)
+        let share = if t.total == 0 { 0.0 } else { t.seen as f32 / t.total as f32 };
+        let figures = vec![
+            text(format!("{} {}", t.files, if t.files == 1 { "file" } else { "files" })).font(UI).color(p.muted).single_line().key("files"),
+            text(format!("+{}", t.additions)).font(MONO).color(p.diff.add_text).single_line().key("adds"),
+            text(format!("\u{2212}{}", t.deletions)).font(MONO).color(p.diff.del_text).single_line().key("dels"),
+        ];
+        let progress = Progress::new(key, label, format!("{seen} seen"), share).extra(figures).value_key("seen", None);
+        progress_row::build(p, progress).min_h(ROW_MIN).px(16.0).py(12.0)
     };
     let mut rows: Vec<El> = b.rows.iter().map(|(kind, t)| line(format!("overview-kinds-grid-{}", kind.word()), kind.label().to_owned(), t, false)).collect();
     rows.push(line("overview-kinds-grid-total".to_owned(), "Total".to_owned(), &b.total, true));
@@ -563,16 +560,7 @@ pub fn build(s: &Rundr, v: &ChangeView, p: &'static Pal, space: &str) -> El {
         page = page.child(section);
     }
     let cell = frame.scroll.clone();
-    let scroll = col()
-        .key(overview::SCROLL)
-        .w_full()
-        .grow(1.0)
-        .min_h(0.0)
-        .items_center()
-        .fill(p.bg_base)
-        .scroll(ScrollSpec { stick_bottom: false })
-        .on_scroll_offset(move |pos: ScrollPos| cell.set([pos.offset[1], pos.max[1], pos.viewport[1]]))
-        .drawn_rect_into(&frame.view)
-        .child(page);
+    let viewport = col().w_full().grow(1.0).min_h(0.0).fill(p.bg_base).on_scroll_offset(move |pos: ScrollPos| cell.set([pos.offset[1], pos.max[1], pos.viewport[1]])).drawn_rect_into(&frame.view);
+    let scroll = crate::scrolls::area(p, overview::SCROLL, crate::scrolls::Cue::Body, viewport, col().w_full().items_center().child(page));
     col().key("change-body").w_full().grow(1.0).min_h(0.0).child(scroll)
 }

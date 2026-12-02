@@ -196,6 +196,7 @@ fn note(id: &str, hunk: &str, f: impl FnOnce(&mut Note)) -> Note {
         created_at: "2026-11-18T10:00:00.000Z".to_string(),
         updated_at: "2026-11-19T10:00:00.000Z".to_string(),
         posted: None,
+        told: None,
     };
     f(&mut n);
     n

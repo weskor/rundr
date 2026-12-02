@@ -3,6 +3,8 @@
 //! how they're split. Plus which pane has focus and agent attention (done vs
 //! seen) with Herdr's rollup. Pure data; the window drives it.
 
+mod moves;
+
 use crate::layout::{Axis, Content, Node};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};

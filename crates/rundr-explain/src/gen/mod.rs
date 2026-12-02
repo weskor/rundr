@@ -22,6 +22,7 @@ pub mod loopback;
 pub mod omp;
 pub mod prompt;
 pub mod rest;
+pub mod rich;
 pub mod validate;
 
 use std::error::Error;
@@ -109,6 +110,9 @@ pub struct GenOpts {
     /// The person's own rules for what kind a file is (`settings.json`'s `change_kinds`), which put a kind in the prompt's table of changed files before the
     /// built-in rules do (see [`crate::kinds`]).
     pub kind_rules: Vec<KindRule>,
+    /// The prompt offers the model one generated `ui` block a step (see [`rich`]): the setting "Rich blocks in walkthroughs", off by default. The checks drop
+    /// an invalid block whatever this says.
+    pub rich_blocks: bool,
 }
 
 impl GenOpts {
@@ -128,6 +132,7 @@ impl GenOpts {
             explain_env: Vec::new(),
             instructions: None,
             kind_rules: Vec::new(),
+            rich_blocks: false,
         }
     }
 }
@@ -499,7 +504,7 @@ fn existing(path: PathBuf) -> GenError {
 /// Returns [`GenError::Existing`] before anything is spawned when the target exists and `force` is false, and
 /// [`GenError::Model`] for every failure of the model CLI (cancel included).
 pub fn generate(opts: GenOpts, on: &dyn Fn(Progress)) -> Result<Outcome, GenError> {
-    let GenOpts { change, out, force, model, cli, timeout, cancel, env, home, tmp, explain_env, instructions, kind_rules } = opts;
+    let GenOpts { change, out, force, model, cli, timeout, cancel, env, home, tmp, explain_env, instructions, kind_rules, rich_blocks } = opts;
     let path = match out {
         Some(out) => resolve_path(&std::env::current_dir().unwrap_or_default(), &out),
         None => paths::session_dir_in(&home, &change)
@@ -524,6 +529,7 @@ pub fn generate(opts: GenOpts, on: &dyn Fn(Progress)) -> Result<Outcome, GenErro
     let prompt_options = PromptOptions {
         instructions: instructions.as_ref().map(|i| i.text.clone()),
         kind_rules,
+        rich_blocks,
         generated: kinds::generated_by_attrs(std::path::Path::new(&change.repo_root), &paths),
         ..PromptOptions::default()
     };

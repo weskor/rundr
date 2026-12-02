@@ -1,0 +1,49 @@
+--- a/crates/opencode-ui/src/scroller.rs
++++ b/crates/opencode-ui/src/scroller.rs
+@@ -96,6 +96,13 @@
+     ScrollBarStyle::native(p.border_muted, p.q.border_strong).inside().device_pixels(SCALE.get())
+ }
+ 
++/// rundr's patch: the pill every scrolling box of rundr has: `ScrollView`'s overlay thumb (shown while the pointer is over the box or it scrolls, held and fading)
++/// in `scrollbar.css`'s sizes, an 8 pt strip with a 4 pt pill 2 pt in from the edge and the track 4 in from the ends, drawn over the viewport's end edge (leave
++/// [`GUTTER`] there while the content overflows), on the device pixels of the view's scale.
++pub fn pill(p: &Pal) -> ScrollBarStyle {
++    ScrollBarStyle::scroll_view(kit(p)).webkit_parts(GUTTER, 2.0, 4.0).thumb(p.border_muted).thumb_hover(p.q.border_strong).device_pixels(SCALE.get())
++}
++
+ /// The gutter [`Bar::Native`] container `key` takes from its content's width now ([`GUTTER`] while it
+ /// overflows, as of its last layout), for content laid out at a set width.
+ pub fn gutter(key: &str) -> f32 {
+--- a/crates/opencode-ui/src/popup/view.rs
++++ b/crates/opencode-ui/src/popup/view.rs
+@@ -2,6 +2,7 @@
+ //! preview surfaces.
+ 
+ use rune::{Align, El, PopupAnchor, Side, TextStyle, Tx, col, el, icon, row, text};
++use rune_kit::ScrollBar;
+ use crate::palette::Pal;
+ use crate::popover::{self, MENU, Opt};
+ 
+@@ -309,7 +310,7 @@
+         }
+         None => surface,
+     };
+-    let surface = surface.child(list.build(&name("popup-scroll", "popup-sub-scroll"), menu.max_h));
++    let surface = surface.child(list.build(&name("popup-scroll", "popup-sub-scroll"), menu.max_h).scroll_bar_styled(crate::scroller::pill(p)));
+     if !nested && let Some(host) = s {
+         let extra = host.menu_footer(p, menu);
+         if !extra.is_empty() {
+--- a/crates/opencode-code-view/src/lib.rs
++++ b/crates/opencode-code-view/src/lib.rs
+@@ -94,9 +94,9 @@
+     }
+ }
+ 
+-/// The bar [`scroll_gutter`] leaves room for, drawn over the viewport's end edge.
++/// The bar [`scroll_gutter`] leaves room for, drawn over the viewport's end edge: rundr's patch, `opencode_ui::scroller::pill`.
+ pub fn scroll_bar(p: &Pal) -> rune_kit::ScrollBarStyle {
+-    rune_kit::ScrollBarStyle::native(p.border_muted, p.q.border_strong).inside()
++    opencode_ui::scroller::pill(p)
+ }
+ 
+ /// A changed line's colours (`session-ui/src/pierre/index.ts:39-65,119-157`).

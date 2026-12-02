@@ -6,11 +6,12 @@ use super::layout::{self, ICON, control, space, ty};
 use super::rest::{Marks, RailItem, rail_key};
 use super::steps::Check;
 use super::tree::Mark;
-use super::view::{Look, PANEL_ROW_PAD, delta, path_el, step_mark};
+use super::stepstrip::{self, step_mark};
+use super::view::{Look, PANEL_ROW_PAD, delta, path_el};
 use super::{ChangeView, caveat};
 use crate::settings::ChangeStyle;
 use crate::state::Rundr;
-use rune::{Cursor, El, ScrollSpec, TextStyle, Tx, col, el, icon, row, text};
+use rune::{Cursor, El, TextStyle, Tx, col, el, icon, row, text};
 use rune_kit::Kit;
 use rune_kit::shell::SidebarHeader;
 use rune_theme_opencode::icons as ic;
@@ -171,7 +172,7 @@ pub(super) fn rail_section(v: &ChangeView, k: &Kit) -> Option<El> {
             rows.extend((0..group.files.len()).map(|i| file_row(v, k, &l, g, i)));
         }
     }
-    // The same section as the steps' (`view::rail_with`): the heading on the card's glyph line, the rows with no gap between them.
+    // The same section as the steps' (`stepstrip::rail_with`): the heading on the card's glyph line, the rows with no gap between them.
     let heading = SidebarHeader::new("The rest").count(groups.len()).build(k).pl(PANEL_ROW_PAD);
     Some(col().key("rest").role("group").label("The rest").w_full().motion(k.motion.disclosure).child(heading).children(rows))
 }
@@ -187,12 +188,12 @@ pub(super) fn strip(s: &Rundr, v: &ChangeView, k: &Kit) -> El {
     let line = row()
         .key("step-line")
         .w_full()
-        .h(super::view::STRIP_LINE_H)
+        .h(stepstrip::STRIP_LINE_H)
         .px(space::INSET)
         .gap(space::SM)
         .center_y()
-        .child(super::view::step_count(v, k, format!("After step {}", v.steps().len()), folded))
-        .children(super::view::step_arrows(s, k, ["walk-prev", "walk-next"], false, true))
+        .child(stepstrip::step_count(v, k, format!("After step {}", v.steps().len()), folded))
+        .children(stepstrip::step_arrows(s, k, ["walk-prev", "walk-next"], false, true))
         .child(text("The rest").font(ty::view_title(k)).color(c.text_base).truncate().key("step-title").min_w(0.0).grow(1.0))
         .child(super::readview::layout_control(k, crate::settings::WalkLayout::Play));
     col().key("step-strip").w_full().child(line).child(el().key("rule").w_full().h(space::HAIR).fill(c.border_weak).a11y_hidden())
@@ -255,5 +256,5 @@ pub(super) fn card(v: &ChangeView, k: &Kit) -> El {
         section = section.child(list);
         body = body.child(section);
     }
-    col().key("walk-rest").w_full().grow(1.0).min_h(0.0).items_center().fill(c.bg_base).scroll(ScrollSpec { stick_bottom: false }).child(body)
+    crate::scrolls::area(crate::theme::pal(k.dark), "walk-rest", crate::scrolls::Cue::Body, col().w_full().grow(1.0).min_h(0.0).fill(c.bg_base), col().w_full().items_center().child(body))
 }

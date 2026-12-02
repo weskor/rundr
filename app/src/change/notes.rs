@@ -265,6 +265,27 @@ impl Notes {
         stamped
     }
 
+    /// Stamps the notes with these ids as typed into an agent's terminal (see `tellnotes`): their text and `updated_at` are untouched, so a later edit shows as
+    /// one, and a note sent again is stamped anew. Written at once, like [`Notes::mark_posted`]. How many were stamped.
+    pub fn mark_told(&self, ids: &[String], mark: &rundr_explain::model::TellMark, now: f64) -> usize {
+        let stamped = {
+            let mut s = self.shared.borrow_mut();
+            let mut n = 0;
+            for note in s.file.notes.iter_mut().filter(|note| ids.contains(&note.id)) {
+                note.told = Some(mark.clone());
+                n += 1;
+            }
+            if n > 0 {
+                s.touched(now);
+            }
+            n
+        };
+        if stamped > 0 {
+            let _ = self.flush();
+        }
+        stamped
+    }
+
     /// Adds to these notes every note of `other` (the notes of the range a view has left) that they do not have yet, by id; the ones they
     /// have are left as they are. What was written in `other` while the new range loaded is kept this way. True when notes were added
     /// (they are then due to be written, from `now`).
@@ -355,6 +376,7 @@ fn draft(file: &DiffFile, hunk: &Hunk, scope: Scope, body: String) -> Option<Not
         created_at: now.clone(),
         updated_at: now.clone(),
         posted: None,
+        told: None,
     };
     Some(match scope {
         Scope::Hunk => note(NoteScope::Hunk, None, None, None, None, None),

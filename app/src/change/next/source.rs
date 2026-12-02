@@ -49,7 +49,7 @@ pub fn popover(s: &Rundr, v: &ChangeView, layer: &mut Vec<El>, anchor: &str) {
         .min_h(0.0)
         .max_h(layout::dialog::max_h(fence::window_h()))
         .child(popover::search_row(p, "change-commits-search", field, Vec::new()))
-        .child(list.build("change-commits-list", LIST_MAX))
+        .child(crate::scrolls::bar(p, list.build("change-commits-list", LIST_MAX)))
         .child(popover::divider(p, "footer-rule"))
         .child(footer);
     super::list::under(s, p, "change-commits", anchor, Align::Start, "Commits", content, |s: &mut Rundr| s.change_commits.close(), false, layer);
@@ -90,6 +90,8 @@ fn entry(p: &Pal, e: &Entry, lit: bool) -> El {
         format!("{ALL}, {}", e.detail)
     } else if e.id == "worktree" {
         if e.disabled { format!("{}, not available", e.subject) } else { format!("{}, {}", e.subject, e.detail) }
+    } else if super::super::since::kind_of_id(&e.id).is_some() {
+        format!("{}, {}", e.subject, e.detail)
     } else {
         format!("{} {}", e.short, e.subject)
     };
@@ -97,9 +99,12 @@ fn entry(p: &Pal, e: &Entry, lit: bool) -> El {
     let mut lead = row().key("lead").gap(8.0).center_y().child(tick(p, e));
     if e.id == "all" {
         opt = opt.medium(true).trailing(faint(p, "detail", &e.detail));
-    } else if e.id == "worktree" {
+    } else if e.id == "worktree" || super::super::since::kind_of_id(&e.id).is_some() {
         lead = lead.child(el().key("sha").w(64.0).a11y_hidden());
-        if !e.disabled {
+        // The uncommitted changes show their figures; a "Since" source says when its snapshot was taken (or that none is recorded), disabled or not.
+        if e.id != "worktree" {
+            opt = opt.trailing(faint(p, "detail", &e.detail));
+        } else if !e.disabled {
             opt = opt.trailing(faint(p, "detail", &e.detail)).trailing(delta(p, e));
         }
     } else {

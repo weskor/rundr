@@ -250,15 +250,22 @@ pub fn notify(id: &str, title: &str, body: &str, agent: &str) {
     }
     if rune_notify::available() {
         rune_notify::post(&rune_notify::Notification::new(id, title).body(body).info("agent", agent));
-        return;
-    }
-    #[cfg(target_os = "macos")]
-    {
-        let quote = |s: &str| format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""));
-        let script = format!("display notification {} with title {}", quote(body), quote(title));
-        let _ = std::process::Command::new("osascript").args(["-e", &script]).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn();
+    } else {
+        banner(title, body);
     }
 }
+
+/// The plain `osascript` banner for a macOS app that cannot post a notification of its own.
+#[cfg(target_os = "macos")]
+fn banner(title: &str, body: &str) {
+    let quote = |s: &str| format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""));
+    let script = format!("display notification {} with title {}", quote(body), quote(title));
+    let _ = std::process::Command::new("osascript").args(["-e", &script]).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn();
+}
+
+/// Other systems have no second way to post one.
+#[cfg(not(target_os = "macos"))]
+fn banner(_title: &str, _body: &str) {}
 
 /// What the person reads: "Claude Code needs you" and where it is.
 pub fn words(alert: Alert, name: &str) -> (String, bool) {

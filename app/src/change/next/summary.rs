@@ -10,11 +10,12 @@ use super::dialog::{self, Spec, cancel, primary};
 use super::dialogs::window;
 use super::frame::ghost_button;
 use crate::state::Rundr;
+use crate::progress_row::{self, Progress};
 use opencode_ui::palette::{Pal, kit};
-use opencode_ui::style::{UI, UI_MED};
+use opencode_ui::style::UI;
 use rundr_explain::coverage::{Standing, Tick};
 use opencode_ui::dialog::DialogSize as Size;
-use rune::{El, Tx, col, el, icon, row, text};
+use rune::{El, Tx, col, icon, row, text};
 use rune_theme_opencode::icons as ic;
 
 /// Where a row of the summary goes when it is pressed.
@@ -104,24 +105,9 @@ impl Rundr {
     }
 }
 
-/// A 4 pt bar: the share that is full in the base ink on a track of `layer3`.
-fn bar(p: &Pal, share: f32) -> El {
-    let track = row().key("bar").w_full().h(4.0).radius(2.0).fill(p.layer3).clip_rounded(2.0);
-    track.child(el().key("bar-fill").h_full().w_frac(share).fill(p.text))
-}
-
 fn one(p: &Pal, r: &Row, here: bool, n: usize) -> El {
-    let mut top = row().key("summary-row-head").w_full().gap(12.0).items_start().child(
-        col()
-            .key("words")
-            .grow(1.0)
-            .min_w(0.0)
-            .gap(2.0)
-            .child(text(r.label.to_owned()).font(UI_MED).color(p.text).single_line().key("label"))
-            .children(r.detail.clone().map(|d| text(d).font(UI.lh(20.0)).color(p.muted).wrap().key("detail"))),
-    );
-    top = top.child(text(r.figure.clone()).font(UI.features("'tnum' 1")).color(p.text).single_line().key("figure"));
-    let body = col().key(r.key).w_full().px(16.0).py(12.0).gap(8.0).fill(if here { p.row_active } else { rune::Color::TRANSPARENT }).label(format!("{}: {}", r.label, r.figure)).child(top).child(bar(p, r.share));
+    let progress = Progress::new(r.key, r.label, r.figure.clone(), r.share).detail(r.detail.clone());
+    let body = progress_row::build(p, progress).px(16.0).py(12.0).fill(if here { p.row_active } else { rune::Color::TRANSPARENT });
     if r.go == Go::Nowhere {
         return body;
     }
@@ -167,8 +153,10 @@ pub fn dialog(s: &Rundr, v: &ChangeView, p: &'static Pal, active: usize) -> Vec<
     }
     body = body.child(text("Exporting writes notes.md in the session\u{2019}s folder and copies it.").font(rune::TextStyle::new(12.0, 440.0).lh(18.0)).color(p.muted).wrap().key("export-says"));
     let mut spec = Spec::new("change-summary", "Summary", Size::Normal, Rundr::change_panel_close).own_keys().body(body);
-    if let Some(send) = s.change_front().and_then(|id| send_button(s, nk, p, id)) {
-        spec = spec.lead(send);
+    // The actions on the notes at the footer's left: "Send review…" where sending is allowed, and "Send to agent…" while there are notes (both open a preview).
+    let send = s.change_front().and_then(|id| send_button(s, nk, p, id));
+    if send.is_some() || notes > 0 {
+        spec = spec.lead(row().key("summary-lead").center_y().gap(8.0).children(send).children((notes > 0).then(|| super::tell::button(p))));
     }
     spec = spec.button(cancel(p, "summary-close", "Close", Rundr::change_panel_close)).button(primary(p, "export", "Export notes", |s: &mut Rundr, tx: &mut Tx| s.change_export(tx)));
     dialog::layer(s, p, window(s), spec)

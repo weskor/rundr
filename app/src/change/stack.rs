@@ -383,5 +383,6 @@ pub(super) fn panel(s: &Rundr, v: &ChangeView, step: &Step, n: usize, k: &Kit, s
         .scroll(ScrollSpec { stick_bottom: false })
         .scroll_xy()
         .child(col().key("lines").w_full().min_w(content_w.max(view_w)).role("list").label("Code of the step").children(body));
+    let scroll = crate::scrolls::bar(crate::theme::pal(k.dark), scroll);
     col().key("walk-code").w_full().h(sizes.code).children(fixed).child(rule("rule".to_owned())).child(scroll)
 }

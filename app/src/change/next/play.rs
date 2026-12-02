@@ -201,16 +201,10 @@ fn narration(v: &ChangeView, p: &Pal, step: &Step, g: &Geo) -> El {
         let wash = nk.alpha(nk.c.text_accent, if nk.dark { 0.24 } else { 0.16 });
         words = words.text_highlight(TextHighlight::new(w.range.clone(), wash).color(nk.c.text_accent).key(super::super::player::WORD_KEY));
     }
-    let scroll = col()
-        .key(super::super::player::words_key(v.walk.step))
-        .w_full()
-        .h(g.lines_shown as f32 * LINE)
-        .min_h(0.0)
-        .items_center()
-        .px(24.0)
-        .scroll(ScrollSpec { stick_bottom: false })
-        .scroll_edge_fade(NARRATION_PAD)
-        .child(words);
+    let scroll = crate::scrolls::bar(
+        p,
+        col().key(super::super::player::words_key(v.walk.step)).w_full().h(g.lines_shown as f32 * LINE).min_h(0.0).items_center().px(24.0).scroll(ScrollSpec { stick_bottom: false }).scroll_edge_fade(NARRATION_PAD).child(words),
+    );
     let mark = el().key("walk-word-mark").absolute(0.0, 0.0).size(1.0, 1.0).a11y_hidden().label(format!("{word}/{}", schedule.words.len()));
     col().key("walk-narration").w_full().py(NARRATION_PAD).fill(p.bg_base).child(scroll).child(mark)
 }
@@ -396,15 +390,8 @@ fn code_pane(s: &Rundr, v: &ChangeView, p: &'static Pal, space: &str, n: usize, 
     for i in 0..step.excerpt_count().min(excerpt::MAX) {
         list = list.child(excerpt::card(s, v, p, space, i, false, (if g.stacked { g.w } else { g.code }) - 24.0));
     }
-    let scroll = col()
-        .key(code_scroll_key(n))
-        .w_full()
-        .grow(1.0)
-        .min_h(0.0)
-        .fill(p.bg_base)
-        .scroll(ScrollSpec { stick_bottom: false })
-        .on_scroll_offset(move |pos: ScrollPos| cell.set([pos.offset[1], pos.max[1], pos.viewport[1]]))
-        .child(list);
+    let viewport = col().w_full().grow(1.0).min_h(0.0).fill(p.bg_base).on_scroll_offset(move |pos: ScrollPos| cell.set([pos.offset[1], pos.max[1], pos.viewport[1]]));
+    let scroll = crate::scrolls::area(p, &code_scroll_key(n), crate::scrolls::Cue::Body, viewport, list);
     let pane = col().key("walk-code").min_w(0.0).min_h(0.0).fill(p.bg_base).child(head).child(scroll);
     if g.stacked { pane.w_full().h(g.code).border_sides([0.5, 0.0, 0.0, 0.0], p.border).border_layout() } else { pane.w(g.code).h_full() }
 }

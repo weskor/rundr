@@ -393,6 +393,10 @@ impl Rundr {
             self.run("app.reset", Value::Null, tx);
             return true;
         }
+        // The tools: an open rewind scrubber takes every key, and the dictation key's press is noted (`toolbox`).
+        if let Some(taken) = crate::toolbox::on_key(self, ev, tx, in_terminal) {
+            return taken;
+        }
         // The Settings page, while it is open: recording a shortcut takes every key, and Escape goes back.
         if !in_terminal && self.settings_key(ev, tx) {
             return true;

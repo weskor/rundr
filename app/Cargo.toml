@@ -25,6 +25,8 @@ rune-knobs.workspace = true
 # OpenCode's own fuzzy matcher (fuzzysort 3.0.2, ported line for line), the command palette's ranking (`views/palette.rs`).
 opencode-search.workspace = true
 opencode-code-view.workspace = true
+# The generated `ui` blocks of a walkthrough's prose, drawn as cards, lists and facts (`change/richview.rs`).
+rune-parts = { workspace = true, features = ["view"] }
 anyhow.workspace = true
 serde.workspace = true
 serde_json.workspace = true

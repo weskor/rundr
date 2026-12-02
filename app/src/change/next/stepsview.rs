@@ -88,17 +88,19 @@ pub fn arrows(s: &Rundr, v: &ChangeView, p: &Pal, keys: [&'static str; 2]) -> El
 
 // ---- the list ------------------------------------------------------------------------------------------------------------------------
 
-/// What the list's header says is done: `2/4`.
-fn progress(v: &ChangeView) -> String {
+/// What the list says is done, as a progress row under its header: `Steps done`, `2 of 4`, and the bar.
+fn progress(v: &ChangeView, p: &Pal) -> El {
     let (done, total) = v.steps_done();
-    format!("{done}/{total}")
+    let share = if total == 0 { 0.0 } else { done as f32 / total as f32 };
+    let row = crate::progress_row::Progress::new("steps-progress", "Steps done", format!("{done} of {total}"), share);
+    crate::progress_row::build(p, row).px(BAR_PAD).pb(8.0).help("Steps done")
 }
 
 /// The list's 48 pt header: its name, how far along it is, the arrows and the layout pair. While a walkthrough is being written, "Cancel" is the faint
 /// text button in place of the arrows.
 fn head(s: &Rundr, v: &ChangeView, p: &Pal, keys: [&'static str; 2], layout: WalkLayout) -> El {
     let mut bar = row().key("steps-head").w_full().h(BAR_H).px(BAR_PAD).gap(6.0).center_y();
-    bar = bar.child(text("Steps").font(UI_MED).color(p.text).single_line().key("steps-title")).child(text(progress(v)).font(SMALL).color(p.muted).single_line().key("steps-progress").help("Steps done"));
+    bar = bar.child(text("Steps").font(UI_MED).color(p.text).single_line().key("steps-title"));
     bar = bar.child(row().key("grow").grow(1.0).min_w(0.0).a11y_hidden());
     if v.generation.running() {
         bar = bar.child(super::states::cancel(p));
@@ -320,8 +322,8 @@ pub fn column(s: &Rundr, v: &ChangeView, p: &Pal, layout: WalkLayout, keys: [&'s
         rows = rows.child(step_row(v, p, n, current == Some(n)));
     }
     rows = rows.children(rest_section(v, p));
-    let scroll = col().key("step-scroll").w_full().grow(1.0).min_h(0.0).scroll(rune::ScrollSpec { stick_bottom: false }).child(rows);
-    col().key("step-list").w(LIST_W).h_full().fill(p.bg_base).child(head(s, v, p, keys, layout)).child(scroll)
+    let scroll = crate::scrolls::area(p, "step-scroll", crate::scrolls::Cue::Body, col().w_full().grow(1.0).min_h(0.0), rows);
+    col().key("step-list").w(LIST_W).h_full().fill(p.bg_base).child(head(s, v, p, keys, layout)).children((!v.steps().is_empty()).then(|| progress(v, p))).child(scroll)
 }
 
 // ---- stale ---------------------------------------------------------------------------------------------------------------------------
@@ -453,7 +455,7 @@ pub fn popover_layer(s: &Rundr, v: &ChangeView, p: &'static Pal, layer: &mut Vec
         return;
     }
     let items = v.rail_items();
-    let mut list = col().key("step-rail-list").w_full().padding(6.0).max_h(360.0).min_h(0.0).gap(2.0).scroll(rune::ScrollSpec { stick_bottom: false });
+    let mut list = col().w_full().padding(6.0).gap(2.0);
     for (at, item) in items.iter().enumerate() {
         let here = at == v.rail.cursor;
         match *item {
@@ -488,6 +490,7 @@ pub fn popover_layer(s: &Rundr, v: &ChangeView, p: &'static Pal, layer: &mut Vec
             RailItem::File(..) => {}
         }
     }
+    let list = crate::scrolls::area(p, "step-rail-list", crate::scrolls::Cue::List, col().w_full().max_h(360.0).min_h(0.0), list);
     let (done, total) = v.steps_done();
     let head = row()
         .key("step-rail-head")

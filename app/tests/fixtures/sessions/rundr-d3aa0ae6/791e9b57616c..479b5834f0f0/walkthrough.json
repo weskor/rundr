@@ -1,0 +1,269 @@
+{
+  "version": 1,
+  "kind": "walkthrough",
+  "title": "Remove the lead and rebuild the sidebar after herdr-app",
+  "summary": "This change deletes the per-project lead agent and everything built around it: the rundr-lead crate, the work/review CLI, the review board, item review, lead memory, the project tree and the lead settings. Old settings.json files with a lead key still load. The sidebar is rebuilt to match herdr-app: a Spaces list with worktrees nested under their checkout and git ahead/behind fed by a deduplicated background git queue, an Agents section grouped by urgency, and a footer with Settings and Add machine.",
+  "nodes": [
+    {
+      "id": "lead-crate",
+      "label": "rundr-lead crate (removed)",
+      "kind": "module",
+      "detail": "Projects, work registry, forge reviews, merging: deleted along with the app's lead, board, review and memory views."
+    },
+    {
+      "id": "settings",
+      "label": "settings.json",
+      "kind": "config",
+      "detail": "LeadSettings removed; an old lead key is ignored and not written back."
+    },
+    {
+      "id": "core-sync",
+      "label": "core_sync::track_folders",
+      "kind": "function",
+      "detail": "Decides which (machine, folder) pairs need a git look and applies answers on the UI thread."
+    },
+    {
+      "id": "folders",
+      "label": "folders.rs queue",
+      "kind": "module",
+      "detail": "Fixed worker pool, dedup per key, rerun-if-asked-while-running, repo stamp watcher."
+    },
+    {
+      "id": "git",
+      "label": "git.rs",
+      "kind": "module",
+      "detail": "Runs git locally or via machine.exec and stamps repository files."
+    },
+    {
+      "id": "model",
+      "label": "FolderInfo",
+      "kind": "type",
+      "detail": "Now carries ahead/behind, repo, git_dir, name and linked instead of main/id."
+    },
+    {
+      "id": "spaces",
+      "label": "spaces.rs",
+      "kind": "module",
+      "detail": "Worktree nesting, tail words, machine groups, held new spaces, request lines."
+    },
+    {
+      "id": "agents",
+      "label": "agents::arrange",
+      "kind": "function",
+      "detail": "Priority sections Needs you / Done / Working / Idle, or grouped by space."
+    },
+    {
+      "id": "sidebar",
+      "label": "views/sidebar.rs",
+      "kind": "module",
+      "detail": "Draws spaces, agents section, footer, or the rail."
+    },
+    {
+      "id": "machine-add",
+      "label": "machine_add.rs",
+      "kind": "module",
+      "detail": "Add machine dialog running hc machine add."
+    }
+  ],
+  "edges": [
+    {
+      "from": "lead-crate",
+      "to": "settings",
+      "label": "lead key left behind"
+    },
+    {
+      "from": "core-sync",
+      "to": "folders",
+      "label": "ask / retain"
+    },
+    {
+      "from": "folders",
+      "to": "git",
+      "label": "runs looks"
+    },
+    {
+      "from": "folders",
+      "to": "core-sync",
+      "label": "posts answers"
+    },
+    {
+      "from": "core-sync",
+      "to": "model",
+      "label": "fills folder_info"
+    },
+    {
+      "from": "spaces",
+      "to": "model",
+      "label": "reads FolderInfo"
+    },
+    {
+      "from": "sidebar",
+      "to": "spaces",
+      "label": "rows from"
+    },
+    {
+      "from": "sidebar",
+      "to": "agents",
+      "label": "groups from"
+    },
+    {
+      "from": "sidebar",
+      "to": "machine-add",
+      "label": "footer opens"
+    }
+  ],
+  "steps": [
+    {
+      "id": "s1",
+      "title": "The lead crate leaves the workspace",
+      "narration": "Start with the big deletion. The rundr-lead crate drops out of the workspace members, and with it go the app's lead, review board, item review, memory and project tree modules, the rundr work and review commands, and their keybindings. Settings lose the lead group, but a test confirms an old settings.json with a lead key still parses and the key is not written back.",
+      "hunkId": "60c589b96a59",
+      "hunkRef": "H6",
+      "path": "Cargo.toml",
+      "lineStart": 0,
+      "lineEnd": 3,
+      "excerpt": " [workspace]\n resolver = \"3\"\n-members = [\"crates/rundr-core\", \"crates/rundr-lead\", \"crates/rundr-term\", \"app\"]\n+members = [\"crates/rundr-core\", \"crates/rundr-term\", \"app\"]",
+      "focus": [
+        "lead-crate",
+        "settings"
+      ],
+      "edges": [
+        [
+          "lead-crate",
+          "settings"
+        ]
+      ]
+    },
+    {
+      "id": "s2",
+      "title": "A background queue for git looks",
+      "narration": "Git used to be spawned per folder from core_sync through the lead crate. The new folders module owns a small worker pool behind a mutex. Its Queue never runs two looks of the same machine and folder at once: a pending one covers a new ask, and an ask during a running look marks it to run once more, so no answer is older than the request.",
+      "hunkId": "7ac2ec36ada8",
+      "hunkRef": "H52",
+      "path": "app/src/folders.rs",
+      "lineStart": 43,
+      "lineEnd": 56,
+      "excerpt": "+impl Queue {\n+    /// Wants a look at `key`. Never a second one of the same key at once: one already waiting covers it, one running\n+    /// runs again after. Whether a look was added to the waiting ones.\n+    pub fn ask(&mut self, key: Key) -> bool {\n+        if self.running.contains(&key) {\n+            self.again.insert(key);\n+            false\n+        } else if self.pending.contains(&key) {\n+            false\n+        } else {\n+            self.pending.push_back(key);\n+            true\n+        }\n+    }",
+      "focus": [
+        "folders",
+        "git"
+      ],
+      "edges": [
+        [
+          "folders",
+          "git"
+        ]
+      ]
+    },
+    {
+      "id": "s3",
+      "title": "core_sync hands folders to the queue",
+      "narration": "track_folders now only computes a key per terminal, asks the queue once per machine and folder, and tells it which keys are still in use so stale looks are dropped. Answers come back through folder_answered on the UI thread, which updates folder_info for every terminal in that folder and resyncs only when something changed.",
+      "hunkId": "e45309901da6",
+      "hunkRef": "H37",
+      "path": "app/src/core_sync.rs",
+      "lineStart": 1,
+      "lineEnd": 14,
+      "excerpt": "             let busy = programs::busy(status, &program);\n             let last = self.folders_checked.get_mut(addr);\n+            let key = (addr.split_once('/').map(|(m, _)| m.to_owned()), cwd.clone());\n             if recheck(last.as_deref(), &cwd, busy, self.window_active) {\n                 moved |= self.cwds.get(addr) != Some(&cwd);\n                 self.cwds.insert(addr.clone(), cwd.clone());\n                 let repo = last.as_ref().is_none_or(|l| l.cwd != cwd || l.repo); // until git says otherwise\n                 self.folders_checked.insert(addr.clone(), FolderCheck { at: Instant::now(), cwd: cwd.clone(), busy, repo });\n-                // Another machine's terminal (`vps/t7`): git runs there.\n-                todo.entry((addr.split_once('/').map(|(m, _)| m.to_owned()), cwd)).or_default().push(addr.clone());\n+                // Another machine's terminal (`vps/t7`): git runs there. Once per machine and folder, however many terminals are there.\n+                if asked.insert(key.clone()) {\n+                    self.folders.ask(key.clone(), Job { core: self.core.clone(), home: home.clone() });\n+                }",
+      "focus": [
+        "core-sync",
+        "folders",
+        "model"
+      ],
+      "edges": [
+        [
+          "core-sync",
+          "folders"
+        ],
+        [
+          "folders",
+          "core-sync"
+        ],
+        [
+          "core-sync",
+          "model"
+        ]
+      ]
+    },
+    {
+      "id": "s4",
+      "title": "Worktree spaces nest under their checkout",
+      "narration": "spaces.rs is pure data in, rows out. ordered finds the main checkouts per machine and repository, then places each linked worktree space right after its main checkout as a nested row. A worktree whose main checkout has no space stays where it is. Spaces still held back waiting for git are skipped, so a new worktree does not jump.",
+      "hunkId": "c6589482b06d",
+      "hunkRef": "H93",
+      "path": "app/src/spaces.rs",
+      "lineStart": 91,
+      "lineEnd": 110,
+      "excerpt": "+pub fn ordered(items: &[Item]) -> Vec<Placed> {\n+    let mains: HashSet<(Option<&str>, &str)> = items.iter().filter(|i| i.shown && !i.linked()).filter_map(Item::repo).collect();\n+    let nested = |i: &Item| i.linked() && i.repo().is_some_and(|r| mains.contains(&r));\n+    let mut out = Vec::new();\n+    let mut placed: HashSet<(Option<&str>, &str)> = HashSet::new();\n+    for (n, item) in items.iter().enumerate() {\n+        if !item.shown || nested(item) {\n+            continue;\n+        }\n+        out.push(Placed { item: n, tree: false });\n+        let Some(repo) = item.repo().filter(|_| !item.linked()) else {\n+            continue;\n+        };\n+        if !placed.insert(repo) {\n+            continue;\n+        }\n+        out.extend(items.iter().enumerate().filter(|(_, k)| k.shown && nested(k) && k.repo() == Some(repo)).map(|(k, _)| Placed { item: k, tree: true }));\n+    }\n+    out\n+}",
+      "focus": [
+        "spaces",
+        "model"
+      ],
+      "edges": [
+        [
+          "spaces",
+          "model"
+        ]
+      ]
+    },
+    {
+      "id": "s5",
+      "title": "Agents grouped by urgency",
+      "narration": "The agents list is back to herdr-app's two sorts, Priority and Grouped. arrange ranks each agent by its own state or its most urgent sub-agent, sorts by rank, recent change and sequence, keeps pins first, then cuts neighbours into sections. Rank 0 is treated as Idle. The same order drives agent.next and agent.prev.",
+      "hunkId": "507983443fc0",
+      "hunkRef": "H22",
+      "path": "app/src/agents.rs",
+      "lineStart": 21,
+      "lineEnd": 25,
+      "excerpt": "+const SECTION: [(u8, &str, Option<&str>); 3] = [(4, \"Needs you\", Some(\"blocked\")), (3, \"Done\", Some(\"done\")), (2, \"Working\", Some(\"working\"))];\n+\n+fn section_label(rank: u8) -> (&'static str, Option<&'static str>) {\n+    SECTION.iter().find(|s| s.0 == rank).map_or((\"Idle\", None), |s| (s.1, s.2))\n+}",
+      "focus": [
+        "agents"
+      ],
+      "edges": [
+        [
+          "sidebar",
+          "agents"
+        ]
+      ]
+    },
+    {
+      "id": "s6",
+      "title": "The sidebar assembles the new sections",
+      "narration": "Finally the sidebar build drops the project tree. It gathers agent rows, sub-agents and merge request labels, sizes the agents part to just under half the window, and composes head, spaces list, agents section and footer, or the rail plus a compact footer. The footer's Add machine runs the new machine.add command and its dialog.",
+      "hunkId": "f37cd78ab0d9",
+      "hunkRef": "H122",
+      "path": "app/src/views/sidebar.rs",
+      "lineStart": 18,
+      "lineEnd": 30,
+      "excerpt": "-    let cx = Ctx { s, k, st: &st, agents: &agents, kids: &kids, colors: &colors, home: &home };\n+    let agents = s.agent_rows();\n+    let kids = s.kids();\n+    let requests = spaces::requests(&s.live);\n+    let window_height = cx_.layout_size(\"window\").map_or(700.0, |[_, h]| h) / s.settings.zoom.max(0.01);\n+    let cx = Ctx { s, k, st: &st, agents: &agents, kids: &kids, colors: &colors, home: &home, requests: &requests, agents_height: (window_height * 0.46).clamp(180.0, 560.0) };\n     let top = top(s, k, band, rail, lights);\n-    let head = head(s, k, &tree, rail, lights > 0.0);\n-    let list = if rail { rail_list(&cx, &tree) } else { tree_list(&cx, &tree) };\n-    let content = col().key(\"sidebar-content\").w_full().h_full().min_h(0.0).child(top).child(head).child(list);\n+    let head = head(s, k, rail, lights > 0.0);\n+    let body: Vec<El> = if rail { vec![head, rail_list(&cx), footer(&cx, true)] } else { vec![head, spaces_list(&cx), agents_section(&cx), footer(&cx, false)] };\n+    let content = col().key(\"sidebar-content\").w_full().h_full().min_h(0.0).child(top).children(body);",
+      "focus": [
+        "sidebar",
+        "spaces",
+        "agents",
+        "machine-add"
+      ],
+      "edges": [
+        [
+          "sidebar",
+          "spaces"
+        ],
+        [
+          "sidebar",
+          "agents"
+        ],
+        [
+          "sidebar",
+          "machine-add"
+        ]
+      ]
+    }
+  ],
+  "meta": {
+    "generatedAt": "2026-11-19T10:26:59.238Z",
+    "cli": "claude",
+    "model": "claude-opus-5-5",
+    "attempts": 1,
+    "base": "791e9b57616c31b0c1371b0f36340e22569ef39c",
+    "head": "479b5834f0f057d55e60d6ce6eed8702277987c4"
+  }
+}

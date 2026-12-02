@@ -832,11 +832,12 @@ pub fn validate(raw: &Value, diff: &DiffIndex, included: &RefSet) -> Result<Chec
                 if step_title.is_none() {
                     reasons.push(format!("{name}: title is missing or empty"));
                 }
-                let narration = non_empty(step.get("narration"));
+                // A generated `ui` block at the end of the narration is checked and kept or dropped here (see `rich`); the words are counted without it.
+                let narration = non_empty(step.get("narration")).map(|text| super::rich::tidy(&text)).filter(|text| !text.is_empty());
                 match &narration {
                     None => reasons.push(format!("{name}: narration is missing or empty")),
                     Some(text) => {
-                        let words = word_count(text);
+                        let words = word_count(&super::rich::prose(text));
                         if !(MIN_WORDS..=MAX_WORDS).contains(&words) {
                             reasons.push(format!(
                                 "{name}: narration has {words} words; {MIN_WORDS} to {MAX_WORDS} are accepted, 20 to 90 asked for"

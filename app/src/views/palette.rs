@@ -69,6 +69,7 @@ fn group_of(kind: &str) -> &'static str {
         "Command" => "Commands",
         "Space" => "Spaces",
         "Tab" => "Tabs",
+        "Setting" => "Settings",
         _ => "Agents",
     }
 }
@@ -93,6 +94,10 @@ pub fn visible(entries: &[Entry], query: &str, recent: &[String]) -> Vec<Shown> 
         }
     }
     for entry in filter(entries, query) {
+        // The settings' rows are found by typing; an empty palette lists the commands, not forty rows of the page.
+        if !typed && entries[entry].kind == "Setting" {
+            continue;
+        }
         let kept = !typed && rows.iter().any(|r| r.group == "Recent" && r.entry == entry);
         if !kept {
             rows.push(Shown { group: group_of(entries[entry].kind), entry });
@@ -133,6 +138,8 @@ pub fn entries(s: &Rundr) -> Vec<Entry> {
         let space = s.model.pane_of(&a).and_then(|p| s.model.space_of(&p)).map(|sp| s.model.space_name(sp, &home)).unwrap_or_default();
         out.push(Entry { title: format!("Agent {name} \u{b7} {space}"), kind: "Agent", about: "", pick: Pick::Agent(a) });
     }
+    // Every row of the Settings page, "Settings: <row>": it opens the page at the row, scrolled to it and lit.
+    out.extend(crate::settings_page::reveal::palette_entries().into_iter().map(|(title, action)| Entry { title, kind: "Setting", about: "", pick: Pick::Action(action) }));
     out
 }
 
@@ -253,13 +260,21 @@ pub fn build(s: &Rundr, k: &Kit, layer: &mut Vec<El>) {
     }
     let win = crate::change::next::dialogs::window(s);
     let (top, max_h) = place(win);
+    // In a narrow window the palette is a sheet from the bottom edge (`opencode_ui::sheet`, as the dialogs are): the list is as tall as the sheet leaves
+    // (three quarters of the window, less its handle, its foot and the search row).
+    let narrow = crate::narrow::is(s);
+    let list_h = if narrow { (win[1] * 0.75).min(win[1] - 16.0) - 40.0 - SEARCH_ROW } else { max_h - SEARCH_ROW };
     let content = rune::col()
         .key("palette-content")
         .w_full()
         .shrink()
         .min_h(0.0)
         .child(popover::search_row(p, "palette-search", field, Vec::new()))
-        .child(list.build("palette-list", (max_h - SEARCH_ROW).clamp(LIST.row_h, LIST_MAX)));
+        .child(crate::scrolls::bar(p, list.build("palette-list", list_h.clamp(LIST.row_h, LIST_MAX))));
+    if narrow {
+        layer.extend(opencode_ui::sheet::sheet::<Rundr>(p, "palette-sheet", false, 0.0, win[1], content, |s: &mut Rundr, _tx: &mut Tx| s.close_overlay()));
+        return;
+    }
     let surface = popover::surface::<Rundr>(p, LIST, "palette", "Command palette")
         .role("dialog")
         .w((win[0] - 2.0 * crate::change::next::files::EDGE).clamp(0.0, WIDTH))
@@ -283,17 +298,51 @@ mod tests {
         filter(entries, q).into_iter().map(|i| entries[i].title.as_str()).collect()
     }
 
+    // The order is `opencode-search`'s `fuzzysort` (fuzzysort 3.0.2: a match is scored by where its letters fall and how much of the title is left over, half of the
+    // extra length counts against it), so each expectation below was worked out from that scoring, and says where it differs from the old table-order scorer.
     #[test]
     fn prefixes_beat_word_starts_beat_substrings_beat_letters_in_order() {
         let entries = [entry("Close pane"), entry("Split right"), entry("New space"), entry("Zoom pane"), entry("Settings")];
-        let sp = names(&entries, "sp");
-        assert!(sp[..2].contains(&"Split right") && sp[..2].contains(&"New space"), "both words that start with it come before the letters spread out: {sp:?}");
-        assert_eq!(names(&entries, "pane").len(), 2);
-        assert!(names(&entries, "pane").iter().all(|t| t.ends_with("pane")));
+        // Both "Split right" and "New space" hold "sp" at the start of a word, and fuzzysort puts the shorter title first, so "New space" now comes before "Split right"
+        // (the old scorer put every prefix of the whole title before every word start). Either way, a person typing "sp" gets the two commands that have a word
+        // beginning with it, one row apart, and the one that only holds the letters in order ("Close pane") is below both.
+        assert_eq!(names(&entries, "sp"), ["New space", "Split right", "Close pane"], "word starts before letters in order, the shorter title first");
+        // The same, with "pane": both end in it at a word start, and the shorter title ("Zoom pane") is first; the old table order had `Close pane` first.
+        assert_eq!(names(&entries, "pane"), ["Zoom pane", "Close pane"]);
         assert_eq!(names(&entries, "ttin"), ["Settings"], "inside a word");
         assert_eq!(names(&entries, "zp"), ["Zoom pane"], "letters in order");
         assert_eq!(names(&entries, "xyz"), Vec::<&str>::new());
-        assert_eq!(names(&entries, "").len(), 5, "an empty query lists everything in the table's order");
+        assert_eq!(names(&entries, ""), ["Close pane", "Split right", "New space", "Zoom pane", "Settings"], "an empty query lists everything in the table's order");
+    }
+
+    #[test]
+    fn a_prefix_beats_a_word_start_of_a_title_as_long_and_a_word_start_beats_the_middle_of_a_word() {
+        // Titles of one length: the match at the title's start wins ("Split pane"), though the table has it second.
+        assert_eq!(names(&[entry("Next split"), entry("Split pane")], "spl"), ["Split pane", "Next split"]);
+        // "pan" begins "pane" in "Zoom pane" and is inside "Expand all".
+        assert_eq!(names(&[entry("Expand all"), entry("Zoom pane")], "pan"), ["Zoom pane", "Expand all"]);
+    }
+
+    #[test]
+    fn the_exact_title_is_first_then_titles_that_begin_with_it_then_the_ones_that_only_contain_it() {
+        assert_eq!(names(&[entry("Open settings"), entry("Settings page"), entry("Settings")], "settings"), ["Settings", "Settings page", "Open settings"]);
+        assert_eq!(names(&[entry("Open settings"), entry("Settings page"), entry("Settings")], "SETTINGS "), ["Settings", "Settings page", "Open settings"], "case and the edges do not matter");
+    }
+
+    #[test]
+    fn titles_that_match_equally_come_in_one_fixed_order_which_is_not_the_tables() {
+        // "tab" sits at the same place in titles of one length, so these are equal matches. fuzzysort's results come off its binary heap (a min-heap on the score,
+        // emptied into the result from the back): a tie comes out in the table's reverse order, as OpenCode's own palette lists it, and with four of them the heap
+        // moves the third and fourth about. The old rule, the table's order among equals, is not kept: `opencode-search` returns the order and not the scores, so a
+        // tie cannot be told from a lead here. What is kept is that the same list and query give the same order every time, pinned for two, three and four.
+        assert_eq!(names(&[entry("Next tab"), entry("Last tab")], "tab"), ["Last tab", "Next tab"]);
+        assert_eq!(names(&[entry("Next tab"), entry("Last tab"), entry("Back tab")], "tab"), ["Back tab", "Last tab", "Next tab"]);
+        let four = [entry("Next tab"), entry("Last tab"), entry("Back tab"), entry("Hide tab")];
+        for _ in 0..3 {
+            assert_eq!(names(&four, "tab"), ["Back tab", "Hide tab", "Last tab", "Next tab"]);
+        }
+        // A title that matches better is ahead of the tie whatever its place in the table.
+        assert_eq!(names(&[entry("Next tab"), entry("Last tab"), entry("Tab")], "tab"), ["Tab", "Last tab", "Next tab"]);
     }
 
     #[test]
@@ -323,19 +372,14 @@ mod tests {
             [("Recent", "Close tab"), ("Recent", "New space"), ("Commands", "Next tab"), ("Spaces", "Go to space New project"), ("Tabs", "Go to tab build")],
             "recent first, newest first, a command that is no more is skipped, and a recent one is not listed twice"
         );
-        // Typed: no recent group; a space that matches better than a command puts its group first.
-        let typed: Vec<(&str, &str)> = visible(&all, "new", &recent).iter().map(|r| (r.group, all[r.entry].title.as_str())).collect();
-        assert!(typed.iter().all(|(g, _)| *g != "Recent"), "{typed:?}");
-        assert!(typed.contains(&("Commands", "New space")) && typed.contains(&("Spaces", "Go to space New project")), "{typed:?}");
-        // The groups are whole: no group's rows are split by another's.
-        let groups: Vec<&str> = typed.iter().map(|(g, _)| *g).collect();
-        let mut seen = Vec::new();
-        for g in &groups {
-            if seen.last() != Some(g) {
-                assert!(!seen.contains(g), "{groups:?}");
-                seen.push(g);
-            }
-        }
+        // Typed: no recent group (a recent command is listed where it matches, like any other), a command and a space that both match each in their own group.
+        let typed = |q: &str| -> Vec<(&str, &str)> { visible(&all, q, &recent).iter().map(|r| (r.group, all[r.entry].title.as_str())).collect() };
+        assert_eq!(typed("new"), [("Commands", "New space"), ("Spaces", "Go to space New project")]);
+        assert_eq!(typed("tab"), [("Commands", "Next tab"), ("Commands", "Close tab"), ("Tabs", "Go to tab build")], "the shorter title of equal matches first; a group's rows stay together");
+        // The groups come in the order of their best row, and a group's rows are whole: "Go to tab build" is the shorter of the two prefixes, so Tabs lead.
+        assert_eq!(typed("go to"), [("Tabs", "Go to tab build"), ("Spaces", "Go to space New project")]);
+        assert_eq!(typed("project"), [("Spaces", "Go to space New project")]);
+        assert_eq!(typed("zzz"), []);
     }
     // ---- drawn, in process --------------------------------------------------------------------------------------------------------------
 

@@ -2,6 +2,7 @@
 //! preview surfaces.
 
 use rune::{Align, El, PopupAnchor, Side, TextStyle, Tx, col, el, icon, row, text};
+use rune_kit::ScrollBar;
 use crate::palette::Pal;
 use crate::popover::{self, MENU, Opt};
 
@@ -309,7 +310,7 @@ fn build<S: PopupHost + 'static>(
         }
         None => surface,
     };
-    let surface = surface.child(list.build(&name("popup-scroll", "popup-sub-scroll"), menu.max_h));
+    let surface = surface.child(list.build(&name("popup-scroll", "popup-sub-scroll"), menu.max_h).scroll_bar_styled(crate::scroller::pill(p)));
     if !nested && let Some(host) = s {
         let extra = host.menu_footer(p, menu);
         if !extra.is_empty() {

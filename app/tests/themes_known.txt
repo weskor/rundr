@@ -1,5 +1,5 @@
 # Texts that fall short of their role's contrast in a theme's render (4.5:1 body, 3:1 muted), measured by every_theme_draws_the_sidebar_a_terminal_the_palette_and_next_review_with_legible_text.
-# One 'theme appearance scene: text' a line. Findings, not choices: the ink is what OpenCode's theme gives that role (text-faint / text-muted), see .desk/proof/wave1/DONE.md.
+# One 'theme appearance scene: text' a line. Findings, not choices: the ink is what OpenCode's theme gives that role (text-faint / text-muted).
 aura light next-review: a line number
 aura light sidebar: a space's name
 aura light sidebar: the Spaces heading

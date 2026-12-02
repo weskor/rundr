@@ -72,10 +72,6 @@ fn distance(a: [u8; 3], b: [u8; 3]) -> f64 {
     a.iter().zip(b).map(|(x, y)| (f64::from(*x) - f64::from(y)).powi(2)).sum::<f64>().sqrt()
 }
 
-fn luminance(c: [u8; 3]) -> f64 {
-    0.2126 * f64::from(c[0]) + 0.7152 * f64::from(c[1]) + 0.0722 * f64::from(c[2])
-}
-
 /// The tree's own ground (`bg_base`): the pixel at a row's far left, where nothing is drawn.
 fn ground(r: &Render) -> [u8; 3] {
     let tree = r.rect("files-tree-col");

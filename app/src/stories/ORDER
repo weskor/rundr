@@ -1,0 +1,56 @@
+# The stories of `rundr --story NAME`, in the order `--list-stories` prints them and the contact sheet lays them out.
+# One name a line; a line that starts with # is a comment. `app/src/stories/tests.rs` and `scripts/check-stories.sh` hold the list in
+# `app/src/stories/*.rs` to this file: a story cannot be added, renamed, moved or dropped without this file saying so.
+
+# Controls
+buttons
+button-states
+icon-buttons
+text-input
+text-area
+switch
+segmented-control
+keybind
+tooltip
+focus-ring
+chips
+scroller
+
+# Menus and overlays
+menu
+toast
+toast-stack
+toast-failure
+dialog-normal
+dialog-large
+dialog-tall
+palette
+
+# Status
+status-dots
+spinner
+odometer
+activity-ring
+agent-marks
+avatars
+empty-state
+loading-state
+failed-state
+theme-card
+
+# Review (the Changes view's and the Files pane's pieces, from the scenes they belong to)
+file-header
+diff-rows
+diff-note
+diff-thread
+step-row
+tile
+tree-row
+find-bar
+tab-strip
+
+# Tools
+rewind
+tip-card
+find-in-files
+dictation-mic

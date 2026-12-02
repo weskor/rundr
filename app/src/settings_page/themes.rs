@@ -54,7 +54,7 @@ fn picture(look: &Look, selected: bool, k: &Kit) -> El {
 }
 
 /// One theme: its picture and its name (a check beside the name on the one in force).
-fn card(k: &Kit, t: &Swatch, selected: bool, dark: bool) -> El {
+pub(crate) fn card(k: &Kit, t: &Swatch, selected: bool, dark: bool) -> El {
     let c = &k.c;
     let id = t.id.clone();
     let name = row()

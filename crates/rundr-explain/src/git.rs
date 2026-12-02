@@ -10,6 +10,7 @@ use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::process::{Command, ExitStatus, Stdio};
 use std::sync::mpsc::{self, RecvTimeoutError};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -20,6 +21,8 @@ const DEFAULT_TIMEOUT: Duration = Duration::from_secs(120);
 const STDERR_CAP: usize = 64 * 1024;
 const CHUNK: usize = 64 * 1024;
 const POLL: Duration = Duration::from_millis(5);
+/// How often a call that can be cancelled looks at its flag while the child is silent.
+pub const CANCEL_POLL: Duration = Duration::from_millis(40);
 
 /// Exit status of the child, or the reason it never produced one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -97,6 +100,9 @@ pub struct RunOptions<'a> {
     pub on_data: Option<OnData<'a>>,
     /// Set in the child's environment after the cleaned parent's (a value may be empty: the variable is then present and blank).
     pub env: Vec<(OsString, OsString)>,
+    /// Set from another thread to end the call: the child is killed and what has arrived is returned as cut (`Output::truncated`), as `Flow::Stop` does. It is looked at
+    /// every [`CANCEL_POLL`], so a child that prints nothing is ended too.
+    pub cancel: Option<Arc<AtomicBool>>,
 }
 
 impl<'a> RunOptions<'a> {
@@ -109,6 +115,7 @@ impl<'a> RunOptions<'a> {
             overflow: Overflow::Reject,
             on_data: None,
             env: Vec::new(),
+            cancel: None,
         }
     }
 
@@ -134,6 +141,11 @@ impl<'a> RunOptions<'a> {
 
     pub fn env(mut self, key: impl Into<OsString>, value: impl Into<OsString>) -> Self {
         self.env.push((key.into(), value.into()));
+        self
+    }
+
+    pub fn cancel(mut self, flag: Arc<AtomicBool>) -> Self {
+        self.cancel = Some(flag);
         self
     }
 
@@ -297,7 +309,12 @@ fn run(program: &str, args: Vec<OsString>, shown: String, mut opts: RunOptions<'
             forced = Some(Forced::Timeout);
             break;
         }
-        match rx.recv_timeout(deadline - now) {
+        if opts.cancel.as_ref().is_some_and(|c| c.load(Ordering::Relaxed)) {
+            forced = Some(Forced::Cut);
+            break;
+        }
+        let wait = if opts.cancel.is_some() { (deadline - now).min(CANCEL_POLL) } else { deadline - now };
+        match rx.recv_timeout(wait) {
             Ok(chunk) => {
                 let stop = opts.on_data.as_mut().map(|f| f(&chunk)) == Some(Flow::Stop);
                 if out.is_empty() {
@@ -314,10 +331,8 @@ fn run(program: &str, args: Vec<OsString>, shown: String, mut opts: RunOptions<'
                     break;
                 }
             }
-            Err(RecvTimeoutError::Timeout) => {
-                forced = Some(Forced::Timeout);
-                break;
-            }
+            // A wait that ended with nothing: the deadline and the cancel flag are looked at on the next turn.
+            Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => break,
         }
     }

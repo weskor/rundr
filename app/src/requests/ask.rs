@@ -135,6 +135,8 @@ pub struct Pending {
     pub agents: Vec<Agent>,
     /// The agent the keys are on.
     pub active: usize,
+    /// The notes this text is made of, to stamp once it is typed (see `change::tellnotes`); none for a question.
+    pub told: Vec<crate::change::tellnotes::Told>,
 }
 
 impl Pending {
@@ -185,9 +187,15 @@ impl Rundr {
     /// minute afterwards; a terminal the person typed in a moment ago is not typed over. A toast says what happened: "Typed into <agent>" with
     /// "Show terminal", or why the text is on the clipboard.
     pub fn ask_deliver(&mut self, space: &str, agent: &Agent, text: String, question: bool, tx: &mut Tx) {
+        self.ask_deliver_as(space, agent, text, question, COPIED, tx);
+    }
+
+    /// [`Rundr::ask_deliver`] with the words for what was copied, and whether the text was typed into the terminal (not copied instead).
+    pub fn ask_deliver_as(&mut self, space: &str, agent: &Agent, text: String, question: bool, copied: &str, tx: &mut Tx) -> bool {
         let now = Instant::now();
         if let Err(refusal) = self.tell.quiet(&agent.key, now) {
-            return self.ask_copy(text, format!("{} \u{b7} {COPIED}", refusal.words()), tx);
+            self.ask_copy(text, format!("{} \u{b7} {copied}", refusal.words()), tx);
+            return false;
         }
         let mut bytes = text.clone().into_bytes();
         if self.tell_setting(space).enter && question {
@@ -197,8 +205,10 @@ impl Rundr {
         if self.type_into(&agent.key, &bytes) {
             self.tell.sent(space, bytes, now);
             self.toast_show(format!("Typed into {}", agent.name), &agent.address);
+            true
         } else {
-            self.ask_copy(text, format!("Could not type into {} \u{b7} {COPIED}", agent.name), tx);
+            self.ask_copy(text, format!("Could not type into {} \u{b7} {copied}", agent.name), tx);
+            false
         }
     }
 
@@ -210,9 +220,14 @@ impl Rundr {
 
     /// A choice of [`Choice::Away`] or [`Choice::None`]: the text is copied and the toast says why.
     pub fn ask_unreachable(&mut self, choice: &Choice, text: String, tx: &mut Tx) {
+        self.ask_unreachable_as(choice, text, COPIED, tx);
+    }
+
+    /// [`Rundr::ask_unreachable`] with the words for what was copied ("question copied", "notes copied").
+    pub fn ask_unreachable_as(&mut self, choice: &Choice, text: String, copied: &str, tx: &mut Tx) {
         let title = match choice {
-            Choice::Away(agent) => format!("{} is in another tab \u{b7} {COPIED}", agent.name),
-            _ => format!("No agent in this space \u{b7} {COPIED}"),
+            Choice::Away(agent) => format!("{} is in another tab \u{b7} {copied}", agent.name),
+            _ => format!("No agent in this space \u{b7} {copied}"),
         };
         self.ask_copy(text, title, tx);
     }

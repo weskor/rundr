@@ -78,6 +78,8 @@ pub trait Engine {
 
 /// What a voice reports about an utterance.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+// Only the macOS engine (`mac.rs`) reports events and maps their ranges; the other systems build the same pure code, which the tests of every platform run.
+#[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
 pub enum Event {
     /// It began to speak.
     Started,
@@ -93,6 +95,7 @@ pub enum Event {
 
 /// The byte of `text` at UTF-16 unit `unit` (`NSRange`'s unit): the end of the text when it is past it, the start of the character when it is
 /// inside one.
+#[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
 pub fn utf16_to_byte(text: &str, unit: usize) -> usize {
     let mut seen = 0;
     for (at, c) in text.char_indices() {
@@ -106,6 +109,7 @@ pub fn utf16_to_byte(text: &str, unit: usize) -> usize {
 
 /// The word the voice is on when it is at byte `byte` of the narration: the one that holds it, the next one when it is on the space between two,
 /// the last one past the end. `None` where there are no words.
+#[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
 pub fn word_for_byte(words: &[Word], byte: usize) -> Option<usize> {
     if words.is_empty() {
         return None;
@@ -173,8 +177,10 @@ pub enum Stage {
     Speaking,
     Paused,
     /// Said all of it.
+    #[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
     Done,
     /// The system stopped it: nothing more is asked of it, the clock has the step.
+    #[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
     Silent,
 }
 
@@ -222,8 +228,10 @@ pub fn plan(active: Option<(&Key, Stage)>, want: Option<&Want>) -> Cmd {
 struct Active {
     key: Key,
     stage: Stage,
+    #[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
     serial: u64,
     /// Where the text it was given begins in the narration (a byte), so its ranges are the narration's.
+    #[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
     base: usize,
 }
 
@@ -344,6 +352,7 @@ impl Rundr {
 
     /// What the engine reported about utterance `serial` (posted from its callbacks). One that is not the utterance being spoken, or is of a step
     /// the player has left, is dropped.
+    #[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
     pub fn speech_event(&mut self, serial: u64, event: Event, tx: &mut Tx) {
         let Some(active) = self.speech.active.as_mut().filter(|a| a.serial == serial) else { return };
         let Some(v) = self.changes.get_mut(&active.key.view).filter(|v| v.walk.step == active.key.step && v.walk.epoch == active.key.epoch) else { return };

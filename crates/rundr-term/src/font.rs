@@ -366,10 +366,11 @@ impl FontSet {
         let face = faces.get(glyph.face as usize)?;
         let font = face.font();
         let mut ctx = self.scale.borrow_mut();
-        if radius > 0.0 && !self.is_color(glyph.face) {
-            if let Some(bitmap) = thickened(&mut ctx, face, glyph.glyph, ppem, radius) {
-                return Some(bitmap);
-            }
+        if radius > 0.0
+            && !self.is_color(glyph.face)
+            && let Some(bitmap) = thickened(&mut ctx, face, glyph.glyph, ppem, radius)
+        {
+            return Some(bitmap);
         }
         let draw = |ctx: &mut ScaleContext, ppem: f32| {
             let mut scaler = ctx.builder(font).size(ppem).hint(false).variations(face.variations.iter().copied()).build();
@@ -401,7 +402,7 @@ impl FontSet {
         let mut data = image.data;
         if color {
             // swash gives straight alpha; the atlas holds premultiplied.
-            for px in data.chunks_exact_mut(4) {
+            for px in data.as_chunks_mut::<4>().0 {
                 let a = px[3] as u32;
                 for c in &mut px[..3] {
                     *c = ((*c as u32 * a + 127) / 255) as u8;

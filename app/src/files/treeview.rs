@@ -161,6 +161,7 @@ fn rows(s: &Rundr, pane: &FilesPane, p: &'static Pal, nk: &'static Kit) -> El {
         .on_toggle(|s: &mut Rundr, path: &str, open: bool, tx: &mut Tx| s.files_tree_toggled(path, open, tx))
         .on_menu(|s: &mut Rundr, path: &str, press, tx: &mut Tx| super::menu::tree_row(s, path, [press.x, press.y], tx))
         .style(style)
+        .scroll_bar_styled(crate::scrolls::pill(p))
         .name("Files")
         .build(s, nk)
         .grow(1.0)

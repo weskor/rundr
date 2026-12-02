@@ -487,6 +487,21 @@ pub fn sequence_label(action: &str, table: &[Seq]) -> Option<String> {
     table.iter().find(|(_, a)| *a == act).map(|(keys, _)| keys.join(" "))
 }
 
+/// `l` and `right` are `true`, `h` and `left` are `false`, with no modifier: what opens and closes a group of the rest in the rail.
+pub(super) fn rail_expand_key(ev: &KeyEvent) -> Option<bool> {
+    let m = ev.mods;
+    if m.ctrl || m.alt || m.logo || m.shift {
+        return None;
+    }
+    match &ev.key {
+        Key::Right => Some(true),
+        Key::Left => Some(false),
+        Key::Text(t) if t == "l" => Some(true),
+        Key::Text(t) if t == "h" => Some(false),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

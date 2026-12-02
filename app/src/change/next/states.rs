@@ -383,7 +383,7 @@ pub fn written_with(s: &Rundr, v: &ChangeView, p: &Pal) -> Option<El> {
 pub fn source(v: &ChangeView, p: &Pal) -> El {
     let paths: std::collections::HashSet<&str> = v.index.iter().flat_map(|i| i.files.iter().map(|f| f.path.as_str())).collect();
     let steps: Vec<(usize, &str)> = v.all_ref().steps().iter().enumerate().filter(|(_, st)| st.paths().iter().any(|f| paths.contains(f))).map(|(n, st)| (n, st.title.as_str())).collect();
-    let worktree = v.is_worktree();
+    let worktree = v.is_local_tree();
     let (what, why) = if worktree {
         ("Walkthroughs cover committed changes", "They are written for the commits of the change. What is on disk and not committed yet is read in Review.")
     } else {

@@ -166,18 +166,13 @@ pub fn instructions(s: &Rundr, p: &'static Pal, key: &str, name: &str) -> Vec<El
         .child(text(ins::applies_words(applying)).font(UI.lh(20.0)).color(p.text).wrap().key("instructions-applies"));
     // Where the global text is what applies, it is shown: the repository's own text, once saved, replaces it for this repository.
     if let Some(global) = applying.filter(|i| i.scope == InstructionsScope::Global) {
-        body = body.child(
-            col()
-                .key("instructions-global")
-                .w_full()
-                .max_h(96.0)
-                .px(12.0)
-                .py(8.0)
-                .radius(4.0)
-                .fill(p.layer2)
-                .scroll(rune::ScrollSpec { stick_bottom: false })
-                .child(text(global.text.clone()).font(small).color(p.muted).wrap().selectable(true).key("instructions-global-text")),
-        );
+        body = body.child(crate::scrolls::area(
+            p,
+            "instructions-global",
+            crate::scrolls::Cue::List,
+            col().w_full().max_h(96.0).radius(4.0).fill(p.layer2),
+            col().w_full().px(12.0).py(8.0).child(text(global.text.clone()).font(small).color(p.muted).wrap().selectable(true).key("instructions-global-text")),
+        ));
     }
     let chars = s.instructions.edit.text.chars().count();
     let save_key = key.to_owned();

@@ -28,7 +28,7 @@ use crate::state::{Overlay, Rundr};
 use opencode_ui::dialog::DialogSize;
 use opencode_ui::palette::{Pal, kit};
 use opencode_ui::style::{CODE, UI};
-use rune::{El, ScrollSpec, TextStyle, Tx, col, text};
+use rune::{El, TextStyle, Tx, col, text};
 use rune_kit::Checkbox;
 use rundr_term::LinkTarget;
 use rundr_term::links::{self, Doubt, Target};
@@ -218,7 +218,7 @@ pub fn paste_dialog(s: &Rundr, p: &'static Pal) -> Vec<El> {
     } else {
         "The shell runs each line as a command as it reads it. The last line waits for Enter."
     };
-    let mut preview = block(p, "paste-preview").max_h(220.0).scroll(ScrollSpec { stick_bottom: false });
+    let mut preview = col().w_full().padding(8.0);
     for (i, line) in shown.lines.iter().enumerate() {
         let line = if line.is_empty() { " ".to_owned() } else { line.clone() };
         preview = preview.child(text(line).key(format!("paste-line-{i}")).font(CODE).color(p.text));
@@ -226,6 +226,7 @@ pub fn paste_dialog(s: &Rundr, p: &'static Pal) -> Vec<El> {
     if shown.count > shown.lines.len() {
         preview = preview.child(text(format!("\u{2026} and {} more lines", shown.count - shown.lines.len())).key("paste-more").font(UI.lh(18.0)).color(p.muted));
     }
+    let preview = crate::scrolls::area(p, "paste-preview", crate::scrolls::Cue::List, col().w_full().max_h(220.0).radius(4.0).fill(p.layer2), preview);
     let body = col().key("paste-body").w_full().gap(8.0).child(text(why).key("paste-why").font(UI.lh(20.0)).color(p.muted).wrap().w_full()).child(preview);
     let ticked = Checkbox::new(pending.dont_ask)
         .label("Don't ask again")

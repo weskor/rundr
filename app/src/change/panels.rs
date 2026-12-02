@@ -8,7 +8,8 @@ use super::layout::{self, GAP, ICON, TEXT_PAD, TRAIL, space};
 use super::next::dialog::{self, Spec, cancel, primary};
 use super::next::dialogs::window;
 use super::steps::Check;
-use super::view::{COMPOSE_INPUT, Look, cursor_mark, pinned, step_mark};
+use super::stepstrip::step_mark;
+use super::view::{COMPOSE_INPUT, Look, cursor_mark, pinned};
 use super::{ChangeView, note::Target};
 use crate::state::Rundr;
 use crate::views;
@@ -16,7 +17,7 @@ use opencode_ui::dialog::DialogSize;
 use opencode_ui::palette::{Pal, kit};
 use opencode_ui::popover::{self, HEADER, LIST};
 use opencode_ui::style::{H2, UI, UI_MED, UI_SMALL};
-use rune::{Color, Cursor, El, Key, KeyEvent, ScrollSpec, Tx, col, el, row, text};
+use rune::{Color, Cursor, El, Key, KeyEvent, Tx, col, el, row, text};
 use rune_kit::{Button, ButtonVariant, Combobox, ControlSize, IconButton, IconButtonVariant, Kit, TextArea};
 use rundr_explain::coverage::{LookEntry, Standing};
 use rundr_explain::model::NoteScope;
@@ -54,6 +55,9 @@ pub(super) fn saved_row(v: &ChangeView, l: &Look, n: usize, here: bool, view_w: 
     card = card.child(text(body.clone()).font(l.dir).color(l.text).wrap().key("body"));
     if let Some(words) = super::sendview::sent_words(&note, rundr_core::model::now_ms()) {
         card = card.child(text(words).font(l.small).color(l.faint).key("sent"));
+    }
+    if let Some(words) = super::tellnotes::told_words(&note, rundr_core::model::now_ms()) {
+        card = card.child(text(words).font(l.small).color(l.faint).key("told"));
     }
     if here {
         let hint = if origin.is_some() { "Edit it in that commit" } else { "e edit \u{b7} d d delete" };
@@ -245,6 +249,9 @@ fn notes_list(s: &Rundr, v: &ChangeView, p: &'static Pal, active: usize) -> Vec<
         if let Some(words) = v.notes.get(n).and_then(|note| super::sendview::sent_words(&note, rundr_core::model::now_ms())) {
             head = head.child(text(words).font(UI_SMALL).color(p.muted).single_line().key("sent"));
         }
+        if let Some(words) = v.notes.get(n).and_then(|note| super::tellnotes::told_words(&note, rundr_core::model::now_ms())) {
+            head = head.child(text(words).font(UI_SMALL).color(p.muted).single_line().key("told"));
+        }
         let words = col().key("words").grow(1.0).min_w(0.0).child(head).child(text(body.clone()).font(UI.lh(20.0)).color(p.muted).wrap().key("body"));
         let label = format!("{anchor}{}{}: {body}", if unanchored { " (unanchored)" } else { "" }, origin.as_ref().map_or(String::new(), |o| format!(" ({o})")));
         rows.push(pick_row(nk, p, format!("notes-row-{pos}"), here).min_h(LIST.row_h).py(space::XS).items_start().label(label).child(words).on_press_tx(move |s: &mut Rundr, tx: &mut Tx| {
@@ -273,6 +280,9 @@ fn notes_list(s: &Rundr, v: &ChangeView, p: &'static Pal, active: usize) -> Vec<
         && let Some(send) = s.change_front().and_then(|id| super::next::summary::send_button(s, nk, p, id))
     {
         spec = spec.button(send);
+    }
+    if count > 0 {
+        spec = spec.button(super::next::tell::button(p));
     }
     spec = spec.button(cancel(p, "notes-close", "Close", Rundr::change_panel_close));
     if count > 0 {
@@ -349,7 +359,7 @@ fn look_section(nk: &Kit, p: &Pal, looks: &[LookEntry], active: Option<usize>) -
                 .on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.change_jump_step(n, tx))
         })
         .collect();
-    Some(col().key("summary-look").w_full().gap(space::XS).child(head).child(col().key("look-list").w_full().max_h(3.5 * layout::row::TWO_LINE).min_h(0.0).gap(LIST.row_gap).scroll(ScrollSpec { stick_bottom: false }).children(rows)))
+    Some(col().key("summary-look").w_full().gap(space::XS).child(head).child(crate::scrolls::area(p, "look-list", crate::scrolls::Cue::List, col().w_full().max_h(3.5 * layout::row::TWO_LINE).min_h(0.0), col().w_full().gap(LIST.row_gap).children(rows))))
 }
 
 /// The summary (`space e`): three figures (hunks viewed, seen and not seen), the files and lines in words, the notes, the change by kind, the steps to look at closely
@@ -366,7 +376,15 @@ fn summary(s: &Rundr, v: &ChangeView, p: &'static Pal, active: usize) -> Vec<El>
         .child(figure(nk, p, "reviewed", f.hunks_viewed, summary_hunk_label(Standing::Viewed, f.hunks_viewed)))
         .child(figure(nk, p, "scrolled", f.hunks_seen, summary_hunk_label(Standing::Seen, f.hunks_seen)))
         .child(figure(nk, p, "pending", f.hunks_unseen, summary_hunk_label(Standing::NotSeen, f.hunks_unseen)));
-    let lines = text(format!("{} of {} {} viewed \u{b7} {} of {} {} seen \u{b7} {} {}", f.files_viewed, f.files_total, if f.files_total == 1 { "file" } else { "files" }, f.lines_seen, f.lines_total, if f.lines_total == 1 { "changed line" } else { "changed lines" }, f.notes, if f.notes == 1 { "note" } else { "notes" })).font(UI.lh(20.0)).color(p.muted).wrap().key("summary-lines");
+    // What was read, as progress rows (the one component every fraction is shown with): the files viewed and the changed lines seen, each of all that count.
+    let share = |n: u32, of: u32| if of == 0 { 0.0 } else { n as f32 / of as f32 };
+    // Side by side, so the dialog is no taller than the line of words it was.
+    let lines = row()
+        .key("summary-readings")
+        .w_full()
+        .gap(space::XL)
+        .child(crate::progress_row::build(p, crate::progress_row::Progress::new("summary-files", "Files viewed", format!("{} of {}", f.files_viewed, f.files_total), share(f.files_viewed, f.files_total))).grow(1.0).min_w(0.0))
+        .child(crate::progress_row::build(p, crate::progress_row::Progress::new("summary-lines", "Changed lines seen", format!("{} of {}", f.lines_seen, f.lines_total), share(f.lines_seen, f.lines_total))).grow(1.0).min_w(0.0));
     // The notes themselves, under the figures: where each is and what it says (the notes list has the same, and presses to jump).
     let notes_here = v.listed_notes();
     let notes_section = (!notes_here.is_empty()).then(|| {
@@ -394,7 +412,7 @@ fn summary(s: &Rundr, v: &ChangeView, p: &'static Pal, active: usize) -> Vec<El>
             .key("summary-notes")
             .w_full()
             .child(popover::group_header(p, LIST, "summary-notes-head".to_owned(), "Notes", 0.0))
-            .child(col().key("summary-notes-list").w_full().max_h(3.5 * LIST.row_h).min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).children(rows))
+            .child(crate::scrolls::area(p, "summary-notes-list", crate::scrolls::Cue::List, col().w_full().max_h(3.5 * LIST.row_h).min_h(0.0), col().w_full().children(rows)))
     });
     let active = active.min((summary.looks.len() + summary.hunks.len()).saturating_sub(1));
     let hunk_active = active.checked_sub(summary.looks.len());
@@ -421,7 +439,7 @@ fn summary(s: &Rundr, v: &ChangeView, p: &'static Pal, active: usize) -> Vec<El>
                 .on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.change_jump_hunk(file, hunk, tx)),
         );
     }
-    let list = keyed(col().key("summary-list").w_full().gap(LIST.row_gap).max_h(7.5 * LIST.row_h).min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).children(rows));
+    let list = crate::scrolls::area(p, "summary-list", crate::scrolls::Cue::List, keyed(col().w_full().max_h(7.5 * LIST.row_h).min_h(0.0)), col().w_full().gap(LIST.row_gap).children(rows));
     // A walkthrough carried from an earlier range says so here and in the export: how many of its excerpts no longer match.
     let stale = v.all_ref().walkthrough.as_ref().and_then(rundr_explain::lineage::stale_note).map(|words| text(words).font(UI_SMALL.lh(18.0)).color(p.muted).key("summary-stale").wrap());
     // The change by kind: files, lines and lines seen of each, and the total (see `kinds`).
@@ -436,6 +454,9 @@ fn summary(s: &Rundr, v: &ChangeView, p: &'static Pal, active: usize) -> Vec<El>
     // "Send review…", where sending is allowed (Settings): it opens a preview and sends nothing itself.
     if let Some(send) = s.change_front().and_then(|id| super::next::summary::send_button(s, nk, p, id)) {
         spec = spec.button(send);
+    }
+    if v.notes.count() > 0 {
+        spec = spec.button(super::next::tell::button(p));
     }
     spec = spec.button(cancel(p, "summary-close", "Close", Rundr::change_panel_close)).button(primary(p, "export", "Export notes", |s: &mut Rundr, tx: &mut Tx| s.change_export(tx)));
     dialog::layer(s, p, window(s), spec)

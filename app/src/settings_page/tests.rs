@@ -39,7 +39,7 @@ fn window_sized(name: &str, size: (f32, f32), section: Section) -> (Runtime<Rund
 /// A window tall enough to hold a whole section, so that every control is on screen and pressable: the Appearance section holds 47 theme cards, and the
 /// Shortcuts section a row for every command.
 fn window(name: &str, section: Section) -> (Runtime<Rundr>, crate::tmp::Tmp) {
-    window_sized(name, (1280.0, if section == Section::Shortcuts { 9000.0 } else { 4500.0 }), section)
+    window_sized(name, (1280.0, if section == Section::Shortcuts { 12000.0 } else { 4500.0 }), section)
 }
 
 /// A window whose settings are `settings` and whose offer is `offer`, at `size`, on the Walkthrough section.
@@ -120,6 +120,16 @@ fn every_field_of_the_settings_has_a_row_and_every_row_names_fields_that_exist()
 }
 
 #[test]
+fn developer_is_the_last_section_and_holds_the_frame_rewind_row_and_no_other_tool_row_moved_into_it() {
+    assert_eq!(Section::ALL.last(), Some(&Section::Developer));
+    let keys = |section: Section| registry().into_iter().filter(|e| e.section == section).map(|e| e.key).collect::<Vec<_>>();
+    assert_eq!(keys(Section::Developer), ["dev-rewind"]);
+    assert!(keys(Section::Notifications).contains(&"tips") && keys(Section::Terminal).contains(&"dictation"), "tips and dictation stay where a person looks for them");
+    assert_eq!(Section::locate("dev-rewind"), Some((Section::Developer, Some("dev-rewind".to_owned()))), "a link to the row opens its section");
+    assert_eq!(Section::locate("developer"), Some((Section::Developer, None)));
+}
+
+#[test]
 fn every_row_is_drawn_in_its_section_and_keyed_as_its_entry_says() {
     for section in Section::ALL {
         if section == Section::Shortcuts {
@@ -183,6 +193,103 @@ fn the_page_opens_from_the_command_toggles_with_it_and_escape_or_any_tab_or_spac
     run(&mut rt, "app.settings", Value::Null);
     run(&mut rt, "app.zoom_in", Value::Null);
     assert!(rt.state.page.open, "a command that is about the window itself does not");
+}
+
+/// Runs the frames of `secs` seconds with the page's reveal polled before each, as the window's `poll` does.
+fn settle(rt: &mut Runtime<Rundr>, secs: f32) {
+    for _ in 0..(secs * 60.0).ceil() as usize {
+        rt.update(|s, tx| {
+            s.poll_reveal(tx);
+        });
+        rt.frame(1.0 / 60.0);
+    }
+}
+
+fn wash_of(rt: &Runtime<Rundr>, row: &str) -> Option<f32> {
+    rt.elements().iter().find(|e| e.key.as_deref() == Some("search-reveal") && e.path.contains(&format!("/{row}-reveal/")) && !e.exiting).map(|e| e.opacity)
+}
+
+#[test]
+fn a_row_opened_by_name_is_scrolled_to_lit_with_an_accent_wash_that_fades_and_leaves_no_state() {
+    let (mut rt, _home) = window_sized("reveal", (1280.0, 700.0), Section::Appearance);
+    assert!(wash_of(&rt, "walk-layout").is_none() && matches!(rt.state.page.lit, reveal::Lit::Idle), "nothing is lit to begin with");
+    // What the palette's "Settings: Walkthrough layout" runs.
+    rt.update(|s, tx| s.run_action("app.settings:walk-layout", tx));
+    settle(&mut rt, 0.1);
+    assert_eq!(rt.state.page.section, Section::Changes, "its section is shown");
+    // The scroll itself is the host's (it runs after the frame); `reveal_page_scrolls_to_the_row` in `app/tests/scrolls.rs` reads it back.
+    assert_eq!(rt.state.page.scroll_to.as_deref(), Some("walk-layout"), "the page was asked to scroll to it");
+    let lit = wash_of(&rt, "walk-layout").expect("the wash is behind the row");
+    assert!(lit > 0.9, "lit at once, the fade only just begun: {lit}");
+    assert!(wash_of(&rt, "change-layout").is_none(), "only that row");
+    // It fades over 1.8 s: part of the way, then gone, and the state with it.
+    settle(&mut rt, 0.9);
+    let part = wash_of(&rt, "walk-layout").expect("still fading");
+    assert!(part < 0.9 && part > 0.0, "part way down at 1 s: {part}");
+    settle(&mut rt, 1.6);
+    assert!(wash_of(&rt, "walk-layout").is_none() && matches!(rt.state.page.lit, reveal::Lit::Idle), "gone by 2.6 s, with nothing kept");
+}
+
+#[test]
+fn enter_in_the_search_and_a_section_pressed_while_it_has_hits_open_the_row_lit() {
+    let (mut rt, _home) = window("reveal-search", Section::Appearance);
+    tap(&mut rt, "settings-search");
+    rt.paste("whitespace");
+    frames(&mut rt, 3);
+    assert!(key(&mut rt, Key::Enter, Mods::default()));
+    settle(&mut rt, 0.1);
+    assert_eq!((rt.state.page.section, rt.state.page.search.text.as_str()), (Section::Changes, ""), "its page, the search cleared");
+    assert!(wash_of(&rt, "change-hide-whitespace").is_some(), "and the row the search found is lit");
+    // The rail's count of a section: pressing the section opens its first hit.
+    settle(&mut rt, 2.5);
+    tap(&mut rt, "settings-search");
+    rt.paste("sound");
+    frames(&mut rt, 3);
+    tap(&mut rt, "settings-nav-notifications");
+    settle(&mut rt, 0.1);
+    let first = reveal::hits("sound").into_iter().find(|e| e.section == Section::Notifications).expect("a hit in Notifications").key;
+    assert!(wash_of(&rt, first).is_some(), "{first} is lit");
+}
+
+#[test]
+fn every_row_of_the_page_is_in_the_palette_as_settings_and_its_name_and_opens_it() {
+    use crate::views::palette::{Pick, entries, visible};
+    let (rt, _home) = window_sized("palette-rows", (1280.0, 700.0), Section::Appearance);
+    let all = entries(&rt.state);
+    for e in registry().into_iter().filter(|e| (e.shown)()) {
+        let action = Pick::Action(format!("app.settings:{}", e.key));
+        let found = all.iter().find(|a| a.pick == action).unwrap_or_else(|| panic!("no palette entry opens {}", e.key));
+        assert!(found.title.starts_with(&format!("Settings: {}", e.title)) && found.kind == "Setting", "{}", found.title);
+    }
+    assert!(visible(&all, "", &[]).iter().all(|r| all[r.entry].kind != "Setting"), "an empty palette lists commands, not forty rows of the page");
+    let typed = visible(&all, "wrap long lines", &[]);
+    let titles: Vec<&str> = typed.iter().filter(|r| r.group == "Settings").map(|r| all[r.entry].title.as_str()).collect();
+    assert!(titles.contains(&"Settings: Wrap long lines (Changes)") && titles.contains(&"Settings: Wrap long lines (Files)"), "typing a row's name finds it, the two of one name by their section: {titles:?}");
+}
+
+/// The rows the tools and the Changes view's snapshots and rich blocks added (Developer › Frame rewind, Notifications › Tips, Terminal › Dictation, Changes › snapshots,
+/// Walkthrough › rich blocks) are in the palette like every other, and typing a row's name finds it and runs `app.settings:<row>`, which opens its section at the row.
+#[test]
+fn the_rows_the_tools_and_the_snapshots_and_rich_blocks_added_are_found_in_the_palette_by_their_names() {
+    use crate::views::palette::{Pick, entries, visible};
+    let (mut rt, _home) = window_sized("palette-added-rows", (1280.0, 700.0), Section::Appearance);
+    let all = entries(&rt.state);
+    let rows = [("dev-rewind", Section::Developer), ("tips", Section::Notifications), ("dictation", Section::Terminal), ("change-snapshots", Section::Changes), ("walk-rich-blocks", Section::Walkthrough)];
+    for (key, section) in rows {
+        let entry = registry().into_iter().find(|e| e.key == key).unwrap_or_else(|| panic!("no row {key}"));
+        assert_eq!(entry.section, section, "{key}");
+        let action = Pick::Action(format!("app.settings:{key}"));
+        let found = all.iter().find(|a| a.pick == action).unwrap_or_else(|| panic!("no palette entry opens {key}"));
+        assert!(found.title.starts_with(&format!("Settings: {}", entry.title)) && found.kind == "Setting", "{}", found.title);
+        let typed = visible(&all, entry.title, &[]);
+        assert!(typed.iter().any(|r| r.group == "Settings" && all[r.entry].pick == action), "typing {:?} lists the row: {:?}", entry.title, typed.iter().map(|r| all[r.entry].title.as_str()).collect::<Vec<_>>());
+        rt.update(|s, tx| {
+            s.run("app.settings", serde_json::json!({ "section": key }), tx);
+        });
+        frames(&mut rt, 4);
+        assert_eq!(rt.state.page.section, section, "{key}: the command opens its section");
+        assert!(has(&rt, key), "{key}: and the row is drawn");
+    }
 }
 
 #[test]
@@ -258,24 +365,47 @@ fn pressing_a_segment_sets_the_change_style_and_writes_it_to_settings_json_where
 }
 
 #[test]
-fn the_changes_view_is_a_chooser_of_classic_and_next_that_fits_its_row_and_sets_changes_ui_and_writes_it() {
+fn the_changes_view_is_two_picture_cards_that_fit_its_row_and_set_changes_ui_and_write_it() {
     let (mut rt, home) = window("changes-ui", Section::Appearance);
     assert_eq!(rt.state.settings.changes_ui, settings::ChangesUi::Classic, "classic unless it is chosen");
     let row = rect_in(&rt, "changes-ui", "changes-ui");
-    let group = rt.elements().iter().find(|e| e.role == "radiogroup" && e.path.contains("/changes-ui/")).expect("the chooser").rect;
-    assert!(group[0] + group[2] <= row[0] + row[2] + 0.5, "the control ends inside its row: {group:?} in {row:?}");
+    let group = rt.elements().iter().find(|e| e.role == "radiogroup" && e.path.contains("/changes-ui/")).expect("the group of cards").rect;
+    assert!(group[0] + group[2] <= row[0] + row[2] + 0.5, "the cards end inside their row: {group:?} in {row:?}");
     let words = rect_in(&rt, "changes-ui", "changes-ui-words");
-    assert!(words[0] + words[2] <= group[0], "and the words before it never run under it: {words:?} {group:?}");
-    let labels: Vec<String> = rt.elements().iter().filter(|e| e.role == "text" && e.path.contains("/changes-ui/") && e.path.contains("/segment")).filter_map(|e| e.text.clone()).collect();
-    assert_eq!(labels, ["Classic", "Next (preview)"]);
+    assert!(words[0] + words[2] <= group[0], "and the words before them never run under them: {words:?} {group:?}");
+    // OpenCode's cards (`mode_card.rs`): 120 wide, 78 tall, 10 apart.
+    let (first, second) = (rect_in(&rt, "changes-ui", "changes-ui-card-0"), rect_in(&rt, "changes-ui", "changes-ui-card-1"));
+    assert_eq!((first[2], first[3], second[2], second[3]), (120.0, 78.0, 120.0, 78.0), "{first:?} {second:?}");
+    assert_eq!(second[0] - (first[0] + first[2]), 10.0, "the cards are 10 apart");
+    let radios: Vec<(String, bool)> = rt.elements().iter().filter(|e| e.role == "radio" && e.path.contains("/changes-ui/")).map(|e| (e.label.clone().unwrap_or_default(), e.item_selected)).collect();
+    assert_eq!(radios, [("Classic".to_owned(), true), ("Next (preview)".to_owned(), false)], "one radio is the chosen one");
     assert_eq!(texts_in(&rt, "changes-ui-words")[0], "Changes view");
-    for (key, want, word) in [("segment1", settings::ChangesUi::Next, "next"), ("segment0", settings::ChangesUi::Classic, "classic")] {
-        let r = rect_in(&rt, "changes-ui", key);
+    for (n, want, word) in [(1, settings::ChangesUi::Next, "next"), (0, settings::ChangesUi::Classic, "classic")] {
+        let r = rect_in(&rt, "changes-ui", &format!("changes-ui-card-{n}"));
         press(&mut rt, r);
         assert_eq!(rt.state.settings.changes_ui, want);
         let text = std::fs::read_to_string(home.join("settings.json")).unwrap();
         assert!(text.contains(&format!(r#""changes_ui": "{word}""#)), "{text}");
+        let checks = rt.elements().iter().filter(|e| e.key.as_deref() == Some("check") && e.path.contains("/changes-ui/") && !e.exiting).count();
+        assert_eq!(checks, 1, "the chosen card has the check, and only it");
     }
+}
+
+#[test]
+fn the_layout_choices_are_picture_cards_too_and_write_their_settings() {
+    let (mut rt, home) = window("change-layout", Section::Changes);
+    type Chosen = fn(&settings::Settings) -> bool;
+    let rows: [(&str, Chosen); 2] = [("change-layout", |s| s.change_layout == settings::ChangeLayout::Split), ("walk-layout", |s| s.walk_layout == settings::WalkLayout::Play)];
+    for (key, chosen) in rows {
+        let cards: Vec<[f32; 4]> = (0..2).map(|i| rect_in(&rt, key, &format!("{key}-card-{i}"))).collect();
+        assert!(cards.iter().all(|c| c[2] == 120.0 && c[3] == 78.0), "{key}: {cards:?}");
+        let before = chosen(&rt.state.settings);
+        // A press on the card that is not the chosen one chooses it.
+        press(&mut rt, cards[usize::from(!before)]);
+        assert_eq!(chosen(&rt.state.settings), !before, "{key}: a press on the other card chooses it");
+    }
+    let on_disk = written(&home);
+    assert_eq!((on_disk.change_layout, on_disk.walk_layout), (rt.state.settings.change_layout, rt.state.settings.walk_layout), "what the next start reads");
 }
 
 #[test]
@@ -701,8 +831,8 @@ fn the_theme_row_shows_all_forty_seven_themes_as_cards_searches_them_and_pressin
     tap(&mut rt, "theme-nord");
     assert_eq!(rt.state.settings.color_theme, "nord");
     assert_eq!(written(&home).color_theme, "nord", "what the next start reads");
-    // (The theme in force is a process-wide setting that other tests' scenes reset as they build, so it is read back from a real run: `app/tests/themes.rs`.)
-    crate::theme::set_color_theme(opencode_ui::themes::DEFAULT);
+    assert_eq!(crate::theme::saved_color_theme(), "nord", "the theme in force is the one the card saved (it is this window's own: the theme is kept per thread)");
+    assert_eq!(crate::theme::color_theme(), "nord");
 }
 
 #[test]

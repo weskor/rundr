@@ -31,6 +31,10 @@ pub enum ToastAct {
     Agent(String),
     /// "Copy details": put this text (the toast's words) on the clipboard.
     Copy(String),
+    /// A tip card's button (`toolbox::tips`): run this action (a command, `files.open`) and close the card.
+    TipDo { label: String, action: String },
+    /// A tip card's "Don't show tips": the setting goes off.
+    TipOff,
 }
 
 /// The state `opencode-ui`'s engines keep for the window.
@@ -91,7 +95,19 @@ impl ToastHost for Rundr {
             ToastAct::Open(address) => ActionMeta { key: "toast-open", label: "Open request".to_owned(), dedup: address.clone() },
             ToastAct::Agent(address) => ActionMeta { key: "toast-agent", label: "Show agent".to_owned(), dedup: address.clone() },
             ToastAct::Copy(text) => ActionMeta { key: "toast-copy-details", label: "Copy details".to_owned(), dedup: text.clone() },
+            ToastAct::TipDo { label, action } => ActionMeta { key: "toast-tip-do", label: label.clone(), dedup: action.clone() },
+            ToastAct::TipOff => ActionMeta { key: "toast-tip-off", label: "Don't show tips".to_owned(), dedup: String::new() },
         }
+    }
+
+    /// A tip stays until its cross or one of its buttons (the tips' card has no Escape).
+    fn custom_action_blocks_escape(&self, action: &ToastAct) -> bool {
+        matches!(action, ToastAct::TipDo { .. } | ToastAct::TipOff)
+    }
+
+    /// Any card that left the stack: the tips' machine hears of its own.
+    fn on_closed(&mut self, id: u64) {
+        crate::toolbox::tips::closed(self, id);
     }
 
     fn on_custom_action(&mut self, id: u64, action: ToastAct, tx: &mut Tx) {
@@ -100,6 +116,8 @@ impl ToastHost for Rundr {
             ToastAct::Show(address) | ToastAct::Agent(address) => self.run("agent.focus", json!({ "terminal": address }), tx),
             ToastAct::Open(address) => crate::change::overview::open_url(&address),
             ToastAct::Copy(text) => tx.copy_rich(rune::ClipboardContent::new(text)),
+            ToastAct::TipDo { action, .. } => self.run_action(&action, tx),
+            ToastAct::TipOff => self.tips_off(),
         }
     }
 }

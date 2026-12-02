@@ -42,6 +42,7 @@ pub mod summary;
 pub mod stepsview;
 pub mod tree;
 pub mod walk;
+pub mod tell;
 #[cfg(test)]
 mod slice1b_tests;
 #[cfg(test)]

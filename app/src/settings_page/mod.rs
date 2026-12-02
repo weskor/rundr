@@ -7,6 +7,9 @@
 //! test reads that every field of `Settings` has a row) and a function that builds it. The sections are in files of their own; the shortcut editor's model is
 //! `keyedit`, its page is `shortcuts`.
 
+pub mod reveal;
+mod cards;
+mod narrow;
 mod appearance;
 mod changes;
 mod files;
@@ -20,14 +23,15 @@ pub mod shortcuts;
 mod terminal;
 #[cfg(test)]
 mod tests;
-mod themes;
+pub(crate) mod themes;
+mod tools;
 mod walkthrough;
 
 pub use models::Offer;
 
 use crate::settings::Settings;
 use crate::state::Rundr;
-use rune::{Cx, El, KeyEvent, ScrollSpec, TextEdit, Tx, col, icon, row, text};
+use rune::{Cx, El, KeyEvent, TextEdit, Tx, col, icon, row, text};
 use rune_kit::{ComboboxState, Kit, TextInput};
 use rune_theme_opencode::icons as ic;
 
@@ -43,10 +47,11 @@ pub enum Section {
     Notifications,
     Shortcuts,
     Machines,
+    Developer,
 }
 
 impl Section {
-    pub const ALL: [Section; 9] = [Section::Appearance, Section::Terminal, Section::Changes, Section::Files, Section::Requests, Section::Walkthrough, Section::Notifications, Section::Shortcuts, Section::Machines];
+    pub const ALL: [Section; 10] = [Section::Appearance, Section::Terminal, Section::Changes, Section::Files, Section::Requests, Section::Walkthrough, Section::Notifications, Section::Shortcuts, Section::Machines, Section::Developer];
 
     /// The name the rail, the keys and `app.settings:<section>` use.
     pub fn id(self) -> &'static str {
@@ -60,6 +65,7 @@ impl Section {
             Section::Notifications => "notifications",
             Section::Shortcuts => "shortcuts",
             Section::Machines => "machines",
+            Section::Developer => "developer",
         }
     }
 
@@ -74,6 +80,7 @@ impl Section {
             Section::Notifications => "Notifications",
             Section::Shortcuts => "Shortcuts",
             Section::Machines => "Machines",
+            Section::Developer => "Developer",
         }
     }
 
@@ -88,6 +95,7 @@ impl Section {
             Section::Notifications => "What rundr tells you about, and how",
             Section::Shortcuts => "Customize shortcuts for every command, in the window and in the Changes view",
             Section::Machines => "This computer and the machines you reach over ssh",
+            Section::Developer => "Aids for debugging the window itself: off unless you are chasing a glitch",
         }
     }
 
@@ -102,6 +110,7 @@ impl Section {
             Section::Notifications => &ic::NOTIFICATIONS,
             Section::Shortcuts => &ic::KEYBOARD,
             Section::Machines => &ic::SERVER,
+            Section::Developer => &ic::CODE_SLASH,
         }
     }
 
@@ -143,7 +152,7 @@ pub fn always() -> bool {
 
 /// Every entry, in the page's order.
 pub fn registry() -> Vec<&'static Entry> {
-    [appearance::ENTRIES, terminal::ENTRIES, open_in::ENTRIES, changes::ENTRIES, files::ENTRIES, requests::ENTRIES, walkthrough::ENTRIES, notifications::ENTRIES, machines::ENTRIES].into_iter().flatten().collect()
+    [appearance::ENTRIES, terminal::ENTRIES, open_in::ENTRIES, changes::ENTRIES, files::ENTRIES, requests::ENTRIES, walkthrough::ENTRIES, notifications::ENTRIES, machines::ENTRIES, tools::ENTRIES].into_iter().flatten().collect()
 }
 
 /// What the page keeps: where it is, what is typed into its fields, what the model chooser read.
@@ -176,6 +185,8 @@ pub struct Page {
     pub voice_language: String,
     pub voice_box: ComboboxState,
     pub shortcuts: shortcuts::State,
+    /// The row a search or the palette opened, while it is lit and fading (`reveal`).
+    pub lit: reveal::Lit,
 }
 
 impl Default for Page {
@@ -201,6 +212,7 @@ impl Default for Page {
             voice_language: String::new(),
             voice_box: ComboboxState::default(),
             shortcuts: shortcuts::State::default(),
+            lit: reveal::Lit::Idle,
         }
     }
 }
@@ -248,6 +260,9 @@ impl Rundr {
             self.page.section = section;
             self.page.search = TextEdit::new("");
             self.page.scroll_to = scroll;
+            if let Some(key) = self.page.scroll_to.clone().filter(|key| registry().iter().any(|e| e.key == key)) {
+                self.reveal_setting(&key);
+            }
         }
         // Whatever is fixed in there (a login, a model) is met when the page closes: what will be used is found again.
         self.forget_walk_plan();
@@ -257,6 +272,7 @@ impl Rundr {
     pub fn close_settings(&mut self) {
         if self.page.open {
             self.page.open = false;
+            self.page.lit = reveal::Lit::Idle;
             self.page.shortcuts.capture = shortcuts::Capture::Idle;
             self.page.search = TextEdit::new("");
             self.forget_walk_plan();
@@ -279,6 +295,11 @@ impl Rundr {
         }
         if shortcuts::key(self, ev, tx) {
             return true;
+        }
+        // Enter in the search opens the first row it found: its page, scrolled to it and lit.
+        if ev.key == rune::Key::Enter && ev.mods == rune::Mods::default() && self.page.search.focused && !self.page.search.text.trim().is_empty() {
+            let query = self.page.search.text.trim().to_owned();
+            return self.reveal_hit(&query, None);
         }
         if ev.key == rune::Key::Escape && ev.mods == rune::Mods::default() {
             if !self.page.search.text.is_empty() {
@@ -324,7 +345,7 @@ fn cards(s: &Rundr, k: &Kit, layer: &mut Vec<El>, entries: &[&'static Entry], ti
     for (section, group) in order {
         let mut rows: Vec<El> = Vec::new();
         for e in entries.iter().filter(|e| e.section == section && e.group == group) {
-            rows.extend((e.build)(s, k, layer));
+            rows.extend(reveal::rows_of(s, k, e, (e.build)(s, k, layer)));
         }
         let title = if title_with_section { format!("{} \u{b7} {group}", section.title()) } else { group.to_owned() };
         out.push(rows::heading(k, group_key(section, group), &title));
@@ -409,6 +430,20 @@ fn shortcuts_row(k: &Kit, r: &crate::keyedit::Row) -> El {
         .child(keys)
 }
 
+/// The search field of the rail, and of the bar of a narrow window.
+fn search_field(s: &Rundr, k: &Kit) -> El {
+    TextInput::new(&s.page.search)
+        .placeholder("Search settings")
+        .label("Search settings")
+        .leading_icon(&ic::MAGNIFYING_GLASS)
+        // As wide as its container leaves it (the kit's field is 280 by default, which is wider than a rail of 200).
+        .width(None)
+        .on_edit(|s: &mut Rundr| &mut s.page.search)
+        .on_key(|_: &mut Rundr, _: &KeyEvent, _: &mut Tx| false)
+        .build(k)
+        .key("settings-search")
+}
+
 /// The rail: Back to app, the search, and a row per section (with how many rows of it the search finds, while there is one).
 fn rail(s: &Rundr, k: &Kit, query: &str, width: f32) -> El {
     let c = &k.c;
@@ -427,16 +462,7 @@ fn rail(s: &Rundr, k: &Kit, query: &str, width: f32) -> El {
         .child(icon(&ic::ARROW_LEFT, 16.0).color(c.icon_muted))
         .child(text("Back to app").font(k.ty.ui).color(c.text_muted));
     let back = crate::views::tip(back, "Back to app (Escape)");
-    let search = TextInput::new(&s.page.search)
-        .placeholder("Search settings")
-        .label("Search settings")
-        .leading_icon(&ic::MAGNIFYING_GLASS)
-        // As wide as the rail leaves it (the kit's field is 280 by default, which is wider than a rail of 200).
-        .width(None)
-        .on_edit(|s: &mut Rundr| &mut s.page.search)
-        .on_key(|_: &mut Rundr, _: &KeyEvent, _: &mut Tx| false)
-        .build(k)
-        .key("settings-search");
+    let search = search_field(s, k);
     let counts: Vec<usize> = Section::ALL.iter().map(|sec| if query.is_empty() { 0 } else { registry().iter().filter(|e| e.section == *sec && (e.shown)() && matches(e, query)).count() }).collect();
     let mut list = col().key("settings-nav").w_full().gap(2.0);
     for (i, section) in Section::ALL.into_iter().enumerate() {
@@ -454,10 +480,17 @@ fn rail(s: &Rundr, k: &Kit, query: &str, width: f32) -> El {
             .radius(6.0)
             .fill(if on { c.layer_02 } else { rune::Color::TRANSPARENT })
             .hover(if on { c.layer_02 } else { c.hover })
-            .on_press(move |s: &mut Rundr| {
-                s.page.section = section;
-                s.page.search = TextEdit::new("");
-                s.page.shortcuts.capture = shortcuts::Capture::Idle;
+            .on_press({
+                // While a search shows its counts, a section opens on the first row of it the search found, lit.
+                let query = query.to_owned();
+                move |s: &mut Rundr| {
+                    if !query.is_empty() && s.reveal_hit(&query, Some(section)) {
+                        return;
+                    }
+                    s.page.section = section;
+                    s.page.search = TextEdit::new("");
+                    s.page.shortcuts.capture = shortcuts::Capture::Idle;
+                }
             })
             .child(icon(section.icon(), 16.0).color(if on { c.icon_base } else { c.icon_muted }))
             .child(text(section.title()).font(k.ty.ui).color(if on { c.text_base } else { c.text_muted }).truncate().grow(1.0));
@@ -496,8 +529,14 @@ pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>) -> El 
             }
         });
     }
-    let column = col().key("settings-column").w_full().max_w(720.0).px(24.0).pt(24.0).pb(48.0).gap(24.0).children(blocks);
-    let scroll = col().key("settings-scroll").grow(1.0).h_full().min_w(0.0).scroll(ScrollSpec { stick_bottom: false }).child(row().w_full().justify_center().child(column));
-    let page = row().key("settings-page").w_full().h_full().radius(8.0).fill(c.bg_base).clip_rounded(8.0).child(rail(s, k, &query, rail_width)).child(scroll);
+    let narrow = crate::narrow::is(s);
+    let column = col().key("settings-column").w_full().max_w(720.0).px(if narrow { 12.0 } else { 24.0 }).pt(24.0).pb(48.0).gap(24.0).children(blocks);
+    let scroll = crate::scrolls::area(crate::theme::pal(k.dark), "settings-scroll", crate::scrolls::Cue::Body, col().grow(1.0).h_full().min_w(0.0), row().w_full().justify_center().child(column));
+    // A narrow window has no room for the rail beside the page: the bar at the top has its sections as a menu (`narrow`).
+    let page = if narrow {
+        col().key("settings-page").w_full().h_full().radius(8.0).fill(c.bg_base).clip_rounded(8.0).child(narrow::bar(s, k, !query.is_empty())).child(narrow::search(s, k)).child(scroll)
+    } else {
+        row().key("settings-page").w_full().h_full().radius(8.0).fill(c.bg_base).clip_rounded(8.0).child(rail(s, k, &query, rail_width)).child(scroll)
+    };
     col().key("main").grow(1.0).w_full().min_w(0.0).min_h(0.0).pr(8.0).pb(8.0).fill(c.bg_deep).child(page)
 }

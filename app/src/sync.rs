@@ -34,6 +34,7 @@ impl Rundr {
         if self.tracker.track(&rows, rundr_core::model::now_ms()) || self.tracker.prune_pins(&self.kids()) {
             self.save_tracker();
         }
+        self.since_observe(&rows);
         let kids = self.kids();
         if crate::agents::forget_ended(&mut self.ui.agents_open, &kids) {
             self.save_ui();
@@ -122,7 +123,11 @@ impl Rundr {
         // Last, so a toast a watcher just queued shows now. They keep their own wakes, so they
         // run on every poll, not twice a second.
         let toasts = self.pump_toasts(tx);
-        watched || toasts
+        let reveal = self.poll_reveal(tx);
+        // Where the window is, for the history (it draws nothing), and a tab held over another long enough to combine (it draws the ring).
+        self.nav_observe(tx.clock());
+        let held = self.poll_drag(tx);
+        watched || toasts || reveal || held
     }
 
     /// The twice-a-second work: settings.json and keys.json (live reload) and the agents' ages.

@@ -44,6 +44,8 @@ pub enum Source {
     Commit(CommitInfo),
     /// What is on disk against HEAD, before it is committed (see `uncommitted`).
     Worktree,
+    /// What changed in the working tree since a snapshot of it: since the agent last stopped, or since the person last looked (see `since`).
+    Since(super::since::Kind),
 }
 
 /// Which source a request names.
@@ -54,6 +56,8 @@ pub enum Pick {
     Commit(Sha),
     /// The uncommitted changes of the worktree.
     Worktree,
+    /// What changed since a snapshot of the working tree (see `since`).
+    Since(super::since::Kind),
 }
 
 /// Where the list of commits stands.
@@ -178,7 +182,7 @@ impl Commits {
         }
         // The list is newest first; slot k (1 to n) is the k-th commit in the order they were written, so `list[n - k]`.
         let at = match from {
-            Source::All => 0,
+            Source::All | Source::Since(_) => 0,
             Source::Commit(c) => self.index_of(&c.sha).map_or(0, |i| n - i),
             Source::Worktree => n + 1,
         };
@@ -215,7 +219,7 @@ impl ChangeView {
     pub fn commit(&self) -> Option<&CommitInfo> {
         match &self.source {
             Source::Commit(c) => Some(c),
-            Source::All | Source::Worktree => None,
+            Source::All | Source::Worktree | Source::Since(_) => None,
         }
     }
 
@@ -248,6 +252,7 @@ impl ChangeView {
     pub fn source_text(&self) -> String {
         let all = self.all_ref();
         match &self.source {
+            Source::Since(kind) => super::since::short_title(*kind).to_owned(),
             Source::All => super::commitpick::ALL.to_owned(),
             Source::Worktree => match self.index.as_ref().map(|i| i.files.len()) {
                 Some(0) => format!("{} \u{b7} {}", super::uncommitted::TITLE, super::uncommitted::CLEAN.to_lowercase()),
@@ -453,6 +458,7 @@ impl Rundr {
     pub fn change_pick_source(&mut self, space: &str, want: Pick, tx: &mut Tx) -> Result<(), String> {
         match &want {
             Pick::Worktree => return self.change_pick_worktree(space, tx),
+            Pick::Since(kind) => return self.change_pick_since(space, *kind, tx),
             // Back to All changes, which a range with no commits has too: the uncommitted changes of a branch with nothing committed yet are the one thing it can leave.
             Pick::All if self.changes.get(space).is_some_and(|v| !v.on_range() && v.all_ref().change.is_some()) => {
                 self.change_leave_commit(space, tx);
@@ -464,7 +470,7 @@ impl Rundr {
         let all = v.all_ref();
         match want {
             // Taken above: it needs no commits to be read.
-            Pick::Worktree => Ok(()),
+            Pick::Worktree | Pick::Since(_) => Ok(()),
             Pick::All => {
                 if !v.on_range() {
                     self.change_leave_commit(space, tx);
@@ -623,6 +629,8 @@ impl Rundr {
             }
             "all" => self.change_pick_source(&space, Pick::All, tx),
             "worktree" => self.change_pick_source(&space, Pick::Worktree, tx),
+            super::since::STOPPED_ID => self.change_pick_source(&space, Pick::Since(super::since::Kind::Stopped), tx),
+            super::since::LOOK_ID => self.change_pick_source(&space, Pick::Since(super::since::Kind::Look), tx),
             prefix => {
                 let all = self.changes.get(&space).map(ChangeView::all_ref).ok_or("the change is not loaded")?;
                 let mut found = all.commits.list.iter().filter(|c| prefix.len() >= 4 && c.sha.starts_with(prefix));

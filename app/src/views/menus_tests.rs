@@ -1,6 +1,6 @@
 //! The right-click menus, in process: a secondary press on each surface (the terminal, a space, an agent, a sub-agent, a tab, the Changes tab) opens
 //! `opencode-ui`'s drawn menu with the rows it should have. On Linux and anywhere else rune has no pop-up menu, the old `tx.popup_menu` opened nothing at
-//! all (`.desk/proof/wave1/menus/00-before-linux-right-click-space.png`): this is the regression test for that, and for the keys, Escape and focus.
+//! all (a right-click on a space opened no menu): this is the regression test for that, and for the keys, Escape and focus.
 
 use crate::settings;
 use crate::state::{Host, Rundr};

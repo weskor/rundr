@@ -53,8 +53,6 @@ use tree::TreeState;
 pub const FILES_TAB: &str = "rundr:files";
 /// How often the open files and folders are looked at while the pane is in front and the window is active, in seconds of the window's clock.
 pub const POLL: f64 = 2.0;
-/// The pane's width under which the tree and the file are not side by side: the tree is the whole body until a file is open, and a tree toggle shows it again.
-pub const NARROW: f32 = 640.0;
 /// The tree column's default, least and greatest width.
 pub const TREE_DEFAULT: f32 = 280.0;
 pub const TREE_MIN: f32 = 200.0;

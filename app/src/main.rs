@@ -10,6 +10,9 @@ mod change;
 mod commands;
 mod core_sync;
 mod dispatch;
+mod drag;
+mod narrow;
+mod nav;
 mod folders;
 mod files;
 mod fonts;
@@ -27,12 +30,15 @@ mod process_cwd;
 mod programs;
 mod requests;
 mod scenes;
+mod progress_row;
+mod scrolls;
 mod settings;
 mod settings_page;
 mod space_colors;
 mod spaces;
 mod speech;
 mod state;
+mod stories;
 mod sync;
 mod terms;
 mod term_find;
@@ -43,6 +49,7 @@ mod theme;
 mod theme_picker;
 mod titles;
 mod toasts;
+mod toolbox;
 mod views;
 mod worktree;
 mod worktree_dialog;
@@ -83,7 +90,8 @@ fn on_key(s: &mut Rundr, ev: &KeyEvent, tx: &mut Tx) -> bool {
 fn poll(s: &mut Rundr, _t: f64, tx: &mut Tx) -> bool {
     fonts::apply(&s.settings, tx);
     tx.animated();
-    s.poll(tx)
+    let tools = toolbox::poll(s, tx);
+    s.poll(tx) || tools
 }
 
 /// Text from an input method goes to the terminal that has the keyboard.
@@ -117,6 +125,7 @@ fn on_focus(s: &mut Rundr, active: bool, tx: &mut Tx) {
 /// The window was hidden or minimised, or shown again: no toast's time runs while it is hidden.
 fn on_visibility(s: &mut Rundr, shown: bool, tx: &mut Tx) {
     s.toasts_visibility(shown, tx);
+    toolbox::visibility(s, shown);
 }
 
 fn on_quit(s: &mut Rundr, _tx: &mut Tx) {
@@ -124,6 +133,7 @@ fn on_quit(s: &mut Rundr, _tx: &mut Tx) {
     s.speech_stop();
     s.change_generate_stop_all();
     s.change_flush(true);
+    toolbox::quit(s);
     s.save_ui();
 }
 
@@ -136,6 +146,19 @@ fn main() {
         let mut io = rundr_explain::cli::Io::from_process();
         std::process::exit(rundr_explain::cli::run(&rest, &mut io));
     }
+    // `--list-stories` lists the story playground's components and leaves; `--story NAME` is `--scene story` for that story (`stories`).
+    let argv: Vec<String> = std::env::args().skip(1).collect();
+    if argv.iter().any(|a| a == "--list-stories") {
+        print!("{}", stories::list());
+        return;
+    }
+    let story_argv = match stories::rewrite(&argv) {
+        Ok(argv) => argv,
+        Err(why) => {
+            eprintln!("{why}");
+            std::process::exit(2);
+        }
+    };
     #[cfg(target_os = "macos")]
     rundr_core::core_bin::fill_path();
     rune::prewarm_gpu();
@@ -159,6 +182,9 @@ fn main() {
         // goes field, Add note, Cancel (Windows and Linux always do).
         .tab_visits_controls(true)
         .on_quit(on_quit);
+    if let Some(argv) = story_argv {
+        app = app.args(argv);
+    }
     if views::titlebar::emulates_lights() {
         app = app.chrome(views::titlebar::emulated_chrome());
     }

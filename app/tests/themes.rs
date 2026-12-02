@@ -241,18 +241,20 @@ fn where_is(shot: &Shot, text: &Text) -> Option<[f64; 4]> {
     Some(Shot::rect(shot.ending(text.path)?))
 }
 
+/// Every theme's id, the default first, as the picker lists them.
+fn all_theme_ids() -> Vec<String> {
+    let ids = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../vendor/opencode/apps/desktop/assets/themes.json")).unwrap();
+    let all: Vec<Value> = serde_json::from_str(&ids).unwrap();
+    let mut ids: Vec<String> = all.iter().filter_map(|t| t["id"].as_str().map(str::to_owned)).collect();
+    ids.sort_by_key(|id| id != "oc-2");
+    ids
+}
+
 fn theme_ids() -> Vec<String> {
     // `RUNDR_THEMES=a,b` narrows the sweep (to look at one theme); the test itself always runs every theme.
     match std::env::var("RUNDR_THEMES") {
         Ok(list) if !list.is_empty() => list.split(',').map(str::to_owned).collect(),
-        _ => {
-            let ids = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../vendor/opencode/apps/desktop/assets/themes.json")).unwrap();
-            let all: Vec<Value> = serde_json::from_str(&ids).unwrap();
-            let mut ids: Vec<String> = all.iter().filter_map(|t| t["id"].as_str().map(str::to_owned)).collect();
-            // The default first, as the picker lists it.
-            ids.sort_by_key(|id| id != "oc-2");
-            ids
-        }
+        _ => all_theme_ids(),
     }
 }
 
@@ -304,7 +306,7 @@ fn sweep() -> Vec<Measure> {
 }
 
 /// What a render says of a theme's texts, against the list of themes whose texts fall short (`themes_known.txt`, one `theme appearance scene: text` a line,
-/// measured, not chosen: the findings `.desk/proof/wave1/DONE.md` lists). A text below its role's ratio that is not on the list fails the test, and so does one
+/// measured, not chosen: the ink is what each theme gives that role). A text below its role's ratio that is not on the list fails the test, and so does one
 /// on the list that now clears it; a text within 0.05 of its ratio is left alone either way (another platform's text rendering moves the ink by that much).
 #[test]
 fn every_theme_draws_the_sidebar_a_terminal_the_palette_and_next_review_with_legible_text() {
@@ -316,7 +318,7 @@ fn every_theme_draws_the_sidebar_a_terminal_the_palette_and_next_review_with_leg
         }
         std::fs::write(path, table).unwrap();
     }
-    let known: Vec<&str> = include_str!("themes_known.txt").lines().filter(|l| !l.trim().is_empty() && !l.starts_with('#')).collect();
+    let known = known_shortfalls();
     let name = |m: &Measure| format!("{} {} {}: {}", m.theme, m.appearance, m.text.scene, m.text.what);
     let short: Vec<&Measure> = all.iter().filter(|m| m.ratio < m.text.least).collect();
     eprintln!("{} measurements, {} below their role's ratio (themes_known.txt lists {})", all.len(), short.len(), known.len());
@@ -326,4 +328,36 @@ fn every_theme_draws_the_sidebar_a_terminal_the_palette_and_next_review_with_leg
     assert!(cleared.is_empty(), "known short-fallers that now clear their ratio: take them off themes_known.txt: {cleared:?}");
     let missing: Vec<&&str> = known.iter().filter(|k| !all.iter().any(|m| name(m) == **k)).collect();
     assert!(missing.is_empty(), "themes_known.txt names texts that are not measured: {missing:?}");
+}
+
+/// What `themes_known.txt` lists, a text a line: `theme appearance scene: text`.
+fn known_shortfalls() -> Vec<&'static str> {
+    include_str!("themes_known.txt").lines().filter(|l| !l.trim().is_empty() && !l.starts_with('#')).collect()
+}
+
+/// How many texts `themes_known.txt` lists. The list is the findings of the sweep above, which holds every text it measures to its role's contrast
+/// except these; it can only shrink. The sweep already fails a text that falls short and is not listed, and one that is listed and now clears its ratio,
+/// but it cannot stop the next shortfall being added to the file to make it pass: this count does. A fixed text comes off the file and this number goes
+/// down with it (never up).
+const KNOWN_SHORTFALLS: usize = 100;
+
+#[test]
+fn the_list_of_known_shortfalls_only_shrinks() {
+    let n = known_shortfalls().len();
+    assert!(n <= KNOWN_SHORTFALLS, "themes_known.txt lists {n} texts, more than the {KNOWN_SHORTFALLS} it was held to: fix the text's colour in the theme instead of listing it");
+    assert!(n >= KNOWN_SHORTFALLS, "themes_known.txt lists {n} texts, fewer than {KNOWN_SHORTFALLS}: lower KNOWN_SHORTFALLS to {n} so the list cannot grow back");
+}
+
+#[test]
+fn every_known_shortfall_names_a_theme_an_appearance_a_scene_and_a_text_that_are_measured_and_none_twice() {
+    let ids = all_theme_ids();
+    let mut seen = std::collections::HashSet::new();
+    for line in known_shortfalls() {
+        let (head, what) = line.split_once(": ").unwrap_or_else(|| panic!("{line:?}: not `theme appearance scene: text`"));
+        let [theme, appearance, scene] = head.split(' ').collect::<Vec<_>>()[..] else { panic!("{line:?}: not `theme appearance scene: text`") };
+        assert!(ids.iter().any(|i| i == theme), "{line:?}: no theme {theme:?}");
+        assert!(["dark", "light"].contains(&appearance), "{line:?}: no appearance {appearance:?}");
+        assert!(TEXTS.iter().any(|t| t.scene == scene && t.what == what), "{line:?}: no text {what:?} is measured in {scene:?}");
+        assert!(seen.insert(line), "{line:?} is listed twice");
+    }
 }

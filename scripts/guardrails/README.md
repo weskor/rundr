@@ -1,0 +1,46 @@
+# Guardrails
+
+Cheap, static checks for rules a reviewer would otherwise have to remember. They follow OpenCode (Rune)'s `scripts/guardrails.sh`: one entry, one
+line per check, a non-zero exit on any failure. Bash, coreutils and Node >= 18 only (no Python); the one step that uses cargo is named below.
+
+## Before pushing
+
+```sh
+scripts/guardrails.sh              # seven checks, about 5 s, plus one cargo test (the Settings rows) that is quick on a warm target/
+scripts/guardrails.sh --no-cargo   # the same without that cargo step (the line says "skipped")
+scripts/guardrails.sh dialog-size  # one check
+scripts/guardrails.sh -v           # every failure and every warning, not the first 40
+scripts/guardrails/selftest.sh     # the checks' own tests (a planted violation fails, a clean tree passes), about 4 s
+scripts/guardrails/lint.sh -j 1    # clippy, -D warnings: it compiles, so it is not in the fast set
+```
+
+Then the tests as always: `cargo test -p rundr -p rundr-explain -p rundr-term --no-fail-fast`, and `scripts/vendor-opencode.sh --check` when
+`vendor/opencode/` or its patches changed.
+
+## The checks
+
+| Check | Rule |
+|---|---|
+| `file-size` | Every tracked `.rs` under `app/` and `crates/` (not `vendor/`, not `target/`): **source** files warn over 800 lines, fail over 1,500. **Test** files (`tests/` folders, `tests.rs`, `*tests.rs`, `*_test.rs`) warn over 1,500, fail over 3,000. |
+| `dialog-size` | Every dialog takes an `opencode_ui::dialog::DialogSize` preset (`Spec::new(key, title, DialogSize::…, close)`, laid out by `widgets::sized_modal`), or is the sheet; never its own width or height. A `role("dialog")` surface outside a preset, a size literal of 380 or more in the function that draws one, and a `Spec::new` without a preset fail. `// dialog-size: ok` on a line lets it through. |
+| `tables-check` | Tables that must agree: every command of `commands.rs` is in the palette and in the shortcut editor, unless its own line in `COMMANDS` says otherwise: `internal(…)` (it needs a target only the control that runs it knows, or is a key of the Changes view: in neither) or `unkeyed(…)` (palette only: it writes or posts and is never on a key). Those two tables have no exception lines. `keys.json` and `keys.macos.json` name the same commands, all of them rundr's; every `Settings` field has a Settings page row (calls the Rust test `every_field_of_the_settings_has_a_row…`; the one cargo step); every scene of `--list-scenes` is drawn by a test, a script, or is listed as proof-only; `vendor/opencode/REV` is the rev of `opencode-i18n` and `opencode-search`; every `anomalyco/rune` dependency and patch is on one rev (`Cargo.toml` files and `Cargo.lock`). |
+| `theme-tokens` | No hex colour, `0xRRGGBB`, `Rgba`, `rgb(`, `Color::WHITE`/`BLACK`/`rgb…` in `app/src` outside `theme.rs` and test code. |
+| `no-direct-spawn` | Only the files listed in `spawn-seams.txt` start a process (`Command::new`, `spawn::command`) in `app/src`; each names its seam (`open_in::launch`, the git runner `git::run`/`git::capture`, ...). |
+| `forbidden` | `todo!`, `unimplemented!`, `dbg!`; `#[ignore]` without a reason string (and a doc test fenced ` ```ignore `); `println!`/`print!` outside CLI code; personal paths (`/home/<name>`, `/Users/<name>`, `C:\Users\<name>`) other than placeholder names; `*.ts.net` hostnames (not `*.example.ts.net`). `/home/<name>/.herdr` only in the files `forbidden-allow.txt` lists. |
+| `no-desk` | Nothing names `.desk` (the git-excluded working folder): a test's input is a fixture in a `fixtures/` folder next to the code that reads it, because a test that reads `.desk/` passes here and fails on a fresh clone. Documents that only say where a round of work was proven are listed with their number in `no-desk-allow.txt`. |
+
+## Ratchets
+
+Each check keeps its known violations in `scripts/guardrails/<check>-exceptions.txt` (`key | count | note`; `spawn-seams.txt`, `scenes-proof-only.txt`,
+`no-desk-allow.txt` and `tables-exceptions.txt` are the same kind). A check fails when
+
+- a key that is not in its file has a violation (new),
+- a listed key has more than its number (worse),
+- a listed key has fewer: **ratchet can be lowered**. Run `scripts/guardrails.sh <check> --update`, which writes the lower numbers and drops the keys that are
+  gone, and commit the file. So the files only shrink.
+
+Adding a line or raising a number needs `--update --allow-raise`: a reviewer should look at it, and the note says why it stays. A fix that makes a
+listed leftover go away is a fix for the file too.
+
+Test code (`tests/` folders, `*tests.rs`, and any `#[cfg(test)]` or `#[cfg(all(test, …))]` item) is blanked before the source checks read a file; so are
+comments, and string contents where the rule is about code. The scanner is `lib.mjs` (`scan`, `dropTests`); the self-test pins its edges.

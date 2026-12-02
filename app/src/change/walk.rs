@@ -397,6 +397,7 @@ impl Walk {
 
     /// The voice is on word `i` of the step: the position moves to its start when that is further on than where the clock has got to. A
     /// word the position is already in or past (a voice that says a word in two goes) changes nothing.
+    #[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
     pub fn heard(&mut self, i: usize) {
         self.voice_quiet = Some(0.0);
         let Some(start) = self.schedule().and_then(|s| s.words.get(i)).map(|w| w.start) else { return };
@@ -412,6 +413,7 @@ impl Walk {
     }
 
     /// The voice started speaking: from now on it is expected to report words.
+    #[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
     pub fn voice_started(&mut self) {
         self.voice_quiet.get_or_insert(0.0);
     }
@@ -423,6 +425,7 @@ impl Walk {
     }
 
     /// The voice finished the step's narration: the position is its end, and the rest before moving on is the clock's.
+    #[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
     pub fn heard_end(&mut self) {
         let total = self.total();
         if self.head.t < total {

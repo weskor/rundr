@@ -149,6 +149,8 @@ fn root(base: El, layer: Vec<El>, zoom: f32, window: Option<[f32; 2]>) -> El {
 }
 
 pub fn view(s: &Rundr, cx: &mut Cx<Rundr>) -> El {
+    // The pill lands on whole device pixels, as Chromium places a native thumb.
+    opencode_ui::scroller::set_device_scale(cx.env().scale);
     // The system's look is known here only: tell the state, which colours the terminals.
     if s.system_dark != cx.system_dark() {
         let now = cx.system_dark();
@@ -170,8 +172,14 @@ pub fn view(s: &Rundr, cx: &mut Cx<Rundr>) -> El {
     let lights = titlebar::lights(cx, zoom);
     s.lights.set(lights);
     cx.titlebar_height((titlebar::HEIGHT * zoom).max(30.0));
+    // The window's width in layout points (what the zoom leaves of it): under the breakpoint the layout is narrow (`narrow`).
+    s.narrow.measure(cx.layout_size("window").map_or(0.0, |size| size[0]) / zoom.max(0.01));
     if force_reduced_motion() {
         cx.reduced_motion(true);
+    }
+    // A story (`--story NAME`): one component alone on a neutral ground, in place of the window (`stories`).
+    if let Some(name) = s.toolbox.story {
+        return crate::stories::view(name, s, cx, k).transition(presence(k));
     }
     match &s.phase {
         Phase::Connecting => return failure::connecting(k).transition(presence(k)),
@@ -189,7 +197,7 @@ pub fn view(s: &Rundr, cx: &mut Cx<Rundr>) -> El {
     } else if s.files_front().is_some() {
         crate::files::view::build(s, cx, k, &mut layer)
     } else {
-        main_area::build(s, cx, k, &mut layer)
+        main_area::build(s, cx, k)
     };
     let work = col().key("work").grow(1.0).min_w(0.0).h_full().child(bar).child(main);
     let body = row()
@@ -198,11 +206,19 @@ pub fn view(s: &Rundr, cx: &mut Cx<Rundr>) -> El {
         .grow(1.0)
         .min_h(0.0)
         // The sidebar's width and what it moves (the tabs, the panes) reflow on the kit's folding spring.
-        .motion(k.motion.disclosure)
-        .child(sidebar::build(s, cx, k, &mut layer, band, lights))
-        .child(work)
-        .child(sidebar::resize_handle(s));
+        .motion(k.motion.disclosure);
+    // A narrow window has no sidebar beside the panes: it is a drawer over them (`narrow::drawer`), opened from the titlebar.
+    let body = if crate::narrow::is(s) {
+        crate::narrow::drawer(s, cx, k, band, lights, &mut layer);
+        body.child(work)
+    } else {
+        body.child(sidebar::build(s, cx, k, &mut layer, band, lights)).child(work).child(sidebar::resize_handle(s))
+    };
+    // The lifted tab or pane of a drag, and what it would land on (`drag`).
+    crate::drag::overlay(s, k, &mut layer);
     overlays::build(s, cx, k, &mut layer);
+    // The rewind scrubber, over everything while it is open (`toolbox::rewind`).
+    crate::toolbox::rewind::overlay(s, crate::theme::pal(dark), &mut layer);
     // `opencode-ui`'s menus and toast stack, and the tooltip look of the same palette's kit (which `k` is).
     s.next_floating(crate::theme::pal(dark), &mut layer);
     tooltips(cx, k);
@@ -213,6 +229,9 @@ pub fn view(s: &Rundr, cx: &mut Cx<Rundr>) -> El {
     let window = cx.layout_size("kit-root");
     // Hover lands at once, in both directions, for everything below, popups and the kit's controls included.
     let base = col().key("window").w_full().h_full().fill(k.c.bg_deep).hover_motion_within(Anim::INSTANT, Anim::INSTANT).child(body);
+    // Paused under the rewind scrubber; and, only while a dictation key is held, the one handler that hears its release.
+    let base = crate::toolbox::rewind::pause(s, base);
+    let base = if s.toolbox.dictation.holding() { base.on_key_up(crate::toolbox::dictation::key_up) } else { base };
     root(base, layer, zoom, window).on_key_preview(keys_stay_with_the_view_when_the_file_jump_closes).transition(presence(k))
 }
 

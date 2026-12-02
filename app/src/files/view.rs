@@ -10,11 +10,11 @@
 //!
 //! The strip's tabs are OpenCode's file tabs (28 pt, 6 pt corners, the shown one on `layer2`; a preview tab's name in italics, a close button on the shown
 //! one and on hover, a middle press closes). The tree is [`super::treeview`], the head and the body are here, a file's code or preview is [`super::code`] and
-//! [`super::preview`]. A pane under [`NARROW`](super::NARROW) wide shows the tree or the file, not both.
+//! [`super::preview`]. In a narrow window (`crate::narrow`) the pane shows the tree or the file, not both.
 
 use super::kind::Mode;
 use super::tabs::{Body, Notice, Tab};
-use super::{FilesPane, NARROW, TREE_DEFAULT, TREE_MAX, TREE_MIN};
+use super::{FilesPane, TREE_DEFAULT, TREE_MAX, TREE_MIN};
 use crate::change::next::frame::{BAR_H, CARD_RADIUS, CONTROL_H, INSET, state};
 use crate::state::Rundr;
 use opencode_ui::palette::Pal;
@@ -86,7 +86,8 @@ pub fn tree_width(s: &Rundr, space: &str, card_w: f32) -> f32 {
 
 fn pane_body(s: &Rundr, pane: &FilesPane, p: &'static Pal, space: &str, layer: &mut Vec<El>) -> El {
     let card_w = rune::memo::layout_size(CARD).map_or(f32::MAX, |z| z[0]);
-    let narrow = card_w < NARROW;
+    // Narrow when the window is (`narrow`): the card has the window less the sidebar and the margin, which is the breakpoint the Changes view's tree sheet uses.
+    let narrow = crate::narrow::is(s);
     let hidden = s.ui.files.get(space).is_some_and(|u| u.tree_hidden);
     let show_tree = if narrow { pane.narrow_tree || pane.tabs.list.is_empty() } else { !hidden };
     let show_file = !(narrow && show_tree);
@@ -390,7 +391,7 @@ fn notice(p: &'static Pal, space: &str, tab: &Tab) -> Option<El> {
 impl Rundr {
     /// The tree toggle: the tree column shows or hides (in a narrow pane, the tree and the file take turns).
     pub fn files_toggle_tree(&mut self, space: &str, tx: &mut Tx) {
-        let narrow = rune::memo::layout_size(CARD).is_some_and(|z| z[0] < NARROW);
+        let narrow = crate::narrow::is(self);
         if narrow {
             if let Some(p) = self.files.panes.get_mut(space) {
                 p.narrow_tree = !p.narrow_tree;

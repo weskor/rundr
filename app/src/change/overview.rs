@@ -599,8 +599,8 @@ impl ChangeView {
         self.all_ref().change.as_ref().and_then(|c| c.commits.first()).map(|c| (c.subject.as_str(), c.body.as_str()))
     }
 
-    /// The commits as rows of the page: the picker's own entries without "All changes".
+    /// The commits as rows of the page: the picker's own entries without "All changes" and the snapshot sources (which are not commits).
     pub fn overview_commits(&self, now_ms: u64) -> Vec<commitpick::Entry> {
-        commitpick::entries(self, now_ms).into_iter().skip(1).collect()
+        commitpick::entries(self, now_ms).into_iter().skip(1).filter(|e| super::since::kind_of_id(&e.id).is_none()).collect()
     }
 }

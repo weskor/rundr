@@ -107,7 +107,7 @@ fn the_sidebar_runs_the_windows_height_and_the_tabs_start_at_its_edge() {
         ("rail", ChromeInsets::default(), Sidebar::Rail, RAIL_WIDTH),
         ("rail, traffic lights", mac_insets(), Sidebar::Rail, rail_width(mac_insets().leading)),
     ] {
-        for size in [SIZE, (1280.0, 800.0), (720.0, 460.0)] {
+        for size in [SIZE, (1280.0, 800.0), (800.0, 460.0)] {
             let rt = window("sidebar", size, insets, sidebar);
             let (side, bar, main, work) = (rect(&rt, "sidebar"), rect(&rt, "titlebar"), rect(&rt, "main"), rect(&rt, "work"));
             assert_eq!(side, [0.0, 0.0, width, size.1], "{what} at {size:?}: the sidebar spans the window top to bottom");
@@ -118,6 +118,34 @@ fn the_sidebar_runs_the_windows_height_and_the_tabs_start_at_its_edge() {
             assert_eq!(rect(&rt, "sidebar-top")[3], bar[3], "{what} at {size:?}: one band's height");
             assert_eq!(rect(&rt, "sidebar-resize")[1..4], [0.0, 8.0, size.1], "{what} at {size:?}: the resize edge is the window's whole height");
         }
+    }
+}
+
+/// The test above used to draw a third, small window, 720 by 460; it is 800 by 460 now because a window under 768 points has no sidebar beside the panes (`narrow`): at the
+/// old size the window is narrow, the work column is the whole window with the toggle in the titlebar, and the sidebar is the drawer the toggle opens, over the panes, the
+/// window's whole height and 268 wide.
+#[test]
+fn at_720_by_460_the_sidebar_is_a_drawer_the_work_column_is_the_whole_window_and_the_toggle_opens_the_drawer() {
+    let size = (720.0, 460.0);
+    for (what, insets) in [("plain", ChromeInsets::default()), ("traffic lights", mac_insets())] {
+        let mut rt = window("sidebar", size, insets, Sidebar::Scene);
+        for _ in 0..30 {
+            rt.frame(1.0 / 60.0);
+        }
+        let has = |rt: &Runtime<Rundr>, key: &str| rt.elements().iter().any(|e| !e.exiting && e.key.as_deref() == Some(key));
+        assert!(rt.state.narrow.is_narrow(), "{what}: 720 is under the breakpoint");
+        assert!(!has(&rt, "sidebar") && !has(&rt, "sidebar-resize") && !has(&rt, "drawer"), "{what}: no sidebar beside the panes, and the drawer is shut");
+        let (bar, work) = (rect(&rt, "titlebar"), rect(&rt, "work"));
+        assert_eq!(work, [0.0, 0.0, size.0, size.1], "{what}: the work column is the whole window");
+        assert!(bar[0] + bar[2] <= size.0 + 0.5 && bar[1] == 0.0, "{what}: the tab strip fits the window");
+        let (x, y) = centre(rect(&rt, "titlebar-sidebar-toggle"));
+        press(&mut rt, x, y);
+        for _ in 0..60 {
+            rt.frame(1.0 / 60.0);
+        }
+        assert_eq!(rect(&rt, "drawer"), [0.0, 0.0, crate::narrow::DRAWER_W, size.1], "{what}: the toggle opens the sidebar as a drawer over the left edge, the window's whole height");
+        assert!(has(&rt, "spaces") && has(&rt, "agents"), "{what}: with the spaces and the agents in it");
+        assert_eq!(rect(&rt, "work"), work, "{what}: the work column did not move");
     }
 }
 

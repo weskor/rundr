@@ -10,7 +10,7 @@ use crate::space_colors;
 use crate::spaces::{self, Placed, Request, Tail};
 use crate::state::{RAIL_BELOW, Rundr, SIDEBAR_MAX, SIDEBAR_MIN};
 use crate::theme;
-use rune::{Cursor, Cx, Drag, El, Phase, ScrollSpec, SpringPair, Transition, Tx, col, el, row, text};
+use rune::{Cursor, Cx, Drag, El, Phase, SpringPair, Transition, Tx, col, el, row, text};
 use rune_kit::shell::{ROW_HEIGHT, SidebarHeader, SidebarRow};
 use rune_kit::{ControlSize, IconButton, IconButtonVariant, Kit};
 use crate::change::Entry;
@@ -50,10 +50,21 @@ fn ring(color: rune::Color) -> El {
     el().size(7.0, 7.0).radius(3.5).border(1.5, color)
 }
 
+/// A space's row as a place a tab can be dropped (`drag`): the sidebar says it built the row, and layout says where it is.
+fn drop_row(s: &Rundr, e: El, id: &str) -> El {
+    s.drag.rows_add(id);
+    let key = format!("space:{id}");
+    e.on_layout_tx(move |s: &mut Rundr, r: [f32; 4], tx: &mut Tx| {
+        s.drag.note(&key, r);
+        tx.live_only();
+    })
+}
+
 /// The sidebar: its top strip (`band` points tall, like the tab strip beside it, with `lights` points of the
 /// window's controls at its leading edge), then the spaces, the agents and the footer, or the rail.
 pub fn build(s: &Rundr, cx_: &mut Cx<Rundr>, k: &Kit, _layer: &mut Vec<El>, band: f32, lights: f32) -> El {
     let rail = s.rail();
+    s.drag.rows_begin();
     let width = s.sidebar_width();
     let st = theme::status(k.dark);
     let home = s.home();
@@ -87,13 +98,13 @@ fn top(s: &Rundr, k: &Kit, band: f32, rail: bool, lights: f32) -> El {
     strip.pr(8.0).child(el().grow(1.0)).child(toggle(s, k))
 }
 
-/// The button that folds the sidebar to its rail, or opens it again.
-fn toggle(s: &Rundr, k: &Kit) -> El {
+/// The button that folds the sidebar to its rail, or opens it again; in a narrow window it opens and closes the drawer.
+pub(super) fn toggle(s: &Rundr, k: &Kit) -> El {
     let button = IconButton::new(&rune_kit::shell::SIDEBAR)
         .control_size(ControlSize::Large)
         .variant(IconButtonVariant::GhostMuted)
         .label("Toggle sidebar")
-        .expanded(!s.rail())
+        .expanded(if crate::narrow::is(s) { s.narrow.drawer_open() } else { !s.rail() })
         .on_press(|s: &mut Rundr| s.toggle_sidebar())
         .build(k)
         .key("sidebar-toggle");
@@ -154,7 +165,9 @@ fn head(s: &Rundr, k: &Kit, rail: bool, lights: bool) -> El {
 // ---- the spaces ----------------------------------------------------------------
 
 fn scroll_list(k: &Kit, key: &'static str, inset: f32, rows: Vec<El>) -> El {
-    col().key(key).w_full().grow(1.0).min_h(0.0).px(inset).pb(8.0).motion(k.motion.disclosure).scroll(ScrollSpec { stick_bottom: false }).children(present(k, rows))
+    // At least 8 pt tall, as the list was with its own 8 pt of bottom padding: a window squeezed short leaves the first row a sliver to press.
+    let content = col().w_full().px(inset).pb(8.0).motion(k.motion.disclosure).children(present(k, rows));
+    crate::scrolls::area(crate::theme::pal(k.dark), key, crate::scrolls::Cue::Side, col().w_full().grow(1.0).min_h(8.0), content)
 }
 
 fn spaces_list(cx: &Ctx) -> El {
@@ -264,7 +277,7 @@ fn space_row(cx: &Ctx, items: &[spaces::Item], p: Placed, slot: Option<(usize, &
             },
         );
     }
-    let mut built = r.build(k).key(format!("space-{id}"));
+    let mut built = drop_row(s, r.build(k).key(format!("space-{id}")), &id);
     if let Some(request) = request {
         built = built.child(request_dot(cx, &id, request, depth));
     }
@@ -710,7 +723,7 @@ fn rail_list(cx: &Ctx) -> El {
         if matches!(word, "blocked" | "done" | "working") {
             e = e.child(dot(st.of(word)));
         }
-        rows.push(super::tip(space_menu(e, id.clone(), cx.requests.get(id).is_some_and(|r| r.url.is_some())), &name));
+        rows.push(super::tip(space_menu(drop_row(s, e, id), id.clone(), cx.requests.get(id).is_some_and(|r| r.url.is_some())), &name));
     }
     if rows.is_empty() {
         rows.push(col().key("no-spaces").w_full().px(12.0).py(8.0).child(text("\u{2026}").font(k.ty.small).color(c.text_faint)));

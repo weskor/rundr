@@ -159,6 +159,9 @@ fn saved(v: &ChangeView, p: &Pal, at: Row, n: usize, here: bool, menu_open: bool
     if let Some(words) = super::super::sendview::sent_words(&note, rundr_core::model::now_ms()) {
         c = c.child(text(words).font(SMALL).color(p.muted).key("sent"));
     }
+    if let Some(words) = super::super::tellnotes::told_words(&note, rundr_core::model::now_ms()) {
+        c = c.child(text(words).font(SMALL).color(p.muted).key("told"));
+    }
     c
 }
 
@@ -174,7 +177,7 @@ impl Rundr {
     /// do) and Copy reference. A key it does not use closes it and is the view's, and the wheel closes it.
     pub fn next_note_menu_open(&mut self, at: Row, n: usize, tx: &mut Tx) {
         self.next_card_press(at, tx);
-        let menu = Menu::new("Note").align(Align::End).min_width(160.0).item(cmd("edit", "Edit", "e", true)).item(cmd("delete", "Delete", "d d", true)).item(cmd("copy", "Copy reference", "", true));
+        let menu = Menu::new("Note").align(Align::End).min_width(160.0).item(cmd("edit", "Edit", "e", true)).item(cmd("delete", "Delete", "d d", true)).item(cmd("copy", "Copy reference", "", true)).item(cmd("tell", "Send to agent\u{2026}", "", true));
         self.next_menu(menu, &trigger_key(n), tx, move |s: &mut Rundr, id: Option<&str>, tx: &mut Tx| match id {
             Some("edit") => {
                 s.next_card_press(at, tx);
@@ -185,6 +188,11 @@ impl Rundr {
                 s.next_note_act(Act::NoteDelete, tx);
             }
             Some("copy") => s.next_note_copy(n, tx),
+            Some("tell") => {
+                if let Err(why) = s.change_tell_notes_open(Some(n)) {
+                    s.toast("Send notes to the agent", why, false, None);
+                }
+            }
             _ => {}
         });
     }

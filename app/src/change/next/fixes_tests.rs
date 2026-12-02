@@ -1,4 +1,4 @@
-//! Slice 2a, the polish the second round left (`.desk/proof/slice2a/fixes/fixes.md`): what can be read back from the elements of a frame (the tabs' gap, the
+//! Slice 2a, the polish the second round left: what can be read back from the elements of a frame (the tabs' gap, the
 //! hairline, the cards' padding, "Show all" under its text, the `⋯` of a note and its menu, the ghost button, the file header's chevron, the colours of the
 //! inks) and what the palette's inks measure under the WCAG ratio. What only a picture shows (the fold's text, the find bar's fill, a rule at scale 1) is in
 //! `app/tests/next.rs`.
@@ -237,7 +237,7 @@ fn the_more_button_opens_edit_delete_and_copy_reference_under_it_and_the_keys_ar
     let mut rt = drawn("more-menu", "next-notes", (1280.0, 800.0));
     let more = rect(&rt, MORE);
     tap(&mut rt, more);
-    assert_eq!(entries(&rt), ["Edit", "Delete", "Copy reference"]);
+    assert_eq!(entries(&rt), ["Edit", "Delete", "Copy reference", "Send to agent\u{2026}"]);
     assert_eq!(at(&rt.state), Row::Saved { f: 0, h: 0, n: 0 }, "the cursor went to the card");
     assert!(rt.state.next_menu_open() && rt.state.oc.popup.open_at("note-menu-0-trigger"));
     assert!(!rt.state.change_has_keys(), "while it is open the view has no keys");

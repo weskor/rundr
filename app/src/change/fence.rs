@@ -6,7 +6,8 @@
 
 use super::layout;
 use crate::state::Rundr;
-use rune::{El, Key, KeyEvent, ScrollSpec, Tx, col};
+use opencode_ui::palette::Pal;
+use rune::{El, Key, KeyEvent, Tx, col};
 
 /// How far `j`, `k` and the arrows scroll a body: a list row and a point.
 const LINE: f32 = layout::row::LIST;
@@ -17,10 +18,11 @@ pub fn window_h() -> f32 {
 }
 
 /// A scrolling body, keyed `key`, that holds `children` and answers to the keys (see the module): for a dialog with no list of its own.
-pub fn body(s: &Rundr, key: &'static str, children: impl IntoIterator<Item = El>) -> El {
+pub fn body(s: &Rundr, p: &Pal, key: &'static str, children: impl IntoIterator<Item = El>) -> El {
     let seen = s.dialog_scroll.clone();
     let hand = |s: &mut Rundr, ev: &KeyEvent, tx: &mut Tx| keys(s, ev, tx, key);
-    col().key(key).w_full().focusable(true).autofocus().scroll(ScrollSpec { stick_bottom: false }).on_scroll_offset(move |p: rune::ScrollPos| seen.set([p.offset[1], p.max[1], p.viewport[1]])).on_key(hand).children(children)
+    let viewport = col().w_full().shrink().min_h(0.0).focusable(true).autofocus().on_scroll_offset(move |pos: rune::ScrollPos| seen.set([pos.offset[1], pos.max[1], pos.viewport[1]])).on_key(hand);
+    crate::scrolls::area(p, key, crate::scrolls::Cue::Body, viewport, col().w_full().children(children))
 }
 
 /// The keys of [`body`]: where it goes, and whether the key was one of those.

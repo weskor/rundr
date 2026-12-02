@@ -1,0 +1,10 @@
+# path | sites | seam: the files of app/src that start a process, and the seam each one is or feeds. A new site fails; so does a file not listed here.
+# Seams: `open_in::launch` (editors, file managers), `git::run` / `git::capture` (git, and the core's `hc`; built with rundr_core::spawn::command, which
+# turns the Windows console window off), rundr_explain's forge runner (gh, glab: not in app/src), the agent and terminal spawner (rundr_core, not in app/src).
+# Refresh with scripts/guardrails.sh no-direct-spawn --update.
+app/src/alerts.rs | 2 | seam: alerts. `run` starts the first MP3 player that works (non-Windows) and `post` falls back to `osascript` on macOS; both are faked by `alerts::take_sent` in tests. Direct Command::new, not spawn::command: no console-window flag needed where they run
+app/src/git.rs | 1 | seam: the git runner. `git::run` builds the command with spawn::command and `git::capture` runs it with a deadline; worktree.rs and machine_add.rs hand their commands to `git::capture`
+app/src/machine_add.rs | 1 | seam: git::capture. `hc machine add` (the core binary) built with spawn::command and run by `git::capture`, stopped at ADD_TIMEOUT
+app/src/open_in.rs | 2 | seam: open_in::launch. `System::spawn` is the Launcher the tests replace; the other site is macOS's `bundles()` question to NSWorkspace through osascript
+app/src/scenes/files.rs | 2 | seam: scene fixtures. `git init` of the demo repository and `mkfifo` for the Files scenes; run only by `--scene`, never by the window
+app/src/worktree.rs | 1 | seam: git::capture. `git worktree add` built with spawn::command and run by `git::capture` at ADD_TIMEOUT

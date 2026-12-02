@@ -1,0 +1,7 @@
+# <rule>:<path> | count | note: what forbidden.mjs finds today. A listed entry may not get worse.
+# Refresh with scripts/guardrails.sh forbidden --update.
+personal-path:crates/rundr-explain/tests/gen_env.rs | 13 | fixture environments spelled with the author's home (/home/wes/...)
+personal-path:crates/rundr-explain/tests/model.rs | 1 | a fixture's repoRoot
+personal-path:crates/rundr-explain/tests/store.rs | 3 | a fixture's home folder
+personal-path:tools/explain-mr/tests/unit/gen/env.test.ts | 6 | the same fixture environments as gen_env.rs, in the TypeScript tool's tests
+personal-path:tools/explain-mr/tests/unit/main/launch.test.ts | 2 | a fixture home folder

@@ -1,0 +1,14 @@
+# path | violations | note: dialog-like surfaces (role `dialog`) that are not built through a DialogSize preset. A listed file may not get worse.
+# Every one is a popover, a palette or a dropdown anchored to its control, or the peek surface, sized by its content or its own width (360, 640...):
+# none is a modal dialog of the Spec::new kind (all 20 of those take a preset). The right fix is OpenCode's own popover or LIST preset, not DialogSize.
+# Refresh with scripts/guardrails.sh dialog-size --update.
+app/src/change/commitpick.rs | 1 | the commit list popover of the source picker (`popover::anchored`)
+app/src/change/next/files.rs | 1 | the file palette of the next view (OpenCode's LIST look, placed under the window's top)
+app/src/change/next/header.rs | 1 | the notices popover, 360 wide
+app/src/change/next/pop.rs | 1 | the notes popover of the next view
+app/src/change/next/source.rs | 1 | the source picker's popover of the next view
+app/src/change/next/stepsview.rs | 1 | the steps rail's popover, 360 wide
+app/src/change/readview.rs | 1 | the Read layout's dropdown
+app/src/files/jump.rs | 1 | the Files pane's "Go to file" palette (LIST look)
+app/src/views/overlays.rs | 1 | the peek surface (a header and a live terminal); the kit has no such surface
+app/src/views/palette.rs | 1 | the command palette (OpenCode's LIST look)

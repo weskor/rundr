@@ -60,14 +60,6 @@ impl Host {
     }
 }
 
-/// A terminal pane being dragged to a new place, and where it would land.
-pub struct PaneDrag {
-    pub pane: String,
-    /// The pointer has moved far enough for this to be a drag, not a click.
-    pub moving: bool,
-    pub target: Option<(String, Option<rundr_core::layout::Edge>)>,
-}
-
 /// A divider being dragged: the container and which gap.
 pub struct DividerDrag {
     pub container: String,
@@ -97,6 +89,10 @@ pub enum Overlay {
     LinkConfirm,
     /// Making a git worktree of the repository a space is in (`worktree_dialog`).
     NewWorktree,
+    /// The preview of "Send notes to the agent": the exact message, where it goes and the notes it holds (`change::tellnotes`).
+    TellNotes(Box<crate::change::tellnotes::Preview>),
+    /// "Search in files" over one space's folder (`toolbox::find_files`; its state is `Rundr.toolbox.find`).
+    FindFiles,
 }
 
 /// What's saved of the window itself, apart from the layout the core keeps: `ui.json`.
@@ -270,6 +266,8 @@ pub struct Rundr {
     /// How many times each folder (as `folder_for` names it) of this computer has been looked at by `folders`: bumped by every answer,
     /// which comes when a commit, a checkout or a fetch moved the repository, and as the periodic look. A chip older than it is read again.
     pub change_looks: HashMap<String, u64>,
+    /// What the Changes view's "Since…" sources know outside a view: which snapshots are being taken for which space (`change::since`).
+    pub since: crate::change::since::Hub,
     /// The spaces that were told this run that files now count as viewed only when they are ticked (`change::ChangeView::unticked_reads`): once each.
     pub change_told_viewed: std::collections::HashSet<String>,
     /// The walkthrough instructions the app knows of: which repository each space is in, what applies to each repository, the dialog's text
@@ -297,6 +295,8 @@ pub struct Rundr {
     pub tracker_written: String,
     /// The terminal safety guards and the find bar (`term_safety`, `term_find`).
     pub safety: crate::term_safety::Safety,
+    /// The window's tools that belong to no one view: frame rewind, tips, search in files, dictation (`toolbox`).
+    pub toolbox: crate::toolbox::Toolbox,
 
     pub terms: HashMap<String, TermSlot>,
     /// The terminal shown in a pane in place of its own (`terminal.show`), by pane.
@@ -318,7 +318,12 @@ pub struct Rundr {
     pub files: crate::files::Files,
     /// The keys help's search field (the `next` view's help is a list that is found in by typing: `change::next::dialogs`).
     pub help_search: rune::TextEdit,
-    pub pane_drag: Option<PaneDrag>,
+    /// The drags of tabs and panes: the machine, and where the last layout put what a drop can land on (`drag`).
+    pub drag: crate::drag::Drags,
+    /// The narrow window: what the view measured and the sidebar's drawer (`narrow`).
+    pub narrow: crate::narrow::Narrow,
+    /// Back and forward over the places visited (`nav`).
+    pub nav: crate::nav::Nav,
     pub divider_drag: Option<DividerDrag>,
     pub tabs: rune_kit::shell::TabDragState,
     pub reorder: rune_kit::shell::Reorder,
@@ -421,6 +426,7 @@ impl Rundr {
             change_dirty: None,
             change_chips: HashMap::new(),
             change_looks: HashMap::new(),
+            since: Default::default(),
             change_told_viewed: Default::default(),
             instructions: Default::default(),
             requests: Default::default(),
@@ -434,6 +440,7 @@ impl Rundr {
             tracker,
             tracker_written: String::new(),
             safety: Default::default(),
+            toolbox: Default::default(),
             terms: HashMap::new(),
             swapped: HashMap::new(),
             overlays: Vec::new(),
@@ -447,7 +454,9 @@ impl Rundr {
             oc: Default::default(),
             files: crate::files::Files::new(move || wake_files.update(|_, _| {})),
             help_search: rune::TextEdit::new(""),
-            pane_drag: None,
+            drag: Default::default(),
+            narrow: Default::default(),
+            nav: Default::default(),
             divider_drag: None,
             tabs: Default::default(),
             reorder: rune_kit::shell::Reorder::new().gap(2.0),
@@ -469,6 +478,9 @@ impl Rundr {
     /// The sidebar's drawn width: the rail's when narrow. The rail holds the macOS traffic lights over its
     /// top (herdr-app: 76 there, 44 elsewhere), so it is never narrower than they are.
     pub fn sidebar_width(&self) -> f32 {
+        if self.narrow.is_narrow() {
+            return crate::narrow::DRAWER_W;
+        }
         if self.rail() {
             rail_width(self.lights.get())
         } else if self.ui.sidebar_width < RAIL_BELOW {
@@ -479,12 +491,21 @@ impl Rundr {
         }
     }
 
+    /// What the sidebar takes of the window's width: nothing in a narrow window, where it is a drawer over the content.
+    pub fn sidebar_taken(&self) -> f32 {
+        if self.narrow.is_narrow() { 0.0 } else { self.sidebar_width() }
+    }
+
     /// Whether a `next` Changes view is in front, which owns whether the sidebar is out: the rail unless the person opened it there.
     fn changes_owns_sidebar(&self) -> Option<bool> {
         (self.change_front().is_some() && self.changes_next()).then(|| self.ui.changes_sidebar.unwrap_or(false))
     }
 
     pub fn rail(&self) -> bool {
+        // The drawer of a narrow window shows the whole sidebar.
+        if self.narrow.is_narrow() {
+            return false;
+        }
         // The Settings page has the width: the sidebar is its rail while it is open.
         if self.page.open {
             return true;
@@ -496,6 +517,11 @@ impl Rundr {
     }
 
     pub fn toggle_sidebar(&mut self) {
+        // A narrow window has no sidebar beside the panes: this is the drawer over them (`narrow`).
+        if self.narrow.is_narrow() {
+            self.narrow.send(crate::narrow::Event::Toggle);
+            return;
+        }
         if self.page.open {
             return;
         }

@@ -9,8 +9,9 @@
 //! stay true to what is on screen) and only gains its texts.
 
 use rundr_explain::model::Sha;
-use rundr_explain::search::{self, GrepMatch, GrepOptions, GrepResult};
-use rundr_explain::worktree;
+use rundr_explain::find::{self, GrepMatch, GrepOptions, GrepResult};
+use rundr_explain::search;
+use rundr_explain::{snapshot, worktree};
 use rune_kit::diff::{FileDiff, LineKind, Side, parse};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -54,6 +55,9 @@ pub enum Blobs {
     /// The commit HEAD is at and the working tree (`rundr_explain::worktree`, the uncommitted changes): the old text from the object database and the
     /// new from the disk, which is read and never written, and never through a symbolic link. Runs git and reads files.
     Worktree { repo: PathBuf, head: Sha },
+    /// The working tree and a snapshot of it (`rundr_explain::snapshot`, see `since`): the old text is the copy the snapshot kept (or the commit's, for a file
+    /// that was not changed when it was taken), the new from the disk. Runs git and reads files; writes nothing.
+    Since { repo: PathBuf, dir: PathBuf, manifest: Arc<snapshot::Manifest> },
     /// Files given up front, for a scene and for tests: no git.
     Fixed(Fixed),
 }
@@ -105,6 +109,20 @@ impl Blobs {
                 }
                 Ok((old.text, new.text))
             }
+            Blobs::Since { repo, dir, manifest } => {
+                // The old side is the snapshot's: the copy it kept, or the commit's text; the new side is the disk.
+                let old = match snapshot::old_side(repo, dir, manifest, old_path, true) {
+                    snapshot::Side::Text(bytes) if bytes.iter().take(8000).any(|b| *b == 0) => return Err(format!("{old_path} is a binary file")),
+                    snapshot::Side::Text(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
+                    snapshot::Side::Absent => String::new(),
+                    snapshot::Side::Unknown(why) => return Err(format!("{old_path}: {why}")),
+                };
+                let new = read_disk(repo, path)?;
+                if new.truncated {
+                    return Err(format!("{path} is too large to open"));
+                }
+                Ok((old, new.text))
+            }
         }
     }
 
@@ -118,7 +136,7 @@ impl Blobs {
                 Ok(Arc::new(paths))
             }
             Blobs::Git { repo, head, .. } => search::list_files(repo, head).map_err(|e| e.to_string()),
-            Blobs::Worktree { repo, .. } => worktree::list_files(repo).map_err(|e| e.to_string()),
+            Blobs::Worktree { repo, .. } | Blobs::Since { repo, .. } => worktree::list_files(repo).map_err(|e| e.to_string()),
         }
     }
 
@@ -140,40 +158,38 @@ impl Blobs {
                 }
                 Ok(FileText { text: c.text, truncated: c.truncated })
             }
-            Blobs::Worktree { repo, .. } => read_disk(repo, path),
+            Blobs::Worktree { repo, .. } | Blobs::Since { repo, .. } => read_disk(repo, path),
         }
     }
 
-    /// What a person typed in the grep panel (see [`search::parse_query`]) looked for in every file at the head.
+    /// What a person typed in the grep panel (see [`find::parse_query`]) looked for in every file at the head: the shared engine (`rundr_explain::find`), `git grep` over the
+    /// commit or the working tree.
     pub fn grep(&self, typed: &str) -> Result<GrepResult, String> {
-        let Some((pattern, opts)) = search::parse_query(typed) else { return Ok(GrepResult::default()) };
+        let Some((pattern, opts)) = find::parse_query(typed) else { return Ok(GrepResult::default()) };
         match self {
-            Blobs::Git { repo, head, .. } => search::grep(repo, head, &pattern, opts).map_err(|e| e.to_string()),
-            Blobs::Worktree { repo, .. } => search::grep_worktree(repo, &pattern, opts).map_err(|e| e.to_string()),
+            Blobs::Git { repo, head, .. } => find::grep(repo, head, &pattern, opts).map_err(|e| e.to_string()),
+            Blobs::Worktree { repo, .. } | Blobs::Since { repo, .. } => find::grep_worktree(repo, &pattern, opts).map_err(|e| e.to_string()),
             Blobs::Fixed(f) => f.grep(&pattern, opts),
         }
     }
 }
 
 impl Fixed {
-    /// A fixed string in each file, in path order, as `git grep -F -n --column` finds it (a scene has no regular expressions).
+    /// The pattern in each file, in path order: what `git grep -n --column` finds, with the engine's own matcher (a scene has no git to ask).
     fn grep(&self, pattern: &str, opts: GrepOptions) -> Result<GrepResult, String> {
-        if opts.regex {
-            return Err("A scene has no regular expressions: use a fixed string".to_owned());
-        }
-        let key = |s: &str| if opts.ignore_case { s.to_lowercase() } else { s.to_owned() };
-        let needle = key(pattern);
+        let matcher = find::Matcher::new(pattern, &opts)?;
         let mut files: Vec<(&str, &str)> = self.pairs.iter().map(|p| (p.path.as_str(), p.new.as_str())).chain(self.others.iter().map(|(p, t)| (p.as_str(), t.as_str()))).collect();
         files.sort_by_key(|(path, _)| *path);
         let mut out = GrepResult::default();
         for (path, text) in files {
             for (i, line) in lines(text).into_iter().enumerate() {
-                let Some(at) = key(line).find(&needle) else { continue };
+                let spans = matcher.spans(line);
+                let Some(first) = spans.first() else { continue };
                 if out.matches.len() == self.grep_max.unwrap_or(opts.max) {
                     out.truncated = true;
                     return Ok(out);
                 }
-                out.matches.push(GrepMatch { path: path.to_owned(), line: i as u32 + 1, col: at as u32 + 1, text: line.to_owned() });
+                out.matches.push(GrepMatch { path: path.to_owned(), line: i as u32 + 1, col: first.start as u32 + 1, text: line.to_owned(), spans });
             }
         }
         Ok(out)
@@ -404,7 +420,8 @@ mod tests {
         assert_eq!(found("Alpha"), [("src/a.rs".to_owned(), 1, 1)], "a capital: exactly");
         assert_eq!(found("one"), [("src/a.rs".to_owned(), 1, 7)]);
         assert!(found("zzz").is_empty() && found("").is_empty() && found("re:").is_empty());
-        assert!(blobs.grep("re:al+").unwrap_err().contains("regular expressions"), "a scene says so rather than answering wrongly");
+        assert_eq!(found("re:al+pha"), found("alpha"), "a scene runs a regular expression with the engine's own matcher");
+        assert_eq!(blobs.grep("re:(").unwrap_err(), "unclosed group", "a pattern that is not one fails in the engine's words");
         assert!(!blobs.grep("a").unwrap().truncated);
     }
 }

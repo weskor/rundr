@@ -67,6 +67,7 @@ fn note(id: &str, hunk: &str, path: &str, scope: NoteScope, line: Option<u32>, e
         created_at: "2026-11-20T10:00:00.000Z".to_string(),
         updated_at: "2026-11-20T10:00:00.000Z".to_string(),
         posted: None,
+        told: None,
     }
 }
 
@@ -758,7 +759,7 @@ fn nothing_that_is_not_one_of_the_four_calls_appears_in_a_whole_run_of_every_out
     }
 }
 
-// ---- the transcripts: what the fake `glab` was asked, in order (the proof's `.desk/proof/n-j/` copies them) ----------------------------------------
+// ---- the transcripts: what the fake `glab` was asked, in order ---------------------------------------------------------------------------------
 
 /// The calls as a person would read them in a terminal: the argument vector (an argument with a space is quoted), and the JSON body that went in on stdin.
 fn transcript(calls: &[Call]) -> String {

@@ -8,7 +8,7 @@
 //! `space c` opens it, and `]g` and `[g` move through the commits without it.
 
 use super::layout::{self, band, control, space, ty};
-use super::{ChangeView, uncommitted};
+use super::{ChangeView, since, uncommitted};
 use super::commits::{Listing, Pick as Source, Tick, short};
 use super::view::leaves_keys;
 use crate::agents;
@@ -132,6 +132,26 @@ pub fn entries(v: &ChangeView, now_ms: u64) -> Vec<Entry> {
             disabled: dirty.is_none() && !shown,
         });
     }
+    // "Since the agent last stopped" and "Since my last look", after the uncommitted changes and before the commits: pickable once a snapshot is recorded (or
+    // while shown), "Not recorded yet" and disabled before.
+    for kind in [since::Kind::Stopped, since::Kind::Look] {
+        let brief = all.worktree.since.brief(kind);
+        let shown = v.source == super::commits::Source::Since(kind);
+        out.push(Entry {
+            id: since::id_of(kind).to_owned(),
+            short: String::new(),
+            subject: since::title(kind).to_owned(),
+            age: String::new(),
+            adds: 0,
+            dels: 0,
+            merge: false,
+            done: false,
+            half: false,
+            current: shown,
+            detail: brief.map_or_else(|| since::NOT_RECORDED.to_owned(), |b| since::when_text(kind, b.taken_at)),
+            disabled: brief.is_none() && !shown && all.worktree.since.fixed.is_none(),
+        });
+    }
     let ticks = all.index.as_ref().map(|range| all.commits.ticks(range, &all.cover.file(), &all.cover.excluded())).unwrap_or_default();
     for c in &all.commits.list {
         out.push(Entry {
@@ -189,7 +209,7 @@ pub fn filtered(entries: &[Entry], query: &str) -> Vec<usize> {
 }
 
 pub(super) fn row_key(id: &str) -> String {
-    format!("change-commits-option-{}", if id == ALL_ID || id == WORKTREE_ID { id } else { short(id) })
+    format!("change-commits-option-{}", if id == ALL_ID || id == WORKTREE_ID || since::kind_of_id(id).is_some() { id } else { short(id) })
 }
 
 /// The row the keys are on: the chosen one when the filter still lists it; else, with nothing typed, what is shown now (the picker opens on
@@ -247,6 +267,7 @@ pub(super) fn build_with(s: &Rundr, v: &ChangeView, k: &Kit, layer: &mut Vec<El>
     let tip = match (&v.source, v.commit()) {
         (_, Some(commit)) => format!("Commit {} against {}", short(&commit.sha), commit.parent.as_deref().map_or("the empty tree".to_owned(), |p| format!("{}{}", if commit.merge { "its first parent " } else { "its parent " }, short(p)))),
         (super::commits::Source::Worktree, None) => "Uncommitted changes: the last commit against what is on disk now, staged, unstaged and untracked files together".to_owned(),
+        (super::commits::Source::Since(kind), None) => format!("What changed in the working tree {}", v.since_text().unwrap_or_else(|| since::words(*kind).to_owned())),
         _ => "Choose what to read: All changes, the uncommitted changes or one commit".to_owned(),
     };
     let button = views::tip(leaves_keys(button), &tip).help_keys(["space", "c"]);
@@ -303,6 +324,7 @@ fn content(s: &Rundr, v: &ChangeView, k: &Kit) -> El {
         .scroll(ScrollSpec { stick_bottom: false })
         .clip_soft(0.0)
         .child(rows);
+    let viewport = crate::scrolls::overlay(crate::theme::pal(k.dark), crate::scrolls::Cue::List, viewport);
     let none = el().key("empty").h(if empty { ROW_H } else { 0.0 }).px(space::SM).center_y().clip_soft(0.0).opacity(if empty { 1.0 } else { 0.0 }).child(text(empty_words(v)).font(k.ty.ui_compact).color(c.text_weak));
     let list = col().key("results").w_full().padding(space::XS).shrink().min_h(0.0).child(viewport).child(none);
     let footer = row().key("footer").w_full().h(layout::row::TALL).px(space::MD).center_y().child(text(FOOTER).font(k.ty.small).color(c.text_faint).single_line().key("footer-text"));
@@ -338,6 +360,8 @@ fn entry_row(k: &Kit, e: &Entry, active: bool, pos: usize, of: usize) -> El {
         format!("{ALL}, {}", e.detail)
     } else if e.id == WORKTREE_ID {
         if e.disabled { format!("{}, not available", e.subject) } else { format!("{}, {}", e.subject, e.detail) }
+    } else if since::kind_of_id(&e.id).is_some() {
+        format!("{}, {}", e.subject, e.detail)
     } else {
         format!("{} {}", e.short, e.subject)
     };
@@ -367,12 +391,15 @@ fn entry_row(k: &Kit, e: &Entry, active: bool, pos: usize, of: usize) -> El {
         item = item
             .child(text(ALL).font(k.ty.ui_compact).color(if e.current { c.text_accent } else { c.text_base }).single_line().key("subject"))
             .child(text(e.detail.clone()).font(k.ty.small).color(c.text_faint).grow(1.0).min_w(0.0).truncate().key("detail"));
-    } else if e.id == WORKTREE_ID {
+    } else if e.id == WORKTREE_ID || since::kind_of_id(&e.id).is_some() {
         // The uncommitted changes: no id and no age, the file count where the age is, and the same `+N −M` column as a commit's. Clean, the row is disabled.
+        // A "Since" source: the same, with the time of its snapshot where the count is, and no column of figures (the snapshot is only read when it is chosen).
         let ink = if e.disabled { c.text_faint } else if e.current { c.text_accent } else { c.text_base };
         item = item.child(el().key("sha").w(64.0).a11y_hidden());
         item = item.child(text(e.subject.clone()).font(k.ty.ui_compact).color(ink).grow(1.0).shrink().min_w(0.0).truncate().key("subject"));
-        if !e.disabled {
+        if e.id != WORKTREE_ID {
+            item = item.child(text(e.detail.clone()).font(k.ty.small).color(c.text_faint).single_line().key("detail"));
+        } else if !e.disabled {
             item = item
                 .child(text(e.detail.clone()).font(k.ty.small).color(c.text_faint).single_line().key("detail"))
                 .child(row().key("delta").gap(space::XS).w(72.0).justify_end().child(text(format!("+{}", e.adds)).font(ty::list_code(k)).color(c.success.fg).single_line().key("adds")).child(text(format!("\u{2212}{}", e.dels)).font(ty::list_code(k)).color(c.danger.fg).single_line().key("dels")));
@@ -400,6 +427,8 @@ impl Rundr {
         let want = match id {
             ALL_ID => Source::All,
             WORKTREE_ID => Source::Worktree,
+            since::STOPPED_ID => Source::Since(since::Kind::Stopped),
+            since::LOOK_ID => Source::Since(since::Kind::Look),
             sha => Source::Commit(sha.to_owned()),
         };
         if let Err(message) = self.change_pick_source(&space, want, tx) {
@@ -472,7 +501,7 @@ pub(super) fn walkthrough_card(v: &ChangeView, k: &Kit) -> El {
         .build(k)
         .key("commit-card-all");
     // What is on disk and not committed has no walkthrough (nothing is generated for it): the card says so and nothing else.
-    let worktree = v.is_worktree();
+    let worktree = v.is_local_tree();
     let (title, detail) = if worktree {
         ("Walkthroughs cover committed changes", "They are written for the commits of the change. What is on disk and not committed yet is read in Review.")
     } else {

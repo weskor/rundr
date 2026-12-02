@@ -9,7 +9,7 @@ use std::time::{Duration, SystemTime};
 use common::{commit_all, git, lines, make_repo, write};
 use rundr_explain::model::{FileStatus, ResolvedChange};
 use rundr_explain::paths::session_dir_in;
-use rundr_explain::search::{GrepOptions, grep_worktree};
+use rundr_explain::find::{GrepOptions, grep_worktree};
 use rundr_explain::worktree::{self, FILE_CAP};
 use sha1::{Digest, Sha1};
 

@@ -3086,6 +3086,7 @@ dependencies = [
  "rune-kit",
  "rune-knobs",
  "rune-notify",
+ "rune-parts",
  "rune-theme-opencode",
  "serde",
  "serde_json",
@@ -3109,6 +3110,8 @@ name = "rundr-explain"
 version = "0.0.0"
 dependencies = [
  "libc",
+ "regex",
+ "rune-parts",
  "serde",
  "serde_json",
  "sha1",
@@ -3398,6 +3401,14 @@ dependencies = [
  "windows-core",
  "windows-registry",
  "zbus",
+]
+
+[[package]]
+name = "rune-parts"
+version = "0.0.0"
+source = "git+https://github.com/anomalyco/opencode-rune?rev=be828df6ee4bbbcacf712bb73d6c7960e633a6c3#be828df6ee4bbbcacf712bb73d6c7960e633a6c3"
+dependencies = [
+ "rune",
 ]
 
 [[package]]

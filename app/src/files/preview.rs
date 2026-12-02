@@ -21,7 +21,7 @@ use opencode_ui::palette::{Pal, kit};
 use opencode_ui::style::{CONTENT_W, UI, UI_MED, UI_SMALL, markdown_style};
 use pulldown_cmark::{Event, Options, Parser, Tag, TextMergeWithOffset};
 use rune::{El, GrowthSpec, ScrollSpec, SurfaceFit, Tx, canvas_with, col, el, icon, row, text};
-use rune_kit::{Markdown, ScrollBar, Stage, StageZoom};
+use rune_kit::{Markdown, Stage, StageZoom};
 use rune_theme_opencode::icons as ic;
 use std::borrow::Cow;
 use std::ops::Range;
@@ -104,16 +104,8 @@ fn markdown(s: &Rundr, p: &'static Pal, space: &str, tab: &Tab) -> El {
     };
     let cell = tab.scroll.clone();
     let _ = s;
-    col()
-        .key(tab.scroll_key())
-        .w_full()
-        .grow(1.0)
-        .min_h(0.0)
-        .fill(p.bg_base)
-        .scroll(ScrollSpec { stick_bottom: false })
-        .on_scroll_offset(move |pos| cell.set([pos.offset[1], pos.max[1]]))
-        .child(row().key("files-markdown-center").w_full().justify_center().px(24.0).pt(24.0).pb(120.0).child(col().w_full().max_w(width).child(page)))
-        .scroll_bar_styled(opencode_ui::scroller::native_bar(p))
+    let viewport = col().w_full().grow(1.0).min_h(0.0).fill(p.bg_base).on_scroll_offset(move |pos| cell.set([pos.offset[1], pos.max[1]]));
+    crate::scrolls::area(p, &tab.scroll_key(), crate::scrolls::Cue::Body, viewport, row().key("files-markdown-center").w_full().justify_center().px(24.0).pt(24.0).pb(120.0).child(col().w_full().max_w(width).child(page)))
 }
 
 // ---- a picture ---------------------------------------------------------------------------------------------------------------------------------
@@ -253,17 +245,8 @@ fn table(p: &'static Pal, tab: &Tab, doc: Arc<Table>) -> El {
     // The header is the first row, kept at the top while the rows go under it.
     let header = table_row(p, &doc, 0).key("files-table-head").sticky_top(0.0).fill(p.layer1);
     let cell = tab.scroll.clone();
-    col()
-        .key(tab.scroll_key())
-        .w_full()
-        .grow(1.0)
-        .min_h(0.0)
-        .fill(p.bg_base)
-        .scroll(ScrollSpec { stick_bottom: false })
-        .scroll_xy()
-        .on_scroll_offset(move |pos| cell.set([pos.offset[1], pos.max[1]]))
-        .child(col().key("files-table").w_full().min_w(width).child(header).child(body))
-        .scroll_bar_styled(opencode_ui::scroller::native_bar(p))
+    let viewport = col().key(tab.scroll_key()).w_full().grow(1.0).min_h(0.0).fill(p.bg_base).scroll(ScrollSpec { stick_bottom: false }).scroll_xy().on_scroll_offset(move |pos| cell.set([pos.offset[1], pos.max[1]])).child(col().key("files-table").w_full().min_w(width).child(header).child(body));
+    crate::scrolls::bars_xy(p, viewport)
 }
 
 #[cfg(test)]

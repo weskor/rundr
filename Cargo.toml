@@ -35,6 +35,9 @@ opencode-code-view = { path = "vendor/opencode/crates/opencode-code-view" }
 opencode-kit = { path = "vendor/opencode/crates/opencode-kit" }
 opencode-i18n = { git = "https://github.com/anomalyco/opencode-rune", rev = "be828df6ee4bbbcacf712bb73d6c7960e633a6c3" }
 opencode-search = { git = "https://github.com/anomalyco/opencode-rune", rev = "be828df6ee4bbbcacf712bb73d6c7960e633a6c3" }
+# The generated `ui` blocks' parser, checker and catalog (and, with its `view` feature, their drawing: `app`), unmodified at the same revision: it depends on nothing
+# but `rune` (the same revision as above, so the one crate), which the generator's checker (`rundr-explain`, without `view`) does not even link.
+rune-parts = { git = "https://github.com/anomalyco/opencode-rune", rev = "be828df6ee4bbbcacf712bb73d6c7960e633a6c3" }
 rune-theme-opencode = { git = "https://github.com/anomalyco/rune", rev = "b649516825047b695fab7287605cc3ec5e0d6421" }
 rune-knobs = { git = "https://github.com/anomalyco/rune", rev = "b649516825047b695fab7287605cc3ec5e0d6421" }
 anyhow = "1"

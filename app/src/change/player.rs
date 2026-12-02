@@ -1,5 +1,5 @@
 //! Drawing the Walkthrough player, in the Change view's card in place of Review's diff. Left, the step rail (Review's own,
-//! [`view::rail_with`]: the same rows and checks); right, a column: a strip ("Step n of m" and the title, Review's own too), the diagram
+//! [`stepstrip::rail_with`]: the same rows and checks); right, a column: a strip ("Step n of m" and the title, Review's own too), the diagram
 //! stage, the narration as a caption band whose words light up as they are spoken, the transport bar and the code of the step on
 //! Review's column grid, with the handle that resizes it over the boundary between the last two. How the column is shared out is
 //! [`super::sizing`]'s, and this file builds from it. A change that has no walkthrough, or only a summary, says so instead. Kit tokens and
@@ -12,6 +12,7 @@ use super::pan;
 use super::plan::PlanState;
 use super::layout::{self, band, space, ty};
 use super::sizing::{self, Ask, Sizes, CAPTION_LINE, CAPTION_PAD};
+use super::stepstrip;
 use super::view;
 use super::ChangeView;
 use crate::icons;
@@ -133,7 +134,7 @@ fn player(s: &Rundr, v: &ChangeView, w: &Walkthrough, k: &Kit, space: &str) -> E
         return closing(s, v, k, space, n);
     }
     let step = &w.steps[n];
-    let side = (!super::read::rail_folded(v.tree.card_w)).then(|| view::rail_with(v, k, Some(n)));
+    let side = (!super::read::rail_folded(v.tree.card_w)).then(|| stepstrip::rail_with(v, k, Some(n)));
     // Every height below is this one call's: the stage, the band, the code and the boundary's handle are built from it, and the layout reports it
     // back with the column's size for the keys, the drag and the code's scroll. Under the strip the column's content sits between the room the
     // layout left above the stage and under the panel (`Sizes::lead` and `trail`: none unless the excerpt is short and the stage and band are full).
@@ -147,7 +148,7 @@ fn player(s: &Rundr, v: &ChangeView, w: &Walkthrough, k: &Kit, space: &str) -> E
         .min_w(0.0)
         .min_h(0.0)
         .on_layout(move |s: &mut Rundr, r: [f32; 4]| s.walk_main_box(&key, [r[2], r[3]]))
-        .child(view::strip(s, v, k, n, false, Some(WalkLayout::Play), super::read::rail_folded(v.tree.card_w)))
+        .child(stepstrip::strip(s, v, k, n, false, Some(WalkLayout::Play), super::read::rail_folded(v.tree.card_w)))
         .children(room("walk-lead", sizes.lead))
         .child(stage(s, v, k, space, sizes.stage))
         .child(narration(v, step, k, sizes.band, sizes.band_lines))
@@ -171,7 +172,7 @@ fn closing(s: &Rundr, v: &ChangeView, k: &Kit, space: &str, n: usize) -> El {
         .child(super::restview::strip(s, v, k))
         .child(super::restview::card(v, k))
         .child(transport(s, v, k, n));
-    let side = (!super::read::rail_folded(v.tree.card_w)).then(|| view::rail_with(v, k, None));
+    let side = (!super::read::rail_folded(v.tree.card_w)).then(|| stepstrip::rail_with(v, k, None));
     row().key("walk").w_full().grow(1.0).min_h(0.0).children(side).child(main)
 }
 
@@ -236,7 +237,7 @@ pub(super) fn narration(v: &ChangeView, step: &Step, k: &Kit, height: f32, lines
     }
     // The viewport is the band's whole lines and nothing else (the padding is outside it), so what it hides is whole lines too, and a
     // scroll by a multiple of a line (see [`narration_top`]) never shows part of one.
-    let scroll = col().key(words_key(v.walk.step)).w_full().h(lines.max(1) as f32 * CAPTION_LINE).min_h(0.0).items_center().px(NARRATION_SIDE).scroll(ScrollSpec { stick_bottom: false }).scroll_edge_fade(CAPTION_PAD).child(words);
+    let scroll = crate::scrolls::bar(crate::theme::pal(k.dark), col().key(words_key(v.walk.step)).w_full().h(lines.max(1) as f32 * CAPTION_LINE).min_h(0.0).items_center().px(NARRATION_SIDE).scroll(ScrollSpec { stick_bottom: false }).scroll_edge_fade(CAPTION_PAD).child(words));
     let body = col().key("walk-caption").w_full().grow(1.0).min_h(0.0).py(CAPTION_PAD).justify_center().child(scroll);
     // The lit word is also named for a script (and a screen reader): its number among the words, `-1` before the first.
     let mark = el().key("walk-word-mark").absolute(0.0, 0.0).size(1.0, 1.0).a11y_hidden().label(format!("{word}/{}", schedule.words.len()));

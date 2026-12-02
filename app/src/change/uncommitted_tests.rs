@@ -119,7 +119,7 @@ impl Win {
 fn the_picker_lists_the_uncommitted_changes_after_all_changes_while_the_tree_is_dirty_and_a_disabled_working_tree_clean_row_while_it_is_not() {
     let mut w = window("uc-picker");
     // Before the first look there is no row: nothing is known.
-    assert_eq!(commitpick::entries(w.view(), 0).iter().map(|e| e.id.as_str()).collect::<Vec<_>>(), ["all"]);
+    assert_eq!(commitpick::entries(w.view(), 0).iter().map(|e| e.id.as_str()).collect::<Vec<_>>(), ["all", "since-stopped", "since-look"]);
     w.look(1.0);
     let rows = commitpick::entries(w.view(), 0);
     assert_eq!((rows[1].id.as_str(), rows[1].subject.as_str(), rows[1].disabled), ("worktree", "Working tree clean", true), "{rows:?}");

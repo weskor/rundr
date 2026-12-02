@@ -40,6 +40,8 @@ pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>) -> El 
             Load::Empty => {
                 let (title, detail) = if v.is_commit() {
                     ("No changes in this commit".to_owned(), "It changes no file against its first parent.".to_owned())
+                } else if let Some(copy) = v.since_empty() {
+                    copy
                 } else if v.is_worktree() {
                     (super::super::uncommitted::CLEAN.to_owned(), "Nothing on disk differs from the last commit. Edits show here as they are made.".to_owned())
                 } else {

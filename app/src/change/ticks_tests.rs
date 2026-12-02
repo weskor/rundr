@@ -54,7 +54,7 @@ fn the_tallies_count_the_added_lines_of_the_range_each_commit_introduced_and_how
 #[test]
 fn reading_all_of_the_range_ticks_the_commit_without_removed_lines_and_halves_the_others() {
     let mut s = scene("half", "change-commits");
-    let marks = |s: &Rundr| commitpick::entries(&s.changes["sp1"], rundr_core::model::now_ms()).into_iter().map(|e| (e.short, e.done, e.half)).collect::<Vec<_>>();
+    let marks = |s: &Rundr| commitpick::entries(&s.changes["sp1"], rundr_core::model::now_ms()).into_iter().filter(|e| since::kind_of_id(&e.id).is_none()).map(|e| (e.short, e.done, e.half)).collect::<Vec<_>>();
     assert!(marks(&s).iter().all(|(_, done, half)| !done && !half));
     read_everything(s.changes.get_mut("sp1").unwrap());
     // c3 and b2 removed a line each; a1 removed none.

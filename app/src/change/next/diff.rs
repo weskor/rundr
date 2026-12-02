@@ -135,7 +135,7 @@ impl Rundr {
 
 /// A file's header, OpenCode's: the status letter (only for a file added, deleted or renamed), the file's icon, its name in the medium weight and its folder
 /// in the muted ink, the counts at the right, and on hover the viewed toggle and the fold chevron. A viewed file's name is muted and its check stays.
-fn file_header(s: &Rundr, space: &str, p: &Pal, f: usize, sticky: bool) -> El {
+pub(crate) fn file_header(s: &Rundr, space: &str, p: &Pal, f: usize, sticky: bool) -> El {
     let Some(v) = s.changes.get(space) else { return row() };
     let Some(file) = v.diff.files().get(f) else { return row() };
     let path = file.path().to_owned();

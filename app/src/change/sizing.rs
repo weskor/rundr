@@ -22,7 +22,7 @@ use super::diagram::Need;
 use super::layout::{band, row, space, ty};
 use super::view::LINE_H;
 
-/// The strip above the stage (`view::strip`): its row of `view::STRIP_LINE_H` (36, which holds the Read | Play control) and its rule.
+/// The strip above the stage (`stepstrip::strip`): its row of `stepstrip::STRIP_LINE_H` (36, which holds the Read | Play control) and its rule.
 pub const STRIP_H: f32 = band::SECOND_RULE;
 /// The transport bar: 42, between two rules.
 pub const TRANSPORT_H: f32 = band::TRANSPORT;

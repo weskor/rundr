@@ -17,7 +17,7 @@ use crate::state::Rundr;
 use crate::views;
 use opencode_ui::palette::{Pal, kit};
 use opencode_ui::style::{CONTENT_W, INSTANT, MD, UI, UI_MED, arrow, markdown_style};
-use rune::{El, ScrollPos, ScrollSpec, Span, TextHighlight, Tx, col, el, icon, rich, row, text};
+use rune::{El, ScrollPos, Span, TextHighlight, Tx, col, el, icon, rich, row, text};
 use rune_theme_opencode::{icons as ic, tree_icons};
 use rundr_explain::model::{Look as StepLook, Step};
 use serde_json::json;
@@ -45,16 +45,8 @@ pub fn build(s: &Rundr, v: &ChangeView, p: &'static Pal, space: &str, layer: &mu
     let frame = v.read.frame.clone();
     let cell = frame.scroll.clone();
     let content = if rest { rest_page(s, v, p) } else { step_page(s, v, p, space) };
-    let scroll = col()
-        .key(read::scroll_key(page))
-        .w_full()
-        .grow(1.0)
-        .min_h(0.0)
-        .fill(p.bg_base)
-        .scroll(ScrollSpec { stick_bottom: false })
-        .on_scroll_offset(move |pos: ScrollPos| cell.set([pos.offset[1], pos.max[1], pos.viewport[1]]))
-        .drawn_rect_into(&frame.view)
-        .child(content);
+    let viewport = col().w_full().grow(1.0).min_h(0.0).fill(p.bg_base).on_scroll_offset(move |pos: ScrollPos| cell.set([pos.offset[1], pos.max[1], pos.viewport[1]])).drawn_rect_into(&frame.view);
+    let scroll = crate::scrolls::area(p, &read::scroll_key(page), crate::scrolls::Cue::Body, viewport, content);
     let mut main = col().key("walk-main").grow(1.0).min_w(0.0).min_h(0.0).on_layout(move |s: &mut Rundr, r: [f32; 4]| s.walk_main_box(&key, [r[2], r[3]]));
     if !listed {
         main = main.child(folded_head(s, v, p, layer, layout, keys));

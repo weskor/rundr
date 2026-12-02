@@ -12,13 +12,14 @@ use super::layout::{self, GAP, ICON, TRAIL, space, ty};
 use super::mermaid_view;
 use super::read::{self, Stop, head_key};
 use super::stack;
+use super::stepstrip;
 use super::view::{self, Look, leaves_keys, path_el, row_plain};
 use super::{ChangeView, steps::Check};
 use crate::icons;
 use crate::settings::WalkLayout;
 use crate::state::Rundr;
 use crate::views;
-use rune::{Cursor, El, ScrollPos, ScrollSpec, Span, TextHighlight, TextStyle, Tx, col, el, icon, rich, row, text};
+use rune::{Cursor, El, ScrollPos, Span, TextHighlight, TextStyle, Tx, col, el, icon, rich, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Kit, MarkdownStyle, Placement, SegmentedControl, popover, scrim};
 use rune_theme_opencode::icons as ic;
 use rundr_explain::model::{ExcerptNote, ExcerptRef, Look as StepLook, Step};
@@ -60,22 +61,14 @@ pub fn build(s: &Rundr, v: &ChangeView, k: &Kit, space: &str) -> El {
     let c = &k.c;
     let n = v.walk.step.min(v.steps().len().saturating_sub(1));
     let rest = v.walk.closing && !v.rest().is_empty();
-    let side = (!read::rail_folded(v.tree.card_w)).then(|| view::rail_with(v, k, (!rest).then_some(n)));
+    let side = (!read::rail_folded(v.tree.card_w)).then(|| stepstrip::rail_with(v, k, (!rest).then_some(n)));
     let key = space.to_owned();
     let page = v.read_page();
     let frame = v.read.frame.clone();
     let cell = frame.scroll.clone();
     let content = if rest { rest_page(s, v, k) } else { step_page(s, v, k, space, n) };
-    let scroll = col()
-        .key(read::scroll_key(page))
-        .w_full()
-        .grow(1.0)
-        .min_h(0.0)
-        .fill(c.bg_base)
-        .scroll(ScrollSpec { stick_bottom: false })
-        .on_scroll_offset(move |p: ScrollPos| cell.set([p.offset[1], p.max[1], p.viewport[1]]))
-        .drawn_rect_into(&frame.view)
-        .child(content);
+    let viewport = col().w_full().grow(1.0).min_h(0.0).fill(c.bg_base).on_scroll_offset(move |p: ScrollPos| cell.set([p.offset[1], p.max[1], p.viewport[1]])).drawn_rect_into(&frame.view);
+    let scroll = crate::scrolls::area(crate::theme::pal(k.dark), &read::scroll_key(page), crate::scrolls::Cue::Body, viewport, content);
     let main = col()
         .key("walk-main")
         .grow(1.0)
@@ -111,9 +104,9 @@ fn strip(s: &Rundr, v: &ChangeView, k: &Kit, rest: bool) -> El {
     let label = if rest { format!("After step {count}") } else { format!("Step {} of {count}", v.walk.step + 1) };
     let first = !rest && v.walk.previous_live().is_none();
     let last = v.read_next() == read::Next::Finish;
-    let mut line = row().key("step-line").w_full().h(view::STRIP_LINE_H).px(space::INSET).gap(space::SM).center_y();
-    line = line.child(view::step_count(v, k, label, folded));
-    line = line.children(view::step_arrows(s, k, ["read-prev", "read-next-step"], first, last || (rest && count == 0))).child(row().key("step-space").grow(1.0).a11y_hidden()).child(layout_control(k, WalkLayout::Read));
+    let mut line = row().key("step-line").w_full().h(stepstrip::STRIP_LINE_H).px(space::INSET).gap(space::SM).center_y();
+    line = line.child(stepstrip::step_count(v, k, label, folded));
+    line = line.children(stepstrip::step_arrows(s, k, ["read-prev", "read-next-step"], first, last || (rest && count == 0))).child(row().key("step-space").grow(1.0).a11y_hidden()).child(layout_control(k, WalkLayout::Read));
     if crate::speech::supported() {
         let speaking = v.walk.playing;
         let b = IconButton::new(if s.settings.speak_narration { &icons::SPEAKER } else { &icons::SPEAKER_MUTED })
@@ -662,7 +655,7 @@ fn dropdown(v: &ChangeView, k: &Kit) -> El {
     for g in 0..v.rest().len() {
         rows = rows.child(dropdown_rest(v, k, g, v.rail.cursor == steps + g, v.walk.closing && v.mode == super::Mode::Walkthrough));
     }
-    let list = col().key("step-rail-viewport").w_full().max_h(DROPDOWN_LIST_MAX).shrink().min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).child(rows);
+    let list = crate::scrolls::area(crate::theme::pal(k.dark), "step-rail-viewport", crate::scrolls::Cue::List, col().w_full().max_h(DROPDOWN_LIST_MAX).shrink().min_h(0.0), rows);
     col()
         .key("step-rail-popover")
         .role("dialog")
@@ -706,7 +699,7 @@ fn dropdown_row(v: &ChangeView, k: &Kit, n: usize, current: bool, cursor: bool) 
         .label(format!("Step {}: {}, {}{}", n + 1, step.title, match check { Check::Done => "done", Check::Outdated => "outdated", _ => "not done yet" }, v.look_of(n).map_or_else(String::new, |reason| format!(", look closely: {reason}"))))
         .on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.change_step(n, tx))
         .child(bullet)
-        .child(view::step_title(k, &step.title, ink, if current { 560.0 } else { 400.0 }, outdated).key("label"))
+        .child(stepstrip::step_title(k, &step.title, ink, if current { 560.0 } else { 400.0 }, outdated).key("label"))
         .children(outdated.then(|| text("outdated").font(k.ty.small).color(c.text_faint).single_line().key("outdated")));
     r = k.interactive(r);
     if current || cursor {
@@ -714,7 +707,7 @@ fn dropdown_row(v: &ChangeView, k: &Kit, n: usize, current: bool, cursor: bool) 
     }
     if let Some(reason) = v.look_of(n) {
         let kind = v.look_kind_of(n).map(|kind| text(kind.label()).font(k.ty.small).color(c.text_muted).single_line().key("step-look-kind"));
-        r = r.child(row().key("step-look").items_center().gap(space::SM).child(view::look_badge(k, reason)).children(kind));
+        r = r.child(row().key("step-look").items_center().gap(space::SM).child(stepstrip::look_badge(k, reason)).children(kind));
     }
     if cursor {
         r = r.child(el().key("rail-cursor").absolute(0.0, 0.0).w(space::NUDGE).h_full().fill(c.border_focus).a11y_hidden());

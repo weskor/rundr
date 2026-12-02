@@ -4,7 +4,7 @@
 //! place, zoom shows one pane alone.
 
 use crate::geometry;
-use crate::state::{DividerDrag, PaneDrag, Rundr};
+use crate::state::{DividerDrag, Rundr};
 use rundr_core::layout::{Axis, Content, Kind, Node, Size};
 use rundr_core::model::Tab;
 use rune::{Cursor, Cx, Drag, El, Live, Phase, Tx, col, el, row, text};
@@ -15,23 +15,22 @@ use serde_json::{Value, json};
 const GAP: f32 = 6.0;
 const HEADER: f32 = 24.0;
 
-pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>) -> El {
+pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit) -> El {
     let frame = col().key("main").grow(1.0).w_full().min_w(0.0).min_h(0.0).pr(8.0).pb(8.0).fill(k.c.bg_deep);
     let Some(tab) = s.model.active_tab() else {
         return frame.child(empty(s, k));
     };
     let multi = tab.root.panes().len() > 1;
-    let tree = node(s, cx, k, tab.shown(), tab, multi, layer);
-    if let Some(d) = &s.pane_drag
-        && let Some((target, edge)) = &d.target
-        && let Some(rect) = s.rects.get(target)
+    // A narrow window with panes too narrow to share it shows the focused pane alone under a switcher (`narrow::one_pane`); none of the others is built.
+    if let Some(shown) = crate::narrow::one_pane(s, tab)
+        && let Some(n) = tab.root.find(&shown)
+        && let Kind::Block { content } = &n.kind
     {
-        let [x, y, w, h] = geometry::drop_preview(*rect, *edge);
-        // It slides and resizes to the next target on the control spring (the drag's own moves
-        // are instant, so `pane_drag` animates the ones that change the target).
-        let preview = el().key("drop-preview").absolute(x, y).size(w, h).radius(6.0).fill(k.c.border_focus.alpha(0.18)).border(2.0, k.c.border_focus).inert().motion(k.motion.control);
-        layer.push(super::elevate(k, preview, &k.elevation.floating));
+        let switcher = crate::narrow::switcher(s, k, tab);
+        let alone = el().key("tree").w_full().grow(1.0).min_h(0.0).child(pane(s, cx, k, n, content, tab, true));
+        return frame.child(switcher).child(alone);
     }
+    let tree = node(s, cx, k, tab.shown(), tab, multi);
     frame.child(el().key("tree").w_full().h_full().child(tree))
 }
 
@@ -97,7 +96,7 @@ fn tracked(e: El, id: &str) -> El {
     })
 }
 
-fn node(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, n: &Node, tab: &Tab, multi: bool, layer: &mut Vec<El>) -> El {
+fn node(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, n: &Node, tab: &Tab, multi: bool) -> El {
     match &n.kind {
         Kind::Block { content } => pane(s, cx, k, n, content, tab, multi),
         Kind::Row { children } | Kind::Column { children } => {
@@ -120,12 +119,12 @@ fn node(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, n: &Node, tab: &Tab, multi: bool
                     e = e.child(divider(s, k, n, axis, i - 1, &shown));
                 }
                 let slot = slot_size(el().key(format!("slot-{}", child.id)).min_w(0.0).min_h(0.0), child, axis, total);
-                e = e.child(tracked(slot, &child.id).child(node(s, cx, k, child, tab, multi, layer)));
+                e = e.child(tracked(slot, &child.id).child(node(s, cx, k, child, tab, multi)));
             }
             tracked(e, &n.id)
         }
         Kind::Stack { .. } => match n.active_child() {
-            Some(c) => node(s, cx, k, c, tab, multi, layer),
+            Some(c) => node(s, cx, k, c, tab, multi),
             None => el(),
         },
     }
@@ -279,20 +278,7 @@ fn pane(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, n: &Node, content: &Content, tab
 fn header(s: &Rundr, k: &Kit, n: &Node, content: &Content, tab: &Tab, focused: bool) -> El {
     let c = &k.c;
     let id = n.id.clone();
-    let (title, icon) = match content {
-        Content::Terminal { terminal } => {
-            let rec = s.live.get(terminal);
-            let pname = rec.and_then(|r| r["program"]["name"].as_str()).unwrap_or("terminal").to_owned();
-            // Its own title, else the name core knows it by, else the program.
-            let own = s.terms.get(&s.pane_key(&n.id)).map(|t| t.title.clone()).filter(|t| !t.is_empty() && t != terminal);
-            let named = rec.and_then(|r| r["name"].as_str()).filter(|n| !n.is_empty()).map(str::to_owned);
-            let title = own.or_else(|| rec.and_then(|r| r["title"].as_str().filter(|t| !t.is_empty()).map(str::to_owned))).or(named).unwrap_or_else(|| pname.clone());
-            let prog = rec.map(|r| &r["program"]);
-            (title, prog.and_then(|p| p["icon"].as_str()).map(|i| (i.to_owned(), prog.is_none_or(|p| p["tint"] != false))))
-        }
-        Content::Mod { name, .. } => (format!("mod: {name}"), Some(("program".to_owned(), true))),
-        _ => ("layout block".into(), Some(("program".to_owned(), true))),
-    };
+    let (title, icon) = face(s, n, content);
     let zoomed = tab.zoomed.as_deref() == Some(n.id.as_str());
     let button = |icon: &'static rune::Icon, label: &'static str, key: String, action: &'static str, id: String| {
         let button = IconButton::new(icon)
@@ -307,11 +293,13 @@ fn header(s: &Rundr, k: &Kit, n: &Node, content: &Content, tab: &Tab, focused: b
     let buttons = row()
         .gap(0.0)
         .center_y()
+        // Dictation's mic, on the focused pane's header, while it is on (`toolbox::dictation`).
+        .children(crate::toolbox::dictation::mic(s, k, focused))
         .child(button(if zoomed { &ic::COLLAPSE } else { &ic::EXPAND }, if zoomed { "Show all panes" } else { "Zoom pane" }, format!("zoom-{id}"), "pane.zoom", id.clone()))
         .child(button(&ic::XMARK_SMALL, "Close pane", format!("close-{id}"), "pane.close", id.clone()));
     let drag_id = id.clone();
     let press_id = id.clone();
-    let dragging = s.pane_drag.as_ref().is_some_and(|d| d.pane == id);
+    let dragging = s.drag.state.dragging_pane() == Some(id.as_str());
     // Panes move by their header; the grip takes the icon's place on hover (and while it's being
     // dragged), so it never covers the title.
     let movable = tab.zoomed.is_none();
@@ -325,7 +313,7 @@ fn header(s: &Rundr, k: &Kit, n: &Node, content: &Content, tab: &Tab, focused: b
     } else {
         program
     };
-    row()
+    let header = row()
         .key(format!("header-{id}"))
         .hover_group()
         .w_full()
@@ -334,12 +322,39 @@ fn header(s: &Rundr, k: &Kit, n: &Node, content: &Content, tab: &Tab, focused: b
         .gap(7.0)
         .center_y()
         .fill(if focused { c.layer_02 } else { c.layer_01 })
-        .cursor(if s.pane_drag.as_ref().is_some_and(|d| d.pane == id) { Cursor::Grabbing } else { Cursor::Grab })
         .child(lead)
         .child(text(title).font(k.ty.small).color(if focused { c.text_base } else { c.text_muted }).truncate().grow(1.0))
         .child(buttons)
-        .on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.run("pane.focus", json!({ "pane": press_id }), tx))
-        .on_drag(move |s: &mut Rundr, d: &mut Drag, tx: &mut Tx| pane_drag(s, d, tx, &drag_id))
+        .on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.run("pane.focus", json!({ "pane": press_id }), tx));
+    if movable { crate::drag::pane(header.cursor(if dragging { Cursor::Grabbing } else { Cursor::Grab }), &drag_id) } else { header }
+}
+
+/// What a pane's header names it by and its icon: the terminal's own title, else the name the core knows it by, else its program; its program's shipped
+/// icon and whether it takes the colour it sits in.
+fn face(s: &Rundr, n: &Node, content: &Content) -> (String, Option<(String, bool)>) {
+    match content {
+        Content::Terminal { terminal } => {
+            let rec = s.live.get(terminal);
+            let pname = rec.and_then(|r| r["program"]["name"].as_str()).unwrap_or("terminal").to_owned();
+            // Its own title, else the name core knows it by, else the program.
+            let own = s.terms.get(&s.pane_key(&n.id)).map(|t| t.title.clone()).filter(|t| !t.is_empty() && t != terminal);
+            let named = rec.and_then(|r| r["name"].as_str()).filter(|n| !n.is_empty()).map(str::to_owned);
+            let title = own.or_else(|| rec.and_then(|r| r["title"].as_str().filter(|t| !t.is_empty()).map(str::to_owned))).or(named).unwrap_or_else(|| pname.clone());
+            let prog = rec.map(|r| &r["program"]);
+            (title, prog.and_then(|p| p["icon"].as_str()).map(|i| (i.to_owned(), prog.is_none_or(|p| p["tint"] != false))))
+        }
+        Content::Mod { name, .. } => (format!("mod: {name}"), Some(("program".to_owned(), true))),
+        _ => ("layout block".into(), Some(("program".to_owned(), true))),
+    }
+}
+
+/// The title and icon of pane `pane` (by id), for what shows it away from its header: the drag's lifted copy, the narrow window's pane switcher.
+pub fn pane_face(s: &Rundr, pane: &str) -> (String, Option<(String, bool)>) {
+    let node = s.model.tabs().find_map(|t| t.root.find(pane));
+    match node.and_then(|n| n.content().map(|c| (n, c))) {
+        Some((n, content)) => face(s, n, content),
+        None => (String::new(), None),
+    }
 }
 
 /// The header's grip: two rows of three dots in the icon's slot, shown while the pointer is over
@@ -352,47 +367,6 @@ fn grip(k: &Kit, pane: &str, dragging: bool) -> El {
     let dots = col().key(format!("grip-{pane}")).gap(2.0).child(line()).child(line());
     let dots = if dragging { dots } else { dots.group_opacity(0.0, 1.0) };
     row().absolute(0.0, 0.0).w_full().h_full().center().inert().a11y_hidden().child(dots)
-}
-
-/// Dragging a pane by its header: where it would land, then the move on release.
-fn pane_drag(s: &mut Rundr, d: &mut Drag, tx: &mut Tx, pane: &str) {
-    match d.phase {
-        Phase::Down => s.pane_drag = Some(PaneDrag { pane: pane.to_owned(), target: None, moving: false }),
-        Phase::Move => {
-            let Some(drag) = s.pane_drag.as_ref() else { return };
-            if !drag.moving && d.dx.abs().max(d.dy.abs()) < 4.0 {
-                return;
-            }
-            let at = d.window_point();
-            let tab = s.model.active_tab().filter(|t| t.zoomed.is_none());
-            let target = tab.and_then(|tab| {
-                tab.shown().visible_blocks().into_iter().filter(|n| n.is_pane() && n.id != pane).find_map(|n| {
-                    let zone = geometry::drop_zone(*s.rects.get(&format!("{}#frame", n.id))?, at)?;
-                    Some((n.id.clone(), zone))
-                })
-            });
-            if let Some(drag) = s.pane_drag.as_mut() {
-                // The pointer's own moves land at once; a new target animates the preview to it.
-                if drag.target != target {
-                    tx.animated();
-                }
-                drag.moving = true;
-                drag.target = target;
-            }
-        }
-        Phase::Up => {
-            let Some(drag) = s.pane_drag.take() else { return };
-            if d.cancelled() || !drag.moving {
-                return;
-            }
-            if let Some((target, edge)) = drag.target
-                && s.model.move_pane(&drag.pane, &target, edge)
-            {
-                s.sync(tx);
-                s.flush_documents(false);
-            }
-        }
-    }
 }
 
 fn placeholder(k: &Kit, title: &str, detail: &str) -> El {

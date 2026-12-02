@@ -1,0 +1,800 @@
+#!/usr/bin/env bash
+# Tests the guardrail checks themselves. For every check it builds a tiny tree under /var/tmp (GUARD_ROOT points the checks at it), asserts that a
+# planted violation fails and names it, that the clean tree passes, and that the ratchet rules hold (a listed violation passes, a worse one fails,
+# a better one fails with "ratchet can be lowered", `--update` lowers it). Reads nothing of the real repository; needs bash, awk and Node >= 18.
+#
+# Usage: scripts/guardrails/selftest.sh [-v]    (-v prints the output of every failed assertion's run; a failed assertion always prints it)
+set -u
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+base=/var/tmp
+[ -d "$base" ] || base="${TMPDIR:-/tmp}"
+scratch="$(mktemp -d "$base/guardrails-selftest.XXXXXX")" || exit 2
+trap 'rm -rf "$scratch"' EXIT
+export GUARDRAILS_NO_CARGO=1
+
+total=0
+failed=0
+out=""
+rc=0
+T=""
+
+REV=0123456789abcdef0123456789abcdef01234567
+RUNE=fedcba9876543210fedcba9876543210fedcba98
+
+# put <path> : writes stdin to $T/<path>
+put() {
+  mkdir -p "$(dirname "$T/$1")"
+  cat >"$T/$1"
+}
+
+# lines <n> [text] : n lines of text on stdout
+lines() { awk -v n="$1" -v t="${2:-// line}" 'BEGIN { for (i = 0; i < n; i++) print t }'; }
+
+# A tree every check is happy with. Each test copies it, plants one thing and runs one check.
+clean_tree() {
+  T="$(mktemp -d "$scratch/tree.XXXXXX")"
+  put app/src/main.rs <<'EOF'
+mod ok;
+fn main() {
+    println!("a command line program may print");
+}
+EOF
+  put app/src/ok.rs <<'EOF'
+//! Ordinary code.
+pub fn add(a: u32, b: u32) -> u32 {
+    a + b
+}
+EOF
+  put app/src/commands.rs <<'EOF'
+pub const COMMANDS: &[Command] = &[
+    cmd("a.one", &[], "one"),
+    cmd("a.two", &[opt("id")], "two"),
+];
+
+pub fn palette_entries() -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = Vec::new();
+    let mut add = |title: &str, action: &str| out.push((title.to_owned(), action.to_owned()));
+    add("One", "a.one");
+    add("Two", "a.two");
+    out
+}
+EOF
+  put app/assets/keys.json <<'EOF'
+{ "global": { "ctrl-1": "a.one" }, "terminal": { "ctrl-v": "send:x" }, "change": {} }
+EOF
+  put app/assets/keys.macos.json <<'EOF'
+{ "global": { "cmd-1": "a.one" }, "terminal": { "cmd-v": "send:x" }, "change": {} }
+EOF
+  put app/src/scenes.rs <<'EOF'
+pub const SCENES: &[Scene] = &[
+    ("one", scene_one),
+];
+EOF
+  put app/tests/scene.rs <<'EOF'
+#[test]
+fn draws_one() {
+    check("one");
+}
+EOF
+  printf '%s\n' "$REV" | put vendor/opencode/REV
+  put Cargo.toml <<EOF
+[workspace.dependencies]
+opencode-i18n = { git = "https://github.com/anomalyco/opencode-rune", rev = "$REV" }
+opencode-search = { git = "https://github.com/anomalyco/opencode-rune", rev = "$REV" }
+rune = { git = "https://github.com/anomalyco/rune", rev = "$RUNE" }
+[patch.crates-io]
+winit = { git = "https://github.com/anomalyco/rune", rev = "$RUNE" }
+EOF
+  put Cargo.lock <<EOF
+[[package]]
+name = "opencode-i18n"
+source = "git+https://github.com/anomalyco/opencode-rune?rev=$REV#$REV"
+[[package]]
+name = "winit"
+source = "git+https://github.com/anomalyco/rune?rev=$RUNE#$RUNE"
+EOF
+  put scripts/guardrails/forbidden-allow.txt <<'EOF'
+name: dev
+EOF
+  put README.md <<'EOF'
+A readme with a placeholder path, /home/dev/work, and nothing personal.
+EOF
+}
+
+# run <check> [flags] : the check on $T; sets out and rc
+run() {
+  local check="$1"
+  shift
+  out="$(GUARD_ROOT="$T" node "$here/$check.mjs" "$@" 2>&1)"
+  rc=$?
+}
+
+# verdict <label> <ok|fail> [why]
+verdict() {
+  total=$((total + 1))
+  if [ "$2" = ok ]; then
+    printf 'ok    %s\n' "$1"
+  else
+    failed=$((failed + 1))
+    printf 'FAIL  %s: %s\n' "$1" "${3:-}"
+    printf '%s\n' "$out" | sed 's/^/        | /'
+  fi
+}
+
+# passes <label> : the last run exited 0
+passes() { [ "$rc" -eq 0 ] && verdict "$1" ok || verdict "$1" fail "expected exit 0, got $rc"; }
+
+# fails <label> <pattern> : the last run exited non-zero and its output has the pattern
+fails() {
+  if [ "$rc" -eq 0 ]; then
+    verdict "$1" fail "expected a failure, got exit 0"
+  elif ! printf '%s' "$out" | grep -q -- "$2"; then
+    verdict "$1" fail "failed, but the output does not say \`$2\`"
+  else
+    verdict "$1" ok
+  fi
+}
+
+# ---- file-size --------------------------------------------------------------------------------------------------------------------------
+
+clean_tree
+run file-size
+passes "file-size: the clean tree passes"
+
+lines 1500 >"$T/app/src/edge.rs"
+run file-size
+passes "file-size: 1500 lines is the limit, not over it"
+
+lines 1501 >"$T/app/src/big.rs"
+run file-size
+fails "file-size: a 1501-line source file fails as new" "NEW .*app/src/big.rs"
+
+printf 'app/src/big.rs | 1501 | listed\n' >"$T/scripts/guardrails/file-size-exceptions.txt"
+run file-size
+passes "file-size: the same file passes when it is ratcheted at 1501"
+
+lines 1502 >"$T/app/src/big.rs"
+run file-size
+fails "file-size: a ratcheted file that grew fails as WORSE" "WORSE .*app/src/big.rs"
+
+lines 1600 >"$T/app/src/big.rs"
+printf 'app/src/big.rs | 1700 | listed\n' >"$T/scripts/guardrails/file-size-exceptions.txt"
+run file-size
+fails "file-size: a ratcheted file under its number fails with 'ratchet can be lowered'" "ratchet can be lowered"
+run file-size --update
+passes "file-size: --update lowers it"
+grep -q '^app/src/big.rs | 1600' "$T/scripts/guardrails/file-size-exceptions.txt" && ok=ok || ok=fail
+verdict "file-size: the exceptions file now says 1600" "$ok" "$(cat "$T/scripts/guardrails/file-size-exceptions.txt")"
+run file-size
+passes "file-size: and the check passes with it"
+
+lines 1400 >"$T/app/src/big.rs"
+run file-size
+fails "file-size: a ratcheted file back under the limit fails with 'ratchet can be lowered'" "has none left"
+run file-size --update
+passes "file-size: --update removes it"
+grep -q 'big.rs' "$T/scripts/guardrails/file-size-exceptions.txt" && ok=fail || ok=ok
+verdict "file-size: the exceptions file no longer lists it" "$ok" "$(cat "$T/scripts/guardrails/file-size-exceptions.txt")"
+
+lines 1400 >"$T/app/src/other.rs"
+lines 1501 >"$T/app/src/more.rs"
+run file-size --update
+fails "file-size: --update refuses to list a new oversized file" "not listing new violation"
+rm "$T/app/src/more.rs"
+
+clean_tree
+lines 2000 >"$T/app/tests/long.rs"
+run file-size
+passes "file-size: a 2000-line test file is only a warning (test limit 3000)"
+lines 3001 >"$T/app/tests/long.rs"
+run file-size
+fails "file-size: a 3001-line test file fails" "a test file"
+rm "$T/app/tests/long.rs"
+lines 1600 >"$T/app/src/change_tests.rs"
+run file-size
+passes "file-size: *_tests.rs counts as a test file"
+
+clean_tree
+lines 5000 >"$T/vendor/opencode/big.rs"
+lines 5000 >"$T/target_x.rs"
+run file-size
+passes "file-size: vendor/ and files outside app/ and crates/ are not looked at"
+
+# ---- dialog-size ------------------------------------------------------------------------------------------------------------------------
+
+clean_tree
+put app/src/dlg.rs <<'EOF'
+pub fn card(s: &Rundr) -> El {
+    let spec = Spec::new("confirm", "Close?", DialogSize::Normal, Rundr::close);
+    let card = col().role("dialog").label("Close?");
+    opencode_ui::widgets::sized_modal("confirm", p, DialogSize::Normal, Fit::Content, win, card)
+}
+EOF
+run dialog-size
+passes "dialog-size: a dialog through a preset passes"
+
+put app/src/pop.rs <<'EOF'
+pub fn popover(s: &Rundr) -> El {
+    col().role("dialog").label("Mine").w(360.0)
+}
+EOF
+run dialog-size
+fails "dialog-size: a dialog surface with no preset fails" "role dialog drawn in \`popover\`"
+
+printf 'app/src/pop.rs | 1 | popover\n' >"$T/scripts/guardrails/dialog-size-exceptions.txt"
+run dialog-size
+passes "dialog-size: ratcheted, it passes"
+
+put app/src/pop.rs <<'EOF'
+pub fn popover(s: &Rundr) -> El {
+    col().role("dialog").label("Mine").w(480.0)
+}
+EOF
+run dialog-size
+fails "dialog-size: a width literal on top of it is WORSE" "WORSE"
+
+put app/src/pop.rs <<'EOF'
+pub fn dialog(s: &Rundr) -> El {
+    col().role("dialog").w(680.0)
+}
+EOF
+printf '' >"$T/scripts/guardrails/dialog-size-exceptions.txt"
+run dialog-size
+fails "dialog-size: a size literal inside a dialog's function fails" "a dialog's own size"
+
+put app/src/pop.rs <<'EOF'
+pub fn dialog(s: &Rundr) -> El {
+    col().role("dialog").w(680.0) // dialog-size: ok
+}
+EOF
+run dialog-size
+passes "dialog-size: a line ending in '// dialog-size: ok' is let through"
+
+put app/src/pop.rs <<'EOF'
+fn sheet(s: &Rundr) -> El {
+    col().role("dialog").label("Files").absolute(0.0, 0.0)
+}
+EOF
+run dialog-size
+passes "dialog-size: the sheet is allowed"
+
+put app/src/pop.rs <<'EOF'
+pub fn ok() {}
+#[cfg(test)]
+mod tests {
+    fn popover() -> El {
+        col().role("dialog").w(480.0)
+    }
+}
+EOF
+run dialog-size
+passes "dialog-size: test code is not looked at"
+
+put app/src/pop.rs <<'EOF'
+pub fn dialog(s: &Rundr) -> Spec {
+    Spec::new("mine", "Mine", 480.0, Rundr::close)
+}
+EOF
+run dialog-size
+fails "dialog-size: Spec::new without a DialogSize preset fails" "Spec::new without a DialogSize preset"
+
+# ---- tables-check -----------------------------------------------------------------------------------------------------------------------
+
+clean_tree
+run tables-check
+passes "tables-check: the clean tree passes (and says the Settings test was skipped)"
+printf '%s' "$out" | grep -q "skipped" && ok=ok || ok=fail
+verdict "tables-check: a skipped cargo step says so on its line" "$ok" "no 'skipped' in the summary"
+
+put app/src/commands.rs <<'EOF'
+pub const COMMANDS: &[Command] = &[
+    cmd("a.one", &[], "one"),
+    cmd("a.two", &[opt("id")], "two"),
+    cmd("a.three", &[], "three"),
+];
+
+pub fn palette_entries() -> Vec<(String, String)> {
+    let mut add = |title: &str, action: &str| out.push((title.to_owned(), action.to_owned()));
+    add("One", "a.one");
+    add("Two", "a.two");
+    out
+}
+EOF
+run tables-check
+fails "tables-check: a command missing from the palette fails" "palette:a.three"
+fails "tables-check: and from the shortcut editor" "editor:a.three"
+printf 'palette:a.three | 1 | run by name\neditor:a.three | 1 | run by name\n' >"$T/scripts/guardrails/tables-exceptions.txt"
+run tables-check
+passes "tables-check: listed, they pass"
+put app/assets/keys.json <<'EOF'
+{ "global": { "ctrl-1": "a.one", "ctrl-3": "a.three" }, "terminal": {}, "change": {} }
+EOF
+put app/assets/keys.macos.json <<'EOF'
+{ "global": { "cmd-1": "a.one", "cmd-3": "a.three" }, "terminal": {}, "change": {} }
+EOF
+run tables-check
+fails "tables-check: a listed gap that a key now fills fails with 'ratchet can be lowered'" "ratchet can be lowered: editor:a.three"
+
+clean_tree
+put app/assets/keys.json <<'EOF'
+{ "global": { "ctrl-1": "a.one", "ctrl-2": "a.two" }, "terminal": {}, "change": {} }
+EOF
+run tables-check
+fails "tables-check: a command bound in keys.json and not in keys.macos.json fails" "keys:linux-only:a.two"
+
+clean_tree
+put app/src/commands.rs <<'EOF'
+pub const COMMANDS: &[Command] = &[
+    cmd("a.one", &[], "one"),
+    cmd("a.two", &[opt("id")], "two"),
+    internal("a.three", &[req("id")], "needs a target the palette cannot give"),
+    unkeyed("a.four", &[], "writes somewhere"),
+];
+
+pub fn palette_entries() -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = Vec::new();
+    let mut add = |title: &str, action: &str| out.push((title.to_owned(), action.to_owned()));
+    add("One", "a.one");
+    add("Two", "a.two");
+    add("Four", "a.four");
+    out
+}
+EOF
+run tables-check
+passes "tables-check: an internal command needs no palette entry and no editor row; an unkeyed one has a palette entry and no key"
+put app/src/commands.rs <<'EOF'
+pub const COMMANDS: &[Command] = &[
+    cmd("a.one", &[], "one"),
+    cmd("a.two", &[opt("id")], "two"),
+    internal("a.three", &[req("id")], "needs a target the palette cannot give"),
+    unkeyed("a.four", &[], "writes somewhere"),
+];
+
+pub fn palette_entries() -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = Vec::new();
+    let mut add = |title: &str, action: &str| out.push((title.to_owned(), action.to_owned()));
+    add("One", "a.one");
+    add("Two", "a.two");
+    add("Three", "a.three");
+    out
+}
+EOF
+run tables-check
+fails "tables-check: an internal command that has a palette entry fails" "a.three is internal in COMMANDS"
+fails "tables-check: an unkeyed command with no palette entry fails" "palette:a.four"
+put app/src/commands.rs <<'EOF'
+pub const COMMANDS: &[Command] = &[
+    cmd("a.one", &[], "one"),
+    cmd("a.two", &[opt("id")], "two"),
+    unkeyed("a.four", &[], "writes somewhere"),
+];
+
+pub fn palette_entries() -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = Vec::new();
+    let mut add = |title: &str, action: &str| out.push((title.to_owned(), action.to_owned()));
+    add("One", "a.one");
+    add("Two", "a.two");
+    add("Four", "a.four");
+    out
+}
+EOF
+put app/assets/keys.json <<'EOF'
+{ "global": { "ctrl-1": "a.one", "ctrl-4": "a.four" }, "terminal": {}, "change": {} }
+EOF
+run tables-check
+fails "tables-check: an unkeyed command that a shipped key runs fails" "a.four is unkeyed in COMMANDS"
+
+clean_tree
+put app/assets/keys.macos.json <<'EOF'
+{ "global": { "cmd-1": "a.one", "cmd-h": "app.hide" }, "terminal": {}, "change": {} }
+EOF
+run tables-check
+fails "tables-check: a key file naming a command rundr does not have fails" "keys:unknown:app.hide"
+
+clean_tree
+put app/src/scenes.rs <<'EOF'
+pub const SCENES: &[Scene] = &[
+    ("one", scene_one),
+    ("two", scene_two),
+];
+EOF
+run tables-check
+fails "tables-check: a scene no test draws fails" "NEW  *two"
+put app/tests/scene.rs <<'EOF'
+#[test]
+fn draws_both() {
+    check("one");
+    check("two");
+}
+EOF
+run tables-check
+passes "tables-check: drawn by a test literal, it passes"
+put app/tests/scene.rs <<'EOF'
+#[test]
+fn draws_one() {
+    check("one");
+}
+#[cfg(test)]
+mod inner {
+    fn sweep() {
+        let listed = run("--list-scenes");
+        for s in listed.split_whitespace().filter(|s| s.starts_with("tw")) {}
+    }
+}
+EOF
+run tables-check
+passes "tables-check: a test that sweeps a name prefix of the scene list covers it"
+put app/tests/scene.rs <<'EOF'
+fn draws_one() {
+    check("one");
+}
+EOF
+printf 'two | 1 | proof-only\n' >"$T/scripts/guardrails/scenes-proof-only.txt"
+run tables-check
+passes "tables-check: listed as proof-only, it passes"
+put app/tests/scene.rs <<'EOF'
+fn draws_both() {
+    check("one");
+    check("two");
+}
+EOF
+run tables-check
+fails "tables-check: a proof-only scene a test now draws fails with 'ratchet can be lowered'" "ratchet can be lowered: two"
+
+clean_tree
+printf '%s\n' "ffffffffffffffffffffffffffffffffffffffff" | put vendor/opencode/REV
+run tables-check
+fails "tables-check: opencode-i18n off vendor/opencode/REV fails" "is not vendor/opencode/REV"
+
+clean_tree
+put Cargo.toml <<EOF
+[workspace.dependencies]
+opencode-i18n = { git = "https://github.com/anomalyco/opencode-rune", rev = "$REV" }
+rune = { git = "https://github.com/anomalyco/rune", rev = "$RUNE" }
+[patch.crates-io]
+winit = { git = "https://github.com/anomalyco/rune", rev = "1111111111111111111111111111111111111111" }
+EOF
+run tables-check
+fails "tables-check: a rune patch on another rev fails" "anomalyco/rune is on 2 revs"
+
+clean_tree
+put Cargo.toml <<EOF
+[workspace.dependencies]
+opencode-i18n = { git = "https://github.com/anomalyco/opencode-rune", rev = "$REV" }
+rune = { git = "https://github.com/anomalyco/rune", branch = "dev" }
+EOF
+run tables-check
+fails "tables-check: a rune dependency without a rev fails" "without \`rev"
+
+# ---- theme-tokens -----------------------------------------------------------------------------------------------------------------------
+
+clean_tree
+put app/src/view.rs <<'EOF'
+pub fn draw(p: &Pal) -> El {
+    // a comment with #abcdef and Color::WHITE in it
+    el().fill(p.layer1).border(Color::TRANSPARENT).label("issue #123456789")
+}
+EOF
+run theme-tokens
+passes "theme-tokens: theme colours, TRANSPARENT and a comment pass"
+
+put app/src/view.rs <<'EOF'
+pub fn draw(p: &Pal) -> El {
+    el().fill(hex("#ff00aa"))
+}
+EOF
+run theme-tokens
+fails "theme-tokens: a hex colour in app/src fails" "a hex colour"
+
+put app/src/view.rs <<'EOF'
+pub fn draw() -> El {
+    el().fill(Color::WHITE).fill(Color::rgb(1, 2, 3)).fill(rgba(0, 0, 0, 0.5)).fill(0x336699)
+}
+EOF
+run theme-tokens
+fails "theme-tokens: Color::WHITE, rgb and 0x literals fail" "Color constant"
+printf 'app/src/view.rs | 4 | leftover\n' >"$T/scripts/guardrails/theme-tokens-exceptions.txt"
+run theme-tokens
+passes "theme-tokens: ratcheted at 4, they pass"
+put app/src/view.rs <<'EOF'
+pub fn draw() -> El {
+    el().fill(Color::WHITE)
+}
+EOF
+run theme-tokens
+fails "theme-tokens: fewer than the ratchet fails with 'ratchet can be lowered'" "ratchet can be lowered"
+
+clean_tree
+put app/src/theme.rs <<'EOF'
+const ANSI: [u32; 2] = [0x45484f, 0xff5555];
+const BRAND: &str = "#1d4ed8";
+EOF
+put app/src/view.rs <<'EOF'
+pub fn draw() {}
+#[cfg(test)]
+mod tests {
+    fn fixture() -> &'static str { "#abcdef" }
+}
+EOF
+put app/src/view_tests.rs <<'EOF'
+fn fixture() -> &'static str { "#fedcba" }
+EOF
+run theme-tokens
+passes "theme-tokens: theme.rs and test code may hold literals"
+
+# ---- no-direct-spawn --------------------------------------------------------------------------------------------------------------------
+
+clean_tree
+put app/src/seam.rs <<'EOF'
+pub fn run() {
+    let _ = "Command::new(\"ls\") in a string";
+    // Command::new("ls") in a comment
+    git::run("/x", &["status"]);
+}
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn t() {
+        std::process::Command::new("sh").output().unwrap();
+    }
+}
+EOF
+run no-direct-spawn
+passes "no-direct-spawn: strings, comments, test code and seam calls are not launches"
+
+put app/src/launch.rs <<'EOF'
+pub fn go() {
+    let _ = std::process::Command::new("xdg-open").arg("x").spawn();
+}
+EOF
+run no-direct-spawn
+fails "no-direct-spawn: a new Command::new in app/src fails" "NEW .*app/src/launch.rs"
+
+printf 'app/src/launch.rs | 1 | the launcher\n' >"$T/scripts/guardrails/spawn-seams.txt"
+run no-direct-spawn
+fails "no-direct-spawn: a listed file must name its seam" "must say"
+
+printf 'app/src/launch.rs | 1 | seam: open_in::launch\n' >"$T/scripts/guardrails/spawn-seams.txt"
+run no-direct-spawn
+passes "no-direct-spawn: a listed seam file passes"
+
+put app/src/launch.rs <<'EOF'
+pub fn go() {
+    let _ = std::process::Command::new("xdg-open").arg("x").spawn();
+    let _ = rundr_core::spawn::command("git");
+}
+EOF
+run no-direct-spawn
+fails "no-direct-spawn: a second site in a seam file is WORSE" "WORSE"
+
+# The scanner under all of them: what is code, what is a string or a comment, what is test-only.
+clean_tree
+put app/src/scan.rs <<'EOF'
+pub fn lifetimes<'a>(x: &'a str) -> &'a str {
+    let quote = '"';
+    let escaped = '\'';
+    let raw = r#"Command::new("not a launch") "#;
+    let bytes = b"Command::new(\"nor this\")";
+    /* Command::new("nor a block comment") /* nested */ still a comment Command::new("x") */
+    x
+}
+#[cfg(not(windows))]
+fn run(program: &str) {
+    let _ = std::process::Command::new(program);
+}
+#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+mod tests {
+    fn t() {
+        std::process::Command::new("sh");
+    }
+}
+#[cfg(any(test, feature = "x"))]
+fn both() {
+    std::process::Command::new("sh");
+}
+#[cfg(not(test))]
+fn live() {
+    std::process::Command::new("sh");
+}
+EOF
+run no-direct-spawn -v
+fails "scanner: finds exactly the three real launches (cfg(not(windows)), cfg(any(test, ..)), cfg(not(test))) after quotes, raw strings, lifetimes and nested comments" "app/src/scan.rs: 3 process launches"
+printf '%s' "$out" | grep -q "scan.rs:11" && printf '%s' "$out" | grep -q "scan.rs:21" && printf '%s' "$out" | grep -q "scan.rs:25" && ok=ok || ok=fail
+verdict "scanner: and they are on lines 11, 21 and 25" "$ok" "wrong lines"
+
+# ---- forbidden --------------------------------------------------------------------------------------------------------------------------
+
+clean_tree
+put app/src/lib.rs <<'EOF'
+//! todo! and dbg! in docs are fine; so is "todo!" in a string and println!("x") in a doc.
+pub fn f() -> &'static str {
+    "todo!() unimplemented!() #[ignore]"
+}
+#[test]
+#[ignore = "needs a network"]
+fn slow() {}
+EOF
+run forbidden
+passes "forbidden: macros in comments and strings and #[ignore = \"why\"] pass"
+
+put app/src/lib.rs <<'EOF'
+pub fn f() {
+    todo!()
+}
+EOF
+run forbidden
+fails "forbidden: todo! fails" "todo:app/src/lib.rs"
+
+put app/src/lib.rs <<'EOF'
+pub fn f(x: u32) -> u32 {
+    dbg!(x)
+}
+pub fn g() {
+    unimplemented!()
+}
+EOF
+run forbidden
+fails "forbidden: dbg! fails" "dbg:app/src/lib.rs"
+fails "forbidden: unimplemented! fails" "unimplemented:app/src/lib.rs"
+
+put app/src/lib.rs <<'EOF'
+#[test]
+#[ignore]
+fn slow() {}
+EOF
+run forbidden
+fails "forbidden: a bare #[ignore] fails" "ignore:app/src/lib.rs"
+
+put app/src/lib.rs <<'EOF'
+#[test]
+#[ignore = ""]
+fn slow() {}
+EOF
+run forbidden
+fails "forbidden: #[ignore = \"\"] (no reason) fails" "ignore:app/src/lib.rs"
+
+put app/src/lib.rs <<'EOF'
+//! ```ignore
+//! let x = 1;
+//! ```
+pub fn f() {}
+EOF
+run forbidden
+fails "forbidden: a doc test fenced ignore fails" "ignore:app/src/lib.rs"
+
+put app/src/lib.rs <<'EOF'
+pub fn f() {
+    println!("hello");
+}
+EOF
+run forbidden
+fails "forbidden: println! in library code fails" "println:app/src/lib.rs"
+
+clean_tree
+put app/src/lib.rs <<'EOF'
+pub fn f() {
+    eprintln!("a diagnostic");
+}
+#[cfg(test)]
+mod tests {
+    fn t() { println!("in a test"); }
+}
+EOF
+put app/src/bin/tool.rs <<'EOF'
+fn main() { println!("cli"); }
+EOF
+put app/tests/it.rs <<'EOF'
+#[test]
+fn t() { println!("in a test"); }
+EOF
+run forbidden
+passes "forbidden: eprintln!, println! in tests, main.rs and src/bin/ pass"
+
+clean_tree
+put docs/notes.md <<'EOF'
+Work happens in /home/alice/work and C:\Users\bob\src.
+EOF
+run forbidden
+fails "forbidden: a personal /home path fails" "personal-path:docs/notes.md"
+printf '%s' "$out" | grep -q "alice" && printf '%s' "$out" | grep -q "bob" && ok=ok || ok=fail
+verdict "forbidden: it names the paths (a Unix and a Windows one)" "$ok" "alice/bob missing"
+
+put docs/notes.md <<'EOF'
+Work happens in /home/dev/work, /Users/dev/work and ~/.herdr/worktrees.
+EOF
+run forbidden
+passes "forbidden: a placeholder name and ~/.herdr pass"
+
+put docs/notes.md <<'EOF'
+The convention is /home/wes/.herdr/worktrees/<repo>/<branch>.
+EOF
+run forbidden
+fails "forbidden: /home/<name>/.herdr fails where no file is listed for it" "personal .herdr path"
+printf 'herdr: docs/notes.md | documents the worktree convention\n' >>"$T/scripts/guardrails/forbidden-allow.txt"
+run forbidden
+passes "forbidden: and passes in a file forbidden-allow.txt lists"
+
+put docs/notes.md <<'EOF'
+Reach it at build-box.tail1234.ts.net or docs.example.ts.net.
+EOF
+run forbidden
+fails "forbidden: a .ts.net hostname fails" "tailnet:docs/notes.md"
+put docs/notes.md <<'EOF'
+Only docs.example.ts.net here.
+EOF
+run forbidden
+passes "forbidden: *.example.ts.net passes"
+
+clean_tree
+put vendor/opencode/x.rs <<'EOF'
+fn f() { todo!(); dbg!(1); println!("x"); let _ = "/home/alice"; }
+EOF
+run forbidden
+passes "forbidden: vendor/ is not looked at"
+
+# ---- no-desk ----------------------------------------------------------------------------------------------------------------------------
+
+clean_tree
+run no-desk
+passes "no-desk: the clean tree passes"
+
+put app/tests/reads.rs <<'EOF'
+const FILE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../.desk/proof/m1/walkthrough.json");
+EOF
+run no-desk
+fails "no-desk: a test that reads .desk fails as new" "NEW .*app/tests/reads.rs"
+put app/tests/reads.rs <<'EOF'
+// A comment is a reference too: `.desk/proof/m1/` says where the input came from, and that place is not in git.
+EOF
+run no-desk
+fails "no-desk: so does a comment" "NEW .*app/tests/reads.rs"
+rm "$T/app/tests/reads.rs"
+
+put docs/proof.md <<'EOF'
+The round was proven in `.desk/proof/m1/`; `anomaly.hex.desktop` is a desktop file, not a folder.
+EOF
+run no-desk
+fails "no-desk: a document that names .desk fails until it is listed" "NEW .*docs/proof.md: 1 mentions"
+printf 'docs/proof.md | 1 | says where a round was proven\n' >"$T/scripts/guardrails/no-desk-allow.txt"
+run no-desk
+passes "no-desk: listed, it passes (and a .desktop file is not .desk)"
+put docs/proof.md <<'EOF'
+The round was proven in `.desk/proof/m1/` and `.desk/proof/m2/`.
+EOF
+run no-desk
+fails "no-desk: a listed document that names it more often fails as WORSE" "WORSE .*docs/proof.md"
+put docs/proof.md <<'EOF'
+Nothing here any more.
+EOF
+run no-desk
+fails "no-desk: a listed document that no longer names it fails with 'ratchet can be lowered'" "ratchet can be lowered: docs/proof.md"
+
+clean_tree
+put scripts/guardrails/README.md <<'EOF'
+The guardrails' own words may name .desk/.
+EOF
+run no-desk
+passes "no-desk: scripts/guardrails/ itself is not looked at"
+
+# ---- the entry --------------------------------------------------------------------------------------------------------------------------
+
+clean_tree
+out="$(GUARD_ROOT="$T" "$here/../guardrails.sh" --no-cargo 2>&1)"
+rc=$?
+passes "guardrails.sh: the clean tree passes"
+[ "$(printf '%s\n' "$out" | grep -c '^ok  ')" -eq 7 ] && ok=ok || ok=fail
+verdict "guardrails.sh: one 'ok' line per check (7)" "$ok" "not seven ok lines"
+
+put app/src/lib.rs <<'EOF'
+pub fn f() { todo!() }
+EOF
+out="$(GUARD_ROOT="$T" "$here/../guardrails.sh" --no-cargo 2>&1)"
+rc=$?
+fails "guardrails.sh: a planted violation makes it exit non-zero and name the check" "guardrails: 1 of 7 failed: forbidden"
+
+out="$(GUARD_ROOT="$T" "$here/../guardrails.sh" --no-cargo no-such-check 2>&1)"
+rc=$?
+fails "guardrails.sh: an unknown check name is refused" "unknown check"
+
+printf '\n%s of %s assertions held\n' "$((total - failed))" "$total"
+[ "$failed" -eq 0 ]

@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+# The cheap guardrails: run them all before pushing. One line per check, details only for a check that fails, exit status non-zero when any fails.
+#
+#   file-size       .rs files over 800 lines (tests: 1500) warn, over 1500 (tests: 3000) fail unless ratcheted
+#   dialog-size     every dialog takes a DialogSize preset (or is the sheet), never its own width or height
+#   tables-check    commands <-> palette <-> shortcut editor, keys.json <-> keys.macos.json, Settings fields <-> Settings rows (cargo test),
+#                   scenes <-> the tests that draw them, vendor/opencode/REV <-> Cargo.toml / Cargo.lock, one anomalyco/rune rev
+#   theme-tokens    no colour literal in app/src outside theme.rs and test code
+#   no-direct-spawn a process is started only in the files that are a seam
+#   forbidden       todo!, unimplemented!, dbg!, #[ignore] without a reason, println! outside CLI code, personal paths, *.ts.net hostnames
+#   no-desk         nothing reads or names `.desk/` (git-excluded): a test's input is a fixture next to its code; documents that only mention it are listed
+#
+# Every check is a ratchet: today's violations are in scripts/guardrails/<check>-exceptions.txt with their numbers; a worse number or a new
+# violation fails, and so does a number that could be lowered ("ratchet can be lowered"), so the files only shrink.
+# Not in here (it compiles, minutes): scripts/guardrails/lint.sh, the clippy command.
+#
+# Usage: scripts/guardrails.sh [-v] [--no-cargo] [--update [--allow-raise]] [check ...]
+#   -v           list every failure and every warning, not just the first 40 failures
+#   --no-cargo   skip the one step that runs cargo (the Settings-rows test of tables-check); the line says it was skipped
+#   --update     rewrite the exceptions files of the checks run with the lower numbers (adding a line or raising a number needs --allow-raise)
+#   cargo arguments for that step (-j 1, ...) come from GUARDRAILS_CARGO_ARGS.
+# Needs bash, coreutils, Node >= 18 (and cargo for the one step); no Python. scripts/guardrails/selftest.sh tests the checks themselves.
+set -u
+cd "$(dirname "${BASH_SOURCE[0]}")/.." || exit 2
+dir=scripts/guardrails
+all=(file-size dialog-size tables-check theme-tokens no-direct-spawn forbidden no-desk)
+
+flags=()
+chosen=()
+for a in "$@"; do
+  case "$a" in
+    -h | --help)
+      sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//'
+      exit 0
+      ;;
+    --no-cargo) export GUARDRAILS_NO_CARGO=1 ;;
+    -v | --verbose | --update | --allow-raise) flags+=("$a") ;;
+    -*)
+      echo "guardrails: unknown option $a" >&2
+      exit 2
+      ;;
+    *)
+      known=0
+      for c in "${all[@]}"; do [ "$c" = "$a" ] && known=1; done
+      if [ "$known" = 0 ]; then
+        echo "guardrails: unknown check $a (checks: ${all[*]})" >&2
+        exit 2
+      fi
+      chosen+=("$a")
+      ;;
+  esac
+done
+[ ${#chosen[@]} -eq 0 ] && chosen=("${all[@]}")
+
+if ! command -v node >/dev/null 2>&1; then
+  echo "guardrails: node (>= 18) is needed and is not on PATH" >&2
+  exit 127
+fi
+major=$(node -p 'process.versions.node.split(".")[0]')
+if [ "$major" -lt 18 ]; then
+  echo "guardrails: node >= 18 is needed (found $(node --version))" >&2
+  exit 127
+fi
+
+failed=()
+for c in "${chosen[@]}"; do
+  if ! node "$dir/$c.mjs" ${flags[@]+"${flags[@]}"}; then
+    failed+=("$c")
+  fi
+done
+
+if [ ${#failed[@]} -gt 0 ]; then
+  echo "guardrails: ${#failed[@]} of ${#chosen[@]} failed: ${failed[*]}"
+  exit 1
+fi
+echo "guardrails: all ${#chosen[@]} checks passed"

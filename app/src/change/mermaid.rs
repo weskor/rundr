@@ -41,8 +41,10 @@ pub struct Fence {
     pub range: Range<usize>,
     /// What is between the fences.
     pub source: String,
-    /// Its place among the text's diagram fences, from 0, nested ones counted.
+    /// Its place among the text's fences of its kind, from 0, nested ones counted.
     pub index: usize,
+    /// It is a generated ```` ```ui ```` block (see `richview`), not a diagram.
+    pub ui: bool,
 }
 
 /// A piece of a text: prose, or a diagram fence cut out of it.
@@ -86,32 +88,36 @@ pub struct Built {
     pub border: Color,
 }
 
-/// The diagram fences of `text`, in order. Whether a fence is a diagram follows the kit's reading of its first word (case does not matter, nor does what
-/// follows: ```` ```mermaid {theme=dark} ````). `nested` fences are inside a list item or a quote.
-fn scan(text: &str) -> Vec<(Fence, bool)> {
-    if !text.as_bytes().windows(7).any(|w| w.eq_ignore_ascii_case(b"mermaid")) {
+/// The diagram fences of `text`, in order (with `ui`, the generated ```` ```ui ```` blocks too, see `richview`). Whether a fence is a diagram follows the kit's
+/// reading of its first word (case does not matter, nor does what follows: ```` ```mermaid {theme=dark} ````). `nested` fences are inside a list item or a quote.
+/// A fence's `index` counts the fences of its own kind.
+fn scan(text: &str, ui: bool) -> Vec<(Fence, bool)> {
+    let diagrams = text.as_bytes().windows(7).any(|w| w.eq_ignore_ascii_case(b"mermaid"));
+    let blocks = ui && (text.contains("```") || text.contains("~~~")) && text.to_ascii_lowercase().contains("ui");
+    if !diagrams && !blocks {
         return Vec::new();
     }
     let mut found: Vec<(Fence, bool)> = Vec::new();
     let mut depth = 0usize;
-    let mut open: Option<(Range<usize>, bool, String)> = None;
+    let mut open: Option<(Range<usize>, bool, bool, String)> = None;
     for (event, range) in Parser::new(text).into_offset_iter() {
         match event {
             Event::Start(Tag::BlockQuote(_) | Tag::List(_) | Tag::Item | Tag::FootnoteDefinition(_)) => depth += 1,
             Event::End(TagEnd::BlockQuote(_) | TagEnd::List(_) | TagEnd::Item | TagEnd::FootnoteDefinition) => depth = depth.saturating_sub(1),
             Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(info))) => {
                 let word = info.split(|c: char| c.is_whitespace() || c == ',').next().unwrap_or("");
-                open = word.eq_ignore_ascii_case("mermaid").then(|| (range, depth > 0, String::new()));
+                let is_ui = ui && word.eq_ignore_ascii_case("ui");
+                open = (word.eq_ignore_ascii_case("mermaid") || is_ui).then(|| (range, depth > 0, is_ui, String::new()));
             }
             Event::Text(t) => {
-                if let Some((_, _, source)) = open.as_mut() {
+                if let Some((_, _, _, source)) = open.as_mut() {
                     source.push_str(&t);
                 }
             }
             Event::End(TagEnd::CodeBlock) => {
-                if let Some((range, nested, source)) = open.take() {
-                    let index = found.len();
-                    found.push((Fence { range, source, index }, nested));
+                if let Some((range, nested, is_ui, source)) = open.take() {
+                    let index = found.iter().filter(|(f, _)| f.ui == is_ui).count();
+                    found.push((Fence { range, source, index, ui: is_ui }, nested));
                 }
             }
             _ => {}
@@ -121,8 +127,14 @@ fn scan(text: &str) -> Vec<(Fence, bool)> {
 }
 
 /// `text` as prose and its top-level diagram fences; `None` when it has no such fence (so it is drawn as it always was).
+#[cfg(test)]
 pub fn split(text: &str) -> Option<Vec<Run>> {
-    let fences: Vec<Fence> = scan(text).into_iter().filter(|(_, nested)| !nested).map(|(f, _)| f).collect();
+    split_with(text, false)
+}
+
+/// [`split`], with the generated ```` ```ui ```` blocks cut out too where `ui` (a Change view's prose: see `richview`).
+pub fn split_with(text: &str, ui: bool) -> Option<Vec<Run>> {
+    let fences: Vec<Fence> = scan(text, ui).into_iter().filter(|(_, nested)| !nested).map(|(f, _)| f).collect();
     if fences.is_empty() {
         return None;
     }
@@ -161,7 +173,7 @@ pub fn cap(text: &str) -> Option<String> {
 
 fn neutralise(text: &str, nested_only: bool) -> Option<String> {
     let mut edits: Vec<Range<usize>> = Vec::new();
-    for (fence, nested) in scan(text) {
+    for (fence, nested) in scan(text, false) {
         if (nested || !nested_only) && (fence.index >= MAX_DIAGRAMS || fence.source.len() > MAX_SOURCE) {
             let line_end = text[fence.range.start..].find('\n').map_or(text.len(), |i| fence.range.start + i);
             let line = &text[fence.range.start..line_end];

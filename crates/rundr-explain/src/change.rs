@@ -671,6 +671,12 @@ pub fn repo_key_of(folder: &Path) -> Option<String> {
     locate_repo(folder).ok().map(|repo| repo.key)
 }
 
+/// The working tree's top folder and the repository key of the repository `folder` is in, without resolving a change: what the snapshots of a working tree
+/// ([`crate::snapshot`]) are filed by. `None` when `folder` is not inside a git repository.
+pub fn work_tree_of(folder: &Path) -> Option<(PathBuf, String)> {
+    locate_repo(folder).ok().map(|repo| (repo.root, repo.key))
+}
+
 /// How many commits the worktree has that its target lacks (`git rev-list --count <target>..HEAD`), without reading them: what the
 /// sidebar asks to decide whether a worktree has work to review. `None` when git cannot say or there is nothing to compare against.
 pub fn commits_ahead(folder: &Path) -> Option<u32> {

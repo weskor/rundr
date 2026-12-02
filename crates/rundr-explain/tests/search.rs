@@ -5,7 +5,8 @@ use std::sync::Arc;
 
 use common::{Temp, commit_all, lines, make_repo, write};
 use rundr_explain::git::GitErrorCode;
-use rundr_explain::search::{FileContent, GrepMatch, GrepOptions, GrepResult, SearchError, grep, list_files, read_at};
+use rundr_explain::find::{GrepMatch, GrepOptions, GrepResult, grep};
+use rundr_explain::search::{FileContent, SearchError, list_files, read_at};
 
 struct Fixture {
     repo: Temp,
@@ -32,11 +33,11 @@ fn fixture() -> Fixture {
 }
 
 fn opts(regex: bool, ignore_case: bool) -> GrepOptions {
-    GrepOptions { regex, ignore_case, max: 2000 }
+    GrepOptions { regex, ignore_case, ..GrepOptions::default() }
 }
 
 fn m(path: &str, line: u32, col: u32, text: &str) -> GrepMatch {
-    GrepMatch { path: path.into(), line, col, text: text.into() }
+    GrepMatch { path: path.into(), line, col, text: text.into(), ..Default::default() }
 }
 
 #[test]
@@ -197,7 +198,7 @@ fn grep_cuts_a_long_line_at_400_characters() {
 
 #[test]
 fn a_typed_query_is_a_fixed_string_unless_it_starts_with_re_and_smart_case_follows_its_capitals() {
-    use rundr_explain::search::parse_query;
+    use rundr_explain::find::parse_query;
     let parsed = |q: &str| parse_query(q).map(|(p, o)| (p, o.regex, o.ignore_case));
     assert_eq!(parsed("needle"), Some(("needle".into(), false, true)), "no capital: case is ignored");
     assert_eq!(parsed("Needle"), Some(("Needle".into(), false, false)), "a capital: exact");

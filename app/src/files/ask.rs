@@ -150,7 +150,7 @@ impl Rundr {
             Choice::One(agent) => self.ask_deliver(&space, &agent, text, asked, tx),
             Choice::Many(agents) => {
                 if let Some(pane) = self.files.panes.get_mut(&space) {
-                    pane.ask = Some(Ask::Pick(Pending { text, question: asked, agents, active: 0 }));
+                    pane.ask = Some(Ask::Pick(Pending { text, question: asked, agents, active: 0, told: Vec::new() }));
                     tx.focus(PICKER, false);
                 }
             }

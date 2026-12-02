@@ -111,7 +111,7 @@ pub fn palette(s: &Rundr, space: &str, p: &'static Pal, win: [f32; 2], layer: &m
         .shrink()
         .min_h(0.0)
         .child(popover::search_row(p, "files-jump-search", field, Vec::new()))
-        .child(list.build("files-jump-list", (max_h - SEARCH_ROW).clamp(LIST.row_h, LIST_MAX)));
+        .child(crate::scrolls::bar(p, list.build("files-jump-list", (max_h - SEARCH_ROW).clamp(LIST.row_h, LIST_MAX))));
     let surface = popover::surface::<Rundr>(p, LIST, "files-jump-surface", "Go to file")
         .role("dialog")
         .w((win[0] - 2.0 * EDGE).clamp(0.0, WIDTH))

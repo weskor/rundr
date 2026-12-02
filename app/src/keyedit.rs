@@ -615,11 +615,10 @@ pub fn rows_of(keymap: &Keymap, defaults: &Keymap) -> Vec<Row> {
         let id = seq_id(*act);
         add(id, Group::Changes, Some(key_of_sequence(tokens)));
     }
-    // Every command the palette lists that a key may run, bound or not; and every act with a sequence.
+    // Every command the palette lists that a key may run, bound or not (`Command::keyable`); and every act with a sequence.
     for (_, action) in commands::palette_entries() {
         if let Ok((c, _)) = commands::parse_action(&action)
-            && !matches!(c.name, "change.generate" | "change.send")
-            && !commands::find(c.name).is_some_and(|c| c.args.first().is_some_and(|a| a.name == "confirmed"))
+            && c.keyable()
         {
             add(action.clone(), group_of(home_of(&action, defaults)), None);
         }

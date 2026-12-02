@@ -98,7 +98,7 @@ fn next_and_previous_go_from_the_oldest_commit_to_the_newest_and_round_through_a
 #[test]
 fn the_filter_finds_a_commit_by_its_subject_or_its_id_and_ranks_the_better_match_first() {
     let s = scene("filter", "change-commits");
-    let entries: Vec<Entry> = commitpick::entries(&s.changes["sp1"], rundr_core::model::now_ms());
+    let entries: Vec<Entry> = commitpick::entries(&s.changes["sp1"], rundr_core::model::now_ms()).into_iter().filter(|e| since::kind_of_id(&e.id).is_none()).collect();
     assert_eq!(entries.len(), 4, "All changes first, then the commits newest first");
     assert_eq!(entries[0].id, "all");
     assert_eq!([entries[1].id.as_str(), entries[2].id.as_str(), entries[3].id.as_str()], [C, B, A]);
@@ -120,7 +120,7 @@ fn the_picker_lists_age_figures_and_a_tick_for_a_commit_that_is_read_through() {
     let mut s = scene("ticks", "change-commits");
     let ticks = |s: &Rundr| commitpick::entries(&s.changes["sp1"], rundr_core::model::now_ms()).into_iter().filter(|e| e.done).map(|e| e.short).collect::<Vec<_>>();
     assert!(ticks(&s).is_empty(), "nothing is read, and no commit's session is loaded");
-    let entries = commitpick::entries(&s.changes["sp1"], rundr_core::model::now_ms());
+    let entries = commitpick::entries(&s.changes["sp1"], rundr_core::model::now_ms()).into_iter().filter(|e| since::kind_of_id(&e.id).is_none()).collect::<Vec<_>>();
     assert_eq!((entries[1].age.as_str(), entries[2].age.as_str(), entries[3].age.as_str()), ("2h ago", "1d ago", "5d ago"));
     assert_eq!([(entries[1].adds, entries[1].dels), (entries[2].adds, entries[2].dels), (entries[3].adds, entries[3].dels)], [(5, 1), (10, 1), (14, 0)]);
     assert!(entries[1].merge && !entries[2].merge);
@@ -130,7 +130,7 @@ fn the_picker_lists_age_figures_and_a_tick_for_a_commit_that_is_read_through() {
     poll(&mut s);
     assert_eq!(ticks(&s), ["a1a1a1a"]);
     // The current source is marked, and All changes' own row says how much is read.
-    let entries = commitpick::entries(&s.changes["sp1"], rundr_core::model::now_ms());
+    let entries = commitpick::entries(&s.changes["sp1"], rundr_core::model::now_ms()).into_iter().filter(|e| since::kind_of_id(&e.id).is_none()).collect::<Vec<_>>();
     assert!(entries[3].current && !entries[0].current);
     assert_eq!(entries[0].detail, "3 commits \u{b7} 13 of 27 lines seen", "a1 wrote 13 of the range's lines: it is credited with those, not with line 8, which b2 rewrote");
 }

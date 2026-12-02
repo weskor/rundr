@@ -11,6 +11,10 @@ serde_json.workspace = true
 sha1.workspace = true
 sha2.workspace = true
 libc = "0.2"
+# The checker of the generated `ui` blocks the prompt may ask for (`generator::rich`): the crate without its `view` feature is plain Rust.
+rune-parts.workspace = true
+# The built-in matcher of `find` (a folder searched where there is no `rg`). Already in Cargo.lock, so nothing new is fetched.
+regex = "1"
 
 [dev-dependencies]
 tempfile.workspace = true

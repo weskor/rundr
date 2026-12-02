@@ -93,15 +93,17 @@ fn cross(p: &Pal, close: fn(&mut Rundr)) -> El {
 pub fn layer(s: &Rundr, p: &'static Pal, win: [f32; 2], spec: Spec) -> Vec<El> {
     let Spec { key, title, size, pinned, body, lead, buttons, close, keys } = spec;
     let head = row().key("header").w_full().px(PAD).pt(PAD).pb(8.0).gap(12.0).items_start().child(text(title.clone()).font(TITLE).color(p.text).wrap().grow(1.0).shrink().key("title")).child(cross(p, close));
-    let body = if keys { super::super::fence::body(s, "dialog-body", body) } else { col().key("dialog-body").w_full().scroll(rune::ScrollSpec { stick_bottom: false }).children(body) };
+    // The body's own padding is inside the scroll, so the bar sits at the dialog's edge and the gutter comes out of the padding's inside.
+    let body = [col().key("dialog-body-pad").w_full().px(PAD).children(body)];
+    let body = if keys { super::super::fence::body(s, p, "dialog-body", body) } else { crate::scrolls::area(p, "dialog-body", crate::scrolls::Cue::Body, col().w_full().shrink().min_h(0.0), col().w_full().children(body)) };
     let body = body.shrink().min_h(0.0);
     let lead = match lead {
         Some(l) => row().key("footer-lead").grow(1.0).min_w(0.0).center_y().child(l),
         None => row().key("space").grow(1.0).a11y_hidden(),
     };
     let foot = row().key("footer").w_full().px(PAD).pt(8.0).pb(PAD).gap(8.0).center_y().child(lead).children(buttons);
-    let narrow = win[0] < 768.0;
-    let inner = col().key(format!("{key}-content")).w_full().shrink().min_h(0.0).child(head).children((!pinned.is_empty()).then(|| col().key("dialog-pinned").w_full().px(PAD).pb(8.0).children(pinned))).child(col().key("dialog-scroll").w_full().px(PAD).shrink().min_h(0.0).child(body)).child(foot);
+    let narrow = win[0] < crate::narrow::BREAKPOINT;
+    let inner = col().key(format!("{key}-content")).w_full().shrink().min_h(0.0).child(head).children((!pinned.is_empty()).then(|| col().key("dialog-pinned").w_full().px(PAD).pb(8.0).children(pinned))).child(col().key("dialog-scroll").w_full().shrink().min_h(0.0).child(body)).child(foot);
     if narrow {
         return opencode_ui::sheet::sheet::<Rundr>(p, &format!("{key}-sheet"), false, 0.0, win[1], inner, dismiss_top);
     }

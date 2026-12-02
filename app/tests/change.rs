@@ -10,6 +10,8 @@ use serde_json::{Value, json};
 use std::path::PathBuf;
 
 mod common;
+#[path = "change/pan.rs"]
+mod pan;
 
 /// What a run of the scene drew.
 struct Tree(Value);
@@ -1632,9 +1634,9 @@ fn the_repository_search_groups_results_by_file_moves_with_ctrl_n_and_opens_a_re
     let mut a = Script::new();
     a.key(" ").key("g").type_text("Header").key("Enter").key("Down").key("Enter");
     assert!(a.tree(REVIEW).text("change-position").starts_with("src/review/mod.rs \u{b7} line 6 of"));
-    // A regular expression is asked for with `re:` (a scene has none: it says so; with a repository git runs it).
-    let regex = Script::new().key(" ").key("g").type_text("re:Hea+der").key("Enter").tree(REVIEW);
-    assert!(regex.text("grep-status-text").contains("regular expressions"));
+    // A regular expression is asked for with `re:`: the engine runs it (a scene too); one that is not a pattern fails in its words.
+    assert!(Script::new().key(" ").key("g").type_text("re:Hea+der").key("Enter").tree(REVIEW).has("grep-row-1"), "the pattern found the lines the fixed string does");
+    assert!(Script::new().key(" ").key("g").type_text("re:Head(").key("Enter").tree(REVIEW).text("grep-status-text").contains("unclosed group"));
     // Escape closes it.
     let esc = Script::new().key(" ").key("g").key("Escape").tree(REVIEW);
     assert!(!esc.has("change-grep-dialog") && esc.has("change"));
@@ -1650,7 +1652,7 @@ fn the_closing_summary_has_the_scene_s_figures_jumps_to_a_hunk_and_exports_the_g
         ("Hunk viewed".to_owned(), "Hunk seen, not viewed".into(), "Hunk not seen".into()),
         "one hunk in each tile: the words are singular"
     );
-    assert_eq!(summary.text("summary-lines"), "0 of 2 files viewed \u{b7} 5 of 10 changed lines seen \u{b7} 2 notes");
+    assert_eq!((summary.text_in("summary-files", "figure"), summary.text_in("summary-lines", "figure")), ("0 of 2".to_owned(), "5 of 10".to_owned()), "the files viewed and the changed lines seen, as progress rows");
     assert_eq!(
         summary.texts_in("/summary-list/", "title"),
         ["pub fn read_header(text: &str) -> Option<Header> {", "pub fn read_line(raw: &str) -> Option<Line> {", "pub fn label(file: &File, hidden: usize) -> String {"],
@@ -2316,7 +2318,7 @@ fn a_run_while_review_is_in_front_shows_in_a_strip_with_cancel_and_the_header_ke
 // ---- the diagram's pan -----------------------------------------------------------------------------------------------------
 
 /// A model's own walkthrough of nudge (11 nodes, 14 edges), played over the fixture change: its diagram is larger than the stage at 1280 x 800.
-const BIG: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../.desk/proof/m1/sessions/nudge-52acd495/62d9bc0e27c3..df23e6a449af/walkthrough.json");
+const BIG: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/sessions/nudge-52acd495/62d9bc0e27c3..df23e6a449af/walkthrough.json");
 const WALK_FILE: &str = "change-walk-file";
 
 fn big(size: &'static str) -> Run<'static> {
@@ -2344,135 +2346,6 @@ fn to_the_last_step(s: &mut Script) -> &mut Script {
         s.key("l");
     }
     s.wait(1.0)
-}
-
-#[test]
-fn diagram2_on_the_real_11_node_file_the_first_node_is_out_of_the_stage_until_the_pan_keys_bring_it_in_and_zero_sends_the_view_back() {
-    // A window where the drawing is larger than its stage both ways (a stage 344 x 430 over a drawing of 724 x 540): 620 wide leaves the card 344 and the
-    // steps' rail folded, so the column is 342 wide as it was beside the rail in 900; 1237 tall is the 1200 it was and the 37 points the header's second
-    // row and the strip's control take.
-    let size = "620x1237";
-    let mut s = Script::new();
-    to_the_last_step(&mut s);
-    let before = s.tree_run(WALK_FILE, &big(size));
-    let (stage, first) = (before.rect("walk-stage"), before.rect("node-cli"));
-    assert!(before.has("walk-pan"), "a diagram larger than its stage is in a scroll viewport");
-    assert!(!inside(first, stage) && first[0] < stage[0], "the step's own view has the first node out of the stage, to its left: {first:?} in {stage:?}");
-    assert!(!before.has("walk-recentre"), "and offers nothing while it is where the step put it");
-    // Three presses of shift-h: 192 points to the left.
-    s.shifted("H").shifted("H").shifted("H").wait(0.3);
-    let panned = s.tree_run(WALK_FILE, &big(size));
-    let (stage, first) = (panned.rect("walk-stage"), panned.rect("node-cli"));
-    assert!(inside(first, stage), "after the keys the first node is in the stage: {first:?} in {stage:?}");
-    assert!(near(offset(&panned)[0], offset(&before)[0] - 192.0), "{:?} from {:?}", offset(&panned), offset(&before));
-    assert!(panned.has("walk-recentre"), "and the button is there, the step's focus being partly out of the stage");
-    let help = panned.with_key("walk-recentre")[0]["help"].as_str().unwrap_or_default().to_owned();
-    assert_eq!(help, "Recentre 0", "its tooltip says what it is and its key");
-    // `0` goes to the step's focus (the last step's two nodes, whole in the stage), and the button goes.
-    s.key("0").wait(1.0);
-    let back = s.tree_run(WALK_FILE, &big(size));
-    let stage = back.rect("walk-stage");
-    assert!(inside(back.rect("node-undock"), stage) && inside(back.rect("node-record"), stage), "the step's focus is in the stage");
-    assert_eq!(offset(&back), offset(&before), "and it is the step's own view");
-    assert!(!back.has("walk-recentre") && !inside(back.rect("node-cli"), stage));
-}
-
-#[test]
-fn diagram2_the_pan_keys_move_the_drawing_64_points_and_the_other_ones_do_the_same_the_other_way() {
-    let mut s = Script::new();
-    to_the_last_step(&mut s);
-    let first = s.tree_run(WALK_FILE, &big("620x837"));
-    let start = offset(&first);
-    let end = [first.rect("diagram")[2] - first.rect("walk-stage")[2], first.rect("diagram")[3] - first.rect("walk-stage")[3]];
-    assert!(start[0] > 64.0 && start[1] > 0.0 && end[0] > 64.0 && end[1] > 64.0, "a drawing larger than the stage both ways: {start:?} of {end:?}");
-    let hold = |v: f64, to: f64, end: f64| (v + to).clamp(0.0, end);
-    // shift-h shows what is to the left (the offset shrinks) and shift-l brings it back; shift-k and shift-j the same up and down.
-    s.shifted("H").wait(0.3);
-    let left = offset(&s.tree_run(WALK_FILE, &big("620x837")));
-    assert!(near(left[0], hold(start[0], -64.0, end[0])) && near(left[1], start[1]), "{left:?} from {start:?}");
-    s.shifted("L").wait(0.3);
-    let right = offset(&s.tree_run(WALK_FILE, &big("620x837")));
-    assert!(near(right[0], start[0]) && near(right[1], start[1]), "{right:?}");
-    s.shifted("K").wait(0.3);
-    let up = offset(&s.tree_run(WALK_FILE, &big("620x837")));
-    assert!(near(up[1], hold(start[1], -64.0, end[1])) && near(up[0], start[0]), "{up:?}");
-    s.shifted("J").shifted("J").shifted("J").wait(0.3);
-    let down = offset(&s.tree_run(WALK_FILE, &big("620x837")));
-    assert!(near(down[1], end[1]) && near(down[0], start[0]), "shift-j goes as far as the end and no further: {down:?}");
-    s.shifted("L").shifted("L").shifted("L").shifted("L").wait(0.3);
-    let right = offset(&s.tree_run(WALK_FILE, &big("620x837")));
-    assert!(near(right[0], end[0]), "and shift-l: {right:?}");
-}
-
-#[test]
-fn diagram2_dragging_the_background_and_the_wheel_move_the_drawing_both_ways_and_stop_at_its_ends() {
-    let mut s = Script::new();
-    to_the_last_step(&mut s);
-    let first = s.tree_run(WALK_FILE, &big("620x837"));
-    let start = offset(&first);
-    // The drag starts in the middle of the stage (the drawing's own middle is out of it, to the left, over the rail).
-    let stage = first.rect("walk-stage");
-    let mid = [stage[0] + stage[2] / 2.0, stage[1] + stage[3] / 2.0];
-    let t = s.t;
-    // The drawing goes with the pointer: 60 to the right and 50 down shows what was above and to the left.
-    s.push(json!({ "t": t, "type": "drag", "x": mid[0], "y": mid[1], "dx": 60, "dy": 50, "dur": 0.3 })).wait(0.5);
-    let dragged = s.tree_run(WALK_FILE, &big("620x837"));
-    let moved = offset(&dragged);
-    assert!(near(moved[0], start[0] - 60.0) && near(moved[1], start[1] - 50.0), "{moved:?} from {start:?}");
-    assert!(dragged.has("walk-recentre"), "and it is away from the step's focus");
-    // The wheel moves it the same way (a positive delta shows what is above), on one axis and then the other (a trackpad moves the axis it starts on).
-    let t = s.t;
-    s.push(json!({ "t": t, "type": "wheel", "key": "walk-stage", "dx": 20, "dy": 0 })).wait(0.5);
-    let wheeled = offset(&s.tree_run(WALK_FILE, &big("620x837")));
-    assert!(near(wheeled[0], moved[0] - 20.0) && near(wheeled[1], moved[1]), "{wheeled:?} from {moved:?}");
-    let t = s.t;
-    s.push(json!({ "t": t, "type": "wheel", "key": "walk-stage", "dx": 0, "dy": 10 })).wait(0.5);
-    let wheeled = offset(&s.tree_run(WALK_FILE, &big("620x837")));
-    assert!(near(wheeled[0], moved[0] - 20.0) && near(wheeled[1], moved[1] - 10.0), "{wheeled:?} from {moved:?}");
-    // A long drag stops where the drawing does.
-    let t = s.t;
-    s.push(json!({ "t": t, "type": "drag", "x": mid[0], "y": mid[1], "dx": 5000, "dy": 5000, "dur": 0.3 })).wait(0.5);
-    let end = s.tree_run(WALK_FILE, &big("620x837"));
-    assert!(near(offset(&end)[0], 0.0) && near(offset(&end)[1], 0.0), "held to the start: {:?}", offset(&end));
-    let (stage, d) = (end.rect("walk-stage"), end.rect("diagram"));
-    assert!(d[0] <= stage[0] + 0.5 && d[0] + d[2] >= stage[0] + 48.0 && d[1] + d[3] >= stage[1] + 48.0, "the drawing is not dragged out of view");
-}
-
-#[test]
-fn diagram2_a_pan_by_hand_holds_while_the_step_does_and_a_step_whose_focus_is_not_whole_puts_the_view_back() {
-    // A window where the drawing is larger than its stage both ways (a stage 344 x 430 over a drawing of 724 x 540; 620 x 1237 as above): the first step's
-    // excerpt is short, so the stage takes the spare of the panel, up to 55 % of the column: about 430 points, in a window 937 tall.
-    let size = "620x937";
-    // The step's own view of the third step.
-    let third = offset(&Script::new().key("l").key("l").wait(1.0).tree_run(WALK_FILE, &big(size)));
-    // Panned down a press at the first step (the focus is the top nodes, so the view is away from it), left for a good while: it holds.
-    // (The first step's own view, before any press: the stage is 5 pt shorter than it was since the excerpt's head grew to 40, so the view starts a little down.)
-    let own = offset(&Script::new().wait(1.0).tree_run(WALK_FILE, &big(size)));
-    let mut s = Script::new();
-    s.shifted("J").wait(3.0);
-    let held = s.tree_run(WALK_FILE, &big(size));
-    assert!(near(offset(&held)[1], own[1] + 64.0), "{:?} from {own:?}", offset(&held));
-    assert!(held.has("walk-recentre"), "away from the first step's focus");
-    // The next step's focus is whole in the stage where the view is: it does not move, and nothing is offered.
-    s.key("l").wait(1.0);
-    let kept = s.tree_run(WALK_FILE, &big(size));
-    assert!(near(offset(&kept)[1], own[1] + 64.0) && !kept.has("walk-recentre"), "{:?}", offset(&kept));
-    // At the second step panned down to the end of the drawing (540 less the stage's 373, 5 less than it was with the excerpt's head at 35: its excerpt is longer than the first step's, so the stage has less of the panel's spare): its focus is no longer whole, the button shows.
-    let mut s = Script::new();
-    s.key("l").wait(1.0).shifted("J").shifted("J").wait(0.3);
-    let away = s.tree_run(WALK_FILE, &big(size));
-    assert!(near(offset(&away)[1], 166.6) && away.has("walk-recentre"), "{:?}", offset(&away));
-    // A new step puts the view where that step has it, whatever was done by hand, and the button goes.
-    s.key("l").wait(1.0);
-    let arrived = s.tree_run(WALK_FILE, &big(size));
-    assert_eq!(offset(&arrived), third, "the third step's own view");
-    assert!(!arrived.has("walk-recentre"));
-    // And `0` at the second step goes back to its focus: the view leaves where the hand put it and the button goes.
-    let mut s = Script::new();
-    s.key("l").wait(1.0).shifted("J").shifted("J").wait(0.3).key("0").wait(1.0);
-    let zero = s.tree_run(WALK_FILE, &big(size));
-    assert!(near(offset(&zero)[1], 73.0), "the second step's focus is centred: {:?}", offset(&zero));
-    assert!(!zero.has("walk-recentre"));
 }
 
 #[test]
@@ -2504,7 +2377,7 @@ fn diagram2_the_keys_help_lists_the_pan_keys_and_the_recentre_key() {
 
 #[test]
 fn diagram2_wrapped_node_labels_sit_on_two_lines_in_a_taller_box_with_the_kind_and_the_glyph_on_the_first_row() {
-    let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../.desk/proof/diagram2/wrapped.json");
+    let file = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/wrapped.json");
     let run = Run { size: Some("1280x800"), env: &[("RUNDR_WALK_FILE", file)], ..Run::default() };
     let mut s = Script::new();
     to_the_last_step(&mut s);
@@ -4512,7 +4385,7 @@ fn open_in_review_for_a_step_that_is_not_in_the_diff_leaves_the_keys_with_the_pl
 #[test]
 fn recentre_leaves_the_keys_with_the_player() {
     // A window where the drawing is larger than its stage: panned by hand, the button shows (see the diagram's pan tests).
-    let run = big("620x1237");
+    let run = big("352x1237");
     let mut s = Script::new();
     s.shifted("H").wait(0.3).tap("walk-recentre").wait(1.0).key("p");
     let pressed = s.tree_run(WALK_FILE, &run);
@@ -4842,8 +4715,8 @@ fn the_rail_marks_the_steps_that_ask_for_a_close_look_with_a_badge_whose_tooltip
 fn the_rail_lists_the_rest_under_the_steps_a_group_opens_to_its_files_with_the_tree_s_marks_and_a_press_on_a_file_goes_to_it() {
     let tree = Script::new().tree_run(REST, &QUIET_RAILED);
     // Inside the rail's own `rest` (the kit's tab titles have a part keyed `rest` too).
-    assert_eq!(tree.texts_in("/step-scroll/rest/", "label"), ["Lockfile and removal", "Renamed file"], "a row per group, under the steps");
-    assert_eq!(tree.texts_in("/step-scroll/rest/", "subtitle"), ["2 files", "1 file"]);
+    assert_eq!(tree.texts_in("/step-scroll-content/rest/", "label"), ["Lockfile and removal", "Renamed file"], "a row per group, under the steps");
+    assert_eq!(tree.texts_in("/step-scroll-content/rest/", "subtitle"), ["2 files", "1 file"]);
     assert!(tree.rect("rest-0")[1] > tree.rect("step-2")[1], "after the last step");
     assert_eq!(tree.with_key("rest-0")[0]["help"].as_str().unwrap(), "Cargo.lock is regenerated and legacy.rs is only deleted, so neither needs a close reading.");
     // The first group is open (the scene's choice): its files have the file tree's marks.
@@ -5035,7 +4908,7 @@ fn the_picker_opens_with_space_c_lists_all_changes_and_the_commits_newest_first_
     let mut s = Script::new();
     s.key(" ").key("c");
     let open = s.tree(COMMITS);
-    assert_eq!(open.picker(), ["all", C3, B2, A1]);
+    assert_eq!(open.picker(), ["all", "since-stopped", "since-look", C3, B2, A1]);
     assert_eq!(open.text("footer-text"), "Removed lines count in All changes only");
     assert!(open.focused().is_some_and(|p| p.contains("change-commits")), "the filter has the keys: {:?}", open.focused());
     // Each commit's row says its short id, its subject, how long ago, and `+N −M`; the merge is labelled.
@@ -5078,13 +4951,13 @@ fn a_press_on_a_row_shows_that_commit_against_its_first_parent_with_its_own_rows
     // The file tree beside the diff is scoped to the commit's files.
     assert!(tree.has("chg-tree") || tree.says("head.rs"));
     assert!(!tree.says("README.md"), "c3's file is not in b2");
-    // Through the keys: Enter on the highlighted row (the second: the first row after All changes is the newest).
+    // Through the keys: Enter on the highlighted row (the fourth: the two snapshot sources, which are not recorded here, come first, then the newest commit).
     let mut k = Script::new();
-    k.key(" ").key("c").key("Down").key("Down").key("Enter");
+    k.key(" ").key("c").key("Down").key("Down").key("Down").key("Down").key("Enter");
     assert_eq!(k.tree(COMMITS).source(), B2_WORDS);
     // A merge is read against its first parent and says so.
     let mut m = Script::new();
-    m.key(" ").key("c").key("Down").key("Enter");
+    m.key(" ").key("c").key("Down").key("Down").key("Down").key("Enter");
     let merge = m.tree(COMMITS);
     assert_eq!(merge.source(), C3_WORDS);
     assert_eq!(merge.text("change-merge"), "merge");
@@ -6766,7 +6639,7 @@ fn the_uncommitted_changes_are_the_third_source_in_the_picker_the_header_and_the
     s.key(" ").key("c");
     let open = s.tree_run(UNCOMMITTED, &tall());
     assert!(open.picking());
-    assert_eq!(open.picker(), ["all", "worktree", C3, B2, A1]);
+    assert_eq!(open.picker(), ["all", "worktree", "since-stopped", "since-look", C3, B2, A1]);
     let row = "change-commits-option-worktree";
     assert_eq!(open.text_in(row, "subject"), "Uncommitted changes");
     assert_eq!(open.text_in(row, "detail"), "6 files");
@@ -7055,7 +6928,7 @@ fn a_request_aimed_elsewhere_is_a_neutral_chip_in_the_sub_bar_with_its_sentence_
 }
 
 // ==== The layout scale, read back from the tree =====================================================================================================
-// `change/layout.rs` names the spacing steps, the heights of controls, bands and rows and the type roles; the review in `.desk/layout/` measured the
+// `change/layout.rs` names the spacing steps, the heights of controls, bands and rows and the type roles; a review of the layout measured the
 // Changes view against them. These tests read the result back from `--tree` in the main scenes at three window sizes: the shared edges of the card's
 // bands, the height of every button of a kind, the dialogs' distance from the window, the one size of a heading role and the header's first row.
 
@@ -7266,7 +7139,7 @@ fn the_header_s_first_row_is_the_same_in_walkthrough_review_and_overview_and_the
 }
 
 // ==== Layout round 2: where the controls sit =======================================================================================================
-// The placement changes of `.desk/layout/FINDINGS.md` (P1 to P13), read back from `--tree` at three window sizes: the step arrows, the bands and the body's
+// The placement changes of the layout review (P1 to P13), read back from `--tree` at three window sizes: the step arrows, the bands and the body's
 // edges, the state cards' one form, the viewed box, the dialog footers, the composer's and the send preview's rows, the measures, Regenerate's slot and the
 // strip that is never blank.
 

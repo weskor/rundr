@@ -8,7 +8,7 @@ use super::super::ChangeView;
 use crate::state::Rundr;
 use opencode_ui::palette::{Pal, kit};
 use opencode_ui::style::{UI, UI_MED};
-use rune::{El, ScrollSpec, Tx, col, row, text};
+use rune::{El, Tx, col, row, text};
 use opencode_ui::popup::Align;
 use rune_kit::Kit;
 
@@ -54,6 +54,10 @@ fn notes(s: &Rundr, v: &ChangeView, active: usize, layer: &mut Vec<El>) {
         if v.note_unanchored(n) {
             r = r.child(text("unanchored").font(rune::TextStyle::new(11.0, 440.0).lh(16.0)).color(p.muted).single_line().key("unanchored"));
         }
+        // Typed into an agent's terminal (`change::tellnotes`): a quiet mark, the same words as the card's.
+        if v.notes.get(n).is_some_and(|note| note.told.is_some()) {
+            r = r.child(text("sent to agent").font(rune::TextStyle::new(11.0, 440.0).lh(16.0)).color(p.muted).single_line().key("told"));
+        }
         rows.push(r);
     }
     let count = listed.len();
@@ -62,13 +66,14 @@ fn notes(s: &Rundr, v: &ChangeView, active: usize, layer: &mut Vec<El>) {
     let list = if rows.is_empty() {
         col().key("notes-empty").w_full().px(14.0).pb(14.0).child(text("No notes yet. Press c on a line to write one.").font(UI).color(p.muted))
     } else {
-        keyed(col().key("notes-list").w_full().padding(6.0).max_h(LIST_MAX).min_h(0.0).gap(2.0).scroll(ScrollSpec { stick_bottom: false }).children(rows))
+        crate::scrolls::area(p, "notes-list", crate::scrolls::Cue::List, keyed(col().w_full().max_h(LIST_MAX).min_h(0.0)), col().w_full().padding(6.0).gap(2.0).children(rows))
     };
     let mut actions = row().key("notes-actions").w_full().px(14.0).py(8.0).gap(8.0).center_y().justify_end();
     if count > 0 {
         if let Some(send) = s.change_front().and_then(|id| super::super::sendview::button(s, nk, id)) {
             actions = actions.child(send);
         }
+        actions = actions.child(super::tell::button(p));
         actions = actions.child(super::frame::text_button(p, "export", "Export notes", true).on_press_tx(|s: &mut Rundr, tx: &mut Tx| s.change_export(tx)));
     }
     let content = col()

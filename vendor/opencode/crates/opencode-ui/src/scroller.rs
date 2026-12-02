@@ -96,6 +96,13 @@ pub fn native_bar(p: &Pal) -> ScrollBarStyle {
     ScrollBarStyle::native(p.border_muted, p.q.border_strong).inside().device_pixels(SCALE.get())
 }
 
+/// rundr's patch: the pill every scrolling box of rundr has: `ScrollView`'s overlay thumb (shown while the pointer is over the box or it scrolls, held and fading)
+/// in `scrollbar.css`'s sizes, an 8 pt strip with a 4 pt pill 2 pt in from the edge and the track 4 in from the ends, drawn over the viewport's end edge (leave
+/// [`GUTTER`] there while the content overflows), on the device pixels of the view's scale.
+pub fn pill(p: &Pal) -> ScrollBarStyle {
+    ScrollBarStyle::scroll_view(kit(p)).webkit_parts(GUTTER, 2.0, 4.0).thumb(p.border_muted).thumb_hover(p.q.border_strong).device_pixels(SCALE.get())
+}
+
 /// The gutter [`Bar::Native`] container `key` takes from its content's width now ([`GUTTER`] while it
 /// overflows, as of its last layout), for content laid out at a set width.
 pub fn gutter(key: &str) -> f32 {

@@ -273,7 +273,7 @@ impl ChangeView {
         // The line is the working tree's own where the view is the working tree, and where the view is the change and the working tree has nothing of its own on
         // top of it (none is known); a commit's view is of a revision that is not what is on disk.
         let exact = match self.source {
-            Source::Worktree => true,
+            Source::Worktree | Source::Since(_) => true,
             Source::All => self.all_ref().worktree.dirty().is_none(),
             Source::Commit(_) => false,
         };

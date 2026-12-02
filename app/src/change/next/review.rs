@@ -25,8 +25,9 @@ use serde_json::json;
 /// The tree's width when the person has not dragged it: OpenCode's.
 pub const TREE_W: f32 = 240.0;
 
-/// OpenCode's narrow breakpoint (`features/narrow`, `machine.rs`): a window under this many points is narrow.
-pub const NARROW: f32 = 768.0;
+/// OpenCode's narrow breakpoint (`features/narrow`, `machine.rs`): a window under this many points is narrow. The app's narrow layout (`crate::narrow`) and the
+/// Files pane use the same constant.
+pub const NARROW: f32 = crate::narrow::BREAKPOINT;
 
 /// The width of the tree column, if it is drawn beside the diff.
 pub fn tree_width(s: &Rundr, v: &ChangeView, space: &str) -> Option<f32> {
@@ -42,7 +43,7 @@ const SOURCE_WEIGHT: f32 = opencode_ui::style::UI_MED.weight;
 /// Whether the window is under the breakpoint: the view's window is its card, the sidebar and the card's margin; before the first layout it is not known,
 /// so wide.
 pub fn narrow(s: &Rundr, v: &ChangeView) -> bool {
-    v.tree.card_w > 0.0 && v.tree.card_w + INSET + s.sidebar_width() < NARROW
+    v.tree.card_w > 0.0 && v.tree.card_w + INSET + s.sidebar_taken() < NARROW
 }
 
 /// Whether the tree is open as a sheet over the diff: the window is narrow and the person opened it (the toggle, `space t`, `space o`).
@@ -283,6 +284,14 @@ fn toolbar(s: &Rundr, k: &Kit, v: &ChangeView, space: &str, p: &Pal, tree_w: Opt
     right = right.child(text(bits.index.clone()).font(FONT.features("'tnum' 1")).color(p.muted).single_line().key("chg-index"));
     // A figure that is partial says so, as everywhere in the view: the warning mark is the caveat's.
     let nk = opencode_ui::palette::kit(p);
+    // What the working tree is read against, where that is a snapshot ("since 14:02, when the agent stopped"), and a mark where a cap left something out.
+    if let Some(words) = v.since_text() {
+        let mut chip = row().key("change-since").gap(4.0).center_y().min_w(0.0).shrink().child(text(words).font(FONT).color(p.muted).truncate().min_w(0.0).shrink().key("change-since-text"));
+        if let Some(what) = v.since_capped() {
+            chip = chip.child(caveat::mark(nk, super::super::since::KEY_CAPPED, what));
+        }
+        right = right.child(chip);
+    }
     if bits.excluded > 0 {
         right = right.child(caveat::mark(nk, caveat::KEY_WHITESPACE, caveat::whitespace(bits.excluded)));
     }

@@ -37,11 +37,12 @@ impl ChangeView {
     }
 
     /// What the view shows, as a reference says it.
-    fn source_words(&self) -> String {
+    pub(super) fn source_words(&self) -> String {
         match &self.source {
             Source::All => "all changes".to_owned(),
             Source::Commit(c) => format!("commit {}", super::commits::short(&c.sha)),
             Source::Worktree => "uncommitted".to_owned(),
+            Source::Since(kind) => super::since::words(*kind).to_owned(),
         }
     }
 
@@ -184,15 +185,32 @@ impl Rundr {
     /// The one path of a question that is ready (`text`; `question`: it was not empty), the Review's prompt and the Read layout's step questions
     /// alike: typed into the space's agent where there is one, the person's choice where there are several, else copied.
     pub fn ask_the_agent(&mut self, id: &str, text: String, question: bool, tx: &mut Tx) {
+        self.ask_route(id, text, question, Vec::new(), tx);
+    }
+
+    /// [`Rundr::ask_the_agent`] for a text made of notes (`told`, see `tellnotes`): the same seam and rules, and the notes are stamped once the text was typed (not
+    /// when it was copied instead).
+    pub fn ask_route(&mut self, id: &str, text: String, question: bool, told: Vec<super::tellnotes::Told>, tx: &mut Tx) {
+        let copied = if told.is_empty() { None } else { Some(super::tellnotes::COPIED) };
         match choose(self.ask_agents(id)) {
-            Choice::One(agent) => self.ask_deliver(id, &agent, text, question, tx),
+            Choice::One(agent) => match copied {
+                Some(copied) => {
+                    if self.ask_deliver_as(id, &agent, text, question, copied, tx) {
+                        self.tell_mark(id, &told, &agent.name, tx.clock());
+                    }
+                }
+                None => self.ask_deliver(id, &agent, text, question, tx),
+            },
             Choice::Many(agents) => {
                 if let Some(v) = self.changes.get_mut(id) {
-                    v.ask = Some(Ask::Pick(Pending { text, question, agents, active: 0 }));
+                    v.ask = Some(Ask::Pick(Pending { text, question, agents, active: 0, told }));
                     tx.focus(PICKER, false);
                 }
             }
-            unreachable => self.ask_unreachable(&unreachable, text, tx),
+            unreachable => match copied {
+                Some(copied) => self.ask_unreachable_as(&unreachable, text, copied, tx),
+                None => self.ask_unreachable(&unreachable, text, tx),
+            },
         }
     }
 
@@ -222,7 +240,11 @@ impl Rundr {
         let Some(Ask::Pick(pending)) = self.changes.get_mut(&id).and_then(|v| v.ask.take()) else { return };
         tx.blur();
         if let Some(agent) = pending.agents.get(n) {
-            self.ask_deliver(&id, agent, pending.text.clone(), pending.question, tx);
+            if pending.told.is_empty() {
+                self.ask_deliver(&id, agent, pending.text.clone(), pending.question, tx);
+            } else if self.ask_deliver_as(&id, agent, pending.text.clone(), pending.question, super::tellnotes::COPIED, tx) {
+                self.tell_mark(&id, &pending.told, &agent.name, tx.clock());
+            }
         }
     }
 }

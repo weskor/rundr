@@ -1,0 +1,285 @@
+{
+  "version": 1,
+  "kind": "walkthrough",
+  "title": "Bound the docked Nudge panel's width and clear Herdr's saved width for it",
+  "summary": "Install's panel block now carries min 280 and max 360 (default 280 px), so a width Herdr saved for the panel can no longer take the whole window. Running install again splices those limits into blocks an older nudge wrote, byte-preserving, and asks the window to put a saved width or hidden flag back. Remove also cuts the panel's node out of Herdr's click-state files. Restoring through the window is best effort: refusals are reported and everything else carries on.",
+  "nodes": [
+    {
+      "id": "edit",
+      "label": "edit.rs (text splicing)",
+      "kind": "module",
+      "detail": "Block now has min/max; bound() and forget_node() edit JSON text byte-preservingly"
+    },
+    {
+      "id": "clicks",
+      "label": "clicks.rs",
+      "kind": "module",
+      "detail": "Reads .state/<name>.json; restore() via window, forget() cuts the node"
+    },
+    {
+      "id": "dock",
+      "label": "dock.rs",
+      "kind": "module",
+      "detail": "Restores saved state when already docked; bound_all upgrades older blocks"
+    },
+    {
+      "id": "undock",
+      "label": "undock.rs",
+      "kind": "module",
+      "detail": "Restores shown layout first, then forgets click state"
+    },
+    {
+      "id": "cli",
+      "label": "panel/mod.rs (install/remove)",
+      "kind": "function",
+      "detail": "Prints upgrade, restore and refusal notes"
+    },
+    {
+      "id": "layout",
+      "label": "layout.rs Node",
+      "kind": "type",
+      "detail": "our_block() and px() helpers"
+    },
+    {
+      "id": "window",
+      "label": "window.rs",
+      "kind": "module",
+      "detail": "herdr_app calls; layout_names moved here"
+    },
+    {
+      "id": "state-file",
+      "label": "layouts/.state/<name>.json",
+      "kind": "data",
+      "detail": "Herdr's click state: saved width, hidden flag"
+    },
+    {
+      "id": "herdr",
+      "label": "Herdr window (herdr-app)",
+      "kind": "external",
+      "detail": "layout.resize / layout.show"
+    },
+    {
+      "id": "tests",
+      "label": "Unit and parity tests",
+      "kind": "test"
+    }
+  ],
+  "edges": [
+    {
+      "from": "cli",
+      "to": "dock",
+      "label": "install"
+    },
+    {
+      "from": "cli",
+      "to": "undock",
+      "label": "remove"
+    },
+    {
+      "from": "dock",
+      "to": "edit",
+      "label": "bound()"
+    },
+    {
+      "from": "dock",
+      "to": "clicks",
+      "label": "restore()"
+    },
+    {
+      "from": "undock",
+      "to": "clicks",
+      "label": "restore() / forget()"
+    },
+    {
+      "from": "clicks",
+      "to": "edit",
+      "label": "forget_node()"
+    },
+    {
+      "from": "clicks",
+      "to": "state-file",
+      "label": "reads / cuts"
+    },
+    {
+      "from": "clicks",
+      "to": "window",
+      "label": "herdr_app"
+    },
+    {
+      "from": "window",
+      "to": "herdr",
+      "label": "layout.resize / show"
+    },
+    {
+      "from": "dock",
+      "to": "layout",
+      "label": "our_block, px"
+    },
+    {
+      "from": "tests",
+      "to": "edit"
+    },
+    {
+      "from": "tests",
+      "to": "undock"
+    }
+  ],
+  "steps": [
+    {
+      "id": "s1",
+      "title": "The block gets width limits",
+      "narration": "Start with the block install writes. It used to be a plain 320 pixel block. Now it defaults to 280, the narrowest width where every row of the panel fits, and carries min 280 and max 360. Herdr applies these whenever it lays the block out, so even a huge saved width is drawn at no more than 360 pixels.",
+      "hunkId": "c08b65d783e4",
+      "hunkRef": "H29",
+      "path": "src/panel/edit.rs",
+      "lineStart": 0,
+      "lineEnd": 7,
+      "excerpt": "     id: PANEL_ID,\n     kind: \"block\",\n     content: Content { name: PANEL_MOD },\n-    size: Size { px: 320 },\n+    size: Size { px: 280 },\n+    min: 280,\n+    max: 360,\n };",
+      "focus": [
+        "edit"
+      ],
+      "edges": []
+    },
+    {
+      "id": "s2",
+      "title": "Upgrading older blocks in place",
+      "narration": "Existing installs need the limits too. The bound function finds install's blocks, takes the gap and colon style from each block's last member, and splices in only the missing min and max right after it. Because only those bytes are added, remove still restores the original file and still recognizes the copy. bound_all in dock.rs runs this over every layout of your own.",
+      "hunkId": "002349d9999a",
+      "hunkRef": "H31",
+      "path": "src/panel/edit.rs",
+      "lineStart": 36,
+      "lineEnd": 57,
+      "excerpt": "+pub(super) fn bound(text: &str) -> Result<Option<String>> {\n+    let mut blocks = Vec::new();\n+    find_ours(text, &mut blocks)?;\n+    let mut inserts = Vec::new();\n+    for block in blocks {\n+        let (_, members) = members(text, block)?;\n+        let Some(last) = members.last() else {\n+            continue;\n+        };\n+        let before = text.get(..last.key_start).unwrap_or_default();\n+        let gap = before.strip_prefix(before.trim_end()).unwrap_or_default();\n+        let key_and_colon = text.get(last.key_start..last.value.start).unwrap_or_default();\n+        let colon = key_and_colon\n+            .rfind(':')\n+            .and_then(|at| key_and_colon.get(at..))\n+            .unwrap_or(\":\");\n+        let missing = [(\"min\", BLOCK.min), (\"max\", BLOCK.max)]\n+            .into_iter()\n+            .filter(|(key, _)| !members.iter().any(|member| member.key == *key))\n+            .map(|(key, value)| format!(\",{gap}\\\"{key}\\\"{colon}{value}\"))\n+            .collect::<Vec<_>>()\n+            .concat();",
+      "focus": [
+        "edit",
+        "dock"
+      ],
+      "edges": [
+        [
+          "dock",
+          "edit"
+        ]
+      ]
+    },
+    {
+      "id": "s3",
+      "title": "The new clicks module: restore through the window",
+      "narration": "clicks.rs reads Herdr's click state for the nudge-panel node. If the saved width differs from the file's by half a pixel or more, it asks the window for layout.resize, and if the panel is hidden, layout.show. A refusal is never an error: it is collected in the refused list so the caller can report it and carry on.",
+      "hunkId": "5d0172345800",
+      "hunkRef": "H18",
+      "path": "src/panel/clicks.rs",
+      "lineStart": 63,
+      "lineEnd": 76,
+      "excerpt": "+pub(super) fn restore(run: &dyn Run, layouts: &Path, name: &str, px: Option<f64>) -> Restored {\n+    let clicks = saved(layouts, name);\n+    let mut restored = Restored::default();\n+    if let (Some(was), Some(px)) = (clicks.size.and_then(|size| size.px), px)\n+        && (was - px).abs() >= 0.5\n+    {\n+        let px = px.to_string();\n+        let args = [\"do\", \"layout.resize\", \"--id\", PANEL_ID, \"--px\", &px];\n+        let what = format!(\"set the panel's width in \\\"{name}\\\" back to {px} px (it had saved {was} px)\");\n+        match window::herdr_app(run, &args, &what) {\n+            Ok(()) => restored.width = Some(was),\n+            Err(error) => restored.refused.push(error.to_string()),\n+        }\n+    }",
+      "focus": [
+        "clicks",
+        "window",
+        "herdr",
+        "state-file"
+      ],
+      "edges": [
+        [
+          "clicks",
+          "window"
+        ],
+        [
+          "window",
+          "herdr"
+        ],
+        [
+          "clicks",
+          "state-file"
+        ]
+      ]
+    },
+    {
+      "id": "s4",
+      "title": "Install wires it together",
+      "narration": "When the shown layout already has the panel, dock now calls restore on install's block, using the layout's our_block and px helpers, and returns what it restored inside Docked::Already or Docked::Copied. Panels added some other way are left alone. The CLI first prints a line for each layout bound_all upgraded, then appends the restore note or the refusal to the docked message.",
+      "hunkId": "bd759571b0c1",
+      "hunkRef": "H20",
+      "path": "src/panel/dock.rs",
+      "lineStart": 0,
+      "lineEnd": 6,
+      "excerpt": "     let layouts = home.join(\"layouts\");\n     let (text, current) = window::read_layout(&layouts, &name).map_err(|error| refused(&layouts, &name, &error))?;\n     if current.shows_panel() {\n-        return Ok(Docked::Already(name));\n+        let restored = restore(run, &layouts, &name, &current);\n+        return Ok(Docked::Already { name, restored });\n     }",
+      "focus": [
+        "dock",
+        "layout",
+        "cli"
+      ],
+      "edges": [
+        [
+          "cli",
+          "dock"
+        ],
+        [
+          "dock",
+          "clicks"
+        ],
+        [
+          "dock",
+          "layout"
+        ]
+      ]
+    },
+    {
+      "id": "s5",
+      "title": "Remove: ask the window first, then cut the state",
+      "narration": "For the shown layout, the window holds click state in memory and would write it back. So remove first asks the window to restore the panel while the block still exists. After the blocks are cut and copies deleted, forget removes the nudge-panel node from each affected layout's state file. Herdr's own layouts' state is never touched.",
+      "hunkId": "bbb029cef3fd",
+      "hunkRef": "H47",
+      "path": "src/panel/undock.rs",
+      "lineStart": 2,
+      "lineEnd": 20,
+      "excerpt": "     delete_made(&layouts, record_path, shown.as_deref(), &mut out)?;\n+    for name in out.taken_out.iter().chain(&out.deleted) {\n+        clicks::forget(&layouts, name)?;\n+    }\n     Ok(out)\n }\n \n+/// The window keeps the shown layout's click state in memory and would save the panel's again after the block is\n+/// gone, so first ask it to put the panel back to what the file says, which drops its entry. What it refuses is\n+/// reported; undocking goes on.\n+fn restore_shown(run: &dyn Run, layouts: &Path, name: &str) -> Vec<String> {\n+    let Ok((_, tree)) = window::read_layout(layouts, name) else {\n+        return Vec::new();\n+    };\n+    match tree.our_block().filter(|_| tree.is_own()) {\n+        Some(block) => clicks::restore(run, layouts, name, block.px()).refused,\n+        None => Vec::new(),\n+    }\n+}",
+      "focus": [
+        "undock",
+        "clicks",
+        "state-file"
+      ],
+      "edges": [
+        [
+          "undock",
+          "clicks"
+        ],
+        [
+          "clicks",
+          "edit"
+        ],
+        [
+          "clicks",
+          "state-file"
+        ]
+      ]
+    },
+    {
+      "id": "s6",
+      "title": "Tests pin best effort and byte preservation",
+      "narration": "The undock tests cover three cases: a refusing window, a closed window, and another layout shown. In each, the block still comes out, only the panel's saved node is cut from the state file, and Herdr's own layout is never asked about. Edit tests separately check that forget_node keeps every other byte when the panel's node is first, middle, last, or alone.",
+      "hunkId": "cab8fd4abad0",
+      "hunkRef": "H49",
+      "path": "src/panel/undock/tests.rs",
+      "lineStart": 46,
+      "lineEnd": 56,
+      "excerpt": "+    for case in [\"refused\", \"closed\", \"other shown\"] {\n+        let home = app(&[(\"main\", MAIN), (\"mine\", with_panel)]);\n+        let state = home.path().join(\"layouts/.state/mine.json\");\n+        fs::create_dir_all(state.parent().unwrap()).unwrap();\n+        fs::write(&state, saved).unwrap();\n+        let herdr = Herdr::new(home.path());\n+        let window = match case {\n+            \"refused\" => open(&refusing, \"mine\"),\n+            \"closed\" => Window::Closed,\n+            _ => open(&herdr, \"main\"),\n+        };",
+      "focus": [
+        "tests",
+        "undock"
+      ],
+      "edges": [
+        [
+          "tests",
+          "undock"
+        ]
+      ]
+    }
+  ],
+  "meta": {
+    "generatedAt": "2026-11-19T10:28:45.418Z",
+    "cli": "claude",
+    "model": "claude-opus-5-5",
+    "attempts": 1,
+    "base": "4d0ac1ac3e548e303c94d649b45e795f337f17be",
+    "head": "cbd1ce6b46f144e27501f5c68d00dcade131d2a3"
+  }
+}

@@ -403,6 +403,13 @@ pub struct Settings {
     /// The system voice that speaks it, by its identifier (`com.apple.voice.compact.en-US.Samantha`); empty: the system's default voice for the
     /// narration's language. A voice that is not installed (any more) is the default one too.
     pub narration_voice: String,
+    /// The Changes view keeps a snapshot of the working tree when an agent of the space stops and when the Changes tab is closed or left (a copy of the
+    /// changed files under rundr's own folder, never inside the repository), which "Since the agent last stopped" and "Since my last look" read against
+    /// (`change::since`). On by default; off, no copy is made and the two sources say nothing is recorded.
+    pub change_snapshots: bool,
+    /// The walkthrough prompt offers the model one generated `ui` block (a card, list, stats or table) per step for a summary or a risk list, which is checked
+    /// and dropped when it is not valid (`rundr_explain::generator`). Off by default; a walkthrough without blocks reads as before.
+    pub walk_rich_blocks: bool,
     /// The Files pane's tree lists the files git ignores (dimmed). Off by default; the file jump and the filter find them either way once it is on.
     pub files_show_ignored: bool,
     /// The Files pane's tree lists files and folders whose names start with a dot (`.git` is never listed). Off by default.
@@ -412,6 +419,13 @@ pub struct Settings {
     /// A press of a file in the Files tree opens it in the preview tab, which the next such press replaces until the person keeps it (a double press, or
     /// doing something to it). Off: every file opens in a tab of its own. On by default, as OpenCode's.
     pub files_preview: bool,
+    /// Developer: record the last minute of the window's frames (the rect and opacity of each keyed element, never pixels) so `app.rewind` can freeze it and step back
+    /// over what moved (`toolbox::rewind`). Off by default: nothing is recorded, nothing is allocated.
+    pub dev_rewind: bool,
+    /// Show a tip card now and then (`toolbox::tips`: at most one a day, the first after an hour of use). "Don't show tips" on the card turns it off.
+    pub tips: bool,
+    /// Dictation into the focused terminal or text field through the Hex app, which must be installed and running (`toolbox::dictation`). Off by default.
+    pub dictation: bool,
 }
 
 impl Default for Settings {
@@ -451,10 +465,15 @@ impl Default for Settings {
             allow_posting: false,
             speak_narration: true,
             narration_voice: String::new(),
+            change_snapshots: true,
+            walk_rich_blocks: false,
             files_show_ignored: false,
             files_show_hidden: false,
             files_wrap: false,
             files_preview: true,
+            dev_rewind: false,
+            tips: true,
+            dictation: false,
             sounds: true,
             notifications: true,
             alert_kinds: Default::default(),

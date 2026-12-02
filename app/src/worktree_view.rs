@@ -225,7 +225,7 @@ fn picker(s: &Rundr, p: &'static Pal) -> El {
         .fill(p.layer1)
         .border(0.5, p.border)
         .child(popover::search_row(p, "worktree-search-row", field, Vec::new()))
-        .child(list.build("worktree-list", LIST_MAX))
+        .child(crate::scrolls::bar(p, list.build("worktree-list", LIST_MAX)))
 }
 
 /// One row of the list. The one that is the current choice has the tick.

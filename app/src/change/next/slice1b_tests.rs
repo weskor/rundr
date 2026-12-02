@@ -449,12 +449,14 @@ fn at_900_and_760_nothing_is_clipped_and_below_768_the_tree_is_a_sheet_the_toggl
 
 #[test]
 fn the_controls_the_toolbar_has_no_room_for_are_items_of_the_header_s_menu() {
-    // Each width is one where one more control has gone: the pair, then the layout, then the counts, then the viewed toggle.
+    // Each width is one where one more control has gone: the pair, then the layout, then the counts, then the viewed toggle. A window under 768 has no sidebar
+    // beside the card (it is a drawer, and the card has the whole window), so each step comes at the window width the card has: the same four steps
+    // of the ladder that came at 700, 640, 540 and 440 when the sidebar was beside the card.
     for (width, gone, menu) in [
-        (700.0, vec!["change-fold"], vec!["Expand all unmodified lines", "Collapse all unmodified lines"]),
-        (640.0, vec!["change-fold", "change-layout"], vec!["Expand all unmodified lines", "Collapse all unmodified lines"]),
-        (540.0, vec!["change-fold", "change-layout", "change-notes-trigger"], vec!["2 notes"]),
-        (440.0, vec!["change-fold", "change-layout", "change-notes-trigger", "change-viewed"], vec!["Viewed"]),
+        (640.0, vec!["change-fold"], vec!["Expand all unmodified lines", "Collapse all unmodified lines"]),
+        (560.0, vec!["change-fold", "change-layout"], vec!["Expand all unmodified lines", "Collapse all unmodified lines"]),
+        (480.0, vec!["change-fold", "change-layout", "change-notes-trigger"], vec!["2 notes"]),
+        (432.0, vec!["change-fold", "change-layout", "change-notes-trigger", "change-viewed"], vec!["Viewed"]),
     ] {
         let s = next("narrow-menu", "next-notes");
         let mut rt = runtime(s, (width, 600.0));
@@ -478,4 +480,37 @@ fn the_controls_the_toolbar_has_no_room_for_are_items_of_the_header_s_menu() {
     frames(&mut rt, 40);
     assert!(!texts(&rt).iter().any(|t| t == "Expand all unmodified lines"));
     assert!(has(&rt, "change-fold") && has(&rt, "change-layout"));
+}
+
+/// The ladder above used to be drawn at the window widths 700, 640, 540 and 440; they are all under 768, where the sidebar is a drawer and the card has the whole window,
+/// so it has more room than it had and fewer controls have gone: at 700 none, at 640 the pair, at 540 the pair and the layout, and only at 440 all four. What went to
+/// the menu is in the menu, and the drawer's toggle is in the titlebar in place of the sidebar.
+#[test]
+fn at_the_old_window_widths_the_card_has_the_whole_window_so_fewer_controls_have_gone_and_the_drawer_stands_in_for_the_sidebar() {
+    const ALL: [&str; 4] = ["change-fold", "change-layout", "change-notes-trigger", "change-viewed"];
+    for (width, gone, menu) in [
+        (700.0, 0, vec![]),
+        (640.0, 1, vec!["Expand all unmodified lines", "Collapse all unmodified lines"]),
+        (540.0, 2, vec!["Expand all unmodified lines", "Collapse all unmodified lines"]),
+        (440.0, 4, vec!["Viewed"]),
+    ] {
+        let s = next("narrow-old", "next-notes");
+        let mut rt = runtime(s, (width, 600.0));
+        frames(&mut rt, 40);
+        assert!(rt.state.narrow.is_narrow(), "{width}: under the breakpoint");
+        assert!(has(&rt, "titlebar-sidebar-toggle") && !has(&rt, "sidebar"), "{width}: the drawer's toggle is in the titlebar and no sidebar is beside the card");
+        for (n, key) in ALL.iter().enumerate() {
+            assert_eq!(!has(&rt, key), n < gone, "{width}: {key} is {}", if n < gone { "in the menu" } else { "in the toolbar" });
+        }
+        assert!(has(&rt, "file-prev") && has(&rt, "file-next") && has(&rt, "chg-index"), "{width}: the arrows and the index stay");
+        super::tests::click(&mut rt, "change-menu");
+        frames(&mut rt, 40);
+        let said = texts(&rt);
+        for item in &menu {
+            assert!(said.iter().any(|t| t == item), "{width}: {item}: {said:?}");
+        }
+        if gone == 0 {
+            assert!(!said.iter().any(|t| t == "Expand all unmodified lines"), "{width}: with room, the menu does not repeat the controls");
+        }
+    }
 }

@@ -51,7 +51,10 @@ fn span(change: &ResolvedChange) -> Result<(String, String), KeyError> {
         return Err(KeyError("A session needs two full commit ids.".to_string()));
     }
     if change.worktree {
-        return Ok((change.repo_key.clone(), format!("{}..worktree", &change.head[..12])));
+        // The uncommitted state has the commit HEAD is at for both ends; what is read against a snapshot (see `crate::snapshot`) has the snapshot's id as its
+        // base, and its session is named by that alone (the commit HEAD moves on while an agent works).
+        let span = if change.base == change.head { format!("{}..worktree", &change.head[..12]) } else { format!("{}..since", &change.base[..12]) };
+        return Ok((change.repo_key.clone(), span));
     }
     Ok((change.repo_key.clone(), format!("{}..{}", &change.base[..12], &change.head[..12])))
 }

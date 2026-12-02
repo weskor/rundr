@@ -46,6 +46,10 @@ itself: its ground, ink, cursor and selection are the theme's (`theme::terminal_
 | Files pane | in place of the panes while its tab is selected (`files/`, state in `Rundr.files`, open and front and the tree's width and open folders in `ui.json`, never in the synced layout): the Changes card's frame (`CARD_RADIUS`, `bg_base` on `bg_deep`, `INSET` at the right and bottom), a 40 pt strip (the tree toggle, the file tabs, a 40 pt `layer1` hover) over a 0.5 pt `border` rule, the tree column (default 280, 200 to 480, 0.5 pt `border_muted` hairline and a 6 pt resize handle) and the viewer. Under 640 pt the tree and the file take turns (the toggle swaps them). Tabs are 28 pt pills in the Changes tab's look with the file's badge, the name (the preview tab in italic), a dot while the disk changed under the tab, and a close cross that shows on hover or on the shown tab; a middle press closes, a double press keeps, a secondary press opens the tab menu | `files/view.rs`, `files/tabs.rs` |
 | Files tree | the kit's `Tree` (`FileTree`, keyed `files-tree`; rows keyed by path) on OpenCode's measures (`.desk/opencode-rune/STUDY.md`): 40 pt filter row with the 28 pt filter field (`opencode_ui::panel_chrome::filter_field`, "Filter files") and three 24 pt tools (funnel with a menu of "Show ignored files" and "Show hidden files", expand all, collapse all, each with a tooltip), 28 pt rows, 21.5 pt a level, the file's badge, the name in `text_base` where git says the file changed and `text_muted` where not, git's letter in a 16 pt tail slot (11 pt, 530: added and untracked in `success`, deleted and conflicts in `danger`, others `text_muted`; a folder with a change under it has a 6 pt dot in `icon_muted` there), ignored, linked and special entries dim, the cursor row on `layer2`. Tests: `files::tests::the_tree_is_measured_as_opencode_s_is`, `app/tests/files.rs` for the inks | `files/treeview.rs`, `files/tree.rs` |
 | Files code and previews | the code is `opencode-code-view`'s `CodeViewer` (the file view; `on_scroll` is the vendored patch 0011): a 48 pt head (the path with the file's name in `text_base`, "33 lines · 913 B", the selection's badge "L12–14", the Source or Preview `SegmentedControl` where the file has a second look, and 24 pt tools: wrap, find, go to line, copy path, open in editor, ask), the find bar (`FindBar`, the code view's own) and a go-to-line bar (32 pt, `layer1`, `p.raised`) at the top right. A page is the kit's `Markdown` on `opencode_ui::style::markdown_style` in a 696 pt column, a diagram `change::mermaid_view` (`Home::Files`); a picture the kit's `Stage` over an 8 pt checkerboard of `bg_base` and `layer2` (`files-checker`, pinned over the same rect as the picture, `artifact-media`); a table OpenCode's `table_view` (sticky header on `layer1`, 28 pt virtual rows, columns `48 + 7.5 × characters`, a 24 pt copy button over the end of the cell under the pointer). A state is one line, centred, in `text_muted` ("Binary file · 2.0 kB", "Too large to show · 3.0 MiB (the limit is 2 MiB)", "Deleted on disk · old.rs", "Reading the file…", a pipe's reason); the "Changed on disk · Reload" and "Deleted on disk" notices are a chip at the bottom centre | `files/view.rs`, `files/code.rs`, `files/preview.rs` |
+| Scrollers | every scrolling surface (`scrolls.rs`; the vendored viewers and menus through patch 0013): while the content overflows 8 pt of its width are the bar's (a spacer, `<key>-gutter`, so `<key>-rows` is the viewport less 8), and the bar is `ScrollView`'s overlay pill in `scrollbar.css`'s sizes: a 4 pt `border_muted` pill 2 pt in from the edge (`border_strong` under the pointer), shown while the pointer is over the box or it scrolls, held 800 ms (rune-kit's `ScrollView` hold; its fields are private, so 750 is not reachable) and faded; it is rune's live-value bar and draws no frame once the hold has run out (`app/tests/scrolls.rs`). Where content is cut under an edge the edge fades (`Cue::List` 8 pt, `Cue::Body` 16 pt, `Cue::Side` a 16 pt feather; only while something is hidden under it). Boxes that something else builds (the palette's and the pickers' `popover::List`, Search in files' results among them, drawn menus, the classic diff's virtual rows, a table, the narration caption) have the pill over their edge without a gutter; the notes-to-the-agent preview's body is a dialog body (`dialog-body`, with the gutter). The rewind scrubber is Rune's own strip and does not scroll; a tip card never covers the strip (below, "Narrow windows"). The terminal's scrollback is the terminal's own (OpenCode's terminal does not use this bar); the story `scroller` draws a box that overflows and one that fits |
+| Progress row | `progress_row.rs`, the one component every fraction is shown with (OpenCode's usage row): a label 13/530 at the left, the value at the right 13/440 tabular, a 4 pt bar under them (`layer_03` track, `text` fill, radius 2); optional muted detail under the label and figures before the value. Used by the Summary dialog (`summary-files`, `summary-lines`, `summary-hunks`, `summary-looks`; the classic Summary's two), "By kind" in both Overviews and the closing summary (`overview-kinds-grid-<kind>`), and the steps done above the walkthrough's step list (`steps-progress`) |
+| Settings picture cards | the choices that change a layout are cards (`settings_page/cards.rs`, after OpenCode's Interface layout): Changes view (Classic, Next), diff layout (Unified, Split), walkthrough layout (Read, Play); 120 × 78, 10 apart, a picture of the layout in the theme's tokens, the chosen one with a 2 pt border and a check |
+| Settings lit row | `app.settings:<row key>` (the palette's "Settings: <row>" entries, one for every row, listed once something is typed), Enter in the page's search and a section pressed while the search shows counts open the row: scrolled to, an accent wash (`<key>-reveal` over the row) that is whole for 50 ms and fades over 1.8 s on the app's clock; nothing is kept after it (`settings_page/reveal.rs`) |
 
 ## Rules
 
@@ -91,7 +95,7 @@ itself: its ground, ink, cursor and selection are the theme's (`theme::terminal_
    | Pane frames: split, close, move, swap, zoom | `El::matched("term:<address>")` + `matched_crop()` on the frame, on `disclosure` (below) |
    | Peek ↔ its pane, peek → a kept tab | the same `term:<address>` id on the peek card (`overlay`); the pane leaves a hole while it is peeked; the card is `matched("tab-<id>")` while kept |
    | Palette list while typing | the palette card's `.motion(control)`, and `tx.animated()` on a change of the text |
-   | Drop preview while dragging a pane | `.motion(control)`; the drag's moves are instant, a change of target is `tx.animated()` |
+   | Drop targets while dragging a tab or a pane (the 2 pt line, the ring on a tab or a space row, the pane's half or edge zone) | `.motion(control)` on the overlay (`app/src/drag/view.rs`); the lifted copy follows the pointer instantly, a change of target is `tx.animated()`, the dwell is a clock the poll reads (no frames while the pointer holds still) and a finished or cancelled drag draws nothing |
    | Pane grip (2×3 dots) | `group_opacity`: instant on hover, as rule 4 says |
 
    **A terminal's grid changes once.** `terminal_view`'s `on_layout` reports where layout puts
@@ -157,7 +161,7 @@ Milestone 4 adds `change-notes` (two saved notes, the rail's note count, a selec
 that selection, a note being typed), `change-summary` (the summary of a part-read change with its two notes) and one scene per change
 style, `change-fill`, `change-bars` and `change-classic` (the `change-notes` state drawn in that style). The file list, a file's text and the
 repository search a scene needs come from the fixture behind the same seam the loader uses (`change/blobs.rs`, `Blobs::Fixed`), so `space f`,
-`space g` and the file buffer run in a scene too (a scene's search takes a fixed string: `re:` says so). Elements a script finds: `selected` (a
+`space g` and the file buffer run in a scene too (a scene's search runs the same matcher as the real one, `find::Matcher`, over the fixture's text: `re:` still says regular expression). Elements a script finds: `selected` (a
 mark inside each selected row), `f<file>.h<hunk>.n<note>` (a saved note's row), `f<file>.h<hunk>.compose`, `change-note-input`, `compose-add`,
 `compose-cancel`, the picker's `change-files-picker-option-<path>`, `buffer-head` and `code<line>` (the file buffer), `grep-row-<n>`, the summary's
 `reviewed`/`scrolled`/`pending` tiles (Viewed, Seen not viewed and Not seen: the keys are older than the words) and `export`. A script holds Shift for a press with `{"hold": "shift"}` and lets go with `{"hold": ""}`.
@@ -171,6 +175,10 @@ use IBM Plex Mono, which the app ships, so the machine's fonts don't matter:
 cargo test -p rundr --test golden
 RUNDR_UPDATE_GOLDENS=1 cargo test -p rundr --test golden   # after an intended visual change
 ```
+
+No test reads outside the repository. A test's input is a file in a `fixtures/` folder next to the code that reads it (`app/tests/fixtures/`: three walkthroughs a model wrote for rundr and nudge, 37 KB, and the
+walkthrough whose node labels wrap, 12 KB), and `scripts/guardrails.sh no-desk` fails on any file that names the designers' working folder, which git leaves out and a fresh clone does not have (the
+documents that only say where a round of work was proven are listed in `scripts/guardrails/no-desk-allow.txt`).
 
 ### Motion
 
@@ -1082,6 +1090,40 @@ lay out as macOS does and paint them: `RUNDR_TRAFFIC_LIGHTS=1 target/debug/rundr
 (room kept at the leading edge, the rail 80 points wide; rune's `--chrome` paints the three lights and lists any element within
 4 points of them: "0 overlapping elements" is the pass). It cannot show the system's own drag, the lights' hover or full screen.
 
+### Narrow windows, back and forward, and dragging tabs and panes
+
+**Narrow** is a window under OpenCode's 768 pt (`app/src/narrow.rs`; the Changes tree sheet, the Files pane and the app all read `narrow::BREAKPOINT`). It is
+measured from the window's laid-out width, so a tiled half screen is narrow whatever the sidebar was. Proof sizes: 960x1080 (wide), 760x1000, 640x800 and 480x800.
+- **The sidebar is a drawer** over the content (`drawer`, 268 pt, `Transition::move_edge(Leading)`, a `drawer-scrim` behind it). The titlebar's leading button
+  (`titlebar-sidebar-toggle`, `sidebar.toggle`) opens it; the scrim, Escape and any command chosen in it close it; while it is open the focus stays inside it
+  (`modal_tx`). It holds the whole sidebar: Spaces, Agents, the footer. Widening the window drops it and brings the sidebar back; narrowing does not open it.
+- **The Settings rail is a selector** under a Back row (OpenCode's `narrow_bar`: Back, and the section as a popup menu button, `settings-mobile-menu`), the search under it; every section is an item of it, Developer (the last) included.
+- **The palette and the dialogs are sheets** from the bottom edge (`opencode_ui::sheet`, 16 pt top radius): `palette-sheet`; the dialogs through `change::next::dialog::layer` (the notes-to-the-agent preview among them: `tell-notes-sheet`); Search in files, which draws its own surface in the palette's look, the same way (`find-sheet`, a press on its scrim or Escape in its field closes it). `toolbox/shell_tests.rs` draws each at 760, 640 and 480 wide. A tip card (`toast-stack`) is inset 32 pt from the window's edge, 16 where it is narrow, so it is never over the scroller's 8 pt strip.
+- **Split panes** show one at a time, the focused one, under a row of chips (`pane-switcher`, `pane-chip-<id>`) when any pane would get under 360 pt
+  (about 44 columns at the terminal's 13 pt; `narrow::PANE_MIN_W`). A chip press and `pane.go`/`pane.swap` move the shown pane (the keyboard's neighbours are the panes
+  before and after it in the tab's order). **PTY sizes:** hidden panes are not built, so they are not laid out and not resized; the shown pane gets one resize to its
+  new width; nothing is closed and no split weight changes in the core, so widening the window restores the split and each grid is refitted once.
+
+**Back and forward** (`app/src/nav.rs`) walk the last 50 places: a tab, the Changes tab (with the file or step being read) and the Files tab. Keys: `ctrl-alt-left/right`
+(`keys.json`), `cmd-ctrl-left/right` (`keys.macos.json`); the commands are `nav.back` and `nav.forward` ("Go back", "Go forward" in the palette and the shortcut editor).
+OpenCode draws no arrows for this (commands, a menu and keys only), so the titlebar has none. A tab that is closed is skipped; scrolling and the next file or step update the
+entry in place; a jump to a file or step that is not next to this one becomes an entry only after one second there. One state machine, `nav::step`, with its tests.
+
+**Dragging** (`app/src/drag/`, the shape of OpenCode's `features/tab-groups/src/drag`: place a tab, join a group, combine tabs; rundr's own model, no tab groups).
+A press becomes a drag past 4 pt (8 for touch); one pure machine, `drag::machine::step`, says what a release would do, and the app runs the command of the same
+name the keyboard has, so a drop and its command cannot differ:
+| Drag | Release | Command (palette, shortcut editor) |
+|---|---|---|
+| a tab along the strip | the line (2 pt, `interactive`) at the seam | `tab.shift` (Move tab left/right/first/last) |
+| a tab on another space's row | the row rings | `tab.to_space` (Move tab to the next/previous space) |
+| a tab on an edge of a pane of the shown tab | the half-pane wash | `tab.merge` with the pane and the edge (the palette's Merge tab into the next/previous tab is the same beside the focused pane) |
+| a tab held 220 ms on another tab | the tab rings; release combines them | `tab.merge` (Merge tab into the next/previous tab) |
+| a pane header on another pane's edge or middle | the half or the whole pane washes; edge moves beside, middle swaps | `pane.move`, `pane.dock` (Dock pane left/right/top/bottom) |
+| a pane header on the strip | the line | `pane.to_tab` (Make pane a tab) |
+Escape, or the pointer lost, puts everything back; a target that would change nothing or that the model refuses (a space's last tab, the only pane of a tab becoming a tab,
+a space on another machine) is no target. No move ends a terminal. The neighbours do not shift while a tab is carried (OpenCode's do); the carried tab stays dimmed in its
+place.
+
 ### Space avatars
 
 The colour and letter are herdr-app's rules (`space_colors.rs`; the cases in its tests are outputs of herdr-app's own
@@ -1273,3 +1315,47 @@ While git runs, Escape, the cross, Cancel and a press outside do nothing (the pr
 `Type “^W” into the terminal` (a control character as `^W`, Escape as `Esc`), never `tab.select 3`, `terminal.paste_image` or `types "\u{17}"` as the help used to say for what the palette does not list
 (`views::overlays::help_groups` calls `title_of`; its own command-name fallback is gone). Test: `no_default_key_is_named_by_a_command_id_or_a_control_character`.
 
+
+## Tools: rewind, tips, search in files, dictation and the stories
+
+All four live in one module, `app/src/toolbox/` (state `Rundr.toolbox`), and a fifth thing, the story playground, in `app/src/stories/`. The shared files they touch are few and each edit is one block (see
+`.desk/proof/lane-tools/DONE.md`). Every command is in the palette and the shortcut editor, every setting has a row in the Settings page, and a key keeps one meaning.
+
+**Rewind layout debugger** (`toolbox/rewind.rs`; Rune's `rewind` module, `Scrub` and `Clip`). Setting `dev_rewind` ("Frame rewind", in Settings → **Developer**, the last section of the rail, which holds this row only; the tips row stays under Notifications and the dictation row under Terminal, where a person looks for them; **off by default**). With it
+on, the poll attaches a `Rewind` recorder to the window (`Tx::record_rewind`); with it off nothing is allocated, `record_rewind` is never called and the poll's look is one comparison of a bool. The command
+`app.rewind` (Ctrl+Alt+Shift+R, ⌘⌥⇧R on a Mac, "Rewind the window's frames") freezes the window (`time_scale(0)` on the window's root only while it is open) and puts Rune's scrubber over the last minute
+of frames: the elements that moved are outlined, a jump is marked on the track. The scrubber has every key while it is open (Escape or the chord closes it; Ctrl+S saves). **Send** writes the bundle
+under `$RUNDR_HOME/rewind/<ms>/` and types its path into the front space's attached agent terminal through the ask seam (`requests::ask`: no Enter unless the space's "Press Enter after it" is on, and
+the clipboard when nothing can be typed into); **Save** writes it and says where. The newest 20 folders are kept. A bundle holds `summary.md` (the note typed in the scrubber, the stretch, the jumps and what moved most),
+`trace.jsonl` (every element's rectangle and opacity per frame, in motion-lint's format) and `contact.png` (twelve frames drawn from the recorded rectangles). It holds geometry, opacity and element keys (which can name
+a file, a space or a terminal's address) and the note; it holds no pixels of the window and no terminal text. The scrubber is Rune's own and draws in Rune's dark ink in a light theme too.
+
+**Tips** (`toolbox/tips.rs`, `toolbox/clock.rs`; the idea is OpenCode's `features/tips`). A state machine, `step(&mut Phase, &mut History, Event) -> Vec<Effect>`, with no clock or window in it. At most one
+card a day (`INTERVAL_MS`, 24 h after the last one was closed); the first only after an hour of use (the time the window was shown: a hidden window or one that has lost focus is not use); only while
+the window is shown, no input for 4 s and nothing modal, menu or panel open (a card that a dialog opens over is taken away, not handled, and comes back). A card stays until its
+cross, its button, or "Don't show tips" (the setting `tips`, Settings → Notifications). Each tip is shown once, and the one that was shown and not closed is shown again first. Nine tips, each for a thing
+rundr does (the keys help, a space's menu, Requests, the Next Changes view, the Files pane, Search in files, Find in a terminal, notes to the agent, themes); a card names the key as the keymap has it now.
+`tips.json` in `$RUNDR_HOME` keeps what was shown and handled and the hours of use. The clock is a trait (`Clock`); `tips/tests.rs` moves a fake one.
+
+**Search in files** (`toolbox/find_files.rs`, `find_view.rs`; the engine is `rundr_explain::find`). The command `files.search` (Ctrl+Shift+G, ⌘⇧G; "Search in files"; Ctrl+Shift+F stays the terminal's find)
+opens a `DialogSize::Large` dialog in the LIST look over the selected space's folder: a field, the case / whole-word / regex switches (Ctrl+Alt+C, Ctrl+Alt+W, Ctrl+Alt+R; Cmd+Option on macOS: a bare Alt or Option letter types a character on many layouts; the chords are in the switches' tooltips), and results grouped by file, each with its line, a preview and the match
+lit. Results stream while the search runs and are ranked when it ends (a file named for the query, then its folder, then the most matches, the shallowest path); the arrows and Ctrl+N/P move,
+Enter opens the file at the line in the Files pane, the row's menu has "Open in editor". The engine is one for this and for the Changes view's repository search: `rg --json` when `rg` is on the PATH (run
+through the process seam with an argv, so nothing is parsed by a shell), the built-in matcher (the `regex` crate; `git ls-files` or a walk) when it is not, `git grep` over commits and the working tree for
+the Changes view. It runs on a thread, is cancelled by closing the dialog or typing again (the child is killed within 40 ms), stops at 2000 matches or 20 s and says so, and respects `.gitignore` (git's list
+when the folder is a repository; `rg`'s own rules). A remote space has it disabled, with the reason ("Files are read on this computer only"). A query of fewer than two characters searches nothing.
+
+**Dictation** (`toolbox/dictation/`; the idea is OpenCode's `features/dictation` and its `hex-client`). Hold-to-talk with the command `app.dictate` (Ctrl+Shift+M, ⌘⇧M; "Dictate"; a press shorter than
+0.3 s listens on until the next press, Escape throws it away), a mic button in the focused pane's header, a Settings row (Terminal → Dictation, **off by default**) that names Hex's download as text and
+says rundr does not start it. States: idle, listening, transcribing, inserting, failed (`machine.rs`, pure). The transport is one trait, `Transport`, faked in the tests; the real one is a minimal
+loopback HTTP client for Hex's local API (`hex.rs`). The words are inserted at the caret of a text field that has the keyboard, else as a paste into the focused terminal through the paste guard (`paste_text`):
+several lines ask first, like any paste. **What is verified:** the client against the `hex-client` crate's source (its paths, headers, bodies and error codes) and against a stand-in server in
+`dictation/hex/tests.rs`; the machine and the insertion in tests. **What is not:** no real Hex was run (so the audio, the recognition and Hex's answers beyond those the client's source lists are unproven), its endpoint
+file's location on macOS and Windows is not checked on a machine with Hex, and rundr's hold-to-talk was not compared with OpenCode's app running. rundr never downloads, installs or launches Hex.
+
+**Stories** (`app/src/stories/`; OpenCode's `apps/desktop/src/stories` is the model). `rundr --list-stories` prints the names; `rundr --story NAME [--theme dark|light] [--snap out.png] [--size 1280x800]`
+draws one component alone on the neutral ground (`bg_base`) with the real tokens; every flag a scene takes works (`--script`, `--tree`, `--at`, `--scale`). 43 stories cover the components of this
+document: controls (button, icon button, text input and area, switch, segmented control, keybind, tooltip, focus ring, chips, the scroller: a box that overflows and one that fits), menus and overlays (menu, toasts, the three dialog presets, the palette), status
+(dots, spinner, odometer, rings, agent marks, avatars, empty / loading / failed states, theme card), the Changes view's and the Files pane's pieces (drawn from their scenes), and the four tools above. A test
+(`stories::tests::every_story_draws_in_both_themes`) draws each in both themes and fails on a panic or an empty stage; the order is `app/src/stories/ORDER`, held to the list by a test and by
+`scripts/check-stories.sh`. No pixel is compared: a story is for looking.

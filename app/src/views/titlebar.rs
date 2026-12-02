@@ -8,10 +8,21 @@ use crate::change::CHANGES_TAB;
 use crate::state::Rundr;
 use opencode_ui::focus::FocusExt as _;
 use rune::{Cx, Drag, El, Tx, icon, row, text};
-use rune_kit::shell::{TabItem, TabItemStatus, TabOrientation, TabReorder, TabStrip, WindowTitlebar};
+use rune_kit::shell::{TabItem, TabItemStatus, TabOrientation, TabStrip, WindowTitlebar};
 use rune_kit::{ControlSize, IconButton, IconButtonVariant, Kit};
 use rune_theme_opencode::icons as ic;
 use serde_json::json;
+
+/// The kit the tab strip is built with: `k`, but with what a tab is filled with while it is the selected one (`pressed`, a translucent white over the
+/// strip's ground in the kit) as OpenCode's panel tab has it: `layer_02`, opaque (`features/panels/src/view/strip.rs`, the tab at `side-tab-<id>`: h 28, r 6,
+/// `layer2` when active and clear otherwise, its close button on hover). The rest of the tab (the 28 pt pill, its 6 pt radius, the avatar and title, the 20 pt
+/// close slot that shows on hover, the middle-click close) is the kit's, which draws OpenCode's own title-bar tab; the pill's 6 pt inset and gap are the kit's
+/// and cannot be set from outside it.
+fn tab_kit(k: &Kit) -> Kit {
+    let mut tk = k.clone();
+    tk.c.pressed = k.c.layer_02;
+    tk
+}
 
 /// The Changes button's height (herdr-app's panel buttons) and its icon's size.
 const HEIGHT_BUTTON: f32 = 26.0;
@@ -76,8 +87,9 @@ fn item_of<'a>(s: &Rundr, info: &'a TabInfo, k: &Kit) -> TabItem<'a, Rundr> {
         Some(icon) => item.avatar(super::program_icon(s, k, icon, info.tint, 14.0, k.c.text_muted)),
         None => item.icon(&ic::EDIT),
     };
+    let lifted = s.drag.state.dragging_tab() == Some(id.as_str());
     item.decorate(move |e, _| {
-        let id = id.clone();
+        let e = crate::drag::tab(e, &id, lifted);
         e.on_secondary_press(move |s: &mut Rundr, press, tx: &mut Tx| crate::menus::tab(s, &id, [press.x, press.y], tx))
     })
 }
@@ -86,8 +98,8 @@ fn item_of<'a>(s: &Rundr, info: &'a TabInfo, k: &Kit) -> TabItem<'a, Rundr> {
 /// icon slot, title, close button, hover and `matched`, motion and separators as the real tabs), as a `TabItem` after theirs. It is rundr's
 /// own, not a tab of the synced layout, so it differs in what the strip cannot know: its label is the request's number where the space has
 /// a request (`!565`, `#12`) and "Changes" where it has none, its tooltip has the label and the key of `change.open`, it is never dragged
-/// (its `on_drag` is replaced by one that does nothing; the strip's own would lift it) and it stays where it is while real tabs are dragged
-/// past it (`on_reorder` keeps them in front of it), it has no rename and no status, and its menu has only Close tab.
+/// (its `on_drag` is replaced by one that does nothing; a real tab's is `drag`'s) and no drop puts a real tab after it (`drag::hit` knows only the real
+/// tabs), it has no rename and no status, and its menu has only Close tab.
 fn changes_item<'a>(s: &'a Rundr) -> TabItem<'a, Rundr> {
     let (label, tip) = crate::change::request::tab_words(s, s.model.active.as_deref().unwrap_or_default());
     TabItem::new(CHANGES_TAB, label).icon(&crate::icons::CHANGES).decorate(move |e, _| {
@@ -157,7 +169,7 @@ fn changes_button(s: &Rundr, k: &Kit) -> El {
         .focusable(true)
         .focus_default(crate::theme::pal(k.dark))
         .child(mark)
-        .child(text("Open changes").key("label").font(k.ty.text_xsmall_medium).color(c.text_muted).a11y_hidden())
+        .children((!crate::narrow::is(s)).then(|| text("Open changes").key("label").font(k.ty.text_xsmall_medium).color(c.text_muted).a11y_hidden()))
         .hover(c.hover)
         .press(c.pressed)
         .on_press_tx(|s: &mut Rundr, tx: &mut Tx| s.run("change.open", serde_json::Value::Null, tx));
@@ -176,7 +188,6 @@ pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>, lights
     } else {
         infos.iter().find(|t| t.active).map(|t| t.id.as_str())
     };
-    let real = infos.len();
     let plus = IconButton::new(&ic::PLUS)
         .control_size(ControlSize::Large)
         .variant(IconButtonVariant::GhostMuted)
@@ -201,14 +212,8 @@ pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>, lights
                 s.run("tab.rename", json!({ "id": id }), tx);
             }
         })
-        // The Changes tab is after the real ones, and a real tab dropped on or after it lands last among them.
-        .on_reorder(move |s: &mut Rundr, r: TabReorder, tx: &mut Tx| {
-            let to = r.to.min(real.saturating_sub(1));
-            if to != r.from {
-                s.run("tab.move", json!({ "id": r.id, "index": to + 1 }), tx);
-            }
-        })
-        .build_layered(k, layer);
+        // A real tab is dragged by the machine of `drag` (its tabs carry its handler), which says what a drop does; the strip's own reorder is not used.
+        .build_layered(&tab_kit(k), layer);
     // The lights are the sidebar's to keep clear of; the strip's own leading edge starts at the sidebar's right edge. The window zooms its own
     // layout (`root`'s scale, not `Cx::zoom`), so the insets are window points and the kit, which no longer takes a zoom, is given layout points.
     let mut insets = cx.chrome_insets();
@@ -217,12 +222,21 @@ pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>, lights
     insets.trailing /= zoom;
     insets.height /= zoom;
     // 10 points at the trailing edge as at the leading one, and herdr-app's.
-    let bar = WindowTitlebar::from_insets(insets).leading_padding(tabs_room(lights, s.sidebar_width()) + 10.0).trailing_padding(10.0).tabs(strip);
+    let mut bar = WindowTitlebar::from_insets(insets).leading_padding(tabs_room(lights, s.sidebar_taken()) + 10.0).trailing_padding(10.0).tabs(strip);
+    // A narrow window's sidebar is a drawer over the panes: its toggle is the titlebar's first control (`narrow`).
+    if crate::narrow::is(s) {
+        bar = bar.leading(super::sidebar::toggle(s, k).key("titlebar-sidebar-toggle"));
+    }
     // With no space (the empty window) there is nothing to review and no view to open: the buttons are not drawn. While a view is open its tab
     // is in the strip and its button is not drawn either: it is the way in, and the tab is already the way back and forth.
     let buttons: Vec<El> = [(!s.change_open()).then(|| changes_button(s, k)), (!s.files_open()).then(|| files_button(s, k))].into_iter().flatten().collect();
-    match s.model.active_space() {
+    let built = match s.model.active_space() {
         Some(_) if !buttons.is_empty() => bar.trailing(row().key("titlebar-views").gap(2.0).center_y().children(buttons)).build(k),
         _ => bar.build(k),
-    }
+    };
+    // The band is where a tab or a pane header dragged onto it lands among the tabs (`drag`).
+    built.on_layout_tx(|s: &mut Rundr, r: [f32; 4], tx: &mut Tx| {
+        s.drag.note("titlebar", r);
+        tx.live_only();
+    })
 }

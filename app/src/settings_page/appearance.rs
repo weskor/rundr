@@ -1,6 +1,7 @@
 //! Settings › Appearance: the theme (its 47 pictures to choose from, with a search and the light, dark or system appearance), the accent, the zoom, the code
 //! font, the terminal's font and its size, coloured file icons and which Changes view is drawn.
 
+use super::cards::{Pick, Sketch, choice};
 use super::rows::{CONTROL_W, line, segments, stepper, switch};
 use super::{Entry, Section, always};
 use crate::settings::{self, ChangesUi, DEFAULT_FONT, MAX_FONT, MAX_ZOOM, MIN_FONT, MIN_ZOOM};
@@ -109,7 +110,8 @@ fn changes_ui(s: &Rundr, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
         Some(_) => "Set by RUNDR_CHANGES_UI for this launch, which wins over this",
         None => "Classic, or Next: OpenCode's design for Review, its header, tree and diff",
     };
-    vec![segments(k, "changes-ui", "Changes view", detail, &["Classic", "Next (preview)"], Some(usize::from(s.settings.changes_ui == ChangesUi::Next)), |st, i| {
+    let picks = vec![Pick { sketch: Sketch::Classic, label: "Classic", on: s.settings.changes_ui == ChangesUi::Classic }, Pick { sketch: Sketch::Next, label: "Next (preview)", on: s.settings.changes_ui == ChangesUi::Next }];
+    vec![choice(k, "changes-ui", "Changes view", detail, picks, |st, i| {
         st.changes_ui = if i == 1 { ChangesUi::Next } else { ChangesUi::Classic };
     })]
 }

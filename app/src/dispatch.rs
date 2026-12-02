@@ -68,6 +68,10 @@ impl Rundr {
         let Some(command) = commands::find(name) else {
             return json!({ "error": format!("unknown command {name:?}") });
         };
+        // A command run from the narrow window's drawer (a space, a tab, an agent) is the drawer's last word: it closes.
+        if name != "sidebar.toggle" {
+            self.narrow.send(crate::narrow::Event::Chose);
+        }
         if let Err(error) = commands::validate_args(command, &args) {
             return json!({ "error": error });
         }
@@ -86,7 +90,7 @@ impl Rundr {
         if !closes_view
             && matches!(
                 name,
-                "space.new" | "space.close" | "space.rename" | "space.move" | "tab.new" | "tab.close" | "tab.rename" | "tab.move" | "pane.split" | "pane.close" | "pane.swap" | "terminal.keep" | "terminal.park"
+                "space.new" | "space.close" | "space.rename" | "space.move" | "tab.new" | "tab.close" | "tab.rename" | "tab.move" | "pane.split" | "pane.close" | "pane.swap" | "terminal.keep" | "terminal.park" | "tab.shift" | "tab.to_space" | "tab.merge" | "pane.move" | "pane.to_tab" | "pane.dock"
             )
         {
             let node = ["id", "space", "pane"].into_iter().find_map(|k| arg(&args, k));
@@ -107,10 +111,12 @@ impl Rundr {
         // A real tab (or an agent, which is in a tab) shown instead of the Change view puts it behind, its tab still in the strip.
         // `tab.select`, `tab.next` and `tab.prev` do it themselves (they may land on the Changes tab).
         let failed = self.reply.as_ref().is_some_and(|r| r.get("error").is_some());
-        if !failed && matches!(name, "tab.new" | "terminal.open" | "agent.focus" | "agent.next" | "agent.prev" | "pane.focus") {
+        if !failed && matches!(name, "tab.new" | "terminal.open" | "agent.focus" | "agent.next" | "agent.prev" | "pane.focus" | "pane.to_tab" | "tab.merge") {
             self.leave_change(tx);
             self.leave_files(tx);
         }
+        // Where the window is now is a place of the history (`nav`).
+        self.nav_observe(tx.clock());
         // Coverage of a view that is no longer in front (closed, left for a tab, its space switched away from or closed)
         // is written now rather than when its debounce ends.
         self.change_flush(false);
@@ -162,8 +168,8 @@ impl Rundr {
             return None;
         };
         let named = match name {
-            "tab.rename" | "tab.settle" | "tab.unsettle" => arg(a, "id"),
-            "pane.split" | "pane.close" | "pane.zoom" | "terminal.show" => arg(a, "pane"),
+            "tab.rename" | "tab.settle" | "tab.unsettle" | "tab.shift" | "tab.to_space" | "tab.merge" => arg(a, "id"),
+            "pane.split" | "pane.close" | "pane.zoom" | "terminal.show" | "pane.move" | "pane.to_tab" | "pane.dock" => arg(a, "pane"),
             "terminal.right_click" => arg(a, "terminal"),
             "pane.go" | "pane.swap" => None,
             "terminal.open" | "terminal.keep" if matches!(arg(a, "place"), Some("right" | "down")) => None,
@@ -721,6 +727,12 @@ impl Rundr {
                     }
                 }
             }
+            // ---- arranging (what dragging tabs and panes does, from the keyboard) and the history
+            "tab.shift" | "tab.to_space" | "tab.merge" | "pane.move" | "pane.to_tab" | "pane.dock" => self.arrange(name, a),
+            "nav.back" | "nav.forward" => {
+                let r = self.nav_go(name == "nav.forward", tx);
+                self.answer(r);
+            }
             // ---- terminals
             "terminal.open" => {
                 let argv = argv(a);
@@ -842,6 +854,13 @@ impl Rundr {
                 let addr = order[next].clone();
                 self.focus_agent(&addr);
             }
+            // The tools of the window (`toolbox`): frame rewind, search in files (before the Files pane's own `files.*`), dictation.
+            "app.rewind" | "files.search" | "app.dictate" => {
+                if let Err(e) = crate::toolbox::run(self, name, tx) {
+                    return self.fail(e);
+                }
+                return;
+            }
             // ---- the Change view
             name if name.starts_with("files.") => {
                 if let Err(e) = self.files_command(name, a, tx) {
@@ -957,6 +976,12 @@ impl Rundr {
             }
             "change.reload" => {
                 if let Err(e) = self.change_reload_uncommitted() {
+                    return self.fail(e);
+                }
+                return;
+            }
+            "change.tell_notes" => {
+                if let Err(e) = self.change_tell_notes_open(None) {
                     return self.fail(e);
                 }
                 return;
@@ -1146,6 +1171,13 @@ impl Rundr {
 
     /// The nearest visible pane in a direction, by what's on screen.
     fn neighbor(&self, from: &str, dir: &str) -> Option<String> {
+        // A narrow window shows the focused pane alone (`narrow::one_pane`), so what is on screen has no neighbours: they are the panes before and after it.
+        if let Some(tab) = self.model.active_tab().filter(|tab| crate::narrow::one_pane(self, tab).is_some()) {
+            let panes: Vec<&str> = tab.root.visible_blocks().iter().filter(|n| n.is_pane()).map(|n| n.id.as_str()).collect();
+            let at = panes.iter().position(|p| *p == from)?;
+            let to = if matches!(dir, "left" | "up") { at.checked_sub(1)? } else { at + 1 };
+            return panes.get(to).map(|p| (*p).to_owned());
+        }
         let cur = *self.rects.get(from)?;
         let tab = self.model.active_tab()?;
         let candidates: Vec<(String, [f32; 4])> = tab

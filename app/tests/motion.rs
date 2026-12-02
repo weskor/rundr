@@ -313,3 +313,80 @@ fn the_toggle_opens_the_rail_again_wherever_it_is_and_reduce_motion_lands_both_a
         assert!(width == landed || width > 258.0, "at {t}s the sidebar is {width} wide: between its widths: it travelled");
     }
 }
+
+// ---- dragging tabs and panes, and the narrow drawer: they move, they land, and then the window draws nothing -------------------------
+
+/// [`at`] at a window size, which the other runs of this file leave at the harness's 1000x640.
+fn sized(scene: &str, script: &str, at: f64, size: &str) -> Run {
+    let dir = common::tmp::Tmp::new(&format!("motion-sized-{scene}"));
+    let (tree, events) = (dir.join("tree.json"), dir.join("events.json"));
+    std::fs::write(&events, script).unwrap();
+    let at = at.to_string();
+    let stderr = common::run_with(scene, "dark", &[&"--tree", &tree, &"--script", &events, &"--at", &at, &"--size", &size], &[]);
+    Run { tree: serde_json::from_str(&std::fs::read_to_string(&tree).unwrap()).unwrap(), stderr, pixels: None }
+}
+
+/// A tab carried over the strip to the far end and let go; the same carried and given up with Escape; one held over another tab long enough for its ring.
+const DROP: &str = r#"[{"t": 0.5, "type": "down", "key": "t-tab1"}, {"t": 0.6, "type": "move", "x": 900, "y": 22}, {"t": 0.75, "type": "move", "x": 760, "y": 22}, {"t": 0.8, "type": "up", "x": 760, "y": 22}]"#;
+const GIVE_UP: &str = r#"[{"t": 0.5, "type": "down", "key": "t-tab1"}, {"t": 0.6, "type": "move", "x": 900, "y": 22}, {"t": 0.75, "type": "move", "x": 760, "y": 22}, {"t": 1.0, "type": "key", "name": "Escape"}]"#;
+const HOLD: &str = r#"[{"t": 0.5, "type": "down", "key": "t-tab3"}, {"t": 0.6, "type": "move", "x": 400, "y": 22}, {"t": 0.7, "type": "move", "key": "t-tab1"}]"#;
+
+fn tab_x(run: &Run, tab: &str) -> f64 {
+    run.rect(&format!("t-{tab}")).unwrap_or_else(|| panic!("no tab {tab}"))[0]
+}
+
+#[test]
+fn a_tab_dropped_lands_and_a_tab_given_up_with_escape_goes_back_and_either_way_the_window_stops_drawing() {
+    let at_rest = |scene: &str, script: &str| {
+        let (soon, later) = (at(scene, script, 3.0, &[]), at(scene, script, 4.0, &[]));
+        assert!(soon.after("animating frames") > 5, "the drag moves things: {}", soon.stderr);
+        assert_eq!(soon.after("animating frames"), later.after("animating frames"), "still drawing after 3 s:\n{}\n{}", soon.stderr, later.stderr);
+        soon
+    };
+    let dropped = at_rest("drag", DROP);
+    assert!(tab_x(&dropped, "tab1") > tab_x(&dropped, "tab3"), "tab1 went to the end");
+    let gave_up = at_rest("drag", GIVE_UP);
+    assert!(tab_x(&gave_up, "tab1") < tab_x(&gave_up, "tab2") && tab_x(&gave_up, "tab2") < tab_x(&gave_up, "tab3"), "Escape put the order back");
+    assert!(gave_up.rect("drag-lifted-tab").is_none() && gave_up.rect("drag-line").is_none(), "and nothing of the drag is left drawn");
+}
+
+#[test]
+fn a_tab_held_over_another_rings_it_once_and_the_ring_then_costs_no_frames() {
+    let (soon, later) = (at("drag", HOLD, 3.0, &[]), at("drag", HOLD, 4.0, &[]));
+    assert!(soon.rect("drag-combine").is_some(), "the dwell passed: the target rings\n{}", soon.stderr);
+    assert!(soon.rect("drag-line").is_none());
+    assert_eq!(soon.after("animating frames"), later.after("animating frames"), "a held pointer draws no more frames once the ring has landed");
+}
+
+/// The narrow drawer: it slides in over the content on the sheet's spring, the toggle brings it back, and neither leaves the window drawing.
+#[test]
+fn the_narrow_drawer_opens_and_closes_on_its_spring_and_the_window_settles() {
+    const OPEN: &str = r#"[{"t": 0.5, "type": "tap", "key": "titlebar-sidebar-toggle"}]"#;
+    const OPEN_CLOSE: &str = r#"[{"t": 0.5, "type": "tap", "key": "titlebar-sidebar-toggle"}, {"t": 2.0, "type": "tap", "key": "sidebar-toggle"}]"#;
+    let shut = sized("drag", "[]", 3.0, "640x800");
+    assert!(shut.rect("drawer").is_none() && shut.rect("sidebar").is_none(), "closed it draws nothing");
+    assert_eq!(shut.after("animating frames"), 0, "{}", shut.stderr);
+    let (soon, later) = (sized("drag", OPEN, 3.0, "640x800"), sized("drag", OPEN, 4.0, "640x800"));
+    assert_eq!(soon.rect("drawer").unwrap(), [0.0, 0.0, 268.0, 800.0], "landed over the left edge");
+    assert!(soon.after("animating frames") > 5, "{}", soon.stderr);
+    assert_eq!(soon.after("animating frames"), later.after("animating frames"), "still drawing after 3 s");
+    let (soon, later) = (sized("drag", OPEN_CLOSE, 4.0, "640x800"), sized("drag", OPEN_CLOSE, 5.0, "640x800"));
+    assert!(soon.rect("drawer").is_none(), "the drawer's own toggle closed it (the titlebar's is under the drawer)");
+    assert_eq!(soon.after("animating frames"), later.after("animating frames"), "closed, it stopped drawing");
+}
+
+/// A narrow window that has had a tip card (dismissed), a drawer (opened over a list that scrolls, the wheel moved it, then closed) draws nothing once it has settled: the
+/// scroller's pill holds for its 0.8 s and is gone, the card and the drawer leave, and the scroller's measuring and the card's timers leave no frame behind.
+#[test]
+fn a_narrow_window_with_a_scroller_a_dismissed_tip_card_and_a_closed_drawer_draws_no_frames() {
+    const SCRIPT: &str = r#"[{"t": 0.5, "type": "tap", "key": "toast-dismiss"}, {"t": 1.5, "type": "tap", "key": "titlebar-sidebar-toggle"}, {"t": 2.5, "type": "wheel", "key": "agents-list", "dy": -60}, {"t": 3.5, "type": "tap", "key": "sidebar-toggle"}]"#;
+    let before = sized("tools-tip-long", "[]", 1.0, "640x400");
+    assert!(before.rect("toast-title").is_some(), "the card is up before it is dismissed");
+    // While the drawer is open its list scrolls: the strip is held and the pill is there.
+    let open = sized("tools-tip-long", SCRIPT, 3.0, "640x400");
+    assert!(open.rect("toast-title").is_none(), "the card was dismissed");
+    assert!(open.rect("drawer").is_some() && open.rect("agents-list-gutter").is_some(), "the drawer is open over a list that overflows");
+    let (soon, later) = (sized("tools-tip-long", SCRIPT, 6.0, "640x400"), sized("tools-tip-long", SCRIPT, 7.0, "640x400"));
+    assert!(soon.rect("drawer").is_none() && soon.rect("toast-title").is_none(), "the drawer is closed and the card is gone");
+    assert_eq!(soon.after("animating frames"), later.after("animating frames"), "still drawing after 6 s:\n{}\n{}", soon.stderr, later.stderr);
+}

@@ -219,7 +219,7 @@ impl Rundr {
     pub fn change_generate(&mut self, confirmed: bool) -> Result<(), String> {
         let id = self.change_front().map(str::to_owned).ok_or("no Change view is shown")?;
         let Some(v) = self.changes.get(&id) else { return Err("the change is not loaded yet".into()) };
-        if v.is_worktree() {
+        if v.is_local_tree() {
             return Err("walkthroughs cover committed changes: choose All changes (space c) to make one".into());
         }
         if v.is_commit() {

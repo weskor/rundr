@@ -480,3 +480,63 @@ pub fn loaded_files(root: &Path) -> Loaded {
     let extra = Extra { notices, ..Extra::default() };
     Loaded { change, patch, index, blobs: Blobs::fixed(pairs(&[("src/lib.rs", lib_a(), lib_b())])).with_others(others()), session, warning, extra }
 }
+
+// ---- what changed since a snapshot ----------------------------------------------------------------------------------------------------
+
+/// When the scenes' snapshot of "the agent stopped" was taken: 2025-11-30 14:02:00 UTC (a scene reads times in UTC). "My last look" is two hours earlier.
+pub const SNAP_AT: u64 = 1_764_511_320_000;
+const SNAP_ID: &str = "5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e";
+const LOOK_ID: &str = "10101010101010101010101010101010101010ab";
+/// The file of the capped scene that has no old text to compare with.
+pub const BIG_RS: &str = "src/generated_big.rs";
+pub const BIG_WORDS: &str = "Changed since the snapshot. Over 512 KB when it was taken: no copy was kept";
+
+/// How much a scene's "Since" source holds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SinceShape {
+    /// Three files: `src/head.rs` edited, `src/util.rs` with a function more, and `src/notes.rs` new.
+    Some,
+    /// Nothing changed since the snapshot.
+    Nothing,
+    /// The same, and a snapshot that was capped: a file over its cap changed (a row with no lines) and some changed files were not recorded.
+    Capped,
+}
+
+/// What a scene says of the snapshots: both exist (the picker's rows have their times), the loader is the fixture's, and a capped snapshot says so.
+pub fn since_state(root: &Path, shape: SinceShape) -> super::since::State {
+    use rundr_explain::snapshot::{Brief, Capped, Kind};
+    let capped = if shape == SinceShape::Capped { Capped { files_over: 3, unkept: 1 } } else { Capped::default() };
+    let root = root.to_owned();
+    super::since::State {
+        stopped: Some(Brief { id: SNAP_ID.to_owned(), kind: Kind::Stopped, taken_at: SNAP_AT, files: 3, capped }),
+        look: Some(Brief { id: LOOK_ID.to_owned(), kind: Kind::Look, taken_at: SNAP_AT - 2 * 3_600_000, files: 1, capped: Capped::default() }),
+        fixed: Some(Arc::new(move |kind| Ok(loaded_since(&root, kind, shape)))),
+    }
+}
+
+/// What the working tree has since a snapshot, in a scene: against `C`, which HEAD is at. The session is named by the snapshot (`<id12>..since`).
+pub fn loaded_since(root: &Path, kind: rundr_explain::snapshot::Kind, shape: SinceShape) -> Loaded {
+    let mut change = worktree::change_of(&range_change(), &C.to_owned());
+    change.base = if kind == rundr_explain::snapshot::Kind::Stopped { SNAP_ID } else { LOOK_ID }.to_owned();
+    change.title = super::since::title(kind).to_owned();
+    let (mut patch, mut statuses, mut files, mut notices) = (String::new(), Vec::new(), Vec::new(), BTreeMap::new());
+    if shape != SinceShape::Nothing {
+        patch.push_str(&file_diff(HEAD_RS, Some(&head_b()), &head_w(), "pub fn parse(text: &str) -> Header {"));
+        patch.push_str(&file_diff(UTIL_RS, Some(&util_c()), &util_w(), "pub fn shout(text: &str) -> String {"));
+        patch.push_str(&file_diff("src/notes.rs", None, &notes_w(), ""));
+        statuses.extend([("M", HEAD_RS), ("M", UTIL_RS), ("A", "src/notes.rs")]);
+        files.extend([(HEAD_RS, head_b(), head_w()), (UTIL_RS, util_c(), util_w()), ("src/notes.rs", Vec::new(), notes_w())]);
+    }
+    if shape == SinceShape::Capped {
+        patch.push_str(&format!("diff --git a/{BIG_RS} b/{BIG_RS}\nindex 0000000..0000000 100644\nBinary files a/{BIG_RS} and b/{BIG_RS} differ\n"));
+        statuses.push(("M", BIG_RS));
+        notices.insert(BIG_RS.to_owned(), BIG_WORDS.to_owned());
+    }
+    let index = rundr_explain::diff::parse(&patch, &raw_z(&statuses), &change.base, &C.to_owned());
+    let (session, warning) = match store::open_session(root, &change, &index) {
+        Ok(session) => (Some(session), None),
+        Err(e) => (None, Some(e.to_string())),
+    };
+    let extra = Extra { notices, print: Some(1), ..Extra::default() };
+    Loaded { change, patch, index, blobs: Blobs::fixed(pairs(&files)).with_others(others()), session, warning, extra }
+}

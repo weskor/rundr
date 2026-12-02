@@ -224,7 +224,7 @@ fn the_tree_has_git_s_letters_and_a_dot_on_the_folders_that_hold_changes() {
 
 #[test]
 fn the_tree_is_measured_as_opencode_s_is() {
-    // `.desk/opencode-rune/STUDY.md`: a row is 28 pt, a level of the tree is 21.5 pt further in, the filter is 28 pt high.
+    // OpenCode's measures (its Files tree): a row is 28 pt, a level of the tree is 21.5 pt further in, the filter is 28 pt high.
     let rt = window("files-tree");
     assert_eq!(find(&rt, "docs").rect[3], 28.0);
     assert_eq!(find(&rt, "docs/notes.md").rect[3], 28.0);

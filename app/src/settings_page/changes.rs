@@ -1,6 +1,7 @@
 //! Settings › Changes: how the Changes view draws a diff (style, layout, wrapping, what it hides, the request's discussion), the person's own rules for what
 //! kind a file is, and how Walkthrough mode lays a step out. The Diff options menu and the keys change the same settings (`change.option`).
 
+use super::cards::{Pick, Sketch, choice};
 use super::rows::{segments, stacked, switch};
 use super::{Entry, Section, always};
 use crate::settings::{ChangeLayout, ChangeStyle, WalkLayout};
@@ -88,6 +89,17 @@ pub const ENTRIES: &[Entry] = &[
         build: discussion,
     },
     Entry {
+        key: "change-snapshots",
+        section: Section::Changes,
+        group: "Sources",
+        title: "Remember the working tree for Since",
+        detail: "When an agent of a space stops, and when you close or leave the Changes tab, a copy of the changed files is kept in rundr's own folder (never in the repository) so Since the agent last stopped and Since my last look can show what changed after",
+        fields: &["change_snapshots"],
+        find: "since agent stopped last look snapshot copy",
+        shown: always,
+        build: snapshots,
+    },
+    Entry {
         key: "change-kinds",
         section: Section::Changes,
         group: "Kinds of file",
@@ -129,7 +141,8 @@ fn style(s: &Rundr, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
 }
 
 fn layout(s: &Rundr, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
-    vec![segments(k, "change-layout", "Layout", "Unified, or split with the old text left and the new right where the diff has room", &ChangeLayout::ALL.map(ChangeLayout::label), ChangeLayout::ALL.iter().position(|m| *m == s.settings.change_layout), |st, i| {
+    let picks = ChangeLayout::ALL.into_iter().map(|m| Pick { sketch: if m == ChangeLayout::Split { Sketch::Split } else { Sketch::Unified }, label: m.label(), on: s.settings.change_layout == m }).collect();
+    vec![choice(k, "change-layout", "Layout", "Unified, or split with the old text left and the new right where the diff has room", picks, |st, i| {
         st.change_layout = ChangeLayout::ALL[i.min(1)];
     })]
 }
@@ -168,14 +181,25 @@ fn discussion(s: &Rundr, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
     )]
 }
 
+fn snapshots(s: &Rundr, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
+    vec![switch(
+        k,
+        "change-snapshots",
+        "Remember the working tree for Since",
+        "When an agent of a space stops, and when you close or leave the Changes tab, a copy of the changed files is kept in rundr's own folder (never in the repository) so Since the agent last stopped and Since my last look can show what changed after",
+        s.settings.change_snapshots,
+        |st| st.change_snapshots = !st.change_snapshots,
+    )]
+}
+
 fn walk_layout(s: &Rundr, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
-    vec![segments(
+    let picks = WalkLayout::ALL.into_iter().map(|m| Pick { sketch: if m == WalkLayout::Play { Sketch::Play } else { Sketch::Read }, label: m.label(), on: s.settings.walk_layout == m }).collect();
+    vec![choice(
         k,
         "walk-layout",
         "Walkthrough layout",
         "Read: a page per step. Play: the player, with its diagram stage, caption band and transport",
-        &WalkLayout::ALL.map(WalkLayout::label),
-        WalkLayout::ALL.iter().position(|m| *m == s.settings.walk_layout),
+        picks,
         |st, i| st.walk_layout = WalkLayout::ALL[i.min(1)],
     )]
 }

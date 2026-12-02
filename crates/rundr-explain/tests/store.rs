@@ -218,6 +218,7 @@ fn open_session_gives_back_saved_coverage_and_notes() {
             created_at: "2026-11-18T22:00:00.000Z".into(),
             updated_at: "2026-11-18T22:00:00.000Z".into(),
             posted: None,
+            told: None,
         }],
         ..NotesFile::default()
     };

@@ -11,7 +11,8 @@ herdr-app's: spaces with their worktrees nested under them, and the agents below
 ```sh
 cargo build -p rundr          # needs the Rust toolchain in rust-toolchain.toml; Zig 0.16 comes through scripts/zig (see below)
 cargo run -p rundr
-cargo test -p rundr
+cargo test -p rundr -p rundr-explain -p rundr-term
+scripts/lint.sh               # clippy over every target of the three crates, warnings are errors (extra arguments go to cargo: -j 6)
 ```
 
 The terminal core, `ghostty-sys`, is a git dependency on [herdr-app](https://github.com/herdrdev/herdr-app), pinned by `rev` in `Cargo.toml`
@@ -649,6 +650,16 @@ It changes nothing in a window that really has the lights, and rune's headless w
 
 `RUNDR_TERM_SMOOTHING=auto|on|off` sets the terminals' text smoothing in a scene (a scene ignores `settings.json`; see above):
 `RUNDR_TERM_SMOOTHING=off target/debug/rundr --scene pane --snap plain.png --size 1280x800 --scale 1 --at 2`.
+
+### Tools: rewind, tips, search in files, dictation, stories
+
+Four small tools (`app/src/toolbox/`) and a story playground (`app/src/stories/`); the details are in `docs/design-system.md`, "Tools".
+
+- **Search in files** (Ctrl+Shift+G, ⌘⇧G; the palette's "Search in files"): a dialog over the space's folder, results grouped by file with the matches lit, case / whole-word / regex switches (Ctrl+Alt+C, Ctrl+Alt+W, Ctrl+Alt+R; ⌘⌥C, ⌘⌥W, ⌘⌥R on macOS, named in the switches' tooltips), Enter opens the file at the line in the Files pane. It uses `rg` when it is installed and a built-in matcher when not; the Changes view's repository search is the same engine (`rundr_explain::find`). Remote spaces: disabled, with the reason.
+- **Rewind** (Settings → Developer → "Frame rewind", off by default; Ctrl+Alt+Shift+R, ⌘⌥⇧R): freezes the window over its last minute of frames with a scrubber. "Send" writes a folder under `$RUNDR_HOME/rewind/` (a summary, a motion trace and a contact sheet: geometry and element names, no pixels, no terminal text) and types its path into the front space's agent terminal; "Save" only writes it.
+- **Tips** (Settings → Notifications → "Show tips"): at most one card a day, the first after an hour of use, only while the window is shown and idle and no dialog is open.
+- **Dictation** (Settings → Terminal → "Dictation", off by default; Ctrl+Shift+M, ⌘⇧M, hold to talk): speech to text through Hex's local API when Hex is running. rundr never downloads, installs or starts Hex; the Settings row shows where to get it (https://anoma.ly/hex/, as text).
+- **Stories**: `target/debug/rundr --list-stories` and `target/debug/rundr --story buttons --theme light --snap out.png --size 1280x800`. 42 stories, each component alone on a neutral ground. `scripts/check-stories.sh` holds the list to `app/src/stories/ORDER`.
 
 ### Scenes and golden snapshots
 

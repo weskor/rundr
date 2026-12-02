@@ -1,0 +1,315 @@
+{
+  "version": 1,
+  "kind": "walkthrough",
+  "title": "nudge panel install / remove: dock the Herdr desktop panel with no manual steps",
+  "summary": "Adds a `nudge panel` command that writes the panel's built-in mod files into Herdr's app home and, while the window is open, docks the panel on the right of the shown layout. Herdr ignores a new mod's placement on its own shipped layouts. So install edits a layout of your own in place, or first copies Herdr's layout with `layout.clone` and records the copy. `nudge panel remove` undoes all of it. It splices text rather than re-serializing, so your own layout files come back byte for byte.",
+  "nodes": [
+    {
+      "id": "cli",
+      "label": "crates/rundr-explain/src/gen/validate.rs",
+      "kind": "file",
+      "detail": "Routes `nudge panel install|remove`"
+    },
+    {
+      "id": "panel-mod",
+      "label": "Keymap::find_with_focus_and_section",
+      "kind": "function",
+      "detail": "install/remove entry points and user-facing messages"
+    },
+    {
+      "id": "files",
+      "label": "abcdefghijklmnopqrstuvwxyz0123456789ab",
+      "kind": "module",
+      "detail": "Built-in mod files, atomic whole-file writes, removal"
+    },
+    {
+      "id": "window",
+      "label": "Remove deletes only untouched copies",
+      "kind": "module",
+      "detail": "Asks herdr-app status; reads/writes layout files"
+    },
+    {
+      "id": "herdr-app",
+      "label": "herdr-app command line interface that does everything and then some more stuff",
+      "kind": "external"
+    },
+    {
+      "id": "dock",
+      "label": "panel/dock.rs",
+      "kind": "module",
+      "detail": "Decides: already shown, edit own layout, or clone Herdr's"
+    },
+    {
+      "id": "edit",
+      "label": "panel/edit.rs",
+      "kind": "module",
+      "detail": "Byte-preserving splice in/out via serde_json RawValue"
+    },
+    {
+      "id": "layout",
+      "label": "layout::Node",
+      "kind": "type",
+      "detail": "Typed layout tree: is_own, shows_panel, canonical"
+    },
+    {
+      "id": "record",
+      "label": "panel.json record of every layout",
+      "kind": "data",
+      "detail": "Copies install made, with their as-cloned canonical form"
+    },
+    {
+      "id": "undock",
+      "label": "panel/undock.rs",
+      "kind": "module",
+      "detail": "Switch back, cut blocks, delete unchanged copies"
+    },
+    {
+      "id": "layout-files",
+      "label": "layouts/<name>/.state/long-name.json",
+      "kind": "data",
+      "detail": "Herdr's layout files, followed live"
+    }
+  ],
+  "edges": [
+    {
+      "from": "cli",
+      "to": "panel-mod",
+      "label": "install / remove"
+    },
+    {
+      "from": "panel-mod",
+      "to": "files",
+      "label": "install_mod / remove_mod"
+    },
+    {
+      "from": "panel-mod",
+      "to": "window",
+      "label": "ask"
+    },
+    {
+      "from": "panel-mod",
+      "to": "dock",
+      "label": "install"
+    },
+    {
+      "from": "panel-mod",
+      "to": "undock",
+      "label": "remove"
+    },
+    {
+      "from": "window",
+      "to": "herdr-app",
+      "label": "runs"
+    },
+    {
+      "from": "window",
+      "to": "layout-files",
+      "label": "read/write"
+    },
+    {
+      "from": "window",
+      "to": "layout",
+      "label": "parses into"
+    },
+    {
+      "from": "dock",
+      "to": "window",
+      "label": "switch / clone"
+    },
+    {
+      "from": "dock",
+      "to": "edit",
+      "label": "splice block in"
+    },
+    {
+      "from": "dock",
+      "to": "record",
+      "label": "records copy"
+    },
+    {
+      "from": "undock",
+      "to": "edit",
+      "label": "cut block out"
+    },
+    {
+      "from": "undock",
+      "to": "record",
+      "label": "checks copies"
+    },
+    {
+      "from": "undock",
+      "to": "window",
+      "label": "switch back"
+    }
+  ],
+  "steps": [
+    {
+      "id": "s1",
+      "title": "A new `panel` subcommand",
+      "narration": "Start at the CLI. The dispatcher gains a `panel` arm that accepts exactly one word, install or remove, and hands off to the new panel module with the real System runner. Anything else is a usage error, exit 2. The verify-nudge harness covers that with its panel-cli scenario.",
+      "hunkId": "65bfe01e3a1b",
+      "hunkRef": "H16",
+      "path": "src/cli/run.rs",
+      "lineStart": 2,
+      "lineEnd": 7,
+      "excerpt": "         \"core\" => core(rest, &args, env),\n+        \"panel\" => match rest {\n+            [action] if action == \"install\" => panel::install(env, &System),\n+            [action] if action == \"remove\" => panel::remove(env, &System),\n+            _ => Err(Error::Usage(\"panel takes install or remove\".into())),\n+        },",
+      "focus": [
+        "cli",
+        "panel-mod"
+      ],
+      "edges": [
+        [
+          "cli",
+          "panel-mod"
+        ]
+      ]
+    },
+    {
+      "id": "s2",
+      "title": "Install: files first, then dock",
+      "narration": "Install resolves Herdr's app home, from HERDR_APP_HOME or under the config folder, and writes the five built-in mod files. It skips any file that already matches, so a running Herdr reloads only on real changes. Then it asks the window what it shows and passes that to dock. Each Docked outcome maps to one printed message, and every outcome exits 0.",
+      "hunkId": "8b6eab3d2293",
+      "hunkRef": "H29",
+      "path": "src/panel/mod.rs",
+      "lineStart": 22,
+      "lineEnd": 29,
+      "excerpt": "+/// `nudge panel install`: install the panel's files, then dock it in the open window.\n+pub(crate) fn install(env: &Env, run: &dyn Run) -> Result<u8> {\n+    let home = app_home(env);\n+    let mods = home.join(\"mods\").join(PANEL_MOD);\n+    let changed = files::install_mod(&mods)?;\n+    let verb = if changed { \"Installed\" } else { \"Already installed:\" };\n+    println!(\"{verb} the Nudge panel in {}\", mods.display());\n+    let message = match dock::dock(&home, &record_path(env), window::ask(env, run)?)? {",
+      "focus": [
+        "panel-mod",
+        "files",
+        "window"
+      ],
+      "edges": [
+        [
+          "panel-mod",
+          "files"
+        ],
+        [
+          "panel-mod",
+          "window"
+        ],
+        [
+          "panel-mod",
+          "dock"
+        ]
+      ]
+    },
+    {
+      "id": "s3",
+      "title": "Asking the window",
+      "narration": "The window module tells three cases apart. If herdr-app isn't on PATH, the result is NoApp, which now gets its own message instead of looking like a closed window. If the status command gives no answer, the window is Closed. Otherwise the window is Open, holding the runner and the name of the layout it shows. Dock and undock both branch on this.",
+      "hunkId": "1e2f33a648b1",
+      "hunkRef": "H34",
+      "path": "src/panel/window.rs",
+      "lineStart": 38,
+      "lineEnd": 44,
+      "excerpt": "+pub(super) fn ask<'a>(env: &Env, run: &'a dyn Run) -> Result<Window<'a>> {\n+    if env.which(HERDR_APP).is_none() {\n+        return Ok(Window::NoApp);\n+    }\n+    let Some(text) = run.run(&[HERDR_APP, \"status\"], Path::new(\"/\")) else {\n+        return Ok(Window::Closed);\n+    };",
+      "focus": [
+        "window",
+        "herdr-app"
+      ],
+      "edges": [
+        [
+          "window",
+          "herdr-app"
+        ]
+      ]
+    },
+    {
+      "id": "s4",
+      "title": "Choosing how to dock",
+      "narration": "Dock reads the shown layout as text and as a typed tree. If the panel is already there, it does nothing. A layout with cloned_from is yours, so the block is spliced into it in place. A Herdr layout is never written. Instead, an existing name-nudge copy is switched to, or a new one is made with layout.clone and recorded in panel.json. Any layout that can't take the block produces the by-hand instructions.",
+      "hunkId": "385fa7d93447",
+      "hunkRef": "H21",
+      "path": "src/panel/dock.rs",
+      "lineStart": 36,
+      "lineEnd": 54,
+      "excerpt": "+    if current.shows_panel() {\n+        return Ok(Docked::Already(name));\n+    }\n+    if current.is_own() {\n+        let docked = edit::dock(&text).map_err(|error| refused(&layouts, &name, &error))?;\n+        window::write_layout(&layouts, &name, &docked)?;\n+        let block = edit::block_line()?;\n+        return Ok(Docked::Added { name, block });\n+    }\n+    let copy = format!(\"{name}-nudge\");\n+    if layouts.join(format!(\"{copy}.json\")).exists() {\n+        window::herdr_app(\n+            run,\n+            &[\"do\", \"layout.switch\", \"--name\", &copy],\n+            &format!(\"show the layout \\\"{copy}\\\"\"),\n+        )?;\n+    } else {\n+        clone(run, &layouts, record, &name, &copy)?;\n+    }",
+      "focus": [
+        "dock",
+        "layout",
+        "record"
+      ],
+      "edges": [
+        [
+          "dock",
+          "edit"
+        ],
+        [
+          "dock",
+          "window"
+        ],
+        [
+          "dock",
+          "record"
+        ],
+        [
+          "window",
+          "layout"
+        ]
+      ]
+    },
+    {
+      "id": "s5",
+      "title": "Splicing the block, byte for byte",
+      "narration": "This is the core trick. RawValue gives each child of the root row as a slice of the original text, so nudge knows the exact byte offsets. The whitespace before the last child is reused as the gap, and the block is pretty-printed with that indent, then inserted after the last child. An empty list gets the block right after the opening bracket. Nothing is re-serialized, so every other byte stays.",
+      "hunkId": "fad21317d57a",
+      "hunkRef": "H23",
+      "path": "src/panel/edit.rs",
+      "lineStart": 59,
+      "lineEnd": 68,
+      "excerpt": "+    let (at, insert) = match items(children)?.last() {\n+        Some(entry) => {\n+            let after = span(text, entry.get())?;\n+            let before = text.get(..after.start).unwrap_or_default();\n+            let gap = before.strip_prefix(before.trim_end()).unwrap_or_default();\n+            (after.end, format!(\",{gap}{}\", block_text(gap)?))\n+        }\n+        // Right after `[`: whatever was between the brackets stays after the block, and remove cuts just the block.\n+        None => (span(text, children.get())?.start + 1, block_line()?),\n+    };",
+      "focus": [
+        "edit",
+        "layout-files"
+      ],
+      "edges": [
+        [
+          "dock",
+          "edit"
+        ]
+      ]
+    },
+    {
+      "id": "s6",
+      "title": "Remove deletes only untouched copies",
+      "narration": "By this point, remove has switched the window back and cut the nudge-panel block out of your own layouts. For each copy recorded in panel.json, it compares the canonical form now against the form when cloned. A changed copy is kept and forgotten, since it's yours now. A copy Herdr opens with while closed is kept and stays recorded. Otherwise the copy is deleted, and isn't also reported as edited.",
+      "hunkId": "1fceb387462d",
+      "hunkRef": "H32",
+      "path": "src/panel/undock.rs",
+      "lineStart": 80,
+      "lineEnd": 92,
+      "excerpt": "+        let unchanged = window::read_layout(layouts, &name)\n+            .and_then(|(_, tree)| tree.canonical())\n+            .is_ok_and(|now| now == entry.as_cloned);\n+        if !unchanged {\n+            out.kept.push((name, Kept::Changed));\n+        } else if shown == Some(name.as_str()) {\n+            out.kept.push((name.clone(), Kept::Shown));\n+            made.made.insert(name, entry);\n+        } else {\n+            fs::remove_file(&path)?;\n+            out.taken_out.retain(|taken| *taken != name);\n+            out.deleted.push(name);\n+        }",
+      "focus": [
+        "undock",
+        "record"
+      ],
+      "edges": [
+        [
+          "panel-mod",
+          "undock"
+        ],
+        [
+          "undock",
+          "record"
+        ],
+        [
+          "undock",
+          "edit"
+        ],
+        [
+          "undock",
+          "window"
+        ]
+      ]
+    }
+  ],
+  "meta": {
+    "generatedAt": "2026-11-19T10:28:16.949Z",
+    "cli": "claude",
+    "model": "claude-opus-5-5",
+    "attempts": 1,
+    "base": "62d9bc0e27c33817d65b45b068f0f9018837d468",
+    "head": "df23e6a449af5b9d2c0ed4691223ed71c9ff4a6f"
+  }
+}

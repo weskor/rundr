@@ -1,0 +1,6 @@
+# path | mentions | why: the files that name `.desk`, which is excluded from git. Documents only: no code reads or writes it. A listed file may not mention it more often.
+# Refresh with scripts/guardrails.sh no-desk --update.
+README.md | 11 | the README's scene and proof notes say which round of work drew a picture or ran a real forge
+docs/design-system.md | 29 | the design system names the studies and proof scripts a measure or a scene came from (documents, not read by any code)
+docs/requests.md | 1 | says that the GitHub query was run against real pull requests, and where the transcript is
+tools/explain-mr/ARCHITECTURE.md | 1 | the old Electron reference's own document, which stays as it is: it names the brief it was written from

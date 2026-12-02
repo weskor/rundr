@@ -87,7 +87,7 @@ pub fn head_of(repo: &Path) -> Result<Sha, GitError> {
 
 /// `git --no-optional-locks <args>` in `repo`, its output cut at `max_bytes` with an error: nothing a read-only look at a working tree does may write
 /// to it.
-fn git(repo: &Path, args: &[&str], max_bytes: usize) -> Result<Output, GitError> {
+pub(crate) fn git(repo: &Path, args: &[&str], max_bytes: usize) -> Result<Output, GitError> {
     let mut all = vec!["--no-optional-locks"];
     all.extend_from_slice(args);
     run_git(&all, RunOptions::new(repo).max_bytes(max_bytes))
@@ -186,7 +186,7 @@ fn open_nofollow(path: &Path) -> io::Result<File> {
 }
 
 /// `path` as git writes it in a `diff --git` line: quoted when it has a quote, a backslash or a control character.
-fn quoted(path: &str) -> String {
+pub(crate) fn quoted(path: &str) -> String {
     if !path.chars().any(|c| c == '"' || c == '\\' || c.is_control()) {
         return path.to_owned();
     }

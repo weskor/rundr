@@ -316,11 +316,11 @@ fn a_box_too_small_for_its_padding_still_places_everything_at_the_least_scale_an
     assert_eq!(q.nodes.len(), 5);
 }
 
-/// The three walkthroughs the generator wrote for rundr and nudge (`.desk/proof/m1`): 10 to 11 nodes and 9 to 14 edges each.
+/// The three walkthroughs the generator wrote for rundr and nudge (`app/tests/fixtures/sessions`): 10 to 11 nodes and 9 to 14 edges each.
 fn real() -> Vec<(String, Walkthrough)> {
-    let base = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../.desk/proof/m1/sessions");
+    let base = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/sessions");
     let mut found = Vec::new();
-    for project in std::fs::read_dir(&base).expect("the generator's walkthroughs are in .desk/proof/m1") {
+    for project in std::fs::read_dir(&base).expect("the generator's walkthroughs are in app/tests/fixtures/sessions") {
         for session in std::fs::read_dir(project.unwrap().path()).unwrap() {
             let dir = session.unwrap().path();
             if let Some(w) = rundr_explain::store::read_json::<rundr_explain::model::Walkthrough>(&dir.join(rundr_explain::store::WALKTHROUGH_FILE)).unwrap() {

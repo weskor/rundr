@@ -90,6 +90,8 @@ pub struct State {
     pub behind: bool,
     /// A reload is out.
     pub reloading: bool,
+    /// The snapshots "Since the agent last stopped" and "Since my last look" are read against (see `since`).
+    pub since: super::since::State,
 }
 
 impl State {
@@ -123,21 +125,34 @@ pub fn load(range: &ResolvedChange, root: &Path) -> Result<Loaded, String> {
     Ok(Loaded { change, patch: read.patch, index: read.index, blobs, session, warning, extra: Extra { notices, generated, print } })
 }
 
-/// A pick or a reload to run off the UI thread: the space and the load it answers, the range it is for and where the sessions are.
+/// A pick or a reload to run off the UI thread: the space and the load it answers, the range it is for and where the sessions are. `since`: what it reads is
+/// what changed since a snapshot (see `since`), not the uncommitted changes.
 pub struct Job {
     pub space: String,
     pub load_id: u64,
     pub range: ResolvedChange,
     pub root: PathBuf,
     fixed: Option<Fixed>,
+    since: Option<super::since::Want>,
 }
 
 impl Job {
-    /// The uncommitted changes read as a first load reads them (or the scene's).
+    /// The job of a "Since" source (`fixed`: a scene's loader).
+    pub fn since(space: &str, load_id: u64, range: ResolvedChange, fixed: Option<Fixed>, want: super::since::Want) -> Job {
+        Job { space: space.to_owned(), load_id, range, root: crate::settings::home_dir().join("explain"), fixed, since: Some(want) }
+    }
+
+    /// Whether the answer comes from a scene's fixed data (at once, on the UI thread).
+    pub fn is_fixed(&self) -> bool {
+        self.fixed.is_some()
+    }
+
+    /// The changes read as a first load reads them (or the scene's).
     pub fn run(&self) -> Result<Loaded, String> {
-        match &self.fixed {
-            Some(make) => make(),
-            None => load(&self.range, &self.root),
+        match (&self.fixed, &self.since) {
+            (Some(make), _) => make(),
+            (None, Some(want)) => super::since::load(&self.range, &self.root, want),
+            (None, None) => load(&self.range, &self.root),
         }
     }
 }
@@ -161,7 +176,7 @@ impl Rundr {
         if let Some(all) = self.change_all_mut(space) {
             all.worktree.pending = Some(load_id);
         }
-        Ok(Some(Job { space: space.to_owned(), load_id, range, root: crate::settings::home_dir().join("explain"), fixed }))
+        Ok(Some(Job { space: space.to_owned(), load_id, range, root: crate::settings::home_dir().join("explain"), fixed, since: None }))
     }
 
     /// Shows the uncommitted changes as the space's source: read on a worker (at once for a scene's fixed data).
@@ -191,6 +206,11 @@ impl Rundr {
     /// The uncommitted changes arrived: they become the space's view, the range's parked under it (as a commit's view does), and the poll watches the
     /// disk for them from the fingerprint they were read at.
     pub fn change_worktree_loaded(&mut self, space: &str, load_id: u64, loaded: Result<Loaded, String>, tx: &mut Tx) {
+        self.change_local_loaded(space, load_id, loaded, Source::Worktree, tx);
+    }
+
+    /// [`Rundr::change_worktree_loaded`] for either source that reads the working tree: the uncommitted changes or what changed since a snapshot (`source`).
+    pub fn change_local_loaded(&mut self, space: &str, load_id: u64, loaded: Result<Loaded, String>, source: Source, tx: &mut Tx) {
         let Some(mut cur) = self.changes.remove(space) else { return };
         if cur.all_ref().worktree.pending != Some(load_id) {
             self.changes.insert(space.to_owned(), cur);
@@ -201,7 +221,7 @@ impl Rundr {
             Ok(loaded) => loaded,
             Err(message) => {
                 self.changes.insert(space.to_owned(), cur);
-                self.toast("Could not read the uncommitted changes", message, true, None);
+                self.toast(if matches!(source, Source::Since(_)) { "Could not read what changed since the snapshot" } else { "Could not read the uncommitted changes" }, message, true, None);
                 return;
             }
         };
@@ -216,7 +236,7 @@ impl Rundr {
         let _ = (all.cover.flush(), all.notes.flush());
         let mut view = self.change_fresh_view(load_id);
         view.fill(loaded, None);
-        view.source = Source::Worktree;
+        view.source = source;
         view.mode = all.mode;
         view.tree.card_w = all.tree.card_w;
         view.scroll_box.set(all.scroll_box.get());
@@ -275,7 +295,7 @@ impl Rundr {
             all.worktree.changed_at = now;
         }
         all.worktree.probe = Some(probe);
-        if let Some(all) = self.changes.get_mut(space).filter(|v| v.is_worktree()).and_then(|v| v.parked.as_deref_mut()) {
+        if let Some(all) = self.changes.get_mut(space).filter(|v| v.is_local_tree()).and_then(|v| v.parked.as_deref_mut()) {
             match all.worktree.shown {
                 None => all.worktree.shown = Some(probe.print),
                 Some(shown) if shown != probe.print => all.worktree.behind = true,
@@ -298,7 +318,7 @@ impl Rundr {
         }
         let Some(v) = self.changes.get(&space) else { return changed };
         let all = v.all_ref();
-        let interval = interval(v.is_worktree(), now - all.worktree.changed_at);
+        let interval = interval(v.is_local_tree(), now - all.worktree.changed_at);
         match all.worktree.checked_at {
             Some(at) if now < at + interval => tx.wake_at(at + interval),
             _ => self.change_probe_uncommitted(&space),
@@ -311,9 +331,10 @@ impl Rundr {
     /// The state side of a reload: for the space's uncommitted changes when they are behind the disk and no reload is out. Not while a composer, a
     /// selection or a panel is open, unless `force` (the chip's press). The old session's coverage and notes are written first.
     pub fn begin_uncommitted_reload(&mut self, space: &str, force: bool) -> Option<Job> {
-        let v = self.changes.get_mut(space).filter(|v| v.is_worktree())?;
+        let v = self.changes.get_mut(space).filter(|v| v.is_local_tree())?;
         let blocked = v.blocks_reload();
         let load_id = v.load_id;
+        let since = v.since_want();
         let (cover, notes) = (v.cover.clone(), v.notes.clone());
         let all = v.parked.as_deref_mut()?;
         if !all.worktree.behind || all.worktree.reloading || (blocked && !force) {
@@ -321,9 +342,15 @@ impl Rundr {
         }
         let range = all.change.clone()?;
         all.worktree.reloading = true;
-        let fixed = all.worktree.fixed.clone();
+        let fixed = match &since {
+            Some(want) => all.worktree.since.fixed.clone().map(|make| -> Fixed {
+                let kind = want.kind;
+                Arc::new(move || make(kind))
+            }),
+            None => all.worktree.fixed.clone(),
+        };
         let _ = (cover.flush(), notes.flush());
-        Some(Job { space: space.to_owned(), load_id, range, root: crate::settings::home_dir().join("explain"), fixed })
+        Some(Job { space: space.to_owned(), load_id, range, root: crate::settings::home_dir().join("explain"), fixed, since })
     }
 
     fn spawn_uncommitted_reload(&mut self, job: Job) {
@@ -340,7 +367,7 @@ impl Rundr {
     /// `change.reload` and the chip's press: the uncommitted changes are read again now, whatever is open over them.
     pub fn change_reload_uncommitted(&mut self) -> Result<(), String> {
         let space = self.change_front().map(str::to_owned).ok_or("no Change view is shown")?;
-        if !self.changes.get(&space).is_some_and(ChangeView::is_worktree) {
+        if !self.changes.get(&space).is_some_and(ChangeView::is_local_tree) {
             return Err("the uncommitted changes are not shown".into());
         }
         // A press is a reason to read the disk even when no look has said it changed.
@@ -360,7 +387,7 @@ impl Rundr {
     /// folded files still folded, what was read and noted carried over (see [`ChangeView::reload_worktree`]).
     pub fn change_uncommitted_reloaded(&mut self, space: &str, load_id: u64, loaded: Result<Loaded, String>, now: f64, tx: &mut Tx) {
         let draft = self.change_note_edit.text.clone();
-        let Some(v) = self.changes.get_mut(space).filter(|v| v.is_worktree() && v.load_id == load_id) else { return };
+        let Some(v) = self.changes.get_mut(space).filter(|v| v.is_local_tree() && v.load_id == load_id) else { return };
         if let Some(all) = v.parked.as_deref_mut() {
             all.worktree.reloading = false;
         }
@@ -506,5 +533,5 @@ pub(super) fn link(v: &ChangeView, k: &Kit) -> Option<El> {
 /// The sub-bar's "Changed on disk" notice while the disk has moved on and the reload waits for the composer, the selection or the panel (see
 /// [`super::notices`]): the sentence of its popover, whose "Refresh" reads the files again now (`change.reload`).
 pub(super) fn notice(v: &ChangeView) -> Option<&'static str> {
-    (v.is_worktree() && v.all_ref().worktree.behind).then_some("The files changed on disk while a note or a selection was open, so this view still shows the earlier ones. Refresh reads them again.")
+    (v.is_local_tree() && v.all_ref().worktree.behind).then_some("The files changed on disk while a note or a selection was open, so this view still shows the earlier ones. Refresh reads them again.")
 }

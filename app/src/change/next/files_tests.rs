@@ -563,10 +563,10 @@ fn a_failed_search_says_so_in_the_danger_ink_and_the_dialog_stays_inside_the_win
     }
     let mut rt = window("grep-error", "next-review", (1280.0, 800.0));
     leader(&mut rt, "g");
-    text(&mut rt, "re:Hea+der");
+    text(&mut rt, "re:Head(");
     press(&mut rt, Key::Enter);
     let said = els(&rt).into_iter().find(|e| e.key.as_deref() == Some("grep-status-text")).expect("the status line");
-    assert!(said.text.as_deref().is_some_and(|t| t.contains("regular expressions")), "{:?}", said.text);
+    assert!(said.text.as_deref().is_some_and(|t| t.contains("unclosed group")), "{:?}", said.text);
     let ink = said.text_color.expect("an ink");
     let danger = pal(true).danger;
     assert!((ink.r - danger.r).abs() < 0.01 && (ink.g - danger.g).abs() < 0.01 && (ink.b - danger.b).abs() < 0.01, "the failure is in the danger ink: {ink:?}");

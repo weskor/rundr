@@ -513,6 +513,7 @@ fn notes_marked_as_sent_are_written_at_once_and_survive_a_restart() {
         created_at: "2026-11-19T10:00:00.000Z".into(),
         updated_at: "2026-11-19T10:00:00.000Z".into(),
         posted: None,
+        told: None,
     };
     let file = rundr_explain::model::NotesFile { notes: vec![note.clone()], ..Default::default() };
     let notes = super::notes::Notes::open(file, Some(tmp.to_path_buf()));
@@ -558,11 +559,13 @@ fn no_bound_key_no_sequence_and_no_palette_command_sends_and_the_one_command_tha
         }
     }
     assert!(used > 60, "{used} presses were used by the view");
-    // The palette: the one entry that is about sending opens the preview; no other entry, and no other command, is the way in.
+    // The palette: the one entry that is about sending a review opens the preview; no other entry sends one. The other is "Send notes to the agent…", which
+    // opens its own preview and types into an agent's terminal (never a forge call: see tellnotes_tests).
     let entries = crate::commands::palette_entries();
     let sending: Vec<&(String, String)> = entries.iter().filter(|(title, action)| title.to_lowercase().contains("send") || action.contains("send")).collect();
-    assert_eq!(sending.len(), 1, "{sending:?}");
+    assert_eq!(sending.len(), 2, "{sending:?}");
     assert_eq!((sending[0].0.as_str(), sending[0].1.as_str()), ("Send review\u{2026}", "change.send"));
+    assert_eq!((sending[1].0.as_str(), sending[1].1.as_str()), ("Send notes to the agent\u{2026}", "change.tell_notes"));
     let commands: Vec<&str> = crate::commands::COMMANDS.iter().map(|c| c.name).filter(|n| n.contains("send") || n.contains("post") || n.contains("publish")).collect();
     assert_eq!(commands, ["change.send"]);
     open_in_front(&mut s);

@@ -1,0 +1,8 @@
+# key | 1 | why: what the command, editor and key tables leave out on purpose. Keys: palette:<cmd> (in COMMANDS, not in the palette),
+# editor:<cmd> and editor:<os>:<cmd> (not in the shortcut editor), keys:linux-only:<cmd> / keys:macos-only:<cmd> (one shipped key file has it), keys:unknown:<cmd>.
+# A new command that needs none of these lines goes into `commands::palette_entries` (a title and its action). Refresh with scripts/guardrails.sh tables-check --update.
+keys:linux-only:terminal.find | 1 | macOS ships no key for it (its palette entry and editor row exist)
+keys:linux-only:terminal.prompt-next | 1 | macOS ships no key for it (its palette entry and editor row exist)
+keys:linux-only:terminal.prompt-prev | 1 | macOS ships no key for it (its palette entry and editor row exist)
+keys:macos-only:app.quit | 1 | cmd-q is macOS's; elsewhere the palette's Quit runs it
+keys:unknown:layout.toggle | 1 | herdr-app's ctrl-shift-b: keys::adapt maps layout.toggle:sidebar to sidebar.toggle

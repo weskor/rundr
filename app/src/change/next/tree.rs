@@ -172,6 +172,7 @@ fn rows(s: &Rundr, v: &ChangeView, p: &'static Pal, nk: &'static Kit) -> El {
         .on_select(|s: &mut Rundr, path: &str, tx: &mut Tx| s.change_tree_select(path, tx))
         .on_menu(|s: &mut Rundr, path: &str, press, tx: &mut Tx| crate::open_in::menu::changes(s, crate::open_in::menu::Spot::Path(path.to_owned()), [press.x, press.y], tx))
         .style(style)
+        .scroll_bar_styled(crate::scrolls::pill(p))
         .name("Files")
         .build(s, nk)
         .grow(1.0)

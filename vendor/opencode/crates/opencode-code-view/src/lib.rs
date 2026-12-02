@@ -94,9 +94,9 @@ pub fn scroll_gutter(bar: &rune_kit::ScrollBarStyle, viewport: &str, rows: &str)
     }
 }
 
-/// The bar [`scroll_gutter`] leaves room for, drawn over the viewport's end edge.
+/// The bar [`scroll_gutter`] leaves room for, drawn over the viewport's end edge: rundr's patch, `opencode_ui::scroller::pill`.
 pub fn scroll_bar(p: &Pal) -> rune_kit::ScrollBarStyle {
-    rune_kit::ScrollBarStyle::native(p.border_muted, p.q.border_strong).inside()
+    opencode_ui::scroller::pill(p)
 }
 
 /// A changed line's colours (`session-ui/src/pierre/index.ts:39-65,119-157`).

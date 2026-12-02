@@ -1,0 +1,16 @@
+# What forbidden.mjs lets through.
+#
+# name: <placeholder>   a user name that is no one's: /home/<placeholder> and /Users/<placeholder> are fine in fixtures and docs
+# herdr: <path> | why   a file that may spell a personal /home/<name>/.herdr path, because it documents rundr's worktree convention
+#                       (~/.herdr/worktrees/<repo>/<branch>). None does today: the docs write it as ~/.herdr, the tests as /home/dev/.herdr.
+name: dev
+name: devil
+name: x
+name: u
+name: me
+name: my
+name: test
+name: can
+name: user
+name: example
+name: ghostty.user

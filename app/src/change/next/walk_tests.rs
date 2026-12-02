@@ -282,7 +282,8 @@ fn the_look_closely_callout_is_a_fill_and_the_map_is_a_collapsible_row() {
 #[test]
 fn the_step_list_gives_its_progress_and_a_row_a_check_or_an_eye_and_the_rest_in_the_same_rows() {
     let rt = shown("nw-rows", "next-read-first", (1280.0, 800.0));
-    assert_eq!(text_of(&rt, "steps-progress"), "0/4");
+    let figure = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("figure") && e.path.contains("steps-progress")).and_then(|e| e.text);
+    assert_eq!(figure.as_deref(), Some("0 of 4"), "the steps done are a progress row under the header");
     assert!(has(&rt, "look") && !has(&rt, "done"), "the eye of a step that asks for a close look; none is done");
     assert_eq!(rect(&rt, "rest-0")[3], 28.0, "a group of the rest is a 28 pt row");
     let (r, p) = (rect(&rt, "layout-read"), rect(&rt, "layout-play"));

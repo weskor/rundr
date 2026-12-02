@@ -574,6 +574,7 @@ pub fn two_notes() -> NotesFile {
             created_at: stamp(n),
             updated_at: stamp(n),
             posted: None,
+            told: None,
         }
     };
     NotesFile {
@@ -611,6 +612,7 @@ pub fn send_notes(now_ms: u64) -> NotesFile {
             created_at: at(hours(30)),
             updated_at: at(hours(30)),
             posted: None,
+            told: None,
         };
         next += 1;
         note

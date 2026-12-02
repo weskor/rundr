@@ -10,8 +10,7 @@ use opencode_ui::themes;
 use rune::Color;
 use rune_kit::Kit;
 use rundr_term::config::{Config, Rgb, Theme};
-use std::cell::Cell;
-use std::sync::RwLock;
+use std::cell::{Cell, RefCell};
 
 /// The 16 ANSI colours the terminal draws programs' colour in: herdr-app's graphite set for a dark window, its paper set for a light one. They do not
 /// follow the colour theme (OpenCode's terminal keeps its own too); `ansi_contrast` in the tests tabulates them against every theme's ground.
@@ -35,7 +34,12 @@ struct Chosen {
     version: u64,
 }
 
-static CHOSEN: RwLock<Chosen> = RwLock::new(Chosen { saved: String::new(), preview: None, version: 1 });
+thread_local! {
+    /// The theme in force on this thread: the window's thread keeps it, as it keeps the accent below and as `opencode_ui::themes` keeps its active theme
+    /// (that one is per thread, so a theme kept anywhere else would still be drawn with whatever each thread last set). The settings are applied on the
+    /// thread that builds the window's views, so a window (or a test's, each on its own thread) has its own theme and no other can change it.
+    static CHOSEN: RefCell<Chosen> = const { RefCell::new(Chosen { saved: String::new(), preview: None, version: 1 }) };
+}
 
 /// The accents the Appearance section offers beside the theme's own, by name.
 pub const ACCENTS: [(&str, &str); 8] = [
@@ -66,7 +70,7 @@ thread_local! {
 pub fn set_accent(spec: &str) {
     let accent = hex(&accent_normalized(spec));
     if ACCENT.with(|a| a.replace(accent)) != accent {
-        CHOSEN.write().unwrap_or_else(|e| e.into_inner()).version += 1;
+        CHOSEN.with_borrow_mut(|c| c.version += 1);
     }
 }
 
@@ -88,11 +92,12 @@ pub fn known(id: &str) -> &str {
 /// Makes `id` the saved colour theme (an unknown id is the default).
 pub fn set_color_theme(id: &str) {
     let id = known(id).to_owned();
-    let mut c = CHOSEN.write().unwrap_or_else(|e| e.into_inner());
-    if c.saved != id {
-        c.saved = id;
-        c.version += 1;
-    }
+    CHOSEN.with_borrow_mut(|c| {
+        if c.saved != id {
+            c.saved = id;
+            c.version += 1;
+        }
+    });
 }
 
 /// What the settings say that the whole app reads from one place, not from its state: the colour theme and whether file-type badges are in colour.
@@ -105,24 +110,25 @@ pub fn apply(settings: &Settings) {
 /// Shows `id` in place of the saved theme (`None`: the saved one again), for a picker's live preview; nothing is saved.
 pub fn preview_color_theme(id: Option<&str>) {
     let id = id.map(|i| known(i).to_owned());
-    let mut c = CHOSEN.write().unwrap_or_else(|e| e.into_inner());
-    if c.preview != id {
-        c.preview = id;
-        c.version += 1;
-    }
+    CHOSEN.with_borrow_mut(|c| {
+        if c.preview != id {
+            c.preview = id;
+            c.version += 1;
+        }
+    });
 }
 
 /// The id of the theme in force.
 pub fn color_theme() -> String {
-    let c = CHOSEN.read().unwrap_or_else(|e| e.into_inner());
-    let id = c.preview.as_deref().unwrap_or(&c.saved);
-    if id.is_empty() { themes::DEFAULT.to_owned() } else { id.to_owned() }
+    CHOSEN.with_borrow(|c| {
+        let id = c.preview.as_deref().unwrap_or(&c.saved);
+        if id.is_empty() { themes::DEFAULT.to_owned() } else { id.to_owned() }
+    })
 }
 
 /// The id of the saved theme: what a picker restores when it is left with Escape.
 pub fn saved_color_theme() -> String {
-    let c = CHOSEN.read().unwrap_or_else(|e| e.into_inner());
-    if c.saved.is_empty() { themes::DEFAULT.to_owned() } else { c.saved.clone() }
+    CHOSEN.with_borrow(|c| if c.saved.is_empty() { themes::DEFAULT.to_owned() } else { c.saved.clone() })
 }
 
 /// What a picker row shows of a theme: its name and, in each half, its accent over its ground.
@@ -175,12 +181,12 @@ pub fn swatches() -> &'static [Swatch] {
 
 /// A number that changes whenever the theme in force does (a saved choice, a preview starting or ending): what a window compares to know it must restyle what it keeps coloured.
 pub fn version() -> u64 {
-    CHOSEN.read().unwrap_or_else(|e| e.into_inner()).version
+    CHOSEN.with_borrow(|c| c.version)
 }
 
 /// Hands the theme in force to this thread's `opencode_ui::themes` (it keeps it per thread) when it has changed.
 fn sync() {
-    let version = CHOSEN.read().unwrap_or_else(|e| e.into_inner()).version;
+    let version = version();
     if SEEN.with(Cell::get) != version {
         themes::set_active(&color_theme());
         SEEN.with(|s| s.set(version));
@@ -457,6 +463,23 @@ mod tests {
         assert_eq!(known("nonsense"), themes::DEFAULT);
         assert_eq!(known(""), themes::DEFAULT);
         assert!(themes::all().len() >= 47, "all 47 of OpenCode's themes are there: {}", themes::all().len());
+    }
+
+    #[test]
+    fn the_theme_in_force_is_the_threads_own_so_no_other_window_or_test_can_change_it() {
+        set_color_theme("nord");
+        preview_color_theme(Some("dracula"));
+        assert_eq!((color_theme(), saved_color_theme()), ("dracula".to_owned(), "nord".to_owned()));
+        // Another thread starts from the default and what it chooses stays on it.
+        let elsewhere = std::thread::spawn(|| {
+            let before = (color_theme(), saved_color_theme());
+            set_color_theme("gruvbox");
+            (before, color_theme())
+        })
+        .join()
+        .unwrap();
+        assert_eq!(elsewhere, ((themes::DEFAULT.to_owned(), themes::DEFAULT.to_owned()), "gruvbox".to_owned()));
+        assert_eq!((color_theme(), saved_color_theme()), ("dracula".to_owned(), "nord".to_owned()), "this thread's theme did not move");
     }
 
     #[test]

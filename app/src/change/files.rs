@@ -13,7 +13,7 @@ use rune::{Key, KeyEvent, TextEdit, Tx};
 use rune_kit::diff::LineKind;
 use rune_kit::syntax::Highlight;
 use rune_kit::{ComboboxEvent, ComboboxOption};
-use rundr_explain::search::{GrepMatch, GrepResult};
+use rundr_explain::find::{GrepMatch, GrepResult};
 use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::Arc;
@@ -523,7 +523,7 @@ mod tests {
     use super::*;
 
     fn found(hits: &[(&str, u32)]) -> GrepState {
-        let matches = hits.iter().map(|(p, l)| GrepMatch { path: (*p).to_owned(), line: *l, col: 1, text: String::new() }).collect();
+        let matches = hits.iter().map(|(p, l)| GrepMatch { path: (*p).to_owned(), line: *l, col: 1, ..Default::default() }).collect();
         GrepState { found: Some(GrepResult { matches, truncated: false }), ..Default::default() }
     }
 

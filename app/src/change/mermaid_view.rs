@@ -126,7 +126,8 @@ impl Site<'_> {
     /// The text as prose and diagrams, in order: `prose(range, n)` draws the `n`th run of prose, which is `range` of the text. `None` when the text has no
     /// diagram to cut out: it is then drawn as it always was.
     pub fn flow(&self, text: &str, prose: impl Fn(Range<usize>, usize) -> El) -> Option<Vec<El>> {
-        let runs = mermaid::split(text)?;
+        // A Change view's prose may hold generated `ui` blocks too (`richview`); a Files tab's is a document and keeps them as code.
+        let runs = mermaid::split_with(text, matches!(self.home, Home::Change))?;
         let mut out = Vec::with_capacity(runs.len());
         let mut n = 0;
         for run in runs {
@@ -135,10 +136,25 @@ impl Site<'_> {
                     out.push(prose(range, n));
                     n += 1;
                 }
+                Run::Fence(fence) if fence.ui => out.push(self.block(&fence)),
                 Run::Fence(fence) => out.push(self.diagram(&fence)),
             }
         }
         Some(out)
+    }
+
+    /// A generated `ui` block (see [`super::richview`]): drawn as its parts, or, where the checker or a cap refuses it, the code block with one muted line over it.
+    fn block(&self, f: &Fence) -> El {
+        let id = format!("{}-ui-{}", self.scope, f.index);
+        match super::richview::plan(&f.source, f.index, self.k, self.width) {
+            Ok(drawn) => col().key(format!("ui-block-{id}")).w_full().max_w(self.width).role("group").label("Generated block").child(drawn),
+            Err(why) => {
+                let c = &self.k.c;
+                let code = Markdown::new(mermaid::fenced(&f.source)).style(self.style.clone()).scroll_wide(true).selectable(true).build(self.k).key(format!("ui-block-{id}-source"));
+                let note = text(super::richview::COULD_NOT).font(ty::caption(self.k)).color(c.text_muted).wrap().key(format!("ui-block-{id}-note")).help(why);
+                col().key(format!("ui-block-{id}")).w_full().max_w(self.width).gap(space::XS).child(note).child(code)
+            }
+        }
     }
 
     fn diagram(&self, f: &Fence) -> El {

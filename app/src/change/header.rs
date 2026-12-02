@@ -274,6 +274,10 @@ fn subbar(s: &Rundr, v: Option<&ChangeView>, k: &Kit, layer: &mut Vec<El>) -> El
                 }
                 (None, false) => {}
             }
+            // What the working tree is read against, where that is a snapshot: its time, and a mark where a cap left something out.
+            if let Some(line) = v.and_then(|v| super::since::figure(v, k)) {
+                figures = figures.child(line);
+            }
             // What has been viewed. A change with no files that count has no figure.
             if let Some(v) = v.filter(|v| v.index.is_some()) {
                 let t = v.total();
@@ -305,7 +309,7 @@ fn subbar(s: &Rundr, v: Option<&ChangeView>, k: &Kit, layer: &mut Vec<El>) -> El
                             marks.push(caveat::mark(k, caveat::KEY_HIDDEN_TESTS, caveat::hidden_tests(hidden)));
                         }
                         // What is read here stays here: the lines are in a commit, with a view of its own, once they are committed.
-                        if v.is_worktree() {
+                        if v.is_local_tree() {
                             marks.push(caveat::mark(k, caveat::KEY_UNCOMMITTED, caveat::uncommitted()));
                         }
                         // Changes that are only whitespace are in no total while they are hidden: said in the tooltip and by a mark, so the figure is not read as the whole change.

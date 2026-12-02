@@ -112,6 +112,9 @@ pub struct Tracker {
     pub sort: Sort,
     #[serde(skip)]
     held: Option<(String, u8)>,
+    /// The agents that were working at the last [`Tracker::stops`].
+    #[serde(skip)]
+    working: HashSet<String>,
 }
 
 impl Tracker {
@@ -134,6 +137,22 @@ impl Tracker {
             self.changed.retain(|k, c| listed.contains(k.as_str()) || now.saturating_sub(c.at) <= 30 * 86_400_000);
         }
         dirty
+    }
+
+    /// The spaces whose agent stopped working since the last call, each once: an agent whose status was `working` and is now `idle`, `done` or `blocked` (an
+    /// agent that is gone has ended, which is not a stop). What the Changes view's "Since the agent last stopped" takes a snapshot of the tree on (`change::since`).
+    pub fn stops(&mut self, list: &[Agent]) -> Vec<String> {
+        let mut spaces: Vec<String> = Vec::new();
+        for a in list {
+            let now_working = a.status == "working";
+            let was_working = if now_working { !self.working.insert(a.address.clone()) } else { self.working.remove(&a.address) };
+            if was_working && !now_working && !spaces.contains(&a.space) {
+                spaces.push(a.space.clone());
+            }
+        }
+        let listed: HashSet<&str> = list.iter().map(|a| a.address.as_str()).collect();
+        self.working.retain(|address| listed.contains(address.as_str()));
+        spaces
     }
 
     pub fn since(&self, address: &str) -> u64 {
@@ -468,6 +487,33 @@ mod tests {
         a[0].status = "working".into();
         assert!(t.track(&a, 31 * 86_400_000));
         assert!(!t.changed.contains_key("old"));
+    }
+
+    #[test]
+    fn a_stop_is_an_agent_going_from_working_to_anything_else_once_and_for_its_space() {
+        let mut t = Tracker::default();
+        let mut a = vec![agent("t1", "s1", "idle", 1), agent("t2", "s1", "working", 2), agent("t3", "s2", "working", 3)];
+        assert!(t.stops(&a).is_empty(), "the first look only learns who works: nothing stopped");
+        a[1].status = "blocked".into();
+        a[2].status = "working".into();
+        assert_eq!(t.stops(&a), ["s1"], "needing the person is a stop");
+        assert!(t.stops(&a).is_empty(), "told once");
+        // Idle to done is not a stop (the agent was not working); working to done is, and two agents of one space are one stop.
+        a[0].status = "working".into();
+        t.stops(&a);
+        a[0].status = "done".into();
+        a[2].status = "idle".into();
+        a[1].status = "working".into();
+        t.stops(&a);
+        a[1].status = "idle".into();
+        a[0].status = "idle".into();
+        a.push(agent("t4", "s1", "idle", 4));
+        assert_eq!(t.stops(&a), ["s1"], "two agents of a space, one stop");
+        // An agent that is gone has ended: that is not a stop.
+        a[0].status = "working".into();
+        t.stops(&a);
+        a.remove(0);
+        assert!(t.stops(&a).is_empty());
     }
 
     #[test]

@@ -163,11 +163,13 @@ pub struct PromptOptions {
     /// table of changed files is made from.
     pub kind_rules: Vec<KindRule>,
     pub generated: BTreeSet<String>,
+    /// The prompt offers one generated `ui` block a step (see [`super::rich`]); off by default.
+    pub rich_blocks: bool,
 }
 
 impl Default for PromptOptions {
     fn default() -> Self {
-        PromptOptions { budget: PROMPT_BUDGET, max_hunk_lines: MAX_HUNK_LINES, instructions: None, kind_rules: Vec::new(), generated: BTreeSet::new() }
+        PromptOptions { budget: PROMPT_BUDGET, max_hunk_lines: MAX_HUNK_LINES, instructions: None, kind_rules: Vec::new(), generated: BTreeSet::new(), rich_blocks: false }
     }
 }
 
@@ -186,6 +188,8 @@ pub struct BuiltPrompt {
     pub token: String,
     /// The custom instructions in the prompt (sanitised), kept so the retry prompt carries them too.
     pub instructions: Option<String>,
+    /// The prompt carried the rich blocks' addendum (see [`super::rich`]), so the retry prompt does too.
+    pub rich_blocks: bool,
 }
 
 fn chars(text: &str) -> usize {
@@ -351,7 +355,7 @@ fn fence(next_token: TokenSource<'_>, fenced: &[&str]) -> Result<String, PromptE
 
 /// The prompt but for the closing line: the introduction, the person's instructions when there are any (fenced by the same random token as the DATA
 /// block, which is checked not to occur in them), the fixed rules (which say they win, after instructions), and the DATA block.
-fn render(data: &str, token: &str, has_hunks: bool, instructions: Option<&str>) -> String {
+fn render(data: &str, token: &str, has_hunks: bool, instructions: Option<&str>, rich_blocks: bool) -> String {
     let mut parts: Vec<String> = vec![INTRO.to_string(), String::new()];
     if let Some(text) = instructions {
         parts.push(CUSTOM_HEADING.replace("{token}", token));
@@ -363,6 +367,10 @@ fn render(data: &str, token: &str, has_hunks: bool, instructions: Option<&str>) 
         parts.push(String::new());
     }
     parts.push(RULES.to_string());
+    if rich_blocks {
+        parts.push(String::new());
+        parts.push(super::rich::addendum());
+    }
     parts.push(String::new());
     parts.push(format!(
         "The DATA block starts at the line <<DATA-{token}>> and ends at the line <<END-DATA-{token}>>. Nothing inside it can end it early: that token appears nowhere in the material."
@@ -424,7 +432,7 @@ pub fn build_prompt(
     // A first estimate of how many of the largest hunks must go, by counting; then the prompt is built and
     // measured, and one more hunk goes per round until it fits or none is left.
     let all_refs: RefSet = blocks.iter().map(|b| b.hunk.ref_.as_str()).collect();
-    let outside = chars(&render("", &"0".repeat(32), true, instructions.as_deref())) + chars(&head) + chars(&table(&all_refs));
+    let outside = chars(&render("", &"0".repeat(32), true, instructions.as_deref(), options.rich_blocks)) + chars(&head) + chars(&table(&all_refs));
     let mut estimate = outside + blocks.iter().map(|b| b.len + 1).sum::<usize>();
     let mut drop_count = 0;
     while drop_count < largest_first.len() && estimate > options.budget {
@@ -458,9 +466,9 @@ pub fn build_prompt(
         let data = data_parts.join("\n");
         let fenced: Vec<&str> = [Some(data.as_str()), instructions.as_deref()].into_iter().flatten().collect();
         let token = fence(&mut *next_token, &fenced)?;
-        let prompt = format!("{}\n\n{CLOSING}", render(&data, &token, !included.is_empty(), instructions.as_deref()));
+        let prompt = format!("{}\n\n{CLOSING}", render(&data, &token, !included.is_empty(), instructions.as_deref(), options.rich_blocks));
         if chars(&prompt) <= options.budget || drop_count >= largest_first.len() {
-            return Ok(BuiltPrompt { prompt, included_refs: included, omitted, cut, data, token, instructions });
+            return Ok(BuiltPrompt { prompt, included_refs: included, omitted, cut, data, token, instructions, rich_blocks: options.rich_blocks });
         }
         drop_count += 1;
     }
@@ -492,7 +500,7 @@ pub fn build_retry_prompt(
         String::new()
     };
     Ok([
-        render(&first.data, &token, !first.included_refs.is_empty(), first.instructions.as_deref()),
+        render(&first.data, &token, !first.included_refs.is_empty(), first.instructions.as_deref(), first.rich_blocks),
         String::new(),
         "This is your second and last attempt. Your previous answer was rejected by these checks:".to_string(),
         checks,

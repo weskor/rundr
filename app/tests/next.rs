@@ -64,7 +64,7 @@ fn distance(a: [u8; 3], b: [u8; 3]) -> f64 {
     a.iter().zip(b).map(|(x, y)| (f64::from(*x) - f64::from(y)).powi(2)).sum::<f64>().sqrt()
 }
 
-/// What OpenCode's palette paints, measured on its own screenshots (`.desk/opencode-rune/STUDY.md` 2.4) and rundr's: the added and the removed row, the plain
+/// What OpenCode's palette paints, measured on its own screenshots (its palette study, 2.4) and rundr's: the added and the removed row, the plain
 /// code background, the accent at 20 % over the plain background (what a selection was) and at 6 % (what a note's line is, over each).
 struct Palette {
     add: u32,
