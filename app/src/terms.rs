@@ -37,7 +37,7 @@ pub struct TermSlot {
     pub title: String,
 }
 
-fn display_facts(config: &rundr_term::config::Config) -> Value {
+pub(crate) fn display_facts(config: &rundr_term::config::Config) -> Value {
     let hex = |c: rundr_term::config::Rgb| format!("#{:02x}{:02x}{:02x}", c.0, c.1, c.2);
     json!({"fg": hex(config.theme.fg), "bg": hex(config.theme.bg), "cursor": hex(config.theme.cursor)})
 }
@@ -405,6 +405,10 @@ impl Rundr {
         if !in_terminal && self.next_menu_open() {
             return self.next_menu_key(ev, tx);
         }
+        // The Automations page, where no menu has the keys: Escape clears the search, leaves the editor, then the page.
+        if !in_terminal && self.autos_key(ev, tx) {
+            return true;
+        }
         // The Change view, where it has the keyboard: its sequences first, then its keys, then the global ones.
         if !in_terminal && self.change_has_keys() {
             return self.change_key(ev, tx);
@@ -427,7 +431,7 @@ impl Rundr {
             }
             Action::Send(text) => {
                 if let Some(key) = self.keyboard_key() {
-                    self.tell.typed(&key, std::time::Instant::now());
+                    self.person_typed(&key, text.as_bytes());
                     self.terminal_input(&key, text.as_bytes());
                 }
                 true
@@ -447,7 +451,7 @@ impl Rundr {
         let k_menu = slot.address.clone();
         let hooks = Hooks::<Rundr>::new()
             .on_input(move |s: &mut Rundr, bytes: &[u8]| {
-                s.tell.typed(&k_input, std::time::Instant::now());
+                s.person_typed(&k_input, bytes);
                 s.terminal_input(&k_input, bytes)
             })
             .on_resize(move |s: &mut Rundr, cols, rows| s.terminal_resized(&k_resize, cols, rows))

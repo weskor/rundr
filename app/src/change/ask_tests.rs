@@ -11,7 +11,7 @@ use super::select::Selection;
 use super::tests::{press, runtime, scene};
 use super::{ChangeView, Mode};
 use crate::requests::ask::{About, Agent, Choice, Side, choose, pane_order};
-use crate::requests::tell::{self, Setting};
+use crate::requests::tell;
 use crate::state::Rundr;
 use crate::toasts::ToastView;
 use rune::{ElementInfo, Key, KeyEvent, Mods, Runtime, TextEdit, Tx};
@@ -240,21 +240,19 @@ fn prompt(s: &mut Rundr, question: &str) {
 }
 
 #[test]
-fn with_one_agent_the_question_is_typed_plain_with_no_enter_and_with_the_space_not_telling_its_agent_and_a_toast_shows_the_terminal() {
+fn with_one_agent_the_question_is_typed_plain_with_no_enter_and_a_toast_shows_the_terminal() {
     let mut s = review("ask-one");
     agent(&mut s, "t2", "Claude Code");
-    assert_eq!(s.tell_setting("sp1"), Setting::default(), "Tell the agent is off, and stays off");
     ask(&mut s, "Why?");
     assert_eq!(typed(&s), Some(format!("{ASKED}Why?")), "typed, the reference first");
     assert!(!typed(&s).unwrap().bytes().any(|b| b < 0x20), "no control byte at all: no Enter");
-    assert_eq!(s.tell_setting("sp1"), Setting::default(), "asking changed no setting");
     let shown = toasts(&mut s);
     assert_eq!((shown[0].title.as_str(), shown[0].show.as_deref(), shown[0].error), ("Typed into Claude Code", Some("t2"), false), "{shown:?}");
     // The watcher's one line a minute is for its own lines: a second question at once is typed too.
     ask(&mut s, "And this?");
     assert_eq!(typed(&s), Some(format!("{ASKED}And this?")));
     // What it typed counts for the watcher's minute afterwards.
-    assert_eq!(s.tell.may_type("sp1", "p2", Instant::now()), Err(tell::Refusal::Told));
+    assert!(s.tell.last("sp1").is_some(), "and the space remembers what was last typed for it");
 }
 
 #[test]
@@ -272,29 +270,20 @@ fn the_toasts_button_selects_the_tab_the_terminal_is_in_and_the_change_view_leav
 }
 
 #[test]
-fn enter_is_pressed_after_the_text_only_where_the_setting_is_on_and_the_question_is_not_empty() {
+fn a_question_never_presses_enter_whatever_it_says_and_an_empty_one_is_only_the_start_of_one() {
     let mut s = review("ask-enter");
     agent(&mut s, "t2", "Claude Code");
-    s.set_tell("sp1", None, Some(true));
     ask(&mut s, "Why?");
-    assert_eq!(typed(&s), Some(format!("{ASKED}Why?\r")), "the setting is on: a carriage return, the Enter key's byte, and nothing else");
-    assert!(!s.tell_setting("sp1").on, "without Tell the agent, which stays off");
-    // No question: the text is only the start of one, and no Enter ever follows it.
+    assert_eq!(typed(&s), Some(format!("{ASKED}Why?")), "the person presses Enter: rundr never does it for an explicit ask (the old switch is an automation's mode now)");
+    // No question: the text is only the start of one.
     let mut s = review("ask-enter-empty");
     agent(&mut s, "t2", "Claude Code");
-    s.set_tell("sp1", Some(true), Some(true));
     ask(&mut s, "");
     assert_eq!(typed(&s), Some(ASKED.to_owned()));
     prompt(&mut s, "  \u{1b}[0m ");
-    assert_eq!(typed(&s), Some(FIRST.to_owned()), "a question that was only an escape is no question: no Enter, asked through the prompt as a person does");
+    assert_eq!(typed(&s), Some(FIRST.to_owned()), "a question that was only an escape is no question, asked through the prompt as a person does");
     prompt(&mut s, "Why?");
-    assert_eq!(typed(&s), Some(format!("{FIRST}Why?\r")), "and with a question the same setting presses Enter");
-    // Enter off, Tell the agent on: none.
-    let mut s = review("ask-enter-off");
-    agent(&mut s, "t2", "Claude Code");
-    s.set_tell("sp1", Some(true), None);
-    ask(&mut s, "Why?");
-    assert_eq!(typed(&s), Some(format!("{ASKED}Why?")));
+    assert_eq!(typed(&s), Some(format!("{FIRST}Why?")));
 }
 
 #[test]
@@ -564,11 +553,10 @@ fn in_the_read_layout_the_prompt_opens_for_the_excerpts_line_on_its_side_and_wit
 }
 
 #[test]
-fn a_step_question_follows_the_same_rule_it_types_with_the_switch_off_picks_among_several_and_copies_where_none() {
+fn a_step_question_follows_the_same_rule_it_types_picks_among_several_and_copies_where_none() {
     let mut s = read("ask-step");
     let mut tx = Tx::default();
     agent(&mut s, "t1", "Claude Code");
-    assert!(!s.tell_setting("sp1").on, "Tell the agent is off");
     s.read_ask("sp1", Some(0), &mut tx);
     assert_eq!(typed(&s).as_deref(), Some("[rundr] step 4 \"Two small follow-ups\" (src/review/parse.rs:41): Does anything else print a tilde in a patch?"));
     assert_eq!(toasts(&mut s)[0].title, "Typed into Claude Code");

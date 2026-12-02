@@ -11,5 +11,8 @@ async-channel.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 
+[features]
+# A core of our own for tests (`fake`): the framed protocol served in process. The app's tests turn it on; nothing that ships does.
+fake = []
 [dev-dependencies]
 tempfile.workspace = true

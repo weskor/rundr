@@ -243,13 +243,16 @@ fn space_row(cx: &Ctx, items: &[spaces::Item], p: Placed, slot: Option<(usize, &
         None => r.height(ROW_HEIGHT),
     };
     let entry = s.change_entry(&sp.id);
-    if !tail.is_empty() || entry.is_some() {
+    // An automation typed into one of its agents' terminals and the line is not yet dealt with: a small mark, and which and when in the tooltip.
+    let marked: Vec<String> = cx.agents.iter().filter(|a| a.space == sp.id).filter_map(|a| s.autos_mark_words(&a.address)).collect();
+    tip.extend(marked.iter().cloned());
+    if !tail.is_empty() || entry.is_some() || !marked.is_empty() {
         // The name and the request's line under it keep their room first (the wider of the two): what their estimated width and the row's other parts leave is the words' share.
         let first = name.chars().count() as f32 * NAME_GLYPH;
         let second = request.map_or(0.0, |r| r.summary.chars().count() as f32 * WORD_GLYPH);
         let name_end = f32::from(depth) * rune_kit::shell::INDENT + 18.0 + 8.0 + first.max(second);
         let room = s.sidebar_width() - 32.0 - name_end - 8.0;
-        r = r.trailing(tail_words(k, &tail, &sp.id, room, entry));
+        r = r.trailing(tail_words(k, &tail, &sp.id, room, entry, !marked.is_empty()));
     }
     let id = sp.id.clone();
     r = r.on_select({
@@ -301,10 +304,10 @@ const NAME_GLYPH: f32 = 7.6;
 
 /// The words after a name: where it is (dim, cut with an ellipsis first), then the commits ahead (green) and behind (red),
 /// then, at the trailing edge, the change chip of a space that has a change to read.
-fn tail_words(k: &Kit, tail: &Tail, id: &str, room: f32, entry: Option<Entry>) -> El {
+fn tail_words(k: &Kit, tail: &Tail, id: &str, room: f32, entry: Option<Entry>, marked: bool) -> El {
     let small = k.ty.small;
     // The counts and the chip are never cut: the words may take what is left of the row after them.
-    let counts = f32::from(u8::from(tail.ahead > 0) + u8::from(tail.behind > 0)) * 28.0 + entry.map_or(0.0, |e| chip_width(e) + 5.0);
+    let counts = f32::from(u8::from(tail.ahead > 0) + u8::from(tail.behind > 0)) * 28.0 + entry.map_or(0.0, |e| chip_width(e) + 5.0) + if marked { 19.0 } else { 0.0 };
     let mut words = row().key(format!("tail-{id}")).gap(5.0).center_y().justify_end().shrink().min_w(0.0).max_w(room.max(counts));
     if keeps_place(&tail.place, counts, room, entry.is_some()) {
         words = words.child(text(tail.place.clone()).font(small).color(k.c.text_faint).truncate().shrink());
@@ -314,6 +317,9 @@ fn tail_words(k: &Kit, tail: &Tail, id: &str, room: f32, entry: Option<Entry>) -
     }
     if tail.behind > 0 {
         words = words.child(text(format!("\u{2193}{}", tail.behind)).key("behind").font(small).color(k.c.danger.fg));
+    }
+    if marked {
+        words = words.child(crate::autopage::parts::mark_icon(k, format!("space-auto-{id}")));
     }
     if let Some(e) = entry {
         words = words.child(change_chip(k, id, e));
@@ -656,8 +662,12 @@ fn agent_row(cx: &Ctx, a: &Agent, label: &str, detail: Option<&str>, full: bool,
         r = r.child(u.chevron);
         opened = u.rows;
     }
+    let marked = s.autos_mark_words(&a.address);
+    if marked.is_some() {
+        r = r.child(crate::autopage::parts::mark_icon(k, format!("ag-auto-{}", a.address)));
+    }
     r = r.child(row().w(20.0).center().child(agent_status(k, st, status, compact)));
-    let tip = [Some(name.clone()), words, Some(format!("{}{}", status, if status == "blocked" { ": needs you" } else { "" }))].into_iter().flatten().collect::<Vec<_>>().join("\n");
+    let tip = [Some(name.clone()), words, Some(format!("{}{}", status, if status == "blocked" { ": needs you" } else { "" })), marked].into_iter().flatten().collect::<Vec<_>>().join("\n");
     let mut out = vec![agent_menu(super::tip(r, &tip), a.address.clone())];
     out.extend(opened);
     out
@@ -683,7 +693,7 @@ fn footer(cx: &Ctx, rail: bool) -> El {
         let r = SidebarRow::new(label).icon(icon).height(ROW_HEIGHT).on_select(move |s: &mut Rundr, tx: &mut Tx| s.run(command, Value::Null, tx));
         super::tip_keys(&cx.s.keymap, r.build(k).key(key), label, Some(command))
     };
-    let items = [entry(&ic::SETTINGS_GEAR, "Settings", "footer-settings", "app.settings"), entry(&ic::PLUS, "Add machine", "footer-add-machine", "machine.add")];
+    let items = [entry(&crate::icons::CLOCK, "Automations", "footer-automations", "automations.open"), entry(&ic::SETTINGS_GEAR, "Settings", "footer-settings", "app.settings"), entry(&ic::PLUS, "Add machine", "footer-add-machine", "machine.add")];
     let list = col().key("footer-list").w_full().px(if rail { 0.0 } else { 8.0 }).py(6.0);
     let list = if rail { list.items_center() } else { list }.children(items);
     col().key("footer").w_full().child(divider).child(list)

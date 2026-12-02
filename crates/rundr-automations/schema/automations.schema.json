@@ -1,0 +1,1015 @@
+{
+  "codeResult": {
+    "$defs": {
+      "Send": {
+        "additionalProperties": false,
+        "properties": {
+          "prompt": {
+            "type": "string"
+          },
+          "to": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/SubagentTo"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "prompt"
+        ],
+        "type": "object"
+      },
+      "SubagentTo": {
+        "additionalProperties": false,
+        "properties": {
+          "subagent": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "subagent"
+        ],
+        "type": "object"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": false,
+    "description": "What a script may return: nothing, or this. Unknown keys are an error, not stripped (a target a script names that it may not choose must not be dropped silently).",
+    "properties": {
+      "done": {
+        "type": [
+          "boolean",
+          "null"
+        ]
+      },
+      "send": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/Send"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "state": true
+    },
+    "title": "CodeResult",
+    "type": "object"
+  },
+  "file": {
+    "$defs": {
+      "Action": {
+        "description": "What an automation does on a trigger.",
+        "oneOf": [
+          {
+            "description": "Sends `prompt` to the target. An event's data goes in an untrusted block after it; `{field}` names in the text refer to that data.",
+            "properties": {
+              "prompt": {
+                "type": "string"
+              },
+              "to": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Target"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "type": {
+                "const": "prompt",
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "prompt"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Runs JavaScript with no model: `input = { state, now, runs, args, event?, space }` (also globals); returns nothing or `{ state?, done?, send? }`.",
+            "properties": {
+              "args": true,
+              "code": {
+                "type": "string"
+              },
+              "to": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Target"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "**rundr**: where the script's `send` goes unless it names a `subagent` itself."
+              },
+              "type": {
+                "const": "code",
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "code"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "A fixed shell command with no model, in the workspace folder. Off unless the Settings switch is on, and approved once by the person.",
+            "properties": {
+              "command": {
+                "type": "string"
+              },
+              "type": {
+                "const": "shell",
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "command"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "Approval": {
+        "description": "**rundr**: the banner of an automation an agent made: it arrives paused and runs only when the person resumes it.",
+        "properties": {
+          "by": {
+            "type": "string"
+          },
+          "workspace": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "by",
+          "workspace"
+        ],
+        "type": "object"
+      },
+      "Definition": {
+        "description": "An automation as the definitions file keeps it.",
+        "properties": {
+          "action": {
+            "$ref": "#/$defs/Action"
+          },
+          "approval": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Approval"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "catchUp": {
+            "type": "boolean"
+          },
+          "directory": {
+            "description": "The workspace folder of a one-workspace automation; absent for `scope: all`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "expires": {
+            "description": "As given, a relative time fixed to an instant at creation.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "expiresAt": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "maxRuns": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "mode": {
+            "$ref": "#/$defs/Mode",
+            "default": "wait"
+          },
+          "name": {
+            "type": "string"
+          },
+          "scope": {
+            "$ref": "#/$defs/Scope"
+          },
+          "sessionID": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "shellApproved": {
+            "description": "The shell command the person approved, exactly. A shell action runs only while its command is this one.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "source": {
+            "$ref": "#/$defs/Source"
+          },
+          "status": {
+            "$ref": "#/$defs/Status",
+            "description": "The status a workspace starts with; a paused definition is paused in every workspace."
+          },
+          "time": {
+            "$ref": "#/$defs/Times"
+          },
+          "trigger": {
+            "$ref": "#/$defs/Trigger"
+          },
+          "tz": {
+            "description": "The zone `at` and `cron` are read in, fixed at creation.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "trigger",
+          "action",
+          "tz",
+          "status",
+          "source",
+          "time"
+        ],
+        "type": "object"
+      },
+      "Mode": {
+        "description": "**rundr**: what a prompt does once typed. New automations are `wait`.",
+        "oneOf": [
+          {
+            "const": "wait",
+            "description": "Type it and wait for the person.",
+            "type": "string"
+          },
+          {
+            "const": "enter",
+            "description": "Type it and press Enter: the agent acts on it.",
+            "type": "string"
+          }
+        ]
+      },
+      "Override": {
+        "description": "What a workspace changes of a global automation for itself (the global one stays as it is): off, or its own instruction, script, target or mode.",
+        "properties": {
+          "action": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Action"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Replaces the action's prompt or script (the kind must stay the same: a prompt stays a prompt)."
+          },
+          "automation": {
+            "type": "string"
+          },
+          "disabled": {
+            "type": "boolean"
+          },
+          "mode": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Mode"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "to": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Target"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "workspace": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "automation",
+          "workspace"
+        ],
+        "type": "object"
+      },
+      "Scope": {
+        "description": "**rundr**: global (every workspace, each with its own state, cursor, counts and history) or one workspace (OpenCode's way, in `directory`).",
+        "enum": [
+          "workspace",
+          "all"
+        ],
+        "type": "string"
+      },
+      "Settings": {
+        "description": "The switches of the Settings page that the engine reads.",
+        "properties": {
+          "agentsActivate": {
+            "default": false,
+            "description": "\"Let agents activate their own automations\": prompt and code actions only, never shell, never \"press Enter\".",
+            "type": "boolean"
+          },
+          "allowShell": {
+            "default": false,
+            "description": "\"Allow shell actions in automations\".",
+            "type": "boolean"
+          },
+          "allowlist": {
+            "default": [],
+            "description": "Logins whose comment bodies are sent to an agent. Empty by default: otherwise only \"comment from <login> on <file>:<line>\".",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "catchUp": {
+            "default": true,
+            "description": "\"Catch up missed timers on start\": a slot missed while rundr was closed runs once at the start (when its automation also says so); off: it is skipped.",
+            "type": "boolean"
+          },
+          "defaultMode": {
+            "$ref": "#/$defs/Mode",
+            "default": "wait",
+            "description": "The mode a new automation starts with in the editor. Choosing `enter` still takes the explicit choice in the editor."
+          },
+          "freshTabsMax": {
+            "default": 3,
+            "description": "How many tabs started for a fresh agent (`to: { subagent }`) may be open at once in one workspace; past it a run is skipped, with that reason.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "history": {
+            "default": 200,
+            "description": "How many runs each workspace's history keeps.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "run": {
+            "default": true,
+            "description": "\"Run automations\": the master switch. Off: nothing runs, nothing is typed, timers wait.",
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "Source": {
+        "description": "Who made a definition.",
+        "oneOf": [
+          {
+            "description": "The person, in the window.",
+            "properties": {
+              "by": {
+                "const": "user",
+                "type": "string"
+              }
+            },
+            "required": [
+              "by"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "One of the automations rundr ships (`defaults`), by its stable key.",
+            "properties": {
+              "by": {
+                "const": "default",
+                "type": "string"
+              },
+              "key": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "by",
+              "key"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Made from the old per-space \"Tell the agent\" switches.",
+            "properties": {
+              "by": {
+                "const": "migrated",
+                "type": "string"
+              }
+            },
+            "required": [
+              "by"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "An agent through `rundr automation create`, from this terminal.",
+            "properties": {
+              "by": {
+                "const": "agent",
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "terminal": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "by",
+              "terminal",
+              "name"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "Status": {
+        "enum": [
+          "active",
+          "paused",
+          "done"
+        ],
+        "type": "string"
+      },
+      "Target": {
+        "anyOf": [
+          {
+            "properties": {
+              "session": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "session"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "subagent": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "subagent"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "notify": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "notify"
+            ],
+            "type": "object"
+          }
+        ],
+        "description": "Where a prompt goes. `{ session }`: one agent terminal (its address); `{ subagent }`: a fresh agent of that program in a new terminal tab of the workspace every\nrun, which does not report back; **rundr** `{ notify: true }`: nobody, a notification and a history entry. No `to`: the creating terminal, else the workspace's agent."
+      },
+      "Times": {
+        "properties": {
+          "created": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "updated": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "created",
+          "updated"
+        ],
+        "type": "object"
+      },
+      "Trigger": {
+        "description": "When an automation runs: `at` once, `every` an interval, `cron` a five-field line, or an `event` of a source.",
+        "oneOf": [
+          {
+            "description": "Once: an instant with an offset, a wall-clock time in `tz` such as \"2026-10-27T09:00\", or \"in 10 minutes\".",
+            "properties": {
+              "at": {
+                "type": "string"
+              },
+              "type": {
+                "const": "at",
+                "type": "string"
+              },
+              "tz": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "type",
+              "at"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "An interval such as \"90 seconds\", \"5 minutes\" or \"2 hours\".",
+            "properties": {
+              "every": {
+                "type": "string"
+              },
+              "type": {
+                "const": "every",
+                "type": "string"
+              },
+              "tz": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "type",
+              "every"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "A five-field cron line, in `tz`.",
+            "properties": {
+              "cron": {
+                "type": "string"
+              },
+              "type": {
+                "const": "cron",
+                "type": "string"
+              },
+              "tz": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "type",
+              "cron"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "An event of one of rundr's sources (`forge`, `agent`, `git`; `rundr automation events [server]` lists them), with the arguments the event takes.",
+            "properties": {
+              "args": {
+                "additionalProperties": true,
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "event": {
+                "type": "string"
+              },
+              "server": {
+                "type": "string"
+              },
+              "type": {
+                "const": "event",
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "server",
+              "event"
+            ],
+            "type": "object"
+          }
+        ]
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "`automations.json`: the definitions, the per-workspace overrides and the switches.",
+    "properties": {
+      "automations": {
+        "default": [],
+        "items": {
+          "$ref": "#/$defs/Definition"
+        },
+        "type": "array"
+      },
+      "migrated": {
+        "default": [],
+        "description": "One-time migrations that ran (`tell`: the old per-space \"Tell the agent\" switches).",
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "overrides": {
+        "default": [],
+        "items": {
+          "$ref": "#/$defs/Override"
+        },
+        "type": "array"
+      },
+      "seals": {
+        "additionalProperties": {
+          "type": "string"
+        },
+        "default": {},
+        "description": "What rundr last saved of each definition (a hash of its trigger, action, target, mode and scope, by id). A definition that differs, or has none, was changed outside rundr\nand is loaded paused until the person resumes it.",
+        "type": "object"
+      },
+      "seeded": {
+        "default": [],
+        "description": "The defaults that were shipped into this file once (by key): one that was deleted does not come back.",
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "settings": {
+        "$ref": "#/$defs/Settings",
+        "default": {
+          "agentsActivate": false,
+          "allowShell": false,
+          "allowlist": [],
+          "catchUp": true,
+          "defaultMode": "wait",
+          "freshTabsMax": 3,
+          "history": 200,
+          "run": true
+        }
+      },
+      "version": {
+        "format": "uint32",
+        "minimum": 0,
+        "type": "integer"
+      }
+    },
+    "required": [
+      "version"
+    ],
+    "title": "File",
+    "type": "object"
+  },
+  "request": {
+    "$defs": {
+      "Action": {
+        "description": "What an automation does on a trigger.",
+        "oneOf": [
+          {
+            "description": "Sends `prompt` to the target. An event's data goes in an untrusted block after it; `{field}` names in the text refer to that data.",
+            "properties": {
+              "prompt": {
+                "type": "string"
+              },
+              "to": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Target"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "type": {
+                "const": "prompt",
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "prompt"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Runs JavaScript with no model: `input = { state, now, runs, args, event?, space }` (also globals); returns nothing or `{ state?, done?, send? }`.",
+            "properties": {
+              "args": true,
+              "code": {
+                "type": "string"
+              },
+              "to": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Target"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "**rundr**: where the script's `send` goes unless it names a `subagent` itself."
+              },
+              "type": {
+                "const": "code",
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "code"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "A fixed shell command with no model, in the workspace folder. Off unless the Settings switch is on, and approved once by the person.",
+            "properties": {
+              "command": {
+                "type": "string"
+              },
+              "type": {
+                "const": "shell",
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "command"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "Mode": {
+        "description": "**rundr**: what a prompt does once typed. New automations are `wait`.",
+        "oneOf": [
+          {
+            "const": "wait",
+            "description": "Type it and wait for the person.",
+            "type": "string"
+          },
+          {
+            "const": "enter",
+            "description": "Type it and press Enter: the agent acts on it.",
+            "type": "string"
+          }
+        ]
+      },
+      "Scope": {
+        "description": "**rundr**: global (every workspace, each with its own state, cursor, counts and history) or one workspace (OpenCode's way, in `directory`).",
+        "enum": [
+          "workspace",
+          "all"
+        ],
+        "type": "string"
+      },
+      "Target": {
+        "anyOf": [
+          {
+            "properties": {
+              "session": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "session"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "subagent": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "subagent"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "notify": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "notify"
+            ],
+            "type": "object"
+          }
+        ],
+        "description": "Where a prompt goes. `{ session }`: one agent terminal (its address); `{ subagent }`: a fresh agent of that program in a new terminal tab of the workspace every\nrun, which does not report back; **rundr** `{ notify: true }`: nobody, a notification and a history entry. No `to`: the creating terminal, else the workspace's agent."
+      },
+      "Trigger": {
+        "description": "When an automation runs: `at` once, `every` an interval, `cron` a five-field line, or an `event` of a source.",
+        "oneOf": [
+          {
+            "description": "Once: an instant with an offset, a wall-clock time in `tz` such as \"2026-10-27T09:00\", or \"in 10 minutes\".",
+            "properties": {
+              "at": {
+                "type": "string"
+              },
+              "type": {
+                "const": "at",
+                "type": "string"
+              },
+              "tz": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "type",
+              "at"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "An interval such as \"90 seconds\", \"5 minutes\" or \"2 hours\".",
+            "properties": {
+              "every": {
+                "type": "string"
+              },
+              "type": {
+                "const": "every",
+                "type": "string"
+              },
+              "tz": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "type",
+              "every"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "A five-field cron line, in `tz`.",
+            "properties": {
+              "cron": {
+                "type": "string"
+              },
+              "type": {
+                "const": "cron",
+                "type": "string"
+              },
+              "tz": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "type",
+              "cron"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "An event of one of rundr's sources (`forge`, `agent`, `git`; `rundr automation events [server]` lists them), with the arguments the event takes.",
+            "properties": {
+              "args": {
+                "additionalProperties": true,
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "event": {
+                "type": "string"
+              },
+              "server": {
+                "type": "string"
+              },
+              "type": {
+                "const": "event",
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "server",
+              "event"
+            ],
+            "type": "object"
+          }
+        ]
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "An automation as callers describe it (OpenCode's `Automation.CreateInput`): a name, when it runs, what it does, and when it stops.",
+    "properties": {
+      "action": {
+        "$ref": "#/$defs/Action"
+      },
+      "catchUp": {
+        "description": "**rundr**: whether a slot missed while the app was closed runs once at the start (default) or is skipped.",
+        "type": [
+          "boolean",
+          "null"
+        ]
+      },
+      "directory": {
+        "description": "OpenCode's `directory`: where it runs. Defaults to the workspace the caller is in.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "expires": {
+        "description": "When it stops for good: an instant, a wall-clock time in `tz`, or \"in 8 hours\".",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "maxRuns": {
+        "description": "**rundr**: the automation is done after this many runs.",
+        "format": "uint32",
+        "minimum": 0,
+        "type": [
+          "integer",
+          "null"
+        ]
+      },
+      "mode": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/Mode"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "**rundr**: `wait` (the default) or `enter`."
+      },
+      "name": {
+        "type": "string"
+      },
+      "scope": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/Scope"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "**rundr**: `all` for a global automation."
+      },
+      "sessionID": {
+        "description": "OpenCode's `sessionID`: the terminal that creates it, which is its default recipient.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "trigger": {
+        "$ref": "#/$defs/Trigger"
+      }
+    },
+    "required": [
+      "name",
+      "trigger",
+      "action"
+    ],
+    "title": "Request",
+    "type": "object"
+  }
+}

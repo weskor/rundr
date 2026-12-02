@@ -171,13 +171,14 @@ pub const COMMANDS: &[Command] = &[
     cmd("change.option", &[req("name"), opt("value")], "In the Change view: a Diff option, as the Diff options menu has them. \"whitespace\" hides the changes that are only whitespace or shows them again (value \"on\", \"off\" or \"toggle\", the default): a display filter, so hunk ids, notes and stored coverage do not change, and those lines are outside the totals while it is on. \"tests\" hides the files of kind tests (in the diff and the file tree; a bar at the end says how many, and a jump to one shows it for that visit) or lists them again (the same values): they stay in every total. \"wrap\" wraps long lines inside the text column (the same values). \"style\" is the change style: \"fill\", \"bars\", \"classic\" or \"next\" (the default). \"layout\" is \"unified\" or \"split\" (old text left, new right; \"toggle\", the default): split needs a diff column of two halves and is drawn unified where there is less, keeping the choice. \"discussion\" shows the request's existing review threads under the lines they are on, read-only, or hides them (the same values as \"whitespace\"; on by default). Each is remembered in settings.json for every Change view."),
     // Merge requests.
     cmd("request.open", &[opt("space")], "Open the pull or merge request of a space (default: the selected one) in the browser."),
-    cmd("request.tell", &[opt("space"), opt("value")], "Turn \"Tell the agent\" on or off for a space (default: the selected one; value \"on\", \"off\" or \"toggle\", the default). On, something that happens to the space's request (a check fails, the checks pass, someone else comments or reviews, the branch conflicts, it is merged or closed) types one short line about it into the space's focused agent terminal: at most one a minute, never while you typed in that terminal in the last ten seconds, plain text with no newline. Off until you turn it on. Text typed into an agent is an instruction to it."),
-    cmd("request.tell_enter", &[opt("space"), opt("value")], "Turn \"press Enter after it\" on or off for a space's \"Tell the agent\" (value \"on\", \"off\" or \"toggle\", the default). On, the line is submitted: the agent acts on it without you. Off until you turn it on."),
     cmd("requests.refresh", &[], "Look for the pull or merge request of every space now, and ask again a forge that was given up on (its CLI is missing or not logged in). With the Change view's Overview in front it also reads that request's description and checks again, which it does even while Watch merge requests is off."),
     // The app.
     cmd("app.help", &[], "Show the keys."),
     internal("app.palette", &[], "Open the command palette: every command by name, with its key."),
     cmd("app.settings", &[opt("section")], "Open the settings page, at a section (\"walkthrough-model\": which provider and model make walkthroughs)."),
+    cmd("automations.open", &[opt("space")], "Open the Automations page: the list of what reacts to events and timers, its editor, and the history. With a space it opens on that workspace's own layer; pressed again with no space it goes back."),
+    cmd("automations.pause_all", &[], "Pause every automation at once with the master switch (Settings › Automations › Run automations): nothing fires, no timer is caught up, the ones typing are stopped. Resume all undoes it."),
+    cmd("automations.resume_all", &[], "Turn the master switch back on: every automation that was active runs again."),
     cmd("app.machines", &[], "Show the machines the core knows and whether they are connected."),
     cmd("app.open_in", &[opt("with")], "Open the folder you are in, or the file and line the Changes view is on, in your editor."),
     cmd("machine.add", &[], "Add a machine you reach over ssh (`hc machine add`): pick a host from ~/.ssh/config or type how ssh reaches it."),
@@ -358,12 +359,13 @@ pub fn palette_entries() -> Vec<(String, String)> {
     add("Rewind the window\u{2019}s frames", "app.rewind");
     add("Dictate", "app.dictate");
     add("Open request in browser", "request.open");
-    add("Tell the agent about the request", "request.tell");
-    add("Press Enter after telling the agent", "request.tell_enter");
     add("Refresh requests", "requests.refresh");
     add("Toggle sidebar", "sidebar.toggle");
     add("Show the keys", "app.help");
     add("Settings", "app.settings");
+    add("Automations", "automations.open");
+    add("Pause all automations", "automations.pause_all");
+    add("Resume all automations", "automations.resume_all");
     add("Machines", "app.machines");
     add("Open in editor", "app.open_in");
     add("Show in file manager", "app.open_in:files");

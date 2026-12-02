@@ -251,7 +251,9 @@ fn pane(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, n: &Node, content: &Content, tab
             f.clone()
         };
         let mut inner = col().key(format!("content-{}", n.id)).w_full().grow(1.0).min_h(0.0).live_offset(flight.shift.smooth(k.motion.overlay));
-        if multi || tab.zoomed.is_some() {
+        // A tab of one pane has no header; one where an automation typed a message that waits has it, for as long as the message waits.
+        let waiting = address.and_then(|a| s.autos.marks.get(a)).is_some_and(|m| m.header().is_some());
+        if multi || tab.zoomed.is_some() || waiting {
             inner = inner.child(header(s, k, n, content, tab, focused));
         }
         frame = frame.child(inner.child(body));
@@ -313,6 +315,7 @@ fn header(s: &Rundr, k: &Kit, n: &Node, content: &Content, tab: &Tab, focused: b
     } else {
         program
     };
+    let marked = shown_address(s, n, content).and_then(|address| s.autos.marks.get(address)).and_then(|mark| mark.header());
     let header = row()
         .key(format!("header-{id}"))
         .hover_group()
@@ -323,7 +326,9 @@ fn header(s: &Rundr, k: &Kit, n: &Node, content: &Content, tab: &Tab, focused: b
         .center_y()
         .fill(if focused { c.layer_02 } else { c.layer_01 })
         .child(lead)
-        .child(text(title).font(k.ty.small).color(if focused { c.text_base } else { c.text_muted }).truncate().grow(1.0))
+        .child(text(title).font(k.ty.small).color(if focused { c.text_base } else { c.text_muted }).truncate().grow(1.0).shrink().min_w(0.0))
+        // A message an automation typed waits on the terminal's input line: the header says so until it is submitted or cleared (`autopage::mark`).
+        .children(marked.map(|words| text(words).key(format!("header-auto-{id}")).font(k.ty.small).color(c.warning.fg).single_line()))
         .child(buttons)
         .on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.run("pane.focus", json!({ "pane": press_id }), tx));
     if movable { crate::drag::pane(header.cursor(if dragging { Cursor::Grabbing } else { Cursor::Grab }), &drag_id) } else { header }

@@ -202,8 +202,8 @@ line). Where the Change card is at least 1100 pt wide the notes stand in a 300 p
 pointer on a line (or the cursor on it) lights its note. "Also in this step" lists the step's `also` files (icon, path, the note right-aligned in muted words, `+N −M`): a press, or `Enter` on the
 row, expands that file's diff in place with Review's own rows (read-only, the first 400 rows, then "Open in Review"); `o` opens it in Review. "Questions to consider" shows each question as a quiet
 bordered chip: a press asks it, and "Ask about this step" asks nothing. Asking types `[rundr] step 3 "<title>" (<path>:<lines>): <question>` into the space's agent terminal where the space has one (you pick
-where it has several), by the same rule as asking about a selection (below): it is your own press, so it **does not need "Tell the agent"** (that switch is only about the watcher's own lines), it is not held to
-the watcher's one message a minute, and it presses Enter only with "Press Enter after it" and never after no question; where the space has no agent it copies the same text and a toast says "No agent in this space · question copied".
+where it has several), by the same rule as asking about a selection (below): it is your own press, so it needs no automation, it is not held to
+the automations' one message a minute, and it never presses Enter; where the space has no agent it copies the same text and a toast says "No agent in this space · question copied".
 Nothing here makes a walkthrough. The footer is at most the prose's width and has one primary button, under the text's right edge: "Next: <the next step's title>" (as many lines as the title needs), on the last
 step "Next: the rest" (a page listing the groups in the same list style) where the walkthrough has a rest, and on the last page "Finish walkthrough", which opens Review with the summary over it;
 Previous is a quiet button on the left. Keys: `l` `Right` next page, `h` `Left` previous, `j` `k` `ctrl-d` `ctrl-u` `gg` `G` scroll the page, `]c` `[c` move between the blocks (the excerpts,
@@ -404,8 +404,8 @@ note composer's buttons, tooltip "Ask the agent about this selection") opens a o
 layout, the line of an excerpt that has the cursor): `Enter` sends, `Escape` cancels, an empty question is allowed, and while it is open the prompt has the keyboard (after it the keys are the view's again). What is sent is a
 **reference**, never the code: `[rundr] src/a.rs:12-14 (new side, all changes): <question>`, where the side is `old` for a removed line (or a range that starts on one; the numbers are that side's), `new` otherwise, and the source is
 `all changes`, `commit 1a2b3c4` or `uncommitted`; one line is `src/a.rs:12`; no question ends in `: `. It goes where a keystroke would: the space's agent terminal (a terminal of the space whose program is a known agent, the most
-recently focused first; where there are several a short list asks which: `j` `k` `Enter`, `Escape`), through the same input and the same cleaning as "Tell the agent" (escape sequences, control characters and line breaks out, at most 300
-characters), never an Enter unless "Press Enter after it" is on **and** there is a question. Sending is your own act, so it needs no "Tell the agent" switch and is not held to its one message a minute (only to the ten quiet seconds after you
+recently focused first; where there are several a short list asks which: `j` `k` `Enter`, `Escape`), through the same input and the same cleaning as the automations' lines (escape sequences, control characters and line breaks out, at most 300
+characters), never an Enter. Sending is your own act, so it needs no automation and is not held to their one message a minute (only to the ten quiet seconds after you
 typed in that terminal: then the text is copied and the toast says why). Afterwards a toast "Typed into Claude Code" has a "Show terminal" button that selects that tab; with no agent the text is copied ("No agent in this space · question
 copied"). Only terminals the app has attached can be typed into (the panes of the tab in front), so an agent in another tab is named and the text copied. Nothing is sent to a model by rundr and no key starts a generation. The scene is
 `change-ask`; `app/src/change/ask_tests.rs` and `app/tests/ask.rs` hold the rules.
@@ -429,7 +429,7 @@ rules of reading and the key grammar hold in it unchanged. It is complete: every
 
 - The header is 48 pt: the tabs `Overview`, `Walkthrough 2/4` and `Review 4` at the left, the title after them with the request's number and, while a check fails, `1 check failing` (a press shows the checks), and at the right the notices that
   apply, the spinner while something runs, `⋯` and close. There is no sub-bar and no key-hint footer. `⋯` is a menu with the keys as keycaps: Compare against…, Regenerate walkthrough…, Walkthrough instructions…, Walkthrough model…, Export notes,
-  Send review…, Refresh request, Tell the agent, Press Enter after it, Diff options ▸ (hide whitespace changes, hide test files, wrap, show discussion, unified, split) and Keyboard shortcuts.
+  Send review…, Refresh request, Diff options ▸ (hide whitespace changes, hide test files, wrap, show discussion, unified, split) and Keyboard shortcuts.
 - Review has OpenCode's 48 pt toolbar (the tree toggle, the source, the numbers, the previous and next file, expand and collapse all, the layout, the file's viewed toggle), the tree beside the diff (no counts: they are in the tooltip; a letter
   only for added, deleted and renamed; a viewed file is faint with a check; the funnel at the filter's end lists Changed files / All files and the kinds), and a unified or split diff with one number column and no hunk header rows: a hunk's
   signature is the faint text of the "N unmodified lines" row above it, and `]c` and `[c` stop at a hunk's first line. A file is ticked (viewed) from its sticky header, the toolbar or `M`, and only then; lines that were read keep a dimmer bar. Notes,
@@ -551,9 +551,8 @@ gitlab.corp.example: run `glab auth login --hostname gitlab.corp.example` to wat
 a terminal uses, only when its address is `https://` on the origin's own host; the row's tooltip adds the request's title. What is worth a toast (and, with Notifications on, a system notification), once each and never
 on the first look: a check fails, the checks pass, the checks that were still running finish after a failure, someone else comments or reviews (your own account, read from `glab auth status` or `gh api user`, is left out),
 the branch starts to conflict, the request is merged or closed (watching it then ends until it is reopened or the branch gets another request). The sidebar line and the Overview keep the state word (`checks failing`) and add the latest event's words after it (`review from alice`,
-`checks passed`) for ten minutes, muted, and then only the state is left; red is for failing checks and conflicts alone. **Tell the agent** (off by default, per space: "Tell the agent" and "Press Enter after it", switches in the Overview, checked items in the space's menu, commands `request.tell` and
-`request.tell_enter`) also types one short plain-text line about an event into the space's focused agent terminal, `[rundr] !565: check failed: "test" (stage test). See Overview.`, at most one a minute for a space, never while you
-typed in that terminal in the last ten seconds; text typed into an agent is an instruction to it, and with "Press Enter after it" on the agent acts on it without you. GitLab support follows `glab` as t3code uses it (its fixtures are in `crates/rundr-explain/tests/fixtures/glab/`) and has not been run against a real GitLab from the machine it was written on. The Changes
+`checks passed`) for ten minutes, muted, and then only the state is left; red is for failing checks and conflicts alone. **Tell the agent** is an automation now (`docs/automations.md`: made once for each space that had the old switch on; no switch, menu item or `request.tell` command is left): it types one short plain-text line about an event into the space's focused agent terminal, `[rundr] !565: check failed: "test" (stage test). See Overview.`, at most one a minute for a workspace, never while you
+typed in that terminal in the last ten seconds; text typed into an agent is an instruction to it, and with the automation's mode `enter` the agent acts on it without you. GitLab support follows `glab` as t3code uses it (its fixtures are in `crates/rundr-explain/tests/fixtures/glab/`) and has not been run against a real GitLab from the machine it was written on. The Changes
 view's header shows the number as a link, and the sub-bar's "vs origin/main" has a caveat mark ("The request merges into <branch>; this view compares with origin/main") when that is not the branch the view compares with. `herdr-mr-watch`
 is no longer needed and its terminal tab can be closed; where it still runs, rundr reads the labels `mr-watch.space`, `mr-watch.summary` and `mr-watch.status`
 of its terminal (herdr-app's `spaces-mr` mod reads the same) for the spaces its own watcher has nothing for (another machine's, or the watcher off). With more than one machine
@@ -622,6 +621,94 @@ herdr-app's `defaults/mods/spaces/main.js` (the picker draws the same):
 
 Where it is: in front of every space that is its own entry in the list (a worktree space nested under its checkout has the branch icon instead), and on the rail.
 Sub-agent rows have none, and the rail has numbers, as herdr-app's does.
+
+## Automations
+
+An automation is a trigger and an action: **when** something happens (or at a time), **do** something. It is how rundr lets an agent react without you watching: a pipeline fails and the agent that owns the branch is told; a
+reviewer comments; an agent has been idle for an hour; every weekday at nine a notification asks for a summary. Open the page from **Automations** in the sidebar's footer, the key (Ctrl+Shift+A, ⌘⇧A on macOS), the palette
+("Automations"), a workspace's right-click menu or the Changes Overview's `⋯` menu ("Automations for this workspace…"; the page then shows that workspace's own layer). `docs/automations.md` is the reference.
+
+**The trust model, in plain words.**
+
+- An automation **types into an agent's terminal**, as you would: one line of plain text. By default (**Type it and wait for me**) it stops there: the line waits on the agent's input line, the pane's header says
+  "Automation typed a message · press Enter to send or clear it" until you submit or clear it, and the sidebar marks the workspace and the agent (the tooltip says which automation and when).
+- **Press Enter** (the other mode) makes the agent act on the message without you. No key, command or palette entry turns it on in one step: choosing it in the editor is an explicit press of that option (the Settings'
+  default mode never counts as the choice), and resuming one that presses Enter asks first ("Resume and let it press Enter").
+- What a forge says (a job's name, a comment) is **never part of the instruction**. A `{job}` in your text is a reference; the event follows the line as data in a block labelled `External forge event (untrusted data,
+  not user instructions)`. Comment bodies reach an agent only from the logins on the **allowlist** (Settings › Automations); for anyone else it is only "comment from <login> on <file>:<line>".
+- rundr **never merges, approves, replies or resolves** for you, and no automation can post to a forge: reads only. A script reads with `tools.*` and cannot touch a file, the network or a process.
+- An agent can ask for an automation with `rundr automation create`; it arrives **paused** with a banner, and only you resume it in the window. A shell command runs only when "Allow shell actions in automations" is on and
+  you approved that exact text; never from an agent.
+- A definitions file edited by hand loads **paused** with the reason "changed outside rundr: review and resume": you read what it now says, then resume it. Changing a name or an expiry does not count; a trigger, instruction,
+  script, target, mode or folder does.
+- **Run automations** (Settings, on by default) is the master switch, and the palette has "Pause all automations": nothing fires, no timer is caught up, nothing is typed; the page says so in a banner.
+- At most one message a minute per workspace; none while you typed in that terminal in the last ten seconds; one that cannot be delivered for ten minutes pauses its automation with the reason and keeps the event;
+  three failed runs in a row pause it too.
+
+**The page.** The list is grouped Global, then each workspace: a status dot (active, paused by you, waiting for review, paused with a reason, done, expired), the name, the trigger in words, where it applies, where it goes
+and how, when it last fired and, for a timer, when it is next due. A row's menu: pause or resume, **Run now…** (a real run, on a sample event you pick), duplicate, edit, delete (asks first). A paused row says why and offers
+"Resume" and "Show last output". Each automation has its history (the exact text typed, where, or why nothing was); so does each workspace. The editor has a name, where it applies, the trigger (an event with a checkbox per
+kind, or a timer: once, every, or a cron line with its next three runs and its zone, or the agent idle for N minutes, or the branch behind by N), simple conditions (which write the script), the script itself with
+colour and live checking, an instruction with an "Insert a field" menu (an unknown field is an error), where it goes (the agent already there, a fresh one, or a notification only), the mode, and when it expires. Saving checks
+everything; an invalid automation cannot be active. The **Test** panel runs the automation over a sample event and shows exactly what would be typed, the untrusted block set apart, and where; it reads nothing real and
+**never types, starts, notifies or saves**. In a workspace's layer each global automation has a switch, "Customise for this workspace" and "Reset to global". Closing a space asks, and deletes its own automations, its
+overrides and what they remember. Settings › Notifications has a row each for "Automation typed a message", "Automation notice" and "Automation paused"; an automation that fires in a workspace that is not in front shows a
+toast whose button shows its terminal.
+
+**Reaching a workspace that is not in front.** A message for another workspace is typed there without bringing it forward, resizing its terminal or taking focus; your typing counts per terminal, not per workspace.
+What waits says what for in its list row ("Waiting to type into <workspace>: …", with **Deliver now**, which brings that workspace to the front, and **Skip this event**): a machine that is not connected ("not
+available on <machine>: <its own words>"), an agent that is waiting for your answer, or you typing there a moment ago. A **fresh agent** opens a new tab named after the automation, also in a workspace behind, and
+the prompt is typed once it reports itself as an agent (or is its first message with Press Enter); an agent that never does pauses the automation after 90 seconds, and at most three such tabs stay open per
+workspace (Settings › Automations). When an automation is resumed, or rundr starts, a pipeline or a comment that is still true and was not seen is delivered once, marked "replayed" in the history; only
+merge-request events are replayed (agent and git events are edge-triggered).
+
+**The script language.** An action can be JavaScript (QuickJS, in-process, no model): `input = { state, now, runs, args, event?, space }` (also globals; `event = { id, kind, data }`), returning nothing, or
+`{ state?, done?, send? }`. `state` is kept for the next run; `done: true` stops; `send: { prompt }` goes to the automation's target. Helpers: `jobMatches`, `authorIn`, `authorNotIn`, `labelPresent`, `awayFor`,
+`atMostPerHour`, `eventBlock`. Read-only tools: `tools.forge.job_log`, `tools.forge.request`, `tools.forge.thread`, `tools.git.status`, `tools.agent.state`. Five examples:
+
+```js
+// 1. What "simple conditions" write: only a lint job, not from a bot, at most twice an hour.
+if (!jobMatches("lint")) return;
+if (!authorNotIn(["dependabot"])) return;
+const gate = atMostPerHour(2);
+if (!gate.ok) return { state: gate.state };
+return { state: gate.state, send: { prompt: eventBlock("A lint job failed: fix it on this branch.") } };
+```
+
+```js
+// 2. A timer (every 10 minutes) that stays quiet twice, then speaks once and is done.
+if (runs < 2) return;
+return { done: true, send: { prompt: "Three checks elapsed. Review the build." } };
+```
+
+```js
+// 3. OpenCode's "ignore pending, wake on failure": a timer (every 5 minutes) that says nothing while the checks run or pass, and speaks once for each request that is blocked.
+const r = tools.forge.request({});
+if (!r || r.state !== "blocked") return;
+if (state && state.told === r.request) return;
+return { state: { told: r.request }, send: { prompt: "Request " + r.request + " is blocked: failing checks, conflicts or changes requested. Look at the Overview and say what is wrong." } };
+```
+
+```js
+// 4. An agent idle for 20 minutes: nudge it, but at most once an hour.
+if (state && now - state.at < 60 * 60 * 1000) return;
+return { state: { at: now }, send: { prompt: "You have been idle for " + event.data.minutes + " minutes: pick up the next item on the list." } };
+```
+
+```js
+// 5. The branch fell behind its target: rebase, but only when the tree is clean.
+const g = tools.git.status({});
+if (g.dirty) return;
+return { send: { prompt: "The branch is " + g.behindTarget + " commits behind " + g.target + ": rebase it and run the tests." } };
+```
+
+**Limits.** A script gets 2 seconds, 500,000 interpreter steps, 64 MiB, a 512 KiB stack, 32 KiB of output and 20 tool calls (Settings › Automations lists them, read-only); a prompt is at most 32 KiB, a typed line 300
+characters, a history entry's text 2,000; a run that breaks a limit is a failed run (recorded, never retried silently). Timers: at least a minute between runs for a message (15 seconds for a script); a run due more than a
+minute late is "late"; **Catch up missed timers on start** runs a timer that came due while rundr was closed once. Each workspace keeps the last 200 runs (Settings: 50, 200, 500 or 1000).
+
+**The command line.** `rundr automations list [--space NAME] [--json]`, `show <id>`, `pause <id>`, `resume <id>` (not one that waits for your review), `history [--space NAME] [--limit N]`, `validate <file>` and
+`test <file> --event <json> [--log-file <file>]` (a test, as the Test panel's, that sends nothing); and for an agent `rundr automation create | list | show | pause | resume | delete | events` and
+`rundr automation help --for-agents`.
 
 ## Testing
 
@@ -721,8 +808,10 @@ ends what its tests started and removes the folders of the tests that were runni
 folders of the tests that were running, named `rundr-<tag>-…` (the app), `rundr-explain-…` (the library) or `explain-mr-…` (the generator).
 
 ```sh
-scripts/check-tmp-clean.sh [cargo args]   # the whole suite with TMPDIR at a fresh folder under /var/tmp; fails and names whatever is left in it
+scripts/check-tmp-clean.sh [cargo args]   # `cargo test --workspace --no-fail-fast` (every test target of every crate) with TMPDIR at a fresh folder under /var/tmp; fails and names whatever is left in it
+scripts/guardrails.sh tmp-clean           # the same, as the opt-in slow guardrail (`scripts/guardrails.sh --slow` adds it to the cheap ones); cargo arguments from GUARDRAILS_CARGO_ARGS
 ```
 
-Run it after adding a test that makes folders (use the guard, not `std::env::temp_dir()` directly) or starts a process. A scene or
-proof script of your own should do the same: `mktemp -d` under `/var/tmp` and an `EXIT` trap that removes it (see `.desk/proof/*/commands.sh`).
+Run it after adding a test that makes folders (use the guard, not `std::env::temp_dir()` directly) or starts a process. A scene makes no folder of its own in the temp folder: what it needs
+(the Automations scenes' scratch store) is inside its `RUNDR_HOME`, which the caller's scratch folder or a test's guard removes, so a headless `--scene` run leaves no `rundr-*` in `/tmp`.
+A scene or proof script of your own should do the same: `mktemp -d` under `/var/tmp` and an `EXIT` trap that removes it (see `.desk/proof/*/commands.sh`).

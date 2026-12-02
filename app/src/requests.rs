@@ -15,7 +15,7 @@
 
 use crate::state::Rundr;
 use rundr_explain::forge::events::{Event, Seen};
-use rundr_explain::forge::watch::{Fingerprint, Step};
+use rundr_explain::forge::watch::{Fingerprint, Step, Watched};
 use rundr_explain::forge::{self, ForgeError, Known, RequestInfo};
 use rundr_explain::model::Forge;
 use rune::Tx;
@@ -28,6 +28,9 @@ mod details;
 pub mod discussion;
 #[cfg(test)]
 mod discussion_tests;
+mod phase;
+#[cfg(test)]
+mod phase_tests;
 pub mod tell;
 #[cfg(test)]
 mod tell_tests;
@@ -145,10 +148,6 @@ struct Slot {
     wanted: Option<Look>,
     /// When the next poll is due; none: now.
     next: Option<Instant>,
-    /// Failures in a row of any kind but a rate limit: what the back-off grows with.
-    failures: u32,
-    /// Failures in a row that count towards giving up ([`GIVE_UP_AFTER`]).
-    hard_failures: u32,
     running: bool,
     /// The last answer had an open request.
     open: bool,
@@ -164,8 +163,8 @@ struct Slot {
     read_at: Option<Instant>,
     /// What was already told of the request.
     seen: Option<Seen>,
-    /// 8 hard failures in a row: not polled until a refresh.
-    given_up: bool,
+    /// How the polls of this space are going: failures in a row, and whether it is given up on until a refresh (`phase`).
+    health: phase::State,
     /// A refresh: the next poll reads in full.
     force: bool,
 }
@@ -212,6 +211,14 @@ pub struct Latest {
     pub ended: bool,
 }
 
+/// One poll's read of a space's request, with the events it raised (none: it found nothing new) and the account's own login (whose own comments and reviews are not news).
+pub struct Reading {
+    pub space: String,
+    pub read: Watched,
+    pub events: Vec<Event>,
+    pub viewer: Option<String>,
+}
+
 pub struct Watcher {
     slots: HashMap<String, Slot>,
     running: usize,
@@ -236,6 +243,8 @@ pub struct Watcher {
     /// The request's discussion of each space, for the Change view's Review and Overview (see [`discussion`]).
     pub talks: HashMap<String, discussion::Talk>,
     pub talk_seams: discussion::Seams,
+    /// The reads that had events, for Automations (taken by [`Watcher::take_reads`]).
+    reads: Vec<Reading>,
 }
 
 impl Default for Watcher {
@@ -255,11 +264,17 @@ impl Default for Watcher {
             details_lookup: if cfg!(test) { finds_no_details } else { details::lookup_details },
             talks: HashMap::new(),
             talk_seams: discussion::Seams::default(),
+            reads: Vec::new(),
         }
     }
 }
 
 impl Watcher {
+    /// The reads of the polls that had events since the last call, each with its events (what Automations' `forge` triggers are made from).
+    pub fn take_reads(&mut self) -> Vec<Reading> {
+        std::mem::take(&mut self.reads)
+    }
+
     /// The window became active or inactive.
     pub fn note_window(&mut self, active: bool, now: Instant) {
         if active {
@@ -298,9 +313,7 @@ impl Watcher {
         self.pauses.clear();
         for slot in self.slots.values_mut() {
             slot.next = None;
-            slot.failures = 0;
-            slot.hard_failures = 0;
-            slot.given_up = false;
+            phase::step(&mut slot.health, phase::Event::Refresh);
             slot.force = true;
         }
         for d in self.details.values_mut().filter(|d| d.wanted) {
@@ -364,14 +377,13 @@ impl Watcher {
                 slot.seen = None;
                 slot.read_at = None;
                 slot.open = false;
-                slot.given_up = false;
-                slot.hard_failures = 0;
+                phase::step(&mut slot.health, phase::Event::Elsewhere);
                 if let Some(d) = self.details.get_mut(id) {
                     d.forget();
                 }
             }
             slot.wanted = Some(look.clone());
-            let blocked = !awake || slot.running || self.running >= MOST_RUNNING || slot.given_up || slot.forge.is_some_and(|f| self.stopped_for(f, slot.host.as_deref())) || self.paused(&slot, now);
+            let blocked = !awake || slot.running || self.running >= MOST_RUNNING || slot.health.is_given_up() || slot.forge.is_some_and(|f| self.stopped_for(f, slot.host.as_deref())) || self.paused(&slot, now);
             if !blocked {
                 let changed = slot.asked.as_ref() != Some(look);
                 if changed || slot.next.is_none_or(|due| now >= due) {
@@ -425,8 +437,7 @@ impl Watcher {
     /// What a poll that worked says.
     fn landed(&mut self, id: &str, slot: &mut Slot, reply: Reply, now: Instant) -> Vec<Notice> {
         slot.error = None;
-        slot.failures = 0;
-        slot.hard_failures = 0;
+        phase::step(&mut slot.health, phase::Event::Landed);
         if let (Some(forge), host) = (slot.forge, slot.host.clone().unwrap_or_default()) {
             // A host that answers after its pause is over is no longer rate limited: the count starts over. An answer that comes while it is
             // paused is of a poll that began before the limit and says nothing about it (t3code: a success only counts for the generation it began in).
@@ -485,6 +496,8 @@ impl Watcher {
                     slot.fingerprint = fingerprint;
                     slot.next = Some(now + OPEN_EVERY);
                 }
+                // Every read is kept for Automations, not only those with news: a `forge` automation that was not listening replays from the latest read when it listens again.
+                self.reads.push(Reading { space: id.to_owned(), read: (*read).clone(), events: events.clone(), viewer: viewer.clone() });
                 for event in events {
                     self.latest.insert(id.to_owned(), Latest { words: event.words(), bad: event.is_bad(), good: is_good(&event), at: now, ended: matches!(event, Event::Ended { .. }) });
                     notices.push(Notice::Event { space: id.to_owned(), info: info.clone(), event });
@@ -511,12 +524,10 @@ impl Watcher {
             slot.next = Some(pause.until);
             return notices;
         }
-        slot.failures += 1;
-        slot.next = Some(now + backoff(slot.failures, slot.open));
-        if !matches!(error, ForgeError::Offline(_) | ForgeError::Timeout(_) | ForgeError::RateLimited(_)) {
-            slot.hard_failures += 1;
-            if slot.hard_failures >= GIVE_UP_AFTER {
-                slot.given_up = true;
+        let hard = !matches!(error, ForgeError::Offline(_) | ForgeError::Timeout(_) | ForgeError::RateLimited(_));
+        for effect in phase::step(&mut slot.health, if hard { phase::Event::Hard } else { phase::Event::Soft }) {
+            if let Some(wait) = phase::wait(effect, slot.open) {
+                slot.next = Some(now + wait);
             }
         }
         if let Some(stop) = Stop::of(&error) {
@@ -552,7 +563,7 @@ impl Watcher {
 
     /// Whether `space`'s request is given up on after 8 failures in a row.
     pub fn is_given_up(&self, space: &str) -> bool {
-        self.slots.get(space).is_some_and(|s| s.given_up)
+        self.slots.get(space).is_some_and(|s| s.health.is_given_up())
     }
 
     /// Where `space`'s open request is (its project and number), when the watcher has found it.
@@ -639,17 +650,15 @@ impl Rundr {
         }
         self.poll_request_details();
         let landed = self.poll_request_discussions();
-        self.poll_tell(now);
         expired || landed
     }
 
-    /// A poll ended: what it found is kept, and the person is told what the watcher says: a toast and a system notification for each event, and,
-    /// where the space asks for it, a line for its agent.
+    /// A poll ended: what it found is kept, and the person is told what the watcher says: a toast and a system notification for each event. (The agent is told by an automation:
+    /// `poll_automations` takes this poll's read from the watcher.)
     pub fn request_answered(&mut self, id: &str, look: &Look, result: Result<Reply, ForgeError>, now: Instant) {
         if !self.settings.watch_requests {
             return;
         }
-        let mut told: Vec<(RequestInfo, Event)> = Vec::new();
         for notice in self.requests.finish(id, look, result, now) {
             match notice {
                 Notice::Cli { forge, host, missing } => self.toast(cli_words(forge, host.as_deref(), missing), "", false, None),
@@ -664,11 +673,9 @@ impl Rundr {
                         crate::alerts::notify(&format!("request-{}", info.number), &title, &body, "");
                     }
                     self.toast(title, body, event.is_bad(), None);
-                    told.push((info, event));
                 }
             }
         }
-        self.tell_events(id, &told, now);
     }
 
     /// The request a space has, from the native watcher.

@@ -640,9 +640,8 @@ impl Rundr {
     }
 
     /// A press on a question (`Some`), or on "Ask about this step" (`None`): the question goes to the space's agent by the one rule that asking about
-    /// lines has too (`ask_the_agent`, `requests::ask`): it is the person's own press, so it does not need "Tell the agent", and it is typed into the
-    /// agent's terminal (the person picks where there are several) with the same cleaning, Enter only where "Press Enter after it" is on and never for
-    /// no question, else it is put on the clipboard. Never starts a generation.
+    /// lines has too (`ask_the_agent`, `requests::ask`): it is the person's own press, so it needs no automation, and it is typed into the
+    /// agent's terminal (the person picks where there are several) with the same cleaning and no Enter, else it is put on the clipboard. Never starts a generation.
     pub fn read_ask(&mut self, id: &str, question: Option<usize>, tx: &mut Tx) {
         let Some(v) = self.changes.get(id).filter(|v| v.walk_ready() && !v.walk.closing) else { return };
         let n = v.walk.step;

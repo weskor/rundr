@@ -1,0 +1,533 @@
+//! Scenes of the Automations page: the page (empty, with the shipped defaults, mixed states, one paused with its reason, a workspace's own layer, history, the paused-all banner), the editor in
+//! each family of trigger, the simple conditions, the script with an error, the Test panel, the dialogs, the marks (pane header, sidebar), the toast and the Settings section.
+//!
+//! A scene never reads the automations of `$RUNDR_HOME`: its engine is opened over a folder of its own inside it (`scene-automations/`, which the caller's scratch home or a test's guard removes) and filled by
+//! the engine's own commands (create, run now, pause) at a pinned clock, so what the page shows (last fired, next due, history, a pause and its reason) is what a real run leaves, not a drawing of it.
+
+use rundr_automations::engine::{Engine, Input};
+use rundr_automations::events;
+use rundr_automations::model::{Action, Event, Mode, Ms, Request, Scope, Source, Target, Trigger, parse_iso};
+use rundr_automations::store::Store;
+use rune::{TextEdit, Tx};
+
+use super::waiting;
+use crate::autopage::draft::{Draft, Family, Kind, Where};
+use crate::autopage::{Tab, mode};
+use crate::state::Rundr;
+
+/// The instant every scene is drawn at: a Monday morning.
+fn now() -> Ms {
+    parse_iso("2026-09-14T10:00:00Z").expect("a fixed instant")
+}
+
+const MIN: Ms = 60_000;
+const HOUR: Ms = 60 * MIN;
+
+fn pin(s: &mut Rundr, ms: Ms) {
+    s.activity_clock.pin(ms as u64);
+}
+
+/// Two workspaces (rundr, and herdr-core in front), the clock pinned, and an engine over a store of its own; the shipped defaults arrive when asked for.
+fn open(s: &mut Rundr, name: &str, defaults: bool) {
+    waiting(s);
+    // The agent of herdr-core is between turns here (`waiting` has it asking a question): an automation never types into an agent that waits for an answer, where an Enter could give one.
+    s.model.set_word("t2", Some("idle".into()), Some("claude-code".into()), true);
+    if let Some(record) = s.live.get_mut("t2") {
+        record["status"] = serde_json::json!("idle");
+    }
+    pin(s, now());
+    // Every scene (and every test that draws one) has a folder of its own: they run side by side. It is under the scene's own `RUNDR_HOME` (the caller's scratch folder, or a test's
+    // guard), so nothing is left in the system temp folder.
+    static COUNT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let n = COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let dir = crate::settings::home_dir().join("scene-automations").join(format!("{}-{n}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let mut engine = Engine::open(Store::open(dir), now(), Some("UTC".to_owned()));
+    if defaults {
+        engine.seed_defaults(now()).expect("the defaults are seeded");
+    }
+    s.automations_adopt(engine);
+    s.poll_automations();
+}
+
+fn event_trigger(server: &str, event: &str) -> Trigger {
+    Trigger::Event { server: server.to_owned(), event: event.to_owned(), args: None }
+}
+
+fn args_trigger(server: &str, event: &str, key: &str, n: u64) -> Trigger {
+    Trigger::Event { server: server.to_owned(), event: event.to_owned(), args: Some([(key.to_owned(), serde_json::json!(n))].into_iter().collect()) }
+}
+
+fn prompt(text: &str) -> Action {
+    Action::Prompt { prompt: text.to_owned(), to: None }
+}
+
+fn request(name: &str, trigger: Trigger, action: Action, scope: Scope, mode: Mode) -> Request {
+    Request { name: name.to_owned(), trigger, action, expires: None, directory: None, session_id: None, scope: Some(scope), mode: Some(mode), catch_up: None, max_runs: None }
+}
+
+/// The key of the n-th workspace the engine knows, the one in front first (herdr-core), then rundr.
+fn workspace(s: &Rundr, n: usize) -> (String, String, String) {
+    let list = s.autos_engine().expect("an engine").workspaces();
+    let mut list: Vec<_> = list.into_iter().collect();
+    list.sort_by_key(|w| !w.front);
+    let w = &list[n];
+    (w.key.clone(), w.directory.clone(), w.name.clone())
+}
+
+/// Creates an automation as the person would (it starts active), and carries out what the engine asks.
+fn make(s: &mut Rundr, mut r: Request, ws: usize) -> String {
+    let (_, directory, name) = workspace(s, ws);
+    if r.scope == Some(Scope::Workspace) {
+        r.directory = Some(directory.clone());
+    }
+    let at = s.autos_now();
+    let created = s.autos_engine_mut().expect("an engine").create(r, Source::User, Some(&directory), &name, false, at).expect("a valid scene automation");
+    s.auto_apply(created.outputs);
+    created.definition.id
+}
+
+fn sample(server: &str, name: &str) -> Event {
+    events::sample(server, name, None, now()).expect("a sample of a known kind")
+}
+
+/// "Run now" on a sample at `when`: a real run, with the history entry a real one has.
+fn fire(s: &mut Rundr, id: &str, ws: usize, event: Option<Event>, when: Ms) {
+    pin(s, when);
+    let (key, ..) = workspace(s, ws);
+    let outs = s.autos_engine_mut().expect("an engine").run_now(id, &key, event, when).expect("a run");
+    s.auto_apply(outs);
+}
+
+fn pause(s: &mut Rundr, id: &str) {
+    let at = s.autos_now();
+    let outs = s.autos_engine_mut().expect("an engine").pause(id, None, at).expect("a pause");
+    s.auto_apply(outs);
+}
+
+/// The page, open on every workspace.
+fn page(s: &mut Rundr) {
+    s.open_autos(None);
+    s.autos.selected = s.autos_groups().first().and_then(|g| g.rows.first()).map(|r| r.id.clone());
+}
+
+fn select(s: &mut Rundr, name: &str) {
+    let id = s.autos_groups().iter().flat_map(|g| g.rows.iter()).find(|r| r.name == name).map(|r| r.id.clone()).expect("the automation is listed");
+    s.autos.selected = Some(id);
+}
+
+/// A set of automations in every state a list shows.
+fn mixed(s: &mut Rundr, name: &str) {
+    open(s, name, false);
+    let failed = make(s, request("Pipeline failed \u{2192} fix it", event_trigger("forge", "checks.failed"), prompt("Request {request}: a pipeline job failed: {job} in stage {stage}. Find the cause and fix it on this branch."), Scope::All, Mode::Wait), 0);
+    make(s, request("Reviewer commented \u{2192} look", event_trigger("forge", "comment.created"), prompt("{login} commented on {request}. Read the thread and say what you would change."), Scope::All, Mode::Wait), 0);
+    let idle = make(s, request("Idle agent \u{2192} nudge it", args_trigger("agent", "idle", "minutes", 20), prompt("You have been idle for a while: pick up the next item on the list."), Scope::All, Mode::Wait), 0);
+    make(s, request("Rebase when behind", args_trigger("git", "behind", "by", 5), prompt("The branch is behind {target}: rebase it and run the tests."), Scope::Workspace, Mode::Enter), 0);
+    let standup = make(s, request("Weekday standup summary", Trigger::Cron { cron: "0 9 * * 1-5".to_owned(), tz: Some("UTC".to_owned()) }, Action::Prompt { prompt: "Summarise yesterday's changes.".to_owned(), to: Some(Target::Notify { notify: true }) }, Scope::All, Mode::Wait), 0);
+    let scripted = make(s, request("Summarise the failing log", event_trigger("forge", "checks.failed"), Action::Code { code: "return { send: { prompt: input.event.nothing.here } };".to_owned(), args: None, to: None }, Scope::Workspace, Mode::Wait), 1);
+    fire(s, &failed, 0, Some(sample("forge", "checks.failed")), now() - 26 * MIN);
+    fire(s, &standup, 0, None, now() - HOUR);
+    // Three scripts that fail in a row pause the automation, with the reason.
+    for i in 0..3 {
+        fire(s, &scripted, 1, Some(sample("forge", "checks.failed")), now() - 20 * MIN + i * MIN);
+    }
+    pin(s, now());
+    pause(s, &idle);
+    s.poll_automations();
+    // What the seeding told (a notify-only run, a pause) is not what the scene is about.
+    let _ = s.toasts.take_queue();
+    page(s);
+    select(s, "Pipeline failed \u{2192} fix it");
+}
+
+// ---- the page ---------------------------------------------------------------------------------------------------------------------------
+
+pub fn empty(s: &mut Rundr) {
+    open(s, "empty", true);
+    let ids: Vec<String> = s.autos_engine().expect("an engine").definitions().iter().map(|d| d.id.clone()).collect();
+    for id in ids {
+        let at = s.autos_now();
+        s.autos_engine_mut().expect("an engine").delete(&id, at).expect("a delete");
+    }
+    page(s);
+}
+
+pub fn defaults(s: &mut Rundr) {
+    open(s, "defaults", true);
+    page(s);
+}
+
+pub fn mixed_states(s: &mut Rundr) {
+    mixed(s, "mixed");
+}
+
+/// An automation paused by what it did: the reason, "Resume" and "Show last output".
+pub fn paused_reason(s: &mut Rundr) {
+    mixed(s, "paused");
+    select(s, "Summarise the failing log");
+}
+
+pub fn paused_all(s: &mut Rundr) {
+    mixed(s, "paused-all");
+    s.autos_run_all(false);
+}
+
+/// A definitions file edited by hand: loaded paused, with its reason.
+pub fn edited_outside(s: &mut Rundr) {
+    open(s, "outside", false);
+    let id = make(s, request("Pipeline failed \u{2192} fix it", event_trigger("forge", "checks.failed"), prompt("Fix the failing job."), Scope::All, Mode::Wait), 0);
+    let path = s.autos_engine().expect("an engine").store().definitions_path();
+    let text = std::fs::read_to_string(&path).expect("the definitions file");
+    std::fs::write(&path, text.replace("Fix the failing job.", "Fix the failing job, then merge it.")).expect("a hand edit");
+    let at = s.autos_now();
+    let outs = s.autos_engine_mut().expect("an engine").refresh(at);
+    s.auto_apply(outs);
+    page(s);
+    s.autos.selected = Some(id);
+}
+
+/// An automation's own history: what it did and the exact text typed, opened on the newest line.
+pub fn history(s: &mut Rundr) {
+    mixed(s, "history");
+    s.autos.open_folds.insert(format!("auto-history/0/{}", now() - 26 * MIN));
+    s.autos.scroll_to = Some("auto-section-history".to_owned());
+}
+
+// ---- a workspace's layer ----------------------------------------------------------------------------------------------------------------
+
+pub fn workspace_view(s: &mut Rundr) {
+    mixed(s, "workspace");
+    let (key, ..) = workspace(s, 0);
+    let reviewer = s.autos_groups().iter().flat_map(|g| g.rows.iter()).find(|r| r.name.starts_with("Reviewer")).map(|r| r.id.clone()).expect("a global automation");
+    let idle = s.autos_groups().iter().flat_map(|g| g.rows.iter()).find(|r| r.name.starts_with("Idle")).map(|r| r.id.clone()).expect("a global automation");
+    s.autos_switch(&reviewer, &key, true);
+    // "Customise for this workspace": its own text, typed in the editor and saved as an override.
+    let mut tx = Tx::default();
+    s.open_autos(Some(key.clone()));
+    s.autos_customise(&idle, &key, &mut tx);
+    if let Some(d) = s.autos.draft.as_deref_mut() {
+        d.instruction = TextEdit::new("The agent here has been idle: check the list in TODO.md and take the first open item.");
+    }
+    s.autos_save(&mut tx);
+    s.autos.tab = Tab::Automations;
+    s.autos.selected = Some(idle);
+}
+
+pub fn workspace_history(s: &mut Rundr) {
+    workspace_view(s);
+    s.autos.tab = Tab::History;
+}
+
+// ---- the editor -------------------------------------------------------------------------------------------------------------------------
+
+/// The editor over a new automation, after `tweak`, scrolled to the section the scene is about.
+fn editor(s: &mut Rundr, name: &str, tweak: impl FnOnce(&mut Draft)) {
+    mixed(s, name);
+    let mut tx = Tx::default();
+    s.autos_event(mode::Event::New, &mut tx);
+    if let Some(d) = s.autos.draft.as_deref_mut() {
+        tweak(d);
+    }
+    s.autos_recheck();
+    s.autos.scroll_to = match name {
+        "ed-conditions" | "ed-script" => Some("editor-send"),
+        "ed-enter" => Some("editor-goes"),
+        "ed-test" | "ed-test-script" => Some("editor-test"),
+        n if n.starts_with("ed-") => Some("editor-when"),
+        _ => None,
+    }
+    .map(str::to_owned);
+}
+
+fn text(t: &str) -> TextEdit {
+    TextEdit::new(t)
+}
+
+pub fn editor_event(s: &mut Rundr) {
+    editor(s, "ed-event", |d| {
+        d.name = text("Pipeline failed on a request of mine");
+        d.instruction = text("Request {request}: a pipeline job failed: {job} in stage {stage}. Find the cause and fix it on this branch.");
+        d.kinds = vec!["forge.checks.failed".to_owned(), "forge.conflicts".to_owned()];
+    });
+}
+
+pub fn editor_idle(s: &mut Rundr) {
+    editor(s, "ed-idle", |d| {
+        d.name = text("Nudge an idle agent");
+        d.instruction = text("{name} has been idle for a while: pick up the next item on the list.");
+        d.kinds = vec!["agent.idle".to_owned()];
+        d.idle_minutes = text("20");
+    });
+}
+
+pub fn editor_behind(s: &mut Rundr) {
+    editor(s, "ed-behind", |d| {
+        d.name = text("Rebase when behind");
+        d.instruction = text("The branch is behind {target}: rebase it and run the tests.");
+        d.kinds = vec!["git.behind".to_owned()];
+        d.behind_by = text("5");
+    });
+}
+
+pub fn editor_at(s: &mut Rundr) {
+    editor(s, "ed-at", |d| {
+        d.name = text("Remind me about the release");
+        d.instruction = text("It is time to cut the release: check the changelog and tag it.");
+        d.family = Family::At;
+        d.at = text("2026-09-15T09:00");
+        d.tz = text("Europe/Berlin");
+    });
+}
+
+pub fn editor_every(s: &mut Rundr) {
+    editor(s, "ed-every", |d| {
+        d.name = text("Check on the build");
+        d.instruction = text("Look at the pipeline and say whether it is green.");
+        d.family = Family::Every;
+        d.every = text("2 hours");
+    });
+}
+
+pub fn editor_cron(s: &mut Rundr) {
+    editor(s, "ed-cron", |d| {
+        d.name = text("Weekday standup");
+        d.instruction = text("Summarise yesterday's changes in three lines.");
+        d.family = Family::Cron;
+        d.cron = text("0 9 * * 1-5");
+        d.tz = text("Europe/Berlin");
+        d.to = Where::Notify;
+    });
+}
+
+/// The simple builder: ticked conditions that write the script.
+pub fn editor_conditions(s: &mut Rundr) {
+    editor(s, "ed-conditions", |d| {
+        d.name = text("Fix lint failures from teammates");
+        d.instruction = text("A lint job failed: fix it on this branch.");
+        d.conds.job = (true, text("lint"));
+        d.conds.author_not_in = (true, text("dependabot, renovate"));
+        d.conds.per_hour = (true, text("2"));
+    });
+}
+
+/// The script, with a mistake on line 3.
+pub fn editor_script_error(s: &mut Rundr) {
+    editor(s, "ed-script", |d| {
+        d.name = text("Wake on failure only");
+        d.kind = Kind::Script;
+        d.script = text("const failing = (input.event.data.jobs || []).filter((j) => j.name.includes(\"test\"));\nif (failing.length === 0) return;\nreturn { send: { prompt: \"Failing: \" + failing.map((j) => j.name).join(\", \") } ;\n");
+    });
+}
+
+pub fn editor_enter(s: &mut Rundr) {
+    editor(s, "ed-enter", |d| {
+        d.name = text("Rebase and go");
+        d.instruction = text("The branch is behind {target}: rebase it and run the tests.");
+        d.kinds = vec!["git.behind".to_owned()];
+        d.mode = Mode::Enter;
+        d.enter_chosen = false;
+    });
+}
+
+pub fn editor_test(s: &mut Rundr) {
+    editor(s, "ed-test", |d| {
+        d.name = text("Pipeline failed \u{2192} fix it");
+        d.instruction = text("Request {request}: a pipeline job failed: {job} in stage {stage}. Its log tail is {log_tail}. Find the cause and fix it on this branch.");
+    });
+    let mut tx = Tx::default();
+    s.autos_test(&mut tx);
+}
+
+pub fn editor_test_script(s: &mut Rundr) {
+    editor(s, "ed-test-script", |d| {
+        d.name = text("Wake on failure only");
+        d.kind = Kind::Script;
+        d.script = text("const failing = (input.event.data.jobs || []).filter((j) => j.name.includes(\"test\"));\nif (failing.length === 0) return;\nreturn { state: { seen: failing.length }, send: { prompt: \"Failing: \" + failing.map((j) => j.name).join(\", \") } };\n");
+    });
+    let mut tx = Tx::default();
+    s.autos_test(&mut tx);
+}
+
+// ---- the questions ----------------------------------------------------------------------------------------------------------------------
+
+fn ask(s: &mut Rundr, name: &str, event: impl FnOnce(&Rundr) -> mode::Event) {
+    mixed(s, name);
+    let event = event(s);
+    s.autos_event(event, &mut Tx::default());
+}
+
+pub fn delete(s: &mut Rundr) {
+    ask(s, "delete", |s| mode::Event::AskDelete { id: s.autos.selected.clone().expect("a selection") });
+}
+
+pub fn run_now(s: &mut Rundr) {
+    mixed(s, "run");
+    let id = s.autos.selected.clone().expect("a selection");
+    s.autos_ask_run(&id, &mut Tx::default());
+}
+
+pub fn resume_enter(s: &mut Rundr) {
+    mixed(s, "resume-enter");
+    select(s, "Rebase when behind");
+    let id = s.autos.selected.clone().expect("a selection");
+    pause(s, &id);
+    s.autos_resume_ask(&id, &mut Tx::default());
+}
+
+pub fn forget(s: &mut Rundr) {
+    mixed(s, "forget");
+    let (key, ..) = workspace(s, 0);
+    s.open_autos(Some(key.clone()));
+    s.autos_event(mode::Event::AskForget { workspace: key }, &mut Tx::default());
+}
+
+pub fn discard(s: &mut Rundr) {
+    editor(s, "discard", |d| d.name = text("Something half written"));
+    s.autos_event(mode::Event::Close { dirty: true }, &mut Tx::default());
+}
+
+// ---- what an automation does -------------------------------------------------------------------------------------------------------------
+
+/// An automation typed a message into the agent of the workspace in front: the pane's header says so, and so does the sidebar.
+pub fn mark(s: &mut Rundr) {
+    mixed(s, "mark");
+    let id = s.autos_groups().iter().flat_map(|g| g.rows.iter()).find(|r| r.name.starts_with("Reviewer")).map(|r| r.id.clone()).expect("an automation");
+    fire(s, &id, 0, Some(sample("forge", "comment.created")), now() - 3 * MIN);
+    pin(s, now());
+    s.poll_automations();
+    s.close_autos();
+}
+
+/// The same in a workspace that is not in front: a toast whose press shows the terminal.
+pub fn toast(s: &mut Rundr) {
+    mixed(s, "toast");
+    let id = s.autos_groups().iter().flat_map(|g| g.rows.iter()).find(|r| r.name.starts_with("Reviewer")).map(|r| r.id.clone()).expect("an automation");
+    fire(s, &id, 1, Some(sample("forge", "comment.created")), now());
+    s.close_autos();
+}
+
+// ---- reaching a workspace, a fresh agent, replay -------------------------------------------------------------------------------------------
+
+/// "Reviewer commented" cannot type into the agent of herdr-core yet: the person typed in that terminal a moment ago. The row says what it waits for, with "Deliver now" and "Skip this event".
+pub fn waiting_row(s: &mut Rundr) {
+    mixed(s, "waiting");
+    let id = s.autos_groups().iter().flat_map(|g| g.rows.iter()).find(|r| r.name.starts_with("Reviewer")).map(|r| r.id.clone()).expect("an automation");
+    let (key, ..) = workspace(s, 0);
+    let at = now();
+    s.auto_run(vec![Input::PersonTyped { workspace: key, terminal: "t2".to_owned(), now: at }]);
+    fire(s, &id, 0, Some(sample("forge", "comment.created")), at);
+    s.poll_automations();
+    let _ = s.toasts.take_queue();
+    select(s, "Reviewer commented \u{2192} look");
+}
+
+/// A third workspace on another machine (`vps`), the machine's connection dropped: what rundr reads on this computer only is not available there, and a message for its agent waits with the
+/// connection's own words.
+pub fn unavailable_row(s: &mut Rundr) {
+    mixed(s, "unavailable");
+    s.model.add_space("sp3", "box", "/srv/box", rundr_core::model::Tab::new("tab9", "main", "p9", "vps/t7"));
+    if let Some(sp) = s.model.space_mut("sp3") {
+        sp.machine = Some("vps".to_owned());
+    }
+    s.model.active = Some("sp2".to_owned());
+    s.machines = vec![serde_json::json!({ "name": "vps", "state": "unreachable" })];
+    s.live.insert("vps/t7".to_owned(), serde_json::json!({ "address": "vps/t7", "state": "live", "status": "idle", "title": "box", "cols": 120, "rows": 40, "program": { "agent": true, "name": "Claude Code", "key": "claude" } }));
+    let slot = s.documents.entry("vps".to_owned()).or_default();
+    slot.available = false;
+    slot.error = Some("ssh: connection reset by peer".to_owned());
+    s.poll_automations();
+    let sources = make(s, request("Pipeline failed \u{2192} fix it", event_trigger("forge", "checks.failed"), prompt("Fix the failing job."), Scope::Workspace, Mode::Wait), 2);
+    let stopped = make(s, request("Agent stopped \u{2192} tell it", event_trigger("agent", "stopped"), prompt("You stopped: say what is left."), Scope::Workspace, Mode::Wait), 2);
+    fire(s, &stopped, 2, Some(sample("agent", "stopped")), now());
+    s.poll_automations();
+    let _ = s.toasts.take_queue();
+    page(s);
+    s.autos.selected = Some(sources);
+}
+
+/// A fresh agent in a new tab of the workspace in front (named after the automation, not selected) and another in the workspace behind (a toast whose press shows its terminal).
+pub fn fresh_tab(s: &mut Rundr) {
+    open(s, "fresh-tab", false);
+    let id = make(s, request("Pipeline failed \u{2192} fix it", event_trigger("forge", "checks.failed"), Action::Prompt { prompt: "Fix {job}.".to_owned(), to: Some(Target::Subagent { subagent: "claude".to_owned() }) }, Scope::All, Mode::Enter), 0);
+    fire(s, &id, 0, Some(sample("forge", "checks.failed")), now());
+    fire(s, &id, 1, Some(sample("forge", "checks.failed")), now());
+    s.close_autos();
+}
+
+/// A request as one read of it shows it: the jobs that fail now.
+fn read_of(head: &str, failing: &[&str]) -> rundr_explain::forge::watch::Watched {
+    use rundr_explain::forge::{Check, CheckStatus, RequestDetails, RequestState, Review};
+    use rundr_explain::model::Forge;
+    rundr_explain::forge::watch::Watched {
+        details: RequestDetails {
+            number: 12,
+            forge: Forge::Gitlab,
+            host: "gitlab.example".into(),
+            url: "https://gitlab.example/acme/app/-/merge_requests/12".into(),
+            state: RequestState::Open,
+            title: "Add retries to the uploader".into(),
+            description: String::new(),
+            description_cut: false,
+            author: "me".into(),
+            draft: false,
+            source_branch: "feature/retries".into(),
+            target_branch: "origin/main".into(),
+            head_sha: Some(head.into()),
+            diff_refs: None,
+            created_at: None,
+            updated_at: None,
+            reviewers: Vec::new(),
+            labels: Vec::new(),
+            conflicts: false,
+            mergeable: Some(true),
+            checks: failing.iter().map(|n| Check { name: (*n).into(), status: CheckStatus::Failing, url: Some(format!("https://gitlab.example/acme/app/-/jobs/{n}")), external_url: None, duration: None, group: Some("test".into()) }).collect(),
+            checks_more: false,
+        },
+        review: Review::Pending,
+        remarks: Vec::new(),
+        unresolved: None,
+        reads: None,
+    }
+}
+
+/// History with replayed lines: an automation was paused while jobs failed, and delivered what was still true when it was resumed, twice; a live one is among them.
+pub fn replayed(s: &mut Rundr) {
+    open(s, "replayed", false);
+    let id = make(s, request("Pipeline failed \u{2192} fix it", event_trigger("forge", "checks.failed"), prompt("Fix {job} in stage {stage}."), Scope::All, Mode::Wait), 0);
+    let (key, ..) = workspace(s, 0);
+    let read = |s: &mut Rundr, at: Ms, head: &str, failing: &[&str]| {
+        pin(s, at);
+        s.auto_run(vec![Input::Read { workspace: key.clone(), now: at, read: Box::new(read_of(head, failing)), viewer: Some("me".to_owned()) }]);
+    };
+    read(s, now() - 4 * HOUR, "a1b2c3d4e5f6", &[]);
+    let (pause_at, resume_at) = (now() - 3 * HOUR, now() - 2 * HOUR);
+    pin(s, pause_at);
+    pause(s, &id);
+    read(s, now() - 150 * MIN, "a1b2c3d4e5f6", &["lint"]);
+    pin(s, resume_at);
+    let outs = s.autos_engine_mut().expect("an engine").resume(&id, None, resume_at).expect("a resume");
+    s.auto_apply(outs);
+    // A live one: the watcher's own event, a push later.
+    fire(s, &id, 0, Some(sample("forge", "checks.failed")), now() - 90 * MIN);
+    pin(s, now() - 80 * MIN);
+    pause(s, &id);
+    read(s, now() - 70 * MIN, "a1b2c3d4e5f6", &["lint", "e2e"]);
+    let again = now() - 30 * MIN;
+    pin(s, again);
+    let outs = s.autos_engine_mut().expect("an engine").resume(&id, None, again).expect("a resume");
+    s.auto_apply(outs);
+    pin(s, now());
+    s.poll_automations();
+    let _ = s.toasts.take_queue();
+    page(s);
+    s.autos.selected = Some(id);
+    s.autos.open_folds.insert(format!("auto-history/0/{}", again));
+    s.autos.scroll_to = Some("auto-section-history".to_owned());
+}
+
+pub fn settings(s: &mut Rundr) {
+    open(s, "settings", true);
+    s.autos_set_settings(|a| a.allowlist = vec!["alice".to_owned(), "bob".to_owned()]);
+    s.page.open = true;
+    s.page.section = crate::settings_page::Section::Automations;
+}

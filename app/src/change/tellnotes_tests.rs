@@ -1,11 +1,10 @@
 //! "Send notes to the agent", in process over the `change-notes` scene (two notes): what the message says (one line, a place and a signature and the words of every
 //! note, cut to the cap), the preview that shows it first and types nothing, the seam it goes through (the same as Ask: one agent typed into with no Enter, several a
-//! choice, none a copy; never needing the "Tell the agent" switch), the mark a typed note gets and a copied one does not, sending again, and the note's own menu.
+//! choice, none a copy; needing no automation), the mark a typed note gets and a copied one does not, sending again, and the note's own menu.
 
 use super::ask::Ask;
 use super::tellnotes::{self, Item, MESSAGE_MAX, Preview, Told};
 use super::tests::scene;
-use crate::requests::tell::Setting;
 use crate::state::{Overlay, Rundr};
 use crate::toasts::ToastView;
 use rune::Tx;
@@ -57,10 +56,9 @@ fn the_message_is_one_plain_line_with_every_notes_place_signature_and_words() {
 }
 
 #[test]
-fn the_preview_types_nothing_and_its_button_types_the_exact_text_with_no_enter_and_without_the_tell_switch() {
+fn the_preview_types_nothing_and_its_button_types_the_exact_text_with_no_enter() {
     let mut s = notes_scene("tell-typed");
     agent(&mut s, "t2", "Claude Code");
-    assert_eq!(s.tell_setting("sp1"), Setting::default(), "Tell the agent is off");
     s.change_tell_notes_open(None).unwrap();
     assert_eq!(typed(&s), None, "opening the preview types nothing");
     let shown = preview(&s).unwrap().draft().text;
@@ -68,20 +66,18 @@ fn the_preview_types_nothing_and_its_button_types_the_exact_text_with_no_enter_a
     assert!(preview(&s).is_none(), "the preview is gone");
     assert_eq!(typed(&s), Some(shown), "what the preview showed is what was typed, byte for byte");
     assert!(!typed(&s).unwrap().bytes().any(|b| b < 0x20), "no Enter");
-    assert_eq!(s.tell_setting("sp1"), Setting::default(), "the switch was not touched");
     let shown = toasts(&mut s);
     assert_eq!((shown[0].title.as_str(), shown[0].show.as_deref()), ("Typed into Claude Code", Some("t2")), "{shown:?}");
     assert_eq!(told_of(&s), [Some("Claude Code".into()), Some("Claude Code".into())], "both notes are marked");
 }
 
 #[test]
-fn enter_follows_only_where_the_space_says_so() {
+fn no_enter_follows_the_notes_text() {
     let mut s = notes_scene("tell-enter");
     agent(&mut s, "t2", "Claude Code");
-    s.set_tell("sp1", None, Some(true));
     s.change_tell_notes_open(None).unwrap();
     send(&mut s);
-    assert!(typed(&s).unwrap().ends_with('\r'), "Press Enter after it is on: the line is submitted");
+    assert!(!typed(&s).unwrap().ends_with('\r'), "the person presses Enter: rundr does not submit the notes");
 }
 
 #[test]

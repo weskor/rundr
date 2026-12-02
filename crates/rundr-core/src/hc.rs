@@ -149,6 +149,8 @@ struct Routes {
     streams: HashMap<u32, async_channel::Sender<Stream>>,
     /// Frames for a channel whose attach reply hasn't been handled yet.
     early: HashMap<u32, Vec<Stream>>,
+    /// Channels that were detached: the frames the core still had in flight for them are dropped, not kept for an attach that never comes.
+    detached: std::collections::HashSet<u32>,
 }
 
 /// The supported core API generation; a generation change requires a matching app update.
@@ -218,7 +220,7 @@ pub struct Core {
     writer: mpsc::Sender<Vec<u8>>,
     routes: Arc<Mutex<Routes>>,
     next_id: AtomicU64,
-    child: Mutex<Child>,
+    child: Mutex<Option<Child>>,
     /// Closes when the connection to the core drops.
     lost: async_channel::Receiver<()>,
 }
@@ -258,8 +260,14 @@ impl Core {
             .stderr(Stdio::inherit())
             .spawn()
             .context("cannot run `hc connect`: is herdr-core installed?")?;
-        let mut stdin = child.stdin.take().unwrap();
-        let mut reader = BufReader::new(child.stdout.take().unwrap());
+        let stdin = child.stdin.take().unwrap();
+        let stdout = child.stdout.take().unwrap();
+        Core::over(Some(child), stdin, stdout)
+    }
+
+    /// Speaks the framed protocol over any pair of streams: `hc connect`'s pipes, or the other end of a test's own core (`crate::fake`). `child` is ended when the connection is dropped.
+    pub fn over(child: Option<Child>, mut stdin: impl Write + Send + 'static, stdout: impl Read + Send + 'static) -> Result<Arc<Core>> {
+        let mut reader = BufReader::new(stdout);
         stdin.write_all(b"{\"jsonrpc\":\"2.0\",\"id\":0,\"method\":\"hello\",\"params\":{\"framed\":true}}\n")?;
         let mut line = String::new();
         reader.read_line(&mut line)?;
@@ -312,6 +320,8 @@ impl Core {
                     Some(tx) => {
                         let _ = tx.try_send(item);
                     }
+                    // A channel this side detached: what the core still had in flight for it is dropped.
+                    None if r.detached.contains(&channel) => {}
                     None => r.early.entry(channel).or_default().push(item),
                 }
                 if closing {
@@ -390,18 +400,34 @@ impl Core {
     }
 
     pub fn attach(&self, terminal: &str, cols: u16, rows: u16, display: Value) -> Result<Attached> {
+        self.attach_with_history(terminal, cols, rows, 2000, display)
+    }
+
+    /// [`Core::attach`] with `history` lines of scrollback shown first (none for a viewer that only types).
+    pub fn attach_with_history(&self, terminal: &str, cols: u16, rows: u16, history: u32, display: Value) -> Result<Attached> {
         let result = self.call(
             "terminal.attach",
-            json!({"terminal": terminal, "cols": cols, "rows": rows, "history": 2000, "display": display}),
+            json!({"terminal": terminal, "cols": cols, "rows": rows, "history": history, "display": display}),
         )?;
         let channel = result["channel"].as_u64().ok_or_else(|| anyhow!("attach returned no channel"))? as u32;
         let (tx, rx) = async_channel::unbounded();
         let mut r = self.routes.lock().unwrap();
+        r.detached.remove(&channel);
         for item in r.early.remove(&channel).unwrap_or_default() {
             let _ = tx.try_send(item);
         }
         r.streams.insert(channel, tx);
         Ok(Attached { channel, stream: rx, terminal: result["terminal"].clone() })
+    }
+
+    /// Types `bytes` into a terminal this connection does not show: attaches as one more viewer at `cols` by `rows` (the terminal's own size, from its record, so the program is not
+    /// resized: a terminal is as small as its smallest viewer), sends the bytes as the terminal's input without a focus frame (so it is not marked as looked at), and detaches. Blocks for
+    /// the attach (a core call: up to ten seconds), so it belongs on a worker. An answer of the core (not found, finished, unavailable, a machine that is not connected) is the error.
+    pub fn type_once(&self, terminal: &str, cols: u16, rows: u16, display: Value, bytes: &[u8]) -> Result<()> {
+        let viewer = self.attach_with_history(terminal, cols.max(2), rows.max(1), 0, display)?;
+        self.input(viewer.channel, bytes);
+        self.detach(viewer.channel);
+        Ok(())
     }
 
     pub fn input(&self, channel: u32, bytes: &[u8]) {
@@ -425,14 +451,20 @@ impl Core {
     }
 
     pub fn detach(&self, channel: u32) {
-        self.routes.lock().unwrap().streams.remove(&channel);
+        let mut r = self.routes.lock().unwrap();
+        r.streams.remove(&channel);
+        r.early.remove(&channel);
+        r.detached.insert(channel);
+        drop(r);
         self.send(channel, CLOSE, &[]);
     }
 }
 
 impl Drop for Core {
     fn drop(&mut self) {
-        if let Ok(mut child) = self.child.lock() {
+        if let Ok(mut child) = self.child.lock()
+            && let Some(child) = child.as_mut()
+        {
             let _ = child.kill();
             let _ = child.wait();
         }
@@ -502,13 +534,26 @@ mod tests {
             writer,
             routes: Arc::new(Mutex::new(Routes { closed: true, ..Default::default() })),
             next_id: AtomicU64::new(1),
-            child: Mutex::new(child),
+            child: Mutex::new(Some(child)),
             lost,
         };
         let start = std::time::Instant::now();
         assert!(core.call("doc.get", json!({"name":"herdr-app"})).unwrap_err().to_string().contains("lost the core"));
         assert!(start.elapsed() < Duration::from_secs(1));
         assert!(core.routes.lock().unwrap().replies.is_empty());
+    }
+
+    #[test]
+    fn what_the_core_still_sends_on_a_detached_channel_is_dropped_not_kept_for_an_attach_that_never_comes() {
+        let (core, fake) = crate::fake::start(Default::default()).expect("a fake core");
+        let t = core.run(vec!["sh".into(), "-c".into(), "i=0; while [ $i -lt 3000 ]; do echo output; i=$((i+1)); sleep 0.002; done".into()], Some("/".into()), json!({}), None).expect("a terminal that prints for a good while");
+        for _ in 0..5 {
+            core.type_once(&t, 200, 120, json!({}), b"x").expect("typed");
+        }
+        assert!(fake.wait_until(Duration::from_secs(5), |f| f.typed(&t).len() == 5 && f.viewers(&t) == 0));
+        std::thread::sleep(Duration::from_millis(150));
+        let r = core.routes.lock().unwrap();
+        assert!(r.early.is_empty() && r.streams.is_empty(), "nothing is kept for the channels that were detached: {} early, {} streams", r.early.len(), r.streams.len());
     }
 
     fn hello(generation: u64, version: &str, methods: &[&str]) -> Value {

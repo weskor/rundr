@@ -12,3 +12,11 @@ app/src/change/notices/popover.rs | app/src/change/notices/popover_tests.rs | th
 app/src/change/refresh/drift.rs | app/src/change/refresh/drift_tests.rs | a view's pinned range against the repository's (a look, a refresh)
 app/src/machine_add/target.rs | app/src/machine_add/target_tests.rs | one machine being added
 app/src/files/pass.rs | app/src/files/pass_tests.rs | when the Files pane looks at the disk again
+app/src/requests/phase.rs | app/src/requests/phase_tests.rs | how a space's polls are going: back-off, and given up after 8 hard failures
+crates/rundr-automations/src/timer.rs | crates/rundr-automations/src/timer_tests.rs | an automation's timer: when it fires, is late, retries, expires
+crates/rundr-automations/src/run.rs | crates/rundr-automations/src/run_tests.rs | one run of an automation: prepare, deliver or shell, commit
+crates/rundr-automations/src/deliver.rs | crates/rundr-automations/src/deliver_tests.rs | a workspace's delivery: a message a minute, quiet while you type, join, wait, start an agent
+crates/rundr-automations/src/sources/agent.rs | crates/rundr-automations/src/sources/agent_tests.rs | an agent's events: stopped, needs input, idle for minutes
+crates/rundr-automations/src/sources/git.rs | crates/rundr-automations/src/sources/git_tests.rs | a checkout's git events: target moved, behind, tree dirty or clean
+app/src/autopage/mode.rs | app/src/autopage/mode_tests.rs | what the Automations page is doing: browsing, editing, asking to discard, delete, run now, show an output, forget a workspace, resume one that presses Enter
+app/src/autopage/mark.rs | app/src/autopage/mark_tests.rs | the mark an automation leaves on a terminal: a typed line that waits, a sent one, cleared by the person

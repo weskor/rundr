@@ -390,3 +390,14 @@ fn a_narrow_window_with_a_scroller_a_dismissed_tip_card_and_a_closed_drawer_draw
     assert!(soon.rect("drawer").is_none() && soon.rect("toast-title").is_none(), "the drawer is closed and the card is gone");
     assert_eq!(soon.after("animating frames"), later.after("animating frames"), "still drawing after 6 s:\n{}\n{}", soon.stderr, later.stderr);
 }
+
+/// An idle window with active automations and a message waiting to be typed (the person typed in that terminal a moment ago; or the machine is down) draws no frames: the engine's
+/// retry and quiet times are timers the window sleeps until, not a loop that redraws.
+#[test]
+fn an_idle_window_with_active_automations_and_a_pending_delivery_draws_no_frames() {
+    for (scene, row) in [("automations-waiting", "auto-waiting-words"), ("automations-unavailable", "auto-waiting-words")] {
+        let (soon, later) = (at(scene, NOTHING, 3.0, &[]), at(scene, NOTHING, 8.0, &[]));
+        assert!(soon.rect(row).is_some(), "{scene}: a delivery is waiting and the row says so");
+        assert_eq!(soon.after("animating frames"), later.after("animating frames"), "{scene} still drawing after 3 s:\n{}\n{}", soon.stderr, later.stderr);
+    }
+}

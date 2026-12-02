@@ -14,6 +14,7 @@ pub mod scroll;
 mod cards;
 mod narrow;
 mod appearance;
+pub(crate) mod automations;
 mod changes;
 mod files;
 pub mod machines;
@@ -48,13 +49,14 @@ pub enum Section {
     Requests,
     Walkthrough,
     Notifications,
+    Automations,
     Shortcuts,
     Machines,
     Developer,
 }
 
 impl Section {
-    pub const ALL: [Section; 10] = [Section::Appearance, Section::Terminal, Section::Changes, Section::Files, Section::Requests, Section::Walkthrough, Section::Notifications, Section::Shortcuts, Section::Machines, Section::Developer];
+    pub const ALL: [Section; 11] = [Section::Appearance, Section::Terminal, Section::Changes, Section::Files, Section::Requests, Section::Walkthrough, Section::Notifications, Section::Automations, Section::Shortcuts, Section::Machines, Section::Developer];
 
     /// The name the rail, the keys and `app.settings:<section>` use.
     pub fn id(self) -> &'static str {
@@ -66,6 +68,7 @@ impl Section {
             Section::Requests => "requests",
             Section::Walkthrough => "walkthrough",
             Section::Notifications => "notifications",
+            Section::Automations => "automations",
             Section::Shortcuts => "shortcuts",
             Section::Machines => "machines",
             Section::Developer => "developer",
@@ -81,6 +84,7 @@ impl Section {
             Section::Requests => "Requests",
             Section::Walkthrough => "Walkthrough",
             Section::Notifications => "Notifications",
+            Section::Automations => "Automations",
             Section::Shortcuts => "Shortcuts",
             Section::Machines => "Machines",
             Section::Developer => "Developer",
@@ -96,6 +100,7 @@ impl Section {
             Section::Requests => "GitLab merge requests and GitHub pull requests",
             Section::Walkthrough => "Which model writes walkthroughs, your instructions and the narration",
             Section::Notifications => "What rundr tells you about, and how",
+            Section::Automations => "Run automations, what they may do, and what they are limited to",
             Section::Shortcuts => "Customize shortcuts for every command, in the window and in the Changes view",
             Section::Machines => "This computer and the machines you reach over ssh",
             Section::Developer => "Aids for debugging the window itself: off unless you are chasing a glitch",
@@ -111,6 +116,7 @@ impl Section {
             Section::Requests => &ic::LINK,
             Section::Walkthrough => &ic::MODELS,
             Section::Notifications => &ic::NOTIFICATIONS,
+            Section::Automations => &ic::TASK,
             Section::Shortcuts => &ic::KEYBOARD,
             Section::Machines => &ic::SERVER,
             Section::Developer => &ic::CODE_SLASH,
@@ -155,7 +161,7 @@ pub fn always() -> bool {
 
 /// Every entry, in the page's order.
 pub fn registry() -> Vec<&'static Entry> {
-    [appearance::ENTRIES, terminal::ENTRIES, open_in::ENTRIES, changes::ENTRIES, files::ENTRIES, requests::ENTRIES, walkthrough::ENTRIES, notifications::ENTRIES, machines::ENTRIES, tools::ENTRIES].into_iter().flatten().collect()
+    [appearance::ENTRIES, terminal::ENTRIES, open_in::ENTRIES, changes::ENTRIES, files::ENTRIES, requests::ENTRIES, walkthrough::ENTRIES, notifications::ENTRIES, automations::ENTRIES, machines::ENTRIES, tools::ENTRIES].into_iter().flatten().collect()
 }
 
 /// What the page keeps: where it is, what is typed into its fields, what the model chooser read.
@@ -250,6 +256,7 @@ impl Rundr {
 
     /// Opens the page, at a section (`app.settings:walkthrough-model`: which provider and model make walkthroughs): with what omp and claude offer read again.
     pub fn open_settings(&mut self, section: Option<&str>) {
+        self.close_autos();
         self.page.open = true;
         self.page.sync_edits(&self.settings);
         self.page.voices = crate::speech::voices();

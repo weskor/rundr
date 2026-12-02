@@ -360,7 +360,7 @@ fn the_command_needs_a_space_on_this_computer_that_is_in_a_repository_and_the_pa
 
 #[test]
 fn the_overviews_more_menu_has_an_item_that_opens_the_dialog_and_makes_nothing() {
-    use crate::change::overview_view::{MORE, MORE_INSTRUCTIONS, MORE_INSTRUCTIONS_ALONE};
+    use crate::change::overview_view::{MORE, MORE_INSTRUCTIONS};
     let mut s = scene("overview-button", "change-overview");
     s.change_apply_options();
     let mut rt = runtime(s, (1280.0, 800.0));
@@ -382,8 +382,8 @@ fn the_overviews_more_menu_has_an_item_that_opens_the_dialog_and_makes_nothing()
     let mut rt = runtime(s, (1280.0, 800.0));
     settle(&mut rt);
     click(&mut rt, MORE);
-    assert!(has(&rt, MORE_INSTRUCTIONS_ALONE));
-    click(&mut rt, MORE_INSTRUCTIONS_ALONE);
+    assert!(has(&rt, MORE_INSTRUCTIONS));
+    click(&mut rt, MORE_INSTRUCTIONS);
     assert!(open_dialog(&rt));
     // The other modes have no such menu.
     let mut s = scene("review-no-button", "change-review");

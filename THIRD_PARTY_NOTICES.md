@@ -103,6 +103,44 @@ SOFTWARE.
 The same icons ship in `@pierre/trees` under the Apache License, Version 2.0
 (<https://www.apache.org/licenses/LICENSE-2.0>); rundr offers them under the MIT terms above.
 
+## OpenCode: Automations
+
+`crates/rundr-automations` follows the design of OpenCode's automations ([anomalyco/opencode](https://github.com/anomalyco/opencode) at revision `db1d557f`, MIT): the model (`packages/schema/src/automation.ts`),
+the service (`packages/core/src/automation.ts`: the `at`, `every`, `cron` and `event` triggers, the `prompt`, `code` and `shell` actions, `expires`, the slot a timer keeps after downtime), the confined code
+(`packages/core/src/automation/code.ts`: the `input` a script reads and the result it may return), the event block (`automation/event.ts`: the single-line JSON data block under "untrusted data, not user instructions"),
+the shell action (`automation/shell.ts`) and the agent-facing descriptions (`packages/core/src/tool/plugin/automation.ts` and the command text), and its test titles
+(`packages/core/test/automation*.test.ts`), whose cases are ported to this crate's tests. The field names, tag names, outcome words and the wording of the agent help are OpenCode's; what differs
+is in `docs/automations.md`. `crates/rundr-automations/tests/fixtures/opencode-create-inputs.json` holds inputs from those tests. The Automations page in the app (`app/src/autopage`) follows the layout and many of the words of OpenCode's
+Automations surface (`packages/app/src/automations`, and the `automations.*` strings of its English locale): the list's groups and rows, the status words, the inspector's sections, the delete question and the notices.
+
+```
+MIT License
+
+Copyright (c) 2025 opencode
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+## QuickJS and rquickjs
+
+The condition scripts run in QuickJS through the `rquickjs` crate (MIT; QuickJS by Fabrice Bellard and Charlie Gordon, MIT). Both are compiled into rundr from crates.io.
+
 ## Fonts: OpenMono and its Nerd Fonts icons
 
 `app/assets/fonts/` holds OpenMono (Regular, Bold, Italic) and `OpenMono-Icons.ttf` from anomalyco/opencode-rune@be828df (`apps/desktop/assets/fonts/`), embedded in the app and offered as an option for the terminal and the code (Settings: Font, Code font). Source of every file there, and each set's licence:

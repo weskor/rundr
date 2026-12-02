@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/rundr-core", "crates/rundr-term", "crates/rundr-explain", "app"]
+members = ["crates/rundr-core", "crates/rundr-term", "crates/rundr-explain", "crates/rundr-automations", "app"]
 
 [workspace.package]
 edition = "2024"
@@ -11,6 +11,7 @@ publish = false
 rundr-core = { path = "crates/rundr-core" }
 rundr-term = { path = "crates/rundr-term" }
 rundr-explain = { path = "crates/rundr-explain" }
+rundr-automations = { path = "crates/rundr-automations" }
 # herdr-app's terminal core, pinned. To build against a local herdr-app checkout, put this in your own untracked
 # ~/.cargo/config.toml (or pass it with `cargo --config`), never in the repo:
 #   [patch."https://github.com/herdrdev/herdr-app"]

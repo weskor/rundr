@@ -129,7 +129,8 @@ impl Rundr {
         let held = self.poll_drag(tx);
         // What the narrow machine asked for since the last poll (a drawer closed by the view's own measure, or by a caller that had no `Tx`).
         let narrow = self.narrow_effects(tx);
-        watched || toasts || reveal || held || narrow
+        let refocused = self.autos_refocus(tx);
+        watched || toasts || reveal || held || narrow || refocused
     }
 
     /// The twice-a-second work: settings.json and keys.json (live reload) and the agents' ages.
@@ -147,6 +148,8 @@ impl Rundr {
         changed |= before != (self.settings.clone(), self.keys_problems.len());
         changed |= self.sync_space_colors();
         changed |= self.poll_requests();
+        changed |= self.poll_automations();
+        changed |= self.autos_tick();
         self.poll_walk_plan();
         // The agents list's ages ("5m") move on.
         if now.duration_since(self.aged) > Duration::from_secs(30) {

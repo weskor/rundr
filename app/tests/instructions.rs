@@ -166,11 +166,11 @@ fn the_space_menu_has_the_item_only_for_a_space_whose_repository_is_known_and_it
     // The rows of Open in (`open-*`: which editors there are depends on the computer) are not what this is about.
     let without_open_in = |rows: Vec<String>| rows.into_iter().filter(|r| !r.starts_with("open-")).collect::<Vec<_>>();
     // The repository is on this computer, so the New worktree row is there too (`worktree_dialog`).
-    assert_eq!(without_open_in(with.menu()), ["tab", "change", "files", "instructions", "worktree", "rename", "close"], "{:?}", with.menu_titles());
+    assert_eq!(without_open_in(with.menu()), ["tab", "change", "files", "instructions", "worktree", "automations", "rename", "close"], "{:?}", with.menu_titles());
     assert_eq!(with.menu_titles()[3], "Walkthrough instructions for this repository\u{2026}");
     let without = Script::new().right_press("space-sp2").tree(SCENE, &home);
     // Git has said its folder is in a repository (so it can have a worktree) but nothing read it for instructions: no instructions item.
-    assert_eq!(without_open_in(without.menu()), ["tab", "change", "files", "worktree", "rename", "close"], "no instructions item: {:?}", without.menu_titles());
+    assert_eq!(without_open_in(without.menu()), ["tab", "change", "files", "worktree", "automations", "rename", "close"], "no instructions item: {:?}", without.menu_titles());
     // Picking it opens the dialog: which applies, the repository, the text in the field, the counter.
     let opened = Script::new().menu("space-sp1", "instructions").tree(SCENE, &home);
     assert!(opened.has("instructions-dialog"));
@@ -184,9 +184,9 @@ fn the_space_menu_has_the_item_only_for_a_space_whose_repository_is_known_and_it
     assert!(!opened.has("change-generate-cancel"));
 }
 
-/// The Overview's "⋯" button and its "Walkthrough instructions…" item (the menu of a page with a request has the watcher's two items above it).
+/// The Overview's "⋯" button and its "Walkthrough instructions…" item (the menu's only one).
 fn open_from_the_overview(s: &mut Script) -> &mut Script {
-    s.tap("overview-more").tap("overview-more-menu-item4")
+    s.tap("overview-more").tap("overview-more-menu-item0")
 }
 
 #[test]

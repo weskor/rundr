@@ -3,9 +3,11 @@
 //! records and the terminals' contents are built here from fixed values, so a render does not
 //! depend on `hc`, the machine's name, the shell's prompt or what is in `$RUNDR_HOME`.
 
-use crate::keys::Keymap;
+mod base;
+pub(crate) use base::base;
+
 use crate::settings::Settings;
-use crate::state::{Overlay, Phase, Rundr, Ui};
+use crate::state::{Overlay, Rundr};
 use crate::terms::TermSlot;
 use rundr_core::layout::Axis;
 use rundr_core::model::{FolderInfo, Tab};
@@ -27,6 +29,8 @@ mod rich;
 mod spaces;
 use spaces::{avatars, names, rail, sidebar, sidebar_local, trees};
 mod shell;
+mod automations;
+mod settings;
 
 type Scene = (&'static str, fn(&mut Rundr));
 
@@ -56,15 +60,15 @@ pub const SCENES: &[Scene] = &[
     ("toasts", toasts),
     ("needs-you", needs_you),
     ("confirm", confirm),
-    ("settings", settings),
-    ("settings-appearance", settings),
-    ("settings-terminal", settings_terminal),
-    ("settings-changes", settings_changes),
-    ("settings-requests", settings_requests),
-    ("settings-walkthrough", settings_walkthrough),
-    ("settings-notifications", settings_notifications),
-    ("settings-shortcuts", settings_shortcuts),
-    ("settings-machines", settings_machines),
+    ("settings", settings::appearance),
+    ("settings-appearance", settings::appearance),
+    ("settings-terminal", settings::terminal),
+    ("settings-changes", settings::changes),
+    ("settings-requests", settings::requests),
+    ("settings-walkthrough", settings::walkthrough),
+    ("settings-notifications", settings::notifications),
+    ("settings-shortcuts", settings::shortcuts),
+    ("settings-machines", settings::machines),
     ("peek", peek),
     ("rail", rail),
     ("avatars", avatars),
@@ -77,6 +81,38 @@ pub const SCENES: &[Scene] = &[
     ("agents-long", activity_scenes::agents_long),
     ("agents-empty", activity_scenes::agents_empty),
     ("agents-rail", activity_scenes::agents_rail),
+    ("automations-empty", automations::empty),
+    ("automations-defaults", automations::defaults),
+    ("automations", automations::mixed_states),
+    ("automations-paused", automations::paused_reason),
+    ("automations-paused-all", automations::paused_all),
+    ("automations-outside", automations::edited_outside),
+    ("automations-history", automations::history),
+    ("automations-workspace", automations::workspace_view),
+    ("automations-workspace-history", automations::workspace_history),
+    ("automations-editor-event", automations::editor_event),
+    ("automations-editor-idle", automations::editor_idle),
+    ("automations-editor-behind", automations::editor_behind),
+    ("automations-editor-at", automations::editor_at),
+    ("automations-editor-every", automations::editor_every),
+    ("automations-editor-cron", automations::editor_cron),
+    ("automations-editor-conditions", automations::editor_conditions),
+    ("automations-editor-script", automations::editor_script_error),
+    ("automations-editor-enter", automations::editor_enter),
+    ("automations-editor-test", automations::editor_test),
+    ("automations-editor-test-script", automations::editor_test_script),
+    ("automations-delete", automations::delete),
+    ("automations-run", automations::run_now),
+    ("automations-resume-enter", automations::resume_enter),
+    ("automations-forget", automations::forget),
+    ("automations-discard", automations::discard),
+    ("automations-mark", automations::mark),
+    ("automations-toast", automations::toast),
+    ("automations-waiting", automations::waiting_row),
+    ("automations-unavailable", automations::unavailable_row),
+    ("automations-fresh-tab", automations::fresh_tab),
+    ("automations-replayed", automations::replayed),
+    ("settings-automations", automations::settings),
     ("files-tree", files::tree),
     ("files-code", files::code),
     ("files-code-wrap", files::code_wrap),
@@ -358,38 +394,6 @@ pub fn theme_arg(arg: Option<&str>) -> (String, Option<bool>) {
     (crate::theme::known(id).to_owned(), appearance)
 }
 
-/// What every scene starts from: running, with the shipped keys and settings and an empty
-/// layout the core has delivered.
-pub(crate) fn base(s: &mut Rundr) {
-    s.phase = Phase::Running;
-    // The mono font the app ships, so a render never depends on the machine's fonts.
-    // `RUNDR_TERM_SMOOTHING=auto|on|off` renders the terminals' text with that smoothing: a scene ignores settings.json, so
-    // this is the one way to draw it both ways headless.
-    let smoothing = std::env::var("RUNDR_TERM_SMOOTHING").ok().and_then(|v| crate::settings::TextSmoothing::parse(&v)).unwrap_or_default();
-    // `RUNDR_FONT` and `RUNDR_CODE_FONT` put another terminal font and code font in the scene (`OpenMono`), for the proofs of the bundled fonts.
-    // Walkthrough mode is drawn as the player in every scene (what their pictures and tests were made of); the scenes of the Read layout choose it themselves.
-    let font = seam("RUNDR_FONT").unwrap_or_else(|| crate::theme::SHIPPED_MONO.into());
-    let code_font = crate::fonts::normalized(&seam("RUNDR_CODE_FONT").unwrap_or_default());
-    s.settings = Settings { font, code_font, terminal_smoothing: smoothing, walk_layout: crate::settings::WalkLayout::Play, ..Settings::default() };
-    // `--theme dracula` draws OpenCode's theme of that id (dark, as a headless run is); `dracula:light` and `dracula:dark` force the appearance; `dark` and `light`
-    // are rune's own (the default theme in that appearance).
-    let (color, appearance) = theme_arg(std::env::args().skip_while(|a| a != "--theme").nth(1).as_deref());
-    s.settings.color_theme = color;
-    if let Some(dark) = appearance {
-        s.settings.theme = if dark { crate::settings::Theme::Dark } else { crate::settings::Theme::Light };
-    }
-    // `RUNDR_GREY_FILE_ICONS=1`: a render with "Coloured file icons" off (a scene ignores settings.json, so this is the one way to see it).
-    s.settings.coloured_file_icons = std::env::var("RUNDR_GREY_FILE_ICONS").as_deref() != Ok("1");
-    crate::theme::apply(&s.settings);
-    s.set_keymap(Keymap::defaults());
-    s.keys_problems.clear();
-    s.ui = Ui::default();
-    s.tracker = Default::default();
-    if let Some(local) = s.documents.get_mut("") {
-        local.available = true;
-    }
-}
-
 /// What the core lists: its terminals, as `terminal.list` shapes them.
 pub(crate) fn listing(s: &mut Rundr, terminals: serde_json::Value) {
     s.live = crate::core_sync::shape_listing(&json!({ "terminals": terminals }));
@@ -565,50 +569,6 @@ fn confirm(s: &mut Rundr) {
     });
 }
 
-/// Settings open at `section`, over a space with two terminals (the page covers them; the sidebar is its rail).
-fn settings_at(s: &mut Rundr, section: crate::settings_page::Section) {
-    two_panes(s);
-    s.page.open = true;
-    s.page.section = section;
-}
-
-fn settings(s: &mut Rundr) {
-    settings_at(s, crate::settings_page::Section::Appearance);
-}
-
-fn settings_terminal(s: &mut Rundr) {
-    settings_at(s, crate::settings_page::Section::Terminal);
-}
-
-fn settings_changes(s: &mut Rundr) {
-    settings_at(s, crate::settings_page::Section::Changes);
-}
-
-fn settings_requests(s: &mut Rundr) {
-    settings_at(s, crate::settings_page::Section::Requests);
-}
-
-/// The Walkthrough section with what omp and claude offer as a fixed list (no CLI is asked) and instructions typed in.
-fn settings_walkthrough(s: &mut Rundr) {
-    settings_at(s, crate::settings_page::Section::Walkthrough);
-    s.page.offer = crate::settings_page::models::fixture();
-    s.settings.pick_omp("anthropic/claude-sonnet-5-5");
-    s.settings.explain_instructions = "Start with the behaviour changes, and keep each narration short.".into();
-    s.page.sync_edits(&s.settings.clone());
-}
-
-fn settings_notifications(s: &mut Rundr) {
-    settings_at(s, crate::settings_page::Section::Notifications);
-}
-
-fn settings_shortcuts(s: &mut Rundr) {
-    settings_at(s, crate::settings_page::Section::Shortcuts);
-}
-
-fn settings_machines(s: &mut Rundr) {
-    settings_at(s, crate::settings_page::Section::Machines);
-}
-
 fn peek(s: &mut Rundr) {
     waiting(s);
     // The sub-agent peeked at is under its agent's row, which is unfolded. Its time is held where the scene is made, as the Agents scenes hold theirs: a window
@@ -719,12 +679,10 @@ fn change_overview_passing(s: &mut Rundr) {
     }
 }
 
-/// `change-overview` after an event and with "Tell the agent" on for the space (and "Press Enter after it" off): the state row shows the event's words
-/// (`review from alice`), and the "⋯" menu has "Tell the agent" checked.
+/// `change-overview` after an event: the state row shows the event's words (`review from alice`). (The scene kept its name from when the "⋯" menu had "Tell the agent" in it.)
 fn change_overview_tell(s: &mut Rundr) {
     change_overview(s);
     s.requests.show_event("sp1", "review from alice", false, false, std::time::Instant::now());
-    s.ui.tell.insert("sp1".into(), crate::requests::tell::Setting { on: true, enter: false });
 }
 
 /// `change-overview` for a branch that has no open request: the change is named by its first commit (its subject, and its body as the
@@ -1181,7 +1139,7 @@ fn change_overview_diagram(s: &mut Rundr) {
 }
 
 /// [`change_read`] in a space whose agent terminal is there (`p1`, on `t1`, running Claude Code): a question pressed on the page is typed into that
-/// terminal, not copied. The space's "Tell the agent" is off, as it is by default: a question is the person's own press and does not need it.
+/// terminal, not copied. A question is the person's own press and needs no automation.
 fn change_read_agent(s: &mut Rundr) {
     change_read(s);
     listing(
@@ -1575,7 +1533,7 @@ fn next_overview(s: &mut Rundr) {
     next_of(s, change_overview);
 }
 
-/// Overview states, under the new header: all checks passing, "Tell the agent" on, a branch with no request, caveats, the discussion and the by-kind breakdown.
+/// Overview states, under the new header: all checks passing, a branch with no request, caveats, the discussion and the by-kind breakdown.
 fn next_overview_passing(s: &mut Rundr) {
     next_of(s, change_overview_passing);
 }

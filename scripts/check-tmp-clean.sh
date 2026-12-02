@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Runs the test suite (`cargo test -p rundr -p rundr-explain`) with TMPDIR pointing at a fresh, empty folder, and fails when anything is
-# left in it afterwards, naming the leftovers. Every test makes its temp folders through `std::env::temp_dir()`, so TMPDIR is where they
-# all go; nothing in the shared /tmp is looked at. Anything that is left was made by a test that did not remove it (the names say which:
-# `rundr-<tag>-...` from the app's tests, `rundr-explain-...` from the library's, `explain-mr-...` from the generator).
+# Runs the whole test suite of the workspace (`cargo test --workspace --no-fail-fast`: every crate, and in each its unit tests, every integration test target and its doc tests) with
+# TMPDIR pointing at a fresh, empty folder, and fails when anything is left in it afterwards, naming the leftovers. Every test makes its temp folders through
+# `std::env::temp_dir()`, so TMPDIR is where they all go; nothing in the shared /tmp is looked at. Anything that is left was made by a test that did not remove it (the names say
+# which: `rundr-<tag>-...` from the app's tests, `rundr-explain-...` from the library's, `explain-mr-...` from the generator, `rundr-scene-...` from a scene's scratch store).
 #
 #   scripts/check-tmp-clean.sh [cargo args...]      e.g.  scripts/check-tmp-clean.sh -j 6
 #
@@ -18,10 +18,10 @@ tmp=$root/tmp
 mkdir "$tmp" || exit 2
 
 # Built with the ordinary TMPDIR: the compiler's own scratch files are not the tests'.
-cargo test -p rundr -p rundr-explain --no-run ${1+"$@"} || { echo "check-tmp-clean: the build failed" >&2; exit 2; }
+cargo test --workspace --no-fail-fast --no-run ${1+"$@"} || { echo "check-tmp-clean: the build failed" >&2; exit 2; }
 
 status=0
-TMPDIR=$tmp cargo test -p rundr -p rundr-explain ${1+"$@"} || { echo "check-tmp-clean: the suite failed" >&2; status=2; }
+TMPDIR=$tmp cargo test --workspace --no-fail-fast ${1+"$@"} || { echo "check-tmp-clean: the suite failed" >&2; status=2; }
 
 # Entries directly in TMPDIR: each is a folder or file a test made and did not remove.
 left=$(find "$tmp" -mindepth 1 -maxdepth 1 | sort)

@@ -237,7 +237,7 @@ impl Rundr {
     /// Where the window is now: the selected space's front tab, and where in it. None while the Settings page is open (it is no place of the history) or
     /// before there is a space.
     fn nav_here(&self) -> Option<Place> {
-        if self.page.open {
+        if self.page_front() {
             return None;
         }
         let space = self.model.active.clone()?;

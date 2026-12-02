@@ -13,6 +13,7 @@ path = "src/main.rs"
 rundr-core.workspace = true
 rundr-term.workspace = true
 rundr-explain.workspace = true
+rundr-automations.workspace = true
 rune.workspace = true
 rune-kit = { workspace = true, features = ["markdown"] }
 rune-theme-opencode = { git = "https://github.com/anomalyco/rune", rev = "b649516825047b695fab7287605cc3ec5e0d6421" }
@@ -41,6 +42,7 @@ base64 = "0.22"
 [dev-dependencies]
 png = "0.18"
 tempfile.workspace = true
+rundr-core = { workspace = true, features = ["fake"] }
 
 # Narration speech (`src/speech`): the system's AVSpeechSynthesizer.
 [target.'cfg(target_os = "macos")'.dependencies]

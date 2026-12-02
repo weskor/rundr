@@ -294,7 +294,7 @@ fn the_poll_marks_a_manual_pages_excerpt_in_read_and_the_whole_step_only_in_play
 const QUESTION: &str = "[rundr] step 4 \"Two small follow-ups\" (src/review/parse.rs:41): Does anything else print a tilde in a patch?";
 
 #[test]
-fn a_question_is_copied_with_a_toast_where_the_space_has_no_agent_and_typed_where_it_has_one_with_tell_the_agent_off() {
+fn a_question_is_copied_with_a_toast_where_the_space_has_no_agent_and_typed_where_it_has_one() {
     let mut s = read("read-ask-copy");
     let mut tx = Tx::default();
     s.read_ask("sp1", Some(0), &mut tx);
@@ -306,10 +306,8 @@ fn a_question_is_copied_with_a_toast_where_the_space_has_no_agent_and_typed_wher
     assert_eq!(typed(&s), None);
     // An agent, and the space does not tell it (the switch is off, as it is by default): the person's own press types the question all the same.
     agent(&mut s, "p1", "t1");
-    assert!(!s.tell_setting("sp1").on);
     s.read_ask("sp1", Some(0), &mut tx);
     assert_eq!(typed(&s).as_deref(), Some(QUESTION), "Tell the agent is for the watcher's lines, not for this");
-    assert!(!s.tell_setting("sp1").on, "and it was not turned on");
 }
 
 #[test]
@@ -326,17 +324,11 @@ fn a_question_is_typed_into_the_agents_terminal_with_no_enter_a_toast_that_shows
     // A second one at once is typed too: the watcher's one a minute is for the watcher's own lines.
     s.read_ask("sp1", Some(1), &mut tx);
     assert_eq!(typed(&s).as_deref(), Some("[rundr] step 4 \"Two small follow-ups\" (src/review/parse.rs:41): Why are the two pushes not one?"), "the second question replaced the first, with no minute between");
-    // The Enter rule: only with "Press Enter after it", and never after no question.
-    let mut s = read("read-ask-enter");
-    agent(&mut s, "p1", "t1");
-    s.set_tell("sp1", None, Some(true));
-    s.read_ask("sp1", Some(0), &mut tx);
-    assert_eq!(typed(&s), Some(format!("{QUESTION}\r")));
+    // The person's own press never presses Enter, and the button that asks nothing is only the start of a question.
     let mut s = read("read-ask-empty");
     agent(&mut s, "p1", "t1");
-    s.set_tell("sp1", Some(true), Some(true));
     s.read_ask("sp1", None, &mut tx);
-    assert_eq!(typed(&s).as_deref(), Some("[rundr] step 4 \"Two small follow-ups\" (src/review/parse.rs:41): "), "the button asks nothing: no Enter, whatever the setting says");
+    assert_eq!(typed(&s).as_deref(), Some("[rundr] step 4 \"Two small follow-ups\" (src/review/parse.rs:41): "), "the button asks nothing: no Enter");
     // What the person typed in that terminal a moment ago is left alone: the question is copied and the toast says why.
     let mut s = read("read-ask-typing");
     agent(&mut s, "p1", "t1");

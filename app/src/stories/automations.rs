@@ -1,0 +1,114 @@
+//! Stories of the Automations page's own components: an automation's row in every state, the status dot and its words, the trigger builder in its families, and the Test panel.
+
+use super::{Ctx, Story, states};
+use crate::autopage::draft::{Draft, Family};
+use crate::autopage::model::{Dot, Row, Waiting};
+use crate::autopage::parts::{dot, dot_words};
+use crate::autopage::{editor, list, testpanel};
+use opencode_ui::style::UI;
+use rundr_automations::model::{Action, Definition, Mode, Ms, Scope, Source, Status, Times, Trigger};
+use rune::{El, col, row, text};
+
+pub const STORIES: &[Story] = &[
+    Story::new("automation-row", "Automations", "A row of the list: active, paused by you, waiting for review, paused after a failure, done, waiting to be typed, not available on a machine", automation_row),
+    Story::new("automation-status-dots", "Automations", "The status dot of an automation and the words it has in the tooltip: every state", status_dots),
+    Story::new("trigger-builder", "Automations", "The editor's trigger: an event with its checkboxes and numbers, a cron line with its next three runs", trigger_builder),
+    Story::new("test-panel", "Automations", "The Test panel: the exact line that would be typed, the untrusted block set apart, and where it goes", test_panel).from("automations-editor-test"),
+];
+
+/// A row as the list holds it, with the words its state has.
+#[allow(clippy::too_many_arguments)]
+fn stub(name: &str, dot: Dot, status: &str, reason: Option<&str>, trigger: &str, delivery: &str, last: Option<Ms>, next: Option<Ms>) -> Row {
+    let def = Definition {
+        id: format!("story-{name}"),
+        name: name.to_owned(),
+        trigger: Trigger::Event { server: "forge".to_owned(), event: "checks.failed".to_owned(), args: None },
+        action: Action::Prompt { prompt: "Fix the failing job.".to_owned(), to: None },
+        expires: None,
+        expires_at: None,
+        scope: Scope::All,
+        directory: None,
+        session_id: None,
+        tz: "UTC".to_owned(),
+        mode: Mode::Wait,
+        catch_up: true,
+        max_runs: None,
+        status: Status::Active,
+        source: Source::User,
+        approval: None,
+        shell_approved: None,
+        time: Times { created: 0, updated: 0 },
+    };
+    Row {
+        id: def.id.clone(),
+        name: name.to_owned(),
+        def,
+        dot,
+        status: status.to_owned(),
+        reason: reason.map(str::to_owned),
+        trigger: trigger.to_owned(),
+        scope: "all workspaces".to_owned(),
+        delivery: delivery.to_owned(),
+        last,
+        next,
+        runs: u64::from(last.is_some()),
+        last_output: None,
+        last_outcome: None,
+        unavailable: None,
+        waiting: None,
+        live: dot == Dot::Active,
+        off: false,
+        customised: false,
+        workspaces: Vec::new(),
+    }
+}
+
+fn automation_row(ctx: &Ctx, _layer: &mut Vec<El>) -> El {
+    let (s, p) = (ctx.s, ctx.p);
+    let now = s.autos_now();
+    let rows = vec![
+        ("active, fired 4 minutes ago", stub("Pipeline failed \u{2192} fix it", Dot::Active, "Active", None, "when a pipeline fails", "existing agent \u{b7} waits for you", Some(now - 4 * 60_000), None)),
+        ("a timer: next due", stub("Weekday standup summary", Dot::Active, "Active", None, "weekdays at 09:00", "notification only", Some(now - 3_600_000), Some(now + 23 * 3_600_000))),
+        ("paused by you", stub("Idle agent \u{2192} nudge it", Dot::Paused, "Paused", None, "when the agent is idle for 20 minutes", "existing agent \u{b7} waits for you", None, None)),
+        ("waiting for review", stub("Conflicts \u{2192} rebase on target", Dot::Waiting, "Waiting for your review", Some("changed outside rundr: review and resume"), "when it conflicts with its target", "existing agent \u{b7} presses Enter", None, None)),
+        ("paused after a failure", stub("Summarise the failing log", Dot::Failed, "Paused after a failure", Some("paused after 3 failed runs in a row"), "when a pipeline fails", "existing agent \u{b7} waits for you", Some(now - 20 * 60_000), None)),
+        ("done", stub("Remind me about the release", Dot::Done, "Completed", None, "once, tomorrow at 09:00", "notification only", Some(now - 86_400_000), None)),
+        (
+            "waiting to be typed into a workspace",
+            Row { waiting: Some(Waiting { key: "local:/work/herdr-core".to_owned(), workspace: "herdr-core".to_owned(), why: "you typed in the agent\u{2019}s terminal a moment ago".to_owned() }), ..stub("Reviewer commented \u{2192} address it", Dot::Active, "Active", None, "when someone else comments", "existing agent \u{b7} waits for you", Some(now - 2 * 60_000), None) },
+        ),
+        (
+            "not available on a machine",
+            Row { unavailable: Some("not available on vps: rundr reads merge requests on this computer only".to_owned()), ..stub("Pipeline failed \u{2192} fix it", Dot::Active, "Active", None, "when a pipeline fails", "existing agent \u{b7} waits for you", None, None) },
+        ),
+    ];
+    states(ctx, "story-automation-row", rows.into_iter().enumerate().map(|(i, (label, r))| (label, col().key(format!("story-row-{i}")).w(340.0).child(list::list_row(s, p, &r, i == 0, false, now)))).collect())
+}
+
+fn status_dots(ctx: &Ctx, _layer: &mut Vec<El>) -> El {
+    let p = ctx.p;
+    let one = |d: Dot| row().gap(8.0).center_y().child(row().size(16.0, 16.0).center().child(dot(p, d))).child(text(dot_words(d).to_owned()).font(UI).color(p.muted));
+    states(ctx, "story-automation-status-dots", [Dot::Active, Dot::Paused, Dot::Waiting, Dot::Failed, Dot::Done, Dot::Expired, Dot::Off].into_iter().map(|d| ("", one(d))).collect())
+}
+
+fn trigger_builder(ctx: &Ctx, _layer: &mut Vec<El>) -> El {
+    let (s, k) = (ctx.s, ctx.k);
+    let mut event = Draft::new(None, Mode::Wait, "UTC");
+    event.kinds.clear();
+    event.tick("forge.checks.failed");
+    event.tick("forge.conflicts");
+    let mut idle = Draft::new(None, Mode::Wait, "UTC");
+    idle.kinds.clear();
+    idle.tick("agent.idle");
+    idle.idle_minutes = rune::TextEdit::new("20");
+    let mut cron = Draft::new(None, Mode::Wait, "Europe/Berlin");
+    cron.family = Family::Cron;
+    cron.cron = rune::TextEdit::new("0 9 * * 1-5");
+    let card = |key: &'static str, d: &Draft| col().key(key).w(620.0).child(editor::trigger_card(s, k, d));
+    states(ctx, "story-trigger-builder", vec![("an event, two kinds ticked", card("story-trigger-event", &event)), ("the agent idle for N minutes", card("story-trigger-idle", &idle)), ("a cron line", card("story-trigger-cron", &cron))])
+}
+
+fn test_panel(ctx: &Ctx, _layer: &mut Vec<El>) -> El {
+    let d = ctx.s.autos.draft.as_deref().cloned().unwrap_or_else(|| Draft::new(None, Mode::Wait, "UTC"));
+    states(ctx, "story-test-panel", vec![("a sample event, then Test", col().key("story-test-card").w(620.0).child(testpanel::panel(ctx.s, ctx.k, &d)))])
+}

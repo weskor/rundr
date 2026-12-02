@@ -41,10 +41,16 @@ pub enum Kind {
     Conflicts,
     /// A space's request was merged or closed.
     Ended,
+    /// An automation typed a message into an agent (or started one).
+    AutomationTyped,
+    /// An automation that only notifies.
+    AutomationNotice,
+    /// An automation paused itself and needs the person.
+    AutomationPaused,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 8] = [Kind::NeedsYou, Kind::Finished, Kind::ChecksFailed, Kind::ChecksPassed, Kind::Comment, Kind::Review, Kind::Conflicts, Kind::Ended];
+    pub const ALL: [Kind; 11] = [Kind::NeedsYou, Kind::Finished, Kind::ChecksFailed, Kind::ChecksPassed, Kind::Comment, Kind::Review, Kind::Conflicts, Kind::Ended, Kind::AutomationTyped, Kind::AutomationNotice, Kind::AutomationPaused];
 
     /// The name `settings.json` keeps the kind's switches under.
     pub fn id(self) -> &'static str {
@@ -57,6 +63,9 @@ impl Kind {
             Kind::Review => "review",
             Kind::Conflicts => "conflicts",
             Kind::Ended => "ended",
+            Kind::AutomationTyped => "automation_typed",
+            Kind::AutomationNotice => "automation_notice",
+            Kind::AutomationPaused => "automation_paused",
         }
     }
 
@@ -70,6 +79,9 @@ impl Kind {
             Kind::Review => "Review",
             Kind::Conflicts => "Conflicts",
             Kind::Ended => "Merged or closed",
+            Kind::AutomationTyped => "Automation typed a message",
+            Kind::AutomationNotice => "Automation notice",
+            Kind::AutomationPaused => "Automation paused",
         }
     }
 
@@ -83,6 +95,9 @@ impl Kind {
             Kind::Review => "Someone reviewed a space\u{2019}s request",
             Kind::Conflicts => "A space\u{2019}s request has conflicts with its target branch",
             Kind::Ended => "A space\u{2019}s request was merged or closed",
+            Kind::AutomationTyped => "An automation typed a message into an agent, or started one",
+            Kind::AutomationNotice => "An automation that only notifies had something to say",
+            Kind::AutomationPaused => "An automation paused itself and needs you: a failure, a terminal that stayed busy, the limit",
         }
     }
 
@@ -120,6 +135,9 @@ impl Kind {
         match self {
             Kind::NeedsYou => (words(Alert::Blocked, "Claude Code").0, "example space / tab".to_owned()),
             Kind::Finished => (words(Alert::Done, "Claude Code").0, "example space / tab".to_owned()),
+            Kind::AutomationTyped => ("example: Pipeline failed typed a message".to_owned(), "A sample notification from Settings".to_owned()),
+            Kind::AutomationNotice => ("example: Weekly summary".to_owned(), "A sample notification from Settings".to_owned()),
+            Kind::AutomationPaused => ("example: Pipeline failed paused".to_owned(), "A sample notification from Settings".to_owned()),
             _ => {
                 let what = match self {
                     Kind::ChecksFailed => "checks failing",

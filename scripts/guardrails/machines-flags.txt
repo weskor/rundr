@@ -15,7 +15,7 @@ app/src/change/walk.rs | 2 | walkthrough playback: playing and closing beside th
 app/src/core_sync.rs | 1 | a fact about a terminal's folder, not a phase (leave)
 app/src/files/mod.rs | 1 | FilesUi.open: whether the pane's tab exists, persisted (leave)
 app/src/folders.rs | 1 | the folder watcher's one start (leave)
-app/src/requests.rs | 3 | the request watcher's slots: running, open and given_up (convert)
+app/src/requests.rs | 2 | the request watcher's slots: running, open and given_up (convert)
 app/src/requests/details.rs | 2 | request details: forced and running, as the watcher's slots (convert with the watcher)
 app/src/requests/discussion.rs | 2 | request discussions: forced and running, as the watcher's slots (convert with the watcher)
 app/src/settings_page/mod.rs | 1 | Page.open: whether the page is shown; its machines hear Leave (leave)

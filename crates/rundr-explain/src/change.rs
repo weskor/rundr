@@ -623,6 +623,31 @@ fn target_of(root: &Path, branch: &str) -> Result<Compared, ChangeError> {
     Ok(Compared { sha: Some(sha), against: Some(short_ref(&full).to_string()) })
 }
 
+/// What git says of a checkout for Automations' `git` events: where `HEAD` is, the branch it merges into and how far behind it `HEAD` is, and how many tracked files differ from `HEAD`.
+/// Read-only plumbing (no index refresh, no fetch): what the last fetch left is what it says.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TargetFacts {
+    pub head: Sha,
+    /// Empty on a detached head.
+    pub branch: String,
+    /// The branch the work merges into (`origin/main`) and its commit; none where there is nothing to compare with.
+    pub target: Option<String>,
+    pub target_sha: Option<Sha>,
+    /// The commits of the target that `HEAD` lacks.
+    pub behind: Option<u32>,
+    /// The tracked files that differ from `HEAD`.
+    pub dirty: u32,
+}
+
+/// [`TargetFacts`] of the checkout at `root`.
+pub fn target_facts(root: &Path) -> Result<TargetFacts, ChangeError> {
+    let (head, branch) = head_and_branch(root)?;
+    let compared = target_of(root, &branch).unwrap_or(Compared { sha: None, against: None });
+    let behind = compared.sha.as_ref().and_then(|sha| git(root, &["rev-list", "--count", &format!("{head}..{sha}")], None).ok()).and_then(|n| n.trim().parse().ok());
+    let dirty = git(root, &["diff-index", "--name-only", "HEAD"], None).map(|out| out.lines().filter(|l| !l.is_empty()).count() as u32).unwrap_or(0);
+    Ok(TargetFacts { head, branch, target: compared.against, target_sha: compared.sha, behind, dirty })
+}
+
 /// The worktree's HEAD commit and its branch name (empty on a detached head).
 fn head_and_branch(root: &Path) -> Result<(Sha, String), ChangeError> {
     let no_commits = || ChangeError::new(format!("{} has no commits yet.", root.display()));

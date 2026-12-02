@@ -1,0 +1,313 @@
+//! The list beside the inspector (`packages/app/src/automations/{route,view}.tsx`): Global first, then each workspace's own, each group with a quiet heading; Completed ones fold behind a
+//! disclosure. A row is a status dot, the name, the trigger in words, the scope, where it goes and how, when it last fired and, for a timer, when it is next due; on hover the row offers
+//! Pause or Resume, and its `⋯` menu has pause or resume, run now, duplicate, edit and delete. In a workspace's own view each global automation has its switch.
+
+use opencode_ui::odometer::odometer;
+use opencode_ui::palette::Pal;
+use opencode_ui::popup::{Align, Item, Menu, MenuButton as _};
+use rune::{Anim, Color, Direction, El, Tx, col, icon, row, text};
+use rune_kit::Switch;
+use rune_theme_opencode::icons as ic;
+use std::f32::consts::FRAC_PI_2;
+
+use super::mode;
+use super::model::{Dot, Group, Row, Waiting};
+use super::parts::{GROUP, ROW_SUB, ROW_TITLE, Reach as _, dot, dot_words, more_button};
+use super::words;
+
+use crate::state::Rundr;
+
+/// The list, as a scrolling column of groups.
+pub fn pane(s: &Rundr, p: &Pal, groups: &[Group], selected: Option<&str>, workspace_view: bool) -> El {
+    let query = !s.autos.query.text.trim().is_empty();
+    let now = s.autos_now();
+    let mut content = col().key("auto-list").w_full().gap(16.0);
+    if groups.is_empty() {
+        content = content.child(row().w_full().px(6.0).py(24.0).justify_center().child(text("No automations match your search.").font(opencode_ui::widgets::BODY).color(p.faint).wrap()));
+    }
+    for group in groups {
+        let (open, hidden): (Vec<&Row>, Vec<&Row>) = group.rows.iter().partition(|r| !r.finished());
+        let mut section = col().key(format!("auto-group-{}", group.key)).w_full().gap(4.0).child(heading(p, &group.key, &group.title, group.rows.len()));
+        for r in open {
+            section = section.child(list_row(s, p, r, selected == Some(r.id.as_str()), workspace_view, now));
+        }
+        if !hidden.is_empty() {
+            let shown = s.autos.show_done || query;
+            section = section.child(done_toggle(p, &group.key, hidden.len(), shown));
+            if shown {
+                for r in hidden {
+                    section = section.child(list_row(s, p, r, selected == Some(r.id.as_str()), workspace_view, now));
+                }
+            }
+        }
+        content = content.child(section);
+    }
+    if let (true, Some(key)) = (workspace_view, s.autos.workspace.as_ref()) {
+        let key = key.clone();
+        let forget = row()
+            .key("auto-forget")
+            .role("button")
+            .reach()
+            .label("Forget this workspace\u{2019}s automations")
+            .h(24.0)
+            .px(6.0)
+            .center_y()
+            .radius(6.0)
+            .hover(p.hover)
+            .on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.autos_event(mode::Event::AskForget { workspace: key.clone() }, tx))
+            .child(text("Forget this workspace\u{2019}s automations\u{2026}").font(ROW_SUB).color(p.muted));
+        content = content.child(col().key("auto-forget-block").w_full().gap(2.0).child(text("They are deleted with the workspace. Here you can do it now.").font(ROW_SUB).color(p.faint).wrap().px(6.0)).child(forget));
+    }
+    crate::scrolls::area(p, "auto-list-scroll", crate::scrolls::Cue::Body, col().w_full().grow(1.0).shrink().min_h(0.0), content)
+}
+
+/// A group's heading: its title in the muted ink and how many it holds.
+fn heading(p: &Pal, key: &str, title: &str, count: usize) -> El {
+    row()
+        .key(format!("auto-heading-{key}"))
+        .w_full()
+        .h(24.0)
+        .px(6.0)
+        .gap(6.0)
+        .center_y()
+        .role("heading")
+        .label(title.to_owned())
+        .child(text(title.to_owned()).font(GROUP).color(p.muted).truncate())
+        .child(text(count.to_string()).font(GROUP).color(p.faint))
+}
+
+/// "Completed 1 ▸": the finished ones, folded.
+fn done_toggle(p: &Pal, group: &str, count: usize, open: bool) -> El {
+    let group = group.to_owned();
+    row()
+        .key(format!("auto-done-{group}"))
+        .role("button")
+        .reach()
+        .label("Completed")
+        .expanded(open)
+        .w_full()
+        .h(24.0)
+        .px(6.0)
+        .gap(6.0)
+        .center_y()
+        .radius(6.0)
+        .hover(p.hover)
+        .on_press_tx(move |s: &mut Rundr, tx: &mut Tx| {
+            tx.instant();
+            s.autos.show_done = !s.autos.show_done;
+        })
+        .child(text("Completed").font(GROUP).color(p.muted))
+        .child(text(count.to_string()).font(GROUP).color(p.faint))
+        .child(icon(&ic::FILL_TRIANGLE_DOWN, 14.0).color(p.icon_muted).rotate(if open { 0.0 } else { -FRAC_PI_2 }).rotate_motion(Anim::INSTANT))
+}
+
+/// The time a row's last line says: "fired 4m ago" with the number rolling (the odometer), "never fired", and for a timer "next in 2h".
+fn times(p: &Pal, r: &Row, now: i64) -> El {
+    let font = ROW_SUB;
+    let mut line = row().gap(0.0).center_y().min_w(0.0);
+    match r.last {
+        Some(at) => {
+            let short = words::short(at, now);
+            let (n, unit) = short.split_at(short.len() - 1);
+            line = line
+                .child(text("fired ").font(font).color(p.faint))
+                .child(odometer(format!("auto-last-{}", r.id), n.to_owned(), n.parse::<f64>().unwrap_or(0.0), font, p.muted))
+                .child(text(format!("{unit} ago")).font(font).color(p.faint));
+        }
+        None => line = line.child(text("never fired").font(font).color(p.faint)),
+    }
+    if let Some(at) = r.next.filter(|_| r.dot == Dot::Active) {
+        let short = words::short(at, now);
+        let (n, unit) = short.split_at(short.len() - 1);
+        line = line
+            .child(text(" \u{b7} next in ").font(font).color(p.faint))
+            .child(odometer(format!("auto-next-{}", r.id), n.to_owned(), n.parse::<f64>().unwrap_or(0.0), font, p.muted))
+            .child(text(unit.to_owned()).font(font).color(p.faint));
+    }
+    line
+}
+
+/// The `⋯` menu of a row.
+pub fn menu_of(r: &Row) -> Menu {
+    let mut menu = Menu::new("Automation").align(Align::End).min_width(220.0);
+    menu = menu.item(if r.paused() { Item::new("resume", "Resume") } else { Item::new("pause", "Pause").enabled(!r.finished()) });
+    menu = menu.item(Item::new("run", "Run now\u{2026}").enabled(!r.paused() && !r.finished()));
+    menu = menu.item(Item::new("duplicate", "Duplicate")).item(Item::new("edit", "Edit\u{2026}"));
+    if r.paused() && r.last_output.is_some() {
+        menu = menu.item(Item::new("output", "Show last output"));
+    }
+    menu.separator().item(Item::new("delete", "Delete\u{2026}").danger(true))
+}
+
+/// What a row of the `⋯` menu does.
+pub fn act(s: &mut Rundr, id: &str, picked: &str, tx: &mut Tx) {
+    match picked {
+        "pause" => s.autos_pause(id),
+        "resume" => s.autos_resume_ask(id, tx),
+        "run" => s.autos_ask_run(id, tx),
+        "duplicate" => s.autos_duplicate(id, tx),
+        "edit" => s.autos_event(mode::Event::Edit { id: id.to_owned() }, tx),
+        "output" => s.autos_event(mode::Event::ShowOutput { id: id.to_owned() }, tx),
+        "delete" => s.autos_event(mode::Event::AskDelete { id: id.to_owned() }, tx),
+        _ => {}
+    }
+}
+
+pub fn list_row(s: &Rundr, p: &Pal, r: &Row, selected: bool, workspace_view: bool, now: i64) -> El {
+    let id = r.id.clone();
+    let name_ink = if selected { p.text } else { p.muted };
+    let sub_ink = if selected { p.muted } else { p.faint };
+    let tip = dot_words(r.dot);
+    let glyph = row().key("auto-dot").size(16.0, 16.0).center().help(tip).child(dot(p, r.dot));
+    let anchor = format!("auto-menu-{}", r.id);
+    let menu_row = r.clone();
+    let open = s.oc.popup.open_at(&anchor);
+    let more = more_button(p, &anchor, open).menu_button(anchor.clone(), {
+        let id = id.clone();
+        move |s: &mut Rundr, tx: &mut Tx| {
+            let (menu, id) = (menu_of(&menu_row), id.clone());
+            s.next_menu(menu, &anchor, tx, move |s: &mut Rundr, picked, tx| {
+                if let Some(picked) = picked {
+                    act(s, &id, picked, tx);
+                }
+            });
+        }
+    });
+    let quick = {
+        let (id, resume) = (id.clone(), r.paused());
+        let label = if resume { "Resume" } else { "Pause" };
+        row()
+            .key("auto-quick")
+            .role("button")
+            .reach()
+            .label(label)
+            .h(22.0)
+            .px(8.0)
+            .radius(5.0)
+            .center()
+            .hover(p.hover)
+            .press(p.pressed)
+            .group_opacity(0.0, 1.0)
+            .on_press_tx(move |s: &mut Rundr, tx: &mut Tx| if resume { s.autos_resume_ask(&id, tx) } else { s.autos_pause(&id) })
+            .child(text(label).font(ROW_SUB).color(p.muted))
+    };
+    let mut head = row().w_full().gap(8.0).center_y().child(text(r.name.clone()).font(ROW_TITLE).color(name_ink).group_color(p.text).grow(1.0).shrink().min_w(0.0).truncate().dir(Direction::Auto));
+    if workspace_view && r.is_global() {
+        head = head.child(switch(s, r));
+    } else {
+        head = head.child(quick).child(more);
+    }
+    let line = |t: String, key: &'static str| text(t).key(key).font(ROW_SUB).color(sub_ink).w_full().truncate().dir(Direction::Auto);
+    let mut words = col().grow(1.0).shrink().min_w(0.0).gap(2.0).child(head).child(line(format!("{} \u{b7} {}", words::capital(&r.trigger), r.scope), "auto-when")).child(line(r.delivery.clone(), "auto-how"));
+    words = words.child(times(p, r, now));
+    if let Some(w) = &r.waiting {
+        words = words.child(waiting_line(p, r, w));
+    } else if let Some(why) = r.unavailable.as_deref().filter(|w| w.starts_with("not available")) {
+        words = words.child(line(words::capital(why), "auto-unavailable"));
+    }
+    if workspace_view && r.is_global() {
+        words = words.child(workspace_actions(p, r));
+    }
+    let status = format!("{}, {}", r.name, r.status);
+    row()
+        .key(format!("auto-row-{}", r.id))
+        .role("button")
+        .reach()
+        .label(status)
+        .focus_selected(selected)
+        .w_full()
+        .px(6.0)
+        .py(6.0)
+        .gap(8.0)
+        .items_start()
+        .radius(6.0)
+        .hover_group()
+        .fill(if selected { p.layer3 } else { Color::TRANSPARENT })
+        .hover(if selected { Color::TRANSPARENT } else { p.layer1 })
+        .on_press_tx(move |s: &mut Rundr, tx: &mut Tx| {
+            tx.instant();
+            s.autos.selected = Some(id.clone());
+            s.autos.show_detail = true;
+        })
+        .child(glyph)
+        .child(words)
+}
+
+/// A message that waits to be typed: why, in the warning ink, and the two things the person can do about it. "Deliver now" brings the workspace to the front and asks for the message at once;
+/// "Skip this event" passes it over (recorded as skipped, never delivered).
+fn waiting_line(p: &Pal, r: &Row, w: &Waiting) -> El {
+    let pill = |key: String, label: &'static str, tip: String| {
+        row().key(key).role("button").reach().label(label).help(tip).h(22.0).px(8.0).radius(5.0).center().border(1.0, p.border).hover(p.hover).press(p.pressed).child(text(label).font(ROW_SUB).color(p.muted))
+    };
+    let key = w.key.clone();
+    let id = r.id.clone();
+    let deliver_key = key.clone();
+    let deliver = pill(format!("auto-deliver-{}", r.id), "Deliver now", format!("Brings {} to the front and delivers it now", w.workspace)).on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.autos_deliver_now(&deliver_key, tx));
+    let skip = pill(format!("auto-skip-{}", r.id), "Skip this event", "Passes this event over: it is recorded as skipped and not delivered".to_owned()).on_press(move |s: &mut Rundr| s.autos_skip_waiting(&id, &key));
+    col()
+        .key(format!("auto-waiting-{}", r.id))
+        .w_full()
+        .gap(4.0)
+        .pt(2.0)
+        .child(text(format!("Waiting to type into {}: {}", w.workspace, w.why)).key("auto-waiting-words").font(ROW_SUB).color(p.warning).w_full().wrap().dir(Direction::Auto))
+        .child(row().gap(6.0).child(deliver).child(skip))
+}
+
+/// The switch of a global automation in a workspace's own view: on while it works here.
+fn switch(s: &Rundr, r: &Row) -> El {
+    let key = s.autos.workspace.clone().unwrap_or_default();
+    let id = r.id.clone();
+    let on = !r.off;
+    Switch::new(on)
+        .label(format!("{} in this workspace", r.name))
+        .hide_label()
+        .on_toggle(move |s: &mut Rundr| s.autos_switch(&id, &key, on))
+        .build(crate::theme::kit(s.dark()))
+        .key("auto-switch")
+}
+
+/// "Customise for this workspace" and "Reset to global", under a global automation in a workspace's own view.
+fn workspace_actions(p: &Pal, r: &Row) -> El {
+    let (id, id2) = (r.id.clone(), r.id.clone());
+    let mut line = row().w_full().flex_wrap().gap(8.0).center_y().mt(2.0);
+    line = line.child(
+        row()
+            .key("auto-customise")
+            .role("button")
+            .reach()
+            .label("Customise for this workspace")
+            .h(22.0)
+            .px(8.0)
+            .radius(5.0)
+            .center()
+            .fill(p.layer2)
+            .hover(p.layer3)
+            .on_press_tx(move |s: &mut Rundr, tx: &mut Tx| {
+                if let Some(ws) = s.autos.workspace.clone() {
+                    s.autos_customise(&id, &ws, tx);
+                }
+            })
+            .child(text("Customise for this workspace").font(ROW_SUB).color(p.text)),
+    );
+    if r.customised {
+        line = line.child(
+            row()
+                .key("auto-reset")
+                .role("button")
+                .reach()
+                .label("Reset to global")
+                .h(22.0)
+                .px(8.0)
+                .radius(5.0)
+                .center()
+                .hover(p.hover)
+                .on_press(move |s: &mut Rundr| {
+                    if let Some(ws) = s.autos.workspace.clone() {
+                        s.autos_reset(&id2, &ws);
+                    }
+                })
+                .child(text("Reset to global").font(ROW_SUB).color(p.muted)),
+        );
+    }
+    line
+}

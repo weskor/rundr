@@ -15,6 +15,8 @@
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
+use serde::{Deserialize, Serialize};
+
 use super::details::{CheckStatus, RequestState, ReviewState};
 use super::watch::Watched;
 
@@ -22,7 +24,7 @@ use super::watch::Watched;
 const REMEMBERED: usize = 500;
 
 /// A failing check: the job's name and the stage (GitLab) or workflow (GitHub) it is in. The forge's own words, untrusted.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct Job {
     pub name: String,
     pub stage: Option<String>,
@@ -73,8 +75,9 @@ impl Event {
     }
 }
 
-/// What was already told of one request.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+/// What was already told of one request. It is plain data (`Serialize`): Automations keep one per automation and workspace as the cursor of a `forge` event watch, and replay from it when
+/// the watch was not listening (see `rundr_automations::engine`).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Seen {
     number: u64,
     head: Option<String>,

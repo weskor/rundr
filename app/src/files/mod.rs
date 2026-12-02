@@ -171,7 +171,7 @@ impl Rundr {
 
     /// Whether keys go to the pane: it is in front and nothing floats over it.
     pub fn files_has_keys(&self) -> bool {
-        !self.page.open && self.overlays.is_empty() && !self.next_menu_open() && self.files_front().is_some_and(|id| self.files.panes.get(id).is_some_and(|p| (p.ask.is_none() || ask::picking(p)) && p.jump.is_none() && !p.goto_open))
+        !self.page_front() && self.overlays.is_empty() && !self.next_menu_open() && self.files_front().is_some_and(|id| self.files.panes.get(id).is_some_and(|p| (p.ask.is_none() || ask::picking(p)) && p.jump.is_none() && !p.goto_open))
     }
 
     /// The folder a space's pane lists: the space's own, else where its terminal is. None for a space on another machine, which this computer cannot read.

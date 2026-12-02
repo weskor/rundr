@@ -103,17 +103,16 @@ fn a_right_click_on_each_surface_opens_a_drawn_menu_with_its_rows() {
 }
 
 #[test]
-fn a_space_with_a_request_has_its_request_rows_checked_and_a_space_without_one_has_none() {
+fn a_space_with_a_request_has_its_open_request_row_and_a_space_without_one_has_none_and_no_space_has_the_tell_switches() {
     let mut rt = window("requests-native");
     right_click(&mut rt, "space-sp3");
     let got = rows(&rt);
-    for row in ["request", "tell", "tell-enter"] {
-        assert!(got.iter().any(|r| r == row), "the space of a request has {row:?}: {got:?}");
-    }
-    assert!(got.iter().position(|r| r == "rename").unwrap() > got.iter().position(|r| r == "tell-enter").unwrap(), "rename and close are after them: {got:?}");
+    assert!(got.iter().any(|r| r == "request"), "the space of a request has its row: {got:?}");
+    assert!(!got.iter().any(|r| r == "tell" || r == "tell-enter"), "\"Tell the agent\" is an automation now: {got:?}");
+    assert!(got.iter().position(|r| r == "rename").unwrap() > got.iter().position(|r| r == "request").unwrap(), "rename and close are after it: {got:?}");
     let mut plain = window("requests-native");
     right_click(&mut plain, "space-sp1");
-    assert!(!rows(&plain).iter().any(|r| r == "request" || r == "tell"));
+    assert!(!rows(&plain).iter().any(|r| r == "request"));
 }
 
 #[test]

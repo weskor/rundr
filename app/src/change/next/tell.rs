@@ -19,7 +19,7 @@ const CODE: rune::TextStyle = rune::TextStyle::new(12.0, 440.0).mono().lh(18.0);
 
 /// Where the text goes, as one muted sentence, and the label of the button that sends it.
 pub fn target(s: &Rundr, space: &str) -> (String, String) {
-    let enter = if s.tell_setting(space).enter { "Then Enter is pressed: the agent acts on it." } else { "No Enter is pressed: you press it." };
+    let enter = "No Enter is pressed: you press it.";
     match choose(s.ask_agents(space)) {
         Choice::One(Agent { name, tab_title, .. }) => (format!("Typed into {name}, in the {tab_title} tab. {enter}"), format!("Type into {name}")),
         Choice::Many(agents) => (format!("This space has {} agents: you choose which one next. {enter}", agents.len()), "Choose an agent\u{2026}".to_owned()),

@@ -5171,15 +5171,12 @@ fn with_opener(body: impl FnOnce(&Run, &dyn Fn() -> Vec<String>)) {
     body(&run, &|| std::fs::read_to_string(&opened).unwrap_or_default().lines().map(str::to_owned).collect());
 }
 
-/// The head's "⋯" button and its menu (`overview-more-menu`: the risk as a label, then "Tell the agent", "Press Enter after it", a separator, "Walkthrough
-/// instructions…").
+/// The head's "⋯" button and its menu (`overview-more-menu`: "Walkthrough instructions…" alone; "Tell the agent" is an automation now).
 const MORE: &str = "overview-more";
 const MORE_MENU: &str = "overview-more-menu-menu";
-const MORE_TELL: &str = "overview-more-menu-item1";
-const MORE_ENTER: &str = "overview-more-menu-item2";
 
 #[test]
-fn the_overview_page_has_no_switches_and_its_head_has_a_more_menu_with_tell_the_agent_and_press_enter_and_the_risk_in_their_own_words() {
+fn the_overview_page_has_no_switches_and_its_head_has_a_more_menu_with_the_walkthrough_instructions_alone() {
     let run = wide();
     let tree = Script::new().tree_run(OVERVIEW, &run);
     for key in ["overview-tell", "overview-tell-on", "overview-tell-enter", "overview-tell-on-switch", "overview-tell-enter-switch", "overview-instructions"] {
@@ -5187,19 +5184,14 @@ fn the_overview_page_has_no_switches_and_its_head_has_a_more_menu_with_tell_the_
     }
     assert!(tree.elements().iter().all(|e| e["role"] != "switch"), "no switch on the page");
     let more = tree.with_key(MORE)[0];
-    assert_eq!((more["role"].as_str(), more["label"].as_str(), more["help"].as_str(), more["focusable"].as_bool()), (Some("button"), Some("More"), Some("Tell the agent and walkthrough instructions"), Some(false)));
+    assert_eq!((more["role"].as_str(), more["label"].as_str(), more["help"].as_str(), more["focusable"].as_bool()), (Some("button"), Some("More"), Some("Walkthrough instructions"), Some(false)));
     assert!(!tree.has(MORE_MENU), "closed until pressed");
     let (refresh, button) = (tree.rect("overview-refresh"), tree.rect(MORE));
     assert!(button[0] >= refresh[0] + refresh[2] && (button[1] - refresh[1]).abs() < 1.0, "beside Refresh, after it");
     let open = Script::new().tap(MORE).tree_run(OVERVIEW, &run);
-    for (key, label) in [(MORE_TELL, "Tell the agent"), (MORE_ENTER, "Press Enter after it")] {
-        let item = open.with_key(key);
-        assert_eq!((item.len(), item[0]["role"].as_str(), item[0]["label"].as_str()), (1, Some("menuitemcheckbox"), Some(label)));
-    }
     let words = open.elements().iter().filter_map(|e| e["text"].as_str()).collect::<Vec<_>>().join("\n");
-    assert!(words.contains("Text typed into an agent is an instruction to it."), "the risk is said over the two items");
-    assert!(words.contains("Presses Enter after the line: the agent acts without you"));
     assert!(words.contains("Walkthrough instructions\u{2026}"));
+    assert!(!words.contains("Tell the agent") && !words.contains("Press Enter"), "the switches are gone: {words}");
     let (menu, page) = (open.rect(MORE_MENU), open.rect("overview"));
     assert!(menu[0] >= page[0] && menu[0] + menu[2] <= page[0] + page[2] + 24.0, "the menu is inside the window, under the button: {menu:?}");
 }
@@ -5234,26 +5226,6 @@ fn the_more_menu_keeps_the_keys_that_move_it_and_closes_for_any_other_which_is_t
     let outside = at(&s);
     assert!(!outside.has(MORE_MENU) && outside.focused().is_none());
     assert_eq!(at(s.key("j")).page_offset(), 48.0, "the keys are the page's after it");
-}
-
-#[test]
-fn picking_a_switch_of_the_more_menu_keeps_it_open_and_turns_that_setting_and_the_next_key_of_the_view_closes_it() {
-    let run = wide();
-    let at = |s: &Script| s.tree_run(OVERVIEW, &run);
-    let mut s = Script::new();
-    s.tap(MORE);
-    // "Press Enter after it" only works with "Tell the agent" on: it cannot be picked (it takes no focus) until the first is.
-    assert_eq!(at(&s).with_key(MORE_ENTER)[0]["focusable"].as_bool(), Some(false));
-    s.tap(MORE_TELL);
-    let picked = at(&s);
-    assert!(picked.has(MORE_MENU), "a pick keeps the menu open");
-    assert_eq!(picked.with_key(MORE_ENTER)[0]["focusable"].as_bool(), Some(true), "Tell the agent is on, so the second can be picked");
-    s.tap(MORE_ENTER);
-    assert!(at(&s).has(MORE_MENU), "and so does a pick of the second");
-    s.key("j");
-    let after = at(&s);
-    assert!(!after.has(MORE_MENU) && after.focused().is_none());
-    assert_eq!(after.page_offset(), 48.0, "and `j` was the page's");
 }
 
 #[test]
@@ -6393,7 +6365,7 @@ fn a_question_is_copied_with_a_toast_where_the_space_has_no_agent_and_typed_wher
     }
     k.key("Enter");
     assert!(k.tree_run(READ, &read_at(READ_WIDE)).says("No agent in this space"));
-    // A space with an agent terminal, whose "Tell the agent" is off (the scene never turns it on): typed into it (the scene's terminal is a recorder:
+    // A space with an agent terminal (a question is the person's own press and needs no automation): typed into it (the scene's terminal is a recorder:
     // nothing reaches a core), with a button that shows the terminal.
     let mut s = Script::new();
     s.shifted("G").tap("read-question-1");

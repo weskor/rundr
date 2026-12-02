@@ -68,8 +68,7 @@ fn file_link_place(s: &Rundr, address: &str, path: &std::path::Path) -> crate::o
     crate::open_in::menu::Place::file(&path.to_string_lossy(), None, pane)
 }
 
-/// A space's: a new tab, its Changes view, the walkthrough instructions of its repository, its request (a space whose request is watched also has "Tell the
-/// agent" and "Press Enter after it" as checked rows, the same two as the Changes view's `⋯` menu), rename and close.
+/// A space's: a new tab, its Changes view, the walkthrough instructions of its repository, its request (a space whose request is watched also has "Open request in browser"), rename and close.
 pub fn space(s: &mut Rundr, space: &str, request: bool, at: [f32; 2], tx: &mut Tx) {
     let mut menu = Menu::new("Space").item(Item::new("tab", "New tab here")).item(Item::new("change", "Open change"));
     // The folder is read on this computer only: for a space on another machine the row is there and off, with its reason.
@@ -86,13 +85,7 @@ pub fn space(s: &mut Rundr, space: &str, request: bool, at: [f32; 2], tx: &mut T
         menu = menu.item(keyed(s, "worktree", crate::worktree_dialog::MENU_LABEL, "worktree.new"));
     }
     if request {
-        let tell = s.tell_setting(space);
-        menu = menu
-            .item(Item::new("request", "Open request in browser"))
-            .separator()
-            .item(Item::new("tell", "Tell the agent").checked(tell.on))
-            .item(Item::new("tell-enter", "Press Enter after it").checked(tell.enter).enabled(tell.on))
-            .separator();
+        menu = menu.item(Item::new("request", "Open request in browser")).separator();
     } else {
         menu = menu.separator();
     }
@@ -100,7 +93,7 @@ pub fn space(s: &mut Rundr, space: &str, request: bool, at: [f32; 2], tx: &mut T
     if let Some(place) = &place {
         menu = crate::open_in::menu::add(s, menu, place).separator();
     }
-    let menu = menu.item(Item::new("rename", "Rename")).separator().item(Item::new("close", "Close space").danger(true));
+    let menu = menu.item(Item::new("automations", "Automations for this workspace\u{2026}")).item(Item::new("rename", "Rename")).separator().item(Item::new("close", "Close space").danger(true));
     let space = space.to_owned();
     s.context_menu(menu, at, tx, move |s: &mut Rundr, picked, tx| {
         if let (Some(id), Some(place)) = (picked, &place)
@@ -115,8 +108,7 @@ pub fn space(s: &mut Rundr, space: &str, request: bool, at: [f32; 2], tx: &mut T
             Some("instructions") => s.run("change.instructions", json!({ "space": space }), tx),
             Some("worktree") => s.run("worktree.new", json!({ "space": space }), tx),
             Some("request") => s.run("request.open", json!({ "space": space }), tx),
-            Some("tell") => s.run("request.tell", json!({ "space": space }), tx),
-            Some("tell-enter") => s.run("request.tell_enter", json!({ "space": space }), tx),
+            Some("automations") => s.run("automations.open", json!({ "space": space }), tx),
             Some("rename") => s.run("space.rename", json!({ "id": space }), tx),
             Some("close") => s.run("space.close", json!({ "id": space }), tx),
             _ => {}

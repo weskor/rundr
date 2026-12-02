@@ -27,6 +27,9 @@ struct Entry {
     /// Other process names (or agents' 7501 app names) for this entry.
     #[serde(default, rename = "match")]
     also: Vec<String>,
+    /// The command that starts it (`["claude"]`): what Automations run for a fresh agent.
+    #[serde(default)]
+    run: Vec<String>,
 }
 
 /// How a terminal shows: from the agent's own report (`app`), else the program it runs (`argv`).
@@ -45,6 +48,16 @@ static TABLE: LazyLock<Table> = LazyLock::new(|| serde_json::from_str(BUILT_IN).
 
 fn table() -> &'static Table {
     &TABLE
+}
+
+/// The command that starts the agent `key` (`claude`), from the table.
+pub fn run_argv(key: &str) -> Option<Vec<String>> {
+    table().programs.get(key).map(|e| e.run.clone()).filter(|r| !r.is_empty())
+}
+
+/// The agents rundr knows how to start (`run` in the table): `(key, name)`, the one a fresh-agent automation names first.
+pub fn startable() -> Vec<(String, String)> {
+    table().programs.iter().filter(|(_, e)| !e.run.is_empty()).map(|(k, e)| (k.clone(), e.name.clone().unwrap_or_else(|| k.clone()))).collect()
 }
 
 /// The program for an agent's 7501 `app` and the argv of what runs.

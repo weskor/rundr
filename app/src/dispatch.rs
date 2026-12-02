@@ -64,6 +64,7 @@ impl Rundr {
         // What takes a person to a space, a tab, a pane, an agent or the Changes view leaves Settings first: the page is a place, and they are going somewhere else.
         if ["tab.", "space.", "pane.", "agent.", "terminal.", "change."].iter().any(|prefix| name.starts_with(prefix)) {
             self.close_settings();
+            self.close_autos();
         }
         let Some(command) = commands::find(name) else {
             return json!({ "error": format!("unknown command {name:?}") });
@@ -224,6 +225,12 @@ impl Rundr {
     /// Starts a terminal for `space`, on `on` (another machine) or here. An empty `cwd`: the
     /// machine's home. With no argv, that machine's core picks its own shell.
     pub fn spawn(&self, argv: Option<Vec<String>>, cwd: String, space: &str, ctx: &str, on: Option<&str>) -> Result<String, String> {
+        self.spawn_with(argv, cwd, space, ctx, on, json!({}))
+    }
+
+    /// [`Rundr::spawn`] with more labels on the terminal (a label is free-form `key=value` the core keeps with it: Automations stamp `rundr.automation` on the terminals they start, so the tabs
+    /// that are still open can be counted from the core's own records).
+    pub fn spawn_with(&self, argv: Option<Vec<String>>, cwd: String, space: &str, ctx: &str, on: Option<&str>, extra: Value) -> Result<String, String> {
         // A scene has no core: its new terminals are names only, so a script can split, open
         // tabs and spaces on top of one.
         if self.core.is_none() && crate::scenes::requested() {
@@ -235,7 +242,10 @@ impl Rundr {
         let argv = argv.unwrap_or_default();
         let cwd = Some(cwd).filter(|c| !c.is_empty());
         self.require_document(on)?;
-        let labels = json!({ "herdr.space": rundr_core::mirror::local(space, on), "herdr.tab": rundr_core::mirror::local(ctx, on) });
+        let mut labels = json!({ "herdr.space": rundr_core::mirror::local(space, on), "herdr.tab": rundr_core::mirror::local(ctx, on) });
+        if let (Some(map), Some(more)) = (labels.as_object_mut(), extra.as_object()) {
+            map.extend(more.clone());
+        }
         let addr = match core.run(argv.clone(), cwd.clone(), labels.clone(), on) {
             // An agent on a machine without `sh` (Windows): in its PowerShell instead.
             Err(e) if on.is_some() && argv.first().map(String::as_str) == Some("sh") && format!("{e:#}").contains("not found") => {
@@ -541,10 +551,15 @@ impl Rundr {
                         return self.fail("space.close ends its terminals: pass confirmed: true");
                     }
                     let panes: usize = p.tabs.iter().map(|c| c.root.panes().len()).sum();
-                    let detail = format!("{} \u{2014} {} tabs, {} terminals", self.model.space_name(p, &self.home()), p.tabs.len(), panes);
+                    let mut detail = format!("{} \u{2014} {} tabs, {} terminals", self.model.space_name(p, &self.home()), p.tabs.len(), panes);
+                    if let Some(line) = self.autos_space_forgetting(&id) {
+                        detail.push_str(&format!("\n{line}"));
+                    }
                     self.confirm("Close space?", &detail, "Close space", "space.close", json!({ "id": id, "confirmed": true }));
                     return;
                 }
+                // Its automations' own overrides and state go with it (the confirm said so).
+                self.autos_forget_space(&id);
                 let addrs = self.model.remove_space(&id);
                 self.kill(&addrs);
             }
@@ -1044,26 +1059,6 @@ impl Rundr {
                 }
                 return;
             }
-            "request.tell" | "request.tell_enter" => {
-                let Some(id) = owned(a, "space").or_else(|| self.model.active.clone()) else { return self.fail("no space to tell the agent of") };
-                if self.model.space(&id).is_none() {
-                    return self.fail(format!("no space {id:?}"));
-                }
-                let now = self.tell_setting(&id);
-                let enter = name == "request.tell_enter";
-                let current = if enter { now.enter } else { now.on };
-                let value = match arg(a, "value").unwrap_or("toggle") {
-                    "on" => true,
-                    "off" => false,
-                    "toggle" => !current,
-                    other => return self.fail(format!("{name}: value is on, off or toggle, not {other:?}")),
-                };
-                if enter && value && !now.on {
-                    return self.fail("turn on Tell the agent first");
-                }
-                self.set_tell(&id, (!enter).then_some(value), enter.then_some(value));
-                return;
-            }
             "requests.refresh" => {
                 if let Err(e) = self.refresh_requests() {
                     return self.fail(e);
@@ -1103,6 +1098,25 @@ impl Rundr {
                 } else {
                     self.open_settings(section);
                 }
+                return;
+            }
+            "automations.open" => {
+                let space = arg(a, "space").map(str::to_owned);
+                // The key and the sidebar's row open the page, and press again to go back; a space asked for opens on its own layer.
+                if self.autos.is_open() && space.is_none() {
+                    self.close_autos();
+                } else {
+                    let workspace = space.as_deref().and_then(|sp| self.autos_key_of_space(sp));
+                    self.open_autos(workspace);
+                }
+                return;
+            }
+            "automations.pause_all" => {
+                self.autos_run_all(false);
+                return;
+            }
+            "automations.resume_all" => {
+                self.autos_run_all(true);
                 return;
             }
             "app.reset" => self.reset(),

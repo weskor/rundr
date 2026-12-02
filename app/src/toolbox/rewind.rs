@@ -9,7 +9,7 @@
 //! - **Save** (the button, Ctrl+S) writes the selected stretch as a folder, `$RUNDR_HOME/rewind/<milliseconds>/`: `summary.md`, `trace.jsonl` (every keyed element's rect and
 //!   opacity per frame, motion-lint's format) and `contact.png` (a contact sheet drawn from the recorded rects). The window stays frozen.
 //! - **Send** (the button, Return in the note) writes the same folder and types its path into the front space's agent terminal through the Changes view's ask seam
-//!   (`requests::ask`: plain text, no Enter unless the space's "Press Enter after it" is on, a terminal the person typed in a moment ago is left alone, the clipboard where the
+//!   (`requests::ask`: plain text and no Enter, a terminal the person typed in a moment ago is left alone, the clipboard where the
 //!   space has no agent that can be typed into), then puts the scrubber away. Nothing is sent to a model by rundr.
 //!
 //! **What a folder holds.** Geometry and names, never pixels and never text: no terminal content, no scrollback, no file text. The names are the window's element keys, which

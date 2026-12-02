@@ -1,0 +1,18 @@
+{
+  "source": "OpenCode packages/core/test/automation.test.ts (db1d557f): the inputs its tests create automations from, with the session ids dropped (rundr names terminals). `valid: false` ones are what OpenCode's own checks refuse.",
+  "license": "MIT, Copyright (c) 2025 opencode (see THIRD_PARTY_NOTICES.md)",
+  "inputs": [
+    { "title": "at, relative", "valid": true, "request": { "name": "at", "trigger": { "type": "at", "at": "in 5 minutes" }, "action": { "type": "prompt", "prompt": "check the build" } } },
+    { "title": "at, an instant", "valid": true, "request": { "name": "at", "trigger": { "type": "at", "at": "2026-10-27T09:00:00.000Z" }, "action": { "type": "prompt", "prompt": "check the build", "to": { "session": "t2" } } } },
+    { "title": "at, a wall-clock time in a zone", "valid": true, "request": { "name": "at", "trigger": { "type": "at", "at": "2026-10-27T09:00", "tz": "America/New_York" }, "action": { "type": "prompt", "prompt": "at" } } },
+    { "title": "every minute", "valid": true, "request": { "name": "every", "trigger": { "type": "every", "every": "1 minute" }, "action": { "type": "prompt", "prompt": "nudge", "to": { "session": "t9" } } } },
+    { "title": "a fresh agent for each run", "valid": true, "request": { "name": "triage", "trigger": { "type": "every", "every": "1 minute" }, "action": { "type": "prompt", "prompt": "triage the inbox", "to": { "subagent": "helper" } } } },
+    { "title": "cron", "valid": true, "request": { "name": "weekdays", "trigger": { "type": "cron", "cron": "0 9 * * 1-5", "tz": "Europe/Paris" }, "action": { "type": "prompt", "prompt": "stand up" } } },
+    { "title": "code with args", "valid": true, "request": { "name": "code", "trigger": { "type": "every", "every": "1 minute" }, "action": { "type": "code", "code": "if (runs < 2) return; return { done: true, send: { prompt: \"Three checks elapsed. Review the build.\" } }", "args": { "limit": 3 } } } },
+    { "title": "shell (rundr gates it; OpenCode creates it)", "valid": true, "request": { "name": "shell", "trigger": { "type": "every", "every": "1 hour" }, "action": { "type": "shell", "command": "echo x" } } },
+    { "title": "expires", "valid": true, "request": { "name": "short", "trigger": { "type": "every", "every": "10 minutes" }, "action": { "type": "prompt", "prompt": "x" }, "expires": "in 8 hours" } },
+    { "title": "an empty code", "valid": false, "why": "The code is empty", "request": { "name": "x", "trigger": { "type": "every", "every": "1 hour" }, "action": { "type": "code", "code": "" } } },
+    { "title": "an empty prompt", "valid": false, "why": "The prompt is empty", "request": { "name": "x", "trigger": { "type": "every", "every": "1 hour" }, "action": { "type": "prompt", "prompt": "  " } } },
+    { "title": "no name", "valid": false, "why": "A name is needed", "request": { "name": " ", "trigger": { "type": "every", "every": "1 hour" }, "action": { "type": "prompt", "prompt": "x" } } }
+  ]
+}

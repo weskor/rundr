@@ -50,6 +50,14 @@ the list of variant names, and a table of `state × event → outcome` (`"ignore
 | `app/src/change/refresh/drift.rs` | a view's pinned range against the repository's: a look, a refresh | `change/refresh.rs` |
 | `app/src/machine_add/target.rs` | one machine being added (one instance per target) | `machine_add.rs` |
 | `app/src/files/pass.rs` | when the Files pane looks at the disk again | `files/fresh.rs` |
+| `app/src/requests/phase.rs` | how a space's request polls are going: back-off, given up after 8 hard failures | `requests.rs` |
+| `crates/rundr-automations/src/timer.rs` | an automation's timer: due, late, retry, expired | `engine/route.rs` |
+| `crates/rundr-automations/src/run.rs` | one run of an automation: prepare, deliver or shell, commit | `engine/route.rs` |
+| `crates/rundr-automations/src/deliver.rs` | a workspace's delivery: one a minute, quiet while you type, join, wait, start an agent | `engine/route.rs` |
+| `crates/rundr-automations/src/sources/agent.rs` | an agent's events: stopped, needs input, idle for minutes | `engine/route.rs` |
+| `crates/rundr-automations/src/sources/git.rs` | a checkout's git events: target moved, behind, tree dirty or clean | `engine/route.rs` |
+| `app/src/autopage/mode.rs` | what the Automations page is doing: browsing, editing, asking to discard, delete, run now, show an output, forget a workspace, resume one that presses Enter | `autopage/actions.rs` |
+| `app/src/autopage/mark.rs` | the mark an automation leaves on a terminal: a typed line that waits, a sent one; cleared when the person submits or clears the line | `automations.rs`, `autopage/actions.rs` |
 
 ### Guardrail
 

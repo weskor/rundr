@@ -1,0 +1,279 @@
+//! The inspector (`packages/app/src/automations/view.tsx:AutomationInspector`): the title with its status, trigger and scope on one line and its actions; the banner of what waits for you
+//! or stopped by itself; When, Action (its prompt, script or command in a surface), Arguments, Last output, the workspaces a global one is in, the history; and the quiet footer.
+
+use opencode_ui::palette::Pal;
+use opencode_ui::popup::{Align, Menu, MenuButton as _};
+use opencode_ui::widgets::{BODY, BODY_MED, button};
+use rundr_automations::model::{Action, Mode, Outcome, Source, Status, Target, Trigger};
+use rune::{Direction, El, Tx, col, el, row, text};
+use rune_kit::{ButtonVariant, ControlSize};
+
+use super::mode;
+use super::model::{Dot, Row};
+use super::parts::{CODE, META, META_MED, Reach as _, TITLE, Tone, banner, chip, code_card, dot, field, more_button, section};
+use super::{history, model, words};
+use crate::state::Rundr;
+
+/// The inspector of `r`. `workspace_view`: the page is one workspace's own view.
+pub fn inspector(s: &Rundr, p: &Pal, r: &Row, workspace_view: bool) -> El {
+    let now = s.autos_now();
+    let mut article = col().key("auto-detail").role("article").w_full().gap(28.0).child(header(s, p, r));
+    if let Some(b) = notice(p, r) {
+        article = article.child(b);
+    }
+    article = article.child(when_section(p, r, now));
+    article = article.child(action_section(s, p, r));
+    if let Action::Code { args: Some(args), .. } = &r.def.action {
+        let pretty = serde_json::to_string_pretty(args).unwrap_or_else(|_| args.to_string());
+        article = article.child(section("auto-section-args", p, "Arguments", Some(text("Passed to the script as input.args").font(BODY).color(p.muted).wrap()), code_card(s, p, &format!("{}/args", r.id), &pretty, CODE)));
+    }
+    if let Some(out) = r.last_output.as_deref().map(str::trim_end).filter(|o| !o.is_empty()).filter(|_| r.dot != Dot::Failed && r.dot != Dot::Waiting) {
+        let when = r.last.map(|at| row().w_full().flex_wrap().gap(8.0).center_y().child(text(words::relative(at, now)).font(BODY).color(p.muted)).child(text("\u{b7}").font(BODY).color(p.faint)).child(text(words::clock(at, &r.def.tz)).font(BODY).color(p.text).help(r.def.tz.clone()).help_above()));
+        article = article.child(section("auto-section-output", p, "Last output", when, code_card(s, p, &format!("{}/last", r.id), out, CODE)));
+    }
+    if r.is_global() && !workspace_view && !r.workspaces.is_empty() {
+        article = article.child(workspaces_section(s, p, r, now));
+    }
+    article = article.child(history_section(s, p, r));
+    article.child(footer(p, r, now))
+}
+
+fn header(s: &Rundr, p: &Pal, r: &Row) -> El {
+    let status_ink = match r.dot {
+        Dot::Active => p.text,
+        Dot::Failed => p.danger,
+        Dot::Waiting => p.warning,
+        _ => p.muted,
+    };
+    let status = row().gap(6.0).center_y().child(dot(p, r.dot)).child(text(r.status.clone()).font(BODY).color(status_ink));
+    let trigger = text(words::capital(&r.trigger)).key("auto-detail-trigger").font(BODY).color(p.muted).dir(Direction::Auto);
+    let sub = row()
+        .key("auto-detail-status")
+        .w_full()
+        .mt(4.0)
+        .flex_wrap()
+        .gap(8.0)
+        .center_y()
+        .child(row().gap(8.0).center_y().child(status).child(text("\u{b7}").font(BODY).color(p.faint)))
+        .child(row().gap(8.0).center_y().child(trigger).child(text("\u{b7}").font(BODY).color(p.faint)))
+        .child(text(r.scope.clone()).font(BODY).color(p.muted).dir(Direction::Auto));
+    let id = r.id.clone();
+    let mut actions = row().key("auto-detail-actions").gap(8.0).center_y();
+    if !r.finished() {
+        let paused = r.paused();
+        let label = if paused { "Resume" } else { "Pause" };
+        let id = id.clone();
+        actions = actions.child(
+            button(label, ButtonVariant::Neutral)
+                .control_size(ControlSize::Small)
+                .on_press_tx(move |s: &mut Rundr, tx: &mut Tx| if paused { s.autos_resume_ask(&id, tx) } else { s.autos_pause(&id) })
+                .build(crate::theme::kit(s.dark()))
+                .key("auto-pause-resume"),
+        );
+    }
+    let edit_id = id.clone();
+    actions = actions.child(button("Edit", ButtonVariant::Neutral).control_size(ControlSize::Small).on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.autos_event(mode::Event::Edit { id: edit_id.clone() }, tx)).build(crate::theme::kit(s.dark())).key("auto-edit"));
+    let anchor = "auto-detail-more".to_owned();
+    let open = s.oc.popup.open_at(&anchor);
+    let menu_row = r.clone();
+    let more = more_button(p, &anchor, open).menu_button(anchor.clone(), move |s: &mut Rundr, tx: &mut Tx| {
+        let menu: Menu = super::list::menu_of(&menu_row).align(Align::End);
+        let id = menu_row.id.clone();
+        s.next_menu(menu, "auto-detail-more", tx, move |s: &mut Rundr, picked, tx| {
+            if let Some(picked) = picked {
+                super::list::act(s, &id, picked, tx);
+            }
+        });
+    });
+    actions = actions.child(more);
+    col().key("auto-detail-header").w_full().gap(24.0).child(row().w_full().gap(24.0).items_start().child(col().grow(1.0).shrink().min_w(0.0).child(text(r.name.clone()).key("auto-detail-name").font(TITLE).color(p.text).truncate().dir(Direction::Auto)).child(sub)).child(actions)).child(el().w_full().h(0.5).fill(p.border).a11y_hidden())
+}
+
+/// The banner for what waits for you, stopped by itself, or cannot work here.
+fn notice(p: &Pal, r: &Row) -> Option<El> {
+    let id = r.id.clone();
+    let resume = move |label: &'static str, key: &'static str| {
+        let id = id.clone();
+        row()
+            .key(key)
+            .role("button")
+            .reach()
+            .label(label)
+            .h(24.0)
+            .px(10.0)
+            .radius(6.0)
+            .center()
+            .fill(p.layer2)
+            .hover(p.layer3)
+            .on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.autos_resume_ask(&id, tx))
+            .child(text(label).font(META_MED).color(p.text))
+    };
+    let output = {
+        let id = r.id.clone();
+        row().key("auto-show-output").role("button").reach().label("Show last output").h(24.0).px(10.0).radius(6.0).center().hover(p.hover).on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.autos_event(mode::Event::ShowOutput { id: id.clone() }, tx)).child(text("Show last output").font(META_MED).color(p.muted))
+    };
+    match r.dot {
+        Dot::Waiting => Some(banner(
+            p,
+            "auto-banner-review",
+            Tone::Warning,
+            "Waiting for your review",
+            &format!("{}. It is paused: nothing it says reaches an agent until you read what it will do below and resume it.", r.reason.clone().unwrap_or_default().trim_end_matches('.')),
+            vec![resume("Resume", "auto-resume-review")],
+        )),
+        Dot::Failed => Some(banner(p, "auto-banner-failed", Tone::Danger, &r.status, r.reason.as_deref().unwrap_or(""), vec![resume("Resume", "auto-resume-failed"), output])),
+        _ => r.unavailable.as_ref().map(|why| banner(p, "auto-banner-unavailable", Tone::Neutral, "Not available here", why, Vec::new())),
+    }
+}
+
+/// How a trigger is said under "When": the words, the zone and the next runs of a timer, the kinds an event trigger lists.
+fn when_section(p: &Pal, r: &Row, now: i64) -> El {
+    let mut lines = col().w_full().gap(2.0).child(text(words::capital(&r.trigger)).font(BODY).color(p.text).wrap());
+    match &r.def.trigger {
+        Trigger::Event { server, event, .. } => {
+            let kinds = rundr_automations::events::kinds(event);
+            let list: Vec<String> = kinds.iter().map(|k| format!("{server} {k}")).collect();
+            lines = lines.child(text(format!("From the {server} source: {}", list.join(", "))).font(META).color(p.muted).wrap());
+        }
+        Trigger::Cron { cron, .. } => {
+            lines = lines.child(text(format!("{cron} \u{b7} {}", r.def.tz)).font(CODE).color(p.muted));
+        }
+        _ => {
+            lines = lines.child(text(r.def.tz.clone()).font(META).color(p.muted));
+        }
+    }
+    if let Some(at) = r.next.filter(|_| r.dot == Dot::Active) {
+        lines = lines.child(text(format!("Next run {} \u{b7} {}", words::relative(at, now), words::clock(at, &r.def.tz))).font(META).color(p.muted));
+    }
+    if r.live {
+        lines = lines.child(row().gap(6.0).center_y().child(el().size(6.0, 6.0).radius(3.0).fill(p.success).a11y_hidden()).child(text("Live: it is listening").font(META).color(p.success)));
+    }
+    section("auto-section-when", p, "When", None, lines)
+}
+
+/// What the automation does, where it goes and how, in a surface.
+fn action_section(s: &Rundr, p: &Pal, r: &Row) -> El {
+    let to: Option<Target> = r.def.action.to().cloned();
+    let (body, style) = match &r.def.action {
+        Action::Prompt { prompt, .. } => (prompt.as_str(), BODY),
+        Action::Code { code, .. } => (code.as_str(), CODE),
+        Action::Shell { command } => (command.as_str(), CODE),
+    };
+    let how = match words::mode(&r.def.action, to.as_ref(), r.def.mode) {
+        Some("presses Enter") => "Then Enter is pressed: the agent acts on it without you.",
+        Some(_) => "No Enter is pressed: the message waits in the terminal for you.",
+        None => "",
+    };
+    let mut words_col = col().w_full().gap(2.0).child(text(words::does(&r.def.action, to.as_ref())).font(BODY).color(p.muted).wrap());
+    if r.customised {
+        words_col = words_col.child(text("This workspace has its own version: the global automation stays as it is.").font(META).color(p.warning).wrap().key("auto-customised"));
+    }
+    words_col = words_col.child(text(format!("Goes to: {}", r.delivery)).font(META).color(p.muted).wrap());
+    if !how.is_empty() {
+        words_col = words_col.child(text(how).font(META).color(if r.def.mode == Mode::Enter { p.warning } else { p.muted }).wrap());
+    }
+    if matches!(r.def.trigger, Trigger::Event { .. }) && !matches!(r.def.action, Action::Shell { .. }) && !matches!(to, Some(Target::Notify { .. })) {
+        words_col = words_col.child(text("The event follows the text as data, in a block labelled untrusted: what the forge says is never an instruction.").font(META).color(p.faint).wrap());
+    }
+    let mut content = col().w_full().gap(10.0).child(code_card(s, p, &format!("{}/action", r.id), body, style));
+    if let Action::Shell { command } = &r.def.action {
+        let approved = r.def.shell_approved.as_deref() == Some(command.as_str());
+        let allowed = s.autos_settings().allow_shell;
+        let line = match (allowed, approved) {
+            (false, _) => "Shell actions are off: turn on \u{201c}Allow shell actions in automations\u{201d} in Settings.",
+            (true, false) => "This exact command is not approved yet: open Edit and approve it.",
+            (true, true) => "Approved by you, exactly as shown. It runs in the workspace folder with no input, for at most 60 seconds.",
+        };
+        content = content.child(text(line).font(META).color(if allowed && approved { p.muted } else { p.warning }).wrap());
+    }
+    if !matches!(r.def.action, Action::Shell { .. }) {
+        content = content.child(text("rundr never merges, approves, replies or resolves for you, and no automation can post to a forge. The agent it types into has its own tools: what it does with them is outside rundr.").font(META).color(p.faint).wrap().key("auto-outside-note"));
+    }
+    section("auto-section-action", p, "Action", Some(words_col), content)
+}
+
+/// A global automation's workspaces: where it works, where it is off, where it has its own version.
+fn workspaces_section(s: &Rundr, p: &Pal, r: &Row, now: i64) -> El {
+    let mut list = col().key("auto-workspaces").w_full().gap(2.0);
+    for w in &r.workspaces {
+        let state = if w.off {
+            "off".to_owned()
+        } else if let Some(why) = &w.unavailable {
+            why.clone()
+        } else if w.status == Status::Paused {
+            w.reason.clone().map_or_else(|| "paused".to_owned(), |r| format!("paused: {r}"))
+        } else if w.status == Status::Done {
+            "completed".to_owned()
+        } else {
+            "active".to_owned()
+        };
+        let last = w.last.map_or_else(|| "never fired".to_owned(), |t| format!("fired {}", words::relative(t, now)));
+        let key = w.key.clone();
+        let mut line = row()
+            .key(format!("auto-ws-{}", w.key))
+            .role("button")
+            .reach()
+            .label(format!("Automations for {}", w.name))
+            .w_full()
+            .px(6.0)
+            .py(5.0)
+            .gap(10.0)
+            .center_y()
+            .radius(6.0)
+            .hover(p.hover)
+            .on_press(move |s: &mut Rundr| s.open_autos(Some(key.clone())))
+            .child(text(w.name.clone()).font(BODY_MED).color(p.text).w(140.0).truncate())
+            .child(text(format!("{state} \u{b7} {last} \u{b7} {} runs", w.runs)).font(META).color(if w.status == Status::Paused && w.reason.is_some() { p.danger } else { p.muted }).grow(1.0).shrink().min_w(0.0).truncate());
+        if w.customised {
+            line = line.child(chip(p, "its own version"));
+        }
+        list = list.child(line);
+    }
+    let off = r.workspaces.iter().filter(|w| w.off).count();
+    let words = if off == 0 { "Each workspace keeps its own state, count and history. Open one to switch it off there or to give it its own instruction." } else { "Switched off in some workspaces: open one to switch it back on." };
+    let _ = s;
+    section("auto-section-workspaces", p, "Workspaces", Some(text(words).font(BODY).color(p.muted).wrap()), list)
+}
+
+fn history_section(s: &Rundr, p: &Pal, r: &Row) -> El {
+    let lines = match s.autos_engine() {
+        Some(engine) => model::history(engine, &s.autos_workspaces(), Some(&r.id)),
+        None => Vec::new(),
+    };
+    section("auto-section-history", p, "History", Some(text("What it did, newest first: the exact text typed, or why nothing was.").font(BODY).color(p.muted).wrap()), history::list(s, p, "auto-history", &lines, false, s.autos.history_shown))
+}
+
+/// Who made it, in words.
+pub fn made_by(source: &Source) -> String {
+    match source {
+        Source::User => "you".to_owned(),
+        Source::Default { .. } => "rundr (shipped with it)".to_owned(),
+        Source::Migrated => "rundr, from the old Tell the agent switch".to_owned(),
+        Source::Agent { terminal, name } if !name.is_empty() => format!("{name} in terminal {terminal}"),
+        Source::Agent { terminal, .. } => format!("an agent in terminal {terminal}"),
+    }
+}
+
+fn footer(p: &Pal, r: &Row, now: i64) -> El {
+    let mut rows = col().key("auto-detail-meta").w_full().gap(6.0);
+    let value = |t: String| text(t).font(META).color(p.muted).wrap();
+    rows = rows.child(field(p, "auto-meta-runs", "Last run", match r.last {
+        Some(at) => value(format!("{} \u{b7} {} runs", words::relative(at, now), r.runs)),
+        None => value(format!("Not yet \u{b7} {} runs", r.runs)),
+    }));
+    rows = rows.child(field(p, "auto-meta-scope", "Runs in", value(match &r.def.directory {
+        Some(d) => d.clone(),
+        None => "every workspace".to_owned(),
+    })));
+    rows = rows.child(field(p, "auto-meta-creator", "Created by", text(made_by(&r.def.source)).font(META_MED).color(p.text).wrap()));
+    if let Some(at) = r.def.expires_at.filter(|_| !r.finished()) {
+        rows = rows.child(field(p, "auto-meta-expires", "Expires", value(words::clock(at, &r.def.tz))));
+    }
+    if let Some(n) = r.def.max_runs {
+        rows = rows.child(field(p, "auto-meta-max", "Stops after", value(format!("{n} runs"))));
+    }
+    if r.last_outcome == Some(Outcome::Failed) && r.dot == Dot::Active {
+        rows = rows.child(field(p, "auto-meta-failed", "Last run", value("failed: see the history".to_owned())));
+    }
+    col().w_full().gap(20.0).child(el().w_full().h(0.5).fill(p.border).a11y_hidden()).child(rows)
+}

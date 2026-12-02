@@ -16,6 +16,7 @@
 //! A story is a [`Story`]: its name, its group, a line on what it shows, the scene its state starts from (a component that draws a part of the Changes view needs that view's data), and
 //! the function that draws it. The stage is the element keyed `story-stage`; a script finds what a story marks with `story-<name>-…` keys.
 
+mod automations;
 mod controls;
 mod overlays;
 mod review;
@@ -74,7 +75,7 @@ pub const ORDER: &str = include_str!("ORDER");
 
 /// Every story: the order of this list is the order of [`ORDER`].
 pub fn all() -> Vec<&'static Story> {
-    [controls::STORIES, overlays::STORIES, status::STORIES, review::STORIES, tools::STORIES].into_iter().flatten().collect()
+    [controls::STORIES, overlays::STORIES, status::STORIES, review::STORIES, tools::STORIES, automations::STORIES].into_iter().flatten().collect()
 }
 
 pub fn find(name: &str) -> Option<&'static Story> {

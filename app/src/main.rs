@@ -6,6 +6,8 @@
 mod activity;
 mod agents;
 mod alerts;
+mod autopage;
+mod automations;
 mod change;
 mod commands;
 mod core_sync;
@@ -74,6 +76,10 @@ fn init() -> Rundr {
     // A scene is its own state; it never meets a core.
     if !scenes::requested() {
         s.connect();
+        s.automations_open();
+    } else if scenes::seam("RUNDR_AUTOMATIONS").is_some() {
+        // A scene that proves Automations opens the engine under its own (temporary) config folder.
+        s.automations_open();
     }
     s
 }
@@ -143,10 +149,20 @@ fn main() {
     // `rundr explain …` is a command line, not a window: run it and leave before anything else (no GPU, no core
     // connection, no settings read).
     let mut args = std::env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned());
-    if args.next().as_deref() == Some("explain") {
-        let rest: Vec<String> = args.collect();
-        let mut io = rundr_explain::cli::Io::from_process();
-        std::process::exit(rundr_explain::cli::run(&rest, &mut io));
+    match args.next().as_deref() {
+        Some("explain") => {
+            let rest: Vec<String> = args.collect();
+            let mut io = rundr_explain::cli::Io::from_process();
+            std::process::exit(rundr_explain::cli::run(&rest, &mut io));
+        }
+        // `rundr automations …` (what a person reads and tests) and `rundr automation …` (what an agent creates with): also command lines.
+        Some(family @ ("automations" | "automation")) => {
+            let family = family.to_owned();
+            let rest: Vec<String> = args.collect();
+            let mut io = rundr_automations::cli::Io::from_process();
+            std::process::exit(rundr_automations::cli::run(&family, &rest, &mut io));
+        }
+        _ => {}
     }
     // `--list-stories` lists the story playground's components and leaves; `--story NAME` is `--scene story` for that story (`stories`).
     let argv: Vec<String> = std::env::args().skip(1).collect();

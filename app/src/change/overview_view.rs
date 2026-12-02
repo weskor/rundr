@@ -141,32 +141,22 @@ fn refresh_button(s: &Rundr, k: &Kit, fetching: bool) -> El {
     b
 }
 
-/// The menu's least width: "Press Enter after it" and its one-line explanation whole.
-const MORE_W: f32 = 380.0;
+/// The menu's least width.
+const MORE_W: f32 = 240.0;
 /// The head's "⋯" button, and the kit's menu under it: the keys of its items are `overview-more-menu-item{n}` (what the tests find them by).
 pub const MORE: &str = "overview-more";
 #[cfg(test)]
 pub const MORE_MENU: &str = "overview-more-menu-menu";
-/// With a request: the risk (a label, entry 0), "Tell the agent", "Press Enter after it", a separator, "Walkthrough instructions…".
+/// The menu is "Walkthrough instructions…" alone.
 #[cfg(test)]
-pub const MORE_TELL: &str = "overview-more-menu-item1";
-#[cfg(test)]
-pub const MORE_ENTER: &str = "overview-more-menu-item2";
-#[cfg(test)]
-pub const MORE_INSTRUCTIONS: &str = "overview-more-menu-item4";
-/// Without a request the menu is the instructions alone.
-#[cfg(test)]
-pub const MORE_INSTRUCTIONS_ALONE: &str = "overview-more-menu-item0";
+pub const MORE_INSTRUCTIONS: &str = "overview-more-menu-item0";
 
-/// The head's "⋯" menu: "Tell the agent" and "Press Enter after it" (the space's choice, `requests::tell`, the same commands as the space's
-/// right-click menu; both off until turned on, the second only works with the first on) as checked items with what each does under its words and the
-/// risk (text typed into an agent is an instruction to it) said above them, and "Walkthrough instructions…", which opens the dialog. A pick of a
-/// switch keeps the menu open; the button does not take the keyboard, and while it is open a key the menu does not use closes it and goes to the
-/// view ([`Rundr::change_options_key`], as in the Diff options' menu). None where it would be empty (no request and no repository). `with_tell`: the
-/// page has a request.
-fn more_menu(s: &Rundr, v: &ChangeView, k: &Kit, space: &str, with_tell: bool, layer: &mut Vec<El>) -> Option<El> {
+/// The head's "⋯" menu: "Walkthrough instructions…", which opens the dialog. A pick keeps the menu open; the button does not take the keyboard, and while it is open a key the menu does not
+/// use closes it and goes to the view ([`Rundr::change_options_key`], as in the Diff options' menu). None where there is no change to write instructions for. ("Tell the agent" was in this
+/// menu: it is now an automation, `rundr-automations`.)
+fn more_menu(s: &Rundr, v: &ChangeView, k: &Kit, space: &str, layer: &mut Vec<El>) -> Option<El> {
     let instructions = v.all_ref().change.is_some();
-    if !with_tell && !instructions {
+    if !instructions {
         return None;
     }
     let button = IconButton::new(&ic::OUTLINE_DOTS)
@@ -177,22 +167,8 @@ fn more_menu(s: &Rundr, v: &ChangeView, k: &Kit, space: &str, with_tell: bool, l
         .on_press_tx(|s: &mut Rundr, _tx: &mut Tx| s.change_options_open = !s.change_options_open)
         .build(k)
         .key(MORE);
-    let button = views::tip(leaves_keys(button), "Tell the agent and walkthrough instructions");
+    let button = views::tip(leaves_keys(button), "Walkthrough instructions");
     let mut menu = Menu::new("overview-more-menu").trigger(button).open(s.change_options_open).min_width(MORE_W).placement(Placement::BottomEnd).gutter(space::XS).on_close(|s: &mut Rundr| s.change_options_open = false);
-    if with_tell {
-        let setting = s.tell_setting(space);
-        let toggle = |command: &'static str, on: bool| {
-            let target = space.to_owned();
-            move |s: &mut Rundr, tx: &mut Tx| s.run(command, json!({ "space": target, "value": if on { "off" } else { "on" } }), tx)
-        };
-        menu = menu
-            .group_label(crate::requests::tell::RISK)
-            .item(MenuItem::new("Tell the agent").description(crate::requests::tell::DETAIL).checked(setting.on).on_select_tx(toggle("request.tell", setting.on)))
-            .item(MenuItem::new("Press Enter after it").description(crate::requests::tell::ENTER_DETAIL).checked(setting.enter).disabled(!setting.on).on_select_tx(toggle("request.tell_enter", setting.enter)));
-        if instructions {
-            menu = menu.separator();
-        }
-    }
     if instructions {
         let target = space.to_owned();
         menu = menu.item(MenuItem::new(super::instructions::BUTTON_LABEL).on_select_tx(move |s: &mut Rundr, tx: &mut Tx| {
@@ -212,8 +188,8 @@ fn more_menu(s: &Rundr, v: &ChangeView, k: &Kit, space: &str, with_tell: bool, l
 }
 
 /// The head's tools, at the right of the title: Refresh (with the kit's spinner while the request is read) and the "⋯" menu.
-fn head_tools(s: &Rundr, v: &ChangeView, k: &Kit, space: &str, with_tell: bool, fetching: bool, layer: &mut Vec<El>) -> El {
-    row().key("overview-tools").gap(space::XS).center_y().child(refresh_button(s, k, fetching)).children(more_menu(s, v, k, space, with_tell, layer))
+fn head_tools(s: &Rundr, v: &ChangeView, k: &Kit, space: &str, fetching: bool, layer: &mut Vec<El>) -> El {
+    row().key("overview-tools").gap(space::XS).center_y().child(refresh_button(s, k, fetching)).children(more_menu(s, v, k, space, layer))
 }
 
 /// What the watcher's last failure says, and, once the request was given up on after 8 failed reads in a row, what to do.
@@ -265,7 +241,7 @@ fn request_head(s: &Rundr, v: &ChangeView, k: &Kit, space: &str, info: &RequestI
     } else {
         row().key("overview-open").h(layout::control::SMALL).px(space::XS).ml(-space::XS).center().child(number)
     };
-    name = name.child(number).child(text(title.to_owned()).font(ty::page_title(k)).color(c.text_base).key("title").wrap().grow(1.0).min_w(0.0)).child(head_tools(s, v, k, space, true, fetching, layer));
+    name = name.child(number).child(text(title.to_owned()).font(ty::page_title(k)).color(c.text_base).key("title").wrap().grow(1.0).min_w(0.0)).child(head_tools(s, v, k, space, fetching, layer));
     let mut state = row().key("overview-state").w_full().gap(space::SM).center_y().flex_wrap().gaps(space::XS, space::SM);
     let mut word = text(words.clone()).font(k.ty.small_medium).color(tone).single_line().key("state");
     if let Some(tip) = checks_tip(Some(info), details) {
@@ -565,7 +541,7 @@ pub fn build(s: &Rundr, v: &ChangeView, k: &Kit, space: &str, layer: &mut Vec<El
                 (None, _) => "No open request for this branch".to_owned(),
             };
             let mut head = col().key("overview-head").w_full().gap(space::SM);
-            head = head.child(row().key("overview-title").w_full().gap(space::SM).items_start().child(text(subject.to_owned()).font(ty::page_title(k)).color(c.text_base).key("title").wrap().grow(1.0).min_w(0.0)).child(head_tools(s, v, k, space, false, fetching, layer)));
+            head = head.child(row().key("overview-title").w_full().gap(space::SM).items_start().child(text(subject.to_owned()).font(ty::page_title(k)).color(c.text_base).key("title").wrap().grow(1.0).min_w(0.0)).child(head_tools(s, v, k, space, fetching, layer)));
             head = head.child(text(none).font(k.ty.small).color(c.text_muted).key("overview-none").wrap());
             page = page.child(head);
             let description = if body.trim().is_empty() { quiet(k, "overview-no-description", "No description.") } else { description_body(v, k, space, body, "") };

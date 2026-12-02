@@ -2,7 +2,7 @@
 //! (`menu-v2`: a 6 pt surface on `layer1`, submenus beside their row, the keys that do the same as keycaps at the row's end, a check at the right). Each entry
 //! runs the command it always had (a key, the palette and a press are one path), none of them starts a generation or a send by itself: "Regenerate
 //! walkthrough…" asks first (its own dialog), "Send review…" opens the preview whose confirm button is the only thing that sends. The request's own
-//! settings (Refresh, Tell the agent) are here too, since the Overview page has no controls of its own.
+//! settings (Refresh) are here too, since the Overview page has no controls of its own.
 
 use super::super::options::{Opt, SPLIT_CRAMPED};
 use super::super::tree::followed;
@@ -41,14 +41,10 @@ fn act(s: &mut Rundr, id: &str, space: &str, tx: &mut Tx) {
         "regenerate" => run(s, "change.generate", Value::Null, tx),
         "instructions" => run(s, "change.instructions", json!({ "space": space }), tx),
         "model" => run(s, "app.settings", json!({ "section": crate::settings_page::models::SECTION }), tx),
+        "automations" => run(s, "automations.open", json!({ "space": space }), tx),
         "export" => s.change_export(tx),
         "send" => run(s, "change.send", Value::Null, tx),
         "refresh" => run(s, "requests.refresh", Value::Null, tx),
-        "tell" | "enter" => {
-            let setting = s.tell_setting(space);
-            let (command, on) = if id == "tell" { ("request.tell", setting.on) } else { ("request.tell_enter", setting.enter) };
-            run(s, command, json!({ "space": space, "value": if on { "off" } else { "on" } }), tx);
-        }
         "expand" => s.next_fold_all(true, tx),
         "collapse" => s.next_fold_all(false, tx),
         "threads" => run(s, "change.discussion", json!({ "to": "unresolved" }), tx),
@@ -87,12 +83,7 @@ fn menu_of(s: &Rundr, v: Option<&ChangeView>, space: &str) -> Menu {
     menu = menu.item(row("export", "Export notes", "", ready));
     menu = menu.item(row("send", "Send review\u{2026}", "", ready));
     if has_request {
-        let tell = s.tell_setting(space);
-        menu = menu
-            .separator()
-            .item(row("refresh", "Refresh request", "", true))
-            .item(row("tell", "Tell the agent", "", true).checked(tell.on))
-            .item(row("enter", "Press Enter after it", "", tell.on).checked(tell.enter));
+        menu = menu.separator().item(row("refresh", "Refresh request", "", true));
     }
     // What the toolbar has no room for at this width (see `review::Folded`), in the order it gave them up.
     let gone = v.filter(|v| v.mode == Mode::Review && v.ready_to_read()).map(|v| super::review::folded(s, v, space)).unwrap_or_default();
@@ -133,7 +124,7 @@ fn menu_of(s: &Rundr, v: Option<&ChangeView>, space: &str) -> Menu {
         options = options.item(item);
     }
     menu = menu.separator().submenu_enabled("diff-options", "Diff options", v.is_some_and(|v| v.mode == Mode::Review), options);
-    menu.item(row("keys", "Keyboard shortcuts", "?", true))
+    menu.separator().item(row("automations", "Automations for this workspace\u{2026}", "", true)).item(row("keys", "Keyboard shortcuts", "?", true))
 }
 
 /// Opens the menu under the button: built from the state as it is at the press, answered by [`act`].

@@ -1837,7 +1837,7 @@ impl Rundr {
     /// Whether keys go to the view: it is in front, nothing floats over it, and no input of its own (the search, the composer,
     /// the grep, the file picker) is typing.
     pub fn change_has_keys(&self) -> bool {
-        !self.page.open && self.overlays.is_empty() && !self.change_picker.is_open() && !self.change_commits.is_open() && !self.change_menu_open() && !self.change_notices_showing() && self.change_front().is_some_and(|id| self.changes.get(id).is_none_or(ChangeView::keys_free))
+        !self.page_front() && self.overlays.is_empty() && !self.change_picker.is_open() && !self.change_commits.is_open() && !self.change_menu_open() && !self.change_notices_showing() && self.change_front().is_some_and(|id| self.changes.get(id).is_none_or(ChangeView::keys_free))
     }
 
     /// Whether a dialog, the commit or file picker, the Diff options menu or the notices popover is open over the view: the footer's keys are not the ones that work then.
@@ -1850,7 +1850,7 @@ impl Rundr {
     /// Review was entered (opening, a mode key, a source change, an overlay and a press on a header or a link are not movement: see `gate`).
     pub fn change_reading(&self) -> bool {
         self.window_active
-            && !self.page.open
+            && !self.page_front()
             && self.overlays.is_empty()
             && !self.change_picker.is_open()
             && !self.change_commits.is_open()

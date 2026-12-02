@@ -119,7 +119,7 @@ pub struct Ui {
     pub change: BTreeMap<String, crate::change::ChangeUi>,
     /// Each space's Files pane (`files`): whether it is open and in front, its tree's width and what is open in it. The app's own, never synced.
     pub files: BTreeMap<String, crate::files::FilesUi>,
-    /// Each space's "Tell the agent" choice (`requests::tell`): the app's own, never synced; a space with both off has no entry.
+    /// Each space's old "Tell the agent" choice (`requests::tell`): the app's own, never synced. Read once to make the automation of that name (`automations`); nothing writes it any more.
     pub tell: BTreeMap<String, crate::requests::tell::Setting>,
     /// The sidebar while a `next` Changes view is in front (`change::next`): it is a rail unless the person opened it there, and the person's last
     /// word (open or closed) is kept. `None`: they never touched it there, so it is the rail.
@@ -279,8 +279,10 @@ pub struct Rundr {
     pub poster: crate::change::send::Poster,
     /// The merge request watcher: the request each space's branch has, found in the background (`requests`).
     pub requests: crate::requests::Watcher,
-    /// What waits to be typed into spaces' agents, and when the person last typed (`requests::tell`).
+    /// When the person last typed in each terminal, and what was last typed for a space (`requests::tell`): what a question asked of the agent obeys.
     pub tell: crate::requests::tell::Teller,
+    /// Automations: the engine, once the window opened it (`automations`).
+    pub automations: Option<crate::automations::Automations>,
     /// Where the generator looks for `claude` (the whole `PATH` and `HOME` of its environment) instead of this process's: set from
     /// `RUNDR_TEST_CLAUDE_DIR` when the window is made, only for a scene or a test (`scenes::seam`), and by tests directly. `None` is
     /// the real thing, and what a normal launch always has (see `change::generate`).
@@ -334,6 +336,8 @@ pub struct Rundr {
     pub reply: Option<Value>,
     /// Settings, the page of the main window (`settings_page`).
     pub page: crate::settings_page::Page,
+    /// Automations, the other page of the main window (`autopage`).
+    pub autos: crate::autopage::Page,
     /// Counts attaches: an answer for an older one is dropped.
     pub token: u64,
     /// The slot that has the keyboard.
@@ -433,6 +437,7 @@ impl Rundr {
             send: None,
             poster: crate::change::send::default_poster(),
             tell: Default::default(),
+            automations: None,
             generate_env: crate::change::generate::env_from_process(),
             walk_plan: Default::default(),
             walk_details: false,
@@ -464,6 +469,7 @@ impl Rundr {
             written_where: HashMap::new(),
             reply: None,
             page: Default::default(),
+            autos: Default::default(),
             token: 0,
             focused_key: None,
             next_poll: Instant::now(),

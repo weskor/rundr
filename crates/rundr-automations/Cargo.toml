@@ -1,0 +1,21 @@
+[package]
+name = "rundr-automations"
+version = "0.0.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+rundr-explain.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+# The condition scripts: QuickJS, in-process, with a wall-time interrupt, a memory cap and a stack cap (the spike chose it over boa: tests/script_limits.rs holds the limits). Its safe API: this crate forbids unsafe code.
+rquickjs = { version = "0.15", default-features = false, features = ["std"] }
+# Time zones and calendar arithmetic for `at`, `every` and `cron` (the zone database is bundled, so a test or a Mac needs no system one).
+jiff = { version = "0.2", default-features = false, features = ["std", "tz-system", "tzdb-bundle-always"] }
+# The checked-in JSON schema of the definitions is generated from the types.
+schemars = "1"
+
+[dev-dependencies]
+tempfile.workspace = true

@@ -75,6 +75,9 @@ fn kinds(s: &Rundr, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
                 Kind::Review => "alert-review",
                 Kind::Conflicts => "alert-conflicts",
                 Kind::Ended => "alert-ended",
+                Kind::AutomationTyped => "alert-automation_typed",
+                Kind::AutomationNotice => "alert-automation_notice",
+                Kind::AutomationPaused => "alert-automation_paused",
             };
             let notify = labelled(k, format!("{key}-notify"), "Notification", choice.notify, move |s: &mut Rundr| {
                 let entry = s.settings.alert_kinds.entry(id.to_owned()).or_default();

@@ -1,0 +1,49 @@
+//! Scenes of the Settings page: one per section, over a space with two terminals (the page covers them; the sidebar is its rail).
+
+use super::two_panes;
+use crate::settings_page::Section;
+use crate::state::Rundr;
+
+/// Settings open at `section`.
+fn at(s: &mut Rundr, section: Section) {
+    two_panes(s);
+    s.page.open = true;
+    s.page.section = section;
+}
+
+pub fn appearance(s: &mut Rundr) {
+    at(s, Section::Appearance);
+}
+
+pub fn terminal(s: &mut Rundr) {
+    at(s, Section::Terminal);
+}
+
+pub fn changes(s: &mut Rundr) {
+    at(s, Section::Changes);
+}
+
+pub fn requests(s: &mut Rundr) {
+    at(s, Section::Requests);
+}
+
+/// The Walkthrough section with what omp and claude offer as a fixed list (no CLI is asked) and instructions typed in.
+pub fn walkthrough(s: &mut Rundr) {
+    at(s, Section::Walkthrough);
+    s.page.offer = crate::settings_page::models::fixture();
+    s.settings.pick_omp("anthropic/claude-sonnet-5-5");
+    s.settings.explain_instructions = "Start with the behaviour changes, and keep each narration short.".into();
+    s.page.sync_edits(&s.settings.clone());
+}
+
+pub fn notifications(s: &mut Rundr) {
+    at(s, Section::Notifications);
+}
+
+pub fn shortcuts(s: &mut Rundr) {
+    at(s, Section::Shortcuts);
+}
+
+pub fn machines(s: &mut Rundr) {
+    at(s, Section::Machines);
+}

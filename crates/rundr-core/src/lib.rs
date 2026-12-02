@@ -50,6 +50,10 @@
 //! document round-trip against a real core.
 
 pub mod core_bin;
+#[cfg(any(test, feature = "fake"))]
+pub mod fake;
+#[cfg(test)]
+mod fake_tests;
 pub mod hc;
 pub mod layout;
 pub mod layout_sync;

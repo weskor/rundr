@@ -36,9 +36,11 @@ pub mod glab;
 pub mod post;
 mod details;
 mod discussions;
+mod joblog;
 pub mod watch;
 pub use details::*;
 pub use discussions::*;
+pub use joblog::*;
 
 /// How long one `gh`, `glab` or `git` run may take before it is killed: t3code's default for `glab` (30 s; it allows 60 s for a diff).
 pub const TIMEOUT: Duration = Duration::from_secs(30);

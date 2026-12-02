@@ -1,0 +1,348 @@
+//! What the Automations page lists, read from the engine: every definition as a row (its status, its words), grouped Global and per workspace, filtered by a query and, in a workspace's own
+//! view, seen from that workspace (its switch, its override, its own state). Pure over the engine's data and a clock, so a table test reads every state.
+
+use std::collections::BTreeMap;
+
+use rundr_automations::engine::Engine;
+use rundr_automations::model::{Action, Definition, Info, Mode, Ms, Outcome, Override, Paused, Run, Scope, Status, Target, Trigger};
+use rundr_automations::workspace::Workspace;
+
+use super::words;
+
+/// The state a row's dot shows. The role of the colour: success for `Active`; `Waiting` is the warning role (it waits for the person: an agent made it, or it was changed outside rundr);
+/// `Failed` is the danger role (it paused itself for a reason); the rest are neutral.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Dot {
+    Active,
+    /// Paused by the person.
+    Paused,
+    /// Paused until the person reviews it: made by an agent, or changed outside rundr.
+    Waiting,
+    /// Paused by itself, with a reason: a script that failed, a message nobody could take.
+    Failed,
+    /// Finished: a one-off that ran, or one that reached its run count.
+    Done,
+    Expired,
+    /// Switched off for this workspace (only in a workspace's own view).
+    Off,
+}
+
+/// One workspace's line of a global automation: what it remembers there.
+#[derive(Clone, Debug, PartialEq)]
+pub struct WsLine {
+    pub key: String,
+    pub name: String,
+    pub status: Status,
+    pub reason: Option<String>,
+    pub last: Option<Ms>,
+    pub runs: u64,
+    pub off: bool,
+    pub customised: bool,
+    pub unavailable: Option<String>,
+}
+
+/// A message of an automation that waits to be delivered in a workspace: where, and why (the engine's own words).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Waiting {
+    pub key: String,
+    pub workspace: String,
+    pub why: String,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Row {
+    pub id: String,
+    pub name: String,
+    pub def: Definition,
+    pub dot: Dot,
+    /// OpenCode's status words: Active, Paused, Paused after a failure, Completed, Expired; rundr's: Waiting for your review, Off for this workspace.
+    pub status: String,
+    /// Why it is paused or waits, when it does.
+    pub reason: Option<String>,
+    pub trigger: String,
+    pub scope: String,
+    pub delivery: String,
+    pub last: Option<Ms>,
+    pub next: Option<Ms>,
+    pub runs: u64,
+    pub last_output: Option<String>,
+    pub last_outcome: Option<Outcome>,
+    /// Why it cannot work in the workspace seen (another machine, switched off).
+    pub unavailable: Option<String>,
+    /// A message of it waits to be typed into a workspace's terminal (or a fresh agent's tab started there): the first workspace of the rows shown.
+    pub waiting: Option<Waiting>,
+    /// An active automation that waits for an event: OpenCode's "Live".
+    pub live: bool,
+    /// Seen from one workspace: it is switched off there / it has its own version there.
+    pub off: bool,
+    pub customised: bool,
+    /// The workspaces a global automation is in.
+    pub workspaces: Vec<WsLine>,
+}
+
+impl Row {
+    pub fn is_global(&self) -> bool {
+        self.def.scope == Scope::All
+    }
+
+    /// Whether the row is one the person can resume (paused by them, waiting for review, or paused with a reason).
+    pub fn paused(&self) -> bool {
+        matches!(self.dot, Dot::Paused | Dot::Waiting | Dot::Failed)
+    }
+
+    pub fn finished(&self) -> bool {
+        matches!(self.dot, Dot::Done | Dot::Expired)
+    }
+
+    /// Everything a query looks in.
+    fn haystack(&self) -> String {
+        format!("{} {} {} {} {}", self.name, self.trigger, self.scope, self.delivery, self.status).to_lowercase()
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Group {
+    pub key: String,
+    pub title: String,
+    pub rows: Vec<Row>,
+}
+
+/// What the page is looking at.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Filter {
+    pub query: String,
+    /// One workspace's own view (its key), else every workspace.
+    pub workspace: Option<String>,
+}
+
+fn rank(dot: Dot) -> u8 {
+    match dot {
+        Dot::Active => 0,
+        Dot::Waiting | Dot::Failed | Dot::Paused | Dot::Off => 1,
+        Dot::Done | Dot::Expired => 2,
+    }
+}
+
+fn same_folder(a: &str, b: &str) -> bool {
+    a.trim_end_matches('/') == b.trim_end_matches('/')
+}
+
+fn applies(def: &Definition, ws: &Workspace) -> bool {
+    match def.scope {
+        Scope::All => true,
+        Scope::Workspace => def.directory.as_deref().is_some_and(|d| same_folder(d, &ws.directory)),
+    }
+}
+
+fn reason_of(info: &Info) -> Option<String> {
+    match &info.paused {
+        Some(Paused::Reason { reason }) => Some(reason.clone()),
+        _ => None,
+    }
+}
+
+/// The dot and the words of one definition as seen through `infos` (one per workspace it applies to).
+fn state_of(def: &Definition, flagged: bool, infos: &[(&Workspace, Info)], seen_from: Option<&str>) -> (Dot, String, Option<String>) {
+    if flagged {
+        return (Dot::Waiting, "Waiting for your review".to_owned(), Some(rundr_automations::definition::OUTSIDE.to_owned()));
+    }
+    if let Some(a) = &def.approval {
+        return (Dot::Waiting, "Waiting for your review".to_owned(), Some(a.words()));
+    }
+    if def.status == Status::Paused {
+        return (Dot::Paused, "Paused".to_owned(), None);
+    }
+    let own: Vec<&Info> = infos.iter().filter(|(w, _)| seen_from.is_none_or(|k| w.key == k)).map(|(_, i)| i).collect();
+    if let Some(i) = own.iter().find(|i| i.unavailable.as_deref() == Some("switched off for this workspace")) && seen_from.is_some() {
+        let _ = i;
+        return (Dot::Off, "Off for this workspace".to_owned(), None);
+    }
+    if let Some(info) = own.iter().find(|i| i.status == Status::Paused) {
+        return match reason_of(info) {
+            Some(reason) => (Dot::Failed, "Paused after a failure".to_owned(), Some(reason)),
+            None => (Dot::Paused, "Paused".to_owned(), None),
+        };
+    }
+    if !own.is_empty() && own.iter().all(|i| i.status == Status::Done) {
+        return if own.iter().all(|i| i.last_outcome == Some(Outcome::Expired)) { (Dot::Expired, "Expired".to_owned(), None) } else { (Dot::Done, "Completed".to_owned(), None) };
+    }
+    (Dot::Active, "Active".to_owned(), None)
+}
+
+fn target_of(action: &Action) -> Option<&Target> {
+    action.to()
+}
+
+/// The rows of the page, in groups. `now` is only for the words that depend on it (none yet: the rows keep times, the views say them).
+pub fn groups(engine: &Engine, filter: &Filter) -> Vec<Group> {
+    let workspaces = engine.workspaces();
+    let overrides: &[Override] = engine.overrides();
+    let infos: BTreeMap<String, Vec<Info>> = workspaces.iter().map(|w| (w.key.clone(), engine.list(&w.key))).collect();
+    let seen_from = filter.workspace.as_deref();
+    let seen_ws = seen_from.and_then(|k| workspaces.iter().find(|w| w.key == k));
+    let query = filter.query.trim().to_lowercase();
+    let mut rows: Vec<Row> = Vec::new();
+    for def in engine.definitions() {
+        if let Some(ws) = seen_ws
+            && !applies(def, ws)
+        {
+            continue;
+        }
+        if seen_from.is_some() && seen_ws.is_none() {
+            continue;
+        }
+        let mine: Vec<(&Workspace, Info)> = workspaces.iter().filter(|w| applies(def, w)).filter_map(|w| infos.get(&w.key).and_then(|l| l.iter().find(|i| i.id == def.id)).map(|i| (w, i.clone()))).collect();
+        let (dot, status, reason) = state_of(def, engine.is_flagged(&def.id), &mine, seen_from);
+        let shown: Vec<&(&Workspace, Info)> = mine.iter().filter(|(w, _)| seen_from.is_none_or(|k| w.key == k)).collect();
+        let lines: Vec<WsLine> = mine
+            .iter()
+            .map(|(w, i)| {
+                let ov = overrides.iter().find(|o| o.automation == def.id && o.workspace == w.key);
+                WsLine { key: w.key.clone(), name: w.name.clone(), status: i.status, reason: reason_of(i), last: parse_iso(i.last_run_at.as_deref()), runs: i.run_count, off: ov.is_some_and(|o| o.disabled), customised: ov.is_some_and(|o| o.action.is_some() || o.to.is_some() || o.mode.is_some()), unavailable: i.unavailable.clone() }
+            })
+            .collect();
+        let off_in = lines.iter().filter(|l| l.off).count();
+        let shown_info = shown.first().map(|(_, i)| i);
+        let (action, to_mode): (Action, Mode) = match shown_info {
+            Some(i) => (i.action.clone(), i.mode),
+            None => (def.action.clone(), def.mode),
+        };
+        let to = target_of(&action).cloned();
+        let tz = def.tz.as_str();
+        let next = shown.iter().filter(|(_, i)| i.status == Status::Active).filter_map(|(_, i)| parse_iso(i.next_due_at.as_deref())).min();
+        let last = shown.iter().filter_map(|(_, i)| parse_iso(i.last_run_at.as_deref())).max();
+        let newest = shown.iter().filter(|(_, i)| i.last_run_at.is_some()).max_by_key(|(_, i)| parse_iso(i.last_run_at.as_deref()));
+        let row = Row {
+            id: def.id.clone(),
+            name: def.name.clone(),
+            // Seen from a workspace, the action and mode are what it has there: its own version where it has one.
+            def: Definition { action: action.clone(), mode: to_mode, ..def.clone() },
+            dot,
+            status,
+            reason,
+            trigger: words::trigger(&def.trigger, tz),
+            scope: words::scope(def.scope, workspaces.iter().find(|w| def.directory.as_deref().is_some_and(|d| same_folder(d, &w.directory))).map_or_else(|| def.directory.as_deref().map(folder_name).unwrap_or_default(), |w| w.name.clone()).as_str(), off_in),
+            delivery: words::delivery(&action, to.as_ref(), to_mode),
+            last,
+            next,
+            runs: shown.iter().map(|(_, i)| i.run_count).sum(),
+            last_output: newest.and_then(|(_, i)| i.last_output.clone()).or_else(|| shown_info.and_then(|i| i.last_output.clone())),
+            last_outcome: newest.and_then(|(_, i)| i.last_outcome),
+            unavailable: shown_info.and_then(|i| i.unavailable.clone()),
+            waiting: shown.iter().find_map(|(w, i)| i.waiting.clone().map(|why| Waiting { key: w.key.clone(), workspace: w.name.clone(), why })),
+            live: matches!(def.trigger, Trigger::Event { .. }) && dot == Dot::Active,
+            off: seen_from.is_some() && lines.iter().any(|l| seen_from == Some(l.key.as_str()) && l.off),
+            customised: seen_from.is_some() && lines.iter().any(|l| seen_from == Some(l.key.as_str()) && l.customised),
+            workspaces: lines,
+        };
+        if !query.is_empty() && !row.haystack().contains(&query) {
+            continue;
+        }
+        rows.push(row);
+    }
+    rows.sort_by(|a, b| rank(a.dot).cmp(&rank(b.dot)).then_with(|| a.def.time.created.cmp(&b.def.time.created)).then_with(|| a.name.cmp(&b.name)).then_with(|| a.id.cmp(&b.id)));
+    let mut out: Vec<Group> = Vec::new();
+    let global: Vec<Row> = rows.iter().filter(|r| r.is_global()).cloned().collect();
+    if !global.is_empty() {
+        out.push(Group { key: "global".to_owned(), title: if seen_from.is_some() { "Global automations".to_owned() } else { "Global".to_owned() }, rows: global });
+    }
+    let mut folders: Vec<String> = Vec::new();
+    for r in rows.iter().filter(|r| !r.is_global()) {
+        let dir = r.def.directory.clone().unwrap_or_default();
+        if !folders.iter().any(|f| same_folder(f, &dir)) {
+            folders.push(dir);
+        }
+    }
+    for dir in folders {
+        let title = match workspaces.iter().find(|w| same_folder(&w.directory, &dir)) {
+            Some(w) if seen_from.is_some() => format!("This workspace \u{b7} {}", w.name),
+            Some(w) => w.name.clone(),
+            None => format!("{} (not open)", folder_name(&dir)),
+        };
+        let rows: Vec<Row> = rows.iter().filter(|r| !r.is_global() && r.def.directory.as_deref().is_some_and(|d| same_folder(d, &dir))).cloned().collect();
+        out.push(Group { key: format!("ws:{dir}"), title, rows });
+    }
+    out
+}
+
+/// The last part of a folder's path.
+pub fn folder_name(dir: &str) -> String {
+    dir.trim_end_matches('/').rsplit('/').next().unwrap_or(dir).to_owned()
+}
+
+fn parse_iso(text: Option<&str>) -> Option<Ms> {
+    rundr_automations::model::parse_iso(text?)
+}
+
+// ---- history -----------------------------------------------------------------------------------------------------------------------------------
+
+/// One line of a history list.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Line {
+    pub at: Ms,
+    pub workspace: String,
+    pub automation: String,
+    pub name: String,
+    /// What happened, in words: "a pipeline failed", "the timer's slot", "run by hand on a sample".
+    pub event: String,
+    pub outcome: Outcome,
+    /// What was sent, to whom, or why nothing was.
+    pub output: String,
+    /// The exact text typed or shown.
+    pub sent: Option<String>,
+    pub to: Option<String>,
+    pub exit: Option<i32>,
+    /// The event happened while the automation was not listening and was still true when it listened again (rundr's replay): the history says so.
+    pub replayed: bool,
+}
+
+/// The event of a history entry in words.
+pub fn event_words(run: &Run) -> String {
+    let by_hand = run.event.as_deref().is_some_and(|e| e.starts_with("sample/"));
+    let kind = run.kind.as_deref().and_then(|k| k.split_once('.')).map(|(server, event)| words::kind(server, event, run.data.as_ref().and_then(|d| d["minutes"].as_u64()), run.data.as_ref().and_then(|d| d["behind"].as_u64()), run.data.as_ref().and_then(|d| d["state"].as_str())).trim_start_matches("when ").to_owned());
+    match (by_hand, kind) {
+        (true, Some(k)) => format!("run by hand on a sample: {k}"),
+        (true, None) => "run by hand".to_owned(),
+        (false, Some(k)) => k,
+        (false, None) => match run.event.as_deref() {
+            Some("paused") => "paused".to_owned(),
+            Some(e) if e.starts_with("slot/") => "its timer's slot".to_owned(),
+            Some(e) if e.starts_with("run/") => "run by hand".to_owned(),
+            _ => "an event".to_owned(),
+        },
+    }
+}
+
+/// The history of the workspaces `keys` (name by key), newest first, of one automation or all of them.
+pub fn history(engine: &Engine, workspaces: &[(String, String)], automation: Option<&str>) -> Vec<Line> {
+    let mut out: Vec<Line> = Vec::new();
+    for (key, name) in workspaces {
+        for run in engine.history(key) {
+            if automation.is_some_and(|a| a != run.automation) {
+                continue;
+            }
+            out.push(Line { at: run.at, workspace: name.clone(), automation: run.automation.clone(), name: run.name.clone(), event: event_words(&run), outcome: run.outcome, output: run.output.clone(), sent: run.sent.clone(), to: run.to.clone(), exit: run.exit, replayed: run.replayed });
+        }
+    }
+    out.sort_by_key(|line| std::cmp::Reverse(line.at));
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_iso_stamp_reads_back_to_the_milliseconds_the_engine_wrote() {
+        for ms in [0_i64, 1_800_000_000_000, 1_800_000_123_456, 951_782_400_000] {
+            assert_eq!(parse_iso(Some(&rundr_automations::model::iso(ms))), Some(ms), "{ms}");
+        }
+        assert_eq!(parse_iso(Some("not a time")), None);
+    }
+
+    #[test]
+    fn a_folder_is_named_by_its_last_part() {
+        assert_eq!(folder_name("/work/rundr/"), "rundr");
+        assert_eq!(folder_name("/x"), "x");
+    }
+}

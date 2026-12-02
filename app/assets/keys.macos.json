@@ -15,6 +15,7 @@
     "cmd-n": "space.new",
     "cmd-shift-p": "app.palette",
     "cmd-,": "app.settings",
+    "cmd-shift-a": "automations.open",
     "cmd-d": "pane.split:right",
     "cmd-shift-d": "pane.split:down",
     "cmd-shift-w": "pane.close",

@@ -54,3 +54,9 @@ rewind
 tip-card
 find-in-files
 dictation-mic
+
+# Automations
+automation-row
+automation-status-dots
+trigger-builder
+test-panel

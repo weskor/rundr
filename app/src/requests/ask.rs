@@ -2,10 +2,9 @@
 //! can open itself (`[rundr] src/a.rs:12-14 (new side, all changes): why?`), never the code. It is also what a step's question in the Read layout does,
 //! so there is one rule for both.
 //!
-//! **An explicit press is the person's own act.** It does not need the space's "Tell the agent" switch (which stays about the watcher's automatic
-//! lines), and it is not held to the watcher's one line a minute. What it keeps of [`super::tell`]: the text is plain (`tell::clean`: no escape
-//! sequence, no control character, one line, at most [`tell::MESSAGE_MAX`] characters), no Enter is pressed unless the space's "Press Enter after
-//! it" is on **and** the question is not empty, the person is not typed over (a terminal they typed in during the last ten seconds is left alone:
+//! **An explicit press is the person's own act.** It needs no automation, and it is not held to the automations' one message a minute. What it keeps of [`super::tell`]: the text is plain
+//! (`tell::clean`: no escape sequence, no control character, one line, at most [`tell::MESSAGE_MAX`] characters), no Enter is ever pressed, the person is not typed over (a terminal they typed
+//! in during the last ten seconds is left alone:
 //! the text is copied instead), and it goes into a terminal the app can type into. Nothing is sent to a model by rundr and nothing starts a
 //! generation: the text goes where the keyboard would put it, or to the clipboard.
 //!
@@ -182,26 +181,21 @@ impl Rundr {
         out
     }
 
-    /// Types `text` into `agent`'s terminal for `space`, or copies it. Plain text with no Enter, unless the space's "Press Enter after it" is on and
-    /// there was a question. Not held to the one line a minute (that is for the watcher's own lines), though what is typed counts for the watcher's
-    /// minute afterwards; a terminal the person typed in a moment ago is not typed over. A toast says what happened: "Typed into <agent>" with
-    /// "Show terminal", or why the text is on the clipboard.
-    pub fn ask_deliver(&mut self, space: &str, agent: &Agent, text: String, question: bool, tx: &mut Tx) {
-        self.ask_deliver_as(space, agent, text, question, COPIED, tx);
+    /// Types `text` into `agent`'s terminal for `space`, or copies it. Plain text with no Enter: a question the person asks is never submitted for them (the old "Press Enter after
+    /// it" switch is gone with "Tell the agent"; an automation's mode says when Enter is pressed). A terminal the person typed in a moment ago is not typed over. A toast says what
+    /// happened: "Typed into <agent>" with "Show terminal", or why the text is on the clipboard. `_question` (whether the text is a person's question) is kept for the callers that say it.
+    pub fn ask_deliver(&mut self, space: &str, agent: &Agent, text: String, _question: bool, tx: &mut Tx) {
+        self.ask_deliver_as(space, agent, text, _question, COPIED, tx);
     }
 
     /// [`Rundr::ask_deliver`] with the words for what was copied, and whether the text was typed into the terminal (not copied instead).
-    pub fn ask_deliver_as(&mut self, space: &str, agent: &Agent, text: String, question: bool, copied: &str, tx: &mut Tx) -> bool {
+    pub fn ask_deliver_as(&mut self, space: &str, agent: &Agent, text: String, _question: bool, copied: &str, tx: &mut Tx) -> bool {
         let now = Instant::now();
         if let Err(refusal) = self.tell.quiet(&agent.key, now) {
             self.ask_copy(text, format!("{} \u{b7} {copied}", refusal.words()), tx);
             return false;
         }
-        let mut bytes = text.clone().into_bytes();
-        if self.tell_setting(space).enter && question {
-            // A carriage return, which is what the Enter key sends.
-            bytes.push(b'\r');
-        }
+        let bytes = text.clone().into_bytes();
         if self.type_into(&agent.key, &bytes) {
             self.tell.sent(space, bytes, now);
             self.toast_show(format!("Typed into {}", agent.name), &agent.address);

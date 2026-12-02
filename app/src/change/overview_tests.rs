@@ -627,41 +627,26 @@ fn the_checks_are_one_summary_line_while_every_one_passed_and_the_list_while_one
 }
 
 #[test]
-fn the_two_tell_the_agent_items_start_off_and_each_pick_turns_its_own_on_and_off_and_keeps_the_choice_and_the_menu() {
-    use crate::requests::tell::Setting;
-    use super::overview_view::{MORE, MORE_ENTER, MORE_MENU, MORE_TELL};
+fn the_more_menu_has_the_walkthrough_instructions_alone_and_no_tell_the_agent_items() {
+    use super::overview_view::{MORE, MORE_MENU};
     let mut rt = shown("tell-menu", "change-overview");
-    let space = |rt: &Runtime<Rundr>| rt.state.tell_setting("sp1");
-    // The page has no switch: they are the "⋯" menu's, and the space's right-click menu has them too.
+    // The page has no switch of its own, and the "⋯" menu no longer has "Tell the agent" or "Press Enter after it": that is an automation now.
     let els = rt.elements();
     for gone in ["overview-tell", "overview-tell-on", "overview-tell-enter", "overview-tell-on-switch", "overview-tell-enter-switch", "overview-instructions", "overview-instructions-row"] {
         assert!(keyed(&els, gone).is_empty(), "{gone} left the page");
     }
     assert!(els.iter().all(|e| e.role != "switch"), "no switch on the page");
     let more = keyed(&els, MORE)[0];
-    assert_eq!((more.label.as_deref(), more.help.as_deref(), more.focused), (Some("More"), Some("Tell the agent and walkthrough instructions"), false), "a button with a tooltip that takes no keys");
+    assert_eq!((more.label.as_deref(), more.help.as_deref(), more.focused), (Some("More"), Some("Walkthrough instructions"), false), "a button with a tooltip that takes no keys");
     assert!(keyed(&els, MORE_MENU).is_empty(), "closed");
     let refresh = keyed(&els, "overview-refresh")[0].rect;
     assert!(more.rect[0] > refresh[0] && (more.rect[1] - refresh[1]).abs() < 1.0, "next to Refresh, after it");
     drop(els);
-    assert_eq!(space(&rt), Setting { on: false, enter: false }, "off until it is turned on");
     tap(&mut rt, MORE);
     assert!(rt.state.change_options_open && has(&rt, MORE_MENU));
-    assert_eq!(texts_in(&rt, MORE_MENU).iter().filter(|t| ["Text typed into an agent is an instruction to it.", "Tell the agent", "Press Enter after it", crate::requests::tell::DETAIL, crate::requests::tell::ENTER_DETAIL, "Walkthrough instructions\u{2026}"].contains(&t.as_str())).count(), 6, "the risk, both items with their explanation, and the instructions");
-    let els = rt.elements();
-    for (item, label) in [(MORE_TELL, "Tell the agent"), (MORE_ENTER, "Press Enter after it")] {
-        let found = keyed(&els, item)[0];
-        assert_eq!((found.label.as_deref(), found.role), (Some(label), "menuitemcheckbox"));
-    }
-    drop(els);
-    tap(&mut rt, MORE_TELL);
-    assert_eq!(space(&rt), Setting { on: true, enter: false });
-    assert!(rt.state.change_options_open, "a pick keeps the menu open");
-    tap(&mut rt, MORE_ENTER);
-    assert_eq!(space(&rt), Setting { on: true, enter: true });
-    tap(&mut rt, MORE_TELL);
-    assert!(!space(&rt).on, "the first off again");
-    assert!(rt.state.change_options_open);
+    let texts = texts_in(&rt, MORE_MENU);
+    assert!(texts.iter().any(|t| t == "Walkthrough instructions\u{2026}"), "{texts:?}");
+    assert!(texts.iter().all(|t| !t.contains("Tell the agent") && !t.contains("Press Enter")), "{texts:?}");
 }
 
 #[test]

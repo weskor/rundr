@@ -1,6 +1,5 @@
 //! "Send notes to the agent": the person's notes, as one message typed into the space's agent terminal by the same seam "Ask the agent" uses
-//! (`requests::ask`, `Rundr::ask_route`). The rules are Ask's: an explicit act, never needing the space's "Tell the agent" switch (which stays about the
-//! watcher's automatic lines), no Enter unless the space's "Press Enter after it" is on, the text copied where nothing can be typed into, never a call to a
+//! (`requests::ask`, `Rundr::ask_route`). The rules are Ask's: an explicit act that needs no automation, no Enter (you press it), the text copied where nothing can be typed into, never a call to a
 //! forge and never a model. Nothing is sent before a preview shows the exact text and its button is pressed.
 //!
 //! **The message** is one line of plain text (`tell::clean`: a line break typed into a terminal would submit the line it ends):

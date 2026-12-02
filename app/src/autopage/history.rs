@@ -1,0 +1,108 @@
+//! A history list: one line per thing an automation did, newest first: when, what happened in words, what the script returned (what was sent, to whom, or why nothing was), the exact text
+//! typed, or the failure. The same list is an automation's own (the inspector) and a workspace's (its view's History tab).
+
+use opencode_ui::palette::Pal;
+use opencode_ui::widgets::{BODY, BODY_MED};
+use rundr_automations::model::Outcome;
+use rune::{Direction, El, Tx, col, icon, row, text};
+use rune_theme_opencode::icons as ic;
+
+use super::model::Line;
+use super::parts::{CODE, META, Reach as _, code_card, dot};
+use super::words;
+use crate::state::Rundr;
+
+/// How an outcome reads beside its time: nothing for a plain run (OpenCode: "a run that fired says nothing").
+fn note(outcome: Outcome) -> Option<&'static str> {
+    match outcome {
+        Outcome::Fired => None,
+        Outcome::Late => Some("late"),
+        Outcome::Skipped => Some("skipped"),
+        Outcome::Disabled => Some("not run"),
+        Outcome::Failed => Some("failed"),
+        Outcome::Expired => Some("expired"),
+    }
+}
+
+/// The history as a column. `named`: each line says which automation it is (a workspace's list).
+pub fn list(s: &Rundr, p: &Pal, key: &'static str, lines: &[Line], named: bool, limit: usize) -> El {
+    let now = s.autos_now();
+    let mut out = col().key(key).w_full().gap(2.0);
+    if lines.is_empty() {
+        return out.child(text("Nothing yet: it has not run.").font(BODY).color(p.faint).key(format!("{key}-none")));
+    }
+    for (i, line) in lines.iter().take(limit).enumerate() {
+        out = out.child(entry(s, p, key, i, line, named, now));
+    }
+    if lines.len() > limit {
+        let more = lines.len() - limit;
+        out = out.child(
+            row()
+                .key(format!("{key}-more"))
+                .role("button")
+                .reach()
+                .label("Show more")
+                .h(24.0)
+                .px(6.0)
+                .radius(4.0)
+                .center_y()
+                .hover(p.hover)
+                .on_press_tx(move |s: &mut Rundr, tx: &mut Tx| {
+                    tx.instant();
+                    s.autos.history_shown += 20;
+                })
+                .child(text(format!("Show {} more", more.min(20))).font(BODY_MED).color(p.muted)),
+        );
+    }
+    out
+}
+
+fn entry(s: &Rundr, p: &Pal, key: &str, i: usize, line: &Line, named: bool, now: i64) -> El {
+    let slot = format!("{key}/{i}/{}", line.at);
+    let open = s.autos.open_folds.contains(&slot);
+    let failed = line.outcome == Outcome::Failed;
+    let mut head = row().w_full().gap(8.0).center_y().flex_wrap();
+    head = head.child(text(words::relative(line.at, now)).font(META).color(p.muted));
+    if named {
+        head = head.child(text(line.name.clone()).font(META).color(p.text).truncate().max_w(220.0));
+    } else if !line.workspace.is_empty() {
+        head = head.child(text(line.workspace.clone()).font(META).color(p.faint).truncate().max_w(160.0));
+    }
+    head = head.child(text(line.event.clone()).font(META).color(p.faint).truncate().dir(Direction::Auto));
+    if line.replayed {
+        head = head.child(row().key(format!("{key}-{i}-replayed")).h(18.0).px(6.0).radius(4.0).center().border(1.0, p.border).help("It happened while this automation was not listening (paused, or rundr was closed) and was still true when it listened again").child(text("replayed").font(META).color(p.muted)));
+    }
+    if let Some(n) = note(line.outcome) {
+        head = head.child(row().gap(4.0).center_y().child(dot(p, if failed { super::model::Dot::Failed } else { super::model::Dot::Paused })).child(text(n).font(META).color(if failed { p.danger } else { p.muted })));
+    }
+    let to = match &line.to {
+        Some(t) => format!("{} \u{2192} {t}", line.output),
+        None => line.output.clone(),
+    };
+    let mut body = col().grow(1.0).shrink().min_w(0.0).gap(2.0).child(head).child(text(to.lines().next().unwrap_or("").to_owned()).font(BODY).color(if failed { p.danger } else { p.muted }).w_full().truncate());
+    if open {
+        if let Some(sent) = &line.sent {
+            body = body.child(col().w_full().pt(4.0).child(text("Typed exactly").font(META).color(p.faint)).child(code_card(s, p, &format!("{slot}/sent"), sent, CODE)));
+        }
+        if to.lines().count() > 1 {
+            body = body.child(col().w_full().pt(4.0).child(code_card(s, p, &format!("{slot}/output"), &to, CODE)));
+        }
+        if let Some(exit) = line.exit {
+            body = body.child(text(format!("Exit code {exit}")).font(META).color(p.faint));
+        }
+    }
+    let expandable = line.sent.is_some() || to.lines().count() > 1 || line.exit.is_some();
+    let mut e = row().key(format!("{key}-{i}")).w_full().px(6.0).py(6.0).radius(6.0).items_start().child(body);
+    if expandable {
+        e = e.role("button").reach().label("Show what was sent").expanded(open).hover(p.hover).on_press_tx(move |s: &mut Rundr, tx: &mut Tx| {
+            tx.instant();
+            if !s.autos.open_folds.remove(&slot) {
+                s.autos.open_folds.insert(slot.clone());
+            }
+        });
+    }
+    if expandable {
+        e = e.child(icon(&ic::CHEVRON_DOWN, 16.0).color(p.icon_muted).rotate(if open { std::f32::consts::PI } else { 0.0 }));
+    }
+    e
+}

@@ -192,6 +192,8 @@ pub fn view(s: &Rundr, cx: &mut Cx<Rundr>) -> El {
     // Right of the sidebar: the tabs over the panes, over the Change view when the space has it in front, or over the Settings page while it is open.
     let main = if s.settings_open() {
         crate::settings_page::build(s, cx, k, &mut layer)
+    } else if s.autos.is_open() {
+        crate::autopage::view::build(s, cx, k, &mut layer)
     } else if s.change_front().is_some() {
         if s.changes_next() { crate::change::next::frame::build(s, cx, k, &mut layer) } else { crate::change::view::build(s, cx, k, &mut layer) }
     } else if s.files_front().is_some() {

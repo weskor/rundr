@@ -88,8 +88,8 @@ fn a_rate_limit_pauses_the_host_for_30_seconds_doubling_to_15_minutes_and_is_no_
     };
     limited(&mut w, 91);
     assert!(w.plan(&wants(&["sp1"]), at(t0, 91 + 29)).is_empty(), "paused 30 seconds");
-    assert_eq!(w.slots["sp1"].failures, 0, "and no failure");
-    assert_eq!(w.slots["sp1"].hard_failures, 0);
+    assert_eq!(w.slots["sp1"].health.failures(), 0, "and no failure");
+    assert_eq!(w.slots["sp1"].health.hard(), 0);
     // The pause ends; a second rate limit in a row is 60 seconds.
     limited(&mut w, 91 + 30);
     assert!(w.plan(&wants(&["sp1"]), at(t0, 121 + 59)).is_empty());

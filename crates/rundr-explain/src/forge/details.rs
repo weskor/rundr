@@ -93,7 +93,7 @@ impl Check {
 }
 
 /// What a reviewer has said last.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum ReviewState {
     Approved,
     ChangesRequested,
