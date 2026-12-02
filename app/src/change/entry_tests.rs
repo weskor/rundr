@@ -927,7 +927,7 @@ fn a_commit_after_the_load_raises_the_notice_and_refreshing_carries_coverage_and
         v.notes.commit(&index.files[a], &index.files[a].hunks[0], Scope::Hunk, None, "stays anchored", 1.0);
         v.notes.commit(&index.files[b], &index.files[b].hunks[0], Scope::Hunk, None, "loses its hunk", 1.0);
         assert!(v.total().lines_seen > 0);
-        assert!(v.range.newer.is_none());
+        assert!(v.range.newer().is_none());
     }
     let (old_head, seen) = {
         let v = w.view();
@@ -936,14 +936,14 @@ fn a_commit_after_the_load_raises_the_notice_and_refreshing_carries_coverage_and
     // Nothing happened yet: the look finds the same range, and no notice shows.
     let (folder, id) = w.s.begin_check_newer("sp1").unwrap();
     w.s.change_newer_checked("sp1", id, rundr_explain::change::for_space(&folder).map_err(|e| e.message().to_owned()));
-    assert!(w.view().range.newer.is_none() && !w.view().range.checking);
+    assert!(w.view().range.newer().is_none() && !w.view().range.is_checking());
     // A commit lands: b.rs grows, so its hunk is another hunk; a.rs is as it was.
     std::fs::write(w.wt.join("b.rs"), "fn b() {}\nfn c() {}\nfn d() {}\n").unwrap();
     git(&w.wt, &["commit", "-am", "four"]);
     let (folder, id) = w.s.begin_check_newer("sp1").unwrap();
     assert!(w.s.begin_check_newer("sp1").is_none(), "one look at a time");
     w.s.change_newer_checked("sp1", id, refresh::newer_of(&folder));
-    let newer = w.view().range.newer.clone().expect("the notice is up");
+    let newer = w.view().range.newer().cloned().expect("the notice is up");
     assert_eq!(newer.commits, 4);
     assert_ne!(newer.head, old_head);
     assert_eq!(w.view().change.as_ref().unwrap().head, old_head, "the view still has the range it pinned: nothing refreshed on its own");
@@ -955,11 +955,11 @@ fn a_commit_after_the_load_raises_the_notice_and_refreshing_carries_coverage_and
     let said = |rt: &Runtime<Rundr>, key: &str| rt.elements().iter().find(|e| e.key.as_deref() == Some(key)).and_then(|e| e.text.clone());
     assert_eq!(said(&rt, "change-newer-text").as_deref(), Some("Newer commits"));
     assert!(!rt.elements().iter().any(|e| e.key.as_deref() == Some("change-refresh")), "the button is in the popover, which is closed");
-    rt.state.change_notices_open = true;
+    rt.state.change_notices_open_act();
     rt.invalidate();
     frames(&mut rt);
     assert!(rt.elements().iter().any(|e| e.key.as_deref() == Some("change-refresh") && e.label.as_deref() == Some("Refresh") && e.path.contains("change-notices")));
-    rt.state.change_notices_open = false;
+    rt.state.change_notices_close();
     // Refresh: the new range, read as a first load reads it, with what was done carried into its session.
     let s = &mut rt.state;
     let job = s.begin_refresh().unwrap();
@@ -968,7 +968,7 @@ fn a_commit_after_the_load_raises_the_notice_and_refreshing_carries_coverage_and
     s.change_refreshed(&job.space, job.load_id, loaded, 5.0);
     let v = view_of(s);
     assert_eq!(v.change.as_ref().unwrap().head, newer.head);
-    assert!(v.range.newer.is_none() && !v.range.refreshing);
+    assert!(v.range.newer().is_none() && !v.range.is_refreshing());
     assert_eq!(v.mode, Mode::Review);
     assert_eq!(v.total().lines_seen, seen, "the coverage of the hunk that did not change is carried over, and b.rs's hunk had none");
     assert_eq!(v.change.as_ref().unwrap().commits.len(), 4);
@@ -1009,7 +1009,7 @@ fn a_refresh_over_a_commit_that_edits_one_viewed_file_shows_it_changed_and_open_
     git(&w.wt, &["commit", "-am", "four"]);
     let (folder, id) = w.s.begin_check_newer("sp1").unwrap();
     w.s.change_newer_checked("sp1", id, refresh::newer_of(&folder));
-    assert!(w.view().range.newer.is_some());
+    assert!(w.view().range.newer().is_some());
     let job = w.s.begin_refresh().unwrap();
     let loaded = job.run();
     w.s.change_refreshed(&job.space, job.load_id, loaded, 5.0);
@@ -1049,6 +1049,25 @@ fn a_refresh_over_a_commit_that_edits_one_viewed_file_shows_it_changed_and_open_
 }
 
 #[test]
+fn a_refresh_that_fails_over_a_look_that_was_out_leaves_the_view_able_to_look_again() {
+    let mut w = window("refresh-failed-over-look", true);
+    w.s.changes.get_mut("sp1").unwrap().mode = Mode::Review;
+    std::fs::write(w.wt.join("b.rs"), "fn b() {}\nfn c() {}\nfn d() {}\n").unwrap();
+    git(&w.wt, &["commit", "-am", "four"]);
+    let (folder, id) = w.s.begin_check_newer("sp1").unwrap();
+    w.s.change_newer_checked("sp1", id, refresh::newer_of(&folder));
+    assert!(w.view().range.newer().is_some());
+    // A second look is out when Refresh is pressed: the refresh's load is the current one, so that look's answer is dropped and never clears anything.
+    let (folder, stale) = w.s.begin_check_newer("sp1").unwrap();
+    let job = w.s.begin_refresh().unwrap();
+    w.s.change_newer_checked("sp1", stale, refresh::newer_of(&folder));
+    w.s.change_refreshed(&job.space, job.load_id, Err("the repository is busy".into()), 5.0);
+    assert!(w.view().range.newer().is_some(), "the notice stays: the range is still behind");
+    assert!(!w.view().range.is_refreshing() && !w.view().range.is_checking());
+    assert!(w.s.begin_check_newer("sp1").is_some(), "and the view looks at the repository again");
+}
+
+#[test]
 fn a_push_does_not_raise_the_newer_commits_notice_and_a_new_commit_or_a_moved_merge_base_does() {
     let mut w = window("refresh-push", true);
     w.s.changes.get_mut("sp1").unwrap().mode = Mode::Review;
@@ -1057,7 +1076,7 @@ fn a_push_does_not_raise_the_newer_commits_notice_and_a_new_commit_or_a_moved_me
     let look = |w: &mut Win| {
         let (folder, id) = w.s.begin_check_newer("sp1").unwrap();
         w.s.change_newer_checked("sp1", id, refresh::newer_of(&folder));
-        w.view().range.newer.clone()
+        w.view().range.newer().cloned()
     };
     // Pushing the branch (and making its remote copy its upstream) moves the upstream and nothing else: same HEAD, same target, same range.
     git(&w.wt, &["push", "-u", "origin", "feature"]);
@@ -1305,7 +1324,7 @@ fn the_chip_counts_what_still_matches_in_its_popover_and_regenerate_asks_first_a
     frames(&mut rt);
     assert_eq!(said(&rt, "change-stale-text").as_deref(), Some("Walkthrough out of date"), "a chip of the sub-bar");
     assert!(rt.elements().iter().all(|e| e.key.as_deref() != Some("change-rewrite")), "the button is in the popover, which is closed");
-    rt.state.change_notices_open = true;
+    rt.state.change_notices_open_act();
     frames(&mut rt);
     let in_notice = |rt: &Runtime<Rundr>, key: &str| rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key) && e.path.contains("notice-change-stale")).and_then(|e| e.text);
     assert_eq!(in_notice(&rt, "detail-0"), Some(format!("Written for {} \u{b7} 2 of 3 excerpts still match", &old_head[..7])));

@@ -193,7 +193,7 @@ impl Rundr {
             pane.tree.shown = Some(path.to_owned());
             pane.tree.model.select(path);
             // A tab that was left keeps what it had; a file that changed while it was away is looked at again.
-            pane.refresh.due = true;
+            super::pass::step(&mut pane.refresh, super::pass::Event::Soon);
         }
         let _ = tx;
     }

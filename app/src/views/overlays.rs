@@ -3,7 +3,7 @@
 
 use super::palette;
 use crate::keys::Section;
-use crate::machine_add::Progress;
+use crate::machine_add::target::State;
 use crate::state::{Overlay, Rundr};
 use crate::change::next::dialog::{self, Spec, cancel, primary};
 use crate::change::next::dialogs::window;
@@ -147,9 +147,9 @@ fn add_state(s: &Rundr, p: &'static Pal, target: &str) -> El {
     if crate::machine_add::is_added(&s.machines, target) {
         return row().key(key("done")).gap(5.0).center_y().child(rune::icon(&ic::CHECK, 14.0).color(p.success)).child(text("Added").font(SMALL).color(p.success));
     }
-    match s.machine_add.progress.get(target) {
-        Some(Progress::Adding) => row().key(key("adding")).gap(6.0).center_y().child(super::spinner(kit(p), 12.0)).child(text("Connecting").font(SMALL).color(p.muted)),
-        Some(Progress::Terminal(address)) => {
+    match s.machine_add.targets.get(target) {
+        Some(State::Adding | State::Listing | State::Asking) => row().key(key("adding")).gap(6.0).center_y().child(super::spinner(kit(p), 12.0)).child(text("Connecting").font(SMALL).color(p.muted)),
+        Some(State::Terminal { address }) => {
             let address = address.clone();
             row().key(key("terminal")).gap(8.0).center_y().child(text("Waiting in its terminal").font(SMALL).color(st.blocked)).child(
                 ghost_button(p, "add-open", "Open").key(key("open")).on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.run("terminal.peek", json!({ "terminal": address }), tx)),
@@ -166,11 +166,11 @@ fn add_state(s: &Rundr, p: &'static Pal, target: &str) -> El {
 fn add_notes(s: &Rundr, p: &'static Pal, target: &str) -> Vec<El> {
     let st = theme::status(p.dark);
     let mut out = Vec::new();
-    if let Some(Progress::Failed(why)) = s.machine_add.progress.get(target) {
+    if let Some(State::Failed { why }) = s.machine_add.targets.get(target) {
         out.push(col().key(format!("add-why-{target}")).w_full().px(34.0).pb(6.0).child(text(why.clone()).font(SMALL).color(st.blocked).wrap()));
     }
-    if let Some(mac) = s.machine_add.macs.get(target) {
-        let opened = s.machine_add.opened.contains(target);
+    if let Some(mac) = s.machine_add.mac(target) {
+        let opened = mac.setting_open;
         let go = {
             let target = target.to_owned();
             text_button(p, "add-mac-open", &format!("Open the setting on {}", mac.name), false).key(format!("add-mac-open-{target}")).on_press(move |s: &mut Rundr| s.open_mac_setting(&target))
@@ -189,7 +189,7 @@ fn add_notes(s: &Rundr, p: &'static Pal, target: &str) -> Vec<El> {
                     .color(p.muted)
                     .wrap(),
             )
-            .child(row().w_full().px(8.0).py(4.0).radius(4.0).fill(p.layer2).child(text(mac.core.clone()).font(SMALL).color(p.text).wrap()))
+            .child(row().w_full().px(8.0).py(4.0).radius(4.0).fill(p.layer2).child(text(mac.core).font(SMALL).color(p.text).wrap()))
             .child(row().gap(8.0).center_y().child(go).children(opened.then(|| text("It\u{2019}s open on the Mac\u{2019}s screen.").font(SMALL).color(p.faint))));
         out.push(col().key(format!("add-mac-slot-{target}")).w_full().pb(8.0).child(card));
     }
@@ -237,7 +237,7 @@ fn add_machine(s: &Rundr, p: &'static Pal) -> Vec<El> {
         })
         .build(kit(p))
         .key("add-input");
-    let off = typed.is_empty() || matches!(s.machine_add.progress.get(&typed), Some(Progress::Adding));
+    let off = typed.is_empty() || s.machine_add.targets.get(&typed).is_some_and(State::busy);
     let go = text_button(p, "add-typed", "Add", true)
         .on_press(|s: &mut Rundr| {
             let target = s.machine_add.input.text.to_owned();
@@ -252,13 +252,13 @@ fn add_machine(s: &Rundr, p: &'static Pal) -> Vec<El> {
         .child(crate::scrolls::area(p, "add-hosts", crate::scrolls::Cue::List, col().w_full().max_h(280.0).min_h(0.0), col().w_full().children(hosts)))
         .child(heading(p, "add-h-typed", "Or type how ssh reaches it", 12.0))
         .child(row().key("add-typed-row").w_full().gap(8.0).center_y().child(input.grow(1.0)).child(go))
-        .children(match s.machine_add.progress.get(&typed) {
-            Some(Progress::Failed(why)) if !typed.is_empty() => Some(row().key("add-typed-why").w_full().pt(6.0).child(text(why.clone()).font(SMALL).color(theme::status(p.dark).blocked).wrap())),
-            Some(Progress::Adding | Progress::Terminal(_)) if !typed.is_empty() => Some(row().key("add-typed-state").w_full().pt(8.0).justify_end().child(add_state(s, p, &typed))),
+        .children(match s.machine_add.targets.get(&typed) {
+            Some(State::Failed { why }) if !typed.is_empty() => Some(row().key("add-typed-why").w_full().pt(6.0).child(text(why.clone()).font(SMALL).color(theme::status(p.dark).blocked).wrap())),
+            Some(State::Adding | State::Terminal { .. } | State::Listing) if !typed.is_empty() => Some(row().key("add-typed-state").w_full().pt(8.0).justify_end().child(add_state(s, p, &typed))),
             _ => None,
         })
         // A Mac added by a typed target is in no row above: its note is here, whatever is typed now.
-        .children(s.machine_add.macs.keys().filter(|t| !listed.contains(t.as_str())).flat_map(|t| add_notes(s, p, t)));
+        .children(s.machine_add.macs().filter(|t| !listed.contains(t)).flat_map(|t| add_notes(s, p, t)));
     let spec = Spec::new("add-machine", "Add a machine", DialogSize::Normal, Rundr::close_overlay).own_keys().body(body).button(cancel(p, "add-machine-close", "Close", Rundr::close_overlay));
     dialog::layer(s, p, window(s), spec)
 }

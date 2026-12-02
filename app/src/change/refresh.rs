@@ -15,6 +15,7 @@
 //!   none [`load`] carries the lineage's latest one into it, re-fitted to the new diff (`rundr_explain::lineage`, and `stale`).
 
 use super::{ChangeView, Left, Loaded, load};
+use drift::{Effect, Event};
 use crate::state::{Host, Rundr};
 use rune::{TextEdit, Tx};
 use rundr_explain::model::ResolvedChange;
@@ -28,15 +29,7 @@ pub struct Newer {
     pub commits: usize,
 }
 
-/// Where a view stands with the repository's range.
-#[derive(Debug, Default)]
-pub struct Range {
-    pub newer: Option<Newer>,
-    /// A look at the repository is out.
-    pub checking: bool,
-    /// A refresh is loading.
-    pub refreshing: bool,
-}
+pub mod drift;
 
 /// The worktree's range as it is now.
 pub fn newer_of(folder: &Path) -> Result<ResolvedChange, String> {
@@ -88,18 +81,21 @@ impl Rundr {
     /// The state side of a look: marks it as going on and says what to resolve, for a ready view with nothing else out.
     pub fn begin_check_newer(&mut self, space: &str) -> Option<(PathBuf, u64)> {
         let folder = PathBuf::from(self.folder_for(space));
-        let v = self.change_all_mut(space).filter(|v| v.ready_to_read() && !v.range.checking && !v.range.refreshing)?;
-        v.range.checking = true;
-        Some((folder, v.load_id))
+        let v = self.change_all_mut(space).filter(|v| v.ready_to_read())?;
+        let asked = drift::step(&mut v.range, Event::Look);
+        asked.contains(&Effect::Resolve).then_some((folder, v.load_id))
     }
 
     /// The answer of a look: the notice is up when the range is not the pinned one. An error leaves things as they are (the repository may
     /// be in the middle of a rebase).
     pub fn change_newer_checked(&mut self, space: &str, load_id: u64, now: Result<ResolvedChange, String>) {
         let Some(v) = self.change_for_load(space, load_id) else { return };
-        v.range.checking = false;
-        let (Ok(now), Some(pinned)) = (now, v.change.as_ref()) else { return };
-        v.range.newer = (now.base != pinned.base || now.head != pinned.head).then(|| Newer { base: now.base.clone(), head: now.head.clone(), commits: now.commits.len() });
+        let event = match (now, v.change.as_ref()) {
+            (Ok(now), Some(pinned)) if now.base != pinned.base || now.head != pinned.head => Event::Found(Newer { base: now.base.clone(), head: now.head.clone(), commits: now.commits.len() }),
+            (Ok(_), Some(_)) => Event::Unchanged,
+            _ => Event::LookFailed,
+        };
+        drift::step(&mut v.range, event);
     }
 
     /// `change.refresh`: the front view takes the repository's range as it is now. Coverage and notes are carried over (see the module).
@@ -120,14 +116,14 @@ impl Rundr {
         let root = crate::settings::home_dir().join("explain");
         let load_id = self.change_loads + 1;
         let Some(v) = self.change_all_mut(&space).filter(|v| v.ready_to_read()) else { return Err("the change is not loaded".into()) };
-        if v.range.newer.is_none() || v.range.refreshing {
+        if drift::step(&mut v.range, Event::Refresh).contains(&Effect::Declined) {
             return Err("there are no newer commits to refresh to".into());
         }
         // A write that fails here leaves the change unsaved in the handle, which the refresh carries.
         let _ = v.cover.flush();
         let _ = v.notes.flush();
         v.generation.run = None;
-        v.range.refreshing = true;
+        // The refresh replaces a look that is out: its answer is dropped on the new load id, and the machine no longer waits for it.
         v.load_id = load_id;
         self.change_loads = load_id;
         Ok(Refresh { space, load_id, folder, root })
@@ -138,10 +134,10 @@ impl Rundr {
     pub fn change_refreshed(&mut self, space: &str, load_id: u64, loaded: Result<Loaded, String>, now: f64) {
         let draft = self.change_note_edit.text.clone();
         let Some(v) = self.change_for_load(space, load_id) else { return };
-        v.range.refreshing = false;
+        drift::step(&mut v.range, if loaded.is_ok() { Event::Refreshed } else { Event::RefreshFailed });
         match loaded {
             Ok(loaded) => {
-                v.range = Range::default();
+                // What the refresh loaded is the pinned range now: the machine settled on it above.
                 let anchor = v.anchor();
                 let mode = v.mode;
                 let warning = loaded.warning.clone();
@@ -185,11 +181,11 @@ impl Rundr {
 /// refresh is running. The "Refresh" button and the chip are the notices module's; the notice is a chip rather than a strip because the 44 pt header
 /// is full at the narrowest window and a band of its own costs the code 32 pt.
 pub fn notice(v: &ChangeView) -> Option<(String, bool)> {
-    let newer = v.range.newer.as_ref()?;
+    let newer = v.range.newer()?;
     let now = match newer.commits {
         0 => "The branch has moved on".to_owned(),
         1 => "The branch has 1 commit now".to_owned(),
         n => format!("The branch has {n} commits now"),
     };
-    Some((format!("{now}, and this view still shows the commits it was opened with. Refresh reads the new range; what you marked and noted comes with it."), v.range.refreshing))
+    Some((format!("{now}, and this view still shows the commits it was opened with. Refresh reads the new range; what you marked and noted comes with it."), v.range.is_refreshing()))
 }

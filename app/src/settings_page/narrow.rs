@@ -64,7 +64,7 @@ fn open_menu(s: &mut Rundr, tx: &mut Tx) {
         if let Some((section, _)) = id.and_then(Section::locate) {
             s.page.section = section;
             s.page.search = rune::TextEdit::new("");
-            s.page.shortcuts.capture = super::shortcuts::Capture::Idle;
+            s.page.shortcuts.leave();
         }
     });
 }

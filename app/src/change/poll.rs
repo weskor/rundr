@@ -18,6 +18,8 @@ impl Rundr {
         let mut changed = self.next_apply();
         changed |= self.change_generate_pump(tx);
         changed |= self.poll_uncommitted(now, tx);
+        // A notices popover whose notices are gone, or whose view is not in front, closes now and not when the next notice comes.
+        changed |= self.change_notices_seen();
         let open: Vec<String> = self.model.active.iter().filter(|id| self.ui.change.get(*id).is_some_and(|c| c.open && c.front) && !self.changes.contains_key(*id)).cloned().collect();
         for id in open {
             self.ensure_change(&id);

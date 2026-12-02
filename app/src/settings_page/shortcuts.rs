@@ -5,53 +5,38 @@
 //! refused with the reason. What is chosen is written to `keys.json` (`keyedit`) and put to work at once. Layout after OpenCode's Shortcuts page
 //! (`features/settings/src/pages/shortcuts.rs`: the Idle, Saved and Recording states and the Stroke, Backspace and Escape events).
 
+use super::recorder::{self, At, Edit, Effect, Event, Line, Notice, State as Recorder};
 use super::rows::{self, CARD_RADIUS, ROW_MIN};
-use crate::keyedit::{Editor, Group, Press, Refusal, Row, Stroke, stroke_of};
+use crate::keyedit::{Editor, Group, MAX_STROKES, Press, Refusal, Row, Stroke, stroke_of};
 use crate::state::Rundr;
 use crate::views::keycaps;
 use rune::{El, Key, KeyEvent, TextEdit, Tx, col, el, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Keybind, Kit, TextInput};
 use rune_theme_opencode::icons as ic;
 
-/// What the page is doing about a key.
-#[derive(Clone, Debug, PartialEq)]
-pub enum Capture {
-    Idle,
-    /// The next keys become command `id`'s: the key whose words are `replacing` (or none: one more), the strokes typed so far.
-    Recording { id: String, replacing: Option<String>, strokes: Vec<Stroke> },
-}
-
-/// What the last change said, under the row it was about.
-#[derive(Clone, Debug, PartialEq)]
-pub enum Notice {
-    Done(String),
-    Refused(String),
-    /// A key another command has: give it over?
-    Clash { title: String, key: String, strokes: Vec<Stroke>, replacing: Option<String> },
-}
-
 pub struct State {
     pub filter: TextEdit,
-    pub capture: Capture,
-    /// Which row the notice is about, and what it says.
-    pub notice: Option<(String, Notice)>,
+    /// What the page is doing about a key and what it says about the last change: one machine ([`recorder`]).
+    pub recorder: Recorder,
     /// The person's keys file as the editor holds it; read when first needed and again when the file changes on disk.
     pub editor: Option<Editor>,
 }
 
 impl Default for State {
     fn default() -> Self {
-        State { filter: TextEdit::new(""), capture: Capture::Idle, notice: None, editor: None }
+        State { filter: TextEdit::new(""), recorder: Recorder::Idle, editor: None }
     }
 }
 
 impl State {
     #[cfg(test)]
     pub fn recording(&self) -> Option<&str> {
-        match &self.capture {
-            Capture::Recording { id, .. } => Some(id),
-            Capture::Idle => None,
-        }
+        self.recorder.recording().map(|(id, _, _)| id)
+    }
+
+    /// The page was opened or closed, or went to another section: no recording survives it.
+    pub fn leave(&mut self) {
+        recorder::step(&mut self.recorder, Event::Leave);
     }
 }
 
@@ -70,113 +55,90 @@ impl Rundr {
         Ok(self.keys_editor()?.rows())
     }
 
-    /// Writes the editor's file and makes its keys the window's.
-    fn keys_apply(&mut self) {
-        let Some(editor) = self.page.shortcuts.editor.clone() else { return };
+    /// Writes the editor's file and makes its keys the window's. False, with the window's keys as they were, where the file could not be written.
+    fn keys_apply(&mut self) -> bool {
+        let Some(editor) = self.page.shortcuts.editor.clone() else { return true };
         let path = crate::settings::file("keys.json");
         let text = editor.text();
         if editor.is_default() && !path.exists() {
             // Nothing to keep: no file is made for a person who changed nothing (or changed it all back).
         } else if !crate::settings::write_atomic(&path, &text) {
-            self.page.shortcuts.notice = Some((String::new(), Notice::Refused("keys.json could not be written".into())));
-            return;
+            return false;
         }
         self.keys_stamp = crate::settings::mtime(&path);
         let (keymap, problems) = editor.keymap();
         self.set_keymap(keymap);
         self.keys_problems = problems;
+        true
     }
 
-    /// Starts recording for `id`: its key `replacing`, or one more.
-    pub fn shortcut_record(&mut self, id: &str, replacing: Option<String>, tx: &mut Tx) {
-        let same = matches!(&self.page.shortcuts.capture, Capture::Recording { id: now, replacing: r, .. } if now == id && *r == replacing);
-        self.page.shortcuts.notice = None;
-        if same {
-            self.page.shortcuts.capture = Capture::Idle;
-            return;
-        }
-        // Nothing holds the keyboard now, so every key reaches the recorder (a focused button would take Space and Enter).
-        tx.blur();
-        self.page.shortcuts.filter.focused = false;
-        self.page.shortcuts.capture = Capture::Recording { id: id.to_owned(), replacing, strokes: Vec::new() };
-    }
-
-    /// Takes a key off a command.
-    pub fn shortcut_unbind(&mut self, id: &str, words: &str) {
-        self.page.shortcuts.capture = Capture::Idle;
-        match self.keys_editor() {
-            Ok(editor) => {
-                editor.remove(id, words);
-                self.keys_apply();
-                self.page.shortcuts.notice = Some((id.to_owned(), Notice::Done(format!("{} has one key fewer", crate::keyedit::title_of(id)))));
+    /// The recorder takes `event`; what it asks for is done here, and what that came to goes back to it.
+    pub fn shortcut_event(&mut self, event: Event, tx: &mut Tx) {
+        for effect in recorder::step(&mut self.page.shortcuts.recorder, event) {
+            match effect {
+                Effect::Blur => {
+                    tx.blur();
+                    self.page.shortcuts.filter.focused = false;
+                }
+                Effect::Edit(edit) => {
+                    let came_to = self.shortcut_edit(edit);
+                    self.shortcut_event(came_to, tx);
+                }
             }
-            Err(e) => self.page.shortcuts.notice = Some((id.to_owned(), Notice::Refused(e))),
         }
     }
 
-    /// Gives a command its shipped keys back.
-    pub fn shortcut_reset(&mut self, id: &str) {
-        self.page.shortcuts.capture = Capture::Idle;
-        match self.keys_editor() {
-            Ok(editor) => {
-                let said = editor.reset_one(id);
-                self.keys_apply();
-                self.page.shortcuts.notice = Some((id.to_owned(), Notice::Done(said)));
+    /// Makes one edit of the keys file, writes it and puts it to work: what it came to. A file that cannot be written leaves the editor as it was, so the page
+    /// never shows a key the window does not have.
+    fn shortcut_edit(&mut self, edit: Edit) -> Event {
+        let at = match &edit {
+            Edit::Set { id, .. } | Edit::Remove { id, .. } | Edit::ResetOne { id } => At::Row(id.clone()),
+            Edit::ResetAll => At::Page,
+        };
+        if edit == Edit::ResetAll {
+            return self.shortcuts_reset_all();
+        }
+        let before = match self.keys_editor() {
+            Ok(editor) => editor.clone(),
+            Err(why) => return Event::Declined { at, why },
+        };
+        let editor = self.page.shortcuts.editor.as_mut().expect("read just now");
+        let said = match edit {
+            Edit::Set { id, replacing, strokes, reassign } => match editor.set(&id, replacing.as_deref(), &strokes, reassign) {
+                Ok(said) => said,
+                Err(Refusal::Clash { title, key, .. }) => return Event::Clashed { title, key },
+                Err(Refusal::Said(why)) => return Event::Declined { at, why },
+            },
+            Edit::Remove { id, words } => {
+                editor.remove(&id, &words);
+                format!("{} has one key fewer", crate::keyedit::title_of(&id))
             }
-            Err(e) => self.page.shortcuts.notice = Some((id.to_owned(), Notice::Refused(e))),
+            Edit::ResetOne { id } => editor.reset_one(&id),
+            Edit::ResetAll => unreachable!("handled above"),
+        };
+        if !self.keys_apply() {
+            self.page.shortcuts.editor = Some(before);
+            return Event::Declined { at, why: "keys.json could not be written".into() };
         }
+        Event::Applied { at, said }
     }
 
-    /// Every key as shipped. The file it replaces is kept beside it (`keys.old-<time>.json`).
-    pub fn shortcuts_reset_all(&mut self) {
-        self.page.shortcuts.capture = Capture::Idle;
+    /// Every key as shipped. The file it replaces is kept beside it (`keys.old-<time>.json`), and where that cannot be done nothing changes.
+    fn shortcuts_reset_all(&mut self) -> Event {
         let path = crate::settings::file("keys.json");
-        if path.exists() && !crate::scenes::requested() {
-            let _ = std::fs::rename(&path, path.with_extension(format!("old-{}", rundr_core::model::now_ms())));
+        if path.exists()
+            && !crate::scenes::requested()
+            && let Err(e) = std::fs::rename(&path, path.with_extension(format!("old-{}", rundr_core::model::now_ms())))
+        {
+            return Event::Declined { at: At::Page, why: format!("keys.json could not be set aside ({e})") };
         }
         let mut editor = self.page.shortcuts.editor.take().unwrap_or_else(|| Editor::new("").expect("an empty file reads"));
         editor.reset_all();
         self.page.shortcuts.editor = Some(editor);
-        let (keymap, problems) = (crate::keys::Keymap::defaults(), Vec::new());
-        self.set_keymap(keymap);
-        self.keys_problems = problems;
+        self.set_keymap(crate::keys::Keymap::defaults());
+        self.keys_problems = Vec::new();
         self.keys_stamp = crate::settings::mtime(&path);
-        self.page.shortcuts.notice = Some((String::new(), Notice::Done("Every shortcut is back to its shipped keys".into())));
-    }
-
-    /// Commits `strokes` for `id`, over `replacing`: refused or done, said under the row.
-    fn shortcut_commit(&mut self, id: &str, replacing: Option<String>, strokes: Vec<Stroke>, reassign: bool) {
-        let result = match self.keys_editor() {
-            Ok(editor) => editor.set(id, replacing.as_deref(), &strokes, reassign),
-            Err(e) => Err(Refusal::Said(e)),
-        };
-        match result {
-            Ok(said) => {
-                self.keys_apply();
-                self.page.shortcuts.capture = Capture::Idle;
-                self.page.shortcuts.notice = Some((id.to_owned(), Notice::Done(said)));
-            }
-            Err(Refusal::Clash { title, key, .. }) => {
-                self.page.shortcuts.capture = Capture::Idle;
-                self.page.shortcuts.notice = Some((id.to_owned(), Notice::Clash { title, key, strokes, replacing }));
-            }
-            Err(Refusal::Said(words)) => {
-                // Still recording: the next key tries again.
-                let keep = strokes.len() > 1;
-                self.page.shortcuts.capture = Capture::Recording { id: id.to_owned(), replacing, strokes: if keep { strokes[..strokes.len() - 1].to_vec() } else { Vec::new() } };
-                self.page.shortcuts.notice = Some((id.to_owned(), Notice::Refused(words)));
-            }
-        }
-    }
-
-    /// The Reassign button of a clash.
-    pub fn shortcut_reassign(&mut self) {
-        let Some((id, Notice::Clash { strokes, replacing, .. })) = self.page.shortcuts.notice.clone() else { return };
-        self.shortcut_commit(&id, replacing, strokes, true);
-    }
-
-    pub fn shortcut_dismiss(&mut self) {
-        self.page.shortcuts.notice = None;
+        Event::Applied { at: At::Page, said: "Every shortcut is back to its shipped keys".into() }
     }
 }
 
@@ -188,33 +150,21 @@ fn is_leader(strokes: &[Stroke]) -> bool {
 
 /// A key while the page is recording: true when it was taken.
 pub fn key(s: &mut Rundr, ev: &KeyEvent, tx: &mut Tx) -> bool {
-    let Capture::Recording { id, replacing, mut strokes } = s.page.shortcuts.capture.clone() else { return false };
+    let Some((id, _, strokes)) = s.page.shortcuts.recorder.recording() else { return false };
+    let (id, mut typed) = (id.to_owned(), strokes.to_vec());
     tx.instant();
     let bare = !(ev.mods.cmd || ev.mods.ctrl || ev.mods.alt || ev.mods.shift || ev.mods.logo);
     match &ev.key {
-        Key::Escape => {
-            s.page.shortcuts.capture = Capture::Idle;
-            s.page.shortcuts.notice = None;
-        }
-        Key::Backspace | Key::Delete if bare => {
-            if strokes.pop().is_some() {
-                s.page.shortcuts.capture = Capture::Recording { id, replacing, strokes };
-            } else if let Some(words) = replacing {
-                s.shortcut_unbind(&id, &words);
-            }
-        }
-        Key::Enter if bare && !strokes.is_empty() => s.shortcut_commit(&id, replacing, strokes, false),
+        Key::Escape => s.shortcut_event(Event::Escape, tx),
+        Key::Backspace | Key::Delete if bare => s.shortcut_event(Event::Erase, tx),
+        Key::Enter if bare && !typed.is_empty() => s.shortcut_event(Event::Commit, tx),
         Key::Modifier { .. } => {}
         _ => {
             let Some(stroke) = stroke_of(ev, tx) else { return true };
-            strokes.push(stroke);
+            typed.push(stroke.clone());
             let changes = s.shortcut_rows().ok().and_then(|rows| rows.into_iter().find(|r| r.id == id)).is_some_and(|r| r.group == Group::Changes);
-            if changes && strokes.len() < crate::keyedit::MAX_STROKES && is_leader(&strokes) {
-                s.page.shortcuts.capture = Capture::Recording { id, replacing, strokes };
-                s.page.shortcuts.notice = None;
-            } else {
-                s.shortcut_commit(&id, replacing, strokes, false);
-            }
+            let leader = changes && typed.len() < MAX_STROKES && is_leader(&typed);
+            s.shortcut_event(Event::Stroke { stroke, leader }, tx);
         }
     }
     true
@@ -230,8 +180,8 @@ fn hit(row: &Row, query: &str) -> bool {
 
 /// What a key's chip says.
 fn chip_words(s: &Rundr, id: &str, key: &Press) -> (String, bool) {
-    match &s.page.shortcuts.capture {
-        Capture::Recording { id: now, replacing, strokes } if now == id && replacing.as_deref() == Some(key.words.as_str()) => (record_words(strokes), true),
+    match s.page.shortcuts.recorder.recording() {
+        Some((now, Some(replacing), strokes)) if now == id && replacing == key.words => (record_words(strokes), true),
         _ => (key.label.clone(), false),
     }
 }
@@ -275,38 +225,34 @@ fn command_row(s: &Rundr, k: &Kit, r: &Row) -> El {
     let id = r.id.clone();
     let mut chips = row().gap(2.0).center_y().justify_end().flex_wrap().max_w(360.0);
     if r.keys.is_empty() {
-        let (words, on) = match &s.page.shortcuts.capture {
-            Capture::Recording { id: now, replacing: None, strokes } if *now == id => (record_words(strokes), true),
+        let (words, on) = match s.page.shortcuts.recorder.recording() {
+            Some((now, None, strokes)) if now == id => (record_words(strokes), true),
             _ => ("Unassigned".to_owned(), false),
         };
         let rid = id.clone();
-        chips = chips.child(chip(k, format!("shortcut-{id}-new"), format!("{}: {words}", r.title), words, on, true, move |s, tx| s.shortcut_record(&rid, None, tx)));
+        chips = chips.child(chip(k, format!("shortcut-{id}-new"), format!("{}: {words}", r.title), words, on, true, move |s, tx| s.shortcut_event(Event::Press { id: rid.clone(), replacing: None }, tx)));
     }
     for (n, key) in r.keys.iter().enumerate() {
         let (words, on) = chip_words(s, &id, key);
         let (rid, kw) = (id.clone(), key.words.clone());
-        chips = chips.child(chip(k, format!("shortcut-{id}-{n}"), format!("{}: {words}", r.title), words, on, on, move |s, tx| s.shortcut_record(&rid, Some(kw.clone()), tx)));
+        chips = chips.child(chip(k, format!("shortcut-{id}-{n}"), format!("{}: {words}", r.title), words, on, on, move |s, tx| s.shortcut_event(Event::Press { id: rid.clone(), replacing: Some(kw.clone()) }, tx)));
         if on {
             let (rid, kw) = (id.clone(), key.words.clone());
-            chips = chips.child(small_icon(k, format!("shortcut-{id}-{n}-unbind"), &ic::OUTLINE_TRASH, "Take this key off", move |s, _tx| s.shortcut_unbind(&rid, &kw)));
+            chips = chips.child(small_icon(k, format!("shortcut-{id}-{n}-unbind"), &ic::OUTLINE_TRASH, "Take this key off", move |s, tx| s.shortcut_event(Event::Unbind { id: rid.clone(), words: kw.clone() }, tx)));
         }
     }
     if !r.keys.is_empty() {
         let rid = id.clone();
-        let adding = matches!(&s.page.shortcuts.capture, Capture::Recording { id: now, replacing: None, .. } if *now == id);
-        if adding {
-            let strokes = match &s.page.shortcuts.capture {
-                Capture::Recording { strokes, .. } => strokes.clone(),
-                Capture::Idle => Vec::new(),
-            };
-            chips = chips.child(text(record_words(&strokes)).font(k.ty.ui_medium).color(c.text_base).key(format!("shortcut-{id}-adding")));
+        let adding = s.page.shortcuts.recorder.recording().filter(|(now, replacing, _)| *now == id && replacing.is_none());
+        if let Some((_, _, strokes)) = adding {
+            chips = chips.child(text(record_words(strokes)).font(k.ty.ui_medium).color(c.text_base).key(format!("shortcut-{id}-adding")));
         } else {
-            chips = chips.child(small_icon(k, format!("shortcut-{id}-add"), &ic::PLUS, "Add another key", move |s, tx| s.shortcut_record(&rid, None, tx)));
+            chips = chips.child(small_icon(k, format!("shortcut-{id}-add"), &ic::PLUS, "Add another key", move |s, tx| s.shortcut_event(Event::Press { id: rid.clone(), replacing: None }, tx)));
         }
     }
     if r.changed {
         let rid = id.clone();
-        chips = chips.child(small_icon(k, format!("shortcut-{id}-reset"), &ic::RESET, "Reset to the shipped keys", move |s, _tx| s.shortcut_reset(&rid)));
+        chips = chips.child(small_icon(k, format!("shortcut-{id}-reset"), &ic::RESET, "Reset to the shipped keys", move |s, tx| s.shortcut_event(Event::Reset { id: rid.clone() }, tx)));
     }
     let head = row()
         .key(format!("shortcut-{id}"))
@@ -318,28 +264,38 @@ fn command_row(s: &Rundr, k: &Kit, r: &Row) -> El {
         .center_y()
         .justify_between()
         // The row that is taking a key is lit, so what the next key will change is plain.
-        .fill(if matches!(&s.page.shortcuts.capture, Capture::Recording { id: now, .. } if *now == id) { c.layer_02 } else { rune::Color::TRANSPARENT })
+        .fill(if s.page.shortcuts.recorder.recording().is_some_and(|(now, _, _)| now == id) { c.layer_02 } else { rune::Color::TRANSPARENT })
         .child(text(r.title.clone()).font(k.ty.ui).color(c.text_base).grow(1.0).shrink().min_w(0.0).truncate().help_when_truncated(r.title.clone()).key(format!("shortcut-{id}-title")))
         .child(chips);
-    match &s.page.shortcuts.notice {
-        Some((nid, notice)) if *nid == id => col().key(format!("shortcut-{id}-block")).w_full().child(head).child(notice_row(k, notice)),
-        _ => col().key(format!("shortcut-{id}-block")).w_full().child(head),
+    match s.page.shortcuts.recorder.line_of(&id) {
+        Some(notice) => col().key(format!("shortcut-{id}-block")).w_full().child(head).child(notice_row(k, notice)),
+        None => col().key(format!("shortcut-{id}-block")).w_full().child(head),
     }
 }
 
+/// A line of words under the page's bar: muted where it reports a change, in the danger ink where it says why one was not made.
+fn line_row(k: &Kit, key: &'static str, line: &Line) -> El {
+    let (words, ink) = match line {
+        Line::Done(words) => (words, k.c.text_muted),
+        Line::Failed(words) => (words, k.c.danger.fg),
+    };
+    row().key(key).w_full().px(16.0).pb(10.0).gap(10.0).center_y().child(text(words.clone()).font(k.ty.small).color(ink).wrap().grow(1.0).shrink().min_w(0.0).key(format!("{key}-text")))
+}
+
 /// What the last change said, under its row.
-fn notice_row(k: &Kit, notice: &Notice) -> El {
+fn notice_row(k: &Kit, notice: Notice<'_>) -> El {
     let c = &k.c;
     let (words, ink) = match notice {
-        Notice::Done(words) => (words.clone(), c.text_muted),
-        Notice::Refused(words) => (words.clone(), c.danger.fg),
-        Notice::Clash { title, key, .. } => (format!("{key} is already {title}. Give it to this command instead?"), c.danger.fg),
+        Notice::Said(Line::Done(words)) => (words.clone(), c.text_muted),
+        Notice::Said(Line::Failed(words)) => (words.clone(), c.danger.fg),
+        Notice::Why(words) => (words.to_owned(), c.danger.fg),
+        Notice::Clash { title, key } => (format!("{key} is already {title}. Give it to this command instead?"), c.danger.fg),
     };
     let mut line = row().key("shortcut-notice").w_full().px(16.0).pb(10.0).gap(10.0).center_y().child(text(words).font(k.ty.small).color(ink).wrap().grow(1.0).shrink().min_w(0.0).key("shortcut-notice-text"));
     if matches!(notice, Notice::Clash { .. }) {
         line = line
-            .child(Button::new("Cancel").variant(ButtonVariant::Ghost).control_size(ControlSize::Small).on_press(|s: &mut Rundr| s.shortcut_dismiss()).build(k).key("shortcut-clash-cancel"))
-            .child(Button::new("Reassign").variant(ButtonVariant::Neutral).control_size(ControlSize::Small).on_press(|s: &mut Rundr| s.shortcut_reassign()).build(k).key("shortcut-clash-reassign"));
+            .child(Button::new("Cancel").variant(ButtonVariant::Ghost).control_size(ControlSize::Small).on_press_tx(|s: &mut Rundr, tx: &mut Tx| s.shortcut_event(Event::Dismiss, tx)).build(k).key("shortcut-clash-cancel"))
+            .child(Button::new("Reassign").variant(ButtonVariant::Neutral).control_size(ControlSize::Small).on_press_tx(|s: &mut Rundr, tx: &mut Tx| s.shortcut_event(Event::Reassign, tx)).build(k).key("shortcut-clash-reassign"));
     }
     line
 }
@@ -398,8 +354,13 @@ pub fn head(s: &Rundr, k: &Kit) -> El {
     let reset = Button::new("Reset all")
         .variant(ButtonVariant::Neutral)
         .disabled(!changed)
-        .on_press(|s: &mut Rundr| s.shortcuts_reset_all())
+        .on_press_tx(|s: &mut Rundr, tx: &mut Tx| s.shortcut_event(Event::ResetAll, tx))
         .build(k)
         .key("shortcuts-reset-all");
-    row().key("shortcuts-head").w_full().gap(12.0).center_y().child(search.grow(1.0).min_w(0.0)).child(reset)
+    let bar = row().key("shortcuts-head").w_full().gap(12.0).center_y().child(search.grow(1.0).min_w(0.0)).child(reset);
+    // What the whole page was told ("Every shortcut is back to its shipped keys", or why that could not be done) is under the bar: no row is about it.
+    match s.page.shortcuts.recorder.page_line() {
+        Some(line) => col().key("shortcuts-head-block").w_full().child(bar).child(line_row(k, "shortcuts-page-notice", line)),
+        None => bar,
+    }
 }

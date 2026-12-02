@@ -158,3 +158,36 @@ fn every_scene_of_the_pane_draws_in_both_themes() {
         }
     }
 }
+
+#[test]
+fn the_words_a_search_found_are_lit_in_the_results_in_both_themes() {
+    // The wash behind the matched words was a tone of the dialog's own surface: nothing in the picture said which words had matched.
+    for theme in ["dark", "light"] {
+        let r = render("tools-find", theme);
+        let line = r
+            .elements
+            .iter()
+            .find(|e| e["key"] == "text" && e["text"].as_str() == Some("# Notes") && e["path"].as_str().is_some_and(|p| p.contains("find-row-")))
+            .unwrap_or_else(|| panic!("{theme}: no result row for `# Notes`"));
+        let rect: Vec<f64> = line["rect"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
+        // The row's own ground is at the far end of the line, past the words. Along the top of the line box, above the glyphs, only the wash differs from it.
+        let ground = r.at(rect[0] + rect[2] - 3.0, rect[1] + 1.0);
+        let mut runs: Vec<(f64, f64)> = Vec::new();
+        let (mut from, mut x) = (None, rect[0]);
+        while x < rect[0] + rect[2] {
+            let lit = distance(r.at(x, rect[1] + 1.0), ground) > 12.0;
+            match (lit, from) {
+                (true, None) => from = Some(x),
+                (false, Some(start)) => {
+                    runs.push((start, x));
+                    from = None;
+                }
+                _ => {}
+            }
+            x += 0.5;
+        }
+        assert_eq!(runs.len(), 1, "{theme}: one lit run along the line, the word that matched: {runs:?} (ground {ground:?})");
+        let width = runs[0].1 - runs[0].0;
+        assert!((26.0..=50.0).contains(&width), "{theme}: `Notes` is five characters of 7.2 pt: {width}");
+    }
+}

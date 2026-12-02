@@ -19,7 +19,10 @@ use rundr_core::layout::{Axis, Kind, Node, Size};
 use rundr_core::model::Tab;
 use rune::{Cx, El, SpringPair, Transition, Tx, col, el, row, text};
 use rune_kit::Kit;
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
+
+pub mod machine;
+pub use machine::{Effect, Event, State, step};
 
 #[cfg(test)]
 mod window_tests;
@@ -35,64 +38,24 @@ pub const DRAWER_W: f32 = 268.0;
 const GAP: f32 = 6.0;
 const MARGIN: f32 = 8.0;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Mode {
-    #[default]
-    Wide,
-    Narrow,
-}
-
-/// The sidebar's drawer in a narrow window.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Drawer {
-    #[default]
-    Closed,
-    Open,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Event {
-    /// The toggle of the titlebar (or `sidebar.toggle`).
-    Toggle,
-    /// A press on the scrim.
-    Scrim,
-    Escape,
-    /// A space, a tab, an agent or any command was picked: the drawer has done its work.
-    Chose,
-    /// The window crossed the breakpoint: a drawer does not outlive the layout that has it.
-    Viewport { narrow: bool },
-}
-
-pub fn step(drawer: Drawer, event: Event) -> Drawer {
-    match (drawer, event) {
-        (Drawer::Closed, Event::Toggle) => Drawer::Open,
-        (Drawer::Open, Event::Toggle | Event::Scrim | Event::Escape | Event::Chose) => Drawer::Closed,
-        (_, Event::Viewport { narrow: false }) => Drawer::Closed,
-        (drawer, _) => drawer,
-    }
-}
-
-/// What the view measured of the window, and the drawer. Cells: the view sets them (it has only `&Rundr`) and the handlers read them.
+/// What the view measured of the window, and the drawer (`machine`). Cells: the view sets them (it has only `&Rundr`) and the handlers read them; what the machine
+/// asks for waits in `pending` until something with a `Tx` does it ([`Rundr::narrow_effects`], at the latest the next poll).
 #[derive(Default)]
 pub struct Narrow {
     width: Cell<f32>,
-    mode: Cell<Mode>,
-    drawer: Cell<Drawer>,
+    state: Cell<State>,
+    pending: RefCell<Vec<Effect>>,
 }
 
 impl Narrow {
     /// The window is `width` points wide (over the zoom; 0 before the first layout, which counts as wide).
     pub fn measure(&self, width: f32) {
         self.width.set(width);
-        let mode = if width > 0.0 && width < BREAKPOINT { Mode::Narrow } else { Mode::Wide };
-        if mode != self.mode.get() {
-            self.mode.set(mode);
-            self.drawer.set(step(self.drawer.get(), Event::Viewport { narrow: mode == Mode::Narrow }));
-        }
+        self.send(Event::Measured { narrow: width > 0.0 && width < BREAKPOINT });
     }
 
     pub fn is_narrow(&self) -> bool {
-        self.mode.get() == Mode::Narrow
+        self.state.get() != State::Wide
     }
 
     pub fn width(&self) -> f32 {
@@ -100,15 +63,22 @@ impl Narrow {
     }
 
     pub fn drawer_open(&self) -> bool {
-        self.drawer.get() == Drawer::Open
+        self.state.get() == State::DrawerOpen
     }
 
-    /// Hears `event`; whether the drawer changed.
+    /// Hears `event`; whether the state changed.
     pub fn send(&self, event: Event) -> bool {
-        let next = step(self.drawer.get(), event);
-        let changed = next != self.drawer.get();
-        self.drawer.set(next);
-        changed
+        let mut state = self.state.get();
+        let before = state;
+        let effects = step(&mut state, event);
+        self.state.set(state);
+        self.pending.borrow_mut().extend(effects);
+        state != before
+    }
+
+    /// What was asked for and not done yet.
+    fn take(&self) -> Vec<Effect> {
+        std::mem::take(&mut *self.pending.borrow_mut())
     }
 }
 
@@ -117,14 +87,23 @@ pub fn is(s: &Rundr) -> bool {
 }
 
 impl Rundr {
-    /// The drawer hears `event` (the scrim, Escape, the toggle); a drawer that closes hands the keyboard back to the terminal.
-    pub fn narrow_drawer(&mut self, event: Event, tx: &mut Tx) {
-        if self.narrow.send(event) {
-            tx.animated();
-            if !self.narrow.drawer_open() {
-                self.focus_element(tx);
+    /// What the machine asked for since it was last looked at is done: the app's springs, and the keyboard back on the terminal where the drawer closed.
+    /// True when something was done.
+    pub fn narrow_effects(&mut self, tx: &mut Tx) -> bool {
+        let effects = self.narrow.take();
+        for effect in &effects {
+            match effect {
+                Effect::Animate => tx.animated(),
+                Effect::FocusTerminal => self.focus_element(tx),
             }
         }
+        !effects.is_empty()
+    }
+
+    /// The drawer hears `event` (the scrim, Escape, the toggle, a choice) and what it asks for is done at once.
+    pub fn narrow_drawer(&mut self, event: Event, tx: &mut Tx) {
+        self.narrow.send(event);
+        self.narrow_effects(tx);
     }
 }
 
@@ -252,14 +231,24 @@ mod tests {
 
     #[test]
     fn the_drawer_opens_on_its_toggle_and_every_way_out_closes_it() {
-        for out in [Event::Toggle, Event::Scrim, Event::Escape, Event::Chose, Event::Viewport { narrow: false }] {
-            assert_eq!(step(step(Drawer::Closed, Event::Toggle), out), Drawer::Closed, "{out:?}");
+        let narrow = || {
+            let n = Narrow::default();
+            n.measure(BREAKPOINT - 1.0);
+            n
+        };
+        for out in [Event::Toggle, Event::Scrim, Event::Escape, Event::Chose, Event::Measured { narrow: false }] {
+            let n = narrow();
+            assert!(n.send(Event::Toggle) && n.drawer_open());
+            assert!(n.send(out) && !n.drawer_open(), "{out:?}");
         }
-        assert_eq!(step(Drawer::Closed, Event::Toggle), Drawer::Open);
-        for idle in [Event::Scrim, Event::Escape, Event::Chose, Event::Viewport { narrow: false }, Event::Viewport { narrow: true }] {
-            assert_eq!(step(Drawer::Closed, idle), Drawer::Closed, "a closed drawer is not opened by {idle:?}");
+        for idle in [Event::Scrim, Event::Escape, Event::Chose, Event::Measured { narrow: false }, Event::Measured { narrow: true }] {
+            let n = narrow();
+            n.send(idle);
+            assert!(!n.drawer_open(), "a closed drawer is not opened by {idle:?}");
         }
-        assert_eq!(step(Drawer::Open, Event::Viewport { narrow: true }), Drawer::Open, "a drawer stays through a resize that is still narrow");
+        let n = narrow();
+        n.send(Event::Toggle);
+        assert!(!n.send(Event::Measured { narrow: true }) && n.drawer_open(), "a drawer stays through a resize that is still narrow");
     }
 
     #[test]

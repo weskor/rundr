@@ -490,7 +490,7 @@ pub struct ChangeView {
     /// Making a walkthrough from this window: the run that is going on and what the last one left (see `generate`).
     pub generation: generate::Gen,
     /// Where the pinned range stands with the repository: a newer one known, a look or a refresh going on (see `refresh`).
-    pub range: refresh::Range,
+    pub range: refresh::drift::State,
     /// The file tree beside the diff: its model, scope, filter and what it follows (see `tree`).
     pub tree: tree::Pane,
     /// "Hide whitespace changes" is on (`settings.json`'s `change_hide_whitespace`, set by the window: see `options`). A display filter over
@@ -604,7 +604,7 @@ impl ChangeView {
             grep: GrepState::default(),
             offer: false,
             generation: generate::Gen::default(),
-            range: refresh::Range::default(),
+            range: refresh::drift::State::default(),
             tree: tree::Pane::default(),
             hide_ws: false,
             wrap: false,
@@ -1968,7 +1968,7 @@ impl Rundr {
         }
         self.change_picker.close();
         self.change_commits.close();
-        self.change_notices_open = false;
+        self.change_notices_close();
         if let Some(v) = self.changes.get_mut(&id) {
             v.seq.reset();
             v.search.open = false;
@@ -1990,7 +1990,7 @@ impl Rundr {
             }
             self.change_picker.close();
             self.change_commits.close();
-            self.change_notices_open = false;
+            self.change_notices_close();
             if let Some(v) = self.changes.get_mut(&id) {
                 v.seq.reset();
                 v.search.open = false;
@@ -2461,7 +2461,7 @@ impl Rundr {
         let Some(id) = self.change_front().map(str::to_owned) else { return };
         self.change_picker.close();
         self.change_commits.close();
-        self.change_notices_open = false;
+        self.change_notices_close();
         if let Some(v) = self.changes.get_mut(&id) {
             v.mode = mode;
             v.forget_movement();

@@ -776,21 +776,98 @@ EOF
 run no-desk
 passes "no-desk: scripts/guardrails/ itself is not looked at"
 
+# ---- machines ---------------------------------------------------------------------------------------------------------------------------
+
+clean_tree
+run machines
+passes "machines: the clean tree (no machine, no flag) passes"
+
+put app/src/door.rs <<'EOF'
+#[derive(Clone, Copy)]
+pub enum State { Shut, Open }
+pub enum Event { Push }
+pub fn step(state: &mut State, event: Event) -> Vec<()> { let _ = (state, event); Vec::new() }
+EOF
+run machines
+fails "machines: a module with an Event and a step that is not listed fails" "app/src/door.rs: looks like a state machine"
+
+printf 'app/src/door.rs | app/src/door_tests.rs | a door\n' >"$T/scripts/guardrails/machines.txt"
+run machines
+fails "machines: a listed machine whose table test is not there fails" "its transition-table test app/src/door_tests.rs is not there"
+put app/src/door_tests.rs <<'EOF'
+#[test]
+fn it_opens() {}
+EOF
+run machines
+fails "machines: a table test file with no every_state_meets_every_event fails" "must hold .fn every_state_meets_every_event"
+put app/src/door_tests.rs <<'EOF'
+#[test]
+fn every_state_meets_every_event() {
+    machine_table::check(spec());
+}
+EOF
+run machines
+passes "machines: a listed machine with its table passes"
+
+put app/src/door.rs <<'EOF'
+pub enum Mode { Shut, Open }
+pub fn step(mode: &mut Mode) {}
+EOF
+run machines
+fails "machines: a listed module with no State, Event or step fails" "exports its state"
+
+clean_tree
+put app/src/loader.rs <<'EOF'
+pub struct Loader {
+    pub loading: bool,
+    pub(super) pending: bool,
+    ready: bool,
+}
+#[cfg(test)]
+mod tests {
+    struct T { running: bool, }
+}
+EOF
+run machines
+fails "machines: a bool in a phase's name is a new flag (test code and other names are not)" "NEW .*app/src/loader.rs: 2 phase flags"
+printf 'app/src/loader.rs | 2 | the loader\n' >"$T/scripts/guardrails/machines-flags.txt"
+run machines
+passes "machines: listed, the flags pass"
+put app/src/loader.rs <<'EOF'
+pub struct Loader {
+    pub loading: bool,
+    pub(super) pending: bool,
+    pub running: bool,
+}
+EOF
+run machines
+fails "machines: a third flag in a listed file is WORSE" "WORSE .*app/src/loader.rs"
+put app/src/loader.rs <<'EOF'
+pub struct Loader {
+    pub loading: bool,
+}
+EOF
+run machines
+fails "machines: a flag converted away fails with 'ratchet can be lowered'" "ratchet can be lowered: app/src/loader.rs"
+run machines --update
+run machines
+passes "machines: --update lowers the ratchet"
+
 # ---- the entry --------------------------------------------------------------------------------------------------------------------------
 
 clean_tree
 out="$(GUARD_ROOT="$T" "$here/../guardrails.sh" --no-cargo 2>&1)"
 rc=$?
 passes "guardrails.sh: the clean tree passes"
-[ "$(printf '%s\n' "$out" | grep -c '^ok  ')" -eq 7 ] && ok=ok || ok=fail
-verdict "guardrails.sh: one 'ok' line per check (7)" "$ok" "not seven ok lines"
+[ "$(printf '%s\n' "$out" | grep -c '^ok  ')" -eq 8 ] && ok=ok || ok=fail
+verdict "guardrails.sh: one 'ok' line per check (8)" "$ok" "not eight ok lines"
 
 put app/src/lib.rs <<'EOF'
 pub fn f() { todo!() }
 EOF
 out="$(GUARD_ROOT="$T" "$here/../guardrails.sh" --no-cargo 2>&1)"
 rc=$?
-fails "guardrails.sh: a planted violation makes it exit non-zero and name the check" "guardrails: 1 of 7 failed: forbidden"
+fails "guardrails.sh: a planted violation makes it exit non-zero and name the check" "guardrails: 1 of 8 failed: forbidden"
 
 out="$(GUARD_ROOT="$T" "$here/../guardrails.sh" --no-cargo no-such-check 2>&1)"
 rc=$?

@@ -6,7 +6,7 @@ line per check, a non-zero exit on any failure. Bash, coreutils and Node >= 18 o
 ## Before pushing
 
 ```sh
-scripts/guardrails.sh              # seven checks, about 5 s, plus one cargo test (the Settings rows) that is quick on a warm target/
+scripts/guardrails.sh              # eight checks, about 5 s, plus one cargo test (the Settings rows) that is quick on a warm target/
 scripts/guardrails.sh --no-cargo   # the same without that cargo step (the line says "skipped")
 scripts/guardrails.sh dialog-size  # one check
 scripts/guardrails.sh -v           # every failure and every warning, not the first 40
@@ -28,11 +28,12 @@ Then the tests as always: `cargo test -p rundr -p rundr-explain -p rundr-term --
 | `no-direct-spawn` | Only the files listed in `spawn-seams.txt` start a process (`Command::new`, `spawn::command`) in `app/src`; each names its seam (`open_in::launch`, the git runner `git::run`/`git::capture`, ...). |
 | `forbidden` | `todo!`, `unimplemented!`, `dbg!`; `#[ignore]` without a reason string (and a doc test fenced ` ```ignore `); `println!`/`print!` outside CLI code; personal paths (`/home/<name>`, `/Users/<name>`, `C:\Users\<name>`) other than placeholder names; `*.ts.net` hostnames (not `*.example.ts.net`). `/home/<name>/.herdr` only in the files `forbidden-allow.txt` lists. |
 | `no-desk` | Nothing names `.desk` (the git-excluded working folder): a test's input is a fixture in a `fixtures/` folder next to the code that reads it, because a test that reads `.desk/` passes here and fails on a fresh clone. Documents that only say where a round of work was proven are listed with their number in `no-desk-allow.txt`. |
+| `machines` | Behaviour with modes or phases is one explicit state machine ([`docs/architecture.md`](../../docs/architecture.md)). Every module in `machines.txt` (`module \| its table test \| note`) has a `pub enum State` (or `Phase`, `Nav`), a `pub enum Event`, a `pub fn step`, and a test file with `fn every_state_meets_every_event` calling `machine_table::check(` (every state against every event). A non-test file with an `enum Event` and a `fn step` that is not listed fails. The bool fields in a phase's name (`pending`, `loading`, `running`, `checking`, ...) in non-test `app/src` code are a ratchet per file in `machines-flags.txt`: they are the behaviours that are not machines yet, a new one fails, a conversion lowers the number. |
 
 ## Ratchets
 
 Each check keeps its known violations in `scripts/guardrails/<check>-exceptions.txt` (`key | count | note`; `spawn-seams.txt`, `scenes-proof-only.txt`,
-`no-desk-allow.txt` and `tables-exceptions.txt` are the same kind). A check fails when
+`no-desk-allow.txt`, `machines-flags.txt` and `tables-exceptions.txt` are the same kind; `machines.txt` is the list of machines, not a ratchet). A check fails when
 
 - a key that is not in its file has a violation (new),
 - a listed key has more than its number (worse),

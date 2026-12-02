@@ -24,6 +24,8 @@ use rune_kit::{Button, ButtonVariant, ControlSize, Kit, Placement, Popover};
 use rune_theme_opencode::icons as ic;
 use serde_json::Value;
 
+pub mod popover;
+
 /// The popover's key; its trigger (the group of chips) is `change-notices-trigger`.
 pub const POPOVER: &str = "change-notices";
 /// The one chip that stands for several (`2 notices`).
@@ -191,7 +193,7 @@ fn chip(k: &Kit, key: &str, words: &str, lead: Lead, caveat: bool) -> El {
         .cursor(Cursor::Pointer)
         .role("button")
         .label(format!("{words}: details"))
-        .on_press(|s: &mut Rundr| s.change_notices_open = !s.change_notices_open);
+        .on_press(|s: &mut Rundr| s.change_notices_open_act());
     r = match lead {
         Lead::None => r,
         Lead::Warn => r.child(icon(&ic::CIRCLE_EXCLAMATION, LEAD_W).color(c.warning.icon).key("lead").a11y_hidden()),
@@ -237,7 +239,7 @@ pub(super) fn build(s: &Rundr, v: &ChangeView, space: &str, k: &Kit, layer: &mut
         return None;
     }
     let chips = chips(k, &notices, room);
-    let open = s.change_notices_open;
+    let open = s.change_notices.is_open_for(space);
     let mut popover = Popover::new(POPOVER)
         .title("Notices")
         .trigger(chips)
@@ -245,7 +247,7 @@ pub(super) fn build(s: &Rundr, v: &ChangeView, space: &str, k: &Kit, layer: &mut
         .placement(Placement::BottomEnd)
         .gutter(space::XS)
         .padding(space::MD)
-        .on_close(|s: &mut Rundr| s.change_notices_open = false);
+        .on_close(|s: &mut Rundr| s.change_notices_close());
     if open {
         popover = popover.child(body(k, &notices));
     }
@@ -254,7 +256,7 @@ pub(super) fn build(s: &Rundr, v: &ChangeView, space: &str, k: &Kit, layer: &mut
     // The kit's popover is not modal: Escape and the focus trap are the modal's (the scrim, pushed first, is the press outside).
     if open && layer.len() > before + 1 {
         let surface = layer.pop().expect("the popover's surface");
-        layer.push(surface.modal(true, |s: &mut Rundr| s.change_notices_open = false));
+        layer.push(surface.modal(true, |s: &mut Rundr| s.change_notices_close()));
     }
     Some(trigger)
 }
@@ -281,7 +283,7 @@ pub(super) fn body(k: &Kit, notices: &[Notice]) -> El {
                 .control_size(ControlSize::Small)
                 .on_press_tx(move |s: &mut Rundr, tx: &mut Tx| {
                     // The popover goes first: Regenerate opens a dialog of its own over the view, and Refresh shows its progress in the chip.
-                    s.change_notices_open = false;
+                    s.change_notices_close();
                     s.run(action.command(), Value::Null, tx)
                 })
                 .build(k)
@@ -296,19 +298,39 @@ pub(super) fn body(k: &Kit, notices: &[Notice]) -> El {
 }
 
 impl Rundr {
-    /// `space r`: the notices popover opens, where the front view has notices. Nothing starts: its buttons do.
+    /// Takes `event` into the popover's machine; true when what is drawn changed.
+    fn change_notices_event(&mut self, event: popover::Event) -> bool {
+        !popover::step(&mut self.change_notices, event).is_empty()
+    }
+
+    /// Closes the popover (a no-op where it is closed).
+    pub fn change_notices_close(&mut self) {
+        self.change_notices_event(popover::Event::Close);
+    }
+
+    /// `space r` and the chips: the popover opens where the front view has notices, and closes where it is open. Nothing starts: its buttons do.
     pub fn change_notices_open_act(&mut self) {
         if self.change_notices_showing() {
-            self.change_notices_open = false;
+            self.change_notices_close();
         } else if let Some(id) = self.change_front().map(str::to_owned)
             && self.changes.get(&id).is_some_and(|v| !list(self, v, &id).is_empty())
         {
-            self.change_notices_open = true;
+            self.change_notices_event(popover::Event::Open { space: id });
         }
     }
 
-    /// Whether the notices popover is open over the front view (it is open and the view still has notices).
+    /// What the poll tells the popover: which view is in front and whether it has notices. An open popover whose notices are gone closes there and then.
+    pub fn change_notices_seen(&mut self) -> bool {
+        if !self.change_notices.is_open() {
+            return false;
+        }
+        let front = self.change_front().map(str::to_owned);
+        let any = front.as_ref().and_then(|id| self.changes.get(id).map(|v| !list(self, v, id).is_empty())).unwrap_or(false);
+        self.change_notices_event(popover::Event::Seen { front, any })
+    }
+
+    /// Whether the notices popover is open over the front view (it is open for it and the view still has notices).
     pub fn change_notices_showing(&self) -> bool {
-        self.change_notices_open && self.change_front().is_some_and(|id| self.changes.get(id).is_some_and(|v| !list(self, v, id).is_empty()))
+        self.change_front().is_some_and(|id| self.change_notices.is_open_for(id) && self.changes.get(id).is_some_and(|v| !list(self, v, id).is_empty()))
     }
 }

@@ -14,6 +14,8 @@ mod view;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod table_tests;
+#[cfg(test)]
 pub(crate) mod pointer_tests;
 
 pub use view::overlay;

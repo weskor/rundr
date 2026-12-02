@@ -68,21 +68,24 @@ impl Rundr {
         let Some(command) = commands::find(name) else {
             return json!({ "error": format!("unknown command {name:?}") });
         };
-        // A command run from the narrow window's drawer (a space, a tab, an agent) is the drawer's last word: it closes.
-        if name != "sidebar.toggle" {
-            self.narrow.send(crate::narrow::Event::Chose);
-        }
         if let Err(error) = commands::validate_args(command, &args) {
             return json!({ "error": error });
         }
         if let Some(why) = self.needs_a_shown_tab(name, &args) {
             return json!({ "error": why });
         }
-        if person && name.ends_with(".rename") && args.get("name").is_none_or(Value::is_null) {
+        // A command run from the narrow window's drawer (a space, a tab, an agent) is the drawer's last word: it closes, once the command is one that will run
+        // (a refused one has not done what the drawer was opened for) or asks the person for the name it needs.
+        let asks = person && name.ends_with(".rename") && args.get("name").is_none_or(Value::is_null);
+        let missing = if asks { None } else { commands::missing(command, &args) };
+        if name != "sidebar.toggle" && missing.is_none() {
+            self.narrow_drawer(crate::narrow::Event::Chose, tx);
+        }
+        if asks {
             self.ask_name(name, args);
             return json!({ "asked": "name" });
         }
-        if let Some(arg) = commands::missing(command, &args) {
+        if let Some(arg) = missing {
             return json!({ "error": format!("{name} needs {arg}") });
         }
         // Closing the Changes tab ends nothing and is rundr's own state, so it needs no document.
@@ -1068,7 +1071,10 @@ impl Rundr {
                 return;
             }
             // ---- the app
-            "sidebar.toggle" => self.toggle_sidebar(),
+            "sidebar.toggle" => {
+                self.toggle_sidebar();
+                self.narrow_effects(tx);
+            }
             "app.help" => self.open_overlay(Overlay::Help),
             "app.machines" => self.open_overlay(Overlay::Machines),
             "app.open_in" => {

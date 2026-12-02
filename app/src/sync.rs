@@ -127,7 +127,9 @@ impl Rundr {
         // Where the window is, for the history (it draws nothing), and a tab held over another long enough to combine (it draws the ring).
         self.nav_observe(tx.clock());
         let held = self.poll_drag(tx);
-        watched || toasts || reveal || held
+        // What the narrow machine asked for since the last poll (a drawer closed by the view's own measure, or by a caller that had no `Tx`).
+        let narrow = self.narrow_effects(tx);
+        watched || toasts || reveal || held || narrow
     }
 
     /// The twice-a-second work: settings.json and keys.json (live reload) and the agents' ages.

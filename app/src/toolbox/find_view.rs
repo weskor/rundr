@@ -1,7 +1,7 @@
 //! The "Search in files" dialog (`find_files`): an `opencode_ui::dialog::DialogSize::Large` dialog (680 wide, its top edge kept, as the Changes view's own dialogs are) whose surface and rows are
 //! OpenCode's list look as the command palette's are (`views::palette`): a 36 pt search row with the three switches (Aa case, ab whole word, .* regular expression) at its end, a status line,
 //! then the matches as a list: a file's head (its badge, its folder muted and its name in the medium weight, how many matches) over its matches at 32 pt, each the line number and the line with the
-//! words that matched lit (`search_bg`). The switches' chords are Ctrl+Alt+C, W and R (Cmd+Option on macOS), named in their tooltips: a bare Alt or Option letter types a character on many layouts.
+//! words that matched lit ([`hit_wash`]). The switches' chords are Ctrl+Alt+C, W and R (Cmd+Option on macOS), named in their tooltips: a bare Alt or Option letter types a character on many layouts.
 //!
 //! Elements a script finds: `find-dialog`, `find-input`, `find-case`, `find-word`, `find-regex`, `find-status`, `find-list`, `find-head-<n>`, `find-row-<n>` (a match; `n` counts the
 //! heads too), `find-empty`, `find-searching`.
@@ -96,6 +96,12 @@ pub fn shown(text: &str, spans: &[std::ops::Range<usize>]) -> (String, Vec<std::
     (format!("{DOTS}{}", &trimmed[from..]), spans)
 }
 
+/// What lies behind the words that matched: the theme's `warning` as a wash, the search-hit tint of the Changes view's own search (`search_bg` is a wash of `layer2`, which on
+/// the dialog's `layer1` surface is the surface itself in the light themes: there the matched words were not lit at all).
+pub fn hit_wash(p: &Pal) -> Color {
+    p.warning.alpha(if p.dark { 0.34 } else { 0.42 })
+}
+
 /// One match: its line number and its line, the words lit. The lit row is the one the keys are on; a press opens it in the Files pane, a right press has the editor's rows.
 fn hit_row(s: &Rundr, p: &Pal, at: usize, h: usize, lit: bool, number_w: f32) -> El {
     let find = &s.toolbox.find;
@@ -105,7 +111,7 @@ fn hit_row(s: &Rundr, p: &Pal, at: usize, h: usize, lit: bool, number_w: f32) ->
         .iter()
         .map(|r| {
             let mut sp = Span::new(r.start, r.end).color(p.text);
-            sp.bg = Some(p.search_bg);
+            sp.bg = Some(hit_wash(p));
             sp
         })
         .collect();

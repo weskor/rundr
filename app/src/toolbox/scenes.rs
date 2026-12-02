@@ -45,9 +45,9 @@ fn hit(path: &str, line: u32, text: &str, needle: &str) -> GrepMatch {
 
 fn hits() -> Vec<GrepMatch> {
     vec![
-        hit("src/parse.rs", 4, "/// Reads `key = value` lines; blank lines and `#` comments are skipped, a line with no `=` is an error that names it.", "comments"),
-        hit("src/main.rs", 9, "    // comments in the settings file are skipped", "comments"),
-        hit("src/main.rs", 21, "        Err(why) => eprintln!(\"{path}: {why}\"),", "path"),
+        hit("src/parse.rs", 4, "/// Reads `key = value` lines; blank lines and `#` marks are skipped, and the notes of a line with no `=` say what is wrong with it.", "notes"),
+        hit("src/main.rs", 9, "    // notes in the settings file are skipped", "notes"),
+        hit("src/main.rs", 21, "        Err(why) => eprintln!(\"no notes in {path}: {why}\"),", "notes"),
         hit("README.md", 3, "A small project to read in the **Files** pane. The [architecture notes](docs/architecture.md) say how the parts fit.", "notes"),
         hit("docs/architecture.md", 12, "See also [the notes](notes.md).", "notes"),
         hit("docs/notes.md", 1, "# Notes", "notes"),
@@ -86,7 +86,7 @@ pub fn find_empty(s: &mut Rundr) {
 
 /// Searching: some matches in, more coming.
 pub fn find_searching(s: &mut Rundr) {
-    dialog(s, "comments", hits().into_iter().take(2).collect(), Run::Searching);
+    dialog(s, "notes", hits().into_iter().take(2).collect(), Run::Searching);
 }
 
 /// Nothing found.

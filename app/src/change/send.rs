@@ -370,7 +370,7 @@ impl Rundr {
     /// "Refresh first": asks the forge about the request again, and loads the range again where the repository has moved on.
     pub fn change_send_refresh(&mut self, tx: &mut Tx) {
         let _ = tx;
-        let newer = self.change_front().and_then(|id| self.changes.get(id)).is_some_and(|v| v.range.newer.is_some());
+        let newer = self.change_front().and_then(|id| self.changes.get(id)).is_some_and(|v| v.range.newer().is_some());
         if let Err(why) = self.refresh_requests() {
             self.toast("Refresh", why, true, None);
         }

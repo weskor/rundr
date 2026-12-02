@@ -175,3 +175,17 @@ fn the_mic_says_what_dictation_is_doing_in_each_state_and_is_not_there_where_hex
     assert!(missing.state.settings.dictation, "dictation is on");
     assert!(keyed(&missing, "dictate").is_none() && keyed(&missing, "dictate-mic").is_none(), "but with no Hex on this computer there is no mic");
 }
+
+#[test]
+fn every_hit_of_a_find_scene_has_the_query_in_it_where_the_span_says() {
+    // The fixture showed the query "notes" over lines that said "comments" and "path".
+    for scene in ["tools-find", "tools-find-builtin", "tools-find-searching", "tools-find-cut"] {
+        let (rt, _home) = window(scene);
+        let find = &rt.state.toolbox.find;
+        assert!(!find.hits.is_empty(), "{scene}");
+        for m in &find.hits {
+            let lit: Vec<&str> = m.spans.iter().map(|r| &m.text[r.clone()]).collect();
+            assert!(!lit.is_empty() && lit.iter().all(|w| w.eq_ignore_ascii_case(&find.query.text)), "{scene}: {}:{} lights {lit:?} for {:?}", m.path, m.line, find.query.text);
+        }
+    }
+}

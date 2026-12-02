@@ -76,6 +76,27 @@ fn the_next_view_says_which_snapshot_a_since_view_is_read_against_and_when_it_wa
 }
 
 #[test]
+fn the_source_of_a_since_view_is_whole_at_both_window_widths_and_clear_of_the_totals() {
+    // "Since agent stopped" was cut to "Since agent s…" and its chevron sat on the totals: the control overflowed the 240 pt column it shared with them.
+    for (sc, source) in [("next-since-stopped", "Since agent stopped"), ("next-since-look", "Since my last look")] {
+        for size in [(1280.0, 800.0), (1000.0, 700.0)] {
+            let mut rt = runtime(scene("since-whole", sc), size);
+            rt.poll = Some(crate::poll);
+            frames(&mut rt);
+            let text = keyed(&rt, "source-text").unwrap_or_else(|| panic!("{sc} {size:?}: no source text"));
+            let said = rune::text::measure(source, &[], opencode_ui::style::UI_MED, None).0;
+            assert_eq!(text.text.as_deref(), Some(source));
+            assert!(text.rect[2] >= said - 0.5, "{sc} {size:?}: the words are given {} pt and need {said}", text.rect[2]);
+            let chevron = keyed(&rt, "source-chevron").expect("the chevron").rect;
+            let totals = keyed(&rt, "chg-totals").expect("the totals").rect;
+            assert!(chevron[0] + chevron[2] <= totals[0] && text.rect[0] + text.rect[2] <= chevron[0] + 0.5, "{sc} {size:?}: the chevron {chevron:?} is clear of the words and of the totals {totals:?}");
+            let index = keyed(&rt, "chg-index").expect("the index").rect;
+            assert!(index[0] + index[2] <= totals[0], "{sc} {size:?}: the totals follow the index in the diff's half");
+        }
+    }
+}
+
+#[test]
 fn nothing_since_the_snapshot_says_since_when_and_its_action_goes_back_to_all_changes_in_both_views() {
     // (scene, the title's key, the detail's key, the action's key)
     for (sc, title, detail, action) in [("since-nothing", "title", "detail", "change-empty-all"), ("next-since-nothing", "state-title", "state-detail", "change-all")] {

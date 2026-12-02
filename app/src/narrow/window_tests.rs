@@ -101,6 +101,19 @@ fn every_way_out_closes_the_drawer_and_a_choice_in_it_is_one() {
 }
 
 #[test]
+fn a_command_that_is_refused_leaves_the_drawer_open_and_one_that_runs_closes_it() {
+    // The drawer closed before the command was checked: a refused command had closed the drawer and done nothing.
+    let mut rt = window("drag", (640.0, 800.0));
+    press(&mut rt, "titlebar-sidebar-toggle");
+    let said = rt.state.run_as("space.select", json!({ "no-such-argument": 1 }), false, &mut Tx::default());
+    assert!(said.get("error").is_some(), "{said}");
+    assert!(rt.state.narrow.drawer_open(), "refused: the drawer stays");
+    let said = rt.state.run_as("space.select", json!({ "id": "sp2" }), false, &mut Tx::default());
+    assert!(said.get("error").is_none(), "{said}");
+    assert!(!rt.state.narrow.drawer_open(), "run: the drawer has done its work");
+}
+
+#[test]
 fn the_keyboard_stays_in_the_drawer_while_it_is_open() {
     let mut rt = window("drag", (640.0, 800.0));
     press(&mut rt, "titlebar-sidebar-toggle");

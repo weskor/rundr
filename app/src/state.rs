@@ -256,8 +256,8 @@ pub struct Rundr {
     pub next_none: opencode_code_view::diff::DiffDocState,
     /// The share of the code pane when the pointer went down on the `next` Play divider, while it is dragged.
     pub next_split_from: Option<f32>,
-    /// The sub-bar's notices popover (see `change::notices`) is open.
-    pub change_notices_open: bool,
+    /// The sub-bar's notices popover (see `change::notices`): closed, or open for a space (`change::notices::popover`).
+    pub change_notices: crate::change::notices::popover::State,
     /// When the cursor of the Change view last moved and is not saved yet (`Tx::clock`).
     pub change_dirty: Option<f64>,
     /// What a space shows on its sidebar row of the change it has a session for, where its Change view is not open
@@ -422,7 +422,7 @@ impl Rundr {
             change_options_open: false,
             next_none: Default::default(),
             next_split_from: None,
-            change_notices_open: false,
+            change_notices: Default::default(),
             change_dirty: None,
             change_chips: HashMap::new(),
             change_looks: HashMap::new(),

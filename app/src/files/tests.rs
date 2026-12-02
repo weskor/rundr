@@ -448,9 +448,9 @@ fn a_quiet_window_with_a_files_tab_and_an_unfolded_agent_draws_only_when_a_visib
     quiet(&mut rt, 3);
 
     // Five seconds of nothing: the pass over the disk runs twice and finds the same, the clock reads the same.
-    let passed = pane(&mut rt.state).refresh.last;
+    let passed = pane(&mut rt.state).refresh.last();
     assert_eq!(quiet(&mut rt, 5), (0, 0), "no frame is built or animated");
-    assert!(pane(&mut rt.state).refresh.last >= passed + 2.0, "the Files pass did run in those seconds");
+    assert!(pane(&mut rt.state).refresh.last() >= passed + 2.0, "the Files pass did run in those seconds");
 
     // The clock moves half a second: the same words, nothing to draw. A whole second makes new words: one frame built, a digit rolling, then nothing.
     rt.state.activity_clock.pin(NOW + 500);

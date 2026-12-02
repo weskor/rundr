@@ -325,9 +325,11 @@ impl Rundr {
                 }
             }
         }
-        self.narrow.send(crate::narrow::Event::Chose);
+        self.narrow_drawer(crate::narrow::Event::Chose, tx);
     }
 }
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod table_tests;

@@ -105,6 +105,13 @@ fn totals(v: &ChangeView, p: &Pal) -> El {
         .child(opencode_ui::odometer::odometer("dels", format!("\u{2212}{dels}"), dels as f64, font, p.danger))
 }
 
+/// The width of [`totals`]: the two figures and the 8 pt between them.
+fn totals_w(v: &ChangeView) -> f32 {
+    let (adds, dels) = v.diff.files().iter().fold((0, 0), |(a, d), f| (a + f.additions(), d + f.deletions()));
+    let said = |words: &str| rune::text::measure(words, &[], rune::TextStyle::new(11.0, 440.0).lh(16.0).tracking(0.05).features("'tnum' 1"), None).0;
+    said(&format!("+{adds}")) + 8.0 + said(&format!("\u{2212}{dels}"))
+}
+
 /// One 40 pt half of an 80 pt group of `layer1`: its icon, whether it is the half that is on (`bg_base`), what it is called, its tooltip and what a press does.
 fn half(p: &Pal, key: &'static str, glyph: &'static rune::Icon, label: &str, tip: String, on: bool, press: impl Fn(&mut Rundr, &mut Tx) + 'static) -> El {
     let b = el()
@@ -161,6 +168,8 @@ pub struct Bits {
     unlisted: usize,
     open: usize,
     notes: Option<String>,
+    /// The room the totals take in this half (with the gap before them) where the source's long name has the tree's column to itself, else nothing.
+    figures: f32,
 }
 
 const FONT: rune::TextStyle = rune::TextStyle::new(11.0, 440.0).lh(16.0);
@@ -183,7 +192,8 @@ impl Bits {
             n => format!("{n} notes"),
         });
         let sum = v.cover.summary();
-        Bits { at, index, excluded: if v.hide_ws { sum.excluded } else { 0 }, unlisted: unlisted.len(), open: v.all_ref().discuss.unresolved(), notes }
+        let figures = if v.since_text().is_some() { GAP + totals_w(v) } else { 0.0 };
+        Bits { at, index, excluded: if v.hide_ws { sum.excluded } else { 0 }, unlisted: unlisted.len(), open: v.all_ref().discuss.unresolved(), notes, figures }
     }
 
     /// The words of the chip that says how many test files are hidden.
@@ -222,7 +232,7 @@ impl Folded {
         if let Some(n) = &bits.notes {
             counts += GAP + 12.0 + said(n);
         }
-        let mut need = 2.0 * BAR_PAD + 36.0 + GAP + 36.0 + GAP + said(&bits.index) + GAP;
+        let mut need = 2.0 * BAR_PAD + 36.0 + GAP + 36.0 + GAP + said(&bits.index) + GAP + bits.figures;
         if bits.excluded > 0 {
             need += GAP + caveat::SIZE;
         }
@@ -252,7 +262,7 @@ impl Folded {
 pub fn folded(s: &Rundr, v: &ChangeView, space: &str) -> Folded {
     let bits = Bits::of(v);
     // The diff's column is what the tree's column leaves; with no tree beside it, what the left group (toggle, source picker at its narrowest, totals) leaves.
-    let left = tree_width(s, v, space).unwrap_or_else(|| {
+    let left = tree_width(s, v, space).map(|w| left_cell(s, v, w)).unwrap_or_else(|| {
         let (adds, dels) = v.diff.files().iter().fold((0, 0), |(a, d), f| (a + f.additions(), d + f.deletions()));
         let said = |words: &str| rune::text::measure(words, &[], rune::TextStyle::new(11.0, 440.0).lh(16.0).tracking(0.05).features("'tnum' 1"), None).0;
         let totals = said(&format!("+{adds}")) + 8.0 + said(&format!("\u{2212}{dels}"));
@@ -260,6 +270,17 @@ pub fn folded(s: &Rundr, v: &ChangeView, space: &str) -> Folded {
     });
     let avail = if v.tree.card_w > 0.0 { v.tree.card_w - left } else { 0.0 };
     Folded::at(avail, &bits, bits.at.is_some_and(|f| v.tick_allowed(f)))
+}
+
+/// The width of the toolbar's left cell: the tree's column `w`, or what the source's long name needs where that is more. A snapshot's source ("Since agent stopped") is
+/// longer than the column has room for beside the toggle, so it keeps the whole cell and the totals stand in the diff's half (the cell is as wide as the name, never narrower
+/// than the column).
+fn left_cell(s: &Rundr, v: &ChangeView, w: f32) -> f32 {
+    if v.since_text().is_none() || !v.has_picker() {
+        return w;
+    }
+    let k = crate::theme::kit(s.dark());
+    w.max(2.0 * BAR_PAD + 36.0 + 8.0 + super::super::commitpick::natural_w(v, k) - super::super::commitpick::LEAD)
 }
 
 /// The 48 pt toolbar: the tree's column, then the diff's.
@@ -270,9 +291,12 @@ fn toolbar(s: &Rundr, k: &Kit, v: &ChangeView, space: &str, p: &Pal, tree_w: Opt
     if v.has_picker() {
         left = left.child(row().key("chg-source").shrink().min_w(0.0).child(super::super::commitpick::build_with(s, v, k, layer, SOURCE_WEIGHT)));
     }
-    left = left.child(row().key("space").grow(1.0).min_w(0.0).a11y_hidden()).child(totals(v, p));
+    let figures_right = v.since_text().is_some();
+    if !figures_right {
+        left = left.child(row().key("space").grow(1.0).min_w(0.0).a11y_hidden()).child(totals(v, p));
+    }
     left = match tree_w {
-        Some(w) => left.w(w),
+        Some(w) => left.w(left_cell(s, v, w)),
         None => left.pr(8.0),
     };
     // The diff's column: where the cursor is, in files, and what is still to do.
@@ -282,6 +306,10 @@ fn toolbar(s: &Rundr, k: &Kit, v: &ChangeView, space: &str, p: &Pal, tree_w: Opt
     let nav = |key: &'static str, glyph: &'static rune::Icon, label: &'static str, to: &'static str, keys: &'static str| icon_button(p, key, glyph, &format!("{label} ({keys})"), 36.0, false).on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.run("change.move", json!({ "to": to }), tx));
     right = right.child(nav("file-prev", &ic::ARROW_LEFT, "Previous file", "prev-file", "[")).child(nav("file-next", &ic::ARROW_RIGHT, "Next file", "next-file", "]"));
     right = right.child(text(bits.index.clone()).font(FONT.features("'tnum' 1")).color(p.muted).single_line().key("chg-index"));
+    // The snapshot's long source ("Since agent stopped") needs the width of the tree's column, so the totals stand here, after the index, instead of beside it.
+    if figures_right {
+        right = right.child(totals(v, p));
+    }
     // A figure that is partial says so, as everywhere in the view: the warning mark is the caveat's.
     let nk = opencode_ui::palette::kit(p);
     // What the working tree is read against, where that is a snapshot ("since 14:02, when the agent stopped"), and a mark where a cap left something out.

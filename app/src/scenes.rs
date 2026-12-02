@@ -534,7 +534,7 @@ fn machines(s: &mut Rundr) {
 fn add_machine(s: &mut Rundr) {
     with_machines(s);
     s.machine_add.hosts = Some(crate::machine_add::parse_config("Host vps\n  HostName 203.0.113.7\n  User deploy\nHost mini\n  HostName mini.local\nHost box\n  HostName 192.168.1.20\n  User wes\n"));
-    s.machine_add.progress.insert("box".into(), crate::machine_add::Progress::Adding);
+    s.machine_add.targets.insert("box".into(), crate::machine_add::target::State::Adding);
     s.open_overlay(Overlay::AddMachine);
 }
 
@@ -1292,7 +1292,7 @@ fn change_stale(s: &mut Rundr) {
     use crate::change::refresh::Newer;
     change_walk(s);
     if let Some(v) = s.changes.get_mut("sp1") {
-        v.range.newer = Some(Newer { base: "0".repeat(40), head: "f".repeat(40), commits: 4 });
+        v.range = crate::change::refresh::drift::State::behind(Newer { base: "0".repeat(40), head: "f".repeat(40), commits: 4 });
     }
 }
 

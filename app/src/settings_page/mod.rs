@@ -7,7 +7,10 @@
 //! test reads that every field of `Settings` has a row) and a function that builds it. The sections are in files of their own; the shortcut editor's model is
 //! `keyedit`, its page is `shortcuts`.
 
+pub mod lit;
+pub mod recorder;
 pub mod reveal;
+pub mod scroll;
 mod cards;
 mod narrow;
 mod appearance;
@@ -160,8 +163,6 @@ pub struct Page {
     pub open: bool,
     pub section: Section,
     pub search: TextEdit,
-    /// An element key the page scrolls to once it is laid out (`walkthrough-model`).
-    pub scroll_to: Option<String>,
     pub font: TextEdit,
     /// Claude Code's model alias (`explain_model` while Claude Code is what makes walkthroughs).
     pub alias: TextEdit,
@@ -185,8 +186,9 @@ pub struct Page {
     pub voice_language: String,
     pub voice_box: ComboboxState,
     pub shortcuts: shortcuts::State,
-    /// The row a search or the palette opened, while it is lit and fading (`reveal`).
-    pub lit: reveal::Lit,
+    /// The row a search or the palette opened, while it is lit and fading (`lit`), and the scroll the page owes it (`scroll`).
+    pub lit: lit::State,
+    pub scroll: scroll::State,
 }
 
 impl Default for Page {
@@ -195,7 +197,6 @@ impl Default for Page {
             open: false,
             section: Section::Appearance,
             search: TextEdit::new(""),
-            scroll_to: None,
             font: TextEdit::new(""),
             alias: TextEdit::new(""),
             env_input: TextEdit::new(""),
@@ -212,7 +213,8 @@ impl Default for Page {
             voice_language: String::new(),
             voice_box: ComboboxState::default(),
             shortcuts: shortcuts::State::default(),
-            lit: reveal::Lit::Idle,
+            lit: lit::State::Idle,
+            scroll: scroll::State::None,
         }
     }
 }
@@ -252,16 +254,20 @@ impl Rundr {
         self.page.sync_edits(&self.settings);
         self.page.voices = crate::speech::voices();
         self.page.voice_language = crate::speech::narration_language(&crate::speech::system_language());
-        self.page.shortcuts.capture = shortcuts::Capture::Idle;
-        self.page.shortcuts.notice = None;
+        self.page.shortcuts.leave();
         self.page.shortcuts.editor = None;
         self.begin_offer();
+        // A reveal or a scroll asked for before is not wanted now.
+        lit::step(&mut self.page.lit, lit::Event::Leave);
+        scroll::step(&mut self.page.scroll, scroll::Event::Leave);
         if let Some((section, scroll)) = section.and_then(Section::locate) {
             self.page.section = section;
             self.page.search = TextEdit::new("");
-            self.page.scroll_to = scroll;
-            if let Some(key) = self.page.scroll_to.clone().filter(|key| registry().iter().any(|e| e.key == key)) {
-                self.reveal_setting(&key);
+            if let Some(key) = scroll {
+                scroll::step(&mut self.page.scroll, scroll::Event::To(key.clone()));
+                if registry().iter().any(|e| e.key == key) {
+                    self.reveal_setting(&key);
+                }
             }
         }
         // Whatever is fixed in there (a login, a model) is met when the page closes: what will be used is found again.
@@ -272,8 +278,9 @@ impl Rundr {
     pub fn close_settings(&mut self) {
         if self.page.open {
             self.page.open = false;
-            self.page.lit = reveal::Lit::Idle;
-            self.page.shortcuts.capture = shortcuts::Capture::Idle;
+            lit::step(&mut self.page.lit, lit::Event::Leave);
+            scroll::step(&mut self.page.scroll, scroll::Event::Leave);
+            self.page.shortcuts.leave();
             self.page.search = TextEdit::new("");
             self.forget_walk_plan();
         }
@@ -304,8 +311,8 @@ impl Rundr {
         if ev.key == rune::Key::Escape && ev.mods == rune::Mods::default() {
             if !self.page.search.text.is_empty() {
                 self.page.search = TextEdit::new("");
-            } else if self.page.shortcuts.notice.is_some() {
-                self.page.shortcuts.notice = None;
+            } else if self.page.shortcuts.recorder.says() {
+                self.shortcut_event(recorder::Event::Dismiss, tx);
             } else {
                 self.close_settings();
             }
@@ -489,7 +496,7 @@ fn rail(s: &Rundr, k: &Kit, query: &str, width: f32) -> El {
                     }
                     s.page.section = section;
                     s.page.search = TextEdit::new("");
-                    s.page.shortcuts.capture = shortcuts::Capture::Idle;
+                    s.page.shortcuts.leave();
                 }
             })
             .child(icon(section.icon(), 16.0).color(if on { c.icon_base } else { c.icon_muted }))
@@ -519,12 +526,13 @@ pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>) -> El 
         foot = foot.child(text(format!("keys.json: {}", s.keys_problems.join("; "))).key("keys-error").font(k.ty.small).color(crate::theme::status(k.dark).blocked).wrap());
     }
     blocks.push(foot);
-    // A key the page was asked to scroll to (`app.settings:walkthrough-model`) once it is laid out.
-    if let Some(target) = &s.page.scroll_to
-        && cx.layout_size(target).is_some()
+    // A key the page was asked to scroll to (`app.settings:walkthrough-model`) once it is laid out (`scroll`).
+    if let Some(target) = s.page.scroll.target().map(str::to_owned)
+        && cx.layout_size(&target).is_some()
     {
-        s.host.post(|s, tx| {
-            if let Some(key) = s.page.scroll_to.take() {
+        s.host.post(move |s, tx| {
+            for effect in self::scroll::step(&mut s.page.scroll, self::scroll::Event::Laid(target)) {
+                let self::scroll::Effect::Center(key) = effect;
                 tx.scroll_center(key);
             }
         });

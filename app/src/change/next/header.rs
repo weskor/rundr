@@ -95,9 +95,9 @@ fn notices(s: &Rundr, v: &ChangeView, p: &'static Pal, space: &str, layer: &mut 
     }
     let nk = opencode_ui::palette::kit(p);
     let chips = row().key("change-notices-trigger").child(super::super::notices::chips(nk, &notices, room));
-    if s.change_notices_open {
+    if s.change_notices.is_open_for(space) {
         let body = col().key(super::super::notices::POPOVER).role("dialog").label("Notices").w(360.0).padding(12.0).child(super::super::notices::body(nk, &notices));
-        super::list::under(s, p, super::super::notices::POPOVER, "change-notices-trigger", Align::End, "Notices", body, |s: &mut Rundr| s.change_notices_open = false, true, layer);
+        super::list::under(s, p, super::super::notices::POPOVER, "change-notices-trigger", Align::End, "Notices", body, |s: &mut Rundr| s.change_notices_close(), true, layer);
     }
     Some(chips)
 }

@@ -9,6 +9,8 @@
 #   no-direct-spawn a process is started only in the files that are a seam
 #   forbidden       todo!, unimplemented!, dbg!, #[ignore] without a reason, println! outside CLI code, personal paths, *.ts.net hostnames
 #   no-desk         nothing reads or names `.desk/` (git-excluded): a test's input is a fixture next to its code; documents that only mention it are listed
+#   machines        behaviour with phases is an explicit state machine: every module in machines.txt has a State, an Event, a step and a transition-table test, a module
+#                   that looks like a machine is listed, and the bool flags in a phase's name (pending, loading, running, ...) are a ratchet that only shrinks
 #
 # Every check is a ratchet: today's violations are in scripts/guardrails/<check>-exceptions.txt with their numbers; a worse number or a new
 # violation fails, and so does a number that could be lowered ("ratchet can be lowered"), so the files only shrink.
@@ -23,14 +25,14 @@
 set -u
 cd "$(dirname "${BASH_SOURCE[0]}")/.." || exit 2
 dir=scripts/guardrails
-all=(file-size dialog-size tables-check theme-tokens no-direct-spawn forbidden no-desk)
+all=(file-size dialog-size tables-check theme-tokens no-direct-spawn forbidden no-desk machines)
 
 flags=()
 chosen=()
 for a in "$@"; do
   case "$a" in
     -h | --help)
-      sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//'
+      sed -n '2,28p' "$0" | sed 's/^# \{0,1\}//'
       exit 0
       ;;
     --no-cargo) export GUARDRAILS_NO_CARGO=1 ;;

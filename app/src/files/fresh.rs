@@ -9,6 +9,7 @@
 //!
 //! Every [`POLL`](super::POLL) seconds at most, one job at a time; none in a scene (a script runs `files.refresh` to ask for one).
 
+use super::pass::{self, Effect, Event};
 use super::list::{self, Listing};
 use super::load::Check;
 use super::safe::{self, Place};
@@ -22,15 +23,6 @@ use std::time::Duration;
 
 /// How far from its top a reader may have scrolled (in points, three lines of the code view) and still have the file read again under them.
 pub const RELOAD_KEEP: f32 = 72.0;
-
-#[derive(Default)]
-pub struct Refresh {
-    /// A look was asked for (the pane was shown, the window focused).
-    pub due: bool,
-    /// When the last one began, on the window's clock.
-    pub last: f64,
-    pub running: bool,
-}
 
 /// What the disk says of an open file.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -80,7 +72,7 @@ impl Rundr {
     /// Asks for a look at the disk at the next turn of the poll.
     pub fn files_refresh_soon(&mut self, space: &str) {
         if let Some(p) = self.files.panes.get_mut(space) {
-            p.refresh.due = true;
+            pass::step(&mut p.refresh, Event::Soon);
         }
     }
 
@@ -121,26 +113,33 @@ impl Rundr {
         if crate::scenes::requested() || !self.window_active {
             return changed;
         }
-        let Some(pane) = self.files.panes.get(&space) else { return changed };
-        if pane.refresh.running {
-            return changed;
-        }
-        if !pane.refresh.due && now - pane.refresh.last < super::POLL {
-            tx.wake_after(Duration::from_secs_f64((super::POLL - (now - pane.refresh.last)).max(0.05)));
-            return changed;
-        }
-        changed |= self.files_refresh_now(&space, now, tx);
-        tx.wake_after(Duration::from_secs_f64(super::POLL));
-        changed
+        self.files_turn(&space, now, tx) || changed
     }
 
     /// One pass over what the pane has open, now. True when the pass ran inline (a scene or a test) and changed something the pane draws; a pass on a worker says
     /// so when it lands, and says nothing if the disk is as the pane has it.
     pub fn files_refresh_now(&mut self, space: &str, now: f64, tx: &mut Tx) -> bool {
         let Some(pane) = self.files.panes.get_mut(space) else { return false };
-        pane.refresh.due = false;
-        pane.refresh.running = true;
-        pane.refresh.last = now;
+        pass::step(&mut pane.refresh, Event::Soon);
+        self.files_turn(space, now, tx)
+    }
+
+    /// The pass machine's turn at `now`: what it asks for is done (a pass, a wake for the next one). True when a pass ran inline and changed something the pane draws.
+    fn files_turn(&mut self, space: &str, now: f64, tx: &mut Tx) -> bool {
+        let Some(pane) = self.files.panes.get_mut(space) else { return false };
+        let mut changed = false;
+        for effect in pass::step(&mut pane.refresh, Event::Turn { now }) {
+            match effect {
+                Effect::Look => changed |= self.files_look(space, tx),
+                Effect::WakeIn(secs) => tx.wake_after(Duration::from_secs_f64(secs)),
+            }
+        }
+        changed
+    }
+
+    /// One pass over what the pane has open, begun (the machine has it running): the disk is looked at off the UI thread, and what it found lands in `files_fresh_landed`.
+    fn files_look(&mut self, space: &str, tx: &mut Tx) -> bool {
+        let Some(pane) = self.files.panes.get_mut(space) else { return false };
         let root = pane.root.clone();
         let (hidden, ignored) = (pane.tree.show_hidden, pane.tree.show_ignored);
         let tabs: Vec<Open> = pane.tabs.list.iter().map(|t| Open { path: t.path.clone(), real: t.real.clone(), stamp: t.stamp }).collect();
@@ -173,7 +172,7 @@ impl Rundr {
         let mut changed = false;
         {
             let Some(pane) = self.files.panes.get_mut(space) else { return false };
-            pane.refresh.running = false;
+            pass::step(&mut pane.refresh, Event::Landed);
             if pane.status != found.status {
                 pane.status = found.status;
                 changed = true;

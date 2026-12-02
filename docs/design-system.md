@@ -69,7 +69,8 @@ itself: its ground, ink, cursor and selection are the theme's (`theme::terminal_
    notice chips only; "Look closely" (badge, Read callout, scrubber dots), unresolved threads (bubble,
    edge, "N unresolved") and git's modified letter are neutral (`icon_base`, `border_strong`,
    `text_muted`, `layer_02` with a hairline); added and deleted keep their own tokens. The checked
-   scenes name two known exceptions: the search-hit tint and the cursor row's wash tint from `warning` and `info`.
+   scenes name two known exceptions: the search-hit tint and the cursor row's wash tint from `warning` and `info`. The Find in files dialog's lit words are the same
+   `warning` tint (`toolbox/find_view.rs::hit_wash`, stronger in the light theme, where the palette's `search_bg` is too close to the surface to read).
 4. **Hover is instant, and set once.** The window's root carries
    `.hover_motion_within(Anim::INSTANT, Anim::INSTANT)`, as does the settings window's, so
    every hover below it, kit controls and popups included, switches with no fade either way.
@@ -1359,3 +1360,11 @@ document: controls (button, icon button, text input and area, switch, segmented 
 (dots, spinner, odometer, rings, agent marks, avatars, empty / loading / failed states, theme card), the Changes view's and the Files pane's pieces (drawn from their scenes), and the four tools above. A test
 (`stories::tests::every_story_draws_in_both_themes`) draws each in both themes and fails on a panic or an empty stage; the order is `app/src/stories/ORDER`, held to the list by a test and by
 `scripts/check-stories.sh`. No pixel is compared: a story is for looking.
+
+### State machines, and the toolbar's source label
+
+Behaviour with modes or phases is one explicit state machine, one `State` enum and one pure `step` ([`docs/architecture.md`](architecture.md), "Explicit state machines", with the
+list of the machines). A view reads its look off the state and never keeps a second flag beside it.
+
+In a Since view (`Since agent stopped`, `Since you last looked`) the toolbar's source label is whole at 1280 and at 1000 wide: the totals (`+n −n`) move from the tree half to the
+diff half, after the file index, and the tree half is as wide as the label needs (`review.rs::left_cell`), so the label is never cut to `Since stop`.

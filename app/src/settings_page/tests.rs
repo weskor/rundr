@@ -212,13 +212,13 @@ fn wash_of(rt: &Runtime<Rundr>, row: &str) -> Option<f32> {
 #[test]
 fn a_row_opened_by_name_is_scrolled_to_lit_with_an_accent_wash_that_fades_and_leaves_no_state() {
     let (mut rt, _home) = window_sized("reveal", (1280.0, 700.0), Section::Appearance);
-    assert!(wash_of(&rt, "walk-layout").is_none() && matches!(rt.state.page.lit, reveal::Lit::Idle), "nothing is lit to begin with");
+    assert!(wash_of(&rt, "walk-layout").is_none() && matches!(rt.state.page.lit, lit::State::Idle), "nothing is lit to begin with");
     // What the palette's "Settings: Walkthrough layout" runs.
     rt.update(|s, tx| s.run_action("app.settings:walk-layout", tx));
     settle(&mut rt, 0.1);
     assert_eq!(rt.state.page.section, Section::Changes, "its section is shown");
     // The scroll itself is the host's (it runs after the frame); `reveal_page_scrolls_to_the_row` in `app/tests/scrolls.rs` reads it back.
-    assert_eq!(rt.state.page.scroll_to.as_deref(), Some("walk-layout"), "the page was asked to scroll to it");
+    assert_eq!(rt.state.page.scroll.target(), Some("walk-layout"), "the page was asked to scroll to it");
     let lit = wash_of(&rt, "walk-layout").expect("the wash is behind the row");
     assert!(lit > 0.9, "lit at once, the fade only just begun: {lit}");
     assert!(wash_of(&rt, "change-layout").is_none(), "only that row");
@@ -227,7 +227,19 @@ fn a_row_opened_by_name_is_scrolled_to_lit_with_an_accent_wash_that_fades_and_le
     let part = wash_of(&rt, "walk-layout").expect("still fading");
     assert!(part < 0.9 && part > 0.0, "part way down at 1 s: {part}");
     settle(&mut rt, 1.6);
-    assert!(wash_of(&rt, "walk-layout").is_none() && matches!(rt.state.page.lit, reveal::Lit::Idle), "gone by 2.6 s, with nothing kept");
+    assert!(wash_of(&rt, "walk-layout").is_none() && matches!(rt.state.page.lit, lit::State::Idle), "gone by 2.6 s, with nothing kept");
+}
+
+#[test]
+fn a_row_asked_for_when_the_page_closes_is_not_scrolled_to_the_next_time_it_opens() {
+    // The scroll was kept after the page closed, and the page opened again, for anything, scrolled to that row at its first layout.
+    let (mut rt, _home) = window_sized("reveal-stale", (1280.0, 700.0), Section::Appearance);
+    rt.update(|s, tx| s.run_action("app.settings:walk-layout", tx));
+    assert_eq!(rt.state.page.scroll.target(), Some("walk-layout"));
+    rt.update(|s, _| s.close_settings());
+    assert_eq!((rt.state.page.scroll.target(), matches!(rt.state.page.lit, lit::State::Idle)), (None, true), "closing ends both");
+    rt.update(|s, _| s.open_settings(None));
+    assert_eq!(rt.state.page.scroll.target(), None, "opened again for nothing in particular: nothing is owed");
 }
 
 #[test]
@@ -1047,6 +1059,42 @@ fn pressing_a_key_records_the_next_one_clash_offers_to_reassign_escape_stops_and
     assert!(!home.join("keys.json").exists(), "the file was set aside");
     assert!(rt.state.keymap.listing().iter().any(|(_, _, a)| a == "tab.new"));
     assert!(shortcut("pane.zoom").keys.iter().all(|k| !k.label.to_lowercase().ends_with("shift+y")));
+}
+
+#[test]
+fn reset_all_says_what_it_did_under_the_bar_where_no_row_could_hold_it() {
+    // The line was kept for a row called "" and no row is: the page said nothing.
+    let (mut rt, _home) = window("reset-said", Section::Shortcuts);
+    tap(&mut rt, "shortcut-pane.zoom-0");
+    let (k, m) = ctrl_event('y', true);
+    assert!(key(&mut rt, k, m));
+    tap(&mut rt, "shortcuts-reset-all");
+    assert_eq!(texts_in(&rt, "shortcuts-page-notice"), ["Every shortcut is back to its shipped keys"]);
+    assert!(!has(&rt, "shortcut-notice"), "no row carries it");
+    // Escape takes the line away before it leaves the page.
+    assert!(key(&mut rt, Key::Escape, Mods::default()));
+    assert!(!has(&rt, "shortcuts-page-notice") && rt.state.page.open);
+}
+
+#[test]
+fn a_keys_file_that_cannot_be_written_is_said_under_its_row_and_changes_neither_the_page_nor_the_window() {
+    // The failure was written to a line no row showed, the success that followed hid it, and the page kept the key the window never got.
+    let (mut rt, home) = window("write-fails", Section::Shortcuts);
+    std::fs::create_dir(home.join("keys.json")).unwrap();
+    tap(&mut rt, "shortcut-pane.zoom-0");
+    let (k, m) = ctrl_event('y', true);
+    assert!(key(&mut rt, k, m));
+    assert_eq!(rt.state.page.shortcuts.recording(), Some("pane.zoom"), "still recording: the next key tries again");
+    assert!(texts_in(&rt, "shortcut-notice").iter().any(|t| t.contains("keys.json could not be written")), "{:?}", texts_in(&rt, "shortcut-notice"));
+    assert!(!rt.state.keymap.listing().iter().any(|(_, label, a)| a == "pane.zoom" && label.to_lowercase().contains('y')), "the window's keys are as they were");
+    let row = rt.state.page.shortcuts.editor.as_ref().and_then(|e| e.row("pane.zoom")).expect("the row");
+    assert!(!row.changed && !has(&rt, "shortcut-pane.zoom-reset"), "the page shows the key the window has");
+    // Unbinding fails the same way and says so instead of "has one key fewer".
+    assert!(key(&mut rt, Key::Escape, Mods::default()));
+    tap(&mut rt, "shortcut-pane.zoom-0");
+    assert!(key(&mut rt, Key::Backspace, Mods::default()));
+    assert!(texts_in(&rt, "shortcut-notice").iter().any(|t| t.contains("keys.json could not be written")), "{:?}", texts_in(&rt, "shortcut-notice"));
+    assert!(!texts_in(&rt, "shortcut-notice").iter().any(|t| t.contains("one key fewer")));
 }
 
 #[test]

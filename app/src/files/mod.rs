@@ -30,6 +30,7 @@ pub mod kind;
 pub mod list;
 pub mod load;
 pub mod menu;
+pub mod pass;
 pub mod preview;
 pub mod safe;
 pub mod tabs;
@@ -103,8 +104,8 @@ pub struct FilesPane {
     pub jump: Option<jump::Jump>,
     /// The tree's width when its hairline was pressed, while it is dragged.
     pub drag_from: Option<f32>,
-    /// The looks at the disk: when one is due, when the last began, whether one is out.
-    pub refresh: fresh::Refresh,
+    /// When the next look at the disk begins: idle, due, or one out (`pass`).
+    pub refresh: pass::State,
     /// The picture stage's measured size, for its fit.
     pub stage: std::rc::Rc<std::cell::Cell<[f32; 2]>>,
     /// In a pane too narrow for the tree beside the file: the tree is shown (over the file) by the tree toggle.

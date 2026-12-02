@@ -2,7 +2,7 @@
 //! that become one where the sub-bar has no room, and nothing that starts a run or a send by a key.
 
 use super::notices::{self, Action, Kind};
-use super::refresh::Newer;
+use super::refresh::{Newer, drift::State};
 use super::tests::{runtime, scene};
 use super::Mode;
 use crate::state::Rundr;
@@ -38,7 +38,7 @@ fn tap(rt: &mut Runtime<Rundr>, key: &str) {
 /// The stale walkthrough's scene (Walkthrough mode, the walkthrough written for an earlier range) with newer commits on top: two notices.
 fn two(size: (f32, f32)) -> Runtime<Rundr> {
     let mut s = scene("notices-two", "change-stale-walk");
-    s.changes.get_mut("sp1").unwrap().range.newer = Some(Newer { base: "0".repeat(40), head: "f".repeat(40), commits: 4 });
+    s.changes.get_mut("sp1").unwrap().range = State::behind(Newer { base: "0".repeat(40), head: "f".repeat(40), commits: 4 });
     let mut rt = runtime(s, size);
     frames(&mut rt);
     rt
@@ -53,7 +53,7 @@ fn inside_sub_bar(rt: &Runtime<Rundr>, key: &str) -> bool {
 #[test]
 fn the_notices_of_a_view_are_listed_in_order_each_with_its_own_button_and_the_target_only_says() {
     let mut s = scene("notices-list", "change-stale-walk");
-    s.changes.get_mut("sp1").unwrap().range.newer = Some(Newer { base: "0".repeat(40), head: "f".repeat(40), commits: 1 });
+    s.changes.get_mut("sp1").unwrap().range = State::behind(Newer { base: "0".repeat(40), head: "f".repeat(40), commits: 1 });
     let v = &s.changes["sp1"];
     let list = notices::list(&s, v, "sp1");
     assert_eq!(list.iter().map(|n| n.kind).collect::<Vec<_>>(), [Kind::Newer, Kind::Walkthrough]);
@@ -100,7 +100,7 @@ fn two_chips_become_one_notices_chip_where_the_sub_bar_has_no_room_and_a_single_
     // The one chip's popover lists both with their buttons.
     let mut narrow = narrow;
     tap(&mut narrow, notices::COLLAPSED);
-    assert!(narrow.state.change_notices_open);
+    assert!(narrow.state.change_notices.is_open());
     assert!(has(&narrow, "notice-change-newer") && has(&narrow, "notice-change-stale") && has(&narrow, "change-refresh") && has(&narrow, "change-rewrite"));
     // One notice at the same width stays what it is.
     let mut s = scene("notices-one", "change-stale-walk");
@@ -131,7 +131,7 @@ fn a_press_on_a_chip_opens_the_popover_with_the_sentence_and_the_button_and_esca
     let mut rt = two((1280.0, 800.0));
     assert!(!has(&rt, "change-notices-content") && !has(&rt, "change-refresh") && !has(&rt, "change-rewrite"), "the buttons are in the popover, which is closed");
     tap(&mut rt, "change-newer");
-    assert!(rt.state.change_notices_open && rt.state.change_notices_showing());
+    assert!(rt.state.change_notices.is_open() && rt.state.change_notices_showing());
     assert!(has(&rt, "change-notices-content"));
     let els = rt.elements();
     let said = |container: &str, key: &str| els.iter().find(|e| e.key.as_deref() == Some(key) && e.path.contains(&format!("/{container}/"))).and_then(|e| e.text.clone());
@@ -145,7 +145,7 @@ fn a_press_on_a_chip_opens_the_popover_with_the_sentence_and_the_button_and_esca
     assert!(!rt.state.change_has_keys() && rt.state.change_floating());
     rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
     frames(&mut rt);
-    assert!(!rt.state.change_notices_open && !has(&rt, "change-notices-content"));
+    assert!(!rt.state.change_notices.is_open() && !has(&rt, "change-notices-content"));
     assert!(rt.state.change_has_keys(), "the keys are the view's again");
 }
 
@@ -155,19 +155,19 @@ fn regenerate_in_the_popover_opens_the_replace_dialog_and_is_out_of_the_keyboard
     // `space r` (the action behind it): opens the popover and starts nothing.
     rt.state.change_notices_open_act();
     frames(&mut rt);
-    assert!(rt.state.change_notices_open && has(&rt, "change-rewrite"));
+    assert!(rt.state.change_notices.is_open() && has(&rt, "change-rewrite"));
     assert!(!rt.state.changes["sp1"].generation.running() && rt.state.overlays.is_empty());
     let button = keyed(&rt.elements(), "change-rewrite")[0].focusable;
     assert!(!button, "Regenerate is a press, never a key: it is not a Tab stop");
     // The press is the ordinary Regenerate: a walkthrough is there, so the dialog asks before anything is replaced.
     tap(&mut rt, "change-rewrite");
-    assert!(!rt.state.change_notices_open, "the popover goes first");
+    assert!(!rt.state.change_notices.is_open(), "the popover goes first");
     assert!(!rt.state.overlays.is_empty(), "the Regenerate walkthrough dialog");
     assert!(!rt.state.changes["sp1"].generation.running(), "nothing runs until its Danger button");
     // Without notices `space r` does nothing.
     let mut s = scene("notices-none", "change-review");
     s.change_notices_open_act();
-    assert!(!s.change_notices_open);
+    assert!(!s.change_notices.is_open());
 }
 
 #[test]
@@ -175,13 +175,31 @@ fn the_popover_closes_with_the_view_and_a_popover_whose_notices_are_gone_holds_n
     // The walkthrough's scene with newer commits only: the one notice goes when the range is refreshed (or the commits are gone).
     let mut rt = runtime(scene("notices-gone", "change-stale"), (1280.0, 800.0));
     frames(&mut rt);
-    rt.state.change_notices_open = true;
+    rt.state.change_notices_open_act();
     assert!(rt.state.change_notices_showing() && !rt.state.change_has_keys(), "a popover that shows holds the keys");
-    rt.state.changes.get_mut("sp1").unwrap().range.newer = None;
+    rt.state.changes.get_mut("sp1").unwrap().range = Default::default();
     assert!(!rt.state.change_notices_showing(), "no notice is left to show");
     assert!(rt.state.change_has_keys(), "so it holds no keys");
     let mut tx = rune::Tx::default();
-    rt.state.change_notices_open = true;
+    rt.state.change_notices = super::notices::popover::State::Open { space: "sp1".to_owned() };
     rt.state.change_mode(Mode::Review, &mut tx);
-    assert!(!rt.state.change_notices_open, "a change of mode closes it");
+    assert!(!rt.state.change_notices.is_open(), "a change of mode closes it");
+}
+
+#[test]
+fn a_popover_whose_notice_went_closes_with_it_and_the_next_notice_does_not_open_it_again() {
+    // The flag stayed up with nothing to show: the popover vanished, and came back by itself when a notice did, and `space r` then closed what was not open.
+    let mut rt = runtime(scene("notices-return", "change-stale"), (1280.0, 800.0));
+    frames(&mut rt);
+    rt.state.change_notices_open_act();
+    assert!(rt.state.change_notices_showing());
+    let newer = std::mem::take(&mut rt.state.changes.get_mut("sp1").unwrap().range);
+    rt.state.poll_change_at(1.0, &mut rune::Tx::default());
+    assert!(!rt.state.change_notices.is_open(), "the poll saw the notice go and closed the popover");
+    rt.state.changes.get_mut("sp1").unwrap().range = newer;
+    rt.state.poll_change_at(1.1, &mut rune::Tx::default());
+    frames(&mut rt);
+    assert!(!rt.state.change_notices_showing() && !has(&rt, "change-notices-content"), "the notice that came back is a chip, not an open popover");
+    rt.state.change_notices_open_act();
+    assert!(rt.state.change_notices_showing(), "and `space r` opens it, as it does on a popover that was closed");
 }

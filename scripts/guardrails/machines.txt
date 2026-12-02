@@ -1,0 +1,14 @@
+# module | its transition-table test | note: the state machines (docs/architecture.md, "Explicit state machines"). Each exports a State (or Phase, or Nav), a pub enum Event
+# and a pub fn step, and its table test lists every state against every event (app/src/machine_table.rs). A module with an enum Event and a fn step that is not here fails.
+app/src/nav.rs | app/src/nav/table_tests.rs | the back and forward history (Nav)
+app/src/drag/machine.rs | app/src/drag/table_tests.rs | dragging a tab or a pane
+app/src/toolbox/tips.rs | app/src/toolbox/tips/table_tests.rs | the tips' pacing (Phase and History)
+app/src/toolbox/dictation/machine.rs | app/src/toolbox/dictation/machine/table_tests.rs | dictation (Phase)
+app/src/narrow/machine.rs | app/src/narrow/machine_tests.rs | the narrow window and its sidebar drawer
+app/src/settings_page/recorder.rs | app/src/settings_page/recorder_tests.rs | the shortcut recorder and its line
+app/src/settings_page/lit.rs | app/src/settings_page/lit_tests.rs | the wash behind a revealed Settings row
+app/src/settings_page/scroll.rs | app/src/settings_page/scroll_tests.rs | the scroll the Settings page owes a row
+app/src/change/notices/popover.rs | app/src/change/notices/popover_tests.rs | the Changes view's notices popover
+app/src/change/refresh/drift.rs | app/src/change/refresh/drift_tests.rs | a view's pinned range against the repository's (a look, a refresh)
+app/src/machine_add/target.rs | app/src/machine_add/target_tests.rs | one machine being added
+app/src/files/pass.rs | app/src/files/pass_tests.rs | when the Files pane looks at the disk again

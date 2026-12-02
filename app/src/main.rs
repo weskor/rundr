@@ -23,6 +23,8 @@ mod keyedit;
 mod keys;
 mod launch;
 mod machine_add;
+#[cfg(test)]
+mod machine_table;
 mod menus;
 mod open_in;
 mod paste;
