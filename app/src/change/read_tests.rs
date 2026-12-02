@@ -22,15 +22,15 @@ fn read(name: &str) -> Rundr {
     scene(name, "change-read")
 }
 
-/// Terminal `address` runs Claude Code, as the core's listing says (a known agent program), and `pane` shows it.
+/// Terminal `address` runs Claude Code, reported `idle` and shows an empty input line, as the core's listing says (a known agent program), and `pane` shows it.
 fn agent(s: &mut Rundr, pane: &str, address: &str) {
-    s.live.insert(address.to_owned(), serde_json::json!({ "title": address, "program": { "name": "Claude Code", "key": "claude", "icon": "claude", "tint": false, "shell": false, "agent": true } }));
-    let term = rundr_term::Terminal::new(crate::theme::terminal_config(&s.settings, s.dark()));
-    s.terms.insert(pane.to_owned(), crate::terms::TermSlot { key: pane.to_owned(), address: address.to_owned(), term, channel: None, token: 0, attaching: false, ended: None, lost: false, title: address.to_owned() });
+    crate::requests::send_support::reporting(s, address, "Claude Code");
+    crate::requests::send_support::show(s, pane, address, crate::scenes::agent::SceneAgent::idle());
 }
 
-fn typed(s: &Rundr) -> Option<String> {
-    s.tell.last("sp1").map(|(_, bytes)| String::from_utf8(bytes.clone()).unwrap())
+/// What was last typed for the space, as text, once the sends have settled.
+fn typed(s: &mut Rundr) -> Option<String> {
+    crate::requests::send_support::typed_text(s, "sp1")
 }
 
 fn toast_titles(s: &mut Rundr) -> Vec<(String, String)> {
@@ -299,15 +299,15 @@ fn a_question_is_copied_with_a_toast_where_the_space_has_no_agent_and_typed_wher
     let mut tx = Tx::default();
     s.read_ask("sp1", Some(0), &mut tx);
     assert_eq!(toast_titles(&mut s).first().map(|t| t.0.as_str()), Some("No agent in this space \u{b7} question copied"));
-    assert_eq!(typed(&s), None, "nothing was typed anywhere");
+    assert_eq!(typed(&mut s), None, "nothing was typed anywhere");
     // A terminal that is not an agent is none either.
     s.live.insert("t1".to_owned(), serde_json::json!({ "title": "t1", "program": { "name": "zsh", "key": "zsh", "shell": true, "agent": false } }));
     s.read_ask("sp1", Some(1), &mut tx);
-    assert_eq!(typed(&s), None);
+    assert_eq!(typed(&mut s), None);
     // An agent, and the space does not tell it (the switch is off, as it is by default): the person's own press types the question all the same.
     agent(&mut s, "p1", "t1");
     s.read_ask("sp1", Some(0), &mut tx);
-    assert_eq!(typed(&s).as_deref(), Some(QUESTION), "Tell the agent is for the watcher's lines, not for this");
+    assert_eq!(typed(&mut s).as_deref(), Some(QUESTION), "Tell the agent is for the watcher's lines, not for this");
 }
 
 #[test]
@@ -316,25 +316,31 @@ fn a_question_is_typed_into_the_agents_terminal_with_no_enter_a_toast_that_shows
     let mut tx = Tx::default();
     agent(&mut s, "p1", "t1");
     s.read_ask("sp1", Some(0), &mut tx);
-    assert_eq!(typed(&s).as_deref(), Some(QUESTION), "plain text, the step's reference first, no Enter");
-    assert!(!typed(&s).unwrap().bytes().any(|b| b < 0x20), "no control byte at all");
+    assert_eq!(typed(&mut s).as_deref(), Some(QUESTION), "plain text, the step's reference first, no Enter");
+    assert!(!typed(&mut s).unwrap().bytes().any(|b| b < 0x20), "no control byte at all");
     s.pump_toasts(&mut Tx::default());
     let shown = s.shown_toasts();
     assert_eq!((shown[0].title.as_str(), shown[0].show.as_deref()), ("Typed into Claude Code", Some("t1")), "the old \"Asked the agent\" is gone");
-    // A second one at once is typed too: the watcher's one a minute is for the watcher's own lines.
+    // A second one while the first still sits on the agent's input line is not typed after it: the person is asked (and the machine's own tests say what it does).
     s.read_ask("sp1", Some(1), &mut tx);
-    assert_eq!(typed(&s).as_deref(), Some("[rundr] step 4 \"Two small follow-ups\" (src/review/parse.rs:41): Why are the two pushes not one?"), "the second question replaced the first, with no minute between");
+    crate::requests::send_support::settle(&mut s);
+    assert_eq!(s.sends.asked.as_ref().map(|a| a.why.cause), Some(rundr_automations::gate::Cause::TextOnLine));
+    s.send_answer(rundr_automations::deliver::Answer::Cancel, &mut tx);
+    // The person sent the first (the line is empty again): a second one at once is typed too, the watcher's one a minute is for the watcher's own lines.
+    crate::scenes::agent::install(&mut s, "t1", crate::scenes::agent::SceneAgent::idle());
+    s.read_ask("sp1", Some(1), &mut tx);
+    assert_eq!(typed(&mut s).as_deref(), Some("[rundr] step 4 \"Two small follow-ups\" (src/review/parse.rs:41): Why are the two pushes not one?"), "the second question replaced the first, with no minute between");
     // The person's own press never presses Enter, and the button that asks nothing is only the start of a question.
     let mut s = read("read-ask-empty");
     agent(&mut s, "p1", "t1");
     s.read_ask("sp1", None, &mut tx);
-    assert_eq!(typed(&s).as_deref(), Some("[rundr] step 4 \"Two small follow-ups\" (src/review/parse.rs:41): "), "the button asks nothing: no Enter");
+    assert_eq!(typed(&mut s).as_deref(), Some("[rundr] step 4 \"Two small follow-ups\" (src/review/parse.rs:41): "), "the button asks nothing: no Enter");
     // What the person typed in that terminal a moment ago is left alone: the question is copied and the toast says why.
     let mut s = read("read-ask-typing");
     agent(&mut s, "p1", "t1");
     s.tell.typed("p1", std::time::Instant::now());
     s.read_ask("sp1", Some(0), &mut tx);
-    assert_eq!(typed(&s), None);
+    assert_eq!(typed(&mut s), None);
     assert_eq!(toast_titles(&mut s)[0].0, "You typed in the agent\u{2019}s terminal a moment ago. \u{b7} question copied");
 }
 
@@ -354,7 +360,7 @@ fn asking_never_starts_a_generation_and_a_press_on_a_question_is_the_same_path()
     agent(&mut s, "p1", "t1");
     s.read_cursor_to(Stop::Question(1));
     s.read_activate("sp1", false, &mut tx);
-    assert_eq!(typed(&s).as_deref(), Some("[rundr] step 4 \"Two small follow-ups\" (src/review/parse.rs:41): Why are the two pushes not one?"), "a press on a question types it");
+    assert_eq!(typed(&mut s).as_deref(), Some("[rundr] step 4 \"Two small follow-ups\" (src/review/parse.rs:41): Why are the two pushes not one?"), "a press on a question types it");
 }
 
 // ---- speaking ----------------------------------------------------------------------------------------------------------------------------------

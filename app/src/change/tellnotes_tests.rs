@@ -15,12 +15,12 @@ fn notes_scene(name: &str) -> Rundr {
 }
 
 fn agent(s: &mut Rundr, address: &str, program: &str) {
-    let key = program.to_lowercase().replace(' ', "-");
-    s.live.insert(address.to_owned(), json!({ "title": address, "program": { "name": program, "key": key, "icon": "claude", "tint": false, "shell": false, "agent": true } }));
+    crate::requests::send_support::idle_agent(s, address, program);
 }
 
-fn typed(s: &Rundr) -> Option<String> {
-    s.tell.last("sp1").map(|(_, bytes)| String::from_utf8(bytes.clone()).unwrap())
+/// What was last typed for the space, as text, once the sends have settled (a send is typed after its second look at the screen).
+fn typed(s: &mut Rundr) -> Option<String> {
+    crate::requests::send_support::typed_text(s, "sp1")
 }
 
 fn toasts(s: &mut Rundr) -> Vec<ToastView> {
@@ -39,6 +39,7 @@ fn told_of(s: &Rundr) -> Vec<Option<String>> {
 
 fn send(s: &mut Rundr) {
     s.change_tell_notes_send(&mut Tx::default());
+    crate::requests::send_support::settle(s);
 }
 
 const WHERE: &str = "[rundr] 2 review notes on all changes: 1) src/review/parse.rs:10 (in pub fn read_header(text: &str) -> Option<Header>): ";
@@ -60,12 +61,12 @@ fn the_preview_types_nothing_and_its_button_types_the_exact_text_with_no_enter()
     let mut s = notes_scene("tell-typed");
     agent(&mut s, "t2", "Claude Code");
     s.change_tell_notes_open(None).unwrap();
-    assert_eq!(typed(&s), None, "opening the preview types nothing");
+    assert_eq!(typed(&mut s), None, "opening the preview types nothing");
     let shown = preview(&s).unwrap().draft().text;
     send(&mut s);
     assert!(preview(&s).is_none(), "the preview is gone");
-    assert_eq!(typed(&s), Some(shown), "what the preview showed is what was typed, byte for byte");
-    assert!(!typed(&s).unwrap().bytes().any(|b| b < 0x20), "no Enter");
+    assert_eq!(typed(&mut s), Some(shown), "what the preview showed is what was typed, byte for byte");
+    assert!(!typed(&mut s).unwrap().bytes().any(|b| b < 0x20), "no Enter");
     let shown = toasts(&mut s);
     assert_eq!((shown[0].title.as_str(), shown[0].show.as_deref()), ("Typed into Claude Code", Some("t2")), "{shown:?}");
     assert_eq!(told_of(&s), [Some("Claude Code".into()), Some("Claude Code".into())], "both notes are marked");
@@ -77,7 +78,7 @@ fn no_enter_follows_the_notes_text() {
     agent(&mut s, "t2", "Claude Code");
     s.change_tell_notes_open(None).unwrap();
     send(&mut s);
-    assert!(!typed(&s).unwrap().ends_with('\r'), "the person presses Enter: rundr does not submit the notes");
+    assert!(!typed(&mut s).unwrap().ends_with('\r'), "the person presses Enter: rundr does not submit the notes");
 }
 
 #[test]
@@ -85,7 +86,7 @@ fn with_no_agent_the_text_is_copied_a_toast_says_so_and_nothing_is_marked_sent()
     let mut s = notes_scene("tell-copy");
     s.change_tell_notes_open(None).unwrap();
     send(&mut s);
-    assert_eq!(typed(&s), None);
+    assert_eq!(typed(&mut s), None);
     let titles: Vec<String> = toasts(&mut s).into_iter().map(|t| t.title).collect();
     assert_eq!(titles, ["No agent in this space \u{b7} notes copied"]);
     assert_eq!(told_of(&s), [None, None], "a copy reached no agent");
@@ -100,10 +101,10 @@ fn with_several_agents_the_person_chooses_and_the_notes_are_marked_when_it_is_ty
     send(&mut s);
     let Some(Ask::Pick(pending)) = s.changes["sp1"].ask.clone() else { panic!("Which agent? is open") };
     assert_eq!((pending.agents.len(), pending.told.len()), (2, 2));
-    assert_eq!(typed(&s), None);
+    assert_eq!(typed(&mut s), None);
     assert_eq!(told_of(&s), [None, None], "nothing is marked before it is typed");
     s.change_ask_choose(1, &mut Tx::default());
-    assert!(typed(&s).unwrap().starts_with("[rundr] 2 review notes"));
+    assert!(typed(&mut s).unwrap().starts_with("[rundr] 2 review notes"));
     assert_eq!(told_of(&s), [Some("omp".into()), Some("omp".into())]);
 }
 
@@ -130,8 +131,10 @@ fn a_note_that_was_sent_is_left_out_until_included_and_a_single_note_goes_whatev
     let text = p.draft().text;
     assert!(text.starts_with("[rundr] 1 review note on all changes: 1) src/review/parse.rs:41-42"), "{text}");
     assert!(!text.contains("parse.rs:10"), "{text}");
+    // The person sent the first message from the agent's input line: the line is empty again.
+    crate::scenes::agent::install(&mut s, "t2", crate::scenes::agent::SceneAgent::idle());
     send(&mut s);
-    assert_eq!(typed(&s), Some(text));
+    assert_eq!(typed(&mut s), Some(text));
 }
 
 #[test]
@@ -201,5 +204,5 @@ fn it_is_a_command_in_the_palette_that_no_key_needs_and_the_notes_lists_have_the
     let mut tx = Tx::default();
     s.run("change.tell_notes", json!({}), &mut tx);
     assert!(preview(&s).is_some(), "the command opens the preview");
-    assert_eq!(typed(&s), None);
+    assert_eq!(typed(&mut s), None);
 }

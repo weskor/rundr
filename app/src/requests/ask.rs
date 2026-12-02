@@ -2,11 +2,12 @@
 //! can open itself (`[rundr] src/a.rs:12-14 (new side, all changes): why?`), never the code. It is also what a step's question in the Read layout does,
 //! so there is one rule for both.
 //!
-//! **An explicit press is the person's own act.** It needs no automation, and it is not held to the automations' one message a minute. What it keeps of [`super::tell`]: the text is plain
-//! (`tell::clean`: no escape sequence, no control character, one line, at most [`tell::MESSAGE_MAX`] characters), no Enter is ever pressed, the person is not typed over (a terminal they typed
-//! in during the last ten seconds is left alone:
-//! the text is copied instead), and it goes into a terminal the app can type into. Nothing is sent to a model by rundr and nothing starts a
-//! generation: the text goes where the keyboard would put it, or to the clipboard.
+//! **An explicit press is the person's own act, and it is not trusted more than an automation is.** It needs no automation, and it is not held to the automations' one message a minute. It goes
+//! through the delivery machine's second origin ([`super::send`]): the same report and screen checks, and when they do not pass **nothing is typed**: a dialog says what rundr sees and offers to
+//! copy the text, to type it anyway (only where typing cannot answer anything) or to cancel. What it keeps of [`super::tell`]: the text is plain (`tell::clean`: no escape sequence, no control
+//! character, one line, at most [`tell::MESSAGE_MAX`] characters), no Enter is ever pressed, the person is not typed over (a terminal they typed in during the last ten seconds is left alone: the text
+//! is copied instead), and it goes into a terminal the app can type into. Nothing is sent to a model by rundr and nothing starts a generation: the text goes where the keyboard would put it, or to
+//! the clipboard.
 //!
 //! The target is a terminal of the space that runs a known agent program (`programs.rs`, as the live record says), most recently focused first.
 //! One: it. Several: the Change view asks which. None: the text is copied.
@@ -17,7 +18,7 @@ use crate::state::Rundr;
 use crate::titles;
 use rundr_core::model::Tab;
 use rune::Tx;
-use std::time::Instant;
+use serde_json::Value;
 
 /// Which side of the diff a range's numbers are on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -152,6 +153,11 @@ impl Rundr {
     /// The agents of `space`, most recently focused first: the tab in front, then the others in the strip's order, each with its focused pane
     /// first and then the panes it left.
     pub fn ask_agents(&self, space: &str) -> Vec<Agent> {
+        self.ask_agents_where(space, |record| record["program"]["agent"] == true)
+    }
+
+    /// The terminals of `space` whose record `keep` accepts, in the order of [`Rundr::ask_agents`].
+    pub(crate) fn ask_agents_where(&self, space: &str, keep: impl Fn(&Value) -> bool) -> Vec<Agent> {
         let Some(space) = self.model.space(space) else { return Vec::new() };
         let front = space.active_tab().map(|t| t.id.as_str());
         let mut tabs: Vec<&Tab> = space.tabs.iter().collect();
@@ -161,7 +167,7 @@ impl Rundr {
             for pane in pane_order(tab) {
                 let Some(own) = tab.root.find(&pane).and_then(|n| n.terminal()) else { continue };
                 let address = self.swapped.get(&pane).map_or(own, String::as_str);
-                let Some(record) = self.live.get(address).filter(|r| r["program"]["agent"] == true) else { continue };
+                let Some(record) = self.live.get(address).filter(|r| keep(r)) else { continue };
                 let program = &record["program"];
                 let name = program["name"].as_str().filter(|n| !n.is_empty()).unwrap_or("agent");
                 let key = self.pane_key(&pane);
@@ -181,29 +187,20 @@ impl Rundr {
         out
     }
 
-    /// Types `text` into `agent`'s terminal for `space`, or copies it. Plain text with no Enter: a question the person asks is never submitted for them (the old "Press Enter after
+    /// Types `text` into `agent`'s terminal for `space`, or copies it, or asks. Plain text with no Enter: a question the person asks is never submitted for them (the old "Press Enter after
     /// it" switch is gone with "Tell the agent"; an automation's mode says when Enter is pressed). A terminal the person typed in a moment ago is not typed over. A toast says what
     /// happened: "Typed into <agent>" with "Show terminal", or why the text is on the clipboard. `_question` (whether the text is a person's question) is kept for the callers that say it.
     pub fn ask_deliver(&mut self, space: &str, agent: &Agent, text: String, _question: bool, tx: &mut Tx) {
-        self.ask_deliver_as(space, agent, text, _question, COPIED, tx);
+        self.ask_deliver_as(space, agent, text, Vec::new(), COPIED, tx);
     }
 
-    /// [`Rundr::ask_deliver`] with the words for what was copied, and whether the text was typed into the terminal (not copied instead).
-    pub fn ask_deliver_as(&mut self, space: &str, agent: &Agent, text: String, _question: bool, copied: &str, tx: &mut Tx) -> bool {
-        let now = Instant::now();
-        if let Err(refusal) = self.tell.quiet(&agent.key, now) {
-            self.ask_copy(text, format!("{} \u{b7} {copied}", refusal.words()), tx);
-            return false;
-        }
-        let bytes = text.clone().into_bytes();
-        if self.type_into(&agent.key, &bytes) {
-            self.tell.sent(space, bytes, now);
-            self.toast_show(format!("Typed into {}", agent.name), &agent.address);
-            true
-        } else {
-            self.ask_copy(text, format!("Could not type into {} \u{b7} {copied}", agent.name), tx);
-            false
-        }
+    /// [`Rundr::ask_deliver`] with the words for what was copied, and the notes (`told`) the text is made of, stamped once it was typed.
+    ///
+    /// **A person's send runs the same checks an automation's message does** ([`Rundr::send_to_agent`]): the agent's report, the screen, a second look. When they pass it is typed (never with Enter);
+    /// when they do not **nothing is typed** and a dialog says what rundr sees and offers to copy the text, to type it anyway where typing cannot answer anything, or to cancel. Typing is after
+    /// the second look, so it follows the press by about half a second.
+    pub fn ask_deliver_as(&mut self, space: &str, agent: &Agent, text: String, told: Vec<crate::change::tellnotes::Told>, copied: &str, tx: &mut Tx) {
+        self.send_to_agent(space, agent, text, copied, told, tx);
     }
 
     /// `text` on the clipboard, and `title` as the toast.

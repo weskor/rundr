@@ -130,7 +130,11 @@ impl Rundr {
         // What the narrow machine asked for since the last poll (a drawer closed by the view's own measure, or by a caller that had no `Tx`).
         let narrow = self.narrow_effects(tx);
         let refocused = self.autos_refocus(tx);
-        watched || toasts || reveal || held || narrow || refocused
+        // A person's own send: its second look at the screen is due 400 ms after the first, and a dialog it asked may have been closed.
+        let sends = self.poll_sends(tx);
+        // The "what rundr sees" panel's second look, when it is due.
+        let why = self.poll_why();
+        watched || toasts || reveal || held || narrow || refocused || sends || why
     }
 
     /// The twice-a-second work: settings.json and keys.json (live reload) and the agents' ages.

@@ -8,6 +8,7 @@ use crate::draw::{Atlas, Geometry, ImageDraw, Inst, Painter, RowInsts, Scene, St
 use crate::font::FontSet;
 use crate::input;
 use crate::links;
+use crate::snapshot::Snapshot;
 use crate::vt::{Cell, CursorShape, Found, Select, Spans, Vt};
 use ghostty_sys::*;
 use rune::{GesturePhase, Ime, KeyEvent, Mods, PhysicalKeyCode, WheelEvent};
@@ -674,6 +675,12 @@ impl Terminal {
     /// soon (a blinking cursor).
     pub(crate) fn scene(&self, atlas: &mut dyn Atlas, slot: (f32, f32), t: f64) -> (Scene, bool) {
         self.inner.borrow_mut().scene(atlas, slot, t)
+    }
+
+    /// What the terminal shows now as plain data ([`Snapshot`]): its text rows (and the same with faint cells blank), whether it is on the alternate screen, asked for bracketed paste, where
+    /// the cursor is and whether the viewport is scrolled back. Read-only.
+    pub fn snapshot(&self) -> Snapshot {
+        self.inner.borrow_mut().vt.snapshot()
     }
 
     /// What the terminal shows, as text rows (for tests and tooling).

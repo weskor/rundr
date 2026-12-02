@@ -6,6 +6,7 @@ use crate::autopage::model::{Dot, Row, Waiting};
 use crate::autopage::parts::{dot, dot_words};
 use crate::autopage::{editor, list, testpanel};
 use opencode_ui::style::UI;
+use rundr_automations::gate::{Cause, Why};
 use rundr_automations::model::{Action, Definition, Mode, Ms, Scope, Source, Status, Times, Trigger};
 use rune::{El, col, row, text};
 
@@ -75,7 +76,7 @@ fn automation_row(ctx: &Ctx, _layer: &mut Vec<El>) -> El {
         ("done", stub("Remind me about the release", Dot::Done, "Completed", None, "once, tomorrow at 09:00", "notification only", Some(now - 86_400_000), None)),
         (
             "waiting to be typed into a workspace",
-            Row { waiting: Some(Waiting { key: "local:/work/herdr-core".to_owned(), workspace: "herdr-core".to_owned(), why: "you typed in the agent\u{2019}s terminal a moment ago".to_owned() }), ..stub("Reviewer commented \u{2192} address it", Dot::Active, "Active", None, "when someone else comments", "existing agent \u{b7} waits for you", Some(now - 2 * 60_000), None) },
+            Row { waiting: Some(Waiting { key: "local:/work/herdr-core".to_owned(), workspace: "herdr-core".to_owned(), why: Why::new(Cause::Quiet, "you typed in the agent\u{2019}s terminal a moment ago") }), ..stub("Reviewer commented \u{2192} address it", Dot::Active, "Active", None, "when someone else comments", "existing agent \u{b7} waits for you", Some(now - 2 * 60_000), None) },
         ),
         (
             "not available on a machine",

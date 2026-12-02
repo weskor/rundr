@@ -15,12 +15,16 @@ pub mod definition;
 pub mod deliver;
 pub mod engine;
 pub mod events;
+pub mod gate;
 pub mod helpers;
+pub mod integration;
 pub mod legacy;
 pub mod model;
 pub mod preview;
 pub mod prompt;
+pub mod report;
 pub mod run;
+pub mod screen;
 pub mod script;
 pub mod shell;
 pub mod sources;
@@ -30,14 +34,25 @@ pub mod time;
 pub mod timer;
 pub mod work;
 pub mod workspace;
+pub mod why;
 
 #[cfg(test)]
 #[path = "../../../app/src/machine_table.rs"]
 mod machine_table;
 
 #[cfg(test)]
+mod deliver_table;
+#[cfg(test)]
 mod deliver_tests;
+#[cfg(test)]
+mod gate_tests;
+#[cfg(test)]
+mod report_tests;
 #[cfg(test)]
 mod run_tests;
 #[cfg(test)]
+mod screen_tests;
+#[cfg(test)]
 mod timer_tests;
+#[cfg(test)]
+mod why_tests;

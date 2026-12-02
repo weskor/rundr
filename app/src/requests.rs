@@ -34,6 +34,11 @@ mod phase_tests;
 pub mod tell;
 #[cfg(test)]
 mod tell_tests;
+pub mod send;
+#[cfg(test)]
+mod send_tests;
+#[cfg(test)]
+pub(crate) mod send_support;
 #[cfg(test)]
 mod watch_tests;
 pub use details::{Detail, Fetch};

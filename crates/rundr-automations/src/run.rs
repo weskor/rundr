@@ -12,6 +12,7 @@
 use serde_json::Value;
 
 use crate::deliver::Dest;
+use crate::gate::Why;
 use crate::model::{Action, Event as Auto, Mode, Ms, Outcome, Target};
 use crate::time::MINUTE;
 
@@ -103,7 +104,7 @@ pub enum State {
     /// On a worker: the script runs, or the prompt is rendered with its context.
     Preparing { begin: Begin, ticket: u64 },
     /// Offered to delivery; `why` is the last thing it said about the wait.
-    Delivering { begin: Begin, ticket: u64, plan: Plan, since: Ms, why: Option<String> },
+    Delivering { begin: Begin, ticket: u64, plan: Plan, since: Ms, why: Option<Why> },
     /// The shell command runs.
     Shelling { begin: Begin, ticket: u64 },
 }
@@ -115,7 +116,7 @@ pub enum Event {
     /// Delivery handed the message over.
     Accepted { ticket: u64, now: Ms, summary: String },
     /// Delivery says why the message waits.
-    Waiting { ticket: u64, why: String },
+    Waiting { ticket: u64, why: Why },
     Shelled { ticket: u64, now: Ms, exit: Option<i32>, output: String },
     /// Time passes.
     Tick { now: Ms },
@@ -232,12 +233,12 @@ pub fn step(state: &mut State, event: Event) -> Vec<Effect> {
             (State::Idle, vec![Effect::Commit(commit)])
         }
         (State::Delivering { begin, ticket, plan, since, why }, Event::Waiting { ticket: t, why: now_why }) if t == ticket => {
-            let effects = if why.as_deref() == Some(now_why.as_str()) { Vec::new() } else { vec![Effect::Note(format!("waiting: {now_why}"))] };
+            let effects = if why.as_ref() == Some(&now_why) { Vec::new() } else { vec![Effect::Note(format!("waiting: {}", now_why.words))] };
             (State::Delivering { begin, ticket, plan, since, why: Some(now_why) }, effects)
         }
         (State::Delivering { begin, ticket, plan, since, why }, Event::Tick { now }) => {
             if now - since >= UNDELIVERABLE_AFTER {
-                let reason = format!("could not be delivered for {} minutes: {}", UNDELIVERABLE_AFTER / MINUTE, why.as_deref().unwrap_or("nothing took it"));
+                let reason = format!("could not be delivered for {} minutes: {}", UNDELIVERABLE_AFTER / MINUTE, why.as_ref().map_or("nothing took it", |w| w.words.as_str()));
                 (State::Idle, vec![Effect::Withdraw { ticket }, Effect::Pause { reason, keep: true }])
             } else {
                 (State::Delivering { begin, ticket, plan, since, why }, Vec::new())

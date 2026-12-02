@@ -86,3 +86,27 @@ fn a_program_that_runs_is_typed_what_the_viewer_sent_and_reports_itself_once_it_
     core.type_once(&address, 200, 120, display(), b"hi there\n").expect("typed");
     assert!(fake.wait_until(Duration::from_secs(5), |f| f.screen(&address).contains("got:hi there")), "the program read exactly what was typed: {}", fake.screen(&address));
 }
+
+/// What a program painted is what a watch-only viewer is first given: its text and its modes, read without typing, resizing or staying (the core's `observe` attach, measured in `lab/exp1.out`
+/// of the "blocked" proof folder: a real herdr-core 0.1.22 paints the modes (`?2004h`, `?1049h`) before the text).
+#[test]
+fn observe_paint_gives_what_a_new_viewer_is_painted_without_typing_resizing_or_staying() {
+    let (core, fake, t) = started(&["sleep", "30"]);
+    fake.drive(&t, b"\x1b[?2004h\x1b[H\x1b[2J> hello".to_vec(), |_| Vec::new());
+    let window = core.attach(&t, 120, 40, display()).expect("the window's own viewer");
+    let (sizes, attaches) = (fake.size_changes(&t), fake.attaches());
+    let paint = core.observe_paint(&t, 120, 40, display()).expect("a paint");
+    assert_eq!(paint, b"\x1b[?2004h\x1b[H\x1b[2J> hello");
+    assert_eq!(fake.attaches(), attaches + 1);
+    assert_eq!(fake.viewers(&t), 1, "the watcher never counted as a viewer: only the window's is there");
+    assert_eq!(fake.size_changes(&t), sizes, "it did not resize the program");
+    assert!(fake.typed(&t).is_empty() && fake.focus_frames(&t) == 0, "it typed nothing and sent no focus frame");
+    core.detach(window.channel);
+}
+
+#[test]
+fn observe_paint_of_a_terminal_that_is_gone_is_the_cores_own_error() {
+    let (core, _fake) = fake::start(Options::default()).expect("a fake core");
+    let err = core.observe_paint("t99", 80, 24, display()).expect_err("there is no such terminal");
+    assert_eq!(error_kind(&err), Some("not_found"));
+}

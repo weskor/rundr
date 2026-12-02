@@ -10,6 +10,8 @@ pub mod main_area;
 pub mod overlays;
 pub mod palette;
 mod palette_about;
+pub mod send_refused;
+pub mod why_terminal;
 pub mod sidebar;
 pub mod titlebar;
 #[cfg(test)]

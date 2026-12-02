@@ -39,6 +39,13 @@ const SCENES: &[(&str, &[&str])] = &[
     ("automations-waiting", &["auto-waiting-words"]),
     ("automations-fresh-tab", &["status-toast-1", "toast-show"]),
     ("automations-unavailable", &["auto-unavailable", "auto-waiting-words"]),
+    ("automations-blocked", &["auto-waiting-words"]),
+    ("automations-unknown", &["auto-waiting-words"]),
+    ("automations-draft", &["auto-waiting-words"]),
+    ("automations-busy", &["auto-waiting-words"]),
+    ("automations-why", &["why-fact-0", "why-decision-0", "why-copy", "auto-waiting-words"]),
+    ("automations-confirmed", &["space-auto-sp2", "ag-auto-t2"]),
+    ("automations-unconfirmed", &["auto-section-history", "auto-history"]),
     ("automations-replayed", &["auto-history-0-replayed"]),
     ("settings-automations", &["automations-run", "automations-allowlist", "automations-limits"]),
 ];

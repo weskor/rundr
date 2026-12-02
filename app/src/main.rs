@@ -41,6 +41,10 @@ mod settings_page;
 mod space_colors;
 mod spaces;
 mod speech;
+mod why;
+mod why_panel;
+#[cfg(test)]
+mod why_tests;
 mod state;
 mod stories;
 mod sync;
@@ -159,6 +163,10 @@ fn main() {
         Some(family @ ("automations" | "automation")) => {
             let family = family.to_owned();
             let rest: Vec<String> = args.collect();
+            // `why` reads a terminal through the core, which the automations crate has none of: it is the app's own command.
+            if rest.first().map(String::as_str) == Some("why") {
+                std::process::exit(why::main(&rest[1..]));
+            }
             let mut io = rundr_automations::cli::Io::from_process();
             std::process::exit(rundr_automations::cli::run(&family, &rest, &mut io));
         }

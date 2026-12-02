@@ -10,6 +10,8 @@ use rundr_automations::model::{Action, Event, Mode, Ms, Request, Scope, Source, 
 use rundr_automations::store::Store;
 use rune::{TextEdit, Tx};
 
+use super::agent::SceneAgent;
+
 use super::waiting;
 use crate::autopage::draft::{Draft, Family, Kind, Where};
 use crate::autopage::{Tab, mode};
@@ -27,13 +29,33 @@ fn pin(s: &mut Rundr, ms: Ms) {
     s.activity_clock.pin(ms as u64);
 }
 
+/// What the core says of the agent at `address`: `word` (and `kind` for a block), reported three minutes before the scenes' instant.
+fn report_as(s: &mut Rundr, address: &str, word: &str, kind: Option<&str>) {
+    s.model.set_word(address, Some(word.into()), Some("claude-code".into()), true);
+    if let Some(record) = s.live.get_mut(address) {
+        record["status"] = serde_json::json!(word);
+        record["status_ms"] = serde_json::json!(now() - 3 * MIN);
+        record["report"] = serde_json::json!({ "state": word, "app": "claude-code", "kind": kind });
+    }
+}
+
+/// The delivery machine's turns, which are a moment apart (its two looks at a screen are 400 ms apart): the pinned clock goes on in half seconds for ten seconds, as the window's own poll would.
+fn settle(s: &mut Rundr) {
+    let begin = s.autos_now();
+    for turn in 1..=20 {
+        pin(s, begin + turn * 500);
+        s.poll_automations();
+    }
+}
+
 /// Two workspaces (rundr, and herdr-core in front), the clock pinned, and an engine over a store of its own; the shipped defaults arrive when asked for.
 fn open(s: &mut Rundr, name: &str, defaults: bool) {
     waiting(s);
-    // The agent of herdr-core is between turns here (`waiting` has it asking a question): an automation never types into an agent that waits for an answer, where an Enter could give one.
-    s.model.set_word("t2", Some("idle".into()), Some("claude-code".into()), true);
-    if let Some(record) = s.live.get_mut("t2") {
-        record["status"] = serde_json::json!("idle");
+    // Both agents are between turns by their own report, three minutes ago, and show an empty input line (`waiting` has one working and one asking a question): an automation types into an agent
+    // only where it is known to be at its input line.
+    for address in ["t1", "t2"] {
+        report_as(s, address, "idle", None);
+        super::agent::install(s, address, SceneAgent::idle());
     }
     pin(s, now());
     // Every scene (and every test that draws one) has a folder of its own: they run side by side. It is under the scene's own `RUNDR_HOME` (the caller's scratch folder, or a test's
@@ -126,6 +148,10 @@ fn mixed(s: &mut Rundr, name: &str) {
     let standup = make(s, request("Weekday standup summary", Trigger::Cron { cron: "0 9 * * 1-5".to_owned(), tz: Some("UTC".to_owned()) }, Action::Prompt { prompt: "Summarise yesterday's changes.".to_owned(), to: Some(Target::Notify { notify: true }) }, Scope::All, Mode::Wait), 0);
     let scripted = make(s, request("Summarise the failing log", event_trigger("forge", "checks.failed"), Action::Code { code: "return { send: { prompt: input.event.nothing.here } };".to_owned(), args: None, to: None }, Scope::Workspace, Mode::Wait), 1);
     fire(s, &failed, 0, Some(sample("forge", "checks.failed")), now() - 26 * MIN);
+    // The message went in and the person sent it: the line is empty again for what a scene types next, and the mark that said "press Enter" is gone, as it goes when they press it.
+    settle(s);
+    super::agent::install(s, "t2", SceneAgent::idle());
+    s.autos.marks.remove("t2");
     fire(s, &standup, 0, None, now() - HOUR);
     // Three scripts that fail in a row pause the automation, with the reason.
     for i in 0..3 {
@@ -393,6 +419,7 @@ pub fn mark(s: &mut Rundr) {
     mixed(s, "mark");
     let id = s.autos_groups().iter().flat_map(|g| g.rows.iter()).find(|r| r.name.starts_with("Reviewer")).map(|r| r.id.clone()).expect("an automation");
     fire(s, &id, 0, Some(sample("forge", "comment.created")), now() - 3 * MIN);
+    settle(s);
     pin(s, now());
     s.poll_automations();
     s.close_autos();
@@ -403,7 +430,76 @@ pub fn toast(s: &mut Rundr) {
     mixed(s, "toast");
     let id = s.autos_groups().iter().flat_map(|g| g.rows.iter()).find(|r| r.name.starts_with("Reviewer")).map(|r| r.id.clone()).expect("an automation");
     fire(s, &id, 1, Some(sample("forge", "comment.created")), now());
+    settle(s);
     s.close_autos();
+}
+
+// ---- when it does not type -----------------------------------------------------------------------------------------------------------------------
+
+/// "Reviewer commented" in herdr-core (in front) with its agent as `prepare` leaves it, in `mode`; the event happens, the machine takes its turns, and the page shows the automation.
+fn reviewer(s: &mut Rundr, name: &str, mode: Mode, prepare: impl FnOnce(&mut Rundr)) {
+    open(s, name, false);
+    prepare(s);
+    let id = make(s, request("Reviewer commented \u{2192} look", event_trigger("forge", "comment.created"), prompt("{login} commented on {request}: read the thread."), Scope::All, mode), 0);
+    fire(s, &id, 0, Some(sample("forge", "comment.created")), now());
+    settle(s);
+    let _ = s.toasts.take_queue();
+    page(s);
+    s.autos.selected = Some(id);
+}
+
+/// The agent is asking for permission (its report says `blocked`, its screen shows the dialog): the row says so, and nothing was typed.
+pub fn blocked_row(s: &mut Rundr) {
+    reviewer(s, "blocked", Mode::Wait, |s| {
+        report_as(s, "t2", "blocked", Some("permission"));
+        super::agent::install(s, "t2", SceneAgent::asking());
+    });
+}
+
+/// An agent CLI that does not report a status at all (Claude Code without the status integration): rundr cannot tell where it is, so nothing is typed.
+pub fn unknown_row(s: &mut Rundr) {
+    reviewer(s, "unknown", Mode::Wait, |s| {
+        if let Some(record) = s.live.get_mut("t2") {
+            record["status"] = serde_json::Value::Null;
+            record["status_ms"] = serde_json::Value::Null;
+            record["report"] = serde_json::Value::Null;
+            record["program"] = serde_json::json!({ "key": "claude", "name": "Claude Code", "icon": "claude", "tint": true, "shell": false, "agent": false });
+        }
+    });
+}
+
+/// The agent reports idle but the person left half a thought on its input line: nothing is typed after it, nothing is sent.
+pub fn draft_row(s: &mut Rundr) {
+    reviewer(s, "draft", Mode::Enter, |s| super::agent::install(s, "t2", SceneAgent::with_draft("also rename the queue")));
+}
+
+/// The agent is working on something (its report says `working`, its screen shows it): the message waits for it to finish, and "Deliver now" is a way to ask again at once, as it may have finished.
+pub fn busy_row(s: &mut Rundr) {
+    reviewer(s, "busy", Mode::Wait, |s| {
+        report_as(s, "t2", "working", None);
+        super::agent::install(s, "t2", SceneAgent { working: Some("Remove the old toast code".to_owned()), ..SceneAgent::idle() });
+    });
+}
+
+/// "Why isn't it typing?" pressed on the row of an agent that asks for permission: the panel of what rundr sees in its terminal, both looks taken (the second 400 ms after the first).
+pub fn why_panel(s: &mut Rundr) {
+    blocked_row(s);
+    let (key, ..) = workspace(s, 0);
+    s.autos_why(&key, &mut rune::Tx::default());
+    let at = s.autos_now();
+    pin(s, at + 500);
+    s.poll_why();
+}
+
+/// "Type it and press Enter": the message went in, the screen showed it on the input line, and Enter was pressed: the agent is working on it. The terminal is what the scene shows.
+pub fn confirmed_enter(s: &mut Rundr) {
+    reviewer(s, "confirmed", Mode::Enter, |_| {});
+    s.close_autos();
+}
+
+/// The same, but the screen never showed the text on the input line (the program does not echo it): Enter was not pressed, and the run says "Typed, not sent: could not confirm".
+pub fn unconfirmed_enter(s: &mut Rundr) {
+    reviewer(s, "unconfirmed", Mode::Enter, |s| super::agent::install(s, "t2", SceneAgent { swallow: true, ..SceneAgent::idle() }));
 }
 
 // ---- reaching a workspace, a fresh agent, replay -------------------------------------------------------------------------------------------
@@ -507,8 +603,12 @@ pub fn replayed(s: &mut Rundr) {
     pin(s, resume_at);
     let outs = s.autos_engine_mut().expect("an engine").resume(&id, None, resume_at).expect("a resume");
     s.auto_apply(outs);
+    settle(s);
+    super::agent::install(s, "t2", SceneAgent::idle());
     // A live one: the watcher's own event, a push later.
     fire(s, &id, 0, Some(sample("forge", "checks.failed")), now() - 90 * MIN);
+    settle(s);
+    super::agent::install(s, "t2", SceneAgent::idle());
     pin(s, now() - 80 * MIN);
     pause(s, &id);
     read(s, now() - 70 * MIN, "a1b2c3d4e5f6", &["lint", "e2e"]);
@@ -516,6 +616,7 @@ pub fn replayed(s: &mut Rundr) {
     pin(s, again);
     let outs = s.autos_engine_mut().expect("an engine").resume(&id, None, again).expect("a resume");
     s.auto_apply(outs);
+    settle(s);
     pin(s, now());
     s.poll_automations();
     let _ = s.toasts.take_queue();

@@ -141,12 +141,24 @@ fn send_types_the_path_into_the_front_spaces_agent_without_enter_and_puts_the_sc
     rt.update(|s, tx: &mut Tx| s.run("app.rewind", serde_json::Value::Null, tx));
     frames(&mut rt, 3);
     let sent = rt.state.toolbox.rewind.scrub_mut().and_then(|s| s.sent()).expect("a stretch");
+    // The scene's agent is between turns by its own report and shows an empty input line: a send is typed only there.
+    rt.update(|s, _| {
+        let space = s.model.active.clone().unwrap();
+        let a = s.ask_agents(&space).into_iter().next().expect("the scene has an agent");
+        crate::requests::send_support::reporting(s, &a.address, &a.name);
+        crate::requests::send_support::show(s, &a.key, &a.address, crate::scenes::agent::SceneAgent::narrow(40));
+    });
     rt.update(move |s, tx: &mut Tx| super::send(s, sent, tx));
     frames(&mut rt, 3);
+    crate::requests::send_support::settle(&mut rt.state);
     assert!(!rt.state.toolbox.rewind.scrubbing());
     let space = rt.state.model.active.clone().unwrap();
-    let (_, bytes) = rt.state.tell.last(&space).cloned().expect("typed into the agent");
-    let text = String::from_utf8(bytes).unwrap();
+    rt.state.pump_toasts(&mut Tx::default());
+    let (_, bytes) = rt.state.tell.last(&space).cloned().unwrap_or_else(|| {
+        let screen: Vec<String> = rt.state.terms.values().flat_map(|t| t.term.snapshot().lines.into_iter().map(|l| l.text).collect::<Vec<_>>()).collect();
+        panic!("typed into the agent: toasts {:?}, asked {:?}, screens {screen:#?}", rt.state.toast_titles(), rt.state.sends.asked)
+    });
+    let text = String::from_utf8(bytes).unwrap().replace("\u{1b}[200~", "").replace("\u{1b}[201~", "");
     let folder = std::fs::read_dir(home.join("rewind")).unwrap().flatten().next().unwrap().path();
     assert!(text.contains(&folder.display().to_string()) && !text.contains('\n') && !text.ends_with('\r'), "the folder's path, one line, no Enter: {text:?}");
     rt.state.pump_toasts(&mut Tx::default());

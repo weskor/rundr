@@ -10,6 +10,7 @@ use rundr_automations::deliver::{Reach, View};
 use rundr_automations::engine::{Act, Engine, Input, Output};
 use rundr_automations::model::{Event, Ms};
 use rundr_automations::script::Space;
+use rundr_automations::screen::Screen;
 use rundr_automations::store::Store;
 use rundr_automations::work::{self, Context};
 use rundr_automations::workspace::Workspace;
@@ -57,6 +58,33 @@ pub struct Typed {
     pub terminal: String,
     pub text: String,
     pub enter: bool,
+    /// It went in as a bracketed paste.
+    pub pasted: bool,
+}
+
+/// What a terminal of the fake app shows and does: Claude Code's screen with `input` on its input line, or a question (`question`), or nothing it can read (`unreadable`). Typing adds to the
+/// input line, Enter clears it; a terminal that asked for bracketed paste (`paste`) takes the text between the paste marks.
+#[derive(Clone, Debug, Default)]
+pub struct Term {
+    pub input: String,
+    pub paste: bool,
+    pub question: bool,
+    pub unreadable: Option<String>,
+    /// What is typed does not show on its screen (a program that does not echo, or shows a long paste another way).
+    pub swallow: bool,
+}
+
+impl Term {
+    pub fn screen(&self) -> Screen {
+        let mut screen = if self.question {
+            Screen::from_text("╭──────────────────────────────╮\n│ Do you want to proceed?      │\n│ ❯ 1. Yes                     │\n│   2. No                      │\n╰──────────────────────────────╯")
+        } else {
+            let row = if self.input.is_empty() { "│ > ⟪Try \"fix lint\"⟫                    │".to_owned() } else { format!("│ > {:<32} │", self.input) };
+            Screen::from_text(&format!("⏺ Done.\n\n╭──────────────────────────────────────╮\n{row}\n╰──────────────────────────────────────╯\n  ? for shortcuts"))
+        };
+        screen.paste = self.paste;
+        screen
+    }
 }
 
 pub struct Harness {
@@ -76,6 +104,12 @@ pub struct Harness {
     pub views: BTreeMap<String, View>,
     /// Typing fails with this reason while it is set.
     pub type_fails: Option<String>,
+    /// The fake terminals by workspace and address (`workspace|terminal`; see [`Harness::term`]); one that is not here is an empty Claude Code.
+    pub terms: BTreeMap<String, Term>,
+    /// When the engine asked to be woken (the ones within a settle of now are carried out at once, after a look at a screen).
+    pub wakes: Vec<Ms>,
+    /// A screen was just looked at: the engine may be waiting a settle for its second look.
+    pub looking: bool,
     pub spawn_fails: Option<String>,
     pub shell_exit: i32,
     pub prepared: usize,
@@ -87,14 +121,14 @@ pub fn ws(name: &str) -> Workspace {
 }
 
 pub fn agent_view() -> View {
-    View { agents: vec![Reach { address: "t1".into(), blocked: None }], default: Some("t1".into()), ..View::default() }
+    View { agents: vec![Reach { address: "t1".into(), name: "Claude Code".into(), blocked: None }], default: Some("t1".into()), ..View::default() }
 }
 
 impl Harness {
     pub fn new() -> Harness {
         let dir = tempfile::tempdir_in(std::env::var_os("TMPDIR").unwrap_or_else(|| "/var/tmp".into())).expect("a temp dir");
         let engine = Engine::open(Store::at_home(dir.path()), T0, Some("UTC".into()));
-        Harness { engine, now: T0, dir, fake: Rc::new(Fake::default()), typed: Vec::new(), notified: Vec::new(), spawned: Vec::new(), spawned_as: Vec::new(), shells: Vec::new(), acted: Vec::new(), views: BTreeMap::new(), type_fails: None, spawn_fails: None, shell_exit: 0, prepared: 0 }
+        Harness { engine, now: T0, dir, fake: Rc::new(Fake::default()), typed: Vec::new(), notified: Vec::new(), spawned: Vec::new(), spawned_as: Vec::new(), shells: Vec::new(), acted: Vec::new(), views: BTreeMap::new(), type_fails: None, terms: BTreeMap::new(), wakes: Vec::new(), looking: false, spawn_fails: None, shell_exit: 0, prepared: 0 }
     }
 
     /// A new engine over the same files, as after a restart.
@@ -119,13 +153,36 @@ impl Harness {
         self.run(out);
     }
 
+    /// The fake terminal `terminal` of workspace `w`.
+    pub fn term(&mut self, w: &Workspace, terminal: &str) -> &mut Term {
+        self.terms.entry(format!("{}|{terminal}", w.key)).or_default()
+    }
+
+    /// The person sends or clears what is on the input line of every terminal.
+    pub fn person_submits(&mut self) {
+        for term in self.terms.values_mut() {
+            term.input.clear();
+        }
+    }
+
     pub fn run(&mut self, outputs: Vec<Output>) {
         let mut queue = outputs;
-        while !queue.is_empty() {
-            let batch = std::mem::take(&mut queue);
-            for output in batch {
-                queue.extend(self.carry_out(output));
+        loop {
+            while !queue.is_empty() {
+                let batch = std::mem::take(&mut queue);
+                for output in batch {
+                    queue.extend(self.carry_out(output));
+                }
             }
+            // The second look at a screen is a settle (under a second) after the first: it is carried out at once, as the app's own poll would, so a test sees the message typed when it
+            // asks. Longer waits (a minute, a retry) are for the test to advance.
+            if !std::mem::take(&mut self.looking) {
+                return;
+            }
+            let Some(at) = self.wakes.iter().copied().filter(|w| *w > self.now && *w - self.now <= 1_000).min() else { return };
+            self.wakes.retain(|w| *w != at);
+            self.now = at;
+            queue = self.engine.handle(Input::Tick { now: at });
         }
     }
 
@@ -139,14 +196,42 @@ impl Harness {
                 let result = work::prepare(&begin, space, self.fake.clone(), at);
                 self.engine.handle(Input::Prepared { ticket, now, result })
             }
+            Output::Read { workspace, terminal } => {
+                self.looking = true;
+                let term = self.terms.entry(format!("{workspace}|{terminal}")).or_default().clone();
+                let result = match term.unreadable {
+                    Some(why) => Err(why),
+                    None => Ok(term.screen()),
+                };
+                self.engine.handle(Input::Screen { workspace, now, terminal, result })
+            }
             Output::Type { workspace, terminal, bytes, tickets } => {
                 let _ = tickets;
                 let result = match &self.type_fails {
                     Some(reason) => Err(reason.clone()),
                     None => {
-                        let enter = bytes.last() == Some(&b'\r');
-                        let text = String::from_utf8(if enter { bytes[..bytes.len() - 1].to_vec() } else { bytes }).expect("utf-8");
-                        self.typed.push(Typed { workspace: workspace.clone(), terminal, text, enter });
+                        let paste = bytes.starts_with(b"\x1b[200~");
+                        let inner = if paste { &bytes[6..bytes.len() - 6] } else { &bytes[..] };
+                        assert!(!inner.iter().any(|b| *b < 0x20 || *b == 0x7f), "a control byte was typed: {bytes:?}");
+                        let text = String::from_utf8(inner.to_vec()).expect("utf-8");
+                        let term = self.terms.entry(format!("{workspace}|{terminal}")).or_default();
+                        if !term.swallow {
+                            term.input.push_str(&text);
+                        }
+                        self.typed.push(Typed { workspace: workspace.clone(), terminal, text, enter: false, pasted: paste });
+                        Ok(())
+                    }
+                };
+                self.engine.handle(Input::Sent { workspace, now, result })
+            }
+            Output::Press { workspace, terminal, .. } => {
+                let result = match &self.type_fails {
+                    Some(reason) => Err(reason.clone()),
+                    None => {
+                        self.terms.entry(format!("{workspace}|{terminal}")).or_default().input.clear();
+                        if let Some(last) = self.typed.iter_mut().rev().find(|t| t.terminal == terminal && t.workspace == workspace) {
+                            last.enter = true;
+                        }
                         Ok(())
                     }
                 };
@@ -179,7 +264,11 @@ impl Harness {
                 self.acted.push((workspace, name, act));
                 Vec::new()
             }
-            Output::Wake(_) | Output::Changed => Vec::new(),
+            Output::Wake(at) => {
+                self.wakes.push(at);
+                Vec::new()
+            }
+            Output::Changed => Vec::new(),
         }
     }
 

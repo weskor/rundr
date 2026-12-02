@@ -405,8 +405,9 @@ layout, the line of an excerpt that has the cursor): `Enter` sends, `Escape` can
 **reference**, never the code: `[rundr] src/a.rs:12-14 (new side, all changes): <question>`, where the side is `old` for a removed line (or a range that starts on one; the numbers are that side's), `new` otherwise, and the source is
 `all changes`, `commit 1a2b3c4` or `uncommitted`; one line is `src/a.rs:12`; no question ends in `: `. It goes where a keystroke would: the space's agent terminal (a terminal of the space whose program is a known agent, the most
 recently focused first; where there are several a short list asks which: `j` `k` `Enter`, `Escape`), through the same input and the same cleaning as the automations' lines (escape sequences, control characters and line breaks out, at most 300
-characters), never an Enter. Sending is your own act, so it needs no automation and is not held to their one message a minute (only to the ten quiet seconds after you
-typed in that terminal: then the text is copied and the toast says why). Afterwards a toast "Typed into Claude Code" has a "Show terminal" button that selects that tab; with no agent the text is copied ("No agent in this space · question
+characters), never an Enter. Sending is your own act, so it needs no automation and is not held to their one message a minute, but it is typed **only where an automation would type**: the agent reports it is between turns, its screen
+shows its ordinary empty input line and holds still across two looks 400 ms apart. Where something asks (a permission, a question, a numbered choice), text is already on the input line, or rundr cannot tell what the terminal is, **nothing is typed**: a dialog says in plain words
+what rundr sees and offers "Copy instead", Cancel, and "Type anyway" only where rundr cannot tell (never over a question or text on the line); no setting turns this off (`docs/automations.md`, "When rundr will not type"; `rundr automation why` says what rundr sees in any terminal). Afterwards a toast "Typed into Claude Code" has a "Show terminal" button that selects that tab; with no agent the text is copied ("No agent in this space · question
 copied"). Only terminals the app has attached can be typed into (the panes of the tab in front), so an agent in another tab is named and the text copied. Nothing is sent to a model by rundr and no key starts a generation. The scene is
 `change-ask`; `app/src/change/ask_tests.rs` and `app/tests/ask.rs` hold the rules.
 
@@ -657,7 +658,8 @@ toast whose button shows its terminal.
 
 **Reaching a workspace that is not in front.** A message for another workspace is typed there without bringing it forward, resizing its terminal or taking focus; your typing counts per terminal, not per workspace.
 What waits says what for in its list row ("Waiting to type into <workspace>: …", with **Deliver now**, which brings that workspace to the front, and **Skip this event**): a machine that is not connected ("not
-available on <machine>: <its own words>"), an agent that is waiting for your answer, or you typing there a moment ago. A **fresh agent** opens a new tab named after the automation, also in a workspace behind, and
+available on <machine>: <its own words>"), an agent that is not known to be at its empty input line (working, asking for permission or a question, not reporting a status at all, text already typed on its line, a dialog on its
+screen: rundr never types into those, in either mode; `docs/automations.md`, "When rundr will not type"), or you typing there a moment ago. A **fresh agent** opens a new tab named after the automation, also in a workspace behind, and
 the prompt is typed once it reports itself as an agent (or is its first message with Press Enter); an agent that never does pauses the automation after 90 seconds, and at most three such tabs stay open per
 workspace (Settings › Automations). When an automation is resumed, or rundr starts, a pipeline or a comment that is still true and was not seen is delivered once, marked "replayed" in the history; only
 merge-request events are replayed (agent and git events are edge-triggered).
@@ -708,7 +710,7 @@ minute late is "late"; **Catch up missed timers on start** runs a timer that cam
 
 **The command line.** `rundr automations list [--space NAME] [--json]`, `show <id>`, `pause <id>`, `resume <id>` (not one that waits for your review), `history [--space NAME] [--limit N]`, `validate <file>` and
 `test <file> --event <json> [--log-file <file>]` (a test, as the Test panel's, that sends nothing); and for an agent `rundr automation create | list | show | pause | resume | delete | events` and
-`rundr automation help --for-agents`.
+`rundr automation help --for-agents`. `rundr automation why <terminal address> | --space NAME [--capture FILE]` and `--fixture FILE` print what rundr sees in a terminal (is it an agent, its last status report, what its screen says, what each way of typing would do) and check a capture of a real agent's screen against rundr's tables; `docs/automations.md` says how.
 
 ## Testing
 

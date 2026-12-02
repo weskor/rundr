@@ -59,6 +59,12 @@ pub fn info_of(def: &Definition, rt: Option<&Runtime>, workspace: &str, director
 }
 
 impl Engine {
+    /// Why the message of automation `id` waits in `workspace`, with what kind of reason it is ([`crate::gate::Cause`]: what the page offers depends on it), while one does.
+    pub fn waiting_why(&self, workspace: &str, id: &str) -> Option<crate::gate::Why> {
+        let slot = self.slots.get(workspace)?;
+        slot.instances.get(id)?.runs.values().find_map(|r| if let crate::run::State::Delivering { why: Some(why), .. } = r { Some(why.clone()) } else { None })
+    }
+
     /// The automations that apply to a workspace, oldest first, each with what it remembers there.
     pub fn list(&self, workspace: &str) -> Vec<Info> {
         let Some(slot) = self.slots.get(workspace) else { return Vec::new() };
@@ -69,7 +75,7 @@ impl Engine {
                 let eff = self.effective(def, workspace);
                 let rt = slot.state.automations.get(&def.id);
                 let note = slot.instances.get(&def.id).and_then(|i| i.note.as_deref());
-                let waiting = slot.instances.get(&def.id).and_then(|i| i.runs.values().find_map(|r| if let crate::run::State::Delivering { why: Some(why), .. } = r { Some(why.clone()) } else { None }));
+                let waiting = slot.instances.get(&def.id).and_then(|i| i.runs.values().find_map(|r| if let crate::run::State::Delivering { why: Some(why), .. } = r { Some(why.words.clone()) } else { None }));
                 let mut unavailable = Self::unavailable(def, &slot.ws);
                 if unavailable.is_none() && eff.off {
                     unavailable = Some("switched off for this workspace".to_owned());

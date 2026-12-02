@@ -93,6 +93,10 @@ pub enum Overlay {
     TellNotes(Box<crate::change::tellnotes::Preview>),
     /// "Search in files" over one space's folder (`toolbox::find_files`; its state is `Rundr.toolbox.find`).
     FindFiles,
+    /// A person's own send that was not typed: what rundr sees, and Copy instead, Type anyway (only where it cannot answer anything) and Cancel (`requests::send`, `views::send_refused`); the question is `Rundr.sends.asked`.
+    SendRefused,
+    /// What rundr sees in one terminal (`why_panel`, `views::why_terminal`): the Automations page's "Why isn't it typing?" and the palette's command; the answer is `Rundr.why`.
+    WhyTerminal,
 }
 
 /// What's saved of the window itself, apart from the layout the core keeps: `ui.json`.
@@ -281,6 +285,10 @@ pub struct Rundr {
     pub requests: crate::requests::Watcher,
     /// When the person last typed in each terminal, and what was last typed for a space (`requests::tell`): what a question asked of the agent obeys.
     pub tell: crate::requests::tell::Teller,
+    /// A person's own sends (ask the agent, send notes, Rewind's Send): the delivery machine's second origin and the question a refused one asks (`requests::send`).
+    pub sends: crate::requests::send::Sends,
+    /// What the "what rundr sees in this terminal" panel shows (`why_panel`).
+    pub why: crate::why_panel::Panel,
     /// Automations: the engine, once the window opened it (`automations`).
     pub automations: Option<crate::automations::Automations>,
     /// Where the generator looks for `claude` (the whole `PATH` and `HOME` of its environment) instead of this process's: set from
@@ -437,6 +445,8 @@ impl Rundr {
             send: None,
             poster: crate::change::send::default_poster(),
             tell: Default::default(),
+            sends: Default::default(),
+            why: Default::default(),
             automations: None,
             generate_env: crate::change::generate::env_from_process(),
             walk_plan: Default::default(),

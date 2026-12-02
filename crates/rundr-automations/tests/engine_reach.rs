@@ -6,6 +6,7 @@ mod common;
 
 use common::*;
 use rundr_automations::deliver::{Reach, View};
+use rundr_automations::gate::{Cause, Why};
 use rundr_automations::model::{Info, Outcome, Request, Source, Status};
 use rundr_automations::sources::forge::translate;
 use rundr_automations::workspace::Workspace;
@@ -91,6 +92,7 @@ fn a_restart_replays_from_the_last_committed_state_and_only_what_was_not_seen() 
     poll(&mut h, &a, watched("h1", &failing(&["lint"]), &[], None), vec![Forge::ChecksFailed { jobs: vec![job("lint")] }]);
     assert_eq!(texts(&h), ["lint"]);
     assert_eq!(info(&h, &a, &id).run_count, 1);
+    h.person_submits();
     // rundr is closed; meanwhile e2e failed too. The start reads the request: lint is what it was (seen), e2e is news.
     h.advance(120);
     restart(&mut h, &a);
@@ -122,6 +124,7 @@ fn four_restarts_each_replay_from_the_cursor_the_one_before_committed() {
         assert_eq!(h.typed.len(), run, "run {run}: one new message");
         assert_eq!(h.last_text().map(about), Some(format!("job{run}")));
         assert_eq!(info(&h, &a, &id).run_count, run as u64);
+        h.person_submits();
     }
 }
 
@@ -175,7 +178,7 @@ fn a_message_that_was_waiting_when_it_was_paused_is_not_lost_and_not_delivered_w
     let (mut h, a) = setup();
     let id = on_failed(&mut h, &a);
     h.read(&a, watched("h1", &[], &[], None));
-    h.views.insert(a.key.clone(), View { agents: vec![Reach { address: "t1".into(), blocked: Some("not available on vps: the connection dropped".into()) }], default: Some("t1".into()), ..View::default() });
+    h.views.insert(a.key.clone(), View { agents: vec![Reach { address: "t1".into(), name: "Claude Code".into(), blocked: Some(Why::new(Cause::Away, "not available on vps: the connection dropped")) }], default: Some("t1".into()), ..View::default() });
     poll(&mut h, &a, watched("h1", &failing(&["lint"]), &[], None), vec![Forge::ChecksFailed { jobs: vec![job("lint")] }]);
     assert!(h.typed.is_empty());
     assert_eq!(info(&h, &a, &id).waiting.as_deref(), Some("not available on vps: the connection dropped"));
@@ -289,7 +292,7 @@ fn a_fresh_agent_without_enter_is_typed_the_prompt_only_once_it_is_an_agent() {
     assert!(h.typed.is_empty(), "not yet: it has not come up");
     h.advance(10);
     assert!(h.typed.is_empty());
-    h.views.insert(a.key.clone(), View { agents: vec![Reach { address: "t101".into(), blocked: None }], default: Some("t101".into()), ready: vec!["t101".into()], ..View::default() });
+    h.views.insert(a.key.clone(), View { agents: vec![Reach { address: "t101".into(), name: "Claude Code".into(), blocked: None }], default: Some("t101".into()), ready: vec!["t101".into()], ..View::default() });
     h.advance(1);
     assert_eq!(h.typed.len(), 1);
     assert_eq!((h.typed[0].terminal.as_str(), about(&h.typed[0].text).as_str(), h.typed[0].enter), ("t101", "lint", false), "typed into the new terminal, no Enter");
@@ -300,7 +303,7 @@ fn a_fresh_agent_without_enter_is_typed_the_prompt_only_once_it_is_an_agent() {
 fn past_the_cap_of_open_tabs_a_run_is_skipped_with_the_reason_and_its_event_is_consumed() {
     let (mut h, a) = setup();
     let id = fresh(&mut h, &a, "enter");
-    h.views.insert(a.key.clone(), View { agents: vec![Reach { address: "t1".into(), blocked: None }], default: Some("t1".into()), fresh_open: 3, fresh_cap: Some(3), ..View::default() });
+    h.views.insert(a.key.clone(), View { agents: vec![Reach { address: "t1".into(), name: "Claude Code".into(), blocked: None }], default: Some("t1".into()), fresh_open: 3, fresh_cap: Some(3), ..View::default() });
     fail(&mut h, &a, "lint");
     assert!(h.spawned.is_empty(), "no fourth tab");
     let i = info(&h, &a, &id);
@@ -352,6 +355,7 @@ fn skip_this_event_passes_over_a_message_that_waits_and_deliver_now_asks_for_one
     assert_eq!(h.typed.len(), 1);
     assert_eq!(info(&h, &a, &id).waiting.as_deref(), Some("told less than a minute ago"));
     // Deliver now: it does not wait for the minute.
+    h.person_submits();
     let outs = h.engine.deliver_now(&a.key, h.now);
     h.run(outs);
     assert_eq!(texts(&h), ["lint", "e2e"]);
@@ -367,4 +371,50 @@ fn skip_this_event_passes_over_a_message_that_waits_and_deliver_now_asks_for_one
     h.advance(120);
     assert_eq!(h.typed.len(), 2, "a skipped event is never delivered later");
     assert!(h.engine.skip_waiting(&id, &a.key, h.now).is_err(), "nothing waits any more");
+}
+
+/// A message that waits carries the cause it waits for ([`rundr_automations::engine::Engine::waiting_why`]), and the cause says what the row offers: "Deliver now" only where trying again right now
+/// could work, "Show terminal" where something on the terminal is in the way, and neither where nothing can be done from there.
+#[test]
+fn a_message_that_waits_carries_the_cause_it_waits_for_and_each_cause_offers_what_could_help() {
+    let blocked = |cause| {
+        let mut view = agent_view();
+        view.agents[0].blocked = Some(Why::new(cause, "words"));
+        view
+    };
+    // (what is the matter, whether "Deliver now" is offered, whether "Show terminal" is)
+    for (case, deliver_now, show_terminal) in [("question", false, true), ("draft", false, true), ("unknown", false, true), ("away", false, false), ("retry", true, false), ("gap", true, false)] {
+        let (mut h, a) = setup();
+        let id = on_failed(&mut h, &a);
+        match case {
+            "question" => h.term(&a, "t1").question = true,
+            "draft" => h.term(&a, "t1").input = "half a thought".into(),
+            "unknown" => {
+                h.views.insert(a.key.clone(), blocked(Cause::Unknown));
+            }
+            "away" => {
+                h.views.insert(a.key.clone(), blocked(Cause::Away));
+            }
+            "retry" => h.type_fails = Some("the terminal went away".into()),
+            _ => {}
+        }
+        fail(&mut h, &a, "lint");
+        if case == "gap" {
+            h.advance(5);
+            fail(&mut h, &a, "e2e");
+        }
+        let why = h.engine.waiting_why(&a.key, &id).unwrap_or_else(|| panic!("{case}: the message waits"));
+        let expected = match case {
+            "question" => matches!(why.cause, Cause::Asks(_)),
+            "draft" => why.cause == Cause::TextOnLine,
+            "unknown" => why.cause == Cause::Unknown,
+            "away" => why.cause == Cause::Away,
+            "retry" => why.cause == Cause::Retry,
+            _ => why.cause == Cause::Gap,
+        };
+        assert!(expected, "{case}: {why:?}");
+        let offers = why.cause.offers();
+        assert_eq!((offers.deliver_now, offers.show_terminal), (deliver_now, show_terminal), "{case}: {why:?}");
+        assert_eq!(info(&h, &a, &id).waiting.as_deref(), Some(why.words.as_str()), "{case}: the words the list row's text is made of are the cause's own");
+    }
 }

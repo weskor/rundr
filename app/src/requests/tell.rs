@@ -60,18 +60,26 @@ impl Teller {
 impl Rundr {
     /// The person typed in the terminal `key`: what a question asked of the agent and what Automations type obey it (ten seconds of quiet).
     pub fn person_typed(&mut self, key: &str, bytes: &[u8]) {
+        let at = self.autos_now();
+        if let Some(address) = self.terms.get(key).map(|t| t.address.clone()) {
+            self.autos.outputs.entry(address).or_default().explained(at);
+        }
         self.tell.typed(key, Instant::now());
         self.auto_person_typed(key, bytes);
     }
 
-    /// Types `bytes` into the terminal `key`, as the keyboard does but without counting as the person typing. Where there is no core to type
-    /// through, a scene or a test records it as typed.
-    pub fn type_into(&self, key: &str, bytes: &[u8]) -> bool {
+    /// Types `bytes` into the terminal `key`, as the keyboard does but without counting as the person typing. Where there is no core to type through, a scene or a test records it as typed,
+    /// and the agent it stands in for shows what a real one would of what was typed (`scenes::agent`).
+    pub fn type_into(&mut self, key: &str, bytes: &[u8]) -> bool {
         if let (Some(core), Some(ch)) = (self.core.as_ref(), self.terms.get(key).and_then(|t| t.channel)) {
             core.input(ch, bytes);
             return true;
         }
-        crate::scenes::seams_allowed()
+        let scene = crate::scenes::seams_allowed();
+        if scene {
+            crate::scenes::agent::echo(self, key, bytes);
+        }
+        scene
     }
 }
 

@@ -10,6 +10,9 @@ use rundr_explain::model::Forge;
 use serde_json::json;
 use std::time::{Duration, Instant};
 
+/// The instant these tests are at.
+const T0: i64 = 1_800_000_000_000;
+
 /// A window over the `change-review` scene: `sp1` has two tabs (panes `p1` on terminal `t1`, `p2` on `t2`) and `sp2` one (`p3` on `t3`). Its config folder is its own.
 fn window(name: &str) -> (Rundr, crate::tmp::Tmp) {
     let home = crate::tmp::Tmp::new(&format!("tell-{name}"));
@@ -19,15 +22,28 @@ fn window(name: &str) -> (Rundr, crate::tmp::Tmp) {
     let (_, build) = crate::scenes::SCENES.iter().find(|(n, _)| *n == "change-review").unwrap();
     build(&mut s);
     s.settings.notifications = false;
+    s.activity_clock.pin(T0 as u64);
     (s, home)
 }
 
 /// Terminal `address` runs an agent and `pane` shows it.
 fn agent(s: &mut Rundr, pane: &str, address: &str) {
-    s.model.set_word(address, Some("working".into()), Some("claude-code".into()), true);
-    s.live.insert(address.to_owned(), json!({ "state": "live", "program": { "agent": true, "name": "Claude Code", "key": "claude" } }));
+    s.model.set_word(address, Some("idle".into()), Some("claude-code".into()), true);
+    s.live.insert(
+        address.to_owned(),
+        json!({ "state": "live", "status": "idle", "status_ms": T0 - 60_000, "report": { "state": "idle", "app": "claude-code" }, "program": { "agent": true, "name": "Claude Code", "key": "claude" } }),
+    );
     let term = rundr_term::Terminal::new(crate::theme::terminal_config(&s.settings, s.dark()));
     s.terms.insert(pane.to_owned(), crate::terms::TermSlot { key: pane.to_owned(), address: address.to_owned(), term, channel: None, token: 0, attaching: false, ended: None, lost: false, title: address.to_owned() });
+    crate::scenes::agent::install(s, address, crate::scenes::agent::SceneAgent::idle());
+}
+
+/// The window's clock goes on in half seconds for ten seconds, polling the automations at each: the delivery machine looks at a screen twice, 400 ms apart.
+fn turns(s: &mut Rundr) {
+    for turn in 1..=20 {
+        s.activity_clock.pin((T0 + turn * 500) as u64);
+        s.poll_automations();
+    }
 }
 
 fn typed(s: &Rundr, space: &str) -> Option<Vec<u8>> {
@@ -96,11 +112,13 @@ fn a_request_event_reaches_the_agent_only_through_an_automation_typed_plain_with
     s.automations_open();
     s.poll_automations();
     the_checks_fail(&mut s);
-    s.poll_automations();
+    turns(&mut s);
     let bytes = typed(&s, "sp1").expect("typed into the agent");
-    let text = String::from_utf8(bytes).unwrap();
+    // The window's own terminal asked for bracketed paste (the agent stands in for Claude Code's): the text goes in between its marks, and nothing else is a control byte.
+    let text = String::from_utf8(bytes).unwrap().replace("\u{1b}[200~", "").replace("\u{1b}[201~", "");
     assert!(text.starts_with("[rundr] !565: ") && text.ends_with(". See Overview."), "{text}");
     assert!(!text.bytes().any(|b| b < 0x20), "no control byte at all: no newline, no escape: {text:?}");
+    assert_eq!(s.autos.scene_agents["t1"].input, text, "and it is what is on the agent's input line, not sent");
 }
 
 #[test]
@@ -111,10 +129,12 @@ fn enter_is_the_automations_mode_the_one_control_byte_typed() {
     s.automations_open();
     s.poll_automations();
     the_checks_fail(&mut s);
-    s.poll_automations();
-    let bytes = typed(&s, "sp1").expect("typed");
-    assert_eq!(bytes.last(), Some(&b'\r'), "the Enter key's own byte");
-    assert!(!bytes[..bytes.len() - 1].iter().any(|b| *b < 0x20));
+    turns(&mut s);
+    // Enter is the last thing typed, a byte of its own, after the text was seen on the input line.
+    assert_eq!(typed(&s, "sp1").as_deref(), Some(&b"\r"[..]), "the Enter key's own byte");
+    let sent = &s.autos.scene_agents["t1"].submitted;
+    assert_eq!(sent.len(), 1, "{sent:?}");
+    assert!(sent[0].starts_with("[rundr] !565: ") && !sent[0].bytes().any(|b| b < 0x20), "{:?}", sent[0]);
 }
 
 #[test]

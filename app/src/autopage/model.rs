@@ -41,12 +41,12 @@ pub struct WsLine {
     pub unavailable: Option<String>,
 }
 
-/// A message of an automation that waits to be delivered in a workspace: where, and why (the engine's own words).
+/// A message of an automation that waits to be delivered in a workspace: where, and why (the engine's own judgement: the cause says what the row offers).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Waiting {
     pub key: String,
     pub workspace: String,
-    pub why: String,
+    pub why: rundr_automations::gate::Why,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -229,7 +229,7 @@ pub fn groups(engine: &Engine, filter: &Filter) -> Vec<Group> {
             last_output: newest.and_then(|(_, i)| i.last_output.clone()).or_else(|| shown_info.and_then(|i| i.last_output.clone())),
             last_outcome: newest.and_then(|(_, i)| i.last_outcome),
             unavailable: shown_info.and_then(|i| i.unavailable.clone()),
-            waiting: shown.iter().find_map(|(w, i)| i.waiting.clone().map(|why| Waiting { key: w.key.clone(), workspace: w.name.clone(), why })),
+            waiting: shown.iter().find_map(|(w, _)| engine.waiting_why(&w.key, &def.id).map(|why| Waiting { key: w.key.clone(), workspace: w.name.clone(), why })),
             live: matches!(def.trigger, Trigger::Event { .. }) && dot == Dot::Active,
             off: seen_from.is_some() && lines.iter().any(|l| seen_from == Some(l.key.as_str()) && l.off),
             customised: seen_from.is_some() && lines.iter().any(|l| seen_from == Some(l.key.as_str()) && l.customised),

@@ -8,6 +8,7 @@ use opencode_ui::popup::{Align, Item, Menu, MenuButton as _};
 use rune::{Anim, Color, Direction, El, Tx, col, icon, row, text};
 use rune_kit::Switch;
 use rune_theme_opencode::icons as ic;
+use rundr_automations::gate::Cause;
 use std::f32::consts::FRAC_PI_2;
 
 use super::mode;
@@ -233,24 +234,40 @@ pub fn list_row(s: &Rundr, p: &Pal, r: &Row, selected: bool, workspace_view: boo
         .child(words)
 }
 
-/// A message that waits to be typed: why, in the warning ink, and the two things the person can do about it. "Deliver now" brings the workspace to the front and asks for the message at once;
-/// "Skip this event" passes it over (recorded as skipped, never delivered).
+/// A message that waits to be typed: why, in the warning ink, and what the person can do about it, by the cause ([`rundr_automations::gate::Cause::offers`]). "Deliver now" only where delivery could
+/// succeed if it were retried right now (the terminal is merely busy, or the screen is changing): it brings the workspace to the front and asks for the message at once. Where something on the
+/// terminal is in the way (it asks a question, it is blocked, rundr does not know the screen, text is on the input line) the row offers "Show terminal" instead, and says that the message goes by
+/// itself once the terminal is back at an empty input line. "Skip this event" passes it over (recorded as skipped, never delivered); "Why isn't it typing?" says what rundr sees.
 fn waiting_line(p: &Pal, r: &Row, w: &Waiting) -> El {
     let pill = |key: String, label: &'static str, tip: String| {
         row().key(key).role("button").reach().label(label).help(tip).h(22.0).px(8.0).radius(5.0).center().border(1.0, p.border).hover(p.hover).press(p.pressed).child(text(label).font(ROW_SUB).color(p.muted))
     };
+    let offers = w.why.cause.offers();
     let key = w.key.clone();
     let id = r.id.clone();
-    let deliver_key = key.clone();
-    let deliver = pill(format!("auto-deliver-{}", r.id), "Deliver now", format!("Brings {} to the front and delivers it now", w.workspace)).on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.autos_deliver_now(&deliver_key, tx));
-    let skip = pill(format!("auto-skip-{}", r.id), "Skip this event", "Passes this event over: it is recorded as skipped and not delivered".to_owned()).on_press(move |s: &mut Rundr| s.autos_skip_waiting(&id, &key));
-    col()
-        .key(format!("auto-waiting-{}", r.id))
-        .w_full()
-        .gap(4.0)
-        .pt(2.0)
-        .child(text(format!("Waiting to type into {}: {}", w.workspace, w.why)).key("auto-waiting-words").font(ROW_SUB).color(p.warning).w_full().wrap().dir(Direction::Auto))
-        .child(row().gap(6.0).child(deliver).child(skip))
+    let mut buttons = row().w_full().flex_wrap().gap(6.0);
+    if offers.deliver_now {
+        let deliver_key = key.clone();
+        buttons = buttons.child(pill(format!("auto-deliver-{}", r.id), "Deliver now", format!("Brings {} to the front and delivers it now", w.workspace)).on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.autos_deliver_now(&deliver_key, tx)));
+    }
+    if offers.show_terminal {
+        let show_key = key.clone();
+        buttons = buttons.child(pill(format!("auto-show-{}", r.id), "Show terminal", format!("Brings {}\u{2019}s terminal to the front, to answer or clear what is in the way", w.workspace)).on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.autos_show_terminal(&show_key, tx)));
+    }
+    let skip_key = key.clone();
+    buttons = buttons.child(pill(format!("auto-skip-{}", r.id), "Skip this event", "Passes this event over: it is recorded as skipped and not delivered".to_owned()).on_press(move |s: &mut Rundr| s.autos_skip_waiting(&id, &skip_key)));
+    let why_key = key;
+    buttons = buttons.child(pill(format!("auto-why-{}", r.id), "Why isn\u{2019}t it typing?", "Shows what rundr sees in the terminal and what it would do".to_owned()).on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.autos_why(&why_key, tx)));
+    let line = |t: String, key: &'static str, color| text(t).key(key).font(ROW_SUB).color(color).w_full().wrap().dir(Direction::Auto);
+    let mut words = col().key(format!("auto-waiting-{}", r.id)).w_full().gap(4.0).pt(2.0).child(line(format!("Waiting to type into {}: {}", w.workspace, w.why.words), "auto-waiting-words", p.warning));
+    if let Some(hint) = &w.why.hint {
+        words = words.child(line(hint.clone(), "auto-waiting-hint", p.muted));
+    }
+    // Only where the terminal can come back by itself: an agent that never reports will not.
+    if matches!(w.why.cause, Cause::Asks(_) | Cause::TextOnLine | Cause::Scrolled) {
+        words = words.child(line("It types by itself once the terminal is back at an empty input line.".to_owned(), "auto-waiting-itself", p.muted));
+    }
+    words.child(buttons)
 }
 
 /// The switch of a global automation in a workspace's own view: on while it works here.

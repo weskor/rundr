@@ -179,6 +179,7 @@ pub const COMMANDS: &[Command] = &[
     cmd("automations.open", &[opt("space")], "Open the Automations page: the list of what reacts to events and timers, its editor, and the history. With a space it opens on that workspace's own layer; pressed again with no space it goes back."),
     cmd("automations.pause_all", &[], "Pause every automation at once with the master switch (Settings › Automations › Run automations): nothing fires, no timer is caught up, the ones typing are stopped. Resume all undoes it."),
     cmd("automations.resume_all", &[], "Turn the master switch back on: every automation that was active runs again."),
+    cmd("automations.why", &[], "Show what rundr sees in the terminal that has the keyboard: whether it is an agent, its last status report, what its screen says and whether rundr would type into it now. The window's own `rundr automation why`."),
     cmd("app.machines", &[], "Show the machines the core knows and whether they are connected."),
     cmd("app.open_in", &[opt("with")], "Open the folder you are in, or the file and line the Changes view is on, in your editor."),
     cmd("machine.add", &[], "Add a machine you reach over ssh (`hc machine add`): pick a host from ~/.ssh/config or type how ssh reaches it."),
@@ -366,6 +367,7 @@ pub fn palette_entries() -> Vec<(String, String)> {
     add("Automations", "automations.open");
     add("Pause all automations", "automations.pause_all");
     add("Resume all automations", "automations.resume_all");
+    add("Automations: what rundr sees in this terminal", "automations.why");
     add("Machines", "app.machines");
     add("Open in editor", "app.open_in");
     add("Show in file manager", "app.open_in:files");

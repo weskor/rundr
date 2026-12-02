@@ -74,6 +74,9 @@ rundr automations test <file> --event <json> [--log-file <file>] [--json]
 rundr automation create [--json '<Request>'] [--by NAME] [--directory DIR]
 rundr automation list | show <id> | pause <id> | resume <id> | delete <id> [--json]
 rundr automation events [server] [--json]
+rundr automation why <terminal address> [--capture FILE]
+rundr automation why --space NAME [--capture FILE]
+rundr automation why --fixture FILE
 rundr automation help --for-agents";
 
 struct Flags {

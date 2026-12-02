@@ -108,6 +108,7 @@ pub fn destination(dest: &Dest, creator: Option<&str>) -> String {
         },
         Dest::Fresh { program } => format!("a new {program} agent in a new tab of the workspace"),
         Dest::Notify { .. } => "a notification (no agent)".to_owned(),
+        Dest::Explicit { terminal } => format!("the terminal {terminal}, where a person asked for it"),
     }
 }
 

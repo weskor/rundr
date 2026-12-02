@@ -53,7 +53,7 @@ the list of variant names, and a table of `state × event → outcome` (`"ignore
 | `app/src/requests/phase.rs` | how a space's request polls are going: back-off, given up after 8 hard failures | `requests.rs` |
 | `crates/rundr-automations/src/timer.rs` | an automation's timer: due, late, retry, expired | `engine/route.rs` |
 | `crates/rundr-automations/src/run.rs` | one run of an automation: prepare, deliver or shell, commit | `engine/route.rs` |
-| `crates/rundr-automations/src/deliver.rs` | a workspace's delivery: one a minute, quiet while you type, join, wait, start an agent | `engine/route.rs` |
+| `crates/rundr-automations/src/deliver.rs` | a workspace's delivery, an automation's (one a minute, quiet while you type, join, wait, check the agent's report and screen, type, confirm, press Enter, start an agent) and a person's own send (`Dest::Explicit`: the same checks, then type or ask what to do: copy, type anyway, cancel) (`gate.rs`: what differs between the two, as data, and the words of each refusal; `screen.rs`: the pattern table and input lines; `report.rs`: when a status is good enough; `why.rs`: the same judgement printed, `rundr automation why`; all pure) | `engine/route.rs`, `app/src/requests/send.rs` |
 | `crates/rundr-automations/src/sources/agent.rs` | an agent's events: stopped, needs input, idle for minutes | `engine/route.rs` |
 | `crates/rundr-automations/src/sources/git.rs` | a checkout's git events: target moved, behind, tree dirty or clean | `engine/route.rs` |
 | `app/src/autopage/mode.rs` | what the Automations page is doing: browsing, editing, asking to discard, delete, run now, show an output, forget a workspace, resume one that presses Enter | `autopage/actions.rs` |

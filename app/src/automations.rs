@@ -29,8 +29,11 @@ use crate::settings;
 use crate::state::{Host, Rundr};
 
 mod reach;
+pub(crate) use reach::{screen_of, silent_record};
 #[cfg(test)]
 mod reach_tests;
+#[cfg(test)]
+mod screen_tests;
 
 /// How often git is asked about a workspace (only where an automation listens to `git` events).
 const GIT_EVERY: Duration = Duration::from_secs(30);
@@ -366,7 +369,10 @@ impl Rundr {
                     queue.push_back(Input::View { workspace, now: self.autos_now(), view });
                 }
             }
+            Output::Read { workspace, terminal } => self.auto_read(workspace, terminal, queue),
             Output::Type { workspace, terminal, bytes, .. } => self.auto_type(workspace, terminal, bytes, queue),
+            // Enter: the one control byte rundr ever types, a step of its own after the screen showed the text on the input line.
+            Output::Press { workspace, terminal, .. } => self.auto_type(workspace, terminal, b"\r".to_vec(), queue),
             Output::Spawn { workspace, automation, name, program, first, .. } => {
                 let result = self.auto_space(&workspace).ok_or_else(|| "the workspace went away".to_owned()).and_then(|space| self.auto_new_agent(&space, &name, &automation, &program, first.as_deref()));
                 queue.push_back(Input::Started { workspace, now: self.autos_now(), result });
@@ -428,6 +434,7 @@ impl Rundr {
     /// submitted or cleared by what was typed (`mark`). It is the terminal that counts, not the workspace in front: a terminal the person peeks at (it has no pane open here) counts too.
     pub fn auto_person_typed(&mut self, key: &str, bytes: &[u8]) {
         let Some(address) = self.terms.get(key).map(|t| t.address.clone()) else { return };
+        self.sends_person_typed(&address);
         let pane = key.strip_suffix(crate::terms::SWAP).unwrap_or(key);
         let space = self.model.space_of(pane).or_else(|| self.model.pane_of(&address).and_then(|p| self.model.space_of(&p))).map(|sp| sp.id.clone());
         let Some(space) = space else { return };

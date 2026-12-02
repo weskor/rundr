@@ -6371,10 +6371,10 @@ fn a_question_is_copied_with_a_toast_where_the_space_has_no_agent_and_typed_wher
     s.shifted("G").tap("read-question-1");
     let typed = s.tree_run(READ_AGENT, &read_at(READ_WIDE));
     assert!(typed.says("Typed into Claude Code") && typed.says("Show terminal") && !typed.says("Question copied"), "typed, not copied");
-    // No minute between two: the second is typed as well.
+    // The first question is still on the agent's input line: a second one is not typed after it, the person is asked (nothing is typed, and there is no "Type anyway" over text on the line).
     s.tap("read-question-0");
     let second = s.tree_run(READ_AGENT, &read_at(READ_WIDE));
-    assert!(second.says("Typed into Claude Code") && !second.says("Question copied") && !second.says("less than a minute ago"), "a person's own press is not rate limited");
+    assert!(second.says("There is already text on the input line") && second.has("send-refused-copy") && !second.has("send-refused-anyway"), "asked, and only to copy");
     // Asking never makes a walkthrough: no progress strip, no generating card.
     assert!(!second.has("change-generate-cancel") && !second.has("change-generating-card"));
 }

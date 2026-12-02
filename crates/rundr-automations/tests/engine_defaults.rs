@@ -4,6 +4,7 @@ mod common;
 
 use common::*;
 use rundr_automations::deliver::{Reach, View};
+use rundr_automations::gate::{Cause, Why};
 use rundr_automations::engine::{Input, Tell};
 use rundr_automations::model::{Mode, Outcome, Paused, Settings, Status};
 use rundr_automations::sources::{agent, git};
@@ -249,6 +250,8 @@ fn the_rules_of_tell_one_message_a_minute_nothing_while_you_type_and_messages_jo
     h.forge(&a, vec![failed_event("unit", "test", "1")]);
     assert_eq!(h.typed[0].text, "[rundr] !565: check failed: \"unit\" (stage test). See Overview.");
     assert_eq!(h.typed.len(), 1);
+    // The message stays on the input line until the person sends or clears it: a second one is not typed after it.
+    h.person_submits();
     // Two more inside the minute wait, and join in one message when it is over.
     h.advance(20);
     h.forge(&a, vec![failed_event("lint", "test", "2")]);
@@ -261,6 +264,7 @@ fn the_rules_of_tell_one_message_a_minute_nothing_while_you_type_and_messages_jo
     h.advance(1);
     assert_eq!(h.typed.len(), 2);
     assert_eq!(h.typed[1].text, "[rundr] !565: check failed: \"lint\" (stage test); check failed: \"e2e\" (stage deploy). See Overview.");
+    h.person_submits();
     // The person typing in the terminal holds the next one for ten seconds.
     h.advance(100);
     h.feed(Input::PersonTyped { workspace: a.key.clone(), terminal: "t1".into(), now: h.now });
@@ -276,7 +280,7 @@ fn the_rules_of_tell_one_message_a_minute_nothing_while_you_type_and_messages_jo
 #[test]
 fn a_terminal_that_cannot_be_reached_waits_and_says_so_and_is_reached_when_it_can_be() {
     let (mut h, a) = setup("pipeline-failed");
-    h.views.insert(a.key.clone(), View { agents: vec![Reach { address: "t1".into(), blocked: Some("not available on vps: the connection dropped".into()) }], default: Some("t1".into()), ..View::default() });
+    h.views.insert(a.key.clone(), View { agents: vec![Reach { address: "t1".into(), name: "Claude Code".into(), blocked: Some(Why::new(Cause::Away, "not available on vps: the connection dropped")) }], default: Some("t1".into()), ..View::default() });
     h.forge(&a, vec![failed_event("unit", "test", "1")]);
     assert!(h.typed.is_empty(), "nothing is dropped, and nothing is typed");
     let i = info(&h, &a, "pipeline-failed");

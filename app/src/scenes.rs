@@ -3,6 +3,7 @@
 //! records and the terminals' contents are built here from fixed values, so a render does not
 //! depend on `hc`, the machine's name, the shell's prompt or what is in `$RUNDR_HOME`.
 
+pub mod agent;
 mod base;
 pub(crate) use base::base;
 
@@ -30,7 +31,10 @@ mod spaces;
 use spaces::{avatars, names, rail, sidebar, sidebar_local, trees};
 mod shell;
 mod automations;
+mod send;
 mod settings;
+mod basics;
+use basics::{AGENT_ASKS, AGENT_BUSY, TESTS, one_pane, two_panes, waiting};
 
 type Scene = (&'static str, fn(&mut Rundr));
 
@@ -110,6 +114,13 @@ pub const SCENES: &[Scene] = &[
     ("automations-toast", automations::toast),
     ("automations-waiting", automations::waiting_row),
     ("automations-unavailable", automations::unavailable_row),
+    ("automations-blocked", automations::blocked_row),
+    ("automations-unknown", automations::unknown_row),
+    ("automations-draft", automations::draft_row),
+    ("automations-busy", automations::busy_row),
+    ("automations-why", automations::why_panel),
+    ("automations-confirmed", automations::confirmed_enter),
+    ("automations-unconfirmed", automations::unconfirmed_enter),
     ("automations-fresh-tab", automations::fresh_tab),
     ("automations-replayed", automations::replayed),
     ("settings-automations", automations::settings),
@@ -214,8 +225,13 @@ pub const SCENES: &[Scene] = &[
     ("change-discussion-overview", change_discussion_overview),
     ("change-tab-behind", change_tab_behind),
     ("change-git", change_git),
-    ("change-ask", change_ask),
-    ("change-ask-agents", change_ask_agents),
+    ("change-ask", send::change_ask),
+    ("change-ask-agents", send::change_ask_agents),
+    ("send-refused-asking", send::asking),
+    ("send-refused-blocked", send::blocked),
+    ("send-refused-draft", send::draft),
+    ("send-refused-unknown", send::unknown),
+    ("send-refused-shell", send::shell),
     ("change-send-review", change_send_review),
     ("next-review", next_review),
     ("next-review-split", next_review_split),
@@ -409,6 +425,17 @@ pub(crate) fn screen(s: &mut Rundr, pane: &str, address: &str, bytes: &str) {
     s.terms.insert(pane.to_owned(), slot);
 }
 
+/// Terminal `address`, shown in `pane`, is a Claude Code between turns: it reported `idle` a minute ago and its screen is its empty input line, so a send of the person's own is typed into it (a send
+/// is typed only where an automation would type).
+pub(crate) fn idle_agent(s: &mut Rundr, pane: &str, address: &str) {
+    if let Some(record) = s.live.get_mut(address) {
+        record["status_ms"] = json!(rundr_core::model::now_ms() as i64 - 60_000);
+        record["reported"] = json!(true);
+    }
+    screen(s, pane, address, "");
+    agent::install(s, address, agent::SceneAgent::idle());
+}
+
 /// Gives the terminal of `pane` the keyboard.
 pub(crate) fn focus(s: &mut Rundr, pane: &str) {
     s.focused_key = Some(pane.to_owned());
@@ -426,71 +453,6 @@ pub(crate) fn repo(s: &mut Rundr, address: &str, top: &str, main: &str, branch: 
             name,
             linked: top != main,
             ..Default::default() });
-}
-
-const TESTS: &str = "\x1b[1m$ cargo test -p rundr\x1b[0m\r\n   Compiling rundr v0.0.0\r\n    Finished `test` profile in 4.2s\r\n     Running unittests src/main.rs\r\n\r\nrunning 38 tests\r\ntest agents::arrange ... \x1b[32mok\x1b[0m\r\ntest keys::defaults ... \x1b[32mok\x1b[0m\r\ntest palette::score ... \x1b[32mok\x1b[0m\r\ntest theme::status ... \x1b[32mok\x1b[0m\r\n\r\ntest result: \x1b[32mok\x1b[0m. 38 passed; 0 failed\r\n\x1b[1m$\x1b[0m ";
-
-const AGENT_BUSY: &str = "\x1b[1mClaude Code\x1b[0m\r\n\r\n\x1b[2m> Fix the failing palette test\x1b[0m\r\n\r\n\x1b[36m*\x1b[0m Reading app/src/views/palette.rs\r\n\x1b[36m*\x1b[0m Editing score()\r\n\r\n\x1b[33mWorking\u{2026}\x1b[0m ";
-
-const AGENT_ASKS: &str = "\x1b[1mClaude Code\x1b[0m\r\n\r\n\x1b[2m> Remove the old toast code\x1b[0m\r\n\r\nRun \x1b[1mcargo test\x1b[0m?\r\n\r\n \x1b[32m1.\x1b[0m Yes\r\n \x1b[32m2.\x1b[0m Yes, and don't ask again\r\n \x1b[31m3.\x1b[0m No, tell Claude what to do\r\n";
-
-/// One space on this computer with one tab and one terminal.
-fn one_pane(s: &mut Rundr) {
-    base(s);
-    listing(
-        s,
-        json!([{ "address": "t1", "argv": ["/bin/zsh"], "title": "rundr", "state": "live", "status": "idle" }]),
-    );
-    s.model.add_space("sp1", "rundr", "/work/rundr", Tab::new("tab1", "main", "p1", "t1"));
-    repo(s, "t1", "/work/rundr", "/work/rundr", "design-system-kit");
-    screen(s, "p1", "t1", TESTS);
-    focus(s, "p1");
-}
-
-/// Two terminals side by side: a shell and an agent at work.
-fn two_panes(s: &mut Rundr) {
-    base(s);
-    listing(
-        s,
-        json!([
-            { "address": "t1", "argv": ["/bin/zsh"], "title": "rundr", "state": "live", "status": "idle" },
-            { "address": "t2", "argv": ["/bin/zsh"], "title": "Fix the failing palette test", "state": "live", "status": { "state": "working", "app": "claude-code" } },
-        ]),
-    );
-    s.model.add_space("sp1", "rundr", "/work/rundr", Tab::new("tab1", "main", "p1", "t1"));
-    s.model.split("p1", Axis::Row, "p2", "t2");
-    s.model.focus_pane("p1");
-    s.model.set_word("t2", Some("working".into()), Some("claude-code".into()), true);
-    repo(s, "t1", "/work/rundr", "/work/rundr", "design-system-kit");
-    screen(s, "p1", "t1", TESTS);
-    screen(s, "p2", "t2", AGENT_BUSY);
-    focus(s, "p1");
-}
-
-/// Two spaces; an agent in the second one is waiting for an answer.
-fn waiting(s: &mut Rundr) {
-    base(s);
-    listing(
-        s,
-        json!([
-            { "address": "t1", "argv": ["/bin/zsh"], "title": "Fix the failing palette test", "state": "live", "status": { "state": "working", "app": "claude-code" } },
-            { "address": "t2", "argv": ["/bin/zsh"], "title": "Remove the old toast code", "state": "live", "status": { "state": "blocked", "app": "claude-code" } },
-            { "address": "t3", "argv": ["/bin/zsh"], "title": "core", "state": "live", "status": "idle" },
-            { "address": "t4", "argv": ["/bin/zsh"], "title": "cargo test", "state": "live", "parent": "t2", "status": { "state": "working", "app": "claude-code" } },
-        ]),
-    );
-    s.model.add_space("sp1", "rundr", "/work/rundr", Tab::new("tab1", "main", "p1", "t1"));
-    s.model.add_space("sp2", "herdr-core", "/work/herdr-core", Tab::new("tab2", "main", "p2", "t2"));
-    s.model.add_tab("sp2", Tab::new("tab3", "build", "p3", "t3"));
-    s.model.select_tab("tab2");
-    s.model.active = Some("sp2".into());
-    s.model.set_word("t1", Some("working".into()), Some("claude-code".into()), true);
-    s.model.set_word("t2", Some("blocked".into()), Some("claude-code".into()), true);
-    repo(s, "t1", "/work/rundr", "/work/rundr", "design-system-kit");
-    repo(s, "t2", "/work/herdr-core", "/work/herdr-core", "attach-credits");
-    screen(s, "p1", "t1", AGENT_BUSY);
-    screen(s, "p2", "t2", AGENT_ASKS);
-    focus(s, "p2");
 }
 
 /// No spaces yet.
@@ -1149,7 +1111,7 @@ fn change_read_agent(s: &mut Rundr) {
             { "address": "t2", "argv": ["/bin/zsh"], "title": "herdr-core", "state": "live", "status": "idle" },
         ]),
     );
-    screen(s, "p1", "t1", "claude> ");
+    idle_agent(s, "p1", "t1");
 }
 
 /// The Read layout on a walkthrough that was carried into this range from an earlier head (`fixture::walkthrough_stale`), at its fourth step, for a window 1600
@@ -1398,46 +1360,6 @@ fn change_bars(s: &mut Rundr) {
 
 fn change_classic(s: &mut Rundr) {
     styled(s, crate::settings::ChangeStyle::Classic);
-}
-
-/// Review with a selection of two lines and the prompt that asks the agent about them open, a question typed in it. The second tab (`tests`, `p2` on
-/// `t2`) runs Claude Code, so Enter types the question into it (nothing reaches a core here: the terminal is only a name) and the toast's "Show
-/// terminal" selects that tab.
-fn change_ask(s: &mut Rundr) {
-    use crate::change::{ChangeView, ask::Ask, fixture, rows::Row, select::Selection};
-    change_space(s, 3);
-    listing(
-        s,
-        json!([
-            { "address": "t1", "argv": ["/bin/zsh"], "title": "rundr", "state": "live", "status": "idle" },
-            { "address": "t2", "argv": ["claude"], "title": "herdr-core", "state": "live", "status": { "state": "idle", "app": "claude-code" } },
-        ]),
-    );
-    let mut v = ChangeView::ready(1, fixture::loaded(&explain_root(), fixture::Seed { reading: fixture::Reading::Partial, ..Default::default() }), None);
-    v.selection = Some(Selection { f: 0, h: 0, anchor: 4, head: 5 });
-    if let Some(at) = v.rows.iter().position(|r| *r == (Row::Line { f: 0, h: 0, i: 5 })) {
-        v.cursor = at;
-    }
-    v.ask = v.ask_review().ok().map(Ask::Prompt);
-    s.changes.insert("sp1".into(), v);
-    s.change_ask_edit = rune::TextEdit::new("Why is the section trimmed here and not where it is read?");
-    s.change_ask_edit.focused = true;
-}
-
-/// Review with a question waiting for an agent to go to: the space has two (Claude Code on `t1`, Codex on `t2`), so "Which agent?" is open over it, the most recent
-/// first, nothing typed yet.
-fn change_ask_agents(s: &mut Rundr) {
-    use crate::change::{ChangeView, fixture};
-    change_space(s, 3);
-    listing(
-        s,
-        json!([
-            { "address": "t1", "argv": ["claude"], "title": "rundr", "state": "live", "status": { "state": "idle", "app": "claude-code" } },
-            { "address": "t2", "argv": ["codex"], "title": "herdr-core", "state": "live", "status": { "state": "idle", "app": "codex" } },
-        ]),
-    );
-    s.changes.insert("sp1".into(), ChangeView::ready(1, fixture::loaded(&explain_root(), fixture::Seed { reading: fixture::Reading::Partial, ..Default::default() }), None));
-    s.ask_the_agent("sp1", "[rundr] src/review/parse.rs:10-11 (new side, all changes): Why is the section trimmed here?".to_owned(), true, &mut rune::Tx::default());
 }
 
 /// The preview of sending a review (a golden at 1280x800): Review with the Change view's dialog open over it: "Send 5 comments to !565?", the request's
@@ -1805,14 +1727,14 @@ fn next_confirm(s: &mut Rundr) {
 
 /// "Ask the agent" over Review, a question typed.
 fn next_ask(s: &mut Rundr) {
-    next_of(s, change_ask);
+    next_of(s, send::change_ask);
 }
 
 /// "Which agent?": the question was asked in a space that has two agents in the tab in front (Claude Code and omp), the one used last first.
 fn next_agents(s: &mut Rundr) {
     use crate::change::ask::Ask;
     use crate::requests::ask::{Agent, Pending};
-    next_of(s, change_ask);
+    next_of(s, send::change_ask);
     let agent = |n: usize, name: &str, icon: &str, tab: &str| Agent { key: format!("pane{n}"), address: format!("t{n}"), name: name.to_owned(), icon: Some(icon.to_owned()), tint: false, tab: format!("tab{n}"), tab_title: tab.to_owned(), attached: true };
     if let Some(v) = s.changes.get_mut("sp1") {
         v.ask = Some(Ask::Pick(Pending { text: "[rundr] src/review/parse.rs:10-11 (new side, all changes): Why is the section trimmed here?".to_owned(), question: true, agents: vec![agent(2, "Claude Code", "claude", "herdr-core"), agent(3, "omp", "omp", "docs")], active: 0, told: Vec::new() }));

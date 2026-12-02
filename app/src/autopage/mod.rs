@@ -90,6 +90,10 @@ pub struct Page {
     pub open_folds: HashSet<String>,
     /// The marks automations left on terminals, by terminal address.
     pub marks: HashMap<String, mark::State>,
+    /// When each terminal last produced output that was the agent's (what a status report is told from a stale one by), by terminal address; fed by the terminals the window shows.
+    pub outputs: HashMap<String, rundr_automations::report::Output>,
+    /// The agents a scene (or a test with no core) types into, by terminal address: what a real agent would show of what was typed (`scenes::agent`).
+    pub scene_agents: HashMap<String, crate::scenes::agent::SceneAgent>,
     /// The sample the "Run now" dialog stands on is in `mode`; its list is made when it opens.
     pub run_samples: Vec<(String, Event)>,
     /// What the "Run now" dialog's search field holds: the samples whose words contain it are listed.
@@ -128,6 +132,8 @@ impl Default for Page {
             seen: 0,
             open_folds: HashSet::new(),
             marks: HashMap::new(),
+            outputs: HashMap::new(),
+            scene_agents: HashMap::new(),
             run_samples: Vec::new(),
             run_query: TextEdit::new(""),
             login: TextEdit::new(""),

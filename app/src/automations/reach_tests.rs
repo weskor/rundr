@@ -11,6 +11,9 @@ use rundr_core::fake::{self, Fake, Options};
 use rundr_core::model::Tab;
 use rune::AppSpec;
 use serde_json::json;
+use std::sync::{Arc, Mutex};
+
+use crate::scenes::agent::SceneAgent;
 
 use crate::state::{Host, Rundr};
 use crate::{settings, tmp};
@@ -19,19 +22,21 @@ fn no_state() -> Rundr {
     unreachable!("the window under test is given its state")
 }
 
-/// A window over the Automations scenes' two workspaces (rundr behind, herdr-core in front), connected to a fake core that holds their terminals: `t1` (rundr's agent, working), `t2`
-/// (herdr-core's agent, between turns) and `t3` (a shell).
+/// A window over the Automations scenes' two workspaces (rundr behind, herdr-core in front), connected to a fake core that holds their terminals: `t1` (rundr's agent) and `t2` (herdr-core's
+/// agent), both between turns by their report and showing Claude Code's idle input line, and `t3` (a shell).
 struct World {
     s: Rundr,
     fake: Fake,
     bin: tmp::Tmp,
     _home: tmp::Tmp,
+    /// The programs behind the agents' terminals (`drive`).
+    agents: Vec<(String, Arc<Mutex<SceneAgent>>)>,
 }
 
 const T0: Ms = 1_800_000_000_000;
 
 /// A fake `claude`: records its argv, folder and environment, prints a prompt after a moment (the fake core reports it as an agent then), and records every byte it is typed.
-const FAKE_CLAUDE: &str = "#!/bin/sh\nlog=\"$FAKE_AGENT_LOG\"\n{ printf 'argv:'; for a in \"$@\"; do printf ' [%s]' \"$a\"; done; printf '\\n'; printf 'term:%s\\n' \"$TERM\"; printf 'hc:%s\\n' \"$HC_TERMINAL_ID\"; } >> \"$log\"\nsleep 0.3\nprintf 'READY\\n'\ncat >> \"$log.stdin\"\n";
+const FAKE_CLAUDE: &str = "#!/bin/sh\nlog=\"$FAKE_AGENT_LOG\"\n{ printf 'argv:'; for a in \"$@\"; do printf ' [%s]' \"$a\"; done; printf '\\n'; printf 'term:%s\\n' \"$TERM\"; printf 'hc:%s\\n' \"$HC_TERMINAL_ID\"; } >> \"$log\"\nsleep 0.3\nprintf 'READY\\r\\n\\r\\n\\342\\225\\255\\342\\224\\200\\342\\224\\200\\342\\224\\200\\342\\224\\200\\342\\224\\200\\342\\224\\200\\342\\224\\200\\342\\224\\200\\342\\225\\256\\r\\n\\342\\224\\202 > \\033[2mTry it\\033[22m \\342\\224\\202\\r\\n\\342\\225\\260\\342\\224\\200\\342\\224\\200\\342\\224\\200\\342\\224\\200\\342\\224\\200\\342\\224\\200\\342\\224\\200\\342\\224\\200\\342\\225\\257\\r\\n  ? for shortcuts\\r\\n'\ncat >> \"$log.stdin\"\n";
 
 fn world(report: bool) -> World {
     use std::os::unix::fs::PermissionsExt;
@@ -50,13 +55,27 @@ fn world(report: bool) -> World {
     s.documents.entry(String::new()).or_default().available = true;
     s.machines = vec![json!({ "name": "vps", "state": "connected" })];
     fake.add_terminal("t1", &["claude"], "/work/rundr", json!({ "herdr.space": "sp1", "herdr.tab": "tab1" }));
-    fake.report("t1", "claude-code", "working");
+    fake.report("t1", "claude-code", "idle");
     fake.add_terminal("t2", &["claude"], "/work/herdr-core", json!({ "herdr.space": "sp2", "herdr.tab": "tab2" }));
     fake.report("t2", "claude-code", "idle");
     fake.add_terminal("t3", &["zsh"], "/work/herdr-core", json!({ "herdr.space": "sp2", "herdr.tab": "tab3" }));
-    let mut w = World { s, fake, bin, _home: home };
+    let agents = vec![("t1".to_owned(), drive(&fake, "t1", SceneAgent::idle())), ("t2".to_owned(), drive(&fake, "t2", SceneAgent::idle()))];
+    let mut w = World { s, fake, bin, _home: home, agents };
     w.refresh();
     w
+}
+
+/// A program of the test's own behind the fake core's terminal `address`: Claude Code's idle screen, with what is typed into it shown and Enter sending it (`scenes::agent`).
+fn drive(fake: &Fake, address: &str, agent: SceneAgent) -> Arc<Mutex<SceneAgent>> {
+    let shared = Arc::new(Mutex::new(agent));
+    let first = shared.lock().expect("the agent").paint().into_bytes();
+    let inside = shared.clone();
+    fake.drive(address, first, move |bytes| {
+        let mut agent = inside.lock().expect("the agent");
+        agent.apply(bytes);
+        agent.paint().into_bytes()
+    });
+    shared
 }
 
 impl World {
@@ -64,6 +83,9 @@ impl World {
     fn refresh(&mut self) {
         self.s.live = crate::core_sync::shape_listing(&self.fake.live());
     }
+
+    /// The window's clock goes on by this much with every poll of a test: the delivery machine looks at a screen twice, 400 ms apart, and the clock a test pins does not move by itself.
+    const STEP: Ms = 50;
 
     /// Polls the window as its clock does until `done`, for at most `secs`.
     fn until(&mut self, secs: f64, mut done: impl FnMut(&mut World) -> bool) -> bool {
@@ -77,6 +99,7 @@ impl World {
             if Instant::now() > end {
                 return false;
             }
+            self.pin(self.now() + Self::STEP);
             std::thread::sleep(Duration::from_millis(15));
         }
     }
@@ -86,8 +109,24 @@ impl World {
         for _ in 0..polls {
             self.refresh();
             self.s.poll_automations();
+            self.pin(self.now() + Self::STEP);
             std::thread::sleep(Duration::from_millis(15));
         }
+    }
+
+    /// The agent behind the fake core's terminal `address`, as the test drives it.
+    fn agent(&self, address: &str) -> Arc<Mutex<SceneAgent>> {
+        self.agents.iter().find(|(a, _)| a == address).map(|(_, a)| a.clone()).unwrap_or_else(|| panic!("no agent behind {address}"))
+    }
+
+    /// What was typed into `address`, with the bracketed paste marks taken off (a program that asked for paste is typed its text between them).
+    fn typed_text(&self, address: &str) -> String {
+        self.typed(address).replace("\u{1b}[200~", "").replace("\u{1b}[201~", "")
+    }
+
+    /// The fake core's terminal `address` is painted with what its agent shows now (after a test changed it).
+    fn repaint(&self, address: &str) {
+        self.fake.paint(address, self.agent(address).lock().expect("the agent").paint().into_bytes());
     }
 
     fn pin(&mut self, ms: Ms) {
@@ -170,7 +209,7 @@ fn a_message_for_the_workspace_behind_is_typed_without_a_resize_a_focus_frame_or
     let sizes = w.fake.size_changes("t1");
     w.happens("rundr", "forge", "checks.failed", "e1");
     assert!(w.until(5.0, |w| !w.fake.typed("t1").is_empty()), "typed into the terminal of the workspace behind");
-    let text = w.typed("t1");
+    let text = w.typed_text("t1");
     assert!(text.starts_with("Look at [job]. ") && text.contains("\"job\":\"test\"") && !text.contains('\r'), "the instruction, then the event as data, and no Enter in 'wait for me': {text:?}");
     assert_eq!(w.fake.size_changes("t1"), sizes, "the program was not resized");
     assert_eq!(w.fake.focus_frames("t1"), 0, "no focus frame: the core does not count the terminal as looked at");
@@ -223,8 +262,151 @@ fn an_agent_that_waits_for_an_answer_is_not_typed_over_and_gets_the_message_when
     assert!(w.fake.typed("t1").is_empty(), "an Enter could answer its question");
     assert_eq!(w.info("rundr", &id).waiting.as_deref(), Some("Claude Code is waiting for your answer"));
     w.fake.report("t1", "claude-code", "idle");
-    assert!(w.until(5.0, |w| !w.fake.typed("t1").is_empty()));
-    assert!(w.typed("t1").ends_with('\r'), "'press Enter': the one control byte");
+    assert!(w.until(5.0, |w| w.typed("t1").ends_with('\r')), "the text, then Enter once it was seen on the input line");
+    assert!(w.typed("t1").ends_with('\r'), "'press Enter': the one control byte, after the text");
+    assert_eq!(w.agent("t1").lock().expect("the agent").submitted.len(), 1, "and the agent got one message");
+}
+
+// ---- only at a known agent's empty input line ---------------------------------------------------------------------------------------------------
+
+/// "Look at the job" in rundr (whose agent is `t1`) in `mode`, with the event happened; the polls go on for a while (the clock with them).
+fn happens_in(w: &mut World, mode: Mode) -> String {
+    let id = w.make("rundr", "Look at the job", checks_failed(), prompt("Look at {job}."), mode);
+    w.happens("rundr", "forge", "checks.failed", "e1");
+    w.quiet(40);
+    id
+}
+
+#[test]
+fn an_agent_whose_screen_asks_a_question_is_not_typed_into_even_when_its_report_says_idle() {
+    for mode in [Mode::Wait, Mode::Enter] {
+        let mut w = world(false);
+        w.pin(T0);
+        w.agent("t1").lock().expect("the agent").asking = true;
+        w.repaint("t1");
+        let id = happens_in(&mut w, mode);
+        assert!(w.fake.typed("t1").is_empty(), "{mode:?}: nothing typed, so no Enter can answer the dialog");
+        assert_eq!(w.info("rundr", &id).waiting.as_deref(), Some("Claude Code is asking you to choose"));
+        assert!(w.s.autos.marks.is_empty(), "nothing typed: no mark");
+        // The dialog is answered: the next look types.
+        w.agent("t1").lock().expect("the agent").asking = false;
+        w.repaint("t1");
+        w.pin(w.now() + 6_000);
+        assert!(w.until(5.0, |w| !w.fake.typed("t1").is_empty()), "{mode:?}");
+    }
+}
+
+#[test]
+fn text_already_on_the_input_line_is_never_appended_to_and_no_enter_is_pressed_on_it() {
+    for mode in [Mode::Wait, Mode::Enter] {
+        let mut w = world(false);
+        w.pin(T0);
+        *w.agent("t1").lock().expect("the agent") = SceneAgent::with_draft("half a thought");
+        w.repaint("t1");
+        let id = happens_in(&mut w, mode);
+        assert!(w.fake.typed("t1").is_empty(), "{mode:?}: nothing typed over a draft, nothing sent");
+        assert_eq!(w.info("rundr", &id).waiting.as_deref(), Some("there is text on Claude Code's input line already"));
+        assert_eq!(w.agent("t1").lock().expect("the agent").input, "half a thought");
+        assert!(w.agent("t1").lock().expect("the agent").submitted.is_empty());
+    }
+}
+
+#[test]
+fn a_report_that_is_not_idle_stops_the_message_in_each_of_its_words() {
+    for (word, why) in [("working", "Claude Code is working"), ("blocked", "Claude Code is waiting for your answer"), ("error", "Claude Code reported an error and may be waiting for you"), ("pondering", "Claude Code reported a status rundr does not know (pondering)")] {
+        let mut w = world(false);
+        w.pin(T0);
+        w.fake.report("t1", "claude-code", word);
+        w.refresh();
+        let id = happens_in(&mut w, Mode::Enter);
+        assert!(w.fake.typed("t1").is_empty(), "{word}");
+        assert_eq!(w.info("rundr", &id).waiting.as_deref(), Some(why), "{word}");
+    }
+}
+
+/// An agent CLI that never reports a status (no status integration) is a terminal rundr cannot tell the state of: it is named in the row, and nothing is typed. A plain shell is no agent at all.
+#[test]
+fn an_agent_that_reports_nothing_and_a_plain_shell_are_not_typed_into() {
+    let mut w = world(false);
+    w.pin(T0);
+    // rundr's terminal t1 runs `claude` but has never reported: take its report away.
+    let record = w.s.live.get_mut("t1").expect("a record for t1");
+    record["status"] = serde_json::Value::Null;
+    record["program"] = json!({ "key": "claude", "name": "Claude Code", "agent": false, "shell": false });
+    let id = w.make("rundr", "Look at the job", checks_failed(), prompt("Look."), Mode::Wait);
+    w.happens("rundr", "forge", "checks.failed", "e1");
+    for _ in 0..40 {
+        w.s.poll_automations();
+        w.pin(w.now() + World::STEP);
+    }
+    assert!(w.fake.typed("t1").is_empty());
+    assert_eq!(w.info("rundr", &id).waiting.as_deref(), Some("Claude Code has not reported a status, so rundr cannot tell that it is at its input line"));
+    // A shell in the workspace: no agent terminal at all.
+    let mut w = world(false);
+    w.pin(T0);
+    w.s.live.get_mut("t1").expect("a record for t1")["program"] = json!({ "key": "shell", "name": "Shell", "agent": false, "shell": true });
+    let id = w.make("rundr", "Look at the job", checks_failed(), prompt("Look."), Mode::Wait);
+    w.happens("rundr", "forge", "checks.failed", "e1");
+    for _ in 0..40 {
+        w.s.poll_automations();
+        w.pin(w.now() + World::STEP);
+    }
+    assert!(w.fake.typed("t1").is_empty());
+    assert_eq!(w.info("rundr", &id).waiting.as_deref(), Some("no agent terminal in this workspace"));
+}
+
+/// The report is older than the terminal's own output by more than the bound: the agent started something it never said. (The window knows the terminal's output only for a terminal it shows.)
+#[test]
+fn a_report_the_terminals_output_has_overtaken_is_stale_and_does_not_let_a_message_through() {
+    let mut w = world(false);
+    w.pin(T0);
+    w.fake.set_clock(T0 - 60_000);
+    w.fake.report("t1", "claude-code", "idle");
+    w.refresh();
+    w.s.autos.outputs.entry("t1".to_owned()).or_default().bytes(T0);
+    let id = happens_in(&mut w, Mode::Wait);
+    assert!(w.fake.typed("t1").is_empty());
+    assert_eq!(w.info("rundr", &id).waiting.as_deref(), Some("Claude Code's status (idle) is 60 s older than what its terminal has shown since"));
+}
+
+#[test]
+fn the_text_goes_in_as_a_paste_and_enter_is_a_separate_byte_after_the_screen_showed_it() {
+    let mut w = world(false);
+    w.pin(T0);
+    w.make("rundr", "Look at the job", checks_failed(), prompt("Look at {job}.\rThen press enter.\n"), Mode::Enter);
+    w.happens("rundr", "forge", "checks.failed", "e1");
+    assert!(w.until(8.0, |w| w.typed("t1").ends_with('\r')), "typed, then Enter");
+    let typed = w.typed("t1");
+    assert!(typed.starts_with("\u{1b}[200~Look at [job]. Then press enter. ") && typed.contains("\u{1b}[201~\r"), "a paste (the agent asked for bracketed paste), one line, then the Enter: {typed:?}");
+    assert_eq!(typed.matches('\r').count(), 1, "the one Enter, and no other line break");
+    assert_eq!(w.agent("t1").lock().expect("the agent").submitted.len(), 1);
+}
+
+#[test]
+fn when_the_text_cannot_be_seen_on_the_input_line_enter_is_not_pressed_and_the_run_says_so() {
+    let mut w = world(false);
+    w.pin(T0);
+    w.agent("t1").lock().expect("the agent").swallow = true;
+    let id = w.make("rundr", "Look at the job", checks_failed(), prompt("Look."), Mode::Enter);
+    w.happens("rundr", "forge", "checks.failed", "e1");
+    assert!(w.until(8.0, |w| w.info("rundr", &id).run_count == 1), "the run is accepted all the same");
+    assert!(!w.typed("t1").ends_with('\r'), "no Enter: {:?}", w.typed("t1"));
+    assert!(w.agent("t1").lock().expect("the agent").submitted.is_empty());
+    let i = w.info("rundr", &id);
+    assert!(i.last_output.as_deref().is_some_and(|o| o.starts_with("Typed, not sent: could not confirm")), "{:?}", i.last_output);
+    // The mark says the line waits for the person: Enter was not pressed.
+    assert!(w.s.autos.marks.contains_key("t1"));
+}
+
+#[test]
+fn only_the_terminal_that_received_the_text_carries_the_mark() {
+    let mut w = world(false);
+    w.pin(T0);
+    w.make("rundr", "Look at the job", checks_failed(), prompt("Look."), Mode::Wait);
+    w.happens("rundr", "forge", "checks.failed", "e1");
+    assert!(w.until(8.0, |w| w.s.autos.marks.contains_key("t1")));
+    assert!(!w.s.autos.marks.contains_key("t2") && !w.s.autos.marks.contains_key("t3"), "{:?}", w.s.autos.marks.keys().collect::<Vec<_>>());
+    assert!(w.agent("t2").lock().expect("the agent").input.is_empty(), "the other agent was left alone");
 }
 
 // ---- a workspace on another machine -----------------------------------------------------------------------------------------------------------
@@ -238,6 +420,7 @@ fn remote(w: &mut World) {
     w.s.documents.entry("vps".into()).or_default().available = true;
     w.fake.add_terminal("vps/t7", &["claude"], "/srv/box", json!({ "herdr.space": "sp3", "herdr.tab": "tab9" }));
     w.fake.report("vps/t7", "claude-code", "idle");
+    w.agents.push(("vps/t7".to_owned(), drive(&w.fake, "vps/t7", SceneAgent::idle())));
     w.refresh();
     w.s.poll_automations();
 }
@@ -266,7 +449,7 @@ fn a_remote_workspaces_agent_is_typed_into_the_same_way_and_waits_with_the_reaso
     }
     let sizes = w.fake.size_changes("vps/t7");
     assert!(w.until(5.0, |w| !w.fake.typed("vps/t7").is_empty()));
-    assert!(w.typed("vps/t7").starts_with("It stopped. "), "{:?}", w.typed("vps/t7"));
+    assert!(w.typed_text("vps/t7").starts_with("It stopped. "), "{:?}", w.typed("vps/t7"));
     assert_eq!(w.fake.size_changes("vps/t7"), sizes);
     assert!(w.until(3.0, |w| w.info("box", &id).run_count == 1));
     assert_eq!(w.history("box").pop().and_then(|r| r.to).as_deref(), Some("vps/t7"));

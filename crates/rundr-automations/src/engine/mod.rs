@@ -46,8 +46,10 @@ pub enum Input {
     Shelled { ticket: u64, now: Ms, exit: Option<i32>, output: String },
     /// The terminals of a workspace, as the host sees them (the answer to [`Output::NeedView`]).
     View { workspace: String, now: Ms, view: deliver::View },
-    /// The answer to [`Output::Type`].
+    /// The answer to [`Output::Type`] or [`Output::Press`].
     Sent { workspace: String, now: Ms, result: Result<(), String> },
+    /// The answer to [`Output::Read`]: the terminal's screen, or why it could not be read.
+    Screen { workspace: String, now: Ms, terminal: String, result: Result<crate::screen::Screen, String> },
     /// The answer to [`Output::Spawn`]: the new terminal's address.
     Started { workspace: String, now: Ms, result: Result<String, String> },
     /// The person typed in a terminal of a workspace.
@@ -62,8 +64,12 @@ pub enum Input {
 pub enum Output {
     /// Prepare a run on a worker ([`crate::work::prepare`]) and answer with [`Input::Prepared`].
     Prepare { ticket: u64, workspace: Workspace, begin: Box<Begin>, allowlist: Vec<String>, away_minutes: Option<u64>, now: Ms },
-    /// Type `bytes` into `terminal` (plain text; a carriage return at the end only where Enter was asked for), and answer with [`Input::Sent`].
+    /// Type `bytes` into `terminal` (the text of a message, plain or as a bracketed paste: never a line break and never Enter), and answer with [`Input::Sent`].
     Type { workspace: String, terminal: String, bytes: Vec<u8>, tickets: Vec<u64> },
+    /// Press Enter in `terminal` (a carriage return: the one control byte rundr ever types), and answer with [`Input::Sent`].
+    Press { workspace: String, terminal: String, tickets: Vec<u64> },
+    /// Read the visible screen of `terminal`, read-only, and answer with [`Input::Screen`].
+    Read { workspace: String, terminal: String },
     /// Start a fresh agent of `program` in a new tab of the workspace (`first`: its first message), and answer with [`Input::Started`]. The tab is named after the automation (`name`) and the
     /// terminal is labelled with its id, so the host can count the tabs an automation started that are still open.
     Spawn { workspace: String, ticket: u64, automation: String, name: String, program: String, first: Option<String> },
@@ -95,7 +101,7 @@ pub enum Act {
 /// How a message left for its destination, kept until delivery accepts it.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Handed {
-    Typed { terminal: String, enter: bool, text: String },
+    Typed { terminal: String, text: String },
     Started { program: String, enter: bool, terminal: Option<String> },
 }
 

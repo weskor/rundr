@@ -188,7 +188,7 @@ fn install_png_decoder() {
 }
 
 pub struct Vt {
-    term: GhosttyTerminal,
+    pub(crate) term: GhosttyTerminal,
     shared: Box<Shared>,
     rows_it: GhosttyRenderStateRowIterator,
     cells: GhosttyRenderStateRowCells,
@@ -696,7 +696,7 @@ impl Vt {
         self.mode(BRACKETED_PASTE)
     }
 
-    fn grid_ref(&self, tag: GhosttyPointTag, x: u16, y: u32) -> Option<GhosttyGridRef> {
+    pub(crate) fn grid_ref(&self, tag: GhosttyPointTag, x: u16, y: u32) -> Option<GhosttyGridRef> {
         let mut r = GhosttyGridRef { size: std::mem::size_of::<GhosttyGridRef>(), ..Default::default() };
         let mut p = GhosttyPoint { tag, ..Default::default() };
         p.value.coordinate = GhosttyPointCoordinate { x, y };

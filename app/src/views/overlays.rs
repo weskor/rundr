@@ -34,6 +34,8 @@ pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>) {
             Overlay::NewWorktree => layer.extend(crate::worktree_view::dialog(s, crate::change::next::pal(s))),
             Overlay::TellNotes(p) => layer.extend(crate::change::next::tell::dialog(s, crate::change::next::pal(s), p)),
             Overlay::FindFiles => crate::toolbox::find_view::dialog(s, k, layer),
+            Overlay::SendRefused => layer.extend(super::send_refused::dialog(s, theme::pal(k.dark))),
+            Overlay::WhyTerminal => layer.extend(super::why_terminal::dialog(s, theme::pal(k.dark))),
             Overlay::Peek { address } => layer.extend(peek(s, cx, k, address)),
         }
     }

@@ -1,0 +1,11 @@
+  Claude Code v2.1.0
+
+> Remove the old toast code
+
+⏺ Done: the old toast code is gone and the tests pass.
+  Do you want to proceed with the follow-up cleanup of the toast queue?
+
+╭────────────────────────────────────────────────────────────╮
+│ > ⟪Try "refactor toasts.rs"⟫                                │
+╰────────────────────────────────────────────────────────────╯
+  ? for shortcuts

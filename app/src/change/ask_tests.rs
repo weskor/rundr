@@ -11,6 +11,7 @@ use super::select::Selection;
 use super::tests::{press, runtime, scene};
 use super::{ChangeView, Mode};
 use crate::requests::ask::{About, Agent, Choice, Side, choose, pane_order};
+use crate::requests::send_support::{idle_agent, show, typed_text};
 use crate::requests::tell;
 use crate::state::Rundr;
 use crate::toasts::ToastView;
@@ -26,8 +27,7 @@ fn review(name: &str) -> Rundr {
 
 /// Terminal `address` runs `program` ("Claude Code", "Codex"), as the core's listing says: a known agent program.
 fn agent(s: &mut Rundr, address: &str, program: &str) {
-    let key = program.to_lowercase().replace(' ', "-");
-    s.live.insert(address.to_owned(), json!({ "title": address, "program": { "name": program, "key": key, "icon": "claude", "tint": false, "shell": false, "agent": true } }));
+    idle_agent(s, address, program);
 }
 
 fn shell(s: &mut Rundr, address: &str) {
@@ -54,9 +54,9 @@ fn select(s: &mut Rundr, from: u32, to: u32) {
     view_mut(s).selection = Some(Selection { f: 0, h: 0, anchor: from, head: to });
 }
 
-/// What was last typed for the space, as text.
-fn typed(s: &Rundr) -> Option<String> {
-    s.tell.last("sp1").map(|(_, bytes)| String::from_utf8(bytes.clone()).unwrap())
+/// What was last typed for the space, as text, once the sends have settled (a send is typed after its second look at the screen).
+fn typed(s: &mut Rundr) -> Option<String> {
+    typed_text(s, "sp1")
 }
 
 fn toasts(s: &mut Rundr) -> Vec<ToastView> {
@@ -226,6 +226,12 @@ fn one_agent_is_the_target_several_are_a_choice_in_their_order_none_is_a_copy_an
 fn ask(s: &mut Rundr, question: &str) {
     let text = about("src/a.rs", 1, 2, Side::New, "all changes").message(question);
     s.ask_the_agent("sp1", text, !question.is_empty(), &mut Tx::default());
+    crate::requests::send_support::settle(s);
+}
+
+/// The person sent what is on the agent's input line (pressed Enter there): the line is empty again, and the agent is back between turns.
+fn line_sent(s: &mut Rundr) {
+    crate::scenes::agent::install(s, "t2", crate::scenes::agent::SceneAgent::idle());
 }
 
 const ASKED: &str = "[rundr] src/a.rs:1-2 (new side, all changes): ";
@@ -237,6 +243,7 @@ fn prompt(s: &mut Rundr, question: &str) {
     assert!(press(s, "a", &mut tx));
     s.change_ask_edit = TextEdit::new(question);
     s.change_ask_send(&mut tx);
+    crate::requests::send_support::settle(s);
 }
 
 #[test]
@@ -244,15 +251,66 @@ fn with_one_agent_the_question_is_typed_plain_with_no_enter_and_a_toast_shows_th
     let mut s = review("ask-one");
     agent(&mut s, "t2", "Claude Code");
     ask(&mut s, "Why?");
-    assert_eq!(typed(&s), Some(format!("{ASKED}Why?")), "typed, the reference first");
-    assert!(!typed(&s).unwrap().bytes().any(|b| b < 0x20), "no control byte at all: no Enter");
+    assert_eq!(typed(&mut s), Some(format!("{ASKED}Why?")), "typed, the reference first");
+    assert!(!typed(&mut s).unwrap().bytes().any(|b| b < 0x20), "no control byte at all: no Enter");
     let shown = toasts(&mut s);
     assert_eq!((shown[0].title.as_str(), shown[0].show.as_deref(), shown[0].error), ("Typed into Claude Code", Some("t2"), false), "{shown:?}");
-    // The watcher's one line a minute is for its own lines: a second question at once is typed too.
+    // The message is on the agent's input line now: a second question is not typed after it, the person is asked.
     ask(&mut s, "And this?");
-    assert_eq!(typed(&s), Some(format!("{ASKED}And this?")));
+    assert_eq!(typed(&mut s), Some(format!("{ASKED}Why?")), "nothing more was typed");
+    assert!(s.sends.asked.is_some());
+    s.send_answer(rundr_automations::deliver::Answer::Cancel, &mut Tx::default());
+    // The person sent the first one: the watcher's one line a minute is for its own lines, so a second question at once is typed.
+    line_sent(&mut s);
+    ask(&mut s, "And this?");
+    assert_eq!(typed(&mut s), Some(format!("{ASKED}And this?")));
     // What it typed counts for the watcher's minute afterwards.
     assert!(s.tell.last("sp1").is_some(), "and the space remembers what was last typed for it");
+}
+
+/// The person just acted, but a question is judged like an automation's message is: where the report or the screen says something asks, or text is on the line, **nothing is typed** and a dialog says
+/// what rundr sees. (This was "warn, and type anyway": `2` in a numbered dialog picks option 2.)
+#[test]
+fn a_question_is_not_typed_into_an_agent_that_asks_something_the_dialog_says_what_rundr_sees() {
+    use crate::scenes::agent::SceneAgent;
+    use rundr_automations::gate::{Ask as Asks, Cause};
+    let asked = |s: &Rundr| s.sends.asked.as_ref().map(|a| (a.why.cause, a.options.anyway, s.sends.asked_send().map(|send| send.text.clone())));
+    // Its report says it waits for an answer.
+    let mut s = review("ask-blocked");
+    agent(&mut s, "t2", "Claude Code");
+    s.live.get_mut("t2").expect("a record for t2")["status"] = json!("blocked");
+    ask(&mut s, "Why?");
+    assert_eq!(typed(&mut s), None, "nothing is typed");
+    assert_eq!(asked(&s), Some((Cause::Asks(Asks::Answer), false, Some(format!("{ASKED}Why?")))));
+    assert!(s.overlays.iter().any(|o| matches!(o, crate::state::Overlay::SendRefused)));
+    assert!(titles(&mut s).iter().all(|t| !t.starts_with("Typed into")), "and no toast says it was");
+    // Its screen shows a dialog (whatever the report says).
+    let mut s = review("ask-dialog");
+    agent(&mut s, "t2", "Claude Code");
+    show(&mut s, "p2", "t2", SceneAgent::asking());
+    ask(&mut s, "Why?");
+    assert_eq!(typed(&mut s), None);
+    assert_eq!(s.autos.scene_agents["t2"].input, "", "and the dialog was left as it was");
+    assert_eq!(asked(&s).map(|a| (a.0, a.1)), Some((Cause::Asks(Asks::Choice), false)));
+    // Text is on its input line already: the question is not put after it.
+    let mut s = review("ask-draft");
+    agent(&mut s, "t2", "Claude Code");
+    show(&mut s, "p2", "t2", SceneAgent::with_draft("half a thought"));
+    ask(&mut s, "Why?");
+    assert_eq!(typed(&mut s), None);
+    assert_eq!(s.autos.scene_agents["t2"].input, "half a thought");
+    assert_eq!(asked(&s).map(|a| (a.0, a.1)), Some((Cause::TextOnLine, false)));
+    // At its empty input line there is nothing to ask about.
+    let mut s = review("ask-empty");
+    agent(&mut s, "t2", "Claude Code");
+    show(&mut s, "p2", "t2", SceneAgent::idle());
+    ask(&mut s, "Why?");
+    assert!(typed(&mut s).is_some());
+    let shown = toasts(&mut s);
+    assert_eq!((shown[0].title.as_str(), shown[0].error), ("Typed into Claude Code", false));
+    assert_eq!(s.autos.scene_agents["t2"].input, format!("{ASKED}Why?"), "and it is on the agent's input line, without an Enter");
+    assert!(s.autos.scene_agents["t2"].submitted.is_empty());
+    assert!(s.sends.asked.is_none());
 }
 
 #[test]
@@ -274,16 +332,18 @@ fn a_question_never_presses_enter_whatever_it_says_and_an_empty_one_is_only_the_
     let mut s = review("ask-enter");
     agent(&mut s, "t2", "Claude Code");
     ask(&mut s, "Why?");
-    assert_eq!(typed(&s), Some(format!("{ASKED}Why?")), "the person presses Enter: rundr never does it for an explicit ask (the old switch is an automation's mode now)");
+    assert_eq!(typed(&mut s), Some(format!("{ASKED}Why?")), "the person presses Enter: rundr never does it for an explicit ask (the old switch is an automation's mode now)");
     // No question: the text is only the start of one.
     let mut s = review("ask-enter-empty");
     agent(&mut s, "t2", "Claude Code");
     ask(&mut s, "");
-    assert_eq!(typed(&s), Some(ASKED.to_owned()));
+    assert_eq!(typed(&mut s), Some(ASKED.to_owned()));
+    line_sent(&mut s);
     prompt(&mut s, "  \u{1b}[0m ");
-    assert_eq!(typed(&s), Some(FIRST.to_owned()), "a question that was only an escape is no question, asked through the prompt as a person does");
+    assert_eq!(typed(&mut s), Some(FIRST.to_owned()), "a question that was only an escape is no question, asked through the prompt as a person does");
+    line_sent(&mut s);
     prompt(&mut s, "Why?");
-    assert_eq!(typed(&s), Some(format!("{FIRST}Why?")));
+    assert_eq!(typed(&mut s), Some(format!("{FIRST}Why?")));
 }
 
 #[test]
@@ -292,7 +352,7 @@ fn a_terminal_the_person_typed_in_a_moment_ago_is_not_typed_over_the_question_is
     agent(&mut s, "t2", "Claude Code");
     s.tell.typed("p2", Instant::now());
     ask(&mut s, "Why?");
-    assert_eq!(typed(&s), None, "nothing was typed");
+    assert_eq!(typed(&mut s), None, "nothing was typed");
     assert_eq!(titles(&mut s), ["You typed in the agent\u{2019}s terminal a moment ago. \u{b7} question copied"]);
 }
 
@@ -301,7 +361,7 @@ fn with_no_agent_the_question_is_copied_and_the_toast_says_there_is_none_and_one
     let mut s = review("ask-none");
     shell(&mut s, "t2");
     ask(&mut s, "Why?");
-    assert_eq!(typed(&s), None);
+    assert_eq!(typed(&mut s), None);
     assert_eq!(titles(&mut s), ["No agent in this space \u{b7} question copied"]);
     assert!(view(&s).ask.is_none(), "no picker");
     // An agent the app cannot type into: copied, and it says where the agent is.
@@ -318,7 +378,7 @@ fn asking_never_starts_a_generation_and_sends_nothing_to_a_model() {
     assert!(press(&mut s, "a", &mut Tx::default()));
     s.change_ask_edit = TextEdit::new("Why?");
     s.change_ask_send(&mut Tx::default());
-    assert!(typed(&s).is_some());
+    assert!(typed(&mut s).is_some());
     assert!(!view(&s).generation.running(), "no walkthrough is made by asking");
 }
 
@@ -337,7 +397,7 @@ fn a_opens_the_prompt_for_the_selection_with_the_keyboard_and_enter_types_the_re
     s.change_ask_edit = TextEdit::new("Why is the section trimmed?");
     let before = view(&s).cursor;
     s.change_ask_send(&mut tx);
-    assert_eq!(typed(&s), Some(format!("{FIRST}Why is the section trimmed?")));
+    assert_eq!(typed(&mut s), Some(format!("{FIRST}Why is the section trimmed?")));
     assert!(view(&s).ask.is_none() && s.change_has_keys(), "after sending the view has the keys again");
     assert_eq!(s.change_ask_edit.text, "", "and the next prompt starts empty");
     assert!(press(&mut s, "k", &mut tx), "a key of the view");
@@ -361,7 +421,7 @@ fn escape_cancels_the_prompt_sends_nothing_and_gives_the_keys_back_and_a_cursor_
     assert_eq!(view(&s).ask, Some(Ask::Prompt(about("src/review/parse.rs", 13, 13, Side::New, "all changes"))), "the cursor's line, no selection");
     s.change_ask_edit = TextEdit::new("never sent");
     assert!(s.change_peel(&mut tx), "Escape takes the prompt off first");
-    assert_eq!(typed(&s), None);
+    assert_eq!(typed(&mut s), None);
     assert!(view(&s).ask.is_none() && s.change_has_keys());
     let at = view(&s).cursor;
     assert!(press(&mut s, "k", &mut tx));
@@ -389,7 +449,7 @@ fn the_composers_button_asks_about_the_lines_the_note_is_on_and_the_composer_sta
     assert!(matches!(view(&s).ask, Some(Ask::Prompt(_))) && view(&s).compose.is_some());
     s.change_ask_edit = TextEdit::new("Is this right?");
     s.change_ask_send(&mut tx);
-    assert_eq!(typed(&s), Some(format!("{FIRST}Is this right?")));
+    assert_eq!(typed(&mut s), Some(format!("{FIRST}Is this right?")));
     assert!(view(&s).compose.is_some(), "the note being written is still there");
     // A note on a whole hunk has no lines to ask about.
     let mut hunk = review("ask-composer-hunk");
@@ -430,7 +490,8 @@ fn press_at(rt: &mut Runtime<Rundr>, e: &ElementInfo) {
 
 #[test]
 fn in_a_window_the_prompt_has_the_focus_enter_sends_it_and_the_toast_has_its_button() {
-    let s = scene("ask-window", "change-ask");
+    let mut s = scene("ask-window", "change-ask");
+    agent(&mut s, "t2", "Claude Code");
     // The scene is the prompt open on two lines, a question typed, Claude Code in the second tab.
     assert!(matches!(view(&s).ask, Some(Ask::Prompt(_))));
     let mut rt = window(s);
@@ -438,8 +499,9 @@ fn in_a_window_the_prompt_has_the_focus_enter_sends_it_and_the_toast_has_its_but
     assert!(rt.elements().iter().any(|e| e.focused && e.path.contains("change-ask-input")), "and has the keyboard");
     assert_eq!(element(&rt, "change-ask").map(|e| e.rect[2]), element(&rt, "change-footer").map(|e| e.rect[2]), "a bar as wide as the footer, one row under the diff");
     key(&mut rt, Key::Enter);
+    crate::requests::send_support::settle(&mut rt.state);
     let shown = toasts(&mut rt.state);
-    assert_eq!(typed(&rt.state), Some("[rundr] src/review/parse.rs:10-11 (new side, all changes): Why is the section trimmed here and not where it is read?".to_owned()), "{shown:?} {:?}", rt.state.changes["sp1"].ask);
+    assert_eq!(typed(&mut rt.state), Some("[rundr] src/review/parse.rs:10-11 (new side, all changes): Why is the section trimmed here and not where it is read?".to_owned()), "{shown:?} {:?}", rt.state.changes["sp1"].ask);
     assert!(element(&rt, "change-ask-input").is_none(), "the prompt is gone");
     assert!(rt.state.change_has_keys(), "and the view has the keys");
     assert_eq!(shown[0].title, "Typed into Claude Code");
@@ -456,7 +518,7 @@ fn in_a_window_escape_in_the_prompt_closes_it_and_sends_nothing() {
     let mut rt = window(scene("ask-window-escape", "change-ask"));
     key(&mut rt, Key::Escape);
     assert!(element(&rt, "change-ask-input").is_none() && rt.state.change_has_keys());
-    assert_eq!(typed(&rt.state), None);
+    assert_eq!(typed(&mut rt.state), None);
 }
 
 // ---- several agents ----------------------------------------------------------------------------------------------------------------------
@@ -473,7 +535,7 @@ fn with_several_agents_a_list_asks_which_the_most_recent_first_and_j_k_and_enter
     let mut s = two_agents("ask-pick");
     let mut tx = Tx::default();
     ask(&mut s, "Why?");
-    assert_eq!(typed(&s), None, "nothing is typed until one is chosen");
+    assert_eq!(typed(&mut s), None, "nothing is typed until one is chosen");
     let Some(Ask::Pick(pending)) = view(&s).ask.clone() else { panic!("the list is open: {:?}", view(&s).ask) };
     assert_eq!(pending.agents.iter().map(|a| a.address.as_str()).collect::<Vec<_>>(), ["t1", "t2"], "the focused pane of the tab in front first");
     assert_eq!(pending.active, 0, "the most recent is the one the keys are on");
@@ -487,7 +549,7 @@ fn with_several_agents_a_list_asks_which_the_most_recent_first_and_j_k_and_enter
     // Nothing behind the list takes a key: `c` would open a composer.
     assert!(press(&mut s, "c", &mut tx) && view(&s).compose.is_none());
     assert!(press(&mut s, "j", &mut tx) && press(&mut s, "Enter", &mut tx));
-    assert_eq!(typed(&s), Some(format!("{ASKED}Why?")), "Enter types the text into the one the keys are on");
+    assert_eq!(typed(&mut s), Some(format!("{ASKED}Why?")), "Enter types the text into the one the keys are on");
     assert!(view(&s).ask.is_none() && s.change_has_keys());
     let shown = toasts(&mut s);
     assert_eq!((shown[0].title.as_str(), shown[0].show.as_deref()), ("Typed into Codex", Some("t2")));
@@ -502,10 +564,10 @@ fn escape_closes_the_list_of_agents_and_sends_nothing_and_a_press_on_a_row_choos
     let mut tx = Tx::default();
     ask(&mut s, "Why?");
     assert!(s.change_peel(&mut tx));
-    assert!(view(&s).ask.is_none() && typed(&s).is_none() && s.change_has_keys());
+    assert!(view(&s).ask.is_none() && typed(&mut s).is_none() && s.change_has_keys());
     ask(&mut s, "Why?");
     s.change_ask_choose(1, &mut tx);
-    assert_eq!(typed(&s), Some(format!("{ASKED}Why?")));
+    assert_eq!(typed(&mut s), Some(format!("{ASKED}Why?")));
     assert_eq!(toasts(&mut s)[0].show.as_deref(), Some("t2"));
 }
 
@@ -548,7 +610,7 @@ fn in_the_read_layout_the_prompt_opens_for_the_excerpts_line_on_its_side_and_wit
     s.change_ask_edit = TextEdit::new("Is the tilde only for removals?");
     agent(&mut s, "t2", "Claude Code");
     s.change_ask_send(&mut tx);
-    assert_eq!(typed(&s).as_deref(), Some("[rundr] src/review/parse.rs:41 (new side, all changes): Is the tilde only for removals?"));
+    assert_eq!(typed(&mut s).as_deref(), Some("[rundr] src/review/parse.rs:41 (new side, all changes): Is the tilde only for removals?"));
     assert!(s.change_has_keys(), "the view has the keys again");
 }
 
@@ -558,21 +620,21 @@ fn a_step_question_follows_the_same_rule_it_types_picks_among_several_and_copies
     let mut tx = Tx::default();
     agent(&mut s, "t1", "Claude Code");
     s.read_ask("sp1", Some(0), &mut tx);
-    assert_eq!(typed(&s).as_deref(), Some("[rundr] step 4 \"Two small follow-ups\" (src/review/parse.rs:41): Does anything else print a tilde in a patch?"));
+    assert_eq!(typed(&mut s).as_deref(), Some("[rundr] step 4 \"Two small follow-ups\" (src/review/parse.rs:41): Does anything else print a tilde in a patch?"));
     assert_eq!(toasts(&mut s)[0].title, "Typed into Claude Code");
     // Two agents: the list, then the choice types it.
     let mut s = read("ask-step-two");
     agent(&mut s, "t1", "Claude Code");
     agent(&mut s, "t2", "Codex");
     s.read_ask("sp1", None, &mut tx);
-    assert!(matches!(view(&s).ask, Some(Ask::Pick(_))) && typed(&s).is_none());
+    assert!(matches!(view(&s).ask, Some(Ask::Pick(_))) && typed(&mut s).is_none());
     assert!(press(&mut s, "Enter", &mut tx));
-    assert_eq!(typed(&s).as_deref(), Some("[rundr] step 4 \"Two small follow-ups\" (src/review/parse.rs:41): "), "the button asks nothing: no Enter");
+    assert_eq!(typed(&mut s).as_deref(), Some("[rundr] step 4 \"Two small follow-ups\" (src/review/parse.rs:41): "), "the button asks nothing: no Enter");
     // None.
     let mut s = read("ask-step-none");
     s.read_ask("sp1", Some(1), &mut tx);
     assert_eq!(titles(&mut s), ["No agent in this space \u{b7} question copied"]);
-    assert_eq!(typed(&s), None);
+    assert_eq!(typed(&mut s), None);
 }
 
 // ---- the keys ----------------------------------------------------------------------------------------------------------------------------

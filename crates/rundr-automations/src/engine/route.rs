@@ -102,6 +102,10 @@ impl Engine {
                 self.clock = now;
                 self.feed_delivery(&workspace, deliver::Event::Sent { now, result }, now, &mut out);
             }
+            Input::Screen { workspace, now, terminal, result } => {
+                self.clock = now;
+                self.feed_delivery(&workspace, deliver::Event::Screen { now, terminal, result }, now, &mut out);
+            }
             Input::Started { workspace, now, result } => {
                 self.clock = now;
                 self.feed_delivery(&workspace, deliver::Event::Started { now, result }, now, &mut out);
@@ -559,20 +563,20 @@ impl Engine {
         };
         let effects = deliver::step(&mut slot.deliver, event);
         let busy = slot.deliver.busy() && !looked;
-        let mut accepted: Vec<(u64, String)> = Vec::new();
-        let mut waiting: Vec<(u64, String)> = Vec::new();
+        let mut accepted: Vec<(u64, String, bool)> = Vec::new();
+        let mut waiting: Vec<(u64, crate::gate::Why)> = Vec::new();
         let mut passed: Vec<(u64, String)> = Vec::new();
         let mut gave_up: Vec<(u64, String)> = Vec::new();
         for effect in effects {
             match effect {
-                deliver::Effect::Type { terminal, bytes, tickets } => {
-                    let enter = bytes.last() == Some(&b'\r');
-                    let text = String::from_utf8_lossy(if enter { &bytes[..bytes.len() - 1] } else { &bytes[..] }).into_owned();
+                deliver::Effect::Read { terminal } => out.push(Output::Read { workspace: ws.to_owned(), terminal }),
+                deliver::Effect::Type { terminal, bytes, text, tickets } => {
                     for ticket in &tickets {
-                        self.handed.insert(*ticket, Handed::Typed { terminal: terminal.clone(), enter, text: text.clone() });
+                        self.handed.insert(*ticket, Handed::Typed { terminal: terminal.clone(), text: text.clone() });
                     }
                     out.push(Output::Type { workspace: ws.to_owned(), terminal, bytes, tickets });
                 }
+                deliver::Effect::Press { terminal, tickets } => out.push(Output::Press { workspace: ws.to_owned(), terminal, tickets }),
                 deliver::Effect::Spawn { ticket, program, first } => {
                     self.handed.insert(ticket, Handed::Started { program: program.clone(), enter: first.is_some(), terminal: None });
                     let automation = self.tickets.get(&ticket).map(|t| t.automation.clone()).unwrap_or_default();
@@ -583,10 +587,12 @@ impl Engine {
                     let automation = self.tickets.get(&ticket).map(|t| t.automation.clone()).unwrap_or_default();
                     out.push(Output::Notify { workspace: ws.to_owned(), automation, title, text, bad });
                 }
-                deliver::Effect::Accepted { ticket, summary } => accepted.push((ticket, summary)),
+                deliver::Effect::Accepted { ticket, summary, pressed } => accepted.push((ticket, summary, pressed)),
                 deliver::Effect::Waiting { ticket, why } => waiting.push((ticket, why)),
                 deliver::Effect::Skipped { ticket, why } => passed.push((ticket, why)),
                 deliver::Effect::GaveUp { ticket, why } => gave_up.push((ticket, why)),
+                // Only a person's own send asks, copies or cancels, and a person's send does not go through an automation's delivery.
+                deliver::Effect::Refused { .. } | deliver::Effect::Copy { .. } | deliver::Effect::Cancelled { .. } => {}
                 deliver::Effect::Wake(at) => {
                     if let Some(slot) = self.slots.get_mut(ws) {
                         slot.wake = Some(slot.wake.map_or(at, |w| w.min(at)));
@@ -606,7 +612,7 @@ impl Engine {
         for (ticket, why) in gave_up {
             self.answer(ticket, run::Event::GaveUp { ticket, why }, now, out);
         }
-        for (ticket, summary) in accepted {
+        for (ticket, summary, pressed) in accepted {
             // What was handed over, and to whom: the mark, the toast and the history entry say it.
             let handed = self.handed.remove(&ticket);
             self.handed_to = match &handed {
@@ -618,7 +624,7 @@ impl Engine {
                 let automation = t.automation.clone();
                 let name = self.definition(&automation).map(|d| d.name.clone()).unwrap_or_default();
                 let act = match handed {
-                    Handed::Typed { terminal, enter, text } => Act::Typed { terminal, enter, text },
+                    Handed::Typed { terminal, text } => Act::Typed { terminal, enter: pressed, text },
                     Handed::Started { program, enter, terminal } => Act::Started { program, enter, terminal: terminal.or_else(|| started_in.clone()) },
                 };
                 out.push(Output::Acted { workspace: ws.to_owned(), automation, name, act });
@@ -666,8 +672,6 @@ impl Engine {
 impl Slot {
     /// When the person last typed in any terminal of this workspace, as far as the delivery machine heard.
     fn deliver_typed(&self) -> Option<Ms> {
-        match &self.deliver {
-            deliver::State::Open(m) | deliver::State::Holding { memory: m, .. } | deliver::State::Typing { memory: m, .. } | deliver::State::Starting { memory: m, .. } => m.last_typed,
-        }
+        self.deliver.last_typed()
     }
 }

@@ -194,11 +194,7 @@ impl Rundr {
         let copied = if told.is_empty() { None } else { Some(super::tellnotes::COPIED) };
         match choose(self.ask_agents(id)) {
             Choice::One(agent) => match copied {
-                Some(copied) => {
-                    if self.ask_deliver_as(id, &agent, text, question, copied, tx) {
-                        self.tell_mark(id, &told, &agent.name, tx.clock());
-                    }
-                }
+                Some(copied) => self.ask_deliver_as(id, &agent, text, told, copied, tx),
                 None => self.ask_deliver(id, &agent, text, question, tx),
             },
             Choice::Many(agents) => {
@@ -242,8 +238,8 @@ impl Rundr {
         if let Some(agent) = pending.agents.get(n) {
             if pending.told.is_empty() {
                 self.ask_deliver(&id, agent, pending.text.clone(), pending.question, tx);
-            } else if self.ask_deliver_as(&id, agent, pending.text.clone(), pending.question, super::tellnotes::COPIED, tx) {
-                self.tell_mark(&id, &pending.told, &agent.name, tx.clock());
+            } else {
+                self.ask_deliver_as(&id, agent, pending.text.clone(), pending.told.clone(), super::tellnotes::COPIED, tx);
             }
         }
     }

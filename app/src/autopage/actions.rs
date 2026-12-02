@@ -376,6 +376,25 @@ impl Rundr {
         self.auto_apply(outs);
     }
 
+    /// "Show terminal" on a message that waits because something on the terminal is in the way: the terminal that has the message waiting comes to the front, the page closes. Nothing is typed.
+    pub fn autos_show_terminal(&mut self, workspace: &str, tx: &mut Tx) {
+        match self.auto_waiting_terminal(workspace) {
+            Some(address) => {
+                self.run("agent.focus", serde_json::json!({ "terminal": address }), tx);
+                self.close_autos();
+            }
+            None => self.autos_say("There is no agent terminal in that workspace to show"),
+        }
+    }
+
+    /// "Why isn't it typing?": the panel of what rundr sees in the terminal that has the message waiting.
+    pub fn autos_why(&mut self, workspace: &str, tx: &mut Tx) {
+        match self.auto_waiting_terminal(workspace) {
+            Some(address) => self.why_open(&address, tx),
+            None => self.autos_say("There is no agent terminal in that workspace to look at"),
+        }
+    }
+
     /// "Skip this event": the message of `id` that waits in `workspace` is passed over (recorded as skipped, its event consumed).
     pub fn autos_skip_waiting(&mut self, id: &str, workspace: &str) {
         let now = self.autos_now();

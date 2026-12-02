@@ -3,6 +3,7 @@
 use serde_json::json;
 
 use crate::deliver::Dest;
+use crate::gate::{Cause, Why};
 use crate::machine_table::{self, Spec, outcome};
 use crate::model::{Action, Event as Auto, Mode, Outcome, Target};
 use crate::run::{Begin, Effect, Event, Fail, Outgoing, Plan, Prepared, State, step};
@@ -47,7 +48,7 @@ fn label(state: &State) -> String {
     match state {
         State::Idle => "Idle".into(),
         State::Preparing { ticket, begin } => format!("Preparing({ticket}{})", if begin.failures > 0 { format!(", {} failed", begin.failures) } else { String::new() }),
-        State::Delivering { ticket, why, .. } => format!("Delivering({ticket}{})", why.as_ref().map(|w| format!(", {w}")).unwrap_or_default()),
+        State::Delivering { ticket, why, .. } => format!("Delivering({ticket}{})", why.as_ref().map(|w| format!(", {}", w.words)).unwrap_or_default()),
         State::Shelling { ticket, .. } => format!("Shelling({ticket})"),
     }
 }
@@ -57,6 +58,7 @@ fn dest(d: &Dest) -> String {
         Dest::Agent { preferred, strict } => format!("agent {}{}", preferred.clone().unwrap_or_else(|| "own".into()), if *strict { "!" } else { "" }),
         Dest::Fresh { program } => format!("fresh {program}"),
         Dest::Notify { .. } => "notify".into(),
+        Dest::Explicit { terminal } => format!("explicit {terminal}"),
     }
 }
 
@@ -113,7 +115,7 @@ fn quiet() -> Prepared {
 #[test]
 fn every_state_meets_every_event() {
     let preparing = |failures| State::Preparing { begin: begin(code(), failures), ticket: 1 };
-    let delivering = |why: Option<&str>| State::Delivering { begin: begin(prompt(), 0), ticket: 1, plan: plan(), since: 1000, why: why.map(str::to_owned) };
+    let delivering = |why: Option<&str>| State::Delivering { begin: begin(prompt(), 0), ticket: 1, plan: plan(), since: 1000, why: why.map(|w| Why::new(Cause::Gap, w)) };
     let states = vec![
         ("idle", State::Idle),
         ("preparing", preparing(0)),
@@ -134,8 +136,8 @@ fn every_state_meets_every_event() {
         ("prepared-fail", Event::Prepared { ticket: 1, now: 2000, result: Err(Fail::Script { words: "Error: bad\n at x".into() }) }),
         ("prepared-other-ticket", Event::Prepared { ticket: 9, now: 2000, result: Ok(sends()) }),
         ("accepted", Event::Accepted { ticket: 1, now: 3000, summary: "Typed, waiting for you".into() }),
-        ("waiting", Event::Waiting { ticket: 1, why: "told less than a minute ago".into() }),
-        ("waiting-new", Event::Waiting { ticket: 1, why: "waiting for alpha to be in front".into() }),
+        ("waiting", Event::Waiting { ticket: 1, why: Why::new(Cause::Gap, "told less than a minute ago") }),
+        ("waiting-new", Event::Waiting { ticket: 1, why: Why::new(Cause::Away, "waiting for alpha to be in front") }),
         ("shelled-ok", Event::Shelled { ticket: 1, now: 3000, exit: Some(0), output: "ran".into() }),
         ("shelled-fail", Event::Shelled { ticket: 1, now: 3000, exit: Some(2), output: "bad".into() }),
         ("tick-soon", Event::Tick { now: 2000 }),

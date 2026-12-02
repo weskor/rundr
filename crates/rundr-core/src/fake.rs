@@ -59,6 +59,9 @@ struct Chan {
     size: (u16, u16),
 }
 
+/// A test's own program behind a terminal: what it is typed, it answers with what it then paints.
+type Program = Box<dyn FnMut(&[u8]) -> Vec<u8> + Send>;
+
 struct Term {
     record: Map<String, Value>,
     viewers: Vec<u32>,
@@ -69,6 +72,8 @@ struct Term {
     focus_frames: usize,
     stdin: Option<ChildStdin>,
     child: Option<Child>,
+    /// A program of the test's own behind the terminal: what it is typed (the bytes of an input frame) answers with the screen it paints then (empty: it paints nothing).
+    agent: Option<Program>,
 }
 
 struct World {
@@ -85,6 +90,8 @@ struct World {
     /// Viewers owed the paint of their terminal, sent right after the reply that opened them.
     painted_pending: std::collections::HashSet<u32>,
     out: Arc<Mutex<Box<dyn Write + Send>>>,
+    /// The time reports are stamped with, when the test pinned its own ([`Fake::set_clock`]); else the system clock.
+    clock: Option<i64>,
 }
 
 /// The test's side of the fake core: what it was asked, and the levers (a machine that goes down, an agent that reports). The programs the fake core started are ended when the last copy of
@@ -148,6 +155,7 @@ pub fn start(options: Options) -> Result<(Arc<Core>, Fake)> {
         attaches: 0,
         painted_pending: Default::default(),
         out: out.clone(),
+        clock: None,
     }));
     let served = world.clone();
     std::thread::Builder::new().name("fake-core".into()).spawn(move || serve(served, server_in, out))?;
@@ -192,6 +200,11 @@ fn serve(world: Arc<Mutex<World>>, input: impl Read, out: Arc<Mutex<Box<dyn Writ
 }
 
 impl World {
+    /// Milliseconds since the epoch, as the core stamps `status_ms`.
+    fn now_ms(&self) -> i64 {
+        self.clock.unwrap_or_else(|| std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64))
+    }
+
     fn send(&self, channel: u32, kind: u8, payload: &[u8]) {
         let _ = self.out.lock().unwrap_or_else(|e| e.into_inner()).write_all(&frame(channel, kind, payload));
     }
@@ -223,11 +236,24 @@ impl World {
         };
         match kind {
             DATA => {
+                let mut repaint: Option<(Vec<u8>, Vec<u32>)> = None;
                 if let Some(t) = self.terminals.get_mut(&address) {
                     t.typed.extend_from_slice(payload);
                     if let Some(stdin) = t.stdin.as_mut() {
                         let _ = stdin.write_all(payload);
                         let _ = stdin.flush();
+                    }
+                    if let Some(agent) = t.agent.as_mut() {
+                        let paint = agent(payload);
+                        if !paint.is_empty() {
+                            t.screen = paint.clone();
+                            repaint = Some((paint, t.viewers.clone()));
+                        }
+                    }
+                }
+                if let Some((paint, viewers)) = repaint {
+                    for c in viewers {
+                        self.send(c, DATA, &paint);
                     }
                 }
             }
@@ -386,7 +412,7 @@ fn run(w: &mut MutexGuard<'_, World>, shared: &Arc<Mutex<World>>, p: &Value) -> 
     // The wrapper rundr starts an agent in (`$SHELL -ic '"$@"; exec $SHELL -i' $SHELL <agent> <first message>`, or `sh -c …` on another machine; fish has its own script): what runs is what follows it.
     let payload: Vec<String> = if argv.len() > 4 && matches!(argv[1].as_str(), "-ic" | "-c") { argv[4..].to_vec() } else { argv.clone() };
     let mut rec = record(&address, &payload, cwd.as_deref(), &labels, p["keep"] == true);
-    let mut term = Term { record: Map::new(), viewers: Vec::new(), sizes: Vec::new(), typed: Vec::new(), screen: Vec::new(), focus_frames: 0, stdin: None, child: None };
+    let mut term = Term { record: Map::new(), viewers: Vec::new(), sizes: Vec::new(), typed: Vec::new(), screen: Vec::new(), focus_frames: 0, stdin: None, child: None, agent: None };
     if on.is_none() && !payload.is_empty() {
         let mut command = Command::new(&payload[0]);
         command.args(&payload[1..]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
@@ -453,10 +479,12 @@ fn output(shared: Arc<Mutex<World>>, address: String, mut stdout: impl Read) {
             w.send(c, DATA, &buf[..n]);
         }
         if let (true, Some(app)) = (up, report) {
+            let at = w.now_ms();
             let t = w.terminals.get_mut(&address).expect("checked");
             if t.record["reported"] != true {
                 let status = json!({ "state": "idle", "app": app });
                 t.record.insert("status".into(), status.clone());
+                t.record.insert("status_ms".into(), json!(at));
                 t.record.insert("reported".into(), json!(true));
                 w.emit("status", &address, json!({ "status": status, "records": {}, "reported": true }));
             }
@@ -539,7 +567,7 @@ impl Fake {
         let mut w = self.world();
         let argv: Vec<String> = argv.iter().map(|a| (*a).to_owned()).collect();
         let rec = record(address, &argv, Some(cwd), &labels, true);
-        let term = Term { record: rec, viewers: Vec::new(), sizes: Vec::new(), typed: Vec::new(), screen: Vec::new(), focus_frames: 0, stdin: None, child: None };
+        let term = Term { record: rec, viewers: Vec::new(), sizes: Vec::new(), typed: Vec::new(), screen: Vec::new(), focus_frames: 0, stdin: None, child: None, agent: None };
         let shown = Value::Object(term.record.clone());
         w.terminals.insert(address.to_owned(), term);
         w.emit("created", address, shown);
@@ -549,11 +577,50 @@ impl Fake {
     pub fn report(&self, address: &str, app: &str, state: &str) {
         let mut w = self.world();
         let status = json!({ "state": state, "app": app });
+        let at = w.now_ms();
         if let Some(t) = w.terminals.get_mut(address) {
             t.record.insert("status".into(), status.clone());
+            t.record.insert("status_ms".into(), json!(at));
             t.record.insert("reported".into(), json!(true));
         }
         w.emit("status", address, json!({ "status": status, "records": {}, "reported": true }));
+    }
+
+    /// The time the core stamps a report with (`status_ms`): this, instead of the system clock, from now on (a test that pins its own clock).
+    pub fn set_clock(&self, ms: i64) {
+        self.world().clock = Some(ms);
+    }
+
+    /// A program of the test's own behind `address`: its screen is `first` (what a viewer is painted), and what is typed into the terminal goes to `on_input`, which answers with the screen it
+    /// paints then (empty: none). Viewers are sent the new screen.
+    pub fn drive(&self, address: &str, first: Vec<u8>, on_input: impl FnMut(&[u8]) -> Vec<u8> + Send + 'static) {
+        let mut w = self.world();
+        let viewers = match w.terminals.get_mut(address) {
+            Some(t) => {
+                t.screen = first.clone();
+                t.agent = Some(Box::new(on_input));
+                t.viewers.clone()
+            }
+            None => return,
+        };
+        for c in viewers {
+            w.send(c, DATA, &first);
+        }
+    }
+
+    /// The screen of `address` is `paint` from now on (a program that repainted on its own): viewers are sent it, and a viewer that comes is painted with it.
+    pub fn paint(&self, address: &str, paint: Vec<u8>) {
+        let mut w = self.world();
+        let viewers = match w.terminals.get_mut(address) {
+            Some(t) => {
+                t.screen = paint.clone();
+                t.viewers.clone()
+            }
+            None => return,
+        };
+        for c in viewers {
+            w.send(c, DATA, &paint);
+        }
     }
 
     /// A machine whose connection is down: every call that names it fails with `why`.

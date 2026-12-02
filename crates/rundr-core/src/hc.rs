@@ -18,6 +18,11 @@ pub const CLOSE: u8 = 2;
 pub const RESIZE: u8 = 3;
 pub const FOCUS: u8 = 4;
 
+/// [`Core::observe_paint`] is done once the paint has been quiet this long.
+pub const PAINT_QUIET: Duration = Duration::from_millis(60);
+/// And in any case after this long.
+pub const PAINT_WITHIN: Duration = Duration::from_millis(1500);
+
 pub enum Stream {
     Data(Vec<u8>),
     /// The core ended the stream; the payload says why (e.g. the program exited).
@@ -58,7 +63,15 @@ impl EventLines {
         json!({ "terminals": live })
     }
 
+    /// [`EventLines::push_at`] at the time of the system clock.
     pub fn push(&mut self, bytes: &[u8]) -> Pushed {
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
+        self.push_at(bytes, now)
+    }
+
+    /// Applies the events in `bytes` as of `now_ms` (milliseconds since the epoch). A `status` event carries no `status_ms`, so when the word changes it is stamped with `now_ms`, the time the event
+    /// was heard (a snapshot's own `status_ms` is the core's).
+    pub fn push_at(&mut self, bytes: &[u8], now_ms: u64) -> Pushed {
         self.pending.extend_from_slice(bytes);
         let mut consumed = 0;
         let mut pushed = Pushed::default();
@@ -88,7 +101,7 @@ impl EventLines {
                     if p["type"] == "doc" {
                         pushed.docs = true;
                     } else {
-                        pushed.terminals |= self.apply(p);
+                        pushed.terminals |= self.apply(p, now_ms);
                     }
                 }
                 _ => {}
@@ -98,7 +111,7 @@ impl EventLines {
     }
 
     /// One event's change to the terminal it names (schema/README.md, Events).
-    fn apply(&mut self, p: &Value) -> bool {
+    fn apply(&mut self, p: &Value, now_ms: u64) -> bool {
         let (kind, address, data) = (p["type"].as_str().unwrap_or_default(), &p["terminal"], &p["data"]);
         let at = self.terminals.iter().position(|t| &t["address"] == address);
         let whole = match kind {
@@ -119,6 +132,7 @@ impl EventLines {
             return true;
         }
         let t = &mut self.terminals[i];
+        let word_changed = kind == "status" && t["status"]["state"] != data["status"]["state"];
         let mut set = |keys: &[&str]| keys.iter().for_each(|k| t[*k] = data[*k].clone());
         match kind {
             "finished" | "lost" => {
@@ -129,7 +143,12 @@ impl EventLines {
                 }
                 t.as_object_mut().map(|r| r.remove("foreground"));
             }
-            "status" => set(&["status", "records", "reported"]),
+            "status" => {
+                set(&["status", "records", "reported"]);
+                if word_changed {
+                    t["status_ms"] = now_ms.into();
+                }
+            }
             "turn" => set(&["turn"]),
             "title" => set(&["title"]),
             "labels" => set(&["labels"]),
@@ -405,9 +424,13 @@ impl Core {
 
     /// [`Core::attach`] with `history` lines of scrollback shown first (none for a viewer that only types).
     pub fn attach_with_history(&self, terminal: &str, cols: u16, rows: u16, history: u32, display: Value) -> Result<Attached> {
+        self.attach_as(terminal, cols, rows, history, display, false)
+    }
+
+    fn attach_as(&self, terminal: &str, cols: u16, rows: u16, history: u32, display: Value, observe: bool) -> Result<Attached> {
         let result = self.call(
             "terminal.attach",
-            json!({"terminal": terminal, "cols": cols, "rows": rows, "history": history, "display": display}),
+            json!({"terminal": terminal, "cols": cols, "rows": rows, "history": history, "display": display, "observe": observe}),
         )?;
         let channel = result["channel"].as_u64().ok_or_else(|| anyhow!("attach returned no channel"))? as u32;
         let (tx, rx) = async_channel::unbounded();
@@ -428,6 +451,39 @@ impl Core {
         self.input(viewer.channel, bytes);
         self.detach(viewer.channel);
         Ok(())
+    }
+
+    /// What a new viewer is first painted for `terminal`, as bytes: attaches **watch-only** (`observe`: it never types or resizes, so it cannot change the terminal) at `cols` by `rows` (the
+    /// terminal's own size, from its record), with no history, collects the paint until it has been quiet for [`PAINT_QUIET`] (at most [`PAINT_WITHIN`]), and detaches. Fed to a screen of the same
+    /// size it gives the terminal's text, its modes (alternate screen, bracketed paste) and its cursor (`rundr_term::snapshot_of`). Blocks for the attach (a core call: up to ten seconds), so it
+    /// belongs on a worker. An answer of the core (not found, finished, unavailable, a machine that is not connected) is the error, and so is a connection that dropped meanwhile.
+    pub fn observe_paint(&self, terminal: &str, cols: u16, rows: u16, display: Value) -> Result<Vec<u8>> {
+        let viewer = self.attach_as(terminal, cols.max(2), rows.max(1), 0, display, true)?;
+        let started = std::time::Instant::now();
+        let mut paint = Vec::new();
+        let mut painted = false;
+        let mut last = started;
+        let outcome = loop {
+            match viewer.stream.try_recv() {
+                Ok(Stream::Data(bytes)) => {
+                    self.credit(viewer.channel, bytes.len());
+                    painted = true;
+                    paint.extend_from_slice(&bytes);
+                    last = std::time::Instant::now();
+                    continue;
+                }
+                Ok(Stream::Closed(why)) => break Err(anyhow!("the terminal ended: {}", why.get("reason").and_then(Value::as_str).unwrap_or("closed"))),
+                Ok(Stream::Lost) => break Err(anyhow!("lost the core")),
+                Err(_) => {}
+            }
+            let now = std::time::Instant::now();
+            if (painted && now.duration_since(last) >= PAINT_QUIET) || now.duration_since(started) >= PAINT_WITHIN {
+                break Ok(());
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        };
+        self.detach(viewer.channel);
+        outcome.map(|()| paint)
     }
 
     pub fn input(&self, channel: u32, bytes: &[u8]) {
@@ -502,6 +558,24 @@ mod tests {
         assert!(got.terminals && got.docs, "missed: everything again");
         assert_eq!(addresses(&lines), ["t9"]);
         assert!(lines.push(format!("{}\n", json!({"method": "event", "params": {"seq": 21, "type": "doc"}})).as_bytes()).docs);
+    }
+
+    /// A `status` event carries the program's word but no time; the app is told when it changed by the time the event was heard, and a report that repeats the word (a new message, a progress
+    /// figure) is not a change. (The core's own `status_ms`, from a snapshot, is kept until the word moves.)
+    #[test]
+    fn a_status_event_stamps_the_time_the_word_changed_and_a_repeat_of_the_word_does_not() {
+        let event = |seq: u64, status: Value| format!("{}\n", json!({"method": "event", "params": {"seq": seq, "type": "status", "terminal": "t1", "data": {"status": status, "records": {}, "reported": true}}}));
+        let record = json!({"address": "t1", "state": "live", "title": "", "labels": {}, "status": {"state": "idle", "app": "claude-code"}, "status_ms": 1_000});
+        let mut lines = EventLines::new(&json!({"seq": 0, "terminals": [record]}));
+        let at = |lines: &EventLines| (lines.live()["terminals"][0]["status"]["state"].clone(), lines.live()["terminals"][0]["status_ms"].clone());
+        assert_eq!(at(&lines), (json!("idle"), json!(1_000)), "the snapshot's own time");
+        lines.push_at(event(1, json!({"state": "working", "app": "claude-code"})).as_bytes(), 5_000);
+        assert_eq!(at(&lines), (json!("working"), json!(5_000)), "the word changed: stamped when it was heard");
+        lines.push_at(event(2, json!({"state": "working", "app": "claude-code", "msg": "still going"})).as_bytes(), 9_000);
+        assert_eq!(at(&lines), (json!("working"), json!(5_000)), "the same word again is not a change");
+        lines.push_at(event(3, json!({"state": "blocked", "kind": "permission", "app": "claude-code"})).as_bytes(), 12_000);
+        assert_eq!(at(&lines), (json!("blocked"), json!(12_000)));
+        assert_eq!(lines.live()["terminals"][0]["status"]["kind"], "permission");
     }
 
     #[test]

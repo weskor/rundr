@@ -1,0 +1,6 @@
+  ● Added the toast tests and ran them: 38 passed.
+
+› run the formatter too and then
+  show me the diff
+
+  ? for shortcuts                                      100% context left

@@ -155,6 +155,7 @@ impl Rundr {
     }
 
     fn attached(&mut self, key: &str, token: u64, size: (u16, u16), attached: anyhow::Result<Attached>, tx: &mut Tx) {
+        let at = self.autos_now();
         let Some(core) = self.core.clone() else { return };
         let Some(slot) = self.terms.get_mut(key).filter(|s| s.token == token) else {
             // The pane went away while the attach was in flight.
@@ -168,6 +169,8 @@ impl Rundr {
             Ok(a) => {
                 slot.lost = false;
                 slot.channel = Some(a.channel);
+                // What the core paints a new viewer is not the agent's output.
+                self.autos.outputs.entry(slot.address.clone()).or_default().explained(at);
                 // The pane may have been laid out while the attach was in flight.
                 let now = slot.term.size();
                 if slot.term.is_fitted() && now != size {
@@ -214,12 +217,14 @@ impl Rundr {
     /// Feeds relayed bytes in: output, then the stream's end.
     fn stream_batch(&mut self, key: &str, token: u64, batch: Vec<Stream>, tx: &mut Tx) {
         let Some(core) = self.core.clone() else { return };
+        let at = self.autos_now();
         let Some(slot) = self.terms.get_mut(key).filter(|s| s.token == token) else { return };
         let mut ended = false;
         for item in batch {
             match item {
                 Stream::Data(bytes) => {
                     slot.term.write(&bytes);
+                    self.autos.outputs.entry(slot.address.clone()).or_default().bytes(at);
                     if let Some(ch) = slot.channel {
                         core.credit(ch, bytes.len());
                         // What the core leaves to viewers (e.g. kitty graphics replies).
@@ -307,6 +312,11 @@ impl Rundr {
     }
 
     pub fn terminal_resized(&mut self, key: &str, cols: u16, rows: u16) {
+        if let Some(address) = self.terms.get(key).map(|t| t.address.clone()) {
+            // The program redraws at a new size: that is not the agent's output.
+            let at = self.autos_now();
+            self.autos.outputs.entry(address).or_default().explained(at);
+        }
         if let (Some(core), Some(ch)) = (self.core.as_ref(), self.terms.get(key).and_then(|t| t.channel)) {
             core.resize(ch, cols, rows);
         }

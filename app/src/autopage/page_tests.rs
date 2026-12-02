@@ -500,23 +500,195 @@ fn the_run_now_dialog_groups_the_samples_by_server_filters_them_with_its_search_
     assert!(has(&rt, "run-samples-empty") && !has(&rt, "run-group-agent"));
 }
 
+/// A message that cannot be typed says why in its row, and nothing is typed: not after the dialog, not after the draft, not into an agent that reports nothing. The row offers "Show terminal" (and
+/// not "Deliver now": delivering again changes nothing while something is in the way), "Skip this event" and the why; it says that it types by itself once the terminal is back at an empty
+/// input line, and for an agent that never reports it says what to do.
 #[test]
-fn a_waiting_row_offers_deliver_now_which_brings_the_workspace_to_the_front_and_skip_this_event() {
-    let (mut rt, _home) = window("automations-unavailable", (1280.0, 800.0));
+fn a_message_that_is_not_typed_says_why_in_its_row_offers_the_terminal_and_leaves_the_agent_as_it_was() {
+    for (scene, why, input) in [
+        ("automations-blocked", "Claude Code is asking for permission", ""),
+        ("automations-unknown", "Claude Code has not reported a status, so rundr cannot tell that it is at its input line", ""),
+        ("automations-draft", "there is text on Claude Code's input line already", "also rename the queue"),
+    ] {
+        let (rt, _home) = window(scene, (1280.0, 800.0));
+        let id = id_of(&rt.state, "Reviewer commented \u{2192} look");
+        let words = texts(&rt, "auto-waiting-words").join(" ");
+        assert!(words.contains(why), "{scene}: the row says why: {words}");
+        assert!(!has(&rt, &format!("auto-deliver-{id}")), "{scene}: a retry now would find the same thing");
+        assert!(has(&rt, &format!("auto-show-{id}")) && has(&rt, &format!("auto-skip-{id}")) && has(&rt, &format!("auto-why-{id}")), "{scene}: it offers the terminal, skipping and the why");
+        // It says it types by itself where the terminal can come back to rest (an answer, a cleared line), and not for an agent that never reports: that will not change by itself.
+        assert_eq!(has(&rt, "auto-waiting-itself"), scene != "automations-unknown", "{scene}");
+        if scene != "automations-unknown" {
+            assert!(texts(&rt, "auto-waiting-itself").join(" ").contains("by itself once the terminal is back at an empty input line"), "{scene}");
+        }
+        // Nothing was typed into any terminal of the workspace, and no pane carries a mark.
+        assert!(rt.state.tell.last("sp2").is_none(), "{scene}: nothing typed");
+        assert!(rt.state.autos.marks.is_empty(), "{scene}: no mark: nothing was left on any terminal");
+        if let Some(agent) = rt.state.autos.scene_agents.get("t2") {
+            assert_eq!(agent.input, input, "{scene}");
+            assert!(agent.submitted.is_empty(), "{scene}: nothing was sent");
+        }
+    }
+}
+
+/// An agent that never reports its status: the row says what to do about it in one sentence, and says plainly that rundr has no installer.
+#[test]
+fn the_row_of_an_agent_that_never_reports_says_what_to_do_about_it() {
+    let (rt, _home) = window("automations-unknown", (1280.0, 800.0));
+    let hint = texts(&rt, "auto-waiting-hint").join(" ");
+    assert!(hint.contains("no installer in rundr") && hint.contains("Claude Code"), "{hint}");
+    assert_eq!(hint.matches('.').count(), 1, "one sentence: {hint}");
+}
+
+/// "Show terminal" brings that terminal to the front and types nothing.
+#[test]
+fn show_terminal_focuses_the_terminal_the_message_waits_for_and_types_nothing() {
+    let (mut rt, _home) = window("automations-blocked", (1280.0, 800.0));
+    let id = id_of(&rt.state, "Reviewer commented \u{2192} look");
+    rt.update(|s, _| s.model.active = Some("sp1".to_owned()));
+    tap(&mut rt, &format!("auto-show-{id}"));
+    assert!(!rt.state.autos.is_open(), "the page left");
+    assert_eq!(rt.state.focused_address().as_deref(), Some("t2"), "the terminal that asks is the one with the keyboard");
+    assert!(rt.state.tell.last("sp2").is_none(), "nothing typed");
+}
+
+/// "Why isn't it typing?" opens the panel of what rundr sees in that terminal: what it is, the report, the screen, and what each way of typing would do, and it types nothing.
+#[test]
+fn why_isnt_it_typing_says_what_rundr_sees_in_the_terminal_the_message_waits_for() {
+    let (mut rt, _home) = window("automations-blocked", (1280.0, 800.0));
+    let id = id_of(&rt.state, "Reviewer commented \u{2192} look");
+    tap(&mut rt, &format!("auto-why-{id}"));
+    assert!(has(&rt, "why-looking"), "it looks first: two looks, a moment apart");
+    // The second look is due 400 ms after the first.
+    let at = rt.state.autos_now();
+    rt.update(move |s, tx| {
+        s.activity_clock.pin((at + 500) as u64);
+        s.poll(tx);
+    });
+    frames(&mut rt, 3);
+    assert!(has(&rt, "why-fact-0") && has(&rt, "why-decision-0") && has(&rt, "why-copy"), "the answer is shown");
+    let all: String = rt.state.why.diagnosis().expect("an answer").render();
+    for want in ["an agent", "blocked", "numbered-options", "Automation in wait mode", "would wait", "Your own send", "would type nothing"] {
+        assert!(all.contains(want), "{want:?} in:\n{all}");
+    }
+    assert!(rt.state.tell.last("sp2").is_none(), "and nothing was typed");
+    frames(&mut rt, 40);
+    let (close, last) = (rect_of(&rt, "why-close"), rect_of(&rt, "why-decision-2"));
+    assert!(last[1] + last[3] <= close[1], "the footer is under the last line, not over it: {last:?} {close:?}");
+    tap(&mut rt, "why-close");
+    assert!(!rt.state.overlays.iter().any(|o| matches!(o, crate::state::Overlay::WhyTerminal)), "the panel is closed: {:?}", rt.state.why);
+    assert!(!has(&rt, "why-fact-0"), "and gone");
+}
+
+/// The palette's "Automations: what rundr sees in this terminal" is the same panel, for the terminal that has the keyboard.
+#[test]
+fn the_palette_command_says_what_rundr_sees_in_the_terminal_that_has_the_keyboard() {
+    let (mut rt, _home) = window("automations-draft", (1280.0, 800.0));
+    rt.update(|s, tx| {
+        s.close_autos();
+        s.model.active = Some("sp2".to_owned());
+        s.run("automations.why", Value::Null, tx);
+    });
+    frames(&mut rt, 3);
+    assert!(has(&rt, "why-looking"));
+    let at = rt.state.autos_now();
+    rt.update(move |s, tx| {
+        s.activity_clock.pin((at + 500) as u64);
+        s.poll(tx);
+    });
+    frames(&mut rt, 3);
+    let shown = rt.state.why.diagnosis().expect("an answer").clone();
+    assert_eq!(shown.observed.address, rt.state.focused_address().unwrap());
+    assert!(shown.render().contains("no: there is text on it"), "the draft the scene left on the input line: {}", shown.render());
+    assert!(crate::commands::find("automations.why").is_some());
+}
+
+#[test]
+fn enter_is_pressed_after_the_text_is_seen_on_the_input_line_and_not_when_it_cannot_be() {
+    let (rt, _home) = window("automations-confirmed", (1280.0, 800.0));
+    let agent = &rt.state.autos.scene_agents["t2"];
+    assert_eq!(agent.submitted.len(), 1, "the one message was sent");
+    assert!(agent.submitted[0].contains("commented on"), "{:?}", agent.submitted);
+    assert!(agent.input.is_empty() && agent.working.is_some(), "the agent is working on it");
+    let key = rt.state.autos_workspaces().into_iter().find(|(_, n)| n == "herdr-core").unwrap().0;
+    let run = rt.state.autos_engine().unwrap().history(&key).pop().expect("a run");
+    assert!(run.output.starts_with("Typed and sent"), "{:?}", run.output);
+    assert!(rt.state.autos.marks.contains_key("t2"), "the terminal that got the text is marked");
+    // The same where the program does not show what was typed: the text is in, Enter is not pressed, and the run says why.
+    let (rt, _home) = window("automations-unconfirmed", (1280.0, 800.0));
+    let agent = &rt.state.autos.scene_agents["t2"];
+    assert!(agent.submitted.is_empty() && agent.working.is_none(), "no Enter");
+    let key = rt.state.autos_workspaces().into_iter().find(|(_, n)| n == "herdr-core").unwrap().0;
+    let run = rt.state.autos_engine().unwrap().history(&key).pop().expect("a run");
+    assert!(run.output.starts_with("Typed, not sent: could not confirm that the text is on the input line"), "{:?}", run.output);
+    assert!(rt.state.tell.last("sp2").is_some(), "the text itself went in");
+    assert!(rt.state.autos.marks.contains_key("t2"), "and the pane says the line waits for the person");
+}
+
+#[test]
+fn a_waiting_row_that_cannot_be_helped_from_the_terminal_offers_only_skip_this_event_and_the_why() {
+    // Nothing to deliver now and nothing to show: the connection is down (the words are the connection's own).
+    let (rt, _home) = window("automations-unavailable", (1280.0, 800.0));
     let stopped = id_of(&rt.state, "Agent stopped \u{2192} tell it");
-    assert!(has(&rt, &format!("auto-deliver-{stopped}")) && has(&rt, &format!("auto-skip-{stopped}")) && has(&rt, "auto-waiting-words"));
+    assert!(!has(&rt, &format!("auto-deliver-{stopped}")) && !has(&rt, &format!("auto-show-{stopped}")), "neither: nothing a retry or the terminal could change");
+    assert!(has(&rt, &format!("auto-skip-{stopped}")) && has(&rt, &format!("auto-why-{stopped}")) && has(&rt, "auto-waiting-words"));
     let words = texts(&rt, "auto-waiting-words").join(" ");
     assert!(words.contains("not available on vps: ssh: connection reset by peer"), "{words}");
-    tap(&mut rt, &format!("auto-deliver-{stopped}"));
-    assert!(!rt.state.autos.is_open(), "the page left, so the workspace is what the person sees");
-    // "Skip this event": the message is passed over and the row stops waiting.
+    assert!(!has(&rt, "auto-waiting-itself"), "and it does not say it types by itself when the terminal is back: it is not about the terminal");
+    // The person typed in the terminal a moment ago: the same, and "Skip this event" passes the message over and the row stops waiting.
     let (mut rt, _home) = window("automations-waiting", (1280.0, 800.0));
     let reviewer = id_of(&rt.state, "Reviewer commented \u{2192} look");
+    assert!(!has(&rt, &format!("auto-deliver-{reviewer}")) && !has(&rt, &format!("auto-show-{reviewer}")), "typing again now would type over the person");
     tap(&mut rt, &format!("auto-skip-{reviewer}"));
     assert!(!has(&rt, &format!("auto-skip-{reviewer}")), "nothing waits any more");
     let key = rt.state.autos_workspaces()[0].0.clone();
     assert!(rt.state.autos_engine().unwrap().list(&key).into_iter().all(|i| i.waiting.is_none()));
     assert!(rt.state.autos_engine().unwrap().history(&key).iter().any(|r| r.automation == reviewer && r.outcome == rundr_automations::model::Outcome::Skipped), "and the history says it was skipped");
+}
+
+/// What the row says is true: where the terminal is in the way (a question, a busy agent, text left on the line) the message waits, and it is typed by itself once the terminal is back at an empty
+/// input line, with no press on anything.
+#[test]
+fn a_waiting_message_is_typed_by_itself_once_the_terminal_is_back_at_an_empty_input_line() {
+    for scene in ["automations-blocked", "automations-busy", "automations-draft"] {
+        let (mut rt, _home) = window(scene, (1280.0, 800.0));
+        let id = id_of(&rt.state, "Reviewer commented \u{2192} look");
+        assert!(has(&rt, &format!("auto-skip-{id}")) && rt.state.tell.last("sp2").is_none(), "{scene}: it waits");
+        // The person answered, the agent finished, the line was cleared: it reports between turns at an empty input line.
+        rt.update(|s, _| {
+            let at = s.autos_now();
+            s.model.set_word("t2", Some("idle".into()), Some("claude-code".into()), true);
+            if let Some(record) = s.live.get_mut("t2") {
+                record["status"] = json!("idle");
+                record["status_ms"] = json!(at - 1_000);
+                record["report"] = json!({ "state": "idle", "app": "claude-code", "kind": null });
+            }
+            crate::scenes::agent::install(s, "t2", crate::scenes::agent::SceneAgent::idle());
+            for turn in 1..=20 {
+                s.activity_clock.pin((at + turn * 500) as u64);
+                s.poll_automations();
+            }
+        });
+        frames(&mut rt, 3);
+        let agent = &rt.state.autos.scene_agents["t2"];
+        assert!(agent.input.contains("commented on") || agent.submitted.iter().any(|m| m.contains("commented on")), "{scene}: typed by itself: {agent:?}");
+        assert!(!has(&rt, &format!("auto-skip-{id}")), "{scene}: and the row stopped waiting");
+    }
+}
+
+/// "Deliver now" is offered only where delivery could succeed if retried right now: the agent is merely busy. It brings the workspace to the front.
+#[test]
+fn a_row_waiting_for_a_busy_agent_offers_deliver_now_and_it_brings_the_workspace_to_the_front() {
+    let (mut rt, _home) = window("automations-busy", (1280.0, 800.0));
+    let id = id_of(&rt.state, "Reviewer commented \u{2192} look");
+    let words = texts(&rt, "auto-waiting-words").join(" ");
+    assert!(words.contains("working"), "the row says what the agent is doing: {words}");
+    assert!(has(&rt, &format!("auto-deliver-{id}")) && has(&rt, &format!("auto-skip-{id}")) && has(&rt, &format!("auto-why-{id}")));
+    assert!(!has(&rt, &format!("auto-show-{id}")), "there is nothing to answer in the terminal");
+    rt.update(|s, _| s.model.active = Some("sp1".to_owned()));
+    tap(&mut rt, &format!("auto-deliver-{id}"));
+    assert!(!rt.state.autos.is_open(), "the page left, so the workspace is what the person sees");
+    assert_eq!(rt.state.model.active.as_deref(), Some("sp2"), "the workspace the message waits in is in front");
 }
 
 #[test]

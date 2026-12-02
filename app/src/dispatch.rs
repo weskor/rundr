@@ -1119,6 +1119,10 @@ impl Rundr {
                 self.autos_run_all(true);
                 return;
             }
+            "automations.why" => {
+                self.why_focused(tx);
+                return;
+            }
             "app.reset" => self.reset(),
             "app.theme" => {
                 let name = arg(a, "name").unwrap_or_default();

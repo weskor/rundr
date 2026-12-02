@@ -1,0 +1,9 @@
+  omp
+
+  Run bash: cargo test -p rundr?
+
+    Allow once
+  ❯ Allow always
+    Reject
+
+  Enter to select · Esc to cancel

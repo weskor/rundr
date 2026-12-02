@@ -107,6 +107,7 @@ const ABOUT: &[(&str, &str)] = &[
     ("automations.open", "Events and timers that wake an agent"),
     ("automations.pause_all", "Nothing fires until you resume them"),
     ("automations.resume_all", "Let the automations run again"),
+    ("automations.why", "Why it would not type"),
     ("app.machines", "The machines you can reach"),
     ("machine.add", "Connect another computer over ssh"),
     ("app.theme:dark", "Always use the dark theme"),
