@@ -1,14 +1,16 @@
 //! Sending a review, in process: the setting, when the button can open the preview and why not, the preview's words and its focus (Cancel has it, Enter
 //! sends nothing, Tab reaches the confirm button, which sends), "Send again", what a send that went does to the notes and what one that failed shows, the
-//! progress and what cancels it, and that no key, no sequence and no palette command leads to a send. A send is `send::Poster`: here a recorder that
+//! progress and what cancels it, and that no key, no sequence and no palette command leads to a send. A send is `rundr_change::send::Poster`: here a recorder that
 //! touches nothing (the library's own calls are `crates/rundr-explain/tests/forge_post.rs`'s, against a fake `glab`).
 
 use super::entry_tests::event_of;
-use super::notes::Scope;
-use super::send::{Job, Phase, Ready, Sending};
+use rundr_change::notes::Scope;
+use rundr_change::send::{Job, Phase, Ready, Sending};
 use super::tests::{runtime, scene, without_code_marks};
-use super::{ChangeView, Mode};
-use crate::requests::{Detail, Fetch};
+use super::ChangeView;
+use rundr_change::Mode;
+use crate::requests::Detail;
+use rundr_change::request::Fetch;
 use rundr_settings::Settings;
 use crate::state::{Overlay, Rundr};
 use crate::toasts::ToastView;
@@ -48,9 +50,9 @@ fn calls_of(number: u64) -> Vec<Called> {
 /// `change-send-review` as a person reaches it: sending allowed, the dialog not open yet, a request of this test's own number.
 fn sendable(name: &str, number: u64) -> Rundr {
     let mut s = scene(name, "change-send-review");
-    s.send = None;
+    s.changes.send = None;
     s.overlays.clear();
-    s.poster = recording;
+    s.changes.poster = recording;
     s.requests.details.get_mut("sp1").unwrap().details.as_mut().unwrap().number = number;
     s
 }
@@ -66,7 +68,7 @@ fn details(s: &mut Rundr) -> &mut rundr_explain::forge::RequestDetails {
 }
 
 fn sending(s: &Rundr) -> &Sending {
-    s.send.as_ref().expect("a send is open")
+    s.changes.send.as_ref().expect("a send is open")
 }
 
 fn toasts(s: &mut Rundr) -> Vec<ToastView> {
@@ -147,7 +149,7 @@ fn focused(rt: &Runtime<Rundr>) -> Option<String> {
 }
 
 fn session_dir(s: &Rundr) -> std::path::PathBuf {
-    paths::session_dir_in(&rundr_settings::home_dir().join("explain"), s.changes["sp1"].change.as_ref().unwrap()).unwrap()
+    paths::session_dir_in(&rundr_settings::home_dir().join("explain"), s.changes["sp1"].subject.change.as_ref().unwrap()).unwrap()
 }
 
 fn notes_on_disk(s: &Rundr) -> Vec<Note> {
@@ -174,7 +176,7 @@ fn with_the_setting_off_nothing_about_sending_is_drawn_and_the_command_refuses()
     assert_eq!(s.send_ready("sp1"), None);
     let why = s.change_send_open().expect_err("refused");
     assert!(why.contains("Allow sending reviews to GitLab"), "{why}");
-    assert!(s.send.is_none() && s.overlays.is_empty());
+    assert!(s.changes.send.is_none() && s.overlays.is_empty());
     s.change_open_summary("sp1", &mut Tx::default());
     let rt = window(s);
     assert!(element(&rt, "export").is_some(), "the closing summary is there");
@@ -202,7 +204,7 @@ fn the_button_opens_a_preview_where_it_can_and_says_why_where_it_cannot() {
     details(&mut s).forge = Forge::Gitlab;
     details(&mut s).head_sha = Some("f".repeat(40));
     assert_eq!(s.send_ready("sp1"), Some(Ready::Refresh), "the request has moved on from the range that was read");
-    details(&mut s).head_sha = Some(super::fixture::HEAD.to_owned());
+    details(&mut s).head_sha = Some(rundr_change::fixture::HEAD.to_owned());
     // No request at all, one being read, one that could not be read.
     let detail = s.requests.details.remove("sp1").unwrap();
     let info = s.requests.found.remove("sp1");
@@ -214,16 +216,16 @@ fn the_button_opens_a_preview_where_it_can_and_says_why_where_it_cannot() {
     s.requests.details.insert("sp1".into(), detail);
     s.requests.found.extend(info.map(|i| ("sp1".to_owned(), i)));
     // A commit's view, or the uncommitted changes, is not the range.
-    s.changes.get_mut("sp1").unwrap().source = super::commits::Source::Worktree;
+    s.changes.get_mut("sp1").unwrap().subject.source = rundr_change::commits::Source::Worktree;
     assert!(no(&s).contains("All changes"));
-    s.changes.get_mut("sp1").unwrap().source = super::commits::Source::All;
+    s.changes.get_mut("sp1").unwrap().subject.source = rundr_change::commits::Source::All;
     // Every note sent already, or empty: nothing to send.
-    let ids: Vec<String> = s.changes["sp1"].notes.file().notes.iter().map(|n| n.id.clone()).collect();
-    let mark = PostMark { at: store::now_iso(), url: None, request_number: 9002, head_sha: super::fixture::HEAD.to_owned() };
-    s.changes["sp1"].notes.mark_posted(&ids, &mark, 0.0);
+    let ids: Vec<String> = s.changes["sp1"].writing.notes.file().notes.iter().map(|n| n.id.clone()).collect();
+    let mark = PostMark { at: store::now_iso(), url: None, request_number: 9002, head_sha: rundr_change::fixture::HEAD.to_owned() };
+    s.changes["sp1"].writing.notes.mark_posted(&ids, &mark, 0.0);
     assert!(no(&s).contains("No note is left to send"));
     // And the command opens the preview only where the button would: here it cannot.
-    assert!(s.change_send_open().is_err() && s.send.is_none() && s.overlays.is_empty());
+    assert!(s.change_send_open().is_err() && s.changes.send.is_none() && s.overlays.is_empty());
 }
 
 #[test]
@@ -233,7 +235,7 @@ fn when_the_request_has_moved_the_button_says_refresh_first_and_the_command_refu
     s.change_open_summary("sp1", &mut Tx::default());
     let err = s.change_send_open().expect_err("refused");
     assert!(err.contains("refresh first"), "{err}");
-    assert!(s.send.is_none() && s.overlays.is_empty());
+    assert!(s.changes.send.is_none() && s.overlays.is_empty());
     let rt = window(s);
     assert!(texts(&rt).iter().any(|t| t == "Refresh first"), "{:?}", texts(&rt));
     assert!(!texts(&rt).iter().any(|t| t == "Send review\u{2026}"));
@@ -288,7 +290,7 @@ fn cancel_has_the_keyboard_enter_sends_nothing_tab_reaches_the_confirm_button_an
     }
     let calls = calls_of(9007);
     assert_eq!(calls.len(), 1, "one send");
-    assert_eq!((calls[0].expect.as_str(), calls[0].ids.len()), (super::fixture::HEAD, 5));
+    assert_eq!((calls[0].expect.as_str(), calls[0].ids.len()), (rundr_change::fixture::HEAD, 5));
     assert_eq!(calls[0].bodies[0], "Is `section` trimmed anywhere else? The header keeps whatever git prints.", "the plan the preview showed, in its order");
     assert!(matches!(sending(&rt.state).phase, Phase::Working { .. }), "the dialog is now a send going on");
 }
@@ -297,10 +299,10 @@ fn cancel_has_the_keyboard_enter_sends_nothing_tab_reaches_the_confirm_button_an
 fn cancel_and_escape_close_the_preview_and_send_nothing() {
     let mut rt = window(previewed("send-cancel", 9008));
     tap(&mut rt, "send-cancel");
-    assert!(rt.state.send.is_none() && rt.state.overlays.is_empty());
+    assert!(rt.state.changes.send.is_none() && rt.state.overlays.is_empty());
     let mut rt = window(previewed("send-escape", 9008));
     press(&mut rt, Key::Escape, Mods::default());
-    assert!(rt.state.send.is_none() && rt.state.overlays.is_empty());
+    assert!(rt.state.changes.send.is_none() && rt.state.overlays.is_empty());
     assert!(calls_of(9008).is_empty());
 }
 
@@ -312,7 +314,7 @@ fn send_again_puts_a_note_that_was_sent_and_written_to_since_back_in_as_a_new_co
     tap(&mut rt, &again);
     assert!(texts(&rt).iter().any(|t| t == "Send 6 notes as comments to !9009?"), "{:?}", texts(&rt).iter().filter(|t| t.contains("Send") || t.contains("Include")).collect::<Vec<_>>());
     assert!(texts(&rt).iter().any(|t| t == "Send 6 comments") && texts(&rt).iter().any(|t| t == "Not sent (1)"));
-    let item = rt.state.send.as_ref().unwrap().plan.items.iter().find(|i| i.body.contains("(I tried it: it does.)")).expect("the edited text goes").clone();
+    let item = rt.state.changes.send.as_ref().unwrap().plan.items.iter().find(|i| i.body.contains("(I tried it: it does.)")).expect("the edited text goes").clone();
     assert!(texts(&rt).iter().any(|t| t == "Included: posts as a new comment") && (0..8).any(|n| rendered(&rt, n).iter().any(|t| t.contains("(I tried it: it does.)"))));
     let leave = keyed(&rt, "send-leave-")[0].key.clone().unwrap();
     tap(&mut rt, &leave);
@@ -332,19 +334,19 @@ fn a_review_that_went_marks_the_notes_so_they_are_not_sent_again_and_is_told_wit
     let mut s = previewed("send-done", 9010);
     let (space, job) = s.change_send_begin().expect("a job");
     let posted = recording(&job, &|_| {}).expect("recorded");
-    let before: Vec<(String, String)> = s.changes["sp1"].notes.file().notes.iter().map(|n| (n.id.clone(), n.updated_at.clone())).collect();
+    let before: Vec<(String, String)> = s.changes["sp1"].writing.notes.file().notes.iter().map(|n| (n.id.clone(), n.updated_at.clone())).collect();
     s.change_send_done(&space, Ok(posted), 1.0);
-    assert!(s.send.is_none() && s.overlays.is_empty(), "the dialog is gone");
+    assert!(s.changes.send.is_none() && s.overlays.is_empty(), "the dialog is gone");
     let shown = toasts(&mut s);
     assert_eq!(shown[0].title, "Review sent to !9010", "the number is the request's own");
     assert_eq!(shown[0].body, "5 comments as weskor");
     assert_eq!(shown[0].open.as_deref(), Some("https://gitlab.com/acme/rundr/-/merge_requests/565"), "the button opens the request, on its own host");
     // The five are stamped in the notes the view holds and in notes.json (written at once), and nothing else about them changed.
     let on_disk = notes_on_disk(&s);
-    let sent: Vec<&Note> = on_disk.iter().filter(|n| n.posted.as_ref().is_some_and(|p| p.head_sha == super::fixture::HEAD)).collect();
+    let sent: Vec<&Note> = on_disk.iter().filter(|n| n.posted.as_ref().is_some_and(|p| p.head_sha == rundr_change::fixture::HEAD)).collect();
     assert_eq!(sent.len(), 5 + 2, "the five that went and the two that were sent before");
     assert_eq!(sent.iter().filter(|n| n.posted.as_ref().is_some_and(|p| p.request_number == 9010 && p.url.is_some())).count(), 5, "stamped with the request's number and address");
-    let after: Vec<(String, String)> = s.changes["sp1"].notes.file().notes.iter().map(|n| (n.id.clone(), n.updated_at.clone())).collect();
+    let after: Vec<(String, String)> = s.changes["sp1"].writing.notes.file().notes.iter().map(|n| (n.id.clone(), n.updated_at.clone())).collect();
     assert_eq!(before, after, "no note's own time moved: a later edit still shows");
     // A second plan has nothing left to send but the notes written since; the edited one is listed, not sent.
     let again = s.send_plan("sp1", &[], false).unwrap();
@@ -362,7 +364,7 @@ fn editing_a_sent_note_marks_it_edited_since_and_it_goes_again_only_by_send_agai
     std::thread::sleep(Duration::from_millis(15));
     let (index, notes) = {
         let v = &s.changes["sp1"];
-        (v.index.clone().unwrap(), v.notes.clone())
+        (v.subject.index.clone().unwrap(), v.writing.notes.clone())
     };
     let (file, hunk) = (&index.files[0], &index.files[0].hunks[0]);
     let first = notes.find(hunk, Scope::Lines { start: 4, end: 4 }).expect("the first note");
@@ -409,7 +411,7 @@ fn a_failure_is_a_dialog_that_says_exactly_what_happened_and_marks_nothing() {
         assert_eq!(focused(&rt).as_deref(), Some("send-cancel"), "{title}: it opens on Close");
         assert!(notes_on_disk(&rt.state).iter().filter(|n| n.posted.as_ref().is_some_and(|p| p.request_number == 565)).count() <= 2, "nothing was marked as sent");
         tap(&mut rt, "send-cancel");
-        assert!(rt.state.send.is_none() && rt.state.overlays.is_empty(), "Close closes");
+        assert!(rt.state.changes.send.is_none() && rt.state.overlays.is_empty(), "Close closes");
     }
 }
 
@@ -423,10 +425,10 @@ fn while_it_goes_on_the_dialog_says_how_far_it_is_cannot_be_dismissed_and_cancel
     assert!(element(&rt, "send-cancel").is_some() && texts(&rt).iter().any(|t| t == "Sending 5 notes as comments to !9014"));
     // Escape and the close button do nothing now; Cancel asks the worker to stop, and the dialog says so.
     rt.state.change_send_dismiss();
-    assert!(rt.state.send.is_some() && !rt.state.overlays.is_empty());
+    assert!(rt.state.changes.send.is_some() && !rt.state.overlays.is_empty());
     assert!(!job.cancel.load(std::sync::atomic::Ordering::SeqCst));
     rt.state.change_send_cancel();
-    assert!(job.cancel.load(std::sync::atomic::Ordering::SeqCst) && rt.state.send.is_some(), "the worker is asked; it ends the dialog when it has removed what it made");
+    assert!(job.cancel.load(std::sync::atomic::Ordering::SeqCst) && rt.state.changes.send.is_some(), "the worker is asked; it ends the dialog when it has removed what it made");
     rt.invalidate();
     frames(&mut rt, 8);
     assert!(texts(&rt).iter().any(|t| t == "Stopping, and taking away what was made\u{2026}"));
@@ -448,7 +450,7 @@ fn turning_the_setting_off_while_the_preview_is_open_means_its_button_sends_noth
     let mut s = previewed("send-off-late", 9016);
     s.settings.allow_posting = false;
     assert!(s.change_send_begin().is_none());
-    assert!(s.send.is_none() && s.overlays.is_empty());
+    assert!(s.changes.send.is_none() && s.overlays.is_empty());
     let shown = toasts(&mut s);
     assert_eq!(shown[0].title, "Nothing was sent");
     assert!(calls_of(9016).is_empty());
@@ -474,7 +476,7 @@ fn notes_marked_as_sent_are_written_at_once_and_survive_a_restart() {
         told: None,
     };
     let file = rundr_explain::model::NotesFile { notes: vec![note.clone()], ..Default::default() };
-    let notes = super::notes::Notes::open(file, Some(tmp.to_path_buf()));
+    let notes = rundr_change::notes::Notes::open(file, Some(tmp.to_path_buf()));
     let mark = PostMark { at: "2026-11-19T11:00:00.000Z".into(), url: Some("https://gitlab.com/a/b/-/merge_requests/1".into()), request_number: 1, head_sha: "c".repeat(40) };
     assert_eq!(notes.mark_posted(&["n1".to_owned(), "nope".to_owned()], &mark, 0.0), 1);
     assert!(!notes.unsaved(), "written already");
@@ -501,9 +503,9 @@ fn no_bound_key_no_sequence_and_no_palette_command_sends_and_the_one_command_tha
             let v: &mut ChangeView = s.changes.get_mut("sp1").unwrap();
             v.mode = mode;
             v.reset_layers();
-            v.search.open = false;
+            v.nav.search.open = false;
             s.overlays.clear();
-            s.send = None;
+            s.changes.send = None;
             for ev in keys {
                 now += 0.01;
                 s.poll_change_at(now, &mut tx);
@@ -511,7 +513,7 @@ fn no_bound_key_no_sequence_and_no_palette_command_sends_and_the_one_command_tha
             }
             now += 1.0;
             s.poll_change_at(now, &mut tx);
-            assert!(s.send.is_none(), "{keys:?} in {mode:?} opened a send");
+            assert!(s.changes.send.is_none(), "{keys:?} in {mode:?} opened a send");
             assert!(!s.overlays.iter().any(|o| matches!(o, Overlay::SendReview)), "{keys:?} in {mode:?} opened the preview");
             assert!(calls_of(9020).is_empty(), "{keys:?} in {mode:?} sent");
         }
@@ -521,29 +523,31 @@ fn no_bound_key_no_sequence_and_no_palette_command_sends_and_the_one_command_tha
     // opens its own preview and types into an agent's terminal (never a forge call: see tellnotes_tests).
     let entries = crate::commands::palette_entries();
     let sending: Vec<&(String, String)> = entries.iter().filter(|(title, action)| title.to_lowercase().contains("send") || action.contains("send")).collect();
-    assert_eq!(sending.len(), 2, "{sending:?}");
+    assert_eq!(sending.len(), 3, "{sending:?}");
     assert_eq!((sending[0].0.as_str(), sending[0].1.as_str()), ("Send review\u{2026}", "change.send"));
     assert_eq!((sending[1].0.as_str(), sending[1].1.as_str()), ("Send notes to the agent\u{2026}", "change.tell_notes"));
+    // The third sends what an automation holds for the agent in front (an agent's terminal, never a forge): `automations.held_send`.
+    assert_eq!((sending[2].0.as_str(), sending[2].1.as_str()), ("Automations: send the held message", "automations.held_send"));
     let commands: Vec<&str> = crate::commands::all().map(|c| c.name).filter(|n| n.contains("send") || n.contains("post") || n.contains("publish")).collect();
-    assert_eq!(commands, ["change.send"]);
+    assert_eq!(commands, ["change.send", "automations.held_send"]);
     open_in_front(&mut s);
     s.changes.get_mut("sp1").unwrap().mode = Mode::Review;
     s.overlays.clear();
-    s.send = None;
+    s.changes.send = None;
     s.run("change.send", serde_json::Value::Null, &mut tx);
     assert!(matches!(sending_phase(&s), Some(Phase::Preview)), "the command opened the preview");
     assert!(s.overlays.iter().any(|o| matches!(o, Overlay::SendReview)));
     assert!(calls_of(9020).is_empty(), "and sent nothing");
     // With the setting off the command opens nothing at all.
-    s.send = None;
+    s.changes.send = None;
     s.overlays.clear();
     s.settings.allow_posting = false;
     s.run("change.send", json!({}), &mut tx);
-    assert!(s.send.is_none() && s.overlays.is_empty());
+    assert!(s.changes.send.is_none() && s.overlays.is_empty());
 }
 
 fn sending_phase(s: &Rundr) -> Option<&Phase> {
-    s.send.as_ref().map(|s| &s.phase)
+    s.changes.send.as_ref().map(|s| &s.phase)
 }
 
 /// The Change view of `sp1` is open and in front (a key such as `q` closes it, and the next press must find it again).
@@ -554,16 +558,14 @@ fn open_in_front(s: &mut Rundr) {
     }
 }
 
-/// A send of the person's own that the delivery machine will not type into (`scenes/send.rs`): nothing was typed, the dialog says what rundr sees, its Cancel has the keyboard (so
-/// Enter types nothing), and "Type anyway" is offered only where rundr cannot tell what the terminal is, never where the agent asks something or text is on its line.
+/// A send of the person's own that was not sent (`scenes/send.rs`): nothing was sent, the dialog says what rundr sees, its Cancel has the keyboard (so
+/// Enter sends nothing), and "Type anyway" is offered only where rundr cannot tell what the terminal is, never where the agent asks something.
 #[test]
 fn a_send_that_was_not_typed_has_cancel_on_the_keyboard_and_offers_type_anyway_only_where_rundr_cannot_tell() {
     // (scene, what the title says, whether "Type anyway" is offered)
     let scenes = [
-        ("send-refused-asking", "is asking you to choose", false),
         ("send-refused-blocked", "is asking for permission", false),
-        ("send-refused-draft", "There is already text on the input line", false),
-        ("send-refused-unknown", "rundr cannot tell what this terminal is doing", true),
+        ("send-refused-unknown", "has no status for this terminal", true),
         ("send-refused-shell", "This terminal is not a known agent", true),
     ];
     for (name, title, anyway) in scenes {

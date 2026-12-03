@@ -48,7 +48,7 @@ pub fn build<H: AutosView>(s: &H, cx: &mut Cx<H>, k: &Kit, layer: &mut Vec<El>) 
     }
     if !settings.run {
         let resume = button("Resume all", ButtonVariant::Neutral).control_size(ControlSize::Small).on_press(|s: &mut H| autos_run_all(s, true)).build(k).key("autos-resume-all");
-        page = page.child(banner_row(banner(p, "autos-paused", Tone::Warning, "Automations are paused", "\u{201c}Run automations\u{201d} is off: nothing runs, nothing is typed, and timers wait. Each automation keeps the status it had.", vec![resume])));
+        page = page.child(banner_row(banner(p, "autos-paused", Tone::Warning, "Automations are paused", "\u{201c}Run automations\u{201d} is off: nothing runs, nothing is sent, and timers wait. Each automation keeps the status it had.", vec![resume])));
     }
     let body = match &s.autos().mode {
         State::Editing { .. } | State::Discarding { .. } => editor::form(s, cx, k, narrow),
@@ -195,6 +195,6 @@ fn workspace_history<H: AutosView>(s: &H, p: &Pal) -> El {
         }
         _ => Vec::new(),
     };
-    let content = col().key("autos-ws-history").w_full().gap(12.0).child(text("History").font(opencode_ui::widgets::LABEL).color(p.text)).child(text("Everything the automations did in this workspace, newest first: the exact text typed and where, or why nothing was.").font(BODY).color(p.muted).wrap()).child(history::list(s, p, "auto-ws-hist", &lines, true, s.autos().history_shown));
+    let content = col().key("autos-ws-history").w_full().gap(12.0).child(text("History").font(opencode_ui::widgets::LABEL).color(p.text)).child(text("Everything the automations did in this workspace, newest first: the exact text sent and where, or why nothing was.").font(BODY).color(p.muted).wrap()).child(history::list(s, p, "auto-ws-hist", &lines, true, s.autos().history_shown));
     rundr_ui::scrolls::area(p, "autos-history-scroll", rundr_ui::scrolls::Cue::Body, col().grow(1.0).shrink().min_w(0.0).h_full().min_h(0.0), col().w_full().max_w(INSPECTOR_W).px(24.0).pt(24.0).pb(48.0).child(content))
 }

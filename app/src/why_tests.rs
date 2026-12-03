@@ -1,17 +1,21 @@
-//! `rundr automation why`: over a fake core (a terminal that reports and paints), over a stub that lists spaces and terminals, and over a capture file. What it prints is what the delivery
-//! machine's judgement says ([`rundr_automations::why`]); these tests hold the command's own parts: where it reads from, that it writes a file only when asked and says what the file holds,
-//! how it picks the terminals of a space, and that a capture it wrote reads back the same.
+//! `rundr automation why`: over a fake core (a terminal that reports and paints), and over a stub that lists spaces and terminals. What it prints is what rundr's judgement says
+//! ([`rundr_automations::why`]): the core's facts first, the screen guard second; these tests hold the command's own parts: where it reads from (`terminal.read`, which touches nothing), how it picks
+//! the terminals of a space, and that it says so when it cannot.
 
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
 use rundr_automations::cli::Io;
 use rundr_core::fake::{self, Options};
 use serde_json::{Value, json};
 
 use super::why::{self, CoreSource, Source};
+
+/// What a terminal that shows `agent` has on its visible screen, as text (what `terminal.read` answers).
+fn screen_of(agent: &SceneAgent) -> String {
+    rundr_term::snapshot_of(agent.paint().as_bytes(), 80, 24).lines.into_iter().map(|l| l.text).collect::<Vec<_>>().join("\n")
+}
 use rundr_automations::scene_agent::SceneAgent;
 
 const NOW: i64 = 1_800_000_000_000;
@@ -47,7 +51,7 @@ fn args(list: &[&str]) -> Vec<String> {
 /// What a run printed and returned: `(exit code, stdout, stderr)`.
 fn run(list: &[&str], source: impl Fn() -> Result<Box<dyn Source>, String>) -> (i32, String, String) {
     let (out, err) = (Sink::default(), Sink::default());
-    let code = why::run(&args(list), &mut io(&out, &err), &source, Duration::ZERO);
+    let code = why::run(&args(list), &mut io(&out, &err), &source);
     (code, out.text(), err.text())
 }
 
@@ -60,7 +64,7 @@ fn no_core() -> Result<Box<dyn Source>, String> {
 struct Stub {
     listing: Value,
     layout: Value,
-    paints: BTreeMap<String, Vec<u8>>,
+    screens: BTreeMap<String, String>,
 }
 
 impl Source for Stub {
@@ -72,8 +76,8 @@ impl Source for Stub {
         Ok(self.layout.clone())
     }
 
-    fn paint(&self, address: &str, _cols: u16, _rows: u16) -> Result<Vec<u8>, String> {
-        self.paints.get(address).cloned().ok_or_else(|| format!("no terminal {address}"))
+    fn screen(&self, address: &str) -> Result<String, String> {
+        self.screens.get(address).cloned().ok_or_else(|| format!("no terminal {address}"))
     }
 }
 
@@ -103,12 +107,12 @@ fn stub() -> Stub {
             ]},
             { "id": "sp2", "name": "Docs", "folder": "/work/docs", "tabs": [{ "id": "tab3", "root": { "terminal": "t4" } }] },
         ]}),
-        paints: BTreeMap::from([
-            ("t1".to_owned(), SceneAgent::idle().paint().into_bytes()),
-            ("t2".to_owned(), SceneAgent::asking().paint().into_bytes()),
-            ("t3".to_owned(), b"$ ".to_vec()),
-            ("t4".to_owned(), SceneAgent::idle().paint().into_bytes()),
-            ("t5".to_owned(), SceneAgent::idle().paint().into_bytes()),
+        screens: BTreeMap::from([
+            ("t1".to_owned(), screen_of(&SceneAgent::idle())),
+            ("t2".to_owned(), screen_of(&SceneAgent::asking())),
+            ("t3".to_owned(), "$ ".to_owned()),
+            ("t4".to_owned(), screen_of(&SceneAgent::idle())),
+            ("t5".to_owned(), screen_of(&SceneAgent::idle())),
         ]),
     }
 }
@@ -118,14 +122,31 @@ fn stub_source() -> Result<Box<dyn Source>, String> {
 }
 
 #[test]
-fn a_terminal_at_its_empty_input_line_is_one_an_automation_and_a_person_would_type_into() {
+fn an_idle_agent_is_one_an_automation_would_call_the_core_for_and_the_core_facts_come_first() {
     let (code, out, err) = run(&["t1"], stub_source);
     assert_eq!((code, err.as_str()), (0, ""), "{out}");
-    for want in ["t1 in herdr-core: Claude Code (claude), an agent", "idle, 1 min ago; a report was received", "normal input line: Claude Code", "yes (two looks, a moment apart, agree)", "Bracketed paste     on"] {
+    for want in ["t1 in herdr-core: Claude Code (claude), an agent", "idle", "1 min ago", "Ever reported", "Unattended send  would be attempted with if: \"idle\": the core says it is idle", "the screen asks nothing a sent line could answer"] {
         assert!(out.contains(want), "{want:?} in:\n{out}");
     }
-    assert!(out.contains("Automation in wait mode") && out.contains("would type"), "{out}");
-    assert!(!out.contains("would wait"), "{out}");
+    assert!(out.find("Status word").unwrap() < out.find("Screen guard").unwrap(), "the core's facts first, the screen guard second:\n{out}");
+    assert!(out.contains("would call terminal.send with if: \"idle\" (never force)") && !out.contains("would wait"), "{out}");
+}
+
+#[test]
+fn a_blocked_agent_would_not_be_called_and_a_person_who_sends_is_told_the_core_would_refuse() {
+    let (code, out, _) = run(&["t2"], stub_source);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("Unattended send  would not be attempted"), "{out}");
+    assert!(out.contains("Automation, send mode") && out.contains("would wait"), "{out}");
+}
+
+#[test]
+fn an_agent_that_never_reported_says_so_and_says_what_to_do_about_it() {
+    let (code, out, _) = run(&["t4"], stub_source);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("a known agent program that has not reported a status") && out.contains("no: the core has never had a report from it"), "{out}");
+    assert!(out.contains("would not be attempted"), "{out}");
+    assert!(out.contains("Your own send") && out.contains("would ask first"), "a person is asked before it is sent: {out}");
 }
 
 #[test]
@@ -145,7 +166,7 @@ fn a_space_is_every_agent_terminal_in_it_by_its_name_its_folder_or_its_id_and_ne
 
 #[test]
 fn a_command_that_does_not_make_sense_says_the_usage_and_asks_for_nothing_from_the_core() {
-    for list in [&[][..], &["t1", "t2"], &["t1", "--space", "Docs"], &["--bogus"], &["--fixture", "x", "t1"], &["--capture"]] {
+    for list in [&[][..], &["t1", "t2"], &["t1", "--space", "Docs"], &["--bogus"], &["--fixture", "x"], &["--capture", "x", "t1"]] {
         let (code, out, err) = run(list, no_core);
         assert_eq!(code, 2, "{list:?}");
         assert!(out.is_empty() && err.contains("rundr automation why"), "{list:?}: {err}");
@@ -158,61 +179,16 @@ fn a_command_that_does_not_make_sense_says_the_usage_and_asks_for_nothing_from_t
     assert!(err.contains("no terminal \"nope\""), "{err}");
 }
 
-/// Nothing is written anywhere unless `--capture` is given; with it, one file, and the words say what it holds.
+/// The fake core: a terminal that reported, showing an agent's screen with a question on it, read with `terminal.read` (lines 0), which types nothing and sends nothing.
 #[test]
-fn a_capture_is_written_only_when_asked_says_it_may_hold_the_screen_and_reads_back_as_the_same_answer() {
-    let dir = rundr_testkit::tmp::Tmp::new("why-capture");
-    let file = dir.join("claude-idle.txt");
-    let (code, plain, _) = run(&["t1"], stub_source);
-    assert_eq!(code, 0);
-    assert!(!file.exists() && std::fs::read_dir(&*dir).unwrap().next().is_none(), "no flag, no file");
-    assert!(!plain.contains("Wrote"), "{plain}");
-    let (code, out, err) = run(&["t1", "--capture", file.to_str().unwrap()], stub_source);
-    assert_eq!((code, err.as_str()), (0, ""), "{out}");
-    assert!(out.contains("Wrote") && out.contains("what was on this terminal's screen") && out.contains("read it before you share it"), "{out}");
-    let written = std::fs::read_to_string(&file).unwrap();
-    assert!(written.starts_with("rundr capture 1\n") && written.contains("address: t1") && written.contains("Try \"refactor toasts.rs\""), "{written}");
-    assert_eq!(std::fs::read_dir(&*dir).unwrap().count(), 1, "one file");
-    // The capture, read back with no core, gives the same decisions.
-    let (code, again, err) = run(&["--fixture", file.to_str().unwrap()], no_core);
-    assert_eq!((code, err.as_str()), (0, ""), "{again}");
-    // (The file holds one look, so what it says of the screen being steady is "not checked": every other line is the same.)
-    for line in plain.lines().filter(|l| l.contains("would type") || l.contains("would wait") || l.starts_with("Screen  ") || l.starts_with("Input line")) {
-        assert!(again.contains(line.trim_end()), "{line:?} in:\n{again}");
-    }
-    // Several terminals cannot go to one file.
-    let (code, _, err) = run(&["--space", "herdr-core", "--capture", file.to_str().unwrap()], stub_source);
-    assert_eq!(code, 2);
-    assert!(err.contains("one terminal"), "{err}");
-}
-
-#[test]
-fn a_capture_with_an_expect_line_is_checked_against_what_rundr_reads() {
-    let dir = rundr_testkit::tmp::Tmp::new("why-expect");
-    let file = dir.join("c.txt");
-    run(&["t1", "--capture", file.to_str().unwrap()], stub_source);
-    let text = std::fs::read_to_string(&file).unwrap();
-    for (expect, code, says) in [("input-empty", 0, "reads as the capture says"), ("input-text", 1, "Not as the capture says"), ("refuse:numbered-options", 1, "Not as the capture says")] {
-        std::fs::write(&file, text.replacen("---\n", &format!("expect: {expect}\n---\n"), 1)).unwrap();
-        let (c, out, _) = run(&["--fixture", file.to_str().unwrap()], no_core);
-        assert_eq!(c, code, "{expect}: {out}");
-        assert!(out.contains(says), "{expect}: {out}");
-    }
-    let (code, _, err) = run(&["--fixture", dir.join("missing.txt").to_str().unwrap()], no_core);
-    assert_eq!(code, 1);
-    assert!(err.contains("cannot read"), "{err}");
-}
-
-/// The fake core: a terminal that reported, painting an agent's screen, read through the same `observe_paint` the machine reads with.
-#[test]
-fn through_a_core_the_terminal_is_read_from_its_own_paint_with_its_own_report() {
+fn through_a_core_the_terminal_is_read_with_terminal_read_and_nothing_is_sent_or_typed() {
     let (core, fake) = fake::start(Options::default()).expect("a fake core");
     let address = core.run(vec!["claude".to_owned()], Some("/".into()), json!({ "herdr.space": "sp1" }), None).expect("a terminal");
     fake.report(&address, "claude-code", "idle");
-    fake.paint(&address, SceneAgent::with_draft("also rename the queue").paint().into_bytes());
+    fake.paint(&address, SceneAgent::asking().paint().into_bytes());
     let (code, out, err) = run(&[&address], || Ok(Box::new(CoreSource(core.clone()))));
     assert_eq!((code, err.as_str()), (0, ""), "{out}");
-    assert!(out.contains("an agent") && out.contains("idle") && out.contains("no: there is text on it"), "{out}");
-    assert!(out.contains("would wait") && out.contains("would type nothing and ask"), "text on the input line: nothing typed after it, and a person is asked: {out}");
-    assert!(fake.typed(&address).is_empty(), "reading is watch-only: nothing was typed");
+    assert!(out.contains("an agent") && out.contains("idle"), "{out}");
+    assert!(out.contains("Unattended send  would be attempted") && out.contains("holds an unattended message"), "the record says idle, the screen asks something: {out}");
+    assert!(fake.typed(&address).is_empty() && fake.sends().is_empty(), "reading is read-only: nothing was typed or sent");
 }

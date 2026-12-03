@@ -6,9 +6,10 @@
 //! Where the width is short the diff's half gives controls up in a fixed order ([`Folded`]) and they are items of the header's `⋯` menu instead, and
 //! below OpenCode's breakpoint (768 pt, `features/narrow`) the tree is not beside the diff but a sheet over it, which the toggle opens.
 
-use super::caveat;
-use super::options::SPLIT_CRAMPED;
-use super::tree::{Pref, followed};
+use super::ext::*;
+use rundr_ui::caveat;
+use rundr_change::options::SPLIT_CRAMPED;
+use rundr_change::tree::{Pref, followed};
 use super::ChangeView;
 use super::frame::{BAR_H, BAR_PAD};
 use rundr_ui::buttons::{CONTROL_H, icon_button};
@@ -35,7 +36,7 @@ pub fn tree_width(s: &Rundr, v: &ChangeView, space: &str) -> Option<f32> {
     if narrow(s, v) {
         return None;
     }
-    s.change_tree_width(v, space).map(|w| if (w - super::tree::DEFAULT_W).abs() < 0.5 { TREE_W } else { w })
+    s.change_tree_width(v, space).map(|w| if (w - rundr_change::tree::DEFAULT_W).abs() < 0.5 { TREE_W } else { w })
 }
 
 /// The weight of the source menu's words ("All changes ▾"): OpenCode's medium, 530 (`plugins/review/panel.luau`: 13/16, `weight = "medium"`).
@@ -44,7 +45,7 @@ const SOURCE_WEIGHT: f32 = opencode_ui::style::UI_MED.weight;
 /// Whether the window is under the breakpoint: the view's window is its card, the sidebar and the card's margins either side; before the first layout it is not known,
 /// so wide.
 pub fn narrow(s: &Rundr, v: &ChangeView) -> bool {
-    v.tree.card_w > 0.0 && v.tree.card_w + 2.0 * space::INSET + s.sidebar_taken() < NARROW
+    v.browse.tree.card_w > 0.0 && v.browse.tree.card_w + 2.0 * space::INSET + s.sidebar_taken() < NARROW
 }
 
 /// Whether the tree is open as a sheet over the diff: the window is narrow and the person opened it (the toggle, `space t`, `space o`).
@@ -74,7 +75,7 @@ pub fn build(s: &Rundr, _cx: &mut Cx<Rundr>, k: &Kit, v: &ChangeView, space: &st
 /// The tree as a sheet over the diff's left edge, on a scrim that a press on closes it: the tree is the same column, 240 wide at most and never more
 /// than what leaves the diff 56 pt to be seen at its right.
 fn sheet(s: &Rundr, v: &ChangeView, p: &'static Pal, space: &str) -> Vec<El> {
-    let w = TREE_W.min((v.tree.card_w - 56.0).max(200.0));
+    let w = TREE_W.min((v.browse.tree.card_w - 56.0).max(200.0));
     let scrim = el().key("chg-tree-scrim").absolute(0.0, 0.0).w_full().h_full().fill(p.scrim).a11y_hidden().on_press_tx(|s: &mut Rundr, tx: &mut Tx| s.close_sheet(tx));
     let panel = col().key("chg-tree-sheet").role("dialog").label("Files").absolute(0.0, 0.0).h_full().fill(p.bg_base).elevate(p.overlay).on_press(|_: &mut Rundr| {}).child(super::treeview::column(s, v, p, w));
     let _ = space;
@@ -88,7 +89,7 @@ impl Rundr {
         self.ui.change.entry(id.clone()).or_default().tree = Pref::Hidden;
         self.save_ui();
         if let Some(v) = self.changes.get_mut(&id) {
-            v.tree.followed = None;
+            v.browse.tree.followed = None;
         }
         tx.blur();
     }
@@ -96,7 +97,7 @@ impl Rundr {
 
 /// The change's totals, `+7 −8`: 11 pt, in the colours of what they count.
 fn totals(v: &ChangeView, p: &Pal) -> El {
-    let (adds, dels) = v.diff.files().iter().fold((0, 0), |(a, d), f| (a + f.additions(), d + f.deletions()));
+    let (adds, dels) = v.body.diff.files().iter().fold((0, 0), |(a, d), f| (a + f.additions(), d + f.deletions()));
     let font = rune::TextStyle::new(11.0, 440.0).lh(16.0).tracking(0.05).features("'tnum' 1");
     row()
         .key("chg-totals")
@@ -108,7 +109,7 @@ fn totals(v: &ChangeView, p: &Pal) -> El {
 
 /// The width of [`totals`]: the two figures and the 8 pt between them.
 fn totals_w(v: &ChangeView) -> f32 {
-    let (adds, dels) = v.diff.files().iter().fold((0, 0), |(a, d), f| (a + f.additions(), d + f.deletions()));
+    let (adds, dels) = v.body.diff.files().iter().fold((0, 0), |(a, d), f| (a + f.additions(), d + f.deletions()));
     let said = |words: &str| rune::text::measure(words, &[], rune::TextStyle::new(11.0, 440.0).lh(16.0).tracking(0.05).features("'tnum' 1"), None).0;
     said(&format!("+{adds}")) + 8.0 + said(&format!("\u{2212}{dels}"))
 }
@@ -162,7 +163,7 @@ fn layout_group(s: &Rundr, v: &ChangeView, p: &Pal) -> El {
 pub struct Bits {
     at: Option<usize>,
     index: String,
-    /// What the figure leaves out, as the marks beside it say (see [`caveat::figure_marks`]): the whitespace-only lines left out of the totals while whitespace
+    /// What the figure leaves out, as the marks beside it say (see [`rundr_change::caveat::figure_marks`]): the whitespace-only lines left out of the totals while whitespace
     /// changes are hidden, the uncommitted changes' coverage that does not carry into commits, the lines carried over a refresh.
     marks: Vec<(&'static str, String)>,
     /// The test files that are not listed.
@@ -177,24 +178,24 @@ const FONT: rune::TextStyle = rune::TextStyle::new(11.0, 440.0).lh(16.0);
 
 impl Bits {
     pub fn of(v: &ChangeView) -> Bits {
-        let at = followed(&v.rows, v.cursor, &v.visible);
+        let at = followed(&v.body.rows, v.nav.cursor, &v.nav.visible);
         // The files the diff lists: the test files that are hidden are in no row, and the index counts what can be stood on.
         let unlisted = v.hidden_files();
-        let listed: Vec<usize> = (0..v.diff.files().len()).filter(|f| !unlisted.contains(&(*f as u32))).collect();
+        let listed: Vec<usize> = (0..v.body.diff.files().len()).filter(|f| !unlisted.contains(&(*f as u32))).collect();
         let viewed = listed.iter().filter(|f| v.tick(**f) == Some(Tick::Viewed)).count();
         let mut index = format!("{}/{}", at.and_then(|f| listed.iter().position(|x| *x == f)).map_or(0, |i| i + 1), listed.len());
         if viewed > 0 {
             index.push_str(&format!(" \u{b7} {viewed} viewed"));
         }
         let notes = v.listed_notes().len();
-        let notes = (notes > 0 || matches!(v.panel, super::Panel::Notes { .. })).then(|| match notes {
+        let notes = (notes > 0 || matches!(v.writing.panel, super::Panel::Notes { .. })).then(|| match notes {
             0 => "Notes".to_owned(),
             1 => "1 note".to_owned(),
             n => format!("{n} notes"),
         });
-        let sum = v.cover.summary();
+        let sum = v.reading.cover.summary();
         let figures = if v.since_text().is_some() { GAP + totals_w(v) } else { 0.0 };
-        let marks = caveat::figure_marks(&caveat::Figure { local_tree: v.is_local_tree(), whitespace: if v.hide_ws { sum.excluded } else { 0 }, carried: v.cover.carried_in_figure() });
+        let marks = rundr_change::caveat::figure_marks(&rundr_change::caveat::Figure { local_tree: v.is_local_tree(), whitespace: if v.body.hide_ws { sum.excluded } else { 0 }, carried: v.reading.cover.carried_in_figure() });
         Bits { at, index, marks, unlisted: unlisted.len(), open: v.all_ref().discuss.unresolved(), notes, figures }
     }
 
@@ -235,9 +236,9 @@ impl Folded {
             counts += GAP + 12.0 + said(n);
         }
         let mut need = 2.0 * BAR_PAD + 36.0 + GAP + 36.0 + GAP + said(&bits.index) + GAP + bits.figures;
-        need += bits.marks.len() as f32 * (GAP + caveat::SIZE);
+        need += bits.marks.len() as f32 * (GAP + rundr_ui::caveat::SIZE);
         if bits.unlisted > 0 {
-            need += GAP + 12.0 + 4.0 + caveat::SIZE + said(&bits.hidden_words());
+            need += GAP + 12.0 + 4.0 + rundr_ui::caveat::SIZE + said(&bits.hidden_words());
         }
         let (fold, layout, viewed) = (GAP + 4.0 + 80.0, GAP + 4.0 + 80.0, if has_viewed { GAP + 36.0 } else { 0.0 });
         need += counts + fold + layout + viewed;
@@ -263,12 +264,12 @@ pub fn folded(s: &Rundr, v: &ChangeView, space: &str) -> Folded {
     let bits = Bits::of(v);
     // The diff's column is what the tree's column leaves; with no tree beside it, what the left group (toggle, source picker at its narrowest, totals) leaves.
     let left = tree_width(s, v, space).map(|w| left_cell(s, v, w)).unwrap_or_else(|| {
-        let (adds, dels) = v.diff.files().iter().fold((0, 0), |(a, d), f| (a + f.additions(), d + f.deletions()));
+        let (adds, dels) = v.body.diff.files().iter().fold((0, 0), |(a, d), f| (a + f.additions(), d + f.deletions()));
         let said = |words: &str| rune::text::measure(words, &[], rune::TextStyle::new(11.0, 440.0).lh(16.0).tracking(0.05).features("'tnum' 1"), None).0;
         let totals = said(&format!("+{adds}")) + 8.0 + said(&format!("\u{2212}{dels}"));
         BAR_PAD + 36.0 + if v.has_picker() { 8.0 + super::commitpick::MIN_W } else { 0.0 } + 8.0 + totals + 8.0
     });
-    let avail = if v.tree.card_w > 0.0 { v.tree.card_w - left } else { 0.0 };
+    let avail = if v.browse.tree.card_w > 0.0 { v.browse.tree.card_w - left } else { 0.0 };
     Folded::at(avail, &bits, bits.at.is_some_and(|f| v.tick_allowed(f)))
 }
 
@@ -316,7 +317,7 @@ fn toolbar(s: &Rundr, k: &Kit, v: &ChangeView, space: &str, p: &Pal, tree_w: Opt
     if let Some(words) = v.since_text() {
         let mut chip = row().key("change-since").gap(4.0).center_y().min_w(0.0).shrink().child(text(words).font(FONT).color(p.muted).truncate().min_w(0.0).shrink().key("change-since-text"));
         if let Some(what) = v.since_capped() {
-            chip = chip.child(caveat::mark(nk, super::since::KEY_CAPPED, what));
+            chip = chip.child(caveat::mark(nk, rundr_change::since::KEY_CAPPED, what));
         }
         right = right.child(chip);
     }
@@ -337,8 +338,8 @@ fn toolbar(s: &Rundr, k: &Kit, v: &ChangeView, space: &str, p: &Pal, tree_w: Opt
             .hover_motion(INSTANT, INSTANT)
             .role("button")
             .label(format!("{words}. Show them"))
-            .help(format!("{} (space h shows them)", caveat::hidden_tests(n)))
-            .child(caveat::mark(nk, caveat::KEY_HIDDEN_TESTS, caveat::hidden_tests(n)))
+            .help(format!("{} (space h shows them)", rundr_change::caveat::hidden_tests(n)))
+            .child(caveat::mark(nk, rundr_change::caveat::KEY_HIDDEN_TESTS, rundr_change::caveat::hidden_tests(n)))
             .child(text(words).font(FONT.features("'tnum' 1")).color(p.muted).single_line());
         right = right.child(rundr_ui::buttons::leaves_keys(chip.on_press_tx(|s: &mut Rundr, tx: &mut Tx| s.run("change.option", json!({ "name": "tests", "value": "off" }), tx))));
     }

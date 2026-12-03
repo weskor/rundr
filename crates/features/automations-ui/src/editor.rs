@@ -498,7 +498,7 @@ fn goes<H: AutosView>(s: &H, k: &Kit, d: &Draft) -> Vec<El> {
     }
     if d.to != Where::Notify {
         let sel = if d.mode == Mode::Wait { 0 } else { 1 };
-        let control = segments(k, "editor-mode", "What happens once it is typed", &["Type it and wait for me", "Type it and press Enter"], sel, |s: &mut H, i, _tx| {
+        let control = segments(k, "editor-mode", "What happens once the message is ready", &["Wait for me", "Press Enter"], sel, |s: &mut H, i, _tx| {
             if let Some(d) = s.autos_mut().draft.as_deref_mut() {
                 d.mode = if i == 0 { Mode::Wait } else { Mode::Enter };
                 // Pressing the second choice is the choice: nothing else makes an automation press Enter.
@@ -507,15 +507,29 @@ fn goes<H: AutosView>(s: &H, k: &Kit, d: &Draft) -> Vec<El> {
                 }
             }
         });
-        let detail = if d.mode == Mode::Enter { "The agent then acts on it without you." } else { "The message waits in the agent's terminal: you read it and press Enter, or clear it." };
+        let detail = if d.mode == Mode::Enter { "The message is sent to the agent when it is idle, and the agent then acts on it without you." } else { "Nothing is typed. The message is held in rundr: the agent's pane says so, and you Send it, Edit it or Discard it (held messages expire after the time in Settings)." };
         let mut c = col().w_full().gap(6.0).child(control);
         if d.mode == Mode::Enter {
-            c = c.child(text("Enter is pressed for you: the agent starts working on the message as soon as it arrives.").font(k.ty.text_xsmall).color(rundr_ui::theme::status(k.dark).working).wrap().key("editor-enter-warning"));
+            c = c.child(text("The message is sent and Enter is pressed for you: the agent starts working on it as soon as it arrives.").font(k.ty.text_xsmall).color(rundr_ui::theme::status(k.dark).working).wrap().key("editor-enter-warning"));
         }
         if let Some(p) = problems(s, k, Field::Mode, "problem") {
             c = c.child(p);
         }
         rows.push(stacked(k, "editor-mode-row", "Mode", detail, c));
+        if d.mode == Mode::Enter {
+            rows.push(line(k, "editor-wait-turn-row", "Turn", "After the message is sent, wait for the agent's turn to end and record how it ended in the history. Nothing is retried.", tick(k, "editor-wait-turn-box".to_owned(), "Wait for the turn to end", d.wait_turn, |s: &mut H| {
+                if let Some(d) = s.autos_mut().draft.as_deref_mut() {
+                    d.wait_turn = !d.wait_turn;
+                }
+            })));
+        }
+        if matches!(d.to, Where::Fresh(_)) {
+            rows.push(line(k, "editor-tell-parent-row", "When it finishes", "Tell the workspace's agent when the fresh agent finishes. Off: nobody is notified.", tick(k, "editor-tell-parent-box".to_owned(), "Tell the workspace's agent", d.tell_parent, |s: &mut H| {
+                if let Some(d) = s.autos_mut().draft.as_deref_mut() {
+                    d.tell_parent = !d.tell_parent;
+                }
+            })));
+        }
     }
     rows
 }

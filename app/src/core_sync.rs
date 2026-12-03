@@ -152,6 +152,12 @@ impl Rundr {
         }
         self.core = Some(core.clone());
         self.phase = Phase::Running;
+        // The core's templates, read once: a fresh agent whose program has one is started from it (`automations::reach`). A core without them has none.
+        let for_templates = core.clone();
+        self.host.spawn("rundr-templates", move |host| {
+            let templates = for_templates.templates().unwrap_or_default();
+            host.post(move |s: &mut Rundr, _tx| s.delivery.templates = templates);
+        });
         if !first {
             tracing::info!("reconnected to the core");
             let keys: Vec<String> = self.terms.keys().cloned().collect();
@@ -799,7 +805,7 @@ impl Rundr {
         // A commit, a checkout or a fetch moved the repository: a Change view pinned to its range at that folder asks whether it is behind.
         self.change_folder_moved(machine.as_deref(), &cwd);
         if machine.is_none() {
-            *self.change_looks.entry(cwd.clone()).or_default() += 1;
+            *self.changes.looks.entry(cwd.clone()).or_default() += 1;
         }
         let here: Vec<String> = self.cwds.iter().filter(|(a, c)| **c == cwd && a.split_once('/').map(|(m, _)| m) == machine.as_deref()).map(|(a, _)| a.clone()).collect();
         let mut changed = false;

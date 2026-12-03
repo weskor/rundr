@@ -17,7 +17,10 @@ fn some_null<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Value>, D:
 }
 
 /// The files' schema version: a file with a newer one is read as an error, never reset.
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
+
+/// The version before the core did the sending: history and state written by it hold messages that were typed into a terminal and waited there for Enter (see [`Run::previous`]).
+pub const TYPED_BEFORE: u32 = 2;
 
 fn is_none<T>(v: &Option<T>) -> bool {
     v.is_none()
@@ -189,14 +192,14 @@ impl Outcome {
     }
 }
 
-/// **rundr**: what a prompt does once typed. New automations are `wait`.
+/// **rundr**: what a prompt does when its moment comes. New automations are `wait`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum Mode {
-    /// Type it and wait for the person.
+    /// Hold it for the person: nothing is typed into the terminal; the message is shown where they will see it, with Send, Edit and Discard.
     #[default]
     Wait,
-    /// Type it and press Enter: the agent acts on it.
+    /// Send it (`terminal.send`: the core pastes it and presses Enter): the agent acts on it.
     Enter,
 }
 
@@ -279,6 +282,12 @@ pub struct Request {
     /// **rundr**: the automation is done after this many runs.
     #[serde(default, skip_serializing_if = "is_none")]
     pub max_runs: Option<u32>,
+    /// **rundr**: after a message went in, wait for the agent's turn to end and record how it ended (`terminal.wait`). No retry: only the fact.
+    #[serde(default, skip_serializing_if = "is_none")]
+    pub wait_turn: Option<bool>,
+    /// **rundr**: a fresh agent (`to: { subagent }`) tells this workspace's agent when it finishes (the core types a note into its parent). Off by default: nothing is typed.
+    #[serde(default, skip_serializing_if = "is_none")]
+    pub tell_parent: Option<bool>,
 }
 
 /// An automation as the definitions file keeps it.
@@ -309,6 +318,12 @@ pub struct Definition {
     pub catch_up: bool,
     #[serde(default, skip_serializing_if = "is_none")]
     pub max_runs: Option<u32>,
+    /// **rundr**: see [`Request::wait_turn`].
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub wait_turn: bool,
+    /// **rundr**: see [`Request::tell_parent`].
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub tell_parent: bool,
     /// The status a workspace starts with; a paused definition is paused in every workspace.
     pub status: Status,
     pub source: Source,
@@ -371,6 +386,13 @@ pub struct Settings {
     /// How many tabs started for a fresh agent (`to: { subagent }`) may be open at once in one workspace; past it a run is skipped, with that reason.
     #[serde(default = "default_fresh_tabs")]
     pub fresh_tabs_max: usize,
+    /// How many hours a message held for the person (wait mode) is kept before it expires; it is recorded as expired.
+    #[serde(default = "default_held_hours")]
+    pub held_hours: u64,
+}
+
+fn default_held_hours() -> u64 {
+    crate::held::EXPIRES_DEFAULT_HOURS
 }
 
 fn default_true() -> bool {
@@ -393,7 +415,7 @@ fn default_history() -> usize {
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { run: true, catch_up: true, history: HISTORY_DEFAULT, default_mode: Mode::Wait, allowlist: Vec::new(), allow_shell: false, agents_activate: false, fresh_tabs_max: FRESH_TABS_DEFAULT }
+        Settings { run: true, catch_up: true, history: HISTORY_DEFAULT, default_mode: Mode::Wait, allowlist: Vec::new(), allow_shell: false, agents_activate: false, fresh_tabs_max: FRESH_TABS_DEFAULT, held_hours: crate::held::EXPIRES_DEFAULT_HOURS }
     }
 }
 
@@ -514,6 +536,70 @@ pub struct WorkspaceState {
     pub name: String,
     #[serde(default)]
     pub automations: BTreeMap<String, Runtime>,
+    /// Messages held for the person, by terminal (wait mode): they survive a restart.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub held: Vec<Hold>,
+}
+
+/// The messages held for one terminal, as saved.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Hold {
+    pub terminal: String,
+    pub items: Vec<crate::held::Item>,
+    /// Why the last send of them failed, while it did (a send that was in flight when rundr closed is a failure that says so).
+    #[serde(default, skip_serializing_if = "is_none")]
+    pub failed: Option<String>,
+}
+
+/// What the core said when a message went in (`terminal.send`'s answer): the status word then, whether the agent started working on it, and the turn.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Delivered {
+    /// The program's status word when the text went in; none: it never reported, and the core typed anyway.
+    #[serde(default, skip_serializing_if = "is_none")]
+    pub status: Option<String>,
+    /// Whether the agent went `working` within a few seconds; none when it does not report.
+    #[serde(default, skip_serializing_if = "is_none")]
+    pub started: Option<bool>,
+    pub turn: u64,
+    /// The text was sent to an agent whose record said `done` (the core has no `if` for it) and the core says it went in on a status that is neither `done` nor `idle`: the agent had turned `working`
+    /// (or reported an error) between the look and the send. It was not sent again.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub changed: bool,
+}
+
+impl Delivered {
+    /// What the history says of it: "went in when it reported idle; the agent started working (turn 3)".
+    pub fn words(&self) -> String {
+        let status = self.status.as_deref().map_or("it reports no status".to_owned(), |s| format!("it reported {s}"));
+        let started = match self.started {
+            Some(true) => "the agent started working",
+            Some(false) => "the agent did not start working",
+            None => "whether the agent started is not known",
+        };
+        let changed = if self.changed { " (into a changed state: it was done when rundr looked)" } else { "" };
+        format!("went in when {status}{changed}; {started} (turn {})", self.turn)
+    }
+}
+
+/// How the turn a message started ended (`terminal.wait`): the fact, nothing else.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct TurnEnd {
+    /// False: a check-in, the agent was still working when the wait gave up.
+    pub ended: bool,
+    /// `status`, `exit`, `timeout`, `not_started`, ...
+    pub reason: String,
+    pub status: Option<String>,
+    pub turn: u64,
+}
+
+impl TurnEnd {
+    pub fn words(&self) -> String {
+        match (self.ended, self.reason.as_str()) {
+            (true, "exit") => "its program ended".to_owned(),
+            (true, _) => format!("the turn ended: {}", self.status.as_deref().unwrap_or("no status")),
+            (false, _) => format!("still {} when the wait gave up ({})", self.status.as_deref().unwrap_or("running"), self.reason),
+        }
+    }
 }
 
 /// One thing an automation did, for `history`.
@@ -546,6 +632,18 @@ pub struct Run {
     /// **rundr**: the event was replayed on resume or start (it happened while the automation was not listening and is still true), not seen live.
     #[serde(default, skip_serializing_if = "is_false")]
     pub replayed: bool,
+    /// **rundr**: what the core said when the message went in.
+    #[serde(default, skip_serializing_if = "is_none")]
+    pub delivered: Option<Delivered>,
+    /// **rundr**: how the turn the message started ended, when the automation waits for it.
+    #[serde(default, skip_serializing_if = "is_none")]
+    pub turn_end: Option<TurnEnd>,
+    /// **rundr**: a message held for the person (wait mode), or what the person then did with it (`output` says which).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub held: bool,
+    /// **rundr**: written by the version before the core did the sending: the message was typed into the terminal and waited there for Enter. Nothing acts on such a row.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub previous: bool,
 }
 
 /// `history/<workspace>.json`: the last [`Settings::history`] runs, newest last.

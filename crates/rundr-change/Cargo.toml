@@ -1,0 +1,30 @@
+[package]
+name = "rundr-change"
+version = "0.0.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# The Changes view's model (layer `model` of docs/architecture.md): what a change is, what has been read of it, the notes and threads on it, the sources it is read from, the
+# walkthrough's state and the machines over them. Headless: no `rune` item is used in its code (the window's effects come through `Window`). It holds the kit's parsed diff
+# (`rune_kit::diff`: plain data and the fold and expand rules), which is the one reason `rune-kit` is a dependency.
+[dependencies]
+rundr-core.workspace = true
+rundr-explain.workspace = true
+rundr-settings.workspace = true
+rundr-automations.workspace = true
+rune-kit.workspace = true
+serde.workspace = true
+pulldown-cmark = { version = "0.13", default-features = false }
+
+[dev-dependencies]
+rundr-testkit.workspace = true
+tempfile.workspace = true
+
+# No doctest is run: the examples in the docs are not tests (docs/architecture.md, "Testing").
+[lib]
+doctest = false
+
+# Helpers the model's own tests use and the window's tests need too (`Cover::toggle_marked`, fixture constants): on for the app's tests only.
+[features]
+test-support = []

@@ -7,7 +7,7 @@
 //! shown, and at the right a ghost "Back to the diff" (`q` and Escape do the same). The keys are the model's (`change_buffer_act`: `j` `k` `gg` `G` `ctrl-d` `ctrl-u`,
 //! `]c` and `[c` between the runs of added lines, Enter on an added line jumps to it in the diff, `q`); `/` is the code view's own find over the file (`find`).
 
-use super::caveat;
+use rundr_ui::caveat;
 use super::ChangeView;
 use rundr_ui::buttons::ghost_button;
 use crate::state::Rundr;
@@ -28,13 +28,13 @@ const MARGIN: u32 = 3;
 const NAME: rune::TextStyle = rune::TextStyle::new(13.0, 530.0).lh(16.0).tracking(-0.04);
 
 fn doc<'a>(s: &'a Rundr, space: &str) -> &'a CodeDocState {
-    s.changes.get(space).map_or(&s.file_jump.none, |v| &v.code.file)
+    s.changes.get(space).map_or(&s.changes.file_jump.none, |v| &v.views.code.file)
 }
 
 fn doc_mut<'a>(s: &'a mut Rundr, space: &str) -> &'a mut CodeDocState {
-    match s.changes.get_mut(space) {
-        Some(v) => &mut v.code.file,
-        None => &mut s.file_jump.none,
+    match s.changes.views.get_mut(space) {
+        Some(v) => &mut v.views.code.file,
+        None => &mut s.changes.file_jump.none,
     }
 }
 
@@ -51,7 +51,7 @@ pub fn column(s: &Rundr, v: &ChangeView, space: &str, p: &'static Pal) -> El {
     );
     // Where the scroll area is (asked of the layout while the view is built, which is how the layout knows to keep it): what the keys count a page in.
     if let Some(r) = rune::memo::layout(SCROLL_KEY) {
-        v.scroll_box.set([r[2], r[3]]);
+        v.nav.scroll_box.set([r[2], r[3]]);
     }
     let content = viewer.build(s, p);
     let find = super::find::bar(s, v, space, p);
@@ -61,7 +61,7 @@ pub fn column(s: &Rundr, v: &ChangeView, space: &str, p: &'static Pal) -> El {
 
 /// The head: what is open, and the way back.
 fn head(v: &ChangeView, p: &Pal) -> El {
-    let Some(b) = v.buffer.as_ref() else { return row() };
+    let Some(b) = v.browse.buffer.as_ref() else { return row() };
     let path = b.path.as_str();
     let (dir, name) = path.rsplit_once('/').map_or(("", path), |(d, n)| (&path[..d.len() + 1], n));
     let n = b.len();
@@ -88,62 +88,68 @@ fn head(v: &ChangeView, p: &Pal) -> El {
         .child(icon(tree_icons::file(path).icon(), 16.0).key("file-icon").color(p.icon_muted).a11y_hidden())
         .child(title)
         .child(text(lines).key("buffer-said").font(UI_SMALL.lh(16.0)).color(p.muted).single_line())
-        .children(b.truncated.then(|| caveat::mark(kit(p), caveat::KEY_BUFFER, caveat::buffer())))
+        .children(b.truncated.then(|| caveat::mark(kit(p), rundr_change::caveat::KEY_BUFFER, rundr_change::caveat::buffer())))
         .child(row().key("space").grow(1.0).min_w(0.0).a11y_hidden())
         .child(back)
 }
-
-impl ChangeView {
-    /// Brings the code view's document up to date with the open buffer: a new buffer's text and its added lines, the wrapping, the cursor's line (which is then
-    /// scrolled to: see [`Rundr::buffer_follow`]) and what the model's keys need of the viewport (how many rows are in view). True when something it draws changed.
-    pub fn sync_buffer(&mut self) -> bool {
-        let Some(b) = &self.buffer else {
-            // A closed buffer lets go of its text.
-            if self.code.file_serial != 0 {
-                self.code.file = CodeDocState::default();
-                (self.code.file_serial, self.code.file_reveal) = (0, None);
-            }
-            return false;
-        };
-        let mut changed = false;
-        if self.code.file_serial != b.serial {
-            let mut doc = CodeDocState::new(b.path.clone(), "");
-            doc.set_text(b.text());
-            doc.set_added(b.added());
-            self.code.file = doc;
-            self.code.file_serial = b.serial;
-            self.code.file_reveal = None;
-            changed = true;
-        }
-        self.code.file.set_wrap(self.wrap);
-        let line = self.cursor as u32 + 1;
-        let before = self.code.file.mark();
-        if self.code.file.set_mark(Some(line)) {
-            // Towards where it went, with a margin: below the cursor when it moved down (or just arrived), above it when it moved up.
-            self.code.file_reveal = Some(if before.is_none_or(|b| line >= b) { line + MARGIN } else { line.saturating_sub(MARGIN).max(1) });
-            changed = true;
-        }
-        // What the keys count a page in: the rows the scroll area has room for.
-        let h = self.scroll_box.get()[1];
-        if h > 0.0 {
-            let rows = ((h / opencode_code_view::LINE_H).floor() as usize).max(2);
-            if self.visible.len() != rows {
-                self.visible = 0..rows;
-            }
-        }
-        changed
-    }
-}
-
 impl Rundr {
     /// The cursor's line of the open buffer is scrolled to once the code view is on the screen to be scrolled (it is built a frame after the buffer opens).
     pub fn buffer_follow(&mut self, space: &str, tx: &mut Tx) {
         let Some(v) = self.changes.get_mut(space) else { return };
-        if v.buffer.is_none() || v.scroll_box.get()[1] <= 0.0 {
+        if v.browse.buffer.is_none() || v.nav.scroll_box.get()[1] <= 0.0 {
             return;
         }
-        if let Some(line) = v.code.file_reveal.take() {
-            v.code.file.reveal_line(line, tx);
+        if let Some(line) = v.views.code.file_reveal.take() {
+            v.views.code.file.reveal_line(line, tx);
         }
+    }
+}
+
+/// The methods of the view the window keeps (they scroll it or touch the state only it has); the model's are `rundr_change::Change`'s.
+pub trait BufferExt {
+    /// Brings the code view's document up to date with the open buffer: a new buffer's text and its added lines, the wrapping, the cursor's line (which is then
+    /// scrolled to: see [`Rundr::buffer_follow`]) and what the model's keys need of the viewport (how many rows are in view). True when something it draws changed.
+    fn sync_buffer(&mut self) -> bool;
+}
+
+impl BufferExt for ChangeView {
+    /// Brings the code view's document up to date with the open buffer: a new buffer's text and its added lines, the wrapping, the cursor's line (which is then
+    /// scrolled to: see [`Rundr::buffer_follow`]) and what the model's keys need of the viewport (how many rows are in view). True when something it draws changed.
+    fn sync_buffer(&mut self) -> bool {
+        let Some(b) = &self.browse.buffer else {
+            // A closed buffer lets go of its text.
+            if self.views.code.file_serial != 0 {
+                self.views.code.file = CodeDocState::default();
+                (self.views.code.file_serial, self.views.code.file_reveal) = (0, None);
+            }
+            return false;
+        };
+        let mut changed = false;
+        if self.views.code.file_serial != b.serial {
+            let mut doc = CodeDocState::new(b.path.clone(), "");
+            doc.set_text(b.text());
+            doc.set_added(b.added());
+            self.views.code.file = doc;
+            self.views.code.file_serial = b.serial;
+            self.views.code.file_reveal = None;
+            changed = true;
+        }
+        self.views.code.file.set_wrap(self.body.wrap);
+        let line = self.nav.cursor as u32 + 1;
+        let before = self.views.code.file.mark();
+        if self.views.code.file.set_mark(Some(line)) {
+            // Towards where it went, with a margin: below the cursor when it moved down (or just arrived), above it when it moved up.
+            self.views.code.file_reveal = Some(if before.is_none_or(|b| line >= b) { line + MARGIN } else { line.saturating_sub(MARGIN).max(1) });
+            changed = true;
+        }
+        // What the keys count a page in: the rows the scroll area has room for.
+        let h = self.nav.scroll_box.get()[1];
+        if h > 0.0 {
+            let rows = ((h / opencode_code_view::LINE_H).floor() as usize).max(2);
+            if self.nav.visible.len() != rows {
+                self.nav.visible = 0..rows;
+            }
+        }
+        changed
     }
 }

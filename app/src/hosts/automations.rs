@@ -55,6 +55,14 @@ impl AutosHost for Rundr {
         Rundr::auto_waiting_terminal(self, workspace)
     }
 
+    fn auto_input(&mut self, input: rundr_automations::engine::Input) -> bool {
+        self.auto_run(vec![input])
+    }
+
+    fn held_edit(&mut self, workspace: &str, address: &str, tx: &mut Tx) {
+        self.held_edit_open(workspace, address, tx);
+    }
+
     fn auto_apply(&mut self, outs: Vec<Output>) -> bool {
         Rundr::auto_apply(self, outs)
     }

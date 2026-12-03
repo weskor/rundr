@@ -3,7 +3,9 @@
 //! failed). OpenCode's pane is a fill with no border and a 10 pt corner on the window's own fill, 8 pt from the window's edge; its header and
 //! toolbar are 48 pt on the pane's fill, with one hairline under the header.
 
-use super::{ChangeView, Load, Mode};
+use super::ext::*;
+use super::ChangeView;
+use rundr_change::{Load, Mode};
 use crate::state::Rundr;
 use opencode_ui::palette::Pal;
 
@@ -29,8 +31,8 @@ pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>) -> El 
     let body = match v {
         None if s.change_is_remote(&space) => state(p, "change-remote", "Changes are read on this computer only", "This space lives on another machine, where rundr cannot read its repository.", false, None),
         None => loading(p),
-        Some(v) if v.mode == Mode::Overview => super::overview_view::build(s, v, p, &space),
-        Some(v) => match &v.load {
+        Some(v) if v.mode == Mode::Overview => rundr_feature_overview::view::build(s, v, p, &space),
+        Some(v) => match &v.subject.load {
             Load::Loading => loading(p),
             Load::Failed(message) => {
                 let again = text_button(p, "change-try-again", "Try again", true).on_press_tx(|s: &mut Rundr, tx: &mut Tx| s.run("change.open", serde_json::Value::Null, tx));
@@ -42,9 +44,9 @@ pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>) -> El 
                 } else if let Some(copy) = v.since_empty() {
                     copy
                 } else if v.is_worktree() {
-                    (super::uncommitted::CLEAN.to_owned(), "Nothing on disk differs from the last commit. Edits show here as they are made.".to_owned())
+                    (rundr_change::uncommitted::CLEAN.to_owned(), "Nothing on disk differs from the last commit. Edits show here as they are made.".to_owned())
                 } else {
-                    super::states::empty_copy(v.change.as_ref().and_then(|ch| ch.against.as_deref()))
+                    rundr_change::words::empty_copy(v.subject.change.as_ref().and_then(|ch| ch.against.as_deref()))
                 };
                 // The one next action: choose what to compare against, or, from a commit's or the disk's empty view, go back to all the changes.
                 let action = if v.on_range() {
@@ -76,11 +78,11 @@ pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>) -> El 
         layer.extend(super::dialogs::ask(s, v, p));
         layer.extend(super::dialogs::agents(s, v, p));
         // The source control is Review's toolbar's; where there is none, "Compare against…" opens the same picker under the tabs.
-        if v.mode != Mode::Review && s.change_commits.is_open() {
+        if v.mode != Mode::Review && s.changes.commits_pick.is_open() {
             super::commitpick::popover_under(s, v, k, layer, "tab-overview");
         }
         // The file jump (`space f`) is OpenCode's quick open, over whichever mode is in front.
-        if s.change_picker.is_open() {
+        if s.changes.picker.is_open() {
             super::filejump::palette(s, v, p, super::dialogs::window(s), layer);
         }
     }
@@ -104,5 +106,5 @@ pub fn loading(p: &Pal) -> El {
 
 /// Whether the view the window shows right now is busy: the change is being read, or a walkthrough is being made.
 pub fn busy(v: Option<&ChangeView>) -> bool {
-    v.is_none_or(|v| matches!(v.load, Load::Loading) || v.generation.running())
+    v.is_none_or(|v| matches!(v.subject.load, Load::Loading) || v.lesson.generation.running())
 }

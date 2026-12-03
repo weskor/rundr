@@ -114,19 +114,17 @@ fn send_types_the_path_into_the_front_spaces_agent_without_enter_and_puts_the_sc
     });
     rt.update(move |s, tx: &mut Tx| send(s, sent, tx));
     frames(&mut rt, 3);
-    crate::requests::send_support::settle(&mut rt.state);
     assert!(!rt.state.toolbox.rewind.scrubbing());
     let space = rt.state.model.active.clone().unwrap();
     rt.state.pump_toasts(&mut Tx::default());
-    let (_, bytes) = rt.state.tell.last(&space).cloned().unwrap_or_else(|| {
+    let text = rt.state.delivery.sent.last(&space).cloned().unwrap_or_else(|| {
         let screen: Vec<String> = rt.state.terms.values().flat_map(|t| t.term.snapshot().lines.into_iter().map(|l| l.text).collect::<Vec<_>>()).collect();
         panic!("typed into the agent: toasts {:?}, asked {:?}, screens {screen:#?}", rt.state.toast_titles(), rt.state.sends.asked)
     });
-    let text = String::from_utf8(bytes).unwrap().replace("\u{1b}[200~", "").replace("\u{1b}[201~", "");
     let folder = std::fs::read_dir(home.join("rewind")).unwrap().flatten().next().unwrap().path();
-    assert!(text.contains(&folder.display().to_string()) && !text.contains('\n') && !text.ends_with('\r'), "the folder's path, one line, no Enter: {text:?}");
+    assert!(text.contains(&folder.display().to_string()) && !text.contains('\n') , "the folder's path, one line, no control character: {text:?}");
     rt.state.pump_toasts(&mut Tx::default());
-    assert!(rt.state.toast_titles().iter().any(|t| t.starts_with("Typed into")), "{:?}", rt.state.toast_titles());
+    assert!(rt.state.toast_titles().iter().any(|t| t.starts_with("Sent to")), "{:?}", rt.state.toast_titles());
 }
 
 #[test]
@@ -141,7 +139,7 @@ fn send_with_no_agent_to_type_into_copies_the_path_and_says_so() {
     rt.update(move |s, tx: &mut Tx| send(s, sent, tx));
     frames(&mut rt, 3);
     let space = rt.state.model.active.clone().unwrap();
-    assert!(rt.state.tell.last(&space).is_none(), "nothing typed");
+    assert!(rt.state.delivery.sent.last(&space).is_none(), "nothing typed");
     rt.state.pump_toasts(&mut Tx::default());
     let titles = rt.state.toast_titles();
     assert!(titles.iter().any(|t| t.contains("copied") || t.contains("Copied")), "{titles:?}");

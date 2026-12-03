@@ -76,7 +76,7 @@ impl Rundr {
         if crate::scenes::requested() || cfg!(test) {
             return;
         }
-        let (env, tmp) = crate::change::plan::model_env(crate::change::generate::env_from_process().as_deref());
+        let (env, tmp) = rundr_change::plan::model_env(crate::change::generate::env_from_process().as_deref());
         self.host.spawn("rundr-models", move |host| {
             let offer = read_offer(&env, &tmp);
             host.post(move |s: &mut Rundr, _tx: &mut Tx| s.offer_found(id, offer));

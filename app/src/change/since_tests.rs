@@ -3,11 +3,11 @@
 //! shows (only what changed after the snapshot), its session, the empty state, that a reload stays on its snapshot, that the setting stops the snapshots, and that
 //! nothing here writes anywhere in the repository (`.git` before and after, byte for byte and time for time, and the working tree).
 
-use super::commits::Source;
-use super::since::{self, Want};
+use rundr_change::commits::Source;
+use rundr_change::since::Want;
 use rundr_explain::snapshot::Kind;
 use super::tests::{git, scene, worktree};
-use super::uncommitted::Job;
+use rundr_change::uncommitted::Job;
 use super::*;
 use crate::state::Rundr;
 use rune::Tx;
@@ -29,7 +29,7 @@ fn window(name: &str) -> Win {
     let mut v = ChangeView::ready(1, loaded, None);
     v.mode = Mode::Review;
     s.changes.insert("sp1".into(), v);
-    s.change_loads = 1;
+    s.changes.loads = 1;
     Win { s, wt, _clean: root }
 }
 
@@ -65,25 +65,25 @@ fn home() -> PathBuf {
 
 /// Takes a snapshot the way the worker does and tells the view's picker about it.
 fn take(w: &mut Win, kind: Kind, at: u64) -> snapshot::Brief {
-    let brief = since::take(&w.wt, &home(), kind, at).unwrap();
+    let brief = rundr_change::since::take(&w.wt, &home(), kind, at).unwrap();
     w.s.since_taken("sp1", kind, Ok(brief.clone()));
     brief
 }
 
 /// Chooses the source as the pick does, with the answer put in by hand.
 fn pick(w: &mut Win, kind: Kind) {
-    let range = w.s.changes["sp1"].all_ref().change.clone().unwrap();
-    let id = w.s.changes["sp1"].all_ref().worktree.since.brief(kind).map(|b| b.id.clone());
-    w.s.change_loads += 1;
-    let load_id = w.s.change_loads;
-    w.s.changes.get_mut("sp1").unwrap().all_mut().worktree.pending = Some(load_id);
+    let range = w.s.changes["sp1"].all_ref().subject.change.clone().unwrap();
+    let id = w.s.changes["sp1"].all_ref().subject.worktree.since.brief(kind).map(|b| b.id.clone());
+    w.s.changes.loads += 1;
+    let load_id = w.s.changes.loads;
+    w.s.changes.get_mut("sp1").unwrap().all_mut().subject.worktree.pending = Some(load_id);
     let job = Job::since("sp1", load_id, range, None, Want { kind, id });
     let loaded = job.run();
     w.s.change_local_loaded("sp1", load_id, loaded, Source::Since(kind), &mut Tx::default());
 }
 
 fn paths(w: &Win) -> Vec<String> {
-    w.s.changes["sp1"].index.as_ref().unwrap().files.iter().map(|f| f.path.clone()).collect()
+    w.s.changes["sp1"].subject.index.as_ref().unwrap().files.iter().map(|f| f.path.clone()).collect()
 }
 
 fn write(w: &Win, file: &str, text: &str) {
@@ -103,18 +103,18 @@ fn the_view_shows_only_what_changed_after_the_snapshot_in_a_session_of_its_own()
     write(&w, "b.rs", "fn b() {}\nfn c() {}\nfn d() {}\n");
     pick(&mut w, Kind::Stopped);
     let v = &w.s.changes["sp1"];
-    assert_eq!(v.source, Source::Since(Kind::Stopped));
+    assert_eq!(v.subject.source, Source::Since(Kind::Stopped));
     assert_eq!(paths(&w), ["a.rs", "b.rs"], "new.rs did not change since, and a.rs only by its second edit");
-    let a = v.index.as_ref().unwrap().files.iter().find(|f| f.path == "a.rs").unwrap();
+    let a = v.subject.index.as_ref().unwrap().files.iter().find(|f| f.path == "a.rs").unwrap();
     assert_eq!((a.additions, a.deletions), (1, 1), "line_thirty, not line_twenty");
     assert!(v.since_text().unwrap().starts_with("since ") && v.since_text().unwrap().ends_with(", when the agent stopped"));
     assert_eq!(v.source_text(), "Since agent stopped");
     // The session is the snapshot's: viewed and noted here belongs to this source, and the range's is parked under it.
-    let session = rundr_explain::paths::session_dir_in(&home().join("explain"), v.change.as_ref().unwrap()).unwrap();
+    let session = rundr_explain::paths::session_dir_in(&home().join("explain"), v.subject.change.as_ref().unwrap()).unwrap();
     assert!(session.to_string_lossy().ends_with("..since"), "{}", session.display());
     assert!(v.parked.as_deref().is_some_and(|all| all.on_range()));
     // The unchanged lines are opened from the snapshot's text on one side and the disk on the other.
-    let (old, new) = v.blobs.as_ref().unwrap().texts("a.rs", "a.rs").unwrap();
+    let (old, new) = v.subject.blobs.as_ref().unwrap().texts("a.rs", "a.rs").unwrap();
     assert!(!old.contains("line_thirty") && old.contains("line_twenty()") && old.contains("line_30()"), "the snapshot's text has the first edit and not the second");
     assert!(new.contains("line_thirty"));
 }
@@ -126,7 +126,7 @@ fn nothing_changed_since_is_an_empty_view_that_says_when() {
     take(&mut w, Kind::Look, 5_000);
     pick(&mut w, Kind::Look);
     let v = &w.s.changes["sp1"];
-    assert_eq!(v.load, Load::Empty);
+    assert_eq!(v.subject.load, Load::Empty);
     let (title, detail) = v.since_empty().unwrap();
     assert!(title.starts_with("Nothing since ") && title.ends_with(", when you last looked"), "{title}");
     assert_eq!(detail, "No file changed since you last looked. Edits show here as they are made.");
@@ -143,7 +143,7 @@ fn a_reload_stays_on_the_snapshot_it_was_opened_with_even_when_a_newer_one_is_ta
     let second = take(&mut w, Kind::Stopped, 2_000);
     assert_ne!(first.id, second.id);
     write(&w, "c.rs", "fn c() {}\n");
-    w.s.changes.get_mut("sp1").unwrap().all_mut().worktree.fresh = super::uncommitted::fresh::State::Behind;
+    w.s.changes.get_mut("sp1").unwrap().all_mut().subject.worktree.fresh = rundr_change::uncommitted::fresh::State::Behind;
     let job = w.s.begin_uncommitted_reload("sp1", true).expect("a reload is due");
     let loaded = job.run();
     w.s.change_uncommitted_reloaded("sp1", job.load_id, loaded, 1.0, &mut Tx::default());
@@ -190,16 +190,16 @@ fn with_the_setting_off_no_snapshot_is_taken_and_a_space_on_another_machine_has_
     w.s.settings.change_snapshots = false;
     w.s.since_take("sp1", Kind::Stopped);
     w.s.since_looked("sp1");
-    assert!(w.s.since.is_idle(), "nothing is out");
+    assert!(w.s.changes.since.is_idle(), "nothing is out");
     w.s.settings.change_snapshots = true;
     w.s.model.space_mut("sp1").unwrap().machine = Some("vps".into());
     w.s.since_take("sp1", Kind::Stopped);
-    assert!(w.s.since.is_idle(), "snapshots are of this computer's trees");
+    assert!(w.s.changes.since.is_idle(), "snapshots are of this computer's trees");
 }
 
 #[test]
 fn the_overviews_commit_list_does_not_list_the_snapshot_sources_as_commits() {
     let s = scene("since-overview", "since-menu");
-    let rows = s.changes["sp1"].overview_commits(rundr_core::model::now_ms());
-    assert!(!rows.is_empty() && rows.iter().all(|e| since::kind_of_id(&e.id).is_none()), "{:?}", rows.iter().map(|e| &e.subject).collect::<Vec<_>>());
+    let rows = rundr_feature_overview::OverviewHost::commit_rows(&s, "sp1", rundr_core::model::now_ms());
+    assert!(!rows.is_empty() && rows.iter().all(|e| rundr_change::since::kind_of_id(&e.id).is_none()), "{:?}", rows.iter().map(|e| &e.subject).collect::<Vec<_>>());
 }

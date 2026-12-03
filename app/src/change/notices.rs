@@ -16,14 +16,15 @@
 
 use rundr_ui::buttons::leaves_keys;
 use rundr_ui::layout::{self, control, space};
-use super::{ChangeView, Mode};
+use super::ChangeView;
+use rundr_change::Mode;
 use crate::state::Rundr;
+use rundr_change::notices::popover;
 use rune::{Cursor, El, Tx, col, el, icon, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
 use rune_theme_opencode::icons as ic;
 use serde_json::Value;
 
-pub mod popover;
 
 /// The popover's key; its trigger (the group of chips) is `change-notices-trigger`.
 pub const POPOVER: &str = "change-notices";
@@ -123,9 +124,9 @@ pub fn list(s: &Rundr, v: &ChangeView, space: &str) -> Vec<Notice> {
     // The Walkthrough says it in the step list (a 32 pt row), not in a chip.
     if v.on_range()
         && v.mode != Mode::Walkthrough
-        && let Some((chip, detail)) = super::stale::notice(v, super::instructions::changed(v, s))
+        && let Some((chip, detail)) = super::stale::notice(v, crate::change::instructions::changed(v, s))
     {
-        let running = v.generation.running();
+        let running = v.lesson.generation.running();
         out.push(Notice { kind: Kind::Walkthrough, key: STALE, chip: chip.to_owned(), title: chip.to_owned(), detail, caveat: true, action: (!running).then_some(Action::Regenerate), busy: false });
     }
     if let Some(detail) = super::uncommitted::notice(v) {
@@ -134,7 +135,7 @@ pub fn list(s: &Rundr, v: &ChangeView, space: &str) -> Vec<Notice> {
     // Review is where "vs origin/main" is said: the notice stands next to it.
     if v.mode == Mode::Review
         && v.on_range()
-        && let Some((chip, detail)) = super::request::target_words(s, space, v.change.as_ref().and_then(|c| c.against.as_deref()))
+        && let Some((chip, detail)) = super::request::target_words(s, space, v.subject.change.as_ref().and_then(|c| c.against.as_deref()))
     {
         out.push(Notice { kind: Kind::Target, key: TARGET, chip: chip.clone(), title: capital(&chip), detail: vec![detail], caveat: false, action: None, busy: false });
     }
@@ -258,7 +259,7 @@ pub(super) fn body(k: &Kit, notices: &[Notice]) -> El {
 impl Rundr {
     /// Takes `event` into the popover's machine; true when what is drawn changed.
     fn change_notices_event(&mut self, event: popover::Event) -> bool {
-        !popover::step(&mut self.change_notices, event).is_empty()
+        !popover::step(&mut self.changes.notices, event).is_empty()
     }
 
     /// Closes the popover (a no-op where it is closed).
@@ -279,7 +280,7 @@ impl Rundr {
 
     /// What the poll tells the popover: which view is in front and whether it has notices. An open popover whose notices are gone closes there and then.
     pub fn change_notices_seen(&mut self) -> bool {
-        if !self.change_notices.is_open() {
+        if !self.changes.notices.is_open() {
             return false;
         }
         let front = self.change_front().map(str::to_owned);
@@ -289,6 +290,6 @@ impl Rundr {
 
     /// Whether the notices popover is open over the front view (it is open for it and the view still has notices).
     pub fn change_notices_showing(&self) -> bool {
-        self.change_front().is_some_and(|id| self.change_notices.is_open_for(id) && self.changes.get(id).is_some_and(|v| !list(self, v, id).is_empty()))
+        self.change_front().is_some_and(|id| self.changes.notices.is_open_for(id) && self.changes.get(id).is_some_and(|v| !list(self, v, id).is_empty()))
     }
 }

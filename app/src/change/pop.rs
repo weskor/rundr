@@ -2,7 +2,7 @@
 //! the place faint in the code's face and the first line after it), the summary and the repository search as dialogs (`summary`, `grep`). The keys of
 //! the notes' list are the view's (`j` `k` `Enter` `e` `d d` `Escape`), as they are for the dialog it replaces.
 
-use super::layers::Panel;
+use rundr_change::layers::Panel;
 use super::ChangeView;
 use crate::state::Rundr;
 use opencode_ui::palette::{Pal, kit};
@@ -20,7 +20,7 @@ const ROW: f32 = 32.0;
 
 /// The panels over Review: the notes as a popover, the summary and the repository search as dialogs.
 pub fn panels(s: &Rundr, v: &ChangeView, _k: &Kit, layer: &mut Vec<El>) {
-    match v.panel {
+    match v.writing.panel {
         Panel::Notes { active } => notes(s, v, active, layer),
         Panel::Summary { active } => layer.extend(super::summary::dialog(s, v, super::pal(s), active)),
         Panel::Grep => super::grep::dialog(s, v, super::pal(s), layer),
@@ -56,7 +56,7 @@ fn notes(s: &Rundr, v: &ChangeView, active: usize, layer: &mut Vec<El>) {
             r = r.child(text("unanchored").font(rune::TextStyle::new(11.0, 440.0).lh(16.0)).color(p.muted).single_line().key("unanchored"));
         }
         // Typed into an agent's terminal (`change::tellnotes`): a quiet mark, the same words as the card's.
-        if v.notes.get(n).is_some_and(|note| note.told.is_some()) {
+        if v.writing.notes.get(n).is_some_and(|note| note.told.is_some()) {
             r = r.child(text("sent to agent").font(rune::TextStyle::new(11.0, 440.0).lh(16.0)).color(p.muted).single_line().key("told"));
         }
         rows.push(r);

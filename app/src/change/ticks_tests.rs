@@ -1,8 +1,7 @@
-//! The marks of the commit picker computed from what was read in All changes (`commits::tick_of`, `origin_tallies`), and the tooltip of a line
+//! The marks of the commit picker computed from what was read in All changes (`rundr_change::commits::tick_of`, `origin_tallies`), and the tooltip of a line
 //! that counts as seen because its commit was read (`ChangeView::line_credit`), over the scene of three commits.
 
-use super::commitpick;
-use super::commits::{Tick, origin_tallies, tick_of};
+use rundr_change::commits::{Tick, origin_tallies, tick_of};
 use super::fixture_commits::{A, B, C, HEAD_RS};
 use super::tests::scene;
 use super::*;
@@ -10,10 +9,10 @@ use rundr_explain::model::CoverageFile;
 
 /// Marks every hunk of every counted file of the view as read.
 fn read_everything(v: &mut ChangeView) {
-    let index = v.index.clone().unwrap();
+    let index = v.subject.index.clone().unwrap();
     for file in &index.files {
         let hunks: Vec<usize> = (0..file.hunks.len()).collect();
-        v.cover.toggle_marked(&index, file, &hunks, 1.0);
+        v.reading.cover.toggle_marked(&index, file, &hunks, 1.0);
     }
 }
 
@@ -34,26 +33,26 @@ fn the_rule_ticks_a_commit_without_removed_lines_halves_one_with_and_leaves_the_
 fn the_tallies_count_the_added_lines_of_the_range_each_commit_introduced_and_how_many_are_seen() {
     let mut s = scene("tallies", "change-commits");
     let v = s.changes.get_mut("sp1").unwrap();
-    let index = v.index.clone().unwrap();
+    let index = v.subject.index.clone().unwrap();
     let (a, b, c) = (A.to_owned(), B.to_owned(), C.to_owned());
-    let table = |v: &ChangeView| v.commits.ticks(&index, &CoverageFile::default(), &Default::default());
+    let table = |v: &ChangeView| v.subject.commits.ticks(&index, &CoverageFile::default(), &Default::default());
     assert!(table(v).values().all(|t| *t == Tick::None), "nothing read");
-    let none = origin_tallies(&index, v.commits.table(), &CoverageFile::default(), &Default::default());
+    let none = origin_tallies(&index, v.subject.commits.table(), &CoverageFile::default(), &Default::default());
     assert_eq!([none[&a], none[&b], none[&c]], [(0, 13), (0, 9), (0, 5)], "27 lines: a1 wrote 13 of them, b2 9, c3 5");
     read_everything(v);
-    let all = origin_tallies(&index, v.commits.table(), &v.cover.file(), &Default::default());
+    let all = origin_tallies(&index, v.subject.commits.table(), &v.reading.cover.file(), &Default::default());
     assert_eq!([all[&a], all[&b], all[&c]], [(13, 13), (9, 9), (5, 5)]);
     // A line that does not count is not counted.
     let hunk = &index.files.iter().find(|f| f.path == HEAD_RS).unwrap().hunks[0];
     let line = hunk.lines.iter().position(|l| l.new_no == Some(9)).unwrap() as u32;
     let excluded: rundr_explain::coverage::Excluded = [(hunk.id.clone(), [line].into_iter().collect())].into();
-    assert_eq!(origin_tallies(&index, v.commits.table(), &CoverageFile::default(), &excluded)[&a], (0, 12));
+    assert_eq!(origin_tallies(&index, v.subject.commits.table(), &CoverageFile::default(), &excluded)[&a], (0, 12));
 }
 
 #[test]
 fn reading_all_of_the_range_ticks_the_commit_without_removed_lines_and_halves_the_others() {
     let mut s = scene("half", "change-commits");
-    let marks = |s: &Rundr| commitpick::entries(&s.changes["sp1"], rundr_core::model::now_ms()).into_iter().filter(|e| since::kind_of_id(&e.id).is_none()).map(|e| (e.short, e.done, e.half)).collect::<Vec<_>>();
+    let marks = |s: &Rundr| crate::change::commitpick::entries(&s.changes["sp1"], rundr_core::model::now_ms()).into_iter().filter(|e| rundr_change::since::kind_of_id(&e.id).is_none()).map(|e| (e.short, e.done, e.half)).collect::<Vec<_>>();
     assert!(marks(&s).iter().all(|(_, done, half)| !done && !half));
     read_everything(s.changes.get_mut("sp1").unwrap());
     // c3 and b2 removed a line each; a1 removed none.

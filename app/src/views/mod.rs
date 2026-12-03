@@ -10,6 +10,7 @@ pub mod main_area;
 pub mod overlays;
 pub mod palette;
 mod palette_about;
+pub mod held_edit;
 pub mod send_refused;
 pub mod why_terminal;
 pub mod sidebar;
@@ -163,7 +164,7 @@ fn keys_stay_with_the_view_when_the_file_jump_closes(s: &mut Rundr, ev: &rune::K
     if s.change_menu_open() {
         return s.menu_key(ev, tx);
     }
-    if ev.key == rune::Key::Escape && s.change_picker.is_open() {
+    if ev.key == rune::Key::Escape && s.changes.picker.is_open() {
         tx.blur();
     }
     false

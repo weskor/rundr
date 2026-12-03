@@ -9,281 +9,17 @@
 //!
 //! The tree never marks anything as read: selecting a file is a jump (`ChangeView::goto_file`, or the whole-file buffer for a file
 //! the change does not touch), and what lands in view counts after the usual dwell, only once a key has been pressed in the view.
+use super::ext::*;
+use rundr_change::tree::{FILTER, KEY, Node, Pref, Scope, layout};
 
 use rundr_settings::seq::Act;
-use super::rows::{self, Row};
-use super::layout::PANEL_W;
-use super::{ChangeView, Mode};
+use rundr_change::rows::{self};
+use super::ChangeView;
+use rundr_change::Mode;
 use crate::state::Rundr;
 use rune::{Key, KeyEvent, TextEdit, Tx};
-use rune_kit::{FileNode, FileTree, TreeKey, TreeModel};
+use rune_kit::TreeKey;
 use rundr_explain::kinds::Kind;
-use rundr_explain::model::{DiffFile, DiffIndex, FileStatus};
-use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
-use std::ops::Range;
-
-/// The key of the tree's element: what its rows are scrolled in, and what a script finds it by.
-pub const KEY: &str = "change-tree";
-/// The key of the filter field: what focus goes to when `/` is pressed in the tree.
-pub const FILTER: &str = "change-tree-filter";
-
-/// The panel's width before the person drags it (the one width of every side panel), and the range a drag keeps it in.
-pub const DEFAULT_W: f32 = PANEL_W;
-pub const MIN_W: f32 = 200.0;
-pub const MAX_W: f32 = 420.0;
-/// A Change view narrower than this hides the tree (unless it was opened by hand).
-pub const SHOW_FROM: f32 = 900.0;
-/// The diff is never squeezed below this by the tree.
-pub const DIFF_MIN: f32 = 480.0;
-
-/// What the tree lists: the files of this change, or every file at the head of it.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Scope {
-    #[default]
-    Changed,
-    All,
-}
-
-/// Whether the person has said anything about showing the tree in a space: `Auto` shows it when there is room, `Shown` also when the
-/// view is narrow (as long as the diff keeps its minimum), `Hidden` never.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Pref {
-    #[default]
-    Auto,
-    Shown,
-    Hidden,
-}
-
-impl Pref {
-    pub fn is_auto(&self) -> bool {
-        *self == Pref::Auto
-    }
-}
-
-/// The saved width held to its range.
-pub fn clamp_width(w: f32) -> f32 {
-    w.clamp(MIN_W, MAX_W)
-}
-
-/// The width the tree is drawn at, or `None` when it is not: `card` is the width of the Change view (0 until it has been laid out, when
-/// there is room as far as anyone knows), `rail` the width of the steps' rail beside the diff (0 without one) and `saved` the width the
-/// person dragged it to. It hides itself in a view narrower than [`SHOW_FROM`] unless it was opened by hand, and is never drawn where
-/// the diff would be left with less than [`DIFF_MIN`]: it gives up width down to [`MIN_W`] first, then hides.
-pub fn width(card: f32, rail: f32, saved: f32, pref: Pref) -> Option<f32> {
-    if pref == Pref::Hidden {
-        return None;
-    }
-    let card = if card > 0.0 { card } else { f32::INFINITY };
-    if pref == Pref::Auto && card < SHOW_FROM {
-        return None;
-    }
-    let room = card - rail - DIFF_MIN;
-    (room >= MIN_W).then(|| clamp_width(saved).min(room))
-}
-
-/// What Review draws beside the diff, for a card `card` points wide (0 before the first layout: there is room as far as anyone knows), the tree's `saved` width
-/// and the person's `pref`: the tree's width, or `None` when it is not drawn. `Shown` and `Hidden` are the person's word and win; `Auto` draws it where the code
-/// keeps its [`CODE_MIN`].
-pub fn layout(card: f32, saved: f32, pref: Pref) -> Option<f32> {
-    width(card, 0.0, saved, pref)
-}
-
-/// A file's git status, as the tree marks it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Mark {
-    Added,
-    Modified,
-    Deleted,
-    Renamed,
-    TypeChanged,
-}
-
-impl Mark {
-    pub fn of(file: &DiffFile) -> Mark {
-        if file.typechange {
-            return Mark::TypeChanged;
-        }
-        match file.status {
-            FileStatus::Added => Mark::Added,
-            FileStatus::Modified => Mark::Modified,
-            FileStatus::Deleted => Mark::Deleted,
-            FileStatus::Renamed => Mark::Renamed,
-        }
-    }
-
-    pub fn word(self) -> &'static str {
-        match self {
-            Mark::Added => "Added",
-            Mark::Modified => "Modified",
-            Mark::Deleted => "Deleted",
-            Mark::Renamed => "Renamed",
-            Mark::TypeChanged => "Type changed",
-        }
-    }
-}
-
-/// What a row knows of its path. A file the change touches has a `mark`; a folder has how many such files lie beneath it.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Entry {
-    pub mark: Option<Mark>,
-    pub added: u32,
-    pub removed: u32,
-    /// A lock file, a deleted or binary file, one whose type changed, or any generated file: dimmed (the first are outside the totals; a generated file
-    /// that is not a lockfile still counts toward them).
-    pub dimmed: bool,
-    /// Folders: the changed files beneath it, however deep.
-    pub changed_files: u32,
-}
-
-impl Entry {
-    fn of(file: &DiffFile, kind: Kind) -> Entry {
-        let dimmed = !rundr_explain::coverage::is_countable(file) || kind == Kind::Generated;
-        Entry { mark: Some(Mark::of(file)), added: file.additions, removed: file.deletions, dimmed, changed_files: 0 }
-    }
-}
-
-pub type Node = FileNode<Entry>;
-pub type Model = TreeModel<Node>;
-
-/// The tree for `scope`: the files of the change, or those and every other file of `all` (the repository at the head). Folders come
-/// before files and names sort as people read them (case aside, numbers by value); a chain of folders with nothing else in them is one
-/// row (`crates/rundr-explain/src`); each folder carries how many changed files lie beneath it. The changed files' folders start open,
-/// and an `All` tree starts closed (`ChangeView::tree_follow` opens what it needs).
-pub fn model(index: Option<&DiffIndex>, scope: Scope, all: &[String], kinds: &HashMap<String, Kind>, hide_tests: bool) -> Model {
-    let kind = |file: &DiffFile| kinds.get(&file.path).copied().unwrap_or(Kind::Source);
-    // Hidden test files are left out of the files of the change; the `All` tree lists the repository, so it lists them (they are what a jump to a file asks for).
-    let hidden = |file: &DiffFile| hide_tests && scope == Scope::Changed && kind(file) == Kind::Tests;
-    let mut items: Vec<(String, Entry)> = index.map(|i| i.files.iter().filter(|f| !hidden(f)).map(|f| (f.path.clone(), Entry::of(f, kind(f)))).collect()).unwrap_or_default();
-    if scope == Scope::All {
-        let changed: HashSet<&str> = index.map(|i| i.files.iter().map(|f| f.path.as_str()).collect()).unwrap_or_default();
-        items.extend(all.iter().filter(|p| !changed.contains(p.as_str())).map(|p| (p.clone(), Entry::default())));
-    }
-    let mut model = FileTree::new().key(KEY).build(items);
-    let roots: Vec<String> = model.children(None).map(str::to_owned).collect();
-    for id in roots {
-        count_changed(&mut model, &id);
-    }
-    if scope == Scope::Changed {
-        model.expand_all();
-    }
-    model
-}
-
-/// Sets the folder counts beneath `id`; returns the changed files in it (1 for a changed file).
-fn count_changed(model: &mut Model, id: &str) -> u32 {
-    let kids: Vec<String> = model.children(Some(id)).map(str::to_owned).collect();
-    if kids.is_empty() && !model.get(id).is_some_and(|n| n.dir) {
-        return u32::from(model.get(id).and_then(|n| n.data.as_ref()).is_some_and(|e| e.mark.is_some()));
-    }
-    let n = kids.iter().map(|k| count_changed(model, k)).sum();
-    if let Some(node) = model.get_mut(id) {
-        node.data = Some(Entry { changed_files: n, ..Entry::default() });
-    }
-    n
-}
-
-/// Whether `path` matches what was typed in the filter: every word of it (split at spaces) is somewhere in the path, case aside.
-pub fn matches(path: &str, query: &str) -> bool {
-    let path = path.to_lowercase();
-    query.split_whitespace().all(|word| path.contains(&word.to_lowercase()))
-}
-
-/// The word of `query` that marks a file's name in its row: the first one that is in it.
-pub fn mark_in<'q>(name: &str, query: &'q str) -> Option<&'q str> {
-    let name = name.to_lowercase();
-    query.split_whitespace().find(|word| name.contains(&word.to_lowercase()))
-}
-
-/// The file being read, as the kit's state numbers files: the one under the cursor while the cursor is in view, else the one the
-/// first row in view belongs to (the one pinned in the sticky header). With nothing known to be in view, the cursor's.
-pub fn followed(rows: &[Row], cursor: usize, visible: &Range<usize>) -> Option<usize> {
-    let row = if visible.is_empty() || visible.contains(&cursor) { rows.get(cursor) } else { rows.get(visible.start) };
-    row.map(|r| r.file()).filter(|f| *f != usize::MAX)
-}
-
-/// What the tree keeps in a [`ChangeView`].
-pub struct Pane {
-    pub model: Model,
-    pub scope: Scope,
-    /// What the filter field holds.
-    pub query: String,
-    /// The kind the chips at the head of the tree narrowed it to (`None`: all of them): only the changed files have a kind, so it applies to the
-    /// `Changed` scope.
-    pub kind: Option<Kind>,
-    /// The file the tree last followed: it follows again when the file being read is another one, never while it is the same (so a row
-    /// the person moved to in the tree stays where it is until the diff goes to another file).
-    pub followed: Option<String>,
-    /// The Change view's width as it was last laid out; 0 until it has been.
-    pub card_w: f32,
-}
-
-impl Default for Pane {
-    fn default() -> Pane {
-        Pane { model: TreeModel::new().key(KEY), scope: Scope::Changed, query: String::new(), kind: None, followed: None, card_w: 0.0 }
-    }
-}
-
-impl ChangeView {
-    /// The tree built again for the index, the scope and the files at the head, with the filter applied. It follows the diff again
-    /// the next time the view is polled.
-    pub fn tree_rebuild(&mut self) {
-        self.tree.model = model(self.index.as_ref(), self.tree.scope, &self.files.paths, &self.kind_map, self.hide_tests);
-        self.tree.followed = None;
-        self.tree_filter();
-    }
-
-    /// Narrows the tree to the files the filter matches and, in the `Changed` scope, to the kind the chips chose (folders of matches stay), or shows
-    /// it all again. The kind narrows the tree only, never the diff.
-    pub fn tree_filter(&mut self) {
-        let query = self.tree.query.clone();
-        let kind = self.tree.kind.filter(|_| self.tree.scope == Scope::Changed);
-        if query.trim().is_empty() && kind.is_none() {
-            self.tree.model.clear_filter();
-        } else {
-            let kinds = &self.kind_map;
-            self.tree.model.filter(|n| !n.dir && matches(&n.path, &query) && kind.is_none_or(|k| kinds.get(&n.path) == Some(&k)));
-        }
-    }
-
-    /// The path of the file being read: the open file buffer's, else the diff's file under the cursor or pinned in the sticky header
-    /// ([`followed`]).
-    pub fn followed_path(&self) -> Option<String> {
-        if let Some(buffer) = &self.buffer {
-            return Some(buffer.path.clone());
-        }
-        let f = followed(&self.rows, self.cursor, &self.visible)?;
-        self.diff.files().get(f).map(|file| file.path().to_owned())
-    }
-
-    /// Moves the cursor to the header of file `f` (as the kit numbers files), unfolding it, leaving the file buffer if one is open, and
-    /// scrolls it to the top of the view. False when the file is not in the rows.
-    pub fn goto_file(&mut self, f: usize, tx: &mut Tx) -> bool {
-        if self.buffer.is_some() {
-            self.leave_buffer();
-        }
-        if self.diff.files().get(f).is_none() {
-            return false;
-        }
-        // A jump to a test file that is hidden shows it for this visit.
-        self.show_hidden(f);
-        if self.diff.collapsed(f) {
-            self.diff.set_collapsed(f, false);
-            self.rebuild_rows();
-        }
-        let Some(at) = rows::file_row(&self.rows, f) else { return false };
-        self.rail.focus = false;
-        self.cursor = at;
-        // Reveal first (the row may not be built), then hold it at the top of the view.
-        if let Some(key) = self.code_key_of(at) {
-            tx.scroll_into_view(key.clone());
-            tx.scroll_key_to(key, 0.0);
-        }
-        true
-    }
-}
-
 // ---- the window's side -----------------------------------------------------------------------------------------------
 
 impl Rundr {
@@ -294,13 +30,13 @@ impl Rundr {
             return None;
         }
         let pref = self.ui.change.get(space).map_or(Pref::Auto, |c| c.tree);
-        layout(v.tree.card_w, self.ui.tree_width, pref)
+        layout(v.browse.tree.card_w, self.ui.tree_width, pref)
     }
 
     /// The Change view's width, as laid out.
     pub fn change_card_laid_out(&mut self, space: &str, w: f32, tx: &mut Tx) {
         match self.changes.get_mut(space) {
-            Some(v) if (v.tree.card_w - w).abs() > 0.5 => v.tree.card_w = w,
+            Some(v) if (v.browse.tree.card_w - w).abs() > 0.5 => v.browse.tree.card_w = w,
             _ => tx.live_only(),
         }
     }
@@ -317,7 +53,7 @@ impl Rundr {
             tx.blur();
         }
         if let Some(v) = self.changes.get_mut(id) {
-            v.tree.followed = None;
+            v.browse.tree.followed = None;
         }
         if !shown && !sheet_view && self.changes.get(id).is_some_and(|v| self.change_tree_width(v, id).is_none()) {
             self.toast("File tree", "There is not enough room beside the diff. Make the window wider.", false, None);
@@ -336,7 +72,7 @@ impl Rundr {
             self.change_tree_toggle(id, tx);
         }
         if let Some(v) = self.changes.get_mut(id) {
-            v.rail.focus = false;
+            v.lesson.rail.focus = false;
         }
         tx.focus(KEY, true);
         true
@@ -347,15 +83,15 @@ impl Rundr {
     pub fn change_tree_follow(&mut self, id: &str, tx: &mut Tx) -> bool {
         let shown = self.changes.get(id).is_some_and(|v| self.change_tree_width(v, id).is_some());
         let Some(v) = self.changes.get_mut(id) else { return false };
-        if !shown || v.tree.model.is_filtering() {
+        if !shown || v.browse.tree.model.is_filtering() {
             return false;
         }
         let Some(path) = v.followed_path() else { return false };
-        if v.tree.followed.as_deref() == Some(path.as_str()) {
+        if v.browse.tree.followed.as_deref() == Some(path.as_str()) {
             return false;
         }
-        v.tree.model.reveal(&path, tx);
-        v.tree.followed = Some(path);
+        v.browse.tree.model.reveal(&path, tx);
+        v.browse.tree.followed = Some(path);
         true
     }
 
@@ -364,10 +100,10 @@ impl Rundr {
     pub fn change_tree_select(&mut self, path: &str, tx: &mut Tx) {
         let Some(id) = self.change_front().map(str::to_owned) else { return };
         let Some(v) = self.changes.get_mut(&id) else { return };
-        if v.tree.model.get(path).is_none_or(|n| n.dir) {
+        if v.browse.tree.model.get(path).is_none_or(|n| n.dir) {
             return;
         }
-        match v.diff.file_index(path) {
+        match v.body.diff.file_index(path) {
             Some(f) => {
                 v.goto_file(f, tx);
                 self.change_remember(tx);
@@ -385,12 +121,12 @@ impl Rundr {
         let Some(id) = self.change_front().map(str::to_owned) else { return };
         let ask = {
             let Some(v) = self.changes.get_mut(&id) else { return };
-            if v.tree.scope == to {
+            if v.browse.tree.scope == to {
                 return;
             }
-            v.tree.scope = to;
+            v.browse.tree.scope = to;
             v.tree_rebuild();
-            to == Scope::All && matches!(v.files.state, super::files::Files::NotAsked | super::files::Files::Failed(_))
+            to == Scope::All && matches!(v.browse.files.state, rundr_change::files::Files::NotAsked | rundr_change::files::Files::Failed(_))
         };
         if ask {
             self.change_load_files(&id);
@@ -401,36 +137,36 @@ impl Rundr {
     /// A chip at the head of the tree: it narrows the tree to the files of one kind (`None`: every kind). Only the tree: the diff keeps every file.
     pub fn change_tree_kind(&mut self, to: Option<Kind>, tx: &mut Tx) {
         if let Some(v) = self.change_front().map(str::to_owned).and_then(|id| self.changes.get_mut(&id)) {
-            v.tree.kind = to;
+            v.browse.tree.kind = to;
             v.tree_filter();
-            v.tree.followed = None;
+            v.browse.tree.followed = None;
         }
         tx.blur();
     }
 
     /// A key typed in the filter field.
     pub fn change_tree_filter_edited(&mut self) {
-        let text = self.change_tree_edit.text.clone();
+        let text = self.changes.tree_edit.text.clone();
         if let Some(v) = self.change_front().map(str::to_owned).and_then(|id| self.changes.get_mut(&id)) {
-            v.tree.query = text;
+            v.browse.tree.query = text;
             v.tree_filter();
-            v.tree.followed = None;
+            v.browse.tree.followed = None;
         }
     }
 
     /// Escape in the filter field: what was typed goes, the whole tree is back, and the keys go to the diff.
     pub fn change_tree_filter_clear(&mut self, tx: &mut Tx) {
-        self.change_tree_edit = TextEdit::new(String::new());
+        self.changes.tree_edit = TextEdit::new(String::new());
         self.change_tree_filter_edited();
         tx.blur();
     }
 
     /// `/` in the tree: the filter field takes the keys, with what it held selected.
     fn change_tree_filter_open(&mut self, tx: &mut Tx) {
-        let query = self.change_front().and_then(|id| self.changes.get(id)).map(|v| v.tree.query.clone()).unwrap_or_default();
-        self.change_tree_edit = TextEdit::new(query);
-        self.change_tree_edit.anchor = 0;
-        self.change_tree_edit.focused = true;
+        let query = self.change_front().and_then(|id| self.changes.get(id)).map(|v| v.browse.tree.query.clone()).unwrap_or_default();
+        self.changes.tree_edit = TextEdit::new(query);
+        self.changes.tree_edit.anchor = 0;
+        self.changes.tree_edit.focused = true;
         tx.focus(FILTER, false);
     }
 
@@ -441,7 +177,7 @@ impl Rundr {
     pub fn change_tree_key(&mut self, ev: &KeyEvent, tx: &mut Tx) -> bool {
         let used = self.change_tree_key_used(ev, tx);
         if used && let Some(v) = self.change_front().map(str::to_owned).and_then(|id| self.changes.get_mut(&id)) {
-            v.started = true;
+            v.reading.started = true;
         }
         used
     }
@@ -475,7 +211,7 @@ impl Rundr {
             _ => return false,
         };
         let Some(v) = self.changes.get_mut(&id) else { return false };
-        match v.tree.model.handle_key(&KeyEvent { key, mods: m }, Node::label, tx) {
+        match v.browse.tree.model.handle_key(&KeyEvent { key, mods: m }, Node::label, tx) {
             TreeKey::Ignored => false,
             TreeKey::Handled => true,
             TreeKey::Open(path) => {
@@ -495,62 +231,37 @@ impl Rundr {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::change::fixture;
-    use rundr_explain::model::{DiffFile, FileStatus};
+/// The methods of the view the window keeps (they scroll it or touch the state only it has); the model's are `rundr_change::Change`'s.
+pub trait TreeExt {
+    /// Moves the cursor to the header of file `f` (as the kit numbers files), unfolding it, leaving the file buffer if one is open, and
+    /// scrolls it to the top of the view. False when the file is not in the rows.
+    fn goto_file(&mut self, f: usize, tx: &mut Tx) -> bool;
+}
 
-    fn file(path: &str, status: FileStatus, adds: u32, dels: u32) -> DiffFile {
-        DiffFile { path: path.to_owned(), old_path: None, status, binary: false, is_lock: false, typechange: false, additions: adds, deletions: dels, hunks: Vec::new() }
-    }
-
-    /// The visible rows top to bottom: `name` for a file, `name/` for a folder, indented by depth.
-    fn outline(m: &Model) -> Vec<String> {
-        (0..m.visible_len())
-            .filter_map(|r| m.visible_id(r).map(|id| (id.to_owned(), m.get(id).unwrap(), m.depth(id).unwrap())))
-            .map(|(_, n, depth)| format!("{}{}{}", " ".repeat(depth as usize), n.name, if n.dir { "/" } else { "" }))
-            .collect()
-    }
-
-    #[test]
-    fn the_fixture_change_is_a_tree_of_two_levels_with_each_file_s_status_and_counts() {
-        let m = model(Some(&fixture::index()), Scope::Changed, &[], &HashMap::new(), false);
-        // `src/review` is the only folder under `src`, so the two are one row; folders first, then files, case aside.
-        assert_eq!(outline(&m), ["src/review/", " fold.rs", " legacy.rs", " parse.rs", "Cargo.lock"]);
-        let at = |p: &str| m.get(p).and_then(|n| n.data.clone()).unwrap_or_else(|| panic!("{p}"));
-        assert_eq!((at(fixture::PARSE).mark, at(fixture::PARSE).added, at(fixture::PARSE).removed), (Some(Mark::Modified), 4, 3));
-        assert_eq!(at(fixture::FOLD).mark, Some(Mark::Renamed));
-        assert_eq!(at(fixture::LEGACY).mark, Some(Mark::Deleted));
-        assert!(at(fixture::LEGACY).dimmed && at(fixture::LOCK).dimmed, "deleted and lock files are outside the totals");
-        assert!(!at(fixture::PARSE).dimmed && !at(fixture::FOLD).dimmed);
-        // The folder says how many changed files are beneath it.
-        assert_eq!(at("src/review").changed_files, 3);
-    }
-
-    #[test]
-    fn every_kind_of_file_has_its_mark_and_a_type_change_is_not_a_modification() {
-        let mut typed = file("link", FileStatus::Modified, 1, 1);
-        typed.typechange = true;
-        let kinds = [
-            (file("a", FileStatus::Added, 1, 0), Mark::Added, false),
-            (file("m", FileStatus::Modified, 1, 0), Mark::Modified, false),
-            (file("d", FileStatus::Deleted, 0, 4), Mark::Deleted, true),
-            (file("r", FileStatus::Renamed, 0, 0), Mark::Renamed, false),
-            (typed, Mark::TypeChanged, true),
-        ];
-        for (file, mark, dimmed) in kinds {
-            let entry = Entry::of(&file, Kind::Source);
-            assert_eq!((entry.mark, entry.dimmed), (Some(mark), dimmed), "{}", file.path);
+impl TreeExt for ChangeView {
+    /// Moves the cursor to the header of file `f` (as the kit numbers files), unfolding it, leaving the file buffer if one is open, and
+    /// scrolls it to the top of the view. False when the file is not in the rows.
+    fn goto_file(&mut self, f: usize, tx: &mut Tx) -> bool {
+        if self.browse.buffer.is_some() {
+            self.leave_buffer();
         }
-        let mut lock = file("Cargo.lock", FileStatus::Modified, 3, 3);
-        lock.is_lock = true;
-        let mut binary = file("logo.png", FileStatus::Added, 0, 0);
-        binary.binary = true;
-        assert!(Entry::of(&lock, Kind::Source).dimmed && Entry::of(&binary, Kind::Source).dimmed);
-        // A generated file that is not a lockfile still counts toward the totals, and is drawn dimmed like one.
-        let generated = file("dist/app.min.js", FileStatus::Added, 4, 0);
-        assert!(Entry::of(&generated, Kind::Generated).dimmed && !Entry::of(&generated, Kind::Source).dimmed);
+        if self.body.diff.files().get(f).is_none() {
+            return false;
+        }
+        // A jump to a test file that is hidden shows it for this visit.
+        self.show_hidden(f);
+        if self.body.diff.collapsed(f) {
+            self.body.diff.set_collapsed(f, false);
+            self.rebuild_rows();
+        }
+        let Some(at) = rows::file_row(&self.body.rows, f) else { return false };
+        self.lesson.rail.focus = false;
+        self.nav.cursor = at;
+        // Reveal first (the row may not be built), then hold it at the top of the view.
+        if let Some(key) = self.code_key_of(at) {
+            tx.scroll_into_view(key.clone());
+            tx.scroll_key_to(key, 0.0);
+        }
+        true
     }
-
 }

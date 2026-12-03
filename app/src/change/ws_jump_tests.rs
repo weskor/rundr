@@ -5,8 +5,8 @@
 //! the words of the rows that are drawn, so it never looks inside a bar, a collapsed file or a hunk that is folded (it finds the bar by its own
 //! words, as it finds the bar of unmodified lines by "unmodified"). Nothing jumps to a row that is not there.
 
-use super::fixture_ws::{self, Reading};
-use super::rows::Row;
+use rundr_change::fixture_ws::{self, Reading};
+use rundr_change::rows::Row;
 use super::tests::home;
 use super::*;
 
@@ -21,7 +21,7 @@ fn hidden(name: &str) -> ChangeView {
 }
 
 fn at(v: &ChangeView, row: Row) -> usize {
-    v.rows.iter().position(|r| *r == row).unwrap_or_else(|| panic!("no row {row:?}"))
+    v.body.rows.iter().position(|r| *r == row).unwrap_or_else(|| panic!("no row {row:?}"))
 }
 
 fn line(f: u32, h: u32, i: u32) -> Row {
@@ -33,7 +33,7 @@ fn a_removed_whitespace_half_is_its_added_partner_s_row_and_a_folded_hunk_has_no
     let mut v = hidden("wsj-rows");
     // The reindented block: lines 2..=5 are removed, 6..=9 are their added twins, which are the rows.
     for (removed, added) in [(2u32, 6u32), (3, 7), (4, 8), (5, 9)] {
-        assert!(!v.rows.contains(&line(0, 0, removed)), "line {removed} is drawn with its partner");
+        assert!(!v.body.rows.contains(&line(0, 0, removed)), "line {removed} is drawn with its partner");
         assert_eq!(v.line_row(0, 0, removed), Some(at(&v, line(0, 0, added))), "line {removed} is the row of line {added}");
         assert_eq!(v.line_row(0, 0, added), Some(at(&v, line(0, 0, added))));
         assert_eq!(v.quiet_partner(0, 0, removed as usize), Some(added));
@@ -43,7 +43,7 @@ fn a_removed_whitespace_half_is_its_added_partner_s_row_and_a_folded_hunk_has_no
     assert_eq!(v.line_row(0, 0, 11), Some(at(&v, line(0, 0, 11))));
     assert_eq!(v.row_lines(0, 0, 11), [11]);
     // The second hunk is one bar: none of its lines is a row, so the row lookup says so (the jump opens the bar first).
-    assert!(v.rows.contains(&Row::Ws { f: 0, h: 1 }));
+    assert!(v.body.rows.contains(&Row::Ws { f: 0, h: 1 }));
     assert_eq!(v.line_row(0, 1, 4), None);
     assert_eq!(v.line_row(0, 1, 2), None);
     // Shown, every line is its own row.

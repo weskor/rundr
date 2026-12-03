@@ -5,8 +5,8 @@
 //! nothing) and the one filled `Send 5 comments`. A send that goes on is a Normal dialog with its ring and `Cancel` until the last step; one that failed says
 //! what happened and what was taken away, with `Open request` where drafts were left, and `Close`.
 
-use super::caveat;
-use super::send::{Phase, Sending, comments, notes_as_comments};
+use rundr_ui::caveat;
+use rundr_change::send::{Phase, Sending, comments, notes_as_comments};
 use rundr_ui::dialog::{self, Spec, cancel, primary};
 use super::dialogs::window;
 use rundr_ui::dialog::focusable;
@@ -20,8 +20,7 @@ use rune_kit::{Checkbox, Markdown, MarkdownStyle};
 use rundr_explain::forge;
 use rundr_explain::forge::post::{Place, PostError, Progress, Why};
 use rundr_ui::layout::space;
-use super::overview;
-use super::send::Ready;
+use rundr_change::send::Ready;
 use rune_kit::{Button, ButtonVariant, Kit};
 use rundr_explain::model::Note;
 
@@ -31,7 +30,7 @@ const BODY: rune::TextStyle = rune::TextStyle::new(13.0, 440.0).lh(20.0).trackin
 
 /// The dialog of the send in `Rundr.send`, in whatever phase it is.
 pub fn dialog(s: &Rundr, p: &'static Pal) -> Vec<El> {
-    let Some(send) = s.send.as_ref() else { return Vec::new() };
+    let Some(send) = s.changes.send.as_ref() else { return Vec::new() };
     match &send.phase {
         Phase::Preview => preview(s, p, send),
         Phase::Working { progress, cancel } => working(s, p, send, *progress, cancel.load(std::sync::atomic::Ordering::SeqCst)),
@@ -128,7 +127,7 @@ fn failed(s: &Rundr, p: &'static Pal, send: &Sending, error: &PostError) -> Vec<
     let url = forge::safe_url(&plan.url, &plan.host).map(str::to_owned);
     let mut spec = Spec::new("send-review-failed", error.title(), DialogSize::Normal, Rundr::change_send_dismiss).own_keys().body(text(error.explain()).font(UI.lh(20.0)).color(p.text).wrap().selectable(true).key("send-failure"));
     if let Some(url) = url.filter(|_| error.drafts_left() > 0) {
-        spec = spec.lead(focusable(p, ghost_button(p, "send-open", "Open request").on_press(move |_s: &mut Rundr| super::overview::open_url(&url))));
+        spec = spec.lead(focusable(p, ghost_button(p, "send-open", "Open request").on_press(move |_s: &mut Rundr| crate::hosts::overview::open_url(&url))));
     }
     spec = spec.button(focusable(p, cancel(p, "send-cancel", "Close", Rundr::change_send_cancel)).autofocus());
     dialog::layer(s, p, window(s), spec)
@@ -142,7 +141,7 @@ pub const CAVEAT: &str = "caveat-send";
 pub fn sent_words(note: &Note, now_ms: u64) -> Option<String> {
     let mark = note.posted.as_ref()?;
     let then = forge::parse_time(&mark.at)?;
-    Some(format!("Sent {}{}", overview::ago(now_ms, then), if note.edited_since_posted() { " \u{b7} edited since" } else { "" }))
+    Some(format!("Sent {}{}", rundr_change::safe::ago(now_ms, then), if note.edited_since_posted() { " \u{b7} edited since" } else { "" }))
 }
 
 /// The "Send review…" button of a panel's footer, with what is wrong beside it when it is off: nothing at all while the setting is off. "Refresh first"
@@ -170,9 +169,9 @@ pub fn button(s: &Rundr, k: &Kit, space: &str) -> Option<El> {
         Ready::Refresh => {
             let why = "The request is not at the commit you read, so nothing can be placed on it. Refresh, then send.";
             button = button.help(why);
-            group = group.child(super::caveat::mark(k, CAVEAT, why));
+            group = group.child(rundr_ui::caveat::mark(k, CAVEAT, why));
         }
-        Ready::No(why) => group = group.child(super::caveat::mark(k, CAVEAT, why.clone())),
+        Ready::No(why) => group = group.child(rundr_ui::caveat::mark(k, CAVEAT, why.clone())),
     }
     Some(group.child(button))
 }

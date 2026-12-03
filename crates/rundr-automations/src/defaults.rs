@@ -34,7 +34,7 @@ pub fn all() -> Vec<Default> {
             server: "forge",
             event: "comment.created",
             args: vec![],
-            prompt: "Request {request}: {login} commented on {file}:{line}. The thread: {thread}. Address it on this branch. What to reply on the forge is for the person to say.",
+            prompt: "Request {request}: {login} commented. The thread: {thread}. Address it on this branch. What to reply on the forge is for the person to say.",
             notify: false,
         },
         Default {
@@ -78,6 +78,8 @@ pub fn definition(d: &Default, now: Ms) -> Definition {
         mode: Mode::Wait,
         catch_up: true,
         max_runs: None,
+        wait_turn: false,
+        tell_parent: false,
         status: Status::Paused,
         source: Source::Default { key: d.key.to_owned() },
         approval: None,

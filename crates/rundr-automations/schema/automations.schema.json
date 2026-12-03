@@ -238,6 +238,10 @@
             "$ref": "#/$defs/Status",
             "description": "The status a workspace starts with; a paused definition is paused in every workspace."
           },
+          "tellParent": {
+            "description": "**rundr**: see [`Request::tell_parent`].",
+            "type": "boolean"
+          },
           "time": {
             "$ref": "#/$defs/Times"
           },
@@ -247,6 +251,10 @@
           "tz": {
             "description": "The zone `at` and `cron` are read in, fixed at creation.",
             "type": "string"
+          },
+          "waitTurn": {
+            "description": "**rundr**: see [`Request::wait_turn`].",
+            "type": "boolean"
           }
         },
         "required": [
@@ -262,16 +270,16 @@
         "type": "object"
       },
       "Mode": {
-        "description": "**rundr**: what a prompt does once typed. New automations are `wait`.",
+        "description": "**rundr**: what a prompt does when its moment comes. New automations are `wait`.",
         "oneOf": [
           {
             "const": "wait",
-            "description": "Type it and wait for the person.",
+            "description": "Hold it for the person: nothing is typed into the terminal; the message is shown where they will see it, with Send, Edit and Discard.",
             "type": "string"
           },
           {
             "const": "enter",
-            "description": "Type it and press Enter: the agent acts on it.",
+            "description": "Send it (`terminal.send`: the core pastes it and presses Enter): the agent acts on it.",
             "type": "string"
           }
         ]
@@ -369,6 +377,13 @@
             "default": 3,
             "description": "How many tabs started for a fresh agent (`to: { subagent }`) may be open at once in one workspace; past it a run is skipped, with that reason.",
             "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "heldHours": {
+            "default": 24,
+            "description": "How many hours a message held for the person (wait mode) is kept before it expires; it is recorded as expired.",
+            "format": "uint64",
             "minimum": 0,
             "type": "integer"
           },
@@ -672,6 +687,7 @@
           "catchUp": true,
           "defaultMode": "wait",
           "freshTabsMax": 3,
+          "heldHours": 24,
           "history": 200,
           "run": true
         }
@@ -769,16 +785,16 @@
         ]
       },
       "Mode": {
-        "description": "**rundr**: what a prompt does once typed. New automations are `wait`.",
+        "description": "**rundr**: what a prompt does when its moment comes. New automations are `wait`.",
         "oneOf": [
           {
             "const": "wait",
-            "description": "Type it and wait for the person.",
+            "description": "Hold it for the person: nothing is typed into the terminal; the message is shown where they will see it, with Send, Edit and Discard.",
             "type": "string"
           },
           {
             "const": "enter",
-            "description": "Type it and press Enter: the agent acts on it.",
+            "description": "Send it (`terminal.send`: the core pastes it and presses Enter): the agent acts on it.",
             "type": "string"
           }
         ]
@@ -1000,8 +1016,22 @@
           "null"
         ]
       },
+      "tellParent": {
+        "description": "**rundr**: a fresh agent (`to: { subagent }`) tells this workspace's agent when it finishes (the core types a note into its parent). Off by default: nothing is typed.",
+        "type": [
+          "boolean",
+          "null"
+        ]
+      },
       "trigger": {
         "$ref": "#/$defs/Trigger"
+      },
+      "waitTurn": {
+        "description": "**rundr**: after a message went in, wait for the agent's turn to end and record how it ended (`terminal.wait`). No retry: only the fact.",
+        "type": [
+          "boolean",
+          "null"
+        ]
       }
     },
     "required": [

@@ -98,6 +98,10 @@ fn on_ime(s: &mut Rundr, ime: &Ime, _tx: &mut Tx) -> bool {
 
 fn on_focus(s: &mut Rundr, active: bool, tx: &mut Tx) {
     s.window_active = active;
+    // A recording does not go on in a window that is not the one the person is at.
+    if !active {
+        rundr_feature_dictation::blur(s);
+    }
     // Back from a terminal where a login may have been made, or a CLI installed: what the Walkthrough card says will be used is asked again.
     if active {
         s.forget_walk_plan();

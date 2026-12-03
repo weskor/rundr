@@ -12,19 +12,20 @@
 //! - **Keys.** `]c` and `[c` move between the page's blocks (the excerpts, the also-files, the questions), the arrows move inside one (the lines of an
 //!   excerpt, the rows of a list), `Enter` and `o` act on what has the cursor, `c` writes a note on a focused line. Nothing here starts a generation.
 
+use super::ext::*;
 use rundr_settings::seq::Act;
-use super::steps;
-use rundr_automations::ask::{place_text, question_text};
+use rundr_change::steps;
+use rundr_automations::ask::question_text;
 use rundr_explain::model::ExcerptRef;
-use super::walk::Arrival;
-use super::{ChangeView, Mode};
+use rundr_change::walk::Arrival;
+use super::ChangeView;
+use rundr_change::Mode;
 use rundr_settings::WalkLayout;
 use crate::state::Rundr;
 use rune::{Live, Tx};
 use rundr_explain::model::Step;
 use std::cell::Cell;
 use std::collections::BTreeSet;
-use std::ops::Range;
 use std::rc::Rc;
 
 /// The Change card's width under which the steps' rail folds into a dropdown of the strip's "Step n of m".
@@ -253,100 +254,6 @@ impl State {
 }
 
 // ---- the view's side ------------------------------------------------------------------------------------------------------------------
-
-impl ChangeView {
-    /// The page the walkthrough is on: the step's number, or one past the last for the rest.
-    pub fn read_page(&self) -> usize {
-        if self.walk.closing { self.steps().len() } else { self.walk.step.min(self.steps().len().saturating_sub(1)) }
-    }
-
-    /// What the footer's button does on this page.
-    pub fn read_next(&self) -> Next<'_> {
-        next_of(self.walk.step, self.steps(), !self.rest().is_empty(), self.walk.closing)
-    }
-
-    /// The things each list of this page's step holds (nothing on the rest page).
-    pub fn read_lists(&self) -> Lists {
-        let Some(step) = self.steps().get(self.walk.step).filter(|_| !self.walk.closing) else { return Lists::default() };
-        Lists { lines: step.excerpts().map(|e| line_count(self, &e) as u32).collect(), also: step.also.len(), questions: step.questions.len() }
-    }
-
-    /// The cursor, where this page has one.
-    pub fn read_cursor(&self) -> Option<Stop> {
-        let (page, _) = self.read.page?;
-        (page == self.read_page()).then_some(self.read.cursor).flatten()
-    }
-
-    /// Where an excerpt of the step starts and ends in its file, for the reference a question carries: the numbers of the first and the last line
-    /// of it that have one (the new side's where there is one), none where the hunk is not in this diff.
-    pub fn place_of(&self, e: &ExcerptRef) -> String {
-        let lines = self.excerpt_place(e).and_then(|(f, h)| {
-            let hunk = self.diff.files().get(f as usize)?.hunks.get(h as usize)?;
-            let (from, to) = super::steps::span(e, hunk.lines.len())?;
-            let numbers = |range: Range<u32>| -> Vec<u32> { range.filter_map(|at| hunk.lines.get(at as usize).and_then(|l| l.new.or(l.old))).collect() };
-            let all = numbers(from..to + 1);
-            Some((*all.first()?, *all.last()?))
-        });
-        place_text(e.path, lines)
-    }
-
-    /// The reference of step `n`: its number, title and first excerpt's place.
-    pub fn read_reference(&self, n: usize) -> Option<String> {
-        let step = self.steps().get(n)?;
-        let place = step.excerpt_at(0).map(|e| self.place_of(&e)).unwrap_or_default();
-        Some(reference(n + 1, &step.title, &place))
-    }
-
-    /// Looks at the excerpts in view at `now` (`active`: the window is active and nothing floats over the view) and marks the changed lines of each
-    /// one that has been in the viewport for `dwell` seconds, once for an arrival. Only a manual arrival counts, and never the rest page. True when
-    /// coverage changed.
-    pub fn read_watch(&mut self, active: bool, now: f64, dwell: f64) -> bool {
-        let page = self.read_page();
-        self.read.enter(page, self.walk.epoch);
-        let step = self.walk.step;
-        if !active || self.walk.arrival != Arrival::Manual || self.walk.closing || self.steps().get(step).is_none() {
-            self.read.since = [None; MAX_BLOCKS];
-            return false;
-        }
-        let view = self.read.frame.view.get();
-        let count = self.steps()[step].excerpt_count().min(MAX_BLOCKS);
-        let mut changed = false;
-        for i in 0..count {
-            if self.read.done[i] {
-                continue;
-            }
-            if !in_view(self.read.frame.blocks[i].get(), view) {
-                self.read.since[i] = None;
-                continue;
-            }
-            let since = *self.read.since[i].get_or_insert(now);
-            if now >= since + dwell {
-                self.read.done[i] = true;
-                self.read.since[i] = None;
-                changed |= self.mark_excerpt(step, i, now);
-            }
-        }
-        changed
-    }
-
-    /// When the first excerpt in view is due to be marked, on the window's clock.
-    pub fn read_next_due(&self, dwell: f64) -> Option<f64> {
-        self.read.since.iter().flatten().map(|since| *since + dwell).min_by(f64::total_cmp)
-    }
-
-    /// The rows of the unfolded also-files that are in view, as Review's own dwell reads rows.
-    pub fn read_rows_in_view(&self) -> Vec<super::rows::Row> {
-        self.read.visible.iter().filter_map(|i| self.rows.get(*i).copied()).collect()
-    }
-
-    /// The kit's file of also-file `j` of the step on this page.
-    pub fn also_file(&self, j: usize) -> Option<usize> {
-        let step = self.steps().get(self.walk.step)?;
-        self.diff.file_index(&step.also.get(j)?.path)
-    }
-
-}
-
 // ---- the window's side ----------------------------------------------------------------------------------------------------------------
 
 impl Rundr {
@@ -358,13 +265,13 @@ impl Rundr {
     /// A press outside the steps' dropdown: it closes.
     pub fn change_close_steps(&mut self) {
         if let Some(v) = self.change_front().map(str::to_owned).and_then(|id| self.changes.get_mut(&id)) {
-            v.rail.focus = false;
+            v.lesson.rail.focus = false;
         }
     }
 
     /// A key's act in the Walkthrough (both layouts): while the steps' dropdown is open it has the keys that move and pick; `true` when it took the act.
     pub(super) fn walk_rail_key(&mut self, id: &str, act: Act, tx: &mut Tx) -> bool {
-        if !self.changes.get(id).is_some_and(|v| v.rail.focus && (rail_folded(v.tree.card_w) || !self.walk_is_read())) {
+        if !self.changes.get(id).is_some_and(|v| v.lesson.rail.focus && (rail_folded(v.browse.tree.card_w) || !self.walk_is_read())) {
             return false;
         }
         match act {
@@ -375,10 +282,10 @@ impl Rundr {
                 true
             }
             Act::Activate => {
-                let item = self.changes.get(id).and_then(|v| v.rail_items().get(v.rail.cursor).copied());
+                let item = self.changes.get(id).and_then(|v| v.rail_items().get(v.lesson.rail.cursor).copied());
                 match item {
-                    Some(super::rest::RailItem::Step(n)) => self.walk_goto(n, tx),
-                    Some(super::rest::RailItem::Group(_)) => self.walk_rest_page(tx),
+                    Some(rundr_change::rest::RailItem::Step(n)) => self.walk_goto(n, tx),
+                    Some(rundr_change::rest::RailItem::Group(_)) => self.walk_rest_page(tx),
                     _ => {}
                 }
                 true
@@ -392,8 +299,8 @@ impl Rundr {
     pub fn change_steps_dropdown(&mut self) {
         let Some(v) = self.change_front().map(str::to_owned).and_then(|id| self.changes.get_mut(&id)) else { return };
         if v.mode == Mode::Walkthrough {
-            v.rail.cursor = if v.walk.closing { v.steps().len() } else { v.walk.step };
-            v.rail.focus = !v.rail.focus;
+            v.lesson.rail.cursor = if v.lesson.walk.closing { v.steps().len() } else { v.lesson.walk.step };
+            v.lesson.rail.focus = !v.lesson.rail.focus;
         } else {
             v.toggle_rail();
         }
@@ -404,10 +311,10 @@ impl Rundr {
         let now = tx.clock();
         let Some(id) = self.change_front().map(str::to_owned) else { return };
         let Some(v) = self.changes.get_mut(&id).filter(|v| v.walk_ready() && !v.rest().is_empty()) else { return };
-        v.walk.update(now);
-        v.walk.goto(v.steps().len() - 1, Arrival::Manual, now);
-        v.walk.close();
-        v.rail.focus = false;
+        v.lesson.walk.update(now);
+        v.lesson.walk.goto(v.steps().len() - 1, Arrival::Manual, now);
+        v.lesson.walk.close();
+        v.lesson.rail.focus = false;
         self.speech_sync(tx);
     }
 
@@ -434,9 +341,9 @@ impl Rundr {
     pub fn change_reading_read(&self) -> bool {
         self.window_active
             && self.overlays.is_empty()
-            && !self.change_picker.is_open()
-            && !self.change_commits.is_open()
-            && self.change_front().and_then(|id| self.changes.get(id)).is_some_and(|v| v.started && v.mode == Mode::Walkthrough && v.walk_ready() && !v.walk.closing && v.compose.is_none())
+            && !self.changes.picker.is_open()
+            && !self.changes.commits_pick.is_open()
+            && self.change_front().and_then(|id| self.changes.get(id)).is_some_and(|v| v.reading.started && v.mode == Mode::Walkthrough && v.walk_ready() && !v.lesson.walk.closing && v.writing.compose.is_none())
     }
 
     /// `change.walk` with `layout`, `layout-read` or `layout-play`: the layout of Walkthrough mode, remembered in settings.json. The step stays.
@@ -449,11 +356,11 @@ impl Rundr {
         self.write_settings();
         let now = tx.clock();
         for v in self.changes.values_mut() {
-            v.read.reset();
-            v.walk.pause(now);
-            v.walk.unwatch();
+            v.views.read.reset();
+            v.lesson.walk.pause(now);
+            v.lesson.walk.unwatch();
             v.unwatch();
-            v.pan.forget();
+            v.views.pan.forget();
         }
         self.speech_sync(tx);
         self.change_remember(tx);
@@ -468,9 +375,9 @@ impl Rundr {
     /// Scrolls the page by `by` points or to `to`, and keeps what the frame knows of it.
     pub(super) fn read_scroll(&mut self, id: &str, by: Option<f32>, to: Option<f32>, tx: &mut Tx) {
         let Some(v) = self.changes.get_mut(id) else { return };
-        let [offset, max, view] = v.read.frame.scroll.get();
+        let [offset, max, view] = v.views.read.frame.scroll.get();
         let y = to.unwrap_or(offset + by.unwrap_or(0.0)).clamp(0.0, max.max(0.0));
-        v.read.frame.scroll.set([y, max, view]);
+        v.views.read.frame.scroll.set([y, max, view]);
         tx.scroll_to_y(scroll_key(v.read_page()), y);
     }
 
@@ -480,11 +387,11 @@ impl Rundr {
         match act {
             Act::Down | Act::Up => self.read_scroll(id, Some(if act == Act::Down { STEP } else { -STEP }), None, tx),
             Act::HalfDown | Act::HalfUp => {
-                let half = self.changes.get(id).map_or(0.0, |v| v.read.scroll()[2] / 2.0);
+                let half = self.changes.get(id).map_or(0.0, |v| v.views.read.scroll()[2] / 2.0);
                 self.read_scroll(id, Some(if act == Act::HalfDown { half } else { -half }), None, tx);
             }
             Act::Top | Act::Bottom => {
-                let end = self.changes.get(id).map_or(0.0, |v| v.read.scroll()[1]);
+                let end = self.changes.get(id).map_or(0.0, |v| v.views.read.scroll()[1]);
                 self.read_scroll(id, None, Some(if act == Act::Top { 0.0 } else { end }), tx);
             }
             Act::NextHunk | Act::PrevHunk => self.read_move(id, act == Act::NextHunk, true, tx),
@@ -498,12 +405,12 @@ impl Rundr {
         let Some(v) = self.changes.get_mut(id).filter(|v| v.walk_ready()) else { return };
         let lists = v.read_lists();
         let page = v.read_page();
-        v.read.enter(page, v.walk.epoch);
+        v.views.read.enter(page, v.lesson.walk.epoch);
         let from = v.read_cursor();
         let to = if blocks { block_step(&lists, from, forward) } else { list_step(&lists, from, forward) };
         let Some(to) = to else { return };
-        v.read.cursor = Some(to);
-        v.read.hot = v.steps().get(v.walk.step).and_then(|s| letter_of(s, to));
+        v.views.read.cursor = Some(to);
+        v.views.read.hot = v.steps().get(v.lesson.walk.step).and_then(|s| letter_of(s, to));
         tx.scroll_into_view(v.stop_key(to));
     }
 
@@ -521,7 +428,7 @@ impl Rundr {
             None => {
                 let now = tx.clock();
                 let Some(v) = self.changes.get_mut(id) else { return };
-                let closing = v.walk.closing;
+                let closing = v.lesson.walk.closing;
                 match if closing { v.open_rest_in_review(now, tx) } else { v.open_in_review(now, tx) } {
                     Ok(()) => self.change_remember(tx),
                     Err(message) => self.toast(if closing { "The rest" } else { "Step" }, message, true, None),
@@ -535,7 +442,7 @@ impl Rundr {
     pub fn read_open_excerpt(&mut self, id: &str, i: usize, tx: &mut Tx) {
         let now = tx.clock();
         let Some(v) = self.changes.get_mut(id) else { return };
-        let n = v.walk.step;
+        let n = v.lesson.walk.step;
         match v.open_excerpt_in_review(n, i, now, tx) {
             Ok(()) => self.change_remember(tx),
             Err(message) => self.toast("Step", message, true, None),
@@ -547,7 +454,7 @@ impl Rundr {
     pub fn read_open_also(&mut self, id: &str, j: usize, tx: &mut Tx) {
         let now = tx.clock();
         let Some(v) = self.changes.get_mut(id) else { return };
-        let path = v.steps().get(v.walk.step).and_then(|s| s.also.get(j)).map(|a| a.path.clone()).unwrap_or_default();
+        let path = v.steps().get(v.lesson.walk.step).and_then(|s| s.also.get(j)).map(|a| a.path.clone()).unwrap_or_default();
         let went = v.also_file(j).is_some_and(|f| v.open_file_in_review(f, now, tx));
         if went {
             self.change_remember(tx);
@@ -560,8 +467,8 @@ impl Rundr {
     /// lines has too (`ask_the_agent`, `requests::ask`): it is the person's own press, so it needs no automation, and it is typed into the
     /// agent's terminal (the person picks where there are several) with the same cleaning and no Enter, else it is put on the clipboard. Never starts a generation.
     pub fn read_ask(&mut self, id: &str, question: Option<usize>, tx: &mut Tx) {
-        let Some(v) = self.changes.get(id).filter(|v| v.walk_ready() && !v.walk.closing) else { return };
-        let n = v.walk.step;
+        let Some(v) = self.changes.get(id).filter(|v| v.walk_ready() && !v.lesson.walk.closing) else { return };
+        let n = v.lesson.walk.step;
         let Some(reference) = v.read_reference(n) else { return };
         let words = question.and_then(|q| v.steps().get(n).and_then(|s| s.questions.get(q))).cloned().unwrap_or_default();
         let text = question_text(&reference, &words);
@@ -580,9 +487,9 @@ impl Rundr {
     pub fn read_cursor_to(&mut self, stop: Stop) {
         if let Some(v) = self.change_front().map(str::to_owned).and_then(|id| self.changes.get_mut(&id)) {
             let page = v.read_page();
-            v.read.enter(page, v.walk.epoch);
-            v.read.cursor = Some(stop);
-            v.read.hot = v.steps().get(v.walk.step).and_then(|s| letter_of(s, stop));
+            v.views.read.enter(page, v.lesson.walk.epoch);
+            v.views.read.cursor = Some(stop);
+            v.views.read.hot = v.steps().get(v.lesson.walk.step).and_then(|s| letter_of(s, stop));
         }
     }
 
@@ -593,18 +500,18 @@ impl Rundr {
         let Some(Stop::Line(i, k)) = v.read_cursor() else {
             return self.toast("Notes", "Move to a line of an excerpt (the arrows) to write a note on it.", false, None);
         };
-        let Some(e) = v.steps().get(v.walk.step).and_then(|s| s.excerpt_at(i)) else { return };
+        let Some(e) = v.steps().get(v.lesson.walk.step).and_then(|s| s.excerpt_at(i)) else { return };
         let line = e.line_start + k;
         let Some((f, h)) = v.excerpt_place(&e) else {
             return self.toast("Notes", "This excerpt is not in this diff, so a note cannot be written on it.", false, None);
         };
-        let target = super::note::Target::Lines { f, h, start: line, end: line };
-        let existing = super::index_hunk(&v.index, &v.file_map, f as usize, h as usize).and_then(|(_, hunk)| v.notes.find(hunk, super::notes::Scope::Lines { start: line, end: line }));
+        let target = rundr_change::note::Target::Lines { f, h, start: line, end: line };
+        let existing = rundr_change::index_hunk(&v.subject.index, &v.body.file_map, f as usize, h as usize).and_then(|(_, hunk)| v.writing.notes.find(hunk, rundr_change::notes::Scope::Lines { start: line, end: line }));
         let seed = v.compose_open(target, existing);
         tx.scroll_into_view(READ_COMPOSE);
-        self.change_note_edit = rune::TextEdit::new(seed);
-        self.change_note_edit.focused = true;
-        tx.focus(super::ids::COMPOSE_INPUT, false);
+        self.changes.note_edit = rune::TextEdit::new(seed);
+        self.changes.note_edit.focused = true;
+        tx.focus(rundr_change::ids::COMPOSE_INPUT, false);
     }
 
     /// `d d` on a focused line: the note written on it is deleted (the same notes as Review's, one that was written in a commit's view is not
@@ -615,13 +522,13 @@ impl Rundr {
         let Some(Stop::Line(i, k)) = v.read_cursor() else {
             return self.toast("Notes", "Move to a line of an excerpt (the arrows) with a note on it to delete the note.", false, None);
         };
-        let Some(e) = v.steps().get(v.walk.step).and_then(|s| s.excerpt_at(i)) else { return };
+        let Some(e) = v.steps().get(v.lesson.walk.step).and_then(|s| s.excerpt_at(i)) else { return };
         let line = e.line_start + k;
         let Some((f, h)) = v.excerpt_place(&e) else { return };
-        let found = super::index_hunk(&v.index, &v.file_map, f as usize, h as usize).and_then(|(_, hunk)| v.notes.find(hunk, super::notes::Scope::Lines { start: line, end: line }));
+        let found = rundr_change::index_hunk(&v.subject.index, &v.body.file_map, f as usize, h as usize).and_then(|(_, hunk)| v.writing.notes.find(hunk, rundr_change::notes::Scope::Lines { start: line, end: line }));
         let Some(n) = found else { return self.toast("Notes", "No note under the cursor to delete.", false, None) };
-        if let Some((sha, _)) = v.notes.foreign_of(n) {
-            return self.toast("Notes", format!("Written in commit {}: delete it there.", super::commits::short(&sha)), false, None);
+        if let Some((sha, _)) = v.writing.notes.foreign_of(n) {
+            return self.toast("Notes", format!("Written in commit {}: delete it there.", rundr_change::commits::short(&sha)), false, None);
         }
         v.note_delete(n, now);
     }
@@ -629,28 +536,103 @@ impl Rundr {
 
 /// The key of the composer in the page.
 pub const READ_COMPOSE: &str = "read-compose";
-
-impl ChangeView {
-    /// Counts the changed lines of excerpt `i` of step `n` as seen, through the walkthrough (`via.walkthrough`). True when coverage changed.
-    pub fn mark_excerpt(&mut self, n: usize, i: usize, now: f64) -> bool {
-        let Some(excerpt) = self.steps().get(n).and_then(|s| s.excerpt_at(i)).filter(|e| !e.stale).map(|e| (e.hunk_id.to_owned(), e.line_start, e.line_end)) else { return false };
-        let Some(index) = self.index.as_ref() else { return false };
-        let Some((file, hunk)) = index.files.iter().find_map(|f| f.hunks.iter().find(|h| h.id == excerpt.0).map(|h| (f, h))) else { return false };
-        let probe = ExcerptRef { hunk_id: &excerpt.0, hunk_ref: "", path: "", line_start: excerpt.1, line_end: excerpt.2, excerpt: "", caption: "", notes: &[], stale: false };
-        let Some((from, to)) = super::steps::span(&probe, hunk.lines.len()) else { return false };
-        let lines: Vec<u32> = (from..=to).collect();
-        self.cover.mark_walkthrough(index, file, hunk, &lines, now)
-    }
-}
-
 /// How many lines of `excerpt` the page's code has: those of its hunk when the hunk is in the diff (the range held to it), else those of its own text.
 fn line_count(v: &ChangeView, excerpt: &ExcerptRef) -> usize {
     // A stale excerpt has no lines of the change to move over: its old text is shown folded, dimmed, and the cursor never goes into it.
     if excerpt.stale {
         return 0;
     }
-    match steps::hunk_len(&v.index, excerpt.hunk_id) {
+    match steps::hunk_len(&v.subject.index, excerpt.hunk_id) {
         Some(len) => steps::span(excerpt, len).map_or(0, |(a, b)| (b - a) as usize + 1),
         None => excerpt.excerpt.split('\n').count(),
+    }
+}
+
+/// The methods of the view the window keeps (they scroll it or touch the state only it has); the model's are `rundr_change::Change`'s.
+pub trait ReadExt {
+    /// What the footer's button does on this page.
+    fn read_next(&self) -> Next<'_>;
+    /// The things each list of this page's step holds (nothing on the rest page).
+    fn read_lists(&self) -> Lists;
+    /// The reference of step `n`: its number, title and first excerpt's place.
+    fn read_reference(&self, n: usize) -> Option<String>;
+
+    /// The cursor, where this page has one.
+    fn read_cursor(&self) -> Option<Stop>;
+    /// Looks at the excerpts in view at `now` (`active`: the window is active and nothing floats over the view) and marks the changed lines of each
+    /// one that has been in the viewport for `dwell` seconds, once for an arrival. Only a manual arrival counts, and never the rest page. True when
+    /// coverage changed.
+    fn read_watch(&mut self, active: bool, now: f64, dwell: f64) -> bool;
+    /// When the first excerpt in view is due to be marked, on the window's clock.
+    fn read_next_due(&self, dwell: f64) -> Option<f64>;
+    /// The rows of the unfolded also-files that are in view, as Review's own dwell reads rows.
+    fn read_rows_in_view(&self) -> Vec<rundr_change::rows::Row>;
+}
+
+impl ReadExt for ChangeView {
+    /// What the footer's button does on this page.
+    fn read_next(&self) -> Next<'_> {
+        next_of(self.lesson.walk.step, self.steps(), !self.rest().is_empty(), self.lesson.walk.closing)
+    }
+
+    /// The things each list of this page's step holds (nothing on the rest page).
+    fn read_lists(&self) -> Lists {
+        let Some(step) = self.steps().get(self.lesson.walk.step).filter(|_| !self.lesson.walk.closing) else { return Lists::default() };
+        Lists { lines: step.excerpts().map(|e| line_count(self, &e) as u32).collect(), also: step.also.len(), questions: step.questions.len() }
+    }
+
+    /// The reference of step `n`: its number, title and first excerpt's place.
+    fn read_reference(&self, n: usize) -> Option<String> {
+        let step = self.steps().get(n)?;
+        let place = step.excerpt_at(0).map(|e| self.place_of(&e)).unwrap_or_default();
+        Some(reference(n + 1, &step.title, &place))
+    }
+
+    /// The cursor, where this page has one.
+    fn read_cursor(&self) -> Option<Stop> {
+        let (page, _) = self.views.read.page?;
+        (page == self.read_page()).then_some(self.views.read.cursor).flatten()
+    }
+
+    /// Looks at the excerpts in view at `now` (`active`: the window is active and nothing floats over the view) and marks the changed lines of each
+    /// one that has been in the viewport for `dwell` seconds, once for an arrival. Only a manual arrival counts, and never the rest page. True when
+    /// coverage changed.
+    fn read_watch(&mut self, active: bool, now: f64, dwell: f64) -> bool {
+        let page = self.read_page();
+        self.views.read.enter(page, self.lesson.walk.epoch);
+        let step = self.lesson.walk.step;
+        if !active || self.lesson.walk.arrival != Arrival::Manual || self.lesson.walk.closing || self.steps().get(step).is_none() {
+            self.views.read.since = [None; MAX_BLOCKS];
+            return false;
+        }
+        let view = self.views.read.frame.view.get();
+        let count = self.steps()[step].excerpt_count().min(MAX_BLOCKS);
+        let mut changed = false;
+        for i in 0..count {
+            if self.views.read.done[i] {
+                continue;
+            }
+            if !in_view(self.views.read.frame.blocks[i].get(), view) {
+                self.views.read.since[i] = None;
+                continue;
+            }
+            let since = *self.views.read.since[i].get_or_insert(now);
+            if now >= since + dwell {
+                self.views.read.done[i] = true;
+                self.views.read.since[i] = None;
+                changed |= self.mark_excerpt(step, i, now);
+            }
+        }
+        changed
+    }
+
+    /// When the first excerpt in view is due to be marked, on the window's clock.
+    fn read_next_due(&self, dwell: f64) -> Option<f64> {
+        self.views.read.since.iter().flatten().map(|since| *since + dwell).min_by(f64::total_cmp)
+    }
+
+    /// The rows of the unfolded also-files that are in view, as Review's own dwell reads rows.
+    fn read_rows_in_view(&self) -> Vec<rundr_change::rows::Row> {
+        self.views.read.visible.iter().filter_map(|i| self.body.rows.get(*i).copied()).collect()
     }
 }

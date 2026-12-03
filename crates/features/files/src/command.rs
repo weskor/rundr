@@ -188,7 +188,7 @@ pub fn files_confirm_link(s: &mut dyn FilesHost, from: &str, url: &str) {
 
 /// A path of the pane is a link that leaves the folder: nothing of it is read before the person says so.
 pub fn files_ask_outside(s: &mut dyn FilesHost, space: &str, path: &str, real: &Path, line: Option<u32>) {
-    let detail = format!("{path} is a link to {}, which is outside this space\u{2019}s folder. Opening it shows that file here.", real.display());
+    let detail = format!("{path} is a link to {}, which is outside this space\u{2019}s folder. Opening it shows that file here.", rundr_settings::shown(real));
     s.confirm("Open a file outside the folder?", detail, "Open", "files.open", json!({ "space": space, "path": path, "line": line, "confirmed": true }));
 }
 

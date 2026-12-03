@@ -4,9 +4,10 @@
 //! walkthrough…" asks first (its own dialog), "Send review…" opens the preview whose confirm button is the only thing that sends. The request's own
 //! settings (Refresh) are here too, since the Overview page has no controls of its own.
 
-use super::options::{Opt, SPLIT_CRAMPED};
-use super::tree::followed;
-use super::{ChangeView, Mode};
+use rundr_change::options::{Opt, SPLIT_CRAMPED};
+use rundr_change::tree::followed;
+use super::ChangeView;
+use rundr_change::Mode;
 use rundr_ui::buttons::icon_button;
 use rundr_ui::menu::cmd as row;
 use rundr_settings::ChangeLayout;
@@ -50,7 +51,7 @@ fn act(s: &mut Rundr, id: &str, space: &str, tx: &mut Tx) {
         "threads" => run(s, "change.discussion", json!({ "to": "unresolved" }), tx),
         "notes" => run(s, "change.notes", Value::Null, tx),
         "viewed" => {
-            if let Some(f) = s.changes.get(space).and_then(|v| followed(&v.rows, v.cursor, &v.visible)) {
+            if let Some(f) = s.changes.get(space).and_then(|v| followed(&v.body.rows, v.nav.cursor, &v.nav.visible)) {
                 s.change_tick(f, tx);
             }
         }
@@ -99,7 +100,7 @@ fn menu_of(s: &Rundr, v: Option<&ChangeView>, space: &str) -> Menu {
         menu = menu.item(row("notes", &if notes == 0 { "Notes".to_owned() } else { format!("{notes} {}", if notes == 1 { "note" } else { "notes" }) }, "space n", true));
     }
     if gone.viewed
-        && let Some((viewed, allowed)) = v.and_then(|v| followed(&v.rows, v.cursor, &v.visible).map(|f| (v.tick(f) == Some(Tick::Viewed), v.tick_allowed(f))))
+        && let Some((viewed, allowed)) = v.and_then(|v| followed(&v.body.rows, v.nav.cursor, &v.nav.visible).map(|f| (v.tick(f) == Some(Tick::Viewed), v.tick_allowed(f))))
     {
         menu = menu.separator().item(row("viewed", "Viewed", "M", allowed).checked(viewed));
     }

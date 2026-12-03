@@ -3,7 +3,8 @@
 //! choice, none a copy; needing no automation), the mark a typed note gets and a copied one does not, sending again, and the note's own menu.
 
 use rundr_automations::ask::Ask;
-use super::tellnotes::{self, Item, MESSAGE_MAX, Preview};
+use rundr_change::tellnotes::MESSAGE_MAX;
+use rundr_change::tellnotes::{Item, Preview};
 use rundr_automations::ask::{Told};
 use super::tests::scene;
 use crate::state::{Overlay, Rundr};
@@ -35,12 +36,11 @@ fn preview(s: &Rundr) -> Option<&Preview> {
 
 fn told_of(s: &Rundr) -> Vec<Option<String>> {
     let v = &s.changes["sp1"];
-    v.listed_notes().into_iter().map(|n| v.notes.get(n).and_then(|note| note.told.as_ref().map(|t| t.agent.clone()))).collect()
+    v.listed_notes().into_iter().map(|n| v.writing.notes.get(n).and_then(|note| note.told.as_ref().map(|t| t.agent.clone()))).collect()
 }
 
 fn send(s: &mut Rundr) {
     s.change_tell_notes_send(&mut Tx::default());
-    crate::requests::send_support::settle(s);
 }
 
 const WHERE: &str = "[rundr] 2 review notes on all changes: 1) src/review/parse.rs:10 (in pub fn read_header(text: &str) -> Option<Header>): ";
@@ -58,7 +58,7 @@ fn the_message_is_one_plain_line_with_every_notes_place_signature_and_words() {
 }
 
 #[test]
-fn the_preview_types_nothing_and_its_button_types_the_exact_text_with_no_enter() {
+fn the_preview_sends_nothing_and_its_button_sends_the_exact_text_as_one_plain_line() {
     let mut s = notes_scene("tell-typed");
     agent(&mut s, "t2", "Claude Code");
     s.change_tell_notes_open(None).unwrap();
@@ -67,19 +67,10 @@ fn the_preview_types_nothing_and_its_button_types_the_exact_text_with_no_enter()
     send(&mut s);
     assert!(preview(&s).is_none(), "the preview is gone");
     assert_eq!(typed(&mut s), Some(shown), "what the preview showed is what was typed, byte for byte");
-    assert!(!typed(&mut s).unwrap().bytes().any(|b| b < 0x20), "no Enter");
+    assert!(!typed(&mut s).unwrap().bytes().any(|b| b < 0x20), "no control character");
     let shown = toasts(&mut s);
-    assert_eq!((shown[0].title.as_str(), shown[0].show.as_deref()), ("Typed into Claude Code", Some("t2")), "{shown:?}");
+    assert_eq!((shown[0].title.as_str(), shown[0].show.as_deref()), ("Sent to Claude Code", Some("t2")), "{shown:?}");
     assert_eq!(told_of(&s), [Some("Claude Code".into()), Some("Claude Code".into())], "both notes are marked");
-}
-
-#[test]
-fn no_enter_follows_the_notes_text() {
-    let mut s = notes_scene("tell-enter");
-    agent(&mut s, "t2", "Claude Code");
-    s.change_tell_notes_open(None).unwrap();
-    send(&mut s);
-    assert!(!typed(&mut s).unwrap().ends_with('\r'), "the person presses Enter: rundr does not submit the notes");
 }
 
 #[test]
@@ -132,8 +123,6 @@ fn a_note_that_was_sent_is_left_out_until_included_and_a_single_note_goes_whatev
     let text = p.draft().text;
     assert!(text.starts_with("[rundr] 1 review note on all changes: 1) src/review/parse.rs:41-42"), "{text}");
     assert!(!text.contains("parse.rs:10"), "{text}");
-    // The person sent the first message from the agent's input line: the line is empty again.
-    crate::scenes::agent::install(&mut s, "t2", rundr_automations::scene_agent::SceneAgent::idle());
     send(&mut s);
     assert_eq!(typed(&mut s), Some(text));
 }
@@ -146,16 +135,16 @@ fn a_note_written_to_after_it_was_sent_goes_again_by_itself() {
     send(&mut s);
     let v = &s.changes["sp1"];
     let first = v.listed_notes()[0];
-    let id = v.notes.get(first).unwrap().id.clone();
+    let id = v.writing.notes.get(first).unwrap().id.clone();
     // The mark is older than the note's last write.
-    v.notes.mark_told(&[id], &rundr_explain::model::TellMark { at: "2000-01-01T00:00:00.000Z".into(), agent: "Claude Code".into() }, 0.0);
+    v.writing.notes.mark_told(&[id], &rundr_explain::model::TellMark { at: "2000-01-01T00:00:00.000Z".into(), agent: "Claude Code".into() }, 0.0);
     let items = v.tell_items();
     assert_eq!(items.iter().map(|i| i.sent).collect::<Vec<_>>(), [false, true], "the first was written to since, the second was not");
     let p = Preview { space: "sp1".into(), source: "all changes".into(), items, again: false, single: false };
     let draft = p.draft();
     assert_eq!((draft.included.len(), draft.skipped), (1, 1));
     assert!(draft.text.starts_with("[rundr] 1 review note on all changes: 1) src/review/parse.rs:10"), "{}", draft.text);
-    assert!(tellnotes::told_words(&s.changes["sp1"].notes.get(first).unwrap(), rundr_core::model::now_ms()).unwrap().ends_with("\u{b7} edited since"));
+    assert!(rundr_change::tellnotes::told_words(&s.changes["sp1"].writing.notes.get(first).unwrap(), rundr_core::model::now_ms()).unwrap().ends_with("\u{b7} edited since"));
 }
 
 fn item(n: usize, body: &str) -> Item {
@@ -193,7 +182,7 @@ fn a_sent_mark_is_stored_backward_compatibly_and_the_notes_file_keeps_it() {
     agent(&mut s, "t2", "Claude Code");
     s.change_tell_notes_open(None).unwrap();
     send(&mut s);
-    let dir = s.changes["sp1"].notes.dir().unwrap();
+    let dir = s.changes["sp1"].writing.notes.dir().unwrap();
     let file = rundr_explain::store::load_notes(&dir).unwrap();
     assert!(file.notes.iter().all(|n| n.told.as_ref().is_some_and(|t| t.agent == "Claude Code")), "written at once");
 }

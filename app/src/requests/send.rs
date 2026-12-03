@@ -1,27 +1,23 @@
-//! A person's own send as the delivery machine's second origin: the window's half.
+//! A person's own send: the window's half of [`rundr_automations::explicit`].
 //!
-//! Ask the agent about a selection or a step, send notes to the agent, Rewind's "Send": each is **the same machine** ([`rundr_automations::deliver`]) an automation's message goes through, with
-//! `Origin::Explicit` ([`rundr_automations::gate`]). It is judged by the same report and the same screen and the same two looks; when they pass, the text is typed as an automation's is (never with
-//! Enter); when they do not, **nothing is typed**: the machine asks ([`Effect::Refused`]), and the dialog ([`crate::views::send_refused`]) says what rundr sees and offers what
-//! [`gate::options`] allows for that cause: "Copy instead" always, "Type anyway" only where rundr merely cannot tell (no report, a screen it does not know, a terminal that is not a known agent),
-//! never where something asks the person (a prompt, a dialog, the agent's own question, a pager, an editor) or text is on the input line. No setting turns this off.
+//! Ask the agent about a selection or a step, send notes to the agent, Rewind's "Send": each is **one call to herdr-core's `terminal.send`** with no `if` and never `force` ([`super::super::automations::core_send`]).
+//! The core pastes the text, presses Enter, waits for what the person is typing and refuses a program that is asking something. rundr adds two things the core cannot know, both in
+//! [`rundr_automations::explicit`]: a terminal the core has no status for (never reported, not a known agent) is confirmed first ("Send anyway"), and a refusal because the program is asking something
+//! is shown in a dialog ([`crate::views::send_refused`]) that offers Copy instead and Cancel, never "send anyway". No setting turns this off.
 //!
-//! This file carries the machine's effects out: the screen it asks for is the window's own copy of the terminal (a person's send only goes to a terminal the window shows), the typing is the
-//! keyboard's path ([`Rundr::type_into`]), and the answer to a dialog is an event. The machine is one for the window, so a second send made while the first is asked about waits behind it.
+//! One machine per send (a ticket). A dialog is asked for one at a time: the next waits behind it.
 
 use std::collections::{HashMap, VecDeque};
-use std::time::{Duration, Instant};
+use std::sync::mpsc::{Receiver, Sender, channel};
 
-use rundr_automations::deliver::{self, Answer, Dest, Effect, Event, Offer, Reach, State, View};
+use rundr_automations::ask::{Agent, Told};
+use rundr_automations::explicit::{self, Answer, Effect, Event, Send as Wanted, State};
 use rundr_automations::gate::{Cause, Options, Why};
-use rundr_automations::model::Ms;
 use rune::Tx;
 
-use rundr_automations::ask::Agent;
-use rundr_automations::ask::Told;
 use crate::state::{Overlay, Rundr};
 
-/// A send on its way: where it goes, what it says, and what is done once it is typed.
+/// A send on its way: where it goes, what it says, and what is done once it is sent.
 #[derive(Clone, Debug)]
 pub struct Send {
     pub space: String,
@@ -29,11 +25,11 @@ pub struct Send {
     pub text: String,
     /// What the toast says was copied where the text goes to the clipboard instead ("question copied", "notes copied").
     pub copied: String,
-    /// The notes this text is made of, stamped once it is typed (`change::tellnotes`); none for a question.
+    /// The notes this text is made of, stamped once it is sent (`change::tellnotes`); none for a question.
     pub told: Vec<Told>,
 }
 
-/// What a refused send asks the person.
+/// What a dialog asks the person.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Asked {
     pub ticket: u64,
@@ -41,25 +37,30 @@ pub struct Asked {
     pub options: Options,
 }
 
-/// The window's sends: the machine, what each ticket is, when the machine wants to look again, and the question being asked.
-#[derive(Default)]
+/// The window's sends: each ticket's machine and what it is, and the dialogs that ask, the first of them open.
 pub struct Sends {
-    machine: State,
-    sends: HashMap<u64, Send>,
+    sends: HashMap<u64, (Send, State)>,
     next: u64,
-    wake: Option<Ms>,
     /// The question the open dialog asks.
     pub asked: Option<Asked>,
-    /// Sends the person gave up on (a dialog closed): the machine is told at the next poll, which has a `Tx`.
-    gave_up: Vec<u64>,
-    /// Terminals the person typed in since the last poll.
-    typed: Vec<String>,
+    /// Questions that wait for the open one to be answered.
+    waiting: VecDeque<Asked>,
+    /// What a worker's call to the core answered, by ticket: taken at the next poll ([`Rundr::poll_sends`]).
+    results: Sender<(u64, Event)>,
+    done: Receiver<(u64, Event)>,
+}
+
+impl Default for Sends {
+    fn default() -> Sends {
+        let (results, done) = channel();
+        Sends { sends: HashMap::new(), next: 0, asked: None, waiting: VecDeque::new(), results, done }
+    }
 }
 
 impl Sends {
     /// The send the open dialog is about.
     pub fn asked_send(&self) -> Option<&Send> {
-        self.asked.as_ref().and_then(|a| self.sends.get(&a.ticket))
+        self.asked.as_ref().and_then(|a| self.sends.get(&a.ticket)).map(|(send, _)| send)
     }
 }
 
@@ -69,82 +70,60 @@ impl Rundr {
         self.live.get(address).is_some_and(crate::automations::silent_record)
     }
 
-    /// Why a person's send to `a` is not typed on its report alone: the terminal is not a known agent, or its machine or the core cannot be reached, or its own report does not put it at its input line.
-    fn send_blocked(&self, a: &Agent) -> Option<Why> {
+    /// What the core's record says of the terminal a person's send goes to, for [`explicit::Event::Start`]: `Err` where it is not a known agent, never reported a status, or cannot be reached.
+    /// Working, or asking something, is not a reason here: the core decides what it refuses.
+    fn send_record(&self, a: &Agent) -> Result<(), Why> {
         let is_agent = self.live.get(&a.address).is_some_and(|r| r["program"]["agent"] == true);
         if !is_agent && !self.is_silent_agent(&a.address) {
             // What it is now, not what it was when the send was asked for: the program may have ended since (a shell is in its place).
             let now = self.live.get(&a.address).and_then(|r| r["program"]["name"].as_str()).filter(|n| !n.is_empty());
             let words = now.map_or_else(|| "this terminal is not running a known agent".to_owned(), |n| format!("this terminal runs {n}, which is not a known agent"));
-            return Some(Why::new(Cause::NotAgent, words));
+            return Err(Why::new(Cause::NotAgent, words));
         }
-        self.auto_blocked(a)
+        if let Some(why) = self.auto_unreachable(a) {
+            return Err(why);
+        }
+        match self.auto_report_ready(a) {
+            Err(why) if why.cause == Cause::Unknown => Err(why),
+            _ => Ok(()),
+        }
     }
 
-    /// What the machine sees of the terminals the sends go to.
-    fn sends_view(&self) -> View {
-        let mut agents: Vec<Reach> = Vec::new();
-        for send in self.sends.sends.values() {
-            if !agents.iter().any(|r| r.address == send.agent.address) {
-                agents.push(Reach { address: send.agent.address.clone(), name: send.agent.name.clone(), blocked: self.send_blocked(&send.agent) });
-            }
-        }
-        View { agents, ..View::default() }
-    }
-
-    /// Sends `text` to `agent`'s terminal for `space`: the delivery machine decides, with the same evidence an automation's message gets, and the text is typed (no Enter ever), or nothing is typed and
-    /// the person is asked ([`Rundr::send_answer`]). `copied`: what the toast says was copied where the text goes to the clipboard instead. `told`: notes to stamp once it was typed.
-    ///
-    /// A terminal the person typed in during the last ten seconds is left alone as before: the text is copied. The agent must be one the window shows (`Choice::One` or one the person picked): a
-    /// send is typed through the window's own copy of the terminal, which is also what the screen is read from.
+    /// Sends `text` to `agent`'s terminal for `space`: the core's own record is read first, and the text is sent (no Enter of rundr's: the core's), or the person is asked
+    /// ([`Rundr::send_answer`]). `copied`: what the toast says was copied where the text goes to the clipboard instead. `told`: notes to stamp once it was sent.
     pub fn send_to_agent(&mut self, space: &str, agent: &Agent, text: String, copied: &str, told: Vec<Told>, tx: &mut Tx) {
-        if let Err(refusal) = self.tell.quiet(&agent.key, Instant::now()) {
-            self.ask_copy(text, format!("{} \u{b7} {copied}", refusal.words()), tx);
-            return;
-        }
         self.sends.next += 1;
         let ticket = self.sends.next;
-        self.sends.sends.insert(ticket, Send { space: space.to_owned(), agent: agent.clone(), text: text.clone(), copied: copied.to_owned(), told });
-        let now = rundr_feature_automations_ui::autos_now(self);
-        let offer = Offer { ticket, text, clause: None, enter: false, dest: Dest::Explicit { terminal: agent.address.clone() } };
-        self.sends_feed(Event::Offer { offer, now }, tx);
-        let view = self.sends_view();
-        self.sends_feed(Event::Look { now, view }, tx);
+        let record = self.send_record(agent);
+        let wanted = Wanted { ticket, terminal: agent.address.clone(), name: agent.name.clone(), text: text.clone() };
+        self.sends.sends.insert(ticket, (Send { space: space.to_owned(), agent: agent.clone(), text, copied: copied.to_owned(), told }, State::Idle));
+        self.sends_feed(ticket, Event::Start { send: wanted, record }, tx);
     }
 
-    /// The window's turn for sends (every poll, not twice a second: a look at a screen is due 400 ms after the first): what the person gave up on is let go of, a dialog that closed another way is a
-    /// give-up, and the machine looks again when it asked to.
+    /// The window's turn for sends: what the core answered is given to its machine, and a dialog that was closed another way (the overlay popped by anything else) is a give-up. True when
+    /// something changed.
     pub fn poll_sends(&mut self, tx: &mut Tx) -> bool {
         let mut changed = false;
-        if !self.overlays.iter().any(|o| matches!(o, Overlay::SendRefused))
-            && let Some(asked) = self.sends.asked.take()
+        if let Some(asked) = self.sends.asked.clone()
+            && !self.overlays.iter().any(|o| matches!(o, Overlay::SendRefused))
         {
-            self.sends.gave_up.push(asked.ticket);
-        }
-        for ticket in std::mem::take(&mut self.sends.gave_up) {
-            let now = rundr_feature_automations_ui::autos_now(self);
-            self.sends_feed(Event::Answer { now, ticket, answer: Answer::Cancel }, tx);
+            self.sends.asked = None;
+            if let Some(next) = self.sends.waiting.pop_front() {
+                self.sends.asked = Some(next);
+                self.open_overlay(Overlay::SendRefused);
+            }
+            self.sends_feed(asked.ticket, Event::Dismiss, tx);
             changed = true;
         }
-        for terminal in std::mem::take(&mut self.sends.typed) {
-            if self.sends.machine.busy() {
-                let now = rundr_feature_automations_ui::autos_now(self);
-                self.sends_feed(Event::PersonTyped { terminal, now }, tx);
-                changed = true;
-            }
+        let answers: Vec<(u64, Event)> = self.sends.done.try_iter().collect();
+        for (ticket, event) in answers {
+            self.sends_feed(ticket, event, tx);
+            changed = true;
         }
-        let Some(at) = self.sends.wake else { return changed };
-        let now = rundr_feature_automations_ui::autos_now(self);
-        if now < at {
-            return changed;
-        }
-        self.sends.wake = None;
-        let view = self.sends_view();
-        self.sends_feed(Event::Look { now, view }, tx);
-        true
+        changed
     }
 
-    /// The person's answer to the dialog: copy the text, type it anyway, or cancel. What the dialog does not offer for this cause ([`gate::options`]) is not taken: the question stays.
+    /// The person's answer to the dialog: copy the text, send it anyway, or cancel. What the dialog does not offer for this cause ([`gate::options`]) is not taken: the question stays.
     pub fn send_answer(&mut self, answer: Answer, tx: &mut Tx) {
         let Some(asked) = self.sends.asked.clone() else { return };
         let offered = match answer {
@@ -155,91 +134,85 @@ impl Rundr {
         if !offered {
             return;
         }
+        self.sends_close_dialog();
+        self.sends_feed(asked.ticket, Event::Answer(answer), tx);
+    }
+
+    /// The dialog was closed (Escape, its cross, a press outside it): the send is given up.
+    pub fn send_dismiss(&mut self) {
+        if let Some(asked) = self.sends.asked.clone() {
+            self.sends_close_dialog();
+            self.sends_feed(asked.ticket, Event::Dismiss, &mut Tx::default());
+        }
+    }
+
+    /// Closes the open dialog and opens the next question, if one waits.
+    fn sends_close_dialog(&mut self) {
         self.sends.asked = None;
         self.finish_overlay(crate::overlay::machine::Kind::SendRefused);
-        let now = rundr_feature_automations_ui::autos_now(self);
-        self.sends_feed(Event::Answer { now, ticket: asked.ticket, answer }, tx);
-    }
-
-    /// The dialog was closed (Escape, its cross, a press outside it): the send is given up; the machine hears of it at the next poll.
-    pub fn send_dismiss(&mut self) {
-        if let Some(asked) = self.sends.asked.take() {
-            self.sends.gave_up.push(asked.ticket);
-        }
-        self.cancel_overlay(crate::overlay::machine::Kind::SendRefused);
-    }
-
-    /// The person typed in `address`: the machine hears of it at the next poll and asks instead of typing over them.
-    pub(crate) fn sends_person_typed(&mut self, address: &str) {
-        if self.sends.machine.busy() {
-            self.sends.typed.push(address.to_owned());
+        if let Some(next) = self.sends.waiting.pop_front() {
+            self.sends.asked = Some(next);
+            self.open_overlay(Overlay::SendRefused);
         }
     }
 
-    /// Gives the machine `first` and carries out what it asks, and what the answers to that ask in turn.
-    fn sends_feed(&mut self, first: Event, tx: &mut Tx) {
+    /// Gives send `ticket`'s machine `first` and carries out what it asks, and what the answers to that ask in turn.
+    fn sends_feed(&mut self, ticket: u64, first: Event, tx: &mut Tx) {
         let mut queue: VecDeque<Event> = VecDeque::from([first]);
         while let Some(event) = queue.pop_front() {
-            let effects = deliver::step(&mut self.sends.machine, event);
+            let Some((_, state)) = self.sends.sends.get_mut(&ticket) else { return };
+            let effects = explicit::step(state, event);
             for effect in effects {
                 self.sends_do(effect, &mut queue, tx);
             }
         }
     }
 
-    fn send_for(&self, terminal: &str) -> Option<(u64, &Send)> {
-        self.sends.sends.iter().find(|(_, s)| s.agent.address == terminal).map(|(t, s)| (*t, s))
-    }
-
     fn sends_do(&mut self, effect: Effect, queue: &mut VecDeque<Event>, tx: &mut Tx) {
         match effect {
-            Effect::Read { terminal } => {
-                let result = self.send_for(&terminal).and_then(|(_, s)| self.terms.get(&s.agent.key)).map(|slot| crate::automations::screen_of(slot.term.snapshot())).ok_or_else(|| "the window has no copy of its screen".to_owned());
-                queue.push_back(Event::Screen { now: rundr_feature_automations_ui::autos_now(self), terminal, result });
-            }
-            Effect::Type { terminal, bytes, tickets, .. } => {
-                let at = rundr_feature_automations_ui::autos_now(self);
-                // What the program echoes is not its own output: the report's age is not judged by it.
-                self.autos.outputs.entry(terminal.clone()).or_default().explained(at);
-                let found = tickets.first().and_then(|t| self.sends.sends.get(t)).map(|s| (s.agent.key.clone(), s.space.clone()));
-                let result = match found {
-                    Some((key, space)) if self.type_into(&key, &bytes) => {
-                        self.tell.sent(&space, bytes, Instant::now());
-                        Ok(())
-                    }
-                    _ => Err("the terminal went away".to_owned()),
+            Effect::Send { ticket, terminal, text } => {
+                let Some(name) = self.sends.sends.get(&ticket).map(|(s, _)| s.agent.name.clone()) else { return };
+                let Some(core) = self.core.clone() else {
+                    let result = self.scene_send(&terminal, &text, None);
+                    queue.push_back(Event::Sent { result });
+                    return;
                 };
-                queue.push_back(Event::Sent { now: rundr_feature_automations_ui::autos_now(self), result });
+                let results = self.sends.results.clone();
+                self.host.spawn("rundr-send", move |host: crate::state::Host| {
+                    let result = crate::automations::core_send(&core, &terminal, &text, None, "rundr", &name);
+                    let _ = results.send((ticket, Event::Sent { result }));
+                    // The window's own turn reads the answer: it is asked for at once.
+                    host.post(|_: &mut Rundr, _: &mut Tx| {});
+                });
             }
-            Effect::Accepted { ticket, .. } => {
-                if let Some(send) = self.sends.sends.remove(&ticket) {
-                    self.toast_show(format!("Typed into {}", send.agent.name), &send.agent.address);
+            Effect::Ask { ticket, why, options } => {
+                let asked = Asked { ticket, why, options };
+                if self.sends.asked.is_some() {
+                    self.sends.waiting.push_back(asked);
+                } else {
+                    self.sends.asked = Some(asked);
+                    self.open_overlay(Overlay::SendRefused);
+                }
+            }
+            Effect::Done { ticket, .. } => {
+                if let Some((send, _)) = self.sends.sends.remove(&ticket) {
+                    self.toast_show(format!("Sent to {}", send.agent.name), &send.agent.address);
                     self.tell_mark(&send.space, &send.told, &send.agent.name, tx.clock());
                 }
             }
-            Effect::Refused { ticket, why, options } => {
-                self.sends.asked = Some(Asked { ticket, why, options });
-                self.open_overlay(Overlay::SendRefused);
-            }
             Effect::Copy { ticket, text } => {
-                if let Some(send) = self.sends.sends.remove(&ticket) {
-                    self.ask_copy(text, format!("Not typed into {} \u{b7} {}", send.agent.name, send.copied), tx);
+                if let Some((send, _)) = self.sends.sends.remove(&ticket) {
+                    self.ask_copy(text, format!("Not sent to {} \u{b7} {}", send.agent.name, send.copied), tx);
                 }
             }
             Effect::Cancelled { ticket } => {
                 self.sends.sends.remove(&ticket);
             }
-            Effect::Skipped { ticket, why } => {
-                if let Some(send) = self.sends.sends.remove(&ticket) {
-                    self.ask_copy(send.text, format!("Could not type into {} ({why}) \u{b7} {}", send.agent.name, send.copied), tx);
+            Effect::Failed { ticket, why, text } => {
+                if let Some((send, _)) = self.sends.sends.remove(&ticket) {
+                    self.ask_copy(text, format!("Could not send to {} ({}) \u{b7} {}", send.agent.name, why.words, send.copied), tx);
                 }
             }
-            Effect::Wake(at) => {
-                self.sends.wake = Some(self.sends.wake.map_or(at, |w| w.min(at)));
-                tx.wake_after(Duration::from_millis(u64::try_from((at - rundr_feature_automations_ui::autos_now(self)).max(1)).unwrap_or(1)));
-            }
-            // A person's send waits for nothing but its own look; it never presses Enter, starts an agent, notifies or gives up a run.
-            Effect::Waiting { .. } | Effect::Press { .. } | Effect::Spawn { .. } | Effect::Notify { .. } | Effect::GaveUp { .. } => {}
         }
     }
 }

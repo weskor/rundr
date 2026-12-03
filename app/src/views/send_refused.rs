@@ -1,13 +1,13 @@
-//! The dialog a person's own send asks when it was **not typed** (`requests::send`): what rundr sees, in plain words, and what can be done about it. It is OpenCode's Normal dialog preset
-//! (`change::dialog`) like every confirmation: the title is what rundr sees ("Claude Code in herdr-core is asking a question", "There is already text on the input line", "This terminal
-//! is not a known agent", "rundr cannot tell what this terminal is doing"), the body says that nothing was typed and why, with the text that would have gone, and the footer is Cancel (the
-//! button it opens on, so Enter types nothing and copies nothing), "Type anyway" only where [`gate::options`] allows it for that cause, and the one filled button, "Copy instead".
+//! The dialog a person's own send asks when it was **not sent** yet (`requests::send`): what rundr sees, in plain words, and what can be done about it. It is OpenCode's Normal dialog preset
+//! (`change::dialog`) like every confirmation: the title is what rundr sees ("Claude Code in herdr-core is asking a question", "This terminal is not a known agent", "herdr-core has no status for this
+//! terminal"), the body says that nothing was sent and why, with the text that would have gone, and the footer is Cancel (the button it opens on, so Enter sends nothing and copies nothing),
+//! "Type anyway" only where [`gate::options`] allows it for that cause, and the one filled button, "Copy instead".
 //!
-//! "Type anyway" is for the cases where typing cannot answer anything: rundr cannot tell what the terminal is doing, or it is not a known agent. Where something asks the person, or text
-//! is on the input line, it is not drawn and the machine would not take it.
+//! "Type anyway" is for the cases where sending cannot answer anything: herdr-core has no status for the terminal, or it is not a known agent. Where the program asks the person something it is not drawn
+//! and the machine would not take it; the core would refuse it as well.
 
-use rundr_automations::deliver::Answer;
-use rundr_automations::gate::{self, Cause, Origin};
+use rundr_automations::explicit::Answer;
+use rundr_automations::gate::{self, Cause};
 
 use rundr_ui::dialog::{self, Spec, cancel, primary};
 use crate::change::dialogs::window;
@@ -29,9 +29,9 @@ pub fn dialog(s: &Rundr, p: &'static Pal) -> Vec<El> {
         .key("send-refused-body")
         .w_full()
         .gap(8.0)
-        .child(text(asked.why.cause.detail(Origin::Explicit)).key("send-refused-detail").font(UI.lh(20.0)).color(p.muted).wrap().w_full());
+        .child(text(asked.why.cause.detail()).key("send-refused-detail").font(UI.lh(20.0)).color(p.muted).wrap().w_full());
     // What rundr saw, where the title does not say it all (a report that never came, a status that is too old, a screen it does not know).
-    if matches!(asked.why.cause, Cause::Unknown | Cause::NotAgent | Cause::Changing | Cause::Scrolled | Cause::Retry | Cause::Away | Cause::Quiet) {
+    if matches!(asked.why.cause, Cause::Unknown | Cause::NotAgent | Cause::Retry | Cause::Away) {
         body = body.child(text(format!("What rundr saw: {}.", asked.why.words)).key("send-refused-saw").font(UI.lh(20.0)).color(p.muted).wrap().w_full());
     }
     if let Some(hint) = &asked.why.hint {

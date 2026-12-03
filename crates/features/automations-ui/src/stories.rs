@@ -2,7 +2,8 @@
 
 use crate::AutosView;
 use crate::draft::{Draft, Family};
-use crate::model::{Dot, Row, Waiting};
+use crate::model::{Dot, Held, Row, Waiting};
+use rundr_automations::engine::HeldPhase;
 use crate::parts::{dot, dot_words};
 use crate::{autos_now, editor, list, testpanel};
 use rundr_ui::story::{Ctx, Story, states};
@@ -14,7 +15,7 @@ use rune::{El, col, row, text};
 /// The stories of the page's own components, listed in the window's tables.
 pub fn stories<H: AutosView>() -> [Story<H>; 4] {
     [
-        Story::new("automation-row", "Automations", "A row of the list: active, paused by you, waiting for review, paused after a failure, done, waiting to be typed, not available on a machine", automation_row::<H>),
+        Story::new("automation-row", "Automations", "A row of the list: active, paused by you, waiting for review, paused after a failure, done, held for the person, waiting to be sent, not available on a machine", automation_row::<H>),
         Story::new("automation-status-dots", "Automations", "The status dot of an automation and the words it has in the tooltip: every state", status_dots::<H>),
         Story::new("trigger-builder", "Automations", "The editor's trigger: an event with its checkboxes and numbers, a cron line with its next three runs", trigger_builder::<H>),
         Story::new("test-panel", "Automations", "The Test panel: the exact line that would be typed, the untrusted block set apart, and where it goes", test_panel::<H>).from("automations-editor-test"),
@@ -39,6 +40,8 @@ fn stub(name: &str, dot: Dot, status: &str, reason: Option<&str>, trigger: &str,
         mode: Mode::Wait,
         catch_up: true,
         max_runs: None,
+        wait_turn: false,
+        tell_parent: false,
         status: Status::Active,
         source: Source::User,
         approval: None,
@@ -62,6 +65,7 @@ fn stub(name: &str, dot: Dot, status: &str, reason: Option<&str>, trigger: &str,
         last_outcome: None,
         unavailable: None,
         waiting: None,
+        held: None,
         live: dot == Dot::Active,
         off: false,
         customised: false,
@@ -80,8 +84,22 @@ fn automation_row<H: AutosView>(ctx: &Ctx<H>, _layer: &mut Vec<El>) -> El {
         ("paused after a failure", stub("Summarise the failing log", Dot::Failed, "Paused after a failure", Some("paused after 3 failed runs in a row"), "when a pipeline fails", "existing agent \u{b7} waits for you", Some(now - 20 * 60_000), None)),
         ("done", stub("Remind me about the release", Dot::Done, "Completed", None, "once, tomorrow at 09:00", "notification only", Some(now - 86_400_000), None)),
         (
-            "waiting to be typed into a workspace",
-            Row { waiting: Some(Waiting { key: "local:/work/herdr-core".to_owned(), workspace: "herdr-core".to_owned(), why: Why::new(Cause::Quiet, "you typed in the agent\u{2019}s terminal a moment ago") }), ..stub("Reviewer commented \u{2192} address it", Dot::Active, "Active", None, "when someone else comments", "existing agent \u{b7} waits for you", Some(now - 2 * 60_000), None) },
+            "waiting to be sent to a workspace",
+            Row { waiting: Some(Waiting { key: "local:/work/herdr-core".to_owned(), workspace: "herdr-core".to_owned(), why: Why::new(Cause::Gap, "a message was sent less than a minute ago") }), ..stub("Reviewer commented \u{2192} address it", Dot::Active, "Active", None, "when someone else comments", "existing agent \u{b7} waits for you", Some(now - 2 * 60_000), None) },
+        ),
+        (
+            "held for the person: Send, Edit, Discard",
+            Row {
+                held: Some(Held { workspace: "local:/work/herdr-core".to_owned(), workspace_name: "herdr-core".to_owned(), terminal: "t1".to_owned(), count: 2, text: "Job [test] failed in [unit]. Look at the log and fix it.".to_owned(), phase: HeldPhase::Waiting, failure: None }),
+                ..stub("Pipeline failed \u{2192} fix it", Dot::Active, "Active", None, "when a pipeline fails", "existing agent \u{b7} waits for you", Some(now - 5 * 60_000), None)
+            },
+        ),
+        (
+            "held, and sending it failed",
+            Row {
+                held: Some(Held { workspace: "local:/work/herdr-core".to_owned(), workspace_name: "herdr-core".to_owned(), terminal: "t1".to_owned(), count: 1, text: "Look at the conflicts.".to_owned(), phase: HeldPhase::Failed, failure: Some("Claude Code is asking a question: answer it in the terminal first".to_owned()) }),
+                ..stub("Conflicts \u{2192} rebase on target", Dot::Active, "Active", None, "when it conflicts with its target", "existing agent \u{b7} waits for you", Some(now - 9 * 60_000), None)
+            },
         ),
         (
             "not available on a machine",

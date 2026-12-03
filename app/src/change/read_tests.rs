@@ -2,11 +2,11 @@
 //! with it (typed into the agent's terminal by the rule asking about lines has too, `ask_tests.rs`, else copied), the cursor's moves, the layout's choice and its memory, and
 //! the dwell that counts an excerpt. What the page draws is read back from `--tree` in `app/tests/change.rs`.
 
-use super::fixture;
+use rundr_change::fixture;
 use super::read::*;
 use rundr_automations::ask::{place_text, question_text};
 use super::tests::scene;
-use super::walk::Arrival;
+use rundr_change::walk::Arrival;
 use rundr_settings::{Settings, WalkLayout};
 use crate::state::Rundr;
 use rune::Tx;
@@ -84,13 +84,13 @@ fn the_layout_is_read_by_default_and_a_file_that_says_play_keeps_it_and_so_does_
 
 /// Where the last frame would have drawn the page: the viewport, and which of the step's two excerpts are in it.
 fn frame(v: &super::ChangeView, first: bool, second: bool) {
-    v.read.frame.view.set([548.0, 154.0, 1044.0, 810.0]);
-    v.read.frame.blocks[0].set([572.0, if first { 500.0 } else { 3000.0 }, 700.0, 200.0]);
-    v.read.frame.blocks[1].set([572.0, if second { 500.0 } else { 3000.0 }, 700.0, 200.0]);
+    v.views.read.frame.view.set([548.0, 154.0, 1044.0, 810.0]);
+    v.views.read.frame.blocks[0].set([572.0, if first { 500.0 } else { 3000.0 }, 700.0, 200.0]);
+    v.views.read.frame.blocks[1].set([572.0, if second { 500.0 } else { 3000.0 }, 700.0, 200.0]);
 }
 
 fn seen(v: &super::ChangeView, path: &str, hunk: usize, line: usize) -> bool {
-    let f = v.diff.file_index(path).unwrap();
+    let f = v.body.diff.file_index(path).unwrap();
     v.line_seen(f, hunk, line)
 }
 
@@ -104,14 +104,14 @@ fn an_excerpt_counts_after_it_stays_in_view_for_the_dwell_and_only_for_a_manual_
     assert!(!v.read_watch(true, 10.0, dwell) && !v.read_watch(true, 30.0, dwell));
     assert!(!seen(v, fixture::PARSE, 1, 4));
     // Reached by hand: the first excerpt only, once it has stayed for the dwell.
-    v.walk.goto(3, Arrival::Manual, 40.0);
+    v.lesson.walk.goto(3, Arrival::Manual, 40.0);
     frame(v, true, false);
     assert!(!v.read_watch(true, 40.0, dwell) && !v.read_watch(true, 41.4, dwell), "not before the dwell");
     assert_eq!(v.read_next_due(dwell), Some(41.5), "the poll is woken when it is due");
     assert!(v.read_watch(true, 41.5, dwell), "the first excerpt is read");
     assert!(seen(v, fixture::PARSE, 1, 3) && seen(v, fixture::PARSE, 1, 4), "its changed lines");
     assert!(!seen(v, fixture::FOLD, 0, 3), "and not the second excerpt's");
-    assert_ne!(v.check_of(3), super::steps::Check::Done, "the rail's check waits for every excerpt of the step");
+    assert_ne!(v.check_of(3), rundr_change::steps::Check::Done, "the rail's check waits for every excerpt of the step");
     // Scrolling past the second one faster than the dwell marks nothing...
     frame(v, true, true);
     assert!(!v.read_watch(true, 42.0, dwell));
@@ -125,7 +125,7 @@ fn an_excerpt_counts_after_it_stays_in_view_for_the_dwell_and_only_for_a_manual_
     assert!(!v.read_watch(true, 45.5, dwell));
     assert!(v.read_watch(true, 47.0, dwell));
     assert!(seen(v, fixture::FOLD, 0, 3) && seen(v, fixture::FOLD, 0, 5));
-    assert_eq!(v.check_of(3), super::steps::Check::Done, "every excerpt is covered: the step is checked");
+    assert_eq!(v.check_of(3), rundr_change::steps::Check::Done, "every excerpt is covered: the step is checked");
 }
 
 // ---- asking about a step -------------------------------------------------------------------------------------------------------------------
@@ -150,47 +150,42 @@ fn a_question_is_copied_with_a_toast_where_the_space_has_no_agent_and_typed_wher
 }
 
 #[test]
-fn a_question_is_typed_into_the_agents_terminal_with_no_enter_a_toast_that_shows_the_terminal_and_no_minute_between_two() {
+fn a_question_is_sent_to_the_agents_terminal_as_one_plain_line_with_a_toast_that_shows_the_terminal_and_no_minute_between_two() {
     let mut s = read("read-ask-type");
     let mut tx = Tx::default();
     agent(&mut s, "p1", "t1");
     s.read_ask("sp1", Some(0), &mut tx);
-    assert_eq!(typed(&mut s).as_deref(), Some(QUESTION), "plain text, the step's reference first, no Enter");
+    assert_eq!(typed(&mut s).as_deref(), Some(QUESTION), "plain text, the step's reference first");
     assert!(!typed(&mut s).unwrap().bytes().any(|b| b < 0x20), "no control byte at all");
     s.pump_toasts(&mut Tx::default());
     let shown = s.shown_toasts();
-    assert_eq!((shown[0].title.as_str(), shown[0].show.as_deref()), ("Typed into Claude Code", Some("t1")), "the old \"Asked the agent\" is gone");
-    // A second one while the first still sits on the agent's input line is not typed after it: the person is asked (and the machine's own tests say what it does).
+    assert_eq!((shown[0].title.as_str(), shown[0].show.as_deref()), ("Sent to Claude Code", Some("t1")), "the old \"Asked the agent\" is gone");
+    // The person's own press is not held to the automations' minute: a second one at once goes too.
     s.read_ask("sp1", Some(1), &mut tx);
-    crate::requests::send_support::settle(&mut s);
-    assert_eq!(s.sends.asked.as_ref().map(|a| a.why.cause), Some(rundr_automations::gate::Cause::TextOnLine));
-    s.send_answer(rundr_automations::deliver::Answer::Cancel, &mut tx);
-    // The person sent the first (the line is empty again): a second one at once is typed too, the watcher's one a minute is for the watcher's own lines.
-    crate::scenes::agent::install(&mut s, "t1", rundr_automations::scene_agent::SceneAgent::idle());
-    s.read_ask("sp1", Some(1), &mut tx);
-    assert_eq!(typed(&mut s).as_deref(), Some("[rundr] step 4 \"Two small follow-ups\" (src/review/parse.rs:41): Why are the two pushes not one?"), "the second question replaced the first, with no minute between");
-    // The person's own press never presses Enter, and the button that asks nothing is only the start of a question.
+    assert_eq!(typed(&mut s).as_deref(), Some("[rundr] step 4 \"Two small follow-ups\" (src/review/parse.rs:41): Why are the two pushes not one?"), "no minute between two");
+    // The button that asks nothing is only the start of a question.
     let mut s = read("read-ask-empty");
     agent(&mut s, "p1", "t1");
     s.read_ask("sp1", None, &mut tx);
-    assert_eq!(typed(&mut s).as_deref(), Some("[rundr] step 4 \"Two small follow-ups\" (src/review/parse.rs:41): "), "the button asks nothing: no Enter");
-    // What the person typed in that terminal a moment ago is left alone: the question is copied and the toast says why.
-    let mut s = read("read-ask-typing");
+    assert_eq!(typed(&mut s).as_deref(), Some("[rundr] step 4 \"Two small follow-ups\" (src/review/parse.rs:41): "), "the button asks nothing yet");
+    // An agent that is blocked on a question of its own: nothing is sent, the person is asked, and Copy instead keeps the text.
+    let mut s = read("read-ask-blocked");
     agent(&mut s, "p1", "t1");
-    s.tell.typed("p1", std::time::Instant::now());
+    s.live.get_mut("t1").expect("a record")["status"] = serde_json::json!("blocked");
     s.read_ask("sp1", Some(0), &mut tx);
     assert_eq!(typed(&mut s), None);
-    assert_eq!(toast_titles(&mut s)[0].0, "You typed in the agent\u{2019}s terminal a moment ago. \u{b7} question copied");
+    assert!(matches!(s.sends.asked.as_ref().map(|a| a.why.cause), Some(rundr_automations::gate::Cause::Asks(_))));
+    s.send_answer(rundr_automations::explicit::Answer::Cancel, &mut tx);
 }
 
 #[test]
 fn asking_never_starts_a_generation_and_a_press_on_a_question_is_the_same_path() {
     let mut s = read("read-ask-press");
     let mut tx = Tx::default();
-    assert!(!s.changes["sp1"].generation.running());
+    assert!(!s.changes["sp1"].lesson.generation.running());
     s.read_ask("sp1", Some(0), &mut tx);
     s.read_ask("sp1", None, &mut tx);
-    assert!(!s.changes["sp1"].generation.running(), "no walkthrough is made by asking");
+    assert!(!s.changes["sp1"].lesson.generation.running(), "no walkthrough is made by asking");
     // `Enter` on a question that has the cursor asks it.
     s.read_cursor_to(Stop::Question(1));
     s.read_activate("sp1", false, &mut tx);

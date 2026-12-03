@@ -2,7 +2,7 @@
 //! in the browser, its title, and a neutral "merges into develop" chip in Review's sub-bar (see [`super::notices`]) when the request is aimed at another branch than the one the view compared the work with.
 //! The view itself still compares with what `rundr_explain::change::for_space` says; this only tells.
 
-use crate::requests::targets_elsewhere;
+use rundr_change::request::targets_elsewhere;
 use crate::state::Rundr;
 use rundr_ui::layout::{control, space};
 use rune::{Cursor, El, Tx, row, text};
@@ -35,7 +35,7 @@ pub fn link(s: &Rundr, space: &str, k: &Kit) -> Option<El> {
             .label(format!("Open {words} in the browser"))
             .child(label)
             .on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.run("request.open", json!({ "space": opening }), tx));
-        rundr_ui::widgets::tip(link, &request_tip(info, super::overview_view::checks_tip(Some(info), s.request_details_of(space)).as_deref()))
+        rundr_ui::widgets::tip(link, &request_tip(info, rundr_feature_overview::view::checks_tip(Some(info), s.request_details_of(space)).as_deref()))
     };
     let Some(said) = failing_words(s, space, info) else { return Some(number) };
     let chip = row()

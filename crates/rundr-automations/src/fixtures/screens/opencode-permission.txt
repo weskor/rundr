@@ -1,5 +1,0 @@
-   ┃
-   ┃  △ Permission required
-   ┃    Run  cargo test -p rundr
-   ┃
-   ┃  Allow once   Always allow   Reject                ⇆ select  enter confirm

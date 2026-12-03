@@ -4,7 +4,8 @@
 
 use rundr_settings::seq::Act;
 use super::tests::{press, scene};
-use super::{ChangeView, Mode};
+use super::ChangeView;
+use rundr_change::Mode;
 use crate::state::Rundr;
 use rune::{Runtime, Tx};
 
@@ -55,7 +56,7 @@ fn no_key_and_no_menu_entry_starts_a_generation_or_a_send_by_itself() {
         s.changes.get_mut("sp1").unwrap().mode = Mode::Review;
         s.overlays.clear();
         s.changes.get_mut("sp1").unwrap().reset_layers();
-        assert!(!view(&s).generation.running(), "{key} did not start a generation");
-        assert!(s.send.is_none(), "{key} did not send");
+        assert!(!view(&s).lesson.generation.running(), "{key} did not start a generation");
+        assert!(s.changes.send.is_none(), "{key} did not send");
     }
 }

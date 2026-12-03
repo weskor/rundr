@@ -1,7 +1,0 @@
-  ● Added the toast tests and ran them: 38 passed.
-
-  Would you like to also remove the unused helper?
-
-› ⟪Ask Codex to do anything⟫
-
-  ? for shortcuts                                      100% context left

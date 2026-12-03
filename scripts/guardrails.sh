@@ -16,11 +16,12 @@
 #   contrast        every text role is readable on every surface it is used on, in all 47 themes dark and light, from the theme tokens (cargo run --example theme_tokens, no
 #                   rendering): body 4.5, muted 3, faint 2, status 3, diff inks, selection, the search-hit wash and the hairlines at stated least ratios; a ratchet
 #   arch            the crate graph keeps its layers (cargo metadata): crates depend only downward, zero feature -> feature and feature -> app dependencies, forbid(unsafe_code) in
-#                   the kernel, ui and feature crates, and app/src's root files, lines and Rundr's fields are ratchets that only shrink
+#                   the kernel, ui and feature crates, scripts/lint.sh lints every workspace crate (only a vendored OpenCode crate may be left out of it), and app/src's root files,
+#                   lines and Rundr's fields are ratchets that only shrink
 #
 # Every check is a ratchet: today's violations are in scripts/guardrails/<check>-exceptions.txt with their numbers; a worse number or a new
 # violation fails, and so does a number that could be lowered ("ratchet can be lowered"), so the files only shrink.
-# Not in here (it compiles, minutes): scripts/guardrails/lint.sh, the clippy command.
+# Not in here (it compiles, minutes): scripts/lint.sh, the clippy command (the whole workspace, every target, warnings are errors).
 #
 # Usage: scripts/guardrails.sh [-v] [--no-cargo] [--update [--allow-raise]] [check ...]
 #   -v           list every failure and every warning, not just the first 40 failures
@@ -39,7 +40,7 @@ chosen=()
 for a in "$@"; do
   case "$a" in
     -h | --help)
-      sed -n '2,31p' "$0" | sed 's/^# \{0,1\}//'
+      sed -n '2,33p' "$0" | sed 's/^# \{0,1\}//'
       exit 0
       ;;
     --no-cargo) export GUARDRAILS_NO_CARGO=1 ;;

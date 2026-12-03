@@ -7,9 +7,9 @@
 //! What was typed, what Enter does (it searches, then opens the lit hit), the arrows and `ctrl-n` / `ctrl-p`, and what a press on a hit does are the panel's
 //! (`Rundr::change_grep_key`, `change_grep_edited`, `change_grep_open`): only the drawing is new. The rows keep their keys `ids::grep_row_key(at)`.
 
-use super::caveat;
-use super::files::GrepRow;
-use super::ids::{self, GREP_INPUT};
+use rundr_ui::caveat;
+use rundr_change::files::GrepRow;
+use rundr_change::ids::{self, GREP_INPUT};
 use super::ChangeView;
 use rundr_ui::dialog::{self, Spec, cancel};
 use crate::state::Rundr;
@@ -31,7 +31,7 @@ const GAP: f32 = 8.0;
 
 /// The dialog, over Review.
 pub fn dialog(s: &Rundr, v: &ChangeView, p: &'static Pal, layer: &mut Vec<El>) {
-    let g = &v.grep;
+    let g = &v.browse.grep;
     let nk = kit(p);
     let field = row()
         .key("grep-input-row")
@@ -43,14 +43,14 @@ pub fn dialog(s: &Rundr, v: &ChangeView, p: &'static Pal, layer: &mut Vec<El>) {
         .fill(p.layer2)
         .child(icon(&ic::MAGNIFYING_GLASS, SLOT).color(p.icon_muted).key("grep-glass").a11y_hidden())
         .child(
-            popover::search_field(p, GREP_INPUT, &s.change_grep_edit, "Search the repository\u{2026}  (re: for a regular expression)")
+            popover::search_field(p, GREP_INPUT, &s.changes.grep_edit, "Search the repository\u{2026}  (re: for a regular expression)")
                 .label("Search the repository")
-                .on_edit(|s: &mut Rundr| &mut s.change_grep_edit)
+                .on_edit(|s: &mut Rundr| &mut s.changes.grep_edit)
                 .on_input_change(|s: &mut Rundr, _tx: &mut Tx| s.change_grep_edited())
                 .on_input_key(|s: &mut Rundr, ev: &KeyEvent, tx: &mut Tx| s.change_grep_key(ev, tx)),
         );
     let ink = if g.error.is_some() { p.danger } else { p.muted };
-    let cut = g.found.as_ref().filter(|f| f.truncated).map(|f| caveat::mark(nk, caveat::KEY_GREP, caveat::grep(f.matches.len())));
+    let cut = g.found.as_ref().filter(|f| f.truncated).map(|f| caveat::mark(nk, rundr_change::caveat::KEY_GREP, rundr_change::caveat::grep(f.matches.len())));
     let status = row()
         .key("grep-status")
         .w_full()

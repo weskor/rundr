@@ -3,7 +3,7 @@
 //! a 28 pt filter that has no fill until it is used. Nothing but what a file is: no counts (they are in the row's tooltip), a letter only for a
 //! file added, deleted or renamed, and a viewed file has its badge faint and a check where the letter would be (the name is `PIERRE`'s 12/500 in the muted ink).
 
-use super::tree::{self, Mark, Model, Node, Scope};
+use rundr_change::tree::{Mark, Model, Node, Scope};
 use super::ChangeView;
 use opencode_ui::popup::{Align, Menu, MenuButton as _};
 use rundr_explain::kinds::Kind;
@@ -19,19 +19,19 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 /// The key of the filter field.
-pub use super::tree::FILTER;
+pub use rundr_change::tree::FILTER;
 
 fn model_ref(s: &Rundr) -> &Model {
-    s.change_front().and_then(|id| s.changes.get(id)).map_or(&s.change_tree_none, |v| &v.tree.model)
+    s.change_front().and_then(|id| s.changes.get(id)).map_or(&s.changes.tree_none, |v| &v.browse.tree.model)
 }
 
 fn model_mut(s: &mut Rundr) -> &mut Model {
     match s.change_front().map(str::to_owned) {
-        Some(id) => match s.changes.get_mut(&id) {
-            Some(v) => &mut v.tree.model,
-            None => &mut s.change_tree_none,
+        Some(id) => match s.changes.views.get_mut(&id) {
+            Some(v) => &mut v.browse.tree.model,
+            None => &mut s.changes.tree_none,
         },
-        None => &mut s.change_tree_none,
+        None => &mut s.changes.tree_none,
     }
 }
 
@@ -58,7 +58,7 @@ pub fn column(s: &Rundr, v: &ChangeView, p: &'static Pal, width: f32) -> El {
 const FUNNEL: &str = "change-tree-funnel";
 
 fn funnel(s: &Rundr, v: &ChangeView, p: &'static Pal) -> El {
-    let narrowed = v.tree.scope != Scope::Changed || v.tree.kind.is_some();
+    let narrowed = v.browse.tree.scope != Scope::Changed || v.browse.tree.kind.is_some();
     let open = s.oc.popup.open_at(FUNNEL);
     let b = el()
         .key(FUNNEL)
@@ -79,13 +79,13 @@ fn funnel(s: &Rundr, v: &ChangeView, p: &'static Pal) -> El {
 /// What the menu stands on: the scope, and while it is the changed files, the kind each of them has.
 fn funnel_menu(v: &ChangeView) -> Menu {
     let mut menu = Menu::new("Files shown").align(Align::End).min_width(200.0);
-    menu = menu.item(row_of("scope-changed", "Changed files", true).checked(v.tree.scope == Scope::Changed)).item(row_of("scope-all", "All files", true).checked(v.tree.scope == Scope::All));
+    menu = menu.item(row_of("scope-changed", "Changed files", true).checked(v.browse.tree.scope == Scope::Changed)).item(row_of("scope-all", "All files", true).checked(v.browse.tree.scope == Scope::All));
     let counts = v.kind_counts();
-    if v.tree.scope == Scope::Changed && v.index.is_some() && counts.iter().filter(|n| **n > 0).count() >= 2 {
-        menu = menu.separator().group("Kind").item(row_of("kind-all", &format!("Every kind \u{b7} {}", counts.iter().sum::<usize>()), true).checked(v.tree.kind.is_none()));
+    if v.browse.tree.scope == Scope::Changed && v.subject.index.is_some() && counts.iter().filter(|n| **n > 0).count() >= 2 {
+        menu = menu.separator().group("Kind").item(row_of("kind-all", &format!("Every kind \u{b7} {}", counts.iter().sum::<usize>()), true).checked(v.browse.tree.kind.is_none()));
         for (kind, n) in Kind::ALL.into_iter().zip(counts).filter(|(_, n)| *n > 0) {
-            let off = kind == Kind::Tests && v.hide_tests;
-            let mut item = row_of(&format!("kind-{}", kind.word()), &format!("{} \u{b7} {n}", kind.label()), !off).checked(v.tree.kind == Some(kind));
+            let off = kind == Kind::Tests && v.kinds.hide_tests;
+            let mut item = row_of(&format!("kind-{}", kind.word()), &format!("{} \u{b7} {n}", kind.label()), !off).checked(v.browse.tree.kind == Some(kind));
             if off {
                 item = item.hint("Hidden: turn off Hide test files (space h)");
             }
@@ -126,11 +126,11 @@ fn filter(s: &Rundr, p: &Pal) -> El {
     opencode_ui::panel_chrome::filter_field(
         p,
         FILTER,
-        &s.change_tree_edit,
+        &s.changes.tree_edit,
         "change-tree-filter-field",
         "Filter files",
-        |s: &mut Rundr| &mut s.change_tree_edit,
-        |_s: &mut Rundr, tx: &mut Tx| tx.focus(tree::KEY, true),
+        |s: &mut Rundr| &mut s.changes.tree_edit,
+        |_s: &mut Rundr, tx: &mut Tx| tx.focus(rundr_change::tree::KEY, true),
         |s: &mut Rundr, tx: &mut Tx| s.change_tree_filter_clear(tx),
         false,
         |s: &mut Rundr, ev: &KeyEvent, tx: &mut Tx| match ev.key {
@@ -140,7 +140,7 @@ fn filter(s: &Rundr, p: &Pal) -> El {
             }
             // Down or Enter: on to the matches.
             Key::Enter | Key::Down => {
-                tx.focus(tree::KEY, true);
+                tx.focus(rundr_change::tree::KEY, true);
                 true
             }
             _ => false,
@@ -151,19 +151,19 @@ fn filter(s: &Rundr, p: &Pal) -> El {
 /// The tree, or what stands in for it while there is none to show.
 fn rows(s: &Rundr, v: &ChangeView, p: &'static Pal, nk: &'static Kit) -> El {
     let said = |words: &str| col().key("change-tree-empty").w_full().grow(1.0).min_h(0.0).items_center().px(10.0).pt(8.0).child(text(words.to_owned()).font(opencode_ui::style::UI_SMALL).color(p.muted).wrap().key("tree-said"));
-    if v.tree.scope == tree::Scope::All && v.tree.model.is_empty() {
+    if v.browse.tree.scope == rundr_change::tree::Scope::All && v.browse.tree.model.is_empty() {
         return rundr_ui::skeleton::list(p, "change-tree-loading", 7, 28.0, 10.0, true);
     }
-    if v.tree.model.visible_len() == 0 {
+    if v.browse.tree.model.visible_len() == 0 {
         return said("No file matches");
     }
     let mut ticks = HashMap::new();
-    for (f, file) in v.diff.files().iter().enumerate() {
+    for (f, file) in v.body.diff.files().iter().enumerate() {
         if let Some(tick) = v.tick(f) {
             ticks.insert(file.path().to_owned(), tick);
         }
     }
-    let decor = Rc::new(Decor { dark: p.dark, faint: p.faint, success: p.success, danger: p.danger, warning: p.warning, muted: p.muted, ticks, query: v.tree.query.clone() });
+    let decor = Rc::new(Decor { dark: p.dark, faint: p.faint, success: p.success, danger: p.danger, warning: p.warning, muted: p.muted, ticks, query: v.browse.tree.query.clone() });
     let mut style = tree_icons::style(nk);
     style.row_height = ROW_H;
     Tree::new(model_ref, model_mut, Node::label)
@@ -189,7 +189,7 @@ fn item(d: &Decor, n: &Node) -> TreeItem {
     let e = n.data.clone().unwrap_or_default();
     let viewed = d.ticks.get(&n.path) == Some(&Tick::Viewed);
     let mut item = tree_icons::item(&n.name, &n.path, false, false, d.dark);
-    if let Some(word) = tree::mark_in(&n.name, &d.query) {
+    if let Some(word) = rundr_change::tree::mark_in(&n.name, &d.query) {
         item = item.highlight(word);
     }
     // Outside the totals (a lock file, a deleted or binary file), and viewed: the badge is faint. The name keeps the muted ink, which is 4.5:1 or more on the
@@ -226,5 +226,5 @@ fn item(d: &Decor, n: &Node) -> TreeItem {
 
 /// The filter's text, after a key: the tree narrows to it (the field cannot say it changed, so the window looks, see `Rundr::filter_sync`).
 pub fn filter_changed(s: &Rundr) -> bool {
-    s.change_front().and_then(|id| s.changes.get(id)).is_some_and(|v| v.tree.query != s.change_tree_edit.text)
+    s.change_front().and_then(|id| s.changes.get(id)).is_some_and(|v| v.browse.tree.query != s.changes.tree_edit.text)
 }

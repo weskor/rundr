@@ -38,6 +38,7 @@ pub enum Kind {
     TellNotes,
     FindFiles,
     SendRefused,
+    HeldEdit,
     WhyTerminal,
 }
 
@@ -67,6 +68,7 @@ impl Overlay {
             Overlay::TellNotes(_) => Kind::TellNotes,
             Overlay::FindFiles => Kind::FindFiles,
             Overlay::SendRefused => Kind::SendRefused,
+            Overlay::HeldEdit => Kind::HeldEdit,
             Overlay::WhyTerminal => Kind::WhyTerminal,
         }
     }
@@ -207,7 +209,7 @@ impl State {
     }
 
     /// The preview of "Send notes to the agent" that is open, to edit what its box says.
-    pub fn tell_notes_mut(&mut self) -> Option<&mut crate::change::tellnotes::Preview> {
+    pub fn tell_notes_mut(&mut self) -> Option<&mut rundr_change::tellnotes::Preview> {
         let layers: Vec<&mut Layer> = match self {
             State::Closed { .. } => Vec::new(),
             State::Open { below, top, .. } => below.iter_mut().chain(std::iter::once(top)).collect(),

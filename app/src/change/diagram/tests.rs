@@ -5,7 +5,7 @@
 //! stage's pan keeping the step's focus in view.
 
 use super::*;
-use crate::change::fixture;
+use rundr_change::fixture;
 use rundr_explain::model::NodeKind;
 
 fn node(id: &str, label: &str, kind: NodeKind) -> WNode {

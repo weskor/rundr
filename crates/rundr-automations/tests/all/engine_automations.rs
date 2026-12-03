@@ -115,11 +115,11 @@ fn a_missed_slot_is_skipped_where_the_automation_does_not_catch_up() {
 fn a_delivery_that_fails_is_tried_again_and_the_slot_is_not_lost() {
     let (mut h, a) = setup();
     h.views.insert(a.key.clone(), agent_view());
-    let id = make(&mut h, &a, json!({ "name": "remind", "trigger": { "type": "at", "at": "in 1 minute" }, "action": { "type": "prompt", "prompt": "remember the milk" } }));
+    let id = make(&mut h, &a, json!({ "name": "remind", "mode": "enter", "trigger": { "type": "at", "at": "in 1 minute" }, "action": { "type": "prompt", "prompt": "remember the milk" } }));
     h.type_fails = Some("the terminal went away".into());
     h.advance(61);
     assert!(h.typed.is_empty());
-    assert_ne!(info(&h, &a, &id).status, Status::Done, "not done: nothing was typed");
+    assert_ne!(info(&h, &a, &id).status, Status::Done, "not done: nothing was sent");
     h.type_fails = None;
     h.advance(60);
     assert_eq!(h.last_text(), Some("remember the milk"));

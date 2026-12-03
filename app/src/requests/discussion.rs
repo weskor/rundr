@@ -9,6 +9,7 @@
 //! is read except by a refresh, which asks the forge for the branch's request itself. Threads are never stored in `notes.json`.
 
 use super::*;
+use rundr_change::discuss::{Range, TalkKey};
 use rundr_explain::discussion::{self, Placement};
 use rundr_explain::forge::{Discussions, Thread};
 use rundr_explain::model::DiffIndex;
@@ -51,60 +52,6 @@ pub fn lookup_discussions(top: &Path, number: Option<u64>) -> Result<Option<Disc
         },
     };
     forge::discussions(top, number).map(Some)
-}
-
-/// What the threads were read for: when the watcher's look of the request differs from it, they are read again.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct TalkKey {
-    number: u64,
-    head: Option<String>,
-    /// The fingerprint's count of comments, reviews and review threads and the last edit (`forge::watch::Fingerprint::remarks`): none where the
-    /// forge's cheap read does not give it.
-    remarks: Option<String>,
-}
-
-/// The range a diff is: what the threads were placed against.
-pub type Range = (String, String);
-
-/// Where a space's threads stand.
-#[derive(Debug, Default)]
-pub struct Talk {
-    /// What was read last (kept while it is read again, and after a failure).
-    pub discussions: Option<Discussions>,
-    /// Where each thread sits against the range it was placed for: the same length as the threads.
-    pub placements: Vec<Placement>,
-    /// The range (base and head) `placements` are for; none: they were not placed (no diff was there to place against).
-    pub placed_for: Option<Range>,
-    pub fetch: Fetch,
-    /// Counts what the view should take again: bumped by every answer.
-    pub stamp: u64,
-    /// Review or the Overview has been shown: until then nothing is read.
-    pub wanted: bool,
-    forced: bool,
-    pub(super) running: bool,
-    failures: u32,
-    next: Option<Instant>,
-    have: Option<TalkKey>,
-    asked: Option<TalkKey>,
-}
-
-impl Talk {
-    /// A space's threads as they stand: scenes and tests make them so (a scene never calls a forge). Review has been shown.
-    pub fn new(discussions: Discussions, placements: Vec<Placement>, placed_for: Option<Range>) -> Talk {
-        Talk { discussions: Some(discussions), placements, placed_for, fetch: Fetch::Ready, stamp: 1, wanted: true, ..Talk::default() }
-    }
-
-    /// The request changed under the space (another branch): what was read is of another request.
-    pub(super) fn forget(&mut self) {
-        *self = Talk { wanted: self.wanted, running: self.running, stamp: self.stamp + 1, ..Talk::default() };
-    }
-
-    /// An explicit refresh: read now, whatever the setting, the back-off and a forge that was given up on say.
-    pub(super) fn force(&mut self) {
-        self.forced = true;
-        self.next = None;
-        self.failures = 0;
-    }
 }
 
 /// A read to start: what it is for, where the request is, what is already read (only the placing is asked for then) and the diff to place against.
@@ -245,18 +192,18 @@ impl Rundr {
         if crate::scenes::requested() {
             return Vec::new();
         }
-        let shown = self.change_front().filter(|id| self.changes.get(*id).is_some_and(|v| matches!(v.mode, crate::change::Mode::Review | crate::change::Mode::Overview))).map(str::to_owned);
+        let shown = self.change_front().filter(|id| self.changes.get(*id).is_some_and(|v| matches!(v.mode, rundr_change::Mode::Review | rundr_change::Mode::Overview))).map(str::to_owned);
         if let Some(id) = shown {
             self.requests.want_talk(&id, false);
         }
         let wants = self.request_wants();
-        let ranges: HashMap<String, Range> = self.changes.iter().filter_map(|(id, v)| v.all_ref().index.as_ref().map(|i| (id.clone(), (i.base.clone(), i.head.clone())))).collect();
+        let ranges: HashMap<String, Range> = self.changes.iter().filter_map(|(id, v)| v.all_ref().subject.index.as_ref().map(|i| (id.clone(), (i.base.clone(), i.head.clone())))).collect();
         let watching = self.settings.watch_requests;
         self.requests
             .plan_talks(&wants, &ranges, now, watching)
             .into_iter()
             .map(|(space, look, number, reuse)| {
-                let index = self.changes.get(&space).and_then(|v| v.all_ref().index.clone());
+                let index = self.changes.get(&space).and_then(|v| v.all_ref().subject.index.clone());
                 Job { space, look, number, reuse, index }
             })
             .collect()

@@ -66,7 +66,7 @@ impl PopupHost for Rundr {
 
     /// A dialog of the view is under the menu where one is open (a menu opened from a dialog's own button).
     fn over_modal(&self) -> bool {
-        !self.overlays.is_empty() || self.change_front().and_then(|id| self.changes.get(id)).is_some_and(|v| v.panel != crate::change::layers::Panel::None)
+        !self.overlays.is_empty() || self.change_front().and_then(|id| self.changes.get(id)).is_some_and(|v| v.writing.panel != rundr_change::layers::Panel::None)
     }
 }
 
@@ -114,7 +114,7 @@ impl ToastHost for Rundr {
         toast::dismiss_id(self, id);
         match action {
             ToastAct::Show(address) | ToastAct::Agent(address) => self.run("agent.focus", json!({ "terminal": address }), tx),
-            ToastAct::Open(address) => crate::change::overview::open_url(&address),
+            ToastAct::Open(address) => crate::hosts::overview::open_url(&address),
             ToastAct::Copy(text) => tx.copy_rich(rune::ClipboardContent::new(text)),
             ToastAct::TipDo { action, .. } => self.run_action(&action, tx),
             ToastAct::TipOff => rundr_feature_tips::off(self),

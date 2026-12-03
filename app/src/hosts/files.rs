@@ -91,15 +91,19 @@ impl FilesHost for Rundr {
     }
 
     fn ask_edit(&self) -> &TextEdit {
-        &self.change_ask_edit
+        &self.changes.ask_edit
     }
 
     fn ask_edit_mut(&mut self) -> &mut TextEdit {
-        &mut self.change_ask_edit
+        &mut self.changes.ask_edit
     }
 
     fn ask_agents(&self, space: &str) -> Vec<Agent> {
         Rundr::ask_agents(self, space)
+    }
+
+    fn ask_always(&mut self, space: &str, agent: &Agent) {
+        Rundr::set_main_agent(self, space, agent);
     }
 
     fn ask_deliver(&mut self, space: &str, agent: &Agent, text: String, question: bool, tx: &mut Tx) {

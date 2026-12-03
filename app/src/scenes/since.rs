@@ -3,7 +3,7 @@
 //! `change-notes` scene typed into an agent. A scene calls no model and no forge, and nothing is typed anywhere: the agent is a record in the scene's listing.
 
 use super::*;
-use crate::change::commits::Source;
+use rundr_change::commits::Source;
 use crate::change::fixture_commits::{self, SinceShape};
 use rundr_explain::snapshot::Kind;
 use crate::change::{ChangeView, Panel};
@@ -14,16 +14,16 @@ use serde_json::json;
 fn since_of(s: &mut Rundr, shape: SinceShape, kind: Kind) {
     change_space(s, 3);
     // The load ids of the views made later start after the range's (1) and this one's (2).
-    s.change_loads = 2;
+    s.changes.loads = 2;
     let root = explain_root();
     let mut all = ChangeView::ready(1, fixture_commits::loaded(&root), None);
-    all.commits = fixture_commits::commits(&root);
+    all.subject.commits = fixture_commits::commits(&root);
     all.relink();
-    all.worktree = fixture_commits::worktree_state(&root);
-    all.worktree.since = fixture_commits::since_state(&root, shape);
+    all.subject.worktree = fixture_commits::worktree_state(&root);
+    all.subject.worktree.since = fixture_commits::since_state(&root, shape);
     let mut v = ChangeView::new(2);
     v.fill(fixture_commits::loaded_since(&root, kind, shape), None);
-    v.source = Source::Since(kind);
+    v.subject.source = Source::Since(kind);
     v.parked = Some(Box::new(all));
     s.changes.insert("sp1".into(), v);
 }
@@ -51,22 +51,22 @@ pub fn capped(s: &mut Rundr) {
 /// All changes with the source picker open: both "Since" rows have the time of their snapshot.
 pub fn menu(s: &mut Rundr) {
     change_space(s, 3);
-    s.change_loads = 1;
+    s.changes.loads = 1;
     let root = explain_root();
     let mut v = ChangeView::ready(1, fixture_commits::loaded(&root), None);
-    v.commits = fixture_commits::commits(&root);
+    v.subject.commits = fixture_commits::commits(&root);
     v.relink();
-    v.worktree = fixture_commits::worktree_state(&root);
-    v.worktree.since = fixture_commits::since_state(&root, SinceShape::Some);
+    v.subject.worktree = fixture_commits::worktree_state(&root);
+    v.subject.worktree.since = fixture_commits::since_state(&root, SinceShape::Some);
     s.changes.insert("sp1".into(), v);
-    s.change_commits.open();
+    s.changes.commits_pick.open();
 }
 
 /// The same with no snapshot recorded yet: both rows say so and are off.
 pub fn menu_none(s: &mut Rundr) {
     menu(s);
     if let Some(v) = s.changes.get_mut("sp1") {
-        v.worktree.since = Default::default();
+        v.subject.worktree.since = Default::default();
     }
 }
 
@@ -95,11 +95,11 @@ pub fn sent(s: &mut Rundr) {
     change_notes(s);
     claude(s);
     if let Some(v) = s.changes.get_mut("sp1") {
-        let first = v.listed_notes().first().and_then(|&n| v.notes.get(n).map(|note| note.id.clone()));
+        let first = v.listed_notes().first().and_then(|&n| v.writing.notes.get(n).map(|note| note.id.clone()));
         if let Some(id) = first {
-            v.notes.mark_told(&[id], &rundr_explain::model::TellMark { at: rundr_explain::store::now_iso(), agent: "Claude Code".to_owned() }, 0.0);
+            v.writing.notes.mark_told(&[id], &rundr_explain::model::TellMark { at: rundr_explain::store::now_iso(), agent: "Claude Code".to_owned() }, 0.0);
         }
-        v.panel = Panel::Notes { active: 0 };
+        v.writing.panel = Panel::Notes { active: 0 };
     }
 }
 
@@ -107,7 +107,7 @@ pub fn sent(s: &mut Rundr) {
 pub fn sent_card(s: &mut Rundr) {
     sent(s);
     if let Some(v) = s.changes.get_mut("sp1") {
-        v.panel = Panel::None;
+        v.writing.panel = Panel::None;
     }
 }
 
@@ -115,10 +115,10 @@ pub fn sent_card(s: &mut Rundr) {
 pub fn tell_again(s: &mut Rundr) {
     sent(s);
     if let Some(v) = s.changes.get_mut("sp1") {
-        v.panel = Panel::None;
-        let rest = v.listed_notes().get(1).and_then(|&n| v.notes.get(n).map(|note| note.id.clone()));
+        v.writing.panel = Panel::None;
+        let rest = v.listed_notes().get(1).and_then(|&n| v.writing.notes.get(n).map(|note| note.id.clone()));
         if let Some(id) = rest {
-            v.notes.mark_told(&[id], &rundr_explain::model::TellMark { at: rundr_explain::store::now_iso(), agent: "Claude Code".to_owned() }, 0.0);
+            v.writing.notes.mark_told(&[id], &rundr_explain::model::TellMark { at: rundr_explain::store::now_iso(), agent: "Claude Code".to_owned() }, 0.0);
         }
     }
     let _ = s.change_tell_notes_open(None);

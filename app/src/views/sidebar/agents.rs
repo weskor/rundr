@@ -113,13 +113,13 @@ fn agent_row(cx: &Ctx, a: &Agent, label: &str, detail: Option<&str>, full: bool,
         (detail.map(str::to_owned).or_else(|| program_name.filter(|p| !p.is_empty()).map(str::to_owned)).unwrap_or_else(|| label.to_owned()), None, None)
     };
     let since = s.tracker.since(&a.address);
-    let age = (since > 0).then(|| agents::duration(rundr_core::model::now_ms().saturating_sub(since)));
+    let age = (since > 0).then(|| rundr_core::model::duration(rundr_core::model::now_ms().saturating_sub(since)));
     let marked = rundr_feature_automations_ui::autos_mark_words(s, &a.address);
     let mark = match status {
         "working" => Mark::Busy,
         "blocked" => Mark::Dot(st.blocked),
         "done" => Mark::Dot(st.done),
-        // An automation's message waits on its input line: the clock, in the ring's place.
+        // A message an automation holds for this agent (wait mode): the mark, in the ring's place.
         "idle" if marked.is_some() => Mark::Glyph(&rundr_ui::icons::CLOCK, c.warning),
         "idle" => Mark::Ring(c.icon_faint),
         _ => Mark::None,

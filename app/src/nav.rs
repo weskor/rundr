@@ -18,6 +18,7 @@
 //! - **Going is not visiting.** Back and Forward make the app go somewhere (`Effect::Go`) and the next observation settles the traversal: the stack is not
 //!   touched by the arrival (`Going`), and a second Back before it has arrived goes on from the target.
 
+use crate::change::ext::*;
 use crate::state::Rundr;
 use serde_json::{Value, json};
 
@@ -237,12 +238,12 @@ impl Rundr {
     }
 
     fn nav_change_detail(&self, space: &str) -> Detail {
-        use crate::change::Mode;
+        use rundr_change::Mode;
         let Some(v) = self.changes.get(space).filter(|v| v.ready_to_read()) else { return Detail::None };
         match v.mode {
             Mode::Overview => Detail::Overview,
-            Mode::Walkthrough => Detail::Walkthrough { step: v.walk.step },
-            Mode::Review => v.followed_path().map_or(Detail::None, |file| Detail::Review { ord: v.diff.file_index(&file).unwrap_or(0), file }),
+            Mode::Walkthrough => Detail::Walkthrough { step: v.lesson.walk.step },
+            Mode::Review => v.followed_path().map_or(Detail::None, |file| Detail::Review { ord: v.body.diff.file_index(&file).unwrap_or(0), file }),
         }
     }
 
@@ -297,13 +298,13 @@ impl Rundr {
         match &place.detail {
             Detail::None => {}
             Detail::File(path) => self.run("files.open", json!({ "path": path, "space": place.space }), tx),
-            Detail::Overview => self.change_mode(crate::change::Mode::Overview, tx),
+            Detail::Overview => self.change_mode(rundr_change::Mode::Overview, tx),
             Detail::Walkthrough { step } => {
-                self.change_mode(crate::change::Mode::Walkthrough, tx);
+                self.change_mode(rundr_change::Mode::Walkthrough, tx);
                 self.change_step(*step, tx);
             }
             Detail::Review { ord, .. } => {
-                self.change_mode(crate::change::Mode::Review, tx);
+                self.change_mode(rundr_change::Mode::Review, tx);
                 if let Some(v) = self.changes.get_mut(&place.space).filter(|v| v.ready_to_read()) {
                     v.goto_file(*ord, tx);
                 }

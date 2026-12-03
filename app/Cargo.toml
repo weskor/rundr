@@ -17,6 +17,7 @@ rundr-automations.workspace = true
 rundr-kernel.workspace = true
 rundr-ui.workspace = true
 rundr-settings.workspace = true
+rundr-change.workspace = true
 rundr-feature-open-in.workspace = true
 rundr-feature-worktree.workspace = true
 rundr-feature-tips.workspace = true
@@ -27,6 +28,7 @@ rundr-feature-files.workspace = true
 rundr-feature-automations-ui.workspace = true
 rundr-feature-settings.workspace = true
 rundr-feature-terminal-safety.workspace = true
+rundr-feature-overview.workspace = true
 rune.workspace = true
 rune-kit = { workspace = true, features = ["markdown"] }
 rune-theme-opencode = { git = "https://github.com/anomalyco/rune", rev = "b649516825047b695fab7287605cc3ec5e0d6421" }
@@ -57,6 +59,7 @@ png = "0.18"
 tempfile.workspace = true
 rundr-core = { workspace = true, features = ["fake"] }
 rundr-testkit.workspace = true
+rundr-change = { workspace = true, features = ["test-support"] }
 
 # Narration speech (`src/speech`): the system's AVSpeechSynthesizer.
 [target.'cfg(target_os = "macos")'.dependencies]

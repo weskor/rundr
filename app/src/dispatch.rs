@@ -2,7 +2,8 @@
 //! them (`run`), each producing what it made or why not. Ported from herdr-app's `window.rs`
 //! (`run_as`, `dispatch`, the creating helpers) without the mod and layout commands.
 
-use crate::change::{CHANGES_TAB, Mode, Place};
+use crate::change::{CHANGES_TAB, Place};
+use rundr_change::Mode;
 use rundr_settings::seq::Act;
 use rundr_feature_files::FILES_TAB;
 use crate::state::{Overlay, Rundr};
@@ -975,7 +976,7 @@ impl Rundr {
                 return;
             }
             "change.option" => {
-                let Some(opt) = arg(a, "name").and_then(crate::change::options::Opt::parse) else { return self.fail("change.option: name is \"whitespace\", \"tests\", \"wrap\", \"style\", \"layout\" or \"discussion\"") };
+                let Some(opt) = arg(a, "name").and_then(rundr_change::options::Opt::parse) else { return self.fail("change.option: name is \"whitespace\", \"tests\", \"wrap\", \"style\", \"layout\" or \"discussion\"") };
                 if arg(a, "name") == Some("wrap") && let Some(space) = rundr_feature_files::files_front(self).map(str::to_owned) {
                     rundr_feature_files::files_toggle_wrap(self, &space, tx);
                     return;
@@ -1030,14 +1031,14 @@ impl Rundr {
                 return;
             }
             "change.overview" => {
-                let Some(section) = arg(a, "section").and_then(crate::change::overview::Section::parse) else { return self.fail("change.overview: section is \"description\", \"discussion\", \"checks\" or \"commits\"") };
+                let Some(section) = arg(a, "section").and_then(rundr_feature_overview::Section::parse) else { return self.fail("change.overview: section is \"description\", \"discussion\", \"checks\" or \"commits\"") };
                 let Some(id) = self.change_front().map(str::to_owned) else { return self.fail("no Change view is shown") };
                 // The page is shown first; the jump is made once it has been laid out.
                 if self.changes.get(&id).is_none_or(|v| v.mode != Mode::Overview) {
                     self.change_mode(Mode::Overview, tx);
                 }
                 if let Some(v) = self.changes.get_mut(&id) {
-                    v.overview.pending = Some(section);
+                    v.views.overview.pending = Some(section);
                 }
                 return;
             }
@@ -1122,6 +1123,16 @@ impl Rundr {
             }
             "automations.why" => {
                 self.why_focused(tx);
+                return;
+            }
+            "automations.held_send" | "automations.held_edit" | "automations.held_discard" => {
+                let held = self.focused_address().and_then(|address| self.automations.as_ref()?.engine.held_for(&address));
+                let Some(held) = held else { return self.toast("Nothing is held for this terminal", "An automation in wait mode holds its message for the agent; none has one for the terminal that has the keyboard", false, None) };
+                match name {
+                    "automations.held_send" => rundr_feature_automations_ui::autos_held_send(self, &held.workspace, &held.terminal),
+                    "automations.held_edit" => rundr_feature_automations_ui::autos_held_edit(self, &held.workspace, &held.terminal, tx),
+                    _ => rundr_feature_automations_ui::autos_held_discard(self, &held.workspace, &held.terminal),
+                }
                 return;
             }
             "app.reset" => self.reset(),

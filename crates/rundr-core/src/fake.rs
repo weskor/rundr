@@ -8,7 +8,9 @@
 //!   nothing, a smaller one shrinks it for everybody until it leaves);
 //! * input on a viewer's channel reaches the program as typed; a viewer that detaches right after its input loses nothing;
 //! * channels are numbered upward on a connection and never reused;
-//! * a program that reports itself (OSC 7501, here [`Options::report`] once its output has shown [`Options::ready`]) gets a `status` event with `app` set: that is what makes it an agent in the app.
+//! * a program that reports itself (OSC 7501, here [`Options::report`] once its output has shown [`Options::ready`]) gets a `status` event with `app` set: that is what makes it an agent in the app;
+//! * `terminal.send`, `terminal.wait`, `terminal.read`, `terminal.label`, `templates.list` and a template's first message behave as `fake/send.rs` says (draft wait, quiet pause, held keys, the
+//!   refusals, the answer's fields): measured on a real core, and compared with it by `examples/send_conformance.rs`.
 //!
 //! Programs really run (`terminal.run` starts `argv` with piped input and output, found on [`Options::path`] first), so a fake agent script on a path of the test's own proves a whole path:
 //! the argv, folder and environment it was started with and the exact bytes it was typed. A terminal on another machine (`machine/tN`) is a record and a recorder of its input only.
@@ -24,6 +26,12 @@ use anyhow::Result;
 use serde_json::{Map, Value, json};
 
 use crate::hc::{CLOSE, CREDIT, Core, DATA, FOCUS, RESIZE, USES};
+
+mod send;
+pub use send::{SendCall, TemplateFile, Timing};
+
+/// The other methods a real core has that the fake serves.
+const HAS: &[&str] = &["terminal.get", "terminal.send", "terminal.wait", "terminal.read", "templates.list"];
 
 /// What a terminal nobody views measures (herdr-core 0.1.22).
 pub const DEFAULT_SIZE: (u16, u16) = (200, 120);
@@ -41,6 +49,14 @@ pub struct Options {
     pub machines: Vec<String>,
     /// More environment for the programs it starts (the fake agent's log file).
     pub env: Vec<(String, String)>,
+    /// How long the core waits for a person's draft, a quiet pause, and so on ([`Timing::fast`] by default; [`Timing::REAL`] is what herdr-core does).
+    pub timing: Timing,
+    /// The templates the core has (`templates.list`; `terminal.run` with one's name starts its command and sends its first message).
+    pub templates: Vec<TemplateFile>,
+    /// The version the core says in its hello (default `0.1.22`).
+    pub version: Option<String>,
+    /// Methods this core does not have: left out of its hello, and answered with `not_found` (a core older than the app needs).
+    pub lacks: Vec<String>,
 }
 
 /// One `terminal.run` the app made.
@@ -51,6 +67,13 @@ pub struct Run {
     pub cwd: Option<String>,
     pub labels: Value,
     pub on: Option<String>,
+    pub name: Option<String>,
+    /// The parent terminal it was started under (none: `no_parent`, or not given).
+    pub parent: Option<String>,
+    pub no_notify: bool,
+    /// The template it was started from, and the first message the core sent for it.
+    pub template: Option<String>,
+    pub first: Option<String>,
 }
 
 struct Chan {
@@ -74,6 +97,14 @@ struct Term {
     child: Option<Child>,
     /// A program of the test's own behind the terminal: what it is typed (the bytes of an input frame) answers with the screen it paints then (empty: it paints nothing).
     agent: Option<Program>,
+    /// When a person last pressed a key (any viewer's input), and whether they have a draft (keys since their last Enter, Ctrl-C or Ctrl-U).
+    last_key: Option<Instant>,
+    draft: bool,
+    /// A `terminal.send` is between its paste and its Enter: keys pressed now are held until after it.
+    delivering: bool,
+    held_keys: Vec<u8>,
+    /// Who the last send was from and the turn it went in on: a wait from the same caller waits for that turn.
+    last_send: Option<(Option<String>, u64)>,
 }
 
 struct World {
@@ -86,6 +117,7 @@ struct World {
     events: Option<u32>,
     seq: u64,
     runs: Vec<Run>,
+    sends: Vec<SendCall>,
     attaches: usize,
     /// Viewers owed the paint of their terminal, sent right after the reply that opened them.
     painted_pending: std::collections::HashSet<u32>,
@@ -152,6 +184,7 @@ pub fn start(options: Options) -> Result<(Arc<Core>, Fake)> {
         events: None,
         seq: 0,
         runs: Vec::new(),
+        sends: Vec::new(),
         attaches: 0,
         painted_pending: Default::default(),
         out: out.clone(),
@@ -169,7 +202,12 @@ fn serve(world: Arc<Mutex<World>>, input: impl Read, out: Arc<Mutex<Box<dyn Writ
     if reader.read_line(&mut line).is_err() {
         return;
     }
-    let hello = json!({ "jsonrpc": "2.0", "id": 0, "result": { "generation": crate::hc::GENERATION, "version": "0.1.22", "methods": USES, "features": ["framed", "attach", "events"] } });
+    let (version, lacks) = {
+        let w = world.lock().unwrap_or_else(|e| e.into_inner());
+        (w.options.version.clone().unwrap_or_else(|| "0.1.22".to_owned()), w.options.lacks.clone())
+    };
+    let methods: Vec<&str> = USES.iter().chain(HAS).copied().filter(|m| !lacks.iter().any(|l| l == m)).collect();
+    let hello = json!({ "jsonrpc": "2.0", "id": 0, "result": { "generation": crate::hc::GENERATION, "version": version, "methods": methods, "features": ["framed", "attach", "events"] } });
     if writeln!(out.lock().unwrap_or_else(|e| e.into_inner()), "{hello}").is_err() {
         return;
     }
@@ -187,11 +225,16 @@ fn serve(world: Arc<Mutex<World>>, input: impl Read, out: Arc<Mutex<Box<dyn Writ
         let mut w = world.lock().unwrap_or_else(|e| e.into_inner());
         if channel == 0 {
             let Ok(request) = serde_json::from_slice::<Value>(&payload) else { continue };
-            let reply = match call(&mut w, &world, request["method"].as_str().unwrap_or_default(), &request["params"]) {
-                Ok(result) => json!({ "jsonrpc": "2.0", "id": request["id"], "result": result }),
-                Err(e) => json!({ "jsonrpc": "2.0", "id": request["id"], "error": e }),
-            };
-            w.send(0, DATA, reply.to_string().as_bytes());
+            let method = request["method"].as_str().unwrap_or_default();
+            let outcome = if w.options.lacks.iter().any(|m| m == method) { Some(Err(error("not_found", &format!("unknown method {method}")))) } else { call(&mut w, &world, &request["id"], method, &request["params"]) };
+            // A call that waits (a send for a person's draft, a wait) is answered later, from its own thread.
+            if let Some(outcome) = outcome {
+                let reply = match outcome {
+                    Ok(result) => json!({ "jsonrpc": "2.0", "id": request["id"], "result": result }),
+                    Err(e) => json!({ "jsonrpc": "2.0", "id": request["id"], "error": e }),
+                };
+                w.send(0, DATA, reply.to_string().as_bytes());
+            }
             w.first_paint();
         } else {
             w.on_frame(channel, head[4], &payload);
@@ -236,25 +279,14 @@ impl World {
         };
         match kind {
             DATA => {
-                let mut repaint: Option<(Vec<u8>, Vec<u32>)> = None;
-                if let Some(t) = self.terminals.get_mut(&address) {
-                    t.typed.extend_from_slice(payload);
-                    if let Some(stdin) = t.stdin.as_mut() {
-                        let _ = stdin.write_all(payload);
-                        let _ = stdin.flush();
-                    }
-                    if let Some(agent) = t.agent.as_mut() {
-                        let paint = agent(payload);
-                        if !paint.is_empty() {
-                            t.screen = paint.clone();
-                            repaint = Some((paint, t.viewers.clone()));
-                        }
-                    }
-                }
-                if let Some((paint, viewers)) = repaint {
-                    for c in viewers {
-                        self.send(c, DATA, &paint);
-                    }
+                // A viewer's input is a person's keys: they make or end a draft, and while a send is between its paste and its Enter they are held until after it.
+                let Some(t) = self.terminals.get_mut(&address) else { return };
+                t.last_key = Some(Instant::now());
+                t.draft = send::draft_after(t.draft, payload);
+                if t.delivering {
+                    t.held_keys.extend_from_slice(payload);
+                } else {
+                    self.input(&address, payload);
                 }
             }
             CLOSE => {
@@ -277,6 +309,30 @@ impl World {
             }
             CREDIT => {}
             _ => {}
+        }
+    }
+
+    /// `bytes` reach the program as typed (recorded, written to its input, answered by a program of the test's own, shown to the viewers).
+    fn input(&mut self, address: &str, bytes: &[u8]) {
+        let mut repaint: Option<(Vec<u8>, Vec<u32>)> = None;
+        if let Some(t) = self.terminals.get_mut(address) {
+            t.typed.extend_from_slice(bytes);
+            if let Some(stdin) = t.stdin.as_mut() {
+                let _ = stdin.write_all(bytes);
+                let _ = stdin.flush();
+            }
+            if let Some(agent) = t.agent.as_mut() {
+                let paint = agent(bytes);
+                if !paint.is_empty() {
+                    t.screen = paint.clone();
+                    repaint = Some((paint, t.viewers.clone()));
+                }
+            }
+        }
+        if let Some((paint, viewers)) = repaint {
+            for c in viewers {
+                self.send(c, DATA, &paint);
+            }
         }
     }
 
@@ -336,7 +392,17 @@ fn record(address: &str, argv: &[String], cwd: Option<&str>, labels: &Value, kee
     r
 }
 
-fn call(w: &mut MutexGuard<'_, World>, shared: &Arc<Mutex<World>>, method: &str, p: &Value) -> Result<Value, Value> {
+/// One call. `None`: the answer comes later, from a thread of its own (a send that waits for a person's draft, a wait, a template's first message).
+fn call(w: &mut MutexGuard<'_, World>, shared: &Arc<Mutex<World>>, id: &Value, method: &str, p: &Value) -> Option<Result<Value, Value>> {
+    match method {
+        "terminal.send" => send::send(w, shared, id, p),
+        "terminal.wait" => send::wait(w, shared, id, p),
+        "terminal.run" => run(w, shared, id, p),
+        other => Some(call_now(w, shared, other, p)),
+    }
+}
+
+fn call_now(w: &mut MutexGuard<'_, World>, _shared: &Arc<Mutex<World>>, method: &str, p: &Value) -> Result<Value, Value> {
     match method {
         "events.subscribe" => {
             let channel = w.next_channel;
@@ -347,9 +413,14 @@ fn call(w: &mut MutexGuard<'_, World>, shared: &Arc<Mutex<World>>, method: &str,
         "terminal.list" => Ok(json!({ "terminals": w.live() })),
         "terminal.get" => {
             let address = p["terminal"].as_str().unwrap_or_default();
-            w.terminals.get(address).map(|t| json!({ "terminal": Value::Object(t.record.clone()) })).ok_or_else(|| error("not_found", "not_found"))
+            if let Some(e) = w.machine_error(split(address).0) {
+                return Err(e);
+            }
+            w.terminals.get(address).map(|t| Value::Object(t.record.clone())).ok_or_else(|| error("not_found", &format!("no terminal \"{address}\"")))
         }
-        "terminal.run" => run(w, shared, p),
+        "terminal.read" => send::read(w, p),
+        "terminal.label" => send::label(w, p),
+        "templates.list" => Ok(send::templates(w)),
         "terminal.attach" => {
             let address = p["terminal"].as_str().unwrap_or_default().to_owned();
             if let Some(e) = w.machine_error(split(&address).0) {
@@ -364,15 +435,11 @@ fn call(w: &mut MutexGuard<'_, World>, shared: &Arc<Mutex<World>>, method: &str,
             w.next_channel += 1;
             w.attaches += 1;
             let size = (p["cols"].as_u64().unwrap_or(80) as u16, p["rows"].as_u64().unwrap_or(24) as u16);
-            if p["observe"] == true {
-                w.channels.insert(channel, Chan { terminal: Some(address.clone()), size });
-            } else {
-                w.channels.insert(channel, Chan { terminal: Some(address.clone()), size });
-                if let Some(t) = w.terminals.get_mut(&address) {
-                    t.viewers.push(channel);
-                }
-                w.resize(&address);
+            w.channels.insert(channel, Chan { terminal: Some(address.clone()), size });
+            if let Some(t) = w.terminals.get_mut(&address) {
+                t.viewers.push(channel);
             }
+            w.resize(&address);
             w.painted_pending.insert(channel);
             Ok(json!({ "channel": channel, "terminal": record, "resize_notifications": false, "automatic_input": false }))
         }
@@ -381,18 +448,29 @@ fn call(w: &mut MutexGuard<'_, World>, shared: &Arc<Mutex<World>>, method: &str,
             w.finish(&address, "killed", None);
             Ok(json!({ "ok": true }))
         }
-        "terminal.label" | "terminal.keep" => Ok(json!({ "ok": true })),
+        "terminal.keep" => Ok(json!({ "ok": true })),
         "doc.get" => Ok(json!({ "version": 0, "value": Value::Null })),
         "doc.set" => Ok(json!({ "version": 1 })),
         other => Err(error("not_found", &format!("the fake core has no {other}"))),
     }
 }
 
-fn run(w: &mut MutexGuard<'_, World>, shared: &Arc<Mutex<World>>, p: &Value) -> Result<Value, Value> {
-    let argv: Vec<String> = p["argv"].as_array().into_iter().flatten().filter_map(|a| a.as_str().map(str::to_owned)).collect();
+fn run(w: &mut MutexGuard<'_, World>, shared: &Arc<Mutex<World>>, id: &Value, p: &Value) -> Option<Result<Value, Value>> {
+    let mut argv: Vec<String> = p["argv"].as_array().into_iter().flatten().filter_map(|a| a.as_str().map(str::to_owned)).collect();
     let on = p["on"].as_str().map(str::to_owned);
     if let Some(e) = w.machine_error(on.as_deref()) {
-        return Err(e);
+        return Some(Err(e));
+    }
+    if let Some(name) = p["name"].as_str()
+        && w.terminals.values().any(|t| t.record["state"] == "live" && t.record["name"] == name)
+    {
+        return Some(Err(error("name_taken", &format!("a live terminal is already named \"{name}\""))));
+    }
+    // `argv[0]` names a template: its command (`sh -c`) runs, and its body and the task are the first message once the program has reported.
+    let template = argv.first().and_then(|first| w.options.templates.iter().find(|t| &t.name == first)).cloned();
+    let first = template.as_ref().map(|t| send::first_message(t, &argv[1..].join(" ")));
+    if let Some(t) = &template {
+        argv = vec!["sh".into(), "-c".into(), t.command.clone()];
     }
     // The next free address on that machine (a test may have put terminals of its own there).
     let address = loop {
@@ -412,7 +490,7 @@ fn run(w: &mut MutexGuard<'_, World>, shared: &Arc<Mutex<World>>, p: &Value) -> 
     // The wrapper rundr starts an agent in (`$SHELL -ic '"$@"; exec $SHELL -i' $SHELL <agent> <first message>`, or `sh -c …` on another machine; fish has its own script): what runs is what follows it.
     let payload: Vec<String> = if argv.len() > 4 && matches!(argv[1].as_str(), "-ic" | "-c") { argv[4..].to_vec() } else { argv.clone() };
     let mut rec = record(&address, &payload, cwd.as_deref(), &labels, p["keep"] == true);
-    let mut term = Term { record: Map::new(), viewers: Vec::new(), sizes: Vec::new(), typed: Vec::new(), screen: Vec::new(), focus_frames: 0, stdin: None, child: None, agent: None };
+    let mut term = Term { record: Map::new(), viewers: Vec::new(), sizes: Vec::new(), typed: Vec::new(), screen: Vec::new(), focus_frames: 0, stdin: None, child: None, agent: None, last_key: None, draft: false, delivering: false, held_keys: Vec::new(), last_send: None };
     if on.is_none() && !payload.is_empty() {
         let mut command = Command::new(&payload[0]);
         command.args(&payload[1..]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
@@ -436,9 +514,12 @@ fn run(w: &mut MutexGuard<'_, World>, shared: &Arc<Mutex<World>>, p: &Value) -> 
         // The program is found on the fake's own path before it runs: a name nobody has is the core's "not found".
         let found = w.options.path.iter().any(|d| d.join(&payload[0]).is_file()) || std::path::Path::new(&payload[0]).is_file() || on_path(&payload[0]);
         if !found {
-            return Err(error("spawn_failed", &format!("{}: not found", payload[0])));
+            return Some(Err(error("spawn_failed", &format!("{}: not found", payload[0]))));
         }
-        let mut child = command.spawn().map_err(|e| error("spawn_failed", &format!("{}: {e}", payload[0])))?;
+        let mut child = match command.spawn() {
+            Ok(child) => child,
+            Err(e) => return Some(Err(error("spawn_failed", &format!("{}: {e}", payload[0])))),
+        };
         term.stdin = child.stdin.take();
         if let Some(stdout) = child.stdout.take() {
             let (shared, address) = (shared.clone(), address.clone());
@@ -447,12 +528,27 @@ fn run(w: &mut MutexGuard<'_, World>, shared: &Arc<Mutex<World>>, p: &Value) -> 
         rec.insert("pid".into(), json!(child.id()));
         term.child = Some(child);
     }
+    let parent = p["parent"].as_str().map(str::to_owned);
+    let name = p["name"].as_str().map(str::to_owned);
+    let no_notify = p["no_notify"] == true;
+    rec.insert("name".into(), json!(name));
+    rec.insert("parent".into(), json!(parent));
+    rec.insert("notify".into(), json!(parent.is_some() && !no_notify));
+    rec.insert("template".into(), json!(template.as_ref().map(|t| t.name.clone())));
     term.record = rec;
     let shown = Value::Object(term.record.clone());
     w.terminals.insert(address.clone(), term);
-    w.runs.push(Run { address: address.clone(), argv: payload, cwd, labels, on });
-    w.emit("created", &address, shown);
-    Ok(json!({ "address": address }))
+    w.runs.push(Run { address: address.clone(), argv: payload, cwd, labels, on, name, parent, no_notify, template: template.as_ref().map(|t| t.name.clone()), first: first.clone() });
+    w.emit("created", &address, shown.clone());
+    match first {
+        // The first message goes in once the program has reported; the run is answered then.
+        Some(text) => {
+            let (shared, id, address) = (shared.clone(), id.clone(), address.clone());
+            std::thread::Builder::new().name("fake-core-first".into()).spawn(move || send::after_template_run(&shared, &id, &address, &text, shown)).ok();
+            None
+        }
+        None => Some(Ok(shown)),
+    }
 }
 
 fn on_path(program: &str) -> bool {
@@ -557,6 +653,24 @@ impl Fake {
         self.world().runs.clone()
     }
 
+    /// Every `terminal.send` the app made, in order, as it asked (what `if` it gave, whether it forced).
+    pub fn sends(&self) -> Vec<SendCall> {
+        self.world().sends.clone()
+    }
+
+    /// The program in `address` is blocked on a dialog (`kind`: `permission`, `question` or `auth`).
+    pub fn block(&self, address: &str, app: &str, kind: &str) {
+        let mut w = self.world();
+        let status = json!({ "state": "blocked", "app": app, "kind": kind });
+        let at = w.now_ms();
+        if let Some(t) = w.terminals.get_mut(address) {
+            t.record.insert("status".into(), status.clone());
+            t.record.insert("status_ms".into(), json!(at));
+            t.record.insert("reported".into(), json!(true));
+        }
+        w.emit("status", address, json!({ "status": status, "records": {}, "reported": true }));
+    }
+
     /// The live terminals as `terminal.list` answers.
     pub fn live(&self) -> Value {
         json!({ "terminals": self.world().live() })
@@ -567,7 +681,7 @@ impl Fake {
         let mut w = self.world();
         let argv: Vec<String> = argv.iter().map(|a| (*a).to_owned()).collect();
         let rec = record(address, &argv, Some(cwd), &labels, true);
-        let term = Term { record: rec, viewers: Vec::new(), sizes: Vec::new(), typed: Vec::new(), screen: Vec::new(), focus_frames: 0, stdin: None, child: None, agent: None };
+        let term = Term { record: rec, viewers: Vec::new(), sizes: Vec::new(), typed: Vec::new(), screen: Vec::new(), focus_frames: 0, stdin: None, child: None, agent: None, last_key: None, draft: false, delivering: false, held_keys: Vec::new(), last_send: None };
         let shown = Value::Object(term.record.clone());
         w.terminals.insert(address.to_owned(), term);
         w.emit("created", address, shown);
@@ -579,6 +693,11 @@ impl Fake {
         let status = json!({ "state": state, "app": app });
         let at = w.now_ms();
         if let Some(t) = w.terminals.get_mut(address) {
+            // The turn goes up each time the status leaves `working`.
+            if t.record["status"]["state"] == "working" && state != "working" {
+                let turn = t.record["turn"].as_u64().unwrap_or(0) + 1;
+                t.record.insert("turn".into(), json!(turn));
+            }
             t.record.insert("status".into(), status.clone());
             t.record.insert("status_ms".into(), json!(at));
             t.record.insert("reported".into(), json!(true));

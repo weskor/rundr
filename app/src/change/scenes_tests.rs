@@ -82,11 +82,11 @@ fn the_preview_of_notes_to_the_agent_shows_the_exact_text_first_and_says_where_i
     for sc in ["tell-notes", "tell-notes"] {
         let rt = shown("tell-goes", sc);
         let (goes, text, counts) = preview_texts(&rt);
-        assert_eq!(goes, "Typed into Claude Code, in the main tab. No Enter is pressed: you press it.", "{sc}");
+        assert_eq!(goes, "Sent to Claude Code, in the main tab. The core presses Enter: the agent acts on it.", "{sc}");
         assert!(text.starts_with(WHERE), "{sc}: {text}");
         assert_eq!(counts, "2 notes in this message.", "{sc}");
         assert!(texts_of(&rt, "title").contains(&"Send notes to the agent?".to_owned()), "{sc}: the dialog's title");
-        assert!(rt.state.tell.last("sp1").is_none(), "{sc}: the preview types nothing");
+        assert!(rt.state.delivery.sent.last("sp1").is_none(), "{sc}: the preview types nothing");
     }
 }
 
@@ -98,7 +98,7 @@ fn with_no_agent_the_preview_says_the_text_is_copied_instead_in_both_views() {
         assert_eq!(goes, "This space runs no agent, so the text is copied instead.", "{sc}");
         assert!(text.starts_with(WHERE), "{sc}: {text}");
         assert_eq!(counts, "2 notes in this message.", "{sc}");
-        assert!(rt.state.tell.last("sp1").is_none(), "{sc}");
+        assert!(rt.state.delivery.sent.last("sp1").is_none(), "{sc}");
     }
 }
 

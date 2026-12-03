@@ -4,8 +4,8 @@
 //! The rows, the pick and the editors are the feature's (`crates/features/open-in`); only what needs the window's state is here.
 
 use crate::change::ChangeView;
-use crate::change::commits::Source;
-use crate::change::rows::Row;
+use rundr_change::commits::Source;
+use rundr_change::rows::Row;
 use rundr_feature_open_in::menu::{COPY, DELETED, InPane, NOT_THERE, Place, add, pick};
 use rundr_feature_open_in::{Choice, OpenInHost, Target};
 use crate::state::Rundr;
@@ -97,7 +97,7 @@ impl Rundr {
         let space = self.model.active.clone()?;
         if let Some(front) = self.change_front().map(str::to_owned)
             && let Some(v) = self.changes.get(&front)
-            && let Some(place) = v.open_in_place(&Spot::Row(v.cursor))
+            && let Some(place) = v.open_in_place(&Spot::Row(v.nav.cursor))
         {
             return Some(place);
         }
@@ -168,29 +168,35 @@ fn line_of(file: &FileDiff, tail: &str) -> Option<u32> {
     }
 }
 
-impl ChangeView {
+/// Where an Open in menu's row on the Changes view opens (the model's `Change` is a foreign type here, so this is a trait on it).
+pub trait OpenInPlace {
     /// The place at `spot`: the file or folder in the working tree, at the line the row is on where that is the line in the working tree's copy.
-    pub fn open_in_place(&self, spot: &Spot) -> Option<Place> {
-        let root = self.all_ref().change.as_ref().map(|c| c.repo_root.clone()).filter(|r| !r.is_empty())?;
+    fn open_in_place(&self, spot: &Spot) -> Option<Place>;
+}
+
+impl OpenInPlace for ChangeView {
+    /// The place at `spot`: the file or folder in the working tree, at the line the row is on where that is the line in the working tree's copy.
+    fn open_in_place(&self, spot: &Spot) -> Option<Place> {
+        let root = self.all_ref().subject.change.as_ref().map(|c| c.repo_root.clone()).filter(|r| !r.is_empty())?;
         let (path, line, dir, deleted) = match spot {
             Spot::Path(path) => {
-                let node = self.tree.model.get(path)?;
-                let deleted = !node.dir && node.data.as_ref().is_some_and(|e| e.mark == Some(crate::change::tree::Mark::Deleted));
+                let node = self.browse.tree.model.get(path)?;
+                let deleted = !node.dir && node.data.as_ref().is_some_and(|e| e.mark == Some(rundr_change::tree::Mark::Deleted));
                 (path.clone(), None, node.dir, deleted)
             }
             Spot::File(f) => {
-                let file = self.diff.files().get(*f)?;
+                let file = self.body.diff.files().get(*f)?;
                 (file.path().to_owned(), file_line(file), false, file.status == FileStatus::Deleted)
             }
             Spot::Key(key) => {
                 let (f, tail) = diff_key(key)?;
-                let file = self.diff.files().get(f)?;
+                let file = self.body.diff.files().get(f)?;
                 (file.path().to_owned(), line_of(file, tail), false, file.status == FileStatus::Deleted)
             }
             Spot::Row(i) => match self.row(*i)? {
-                Row::Code { no } => (self.buffer.as_ref()?.path.clone(), Some(no), false, false),
+                Row::Code { no } => (self.browse.buffer.as_ref()?.path.clone(), Some(no), false, false),
                 row => {
-                    let file = self.diff.files().get(row.file())?;
+                    let file = self.body.diff.files().get(row.file())?;
                     let line = match row {
                         Row::File(_) | Row::Note(_) | Row::Bar { .. } => file_line(file),
                         Row::Ws { h, .. } | Row::Saved { h, .. } | Row::Thread { h, .. } | Row::Compose { h, .. } => file.hunks.get(h as usize).map(hunk_line),
@@ -218,9 +224,9 @@ impl ChangeView {
         };
         // The line is the working tree's own where the view is the working tree, and where the view is the change and the working tree has nothing of its own on
         // top of it (none is known); a commit's view is of a revision that is not what is on disk.
-        let exact = match self.source {
+        let exact = match self.subject.source {
             Source::Worktree | Source::Since(_) => true,
-            Source::All => self.all_ref().worktree.dirty().is_none(),
+            Source::All => self.all_ref().subject.worktree.dirty().is_none(),
             Source::Commit(_) => false,
         };
         let line = line.filter(|_| exact);
@@ -259,7 +265,7 @@ pub fn changes(s: &mut Rundr, spot: Spot, at: [f32; 2], tx: &mut Tx) {
 pub fn at_pointer(at: [f32; 2], tx: &mut Tx) {
     tx.element_at(at[0], at[1], move |s: &mut Rundr, picked: Option<rune::Picked>, tx: &mut Tx| {
         let under = picked.as_ref().and_then(|p| spot_in(p.path()));
-        let Some(spot) = under.or_else(|| s.change_front().and_then(|id| s.changes.get(id)).map(|v| Spot::Row(v.cursor))) else { return };
+        let Some(spot) = under.or_else(|| s.change_front().and_then(|id| s.changes.get(id)).map(|v| Spot::Row(v.nav.cursor))) else { return };
         changes(s, spot, at, tx);
     });
 }

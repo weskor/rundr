@@ -74,7 +74,7 @@ pub fn card(s: &Rundr, k: &Kit) -> Option<El> {
                 _ => Mark::None,
             };
             let since = s.tracker.since(address);
-            let age = (since > 0 && word != "idle").then(|| crate::agents::duration(now.saturating_sub(since)));
+            let age = (since > 0 && word != "idle").then(|| rundr_core::model::duration(now.saturating_sub(since)));
             let said = match word {
                 "blocked" => "needs you",
                 "idle" | "" => "",

@@ -5,7 +5,7 @@
 //!
 //! The page is a page of the main window like Settings (`settings_page`): it opens from the sidebar's Automations row, the palette, a space's menu and the Changes Overview's `⋯` menu, and
 //! Escape or any tab or space returns. What it is doing is one machine ([`mode`]); the form is a [`draft::Draft`]; what it lists is read from the engine each frame ([`model`]); the
-//! marks an automation leaves on a terminal are another machine ([`mark`]).
+//! messages held for the person (wait mode) are the engine's ([`rundr_automations::held`]); the page lists them on the rows of the automations that made them.
 
 #![forbid(unsafe_code)]
 
@@ -15,7 +15,6 @@ pub mod draft;
 pub mod editor;
 pub mod history;
 pub mod list;
-pub mod mark;
 pub mod mode;
 pub mod model;
 pub mod parts;
@@ -29,8 +28,6 @@ pub use actions::*;
 
 #[cfg(test)]
 mod draft_tests;
-#[cfg(test)]
-mod mark_tests;
 #[cfg(test)]
 mod mode_tests;
 
@@ -83,6 +80,12 @@ pub trait AutosHost: SettingsHost + DialogHost {
 
     /// The terminal a workspace has waiting for a person, if one.
     fn auto_waiting_terminal(&self, workspace: &str) -> Option<String>;
+
+    /// Gives the engine something that happened (what the person did with a held message) and carries out what it asks; true when something changed.
+    fn auto_input(&mut self, input: rundr_automations::engine::Input) -> bool;
+
+    /// Opens the dialog that edits the messages held for the terminal at `address` of workspace `workspace` (the engine is told they are being edited).
+    fn held_edit(&mut self, workspace: &str, address: &str, tx: &mut Tx);
 
     /// Carries the engine's answers out through the window's own loop (a worker, typing, a spawn, a toast, a notification); true when something changed.
     fn auto_apply(&mut self, outs: Vec<Output>) -> bool;
@@ -163,10 +166,6 @@ pub struct Page {
     pub seen: u64,
     /// The folds of long texts that the person opened (`<automation>/<slot>`).
     pub open_folds: HashSet<String>,
-    /// The marks automations left on terminals, by terminal address.
-    pub marks: HashMap<String, mark::State>,
-    /// When each terminal last produced output that was the agent's (what a status report is told from a stale one by), by terminal address; fed by the terminals the window shows.
-    pub outputs: HashMap<String, rundr_automations::report::Output>,
     /// The agents a scene (or a test with no core) types into, by terminal address: what a real agent would show of what was typed (`scenes::agent`).
     pub scene_agents: HashMap<String, rundr_automations::scene_agent::SceneAgent>,
     /// The sample the "Run now" dialog stands on is in `mode`; its list is made when it opens.
@@ -206,8 +205,6 @@ impl Default for Page {
             notice: None,
             seen: 0,
             open_folds: HashSet::new(),
-            marks: HashMap::new(),
-            outputs: HashMap::new(),
             scene_agents: HashMap::new(),
             run_samples: Vec::new(),
             run_query: TextEdit::new(""),
@@ -229,12 +226,17 @@ impl Page {
     }
 }
 
-/// The words of the mark an automation left on the terminal `address`, for a tooltip: which automation, when, and what waits.
+/// The words of what automations hold for the terminal `address`, for the sidebar's rows and a tooltip: whose messages, and what the person can do with them.
 pub fn autos_mark_words(s: &dyn AutosHost, address: &str) -> Option<String> {
-    let state = s.autos().marks.get(address)?;
-    let (by, at, sent) = state.by()?;
-    let when = words::relative(at, autos_now(s));
-    Some(if sent { format!("\u{201c}{by}\u{201d} typed a message and pressed Enter {when}") } else { format!("\u{201c}{by}\u{201d} typed a message {when}: it waits for you to press Enter or clear it") })
+    let held = s.engine()?.held_for(address)?;
+    let who: Vec<String> = held.items.iter().fold(Vec::new(), |mut names, i| {
+        if !names.contains(&i.name) {
+            names.push(i.name.clone());
+        }
+        names
+    });
+    let quoted: Vec<String> = who.iter().map(|n| format!("\u{201c}{n}\u{201d}")).collect();
+    Some(format!("An automation has a message for this agent ({}): send it, edit it or discard it", quoted.join(", ")))
 }
 
 

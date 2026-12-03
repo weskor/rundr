@@ -16,7 +16,9 @@ pub mod definition;
 pub mod deliver;
 pub mod engine;
 pub mod events;
+pub mod explicit;
 pub mod gate;
+pub mod held;
 pub mod helpers;
 pub mod integration;
 pub mod legacy;
@@ -37,6 +39,7 @@ pub mod timer;
 pub mod work;
 pub mod workspace;
 pub mod why;
+pub mod why_layout;
 
 
 #[cfg(test)]
@@ -44,7 +47,15 @@ mod deliver_table;
 #[cfg(test)]
 mod deliver_tests;
 #[cfg(test)]
+mod explicit_table;
+#[cfg(test)]
+mod explicit_tests;
+#[cfg(test)]
 mod gate_tests;
+#[cfg(test)]
+mod held_table;
+#[cfg(test)]
+mod held_tests;
 #[cfg(test)]
 mod report_tests;
 #[cfg(test)]

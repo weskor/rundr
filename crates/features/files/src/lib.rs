@@ -52,8 +52,6 @@ pub use menu::*;
 pub use treeview::*;
 
 #[cfg(test)]
-mod pass_tests;
-#[cfg(test)]
 mod safe_tests;
 
 
@@ -148,6 +146,9 @@ pub trait FilesHost: SettingsHost + DialogHost + DiagramHost {
 
     /// The agents of `space`, most recently focused first, and what typing a text into one of them does (`requests::ask`).
     fn ask_agents(&self, space: &str) -> Vec<Agent>;
+
+    /// "Always use this agent for this workspace": the agent gets the core label `rundr.main=1`, and later sends go to it without asking.
+    fn ask_always(&mut self, space: &str, agent: &Agent);
 
     fn ask_deliver(&mut self, space: &str, agent: &Agent, text: String, question: bool, tx: &mut Tx);
 

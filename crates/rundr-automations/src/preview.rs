@@ -106,9 +106,8 @@ pub fn destination(dest: &Dest, creator: Option<&str>) -> String {
             Some(c) => format!("the terminal that created it ({c}), else the workspace's agent"),
             None => "the workspace's agent terminal (the focused one, else the only one)".to_owned(),
         },
-        Dest::Fresh { program } => format!("a new {program} agent in a new tab of the workspace"),
+        Dest::Fresh { program, .. } => format!("a new {program} agent in a new tab of the workspace"),
         Dest::Notify { .. } => "a notification (no agent)".to_owned(),
-        Dest::Explicit { terminal } => format!("the terminal {terminal}, where a person asked for it"),
     }
 }
 
@@ -131,9 +130,11 @@ pub fn test(t: Test<'_>) -> Preview {
         runs: t.runs,
         failures: 0,
         shell: Err("a test runs nothing".to_owned()),
+        wait_turn: false,
+        tell_parent: false,
     };
     match work::prepare(&begin, t.space, Rc::new(Sample), t.now) {
-        Err(Fail::Script { words }) => Preview { verdict: Verdict::Failed(words), state: None, done: false, logs: None },
+        Err(Fail::Failed { words }) => Preview { verdict: Verdict::Failed(words), state: None, done: false, logs: None },
         Err(Fail::Skip { words }) => Preview { verdict: Verdict::Skipped(words), state: None, done: false, logs: None },
         Ok(p) => {
             let verdict = match p.send {

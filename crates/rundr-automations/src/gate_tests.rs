@@ -1,164 +1,46 @@
-//! What the two ways of asking for typing differ in, as the tables say it: what a refused send offers, what a waiting row offers, the words of the dialog, and how the report and the screen are
-//! weighed together.
+//! What a refusal offers, as the tables say it: what a person's refused send may be answered with, and what a waiting row offers.
 
-use crate::gate::{Ask, Cause, Origin, Pass, Why, from_screen, judge, options, rules};
-use crate::screen::Screen;
+use crate::gate::{Ask, Cause, headline_subject, options};
 
-const CLAUDE_IDLE: &str = include_str!("fixtures/screens/claude-idle.txt");
-const CLAUDE_DRAFT: &str = include_str!("fixtures/screens/claude-draft.txt");
-const CLAUDE_PERMISSION: &str = include_str!("fixtures/screens/claude-permission.txt");
-const CLAUDE_WORKING: &str = include_str!("fixtures/screens/claude-working.txt");
-
-/// Every cause, once. `index` is an exhaustive match, so a new cause does not compile until it is placed here and in the tables below.
-const ALL: [Cause; 21] = [
+const ALL: [Cause; 10] = [
     Cause::Asks(Ask::Permission),
-    Cause::Asks(Ask::Question),
-    Cause::Asks(Ask::SignIn),
-    Cause::Asks(Ask::Answer),
-    Cause::Asks(Ask::Failed),
     Cause::Asks(Ask::Choice),
-    Cause::Asks(Ask::Confirm),
-    Cause::Asks(Ask::Secret),
     Cause::Asks(Ask::Pager),
-    Cause::Asks(Ask::Editor),
-    Cause::Asks(Ask::FullScreen),
-    Cause::TextOnLine,
     Cause::Working,
     Cause::Unknown,
     Cause::NotAgent,
-    Cause::Changing,
-    Cause::Scrolled,
     Cause::Gap,
-    Cause::Quiet,
     Cause::Retry,
     Cause::Away,
+    Cause::Asks(Ask::Secret),
 ];
 
-fn index(c: Cause) -> usize {
-    match c {
-        Cause::Asks(Ask::Permission) => 0,
-        Cause::Asks(Ask::Question) => 1,
-        Cause::Asks(Ask::SignIn) => 2,
-        Cause::Asks(Ask::Answer) => 3,
-        Cause::Asks(Ask::Failed) => 4,
-        Cause::Asks(Ask::Choice) => 5,
-        Cause::Asks(Ask::Confirm) => 6,
-        Cause::Asks(Ask::Secret) => 7,
-        Cause::Asks(Ask::Pager) => 8,
-        Cause::Asks(Ask::Editor) => 9,
-        Cause::Asks(Ask::FullScreen) => 10,
-        Cause::TextOnLine => 11,
-        Cause::Working => 12,
-        Cause::Unknown => 13,
-        Cause::NotAgent => 14,
-        Cause::Changing => 15,
-        Cause::Scrolled => 16,
-        Cause::Gap => 17,
-        Cause::Quiet => 18,
-        Cause::Retry => 19,
-        Cause::Away => 20,
-    }
-}
-
+/// The harm: "send anyway" for something that asks. It is only for a terminal the core has no word for, never where typing could answer a dialog.
 #[test]
-fn the_list_of_causes_is_complete_and_in_order() {
-    for (i, c) in ALL.iter().enumerate() {
-        assert_eq!(index(*c), i, "{c:?}");
-    }
-}
-
-/// What a person's own send offers for each reason it is not typed: copying always; typing anyway only where rundr merely cannot tell. Something that asks the person (a prompt, a dialog,
-/// the agent's own question, a pager, an editor) never offers it, and neither does text on the input line.
-#[test]
-fn a_refused_send_offers_copy_and_only_where_typing_cannot_answer_anything_type_anyway() {
+fn a_refused_send_can_be_sent_anyway_only_where_rundr_merely_cannot_tell() {
     for cause in ALL {
-        let o = options(Origin::Explicit, cause);
-        let anyway = matches!(cause, Cause::Unknown | Cause::NotAgent);
-        assert!(o.copy, "{cause:?}: copying is always there");
-        assert_eq!(o.anyway, anyway, "{cause:?}");
+        let o = options(cause);
+        assert!(o.copy, "{cause:?}: the text can always be copied");
+        assert_eq!(o.anyway, matches!(cause, Cause::Unknown | Cause::NotAgent), "{cause:?}");
     }
 }
 
 #[test]
-fn an_automation_is_never_asked_anything() {
+fn a_waiting_row_offers_what_could_change_it() {
     for cause in ALL {
-        let o = options(Origin::Automation, cause);
-        assert!(!o.copy && !o.anyway, "{cause:?}");
+        let o = cause.offers();
+        match cause {
+            Cause::Gap | Cause::Retry | Cause::Working => assert!(o.deliver_now && !o.show_terminal, "{cause:?}: trying again could work"),
+            Cause::Asks(_) | Cause::Unknown | Cause::NotAgent => assert!(!o.deliver_now && o.show_terminal, "{cause:?}: something there is in the way"),
+            Cause::Away => assert!(!o.deliver_now && !o.show_terminal, "{cause:?}: nothing can be done from the terminal"),
+        }
     }
 }
 
 #[test]
-fn what_differs_between_the_origins_is_data() {
-    let (auto, person) = (rules(Origin::Automation), rules(Origin::Explicit));
-    assert!(auto.minute && !person.minute, "only an automation is held to one message a minute");
-    assert!(!auto.working && person.working, "a person may talk to a working agent");
-    assert!(!auto.asks && person.asks, "a refusal asks a person and makes an automation wait");
-    assert!(auto.trim && !person.trim, "a person's text keeps its trailing space");
-}
-
-// ---- the evidence, weighed ---------------------------------------------------------------------------------------------------------------------
-
-fn screen(text: &str) -> Screen {
-    Screen::from_text(text)
-}
-
-fn why(cause: Cause, words: &str) -> Option<Why> {
-    Some(Why::new(cause, words))
-}
-
-fn cause_of(r: &Result<Pass, Why>) -> Option<Cause> {
-    r.as_ref().err().map(|w| w.cause)
-}
-
-/// Report against screen: what each origin does, and which refusal is the one that is said when both refuse.
-#[test]
-fn the_report_and_the_screen_are_weighed_together() {
-    let idle = screen(CLAUDE_IDLE);
-    let draft = screen(CLAUDE_DRAFT);
-    let asks = screen(CLAUDE_PERMISSION);
-    let working = screen(CLAUDE_WORKING);
-    let shell = screen("wes@box ~/work/rundr $");
-    let password = screen("[sudo] password for dev:");
-    let blocked = || why(Cause::Asks(Ask::Permission), "Claude Code is asking for permission");
-    let silent = || why(Cause::Unknown, "Claude Code has not reported a status");
-    let busy = || why(Cause::Working, "Claude Code is working");
-    // (what is looked at, the report, the screen, what an automation is refused for, what a person's own send is refused for)
-    type Case<'a> = (&'a str, Option<Why>, &'a Screen, Option<Cause>, Option<Cause>);
-    let rows: Vec<Case> = vec![
-        ("idle, empty line", None, &idle, None, None),
-        ("idle, a draft on the line", None, &draft, Some(Cause::TextOnLine), Some(Cause::TextOnLine)),
-        ("idle, a dialog on screen", None, &asks, Some(Cause::Asks(Ask::Choice)), Some(Cause::Asks(Ask::Choice))),
-        ("blocked, empty line", blocked(), &idle, Some(Cause::Asks(Ask::Permission)), Some(Cause::Asks(Ask::Permission))),
-        ("blocked, a dialog on screen", blocked(), &asks, Some(Cause::Asks(Ask::Permission)), Some(Cause::Asks(Ask::Permission))),
-        ("no report, empty line", silent(), &idle, Some(Cause::Unknown), Some(Cause::Unknown)),
-        ("no report, a dialog on screen", silent(), &asks, Some(Cause::Asks(Ask::Choice)), Some(Cause::Asks(Ask::Choice))),
-        ("no report, a draft", silent(), &draft, Some(Cause::TextOnLine), Some(Cause::TextOnLine)),
-        ("working, empty line", busy(), &idle, Some(Cause::Working), None),
-        ("working, mid-turn screen", busy(), &working, Some(Cause::Working), None),
-        ("working, a draft", busy(), &draft, Some(Cause::TextOnLine), Some(Cause::TextOnLine)),
-        ("working, a dialog on screen", busy(), &asks, Some(Cause::Asks(Ask::Choice)), Some(Cause::Asks(Ask::Choice))),
-        ("idle, mid-turn screen", None, &working, Some(Cause::Working), None),
-        ("idle, a shell", None, &shell, Some(Cause::Unknown), Some(Cause::Unknown)),
-        ("not an agent, a shell", why(Cause::NotAgent, "this terminal is not a known agent"), &shell, Some(Cause::NotAgent), Some(Cause::NotAgent)),
-        ("not an agent, a password prompt", why(Cause::NotAgent, "this terminal is not a known agent"), &password, Some(Cause::Asks(Ask::Secret)), Some(Cause::Asks(Ask::Secret))),
-    ];
-    for (label, report, screen, automation, explicit) in rows {
-        assert_eq!(cause_of(&judge(Origin::Automation, report.clone(), screen, "Claude Code")), automation, "{label}: an automation");
-        assert_eq!(cause_of(&judge(Origin::Explicit, report, screen, "Claude Code")), explicit, "{label}: a person's send");
-    }
-}
-
-#[test]
-fn a_person_types_to_a_working_agent_without_a_second_look() {
-    let working = screen(CLAUDE_WORKING);
-    let busy = Some(Why::new(Cause::Working, "Claude Code is working"));
-    assert_eq!(judge(Origin::Explicit, busy.clone(), &working, "Claude Code"), Ok(Pass::Working));
-    assert_eq!(judge(Origin::Explicit, None, &screen(CLAUDE_IDLE), "Claude Code"), Ok(Pass::AtRest));
-    assert!(judge(Origin::Automation, busy, &working, "Claude Code").is_err());
-}
-
-#[test]
-fn text_on_the_line_is_a_cause_and_a_faint_placeholder_is_not() {
-    assert_eq!(from_screen(&screen(CLAUDE_DRAFT), "Claude Code").map(|w| (w.cause, w.words)), Some((Cause::TextOnLine, "there is text on Claude Code's input line already".to_owned())));
-    assert_eq!(from_screen(&screen(CLAUDE_IDLE), "Claude Code"), None);
+fn the_dialogs_first_line_says_who_it_is_about() {
+    let subject = headline_subject("Claude Code", "herdr-core");
+    assert_eq!(Cause::Asks(Ask::Permission).headline(&subject), "Claude Code in herdr-core is asking for permission");
+    assert_eq!(headline_subject("Claude Code", ""), "Claude Code");
+    assert!(Cause::Unknown.headline(&subject).starts_with("herdr-core has no status for this terminal"));
 }

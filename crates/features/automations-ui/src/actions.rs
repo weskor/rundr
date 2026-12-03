@@ -9,7 +9,7 @@ use rune::{Key, KeyEvent, Mods, Tx};
 
 use super::draft::{self, Draft, Field, Kind};
 use super::mode::{self, Effect};
-use super::{Checked, Tab, Test, mark, model, words};
+use super::{Checked, Tab, Test, model, words};
 use crate::*;
 
 pub fn autos_engine(s: &dyn AutosHost) -> Option<&Engine> {
@@ -567,9 +567,9 @@ pub fn autos_refocus(s: &mut dyn AutosHost, tx: &mut Tx) -> bool {
     true
 }
 
-/// The window's poll: true when something the page or the marks show reads differently now (a relative time, a mark that expired or whose terminal is gone).
+/// The window's poll: true when something the page shows reads differently now (a relative time, a check mark that went back to the copy icon).
 pub fn autos_tick(s: &mut dyn AutosHost) -> bool {
-    let mut marks = autos_marks_tick(s);
+    let mut marks = false;
     // The check on a copy button goes back to the copy icon after a moment.
     if s.autos().copied.as_ref().is_some_and(|(_, at)| autos_now(s) - *at > 1500) {
         s.autos_mut().copied = None;
@@ -586,20 +586,21 @@ pub fn autos_tick(s: &mut dyn AutosHost) -> bool {
     true
 }
 
-/// Marks follow their terminal: one that was submitted or cleared is dropped by `person_typed`; here an old "sent" mark expires and a terminal that is gone loses its own.
-pub(crate) fn autos_marks_tick(s: &mut dyn AutosHost) -> bool {
-    if s.autos().marks.is_empty() {
-        return false;
-    }
+/// "Send" on a message held for a terminal (the pane's header, the workspace's row, the page): everything held for that terminal goes together as one `terminal.send`, never forced.
+pub fn autos_held_send(s: &mut dyn AutosHost, workspace: &str, terminal: &str) {
     let now = autos_now(s);
-    let live = s.live_addresses();
-    let mut changed = false;
-    for (address, state) in &mut s.autos_mut().marks {
-        let event = if live.contains(address) { mark::Event::Tick { now } } else { mark::Event::Gone };
-        changed |= !mark::step(state, event).is_empty();
-    }
-    s.autos_mut().marks.retain(|_, state| *state != mark::State::Clear);
-    changed
+    s.auto_input(rundr_automations::engine::Input::Held { workspace: workspace.to_owned(), terminal: terminal.to_owned(), now, action: rundr_automations::engine::HeldAction::Send });
+}
+
+/// "Edit" on a message held for a terminal: a small dialog with its text first; nothing is sent until its own Send.
+pub fn autos_held_edit(s: &mut dyn AutosHost, workspace: &str, terminal: &str, tx: &mut Tx) {
+    s.held_edit(workspace, terminal, tx);
+}
+
+/// "Discard" on a message held for a terminal: it is dropped, and the history says so.
+pub fn autos_held_discard(s: &mut dyn AutosHost, workspace: &str, terminal: &str) {
+    let now = autos_now(s);
+    s.auto_input(rundr_automations::engine::Input::Held { workspace: workspace.to_owned(), terminal: terminal.to_owned(), now, action: rundr_automations::engine::HeldAction::Discard });
 }
 
 /// "Add the shipped automations" in the empty state: the defaults the file lacks, paused.

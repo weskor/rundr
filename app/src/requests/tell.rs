@@ -6,13 +6,6 @@
 
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::time::{Duration, Instant};
-
-use crate::state::Rundr;
-
-
-/// A terminal the person typed in less than this ago is left alone.
-pub const QUIET_FOR: Duration = Duration::from_secs(10);
 
 /// A space's old choice, kept in `ui.json`. Read once to make the **Tell the agent** automation (`Engine::migrate_tell`); nothing writes it any more.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -22,77 +15,24 @@ pub struct Setting {
     pub enter: bool,
 }
 
-/// When the person last typed in each terminal, and what was last typed for each space. No I/O.
+/// What was last sent for each space where there is no core to send through (a scene, a test): the text, and how many were sent. Nothing about when to send is kept here.
 #[derive(Debug, Default)]
 pub struct Teller {
-    sent: HashMap<String, (Instant, Vec<u8>)>,
-    typed: HashMap<String, Instant>,
+    sent: HashMap<String, String>,
+    count: u64,
 }
 
 impl Teller {
-    /// The person typed in terminal `key` (a keystroke; never what rundr typed).
-    pub fn typed(&mut self, key: &str, now: Instant) {
-        self.typed.insert(key.to_owned(), now);
+    /// `text` was sent for `space`; the number of sends so far (a stand-in for the core's turn).
+    pub fn sent(&mut self, space: &str, text: String) -> u64 {
+        self.sent.insert(space.to_owned(), text);
+        self.count += 1;
+        self.count
     }
 
-    /// Whether the person did not type in `terminal` in the last ten seconds ([`QUIET_FOR`]). What a person's own press (a question asked about a selection) obeys.
-    pub fn quiet(&self, terminal: &str, now: Instant) -> Result<(), Refusal> {
-        if self.typed.get(terminal).is_some_and(|at| now.saturating_duration_since(*at) < QUIET_FOR) {
-            return Err(Refusal::Typing);
-        }
-        Ok(())
-    }
-
-    /// `bytes` were typed for `space`.
-    pub fn sent(&mut self, space: &str, bytes: Vec<u8>, now: Instant) {
-        self.sent.insert(space.to_owned(), (now, bytes));
-    }
-
-    /// What was last typed for `space`, and when.
+    /// What was last sent for `space`.
     #[cfg(test)]
-    pub fn last(&self, space: &str) -> Option<&(Instant, Vec<u8>)> {
+    pub fn last(&self, space: &str) -> Option<&String> {
         self.sent.get(space)
-    }
-}
-
-impl Rundr {
-    /// The person typed in the terminal `key`: what a question asked of the agent and what Automations type obey it (ten seconds of quiet).
-    pub fn person_typed(&mut self, key: &str, bytes: &[u8]) {
-        let at = rundr_feature_automations_ui::autos_now(self);
-        if let Some(address) = self.terms.get(key).map(|t| t.address.clone()) {
-            self.autos.outputs.entry(address).or_default().explained(at);
-        }
-        self.tell.typed(key, Instant::now());
-        self.auto_person_typed(key, bytes);
-    }
-
-    /// Types `bytes` into the terminal `key`, as the keyboard does but without counting as the person typing. Where there is no core to type through, a scene or a test records it as typed,
-    /// and the agent it stands in for shows what a real one would of what was typed (`scenes::agent`).
-    pub fn type_into(&mut self, key: &str, bytes: &[u8]) -> bool {
-        if let (Some(core), Some(ch)) = (self.core.as_ref(), self.terms.get(key).and_then(|t| t.channel)) {
-            core.input(ch, bytes);
-            return true;
-        }
-        let scene = crate::scenes::seams_allowed();
-        if scene {
-            crate::scenes::agent::echo(self, key, bytes);
-        }
-        scene
-    }
-}
-
-/// Why a line was not typed.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Refusal {
-    /// The person typed in the terminal less than ten seconds ago.
-    Typing,
-}
-
-impl Refusal {
-    /// The reason, for a toast.
-    pub fn words(self) -> &'static str {
-        match self {
-            Refusal::Typing => "You typed in the agent\u{2019}s terminal a moment ago.",
-        }
     }
 }

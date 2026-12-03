@@ -7,6 +7,6 @@ app/src/change/header.rs | 1 | the notices popover, 360 wide
 app/src/change/pop.rs | 1 | the notes popover
 app/src/change/source.rs | 1 | the source picker's popover
 app/src/change/stepsview.rs | 1 | the steps rail's popover, 360 wide
-crates/features/files/src/jump.rs | 1 | the Files pane's "Go to file" palette (LIST look)
 app/src/views/overlays.rs | 1 | the peek surface (a header and a live terminal); the kit has no such surface
 app/src/views/palette.rs | 1 | the command palette (OpenCode's LIST look)
+crates/features/files/src/jump.rs | 1 | the Files pane's "Go to file" palette (LIST look)

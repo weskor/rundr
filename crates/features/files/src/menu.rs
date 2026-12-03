@@ -225,7 +225,7 @@ pub fn files_close_others(s: &mut dyn FilesHost, space: &str, path: &str, _tx: &
 /// "Reopen closed tab": the one closed last is open again (pinned, in the look it had).
 pub fn files_reopen(s: &mut dyn FilesHost, space: &str, tx: &mut Tx) {
     let Some(closed) = s.files_mut().panes.get_mut(space).and_then(|p| p.tabs.reopen()) else {
-        s.toast("Files", &"No closed tab to reopen.", false);
+        s.toast("Files", "No closed tab to reopen.", false);
         return;
     };
     if let Err(why) = files_open_path(s, space, &closed.path, None, true, closed.real.is_some(), tx) {

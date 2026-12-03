@@ -3,7 +3,8 @@
 //! scores them, what the keys do (`Rundr::change_commits_key`) and what choosing one does are `change::commitpick`'s: only the surface
 //! and its rows are drawn anew.
 
-use super::commitpick::{self, ALL, Entry, FOOTER};
+use super::commitpick::self;
+use rundr_change::commitpick::{ALL, Entry, FOOTER};
 use super::{ChangeView, fence};
 use crate::state::Rundr;
 use opencode_ui::palette::Pal;
@@ -23,14 +24,14 @@ const ID: rune::TextStyle = rune::TextStyle::new(12.0, 440.0).mono().lh(16.0);
 /// The picker's popover (and the scrim that closes it) under the element keyed `anchor`.
 pub fn popover(s: &Rundr, v: &ChangeView, layer: &mut Vec<El>, anchor: &str) {
     let p = super::pal(s);
-    let entries = commitpick::entries(v, rundr_core::model::now_ms());
-    let shown = commitpick::filtered(&entries, &s.change_commits.search.text);
-    let at = commitpick::active(&s.change_commits, &entries, &shown);
+    let entries = crate::change::commitpick::entries(v, rundr_core::model::now_ms());
+    let shown = commitpick::filtered(&entries, &s.changes.commits_pick.search.text);
+    let at = commitpick::active(&s.changes.commits_pick, &entries, &shown);
     let ids: Vec<String> = shown.iter().map(|&i| entries[i].id.clone()).collect();
-    let field = popover::search_field(p, "search", &s.change_commits.search, "Find a commit by subject or id\u{2026}")
+    let field = popover::search_field(p, "search", &s.changes.commits_pick.search, "Find a commit by subject or id\u{2026}")
         .label("Find a commit")
-        .on_edit(|s: &mut Rundr| &mut s.change_commits.search)
-        .on_input_change(|s: &mut Rundr, _tx: &mut Tx| s.change_commits.highlight = None)
+        .on_edit(|s: &mut Rundr| &mut s.changes.commits_pick.search)
+        .on_input_change(|s: &mut Rundr, _tx: &mut Tx| s.changes.commits_pick.highlight = None)
         .on_input_key(move |s: &mut Rundr, ev: &rune::KeyEvent, tx: &mut Tx| s.change_commits_key(ev, &ids, at, tx));
     let mut list = List::new("change-commits-rows", LIST);
     for (pos, &i) in shown.iter().enumerate() {
@@ -52,7 +53,7 @@ pub fn popover(s: &Rundr, v: &ChangeView, layer: &mut Vec<El>, anchor: &str) {
         .child(rundr_ui::scrolls::bar(p, list.build("change-commits-list", LIST_MAX)))
         .child(popover::divider(p, "footer-rule"))
         .child(footer);
-    super::list::under(s, p, "change-commits", anchor, Align::Start, "Commits", content, |s: &mut Rundr| s.change_commits.close(), false, layer);
+    super::list::under(s, p, "change-commits", anchor, Align::Start, "Commits", content, |s: &mut Rundr| s.changes.commits_pick.close(), false, layer);
 }
 
 /// The tick's slot: a check once every line of the commit that counts has been seen, a minus where only its added lines have (removed lines count in All
@@ -90,7 +91,7 @@ fn entry(p: &Pal, e: &Entry, lit: bool) -> El {
         format!("{ALL}, {}", e.detail)
     } else if e.id == "worktree" {
         if e.disabled { format!("{}, not available", e.subject) } else { format!("{}, {}", e.subject, e.detail) }
-    } else if super::since::kind_of_id(&e.id).is_some() {
+    } else if rundr_change::since::kind_of_id(&e.id).is_some() {
         format!("{}, {}", e.subject, e.detail)
     } else {
         format!("{} {}", e.short, e.subject)
@@ -99,7 +100,7 @@ fn entry(p: &Pal, e: &Entry, lit: bool) -> El {
     let mut lead = row().key("lead").gap(8.0).center_y().child(tick(p, e));
     if e.id == "all" {
         opt = opt.medium(true).trailing(faint(p, "detail", &e.detail));
-    } else if e.id == "worktree" || super::since::kind_of_id(&e.id).is_some() {
+    } else if e.id == "worktree" || rundr_change::since::kind_of_id(&e.id).is_some() {
         lead = lead.child(el().key("sha").w(64.0).a11y_hidden());
         // The uncommitted changes show their figures; a "Since" source says when its snapshot was taken (or that none is recorded), disabled or not.
         if e.id != "worktree" {
@@ -118,7 +119,7 @@ fn entry(p: &Pal, e: &Entry, lit: bool) -> El {
         p,
         LIST,
         opt.lead(lead),
-        move |s: &mut Rundr, _tx: &mut Tx| s.change_commits.highlight = Some(hover.clone()),
+        move |s: &mut Rundr, _tx: &mut Tx| s.changes.commits_pick.highlight = Some(hover.clone()),
         move |s: &mut Rundr, tx: &mut Tx| s.change_commits_choose(&id, tx),
     );
     row.label(label).fill(if lit && !e.disabled { p.row_active } else { Color::TRANSPARENT })

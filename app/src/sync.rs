@@ -29,6 +29,8 @@ impl Rundr {
         }
         self.save();
         self.follow_focus(tx);
+        // A recording began where the keyboard was: when it is somewhere else, nothing shows it any more, so it ends.
+        rundr_feature_dictation::watch(self);
         let rows = self.agent_rows();
         self.tracker.hold(&rows);
         if self.tracker.track(&rows, rundr_core::model::now_ms()) || self.tracker.prune_pins(&self.kids()) {
@@ -133,13 +135,11 @@ impl Rundr {
         // What the narrow machine asked for since the last poll (a drawer closed by the view's own measure, or by a caller that had no `Tx`).
         let narrow = self.narrow_effects(tx);
         let refocused = rundr_feature_automations_ui::autos_refocus(self, tx);
-        // A person's own send: its second look at the screen is due 400 ms after the first, and a dialog it asked may have been closed.
+        // A person's own send: what the core answered, and a dialog that was closed another way.
         let sends = self.poll_sends(tx);
-        // The "what rundr sees" panel's second look, when it is due.
-        let why = self.poll_why();
         // Last: the overlays that opened or closed since the last poll learn where the keyboard was, or give it back.
         let overlays = self.overlays_turn(tx);
-        watched || toasts || reveal || held || card || narrow || refocused || sends || why || overlays
+        watched || toasts || reveal || held || card || narrow || refocused || sends || overlays
     }
 
     /// The twice-a-second work: settings.json and keys.json (live reload) and the agents' ages.

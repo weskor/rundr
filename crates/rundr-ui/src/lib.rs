@@ -22,6 +22,7 @@
 #![forbid(unsafe_code)]
 
 pub mod buttons;
+pub mod caveat;
 pub mod card;
 pub mod dialog;
 pub mod empty;
@@ -38,6 +39,7 @@ pub mod post;
 pub mod preview;
 pub mod progress_row;
 pub mod quick_open;
+pub mod richview;
 pub mod ring;
 pub mod rows;
 pub mod scrolls;

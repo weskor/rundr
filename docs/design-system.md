@@ -1,6 +1,6 @@
 # rundr design system
 
-> Paths below are the ones the design system was written against (`app/src/views/`, `settings_page/`, `autopage/`, `files/`, `change/`). The Files pane, the Automations page, the Settings page and the tools have since moved into crates (`crates/features/<id>/`, `docs/architecture.md`, "Which crate do I touch"); the tokens and widgets are `crates/rundr-ui/`. The look is the same.
+> Paths below are the ones the design system was written against (`app/src/views/`, `settings_page/`, `crates/features/automations-ui/`, `files/`, `change/`). The Files pane, the Automations page, the Settings page and the tools have since moved into crates (`crates/features/<id>/`, `docs/architecture.md`, "Which crate do I touch"); the tokens and widgets are `crates/rundr-ui/`. The look is the same.
 
 rundr is a terminal app drawn in the language of OpenCode (Rune): lit, raised cards on a deeper ground, hairlines that take the theme's hue, one type voice, controls that answer the pointer. A terminal costs rows, so the
 language is kept everywhere it is free and bent in the few places it is not (the terminal's ground, inset, row height: "The terminal's exceptions").
@@ -12,7 +12,7 @@ Where the code is:
 | The tokens: every colour role, border, shadow, radius, space, type role and motion | `crates/rundr-ui/src/tokens/` (`colors`, `border`, `elevation`, `radius`, `space`, `ty`, `motion`) |
 | The pieces every surface is built from | `crates/rundr-ui/src/`: `card` (the raised card), `pane` (a pane's header and the seam), `rows` (the 28 pt row of the sidebars), `empty` (the composed empty card), `preview` and `tab_preview` (the tab's hover card), `skeleton`, `ring`, `buttons`, `dialog`, `scrolls`, `widgets`, `progress_row`, `theme` |
 | The theme in force | `rundr_ui::theme::pal(dark)` and `kit(dark)`: OpenCode's `Pal` and the rune kit built from it, for any of the 47 themes (`settings.json`'s `color_theme`), each with a light and a dark half |
-| The window | `app/src/views/` (`mod`, `titlebar`, `sidebar/`, `main_area`, `overlays`, `palette`, `tab_preview`), the pages (`settings_page/`, `autopage/`, `files/`, `change/`) |
+| The window | `app/src/views/` (`mod`, `titlebar`, `sidebar/`, `main_area`, `overlays`, `palette`, `tab_preview`), the pages (`settings_page/`, `crates/features/automations-ui/`, `files/`, `change/`) |
 | What a feature does | `docs/window-features.md` |
 
 The vendored `opencode-ui` (drawn menus, toasts, the ring spinner, the odometer, dialog presets, the focus ring) and `rune-kit` (buttons, fields, tabs, tree, diff) are used where they fit; rundr builds by hand only what they lack.
@@ -168,7 +168,7 @@ Every style a number is set in is tabular (`SECTION`, `COUNT`, the `*_TNUM`): a 
 |---|---|
 | Lead (`lead-<pane>`) | the program or agent mark, 16 pt (`ICON`); the grip (two rows of three 2 pt dots, `grip-<pane>`) takes its place while the pointer is in the header and while the pane is dragged. The header drags the pane |
 | Title (`title-<pane>`) | the terminal's own title, else the name the core knows it by, else its program. `UI_MED` 13/530 in `text` on the focused pane, `UI` 13/440 in `faint` on the others; it fades out at the cut (`truncate_fade`) |
-| Automation mark (`header-mark-<pane>`) | while a message an automation typed waits on the terminal's input line: a 7×7 `warning` dot that stays, and the words ("Automation typed a message · press Enter to send or clear it") in `muted`, revealed on hover |
+| Held message strip (`header-mark-<pane>`) | while an automation holds a message for the agent (wait mode: nothing was typed): a 7×7 `warning` dot and the words ("An automation has a message for this agent") in `muted`, always shown, then the small text buttons Send, Edit and Discard (`held-send-<pane>`, `held-edit-<pane>`, `held-discard-<pane>`) |
 | Actions (`zoom-`, `split-`, `menu-`, `close-<pane>`; the dictation's `dictate-mic`) | 24 pt ghost icon buttons. Close is always visible. Zoom, split right, the pane menu (⋯) and the mic **fade in on `HOVER_FADE`** while the pointer or the keyboard is in the header (`motion::reveal` over `fade_group`); a recording that is on stays in view |
 | Context menu | a right-click on the header, and ⋯, open the pane's menu (`menus::pane_at`, `pane_under`): Split right, Split down, Zoom pane / Show all panes, Close pane, each acting on **that** pane whichever has the keyboard. The same commands have their keys (`pane.split`, `pane.zoom`, `pane.close`), the palette and the terminal's own context menu, so nothing is reachable only by hover |
 

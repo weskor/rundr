@@ -7,78 +7,14 @@
 //! from a short list first. While the prompt is open it has the keyboard, as the search has; once it is sent or cancelled the keyboard is the
 //! view's again.
 
-use super::commits::Source;
+use super::ext::*;
 use rundr_settings::seq::Act;
 use super::read::Stop;
-use super::rows::Row;
-use super::{ChangeView, Mode, Panel};
-use rundr_automations::ask::{ASK_INPUT, About, Ask, Choice, PICKER, Pending, Side, choose};
+use super::{ChangeView, Panel};
+use rundr_change::Mode;
+use rundr_automations::ask::{ASK_INPUT, About, Ask, Choice, PICKER, Pending, choose};
 use crate::state::Rundr;
 use rune::{TextEdit, Tx};
-use rune_kit::diff::LineKind;
-
-impl ChangeView {
-    /// Whether the prompt has the keyboard.
-    pub fn ask_typing(&self) -> bool {
-        matches!(self.ask, Some(Ask::Prompt(_)))
-    }
-
-    /// What the view shows, as a reference says it.
-    pub(super) fn source_words(&self) -> String {
-        match &self.source {
-            Source::All => "all changes".to_owned(),
-            Source::Commit(c) => format!("commit {}", super::commits::short(&c.sha)),
-            Source::Worktree => "uncommitted".to_owned(),
-            Source::Since(kind) => super::since::words(*kind).to_owned(),
-        }
-    }
-
-    /// Lines `from` to `to` (indices into the hunk's lines, either way round) of hunk `h` of file `f`, as a question names them: the old side for a
-    /// range that starts on a removed line, else the new; the numbers are the ones the lines have on that side.
-    pub fn ask_about(&self, f: u32, h: u32, from: u32, to: u32) -> Option<About> {
-        let file = self.diff.files().get(f as usize)?;
-        let lines = &file.hunks.get(h as usize)?.lines;
-        let (first, last) = (from.min(to) as usize, from.max(to) as usize);
-        let side = if lines.get(first)?.kind == LineKind::Removed { Side::Old } else { Side::New };
-        let numbers: Vec<u32> = lines.iter().skip(first).take(last - first + 1).filter_map(|l| if side == Side::Old { l.old } else { l.new }).collect();
-        Some(About { path: file.path().to_owned(), start: *numbers.first()?, end: *numbers.last()?, side, source: self.source_words() })
-    }
-
-    /// What Review's key asks about: the selection, else the cursor's line. Says why when the cursor is on neither.
-    pub fn ask_review(&self) -> Result<About, String> {
-        let about = match (self.selection, self.row(self.cursor)) {
-            (Some(sel), _) => {
-                let (from, to) = sel.range();
-                self.ask_about(sel.f, sel.h, from, to)
-            }
-            (None, Some(Row::Line { f, h, i })) => self.ask_about(f, h, i, i),
-            _ => return Err("Put the cursor on a line of a hunk, or select some lines, to ask about them.".to_owned()),
-        };
-        about.ok_or_else(|| "Those lines are not in this diff.".to_owned())
-    }
-
-    /// What the composer is open on, for the button beside it: its lines (none for a note on a hunk).
-    pub fn ask_composer(&self) -> Option<About> {
-        match self.compose?.target {
-            super::note::Target::Lines { f, h, start, end } => self.ask_about(f, h, start, end),
-            super::note::Target::Hunk { .. } => None,
-        }
-    }
-
-    /// What the Read layout's key asks about: the line of the excerpt that has the cursor.
-    pub fn ask_read(&self) -> Result<About, String> {
-        let Some(Stop::Line(i, k)) = self.read_cursor() else {
-            return Err("Move to a line of an excerpt (the arrows) to ask about it.".to_owned());
-        };
-        let Some(e) = self.steps().get(self.walk.step).and_then(|s| s.excerpt_at(i)) else { return Err("Move to a line of an excerpt (the arrows) to ask about it.".to_owned()) };
-        let Some((f, h)) = self.excerpt_place(&e) else {
-            return Err("This excerpt is not in this diff, so a question cannot be asked about it.".to_owned());
-        };
-        let line = e.line_start + k;
-        self.ask_about(f, h, line, line).ok_or_else(|| "That line is not in this diff.".to_owned())
-    }
-}
-
 impl Rundr {
     /// The prompt's act, and the keys of the list of agents while it is open (which takes every act: nothing reaches the view behind it).
     /// Whether `act` was taken.
@@ -98,9 +34,9 @@ impl Rundr {
         let Some(v) = self.changes.get(id) else { return };
         let read = self.walk_is_read();
         let found = match v.mode {
-            Mode::Review if v.panel != Panel::None || v.buffer.is_some() => Err("Close the list or the file to ask about a line of the diff.".to_owned()),
+            Mode::Review if v.writing.panel != Panel::None || v.browse.buffer.is_some() => Err("Close the list or the file to ask about a line of the diff.".to_owned()),
             Mode::Review => v.ask_review(),
-            Mode::Walkthrough if read && v.walk_ready() && !v.walk.closing => v.ask_read(),
+            Mode::Walkthrough if read && v.walk_ready() && !v.lesson.walk.closing => v.ask_read(),
             _ => Err("Ask the agent about lines in Review, or on a line of an excerpt in the Read layout.".to_owned()),
         };
         match found {
@@ -121,16 +57,16 @@ impl Rundr {
     fn change_ask_begin(&mut self, id: &str, about: About, tx: &mut Tx) {
         let Some(v) = self.changes.get_mut(id) else { return };
         v.ask = Some(Ask::Prompt(about));
-        self.change_ask_edit = TextEdit::new("");
-        self.change_ask_edit.focused = true;
+        self.changes.ask_edit = TextEdit::new("");
+        self.changes.ask_edit.focused = true;
         tx.focus(ASK_INPUT, false);
     }
 
     /// The keyboard goes back: to the composer where one is open under the lines asked about, else to the view.
     fn change_ask_leave(&mut self, id: &str, tx: &mut Tx) {
-        self.change_ask_edit = TextEdit::new("");
-        if self.changes.get(id).is_some_and(|v| v.compose.is_some()) {
-            tx.focus(super::ids::COMPOSE_INPUT, false);
+        self.changes.ask_edit = TextEdit::new("");
+        if self.changes.get(id).is_some_and(|v| v.writing.compose.is_some()) {
+            tx.focus(rundr_change::ids::COMPOSE_INPUT, false);
         } else {
             tx.blur();
         }
@@ -148,7 +84,7 @@ impl Rundr {
         }) else {
             return;
         };
-        let question = self.change_ask_edit.text.clone();
+        let question = self.changes.ask_edit.text.clone();
         self.change_ask_leave(&id, tx);
         let text = about.message(&question);
         self.ask_the_agent(&id, text, !rundr_automations::text::clean(&question, rundr_automations::text::MESSAGE_MAX).is_empty(), tx);
@@ -186,7 +122,7 @@ impl Rundr {
             },
             Choice::Many(agents) => {
                 if let Some(v) = self.changes.get_mut(id) {
-                    v.ask = Some(Ask::Pick(Pending { text, question, agents, active: 0, told }));
+                    v.ask = Some(Ask::Pick(Pending { text, question, agents, active: 0, told, always: false }));
                     tx.focus(PICKER, false);
                 }
             }
@@ -194,6 +130,13 @@ impl Rundr {
                 Some(copied) => self.ask_unreachable_as(&unreachable, text, copied, tx),
                 None => self.ask_unreachable(&unreachable, text, tx),
             },
+        }
+    }
+
+    /// The picker's "Always use this agent for this workspace" box.
+    pub fn change_ask_always(&mut self) {
+        if let Some(Ask::Pick(pending)) = self.change_front().map(str::to_owned).and_then(|id| self.changes.get_mut(&id)).and_then(|v| v.ask.as_mut()) {
+            pending.toggle_always();
         }
     }
 
@@ -223,11 +166,35 @@ impl Rundr {
         let Some(Ask::Pick(pending)) = self.changes.get_mut(&id).and_then(|v| v.ask.take()) else { return };
         tx.blur();
         if let Some(agent) = pending.agents.get(n) {
+            if pending.always {
+                self.set_main_agent(&id, agent);
+            }
             if pending.told.is_empty() {
                 self.ask_deliver(&id, agent, pending.text.clone(), pending.question, tx);
             } else {
                 self.ask_deliver_as(&id, agent, pending.text.clone(), pending.told.clone(), super::tellnotes::COPIED, tx);
             }
         }
+    }
+}
+
+/// The methods of the view the window keeps (they scroll it or touch the state only it has); the model's are `rundr_change::Change`'s.
+pub trait AskExt {
+    /// What the Read layout's key asks about: the line of the excerpt that has the cursor.
+    fn ask_read(&self) -> Result<About, String>;
+}
+
+impl AskExt for ChangeView {
+    /// What the Read layout's key asks about: the line of the excerpt that has the cursor.
+    fn ask_read(&self) -> Result<About, String> {
+        let Some(Stop::Line(i, k)) = self.read_cursor() else {
+            return Err("Move to a line of an excerpt (the arrows) to ask about it.".to_owned());
+        };
+        let Some(e) = self.steps().get(self.lesson.walk.step).and_then(|s| s.excerpt_at(i)) else { return Err("Move to a line of an excerpt (the arrows) to ask about it.".to_owned()) };
+        let Some((f, h)) = self.excerpt_place(&e) else {
+            return Err("This excerpt is not in this diff, so a question cannot be asked about it.".to_owned());
+        };
+        let line = e.line_start + k;
+        self.ask_about(f, h, line, line).ok_or_else(|| "That line is not in this diff.".to_owned())
     }
 }

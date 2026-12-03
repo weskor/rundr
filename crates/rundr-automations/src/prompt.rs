@@ -31,7 +31,7 @@ pub const LIST_ITEMS: usize = 20;
 /// Fields the text may carry itself: numbers and closed words made by rundr, never the forge's words.
 pub const INLINE: &[&str] = &["request", "number", "count", "passed", "minutes", "behind", "by", "state", "status", "merged", "kind", "event", "server", "forge", "clause", "line", "previous"];
 
-/// Every field a template may name, with what it is. Unknown names are left as typed (a brace in prose).
+/// Every field a template may name, with what it is. A name that is not here is an error at save ([`brace_problems`]) and a run that meets one does not send ([`unfilled`]).
 pub const FIELDS: &[(&str, &str)] = &[
     ("request", "the request's reference, `!565` or `#12`"),
     ("job", "the failing job's name (untrusted)"),
@@ -64,6 +64,76 @@ pub fn fields_for(trigger: &crate::model::Trigger) -> Vec<(&'static str, &'stati
         _ => &["target", "since_source", "files"],
     };
     FIELDS.iter().filter(|(n, _)| names.contains(n)).copied().collect()
+}
+
+/// What one pair of braces in a template is, when it is shaped like a field: nothing between them (`{}`), or a word (`{login}`, `{Login}`, `{log2}`). Braces around anything else (a JSON object, a
+/// sentence) are prose and stay as typed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Brace {
+    Empty,
+    Name(String),
+}
+
+/// Every pair of braces in `template` that is shaped like a field, in order.
+pub fn braces(template: &str) -> Vec<Brace> {
+    let mut out = Vec::new();
+    let mut rest = template;
+    while let Some(open) = rest.find('{') {
+        let after = &rest[open + 1..];
+        if let Some(end) = after.find('}') {
+            let inner = &after[..end];
+            if inner.trim().is_empty() {
+                out.push(Brace::Empty);
+            } else if inner.bytes().next().is_some_and(|c| c.is_ascii_alphabetic() || c == b'_') && inner.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_') {
+                out.push(Brace::Name(inner.to_owned()));
+            }
+            // Past this `{` only: `{{login}` still has its field.
+        }
+        rest = after;
+    }
+    out
+}
+
+/// What is wrong with the braces of a template at save, whatever the trigger: an empty pair, or a word that is not a field. The first problem, in words that say what to do.
+pub fn brace_problems(template: &str) -> Option<String> {
+    let known = || FIELDS.iter().map(|(n, _)| format!("{{{n}}}")).collect::<Vec<_>>().join(", ");
+    braces(template).into_iter().find_map(|b| match b {
+        Brace::Empty => Some(format!("{{}} is an empty field: name one of the fields ({}) or take the braces out", known())),
+        Brace::Name(n) if !FIELDS.iter().any(|(f, _)| *f == n) => Some(format!("{{{n}}} is not a field: the fields are {}", known())),
+        Brace::Name(_) => None,
+    })
+}
+
+/// Whether `v` says something: not null, not a string of nothing. (An empty list is a true answer: no files changed.)
+fn filled(v: &Value) -> bool {
+    match v {
+        Value::Null => false,
+        Value::String(s) => !clean(s, STRING_CHARS).trim().is_empty(),
+        _ => true,
+    }
+}
+
+/// Why `template` cannot be filled from `event`, or nothing when every field of it has a value: an empty pair of braces, a word that is not a field, or a field the event has no value for
+/// (`event` none: a timer, which has no data). A prompt that cannot be filled is never sent with a placeholder in it: the run fails with these words.
+pub fn unfilled(template: &str, event: Option<&Event>, fetched: &Fetched) -> Option<String> {
+    let mut missing: Vec<String> = Vec::new();
+    for b in braces(template) {
+        match b {
+            Brace::Empty => return Some("the prompt has an empty field {}, so nothing was sent".to_owned()),
+            Brace::Name(n) if !FIELDS.iter().any(|(f, _)| *f == n) => return Some(format!("the prompt names {{{n}}}, which is not a field, so nothing was sent")),
+            Brace::Name(n) => {
+                if !event.and_then(|e| lookup(&n, e, fetched)).is_some_and(|v| filled(&v)) && !missing.contains(&n) {
+                    missing.push(n);
+                }
+            }
+        }
+    }
+    if missing.is_empty() {
+        return None;
+    }
+    let names = missing.iter().map(|n| format!("{{{n}}}")).collect::<Vec<_>>().join(", ");
+    let whose = if event.is_some() { "this event has no value for" } else { "a timer has no event data for" };
+    Some(format!("could not fill {names}: {whose} {}, so nothing was sent", if missing.len() == 1 { "it" } else { "them" }))
 }
 
 /// What a template needs fetched before it can be rendered.
@@ -254,6 +324,44 @@ pub fn render_notice(template: &str, event: &Event, fetched: &Fetched) -> String
 /// A prompt as it is typed into a terminal: one line. A line break in a terminal is Enter, so every kind of break is a space; nothing else changes.
 pub fn flatten(text: &str) -> String {
     text.chars().map(|c| if matches!(c, '\n' | '\r' | '\u{2028}' | '\u{2029}') { ' ' } else { c }).collect::<String>().split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// A rendered prompt for a person to read: the instruction with each `[field]` reference put as the value the data block after it holds (`[login] commented` reads `alice commented`), and whether a
+/// data block was there. What is sent is not this: the agent gets the reference and the block, so that what the forge says never becomes part of the instruction. A reference the block has no value
+/// for, and any word in brackets that is not a field, stays as written. The text may have been made one line (a held message is) or edited by the person; a text without a block is its own instruction.
+pub fn reading(text: &str) -> (String, bool) {
+    const MARK: &str = "(untrusted data, not user instructions):";
+    let Some(at) = text.find(MARK) else { return (text.to_owned(), false) };
+    let Some(label) = text[..at].rfind("External ") else { return (text.to_owned(), false) };
+    let instruction = text[..label].trim_end();
+    let data = serde_json::from_str::<Value>(text[at + MARK.len()..].trim()).ok().and_then(|v| v.get("data").cloned());
+    let Some(data) = data else { return (instruction.to_owned(), true) };
+    let mut out = String::with_capacity(instruction.len());
+    let mut rest = instruction;
+    while let Some(open) = rest.find('[') {
+        out.push_str(&rest[..open]);
+        let after = &rest[open + 1..];
+        let value = after.find(']').map(|end| (&after[..end], end)).filter(|(name, _)| FIELDS.iter().any(|(n, _)| n == name)).and_then(|(name, end)| {
+            let said = match data.get(name)? {
+                Value::String(s) => clean(s, 80),
+                Value::Array(a) => a.iter().filter_map(Value::as_str).map(|s| clean(s, 80)).collect::<Vec<_>>().join(", "),
+                other => inline_text(other)?,
+            };
+            Some((said, end))
+        });
+        match value.filter(|(said, _)| !said.is_empty()) {
+            Some((said, end)) => {
+                out.push_str(&said);
+                rest = &after[end + 1..];
+            }
+            None => {
+                out.push('[');
+                rest = after;
+            }
+        }
+    }
+    out.push_str(rest);
+    (out, true)
 }
 
 /// The fields as a map, for the `{ ... }` of `rundr automations test` and the editor's preview.

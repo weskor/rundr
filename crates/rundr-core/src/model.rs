@@ -555,6 +555,19 @@ pub fn now_ms() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
 }
 
+/// How long ago, in the words the sidebar, the tab cards and the Changes view use: `<1m`, `5m`, `3h`, `2d`.
+pub fn duration(ms: u64) -> String {
+    let m = ms / 60_000;
+    if m < 1 {
+        return "<1m".into();
+    }
+    if m < 60 {
+        return format!("{m}m");
+    }
+    let h = m / 60;
+    if h < 24 { format!("{h}h") } else { format!("{}d", h / 24) }
+}
+
 pub fn addresses(node: &Node) -> Vec<String> {
     node.terminals().iter().filter_map(|n| n.terminal().map(str::to_owned)).collect()
 }
@@ -586,6 +599,11 @@ pub struct FolderInfo {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn durations_read_short() {
+        assert_eq!([duration(30_000), duration(5 * 60_000), duration(3 * 3_600_000), duration(49 * 3_600_000)], ["<1m", "5m", "3h", "2d"]);
+    }
 
     #[test]
     fn folders_name_as_in_herdr_on_every_system() {

@@ -10,7 +10,8 @@
 //! - The rules for steps (skipped by next and previous, struck through in the rail, left out of "x of y read") are `steps::Check::Outdated` and
 //!   `walk::Walk::next_live`.
 
-use super::{ChangeView, Mode};
+use super::ChangeView;
+use rundr_change::Mode;
 use crate::state::Rundr;
 use rundr_explain::model::{Walkthrough, WalkthroughKind};
 
@@ -85,7 +86,7 @@ pub fn notice(v: &ChangeView, instructions_changed: bool) -> Option<(&'static st
     if !v.ready_to_read() || v.mode == Mode::Overview {
         return None;
     }
-    let w = v.walkthrough.as_ref().filter(|w| w.kind == WalkthroughKind::Walkthrough && !w.steps.is_empty())?;
+    let w = v.lesson.walkthrough.as_ref().filter(|w| w.kind == WalkthroughKind::Walkthrough && !w.steps.is_empty())?;
     let f = figures(w);
     let said = words(f.as_ref(), instructions_changed)?;
     let chip = if f.is_some() { "Walkthrough out of date" } else { "Instructions changed" };
@@ -97,9 +98,9 @@ impl Rundr {
     pub fn change_stale_toggle(&mut self, i: usize) {
         let Some(id) = self.change_front().map(str::to_owned) else { return };
         let Some(v) = self.changes.get_mut(&id) else { return };
-        let key = (v.walk.step, i);
-        if !v.stale_open.remove(&key) {
-            v.stale_open.insert(key);
+        let key = (v.lesson.walk.step, i);
+        if !v.lesson.stale_open.remove(&key) {
+            v.lesson.stale_open.insert(key);
         }
     }
 }

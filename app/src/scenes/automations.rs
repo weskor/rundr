@@ -85,7 +85,7 @@ fn prompt(text: &str) -> Action {
 }
 
 fn request(name: &str, trigger: Trigger, action: Action, scope: Scope, mode: Mode) -> Request {
-    Request { name: name.to_owned(), trigger, action, expires: None, directory: None, session_id: None, scope: Some(scope), mode: Some(mode), catch_up: None, max_runs: None }
+    Request { name: name.to_owned(), trigger, action, expires: None, directory: None, session_id: None, scope: Some(scope), mode: Some(mode), catch_up: None, max_runs: None, wait_turn: None, tell_parent: None }
 }
 
 /// The key of the n-th workspace the engine knows, the one in front first (herdr-core), then rundr.
@@ -148,10 +148,11 @@ fn mixed(s: &mut Rundr, name: &str) {
     let standup = make(s, request("Weekday standup summary", Trigger::Cron { cron: "0 9 * * 1-5".to_owned(), tz: Some("UTC".to_owned()) }, Action::Prompt { prompt: "Summarise yesterday's changes.".to_owned(), to: Some(Target::Notify { notify: true }) }, Scope::All, Mode::Wait), 0);
     let scripted = make(s, request("Summarise the failing log", event_trigger("forge", "checks.failed"), Action::Code { code: "return { send: { prompt: input.event.nothing.here } };".to_owned(), args: None, to: None }, Scope::Workspace, Mode::Wait), 1);
     fire(s, &failed, 0, Some(sample("forge", "checks.failed")), now() - 26 * MIN);
-    // The message went in and the person sent it: the line is empty again for what a scene types next, and the mark that said "press Enter" is gone, as it goes when they press it.
-    settle(s);
-    super::agent::install(s, "t2", SceneAgent::idle());
-    s.autos.marks.remove("t2");
+    // The held message was sent by the person: nothing is held for the agent any more, and the history says who sent it.
+    let held = rundr_feature_automations_ui::autos_engine(s).and_then(|e| e.held_for("t2")).map(|h| (h.workspace, h.terminal));
+    if let Some((workspace, terminal)) = held {
+        rundr_feature_automations_ui::autos_held_send(s, &workspace, &terminal);
+    }
     fire(s, &standup, 0, None, now() - HOUR);
     // Three scripts that fail in a row pause the automation, with the reason.
     for i in 0..3 {
@@ -417,6 +418,9 @@ pub fn discard(s: &mut Rundr) {
 /// An automation typed a message into the agent of the workspace in front: the pane's header says so, and so does the sidebar.
 pub fn mark(s: &mut Rundr) {
     mixed(s, "mark");
+    // The agent has finished the message it was sent and waits at its input line: the clock shows beside it (and its space) in the sidebar, which it does not while the agent works or asks.
+    report_as(s, "t2", "idle", None);
+    super::agent::install(s, "t2", SceneAgent::idle());
     let id = rundr_feature_automations_ui::autos_groups(s).iter().flat_map(|g| g.rows.iter()).find(|r| r.name.starts_with("Reviewer")).map(|r| r.id.clone()).expect("an automation");
     fire(s, &id, 0, Some(sample("forge", "comment.created")), now() - 3 * MIN);
     settle(s);
@@ -450,7 +454,7 @@ fn reviewer(s: &mut Rundr, name: &str, mode: Mode, prepare: impl FnOnce(&mut Run
 
 /// The agent is asking for permission (its report says `blocked`, its screen shows the dialog): the row says so, and nothing was typed.
 pub fn blocked_row(s: &mut Rundr) {
-    reviewer(s, "blocked", Mode::Wait, |s| {
+    reviewer(s, "blocked", Mode::Enter, |s| {
         report_as(s, "t2", "blocked", Some("permission"));
         super::agent::install(s, "t2", SceneAgent::asking());
     });
@@ -458,7 +462,7 @@ pub fn blocked_row(s: &mut Rundr) {
 
 /// An agent CLI that does not report a status at all (Claude Code without the status integration): rundr cannot tell where it is, so nothing is typed.
 pub fn unknown_row(s: &mut Rundr) {
-    reviewer(s, "unknown", Mode::Wait, |s| {
+    reviewer(s, "unknown", Mode::Enter, |s| {
         if let Some(record) = s.live.get_mut("t2") {
             record["status"] = serde_json::Value::Null;
             record["status_ms"] = serde_json::Value::Null;
@@ -468,53 +472,51 @@ pub fn unknown_row(s: &mut Rundr) {
     });
 }
 
-/// The agent reports idle but the person left half a thought on its input line: nothing is typed after it, nothing is sent.
-pub fn draft_row(s: &mut Rundr) {
-    reviewer(s, "draft", Mode::Enter, |s| super::agent::install(s, "t2", SceneAgent::with_draft("also rename the queue")));
+/// Wait mode: "Reviewer commented" has a message for the agent of herdr-core and **nothing was typed**: the row says it waits for the person, with Send, Edit and Discard.
+pub fn held_row(s: &mut Rundr) {
+    reviewer(s, "held", Mode::Wait, |_| {});
+}
+
+/// The same with its "Edit" dialog open: the message in a small field first; Cancel keeps it held, Send sends what it says.
+pub fn held_edit(s: &mut Rundr) {
+    held_row(s);
+    let (key, ..) = workspace(s, 0);
+    s.held_edit_open(&key, "t2", &mut rune::Tx::default());
+}
+
+/// A held message the person sent and the core refused (the agent asks a permission question): it stays held, with the reason, and Send tries again.
+pub fn held_failed(s: &mut Rundr) {
+    held_row(s);
+    report_as(s, "t2", "blocked", Some("permission"));
+    let (key, ..) = workspace(s, 0);
+    rundr_feature_automations_ui::autos_held_send(s, &key, "t2");
 }
 
 /// The agent is working on something (its report says `working`, its screen shows it): the message waits for it to finish, and "Deliver now" is a way to ask again at once, as it may have finished.
 pub fn busy_row(s: &mut Rundr) {
-    reviewer(s, "busy", Mode::Wait, |s| {
+    reviewer(s, "busy", Mode::Enter, |s| {
         report_as(s, "t2", "working", None);
         super::agent::install(s, "t2", SceneAgent { working: Some("Remove the old toast code".to_owned()), ..SceneAgent::idle() });
     });
 }
 
-/// "Why isn't it typing?" pressed on the row of an agent that asks for permission: the panel of what rundr sees in its terminal, both looks taken (the second 400 ms after the first).
+/// "Why isn't it sending?" pressed on the row of an agent that asks for permission: the panel of what rundr sees in its terminal, the core's facts first, the screen guard second.
 pub fn why_panel(s: &mut Rundr) {
     blocked_row(s);
     let (key, ..) = workspace(s, 0);
     rundr_feature_automations_ui::autos_why(s, &key, &mut rune::Tx::default());
-    let at = rundr_feature_automations_ui::autos_now(s);
-    pin(s, at + 500);
-    s.poll_why();
 }
 
-/// "Type it and press Enter": the message went in, the screen showed it on the input line, and Enter was pressed: the agent is working on it. The terminal is what the scene shows.
-pub fn confirmed_enter(s: &mut Rundr) {
-    reviewer(s, "confirmed", Mode::Enter, |_| {});
-    rundr_feature_automations_ui::close_autos(s);
-}
-
-/// The same, but the screen never showed the text on the input line (the program does not echo it): Enter was not pressed, and the run says "Typed, not sent: could not confirm".
-pub fn unconfirmed_enter(s: &mut Rundr) {
-    reviewer(s, "unconfirmed", Mode::Enter, |s| super::agent::install(s, "t2", SceneAgent { swallow: true, ..SceneAgent::idle() }));
+/// "Press Enter": the message was sent when the agent was idle (`terminal.send`, `if: idle`), and the history keeps what the core said: the status it went in on, whether the agent started, the turn.
+pub fn sent_row(s: &mut Rundr) {
+    reviewer(s, "sent", Mode::Enter, |_| {});
 }
 
 // ---- reaching a workspace, a fresh agent, replay -------------------------------------------------------------------------------------------
 
-/// "Reviewer commented" cannot type into the agent of herdr-core yet: the person typed in that terminal a moment ago. The row says what it waits for, with "Deliver now" and "Skip this event".
+/// "Reviewer commented" cannot be sent to the agent of herdr-core yet: it is working (the core says so). The row says what it waits for, with "Deliver now" and "Skip this event".
 pub fn waiting_row(s: &mut Rundr) {
-    mixed(s, "waiting");
-    let id = rundr_feature_automations_ui::autos_groups(s).iter().flat_map(|g| g.rows.iter()).find(|r| r.name.starts_with("Reviewer")).map(|r| r.id.clone()).expect("an automation");
-    let (key, ..) = workspace(s, 0);
-    let at = now();
-    s.auto_run(vec![Input::PersonTyped { workspace: key, terminal: "t2".to_owned(), now: at }]);
-    fire(s, &id, 0, Some(sample("forge", "comment.created")), at);
-    s.poll_automations();
-    let _ = s.toasts.take_queue();
-    select(s, "Reviewer commented \u{2192} look");
+    busy_row(s);
 }
 
 /// A third workspace on another machine (`vps`), the machine's connection dropped: what rundr reads on this computer only is not available there, and a message for its agent waits with the
@@ -533,7 +535,7 @@ pub fn unavailable_row(s: &mut Rundr) {
     slot.error = Some("ssh: connection reset by peer".to_owned());
     s.poll_automations();
     let sources = make(s, request("Pipeline failed \u{2192} fix it", event_trigger("forge", "checks.failed"), prompt("Fix the failing job."), Scope::Workspace, Mode::Wait), 2);
-    let stopped = make(s, request("Agent stopped \u{2192} tell it", event_trigger("agent", "stopped"), prompt("You stopped: say what is left."), Scope::Workspace, Mode::Wait), 2);
+    let stopped = make(s, request("Agent stopped \u{2192} tell it", event_trigger("agent", "stopped"), prompt("You stopped: say what is left."), Scope::Workspace, Mode::Enter), 2);
     fire(s, &stopped, 2, Some(sample("agent", "stopped")), now());
     s.poll_automations();
     let _ = s.toasts.take_queue();

@@ -8,7 +8,7 @@
 //! lit row are the file jump's own (`Rundr.file_jump`).
 
 use rundr_ui::quick_open::{EDGE, LIST_MAX, SEARCH_ROW, WIDTH, filtered, place, row_key};
-use super::files::Files;
+use rundr_change::files::Files;
 use super::ChangeView;
 use crate::state::Rundr;
 use opencode_code_view::file::CodeDocState;
@@ -41,7 +41,7 @@ impl FileJump {
 
 /// The words of the empty line, as the source picker says them.
 pub fn empty_words(v: &ChangeView) -> String {
-    match &v.files.state {
+    match &v.browse.files.state {
         Files::NotAsked | Files::Loading => "Reading the files\u{2026}".to_owned(),
         Files::Failed(message) => message.clone(),
         Files::Ready => "No file matches".to_owned(),
@@ -77,7 +77,7 @@ fn entry(p: &Pal, o: &ComboboxOption, lit: bool) -> El {
         p,
         LIST,
         opt,
-        move |s: &mut Rundr, _tx: &mut Tx| s.file_jump.highlight = Some(hover.clone()),
+        move |s: &mut Rundr, _tx: &mut Tx| s.changes.file_jump.highlight = Some(hover.clone()),
         move |s: &mut Rundr, tx: &mut Tx| s.file_jump_choose(&choose, tx),
     )
     .label(path)
@@ -86,14 +86,14 @@ fn entry(p: &Pal, o: &ComboboxOption, lit: bool) -> El {
 
 /// The palette over the window, while the picker is open: the scrim that closes it (a press outside, Escape) and the surface under the window's top.
 pub fn palette(s: &Rundr, v: &ChangeView, p: &'static Pal, win: [f32; 2], layer: &mut Vec<El>) {
-    let options = &v.files.options;
-    let shown = filtered(options, &s.file_jump.search.text);
-    let at = active(&s.file_jump.highlight, options, &shown);
+    let options = &v.browse.files.options;
+    let shown = filtered(options, &s.changes.file_jump.search.text);
+    let at = active(&s.changes.file_jump.highlight, options, &shown);
     let ids: Vec<String> = shown.iter().map(|&i| options[i].id.clone()).collect();
-    let field = popover::search_field(p, "search", &s.file_jump.search, "Go to file\u{2026}")
+    let field = popover::search_field(p, "search", &s.changes.file_jump.search, "Go to file\u{2026}")
         .label("Go to file")
-        .on_edit(|s: &mut Rundr| &mut s.file_jump.search)
-        .on_input_change(|s: &mut Rundr, _tx: &mut Tx| s.file_jump.highlight = None)
+        .on_edit(|s: &mut Rundr| &mut s.changes.file_jump.search)
+        .on_input_change(|s: &mut Rundr, _tx: &mut Tx| s.changes.file_jump.highlight = None)
         .on_input_key(move |s: &mut Rundr, ev: &KeyEvent, tx: &mut Tx| s.file_jump_key(ev, &ids, at, tx));
     let mut list = List::new("next-files-rows", LIST);
     for (pos, &i) in shown.iter().enumerate() {
@@ -124,8 +124,8 @@ pub fn palette(s: &Rundr, v: &ChangeView, p: &'static Pal, win: [f32; 2], layer:
 impl Rundr {
     /// Escape, or a press outside the palette: it closes and the keys are the view's again (nothing holds the keyboard).
     pub fn file_jump_close(&mut self) {
-        self.change_picker.close();
-        self.file_jump.highlight = None;
+        self.changes.picker.close();
+        self.changes.file_jump.highlight = None;
     }
 
     /// A file was chosen (a press, or Enter): the palette closes and the file opens in the whole-file buffer.
@@ -138,7 +138,7 @@ impl Rundr {
     /// A key typed in the field: Escape closes, Enter chooses the lit row, the arrows (and ctrl-n and ctrl-p) move it, wrapping, and PageUp, PageDown, Home and
     /// End (with an empty field) jump, as the source picker's do. `ids` are the rows listed and `at` the one the lit row is on. Whether it was taken.
     fn file_jump_key(&mut self, ev: &KeyEvent, ids: &[String], at: Option<usize>, tx: &mut Tx) -> bool {
-        if self.file_jump.search.is_composing() {
+        if self.changes.file_jump.search.is_composing() {
             return false;
         }
         if ev.key == Key::Escape {
@@ -159,7 +159,7 @@ impl Rundr {
         }
         let control = ev.mods.ctrl && !ev.mods.shift;
         let page = (LIST_MAX / LIST.row_h) as isize - 1;
-        let empty = self.file_jump.search.text.is_empty();
+        let empty = self.changes.file_jump.search.text.is_empty();
         let step: isize = match &ev.key {
             Key::PageDown | Key::PageUp | Key::Home | Key::End if ev.mods.cmd || ev.mods.ctrl || ev.mods.shift => return false,
             Key::PageDown => page,
@@ -180,7 +180,7 @@ impl Rundr {
         let now = at.unwrap_or(0) as isize;
         // The arrows loop; the jumps stop at the ends.
         let to = if step.unsigned_abs() == 1 { (now + step).rem_euclid(ids.len() as isize) } else { now.saturating_add(step).clamp(0, ids.len() as isize - 1) } as usize;
-        self.file_jump.highlight = Some(ids[to].clone());
+        self.changes.file_jump.highlight = Some(ids[to].clone());
         tx.scroll_into_view(row_key(&ids[to]));
         true
     }

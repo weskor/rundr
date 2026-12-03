@@ -25,7 +25,10 @@ pub fn idle<H: Scene>(s: &mut H) {
 }
 
 pub fn listening<H: Scene>(s: &mut H) {
-    dictating(s, Phase::Listening { attempt: 1, ready: true, hold: None });
+    dictating(s, Phase::Idle);
+    // It began where the keyboard is, as a real one does (a recording that began elsewhere ends).
+    let place = s.keyboard_place();
+    s.dictation_mut().force(Phase::Listening { attempt: 1, ready: true, since: 0.0, held: None, place });
 }
 
 pub fn transcribing<H: Scene>(s: &mut H) {
@@ -47,8 +50,8 @@ pub fn dictation_mic<H: DictationHost + 'static>(ctx: &Ctx<H>, _layer: &mut Vec<
     let (s, k) = (ctx.s, ctx.k);
     let phases: Vec<(&str, Phase)> = vec![
         ("idle", Phase::Idle),
-        ("starting", Phase::Listening { attempt: 1, ready: false, hold: None }),
-        ("listening", Phase::Listening { attempt: 1, ready: true, hold: None }),
+        ("starting", Phase::Listening { attempt: 1, ready: false, since: 0.0, held: None, place: None }),
+        ("listening", Phase::Listening { attempt: 1, ready: true, since: 0.0, held: None, place: None }),
         ("transcribing", Phase::Transcribing { attempt: 1, stopped: 0.0 }),
         ("failed: Hex is not running", Phase::Failed(Problem::of(NOT_RUNNING))),
     ];

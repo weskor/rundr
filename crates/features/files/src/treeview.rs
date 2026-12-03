@@ -262,12 +262,12 @@ pub fn files_tree_select(s: &mut dyn FilesHost, path: &str, tx: &mut Tx) {
     }
     let broken = node.data.as_ref().and_then(|m| m.link.as_ref()).is_some_and(|l| l.broken);
     if broken {
-        s.toast("Not opened", &"This link points at nothing.", false);
+        s.toast("Not opened", "This link points at nothing.", false);
         return;
     }
     let link_dir = node.data.as_ref().and_then(|m| m.link.as_ref()).is_some_and(|l| l.dir);
     if link_dir {
-        s.toast("Not opened", &"A link to a folder is not followed.", false);
+        s.toast("Not opened", "A link to a folder is not followed.", false);
         return;
     }
     if let Err(why) = files_open_path(s, &space, path, None, false, false, tx) {

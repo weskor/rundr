@@ -3,7 +3,9 @@
 //! the keys are in tooltips and in the menu. The tab anatomy is OpenCode's: 28 tall, 6 pt corners, 10 pt of padding; the active tab on `layer2`
 //! and in the medium weight, the others quiet. A count after a name is muted (the faint ink is under 4.5:1 on the tab's fill).
 
-use super::{ChangeView, Load, Mode, caveat, request};
+use super::{ChangeView, request};
+use rundr_ui::caveat;
+use rundr_change::{Load, Mode};
 use rundr_ui::buttons::leaves_keys;
 use super::frame::{BAR_H, BAR_PAD, busy};
 use rundr_ui::buttons::{CONTROL_H, icon_button};
@@ -56,9 +58,9 @@ fn tab(p: &Pal, Tab { key, name, tip, mode }: Tab, count: Option<String>, active
 /// After "Open in Review" from a step: the way back to it (`w` does the same), a ghost text button after the title.
 fn back(p: &Pal, v: Option<&ChangeView>) -> Option<El> {
     let v = v.filter(|v| v.mode == Mode::Review)?;
-    let label = match v.back? {
-        super::Back::Step(n) => format!("Back to step {}", n + 1),
-        super::Back::Rest => "Back to the rest".to_owned(),
+    let label = match v.lesson.back? {
+        rundr_change::Back::Step(n) => format!("Back to step {}", n + 1),
+        rundr_change::Back::Rest => "Back to the rest".to_owned(),
     };
     let b = row()
         .key("step-back")
@@ -78,7 +80,7 @@ fn back(p: &Pal, v: Option<&ChangeView>) -> Option<El> {
 
 /// What the change is called: the request's title, else the change's own, else the branch.
 fn title_of(s: &Rundr, v: Option<&ChangeView>, space: &str) -> (String, String) {
-    let change = v.and_then(|v| v.all_ref().change.as_ref());
+    let change = v.and_then(|v| v.all_ref().subject.change.as_ref());
     let branch = change.and_then(|ch| ch.branch.clone()).unwrap_or_default();
     let title = request::title(s, space).or_else(|| change.filter(|ch| ch.title != ch.label).map(|ch| ch.title.clone())).or_else(|| change.map(|ch| ch.label.clone())).unwrap_or_else(|| "Changes".to_owned());
     let tip = if branch.is_empty() { title.clone() } else { format!("{title}\n{branch}") };
@@ -94,7 +96,7 @@ fn notices(s: &Rundr, v: &ChangeView, p: &'static Pal, space: &str, layer: &mut 
     }
     let nk = opencode_ui::palette::kit(p);
     let chips = row().key("change-notices-trigger").child(super::notices::chips(nk, &notices, room));
-    if s.change_notices.is_open_for(space) {
+    if s.changes.notices.is_open_for(space) {
         let body = col().key(super::notices::POPOVER).role("dialog").label("Notices").w(360.0).padding(12.0).child(super::notices::body(nk, &notices));
         super::list::under(s, p, super::notices::POPOVER, "change-notices-trigger", Align::End, "Notices", body, |s: &mut Rundr| s.change_notices_close(), true, layer);
     }
@@ -104,14 +106,14 @@ fn notices(s: &Rundr, v: &ChangeView, p: &'static Pal, space: &str, layer: &mut 
 /// the whole of the change says nothing; a walkthrough that is not is never read as one.
 fn walkthrough_marks(v: &ChangeView, p: &Pal) -> Vec<El> {
     let mut marks = Vec::new();
-    let (Some(w), Some(index)) = (v.walkthrough.as_ref(), v.index.as_ref()) else { return marks };
+    let (Some(w), Some(index)) = (v.lesson.walkthrough.as_ref(), v.subject.index.as_ref()) else { return marks };
     let unseen = w.meta.unseen_hunks(index);
     let nk = opencode_ui::palette::kit(p);
-    if let Some(what) = caveat::omitted(&unseen.omitted) {
-        marks.push(caveat::mark(nk, caveat::KEY_OMITTED, what));
+    if let Some(what) = rundr_change::caveat::omitted(&unseen.omitted) {
+        marks.push(caveat::mark(nk, rundr_change::caveat::KEY_OMITTED, what));
     }
-    if let Some(what) = caveat::cut(&unseen.cut) {
-        marks.push(caveat::mark(nk, caveat::KEY_CUT, what));
+    if let Some(what) = rundr_change::caveat::cut(&unseen.cut) {
+        marks.push(caveat::mark(nk, rundr_change::caveat::KEY_CUT, what));
     }
     marks
 }
@@ -121,9 +123,9 @@ fn walkthrough_marks(v: &ChangeView, p: &Pal) -> Vec<El> {
 pub fn build(s: &Rundr, v: Option<&ChangeView>, space: &str, layer: &mut Vec<El>) -> El {
     let p = super::pal(s);
     let mode = v.map_or(Mode::Review, |v| v.mode);
-    let empty = v.is_some_and(|v| matches!(v.all_ref().load, Load::Empty));
+    let empty = v.is_some_and(|v| matches!(v.all_ref().subject.load, Load::Empty));
     let ready = v.is_some_and(|v| v.ready_to_read());
-    let files = v.filter(|_| ready).map(|v| v.diff.files().len()).filter(|n| *n > 0);
+    let files = v.filter(|_| ready).map(|v| v.body.diff.files().len()).filter(|n| *n > 0);
     // While a walkthrough is being written the tab says so, and how far it is: Writing... 2/5.
     let (walk_name, walk) = super::states::tab(v);
     let tabs = row()
@@ -147,11 +149,11 @@ pub fn build(s: &Rundr, v: Option<&ChangeView>, space: &str, layer: &mut Vec<El>
     // The request's number, a quiet link that opens it, and what fails in it: pressing that is the Overview at the checks.
     let request = super::request::link(s, space, opencode_ui::palette::kit(p));
     let mut bar = row().key("change-header").w_full().h(BAR_H).px(BAR_PAD).gap(12.0).center_y().child(tabs).child(name.children(request).children(back(p, v)));
-    if let Some(chips) = v.and_then(|v| notices(s, v, p, space, layer, (v.tree.card_w - KEPT).max(0.0))) {
+    if let Some(chips) = v.and_then(|v| notices(s, v, p, space, layer, (v.browse.tree.card_w - KEPT).max(0.0))) {
         bar = bar.child(chips);
     }
     // The ring turns while the change is read, a walkthrough is written, or (on the Overview) the request is read.
-    let reading = v.is_some_and(|v| v.mode == Mode::Overview) && s.request_detail(space).is_some_and(|d| d.fetch == crate::requests::Fetch::Loading);
+    let reading = v.is_some_and(|v| v.mode == Mode::Overview) && s.request_detail(space).is_some_and(|d| d.fetch == rundr_change::request::Fetch::Loading);
     if (busy(v) && !s.change_is_remote(space)) || reading {
         bar = bar.child(row().key("change-busy").size(CONTROL_H, CONTROL_H).center().role("status").label("Working").child(opencode_ui::style::activity_ring(p)));
     }

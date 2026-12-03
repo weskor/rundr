@@ -1,6 +1,6 @@
 //! Speaking a walkthrough's narration. On macOS the system's `AVSpeechSynthesizer` reads the step aloud and *its* progress is the player's
 //! clock: the voice reports each word it is about to say, which is the word that lights up ([`word_for_byte`]); when it is done the step
-//! rests and moves on as it does without a voice. The schedule ([`crate::change::walk`]) stays the one list of words and times; the voice
+//! rests and moves on as it does without a voice. The schedule ([`rundr_change::walk`]) stays the one list of words and times; the voice
 //! only replaces who says where the position is, and the schedule's clock fills in between two words, never ahead of the next one.
 //!
 //! The pieces:
@@ -13,7 +13,7 @@
 //! Where there is no voice (muted, no engine, `RUNDR_NO_SOUND`, a scene, a test, or a voice that did not start in [`START_LIMIT`] seconds) the
 //! player's own clock runs the step exactly as it always did.
 
-use crate::change::walk::{Walk, Word};
+use rundr_change::walk::{Walk, Word};
 use crate::state::Rundr;
 use rune::Tx;
 use std::time::Duration;
@@ -274,8 +274,8 @@ impl Rundr {
         }
         let id = self.change_front()?;
         let v = self.changes.get(id).filter(|v| v.walk_ready())?;
-        v.walk.schedule().filter(|s| !s.words.is_empty())?;
-        Some(want_for(&v.walk, id, &self.settings.narration_voice))
+        v.lesson.walk.schedule().filter(|s| !s.words.is_empty())?;
+        Some(want_for(&v.lesson.walk, id, &self.settings.narration_voice))
     }
 
     /// Brings the voice to what the player asks for now and tells the player whether the voice is its clock. Runs on every poll and after every key
@@ -319,7 +319,7 @@ impl Rundr {
         // The clock is the voice's while an utterance of the step in front is being said (or held).
         let live = self.speech.active.as_ref().filter(|a| matches!(a.stage, Stage::Starting(_) | Stage::Speaking | Stage::Paused)).map(|a| a.key.clone());
         for (id, v) in self.changes.iter_mut() {
-            v.walk.voiced = live.as_ref().is_some_and(|k| k.view == *id && k.step == v.walk.step && k.epoch == v.walk.epoch);
+            v.lesson.walk.voiced = live.as_ref().is_some_and(|k| k.view == *id && k.step == v.lesson.walk.step && k.epoch == v.lesson.walk.epoch);
         }
     }
 
@@ -333,13 +333,13 @@ impl Rundr {
             return;
         };
         let Some(v) = self.changes.get_mut(&want.key.view) else { return };
-        v.walk.voice_reset();
-        let (Some(step), Some(schedule)) = (v.steps().get(want.key.step), v.walk.schedule()) else { return };
+        v.lesson.walk.voice_reset();
+        let (Some(step), Some(schedule)) = (v.steps().get(want.key.step), v.lesson.walk.schedule()) else { return };
         let (base, text) = text_from(&step.narration, &schedule.words, from);
         self.speech.serial += 1;
         let serial = self.speech.serial;
         let language = narration_language(&platform::system_language());
-        engine.speak(serial, text, rate_for(v.walk.factor(), platform::default_rate()), &want.key.voice, &language);
+        engine.speak(serial, text, rate_for(v.lesson.walk.factor(), platform::default_rate()), &want.key.voice, &language);
         self.speech.active = Some(Active { key: want.key, stage: Stage::Starting(now), serial, base });
     }
 
@@ -348,35 +348,35 @@ impl Rundr {
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub fn speech_event(&mut self, serial: u64, event: Event, tx: &mut Tx) {
         let Some(active) = self.speech.active.as_mut().filter(|a| a.serial == serial) else { return };
-        let Some(v) = self.changes.get_mut(&active.key.view).filter(|v| v.walk.step == active.key.step && v.walk.epoch == active.key.epoch) else { return };
-        let before = v.walk.word();
+        let Some(v) = self.changes.get_mut(&active.key.view).filter(|v| v.lesson.walk.step == active.key.step && v.lesson.walk.epoch == active.key.epoch) else { return };
+        let before = v.lesson.walk.word();
         match event {
             Event::Started => {
                 if matches!(active.stage, Stage::Starting(_)) {
                     active.stage = Stage::Speaking;
                 }
-                v.walk.voice_started();
+                v.lesson.walk.voice_started();
             }
             Event::Word { start, .. } => {
                 if matches!(active.stage, Stage::Starting(_)) {
                     active.stage = Stage::Speaking;
                 }
-                let (Some(step), Some(schedule)) = (v.steps().get(active.key.step), v.walk.schedule()) else { return };
+                let (Some(step), Some(schedule)) = (v.steps().get(active.key.step), v.lesson.walk.schedule()) else { return };
                 let heard = active.base + utf16_to_byte(step.narration.get(active.base..).unwrap_or_default(), start);
                 if let Some(i) = word_for_byte(&schedule.words, heard) {
-                    v.walk.heard(i);
+                    v.lesson.walk.heard(i);
                 }
             }
             Event::Finished => {
                 active.stage = Stage::Done;
-                v.walk.heard_end();
+                v.lesson.walk.heard_end();
             }
             Event::Cancelled => {
                 active.stage = Stage::Silent;
-                v.walk.voiced = false;
+                v.lesson.walk.voiced = false;
             }
         }
-        if v.walk.word() != before && v.walk.playing {
+        if v.lesson.walk.word() != before && v.lesson.walk.playing {
             tx.scroll_into_view(crate::change::play::WORD_KEY);
         }
         // A word is a frame, and the end of a step is when its rest begins.
@@ -387,7 +387,7 @@ impl Rundr {
     pub fn speech_stop(&mut self) {
         self.speech.stop();
         for v in self.changes.values_mut() {
-            v.walk.voiced = false;
+            v.lesson.walk.voiced = false;
         }
     }
 }
@@ -395,7 +395,7 @@ impl Rundr {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::change::walk::schedule;
+    use rundr_change::walk::schedule;
 
     #[test]
     fn utf16_units_map_to_bytes_through_accents_and_astral_characters_and_stop_at_the_end() {
@@ -508,7 +508,7 @@ mod tests {
 
     #[test]
     fn what_the_player_wants_follows_its_step_epoch_speed_and_the_word_it_is_in() {
-        let mut w = crate::change::fixture::walkthrough();
+        let mut w = rundr_change::fixture::walkthrough();
         let proto = w.steps.remove(0);
         let steps: Vec<_> = ["one two three four five six", "seven eight"].iter().enumerate().map(|(i, n)| rundr_explain::model::Step { id: format!("s{i}"), narration: (*n).to_owned(), ..proto.clone() }).collect();
         let mut walk = Walk::new(&steps, 60.0);

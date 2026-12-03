@@ -5,8 +5,10 @@
 //! and threads under a line ([`Notes`]), the rows in view (`on_rows`: what the dwell reads), and the cursor and the lines seen, which the model
 //! tells the code view in [`ChangeView::code_sync`].
 
-use super::rows::Row;
-use super::{ChangeView, Open};
+use super::ext::*;
+use rundr_change::rows::Row;
+use super::ChangeView;
+use rundr_change::Open;
 use super::codeview::DIFF_KEY;
 use super::cards;
 use crate::state::Rundr;
@@ -31,20 +33,20 @@ const FILE_PATH: rune::TextStyle = rune::TextStyle::new(13.0, 440.0).lh(16.0).tr
 
 /// The code view's state of the view of `space`; for a space with no view, a state that is empty.
 fn doc<'a>(s: &'a Rundr, space: &str) -> &'a opencode_code_view::diff::DiffDocState {
-    s.changes.get(space).map_or(&s.code_none, |v| &v.code.doc)
+    s.changes.get(space).map_or(&s.changes.code_none, |v| &v.views.code.doc)
 }
 
 fn doc_mut<'a>(s: &'a mut Rundr, space: &str) -> &'a mut opencode_code_view::diff::DiffDocState {
-    match s.changes.get_mut(space) {
-        Some(v) => &mut v.code.doc,
-        None => &mut s.code_none,
+    match s.changes.views.get_mut(space) {
+        Some(v) => &mut v.views.code.doc,
+        None => &mut s.changes.code_none,
     }
 }
 
 /// The diff of the view of `space`, as the column of the code: the code view and the find bar floating over it.
 pub fn column(s: &Rundr, v: &ChangeView, space: &str, p: &'static Pal) -> El {
     // A whole file open (`ChangeView.buffer`) takes the diff's place.
-    if v.buffer.is_some() {
+    if v.browse.buffer.is_some() {
         return super::buffer::column(s, v, space, p);
     }
     let sp = space.to_owned();
@@ -82,7 +84,7 @@ pub fn column(s: &Rundr, v: &ChangeView, space: &str, p: &'static Pal) -> El {
         let sp = sp.clone();
         move |s: &Rundr, f: usize| {
             let v = s.changes.get(&sp)?;
-            v.notices.get(v.diff.files().get(f)?.path()).cloned()
+            v.subject.notices.get(v.body.diff.files().get(f)?.path()).cloned()
         }
     })
     .on_rows({
@@ -92,10 +94,10 @@ pub fn column(s: &Rundr, v: &ChangeView, space: &str, p: &'static Pal) -> El {
     // Where the scroll margin is measured (see `ChangeView::show`): the code view's scroll area, as the last frame laid it out.
     let area = format!("{DIFF_KEY}/scroll-scroll-area/scroll");
     if let Some(r) = rune::memo::layout(&area) {
-        v.scroll_box.set([r[2], r[3]]);
+        v.nav.scroll_box.set([r[2], r[3]]);
         if let Some(rows) = rune::memo::layout(&format!("{area}/rows")) {
-            let [at, _] = v.scrolled_x.get();
-            v.scrolled_x.set([at, (rows[2] - r[2]).max(0.0)]);
+            let [at, _] = v.nav.scrolled_x.get();
+            v.nav.scrolled_x.set([at, (rows[2] - r[2]).max(0.0)]);
         }
     }
     let content = viewer.build(s, p);
@@ -103,18 +105,6 @@ pub fn column(s: &Rundr, v: &ChangeView, space: &str, p: &'static Pal) -> El {
     // A right-click on the code opens "Open in" for the file and line it is on (a file's header has its own, for its file).
     col().key("chg-diff-col").w_full().grow(1.0).min_w(0.0).min_h(0.0).child(opencode_code_view::find_bar::over(content, find)).on_secondary_press(|_: &mut Rundr, press, tx: &mut Tx| crate::hosts::open_in::at_pointer([press.x, press.y], tx))
 }
-
-impl ChangeView {
-    /// What git found above the hunk under separator `gap` of file `f`, in words: the function or type it is in. Nothing for a hunk it found nothing for.
-    pub fn fold_section(&self, f: usize, gap: usize) -> Option<String> {
-        let file = self.diff.files().get(f)?;
-        let hunk = file.hunks.get(gap)?;
-        let section = self.index.as_ref().and_then(|i| i.files.iter().find(|x| x.path == file.path())).filter(|x| x.hunks.len() == file.hunks.len()).map_or(hunk.section.as_str(), |x| x.hunks[gap].section.as_str());
-        let section = section.trim();
-        (!section.is_empty()).then(|| section.to_owned())
-    }
-}
-
 impl Rundr {
     /// A press on a separator's button or words: what opens is the model's (`reveals`, which the code view is then told: see `code_sync`), as it is for a bar.
     pub fn open_gap(&mut self, f: usize, gap: usize, how: Reveal, tx: &mut Tx) {
@@ -134,7 +124,7 @@ impl Rundr {
     pub fn rows_visible(&mut self, space: &str, rows: std::ops::Range<usize>) -> bool {
         let Some(v) = self.changes.get_mut(space) else { return false };
         // The wheel is known by the first row in view moving (`ChangeView::watch_scroll`).
-        v.scroll_y.set(rows.start as f32);
+        v.nav.scroll_y.set(rows.start as f32);
         let mapped = v.rows_in_view(rows);
         self.change_visible(space, mapped)
     }
@@ -144,12 +134,12 @@ impl Rundr {
 /// in the muted ink, the counts at the right, and on hover the viewed toggle and the fold chevron. A viewed file's name is muted and its check stays.
 pub(crate) fn file_header(s: &Rundr, space: &str, p: &Pal, f: usize, sticky: bool) -> El {
     let Some(v) = s.changes.get(space) else { return row() };
-    let Some(file) = v.diff.files().get(f) else { return row() };
+    let Some(file) = v.body.diff.files().get(f) else { return row() };
     let path = file.path().to_owned();
     let (adds, dels) = (file.additions(), file.deletions());
     let viewed = v.tick(f) == Some(Tick::Viewed);
-    let collapsed = v.diff.collapsed(f);
-    let here = v.row(v.cursor) == Some(Row::File(f as u32));
+    let collapsed = v.body.diff.collapsed(f);
+    let here = v.row(v.nav.cursor) == Some(Row::File(f as u32));
     let (dir, name) = path.rsplit_once('/').map_or(("", path.as_str()), |(d, n)| (&path[..d.len() + 1], n));
     let (letter, ink) = match file.status {
         FileStatus::Added => (Some("A"), p.success),
@@ -178,7 +168,7 @@ pub(crate) fn file_header(s: &Rundr, space: &str, p: &Pal, f: usize, sticky: boo
         .children((adds + dels > 0).then(|| text(format!("+{adds}")).dir(rune::Direction::Ltr).key("adds").font(COUNT).color(p.success)))
         .children((adds + dels > 0).then(|| text(format!("\u{2212}{dels}")).dir(rune::Direction::Ltr).key("dels").font(COUNT).color(p.danger)));
     // The viewed toggle: shown on hover, and kept once the file is viewed. A file that does not count has none.
-    let counts_here = v.index.as_ref().is_some_and(|_| v.tick_allowed(f));
+    let counts_here = v.subject.index.as_ref().is_some_and(|_| v.tick_allowed(f));
     let toggle = counts_here.then(|| {
         let b = el()
             .key("viewed")
@@ -220,14 +210,6 @@ pub(crate) fn file_header(s: &Rundr, space: &str, p: &Pal, f: usize, sticky: boo
     let _ = sticky;
     bar.on_secondary_press(move |s: &mut Rundr, press, tx: &mut Tx| crate::hosts::open_in::changes(s, crate::hosts::open_in::Spot::File(f), [press.x, press.y], tx))
 }
-
-impl ChangeView {
-    /// Whether file `f` can be ticked as viewed: it counts toward coverage.
-    pub fn tick_allowed(&self, f: usize) -> bool {
-        super::index_file(&self.index, &self.file_map, f).is_some_and(rundr_explain::coverage::is_countable)
-    }
-}
-
 /// The host of the code view's line notes: which lines carry a note, what hangs under a line, and what a gesture on the line numbers means.
 pub struct Notes {
     space: String,
@@ -247,12 +229,12 @@ impl LineNotes<Rundr> for Notes {
     fn version(&self, s: &Rundr, path: &str) -> u64 {
         let Some(v) = self.view(s) else { return 0 };
         let mut h = DefaultHasher::new();
-        v.rows_rev.hash(&mut h);
+        v.body.rows_rev.hash(&mut h);
         path.hash(&mut h);
-        if v.compose.is_some() {
-            (&s.change_note_edit.text, s.change_note_edit.focused, s.change_note_edit.anchor, s.change_note_edit.focus).hash(&mut h);
+        if v.writing.compose.is_some() {
+            (&s.changes.note_edit.text, s.changes.note_edit.focused, s.changes.note_edit.anchor, s.changes.note_edit.focus).hash(&mut h);
         }
-        if let Some(r @ (Row::Saved { .. } | Row::Thread { .. } | Row::Compose { .. })) = v.row(v.cursor) {
+        if let Some(r @ (Row::Saved { .. } | Row::Thread { .. } | Row::Compose { .. })) = v.row(v.nav.cursor) {
             r.hash(&mut h);
         }
         for t in 0..v.discuss.list.len() {
@@ -263,28 +245,28 @@ impl LineNotes<Rundr> for Notes {
 
     fn commented(&self, s: &Rundr, path: &str, side: Side, line: u32) -> bool {
         let Some(v) = self.view(s) else { return false };
-        let Some(f) = v.diff.file_index(path) else { return false };
+        let Some(f) = v.body.diff.file_index(path) else { return false };
         v.code_line_at(f, side, line).is_some_and(|(h, i)| v.has_note(f, h as usize, i))
     }
 
     fn annotations(&self, s: &Rundr, p: &Pal, path: &str, side: Side, line: u32) -> Vec<El> {
         let Some(v) = self.view(s) else { return Vec::new() };
-        let Some(f) = v.diff.file_index(path) else { return Vec::new() };
+        let Some(f) = v.body.diff.file_index(path) else { return Vec::new() };
         let Some((h, i)) = v.code_line_at(f, side, line) else { return Vec::new() };
         // A line that is on both sides (a split row of unchanged code) has its cards once, under the side the model draws them on.
         if side != v.card_side(f as u32, h, i) {
             return Vec::new();
         }
-        let Some(rows) = v.code.under.get(&(f as u32, h, i)) else { return Vec::new() };
+        let Some(rows) = v.views.code.under.get(&(f as u32, h, i)) else { return Vec::new() };
         rows.iter().map(|&r| cards::card(s, v, p, r)).collect()
     }
 
     fn handoff(&self, s: &mut Rundr, path: &str, h: Handoff, tx: &mut Tx) {
         let Some(v) = s.changes.get_mut(&self.space) else { return };
-        let Some(f) = v.diff.file_index(path) else { return };
+        let Some(f) = v.body.diff.file_index(path) else { return };
         match h {
             Handoff::Selected(Some(range)) => v.select_lines(f, range),
-            Handoff::Selected(None) | Handoff::Unselected(_) => v.selection = None,
+            Handoff::Selected(None) | Handoff::Unselected(_) => v.writing.selection = None,
             // A drag across several lines ends where the note goes: the composer opens on them, as `c` does. A press on one number only selects the line.
             Handoff::Ended(Some(range)) => {
                 v.select_lines(f, range);
@@ -299,7 +281,7 @@ impl LineNotes<Rundr> for Notes {
     /// The gutter's `+`: the line is selected and the composer opens on it.
     fn plus(&self, s: &mut Rundr, path: &str, side: Option<Side>, line: u32, tx: &mut Tx) {
         let Some(v) = s.changes.get_mut(&self.space) else { return };
-        let Some(f) = v.diff.file_index(path) else { return };
+        let Some(f) = v.body.diff.file_index(path) else { return };
         v.select_lines(f, LineRange::line(line, side));
         s.run("change.note", serde_json::json!({ "scope": "line" }), tx);
     }
@@ -311,18 +293,25 @@ impl LineNotes<Rundr> for Notes {
     fn pointer_moved(&self, _s: &mut Rundr, _tx: &mut Tx) {}
 }
 
-impl ChangeView {
+/// The methods of the view the window keeps (they scroll it or touch the state only it has); the model's are `rundr_change::Change`'s.
+pub trait DiffExt {
     /// A selection the code view made (a press or a drag on the numbers): the model's selection is the same lines, inside one hunk. A press that
     /// reaches into another hunk starts again at its end.
-    pub fn select_lines(&mut self, f: usize, range: LineRange) {
+    fn select_lines(&mut self, f: usize, range: LineRange);
+}
+
+impl DiffExt for ChangeView {
+    /// A selection the code view made (a press or a drag on the numbers): the model's selection is the same lines, inside one hunk. A press that
+    /// reaches into another hunk starts again at its end.
+    fn select_lines(&mut self, f: usize, range: LineRange) {
         let side = range.side.unwrap_or(Side::New);
         let end_side = range.end_side.unwrap_or(side);
         let (Some(a), Some(b)) = (self.code_line_at(f, side, range.start), self.code_line_at(f, end_side, range.end)) else { return };
-        self.selection = Some(if a.0 == b.0 { super::select::Selection { f: f as u32, h: a.0, anchor: a.1, head: b.1 } } else { super::select::Selection::at(f as u32, b.0, b.1) });
-        self.rail.focus = false;
+        self.writing.selection = Some(if a.0 == b.0 { rundr_change::select::Selection { f: f as u32, h: a.0, anchor: a.1, head: b.1 } } else { rundr_change::select::Selection::at(f as u32, b.0, b.1) });
+        self.lesson.rail.focus = false;
         self.forget_movement();
-        if let Some(at) = self.line_row(f as u32, self.selection.map_or(0, |s| s.h), self.selection.map_or(0, |s| s.head)) {
-            self.cursor = at;
+        if let Some(at) = self.line_row(f as u32, self.writing.selection.map_or(0, |s| s.h), self.writing.selection.map_or(0, |s| s.head)) {
+            self.nav.cursor = at;
         }
     }
 }

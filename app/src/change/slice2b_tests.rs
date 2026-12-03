@@ -1,7 +1,7 @@
 //! The third round of the Changes view: the Overview page, the dialogs, the menus on `opencode-ui`'s popup engine, the toasts and the states. What is drawn in
 //! pixels is read back from a picture in `app/tests/next.rs`; this is what the elements say.
 
-use super::overview::Item;
+use rundr_feature_overview::Item;
 use super::tests::runtime;
 use super::view_tests::{has, window, settle};
 use crate::state::{Overlay, Rundr};
@@ -38,7 +38,7 @@ fn a_dirty_tree_is_the_row_before_the_commits_and_the_commits_count_from_the_fir
     s.run("change.mode", serde_json::json!({ "mode": "overview" }), &mut Tx::default());
     settle(&mut s);
     // The commit under the cursor is the second one listed, not the one before it in the picker's list (which starts with the tree).
-    s.changes.get_mut("sp1").unwrap().overview.cursor = Some(Item::Commit(1));
+    s.changes.get_mut("sp1").unwrap().views.overview.cursor = Some(Item::Commit(1));
     let mut rt = runtime(s, (1280.0, 800.0));
     frames(&mut rt, 6);
     assert!(has(&rt, "overview-uncommitted"), "the working tree has its row");
@@ -61,11 +61,11 @@ fn escape_closes_the_send_preview_and_sends_nothing_and_the_keys_are_the_view_s(
     assert!(rt.state.overlays.iter().any(|o| matches!(o, Overlay::SendReview)), "the preview is open");
     // Enter does not send: only the one filled button does.
     press(&mut rt, Key::Enter);
-    assert!(rt.state.send.as_ref().is_some_and(|s| !s.working()), "Enter does not send");
+    assert!(rt.state.changes.send.as_ref().is_some_and(|s| !s.working()), "Enter does not send");
     assert!(rt.state.overlays.iter().any(|o| matches!(o, Overlay::SendReview)), "and the preview is still there");
     press(&mut rt, Key::Escape);
     assert!(rt.state.overlays.is_empty(), "Escape closes it");
-    assert!(rt.state.send.is_none(), "nothing was sent");
+    assert!(rt.state.changes.send.is_none(), "nothing was sent");
     assert!(rt.state.change_has_keys());
 }
 
@@ -73,11 +73,11 @@ fn escape_closes_the_send_preview_and_sends_nothing_and_the_keys_are_the_view_s(
 fn the_replace_dialog_replaces_only_on_its_button_and_escape_keeps_the_walkthrough() {
     let mut rt = live(window("dlg-replace", "change-confirm"), (1280.0, 800.0));
     assert!(has(&rt, "confirm-dialog"));
-    let before = rt.state.changes["sp1"].generation.running();
+    let before = rt.state.changes["sp1"].lesson.generation.running();
     press(&mut rt, Key::Enter);
-    assert_eq!(rt.state.changes["sp1"].generation.running(), before, "Enter alone makes nothing");
+    assert_eq!(rt.state.changes["sp1"].lesson.generation.running(), before, "Enter alone makes nothing");
     press(&mut rt, Key::Escape);
-    assert!(rt.state.overlays.is_empty() && !rt.state.changes["sp1"].generation.running(), "Escape closed it, and no model was asked");
+    assert!(rt.state.overlays.is_empty() && !rt.state.changes["sp1"].lesson.generation.running(), "Escape closed it, and no model was asked");
 }
 
 // ---- menus ---------------------------------------------------------------------------------------------------------------------------------

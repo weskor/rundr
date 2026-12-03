@@ -1,0 +1,27 @@
+[package]
+name = "rundr-feature-overview"
+version = "0.0.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# A feature (layer `feature`, docs/architecture.md): it depends on the kernel, the settings, the ui foundation and the domain crates it needs, never on another feature or on `rundr`.
+# The Changes view's Overview: the request, its checks, the discussion, the description and the commits of a change on one page.
+[dependencies]
+rundr-change.workspace = true
+rundr-core.workspace = true
+rundr-explain.workspace = true
+rundr-kernel.workspace = true
+rundr-settings.workspace = true
+rundr-ui.workspace = true
+rune.workspace = true
+rune-kit = { workspace = true, features = ["markdown"] }
+rune-theme-opencode.workspace = true
+opencode-ui.workspace = true
+
+[dev-dependencies]
+rundr-testkit.workspace = true
+
+# No doctest is run: the examples in the docs are not tests (docs/architecture.md, "Testing").
+[lib]
+doctest = false

@@ -13,8 +13,9 @@ use rundr_automations::gate::Cause;
 use std::f32::consts::FRAC_PI_2;
 
 use super::mode;
-use super::model::{Dot, Group, Row, Waiting};
-use super::parts::{GROUP, ROW_SUB, ROW_TITLE, Reach as _, dot, dot_words, more_button};
+use super::model::{Dot, Group, Held, Row, Waiting};
+use rundr_automations::engine::HeldPhase;
+use super::parts::{GROUP, ROW_SUB, ROW_TITLE, Reach as _, dot, dot_words, more_button, warn};
 use super::words;
 
 use crate::*;
@@ -198,7 +199,9 @@ pub fn list_row<H: AutosView>(s: &H, p: &Pal, r: &Row, selected: bool, workspace
     let line = |t: String, key: &'static str| text(t).key(key).font(ROW_SUB).color(sub_ink).w_full().truncate_fade().dir(Direction::Auto);
     let mut words = col().grow(1.0).shrink().min_w(0.0).gap(2.0).child(head).child(line(format!("{} \u{b7} {}", words::capital(&r.trigger), r.scope), "auto-when")).child(line(r.delivery.clone(), "auto-how"));
     words = words.child(times(p, r, now));
-    if let Some(w) = &r.waiting {
+    if let Some(h) = &r.held {
+        words = words.child(held_line::<H>(p, r, h));
+    } else if let Some(w) = &r.waiting {
         words = words.child(waiting_line::<H>(p, r, w));
     } else if let Some(why) = r.unavailable.as_deref().filter(|w| w.starts_with("not available")) {
         words = words.child(line(words::capital(why), "auto-unavailable"));
@@ -230,10 +233,10 @@ pub fn list_row<H: AutosView>(s: &H, p: &Pal, r: &Row, selected: bool, workspace
         .child(words)
 }
 
-/// A message that waits to be typed: why, in the warning ink, and what the person can do about it, by the cause ([`rundr_automations::gate::Cause::offers`]). "Deliver now" only where delivery could
-/// succeed if it were retried right now (the terminal is merely busy, or the screen is changing): it brings the workspace to the front and asks for the message at once. Where something on the
-/// terminal is in the way (it asks a question, it is blocked, rundr does not know the screen, text is on the input line) the row offers "Show terminal" instead, and says that the message goes by
-/// itself once the terminal is back at an empty input line. "Skip this event" passes it over (recorded as skipped, never delivered); "Why isn't it typing?" says what rundr sees.
+/// A message that waits to be sent: why, in the warning ink, and what the person can do about it, by the cause ([`rundr_automations::gate::Cause::offers`]). "Deliver now" only where delivery could
+/// succeed if it were retried right now (the terminal is merely busy): it brings the workspace to the front and asks for the message at once. Where something on the terminal is in the way (it asks
+/// a question, it is blocked, rundr does not know the terminal) the row offers "Show terminal" instead, and says that the message goes by itself once the agent is idle. "Skip this event" passes it over
+/// (recorded as skipped, never delivered); "Why isn't it sending?" says what rundr sees.
 fn waiting_line<H: AutosView>(p: &Pal, r: &Row, w: &Waiting) -> El {
     let pill = |key: String, label: &'static str, tip: String| {
         row().key(key).role("button").reach().label(label).help(tip).h(22.0).px(8.0).radius(rundr_ui::tokens::radius::CONTROL).center().line(p.border).hover(p.hover).press(p.pressed).child(text(label).font(ROW_SUB).color(p.muted))
@@ -248,21 +251,50 @@ fn waiting_line<H: AutosView>(p: &Pal, r: &Row, w: &Waiting) -> El {
     }
     if offers.show_terminal {
         let show_key = key.clone();
-        buttons = buttons.child(pill(format!("auto-show-{}", r.id), "Show terminal", format!("Brings {}\u{2019}s terminal to the front, to answer or clear what is in the way", w.workspace)).on_press_tx(move |s: &mut H, tx: &mut Tx| autos_show_terminal(s, &show_key, tx)));
+        buttons = buttons.child(pill(format!("auto-show-{}", r.id), "Show terminal", format!("Brings {}\u{2019}s terminal to the front, to answer what is in the way", w.workspace)).on_press_tx(move |s: &mut H, tx: &mut Tx| autos_show_terminal(s, &show_key, tx)));
     }
     let skip_key = key.clone();
     buttons = buttons.child(pill(format!("auto-skip-{}", r.id), "Skip this event", "Passes this event over: it is recorded as skipped and not delivered".to_owned()).on_press(move |s: &mut H| autos_skip_waiting(s, &id, &skip_key)));
     let why_key = key;
-    buttons = buttons.child(pill(format!("auto-why-{}", r.id), "Why isn\u{2019}t it typing?", "Shows what rundr sees in the terminal and what it would do".to_owned()).on_press_tx(move |s: &mut H, tx: &mut Tx| autos_why(s, &why_key, tx)));
+    buttons = buttons.child(pill(format!("auto-why-{}", r.id), "Why isn\u{2019}t it sending?", "Shows what rundr sees in the terminal and what it would do".to_owned()).on_press_tx(move |s: &mut H, tx: &mut Tx| autos_why(s, &why_key, tx)));
     let line = |t: String, key: &'static str, color| text(t).key(key).font(ROW_SUB).color(color).w_full().wrap().dir(Direction::Auto);
-    let mut words = col().key(format!("auto-waiting-{}", r.id)).w_full().gap(4.0).pt(2.0).child(line(format!("Waiting to type into {}: {}", w.workspace, w.why.words), "auto-waiting-words", p.warning));
+    let mut words = col().key(format!("auto-waiting-{}", r.id)).w_full().gap(4.0).pt(2.0).child(line(format!("Waiting to send to {}: {}", w.workspace, w.why.words), "auto-waiting-words", warn(p)));
     if let Some(hint) = &w.why.hint {
         words = words.child(line(hint.clone(), "auto-waiting-hint", p.muted));
     }
     // Only where the terminal can come back by itself: an agent that never reports will not.
-    if matches!(w.why.cause, Cause::Asks(_) | Cause::TextOnLine | Cause::Scrolled) {
-        words = words.child(line("It types by itself once the terminal is back at an empty input line.".to_owned(), "auto-waiting-itself", p.muted));
+    if matches!(w.why.cause, Cause::Asks(_) | Cause::Working) {
+        words = words.child(line("It is sent by itself once the agent is idle.".to_owned(), "auto-waiting-itself", p.muted));
     }
+    words.child(buttons)
+}
+
+/// A message held for the person (wait mode; nothing was typed): what it says, and what the person can do with it: Send (everything held for that terminal goes together, as one message), Edit (a small
+/// dialog with the text first) and Discard (recorded). While it is being sent there are no buttons; when the send failed the reason is shown and the message is kept.
+fn held_line<H: AutosView>(p: &Pal, r: &Row, h: &Held) -> El {
+    let pill = |key: String, label: &'static str, tip: String| {
+        row().key(key).role("button").reach().label(label).help(tip).h(22.0).px(8.0).radius(rundr_ui::tokens::radius::CONTROL).center().line(p.border).hover(p.hover).press(p.pressed).child(text(label).font(ROW_SUB).color(p.muted))
+    };
+    let line = |t: String, key: &'static str, color| text(t).key(key).font(ROW_SUB).color(color).w_full().wrap().dir(Direction::Auto);
+    // The instruction as it reads (its `[field]` references put as the values of the data block that follows them); the block itself is not repeated here: the Edit dialog has the whole text.
+    let (instruction, has_data) = rundr_automations::prompt::reading(&h.text);
+    let shown: String = if instruction.chars().count() > 240 { format!("{}\u{2026}", instruction.chars().take(240).collect::<String>()) } else { instruction };
+    let shown = if has_data { format!("{shown} (and the event\u{2019}s data)") } else { shown };
+    let more = if h.count > 1 { format!(" ({} messages, sent together as one)", h.count) } else { String::new() };
+    let mut words = col().key(format!("auto-held-{}", r.id)).w_full().gap(4.0).pt(2.0).child(line(format!("Waiting for you in {}: a message for the agent{more}", h.workspace_name), "auto-held-words", warn(p))).child(line(format!("\u{201c}{shown}\u{201d}"), "auto-held-text", p.muted));
+    if let Some(why) = &h.failure {
+        words = words.child(line(format!("Not sent: {why}"), "auto-held-failed", p.danger));
+    }
+    if h.phase == HeldPhase::Sending {
+        return words.child(line("Sending\u{2026}".to_owned(), "auto-held-sending", p.muted));
+    }
+    let (send, edit, discard) = ((h.workspace.clone(), h.terminal.clone()), (h.workspace.clone(), h.terminal.clone()), (h.workspace.clone(), h.terminal.clone()));
+    let mut buttons = row().w_full().flex_wrap().gap(6.0);
+    buttons = buttons.child(pill(format!("auto-held-send-{}", r.id), "Send", "Sends it to the agent now (nothing is forced: a blocked agent refuses it)".to_owned()).on_press(move |s: &mut H| autos_held_send(s, &send.0, &send.1)));
+    if h.phase != HeldPhase::Editing {
+        buttons = buttons.child(pill(format!("auto-held-edit-{}", r.id), "Edit", "Opens the message in a small dialog first".to_owned()).on_press_tx(move |s: &mut H, tx: &mut Tx| autos_held_edit(s, &edit.0, &edit.1, tx)));
+    }
+    buttons = buttons.child(pill(format!("auto-held-discard-{}", r.id), "Discard", "Drops it: the history says it was discarded".to_owned()).on_press(move |s: &mut H| autos_held_discard(s, &discard.0, &discard.1)));
     words.child(buttons)
 }
 

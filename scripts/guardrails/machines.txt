@@ -8,21 +8,22 @@ app/src/narrow/machine.rs | app/src/narrow/machine_tests.rs | the narrow window 
 crates/features/settings/src/recorder.rs | crates/features/settings/src/recorder_tests.rs | the shortcut recorder and its line
 crates/features/settings/src/lit.rs | crates/features/settings/src/lit_tests.rs | the wash behind a revealed Settings row
 crates/features/settings/src/scroll.rs | crates/features/settings/src/scroll_tests.rs | the scroll the Settings page owes a row
-app/src/change/notices/popover.rs | app/src/change/notices/popover_tests.rs | the Changes view's notices popover
-app/src/change/refresh/drift.rs | app/src/change/refresh/drift_tests.rs | a view's pinned range against the repository's (a look, a refresh)
+crates/rundr-change/src/notices/popover.rs | crates/rundr-change/src/notices/popover_tests.rs | the Changes view's notices popover
+crates/rundr-change/src/refresh/drift.rs | crates/rundr-change/src/refresh/drift_tests.rs | a view's pinned range against the repository's (a look, a refresh)
 app/src/machine_add/target.rs | app/src/machine_add/target_tests.rs | one machine being added
 crates/features/files/src/pass.rs | crates/features/files/src/pass_tests.rs | when the Files pane looks at the disk again
 app/src/requests/phase.rs | app/src/requests/phase_tests.rs | how a space's polls are going: back-off, and given up after 8 hard failures
 app/src/overlay/machine.rs | app/src/overlay/machine_tests.rs | the window's overlays: what is open, in what order, and where the keyboard goes when each closes
-app/src/change/generate/machine.rs | app/src/change/generate/machine_tests.rs | making a walkthrough: starting, running (stopping), what a run left (summary, kept, failed); one per view
-app/src/change/plan/machine.rs | app/src/change/plan/machine_tests.rs | which model a walkthrough run will use: looked for, found, stale, looked for again
-app/src/change/uncommitted/look.rs | app/src/change/uncommitted/look_tests.rs | the look at the working tree: nothing out, or a look out for one load of the range
-app/src/change/uncommitted/fresh.rs | app/src/change/uncommitted/fresh_tests.rs | whether the shown uncommitted changes are the disk's: fresh, behind, reloading
+crates/rundr-change/src/generate/machine.rs | crates/rundr-change/src/generate/machine_tests.rs | making a walkthrough: starting, running (stopping), what a run left (summary, kept, failed); one per view
+crates/rundr-change/src/plan/machine.rs | crates/rundr-change/src/plan/machine_tests.rs | which model a walkthrough run will use: looked for, found, stale, looked for again
+crates/rundr-change/src/uncommitted/look.rs | crates/rundr-change/src/uncommitted/look_tests.rs | the look at the working tree: nothing out, or a look out for one load of the range
+crates/rundr-change/src/uncommitted/fresh.rs | crates/rundr-change/src/uncommitted/fresh_tests.rs | whether the shown uncommitted changes are the disk's: fresh, behind, reloading
 crates/rundr-automations/src/timer.rs | crates/rundr-automations/src/timer_tests.rs | an automation's timer: when it fires, is late, retries, expires
 crates/rundr-automations/src/run.rs | crates/rundr-automations/src/run_tests.rs | one run of an automation: prepare, deliver or shell, commit
-crates/rundr-automations/src/deliver.rs | crates/rundr-automations/src/deliver_tests.rs | a delivery, an automation's (a message a minute, quiet while you type, join, wait, check the report and screen, type, confirm, press Enter, start an agent) and a person's own send (the same checks, then type or ask what to do: copy, type anyway, cancel)
+crates/rundr-automations/src/deliver.rs | crates/rundr-automations/src/deliver_tests.rs | a delivery of an automation's message: a message a minute, join, wait, check the core's record and the screen guard, one terminal.send (if idle), start a fresh agent (a template run or its command), follow it
+crates/rundr-automations/src/held.rs | crates/rundr-automations/src/held_tests.rs | a message held for the person (wait mode): held, editing, sending, sent, discarded, expired, failed
+crates/rundr-automations/src/explicit.rs | crates/rundr-automations/src/explicit_tests.rs | a person's own send: one terminal.send, asked first where the core has no status for the terminal, refused where the program asks something
 crates/rundr-automations/src/sources/agent.rs | crates/rundr-automations/src/sources/agent_tests.rs | an agent's events: stopped, needs input, idle for minutes
 crates/rundr-automations/src/sources/git.rs | crates/rundr-automations/src/sources/git_tests.rs | a checkout's git events: target moved, behind, tree dirty or clean
 crates/features/automations-ui/src/mode.rs | crates/features/automations-ui/src/mode_tests.rs | what the Automations page is doing: browsing, editing, asking to discard, delete, run now, show an output, forget a workspace, resume one that presses Enter
-crates/features/automations-ui/src/mark.rs | crates/features/automations-ui/src/mark_tests.rs | the mark an automation leaves on a terminal: a typed line that waits, a sent one, cleared by the person
 crates/rundr-ui/src/tab_preview.rs | crates/rundr-ui/src/tab_preview_tests.rs | a tab's hover card: waiting for the pointer to rest, shown, a streak after the card goes, kept away until the pointer returns

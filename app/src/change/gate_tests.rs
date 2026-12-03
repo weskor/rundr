@@ -1,8 +1,7 @@
 //! The gate in front of Review's dwell (`gate`): the keys that are movement and start it, everything that is not and ends it, the wheel, and the
 //! audit's two journeys (passing through Review to a failing check, and two `]g` hops) that used to mark a screenful as read.
 
-use super::dwell;
-use super::fixture;
+use rundr_change::fixture;
 use rundr_settings::seq::Act;
 use super::tests::{home, press, reading, scene, seen};
 use super::*;
@@ -19,7 +18,7 @@ fn keys(s: &mut Rundr, tx: &mut Tx, names: &[&str]) {
 #[test]
 fn each_of_the_movement_keys_starts_the_dwell_and_not_before() {
     type Go = fn(&mut Rundr, &mut Tx);
-    let dwell = dwell::line_secs();
+    let dwell = super::seams::line_secs();
     let moves: [(&str, Go); 10] = [
         ("j", |s, tx| keys(s, tx, &["j"])),
         ("k", |s, tx| keys(s, tx, &["k"])),
@@ -43,7 +42,7 @@ fn each_of_the_movement_keys_starts_the_dwell_and_not_before() {
         go(&mut s, &mut tx);
         // `]` and `[` wait for a continuation and fire a moment later, in the poll.
         s.poll_change_at(100.0, &mut tx);
-        assert!(s.changes["sp1"].moved, "{name} is a movement");
+        assert!(s.changes["sp1"].reading.moved, "{name} is a movement");
         s.poll_change_at(100.0 + dwell - 0.001, &mut tx);
         assert_eq!(seen(&s), 0, "{name}: the dwell is counted from the movement");
         s.poll_change_at(100.0 + dwell, &mut tx);
@@ -56,7 +55,7 @@ fn each_of_the_movement_keys_starts_the_dwell_and_not_before() {
 /// movement in between sees at most what was in sight.
 #[test]
 fn passing_through_review_to_a_failing_check_leaves_no_file_viewed_and_at_most_the_lines_moved_over() {
-    let dwell = dwell::line_secs();
+    let dwell = super::seams::line_secs();
     let mut s = scene("journey-checks", "change-overview");
     let mut tx = Tx::default();
     assert_eq!(s.changes["sp1"].mode, Mode::Overview);
@@ -93,7 +92,7 @@ fn passing_through_review_to_a_failing_check_leaves_no_file_viewed_and_at_most_t
 /// said 27/27. Now they mark nothing.
 #[test]
 fn two_hops_between_the_commits_mark_nothing() {
-    let dwell = dwell::line_secs();
+    let dwell = super::seams::line_secs();
     let mut s = scene("journey-hops", "change-commits");
     let mut tx = Tx::default();
     s.change_visible("sp1", 0..9);
@@ -107,7 +106,7 @@ fn two_hops_between_the_commits_mark_nothing() {
             s.poll_change_at(t, &mut tx);
         }
         let v = &s.changes["sp1"];
-        assert!(!v.moved, "{hop}: a source change is not movement");
+        assert!(!v.reading.moved, "{hop}: a source change is not movement");
         assert_eq!((v.total().lines_seen, v.total().files_viewed), (0, 0), "{hop}");
     }
     let all = s.changes["sp1"].all_ref().total();

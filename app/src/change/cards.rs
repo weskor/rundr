@@ -8,14 +8,14 @@
 //!
 //! The cursor on a card is shown the way it is on a line: a 2 pt accent bar at its left edge and the `layer2` fill.
 
-use super::discuss::{Entry, fold_words, replies_words};
+use rundr_change::discuss::{Entry, fold_words, replies_words};
 use rundr_settings::seq::Act;
-use super::note::Target;
-use super::overview;
-use super::rows::Row;
-use super::ids::{COMPOSE_INPUT, row_key};
+use rundr_change::note::Target;
+use rundr_change::rows::Row;
+use rundr_change::ids::{COMPOSE_INPUT, row_key};
 use rundr_ui::buttons::leaves_keys;
-use super::{ChangeView, layout::CARD_MEASURE};
+use super::ChangeView;
+use rundr_change::layout::CARD_MEASURE;
 use crate::state::Rundr;
 use opencode_ui::palette::{Pal, kit};
 use opencode_ui::style::{INSTANT, UI, UI_MED};
@@ -36,7 +36,7 @@ const BODY: rune::TextStyle = rune::TextStyle::new(13.0, 440.0).lh(20.0).trackin
 
 /// The card for `row` (a saved note, a thread or the composer) of the view `v`.
 pub fn card(s: &Rundr, v: &ChangeView, p: &Pal, at: Row) -> El {
-    let here = v.row(v.cursor) == Some(at);
+    let here = v.row(v.nav.cursor) == Some(at);
     match at {
         Row::Compose { .. } => compose(s, v, p, at),
         Row::Saved { n, .. } => saved(v, p, at, n as usize, here, s.oc.popup.open_at(&trigger_key(n as usize))),
@@ -59,19 +59,19 @@ fn ghost(p: &Pal, key: &'static str, label: &str, tip: String) -> El {
 /// The composer under the line, or the selection's last line, that the note is written on.
 fn compose(s: &Rundr, v: &ChangeView, p: &Pal, at: Row) -> El {
     let nk = kit(p);
-    let what = match v.compose.map(|c| c.target) {
+    let what = match v.writing.compose.map(|c| c.target) {
         Some(Target::Lines { start, end, .. }) if end > start => format!("Note on {} lines", end - start + 1),
         Some(Target::Lines { .. }) => "Note on the line".to_owned(),
         _ => "Note on the hunk".to_owned(),
     };
-    let editing = v.compose.is_some_and(|c| c.existing.is_some());
-    let input = TextArea::new(&s.change_note_edit)
+    let editing = v.writing.compose.is_some_and(|c| c.existing.is_some());
+    let input = TextArea::new(&s.changes.note_edit)
         .placeholder("Add a note\u{2026}")
         .label(what.clone())
         .width(None)
         .plain()
         .auto_grow(3, 8)
-        .on_edit(|s: &mut Rundr| &mut s.change_note_edit)
+        .on_edit(|s: &mut Rundr| &mut s.changes.note_edit)
         // Return is a newline here; the platform's chord (Command or Ctrl with Return) adds, Escape cancels.
         .on_key(|s: &mut Rundr, ev: &KeyEvent, tx: &mut Tx| match ev.key {
             Key::Escape if !tx.key_repeat() => {
@@ -85,7 +85,7 @@ fn compose(s: &Rundr, v: &ChangeView, p: &Pal, at: Row) -> El {
                 true
             }
             Key::Enter if !ev.mods.shift && !ev.mods.alt => {
-                s.change_note_edit.insert("\n");
+                s.changes.note_edit.insert("\n");
                 true
             }
             _ => false,
@@ -141,7 +141,7 @@ fn more(p: &Pal, at: Row, n: usize, here: bool) -> El {
 
 /// A saved note: where it is, and what it says.
 fn saved(v: &ChangeView, p: &Pal, at: Row, n: usize, here: bool, menu_open: bool) -> El {
-    let Some(note) = v.notes.get(n) else { return col() };
+    let Some(note) = v.writing.notes.get(n) else { return col() };
     let base = note.path.rsplit('/').next().unwrap_or(&note.path).to_owned();
     let place = match note.scope {
         rundr_explain::model::NoteScope::Hunk => format!("{base} \u{b7} hunk"),
@@ -158,7 +158,7 @@ fn saved(v: &ChangeView, p: &Pal, at: Row, n: usize, here: bool, menu_open: bool
     if let Some(words) = super::sendview::sent_words(&note, rundr_core::model::now_ms()) {
         c = c.child(text(words).font(SMALL).color(p.muted).key("sent"));
     }
-    if let Some(words) = super::tellnotes::told_words(&note, rundr_core::model::now_ms()) {
+    if let Some(words) = rundr_change::tellnotes::told_words(&note, rundr_core::model::now_ms()) {
         c = c.child(text(words).font(SMALL).color(p.muted).key("told"));
     }
     c
@@ -166,8 +166,8 @@ fn saved(v: &ChangeView, p: &Pal, at: Row, n: usize, here: bool, menu_open: bool
 
 /// What "Copy reference" copies for note `n`: `path:line`, or `path:start-end` for a note on several lines.
 fn reference(v: &ChangeView, n: usize) -> Option<String> {
-    let note = v.notes.get(n)?;
-    let hunk = v.index.as_ref().and_then(|i| i.files.iter().find(|f| f.path == note.path)).and_then(|f| f.hunks.iter().find(|h| h.id == note.hunk_id));
+    let note = v.writing.notes.get(n)?;
+    let hunk = v.subject.index.as_ref().and_then(|i| i.files.iter().find(|f| f.path == note.path)).and_then(|f| f.hunks.iter().find(|h| h.id == note.hunk_id));
     Some(note_anchor(&note, hunk).reference)
 }
 
@@ -209,15 +209,15 @@ fn byline(p: &Pal, note: &Note, now_ms: u64) -> El {
     let who = if note.author.is_empty() { "someone" } else { note.author.as_str() };
     let mut line = row().key("byline").center_y().gap(8.0).min_w(0.0).child(text(who.to_owned()).font(UI_MED).color(p.text).single_line().key("author"));
     if let Some(at) = note.created_at {
-        line = line.child(text(overview::ago(now_ms, at)).font(SMALL).color(p.muted).single_line().key("age"));
+        line = line.child(text(rundr_change::safe::ago(now_ms, at)).font(SMALL).color(p.muted).single_line().key("age"));
     }
     line
 }
 
-/// A note's words as the kit's Markdown draws them, safe (see `overview::sanitize`): nothing is fetched, a link opens by `overview::open_rule`.
+/// A note's words as the kit's Markdown draws them, safe (see `rundr_change::safe::sanitize`): nothing is fetched, a link opens by `rundr_change::safe::open_rule`.
 fn markdown(p: &Pal, source: &str, host: &str) -> El {
     let host = host.to_owned();
-    let safe = overview::sanitize(source, &host);
+    let safe = rundr_change::safe::sanitize(source, &host);
     let safe = rundr_ui::mermaid::cap(&safe).unwrap_or(safe);
     Markdown::new(safe)
         .style(MarkdownStyle::from_kit(kit(p)).body_font(BODY).code_block_font(SMALL))

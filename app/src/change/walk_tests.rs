@@ -12,7 +12,7 @@ use rune::Tx;
 fn the_speed_menu_sets_the_speed_and_the_divider_share_is_kept_in_ui_json() {
     let mut s = window("nw-speed", "change-walk");
     s.set_speed(2, &mut Tx::default());
-    assert_eq!(view(&s).walk.factor(), 1.5);
+    assert_eq!(view(&s).lesson.walk.factor(), 1.5);
     s.ui.walk_split = Some(0.5);
     let text = serde_json::to_string(&s.ui).unwrap();
     assert!(text.contains("\"walk_split\":0.5"), "{text}");
@@ -38,7 +38,7 @@ fn no_key_starts_a_generation_in_either_layout() {
         for key in ["g", "r", "R", "x", "G"] {
             press(&mut s, key, &mut tx);
         }
-        assert!(!view(&s).generation.running(), "{scene_name}: no run started");
+        assert!(!view(&s).lesson.generation.running(), "{scene_name}: no run started");
     }
 }
 

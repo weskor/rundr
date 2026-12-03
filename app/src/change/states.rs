@@ -5,9 +5,9 @@
 //! The generator reports its phases, not its steps (the model answers all of them at once), so what "arrives" while one is written is the phases: a list
 //! of 28 pt rows in the step list's place, the header's tab says `Writing… 2/5`, the ring spins in the header, and Cancel is a faint text button.
 
-use super::generate::machine::{Event, State};
-use super::generate::phase_label;
-use super::plan::Card;
+use rundr_change::generate::machine::{Event, State};
+use rundr_change::generate::phase_label;
+use rundr_change::plan::Card;
 use super::{ChangeView, instructions};
 use rundr_ui::buttons::leaves_keys;
 use super::frame::{ROW_H};
@@ -20,7 +20,7 @@ use rune::{El, Tx, col, el, icon, row, text};
 use rundr_explain::generator::Phase;
 use rundr_explain::model::WalkthroughKind;
 use rune_theme_opencode::icons as ic;
-use super::generate::asked;
+use rundr_change::generate::asked;
 use rundr_ui::layout::{self, control, space, ty};
 use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
 use rundr_explain::generator::llm::ModelCliError;
@@ -30,7 +30,7 @@ const PHASES: [Phase; 5] = [Phase::Resolve, Phase::Diff, Phase::Call, Phase::Val
 
 /// How far a run is, as the phases it has said of those every run goes through, and how many there are.
 pub fn written(v: &ChangeView) -> Option<(usize, usize)> {
-    let seen = v.generation.seen()?;
+    let seen = v.lesson.generation.seen()?;
     let said = PHASES.iter().filter(|p| seen.iter().any(|s| s.phase == **p)).count();
     Some((said.max(1), PHASES.len()))
 }
@@ -101,9 +101,9 @@ fn plan(s: &Rundr, p: &Pal) -> Option<El> {
 
 /// The instructions that apply to this repository, and the way to change them: nothing when none apply.
 fn instructions_line(s: &Rundr, v: &ChangeView, p: &Pal, space: &str) -> Option<El> {
-    let repo = &v.all_ref().change.as_ref()?.repo_key;
-    let applying = s.instructions.applying(repo)?.as_ref()?;
-    let words = instructions::applies_words(Some(applying));
+    let repo = &v.all_ref().subject.change.as_ref()?.repo_key;
+    let applying = s.changes.instructions.applying(repo)?.as_ref()?;
+    let words = rundr_change::instructions::applies_words(Some(applying));
     let space = space.to_owned();
     Some(
         row()
@@ -150,7 +150,7 @@ pub fn none(s: &Rundr, v: &ChangeView, p: &Pal, space: &str) -> El {
         c.push(line);
     }
     let mut buttons = vec![text_button(p, GENERATE, "Generate walkthrough", true).on_press_tx(|s: &mut Rundr, tx: &mut Tx| s.run("change.generate", serde_json::Value::Null, tx))];
-    if matches!(s.walk_plan.card(), Card::Failed(_)) {
+    if matches!(s.changes.walk_plan.card(), Card::Failed(_)) {
         buttons.push(ghost(p, CHOOSE_MODEL, "Choose model\u{2026}").on_press_tx(|s: &mut Rundr, tx: &mut Tx| s.run("app.settings", serde_json::json!({ "section": crate::settings_page::models::SECTION }), tx)));
     }
     buttons.push(review(p));
@@ -160,7 +160,7 @@ pub fn none(s: &Rundr, v: &ChangeView, p: &Pal, space: &str) -> El {
 
 /// A run's phases as rows of the step list's shape: a check for what is done, the ring for what is going on, a dot for what is to come.
 pub fn phases(v: &ChangeView, p: &Pal) -> El {
-    let Some(seen) = v.generation.seen() else { return col().key("phases") };
+    let Some(seen) = v.lesson.generation.seen() else { return col().key("phases") };
     let mut list = col().key("generate-phases").w_full().px(8.0).role("list").label("Phases");
     let last = seen.len();
     let mut labels: Vec<(String, u8)> = seen.iter().enumerate().map(|(i, s)| (phase_label(s), if i + 1 == last { 1 } else { 0 })).collect();
@@ -228,7 +228,7 @@ pub fn generating(s: &Rundr, v: &ChangeView, p: &Pal) -> El {
 /// A run that could not use its model, or whose answer failed its checks twice, over a change with no steps: why, whole, and the one filled button.
 pub fn failed(s: &Rundr, v: &ChangeView, p: &Pal) -> El {
     let mut c = vec![title(p, "The walkthrough could not be made")];
-    match &v.generation.state {
+    match &v.lesson.generation.state {
         State::Failed(error) => {
             // The first line of what the model CLI said, as the sentence under the title; the rest (a line for each CLI tried, what to do) behind Details.
             let whole = error.explain();
@@ -247,14 +247,14 @@ pub fn failed(s: &Rundr, v: &ChangeView, p: &Pal) -> El {
                             .hover(p.hover)
                             .hover_motion(INSTANT, INSTANT)
                             .role("button")
-                            .expanded(s.walk_details)
+                            .expanded(s.changes.walk_details)
                             .label("Details")
                             .child(text("Details").font(UI_MED).color(p.muted).single_line())
-                            .child(icon(if s.walk_details { &ic::CHEVRON_DOWN } else { &ic::CHEVRON_RIGHT }, 16.0).color(p.icon_muted)),
+                            .child(icon(if s.changes.walk_details { &ic::CHEVRON_DOWN } else { &ic::CHEVRON_RIGHT }, 16.0).color(p.icon_muted)),
                     )
-                    .on_press_tx(|s: &mut Rundr, _tx: &mut Tx| s.walk_details = !s.walk_details),
+                    .on_press_tx(|s: &mut Rundr, _tx: &mut Tx| s.changes.walk_details = !s.changes.walk_details),
                 );
-                if s.walk_details {
+                if s.changes.walk_details {
                     c.push(text(rest.to_owned()).font(UI_SMALL).color(p.muted).wrap().w_full().selectable(true).key("generate-failure-details"));
                 }
             }
@@ -275,7 +275,7 @@ pub fn failed(s: &Rundr, v: &ChangeView, p: &Pal) -> El {
 
 /// A walkthrough the generator could only summarise: the summary, why there are no steps, and "Try again" (which asks first).
 pub fn summary(s: &Rundr, v: &ChangeView, p: &Pal) -> El {
-    let Some(w) = v.walkthrough.as_ref().filter(|w| w.kind != WalkthroughKind::Walkthrough || w.steps.is_empty()) else { return col() };
+    let Some(w) = v.lesson.walkthrough.as_ref().filter(|w| w.kind != WalkthroughKind::Walkthrough || w.steps.is_empty()) else { return col() };
     let mut c = vec![title(p, &w.title), detail(p, &w.summary)];
     let reasons: &[String] = w.meta.fallback_reasons.as_deref().unwrap_or(&[]);
     if !reasons.is_empty() {
@@ -300,13 +300,13 @@ pub fn kept_row(v: &ChangeView, p: &Pal) -> Option<El> {
     if v.steps().is_empty() {
         return None;
     }
-    let words = match &v.generation.state {
+    let words = match &v.lesson.generation.state {
         State::Summary { .. } | State::Kept { .. } => "The new answer failed its checks, so this one was kept",
         State::Failed(_) => "It could not be written again, so this one was kept",
         _ => return None,
     };
     // Why the answer failed its checks, for whoever wants to know: the reasons, a line each, in the row's tooltip.
-    let why = match &v.generation.state {
+    let why = match &v.lesson.generation.state {
         State::Kept { reasons } if !reasons.is_empty() => format!("{words}:\n{}", reasons.join("\n")),
         _ => words.to_owned(),
     };
@@ -324,7 +324,7 @@ pub fn kept_row(v: &ChangeView, p: &Pal) -> Option<El> {
     )
     .on_press_tx(|s: &mut Rundr, tx: &mut Tx| {
         if let Some(v) = s.change_front().map(str::to_owned).and_then(|id| s.changes.get_mut(&id)) {
-            v.generation.send(Event::Dismiss);
+            v.lesson.generation.send(Event::Dismiss);
         }
         tx.blur();
     });
@@ -347,8 +347,8 @@ pub fn kept_row(v: &ChangeView, p: &Pal) -> Option<El> {
 
 /// A walkthrough written with instructions of the person's own: a quiet 28 pt row in the step list with the way to change them.
 pub fn written_with(s: &Rundr, v: &ChangeView, p: &Pal) -> Option<El> {
-    let scope = v.walkthrough.as_ref()?.meta.instructions.as_ref()?.scope;
-    let word = instructions::scope_word(scope);
+    let scope = v.lesson.walkthrough.as_ref()?.meta.instructions.as_ref()?.scope;
+    let word = rundr_change::instructions::scope_word(scope);
     let words = "Custom instructions".to_owned();
     let said = format!("Written with your {word} instructions");
     let space = s.change_front().unwrap_or_default().to_owned();
@@ -389,7 +389,7 @@ pub fn written_with(s: &Rundr, v: &ChangeView, p: &Pal) -> Option<El> {
 /// While a commit or the uncommitted changes are the source: the walkthrough explains all changes, so a state says so, with the way back (the one filled
 /// button) and, for a commit, the steps that are about its files as rows that go to them.
 pub fn source(v: &ChangeView, p: &Pal) -> El {
-    let paths: std::collections::HashSet<&str> = v.index.iter().flat_map(|i| i.files.iter().map(|f| f.path.as_str())).collect();
+    let paths: std::collections::HashSet<&str> = v.subject.index.iter().flat_map(|i| i.files.iter().map(|f| f.path.as_str())).collect();
     let steps: Vec<(usize, &str)> = v.all_ref().steps().iter().enumerate().filter(|(_, st)| st.paths().iter().any(|f| paths.contains(f))).map(|(n, st)| (n, st.title.as_str())).collect();
     let worktree = v.is_local_tree();
     let (what, why) = if worktree {
@@ -440,15 +440,15 @@ pub const TRY_AGAIN: &str = "change-try-again";
 /// Who the run asks, for the card's sentence: the CLI and model the model call named (`claude`, `omp (anthropic/claude-sonnet-5-5)`), or what the
 /// plan says will be used (`Auto: omp · anthropic/claude-sonnet-5-5`) before the call, or "The model" where neither is known.
 pub fn who(s: &Rundr, v: &ChangeView) -> String {
-    let call = v.generation.seen().and_then(|seen| seen.iter().rev().find(|p| p.phase == Phase::Call));
-    call.map(|p| asked(p).to_owned()).or_else(|| s.walk_plan.ready().map(|plan| plan.label())).unwrap_or_else(|| "The model".to_owned())
+    let call = v.lesson.generation.seen().and_then(|seen| seen.iter().rev().find(|p| p.phase == Phase::Call));
+    call.map(|p| asked(p).to_owned()).or_else(|| s.changes.walk_plan.ready().map(|plan| plan.label())).unwrap_or_else(|| "The model".to_owned())
 }
 
 /// What will be used, before a run: `Uses omp · anthropic/claude-sonnet-5-5`, found off the UI thread ([`super::plan`]). While it is being found a
 /// spinner says so; where nothing can be used the reason is the card's, in full, as a failed run's is. Nothing before the first look (a scene).
 pub fn plan_line(s: &Rundr, k: &Kit) -> Option<El> {
     let c = &k.c;
-    match s.walk_plan.card() {
+    match s.changes.walk_plan.card() {
         Card::Idle => None,
         Card::Loading => Some(
             row()
@@ -499,12 +499,12 @@ pub fn failure_text(s: &Rundr, error: &ModelCliError, k: &Kit) -> El {
         .fill(c.layer_01)
         .child(text(first.to_owned()).font(ty::card_title(k)).color(c.text_base).key("generate-failure-reason").wrap().selectable(true));
     if !rest.is_empty() {
-        let open = s.walk_details;
+        let open = s.changes.walk_details;
         let details = Button::new("Details")
             .variant(ButtonVariant::GhostMuted)
             .control_size(ControlSize::Small)
             .expanded(open)
-            .on_press_tx(|s: &mut Rundr, _tx: &mut Tx| s.walk_details = !s.walk_details)
+            .on_press_tx(|s: &mut Rundr, _tx: &mut Tx| s.changes.walk_details = !s.changes.walk_details)
             .build(k)
             .key("generate-failure-details-toggle");
         card = card.child(row().key("generate-failure-details-row").child(rundr_ui::buttons::leaves_keys(details)));
@@ -515,11 +515,3 @@ pub fn failure_text(s: &Rundr, error: &ModelCliError, k: &Kit) -> El {
     card
 }
 
-/// What the empty state says, where `against` is what the change was compared with. Nothing in it suggests something is wrong: a
-/// branch that equals its own remote copy, or the default branch fully pushed, has simply nothing to review.
-pub(super) fn empty_copy(against: Option<&str>) -> (String, String) {
-    match against {
-        Some(target) => (format!("Nothing ahead of {target}"), format!("This branch has no changes beyond {target}. Commit some work and it shows here.")),
-        None => ("Nothing ahead yet".to_owned(), "There is nothing to compare this branch with yet. Commit some work and it shows here.".to_owned()),
-    }
-}

@@ -293,7 +293,7 @@ fn header(s: &Rundr, k: &Kit, n: &Node, content: &Content, tab: &Tab, focused: b
         Some((icon, tint)) => super::program_icon(s, k, &icon, tint, space::ICON, if focused { c.text_base } else { c.text_muted }),
         None => el().size(space::ICON, space::ICON),
     };
-    let marked = shown_address(s, n, content).and_then(|address| s.autos.marks.get(address)).and_then(|mark| mark.header());
+    let marked = shown_address(s, n, content).and_then(|address| held_strip(s, k, &id, address));
     let header = pane::header(k, &id, pane::lead(k, &id, program, movable, dragging), &title, focused, marked, actions)
         .on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.run("pane.focus", json!({ "pane": press_id }), tx))
         .on_secondary_press(move |s: &mut Rundr, press, tx: &mut Tx| crate::menus::pane_at(s, &context_id, [press.x, press.y], tx));
@@ -379,4 +379,23 @@ impl Rundr {
     pub fn find_node_mut(&mut self, id: &str) -> Option<&mut Node> {
         self.model.spaces.iter_mut().flat_map(|p| p.tabs.iter_mut()).find_map(|c| c.root.find_mut(id))
     }
+}
+
+/// The strip a pane's header draws for the messages an automation holds for its terminal (wait mode: nothing was typed): "An automation has a message for this agent", and Send, Edit and Discard. While
+/// the send is in flight there are no actions; when it failed the reason is the words and Send tries again.
+fn held_strip(s: &Rundr, k: &Kit, id: &str, address: &str) -> Option<El> {
+    use rundr_automations::engine::HeldPhase;
+    let held = s.automations.as_ref()?.engine.held_for(address)?;
+    let (workspace, terminal) = (held.workspace.clone(), held.terminal.clone());
+    let button = |label: &'static str| pane::held_action(k, id, label);
+    let (send, edit, discard) = ((workspace.clone(), terminal.clone()), (workspace.clone(), terminal.clone()), (workspace, terminal));
+    let send = button("Send").on_press(move |s: &mut Rundr| rundr_feature_automations_ui::autos_held_send(s, &send.0, &send.1));
+    let edit = button("Edit").on_press_tx(move |s: &mut Rundr, tx: &mut Tx| rundr_feature_automations_ui::autos_held_edit(s, &edit.0, &edit.1, tx));
+    let discard = button("Discard").on_press(move |s: &mut Rundr| rundr_feature_automations_ui::autos_held_discard(s, &discard.0, &discard.1));
+    Some(match held.phase {
+        HeldPhase::Sending => pane::held(k, id, "Sending the message\u{2026}", Vec::new()),
+        HeldPhase::Editing => pane::held(k, id, "Editing the message\u{2026}", Vec::new()),
+        HeldPhase::Failed => pane::held(k, id, &format!("Not sent: {}", held.failure.as_deref().unwrap_or("it did not go in")), vec![send, discard]),
+        HeldPhase::Waiting => pane::held(k, id, "An automation has a message for this agent", vec![send, edit, discard]),
+    })
 }

@@ -4,9 +4,11 @@
 //! that records the prompt it was given and a walkthrough that records the hash.
 
 use super::entry_tests::fake_claude::{Fake, Mode as Say, good_answer, wait_for};
-use super::instructions::{self, instructions_changed};
+use rundr_change::instructions::instructions_changed;
 use super::tests::{home, runtime, scene, state, worktree};
 use super::*;
+use rundr_change::fixture;
+use rundr_explain::{paths, store};
 use rundr_settings::Settings;
 use crate::state::{Overlay, Rundr};
 use rune::{Key, KeyEvent, Mods, Runtime, Tx};
@@ -71,7 +73,7 @@ fn a_run_is_given_the_repositorys_own_instructions_over_the_global_ones_and_neve
     }
     let mut change = fixture::change();
     change.repo_root = repo.to_string_lossy().into_owned();
-    let opts = |settings: &Settings| generate::options(change.clone(), &root, false, rundr_explain::generator::llm::Cancel::new(), None, settings);
+    let opts = |settings: &Settings| rundr_change::generate::options(change.clone(), &root, false, rundr_explain::generator::llm::Cancel::new(), None, settings);
 
     // None anywhere: none.
     assert_eq!(opts(&Settings::default()).instructions, None);
@@ -86,7 +88,7 @@ fn a_run_is_given_the_repositorys_own_instructions_over_the_global_ones_and_neve
     // Another repository's text is not this one's.
     let mut other = change.clone();
     other.repo_key = "other-0a1b2c3d".into();
-    let elsewhere = generate::options(other, &root, false, rundr_explain::generator::llm::Cancel::new(), None, &global).instructions.unwrap();
+    let elsewhere = rundr_change::generate::options(other, &root, false, rundr_explain::generator::llm::Cancel::new(), None, &global).instructions.unwrap();
     assert_eq!(elsewhere.scope, InstructionsScope::Global);
     // Cleared again: the global text applies.
     lib::write_repo(&root, KEY, "").unwrap();
@@ -128,18 +130,18 @@ fn reload_settings_picks_up_a_hand_edit_of_the_instructions_and_what_applies_is_
     let mut s = state("reload");
     // A repository the app has looked at, with no instructions of its own.
     s.instructions_read(KEY);
-    assert_eq!(s.instructions.applying(KEY), Some(&None));
+    assert_eq!(s.changes.instructions.applying(KEY), Some(&None));
     std::fs::write(home("reload").join("settings.json"), r#"{ "explain_instructions": "put the tests in the rest" }"#).unwrap();
     s.reload_settings();
     assert_eq!(s.settings.explain_instructions, "put the tests in the rest");
-    assert_eq!(s.instructions.applying(KEY).and_then(Option::as_ref).map(|i| (i.scope, i.text.as_str())), Some((InstructionsScope::Global, "put the tests in the rest")));
+    assert_eq!(s.changes.instructions.applying(KEY).and_then(Option::as_ref).map(|i| (i.scope, i.text.as_str())), Some((InstructionsScope::Global, "put the tests in the rest")));
     // A hand edit that empties it.
     std::thread::sleep(std::time::Duration::from_millis(20));
     std::fs::write(home("reload").join("settings.json"), r#"{ "explain_instructions": "" }"#).unwrap();
     s.settings_stamp = None;
     s.reload_settings();
     assert_eq!(s.settings.explain_instructions, "");
-    assert_eq!(s.instructions.applying(KEY), Some(&None));
+    assert_eq!(s.changes.instructions.applying(KEY), Some(&None));
 }
 
 // ---- the dialog ----------------------------------------------------------------------------------------------------------------------
@@ -198,27 +200,27 @@ fn save_writes_the_repositorys_file_sanitised_and_clear_removes_it_and_the_globa
     // Clear is off where there is no text of its own to clear.
     let clear_off = |rt: &Runtime<Rundr>| rt.elements().iter().find(|e| e.key.as_deref() == Some("instructions-clear")).unwrap().inert;
     assert!(clear_off(&rt), "Clear is off: the repository has no text of its own");
-    rt.state.instructions.edit = rune::TextEdit::new("  Start with the behaviour changes.\r\n\u{7}Tests last.  ");
+    rt.state.changes.instructions.edit = rune::TextEdit::new("  Start with the behaviour changes.\r\n\u{7}Tests last.  ");
     settle(&mut rt);
     click(&mut rt, "instructions-save");
     assert!(!open_dialog(&rt), "saving closes it");
     assert_eq!(std::fs::read_to_string(&file).unwrap(), "Start with the behaviour changes.\nTests last.");
-    let now = rt.state.instructions.applying(KEY).cloned().flatten().unwrap();
+    let now = rt.state.changes.instructions.applying(KEY).cloned().flatten().unwrap();
     assert_eq!((now.scope, now.text.as_str()), (InstructionsScope::Repo, "Start with the behaviour changes.\nTests last."));
     // Open again: it says so, and holds the text.
     rt.state.run_as("change.instructions", json!({ "space": "sp1" }), true, &mut Tx::default());
     settle(&mut rt);
     assert_eq!(text_of(&rt, "instructions-applies").as_deref(), Some("Applies to this repository: its own instructions"));
-    assert_eq!(rt.state.instructions.edit.text, "Start with the behaviour changes.\nTests last.");
+    assert_eq!(rt.state.changes.instructions.edit.text, "Start with the behaviour changes.\nTests last.");
     // Clear: the file is gone, the global text applies, the dialog is closed.
     click(&mut rt, "instructions-clear");
     assert!(!open_dialog(&rt));
     assert!(!file.exists(), "Clear removes the repository's own file");
-    assert_eq!(rt.state.instructions.applying(KEY).cloned().flatten().map(|i| i.scope), Some(InstructionsScope::Global));
+    assert_eq!(rt.state.changes.instructions.applying(KEY).cloned().flatten().map(|i| i.scope), Some(InstructionsScope::Global));
     // An empty text saved is a clear too, and nothing is written for it.
     rt.state.run_as("change.instructions", json!({ "space": "sp1" }), true, &mut Tx::default());
     settle(&mut rt);
-    rt.state.instructions.edit = rune::TextEdit::new("   \n ");
+    rt.state.changes.instructions.edit = rune::TextEdit::new("   \n ");
     settle(&mut rt);
     click(&mut rt, "instructions-save");
     assert!(!file.exists());
@@ -230,7 +232,7 @@ fn cancel_and_escape_write_nothing_and_leave_the_saved_text_as_it_was() {
     for how in ["cancel", "escape", "close"] {
         let mut rt = dialog(&format!("dialog-{how}"), |_| lib::write_repo(&explain(), KEY, "kept").unwrap());
         let file = file_of(KEY);
-        rt.state.instructions.edit = rune::TextEdit::new("typed and not saved");
+        rt.state.changes.instructions.edit = rune::TextEdit::new("typed and not saved");
         settle(&mut rt);
         match how {
             "cancel" => click(&mut rt, "instructions-cancel"),
@@ -242,11 +244,11 @@ fn cancel_and_escape_write_nothing_and_leave_the_saved_text_as_it_was() {
         }
         assert!(!open_dialog(&rt), "{how} closes it");
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "kept", "{how} writes nothing");
-        assert_eq!(rt.state.instructions.applying(KEY).cloned().flatten().map(|i| i.text), Some("kept".to_owned()));
+        assert_eq!(rt.state.changes.instructions.applying(KEY).cloned().flatten().map(|i| i.text), Some("kept".to_owned()));
     }
     // With no file at all, none appears.
     let mut rt = dialog("dialog-cancel-none", |_| {});
-    rt.state.instructions.edit = rune::TextEdit::new("typed and not saved");
+    rt.state.changes.instructions.edit = rune::TextEdit::new("typed and not saved");
     settle(&mut rt);
     click(&mut rt, "instructions-cancel");
     assert!(!file_of(KEY).exists());
@@ -256,13 +258,13 @@ fn cancel_and_escape_write_nothing_and_leave_the_saved_text_as_it_was() {
 fn the_dialog_s_text_is_cut_at_the_cap_and_a_second_opening_is_one_dialog() {
     let mut rt = dialog("dialog-cap", |_| {});
     // The field is cut at the cap as it is edited (a paste of more), the caret at the end; what is written is cut the same.
-    rt.state.instructions.edit = rune::TextEdit::new("y".repeat(MAX_CHARS + 10));
-    rt.state.instructions.cap();
-    assert_eq!(rt.state.instructions.edit.text.chars().count(), MAX_CHARS);
-    rt.state.instructions.edit = rune::TextEdit::new("é".repeat(MAX_CHARS - 1) + "éé");
-    rt.state.instructions.cap();
-    assert_eq!(rt.state.instructions.edit.text, "é".repeat(MAX_CHARS), "cut on a character, not a byte");
-    rt.state.instructions.edit = rune::TextEdit::new("y".repeat(MAX_CHARS + 10));
+    rt.state.changes.instructions.edit = rune::TextEdit::new("y".repeat(MAX_CHARS + 10));
+    rt.state.changes.instructions.cap();
+    assert_eq!(rt.state.changes.instructions.edit.text.chars().count(), MAX_CHARS);
+    rt.state.changes.instructions.edit = rune::TextEdit::new("é".repeat(MAX_CHARS - 1) + "éé");
+    rt.state.changes.instructions.cap();
+    assert_eq!(rt.state.changes.instructions.edit.text, "é".repeat(MAX_CHARS), "cut on a character, not a byte");
+    rt.state.changes.instructions.edit = rune::TextEdit::new("y".repeat(MAX_CHARS + 10));
     settle(&mut rt);
     click(&mut rt, "instructions-save");
     assert_eq!(std::fs::read_to_string(file_of(KEY)).unwrap().chars().count(), MAX_CHARS, "what is written is cut at the cap");
@@ -303,7 +305,7 @@ fn the_command_needs_a_space_on_this_computer_that_is_in_a_repository_and_the_pa
     // The palette lists it; no key is bound to it and the command makes no walkthrough.
     assert!(crate::commands::palette_entries().iter().any(|(label, action)| label == "Walkthrough instructions for this repository\u{2026}" && action == "change.instructions"));
     assert!(crate::keys::defaults().listing().iter().all(|(_, _, a)| a != "change.instructions"));
-    assert!(!s.changes["sp1"].generation.running());
+    assert!(!s.changes["sp1"].lesson.generation.running());
 }
 
 // ---- the header's mark -----------------------------------------------------------------------------------------------------------------
@@ -330,14 +332,14 @@ fn window(name: &str) -> Win {
     s.changes.insert("sp1".into(), v);
     s.ui.change.get_mut("sp1").unwrap().mode = Mode::Walkthrough;
     let fake = Fake::new(&root, true);
-    s.generate_env = Some(fake.env());
+    s.changes.generate_env = Some(fake.env());
     s.instructions_read(&key);
     Win { s, fake, key, _clean: root }
 }
 
 impl Win {
     fn generate(&mut self, title: &str) {
-        let index = self.s.changes["sp1"].index.clone().unwrap();
+        let index = self.s.changes["sp1"].subject.index.clone().unwrap();
         self.fake.set(Say::Answer(good_answer(&index, title).to_string()));
         let answer = self.s.run_as("change.generate", json!({ "confirmed": true }), true, &mut Tx::default());
         assert_eq!(answer["ok"], true, "{answer}");
@@ -345,18 +347,18 @@ impl Win {
         assert!(wait_for(30.0, || {
             now += 0.1;
             self.s.poll_change_at(now, &mut Tx::default());
-            !self.s.changes["sp1"].generation.running()
+            !self.s.changes["sp1"].lesson.generation.running()
         }));
     }
 
     fn on_disk(&self) -> rundr_explain::model::Walkthrough {
         let v = &self.s.changes["sp1"];
-        let dir = paths::session_dir_in(&explain(), v.change.as_ref().unwrap()).unwrap();
+        let dir = paths::session_dir_in(&explain(), v.subject.change.as_ref().unwrap()).unwrap();
         serde_json::from_slice(&std::fs::read(dir.join(store::WALKTHROUGH_FILE)).unwrap()).unwrap()
     }
 
     fn changed(&self) -> bool {
-        instructions::changed(&self.s.changes["sp1"], &self.s)
+        crate::change::instructions::changed(&self.s.changes["sp1"], &self.s)
     }
 }
 
@@ -368,7 +370,7 @@ fn a_run_puts_the_instructions_in_the_prompt_records_their_hash_and_changed_says
     assert_eq!(w.on_disk().meta.instructions, None);
     assert!(!w.fake.prompt().contains("Start with the behaviour"));
     assert!(!w.changed());
-    assert!(w.s.changes["sp1"].walkthrough.as_ref().is_some_and(|w| w.meta.instructions.is_none()));
+    assert!(w.s.changes["sp1"].lesson.walkthrough.as_ref().is_some_and(|w| w.meta.instructions.is_none()));
 
     // The global text, from Settings.
     w.s.settings.explain_instructions = "Start with the behaviour changes.".into();
@@ -379,11 +381,11 @@ fn a_run_puts_the_instructions_in_the_prompt_records_their_hash_and_changed_says
     let recorded = w.on_disk().meta.instructions.unwrap();
     assert_eq!((recorded.scope, recorded.sha256.as_str()), (InstructionsScope::Global, sha256_hex("Start with the behaviour changes.").as_str()));
     assert!(!w.changed());
-    assert!(w.s.changes["sp1"].walkthrough.as_ref().is_some_and(|w| w.meta.instructions.is_some()), "the walkthrough in front was written with instructions");
+    assert!(w.s.changes["sp1"].lesson.walkthrough.as_ref().is_some_and(|w| w.meta.instructions.is_some()), "the walkthrough in front was written with instructions");
 
     // The repository's own text, saved in the dialog, wins over it in the next run, and the view knows the walkthrough in front is not from them.
     w.s.run_as("change.instructions", json!({ "space": "sp1" }), true, &mut Tx::default());
-    w.s.instructions.edit = rune::TextEdit::new("Put the tests in the rest.");
+    w.s.changes.instructions.edit = rune::TextEdit::new("Put the tests in the rest.");
     let key = w.key.clone();
     w.s.instructions_save(&key);
     assert!(w.changed(), "the hash that applies now is the repository's");
@@ -425,16 +427,16 @@ fn keys_typed_into_the_instructions_field_are_words_and_start_no_walkthrough() {
     // `g`, `w` and `r` are commands of the Changes view; in the dialog's field they are text, and nothing is generated, moved or written.
     let mut rt = dialog("dialog-keys", |_| lib::write_repo(&explain(), KEY, "kept ").unwrap());
     rt.on_key = Some(crate::on_key);
-    rt.state.instructions.edit = rune::TextEdit::new("kept ");
+    rt.state.changes.instructions.edit = rune::TextEdit::new("kept ");
     settle(&mut rt);
-    let (cursor, mode, file) = (rt.state.changes["sp1"].cursor, rt.state.changes["sp1"].mode, std::fs::read_to_string(file_of(KEY)).unwrap());
+    let (cursor, mode, file) = (rt.state.changes["sp1"].nav.cursor, rt.state.changes["sp1"].mode, std::fs::read_to_string(file_of(KEY)).unwrap());
     for c in ["g", "w", "r"] {
         rt.key(KeyEvent { key: Key::Text(c.to_owned()), mods: Mods::default() });
         frames(&mut rt, 4);
     }
-    assert_eq!(rt.state.instructions.edit.text, "kept gwr", "the keys are words in the field");
+    assert_eq!(rt.state.changes.instructions.edit.text, "kept gwr", "the keys are words in the field");
     let v = &rt.state.changes["sp1"];
-    assert!(!v.generation.running(), "no key started a walkthrough");
-    assert!(open_dialog(&rt) && (v.cursor, v.mode) == (cursor, mode), "the dialog is still open and the view did not move");
+    assert!(!v.lesson.generation.running(), "no key started a walkthrough");
+    assert!(open_dialog(&rt) && (v.nav.cursor, v.mode) == (cursor, mode), "the dialog is still open and the view did not move");
     assert_eq!(std::fs::read_to_string(file_of(KEY)).unwrap(), file, "nothing was written");
 }

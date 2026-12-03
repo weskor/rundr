@@ -1,5 +1,5 @@
 //! The walkthrough's diagram. [`layout`] places every node and edge once, as a pure function of the graph and the box it
-//! has to fit, so nothing moves between steps (only what shows changes, see [`super::reveal`]); [`draw`] draws a step of it
+//! has to fit, so nothing moves between steps (only what shows changes, see [`rundr_change::reveal`]); [`draw`] draws a step of it
 //! on rune. Our own layered layout (the app does not depend on `rune-mermaid`, whose `Drawing` exposes no geometry):
 //!
 //! 1. Cycles are broken by turning the edges a depth-first walk finds going back; ranks are the longest path from a
@@ -24,7 +24,7 @@
 //! the stage ([`Placed::extent`]): the stage scrolls over it, to the step's focus ([`Placed::pan`]) with each step and by hand
 //! (see [`super::pan`]). A node's box is as tall as its label needs ([`node_box`]: one line of 28 characters, or two).
 
-use super::reveal::{self, EdgeState, NodeState, Plan};
+use rundr_change::reveal::{self, EdgeState, NodeState, Plan};
 use crate::icons;
 use labels::Chip;
 use rundr_explain::model::{NodeKind, WEdge, WNode, Walkthrough};

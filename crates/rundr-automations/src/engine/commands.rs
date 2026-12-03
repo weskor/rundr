@@ -225,7 +225,7 @@ impl Engine {
             return Err("a shell command is not overridden per workspace".into());
         }
         if let Some(a) = &ov.action {
-            let request = Request { name: def.name.clone(), trigger: def.trigger.clone(), action: a.clone(), expires: None, directory: None, session_id: None, scope: None, mode: None, catch_up: None, max_runs: None };
+            let request = Request { name: def.name.clone(), trigger: def.trigger.clone(), action: a.clone(), expires: None, directory: None, session_id: None, scope: None, mode: None, catch_up: None, max_runs: None, wait_turn: None, tell_parent: None };
             crate::definition::validate(&request)?;
         }
         let automation = ov.automation.clone();

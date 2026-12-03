@@ -22,7 +22,7 @@ pub mod scenes;
 use hex::{DOWNLOAD, NOT_INSTALLED, NOT_RUNNING, OUTDATED};
 pub use hex::Presence;
 pub use machine::{Heard, Phase};
-use machine::{Effect, Event, Machine};
+use machine::{Effect, Event, Halt, Machine};
 use rundr_kernel::host::SceneHost;
 use rundr_kernel::registry::Area;
 use rundr_settings::SettingsHost;
@@ -45,6 +45,9 @@ pub trait DictationHost: SettingsHost {
 
     /// Whether the window is the one the person is at (active).
     fn window_active(&self) -> bool;
+
+    /// Where the keyboard is: the slot of the terminal that has it, none in a view with no pane. A recording belongs to the place it began in.
+    fn keyboard_place(&self) -> Option<String>;
 
     /// The text field that has the keyboard, if one does: the ones a person dictates into (the top dialog's field, the Settings search, the Changes view's search and ask prompt).
     fn input_field(&mut self) -> Option<&mut TextEdit>;
@@ -203,8 +206,8 @@ pub struct Dictation {
     pub presence: Option<Presence>,
     /// The thread of the recording that is on.
     cmd: Option<Sender<Cmd>>,
-    /// The key that went down for `app.dictate`: its release is what ends a held recording.
-    pressed: Option<Key>,
+    /// The key that went down for `app.dictate` and whose command has not run yet: [`note_press`] to [`press`], within one key event. The hold itself is in the machine's phase.
+    noted: Option<Key>,
     /// When the window last asked where Hex is, and whether that is under way.
     checked: Option<Instant>,
     checking: bool,
@@ -221,7 +224,7 @@ const LOOK_EVERY: Duration = Duration::from_secs(30);
 
 impl Dictation {
     pub fn with_transport(transport: Arc<dyn Transport>) -> Dictation {
-        Dictation { machine: Machine::default(), transport, presence: None, cmd: None, pressed: None, checked: None, checking: false }
+        Dictation { machine: Machine::default(), transport, presence: None, cmd: None, noted: None, checked: None, checking: false }
     }
 
     /// Where Hex is, as a scene has it: not looked for again (a scene reads nothing of the machine it runs on).
@@ -245,27 +248,21 @@ impl Dictation {
         self.machine.holding()
     }
 
+    /// The microphone is on: the one thing the mic and the pane header say "recording" by.
+    pub fn is_recording(&self) -> bool {
+        self.machine.is_recording()
+    }
+
     /// Puts the machine in `phase` with nothing behind it (a scene's state).
     pub fn force(&mut self, phase: Phase) {
         self.machine.phase = phase;
     }
 }
 
-/// A key is the same key coming up as it went down: letters by their letter, any other by equality.
-fn same_key(a: &Key, b: &Key) -> bool {
-    let letter = |k: &Key| match k {
-        Key::Command(c) => Some(c.to_ascii_lowercase()),
-        Key::Text(t) if t.chars().count() == 1 => t.chars().next().map(|c| c.to_ascii_lowercase()),
-        _ => None,
-    };
-    match (letter(a), letter(b)) {
-        (Some(x), Some(y)) => x == y,
-        _ => a == b,
-    }
-}
-
-/// The key before the app's own chords: a press of `app.dictate` is noted, and a key held down repeating does not press again.
+/// The key before the app's own chords: a press of `app.dictate` is noted for the command it runs, and a key held down repeating is taken (it presses nothing).
 pub fn note_press(s: &mut dyn DictationHost, ev: &KeyEvent, tx: &mut Tx, in_terminal: bool) -> Option<bool> {
+    // A key noted by an earlier event whose command never ran (another part of the window took the key) is not this one's.
+    s.dictation_mut().noted = None;
     if !s.settings().dictation {
         return None;
     }
@@ -275,32 +272,61 @@ pub fn note_press(s: &mut dyn DictationHost, ev: &KeyEvent, tx: &mut Tx, in_term
         return None;
     }
     if tx.key_repeat() {
+        step(s, Event::Repeat);
         return Some(true);
     }
-    s.dictation_mut().pressed = Some(ev.key.clone());
+    s.dictation_mut().noted = Some(ev.key.clone());
     None
 }
 
-/// The key `app.dictate` was pressed with came up: a hold ends here.
+/// A key came up. When it is the one that started the recording, a hold ends here. Whether it was.
 pub fn key_up<H: DictationHost>(s: &mut H, ev: &KeyEvent, tx: &mut Tx) -> bool {
-    let d = s.dictation();
-    if !d.holding() || !d.pressed.as_ref().is_some_and(|k| same_key(k, &ev.key)) {
-        return false;
+    key_up_at(s, ev, tx.clock())
+}
+
+/// [`key_up`] at the machine's second `now`.
+pub fn key_up_at(s: &mut dyn DictationHost, ev: &KeyEvent, now: f64) -> bool {
+    let d = s.dictation_mut();
+    if d.noted.as_ref().is_some_and(|k| machine::same_key(k, &ev.key)) {
+        d.noted = None;
     }
-    let now = tx.clock();
-    step(s, Event::Release { now });
-    true
+    let ours = d.machine.holds(&ev.key);
+    step(s, Event::Release { key: ev.key.clone(), now });
+    ours
 }
 
 /// `app.dictate`, the mic button: starts listening, or (a press while it listens) stops.
 pub fn press(s: &mut dyn DictationHost, tx: &mut Tx) {
+    press_at(s, tx.clock());
+}
+
+/// [`press`] at the machine's second `now`.
+pub fn press_at(s: &mut dyn DictationHost, now: f64) {
     if !s.settings().dictation {
         s.toast("Dictation is off", "Turn on Dictation in Settings, under Terminal. It needs the Hex app, installed and running.", false);
         return;
     }
-    let now = tx.clock();
-    let held = s.dictation_mut().pressed.take().is_some();
-    step(s, Event::Press { now, held });
+    let key = s.dictation_mut().noted.take();
+    let place = s.keyboard_place();
+    step(s, Event::Press { now, key, place });
+}
+
+/// The keyboard may have moved (a pane closed, focus went to another pane or view): a recording that began somewhere else ends, for nothing shows it any more. Called after every change of the window.
+pub fn watch(s: &mut dyn DictationHost) {
+    if s.dictation().is_recording() {
+        let place = s.keyboard_place();
+        step(s, Event::Moved { place });
+    }
+}
+
+/// The window lost the keyboard focus: a key's release would go to another program, so a recording ends.
+pub fn blur(s: &mut dyn DictationHost) {
+    step(s, Event::Halt(Halt::Focus));
+}
+
+/// The app is closing: the microphone goes off first.
+pub fn quit(s: &mut dyn DictationHost) {
+    step(s, Event::Halt(Halt::Quit));
 }
 
 /// Escape while a recording is on throws it away. Whether it was taken.
@@ -320,14 +346,14 @@ pub fn on_heard(s: &mut dyn DictationHost, attempt: u64, heard: Heard) {
 /// The poll's turn: a stalled transcription is given up, and where Hex is is looked at again now and then (off the UI thread; nothing is drawn unless it moved).
 pub fn poll(s: &mut dyn DictationHost, tx: &mut Tx) -> bool {
     if !s.settings().dictation {
+        // Turned off while it was recording: the mic is not shown any more, so it goes off.
+        if s.dictation().machine.busy() {
+            step(s, Event::Halt(Halt::Off));
+            return true;
+        }
         return false;
     }
-    let mut changed = false;
-    let now = tx.clock();
-    if s.dictation().machine.tick_due(now) {
-        step(s, Event::Tick { now });
-        changed = true;
-    }
+    let changed = tick(s, tx.clock());
     let active = s.window_active();
     let d = s.dictation_mut();
     let due = d.checked.is_none_or(|at| at.elapsed() >= LOOK_EVERY);
@@ -369,6 +395,10 @@ fn step(s: &mut dyn DictationHost, event: Event) {
                     let _ = cmd.send(Cmd::Cancel);
                 }
             }
+            Effect::Limit(secs) => {
+                let body = format!("It had been recording for {}, the longest Settings allows, so it stopped. What it heard is being put in.", span(secs));
+                s.toast("Dictation stopped", &body, false);
+            }
             Effect::Insert(words) => {
                 s.dictation_mut().cmd = None;
                 let done = insert(s, &words);
@@ -384,6 +414,27 @@ fn step(s: &mut dyn DictationHost, event: Event) {
         s.dictation_mut().cmd = None;
         let body = [Some(problem.says.clone()), problem.hint()].into_iter().flatten().collect::<Vec<_>>().join("\n");
         s.toast("Dictation failed", &body, true);
+    }
+}
+
+/// The clock's turn at the machine's second `now`: a recording that has been on longer than the person's maximum ends, and a stalled transcription is given up. Whether anything changed.
+pub fn tick(s: &mut dyn DictationHost, now: f64) -> bool {
+    let max = f64::from(s.settings().dictation_max_secs);
+    if !s.dictation().machine.tick_due(now, max) {
+        return false;
+    }
+    step(s, Event::Tick { now, max });
+    true
+}
+
+/// A length of time in words: "2 minutes", "90 seconds".
+pub fn span(secs: f64) -> String {
+    let secs = secs.round() as u64;
+    match (secs / 60, secs % 60) {
+        (0, s) => format!("{s} seconds"),
+        (1, 0) => "1 minute".to_owned(),
+        (m, 0) => format!("{m} minutes"),
+        (m, s) => format!("{m} min {s} s"),
     }
 }
 
@@ -435,12 +486,23 @@ fn insert(s: &mut dyn DictationHost, words: &str) -> Result<(), Problem> {
     }
 }
 
+/// Where Hex is and what rundr does about it, in words (the Settings row's note): rundr never downloads, installs or starts it.
+pub fn hex_words(presence: Option<Presence>) -> String {
+    let status = match presence {
+        None => "Looking for Hex\u{2026}",
+        Some(Presence::Running) => "Hex is running.",
+        Some(Presence::Stopped) => "Hex is installed but not running. Open it yourself: rundr does not start it.",
+        Some(Presence::Missing) => "Hex was not found on this computer.",
+    };
+    format!("{status} rundr never downloads, installs or starts Hex. Get Hex at {DOWNLOAD}")
+}
+
 /// The status words by the mic: what the machine is doing.
 pub fn status(phase: &Phase) -> Option<String> {
     match phase {
         Phase::Idle => None,
-        Phase::Listening { ready: false, .. } => Some("Preparing dictation\u{2026}".to_owned()),
-        Phase::Listening { .. } => Some("Listening\u{2026}".to_owned()),
+        // The microphone may be on from the moment Hex is asked, so this is "recording" from the first: a mic that is on is never shown as anything else.
+        Phase::Listening { .. } => Some("Recording\u{2026}".to_owned()),
         Phase::Transcribing { .. } => Some("Transcribing\u{2026}".to_owned()),
         Phase::Inserting { .. } => Some("Inserting\u{2026}".to_owned()),
         Phase::Failed(p) => Some(p.says.clone()),
@@ -451,7 +513,8 @@ pub fn status(phase: &Phase) -> Option<String> {
 /// the keyboard like the other actions, except while a recording is on: that stays in view. Only while dictation is on, and not while Hex is known to be missing (the Settings row says why).
 pub fn mic<H: DictationHost + 'static>(s: &H, k: &Kit, focused: bool) -> Option<El> {
     let d = s.dictation();
-    if !focused || !s.settings().dictation || (d.presence == Some(Presence::Missing) && !d.machine.busy()) {
+    // A recording that is on is shown whatever else is so: the setting (the poll turns the mic off when it is switched off), where Hex was last seen.
+    if !focused || (!d.is_recording() && (!s.settings().dictation || (d.presence == Some(Presence::Missing) && !d.machine.busy()))) {
         return None;
     }
     let mic = mic_in(s, k, &d.machine.phase);
@@ -468,7 +531,7 @@ pub fn mic_in<H: DictationHost + 'static>(s: &H, k: &Kit, phase: &Phase) -> El {
     let button = match phase {
         Phase::Transcribing { .. } | Phase::Inserting { .. } => row().key("dictate-mic").size(28.0, 28.0).center().child(rundr_ui::widgets::spinner(k, 14.0)),
         phase => {
-            let listening = matches!(phase, Phase::Listening { .. });
+            let listening = phase.is_recording();
             let (icon, label): (&'static rune::Icon, &'static str) = if listening { (&ic::STOP, "Stop dictating") } else { (&MIC, "Dictate") };
             let b = IconButton::new(icon).variant(IconButtonVariant::GhostMuted).label(label).on_press_tx(|s: &mut H, tx: &mut Tx| press(s, tx)).build(k).key("dictate-mic");
             rundr_settings::keys::tip_keys(s.keymap(), b, label, Some("app.dictate"))
@@ -493,14 +556,4 @@ pub fn register<H: DictationHost + SceneHost + 'static>(r: &mut Registry<H>) {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_release_is_the_key_that_went_down_whatever_its_case() {
-        assert!(same_key(&Key::Command('m'), &Key::Text("M".into())));
-        assert!(same_key(&Key::Text("m".into()), &Key::Command('m')));
-        assert!(!same_key(&Key::Command('m'), &Key::Command('n')));
-        assert!(same_key(&Key::Enter, &Key::Enter));
-    }
-}
+mod driver_tests;

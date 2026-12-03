@@ -1,12 +1,14 @@
 // arch: the crate graph keeps its layers (after OpenCode (Rune)'s scripts/arch-check.sh; docs/architecture.md, "Crate map").
 //
-//   layers     every workspace crate has a layer in scripts/guardrails/arch-layers.txt (`crate | layer | note`: vendor, domain, engine, kernel, ui, settings, feature, app, testkit) and
+//   layers     every workspace crate has a layer in scripts/guardrails/arch-layers.txt (`crate | layer | note`: vendor, domain, engine, kernel, ui, settings, model, feature, app, testkit) and
 //              depends, in its normal and build dependencies (from `cargo metadata`), only on crates of a strictly lower layer; there is no cycle
 //   features   zero feature -> feature dependencies, of any kind and resolved transitively (decouple through the Host traits of `rundr-kernel`, never by a dependency)
 //   app        no crate other than `rundr` depends on `rundr`, and a feature never does, whatever the kind of dependency
-//   unsafe     every crate of the kernel, ui, settings and feature layers has `#![forbid(unsafe_code)]` at the root of its `src/lib.rs`; the exceptions are listed with their reason
+//   unsafe     every crate of the kernel, ui, settings, model and feature layers has `#![forbid(unsafe_code)]` at the root of its `src/lib.rs`; the exceptions are listed with their reason
 //              in arch-exceptions.txt (`unsafe:<crate> | 1 | reason`)
 //   testkit    a crate of the testkit layer is reached only by dev-dependencies
+//   lint       scripts/lint.sh lints every workspace crate: it runs clippy with `--workspace`, `--all-targets` and `-D warnings` (or names each crate with `-p`), and only a vendored OpenCode
+//              crate (layer vendor) may be left out with `--exclude`: a crate that is not linted fails here, so a new crate is never outside the gate
 //   ratchets   three numbers that only shrink (arch-exceptions.txt): `app-root-files` (`.rs` files directly in app/src), `app-lines` (lines of every `.rs` file under app/src)
 //              and `rundr-fields` (fields of `struct Rundr`, the state root): a move out of the app lowers them, nothing may raise them
 //
@@ -18,8 +20,8 @@ import { Report, countLines, dropTests, exists, files, ratchet, readExceptions, 
 const report = new Report("arch");
 const LAYERS_FILE = "scripts/guardrails/arch-layers.txt";
 const EXCEPTIONS = "scripts/guardrails/arch-exceptions.txt";
-const ORDER = ["vendor", "domain", "engine", "kernel", "ui", "settings", "feature", "app"];
-const FORBID = new Set(["kernel", "ui", "settings", "feature"]);
+const ORDER = ["vendor", "domain", "engine", "kernel", "ui", "settings", "model", "feature", "app"];
+const FORBID = new Set(["kernel", "ui", "settings", "model", "feature"]);
 
 // ---- the workspace -----------------------------------------------------------------------------------------------------------------------
 
@@ -82,6 +84,24 @@ for (const [name, p] of packages) {
     if (d.kind === "dev") continue;
     if (layerOf.get(name) === "testkit" || layerOf.get(name) === "vendor") continue;
     if (!(rank(d.name) < rank(name))) report.error(`${name} (${layerOf.get(name)}) depends on ${d.name} (${to}): layers only depend downward (${ORDER.join(" > ")})`);
+  }
+}
+
+// ---- lint coverage -----------------------------------------------------------------------------------------------------------------------
+
+const LINT = "scripts/lint.sh";
+if (!exists(LINT)) report.error(`${LINT} is missing: it is the clippy gate over every workspace crate`);
+else {
+  const src = text(LINT).split(/\r?\n/).filter((l) => !l.trim().startsWith("#")).join(" ");
+  const whole = /--workspace(?![-\w])|--all(?![-\w])/.test(src);
+  const listed = new Set([...src.matchAll(/(?:^|\s)(?:-p|--package)[ =]+([A-Za-z0-9_-]+)/g)].map((m) => m[1]));
+  const excluded = new Set([...src.matchAll(/--exclude[ =]+([A-Za-z0-9_-]+)/g)].map((m) => m[1]));
+  if (!/--all-targets\b/.test(src)) report.error(`${LINT} does not lint every target (--all-targets): tests, examples and benches are code too`);
+  if (!/-D\s+warnings\b/.test(src)) report.error(`${LINT} does not make every warning an error (-D warnings)`);
+  for (const name of packages.keys()) {
+    if (layerOf.get(name) === "vendor") continue;
+    if (excluded.has(name)) report.error(`crate ${name} is excluded from ${LINT}: only the vendored OpenCode crates (layer vendor) may be left out`);
+    else if (!whole && !listed.has(name)) report.error(`crate ${name} is not covered by ${LINT}: lint the whole workspace (--workspace --exclude <vendored crates>) or name it with -p`);
   }
 }
 

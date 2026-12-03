@@ -167,7 +167,6 @@ impl Rundr {
     }
 
     fn attached(&mut self, key: &str, token: u64, size: (u16, u16), attached: anyhow::Result<Attached>, tx: &mut Tx) {
-        let at = rundr_feature_automations_ui::autos_now(self);
         let Some(core) = self.core.clone() else { return };
         let Some(slot) = self.terms.get_mut(key).filter(|s| s.token == token) else {
             // The pane went away while the attach was in flight.
@@ -181,8 +180,6 @@ impl Rundr {
             Ok(a) => {
                 slot.lost = false;
                 slot.channel = Some(a.channel);
-                // What the core paints a new viewer is not the agent's output.
-                self.autos.outputs.entry(slot.address.clone()).or_default().explained(at);
                 // The pane may have been laid out while the attach was in flight.
                 let now = slot.term.size();
                 if slot.term.is_fitted() && now != size {
@@ -229,14 +226,12 @@ impl Rundr {
     /// Feeds relayed bytes in: output, then the stream's end.
     fn stream_batch(&mut self, key: &str, token: u64, batch: Vec<Stream>, tx: &mut Tx) {
         let Some(core) = self.core.clone() else { return };
-        let at = rundr_feature_automations_ui::autos_now(self);
         let Some(slot) = self.terms.get_mut(key).filter(|s| s.token == token) else { return };
         let mut ended = false;
         for item in batch {
             match item {
                 Stream::Data(bytes) => {
                     slot.term.write(&bytes);
-                    self.autos.outputs.entry(slot.address.clone()).or_default().bytes(at);
                     if let Some(ch) = slot.channel {
                         core.credit(ch, bytes.len());
                         // What the core leaves to viewers (e.g. kitty graphics replies).
@@ -324,11 +319,6 @@ impl Rundr {
     }
 
     pub fn terminal_resized(&mut self, key: &str, cols: u16, rows: u16) {
-        if let Some(address) = self.terms.get(key).map(|t| t.address.clone()) {
-            // The program redraws at a new size: that is not the agent's output.
-            let at = rundr_feature_automations_ui::autos_now(self);
-            self.autos.outputs.entry(address).or_default().explained(at);
-        }
         if let (Some(core), Some(ch)) = (self.core.as_ref(), self.terms.get(key).and_then(|t| t.channel)) {
             core.resize(ch, cols, rows);
         }
@@ -459,7 +449,7 @@ impl Rundr {
             }
             Action::Send(text) => {
                 if let Some(key) = self.keyboard_key() {
-                    self.person_typed(&key, text.as_bytes());
+                    self.auto_person_typed(&key);
                     self.terminal_input(&key, text.as_bytes());
                 }
                 true
@@ -479,7 +469,7 @@ impl Rundr {
         let k_menu = slot.address.clone();
         let hooks = Hooks::<Rundr>::new()
             .on_input(move |s: &mut Rundr, bytes: &[u8]| {
-                s.person_typed(&k_input, bytes);
+                s.auto_person_typed(&k_input);
                 s.terminal_input(&k_input, bytes)
             })
             .on_resize(move |s: &mut Rundr, cols, rows| s.terminal_resized(&k_resize, cols, rows))

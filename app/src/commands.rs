@@ -72,7 +72,6 @@ const COMMANDS: &[Command] = &[
     internal("change.toggle_file", &[], "In the Change view: fold the file under the cursor, or open it again."),
     internal("change.mark", &[req("scope")], "In the Change view: mark the file under the cursor (\"file\") as viewed (every hunk of it that counts is marked and the file folds), or take the mark off when it is viewed already."),
     cmd("change.mode", &[req("mode")], "In the Change view: show the \"overview\" (the request's description, reviewers and checks, and the commits), the \"walkthrough\" or the \"review\"."),
-    internal("change.overview", &[req("section")], "In the Change view: show the overview scrolled to its \"description\", \"discussion\", \"checks\" or \"commits\", with the cursor on the first thread, check or commit. In the overview j and k scroll the page (or move the cursor once ]c has put it on a row), gg and G go to its ends, ]c and [c jump between the sections that are on the page, ] d and [ d move the cursor over the threads of the discussion, Enter acts on the row with the cursor (a thread on a line of the change shows it in Review, a check opens its page, a commit shows it in Review) and o opens the request in the browser."),
     cmd("change.discussion", &[opt("to")], "In the Change view: go to the first thread of the request's discussion that waits for an answer (\"unresolved\", the default; the header's \"N unresolved\" does it): in Review the cursor goes to it under its line, and where none is on a line of the change the overview's Discussion section opens. The discussion is the forge's, shown read-only; nothing here replies, resolves or writes."),
     cmd("change.walk", &[req("to")], "In the Walkthrough: \"layout\" (the layout of Walkthrough mode, Read or Play; `v`; \"layout-read\" and \"layout-play\" choose one; remembered), \"map\" (the Read layout's Map opens or folds; `d`, remembered), \"steps\" (the steps' dropdown where the card is too narrow for the rail; `s`), \"up\" and \"down\" (the arrows: a step inside the list the Read page's cursor is in; in the player they scroll the code), \"play\" (play or pause; in Read, speak the step or pause it, where the system speaks), \"next\" and \"previous\" step (in Read, page), \"replay\" the step, \"faster\" and \"slower\" (\"speed\": the next speed), \"mute\" (speak the narration or not; `m` does it in the player), \"open\" the step in Review (in Read, what has the cursor: an excerpt, an also-file), \"pan-left\", \"pan-right\", \"pan-up\" and \"pan-down\" (move the diagram 64 points when it is larger than its stage), \"recentre\" (back to the step's focus), \"code-grow\" and \"code-shrink\" (the code panel three rows taller or shorter; `=` and `-`) and \"code-auto\" (the code panel as the layout gives it, `\\`); in Review \"here\": back to the step that owns the hunk under the cursor."),
     internal("change.back", &[], "In the Change view (the q key): step back: the file picker, the note composer, a panel, an open file, the selection or the search goes first; with none of them, the view's tab closes."),
@@ -100,9 +99,12 @@ const COMMANDS: &[Command] = &[
     internal("app.palette", &[], "Open the command palette: every command by name, with its key."),
     cmd("app.settings", &[opt("section")], "Open the settings page, at a section (\"walkthrough-model\": which provider and model make walkthroughs)."),
     cmd("automations.open", &[opt("space")], "Open the Automations page: the list of what reacts to events and timers, its editor, and the history. With a space it opens on that workspace's own layer; pressed again with no space it goes back."),
-    cmd("automations.pause_all", &[], "Pause every automation at once with the master switch (Settings › Automations › Run automations): nothing fires, no timer is caught up, the ones typing are stopped. Resume all undoes it."),
+    cmd("automations.pause_all", &[], "Pause every automation at once with the master switch (Settings › Automations › Run automations): nothing fires, no timer is caught up, the ones sending are stopped. Resume all undoes it."),
     cmd("automations.resume_all", &[], "Turn the master switch back on: every automation that was active runs again."),
-    cmd("automations.why", &[], "Show what rundr sees in the terminal that has the keyboard: whether it is an agent, its last status report, what its screen says and whether rundr would type into it now. The window's own `rundr automation why`."),
+    cmd("automations.why", &[], "Show what rundr sees in the terminal that has the keyboard: whether it is an agent, its last status report, what its screen says and whether rundr would send to it now. The window's own `rundr automation why`."),
+    cmd("automations.held_send", &[], "Send the message an automation holds for the terminal that has the keyboard (wait mode: nothing was typed). Everything held for it goes together as one message; a blocked agent refuses it."),
+    cmd("automations.held_edit", &[], "Edit the message an automation holds for the terminal that has the keyboard in a small dialog; nothing is sent until the dialog's Send."),
+    cmd("automations.held_discard", &[], "Discard the message an automation holds for the terminal that has the keyboard; the history says it was discarded."),
     cmd("app.machines", &[], "Show the machines the core knows and whether they are connected."),
     cmd("machine.add", &[], "Add a machine you reach over ssh (`hc machine add`): pick a host from ~/.ssh/config or type how ssh reaches it."),
     cmd("app.reset", &[], "The escape hatch: set keys.json and the saved view aside, back to the default keys and screen."),
@@ -270,6 +272,9 @@ pub fn palette_entries() -> Vec<(String, String)> {
     add("Pause all automations", "automations.pause_all");
     add("Resume all automations", "automations.resume_all");
     add("Automations: what rundr sees in this terminal", "automations.why");
+    add("Automations: send the held message", "automations.held_send");
+    add("Automations: edit the held message", "automations.held_edit");
+    add("Automations: discard the held message", "automations.held_discard");
     add("Machines", "app.machines");
     add("Add machine", "machine.add");
     add("Theme: dark", "app.theme:dark");

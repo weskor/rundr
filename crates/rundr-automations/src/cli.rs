@@ -74,9 +74,8 @@ rundr automations test <file> --event <json> [--log-file <file>] [--json]
 rundr automation create [--json '<Request>'] [--by NAME] [--directory DIR]
 rundr automation list | show <id> | pause <id> | resume <id> | delete <id> [--json]
 rundr automation events [server] [--json]
-rundr automation why <terminal address> [--capture FILE]
-rundr automation why --space NAME [--capture FILE]
-rundr automation why --fixture FILE
+rundr automation why <terminal address>
+rundr automation why --space NAME
 rundr automation help --for-agents";
 
 struct Flags {
@@ -553,6 +552,8 @@ fn test_file(args: &[String], io: &mut Io) -> i32 {
         runs: 0,
         failures: 0,
         shell: Err("a test never runs a shell command".into()),
+        wait_turn: false,
+        tell_parent: false,
     };
     if matches!(request.action, Action::Shell { .. }) {
         return fail(io, "a shell action is never run by a test");
@@ -560,7 +561,7 @@ fn test_file(args: &[String], io: &mut Io) -> i32 {
     let prepared = work::prepare(&begin, Space::default(), Rc::new(Offline { log }), io.now);
     let result = match &prepared {
         Ok(p) => json!({ "matches": matches, "send": p.send.as_ref().map(|s| json!({ "text": s.text, "subagent": s.subagent })), "state": p.state, "done": p.done, "logs": p.logs }),
-        Err(Fail::Script { words }) => json!({ "matches": matches, "failed": words }),
+        Err(Fail::Failed { words }) => json!({ "matches": matches, "failed": words }),
         Err(Fail::Skip { words }) => json!({ "matches": matches, "skipped": words }),
     };
     if f.json {
@@ -572,11 +573,11 @@ fn test_file(args: &[String], io: &mut Io) -> i32 {
                 Some(s) => out(io, &format!("would send: {}", s.text)),
                 None => out(io, "would send nothing"),
             },
-            Err(Fail::Script { words }) => out(io, &format!("failed: {words}")),
+            Err(Fail::Failed { words }) => out(io, &format!("failed: {words}")),
             Err(Fail::Skip { words }) => out(io, &format!("skipped: {words}")),
         }
     }
-    i32::from(matches!(prepared, Err(Fail::Script { .. })))
+    i32::from(matches!(prepared, Err(Fail::Failed { .. })))
 }
 
 // ---- for agents ------------------------------------------------------------------------------------------------------------------------------

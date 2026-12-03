@@ -11,8 +11,9 @@
 //! points the panes stack: the stage, the narration and the transport above, the code below, the divider horizontal. At 1000x700 both are on screen: the stage
 //! keeps at least 150 pt, the narration is cut to three lines (two under 640 pt of height) that scroll with the word, and the code has about 40 % of the height.
 
+use super::ext::*;
 use super::diagram;
-use super::walk;
+use rundr_change::walk;
 use super::ChangeView;
 use rundr_ui::buttons::leaves_keys;
 use super::frame::{BAR_H, BAR_PAD};
@@ -63,7 +64,7 @@ pub struct Geo {
 
 /// Whether the panes stack: the card is laid out and is under [`STACK_BELOW`] wide.
 pub fn stacked(v: &ChangeView) -> bool {
-    v.tree.card_w > 0.0 && v.tree.card_w < STACK_BELOW
+    v.browse.tree.card_w > 0.0 && v.browse.tree.card_w < STACK_BELOW
 }
 
 /// How many lines `words` take at `width` of the narration's type.
@@ -74,8 +75,8 @@ fn lines_of(words: &str, width: f32) -> usize {
 
 /// The panes' sizes for step `n`.
 pub fn geo(s: &Rundr, v: &ChangeView, n: usize) -> Geo {
-    let w = if v.main_w > 0.0 { v.main_w } else if v.tree.card_w > 0.0 { v.tree.card_w } else { 1000.0 };
-    let h = if v.main_h > 0.0 { v.main_h } else { 600.0 };
+    let w = if v.views.main_w > 0.0 { v.views.main_w } else if v.browse.tree.card_w > 0.0 { v.browse.tree.card_w } else { 1000.0 };
+    let h = if v.views.main_h > 0.0 { v.views.main_h } else { 600.0 };
     let stacked = stacked(v);
     let share = s.ui.walk_split.unwrap_or(if stacked { SHARE_STACKED } else { SHARE });
     let words = v.steps().get(n).map_or("", |st| st.narration.as_str());
@@ -111,10 +112,10 @@ pub fn code_scroll_key(step: usize) -> String {
 
 /// Play: the two panes. After the last step of a walkthrough that has a rest, the page of the rest.
 pub fn build(s: &Rundr, v: &ChangeView, p: &'static Pal, space: &str, layer: &mut Vec<El>) -> El {
-    if v.walk.closing && !v.rest().is_empty() {
+    if v.lesson.walk.closing && !v.rest().is_empty() {
         return super::readview::build(s, v, p, space, layer, WalkLayout::Play);
     }
-    let n = v.walk.step.min(v.steps().len().saturating_sub(1));
+    let n = v.lesson.walk.step.min(v.steps().len().saturating_sub(1));
     let g = geo(s, v, n);
     stepsview::popover_layer(s, v, p, layer);
     let key = space.to_owned();
@@ -152,8 +153,8 @@ fn stage(s: &Rundr, v: &ChangeView, p: &'static Pal, space: &str) -> El {
     let nk = kit(p);
     let (at, laid) = (space.to_owned(), space.to_owned());
     let stage = col().key("walk-stage").w_full().grow(1.0).min_h(80.0).fill(p.bg_base).clip_rounded(0.0).on_layout(move |s: &mut Rundr, r: [f32; 4]| s.walk_stage(&laid, r));
-    let h = if v.stage[1] > 0.0 { v.stage[1] } else { 240.0 };
-    let w = if v.stage[0] > 0.0 { v.stage[0] } else { 480.0 };
+    let h = if v.views.stage[1] > 0.0 { v.views.stage[1] } else { 240.0 };
+    let w = if v.views.stage[0] > 0.0 { v.views.stage[0] } else { 480.0 };
     let (Some(placed), Some(frame)) = (v.placed([w, h]), v.frame()) else { return stage };
     let drawing = diagram::draw(&placed, &frame, nk).on_layout_tx(move |s: &mut Rundr, r: [f32; 4], tx: &mut Tx| s.walk_diagram(&at, r, tx));
     if !placed.scrolls() {
@@ -162,7 +163,7 @@ fn stage(s: &Rundr, v: &ChangeView, p: &'static Pal, space: &str) -> El {
     let key = space.to_owned();
     let drawing = drawing.cursor(Cursor::Grab).on_drag(move |s: &mut Rundr, d: &mut Drag, tx: &mut Tx| s.walk_drag(&key, d, tx));
     let mut stage = stage.child(col().key(super::pan::KEY).w_full().grow(1.0).min_h(0.0).scroll_xy().scroll_edge_fade(diagram::PAD / 2.0).child(drawing));
-    if v.pan.away() {
+    if v.views.pan.away() {
         let b = icon_button(p, "walk-recentre", &rundr_ui::icons::RECENTRE, "Recentre", 28.0, false).on_press_tx(|s: &mut Rundr, tx: &mut Tx| s.run("change.walk", json!({ "to": "recentre" }), tx));
         stage = stage.child(rundr_settings::keys::tip_keys(&s.keymap, b, "Recentre", Some("change.walk:recentre")).pin(None, Some(8.0), Some(8.0), None));
     }
@@ -173,10 +174,10 @@ fn stage(s: &Rundr, v: &ChangeView, p: &'static Pal, space: &str) -> El {
 /// colours are respanned when the lit word changes; the viewport is whole lines, and follows the word by whole lines.
 fn narration(v: &ChangeView, p: &Pal, step: &Step, g: &Geo) -> El {
     let nk = kit(p);
-    let word = v.walk.word();
-    let Some(schedule) = v.walk.schedule() else { return el() };
-    let key = (v.walk.step, word, nk.dark);
-    let mut cache = v.spans.borrow_mut();
+    let word = v.lesson.walk.word();
+    let Some(schedule) = v.lesson.walk.schedule() else { return el() };
+    let key = (v.lesson.walk.step, word, nk.dark);
+    let mut cache = v.views.spans.borrow_mut();
     if cache.as_ref().is_none_or(|c| c.key != key) {
         let built = cache.as_ref().map_or(0, |c| c.built) + 1;
         let words = &schedule.words;
@@ -198,7 +199,7 @@ fn narration(v: &ChangeView, p: &Pal, step: &Step, g: &Geo) -> El {
     }
     let scroll = rundr_ui::scrolls::bar(
         p,
-        col().key(words_key(v.walk.step)).w_full().h(g.lines_shown as f32 * LINE).min_h(0.0).items_center().px(24.0).scroll(ScrollSpec { stick_bottom: false }).scroll_edge_fade(NARRATION_PAD).child(words),
+        col().key(words_key(v.lesson.walk.step)).w_full().h(g.lines_shown as f32 * LINE).min_h(0.0).items_center().px(24.0).scroll(ScrollSpec { stick_bottom: false }).scroll_edge_fade(NARRATION_PAD).child(words),
     );
     let mark = el().key("walk-word-mark").absolute(0.0, 0.0).size(1.0, 1.0).a11y_hidden().label(format!("{word}/{}", schedule.words.len()));
     col().key("walk-narration").w_full().py(NARRATION_PAD).fill(p.bg_base).child(scroll).child(mark)
@@ -227,8 +228,8 @@ fn submit(p: &Pal, playing: bool, label: &str, tip: String) -> El {
 /// Each stretch is a press that goes to its step; the ones before the step on screen are full, and the one on screen fills with the position in it.
 fn scrub(v: &ChangeView, p: &Pal, totals: &[f64], n: usize) -> El {
     let count = v.steps().len();
-    let closing = v.walk.closing;
-    let progress = v.walk.progress() as f32;
+    let closing = v.lesson.walk.closing;
+    let progress = v.lesson.walk.progress() as f32;
     let mut line = row().key("walk-scrub").grow(1.0).min_w(0.0).h(CONTROL_H).center_y().role("progressbar").label(format!("Step {} of {count}, {}%", n + 1, (progress * 100.0).round()));
     for i in 0..count {
         let fill = if i < n || closing { 1.0 } else if i == n { progress } else { 0.0 };
@@ -283,9 +284,9 @@ fn speed(s: &Rundr, v: &ChangeView, p: &'static Pal) -> El {
             .hover_motion(INSTANT, INSTANT)
             .role("button")
             .expanded(open)
-            .label(format!("Speed {}", said(v.walk.factor())))
+            .label(format!("Speed {}", said(v.lesson.walk.factor())))
             .help("Speed (< slower, > faster)")
-            .child(text(said(v.walk.factor())).font(UI_MED).color(p.muted).single_line().key("speed-words"))
+            .child(text(said(v.lesson.walk.factor())).font(UI_MED).color(p.muted).single_line().key("speed-words"))
             .child(icon(&ic::CHEVRON_DOWN, 16.0).color(p.icon_muted)),
     )
     .menu_button("walk-speed", |s: &mut Rundr, tx: &mut Tx| open_speed(s, tx))
@@ -297,7 +298,7 @@ fn said(f: f64) -> String {
 
 /// The speeds, as a menu above the button: the one in force is checked and lit as it opens.
 fn open_speed(s: &mut Rundr, tx: &mut Tx) {
-    let Some(now) = s.change_front().and_then(|id| s.changes.get(id)).map(|v| v.walk.speed) else { return };
+    let Some(now) = s.change_front().and_then(|id| s.changes.get(id)).map(|v| v.lesson.walk.speed) else { return };
     let mut menu = opencode_ui::popup::Menu::new("Speed").above().align(opencode_ui::popup::Align::End).min_width(96.0);
     for (i, f) in walk::SPEEDS.iter().enumerate() {
         menu = menu.item(opencode_ui::popup::Item::new(i.to_string(), said(*f)).checked(i == now));
@@ -312,14 +313,14 @@ fn open_speed(s: &mut Rundr, tx: &mut Tx) {
 /// The transport capsule: the composer's anatomy (10 pt corners, `layer1` in dark and `bg_base` in light, 12 from the pane's edges and the raised ring).
 fn capsule(s: &Rundr, v: &ChangeView, p: &'static Pal, n: usize) -> El {
     use opencode_ui::palette::Elevate as _;
-    let playing = v.walk.playing;
-    let closing = v.walk.closing;
-    let wpm = walk::wpm();
+    let playing = v.lesson.walk.playing;
+    let closing = v.lesson.walk.closing;
+    let wpm = super::seams::wpm();
     let totals: Vec<f64> = v.steps().iter().map(|st| walk::schedule(&st.narration, wpm).total).collect();
-    let factor = v.walk.factor();
+    let factor = v.lesson.walk.factor();
     let all: f64 = totals.iter().sum();
     let before: f64 = totals.iter().take(n).sum();
-    let at = if closing { all } else { before + v.walk.head.t };
+    let at = if closing { all } else { before + v.lesson.walk.head.t };
     let label = if playing { "Pause" } else { "Play" };
     let play = leaves_keys(submit(p, playing, label, format!("{label} (p)"))).on_press_tx(|s: &mut Rundr, tx: &mut Tx| {
         s.run("change.walk", json!({ "to": "play" }), tx);
@@ -374,7 +375,7 @@ fn code_pane(s: &Rundr, v: &ChangeView, p: &'static Pal, space: &str, n: usize, 
         .child(text(words).font(UI_MED).color(p.text).truncate_fade().min_w(0.0).shrink().key("walk-code-title"))
         .child(row().key("grow").grow(1.0).min_w(0.0).a11y_hidden())
         .child(rundr_ui::widgets::tip(open, "Open this step in Review").help_keys(["Enter"]));
-    let cell = v.code.play.scroll.clone();
+    let cell = v.views.code.play.scroll.clone();
     let mut list = col().key("walk-code-list").w_full().padding(12.0).gap(16.0);
     for i in 0..step.excerpt_count().min(excerpt::MAX) {
         list = list.child(excerpt::card(s, v, p, space, i, false, (if g.stacked { g.w } else { g.code }) - 24.0));
@@ -388,7 +389,7 @@ fn code_pane(s: &Rundr, v: &ChangeView, p: &'static Pal, space: &str, n: usize, 
 /// The divider between the panes: 9 pt to grab, a hairline in it, drawn in the accent while the pointer is on it or drags it. A double press gives the panes
 /// back to their default shares.
 fn divider(s: &Rundr, p: &Pal, g: &Geo) -> El {
-    let dragging = s.walk_split_from.is_some();
+    let dragging = s.changes.walk_split_from.is_some();
     let (w, h, stacked, now) = (g.w, g.h, g.stacked, g.code);
     let line = el().key("walk-split-line").fill(if dragging { p.accent } else { p.border }).inert().a11y_hidden();
     let line = if stacked { line.h(0.5).w_full() } else { line.w(0.5).h_full() };
@@ -406,19 +407,19 @@ fn divider(s: &Rundr, p: &Pal, g: &Geo) -> El {
             if d.clicks >= 2 {
                 s.ui.walk_split = None;
                 s.save_ui();
-                s.walk_split_from = None;
+                s.changes.walk_split_from = None;
             } else {
-                s.walk_split_from = Some(now);
+                s.changes.walk_split_from = Some(now);
             }
         }
         Phase::Move => {
-            if let Some(from) = s.walk_split_from {
+            if let Some(from) = s.changes.walk_split_from {
                 let share = if stacked { (from - d.dy) / h.max(1.0) } else { (from - d.dx) / w.max(1.0) };
                 s.ui.walk_split = Some(share.clamp(0.1, 0.9));
             }
         }
         Phase::Up => {
-            if s.walk_split_from.take().is_some() {
+            if s.changes.walk_split_from.take().is_some() {
                 s.save_ui();
             }
         }
@@ -431,8 +432,8 @@ impl Rundr {
         let now = tx.clock();
         let Some(id) = self.change_front().map(str::to_owned) else { return };
         if let Some(v) = self.changes.get_mut(&id) {
-            v.walk.update(now);
-            v.walk.speed = i.min(walk::SPEEDS.len() - 1);
+            v.lesson.walk.update(now);
+            v.lesson.walk.speed = i.min(walk::SPEEDS.len() - 1);
         }
         self.speech_sync(tx);
         tx.blur();
@@ -441,13 +442,13 @@ impl Rundr {
     /// The narration scrolls to the word being spoken, by whole lines (the poll said the word moved), and the code pane to the lines it has reached.
     pub(in super::super) fn walk_follow(&mut self, id: &str, tx: &mut Tx) {
         let play = !self.walk_is_read();
-        let geo = self.changes.get(id).filter(|v| v.walk_ready() && play).map(|v| geo(self, v, v.walk.step.min(v.steps().len().saturating_sub(1))));
+        let geo = self.changes.get(id).filter(|v| v.walk_ready() && play).map(|v| geo(self, v, v.lesson.walk.step.min(v.steps().len().saturating_sub(1))));
         let Some(v) = self.changes.get_mut(id) else { return };
-        if let Some(key) = v.code.ex.follow.take() {
+        if let Some(key) = v.views.code.ex.follow.take() {
             tx.scroll_into_view(key);
         }
-        if let (true, Some(g), Some(step)) = (std::mem::take(&mut v.follow), geo, v.steps().get(v.walk.step)) {
-            tx.scroll_to_y(words_key(v.walk.step), narration_top(v, step, &g));
+        if let (true, Some(g), Some(step)) = (std::mem::take(&mut v.views.follow), geo, v.steps().get(v.lesson.walk.step)) {
+            tx.scroll_to_y(words_key(v.lesson.walk.step), narration_top(v, step, &g));
         }
     }
 }
@@ -484,7 +485,7 @@ pub fn top_line(line: usize, total: usize, visible: usize) -> usize {
 
 /// How far the narration's viewport is scrolled for the word being spoken: a whole number of lines, so no line is cut at the top or bottom.
 pub fn narration_top(v: &ChangeView, step: &Step, g: &Geo) -> f32 {
-    let Some(word) = usize::try_from(v.walk.word()).ok().and_then(|i| v.walk.schedule().and_then(|s| s.words.get(i))) else { return 0.0 };
+    let Some(word) = usize::try_from(v.lesson.walk.word()).ok().and_then(|i| v.lesson.walk.schedule().and_then(|s| s.words.get(i))) else { return 0.0 };
     let line = lines_of(&step.narration[..word.range.end], g.narration_w) - 1;
     top_line(line, g.lines, g.lines_shown) as f32 * LINE
 }

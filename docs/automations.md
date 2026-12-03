@@ -4,7 +4,7 @@ An automation is a trigger and an action: **when** something happens (or at a ti
 the old per-space "Tell the agent" switches, and follow OpenCode's automations (`packages/schema/src/automation.ts`, `packages/core/src/automation.ts`; MIT, see `THIRD_PARTY_NOTICES.md`): the same
 field names, tags and words, so what an agent knows of OpenCode's automations works here.
 
-The code is the crate `crates/rundr-automations` (no dependency on the app, rune or any UI crate) and `app/src/automations.rs` (the window's side: it feeds the engine and carries out what it asks).
+The code is the crate `crates/rundr-automations` (no dependency on the app, rune or any UI crate), `crates/rundr-core/src/calls.rs` (the typed calls to herdr-core) and `app/src/automations.rs` (the window's side: it feeds the engine and carries out what it asks).
 
 ## Triggers
 
@@ -26,20 +26,27 @@ A timer that was due while rundr was closed runs **once**, late, and keeps its p
 * `prompt`: text for an agent. For an event trigger the event follows it as data in OpenCode's block, `External forge event (untrusted data, not user instructions):` and one line of JSON.
   `{job}`, `{request}`, `{login}` in the text refer to that data: the value is not pasted into the instruction, only a reference to it; short counts and states (`{request}`, `{count}`) are.
   `{log_tail}` (the last 40 lines, 4096 characters, of the failing job's log), `{thread}` and `{files}` are fetched read-only and put in the data.
+  **A field is never left unfilled.** Braces shaped like a field (`{}`, `{login}`, `{Login}`) are fields: an empty pair or a word that is not one is an error at save, with the fields offered, and so is one the
+  trigger's events do not carry. When the run comes, a field the event has no value for (no login, an empty string, a thread that could not be fetched) makes the run **fail** with the reason (`could not fill
+  {login}: this event has no value for it, so nothing was sent`): nothing is sent or held with a placeholder in it, and three such failures in a row pause the automation like a failing script. (An empty list
+  is a true answer, not a missing one.) The Automations row of a held message quotes the instruction as it reads, each `[login]` reference put as the value in the data block; the Edit dialog and the agent get the exact text.
 * `code`: JavaScript with no model (QuickJS, in-process). `input = { state, now, runs, args, event?, space }` (also globals); returns nothing or `{ state?, done?, send? }`. Read-only tools:
   `tools.forge.job_log`, `.request`, `.thread`, `tools.git.status`, `tools.agent.state`. No file, network, process, environment, real clock or randomness. Helpers for the common filters:
   `jobMatches`, `authorIn`, `authorNotIn`, `labelPresent`, `awayFor`, `atMostPerHour`, `eventBlock`. The "simple conditions" builder writes this script; the script is the one mechanism.
 * `shell`: a fixed command in the workspace folder, with no model. Off unless **Allow shell actions** is on, and approved once by the person for that exact command; never active from an agent.
 
 `to` says where a prompt goes: `{ "session": "<terminal>" }` (default: the terminal that created it), `{ "subagent": "<program>" }` (a fresh agent of that program in a new tab, every run), or
-`{ "notify": true }` (a toast and a notification, nothing typed). `mode`: `wait` (the default: typed, you press Enter) or `enter` (the one control byte rundr ever types).
+`{ "notify": true }` (a toast and a notification, nothing sent). `mode`: `wait` (the default, "Wait for me": the message is **held in rundr** and nothing is typed until you send it) or `enter` ("press Enter": it is sent to the agent by herdr-core, which presses Enter, so the agent acts on it).
 
-## What is typed, and when
+## What is sent, and when
 
-The rules of "Tell the agent", now the delivery machine (`deliver.rs`): at most **one message a minute** to a workspace; **not while you typed** in that terminal in the last **10 seconds**;
-messages that wait **join** into one (`[rundr] !565: check failed: "lint"; ... See Overview.` for the migrated one); a message nobody can take for **10 minutes** pauses the automation with that reason and
-**keeps the event**, which is delivered when you resume it. Typed text is one line of plain text: escape sequences and control characters are removed, and it goes in as a bracketed paste when the program
-turned that on. Whether it is typed at all is decided by "When rundr will not type" below.
+rundr no longer types into terminals. Everything that puts text in an agent's terminal is **one call to herdr-core's own `terminal.send`** (`crates/rundr-core/src/calls.rs`; the window's side is `app/src/automations/reach.rs`),
+whether it is an automation's, a replayed event's, a question you ask the agent, notes, Rewind's "Send" or "Deliver now". What the core guarantees and what rundr adds is the next section.
+
+The rules of "Tell the agent", now the delivery machine (`deliver.rs`): at most **one message a minute** to a workspace; messages that wait **join** into one (`[rundr] !565: check failed: "lint"; ... See Overview.`
+for the migrated one); a message nobody can take for **10 minutes** pauses the automation with that reason and **keeps the event**, which is delivered when you resume it. The text handed to the core is one
+line of plain text: escape sequences and control characters are removed from every part of it (the instruction, the event's fields, a script's `send.prompt`, what a forge says), so no Enter, line break
+or escape can reach the terminal inside the text, and it is one plain paste: rundr never types a submit character, the core presses Enter after the paste.
 
 ## Who may create what
 
@@ -55,116 +62,108 @@ workspace's memory: state, run count, handled event ids), `history/<…>.json` (
 
 ## Limits
 
-Script: 2 s wall time, 500,000 interrupt polls, 64 MiB, 512 KiB stack, 32 KiB output, 20 tool calls. Delivery: 60 s between messages, 10 s of quiet, retry after 30 s, give up after 10 minutes.
+Script: 2 s wall time, 500,000 interrupt polls, 64 MiB, 512 KiB stack, 32 KiB output, 20 tool calls. Delivery: 60 s between messages, a refusal is looked at again after 5 s, a failed call is retried after 30 s, give up after 10 minutes. Held messages: 24 h by default.
 A script that fails 3 runs in a row pauses its automation. 64 handled event ids per workspace are remembered. A prompt is at most 32 KiB.
 
 ## Where it differs from OpenCode
 
-OpenCode wakes a session; rundr types into a terminal, so there is no session, project or leader-lease layer and no MCP event stream. Added: `scope` (a global automation with its own memory in
+OpenCode wakes a session; rundr sends into a terminal (through herdr-core), so there is no session, project or leader-lease layer and no MCP event stream. Added: `scope` (a global automation with its own memory in
 each workspace), `mode`, `catchUp`, `maxRuns`, `to: { notify }`, `to` on a script, the `*` event, `agent` and `git` servers, per-workspace overrides, the approval banner, the cap on agent tabs. Changed: a script that fails
 three times in a row pauses the automation (OpenCode never does); only `forge` events are replayed (see "Replay" below: OpenCode has a durable event stream, rundr compares the request's current state with a
 cursor). Script `Date` is fixed to the run's time and `Math.random` is seeded from the event, so a run is repeatable. Not ported, as there is nothing for them to act on: MCP stream reconnects, the leader
 lease, plugin hooks, and the permission-denied subagent case (rundr has no per-tool permission layer: what the agent does is its own).
 
-## Typing into a workspace that is not in front
+## Sending to a workspace that is not in front
 
-A message for a workspace that is not in front is typed there **without** bringing it forward, resizing its terminal, taking focus or moving what you see (apart from the mark, the toast and the history):
-rundr attaches to the terminal for the moment it takes, at the size the terminal already has, with no history and no focus report, sends the bytes and lets go (`rundr_core::Core::type_once`). A real
-herdr-core measured this: the terminal keeps its size and gets no window-size signal, and what was typed is not lost by letting go at once. Another machine's terminal (a `machine/tN` address) is attached the
-same way: the core accepts that address (measured); a real remote machine was not tried, only a fake one. The person typing is tracked **per terminal** (a pane, a peek, or the address itself): typing in one agent does not hold a message for another.
+A message for a workspace that is not in front is sent there **without** bringing it forward, attaching to its terminal, resizing it, taking focus or moving what you see (apart from the pane's strip,
+the toast and the history): `terminal.send` is a call about a terminal, not a viewer of it. The core pastes the text (as a bracketed paste when the program turned that on, else raw), presses Enter after
+200 ms, and holds your own keys that arrive meanwhile until after the Enter. A terminal on another machine (a `machine/tN` address) is the same call; a real remote machine was not tried, only a fake one.
 
-What still waits, each with its reason in the list row ("Waiting to type into <workspace>: <reason>"). The row offers what could change it: **Deliver now** (which brings the workspace to the front and asks at once)
-only where trying again right now could work (the agent is merely busy, the screen was changing, the minute between messages, a typing that failed); **Show terminal** (focuses that terminal; nothing is typed)
-where something there is in the way (it asks a question, it is blocked, rundr does not know the screen, text is on the input line); neither where nothing can be done from the terminal (the connection is down, you
-typed a moment ago). **Skip this event** and **Why isn't it typing?** are always there. A message that waits for a question, a block, text on the line or a scrolled-back screen is typed by itself once the terminal is back at an empty input line (the row says so); an agent that never reports does not come back by itself, and its row says what to do instead:
+## What the core guarantees, what rundr adds, and the two modes
 
-* `not available on <machine>: <reason>`: the machine's connection is down; the reason is the connection's own words. It is delivered when the machine is back.
-* `waiting for the connection to the core`: rundr has no core to type through.
-* `<agent> is waiting for your answer` (also: is asking for permission or a question, is working, has not reported a status, its status is stale or unknown, its screen shows a dialog, there is text on its
-  input line already): see "When rundr will not type". (Not in OpenCode: rules added here because rundr types raw bytes.)
-* `you typed in the agent's terminal a moment ago`, and the one-minute gap, as above.
+An automation sends into a terminal nobody is looking at, so a wrong guess can answer a question for you (a digit chooses an option, Enter confirms).
 
-Not seen: typing done in another client of the same core (herdr-app, `hc attach`) does not count as "the person typed" (see "When rundr will not type" for what still catches it). Sources rundr reads on this computer only (`forge`, `git`) are "not available on
-<machine>: rundr reads merge requests on this computer only" for a remote workspace, at creation and in the list.
+**What herdr-core guarantees** (measured against a real core 0.1.22 in an isolated lab; the app's fake core is checked against it line by line by `crates/rundr-core/examples/send_conformance.rs`):
 
-## When rundr will not type
+* it waits while **you** have a draft in the terminal (it sees every client's keystrokes; rundr does not): until you press Enter, Ctrl-C or Ctrl-U, or `draft_wait` after your last key; without a draft it waits for a short quiet;
+* it **refuses** a program that is blocked on a question or permission (`blocked`) unless `force` is given, and rundr never gives `force`;
+* with `if: "idle"` it refuses unless the program's status is `idle` right then, so what the record said a moment ago cannot go stale between rundr's look and the send (a program that never reported is
+  `status_mismatch`: silent, not idle; so is one that says `done`). `if` accepts only `idle` or `working`: there is **no atomic condition for `done`** (measured: `if: "done"` and a list are `invalid_params`);
+* it answers with the status the text went in on, whether the program started working, and the turn: the history keeps that for every run.
 
-An automation types into a terminal that nobody is looking at, so a wrong guess can answer a question for you (a digit chooses an option, Enter confirms). rundr therefore types **only when it has seen
-good evidence that the agent is waiting at its ordinary input line**, and otherwise holds the message and says why in the row ("Waiting to type into <workspace>: <reason>"). This covers every typing an
-automation does on its own: both modes, replayed events, and **Deliver now**. The bounds are constants in `deliver.rs` and `report.rs`.
+**What the core does not do:** it strips only the end-of-paste mark; a carriage return or escape in the text goes through (a raw newline submits in a program that did not turn on paste). So rundr still
+flattens the text itself. It also cannot see a dialog on the screen of a program that says `idle`.
 
-What it checks, in this order, before it types:
+**What rundr adds**, in this order, for an unattended send (an automation or a replayed event):
 
-1. **The agent says it is at rest.** Only a status of `idle` or `done`, that is not older than the terminal's output by more than **10 seconds**, counts. `working`, `blocked` (a permission, a question, a
-   sign-in), `error`, a word rundr does not know and **no status at all** all hold the message. A plain shell, and an agent program that has not been set up to report (Claude Code without the herdr
-   status integration, for one), never report: rundr cannot tell where they are, so nothing is typed into them. The row says "<agent> has not reported a status, so rundr cannot tell that it is at its input line".
-2. **The screen shows a known input line.** rundr reads the terminal's screen (without touching it: the window's own copy, or a watch-only look that cannot type, resize or take focus) and types only when it
-   recognises the input line of Claude Code, Codex, OpenCode or omp. A screen it does not recognise is refused, not allowed. It also refuses a screen that asks something (a numbered list of options, "Allow
-   once", "(y/n)", "press Enter", a password, a pager, an editor, a full-screen program) even when the status says `idle`, and a screen you have scrolled back.
-3. **The line is empty.** Text already on the input line, yours or an earlier message of an automation, is never typed over or after, in either mode. (A greyed-out suggestion is not text.)
-4. **The screen holds still.** It is read twice, 0.4 seconds apart, and must be the same. A screen that is changing is not at rest. A refusal is read again after 5 seconds; a read that does not answer within 20 seconds counts as one.
+1. **The core's record first** (`report::judge`): an agent is **at rest** when it says `idle` or `done` (`done` is what an agent reports when its turn ended and it waits for the next prompt, so an automation
+   that waited for `idle` alone would wait for ever on one that rests there). `working`, `blocked`, `error` (it may be waiting for you), a word rundr does not know and **no status at all** each hold the
+   message, and **no call is made** to a terminal that never reported or is not a known agent. A plain shell, and an agent program that has not been set up to report, never report: the row says
+   "<agent> has not reported a status, so rundr cannot tell that it is at its input line".
+2. **One screen guard** (`screen.rs`, a single table): rundr reads the visible screen with `terminal.read` (lines 0: it touches nothing) and holds the message while the screen asks something a sent line could
+   answer: a numbered list of choices, "Allow once", "(y/n)", "press Enter", a password, a pager, an editor. It no longer requires a known input line, checks no draft and takes no second look: the core
+   already waits for a draft and refuses at the moment of the send.
+3. **The call**: `terminal.send` as the caller `rundr-<ticket>` (a caller that is not a terminal, so the core does not wrap the text), never `force`; **with `if: "idle"` where the record said `idle`, and with no `if`
+   where it said `done`**. A refusal by the core is shown as the same row ("Claude Code is working", "is waiting for your answer") and the message waits and is tried again; a call that failed is retried
+   after 30 s, as before. A program that turned `blocked` after the look is refused by the core with or without `if` (measured).
+   **The one race that is left:** the core cannot be told "only if `done`", so a `done` agent that turned `working` (or reported an error) between rundr's look and the send gets the text anyway. The core
+   answers with the status the text went in on; when that is neither `done` nor `idle` the run is recorded as sent with the warning "sent into a changed state" (the history row, the line "Sent into a changed
+   state: Claude Code was done when rundr looked, and working when the text went in. It is not sent again") and is **never sent again**. The proper fix is for herdr-core to accept `if: "done"` (or a list of
+   statuses).
 
-What it types, once those hold: one line of plain text. Control characters and escape sequences are removed from every part of it (the instruction, the event's fields, a script's `send.prompt`, what a
-forge says), so no Enter, line break or escape can reach the terminal inside the text. If the program turned on bracketed paste, the text goes in as one paste.
+**The two modes.**
 
-**`wait` mode** types the text and stops: the message waits on the line for you, and the pane carries the mark. **`enter` mode** types the text, reads the screen again, and presses Enter **only if the text is
-on the input line**. When it cannot confirm that (the screen changed, the text is not there, a question appeared, you typed meanwhile), it does not press Enter: the history says "Typed, not sent: could not
-confirm", and the mark says the line waits for you. The mark is put on the terminal that received the text and no other.
+* **"Press Enter"** (`enter`): the above, and the message is sent when it can be.
+* **"Wait for me"** (`wait`, the default): **nothing is typed and nothing is called**. The message is **held in rundr** (kept in the workspace's state file, so a restart does not lose it) for the agent it would
+  go to, even if that agent is blocked or away. The pane's header says "An automation has a message for this agent" with **Send**, **Edit** and **Discard**; the workspace's row and the agent's row in the sidebar
+  carry a mark; a workspace that is not in front shows a toast (its "Show terminal" button shows the terminal); the Automations page's row says "Waiting for you in <workspace>" with the same three buttons.
+  **Send** is `terminal.send` without `if` (never `force`: a blocked agent refuses it and the message stays held, with the reason). **Edit** opens a small dialog with the text first; its Send sends what it says in
+  place of what was held. **Discard** drops it and the history says it was discarded. Several held messages for one agent queue and are sent **together as one**. A held message **expires** after the time in
+  Settings › Automations (**Held messages expire after**, default 24 h) and the history says it expired. The machine is `held.rs` (held, editing, sending, sent, discarded, expired, failed); a send that was in
+  flight when rundr closed comes back as a failure that says so, never sent again by itself.
 
-The patterns it refuses are one table, `PATTERNS` in `crates/rundr-automations/src/screen.rs`, with a test for each pattern and a test for each known agent's ordinary input line that must **not** be refused.
+**Your own sends** (ask the agent about lines, send notes, Rewind's "Send", "Deliver now") are things you asked for, so they are not held to the automations' rules: no minute, no screen guard, no `if` (a working
+agent is sent to, which is what you do). They are one `terminal.send` **without `force`** (`explicit.rs`) and the core presses Enter, so a question you ask is asked. A refusal by the core (the program is blocked) sends
+nothing and a dialog says in plain words what rundr sees ("Claude Code in herdr-core is asking for permission") and offers **Copy instead** and **Cancel** (the button it opens on, so Enter sends nothing), never "Type anyway". A
+terminal the core has no status for (never reported, not a known agent) is confirmed first: the dialog says so and offers **Type anyway**, which then makes the same call. No setting turns this off.
 
-**Your own sends use the same machine.** Asking the agent about lines, sending notes, Rewind's "Send" and "Deliver now" are things you asked for, and they are typed **only where an automation would type**: the same
-report, the same screen, the same empty input line, the same two looks 400 ms apart (the tables are one, in `gate.rs`; what differs is data: an automation also keeps its one message a minute and its
-joining, and waits for a working agent, while your own send is typed into a working agent after one look, since talking to a working agent is what you do, and does not wait a minute). They never press
-Enter. When they pass, the text is typed as before. When they do not, **nothing is typed** and a dialog says in plain words what rundr sees: "Claude Code in herdr-core is asking a question", "There is
-already text on the input line", "This terminal is not a known agent", "rundr cannot tell what this terminal is doing". It offers **Copy instead** (the text goes to the clipboard), **Cancel** (the button it
-opens on, so Enter types nothing), and **Type anyway** only where typing cannot answer anything: rundr cannot tell what the terminal is doing, or it is not a known agent. Where the agent asks something
-(a permission, a question, a choice, a sign-in, an error, a pager, an editor, a full-screen program) or text is on the input line, there is no "Type anyway" (text on the line is never appended to). No setting
-turns this off. A send takes about half a second now: the screen is read twice, 400 ms apart.
+**Which agent?** Where a workspace has several agents, a question asks which. The picker has **Always use this agent for this workspace**: the choice is stored as the core label `rundr.main=1`
+(`terminal.label`), so later sends and automations go there without asking. The picker stays for the other agents; a label on a terminal that is gone is not found and asking is back.
 
-**Known limits.** rundr's checks are about what the screen shows; they are not a guarantee.
+**Known limits.**
 
-* Typing from **another client of the same core** (herdr-app, `hc attach`, another window) is not seen as "you typed": the core exposes no last-input time and no input event, so the 10-second quiet rule
-  cannot see it. What still protects you is the screen: text typed there appears on the input line and holds the message back, and a screen that is changing fails the two looks.
-* Between the last look and the byte there are a few milliseconds in which an agent can change what is on the screen; Enter is a separate step after the confirming read, and that gap is not closed.
-* The input lines are recognised from what the programs print, not from a protocol. An agent that redraws its prompt differently stops being recognised and is then **refused**, not typed into.
-* The omp layout is modelled on Claude Code's and has not been seen on a real omp.
+* The core's draft rule sees only keys sent through the core; it cannot see text that a program drew itself, or a dialog on the screen of a program that says `idle` (the screen guard is for that, for unattended sends only).
+* A message sent in the moment between the guard's read and the call is the core's to refuse for an agent that said `idle` (`if: idle`), not for one that said `done` (see step 3: it is recorded with a warning); a dialog that opens in that moment is not seen.
+* The status words come from the program's own `OSC 7501` report; a program that reports wrongly is believed. Real agents (Claude Code, Codex, OpenCode, omp) were **not** run against this: the lab used a stand-in agent.
+* `error` is not at rest: the agent may be waiting for you, so an unattended message is not sent to it (a person's own send is).
+* The timing of the core's quiet pause varies between 0.2 and 0.9 s in the lab.
+
+### Migration
+
+A history row or state from the version that typed into terminals whose text waited there for Enter (its output starts "Typed, waiting for you" or "Typed, not sent") is marked **typed under the previous version**
+and nothing acts on it: the line is not tracked any more.
 
 ## What rundr sees: `rundr automation why`
 
 ```
-rundr automation why <terminal address> [--capture FILE]
-rundr automation why --space NAME [--capture FILE]
-rundr automation why --fixture FILE
+rundr automation why <terminal address>
+rundr automation why --space NAME
 ```
 
-Prints what the delivery machine sees in a terminal, and what each way of typing would do about it now (the same judgement the list row, the confirm dialog and the machine use):
+Prints what rundr sees in a terminal and what each way of sending would do about it now (the same judgement the list row, the dialogs and the machine use). **The core's facts come first**:
 
 * whether the terminal is an agent (it reported itself as one), a known agent program that never reported, or something else, and which program;
-* the last status report: the word (`idle`, `working`, `blocked`, ...), its kind, how old it is, and whether a report was **ever** received;
-* the screen: which refusing pattern matched (its name, and the matched lines quoted), or "normal input line: <agent>", or "no known input line";
-* whether the input line is empty, whether the screen held still across two looks 400 ms apart, whether the program turned on bracketed paste, whether it is on the alternate screen;
-* the decision for **an automation in `wait` mode**, **in `enter` mode** and **your own send** (ask the agent, send notes, Rewind's Send): "would type", or "would wait: <reason>", or "would type nothing and ask: <what the dialog says>";
-* for an agent that never reported, the one sentence of what to do (below).
+* the status word of the core's record, its kind, how old it is, and whether a report was **ever** received;
+* whether an unattended `terminal.send` **would be attempted** at all (with `if: "idle"` for an agent that says `idle`, without `if` for one that says `done`), and if not, why;
 
-`--space NAME` takes a space's name, its folder's name or its id (from the window's layout) and prints every agent terminal in it; a shell is left out. Reading is watch-only: it cannot type, take focus or
-resize. The same answer is the page's panel, opened with **Why isn't it typing?** on a waiting row, or with the palette's **Automations: what rundr sees in this terminal** (for the terminal that has the keyboard;
-**Copy details** puts it on the clipboard).
+then the **screen guard**: which refusing pattern matched (its name, and the matched lines quoted), or that the screen asks nothing a sent line could answer; then the decision for **an automation in `enter` mode**,
+**in `wait` mode** (it holds the message) and **your own send** (it asks first only for a terminal the core has no word for). For an agent that never reported, the one sentence of what to do (below).
 
-**`--capture FILE`** also writes what it saw to `FILE`: the visible screen as text, with the report. **The file holds what was on the terminal's screen** (code, paths, prompts, anything an agent
-printed): the command says so when it writes it, and it never writes a file without the flag. **`--fixture FILE`** runs the judgement over such a capture with no core at all, so a capture can be shared and
-checked by someone else; if the capture has an `expect:` line it also says whether the screen reads as that line says.
+`--space NAME` takes a space's name, its folder's name or its id (from the window's layout) and prints every agent terminal in it; a shell is left out. Reading is `terminal.read` with lines 0: it cannot send,
+take focus or resize, and nothing is written anywhere. The same answer is the page's panel, opened with **Why isn't it sending?** on a waiting row, or with the palette's **Automations: what rundr sees in this
+terminal** (for the terminal that has the keyboard; **Copy details** puts it on the clipboard and says that it holds what was on the screen).
 
-### Checking rundr against a real agent
-
-rundr's pattern table and the shapes of the agents' input lines are **reconstructions**: none has been checked against a real Claude Code, Codex, OpenCode or omp. To check one, and to keep it checked:
-
-1. In a terminal of herdr-core, bring the real agent to the state to test (at its empty input line; with a permission dialog showing; with a draft on the line; working).
-2. From another terminal: `rundr automation why <its address> --capture claude-permission.txt`. Read the file and remove or change anything private.
-3. Add an `expect:` line above the `---` line saying what you can see the screen is: `input-empty`, `input-text`, or `refuse:<pattern name>` (the name `why` printed, or the one you expect).
-4. Check it: `rundr automation why --fixture claude-permission.txt` says whether the screen reads as the line says.
-5. Copy the file into `crates/rundr-automations/src/fixtures/real/` (`README.md` there). `cargo test -p rundr-automations` now reads it with every other capture
-   (`every_real_capture_reads_as_its_expect_line_says`): when the tables read a real screen the way it is not, the test fails and says which file.
+The old `--capture` and `--fixture` flow is gone: the screen table is now one guard over text (`screen.rs`), tested with texts in `screen_tests.rs`, not input-line shapes read off captures.
 
 ### An agent that never reports
 
@@ -174,12 +173,22 @@ not make a herdr-core terminal report. What was found (by reading the programs, 
 default) and asks the terminal first; Claude Code and Codex contain the report too, and Claude Code asks the terminal first (herdr-core answers), so the sentence for them is to update the program and not to
 run it inside tmux, screen or an ssh that hides escape codes (**not run against a real Claude Code or Codex**); for OpenCode and the others nothing is known, and the sentence says so.
 
+### What the history keeps, and "wait for the turn to end"
+
+Each run records what the core said of its send: the **status** the text went in on, whether the agent **started** working, and the **turn**; and the terminal. An automation can also **wait for the turn to end**
+(the editor's "Wait for the turn to end", `waitTurn: true`, with `enter` mode): rundr then calls `terminal.wait` as the same caller and records **how it ended** (the turn ended, it timed out, or the program exited,
+with the status it ended on). Nothing is retried; a one-shot automation (`maxRuns`) is done when that turn has ended, so `done` can follow the work and not only the send.
+
 ## A fresh agent (`to: { subagent }`)
 
-Each run opens a **new tab** in the workspace (also one that is not in front, without selecting it), named after the automation, running the configured command of that program (`programs.json`) in the
-workspace folder, labelled `rundr.automation` so the core's own records say which tabs these are. The run records the terminal address. With `wait` the prompt is typed once the program reports itself as an
-agent; with `enter` it is the agent's first message and nothing is typed. A program that does not report itself within **90 seconds** pauses the automation with that reason and keeps the event. At most
-**3** such tabs are open per workspace (Settings › Automations › Agent tabs per workspace); beyond it the run is `skipped` with "N agents started by automations are still open in this workspace…".
+Each run opens a **new tab** in the workspace (also one that is not in front, without selecting it), named after the automation, in the workspace folder, and the **core starts it**, labelled
+`rundr.automation=<id>` so the core's own records say which tabs these are, and with `no_notify` unless the automation asks to be told ("Tell the workspace's agent", `tellParent`, which makes the workspace's
+agent its parent). Where the core has a **template** for that agent (`templates.list`: a template named like the program), the run is `terminal.run` with the template and the task: the core starts the program
+and sends the first message (the template's instructions, a blank line, the task) once it is ready. Otherwise it is the program's own command (`programs.json`) and the message follows as an ordinary send (`if:
+idle`) once the core says the new terminal is an agent at rest, in `enter` mode; in `wait` mode the program starts bare and the message is held. rundr **no longer guesses when the agent is ready**: the core does
+(the old 90-second "agent ready" timer is deleted). A new agent that never reports as one pauses the automation after 10 minutes with that reason and keeps the event. The run records the terminal address
+and what became of the first message. At most **3** such tabs are open per workspace (Settings › Automations › Agent tabs per workspace), counted from the core's records; beyond it the run is `skipped` with
+"N agents started by automations are still open in this workspace…".
 
 ## Replay
 
@@ -198,16 +207,16 @@ OpenCode's rules (a slot missed while closed runs once, late; `catchUp: false` s
 * **Changed outside rundr.** Every definition (and every workspace override) is sealed at each save by a hash of what it does: trigger, action (text, script, command and target), mode, scope and folder, in `seals`
   of the file. One that does not match when the file is read is loaded **paused** with the reason `changed outside rundr: review and resume` (`definition::OUTSIDE`); it does not run, "Run now" is refused, the CLI
   cannot resume it; the window's Resume (or saving it in the editor) is the person's review. A name, an expiry or a count that changed is not a change of what it does.
-* **The master switch** is `settings.run` (**Run automations**, on by default): off, nothing fires or is caught up, runs in flight are cancelled and nothing is typed; each automation keeps its own status.
+* **The master switch** is `settings.run` (**Run automations**, on by default): off, nothing fires or is caught up, runs in flight are cancelled and nothing is sent; each automation keeps its own status.
   The palette has "Pause all automations" and "Resume all automations" (`automations.pause_all`, `automations.resume_all`), and the page says so in a banner with "Resume all". It is not a way to turn one automation on.
 * **Run now** (`Engine::run_now`) is a real run of one automation over a sample event (`events::sample`), in one workspace, under the same delivery rules; it counts as a run and is written to the history. The
-  **Test panel** (`preview::test`) is not: it reads nothing real (its tools answer with fixed samples) and has no way to type, start, notify or write.
-* **What the person is told** (`Output::Acted`): the history entry (kind, event data, the terminal, the exact text typed) is written for every run; a message typed without Enter leaves a mark on the terminal
-  (`autopage/mark.rs`: the pane's header says "Automation typed a message · press Enter to send or clear it" until the line is submitted (Enter) or cleared (Ctrl-C, Ctrl-U), and the sidebar's workspace and agent
-  rows carry a small clock with a tooltip); one typed with Enter leaves a mark that goes when the person types there or after 30 minutes. An automation that fires in a workspace that is not in front shows a toast
-  whose "Show terminal" button shows the terminal. Notifications follow Settings › Notifications: "Automation typed a message", "Automation notice" and "Automation paused" each have a row with a switch and a Test.
-* **Settings › Automations** holds the master switch, **Catch up missed timers on start**, the history size (50, 200, 500 or 1000 runs a workspace), the default mode, **Agent tabs per workspace** (1, 2, 3, 5 or 8:
-  the cap on tabs started by automations that are still open in one workspace; `settings.freshTabsMax`, default 3), the comment-author allowlist, **Allow shell
+  **Test panel** (`preview::test`) is not: it reads nothing real (its tools answer with fixed samples) and has no way to send, start, notify or write.
+* **What the person is told** (`Output::Acted`): the history entry (kind, event data, the terminal, the exact text sent, what the core said) is written for every run; a message held in wait mode shows the pane's strip,
+  the sidebar marks, the toast and the page's row described above (they are read from the engine, `Engine::held`; there is no mark of their own to expire). An automation that fires in a workspace that is not in
+  front shows a toast whose "Show terminal" button shows the terminal. Notifications follow Settings › Notifications: "Automation sent or holds a message", "Automation notice" and "Automation paused" each have a
+  row with a switch and a Test.
+* **Settings › Automations** holds the master switch, **Catch up missed timers on start**, the history size (50, 200, 500 or 1000 runs a workspace), the default mode, **Held messages expire after** (1 hour, 4 hours, 1, 3 or 7 days; `settings.heldHours`, default 24 h), **Agent tabs per workspace** (1, 2, 3, 5 or 8:
+  the cap on tabs started by automations that are still open in one workspace; `settings.freshTabsMax`, default 3), the comment-author allowlist, **Held messages expire after** (1 hour, 4 hours, 1, 3 or 7 days; `settings.heldHours`, default 24 h), **Allow shell
   actions in automations**, **Let agents activate their own automations** and the script limits (read-only). They are the engine's own settings (`automations.json`), not `settings.json`'s.
 * **Closing a space** asks as before and says what goes with it ("Its automations go with it: …"); confirmed, its own automations, its overrides, what they remembered and its history are deleted
   (`Engine::forget_workspace`). Two spaces on one folder are one workspace: nothing is forgotten while another space has the folder.

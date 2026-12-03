@@ -144,14 +144,14 @@ pub fn instructions(s: &Rundr, p: &'static Pal, key: &str, name: &str) -> Vec<El
     use rundr_explain::model::InstructionsScope;
     let nk = kit(p);
     let small = rune::TextStyle::new(12.0, 440.0).lh(18.0);
-    let applying = s.instructions.applying(key).and_then(Option::as_ref);
+    let applying = s.changes.instructions.applying(key).and_then(Option::as_ref);
     let own = applying.is_some_and(|i| i.scope == InstructionsScope::Repo);
     let mut body = col()
         .key("instructions-body")
         .w_full()
         .gap(12.0)
         .child(text(format!("Repository: {name}")).font(small).color(p.muted).single_line().key("instructions-repo"))
-        .child(text(ins::applies_words(applying)).font(UI.lh(20.0)).color(p.text).wrap().key("instructions-applies"));
+        .child(text(rundr_change::instructions::applies_words(applying)).font(UI.lh(20.0)).color(p.text).wrap().key("instructions-applies"));
     // Where the global text is what applies, it is shown: the repository's own text, once saved, replaces it for this repository.
     if let Some(global) = applying.filter(|i| i.scope == InstructionsScope::Global) {
         body = body.child(rundr_ui::scrolls::area(
@@ -162,14 +162,14 @@ pub fn instructions(s: &Rundr, p: &'static Pal, key: &str, name: &str) -> Vec<El
             col().w_full().px(12.0).py(8.0).child(text(global.text.clone()).font(small).color(p.muted).wrap().selectable(true).key("instructions-global-text")),
         ));
     }
-    let chars = s.instructions.edit.text.chars().count();
+    let chars = s.changes.instructions.edit.text.chars().count();
     let save_key = key.to_owned();
-    let field = rune_kit::TextArea::new(&s.instructions.edit)
+    let field = rune_kit::TextArea::new(&s.changes.instructions.edit)
         .placeholder("Instructions for walkthroughs of this repository\u{2026}")
         .label("Walkthrough instructions for this repository")
         .width(None)
         .auto_grow(5, 10)
-        .on_edit(|s: &mut Rundr| &mut s.instructions.edit)
+        .on_edit(|s: &mut Rundr| &mut s.changes.instructions.edit)
         // Return is a newline here; the platform's chord (Command or Ctrl with Return) saves, and Escape closes without writing.
         .on_key(move |s: &mut Rundr, ev: &KeyEvent, tx: &mut Tx| match ev.key {
             Key::Escape if !tx.key_repeat() => {
@@ -188,14 +188,14 @@ pub fn instructions(s: &Rundr, p: &'static Pal, key: &str, name: &str) -> Vec<El
                 true
             }
             Key::Enter if !ev.mods.shift && !ev.mods.alt => {
-                if s.instructions.edit.text.chars().count() < MAX_CHARS {
-                    s.instructions.edit.insert("\n");
+                if s.changes.instructions.edit.text.chars().count() < MAX_CHARS {
+                    s.changes.instructions.edit.insert("\n");
                 }
                 true
             }
             _ => false,
         })
-        .on_change(|s: &mut Rundr, _tx: &mut Tx| s.instructions.cap())
+        .on_change(|s: &mut Rundr, _tx: &mut Tx| s.changes.instructions.cap())
         .build(nk)
         .key(ins::INPUT)
         // The dialog opens with the keyboard in the field.
@@ -207,7 +207,7 @@ pub fn instructions(s: &Rundr, p: &'static Pal, key: &str, name: &str) -> Vec<El
             .gap(8.0)
             .items_start()
             .child(text("They change emphasis and ordering only, not the layout or which files are covered. Saved in rundr\u{2019}s own folder, never in the repository.").font(small).color(p.muted).wrap().grow(1.0).min_w(0.0).key("instructions-help"))
-            .child(text(ins::counter(chars)).font(small).color(p.muted).single_line().key("instructions-count")),
+            .child(text(rundr_change::instructions::counter(chars)).font(small).color(p.muted).single_line().key("instructions-count")),
     );
     let (clear_key, save_key) = (key.to_owned(), key.to_owned());
     let mut clear = rundr_ui::buttons::ghost_button(p, "instructions-clear", "Clear").help("Remove this repository\u{2019}s own instructions").on_press(move |s: &mut Rundr| s.instructions_clear(&clear_key));
@@ -233,12 +233,12 @@ pub fn ask(s: &Rundr, v: &super::ChangeView, p: &'static Pal) -> Vec<El> {
     use rune::{Key, KeyEvent};
     let Some(Ask::Prompt(about)) = &v.ask else { return Vec::new() };
     let what = format!("Ask the agent about {}", about.place());
-    let input = rune_kit::TextInput::new(&s.change_ask_edit)
+    let input = rune_kit::TextInput::new(&s.changes.ask_edit)
         .plain()
         .placeholder("Ask a question\u{2026}")
         .label(what.clone())
         .width(None)
-        .on_edit(|s: &mut Rundr| &mut s.change_ask_edit)
+        .on_edit(|s: &mut Rundr| &mut s.changes.ask_edit)
         .on_key(|s: &mut Rundr, ev: &KeyEvent, tx: &mut Tx| match ev.key {
             Key::Escape => {
                 s.change_ask_cancel(tx);
@@ -262,7 +262,7 @@ pub fn ask(s: &Rundr, v: &super::ChangeView, p: &'static Pal) -> Vec<El> {
     dialog::layer(s, p, window(s), spec)
 }
 
-/// "Which agent?": where a space has several, the list of them (the most recently focused first, the keys on one: `j` `k` move, Enter types the question into
+/// "Which agent?": where a space has several, the list of them (the most recently focused first, the keys on one: `j` `k` move, Enter sends the question to
 /// that terminal), as rows of 32 in the list look. Escape and a press outside cancel; nothing is typed.
 pub fn agents(s: &Rundr, v: &super::ChangeView, p: &'static Pal) -> Vec<El> {
     use rundr_automations::ask::{Ask, PICKER};
@@ -298,8 +298,8 @@ pub fn agents(s: &Rundr, v: &super::ChangeView, p: &'static Pal) -> Vec<El> {
     let list = super::pop::keyed(col().key(PICKER).w_full().gap(2.0).children(rows));
     let spec = Spec::new("change-ask-agents", "Which agent?", DialogSize::Normal, |s: &mut Rundr| s.change_dialog_close())
         .own_keys()
-        .body(col().key("ask-agents-body").w_full().gap(8.0).child(text("This space has several. The one you used last is first.").font(UI.lh(20.0)).color(p.muted).wrap().key("ask-agents-help")).child(list))
-        .lead(text("j k move \u{b7} Enter types it into that terminal \u{b7} Escape cancels").font(rune::TextStyle::new(12.0, 440.0).lh(16.0)).color(p.muted).wrap().shrink().min_w(0.0).key("ask-agents-keys"))
+        .body(col().key("ask-agents-body").w_full().gap(8.0).child(text("This space has several. The one you used last is first.").font(UI.lh(20.0)).color(p.muted).wrap().key("ask-agents-help")).child(list).child(rune_kit::Checkbox::new(pending.always).label("Always use this agent for this workspace".to_owned()).on_toggle(|s: &mut Rundr| s.change_ask_always()).build(nk).key("ask-agents-always")))
+        .lead(text("j k move \u{b7} Enter sends it to that terminal \u{b7} Escape cancels").font(rune::TextStyle::new(12.0, 440.0).lh(16.0)).color(p.muted).wrap().shrink().min_w(0.0).key("ask-agents-keys"))
         .button(cancel(p, "change-ask-agents-cancel", "Cancel", |s: &mut Rundr| s.change_dialog_close()));
     dialog::layer(s, p, window(s), spec)
 }

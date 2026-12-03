@@ -43,19 +43,6 @@ impl DetailKey {
     }
 }
 
-/// Where a space's details stand.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub enum Fetch {
-    /// Nothing asked yet.
-    #[default]
-    Idle,
-    Loading,
-    Ready,
-    /// The forge has no open request for the branch.
-    Empty,
-    Failed(ForgeError),
-}
-
 #[derive(Debug, Default)]
 pub struct Detail {
     /// What was read last (kept while it is read again, and after a failure).
@@ -188,7 +175,7 @@ impl Rundr {
             return Vec::new();
         }
         // The Overview in front is the one being read: a space shows it for the first time, or again after a restart.
-        let shown = self.change_front().filter(|id| self.changes.get(*id).is_some_and(|v| v.mode == crate::change::Mode::Overview)).map(str::to_owned);
+        let shown = self.change_front().filter(|id| self.changes.get(*id).is_some_and(|v| v.mode == rundr_change::Mode::Overview)).map(str::to_owned);
         if let Some(id) = shown {
             self.requests.want_details(&id, false);
         }

@@ -5,7 +5,7 @@
 //! the change chip is its action on hover; "asleep" and "Not connected" are a dot and a tooltip on the machine's head.
 
 use super::{Ctx, small_action};
-use crate::change::Entry;
+use rundr_change::Entry;
 use crate::space_colors;
 use crate::spaces::{self, Placed, Request, Tail};
 use crate::state::Rundr;

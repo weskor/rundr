@@ -56,7 +56,7 @@ pub fn panel<H: AutosView>(s: &H, k: &Kit, d: &Draft) -> El {
     }
     let run = Button::new("Test").variant(ButtonVariant::Neutral).control_size(ControlSize::Small).disabled(d.request().is_err()).on_press_tx(|s: &mut H, tx: &mut Tx| autos_test(s, tx)).build(k).key("test-run");
     controls = controls.child(el().grow(1.0)).child(run);
-    rows.push(stacked(k, "test-controls", "Try it on a sample", "Runs what a real run would run, over an example event. Nothing is typed, started, shown or saved.", controls));
+    rows.push(stacked(k, "test-controls", "Try it on a sample", "Runs what a real run would run, over an example event. Nothing is sent, started, shown or saved.", controls));
     match &s.autos().test.result {
         Some(result) => rows.push(outcome(s, k, result)),
         None => rows.push(note("test-none", text("Press Test to see what it would do.").font(k.ty.ui).color(k.c.text_muted))),
@@ -92,7 +92,7 @@ fn outcome<H: AutosView>(s: &H, k: &Kit, r: &rundr_automations::preview::Preview
                 ));
             }
             if !*notice {
-                c = c.child(block(k, "test-typed", "The exact line that would be typed", surface(k, "test-typed-text", typed, k.c.text_base)));
+                c = c.child(block(k, "test-typed", "The exact line that would be sent", surface(k, "test-typed-text", typed, k.c.text_base)));
             }
             let how = if *notice { "A notification is shown and a history entry is written: no agent hears it." } else if *enter { "Enter is pressed after it: the agent acts on it without you." } else { "No Enter is pressed: the line waits in the terminal for you." };
             c = c.child(block(k, "test-where", "Where it would go", col().w_full().gap(2.0).child(text(to.clone()).font(k.ty.ui).color(k.c.text_base).wrap()).child(text(how).font(k.ty.text_xsmall).color(k.c.text_muted).wrap())));

@@ -27,6 +27,7 @@ mod tips;
 #[cfg(test)]
 mod tips_tests;
 pub(crate) mod open_in;
+pub(crate) mod overview;
 #[cfg(test)]
 mod open_in_ui_tests;
 mod worktree;
@@ -61,6 +62,7 @@ pub fn registry() -> &'static Registry {
         rundr_feature_rewind::register(&mut r);
         rundr_feature_tips::register(&mut r);
         rundr_feature_dictation::register(&mut r);
+        rundr_feature_overview::register(&mut r);
         crate::scenes::areas::register_last(&mut r);
         r
     });
@@ -161,7 +163,7 @@ impl rundr_ui::mermaid_view::DiagramHost for Rundr {
     /// The zoom state of a home's diagrams: a Change view's, or a Files tab's.
     fn diagram_panes(&mut self, space: &str, home: rundr_ui::mermaid_view::Home) -> Option<&mut rundr_ui::mermaid_view::Panes> {
         match home {
-            rundr_ui::mermaid_view::Home::Change => self.changes.get_mut(space).map(|v| &mut v.mermaid),
+            rundr_ui::mermaid_view::Home::Change => self.changes.get_mut(space).map(|v| &mut v.views.mermaid),
             rundr_ui::mermaid_view::Home::Files(id) => self.files.panes.get_mut(space)?.tabs.list.iter_mut().find(|t| t.id == id).map(|t| &mut t.diagrams),
         }
     }

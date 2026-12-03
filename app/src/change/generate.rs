@@ -20,241 +20,20 @@
 //!   notice in the view with the reasons, muted. Any failure of the model CLI is a toast naming the cause in a line and giving the library's whole
 //!   text (who was tried, why, what to do), and the view keeps that text (`State::Failed`) for the card to show, selectable, with "Try again" and
 //!   "Choose model…"; the file is not touched and what the view shows stays.
+use rundr_change::generate::{CLAUDE_DIR_VAR, LOOK_EVERY, Look, Msg, QUIT_WAIT, Worker, cli_word, env_from, failure_words, options, ran_with};
 
-pub mod machine;
 
-use super::{ChangeView, Mode};
-use rundr_settings::Settings;
+use super::ChangeView;
+use rundr_change::generate::machine;
+use rundr_change::Mode;
 use crate::state::{Overlay, Rundr};
 use machine::{Effect, Ending, Event, State};
 use rune::Tx;
-use rundr_explain::generator::llm::{Cancel, ModelCliError, Reason};
-use rundr_explain::generator::{GenError, GenOpts, Outcome, Phase, Progress, Status, tmp_in};
-use rundr_explain::model::Cli;
+use rundr_explain::generator::llm::{Cancel, Reason};
+use rundr_explain::generator::{GenError, Outcome, Phase, Progress, Status};
 use std::path::Path;
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
-use std::time::{Duration, Instant};
-
-/// Set (to a folder), it is the whole `PATH` and `HOME` the generator looks for `claude` in. Read by tests and scenes only.
-pub const CLAUDE_DIR_VAR: &str = "RUNDR_TEST_CLAUDE_DIR";
-
-/// How often the poll looks at a run that is going on.
-const LOOK_EVERY: Duration = Duration::from_millis(100);
-
-/// How long a poll of a headless run waits for the worker (see [`Rundr::change_generate_pump`]).
-const HEADLESS_WAIT: Duration = Duration::from_millis(40);
-
-/// How long quitting waits for a stopped model's process group to be gone.
-const QUIT_WAIT: Duration = Duration::from_secs(4);
-
-/// What the worker says.
-pub enum Msg {
-    Progress(Progress),
-    Done(Result<Outcome, GenError>),
-}
-
-/// A worker making a walkthrough: the flag that stops it and the channel it says things on. The machine (`machine`) holds it while a run is going on, and dropping it stops
-/// the model.
-pub struct Worker {
-    pub cancel: Cancel,
-    rx: Receiver<Msg>,
-    /// A scene's run has no worker: this keeps its channel open, and a raised flag ends it at the next look.
-    simulated: Option<Sender<Msg>>,
-}
-
-impl Drop for Worker {
-    fn drop(&mut self) {
-        self.cancel.cancel();
-    }
-}
-
-/// What a look at a worker found.
-enum Look {
-    Said(Progress),
-    Ended(Result<Outcome, GenError>),
-    Nothing,
-}
-
-impl Worker {
-    /// The next thing the worker said, if it said one; `wait` gives it a moment (a headless run steps its clock faster than a worker runs, so the poll waits for it).
-    fn look(&self, wait: bool) -> Look {
-        let next = if wait {
-            self.rx.recv_timeout(HEADLESS_WAIT).map_err(|e| match e {
-                RecvTimeoutError::Timeout => TryRecvError::Empty,
-                RecvTimeoutError::Disconnected => TryRecvError::Disconnected,
-            })
-        } else {
-            self.rx.try_recv()
-        };
-        match next {
-            Ok(Msg::Progress(p)) => Look::Said(p),
-            Ok(Msg::Done(result)) => Look::Ended(result),
-            Err(TryRecvError::Empty) if self.simulated.is_some() && self.cancel.is_cancelled() => Look::Ended(Err(GenError::Model(ModelCliError::cancelled()))),
-            Err(TryRecvError::Empty) => Look::Nothing,
-            // A worker that is gone without an end (it panicked, or there never was one): the run is over.
-            Err(TryRecvError::Disconnected) => Look::Ended(Err(if self.cancel.is_cancelled() { GenError::Model(ModelCliError::cancelled()) } else { GenError::Other("The generator stopped without an answer.".to_owned()) })),
-        }
-    }
-}
-
-/// A view's generation: one explicit state machine (`machine`), so a view has one run at most and what the last one left to say is the state it ended in.
-pub struct Gen {
-    pub state: State<Worker>,
-}
-
-impl Default for Gen {
-    fn default() -> Gen {
-        Gen { state: State::Idle }
-    }
-}
-
-impl Gen {
-    pub fn running(&self) -> bool {
-        self.state.running()
-    }
-
-    /// What the run going on has said so far, in order; `None` with no run.
-    pub fn seen(&self) -> Option<&[Progress]> {
-        match &self.state {
-            State::Starting { .. } => Some(&[]),
-            State::Running { seen, .. } => Some(seen),
-            _ => None,
-        }
-    }
-
-    /// Hears `event`; what it asks for.
-    pub fn send(&mut self, event: Event<Worker>) -> Vec<Effect<Worker>> {
-        machine::step(&mut self.state, event)
-    }
-
-    /// Raises the stop flag of the worker that is making it (the library kills the model's process group).
-    pub fn stop(&self) {
-        if let State::Running { worker, .. } = &self.state {
-            worker.cancel.cancel();
-        }
-    }
-
-    /// A running state with `seen` said already and no worker behind it: what a scene draws.
-    pub fn simulated(seen: Vec<Progress>) -> Gen {
-        let (tx, rx) = mpsc::channel();
-        Gen { state: State::Running { worker: Worker { cancel: Cancel::new(), rx, simulated: Some(tx) }, replacing: false, seen, stopping: false } }
-    }
-}
-
-/// What the process says about where `claude` is looked for: `RUNDR_TEST_CLAUDE_DIR` names the one folder that is the generator's whole `PATH`
-/// and `HOME`; without it the library's own default (this process's environment) is used. Read only for a scene or a test
-/// ([`crate::scenes::seam`]): a normal launch ignores it.
-pub fn env_from_process() -> Option<Vec<(String, String)>> {
-    env_from(crate::scenes::seam(CLAUDE_DIR_VAR))
-}
-
-/// `PATH` and `HOME` are `dir`; where `dir/tmp` is a folder it is `TMPDIR` too, so the run's scratch folders are made there and a test can see
-/// that none is left.
-pub(crate) fn env_from(dir: Option<String>) -> Option<Vec<(String, String)>> {
-    let dir = dir?;
-    let mut env = vec![("PATH".to_owned(), dir.clone()), ("HOME".to_owned(), dir.clone())];
-    let tmp = Path::new(&dir).join("tmp");
-    if tmp.is_dir() {
-        env.push(("TMPDIR".to_owned(), tmp.display().to_string()));
-    }
-    Some(env)
-}
-
-/// The generator's options for `change` in a session root: the library's defaults, the root the view's session is in, the model CLI and
-/// model of the Settings page, the person's instructions that apply to the change's repository (its own, else the global ones, read from `root` now;
-/// never a file inside the repository) and `env` (the test seam) when there is one.
-pub(super) fn options(
-    change: rundr_explain::model::ResolvedChange,
-    root: &Path,
-    force: bool,
-    cancel: Cancel,
-    env: Option<Vec<(String, String)>>,
-    settings: &Settings,
-) -> GenOpts {
-    let instructions = rundr_explain::instructions::applying(root, &change.repo_key, Some(&settings.explain_instructions));
-    let mut opts = GenOpts::new(change);
-    opts.instructions = instructions;
-    opts.home = root.to_owned();
-    opts.force = force;
-    opts.cancel = cancel;
-    opts.cli = settings.explain_cli.choice();
-    opts.model = Some(settings.explain_model.clone()).filter(|m| !m.is_empty());
-    opts.explain_env = settings.explain_env.clone();
-    opts.kind_rules = settings.change_kinds.clone();
-    if let Some(env) = env {
-        opts.tmp = tmp_in(&env);
-        opts.env = env;
-    }
-    opts
-}
-
-/// A toast's title and body for a model CLI failure: the cause in one line, and the library's whole text for it (who was tried, why, what to do).
-pub fn failure_words(err: &ModelCliError) -> (String, String) {
-    let who = if err.cli == Cli::Omp { "omp" } else { "claude" };
-    let title: String = match (err.cli, err.reason) {
-        (_, Reason::Cancelled) => return ("Generation cancelled".to_owned(), format!("{} The walkthrough is unchanged.", err.explain())),
-        (_, Reason::NoModel) => "The model setting cannot be used".to_owned(),
-        (Cli::None, Reason::NotFound) => "Neither omp nor claude is on PATH".to_owned(),
-        (Cli::None, _) => "No model CLI can be used".to_owned(),
-        (_, Reason::NotFound) => format!("{who} is not on PATH"),
-        (Cli::Omp, Reason::NotSubscription) => "omp is not logged in with a subscription".to_owned(),
-        (_, Reason::NotSubscription) => "claude is not signed in with a subscription".to_owned(),
-        (_, Reason::NoToolsFlag) => format!("This {who} is too old"),
-        (_, Reason::ToolsNotOff) => format!("{who} still offers tools"),
-        (_, Reason::ProbeUnavailable) => "The tools check could not run".to_owned(),
-        (_, Reason::Timeout) => format!("{who} took too long"),
-        (_, Reason::Exit) => format!("{who} stopped with an error"),
-        (_, Reason::Envelope) => format!("{who} reported an error"),
-        (_, Reason::Empty) => format!("{who} gave no answer"),
-        (_, Reason::TooLarge) => format!("{who}\u{2019}s answer was too long"),
-        (_, Reason::Spawn) => format!("{who} could not start"),
-    };
-    (title, err.explain())
-}
-
-/// Who a run asks, as the library said it on the model call (`omp (provider/name)`, `claude (default model)`): "the model" where an event names no one.
-pub fn asked(p: &Progress) -> &str {
-    p.detail.as_deref().unwrap_or("the model")
-}
-
-/// The CLI as a person writes it.
-pub fn cli_word(cli: Cli) -> &'static str {
-    match cli {
-        Cli::Omp => "omp",
-        Cli::Claude => "claude",
-        Cli::None => "the model",
-    }
-}
-
-/// Who ran, for the outcome's toast: the CLI and the model that answered (`omp (anthropic/claude-opus-5-5)`, `claude (claude-opus-4-5)`), or just
-/// the CLI where it named no model.
-pub fn ran_with(outcome: &Outcome) -> String {
-    let cli = cli_word(outcome.cli);
-    outcome.model.as_deref().map_or_else(|| cli.to_owned(), |model| format!("{cli} ({model})"))
-}
-
-/// The label of one progress event, as the list says it.
-pub fn phase_label(p: &Progress) -> String {
-    match p.phase {
-        Phase::Resolve => "Resolve the change".to_owned(),
-        Phase::Diff => "Read the diff".to_owned(),
-        Phase::Select => "Choose the model CLI".to_owned(),
-        Phase::Call if p.attempt.unwrap_or(1) > 1 => format!("Ask {} again", asked(p)),
-        Phase::Call => format!("Ask {}", asked(p)),
-        Phase::Validate => "Check the answer".to_owned(),
-        Phase::Retry => format!("Retry: {}", p.detail.as_deref().unwrap_or("the answer failed its checks")),
-        Phase::Write => "Write the walkthrough".to_owned(),
-    }
-}
-
-impl ChangeView {
-    /// Whether a walkthrough file (a summary included) is what the view plays: replacing it needs the person's say.
-    pub fn has_walkthrough(&self) -> bool {
-        self.walkthrough.is_some()
-    }
-
-}
-
+use std::sync::mpsc::{self, RecvTimeoutError};
+use std::time::Instant;
 impl Rundr {
     /// `change.generate`: the front view's walkthrough is made. With a file already there the dialog asks first (`confirmed` is what
     /// its Danger button passes); without one the run starts at once.
@@ -267,7 +46,7 @@ impl Rundr {
         if v.is_commit() {
             return Err("the walkthrough covers all changes: choose All changes (space c) to make one".into());
         }
-        let (Some(change), true) = (v.change.clone(), v.ready_to_read()) else { return Err("there is no change to make a walkthrough of".into()) };
+        let (Some(change), true) = (v.subject.change.clone(), v.ready_to_read()) else { return Err("there is no change to make a walkthrough of".into()) };
         let existing = v.has_walkthrough();
         for effect in self.generation_send(&id, Event::Ask { existing, confirmed }) {
             match effect {
@@ -291,14 +70,14 @@ impl Rundr {
 
     /// The view `id`'s generation hears `event`.
     fn generation_send(&mut self, id: &str, event: Event<Worker>) -> Vec<Effect<Worker>> {
-        self.change_all_mut(id).map(|v| v.generation.send(event)).unwrap_or_default()
+        self.change_all_mut(id).map(|v| v.lesson.generation.send(event)).unwrap_or_default()
     }
 
     fn start_generation(&mut self, id: &str, change: rundr_explain::model::ResolvedChange, force: bool) {
         let root = rundr_settings::home_dir().join("explain");
         self.instructions_read(&change.repo_key);
         let cancel = Cancel::new();
-        let opts = options(change, &root, force, cancel.clone(), self.generate_env.clone(), &self.settings);
+        let opts = options(change, &root, force, cancel.clone(), self.changes.generate_env.clone(), &self.settings);
         let (send, rx) = mpsc::channel();
         self.host.spawn("rundr-generate", move |host| {
             let say = |msg: Msg| {
@@ -318,8 +97,8 @@ impl Rundr {
     /// "Cancel": the model is stopped (the library kills its process group) and the run ends with a toast saying so.
     pub fn change_generate_cancel(&mut self) {
         let Some(v) = self.change_front().map(str::to_owned).and_then(|id| self.change_all_mut(&id)) else { return };
-        if v.generation.send(Event::Cancel).iter().any(|e| matches!(e, Effect::Stop)) {
-            v.generation.stop();
+        if v.lesson.generation.send(Event::Cancel).iter().any(|e| matches!(e, Effect::Stop)) {
+            v.lesson.generation.stop();
         }
     }
 
@@ -327,18 +106,18 @@ impl Rundr {
     /// is going on.
     pub fn change_generate_pump(&mut self, tx: &mut Tx) -> bool {
         let mut changed = false;
-        let running: Vec<String> = self.changes.iter().filter(|(_, v)| v.all_ref().generation.running()).map(|(id, _)| id.clone()).collect();
+        let running: Vec<String> = self.changes.iter().filter(|(_, v)| v.all_ref().lesson.generation.running()).map(|(id, _)| id.clone()).collect();
         for id in running {
             let mut ended = None;
             // A headless run (a scene) steps its clock faster than a worker runs, so the poll gives the worker a moment to say something
             // before it goes on: what a script presses and `--at` stops at is then where the run really is.
-            let mut wait = crate::scenes::requested() && self.change_all_mut(&id).is_some_and(|v| matches!(&v.generation.state, State::Running { worker, .. } if worker.simulated.is_none()));
+            let mut wait = crate::scenes::requested() && self.change_all_mut(&id).is_some_and(|v| matches!(&v.lesson.generation.state, State::Running { worker, .. } if worker.simulated.is_none()));
             while let Some(v) = self.change_all_mut(&id) {
-                let State::Running { worker, .. } = &v.generation.state else { break };
+                let State::Running { worker, .. } = &v.lesson.generation.state else { break };
                 match worker.look(std::mem::take(&mut wait)) {
                     Look::Said(p) => {
                         changed = true;
-                        v.generation.send(Event::Said(p));
+                        v.lesson.generation.send(Event::Said(p));
                     }
                     Look::Ended(result) => {
                         changed = true;
@@ -358,7 +137,7 @@ impl Rundr {
 
     /// What `walkthrough.json` in `dir` holds, held to the diff of view `id` (the store's read: steps that do not fit it are dropped).
     fn walkthrough_in(&self, id: &str, dir: Option<&Path>) -> std::io::Result<Option<rundr_explain::model::Walkthrough>> {
-        let (Some(dir), Some(index)) = (dir, self.changes.get(id).map(ChangeView::all_ref).and_then(|v| v.index.as_ref())) else { return Ok(None) };
+        let (Some(dir), Some(index)) = (dir, self.changes.get(id).map(ChangeView::all_ref).and_then(|v| v.subject.index.as_ref())) else { return Ok(None) };
         rundr_explain::store::read_walkthrough(dir, index)
     }
 
@@ -382,8 +161,8 @@ impl Rundr {
                     let Some(v) = self.change_all_mut(id) else { return };
                     v.install_walkthrough(written);
                     v.mode = Mode::Walkthrough;
-                    v.seq.reset();
-                    v.search.open = false;
+                    v.nav.seq.reset();
+                    v.nav.search.open = false;
                     v.reset_layers();
                     v.unwatch();
                     if let Some(ui) = self.ui.change.get_mut(id) {
@@ -449,7 +228,7 @@ impl Rundr {
     pub fn change_generate_stop_all(&mut self) {
         let deadline = Instant::now() + QUIT_WAIT;
         for v in self.changes.values_mut().map(ChangeView::all_mut) {
-            for effect in v.generation.send(Event::Dropped) {
+            for effect in v.lesson.generation.send(Event::Dropped) {
                 let Effect::Release(worker) = effect else { continue };
                 worker.cancel.cancel();
                 if worker.simulated.is_some() {
@@ -466,4 +245,11 @@ impl Rundr {
             }
         }
     }
+}
+
+/// What the process says about where `claude` is looked for: `RUNDR_TEST_CLAUDE_DIR` names the one folder that is the generator's whole `PATH`
+/// and `HOME`; without it the library's own default (this process's environment) is used. Read only for a scene or a test
+/// ([`crate::scenes::seam`]): a normal launch ignores it.
+pub fn env_from_process() -> Option<Vec<(String, String)>> {
+    env_from(crate::scenes::seam(CLAUDE_DIR_VAR))
 }

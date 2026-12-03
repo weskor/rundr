@@ -47,6 +47,7 @@ pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>) {
             Overlay::TellNotes(p) => layer.extend(crate::change::tell::dialog(s, crate::change::pal(s), p)),
             Overlay::FindFiles => rundr_feature_find_files::view::dialog(s, k, layer),
             Overlay::SendRefused => layer.extend(super::send_refused::dialog(s, theme::pal(k.dark))),
+            Overlay::HeldEdit => layer.extend(super::held_edit::dialog(s, theme::pal(k.dark))),
             Overlay::WhyTerminal => layer.extend(super::why_terminal::dialog(s, theme::pal(k.dark))),
             Overlay::Peek { address } => layer.extend(peek(s, cx, k, address)),
         }

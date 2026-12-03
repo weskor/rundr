@@ -3,7 +3,7 @@
 //   machines       every module listed in machines.txt (`path | table test | note`) exports a `State` (or `Phase`, or `Nav`), a `pub enum Event` and a `pub fn step`, and has
 //                  a transition-table test: a file that calls `machine_table::check(` in a test named `every_state_meets_every_event`
 //   undeclared     a module that looks like a machine (an `enum Event` and a `fn step(` in the same non-test file) that machines.txt does not list
-//   flags          a field that is a bool in a phase's name (`pending`, `loading`, `running`, `checking`, ...) in non-test code of app/src and crates/features: today's are the known flag-encoded
+//   flags          a field that is a bool in a phase's name (`pending`, `loading`, `running`, `checking`, ...) in non-test code of app/src, crates/features and crates/rundr-change (the model that came out of app/src/change): today's are the known flag-encoded
 //                  behaviours of the inventory, a ratchet per file (machines-flags.txt, `path | count | note`). A new one fails: make the behaviour a machine; the count can only
 //                  go down (a conversion lowers it: run with --update).
 // Usage: scripts/guardrails.sh machines [-v] [--update [--allow-raise]]
@@ -60,7 +60,7 @@ for (const file of files()) {
   if (/\benum\s+Event\b/.test(bare) && /\bfn\s+step\s*\(/.test(bare) && !listed.has(file)) {
     report.error(`${file}: looks like a state machine (an \`enum Event\` and a \`fn step\`) and is not in ${LIST}: list it with its transition-table test`);
   }
-  if (file.startsWith("app/src/") || file.startsWith("crates/features/")) {
+  if (file.startsWith("app/src/") || file.startsWith("crates/features/") || file.startsWith("crates/rundr-change/")) {
     const lineOf = lineIndex(src);
     const hits = [...bare.matchAll(FLAG)];
     if (hits.length) {
@@ -78,19 +78,22 @@ for (const file of files()) {
 // ---- the flags that are left ----------------------------------------------------------------------------------------------------------------
 // What each file's flags are, for a new line of the ratchet file (an existing line keeps its own note): the inventory's verdicts.
 const NOTES = {
+  "crates/rundr-change/src/commitpick.rs": "a picker row's done: every line of the commit that counts is seen, derived from the coverage (leave)",
+  "crates/rundr-change/src/discuss.rs": "request discussions: forced and running, as the watcher's slots (convert with the watcher)",
+  "crates/rundr-change/src/lib.rs": "ChangeUi.open and the search's open: whether the view exists for the space, persisted, and whether `/` is typing (leave)",
   "app/src/change/commitpick.rs": "the source picker's listing: open and done (convert with the review source)",
-  "app/src/change/cover.rs": "coverage save: the failing latch, shared by every view of a session (convert)",
+  "crates/rundr-change/src/cover.rs": "coverage save: the failing latch, shared by every view of a session (convert)",
   "app/src/change/diagram.rs": "the diagram's own draw loop: playing is a clock, no modes (leave)",
-  "app/src/change/files.rs": "Review's file list: stale and busy beside its loading state (convert with the review source)",
-  "app/src/change/fixture.rs": "a scene's stale-walkthrough data (leave: fixture)",
-  "app/src/change/mod.rs": "the view's open, started and moved: the dwell gate and the open view (convert: the dwell gate)",
+  "crates/rundr-change/src/files.rs": "Review's file list: stale and busy beside its loading state (convert with the review source)",
+  "crates/rundr-change/src/fixture.rs": "a scene's stale-walkthrough data (leave: fixture)",
+  "crates/rundr-change/src/parts.rs": "the view's started and moved: the dwell gate (convert: the dwell gate)",
   "app/src/change/excerpt.rs": "a stale excerpt: derived from the diff, no mode (leave)",
-  "app/src/change/notes.rs": "notes save: the failing latch (convert with cover)",
+  "crates/rundr-change/src/notes.rs": "notes save: the failing latch (convert with cover)",
   "app/src/change/notices.rs": "a notice's busy mark: derived each frame from the view (leave)",
   "app/src/change/plan.rs": "the walkthrough plan's refetch: stale beside PlanState (convert)",
   "app/src/change/refresh.rs": "the range's freshness: checking and refreshing, a check superseded by a refresh stays checking (convert)",
   "app/src/change/uncommitted.rs": "the working tree's freshness: probing, behind and reloading (convert)",
-  "app/src/change/walk.rs": "walkthrough playback: playing and closing beside the voice fields (convert)",
+  "crates/rundr-change/src/walk.rs": "walkthrough playback: playing and closing beside the voice fields (convert)",
   "app/src/core_sync.rs": "a fact about a terminal's folder, not a phase (leave)",
   "crates/features/files/src/lib.rs": "FilesUi.open: whether the pane's tab exists, persisted (leave)",
   "app/src/folders.rs": "the folder watcher's one start (leave)",

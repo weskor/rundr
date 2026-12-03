@@ -2,11 +2,12 @@
 //! a thread and what is only listed, the mark in column A, the jumps, the toggle and its setting, the folds, what a refresh does to the places, what the
 //! discussion leaves alone (coverage, notes), how a thread draws (who, when, replies, a folded line, safe text) and the Overview's list.
 
-use super::discuss::{self, fold_words, plain_text, replies_words, unresolved_words};
-use super::fixture_discuss as fx;
-use super::rows::Row;
+use rundr_change::discuss::{fold_words, plain_text, replies_words, unresolved_words};
+use rundr_change::fixture_discuss as fx;
+use rundr_change::rows::Row;
 use super::tests::{runtime, scene, without_code_marks};
-use super::{ChangeView, Mode};
+use super::ChangeView;
+use rundr_change::Mode;
 use crate::state::Rundr;
 use rune::{Runtime, Tx};
 use rundr_explain::discussion::Why;
@@ -16,12 +17,12 @@ fn view(s: &Rundr) -> &ChangeView {
 }
 
 fn thread_rows(v: &ChangeView) -> Vec<Row> {
-    v.rows.iter().copied().filter(|r| matches!(r, Row::Thread { .. })).collect()
+    v.body.rows.iter().copied().filter(|r| matches!(r, Row::Thread { .. })).collect()
 }
 
 /// The place of the line numbered `no` on the new side (or the old, for a removed line) in the kit's numbers: file, hunk, line.
 fn line_at(v: &ChangeView, f: usize, new: bool, no: u32) -> (u32, u32, u32) {
-    for (h, hunk) in v.diff.files()[f].hunks.iter().enumerate() {
+    for (h, hunk) in v.body.diff.files()[f].hunks.iter().enumerate() {
         for (i, l) in hunk.lines.iter().enumerate() {
             if (new && l.new == Some(no)) || (!new && l.old == Some(no) && l.new.is_none()) {
                 return (f as u32, h as u32, i as u32);
@@ -33,7 +34,7 @@ fn line_at(v: &ChangeView, f: usize, new: bool, no: u32) -> (u32, u32, u32) {
 
 /// The row of the line (or, in the split layout, of the pair that holds it).
 fn row_of(v: &ChangeView, (f, h, i): (u32, u32, u32)) -> usize {
-    v.rows
+    v.body.rows
         .iter()
         .position(|r| match *r {
             Row::Line { f: rf, h: rh, i: ri } if (rf, rh) == (f, h) => ri == i || (v.drawn_split() && v.pair_at(f as usize, h as usize, ri).lines().any(|x| x == i)),
@@ -72,7 +73,7 @@ fn a_thread_is_a_row_under_the_line_it_is_on_among_the_notes_and_the_rest_of_the
     // Each is the row right after its line: the added line it is on, the removed line for a thread on the old side, the other file's line.
     for (t, place) in [(0, line_at(v, 0, true, 10)), (1, line_at(v, 0, false, 13)), (2, line_at(v, 0, true, 41)), (3, line_at(v, 1, true, 31))] {
         let at = row_of(v, place);
-        assert_eq!(v.rows[at + 1], Row::Thread { f: place.0, h: place.1, t }, "thread {t} under its line");
+        assert_eq!(v.body.rows[at + 1], Row::Thread { f: place.0, h: place.1, t }, "thread {t} under its line");
     }
     // The ones that are not on a line of this change are in the list and in no row: a line changed since, a file this change does not touch, the
     // request as a whole.
@@ -93,7 +94,7 @@ fn in_the_split_layout_a_thread_is_the_row_under_the_pair_that_holds_its_line() 
     assert_eq!(thread_rows(v).len(), 4);
     for (t, place) in [(0, line_at(v, 0, true, 10)), (1, line_at(v, 0, false, 13)), (2, line_at(v, 0, true, 41)), (3, line_at(v, 1, true, 31))] {
         let at = row_of(v, place);
-        assert_eq!(v.rows[at + 1], Row::Thread { f: place.0, h: place.1, t }, "thread {t} under the pair of its line");
+        assert_eq!(v.body.rows[at + 1], Row::Thread { f: place.0, h: place.1, t }, "thread {t} under the pair of its line");
     }
 }
 
@@ -112,7 +113,7 @@ fn threads_are_in_no_row_while_their_places_are_not_known_and_come_back_when_the
     assert_eq!(v.discuss.unresolved(), 5, "the figure is the request's, placed or not");
     // Placed for it again (a new answer).
     {
-        let index = view(&s).index.clone().unwrap();
+        let index = view(&s).subject.index.clone().unwrap();
         let t = s.requests.talks.get_mut("sp1").unwrap();
         t.placed_for = Some((index.base.clone(), index.head.clone()));
         t.placements = fx::placements(&index);
@@ -125,7 +126,7 @@ fn threads_are_in_no_row_while_their_places_are_not_known_and_come_back_when_the
 #[test]
 fn a_refresh_that_changes_the_range_takes_the_threads_off_the_rows_until_they_are_placed_for_it() {
     let mut s = scene("d-refresh", "change-discussion");
-    let loaded = super::fixture::loaded(&rundr_settings::home_dir().join("explain"), super::fixture::Seed::default());
+    let loaded = rundr_change::fixture::loaded(&rundr_settings::home_dir().join("explain"), rundr_change::fixture::Seed::default());
     s.changes.get_mut("sp1").unwrap().fill(loaded, None);
     let v = view(&s);
     assert!(thread_rows(v).is_empty(), "the numbers the threads sat by were the old range's");
@@ -148,7 +149,7 @@ fn the_words_of_the_folds_the_replies_the_figure_and_a_note_quoted_in_a_list() {
     assert_eq!((replies_words(1), replies_words(3)), ("1 reply".to_owned(), "3 replies".to_owned()));
     assert_eq!(unresolved_words(4), "4 unresolved");
     assert_eq!(plain_text("Naming `section` **twice**:\n\n```rust\nlet a = 1;\n```\n\n![shot](https://example.com/a.png)"), "Naming section twice: let a = 1; shot");
-    assert_eq!(discuss::outdated_words(Why::Changed), "Outdated: the line was changed after it was written");
+    assert_eq!(rundr_change::discuss::outdated_words(Why::Changed), "Outdated: the line was changed after it was written");
 }
 
 // ---- what it leaves alone ----------------------------------------------------------------------------------------------------------------
@@ -159,15 +160,15 @@ fn threads_change_no_figure_of_the_reading_and_are_never_written_into_the_notes(
     let without = scene("d-alone-none", "change-review");
     let (a, b) = (view(&with).total(), view(&without).total());
     assert_eq!((a.lines_total, a.lines_seen, a.hunks_total, a.hunks_viewed), (b.lines_total, b.lines_seen, b.hunks_total, b.hunks_viewed), "coverage is the diff's, not the discussion's");
-    assert!(view(&with).notes.all().is_empty(), "no thread is a note");
+    assert!(view(&with).writing.notes.all().is_empty(), "no thread is a note");
     // A note written beside threads is the person's alone: the notes file holds it and nothing of the forge's.
     let mut s = scene("d-notes", "change-discussion");
     let v = s.changes.get_mut("sp1").unwrap();
     let place = line_at(v, 0, true, 10);
-    let target = super::note::Target::Lines { f: place.0, h: place.1, start: place.2, end: place.2 };
+    let target = rundr_change::note::Target::Lines { f: place.0, h: place.1, start: place.2, end: place.2 };
     v.compose_open(target, None);
     assert!(v.compose_save("my own words", 1.0).is_some());
-    v.notes.flush().unwrap();
+    v.writing.notes.flush().unwrap();
     let files: Vec<std::path::PathBuf> = walk(&rundr_settings::home_dir().join("explain")).into_iter().filter(|p| p.file_name().is_some_and(|n| n == "notes.json")).collect();
     assert_eq!(files.len(), 1, "one notes file");
     let text = std::fs::read_to_string(&files[0]).unwrap();
@@ -177,7 +178,7 @@ fn threads_change_no_figure_of_the_reading_and_are_never_written_into_the_notes(
     }
     // A thread and a note on one line: the thread first, then the note, then the next line.
     let at = row_of(view(&s), place);
-    assert!(matches!(view(&s).rows[at + 1], Row::Thread { t: 0, .. }) && matches!(view(&s).rows[at + 2], Row::Saved { .. }));
+    assert!(matches!(view(&s).body.rows[at + 1], Row::Thread { t: 0, .. }) && matches!(view(&s).body.rows[at + 2], Row::Saved { .. }));
 }
 
 fn walk(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
@@ -200,7 +201,7 @@ fn a_commits_view_and_the_uncommitted_changes_have_no_threads_of_their_own() {
     let mut s = scene("d-commit", "change-discussion");
     let mut tx = Tx::default();
     // The range's view keeps them when a commit is shown (parked), and the commit's own has none.
-    s.change_pick_source("sp1", super::commits::Pick::Commit(super::fixture_commits::B.to_owned()), &mut tx).ok();
+    s.change_pick_source("sp1", rundr_change::commits::Pick::Commit(super::fixture_commits::B.to_owned()), &mut tx).ok();
     if let Some(v) = s.changes.get("sp1").filter(|v| v.is_commit()) {
         assert!(thread_rows(v).is_empty() && v.discuss.list.is_empty());
         assert_eq!(v.all_ref().discuss.list.len(), 7, "the range's view still has them");

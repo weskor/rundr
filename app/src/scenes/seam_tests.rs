@@ -1,5 +1,6 @@
 use super::seam_from;
-use crate::change::{dwell, generate, walk};
+use rundr_change::generate;
+use rundr_change::{dwell, walk};
 
 /// An environment where every seam is set to something that would change what the app does.
 fn set(name: &str) -> Option<String> {

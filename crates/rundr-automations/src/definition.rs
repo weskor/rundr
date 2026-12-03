@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use crate::events;
 use crate::model::{Action, Approval, Definition, Mode, Ms, Override, Request, Scope, Settings, Source, Status, Target, Times, Trigger, new_id};
-use crate::prompt::{self, FIELDS};
+use crate::prompt;
 use crate::script;
 use crate::timer;
 
@@ -16,7 +16,13 @@ pub const OUTSIDE: &str = "changed outside rundr: review and resume";
 /// a change to them cannot make an agent do something else.
 pub fn seal(def: &Definition) -> String {
     use sha2::{Digest, Sha256};
-    let parts = serde_json::json!({ "trigger": def.trigger, "action": def.action, "mode": def.mode, "scope": def.scope, "directory": def.directory });
+    let mut parts = serde_json::json!({ "trigger": def.trigger, "action": def.action, "mode": def.mode, "scope": def.scope, "directory": def.directory });
+    // What the core does for a fresh agent and after a send is part of what the automation does; left out while off, so every seal made before they existed still holds.
+    for (key, on) in [("waitTurn", def.wait_turn), ("tellParent", def.tell_parent)] {
+        if on {
+            parts[key] = serde_json::json!(true);
+        }
+    }
     let hash = Sha256::digest(crate::text::canonical(&parts).as_bytes());
     hash.iter().take(12).map(|b| format!("{b:02x}")).collect()
 }
@@ -127,14 +133,14 @@ fn check_to(to: Option<&Target>) -> Result<(), String> {
     }
 }
 
-/// A `{name}` in a prompt that is not a known field is left as typed, but one that looks like a field and is misspelt is an error, with the fields offered. Fields that need an event need an event
-/// trigger, and a field must be one the trigger's source has (`{job}` is not in an agent's event).
+/// A pair of braces in a prompt that is shaped like a field (`{}`, `{login}`, `{Login}`) is a field: an empty pair or a word that is not one is an error, with the fields offered, and nothing with a
+/// placeholder in it is ever sent. Fields that need an event need an event trigger, and a field must be one the trigger's source has (`{job}` is not in an agent's event).
 fn check_fields(text: &str, trigger: &Trigger) -> Result<(), String> {
     let is_event = matches!(trigger, Trigger::Event { .. });
+    if let Some(problem) = prompt::brace_problems(text) {
+        return Err(problem);
+    }
     for name in prompt::names(text) {
-        if !FIELDS.iter().any(|(n, _)| *n == name) {
-            return Err(format!("{{{name}}} is not a field: the fields are {}", FIELDS.iter().map(|(n, _)| format!("{{{n}}}")).collect::<Vec<_>>().join(", ")));
-        }
         if !is_event {
             // Timers have no event data; a field would stay empty.
             return Err(format!("{{{name}}} needs an event trigger: a timer has no event data"));
@@ -200,6 +206,8 @@ pub fn make(request: Request, maker: &Maker<'_>, settings: &Settings, paused: bo
         mode,
         catch_up,
         max_runs: request.max_runs,
+        wait_turn: request.wait_turn.unwrap_or(false),
+        tell_parent: request.tell_parent.unwrap_or(false),
         status,
         source: maker.source.clone(),
         approval,

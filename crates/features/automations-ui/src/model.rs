@@ -49,6 +49,19 @@ pub struct Waiting {
     pub why: rundr_automations::gate::Why,
 }
 
+/// The messages of an automation that are held for the person for one terminal (wait mode): where, what, and what the person may do with them.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Held {
+    pub workspace: String,
+    pub workspace_name: String,
+    pub terminal: String,
+    /// How many messages are held for that terminal in all (they go together as one), and the text that would be sent.
+    pub count: usize,
+    pub text: String,
+    pub phase: rundr_automations::engine::HeldPhase,
+    pub failure: Option<String>,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Row {
     pub id: String,
@@ -71,6 +84,8 @@ pub struct Row {
     pub unavailable: Option<String>,
     /// A message of it waits to be typed into a workspace's terminal (or a fresh agent's tab started there): the first workspace of the rows shown.
     pub waiting: Option<Waiting>,
+    /// A message of it is held for the person (wait mode): the first terminal that holds one.
+    pub held: Option<Held>,
     /// An active automation that waits for an event: OpenCode's "Live".
     pub live: bool,
     /// Seen from one workspace: it is switched off there / it has its own version there.
@@ -230,6 +245,7 @@ pub fn groups(engine: &Engine, filter: &Filter) -> Vec<Group> {
             last_outcome: newest.and_then(|(_, i)| i.last_outcome),
             unavailable: shown_info.and_then(|i| i.unavailable.clone()),
             waiting: shown.iter().find_map(|(w, _)| engine.waiting_why(&w.key, &def.id).map(|why| Waiting { key: w.key.clone(), workspace: w.name.clone(), why })),
+            held: engine.held().into_iter().find(|h| h.items.iter().any(|i| i.automation == def.id)).map(|h| Held { workspace: h.workspace, workspace_name: h.workspace_name, terminal: h.terminal, count: h.items.len(), text: h.text, phase: h.phase, failure: h.failure }),
             live: matches!(def.trigger, Trigger::Event { .. }) && dot == Dot::Active,
             off: seen_from.is_some() && lines.iter().any(|l| seen_from == Some(l.key.as_str()) && l.off),
             customised: seen_from.is_some() && lines.iter().any(|l| seen_from == Some(l.key.as_str()) && l.customised),
@@ -294,6 +310,8 @@ pub struct Line {
     pub exit: Option<i32>,
     /// The event happened while the automation was not listening and was still true when it listened again (rundr's replay): the history says so.
     pub replayed: bool,
+    /// The text went into an agent that was no longer at rest (it said `done` when rundr looked, and something else when the text went in): the history marks it with a warning.
+    pub warned: bool,
 }
 
 /// The event of a history entry in words.
@@ -321,7 +339,7 @@ pub fn history(engine: &Engine, workspaces: &[(String, String)], automation: Opt
             if automation.is_some_and(|a| a != run.automation) {
                 continue;
             }
-            out.push(Line { at: run.at, workspace: name.clone(), automation: run.automation.clone(), name: run.name.clone(), event: event_words(&run), outcome: run.outcome, output: run.output.clone(), sent: run.sent.clone(), to: run.to.clone(), exit: run.exit, replayed: run.replayed });
+            out.push(Line { at: run.at, workspace: name.clone(), automation: run.automation.clone(), name: run.name.clone(), event: event_words(&run), outcome: run.outcome, output: run.output.clone(), sent: run.sent.clone(), to: run.to.clone(), exit: run.exit, replayed: run.replayed, warned: run.delivered.as_ref().is_some_and(|d| d.changed) });
         }
     }
     out.sort_by_key(|line| std::cmp::Reverse(line.at));

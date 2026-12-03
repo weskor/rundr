@@ -6,7 +6,8 @@
 //! What the page does is in `change::read` (its cursor, its keys, the dwell that counts an excerpt as seen, the question that is typed to
 //! the agent): this file draws it.
 
-use super::caveat;
+use super::ext::*;
+use rundr_ui::caveat;
 use super::diagram::{self, Frame};
 use rundr_ui::mermaid_view;
 use super::read::{self, Stop};
@@ -35,17 +36,17 @@ const SMALL: rune::TextStyle = rune::TextStyle::new(11.0, 440.0).lh(16.0).featur
 
 /// The width the page's content has: the column the last layout reported less the sides, at most OpenCode's 696.
 fn page_width(v: &ChangeView) -> f32 {
-    if v.main_w > 0.0 { (v.main_w - 2.0 * SIDE).clamp(240.0, CONTENT_W) } else { CONTENT_W }
+    if v.views.main_w > 0.0 { (v.views.main_w - 2.0 * SIDE).clamp(240.0, CONTENT_W) } else { CONTENT_W }
 }
 
 /// Read: the list and the page (or, where the card is narrow, the page under a header that holds the steps as a button).
 pub fn build(s: &Rundr, v: &ChangeView, p: &'static Pal, space: &str, layer: &mut Vec<El>, layout: WalkLayout) -> El {
     let keys = if layout == WalkLayout::Read { ["read-prev", "read-next-step"] } else { ["walk-prev", "walk-next"] };
     let listed = stepsview::list_shown(v);
-    let rest = v.walk.closing && !v.rest().is_empty();
+    let rest = v.lesson.walk.closing && !v.rest().is_empty();
     let key = space.to_owned();
     let page = v.read_page();
-    let frame = v.read.frame.clone();
+    let frame = v.views.read.frame.clone();
     let cell = frame.scroll.clone();
     let content = if rest { rest_page(s, v, p) } else { step_page(s, v, p, space) };
     let viewport = col().w_full().grow(1.0).min_h(0.0).fill(p.bg_base).on_scroll_offset(move |pos: ScrollPos| cell.set([pos.offset[1], pos.max[1], pos.viewport[1]])).drawn_rect_into(&frame.view);
@@ -74,7 +75,7 @@ fn folded_head(s: &Rundr, v: &ChangeView, p: &'static Pal, layer: &mut Vec<El>, 
 /// The speaker: speak this step (where the system speaks). A press leaves the keys with the view.
 fn speaker(s: &Rundr, v: &ChangeView, p: &Pal) -> Option<El> {
     crate::speech::supported().then(|| {
-        let speaking = v.walk.playing;
+        let speaking = v.lesson.walk.playing;
         let label = if speaking { "Pause narration" } else { "Speak this step" };
         let b = icon_button(p, "read-speak", if s.settings.speak_narration { &rundr_ui::icons::SPEAKER } else { &rundr_ui::icons::SPEAKER_MUTED }, label, 28.0, speaking).on_press_tx(|s: &mut Rundr, tx: &mut Tx| {
             s.run("change.walk", json!({ "to": "play" }), tx);
@@ -86,7 +87,7 @@ fn speaker(s: &Rundr, v: &ChangeView, p: &Pal) -> Option<El> {
 
 /// The page of the step on screen.
 fn step_page(s: &Rundr, v: &ChangeView, p: &'static Pal, space: &str) -> El {
-    let n = v.walk.step.min(v.steps().len().saturating_sub(1));
+    let n = v.lesson.walk.step.min(v.steps().len().saturating_sub(1));
     let step = &v.steps()[n];
     let width = page_width(v);
     let mut page = col().key("read-page").w_full().max_w(width).pt(SIDE).pb(40.0).gap(GAP);
@@ -115,8 +116,8 @@ fn step_page(s: &Rundr, v: &ChangeView, p: &'static Pal, space: &str) -> El {
 /// (see `mermaid_view`), the prose around it as plain as it was; a narration with no such block is one paragraph.
 fn head(s: &Rundr, v: &ChangeView, p: &Pal, space: &str, n: usize, step: &Step, width: f32) -> El {
     let nk = kit(p);
-    let word = v.walk.word();
-    let lit = if s.speech.available() && v.walk.playing { usize::try_from(word).ok().and_then(|i| v.walk.schedule().and_then(|sc| sc.words.get(i))) } else { None };
+    let word = v.lesson.walk.word();
+    let lit = if s.speech.available() && v.lesson.walk.playing { usize::try_from(word).ok().and_then(|i| v.lesson.walk.schedule().and_then(|sc| sc.words.get(i))) } else { None };
     // A run of the narration that starts at `offset` in it.
     let paragraph = |run: &str, offset: usize, key: String| {
         let lit = lit.map(|w| w.range.clone()).filter(|r| r.start >= offset && r.end <= offset + run.len()).map(|r| r.start - offset..r.end - offset);
@@ -129,7 +130,7 @@ fn head(s: &Rundr, v: &ChangeView, p: &Pal, space: &str, n: usize, step: &Step, 
         };
         prose.wrap().key(key).max_w(width)
     };
-    let site = mermaid_view::Site { panes: &v.mermaid, home: mermaid_view::Home::Change, ui: Some(&super::richview::BLOCKS), k: nk, style: markdown_style(p, p.text, width), space, scope: format!("read-{n}"), width };
+    let site = mermaid_view::Site { panes: &v.views.mermaid, home: mermaid_view::Home::Change, ui: Some(&rundr_ui::richview::BLOCKS), k: nk, style: markdown_style(p, p.text, width), space, scope: format!("read-{n}"), width };
     let head = col().key("read-head").w_full().gap(12.0).child(text(step.title.clone()).font(HEAD).color(p.text).wrap().key("read-title").max_w(width));
     match site.flow::<Rundr>(&step.narration, |range, i| paragraph(&step.narration[range.clone()], range.start, if i == 0 { "read-prose".to_owned() } else { format!("read-prose-{i}") })) {
         Some(runs) => head.children(runs),
@@ -163,7 +164,7 @@ fn callout(p: &Pal, look: &StepLook) -> El {
 
 /// "Map · 6 nodes": a collapsible row like OpenCode's "Edited 4 files ▾" (13 muted and the triangle), the diagram at this step's state under it while it is open.
 fn map(s: &Rundr, v: &ChangeView, p: &'static Pal, n: usize, width: f32) -> Option<El> {
-    let w = v.walkthrough.as_ref().filter(|w| !w.nodes.is_empty())?;
+    let w = v.lesson.walkthrough.as_ref().filter(|w| !w.nodes.is_empty())?;
     let open = s.settings.walk_map;
     let words = format!("Map \u{b7} {} node{}", w.nodes.len(), if w.nodes.len() == 1 { "" } else { "s" });
     let head = leaves_keys(
@@ -189,12 +190,12 @@ fn map(s: &Rundr, v: &ChangeView, p: &'static Pal, n: usize, width: f32) -> Opti
     let mut section = col().key("read-map").w_full().gap(8.0).child(head);
     if open {
         let nk = kit(p);
-        let column = if v.main_h > 0.0 { v.main_h } else { 600.0 };
+        let column = if v.views.main_h > 0.0 { v.views.main_h } else { 600.0 };
         let need = v.need(width, column);
         let height = need.full.clamp(160.0, 480.0);
-        if let (Some(placed), Some(total)) = (v.placed([width, height]), v.walk.schedule().map(|sc| sc.total)) {
+        if let (Some(placed), Some(total)) = (v.placed([width, height]), v.lesson.walk.schedule().map(|sc| sc.total)) {
             // At rest at the start of the step, its edges are whole.
-            let frame = Frame { walkthrough: w, plan: &v.plan, step: n, t: 0.0, total, playing: false };
+            let frame = Frame { walkthrough: w, plan: &v.lesson.plan, step: n, t: 0.0, total, playing: false };
             let drawing = diagram::draw(&placed, &frame, nk);
             let stage = col().key("read-map-stage").w_full().h(height).fill(p.bg_base).radius(rundr_ui::tokens::radius::CONTROL).clip_rounded(rundr_ui::tokens::radius::CONTROL).edge(p.border);
             section = section.child(if placed.scrolls() { stage.child(col().key("read-map-pan").w_full().grow(1.0).min_h(0.0).scroll_xy().child(drawing)) } else { stage.child(drawing) });
@@ -315,7 +316,7 @@ fn footer(v: &ChangeView, p: &Pal, rest: bool) -> El {
     });
     let next = if to == "finish" { rundr_ui::widgets::tip(next, "Opens Review with the summary") } else { rundr_ui::widgets::tip(next, "The next page").help_keys(["l"]) };
     let mut bar = row().key("read-footer").w_full().pt(8.0).gap(8.0).center_y();
-    if rest || v.walk.step > 0 {
+    if rest || v.lesson.walk.step > 0 {
         let previous = rundr_ui::buttons::ghost_button(p, "read-previous", "Previous").on_press_tx(|s: &mut Rundr, tx: &mut Tx| s.run("change.walk", json!({ "to": "previous" }), tx));
         bar = bar.child(rundr_ui::widgets::tip(previous, "The previous page").help_keys(["h"]));
     }
@@ -379,7 +380,7 @@ pub fn rest_page(s: &Rundr, v: &ChangeView, p: &'static Pal) -> El {
             .center_y()
             .child(heading(p, "title", &group.title))
             .child(text(plural(group.files.len(), "file", "files")).font(UI).color(p.muted).single_line().key("count"))
-            .children(v.appended_caveat(g).map(|what| caveat::mark(kit(p), caveat::KEY_APPENDED, what)));
+            .children(v.appended_caveat(g).map(|what| caveat::mark(kit(p), rundr_change::caveat::KEY_APPENDED, what)));
         page = page.child(col().key(format!("rest-card-group-{g}")).w_full().gap(4.0).child(head).child(text(group.note.clone()).font(UI).color(p.muted).wrap().w_full().key("note")).child(list));
     }
     page = page.child(footer(v, p, true));

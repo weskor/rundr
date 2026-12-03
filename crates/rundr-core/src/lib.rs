@@ -58,6 +58,7 @@ pub mod fake;
 mod fake_tests;
 pub mod git;
 pub mod geometry;
+pub mod calls;
 pub mod hc;
 pub mod layout;
 pub mod layout_sync;

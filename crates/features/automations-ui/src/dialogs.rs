@@ -30,7 +30,7 @@ pub fn all<H: AutosView>(s: &H, p: &'static Pal, win: [f32; 2]) -> Vec<El> {
 fn resume<H: AutosView>(s: &H, p: &'static Pal, win: [f32; 2], id: &str) -> Vec<El> {
     let name = autos_engine(s).and_then(|e| e.definitions().iter().find(|d| d.id == id).map(|d| d.name.clone())).unwrap_or_default();
     let spec = Spec::new("automations-resume", format!("Resume \u{201c}{name}\u{201d}?"), DialogSize::Normal, dismiss::<H>)
-        .body(plain(p, "resume-detail", "This automation presses Enter after it types: the agent then acts on the message without you. Resume it only if you want that."))
+        .body(plain(p, "resume-detail", "This automation sends its message with Enter: the agent then acts on it without you. Resume it only if you want that."))
         .own_keys()
         .button(focusable(p, cancel_tx::<H>(p, "resume-cancel", "Cancel")).autofocus())
         .button(focusable(p, primary(p, "resume-ok", "Resume and let it press Enter", |s: &mut H, tx: &mut Tx| autos_event(s, mode::Event::ConfirmResume, tx))));

@@ -1,16 +1,18 @@
-//! A fake app around the engine: it carries out what the engine asks (a prepare job, typing, a new agent, a notification, a shell command, a look at the terminals) with fakes, records
-//! it, and feeds the answers back, so a test reads "event in, exact text typed". The clock is the test's.
+//! A fake app around the engine: it carries out what the engine asks (a prepare job, a send, a new agent, a notification, a shell command, a look at the terminals) with fakes, records
+//! it, and feeds the answers back, so a test reads "event in, exact text sent". The clock is the test's. The fake terminals answer as herdr-core does: a blocked one is refused first, with `if: "idle"`
+//! (an agent that said `idle`) anything but an idle word is refused, and with none (an agent that said `done`: the core has no `if` for it) the text goes in whatever the word is now.
 #![allow(dead_code)]
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
-use rundr_automations::deliver::{Reach, View};
+use rundr_automations::deliver::{First, Reach, Spawned, View};
 use rundr_automations::engine::{Act, Engine, Input, Output};
-use rundr_automations::model::{Event, Ms};
+use rundr_automations::gate::{Ask, Cause, Why};
+use rundr_automations::report::Rest;
+use rundr_automations::model::{Delivered, Event, Ms, TurnEnd};
 use rundr_automations::script::Space;
-use rundr_automations::screen::Screen;
 use rundr_automations::store::Store;
 use rundr_automations::work::{self, Context};
 use rundr_automations::workspace::Workspace;
@@ -52,38 +54,40 @@ impl Context for Fake {
     }
 }
 
+/// One `terminal.send` the engine asked for.
 #[derive(Debug, PartialEq)]
 pub struct Typed {
     pub workspace: String,
     pub terminal: String,
     pub text: String,
-    pub enter: bool,
-    /// It went in as a bracketed paste.
-    pub pasted: bool,
+    /// Who it was sent as (a wait from the same caller follows its turn).
+    pub caller: String,
+    /// The word the record had when the call was made: `idle` was sent with `if: "idle"`, `done` with none.
+    pub at: Rest,
 }
 
-/// What a terminal of the fake app shows and does: Claude Code's screen with `input` on its input line, or a question (`question`), or nothing it can read (`unreadable`). Typing adds to the
-/// input line, Enter clears it; a terminal that asked for bracketed paste (`paste`) takes the text between the paste marks.
-#[derive(Clone, Debug, Default)]
+/// What a terminal of the fake app is like: the status word the core has for it (`idle` unless a test says), whether its screen asks a question (`question`: a dialog under an `idle` word), or cannot be
+/// read (`unreadable`), and what it refuses.
+#[derive(Clone, Debug)]
 pub struct Term {
-    pub input: String,
-    pub paste: bool,
+    pub word: String,
     pub question: bool,
     pub unreadable: Option<String>,
-    /// What is typed does not show on its screen (a program that does not echo, or shows a long paste another way).
-    pub swallow: bool,
+}
+
+impl Default for Term {
+    fn default() -> Term {
+        Term { word: "idle".to_owned(), question: false, unreadable: None }
+    }
 }
 
 impl Term {
-    pub fn screen(&self) -> Screen {
-        let mut screen = if self.question {
-            Screen::from_text("╭──────────────────────────────╮\n│ Do you want to proceed?      │\n│ ❯ 1. Yes                     │\n│   2. No                      │\n╰──────────────────────────────╯")
+    pub fn screen(&self) -> String {
+        if self.question {
+            "╭──────────────────────────────╮\n│ Do you want to proceed?      │\n│ ❯ 1. Yes                     │\n│   2. No                      │\n╰──────────────────────────────╯".to_owned()
         } else {
-            let row = if self.input.is_empty() { "│ > ⟪Try \"fix lint\"⟫                    │".to_owned() } else { format!("│ > {:<32} │", self.input) };
-            Screen::from_text(&format!("⏺ Done.\n\n╭──────────────────────────────────────╮\n{row}\n╰──────────────────────────────────────╯\n  ? for shortcuts"))
-        };
-        screen.paste = self.paste;
-        screen
+            "⏺ Done.\n\n╭──────────────────────────────────────╮\n│ > Try \"fix lint\"                     │\n╰──────────────────────────────────────╯\n  ? for shortcuts".to_owned()
+        }
     }
 }
 
@@ -93,6 +97,10 @@ pub struct Harness {
     pub dir: TempDir,
     pub fake: Rc<Fake>,
     pub typed: Vec<Typed>,
+    /// What the person sent from a held message (workspace, terminal, the text).
+    pub held_sent: Vec<(String, String, String)>,
+    /// The turns the engine waited for (automation, terminal, caller).
+    pub waited: Vec<(String, String, String)>,
     pub notified: Vec<(String, String, String)>,
     pub spawned: Vec<(String, String, Option<String>)>,
     /// The tab name and the automation of each fresh agent started, in the order of `spawned`.
@@ -102,13 +110,19 @@ pub struct Harness {
     pub acted: Vec<(String, String, Act)>,
     /// What each workspace's terminals look like to the delivery machine.
     pub views: BTreeMap<String, View>,
-    /// Typing fails with this reason while it is set.
+    /// A send fails (the call itself, not a refusal) with this reason while it is set.
     pub type_fails: Option<String>,
+    /// A held message that is sent is not answered (the core is still waiting for the person's draft).
+    pub send_unanswered: bool,
+    /// How the turn a message started ends, when an automation waits for it.
+    pub turn_end: TurnEnd,
+    /// What the core said of a fresh agent's first message (none: the program was started alone).
+    pub first: First,
     /// The fake terminals by workspace and address (`workspace|terminal`; see [`Harness::term`]); one that is not here is an empty Claude Code.
     pub terms: BTreeMap<String, Term>,
     /// When the engine asked to be woken (the ones within a settle of now are carried out at once, after a look at a screen).
     pub wakes: Vec<Ms>,
-    /// A screen was just looked at: the engine may be waiting a settle for its second look.
+    /// A screen was just looked at.
     pub looking: bool,
     pub spawn_fails: Option<String>,
     pub shell_exit: i32,
@@ -121,14 +135,14 @@ pub fn ws(name: &str) -> Workspace {
 }
 
 pub fn agent_view() -> View {
-    View { agents: vec![Reach { address: "t1".into(), name: "Claude Code".into(), blocked: None }], default: Some("t1".into()), ..View::default() }
+    View { agents: vec![Reach { address: "t1".into(), name: "Claude Code".into(), ready: Ok(Rest::Idle) }], default: Some("t1".into()), ..View::default() }
 }
 
 impl Harness {
     pub fn new() -> Harness {
         let dir = tempfile::tempdir_in(std::env::var_os("TMPDIR").unwrap_or_else(|| "/var/tmp".into())).expect("a temp dir");
         let engine = Engine::open(Store::at_home(dir.path()), T0, Some("UTC".into()));
-        Harness { engine, now: T0, dir, fake: Rc::new(Fake::default()), typed: Vec::new(), notified: Vec::new(), spawned: Vec::new(), spawned_as: Vec::new(), shells: Vec::new(), acted: Vec::new(), views: BTreeMap::new(), type_fails: None, terms: BTreeMap::new(), wakes: Vec::new(), looking: false, spawn_fails: None, shell_exit: 0, prepared: 0 }
+        Harness { engine, now: T0, dir, fake: Rc::new(Fake::default()), typed: Vec::new(), held_sent: Vec::new(), waited: Vec::new(), notified: Vec::new(), spawned: Vec::new(), spawned_as: Vec::new(), shells: Vec::new(), acted: Vec::new(), views: BTreeMap::new(), type_fails: None, send_unanswered: false, turn_end: TurnEnd { ended: true, reason: "status".into(), status: Some("idle".into()), turn: 1 }, first: First::None, terms: BTreeMap::new(), wakes: Vec::new(), looking: false, spawn_fails: None, shell_exit: 0, prepared: 0 }
     }
 
     /// A new engine over the same files, as after a restart.
@@ -156,13 +170,6 @@ impl Harness {
     /// The fake terminal `terminal` of workspace `w`.
     pub fn term(&mut self, w: &Workspace, terminal: &str) -> &mut Term {
         self.terms.entry(format!("{}|{terminal}", w.key)).or_default()
-    }
-
-    /// The person sends or clears what is on the input line of every terminal.
-    pub fn person_submits(&mut self) {
-        for term in self.terms.values_mut() {
-            term.input.clear();
-        }
     }
 
     pub fn run(&mut self, outputs: Vec<Output>) {
@@ -205,45 +212,45 @@ impl Harness {
                 };
                 self.engine.handle(Input::Screen { workspace, now, terminal, result })
             }
-            Output::Type { workspace, terminal, bytes, tickets } => {
-                let _ = tickets;
-                let result = match &self.type_fails {
-                    Some(reason) => Err(reason.clone()),
-                    None => {
-                        let paste = bytes.starts_with(b"\x1b[200~");
-                        let inner = if paste { &bytes[6..bytes.len() - 6] } else { &bytes[..] };
-                        assert!(!inner.iter().any(|b| *b < 0x20 || *b == 0x7f), "a control byte was typed: {bytes:?}");
-                        let text = String::from_utf8(inner.to_vec()).expect("utf-8");
-                        let term = self.terms.entry(format!("{workspace}|{terminal}")).or_default();
-                        if !term.swallow {
-                            term.input.push_str(&text);
-                        }
-                        self.typed.push(Typed { workspace: workspace.clone(), terminal, text, enter: false, pasted: paste });
-                        Ok(())
+            Output::Send { workspace, terminal, text, caller, at, .. } => {
+                // The core's own answer: a blocked program is refused first, then (with `if: "idle"`) a status that is not idle, whatever else.
+                assert!(!text.chars().any(char::is_control), "a control character was sent: {text:?}");
+                let word = self.terms.entry(format!("{workspace}|{terminal}")).or_default().word.clone();
+                let result = match (&self.type_fails, word.as_str()) {
+                    (Some(reason), _) => Err(Why::new(Cause::Retry, reason.clone())),
+                    (None, "blocked") => Err(Why::new(Cause::Asks(Ask::Permission), "Claude Code is blocked")),
+                    (None, _) if at == Rest::Done || word == "idle" => {
+                        self.typed.push(Typed { workspace: workspace.clone(), terminal, text, caller, at });
+                        Ok(Delivered { status: Some(word), started: Some(true), turn: self.typed.len() as u64, changed: false })
                     }
+                    (None, other) => Err(Why::new(Cause::Working, format!("Claude Code is {other}, not idle"))),
                 };
                 self.engine.handle(Input::Sent { workspace, now, result })
             }
-            Output::Press { workspace, terminal, .. } => {
-                let result = match &self.type_fails {
-                    Some(reason) => Err(reason.clone()),
-                    None => {
-                        self.terms.entry(format!("{workspace}|{terminal}")).or_default().input.clear();
-                        if let Some(last) = self.typed.iter_mut().rev().find(|t| t.terminal == terminal && t.workspace == workspace) {
-                            last.enter = true;
-                        }
-                        Ok(())
+            Output::SendHeld { .. } if self.send_unanswered => Vec::new(),
+            Output::SendHeld { workspace, terminal, text } => {
+                assert!(!text.chars().any(char::is_control), "a control character was sent: {text:?}");
+                let word = self.terms.entry(format!("{workspace}|{terminal}")).or_default().word.clone();
+                let result = match word.as_str() {
+                    "blocked" => Err(Why::new(Cause::Asks(Ask::Permission), "Claude Code is blocked")),
+                    _ => {
+                        self.held_sent.push((workspace.clone(), terminal.clone(), text));
+                        Ok(Delivered { status: Some(word), started: Some(true), turn: 1, changed: false })
                     }
                 };
-                self.engine.handle(Input::Sent { workspace, now, result })
+                self.engine.handle(Input::HeldSent { workspace, terminal, now, result })
             }
-            Output::Spawn { workspace, ticket, automation, name, program, first } => {
+            Output::WaitTurn { workspace, automation, terminal, caller } => {
+                self.waited.push((automation.clone(), terminal.clone(), caller));
+                self.engine.handle(Input::TurnEnded { workspace, automation, terminal, now, result: Ok(self.turn_end.clone()) })
+            }
+            Output::Spawn { workspace, ticket, automation, name, program, task, .. } => {
                 let _ = ticket;
                 self.spawned_as.push((name, automation));
-                self.spawned.push((workspace.clone(), program, first));
+                self.spawned.push((workspace.clone(), program, task));
                 let result = match &self.spawn_fails {
                     Some(r) => Err(r.clone()),
-                    None => Ok(format!("t{}", 100 + self.spawned.len())),
+                    None => Ok(Spawned { address: format!("t{}", 100 + self.spawned.len()), first: self.first.clone() }),
                 };
                 self.engine.handle(Input::Started { workspace, now, result })
             }
@@ -296,6 +303,16 @@ impl Harness {
 
     pub fn last_text(&self) -> Option<&str> {
         self.typed.last().map(|t| t.text.as_str())
+    }
+
+    /// What was last said for a workspace: what was sent, else what is held for the person.
+    pub fn said(&self, w: &Workspace) -> Option<String> {
+        self.typed.last().filter(|t| t.workspace == w.key).map(|t| t.text.clone()).or_else(|| self.engine.held_in(&w.key).last().map(|h| h.text.clone()))
+    }
+
+    /// The messages held for the person in a workspace, as the lists show them: `(terminal, text)`.
+    pub fn held(&self, w: &Workspace) -> Vec<(String, String)> {
+        self.engine.held_in(&w.key).into_iter().map(|h| (h.terminal, h.text)).collect()
     }
 }
 

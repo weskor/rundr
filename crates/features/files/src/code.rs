@@ -211,7 +211,7 @@ pub fn files_goto_close(s: &mut dyn FilesHost, space: &str, tx: &mut Tx) {
 pub fn files_goto_go(s: &mut dyn FilesHost, space: &str, tx: &mut Tx) {
     let Some(pane) = s.files_mut().panes.get_mut(space) else { return };
     let Ok(line) = pane.goto.text.trim().parse::<u32>() else {
-        s.toast("Go to line", &"Type a line number.", false);
+        s.toast("Go to line", "Type a line number.", false);
         return;
     };
     pane.goto_open = false;

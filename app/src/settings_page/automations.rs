@@ -18,7 +18,7 @@ pub const ENTRIES: &[Entry<Rundr>] = &[
         section: Section::Automations,
         group: "Automations",
         title: "Run automations",
-        detail: "The master switch: off, nothing fires, no timer is caught up and nothing is typed",
+        detail: "The master switch: off, nothing fires, no timer is caught up and nothing is sent",
         fields: &[],
         find: "automation master switch pause all stop",
         shown: always,
@@ -40,11 +40,22 @@ pub const ENTRIES: &[Entry<Rundr>] = &[
         section: Section::Automations,
         group: "Automations",
         title: "Default mode",
-        detail: "What a new automation starts with. Pressing Enter for you is always your explicit choice in its editor",
+        detail: "What a new automation starts with. Wait for me: its message is held in rundr until you send it. Pressing Enter for you is always your explicit choice in its editor",
         fields: &[],
-        find: "automation mode enter wait type",
+        find: "automation mode enter wait hold send",
         shown: always,
         build: default_mode,
+    },
+    Entry {
+        key: "automations-held",
+        section: Section::Automations,
+        group: "Automations",
+        title: "Held messages expire after",
+        detail: "A message an automation holds for you (wait mode) that is still unsent after this long is dropped, and the history says it expired",
+        fields: &[],
+        find: "automation held message expire hold wait time hours",
+        shown: always,
+        build: held,
     },
     Entry {
         key: "automations-history",
@@ -121,7 +132,7 @@ fn switch(s: &Rundr, k: &Kit, key: &'static str, title: &str, detail: &str, on: 
 }
 
 fn run(s: &Rundr, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
-    switch(s, k, "automations-run", "Run automations", "The master switch: off, nothing fires, no timer is caught up and nothing is typed", |a| a.run, |a| a.run = !a.run)
+    switch(s, k, "automations-run", "Run automations", "The master switch: off, nothing fires, no timer is caught up and nothing is sent", |a| a.run, |a| a.run = !a.run)
 }
 
 fn catch_up(s: &Rundr, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
@@ -138,7 +149,7 @@ fn agents(s: &Rundr, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
 
 fn default_mode(s: &Rundr, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
     let now = rundr_feature_automations_ui::autos_settings(s).default_mode;
-    let control = SegmentedControl::new(&["Type it and wait for me", "Type it and press Enter"], Some(if now == Mode::Wait { 0 } else { 1 }))
+    let control = SegmentedControl::new(&["Wait for me", "Press Enter"], Some(if now == Mode::Wait { 0 } else { 1 }))
         .label("Default mode".to_owned())
         .fit()
         .on_pick(|s: &mut Rundr, i: usize, _tx: &mut Tx| rundr_feature_automations_ui::autos_set_settings(s, move |a| a.default_mode = if i == 0 { Mode::Wait } else { Mode::Enter }))
@@ -159,6 +170,21 @@ fn history(s: &Rundr, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
         .on_pick(|s: &mut Rundr, i: usize, _tx: &mut Tx| rundr_feature_automations_ui::autos_set_settings(s, move |a| a.history = SIZES[i.min(SIZES.len() - 1)]))
         .build(k);
     vec![line(k, "automations-history", "History size", "How many runs each workspace's history keeps", control)]
+}
+
+/// How long a held message waits for the person, in hours.
+const HELD_HOURS: [u64; 5] = [1, 4, 24, 72, 168];
+
+fn held(s: &Rundr, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
+    let now = rundr_feature_automations_ui::autos_settings(s).held_hours;
+    let labels: Vec<String> = HELD_HOURS.iter().map(|h| if *h < 24 { format!("{h} h") } else { format!("{} d", h / 24) }).collect();
+    let refs: Vec<&str> = labels.iter().map(String::as_str).collect();
+    let control = SegmentedControl::new(&refs, HELD_HOURS.iter().position(|n| *n == now))
+        .label("Held messages expire after".to_owned())
+        .fit()
+        .on_pick(|s: &mut Rundr, i: usize, _tx: &mut Tx| rundr_feature_automations_ui::autos_set_settings(s, move |a| a.held_hours = HELD_HOURS[i.min(HELD_HOURS.len() - 1)]))
+        .build(k);
+    vec![line(k, "automations-held", "Held messages expire after", "A message an automation holds for you (wait mode) that is still unsent after this long is dropped, and the history says it expired", control)]
 }
 
 /// How many tabs for a fresh agent a workspace may have open at once.

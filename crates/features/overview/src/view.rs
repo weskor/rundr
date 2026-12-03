@@ -1,0 +1,614 @@
+//! The Overview of the Changes view (STUDY 4.7): a centred column of 696, one page that says what the change is and where it stands. What it does (the keys, the
+//! cursor over the rows, `]c` by section, what a press opens) is `change::overview`'s, unchanged; this is what it looks like in OpenCode's language.
+//!
+//! - **The head:** the title in the page-title type (17/600), one muted line (`!565 · feature/branch → develop · weskor · updated 2h ago`: the number is the link
+//!   that opens the request), the request's labels as OpenCode's badges, its reviewers as letter avatars with the state of their review as a small mark on them.
+//!   Refresh and the request's settings are in the header's `⋯` menu, not on the page.
+//! - **Sections in the settings pattern:** a title in 13/530 over one `layer1` card of 6 pt corners whose rows are at least 48 high with 0.5 pt rules between them.
+//!   *Checks* (the title carries `1 failing` in the danger ink; a row has the duration and, on hover, the arrow that opens the check's page; while every check passed
+//!   the card is one row that opens the list), *Discussion* (a row per thread; a press shows it in Review), *Description* (the Markdown, in the card), *Commits* (a
+//!   press shows that commit in Review), *By kind* (the change's files and lines by kind, moved here from the summary).
+//! - **A change with no request, and the uncommitted source,** get the same page with what applies: the first commit's subject and body, the branch it merges into,
+//!   what the watcher said, the commits and the uncommitted files.
+
+use crate::OverviewHost;
+use crate::checks::{check_key, commit_key, grouped, took};
+use crate::keys::{press, toggle_checks};
+use crate::state::{Item, Section};
+use opencode_ui::palette::{Pal, kit};
+use opencode_ui::popover::divider;
+use opencode_ui::style::{CONTENT_W, H1, UI, UI_MED, markdown_style};
+use rundr_change::commitpick::Entry;
+use rundr_change::request::Fetch;
+use rundr_change::{Change, Load};
+use rundr_explain::forge::{self, Check, CheckStatus, RequestDetails, RequestInfo, RequestState, ReviewState};
+use rundr_ui::buttons::leaves_keys;
+use rundr_ui::progress_row::{self, Progress};
+use rundr_ui::tokens::border::Borders as _;
+use rundr_ui::{mermaid, mermaid_view};
+use rune::{Color, El, ScrollPos, Tx, col, el, icon, row, text};
+use rune_kit::Markdown;
+use rune_theme_opencode::icons as ic;
+
+/// What the page reads of the view's own state while it is drawn: the row the cursor is on, whether the checks were opened, and the commits as rows.
+struct Seen {
+    cursor: Option<Item>,
+    checks_open: bool,
+    commits: Vec<Entry>,
+}
+
+/// A row of a card: at least this high.
+const ROW_MIN: f32 = 48.0;
+/// The page's top, and the room between its sections.
+const TOP: f32 = 32.0;
+const SECTIONS: f32 = 24.0;
+const MONO: rune::TextStyle = rune::TextStyle::new(12.0, 440.0).mono().lh(16.0);
+
+fn muted(p: &Pal, key: &'static str, words: impl Into<String>) -> El {
+    text(words.into()).font(UI.lh(20.0)).color(p.muted).key(key).wrap()
+}
+
+fn dot(p: &Pal) -> El {
+    text("\u{b7}").font(UI).color(p.muted).single_line().a11y_hidden()
+}
+
+// ---- the sections' anatomy -----------------------------------------------------------------------------------------------------------------
+
+/// A section: its title (13/530) with what it counts after it (13/440; `tone` gives it a colour: the danger ink for "1 failing"), then the card of its rows.
+/// `rows` are the card's rows in order; a rule is drawn between two of them.
+fn section(p: &Pal, key: &'static str, head_key: &'static str, title: &str, note: Option<(String, Color)>, mark: Option<El>, rows: Vec<El>) -> El {
+    let mut head = row().key(head_key).w_full().h(28.0).gap(8.0).center_y().child(text(title.to_owned()).font(UI_MED).color(p.text).single_line());
+    if let Some((note, tone)) = note {
+        head = head.child(text(note).font(UI).color(tone).single_line().key("note").shrink().min_w(0.0));
+    }
+    head = head.children(mark);
+    let mut card = col().key(format!("{key}-card")).w_full().radius(rundr_ui::tokens::radius::CONTROL).fill(p.layer1).clip_rounded(rundr_ui::tokens::radius::CONTROL);
+    for (n, r) in rows.into_iter().enumerate() {
+        if n > 0 {
+            card = card.child(divider(p, &format!("{key}-rule-{n}")));
+        }
+        card = card.child(r);
+    }
+    col().key(key).w_full().gap(8.0).child(head).child(card)
+}
+
+/// A row of a card: 48 at least, 16 in from each side, the cursor (the `pressed` fill and a 3 pt bar of the focus ink, the key `cursor` inside it) when it is the
+/// one the keys are on.
+fn shell(p: &Pal, key: String, cursor: bool) -> El {
+    let r = row().key(key).w_full().min_h(ROW_MIN).px(16.0).py(8.0).gap(12.0).center_y();
+    if cursor {
+        r.fill(p.pressed).child(el().key("cursor").absolute(0.0, 6.0).w(3.0).h_full().radius(rundr_ui::tokens::radius::round(3.0)).fill(p.accent).inert())
+    } else {
+        r
+    }
+}
+
+/// A row that presses: the pointer's hover overlay, the pointing cursor, no key taken.
+fn pressable(p: &Pal, r: El, help: &str) -> El {
+    leaves_keys(r.role("button").hover(p.hover).help(help.to_owned()))
+}
+
+/// A title in 13/530 over what it says in 13/440 muted (a row's two lines).
+fn words(p: &Pal, title: String, title_font: rune::TextStyle, description: Option<String>) -> El {
+    col()
+        .key("words")
+        .grow(1.0)
+        .min_w(0.0)
+        .child(text(title).font(title_font).color(p.text).truncate_fade().key("title"))
+        .children(description.map(|d| text(d).font(UI).color(p.muted).truncate().key("description")))
+}
+
+// ---- the head --------------------------------------------------------------------------------------------------------------------------------
+
+/// A check's mark in its 16 pt slot: a check, a cross, the ring of a running one, a ring, a dash.
+fn mark(p: &Pal, status: CheckStatus) -> El {
+    let slot = el().key("mark").size(16.0, 16.0).center().label(status.word()).help(status.word());
+    match status {
+        CheckStatus::Passing => slot.child(icon(&ic::CHECK, 16.0).color(p.success)),
+        CheckStatus::Failing => slot.child(icon(&ic::XMARK_SMALL, 16.0).color(p.danger)),
+        CheckStatus::Running => slot.child(opencode_ui::style::activity_ring_sized(p, 14.0)),
+        CheckStatus::Pending => slot.child(el().size(10.0, 10.0).radius(rundr_ui::tokens::radius::round(10.0)).ring(p.icon_muted)),
+        CheckStatus::Skipped => slot.child(el().size(8.0, 2.0).radius(rundr_ui::tokens::radius::round(2.0)).fill(p.icon_muted)),
+        CheckStatus::Cancelled => slot.child(el().size(8.0, 8.0).radius(rundr_ui::tokens::radius::round(8.0)).fill(p.faint)),
+        CheckStatus::Unknown => slot.child(text("?").font(UI_MED).color(p.muted).single_line().a11y_hidden()),
+    }
+}
+
+/// A reviewer: the first letter of the login in a 24 pt square of one of the palette's avatar colours (always the same one for a login), and where the review stands
+/// as a 12 pt mark on its corner. Who and what is the label and the tooltip.
+fn reviewer(p: &Pal, n: usize, login: &str, state: ReviewState) -> El {
+    let (bg, fg) = p.avatars[login.bytes().fold(0usize, |a, b| a.wrapping_mul(31).wrapping_add(b as usize)) % p.avatars.len()];
+    let letter = login.chars().next().map_or("?".to_owned(), |c| c.to_uppercase().to_string());
+    let overlay = match state {
+        ReviewState::Approved => icon(&ic::CHECK_SMALL, 12.0).color(p.success),
+        ReviewState::ChangesRequested => icon(&ic::XMARK_SMALL, 12.0).color(p.danger),
+        ReviewState::Commented => icon(&ic::COMMENT, 10.0).color(p.icon_muted),
+        ReviewState::Pending => icon(&ic::CIRCLE_XMARK, 10.0).color(p.icon_faint),
+    };
+    let overlay = el().key("state").absolute(14.0, 14.0).size(14.0, 14.0).radius(rundr_ui::tokens::radius::CONTROL).fill(p.bg_base).center().child(overlay);
+    el()
+        .key(format!("reviewer-{n}"))
+        .size(28.0, 28.0)
+        .label(format!("{login}, {}", state.word()))
+        .help(format!("{login}: {}", state.word()))
+        .child(el().key("avatar").size(24.0, 24.0).radius(rundr_ui::tokens::radius::SMALL).fill(bg).center().child(text(letter).font(rune::TextStyle::new(12.0, 530.0).lh(16.0)).color(fg).single_line().a11y_hidden()))
+        .child(overlay)
+}
+
+/// The muted line under the title: the number (a link where the address may be opened), the branch and where it merges, who and when; then what the watcher last
+/// heard of the request, and anything that is wrong with it (conflicts, a request that was merged or closed).
+fn meta<H: OverviewHost>(s: &H, v: &Change<H::Views>, p: &Pal, space: &str, info: &RequestInfo, details: Option<&RequestDetails>) -> El {
+    let now_ms = rundr_core::model::now_ms();
+    let reference = forge::reference(info);
+    let openable = info.openable_url().is_some() || details.is_some_and(|d| d.openable_url().is_some());
+    let number = text(reference.clone()).font(UI_MED).color(p.muted).single_line().a11y_hidden();
+    let number = if openable {
+        let space = space.to_owned();
+        let link = row().key("overview-open").h(20.0).px(4.0).ml(-4.0).center().radius(rundr_ui::tokens::radius::SMALL).hover(p.hover).role("link").label(format!("Open {reference} in the browser")).child(number).on_press_tx(move |s: &mut H, tx: &mut Tx| s.open_request(&space, tx));
+        rundr_settings::keys::tip_keys(s.keymap(), leaves_keys(link), "Open request in browser", Some("change.walk:open"))
+    } else {
+        row().key("overview-open").h(20.0).center().child(number)
+    };
+    let source = details.map(|d| d.source_branch.as_str()).filter(|b| !b.is_empty()).or_else(|| v.all_ref().subject.change.as_ref().and_then(|c| c.branch.as_deref()));
+    let target = details.map_or(info.target_branch.as_str(), |d| d.target_branch.as_str());
+    let against = v.all_ref().subject.change.as_ref().and_then(|ch| ch.against.as_deref());
+    let mut line = row().key("overview-state").w_full().gap(6.0).center_y().flex_wrap().gaps(2.0, 6.0).child(number);
+    let part = |line: El, key: &'static str, words: String, ink: Color| line.child(dot(p)).child(text(words).font(UI).color(ink).single_line().key(key));
+    match (source, target.is_empty()) {
+        (Some(b), false) => line = part(line, "target", format!("{b} \u{2192} {target}"), p.muted),
+        (Some(b), true) => line = part(line, "target", b.to_owned(), p.muted),
+        (None, false) => line = part(line, "target", format!("merges into {target}"), p.muted),
+        _ => {}
+    }
+    if !target.is_empty() && rundr_change::request::targets_elsewhere(against, target) {
+        line = part(line, "target-differs", format!("this view compares with {}", against.unwrap_or_default()), p.muted);
+    }
+    if let Some(d) = details {
+        if !d.author.is_empty() {
+            line = part(line, "who", d.author.clone(), p.muted);
+        }
+        let when = match (d.updated_at, d.created_at) {
+            (Some(t), _) => Some(format!("updated {}", rundr_change::safe::ago(now_ms, t))),
+            (None, Some(t)) => Some(format!("opened {}", rundr_change::safe::ago(now_ms, t))),
+            _ => None,
+        };
+        if let Some(when) = when {
+            line = part(line, "age", when, p.muted);
+        }
+        match d.state {
+            RequestState::Merged => line = part(line, "state", "merged".to_owned(), p.muted),
+            RequestState::Closed => line = part(line, "state", "closed".to_owned(), p.muted),
+            RequestState::Open => {}
+        }
+        if d.conflicts {
+            line = part(line, "conflicts", "conflicts".to_owned(), p.danger);
+        }
+    } else {
+        // Not read yet: what the sidebar knows of it.
+        line = part(line, "state", state_word(info, details), p.muted);
+    }
+    if let Some((what, age)) = s.request_event(space) {
+        let when = if age.as_secs() < 5 { "just now".to_owned() } else { format!("{} ago", rundr_core::model::duration(age.as_millis() as u64)) };
+        line = part(line, "event", format!("{what} {when}"), p.muted);
+    }
+    line
+}
+
+fn head<H: OverviewHost>(s: &H, v: &Change<H::Views>, p: &Pal, space: &str, found: Option<&RequestInfo>, details: Option<&RequestDetails>) -> El {
+    let mut head = col().key("overview-head").w_full().gap(8.0);
+    match found {
+        Some(info) => {
+            let title = details.map_or(info.title.as_str(), |d| d.title.as_str());
+            head = head.child(row().key("overview-title").w_full().child(text(title.to_owned()).font(H1).color(p.text).wrap().grow(1.0).min_w(0.0).key("title")));
+            head = head.child(meta(s, v, p, space, info, details));
+        }
+        None => {
+            // No request: the change is named by its first commit, and the page says so quietly.
+            let (subject, _) = v.first_commit().map_or_else(|| (v.all_ref().subject.change.as_ref().map_or("", |ch| ch.title.as_str()), ""), |(a, b)| (a, b));
+            head = head.child(row().key("overview-title").w_full().child(text(subject.to_owned()).font(H1).color(p.text).wrap().grow(1.0).min_w(0.0).key("title")));
+            let ch = v.all_ref().subject.change.as_ref();
+            let mut line = row().key("overview-state").w_full().gap(6.0).center_y().flex_wrap().gaps(2.0, 6.0);
+            if let Some(branch) = ch.and_then(|c| c.branch.as_deref()) {
+                let against = ch.and_then(|c| c.against.as_deref());
+                line = line.child(text(match against {
+                    Some(a) => format!("{branch} \u{2192} {a}"),
+                    None => branch.to_owned(),
+                }).font(UI).color(p.muted).single_line().key("target"));
+            }
+            head = head.child(line);
+            let detail = s.request_detail(space);
+            let none = match (s.request_problem(space), detail.as_ref().map(|d| d.fetch)) {
+                (Some(error), _) => problem_words(s, space, error),
+                (None, Some(Fetch::Failed(error))) => error.to_string(),
+                (None, _) if !s.settings().watch_requests => "Watching requests is off, so this branch's request is not looked for. Refresh looks once.".to_owned(),
+                (None, _) => "No open request for this branch".to_owned(),
+            };
+            head = head.child(muted(p, "overview-none", none));
+        }
+    }
+    // The watcher's own trouble (a rate limit, a login, 8 failed reads in a row) is said quietly under the line: what is shown may be old.
+    if found.is_some()
+        && let Some(error) = s.request_problem(space)
+    {
+        head = head.child(muted(p, "overview-problem", problem_words(s, space, error)));
+    }
+    if let Some(d) = details {
+        if !d.labels.is_empty() {
+            let mut labels = row().key("overview-labels").w_full().flex_wrap().gaps(6.0, 6.0);
+            for (n, label) in d.labels.iter().enumerate() {
+                labels = labels.child(row().key(format!("label-{n}")).child(opencode_ui::widgets::badge(p, label.clone())));
+            }
+            head = head.child(labels);
+        }
+        if !d.reviewers.is_empty() {
+            let mut people = row().key("overview-reviewers").w_full().flex_wrap().gaps(4.0, 8.0).center_y();
+            for (n, r) in d.reviewers.iter().enumerate() {
+                people = people.child(reviewer(p, n, &r.login, r.state));
+            }
+            head = head.child(people);
+        }
+    }
+    head
+}
+
+// ---- the sections ----------------------------------------------------------------------------------------------------------------------------
+
+fn unread<H: OverviewHost>(p: &Pal, fetch: Option<&Fetch>) -> El {
+    match fetch {
+        // A request that could not be read: what the forge CLI said (not installed, not signed in, not reachable, not found), and the one next action. "Try again"
+        // reads the request once more and spends no model run.
+        Some(Fetch::Failed(error)) => col()
+            .key("overview-error")
+            .w_full()
+            .px(16.0)
+            .py(12.0)
+            .gap(2.0)
+            .child(text("Could not read the request").font(UI_MED).color(p.text))
+            .child(text(error.to_string()).font(UI.lh(20.0)).color(p.muted).key("detail").wrap())
+            .child(row().key("overview-error-actions").pt(8.0).child(rundr_ui::buttons::ghost_button(p, "overview-try-again", "Try again").on_press_tx(|s: &mut H, tx: &mut Tx| s.refresh_requests(tx)))),
+        _ => row().key("overview-reading").w_full().px(16.0).py(12.0).gap(8.0).center_y().child(opencode_ui::style::activity_ring_sized(p, 14.0)).child(text("Reading the request\u{2026}").font(UI).color(p.muted)),
+    }
+}
+
+fn plain(p: &Pal, key: &'static str, words: impl Into<String>) -> El {
+    row().key(key).w_full().px(16.0).py(12.0).child(muted(p, "words", words))
+}
+
+fn check_row<H: OverviewHost>(p: &Pal, space: &str, i: usize, check: &Check, group: Option<&str>, cursor: bool) -> El {
+    let mut r = shell(p, check_key(i), cursor).label(format!("{}, {}", check.name, check.status.word())).child(mark(p, check.status)).child(words(p, check.name.clone(), UI_MED, group.map(str::to_owned)));
+    if let Some(d) = check.duration {
+        r = r.child(text(took(d)).font(UI.features("'tnum' 1")).color(p.muted).single_line().key("took"));
+    }
+    if let Some(url) = check.link() {
+        r = r.hover_group().child(rundr_ui::tokens::motion::reveal(icon(&ic::OUTLINE_ARROW_UP_RIGHT, 16.0).color(p.icon_muted).key("open-icon").a11y_hidden()));
+        let space = space.to_owned();
+        r = pressable(p, r, url).on_press_tx(move |s: &mut H, tx: &mut Tx| press(s, &space, Item::Check(i), tx));
+    }
+    r
+}
+
+/// Checks. The title carries what is failing; while every check passed or was skipped the card is one row (`8 passing`) that opens the list and closes it again;
+/// a check that failed, runs or waits keeps the list open.
+fn checks<H: OverviewHost>(p: &Pal, space: &str, details: Option<&RequestDetails>, fetch: Option<&Fetch>, seen: &Seen) -> El {
+    let cursor = seen.cursor;
+    let counts = details.map(RequestDetails::counts);
+    let note = counts.as_ref().and_then(|c| (c.failing > 0).then(|| (format!("{} failing", c.failing), p.danger)));
+    let more = details.filter(|d| d.checks_more).map(|d| rundr_ui::caveat::mark(kit(p), rundr_change::caveat::KEY_CHECKS, rundr_change::caveat::checks(d.checks.len())));
+    let Some(d) = details else { return section(p, "overview-checks", "overview-checks-head", "Checks", None, None, vec![unread::<H>(p, fetch)]) };
+    if d.checks.is_empty() {
+        return section(p, "overview-checks", "overview-checks-head", "Checks", None, more, vec![plain(p, "overview-no-checks", "This request has no checks.")]);
+    }
+    let opened = seen.checks_open;
+    if crate::checks::checks_passed(d) {
+        let summary = counts.map_or_else(String::new, |c| c.line());
+        let (glyph, words_on) = if opened { (&ic::CHEVRON_DOWN, "Hide the checks") } else { (&ic::CHEVRON_RIGHT, "Show the checks") };
+        let target = space.to_owned();
+        let top = shell(p, "overview-checks-summary".to_owned(), false)
+            .label(format!("Checks: {words_on}"))
+            .expanded(opened)
+            .child(icon(&ic::CHECK, 16.0).color(p.success).key("summary-mark"))
+            .child(words(p, summary, UI_MED, None))
+            .child(icon(glyph, 16.0).color(p.icon_muted).key("overview-checks-chevron").a11y_hidden());
+        let top = pressable(p, top, words_on).on_press_tx(move |s: &mut H, _tx: &mut Tx| toggle_checks(s, &target));
+        let mut rows = vec![top];
+        if !crate::checks::checks_collapsed(d, opened) {
+            rows.extend(check_rows::<H>(p, space, d, cursor));
+        }
+        return section(p, "overview-checks", "overview-checks-head", "Checks", None, more, rows);
+    }
+    let mut rows = check_rows::<H>(p, space, d, cursor);
+    if d.checks_more {
+        rows.push(plain(p, "overview-checks-more", "There are more checks than are listed here."));
+    }
+    section(p, "overview-checks", "overview-checks-head", "Checks", note, more, rows).help("The checks of the request's latest commit")
+}
+
+fn check_rows<H: OverviewHost>(p: &Pal, space: &str, d: &RequestDetails, cursor: Option<Item>) -> Vec<El> {
+    let mut rows = Vec::new();
+    let mut index = 0;
+    let groups = grouped(d);
+    let named = groups.iter().any(|g| g.name.is_some());
+    for group in &groups {
+        for check in &group.checks {
+            rows.push(check_row::<H>(p, space, index, check, group.name.as_deref().filter(|_| named), cursor == Some(Item::Check(index))));
+            index += 1;
+        }
+    }
+    rows
+}
+
+/// Discussion: a row per thread of the request, the ones that wait for an answer first.
+fn discussion<H: OverviewHost>(p: &Pal, v: &Change<H::Views>, space: &str, cursor: Option<Item>) -> Option<El> {
+    let d = &v.all_ref().discuss;
+    if d.list.is_empty() {
+        return None;
+    }
+    let unresolved = d.unresolved();
+    let total = d.list.len();
+    let threads = format!("{total} {}", if total == 1 { "thread" } else { "threads" });
+    let note = if unresolved > 0 { format!("{} \u{b7} {threads}", rundr_change::discuss::unresolved_words(unresolved)) } else { threads };
+    let more = d.truncated.then(|| rundr_ui::caveat::mark(kit(p), rundr_change::caveat::KEY_THREADS, rundr_change::caveat::threads(total)));
+    let mut rows = Vec::new();
+    for (n, t) in d.listed().into_iter().enumerate() {
+        let e = &v.all_ref().discuss.list[t];
+        let who = if e.author().is_empty() { "someone" } else { e.author() };
+        let state = if e.is_resolved() { "resolved" } else if e.is_unresolved() { "unresolved" } else { "comment" };
+        let body: String = e.thread.notes.first().map(|n| rundr_change::discuss::plain_text(&n.body)).unwrap_or_default();
+        let place = e.place_words();
+        let mut sub = Vec::new();
+        if let Some(place) = &place {
+            sub.push(place.clone());
+        }
+        if e.replies() > 0 {
+            sub.push(rundr_change::discuss::replies_words(e.replies()));
+        }
+        if let Some(at) = e.thread.notes.first().and_then(|n| n.created_at) {
+            sub.push(rundr_change::safe::ago(rundr_core::model::now_ms(), at));
+        }
+        let bubble = el().key("mark").size(16.0, 16.0).center().label(state).help(state).child(icon(&ic::SPEECH_BUBBLE, 16.0).color(if e.is_resolved() { p.icon_faint } else { p.icon }));
+        let mut r = shell(p, rundr_change::ids::thread_key(n), cursor == Some(Item::Thread(n)))
+            .label(format!("{who}, {state}{}", place.as_ref().map(|p| format!(", {p}")).unwrap_or_default()))
+            .child(bubble)
+            .child(words(p, format!("{who}: {body}"), if e.is_resolved() { UI } else { UI_MED }, (!sub.is_empty()).then(|| sub.join(" \u{b7} "))));
+        if let Some(why) = e.outdated() {
+            r = r.child(rundr_ui::caveat::mark(kit(p), rundr_change::caveat::KEY_OUTDATED, rundr_change::caveat::outdated(why)));
+        }
+        let help = if e.at.is_some() { "Show this thread in Review" } else { e.outdated().map_or("This thread is not on a line of this change", rundr_change::discuss::outdated_words) };
+        let space = space.to_owned();
+        rows.push(pressable(p, r, help).on_press_tx(move |s: &mut H, tx: &mut Tx| press(s, &space, Item::Thread(n), tx)));
+    }
+    Some(section(p, "overview-discussion", "overview-discussion-head", "Discussion", Some((note, p.muted)), more, rows).help("The request's existing review threads: read-only"))
+}
+
+/// The description as the kit draws Markdown on OpenCode's type: headings, lists, code, tables, task lists (read-only), links that may be pressed (see
+/// `rundr_change::safe::sanitize`). A fenced ```` ```mermaid ```` block is a diagram (see `mermaid_view`): the text is cut at each one and the Markdown draws what is
+/// between; a description with none is one Markdown as it always was.
+fn description_body<H: OverviewHost>(p: &Pal, panes: &mermaid_view::Panes, space: &str, source: &str, host: &str) -> El {
+    let style = markdown_style(p, p.text, CONTENT_W - 32.0);
+    let safe = rundr_change::safe::sanitize(source, host);
+    let safe = mermaid::guard(&safe).unwrap_or(safe);
+    let draw = |markdown: String, key: String| {
+        let host_for_open = host.to_owned();
+        Markdown::new(markdown)
+            .style(style.clone())
+            .autolink(false)
+            .tasks_read_only()
+            .selectable(true)
+            .scroll_wide(true)
+            .on_link_tx(move |s: &mut H, url: &str, tx: &mut Tx| {
+                crate::keys::open_link(s, url, &host_for_open);
+                tx.blur();
+            })
+            .link_help(|url| Some(url.to_owned()))
+            .build(kit(p))
+            .key(key)
+    };
+    let site = mermaid_view::Site { panes, home: mermaid_view::Home::Change, ui: Some(&rundr_ui::richview::BLOCKS), k: kit(p), style: style.clone(), space, scope: "overview".to_owned(), width: CONTENT_W - 32.0 };
+    match site.flow::<H>(&safe, |range, i| draw(safe[range].to_owned(), format!("overview-markdown-{i}"))) {
+        Some(runs) => col().key("overview-markdown").w_full().gap(12.0).children(runs),
+        None => draw(safe.clone(), "overview-markdown".to_owned()),
+    }
+}
+
+fn description(p: &Pal, body: El, note: Option<String>) -> El {
+    section(p, "overview-description", "overview-description-head", "Description", note.map(|n| (n, p.muted)), None, vec![row().key("overview-body").w_full().px(16.0).py(12.0).child(col().w_full().min_w(0.0).child(body))])
+}
+
+fn commit_row<H: OverviewHost>(p: &Pal, space: &str, i: usize, e: &Entry, slotted: bool, cursor: bool) -> El {
+    let slot = el().key("tick-slot").size(16.0, 16.0).center().a11y_hidden();
+    let tick = if e.done {
+        Some(slot.child(icon(&ic::CHECK_SMALL, 16.0).color(p.success).key("tick").help("Every line of this commit that counts is seen")))
+    } else if e.half {
+        Some(slot.child(icon(&ic::MINUS, 14.0).color(p.success).key("tick-half").help(rundr_change::commitpick::FOOTER)))
+    } else {
+        slotted.then_some(slot)
+    };
+    let mut sub = vec![e.short.clone()];
+    if e.merge {
+        sub.push("merge".to_owned());
+    }
+    sub.push(e.age.clone());
+    let mut r = shell(p, commit_key(&e.short), cursor).label(format!("{} {}", e.short, e.subject)).children(tick).child(
+        col()
+            .key("words")
+            .grow(1.0)
+            .min_w(0.0)
+            .child(text(e.subject.clone()).font(if e.current { UI_MED } else { UI }).color(p.text).truncate_fade().key("subject"))
+            .child(text(sub.join(" \u{b7} ")).font(MONO).color(p.muted).truncate_fade().key("sha")),
+    );
+    if e.adds > 0 || e.dels > 0 {
+        r = r.child(text(format!("+{}", e.adds)).font(MONO).color(p.diff.add_text).single_line().key("adds")).child(text(format!("\u{2212}{}", e.dels)).font(MONO).color(p.diff.del_text).single_line().key("dels"));
+    }
+    let space = space.to_owned();
+    pressable(p, r, if e.current { "Shown in Review now" } else { "Show this commit in Review" }).on_press_tx(move |s: &mut H, tx: &mut Tx| press(s, &space, Item::Commit(i), tx))
+}
+
+/// "N uncommitted files": the row before the commits while the working tree is dirty; a press shows them in Review.
+fn uncommitted_row<H: OverviewHost>(v: &Change<H::Views>, p: &Pal, space: &str, slotted: bool) -> Option<El> {
+    let dirty = v.all_ref().subject.worktree.dirty()?;
+    let words_text = rundr_change::uncommitted::files_text(dirty.files);
+    let space = space.to_owned();
+    let r = shell(p, "overview-uncommitted".to_owned(), false)
+        .label(words_text.clone())
+        .children(slotted.then(|| el().key("tick-slot").size(16.0, 16.0).a11y_hidden()))
+        .child(words(p, words_text, if v.is_worktree() { UI_MED } else { UI }, None))
+        .child(text(format!("+{}", dirty.additions)).font(MONO).color(p.diff.add_text).single_line().key("adds"))
+        .child(text(format!("\u{2212}{}", dirty.deletions)).font(MONO).color(p.diff.del_text).single_line().key("dels"));
+    let help = if v.is_worktree() { "Shown in Review now" } else { "Show what is on disk and not committed yet in Review" };
+    Some(pressable(p, r, help).on_press_tx(move |s: &mut H, tx: &mut Tx| s.open_worktree(&space, tx)))
+}
+
+fn commits<H: OverviewHost>(p: &Pal, v: &Change<H::Views>, space: &str, seen: &Seen) -> El {
+    use rundr_change::commits::Listing;
+    let all = v.all_ref();
+    let total = all.subject.commits.total.max(all.subject.change.as_ref().map_or(0, |ch| ch.commits.len()));
+    let note = (total > 0).then(|| if total == 1 { "1 commit".to_owned() } else { format!("{total} commits") });
+    let note = match (note, all.subject.change.as_ref().and_then(|ch| ch.against.as_deref())) {
+        (Some(n), Some(against)) => Some(format!("{n} \u{b7} vs {against}")),
+        (n, _) => n,
+    };
+    let note = note.map(|n| (n, p.muted));
+    let head = |rows: Vec<El>| section(p, "overview-commits", "overview-commits-head", "Commits", note.clone(), None, rows);
+    // A slot for the "every line seen" tick only where some row has one: else the titles start where the section's own start.
+    let slot = seen.commits.iter().any(|e| e.done || e.half);
+    let mut rows: Vec<El> = uncommitted_row::<H>(v, p, space, slot).into_iter().collect();
+    let say = |rows: Vec<El>, words: String| {
+        let mut rows = rows;
+        rows.push(plain(p, "overview-commits-state", words));
+        head(rows)
+    };
+    match (&all.subject.load, &all.subject.commits.state) {
+        (Load::Loading, _) => return say(rows, "Loading the change\u{2026}".to_owned()),
+        (Load::Failed(message), _) => return say(rows, message.clone()),
+        (Load::Empty, _) => {
+            let (title, detail) = rundr_change::words::empty_copy(all.subject.change.as_ref().and_then(|ch| ch.against.as_deref()));
+            return say(rows, format!("{title}. {detail}"));
+        }
+        (Load::Ready, Listing::Failed(message)) => return say(rows, message.clone()),
+        (Load::Ready, Listing::NotAsked | Listing::Loading) => return say(rows, "Reading the commits\u{2026}".to_owned()),
+        (Load::Ready, Listing::Ready) => {}
+    }
+    // The working tree is the row before them (`uncommitted_row`), and `Item::Commit(i)` counts the commits only.
+    let listed: Vec<_> = seen.commits.iter().filter(|e| e.id != rundr_change::commitpick::WORKTREE_ID).collect();
+    if listed.is_empty() {
+        return say(rows, "No commits.".to_owned());
+    }
+    for (i, e) in listed.iter().enumerate() {
+        rows.push(commit_row::<H>(p, space, i, e, slot, seen.cursor == Some(Item::Commit(i))));
+    }
+    if total > listed.len() {
+        rows.push(plain(p, "overview-commits-more", format!("The newest {} of {total} commits are listed.", listed.len())));
+    }
+    head(rows)
+}
+
+/// By kind: the files, the lines and the lines seen of each kind of file, and the total (the closing summary's table, moved here).
+fn kinds<H: OverviewHost>(p: &Pal, v: &Change<H::Views>) -> Option<El> {
+    let b = v.all_ref().breakdown();
+    if b.rows.is_empty() {
+        return None;
+    }
+    let note = if b.total.files == 1 { "1 file".to_owned() } else { format!("{} files", b.total.files) };
+    let line = |key: String, label: String, t: &rundr_explain::kinds::KindTally, _strong: bool| {
+        let seen = rundr_change::kinds::seen_text(t.seen, t.total);
+        let share = if t.total == 0 { 0.0 } else { t.seen as f32 / t.total as f32 };
+        let figures = vec![
+            text(format!("{} {}", t.files, if t.files == 1 { "file" } else { "files" })).font(UI).color(p.muted).single_line().key("files"),
+            text(format!("+{}", t.additions)).font(MONO).color(p.diff.add_text).single_line().key("adds"),
+            text(format!("\u{2212}{}", t.deletions)).font(MONO).color(p.diff.del_text).single_line().key("dels"),
+        ];
+        let progress = Progress::new(key, label, format!("{seen} seen"), share).extra(figures).value_key("seen", None);
+        progress_row::build(p, progress).min_h(ROW_MIN).px(16.0).py(12.0)
+    };
+    let mut rows: Vec<El> = b.rows.iter().map(|(kind, t)| line(format!("overview-kinds-grid-{}", kind.word()), kind.label().to_owned(), t, false)).collect();
+    rows.push(line("overview-kinds-grid-total".to_owned(), "Total".to_owned(), &b.total, true));
+    Some(section(p, "overview-kinds", "overview-kinds-head", "By kind", Some((note, p.muted)), None, rows))
+}
+
+// ---- the page --------------------------------------------------------------------------------------------------------------------------------
+
+/// The page, as the body of the card in Overview mode.
+pub fn build<H: OverviewHost>(s: &H, v: &Change<H::Views>, p: &'static Pal, space: &str) -> El {
+    let state = s.overview(space);
+    let frame = state.map(|o| o.frame.clone()).unwrap_or_default();
+    let seen = Seen { cursor: state.and_then(|o| o.cursor), checks_open: state.is_some_and(|o| o.checks_open), commits: s.commit_rows(space, rundr_core::model::now_ms()) };
+    let top = |section: Section| &frame.tops[section.index()];
+    let detail = s.request_detail(space);
+    let details = detail.as_ref().and_then(|d| d.details);
+    let fetch = detail.as_ref().map(|d| d.fetch);
+    let found = s.request_info(space).cloned().or_else(|| details.map(RequestDetails::info));
+    let host = details.map(|d| d.host.as_str()).or(found.as_ref().map(|i| i.host.as_str())).unwrap_or("");
+    let none = mermaid_view::Panes::default();
+    let panes = s.mermaid(space).unwrap_or(&none);
+    let mut page = col().key("overview").w_full().max_w(CONTENT_W + 32.0).px(16.0).pt(TOP).pb(TOP).gap(SECTIONS);
+    page = page.child(head(s, v, p, space, found.as_ref(), details));
+    match &found {
+        Some(_) => {
+            page = page.child(checks::<H>(p, space, details, fetch, &seen).drawn_rect_into(top(Section::Checks)));
+            // The request's existing review threads, after its checks (none: no section, and `]c` skips it).
+            match discussion::<H>(p, v, space, seen.cursor) {
+                Some(section) => page = page.child(section.drawn_rect_into(top(Section::Discussion))),
+                None => {
+                    top(Section::Discussion).set([0.0; 4]);
+                }
+            }
+            let (body, note) = match details {
+                Some(d) if d.description.trim().is_empty() => (plain(p, "overview-no-description", "No description."), None),
+                Some(d) => (description_body::<H>(p, panes, space, &d.description, host), d.description_cut.then(|| "cut at 200 KB".to_owned())),
+                None => (unread::<H>(p, fetch), None),
+            };
+            page = page.child(description(p, body, note).drawn_rect_into(top(Section::Description)));
+        }
+        None => {
+            let (_, body) = v.first_commit().unwrap_or(("", ""));
+            let (body, note) = if body.trim().is_empty() { (plain(p, "overview-no-description", "No description."), None) } else { (description_body::<H>(p, panes, space, body, ""), Some("from the first commit".to_owned())) };
+            page = page.child(description(p, body, note).drawn_rect_into(top(Section::Description)));
+            top(Section::Checks).set([0.0; 4]);
+            top(Section::Discussion).set([0.0; 4]);
+        }
+    }
+    page = page.child(commits::<H>(p, v, space, &seen).drawn_rect_into(top(Section::Commits)));
+    if let Some(section) = kinds::<H>(p, v) {
+        page = page.child(section);
+    }
+    let cell = frame.scroll.clone();
+    let viewport = col().w_full().grow(1.0).min_h(0.0).fill(p.bg_base).on_scroll_offset(move |pos: ScrollPos| cell.set([pos.offset[1], pos.max[1], pos.viewport[1]])).drawn_rect_into(&frame.view);
+    let scroll = rundr_ui::scrolls::area(p, crate::state::SCROLL, rundr_ui::scrolls::Cue::Body, viewport, col().w_full().items_center().child(page));
+    col().key("change-body").w_full().grow(1.0).min_h(0.0).child(scroll)
+}
+
+/// What the watcher's last failure says, and, once the request was given up on after 8 failed reads in a row, what to do.
+pub fn problem_words<H: OverviewHost>(s: &H, space: &str, error: &rundr_explain::forge::ForgeError) -> String {
+    if s.request_given_up(space) {
+        format!("{error}. The request was not read 8 times in a row, so it is not watched until Refresh asks again.")
+    } else {
+        error.to_string()
+    }
+}
+
+/// The text of the page's request: where it stands in words the sidebar knows, with the figures of its checks in the tooltip.
+pub fn state_word(info: &RequestInfo, details: Option<&RequestDetails>) -> String {
+    match details.map(|d| d.state) {
+        Some(RequestState::Merged) => "merged".to_owned(),
+        Some(RequestState::Closed) => "closed".to_owned(),
+        _ => forge::word(info).to_owned(),
+    }
+}
+
+/// The checks as a sentence for a tooltip: the counts where they were read, else what the watcher knows of them.
+pub fn checks_tip(info: Option<&RequestInfo>, details: Option<&RequestDetails>) -> Option<String> {
+    match (details, info) {
+        (Some(d), _) => Some(d.counts().line()),
+        (None, Some(i)) => Some(
+            match i.checks {
+                forge::Checks::Passing => "Checks passing",
+                forge::Checks::Failing => "Checks failing",
+                forge::Checks::Running => "Checks running",
+                forge::Checks::None => "No checks",
+                forge::Checks::Unknown => "Checks unknown",
+            }
+            .to_owned(),
+        ),
+        (None, None) => None,
+    }
+}

@@ -95,7 +95,7 @@ fn an_opener_that_goes_while_the_dialog_is_open_leaves_the_keyboard_at_the_root_
 #[test]
 fn the_send_previews_cancel_has_the_keyboard_enter_on_it_sends_nothing_space_closes_it_and_the_keyboard_then_rests_at_the_root() {
     let mut s = state_of("change-send-review");
-    s.send = None;
+    s.changes.send = None;
     s.overlays.clear();
     let mut rt = window_of(s);
     rt.update(|s, _| s.change_send_open().expect("the preview opens"));
@@ -105,7 +105,7 @@ fn the_send_previews_cancel_has_the_keyboard_enter_on_it_sends_nothing_space_clo
     press(&mut rt, Key::Enter);
     assert_eq!(kinds(&rt), [Kind::SendReview], "Enter on Cancel is no press: it neither sends nor closes");
     press(&mut rt, Key::Text(" ".into()));
-    assert!(rt.state.overlays.is_empty() && rt.state.send.is_none(), "Space on Cancel closes the preview and sends nothing");
+    assert!(rt.state.overlays.is_empty() && rt.state.changes.send.is_none(), "Space on Cancel closes the preview and sends nothing");
     assert!(matches!(focused(&rt).as_deref(), None | Some(SINK)), "nothing held the keyboard before the preview: {:?}", focused(&rt));
     let before = world(&rt);
     press(&mut rt, Key::Enter);

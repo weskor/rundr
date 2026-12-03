@@ -58,7 +58,7 @@ impl Kind {
             Kind::Review => "Review",
             Kind::Conflicts => "Conflicts",
             Kind::Ended => "Merged or closed",
-            Kind::AutomationTyped => "Automation typed a message",
+            Kind::AutomationTyped => "Automation sent or holds a message",
             Kind::AutomationNotice => "Automation notice",
             Kind::AutomationPaused => "Automation paused",
         }
@@ -74,7 +74,7 @@ impl Kind {
             Kind::Review => "Someone reviewed a space\u{2019}s request",
             Kind::Conflicts => "A space\u{2019}s request has conflicts with its target branch",
             Kind::Ended => "A space\u{2019}s request was merged or closed",
-            Kind::AutomationTyped => "An automation typed a message into an agent, or started one",
+            Kind::AutomationTyped => "An automation sent a message to an agent, holds one for you to send, or started an agent",
             Kind::AutomationNotice => "An automation that only notifies had something to say",
             Kind::AutomationPaused => "An automation paused itself and needs you: a failure, a terminal that stayed busy, the limit",
         }

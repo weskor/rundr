@@ -13,7 +13,7 @@ use serde_json::Value;
 
 use crate::deliver::Dest;
 use crate::gate::Why;
-use crate::model::{Action, Event as Auto, Mode, Ms, Outcome, Target};
+use crate::model::{Action, Delivered, Event as Auto, Mode, Ms, Outcome, Target};
 use crate::time::MINUTE;
 
 /// Failed runs in a row after which the automation pauses with the reason.
@@ -45,6 +45,10 @@ pub struct Begin {
     pub failures: u32,
     /// For a shell action: `Ok` when the Settings switch is on and the person approved this exact command; else why not.
     pub shell: Result<(), String>,
+    /// After the message went in, wait for the turn it started to end and record how ([`crate::model::Request::wait_turn`]).
+    pub wait_turn: bool,
+    /// A fresh agent tells the workspace's agent when it finishes ([`crate::model::Request::tell_parent`]).
+    pub tell_parent: bool,
 }
 
 impl Begin {
@@ -84,8 +88,8 @@ pub struct Prepared {
 /// Why a prepared run did not come out.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Fail {
-    /// The script failed (an error, a limit, a malformed result): `words` are shown as the last output.
-    Script { words: String },
+    /// The run failed (a script's error, a limit, a malformed result, or a prompt that cannot be filled from its event): `words` are shown as the last output, and nothing is sent.
+    Failed { words: String },
     /// Nothing to send, on purpose (an oversized prompt): the event is passed.
     Skip { words: String },
 }
@@ -113,8 +117,8 @@ pub enum State {
 pub enum Event {
     Begin { begin: Box<Begin>, ticket: u64, now: Ms },
     Prepared { ticket: u64, now: Ms, result: Result<Prepared, Fail> },
-    /// Delivery handed the message over.
-    Accepted { ticket: u64, now: Ms, summary: String },
+    /// Delivery handed the message over: sent (what the core said then: `delivered`), started, or held for the person (`held`).
+    Accepted { ticket: u64, now: Ms, summary: String, delivered: Option<Delivered>, held: bool },
     /// Delivery says why the message waits.
     Waiting { ticket: u64, why: Why },
     Shelled { ticket: u64, now: Ms, exit: Option<i32>, output: String },
@@ -125,8 +129,6 @@ pub enum Event {
     /// Delivery passed the message over (a fresh agent over the limit: nothing to take back), or the person did (`withdraw`: delivery is told to let go of it): the run ends as **skipped**
     /// with the reason, its event consumed, and nothing is saved but that.
     Skipped { ticket: u64, why: String, withdraw: bool },
-    /// Delivery gave up on the message (the fresh agent never came up): the run ends, the automation pauses with the reason and keeps the event.
-    GaveUp { ticket: u64, why: String },
 }
 
 /// What a run keeps once its action was accepted.
@@ -139,6 +141,9 @@ pub struct Commit {
     pub output: String,
     pub sent: Option<String>,
     pub exit: Option<i32>,
+    /// What the core said when the message went in, and whether it was held for the person instead (nothing was sent).
+    pub delivered: Option<Delivered>,
+    pub held: bool,
 }
 
 /// A run that ended without a commit: failed or skipped, its event consumed.
@@ -153,7 +158,7 @@ pub struct Record {
 pub enum Effect {
     Prepare { ticket: u64, begin: Box<Begin> },
     /// Offer a message to the workspace's delivery.
-    Offer { ticket: u64, text: String, clause: Option<(String, String)>, enter: bool, dest: Dest },
+    Offer { ticket: u64, text: String, clause: Option<(String, String)>, enter: bool, dest: Dest, wait_turn: bool },
     /// Take it back.
     Withdraw { ticket: u64 },
     RunShell { ticket: u64, command: String },
@@ -170,11 +175,11 @@ pub enum Effect {
 /// Where a run's message goes: the fresh agent a script names, else the automation's own target, else the creating terminal (or the workspace's agent).
 pub fn dest_of(begin: &Begin, subagent: Option<&String>) -> Dest {
     if let Some(program) = subagent {
-        return Dest::Fresh { program: program.clone() };
+        return Dest::Fresh { program: program.clone(), tell_parent: begin.tell_parent };
     }
     match &begin.to {
         Some(Target::Session { session }) => Dest::Agent { preferred: Some(session.clone()), strict: true },
-        Some(Target::Subagent { subagent }) => Dest::Fresh { program: subagent.clone() },
+        Some(Target::Subagent { subagent }) => Dest::Fresh { program: subagent.clone(), tell_parent: begin.tell_parent },
         Some(Target::Notify { .. }) => Dest::Notify { title: begin.name.clone(), bad: false },
         None => Dest::Agent { preferred: begin.creator.clone(), strict: false },
     }
@@ -202,7 +207,7 @@ pub fn step(state: &mut State, event: Event) -> Vec<Effect> {
         },
         (State::Preparing { begin, ticket }, Event::Prepared { ticket: t, now, result }) if t == ticket => match result {
             Err(Fail::Skip { words }) => (State::Idle, vec![Effect::Record { record: Record { key: begin.key(), outcome: Outcome::Skipped, output: words }, failed: false }]),
-            Err(Fail::Script { words }) => {
+            Err(Fail::Failed { words }) => {
                 let mut effects = vec![Effect::Record { record: Record { key: begin.key(), outcome: Outcome::Failed, output: words.clone() }, failed: true }];
                 if begin.failures + 1 >= FAILURES_PAUSE {
                     effects.push(Effect::Pause { reason: format!("paused after {FAILURES_PAUSE} failed runs in a row: {}", first_line(&words)), keep: false });
@@ -212,24 +217,24 @@ pub fn step(state: &mut State, event: Event) -> Vec<Effect> {
             Ok(prepared) => match prepared.send {
                 None => {
                     let output = prepared.logs.clone().map(|l| format!("nothing sent\n{l}")).unwrap_or_else(|| "nothing sent".to_owned());
-                    let commit = Commit { key: begin.key(), state: prepared.state, done: prepared.done, outcome: begin.outcome(), output, sent: None, exit: None };
+                    let commit = Commit { key: begin.key(), state: prepared.state, done: prepared.done, outcome: begin.outcome(), output, sent: None, exit: None, delivered: None, held: false };
                     (State::Idle, vec![Effect::Commit(commit)])
                 }
                 Some(out) => {
                     let dest = dest_of(&begin, out.subagent.as_ref());
                     let enter = begin.mode == Mode::Enter && !matches!(dest, Dest::Notify { .. });
                     let plan = Plan { state: prepared.state, done: prepared.done, logs: prepared.logs, text: out.text.clone() };
-                    let effects = vec![Effect::Offer { ticket, text: out.text, clause: out.clause, enter, dest }];
+                    let effects = vec![Effect::Offer { ticket, text: out.text, clause: out.clause, enter, dest, wait_turn: begin.wait_turn }];
                     (State::Delivering { begin, ticket, plan, since: now, why: None }, effects)
                 }
             },
         },
-        (State::Delivering { begin, ticket, plan, .. }, Event::Accepted { ticket: t, summary, .. }) if t == ticket => {
+        (State::Delivering { begin, ticket, plan, .. }, Event::Accepted { ticket: t, summary, delivered, held, .. }) if t == ticket => {
             let output = match &plan.logs {
                 Some(l) => crate::script::bounded(&format!("{summary}\n{l}")),
                 None => summary,
             };
-            let commit = Commit { key: begin.key(), state: plan.state, done: plan.done, outcome: begin.outcome(), output, sent: Some(plan.text), exit: None };
+            let commit = Commit { key: begin.key(), state: plan.state, done: plan.done, outcome: begin.outcome(), output, sent: Some(plan.text), exit: None, delivered, held };
             (State::Idle, vec![Effect::Commit(commit)])
         }
         (State::Delivering { begin, ticket, plan, since, why }, Event::Waiting { ticket: t, why: now_why }) if t == ticket => {
@@ -253,11 +258,10 @@ pub fn step(state: &mut State, event: Event) -> Vec<Effect> {
             effects.push(Effect::Record { record: Record { key: begin.key(), outcome: Outcome::Skipped, output: why }, failed: false });
             (State::Idle, effects)
         }
-        (State::Delivering { ticket, .. }, Event::GaveUp { ticket: t, why }) if t == ticket => (State::Idle, vec![Effect::Pause { reason: why, keep: true }]),
         (State::Shelling { begin, ticket }, Event::Shelled { ticket: t, exit, output, .. }) if t == ticket => {
             let ok = exit == Some(0);
             let text = format!("Exit code: {}\n{output}", exit.map_or("unknown".to_owned(), |c| c.to_string()));
-            let commit = Commit { key: begin.key(), state: None, done: false, outcome: if ok { begin.outcome() } else { Outcome::Failed }, output: crate::script::bounded(&text), sent: None, exit };
+            let commit = Commit { key: begin.key(), state: None, done: false, outcome: if ok { begin.outcome() } else { Outcome::Failed }, output: crate::script::bounded(&text), sent: None, exit, delivered: None, held: false };
             (State::Idle, vec![Effect::Commit(commit)])
         }
         (_, Event::Cancel) => (State::Idle, Vec::new()),

@@ -92,11 +92,13 @@ pub enum Overlay {
     /// Making a git worktree of the repository a space is in (`rundr_feature_worktree`).
     NewWorktree,
     /// The preview of "Send notes to the agent": the exact message, where it goes and the notes it holds (`change::tellnotes`).
-    TellNotes(Box<crate::change::tellnotes::Preview>),
+    TellNotes(Box<rundr_change::tellnotes::Preview>),
     /// "Search in files" over one space's folder (`toolbox::find_files`; its state is `Rundr.toolbox.find`).
     FindFiles,
     /// A person's own send that was not typed: what rundr sees, and Copy instead, Type anyway (only where it cannot answer anything) and Cancel (`requests::send`, `views::send_refused`); the question is `Rundr.sends.asked`.
     SendRefused,
+    /// The small dialog that edits the messages an automation holds for a terminal before the person sends them (`automations::held`, `views::held_edit`); its state is `Rundr.delivery.held_edit`.
+    HeldEdit,
     /// What rundr sees in one terminal (`why_panel`, `views::why_terminal`): the Automations page's "Why isn't it typing?" and the palette's command; the answer is `Rundr.why`.
     WhyTerminal,
 }
@@ -118,7 +120,7 @@ pub struct Ui {
     pub folded: Vec<String>,
     /// Each space's Change view: whether it is open and in front, its mode and its cursor. The app's own, never part of
     /// the layout the core syncs.
-    pub change: BTreeMap<String, crate::change::ChangeUi>,
+    pub change: BTreeMap<String, rundr_change::ChangeUi>,
     /// Each space's Files pane (`files`): whether it is open and in front, its tree's width and what is open in it. The app's own, never synced.
     pub files: BTreeMap<String, rundr_feature_files::FilesUi>,
     /// Each space's old "Tell the agent" choice (`requests::tell`): the app's own, never synced. Read once to make the automation of that name (`automations`); nothing writes it any more.
@@ -138,7 +140,7 @@ pub struct Ui {
 
 impl Default for Ui {
     fn default() -> Self {
-        Ui { sidebar_width: space::W_SIDEBAR, wide_width: space::W_SIDEBAR, tree_width: crate::change::tree::DEFAULT_W, walk_split: None, folded: Vec::new(), change: BTreeMap::new(), files: BTreeMap::new(), tell: BTreeMap::new(), changes_sidebar: None, recent: Vec::new(), agents_open: Vec::new() }
+        Ui { sidebar_width: space::W_SIDEBAR, wide_width: space::W_SIDEBAR, tree_width: rundr_change::tree::DEFAULT_W, walk_split: None, folded: Vec::new(), change: BTreeMap::new(), files: BTreeMap::new(), tell: BTreeMap::new(), changes_sidebar: None, recent: Vec::new(), agents_open: Vec::new() }
     }
 }
 
@@ -218,71 +220,19 @@ pub struct Rundr {
     pub keys_stamp: Option<std::time::SystemTime>,
     pub ui: Ui,
     pub ui_written: String,
-    /// The Change views, by space (`change`): only for spaces on this computer, made when one is opened.
-    pub changes: HashMap<String, crate::change::ChangeView>,
-    /// Counts the loads of Change views: an answer for an older one is dropped.
-    pub change_loads: u64,
-    /// The Change view's search input.
-    pub change_edit: rune::TextEdit,
-    /// The note composer's text, under the line the note is written on.
-    pub change_note_edit: rune::TextEdit,
-    /// The prompt that asks the agent about lines of the change.
-    pub change_ask_edit: rune::TextEdit,
-    /// The repository search's input.
-    pub change_grep_edit: rune::TextEdit,
-    /// The file tree's filter field.
-    pub change_tree_edit: rune::TextEdit,
-    /// What a view's tree model stands in for where it has none (a `Tree` finds its model by a plain function of the state).
-    pub change_tree_none: crate::change::tree::Model,
-    /// The file jump's popover: open or not, its query and the row the keys are on (the kit's `Combobox`).
-    pub change_picker: rune_kit::ComboboxState,
-    /// The Changes view's file jump (its field and lit row) and the whole-file buffer's fallback document (see `change::filejump`).
-    pub file_jump: crate::change::filejump::FileJump,
-    /// The source picker's popover (see `change::commitpick`): open or not, its filter and the row the keys are on.
-    pub change_commits: crate::change::commitpick::Pick,
-    /// The Changes view's code view state for a space with no view, so a handler that outlives the view has something to read.
-    pub code_none: opencode_code_view::diff::DiffDocState,
-    /// The share of the code pane when the pointer went down on the Play divider, while it is dragged.
-    pub walk_split_from: Option<f32>,
-    /// The sub-bar's notices popover (see `change::notices`): closed, or open for a space (`change::notices::popover`).
-    pub change_notices: crate::change::notices::popover::State,
-    /// When the cursor of the Change view last moved and is not saved yet (`Tx::clock`).
-    pub change_dirty: Option<f64>,
-    /// What a space shows on its sidebar row of the change it has a session for, where its Change view is not open
-    /// (`change::Chip`): read again off the UI thread each time its folder was looked at (`change_looks`).
-    pub change_chips: HashMap<String, crate::change::Chip>,
-    /// How many times each folder (as `folder_for` names it) of this computer has been looked at by `folders`: bumped by every answer,
-    /// which comes when a commit, a checkout or a fetch moved the repository, and as the periodic look. A chip older than it is read again.
-    pub change_looks: HashMap<String, u64>,
-    /// What the Changes view's "Since…" sources know outside a view: which snapshots are being taken for which space (`change::since`).
-    pub since: crate::change::since::Hub,
-    /// The spaces that were told this run that files now count as viewed only when they are ticked (`change::ChangeView::unticked_reads`): once each.
-    pub change_told_viewed: std::collections::HashSet<String>,
-    /// The walkthrough instructions the app knows of: which repository each space is in, what applies to each repository, the dialog's text
-    /// (`change::instructions`).
-    pub instructions: crate::change::instructions::State,
-    /// The review being sent, while its dialog is open (`change::send`).
-    pub send: Option<crate::change::send::Sending>,
-    /// What does the sending: the real one calls `glab`; a test or a scene holds one that touches nothing (`change::send::default_poster`).
-    pub poster: crate::change::send::Poster,
+    /// Everything the window keeps for the Change views: the views by space, and the loads, edits, popovers and sends beside them (`change::state::Changes`).
+    pub changes: crate::change::state::Changes,
     /// The merge request watcher: the request each space's branch has, found in the background (`requests`).
     pub requests: crate::requests::Watcher,
     /// When the person last typed in each terminal, and what was last typed for a space (`requests::tell`): what a question asked of the agent obeys.
-    pub tell: crate::requests::tell::Teller,
     /// A person's own sends (ask the agent, send notes, Rewind's Send): the delivery machine's second origin and the question a refused one asks (`requests::send`).
     pub sends: crate::requests::send::Sends,
+    /// What delivering to terminals through herdr-core keeps besides the engine: the core's templates, the open "Edit" dialog of a held message, what a scene was last sent.
+    pub delivery: crate::automations::Delivery,
     /// What the "what rundr sees in this terminal" panel shows (`why_panel`).
     pub why: crate::why_panel::Panel,
     /// Automations: the engine, once the window opened it (`automations`).
     pub automations: Option<crate::automations::Automations>,
-    /// Where the generator looks for `claude` (the whole `PATH` and `HOME` of its environment) instead of this process's: set from
-    /// `RUNDR_TEST_CLAUDE_DIR` when the window is made, only for a scene or a test (`scenes::seam`), and by tests directly. `None` is
-    /// the real thing, and what a normal launch always has (see `change::generate`).
-    pub generate_env: Option<Vec<(String, String)>>,
-    /// What a walkthrough run would use, found off the UI thread and kept for the session (`change::plan`): the Walkthrough card says it before a run.
-    pub walk_plan: crate::change::plan::WalkPlan,
-    /// The failure card's "Details" are open: the part of the reason after its first line (`change::genview::failure_text`).
-    pub walk_details: bool,
     /// The voice that speaks a walkthrough's narration (`speech`).
     pub speech: crate::speech::Speech,
     pub tracker: Tracker,
@@ -407,36 +357,12 @@ impl Rundr {
             keys_problems,
             ui,
             ui_written: String::new(),
-            changes: HashMap::new(),
-            change_loads: 0,
-            change_edit: rune::TextEdit::new(""),
-            change_note_edit: rune::TextEdit::new(""),
-            change_ask_edit: rune::TextEdit::new(""),
-            change_grep_edit: rune::TextEdit::new(""),
-            change_tree_edit: rune::TextEdit::new(""),
-            change_tree_none: Default::default(),
-            change_picker: Default::default(),
-            change_commits: Default::default(),
-            file_jump: Default::default(),
-            code_none: Default::default(),
-            walk_split_from: None,
-            change_notices: Default::default(),
-            change_dirty: None,
-            change_chips: HashMap::new(),
-            change_looks: HashMap::new(),
-            since: Default::default(),
-            change_told_viewed: Default::default(),
-            instructions: Default::default(),
+            changes: Default::default(),
             requests: Default::default(),
-            send: None,
-            poster: crate::change::send::default_poster(),
-            tell: Default::default(),
             sends: Default::default(),
+            delivery: Default::default(),
             why: Default::default(),
             automations: None,
-            generate_env: crate::change::generate::env_from_process(),
-            walk_plan: Default::default(),
-            walk_details: false,
             speech: Default::default(),
             tracker,
             tracker_written: String::new(),

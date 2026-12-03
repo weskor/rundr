@@ -15,6 +15,7 @@
 //! [`Pan`] holds what the window reports (where the stage and the drawing are, whose difference is the scroll) and decides; it asks rune
 //! for nothing itself: what it returns is a [`Move`] the caller hands to `Tx`. It is pure, so its rules are tested without a window.
 
+use super::ext::*;
 use super::diagram::{self, Placed, Rect};
 use super::playback::WalkAct;
 use super::ChangeView;
@@ -240,34 +241,6 @@ impl Pan {
         self.settle_until
     }
 }
-
-impl ChangeView {
-    /// What the poll owes the stage (see [`Pan::due`]): nothing unless the player is what is shown and the stage has been laid out.
-    pub fn pan_due(&self) -> Option<Align> {
-        if !self.walk_ready() {
-            return None;
-        }
-        let p = self.placed(self.stage)?;
-        self.pan.due(self.walk.step, p.size, p.extent)
-    }
-
-    /// Whether the diagram has to be put at its step's focus now it has been laid out in the stage.
-    pub fn pan_needs_place(&self) -> bool {
-        self.walk_ready() && self.placed(self.stage).is_some_and(|p| self.pan.needs_place(p.extent))
-    }
-
-    /// Puts the stage at the current step's focus. What to ask rune for.
-    pub fn pan_align(&mut self, how: Align, now: f64) -> Move {
-        let Some(p) = self.placed(self.stage) else { return Move::Stay };
-        let (focus, target) = match self.frame() {
-            Some(f) => (diagram::focus_of(&p, &f), diagram::pan_of(&p, &f)),
-            None => return Move::Stay,
-        };
-        let step = self.walk.step;
-        self.pan.align(how, &p, step, focus, target, now)
-    }
-}
-
 impl Rundr {
     /// The kit's disclosure spring: what the stage glides on.
     fn pan_spring(&self) -> Spring {
@@ -287,10 +260,10 @@ impl Rundr {
     /// the scroll. A report is a state change, so the view runs again.
     pub fn walk_stage(&mut self, space: &str, r: [f32; 4]) {
         let Some(v) = self.changes.get_mut(space) else { return };
-        if (v.stage[0] - r[2]).abs() > 0.5 || (v.stage[1] - r[3]).abs() > 0.5 {
-            v.stage = [r[2], r[3]];
+        if (v.views.stage[0] - r[2]).abs() > 0.5 || (v.views.stage[1] - r[3]).abs() > 0.5 {
+            v.views.stage = [r[2], r[3]];
         }
-        v.pan.stage_at([r[0], r[1]]);
+        v.views.pan.stage_at([r[0], r[1]]);
     }
 
     /// The diagram was laid out at `r` (it moves with the scroll: every frame of a wheel, a drag or a glide). The first report of a drawing puts
@@ -298,13 +271,13 @@ impl Rundr {
     pub fn walk_diagram(&mut self, space: &str, r: [f32; 4], tx: &mut Tx) {
         let now = tx.clock();
         let Some(v) = self.changes.get_mut(space) else { return };
-        let mut changed = v.pan.child_at([r[0], r[1]]);
+        let mut changed = v.views.pan.child_at([r[0], r[1]]);
         let mut go = Move::Stay;
         if v.pan_needs_place() {
             go = v.pan_align(Align::Place, now);
             changed = true;
         }
-        if let Some(at) = v.pan.due_at() {
+        if let Some(at) = v.views.pan.due_at() {
             tx.wake_at(at);
         }
         self.pan_apply(go, tx);
@@ -317,14 +290,14 @@ impl Rundr {
     pub fn walk_drag(&mut self, space: &str, d: &mut Drag, tx: &mut Tx) {
         let Some(v) = self.changes.get_mut(space) else { return };
         match d.phase {
-            Phase::Down => v.pan.grab(),
+            Phase::Down => v.views.pan.grab(),
             Phase::Move => {
-                if let Some(to) = v.pan.drag([d.dx, d.dy]) {
+                if let Some(to) = v.views.pan.drag([d.dx, d.dy]) {
                     tx.scroll_to_instant(KEY, to[0], to[1]);
                 }
             }
             Phase::Up => {
-                if let Some(to) = v.pan.release(d.cancelled()) {
+                if let Some(to) = v.views.pan.release(d.cancelled()) {
                     tx.scroll_to_instant(KEY, to[0], to[1]);
                 }
             }
@@ -335,11 +308,11 @@ impl Rundr {
     pub(super) fn walk_pan(&mut self, id: &str, act: WalkAct, now: f64, tx: &mut Tx) {
         let Some(v) = self.changes.get_mut(id) else { return };
         let go = match act {
-            WalkAct::Pan(way) => v.pan.by(way).map_or(Move::Stay, Move::Jump),
-            WalkAct::Recentre => v.pan.recentre(now),
+            WalkAct::Pan(way) => v.views.pan.by(way).map_or(Move::Stay, Move::Jump),
+            WalkAct::Recentre => v.views.pan.recentre(now),
             _ => Move::Stay,
         };
-        if let Some(at) = v.pan.due_at() {
+        if let Some(at) = v.views.pan.due_at() {
             tx.wake_at(at);
         }
         self.pan_apply(go, tx);
@@ -350,16 +323,16 @@ impl Rundr {
     pub(super) fn pan_poll(&mut self, id: &str, now: f64, tx: &mut Tx) -> bool {
         let Some(v) = self.changes.get_mut(id) else { return false };
         if !v.walk_ready() {
-            v.pan.forget();
+            v.views.pan.forget();
             return false;
         }
-        let mut changed = v.pan.lapse(now);
+        let mut changed = v.views.pan.lapse(now);
         let mut go = Move::Stay;
         if let Some(how) = v.pan_due() {
             go = v.pan_align(how, now);
             changed = true;
         }
-        if let Some(at) = v.pan.due_at() {
+        if let Some(at) = v.views.pan.due_at() {
             tx.wake_at(at);
         }
         self.pan_apply(go, tx);
@@ -367,10 +340,39 @@ impl Rundr {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    
-    
-    
+/// The methods of the view the window keeps (they scroll it or touch the state only it has); the model's are `rundr_change::Change`'s.
+pub trait PanExt {
+    /// What the poll owes the stage (see [`Pan::due`]): nothing unless the player is what is shown and the stage has been laid out.
+    fn pan_due(&self) -> Option<Align>;
+    /// Whether the diagram has to be put at its step's focus now it has been laid out in the stage.
+    fn pan_needs_place(&self) -> bool;
+    /// Puts the stage at the current step's focus. What to ask rune for.
+    fn pan_align(&mut self, how: Align, now: f64) -> Move;
+}
 
+impl PanExt for ChangeView {
+    /// What the poll owes the stage (see [`Pan::due`]): nothing unless the player is what is shown and the stage has been laid out.
+    fn pan_due(&self) -> Option<Align> {
+        if !self.walk_ready() {
+            return None;
+        }
+        let p = self.placed(self.views.stage)?;
+        self.views.pan.due(self.lesson.walk.step, p.size, p.extent)
+    }
+
+    /// Whether the diagram has to be put at its step's focus now it has been laid out in the stage.
+    fn pan_needs_place(&self) -> bool {
+        self.walk_ready() && self.placed(self.views.stage).is_some_and(|p| self.views.pan.needs_place(p.extent))
+    }
+
+    /// Puts the stage at the current step's focus. What to ask rune for.
+    fn pan_align(&mut self, how: Align, now: f64) -> Move {
+        let Some(p) = self.placed(self.views.stage) else { return Move::Stay };
+        let (focus, target) = match self.frame() {
+            Some(f) => (diagram::focus_of(&p, &f), diagram::pan_of(&p, &f)),
+            None => return Move::Stay,
+        };
+        let step = self.lesson.walk.step;
+        self.views.pan.align(how, &p, step, focus, target, now)
+    }
 }

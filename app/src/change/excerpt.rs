@@ -9,9 +9,11 @@
 //! What the model keeps ([`Docs`]) is rebuilt when the step, the files or the excerpts change, and refreshed when the notes, the coverage or the
 //! cursor change ([`ChangeView::walk_sync`]); the highlight of the lines the narration has reached in Play is the doc's selection.
 
+use super::ext::*;
 use super::read::Stop;
-use super::rows::Row;
-use super::{ChangeView, layout::CARD_MEASURE};
+use rundr_change::rows::Row;
+use super::ChangeView;
+use rundr_change::layout::CARD_MEASURE;
 use super::cards;
 use crate::state::Rundr;
 use opencode_code_view::diff::{DiffDocState, DiffViewer, RowLoc};
@@ -167,12 +169,12 @@ pub struct Docs {
 /// What a step's excerpts are, for knowing when to build them again.
 fn identity(v: &ChangeView) -> u64 {
     let mut h = DefaultHasher::new();
-    v.walk.step.hash(&mut h);
-    super::codeview::fingerprint(v.diff.files()).hash(&mut h);
-    if let Some(step) = v.steps().get(v.walk.step) {
+    v.lesson.walk.step.hash(&mut h);
+    super::codeview::fingerprint(v.body.diff.files()).hash(&mut h);
+    if let Some(step) = v.steps().get(v.lesson.walk.step) {
         for e in step.excerpts() {
             (e.hunk_id, e.line_start, e.line_end, e.stale, e.path, e.excerpt.len()).hash(&mut h);
-            v.stale_open.contains(&(v.walk.step, 0)).hash(&mut h);
+            v.lesson.stale_open.contains(&(v.lesson.walk.step, 0)).hash(&mut h);
         }
     }
     h.finish()
@@ -180,9 +182,9 @@ fn identity(v: &ChangeView) -> u64 {
 
 /// The lines `e` quotes, as a file of one hunk of those lines alone.
 fn live_file(v: &ChangeView, e: &ExcerptRef, f: usize, h: usize) -> Option<Built> {
-    let file = v.diff.files().get(f)?;
+    let file = v.body.diff.files().get(f)?;
     let hunk = file.hunks.get(h)?;
-    let (from, to) = super::steps::span(e, hunk.lines.len())?;
+    let (from, to) = rundr_change::steps::span(e, hunk.lines.len())?;
     let (from, to) = (from as usize, to as usize);
     let mut one = hunk.clone();
     one.lines = hunk.lines[from..=to].to_vec();
@@ -248,200 +250,17 @@ fn text_file(path: &str, quoted: &str) -> Option<Built> {
     let (adds, dels) = (file.additions(), file.deletions());
     Some((file, at, kinds, adds, dels))
 }
-
-impl ChangeView {
-    /// The excerpts of the page, built again where the step, the files or the excerpts changed, and brought up to date with the notes, the coverage and
-    /// the cursor. `play`: the Play layout is showing, whose code pane lights the lines the narration has reached. True when something drawn changed.
-    pub fn walk_sync(&mut self, play: bool) -> bool {
-        if self.mode != super::Mode::Walkthrough || !self.walk_ready() || self.walk.closing {
-            if self.code.ex.key.take().is_some() {
-                self.code.ex.list.clear();
-                self.code.ex.runs.clear();
-                self.code.ex.lit = None;
-                return true;
-            }
-            return false;
-        }
-        let mut changed = false;
-        let id = identity(self);
-        if self.code.ex.key != Some(id) {
-            self.walk_build();
-            self.code.ex.key = Some(id);
-            self.code.ex.rows_seen = u64::MAX;
-            self.code.ex.cover_seen = u64::MAX;
-            changed = true;
-        }
-        if self.code.ex.rows_seen != self.rows_rev || self.code.ex.compose_seen != self.compose.is_some() {
-            self.code.ex.rows_seen = self.rows_rev;
-            self.code.ex.compose_seen = self.compose.is_some();
-            self.walk_under();
-            changed = true;
-        }
-        if self.code.ex.cover_seen != self.cover.generation() {
-            self.code.ex.cover_seen = self.cover.generation();
-            let mut seen: Vec<HashSet<(usize, Side, u32)>> = Vec::new();
-            for ex in &self.code.ex.list {
-                let mut set = HashSet::new();
-                if let Some((f, h)) = ex.place {
-                    for k in 0..ex.len() {
-                        let at = ex.first as usize + k;
-                        if ex.kinds[k] != LineKind::Context && self.line_seen(f as usize, h as usize, at) {
-                            let (side, n) = ex.at[k];
-                            set.insert((0, side, n));
-                        }
-                    }
-                }
-                seen.push(set);
-            }
-            for (ex, set) in self.code.ex.list.iter_mut().zip(seen) {
-                changed |= ex.doc.set_seen(set);
-            }
-        }
-        // The cursor of the Read layout: a line of an excerpt, or an excerpt's header (which its card draws).
-        let cursor = if play { None } else { self.read_cursor() };
-        for (i, ex) in self.code.ex.list.iter_mut().enumerate() {
-            let mark = match cursor {
-                Some(Stop::Line(j, k)) if j == i => Some(RowLoc::Line { file: 0, hunk: 0, line: k as usize }),
-                _ => None,
-            };
-            changed |= ex.doc.set_mark(mark);
-        }
-        changed |= self.walk_light(play);
-        changed
-    }
-
-    fn walk_build(&mut self) {
-        let step = self.walk.step;
-        let Some(s) = self.steps().get(step) else { return };
-        let mut list: Vec<Ex> = Vec::new();
-        for (i, e) in s.excerpts().enumerate().take(MAX) {
-            let place = self.excerpt_place(&e);
-            let built = match place {
-                Some((f, h)) => live_file(self, &e, f as usize, h as usize),
-                None if e.stale && !self.stale_open.contains(&(step, i)) => None,
-                None => text_file(e.path, e.excerpt),
-            };
-            let (doc, at, kinds, adds, dels) = match built {
-                Some((file, at, kinds, adds, dels)) => {
-                    let mut doc = DiffDocState::inline(file);
-                    doc.set_bare(i);
-                    (doc, at, kinds, adds, dels)
-                }
-                None => (DiffDocState::default(), Vec::new(), Vec::new(), 0, 0),
-            };
-            let signature = place.map(|(f, h)| self.hunk_title(f as usize, h as usize)).unwrap_or_default();
-            let by_line = at.iter().enumerate().map(|(k, a)| (*a, k as u32)).collect();
-            let first = place.and_then(|(f, h)| self.diff.files().get(f as usize)?.hunks.get(h as usize).map(|_| ())).map_or(0, |_| e.line_start);
-            list.push(Ex { doc, path: e.path.to_owned(), signature, adds, dels, place: if e.stale { None } else { place }, first, at, kinds, by_line, under: HashMap::new(), notes: e.notes.to_vec(), caption: e.caption.to_owned(), stale: e.stale });
-        }
-        // The runs the narration moves over: the changed lines that follow each other, or an excerpt with none changed, whole.
-        let mut runs = Vec::new();
-        for (i, ex) in list.iter().enumerate() {
-            let mut from: Option<u32> = None;
-            for k in 0..ex.len() as u32 {
-                let changed = ex.kinds[k as usize] != LineKind::Context;
-                match (changed, from) {
-                    (true, None) => from = Some(k),
-                    (false, Some(a)) => {
-                        runs.push(Run { ex: i, from: a, to: k - 1 });
-                        from = None;
-                    }
-                    _ => {}
-                }
-            }
-            if let Some(a) = from {
-                runs.push(Run { ex: i, from: a, to: ex.len() as u32 - 1 });
-            } else if !runs.iter().any(|r| r.ex == i) && !ex.is_empty() {
-                runs.push(Run { ex: i, from: 0, to: ex.len() as u32 - 1 });
-            }
-        }
-        self.code.ex.list = list;
-        self.code.ex.runs = runs;
-        self.code.ex.lit = None;
-    }
-
-    /// The person's own cards (notes, threads, the composer) under the lines of the excerpts.
-    fn walk_under(&mut self) {
-        let inserts = self.inserts();
-        let mut maps: Vec<HashMap<u32, Vec<Row>>> = vec![HashMap::new(); self.code.ex.list.len()];
-        for (i, ex) in self.code.ex.list.iter().enumerate() {
-            let Some((f, h)) = ex.place else { continue };
-            let k_of = |after: u32| after.checked_sub(ex.first).filter(|k| (*k as usize) < ex.len());
-            for t in inserts.threads.iter().filter(|t| (t.f, t.h) == (f, h)) {
-                if let Some(k) = k_of(t.after) {
-                    maps[i].entry(k).or_default().push(Row::Thread { f, h, t: t.t });
-                }
-            }
-            for p in inserts.notes.iter().filter(|p| (p.f, p.h) == (f, h)) {
-                if inserts.compose.is_some_and(|c| c.editing == Some(p.n)) {
-                    continue;
-                }
-                if let Some(k) = k_of(p.after.unwrap_or(ex.first)) {
-                    maps[i].entry(k).or_default().push(Row::Saved { f, h, n: p.n });
-                }
-            }
-            if let Some(c) = inserts.compose.filter(|c| (c.f, c.h) == (f, h))
-                && let Some(k) = k_of(c.after.unwrap_or(ex.first))
-            {
-                maps[i].entry(k).or_default().push(Row::Compose { f, h });
-            }
-        }
-        for (ex, m) in self.code.ex.list.iter_mut().zip(maps) {
-            ex.under = m;
-        }
-    }
-
-    /// The run the narration has reached: none at rest at the start, else the one that the share of the narration said so far points to (the runs
-    /// share the narration equally, in order). It is the doc's selection, so it is washed as a selection is, and the page scrolls to it.
-    fn walk_light(&mut self, play: bool) -> bool {
-        let at = if play && (self.walk.playing || self.walk.head.t > 0.0) && !self.code.ex.runs.is_empty() {
-            let n = self.code.ex.runs.len();
-            let i = ((self.walk.progress() * n as f64) as usize).min(n - 1);
-            Some(self.code.ex.runs[i])
-        } else {
-            None
-        };
-        if at == self.code.ex.lit {
-            return false;
-        }
-        self.code.ex.lit = at;
-        let mut follow = None;
-        for (i, ex) in self.code.ex.list.iter_mut().enumerate() {
-            let want = at.filter(|r| r.ex == i).and_then(|r| {
-                let (a, b) = (*ex.at.get(r.from as usize)?, *ex.at.get(r.to as usize)?);
-                follow = ex.row_key(r.from);
-                Some(rune_kit::diff::LineRange { file: 0, start: rune_kit::diff::LineRef::new(a.0, a.1), end: rune_kit::diff::LineRef::new(b.0, b.1) })
-            });
-            if ex.doc.selection() != want {
-                ex.doc.set_selection(want);
-            }
-        }
-        self.code.ex.follow = follow;
-        true
-    }
-
-    /// The key of the element a stop of the Read page is, for scrolling it into view.
-    pub fn stop_key(&self, stop: Stop) -> String {
-        match stop {
-            Stop::Excerpt(i) => super::read::head_key(i),
-            Stop::Line(i, k) => self.code.ex.list.get(i).and_then(|ex| ex.row_key(k)).unwrap_or_else(|| super::read::head_key(i)),
-            Stop::Also(j) => super::read::also_key(j),
-            Stop::Question(q) => super::read::question_key(q),
-        }
-    }
-}
-
 // ---- drawing -------------------------------------------------------------------------------------------------------------------------
 
 /// The code view's state of excerpt `i` of the view of `space`; where there is none, an empty one.
 fn doc<'a>(s: &'a Rundr, space: &str, i: usize) -> &'a DiffDocState {
-    s.changes.get(space).and_then(|v| v.code.ex.list.get(i)).map_or(&s.code_none, |ex| &ex.doc)
+    s.changes.views.get(space).and_then(|v| v.views.code.ex.list.get(i)).map_or(&s.changes.code_none, |ex| &ex.doc)
 }
 
 fn doc_mut<'a>(s: &'a mut Rundr, space: &str, i: usize) -> &'a mut DiffDocState {
-    match s.changes.get_mut(space).and_then(|v| v.code.ex.list.get_mut(i)) {
+    match s.changes.views.get_mut(space).and_then(|v| v.views.code.ex.list.get_mut(i)) {
         Some(ex) => &mut ex.doc,
-        None => &mut s.code_none,
+        None => &mut s.changes.code_none,
     }
 }
 
@@ -452,9 +271,9 @@ pub fn code_key(i: usize) -> String {
 
 /// What the person sees of an excerpt: the card (its header and its rows), and above it the caption. `open` is what a press on the header does.
 pub fn card(s: &Rundr, v: &ChangeView, p: &'static Pal, space: &str, i: usize, cursor: bool, width: f32) -> El {
-    let Some(ex) = v.code.ex.list.get(i) else { return col() };
+    let Some(ex) = v.views.code.ex.list.get(i) else { return col() };
     let caption = (!ex.caption.is_empty()).then(|| text(ex.caption.clone()).font(UI).color(p.muted).wrap().w_full().key(format!("caption-{i}")));
-    let mut body = col().key(format!("read-excerpt-{i}")).w_full().radius(rundr_ui::tokens::radius::CONTROL).clip_rounded(rundr_ui::tokens::radius::CONTROL).line(p.border).border_layout().fill(p.code_bg).drawn_rect_into(&v.read.frame.blocks[i.min(MAX - 1)]);
+    let mut body = col().key(format!("read-excerpt-{i}")).w_full().radius(rundr_ui::tokens::radius::CONTROL).clip_rounded(rundr_ui::tokens::radius::CONTROL).line(p.border).border_layout().fill(p.code_bg).drawn_rect_into(&v.views.read.frame.blocks[i.min(MAX - 1)]);
     body = body.child(header(p, space, i, ex, cursor, width - 2.0));
     if !ex.is_empty() {
         body = body.child(el().key(format!("read-rule-{i}")).w_full().h(0.5).fill(p.border).a11y_hidden());
@@ -546,7 +365,7 @@ fn header(p: &Pal, space: &str, i: usize, ex: &Ex, cursor: bool, width: f32) -> 
 
 /// "This excerpt no longer matches the change", and what shows or hides the old text.
 fn stale_row(p: &Pal, v: &ChangeView, i: usize) -> El {
-    let open = v.stale_open.contains(&(v.walk.step, i));
+    let open = v.lesson.stale_open.contains(&(v.lesson.walk.step, i));
     let toggle = rundr_ui::buttons::leaves_keys(
         row()
             .key(format!("stale-toggle-{i}"))
@@ -597,7 +416,7 @@ pub struct Notes {
 impl Notes {
     fn ex<'a>(&self, s: &'a Rundr) -> Option<(&'a ChangeView, &'a Ex)> {
         let v = s.changes.get(&self.space)?;
-        Some((v, v.code.ex.list.get(self.i)?))
+        Some((v, v.views.code.ex.list.get(self.i)?))
     }
 }
 
@@ -607,9 +426,9 @@ impl LineNotes<Rundr> for Notes {
     fn version(&self, s: &Rundr, _path: &str) -> u64 {
         let Some((v, ex)) = self.ex(s) else { return 0 };
         let mut h = DefaultHasher::new();
-        (v.rows_rev, v.walk.step, ex.under.len(), ex.notes.len()).hash(&mut h);
-        if v.compose.is_some() {
-            (&s.change_note_edit.text, s.change_note_edit.focused, s.change_note_edit.anchor, s.change_note_edit.focus).hash(&mut h);
+        (v.body.rows_rev, v.lesson.walk.step, ex.under.len(), ex.notes.len()).hash(&mut h);
+        if v.writing.compose.is_some() {
+            (&s.changes.note_edit.text, s.changes.note_edit.focused, s.changes.note_edit.anchor, s.changes.note_edit.focus).hash(&mut h);
         }
         for t in 0..v.discuss.list.len() {
             (v.discuss.folded(t), v.discuss.replies_open(t), v.discuss.whole_open(t)).hash(&mut h);
@@ -645,7 +464,7 @@ impl LineNotes<Rundr> for Notes {
         s.read_cursor_to(Stop::Line(self.i, k));
         // The doc's own selection is the gesture's; the cursor is the model's, and is what is drawn.
         let space = self.space.clone();
-        if let Some(ex) = s.changes.get_mut(&space).and_then(|v| v.code.ex.list.get_mut(self.i)) {
+        if let Some(ex) = s.changes.get_mut(&space).and_then(|v| v.views.code.ex.list.get_mut(self.i)) {
             ex.doc.set_selection(None);
         }
     }
@@ -664,4 +483,201 @@ impl LineNotes<Rundr> for Notes {
     }
 
     fn pointer_moved(&self, _s: &mut Rundr, _tx: &mut Tx) {}
+}
+
+/// The methods of the view the window keeps (they scroll it or touch the state only it has); the model's are `rundr_change::Change`'s.
+pub trait ExcerptExt {
+    /// The excerpts of the page, built again where the step, the files or the excerpts changed, and brought up to date with the notes, the coverage and
+    /// the cursor. `play`: the Play layout is showing, whose code pane lights the lines the narration has reached. True when something drawn changed.
+    fn walk_sync(&mut self, play: bool) -> bool;
+    fn walk_build(&mut self);
+    /// The person's own cards (notes, threads, the composer) under the lines of the excerpts.
+    fn walk_under(&mut self);
+    /// The run the narration has reached: none at rest at the start, else the one that the share of the narration said so far points to (the runs
+    /// share the narration equally, in order). It is the doc's selection, so it is washed as a selection is, and the page scrolls to it.
+    fn walk_light(&mut self, play: bool) -> bool;
+    /// The key of the element a stop of the Read page is, for scrolling it into view.
+    fn stop_key(&self, stop: Stop) -> String;
+}
+
+impl ExcerptExt for ChangeView {
+    /// The excerpts of the page, built again where the step, the files or the excerpts changed, and brought up to date with the notes, the coverage and
+    /// the cursor. `play`: the Play layout is showing, whose code pane lights the lines the narration has reached. True when something drawn changed.
+    fn walk_sync(&mut self, play: bool) -> bool {
+        if self.mode != rundr_change::Mode::Walkthrough || !self.walk_ready() || self.lesson.walk.closing {
+            if self.views.code.ex.key.take().is_some() {
+                self.views.code.ex.list.clear();
+                self.views.code.ex.runs.clear();
+                self.views.code.ex.lit = None;
+                return true;
+            }
+            return false;
+        }
+        let mut changed = false;
+        let id = identity(self);
+        if self.views.code.ex.key != Some(id) {
+            self.walk_build();
+            self.views.code.ex.key = Some(id);
+            self.views.code.ex.rows_seen = u64::MAX;
+            self.views.code.ex.cover_seen = u64::MAX;
+            changed = true;
+        }
+        if self.views.code.ex.rows_seen != self.body.rows_rev || self.views.code.ex.compose_seen != self.writing.compose.is_some() {
+            self.views.code.ex.rows_seen = self.body.rows_rev;
+            self.views.code.ex.compose_seen = self.writing.compose.is_some();
+            self.walk_under();
+            changed = true;
+        }
+        if self.views.code.ex.cover_seen != self.reading.cover.generation() {
+            self.views.code.ex.cover_seen = self.reading.cover.generation();
+            let mut seen: Vec<HashSet<(usize, Side, u32)>> = Vec::new();
+            for ex in &self.views.code.ex.list {
+                let mut set = HashSet::new();
+                if let Some((f, h)) = ex.place {
+                    for k in 0..ex.len() {
+                        let at = ex.first as usize + k;
+                        if ex.kinds[k] != LineKind::Context && self.line_seen(f as usize, h as usize, at) {
+                            let (side, n) = ex.at[k];
+                            set.insert((0, side, n));
+                        }
+                    }
+                }
+                seen.push(set);
+            }
+            for (ex, set) in self.views.code.ex.list.iter_mut().zip(seen) {
+                changed |= ex.doc.set_seen(set);
+            }
+        }
+        // The cursor of the Read layout: a line of an excerpt, or an excerpt's header (which its card draws).
+        let cursor = if play { None } else { self.read_cursor() };
+        for (i, ex) in self.views.code.ex.list.iter_mut().enumerate() {
+            let mark = match cursor {
+                Some(Stop::Line(j, k)) if j == i => Some(RowLoc::Line { file: 0, hunk: 0, line: k as usize }),
+                _ => None,
+            };
+            changed |= ex.doc.set_mark(mark);
+        }
+        changed |= self.walk_light(play);
+        changed
+    }
+
+    fn walk_build(&mut self) {
+        let step = self.lesson.walk.step;
+        let Some(s) = self.steps().get(step) else { return };
+        let mut list: Vec<Ex> = Vec::new();
+        for (i, e) in s.excerpts().enumerate().take(MAX) {
+            let place = self.excerpt_place(&e);
+            let built = match place {
+                Some((f, h)) => live_file(self, &e, f as usize, h as usize),
+                None if e.stale && !self.lesson.stale_open.contains(&(step, i)) => None,
+                None => text_file(e.path, e.excerpt),
+            };
+            let (doc, at, kinds, adds, dels) = match built {
+                Some((file, at, kinds, adds, dels)) => {
+                    let mut doc = DiffDocState::inline(file);
+                    doc.set_bare(i);
+                    (doc, at, kinds, adds, dels)
+                }
+                None => (DiffDocState::default(), Vec::new(), Vec::new(), 0, 0),
+            };
+            let signature = place.map(|(f, h)| self.hunk_title(f as usize, h as usize)).unwrap_or_default();
+            let by_line = at.iter().enumerate().map(|(k, a)| (*a, k as u32)).collect();
+            let first = place.and_then(|(f, h)| self.body.diff.files().get(f as usize)?.hunks.get(h as usize).map(|_| ())).map_or(0, |_| e.line_start);
+            list.push(Ex { doc, path: e.path.to_owned(), signature, adds, dels, place: if e.stale { None } else { place }, first, at, kinds, by_line, under: HashMap::new(), notes: e.notes.to_vec(), caption: e.caption.to_owned(), stale: e.stale });
+        }
+        // The runs the narration moves over: the changed lines that follow each other, or an excerpt with none changed, whole.
+        let mut runs = Vec::new();
+        for (i, ex) in list.iter().enumerate() {
+            let mut from: Option<u32> = None;
+            for k in 0..ex.len() as u32 {
+                let changed = ex.kinds[k as usize] != LineKind::Context;
+                match (changed, from) {
+                    (true, None) => from = Some(k),
+                    (false, Some(a)) => {
+                        runs.push(Run { ex: i, from: a, to: k - 1 });
+                        from = None;
+                    }
+                    _ => {}
+                }
+            }
+            if let Some(a) = from {
+                runs.push(Run { ex: i, from: a, to: ex.len() as u32 - 1 });
+            } else if !runs.iter().any(|r| r.ex == i) && !ex.is_empty() {
+                runs.push(Run { ex: i, from: 0, to: ex.len() as u32 - 1 });
+            }
+        }
+        self.views.code.ex.list = list;
+        self.views.code.ex.runs = runs;
+        self.views.code.ex.lit = None;
+    }
+
+    /// The person's own cards (notes, threads, the composer) under the lines of the excerpts.
+    fn walk_under(&mut self) {
+        let inserts = self.inserts();
+        let mut maps: Vec<HashMap<u32, Vec<Row>>> = vec![HashMap::new(); self.views.code.ex.list.len()];
+        for (i, ex) in self.views.code.ex.list.iter().enumerate() {
+            let Some((f, h)) = ex.place else { continue };
+            let k_of = |after: u32| after.checked_sub(ex.first).filter(|k| (*k as usize) < ex.len());
+            for t in inserts.threads.iter().filter(|t| (t.f, t.h) == (f, h)) {
+                if let Some(k) = k_of(t.after) {
+                    maps[i].entry(k).or_default().push(Row::Thread { f, h, t: t.t });
+                }
+            }
+            for p in inserts.notes.iter().filter(|p| (p.f, p.h) == (f, h)) {
+                if inserts.compose.is_some_and(|c| c.editing == Some(p.n)) {
+                    continue;
+                }
+                if let Some(k) = k_of(p.after.unwrap_or(ex.first)) {
+                    maps[i].entry(k).or_default().push(Row::Saved { f, h, n: p.n });
+                }
+            }
+            if let Some(c) = inserts.compose.filter(|c| (c.f, c.h) == (f, h))
+                && let Some(k) = k_of(c.after.unwrap_or(ex.first))
+            {
+                maps[i].entry(k).or_default().push(Row::Compose { f, h });
+            }
+        }
+        for (ex, m) in self.views.code.ex.list.iter_mut().zip(maps) {
+            ex.under = m;
+        }
+    }
+
+    /// The run the narration has reached: none at rest at the start, else the one that the share of the narration said so far points to (the runs
+    /// share the narration equally, in order). It is the doc's selection, so it is washed as a selection is, and the page scrolls to it.
+    fn walk_light(&mut self, play: bool) -> bool {
+        let at = if play && (self.lesson.walk.playing || self.lesson.walk.head.t > 0.0) && !self.views.code.ex.runs.is_empty() {
+            let n = self.views.code.ex.runs.len();
+            let i = ((self.lesson.walk.progress() * n as f64) as usize).min(n - 1);
+            Some(self.views.code.ex.runs[i])
+        } else {
+            None
+        };
+        if at == self.views.code.ex.lit {
+            return false;
+        }
+        self.views.code.ex.lit = at;
+        let mut follow = None;
+        for (i, ex) in self.views.code.ex.list.iter_mut().enumerate() {
+            let want = at.filter(|r| r.ex == i).and_then(|r| {
+                let (a, b) = (*ex.at.get(r.from as usize)?, *ex.at.get(r.to as usize)?);
+                follow = ex.row_key(r.from);
+                Some(rune_kit::diff::LineRange { file: 0, start: rune_kit::diff::LineRef::new(a.0, a.1), end: rune_kit::diff::LineRef::new(b.0, b.1) })
+            });
+            if ex.doc.selection() != want {
+                ex.doc.set_selection(want);
+            }
+        }
+        self.views.code.ex.follow = follow;
+        true
+    }
+
+    /// The key of the element a stop of the Read page is, for scrolling it into view.
+    fn stop_key(&self, stop: Stop) -> String {
+        match stop {
+            Stop::Excerpt(i) => super::read::head_key(i),
+            Stop::Line(i, k) => self.views.code.ex.list.get(i).and_then(|ex| ex.row_key(k)).unwrap_or_else(|| super::read::head_key(i)),
+            Stop::Also(j) => super::read::also_key(j),
+            Stop::Question(q) => super::read::question_key(q),
+        }
+    }
 }

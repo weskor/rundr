@@ -76,6 +76,12 @@ pub fn section(key: &'static str, p: &Pal, title: &str, words: Option<El>, conte
     col().key(key).w_full().gap(10.0).child(col().w_full().child(text(title.to_owned()).font(BODY_MED).color(p.text)).children(words)).child(content)
 }
 
+/// The warning role as words. The role's own amber is for a dot or a ring; as text on a light ground it is 2.1:1, so words take the palette's darker yellow there (`cancelled`: `yellow-900` in light, the
+/// warning itself in dark), the one OpenCode reads a warning's words in.
+pub fn warn(p: &Pal) -> Color {
+    p.cancelled
+}
+
 /// The kind of a banner: what it is about decides its ink.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tone {
@@ -89,13 +95,13 @@ pub enum Tone {
 
 /// A banner: a dot in its tone, a title in the tone's ink, a muted line under it, and its actions at the right. `layer1`, 8 pt corners, a hairline: OpenCode's calm failure card.
 pub fn banner(p: &Pal, key: &'static str, tone: Tone, title: &str, body: &str, actions: Vec<El>) -> El {
-    let ink = match tone {
-        Tone::Warning => p.warning,
-        Tone::Danger => p.danger,
-        Tone::Neutral => p.text,
+    let (dot_ink, ink) = match tone {
+        Tone::Warning => (p.warning, warn(p)),
+        Tone::Danger => (p.danger, p.danger),
+        Tone::Neutral => (p.text, p.text),
     };
     let mut words = col().grow(1.0).shrink().min_w(0.0).gap(4.0).child(
-        row().w_full().gap(8.0).center_y().child(el().size(6.0, 6.0).radius(rundr_ui::tokens::radius::round(6.0)).fill(ink).a11y_hidden()).child(text(title.to_owned()).font(BODY_MED).color(ink).grow(1.0).shrink().min_w(0.0).wrap()),
+        row().w_full().gap(8.0).center_y().child(el().size(6.0, 6.0).radius(rundr_ui::tokens::radius::round(6.0)).fill(dot_ink).a11y_hidden()).child(text(title.to_owned()).font(BODY_MED).color(ink).grow(1.0).shrink().min_w(0.0).wrap()),
     );
     if !body.is_empty() {
         words = words.child(text(body.to_owned()).font(BODY).color(p.muted).wrap().selectable(true));

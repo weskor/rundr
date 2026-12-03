@@ -37,6 +37,10 @@ pub fn prepare(begin: &Begin, space: Space, ctx: Rc<dyn Context>, now: i64) -> R
         Action::Prompt { prompt: template, .. } => {
             // A timer has no event and no data: its prompt is sent as written (OpenCode: the prompt is the message), cleaned like any text that is typed.
             let Some(event) = begin.event.clone() else {
+                // A field has nothing to be filled from here: a prompt that names one is not sent as it stands.
+                if let Some(words) = prompt::unfilled(template, None, &Fetched::default()) {
+                    return Err(Fail::Failed { words });
+                }
                 let text = clean_block(template, PROMPT_MAX, false);
                 return Ok(Prepared { send: Some(Outgoing { text, clause: None, subagent: None }), state: None, done: false, logs: None });
             };
@@ -56,6 +60,10 @@ pub fn prepare(begin: &Begin, space: Space, ctx: Rc<dyn Context>, now: i64) -> R
                     }
                     Err(e) => fetched.since_source = Some(failed(e, "what changed")),
                 }
+            }
+            // A field the event has no value for, an empty pair of braces, a word that is not a field: the run fails with the reason, and nothing is sent with a placeholder in it.
+            if let Some(words) = prompt::unfilled(template, Some(&event), &fetched) {
+                return Err(Fail::Failed { words });
             }
             if matches!(begin.to, Some(Target::Notify { .. })) {
                 // A notification is not an instruction to an agent: it says the plain, cleaned words, with no data block.
@@ -98,7 +106,7 @@ pub fn prepare(begin: &Begin, space: Space, ctx: Rc<dyn Context>, now: i64) -> R
                         Some(s) => {
                             let text = clean_block(&s.prompt, PROMPT_MAX, false);
                             if s.prompt.len() > PROMPT_MAX {
-                                return Err(Fail::Script { words: Failure::Malformed { message: "send.prompt is larger than 32 KiB".into(), logs: ran.logs.clone() }.words() });
+                                return Err(Fail::Failed { words: Failure::Malformed { message: "send.prompt is larger than 32 KiB".into(), logs: ran.logs.clone() }.words() });
                             }
                             Some(Outgoing { text, clause: None, subagent: s.to.map(|t| t.subagent) })
                         }
@@ -106,9 +114,9 @@ pub fn prepare(begin: &Begin, space: Space, ctx: Rc<dyn Context>, now: i64) -> R
                     };
                     Ok(Prepared { send, state, done, logs: ran.logs })
                 }
-                Err(f) => Err(Fail::Script { words: f.words() }),
+                Err(f) => Err(Fail::Failed { words: f.words() }),
             }
         }
-        Action::Shell { .. } => Err(Fail::Script { words: "a shell action has nothing to prepare".into() }),
+        Action::Shell { .. } => Err(Fail::Failed { words: "a shell action has nothing to prepare".into() }),
     }
 }

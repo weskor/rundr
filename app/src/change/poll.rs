@@ -1,7 +1,8 @@
 //! What the window's poll does for the Changes view, and how the view's state reaches the disk: the poll itself (held keys, dwell, the walkthrough's
 //! clock, the panning), the cursor and mode written to `ui.json`, and the coverage and notes written after their debounce or at once.
 
-use super::{Mode, dwell};
+use super::ext::*;
+use rundr_change::Mode;
 use crate::state::Rundr;
 use rune::Tx;
 
@@ -35,21 +36,21 @@ impl Rundr {
         // A view that is not in front is not being read, and when it comes back nothing is marked until a key is pressed in it.
         let front = self.change_front().map(str::to_owned);
         for v in self.changes.iter_mut().filter(|(id, _)| front.as_deref() != Some(id.as_str())).map(|(_, v)| v) {
-            v.started = false;
-            v.moved = false;
+            v.reading.started = false;
+            v.reading.moved = false;
             v.unwatch();
-            v.walk.pause(now);
-            v.walk.unwatch();
-            v.pan.forget();
+            v.lesson.walk.pause(now);
+            v.lesson.walk.unwatch();
+            v.views.pan.forget();
         }
         if let Some(id) = front {
-            let fired = self.changes.get_mut(&id).and_then(|v| v.seq.lapse(now));
+            let fired = self.changes.get_mut(&id).and_then(|v| v.nav.seq.lapse(now));
             if let Some(act) = fired {
                 self.change_act(act, tx);
                 changed = true;
             }
             changed |= self.overview_poll(&id, tx);
-            if let Some(due) = self.changes.get(&id).and_then(|v| v.seq.due()) {
+            if let Some(due) = self.changes.get(&id).and_then(|v| v.nav.seq.due()) {
                 tx.wake_at(due);
             }
             self.change_gate(&id, now);
@@ -58,7 +59,7 @@ impl Rundr {
             let read = self.walk_is_read();
             let reading_read = self.change_reading_read();
             if let Some(v) = self.changes.get_mut(&id) {
-                let dwell = dwell::line_secs();
+                let dwell = super::seams::line_secs();
                 // The Read layout reads the rows of the also-files it unfolded in place, by the same rule; Review reads the rows in its viewport.
                 if read && v.mode == Mode::Walkthrough {
                     let rows = v.read_rows_in_view();
@@ -93,10 +94,10 @@ impl Rundr {
             self.buffer_follow(&id, tx);
         }
         self.change_save(now, tx);
-        if let Some(at) = self.change_dirty
+        if let Some(at) = self.changes.dirty
             && now >= at + CURSOR_SAVE_AFTER
         {
-            self.change_dirty = None;
+            self.changes.dirty = None;
             self.save_ui();
         }
         changed
@@ -108,7 +109,7 @@ impl Rundr {
         self.change_tree_follow(&id, tx);
         let Some(v) = self.changes.get_mut(&id) else { return };
         // Lines opened above the cursor (a bar's down button) push its row down, maybe out of the window.
-        if let Some(from) = v.reveal.take() {
+        if let Some(from) = v.nav.reveal.take() {
             v.show(from, tx);
         }
         let (mode, cursor) = (v.mode, v.anchor());
@@ -120,8 +121,8 @@ impl Rundr {
             }
             ui.mode = mode;
         }
-        if self.change_dirty.is_none() {
-            self.change_dirty = Some(tx.clock());
+        if self.changes.dirty.is_none() {
+            self.changes.dirty = Some(tx.clock());
             tx.wake_after(std::time::Duration::from_secs_f64(CURSOR_SAVE_AFTER));
         }
     }
@@ -132,13 +133,13 @@ impl Rundr {
         for top in self.changes.values() {
             // The range's view is parked under a commit's: what was read in either is written.
             for v in [Some(top), top.parked.as_deref()].into_iter().flatten() {
-                if let Err(e) = v.cover.save_if_due(now) {
+                if let Err(e) = v.reading.cover.save_if_due(now) {
                     failed.push(("coverage", e.to_string()));
                 }
-                if let Err(e) = v.notes.save_if_due(now) {
+                if let Err(e) = v.writing.notes.save_if_due(now) {
                     failed.push(("notes", e.to_string()));
                 }
-                for at in [v.cover.save_at(), v.notes.save_at()].into_iter().flatten() {
+                for at in [v.reading.cover.save_at(), v.writing.notes.save_at()].into_iter().flatten() {
                     tx.wake_at(at);
                 }
             }
@@ -153,15 +154,15 @@ impl Rundr {
     pub fn change_flush(&mut self, all: bool) {
         let front = self.change_front().map(str::to_owned);
         let mut failed = Vec::new();
-        for (id, top) in &self.changes {
+        for (id, top) in &self.changes.views {
             // The range's view parked under a commit's is not in front: what was done in it is written whatever `all` says.
             let parked = top.parked.as_deref().into_iter();
             let shown = (all || front.as_deref() != Some(id.as_str())).then_some(top);
             for v in parked.chain(shown) {
-                if let Err(e) = v.cover.flush() {
+                if let Err(e) = v.reading.cover.flush() {
                     failed.push(("coverage", e.to_string()));
                 }
-                if let Err(e) = v.notes.flush() {
+                if let Err(e) = v.writing.notes.flush() {
                     failed.push(("notes", e.to_string()));
                 }
             }

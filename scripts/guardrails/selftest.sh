@@ -1130,6 +1130,10 @@ rundr-feature-a | feature | a feature
 rundr-feature-b | feature | another feature
 rundr | app | the window
 EOF
+  put scripts/lint.sh <<'EOF'
+#!/usr/bin/env bash
+exec cargo clippy --workspace --exclude opencode-ui --no-deps --all-targets "$@" -- -D warnings
+EOF
   for c in rundr-ui features/a features/b; do put "crates/$c/src/lib.rs" <<'EOF'
 #![forbid(unsafe_code)]
 pub fn f() {}
@@ -1167,6 +1171,34 @@ fails "arch: a domain crate depending on the ui layer fails (downward only)" "ru
 arch_meta rundr-ui=rundr-core rundr-feature-a=rundr-ui,rundr-core rundr-feature-b=rundr-ui rundr=rundr-feature-a,rundr-feature-b,rundr-ui,rundr-core
 run arch
 passes "arch: the original graph passes again"
+
+put scripts/lint.sh <<'EOF'
+#!/usr/bin/env bash
+exec cargo clippy -p rundr -p rundr-core -p rundr-ui -p rundr-feature-a --no-deps --all-targets "$@" -- -D warnings
+EOF
+run arch
+fails "arch: a crate that scripts/lint.sh does not cover fails the check (lint covers the whole workspace)" "crate rundr-feature-b is not covered by scripts/lint.sh"
+
+put scripts/lint.sh <<'EOF'
+#!/usr/bin/env bash
+exec cargo clippy --workspace --exclude rundr-feature-b --no-deps --all-targets "$@" -- -D warnings
+EOF
+run arch
+fails "arch: leaving a crate of ours out of the lint with --exclude fails (only vendored OpenCode crates may be)" "crate rundr-feature-b is excluded from scripts/lint.sh"
+
+put scripts/lint.sh <<'EOF'
+#!/usr/bin/env bash
+exec cargo clippy --workspace --no-deps "$@"
+EOF
+run arch
+fails "arch: a lint that skips the tests and does not make warnings errors fails" "does not lint every target"
+
+put scripts/lint.sh <<'EOF'
+#!/usr/bin/env bash
+exec cargo clippy --workspace --exclude opencode-ui --no-deps --all-targets "$@" -- -D warnings
+EOF
+run arch
+passes "arch: the whole workspace, vendored crates excluded, passes again"
 
 put crates/features/b/src/lib.rs <<'EOF'
 pub fn f() {}

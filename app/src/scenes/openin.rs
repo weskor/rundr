@@ -63,7 +63,7 @@ fn real_repo(s: &mut Rundr) {
     let Some(v) = s.changes.get_mut("sp1") else { return };
     let mut view = Some(v);
     while let Some(v) = view {
-        for file in v.diff.files() {
+        for file in v.body.diff.files() {
             if file.status == rune_kit::diff::FileStatus::Deleted {
                 continue;
             }
@@ -73,7 +73,7 @@ fn real_repo(s: &mut Rundr) {
             }
             let _ = std::fs::write(&path, "// a file of the scene\n");
         }
-        if let Some(change) = v.change.as_mut() {
+        if let Some(change) = v.subject.change.as_mut() {
             change.repo_root = root.to_string_lossy().into_owned();
         }
         view = v.parked.as_deref_mut();

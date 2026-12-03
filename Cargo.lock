@@ -3221,6 +3221,7 @@ dependencies = [
  "pollster",
  "pulldown-cmark",
  "rundr-automations",
+ "rundr-change",
  "rundr-core",
  "rundr-explain",
  "rundr-feature-automations-ui",
@@ -3228,6 +3229,7 @@ dependencies = [
  "rundr-feature-files",
  "rundr-feature-find-files",
  "rundr-feature-open-in",
+ "rundr-feature-overview",
  "rundr-feature-rewind",
  "rundr-feature-settings",
  "rundr-feature-terminal-safety",
@@ -3262,6 +3264,21 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "tempfile",
+]
+
+[[package]]
+name = "rundr-change"
+version = "0.0.0"
+dependencies = [
+ "pulldown-cmark",
+ "rundr-automations",
+ "rundr-core",
+ "rundr-explain",
+ "rundr-settings",
+ "rundr-testkit",
+ "rune-kit",
+ "serde",
  "tempfile",
 ]
 
@@ -3370,6 +3387,23 @@ dependencies = [
  "rune",
  "rune-theme-opencode",
  "serde_json",
+]
+
+[[package]]
+name = "rundr-feature-overview"
+version = "0.0.0"
+dependencies = [
+ "opencode-ui",
+ "rundr-change",
+ "rundr-core",
+ "rundr-explain",
+ "rundr-kernel",
+ "rundr-settings",
+ "rundr-testkit",
+ "rundr-ui",
+ "rune",
+ "rune-kit",
+ "rune-theme-opencode",
 ]
 
 [[package]]
@@ -3512,6 +3546,7 @@ dependencies = [
  "rundr-testkit",
  "rune",
  "rune-kit",
+ "rune-parts",
  "rune-theme-opencode",
 ]
 

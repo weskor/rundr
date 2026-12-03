@@ -35,7 +35,7 @@ const LAST: &[Area] = &[
         name: "changes",
         about: "the Changes view: review, tree, overview, discussion, notes, since, summary",
         paths: &["app/src/change/", "crates/rundr-explain/", "vendor/opencode/crates/opencode-code-view/"],
-        scenes: &["change-*", "overview-rich", "since-*", "requests-*"],
+        scenes: &["change-*", "since-*", "requests-*"],
         stories: &["Review"],
     },
     Area {

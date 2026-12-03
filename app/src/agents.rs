@@ -324,19 +324,6 @@ pub fn detail_line(program: Option<&str>, detail: Option<&str>) -> Option<String
     }
 }
 
-/// How long ago: `<1m`, `5m`, `3h`, `2d`.
-pub fn duration(ms: u64) -> String {
-    let m = ms / 60_000;
-    if m < 1 {
-        return "<1m".into();
-    }
-    if m < 60 {
-        return format!("{m}m");
-    }
-    let h = m / 60;
-    if h < 24 { format!("{h}h") } else { format!("{}d", h / 24) }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -476,8 +463,4 @@ mod tests {
         assert!(t.stops(&a).is_empty());
     }
 
-    #[test]
-    fn durations_read_short() {
-        assert_eq!([duration(30_000), duration(5 * 60_000), duration(3 * 3_600_000), duration(49 * 3_600_000)], ["<1m", "5m", "3h", "2d"]);
-    }
 }

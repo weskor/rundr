@@ -30,7 +30,7 @@ pub fn sample(kind: Kind) -> (String, String) {
         match kind {
             Kind::NeedsYou => (words(Alert::Blocked, "Claude Code").0, "example space / tab".to_owned()),
             Kind::Finished => (words(Alert::Done, "Claude Code").0, "example space / tab".to_owned()),
-            Kind::AutomationTyped => ("example: Pipeline failed typed a message".to_owned(), "A sample notification from Settings".to_owned()),
+            Kind::AutomationTyped => ("example: Pipeline failed sent a message".to_owned(), "A sample notification from Settings".to_owned()),
             Kind::AutomationNotice => ("example: Weekly summary".to_owned(), "A sample notification from Settings".to_owned()),
             Kind::AutomationPaused => ("example: Pipeline failed paused".to_owned(), "A sample notification from Settings".to_owned()),
             _ => {

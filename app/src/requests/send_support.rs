@@ -1,9 +1,8 @@
 //! What the tests of the features that send text to an agent (ask the agent, send notes, Rewind's Send, a step's question) share, now that a person's send goes through the delivery machine
-//! ([`super::send`]): the terminal a send reads its screen from and types into, and the clock that carries the machine through its second look.
+//! ([`super::send`]): the terminal a send is shown in.
 
 use rundr_automations::scene_agent::SceneAgent;
 use crate::state::Rundr;
-use rune::Tx;
 use serde_json::json;
 
 /// The instant these tests are at (the window's clock is pinned to it, and what the record says of the agent's report is a minute before).
@@ -37,19 +36,7 @@ pub fn idle_agent(s: &mut Rundr, address: &str, program: &str) {
     }
 }
 
-/// The window's clock goes on in half seconds for two seconds from where it is, polling the sends at each: the machine looks at a screen twice, 400 ms apart, so a send is typed by the end.
-pub fn settle(s: &mut Rundr) {
-    let begin = rundr_feature_automations_ui::autos_now(s);
-    for turn in 1..=4 {
-        s.activity_clock.pin((begin + turn * 500) as u64);
-        s.poll_sends(&mut Tx::default());
-    }
-}
-
-/// What was last typed for `space` once the sends have settled, as text: a paste's wrapper (what asks the program to take it as pasted, not typed) is not text, and is taken off.
+/// What was last sent for `space`, as text.
 pub fn typed_text(s: &mut Rundr, space: &str) -> Option<String> {
-    settle(s);
-    let bytes = s.tell.last(space).map(|(_, bytes)| bytes.clone())?;
-    let text = String::from_utf8(bytes).expect("typed text is UTF-8");
-    Some(text.strip_prefix("\u{1b}[200~").and_then(|t| t.strip_suffix("\u{1b}[201~")).map_or(text.clone(), str::to_owned))
+    s.delivery.sent.last(space).cloned()
 }

@@ -25,6 +25,7 @@ mod smoke_tests;
 #[cfg(test)]
 mod tests;
 
+use crate::change::ext::*;
 use crate::hosts::Registry;
 use crate::state::Rundr;
 use rune::{Anim, Cx, El, col, row, text};

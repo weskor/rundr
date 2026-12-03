@@ -103,11 +103,12 @@ const SCENES: &[Scene] = &[
     ("automations-unavailable", automations::unavailable_row),
     ("automations-blocked", automations::blocked_row),
     ("automations-unknown", automations::unknown_row),
-    ("automations-draft", automations::draft_row),
+    ("automations-held", automations::held_row),
+    ("automations-held-edit", automations::held_edit),
+    ("automations-held-failed", automations::held_failed),
     ("automations-busy", automations::busy_row),
     ("automations-why", automations::why_panel),
-    ("automations-confirmed", automations::confirmed_enter),
-    ("automations-unconfirmed", automations::unconfirmed_enter),
+    ("automations-sent", automations::sent_row),
     ("automations-fresh-tab", automations::fresh_tab),
     ("automations-replayed", automations::replayed),
     ("settings-automations", automations::settings),
@@ -143,7 +144,6 @@ const SCENES: &[Scene] = &[
     ("change-read-diagram-bad", change_read_diagram_bad),
     ("change-read-diagram-cap", change_read_diagram_cap),
     ("change-read-diagram-many", change_read_diagram_many),
-    ("change-overview-diagram", change_overview_diagram),
     ("change-read-agent", change_read_agent),
     ("change-stale-walk", change_stale_walk),
     ("change-summary-rich", change_summary_rich),
@@ -160,25 +160,17 @@ const SCENES: &[Scene] = &[
     ("change-tests-hidden", change_tests_hidden),
     ("change-caveats", change_caveats),
     ("change-caveats-review", change_caveats_review),
-    ("change-caveats-overview", change_caveats_overview),
     ("change-instructions", change_instructions),
     ("requests-native", requests_native),
     ("requests-events", requests_events),
     ("change-request", change_request),
-    ("change-overview", change_overview),
-    ("change-overview-passing", change_overview_passing),
-    ("change-overview-tell", change_overview_tell),
-    ("change-overview-none", change_overview_none),
     ("change-discussion", change_discussion),
     ("change-discussion-split", change_discussion_split),
-    ("change-discussion-overview", change_discussion_overview),
     ("change-tab-behind", change_tab_behind),
     ("change-git", change_git),
     ("change-ask", send::change_ask),
     ("change-ask-agents", send::change_ask_agents),
-    ("send-refused-asking", send::asking),
     ("send-refused-blocked", send::blocked),
-    ("send-refused-draft", send::draft),
     ("send-refused-unknown", send::unknown),
     ("send-refused-shell", send::shell),
     ("change-send-review", change_send_review),
@@ -216,7 +208,6 @@ const SCENES: &[Scene] = &[
     ("read-rich-facts", rich::facts),
     ("read-rich-bad", rich::bad),
     ("read-rich-many", rich::many),
-    ("overview-rich", rich::overview),
     ("openin-sidebar", openin::sidebar),
     ("openin-remote", openin::remote),
     ("openin-terminal", openin::terminal),
@@ -488,23 +479,38 @@ fn requests_events(s: &mut Rundr) {
     s.requests.show_event("sp5", "review from alice", false, true, now);
 }
 
+/// The window in the state of an Overview scene (`rundr-feature-overview` registers their names; the state is the window's: the model of spaces and the request watcher are its).
+pub fn overview(s: &mut Rundr, scene: rundr_feature_overview::scenes::Scene) {
+    use rundr_feature_overview::scenes::Scene;
+    match scene {
+        Scene::Failing => change_overview(s),
+        Scene::Passing => change_overview_passing(s),
+        Scene::Tell => change_overview_tell(s),
+        Scene::NoRequest => change_overview_none(s),
+        Scene::Discussion => change_discussion_overview(s),
+        Scene::Caveats => change_caveats_overview(s),
+        Scene::Diagram => change_overview_diagram(s),
+        Scene::Rich => rich::overview(s),
+    }
+}
+
 /// The Change view of the three-commit change (`change-commits`) in Overview mode, for a worktree with a merge request: its number and title,
 /// state, "targets develop" (the view compares with `origin/main`, so the notice shows too), who and when, labels, reviewers in each state, the
 /// description (a heading, lists, a task list, a table, code, an image as text and links, one of which may not be pressed) and the checks of four
-/// stages and every status, failing first, over the commits (`change::fixture_overview`). The request is fixed data: a scene calls no forge.
+/// stages and every status, failing first, over the commits (`rundr_change::fixture_overview`). The request is fixed data: a scene calls no forge.
 fn change_overview(s: &mut Rundr) {
-    use crate::change::fixture_overview;
+    use rundr_change::fixture_overview;
     use rundr_explain::forge::{Checks, Review};
     use rundr_explain::model::Forge;
     change_commits(s);
     in_overview(s);
     found(s, "sp1", request(Forge::Gitlab, fixture_overview::NUMBER, fixture_overview::TITLE, "acme/rundr", Checks::Failing, Review::ChangesRequested, "develop"));
-    s.requests.details.insert("sp1".into(), crate::requests::Detail::new(crate::requests::Fetch::Ready, Some(fixture_overview::details(rundr_core::model::now_ms()))));
+    s.requests.details.insert("sp1".into(), crate::requests::Detail::new(rundr_change::request::Fetch::Ready, Some(fixture_overview::details(rundr_core::model::now_ms()))));
 }
 
 /// `change-overview` with every check passing: the Checks section is its heading and one summary line (a press on the heading opens the list).
 fn change_overview_passing(s: &mut Rundr) {
-    use crate::change::fixture_overview;
+    use rundr_change::fixture_overview;
     use rundr_explain::forge::{Checks, CheckStatus, Review};
     use rundr_explain::model::Forge;
     change_overview(s);
@@ -527,21 +533,21 @@ fn change_overview_tell(s: &mut Rundr) {
 fn change_overview_none(s: &mut Rundr) {
     change_commits(s);
     in_overview(s);
-    if let Some(first) = s.changes.get_mut("sp1").and_then(|v| v.change.as_mut()).and_then(|change| change.commits.first_mut()) {
+    if let Some(first) = s.changes.get_mut("sp1").and_then(|v| v.subject.change.as_mut()).and_then(|change| change.commits.first_mut()) {
         first.body = "Reads the **section** git prints after the second `@@`.\n\n- the parser keeps it\n- the index carries it\n".to_owned();
     }
 }
 
-/// The request of `sp1` (a GitLab merge request, !565) with its seven threads (`change::fixture_discuss`) as the cache has them, for the view `v`
+/// The request of `sp1` (a GitLab merge request, !565) with its seven threads (`rundr_change::fixture_discuss`) as the cache has them, for the view `v`
 /// (put in the scene): the threads are placed against its diff by hand and the view takes them. A scene never calls a forge.
 fn with_discussion(s: &mut Rundr, v: crate::change::ChangeView) {
-    use crate::change::fixture_discuss;
+    use rundr_change::fixture_discuss;
     use rundr_explain::forge::{Checks, Review};
     use rundr_explain::model::Forge;
     found(s, "sp1", request(Forge::Gitlab, 565, "Carry the section git prints after the second @@", "acme/rundr", Checks::Running, Review::ChangesRequested, "main"));
-    let index = v.index.clone().unwrap_or_else(|| unreachable!("the scene's view has loaded"));
+    let index = v.subject.index.clone().unwrap_or_else(|| unreachable!("the scene's view has loaded"));
     let range = (index.base.clone(), index.head.clone());
-    let talk = crate::requests::discussion::Talk::new(fixture_discuss::discussions(rundr_core::model::now_ms()), fixture_discuss::placements(&index), Some(range));
+    let talk = rundr_change::discuss::Talk::new(fixture_discuss::discussions(rundr_core::model::now_ms()), fixture_discuss::placements(&index), Some(range));
     s.requests.talks.insert("sp1".into(), talk);
     s.changes.insert("sp1".into(), v);
     s.sync_talks();
@@ -552,7 +558,8 @@ fn with_discussion(s: &mut Rundr, v: crate::change::ChangeView) {
 /// one folded to a muted line; a bubble marks each line in column A; the header says "5 unresolved". One thread is about a line that has since
 /// changed and one is about a file this change does not touch (both only in the Overview), and one is on the request as a whole.
 fn change_discussion(s: &mut Rundr) {
-    use crate::change::{ChangeView, fixture};
+    use crate::change::ChangeView;
+    use rundr_change::fixture;
     change_space(s, 3);
     let v = ChangeView::ready(1, fixture::loaded(&explain_root(), fixture::Seed::default()), None);
     with_discussion(s, v);
@@ -560,7 +567,8 @@ fn change_discussion(s: &mut Rundr) {
 
 /// `change-discussion` in the split layout (a golden at 1600x1000): a thread is a row across both halves, under the pair it is on.
 fn change_discussion_split(s: &mut Rundr) {
-    use crate::change::{ChangeView, fixture};
+    use crate::change::ChangeView;
+    use rundr_change::fixture;
     change_space(s, 3);
     s.settings.change_layout = rundr_settings::ChangeLayout::Split;
     let mut v = ChangeView::new(1);
@@ -572,21 +580,22 @@ fn change_discussion_split(s: &mut Rundr) {
 /// The Overview of `change-discussion`: the Discussion section lists the seven threads, the five that wait for an answer first, the outdated ones
 /// flagged with the caveat mark and the place they were written on.
 fn change_discussion_overview(s: &mut Rundr) {
-    use crate::change::{ChangeView, fixture, fixture_overview};
+    use crate::change::ChangeView;
+    use rundr_change::{fixture, fixture_overview};
     change_space(s, 3);
     let v = ChangeView::ready(1, fixture::loaded(&explain_root(), fixture::Seed::default()), None);
     with_discussion(s, v);
-    s.requests.details.insert("sp1".into(), crate::requests::Detail::new(crate::requests::Fetch::Ready, Some(fixture_overview::details(rundr_core::model::now_ms()))));
+    s.requests.details.insert("sp1".into(), crate::requests::Detail::new(rundr_change::request::Fetch::Ready, Some(fixture_overview::details(rundr_core::model::now_ms()))));
     in_overview(s);
 }
 
 /// The Change view of `sp1` in Overview mode: the view, and the space's saved mode.
 fn in_overview(s: &mut Rundr) {
     if let Some(v) = s.changes.get_mut("sp1") {
-        v.mode = crate::change::Mode::Overview;
+        v.mode = rundr_change::Mode::Overview;
     }
     if let Some(ui) = s.ui.change.get_mut("sp1") {
-        ui.mode = crate::change::Mode::Overview;
+        ui.mode = rundr_change::Mode::Overview;
     }
 }
 
@@ -611,7 +620,7 @@ fn change_space(s: &mut Rundr, ahead: u32) {
     }
     repo(s, "t3", "/work/herdr-core", "/work/herdr-core", "main");
     s.model.active = Some("sp1".into());
-    s.ui.change.insert("sp1".into(), crate::change::ChangeUi { open: true, front: true, ..Default::default() });
+    s.ui.change.insert("sp1".into(), rundr_change::ChangeUi { open: true, front: true, ..Default::default() });
 }
 
 /// Where a scene's sessions live: under the scene's own `RUNDR_HOME`, as the app's do.
@@ -623,7 +632,8 @@ fn explain_root() -> std::path::PathBuf {
 /// a lock file and a deleted file (the last two start folded). Its session is read from, and written to, `$RUNDR_HOME`:
 /// a second run over the same home starts with what the first left read.
 fn change_review(s: &mut Rundr) {
-    use crate::change::{ChangeView, fixture};
+    use crate::change::ChangeView;
+    use rundr_change::fixture;
     change_space(s, 3);
     s.changes.insert("sp1".into(), ChangeView::ready(1, fixture::loaded(&explain_root(), fixture::Seed::default()), None));
 }
@@ -636,9 +646,9 @@ fn change_commits(s: &mut Rundr) {
     use crate::change::{ChangeView, fixture_commits};
     change_space(s, 3);
     // The load ids of the commits' views start after the range's (1).
-    s.change_loads = 1;
+    s.changes.loads = 1;
     let mut v = ChangeView::ready(1, fixture_commits::loaded(&explain_root()), None);
-    v.commits = fixture_commits::commits(&explain_root());
+    v.subject.commits = fixture_commits::commits(&explain_root());
     v.relink();
     s.changes.insert("sp1".into(), v);
 }
@@ -648,19 +658,19 @@ fn change_commits(s: &mut Rundr) {
 /// commit parks it. The working tree is dirty (the picker's row has its figures, `] g` and `[ g` go round to it) and nothing is read from a disk: a scene has a
 /// fixed loader. The header's coverage figure carries the caveat that what is read here does not carry into commits.
 fn change_uncommitted(s: &mut Rundr) {
-    use crate::change::commits::Source;
+    use rundr_change::commits::Source;
     use crate::change::{ChangeView, fixture_commits};
     change_space(s, 3);
     // The load ids of the views made later start after the range's (1) and this one's (2).
-    s.change_loads = 2;
+    s.changes.loads = 2;
     let root = explain_root();
     let mut all = ChangeView::ready(1, fixture_commits::loaded(&root), None);
-    all.commits = fixture_commits::commits(&root);
+    all.subject.commits = fixture_commits::commits(&root);
     all.relink();
-    all.worktree = fixture_commits::worktree_state(&root);
+    all.subject.worktree = fixture_commits::worktree_state(&root);
     let mut v = ChangeView::new(2);
     v.fill(fixture_commits::loaded_worktree(&root), None);
-    v.source = Source::Worktree;
+    v.subject.source = Source::Worktree;
     v.parked = Some(Box::new(all));
     s.changes.insert("sp1".into(), v);
 }
@@ -684,15 +694,15 @@ fn kinds(s: &mut Rundr, hide_tests: bool) {
     change_space(s, 1);
     s.settings.change_hide_tests = hide_tests;
     let mut v = ChangeView::new(1);
-    v.hide_tests = hide_tests;
+    v.kinds.hide_tests = hide_tests;
     v.fill(fixture_commits::loaded_kinds(&explain_root()), None);
-    v.commits = fixture_commits::kinds_commits();
-    if let Some(index) = v.index.clone() {
+    v.subject.commits = fixture_commits::kinds_commits();
+    if let Some(index) = v.subject.index.clone() {
         for path in ["src/head.rs", "tests/head_test.rs", "dist/app.min.js"] {
             let Some(file) = index.files.iter().find(|f| f.path == path) else { continue };
             let Some(hunk) = file.hunks.first() else { continue };
             let lines: Vec<u32> = hunk.lines.iter().enumerate().filter(|(_, l)| l.is_changed()).map(|(i, _)| i as u32).collect();
-            v.cover.mark_seen(&index, file, hunk, &lines, 1.0);
+            v.reading.cover.mark_seen(&index, file, hunk, &lines, 1.0);
         }
     }
     s.changes.insert("sp1".into(), v);
@@ -702,12 +712,13 @@ fn kinds(s: &mut Rundr, hide_tests: bool) {
 /// model did not see and the hunk it saw cut short, and for the 4 lines read in the range before a refresh; the rail's last group of the rest is the
 /// one the generator filled, with its mark. Part of the change is read, so the figure has lines to carry.
 fn change_caveats(s: &mut Rundr) {
-    use crate::change::{ChangeView, fixture, fixture_caveats};
+    use crate::change::ChangeView;
+    use rundr_change::{fixture, fixture_caveats};
     change_space(s, 3);
     let mut v = ChangeView::ready(1, fixture::loaded(&explain_root(), fixture::Seed { reading: fixture::Reading::Partial, ..Default::default() }), None);
     v.install_walkthrough(Some(fixture_caveats::walkthrough()));
-    v.cover.set_carried(4);
-    v.rail.open.insert(1);
+    v.reading.cover.set_carried(4);
+    v.lesson.rail.open.insert(1);
     in_player(s, v);
 }
 
@@ -715,11 +726,11 @@ fn change_caveats(s: &mut Rundr) {
 /// mark) after a refresh that carried 6 lines over; the repository's files hold `docs/log.txt`, which a buffer reads as the start of a longer file,
 /// and a search for `needle` stops at three of its four matches.
 fn change_caveats_review(s: &mut Rundr) {
-    use crate::change::{fixture_caveats, fixture_ws};
+    use rundr_change::{fixture_caveats, fixture_ws};
     spaces(s, fixture_ws::Reading::Ticks, true, false);
     if let Some(v) = s.changes.get_mut("sp1") {
-        v.cover.set_carried(6);
-        if let Some(blobs) = v.blobs.as_mut() {
+        v.reading.cover.set_carried(6);
+        if let Some(blobs) = v.subject.blobs.as_mut() {
             fixture_caveats::blobs(blobs);
         }
     }
@@ -728,11 +739,11 @@ fn change_caveats_review(s: &mut Rundr) {
 /// The Overview of `change-overview` over a request whose list of checks was cut at the page the forge gave (`checks_more`): the Checks heading
 /// carries its mark.
 fn change_caveats_overview(s: &mut Rundr) {
-    use crate::change::fixture_overview;
+    use rundr_change::fixture_overview;
     change_overview(s);
     let mut details = fixture_overview::details(rundr_core::model::now_ms());
     details.checks_more = true;
-    s.requests.details.insert("sp1".into(), crate::requests::Detail::new(crate::requests::Fetch::Ready, Some(details)));
+    s.requests.details.insert("sp1".into(), crate::requests::Detail::new(rundr_change::request::Fetch::Ready, Some(details)));
 }
 
 /// What the repository's own instructions say in `change-instructions` (the file `$RUNDR_HOME/explain/instructions/rundr-5c1e9a3f.md` the scene writes).
@@ -742,7 +753,8 @@ pub const INSTRUCTIONS_TEXT: &str = "Start with the behaviour changes.\nPut the 
 /// instructions mark. The repository has that text (written under the scene's own home), so the dialog a script opens (`space` menu's item, the palette's command, or
 /// the Overview's button) says its own instructions apply and holds it. The dialog is not open.
 fn change_instructions(s: &mut Rundr) {
-    use crate::change::{ChangeView, fixture};
+    use crate::change::ChangeView;
+    use rundr_change::fixture;
     use rundr_explain::instructions::{sha256_hex, write_repo};
     use rundr_explain::model::{InstructionsMeta, InstructionsScope};
     change_space(s, 3);
@@ -750,7 +762,7 @@ fn change_instructions(s: &mut Rundr) {
     let key = fixture::change().repo_key;
     let _ = write_repo(&root, &key, INSTRUCTIONS_TEXT);
     let mut v = ChangeView::ready(1, fixture::loaded(&root, fixture::Seed { walkthrough: true, ..Default::default() }), None);
-    if let Some(mut w) = v.walkthrough.clone() {
+    if let Some(mut w) = v.lesson.walkthrough.clone() {
         w.meta.instructions = Some(InstructionsMeta { scope: InstructionsScope::Repo, sha256: sha256_hex(INSTRUCTIONS_TEXT) });
         v.install_walkthrough(Some(w));
     }
@@ -760,45 +772,47 @@ fn change_instructions(s: &mut Rundr) {
 
 /// The second fixture (`fixture_ws`: whitespace-only changes, one 300-character line) in the view, under the options as `options` says: what
 /// `settings.json` would have, put into the scene's settings and its view.
-fn spaces(s: &mut Rundr, reading: crate::change::fixture_ws::Reading, hide_whitespace: bool, wrap: bool) {
-    use crate::change::{ChangeView, fixture_ws};
+fn spaces(s: &mut Rundr, reading: rundr_change::fixture_ws::Reading, hide_whitespace: bool, wrap: bool) {
+    use crate::change::ChangeView;
+    use rundr_change::fixture_ws;
     change_space(s, 2);
     s.settings.change_hide_whitespace = hide_whitespace;
     s.settings.change_wrap_lines = wrap;
     let mut v = ChangeView::new(1);
-    v.hide_ws = hide_whitespace;
-    v.wrap = wrap;
+    v.body.hide_ws = hide_whitespace;
+    v.body.wrap = wrap;
     v.fill(fixture_ws::loaded(&explain_root(), reading), None);
     s.changes.insert("sp1".into(), v);
 }
 
 /// The whitespace fixture with every change shown (the option is off): a script presses `space w` to hide the whitespace-only ones.
 fn change_spaces(s: &mut Rundr) {
-    spaces(s, crate::change::fixture_ws::Reading::Nothing, false, false);
+    spaces(s, rundr_change::fixture_ws::Reading::Nothing, false, false);
 }
 
 /// The same with "hide whitespace changes" on: pairs are single rows, the whitespace-only hunk is a bar, and the header says how many lines
 /// are not counted.
 fn change_spaces_hidden(s: &mut Rundr) {
-    spaces(s, crate::change::fixture_ws::Reading::Nothing, true, false);
+    spaces(s, rundr_change::fixture_ws::Reading::Nothing, true, false);
 }
 
 /// The whitespace fixture with "hide whitespace changes" on and a walkthrough of four steps whose first lines are whitespace-only (`fixture_ws::walkthrough`):
 /// in the rail, in the player, and for what "Open in Review" and the rail do with a line that is a bar or a pair drawn as one row.
 fn change_spaces_steps(s: &mut Rundr) {
-    spaces(s, crate::change::fixture_ws::Reading::Steps, true, false);
+    spaces(s, rundr_change::fixture_ws::Reading::Steps, true, false);
 }
 
 /// The same with "wrap lines" on: the 300-character line is whole in the text column, over three lines.
 fn change_wrap(s: &mut Rundr) {
-    spaces(s, crate::change::fixture_ws::Reading::Nothing, false, true);
+    spaces(s, rundr_change::fixture_ws::Reading::Nothing, false, true);
 }
 
 /// The split layout (`change_layout`: split): the change made for it (`fixture_split`), whose first file has a changed pair with its words
 /// marked, a run of three removed lines against two added, a pure addition, a pure removal, a reindented block and two long lines; its second
 /// is an added file, which is drawn unified. It needs room for two halves: a golden at 1600x1000.
 fn change_split(s: &mut Rundr) {
-    use crate::change::{ChangeView, fixture_split};
+    use crate::change::ChangeView;
+    use rundr_change::fixture_split;
     change_space(s, 2);
     s.settings.change_layout = rundr_settings::ChangeLayout::Split;
     let mut v = ChangeView::new(1);
@@ -810,14 +824,15 @@ fn change_split(s: &mut Rundr) {
 /// The whitespace fixture with two files ticked (`src/render.rs` and `src/table.rs`, folded, their boxes checked) and one, `src/layout.rs`,
 /// that was viewed when it had other hunks: open, with the "Changed" badge, its box empty. The file tree beside the diff shows the same.
 fn change_ticks(s: &mut Rundr) {
-    spaces(s, crate::change::fixture_ws::Reading::Ticks, false, false);
+    spaces(s, rundr_change::fixture_ws::Reading::Ticks, false, false);
 }
 
 /// `change-review` with part of the change read and two notes on its first file, for the file tree beside the diff (it needs room: a
 /// golden at 1280x800): every kind of mark (a modified, a renamed, a deleted and a lock file), the counts, the folder's, a bar part
 /// way, and a note count. The tree is on the file under the cursor.
 fn change_tree(s: &mut Rundr) {
-    use crate::change::{ChangeView, fixture};
+    use crate::change::ChangeView;
+    use rundr_change::fixture;
     change_space(s, 3);
     let seed = fixture::Seed { reading: fixture::Reading::Partial, notes: true, ..Default::default() };
     s.changes.insert("sp1".into(), ChangeView::ready(1, fixture::loaded(&explain_root(), seed), None));
@@ -826,7 +841,8 @@ fn change_tree(s: &mut Rundr) {
 /// `change-review` with the session's walkthrough: three steps over the diff (two on the first hunk of `parse.rs`, and
 /// one over unchanged lines in `fold.rs`), listed in the rail.
 fn change_steps(s: &mut Rundr) {
-    use crate::change::{ChangeView, fixture};
+    use crate::change::ChangeView;
+    use rundr_change::fixture;
     change_space(s, 3);
     s.changes.insert("sp1".into(), ChangeView::ready(1, fixture::loaded(&explain_root(), fixture::Seed { walkthrough: true, ..Default::default() }), None));
 }
@@ -834,18 +850,19 @@ fn change_steps(s: &mut Rundr) {
 /// `change-steps` part way through: 5 of 10 changed lines seen, the first hunk read (so the first two steps are checked),
 /// and the figure a second space shows on its row. Coverage already in the home is left as it is.
 fn change_steps_seen(s: &mut Rundr) {
-    use crate::change::{Chip, ChangeView, fixture};
+    use crate::change::ChangeView;
+    use rundr_change::{Chip, fixture};
     change_space(s, 3);
     s.changes.insert("sp1".into(), ChangeView::ready(1, fixture::loaded(&explain_root(), fixture::Seed { walkthrough: true, reading: fixture::Reading::Partial, ..Default::default() }), None));
     let figure = rundr_explain::coverage::Tally { lines_seen: 12, lines_total: 40, hunks_viewed: 2, hunks_total: 7, files_viewed: 1, files_total: 3 };
-    s.change_chips.insert("sp2".into(), Chip { look: 0, session: Some(true), figure: Some(figure) });
+    s.changes.chips.insert("sp2".into(), Chip { look: 0, session: Some(true), figure: Some(figure) });
 }
 
 /// The Change view in Walkthrough mode over the fixture change: `v` is put in the player, and the space remembers the mode.
 fn in_player(s: &mut Rundr, mut v: crate::change::ChangeView) {
-    v.mode = crate::change::Mode::Walkthrough;
+    v.mode = rundr_change::Mode::Walkthrough;
     if let Some(ui) = s.ui.change.get_mut("sp1") {
-        ui.mode = crate::change::Mode::Walkthrough;
+        ui.mode = rundr_change::Mode::Walkthrough;
     }
     s.changes.insert("sp1".into(), v);
 }
@@ -854,14 +871,16 @@ fn in_player(s: &mut Rundr, mut v: crate::change::ChangeView) {
 /// labelled), at its first step, paused. A script plays it (`space`), and `--at` stops inside a step. `RUNDR_EXPLAIN_WPM` sets how
 /// fast the narration is read.
 fn change_walk(s: &mut Rundr) {
-    use crate::change::{ChangeView, fixture};
+    use crate::change::ChangeView;
+    use rundr_change::fixture;
     change_space(s, 3);
     in_player(s, ChangeView::ready(1, fixture::loaded(&explain_root(), fixture::Seed { walkthrough: true, ..Default::default() }), None));
 }
 
 /// The player over a walkthrough the generator could only summarise: the summary and the reasons.
 fn change_walk_summary(s: &mut Rundr) {
-    use crate::change::{ChangeView, fixture};
+    use crate::change::ChangeView;
+    use rundr_change::fixture;
     change_space(s, 3);
     in_player(s, ChangeView::ready(1, fixture::loaded(&explain_root(), fixture::Seed { summary: true, ..Default::default() }), None));
 }
@@ -869,10 +888,11 @@ fn change_walk_summary(s: &mut Rundr) {
 /// The player over the walkthrough with steps that ask for a close look and a rest of two groups (`fixture::walkthrough_look`), on its second step, which does: its
 /// strip says "Look closely" and why, the rail marks it and the third, and the scrubber has a dot over each of them. "Next" twice lands on the closing card.
 fn change_walk_look(s: &mut Rundr) {
-    use crate::change::{ChangeView, fixture};
+    use crate::change::ChangeView;
+    use rundr_change::fixture;
     change_space(s, 3);
     let mut v = ChangeView::ready(1, fixture::loaded(&explain_root(), fixture::Seed { look: true, ..Default::default() }), None);
-    v.walk.step = 1;
+    v.lesson.walk.step = 1;
     in_player(s, v);
 }
 
@@ -880,10 +900,11 @@ fn change_walk_look(s: &mut Rundr) {
 /// that carry a note lettered A, B and C in column A and the notes listed under their excerpt, and a look of kind "A contract to check" in the strip.
 /// The rail says "parse.rs +1" for the step. (Its `also` file and questions are in the data, and not drawn by this player.)
 fn change_walk_rich(s: &mut Rundr) {
-    use crate::change::{ChangeView, fixture};
+    use crate::change::ChangeView;
+    use rundr_change::fixture;
     change_space(s, 3);
     let mut v = ChangeView::ready(1, fixture::loaded(&explain_root(), fixture::Seed { rich: true, ..Default::default() }), None);
-    v.walk.step = 3;
+    v.lesson.walk.step = 3;
     in_player(s, v);
 }
 
@@ -891,45 +912,49 @@ fn change_walk_rich(s: &mut Rundr) {
 /// their measure, the look-closely callout (a contract), two excerpts from two files each under its header and caption with their notes in a column to the
 /// right, "Also in this step" (one file), "Questions to consider" and the footer's "Next" button (the last step: "Next: the rest").
 fn change_read(s: &mut Rundr) {
-    use crate::change::{ChangeView, fixture};
+    use crate::change::ChangeView;
+    use rundr_change::fixture;
     change_space(s, 3);
     s.settings.walk_layout = Settings::default().walk_layout;
     let mut v = ChangeView::ready(1, fixture::loaded(&explain_root(), fixture::Seed { rich: true, ..Default::default() }), None);
-    v.walk.step = 3;
+    v.lesson.walk.step = 3;
     in_player(s, v);
 }
 
 /// [`change_read`] for a narrow window (1000 by 700): the notes are listed under their excerpt and the steps' rail is the dropdown of the strip's "Step n of
 /// m", shown open.
 fn change_read_narrow(s: &mut Rundr) {
-    use crate::change::{ChangeView, fixture};
+    use crate::change::ChangeView;
+    use rundr_change::fixture;
     change_space(s, 3);
     s.settings.walk_layout = Settings::default().walk_layout;
     let mut v = ChangeView::ready(1, fixture::loaded(&explain_root(), fixture::Seed { rich: true, ..Default::default() }), None);
-    v.walk.step = 3;
-    v.rail.focus = true;
-    v.rail.cursor = 3;
+    v.lesson.walk.step = 3;
+    v.lesson.rail.focus = true;
+    v.lesson.rail.cursor = 3;
     in_player(s, v);
 }
 
 /// The page of the rest in the Read layout: the groups of files that need no close reading, with their notes and files, and "Finish review".
 fn change_read_rest(s: &mut Rundr) {
-    use crate::change::{ChangeView, fixture};
+    use crate::change::ChangeView;
+    use rundr_change::fixture;
     change_space(s, 3);
     s.settings.walk_layout = Settings::default().walk_layout;
     let mut v = ChangeView::ready(1, fixture::loaded(&explain_root(), fixture::Seed { rich: true, ..Default::default() }), None);
-    v.walk.step = 3;
-    v.walk.closing = true;
+    v.lesson.walk.step = 3;
+    v.lesson.walk.closing = true;
     in_player(s, v);
 }
 
 /// The Read layout on `fixture_mermaid::walkthrough` at its step `n` (0 to 4): the narrations hold fenced mermaid blocks.
 fn read_diagram(s: &mut Rundr, n: usize) {
-    use crate::change::{ChangeView, fixture};
+    use crate::change::ChangeView;
+    use rundr_change::fixture;
     change_space(s, 3);
     s.settings.walk_layout = Settings::default().walk_layout;
-    let mut v = ChangeView::ready(1, fixture::loaded(&explain_root(), fixture::Seed { mermaid: true, ..Default::default() }), None);
-    v.walk.step = n;
+    let mut v = ChangeView::ready(1, fixture::loaded(&explain_root(), fixture::Seed { mermaid: Some(rundr_change::fixture_mermaid::Caps { source: rundr_ui::mermaid::MAX_SOURCE, diagrams: rundr_ui::mermaid::MAX_DIAGRAMS }), ..Default::default() }), None);
+    v.lesson.walk.step = n;
     in_player(s, v);
 }
 
@@ -964,7 +989,7 @@ fn change_read_diagram_many(s: &mut Rundr) {
 fn change_overview_diagram(s: &mut Rundr) {
     change_overview(s);
     if let Some(details) = s.requests.details.get_mut("sp1").and_then(|d| d.details.as_mut()) {
-        details.description = crate::change::fixture_mermaid::DESCRIPTION.to_owned();
+        details.description = rundr_change::fixture_mermaid::DESCRIPTION.to_owned();
     }
 }
 
@@ -987,22 +1012,24 @@ fn change_read_agent(s: &mut Rundr) {
 /// with the second step struck through and marked outdated, the first excerpt of the page live and the second folded under "This excerpt no longer matches the
 /// change" with its disclosure.
 fn change_stale_walk(s: &mut Rundr) {
-    use crate::change::{ChangeView, fixture};
+    use crate::change::ChangeView;
+    use rundr_change::fixture;
     change_space(s, 3);
     s.settings.walk_layout = Settings::default().walk_layout;
     let mut v = ChangeView::ready(1, fixture::loaded(&explain_root(), fixture::Seed { stale: true, ..Default::default() }), None);
-    v.walk.step = 3;
+    v.lesson.walk.step = 3;
     in_player(s, v);
 }
 
 /// Review with the same walkthrough, part read: the rail has "The rest" under the steps, its first group open on the files it lists (a lockfile and a deleted file,
 /// with the marks the file tree gives them).
 fn change_rest(s: &mut Rundr) {
-    use crate::change::{ChangeView, fixture};
+    use crate::change::ChangeView;
+    use rundr_change::fixture;
     change_space(s, 3);
     let seed = fixture::Seed { look: true, reading: fixture::Reading::Partial, ..Default::default() };
     let mut v = ChangeView::ready(1, fixture::loaded(&explain_root(), seed), None);
-    v.rail.open.insert(0);
+    v.lesson.rail.open.insert(0);
     s.changes.insert("sp1".into(), v);
 }
 
@@ -1010,7 +1037,8 @@ fn change_rest(s: &mut Rundr) {
 /// change: only to look at how the layout holds for what a model really wrote. The steps' hunks are not in the fixture's diff, so the
 /// code panel shows each excerpt's own text; with no variable, or a file that cannot be read, it is the fixture's own walkthrough.
 fn change_walk_file(s: &mut Rundr) {
-    use crate::change::{ChangeView, fixture};
+    use crate::change::ChangeView;
+    use rundr_change::fixture;
     change_space(s, 3);
     let mut v = ChangeView::ready(1, fixture::loaded(&explain_root(), fixture::Seed::default()), None);
     let path = std::env::var_os("RUNDR_WALK_FILE");
@@ -1029,32 +1057,38 @@ fn change_walk_file(s: &mut Rundr) {
 /// A walkthrough being generated, over a change that has none: the card shows the phases the run has been through (it has read the diff
 /// and is asking claude) and "Cancel". No worker is behind it, so a script can look at it and press Cancel without a model.
 fn change_generating(s: &mut Rundr) {
-    use crate::change::{ChangeView, fixture, generate::Gen};
+    use crate::change::ChangeView;
+    use rundr_change::generate::Gen;
+    use rundr_change::fixture;
     use rundr_explain::generator::{Phase, Progress};
     change_space(s, 3);
     let mut v = ChangeView::ready(1, fixture::loaded(&explain_root(), fixture::Seed::default()), None);
-    v.generation = Gen::simulated(vec![Progress::phase(Phase::Resolve), Progress::phase(Phase::Diff), Progress { phase: Phase::Call, detail: Some("claude".into()), attempt: Some(1) }]);
+    v.lesson.generation = Gen::simulated(vec![Progress::phase(Phase::Resolve), Progress::phase(Phase::Diff), Progress { phase: Phase::Call, detail: Some("claude".into()), attempt: Some(1) }]);
     in_player(s, v);
 }
 
 /// The card of a change that has no walkthrough, saying before a run what will be used: Auto, which chose omp and the model the user's omp default is.
 fn change_plan(s: &mut Rundr) {
-    use crate::change::plan::{WalkPlan, machine::Shown};
-    use crate::change::{ChangeView, fixture};
+    use rundr_change::plan::WalkPlan;
+    use rundr_change::plan::machine::Shown;
+    use crate::change::ChangeView;
+    use rundr_change::fixture;
     use rundr_explain::generator::Plan;
     use rundr_explain::model::Cli;
     change_space(s, 3);
     in_player(s, ChangeView::ready(1, fixture::loaded(&explain_root(), fixture::Seed::default()), None));
     let plan = Plan { cli: Cli::Omp, model: Some("anthropic/claude-sonnet-5-5".into()), thinking: None, auto: true, notes: Vec::new() };
-    s.walk_plan = WalkPlan::fixed(s.settings.explain_cli, &s.settings.explain_model, Shown::Ready(plan));
+    s.changes.walk_plan = WalkPlan::fixed(s.settings.explain_cli, &s.settings.explain_model, Shown::Ready(plan));
 }
 
 /// What a run that could not use its model CLI leaves on the card of a change with no walkthrough: Auto tried omp, whose default model is on a provider with
 /// no OAuth login, then claude, which is signed in with an API key. The text is the library's wording for that case (the tests that run the real
 /// preflight against fakes hold it), written out here because a scene calls no CLI; the path is made up.
 fn change_auth_failed(s: &mut Rundr) {
-    use crate::change::generate::{Gen, machine::State};
-    use crate::change::{ChangeView, fixture};
+    use rundr_change::generate::Gen;
+    use rundr_change::generate::machine::State;
+    use crate::change::ChangeView;
+    use rundr_change::fixture;
     use rundr_explain::generator::llm::{ModelCliError, Reason};
     use rundr_explain::model::Cli;
     change_space(s, 3);
@@ -1065,7 +1099,7 @@ fn change_auth_failed(s: &mut Rundr) {
         "Neither omp nor claude can be used.\nomp \u{b7} anthropic/claude-opus-5-5: omp has no OAuth login for provider anthropic in the agent directory /Users/example/.omp/agent (the default profile) (`omp token anthropic --list` lists no account).\nclaude \u{b7} Anthropic \u{b7} its default model: claude is logged in through \"api_key\", not with a Claude subscription, and the generator never uses an API key.",
     )
     .with_fix("run `omp login anthropic` and sign in with a subscription, not an API key; or run `claude login` and sign in with your Claude subscription, not an API key");
-    v.generation = Gen { state: State::Failed(error) };
+    v.lesson.generation = Gen { state: State::Failed(error) };
     in_player(s, v);
 }
 
@@ -1077,23 +1111,23 @@ fn change_replace_confirm(s: &mut Rundr) {
 
 /// The player with the notice that the worktree has newer commits than the range the view pinned.
 fn change_stale(s: &mut Rundr) {
-    use crate::change::refresh::Newer;
+    use rundr_change::refresh::Newer;
     change_walk(s);
     if let Some(v) = s.changes.get_mut("sp1") {
-        v.range = crate::change::refresh::drift::State::behind(Newer { base: "0".repeat(40), head: "f".repeat(40), commits: 4 });
+        v.subject.range = rundr_change::refresh::drift::State::behind(Newer { base: "0".repeat(40), head: "f".repeat(40), commits: 4 });
     }
 }
 
 /// The sidebar's two chip states: `sp1`, a linked worktree with commits its target lacks and no session yet, has the quiet "Review"; `sp2` has
 /// the figure of a session part read. Its Change view is closed, so the panes are in front.
 fn change_chips(s: &mut Rundr) {
-    use crate::change::Chip;
+    use rundr_change::Chip;
     change_steps_seen(s);
     s.ui.change.clear();
     s.changes.clear();
     screen(s, "p1", "t1", TESTS);
     focus(s, "p1");
-    s.change_chips.insert("sp1".into(), Chip { look: 0, session: Some(false), figure: None });
+    s.changes.chips.insert("sp1".into(), Chip { look: 0, session: Some(false), figure: None });
 }
 
 /// The Change view of a real worktree, named by `RUNDR_CHANGE_REPO`, read by the real loader (git, and a session under `$RUNDR_HOME`): the
@@ -1109,7 +1143,7 @@ fn change_git(s: &mut Rundr) {
     if let Some(space) = s.model.space_mut("sp1") {
         space.folder = repo.to_string_lossy().into_owned();
     }
-    let view = match crate::change::load(&repo, &explain_root()) {
+    let view = match rundr_change::load(&repo, &explain_root()) {
         Ok(loaded) => {
             if let Some(info) = s.model.folder_info.get_mut("t1") {
                 info.ahead = loaded.change.commits.len() as u32;
@@ -1127,14 +1161,15 @@ fn change_git(s: &mut Rundr) {
 
 /// Nothing ahead of `origin/main`.
 fn change_empty(s: &mut Rundr) {
-    use crate::change::{ChangeView, Loaded, fixture};
+    use crate::change::ChangeView;
+    use rundr_change::{Loaded, fixture};
     change_space(s, 0);
     let mut change = fixture::change();
     change.commits.clear();
     change.head = change.base.clone();
     change.title = change.label.clone();
     let index = rundr_explain::diff::parse("", &[], &change.base, &change.head);
-    let loaded = Loaded { change, patch: String::new(), index, blobs: crate::change::blobs::Blobs::fixed(Vec::new()), session: None, warning: None, extra: Default::default() };
+    let loaded = Loaded { change, patch: String::new(), index, blobs: rundr_change::blobs::Blobs::fixed(Vec::new()), session: None, warning: None, extra: Default::default() };
     s.changes.insert("sp1".into(), ChangeView::ready(1, loaded, None));
 }
 
@@ -1147,10 +1182,10 @@ fn change_loading(s: &mut Rundr) {
 /// The first hunk of `parse.rs` selected on its last two changed lines (the removed and the added `Some(Header …)`), the cursor on the
 /// last of them. A view's rows are built, so the selection is only a range of that hunk's lines.
 fn select_two_lines(v: &mut crate::change::ChangeView) {
-    use crate::change::{rows::Row, select::Selection};
-    v.selection = Some(Selection { f: 0, h: 0, anchor: 7, head: 8 });
-    if let Some(at) = v.rows.iter().position(|r| *r == (Row::Line { f: 0, h: 0, i: 8 })) {
-        v.cursor = at;
+    use rundr_change::{rows::Row, select::Selection};
+    v.writing.selection = Some(Selection { f: 0, h: 0, anchor: 7, head: 8 });
+    if let Some(at) = v.body.rows.iter().position(|r| *r == (Row::Line { f: 0, h: 0, i: 8 })) {
+        v.nav.cursor = at;
     }
 }
 
@@ -1158,7 +1193,8 @@ fn select_two_lines(v: &mut crate::change::ChangeView) {
 /// (what the next note will be written on), with the walkthrough's rail (its first step shows the first note). Part of the change is
 /// read, so the seen marks show beside the notes' marks.
 fn change_notes(s: &mut Rundr) {
-    use crate::change::{ChangeView, fixture};
+    use crate::change::ChangeView;
+    use rundr_change::fixture;
     change_space(s, 3);
     let seed = fixture::Seed { walkthrough: true, reading: fixture::Reading::Partial, notes: true, ..Default::default() };
     let mut v = ChangeView::ready(1, fixture::loaded(&explain_root(), seed), None);
@@ -1168,24 +1204,27 @@ fn change_notes(s: &mut Rundr) {
 
 /// The composer open under a selection of two lines, with a note being typed in it.
 fn change_compose(s: &mut Rundr) {
-    use crate::change::{ChangeView, fixture, note::Target};
+    use crate::change::ChangeView;
+    use rundr_change::note::Target;
+    use rundr_change::fixture;
     change_space(s, 3);
     let mut v = ChangeView::ready(1, fixture::loaded(&explain_root(), fixture::Seed { reading: fixture::Reading::Partial, ..Default::default() }), None);
     select_two_lines(&mut v);
     v.compose_open(Target::Lines { f: 0, h: 0, start: 7, end: 8 }, None);
     s.changes.insert("sp1".into(), v);
-    s.change_note_edit = rune::TextEdit::new("The header now carries the section git prints after the second @@.\nDoes anything else read `Header` by its four fields?");
-    s.change_note_edit.focused = true;
+    s.changes.note_edit = rune::TextEdit::new("The header now carries the section git prints after the second @@.\nDoes anything else read `Header` by its four fields?");
+    s.changes.note_edit.focused = true;
 }
 
 /// The closing summary of a change that is part way read: the first hunk of `parse.rs` marked (reviewed), one line of its second
 /// seen by scrolling (scrolled past), and `fold.rs` untouched (pending), with the two notes.
 fn change_summary(s: &mut Rundr) {
-    use crate::change::{ChangeView, Panel, fixture};
+    use crate::change::{ChangeView, Panel};
+    use rundr_change::fixture;
     change_space(s, 3);
     let seed = fixture::Seed { reading: fixture::Reading::Marked, notes: true, ..Default::default() };
     let mut v = ChangeView::ready(1, fixture::loaded(&explain_root(), seed), None);
-    v.panel = Panel::Summary { active: 0 };
+    v.writing.panel = Panel::Summary { active: 0 };
     s.changes.insert("sp1".into(), v);
 }
 
@@ -1193,22 +1232,24 @@ fn change_summary(s: &mut Rundr) {
 /// third, over unchanged lines): the first hunk of `parse.rs` is marked, so the second step is read and the third is not, and the summary lists both under
 /// "Look closely", the one still to read first.
 fn change_summary_look(s: &mut Rundr) {
-    use crate::change::{ChangeView, Panel, fixture};
+    use crate::change::{ChangeView, Panel};
+    use rundr_change::fixture;
     change_space(s, 3);
     let seed = fixture::Seed { look: true, reading: fixture::Reading::Marked, notes: true, ..Default::default() };
     let mut v = ChangeView::ready(1, fixture::loaded(&explain_root(), seed), None);
-    v.panel = Panel::Summary { active: 0 };
+    v.writing.panel = Panel::Summary { active: 0 };
     s.changes.insert("sp1".into(), v);
 }
 
 /// [`change_summary_look`] over `fixture::walkthrough_rich`: the closing summary also lists the fourth step, which has two excerpts and three notes, and the export
 /// (`notes-export-rich.md`) names both of its excerpts' lines and its lettered notes.
 fn change_summary_rich(s: &mut Rundr) {
-    use crate::change::{ChangeView, Panel, fixture};
+    use crate::change::{ChangeView, Panel};
+    use rundr_change::fixture;
     change_space(s, 3);
     let seed = fixture::Seed { rich: true, reading: fixture::Reading::Marked, notes: true, ..Default::default() };
     let mut v = ChangeView::ready(1, fixture::loaded(&explain_root(), seed), None);
-    v.panel = Panel::Summary { active: 0 };
+    v.writing.panel = Panel::Summary { active: 0 };
     s.changes.insert("sp1".into(), v);
 }
 
@@ -1219,7 +1260,8 @@ fn change_summary_rich(s: &mut Rundr) {
 /// [`crate::change::send::scene_post`]: a scene calls no forge, and a script can press the buttons (`RUNDR_SEND_OUTCOME` says how it ends). The session's
 /// notes are the scene's own (`fixture::send_notes`).
 fn change_send_review(s: &mut Rundr) {
-    use crate::change::{ChangeView, fixture, fixture_overview};
+    use crate::change::ChangeView;
+    use rundr_change::{fixture, fixture_overview};
     use rundr_explain::forge::{Checks, DiffRefs, Review};
     use rundr_explain::model::Forge;
     change_space(s, 3);
@@ -1235,7 +1277,7 @@ fn change_send_review(s: &mut Rundr) {
     let mut details = fixture_overview::details(now);
     details.head_sha = Some(fixture::HEAD.to_owned());
     details.diff_refs = Some(DiffRefs { base_sha: fixture::BASE.to_owned(), start_sha: fixture::BASE.to_owned(), head_sha: fixture::HEAD.to_owned() });
-    s.requests.details.insert("sp1".into(), crate::requests::Detail::new(crate::requests::Fetch::Ready, Some(details)));
+    s.requests.details.insert("sp1".into(), crate::requests::Detail::new(rundr_change::request::Fetch::Ready, Some(details)));
     s.requests.know_viewer("gitlab.com", "weskor");
     let _ = s.change_send_open();
 }
@@ -1252,15 +1294,15 @@ fn change_menu(s: &mut Rundr) {
 fn change_notes_pop(s: &mut Rundr) {
     change_notes(s);
     if let Some(v) = s.changes.get_mut("sp1") {
-        v.selection = None;
-        v.panel = crate::change::Panel::Notes { active: 0 };
+        v.writing.selection = None;
+        v.writing.panel = crate::change::Panel::Notes { active: 0 };
     }
 }
 
 fn change_kinds_review(s: &mut Rundr) {
     change_kinds(s);
     if let Some(v) = s.changes.get_mut("sp1") {
-        v.mode = crate::change::Mode::Review;
+        v.mode = rundr_change::Mode::Review;
     }
 }
 fn change_tree_menu(s: &mut Rundr) {
@@ -1299,8 +1341,8 @@ fn change_toasts(s: &mut Rundr) {
 fn change_file_picker(s: &mut Rundr) {
     change_review(s);
     s.run("change.files", serde_json::Value::Null, &mut rune::Tx::default());
-    s.file_jump.search = rune::TextEdit::new("rev");
-    s.file_jump.search.focused = true;
+    s.changes.file_jump.search = rune::TextEdit::new("rev");
+    s.changes.file_jump.search.focused = true;
 }
 
 /// `parse.rs` open as a whole file, the cursor on line 10 (one this change added: the diff's bar and tint are on its added lines).
@@ -1314,8 +1356,8 @@ fn change_grep(s: &mut Rundr) {
     change_review(s);
     let mut tx = rune::Tx::default();
     s.run("change.grep", serde_json::Value::Null, &mut tx);
-    s.change_grep_edit = rune::TextEdit::new("Header");
-    s.change_grep_edit.focused = true;
+    s.changes.grep_edit = rune::TextEdit::new("Header");
+    s.changes.grep_edit.focused = true;
     s.change_grep_edited();
     s.change_grep_key(&rune::KeyEvent { key: rune::Key::Enter, mods: rune::Mods::default() }, &mut tx);
 }
@@ -1332,7 +1374,7 @@ fn change_files(s: &mut Rundr) {
 /// The step `n` of the front view, as a manual arrival at it: what the scenes below start on.
 fn read_step(s: &mut Rundr, n: usize) {
     if let Some(v) = s.changes.get_mut("sp1") {
-        v.walk.step = n;
+        v.lesson.walk.step = n;
     }
 }
 
@@ -1357,12 +1399,12 @@ fn change_read_map(s: &mut Rundr) {
 
 /// A walkthrough being written again over one that exists: its steps stay, the header has the ring and the list's Cancel.
 fn change_walk_regenerating(s: &mut Rundr) {
-    use crate::change::generate::Gen;
+    use rundr_change::generate::Gen;
     use rundr_explain::generator::{Phase, Progress};
     change_read(s);
     if let Some(v) = s.changes.get_mut("sp1") {
-        v.walk.step = 0;
-        v.generation = Gen::simulated(vec![Progress::phase(Phase::Resolve), Progress::phase(Phase::Diff), Progress { phase: Phase::Call, detail: Some("claude".into()), attempt: Some(1) }]);
+        v.lesson.walk.step = 0;
+        v.lesson.generation = Gen::simulated(vec![Progress::phase(Phase::Resolve), Progress::phase(Phase::Diff), Progress { phase: Phase::Call, detail: Some("claude".into()), attempt: Some(1) }]);
     }
 }
 
@@ -1383,9 +1425,9 @@ fn change_agents(s: &mut Rundr) {
     use rundr_automations::ask::Ask;
     use rundr_automations::ask::{Agent, Pending};
     send::change_ask(s);
-    let agent = |n: usize, name: &str, icon: &str, tab: &str| Agent { key: format!("pane{n}"), address: format!("t{n}"), name: name.to_owned(), icon: Some(icon.to_owned()), tint: false, tab: format!("tab{n}"), tab_title: tab.to_owned(), attached: true };
+    let agent = |n: usize, name: &str, icon: &str, tab: &str| Agent { key: format!("pane{n}"), address: format!("t{n}"), name: name.to_owned(), icon: Some(icon.to_owned()), tint: false, tab: format!("tab{n}"), tab_title: tab.to_owned(), main: false };
     if let Some(v) = s.changes.get_mut("sp1") {
-        v.ask = Some(Ask::Pick(Pending { text: "[rundr] src/review/parse.rs:10-11 (new side, all changes): Why is the section trimmed here?".to_owned(), question: true, agents: vec![agent(2, "Claude Code", "claude", "herdr-core"), agent(3, "omp", "omp", "docs")], active: 0, told: Vec::new() }));
+        v.ask = Some(Ask::Pick(Pending { text: "[rundr] src/review/parse.rs:10-11 (new side, all changes): Why is the section trimmed here?".to_owned(), question: true, agents: vec![agent(2, "Claude Code", "claude", "herdr-core"), agent(3, "omp", "omp", "docs")], active: 0, told: Vec::new(), always: false }));
     }
 }
 

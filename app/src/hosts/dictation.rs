@@ -20,11 +20,16 @@ impl DictationHost for Rundr {
         self.window_active
     }
 
+    fn keyboard_place(&self) -> Option<String> {
+        self.keyboard_key()
+    }
+
     /// The top dialog's field (the palette, a prompt, the keys help's and Search in files'), the Settings search, the Changes view's ask prompt and search.
     fn input_field(&mut self) -> Option<&mut TextEdit> {
         match self.overlays.last() {
             Some(Overlay::Palette) => return Some(&mut self.palette.edit),
             Some(Overlay::Prompt { .. }) => return Some(&mut self.prompt),
+            Some(Overlay::HeldEdit) => return self.delivery.held_edit.as_mut().map(|e| &mut e.field),
             Some(Overlay::Help) => return Some(&mut self.help_search),
             Some(Overlay::FindFiles) => return Some(&mut self.toolbox.find.query),
             Some(_) => return None,
@@ -33,11 +38,11 @@ impl DictationHost for Rundr {
         if self.page.open && self.page.search.focused {
             return Some(&mut self.page.search);
         }
-        if self.change_ask_edit.focused {
-            return Some(&mut self.change_ask_edit);
+        if self.changes.ask_edit.focused {
+            return Some(&mut self.changes.ask_edit);
         }
-        if self.change_edit.focused {
-            return Some(&mut self.change_edit);
+        if self.changes.search_edit.focused {
+            return Some(&mut self.changes.search_edit);
         }
         None
     }

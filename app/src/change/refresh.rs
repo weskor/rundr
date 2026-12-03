@@ -14,22 +14,16 @@
 //! - The old session's files stay where they are. The walkthrough is the old range's: the new range has the one its session has, and where it has
 //!   none [`load`] carries the lineage's latest one into it, re-fitted to the new diff (`rundr_explain::lineage`, and `stale`).
 
-use super::{ChangeView, Left, Loaded, load};
+use super::ChangeView;
+use rundr_change::Left;
+use rundr_change::{Loaded, load};
+use rundr_change::refresh::{Newer, drift};
 use drift::{Effect, Event};
 use crate::state::{Host, Rundr};
 use rune::{TextEdit, Tx};
 use rundr_explain::model::ResolvedChange;
 use std::path::{Path, PathBuf};
 
-/// A range newer than the pinned one.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Newer {
-    pub base: String,
-    pub head: String,
-    pub commits: usize,
-}
-
-pub mod drift;
 
 /// The worktree's range as it is now.
 pub fn newer_of(folder: &Path) -> Result<ResolvedChange, String> {
@@ -82,20 +76,20 @@ impl Rundr {
     pub fn begin_check_newer(&mut self, space: &str) -> Option<(PathBuf, u64)> {
         let folder = PathBuf::from(self.folder_for(space));
         let v = self.change_all_mut(space).filter(|v| v.ready_to_read())?;
-        let asked = drift::step(&mut v.range, Event::Look);
-        asked.contains(&Effect::Resolve).then_some((folder, v.load_id))
+        let asked = drift::step(&mut v.subject.range, Event::Look);
+        asked.contains(&Effect::Resolve).then_some((folder, v.subject.load_id))
     }
 
     /// The answer of a look: the notice is up when the range is not the pinned one. An error leaves things as they are (the repository may
     /// be in the middle of a rebase).
     pub fn change_newer_checked(&mut self, space: &str, load_id: u64, now: Result<ResolvedChange, String>) {
         let Some(v) = self.change_for_load(space, load_id) else { return };
-        let event = match (now, v.change.as_ref()) {
+        let event = match (now, v.subject.change.as_ref()) {
             (Ok(now), Some(pinned)) if now.base != pinned.base || now.head != pinned.head => Event::Found(Newer { base: now.base.clone(), head: now.head.clone(), commits: now.commits.len() }),
             (Ok(_), Some(_)) => Event::Unchanged,
             _ => Event::LookFailed,
         };
-        drift::step(&mut v.range, event);
+        drift::step(&mut v.subject.range, event);
     }
 
     /// `change.refresh`: the front view takes the repository's range as it is now. Coverage and notes are carried over (see the module).
@@ -114,28 +108,28 @@ impl Rundr {
         let space = self.change_front().map(str::to_owned).ok_or("no Change view is shown")?;
         let folder = PathBuf::from(self.folder_for(&space));
         let root = rundr_settings::home_dir().join("explain");
-        let load_id = self.change_loads + 1;
+        let load_id = self.changes.loads + 1;
         let Some(v) = self.change_all_mut(&space).filter(|v| v.ready_to_read()) else { return Err("the change is not loaded".into()) };
-        if drift::step(&mut v.range, Event::Refresh).contains(&Effect::Declined) {
+        if drift::step(&mut v.subject.range, Event::Refresh).contains(&Effect::Declined) {
             return Err("there are no newer commits to refresh to".into());
         }
         // A write that fails here leaves the change unsaved in the handle, which the refresh carries.
-        let _ = v.cover.flush();
-        let _ = v.notes.flush();
-        drop(v.generation.send(super::generate::machine::Event::Dropped));
+        let _ = v.reading.cover.flush();
+        let _ = v.writing.notes.flush();
+        drop(v.lesson.generation.send(rundr_change::generate::machine::Event::Dropped));
         // The refresh replaces a look that is out: its answer is dropped on the new load id, and the machine no longer waits for it.
-        v.load_id = load_id;
-        drop(v.worktree.look.send(super::uncommitted::look::Event::Moved { load_id }));
-        self.change_loads = load_id;
+        v.subject.load_id = load_id;
+        drop(v.subject.worktree.look.send(rundr_change::uncommitted::look::Event::Moved { load_id }));
+        self.changes.loads = load_id;
         Ok(Refresh { space, load_id, folder, root })
     }
 
     /// The refresh's answer, at `now` on the window's clock: the view takes the new range, with the cursor kept where it was by what is under
     /// it, and with what was read, noted or typed in the old range since the refresh began (see [`ChangeView::fill_carrying`]).
     pub fn change_refreshed(&mut self, space: &str, load_id: u64, loaded: Result<Loaded, String>, now: f64) {
-        let draft = self.change_note_edit.text.clone();
+        let draft = self.changes.note_edit.text.clone();
         let Some(v) = self.change_for_load(space, load_id) else { return };
-        drift::step(&mut v.range, if loaded.is_ok() { Event::Refreshed } else { Event::RefreshFailed });
+        drift::step(&mut v.subject.range, if loaded.is_ok() { Event::Refreshed } else { Event::RefreshFailed });
         match loaded {
             Ok(loaded) => {
                 // What the refresh loaded is the pinned range now: the machine settled on it above.
@@ -143,15 +137,15 @@ impl Rundr {
                 let mode = v.mode;
                 let warning = loaded.warning.clone();
                 let problem = loaded.session.as_ref().and_then(|s| s.walkthrough_problem.clone());
-                let (cover, notes) = (v.cover.clone(), v.notes.clone());
-                let had_composer = v.compose.is_some();
+                let (cover, notes) = (v.reading.cover.clone(), v.writing.notes.clone());
+                let had_composer = v.writing.compose.is_some();
                 let draft_saved = v.fill_carrying(loaded, anchor.as_ref(), Some(Left { cover: &cover, notes: &notes, draft: &draft, now }));
                 v.mode = mode;
-                let kept_composer = v.compose.is_some();
+                let kept_composer = v.writing.compose.is_some();
                 // What the old range held is the new one's now: written at once, and a write that fails is tried again.
-                let failed: Vec<(&str, String)> = [("coverage", v.cover.flush().err()), ("notes", v.notes.flush().err())].into_iter().filter_map(|(what, e)| e.map(|e| (what, e.to_string()))).collect();
+                let failed: Vec<(&str, String)> = [("coverage", v.reading.cover.flush().err()), ("notes", v.writing.notes.flush().err())].into_iter().filter_map(|(what, e)| e.map(|e| (what, e.to_string()))).collect();
                 if had_composer && !kept_composer {
-                    self.change_note_edit = TextEdit::new("");
+                    self.changes.note_edit = TextEdit::new("");
                 }
                 if let Some(message) = warning {
                     self.toast("Coverage will not be saved", message, true, None);
@@ -182,11 +176,11 @@ impl Rundr {
 /// refresh is running. The "Refresh" button and the chip are the notices module's; the notice is a chip rather than a strip because the 44 pt header
 /// is full at the narrowest window and a band of its own costs the code 32 pt.
 pub fn notice(v: &ChangeView) -> Option<(String, bool)> {
-    let newer = v.range.newer()?;
+    let newer = v.subject.range.newer()?;
     let now = match newer.commits {
         0 => "The branch has moved on".to_owned(),
         1 => "The branch has 1 commit now".to_owned(),
         n => format!("The branch has {n} commits now"),
     };
-    Some((format!("{now}, and this view still shows the commits it was opened with. Refresh reads the new range; what you marked and noted comes with it."), v.range.is_refreshing()))
+    Some((format!("{now}, and this view still shows the commits it was opened with. Refresh reads the new range; what you marked and noted comes with it."), v.subject.range.is_refreshing()))
 }

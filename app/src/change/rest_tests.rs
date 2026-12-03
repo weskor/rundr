@@ -1,14 +1,15 @@
 //! The steps that ask for a close look and the rest of a walkthrough, over `fixture::walkthrough_look`: three steps (the second and the third ask for a
 //! close look), and two groups of the rest (a lockfile with a deleted file, which have nothing to read, and the renamed `fold.rs`, which has).
 
-use super::fixture::{self, Seed};
+use rundr_change::fixture::{self, Seed};
 use super::playback::WalkAct;
-use super::rest::RailItem;
-use super::rows::Row;
+use rundr_change::rest::RailItem;
+use rundr_change::rows::Row;
 use super::tests::{home, scene};
-use super::tree::Mark;
-use super::walk::Arrival;
+use rundr_change::tree::Mark;
+use rundr_change::walk::Arrival;
 use super::*;
+use rundr_change::steps;
 use rundr_explain::coverage::Tick;
 
 fn looked(name: &str) -> ChangeView {
@@ -16,7 +17,7 @@ fn looked(name: &str) -> ChangeView {
 }
 
 fn at(v: &ChangeView, row: Row) -> usize {
-    v.rows.iter().position(|r| *r == row).unwrap_or_else(|| panic!("no row {row:?}"))
+    v.body.rows.iter().position(|r| *r == row).unwrap_or_else(|| panic!("no row {row:?}"))
 }
 
 fn files(s: &Rundr) -> &ChangeView {
@@ -36,8 +37,8 @@ fn a_file_of_the_rest_has_the_marks_the_file_tree_gives_it_and_a_group_is_checke
     // The first group has nothing that counts, so it has no check at all; the second has one file, not viewed yet.
     assert_eq!((v.group_figures(0), v.group_figures(1)), (None, Some((0, 1))));
     // Ticking the file (its header's box, or `M` on it) checks the group.
-    let f = v.diff.file_index(fixture::FOLD).unwrap();
-    v.cursor = at(&v, Row::File(f as u32));
+    let f = v.body.diff.file_index(fixture::FOLD).unwrap();
+    v.nav.cursor = at(&v, Row::File(f as u32));
     v.mark(1.0, &mut Tx::default()).unwrap();
     assert_eq!(v.rest_marks(fixture::FOLD).unwrap().tick, Some(Tick::Viewed));
     assert_eq!((v.group_figures(0), v.group_figures(1)), (None, Some((1, 1))));
@@ -60,15 +61,15 @@ fn the_summary_lists_the_look_steps_not_done_first_with_whether_they_are_done() 
 fn a_look_step_is_not_done_by_scrolling_past_or_by_auto_play_and_is_by_a_manual_arrival_that_stays() {
     let mut s = scene("rest-read", "change-walk-look");
     let mut tx = Tx::default();
-    let dwell = super::walk::dwell_secs();
+    let dwell = super::seams::dwell_secs();
     // Auto-play: play on the first step is a manual arrival (the one the person asked for), and the step after it is reached by the player itself; its lines
     // are not seen however long it plays, so the second step (the first look step) is not done even though its hunk was reached by hand.
-    s.changes.get_mut("sp1").unwrap().walk.step = 0;
+    s.changes.get_mut("sp1").unwrap().lesson.walk.step = 0;
     s.walk_act("sp1", WalkAct::Toggle, 10.0, &mut tx);
     for step in 0..400 {
         s.poll_change_at(10.0 + f64::from(step) * 0.5, &mut tx);
     }
-    assert!(files(&s).walk.arrival == Arrival::Auto && files(&s).walk.step >= 1, "the player moved on by itself");
+    assert!(files(&s).lesson.walk.arrival == Arrival::Auto && files(&s).lesson.walk.step >= 1, "the player moved on by itself");
     assert!(files(&s).looks().iter().all(|l| !l.done), "auto-play finishes nothing: {:?}", files(&s).looks());
     // A manual arrival at the second step that stays for the dwell.
     let mut s = scene("rest-read-manual", "change-walk-look");
@@ -82,13 +83,13 @@ fn a_look_step_is_not_done_by_scrolling_past_or_by_auto_play_and_is_by_a_manual_
     assert!(!looks[1].done, "the third step has no changed line to see: only marking its hunk finishes it");
     // Scrolling past in Review sees the lines (`via.review`) and does not finish it: not the rail's box, not the look entry.
     let mut v = looked("rest-read-review");
-    let index = v.index.clone().unwrap();
+    let index = v.subject.index.clone().unwrap();
     let file = index.files.iter().find(|f| f.path == fixture::PARSE).unwrap();
-    v.cover.mark_seen(&index, file, &file.hunks[0], &[7, 8], 1.0);
+    v.reading.cover.mark_seen(&index, file, &file.hunks[0], &[7, 8], 1.0);
     assert!(v.check_of(1) != steps::Check::Done && !v.looks()[0].done, "seen by scrolling past: the step is not done");
     // Marking the hunk does finish it.
     let (f, h) = (0u32, 0u32);
-    v.cursor = at(&v, Row::Line { f, h, i: 0 });
+    v.nav.cursor = at(&v, Row::Line { f, h, i: 0 });
     super::tests::mark_hunk(&mut v, 2.0).unwrap();
     assert!(v.looks()[0].done);
 }
@@ -97,13 +98,13 @@ fn a_look_step_is_not_done_by_scrolling_past_or_by_auto_play_and_is_by_a_manual_
 fn the_export_lists_the_look_steps_first_and_is_the_golden_text() {
     let mut s = scene("rest-export", "change-summary-look");
     let mut tx = Tx::default();
-    let dir = s.changes["sp1"].notes.dir().expect("a session folder").to_path_buf();
+    let dir = s.changes["sp1"].writing.notes.dir().expect("a session folder").to_path_buf();
     s.change_export(&mut tx);
     let written = std::fs::read_to_string(dir.join("notes.md")).unwrap();
     assert_eq!(written, include_str!("../../tests/fixtures/notes-export-look.md"));
     // The plain scene's export is the plain golden: no section where there are no marks.
     let mut plain = scene("rest-export-plain", "change-summary");
-    let plain_dir = plain.changes["sp1"].notes.dir().expect("a session folder").to_path_buf();
+    let plain_dir = plain.changes["sp1"].writing.notes.dir().expect("a session folder").to_path_buf();
     plain.change_export(&mut tx);
     assert_eq!(std::fs::read_to_string(plain_dir.join("notes.md")).unwrap(), include_str!("../../tests/fixtures/notes-export.md"));
 }
@@ -112,7 +113,7 @@ fn the_export_lists_the_look_steps_first_and_is_the_golden_text() {
 fn a_rest_group_whose_files_the_diff_does_not_have_still_draws_and_a_press_on_such_a_file_says_so() {
     let mut s = scene("rest-gone", "change-rest");
     let mut tx = Tx::default();
-    if let Some(w) = s.changes.get_mut("sp1").unwrap().walkthrough.as_mut() {
+    if let Some(w) = s.changes.get_mut("sp1").unwrap().lesson.walkthrough.as_mut() {
         w.rest[0].files.push("src/gone.rs".to_owned());
     }
     let v = files(&s);

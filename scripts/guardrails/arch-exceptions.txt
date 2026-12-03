@@ -1,5 +1,5 @@
 # key | number | note. The ratchets that only shrink: `app-root-files` (.rs files directly in app/src), `app-lines` (lines of .rs under app/src), `rundr-fields` (fields of `struct Rundr`).
 # `unsafe:<crate> | 1 | reason` lets a kernel, ui or feature crate leave `#![forbid(unsafe_code)]` out. Refresh the numbers with scripts/guardrails.sh arch --update.
-app-lines | 66099
+app-lines | 53450
 app-root-files | 36
-rundr-fields | 106
+rundr-fields | 82

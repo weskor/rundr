@@ -183,8 +183,12 @@ pub struct Draft {
     pub shell_was: Option<String>,
     pub to: Where,
     pub mode: Mode,
-    /// The mode was chosen in this editor (pressing "Type it and press Enter"), or the automation already pressed Enter before.
+    /// The mode was chosen in this editor (pressing "Press Enter"), or the automation already pressed Enter before.
     pub enter_chosen: bool,
+    /// After a message was sent: wait for the agent's turn to end and record how it ended.
+    pub wait_turn: bool,
+    /// A fresh agent tells the workspace's agent when it finishes.
+    pub tell_parent: bool,
     pub expires: TextEdit,
     pub max_runs: TextEdit,
     /// The terminal that created it (kept as it is).
@@ -220,6 +224,8 @@ impl Draft {
             to: Where::Existing,
             mode: default_mode,
             enter_chosen: false,
+            wait_turn: false,
+            tell_parent: false,
             expires: TextEdit::new(""),
             max_runs: TextEdit::new(""),
             session_id: None,
@@ -237,6 +243,8 @@ impl Draft {
         d.catch_up = def.catch_up;
         d.session_id = def.session_id.clone();
         d.enter_chosen = def.mode == Mode::Enter;
+        d.wait_turn = def.wait_turn;
+        d.tell_parent = def.tell_parent;
         d.expires = TextEdit::new(def.expires.clone().unwrap_or_default());
         d.max_runs = TextEdit::new(def.max_runs.map(|n| n.to_string()).unwrap_or_default());
         match &def.trigger {
@@ -483,7 +491,7 @@ impl Draft {
             }
         };
         if self.mode == Mode::Enter && !self.enter_chosen && matches!(self.kind, Kind::Message | Kind::Script) && self.to != Where::Notify {
-            problems.push(Problem { field: Field::Mode, text: "Press \u{201c}Type it and press Enter\u{201d} yourself to choose it: the agent then acts without you".to_owned() });
+            problems.push(Problem { field: Field::Mode, text: "Press \u{201c}Press Enter\u{201d} yourself to choose it: the agent then acts without you".to_owned() });
         }
         if let Some(Action::Shell { command }) = &action
             && !self.shell_approved
@@ -512,6 +520,8 @@ impl Draft {
             mode: Some(self.mode),
             catch_up: matches!(self.family, Family::At | Family::Every | Family::Cron).then_some(self.catch_up),
             max_runs,
+            wait_turn: self.wait_turn.then_some(true),
+            tell_parent: (self.tell_parent && matches!(self.to, Where::Fresh(_))).then_some(true),
         };
         if let Err(text) = rundr_automations::definition::validate(&request) {
             let field = match &request.action {

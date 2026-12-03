@@ -6,70 +6,14 @@
 //! Hiding whitespace changes is a display filter: the diff, its hunk ids, the notes and what is stored of the coverage are the same
 //! with it on or off. Its rules are `rundr_explain::whitespace` (what a whitespace-only line is) and `rundr_explain::coverage` (such lines
 //! are in no total while it is on); how the rows show it is `rows::Quiet`.
+use super::ext::*;
+use rundr_change::options::{Opt, flag, other_layout};
 
 use rundr_settings::seq::Act;
 use super::ChangeView;
 use rundr_settings::ChangeLayout;
 use crate::state::Rundr;
 use rune::Tx;
-
-/// One of the options.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Opt {
-    Whitespace,
-    Wrap,
-    Layout,
-    /// Hide test files (`settings.json`'s `change_hide_tests`): see `kinds`.
-    HideTests,
-    /// Show the request's discussion under the lines it is on (`settings.json`'s `change_discussion`): see `discuss`.
-    Discussion,
-}
-
-impl Opt {
-    /// What a `change.option` command names.
-    pub fn parse(name: &str) -> Option<Opt> {
-        match name {
-            "whitespace" => Some(Opt::Whitespace),
-            "wrap" => Some(Opt::Wrap),
-            "layout" => Some(Opt::Layout),
-            "tests" => Some(Opt::HideTests),
-            "discussion" => Some(Opt::Discussion),
-            _ => None,
-        }
-    }
-
-    /// The option a key of the sequencer is for.
-    pub fn of(act: Act) -> Option<Opt> {
-        match act {
-            Act::ToggleWhitespace => Some(Opt::Whitespace),
-            Act::ToggleWrap => Some(Opt::Wrap),
-            Act::ToggleLayout => Some(Opt::Layout),
-            Act::ToggleTests => Some(Opt::HideTests),
-            Act::ToggleDiscussion => Some(Opt::Discussion),
-            _ => None,
-        }
-    }
-}
-
-/// `on`, `off` or `toggle` (the default) against what the setting is now.
-fn flag(value: Option<&str>, now: bool) -> Result<bool, String> {
-    match value {
-        None | Some("toggle") => Ok(!now),
-        Some("on") => Ok(true),
-        Some("off") => Ok(false),
-        Some(other) => Err(format!("change.option: no such value {other:?}: on, off or toggle")),
-    }
-}
-
-fn other_layout(now: ChangeLayout) -> ChangeLayout {
-    match now {
-        ChangeLayout::Unified => ChangeLayout::Split,
-        ChangeLayout::Split => ChangeLayout::Unified,
-    }
-}
-
-/// What the menu says under Split when the diff has no room for it.
-pub const SPLIT_CRAMPED: &str = "Split needs a wider view";
 
 impl Rundr {
     /// A key of the sequencer for an option (`true`: it was one).
@@ -114,16 +58,16 @@ impl Rundr {
         let mut moved = false;
         for v in self.changes.values_mut() {
             moved |= v.set_hide_whitespace(hide);
-            if v.wrap != wrap {
-                v.wrap = wrap;
-                v.rows_rev += 1;
+            if v.body.wrap != wrap {
+                v.body.wrap = wrap;
+                v.body.rows_rev += 1;
             }
             v.all_mut().discuss_show(discussion);
         }
         self.change_apply_kinds();
         self.change_fit_layouts();
         if moved {
-            for chip in self.change_chips.values_mut() {
+            for chip in self.changes.chips.values_mut() {
                 chip.look = u64::MAX;
             }
         }
@@ -135,10 +79,16 @@ impl Rundr {
     }
 }
 
-impl ChangeView {
+/// The methods of the view the window keeps (they scroll it or touch the state only it has); the model's are `rundr_change::Change`'s.
+pub trait OptionsExt {
     /// Scrolls to the cursor's row (the rows moved under it).
-    pub(super) fn show_cursor(&self, tx: &mut Tx) {
-        if let Some(key) = self.code_key_of(self.cursor) {
+    fn show_cursor(&self, tx: &mut Tx);
+}
+
+impl OptionsExt for ChangeView {
+    /// Scrolls to the cursor's row (the rows moved under it).
+    fn show_cursor(&self, tx: &mut Tx) {
+        if let Some(key) = self.code_key_of(self.nav.cursor) {
             tx.scroll_into_view(key);
         }
     }

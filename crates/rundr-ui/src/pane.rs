@@ -2,7 +2,7 @@
 //! program's icon is and which pane has the keyboard are the window's.
 //!
 //! - The header has the card's own fill and a 0.5 pt `border_muted` rule under it. Its title is `UI_MED` in `text` on the focused pane and `UI` in `faint` on the others, and
-//!   fades out at the cut. Everything it reveals (zoom, split, menu, the words of an automation's mark, the dictation mic) fades in on `HOVER_FADE` while the pointer or the keyboard is in
+//!   fades out at the cut. Everything it reveals (zoom, split, menu, the dictation mic) fades in on `HOVER_FADE` while the pointer or the keyboard is in
 //!   the header; the close button is the one control that is always there.
 //! - The seam is `SEAM` of the deep ground between two cards. At rest nothing is drawn in it; after resting on it 0.2 s, OpenCode's resize pill (4 by 40, r2, `icon_muted`) fades in
 //!   (`PILL_IN`, out on `PILL_OUT`), and while it is dragged the pill is `icon` and a 2 pt `focus` line runs along it.
@@ -17,16 +17,10 @@ pub const HEADER: f32 = space::H_SMALL;
 /// The size of the 7 by 7 status dot of a mark (OpenCode's `sections/row.rs`).
 const DOT: f32 = 7.0;
 
-/// The header: `lead` (the program's mark, 16 pt), the title, the automation mark if `waiting` has words, and `actions` at the end. `id` is the pane's.
-pub fn header(k: &Kit, id: &str, lead: El, title: &str, focused: bool, waiting: Option<&str>, actions: El) -> El {
+/// The header: `lead` (the program's mark, 16 pt), the title, the strip of a message an automation holds for this agent ([`held`]) if there is one, and `actions` at the end. `id` is the pane's.
+pub fn header(k: &Kit, id: &str, lead: El, title: &str, focused: bool, held: Option<El>, actions: El) -> El {
     let c = &k.c;
     let (font, ink) = if focused { (ty::UI_MED, c.text_base) } else { (ty::UI, c.text_faint) };
-    // A message an automation typed waits on the terminal's input line until it is submitted or cleared (`autopage::mark`): a warning dot always, its words on hover.
-    let mark = waiting.map(|words| {
-        let dot = el().key(format!("header-dot-{id}")).size(DOT, DOT).radius(radius::round(DOT)).fill(c.warning.fg).a11y_hidden();
-        let words = motion::reveal(text(words.to_owned()).key(format!("header-auto-{id}")).font(ty::UI).color(c.text_muted).single_line());
-        row().key(format!("header-mark-{id}")).gap(space::S3).center_y().child(dot).child(words)
-    });
     motion::fade_group(row().key(format!("header-{id}")))
         .w_full()
         .h(HEADER)
@@ -36,8 +30,22 @@ pub fn header(k: &Kit, id: &str, lead: El, title: &str, focused: bool, waiting: 
         .rule_bottom(c.border_muted)
         .child(lead)
         .child(text(title.to_owned()).key(format!("title-{id}")).font(font).color(ink).truncate_fade().grow(1.0).shrink().min_w(0.0))
-        .children(mark)
+        .children(held)
         .child(actions)
+}
+
+/// The strip of a message an automation holds for the agent (wait mode: nothing was typed): a warning dot and its words, always shown, then `actions` (Send, Edit, Discard: [`held_action`]).
+pub fn held(k: &Kit, id: &str, words: &str, actions: Vec<El>) -> El {
+    let c = &k.c;
+    let dot = el().key(format!("header-dot-{id}")).size(DOT, DOT).radius(radius::round(DOT)).fill(c.warning.fg).a11y_hidden();
+    let words = text(words.to_owned()).key(format!("header-auto-{id}")).font(ty::UI).color(c.text_muted).single_line().truncate_fade().shrink().min_w(0.0);
+    row().key(format!("header-mark-{id}")).gap(space::S3).center_y().shrink().min_w(0.0).child(dot).child(words).children(actions)
+}
+
+/// One of the strip's actions, a small text button keyed `held-<what>-<id>`; the caller gives it its press.
+pub fn held_action(k: &Kit, id: &str, label: &'static str) -> El {
+    let c = &k.c;
+    row().key(format!("held-{}-{id}", label.to_lowercase())).role("button").focusable(true).preserve_focus_on_press(false).label(label).px(space::S3).h(space::ICON).radius(radius::CONTROL).center().hover(c.hover).child(text(label.to_owned()).font(ty::UI_MED).color(c.text_base).single_line())
 }
 
 /// The header's lead: `program` (16 pt, the program's icon or an empty slot), which gives its place to the grip while the pointer is in the header or the pane is dragged, if the pane `movable`.

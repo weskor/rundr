@@ -4,6 +4,7 @@
 //! **ticket**; an answer whose ticket is gone (the automation was paused or deleted meanwhile) is dropped.
 
 mod commands;
+mod holds;
 mod info;
 mod manual;
 mod route;
@@ -14,7 +15,8 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use crate::definition;
 use crate::deliver;
-use crate::model::{Action, Definition, Event, File, Mode, Ms, Override, Run, Runtime, Settings, Status, Target, Trigger, WorkspaceState};
+use crate::held;
+use crate::model::{Action, Definition, Delivered, Event, File, Mode, Ms, Override, Run, Runtime, Settings, Status, Target, Trigger, TurnEnd, WorkspaceState};
 use crate::run::{self, Begin, Fail, Prepared};
 use crate::sources::{agent, git};
 use rundr_explain::forge::events::Seen;
@@ -25,6 +27,7 @@ use crate::workspace::Workspace;
 
 pub use commands::Created;
 pub use seed::{TELL_PROMPT, Tell};
+pub use holds::{HeldAction, HeldPhase, HeldView};
 pub use info::{Shown, info_of};
 
 /// What the app tells the engine.
@@ -46,14 +49,20 @@ pub enum Input {
     Shelled { ticket: u64, now: Ms, exit: Option<i32>, output: String },
     /// The terminals of a workspace, as the host sees them (the answer to [`Output::NeedView`]).
     View { workspace: String, now: Ms, view: deliver::View },
-    /// The answer to [`Output::Type`] or [`Output::Press`].
-    Sent { workspace: String, now: Ms, result: Result<(), String> },
-    /// The answer to [`Output::Read`]: the terminal's screen, or why it could not be read.
-    Screen { workspace: String, now: Ms, terminal: String, result: Result<crate::screen::Screen, String> },
-    /// The answer to [`Output::Spawn`]: the new terminal's address.
-    Started { workspace: String, now: Ms, result: Result<String, String> },
-    /// The person typed in a terminal of a workspace.
-    PersonTyped { workspace: String, terminal: String, now: Ms },
+    /// The answer to [`Output::Send`]: how `terminal.send` went, or the refusal (as the reason it is shown by).
+    Sent { workspace: String, now: Ms, result: Result<Delivered, crate::gate::Why> },
+    /// The answer to [`Output::Read`]: the terminal's visible screen as text, or why it could not be read.
+    Screen { workspace: String, now: Ms, terminal: String, result: Result<String, String> },
+    /// The answer to [`Output::Spawn`]: the new terminal's address, and what became of its first message.
+    Started { workspace: String, now: Ms, result: Result<deliver::Spawned, String> },
+    /// The person is at the keyboard in a workspace (typed in one of its terminals): what `awayFor` reads. Nothing about where a message goes depends on it.
+    Present { workspace: String, now: Ms },
+    /// What the person did with a message held for them (the Send, Edit and Discard of the pane's header, the row and the page).
+    Held { workspace: String, terminal: String, now: Ms, action: HeldAction },
+    /// The answer to [`Output::SendHeld`].
+    HeldSent { workspace: String, terminal: String, now: Ms, result: Result<Delivered, crate::gate::Why> },
+    /// The answer to [`Output::WaitTurn`]: how the turn a message started ended (`Err`: the wait itself failed).
+    TurnEnded { workspace: String, automation: String, terminal: String, now: Ms, result: Result<TurnEnd, String> },
     /// A full read of a workspace's request (every poll that read it, with or without events), and the account's own login (its own comments and reviews are not news). The engine keeps the
     /// latest, and each `forge` automation's cursor in it: what an automation that was not listening missed and is still true is delivered once when it listens again (see `replay`).
     Read { workspace: String, now: Ms, read: Box<Watched>, viewer: Option<String> },
@@ -64,15 +73,20 @@ pub enum Input {
 pub enum Output {
     /// Prepare a run on a worker ([`crate::work::prepare`]) and answer with [`Input::Prepared`].
     Prepare { ticket: u64, workspace: Workspace, begin: Box<Begin>, allowlist: Vec<String>, away_minutes: Option<u64>, now: Ms },
-    /// Type `bytes` into `terminal` (the text of a message, plain or as a bracketed paste: never a line break and never Enter), and answer with [`Input::Sent`].
-    Type { workspace: String, terminal: String, bytes: Vec<u8>, tickets: Vec<u64> },
-    /// Press Enter in `terminal` (a carriage return: the one control byte rundr ever types), and answer with [`Input::Sent`].
-    Press { workspace: String, terminal: String, tickets: Vec<u64> },
-    /// Read the visible screen of `terminal`, read-only, and answer with [`Input::Screen`].
+    /// `terminal.send` the one plain line `text` to `terminal`, never `force`, as `caller` (so a wait from the same caller follows this send's turn), and answer with [`Input::Sent`]: with
+    /// `if: "idle"` for an agent at rest by `idle`, with no `if` for one at rest by `done` (the core has none for it: [`crate::report`]). The core waits for the person's draft first: the call may
+    /// take a minute.
+    Send { workspace: String, terminal: String, text: String, tickets: Vec<u64>, caller: String, at: crate::report::Rest },
+    /// `terminal.send` a held message the person chose to send, with no `if` and never `force`, and answer with [`Input::HeldSent`].
+    SendHeld { workspace: String, terminal: String, text: String },
+    /// Read the visible screen of `terminal` (`terminal.read`, which touches nothing), and answer with [`Input::Screen`].
     Read { workspace: String, terminal: String },
-    /// Start a fresh agent of `program` in a new tab of the workspace (`first`: its first message), and answer with [`Input::Started`]. The tab is named after the automation (`name`) and the
-    /// terminal is labelled with its id, so the host can count the tabs an automation started that are still open.
-    Spawn { workspace: String, ticket: u64, automation: String, name: String, program: String, first: Option<String> },
+    /// Start a fresh agent of `program` in a new tab of the workspace and answer with [`Input::Started`]. `task`: its first message (a template run sends it; the program alone does not), none: start it
+    /// bare. The tab is named after the automation (`name`) and the terminal is labelled `rundr.automation=<id>`, so the host can count the tabs an automation started that are still open; `tell_parent`:
+    /// the workspace's agent is told when it finishes.
+    Spawn { workspace: String, ticket: u64, automation: String, name: String, program: String, task: Option<String>, tell_parent: bool },
+    /// Wait for the turn a message started to end (`terminal.wait` as `caller`) and answer with [`Input::TurnEnded`].
+    WaitTurn { workspace: String, automation: String, terminal: String, caller: String },
     /// Show a notification (a toast and a history entry; no agent).
     Notify { workspace: String, automation: String, title: String, text: String, bad: bool },
     /// Run a shell command in the workspace's folder and answer with [`Input::Shelled`].
@@ -90,8 +104,10 @@ pub enum Output {
 /// What an automation did that the person should see.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Act {
-    /// A message was typed into `terminal` (`enter`: and Enter was pressed, so the agent acts on it; else the line waits for the person).
-    Typed { terminal: String, enter: bool, text: String },
+    /// A message was sent to `terminal` (the core pasted it and pressed Enter: the agent acts on it).
+    Sent { terminal: String, text: String },
+    /// A message is held for the person for `terminal` (wait mode): nothing was typed; Send, Edit or Discard.
+    Held { terminal: String, text: String },
     /// A fresh agent of `program` was started in a new tab, in terminal `terminal` (`enter`: with the prompt as its first message).
     Started { program: String, enter: bool, terminal: Option<String> },
     /// The automation paused itself, with this reason.
@@ -101,7 +117,8 @@ pub enum Act {
 /// How a message left for its destination, kept until delivery accepts it.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Handed {
-    Typed { terminal: String, text: String },
+    Sent { terminal: String, text: String },
+    Held { terminal: String, text: String },
     Started { program: String, enter: bool, terminal: Option<String> },
 }
 
@@ -115,11 +132,13 @@ pub(crate) struct Instance {
     listening: bool,
     /// The cursor as of the latest read, and the one saved ([`crate::model::Runtime::watch`]): saved only when nothing of the automation waits or is in flight.
     mem: Option<Seen>,
+    /// A one-shot automation that waits for the turn its message started to end before it is done: it takes no new event meanwhile.
+    finishing: bool,
 }
 
 impl Instance {
     fn new() -> Instance {
-        Instance { timer: timer::State::Idle, runs: BTreeMap::new(), queue: VecDeque::new(), note: None, listening: false, mem: None }
+        Instance { timer: timer::State::Idle, runs: BTreeMap::new(), queue: VecDeque::new(), note: None, listening: false, mem: None, finishing: false }
     }
 }
 
@@ -129,6 +148,10 @@ pub(crate) struct Slot {
     /// This workspace's state file cannot be read: nothing of it runs.
     blocked: Option<String>,
     deliver: deliver::State,
+    /// Messages held for the person (wait mode), one machine per terminal ([`crate::held`]).
+    holds: BTreeMap<String, held::State>,
+    /// When the person last typed in any terminal of the workspace: what `awayFor(minutes)` reads.
+    present: Option<Ms>,
     git: git::State,
     instances: BTreeMap<String, Instance>,
     wake: Option<Ms>,
@@ -159,8 +182,9 @@ pub struct Engine {
     flagged: BTreeSet<String>,
     /// What each ticket's message became when it was handed to a terminal or an agent was started for it, until delivery says it was accepted.
     handed: BTreeMap<u64, Handed>,
-    /// The terminal the message being committed was typed into (read once by the history entry that follows).
+    /// The terminal the message being committed was sent or held for (read once by the history entry that follows).
     handed_to: Option<String>,
+    next_hold: u64,
 }
 
 /// What an automation is in a workspace, resolved: the definition with that workspace's override applied.
@@ -179,7 +203,7 @@ impl Engine {
             Err(e) => (File::default(), Some(e.0)),
         };
         let sig = store.signature();
-        let mut engine = Engine { store, file, error, slots: BTreeMap::new(), agents: BTreeMap::new(), tickets: BTreeMap::new(), next_ticket: 1, default_tz, clock: now, sig, flagged: BTreeSet::new(), handed: BTreeMap::new(), handed_to: None };
+        let mut engine = Engine { store, file, error, slots: BTreeMap::new(), agents: BTreeMap::new(), tickets: BTreeMap::new(), next_ticket: 1, default_tz, clock: now, sig, flagged: BTreeSet::new(), handed: BTreeMap::new(), handed_to: None, next_hold: 1 << 40 };
         engine.find_flagged();
         engine
     }
@@ -365,6 +389,11 @@ impl Engine {
                     if let run::State::Delivering { since, .. } = state {
                         take(since + run::UNDELIVERABLE_AFTER);
                     }
+                }
+            }
+            for hold in slot.holds.values() {
+                if let Some(w) = hold.next_expiry() {
+                    take(w);
                 }
             }
         }

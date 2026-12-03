@@ -10,9 +10,9 @@
 //! ([`origins`]: what `git blame` gives), so reading adds up between the range and each commit as it does with git. The commits' own
 //! diffs are made from the file texts below, one hunk per file, with three lines of context.
 
-use super::blobs::{Blobs, Pair};
-use super::commits::{Commits, Loader};
-use super::{Extra, Loaded};
+use rundr_change::blobs::{Blobs, Pair};
+use rundr_change::commits::{Commits, Loader};
+use rundr_change::{Extra, Loaded};
 use rundr_explain::blame::{Origin, OriginTable};
 use rundr_explain::commits::CommitInfo;
 use rundr_explain::model::{Cli, Commit, DiffIndex, NodeKind, ResolvedChange, Step, WEdge, WNode, Walkthrough, WalkthroughKind, WalkthroughMeta};
@@ -365,14 +365,14 @@ pub fn loaded_worktree(root: &Path) -> Loaded {
 }
 
 /// What a scene says it found of the tree: dirty, with the figures of what [`loaded_worktree`] holds, and that loader.
-pub fn worktree_state(root: &Path) -> super::uncommitted::State {
+pub fn worktree_state(root: &Path) -> rundr_change::uncommitted::State {
     let probe = {
         let loaded = loaded_worktree(root);
         let (additions, deletions) = loaded.index.files.iter().fold((0, 0), |(a, d), f| (a + f.additions, d + f.deletions));
         Probe { print: 1, files: loaded.index.files.len() as u32, additions, deletions }
     };
     let root = root.to_owned();
-    super::uncommitted::State { probe: Some(probe), fixed: Some(Arc::new(move || Ok(loaded_worktree(&root)))), fresh: super::uncommitted::fresh::State::Fresh { shown: Some(1) }, ..Default::default() }
+    rundr_change::uncommitted::State { probe: Some(probe), fixed: Some(Arc::new(move || Ok(loaded_worktree(&root)))), fresh: rundr_change::uncommitted::fresh::State::Fresh { shown: Some(1) }, ..Default::default() }
 }
 
 fn cargo_lock(version: &str) -> Vec<String> {
@@ -503,11 +503,11 @@ pub enum SinceShape {
 }
 
 /// What a scene says of the snapshots: both exist (the picker's rows have their times), the loader is the fixture's, and a capped snapshot says so.
-pub fn since_state(root: &Path, shape: SinceShape) -> super::since::State {
+pub fn since_state(root: &Path, shape: SinceShape) -> rundr_change::since::State {
     use rundr_explain::snapshot::{Brief, Capped, Kind};
     let capped = if shape == SinceShape::Capped { Capped { files_over: 3, unkept: 1 } } else { Capped::default() };
     let root = root.to_owned();
-    super::since::State {
+    rundr_change::since::State {
         stopped: Some(Brief { id: SNAP_ID.to_owned(), kind: Kind::Stopped, taken_at: SNAP_AT, files: 3, capped }),
         look: Some(Brief { id: LOOK_ID.to_owned(), kind: Kind::Look, taken_at: SNAP_AT - 2 * 3_600_000, files: 1, capped: Capped::default() }),
         fixed: Some(Arc::new(move |kind| Ok(loaded_since(&root, kind, shape)))),
@@ -518,7 +518,7 @@ pub fn since_state(root: &Path, shape: SinceShape) -> super::since::State {
 pub fn loaded_since(root: &Path, kind: rundr_explain::snapshot::Kind, shape: SinceShape) -> Loaded {
     let mut change = worktree::change_of(&range_change(), &C.to_owned());
     change.base = if kind == rundr_explain::snapshot::Kind::Stopped { SNAP_ID } else { LOOK_ID }.to_owned();
-    change.title = super::since::title(kind).to_owned();
+    change.title = rundr_change::since::title(kind).to_owned();
     let (mut patch, mut statuses, mut files, mut notices) = (String::new(), Vec::new(), Vec::new(), BTreeMap::new());
     if shape != SinceShape::Nothing {
         patch.push_str(&file_diff(HEAD_RS, Some(&head_b()), &head_w(), "pub fn parse(text: &str) -> Header {"));

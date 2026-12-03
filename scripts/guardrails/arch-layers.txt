@@ -11,6 +11,7 @@ rundr-automations | engine | the automation engine, over the walkthrough crate's
 rundr-kernel | kernel | what a feature may count on from the window with no UI: command descriptors, the registry a feature lists itself in, the host traits every feature host extends (no dependencies)
 rundr-ui | ui | what every feature draws with: theme tokens, scroller, progress row, small widgets, buttons, the dialog presets, the fuzzy match
 rundr-settings | settings | the typed settings.json, rundr's own folder and the host trait that gives a feature its settings
+rundr-change | model | the Changes view's model: the change, what has been read of it, notes, threads, sources, the walkthrough's state and the machines over them; headless (no rune item in its code), under the features that draw it
 rundr-feature-open-in | feature | Open in: the editors, the launcher, the menu rows and the app.open_in command
 rundr-feature-worktree | feature | New worktree: what git says of the repository, the form, the run, the dialog and its view, the worktree.new command
 rundr-feature-tips | feature | Tips: the pacing of the tip cards (a machine over an injectable clock), the tips and their history
@@ -21,5 +22,6 @@ rundr-feature-automations-ui | feature | The Automations page: the list, the ins
 rundr-feature-settings | feature | The Settings page: its sections, search and rail, and the shortcut editor (the page's rows, the recorder, the keys.json editor)
 rundr-feature-terminal-safety | feature | What a paste and a link in terminal text may do before they reach anything (the paste rule and the two questions), and the find bar over a terminal
 rundr-feature-files | feature | The Files pane: a space's folder as a tree and its files in tabs, previews, the file jump, "ask the agent" about lines; reads and never writes
+rundr-feature-overview | feature | The Overview of the Changes view: the request, its checks, the discussion, the description and the commits of a change on one page, its keys, its scenes
 rundr-testkit | testkit | test helpers (scratch folders): a dev-dependency only
 rundr | app | the window and its wiring

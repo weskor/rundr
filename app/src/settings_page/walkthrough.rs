@@ -5,7 +5,7 @@
 use rundr_settings::rows::{CONTROL_W, line, stacked};
 use rundr_feature_settings::rows::switch;
 use rundr_feature_settings::{Entry, Section, always};
-use crate::change::instructions::counter;
+use rundr_change::instructions::counter;
 use crate::speech::{self, Voice};
 use crate::state::Rundr;
 use rune::{El, Key, KeyEvent, Tx, row, text};

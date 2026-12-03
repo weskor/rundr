@@ -11,7 +11,7 @@ scripts/guardrails.sh --no-cargo   # the same without that cargo step (the line 
 scripts/guardrails.sh dialog-size  # one check
 scripts/guardrails.sh -v           # every failure and every warning, not the first 40
 scripts/guardrails/selftest.sh     # the checks' own tests (a planted violation fails, a clean tree passes), about 4 s; `scripts/test.sh gate` runs them too
-scripts/guardrails/lint.sh -j 1    # clippy, -D warnings: it compiles, so it is not in the fast set
+scripts/lint.sh -j 1    # clippy over the whole workspace (vendored OpenCode crates left out), every target, -D warnings: it compiles, so it is not in the fast set
 ```
 
 Then the tests: `scripts/test.sh fast` while you work and `scripts/test.sh gate` before a push (the gate runs these guardrails, their self-tests, clippy, and the suite with the leak check that no test leaves a folder in TMPDIR, in one command), and `scripts/vendor-opencode.sh --check` when

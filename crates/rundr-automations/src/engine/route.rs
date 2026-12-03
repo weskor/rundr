@@ -5,7 +5,8 @@ use std::collections::BTreeSet;
 use super::{Act, Engine, Handed, Input, Instance, Output, Slot};
 use crate::deliver;
 use crate::events;
-use crate::model::{Definition, Event, Held, Ms, Outcome, Paused, Run, Runtime, Status, Trigger};
+use crate::held;
+use crate::model::{Definition, Delivered, Event, Held, Ms, Outcome, Paused, Run, Runtime, Status, Trigger, TurnEnd};
 use crate::run::{self, Begin, Commit, HANDLED_KEPT, HISTORY_TEXT_MAX, Record};
 use crate::sources::{agent, git};
 use crate::time::MINUTE;
@@ -28,6 +29,9 @@ struct Entry<'a> {
     exit: Option<i32>,
     /// The run the line is about, for the event it was made by.
     begin: Option<&'a Begin>,
+    /// What the core said when the message went in, and whether it was held for the person (nothing was sent).
+    delivered: Option<Delivered>,
+    held: bool,
 }
 
 fn is_timer(def: &Definition) -> bool {
@@ -102,6 +106,29 @@ impl Engine {
                 self.clock = now;
                 self.feed_delivery(&workspace, deliver::Event::Sent { now, result }, now, &mut out);
             }
+            Input::Held { workspace, terminal, now, action } => {
+                self.clock = now;
+                let event = match action {
+                    super::HeldAction::Send => held::Event::Send,
+                    super::HeldAction::Edit => held::Event::Edit,
+                    super::HeldAction::EditDone(text) => held::Event::EditDone { text },
+                    super::HeldAction::EditCancel => held::Event::EditCancel,
+                    super::HeldAction::Discard => held::Event::Discard,
+                };
+                self.held_step(&workspace, &terminal, event, now, &mut out);
+            }
+            Input::HeldSent { workspace, terminal, now, result } => {
+                self.clock = now;
+                let event = match result {
+                    Ok(delivered) => held::Event::Delivered { delivered },
+                    Err(why) => held::Event::Refused { why: why.words },
+                };
+                self.held_step(&workspace, &terminal, event, now, &mut out);
+            }
+            Input::TurnEnded { workspace, automation, terminal, now, result } => {
+                self.clock = now;
+                self.turn_ended(&workspace, &automation, &terminal, now, result, &mut out);
+            }
             Input::Screen { workspace, now, terminal, result } => {
                 self.clock = now;
                 self.feed_delivery(&workspace, deliver::Event::Screen { now, terminal, result }, now, &mut out);
@@ -110,9 +137,11 @@ impl Engine {
                 self.clock = now;
                 self.feed_delivery(&workspace, deliver::Event::Started { now, result }, now, &mut out);
             }
-            Input::PersonTyped { workspace, terminal, now } => {
+            Input::Present { workspace, now } => {
                 self.clock = now;
-                self.feed_delivery(&workspace, deliver::Event::PersonTyped { terminal, now }, now, &mut out);
+                if let Some(slot) = self.slots.get_mut(&workspace) {
+                    slot.present = Some(now);
+                }
             }
         }
         if let Some(w) = self.next_wake() {
@@ -150,9 +179,10 @@ impl Engine {
                 None => {
                     let (state, blocked) = match self.store.load_state(&key, &ws.name) {
                         Ok(s) => (s, None),
-                        Err(e) => (crate::model::WorkspaceState { version: crate::model::VERSION, workspace: key.clone(), name: ws.name.clone(), automations: Default::default() }, Some(e.0)),
+                        Err(e) => (crate::model::WorkspaceState { version: crate::model::VERSION, workspace: key.clone(), name: ws.name.clone(), automations: Default::default(), held: Vec::new() }, Some(e.0)),
                     };
-                    self.slots.insert(key.clone(), Slot { ws: ws.clone(), state, blocked, deliver: deliver::State::new(), git: git::State::Unseen, instances: Default::default(), wake: None, read: None });
+                    let holds = Self::load_holds(&state, &mut self.next_hold);
+                    self.slots.insert(key.clone(), Slot { ws: ws.clone(), state, blocked, holds, deliver: deliver::State::new(), present: None, git: git::State::Unseen, instances: Default::default(), wake: None, read: None });
                     out.push(Output::Changed);
                 }
             }
@@ -284,6 +314,10 @@ impl Engine {
                 return;
             }
             let Some(inst) = slot.instances.get(id) else { return };
+            // A one-shot automation that waits for its turn to end takes nothing new.
+            if inst.finishing {
+                return;
+            }
             // Plain prompts have no state to keep in order, so several may be in flight and join in one message; a script or a command runs one at a time.
             let parallel = matches!(self.effective(&def, ws).action, crate::model::Action::Prompt { .. });
             if inst.queue.is_empty() || !(inst.runs.is_empty() || (parallel && inst.runs.len() < QUEUE_MAX)) {
@@ -343,6 +377,8 @@ impl Engine {
             runs: rt.map_or(0, |r| r.run_count),
             failures: rt.map_or(0, |r| r.failures),
             shell,
+            wait_turn: def.wait_turn,
+            tell_parent: def.tell_parent,
         }
     }
 
@@ -387,11 +423,11 @@ impl Engine {
         match effect {
             run::Effect::Prepare { ticket, begin } => {
                 let Some(slot) = self.slots.get(ws) else { return };
-                let away = slot.deliver_typed().map(|t| ((now - t).max(0) / MINUTE) as u64);
+                let away = slot.present.map(|t| ((now - t).max(0) / MINUTE) as u64);
                 out.push(Output::Prepare { ticket, workspace: slot.ws.clone(), begin, allowlist: self.file.settings.allowlist.clone(), away_minutes: away, now });
             }
-            run::Effect::Offer { ticket, text, clause, enter, dest } => {
-                self.feed_delivery(ws, deliver::Event::Offer { offer: deliver::Offer { ticket, text, clause, enter, dest }, now }, now, out);
+            run::Effect::Offer { ticket, text, clause, enter, dest, wait_turn } => {
+                self.feed_delivery(ws, deliver::Event::Offer { offer: deliver::Offer { ticket, text, clause, enter, dest, wait_turn }, now }, now, out);
             }
             run::Effect::Withdraw { ticket } => self.feed_delivery(ws, deliver::Event::Withdraw { ticket }, now, out),
             run::Effect::RunShell { ticket, command } => {
@@ -428,7 +464,7 @@ impl Engine {
         let data = event.map(|ev| crate::text::clean_value(&ev.data, HISTORY_DATA_STRING, HISTORY_DATA_ITEMS));
         let to = self.handed_to.take();
         let replayed = event.is_some_and(|ev| ev.data["replayed"] == true);
-        self.push_history(ws, Run { at: now, automation: id.to_owned(), name, outcome: e.outcome, event: Some(e.key.to_owned()), output: cut(e.output), sent: e.sent.map(cut), exit: e.exit, kind, data, to, replayed });
+        self.push_history(ws, Run { at: now, automation: id.to_owned(), name, outcome: e.outcome, event: Some(e.key.to_owned()), output: cut(e.output), sent: e.sent.map(cut), exit: e.exit, kind, data, to, replayed, delivered: e.delivered, turn_end: None, held: e.held, previous: false });
     }
 
     fn remember(rt: &mut Runtime, key: &str) {
@@ -455,15 +491,20 @@ impl Engine {
         rt.held = None;
         Self::remember(rt, &c.key);
         let done = c.done || max_runs.is_some_and(|m| rt.run_count >= u64::from(m));
-        if done {
+        // A one-shot automation that waits for the turn its message started is done when that turn has ended (`turn_ended`), not when the message went in.
+        let finishing = done && c.delivered.is_some() && begin.is_some_and(|b| b.wait_turn);
+        if done && !finishing {
             rt.status = Status::Done;
+        }
+        if finishing && let Some(inst) = self.slots.get_mut(ws).and_then(|s| s.instances.get_mut(id)) {
+            inst.finishing = true;
         }
         if let Some(error) = self.save_state(ws) {
             self.pause_with(ws, id, format!("could not save its state: {error}"), None, now, out);
         }
-        self.record_history(ws, id, now, Entry { key: &c.key, outcome: c.outcome, output: &c.output, sent: c.sent.as_deref(), exit: c.exit, begin });
+        self.record_history(ws, id, now, Entry { key: &c.key, outcome: c.outcome, output: &c.output, sent: c.sent.as_deref(), exit: c.exit, begin, delivered: c.delivered.clone(), held: c.held });
         out.push(Output::Changed);
-        self.settle_timer(ws, id, Ended::Ran { done }, now, out);
+        self.settle_timer(ws, id, Ended::Ran { done: done && !finishing }, now, out);
     }
 
     /// A run that did not come out (failed or skipped): its event is consumed, nothing else is saved.
@@ -476,7 +517,7 @@ impl Engine {
         }
         Self::remember(rt, &r.key);
         self.save_state(ws);
-        self.record_history(ws, id, now, Entry { key: &r.key, outcome: r.outcome, output: &r.output, sent: None, exit: None, begin });
+        self.record_history(ws, id, now, Entry { key: &r.key, outcome: r.outcome, output: &r.output, sent: None, exit: None, begin, delivered: None, held: false });
         out.push(Output::Changed);
         self.settle_timer(ws, id, Ended::Passed, now, out);
     }
@@ -494,7 +535,7 @@ impl Engine {
             rt.held = held;
         }
         self.save_state(ws);
-        self.record_history(ws, id, now, Entry { key: "paused", outcome: Outcome::Failed, output: &reason, sent: None, exit: None, begin: keep });
+        self.record_history(ws, id, now, Entry { key: "paused", outcome: Outcome::Failed, output: &reason, sent: None, exit: None, begin: keep, delivered: None, held: false });
         if let Some(inst) = self.slots.get_mut(ws).and_then(|s| s.instances.get_mut(id)) {
             inst.queue.clear();
         }
@@ -532,7 +573,7 @@ impl Engine {
                         rt.last_output = Some("skipped: it was due while rundr was not running".to_owned());
                     }
                     self.save_state(ws);
-                    self.record_history(ws, id, now, Entry { key: &format!("slot/{due}"), outcome: Outcome::Skipped, output: "skipped: it was due while rundr was not running", sent: None, exit: None, begin: None });
+                    self.record_history(ws, id, now, Entry { key: &format!("slot/{due}"), outcome: Outcome::Skipped, output: "skipped: it was due while rundr was not running", sent: None, exit: None, begin: None, delivered: None, held: false });
                     out.push(Output::Changed);
                 }
                 timer::Effect::Finish(why) => {
@@ -558,41 +599,41 @@ impl Engine {
         let looked = matches!(event, deliver::Event::Look { .. });
         // The terminal a fresh agent was started in: said by the host's answer, kept for the history entry of the run it accepts.
         let started_in = match &event {
-            deliver::Event::Started { result: Ok(address), .. } => Some(address.clone()),
+            deliver::Event::Started { result: Ok(spawned), .. } => Some(spawned.address.clone()),
             _ => None,
         };
         let effects = deliver::step(&mut slot.deliver, event);
         let busy = slot.deliver.busy() && !looked;
-        let mut accepted: Vec<(u64, String, bool)> = Vec::new();
+        let mut accepted: Vec<(u64, String, Option<Delivered>)> = Vec::new();
         let mut waiting: Vec<(u64, crate::gate::Why)> = Vec::new();
         let mut passed: Vec<(u64, String)> = Vec::new();
-        let mut gave_up: Vec<(u64, String)> = Vec::new();
         for effect in effects {
             match effect {
                 deliver::Effect::Read { terminal } => out.push(Output::Read { workspace: ws.to_owned(), terminal }),
-                deliver::Effect::Type { terminal, bytes, text, tickets } => {
+                deliver::Effect::Send { terminal, text, tickets, at } => {
                     for ticket in &tickets {
-                        self.handed.insert(*ticket, Handed::Typed { terminal: terminal.clone(), text: text.clone() });
+                        self.handed.insert(*ticket, Handed::Sent { terminal: terminal.clone(), text: text.clone() });
                     }
-                    out.push(Output::Type { workspace: ws.to_owned(), terminal, bytes, tickets });
+                    let caller = format!("rundr-{}", tickets.first().copied().unwrap_or_default());
+                    out.push(Output::Send { workspace: ws.to_owned(), terminal, text, tickets, caller, at });
                 }
-                deliver::Effect::Press { terminal, tickets } => out.push(Output::Press { workspace: ws.to_owned(), terminal, tickets }),
-                deliver::Effect::Spawn { ticket, program, first } => {
-                    self.handed.insert(ticket, Handed::Started { program: program.clone(), enter: first.is_some(), terminal: None });
+                deliver::Effect::Hold { ticket, terminal, text, clause } => {
+                    self.handed.insert(ticket, Handed::Held { terminal: terminal.clone(), text: text.clone() });
+                    self.hold(ws, ticket, &terminal, &text, clause, now);
+                }
+                deliver::Effect::Spawn { ticket, program, tell_parent, task } => {
+                    self.handed.insert(ticket, Handed::Started { program: program.clone(), enter: task.is_some(), terminal: None });
                     let automation = self.tickets.get(&ticket).map(|t| t.automation.clone()).unwrap_or_default();
                     let name = self.definition(&automation).map(|d| d.name.clone()).unwrap_or_default();
-                    out.push(Output::Spawn { workspace: ws.to_owned(), ticket, automation, name, program, first });
+                    out.push(Output::Spawn { workspace: ws.to_owned(), ticket, automation, name, program, task, tell_parent });
                 }
                 deliver::Effect::Notify { ticket, title, text, bad } => {
                     let automation = self.tickets.get(&ticket).map(|t| t.automation.clone()).unwrap_or_default();
                     out.push(Output::Notify { workspace: ws.to_owned(), automation, title, text, bad });
                 }
-                deliver::Effect::Accepted { ticket, summary, pressed } => accepted.push((ticket, summary, pressed)),
+                deliver::Effect::Accepted { ticket, summary, delivered } => accepted.push((ticket, summary, delivered)),
                 deliver::Effect::Waiting { ticket, why } => waiting.push((ticket, why)),
                 deliver::Effect::Skipped { ticket, why } => passed.push((ticket, why)),
-                deliver::Effect::GaveUp { ticket, why } => gave_up.push((ticket, why)),
-                // Only a person's own send asks, copies or cancels, and a person's send does not go through an automation's delivery.
-                deliver::Effect::Refused { .. } | deliver::Effect::Copy { .. } | deliver::Effect::Cancelled { .. } => {}
                 deliver::Effect::Wake(at) => {
                     if let Some(slot) = self.slots.get_mut(ws) {
                         slot.wake = Some(slot.wake.map_or(at, |w| w.min(at)));
@@ -609,34 +650,57 @@ impl Engine {
         for (ticket, why) in passed {
             self.answer(ticket, run::Event::Skipped { ticket, why, withdraw: false }, now, out);
         }
-        for (ticket, why) in gave_up {
-            self.answer(ticket, run::Event::GaveUp { ticket, why }, now, out);
-        }
-        for (ticket, summary, pressed) in accepted {
+        for (ticket, summary, delivered) in accepted {
             // What was handed over, and to whom: the mark, the toast and the history entry say it.
             let handed = self.handed.remove(&ticket);
             self.handed_to = match &handed {
-                Some(Handed::Typed { terminal, .. }) => Some(terminal.clone()),
+                Some(Handed::Sent { terminal, .. } | Handed::Held { terminal, .. }) => Some(terminal.clone()),
                 Some(Handed::Started { terminal, .. }) => terminal.clone().or_else(|| started_in.clone()),
                 None => None,
             };
+            let held = matches!(handed, Some(Handed::Held { .. }));
             if let (Some(handed), Some(t)) = (handed, self.tickets.get(&ticket)) {
                 let automation = t.automation.clone();
                 let name = self.definition(&automation).map(|d| d.name.clone()).unwrap_or_default();
+                // The automation waits for the turn its message started to end (the core's `wait`, as the sender): one call after the other, so the send itself is not held up by it.
+                if let Handed::Sent { terminal, .. } = &handed
+                    && self.definition(&automation).is_some_and(|d| d.wait_turn)
+                {
+                    out.push(Output::WaitTurn { workspace: ws.to_owned(), automation: automation.clone(), terminal: terminal.clone(), caller: format!("rundr-{ticket}") });
+                }
                 let act = match handed {
-                    Handed::Typed { terminal, text } => Act::Typed { terminal, enter: pressed, text },
+                    Handed::Sent { terminal, text } => Act::Sent { terminal, text },
+                    Handed::Held { terminal, text } => Act::Held { terminal, text },
                     Handed::Started { program, enter, terminal } => Act::Started { program, enter, terminal: terminal.or_else(|| started_in.clone()) },
                 };
                 out.push(Output::Acted { workspace: ws.to_owned(), automation, name, act });
             }
-            self.answer(ticket, run::Event::Accepted { ticket, now, summary }, now, out);
+            self.answer(ticket, run::Event::Accepted { ticket, now, summary, delivered, held }, now, out);
             self.handed_to = None;
         }
+    }
+
+    /// How the turn a message started ended, recorded as a line of the history (the fact, no retry). A one-shot automation that waited for it is done now.
+    pub(crate) fn turn_ended(&mut self, ws: &str, automation: &str, terminal: &str, now: Ms, result: Result<TurnEnd, String>, out: &mut Vec<Output>) {
+        let name = self.definition(automation).map(|d| d.name.clone()).unwrap_or_default();
+        let (output, turn_end) = match result {
+            Ok(end) => (format!("Turn ended: {}", end.words()), Some(end)),
+            Err(why) => (format!("Could not wait for the turn to end: {why}"), None),
+        };
+        let outcome = if turn_end.is_some() { Outcome::Fired } else { Outcome::Failed };
+        self.push_history(ws, Run { at: now, automation: automation.to_owned(), name, outcome, event: None, output, sent: None, exit: None, kind: None, data: None, to: Some(terminal.to_owned()), replayed: false, delivered: None, turn_end, held: false, previous: false });
+        let finishing = self.slots.get_mut(ws).and_then(|s| s.instances.get_mut(automation)).is_some_and(|i| std::mem::take(&mut i.finishing));
+        if finishing && let Some(rt) = self.runtime_mut(ws, automation) {
+            rt.status = Status::Done;
+            self.save_state(ws);
+        }
+        out.push(Output::Changed);
     }
 
     // ---- time ------------------------------------------------------------------------------------------------------------------------------
 
     fn tick(&mut self, now: Ms, out: &mut Vec<Output>) {
+        self.tick_holds(now, out);
         let keys: Vec<(String, Vec<String>)> = self.slots.iter().map(|(k, s)| (k.clone(), s.instances.keys().cloned().collect())).collect();
         for (ws, ids) in keys {
             for id in ids {
@@ -669,9 +733,3 @@ impl Engine {
     }
 }
 
-impl Slot {
-    /// When the person last typed in any terminal of this workspace, as far as the delivery machine heard.
-    fn deliver_typed(&self) -> Option<Ms> {
-        self.deliver.last_typed()
-    }
-}

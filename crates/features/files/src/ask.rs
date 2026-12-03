@@ -99,8 +99,8 @@ fn agents<H: FilesView>(s: &H, p: &'static Pal, pending: &Pending) -> Vec<El> {
     let list = col().key(PICKER).w_full().gap(2.0).role("list").focusable(true).on_key(|s: &mut H, ev: &KeyEvent, tx: &mut Tx| files_key(s, ev, tx, false)).children(rows);
     let spec = Spec::new("files-ask-agents", "Which agent?", DialogSize::Normal, |s: &mut H| files_ask_dismiss(s))
         .own_keys()
-        .body(col().key("files-ask-agents-body").w_full().gap(8.0).child(text("This space has several. The one you used last is first.").font(UI.lh(20.0)).color(p.muted).wrap().key("files-ask-agents-help")).child(list))
-        .lead(text("j k move \u{b7} Enter types it into that terminal \u{b7} Escape cancels").font(rune::TextStyle::new(12.0, 440.0).lh(16.0)).color(p.muted).wrap().shrink().min_w(0.0).key("files-ask-agents-keys"))
+        .body(col().key("files-ask-agents-body").w_full().gap(8.0).child(text("This space has several. The one you used last is first.").font(UI.lh(20.0)).color(p.muted).wrap().key("files-ask-agents-help")).child(list).child(rune_kit::Checkbox::new(pending.always).label("Always use this agent for this workspace".to_owned()).on_toggle(|s: &mut H| files_ask_always(s)).build(rundr_ui::theme::kit(s.dark())).key("files-ask-always")))
+        .lead(text("j k move \u{b7} Enter sends it to that terminal \u{b7} Escape cancels").font(rune::TextStyle::new(12.0, 440.0).lh(16.0)).color(p.muted).wrap().shrink().min_w(0.0).key("files-ask-agents-keys"))
         .button(cancel(p, "files-ask-agents-cancel", "Cancel", |s: &mut H| files_ask_dismiss(s)));
     dialog::layer(s, p, s.window_size(), spec)
 }
@@ -146,7 +146,7 @@ pub fn files_ask_send(s: &mut dyn FilesHost, tx: &mut Tx) {
         Choice::One(agent) => s.ask_deliver(&space, &agent, text, asked, tx),
         Choice::Many(agents) => {
             if let Some(pane) = s.files_mut().panes.get_mut(&space) {
-                pane.ask = Some(Ask::Pick(Pending { text, question: asked, agents, active: 0, told: Vec::new() }));
+                pane.ask = Some(Ask::Pick(Pending { text, question: asked, agents, active: 0, told: Vec::new(), always: false }));
                 tx.focus(PICKER, false);
             }
         }
@@ -174,7 +174,17 @@ pub fn files_ask_choose(s: &mut dyn FilesHost, n: usize, tx: &mut Tx) {
     let Some(Ask::Pick(pending)) = s.files_mut().panes.get_mut(&space).and_then(|p| p.ask.take()) else { return };
     tx.blur();
     if let Some(agent) = pending.agents.get(n) {
+        if pending.always {
+            s.ask_always(&space, agent);
+        }
         s.ask_deliver(&space, agent, pending.text.clone(), pending.question, tx);
+    }
+}
+
+/// The picker's "Always use this agent for this workspace" box.
+pub fn files_ask_always(s: &mut dyn FilesHost) {
+    if let Some(Ask::Pick(pending)) = files_front(s).map(str::to_owned).and_then(|id| s.files_mut().panes.get_mut(&id)).and_then(|p| p.ask.as_mut()) {
+        pending.toggle_always();
     }
 }
 

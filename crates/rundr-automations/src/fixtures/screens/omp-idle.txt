@@ -1,8 +1,0 @@
-  omp
-
-  ⏺ The toast tests pass.
-
-╭────────────────────────────────────────────────────────────╮
-│ ❯ ⟪Ask anything, edit files, run tools⟫                     │
-╰────────────────────────────────────────────────────────────╯
-  ctrl+c to exit · / for commands

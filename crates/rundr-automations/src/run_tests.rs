@@ -25,6 +25,8 @@ fn begin(action: Action, failures: u32) -> Begin {
         runs: 0,
         failures,
         shell: Ok(()),
+        wait_turn: false,
+        tell_parent: false,
     }
 }
 
@@ -56,9 +58,8 @@ fn label(state: &State) -> String {
 fn dest(d: &Dest) -> String {
     match d {
         Dest::Agent { preferred, strict } => format!("agent {}{}", preferred.clone().unwrap_or_else(|| "own".into()), if *strict { "!" } else { "" }),
-        Dest::Fresh { program } => format!("fresh {program}"),
+        Dest::Fresh { program, .. } => format!("fresh {program}"),
         Dest::Notify { .. } => "notify".into(),
-        Dest::Explicit { terminal } => format!("explicit {terminal}"),
     }
 }
 
@@ -100,7 +101,6 @@ fn event_variant(e: &Event) -> &'static str {
         Event::Tick { .. } => "Tick",
         Event::Cancel => "Cancel",
         Event::Skipped { .. } => "Skipped",
-        Event::GaveUp { .. } => "GaveUp",
     }
 }
 
@@ -121,7 +121,7 @@ fn every_state_meets_every_event() {
         ("preparing", preparing(0)),
         ("preparing-third-failure", preparing(2)),
         ("delivering", delivering(None)),
-        ("delivering-waiting", delivering(Some("told less than a minute ago"))),
+        ("delivering-waiting", delivering(Some("sent less than a minute ago"))),
         ("shelling", State::Shelling { begin: begin(shell(), 0), ticket: 1 }),
     ];
     let events = vec![
@@ -133,10 +133,10 @@ fn every_state_meets_every_event() {
         ("prepared-send", Event::Prepared { ticket: 1, now: 2000, result: Ok(sends()) }),
         ("prepared-quiet", Event::Prepared { ticket: 1, now: 2000, result: Ok(quiet()) }),
         ("prepared-skip", Event::Prepared { ticket: 1, now: 2000, result: Err(Fail::Skip { words: "Event prompt exceeds 32 KiB".into() }) }),
-        ("prepared-fail", Event::Prepared { ticket: 1, now: 2000, result: Err(Fail::Script { words: "Error: bad\n at x".into() }) }),
+        ("prepared-fail", Event::Prepared { ticket: 1, now: 2000, result: Err(Fail::Failed { words: "Error: bad\n at x".into() }) }),
         ("prepared-other-ticket", Event::Prepared { ticket: 9, now: 2000, result: Ok(sends()) }),
-        ("accepted", Event::Accepted { ticket: 1, now: 3000, summary: "Typed, waiting for you".into() }),
-        ("waiting", Event::Waiting { ticket: 1, why: Why::new(Cause::Gap, "told less than a minute ago") }),
+        ("accepted", Event::Accepted { ticket: 1, now: 3000, summary: "Sent".into(), delivered: None, held: false }),
+        ("waiting", Event::Waiting { ticket: 1, why: Why::new(Cause::Gap, "sent less than a minute ago") }),
         ("waiting-new", Event::Waiting { ticket: 1, why: Why::new(Cause::Away, "waiting for alpha to be in front") }),
         ("shelled-ok", Event::Shelled { ticket: 1, now: 3000, exit: Some(0), output: "ran".into() }),
         ("shelled-fail", Event::Shelled { ticket: 1, now: 3000, exit: Some(2), output: "bad".into() }),
@@ -144,10 +144,9 @@ fn every_state_meets_every_event() {
         ("tick-late", Event::Tick { now: 1000 + 10 * MIN }),
         ("skipped-by-you", Event::Skipped { ticket: 1, why: "skipped by you".into(), withdraw: true }),
         ("skipped-cap", Event::Skipped { ticket: 1, why: "3 agents are open".into(), withdraw: false }),
-        ("gave-up", Event::GaveUp { ticket: 1, why: "claude never came up".into() }),
         ("cancel", Event::Cancel),
     ];
-    let order = ["begin-prompt", "begin-code", "begin-shell", "begin-shell-off", "begin-notify", "prepared-send", "prepared-quiet", "prepared-skip", "prepared-fail", "prepared-other-ticket", "accepted", "waiting", "waiting-new", "shelled-ok", "shelled-fail", "tick-soon", "tick-late", "skipped-by-you", "skipped-cap", "gave-up", "cancel"];
+    let order = ["begin-prompt", "begin-code", "begin-shell", "begin-shell-off", "begin-notify", "prepared-send", "prepared-quiet", "prepared-skip", "prepared-fail", "prepared-other-ticket", "accepted", "waiting", "waiting-new", "shelled-ok", "shelled-fail", "tick-soon", "tick-late", "skipped-by-you", "skipped-cap", "cancel"];
     let table = machine_table::matrix(&order, TABLE);
     machine_table::check(Spec {
         what: "the run machine",
@@ -156,7 +155,7 @@ fn every_state_meets_every_event() {
         state_variant,
         event_variant,
         state_variants: &["Idle", "Preparing", "Delivering", "Shelling"],
-        event_variants: &["Begin", "Prepared", "Accepted", "Waiting", "Shelled", "Tick", "Cancel", "Skipped", "GaveUp"],
+        event_variants: &["Begin", "Prepared", "Accepted", "Waiting", "Shelled", "Tick", "Cancel", "Skipped"],
         run: |s, e| run(s, e),
         table: &table,
     });
@@ -171,26 +170,25 @@ const SKIP: &str = "Idle [Record(ev1, skipped)]";
 const FAIL: &str = "Idle [Record(ev1, failed, failed)]";
 const THIRD: &str = "Idle [Record(ev1, failed, failed), Pause(paused after 3 failed runs in a row: Error: bad)]";
 const COMMIT: &str = "Idle [Commit(ev1, fired, state)]";
-const WAIT1: &str = "Delivering(1, told less than a minute ago) [Note(waiting: told less than a minute ago)]";
+const WAIT1: &str = "Delivering(1, sent less than a minute ago) [Note(waiting: sent less than a minute ago)]";
 const WAIT2: &str = "Delivering(1, waiting for alpha to be in front) [Note(waiting: waiting for alpha to be in front)]";
 const BY_YOU: &str = "Idle [Withdraw(1), Record(ev1, skipped)]";
 const SKIP_CAP: &str = "Idle [Record(ev1, skipped)]";
-const GAVE_UP: &str = "Idle [Pause(claude never came up, keep)]";
 
 /// One line per state, its outcomes in the order of the events.
 const TABLE: &[(&str, &[&str])] = &[
-    ("idle", &[P, P, "Shelling(1) [RunShell(1)]", "Idle [Record(ev1, disabled)]", P, I, I, I, I, I, I, I, I, I, I, I, I, I, I, I, I]),
-    ("preparing", &[I, I, I, I, I, SEND, QUIET, SKIP, FAIL, I, I, I, I, I, I, I, I, I, I, I, "Idle"]),
-    ("preparing-third-failure", &[I, I, I, I, I, SEND, QUIET, SKIP, THIRD, I, I, I, I, I, I, I, I, I, I, I, "Idle"]),
+    ("idle", &[P, P, "Shelling(1) [RunShell(1)]", "Idle [Record(ev1, disabled)]", P, I, I, I, I, I, I, I, I, I, I, I, I, I, I, I]),
+    ("preparing", &[I, I, I, I, I, SEND, QUIET, SKIP, FAIL, I, I, I, I, I, I, I, I, I, I, "Idle"]),
+    ("preparing-third-failure", &[I, I, I, I, I, SEND, QUIET, SKIP, THIRD, I, I, I, I, I, I, I, I, I, I, "Idle"]),
     (
         "delivering",
-        &[I, I, I, I, I, I, I, I, I, I, COMMIT, WAIT1, WAIT2, I, I, I, "Idle [Withdraw(1), Pause(could not be delivered for 10 minutes: nothing took it, keep)]", BY_YOU, SKIP_CAP, GAVE_UP, "Idle [Withdraw(1)]"],
+        &[I, I, I, I, I, I, I, I, I, I, COMMIT, WAIT1, WAIT2, I, I, I, "Idle [Withdraw(1), Pause(could not be delivered for 10 minutes: nothing took it, keep)]", BY_YOU, SKIP_CAP, "Idle [Withdraw(1)]"],
     ),
     (
         "delivering-waiting",
-        &[I, I, I, I, I, I, I, I, I, I, COMMIT, I, WAIT2, I, I, I, "Idle [Withdraw(1), Pause(could not be delivered for 10 minutes: told less than a minute ago, keep)]", BY_YOU, SKIP_CAP, GAVE_UP, "Idle [Withdraw(1)]"],
+        &[I, I, I, I, I, I, I, I, I, I, COMMIT, I, WAIT2, I, I, I, "Idle [Withdraw(1), Pause(could not be delivered for 10 minutes: sent less than a minute ago, keep)]", BY_YOU, SKIP_CAP, "Idle [Withdraw(1)]"],
     ),
-    ("shelling", &[I, I, I, I, I, I, I, I, I, I, I, I, I, "Idle [Commit(ev1, fired)]", "Idle [Commit(ev1, failed)]", I, I, I, I, I, "Idle"]),
+    ("shelling", &[I, I, I, I, I, I, I, I, I, I, I, I, I, "Idle [Commit(ev1, fired)]", "Idle [Commit(ev1, failed)]", I, I, I, I, "Idle"]),
 ];
 
 #[allow(dead_code)]

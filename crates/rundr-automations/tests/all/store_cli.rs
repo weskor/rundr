@@ -65,7 +65,7 @@ fn history_is_capped_at_two_hundred_runs_newest_kept() {
     let dir = home();
     let store = Store::at_home(dir.path());
     for n in 0..205 {
-        let run = Run { at: T0 + n, automation: "aut_1".into(), name: "x".into(), outcome: Outcome::Fired, event: Some(format!("e{n}")), output: format!("run {n}"), sent: None, exit: None, kind: None, data: None, to: None, replayed: false };
+        let run = Run { at: T0 + n, automation: "aut_1".into(), name: "x".into(), outcome: Outcome::Fired, event: Some(format!("e{n}")), output: format!("run {n}"), sent: None, exit: None, kind: None, data: None, to: None, replayed: false, delivered: None, turn_end: None, held: false, previous: false };
         store.append_history("local:/w", "alpha", run, 200).unwrap();
     }
     let history = store.load_history("local:/w", "alpha").unwrap();
@@ -216,4 +216,34 @@ fn the_catalogue_and_the_help_for_agents_are_printed_and_credit_opencode() {
     assert_eq!((help.code, help.out.trim_end()), (0, FOR_AGENTS.trim_end()));
     assert!(FOR_AGENTS.contains("OpenCode") && FOR_AGENTS.contains("MIT"));
     assert_eq!(cli(h.path(), &cwd, "automations", &["nonsense"], "", None).code, 2);
+}
+
+/// What an older version left: a message typed into a terminal that waited there for Enter cannot be recovered, so its history row says what it was and nothing acts on it. Everything else of the
+/// file is read as it was, and what was never typed is not marked.
+#[test]
+fn history_and_state_from_the_version_that_typed_into_terminals_are_marked_and_nothing_else_is_changed() {
+    let dir = home();
+    let store = Store::at_home(dir.path());
+    let old_run = |n: u32, output: &str, to: Option<&str>| {
+        serde_json::json!({ "at": T0 + i64::from(n), "automation": "aut_1", "name": "fix it", "outcome": "fired", "event": format!("e{n}"), "output": output, "sent": "Fix lint.", "to": to })
+    };
+    let history = serde_json::json!({ "version": 1, "workspace": "local:/w", "name": "alpha", "runs": [
+        old_run(1, "Typed, waiting for you", Some("t1")),
+        old_run(2, "Typed, not sent: could not confirm that the text is on the input line", Some("t1")),
+        old_run(3, "Typed and sent", Some("t1")),
+        old_run(4, "Notified", None),
+    ] });
+    std::fs::create_dir_all(store.history_path("local:/w").parent().unwrap()).unwrap();
+    std::fs::write(store.history_path("local:/w"), history.to_string()).unwrap();
+    let state = serde_json::json!({ "version": 1, "workspace": "local:/w", "name": "alpha", "automations": { "aut_1": { "status": "active", "runCount": 3, "lastOutput": "Typed, waiting for you" } } });
+    std::fs::create_dir_all(store.state_path("local:/w").parent().unwrap()).unwrap();
+    std::fs::write(store.state_path("local:/w"), state.to_string()).unwrap();
+
+    let loaded = store.load_history("local:/w", "alpha").unwrap();
+    assert_eq!(loaded.runs.iter().map(|r| r.previous).collect::<Vec<_>>(), [true, true, false, false], "only what waited in a terminal for Enter, or was left there");
+    assert!(loaded.runs.iter().all(|r| !r.held && r.delivered.is_none()), "nothing of it is a held or a delivered message of this version");
+    let loaded_state = store.load_state("local:/w", "alpha").unwrap();
+    assert_eq!(loaded_state.automations["aut_1"].last_output.as_deref(), Some("typed under the previous version: Typed, waiting for you"));
+    assert_eq!(loaded_state.automations["aut_1"].run_count, 3, "the rest of what it remembered is as it was");
+    assert!(loaded_state.held.is_empty(), "nothing is held on the strength of it");
 }

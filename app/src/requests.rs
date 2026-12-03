@@ -41,7 +41,8 @@ mod send_tests;
 pub(crate) mod send_support;
 #[cfg(test)]
 mod watch_tests;
-pub use details::{Detail, Fetch};
+pub use details::Detail;
+use rundr_change::request::Fetch;
 
 /// How often a space with an open request is polled, and one without.
 pub const OPEN_EVERY: Duration = Duration::from_secs(90);
@@ -246,7 +247,7 @@ pub struct Watcher {
     pub details: HashMap<String, details::Detail>,
     pub details_lookup: details::DetailsLookup,
     /// The request's discussion of each space, for the Change view's Review and Overview (see [`discussion`]).
-    pub talks: HashMap<String, discussion::Talk>,
+    pub talks: HashMap<String, rundr_change::discuss::Talk>,
     pub talk_seams: discussion::Seams,
     /// The reads that had events, for Automations (taken by [`Watcher::take_reads`]).
     reads: Vec<Reading>,
@@ -596,12 +597,6 @@ fn is_good(event: &Event) -> bool {
     }
 }
 
-/// Whether a request that targets `target` is aimed somewhere else than the branch the Change view compared the work with (`against`, as
-/// `origin/main` or `main`). A view that compared with nothing has nothing to differ from.
-pub fn targets_elsewhere(against: Option<&str>, target: &str) -> bool {
-    let Some(against) = against else { return false };
-    !target.is_empty() && against != target && against.split_once('/').is_none_or(|(_, branch)| branch != target)
-}
 
 impl Rundr {
     /// The spaces that can have a request, with what each is: on this computer, in a checkout, on a branch.
@@ -705,8 +700,8 @@ impl Rundr {
     pub fn refresh_requests(&mut self) -> Result<(), String> {
         // The Overview in front reads its request again, whatever the setting says: it is the one thing a refresh can do with watching off. So does
         // Review once it has a diff to place the threads of the discussion against.
-        let overview = self.change_front().filter(|id| self.changes.get(*id).is_some_and(|v| v.mode == crate::change::Mode::Overview)).map(str::to_owned);
-        let reading = self.change_front().filter(|id| self.changes.get(*id).is_some_and(|v| v.mode == crate::change::Mode::Overview || (v.mode == crate::change::Mode::Review && v.ready_to_read()))).map(str::to_owned);
+        let overview = self.change_front().filter(|id| self.changes.get(*id).is_some_and(|v| v.mode == rundr_change::Mode::Overview)).map(str::to_owned);
+        let reading = self.change_front().filter(|id| self.changes.get(*id).is_some_and(|v| v.mode == rundr_change::Mode::Overview || (v.mode == rundr_change::Mode::Review && v.ready_to_read()))).map(str::to_owned);
         if let Some(id) = &overview {
             self.requests.want_details(id, true);
         }
@@ -735,7 +730,7 @@ impl Rundr {
     /// Opens a space's request in the browser, as a link in a terminal opens.
     pub fn open_request(&mut self, space: &str) -> Result<(), String> {
         let url = self.request_url(space)?;
-        crate::change::overview::open_url(&url);
+        crate::hosts::overview::open_url(&url);
         Ok(())
     }
 }
@@ -1086,17 +1081,6 @@ mod tests {
         assert_eq!(answer(&mut w, "sp1", &look("fix", "a1"), Err(ForgeError::MissingCli(Forge::Gitlab)), t0, 11), []);
     }
 
-    #[test]
-    fn a_request_to_a_branch_other_than_the_one_the_view_compares_with_is_noticed() {
-        assert!(!targets_elsewhere(Some("origin/main"), "main"));
-        assert!(!targets_elsewhere(Some("main"), "main"));
-        assert!(!targets_elsewhere(Some("origin/release/1.2"), "release/1.2"));
-        assert!(targets_elsewhere(Some("origin/main"), "develop"));
-        assert!(targets_elsewhere(Some("origin/main"), "release/1.2"));
-        assert!(!targets_elsewhere(None, "develop"), "compared with no branch: nothing to differ from");
-        assert!(!targets_elsewhere(Some("origin/main"), ""), "a target the forge did not say");
-    }
-
     // ---- the window's side ------------------------------------------------------------------------------------------------
 
     /// A window over a folder of its own with the `change-review` scene's spaces: `sp1` a worktree on `feature/hunk-signatures`, `sp2` on `main`.
@@ -1185,7 +1169,7 @@ mod tests {
     // ---- the details of a request, for the Change view's Overview ---------------------------------------------------------------------------
 
     fn detail_of(number: u64) -> forge::RequestDetails {
-        let mut details = crate::change::fixture_overview::details(0);
+        let mut details = rundr_change::fixture_overview::details(0);
         details.number = number;
         details
     }
@@ -1351,8 +1335,8 @@ mod tests {
         s.changes.clear();
         assert!(s.refresh_requests().unwrap_err().contains("Watch requests"), "no view: as before");
         s.changes.insert("sp1".into(), crate::change::ChangeView::new(1));
-        s.changes.get_mut("sp1").unwrap().mode = crate::change::Mode::Overview;
-        s.ui.change.insert("sp1".into(), crate::change::ChangeUi { open: true, front: true, ..Default::default() });
+        s.changes.get_mut("sp1").unwrap().mode = rundr_change::Mode::Overview;
+        s.ui.change.insert("sp1".into(), rundr_change::ChangeUi { open: true, front: true, ..Default::default() });
         s.model.active = Some("sp1".into());
         assert_eq!(s.refresh_requests(), Ok(()), "the Overview is the one thing a refresh can do");
         let starts: Vec<(String, Option<u64>)> = s.details_starts(Instant::now()).into_iter().map(|(id, _, number)| (id, number)).collect();

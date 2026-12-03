@@ -1,0 +1,124 @@
+//! Messages held for the person (wait mode) and the turn an automation waits for, end to end with fakes: a hold survives a restart, expires, is discarded or sent and each is in the history; a send
+//! that was in flight when rundr closed is a failure that says so; a one-shot automation that waits for its turn is done when the turn has ended.
+
+use crate::common;
+
+use common::*;
+use rundr_automations::engine::{HeldAction, Input};
+use rundr_automations::model::{Outcome, Request, Settings, Source, Status};
+use rundr_automations::workspace::Workspace;
+use serde_json::{Value, json};
+
+fn make(h: &mut Harness, w: &Workspace, v: Value) -> String {
+    let request: Request = serde_json::from_value(v).expect("a request");
+    let created = h.engine.create(request, Source::User, Some(&w.directory), &w.name, false, h.now).expect("created");
+    h.run(created.outputs);
+    created.definition.id
+}
+
+fn on_failed(mode: &str, extra: Value) -> Value {
+    let mut v = json!({ "name": "fix it", "mode": mode, "trigger": { "type": "event", "server": "forge", "event": "checks.failed" }, "action": { "type": "prompt", "prompt": "Fix {job}." } });
+    if let (Some(m), Some(e)) = (v.as_object_mut(), extra.as_object()) {
+        m.extend(e.clone());
+    }
+    v
+}
+
+fn setup(mode: &str) -> (Harness, Workspace, String) {
+    let mut h = Harness::new();
+    let a = ws("alpha");
+    h.workspaces(std::slice::from_ref(&a));
+    let id = make(&mut h, &a, on_failed(mode, json!({})));
+    (h, a, id)
+}
+
+fn act(h: &mut Harness, a: &Workspace, action: HeldAction) {
+    h.feed(Input::Held { workspace: a.key.clone(), terminal: "t1".into(), now: h.now, action });
+}
+
+fn outputs(h: &Harness, a: &Workspace) -> Vec<String> {
+    h.engine.history(&a.key).iter().map(|r| r.output.clone()).collect()
+}
+
+#[test]
+fn what_is_held_survives_a_restart_and_is_still_the_persons_to_send_edit_or_discard() {
+    let (mut h, a, _) = setup("wait");
+    h.forge(&a, vec![failed_event("lint", "test", "e1")]);
+    h.forge(&a, vec![failed_event("unit", "test", "e2")]);
+    let before = h.engine.held_in(&a.key);
+    assert_eq!((before.len(), before[0].items.len()), (1, 2));
+    h.restart();
+    h.workspaces(std::slice::from_ref(&a));
+    let after = h.engine.held_in(&a.key);
+    assert_eq!(after.len(), 1, "the file kept it");
+    assert_eq!(after[0].items.iter().map(|i| i.text.clone()).collect::<Vec<_>>(), before[0].items.iter().map(|i| i.text.clone()).collect::<Vec<_>>(), "in the same order");
+    assert!(h.typed.is_empty() && h.held_sent.is_empty(), "a restart sends nothing");
+    // Edit: the dialog's text goes in place of them, as one message.
+    act(&mut h, &a, HeldAction::Edit);
+    assert_eq!(h.engine.held_for("t1").map(|v| v.phase), Some(rundr_automations::engine::HeldPhase::Editing));
+    act(&mut h, &a, HeldAction::EditDone("Look at lint only".into()));
+    assert_eq!(h.held_sent, [(a.key.clone(), "t1".to_owned(), "Look at lint only".to_owned())]);
+    assert!(h.engine.held_in(&a.key).is_empty());
+    assert!(outputs(&h, &a).last().is_some_and(|o| o.starts_with("Held message sent by you")), "{:?}", outputs(&h, &a));
+}
+
+#[test]
+fn discarding_drops_the_messages_and_the_history_says_so() {
+    let (mut h, a, _) = setup("wait");
+    h.forge(&a, vec![failed_event("lint", "test", "e1")]);
+    act(&mut h, &a, HeldAction::Discard);
+    assert!(h.engine.held_in(&a.key).is_empty() && h.held_sent.is_empty());
+    let last = h.engine.history(&a.key).pop().expect("a row");
+    assert!(last.held && last.output == "Held message discarded by you", "{last:?}");
+    assert_eq!(last.outcome, Outcome::Skipped);
+}
+
+#[test]
+fn a_message_held_past_its_time_expires_and_is_recorded_as_expired_and_never_sent() {
+    let (mut h, a, _) = setup("wait");
+    let short = h.engine.settings().clone();
+    h.engine.apply_settings(Settings { held_hours: 2, ..short }, h.now).unwrap();
+    h.forge(&a, vec![failed_event("lint", "test", "e1")]);
+    h.advance(3600);
+    assert_eq!(h.engine.held_in(&a.key).len(), 1, "an hour on: still held");
+    h.advance(3601);
+    assert!(h.engine.held_in(&a.key).is_empty());
+    let last = h.engine.history(&a.key).pop().expect("a row");
+    assert_eq!((last.outcome, last.held), (Outcome::Expired, true));
+    assert!(last.output.starts_with("Held message expired after 2 hours"), "{}", last.output);
+    assert!(h.typed.is_empty() && h.held_sent.is_empty(), "never sent");
+}
+
+/// A send that was in flight when rundr was closed may or may not have gone in: it is kept as a failure that says so, not sent again.
+#[test]
+fn a_send_that_was_in_flight_when_rundr_closed_is_kept_as_a_failure_and_not_sent_again() {
+    let (mut h, a, _) = setup("wait");
+    h.forge(&a, vec![failed_event("lint", "test", "e1")]);
+    // The core is still waiting for the person's draft when rundr is closed.
+    h.send_unanswered = true;
+    act(&mut h, &a, HeldAction::Send);
+    assert_eq!(h.engine.held_for("t1").map(|v| v.phase), Some(rundr_automations::engine::HeldPhase::Sending));
+    h.restart();
+    h.workspaces(std::slice::from_ref(&a));
+    let held = h.engine.held_for("t1").expect("kept");
+    assert_eq!(held.phase, rundr_automations::engine::HeldPhase::Failed);
+    assert!(held.failure.as_deref().is_some_and(|f| f.contains("look at the terminal before sending it again")));
+    assert!(h.held_sent.is_empty());
+}
+
+#[test]
+fn an_automation_that_waits_for_the_turn_records_how_it_ended_and_a_one_shot_is_done_when_it_has() {
+    let mut h = Harness::new();
+    let a = ws("alpha");
+    h.workspaces(std::slice::from_ref(&a));
+    let id = make(&mut h, &a, on_failed("enter", json!({ "waitTurn": true, "maxRuns": 1 })));
+    h.turn_end = rundr_automations::model::TurnEnd { ended: false, reason: "timeout".into(), status: Some("working".into()), turn: 0 };
+    h.forge(&a, vec![failed_event("lint", "test", "e1")]);
+    assert_eq!(h.typed.len(), 1);
+    assert_eq!(h.waited.len(), 1, "one wait, as the same caller that sent");
+    assert_eq!(h.waited[0].2, h.typed[0].caller);
+    let rows = h.engine.history(&a.key);
+    let end = rows.iter().find_map(|r| r.turn_end.clone()).expect("how the turn ended is a row of the history");
+    assert!(!end.ended && end.reason == "timeout", "{end:?}: the fact, with no retry");
+    assert_eq!(h.engine.list(&a.key).iter().find(|i| i.id == id).map(|i| i.status), Some(Status::Done), "one run, and its turn is over: done");
+}

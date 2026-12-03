@@ -546,7 +546,7 @@ pub fn build<H: PageView>(s: &H, cx: &mut Cx<H>, k: &Kit, layer: &mut Vec<El>) -
     let mut blocks = if query.is_empty() { section_page(s, k, layer, s.page().section) } else { results(s, k, layer, &query) };
     // Where the file on disk is broken the page does not write it.
     let mut foot = col().key("settings-foot").w_full().gap(4.0).pt(4.0);
-    foot = foot.child(text(format!("Saved in {}", rundr_settings::file("settings.json").display())).font(k.ty.small).color(c.text_faint).wrap());
+    foot = foot.child(text(format!("Saved in {}", rundr_settings::shown(&rundr_settings::file("settings.json")))).font(k.ty.small).color(c.text_faint).wrap());
     if let Some(e) = s.settings_error() {
         foot = foot.child(text(format!("settings.json has a problem and isn't changed from here: {e}")).key("settings-error").font(k.ty.small).color(rundr_ui::theme::status(k.dark).blocked).wrap());
     }

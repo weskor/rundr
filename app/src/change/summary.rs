@@ -4,7 +4,8 @@
 //! is the one filled button, `Send review…` (where sending is allowed, and as ever it only opens its preview) and `Close` are ghosts. The change by kind is
 //! the Overview's now, and the lists of hunks of the old summary are gone: a press on a row (or `j` `k` and Enter) goes to the first thing of it not read yet.
 
-use super::layers::Panel;
+use super::ext::*;
+use rundr_change::layers::Panel;
 use super::sendview as send;
 use super::ChangeView;
 use rundr_ui::dialog::{self, Spec, cancel, primary};
@@ -53,7 +54,7 @@ pub fn rows(v: &ChangeView) -> Vec<Row> {
     let f = summary.figures;
     let first = |standing: Standing| summary.hunks.iter().find(|h| h.standing == standing).map(|h| Go::Hunk(h.f, h.h));
     let unread = summary.hunks.iter().find(|h| h.standing != Standing::Viewed).map(|h| Go::Hunk(h.f, h.h));
-    let unviewed_file = (0..v.diff.files().len()).find(|&file| v.tick_allowed(file) && v.tick(file) != Some(Tick::Viewed)).map(|file| Go::Hunk(file, 0));
+    let unviewed_file = (0..v.body.diff.files().len()).find(|&file| v.tick_allowed(file) && v.tick(file) != Some(Tick::Viewed)).map(|file| Go::Hunk(file, 0));
     let hunks_total = f.hunks_viewed + f.hunks_seen + f.hunks_unseen;
     let mut out = vec![
         Row { key: "summary-files", label: "Files viewed", figure: format!("{} of {}", f.files_viewed, f.files_total), detail: None, share: share(f.files_viewed, f.files_total), go: unviewed_file.unwrap_or(Go::Nowhere) },
@@ -95,7 +96,7 @@ impl Rundr {
         match go {
             Some(Go::Hunk(f, h)) => {
                 if let Some(v) = self.changes.get_mut(id) {
-                    v.panel = Panel::None;
+                    v.writing.panel = Panel::None;
                     v.goto(f, h, None, tx);
                 }
                 self.change_remember(tx);
@@ -149,7 +150,7 @@ pub fn dialog(s: &Rundr, v: &ChangeView, p: &'static Pal, active: usize) -> Vec<
     };
     let mut body = col().key("summary-body").w_full().gap(12.0).child(card).child(row().key("summary-notes-row").w_full().center_y().gap(4.0).child(notes_row).child(icon(&ic::CHEVRON_RIGHT, 16.0).color(p.icon_muted)));
     // A walkthrough carried from an earlier range says so here and in the export: how many of its excerpts no longer match.
-    if let Some(words) = v.all_ref().walkthrough.as_ref().and_then(rundr_explain::lineage::stale_note) {
+    if let Some(words) = v.all_ref().lesson.walkthrough.as_ref().and_then(rundr_explain::lineage::stale_note) {
         body = body.child(text(words).font(UI.lh(20.0)).color(p.muted).wrap().key("summary-stale"));
     }
     body = body.child(text("Exporting writes notes.md in the session\u{2019}s folder and copies it.").font(rune::TextStyle::new(12.0, 440.0).lh(18.0)).color(p.muted).wrap().key("export-says"));
@@ -166,7 +167,7 @@ pub fn dialog(s: &Rundr, v: &ChangeView, p: &'static Pal, active: usize) -> Vec<
 /// "Send review…" as a ghost, where sending is allowed (Settings): it opens a preview and sends nothing itself. Off, it says why in the shared caveat mark beside
 /// it; "Refresh first" where the request has moved on.
 pub fn send_button(s: &Rundr, nk: &'static rune_kit::Kit, p: &Pal, space: &str) -> Option<El> {
-    use super::send::Ready;
+    use rundr_change::send::Ready;
     let ready = s.send_ready(space)?;
     let (label, enabled) = match &ready {
         Ready::Go(_) => ("Send review\u{2026}", true),
@@ -187,13 +188,13 @@ pub fn send_button(s: &Rundr, nk: &'static rune_kit::Kit, p: &Pal, space: &str) 
     }
     let mut group = row().key("send-review-group").center_y().gap(8.0);
     match &ready {
-        Ready::Go(n) => button = button.help(format!("Preview {} to send as one review", super::send::comments(*n))),
+        Ready::Go(n) => button = button.help(format!("Preview {} to send as one review", rundr_change::send::comments(*n))),
         Ready::Refresh => {
             let why = "The request is not at the commit you read, so nothing can be placed on it. Refresh, then send.";
             button = button.help(why);
-            group = group.child(super::caveat::mark(nk, send::CAVEAT, why));
+            group = group.child(rundr_ui::caveat::mark(nk, send::CAVEAT, why));
         }
-        Ready::No(why) => group = group.child(super::caveat::mark(nk, send::CAVEAT, why.clone())),
+        Ready::No(why) => group = group.child(rundr_ui::caveat::mark(nk, send::CAVEAT, why.clone())),
     }
     Some(group.child(button))
 }

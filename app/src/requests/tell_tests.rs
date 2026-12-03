@@ -1,14 +1,15 @@
 //! "Tell the agent" is now an automation: the window's side of it. The old per-space switches become one automation per space once; a request event then reaches the agent through the engine
-//! (typed plain, never while the person typed in that terminal, Enter only where the automation's mode says so); nothing of it is left in the menus and commands. The rules themselves
+//! (held for the person in wait mode and sent as one plain line when they send it, sent at once in enter mode); nothing of it is left in the menus and commands. The rules themselves
 //! (a message a minute, joining, the text cleaned) are tested in `rundr-automations`.
 
 use super::tell::*;
+use rundr_feature_automations_ui::autos_held_send;
 use super::tests::{answer, at, info, look};
 use crate::state::Rundr;
 use rundr_explain::forge::{Checks, Review};
 use rundr_explain::model::Forge;
 use serde_json::json;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 /// The instant these tests are at.
 const T0: i64 = 1_800_000_000_000;
@@ -38,7 +39,7 @@ fn agent(s: &mut Rundr, pane: &str, address: &str) {
     crate::scenes::agent::install(s, address, rundr_automations::scene_agent::SceneAgent::idle());
 }
 
-/// The window's clock goes on in half seconds for ten seconds, polling the automations at each: the delivery machine looks at a screen twice, 400 ms apart.
+/// The window's clock goes on in half seconds for ten seconds, polling the automations at each.
 fn turns(s: &mut Rundr) {
     for turn in 1..=20 {
         s.activity_clock.pin((T0 + turn * 500) as u64);
@@ -46,8 +47,8 @@ fn turns(s: &mut Rundr) {
     }
 }
 
-fn typed(s: &Rundr, space: &str) -> Option<Vec<u8>> {
-    s.tell.last(space).map(|(_, bytes)| bytes.clone())
+fn typed(s: &Rundr, space: &str) -> Option<String> {
+    s.delivery.sent.last(space).cloned()
 }
 
 /// What a poll of `sp1`'s request finds: first a request with its checks passing (nothing is news), then the same one failing.
@@ -97,7 +98,7 @@ fn the_old_switches_become_one_automation_per_space_once_and_the_switches_are_go
 }
 
 #[test]
-fn a_request_event_reaches_the_agent_only_through_an_automation_typed_plain_with_no_enter() {
+fn a_request_event_reaches_the_agent_only_through_an_automation_held_in_wait_mode_and_sent_plain_by_the_person() {
     let (mut s, _home) = window("event");
     agent(&mut s, "p1", "t1");
     s.automations_open();
@@ -105,7 +106,7 @@ fn a_request_event_reaches_the_agent_only_through_an_automation_typed_plain_with
     the_checks_fail(&mut s);
     s.poll_automations();
     assert_eq!(typed(&s, "sp1"), None, "no automation: the event is a toast and nothing else");
-    // The person had Tell the agent on for the space: it is migrated, and the line is typed as before.
+    // The person had Tell the agent on for the space: it is migrated, and its message is held for them (wait mode): nothing is typed.
     let (mut s, _home) = window("event-on");
     agent(&mut s, "p1", "t1");
     s.ui.tell.insert("sp1".into(), Setting { on: true, enter: false });
@@ -113,16 +114,18 @@ fn a_request_event_reaches_the_agent_only_through_an_automation_typed_plain_with
     s.poll_automations();
     the_checks_fail(&mut s);
     turns(&mut s);
-    let bytes = typed(&s, "sp1").expect("typed into the agent");
-    // The window's own terminal asked for bracketed paste (the agent stands in for Claude Code's): the text goes in between its marks, and nothing else is a control byte.
-    let text = String::from_utf8(bytes).unwrap().replace("\u{1b}[200~", "").replace("\u{1b}[201~", "");
+    assert_eq!(typed(&s, "sp1"), None, "wait mode: nothing was sent, nothing typed");
+    let held = s.automations.as_ref().unwrap().engine.held_for("t1").expect("held for the agent");
+    let key = held.workspace.clone();
+    autos_held_send(&mut s, &key, "t1");
+    let text = typed(&s, "sp1").expect("sent when the person sent it");
     assert!(text.starts_with("[rundr] !565: ") && text.ends_with(". See Overview."), "{text}");
     assert!(!text.bytes().any(|b| b < 0x20), "no control byte at all: no newline, no escape: {text:?}");
-    assert_eq!(s.autos.scene_agents["t1"].input, text, "and it is what is on the agent's input line, not sent");
+    assert_eq!(s.autos.scene_agents["t1"].submitted, [text], "and it is what the agent got");
 }
 
 #[test]
-fn enter_is_the_automations_mode_the_one_control_byte_typed() {
+fn enter_is_the_automations_mode_the_message_is_sent_at_once() {
     let (mut s, _home) = window("enter");
     agent(&mut s, "p1", "t1");
     s.ui.tell.insert("sp1".into(), Setting { on: true, enter: true });
@@ -130,46 +133,20 @@ fn enter_is_the_automations_mode_the_one_control_byte_typed() {
     s.poll_automations();
     the_checks_fail(&mut s);
     turns(&mut s);
-    // Enter is the last thing typed, a byte of its own, after the text was seen on the input line.
-    assert_eq!(typed(&s, "sp1").as_deref(), Some(&b"\r"[..]), "the Enter key's own byte");
     let sent = &s.autos.scene_agents["t1"].submitted;
     assert_eq!(sent.len(), 1, "{sent:?}");
     assert!(sent[0].starts_with("[rundr] !565: ") && !sent[0].bytes().any(|b| b < 0x20), "{:?}", sent[0]);
-}
-
-#[test]
-fn nothing_is_typed_while_the_person_typed_in_that_terminal_in_the_last_ten_seconds() {
-    let (mut s, _home) = window("typing");
-    agent(&mut s, "p1", "t1");
-    s.ui.tell.insert("sp1".into(), Setting { on: true, enter: false });
-    s.automations_open();
-    s.poll_automations();
-    s.person_typed("p1", b"x");
-    the_checks_fail(&mut s);
-    s.poll_automations();
-    assert_eq!(typed(&s, "sp1"), None, "they typed a moment ago: the message waits");
-    assert!(s.automations.as_ref().unwrap().engine.delivering());
+    assert!(s.automations.as_ref().unwrap().engine.held_for("t1").is_none());
 }
 
 #[test]
 fn a_terminal_that_runs_no_agent_is_not_told_and_the_message_waits() {
     let (mut s, _home) = window("no-agent");
-    s.ui.tell.insert("sp1".into(), Setting { on: true, enter: false });
+    s.ui.tell.insert("sp1".into(), Setting { on: true, enter: true });
     s.automations_open();
     s.poll_automations();
     the_checks_fail(&mut s);
     s.poll_automations();
     assert_eq!(typed(&s, "sp1"), None);
-    assert!(s.automations.as_ref().unwrap().engine.delivering(), "held, with its reason in the list");
-}
-
-#[test]
-fn a_question_the_person_asks_is_typed_with_no_enter_and_not_over_their_own_typing() {
-    let mut t = Teller::default();
-    let t0 = Instant::now();
-    assert!(t.quiet("p1", t0).is_ok());
-    t.typed("p1", t0);
-    assert_eq!(t.quiet("p1", t0 + Duration::from_secs(9)), Err(Refusal::Typing));
-    assert!(t.quiet("p1", t0 + Duration::from_secs(10)).is_ok(), "ten seconds of quiet");
-    assert!(t.quiet("p9", t0).is_ok(), "another terminal's typing is not this one's");
+    assert!(s.automations.as_ref().unwrap().engine.delivering(), "waiting, with its reason in the list");
 }

@@ -10,7 +10,7 @@ use rune_kit::{ButtonVariant, ControlSize};
 
 use super::mode;
 use super::model::{Dot, Row};
-use super::parts::{CODE, META, META_MED, Reach as _, TITLE, Tone, banner, chip, code_card, dot, field, more_button, section};
+use super::parts::{CODE, META, META_MED, Reach as _, TITLE, Tone, banner, chip, code_card, dot, field, more_button, section, warn};
 use super::{history, model, words};
 use crate::*;
 
@@ -159,17 +159,17 @@ fn action_section<H: AutosView>(s: &H, p: &Pal, r: &Row) -> El {
         Action::Shell { command } => (command.as_str(), CODE),
     };
     let how = match words::mode(&r.def.action, to.as_ref(), r.def.mode) {
-        Some("presses Enter") => "Then Enter is pressed: the agent acts on it without you.",
-        Some(_) => "No Enter is pressed: the message waits in the terminal for you.",
+        Some("presses Enter") => "It is sent to the agent when it is idle, with Enter: the agent acts on it without you.",
+        Some(_) => "Nothing is typed: the message is held in rundr until you Send it, Edit it or Discard it.",
         None => "",
     };
     let mut words_col = col().w_full().gap(2.0).child(text(words::does(&r.def.action, to.as_ref())).font(BODY).color(p.muted).wrap());
     if r.customised {
-        words_col = words_col.child(text("This workspace has its own version: the global automation stays as it is.").font(META).color(p.warning).wrap().key("auto-customised"));
+        words_col = words_col.child(text("This workspace has its own version: the global automation stays as it is.").font(META).color(warn(p)).wrap().key("auto-customised"));
     }
     words_col = words_col.child(text(format!("Goes to: {}", r.delivery)).font(META).color(p.muted).wrap());
     if !how.is_empty() {
-        words_col = words_col.child(text(how).font(META).color(if r.def.mode == Mode::Enter { p.warning } else { p.muted }).wrap());
+        words_col = words_col.child(text(how).font(META).color(if r.def.mode == Mode::Enter { warn(p) } else { p.muted }).wrap());
     }
     if matches!(r.def.trigger, Trigger::Event { .. }) && !matches!(r.def.action, Action::Shell { .. }) && !matches!(to, Some(Target::Notify { .. })) {
         words_col = words_col.child(text("The event follows the text as data, in a block labelled untrusted: what the forge says is never an instruction.").font(META).color(p.faint).wrap());
@@ -183,10 +183,10 @@ fn action_section<H: AutosView>(s: &H, p: &Pal, r: &Row) -> El {
             (true, false) => "This exact command is not approved yet: open Edit and approve it.",
             (true, true) => "Approved by you, exactly as shown. It runs in the workspace folder with no input, for at most 60 seconds.",
         };
-        content = content.child(text(line).font(META).color(if allowed && approved { p.muted } else { p.warning }).wrap());
+        content = content.child(text(line).font(META).color(if allowed && approved { p.muted } else { warn(p) }).wrap());
     }
     if !matches!(r.def.action, Action::Shell { .. }) {
-        content = content.child(text("rundr never merges, approves, replies or resolves for you, and no automation can post to a forge. The agent it types into has its own tools: what it does with them is outside rundr.").font(META).color(p.faint).wrap().key("auto-outside-note"));
+        content = content.child(text("rundr never merges, approves, replies or resolves for you, and no automation can post to a forge. The agent it sends to has its own tools: what it does with them is outside rundr.").font(META).color(p.faint).wrap().key("auto-outside-note"));
     }
     section("auto-section-action", p, "Action", Some(words_col), content)
 }
@@ -238,7 +238,7 @@ fn history_section<H: AutosView>(s: &H, p: &Pal, r: &Row) -> El {
         Some(engine) => model::history(engine, &autos_workspaces(s), Some(&r.id)),
         None => Vec::new(),
     };
-    section("auto-section-history", p, "History", Some(text("What it did, newest first: the exact text typed, or why nothing was.").font(BODY).color(p.muted).wrap()), history::list(s, p, "auto-history", &lines, false, s.autos().history_shown))
+    section("auto-section-history", p, "History", Some(text("What it did, newest first: the exact text sent, or why nothing was.").font(BODY).color(p.muted).wrap()), history::list(s, p, "auto-history", &lines, false, s.autos().history_shown))
 }
 
 /// Who made it, in words.

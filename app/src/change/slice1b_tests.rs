@@ -2,8 +2,9 @@
 //! of a hunk with no separator above it, the Changes view's setting, files that have no lines, and a narrow window. What is drawn in pixels (the tint of a
 //! line a note is on, the grey badge of a file) is read back from a picture in `app/tests/next.rs`.
 
+use super::ext::*;
 use rundr_settings::seq::Act;
-use super::rows::Row;
+use rundr_change::rows::Row;
 use super::tests::runtime;
 use super::view_tests::{act, window, view};
 use crate::state::Rundr;
@@ -32,15 +33,15 @@ fn frames(rt: &mut Runtime<Rundr>, n: usize) {
 #[test]
 fn a_binary_file_a_file_that_was_moved_and_a_file_too_large_to_read_say_so_in_the_code_view_s_row() {
     let mut s = window("kinds-of-file", "change-files");
-    let files: Vec<String> = view(&s).diff.files().iter().map(|f| f.path().to_owned()).collect();
+    let files: Vec<String> = view(&s).body.diff.files().iter().map(|f| f.path().to_owned()).collect();
     let (logo, moved, large) = (files.iter().position(|p| p == "assets/logo.png").unwrap(), files.iter().position(|p| p == "src/new_name.rs").unwrap(), files.iter().position(|p| p == "data/dump.json").unwrap());
     // The binary files start folded; the one that was moved has no lines and shows its row.
     let mut tx = Tx::default();
     for f in [logo, large] {
-        let at = view(&s).rows.iter().position(|r| *r == Row::File(f as u32)).unwrap();
+        let at = view(&s).body.rows.iter().position(|r| *r == Row::File(f as u32)).unwrap();
         s.changes.get_mut("sp1").unwrap().move_to(at, &mut tx);
         act(&mut s, Act::Activate);
-        assert!(!view(&s).diff.collapsed(f), "{f} is open");
+        assert!(!view(&s).body.diff.collapsed(f), "{f} is open");
     }
     let mut rt = runtime(s, (1280.0, 800.0));
     frames(&mut rt, 6);
@@ -52,7 +53,7 @@ fn a_binary_file_a_file_that_was_moved_and_a_file_too_large_to_read_say_so_in_th
     }
     // Each is a row of the model too, so the cursor can stand on it.
     for f in [logo, moved, large] {
-        assert!(rt.state.changes["sp1"].rows.contains(&Row::Note(f as u32)));
+        assert!(rt.state.changes["sp1"].body.rows.contains(&Row::Note(f as u32)));
     }
 }
 

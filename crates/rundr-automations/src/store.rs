@@ -13,7 +13,7 @@ use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-use crate::model::{File, History, Run, VERSION, WorkspaceState};
+use crate::model::{File, History, Run, TYPED_BEFORE, VERSION, WorkspaceState};
 use crate::workspace::file_id;
 
 
@@ -61,6 +61,11 @@ fn read<T: serde::de::DeserializeOwned>(path: &Path, version: impl Fn(&T) -> u32
     Ok(Some(value))
 }
 
+/// Whether a line of the version before the core did the sending says a message was typed into a terminal and was left there ("Typed, waiting for you", "Typed, not sent: ...").
+fn typed_and_waiting(output: &str) -> bool {
+    output.starts_with("Typed, waiting for you") || output.starts_with("Typed, not sent")
+}
+
 impl Store {
     pub fn open(root: impl Into<PathBuf>) -> Store {
         Store { root: root.into() }
@@ -104,7 +109,22 @@ impl Store {
     }
 
     pub fn load_state(&self, workspace: &str, name: &str) -> Result<WorkspaceState, StoreError> {
-        Ok(read::<WorkspaceState>(&self.state_path(workspace), |s| s.version)?.unwrap_or_else(|| WorkspaceState { version: VERSION, workspace: workspace.to_owned(), name: name.to_owned(), automations: Default::default() }))
+        let state = read::<WorkspaceState>(&self.state_path(workspace), |s| s.version)?;
+        Ok(match state {
+            Some(mut state) => {
+                if state.version < TYPED_BEFORE {
+                    // Written when rundr typed a message into the terminal and left it there for Enter: that line is nobody's to act on now.
+                    for rt in state.automations.values_mut() {
+                        if let Some(out) = rt.last_output.as_mut().filter(|o| typed_and_waiting(o)) {
+                            *out = format!("typed under the previous version: {out}");
+                        }
+                    }
+                    state.version = VERSION;
+                }
+                state
+            }
+            None => WorkspaceState { version: VERSION, workspace: workspace.to_owned(), name: name.to_owned(), automations: Default::default(), held: Vec::new() },
+        })
     }
 
     pub fn save_state(&self, state: &WorkspaceState) -> Result<(), StoreError> {
@@ -113,7 +133,22 @@ impl Store {
     }
 
     pub fn load_history(&self, workspace: &str, name: &str) -> Result<History, StoreError> {
-        Ok(read::<History>(&self.history_path(workspace), |h| h.version)?.unwrap_or_else(|| History { version: VERSION, workspace: workspace.to_owned(), name: name.to_owned(), runs: Vec::new() }))
+        let history = read::<History>(&self.history_path(workspace), |h| h.version)?;
+        Ok(match history {
+            Some(mut history) => {
+                if history.version < TYPED_BEFORE {
+                    // A row of the version before the core did the sending that says a message was typed and waits for Enter (or could not be sent): it is not recoverable, so it is marked as what it was.
+                    for run in &mut history.runs {
+                        if typed_and_waiting(&run.output) {
+                            run.previous = true;
+                        }
+                    }
+                    history.version = VERSION;
+                }
+                history
+            }
+            None => History { version: VERSION, workspace: workspace.to_owned(), name: name.to_owned(), runs: Vec::new() },
+        })
     }
 
     /// Adds `run` to the workspace's history, which keeps the last `cap` (the Settings' "history size").

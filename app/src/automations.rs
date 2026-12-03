@@ -1,9 +1,9 @@
 //! Automations in the window: the engine of `rundr-automations`, driven by the app's own loop.
 //!
-//! The engine is pure: it is told what happened (a poll's events, a look at the agents, git's facts, the time, what a worker prepared, whether typing worked) and answers with what to do
+//! The engine is pure: it is told what happened (a poll's events, a look at the agents, git's facts, the time, what a worker prepared, how a send went) and answers with what to do
 //! ([`Output`]). This file is the other half: it feeds the engine from what the app already reads (the request watcher's polls, the agents' tracker, `git`), and carries the answers out through
-//! the app's own seams: a worker thread for what waits (a forge call, a script, a shell command), [`Rundr::type_into`] for typing, the spawn path of a new tab for a fresh agent, the toast and
-//! the system notification for a notice.
+//! the app's own seams: a worker thread for what waits (a forge call, a script, a shell command, a call to herdr-core: `terminal.send`, `terminal.read`, `terminal.run`, `terminal.wait`; see `reach`),
+//! the toast and the system notification for a notice. What the window shows of a message held for the person is read from the engine (`Engine::held`).
 //!
 //! The engine is opened by the real window (and by a scene that asks for it), never by a test of another feature: it writes under `$RUNDR_HOME/automations`.
 
@@ -13,7 +13,6 @@ use std::rc::Rc;
 use std::sync::mpsc::{Receiver, Sender};
 use std::time::{Duration, Instant};
 
-use rundr_feature_automations_ui::mark;
 use rundr_automations::engine::{Act, Engine, Input, Output, Tell};
 use rundr_automations::model::{Action, Event as Auto, Ms, Trigger};
 use rundr_automations::run::{Begin, Fail};
@@ -27,12 +26,21 @@ use serde_json::{Value, json};
 
 use crate::state::{Host, Rundr};
 
+mod held;
 mod reach;
-pub(crate) use reach::{screen_of, silent_record};
+pub(crate) use held::HeldEdit;
+pub(crate) use reach::{core_send, silent_record};
 #[cfg(test)]
 mod reach_tests;
-#[cfg(test)]
-mod screen_tests;
+
+/// What the window keeps for delivering to terminals through herdr-core, apart from the engine: the core's templates (`templates.list`, read once when it connects: a fresh agent whose program has one is
+/// started from it), the open "Edit" dialog of a held message ([`HeldEdit`]), and what a scene or a test with no core was last sent for each space (the stand-in for the core's `terminal.send`).
+#[derive(Default)]
+pub struct Delivery {
+    pub templates: Vec<rundr_core::calls::Template>,
+    pub held_edit: Option<HeldEdit>,
+    pub sent: crate::requests::tell::Teller,
+}
 
 /// How often git is asked about a workspace (only where an automation listens to `git` events).
 const GIT_EVERY: Duration = Duration::from_secs(30);
@@ -52,7 +60,13 @@ pub struct Automations {
     /// What the workers send when they finish ([`Rundr::auto_work`]), read by the next poll.
     results: Sender<Done>,
     done: Receiver<Done>,
+    /// The tabs of fresh agents a worker started, to be added to the window's layout on its own thread at the next poll: `(space, tab, pane, name, address)`.
+    tabs: Sender<NewTab>,
+    new_tabs: Receiver<NewTab>,
 }
+
+/// A tab for a terminal the core started for an automation: `(space, tab, pane, name, address)`.
+type NewTab = (String, String, String, String, String);
 
 /// What a worker finished, made into an input of the engine on the window's thread with the time then.
 type Done = Box<dyn FnOnce(Ms) -> Input + Send>;
@@ -60,7 +74,8 @@ type Done = Box<dyn FnOnce(Ms) -> Input + Send>;
 impl Automations {
     fn new(engine: Engine) -> Automations {
         let (results, done) = std::sync::mpsc::channel();
-        Automations { engine, wake: None, given: Vec::new(), key_of: HashMap::new(), space_of: HashMap::new(), git_asked: HashMap::new(), git_running: HashSet::new(), results, done }
+        let (tabs, new_tabs) = std::sync::mpsc::channel();
+        Automations { engine, wake: None, given: Vec::new(), key_of: HashMap::new(), space_of: HashMap::new(), git_asked: HashMap::new(), git_running: HashSet::new(), results, done, tabs, new_tabs }
     }
 
     /// The workspace key of a space, as the engine was last given it.
@@ -207,7 +222,12 @@ impl Rundr {
                 inputs.push(Input::Workspaces { now, list });
             }
         }
-        // What the workers finished since the last turn (typing into a terminal that is not shown, a prepared run, a command), as inputs with the time now.
+        // The tabs of the fresh agents the core started, in the layout before the engine hears that they started.
+        let tabs: Vec<NewTab> = self.automations.as_ref().map(|a| a.new_tabs.try_iter().collect()).unwrap_or_default();
+        for (space, ctx, pane, name, address) in tabs {
+            self.auto_add_tab(&space, &ctx, &pane, &name, &address);
+        }
+        // What the workers finished since the last turn (a call to the core, a prepared run, a command), as inputs with the time now.
         if let Some(a) = self.automations.as_mut() {
             let done: Vec<Done> = a.done.try_iter().collect();
             inputs.extend(done.into_iter().map(|work| work(now)));
@@ -295,20 +315,25 @@ impl Rundr {
         let front = space.as_deref().is_some_and(|s| self.model.active.as_deref() == Some(s));
         let wname = space.as_deref().and_then(|s| self.model.space(s)).map(|sp| self.model.space_name(sp, &self.home())).unwrap_or_default();
         let id = format!("automation-{automation}");
-        let now = rundr_feature_automations_ui::autos_now(self);
         match act {
-            Act::Typed { terminal, enter, .. } => {
-                let state = self.autos.marks.entry(terminal.clone()).or_default();
-                mark::step(state, mark::Event::Typed { by: name.to_owned(), at: now, enter });
-                let title = format!("Automation typed into {wname}");
-                let body = if enter { format!("\u{201c}{name}\u{201d}: typed and Enter pressed, the agent is working on it") } else { format!("\u{201c}{name}\u{201d}: press Enter to send it, or clear it") };
+            Act::Sent { terminal, .. } => {
+                let title = format!("Automation sent a message in {wname}");
+                let body = format!("\u{201c}{name}\u{201d}: sent, the agent is working on it");
+                if !front {
+                    self.toasts.show(crate::toasts::ToastView { title: title.clone(), body: body.clone(), error: false, agent: None, show: Some(terminal), open: None });
+                }
+                self.auto_notify(Kind::AutomationTyped, &id, &title, &body);
+            }
+            Act::Held { terminal, .. } => {
+                let title = format!("An automation has a message for an agent in {wname}");
+                let body = format!("\u{201c}{name}\u{201d}: nothing was typed. Send it, edit it or discard it.");
                 if !front {
                     self.toasts.show(crate::toasts::ToastView { title: title.clone(), body: body.clone(), error: false, agent: None, show: Some(terminal), open: None });
                 }
                 self.auto_notify(Kind::AutomationTyped, &id, &title, &body);
             }
             Act::Started { program, enter, terminal } => {
-                let (title, body) = (format!("Automation started an agent in {wname}"), format!("\u{201c}{name}\u{201d} started {program} in a new tab{}", if enter { ": it is working on the message" } else { ": its message waits for you" }));
+                let (title, body) = (format!("Automation started an agent in {wname}"), format!("\u{201c}{name}\u{201d} started {program} in a new tab{}", if enter { ": it is working on the message" } else { "" }));
                 if !front {
                     self.toasts.show(crate::toasts::ToastView { title: title.clone(), body: body.clone(), error: false, agent: None, show: terminal, open: None });
                 }
@@ -369,13 +394,10 @@ impl Rundr {
                 }
             }
             Output::Read { workspace, terminal } => self.auto_read(workspace, terminal, queue),
-            Output::Type { workspace, terminal, bytes, .. } => self.auto_type(workspace, terminal, bytes, queue),
-            // Enter: the one control byte rundr ever types, a step of its own after the screen showed the text on the input line.
-            Output::Press { workspace, terminal, .. } => self.auto_type(workspace, terminal, b"\r".to_vec(), queue),
-            Output::Spawn { workspace, automation, name, program, first, .. } => {
-                let result = self.auto_space(&workspace).ok_or_else(|| "the workspace went away".to_owned()).and_then(|space| self.auto_new_agent(&space, &name, &automation, &program, first.as_deref()));
-                queue.push_back(Input::Started { workspace, now: rundr_feature_automations_ui::autos_now(self), result });
-            }
+            Output::Send { workspace, terminal, text, caller, at, .. } => self.auto_send(workspace, terminal, text, caller, at, queue),
+            Output::SendHeld { workspace, terminal, text } => self.auto_send_held(workspace, terminal, text, queue),
+            Output::WaitTurn { workspace, automation, terminal, caller } => self.auto_wait_turn(workspace, automation, terminal, caller, queue),
+            Output::Spawn { workspace, automation, name, program, task, tell_parent, .. } => self.auto_spawn(workspace, automation, name, program, task, tell_parent, queue),
             Output::Notify { workspace, automation, title, text, bad } => {
                 let id = format!("automation-{automation}");
                 if self.settings.notifications && self.settings.alert_choice(rundr_settings::alerts::Kind::AutomationNotice.id()).notify {
@@ -429,19 +451,15 @@ impl Rundr {
         });
     }
 
-    /// The person typed in the terminal `key` (a keystroke or a paste, never what rundr typed): the engine leaves that terminal alone for ten seconds, and a line an automation typed there is
-    /// submitted or cleared by what was typed (`mark`). It is the terminal that counts, not the workspace in front: a terminal the person peeks at (it has no pane open here) counts too.
-    pub fn auto_person_typed(&mut self, key: &str, bytes: &[u8]) {
+    /// The person typed in the terminal `key` (a keystroke or a paste, never what rundr sent): the engine's `awayFor` knows the workspace had the person at the keyboard. Nothing about where or when a
+    /// message goes depends on it: the core waits for a draft by itself.
+    pub fn auto_person_typed(&mut self, key: &str) {
         let Some(address) = self.terms.get(key).map(|t| t.address.clone()) else { return };
-        self.sends_person_typed(&address);
         let pane = key.strip_suffix(crate::terms::SWAP).unwrap_or(key);
         let space = self.model.space_of(pane).or_else(|| self.model.pane_of(&address).and_then(|p| self.model.space_of(&p))).map(|sp| sp.id.clone());
         let Some(space) = space else { return };
-        if let Some(state) = self.autos.marks.get_mut(&address) {
-            mark::step(state, mark::Event::Person(mark::Keys::of(bytes)));
-        }
         let Some(a) = self.automations.as_ref() else { return };
         let Some(workspace) = a.key_of.get(&space).cloned() else { return };
-        self.auto_run(vec![Input::PersonTyped { workspace, terminal: address, now: rundr_feature_automations_ui::autos_now(self) }]);
+        self.auto_run(vec![Input::Present { workspace, now: rundr_feature_automations_ui::autos_now(self) }]);
     }
 }

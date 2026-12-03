@@ -1,10 +1,10 @@
 //! The preview of "Send notes to the agent", in OpenCode's dialog language (the rules, the message and the seam it is typed through are `change::tellnotes`
 //! and `requests::ask`): a Large dialog with where the text goes in one muted line, the exact text in a `layer2` block in the code's face (what is typed is
 //! this and nothing else), how many notes it holds and what it leaves out, an "Include" box for the notes that were sent already, `Cancel` (which the dialog opens
-//! on, so Enter types nothing) and the one filled button, named for what it does: "Type into Claude Code", "Choose an agent…" or "Copy".
+//! on, so Enter sends nothing) and the one filled button, named for what it does: "Send to Claude Code", "Choose an agent…" or "Copy".
 //! The view behind it is both Changes views': this dialog is the window's.
 
-use super::tellnotes::Preview;
+use rundr_change::tellnotes::Preview;
 use rundr_ui::dialog::{self, Spec, cancel, primary};
 use super::dialogs::window;
 use rundr_ui::dialog::focusable;
@@ -20,11 +20,10 @@ const CODE: rune::TextStyle = rune::TextStyle::new(12.0, 440.0).mono().lh(18.0);
 
 /// Where the text goes, as one muted sentence, and the label of the button that sends it.
 pub fn target(s: &Rundr, space: &str) -> (String, String) {
-    let enter = "No Enter is pressed: you press it.";
+    let enter = "The core presses Enter: the agent acts on it.";
     match choose(s.ask_agents(space)) {
-        Choice::One(Agent { name, tab_title, .. }) => (format!("Typed into {name}, in the {tab_title} tab. {enter}"), format!("Type into {name}")),
+        Choice::One(Agent { name, tab_title, .. }) => (format!("Sent to {name}, in the {tab_title} tab. {enter}"), format!("Send to {name}")),
         Choice::Many(agents) => (format!("This space has {} agents: you choose which one next. {enter}", agents.len()), "Choose an agent\u{2026}".to_owned()),
-        Choice::Away(agent) => (format!("{} is in another tab, so the text is copied instead.", agent.name), "Copy".to_owned()),
         Choice::None => ("This space runs no agent, so the text is copied instead.".to_owned(), "Copy".to_owned()),
     }
 }
@@ -44,7 +43,7 @@ pub fn dialog(s: &Rundr, p: &'static Pal, preview: &Preview) -> Vec<El> {
         .child(col().key("tell-text-block").w_full().radius(rundr_ui::tokens::radius::CONTROL).fill(p.layer2).padding(12.0).child(text(draft.text.clone()).font(CODE).color(p.text).wrap().selectable(true).key("tell-text")));
     let mut counts = vec![if draft.text.is_empty() { "Nothing to send.".to_owned() } else { format!("{notes} in this message.") }];
     if draft.left > 0 {
-        counts.push(format!("{} did not fit in {} characters and stay for another send.", if draft.left == 1 { "1 note".to_owned() } else { format!("{} notes", draft.left) }, super::tellnotes::MESSAGE_MAX));
+        counts.push(format!("{} did not fit in {} characters and stay for another send.", if draft.left == 1 { "1 note".to_owned() } else { format!("{} notes", draft.left) }, rundr_change::tellnotes::MESSAGE_MAX));
     }
     if draft.skipped > 0 {
         counts.push(format!("{} already sent, left out.", if draft.skipped == 1 { "1 note was".to_owned() } else { format!("{} notes were", draft.skipped) }));
@@ -67,7 +66,7 @@ pub fn dialog(s: &Rundr, p: &'static Pal, preview: &Preview) -> Vec<El> {
     dialog::layer(s, p, window(s), spec)
 }
 
-/// "Send to agent…" as a ghost for the footers and the notes popover that list the notes: it opens the preview and types nothing (`change.tell_notes`).
+/// "Send to agent…" as a ghost for the footers and the notes popover that list the notes: it opens the preview and sends nothing (`change.tell_notes`).
 pub fn button(p: &Pal) -> El {
     rundr_ui::buttons::ghost_button(p, "tell-notes-button", "Send to agent\u{2026}")
         .on_press(|s: &mut Rundr| {

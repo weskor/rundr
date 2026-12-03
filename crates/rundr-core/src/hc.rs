@@ -18,11 +18,6 @@ pub const CLOSE: u8 = 2;
 pub const RESIZE: u8 = 3;
 pub const FOCUS: u8 = 4;
 
-/// [`Core::observe_paint`] is done once the paint has been quiet this long.
-pub const PAINT_QUIET: Duration = Duration::from_millis(60);
-/// And in any case after this long.
-pub const PAINT_WITHIN: Duration = Duration::from_millis(1500);
-
 pub enum Stream {
     Data(Vec<u8>),
     /// The core ended the stream; the payload says why (e.g. the program exited).
@@ -365,7 +360,8 @@ impl Core {
         let _ = self.lost.recv().await;
     }
 
-    pub fn send(&self, channel: u32, kind: u8, payload: &[u8]) {
+    /// Writes one frame to the core (the connection's own, not `terminal.send`: that is [`Core::send`]).
+    pub fn send_frame(&self, channel: u32, kind: u8, payload: &[u8]) {
         let _ = self.writer.send(encode(channel, kind, payload));
     }
 
@@ -382,7 +378,7 @@ impl Core {
             routes.replies.insert(id, tx);
         }
         let req = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
-        self.send(0, DATA, req.to_string().as_bytes());
+        self.send_frame(0, DATA, req.to_string().as_bytes());
         match rx.recv_timeout(timeout) {
             Ok(Ok(v)) => Ok(v),
             Ok(Err(e)) => Err(anyhow::Error::new(RpcError(e)).context(method.to_owned())),
@@ -424,14 +420,7 @@ impl Core {
 
     /// [`Core::attach`] with `history` lines of scrollback shown first (none for a viewer that only types).
     pub fn attach_with_history(&self, terminal: &str, cols: u16, rows: u16, history: u32, display: Value) -> Result<Attached> {
-        self.attach_as(terminal, cols, rows, history, display, false)
-    }
-
-    fn attach_as(&self, terminal: &str, cols: u16, rows: u16, history: u32, display: Value, observe: bool) -> Result<Attached> {
-        let result = self.call(
-            "terminal.attach",
-            json!({"terminal": terminal, "cols": cols, "rows": rows, "history": history, "display": display, "observe": observe}),
-        )?;
+        let result = self.call("terminal.attach", json!({"terminal": terminal, "cols": cols, "rows": rows, "history": history, "display": display}))?;
         let channel = result["channel"].as_u64().ok_or_else(|| anyhow!("attach returned no channel"))? as u32;
         let (tx, rx) = async_channel::unbounded();
         let mut r = self.routes.lock().unwrap();
@@ -443,67 +432,24 @@ impl Core {
         Ok(Attached { channel, stream: rx, terminal: result["terminal"].clone() })
     }
 
-    /// Types `bytes` into a terminal this connection does not show: attaches as one more viewer at `cols` by `rows` (the terminal's own size, from its record, so the program is not
-    /// resized: a terminal is as small as its smallest viewer), sends the bytes as the terminal's input without a focus frame (so it is not marked as looked at), and detaches. Blocks for
-    /// the attach (a core call: up to ten seconds), so it belongs on a worker. An answer of the core (not found, finished, unavailable, a machine that is not connected) is the error.
-    pub fn type_once(&self, terminal: &str, cols: u16, rows: u16, display: Value, bytes: &[u8]) -> Result<()> {
-        let viewer = self.attach_with_history(terminal, cols.max(2), rows.max(1), 0, display)?;
-        self.input(viewer.channel, bytes);
-        self.detach(viewer.channel);
-        Ok(())
-    }
-
-    /// What a new viewer is first painted for `terminal`, as bytes: attaches **watch-only** (`observe`: it never types or resizes, so it cannot change the terminal) at `cols` by `rows` (the
-    /// terminal's own size, from its record), with no history, collects the paint until it has been quiet for [`PAINT_QUIET`] (at most [`PAINT_WITHIN`]), and detaches. Fed to a screen of the same
-    /// size it gives the terminal's text, its modes (alternate screen, bracketed paste) and its cursor (`rundr_term::snapshot_of`). Blocks for the attach (a core call: up to ten seconds), so it
-    /// belongs on a worker. An answer of the core (not found, finished, unavailable, a machine that is not connected) is the error, and so is a connection that dropped meanwhile.
-    pub fn observe_paint(&self, terminal: &str, cols: u16, rows: u16, display: Value) -> Result<Vec<u8>> {
-        let viewer = self.attach_as(terminal, cols.max(2), rows.max(1), 0, display, true)?;
-        let started = std::time::Instant::now();
-        let mut paint = Vec::new();
-        let mut painted = false;
-        let mut last = started;
-        let outcome = loop {
-            match viewer.stream.try_recv() {
-                Ok(Stream::Data(bytes)) => {
-                    self.credit(viewer.channel, bytes.len());
-                    painted = true;
-                    paint.extend_from_slice(&bytes);
-                    last = std::time::Instant::now();
-                    continue;
-                }
-                Ok(Stream::Closed(why)) => break Err(anyhow!("the terminal ended: {}", why.get("reason").and_then(Value::as_str).unwrap_or("closed"))),
-                Ok(Stream::Lost) => break Err(anyhow!("lost the core")),
-                Err(_) => {}
-            }
-            let now = std::time::Instant::now();
-            if (painted && now.duration_since(last) >= PAINT_QUIET) || now.duration_since(started) >= PAINT_WITHIN {
-                break Ok(());
-            }
-            std::thread::sleep(Duration::from_millis(5));
-        };
-        self.detach(viewer.channel);
-        outcome.map(|()| paint)
-    }
-
     pub fn input(&self, channel: u32, bytes: &[u8]) {
         if !bytes.is_empty() {
-            self.send(channel, DATA, bytes);
+            self.send_frame(channel, DATA, bytes);
         }
     }
 
     pub fn credit(&self, channel: u32, n: usize) {
-        self.send(channel, CREDIT, &(n as u32).to_le_bytes());
+        self.send_frame(channel, CREDIT, &(n as u32).to_le_bytes());
     }
 
     pub fn resize(&self, channel: u32, cols: u16, rows: u16) {
         let mut p = cols.to_le_bytes().to_vec();
         p.extend(rows.to_le_bytes());
-        self.send(channel, RESIZE, &p);
+        self.send_frame(channel, RESIZE, &p);
     }
 
     pub fn focus(&self, channel: u32, focused: bool) {
-        self.send(channel, FOCUS, &[focused as u8]);
+        self.send_frame(channel, FOCUS, &[focused as u8]);
     }
 
     pub fn detach(&self, channel: u32) {
@@ -512,7 +458,7 @@ impl Core {
         r.early.remove(&channel);
         r.detached.insert(channel);
         drop(r);
-        self.send(channel, CLOSE, &[]);
+        self.send_frame(channel, CLOSE, &[]);
     }
 }
 
@@ -622,7 +568,9 @@ mod tests {
         let (core, fake) = crate::fake::start(Default::default()).expect("a fake core");
         let t = core.run(vec!["sh".into(), "-c".into(), "i=0; while [ $i -lt 3000 ]; do echo output; i=$((i+1)); sleep 0.002; done".into()], Some("/".into()), json!({}), None).expect("a terminal that prints for a good while");
         for _ in 0..5 {
-            core.type_once(&t, 200, 120, json!({}), b"x").expect("typed");
+            let viewer = core.attach_with_history(&t, 200, 120, 0, json!({})).expect("a viewer");
+            core.input(viewer.channel, b"x");
+            core.detach(viewer.channel);
         }
         assert!(fake.wait_until(Duration::from_secs(5), |f| f.typed(&t).len() == 5 && f.viewers(&t) == 0));
         std::thread::sleep(Duration::from_millis(150));

@@ -1,5 +1,5 @@
-//! The panel of what rundr sees in one terminal (`why_panel`): what it is (an agent or not), the last status report and its age, what the screen says (the pattern that matched, quoted, or the
-//! input line it found), whether the input line is empty and the screen steady, and what each way of typing into it would do right now. It is OpenCode's Large dialog preset
+//! The panel of what rundr sees in one terminal (`why_panel`): what it is (an agent or not), the core's status word and its age, what the screen says (the pattern that matched, quoted, or the
+//! matched lines), whether `terminal.send --if idle` would be attempted, and what each way of sending to it would do right now. It is OpenCode's Large dialog preset
 //! (`change::dialog`); its footer is Close (the button it opens on) and the one filled button, "Copy details", which puts the same answer as `rundr automation why` prints on the clipboard.
 
 use rundr_automations::why::Diagnosis;
@@ -32,7 +32,7 @@ fn answer(p: &'static Pal, d: &Diagnosis) -> El {
     for (n, (label, value)) in d.facts().iter().enumerate() {
         body = body.child(fact(p, format!("why-fact-{n}"), label, value));
     }
-    body = body.child(text("What each way of typing would do now".to_owned()).key("why-decisions-title").font(UI.lh(20.0)).color(p.muted).w_full().pt(12.0));
+    body = body.child(text("What each way of sending would do now".to_owned()).key("why-decisions-title").font(UI.lh(20.0)).color(p.muted).w_full().pt(12.0));
     for (n, decision) in d.decisions.iter().enumerate() {
         body = body.child(
             col()
@@ -53,7 +53,7 @@ fn answer(p: &'static Pal, d: &Diagnosis) -> El {
 pub fn dialog(s: &Rundr, p: &'static Pal) -> Vec<El> {
     let body = match &s.why {
         Panel::Closed => return Vec::new(),
-        Panel::Looking { .. } | Panel::Reading { .. } => col().key("why-body").w_full().child(text("Looking at the terminal\u{2026}".to_owned()).key("why-looking").font(UI.lh(20.0)).color(p.muted).w_full()),
+        Panel::Reading { .. } => col().key("why-body").w_full().child(text("Looking at the terminal\u{2026}".to_owned()).key("why-looking").font(UI.lh(20.0)).color(p.muted).w_full()),
         Panel::Shown(d) => answer(p, d),
     };
     let mut spec = Spec::new("why-terminal", "What rundr sees in this terminal".to_owned(), DialogSize::Large, Rundr::why_close).body(body).own_keys().button(focusable(p, cancel(p, "why-close", "Close", Rundr::why_close)).autofocus());

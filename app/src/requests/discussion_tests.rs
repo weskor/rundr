@@ -2,7 +2,8 @@
 //! when its head or its comments moved, never past the watcher's caps, with its back-off and its stops, and only on a refresh with the setting off.
 //! Where threads sit is asked again, not read again, when the view's range changed.
 
-use super::discussion::{Done, Seams, Talk};
+use super::discussion::{Done, Seams};
+use rundr_change::discuss::Talk;
 use super::tests::{answer, at, info, known_of, look, open, watched_of, wants};
 use super::*;
 use rundr_explain::discussion::Placement;

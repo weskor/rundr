@@ -102,6 +102,23 @@ pub fn file(name: &str) -> PathBuf {
     home_dir().join(name)
 }
 
+/// What a scene prints for rundr's own folder: where it is for a person who has not moved it.
+const SHOWN_HOME: &str = "~/.config/rundr";
+
+/// A path as the window prints it. In a scene (a fixture) or a test, rundr's folder is a temporary one made for that render, and its name is random: printed, it would make two renders
+/// of one scene differ, so a path in it is shown under [`SHOWN_HOME`], the real path unchanged. Everywhere else the path is shown as it is.
+pub fn shown(path: &Path) -> String {
+    if FIXTURE.load(std::sync::atomic::Ordering::Relaxed) || TEST_HOME.with(|h| h.borrow().is_some()) {
+        let home = home_dir();
+        // A link's target is resolved, so the folder may be named by its resolved path too.
+        let resolved = home.canonicalize().unwrap_or_else(|_| home.clone());
+        if let Ok(rest) = path.strip_prefix(&home).or_else(|_| path.strip_prefix(&resolved)) {
+            return Path::new(SHOWN_HOME).join(rest).display().to_string();
+        }
+    }
+    path.display().to_string()
+}
+
 /// A file of rundr's own as `T`: `None` when it is missing, or when it does not read: that one is set aside as
 /// `<name>.broken` first, so the defaults that replace it on the next save do not destroy what was in it.
 pub fn load_json<T: serde::de::DeserializeOwned>(name: &str) -> Option<T> {
@@ -437,7 +454,14 @@ pub struct Settings {
     pub tips: bool,
     /// Dictation into the focused terminal or text field through the Hex app, which must be installed and running (`toolbox::dictation`). Off by default.
     pub dictation: bool,
+    /// The longest a dictation may record, in seconds: a recording that has been on this long ends by itself, with a toast (`toolbox::dictation`). 30 to 600; 2 minutes by default.
+    pub dictation_max_secs: u32,
 }
+
+/// How long a dictation may record, in seconds: the default, and the range a person (or a hand edit) can put it in.
+pub const DICTATION_MAX_DEFAULT: u32 = 120;
+pub const DICTATION_MAX_MIN: u32 = 30;
+pub const DICTATION_MAX_MAX: u32 = 600;
 
 impl Default for Settings {
     fn default() -> Self {
@@ -483,6 +507,7 @@ impl Default for Settings {
             dev_rewind: false,
             tips: true,
             dictation: false,
+            dictation_max_secs: DICTATION_MAX_DEFAULT,
             sounds: true,
             notifications: true,
             alert_kinds: Default::default(),
@@ -536,6 +561,7 @@ impl Settings {
             self.open_in = OPEN_IN_AUTO.to_owned();
         }
         self.open_in_custom = self.open_in_custom.trim().chars().take(500).collect();
+        self.dictation_max_secs = self.dictation_max_secs.clamp(DICTATION_MAX_MIN, DICTATION_MAX_MAX);
         self
     }
 

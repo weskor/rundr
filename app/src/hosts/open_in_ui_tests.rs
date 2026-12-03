@@ -185,7 +185,7 @@ fn the_uncommitted_view_opens_the_line_on_disk_and_a_commit_view_opens_the_worki
     let mut c = window("openin-commit");
     c.state().run("change.commit", json!({ "to": "next" }), &mut Tx::default());
     c.frames(12);
-    assert!(matches!(c.state().changes.get("sp1").map(|v| &v.source), Some(crate::change::commits::Source::Commit(_))), "a commit is shown");
+    assert!(matches!(c.state().changes.get("sp1").map(|v| &v.subject.source), Some(rundr_change::commits::Source::Commit(_))), "a commit is shown");
     c.right_click("df0");
     assert!(c.rt.elements().iter().any(|e| e.text.as_deref().is_some_and(|t| t.ends_with("working tree copy"))), "the title says it is the working tree's copy");
     c.tap("popup-item-open-preferred");

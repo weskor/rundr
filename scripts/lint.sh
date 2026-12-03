@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# Clippy over everything the workspace builds, tests and examples included, with every warning an error:
+# Clippy over the whole workspace, tests and examples included, with every warning an error:
 #
 #   scripts/lint.sh [cargo args...]      e.g.  scripts/lint.sh -j 6
 #
-# `--no-deps` keeps clippy to rundr's own crates (the vendored `vendor/opencode` crates are path dependencies, so cargo still reports their compiler
-# warnings; a fix there is a patch under `vendor/opencode/patches/`, see `vendor/opencode/PATCHES.md`). Code that only another platform builds
-# is checked there: `CARGO_FEATURE_PURE=1 cargo check -p rundr -p rundr-core -p rundr-term -p rundr-explain -p rundr-automations -p rundr-kernel -p rundr-ui -p rundr-testkit -p rundr-feature-open-in -p rundr-feature-worktree --all-targets --target aarch64-apple-darwin`.
+# Every workspace crate is linted (`--workspace`) except the vendored OpenCode crates, which are not ours (`vendor/opencode`: a fix there is a patch under `vendor/opencode/patches/`, see
+# `vendor/opencode/PATCHES.md`). A crate added to the workspace is covered without touching this file; `scripts/guardrails.sh arch` fails when this command stops covering one, or leaves out
+# a crate that is not a vendored one. `--no-deps` keeps clippy off the dependencies. Code that only another platform builds is checked there: `CARGO_FEATURE_PURE=1 cargo check -p rundr -p rundr-core
+# -p rundr-term -p rundr-explain -p rundr-automations -p rundr-kernel -p rundr-ui -p rundr-testkit -p rundr-feature-open-in -p rundr-feature-worktree --all-targets --target aarch64-apple-darwin`.
 set -eu
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
-exec cargo clippy -p rundr -p rundr-core -p rundr-explain -p rundr-term -p rundr-automations -p rundr-kernel -p rundr-ui -p rundr-testkit -p rundr-feature-open-in -p rundr-feature-worktree --no-deps --all-targets "$@" -- -D warnings
+exec cargo clippy --workspace --exclude opencode-ui --exclude opencode-code-view --exclude opencode-kit --no-deps --all-targets "$@" -- -D warnings

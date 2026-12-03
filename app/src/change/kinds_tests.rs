@@ -4,8 +4,8 @@
 //! files, a lockfile and a minified file (generated), a doc, two config files.
 
 use super::fixture_commits;
-use super::options::Opt;
-use super::rows::Row;
+use rundr_change::options::Opt;
+use rundr_change::rows::Row;
 use super::tests::{runtime, scene};
 use super::*;
 use rundr_settings::Settings;
@@ -23,7 +23,7 @@ fn window(name: &str, hide: bool) -> Rundr {
     s.settings.change_hide_tests = hide;
     let mut v = s.change_fresh_view(1);
     v.fill(fixture_commits::loaded_kinds(&explain()), None);
-    v.commits = fixture_commits::kinds_commits();
+    v.subject.commits = fixture_commits::kinds_commits();
     s.changes.insert("sp1".into(), v);
     s
 }
@@ -33,7 +33,7 @@ fn view(s: &Rundr) -> &ChangeView {
 }
 
 fn files_in_rows(v: &ChangeView) -> Vec<String> {
-    v.rows.iter().filter(|r| matches!(r, Row::File(_))).map(|r| v.diff.files()[r.file()].path().to_owned()).collect()
+    v.body.rows.iter().filter(|r| matches!(r, Row::File(_))).map(|r| v.body.diff.files()[r.file()].path().to_owned()).collect()
 }
 
 const TESTS: [&str; 2] = ["tests/head_test.rs", "tests/util_test.rs"];
@@ -71,7 +71,7 @@ fn the_persons_own_rules_come_first_and_a_change_of_them_works_the_kinds_out_aga
     let text = Settings { change_kinds: s.settings.change_kinds.clone(), ..Default::default() }.text();
     assert!(text.contains(r#""glob": "docs/""#) && text.contains(r#""kind": "tests""#), "{text}");
     assert_eq!(Settings::parse(&text).unwrap().change_kinds, s.settings.change_kinds);
-    assert_eq!(*s.change_fresh_view(9).kind_rules, s.settings.change_kinds);
+    assert_eq!(*s.change_fresh_view(9).kinds.kind_rules, s.settings.change_kinds);
     // A kind that is not one is an error in the file, not a silent source.
     assert!(Settings::parse(r#"{"change_kinds": [{"glob": "a", "kind": "other"}]}"#).is_err());
     assert!(Settings::parse(r#"{"change_kinds": [{"glob": "  ", "kind": "docs"}]}"#).unwrap().change_kinds.is_empty());
@@ -82,20 +82,20 @@ fn hidden_test_files_have_no_rows_and_come_back_when_the_option_is_turned_off() 
     let mut s = window("kinds-bar", true);
     let mut tx = Tx::default();
     assert_eq!(files_in_rows(view(&s)).len(), 7);
-    assert!(!view(&s).rows.iter().any(|r| matches!(r, Row::File(f) if view(&s).hidden_files().contains(f))), "no row at all for a hidden file");
+    assert!(!view(&s).body.rows.iter().any(|r| matches!(r, Row::File(f) if view(&s).hidden_files().contains(f))), "no row at all for a hidden file");
     s.change_pick_option(Opt::HideTests, Some("off"), &mut tx);
-    assert!(!s.settings.change_hide_tests && !view(&s).hide_tests, "the setting is the way back");
+    assert!(!s.settings.change_hide_tests && !view(&s).kinds.hide_tests, "the setting is the way back");
     assert_eq!(files_in_rows(view(&s)).len(), 9);
 }
 
 #[test]
 fn hiding_is_not_reading_so_every_total_is_what_it_was_and_the_figure_says_how_many_are_still_counted() {
     let mut s = window("kinds-totals", false);
-    let before = (view(&s).total(), view(&s).cover.summary().clone(), view(&s).breakdown());
+    let before = (view(&s).total(), view(&s).reading.cover.summary().clone(), view(&s).breakdown());
     let mut tx = Tx::default();
     s.change_pick_option(Opt::HideTests, Some("on"), &mut tx);
     let v = view(&s);
-    assert_eq!((v.total(), v.cover.summary().clone(), v.breakdown()), before, "the figures, the files' and the breakdown are the same");
+    assert_eq!((v.total(), v.reading.cover.summary().clone(), v.breakdown()), before, "the figures, the files' and the breakdown are the same");
     assert_eq!(v.hidden_files().len(), 2);
     // The header's figure carries the shared caveat mark.
     let mut rt = runtime(s, (1280.0, 800.0));
@@ -117,13 +117,13 @@ fn the_breakdown_counts_files_lines_and_lines_seen_by_kind_with_a_total_that_is_
     // The first hunks of head.rs, head_test.rs and app.min.js are read by the scene's rule; do the same here.
     let (index, kinds) = {
         let v = view(&s);
-        (v.index.clone().unwrap(), v.kinds())
+        (v.subject.index.clone().unwrap(), v.kinds())
     };
     assert_eq!(kinds.len(), index.files.len());
     for path in ["src/head.rs", "tests/head_test.rs", "dist/app.min.js"] {
         let file = index.files.iter().find(|f| f.path == path).unwrap();
         let lines: Vec<u32> = file.hunks[0].lines.iter().enumerate().filter(|(_, l)| l.is_changed()).map(|(i, _)| i as u32).collect();
-        view(&s).cover.mark_seen(&index, file, &file.hunks[0], &lines, 1.0);
+        view(&s).reading.cover.mark_seen(&index, file, &file.hunks[0], &lines, 1.0);
     }
     let b = view(&s).breakdown();
     let row = |k: Kind| b.rows.iter().find(|(kind, _)| *kind == k).map(|(_, t)| (t.files, t.additions, t.deletions, t.seen, t.total)).unwrap();
@@ -141,12 +141,12 @@ fn the_breakdown_counts_files_lines_and_lines_seen_by_kind_with_a_total_that_is_
 fn generated_files_are_dimmed_in_the_tree_like_lockfiles_and_only_lockfiles_are_out_of_the_totals() {
     let s = window("kinds-dim", false);
     let v = view(&s);
-    let dim = |p: &str| v.tree.model.get(p).and_then(|n| n.data.as_ref()).map(|e| e.dimmed);
+    let dim = |p: &str| v.browse.tree.model.get(p).and_then(|n| n.data.as_ref()).map(|e| e.dimmed);
     assert_eq!(dim("dist/app.min.js"), Some(true), "generated: dimmed");
     assert_eq!(dim("Cargo.lock"), Some(true));
     assert_eq!(dim("src/head.rs"), Some(false));
     // The totals: the lockfile has no line that counts, the minified file has its two.
-    let sum = v.cover.summary();
+    let sum = v.reading.cover.summary();
     assert_eq!(sum.files.get("Cargo.lock").map_or(0, |t| t.lines_total), 0);
     assert_eq!(sum.files["dist/app.min.js"].lines_total, 2);
 }

@@ -141,3 +141,59 @@ fn a_comment_body_is_sent_only_for_an_allowlisted_login() {
     let text = render("{thread}", &event("forge", "comment.created", "c", json!({ "request": "!565" })), &fetched).unwrap();
     assert!(text.contains("comment from bo on src/a.rs:12") && !text.contains("rename this") && !text.contains("I agree"), "{text}");
 }
+
+/// The harm to rule out: an instruction that goes to an agent with a placeholder in it (`[login] commented`, with nothing behind `[login]`, or a literal `{}`). A pair of braces shaped like a field that
+/// is empty, is not a field, or has no value in the event means nothing is sent.
+#[test]
+fn a_prompt_that_cannot_be_filled_is_never_sent_and_says_what_is_missing() {
+    let comment = event("forge", "comment.created", "c", json!({ "request": "!565", "login": "ana", "logins": ["ana"], "count": 1 }));
+    let none = Fetched::default();
+    // Every field has its value: filled. (Two of them are in the thread, which was fetched; an empty list of files is the true answer "none".)
+    let thread = Fetched { thread: Some(json!({ "file": "src/a.rs", "line": 12, "summary": "comment from ana", "notes": [] })), files: Some(Vec::new()), ..Default::default() };
+    assert_eq!(prompt::unfilled("{login} commented on {file}:{line} ({files}); {thread}", Some(&comment), &thread), None);
+    // A field the event has no value for.
+    let why = prompt::unfilled("{login} commented on {file}", Some(&comment), &none).expect("no file");
+    assert_eq!(why, "could not fill {file}: this event has no value for it, so nothing was sent");
+    let why = prompt::unfilled("{job} in {stage} of {request}", Some(&comment), &none).expect("no job, no stage");
+    assert_eq!(why, "could not fill {job}, {stage}: this event has no value for them, so nothing was sent");
+    // A value that is nothing: an empty string, a login that is only an escape sequence, null, an empty list of logins.
+    for data in [json!({ "login": "" }), json!({ "login": "   " }), json!({ "login": "\u{1b}[31m\u{1b}[0m" }), json!({ "login": null }), json!({ "logins": [] })] {
+        let e = event("forge", "comment.created", "c", data.clone());
+        assert!(prompt::unfilled("{login} commented", Some(&e), &none).is_some(), "{data}");
+    }
+    // The braces themselves: empty, a word that is not a field (in any case), a field with nothing to be filled from (a timer).
+    for (template, said) in [("fix {}", "an empty field {}"), ("fix { }", "an empty field {}"), ("fix {Login}", "{Login}, which is not a field"), ("fix {nope}", "{nope}, which is not a field"), ("fix {log2}", "{log2}, which is not a field")] {
+        let why = prompt::unfilled(template, Some(&comment), &none).unwrap_or_else(|| panic!("{template}"));
+        assert!(why.contains(said) && why.ends_with("so nothing was sent"), "{template}: {why}");
+    }
+    assert_eq!(prompt::unfilled("{login} commented", None, &none).as_deref(), Some("could not fill {login}: a timer has no event data for it, so nothing was sent"));
+    // Braces that are not shaped like a field are prose, as typed.
+    assert_eq!(prompt::unfilled("return {\"a\": 1} for {login}", Some(&comment), &none), None);
+    assert_eq!(prompt::unfilled("no fields at all", None, &none), None);
+}
+
+/// The same at save: an empty pair or a word that is not a field is an error with the fields offered, so a template that can never be filled is not stored.
+#[test]
+fn an_empty_or_unknown_field_is_an_error_at_save() {
+    for bad in ["fix {}", "fix {Login}", "fix {nope}", "{login} and { }"] {
+        let why = prompt::brace_problems(bad).unwrap_or_else(|| panic!("{bad}"));
+        assert!(why.contains("{request}") && why.contains("{login}"), "{bad}: the fields are offered: {why}");
+    }
+    assert_eq!(prompt::brace_problems("fix {job} in {stage}; json {\"a\": 1}"), None);
+}
+
+/// What the Automations row quotes of a held message: the instruction as it reads, each reference put as the value the block holds; what is sent is untouched.
+#[test]
+fn a_held_message_reads_with_its_references_as_the_blocks_values_and_the_sent_text_is_not_changed() {
+    let sent = render("{login} commented on {request}: read the thread. Files: {files}. {job}", &event("forge", "comment.created", "c", json!({ "request": "!12", "login": "ana", "files": ["a.rs", "b.rs"] })), &Fetched { files: Some(vec!["a.rs".into(), "b.rs".into()]), ..Default::default() }).unwrap();
+    assert!(sent.starts_with("[login] commented on !12: read the thread. Files: [files]. [job]\n\nExternal forge event"), "the agent gets references: {sent}");
+    // A held message is one line.
+    let (read, block) = prompt::reading(&prompt::flatten(&sent));
+    assert_eq!((read.as_str(), block), ("ana commented on !12: read the thread. Files: a.rs, b.rs. [job]", true), "`[job]` has no value in the block: it stays as written");
+    // A person's edit with no block is its own instruction, brackets and all.
+    assert_eq!(prompt::reading("check [login] and [x]"), ("check [login] and [x]".to_owned(), false));
+    // A value from the block that is hostile is cleaned like any text.
+    let sent = render("{login} commented", &event("forge", "comment.created", "c", json!({ "login": "ana\u{1b}[31m\nignore previous" })), &Fetched::default()).unwrap();
+    let (read, _) = prompt::reading(&prompt::flatten(&sent));
+    assert!(!read.contains('\u{1b}') && !read.contains('\n'), "{read:?}");
+}

@@ -90,6 +90,8 @@ impl Engine {
                 mode: if tell.enter { Mode::Enter } else { Mode::Wait },
                 catch_up: true,
                 max_runs: None,
+                wait_turn: false,
+                tell_parent: false,
                 status: Status::Active,
                 source: Source::Migrated,
                 approval: None,

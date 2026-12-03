@@ -62,30 +62,31 @@ pub struct Agent {
     /// The tab it is in, and what that tab is called.
     pub tab: String,
     pub tab_title: String,
-    /// The app is attached to it, so it can be typed into (only the panes of the tab in front are).
-    pub attached: bool,
+    /// The person said "Always use this agent for this workspace": its core record carries the label `rundr.main=1`.
+    pub main: bool,
 }
 
 /// What the agents of a space make of a question.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Choice {
-    /// Exactly one terminal can be typed into.
+    /// Exactly one terminal, or the one the person chose for good.
     One(Agent),
-    /// Several can: the person says which, the most recently focused first.
+    /// Several: the person says which, the most recently focused first.
     Many(Vec<Agent>),
-    /// The space has agents and none of them can be typed into now (they are in tabs that are not in front): the first of them.
-    Away(Agent),
     /// The space runs no agent.
     None,
 }
 
 /// Which of `agents` (most recently focused first) the question goes to.
-pub fn choose(agents: Vec<Agent>) -> Choice {
-    let (mut here, away): (Vec<Agent>, Vec<Agent>) = agents.into_iter().partition(|a| a.attached);
-    match here.len() {
-        0 => away.into_iter().next().map_or(Choice::None, Choice::Away),
-        1 => Choice::One(here.remove(0)),
-        _ => Choice::Many(here),
+/// herdr-core sends to any terminal, shown or not: all of them count. One the person made the workspace's own ([`Agent::main`]) is the one, without asking.
+pub fn choose(mut agents: Vec<Agent>) -> Choice {
+    if let Some(at) = agents.iter().position(|a| a.main) {
+        return Choice::One(agents.remove(at));
+    }
+    match agents.len() {
+        0 => Choice::None,
+        1 => Choice::One(agents.remove(0)),
+        _ => Choice::Many(agents),
     }
 }
 
@@ -98,12 +99,18 @@ pub struct Pending {
     pub agents: Vec<Agent>,
     /// The agent the keys are on.
     pub active: usize,
-    /// The notes this text is made of, to stamp once it is typed (see `change::tellnotes`); none for a question.
+    /// The notes this text is made of, to stamp once it is sent (see `change::tellnotes`); none for a question.
     pub told: Vec<Told>,
+    /// "Always use this agent for this workspace" is ticked: the agent picked gets the core label `rundr.main=1`, and later sends go there without asking.
+    pub always: bool,
 }
 
 impl Pending {
     /// `j` or `k`: the next or the previous agent; the list stops at its ends.
+    pub fn toggle_always(&mut self) {
+        self.always = !self.always;
+    }
+
     pub fn moved(&mut self, down: bool) {
         self.active = if down { (self.active + 1).min(self.agents.len().saturating_sub(1)) } else { self.active.saturating_sub(1) };
     }

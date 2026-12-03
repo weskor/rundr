@@ -36,9 +36,11 @@ fn items() -> Vec<Item> {
     scenes.chain(crate::stories::all().into_iter().map(|s| Item::Story(s.name))).collect()
 }
 
-fn window(item: Item, dark: bool) -> Runtime<Rundr> {
-    let home = HOME.with(|h| h.to_path_buf());
-    let _ = std::fs::remove_dir_all(&home);
+/// The window of `item` with rundr's folder at `<scratch>/<again>`: a second render of one scene has a folder of another name, as every `scripts/look.sh` render does.
+fn window_in(item: Item, dark: bool, again: &str) -> Runtime<Rundr> {
+    let scratch = HOME.with(|h| h.to_path_buf());
+    let _ = std::fs::remove_dir_all(&scratch);
+    let home = scratch.join(again);
     std::fs::create_dir_all(&home).unwrap();
     rundr_settings::set_test_home(home);
     let app = rune::App::new(AppSpec::new("test", (1.0, 1.0), || unreachable!("the window under test is given its state"), crate::views::view));
@@ -64,17 +66,33 @@ fn empty_frame(rt: &Runtime<Rundr>) -> Option<(usize, usize)> {
     (words == 0 && fills < 3).then_some((words, fills))
 }
 
+/// The scenes that once printed the path of their temporary folder ("Saved in /var/tmp/rundr-look-home.X/settings.json", a link's target): two renders of one differed in a line of text, and
+/// `scripts/look.sh` comparisons between two runs depend on a scene being the same each time it is drawn.
+const REPEATABLE: [&str; 3] = ["files-outside", "settings-machines", "settings-requests"];
+
+/// What a frame shows, as text: each element's place, rect and words.
+fn frame_of(rt: &Runtime<Rundr>) -> Vec<String> {
+    rt.elements().iter().map(|e| format!("{} {:?} {:?}", e.path, e.rect, e.text)).collect()
+}
+
 /// Draws shard `k` of the items; every failure is collected so one run names them all.
 fn draw_shard(k: usize) {
     let mut failed = Vec::new();
     for item in items().into_iter().enumerate().filter(|(i, _)| i % SHARDS == k).map(|(_, item)| item) {
         for dark in [true, false] {
             let appearance = if dark { "dark" } else { "light" };
-            match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| window(item, dark))) {
+            match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| window_in(item, dark, ""))) {
                 Err(_) => failed.push(format!("{} ({appearance}): panicked", item.name())),
                 Ok(rt) => {
                     if let Some((words, fills)) = empty_frame(&rt) {
                         failed.push(format!("{} ({appearance}): an empty frame ({words} texts, {fills} fills)", item.name()));
+                    }
+                    // Drawn twice more, in folders of other names (as every `scripts/look.sh` render has), the frame is the same.
+                    if let Item::Scene(name, _) = item
+                        && REPEATABLE.contains(&name)
+                        && let Some((a, b)) = frame_of(&window_in(item, dark, "first")).into_iter().zip(frame_of(&window_in(item, dark, "again"))).find(|(a, b)| a != b)
+                    {
+                        failed.push(format!("{} ({appearance}): drawn twice it differs: {a} / {b}", item.name()));
                     }
                 }
             }

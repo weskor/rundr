@@ -1,3 +1,2 @@
 # path | lines | note: files over their error limit (source 1500, test 3000 lines). A listed file may not grow; when it shrinks, lower its number.
 # Refresh with scripts/guardrails.sh file-size --update.
-app/src/change/mod.rs | 2140 | the Changes view's state and glue: split state, keys and tab handling into modules

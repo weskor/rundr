@@ -63,6 +63,7 @@ pub fn poll(s: &mut Rundr, tx: &mut Tx) -> bool {
 
 /// The window is closing: what the tips counted of the time of use is kept.
 pub fn quit(s: &mut Rundr) {
+    rundr_feature_dictation::quit(s);
     rundr_feature_tips::flush(s);
 }
 

@@ -3,9 +3,9 @@
 //! the same rows), the `Step 4 of 4 ▾` button that stands for it where there is no room for the list, the popover that button opens, and the one 32 pt
 //! row a stale walkthrough puts at the top.
 
-use super::caveat;
-use super::rest::{RailItem, rail_key};
-use super::steps::Check;
+use rundr_ui::caveat;
+use rundr_change::rest::{RailItem, rail_key};
+use rundr_change::steps::Check;
 use super::{ChangeView, stale};
 use rundr_ui::buttons::leaves_keys;
 use super::frame::{BAR_H, BAR_PAD, ROW_H};
@@ -29,7 +29,7 @@ const SMALL: rune::TextStyle = rune::TextStyle::new(11.0, 440.0).lh(16.0).featur
 
 /// Whether the steps are a list beside the page: the card is laid out and is wide enough (before the first layout it is not known, so wide).
 pub fn list_shown(v: &ChangeView) -> bool {
-    v.tree.card_w <= 0.0 || v.tree.card_w >= FOLDS_BELOW
+    v.browse.tree.card_w <= 0.0 || v.browse.tree.card_w >= FOLDS_BELOW
 }
 
 // ---- the pair and the arrows ---------------------------------------------------------------------------------------------------
@@ -68,9 +68,9 @@ pub fn layout_pair(s: &Rundr, p: &Pal, now: WalkLayout) -> El {
 
 /// The previous and next step arrows, 28 wide: `keys` are their element keys.
 pub fn arrows(s: &Rundr, v: &ChangeView, p: &Pal, keys: [&'static str; 2]) -> El {
-    let closing = v.walk.closing;
-    let first = v.walk.previous_live().is_none() && !closing;
-    let last = closing || (v.walk.next_live().is_none() && v.rest().is_empty());
+    let closing = v.lesson.walk.closing;
+    let first = v.lesson.walk.previous_live().is_none() && !closing;
+    let last = closing || (v.lesson.walk.next_live().is_none() && v.rest().is_empty());
     let one = |glyph: &'static rune::Icon, key: &'static str, label: &'static str, to: &'static str, off: bool| {
         let b = icon_button(p, key, glyph, label, 28.0, false);
         let b = if off {
@@ -102,7 +102,7 @@ fn head(s: &Rundr, v: &ChangeView, p: &Pal, keys: [&'static str; 2], layout: Wal
     let mut bar = row().key("steps-head").w_full().h(BAR_H).px(BAR_PAD).gap(6.0).center_y();
     bar = bar.child(text("Steps").font(UI_MED).color(p.text).single_line().key("steps-title"));
     bar = bar.child(row().key("grow").grow(1.0).min_w(0.0).a11y_hidden());
-    if v.generation.running() {
+    if v.lesson.generation.running() {
         bar = bar.child(super::states::cancel(p));
     } else {
         bar = bar.child(arrows(s, v, p, keys)).child(el().key("gap").w(2.0).a11y_hidden());
@@ -169,7 +169,7 @@ fn step_row(v: &ChangeView, p: &Pal, n: usize, current: bool) -> El {
         if w < file_natural { words.max_w(w) } else { words }
     });
     let mut r = row()
-        .key(super::ids::step_key(n))
+        .key(rundr_change::ids::step_key(n))
         .w_full()
         .h(ROW_H)
         .pl(8.0)
@@ -213,7 +213,7 @@ fn step_row(v: &ChangeView, p: &Pal, n: usize, current: bool) -> El {
 /// A group of the rest: a chevron, its title, how many files, a check once the files that count are viewed.
 fn group_row(v: &ChangeView, p: &Pal, g: usize) -> El {
     let group = &v.rest()[g];
-    let open = v.rail.open.contains(&g);
+    let open = v.lesson.rail.open.contains(&g);
     let count = files_word(group.files.len());
     let mut r = row()
         .key(rail_key(RailItem::Group(g)))
@@ -230,7 +230,7 @@ fn group_row(v: &ChangeView, p: &Pal, g: usize) -> El {
         .child(icon(if open { &ic::CHEVRON_DOWN } else { &ic::CHEVRON_RIGHT }, 16.0).key("chevron").color(p.icon_muted))
         .child(text(group.title.clone()).key("label").font(UI).color(p.muted).truncate_fade().min_w(0.0).shrink())
         .child(text(count).key("count").font(UI).color(p.muted).single_line())
-        .children(v.appended_caveat(g).map(|what| caveat::mark(kit(p), caveat::KEY_APPENDED, what)))
+        .children(v.appended_caveat(g).map(|what| caveat::mark(kit(p), rundr_change::caveat::KEY_APPENDED, what)))
         .child(el().key("grow").grow(1.0).min_w(0.0).a11y_hidden());
     if let Some((done, counted)) = v.group_figures(g) {
         let all = done == counted;
@@ -276,7 +276,7 @@ fn rest_section(v: &ChangeView, p: &Pal) -> Option<El> {
     if groups.is_empty() {
         return None;
     }
-    let on = v.walk.closing;
+    let on = v.lesson.walk.closing;
     let head = leaves_keys(
         row()
             .key("rest")
@@ -302,7 +302,7 @@ fn rest_section(v: &ChangeView, p: &Pal) -> Option<El> {
     let mut section = col().key("rest-list").w_full().pt(8.0).gap(0.0).child(head);
     for (g, group) in groups.iter().enumerate() {
         section = section.child(group_row(v, p, g));
-        if v.rail.open.contains(&g) {
+        if v.lesson.rail.open.contains(&g) {
             for i in 0..group.files.len() {
                 section = section.child(file_row(v, p, g, i));
             }
@@ -313,7 +313,7 @@ fn rest_section(v: &ChangeView, p: &Pal) -> Option<El> {
 
 /// The list column. `layout` is what the pair shows on; the stale row (and a note that instructions were changed) is its first row.
 pub fn column(s: &Rundr, v: &ChangeView, p: &Pal, layout: WalkLayout, keys: [&'static str; 2]) -> El {
-    let current = (!v.walk.closing).then_some(v.walk.step);
+    let current = (!v.lesson.walk.closing).then_some(v.lesson.walk.step);
     let mut rows = col().key("steps").w_full().px(8.0).pb(8.0).role("list").label("Steps").children(notes(s, v, p));
     for n in 0..v.steps().len() {
         rows = rows.child(step_row(v, p, n, current == Some(n)));
@@ -337,7 +337,7 @@ pub fn stale_row(s: &Rundr, v: &ChangeView, p: &Pal) -> Option<El> {
     if !v.on_range() {
         return None;
     }
-    let (_, detail) = stale::notice(v, super::instructions::changed(v, s))?;
+    let (_, detail) = stale::notice(v, crate::change::instructions::changed(v, s))?;
     let said = detail.first()?.clone();
     let regenerate = leaves_keys(
         row()
@@ -356,7 +356,7 @@ pub fn stale_row(s: &Rundr, v: &ChangeView, p: &Pal) -> Option<El> {
         s.run("change.generate", serde_json::Value::Null, tx);
         tx.blur();
     });
-    let running = v.generation.running();
+    let running = v.lesson.generation.running();
     Some(
         row()
             .key("walk-stale")
@@ -379,8 +379,8 @@ pub fn stale_row(s: &Rundr, v: &ChangeView, p: &Pal) -> Option<El> {
 /// "Step 4 of 4 ▾": the steps as a button, the popover's anchor.
 pub fn menu_button(v: &ChangeView, p: &Pal) -> El {
     let count = v.steps().len();
-    let label = if v.walk.closing { format!("After step {count}") } else { format!("Step {} of {count}", v.walk.step + 1) };
-    let open = v.rail.focus;
+    let label = if v.lesson.walk.closing { format!("After step {count}") } else { format!("Step {} of {count}", v.lesson.walk.step + 1) };
+    let open = v.lesson.rail.focus;
     let b = row()
         .key("step-rail-button")
         .h(CONTROL_H)
@@ -394,7 +394,7 @@ pub fn menu_button(v: &ChangeView, p: &Pal) -> El {
         .expanded(open)
         .label(format!("Steps: {label}"))
         .help("Steps")
-        .child(opencode_ui::odometer::odometer("step-count", label, v.walk.step as f64, UI_MED, p.text))
+        .child(opencode_ui::odometer::odometer("step-count", label, v.lesson.walk.step as f64, UI_MED, p.text))
         .child(icon(&ic::CHEVRON_DOWN, 16.0).color(p.icon_muted));
     row().key("step-rail-trigger").child(leaves_keys(b).on_press_tx(|s: &mut Rundr, tx: &mut Tx| {
         s.change_steps_dropdown();
@@ -406,7 +406,7 @@ pub fn menu_button(v: &ChangeView, p: &Pal) -> El {
 fn pop_step(v: &ChangeView, p: &Pal, n: usize, here: bool) -> El {
     let step = &v.steps()[n];
     let check = v.check_of(n);
-    let current = !v.walk.closing && v.walk.step == n;
+    let current = !v.lesson.walk.closing && v.lesson.walk.step == n;
     let mut title = text(step.title.clone()).font(if current { UI_MED } else { UI }).color(if check == Check::Outdated { p.muted } else { p.text }).truncate_fade().min_w(0.0).shrink().grow(1.0).key("label");
     if check == Check::Outdated {
         title = title.strike(0, step.title.len(), None);
@@ -445,13 +445,13 @@ impl Rundr {
 /// The steps popover, open while the rail has the keys (`space s`, or a press on the button), under the button: a head ("Steps", how many are done), the
 /// steps and the groups of the rest. The scrim under it closes it.
 pub fn popover_layer(s: &Rundr, v: &ChangeView, p: &'static Pal, layer: &mut Vec<El>) {
-    if !v.rail.focus || v.steps().is_empty() {
+    if !v.lesson.rail.focus || v.steps().is_empty() {
         return;
     }
     let items = v.rail_items();
     let mut list = col().w_full().padding(6.0).gap(2.0);
     for (at, item) in items.iter().enumerate() {
-        let here = at == v.rail.cursor;
+        let here = at == v.lesson.rail.cursor;
         match *item {
             RailItem::Step(n) => list = list.child(pop_step(v, p, n, here)),
             RailItem::Group(g) => {
