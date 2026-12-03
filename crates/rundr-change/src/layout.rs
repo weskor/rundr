@@ -1,5 +1,7 @@
 //! The numbers the Changes view's own drawing names (the generic ones, the spacing steps, control heights and the type scale, are the foundation's: `rundr_ui::layout`).
 
+/// The file tree's column, and the steps' list beside the Walkthrough's pages, as wide.
+pub const TREE_W: f32 = 240.0;
 /// The side panels: the steps' rail, the file tree, the notes column.
 pub const PANEL_W: f32 = 280.0;
 /// The widest a card under a line (a saved note, a thread, the composer) is: a card starts at column C and is the room that is left, or this, if less.

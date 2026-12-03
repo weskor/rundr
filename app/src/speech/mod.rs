@@ -377,7 +377,7 @@ impl Rundr {
             }
         }
         if v.lesson.walk.word() != before && v.lesson.walk.playing {
-            tx.scroll_into_view(crate::change::play::WORD_KEY);
+            tx.scroll_into_view(rundr_feature_walkthrough::play::WORD_KEY);
         }
         // A word is a frame, and the end of a step is when its rest begins.
         tx.wake_after(Duration::ZERO);

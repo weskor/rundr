@@ -2,7 +2,7 @@
 //! these. Names, arguments and descriptions follow herdr-app's table (docs/commands.md)
 //! minus what only concerns its mod system (layouts, mods, overlays, updates, the welcome).
 
-use rundr_kernel::command::{Command, cmd, internal, opt, req, unkeyed};
+use rundr_kernel::command::{Command, cmd, internal, opt, req};
 use serde_json::{Value, json};
 
 /// The window's own commands. The features list theirs (`rundr_kernel::registry`, `hosts::registry`): [`all`] is both, and the tables-check guardrail reads both.
@@ -63,34 +63,8 @@ const COMMANDS: &[Command] = &[
     // The Change view: what a space's branch has done, read in the window.
     cmd("change.open", &[opt("space")], "Open the Change view of a space (default: the selected one): its commits not yet in the branch it merges into, read in place of its panes."),
     cmd("change.close", &[], "Close the Change view of the selected space: its Changes tab leaves the strip and the tab that was shown before it is back."),
-    cmd("change.instructions", &[opt("space")], "Open the dialog for the walkthrough instructions of a space's repository (default: the selected space), your own text for how its walkthroughs are written: emphasis and ordering only, never the layout or which files are covered. It is kept in rundr's own folder, never in the repository, and replaces the global instructions of the Settings page for this repository. No key is bound to it; nothing here makes a walkthrough."),
-    unkeyed("change.generate", &[opt("confirmed")], "In the Change view: make the walkthrough of the change with claude (a subscription login). With one already there it asks first; it is replaced only if the new one passes its checks. No key is bound to it."),
-    cmd("change.refresh", &[], "In the Change view: take the newer commits the worktree has got since the view was opened. Coverage and notes carry over for the hunks that are unchanged; it never happens on its own."),
-    internal("change.move", &[req("to")], "In the Change view: move the cursor (down, up, top, bottom, half-down, half-up, next-hunk, prev-hunk, next-file, prev-file)."),
-    internal("change.search", &[req("to")], "In the Change view: search the diff (begin), or go to the next or previous match (next, prev)."),
-    internal("change.expand", &[], "In the Change view: open what is under the cursor: the collapsed lines of a bar, the code around a hunk, a folded file; on a file's header fold or unfold it."),
-    internal("change.toggle_file", &[], "In the Change view: fold the file under the cursor, or open it again."),
-    internal("change.mark", &[req("scope")], "In the Change view: mark the file under the cursor (\"file\") as viewed (every hunk of it that counts is marked and the file folds), or take the mark off when it is viewed already."),
     cmd("change.mode", &[req("mode")], "In the Change view: show the \"overview\" (the request's description, reviewers and checks, and the commits), the \"walkthrough\" or the \"review\"."),
-    cmd("change.discussion", &[opt("to")], "In the Change view: go to the first thread of the request's discussion that waits for an answer (\"unresolved\", the default; the header's \"N unresolved\" does it): in Review the cursor goes to it under its line, and where none is on a line of the change the overview's Discussion section opens. The discussion is the forge's, shown read-only; nothing here replies, resolves or writes."),
-    cmd("change.walk", &[req("to")], "In the Walkthrough: \"layout\" (the layout of Walkthrough mode, Read or Play; `v`; \"layout-read\" and \"layout-play\" choose one; remembered), \"map\" (the Read layout's Map opens or folds; `d`, remembered), \"steps\" (the steps' dropdown where the card is too narrow for the rail; `s`), \"up\" and \"down\" (the arrows: a step inside the list the Read page's cursor is in; in the player they scroll the code), \"play\" (play or pause; in Read, speak the step or pause it, where the system speaks), \"next\" and \"previous\" step (in Read, page), \"replay\" the step, \"faster\" and \"slower\" (\"speed\": the next speed), \"mute\" (speak the narration or not; `m` does it in the player), \"open\" the step in Review (in Read, what has the cursor: an excerpt, an also-file), \"pan-left\", \"pan-right\", \"pan-up\" and \"pan-down\" (move the diagram 64 points when it is larger than its stage), \"recentre\" (back to the step's focus), \"code-grow\" and \"code-shrink\" (the code panel three rows taller or shorter; `=` and `-`) and \"code-auto\" (the code panel as the layout gives it, `\\`); in Review \"here\": back to the step that owns the hunk under the cursor."),
-    internal("change.back", &[], "In the Change view (the q key): step back: the file picker, the note composer, a panel, an open file, the selection or the search goes first; with none of them, the view's tab closes."),
-    internal("change.peel", &[], "In the Change view (the Escape key): the same steps as change.back, but with none of them left nothing happens: Escape never closes the Changes tab."),
-    internal("change.select", &[req("to")], "In the Change view: start a selection of lines at the cursor (\"start\"; again to let it go), or clear it (\"clear\"). j and k stretch it; the next note is written on it."),
-    internal("change.note", &[req("scope")], "In the Change view: write a note on the cursor's line or the selection (\"line\"; a line that has a note edits it), on the cursor's hunk (\"hunk\"), edit the note under the cursor (\"edit\") or delete it (\"delete\")."),
-    cmd("change.notes", &[], "In the Change view: list every note; Enter jumps to one, e edits it, d d deletes it."),
-    cmd("change.ask", &[], "In the Change view: ask the agent about the selected lines (the cursor's line where none are selected; in the Read layout, the line of an excerpt that has the cursor): a one-line prompt, and Enter types `[rundr] <path>:<lines> (<new|old> side, <source>): <question>` into the space's agent terminal (the agent opens the lines itself; no code is pasted), or copies it where the space has none. Several agents: you pick one. Never presses Enter unless \"Press Enter after it\" is on, and never starts a generation."),
-    cmd("change.files", &[], "In the Change view: jump to any file of the repository at the head of the change, by fuzzy name."),
-    cmd("change.commits", &[], "In the Change view: choose what to read, All changes, the uncommitted changes or one commit of the change, from a list (the uncommitted changes with +N \u{2212}M and their file count while the working tree is dirty, \"Working tree clean\" while it is not; each commit with its short id, subject, age, +N \u{2212}M, a tick once every line of a commit that counts is seen), filtered by subject or id. A commit's view is against its first parent, with its own coverage and notes; reading adds up between a commit and All changes by the added lines (removed lines count in All changes only). The uncommitted changes have a session of their own and count toward nothing else."),
-    cmd("change.commit", &[req("to")], "In the Change view: show \"next\" (newer) or \"prev\" (older) source, going round through All changes, the commits (from the oldest to the newest) and the uncommitted changes while the working tree is dirty, \"all\", \"worktree\" (what is on disk and not committed: HEAD against the working tree), \"since-stopped\" (the working tree against a snapshot taken when an agent of the space last stopped working) or \"since-look\" (against the snapshot taken when you last closed or left the Changes tab), or one commit by at least 4 characters of its id. The snapshots are copies under rundr's own folder, never anything inside the repository."),
-    cmd("change.tell_notes", &[], "In the Change view: open the preview of one message made of the notes not yet sent to an agent (each as `<path>:<lines>`, the hunk's signature and the note's words) and, from its button, type it into the space's agent terminal, or copy it where the space has none. Several agents: you pick one. It types nothing itself: only the preview's button does, never presses Enter unless \"Press Enter after it\" is on, needs no \"Tell the agent\" switch and calls no forge. Stamps the notes it typed as sent to an agent."),
-    cmd("change.reload", &[], "In the Change view: read the uncommitted changes again now (they are read again by themselves while they are shown, unless a note composer, a selection or a panel is open: the sub-bar's \"Changed on disk\" chip, whose popover has Refresh, is this)."),
-    cmd("change.grep", &[], "In the Change view: search the whole repository at the head of the change (prefix re: for a regular expression)."),
     // The window's tools (`toolbox`): search in files, the frame rewind of the developer, dictation.
-    cmd("change.summary", &[], "In the Change view: the closing summary: hunks reviewed, only scrolled past and pending, lines seen, notes, and exporting the notes."),
-    unkeyed("change.send", &[], "In the Change view: open the preview of a review made of your notes, to be sent to the space's GitLab merge request under your account. It sends nothing itself: only the preview's confirm button sends, and only with Allow sending reviews to GitLab on in Settings. Never approves, merges, replies or resolves. No key is bound to it."),
-    cmd("change.tree", &[opt("to")], "In the Change view: show the file tree beside the diff or hide it (\"toggle\", the default), or move the keys into it and back (\"focus\"). It follows the file being read; Enter or a press on a file jumps the diff to it."),
-    cmd("change.option", &[req("name"), opt("value")], "In the Change view: a Diff option, as the Diff options menu has them. \"whitespace\" hides the changes that are only whitespace or shows them again (value \"on\", \"off\" or \"toggle\", the default): a display filter, so hunk ids, notes and stored coverage do not change, and those lines are outside the totals while it is on. \"tests\" hides the files of kind tests (in the diff and the file tree; a bar at the end says how many, and a jump to one shows it for that visit) or lists them again (the same values): they stay in every total. \"wrap\" wraps long lines inside the text column (the same values). \"layout\" is \"unified\" or \"split\" (old text left, new right; \"toggle\", the default): split needs a diff column of two halves and is drawn unified where there is less, keeping the choice. \"discussion\" shows the request's existing review threads under the lines they are on, read-only, or hides them (the same values as \"whitespace\"; on by default). Each is remembered in settings.json for every Change view."),
     // Merge requests.
     cmd("request.open", &[opt("space")], "Open the pull or merge request of a space (default: the selected one) in the browser."),
     cmd("requests.refresh", &[], "Look for the pull or merge request of every space now, and ask again a forge that was given up on (its CLI is missing or not logged in). With the Change view's Overview in front it also reads that request's description and checks again, which it does even while Watch merge requests is off."),
@@ -232,8 +206,6 @@ pub fn palette_entries() -> Vec<(String, String)> {
     add("Previous agent", "agent.prev");
     add("Open changes", "change.open");
     add("Close changes", "change.close");
-    add("Walkthrough instructions for this repository\u{2026}", "change.instructions");
-    add("Generate walkthrough", "change.generate");
     add("Summary", "change.summary");
     add("Send review\u{2026}", "change.send");
     add("Show the request and commits", "change.mode:overview");
@@ -244,10 +216,6 @@ pub fn palette_entries() -> Vec<(String, String)> {
     add("Toggle split view", "change.option:layout");
     add("Toggle the request's discussion", "change.option:discussion");
     add("Go to the first unresolved thread", "change.discussion");
-    add("Toggle Read and Play layout", "change.walk:layout");
-    add("Read layout", "change.walk:layout-read");
-    add("Play layout", "change.walk:layout-play");
-    add("Toggle the map in the Read layout", "change.walk:map");
     add("Focus file tree", "change.tree:focus");
     add("Notes of the change", "change.notes");
     add("Ask the agent about this selection", "change.ask");
@@ -296,7 +264,7 @@ pub fn palette_entries() -> Vec<(String, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    
+
 
     #[test]
     fn unknown_arguments_are_rejected_for_every_command() {

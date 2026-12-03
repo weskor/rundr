@@ -29,6 +29,7 @@ pub mod empty;
 pub mod fuzzy;
 pub mod icons;
 pub mod layout;
+pub mod list;
 pub mod menu;
 pub mod mermaid;
 pub mod mermaid_view;

@@ -4,6 +4,7 @@
 //! when the core goes away. Ported from herdr-app's `window.rs`; it is the same protocol, so
 //! rundr and herdr-app can share a core.
 
+use rundr_feature_review::traits::*;
 use crate::folders::Job;
 use crate::state::{Failure, Phase, Rundr};
 use crate::{programs, titles};

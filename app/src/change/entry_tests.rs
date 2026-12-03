@@ -3,6 +3,8 @@
 //! is there, every key that is bound doing nothing of the kind, the sidebar's two chip states, and "Newer commits available" with a refresh
 //! that carries coverage and notes over.
 
+use rundr_feature_review::traits::*;
+use rundr_feature_walkthrough::traits::*;
 use rundr_change::notes::Scope;
 use rundr_change::rows::Row;
 use super::tests::{git, runtime, scene, worktree};
@@ -47,7 +49,7 @@ fn window_with(name: &str, claude: bool, omp: bool) -> Win {
     s.ui.change.get_mut("sp1").unwrap().mode = Mode::Walkthrough;
     let fake = Fake::new(&root, claude);
     let fake = if omp { fake.with_omp() } else { fake };
-    s.changes.generate_env = Some(fake.env());
+    s.changes.walk.generate_env = Some(fake.env());
     Win { s, wt, fake, _clean: root }
 }
 
@@ -325,7 +327,7 @@ fn omp_chosen_in_settings_with_a_model_writes_the_walkthrough_and_the_run_says_w
     w.s.poll_change_at(1.1, &mut Tx::default());
     let labels: Vec<String> = w.view().lesson.generation.seen().unwrap().iter().map(rundr_change::generate::phase_label).collect();
     assert_eq!(labels.last().map(String::as_str), Some("Ask omp (anthropic/claude-fake-1)"), "{labels:?}");
-    assert_eq!(super::states::who(&w.s, w.view()), "omp (anthropic/claude-fake-1)");
+    assert_eq!(rundr_feature_walkthrough::states::who(&w.s, w.view()), "omp (anthropic/claude-fake-1)");
     w.s.change_generate_cancel();
     assert!(w.finish());
 
@@ -616,7 +618,7 @@ fn an_answer_that_fails_its_checks_twice_keeps_the_file_and_says_why_and_without
 // ---- keys ---------------------------------------------------------------------------------------------------------------------
 
 /// A `rune::KeyEvent` for a chord's label as `Keymap::listing` writes it (`j`, `Shift+G`, `Ctrl+D`, `Enter`, `Space`, `Right`).
-pub(super) fn event_of(label: &str) -> rune::KeyEvent {
+pub(crate) fn event_of(label: &str) -> rune::KeyEvent {
     let parts: Vec<String> = label.split('+').map(str::to_lowercase).collect();
     let (key, mods) = parts.split_last().expect("a key");
     let mut m = rune::Mods::default();
@@ -829,7 +831,7 @@ fn a_commit_after_the_load_raises_the_notice_and_refreshing_carries_coverage_and
     git(&w.wt, &["commit", "-am", "four"]);
     let (folder, id) = w.s.begin_check_newer("sp1").unwrap();
     assert!(w.s.begin_check_newer("sp1").is_none(), "one look at a time");
-    w.s.change_newer_checked("sp1", id, refresh::newer_of(&folder));
+    w.s.change_newer_checked("sp1", id, rundr_feature_review::refresh::newer_of(&folder));
     let newer = w.view().subject.range.newer().cloned().expect("the notice is up");
     assert_eq!(newer.commits, 4);
     assert_ne!(newer.head, old_head);
@@ -895,7 +897,7 @@ fn a_refresh_over_a_commit_that_edits_one_viewed_file_shows_it_changed_and_open_
     std::fs::write(w.wt.join("b.rs"), "fn b() {}\nfn c() {}\nfn d() {}\n").unwrap();
     git(&w.wt, &["commit", "-am", "four"]);
     let (folder, id) = w.s.begin_check_newer("sp1").unwrap();
-    w.s.change_newer_checked("sp1", id, refresh::newer_of(&folder));
+    w.s.change_newer_checked("sp1", id, rundr_feature_review::refresh::newer_of(&folder));
     assert!(w.view().subject.range.newer().is_some());
     let job = w.s.begin_refresh().unwrap();
     let loaded = job.run();
@@ -930,12 +932,12 @@ fn a_refresh_that_fails_over_a_look_that_was_out_leaves_the_view_able_to_look_ag
     std::fs::write(w.wt.join("b.rs"), "fn b() {}\nfn c() {}\nfn d() {}\n").unwrap();
     git(&w.wt, &["commit", "-am", "four"]);
     let (folder, id) = w.s.begin_check_newer("sp1").unwrap();
-    w.s.change_newer_checked("sp1", id, refresh::newer_of(&folder));
+    w.s.change_newer_checked("sp1", id, rundr_feature_review::refresh::newer_of(&folder));
     assert!(w.view().subject.range.newer().is_some());
     // A second look is out when Refresh is pressed: the refresh's load is the current one, so that look's answer is dropped and never clears anything.
     let (folder, stale) = w.s.begin_check_newer("sp1").unwrap();
     let job = w.s.begin_refresh().unwrap();
-    w.s.change_newer_checked("sp1", stale, refresh::newer_of(&folder));
+    w.s.change_newer_checked("sp1", stale, rundr_feature_review::refresh::newer_of(&folder));
     w.s.change_refreshed(&job.space, job.load_id, Err("the repository is busy".into()), 5.0);
     assert!(w.view().subject.range.newer().is_some(), "the notice stays: the range is still behind");
     assert!(!w.view().subject.range.is_refreshing() && !w.view().subject.range.is_checking());
@@ -950,7 +952,7 @@ fn a_push_does_not_raise_the_newer_commits_notice_and_a_new_commit_or_a_moved_me
     assert_eq!((pinned.commits.len(), pinned.against.as_deref()), (3, Some("origin/main")));
     let look = |w: &mut Win| {
         let (folder, id) = w.s.begin_check_newer("sp1").unwrap();
-        w.s.change_newer_checked("sp1", id, refresh::newer_of(&folder));
+        w.s.change_newer_checked("sp1", id, rundr_feature_review::refresh::newer_of(&folder));
         w.view().subject.range.newer().cloned()
     };
     // Pushing the branch (and making its remote copy its upstream) moves the upstream and nothing else: same HEAD, same target, same range.
@@ -975,13 +977,13 @@ fn a_push_does_not_raise_the_newer_commits_notice_and_a_new_commit_or_a_moved_me
 // ---- review fixes: what is done while a refresh loads, and two views of one session ---------------------------------------------------
 
 /// A commit lands that rewrites b.rs's hunk, the notice is up, and the refresh has begun: what a person does now is done in the old range's view.
-fn refreshing(name: &str) -> (Win, refresh::Refresh) {
+fn refreshing(name: &str) -> (Win, rundr_feature_review::refresh::Refresh) {
     let mut w = window(name, true);
     w.s.changes.get_mut("sp1").unwrap().mode = Mode::Review;
     std::fs::write(w.wt.join("b.rs"), "fn b() {}\nfn c() {}\nfn d() {}\n").unwrap();
     git(&w.wt, &["commit", "-am", "four"]);
     let (folder, id) = w.s.begin_check_newer("sp1").unwrap();
-    w.s.change_newer_checked("sp1", id, refresh::newer_of(&folder));
+    w.s.change_newer_checked("sp1", id, rundr_feature_review::refresh::newer_of(&folder));
     let job = w.s.begin_refresh().unwrap();
     (w, job)
 }
@@ -1027,14 +1029,14 @@ fn review_3_a_half_typed_note_on_a_hunk_that_is_still_there_is_open_again_with_i
         let (f, _, _) = first_hunk(v, "a.rs");
         v.compose_open(rundr_change::note::Target::Lines { f, h: 1, start: 3, end: 3 }, None);
     }
-    w.s.changes.note_edit = rune::TextEdit::new("half a thought");
+    w.s.changes.review.note_edit = rune::TextEdit::new("half a thought");
     let loaded = job.run();
     w.s.change_refreshed(&job.space, job.load_id, loaded, 2.0);
     let v = w.view();
     let compose = v.writing.compose.expect("the composer is open again");
     let (f, _, _) = first_hunk(v, "a.rs");
     assert!(matches!(compose.target, rundr_change::note::Target::Lines { f: cf, h: 1, start: 3, end: 3 } if cf == f), "{compose:?}");
-    assert_eq!(w.s.changes.note_edit.text, "half a thought", "what was typed is still in the input");
+    assert_eq!(w.s.changes.review.note_edit.text, "half a thought", "what was typed is still in the input");
     assert_eq!(v.writing.notes.count(), 0, "nothing was saved: it is still being written");
 }
 
@@ -1046,11 +1048,11 @@ fn review_3_a_half_typed_note_on_a_hunk_the_new_commits_rewrote_is_saved_as_an_u
         let (f, _, _) = first_hunk(v, "b.rs");
         v.compose_open(rundr_change::note::Target::Hunk { f, h: 0 }, None);
     }
-    w.s.changes.note_edit = rune::TextEdit::new("about the old b.rs");
+    w.s.changes.review.note_edit = rune::TextEdit::new("about the old b.rs");
     let loaded = job.run();
     w.s.change_refreshed(&job.space, job.load_id, loaded, 2.0);
     let v = w.view();
-    assert!(v.writing.compose.is_none() && w.s.changes.note_edit.text.is_empty());
+    assert!(v.writing.compose.is_none() && w.s.changes.review.note_edit.text.is_empty());
     let listed = v.listed_notes();
     assert_eq!(listed.len(), 1, "the text is a note");
     assert!(v.note_unanchored(listed[0]) && v.writing.notes.get(listed[0]).unwrap().body == "about the old b.rs");
@@ -1149,7 +1151,7 @@ fn after_a_push(name: &str) -> (Win, String, Vec<u8>, PathBuf) {
     std::fs::write(w.wt.join("b.rs"), "fn bee() {}\nfn c() {}\n").unwrap();
     git(&w.wt, &["commit", "-am", "four"]);
     let (folder, id) = w.s.begin_check_newer("sp1").unwrap();
-    w.s.change_newer_checked("sp1", id, refresh::newer_of(&folder));
+    w.s.change_newer_checked("sp1", id, rundr_feature_review::refresh::newer_of(&folder));
     let job = w.s.begin_refresh().unwrap();
     let loaded = job.run();
     w.s.change_refreshed(&job.space, job.load_id, loaded, 5.0);

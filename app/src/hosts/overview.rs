@@ -1,6 +1,7 @@
 //! The window's side of the Overview (`rundr-feature-overview`): the Change view of a space and the Overview's own state beside it, what the request watcher found, what a row opens in Review, the system's opener and
 //! the scenes' state. Thin verbs on `Rundr` keep the call sites of the command table, the poll and the keys as they were.
 
+use rundr_feature_review::traits::*;
 use crate::state::Rundr;
 use rundr_change::commitpick::Entry;
 use rundr_explain::forge::{ForgeError, RequestDetails, RequestInfo};
@@ -45,7 +46,7 @@ impl OverviewHost for Rundr {
 
     fn commit_rows(&self, space: &str, now_ms: u64) -> Vec<Entry> {
         let Some(v) = self.changes.get(space) else { return Vec::new() };
-        crate::change::commitpick::entries(v, now_ms).into_iter().skip(1).filter(|e| rundr_change::since::kind_of_id(&e.id).is_none()).collect()
+        rundr_feature_review::commitpick::entries(v, now_ms).into_iter().skip(1).filter(|e| rundr_change::since::kind_of_id(&e.id).is_none()).collect()
     }
 
     fn request_detail(&self, space: &str) -> Option<Facts<'_>> {

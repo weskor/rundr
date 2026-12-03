@@ -1,9 +1,9 @@
-//! The window of the Changes view: the card, its 48 pt header ([`super::header`]) and what is under it, which is Review ([`super::review`]) or
+//! The window of the Changes view: the card, its 48 pt header ([`super::header`]) and what is under it, which is Review ([`rundr_feature_review::review`]) or
 //! the other modes' pages, or a state with nothing to read (loading, empty,
 //! failed). OpenCode's pane is a fill with no border and a 10 pt corner on the window's own fill, 8 pt from the window's edge; its header and
 //! toolbar are 48 pt on the pane's fill, with one hairline under the header.
 
-use super::ext::*;
+use rundr_feature_review::traits::*;
 use super::ChangeView;
 use rundr_change::{Load, Mode};
 use crate::state::Rundr;
@@ -16,16 +16,9 @@ use rundr_ui::card;
 use rundr_ui::empty::state;
 use rundr_ui::tokens::border;
 
-/// A bar (the header, the toolbar, the tree's head), a row of a list, and a control.
-pub const BAR_H: f32 = opencode_ui::panel_chrome::BAR_H;
-pub const ROW_H: f32 = opencode_ui::panel_chrome::ROW_H;
-/// A bar's inset.
-pub const BAR_PAD: f32 = 12.0;
-
-
 /// The view for the selected space, in place of the panes. `layer` takes what floats over it. `k` is the app's kit, for what the kit still draws.
 pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>) -> El {
-    let p = super::pal(s);
+    let p = rundr_feature_review::pal(s);
     let space = s.change_front().unwrap_or_default().to_owned();
     let v = s.changes.get(&space);
     let body = match v {
@@ -56,9 +49,9 @@ pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>) -> El 
                 };
                 state(p, "change-empty", &title, &detail, false, action)
             }
-            Load::Ready if v.mode == Mode::Walkthrough && !v.on_range() => super::states::source(v, p),
-            Load::Ready if v.mode == Mode::Walkthrough => super::walkview::build(s, v, p, &space, layer),
-            Load::Ready => super::review::build(s, cx, k, v, &space, layer),
+            Load::Ready if v.mode == Mode::Walkthrough && !v.on_range() => rundr_feature_walkthrough::states::source::<Rundr>(v, p),
+            Load::Ready if v.mode == Mode::Walkthrough => rundr_feature_walkthrough::walkview::build(s, v, p, &space, layer),
+            Load::Ready => rundr_feature_review::review::build(s, cx, k, v, &space, layer),
         },
     };
     let card_space = space.clone();
@@ -71,19 +64,19 @@ pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>) -> El 
     let inner = card::clipped(col()).child(super::header::build(s, v, &space, layer)).child(border::rule_h(p.border).key("change-rule")).child(body);
     card = card.child(inner);
     if let Some(v) = v.filter(|v| v.ready_to_read() && v.mode == Mode::Review) {
-        super::pop::panels(s, v, k, layer);
+        rundr_feature_review::pop::panels(s, v, k, layer);
     }
     if let Some(v) = v {
         // Asking the agent: the question's dialog, and the list of agents where a space has several.
-        layer.extend(super::dialogs::ask(s, v, p));
-        layer.extend(super::dialogs::agents(s, v, p));
+        layer.extend(rundr_feature_review::askview::ask(s, v, p));
+        layer.extend(rundr_feature_review::askview::agents(s, v, p));
         // The source control is Review's toolbar's; where there is none, "Compare against…" opens the same picker under the tabs.
-        if v.mode != Mode::Review && s.changes.commits_pick.is_open() {
-            super::commitpick::popover_under(s, v, k, layer, "tab-overview");
+        if v.mode != Mode::Review && s.changes.review.commits_pick.is_open() {
+            rundr_feature_review::commitpick::popover_under(s, v, k, layer, "tab-overview");
         }
         // The file jump (`space f`) is OpenCode's quick open, over whichever mode is in front.
-        if s.changes.picker.is_open() {
-            super::filejump::palette(s, v, p, super::dialogs::window(s), layer);
+        if s.changes.review.picker.is_open() {
+            rundr_feature_review::filejump::palette(s, v, p, super::dialogs::window(s), layer);
         }
     }
     card::area("change", p).child(card)

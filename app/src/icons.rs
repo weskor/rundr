@@ -1,10 +1,8 @@
 //! The program icons rundr carries: herdr's (the SVGs of `herdr-app/defaults/icons`), embedded, and what draws them: a one-colour glyph takes the colour it sits in (`tint`), a brand
-//! mark keeps its own, rasterised through rune's `ImageCache`, once per icon, colour and size; and the glyph of a walkthrough's node ([`kind`]). The interface icons rundr draws itself and
+//! mark keeps its own, rasterised through rune's `ImageCache`, once per icon, colour and size. The interface icons rundr draws itself and
 //! the file badges are the foundation's (`rundr_ui::icons`).
 
-use rune::{Icon, Image, ImageCache};
-use rune_theme_opencode::icons as ic;
-use rundr_ui::icons::{KIND_ACTOR, KIND_DATA, KIND_FUNCTION, KIND_MODULE};
+use rune::{Image, ImageCache};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -86,19 +84,3 @@ impl Icons {
 // (`tests::no_icon_here_is_one_opencode_draws`), and is drawn on the pixel grid it is shown at, so its strokes land on
 // device pixels at scale 1: every stroke on half units (a one-pixel line on one pixel row at scale 1, two whole pixels
 // at scale 2), 45 degree runs through pixel centres and circles with whole-unit extremes.
-
-/// The glyph in the corner of a node of `kind`: OpenCode's icon where it has one of that meaning, rundr's own where not.
-pub fn kind(kind: rundr_explain::model::NodeKind) -> &'static Icon {
-    use rundr_explain::model::NodeKind;
-    match kind {
-        NodeKind::File => &ic::FILE_DOCUMENT,
-        NodeKind::Module => &KIND_MODULE,
-        NodeKind::Function => &KIND_FUNCTION,
-        NodeKind::Type => &ic::CODE,
-        NodeKind::Data => &KIND_DATA,
-        NodeKind::Actor => &KIND_ACTOR,
-        NodeKind::External => &ic::OUTLINE_SQUARE_ARROW,
-        NodeKind::Test => &ic::CHECK,
-        NodeKind::Config => &ic::SLIDERS,
-    }
-}

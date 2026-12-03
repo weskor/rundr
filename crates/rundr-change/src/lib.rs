@@ -35,6 +35,7 @@ pub mod tree;
 pub mod cover;
 pub mod dwell;
 pub mod fixture;
+pub mod fixture_commits;
 pub mod fixture_caveats;
 pub mod fixture_discuss;
 pub mod fixture_mermaid;

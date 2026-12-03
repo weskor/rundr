@@ -91,11 +91,11 @@ impl FilesHost for Rundr {
     }
 
     fn ask_edit(&self) -> &TextEdit {
-        &self.changes.ask_edit
+        &self.changes.review.ask_edit
     }
 
     fn ask_edit_mut(&mut self) -> &mut TextEdit {
-        &mut self.changes.ask_edit
+        &mut self.changes.review.ask_edit
     }
 
     fn ask_agents(&self, space: &str) -> Vec<Agent> {

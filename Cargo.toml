@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/rundr-core", "crates/rundr-term", "crates/rundr-explain", "crates/rundr-automations", "crates/rundr-kernel", "crates/rundr-ui", "crates/rundr-settings", "crates/rundr-change", "crates/rundr-testkit", "crates/features/open-in", "crates/features/worktree", "crates/features/tips", "crates/features/dictation", "crates/features/rewind", "crates/features/find-files", "crates/features/files", "crates/features/automations-ui", "crates/features/settings", "crates/features/terminal-safety", "crates/features/overview", "app"]
+members = ["crates/rundr-core", "crates/rundr-term", "crates/rundr-explain", "crates/rundr-automations", "crates/rundr-kernel", "crates/rundr-ui", "crates/rundr-settings", "crates/rundr-change", "crates/rundr-testkit", "crates/features/open-in", "crates/features/worktree", "crates/features/tips", "crates/features/dictation", "crates/features/rewind", "crates/features/find-files", "crates/features/files", "crates/features/automations-ui", "crates/features/settings", "crates/features/terminal-safety", "crates/features/overview", "crates/features/walkthrough", "crates/features/review", "app"]
 
 [workspace.package]
 edition = "2024"
@@ -29,6 +29,8 @@ rundr-feature-automations-ui = { path = "crates/features/automations-ui" }
 rundr-feature-settings = { path = "crates/features/settings" }
 rundr-feature-terminal-safety = { path = "crates/features/terminal-safety" }
 rundr-feature-overview = { path = "crates/features/overview" }
+rundr-feature-walkthrough = { path = "crates/features/walkthrough" }
+rundr-feature-review = { path = "crates/features/review" }
 # herdr-app's terminal core, pinned. To build against a local herdr-app checkout, put this in your own untracked
 # ~/.cargo/config.toml (or pass it with `cargo --config`), never in the repo:
 #   [patch."https://github.com/herdrdev/herdr-app"]

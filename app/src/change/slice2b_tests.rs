@@ -61,11 +61,11 @@ fn escape_closes_the_send_preview_and_sends_nothing_and_the_keys_are_the_view_s(
     assert!(rt.state.overlays.iter().any(|o| matches!(o, Overlay::SendReview)), "the preview is open");
     // Enter does not send: only the one filled button does.
     press(&mut rt, Key::Enter);
-    assert!(rt.state.changes.send.as_ref().is_some_and(|s| !s.working()), "Enter does not send");
+    assert!(rt.state.changes.review.send.as_ref().is_some_and(|s| !s.working()), "Enter does not send");
     assert!(rt.state.overlays.iter().any(|o| matches!(o, Overlay::SendReview)), "and the preview is still there");
     press(&mut rt, Key::Escape);
     assert!(rt.state.overlays.is_empty(), "Escape closes it");
-    assert!(rt.state.changes.send.is_none(), "nothing was sent");
+    assert!(rt.state.changes.review.send.is_none(), "nothing was sent");
     assert!(rt.state.change_has_keys());
 }
 

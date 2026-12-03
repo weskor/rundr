@@ -25,7 +25,7 @@ mod smoke_tests;
 #[cfg(test)]
 mod tests;
 
-use crate::change::ext::*;
+use rundr_feature_review::traits::*;
 use crate::hosts::Registry;
 use crate::state::Rundr;
 use rune::{Anim, Cx, El, col, row, text};
@@ -98,7 +98,8 @@ pub fn start(s: &mut Rundr, name: &str) {
         build(s);
         // The code view of the Changes view is brought up to date with its model by the poll; a story is drawn before one.
         for v in s.changes.values_mut() {
-            v.code_sync(true);
+            v.code_sync();
+            rundr_feature_walkthrough::traits::ExcerptExt::walk_sync(v, true);
         }
     }
     if let Some(setup) = story.setup {

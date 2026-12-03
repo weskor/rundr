@@ -1,8 +1,8 @@
 # path | phase flags | the behaviour: the bool fields in a phase's name (pending, loading, running, checking, ...) left in non-test code of app/src. They are the inventory's
 # flag-encoded behaviours that are not machines yet. A new one fails; a conversion lowers its file's number: scripts/guardrails.sh machines --update.
-app/src/change/commitpick.rs | 1 | the source picker's listing: open and done (convert with the review source)
-app/src/change/diagram.rs | 1 | the diagram's own draw loop: playing is a clock, no modes (leave)
-app/src/change/excerpt.rs | 1 | a stale excerpt: derived from the diff, no mode (leave)
+crates/features/review/src/commitpick.rs | 1 | the source picker's listing: open and done (convert with the review source)
+crates/features/walkthrough/src/diagram.rs | 1 | the diagram's own draw loop: playing is a clock, no modes (leave)
+crates/features/walkthrough/src/excerpt.rs | 1 | a stale excerpt: derived from the diff, no mode (leave)
 app/src/change/notices.rs | 1 | a notice's busy mark: derived each frame from the view (leave)
 app/src/core_sync.rs | 1 | a fact about a terminal's folder, not a phase (leave)
 app/src/folders.rs | 1 | the folder watcher's one start (leave)

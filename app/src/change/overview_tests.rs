@@ -2,7 +2,6 @@
 //! press opens, the modes' keys, the states of a request that is loading, failed or not there, and what the schedule of reads does for the page.
 //! The geometry keys (`]c`, `[c`, `gg`, `G`, scrolling) need frames that apply scrolls: `app/tests/change.rs` drives them through the binary.
 
-
 use super::tests::{press, runtime, scene, without_code_marks};
 use crate::state::Rundr;
 use rune::{Runtime, Tx};

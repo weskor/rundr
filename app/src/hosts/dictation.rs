@@ -38,11 +38,11 @@ impl DictationHost for Rundr {
         if self.page.open && self.page.search.focused {
             return Some(&mut self.page.search);
         }
-        if self.changes.ask_edit.focused {
-            return Some(&mut self.changes.ask_edit);
+        if self.changes.review.ask_edit.focused {
+            return Some(&mut self.changes.review.ask_edit);
         }
-        if self.changes.search_edit.focused {
-            return Some(&mut self.changes.search_edit);
+        if self.changes.review.search_edit.focused {
+            return Some(&mut self.changes.review.search_edit);
         }
         None
     }

@@ -1,7 +1,8 @@
 //! What the window's poll does for the Changes view, and how the view's state reaches the disk: the poll itself (held keys, dwell, the walkthrough's
 //! clock, the panning), the cursor and mode written to `ui.json`, and the coverage and notes written after their debounce or at once.
 
-use super::ext::*;
+use rundr_feature_review::traits::*;
+use rundr_feature_walkthrough::traits::*;
 use rundr_change::Mode;
 use crate::state::Rundr;
 use rune::Tx;
@@ -41,7 +42,7 @@ impl Rundr {
             v.unwatch();
             v.lesson.walk.pause(now);
             v.lesson.walk.unwatch();
-            v.views.pan.forget();
+            v.views.walk.pan.forget();
         }
         if let Some(id) = front {
             let fired = self.changes.get_mut(&id).and_then(|v| v.nav.seq.lapse(now));
@@ -87,7 +88,8 @@ impl Rundr {
         }
         let play = !self.walk_is_read();
         for v in self.changes.values_mut() {
-            changed |= v.code_sync(play);
+            changed |= v.code_sync();
+            changed |= v.walk_sync(play);
         }
         if let Some(id) = self.change_front().map(str::to_owned) {
             self.walk_follow(&id, tx);
@@ -104,7 +106,7 @@ impl Rundr {
     }
 
     /// Writes the cursor and mode of the front view into `ui.change`, to be saved a moment later.
-    pub(super) fn change_remember(&mut self, tx: &mut Tx) {
+    pub(crate) fn change_remember(&mut self, tx: &mut Tx) {
         let Some(id) = self.change_front().map(str::to_owned) else { return };
         self.change_tree_follow(&id, tx);
         let Some(v) = self.changes.get_mut(&id) else { return };

@@ -9,29 +9,29 @@ use rundr_change::Mode;
 use crate::state::Rundr;
 use rune::{Runtime, Tx};
 
-pub(super) fn view(s: &Rundr) -> &ChangeView {
+pub(crate) fn view(s: &Rundr) -> &ChangeView {
     &s.changes["sp1"]
 }
 
 /// What the window does each frame of the clock: the models' poll, which brings the code view up to date.
-pub(super) fn settle(s: &mut Rundr) {
+pub(crate) fn settle(s: &mut Rundr) {
     let mut tx = Tx::default();
     s.poll_change_at(1.0, &mut tx);
 }
 
-pub(super) fn window(name: &str, scene_name: &str) -> Rundr {
+pub(crate) fn window(name: &str, scene_name: &str) -> Rundr {
     let mut s = scene(name, scene_name);
     settle(&mut s);
     s
 }
 
-pub(super) fn act(s: &mut Rundr, act: Act) {
+pub(crate) fn act(s: &mut Rundr, act: Act) {
     let mut tx = Tx::default();
     s.change_act(act, &mut tx);
     settle(s);
 }
 
-pub(super) fn has(rt: &Runtime<Rundr>, key: &str) -> bool {
+pub(crate) fn has(rt: &Runtime<Rundr>, key: &str) -> bool {
     rt.elements().iter().any(|e| e.key.as_deref() == Some(key))
 }
 
@@ -57,6 +57,6 @@ fn no_key_and_no_menu_entry_starts_a_generation_or_a_send_by_itself() {
         s.overlays.clear();
         s.changes.get_mut("sp1").unwrap().reset_layers();
         assert!(!view(&s).lesson.generation.running(), "{key} did not start a generation");
-        assert!(s.changes.send.is_none(), "{key} did not send");
+        assert!(s.changes.review.send.is_none(), "{key} did not send");
     }
 }

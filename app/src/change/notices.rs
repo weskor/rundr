@@ -3,9 +3,9 @@
 //!
 //! | notice | chip | style | popover |
 //! |---|---|---|---|
-//! | the branch has newer commits ([`super::refresh`]) | `Newer commits` | caveat | the sentence and `Refresh` |
+//! | the branch has newer commits ([`rundr_feature_review::refresh`]) | `Newer commits` | caveat | the sentence and `Refresh` |
 //! | the walkthrough was written for another range or other instructions ([`super::stale`]) | `Walkthrough out of date`, `Instructions changed` | caveat | the figures and `Regenerate walkthrough` |
-//! | the disk moved on under a note or a selection ([`super::uncommitted`]) | `Changed on disk` | caveat | the sentence and `Refresh` |
+//! | the disk moved on under a note or a selection ([`rundr_feature_review::uncommitted`]) | `Changed on disk` | caveat | the sentence and `Refresh` |
 //! | the request merges into another branch than the view compares with ([`super::request`]) | `merges into develop` | neutral | the sentence |
 //!
 //! Each chip opens the one popover (`popover::anchored` pieces of the kit: `Popover`, with the modal that takes Escape and an outside press), which lists every
@@ -24,7 +24,6 @@ use rune::{Cursor, El, Tx, col, el, icon, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
 use rune_theme_opencode::icons as ic;
 use serde_json::Value;
-
 
 /// The popover's key; its trigger (the group of chips) is `change-notices-trigger`.
 pub const POPOVER: &str = "change-notices";
@@ -79,7 +78,7 @@ impl Action {
         match self {
             Action::Refresh => REFRESH,
             Action::Reload => RELOAD,
-            Action::Regenerate => super::stale::REWRITE,
+            Action::Regenerate => rundr_feature_walkthrough::stale::REWRITE,
         }
     }
 
@@ -117,19 +116,19 @@ pub fn list(s: &Rundr, v: &ChangeView, space: &str) -> Vec<Notice> {
     if !v.ready_to_read() {
         return out;
     }
-    if let Some((detail, busy)) = super::refresh::notice(v.all_ref()) {
+    if let Some((detail, busy)) = rundr_feature_review::refresh::notice(v.all_ref()) {
         let chip = if busy { "Refreshing\u{2026}" } else { "Newer commits" };
         out.push(Notice { kind: Kind::Newer, key: NEWER, chip: chip.to_owned(), title: "Newer commits available".to_owned(), detail: vec![detail], caveat: true, action: (!busy).then_some(Action::Refresh), busy });
     }
     // The Walkthrough says it in the step list (a 32 pt row), not in a chip.
     if v.on_range()
         && v.mode != Mode::Walkthrough
-        && let Some((chip, detail)) = super::stale::notice(v, crate::change::instructions::changed(v, s))
+        && let Some((chip, detail)) = rundr_feature_walkthrough::stale::notice(v, rundr_feature_walkthrough::instructions::changed(v, s))
     {
         let running = v.lesson.generation.running();
         out.push(Notice { kind: Kind::Walkthrough, key: STALE, chip: chip.to_owned(), title: chip.to_owned(), detail, caveat: true, action: (!running).then_some(Action::Regenerate), busy: false });
     }
-    if let Some(detail) = super::uncommitted::notice(v) {
+    if let Some(detail) = rundr_feature_review::uncommitted::notice(v) {
         out.push(Notice { kind: Kind::Disk, key: DISK, chip: "Changed on disk".to_owned(), title: "Changed on disk".to_owned(), detail: vec![detail.to_owned()], caveat: true, action: Some(Action::Reload), busy: false });
     }
     // Review is where "vs origin/main" is said: the notice stands next to it.

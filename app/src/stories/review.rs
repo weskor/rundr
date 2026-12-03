@@ -2,7 +2,8 @@
 
 use super::{Ctx, Story};
 use crate::change::ChangeView;
-use crate::change::{diff, stepsview};
+use rundr_feature_review::diff;
+use rundr_feature_walkthrough::stepsview;
 use rundr_settings::WalkLayout;
 use rune::{El, col, el, row};
 use rundr_ui::tokens::border::Borders as _;
@@ -50,7 +51,7 @@ fn step_rows(ctx: &Ctx, _layer: &mut Vec<El>) -> El {
 
 fn summary(ctx: &Ctx, layer: &mut Vec<El>) -> El {
     let Some((_, v)) = front(ctx) else { missing("story-summary", "a Changes view") };
-    layer.extend(crate::change::summary::dialog(ctx.s, v, ctx.p, 0));
+    layer.extend(rundr_feature_review::summary::dialog(ctx.s, v, ctx.p, 0));
     el().key("story-summary").size(1.0, 1.0)
 }
 

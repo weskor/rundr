@@ -59,6 +59,15 @@ pub mod radius {
 
 /// Floating surfaces. The dialogs are OpenCode's presets (`dialog`: their widths, paddings and corners are the preset's); what is a scale name here is how far the
 /// window's edge is from one, and so how tall it gets (the popovers under the header are held to it too).
+/// The bars of a Changes view's card: the header, the toolbar, the tree's head and the steps' head are `BAR_H` tall on `BAR_PAD`; a row of a list and a control are `ROW_H`.
+pub mod bar {
+    /// A bar (the header, the toolbar, the tree's head), a row of a list, and a control.
+    pub const BAR_H: f32 = opencode_ui::panel_chrome::BAR_H;
+    pub const ROW_H: f32 = opencode_ui::panel_chrome::ROW_H;
+    /// A bar's inset.
+    pub const BAR_PAD: f32 = 12.0;
+}
+
 pub mod dialog {
     use super::space;
     /// The window's edge is at least this far from a dialog on each side; a dialog is at most the window less twice this high.

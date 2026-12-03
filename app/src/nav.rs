@@ -18,7 +18,7 @@
 //! - **Going is not visiting.** Back and Forward make the app go somewhere (`Effect::Go`) and the next observation settles the traversal: the stack is not
 //!   touched by the arrival (`Going`), and a second Back before it has arrived goes on from the target.
 
-use crate::change::ext::*;
+use rundr_feature_review::traits::*;
 use crate::state::Rundr;
 use serde_json::{Value, json};
 

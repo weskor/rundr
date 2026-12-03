@@ -2,6 +2,8 @@
 //! them (`run`), each producing what it made or why not. Ported from herdr-app's `window.rs`
 //! (`run_as`, `dispatch`, the creating helpers) without the mod and layout commands.
 
+use rundr_feature_review::traits::*;
+use rundr_feature_walkthrough::traits::*;
 use crate::change::{CHANGES_TAB, Place};
 use rundr_change::Mode;
 use rundr_settings::seq::Act;
@@ -1044,7 +1046,7 @@ impl Rundr {
             }
             "change.walk" => {
                 let to = arg(a, "to").unwrap_or_default();
-                if crate::change::playback::WalkAct::parse(to).is_none() {
+                if rundr_feature_walkthrough::playback::WalkAct::parse(to).is_none() {
                     return self.fail(format!("change.walk: no such action {to:?}: layout, layout-read, layout-play, map, steps, up, down, play, next, previous, replay, faster, slower, speed, mute, open, pan-left, pan-right, pan-up, pan-down, recentre, code-grow, code-shrink, code-auto, here"));
                 }
                 if self.change_front().is_none() {

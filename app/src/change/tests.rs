@@ -1,12 +1,14 @@
 //! The Change view: the parsers agree, a view over a big patch builds only what is on screen, and what a person does
 //! to a view (open a bar, press a header, search, fold) does what the rows say.
 
-use super::ext::*;
+use rundr_change::{Want, index_file};
+use rundr_feature_review::traits::*;
+use rundr_feature_walkthrough::traits::*;
 use rundr_change::blobs::Blobs;
 use rundr_change::fixture;
 use rundr_change::rows::Row;
 use super::*;
-use crate::change::files::FilesExt;
+use rundr_feature_review::files::FilesExt;
 use rundr_change::blobs;
 use rundr_change::cover;
 use rundr_change::steps;
@@ -23,7 +25,7 @@ use rundr_explain::coverage::is_countable;
 
 /// What `m` did before the view ticked whole files only: marks (or takes the mark off) the hunk the cursor is on. The coverage rules the tests are about
 /// are the same through it.
-pub(super) fn mark_hunk(v: &mut ChangeView, now: f64) -> Result<(), String> {
+pub(crate) fn mark_hunk(v: &mut ChangeView, now: f64) -> Result<(), String> {
     let Some(row) = v.row(v.nav.cursor) else { return Ok(()) };
     let Some(file) = index_file(&v.subject.index, &v.body.file_map, row.file()) else { return Ok(()) };
     if !is_countable(file) {
@@ -160,7 +162,7 @@ fn a_rename_a_deletion_a_missing_final_line_break_binary_and_mode_only_agree() {
 
 // ---- a view -----------------------------------------------------------------------------------------
 
-pub(super) fn loaded() -> Loaded {
+pub(crate) fn loaded() -> Loaded {
     Loaded { change: fixture::change(), patch: fixture::patch(), index: fixture::index(), blobs: fixture::blobs(), session: None, warning: None, extra: Default::default() }
 }
 
@@ -311,7 +313,7 @@ fn the_cursor_survives_as_an_anchor_through_a_restart() {
 // ---- a window ------------------------------------------------------------------------------------------
 
 /// A window over its own folder, empty.
-pub(super) fn state(name: &str) -> Rundr {
+pub(crate) fn state(name: &str) -> Rundr {
     let _ = std::fs::remove_dir_all(home(name));
     restart(name)
 }
@@ -322,19 +324,19 @@ thread_local! {
 }
 
 /// The folder of the window `name` of this test: made empty on first use, and the same one after, so a restart finds what was left.
-pub(super) fn home(name: &str) -> std::path::PathBuf {
+pub(crate) fn home(name: &str) -> std::path::PathBuf {
     HOMES.with(|homes| homes.borrow_mut().entry(name.to_owned()).or_insert_with(|| rundr_testkit::tmp::Tmp::new(&format!("change-{name}"))).to_path_buf())
 }
 
 /// A window over a folder as it was left: what a restart is.
-pub(super) fn restart(name: &str) -> Rundr {
+pub(crate) fn restart(name: &str) -> Rundr {
     std::fs::create_dir_all(home(name)).unwrap();
     rundr_settings::set_test_home(home(name));
     let app = rune::App::new(AppSpec::new("test", (1.0, 1.0), || unreachable!("tests never open a window"), |_: &Rundr, _: &mut rune::Cx<Rundr>| rune::el()));
     Rundr::new(Host { handle: app.handle() })
 }
 
-pub(super) fn scene(name: &str, scene: &str) -> Rundr {
+pub(crate) fn scene(name: &str, scene: &str) -> Rundr {
     let mut s = state(name);
     let (_, build) = crate::scenes::table().iter().find(|(n, _)| *n == scene).unwrap();
     build(&mut s);
@@ -355,7 +357,7 @@ fn a_space_on_another_machine_has_no_view_and_says_so() {
     assert!(said.iter().any(|t| t == "Changes are read on this computer only"), "{said:?}");
 }
 
-pub(super) fn runtime(s: Rundr, size: (f32, f32)) -> Runtime<Rundr> {
+pub(crate) fn runtime(s: Rundr, size: (f32, f32)) -> Runtime<Rundr> {
     let text = rune::text::TextSystem::new(rune_theme_opencode::FONTS, rune_theme_opencode::FAMILIES);
     let mut rt = Runtime::with_text(s, crate::views::view, size, Env::new(true, 1.0), text);
     // The window's poll brings the code view up to date with the model each frame.
@@ -365,7 +367,7 @@ pub(super) fn runtime(s: Rundr, size: (f32, f32)) -> Runtime<Rundr> {
 
 /// An element's text without the marks the kit puts around inline code: the thin spaces it padded the code with, and the bidi isolate marks
 /// (U+2066 to U+2069) that make code a left-to-right unit since the isolate change (rune 2026-11-10 "inline code is a left-to-right isolate").
-pub(super) fn without_code_marks(text: &str) -> String {
+pub(crate) fn without_code_marks(text: &str) -> String {
     text.replace(|c| matches!(c, '\u{202f}' | '\u{2066}'..='\u{2069}'), "")
 }
 
@@ -518,7 +520,7 @@ fn a_view_over_sixteen_thousand_lines_builds_only_what_is_on_screen_in_the_unifi
 
 // ---- a real repository ----------------------------------------------------------------------------------------
 
-pub(super) fn git(dir: &std::path::Path, args: &[&str]) -> String {
+pub(crate) fn git(dir: &std::path::Path, args: &[&str]) -> String {
     let out = std::process::Command::new("git")
         .args(["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null"])
         .args(args)
@@ -536,7 +538,7 @@ fn numbered(n: u32) -> String {
 }
 
 /// A worktree on a branch three commits ahead of `origin/main`, made with git in a temporary folder: no network.
-pub(super) fn worktree(name: &str) -> (rundr_testkit::tmp::Tmp, std::path::PathBuf) {
+pub(crate) fn worktree(name: &str) -> (rundr_testkit::tmp::Tmp, std::path::PathBuf) {
     let root = rundr_testkit::tmp::Tmp::new(&format!("change-git-{name}"));
     let (origin, main, wt) = (root.join("origin.git"), root.join("main"), root.join("wt"));
     git(&root, &["init", "--bare", "-b", "main", origin.to_str().unwrap()]);
@@ -673,7 +675,7 @@ fn a_load_answers_the_view_that_asked_and_an_older_answer_is_dropped() {
 // ---- reading: coverage, its saving, the steps ------------------------------------------------------------------------
 
 /// A key as the window hands it to the view.
-pub(super) fn press(s: &mut Rundr, name: &str, tx: &mut Tx) -> bool {
+pub(crate) fn press(s: &mut Rundr, name: &str, tx: &mut Tx) -> bool {
     let key = match name {
         "Enter" => rune::Key::Enter,
         n => rune::Key::Text(n.to_owned()),
@@ -683,13 +685,13 @@ pub(super) fn press(s: &mut Rundr, name: &str, tx: &mut Tx) -> bool {
 
 /// `change-review` with the rows 0 to 8 in sight (the file's header, the bar, the first hunk's header and its first five
 /// lines: the changed ones are the 4th and 5th of the hunk), as the list would report them.
-pub(super) fn reading(name: &str) -> Rundr {
+pub(crate) fn reading(name: &str) -> Rundr {
     let mut s = scene(name, "change-review");
     assert!(s.change_visible("sp1", 0..9));
     s
 }
 
-pub(super) fn seen(s: &Rundr) -> u32 {
+pub(crate) fn seen(s: &Rundr) -> u32 {
     s.changes["sp1"].total().lines_seen
 }
 
@@ -976,7 +978,7 @@ fn a_file_buffer_marks_the_added_lines_parks_the_diff_and_never_touches_coverage
 
 // ---- the walkthrough player ---------------------------------------------------------------------------------------------
 
-use super::playback::WalkAct;
+use rundr_feature_walkthrough::playback::WalkAct;
 use rundr_change::steps::Check;
 use rundr_change::walk::{self, Arrival};
 
@@ -1029,7 +1031,7 @@ fn review_8_a_step_whose_line_range_is_far_outside_its_hunk_marks_expands_and_sc
     let seen = v.reading.cover.file().hunks[&hunk_id].seen.clone();
     assert!(!seen.is_empty() && seen.iter().all(|i| (*i as usize) < lines), "{seen:?} in a hunk of {lines} lines");
     // The code panel's height is the hunk's lines, and `u32::MAX - 0 + 1` does not happen.
-    v.views.code.play.scroll.set([0.0, lines as f32 * opencode_code_view::LINE_H, 100.0]);
+    v.views.walk.play.scroll.set([0.0, lines as f32 * opencode_code_view::LINE_H, 100.0]);
     v.scroll_code(true, false, &mut tx);
     assert!(v.lesson.walk.code_y.is_finite() && v.lesson.walk.code_y <= lines as f32 * opencode_code_view::LINE_H, "{}", v.lesson.walk.code_y);
     // Opening it in Review is held to the hunk too.
@@ -1180,10 +1182,10 @@ mod composer {
     fn c_on_a_focused_line_of_the_read_page_writes_a_note_in_the_same_store_with_the_right_path_and_line() {
         let mut s = scene("composer-read", "change-read");
         let mut tx = Tx::default();
-        s.read_cursor_to(super::super::read::Stop::Line(0, 0));
+        s.read_cursor_to(rundr_feature_walkthrough::read::Stop::Line(0, 0));
         s.read_note("sp1", &mut tx);
         assert!(s.changes["sp1"].writing.compose.is_some(), "the composer opens under the line");
-        s.changes.note_edit = rune::TextEdit::new("Is the tilde only for removals?");
+        s.changes.review.note_edit = rune::TextEdit::new("Is the tilde only for removals?");
         s.change_compose_add(&mut tx);
         let v = &s.changes["sp1"];
         assert!(v.writing.compose.is_none() && v.writing.notes.count() == 1);

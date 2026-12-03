@@ -2,7 +2,7 @@
 //! of a hunk with no separator above it, the Changes view's setting, files that have no lines, and a narrow window. What is drawn in pixels (the tint of a
 //! line a note is on, the grey badge of a file) is read back from a picture in `app/tests/next.rs`.
 
-use super::ext::*;
+use rundr_feature_review::traits::*;
 use rundr_settings::seq::Act;
 use rundr_change::rows::Row;
 use super::tests::runtime;

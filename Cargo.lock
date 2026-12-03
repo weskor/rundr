@@ -3230,10 +3230,12 @@ dependencies = [
  "rundr-feature-find-files",
  "rundr-feature-open-in",
  "rundr-feature-overview",
+ "rundr-feature-review",
  "rundr-feature-rewind",
  "rundr-feature-settings",
  "rundr-feature-terminal-safety",
  "rundr-feature-tips",
+ "rundr-feature-walkthrough",
  "rundr-feature-worktree",
  "rundr-kernel",
  "rundr-settings",
@@ -3271,6 +3273,7 @@ dependencies = [
 name = "rundr-change"
 version = "0.0.0"
 dependencies = [
+ "opencode-code-view",
  "pulldown-cmark",
  "rundr-automations",
  "rundr-core",
@@ -3407,6 +3410,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "rundr-feature-review"
+version = "0.0.0"
+dependencies = [
+ "opencode-code-view",
+ "opencode-ui",
+ "rundr-automations",
+ "rundr-change",
+ "rundr-core",
+ "rundr-explain",
+ "rundr-kernel",
+ "rundr-settings",
+ "rundr-testkit",
+ "rundr-ui",
+ "rune",
+ "rune-kit",
+ "rune-theme-opencode",
+ "serde_json",
+]
+
+[[package]]
 name = "rundr-feature-rewind"
 version = "0.0.0"
 dependencies = [
@@ -3463,6 +3486,26 @@ dependencies = [
  "rundr-ui",
  "rune",
  "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "rundr-feature-walkthrough"
+version = "0.0.0"
+dependencies = [
+ "opencode-code-view",
+ "opencode-ui",
+ "rundr-automations",
+ "rundr-change",
+ "rundr-core",
+ "rundr-explain",
+ "rundr-kernel",
+ "rundr-settings",
+ "rundr-testkit",
+ "rundr-ui",
+ "rune",
+ "rune-kit",
+ "rune-theme-opencode",
  "serde_json",
 ]
 

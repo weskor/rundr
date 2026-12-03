@@ -1,12 +1,13 @@
 //! The scenes of the "Since" sources (`since-*`) and of the notes sent to the agent (`tell-*`): the Changes view over the fixed change of
-//! three commits, the working tree read against a snapshot of it (`change::fixture_commits::loaded_since`: no git, no disk of the repository), and the notes of the
+//! three commits, the working tree read against a snapshot of it (`rundr_change::fixture_commits::loaded_since`: no git, no disk of the repository), and the notes of the
 //! `change-notes` scene typed into an agent. A scene calls no model and no forge, and nothing is typed anywhere: the agent is a record in the scene's listing.
 
 use super::*;
 use rundr_change::commits::Source;
-use crate::change::fixture_commits::{self, SinceShape};
+use rundr_change::fixture_commits::{self, SinceShape};
 use rundr_explain::snapshot::Kind;
-use crate::change::{ChangeView, Panel};
+use crate::change::ChangeView;
+use rundr_change::layers::Panel;
 use serde_json::json;
 
 /// The change of three commits as All changes, the uncommitted changes and both snapshots known, with the working tree read since the snapshot of `kind` as
@@ -59,7 +60,7 @@ pub fn menu(s: &mut Rundr) {
     v.subject.worktree = fixture_commits::worktree_state(&root);
     v.subject.worktree.since = fixture_commits::since_state(&root, SinceShape::Some);
     s.changes.insert("sp1".into(), v);
-    s.changes.commits_pick.open();
+    s.changes.review.commits_pick.open();
 }
 
 /// The same with no snapshot recorded yet: both rows say so and are off.

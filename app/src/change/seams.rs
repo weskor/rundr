@@ -18,3 +18,8 @@ pub fn dwell_secs() -> f64 {
 pub fn line_secs() -> f64 {
     dwell::secs_from(crate::scenes::seam("RUNDR_EXPLAIN_DWELL_LINE_MS").as_deref())
 }
+
+/// Where the generator looks for `claude` (`RUNDR_TEST_CLAUDE_DIR`: a folder that is its whole `PATH` and `HOME`), only for a scene or a test; none otherwise (see `rundr_change::generate::env_from`).
+pub fn claude_env() -> Option<Vec<(String, String)>> {
+    rundr_change::generate::env_from(crate::scenes::seam(rundr_change::generate::CLAUDE_DIR_VAR))
+}

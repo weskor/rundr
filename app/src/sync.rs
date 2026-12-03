@@ -2,6 +2,8 @@
 //! for what's visible, seen marks, the saved view, keyboard focus), and the frame `poll`
 //! that watches settings.json and keys.json (live reload), toasts and the clock.
 
+use rundr_feature_review::traits::*;
+use rundr_feature_walkthrough::traits::*;
 use rundr_settings::{Settings};
 use crate::state::Rundr;
 use rune::Tx;
@@ -36,7 +38,10 @@ impl Rundr {
         if self.tracker.track(&rows, rundr_core::model::now_ms()) || self.tracker.prune_pins(&self.kids()) {
             self.save_tracker();
         }
-        self.since_observe(&rows);
+        // A snapshot for the space of each agent that stopped working ("Since…").
+        for space in self.tracker.stops(&rows) {
+            self.since_take(&space, rundr_explain::snapshot::Kind::Stopped);
+        }
         let kids = self.kids();
         if crate::agents::forget_ended(&mut self.ui.agents_open, &kids) {
             self.save_ui();

@@ -10,14 +10,6 @@ pub use rundr_kernel::registry::Area;
 /// The areas that come before the features' (a scene belongs to the first area that names it: the narrow ones first).
 const FIRST: &[Area] = &[
     Area { name: "terminal", about: "the terminal: paste and link confirmations, find, prompt marks", paths: &["crates/rundr-term/", "crates/features/terminal-safety/", "app/src/term", "app/src/paste.rs"], scenes: &["term-*"], stories: &[] },
-    Area { name: "diagrams", about: "the walkthrough's diagrams: the stage, the pan, the caps", paths: &["app/src/change/diagram/", "app/src/change/mermaid", "app/src/change/pan.rs"], scenes: &["*-read-diagram*", "*-overview-diagram"], stories: &[] },
-    Area {
-        name: "walkthrough",
-        about: "the walkthrough: player, steps, read, rest, generating, stale and failed",
-        paths: &["app/src/change/walk", "app/src/change/read", "app/src/change/generate/", "app/src/change/plan/", "app/src/change/rest", "app/src/change/steps.rs", "app/src/change/stale.rs", "app/src/speech/"],
-        scenes: &["change-walk*", "change-read*", "change-rest", "change-steps*", "change-spaces-steps", "change-generating", "change-plan", "change-stale-walk", "change-auth-failed", "change-replace-confirm", "read-rich-*"],
-        stories: &[],
-    },
     Area {
         name: "dialogs",
         about: "dialogs, sheets and menus: confirmations, sends, composers, worktree, open in, machines",
@@ -31,13 +23,6 @@ const FIRST: &[Area] = &[
 const LAST: &[Area] = &[
     Area { name: "settings", about: "the Settings page", paths: &["crates/features/settings/", "app/src/settings_page/", "crates/rundr-settings/", "app/src/theme_picker.rs"], scenes: &["settings*"], stories: &[] },
     Area { name: "automations", about: "the Automations page", paths: &["crates/features/automations-ui/", "app/src/automations", "app/src/scenes/automations.rs", "crates/rundr-automations/"], scenes: &["automations*"], stories: &["Automations"] },
-    Area {
-        name: "changes",
-        about: "the Changes view: review, tree, overview, discussion, notes, since, summary",
-        paths: &["app/src/change/", "crates/rundr-explain/", "vendor/opencode/crates/opencode-code-view/"],
-        scenes: &["change-*", "since-*", "requests-*"],
-        stories: &["Review"],
-    },
     Area {
         name: "shell",
         about: "the window: titlebar, tabs, sidebar, panes, palette, toasts, empty states, agents",

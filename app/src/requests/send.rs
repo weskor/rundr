@@ -7,6 +7,7 @@
 //!
 //! One machine per send (a ticket). A dialog is asked for one at a time: the next waits behind it.
 
+use rundr_feature_review::traits::*;
 use std::collections::{HashMap, VecDeque};
 use std::sync::mpsc::{Receiver, Sender, channel};
 

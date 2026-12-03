@@ -7,7 +7,8 @@ use super::{ChangeView, request};
 use rundr_ui::caveat;
 use rundr_change::{Load, Mode};
 use rundr_ui::buttons::leaves_keys;
-use super::frame::{BAR_H, BAR_PAD, busy};
+use super::frame::busy;
+use rundr_ui::layout::bar::{BAR_H, BAR_PAD};
 use rundr_ui::buttons::{CONTROL_H, icon_button};
 use crate::state::Rundr;
 use opencode_ui::palette::Pal;
@@ -98,7 +99,7 @@ fn notices(s: &Rundr, v: &ChangeView, p: &'static Pal, space: &str, layer: &mut 
     let chips = row().key("change-notices-trigger").child(super::notices::chips(nk, &notices, room));
     if s.changes.notices.is_open_for(space) {
         let body = col().key(super::notices::POPOVER).role("dialog").label("Notices").w(360.0).padding(12.0).child(super::notices::body(nk, &notices));
-        super::list::under(s, p, super::notices::POPOVER, "change-notices-trigger", Align::End, "Notices", body, |s: &mut Rundr| s.change_notices_close(), true, layer);
+        rundr_ui::list::under(s, p, super::notices::POPOVER, "change-notices-trigger", Align::End, "Notices", body, |s: &mut Rundr| s.change_notices_close(), true, layer);
     }
     Some(chips)
 }
@@ -121,13 +122,13 @@ fn walkthrough_marks(v: &ChangeView, p: &Pal) -> Vec<El> {
 /// The header: tabs, title, and at the right the notices (newer commits, a walkthrough out of date, files changed on disk: only while there are any, as
 /// the chips), the spinner, the menu and close. `layer` takes the menu's and the notices' popovers.
 pub fn build(s: &Rundr, v: Option<&ChangeView>, space: &str, layer: &mut Vec<El>) -> El {
-    let p = super::pal(s);
+    let p = rundr_feature_review::pal(s);
     let mode = v.map_or(Mode::Review, |v| v.mode);
     let empty = v.is_some_and(|v| matches!(v.all_ref().subject.load, Load::Empty));
     let ready = v.is_some_and(|v| v.ready_to_read());
     let files = v.filter(|_| ready).map(|v| v.body.diff.files().len()).filter(|n| *n > 0);
     // While a walkthrough is being written the tab says so, and how far it is: Writing... 2/5.
-    let (walk_name, walk) = super::states::tab(v);
+    let (walk_name, walk) = rundr_feature_walkthrough::states::tab(v);
     let tabs = row()
         .key("change-tabs")
         .gap(8.0)

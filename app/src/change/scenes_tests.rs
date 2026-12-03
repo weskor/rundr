@@ -2,7 +2,7 @@
 //! state of "Nothing since …" and its way back to All changes, the capped snapshot's mark and the row of a file whose copy was not kept, the preview of notes to the agent in
 //! both views (typed into an agent, copied where there is none, sent before), and the generated blocks of a Read page and of the Overview in the Changes view. The model behind them is in `since_tests`, `tellnotes_tests` and `richview_tests`.
 
-use super::fixture_commits::BIG_WORDS;
+use rundr_change::fixture_commits::BIG_WORDS;
 use super::tests::{runtime, scene};
 use crate::state::Rundr;
 use rune::{ElementInfo, Runtime, Tx};

@@ -2,11 +2,11 @@
 # Every one is a popover, a palette or a dropdown anchored to its control, or the peek surface, sized by its content or its own width (360, 640...):
 # none is a modal dialog of the Spec::new kind (all 20 of those take a preset). The right fix is OpenCode's own popover or LIST preset, not DialogSize.
 # Refresh with scripts/guardrails.sh dialog-size --update.
-app/src/change/filejump.rs | 1 | the file palette of the Changes view (OpenCode's LIST look, placed under the window's top)
+crates/features/review/src/filejump.rs | 1 | the file palette of the Changes view (OpenCode's LIST look, placed under the window's top)
 app/src/change/header.rs | 1 | the notices popover, 360 wide
-app/src/change/pop.rs | 1 | the notes popover
-app/src/change/source.rs | 1 | the source picker's popover
-app/src/change/stepsview.rs | 1 | the steps rail's popover, 360 wide
+crates/features/review/src/pop.rs | 1 | the notes popover
+crates/features/review/src/source.rs | 1 | the source picker's popover
+crates/features/walkthrough/src/stepsview.rs | 1 | the steps rail's popover, 360 wide
 app/src/views/overlays.rs | 1 | the peek surface (a header and a live terminal); the kit has no such surface
 app/src/views/palette.rs | 1 | the command palette (OpenCode's LIST look)
 crates/features/files/src/jump.rs | 1 | the Files pane's "Go to file" palette (LIST look)

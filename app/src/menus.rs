@@ -4,6 +4,7 @@
 //!
 //! Each opens at the press and runs the command the row names, the same command a key or the palette runs (`Rundr::run`).
 
+use rundr_feature_walkthrough::traits::*;
 use crate::state::Rundr;
 use opencode_ui::popup::{Item, Menu};
 use rune::Tx;
@@ -104,7 +105,7 @@ pub fn space(s: &mut Rundr, space: &str, request: bool, at: [f32; 2], tx: &mut T
     menu = if s.change_is_remote(space) { menu.width(400.0).item(Item::new("files", "Open files").enabled(false).note(rundr_feature_files::REMOTE)) } else { menu.item(Item::new("files", "Open files")) };
     // Only for a space whose repository is on this computer: the instructions are kept per repository.
     if s.instructions_repo(space).is_some() {
-        menu = menu.item(Item::new("instructions", crate::change::instructions::MENU_LABEL));
+        menu = menu.item(Item::new("instructions", rundr_feature_walkthrough::instructions::MENU_LABEL));
     }
     // A worktree is made on this computer, in a repository there: a space on another machine shows the row off with its reason, one outside git has none.
     if s.change_is_remote(space) {

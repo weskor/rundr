@@ -26,7 +26,7 @@ use rundr_explain::model::Cli;
 use std::path::Path;
 
 /// The key of the model group's heading, which "Choose model…" scrolls to.
-pub const SECTION: &str = "walkthrough-model";
+pub const SECTION: &str = rundr_feature_walkthrough::states::MODEL_SECTION;
 
 const AUTO: &str = "auto";
 const CLAUDE: &str = "claude-code";
@@ -76,7 +76,7 @@ impl Rundr {
         if crate::scenes::requested() || cfg!(test) {
             return;
         }
-        let (env, tmp) = rundr_change::plan::model_env(crate::change::generate::env_from_process().as_deref());
+        let (env, tmp) = rundr_change::plan::model_env(crate::change::seams::claude_env().as_deref());
         self.host.spawn("rundr-models", move |host| {
             let offer = read_offer(&env, &tmp);
             host.post(move |s: &mut Rundr, _tx: &mut Tx| s.offer_found(id, offer));

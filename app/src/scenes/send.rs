@@ -6,6 +6,7 @@
 //! * `send-refused-unknown`: a Claude Code that stopped reporting a status: "Type anyway" is offered, and the sentence of what to do about it.
 //! * `send-refused-shell`: the program that was an agent is a shell now: "This terminal is not a known agent", "Type anyway" offered.
 
+use rundr_feature_review::traits::*;
 use rune::Tx;
 use serde_json::json;
 
@@ -88,8 +89,8 @@ pub fn change_ask(s: &mut Rundr) {
     }
     v.ask = v.ask_review().ok().map(Ask::Prompt);
     s.changes.insert("sp1".into(), v);
-    s.changes.ask_edit = rune::TextEdit::new("Why is the section trimmed here and not where it is read?");
-    s.changes.ask_edit.focused = true;
+    s.changes.review.ask_edit = rune::TextEdit::new("Why is the section trimmed here and not where it is read?");
+    s.changes.review.ask_edit.focused = true;
 }
 
 /// Review with a question waiting for an agent to go to: the space has two (Claude Code on `t1`, Codex on `t2`), so "Which agent?" is open over it, the most recent

@@ -23,5 +23,7 @@ rundr-feature-settings | feature | The Settings page: its sections, search and r
 rundr-feature-terminal-safety | feature | What a paste and a link in terminal text may do before they reach anything (the paste rule and the two questions), and the find bar over a terminal
 rundr-feature-files | feature | The Files pane: a space's folder as a tree and its files in tabs, previews, the file jump, "ask the agent" about lines; reads and never writes
 rundr-feature-overview | feature | The Overview of the Changes view: the request, its checks, the discussion, the description and the commits of a change on one page, its keys, its scenes
+rundr-feature-walkthrough | feature | The Walkthrough mode of the Changes view: Read, Play, the steps and the rest, the figures, making a walkthrough, the person's instructions for it
+rundr-feature-review | feature | Review: the diff, the file tree and its filter, notes, threads and the composer, the sources, sending a review and telling the agent
 rundr-testkit | testkit | test helpers (scratch folders): a dev-dependency only
 rundr | app | the window and its wiring

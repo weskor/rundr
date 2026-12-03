@@ -4,9 +4,11 @@
 //! walkthrough…" asks first (its own dialog), "Send review…" opens the preview whose confirm button is the only thing that sends. The request's own
 //! settings (Refresh) are here too, since the Overview page has no controls of its own.
 
+use rundr_feature_review::traits::*;
 use rundr_change::options::{Opt, SPLIT_CRAMPED};
 use rundr_change::tree::followed;
 use super::ChangeView;
+use rundr_feature_walkthrough::traits::InstructionsActs;
 use rundr_change::Mode;
 use rundr_ui::buttons::icon_button;
 use rundr_ui::menu::cmd as row;
@@ -29,7 +31,7 @@ const OPTIONS_W: f32 = 264.0;
 
 /// The `⋯` button, which opens the menu under it. It does not take the keyboard, so however the menu closes the keys are the view's again.
 pub fn build(s: &Rundr) -> El {
-    let p = super::pal(s);
+    let p = rundr_feature_review::pal(s);
     let open = s.oc.popup.open_at(ANCHOR);
     icon_button(p, ANCHOR, &ic::OUTLINE_DOTS, "More", 28.0, open).expanded(open).menu_button(ANCHOR, |s: &mut Rundr, tx: &mut Tx| open_menu(s, tx))
 }
@@ -78,7 +80,7 @@ fn menu_of(s: &Rundr, v: Option<&ChangeView>, space: &str) -> Menu {
     menu = menu.item(row("regenerate", "Regenerate walkthrough\u{2026}", "", ready && on_range));
     // The walkthrough's model and the instructions it is written with: the dialogs its menu and its cards open.
     if on_range && s.instructions_repo(space).is_some() {
-        menu = menu.item(row("instructions", super::instructions::BUTTON_LABEL, "", true));
+        menu = menu.item(row("instructions", rundr_feature_walkthrough::instructions::BUTTON_LABEL, "", true));
     }
     menu = menu.item(row("model", "Walkthrough model\u{2026}", "", true));
     menu = menu.item(row("export", "Export notes", "", ready));
@@ -87,7 +89,7 @@ fn menu_of(s: &Rundr, v: Option<&ChangeView>, space: &str) -> Menu {
         menu = menu.separator().item(row("refresh", "Refresh request", "", true));
     }
     // What the toolbar has no room for at this width (see `review::Folded`), in the order it gave them up.
-    let gone = v.filter(|v| v.mode == Mode::Review && v.ready_to_read()).map(|v| super::review::folded(s, v, space)).unwrap_or_default();
+    let gone = v.filter(|v| v.mode == Mode::Review && v.ready_to_read()).map(|v| rundr_feature_review::review::folded(s, v, space)).unwrap_or_default();
     if gone.fold {
         menu = menu.separator().item(row("expand", "Expand all unmodified lines", "z R", true)).item(row("collapse", "Collapse all unmodified lines", "z M", true));
     }

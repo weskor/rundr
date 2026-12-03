@@ -29,6 +29,8 @@ rundr-feature-automations-ui.workspace = true
 rundr-feature-settings.workspace = true
 rundr-feature-terminal-safety.workspace = true
 rundr-feature-overview.workspace = true
+rundr-feature-walkthrough.workspace = true
+rundr-feature-review.workspace = true
 rune.workspace = true
 rune-kit = { workspace = true, features = ["markdown"] }
 rune-theme-opencode = { git = "https://github.com/anomalyco/rune", rev = "b649516825047b695fab7287605cc3ec5e0d6421" }

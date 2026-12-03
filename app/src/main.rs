@@ -49,6 +49,7 @@ mod toasts;
 mod toolbox;
 mod views;
 
+use rundr_feature_walkthrough::traits::*;
 use rune::{AppSpec, Cx, El, Ime, KeyEvent, Tx};
 use state::{Host, Rundr};
 

@@ -1,0 +1,104 @@
+//! What floats over the Changes view: the notes of the change as a popover under the toolbar's "N notes" (OpenCode's list look: 12 pt corners, 32 pt rows,
+//! the place faint in the code's face and the first line after it), the summary and the repository search as dialogs (`summary`, `grep`). The keys of
+//! the notes' list are the view's (`j` `k` `Enter` `e` `d d` `Escape`), as they are for the dialog it replaces.
+
+use crate::prelude::*;
+use rundr_change::layers::Panel;
+use opencode_ui::palette::{Pal, kit};
+use opencode_ui::style::{UI, UI_MED};
+use rune::{El, Tx, col, row, text};
+use opencode_ui::popup::Align;
+use rune_kit::Kit;
+use rundr_ui::layout::{self, space};
+use rune::{Color, Cursor, KeyEvent};
+
+/// The popover's width and the most height its rows take before they scroll.
+const WIDTH: f32 = 440.0;
+const LIST_MAX: f32 = 320.0;
+const ROW: f32 = 32.0;
+
+/// The panels over Review: the notes as a popover, the summary and the repository search as dialogs.
+pub fn panels<H: ReviewHost>(s: &H, v: &CV<H>, _k: &Kit, layer: &mut Vec<El>) {
+    match v.writing.panel {
+        Panel::Notes { active } => notes(s, v, active, layer),
+        Panel::Summary { active } => layer.extend(crate::summary::dialog(s, v, crate::pal(s), active)),
+        Panel::Grep => crate::grep::dialog(s, v, crate::pal(s), layer),
+        Panel::None => {}
+    }
+}
+
+fn notes<H: ReviewHost>(s: &H, v: &CV<H>, active: usize, layer: &mut Vec<El>) {
+    let p: &'static Pal = crate::pal(s);
+    let nk = kit(p);
+    let listed = v.listed_notes();
+    let active = active.min(listed.len().saturating_sub(1));
+    let mut rows: Vec<El> = Vec::new();
+    for (pos, n) in listed.iter().copied().enumerate() {
+        let Some((anchor, body)) = v.note_line(n) else { continue };
+        let here = pos == active;
+        let first = body.lines().next().unwrap_or("").to_owned();
+        let mut r = list_row(nk, format!("notes-row-{pos}"), here)
+            .h(ROW)
+            .px(8.0)
+            .gap(8.0)
+            .fill(if here { p.row_active } else { rune::Color::TRANSPARENT })
+            .hover(p.row_active)
+            .label(format!("{anchor}: {body}"))
+            .child(text(anchor).font(rune::TextStyle::new(12.0, 440.0).mono().lh(16.0)).color(p.muted).truncate_head().min_w(0.0).max_w(160.0).shrink().key("anchor"))
+            .child(text(first).font(UI).color(p.text).truncate().min_w(0.0).grow(1.0).key("body"))
+            .on_press_tx(move |s: &mut H, tx: &mut Tx| {
+                if let Some(id) = s.change_front().map(str::to_owned) {
+                    s.change_jump_note(&id, n, tx);
+                }
+            });
+        if v.note_unanchored(n) {
+            r = r.child(text("unanchored").font(rune::TextStyle::new(11.0, 440.0).lh(16.0)).color(p.muted).single_line().key("unanchored"));
+        }
+        // Typed into an agent's terminal (`change::tellnotes`): a quiet mark, the same words as the card's.
+        if v.writing.notes.get(n).is_some_and(|note| note.told.is_some()) {
+            r = r.child(text("sent to agent").font(rune::TextStyle::new(11.0, 440.0).lh(16.0)).color(p.muted).single_line().key("told"));
+        }
+        rows.push(r);
+    }
+    let count = listed.len();
+    let title = if count == 1 { "1 note".to_owned() } else { format!("{count} notes") };
+    let head = row().key("notes-head").w_full().h(36.0).px(14.0).center_y().child(text(title).font(UI_MED).color(p.text).single_line().key("notes-count"));
+    let list = if rows.is_empty() {
+        col().key("notes-empty").w_full().px(14.0).pb(14.0).child(text("No notes yet. Press c on a line to write one.").font(UI).color(p.muted))
+    } else {
+        rundr_ui::scrolls::area(p, "notes-list", rundr_ui::scrolls::Cue::List, keyed::<H>(col().w_full().max_h(LIST_MAX).min_h(0.0)), col().w_full().padding(6.0).gap(2.0).children(rows))
+    };
+    let mut actions = row().key("notes-actions").w_full().px(14.0).py(8.0).gap(8.0).center_y().justify_end();
+    if count > 0 {
+        if let Some(send) = s.change_front().and_then(|id| crate::sendview::button(s, nk, id)) {
+            actions = actions.child(send);
+        }
+        actions = actions.child(crate::tell::button::<H>(p));
+        actions = actions.child(rundr_ui::buttons::text_button(p, "export", "Export notes", true).on_press_tx(|s: &mut H, tx: &mut Tx| s.change_export(tx)));
+    }
+    let content = col()
+        .key("change-notes")
+        .role("dialog")
+        .label("Notes")
+        .w(WIDTH)
+        .child(head)
+        .child(list)
+        .children((count > 0).then_some(actions));
+    rundr_ui::list::under(s, p, "change-notes", "change-notes-trigger", Align::Start, "Notes", content, H::change_panel_close, false, layer);
+}
+
+/// A list the panel's keys act on. It takes the keyboard when the panel opens (`layers` puts it there) and hands every key to the view, whose keys `j`, `k`,
+/// `Enter`, `e` and `d d` they are; Tab it leaves to the focus order.
+pub(super) fn keyed<H: ReviewHost>(list: El) -> El {
+    list.role("list").focusable(true).on_key(|s: &mut H, ev: &KeyEvent, tx: &mut Tx| s.change_key(ev, tx))
+}
+
+/// One row of a panel's list: `active` is the one the keys are on.
+pub(super) fn list_row(k: &Kit, key: String, active: bool) -> El {
+    row().key(key).w_full().min_h(layout::row::LIST).px(space::MD).gap(space::SM).items_center().radius(k.radius.md).fill(if active { k.c.layer_02 } else { Color::TRANSPARENT }).hover(k.c.hover).cursor(Cursor::Pointer).role("button")
+}
+
+/// What a `j`/`k` in a panel's list scrolls to.
+pub fn notes_row_key(pos: usize) -> String {
+    format!("notes-row-{pos}")
+}

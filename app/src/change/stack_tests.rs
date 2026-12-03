@@ -2,6 +2,7 @@
 //! `parse.rs`, lines 3 to 4 of its second hunk, and the two pushes of `label` in `fold.rs`, lines 3 to 5 of its only hunk), a note on the first and two on the
 //! second, a look of kind `contract`, an `also` file and two questions. What the player draws of it is read back from `--tree` in `app/tests/change.rs`.
 
+use rundr_feature_review::traits::*;
 use rundr_change::fixture::{self, Seed};
 use rundr_change::steps::{self, Check};
 use super::tests::home;

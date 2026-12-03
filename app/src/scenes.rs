@@ -6,6 +6,8 @@ pub mod agent;
 mod base;
 pub(crate) use base::base;
 
+use rundr_feature_review::traits::*;
+use rundr_feature_walkthrough::traits::*;
 use rundr_settings::Settings;
 use crate::state::{Overlay, Rundr};
 use crate::terms::TermSlot;
@@ -115,99 +117,16 @@ const SCENES: &[Scene] = &[
     ("files-remote-menu", files::remote_menu),
     ("files-help", files::help),
     ("files-link", files::link),
-    ("change-review", change_review),
-    ("change-tree", change_tree),
-    ("change-spaces", change_spaces),
-    ("change-spaces-hidden", change_spaces_hidden),
-    ("change-spaces-steps", change_spaces_steps),
-    ("change-wrap", change_wrap),
-    ("change-split", change_split),
-    ("change-ticks", change_ticks),
-    ("change-steps", change_steps),
-    ("change-steps-seen", change_steps_seen),
-    ("change-empty", change_empty),
-    ("change-loading", change_loading),
-    ("change-notes", change_notes),
-    ("change-compose", change_compose),
-    ("change-summary", change_summary),
-    ("change-walk", change_walk),
-    ("change-walk-summary", change_walk_summary),
-    ("change-walk-file", change_walk_file),
-    ("change-walk-look", change_walk_look),
-    ("change-walk-rich", change_walk_rich),
-    ("change-rest", change_rest),
-    ("change-read", change_read),
-    ("change-read-narrow", change_read_narrow),
-    ("change-read-rest", change_read_rest),
-    ("change-read-diagram", change_read_diagram),
-    ("change-read-diagram-wide", change_read_diagram_wide),
-    ("change-read-diagram-bad", change_read_diagram_bad),
-    ("change-read-diagram-cap", change_read_diagram_cap),
-    ("change-read-diagram-many", change_read_diagram_many),
-    ("change-read-agent", change_read_agent),
-    ("change-stale-walk", change_stale_walk),
-    ("change-summary-rich", change_summary_rich),
-    ("change-summary-look", change_summary_look),
-    ("change-generating", change_generating),
-    ("change-plan", change_plan),
-    ("change-auth-failed", change_auth_failed),
-    ("change-replace-confirm", change_replace_confirm),
-    ("change-stale", change_stale),
-    ("change-chips", change_chips),
-    ("change-commits", change_commits),
-    ("change-uncommitted", change_uncommitted),
-    ("change-kinds", change_kinds),
-    ("change-tests-hidden", change_tests_hidden),
-    ("change-caveats", change_caveats),
-    ("change-caveats-review", change_caveats_review),
-    ("change-instructions", change_instructions),
     ("requests-native", requests_native),
     ("requests-events", requests_events),
-    ("change-request", change_request),
-    ("change-discussion", change_discussion),
-    ("change-discussion-split", change_discussion_split),
-    ("change-tab-behind", change_tab_behind),
-    ("change-git", change_git),
-    ("change-ask", send::change_ask),
-    ("change-ask-agents", send::change_ask_agents),
     ("send-refused-blocked", send::blocked),
     ("send-refused-unknown", send::unknown),
     ("send-refused-shell", send::shell),
-    ("change-send-review", change_send_review),
-    ("change-menu", change_menu),
-    ("change-notes-pop", change_notes_pop),
-    ("change-files", change_files),
-    ("change-file-picker", change_file_picker),
-    ("change-buffer", change_buffer),
-    ("change-grep", change_grep),
-    ("change-read-first", change_read_first),
-    ("change-read-look", change_read_look),
-    ("change-read-map", change_read_map),
-    ("change-walk-regenerating", change_walk_regenerating),
-    ("change-walk-instructions", change_walk_instructions),
-    ("change-confirm", change_confirm),
-    ("change-agents", change_agents),
-    ("change-instructions-dialog", change_instructions_dialog),
-    ("change-kinds-review", change_kinds_review),
-    ("change-tree-menu", change_tree_menu),
-    ("change-failed", change_failed),
-    ("change-remote", change_remote),
-    ("change-toasts", change_toasts),
-    ("since-stopped", since::stopped),
-    ("since-look", since::look),
-    ("since-nothing", since::nothing),
-    ("since-capped", since::capped),
-    ("since-menu", since::menu),
-    ("since-menu-none", since::menu_none),
     ("tell-notes", since::tell),
     ("tell-notes-none", since::tell_none),
     ("tell-notes-sent", since::sent),
     ("tell-notes-again", since::tell_again),
     ("tell-notes-card", since::sent_card),
-    ("read-rich-card", rich::card),
-    ("read-rich-facts", rich::facts),
-    ("read-rich-bad", rich::bad),
-    ("read-rich-many", rich::many),
     ("openin-sidebar", openin::sidebar),
     ("openin-remote", openin::remote),
     ("openin-terminal", openin::terminal),
@@ -245,6 +164,105 @@ const SCENES: &[Scene] = &[
 pub fn register(r: &mut crate::hosts::Registry) {
     for (name, build) in SCENES {
         r.scene(name, *build);
+    }
+}
+
+/// Puts the window in the state of a Walkthrough scene (`WalkHost::scene`): the data of each (a Change view over a fixture, the plan, a run that is simulated) needs the model of spaces and the
+/// request watcher, which are the window's.
+pub fn walkthrough(s: &mut Rundr, scene: rundr_feature_walkthrough::scenes::Scene) {
+    use rundr_feature_walkthrough::scenes::Scene;
+    match scene {
+        Scene::ChangeSpacesSteps => change_spaces_steps(s),
+        Scene::ChangeSteps => change_steps(s),
+        Scene::ChangeStepsSeen => change_steps_seen(s),
+        Scene::ChangeWalk => change_walk(s),
+        Scene::ChangeWalkSummary => change_walk_summary(s),
+        Scene::ChangeWalkFile => change_walk_file(s),
+        Scene::ChangeWalkLook => change_walk_look(s),
+        Scene::ChangeWalkRich => change_walk_rich(s),
+        Scene::ChangeRest => change_rest(s),
+        Scene::ChangeRead => change_read(s),
+        Scene::ChangeReadNarrow => change_read_narrow(s),
+        Scene::ChangeReadRest => change_read_rest(s),
+        Scene::ChangeReadDiagram => change_read_diagram(s),
+        Scene::ChangeReadDiagramWide => change_read_diagram_wide(s),
+        Scene::ChangeReadDiagramBad => change_read_diagram_bad(s),
+        Scene::ChangeReadDiagramCap => change_read_diagram_cap(s),
+        Scene::ChangeReadDiagramMany => change_read_diagram_many(s),
+        Scene::ChangeReadAgent => change_read_agent(s),
+        Scene::ChangeStaleWalk => change_stale_walk(s),
+        Scene::ChangeGenerating => change_generating(s),
+        Scene::ChangePlan => change_plan(s),
+        Scene::ChangeAuthFailed => change_auth_failed(s),
+        Scene::ChangeReplaceConfirm => change_replace_confirm(s),
+        Scene::ChangeInstructions => change_instructions(s),
+        Scene::ChangeReadFirst => change_read_first(s),
+        Scene::ChangeReadLook => change_read_look(s),
+        Scene::ChangeReadMap => change_read_map(s),
+        Scene::ChangeWalkRegenerating => change_walk_regenerating(s),
+        Scene::ChangeWalkInstructions => change_walk_instructions(s),
+        Scene::ChangeInstructionsDialog => change_instructions_dialog(s),
+        Scene::ReadRichCard => rich::card(s),
+        Scene::ReadRichFacts => rich::facts(s),
+        Scene::ReadRichBad => rich::bad(s),
+        Scene::ReadRichMany => rich::many(s),
+    }
+}
+
+/// Puts the window in the state of a Review scene (`ReviewHost::scene`): the data of each (a Change view over a fixture, a request that is fixed data, the agents behind the terminals) needs the model of spaces, the
+/// request watcher and the agents, which are the window's.
+pub fn review(s: &mut Rundr, scene: rundr_feature_review::scenes::Scene) {
+    use rundr_feature_review::scenes::Scene;
+    match scene {
+        Scene::ChangeReview => change_review(s),
+        Scene::ChangeTree => change_tree(s),
+        Scene::ChangeSpaces => change_spaces(s),
+        Scene::ChangeSpacesHidden => change_spaces_hidden(s),
+        Scene::ChangeWrap => change_wrap(s),
+        Scene::ChangeSplit => change_split(s),
+        Scene::ChangeTicks => change_ticks(s),
+        Scene::ChangeEmpty => change_empty(s),
+        Scene::ChangeLoading => change_loading(s),
+        Scene::ChangeNotes => change_notes(s),
+        Scene::ChangeCompose => change_compose(s),
+        Scene::ChangeSummary => change_summary(s),
+        Scene::ChangeSummaryRich => change_summary_rich(s),
+        Scene::ChangeSummaryLook => change_summary_look(s),
+        Scene::ChangeStale => change_stale(s),
+        Scene::ChangeChips => change_chips(s),
+        Scene::ChangeCommits => change_commits(s),
+        Scene::ChangeUncommitted => change_uncommitted(s),
+        Scene::ChangeKinds => change_kinds(s),
+        Scene::ChangeTestsHidden => change_tests_hidden(s),
+        Scene::ChangeCaveats => change_caveats(s),
+        Scene::ChangeCaveatsReview => change_caveats_review(s),
+        Scene::ChangeRequest => change_request(s),
+        Scene::ChangeDiscussion => change_discussion(s),
+        Scene::ChangeDiscussionSplit => change_discussion_split(s),
+        Scene::ChangeTabBehind => change_tab_behind(s),
+        Scene::ChangeGit => change_git(s),
+        Scene::ChangeAsk => send::change_ask(s),
+        Scene::ChangeAskAgents => send::change_ask_agents(s),
+        Scene::ChangeSendReview => change_send_review(s),
+        Scene::ChangeMenu => change_menu(s),
+        Scene::ChangeNotesPop => change_notes_pop(s),
+        Scene::ChangeFiles => change_files(s),
+        Scene::ChangeFilePicker => change_file_picker(s),
+        Scene::ChangeBuffer => change_buffer(s),
+        Scene::ChangeGrep => change_grep(s),
+        Scene::ChangeConfirm => change_confirm(s),
+        Scene::ChangeAgents => change_agents(s),
+        Scene::ChangeKindsReview => change_kinds_review(s),
+        Scene::ChangeTreeMenu => change_tree_menu(s),
+        Scene::ChangeFailed => change_failed(s),
+        Scene::ChangeRemote => change_remote(s),
+        Scene::ChangeToasts => change_toasts(s),
+        Scene::SinceStopped => since::stopped(s),
+        Scene::SinceLook => since::look(s),
+        Scene::SinceNothing => since::nothing(s),
+        Scene::SinceCapped => since::capped(s),
+        Scene::SinceMenu => since::menu(s),
+        Scene::SinceMenuNone => since::menu_none(s),
     }
 }
 
@@ -639,11 +657,12 @@ fn change_review(s: &mut Rundr) {
 }
 
 /// The Change view of a change of three commits, read as All changes: the picker over "All changes · 3 commits" in the header, the commits'
-/// own sessions loaded when they are opened (`change::fixture_commits`: the newest is a merge; the lines each commit wrote are known, so
+/// own sessions loaded when they are opened (`rundr_change::fixture_commits`: the newest is a merge; the lines each commit wrote are known, so
 /// reading adds up between the range and its commits). Its walkthrough has a step on each of two files. No git: a script picks commits by key
 /// (`space c`, `] g`) or by pressing the picker's rows.
 fn change_commits(s: &mut Rundr) {
-    use crate::change::{ChangeView, fixture_commits};
+    use crate::change::ChangeView;
+    use rundr_change::fixture_commits;
     change_space(s, 3);
     // The load ids of the commits' views start after the range's (1).
     s.changes.loads = 1;
@@ -653,13 +672,14 @@ fn change_commits(s: &mut Rundr) {
     s.changes.insert("sp1".into(), v);
 }
 
-/// The same change with the uncommitted changes of its worktree chosen as the source (`change::fixture_commits::loaded_worktree`: two tracked files changed on disk,
+/// The same change with the uncommitted changes of its worktree chosen as the source (`rundr_change::fixture_commits::loaded_worktree`: two tracked files changed on disk,
 /// an untracked source file and its test, an image and a nested repository as rows that say they are not shown), the range parked under it as a view of one
 /// commit parks it. The working tree is dirty (the picker's row has its figures, `] g` and `[ g` go round to it) and nothing is read from a disk: a scene has a
 /// fixed loader. The header's coverage figure carries the caveat that what is read here does not carry into commits.
 fn change_uncommitted(s: &mut Rundr) {
     use rundr_change::commits::Source;
-    use crate::change::{ChangeView, fixture_commits};
+    use crate::change::ChangeView;
+    use rundr_change::fixture_commits;
     change_space(s, 3);
     // The load ids of the views made later start after the range's (1) and this one's (2).
     s.changes.loads = 2;
@@ -675,7 +695,7 @@ fn change_uncommitted(s: &mut Rundr) {
     s.changes.insert("sp1".into(), v);
 }
 
-/// A change with a file of every kind (`change::fixture_commits::loaded_kinds`), part of it read, in Overview mode: under the commit the breakdown by kind
+/// A change with a file of every kind (`rundr_change::fixture_commits::loaded_kinds`), part of it read, in Overview mode: under the commit the breakdown by kind
 /// (files, `+`, `−`, lines seen), with its Total row.
 fn change_kinds(s: &mut Rundr) {
     kinds(s, false);
@@ -690,7 +710,8 @@ fn change_tests_hidden(s: &mut Rundr) {
 
 /// The kinds fixture in `sp1`'s view, with what `settings.json` would say about hiding test files, and the first hunks of three files read.
 fn kinds(s: &mut Rundr, hide_tests: bool) {
-    use crate::change::{ChangeView, fixture_commits};
+    use crate::change::ChangeView;
+    use rundr_change::fixture_commits;
     change_space(s, 1);
     s.settings.change_hide_tests = hide_tests;
     let mut v = ChangeView::new(1);
@@ -1078,7 +1099,7 @@ fn change_plan(s: &mut Rundr) {
     change_space(s, 3);
     in_player(s, ChangeView::ready(1, fixture::loaded(&explain_root(), fixture::Seed::default()), None));
     let plan = Plan { cli: Cli::Omp, model: Some("anthropic/claude-sonnet-5-5".into()), thinking: None, auto: true, notes: Vec::new() };
-    s.changes.walk_plan = WalkPlan::fixed(s.settings.explain_cli, &s.settings.explain_model, Shown::Ready(plan));
+    s.changes.walk.plan = WalkPlan::fixed(s.settings.explain_cli, &s.settings.explain_model, Shown::Ready(plan));
 }
 
 /// What a run that could not use its model CLI leaves on the card of a change with no walkthrough: Auto tried omp, whose default model is on a provider with
@@ -1212,14 +1233,15 @@ fn change_compose(s: &mut Rundr) {
     select_two_lines(&mut v);
     v.compose_open(Target::Lines { f: 0, h: 0, start: 7, end: 8 }, None);
     s.changes.insert("sp1".into(), v);
-    s.changes.note_edit = rune::TextEdit::new("The header now carries the section git prints after the second @@.\nDoes anything else read `Header` by its four fields?");
-    s.changes.note_edit.focused = true;
+    s.changes.review.note_edit = rune::TextEdit::new("The header now carries the section git prints after the second @@.\nDoes anything else read `Header` by its four fields?");
+    s.changes.review.note_edit.focused = true;
 }
 
 /// The closing summary of a change that is part way read: the first hunk of `parse.rs` marked (reviewed), one line of its second
 /// seen by scrolling (scrolled past), and `fold.rs` untouched (pending), with the two notes.
 fn change_summary(s: &mut Rundr) {
-    use crate::change::{ChangeView, Panel};
+    use crate::change::ChangeView;
+    use rundr_change::layers::Panel;
     use rundr_change::fixture;
     change_space(s, 3);
     let seed = fixture::Seed { reading: fixture::Reading::Marked, notes: true, ..Default::default() };
@@ -1232,7 +1254,8 @@ fn change_summary(s: &mut Rundr) {
 /// third, over unchanged lines): the first hunk of `parse.rs` is marked, so the second step is read and the third is not, and the summary lists both under
 /// "Look closely", the one still to read first.
 fn change_summary_look(s: &mut Rundr) {
-    use crate::change::{ChangeView, Panel};
+    use crate::change::ChangeView;
+    use rundr_change::layers::Panel;
     use rundr_change::fixture;
     change_space(s, 3);
     let seed = fixture::Seed { look: true, reading: fixture::Reading::Marked, notes: true, ..Default::default() };
@@ -1244,7 +1267,8 @@ fn change_summary_look(s: &mut Rundr) {
 /// [`change_summary_look`] over `fixture::walkthrough_rich`: the closing summary also lists the fourth step, which has two excerpts and three notes, and the export
 /// (`notes-export-rich.md`) names both of its excerpts' lines and its lettered notes.
 fn change_summary_rich(s: &mut Rundr) {
-    use crate::change::{ChangeView, Panel};
+    use crate::change::ChangeView;
+    use rundr_change::layers::Panel;
     use rundr_change::fixture;
     change_space(s, 3);
     let seed = fixture::Seed { rich: true, reading: fixture::Reading::Marked, notes: true, ..Default::default() };
@@ -1257,7 +1281,7 @@ fn change_summary_rich(s: &mut Rundr) {
 /// title and target, "As weskor on gitlab.com", the five comments as they will be posted (a line, a selection, a removed line, a whole hunk, and a note
 /// whose hunk is gone, which goes as a comment on the request with its place quoted) and, under "Not sent", an empty note and a note that was sent and
 /// edited since ("Send again"), with a line for the one that was sent and is as it was. The request is fixed data and the send is
-/// [`crate::change::send::scene_post`]: a scene calls no forge, and a script can press the buttons (`RUNDR_SEND_OUTCOME` says how it ends). The session's
+/// [`rundr_feature_review::send::scene_post`]: a scene calls no forge, and a script can press the buttons (`RUNDR_SEND_OUTCOME` says how it ends). The session's
 /// notes are the scene's own (`fixture::send_notes`).
 fn change_send_review(s: &mut Rundr) {
     use crate::change::ChangeView;
@@ -1295,7 +1319,7 @@ fn change_notes_pop(s: &mut Rundr) {
     change_notes(s);
     if let Some(v) = s.changes.get_mut("sp1") {
         v.writing.selection = None;
-        v.writing.panel = crate::change::Panel::Notes { active: 0 };
+        v.writing.panel = rundr_change::layers::Panel::Notes { active: 0 };
     }
 }
 
@@ -1307,7 +1331,7 @@ fn change_kinds_review(s: &mut Rundr) {
 }
 fn change_tree_menu(s: &mut Rundr) {
     change_kinds_review(s);
-    crate::change::treeview::open_in_scene(s);
+    rundr_feature_review::treeview::open_in_scene(s);
 }
 
 /// A change that could not be read: its card says why and has "Try again".
@@ -1341,8 +1365,8 @@ fn change_toasts(s: &mut Rundr) {
 fn change_file_picker(s: &mut Rundr) {
     change_review(s);
     s.run("change.files", serde_json::Value::Null, &mut rune::Tx::default());
-    s.changes.file_jump.search = rune::TextEdit::new("rev");
-    s.changes.file_jump.search.focused = true;
+    s.changes.review.file_jump.search = rune::TextEdit::new("rev");
+    s.changes.review.file_jump.search.focused = true;
 }
 
 /// `parse.rs` open as a whole file, the cursor on line 10 (one this change added: the diff's bar and tint are on its added lines).
@@ -1356,15 +1380,16 @@ fn change_grep(s: &mut Rundr) {
     change_review(s);
     let mut tx = rune::Tx::default();
     s.run("change.grep", serde_json::Value::Null, &mut tx);
-    s.changes.grep_edit = rune::TextEdit::new("Header");
-    s.changes.grep_edit.focused = true;
+    s.changes.review.grep_edit = rune::TextEdit::new("Header");
+    s.changes.review.grep_edit.focused = true;
     s.change_grep_edited();
     s.change_grep_key(&rune::KeyEvent { key: rune::Key::Enter, mods: rune::Mods::default() }, &mut tx);
 }
 
 /// A file of each kind that has no lines: an image, a file moved unchanged, one too large to read, beside a file whose first hunk starts on line 1.
 fn change_files(s: &mut Rundr) {
-    use crate::change::{ChangeView, fixture_commits};
+    use crate::change::ChangeView;
+    use rundr_change::fixture_commits;
     change_space(s, 1);
     let mut v = ChangeView::new(1);
     v.fill(fixture_commits::loaded_files(&explain_root()), None);

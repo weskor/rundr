@@ -28,6 +28,12 @@ mod tips;
 mod tips_tests;
 pub(crate) mod open_in;
 pub(crate) mod overview;
+mod review;
+#[cfg(test)]
+mod review_tests;
+mod walkthrough;
+#[cfg(test)]
+mod walkthrough_tests;
 #[cfg(test)]
 mod open_in_ui_tests;
 mod worktree;
@@ -63,6 +69,8 @@ pub fn registry() -> &'static Registry {
         rundr_feature_tips::register(&mut r);
         rundr_feature_dictation::register(&mut r);
         rundr_feature_overview::register(&mut r);
+        rundr_feature_walkthrough::register(&mut r);
+        rundr_feature_review::register(&mut r);
         crate::scenes::areas::register_last(&mut r);
         r
     });

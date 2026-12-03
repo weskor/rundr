@@ -1,6 +1,8 @@
 //! The Settings page, in the window: what follows a change of the settings, and which page is in front. The page, its sections and the shortcut editor are the feature's
 //! (`crates/features/settings`).
 
+use rundr_feature_review::traits::*;
+use rundr_feature_walkthrough::traits::*;
 use crate::state::Rundr;
 use opencode_ui::popup::Menu;
 use rundr_feature_settings::machines::Machine;
@@ -75,7 +77,7 @@ impl PageHost for Rundr {
     }
 
     fn forget_walk_plan(&mut self) {
-        Rundr::forget_walk_plan(self);
+        PlanActs::forget_walk_plan(self);
     }
 
     fn is_narrow(&self) -> bool {
