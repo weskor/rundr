@@ -38,6 +38,7 @@ use crate::state::Rundr;
 use rune::{Cx, El, KeyEvent, TextEdit, Tx, col, icon, row, text};
 use rune_kit::{ComboboxState, Kit, TextInput};
 use rune_theme_opencode::icons as ic;
+use rundr_ui::card;
 
 /// The sections of the rail, in order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -468,8 +469,7 @@ fn rail(s: &Rundr, k: &Kit, query: &str, width: f32) -> El {
         .h(28.0)
         .px(6.0)
         .gap(8.0)
-        .center_y()
-        .radius(6.0)
+        .center_y().radius(crate::tokens::radius::CONTROL)
         .self_start()
         .hover(c.hover)
         .on_press(|s: &mut Rundr| s.close_settings())
@@ -490,8 +490,7 @@ fn rail(s: &Rundr, k: &Kit, query: &str, width: f32) -> El {
             .h(28.0)
             .px(6.0)
             .gap(8.0)
-            .center_y()
-            .radius(6.0)
+            .center_y().radius(crate::tokens::radius::CONTROL)
             .fill(if on { c.layer_02 } else { rune::Color::TRANSPARENT })
             .hover(if on { c.layer_02 } else { c.hover })
             .on_press({
@@ -546,12 +545,13 @@ pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>) -> El 
     }
     let narrow = crate::narrow::is(s);
     let column = col().key("settings-column").w_full().max_w(720.0).px(if narrow { 12.0 } else { 24.0 }).pt(24.0).pb(48.0).gap(24.0).children(blocks);
-    let scroll = crate::scrolls::area(crate::theme::pal(k.dark), "settings-scroll", crate::scrolls::Cue::Body, col().grow(1.0).h_full().min_w(0.0), row().w_full().justify_center().child(column));
+    let p = crate::theme::pal(k.dark);
+    let scroll = crate::scrolls::area(p, "settings-scroll", crate::scrolls::Cue::Body, col().grow(1.0).h_full().min_w(0.0), row().w_full().justify_center().child(column));
     // A narrow window has no room for the rail beside the page: the bar at the top has its sections as a menu (`narrow`).
     let page = if narrow {
-        col().key("settings-page").w_full().h_full().radius(8.0).fill(c.bg_base).clip_rounded(8.0).child(narrow::bar(s, k, !query.is_empty())).child(narrow::search(s, k)).child(scroll)
+        card::clipped(col().key("settings-page").fill(p.bg_base)).child(narrow::bar(s, k, !query.is_empty())).child(narrow::search(s, k)).child(scroll)
     } else {
-        row().key("settings-page").w_full().h_full().radius(8.0).fill(c.bg_base).clip_rounded(8.0).child(rail(s, k, &query, rail_width)).child(scroll)
+        card::clipped(row().key("settings-page").fill(p.bg_base)).child(rail(s, k, &query, rail_width)).child(scroll)
     };
-    col().key("main").grow(1.0).w_full().min_w(0.0).min_h(0.0).pr(8.0).pb(8.0).fill(c.bg_deep).child(page)
+    card::area("main", p).child(card::raised(p).w_full().grow(1.0).min_h(0.0).child(page))
 }

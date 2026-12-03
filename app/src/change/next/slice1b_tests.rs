@@ -370,11 +370,11 @@ fn the_gutter_s_plus_and_the_file_header_s_viewed_toggle_show_only_under_the_poi
     assert_eq!(viewed(&rt), 0.0, "the toggle is hidden until the header is under the pointer");
     let line = rect(&rt, "df0.n10");
     rt.pointer_move(line[0] + 30.0, line[1] + 12.0);
-    frames(&mut rt, 4);
+    frames(&mut rt, 12);
     assert_eq!(plus_of(&rt), 1, "one `+`, on the line under the pointer");
     let head = rect(&rt, "df0");
     rt.pointer_move(head[0] + 200.0, head[1] + 16.0);
-    frames(&mut rt, 4);
+    frames(&mut rt, 12);
     assert_eq!(viewed(&rt), 1.0, "the header under the pointer shows its toggle");
     assert_eq!(plus_of(&rt), 0);
 }

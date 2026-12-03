@@ -98,8 +98,7 @@ pub fn max_h(size: DialogSize, win_h: f32) -> f32 {
 fn cross<H: 'static>(p: &Pal, close: fn(&mut H)) -> El {
     el()
         .key("close")
-        .size(20.0, 20.0)
-        .radius(4.0)
+        .size(20.0, 20.0).radius(crate::tokens::radius::SMALL)
         .center()
         .hover(p.hover)
         .press(p.pressed)

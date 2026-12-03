@@ -6,6 +6,8 @@
 #   tables-check    commands <-> palette <-> shortcut editor, keys.json <-> keys.macos.json, Settings fields <-> Settings rows (cargo test),
 #                   scenes <-> the tests that draw them, vendor/opencode/REV <-> Cargo.toml / Cargo.lock, one anomalyco/rune rev
 #   theme-tokens    no colour literal in app/src, crates/rundr-ui and crates/features outside the token modules (rundr-ui's theme.rs, app/src/look.rs) and test code
+#   tokens          no border, radius, shadow, duration or hex literal chosen at the call site in app/src, crates/rundr-ui and crates/features outside the tokens module
+#                   (rundr-ui's tokens/, theme.rs, app/src/look.rs) and test code; `border_weak` is gone: every kind is a ratchet that only shrinks
 #   no-direct-spawn a process is started only in the files that are a seam
 #   forbidden       todo!, unimplemented!, dbg!, #[ignore] without a reason, println! outside CLI code, personal paths, *.ts.net hostnames
 #   no-desk         nothing reads or names `.desk/` (git-excluded): a test's input is a fixture next to its code; documents that only mention it are listed
@@ -32,7 +34,7 @@
 set -u
 cd "$(dirname "${BASH_SOURCE[0]}")/.." || exit 2
 dir=scripts/guardrails
-all=(file-size dialog-size tables-check theme-tokens no-direct-spawn forbidden no-desk machines arch)
+all=(file-size dialog-size tables-check theme-tokens tokens no-direct-spawn forbidden no-desk machines arch)
 slow=(tmp-clean)
 use_slow=0
 
@@ -41,7 +43,7 @@ chosen=()
 for a in "$@"; do
   case "$a" in
     -h | --help)
-      sed -n '2,31p' "$0" | sed 's/^# \{0,1\}//'
+      sed -n '2,33p' "$0" | sed 's/^# \{0,1\}//'
       exit 0
       ;;
     --no-cargo) export GUARDRAILS_NO_CARGO=1 ;;

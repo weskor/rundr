@@ -6,6 +6,7 @@ use opencode_ui::odometer::odometer;
 use opencode_ui::palette::Pal;
 use opencode_ui::popup::{Align, Item, Menu, MenuButton as _};
 use rune::{Anim, Color, Direction, El, Tx, col, icon, row, text};
+use rundr_ui::tokens::border::Borders as _;
 use rune_kit::Switch;
 use rune_theme_opencode::icons as ic;
 use rundr_automations::gate::Cause;
@@ -52,8 +53,7 @@ pub fn pane(s: &Rundr, p: &Pal, groups: &[Group], selected: Option<&str>, worksp
             .label("Forget this workspace\u{2019}s automations")
             .h(24.0)
             .px(6.0)
-            .center_y()
-            .radius(6.0)
+            .center_y().radius(crate::tokens::radius::CONTROL)
             .hover(p.hover)
             .on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.autos_event(mode::Event::AskForget { workspace: key.clone() }, tx))
             .child(text("Forget this workspace\u{2019}s automations\u{2026}").font(ROW_SUB).color(p.muted));
@@ -90,8 +90,7 @@ fn done_toggle(p: &Pal, group: &str, count: usize, open: bool) -> El {
         .h(24.0)
         .px(6.0)
         .gap(6.0)
-        .center_y()
-        .radius(6.0)
+        .center_y().radius(crate::tokens::radius::CONTROL)
         .hover(p.hover)
         .on_press_tx(move |s: &mut Rundr, tx: &mut Tx| {
             tx.instant();
@@ -177,18 +176,16 @@ pub fn list_row(s: &Rundr, p: &Pal, r: &Row, selected: bool, workspace_view: boo
     let quick = {
         let (id, resume) = (id.clone(), r.paused());
         let label = if resume { "Resume" } else { "Pause" };
-        row()
+        crate::tokens::motion::reveal(row()
             .key("auto-quick")
             .role("button")
             .reach()
             .label(label)
             .h(22.0)
-            .px(8.0)
-            .radius(5.0)
+            .px(8.0).radius(crate::tokens::radius::CONTROL)
             .center()
             .hover(p.hover)
-            .press(p.pressed)
-            .group_opacity(0.0, 1.0)
+            .press(p.pressed))
             .on_press_tx(move |s: &mut Rundr, tx: &mut Tx| if resume { s.autos_resume_ask(&id, tx) } else { s.autos_pause(&id) })
             .child(text(label).font(ROW_SUB).color(p.muted))
     };
@@ -220,8 +217,7 @@ pub fn list_row(s: &Rundr, p: &Pal, r: &Row, selected: bool, workspace_view: boo
         .px(6.0)
         .py(6.0)
         .gap(8.0)
-        .items_start()
-        .radius(6.0)
+        .items_start().radius(crate::tokens::radius::CONTROL)
         .hover_group()
         .fill(if selected { p.layer3 } else { Color::TRANSPARENT })
         .hover(if selected { Color::TRANSPARENT } else { p.layer1 })
@@ -240,7 +236,7 @@ pub fn list_row(s: &Rundr, p: &Pal, r: &Row, selected: bool, workspace_view: boo
 /// itself once the terminal is back at an empty input line. "Skip this event" passes it over (recorded as skipped, never delivered); "Why isn't it typing?" says what rundr sees.
 fn waiting_line(p: &Pal, r: &Row, w: &Waiting) -> El {
     let pill = |key: String, label: &'static str, tip: String| {
-        row().key(key).role("button").reach().label(label).help(tip).h(22.0).px(8.0).radius(5.0).center().border(1.0, p.border).hover(p.hover).press(p.pressed).child(text(label).font(ROW_SUB).color(p.muted))
+        row().key(key).role("button").reach().label(label).help(tip).h(22.0).px(8.0).radius(crate::tokens::radius::CONTROL).center().line(p.border).hover(p.hover).press(p.pressed).child(text(label).font(ROW_SUB).color(p.muted))
     };
     let offers = w.why.cause.offers();
     let key = w.key.clone();
@@ -294,8 +290,7 @@ fn workspace_actions(p: &Pal, r: &Row) -> El {
             .reach()
             .label("Customise for this workspace")
             .h(22.0)
-            .px(8.0)
-            .radius(5.0)
+            .px(8.0).radius(crate::tokens::radius::CONTROL)
             .center()
             .fill(p.layer2)
             .hover(p.layer3)
@@ -314,8 +309,7 @@ fn workspace_actions(p: &Pal, r: &Row) -> El {
                 .reach()
                 .label("Reset to global")
                 .h(22.0)
-                .px(8.0)
-                .radius(5.0)
+                .px(8.0).radius(crate::tokens::radius::CONTROL)
                 .center()
                 .hover(p.hover)
                 .on_press(move |s: &mut Rundr| {

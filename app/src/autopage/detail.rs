@@ -100,8 +100,7 @@ fn notice(p: &Pal, r: &Row) -> Option<El> {
             .reach()
             .label(label)
             .h(24.0)
-            .px(10.0)
-            .radius(6.0)
+            .px(10.0).radius(crate::tokens::radius::CONTROL)
             .center()
             .fill(p.layer2)
             .hover(p.layer3)
@@ -110,7 +109,7 @@ fn notice(p: &Pal, r: &Row) -> Option<El> {
     };
     let output = {
         let id = r.id.clone();
-        row().key("auto-show-output").role("button").reach().label("Show last output").h(24.0).px(10.0).radius(6.0).center().hover(p.hover).on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.autos_event(mode::Event::ShowOutput { id: id.clone() }, tx)).child(text("Show last output").font(META_MED).color(p.muted))
+        row().key("auto-show-output").role("button").reach().label("Show last output").h(24.0).px(10.0).radius(crate::tokens::radius::CONTROL).center().hover(p.hover).on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.autos_event(mode::Event::ShowOutput { id: id.clone() }, tx)).child(text("Show last output").font(META_MED).color(p.muted))
     };
     match r.dot {
         Dot::Waiting => Some(banner(
@@ -146,7 +145,7 @@ fn when_section(p: &Pal, r: &Row, now: i64) -> El {
         lines = lines.child(text(format!("Next run {} \u{b7} {}", words::relative(at, now), words::clock(at, &r.def.tz))).font(META).color(p.muted));
     }
     if r.live {
-        lines = lines.child(row().gap(6.0).center_y().child(el().size(6.0, 6.0).radius(3.0).fill(p.success).a11y_hidden()).child(text("Live: it is listening").font(META).color(p.success)));
+        lines = lines.child(row().gap(6.0).center_y().child(el().size(6.0, 6.0).radius(crate::tokens::radius::round(6.0)).fill(p.success).a11y_hidden()).child(text("Live: it is listening").font(META).color(p.success)));
     }
     section("auto-section-when", p, "When", None, lines)
 }
@@ -218,8 +217,7 @@ fn workspaces_section(s: &Rundr, p: &Pal, r: &Row, now: i64) -> El {
             .px(6.0)
             .py(5.0)
             .gap(10.0)
-            .center_y()
-            .radius(6.0)
+            .center_y().radius(crate::tokens::radius::CONTROL)
             .hover(p.hover)
             .on_press(move |s: &mut Rundr| s.open_autos(Some(key.clone())))
             .child(text(w.name.clone()).font(BODY_MED).color(p.text).w(140.0).truncate())

@@ -5,6 +5,7 @@
 use opencode_ui::popup::{Align, Item, Menu, MenuButton as _};
 use rundr_automations::preview::Verdict;
 use rune::{El, Tx, col, el, icon, row, text};
+use rundr_ui::tokens::border::Borders as _;
 use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
 use rune_theme_opencode::icons as ic;
 
@@ -30,8 +31,7 @@ pub fn panel(s: &Rundr, k: &Kit, d: &Draft) -> El {
             .h(28.0)
             .px(10.0)
             .gap(6.0)
-            .center_y()
-            .radius(6.0)
+            .center_y().radius(crate::tokens::radius::CONTROL)
             .fill(k.c.layer_02)
             .hover(k.c.layer_03)
             .expanded(open)
@@ -70,7 +70,7 @@ fn block(k: &Kit, key: &'static str, label: &str, body: El) -> El {
 }
 
 fn surface(k: &Kit, key: &'static str, words: &str, ink: rune::Color) -> El {
-    col().key(key).w_full().padding(8.0).radius(6.0).fill(k.c.layer_02).child(text(words.to_owned()).font(k.ty.mono).color(ink).wrap_anywhere().selectable(true).w_full())
+    col().key(key).w_full().padding(8.0).radius(crate::tokens::radius::CONTROL).fill(k.c.layer_02).child(text(words.to_owned()).font(k.ty.mono).color(ink).wrap_anywhere().selectable(true).w_full())
 }
 
 fn outcome(s: &Rundr, k: &Kit, r: &rundr_automations::preview::Preview) -> El {
@@ -86,7 +86,7 @@ fn outcome(s: &Rundr, k: &Kit, r: &rundr_automations::preview::Preview) -> El {
                     k,
                     "test-block",
                     "The event as data, labelled untrusted",
-                    row().key("test-block-box").w_full().radius(6.0).fill(k.c.layer_02).border(1.0, k.c.border_strong).child(el().w(3.0).h_full().fill(crate::theme::status(k.dark).working).a11y_hidden()).child(
+                    row().key("test-block-box").w_full().radius(crate::tokens::radius::CONTROL).fill(k.c.layer_02).line(k.c.border_strong).child(el().w(3.0).h_full().fill(crate::theme::status(k.dark).working).a11y_hidden()).child(
                         col().grow(1.0).shrink().min_w(0.0).padding(8.0).gap(4.0).child(text(label.to_owned()).font(k.ty.mono).color(crate::theme::status(k.dark).working).wrap()).child(text(body.trim().to_owned()).font(k.ty.mono).color(k.c.text_muted).wrap_anywhere().selectable(true)),
                     ),
                 ));

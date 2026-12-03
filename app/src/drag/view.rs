@@ -30,10 +30,10 @@ pub fn overlay(s: &Rundr, k: &Kit, layer: &mut Vec<rune::El>) {
 /// The ring and wash of a target (a tab, a space, a half of a pane), and the line of a place in the strip.
 fn target(k: &Kit, p: &'static Pal, indicator: &Indicator, zoom: f32) -> rune::El {
     let wash = |key: &str, r: [f32; 4]| {
-        el().key(key.to_owned()).absolute(r[0] / zoom, r[1] / zoom).size(r[2] / zoom, r[3] / zoom).radius(6.0).fill(p.accent.alpha(0.14)).box_shadow(Pal::ring_in(p.accent)).inert().a11y_hidden().motion(k.motion.control)
+        el().key(key.to_owned()).absolute(r[0] / zoom, r[1] / zoom).size(r[2] / zoom, r[3] / zoom).radius(crate::tokens::radius::CONTROL).fill(p.accent.alpha(0.14)).box_shadow(Pal::ring_in(p.accent)).inert().a11y_hidden().motion(k.motion.control)
     };
     match indicator {
-        Indicator::Line { x, y, h } => el().key("drag-line").absolute(x / zoom - 1.0, y / zoom).size(2.0, h / zoom).radius(1.0).fill(p.interactive).inert().a11y_hidden().motion(k.motion.control),
+        Indicator::Line { x, y, h } => el().key("drag-line").absolute(x / zoom - 1.0, y / zoom).size(2.0, h / zoom).radius(crate::tokens::radius::round(2.0)).fill(p.interactive).inert().a11y_hidden().motion(k.motion.control),
         Indicator::CombineTab { rect, .. } => wash("drag-combine", *rect),
         Indicator::JoinSpace { rect, .. } => wash("drag-join", *rect),
         Indicator::Zone { rect, .. } => wash("drop-preview", *rect),
@@ -54,7 +54,7 @@ fn lifted(s: &Rundr, k: &Kit, p: &'static Pal, source: &Source, at: [f32; 2], zo
             ("drag-lifted-pane", title, icon_of, w, 24.0)
         }
     };
-    let mut chip = row().key(key).absolute(at[0], at[1]).size(w, h).px(10.0).gap(8.0).center_y().radius(6.0).fill(p.layer2).opacity(0.92).elevate(p.overlay).inert().a11y_hidden().motion(Spring::NONE);
+    let mut chip = row().key(key).absolute(at[0], at[1]).size(w, h).px(10.0).gap(8.0).center_y().radius(crate::tokens::radius::CONTROL).fill(p.layer2).opacity(0.92).elevate(p.overlay).inert().a11y_hidden().motion(Spring::NONE);
     match icon_of {
         Some((name, tint)) => chip = chip.child(crate::views::program_icon(s, k, &name, tint, 14.0, p.icon_muted)),
         None => chip = chip.child(icon(&rune_theme_opencode::icons::EDIT, 14.0).color(p.icon_muted)),

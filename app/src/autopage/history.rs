@@ -5,6 +5,7 @@ use opencode_ui::palette::Pal;
 use opencode_ui::widgets::{BODY, BODY_MED};
 use rundr_automations::model::Outcome;
 use rune::{Direction, El, Tx, col, icon, row, text};
+use rundr_ui::tokens::border::Borders as _;
 use rune_theme_opencode::icons as ic;
 
 use super::model::Line;
@@ -43,8 +44,7 @@ pub fn list(s: &Rundr, p: &Pal, key: &'static str, lines: &[Line], named: bool, 
                 .reach()
                 .label("Show more")
                 .h(24.0)
-                .px(6.0)
-                .radius(4.0)
+                .px(6.0).radius(crate::tokens::radius::SMALL)
                 .center_y()
                 .hover(p.hover)
                 .on_press_tx(move |s: &mut Rundr, tx: &mut Tx| {
@@ -70,7 +70,7 @@ fn entry(s: &Rundr, p: &Pal, key: &str, i: usize, line: &Line, named: bool, now:
     }
     head = head.child(text(line.event.clone()).font(META).color(p.faint).truncate().dir(Direction::Auto));
     if line.replayed {
-        head = head.child(row().key(format!("{key}-{i}-replayed")).h(18.0).px(6.0).radius(4.0).center().border(1.0, p.border).help("It happened while this automation was not listening (paused, or rundr was closed) and was still true when it listened again").child(text("replayed").font(META).color(p.muted)));
+        head = head.child(row().key(format!("{key}-{i}-replayed")).h(18.0).px(6.0).radius(crate::tokens::radius::SMALL).center().line(p.border).help("It happened while this automation was not listening (paused, or rundr was closed) and was still true when it listened again").child(text("replayed").font(META).color(p.muted)));
     }
     if let Some(n) = note(line.outcome) {
         head = head.child(row().gap(4.0).center_y().child(dot(p, if failed { super::model::Dot::Failed } else { super::model::Dot::Paused })).child(text(n).font(META).color(if failed { p.danger } else { p.muted })));
@@ -92,7 +92,7 @@ fn entry(s: &Rundr, p: &Pal, key: &str, i: usize, line: &Line, named: bool, now:
         }
     }
     let expandable = line.sent.is_some() || to.lines().count() > 1 || line.exit.is_some();
-    let mut e = row().key(format!("{key}-{i}")).w_full().px(6.0).py(6.0).radius(6.0).items_start().child(body);
+    let mut e = row().key(format!("{key}-{i}")).w_full().px(6.0).py(6.0).radius(crate::tokens::radius::CONTROL).items_start().child(body);
     if expandable {
         e = e.role("button").reach().label("Show what was sent").expanded(open).hover(p.hover).on_press_tx(move |s: &mut Rundr, tx: &mut Tx| {
             tx.instant();

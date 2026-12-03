@@ -40,7 +40,7 @@ pub fn dialog(s: &Rundr, p: &'static Pal, preview: &Preview) -> Vec<El> {
         .w_full()
         .gap(12.0)
         .child(text(goes).font(UI.lh(20.0)).color(p.muted).wrap().key("tell-goes"))
-        .child(col().key("tell-text-block").w_full().radius(6.0).fill(p.layer2).padding(12.0).child(text(draft.text.clone()).font(CODE).color(p.text).wrap().selectable(true).key("tell-text")));
+        .child(col().key("tell-text-block").w_full().radius(crate::tokens::radius::CONTROL).fill(p.layer2).padding(12.0).child(text(draft.text.clone()).font(CODE).color(p.text).wrap().selectable(true).key("tell-text")));
     let mut counts = vec![if draft.text.is_empty() { "Nothing to send.".to_owned() } else { format!("{notes} in this message.") }];
     if draft.left > 0 {
         counts.push(format!("{} did not fit in {} characters and stay for another send.", if draft.left == 1 { "1 note".to_owned() } else { format!("{} notes", draft.left) }, super::super::tellnotes::MESSAGE_MAX));

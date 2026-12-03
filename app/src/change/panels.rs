@@ -18,6 +18,7 @@ use opencode_ui::palette::{Pal, kit};
 use opencode_ui::popover::{self, HEADER, LIST};
 use opencode_ui::style::{H2, UI, UI_MED, UI_SMALL};
 use rune::{Color, Cursor, El, Key, KeyEvent, Tx, col, el, row, text};
+use rundr_ui::tokens::border::Borders as _;
 use rune_kit::{Button, ButtonVariant, Combobox, ControlSize, IconButton, IconButtonVariant, Kit, TextArea};
 use rundr_explain::coverage::{LookEntry, Standing};
 use rundr_explain::model::NoteScope;
@@ -47,7 +48,7 @@ pub(super) fn saved_row(v: &ChangeView, l: &Look, n: usize, here: bool, view_w: 
     };
     // A note written in a commit's view: said, since it is edited there and not here.
     let origin = v.note_origin(n);
-    let mut card = col().key("note").grow(1.0).min_w(0.0).max_w(layout::CARD_MEASURE).gap(space::XS).px(space::MD).py(space::SM).radius(l.radius.md).fill(l.card).border(space::HAIR, l.border);
+    let mut card = col().key("note").grow(1.0).min_w(0.0).max_w(layout::CARD_MEASURE).gap(space::XS).px(space::MD).py(space::SM).radius(l.radius.md).fill(l.card).line(l.border);
     card = card.child(text(place).font(l.word).color(l.muted).key("place"));
     if let Some(origin) = &origin {
         card = card.child(text(origin.clone()).font(l.small).color(l.muted).key("commit"));

@@ -20,6 +20,7 @@ use crate::settings::WalkLayout;
 use crate::state::Rundr;
 use crate::views;
 use rune::{Cursor, El, ScrollPos, Span, TextHighlight, TextStyle, Tx, col, el, icon, rich, row, text};
+use rundr_ui::tokens::border::Borders as _;
 use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Kit, MarkdownStyle, Placement, SegmentedControl, popover, scrim};
 use rune_theme_opencode::icons as ic;
 use rundr_explain::model::{ExcerptNote, ExcerptRef, Look as StepLook, Step};
@@ -118,7 +119,7 @@ fn strip(s: &Rundr, v: &ChangeView, k: &Kit, rest: bool) -> El {
             .key("read-speak");
         line = line.child(views::tip_keys(&s.keymap, leaves_keys(b), if speaking { "Pause narration" } else { "Speak this step" }, Some("change.walk:play")));
     }
-    col().key("step-strip").w_full().child(line).child(el().key("rule").w_full().h(space::HAIR).fill(c.border_weak).a11y_hidden())
+    col().key("step-strip").w_full().child(line).child(el().key("rule").w_full().h(space::HAIR).fill(c.border_muted).a11y_hidden())
 }
 
 /// The page of step `n`.
@@ -204,8 +205,7 @@ fn callout(k: &Kit, look: &StepLook, width: f32) -> El {
         .gap(space::SM)
         .items_start()
         .radius(k.radius.md)
-        .fill(c.layer_02)
-        .border(space::HAIR, c.border_base)
+        .fill(c.layer_02).line(c.border_base)
         .child(row().key("read-look-icon").size(layout::icon::REGULAR, layout::control::SMALL).center().a11y_hidden().child(icon(&ic::EYE, layout::icon::MARK).color(c.icon_base)))
         .child(words)
 }
@@ -246,7 +246,7 @@ fn map(s: &Rundr, v: &ChangeView, k: &Kit, n: usize) -> Option<El> {
             // At rest at the start of the step, its edges are whole.
             let frame = Frame { walkthrough: w, plan: &v.plan, step: n, t: 0.0, total, playing: false };
             let drawing = diagram::draw(&placed, &frame, k);
-            let stage = col().key("read-map-stage").w_full().h(height).fill(c.bg_base).radius(k.radius.md).clip_rounded(k.radius.md).border(space::HAIR, c.border_weak);
+            let stage = col().key("read-map-stage").w_full().h(height).fill(c.bg_base).radius(k.radius.md).clip_rounded(k.radius.md).line(c.border_muted);
             section = section.child(if placed.scrolls() { stage.child(col().key("read-map-pan").w_full().grow(1.0).min_h(0.0).scroll_xy().child(drawing)) } else { stage.child(drawing) });
         }
     }
@@ -286,7 +286,7 @@ fn excerpt(s: &Rundr, v: &ChangeView, k: &Kit, l: &Look, step: &Step, i: usize, 
         head = head.child(view::cursor_mark(l));
     }
     let rule = |key: String| el().key(key).w_full().h(space::HAIR).fill(l.border).a11y_hidden();
-    let mut block = col().key(format!("read-excerpt-{i}")).w_full().min_w(0.0).radius(k.radius.md).clip_rounded(k.radius.md).border(1.0, l.border).fill(l.bg).drawn_rect_into(&v.read.frame.blocks[i.min(read::MAX_BLOCKS - 1)]);
+    let mut block = col().key(format!("read-excerpt-{i}")).w_full().min_w(0.0).radius(k.radius.md).clip_rounded(k.radius.md).line(l.border).fill(l.bg).drawn_rect_into(&v.read.frame.blocks[i.min(read::MAX_BLOCKS - 1)]);
     block = block.child(head).child(rule(format!("read-rule-{i}")));
     if e.stale {
         block = block.children(p.caption);
@@ -339,8 +339,7 @@ fn note_card(k: &Kit, l: &Look, letter: char, n: &ExcerptNote, number: Option<u3
         .w_full()
         .padding(space::MD)
         .gap(space::SM)
-        .radius(k.radius.md)
-        .border(1.0, if hot { c.icon_accent } else { l.border })
+        .radius(k.radius.md).line(if hot { c.icon_accent } else { l.border })
         .fill(if hot { l.cursor } else { l.bg })
         .role("listitem")
         .label(format!("Note {letter}: {}. {}", n.title, n.body))
@@ -358,7 +357,7 @@ fn heading(k: &Kit, key: &'static str, words: &str) -> El {
 
 /// A bordered list: the rows, with a rule between them.
 fn list(l: &Look, key: String, rows: Vec<El>) -> El {
-    let mut out = col().key(key).w_full().radius(l.radius.md).clip_rounded(l.radius.md).border(1.0, l.border).fill(l.bg).role("list");
+    let mut out = col().key(key).w_full().radius(l.radius.md).clip_rounded(l.radius.md).line(l.border).fill(l.bg).role("list");
     for (i, r) in rows.into_iter().enumerate() {
         if i > 0 {
             out = out.child(el().w_full().h(space::HAIR).fill(l.border).a11y_hidden());
@@ -474,8 +473,7 @@ fn questions(s: &Rundr, v: &ChangeView, k: &Kit, step: &Step, cursor: Option<Sto
                 .py(space::XS)
                 .min_h(ROW_H)
                 .items_center()
-                .radius(k.radius.md)
-                .border(1.0, c.border_weak)
+                .radius(k.radius.md).line(c.border_muted)
                 .cursor(Cursor::Pointer)
                 .hover(l.hover)
                 .role("button")
@@ -664,7 +662,7 @@ fn dropdown(v: &ChangeView, k: &Kit) -> El {
         .shrink()
         .min_h(0.0)
         .child(head)
-        .child(el().key("divider").w_full().h(space::HAIR).fill(c.border_weak).a11y_hidden())
+        .child(el().key("divider").w_full().h(space::HAIR).fill(c.border_muted).a11y_hidden())
         .child(list)
 }
 
@@ -676,9 +674,9 @@ fn dropdown_row(v: &ChangeView, k: &Kit, n: usize, current: bool, cursor: bool) 
     let check = v.check_of(n);
     let bullet = row().key("bullet").size(layout::control::SMALL, layout::control::SMALL).radius(layout::radius::circle(layout::control::SMALL)).center();
     let bullet = match check {
-        Check::Done => bullet.fill(c.success.bg).border(space::HAIR, c.success.border).help("Read").child(icon(k.glyph.check_small, layout::icon::SMALL).color(c.success.icon).key("done")),
-        Check::Open | Check::Context => bullet.border(space::HAIR, c.border_base).child(text((n + 1).to_string()).font(k.ty.small_medium).color(c.text_muted).key("number")),
-        Check::Outdated => bullet.border(space::HAIR, c.border_weak).help("Outdated").child(text((n + 1).to_string()).font(k.ty.small_medium).color(c.text_faint).key("number")),
+        Check::Done => bullet.fill(c.success.bg).line(c.success.border).help("Read").child(icon(k.glyph.check_small, layout::icon::SMALL).color(c.success.icon).key("done")),
+        Check::Open | Check::Context => bullet.line(c.border_base).child(text((n + 1).to_string()).font(k.ty.small_medium).color(c.text_muted).key("number")),
+        Check::Outdated => bullet.line(c.border_muted).help("Outdated").child(text((n + 1).to_string()).font(k.ty.small_medium).color(c.text_faint).key("number")),
     };
     let outdated = check == Check::Outdated;
     let ink = if outdated { c.text_faint } else if current { c.text_base } else { c.text_muted };

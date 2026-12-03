@@ -15,6 +15,8 @@ use opencode_ui::palette::{Pal, kit};
 use opencode_ui::popover;
 use opencode_ui::style::{UI, UI_MED};
 use rune::{Cx, El, Key, KeyEvent, TextStyle, Tx, col, el, row, text};
+use rundr_ui::card;
+use rundr_ui::tokens::{border::Borders as _, radius, space};
 use rune_kit::{Button, ButtonVariant, IconButton, IconButtonVariant, Kit, TextInput};
 use rune_theme_opencode::icons as ic;
 use serde_json::{Value, json};
@@ -129,7 +131,7 @@ fn machines(s: &Rundr, p: &'static Pal) -> Vec<El> {
                 .py(10.0)
                 .gap(10.0)
                 .center_y()
-                .child(el().size(8.0, 8.0).radius(4.0).fill(if m.connected { p.success } else { p.faint }))
+                .child(el().size(8.0, 8.0).radius(crate::tokens::radius::round(8.0)).fill(if m.connected { p.success } else { p.faint }))
                 .child(
                     col()
                         .grow(1.0)
@@ -190,8 +192,7 @@ fn add_notes(s: &Rundr, p: &'static Pal, target: &str) -> Vec<El> {
             .key(format!("add-mac-{target}"))
             .w_full()
             .padding(12.0)
-            .gap(8.0)
-            .radius(6.0)
+            .gap(8.0).radius(crate::tokens::radius::CONTROL)
             .fill(st.blocked.alpha(0.08))
             .child(text(format!("{} is a Mac: allow its folders once", mac.name)).font(UI_MED).color(p.text))
             .child(
@@ -200,7 +201,7 @@ fn add_notes(s: &Rundr, p: &'static Pal, target: &str) -> Vec<El> {
                     .color(p.muted)
                     .wrap(),
             )
-            .child(row().w_full().px(8.0).py(4.0).radius(4.0).fill(p.layer2).child(text(mac.core).font(SMALL).color(p.text).wrap()))
+            .child(row().w_full().px(8.0).py(4.0).radius(crate::tokens::radius::SMALL).fill(p.layer2).child(text(mac.core).font(SMALL).color(p.text).wrap()))
             .child(row().gap(8.0).center_y().child(go).children(opened.then(|| text("It\u{2019}s open on the Mac\u{2019}s screen.").font(SMALL).color(p.faint))));
         out.push(col().key(format!("add-mac-slot-{target}")).w_full().pb(8.0).child(card));
     }
@@ -224,8 +225,7 @@ fn add_machine(s: &Rundr, p: &'static Pal) -> Vec<El> {
                     .h(40.0)
                     .px(8.0)
                     .gap(10.0)
-                    .center_y()
-                    .radius(6.0)
+                    .center_y().radius(crate::tokens::radius::CONTROL)
                     .hover(p.hover)
                     .child(rune::icon(&ic::SERVER, 16.0).color(p.icon_muted))
                     .child(text(h.alias.clone()).font(UI).color(p.text))
@@ -343,15 +343,15 @@ fn peek(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, address: &str) -> [El; 2] {
     };
     let close = IconButton::new(&ic::XMARK_SMALL).variant(IconButtonVariant::GhostMuted).label("Close peek").on_press(|s: &mut Rundr| s.cancel_overlay(Kind::Peek)).build(k).key("peek-close");
     let close = super::tip(close, "Close peek");
+    // The card's own fill with a hairline under it, no band of another grey (`SPEC.md` 2.10).
     let mut bar = row()
         .key("peek-bar")
         .w_full()
-        .h(40.0)
-        .px(12.0)
-        .gap(8.0)
+        .h(space::H_SEARCH)
+        .px(space::S5)
+        .gap(space::S4)
         .center_y()
-        .fill(c.surface_base)
-        .border_sides([0.0, 0.0, 0.0, 1.0], c.border_weak)
+        .rule_bottom(c.border_muted)
         .child(match prog.and_then(|p| p["icon"].as_str()) {
             Some(icon) => super::program_icon(s, k, icon, prog.is_none_or(|p| p["tint"] != false), 16.0, c.text_base),
             None => el().size(16.0, 16.0),
@@ -367,21 +367,23 @@ fn peek(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, address: &str) -> [El; 2] {
     let key = super::super::terms::peek_key(address);
     let body = col().key("peek-body").w_full().grow(1.0).min_h(0.0).child(s.terminal_element(&key, cx, None).unwrap_or_else(|| text("Attaching\u{2026}").color(c.text_muted)));
     let size = cx.layout_size("window").unwrap_or([1000.0, 700.0]);
+    // The peek window is an overlay on the ground; the terminal it holds is a raised card inside it, as a pane is. The window flies (`matched`, not cropped), so the card's own clip is safe in it.
+    // The window itself is not clipped: a clip would cut the overlay's own shadow, and the card inside is 8 pt in from the corners.
+    let inner = card::raised(theme::pal(k.dark)).key("peek-card").w_full().grow(1.0).min_h(0.0).child(card::clipped(col()).child(bar).child(body));
     let card = col()
         .key("peek")
         .w(super::centred(size[0], (size[0] * 0.8).max(480.0)))
         .h(super::centred(size[1], (size[1] * 0.8).max(320.0)))
-        .radius(k.radius.lg)
-        .clip_rounded(k.radius.lg)
-        .fill(c.layer_01)
+        .padding(space::INSET)
+        .radius(radius::CARD)
+        .fill(c.bg_deep)
         // From its pane in the tab (which leaves a hole), or into the tab it is kept as.
         .matched(s.keeping.get(address).map_or_else(|| super::main_area::flight_id(address), |tab| format!("tab-{tab}")))
         .motion(k.motion.overlay)
         .role("dialog")
         .label("Peek")
         .modal(true, |s: &mut Rundr| s.cancel_overlay(Kind::Peek))
-        .child(bar)
-        .child(body);
+        .child(inner);
     super::modal(k, "peek", None, super::elevate(k, card, &k.elevation.overlay))
 }
 

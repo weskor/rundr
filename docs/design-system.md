@@ -21,6 +21,132 @@ itself: its ground, ink, cursor and selection are the theme's (`look::terminal_t
 Where the code is: the foundation every feature draws with is the crate `crates/rundr-ui` (`theme`, `scrolls`, `progress_row`, `widgets`, `buttons`, `dialog`, `fuzzy`; see `docs/architecture.md`, "Crate map"). Below, `theme.rs`, `scrolls.rs` and
 `progress_row.rs` are its modules, `change::next::dialog` (the dialog presets: `Spec`, `layer`, `cancel`, `primary`) is `rundr_ui::dialog` and the buttons of `change::next::frame` are `rundr_ui::buttons`; the app mounts them under the old paths.
 
+## Tokens
+
+Every value a design chose is in one module, `rundr_ui::tokens` (`crates/rundr-ui/src/tokens/`, mounted as `crate::tokens` in the app), named as OpenCode (Rune) names it. A view says what a thing *is*:
+`radius::CARD`, `elevation::raised`, `.edge(c.border_muted)`, `motion::HOVER_FADE`. It never writes a border width, a radius, a shadow stack, a duration or a colour of its own:
+`scripts/guardrails.sh tokens` counts those per file and kind (`scripts/guardrails/tokens-exceptions.txt`) and the numbers only go down. A value a view needs that is not below is added here first,
+with its OpenCode name.
+
+### Colour (`tokens::Colors`, `tokens::colors(dark)`; the values are the theme in force's `Pal`)
+
+| Token | `Pal` field | Use, and only this |
+|---|---|---|
+| `deep` | `bg_deep` | the window, the titlebar, the sidebar, the seams between cards |
+| `base` | `bg_base` | every card, the headers inside one, the terminal's ground |
+| `layer1` | `layer1` | a raised control on a card: menus, dialogs, toasts, settings groups, the segmented track |
+| `layer2` | `layer2` | the one active panel tab, a launcher card's hover, the selected segment, a skeleton bar |
+| `layer3`, `layer4` | `layer3`, `q.layer4` | keycaps and progress tracks; the grey primary button |
+| `hover`, `pressed`, `row_active` | `hover`, `pressed`, `row_active` | alpha washes: every row, tab and ghost button under the pointer; a press and the selected row; a keyboard-lit list row |
+| `border_muted`, `border`, `border_strong` | `border_muted`, `border`, `q.border_strong` | alpha hairlines at 8, 10 and 20 %, so they take the ground's hue: a rule under a header; an edge on an inner card; a hovered edge, a scroll thumb under the pointer |
+| `text`, `muted`, `faint` | `text`, `muted`, `faint` | names and the focused thing; secondary words; dim words, counts, placeholders |
+| `icon`, `icon_muted`, `icon_faint` | `icon`, `icon_muted`, `icon_faint` | active, at-rest and disabled glyphs |
+| `accent`, `interactive`, `focus` | `accent`, `interactive`, `v2.border_focus` | links and the done mark; the drop line and a gutter `+`; the keyboard ring, never a selection |
+| `success`, `warning`, `danger`, `info` | the same | status dots and rings, diff counts, destructive buttons; never a header's text |
+| `scrim`, `dim`, `selection`, `frost` | the same | behind a modal; behind a destructive confirm; selected text (accent at 30 %); a control floating over scrolling content |
+
+`border_weak` is retired: it was a solid grey that `palette::kit_from` never mapped, the same `#282828` / `#dbdbdb` in every theme. `theme::kit` maps the kit's own field onto
+`border_muted`, so the kit's components follow the theme, and a view names `border_muted`. (Older paragraphs below that say "a 1 pt `border_weak` rule" mean that rule, now `border_muted`.)
+
+### Borders (`tokens::border`)
+
+A rule or an edge is a 0.5 pt alpha hairline (rune snaps a border under one pixel to one: crisp at 2x and at 1x). The width and the colour are not chosen at the call site.
+
+| Token | Width | For |
+|---|---|---|
+| `.edge(c)` / `HAIR` | 0.5 | an edge on an inner card (`border`), a ring on a launcher card |
+| `.rule_top(c)`, `.rule_bottom(c)`, `.rule_start(c)`, `.rule_end(c)` | 0.5 on one side | a rule under a header, over a footer, beside a rail (`border_muted`); drawn in the element's own box |
+| `rule_h(c)`, `rule_v(c)` | one device pixel | a rule that is an element of its own: between sidebar sections, in a settings card |
+| `.line(c)` / `LINE` | 1.0 | a field's edge while it has the keyboard, a mark's outline |
+| `.ring(c)` / `RING` | 1.5 | the ring of a status mark, an empty checkbox |
+| `.selected(c)` / `SELECTED` | 2.0 | the chosen picture card |
+
+### Elevation (`tokens::elevation`)
+
+OpenCode's three stacks of four shadows each (`Pal::raised`, `floating`, `overlay`), a dark and a light half. A thing that sits in the window is `raised`, what sits on it is `floating`,
+what covers it is `overlay`.
+
+| Token | Dark | Light | What gets it |
+|---|---|---|---|
+| `raised` | 2/4 and 1/2 drops at 30 %, a 0.5 ring at 16 % white, a lit top edge at 6 % white | 2/4 at 4 %, 1/2 (spread −1) at 8 %, a 0.5 ring at 12 % black | the pane cards, the Changes, Files, Settings, Automations and empty-window cards, the peek's card |
+| `floating` | 8/16 and 4/8, ring, lit edge | 8/16 at 4 %, 4/8 at 8 %, ring | menus, popovers, toasts, a dragged row or tab |
+| `overlay` | 16/32 and 8/16, ring, lit edge | 16/32 at 4 %, 8/16 at 8 %, ring | dialogs, the palette, sheets, the peek window, the drawer |
+| `lift` | 1/2 drop, ring, lit edge | 1/1.5 drop, ring | a neutral button |
+| `ring_in(c)`, `ring_out(c)` | a 0.5 hairline just inside, just outside the box | | an inner outline that is not a border |
+
+The values were measured on the window, not copied from the table: the left edge of a pane card on the dark ground is `#080808`, `#070707`, `#060606`, then the ring `#242424`, then the card's `#161616`; in light
+`#fafafa`, `#f9f9f9` … `#f6f6f6`, the ring `#d6d6d6`, then `#ffffff`. A card whose own element clips (`clip_rounded`) has no shadow, because a clip cuts the element's own shadow: see "Cards on a ground".
+
+### Radius (`tokens::radius`)
+
+| Token | pt | For |
+|---|---|---|
+| `MARK` | 2 | a keycap, a badge, the resize pill, a scroll thumb |
+| `SMALL` | 4 | a menu row, the 20 pt close, a 24 pt action, a 16 pt avatar tile, a field in a dialog |
+| `CONTROL` | 6 | a button, a tab, a row, a field, a menu's surface, a wash |
+| `CARD_INNER` | 8 | a toast, a launcher card, a settings group, an inner card |
+| `CARD` | 10 | a pane, the Changes, Files, Settings, Automations and empty cards, the peek |
+| `POPOVER` | 12 | the palette, a list popover, a large dialog |
+| `SHEET` | 16 | a sheet's top corners |
+| `round(size)` | size / 2 | a dot, a ring, a pill |
+
+Retired: 3, 3.5 (but for dots), 5, 7, 9 and 14. The old 5 and 7 are `CONTROL`.
+
+### Space (`tokens::space`)
+
+| Token | pt | For |
+|---|---|---|
+| `S1` … `S8` | 2, 4, 6, 8, 12, 16, 24, 32 | gaps and paddings |
+| `INSET`, `SEAM` | 8, 8 | a card's distance from the window and from the sidebar; the gap between two cards, which is also the resize hit area |
+| `H_SLOT`, `H_SMALL`, `H_CONTROL`, `H_LIST`, `H_SEARCH`, `H_BAR` | 20, 24, 28, 32, 36, 48 | a close, a small action and a terminal pane's header, every button/tab/row/field, a palette row, a list's search row, a card header that holds controls |
+| `W_SIDEBAR` (`_MIN`, `_MAX`), `W_COLUMN` | 240 (136, 640), 696 | the sidebar; prose, an empty state and a settings column |
+| `ICON`, `ICON_ROW` | 16, 14 | a glyph in a 28 pt slot; the lead of a row |
+
+### Type (`tokens::ty`)
+
+| Token | Size / weight / line | For |
+|---|---|---|
+| `UI`, `UI_MED` | 13 / 440 / 16, 13 / 530 / 16, tracking −0.04 | chrome words and secondary words; names, tab titles, buttons |
+| `SECTION` | 12 / 530 / 16 | sidebar section heads |
+| `UI_SMALL` | 12 / 440 / 16 | captions under rows |
+| `COUNT` | 11 / 530 / 16, tabular, +0.05 | counts, avatar initials, keycaps, badges |
+| `BODY`, `TITLE` | 13 / 440 / 20; 15 / 530 / 20, −0.13 | the sentences and titles of a dialog or an empty state |
+| `MD`, `H1`, `H2` | 14 / 440 / 22.4; 17 / 600 / 24; 15 / 600 / 24 | prose |
+| `CODE` | 13 mono / 20 | code blocks |
+
+Retired in chrome: 10.5, 11 / 440 / 12, 12 / 500 / 18, 12 / 400 / 18 and weight 700. (The tokens declare the roles; the views move onto them surface by surface.)
+
+### Motion (`tokens::motion`)
+
+| Token | Curve | For |
+|---|---|---|
+| `INSTANT` | none | a row, tab or button's hover fill, both ways |
+| `HOVER_FADE`, `reveal(e)`, `conceal(e)` | tween 0.15 ease | what *appears* on hover: the pane header's zoom and grip, the Changes view's row actions |
+| `CONTROL`, `OVERLAY`, `DISCLOSURE` | spring 0.2, 0.24, 0.3 | a state change, an open or close, layout that moves (the kit's `k.motion.*`) |
+| `POPOVER`, `POPOVER_CLOSE` | spring 0.12, 0.096 | a popover or menu opening, closing (the vendored popup) |
+| `PANEL` | spring 0.3 | the sidebar and a side panel |
+| `GLIDE` | spring 0.26 | the selected-row wash moving between rows |
+| `TOAST_MOVE`, `TOAST_FADE` | tween 0.28 `(0.2,0,0,1)`, 0.16 ease-out | a toast taking its place, fading (the vendored stack) |
+| `SHEET_IN`, `SHEET_OUT`, `SHEET_EASE` | 0.24 s, 0.2 s on `(0.2,0.8,0.2,1)` | a sheet sliding up, down (the narrow drawer) |
+| `PILL_DELAY`, `PILL_IN`, `PILL_OUT` | 0.2 s then tween 0.15; tween 0.11 | the resize pill |
+| `CHEVRON`, `PEEK_*`, `TAB_PULSE` | tween 0.15; 0.08 s, 0.18, 0.13; tween 0.18 | a disclosure chevron; the sidebar peeking from a rail; a busy tab |
+
+### Cards on a ground
+
+Everything that holds content under the titlebar is a card on the `deep` ground, and the ground shows between and around the cards:
+
+- **A card** is `raised`, `radius::CARD`, filled `base` (a pane: the terminal's own ground, which is `base`). It is `INSET` from the sidebar, the right edge and the bottom of its area (`card::area`;
+  the top is the titlebar's own 44 pt, whose controls sit 8 pt in) and `SEAM` from the next card. **Each pane of a split is its own card.** The seam is space, not a line: nothing is drawn in it at rest, and a
+  2 pt `focus` line only while it is dragged. Its hit area is the whole 8 pt.
+- **Two elements.** `card::raised(p)` is the card (fill, radius, shadows; the key and the size are the caller's) and holds one child, `card::clipped(content)`, which cuts the content to the corners. A card that
+  clipped itself would have no shadow, because `clip_rounded` clips "this element and its descendants" (the first render of this change drew none). OpenCode's `card_frame` is built the same way.
+  A card that flies (a pane, the peek: `matched_crop`) holds its content unclipped instead: a clip inside a flight takes the flight's landed rectangle, and the header and the first lines are hidden while it
+  flies (seen in a render at 0.52 s of a split). A terminal's bottom corners are then the terminal's own, which paints no ground over the card's.
+- **No bands.** A header, a peek bar, a sub-bar, a footer has the card's own fill and a 0.5 pt rule against the content (`.rule_bottom(border_muted)`, `.rule_top(border_muted)`), never a grey of its own.
+- **Light.** The card is `#fff` on `#fafafa` (1.04:1) and reads as a card only by its rim and its shadow: the light half of `raised` is a 0.5 pt ring at 12 % and drops at 4 % and 8 %.
+  `app/tests/design.rs` measures both from the render.
+- **Overlays** keep `floating` and `overlay`; a peek is an `overlay` window on the `deep` ground with a `raised` card inside it, 8 pt in.
+
 ## Surfaces
 
 | Surface | Built from | Where |
@@ -31,14 +157,14 @@ Where the code is: the foundation every feature draws with is the crate `crates/
 | Sidebar top strip | a `.window_drag()` row of the band's height with the sidebar toggle (`IconButton`, `sidebar-toggle`) at its trailing edge; on a rail under the traffic lights it is bare (they fill it) and the toggle is in the head row beside New space | `views/sidebar.rs` |
 | Spaces list | kit `SidebarRow`s at `ROW_HEIGHT` (28), no gap: the avatar slot holds the space's avatar, or the branch icon on a worktree space nested one `INDENT` under its checkout; trailing, the dim `where` words (`text_faint`, cut with an ellipsis first) then the ahead (`ansi` green) and behind (`ansi` red) counts, never cut, then, for a space on this computer, the change chip (`Rundr::change_entry`), a 16 pt pressable holding a 14 pt **progress ring** (`progress_ring`; there is no text in it, so it is one thing in every row where "12/40" and "Review" were two numbers and a third meaning of a word): for a session whose diff has lines to read, an arc from twelve o'clock for the share of the changed lines seen (`success.fg` on a `border_strong` ring) and a full `success.fg` disc once all are seen, with its tooltip "Open changes · N of M lines seen", the numbers; for a linked worktree that has commits its target branch lacks (the Changes view's own rule, `rundr_explain::change::commits_ahead`: not the ahead count, which is the tracking branch's and is 0 for a pushed branch) and no session yet, an empty ring with the tooltip "Open changes" (not for a space with nothing to review, one on another machine, one whose session has not been looked at yet, or one whose view has been made). The chip is read off the UI thread, again each time `folders` looks at the space's folder (`Rundr.change_looks`), keeping what it showed until the new reading lands. Pressing either runs `change.open` for that row's space, whichever space is selected, and the row's own press stays `space.select`. Beside a chip the `where` words are drawn whole or left out (`keeps_place`), never cut to a bare "…", and they go before anything else is cut; under a worktree with an open request a plain 18 pt line with a 6 pt state dot (`st.blocked` failing, `st.done` approved, the yellow `ansi` otherwise) and the summary in `small`/`text_muted` (colour lives in the dot only; the state word always stays, `!565 checks failing`, and the latest event follows it for ten minutes, `!565 checks running · review from alice`); a machine header per machine when more than one is known (fold chevron, state word when not connected, its own `+`); the selected row is the kit's. Rows of one group drag to reorder when none is nested; right-click is the space menu (New tab here, Open changes, Rename, Close space; Open changes opens the view of the row that was pressed); a double press renames | `views/sidebar.rs` (`spaces_list`, `space_row`, `tail_words`, `change_chip`, `progress_ring`, `request_line`), `spaces.rs` |
 | Agents list | below the Spaces list, a divider and its own scroll: a header with the sort toggle (`IconButton`), group headers 30 pt high in the status colour (`small_medium`) with the count (Done in `st.done`, the accent), and rows at `ROW_HEIGHT`: the program's 16 pt icon, the space's name in `text_base` (`text_muted` while idle and not the one in front), ` · program > title` in `text_faint`, the age in `small`, and the mark: `Spinner` working, a ring idle, a dot done, a `Needs you` pill (`blocked` at 15 % alpha) blocked; the focused agent's row is on `layer_02`. A row that has a last activity line or sub-agents ends in a disclosure chevron (`ag-toggle-<address>`) that unfolds them under it ("Agent activity rows", below); with no agent the list is one faint line, `No agents` | `views/sidebar.rs` (`agents_section`, `agent_row`), `views/activity.rs`, `agents.rs`, `activity.rs` |
-| Sidebar footer | a `border_weak` divider and two `SidebarRow`s (`Settings`, `Add machine`), `IconButton`s on the rail | `views/sidebar.rs` (`footer`) |
-| Space avatar | herdr-app's: an 18 pt square, `radius` 5, in the space's colour with the first letter of its name (10.5 pt, 700; the theme's `avatar_fg` where it is 4.5:1 against the tile, else black or white: `theme::space_letter`), in a 16 pt slot (so 1 pt overhangs each side): in front of every space that is its own entry in the Spaces list; not on a worktree space nested under its checkout (the branch icon), sub-agent rows or the rail. Every avatar slot is a filled, lettered tile. The tile colours are the theme's `Pal::avatars` (the six herdr hue names map onto six of them, `theme::SPACE_MARKS`, so stored colours and the assignment rules stay herdr-compatible); the colour and letter rules are `space_colors.rs` | `views/sidebar.rs` (`tile`, `avatar_of`, `project_avatar`, `project_colour`), `tree.rs` (`tone`), `space_colors.rs`, `theme.rs` |
+| Sidebar footer | a 0.5 pt `border_muted` rule (`tokens::border::rule_h`) and two `SidebarRow`s (`Settings`, `Add machine`), `IconButton`s on the rail | `views/sidebar.rs` (`footer`) |
+| Space avatar | herdr-app's: an 18 pt square, `radius::CONTROL` (6), in the space's colour with the first letter of its name (10.5 pt, 700; the theme's `avatar_fg` where it is 4.5:1 against the tile, else black or white: `theme::space_letter`), in a 16 pt slot (so 1 pt overhangs each side): in front of every space that is its own entry in the Spaces list; not on a worktree space nested under its checkout (the branch icon), sub-agent rows or the rail. Every avatar slot is a filled, lettered tile. The tile colours are the theme's `Pal::avatars` (the six herdr hue names map onto six of them, `theme::SPACE_MARKS`, so stored colours and the assignment rules stay herdr-compatible); the colour and letter rules are `space_colors.rs` | `views/sidebar.rs` (`tile`, `avatar_of`, `project_avatar`, `project_colour`), `tree.rs` (`tone`), `space_colors.rs`, `theme.rs` |
 | Worktree icon | herdr-app's `branch.svg` shape (three nodes, a line and a curve): rundr's own `icons::BRANCH`, 14 pt drawn on 14 units (circles of radius 1 on pixel centres, the line on a pixel column) so it is crisp at scale 1 (`icons::tests::the_worktree_icon_is_crisp_…`); in the kit's row icon colour (`icon_muted`, `icon_base` on the shown row) | `icons.rs`, `views/sidebar.rs` (`branch_mark`) |
-| Terminal panes | rundr's frame and header (the kit has no pane header); `IconButton`s for zoom and close; the grid is `rundr-term` | `views/main_area.rs` |
+| Terminal panes | each pane is its own card on the deep ground (`card::raised`, 8 pt seams, "Cards on a ground"); a 24 pt header in a split with the card's own fill and a 0.5 pt rule under it: the program icon (the grip replaces it on hover, a fade), the title (`text` focused, `faint` otherwise), `IconButton`s for zoom (revealed on hover and keyboard focus on `HOVER_FADE`) and close; the grid is `rundr-term` | `views/main_area.rs` |
 | Changes view | in place of the pane area while its tab (the Changes tab, above) is the selected one (`change/`, state in `Rundr.changes`, whether it is open and in front, its mode and cursor in `ui.json`, never in the synced layout): a header of two rows on one grid (the first names the change and holds the mode and close, the second is a 28 pt sub-bar of figures and tools, one measure per mode: "The Changes header, two rows", below), the diff, a kit `TextInput` for `/` search, a 28 pt footer (the keys typed so far at the left, then at most four keys for what is under the cursor, the most useful first and never one for something that does nothing here, the last always `? all keys`; blank while a dialog, popover or panel is open, one 14 pt inset in every mode; the cursor's `file 1 of 4 · hunk 2 of 5 (3 counted) · line 10` at the right, its tooltip the row's own number; "Keys: one grammar", below). `q` (`change.back`) takes off what is over the diff one at a time (the file picker, the composer, a panel, the file buffer, the selection, the search) and with none left closes the tab; `Escape` (`change.peel`) takes off the same things and then does nothing: it never closes the tab (too easy to lose it by reflex), and it still drops keys typed so far first. The rows are the app's own over the kit's `DiffState` (parsed files, collapsed files, the unchanged lines still hidden and `DiffState::expand`): the kit's `DiffView` names a hunk by its `@@` numbers, draws no header where nothing is collapsed above a hunk, cannot re-word its collapse row, has no cursor and tints no search hits. A hunk's header is its signature (`path:line` when git found none); the cursor row is the kit's `info` wash with a `border_focus` bar. The unchanged lines between hunks are a bar that reads "N unchanged lines" and, in `text_muted`, their line numbers (`17–37`), with three pressable targets (each a 24 pt button with a tooltip): column A's expand icon opens all of them (so does pressing the row, `Enter` and `z o`), and a chevron up and one down after the text open `EXPAND_STEP` (20) more unchanged lines (`z k`, `z j`; after a file's last hunk only down, there being no hunk below to grow from). Progress has three measures that never stand in for each other ("What progress means", below): a changed line is *seen* once it has stayed in view for the dwell (600 ms, `RUNDR_EXPLAIN_DWELL_LINE_MS` overrides it) while the window is active, the view is in front in Review, nothing floats over it and the person has moved in the diff since Review was entered (a motion key or the wheel; a mode key, a source change, a header press or an overlay is not movement and starts the wait again); a hunk or a file is *viewed* only when the person says so: `m` marks the cursor's hunk and `M` every hunk of its file (and, on a file, takes the cursor on to the next file's header; on a file that is not counted nothing happens and the footer says "not counted"), as the file's box does; lock files, deleted files and binary files never count. A seen line carries a 2 pt mark in column A, a hunk's header a check once it is viewed (its tooltip has "n of m lines seen"; no fraction is drawn), a file's row its box and nothing else (no bar; "not counted", and all the status words of the row, "Added", "Renamed", "collapsed", "not counted", "whitespace only", are `small`/`text_faint` proportional: colour lives in the tree's status letter); the file being read has its row pinned at the top of the diff (`sticky-file`). With a walkthrough in the session, Review has a 280 pt rail on the left (`layer_01`, kit `SidebarSection` and `SidebarRow`s: number, title, file name, a 16 pt box that is a check once the step is done and a dash with the tooltip "context only" when its excerpt has no changed line) and a strip above the diff, "Step n of m" in `text_xsmall_medium` and the step title, for the step that owns the hunk under the cursor; after "Open in Review" the strip's end has a "Back to step n" (or "Back to the rest") button, the footer's first hint is `w back to step n`, and `w` goes back where it came from; `space s` moves the keys between rail and diff. Where the Changes card is under 900 pt wide, or the code column would be under 720 pt beside the rail and the file tree, the rail is not drawn: "Step n of m" in the strip is a button that opens the steps as a dropdown (`space s` opens it too; "The Read layout", below); in a window under 1440 pt the file tree stays away by default while the rail shows (`space t` shows it, and the rail then folds to its dropdown), a remembered choice of the space winning where there is room ("Width", below). Loading, empty ("Nothing ahead of origin/main", and a line that says the branch has no changes beyond it: nothing in it suggests something is wrong; "Show uncommitted changes" where the tree is dirty), failed (a "Try again" and a "Close"), another machine and "No walkthrough yet" are plain centred states, each with the next action where there is one | `change/view.rs`, `change/header.rs`, `change/layout.rs`, `change/mod.rs`, `change/rows.rs`, `change/keys.rs`, `change/grammar.rs`, `change/gate.rs`, `change/cover.rs`, `change/dwell.rs`, `change/steps.rs`, `change/notices.rs`, `change/tree.rs` |
 | Source picker | the control at the left of the Changes view's header and the list it opens (`change/commitpick.rs`, `change/commits.rs`): the kit's `Button` (`GhostMuted`, `Large`, the branch icon, the words as a custom label: the source in weight 560 cut with an ellipsis, then a 16 pt `icon_muted` chevron; at most 440 pt and shrinking before anything else in the header, `.expanded` while open; off while the change is empty and the tree clean) that does not take the keyboard (`view::leaves_keys`); its words are "All changes" (the commit count is the sub-bar's, "3 commits · vs origin/main") or "3 of 7 · the subject", its tooltip names the commit and its parent. The list is the kit's popover pieces (`popover::anchored`, `popover::raised`, `scrim`; the kit's combobox cannot hold these rows): 560 pt wide, a 36 pt borderless `TextInput` with the search glyph over a `border_weak` divider, 28 pt rows in a virtual column at most 336 pt tall, a divider and a 32 pt footer in `small`/`text_faint` that says "Removed lines count in All changes only". A row is a 16 pt slot (the kit's `check_small` in `success.icon` only for a commit whose files are all viewed: in its own view, or, for a commit that removed nothing, the files of All changes that hold its added lines), the short id (`mono`, 64 pt, `text_muted`, `text_accent` for the commit shown), the subject (`ui_compact`, `text_base`, cut), "merge" (`small`, `text_faint`) for a merge, the age (`small`, `text_faint`: "2h ago"), and a 72 pt right-aligned block of `+N` in `success.fg` and `−M` in `danger.fg`; the first row is "All changes" (`text_accent` while it is shown) with its commit count and figure in `small`/`text_faint`; the highlighted row is `hover`. Keys in the field: arrows and `ctrl-n`/`ctrl-p` (wrapping), PageUp/PageDown, Home/End on an empty field, Enter chooses, Escape closes; a press chooses | `change/commitpick.rs`, `change/commits.rs` |
 | Palette | `opencode-ui`'s LIST look (`views/palette.rs`, built from `popover::surface`, `search_row`, `List`, `option_tx` as the Changes view's file palette is): a 12 pt `layer1` surface under the window's top (`change::next::files::place`), a 36 pt search row over a half-point rule (`palette-input`), group headers (Recent, Commands, Spaces, Tabs, Agents: `palette-group-<name>`), 32 pt rows 2 pt apart (`palette-row-<n>`, its name in `words/label`; the lit row says what the command does in `words/about`, muted, at most 280 pt wide so the name is never what shrinks: one short plain sentence from `views/palette_about.rs`, never the command table's help, and none for a command as plain as its name) with the command's keys as kit `Keybind` caps at the end (`keys`). Ranking is `opencode-search`'s `fuzzysort` (fuzzysort 3.0.2, ported line for line, the matcher Desktop's lists filter with) over the titles; typed, groups are whole and ordered by their best match; empty, the commands last run (`Ui.recent` in `ui.json`, five, newest first) are under "Recent" and not listed again below. Down/Up/ctrl-n/ctrl-p wrap, PageUp/PageDown/Home/End jump, Enter runs, Escape closes. "Theme…" (`app.color_theme`) opens the theme picker | `views/palette.rs`, `views/palette_about.rs`, `theme_picker.rs` |
-| Peek overlay | a rundr surface (a header and a live terminal); the kit has no such surface | `views/overlays.rs` |
+| Peek overlay | a rundr surface: an `overlay` window on the deep ground, 8 pt padding, holding a `raised` card with a 36 pt header (the card's fill, a 0.5 pt rule under it) over a live terminal; the kit has no such surface | `views/overlays.rs` |
 | Dialogs: confirm, rename, keys help, machines, add machine, walkthrough instructions, send review, notes list, repository search, summary, Which agent?, New worktree, paste and link questions, a send that was not typed, what rundr sees in a terminal | `opencode-ui`'s dialog presets through `change::next::dialog` (`Spec`, `layer`), in every view of the window, classic Changes view included: Normal (480 wide, `layer1`, 6 pt corners) for confirm, rename, machines (`machines-list`, rows `machine-row-<n>`, "Close" and a filled "Add machine"), add machine (`add-machine-body`: the ssh config's hosts as 40 pt rows, the typed target, a filled "Add"), the walkthrough instructions (`instructions-*`: the repository, which instructions apply, a field with its counter, a ghost "Clear" at the footer's left, "Cancel" and a filled "Save"), "Which agent?" (`change-ask-agents`, rows `ask-agent-<n>`, `ask-agents-keys` at the footer's left), the terminal's paste and link questions ("Terminal safety, find and prompt jumps", below) and **a send that was not typed** (`send-refused`, `views/send_refused.rs`: your own send, the question to the agent, notes, Rewind's Send, when the screen says something asks, text is on the input line or rundr cannot tell: the title is what rundr sees, "Claude Code in herdr-core is asking a question", the body says nothing was typed and why with the text that would have gone in a `layer2` box, the footer is a ghost "Cancel" that is focused (Enter types nothing), a ghost "Type anyway" only where typing cannot answer anything (`send-refused-anyway`) and the one filled "Copy instead" (`send-refused-copy`)); Large (680 wide, `bg_base`, 12 pt corners) for the keys help (`help-list`, a search row, one row per command with its keys as caps), the send review (`send-item-<n>`; Cancel is the focused button, so Enter sends nothing), the notes list, the repository search, the summary (one implementation of the search for both views; "Export notes" is the one filled button of the notes list and the summary) and **what rundr sees in a terminal** (`why-terminal`, `views/why_terminal.rs`: rows `why-fact-<n>` of a muted 150 pt label and its value, then `why-decision-<n>` for each way of typing, a muted hint line; a focused ghost "Close" and a filled "Copy details"). A title 15/530, a ghost button for what leaves things as they were, the one filled button naming what it does; Escape, the cross and a press outside close; under 768 pt wide each is its sheet. The classic dialogs of the Changes view have no kit `Dialog` left. New worktree is the Tall preset ("New worktree", below) | `views/overlays.rs`, `views/send_refused.rs`, `views/why_terminal.rs`, `change/next/dialogs.rs`, `change/next/send.rs`, `change/next/dialog.rs`, `change/panels.rs` |
 | Walkthrough instructions field (Settings page) | kit `TextArea` (`explain-instructions`) and its counter (`explain-instructions-count`), the row's whole width, in the Walkthrough section's "Instructions" card; written at once, as every setting is | `settings_page/walkthrough.rs` |
 | Toasts (at most 3, the ones the stack draws) | `opencode-ui`'s toast stack (`toast::view`): the host feeds it from `toasts.rs`'s queue (`Rundr::show_queued_toasts`), its timers pause while the window is hidden (`on_visibility`), a failure carries a "Copy details" button (`ToastAct::Copy`), the "Open request" action is a `ToastButton` | `toasts.rs`, `change/next/host.rs`, `main.rs` |
@@ -56,11 +182,10 @@ Where the code is: the foundation every feature draws with is the crate `crates/
 
 ## Rules
 
-1. **Kit tokens only.** Colours, type, radii, spacing, elevation and motion come from the kit built for the chosen theme:
-   `k.c.*`, `k.ty.*`, `k.radius.*`, `k.elevation.*`, `k.motion.*` (or `theme::pal(dark)` where `opencode-ui` draws). No colour
-   literal outside `app/src/theme.rs`, which holds the 16 ANSI colours of the terminal and nothing else a theme could say; the
-   space tiles (`Pal::avatars`), the agent status colours (`warning`, `danger`, `accent`) and the terminal's ground, ink and
-   selection are read from the theme. The raw numbers left in views are layout metrics: row heights, widths, gaps.
+1. **Tokens only.** Colours, borders, radii, spacing, type, elevation and motion are `rundr_ui::tokens` (above), over the kit built for the chosen theme (`k.c.*`, `k.ty.*`, `k.motion.*`, or
+   `theme::pal(dark)` where `opencode-ui` draws). No colour literal outside `crates/rundr-ui/src/theme.rs` and `app/src/look.rs`, which hold the 16 ANSI colours of the terminal and the terminal's mapping;
+   no border width, radius, shadow or duration chosen at a call site (`scripts/guardrails.sh tokens`); the space tiles (`Pal::avatars`), the agent status colours (`warning`, `danger`, `accent`) and the terminal's
+   ground, ink and selection are read from the theme. The raw numbers left in views are layout metrics: row heights, widths, gaps.
 2. **Kit components first.** Build by hand only what the kit lacks: the pane frame and header,
    the palette's list, the peek surface, the agent status mark, the toast stack's layout. When a
    kit component fits and rundr has its own, delete rundr's.
@@ -74,10 +199,11 @@ Where the code is: the foundation every feature draws with is the crate `crates/
    `text_muted`, `layer_02` with a hairline); added and deleted keep their own tokens. The checked
    scenes name two known exceptions: the search-hit tint and the cursor row's wash tint from `warning` and `info`. The Find in files dialog's lit words are the same
    `warning` tint (`toolbox/find_view.rs::hit_wash`, stronger in the light theme, where the palette's `search_bg` is too close to the surface to read).
-4. **Hover is instant, and set once.** The window's root carries
-   `.hover_motion_within(Anim::INSTANT, Anim::INSTANT)`, as does the settings window's, so
-   every hover below it, kit controls and popups included, switches with no fade either way.
-   Never give an element its own `hover_motion`.
+4. **Row, tab and button fills are instant; what appears on hover fades; nothing else sets a hover motion.** The window's root carries
+   `.hover_motion_within(Anim::INSTANT, Anim::INSTANT)`, as does the settings window's, so a hover fill, kit controls and popups included, switches with no fade either way
+   (`motion::INSTANT`). A control that is *revealed* by the pointer or the keyboard (the pane header's zoom and grip, the Changes view's row actions and chevrons) is
+   `motion::reveal(e)`: `group_opacity(0, 1)` on its hover group with `group_motion(HOVER_FADE, HOVER_FADE)`, a 0.15 s ease tween (`motion::conceal` for the mark that gives its place to one).
+   Never give an element its own `hover_motion` for a fill; every fade settles, and an idle window draws no frames (`app/tests/motion.rs`).
 5. **Motion uses one set of springs.** The kit's `k.motion.control` (state changes),
    `k.motion.overlay` (things opening and closing) and `k.motion.disclosure` (folds, and layout
    that moves: the sidebar and its lists, the pane frames). A modal enters and leaves with

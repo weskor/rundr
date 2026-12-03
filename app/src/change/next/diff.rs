@@ -15,6 +15,7 @@ use opencode_code_view::notes::{Handoff, LineNotes, LineRange};
 use opencode_ui::palette::Pal;
 use opencode_ui::style::INSTANT;
 use rune::{Color, El, Tx, col, el, icon, row, text};
+use rundr_ui::tokens::border::Borders as _;
 use rune_kit::diff::{Expand, FileStatus, Side};
 use rune_theme_opencode::{icons as ic, tree_icons};
 use rundr_explain::coverage::Tick;
@@ -175,8 +176,7 @@ pub(crate) fn file_header(s: &Rundr, space: &str, p: &Pal, f: usize, sticky: boo
     let toggle = counts_here.then(|| {
         let b = el()
             .key("viewed")
-            .size(20.0, 20.0)
-            .radius(4.0)
+            .size(20.0, 20.0).radius(crate::tokens::radius::SMALL)
             .center()
             .fill(if viewed { p.success.alpha(0.18) } else { Color::TRANSPARENT })
             .hover(if viewed { p.success.alpha(0.28) } else { p.hover })
@@ -188,9 +188,9 @@ pub(crate) fn file_header(s: &Rundr, space: &str, p: &Pal, f: usize, sticky: boo
             .child(icon(&ic::CHECK, 14.0).color(if viewed { p.success } else { p.icon_muted }))
             .on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.change_tick(f, tx));
         let b = super::super::view::leaves_keys(b);
-        if viewed { b } else { b.group_opacity(0.0, 1.0) }
+        if viewed { b } else { crate::tokens::motion::reveal(b) }
     });
-    let chevron = icon(if collapsed { &ic::CHEVRON_RIGHT } else { &ic::CHEVRON_DOWN }, 16.0).key("fold").color(p.icon_muted).group_opacity(0.0, 1.0);
+    let chevron = crate::tokens::motion::reveal(icon(if collapsed { &ic::CHEVRON_RIGHT } else { &ic::CHEVRON_DOWN }, 16.0).key("fold").color(p.icon_muted));
     let mut bar = row()
         .key("file-header")
         .w_full()
@@ -201,7 +201,7 @@ pub(crate) fn file_header(s: &Rundr, space: &str, p: &Pal, f: usize, sticky: boo
         .gap(8.0)
         .center_y()
         .fill(p.bg_base)
-        .border_sides([0.0, 0.0, 1.0, 0.0], p.border)
+        .rule_bottom(p.border_muted)
         .border_layout()
         .hover_group()
         .child(title)

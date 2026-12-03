@@ -151,7 +151,7 @@ fn settings_has_a_selector_at_the_top_instead_of_its_rail_and_the_rail_is_back_w
         let mut rt = window("settings", size);
         assert!(!has(&rt, "settings-rail") && has(&rt, "settings-mobile-menu"), "{size:?}");
         let page = rect(&rt, "settings-page");
-        assert!(page[2] >= size.0 - 8.5, "{size:?}: the page has the window");
+        assert!(page[2] >= size.0 - 16.5, "{size:?}: the page has the window, less the card's margins");
         press(&mut rt, "settings-mobile-menu");
         assert!(rt.state.oc.popup.is_open(), "{size:?}: the sections are a menu");
         press(&mut rt, "popup-item-terminal");
@@ -183,7 +183,8 @@ fn the_palette_and_the_dialogs_are_sheets_from_the_bottom_when_narrow_and_not_wh
 #[test]
 fn files_and_changes_fold_at_the_same_breakpoint_as_the_window() {
     // Files: the tree and the file side by side only from 768; under it, the file alone.
-    for (size, narrow) in [((1280.0, 800.0), false), ((960.0, 1080.0), false), ((760.0, 1000.0), true), ((640.0, 800.0), true), ((480.0, 800.0), true)] {
+    // (The tree stays away from a Changes card under 900 pt, which the 8 pt margins either side and the sidebar's rail make a window of 968.)
+    for (size, narrow) in [((1280.0, 800.0), false), ((968.0, 1080.0), false), ((760.0, 1000.0), true), ((640.0, 800.0), true), ((480.0, 800.0), true)] {
         let rt = window("files-code", size);
         assert_eq!(rt.state.narrow.is_narrow(), narrow, "{size:?}");
         assert_eq!(has(&rt, "files-tree-wrap"), !narrow, "{size:?}: Files has its tree beside the file only when the window is wide");
@@ -205,16 +206,16 @@ fn panes_shown(rt: &Runtime<Rundr>) -> Vec<String> {
 
 #[test]
 fn panes_that_would_each_get_under_the_minimum_show_one_at_a_time_under_a_switcher() {
-    // Two panes: side by side while each gets 360 (a 752 point main area gives 373), one at a time under that.
+    // Two panes: side by side while each gets 360 (a 744 point area, less the 8 point seam, gives 368), one at a time under that.
     let rt = window("split", (760.0, 1000.0));
-    assert_eq!(panes_shown(&rt).len(), 2, "373 points each: both show");
+    assert_eq!(panes_shown(&rt).len(), 2, "368 points each: both show");
     assert!(!has(&rt, "pane-switcher"));
     for size in [(640.0, 800.0), (480.0, 800.0)] {
         let rt = window("split", size);
         assert_eq!(panes_shown(&rt), ["pane-p1"], "{size:?}: the focused pane alone");
         assert!(has(&rt, "pane-switcher") && has(&rt, "pane-chip-p1") && has(&rt, "pane-chip-p2"), "{size:?}: a chip for each pane");
         let frame = rect(&rt, "pane-p1");
-        assert!((frame[2] - (size.0 - 8.0)).abs() < 1.5, "{size:?}: it has the whole width: {frame:?}");
+        assert!((frame[2] - (size.0 - 16.0)).abs() < 1.5, "{size:?}: it has the whole width, less the margins either side: {frame:?}");
     }
     // Three panes at 760 are under it too.
     let rt = window("split-three", (760.0, 1000.0));

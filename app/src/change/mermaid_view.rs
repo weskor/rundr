@@ -14,12 +14,13 @@
 //! `diagram-{scope}-{n}` (`read-3-0`: the first diagram of step 4's page; `overview-0`) with `-pan`, `-drawing`, `-caption`, `-zoom-out`, `-zoom-in`,
 //! `-fit`, `-copy` for the parts of a card and `-source`, `-note` for the parts of one that is not drawn.
 
-use super::layout::{self, control, space, ty};
+use super::layout::{control, space, ty};
 use super::mermaid::{self, Built, Fence, Run, Why};
 use super::view::leaves_keys;
 use crate::state::Rundr;
 use crate::views;
 use rune::{Cursor, Drag, El, MagnifyEvent, Phase, ScrollPos, Tx, col, el, row, text};
+use rundr_ui::tokens::border::Borders as _;
 use rune_kit::{ControlSize, IconButton, IconButtonVariant, Kit, Markdown, MarkdownStyle};
 use rune_theme_opencode::icons as ic;
 use std::cell::{Cell, RefCell};
@@ -248,8 +249,7 @@ impl Site<'_> {
             .key(format!("diagram-{id}"))
             .w_full()
             .max_w(self.width)
-            .fill(built.surface)
-            .border(layout::space::HAIR, built.border)
+            .fill(built.surface).line(built.border)
             .radius(k.radius.md)
             .clip_rounded(k.radius.md)
             .child(head)

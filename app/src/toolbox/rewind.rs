@@ -252,7 +252,7 @@ pub fn overlay(s: &Rundr, p: &'static opencode_ui::palette::Pal, layer: &mut Vec
     layer.push(scrub.view(lens, on_send));
     let save = crate::change::next::frame::ghost_button(p, "rewind-save", "Save").on_press_tx(|s: &mut Rundr, tx: &mut Tx| save(s, tx));
     let hint = rune::text("Send types the folder's path into the space's agent. Save only writes it.").font(opencode_ui::style::UI_SMALL).color(p.muted).key("rewind-hint");
-    layer.push(rune::row().key("rewind-extras").pin(None, None, Some(12.0), Some(BAR_H + 8.0)).gap(10.0).center_y().px(10.0).radius(6.0).fill(p.layer1).child(hint).child(save));
+    layer.push(rune::row().key("rewind-extras").pin(None, None, Some(12.0), Some(BAR_H + 8.0)).gap(10.0).center_y().px(10.0).radius(crate::tokens::radius::CONTROL).fill(p.layer1).child(hint).child(save));
 }
 
 #[cfg(test)]

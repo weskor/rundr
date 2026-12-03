@@ -46,12 +46,12 @@ pub fn card(s: &Rundr, v: &ChangeView, p: &Pal, at: Row) -> El {
 
 /// The card's frame: `layer1`, 6 pt corners, 12 pt of padding, at most 640 wide, the cursor's mark on it.
 fn frame(p: &Pal, at: Row, here: bool) -> El {
-    let c = col().key(row_key(at)).w_full().max_w(CARD_MEASURE).radius(6.0).fill(if here { p.layer2 } else { p.layer1 }).padding(12.0).gap(8.0);
+    let c = col().key(row_key(at)).w_full().max_w(CARD_MEASURE).radius(crate::tokens::radius::CONTROL).fill(if here { p.layer2 } else { p.layer1 }).padding(12.0).gap(8.0);
     if here { c.child(el().key("cursor").absolute(0.0, 0.0).w(2.0).h_full().fill(p.accent).a11y_hidden()) } else { c }
 }
 
 fn ghost(p: &Pal, key: &'static str, label: &str, tip: String) -> El {
-    let b = row().key(key).h(24.0).px(8.0).radius(4.0).center().hover(p.hover).press(p.pressed).hover_motion(INSTANT, INSTANT).role("button").label(label.to_owned()).help(tip).child(text(label.to_owned()).font(UI_MED).color(p.muted));
+    let b = row().key(key).h(24.0).px(8.0).radius(crate::tokens::radius::SMALL).center().hover(p.hover).press(p.pressed).hover_motion(INSTANT, INSTANT).role("button").label(label.to_owned()).help(tip).child(text(label.to_owned()).font(UI_MED).color(p.muted));
     leaves_keys(b)
 }
 
@@ -96,8 +96,7 @@ fn compose(s: &Rundr, v: &ChangeView, p: &Pal, at: Row) -> El {
         row()
             .key("compose-add")
             .h(24.0)
-            .px(10.0)
-            .radius(4.0)
+            .px(10.0).radius(crate::tokens::radius::SMALL)
             .center()
             .fill(p.interactive)
             .hover(p.interactive)
@@ -126,8 +125,7 @@ fn trigger_key(n: usize) -> String {
 fn more(p: &Pal, at: Row, n: usize, here: bool) -> El {
     let b = el()
         .key(trigger_key(n))
-        .size(20.0, 20.0)
-        .radius(4.0)
+        .size(20.0, 20.0).radius(crate::tokens::radius::SMALL)
         .center()
         .hover(p.hover)
         .press(p.pressed)
@@ -135,8 +133,8 @@ fn more(p: &Pal, at: Row, n: usize, here: bool) -> El {
         .role("button")
         .label("More options")
         .help("More options")
-        .child(icon(&ic::OUTLINE_DOTS, 16.0).color(p.icon_muted))
-        .group_opacity(if here { 1.0 } else { 0.0 }, 1.0);
+        .child(icon(&ic::OUTLINE_DOTS, 16.0).color(p.icon_muted));
+    let b = if here { b } else { crate::tokens::motion::reveal(b) };
     leaves_keys(b).menu_button(trigger_key(n), move |s: &mut Rundr, tx: &mut Tx| s.next_note_menu_open(at, n, tx))
 }
 
@@ -344,7 +342,7 @@ pub(super) fn preview(source: &str) -> String {
 
 /// A quiet text button inside a card: muted words, the hover fill, no keyboard.
 fn quiet(p: &Pal, key: &'static str, words: String, tip: String, on_press: impl Fn(&mut Rundr, &mut Tx) + 'static) -> El {
-    leaves_keys(row().key(key).h(24.0).px(6.0).radius(4.0).center_y().hover(p.hover).hover_motion(INSTANT, INSTANT).role("button").label(tip.clone()).help(tip).child(text(words).font(UI).color(p.muted)).on_press_tx(on_press))
+    leaves_keys(row().key(key).h(24.0).px(6.0).radius(crate::tokens::radius::SMALL).center_y().hover(p.hover).hover_motion(INSTANT, INSTANT).role("button").label(tip.clone()).help(tip).child(text(words).font(UI).color(p.muted)).on_press_tx(on_press))
 }
 
 /// A thread of the request's discussion, read-only: nothing in it writes to the forge.
@@ -360,8 +358,7 @@ fn thread(v: &ChangeView, p: &Pal, at: Row, t: usize, here: bool) -> El {
             .w_full()
             .max_w(CARD_MEASURE)
             .h(24.0)
-            .px(12.0)
-            .radius(6.0)
+            .px(12.0).radius(crate::tokens::radius::CONTROL)
             .center_y()
             .fill(if here { p.layer2 } else { Color::TRANSPARENT })
             .hover(p.hover)

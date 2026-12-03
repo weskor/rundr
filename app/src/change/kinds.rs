@@ -219,5 +219,5 @@ pub fn grid(b: &Breakdown, k: &Kit, key: &'static str) -> El {
     for (kind, t) in &b.rows {
         grid = grid.child(line(kind.label().to_owned(), t, format!("{key}-{}", kind.word())));
     }
-    grid.child(el().key(format!("{key}-rule")).w_full().h(space::HAIR).fill(c.border_weak).a11y_hidden()).child(line("Total".to_owned(), &b.total, format!("{key}-total")))
+    grid.child(el().key(format!("{key}-rule")).w_full().h(space::HAIR).fill(c.border_muted).a11y_hidden()).child(line("Total".to_owned(), &b.total, format!("{key}-total")))
 }

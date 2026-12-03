@@ -204,7 +204,7 @@ impl Rundr {
 
 /// A box of the dialogs: a code block on the second layer, 6 pt corners.
 fn block(p: &Pal, key: &'static str) -> El {
-    col().key(key).w_full().padding(8.0).radius(4.0).fill(p.layer2)
+    col().key(key).w_full().padding(8.0).radius(crate::tokens::radius::SMALL).fill(p.layer2)
 }
 
 /// The question a paste that would run commands asks: what is pasted, in a box that scrolls, and why it is asked about.
@@ -227,7 +227,7 @@ pub fn paste_dialog(s: &Rundr, p: &'static Pal) -> Vec<El> {
     if shown.count > shown.lines.len() {
         preview = preview.child(text(format!("\u{2026} and {} more lines", shown.count - shown.lines.len())).key("paste-more").font(UI.lh(18.0)).color(p.muted));
     }
-    let preview = crate::scrolls::area(p, "paste-preview", crate::scrolls::Cue::List, col().w_full().max_h(220.0).radius(4.0).fill(p.layer2), preview);
+    let preview = crate::scrolls::area(p, "paste-preview", crate::scrolls::Cue::List, col().w_full().max_h(220.0).radius(crate::tokens::radius::SMALL).fill(p.layer2), preview);
     let body = col().key("paste-body").w_full().gap(8.0).child(text(why).key("paste-why").font(UI.lh(20.0)).color(p.muted).wrap().w_full()).child(preview);
     let ticked = Checkbox::new(pending.dont_ask)
         .label("Don't ask again")

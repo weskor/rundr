@@ -9,6 +9,7 @@ use crate::settings::WalkLayout;
 use crate::state::Rundr;
 use crate::{icons, views};
 use rune::{Color, Cursor, El, TextStyle, Tx, col, el, icon, row, text};
+use rundr_ui::tokens::border::Borders as _;
 use rune_kit::shell::SidebarHeader;
 use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Kit};
 use rune_theme_opencode::icons as ic;
@@ -105,7 +106,7 @@ pub(super) fn strip(s: &Rundr, v: &ChangeView, k: &Kit, step: usize, nearest: bo
         let button = Button::new(label.clone()).variant(ButtonVariant::GhostMuted).control_size(ControlSize::Regular).on_press_tx(|s: &mut Rundr, tx: &mut Tx| s.run("change.mode", serde_json::json!({ "mode": "walkthrough" }), tx)).build(k).key("step-back");
         line = line.child(views::tip(leaves_keys(button), &label).help_keys(["w"]));
     }
-    col().key("step-strip").w_full().child(line).child(el().key("rule").w_full().h(space::HAIR).fill(c.border_weak).a11y_hidden())
+    col().key("step-strip").w_full().child(line).child(el().key("rule").w_full().h(space::HAIR).fill(c.border_muted).a11y_hidden())
 }
 
 /// The title of the nearest step, in the strip of a cursor that is outside every step: `· title` in muted words after "Step n of m", and a press goes to that
@@ -190,7 +191,7 @@ pub(super) fn rail_with(v: &ChangeView, k: &Kit, current: Option<usize>) -> El {
     }
     let scroll = crate::scrolls::area(crate::theme::pal(k.dark), "step-scroll", crate::scrolls::Cue::Body, col().w_full().min_h(0.0).grow(1.0), content);
     let body = col().key("step-rail").w(RAIL_W - space::HAIR).h_full().fill(c.layer_01).child(scroll);
-    row().key("rail").w(RAIL_W).h_full().child(body).child(el().key("rule").w(space::HAIR).h_full().fill(c.border_weak).a11y_hidden())
+    row().key("rail").w(RAIL_W).h_full().child(body).child(el().key("rule").w(space::HAIR).h_full().fill(c.border_muted).a11y_hidden())
 }
 
 /// A step's row at least as tall as the kit's two-line row, taller where its title wraps (to two lines at most, then cut): the kit's `SidebarRow`
@@ -287,17 +288,17 @@ pub(super) fn step_mark(k: &Kit, check: Check, unread: Option<usize>) -> El {
     let c = &k.c;
     let base = el().size(control::BOX, control::BOX).radius(k.radius.sm).center();
     match check {
-        Check::Done => base.key("done").fill(c.success.bg).border(1.0, c.success.border).child(icon(k.glyph.check_small, layout::icon::SMALL).color(c.success.icon)),
+        Check::Done => base.key("done").fill(c.success.bg).line(c.success.border).child(icon(k.glyph.check_small, layout::icon::SMALL).color(c.success.icon)),
         Check::Open => {
             let why = match unread {
                 Some(1) => "1 line not seen yet".to_owned(),
                 Some(n) if n > 1 => format!("{n} lines not seen yet"),
                 _ => "Not done yet".to_owned(),
             };
-            base.key("open").border(1.0, c.border_base).help(why)
+            base.key("open").line(c.border_base).help(why)
         }
-        Check::Context => base.key("context").border(1.0, c.border_weak).help("context only").child(icon(k.glyph.dash, layout::icon::SMALL).color(c.icon_faint)),
-        Check::Outdated => base.key("outdated").border(1.0, c.border_weak).help("Outdated: no excerpt of this step is in this change").child(icon(k.glyph.dash, layout::icon::SMALL).color(c.icon_faint)),
+        Check::Context => base.key("context").line(c.border_muted).help("context only").child(icon(k.glyph.dash, layout::icon::SMALL).color(c.icon_faint)),
+        Check::Outdated => base.key("outdated").line(c.border_muted).help("Outdated: no excerpt of this step is in this change").child(icon(k.glyph.dash, layout::icon::SMALL).color(c.icon_faint)),
     }
 }
 
@@ -323,8 +324,7 @@ pub(super) fn look_badge(k: &Kit, reason: &str) -> El {
         .gap(space::XS)
         .center()
         .radius(k.radius.xs)
-        .fill(c.layer_02)
-        .border(0.5, c.border_base)
+        .fill(c.layer_02).edge(c.border_base)
         .child(icon(&ic::EYE, layout::icon::MARK).color(c.icon_base).key("look-icon").a11y_hidden())
         .child(text("Look closely").font(TextStyle { line_height: 11.0, ..k.ty.small_medium }).color(c.text_base).single_line().key("look-words").a11y_hidden())
 }

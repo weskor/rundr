@@ -34,13 +34,6 @@ impl Run {
         panes.filter_map(|e| e["opacity"].as_f64()).fold(1.0, f64::min)
     }
 
-    /// The pixel at window point `(x, y)`.
-    fn pixel(&self, x: f64, y: f64) -> [u8; 3] {
-        let (w, _, rgba) = self.pixels.as_ref().expect("a run with a snapshot");
-        let at = ((y * SCALE as f64) as usize * *w as usize + (x * SCALE as f64) as usize) * 4;
-        [rgba[at], rgba[at + 1], rgba[at + 2]]
-    }
-
     /// How many pixels of the point rect `[x, y, w, h]` are bright, as terminal text is on the
     /// dark theme (the terminal's own background is dark grey).
     fn bright_pixels(&self, [x, y, w, h]: [f64; 4]) -> usize {
@@ -215,35 +208,15 @@ fn a_pane_keeps_its_header_in_its_frame_while_it_changes_height() {
     for (what, script, times) in cases {
         for t in times {
             let frame = snapped("pane", script, t, &[]);
-            let (below, height) = header_inset(&frame);
-            // The header sits at most this far below the frame's top, and at most this much of it
-            // is cropped, at the first frame of the flight; later frames hold closer.
-            assert!(below < 16.0 && height > 21.0, "{what} at {t}s: the header starts {below} pt below the frame and shows {height} of {HEADER} pt");
+            let (pane, head) = (frame.rect("pane-p1").expect("the first pane"), frame.rect("header-p1").expect("its header"));
+            // The header sits at most this far below the frame's top (and no more than the hold's overshoot above it), and its words are drawn whole (not cropped away), at the first frame of the flight; later frames hold closer.
+            let (below, words) = (head[1] - pane[1], frame.bright_pixels([head[0] + 28.0, head[1], 160.0, HEADER]));
+            assert!((-4.0..16.0).contains(&below) && words > 20, "{what} at {t}s: the header starts {below} pt below the frame and shows {words} pixels of its words");
         }
     }
 }
 
 const HEADER: f64 = 24.0;
-
-/// `(points below the frame's top where the first pane's header starts, points of it shown)`,
-/// read down a column right of the title where only the header's fill can be.
-fn header_inset(frame: &Run) -> (f64, f64) {
-    let (x, top) = (750.0, 44.0);
-    let is_header = |y: f64| {
-        let [r, g, b] = frame.pixel(x, y);
-        r == g && g == b && matches!(r, 33..=39 | 43..=49)
-    };
-    let step = 1.0 / SCALE as f64;
-    let mut y = top;
-    while y < top + 300.0 && !is_header(y) {
-        y += step;
-    }
-    let start = y;
-    while is_header(y) {
-        y += step;
-    }
-    (start - top, y - start)
-}
 
 /// A moving window is drawing frames; a settled one draws none: what it drew by 3 s is all it
 /// draws by 4 s.
@@ -399,5 +372,44 @@ fn an_idle_window_with_active_automations_and_a_pending_delivery_draws_no_frames
         let (soon, later) = (at(scene, NOTHING, 3.0, &[]), at(scene, NOTHING, 8.0, &[]));
         assert!(soon.rect(row).is_some(), "{scene}: a delivery is waiting and the row says so");
         assert_eq!(soon.after("animating frames"), later.after("animating frames"), "{scene} still drawing after 3 s:\n{}\n{}", soon.stderr, later.stderr);
+    }
+}
+
+/// The presented opacity of the element keyed `key`.
+fn opacity(run: &Run, key: &str) -> Option<f64> {
+    run.tree["elements"].as_array()?.iter().find(|e| e["key"] == key)?["opacity"].as_f64()
+}
+
+/// What *appears* on hover fades (`tokens::motion::HOVER_FADE`, 0.15 s) and nothing keeps drawing once it has landed: a pane header's zoom button is hidden at rest, part way
+/// a few hundredths of a second after the pointer arrives, whole after a quarter second, hidden again after the pointer leaves, and the window draws no more frames after either.
+#[test]
+fn a_pane_headers_zoom_fades_in_and_out_over_the_hover_fade_and_the_window_stops_drawing() {
+    let rest = at("split", NOTHING, 1.0, &[]);
+    let head = rest.rect("header-p1").expect("the first pane's header");
+    assert_eq!((opacity(&rest, "zoom-p1"), opacity(&rest, "grip-p1")), (Some(0.0), Some(0.0)), "the zoom button and the grip are hidden at rest");
+    assert!(rest.rect("close-p1").is_some() && opacity(&rest, "close-p1") == Some(1.0), "close stays");
+    let (x, y) = (head[0] + head[2] / 2.0, head[1] + head[3] / 2.0);
+    let enter = format!(r#"[{{"t": 1.0, "type": "move", "x": {x}, "y": {y}}}]"#);
+    let mid = opacity(&at("split", &enter, 1.05, &[]), "zoom-p1").expect("the zoom button");
+    assert!(mid > 0.0 && mid < 1.0, "part way through the fade, not at once: {mid}");
+    let (soon, later) = (at("split", &enter, 1.5, &[]), at("split", &enter, 6.0, &[]));
+    assert_eq!((opacity(&soon, "zoom-p1"), opacity(&soon, "grip-p1")), (Some(1.0), Some(1.0)), "whole under the pointer");
+    assert_eq!(soon.after("animating frames"), later.after("animating frames"), "a held pointer draws no more frames once the fade has landed:\n{}\n{}", soon.stderr, later.stderr);
+    let leave = format!(r#"[{{"t": 1.0, "type": "move", "x": {x}, "y": {y}}}, {{"t": 2.0, "type": "move", "x": 640.0, "y": 600.0}}]"#);
+    let (gone, after) = (at("split", &leave, 2.6, &[]), at("split", &leave, 6.0, &[]));
+    assert_eq!(opacity(&gone, "zoom-p1"), Some(0.0), "hidden again once the pointer has left");
+    assert_eq!(gone.after("animating frames"), after.after("animating frames"), "and nothing draws after it has gone:\n{}\n{}", gone.stderr, after.stderr);
+}
+
+/// What opens lands and costs no frames after it: the palette, a dialog and the toasts, once shown, draw not one more frame a second and a half on.
+#[test]
+fn the_palette_a_dialog_and_the_toasts_cost_no_frames_once_shown() {
+    const OPEN: &str = r#"[{"t": 0.5, "type": "key", "name": "p", "cmd": true, "shift": true}]"#;
+    let (opened, soon, later) = (at("split", OPEN, 0.58, &[]), at("split", OPEN, 2.5, &[]), at("split", OPEN, 4.0, &[]));
+    assert!(opened.rect("palette-input").is_some(), "the palette is open");
+    assert_eq!(soon.after("animating frames"), later.after("animating frames"), "and stops drawing once it has landed:\n{}\n{}", soon.stderr, later.stderr);
+    for scene in ["confirm", "toast", "toasts"] {
+        let (soon, later) = (at(scene, NOTHING, 2.5, &[]), at(scene, NOTHING, 4.0, &[]));
+        assert_eq!(soon.after("animating frames"), later.after("animating frames"), "{scene} still draws after it landed:\n{}\n{}", soon.stderr, later.stderr);
     }
 }

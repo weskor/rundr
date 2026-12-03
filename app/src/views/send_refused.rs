@@ -41,10 +41,8 @@ pub fn dialog(s: &Rundr, p: &'static Pal) -> Vec<El> {
             .key("send-refused-text")
             .w_full()
             .max_h(96.0)
-            .padding(8.0)
-            .radius(4.0)
-            .fill(p.layer2)
-            .clip_rounded(4.0)
+            .padding(8.0).radius(crate::tokens::radius::SMALL)
+            .fill(p.layer2).clip_rounded(crate::tokens::radius::SMALL)
             .child(text(send.text.clone()).key("send-refused-text-words").font(CODE).color(p.text).wrap().w_full().selectable(true)),
     );
     let mut spec = Spec::new("send-refused", title, DialogSize::Normal, Rundr::send_dismiss).body(body).own_keys().button(focusable(p, cancel(p, "send-refused-cancel", "Cancel", Rundr::send_dismiss)).autofocus());

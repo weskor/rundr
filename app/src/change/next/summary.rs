@@ -126,7 +126,7 @@ pub fn dialog(s: &Rundr, v: &ChangeView, p: &'static Pal, active: usize) -> Vec<
     }
     let nk = kit(p);
     let active = active.min(rows.len() - 1);
-    let mut card = col().key("summary-card").w_full().radius(6.0).fill(p.bg_base).clip_rounded(6.0);
+    let mut card = col().key("summary-card").w_full().radius(crate::tokens::radius::CONTROL).fill(p.bg_base).clip_rounded(crate::tokens::radius::CONTROL);
     for (n, r) in rows.iter().enumerate() {
         if n > 0 {
             card = card.child(opencode_ui::popover::divider(p, &format!("summary-rule-{n}")));

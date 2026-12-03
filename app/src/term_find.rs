@@ -16,6 +16,7 @@ use opencode_ui::odometer::odometer;
 use opencode_ui::palette::{Elevate as _, Pal};
 use opencode_ui::style::INSTANT;
 use rune::{El, Key, KeyEvent, TextEdit, TextStyle, Transition, Tx, el, icon, row, text};
+use rundr_ui::tokens::border::Borders as _;
 use rune_theme_opencode::icons as ic;
 use rundr_term::PromptJump;
 
@@ -182,14 +183,13 @@ impl Rundr {
             .on_press_tx(|s: &mut Rundr, tx: &mut Tx| s.term_find_close(tx));
 
         let bar = row().key("term-find");
-        let bar = if f.edit.focused { bar.border(1.0, p.v2.border_focus) } else { bar };
+        let bar = if f.edit.focused { bar.line(p.v2.border_focus) } else { bar };
         Some(
             bar.pin(None, Some(8.0), Some(12.0), None)
                 .h(32.0)
                 .px(12.0)
                 .gap(8.0)
-                .center_y()
-                .radius(6.0)
+                .center_y().radius(crate::tokens::radius::CONTROL)
                 .fill(p.layer1)
                 .elevate(p.overlay)
                 .transition(Transition::none())
@@ -205,7 +205,7 @@ impl Rundr {
 
 /// A 24 pt square of the bar: the hover overlay, the tooltip `label`.
 fn button(p: &Pal, key: &'static str, label: &'static str, glyph: impl Into<El>, enabled: bool) -> El {
-    let b = row().key(key).size(24.0, 24.0).center().radius(4.0).role("button").label(label).help(label).child(glyph.into());
+    let b = row().key(key).size(24.0, 24.0).center().radius(crate::tokens::radius::SMALL).role("button").label(label).help(label).child(glyph.into());
     if enabled { b.hover(p.hover).press(p.pressed).hover_motion(INSTANT, INSTANT) } else { b.opacity(0.4).disabled(true) }
 }
 

@@ -19,6 +19,7 @@ use opencode_code_view::notes::{Handoff, LineNotes, LineRange};
 use opencode_ui::palette::Pal;
 use opencode_ui::style::{INSTANT, UI, UI_MED};
 use rune::{El, Tx, col, el, icon, row, text};
+use rundr_ui::tokens::border::Borders as _;
 use rune_kit::diff::{FileDiff, LineKind, Side};
 use rune_theme_opencode::{icons as ic, tree_icons};
 use rundr_explain::model::{ExcerptNote, ExcerptRef};
@@ -453,7 +454,7 @@ pub fn code_key(i: usize) -> String {
 pub fn card(s: &Rundr, v: &ChangeView, p: &'static Pal, space: &str, i: usize, cursor: bool, width: f32) -> El {
     let Some(ex) = v.next.ex.list.get(i) else { return col() };
     let caption = (!ex.caption.is_empty()).then(|| text(ex.caption.clone()).font(UI).color(p.muted).wrap().w_full().key(format!("caption-{i}")));
-    let mut body = col().key(format!("read-excerpt-{i}")).w_full().radius(6.0).clip_rounded(6.0).border(1.0, p.border).border_layout().fill(p.code_bg).drawn_rect_into(&v.read.frame.blocks[i.min(MAX - 1)]);
+    let mut body = col().key(format!("read-excerpt-{i}")).w_full().radius(crate::tokens::radius::CONTROL).clip_rounded(crate::tokens::radius::CONTROL).line(p.border).border_layout().fill(p.code_bg).drawn_rect_into(&v.read.frame.blocks[i.min(MAX - 1)]);
     body = body.child(header(p, space, i, ex, cursor, width - 2.0));
     if !ex.is_empty() {
         body = body.child(el().key(format!("read-rule-{i}")).w_full().h(0.5).fill(p.border).a11y_hidden());
@@ -526,8 +527,8 @@ fn header(p: &Pal, space: &str, i: usize, ex: &Ex, cursor: bool, width: f32) -> 
     }
     let open = row().key("open").gap(2.0).center_y().child(text("Open in Review").font(SMALL).color(p.muted).single_line().key("open-words")).child(icon(&ic::CHEVRON_RIGHT, 16.0).color(p.icon_muted));
     let bar = bar
-        .child(open.group_opacity(0.0, 1.0))
-        .child(icon(&ic::CHEVRON_RIGHT, 16.0).key("chevron").color(p.icon_muted).group_opacity(1.0, 0.0))
+        .child(crate::tokens::motion::reveal(open))
+        .child(crate::tokens::motion::conceal(icon(&ic::CHEVRON_RIGHT, 16.0).key("chevron").color(p.icon_muted)))
         .hover(p.hover)
         .hover_motion(INSTANT, INSTANT)
         .cursor(rune::Cursor::Pointer)
@@ -550,8 +551,7 @@ fn stale_row(p: &Pal, v: &ChangeView, i: usize) -> El {
         row()
             .key(format!("stale-toggle-{i}"))
             .h(24.0)
-            .px(8.0)
-            .radius(4.0)
+            .px(8.0).radius(crate::tokens::radius::SMALL)
             .center()
             .hover(p.hover)
             .hover_motion(INSTANT, INSTANT)
@@ -578,8 +578,7 @@ fn remark(p: &Pal, i: usize, n: usize, note: &ExcerptNote, line: u32) -> El {
     col()
         .key(format!("remark-{i}-{n}"))
         .w_full()
-        .max_w(CARD_MEASURE)
-        .radius(6.0)
+        .max_w(CARD_MEASURE).radius(crate::tokens::radius::CONTROL)
         .fill(p.layer1)
         .padding(12.0)
         .gap(4.0)

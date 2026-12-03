@@ -95,7 +95,7 @@ pub trait Transport: Send + Sync {
 }
 
 /// How long the microphone stays open after the stop, so a last word said as the key comes up lands.
-const TAIL: Duration = Duration::from_millis(350);
+const TAIL: Duration = Duration::from_millis(350); const CMD_POLL: Duration = Duration::from_millis(250); const BEAT: Duration = Duration::from_secs(3);
 
 /// The real one: the Hex that is running, through its endpoint file.
 pub struct Real {
@@ -139,12 +139,12 @@ impl Transport for Real {
         let mut beat = Instant::now();
         let mut missed = 0;
         loop {
-            match cmds.recv_timeout(Duration::from_millis(250)) {
+            match cmds.recv_timeout(CMD_POLL) {
                 Ok(Cmd::Stop) => break,
                 Ok(Cmd::Cancel) | Err(RecvTimeoutError::Disconnected) => return hex.cancel(&cap),
                 Err(RecvTimeoutError::Timeout) => {}
             }
-            if beat.elapsed() >= Duration::from_secs(3) {
+            if beat.elapsed() >= BEAT {
                 beat = Instant::now();
                 match hex.heartbeat(&cap) {
                     Ok(()) => missed = 0,

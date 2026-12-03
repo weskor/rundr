@@ -34,9 +34,9 @@ pub const BREAKPOINT: f32 = rundr_ui::dialog::BREAKPOINT;
 pub const PANE_MIN_W: f32 = 360.0;
 /// The drawer's width: the sidebar's own default.
 pub const DRAWER_W: f32 = 268.0;
-/// The gap a divider leaves between panes (`views::main_area`) and the main area's right margin.
-const GAP: f32 = 6.0;
-const MARGIN: f32 = 8.0;
+/// The seam a divider leaves between panes (`views::main_area`) and the main area's margins, left and right (`card::area`).
+const GAP: f32 = rundr_ui::tokens::space::SEAM;
+const MARGIN: f32 = 2.0 * rundr_ui::tokens::space::INSET;
 
 /// What the view measured of the window, and the drawer (`machine`). Cells: the view sets them (it has only `&Rundr`) and the handlers read them; what the machine
 /// asks for waits in `pending` until something with a `Tx` does it ([`Rundr::narrow_effects`], at the latest the next poll).
@@ -187,8 +187,7 @@ pub fn switcher(s: &Rundr, k: &Kit, tab: &Tab) -> El {
             .h(28.0)
             .px(10.0)
             .gap(6.0)
-            .center_y()
-            .radius(6.0)
+            .center_y().radius(crate::tokens::radius::CONTROL)
             .shrink()
             .min_w(0.0)
             .fill(if on { c.layer_02 } else { rune::Color::TRANSPARENT })
@@ -277,13 +276,13 @@ mod tests {
         let w = pane_widths(&row3(), 740.0);
         assert_eq!(w.iter().map(|(id, _)| id.as_str()).collect::<Vec<_>>(), ["a", "b", "c"]);
         for (_, w) in &w {
-            assert!((w - 242.666).abs() < 0.1, "{w}");
+            assert!((w - 241.333).abs() < 0.1, "{w}");
         }
         let mut two = row3();
         two.children_mut().unwrap().truncate(2);
         two.children_mut().unwrap()[0].size = Some(Size::Px { px: 200.0 });
         let w = pane_widths(&two, 640.0);
-        assert_eq!((w[0].1, w[1].1), (200.0, 434.0), "a fixed pane keeps its pixels and the other takes the rest");
+        assert_eq!((w[0].1, w[1].1), (200.0, 432.0), "a fixed pane keeps its pixels and the other takes the rest");
         let col = Node::container("tab", Axis::Column, vec![rundr_core::model::pane("a", "t1"), rundr_core::model::pane("b", "t2")]);
         assert!(pane_widths(&col, 500.0).iter().all(|(_, w)| *w == 500.0), "stacked panes each have the whole width");
     }

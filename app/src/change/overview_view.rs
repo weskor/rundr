@@ -13,6 +13,7 @@ use crate::requests::Fetch;
 use crate::state::Rundr;
 use crate::views;
 use rune::{Cursor, El, KeyEvent, ScrollPos, Tx, col, el, icon, row, text};
+use rundr_ui::tokens::border::Borders as _;
 use rune_kit::{ControlSize, IconButton, IconButtonVariant, Kit, Markdown, MarkdownStyle, Menu, MenuItem, Placement};
 use rune_theme_opencode::icons as ic;
 use rundr_explain::forge::{self, Check, CheckStatus, RequestDetails, RequestInfo, RequestState, ReviewState};
@@ -40,7 +41,7 @@ fn mark(status: CheckStatus, k: &Kit) -> El {
         CheckStatus::Passing => slot.child(icon(&ic::CHECK, MARK).color(c.success.icon)),
         CheckStatus::Failing => slot.child(icon(&ic::XMARK_SMALL, MARK).color(c.danger.icon)),
         CheckStatus::Running => slot.child(views::spinner(k, layout::icon::SMALL)),
-        CheckStatus::Pending => slot.child(el().size(10.0, 10.0).radius(layout::radius::circle(10.0)).border(1.5, c.icon_muted)),
+        CheckStatus::Pending => slot.child(el().size(10.0, 10.0).radius(layout::radius::circle(10.0)).ring(c.icon_muted)),
         CheckStatus::Skipped => slot.child(el().size(8.0, 2.0).radius(layout::radius::MARK).fill(c.icon_muted)),
         CheckStatus::Cancelled => slot.child(el().size(8.0, 8.0).radius(layout::radius::circle(8.0)).fill(c.text_faint)),
         CheckStatus::Unknown => slot.child(text("?").font(k.ty.small_medium).color(c.text_faint).single_line().a11y_hidden()),
@@ -54,7 +55,7 @@ fn reviewer_mark(state: ReviewState, k: &Kit) -> El {
         ReviewState::Approved => slot.child(icon(&ic::CHECK, layout::icon::SMALL).color(c.success.icon)),
         ReviewState::ChangesRequested => slot.child(icon(&ic::XMARK_SMALL, layout::icon::SMALL).color(c.danger.icon)),
         ReviewState::Commented => slot.child(icon(&ic::COMMENT, layout::icon::SMALL).color(c.icon_muted)),
-        ReviewState::Pending => slot.child(el().size(8.0, 8.0).radius(layout::radius::circle(8.0)).border(1.5, c.icon_muted)),
+        ReviewState::Pending => slot.child(el().size(8.0, 8.0).radius(layout::radius::circle(8.0)).ring(c.icon_muted)),
     }
 }
 

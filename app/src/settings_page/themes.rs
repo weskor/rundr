@@ -2,11 +2,12 @@
 //! colours, the name under it, a ring and a check on the one in force), a search over their names and the System, Light and Dark appearance beside it. Each
 //! picture is drawn in the half (light or dark) the window is in now. A press saves the choice and the whole window takes it.
 
-use super::rows::{CARD_RADIUS, stacked};
+use super::rows::stacked;
 use crate::settings::Theme;
 use crate::state::Rundr;
 use crate::theme::{Look, Swatch};
 use rune::{El, KeyEvent, Tx, col, el, icon, row, text};
+use rundr_ui::tokens::border::Borders as _;
 use rune_kit::{Kit, SegmentedControl, TextInput};
 use rune_theme_opencode::icons as ic;
 
@@ -29,7 +30,7 @@ pub fn matching(query: &str) -> Vec<&'static Swatch> {
 /// The picture of a window in a theme's colours: a sidebar strip, a pane with a title line, an added and a removed line, and the accent's chip.
 fn picture(look: &Look, selected: bool, k: &Kit) -> El {
     // The current theme is outlined in the active border: `border-focus` means keyboard focus and is never a selection.
-    let ring = if selected { k.c.border_active } else { k.c.border_weak };
+    let ring = if selected { k.c.border_active } else { k.c.border_muted };
     let line = |w: Option<f32>, h: f32, fill: rune::Color| {
         let e = el().h(h).radius(h / 2.0).fill(fill);
         match w {
@@ -37,12 +38,11 @@ fn picture(look: &Look, selected: bool, k: &Kit) -> El {
             None => e.w_full(),
         }
     };
-    let sidebar = col().w(30.0).h_full().radius(4.0).fill(look.layer).padding(5.0).gap(4.0).children([line(None, 3.0, look.muted.alpha(0.7)), line(Some(14.0), 3.0, look.muted.alpha(0.45)), line(None, 3.0, look.muted.alpha(0.45)), line(Some(18.0), 3.0, look.accent)]);
+    let sidebar = col().w(30.0).h_full().radius(crate::tokens::radius::SMALL).fill(look.layer).padding(5.0).gap(4.0).children([line(None, 3.0, look.muted.alpha(0.7)), line(Some(14.0), 3.0, look.muted.alpha(0.45)), line(None, 3.0, look.muted.alpha(0.45)), line(Some(18.0), 3.0, look.accent)]);
     let pane = col()
         .grow(1.0)
         .h_full()
-        .min_w(0.0)
-        .radius(4.0)
+        .min_w(0.0).radius(crate::tokens::radius::SMALL)
         .fill(look.base)
         .padding(7.0)
         .gap(5.0)
@@ -50,7 +50,9 @@ fn picture(look: &Look, selected: bool, k: &Kit) -> El {
         .child(line(None, 6.0, look.added.alpha(0.40)))
         .child(line(None, 6.0, look.removed.alpha(0.40)))
         .child(line(Some(26.0), 7.0, look.accent));
-    row().w(W).h(H).radius(8.0).fill(look.deep).clip_rounded(8.0).border(if selected { 2.0 } else { 1.0 }, ring).padding(5.0).gap(5.0).child(sidebar).child(pane)
+    let frame = row().w(W).h(H).radius(crate::tokens::radius::CARD_INNER).fill(look.deep).clip_rounded(crate::tokens::radius::CARD_INNER);
+    let frame = if selected { frame.selected(ring) } else { frame.line(ring) };
+    frame.padding(5.0).gap(5.0).child(sidebar).child(pane)
 }
 
 /// One theme: its picture and its name (a check beside the name on the one in force).
@@ -67,7 +69,7 @@ pub(crate) fn card(k: &Kit, t: &Swatch, selected: bool, dark: bool) -> El {
         .w(W + 8.0)
         .padding(4.0)
         .gap(6.0)
-        .radius(CARD_RADIUS + 2.0)
+        .radius(crate::tokens::radius::CARD_INNER)
         .hover(c.hover)
         .role("button")
         .label(format!("{}{}", t.name, if selected { ", current" } else { "" }))

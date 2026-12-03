@@ -10,10 +10,11 @@ use super::super::caveat;
 use super::super::options::SPLIT_CRAMPED;
 use super::super::tree::{Pref, followed};
 use super::super::ChangeView;
-use super::frame::{BAR_H, BAR_PAD, CONTROL_H, INSET, icon_button};
+use super::frame::{BAR_H, BAR_PAD, CONTROL_H, icon_button};
 use crate::settings::ChangeLayout;
 use crate::state::Rundr;
 use crate::views;
+use rundr_ui::tokens::space;
 use opencode_ui::palette::{Elevate as _, Pal};
 use opencode_ui::style::INSTANT;
 use rune::{Color, Cx, El, Tx, col, el, icon, row, text};
@@ -40,10 +41,10 @@ pub fn tree_width(s: &Rundr, v: &ChangeView, space: &str) -> Option<f32> {
 /// The weight of the source menu's words ("All changes ▾"): OpenCode's medium, 530 (`plugins/review/panel.luau`: 13/16, `weight = "medium"`).
 const SOURCE_WEIGHT: f32 = opencode_ui::style::UI_MED.weight;
 
-/// Whether the window is under the breakpoint: the view's window is its card, the sidebar and the card's margin; before the first layout it is not known,
+/// Whether the window is under the breakpoint: the view's window is its card, the sidebar and the card's margins either side; before the first layout it is not known,
 /// so wide.
 pub fn narrow(s: &Rundr, v: &ChangeView) -> bool {
-    v.tree.card_w > 0.0 && v.tree.card_w + INSET + s.sidebar_taken() < NARROW
+    v.tree.card_w > 0.0 && v.tree.card_w + 2.0 * space::INSET + s.sidebar_taken() < NARROW
 }
 
 /// Whether the tree is open as a sheet over the diff: the window is narrow and the person opened it (the toggle, `space t`, `space o`).
@@ -116,8 +117,7 @@ fn totals_w(v: &ChangeView) -> f32 {
 fn half(p: &Pal, key: &'static str, glyph: &'static rune::Icon, label: &str, tip: String, on: bool, press: impl Fn(&mut Rundr, &mut Tx) + 'static) -> El {
     let b = el()
         .key(key)
-        .size(40.0, CONTROL_H)
-        .radius(6.0)
+        .size(40.0, CONTROL_H).radius(crate::tokens::radius::CONTROL)
         .center()
         .fill(if on { p.bg_base } else { Color::TRANSPARENT })
         .hover(if on { p.bg_base } else { p.hover })
@@ -132,7 +132,7 @@ fn half(p: &Pal, key: &'static str, glyph: &'static rune::Icon, label: &str, tip
 
 /// Two halves in one 80 pt group of `layer1`.
 fn group(p: &Pal, key: &'static str, label: &'static str, a: El, b: El) -> El {
-    row().key(key).size(80.0, CONTROL_H).radius(6.0).fill(p.layer1).role("group").label(label).child(a).child(b)
+    row().key(key).size(80.0, CONTROL_H).radius(crate::tokens::radius::CONTROL).fill(p.layer1).role("group").label(label).child(a).child(b)
 }
 
 /// Expand all and collapse all: every range of unchanged lines open, or folded again (`z R`, `z M`).
@@ -331,8 +331,7 @@ fn toolbar(s: &Rundr, k: &Kit, v: &ChangeView, space: &str, p: &Pal, tree_w: Opt
             .key("change-hidden-tests")
             .h(CONTROL_H)
             .px(6.0)
-            .gap(4.0)
-            .radius(6.0)
+            .gap(4.0).radius(crate::tokens::radius::CONTROL)
             .center_y()
             .hover(p.hover)
             .hover_motion(INSTANT, INSTANT)
@@ -346,7 +345,7 @@ fn toolbar(s: &Rundr, k: &Kit, v: &ChangeView, space: &str, p: &Pal, tree_w: Opt
     // The counts that are to do something about sit beside the index, muted, and are buttons: "5 open" goes to the first thread that waits for an answer,
     // "2 notes" opens the notes of the change (also while it is open, with none).
     let link = |key: &'static str, words: String, tip: &'static str, on_press: Press| {
-        let b = row().key(key).h(CONTROL_H).px(6.0).radius(6.0).center_y().hover(p.hover).hover_motion(INSTANT, INSTANT).role("button").label(words.clone()).help(tip.to_owned()).child(text(words).font(FONT.features("'tnum' 1")).color(p.muted).single_line());
+        let b = row().key(key).h(CONTROL_H).px(6.0).radius(crate::tokens::radius::CONTROL).center_y().hover(p.hover).hover_motion(INSTANT, INSTANT).role("button").label(words.clone()).help(tip.to_owned()).child(text(words).font(FONT.features("'tnum' 1")).color(p.muted).single_line());
         super::super::view::leaves_keys(b.on_press_tx(move |s: &mut Rundr, tx: &mut Tx| on_press(s, tx)))
     };
     if !gone.counts {
@@ -371,8 +370,7 @@ fn toolbar(s: &Rundr, k: &Kit, v: &ChangeView, space: &str, p: &Pal, tree_w: Opt
         let allowed = v.tick_allowed(f);
         let b = el()
             .key("change-viewed")
-            .size(36.0, CONTROL_H)
-            .radius(6.0)
+            .size(36.0, CONTROL_H).radius(crate::tokens::radius::CONTROL)
             .center()
             .fill(if on { p.success.alpha(0.18) } else { Color::TRANSPARENT })
             .hover(if on { p.success.alpha(0.28) } else { p.hover })

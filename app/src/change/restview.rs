@@ -12,6 +12,7 @@ use super::{ChangeView, caveat};
 use crate::settings::ChangeStyle;
 use crate::state::Rundr;
 use rune::{Cursor, El, TextStyle, Tx, col, el, icon, row, text};
+use rundr_ui::tokens::border::Borders as _;
 use rune_kit::Kit;
 use rune_kit::shell::SidebarHeader;
 use rune_theme_opencode::icons as ic;
@@ -55,7 +56,7 @@ fn group_mark(v: &ChangeView, k: &Kit, g: usize) -> El {
     let c = &k.c;
     match v.group_figures(g) {
         Some((done, counted)) if done == counted => step_mark(k, Check::Done, None).help(format!("All {} viewed", files_word(counted))),
-        Some((done, counted)) => el().key("open").size(control::BOX, control::BOX).radius(k.radius.sm).border(space::HAIR, c.border_base).help(format!("{done} of {} viewed", files_word(counted))),
+        Some((done, counted)) => el().key("open").size(control::BOX, control::BOX).radius(k.radius.sm).line(c.border_base).help(format!("{done} of {} viewed", files_word(counted))),
         None => el().key("none").size(control::BOX, control::BOX).a11y_hidden(),
     }
 }
@@ -118,7 +119,7 @@ fn marks_tail(l: &Look, m: Option<&Marks>) -> El {
     match m.tick {
         Some(Tick::Viewed) => tick = tick.help("Viewed").child(icon(l.check, ICON).color(l.read).key("tree-read")),
         Some(Tick::Changed) => {
-            let letter = row().key("changed").size(control::BOX, control::BOX).center().radius(l.radius.xs).fill(l.warn_fill).border(0.5, l.warn_border).help("Updated: pushed to since you viewed it");
+            let letter = row().key("changed").size(control::BOX, control::BOX).center().radius(l.radius.xs).fill(l.warn_fill).edge(l.warn_border).help("Updated: pushed to since you viewed it");
             tick = tick.child(letter.child(text("U").font(l.badge).color(l.warn).a11y_hidden()));
         }
         None => {}
@@ -196,7 +197,7 @@ pub(super) fn strip(s: &Rundr, v: &ChangeView, k: &Kit) -> El {
         .children(stepstrip::step_arrows(s, k, ["walk-prev", "walk-next"], false, true))
         .child(text("The rest").font(ty::view_title(k)).color(c.text_base).truncate().key("step-title").min_w(0.0).grow(1.0))
         .child(super::readview::layout_control(k, crate::settings::WalkLayout::Play));
-    col().key("step-strip").w_full().child(line).child(el().key("rule").w_full().h(space::HAIR).fill(c.border_weak).a11y_hidden())
+    col().key("step-strip").w_full().child(line).child(el().key("rule").w_full().h(space::HAIR).fill(c.border_muted).a11y_hidden())
 }
 
 /// A file of the card: its path (directory dim, name strong) and its marks, a press target that goes to its header in Review.

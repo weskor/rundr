@@ -320,9 +320,9 @@ fn content(s: &Rundr, v: &ChangeView, k: &Kit) -> El {
         .min_h(0.0)
         .max_h(layout::dialog::max_h(super::fence::window_h()))
         .child(row().key("header").w_full().px(space::XS).child(field))
-        .child(el().key("divider").w_full().h(space::HAIR).fill(c.border_weak).a11y_hidden())
+        .child(el().key("divider").w_full().h(space::HAIR).fill(c.border_muted).a11y_hidden())
         .child(list)
-        .child(el().key("footer-divider").w_full().h(space::HAIR).fill(c.border_weak).a11y_hidden())
+        .child(el().key("footer-divider").w_full().h(space::HAIR).fill(c.border_muted).a11y_hidden())
         .child(footer)
 }
 

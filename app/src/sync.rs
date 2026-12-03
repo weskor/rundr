@@ -7,7 +7,7 @@ use crate::state::Rundr;
 use rune::Tx;
 use std::time::{Duration, Instant};
 
-const POLL: Duration = Duration::from_millis(500);
+const POLL: Duration = Duration::from_millis(500); const AGES_MOVE_ON: Duration = Duration::from_secs(30);
 
 impl Rundr {
     /// Creates what's visible, drops what isn't, saves, focuses.
@@ -158,7 +158,7 @@ impl Rundr {
         changed |= self.autos_tick();
         self.poll_walk_plan();
         // The agents list's ages ("5m") move on.
-        if now.duration_since(self.aged) > Duration::from_secs(30) {
+        if now.duration_since(self.aged) > AGES_MOVE_ON {
             self.aged = now;
             changed = true;
         }

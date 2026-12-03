@@ -232,16 +232,32 @@ fn tinted_pal(base: &'static Pal, accent: Color) -> &'static Pal {
 }
 
 /// The kit the window is built with: OpenCode's, its colours taken from [`pal`], so the kit's components, `opencode_ui`'s and the app's own follow one theme
-/// (and the person's accent, over the theme's).
+/// (and the person's accent, over the theme's). Its `border_weak`, a solid grey in every theme that `palette::kit_from` never maps, is the theme's own alpha
+/// hairline (`border_muted`): the kit's components, which draw with it, take the ground's hue as the rules of the window do ([`hairlined`]).
 pub fn kit(dark: bool) -> &'static Kit {
     sync();
     let base = palette::pal(dark);
     // The theme's own kit is the cached one for the theme; the accent is put over a copy.
-    let k = palette::kit(base);
+    let k = hairlined(base);
     match accent() {
         Some(accent) => tinted_kit(k, tinted_pal(base, accent), accent),
         None => k,
     }
+}
+
+/// `p`'s kit with the retired `border_weak` mapped onto the theme's `border_muted`; kept for the run like [`tinted_kit`].
+fn hairlined(p: &'static Pal) -> &'static Kit {
+    static CACHE: Kept<Kit> = std::sync::Mutex::new(Vec::new());
+    let key = (p.theme, p.generation, p.dark, rune::theme::blends_srgb().to_string());
+    let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((_, k)) = cache.iter().find(|(k, _)| *k == key) {
+        return k;
+    }
+    let mut k = palette::kit(p).clone();
+    k.c.border_weak = p.border_muted;
+    let k: &'static Kit = Box::leak(Box::new(k));
+    cache.push((key, k));
+    k
 }
 
 /// [`kit`] with the accent; kept for the run like [`tinted_pal`] (the kit is `&'static` in every component's builder).

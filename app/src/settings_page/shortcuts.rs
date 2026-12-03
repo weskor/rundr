@@ -6,11 +6,11 @@
 //! (`features/settings/src/pages/shortcuts.rs`: the Idle, Saved and Recording states and the Stroke, Backspace and Escape events).
 
 use super::recorder::{self, At, Edit, Effect, Event, Line, Notice, State as Recorder};
-use super::rows::{self, CARD_RADIUS, ROW_MIN};
+use super::rows::{self, ROW_MIN};
 use crate::keyedit::{Editor, Group, MAX_STROKES, Press, Refusal, Row, Stroke, stroke_of};
 use crate::state::Rundr;
 use crate::views::keycaps;
-use rune::{El, Key, KeyEvent, TextEdit, Tx, col, el, row, text};
+use rune::{El, Key, KeyEvent, TextEdit, Tx, col, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Keybind, Kit, TextInput};
 use rune_theme_opencode::icons as ic;
 
@@ -205,8 +205,7 @@ fn chip(k: &Kit, key: String, label: String, words: String, on: bool, muted: boo
         .expanded(on)
         .min_h(26.0)
         .px(6.0)
-        .center_y()
-        .radius(6.0)
+        .center_y().radius(crate::tokens::radius::CONTROL)
         .fill(if on { c.pressed } else { rune::Color::TRANSPARENT })
         .hover(if on { c.pressed } else { c.hover })
         .on_press_tx(press)
@@ -325,10 +324,10 @@ pub fn build(s: &Rundr, k: &Kit, query: &str) -> Vec<El> {
         }
         any = true;
         out.push(rows::heading(k, format!("shortcuts-group-{}", group.title()), group.title()));
-        let mut card = col().key(format!("shortcuts-{}", group.title())).w_full().radius(CARD_RADIUS).fill(c.layer_01).clip_rounded(CARD_RADIUS);
+        let mut card = col().key(format!("shortcuts-{}", group.title())).w_full().radius(crate::tokens::radius::CARD_INNER).fill(c.layer_01).clip_rounded(crate::tokens::radius::CARD_INNER);
         for (i, r) in rows.into_iter().enumerate() {
             if i > 0 {
-                card = card.child(el().w_full().h(1.0).fill(c.border_weak).a11y_hidden());
+                card = card.child(crate::tokens::border::rule_h(c.border_muted));
             }
             card = card.child(command_row(s, k, r));
         }

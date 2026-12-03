@@ -352,7 +352,7 @@ pub(super) fn panel(s: &Rundr, v: &ChangeView, step: &Step, n: usize, k: &Kit, s
     let mut fixed: Option<El> = None;
     let mut body: Vec<El> = Vec::new();
     let mut widest = 0u32;
-    let rule = |key: String| el().key(key).w_full().h(space::HAIR).fill(c.border_weak).a11y_hidden();
+    let rule = |key: String| el().key(key).w_full().h(space::HAIR).fill(c.border_muted).a11y_hidden();
     // The viewport's width as the last frame laid it out, so the rows fill it when the code is narrower than it.
     let view_w = rune::memo::layout(&super::player::code_key(n)).map_or(0.0, |r| r[2]);
     // What is not code (a header, a caption, a note) is as wide as the viewport and stays at its left edge while long lines scroll sideways under

@@ -28,6 +28,7 @@ use rundr_explain::{paths, store, worktree};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+const FOREVER_POLL: std::time::Duration = std::time::Duration::from_millis(20);
 
 /// What a send is asked to do, off the UI thread.
 pub struct Job {
@@ -98,7 +99,7 @@ pub fn scene_post(job: &Job, progress: &dyn Fn(Progress)) -> Result<Posted, Post
                 if job.cancel.load(Ordering::SeqCst) {
                     return Err(PostError::Cancelled { cleanup: Cleanup { removed: 3.min(of), stuck: Vec::new(), unknown: 0 } });
                 }
-                std::thread::sleep(std::time::Duration::from_millis(20));
+                std::thread::sleep(FOREVER_POLL);
             }
         }
         _ => {

@@ -183,18 +183,16 @@ fn table_row(p: &Pal, doc: &Arc<Table>, n: usize) -> El {
         let value = doc.cell(n, i).unwrap_or("");
         let src = Arc::clone(doc);
         // The copy button is over the cell's right end, out of the flow: the text has the whole cell until the pointer is there.
-        let copy = el()
+        let copy = crate::tokens::motion::reveal(el()
             .key("copy")
             .role("button")
             .label("Copy cell")
             .help("Copy cell")
-            .size(24.0, 24.0)
-            .radius(4.0)
+            .size(24.0, 24.0).radius(crate::tokens::radius::SMALL)
             .center()
             .fill(pal.layer1)
             .hover(pal.hover)
-            .pin(None, Some(2.0), Some(4.0), None)
-            .group_opacity(0.0, 1.0)
+            .pin(None, Some(2.0), Some(4.0), None))
             .on_press_tx(move |_: &mut Rundr, tx: &mut Tx| tx.copy(src.cell(n, i).unwrap_or("").to_owned()))
             .child(icon(&ic::OUTLINE_COPY, 14.0).color(pal.icon_muted));
         let words = text(value.to_owned()).key("value").font(if n == 0 { UI_MED } else { UI }).color(pal.text).grow(1.0).min_w(0.0).shrink().selectable(true).truncate();

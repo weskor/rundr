@@ -10,6 +10,8 @@ use super::splitrow;
 use super::stepstrip::{rail, step_strip};
 use super::{ChangeView, Load, Mode, Open};
 use crate::state::Rundr;
+use rundr_ui::card;
+use rundr_ui::tokens::border::Borders as _;
 use crate::views;
 use crate::icons;
 use crate::settings::ChangeStyle;
@@ -169,7 +171,7 @@ impl Look {
             muted: c.text_muted,
             faint: c.text_faint,
             icon: c.icon_base,
-            border: c.border_weak,
+            border: c.border_muted,
             header_bg: c.layer_01,
             hover: k.alpha(c.text_base, if dark { 0.06 } else { 0.035 }),
             add: tints(c.success.icon, c.success.fg),
@@ -274,20 +276,18 @@ pub fn build(s: &Rundr, _cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>) -> El
             Load::Ready => review(s, v, k, &space),
         },
     };
-    let mut card = col().key("change-card").w_full().grow(1.0).min_h(0.0).radius(k.radius.lg).clip_rounded(k.radius.lg).fill(c.bg_base).border(1.0, c.border_weak);
-    let card_space = space.clone();
-    card = card.on_layout_tx(move |s: &mut Rundr, r: [f32; 4], tx: &mut Tx| s.change_card_laid_out(&card_space, r[2], tx));
+    let mut card = card::clipped(col());
     let [head, subbar] = super::header::build(s, v, k, layer);
     // The sub-bar is drawn from the first frame, in every mode and state (loading, failed and generating too: empty there, or with the mode's figure), so the
     // body's top is the same y whatever the view is showing and nothing drops when the change arrives.
-    card = card.child(head).child(subbar).child(el().key("change-rule").w_full().h(space::HAIR).fill(c.border_weak));
+    card = card.child(head).child(subbar).child(el().key("change-rule").w_full().h(space::HAIR).fill(c.border_muted));
     // A run going on, while the player or Review is in front (the empty states' card shows it itself).
     if let Some(strip) = v.filter(|v| v.ready_to_read() && !v.all_ref().gen_in_card()).and_then(|v| super::genview::running_strip(v.all_ref(), k)) {
         card = card.child(strip);
     }
     // What a run that failed its checks left, in Walkthrough mode, over the card of the walkthrough it did not replace.
     if let Some(notice) = v.filter(|v| v.ready_to_read() && v.mode == Mode::Walkthrough && v.on_range() && !v.generation.running()).and_then(|v| super::genview::notice(v, k)) {
-        card = card.child(notice).child(el().key("generate-notice-rule").w_full().h(space::HAIR).fill(c.border_weak));
+        card = card.child(notice).child(el().key("generate-notice-rule").w_full().h(space::HAIR).fill(c.border_muted));
     }
     card = card.child(body);
     // Where the card is too narrow for the rail, the steps are a dropdown of the strip's "Step n of m" (see `readview::rail_popover`).
@@ -316,7 +316,9 @@ pub fn build(s: &Rundr, _cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>) -> El
         // "Which agent?" where a question has several to go to: the one dialog both views draw (`next::dialogs::agents`).
         layer.extend(super::next::dialogs::agents(s, v, super::next::pal(s)));
     }
-    col().key("change").grow(1.0).w_full().min_w(0.0).min_h(0.0).pr(space::SM).pb(space::SM).fill(c.bg_deep).child(card)
+    let card_space = space.clone();
+    let outer = card::raised(super::next::pal(s)).key("change-card").w_full().grow(1.0).min_h(0.0).on_layout_tx(move |s: &mut Rundr, r: [f32; 4], tx: &mut Tx| s.change_card_laid_out(&card_space, r[2], tx));
+    card::area("change", super::next::pal(s)).child(outer.child(card))
 }
 
 const LOADING: &str = "Reading the commits ahead of the branch it merges into.";
@@ -377,7 +379,7 @@ pub(super) fn state_card(k: &Kit, key: &'static str, title: &str, paragraphs: Ve
 /// card is one place everywhere. `line` is its hints, or blank.
 pub(super) fn plain_footer(k: &Kit, line: String) -> El {
     let c = &k.c;
-    row().key("change-footer").w_full().h(band::FOOTER).px(space::INSET).center_y().fill(c.layer_01).child(text(line).font(k.ty.small).color(c.text_faint).truncate().key("change-hint").grow(1.0).min_w(0.0))
+    row().key("change-footer").w_full().h(band::FOOTER).px(space::INSET).center_y().rule_top(c.border_muted).child(text(line).font(k.ty.small).color(c.text_faint).truncate().key("change-hint").grow(1.0).min_w(0.0))
 }
 
 /// "? all keys": the keys help's key in the view's own `change` section (`?`, which opens it from every mode; the global chord opens it too), the
@@ -410,7 +412,7 @@ fn footer(s: &Rundr, v: &ChangeView, k: &Kit) -> El {
     let pending = v.seq.pending();
     let covered = s.change_floating() || v.panel != super::layers::Panel::None;
     // One left inset, the card's 14 pt, in every mode: the typed keys take room only while there are some.
-    let mut bar = row().key("change-footer").w_full().h(band::FOOTER).px(space::INSET).center_y().fill(c.layer_01);
+    let mut bar = row().key("change-footer").w_full().h(band::FOOTER).px(space::INSET).center_y().rule_top(c.border_muted);
     let typed = if covered { String::new() } else { pending };
     // The typed keys take room only while there are some: with none the text is no width at all, so the hint is on the card's glyph line in every mode.
     let empty = typed.is_empty();
@@ -465,7 +467,7 @@ fn search_bar(s: &Rundr, v: &ChangeView, k: &Kit) -> El {
         .trailing(text(count).font(k.ty.small).color(c.text_faint).key("change-search-count"))
         .build(k)
         .key("change-search-input");
-    row().key("change-search").w_full().px(space::SM).py(space::SM).items_center().fill(c.layer_01).child(input.w_full())
+    row().key("change-search").w_full().px(space::SM).py(space::SM).items_center().rule_top(c.border_muted).child(input.w_full())
 }
 
 // ---- the diff ---------------------------------------------------------------------------------
@@ -676,10 +678,10 @@ fn file_row(v: &ChangeView, l: &Look, k: &Kit, f: usize, here: bool, view_w: f32
         let inset = (control::HIT - control::BOX) / 2.0;
         let mut tick_box = Checkbox::new(viewed).label(said).hide_label().on_toggle_tx(move |s: &mut Rundr, tx: &mut Tx| s.change_tick(f, tx)).build(k).key("tick").size(control::HIT, control::HIT).gap(0.0).center().ml(-GAP).help(said).help_keys(["shift", "m"]).cursor(Cursor::Pointer);
         if !viewed {
-            // The kit's empty box is outlined in `border_weak`, which is all but gone on a header's `layer_01` in the dark theme and on the current file's tinted row in
+            // The kit's empty box is outlined in its own hairline, which is all but gone on a header's `layer_01` in the dark theme and on the current file's tinted row in
             // both (the kit's `Checkbox` has no colour of its own to set): a 1-pt outline in `text_muted` is drawn over it, on the same 16 points, so a file that is
             // not ticked has a box to find on any row (at least 3:1 against the row's fill, which `app/tests/change.rs` measures).
-            tick_box = tick_box.child(el().key("tick-edge").absolute(inset, inset).size(control::BOX, control::BOX).radius(k.radius.sm).border(1.0, k.c.text_muted).a11y_hidden());
+            tick_box = tick_box.child(el().key("tick-edge").absolute(inset, inset).size(control::BOX, control::BOX).radius(k.radius.sm).line(k.c.text_muted).a11y_hidden());
         }
         cell = cell.child(tick_box);
     } else {
@@ -713,8 +715,7 @@ fn changed_badge(l: &Look) -> El {
         .px(space::XS)
         .center()
         .radius(l.radius.xs)
-        .fill(l.warn_fill)
-        .border(0.5, l.warn_border)
+        .fill(l.warn_fill).edge(l.warn_border)
         .child(text("Updated").font(l.badge).color(l.warn).a11y_hidden())
 }
 
@@ -1144,8 +1145,7 @@ pub(super) fn letter_chip(l: &Look, letter: char) -> El {
         .key("note-letter")
         .size(ICON, ICON)
         .center()
-        .radius(l.radius.sm)
-        .border(1.0, l.accent)
+        .radius(l.radius.sm).line(l.accent)
         .child(text(letter.to_string()).font(l.badge).color(l.accent).single_line().key("letter"))
 }
 

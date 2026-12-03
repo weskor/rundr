@@ -7,6 +7,7 @@ use opencode_ui::widgets::{BODY, BODY_MED, button};
 use rune::{Cx, El, Tx, col, el, icon, row, text};
 use rune_kit::{ButtonVariant, ControlSize, Kit, SegmentedControl, TextInput};
 use rune_theme_opencode::icons as ic;
+use rundr_ui::card;
 
 use super::mode::{self, State};
 use super::parts::{Reach as _, Tone, banner};
@@ -37,7 +38,7 @@ pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>) -> El 
     let groups = s.autos_groups();
     let engine_error = s.autos_engine().and_then(|e| e.error().map(str::to_owned));
     let settings = s.autos_settings();
-    let mut page = col().key("autos-page").w_full().h_full().radius(8.0).fill(p.bg_base).clip_rounded(8.0).child(header(s, p, k, narrow, window));
+    let mut page = card::clipped(col().key("autos-page").fill(p.bg_base)).child(header(s, p, k, narrow, window));
     if s.autos_engine().is_none() {
         page = page.child(state(p, "autos-off", "Automations are not running in this window", "They start with the app. Nothing is listed until they do."));
         return frame(page, p);
@@ -61,7 +62,7 @@ pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>) -> El 
 }
 
 fn frame(page: El, p: &Pal) -> El {
-    col().key("main").grow(1.0).w_full().min_w(0.0).min_h(0.0).pr(8.0).pb(8.0).fill(p.bg_deep).child(page)
+    card::area("main", p).child(card::raised(p).w_full().grow(1.0).min_h(0.0).child(page))
 }
 
 fn banner_row(b: El) -> El {
@@ -84,8 +85,7 @@ fn header(s: &Rundr, p: &Pal, k: &Kit, narrow: bool, window: f32) -> El {
         .label("Back to app")
         .help("Back to app (Escape)")
         .size(28.0, 28.0)
-        .center()
-        .radius(6.0)
+        .center().radius(crate::tokens::radius::CONTROL)
         .hover(p.hover)
         .press(p.pressed)
         .on_press(|s: &mut Rundr| s.close_autos())

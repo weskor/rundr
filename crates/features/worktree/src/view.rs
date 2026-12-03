@@ -13,6 +13,7 @@ use opencode_ui::palette::{Pal, kit};
 use opencode_ui::popover::{self, LIST, List, Opt};
 use opencode_ui::style::{UI, UI_MED};
 use rune::{Color, El, KeyEvent, TextStyle, Tx, col, icon, row, text};
+use rundr_ui::tokens::border::Borders as _;
 use rune_kit::{SegmentedControl, Switch, TextInput};
 use rune_theme_opencode::icons as ic;
 use rundr_ui::buttons::{CONTROL_H, ghost_button, icon_button};
@@ -189,8 +190,7 @@ fn trigger<H: WorktreeHost>(s: &H, p: &'static Pal, chosen: Option<&str>, empty:
         .h(32.0)
         .px(8.0)
         .gap(8.0)
-        .center_y()
-        .radius(6.0)
+        .center_y().radius(rundr_ui::tokens::radius::CONTROL)
         .fill(p.layer2)
         .hover(p.layer3)
         .role("combobox")
@@ -226,8 +226,7 @@ fn picker<H: WorktreeHost>(s: &H, p: &'static Pal) -> El {
         .w_full()
         .mt(6.0)
         .radius(LIST.radius())
-        .fill(p.layer1)
-        .border(0.5, p.border)
+        .fill(p.layer1).edge(p.border)
         .child(popover::search_row(p, "worktree-search-row", field, Vec::new()))
         .child(rundr_ui::scrolls::bar(p, list.build("worktree-list", LIST_MAX)))
 }
@@ -274,8 +273,7 @@ fn failure<H: WorktreeHost>(p: &'static Pal, failed: &model::Failed, v: &Verdict
         .w_full()
         .mt(16.0)
         .padding(12.0)
-        .gap(8.0)
-        .radius(6.0)
+        .gap(8.0).radius(rundr_ui::tokens::radius::CONTROL)
         .fill(p.danger.alpha(0.08))
         .child(
             row()
@@ -308,8 +306,7 @@ fn create_button<H: WorktreeHost>(p: &'static Pal, creating: bool, valid: bool) 
             .key("worktree-create")
             .h(CONTROL_H)
             .px(11.0)
-            .gap(6.0)
-            .radius(6.0)
+            .gap(6.0).radius(rundr_ui::tokens::radius::CONTROL)
             .center()
             .fill(p.interactive)
             .opacity(0.7)

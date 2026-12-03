@@ -344,10 +344,10 @@ impl Rundr {
     }
 
     /// What stands beside Review's diff for the view of `space`: the tree and the steps' rail (see [`layout`]). The window is the card, the sidebar
-    /// and the card's 8 pt margin; before the first layout it is 0 (unknown, so wide).
+    /// and the card's 8 pt margins either side; before the first layout it is 0 (unknown, so wide).
     pub fn change_layout(&self, v: &ChangeView, space: &str) -> Layout {
         let pref = self.ui.change.get(space).map_or(Pref::Auto, |c| c.tree);
-        let window = if v.tree.card_w > 0.0 { v.tree.card_w + space::SM + self.sidebar_taken() } else { 0.0 };
+        let window = if v.tree.card_w > 0.0 { v.tree.card_w + 2.0 * space::SM + self.sidebar_taken() } else { 0.0 };
         // The `next` view draws no rail of steps in Review, so none is made room for.
         layout(v.tree.card_w, window, self.ui.tree_width, pref, v.has_rail() && !v.next.on)
     }

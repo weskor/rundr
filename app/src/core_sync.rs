@@ -29,6 +29,11 @@ pub struct FolderCheck {
 /// Changes made outside rundr (a commit in another app): looked for this often,
 /// in repos, while the window is in front.
 const FOLDER_FALLBACK: Duration = Duration::from_secs(60);
+const RECONNECT_EVERY: Duration = Duration::from_secs(1); // between tries to reach a core that went away
+const RESUBSCRIBE_AFTER: Duration = Duration::from_millis(500); // before a subscription that ended asks the core again
+const MACHINES_EVERY: Duration = Duration::from_millis(2500); // between asks for the machines the core knows
+const BORN_FOR: Duration = Duration::from_secs(5); // a terminal counts as just born (its launch facts are for these seconds)
+const BORN_KEPT: Duration = Duration::from_secs(30); // and its record is kept this long
 
 /// Whether to ask a terminal's folder for its repo and branch again: only when
 /// the answer could have changed. It moved, a command or an agent's turn just
@@ -168,7 +173,7 @@ impl Rundr {
             pollster::block_on(core.closed());
             tracing::warn!("lost the core; reconnecting");
             let fresh = loop {
-                std::thread::sleep(Duration::from_secs(1));
+                std::thread::sleep(RECONNECT_EVERY);
                 if let Ok(core) = Core::connect() {
                     break core;
                 }
@@ -223,7 +228,7 @@ impl Rundr {
             }
             // The stream ended: the core went away (the watcher reconnects), or it ended
             // the subscription; ask again once the core answers.
-            std::thread::sleep(Duration::from_millis(500));
+            std::thread::sleep(RESUBSCRIBE_AFTER);
             host.post(move |s, _| {
                 if s.generation == generation
                     && let Some(core) = s.core.clone()
@@ -257,7 +262,7 @@ impl Rundr {
                 if stop {
                     return;
                 }
-                std::thread::sleep(Duration::from_millis(2500));
+                std::thread::sleep(MACHINES_EVERY);
             }
         });
     }
@@ -630,8 +635,8 @@ impl Rundr {
     pub fn just_born(&self, addr: &str) -> bool {
         let mut born = self.born.borrow_mut();
         // Keep launch facts until hidden panes have passed through `check_closed`.
-        born.retain(|_, t| t.elapsed() < Duration::from_secs(30));
-        born.get(addr).is_some_and(|t| t.elapsed() < Duration::from_secs(5))
+        born.retain(|_, t| t.elapsed() < BORN_KEPT);
+        born.get(addr).is_some_and(|t| t.elapsed() < BORN_FOR)
     }
 
     /// Asks only whether a missing terminal is closed. Core owns restarting it.

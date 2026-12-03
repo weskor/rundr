@@ -3,7 +3,7 @@
 
 use crate::settings::Settings;
 use crate::state::Rundr;
-use rune::{El, Tx, col, el, row, text};
+use rune::{El, Tx, col, row, text};
 use rune_kit::{ControlSize, IconButton, IconButtonVariant, Kit, SegmentedControl, Switch};
 use rune_theme_opencode::icons as ic;
 
@@ -11,21 +11,19 @@ use rune_theme_opencode::icons as ic;
 pub const ROW_MIN: f32 = 48.0;
 /// How wide a field or a chooser at the right of a row is.
 pub const CONTROL_W: f32 = 240.0;
-/// The card's corners.
-pub const CARD_RADIUS: f32 = 6.0;
 
 /// A section's title over its card: 13/530. The page's column spaces its blocks 24 apart; the title sits 12 above its card, as OpenCode's does.
 pub fn heading(k: &Kit, key: impl Into<String>, title: &str) -> El {
     row().key(key.into()).w_full().h(28.0).items_end().pb(6.0).mb(-18.0).child(text(title.to_owned()).font(k.ty.ui_medium).color(k.c.text_base))
 }
 
-/// A card of rows: `layer_01`, 6 pt corners, a hairline between one row and the next.
+/// A card of rows: `layer_01`, 8 pt corners (an inner card), a hairline between one row and the next.
 pub fn card(k: &Kit, key: impl Into<String>, rows: Vec<El>) -> El {
     let key = key.into();
-    let mut card = col().key(key.clone()).w_full().radius(CARD_RADIUS).fill(k.c.layer_01).clip_rounded(CARD_RADIUS);
+    let mut card = col().key(key.clone()).w_full().radius(crate::tokens::radius::CARD_INNER).fill(k.c.layer_01).clip_rounded(crate::tokens::radius::CARD_INNER);
     for (i, r) in rows.into_iter().enumerate() {
         if i > 0 {
-            card = card.child(el().key(format!("{key}-rule-{i}")).w_full().h(1.0).fill(k.c.border_base).a11y_hidden());
+            card = card.child(crate::tokens::border::rule_h(k.c.border_muted).key(format!("{key}-rule-{i}")));
         }
         card = card.child(r);
     }

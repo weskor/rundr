@@ -22,6 +22,7 @@ use crate::views;
 use opencode_ui::palette::{Pal, kit};
 use opencode_ui::style::{COMPOSER_RADIUS, CONTENT_W, INSTANT, MD, UI_MED, composer_fill};
 use rune::{Color, Cursor, Drag, El, Phase, ScrollPos, ScrollSpec, Shadow, Span, TextHighlight, Tx, col, el, icon, rich, row, text};
+use rundr_ui::tokens::border::Borders as _;
 use opencode_ui::popup::MenuButton as _;
 use rune_theme_opencode::icons as ic;
 use rundr_explain::model::Step;
@@ -227,7 +228,7 @@ fn submit(p: &Pal, playing: bool, label: &str, tip: String) -> El {
         vec![shadow(1.0, 1.5, 0.0, black.alpha(0.2), false), shadow(0.0, 0.0, 0.5, p.q.submit_ring, false), shadow(1.0, 2.0, 0.0, white.alpha(0.14), true), shadow(-1.0, 2.0, 0.0, black.alpha(0.06), true)]
     };
     let (hover, pressed) = if p.dark { (black.alpha(0.08), black.alpha(0.4)) } else { (white.alpha(0.12), white.alpha(0.24)) };
-    let b = el().key("walk-play").size(CONTROL_H, CONTROL_H).radius(6.0).center().role("button").label(label.to_owned()).help(tip);
+    let b = el().key("walk-play").size(CONTROL_H, CONTROL_H).radius(crate::tokens::radius::CONTROL).center().role("button").label(label.to_owned()).help(tip);
     let b = elevation.into_iter().fold(b.fill(p.q.submit), El::box_shadow).gradient(white.alpha(if p.dark { 0.6 } else { 0.2 }), white.alpha(0.0));
     let glyph = if playing { &crate::icons::PAUSE } else { &crate::icons::PLAY };
     b.hover(hover).press(pressed).hover_motion(INSTANT, INSTANT).child(icon(glyph, 16.0).color(p.q.submit_text))
@@ -257,9 +258,9 @@ fn scrub(v: &ChangeView, p: &Pal, totals: &[f64], n: usize) -> El {
         };
         let reached = i <= n || closing;
         let dot = if look {
-            el().key(format!("scrub-look-{i}")).absolute(0.0, 10.0).size(8.0, 8.0).radius(4.0).fill(p.layer1).border(1.5, if reached { p.icon } else { p.faint }).a11y_hidden()
+            el().key(format!("scrub-look-{i}")).absolute(0.0, 10.0).size(8.0, 8.0).radius(crate::tokens::radius::round(8.0)).fill(p.layer1).ring(if reached { p.icon } else { p.faint }).a11y_hidden()
         } else {
-            el().key(format!("scrub-dot-{i}")).absolute(0.0, 11.0).size(6.0, 6.0).radius(3.0).fill(if reached { p.icon } else { p.faint }).a11y_hidden()
+            el().key(format!("scrub-dot-{i}")).absolute(0.0, 11.0).size(6.0, 6.0).radius(crate::tokens::radius::round(6.0)).fill(if reached { p.icon } else { p.faint }).a11y_hidden()
         };
         let seg = row()
             .key(format!("scrub-{i}"))
@@ -287,8 +288,7 @@ fn speed(s: &Rundr, v: &ChangeView, p: &'static Pal) -> El {
             .h(CONTROL_H)
             .px(8.0)
             .gap(2.0)
-            .center_y()
-            .radius(6.0)
+            .center_y().radius(crate::tokens::radius::CONTROL)
             .fill(if open { p.hover } else { Color::TRANSPARENT })
             .hover(p.hover)
             .hover_motion(INSTANT, INSTANT)
@@ -393,7 +393,7 @@ fn code_pane(s: &Rundr, v: &ChangeView, p: &'static Pal, space: &str, n: usize, 
     let viewport = col().w_full().grow(1.0).min_h(0.0).fill(p.bg_base).on_scroll_offset(move |pos: ScrollPos| cell.set([pos.offset[1], pos.max[1], pos.viewport[1]]));
     let scroll = crate::scrolls::area(p, &code_scroll_key(n), crate::scrolls::Cue::Body, viewport, list);
     let pane = col().key("walk-code").min_w(0.0).min_h(0.0).fill(p.bg_base).child(head).child(scroll);
-    if g.stacked { pane.w_full().h(g.code).border_sides([0.5, 0.0, 0.0, 0.0], p.border).border_layout() } else { pane.w(g.code).h_full() }
+    if g.stacked { pane.w_full().h(g.code).rule_top(p.border_muted).border_layout() } else { pane.w(g.code).h_full() }
 }
 
 /// The divider between the panes: 9 pt to grab, a hairline in it, drawn in the accent while the pointer is on it or drags it. A double press gives the panes

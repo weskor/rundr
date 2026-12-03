@@ -4,6 +4,7 @@ use super::{Ctx, Story, states};
 use crate::state::Rundr;
 use opencode_ui::popover;
 use rune::{El, TextEdit, col, el, row, text};
+use rundr_ui::tokens::border::Borders as _;
 use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Keybind, SegmentedControl, Switch, TextArea, TextInput};
 use rune_theme_opencode::icons as ic;
 
@@ -87,7 +88,7 @@ fn text_input(ctx: &Ctx, _layer: &mut Vec<El>) -> El {
             ("empty", field(&empty, "Branch name", "Branch name", false)),
             ("typed", field(&typed, "Branch name", "Branch name", false)),
             ("invalid", field(&bad, "Branch name", "Branch name", true)),
-            ("a list's search row", el().w(320.0).radius(12.0).fill(ctx.p.layer1).child(list_search)),
+            ("a list's search row", el().w(320.0).radius(crate::tokens::radius::POPOVER).fill(ctx.p.layer1).child(list_search)),
         ],
     )
 }
@@ -156,7 +157,7 @@ fn chips(ctx: &Ctx, _layer: &mut Vec<El>) -> El {
     let (k, p) = (ctx.k, ctx.p);
     let count = |label: &str| popover::badge(p, label);
     let notice = |label: &str| {
-        row().gap(6.0).center_y().h(24.0).px(8.0).radius(k.radius.md).fill(k.c.layer_02).border(0.5, p.border_muted).child(text(label.to_owned()).font(k.ty.small).color(k.c.text_muted))
+        row().gap(6.0).center_y().h(24.0).px(8.0).radius(k.radius.md).fill(k.c.layer_02).edge(p.border_muted).child(text(label.to_owned()).font(k.ty.small).color(k.c.text_muted))
     };
     let added = row().gap(6.0).child(text("+68").font(k.ty.small).color(p.diff_add)).child(text("\u{2212}6").font(k.ty.small).color(p.diff_del));
     states(
@@ -167,7 +168,7 @@ fn chips(ctx: &Ctx, _layer: &mut Vec<El>) -> El {
             ("a count", count("12")),
             ("a notice chip", notice("Changed on disk")),
             ("lines added and removed", added),
-            ("a status tile", el().key("story-chip-dot").size(8.0, 8.0).radius(4.0).fill(p.success)),
+            ("a status tile", el().key("story-chip-dot").size(8.0, 8.0).radius(crate::tokens::radius::round(8.0)).fill(p.success)),
         ],
     )
 }
@@ -178,7 +179,7 @@ fn scroller(ctx: &Ctx, _layer: &mut Vec<El>) -> El {
     let (k, p) = (ctx.k, ctx.p);
     let rows = |n: usize| col().w_full().padding(8.0).gap(4.0).children((1..=n).map(|i| text(format!("Row {i}")).font(k.ty.ui).color(k.c.text_base).h(24.0).px(8.0)));
     let boxed = |key: &'static str, n: usize| {
-        let viewport = col().w(280.0).h(200.0).radius(k.radius.md).fill(k.c.layer_01).border(0.5, p.border_muted);
+        let viewport = col().w(280.0).h(200.0).radius(k.radius.md).fill(k.c.layer_01).edge(p.border_muted);
         crate::scrolls::area(p, key, crate::scrolls::Cue::Body, viewport, rows(n))
     };
     states(ctx, "story-scroller", vec![("overflows: gutter, pill, cut edge", boxed("story-scroller-long", 40)), ("fits: no gutter, no pill", boxed("story-scroller-fits", 3))])

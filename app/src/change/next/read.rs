@@ -18,6 +18,7 @@ use crate::views;
 use opencode_ui::palette::{Pal, kit};
 use opencode_ui::style::{CONTENT_W, INSTANT, MD, UI, UI_MED, arrow, markdown_style};
 use rune::{El, ScrollPos, Span, TextHighlight, Tx, col, el, icon, rich, row, text};
+use rundr_ui::tokens::border::Borders as _;
 use rune_theme_opencode::{icons as ic, tree_icons};
 use rundr_explain::model::{Look as StepLook, Step};
 use serde_json::json;
@@ -144,8 +145,7 @@ fn callout(p: &Pal, look: &StepLook) -> El {
         .px(12.0)
         .py(10.0)
         .gap(8.0)
-        .items_start()
-        .radius(6.0)
+        .items_start().radius(crate::tokens::radius::CONTROL)
         .fill(p.layer1)
         .child(row().key("read-look-icon").size(16.0, 20.0).center().a11y_hidden().child(icon(&ic::EYE, 14.0).color(p.icon_muted)))
         .child(
@@ -170,8 +170,7 @@ fn map(s: &Rundr, v: &ChangeView, p: &'static Pal, n: usize, width: f32) -> Opti
             .h(ROW_H)
             .gap(4.0)
             .center_y()
-            .self_start()
-            .radius(6.0)
+            .self_start().radius(crate::tokens::radius::CONTROL)
             .hover(p.hover)
             .hover_motion(INSTANT, INSTANT)
             .role("button")
@@ -195,7 +194,7 @@ fn map(s: &Rundr, v: &ChangeView, p: &'static Pal, n: usize, width: f32) -> Opti
             // At rest at the start of the step, its edges are whole.
             let frame = Frame { walkthrough: w, plan: &v.plan, step: n, t: 0.0, total, playing: false };
             let drawing = diagram::draw(&placed, &frame, nk);
-            let stage = col().key("read-map-stage").w_full().h(height).fill(p.bg_base).radius(6.0).clip_rounded(6.0).border(0.5, p.border);
+            let stage = col().key("read-map-stage").w_full().h(height).fill(p.bg_base).radius(crate::tokens::radius::CONTROL).clip_rounded(crate::tokens::radius::CONTROL).edge(p.border);
             section = section.child(if placed.scrolls() { stage.child(col().key("read-map-pan").w_full().grow(1.0).min_h(0.0).scroll_xy().child(drawing)) } else { stage.child(drawing) });
         }
     }
@@ -223,8 +222,7 @@ fn also(v: &ChangeView, p: &Pal, step: &Step, cursor: Option<Stop>) -> Option<El
             .h(ROW_H)
             .px(8.0)
             .gap(6.0)
-            .center_y()
-            .radius(6.0)
+            .center_y().radius(crate::tokens::radius::CONTROL)
             .hover(p.hover)
             .hover_motion(INSTANT, INSTANT)
             .cursor(rune::Cursor::Pointer)
@@ -269,9 +267,7 @@ fn questions(v: &ChangeView, p: &Pal, step: &Step, cursor: Option<Stop>) -> Opti
                 .px(12.0)
                 .py(4.0)
                 .min_h(ROW_H)
-                .center_y()
-                .radius(6.0)
-                .border(0.5, p.border)
+                .center_y().radius(crate::tokens::radius::CONTROL).edge(p.border)
                 .cursor(rune::Cursor::Pointer)
                 .hover(p.hover)
                 .hover_motion(INSTANT, INSTANT)
@@ -354,8 +350,7 @@ pub fn rest_page(s: &Rundr, v: &ChangeView, p: &'static Pal) -> El {
                 .h(ROW_H)
                 .px(8.0)
                 .gap(6.0)
-                .center_y()
-                .radius(6.0)
+                .center_y().radius(crate::tokens::radius::CONTROL)
                 .hover(p.hover)
                 .hover_motion(INSTANT, INSTANT)
                 .cursor(rune::Cursor::Pointer)

@@ -7,6 +7,7 @@ use crate::toolbox::find_files::{Find, Run};
 use crate::toolbox::tips::{self, Tip};
 use rundr_explain::find::{Backend, Done, GrepMatch};
 use rune::{Cx, El, Env, Runtime, Tx, el, text};
+use rundr_ui::tokens::border::Borders as _;
 use std::sync::Arc;
 
 pub const STORIES: &[Story] = &[
@@ -89,8 +90,8 @@ fn rewind(ctx: &Ctx, layer: &mut Vec<El>) -> El {
             .w_full()
             .h_full()
             .child(text("Assistant").key("story-rewind-title").absolute(48.0, 120.0).font(opencode_ui::style::UI).color(p.faint))
-            .child(el().key("story-rewind-card").absolute(48.0, REST_Y).size(360.0, 76.0).radius(10.0).fill(p.layer1).border(0.5, p.border_muted).child(text("Working").font(opencode_ui::style::UI_MED).color(p.text).key("t")))
-            .child(el().key("story-rewind-still").absolute(480.0, 120.0).size(200.0, 40.0).radius(6.0).fill(p.layer2)),
+            .child(el().key("story-rewind-card").absolute(48.0, REST_Y).size(360.0, 76.0).radius(crate::tokens::radius::CARD).fill(p.layer1).edge(p.border_muted).child(text("Working").font(opencode_ui::style::UI_MED).color(p.text).key("t")))
+            .child(el().key("story-rewind-still").absolute(480.0, 120.0).size(200.0, 40.0).radius(crate::tokens::radius::CONTROL).fill(p.layer2)),
     );
     crate::toolbox::rewind::overlay(ctx.s, p, layer);
     el().key("story-rewind").size(1.0, 1.0)

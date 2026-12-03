@@ -378,7 +378,7 @@ fn subbar(s: &Rundr, v: Option<&ChangeView>, k: &Kit, layer: &mut Vec<El>) -> El
     } else {
         tools
     };
-    let mut bar = row().key("change-subbar").w_full().h(SUBBAR_H).px(PAD).gap(GAP).center_y().fill(c.layer_01).child(figures);
+    let mut bar = row().key("change-subbar").w_full().h(SUBBAR_H).px(PAD).gap(GAP).center_y().child(figures);
     // The notices: chips before the tools, which they never push off (the figures give way first, and two chips become one where the figures would
     // keep less than they need).
     if let Some(v) = v {

@@ -41,7 +41,7 @@ fn open_menu(s: &mut Rundr) {
 
 fn menu(ctx: &Ctx, _layer: &mut Vec<El>) -> El {
     // The menu is `opencode-ui`'s own, drawn by the window's floating layer; the stage holds what it opened from.
-    el().key("story-menu").size(280.0, 28.0).radius(6.0).fill(ctx.p.layer2).child(text("A space\u{2019}s menu opens at the pointer").font(UI).color(ctx.p.muted))
+    el().key("story-menu").size(280.0, 28.0).radius(crate::tokens::radius::CONTROL).fill(ctx.p.layer2).child(text("A space\u{2019}s menu opens at the pointer").font(UI).color(ctx.p.muted))
 }
 
 fn one_toast(s: &mut Rundr) {
@@ -84,7 +84,7 @@ fn dialog_large(ctx: &Ctx, layer: &mut Vec<El>) -> El {
     let p = ctx.p;
     let mut list = col().key("story-large-list").w_full().gap(2.0);
     for (i, name) in ["src/lib.rs", "src/find.rs", "src/git.rs", "tests/find.rs"].into_iter().enumerate() {
-        list = list.child(row().key(format!("story-large-row-{i}")).h(32.0).px(8.0).center_y().radius(6.0).child(text(name).font(UI).color(p.text)));
+        list = list.child(row().key(format!("story-large-row-{i}")).h(32.0).px(8.0).center_y().radius(crate::tokens::radius::CONTROL).child(text(name).font(UI).color(p.text)));
     }
     let spec = Spec::new("story-large", "Notes of the change", DialogSize::Large, |_: &mut Rundr| {})
         .body(list)
@@ -98,7 +98,7 @@ fn dialog_large(ctx: &Ctx, layer: &mut Vec<El>) -> El {
 
 fn dialog_tall(ctx: &Ctx, layer: &mut Vec<El>) -> El {
     let p = ctx.p;
-    let field = row().key("story-tall-field").w_full().h(32.0).px(10.0).center_y().radius(4.0).fill(p.layer2).child(text("feature/search-in-files").font(UI).color(p.text));
+    let field = row().key("story-tall-field").w_full().h(32.0).px(10.0).center_y().radius(crate::tokens::radius::SMALL).fill(p.layer2).child(text("feature/search-in-files").font(UI).color(p.text));
     let spec = Spec::new("story-tall", "New worktree", DialogSize::Tall, |_: &mut Rundr| {})
         .body(col().key("story-tall-body").w_full().gap(10.0).child(text("Branch name").font(UI).color(p.muted)).child(field).child(confirm_body(ctx, "~/.herdr/worktrees/rundr/feature-search-in-files")))
         .own_keys()

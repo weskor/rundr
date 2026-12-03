@@ -36,6 +36,7 @@ const STOPPED: &str = "Hex stopped the recording";
 const CANCELLED: &str = "Hex cancelled the recording";
 const LOST: &str = "Hex lost the recording";
 const NO_MIC: &str = "The microphone gave no audio";
+const CONNECT: Duration = Duration::from_secs(3); const SHORT: Duration = Duration::from_secs(5); const START: Duration = Duration::from_secs(10); const FINISH: Duration = Duration::from_secs(130);
 
 /// Where Hex is, as far as a look at the disk says.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -149,9 +150,9 @@ impl Hex {
 
     /// One request; a reply Hex refused comes back as its code.
     fn call(&self, method: &str, path: &str, owner: Option<&str>, body: Option<Value>, wait: Duration) -> Result<Value, String> {
-        let mut stream = TcpStream::connect_timeout(&self.addr, Duration::from_secs(3)).map_err(|_| NOT_RUNNING.to_owned())?;
+        let mut stream = TcpStream::connect_timeout(&self.addr, CONNECT).map_err(|_| NOT_RUNNING.to_owned())?;
         let _ = stream.set_read_timeout(Some(wait));
-        let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
+        let _ = stream.set_write_timeout(Some(SHORT));
         let mut head = format!("{method} {path} HTTP/1.1\r\nHost: {}\r\nAuthorization: Bearer {}\r\nAccept: application/json\r\nConnection: close\r\n", self.addr, self.token);
         if let Some(owner) = owner {
             if !plain(owner) {
@@ -181,7 +182,7 @@ impl Hex {
     /// Starts a capture on Hex's microphone (the one chosen in Hex). `partials` is off: the words come whole at the end.
     pub fn start(&self) -> Result<Capture, String> {
         let body = json!({ "source": SOURCE, "partials": false });
-        let v = self.call("POST", "/dictations", None, Some(body), Duration::from_secs(10)).map_err(|code| match code.as_str() {
+        let v = self.call("POST", "/dictations", None, Some(body), START).map_err(|code| match code.as_str() {
             "dictation-busy" => BUSY.to_owned(),
             "service-capture-unavailable" | "service-capture-busy" => NO_ENGINE.to_owned(),
             "not_found" => OUTDATED.to_owned(),
@@ -196,17 +197,17 @@ impl Hex {
 
     /// Keeps the capture alive (Hex drops one that misses 10 s of heartbeats). Fails once Hex has ended it.
     pub fn heartbeat(&self, c: &Capture) -> Result<(), String> {
-        self.call("POST", &format!("/dictations/{}/heartbeat", c.id), Some(&c.owner), None, Duration::from_secs(5)).map(|_| ())
+        self.call("POST", &format!("/dictations/{}/heartbeat", c.id), Some(&c.owner), None, SHORT).map(|_| ())
     }
 
     /// Stops the microphone and waits for the whole transcript.
     pub fn finish(&self, c: &Capture) -> Result<String, String> {
-        let v = self.call("POST", &format!("/dictations/{}/finish", c.id), Some(&c.owner), None, Duration::from_secs(130)).map_err(|code| ended(&code).map_or_else(|| format!("Hex couldn't finish: {code}"), str::to_owned))?;
+        let v = self.call("POST", &format!("/dictations/{}/finish", c.id), Some(&c.owner), None, FINISH).map_err(|code| ended(&code).map_or_else(|| format!("Hex couldn't finish: {code}"), str::to_owned))?;
         Ok(v["transcript"].as_str().unwrap_or("").to_owned())
     }
 
     pub fn cancel(&self, c: &Capture) {
-        let _ = self.call("POST", &format!("/dictations/{}/cancel", c.id), Some(&c.owner), None, Duration::from_secs(5));
+        let _ = self.call("POST", &format!("/dictations/{}/cancel", c.id), Some(&c.owner), None, SHORT);
     }
 }
 

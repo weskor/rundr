@@ -158,7 +158,7 @@ fn general(s: &Rundr, k: &Kit, d: &Draft) -> Vec<El> {
 fn workspace_picker(s: &Rundr, k: &Kit, d: &Draft) -> El {
     let name = d.directory.as_ref().map_or_else(|| "Pick a workspace".to_owned(), |dir| s.autos_engine().and_then(|e| e.workspaces().into_iter().find(|w| &w.directory == dir).map(|w| w.name)).unwrap_or_else(|| super::model::folder_name(dir)));
     let open = s.oc.popup.open_at("editor-workspace");
-    let button = row().key("editor-workspace").role("button").reach().label("Workspace").h(28.0).px(10.0).gap(6.0).center_y().radius(6.0).fill(k.c.layer_02).hover(k.c.layer_03).expanded(open).child(text(name).font(k.ty.ui).color(k.c.text_base)).child(rune::icon(&rune_theme_opencode::icons::CHEVRON_DOWN, 14.0).color(k.c.icon_muted));
+    let button = row().key("editor-workspace").role("button").reach().label("Workspace").h(28.0).px(10.0).gap(6.0).center_y().radius(crate::tokens::radius::CONTROL).fill(k.c.layer_02).hover(k.c.layer_03).expanded(open).child(text(name).font(k.ty.ui).color(k.c.text_base)).child(rune::icon(&rune_theme_opencode::icons::CHEVRON_DOWN, 14.0).color(k.c.icon_muted));
     button.menu_button("editor-workspace", |s: &mut Rundr, tx: &mut Tx| {
         let mut menu = Menu::new("Workspace").align(Align::Start).min_width(240.0);
         let list = s.autos_engine().map(|e| e.workspaces()).unwrap_or_default();
@@ -385,7 +385,7 @@ fn conditions(s: &Rundr, k: &Kit, d: &Draft) -> El {
         && let Ok(text_) = d.script_text()
     {
         body = body.child(col().w_full().gap(4.0).child(text("The script these write (edit it with \u{201c}Run a script\u{201d} above):").font(k.ty.text_xsmall).color(k.c.text_faint)).child(
-            row().w_full().padding(8.0).radius(6.0).fill(k.c.layer_02).child(text(text_).font(k.ty.mono).color(k.c.text_muted).wrap_anywhere().grow(1.0).shrink().min_w(0.0).selectable(true).key("editor-generated")),
+            row().w_full().padding(8.0).radius(crate::tokens::radius::CONTROL).fill(k.c.layer_02).child(text(text_).font(k.ty.mono).color(k.c.text_muted).wrap_anywhere().grow(1.0).shrink().min_w(0.0).selectable(true).key("editor-generated")),
         ));
     }
     stacked(k, "editor-conditions", "Simple conditions", "Optional. They write a script, so there is one mechanism: tick some, or write the script yourself.", body)
@@ -479,7 +479,7 @@ fn goes(s: &Rundr, k: &Kit, d: &Draft) -> Vec<El> {
     if let Where::Fresh(program) = &d.to {
         let name = crate::programs::startable().into_iter().find(|(key, _)| key == program).map_or_else(|| program.clone(), |(_, name)| name);
         let open = s.oc.popup.open_at("editor-program");
-        let pick = row().key("editor-program").role("button").reach().label("Agent").h(28.0).px(10.0).gap(6.0).center_y().radius(6.0).fill(k.c.layer_02).hover(k.c.layer_03).expanded(open).child(text(name).font(k.ty.ui).color(k.c.text_base)).child(rune::icon(&rune_theme_opencode::icons::CHEVRON_DOWN, 14.0).color(k.c.icon_muted)).menu_button("editor-program", |s: &mut Rundr, tx: &mut Tx| {
+        let pick = row().key("editor-program").role("button").reach().label("Agent").h(28.0).px(10.0).gap(6.0).center_y().radius(crate::tokens::radius::CONTROL).fill(k.c.layer_02).hover(k.c.layer_03).expanded(open).child(text(name).font(k.ty.ui).color(k.c.text_base)).child(rune::icon(&rune_theme_opencode::icons::CHEVRON_DOWN, 14.0).color(k.c.icon_muted)).menu_button("editor-program", |s: &mut Rundr, tx: &mut Tx| {
             let list = crate::programs::startable();
             let mut menu = Menu::new("Agent").align(Align::Start).min_width(200.0);
             for (key, name) in &list {

@@ -267,7 +267,7 @@ pub(super) fn body(k: &Kit, notices: &[Notice]) -> El {
     let mut list = col().key("change-notices-list").w_full().gap(space::MD);
     for (i, n) in notices.iter().enumerate() {
         if i > 0 {
-            list = list.child(el().key(format!("divider-{i}")).w_full().h(space::HAIR).fill(c.border_weak).a11y_hidden());
+            list = list.child(el().key(format!("divider-{i}")).w_full().h(space::HAIR).fill(c.border_muted).a11y_hidden());
         }
         let mut one = col().key(format!("notice-{}", n.key)).w_full().gap(space::SM);
         one = one.child(text(n.title.clone()).font(k.ty.small_medium).color(c.text_base).key("title").wrap());

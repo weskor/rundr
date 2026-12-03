@@ -241,7 +241,7 @@ pub(super) fn narration(v: &ChangeView, step: &Step, k: &Kit, height: f32, lines
     let body = col().key("walk-caption").w_full().grow(1.0).min_h(0.0).py(CAPTION_PAD).justify_center().child(scroll);
     // The lit word is also named for a script (and a screen reader): its number among the words, `-1` before the first.
     let mark = el().key("walk-word-mark").absolute(0.0, 0.0).size(1.0, 1.0).a11y_hidden().label(format!("{word}/{}", schedule.words.len()));
-    col().key("walk-narration").w_full().h(height).fill(c.bg_base).child(el().key("rule").w_full().h(space::HAIR).fill(c.border_weak).a11y_hidden()).child(body).child(mark)
+    col().key("walk-narration").w_full().h(height).fill(c.bg_base).child(el().key("rule").w_full().h(space::HAIR).fill(c.border_muted).a11y_hidden()).child(body).child(mark)
 }
 
 /// The stage: the diagram of the walkthrough in the room there is. Its size is what the layout last reported; the diagram is
@@ -361,7 +361,7 @@ fn transport(s: &Rundr, v: &ChangeView, k: &Kit, n: usize) -> El {
         let b = super::view::leaves_keys(b);
         views::tip(b, if speaking { "Mute narration" } else { "Speak narration" }).help_keys(["space", "u"])
     });
-    let rule = || el().w_full().h(space::HAIR).fill(c.border_weak).a11y_hidden();
+    let rule = || el().w_full().h(space::HAIR).fill(c.border_muted).a11y_hidden();
     let bar = row().key("walk-transport").w_full().h(band::TRANSPORT - 2.0 * space::HAIR).px(space::INSET).gap(space::SM).center_y().child(play).child(scrub).child(speed).children(mute);
     col().key("walk-transport-bar").w_full().child(rule().key("rule-top")).child(bar).child(rule().key("rule-bottom"))
 }
@@ -383,9 +383,7 @@ fn handle(s: &Rundr, k: &Kit, sizes: Sizes) -> El {
     let line = if dragging { line } else { line.group_opacity(0.0, 1.0) };
     // Its bottom edge is `GRAB_H / 2 + 0.5` below the boundary: three points of it are over the stage side and four over the code's.
     let below = sizes.trail + sizes.code - (GRAB_H + 1.0) / 2.0;
-    col()
-        .key("walk-code-resize")
-        .hover_group()
+    crate::tokens::motion::fade_group(col().key("walk-code-resize"))
         .pin(Some(0.0), None, Some(0.0), Some(below))
         .h(GRAB_H)
         .pt((GRAB_H - GRAB_LINE) / 2.0 - 0.5)

@@ -95,9 +95,9 @@ fn diagram2_dragging_the_background_and_the_wheel_move_the_drawing_both_ways_and
     assert!(d[0] <= stage[0] + 0.5 && d[0] + d[2] >= stage[0] + 48.0 && d[1] + d[3] >= stage[1] + 48.0, "the drawing is not dragged out of view");
 }
 
-/// The pan tests above ran at 620 wide, which left the card 344 beside the sidebar; a window under 768 has no sidebar beside the card, so they run at 352, where the card is
-/// the same 344. At the old 620 the window is narrow all the same: the drawer's toggle is in the titlebar in place of the sidebar, shut, and the stage has the room the
-/// sidebar took (the window is 268 wider than the 352 one and so is the stage), so the drawing overhangs it sideways by 112 points, not 380: the pan tests' precondition
+/// The pan tests above ran at 620 wide, which left the card 336 inside its margins; a window under 768 has no sidebar beside the card, so they run at 352, where the card is
+/// the same 336. At the old 620 the window is narrow all the same: the drawer's toggle is in the titlebar in place of the sidebar, shut, and the stage has the room the
+/// sidebar took (the window is 268 wider than the 352 one and so is the stage), so the drawing overhangs it sideways by 120 points, not 388: the pan tests' precondition
 /// (larger than the stage by far) is the 352 window's.
 #[test]
 fn diagram2_at_the_old_620_wide_window_the_drawer_stands_in_for_the_sidebar_and_the_stage_has_the_room_it_took() {
@@ -110,7 +110,7 @@ fn diagram2_at_the_old_620_wide_window_the_drawer_stands_in_for_the_sidebar_and_
     }
     let ((s_small, d_small), (s_old, d_old)) = ((small.rect("walk-stage"), small.rect("diagram")), (old.rect("walk-stage"), old.rect("diagram")));
     assert!(near(s_old[2] - s_small[2], 268.0), "the stage has the 268 points the window gained: {s_small:?} then {s_old:?}");
-    assert!(near(d_small[2] - s_small[2], 380.13) && near(d_old[2] - s_old[2], 112.13), "the drawing overhangs the stage by 380 points at 352 and by 112 at 620: {d_small:?} in {s_small:?}, {d_old:?} in {s_old:?}");
+    assert!(near(d_small[2] - s_small[2], 388.13) && near(d_old[2] - s_old[2], 120.13), "the drawing overhangs the stage by 388 points at 352 and by 120 at 620: {d_small:?} in {s_small:?}, {d_old:?} in {s_old:?}");
 }
 
 #[test]

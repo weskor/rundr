@@ -82,7 +82,7 @@ fn list(s: &Rundr, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
                 .py(10.0)
                 .gap(12.0)
                 .center_y()
-                .child(el().size(8.0, 8.0).radius(4.0).fill(if m.connected { c.success.fg } else { c.text_faint }))
+                .child(el().size(8.0, 8.0).radius(crate::tokens::radius::round(8.0)).fill(if m.connected { c.success.fg } else { c.text_faint }))
                 .child(words(k, format!("machine-row-{i}-words"), &title, &m.detail).grow(1.0))
                 .child(text(m.state.replace('_', " ")).font(k.ty.small).color(if m.connected { c.text_muted } else { c.danger.fg }))
         })

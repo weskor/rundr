@@ -5,6 +5,7 @@ use opencode_ui::odometer::odometer;
 use opencode_ui::style::{UI, UI_SMALL, activity_ring_sized};
 use opencode_ui::widgets::status_dot;
 use rune::{Color, El, col, el, row, text};
+use rundr_ui::tokens::border::Borders as _;
 
 pub const STORIES: &[Story] = &[
     Story::new("status-dots", "Status", "widgets::status_dot: failed, connected, needs sign-in, done and the rest", status_dots),
@@ -53,7 +54,7 @@ fn rings(ctx: &Ctx, _layer: &mut Vec<El>) -> El {
         if share >= 1.0 {
             return el().size(size, size).radius(size / 2.0).fill(k.c.success.fg);
         }
-        let mut ring = el().size(size, size).radius(size / 2.0).border(1.5, k.c.border_strong);
+        let mut ring = el().size(size, size).radius(size / 2.0).ring(k.c.border_strong);
         if share > 0.0 {
             let r = size / 2.0 - 0.75;
             let steps = ((share * 48.0).ceil() as usize).max(2);
@@ -76,7 +77,7 @@ fn rings(ctx: &Ctx, _layer: &mut Vec<El>) -> El {
 
 fn agent_marks(ctx: &Ctx, _layer: &mut Vec<El>) -> El {
     let (k, p) = (ctx.k, ctx.p);
-    let pill = row().h(18.0).px(6.0).radius(9.0).center().fill(p.danger.alpha(0.15)).child(text("Needs you").font(UI_SMALL.lh(14.0)).color(p.danger));
+    let pill = row().h(18.0).px(6.0).radius(crate::tokens::radius::round(18.0)).center().fill(p.danger.alpha(0.15)).child(text("Needs you").font(UI_SMALL.lh(14.0)).color(p.danger));
     states(
         ctx,
         "story-agent-marks",
@@ -94,7 +95,7 @@ fn avatars(ctx: &Ctx, _layer: &mut Vec<El>) -> El {
     let tile = |i: usize, letter: &str| {
         let (bg, fg) = p.avatars[i % p.avatars.len()];
         // 18 pt, radius 5, the first letter in 10.5 pt at weight 700, in a 16 pt slot (1 pt overhangs each side).
-        el().size(18.0, 18.0).radius(5.0).fill(bg).center().child(text(letter.to_owned()).font(rune::TextStyle::new(10.5, 700.0)).color(fg))
+        el().size(18.0, 18.0).radius(crate::tokens::radius::CONTROL).fill(bg).center().child(text(letter.to_owned()).font(rune::TextStyle::new(10.5, 700.0)).color(fg))
     };
     states(ctx, "story-avatars", ["R", "H", "C", "O", "T", "W"].into_iter().enumerate().map(|(i, l)| ("", tile(i, l))).collect())
 }

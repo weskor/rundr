@@ -2745,13 +2745,13 @@ fn under_1440_pt_of_window_the_tree_starts_hidden_beside_the_rail_and_space_t_sh
     // 1280 x 800: nobody said anything and the window is under 1440: the rail has the room, the tree is a press away, and the code is wide.
     let auto = Script::new().tree_run(STEPS, &wide());
     assert!(auto.has("rail") && !auto.has("chg-tree") && !auto.has("step-rail-button"), "the rail, and no tree");
-    assert!(auto.rect("chg-diff")[2] >= 720.0, "{:?}", auto.rect("chg-diff"));
-    // `space t` shows it, and the rail folds into its dropdown instead of both squeezing the code: the diff column keeps its 720.
+    assert!(auto.rect("chg-diff")[2] >= 716.0, "the 1280 window less the sidebar, the rail and the card's 8 pt margins leaves the diff 716: {:?}", auto.rect("chg-diff"));
+    // `space t` shows it, and the rail folds into its dropdown instead of both squeezing the code: the diff column keeps its width (716 here, 720 before the card's margins grew to 8).
     let mut s = Script::new();
     s.key(" ").key("t");
     let shown = s.tree_run(STEPS, &wide());
     assert!(shown.has("chg-tree") && shown.has("step-rail-button") && !shown.has("rail"), "the tree, and the steps as the strip's dropdown");
-    assert!(shown.rect("chg-diff")[2] >= 720.0, "{:?}", shown.rect("chg-diff"));
+    assert!(shown.rect("chg-diff")[2] >= 716.0, "{:?}", shown.rect("chg-diff"));
     // The choice is the person's: `space t` again hides it and the rail comes back.
     let hidden = s.key(" ").key("t").tree_run(STEPS, &wide());
     assert!(hidden.has("rail") && !hidden.has("chg-tree"));

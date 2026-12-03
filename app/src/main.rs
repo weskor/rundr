@@ -52,10 +52,10 @@ mod term_find;
 mod term_safety;
 #[cfg(test)]
 mod term_tests;
-// The foundation's modules and the feature crates, mounted at the app's root: the app's own paths (`crate::theme::kit`, `crate::scrolls::area`, `crate::open_in::menu::add`) name them.
+// The foundation's modules and the feature crates, mounted at the app's root: the app's own paths (`crate::theme::kit`, `crate::tokens::radius::CARD`, `crate::scrolls::area`, `crate::open_in::menu::add`) name them.
 use rundr_core::git;
 use rundr_feature_open_in as open_in;
-use rundr_ui::{progress_row, scrolls, theme};
+use rundr_ui::{progress_row, scrolls, theme, tokens};
 mod theme_picker;
 mod titles;
 mod toasts;

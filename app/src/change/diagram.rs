@@ -29,6 +29,7 @@ use crate::icons;
 use labels::Chip;
 use rundr_explain::model::{NodeKind, WEdge, WNode, Walkthrough};
 use rune::{El, LineCap, Path, Shape, SpringPair, TextStyle, Transition, canvas, col, el, icon, text};
+use rundr_ui::tokens::border::Borders as _;
 use rune_kit::Kit;
 use std::collections::{BTreeSet, HashMap};
 
@@ -1116,7 +1117,7 @@ pub fn draw(p: &Placed, f: &Frame, k: &Kit) -> El {
         }
         let drawn = f.drawn(e.index) as f32;
         let active = state == EdgeState::Active;
-        let (width, color) = if active { (1.5, c.icon_accent) } else { (1.0, c.border_weak) };
+        let (width, color) = if active { (1.5, c.icon_accent) } else { (1.0, c.border_muted) };
         let mut shape = Shape::new().stroke_path(&path_of(&e.points), width, LineCap::Round, color);
         shape = shape.fill(e.head.to_vec(), color);
         let (from, to) = (&p.nodes[e.from].id, &p.nodes[e.to].id);
@@ -1125,7 +1126,7 @@ pub fn draw(p: &Placed, f: &Frame, k: &Kit) -> El {
         if let Some(label) = &e.label {
             // The label comes in over the second half of the drawing.
             let shown = ((drawn - 0.5) / 0.5).clamp(0.0, 1.0);
-            let mut chip = col().key(format!("edge-label-{}", e.index)).items_center().justify_center().radius(k.radius.sm).fill(c.bg_base).border(1.0, if active { c.border_base } else { c.border_weak }).opacity(shown);
+            let mut chip = col().key(format!("edge-label-{}", e.index)).items_center().justify_center().radius(k.radius.sm).fill(c.bg_base).line(if active { c.border_base } else { c.border_muted }).opacity(shown);
             for line in &label.lines {
                 chip = chip.child(text(line.clone()).font(small).color(if active { c.text_base } else { c.text_faint }).single_line());
             }
@@ -1143,9 +1144,9 @@ pub fn draw(p: &Placed, f: &Frame, k: &Kit) -> El {
         }
         let lit = state == NodeState::Lit;
         let wnode = &walkthrough.nodes[n.index];
-        let (label_c, kind_c, glyph_c, border, fill) = if lit { (c.text_base, c.text_muted, c.icon_accent, c.icon_accent, c.layer_01) } else { (c.text_faint, c.text_faint, c.icon_faint, c.border_weak, c.bg_base) };
+        let (label_c, kind_c, glyph_c, border, fill) = if lit { (c.text_base, c.text_muted, c.icon_accent, c.icon_accent, c.layer_01) } else { (c.text_faint, c.text_faint, c.icon_faint, c.border_muted, c.bg_base) };
         let [w, h] = n.size;
-        let mut body = el().key(format!("node-{}", n.id)).radius(k.radius.md).clip_rounded(k.radius.md).fill(fill).border(1.0, border).motion(k.motion.control).transition(enter);
+        let mut body = el().key(format!("node-{}", n.id)).radius(k.radius.md).clip_rounded(k.radius.md).fill(fill).line(border).motion(k.motion.control).transition(enter);
         if lit {
             body = body.child(el().key("bar").absolute(0.0, 0.0).size(2.0, h).fill(c.icon_accent).a11y_hidden());
         }

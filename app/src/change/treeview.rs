@@ -10,6 +10,7 @@ use super::view::{BADGE_H, Look, PANEL_ROW_PAD};
 use super::{ChangeView, files::Files};
 use crate::state::Rundr;
 use rune::{Cursor, Drag, El, Key, KeyEvent, Phase, TextStyle, Tx, col, el, icon, row, text};
+use rundr_ui::tokens::border::Borders as _;
 use rune_kit::{Kit, SegmentedControl, TextInput, Tree, TreeItem, TreeRow, TreeStyle};
 use opencode_ui::focus::FocusExt as _;
 use rune_theme_opencode::tree_icons;
@@ -104,7 +105,7 @@ fn chips(v: &ChangeView, k: &Kit) -> Option<El> {
         };
         wrap = wrap.child(chip(format!("kind-chip-{}", kind.word()), kind.label(), n, Some(kind), off));
     }
-    Some(col().key("change-tree-kinds-wrap").w_full().child(wrap).child(el().key("tree-kinds-rule").w_full().h(space::HAIR).fill(k.c.border_weak).a11y_hidden()))
+    Some(col().key("change-tree-kinds-wrap").w_full().child(wrap).child(el().key("tree-kinds-rule").w_full().h(space::HAIR).fill(k.c.border_muted).a11y_hidden()))
 }
 
 /// The panel at `width`: its left hairline (the grab handle of the resize is over it), the scope switch, the filter and the tree.
@@ -135,7 +136,7 @@ pub(super) fn panel(s: &Rundr, v: &ChangeView, k: &Kit, look: &Look, width: f32)
         .key("chg-tree")
         .w(width)
         .h_full()
-        .child(el().key("tree-rule").w(space::HAIR).h_full().fill(c.border_weak).a11y_hidden())
+        .child(el().key("tree-rule").w(space::HAIR).h_full().fill(c.border_muted).a11y_hidden())
         .child(body)
         .child(grab)
 }
@@ -153,7 +154,7 @@ fn head(v: &ChangeView, k: &Kit) -> El {
         .key("change-tree-head")
         .w_full()
         .child(row().key("tree-scope-row").w_full().h(layout::band::SECOND).px(space::SM).items_center().child(switch))
-        .child(el().key("tree-head-rule").w_full().h(space::HAIR).fill(c.border_weak).a11y_hidden())
+        .child(el().key("tree-head-rule").w_full().h(space::HAIR).fill(c.border_muted).a11y_hidden())
 }
 
 /// The filter: quiet at rest (a faint fill and no outline), raised and outlined while it has the keys.
@@ -194,9 +195,9 @@ fn filter(s: &Rundr, v: &ChangeView, k: &Kit) -> El {
         .build(k)
         .key(FILTER)
         .radius(k.radius.md);
-    let field = if focused { field.fill(c.bg_base).border(1.0, c.border_focus) } else { field.fill(k.alpha(c.text_base, if k.dark { 0.05 } else { 0.04 })) };
+    let field = if focused { field.fill(c.bg_base).line(c.border_focus) } else { field.fill(k.alpha(c.text_base, if k.dark { 0.05 } else { 0.04 })) };
     let field_row = row().key("change-tree-filter-row").w_full().h(FILTER_H).px(space::SM).items_center().child(field);
-    col().key("change-tree-filter-band").w_full().child(field_row).child(el().key("tree-filter-rule").w_full().h(space::HAIR).fill(c.border_weak).a11y_hidden())
+    col().key("change-tree-filter-band").w_full().child(field_row).child(el().key("tree-filter-rule").w_full().h(space::HAIR).fill(c.border_muted).a11y_hidden())
 }
 
 /// The tree itself, or what stands in for it while there is none to show.
@@ -308,7 +309,7 @@ fn tail(d: &Decor, n: &Node, e: &Entry) -> El {
     match d.ticks.get(&n.path) {
         Some(Tick::Viewed) => cover = cover.help("Viewed").child(icon(l.check, ICON).color(l.read).key("tree-read")),
         Some(Tick::Changed) => {
-            let letter = row().key("tree-changed").size(BADGE_H, BADGE_H).center().radius(l.radius.xs).fill(l.warn_fill).border(0.5, l.warn_border).help("Updated: pushed to since you viewed it");
+            let letter = row().key("tree-changed").size(BADGE_H, BADGE_H).center().radius(l.radius.xs).fill(l.warn_fill).edge(l.warn_border).help("Updated: pushed to since you viewed it");
             cover = cover.child(letter.child(text("U").font(l.badge).color(l.warn).a11y_hidden()));
         }
         None => {}

@@ -62,8 +62,7 @@ fn funnel(s: &Rundr, v: &ChangeView, p: &'static Pal) -> El {
     let open = s.oc.popup.open_at(FUNNEL);
     let b = el()
         .key(FUNNEL)
-        .size(24.0, 24.0)
-        .radius(6.0)
+        .size(24.0, 24.0).radius(crate::tokens::radius::CONTROL)
         .center()
         .fill(if open { p.layer2 } else { rune::Color::TRANSPARENT })
         .hover(if open { p.layer2 } else { p.hover })

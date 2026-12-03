@@ -1,0 +1,8 @@
+# kind:path | occurrences | why it stays: borders, radii, shadows, durations and colours chosen at the call site in app/src, crates/rundr-ui and crates/features, outside the tokens module, theme.rs, look.rs and test code. A listed file may not get worse.
+# Refresh with scripts/guardrails.sh tokens --update.
+duration:app/src/machine_add.rs | 2 | an I/O deadline or a poll's pause of the engine, not a motion; its argument names it at the call
+duration:app/src/paste.rs | 1 | an I/O deadline or a poll's pause of the engine, not a motion; its argument names it at the call
+duration:app/src/why.rs | 1 | an I/O deadline or a poll's pause of the engine, not a motion; its argument names it at the call
+duration:crates/features/worktree/src/fixture.rs | 1 | an I/O deadline or a poll's pause of the engine, not a motion; its argument names it at the call
+hex:app/src/scenes/files.rs | 5 | the fixture diagram a scene shows as a file's content: data, not window chrome
+shadow:app/src/change/next/play.rs | 2 | the play button's `submit_surface` (OpenCode's primary button lift), not one of the three levels; moves into tokens::elevation with the primary button

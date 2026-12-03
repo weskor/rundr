@@ -1,4 +1,4 @@
-//! The Files pane's window: a card (OpenCode's pane: `bg_base`, 10 pt corners, 8 pt in from the window's edge, no border) holding
+//! The Files pane's window: a card (OpenCode's pane: `bg_base`, 10 pt corners, raised, 8 pt in from the window's edge, no border) holding
 //!
 //! ```text
 //! ┌ strip 48 ─ the tree toggle · the open files as tabs · "Go to file" ──────────────────────────────┐
@@ -15,13 +15,15 @@
 use super::kind::Mode;
 use super::tabs::{Body, Notice, Tab};
 use super::{FilesPane, TREE_DEFAULT, TREE_MAX, TREE_MIN};
-use crate::change::next::frame::{BAR_H, CARD_RADIUS, CONTROL_H, INSET, state};
+use crate::change::next::frame::{BAR_H, CONTROL_H, state};
 use crate::state::Rundr;
 use opencode_ui::palette::Pal;
 use opencode_ui::style::{INSTANT, UI, UI_MED, UI_SMALL};
 use rune::{Color, Cx, Drag, El, Phase, TextStyle, Tx, col, el, icon, row, text};
 use rune_kit::{Kit, SegmentedControl};
 use rune_theme_opencode::icons as ic;
+use rundr_ui::card;
+use rundr_ui::tokens::border::Borders as _;
 
 /// The file head's height.
 pub const HEAD_H: f32 = 36.0;
@@ -50,8 +52,7 @@ pub fn bytes(n: u64) -> String {
 pub fn tool(p: &Pal, key: &'static str, glyph: &'static rune::Icon, label: &str, on: bool) -> El {
     let b = el()
         .key(key)
-        .size(24.0, 24.0)
-        .radius(6.0)
+        .size(24.0, 24.0).radius(crate::tokens::radius::CONTROL)
         .center()
         .fill(if on { p.layer2 } else { Color::TRANSPARENT })
         .hover(if on { p.layer2 } else { p.hover })
@@ -74,8 +75,8 @@ pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>) -> El 
         None => state(p, "files-gone", "Files are not open", "Open the Files pane from the palette.", false, None),
     };
     // The card's own width decides the layout on the next frame (the first has none: wide).
-    let card = col().key(CARD).w_full().grow(1.0).min_h(0.0).radius(CARD_RADIUS).clip_rounded(CARD_RADIUS).fill(p.bg_base).child(body);
-    col().key("files").grow(1.0).w_full().min_w(0.0).min_h(0.0).pr(INSET).pb(INSET).fill(p.bg_deep).child(card)
+    let card = card::raised(p).key(CARD).w_full().grow(1.0).min_h(0.0).child(card::clipped(col()).child(body));
+    card::area("files", p).child(card)
 }
 
 /// The tree column's width: what the person dragged it to (or the default), held to its limits and to 60 % of the pane.
@@ -175,8 +176,7 @@ fn tab(s: &Rundr, p: &'static Pal, space: &str, i: usize, t: &Tab, active: bool)
     let gone = matches!(t.notice, Some(Notice::Gone));
     let close = el()
         .key(format!("files-tab-close-{}", t.path))
-        .size(20.0, 20.0)
-        .radius(4.0)
+        .size(20.0, 20.0).radius(crate::tokens::radius::SMALL)
         .center()
         .hover(p.hover)
         .hover_motion(INSTANT, INSTANT)
@@ -197,7 +197,7 @@ fn tab(s: &Rundr, p: &'static Pal, space: &str, i: usize, t: &Tab, active: bool)
     );
     // A file that changed on disk under a reader who had scrolled, or that is gone: a small mark after its name.
     if changed {
-        label = label.child(el().key("files-tab-dot").size(6.0, 6.0).radius(3.0).fill(p.warning).help("Changed on disk").a11y_hidden());
+        label = label.child(el().key("files-tab-dot").size(6.0, 6.0).radius(crate::tokens::radius::round(6.0)).fill(p.warning).help("Changed on disk").a11y_hidden());
     }
     let e = row()
         .key(key)
@@ -207,8 +207,7 @@ fn tab(s: &Rundr, p: &'static Pal, space: &str, i: usize, t: &Tab, active: bool)
         .pl(8.0)
         .pr(4.0)
         .gap(4.0)
-        .center_y()
-        .radius(6.0)
+        .center_y().radius(crate::tokens::radius::CONTROL)
         .fill(if active { p.layer2 } else { Color::TRANSPARENT })
         .hover(if active { p.layer2 } else { p.hover })
         .hover_motion(INSTANT, INSTANT)
@@ -295,7 +294,7 @@ fn head(s: &Rundr, pane: &FilesPane, p: &'static Pal, space: &str, tab: &Tab) ->
     if let Some(sel) = tab.doc.selection().filter(|_| tab.is_source()) {
         let (a, b) = sel.ordered();
         let words = if a == b { format!("L{a}") } else { format!("L{a}\u{2013}{b}") };
-        row_ = row_.child(el().key("files-selection").px(5.0).py(1.0).radius(4.0).fill(p.layer1).child(text(words).font(TextStyle::new(11.0, 450.0).mono().lh(15.0)).color(p.muted)));
+        row_ = row_.child(el().key("files-selection").px(5.0).py(1.0).radius(crate::tokens::radius::SMALL).fill(p.layer1).child(text(words).font(TextStyle::new(11.0, 450.0).mono().lh(15.0)).color(p.muted)));
     }
     row_ = row_.children(switch);
     row_.children(tools(s, pane, p, space, tab))
@@ -378,10 +377,10 @@ fn notice(p: &'static Pal, space: &str, tab: &Tab) -> Option<El> {
     };
     let sp = space.to_owned();
     let path = tab.path.clone();
-    let mut pill = row().key("files-notice").h(28.0).px(10.0).gap(8.0).center_y().radius(14.0).fill(p.layer1).border(0.5, p.border).child(icon(&ic::WARNING, 14.0).color(p.warning).key("files-notice-icon")).child(text(words).key("files-notice-text").font(UI_MED.lh(16.0)).color(p.text));
+    let mut pill = row().key("files-notice").h(28.0).px(10.0).gap(8.0).center_y().radius(crate::tokens::radius::round(28.0)).fill(p.layer1).edge(p.border).child(icon(&ic::WARNING, 14.0).color(p.warning).key("files-notice-icon")).child(text(words).key("files-notice-text").font(UI_MED.lh(16.0)).color(p.text));
     if reload {
         pill = pill.child(text("\u{b7}").font(UI).color(p.faint).key("files-notice-dot")).child(
-            crate::change::view::leaves_keys(row().key("files-reload").h(20.0).px(4.0).radius(4.0).center().hover(p.hover).hover_motion(INSTANT, INSTANT).role("button").label("Reload").child(text("Reload").font(UI_MED.lh(16.0)).color(p.text)))
+            crate::change::view::leaves_keys(row().key("files-reload").h(20.0).px(4.0).radius(crate::tokens::radius::SMALL).center().hover(p.hover).hover_motion(INSTANT, INSTANT).role("button").label("Reload").child(text("Reload").font(UI_MED.lh(16.0)).color(p.text)))
                 .on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.files_reload(&sp, &path, tx)),
         );
     }

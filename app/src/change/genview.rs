@@ -100,7 +100,7 @@ pub fn progress(v: &ChangeView, k: &Kit) -> El {
         let lead = match mark {
             Mark::Done => icon(&ic::CHECK, layout::icon::REGULAR).key("done").color(c.icon_muted).a11y_hidden(),
             Mark::Now => views::spinner(k, layout::icon::SMALL).key("now"),
-            Mark::Later => el().key("later").size(space::XS, space::XS).radius(k.radius.xs).fill(c.border_weak).a11y_hidden(),
+            Mark::Later => el().key("later").size(space::XS, space::XS).radius(k.radius.xs).fill(c.border_muted).a11y_hidden(),
         };
         let color = match mark {
             Mark::Done => c.text_muted,
@@ -151,7 +151,7 @@ pub fn running_strip(v: &ChangeView, k: &Kit) -> Option<El> {
         .child(text(label).font(k.ty.small).color(c.text_faint).single_line().key("phase"))
         .child(el().key("grow").grow(1.0).min_w(0.0))
         .child(cancel(k));
-    Some(col().key("change-generating-strip").w_full().child(strip).child(el().key("change-generating-rule").w_full().h(space::HAIR).fill(c.border_weak)))
+    Some(col().key("change-generating-strip").w_full().child(strip).child(el().key("change-generating-rule").w_full().h(space::HAIR).fill(c.border_muted)))
 }
 
 /// What a run that failed its checks, or that could not use its model CLI, left: said under the header, muted, with the reasons. Gone when the person

@@ -22,7 +22,7 @@ const PLAYERS: &[(&str, &[&str])] = &[
     ("mpg123", &["-q"]),
     ("mpv", &["--no-video", "--really-quiet"]),
 ];
-const PLAYER_LIMIT: Duration = Duration::from_secs(15);
+const PLAYER_LIMIT: Duration = Duration::from_secs(15); const PLAYER_POLL: Duration = Duration::from_millis(25);
 
 /// What an alert is about. Each kind is a row of Settings › Notifications with its own switches (`Settings::alert_kinds`, by [`Kind::id`]) and a Test button.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -254,7 +254,7 @@ fn run(program: &str, args: &[&str], path: &std::path::Path) -> Result<(), Strin
                 let _ = child.wait();
                 return Err("took too long".into());
             }
-            Ok(None) => std::thread::sleep(Duration::from_millis(25)),
+            Ok(None) => std::thread::sleep(PLAYER_POLL),
             Err(e) => return Err(e.to_string()),
         }
     }

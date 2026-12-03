@@ -11,6 +11,7 @@ use crate::spaces::{self, Placed, Request, Tail};
 use crate::state::{RAIL_BELOW, Rundr, SIDEBAR_MAX, SIDEBAR_MIN};
 use crate::theme;
 use rune::{Cursor, Cx, Drag, El, Phase, SpringPair, Transition, Tx, col, el, row, text};
+use rundr_ui::tokens::border::Borders as _;
 use rune_kit::shell::{ROW_HEIGHT, SidebarHeader, SidebarRow};
 use rune_kit::{ControlSize, IconButton, IconButtonVariant, Kit};
 use crate::change::Entry;
@@ -43,11 +44,11 @@ pub(super) fn present(k: &Kit, rows: Vec<El>) -> Vec<El> {
 }
 
 fn dot(color: rune::Color) -> El {
-    el().size(7.0, 7.0).radius(3.5).fill(color)
+    el().size(7.0, 7.0).radius(crate::tokens::radius::round(7.0)).fill(color)
 }
 
 fn ring(color: rune::Color) -> El {
-    el().size(7.0, 7.0).radius(3.5).border(1.5, color)
+    el().size(7.0, 7.0).radius(crate::tokens::radius::round(7.0)).ring(color)
 }
 
 /// A space's row as a place a tab can be dropped (`drag`): the sidebar says it built the row, and layout says where it is.
@@ -354,7 +355,7 @@ fn progress_ring(k: &Kit, e: Entry) -> El {
     if share >= 1.0 {
         return el().key("chip-done").size(RING, RING).radius(RING / 2.0).fill(c.success.fg).a11y_hidden();
     }
-    let mut ring = el().key("chip-ring").size(RING, RING).radius(RING / 2.0).border(1.5, c.border_strong).a11y_hidden();
+    let mut ring = el().key("chip-ring").size(RING, RING).radius(RING / 2.0).ring(c.border_strong).a11y_hidden();
     if share > 0.0 {
         // The arc runs clockwise from twelve o'clock on the ring's own stroke (the circle's radius less half the stroke).
         let r = RING / 2.0 - 0.75;
@@ -441,7 +442,7 @@ fn avatar(cx: &Ctx, id: &str, name: &str) -> El {
     let k = cx.k;
     let colour = cx.colors.get(id).map_or(space_colors::FALLBACK, String::as_str);
     let ink = rune::TextStyle { size: 10.5, line_height: 12.0, weight: 700.0, ..k.ty.small_medium };
-    el().size(18.0, 18.0).radius(5.0).key(format!("avatar-{id}")).center().fill(theme::space_mark(colour, k.dark)).child(text(space_colors::letter(name)).font(ink).color(theme::space_letter(colour, k.dark)))
+    el().size(18.0, 18.0).radius(crate::tokens::radius::CONTROL).key(format!("avatar-{id}")).center().fill(theme::space_mark(colour, k.dark)).child(text(space_colors::letter(name)).font(ink).color(theme::space_letter(colour, k.dark)))
 }
 
 /// A space's right-click menu (`menus::space`): opens at the press, drawn in the window.
@@ -487,7 +488,7 @@ fn empty_machine(s: &Rundr, k: &Kit, name: Option<&str>) -> El {
     let connected = name.is_none_or(|n| machine_state(s, n) == Some("connected"));
     let label = if connected { "New space there" } else { "Not connected" };
     let machine = name.map(str::to_owned);
-    let mut r = row().key(format!("machine-empty-{}", name.unwrap_or("local"))).w_full().h(28.0).px(8.0).center_y().radius(7.0).hover(k.c.hover);
+    let mut r = row().key(format!("machine-empty-{}", name.unwrap_or("local"))).w_full().h(28.0).px(8.0).center_y().radius(crate::tokens::radius::CONTROL).hover(k.c.hover);
     r = r.child(text(label).font(k.ty.small).color(k.c.text_faint));
     if connected {
         r = r.on_press_tx(move |s: &mut Rundr, tx: &mut Tx| {
@@ -538,7 +539,7 @@ fn agents_section(cx: &Ctx) -> El {
     if rows.is_empty() {
         rows.push(row().key("no-agents").w_full().h(28.0).px(8.0).center_y().child(text("No agents").font(k.ty.small).color(c.text_faint)));
     }
-    let divider = el().key("agents-divider").w_full().h(1.0).fill(c.border_weak);
+    let divider = crate::tokens::border::rule_h(c.border_muted).key("agents-divider");
     col().key("agents").w_full().h(cx.agents_height).min_h(0.0).child(divider).child(head).child(scroll_list(k, "agents-list", 8.0, rows))
 }
 
@@ -568,8 +569,7 @@ fn group_header(cx: &Ctx, g: &agents::Group, folded: bool, by_priority: bool, wo
         .center_y()
         .role("button")
         .label(format!("{} {}", g.label, g.members.len()))
-        .hover(c.hover)
-        .radius(7.0)
+        .hover(c.hover).radius(crate::tokens::radius::CONTROL)
         .on_press(move |s: &mut Rundr| {
             if !s.folded_agents.remove(&id) {
                 s.folded_agents.insert(id.clone());
@@ -634,8 +634,7 @@ fn agent_row(cx: &Ctx, a: &Agent, label: &str, detail: Option<&str>, full: bool,
         .h(ROW_HEIGHT)
         .px(8.0)
         .gap(8.0)
-        .center_y()
-        .radius(7.0)
+        .center_y().radius(crate::tokens::radius::CONTROL)
         .fill(if a.focused { c.layer_02 } else { rune::Color::TRANSPARENT })
         .hover(c.hover)
         .role("button")
@@ -683,7 +682,7 @@ fn agent_menu(e: El, address: String) -> El {
 /// Settings and Add machine under a divider; on the rail, as icons.
 fn footer(cx: &Ctx, rail: bool) -> El {
     let k = cx.k;
-    let divider = el().key("footer-divider").w_full().h(1.0).fill(k.c.border_weak);
+    let divider = crate::tokens::border::rule_h(k.c.border_muted).key("footer-divider");
     let entry = |icon: &'static rune::Icon, label: &'static str, key: &'static str, command: &'static str| -> El {
         if rail {
             let b =
@@ -722,8 +721,7 @@ fn rail_list(cx: &Ctx) -> El {
             .w_full()
             .h(ROW_HEIGHT)
             .center()
-            .gap(4.0)
-            .radius(6.0)
+            .gap(4.0).radius(crate::tokens::radius::CONTROL)
             .fill(if selected { c.layer_02 } else { rune::Color::TRANSPARENT })
             .hover(c.hover)
             .role("button")
@@ -766,8 +764,8 @@ fn working_mark(color: rune::Color) -> El {
 pub(super) fn agent_status(k: &Kit, st: &theme::Status, status: &str, compact: bool) -> El {
     match status {
         "working" => working_mark(st.working),
-        "blocked" if compact => el().size(14.0, 14.0).radius(4.0).center().fill(st.blocked.alpha(0.15)).child(text("!").font(k.ty.small_medium).color(st.blocked)),
-        "blocked" => row().px(6.0).h(18.0).radius(5.0).center_y().fill(st.blocked.alpha(0.15)).child(text("Needs you").font(rune::TextStyle { size: 10.5, line_height: 12.0, ..k.ty.small_medium }).color(st.blocked)),
+        "blocked" if compact => el().size(14.0, 14.0).radius(crate::tokens::radius::SMALL).center().fill(st.blocked.alpha(0.15)).child(text("!").font(k.ty.small_medium).color(st.blocked)),
+        "blocked" => row().px(6.0).h(18.0).radius(crate::tokens::radius::CONTROL).center_y().fill(st.blocked.alpha(0.15)).child(text("Needs you").font(rune::TextStyle { size: 10.5, line_height: 12.0, ..k.ty.small_medium }).color(st.blocked)),
         "idle" => ring(st.idle),
         "done" => dot(st.done),
         _ => dot(st.idle.alpha(0.0)),

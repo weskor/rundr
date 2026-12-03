@@ -70,7 +70,7 @@ pub fn prompt(s: &Rundr, p: &'static Pal, title: &str, hint: &str, command: &str
 /// gives it `.on_edit` (the field is an element, not a widget with a state of its own).
 fn search(p: &Pal, key: &'static str, edit: &rune::TextEdit, placeholder: &str) -> (El, El) {
     let field = opencode_ui::popover::search_field(p, key, edit, placeholder);
-    let shell = row().key(format!("{key}-row")).w_full().h(32.0).px(8.0).gap(8.0).center_y().radius(6.0).fill(p.layer2).child(icon(&ic::MAGNIFYING_GLASS, 16.0).color(p.icon_muted));
+    let shell = row().key(format!("{key}-row")).w_full().h(32.0).px(8.0).gap(8.0).center_y().radius(crate::tokens::radius::CONTROL).fill(p.layer2).child(icon(&ic::MAGNIFYING_GLASS, 16.0).color(p.icon_muted));
     (shell, field)
 }
 
@@ -112,8 +112,7 @@ pub fn help(s: &Rundr, p: &'static Pal) -> Vec<El> {
                     .h(32.0)
                     .px(8.0)
                     .gap(12.0)
-                    .center_y()
-                    .radius(6.0)
+                    .center_y().radius(crate::tokens::radius::CONTROL)
                     .hover(p.hover)
                     .label(format!("{about}: {}", keys.iter().map(|k| k.as_str()).collect::<Vec<_>>().join(", ")))
                     .child(text(about.clone()).font(UI).color(p.text).truncate().grow(1.0).shrink().min_w(0.0).key("about"))
@@ -144,7 +143,7 @@ pub fn help(s: &Rundr, p: &'static Pal) -> Vec<El> {
 
 /// A multiline field in a dialog: `layer2` with 4 pt corners (the kit's text area, drawn on OpenCode's kit), no outline of its own.
 pub(crate) fn field_box(p: &Pal, field: El) -> El {
-    col().key("field-box").w_full().radius(4.0).fill(p.layer2).child(field)
+    col().key("field-box").w_full().radius(crate::tokens::radius::SMALL).fill(p.layer2).child(field)
 }
 
 /// "Walkthrough instructions": which instructions apply to this repository (its own, the global ones, none), the global text where it is what applies, the
@@ -171,7 +170,7 @@ pub fn instructions(s: &Rundr, p: &'static Pal, key: &str, name: &str) -> Vec<El
             p,
             "instructions-global",
             crate::scrolls::Cue::List,
-            col().w_full().max_h(96.0).radius(4.0).fill(p.layer2),
+            col().w_full().max_h(96.0).radius(crate::tokens::radius::SMALL).fill(p.layer2),
             col().w_full().px(12.0).py(8.0).child(text(global.text.clone()).font(small).color(p.muted).wrap().selectable(true).key("instructions-global-text")),
         ));
     }
@@ -297,8 +296,7 @@ pub fn agents(s: &Rundr, v: &super::super::ChangeView, p: &'static Pal) -> Vec<E
                 .h(32.0)
                 .px(8.0)
                 .gap(8.0)
-                .center_y()
-                .radius(6.0)
+                .center_y().radius(crate::tokens::radius::CONTROL)
                 .fill(if here { p.row_active } else { rune::Color::TRANSPARENT })
                 .hover(p.row_active)
                 .role("button")

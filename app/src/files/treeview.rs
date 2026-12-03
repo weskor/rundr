@@ -100,8 +100,7 @@ fn tools(s: &Rundr, pane: &FilesPane, p: &'static Pal, space: &str) -> El {
     let narrowed = pane.tree.show_ignored || pane.tree.show_hidden;
     let funnel = el()
         .key(FUNNEL)
-        .size(24.0, 24.0)
-        .radius(6.0)
+        .size(24.0, 24.0).radius(crate::tokens::radius::CONTROL)
         .center()
         .fill(if open { p.layer2 } else { rune::Color::TRANSPARENT })
         .hover(if open { p.layer2 } else { p.hover })
@@ -182,7 +181,7 @@ fn item(d: &Decor, n: &Node) -> TreeItem {
             item = item.label_color(d.faint);
         }
         if d.status.under(&n.path) || letter.is_some() {
-            item = item.trailing(el().key("tail").size(16.0, 16.0).center().help("Has changes").child(el().key("files-dirty").size(6.0, 6.0).radius(3.0).fill(d.icon_muted)));
+            item = item.trailing(el().key("tail").size(16.0, 16.0).center().help("Has changes").child(el().key("files-dirty").size(6.0, 6.0).radius(crate::tokens::radius::round(6.0)).fill(d.icon_muted)));
         }
         return item;
     }

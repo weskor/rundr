@@ -1,6 +1,8 @@
 //! The UI foundation: what every feature of rundr draws with and none of them owns (layer `ui` of `docs/architecture.md`, under `crates/features/*` and `app/`).
 //!
 //! - [`theme`]: the colour themes' tokens (`pal`, `kit`, the accent, the status colours, the space tiles) for the theme in force on the thread.
+//! - [`tokens`]: every value a design chose, named as OpenCode names it: colours, borders, elevation, radii, spacing, type and motion; no view writes one of its own.
+//! - [`card`]: the raised card on the deep ground every surface of the window is, and the header rule under its bar.
 //! - [`scrolls`]: the scroller (gutter, pill, cue) every scrolling surface is built with.
 //! - [`progress_row`]: the one row a fraction is shown with.
 //! - [`widgets`]: keycaps, elevation, the modal and presence transitions, centring, tooltips and the busy ring.
@@ -13,9 +15,11 @@
 #![forbid(unsafe_code)]
 
 pub mod buttons;
+pub mod card;
 pub mod dialog;
 pub mod fuzzy;
 pub mod progress_row;
 pub mod scrolls;
 pub mod theme;
+pub mod tokens;
 pub mod widgets;

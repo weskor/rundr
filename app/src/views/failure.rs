@@ -3,6 +3,7 @@
 use crate::state::{Failure, Rundr};
 use rune::{El, col, text};
 use rune_kit::{Button, ButtonVariant, Kit};
+use rundr_ui::{card, theme};
 
 pub fn connecting(k: &Kit) -> El {
     col()
@@ -20,14 +21,8 @@ pub fn connecting(k: &Kit) -> El {
 /// A clear error: what's wrong, the details, what to do, and a way to try again.
 pub fn failed(f: &Failure, k: &Kit) -> El {
     let c = &k.c;
-    let card = col()
-        .key("failure")
-        .w(460.0)
-        .padding(24.0)
-        .gap(10.0)
-        .radius(k.radius.lg)
-        .fill(c.bg_base)
-        .border(1.0, c.border_weak)
+    // The failure is a card in the window: raised, as every surface that sits in it is.
+    let body = card::clipped(col().padding(24.0).gap(10.0))
         .child(text(f.title.clone()).key("failure-title").font(k.ty.body_medium).color(c.text_base))
         .child(text(f.detail.clone()).key("failure-detail").font(k.ty.ui).color(c.text_muted).wrap())
         .child(text(f.hint.clone()).key("failure-hint").font(k.ty.ui).color(c.text_base).wrap())
@@ -38,5 +33,6 @@ pub fn failed(f: &Failure, k: &Kit) -> El {
                 .build(k)
                 .key("retry"),
         );
+    let card = card::raised(theme::pal(k.dark)).key("failure").w(460.0).child(body);
     col().key("failed").w_full().h_full().center().fill(k.c.bg_deep).window_drag().child(card)
 }

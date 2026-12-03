@@ -9,7 +9,9 @@ use super::rows;
 use crate::settings::Settings;
 use crate::state::Rundr;
 use opencode_ui::palette::Pal;
-use rune::{Color, Curve, Easing, El, TextStyle, col, el, icon, row, text};
+use rune::{Color, El, TextStyle, col, el, icon, row, text};
+use rundr_ui::tokens::motion;
+use rundr_ui::tokens::border::Borders as _;
 use rune_kit::Kit;
 
 /// The card's name: 12 pt, medium (530), the compact line height.
@@ -59,7 +61,7 @@ pub fn choice(k: &Kit, key: &'static str, title: &str, detail: &str, cards: Vec<
 /// `interface-mode-option`: the card, its picture, its name, its rings and, where it is chosen, its check.
 pub fn card(k: &Kit, key: String, label: &'static str, sketch: Sketch, checked: bool) -> El {
     let c = &k.c;
-    let ease = Curve::tween(0.12, Easing::cubic(0.25, 0.1, 0.25, 1.0));
+    let ease = motion::HOVER_FADE;
     let name = text(label).font(NAME).color(if checked { c.text_base } else { c.text_muted }).group_color(c.text_base).truncate();
     let place = |e: El| e.pin(Some(10.0), Some(10.0), Some(10.0), None).h(WINDOW_H);
     // `mask-image: linear-gradient(to bottom, #000 45%, transparent calc(100% - 12px))`, as the card's ground laid over the window: fully faded before the name.
@@ -67,13 +69,11 @@ pub fn card(k: &Kit, key: String, label: &'static str, sketch: Sketch, checked: 
     let fade = place(el().key("fade")).linear_gradient(std::f32::consts::PI, [(0.0, clear), (0.45, clear), ((WINDOW_H - 12.0) / WINDOW_H, c.bg_base), (1.0, c.bg_base)]);
     let body = col()
         .key("body")
-        .w_full()
-        .border(1.0, Color::TRANSPARENT)
-        .border_layout()
-        .clip_rounded(8.0)
+        .w_full().line(Color::TRANSPARENT)
+        .border_layout().clip_rounded(crate::tokens::radius::CARD_INNER)
         .child(el().key("sketch-box").w_full().h(10.0 + WINDOW_H - 14.0).a11y_hidden().child(place(window(k, sketch, checked)).opacity(if checked { 1.0 } else { 0.45 })).child(fade))
         .child(row().key("name").w_full().px(10.0).pb(8.0).center().child(name));
-    let ring = |key: &'static str, color: Color, w: f32| el().key(key).pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).radius(8.0).border(w, color);
+    let ring = |key: &'static str| el().key(key).pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).radius(crate::tokens::radius::CARD_INNER);
     el().key(key)
         .role("radio")
         .label_static(label)
@@ -82,31 +82,29 @@ pub fn card(k: &Kit, key: String, label: &'static str, sketch: Sketch, checked: 
         .focus_ring(2.0, 2.0, c.border_focus)
         .w(WIDTH)
         .shrink()
-        .min_w(0.0)
-        .radius(8.0)
+        .min_w(0.0).radius(crate::tokens::radius::CARD_INNER)
         .fill(c.bg_base)
         .cursor(rune::Cursor::Pointer)
         .hover_group()
         .hover_motion(ease, ease)
         .child(body)
-        .child(ring("border", c.border_muted, 1.0).group_opacity(1.0, 0.0))
-        .child(ring("hover-border", c.border_strong, 1.0).group_opacity(0.0, 1.0))
-        .child(ring("checked-border", c.border_strong, 2.0).opacity(if checked { 1.0 } else { 0.0 }).opacity_motion(ease))
+        .child(crate::tokens::motion::conceal(ring("border").line(c.border_muted)))
+        .child(crate::tokens::motion::reveal(ring("hover-border").line(c.border_strong)))
+        .child(ring("checked-border").selected(c.border_strong).opacity(if checked { 1.0 } else { 0.0 }).opacity_motion(ease))
         .children(checked.then(|| check_badge(k)))
 }
 
-/// `mode-option-check`: the chosen card's 16 pt check outside its top end corner, in the accent with the contrast ink, in a 2 pt ring of `layer_01`.
+/// `mode-option-check`: the chosen card's 16 pt check outside its top end corner, in the accent with the contrast ink, in a 2 pt ring of `layer_01` (a 20 pt disc under it).
 fn check_badge(k: &Kit) -> El {
     let c = &k.c;
     el().key("check")
-        .pin(None, Some(-6.0), Some(-6.0), None)
-        .size(16.0, 16.0)
-        .radius(8.0)
+        .pin(None, Some(-8.0), Some(-8.0), None)
+        .size(20.0, 20.0)
+        .radius(crate::tokens::radius::round(20.0))
         .center()
-        .fill(c.bg_accent)
-        .box_shadow(rune::Shadow { spread: 2.0, color: c.layer_01, ..rune::Shadow::default() })
+        .fill(c.layer_01)
         .a11y_hidden()
-        .child(icon(&rune_theme_opencode::icons::CHECK_SMALL, 16.0).color(c.text_contrast))
+        .child(el().size(16.0, 16.0).radius(crate::tokens::radius::round(16.0)).center().fill(c.bg_accent).child(icon(&rune_theme_opencode::icons::CHECK_SMALL, 16.0).color(c.text_contrast)))
 }
 
 /// The picture: colour gives the structure, the window on `layer_01`, its bars and columns on `layer_02`, the lines on `layer_04`, the diff's rows in the added and
@@ -116,12 +114,12 @@ fn window(k: &Kit, sketch: Sketch, checked: bool) -> El {
     let accent = |f: f32| c.bg_accent.alpha(f * c.bg_accent.a);
     let frame = |inner: El| inner.key("sketch").corners([5.0, 5.0, 0.0, 0.0]).clip_corners([5.0, 5.0, 0.0, 0.0]).fill(c.layer_01).box_shadow(Pal::ring_in(c.border_muted));
     // The line of text, 2 pt high, `frac` of its column wide.
-    let line = |frac: f32| el().h(2.0).w_frac(frac).radius(1.0).fill(c.layer_04);
+    let line = |frac: f32| el().h(2.0).w_frac(frac).radius(crate::tokens::radius::round(2.0)).fill(c.layer_04);
     // A diff row: 6 pt high, in `tint` where it has one, with a line of text in it.
     let added = c.success.fg.alpha(if checked { 0.38 } else { 0.28 });
     let removed = c.danger.fg.alpha(if checked { 0.38 } else { 0.28 });
     let diff_row = |tint: Option<Color>, frac: f32| {
-        let r = row().w_full().h(6.0).px(2.0).center_y().radius(1.0).child(line(frac));
+        let r = row().w_full().h(6.0).px(2.0).center_y().radius(crate::tokens::radius::round(2.0)).child(line(frac));
         match tint {
             Some(t) => r.fill(t),
             None => r,
@@ -129,17 +127,17 @@ fn window(k: &Kit, sketch: Sketch, checked: bool) -> El {
     };
     // The bar of a mode or a tab: `n` small pills, the first the chosen one.
     let pills = |n: usize| {
-        (0..n).fold(row().w_full().h(8.0).px(4.0).gap(3.0).center_y().fill(c.layer_02).border_sides([0.0, 0.0, 0.5, 0.0], c.border_muted), |r, i| {
-            let pill = el().w(14.0).h(4.0).radius(2.0);
+        (0..n).fold(row().w_full().h(8.0).px(4.0).gap(3.0).center_y().fill(c.layer_02).rule_bottom(c.border_muted), |r, i| {
+            let pill = el().w(14.0).h(4.0).radius(crate::tokens::radius::MARK);
             r.child(if i == 1 && checked { pill.fill(accent(0.55)) } else if i == 1 { pill.fill(c.text_faint) } else { pill.fill(c.layer_03) })
         })
     };
     // A column of navigation `w` wide: rows of a square and a line, the chosen one brightest.
     let rail = |w: f32, rows: usize, on: usize, end: bool| {
-        let sides = if end { [0.5, 0.0, 0.0, 0.0] } else { [0.0, 0.5, 0.0, 0.0] };
-        (0..rows).fold(col().w(w).h_full().px(3.0).py(4.0).gap(3.0).fill(c.layer_02).border_sides(sides, c.border_muted), |r, i| {
+        let base = col().w(w).h_full().px(3.0).py(4.0).gap(3.0).fill(c.layer_02);
+        (0..rows).fold(if end { base.rule_top(c.border_muted) } else { base.rule_end(c.border_muted) }, |r, i| {
             let ink = if i == on && checked { accent(0.55) } else if i == on { c.text_faint } else { c.layer_04 };
-            r.child(row().h(4.0).w_full().gap(2.0).center_y().child(el().size(3.0, 3.0).radius(1.0).fill(ink)).child(el().h(2.0).grow(1.0).radius(1.0).fill(ink)))
+            r.child(row().h(4.0).w_full().gap(2.0).center_y().child(el().size(3.0, 3.0).radius(crate::tokens::radius::round(2.0)).fill(ink)).child(el().h(2.0).grow(1.0).radius(crate::tokens::radius::round(2.0)).fill(ink)))
         })
     };
     let lines = |rows: Vec<El>| col().grow(1.0).min_w(0.0).h_full().px(3.0).py(4.0).gap(2.0).children(rows);
@@ -165,16 +163,16 @@ fn window(k: &Kit, sketch: Sketch, checked: bool) -> El {
         }
         Sketch::Read => {
             // The steps at the left, the page: a heading, a paragraph and the step's code under it.
-            let heading = el().h(3.0).w_frac(0.45).radius(1.0).fill(c.text_faint);
-            let code = col().w_full().px(2.0).py(2.0).gap(2.0).radius(2.0).fill(c.layer_02).children([diff_row(Some(removed), 0.5), diff_row(Some(added), 0.6)]);
+            let heading = el().h(3.0).w_frac(0.45).radius(crate::tokens::radius::round(2.0)).fill(c.text_faint);
+            let code = col().w_full().px(2.0).py(2.0).gap(2.0).radius(crate::tokens::radius::MARK).fill(c.layer_02).children([diff_row(Some(removed), 0.5), diff_row(Some(added), 0.6)]);
             let page = col().grow(1.0).min_w(0.0).h_full().px(4.0).py(4.0).gap(3.0).child(heading).child(line(0.9)).child(line(0.75)).child(code);
             frame(row()).child(rail(30.0, 4, 1, false)).child(page)
         }
         Sketch::Play => {
             // The stage with its nodes, the caption band, the transport with its scrubber.
-            let node = |on: bool| el().size(14.0, 8.0).radius(2.0).fill(if on && checked { accent(0.55) } else { c.layer_03 });
-            let stage = row().w_full().h(24.0).gap(8.0).center().radius(2.0).fill(c.layer_02).child(node(false)).child(el().w(8.0).h(1.0).fill(c.layer_04)).child(node(true)).child(el().w(8.0).h(1.0).fill(c.layer_04)).child(node(false));
-            let transport = row().w_full().h(5.0).gap(3.0).center_y().child(el().size(4.0, 4.0).radius(2.0).fill(c.text_faint)).child(el().h(2.0).grow(1.0).radius(1.0).fill(c.layer_04));
+            let node = |on: bool| el().size(14.0, 8.0).radius(crate::tokens::radius::MARK).fill(if on && checked { accent(0.55) } else { c.layer_03 });
+            let stage = row().w_full().h(24.0).gap(8.0).center().radius(crate::tokens::radius::MARK).fill(c.layer_02).child(node(false)).child(el().w(8.0).h(1.0).fill(c.layer_04)).child(node(true)).child(el().w(8.0).h(1.0).fill(c.layer_04)).child(node(false));
+            let transport = row().w_full().h(5.0).gap(3.0).center_y().child(el().size(4.0, 4.0).radius(crate::tokens::radius::round(4.0)).fill(c.text_faint)).child(el().h(2.0).grow(1.0).radius(crate::tokens::radius::round(2.0)).fill(c.layer_04));
             frame(col()).child(col().w_full().grow(1.0).min_h(0.0).px(4.0).py(4.0).gap(3.0).child(stage).child(line(0.8)).child(line(0.55)).child(transport))
         }
     }

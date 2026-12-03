@@ -5,6 +5,7 @@ use crate::change::ChangeView;
 use crate::change::next::{diff, stepsview};
 use crate::settings::WalkLayout;
 use rune::{El, col, el, row};
+use rundr_ui::tokens::border::Borders as _;
 use rune_kit::shell::{TabItem, TabItemStatus, TabOrientation, TabStrip};
 use rune_theme_opencode::icons as ic;
 
@@ -39,12 +40,12 @@ fn file_header(ctx: &Ctx, _layer: &mut Vec<El>) -> El {
 
 fn diff_rows(ctx: &Ctx, _layer: &mut Vec<El>) -> El {
     let Some((space, v)) = front(ctx) else { missing("story-diff-rows", "a Changes view") };
-    col().key("story-diff").w(860.0).h(520.0).radius(ctx.k.radius.md).clip_rounded(ctx.k.radius.md).fill(ctx.p.bg_base).border(0.5, ctx.p.border_muted).child(diff::column(ctx.s, v, space, ctx.p))
+    col().key("story-diff").w(860.0).h(520.0).radius(ctx.k.radius.md).clip_rounded(ctx.k.radius.md).fill(ctx.p.bg_base).edge(ctx.p.border_muted).child(diff::column(ctx.s, v, space, ctx.p))
 }
 
 fn step_rows(ctx: &Ctx, _layer: &mut Vec<El>) -> El {
     let Some((_, v)) = front(ctx) else { missing("story-step-rows", "a Changes view") };
-    col().key("story-steps").w(320.0).h(480.0).radius(ctx.k.radius.md).clip_rounded(ctx.k.radius.md).border(0.5, ctx.p.border_muted).child(stepsview::column(ctx.s, v, ctx.p, WalkLayout::Read, ["read-prev", "read-next-step"]))
+    col().key("story-steps").w(320.0).h(480.0).radius(ctx.k.radius.md).clip_rounded(ctx.k.radius.md).edge(ctx.p.border_muted).child(stepsview::column(ctx.s, v, ctx.p, WalkLayout::Read, ["read-prev", "read-next-step"]))
 }
 
 fn summary(ctx: &Ctx, layer: &mut Vec<El>) -> El {
@@ -56,13 +57,13 @@ fn summary(ctx: &Ctx, layer: &mut Vec<El>) -> El {
 fn tree(ctx: &Ctx, _layer: &mut Vec<El>) -> El {
     let Some(space) = ctx.s.files_front().map(str::to_owned) else { missing("story-tree", "a Files pane") };
     let Some(pane) = ctx.s.files.panes.get(&space) else { missing("story-tree", "a Files pane") };
-    col().key("story-tree").w(300.0).h(520.0).radius(ctx.k.radius.md).clip_rounded(ctx.k.radius.md).fill(ctx.p.bg_base).border(0.5, ctx.p.border_muted).child(crate::files::treeview::column(ctx.s, pane, ctx.p, &space, 300.0, false))
+    col().key("story-tree").w(300.0).h(520.0).radius(ctx.k.radius.md).clip_rounded(ctx.k.radius.md).fill(ctx.p.bg_base).edge(ctx.p.border_muted).child(crate::files::treeview::column(ctx.s, pane, ctx.p, &space, 300.0, false))
 }
 
 fn find_bar(ctx: &Ctx, _layer: &mut Vec<El>) -> El {
     let Some(key) = ctx.s.safety.find.key.clone() else { missing("story-find-bar", "a terminal find") };
     let stage = el().key("story-find-stage").w_full().h_full().fill(ctx.p.bg_base);
-    el().key("story-find-bar").w(640.0).h(120.0).radius(ctx.k.radius.md).clip_rounded(ctx.k.radius.md).border(0.5, ctx.p.border_muted).child(crate::term_find::with_bar(ctx.s, &key, stage))
+    el().key("story-find-bar").w(640.0).h(120.0).radius(ctx.k.radius.md).clip_rounded(ctx.k.radius.md).edge(ctx.p.border_muted).child(crate::term_find::with_bar(ctx.s, &key, stage))
 }
 
 fn tab_strip(ctx: &Ctx, layer: &mut Vec<El>) -> El {

@@ -15,7 +15,7 @@ pub fn leaves_keys(button: El) -> El {
 
 /// A 28 pt text button: the one filled `primary`, or one on `layer2`. Its press is the caller's; it does not take the keyboard.
 pub fn text_button(p: &Pal, key: &'static str, label: &str, primary: bool) -> El {
-    let b = row().key(key).h(CONTROL_H).px(11.0).radius(6.0).center().role("button").label(label.to_owned());
+    let b = row().key(key).h(CONTROL_H).px(11.0).radius(crate::tokens::radius::CONTROL).center().role("button").label(label.to_owned());
     let b = if primary {
         b.fill(p.interactive).hover(p.interactive).child(text(label.to_owned()).font(UI_MED).color(p.on_fill))
     } else {
@@ -30,8 +30,7 @@ pub fn ghost_button(p: &Pal, key: &'static str, label: &str) -> El {
     let b = row()
         .key(key)
         .h(CONTROL_H)
-        .px(11.0)
-        .radius(6.0)
+        .px(11.0).radius(crate::tokens::radius::CONTROL)
         .center()
         .hover(p.hover)
         .press(p.pressed)
@@ -46,8 +45,7 @@ pub fn ghost_button(p: &Pal, key: &'static str, label: &str) -> El {
 pub fn icon_button(p: &Pal, key: &'static str, glyph: &'static rune::Icon, label: &str, w: f32, on: bool) -> El {
     let b = el()
         .key(key)
-        .size(w, CONTROL_H)
-        .radius(6.0)
+        .size(w, CONTROL_H).radius(crate::tokens::radius::CONTROL)
         .center()
         .fill(if on { p.layer2 } else { rune::Color::TRANSPARENT })
         .hover(if on { p.layer2 } else { p.hover })

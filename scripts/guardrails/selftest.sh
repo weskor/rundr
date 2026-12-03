@@ -559,6 +559,145 @@ EOF
 run theme-tokens
 fails "theme-tokens: a feature crate holding a colour literal fails" "crates/features/open-in/src/lib.rs"
 
+# ---- tokens -----------------------------------------------------------------------------------------------------------------------------
+
+clean_tree
+put app/src/view.rs <<'EOF'
+use rundr_ui::tokens::{border::Borders as _, radius};
+// a comment with .border(1.0, c), border_weak, .radius(6.0), Shadow { y: 1.0 } and Duration::from_millis(5) in it
+const FADE: Duration = Duration::from_millis(150);
+pub fn wait(secs: f64) -> Duration {
+    Duration::from_secs_f64(secs)
+}
+pub fn draw(p: &Pal) -> El {
+    el().radius(radius::CARD).radius(0.0).clip_rounded(radius::round(8.0)).edge(p.border_muted).fill(p.layer1)
+}
+EOF
+run tokens
+passes "tokens: tokens, comments, no radius, a named duration and a computed one pass"
+
+put app/src/view.rs <<'EOF'
+pub fn draw(p: &Pal) -> El {
+    el().border(1.0, p.border).fill(p.layer1)
+}
+EOF
+run tokens
+fails "tokens: a border with its own width and colour fails" "a border with its own width and colour"
+
+put app/src/view.rs <<'EOF'
+pub fn draw(p: &Pal) -> El {
+    el().border_sides([0.0, 0.0, 1.0, 0.0], p.border)
+}
+EOF
+run tokens
+fails "tokens: border_sides fails too" "border:app/src/view.rs"
+
+put app/src/view.rs <<'EOF'
+pub fn draw(k: &Kit) -> El {
+    el().fill(k.c.border_weak)
+}
+EOF
+run tokens
+fails "tokens: the retired border_weak fails" "border_weak:app/src/view.rs"
+
+put app/src/view.rs <<'EOF'
+pub fn draw() -> El {
+    el().radius(6.0).clip_rounded(10.0)
+}
+EOF
+run tokens
+fails "tokens: radius and clip_rounded literals fail" "a radius literal"
+
+put app/src/view.rs <<'EOF'
+pub fn draw() -> El {
+    el().box_shadow(Shadow { y: 1.0, blur: 2.0, ..Shadow::default() })
+}
+EOF
+run tokens
+fails "tokens: a shadow built by hand fails" "a shadow built by hand"
+
+put app/src/view.rs <<'EOF'
+pub fn draw(tx: &mut Tx) {
+    tx.wake_after(Duration::from_millis(150));
+}
+EOF
+run tokens
+fails "tokens: a duration literal in a function body fails" "a duration literal in a body"
+
+put app/src/view.rs <<'EOF'
+pub fn draw() -> El {
+    el().motion(Curve::tween(0.15, Easing::EASE))
+}
+EOF
+run tokens
+fails "tokens: a motion curve built by hand fails" "a motion curve built by hand"
+
+put app/src/view.rs <<'EOF'
+pub fn draw() -> El {
+    el().fill(hex("#ff00aa")).fill(color_u32(0x336699))
+}
+EOF
+run tokens
+fails "tokens: a hex colour and a 0xRRGGBB number fail" "hex:app/src/view.rs"
+
+put app/src/view.rs <<'EOF'
+pub fn draw() -> El {
+    el().radius(6.0).radius(4.0).radius(8.0)
+}
+EOF
+printf 'radius:app/src/view.rs | 3 | leftover\n' >"$T/scripts/guardrails/tokens-exceptions.txt"
+run tokens
+passes "tokens: ratcheted at 3, they pass"
+put app/src/view.rs <<'EOF'
+pub fn draw() -> El {
+    el().radius(6.0).radius(4.0)
+}
+EOF
+run tokens
+fails "tokens: fewer than the ratchet fails with 'ratchet can be lowered'" "ratchet can be lowered"
+run tokens --update
+passes "tokens: --update lowers the ratchet"
+grep -q 'radius:app/src/view.rs | 2' "$T/scripts/guardrails/tokens-exceptions.txt" && verdict "tokens: the file says 2 now" ok || verdict "tokens: the file says 2 now" fail "$(cat "$T/scripts/guardrails/tokens-exceptions.txt")"
+put app/src/view.rs <<'EOF'
+pub fn draw() -> El {
+    el().radius(6.0).radius(4.0).radius(8.0)
+}
+EOF
+run tokens
+fails "tokens: more than the ratchet fails" "WORSE"
+
+clean_tree
+put crates/rundr-ui/src/tokens/border.rs <<'EOF'
+pub const HAIR: f32 = 0.5;
+pub fn edge(e: El, c: Color) -> El { e.border(HAIR, c).radius(6.0).box_shadow(Shadow { y: 1.0, ..Shadow::default() }) }
+pub const FADE: Anim = Anim::new(Curve::tween(0.15, Easing::EASE));
+EOF
+put crates/rundr-ui/src/theme.rs <<'EOF'
+const ANSI: [u32; 2] = [0x45484f, 0xff5555];
+fn kit(k: &mut Kit, p: &Pal) { k.c.border_weak = p.border_muted; }
+EOF
+put app/src/look.rs <<'EOF'
+const FALLBACK: u32 = 0x1d4ed8;
+EOF
+put app/src/view.rs <<'EOF'
+pub fn draw() {}
+#[cfg(test)]
+mod tests {
+    fn fixture() -> El { el().border(1.0, c).radius(6.0).fill(hex("#abcdef")) }
+}
+EOF
+put app/src/view_tests.rs <<'EOF'
+fn fixture() -> El { el().border(1.0, c).radius(6.0) }
+EOF
+run tokens
+passes "tokens: the tokens module, theme.rs, look.rs and test code may hold literals"
+
+put crates/features/open-in/src/lib.rs <<'EOF'
+pub fn draw() -> El { el().radius(6.0) }
+EOF
+run tokens
+fails "tokens: a feature crate holding a radius literal fails" "radius:crates/features/open-in/src/lib.rs"
+
 # ---- no-direct-spawn --------------------------------------------------------------------------------------------------------------------
 
 clean_tree
@@ -1018,15 +1157,15 @@ arch_tree
 out="$(GUARD_ROOT="$T" "$here/../guardrails.sh" --no-cargo 2>&1)"
 rc=$?
 passes "guardrails.sh: the clean tree passes"
-[ "$(printf '%s\n' "$out" | grep -c '^ok  ')" -eq 9 ] && ok=ok || ok=fail
-verdict "guardrails.sh: one 'ok' line per check (9)" "$ok" "not nine ok lines"
+[ "$(printf '%s\n' "$out" | grep -c '^ok  ')" -eq 10 ] && ok=ok || ok=fail
+verdict "guardrails.sh: one 'ok' line per check (10)" "$ok" "not ten ok lines"
 
 put crates/demo/src/lib.rs <<'EOF'
 pub fn f() { todo!() }
 EOF
 out="$(GUARD_ROOT="$T" "$here/../guardrails.sh" --no-cargo 2>&1)"
 rc=$?
-fails "guardrails.sh: a planted violation makes it exit non-zero and name the check" "guardrails: 1 of 9 failed: forbidden"
+fails "guardrails.sh: a planted violation makes it exit non-zero and name the check" "guardrails: 1 of 10 failed: forbidden"
 
 out="$(GUARD_ROOT="$T" "$here/../guardrails.sh" --no-cargo no-such-check 2>&1)"
 rc=$?

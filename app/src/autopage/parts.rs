@@ -5,6 +5,7 @@
 use opencode_ui::palette::Pal;
 use opencode_ui::widgets::{BODY, BODY_MED};
 use rune::{Color, El, Span, TextStyle, Tx, col, el, icon, row, text};
+use rundr_ui::tokens::border::Borders as _;
 use rune_kit::Kit;
 use rune_theme_opencode::icons as ic;
 
@@ -40,15 +41,15 @@ pub const FOLD_LINES: usize = 12;
 /// The status dot, 8 pt: success for active; the warning role for what waits for the person; the danger role for what paused itself; faint for what the person paused; a ring for what is
 /// finished or off.
 pub fn dot(p: &Pal, d: Dot) -> El {
-    let base = el().key("status-dot").size(8.0, 8.0).radius(4.0).a11y_hidden();
+    let base = el().key("status-dot").size(8.0, 8.0).radius(crate::tokens::radius::round(8.0)).a11y_hidden();
     match d {
         Dot::Active => base.fill(p.success),
         Dot::Paused => base.fill(p.faint),
         Dot::Waiting => base.fill(p.warning),
         Dot::Failed => base.fill(p.danger),
-        Dot::Done => base.border(1.5, p.faint),
-        Dot::Expired => base.border(1.5, p.faint).fill(p.border),
-        Dot::Off => base.border(1.5, p.icon_faint),
+        Dot::Done => base.ring(p.faint),
+        Dot::Expired => base.ring(p.faint).fill(p.border),
+        Dot::Off => base.ring(p.icon_faint),
     }
 }
 
@@ -94,7 +95,7 @@ pub fn banner(p: &Pal, key: &'static str, tone: Tone, title: &str, body: &str, a
         Tone::Neutral => p.text,
     };
     let mut words = col().grow(1.0).shrink().min_w(0.0).gap(4.0).child(
-        row().w_full().gap(8.0).center_y().child(el().size(6.0, 6.0).radius(3.0).fill(ink).a11y_hidden()).child(text(title.to_owned()).font(BODY_MED).color(ink).grow(1.0).shrink().min_w(0.0).wrap()),
+        row().w_full().gap(8.0).center_y().child(el().size(6.0, 6.0).radius(crate::tokens::radius::round(6.0)).fill(ink).a11y_hidden()).child(text(title.to_owned()).font(BODY_MED).color(ink).grow(1.0).shrink().min_w(0.0).wrap()),
     );
     if !body.is_empty() {
         words = words.child(text(body.to_owned()).font(BODY).color(p.muted).wrap().selectable(true));
@@ -106,10 +107,8 @@ pub fn banner(p: &Pal, key: &'static str, tone: Tone, title: &str, body: &str, a
         .px(16.0)
         .py(14.0)
         .gap(16.0)
-        .items_start()
-        .radius(8.0)
-        .fill(p.layer1)
-        .border(0.5, p.border_muted)
+        .items_start().radius(crate::tokens::radius::CARD_INNER)
+        .fill(p.layer1).edge(p.border_muted)
         .child(words)
         .child(row().gap(8.0).center_y().flex_wrap().children(actions))
 }
@@ -139,8 +138,7 @@ pub fn code_card(s: &Rundr, p: &Pal, slot: &str, body: &str, style: TextStyle) -
                 .h(24.0)
                 .mt(4.0)
                 .gap(2.0)
-                .center_y()
-                .radius(4.0)
+                .center_y().radius(crate::tokens::radius::SMALL)
                 .hover(p.hover)
                 .on_press_tx(move |s: &mut Rundr, tx: &mut Tx| {
                     tx.instant();
@@ -154,7 +152,7 @@ pub fn code_card(s: &Rundr, p: &Pal, slot: &str, body: &str, style: TextStyle) -
     } else {
         main = main.pb(2.0);
     }
-    row().key(slot.to_owned()).w_full().items_start().gap(8.0).padding(8.0).radius(6.0).fill(p.layer1).border(0.5, p.border_muted).child(main).child(copy_button(s, p, slot, body))
+    row().key(slot.to_owned()).w_full().items_start().gap(8.0).padding(8.0).radius(crate::tokens::radius::CONTROL).fill(p.layer1).edge(p.border_muted).child(main).child(copy_button(s, p, slot, body))
 }
 
 /// The 24 pt copy button of a code card: the copy icon, and a check for a moment after it copied (`autos_tick` takes it back).
@@ -169,8 +167,7 @@ pub fn copy_button(s: &Rundr, p: &Pal, slot: &str, body: &str) -> El {
         .label(if done { "Copied" } else { "Copy" })
         .help(if done { "Copied" } else { "Copy" })
         .size(24.0, 24.0)
-        .center()
-        .radius(5.0)
+        .center().radius(crate::tokens::radius::CONTROL)
         .hover(p.hover)
         .press(p.pressed)
         .on_press_tx(move |s: &mut Rundr, tx: &mut Tx| {
@@ -212,8 +209,7 @@ pub fn more_button(p: &Pal, key: &str, open: bool) -> El {
     row()
         .key(key.to_owned())
         .size(24.0, 24.0)
-        .center()
-        .radius(5.0)
+        .center().radius(crate::tokens::radius::CONTROL)
         .fill(if open { p.layer2 } else { Color::TRANSPARENT })
         .hover(p.hover)
         .press(p.pressed)
@@ -227,7 +223,7 @@ pub fn more_button(p: &Pal, key: &str, open: bool) -> El {
 
 /// A small pill of words (a chip): `layer2`, 4 pt corners.
 pub fn chip(p: &Pal, words: &str) -> El {
-    row().px(6.0).h(18.0).radius(4.0).center().fill(p.layer2).child(text(words.to_owned()).font(ROW_SUB).color(p.muted))
+    row().px(6.0).h(18.0).radius(crate::tokens::radius::SMALL).center().fill(p.layer2).child(text(words.to_owned()).font(ROW_SUB).color(p.muted))
 }
 
 /// The small mark an automation leaves on a workspace's row and on an agent's row of the sidebar: a clock, 14 pt, in the warning ink (the row's tooltip says which automation and when).

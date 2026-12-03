@@ -24,6 +24,7 @@ use opencode_ui::palette::{Pal, kit};
 use opencode_ui::popover::divider;
 use opencode_ui::style::{CONTENT_W, H1, UI, UI_MED, markdown_style};
 use rune::{Color, El, ScrollPos, Tx, col, el, icon, row, text};
+use rundr_ui::tokens::border::Borders as _;
 use rune_kit::Markdown;
 use rune_theme_opencode::icons as ic;
 use rundr_explain::forge::{self, Check, CheckStatus, RequestDetails, RequestInfo, RequestState, ReviewState};
@@ -54,7 +55,7 @@ fn section(p: &Pal, key: &'static str, head_key: &'static str, title: &str, note
         head = head.child(text(note).font(UI).color(tone).single_line().key("note").shrink().min_w(0.0));
     }
     head = head.children(mark);
-    let mut card = col().key(format!("{key}-card")).w_full().radius(6.0).fill(p.layer1).clip_rounded(6.0);
+    let mut card = col().key(format!("{key}-card")).w_full().radius(crate::tokens::radius::CONTROL).fill(p.layer1).clip_rounded(crate::tokens::radius::CONTROL);
     for (n, r) in rows.into_iter().enumerate() {
         if n > 0 {
             card = card.child(divider(p, &format!("{key}-rule-{n}")));
@@ -69,7 +70,7 @@ fn section(p: &Pal, key: &'static str, head_key: &'static str, title: &str, note
 fn shell(p: &Pal, key: String, cursor: bool) -> El {
     let r = row().key(key).w_full().min_h(ROW_MIN).px(16.0).py(8.0).gap(12.0).center_y();
     if cursor {
-        r.fill(p.pressed).child(el().key("cursor").absolute(0.0, 6.0).w(3.0).h_full().radius(1.5).fill(p.accent).inert())
+        r.fill(p.pressed).child(el().key("cursor").absolute(0.0, 6.0).w(3.0).h_full().radius(crate::tokens::radius::round(3.0)).fill(p.accent).inert())
     } else {
         r
     }
@@ -99,9 +100,9 @@ fn mark(p: &Pal, status: CheckStatus) -> El {
         CheckStatus::Passing => slot.child(icon(&ic::CHECK, 16.0).color(p.success)),
         CheckStatus::Failing => slot.child(icon(&ic::XMARK_SMALL, 16.0).color(p.danger)),
         CheckStatus::Running => slot.child(opencode_ui::style::activity_ring_sized(p, 14.0)),
-        CheckStatus::Pending => slot.child(el().size(10.0, 10.0).radius(5.0).border(1.5, p.icon_muted)),
-        CheckStatus::Skipped => slot.child(el().size(8.0, 2.0).radius(1.0).fill(p.icon_muted)),
-        CheckStatus::Cancelled => slot.child(el().size(8.0, 8.0).radius(4.0).fill(p.faint)),
+        CheckStatus::Pending => slot.child(el().size(10.0, 10.0).radius(crate::tokens::radius::round(10.0)).ring(p.icon_muted)),
+        CheckStatus::Skipped => slot.child(el().size(8.0, 2.0).radius(crate::tokens::radius::round(2.0)).fill(p.icon_muted)),
+        CheckStatus::Cancelled => slot.child(el().size(8.0, 8.0).radius(crate::tokens::radius::round(8.0)).fill(p.faint)),
         CheckStatus::Unknown => slot.child(text("?").font(UI_MED).color(p.muted).single_line().a11y_hidden()),
     }
 }
@@ -117,13 +118,13 @@ fn reviewer(p: &Pal, n: usize, login: &str, state: ReviewState) -> El {
         ReviewState::Commented => icon(&ic::COMMENT, 10.0).color(p.icon_muted),
         ReviewState::Pending => icon(&ic::CIRCLE_XMARK, 10.0).color(p.icon_faint),
     };
-    let overlay = el().key("state").absolute(14.0, 14.0).size(14.0, 14.0).radius(7.0).fill(p.bg_base).center().child(overlay);
+    let overlay = el().key("state").absolute(14.0, 14.0).size(14.0, 14.0).radius(crate::tokens::radius::CONTROL).fill(p.bg_base).center().child(overlay);
     el()
         .key(format!("reviewer-{n}"))
         .size(28.0, 28.0)
         .label(format!("{login}, {}", state.word()))
         .help(format!("{login}: {}", state.word()))
-        .child(el().key("avatar").size(24.0, 24.0).radius(4.0).fill(bg).center().child(text(letter).font(rune::TextStyle::new(12.0, 530.0).lh(16.0)).color(fg).single_line().a11y_hidden()))
+        .child(el().key("avatar").size(24.0, 24.0).radius(crate::tokens::radius::SMALL).fill(bg).center().child(text(letter).font(rune::TextStyle::new(12.0, 530.0).lh(16.0)).color(fg).single_line().a11y_hidden()))
         .child(overlay)
 }
 
@@ -136,7 +137,7 @@ fn meta(s: &Rundr, v: &ChangeView, p: &Pal, space: &str, info: &RequestInfo, det
     let number = text(reference.clone()).font(UI_MED).color(p.muted).single_line().a11y_hidden();
     let number = if openable {
         let space = space.to_owned();
-        let link = row().key("overview-open").h(20.0).px(4.0).ml(-4.0).center().radius(4.0).hover(p.hover).role("link").label(format!("Open {reference} in the browser")).child(number).on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.run("request.open", json!({ "space": space }), tx));
+        let link = row().key("overview-open").h(20.0).px(4.0).ml(-4.0).center().radius(crate::tokens::radius::SMALL).hover(p.hover).role("link").label(format!("Open {reference} in the browser")).child(number).on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.run("request.open", json!({ "space": space }), tx));
         crate::views::tip_keys(&s.keymap, leaves_keys(link), "Open request in browser", Some("change.walk:open"))
     } else {
         row().key("overview-open").h(20.0).center().child(number)
@@ -272,7 +273,7 @@ fn check_row(p: &Pal, space: &str, i: usize, check: &Check, group: Option<&str>,
         r = r.child(text(took(d)).font(UI.features("'tnum' 1")).color(p.muted).single_line().key("took"));
     }
     if let Some(url) = check.link() {
-        r = r.hover_group().child(icon(&ic::OUTLINE_ARROW_UP_RIGHT, 16.0).color(p.icon_muted).key("open-icon").a11y_hidden().group_opacity(0.0, 1.0));
+        r = r.hover_group().child(crate::tokens::motion::reveal(icon(&ic::OUTLINE_ARROW_UP_RIGHT, 16.0).color(p.icon_muted).key("open-icon").a11y_hidden()));
         let space = space.to_owned();
         r = pressable(p, r, url).on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.overview_press(&space, Item::Check(i), tx));
     }

@@ -9,10 +9,9 @@ use opencode_ui::palette::Pal;
 use opencode_ui::style::{UI, UI_MED};
 use rune::{Cx, El, Tx, col, el, row, text};
 use rune_kit::Kit;
+use rundr_ui::card;
+use rundr_ui::tokens::border;
 
-/// The pane's corner and its distance from the window's edge.
-pub const CARD_RADIUS: f32 = 10.0;
-pub const INSET: f32 = 8.0;
 /// A bar (the header, the toolbar, the tree's head), a row of a list, and a control.
 pub const BAR_H: f32 = opencode_ui::panel_chrome::BAR_H;
 pub const ROW_H: f32 = opencode_ui::panel_chrome::ROW_H;
@@ -61,16 +60,14 @@ pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>) -> El 
         },
     };
     let card_space = space.clone();
-    let mut card = col()
+    let mut card = card::raised(p)
         .key("change-card")
         .w_full()
         .grow(1.0)
         .min_h(0.0)
-        .radius(CARD_RADIUS)
-        .clip_rounded(CARD_RADIUS)
-        .fill(p.bg_base)
         .on_layout_tx(move |s: &mut Rundr, r: [f32; 4], tx: &mut Tx| s.change_card_laid_out(&card_space, r[2], tx));
-    card = card.child(super::header::build(s, v, &space, layer)).child(rune::rule(0.5, p.border).w_full().key("change-rule").a11y_hidden()).child(body);
+    let inner = card::clipped(col()).child(super::header::build(s, v, &space, layer)).child(border::rule_h(p.border).key("change-rule")).child(body);
+    card = card.child(inner);
     if let Some(v) = v.filter(|v| v.ready_to_read() && v.mode == Mode::Review) {
         super::pop::panels(s, v, k, layer);
     }
@@ -87,7 +84,7 @@ pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>) -> El 
             super::files::palette(s, v, p, super::dialogs::window(s), layer);
         }
     }
-    col().key("change").grow(1.0).w_full().min_w(0.0).min_h(0.0).pr(INSET).pb(INSET).fill(p.bg_deep).child(card)
+    card::area("change", p).child(card)
 }
 
 /// The change is being read: the header stays (its ring turns), the tree's column says `Loading…` in 12 muted at 10 in and 8 down, and the diff's is the empty

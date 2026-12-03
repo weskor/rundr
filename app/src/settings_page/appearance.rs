@@ -7,6 +7,7 @@ use super::{Entry, Section, always};
 use crate::settings::{self, ChangesUi, DEFAULT_FONT, MAX_FONT, MAX_ZOOM, MIN_FONT, MIN_ZOOM};
 use crate::state::Rundr;
 use rune::{El, KeyEvent, Tx, el, row};
+use rundr_ui::tokens::border::Borders as _;
 use rune_kit::{Kit, TextInput};
 
 pub const ENTRIES: &[Entry] = &[
@@ -64,13 +65,11 @@ fn accent(s: &Rundr, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
     let current = s.settings.accent.as_str();
     let swatch = |key: String, label: &str, fill: rune::Color, on: bool, spec: &'static str| -> El {
         let ring = if on { k.c.text_base } else { rune::Color::TRANSPARENT };
-        let dot = el().key(format!("{key}-dot")).size(16.0, 16.0).radius(8.0).fill(fill);
+        let dot = el().key(format!("{key}-dot")).size(16.0, 16.0).radius(crate::tokens::radius::round(16.0)).fill(fill);
         let b = row()
             .key(key)
-            .size(24.0, 24.0)
-            .radius(12.0)
-            .center()
-            .border(1.5, ring)
+            .size(24.0, 24.0).radius(crate::tokens::radius::POPOVER)
+            .center().ring(ring)
             .hover(k.c.hover)
             .role("button")
             .label(label.to_owned())

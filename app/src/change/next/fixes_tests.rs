@@ -214,10 +214,10 @@ fn a_saved_note_has_a_more_button_at_its_top_right_that_shows_under_the_pointer_
     assert_eq!(more.opacity, 0.0, "hidden while the pointer is elsewhere and the cursor is not on the card");
     // Under the pointer.
     rt.pointer_move(card.rect[0] + 40.0, card.rect[1] + 60.0);
-    frames(&mut rt, 4);
-    assert_eq!(opacity(&rt, MORE), 1.0, "the card under the pointer shows it");
+    frames(&mut rt, 12);
+    assert_eq!(opacity(&rt, MORE), 1.0, "the card under the pointer shows it, fading in over HOVER_FADE (0.15 s)");
     rt.pointer_move(5.0, 5.0);
-    frames(&mut rt, 4);
+    frames(&mut rt, 12);
     assert_eq!(opacity(&rt, MORE), 0.0, "and the pointer gone hides it");
     // The cursor on the card.
     let on = view(&rt.state).rows.iter().position(|r| matches!(r, Row::Saved { n: 0, .. })).unwrap();
@@ -382,7 +382,7 @@ fn the_chevron_of_a_file_header_shows_only_under_the_pointer_viewed_or_not_and_a
     let f = viewed.iter().copied().find(|f| header_of(&els, "fold", *f).is_some()).expect("a viewed file's header is in the window");
     let head = rect(&rt, &format!("df{f}"));
     rt.pointer_move(head[0] + 200.0, head[1] + 16.0);
-    frames(&mut rt, 4);
+    frames(&mut rt, 12);
     assert_eq!(header_of(&rt.elements(), "fold", f).unwrap().opacity, 1.0);
 }
 

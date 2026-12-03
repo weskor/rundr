@@ -47,8 +47,7 @@ pub fn cancel(p: &Pal) -> El {
         row()
             .key(genview::CANCEL)
             .h(24.0)
-            .px(8.0)
-            .radius(4.0)
+            .px(8.0).radius(crate::tokens::radius::SMALL)
             .center()
             .hover(p.hover)
             .hover_motion(INSTANT, INSTANT)
@@ -113,8 +112,7 @@ fn instructions_line(s: &Rundr, v: &ChangeView, p: &Pal, space: &str) -> Option<
                     row()
                         .key("walk-instructions")
                         .h(24.0)
-                        .px(6.0)
-                        .radius(4.0)
+                        .px(6.0).radius(crate::tokens::radius::SMALL)
                         .center()
                         .hover(p.hover)
                         .hover_motion(INSTANT, INSTANT)
@@ -173,7 +171,7 @@ pub fn phases(v: &ChangeView, p: &Pal) -> El {
         let lead = match mark {
             0 => icon(&ic::CHECK, 14.0).key("done").color(p.icon_faint).a11y_hidden(),
             1 => opencode_ui::style::activity_ring_sized(p, 14.0),
-            _ => el().key("later").size(4.0, 4.0).radius(2.0).fill(p.border).a11y_hidden(),
+            _ => el().key("later").size(4.0, 4.0).radius(crate::tokens::radius::round(4.0)).fill(p.border).a11y_hidden(),
         };
         list = list.child(
             row()
@@ -237,8 +235,7 @@ pub fn failed(s: &Rundr, v: &ChangeView, p: &Pal) -> El {
                             .key("generate-failure-details-toggle")
                             .h(24.0)
                             .px(6.0)
-                            .gap(2.0)
-                            .radius(4.0)
+                            .gap(2.0).radius(crate::tokens::radius::SMALL)
                             .center_y()
                             .self_start()
                             .hover(p.hover)
@@ -306,8 +303,7 @@ pub fn kept_row(v: &ChangeView, p: &Pal) -> Option<El> {
         row()
             .key("walk-kept-dismiss")
             .h(24.0)
-            .px(8.0)
-            .radius(4.0)
+            .px(8.0).radius(crate::tokens::radius::SMALL)
             .center()
             .hover(p.hover)
             .hover_motion(INSTANT, INSTANT)
@@ -349,8 +345,7 @@ pub fn written_with(s: &Rundr, v: &ChangeView, p: &Pal) -> Option<El> {
         row()
             .key("walk-instructions")
             .h(24.0)
-            .px(6.0)
-            .radius(4.0)
+            .px(6.0).radius(crate::tokens::radius::SMALL)
             .center()
             .hover(p.hover)
             .hover_motion(INSTANT, INSTANT)
@@ -404,8 +399,7 @@ pub fn source(v: &ChangeView, p: &Pal) -> El {
                         .w_full()
                         .h(ROW_H)
                         .px(8.0)
-                        .center_y()
-                        .radius(6.0)
+                        .center_y().radius(crate::tokens::radius::CONTROL)
                         .hover(p.hover)
                         .hover_motion(INSTANT, INSTANT)
                         .role("button")
