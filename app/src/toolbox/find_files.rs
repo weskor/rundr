@@ -177,7 +177,6 @@ pub fn open(s: &mut Rundr, _tx: &mut Tx) -> Result<(), String> {
         Ok(root) => find.root = root,
         Err(why) => find.run = Run::Refused(why),
     }
-    s.overlays.retain(|o| !matches!(o, Overlay::FindFiles));
     s.open_overlay(Overlay::FindFiles);
     restart(s);
     Ok(())
@@ -194,7 +193,7 @@ pub fn close(s: &mut Rundr) {
     cancel(&mut s.toolbox.find);
     s.toolbox.find.token += 1;
     s.toolbox.find.latest.store(s.toolbox.find.token, Ordering::Relaxed);
-    s.overlays.retain(|o| !matches!(o, Overlay::FindFiles));
+    s.cancel_overlay(crate::overlay::machine::Kind::FindFiles);
 }
 
 /// The poll's look: a search that runs for a dialog that is no longer open (it was closed by its scrim, or by something that opened over it) is ended.

@@ -2,71 +2,17 @@
 //! these. Names, arguments and descriptions follow herdr-app's table (docs/commands.md)
 //! minus what only concerns its mod system (layouts, mods, overlays, updates, the welcome).
 
+use rundr_kernel::command::{Command, cmd, internal, opt, req, unkeyed};
 use serde_json::{Value, json};
 
-pub struct Arg {
-    pub name: &'static str,
-    pub required: bool,
-}
-
-/// Where a command is listed besides its key: the palette and the shortcut editor list the ones that stand on their own (`cmd`), and the table says in its own
-/// source which two kinds are left out of one or both, so `scripts/guardrails.sh tables-check` can read it from here.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Reach {
-    /// In the palette (an entry, or an entry per useful value) and in the shortcut editor: `cmd`.
-    Listed,
-    /// In the palette, never on a key: it writes or posts, and a stray key must not do either: `unkeyed`. The shortcut editor leaves it out.
-    Unkeyed,
-    /// In neither: it needs a target only the control that runs it knows (an id, a terminal address, a place a drag dropped something), or it is the key of one view (the Changes
-    /// view's `j`, `q`, `Enter`) that the shortcut editor shows through the key itself: `internal`. A script can still run it by name.
-    Internal,
-}
-
-pub struct Command {
-    pub name: &'static str,
-    pub args: &'static [Arg],
-    pub reach: Reach,
-    /// The command's reference help, for whoever runs it by name: its arguments, their defaults and the literal values they take. Never shown in the window: the palette
-    /// says what a command does in its own words (`views::palette_about`).
-    #[cfg_attr(not(test), expect(dead_code, reason = "the reference text of the table: nothing in the window reads it, the palette's tests hold it apart from what the palette says"))]
-    pub about: &'static str,
-}
-
-impl Command {
-    /// Whether the shortcut editor lists the command from the palette's entries (a command that a shipped key is bound to is listed through its key either way).
-    pub fn keyable(&self) -> bool {
-        self.reach == Reach::Listed
-    }
-}
-
-const fn req(name: &'static str) -> Arg {
-    Arg { name, required: true }
-}
-
-const fn opt(name: &'static str) -> Arg {
-    Arg { name, required: false }
-}
-
-const fn cmd(name: &'static str, args: &'static [Arg], about: &'static str) -> Command {
-    Command { name, args, reach: Reach::Listed, about }
-}
-
-const fn unkeyed(name: &'static str, args: &'static [Arg], about: &'static str) -> Command {
-    Command { name, args, reach: Reach::Unkeyed, about }
-}
-
-const fn internal(name: &'static str, args: &'static [Arg], about: &'static str) -> Command {
-    Command { name, args, reach: Reach::Internal, about }
-}
-
-pub const COMMANDS: &[Command] = &[
+/// The window's own commands. The features list theirs (`rundr_kernel::registry`, `hosts::registry`): [`all`] is both, and the tables-check guardrail reads both.
+const COMMANDS: &[Command] = &[
     // What exists.
     cmd("space.new", &[opt("name"), opt("folder"), opt("tab"), opt("argv"), opt("task"), opt("machine")],
         "Make a space: its name (default: none, so it's called after where its first terminal is), the folder its terminals start in (default: the focused terminal's), its first tab's name, optionally an agent (argv) and its first message (task), and the machine it lives on (`hc machine ls`; default this one)."),
     cmd("space.close", &[opt("id"), opt("confirmed")], "Close a space and end its terminals (asks first unless confirmed)."),
     cmd("space.rename", &[opt("id"), opt("name")], "Rename a space (asks when no name; an empty name: called after where its first terminal is again)."),
     internal("space.move", &[req("id"), req("index")], "Move a space to a position (1 = first)."),
-    cmd("worktree.new", &[opt("space")], "Make a git worktree for a new or an existing branch of a space's repository (default: the selected space), and open it as a space. Never deletes or changes your checkout."),
     cmd("tab.new", &[opt("name"), opt("space"), opt("folder"), opt("argv"), opt("task")],
         "Make a tab in a space (default: the selected one) with a terminal in folder (default: the focused terminal's), optionally an agent (argv) and its first message (task)."),
     cmd("tab.close", &[opt("id"), opt("confirmed")], "Close a tab and end its terminals."),
@@ -181,7 +127,6 @@ pub const COMMANDS: &[Command] = &[
     cmd("automations.resume_all", &[], "Turn the master switch back on: every automation that was active runs again."),
     cmd("automations.why", &[], "Show what rundr sees in the terminal that has the keyboard: whether it is an agent, its last status report, what its screen says and whether rundr would type into it now. The window's own `rundr automation why`."),
     cmd("app.machines", &[], "Show the machines the core knows and whether they are connected."),
-    cmd("app.open_in", &[opt("with")], "Open the folder you are in, or the file and line the Changes view is on, in your editor."),
     cmd("machine.add", &[], "Add a machine you reach over ssh (`hc machine add`): pick a host from ~/.ssh/config or type how ssh reaches it."),
     cmd("app.reset", &[], "The escape hatch: set keys.json and the saved view aside, back to the default keys and screen."),
     cmd("app.theme", &[req("name")], "Use a theme: dark, light or system."),
@@ -195,8 +140,13 @@ pub const COMMANDS: &[Command] = &[
     cmd("window.maximize", &[], "Maximize the window, or back."),
 ];
 
+/// Every command: the window's own, then each feature's.
+pub fn all() -> impl Iterator<Item = &'static Command> {
+    COMMANDS.iter().chain(crate::hosts::registry().commands())
+}
+
 pub fn find(name: &str) -> Option<&'static Command> {
-    COMMANDS.iter().find(|c| c.name == name)
+    all().find(|c| c.name == name)
 }
 
 /// A key's `name:value` shorthand: the value fills the first argument (a
@@ -260,7 +210,6 @@ pub fn palette_entries() -> Vec<(String, String)> {
     add("New space", "space.new");
     add("Close space", "space.close");
     add("Rename space", "space.rename");
-    add("New worktree\u{2026}", "worktree.new");
     add("Next space", "space.next");
     add("Previous space", "space.prev");
     add("New tab", "tab.new");
@@ -369,8 +318,6 @@ pub fn palette_entries() -> Vec<(String, String)> {
     add("Resume all automations", "automations.resume_all");
     add("Automations: what rundr sees in this terminal", "automations.why");
     add("Machines", "app.machines");
-    add("Open in editor", "app.open_in");
-    add("Show in file manager", "app.open_in:files");
     add("Add machine", "machine.add");
     add("Theme: dark", "app.theme:dark");
     add("Theme: light", "app.theme:light");
@@ -384,12 +331,14 @@ pub fn palette_entries() -> Vec<(String, String)> {
     add("Minimize window", "window.minimize");
     add("Maximize window", "window.maximize");
     add("Quit", "app.quit");
+    crate::hosts::registry().place_palette(&mut out);
     out
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rundr_kernel::command::Reach;
 
     /// Whether `text` is about folding something: the words fold, folds, folded, folding, collapse (a folder is another word, and the Files pane has them).
     fn names_a_fold(text: &str) -> bool {
@@ -400,7 +349,7 @@ mod tests {
     /// command, palette entry or default key names a fold, and the commands a project's header offered are not there.
     #[test]
     fn no_command_palette_entry_or_key_folds_a_project() {
-        assert!(COMMANDS.iter().all(|c| !names_a_fold(c.name)), "a command folds");
+        assert!(all().all(|c| !names_a_fold(c.name)), "a command folds");
         assert!(palette_entries().iter().all(|(title, action)| !names_a_fold(title) && !names_a_fold(action)));
         let keys = crate::keys::Keymap::defaults();
         assert!(keys.bindings.iter().all(|b| !names_a_fold(&b.text)), "a default key folds");
@@ -411,7 +360,7 @@ mod tests {
 
     #[test]
     fn unknown_arguments_are_rejected_for_every_command() {
-        for c in COMMANDS {
+        for c in all() {
             let error = validate_args(c, &json!({ "typo": "target" })).unwrap_err();
             assert!(error.contains(c.name), "{error}");
             assert!(error.contains("unknown argument(s): typo"), "{error}");
@@ -430,10 +379,11 @@ mod tests {
 
     #[test]
     fn names_are_unique_and_shorthand_fills_the_first_argument() {
-        let mut names: Vec<&str> = COMMANDS.iter().map(|c| c.name).collect();
+        let mut names: Vec<&str> = all().map(|c| c.name).collect();
+        let total = names.len();
         names.sort();
         names.dedup();
-        assert_eq!(names.len(), COMMANDS.len());
+        assert_eq!(names.len(), total);
         assert_eq!(shorthand(find("tab.select").unwrap(), "3"), json!({ "index": 3 }));
         assert_eq!(shorthand(find("pane.split").unwrap(), "right"), json!({ "direction": "right" }));
         let move_ = find("space.move").unwrap();
@@ -467,7 +417,7 @@ mod tests {
         let listed: Vec<&str> = palette_entries().iter().filter_map(|(_, action)| parse_action(action).ok().map(|(c, _)| c.name)).collect();
         let keys = crate::keys::Keymap::defaults();
         let rows = crate::keyedit::rows_of(&keys, &keys);
-        for c in COMMANDS {
+        for c in all() {
             let in_palette = listed.contains(&c.name);
             let in_editor = rows.iter().any(|r| r.id == c.name || r.id.strip_prefix(c.name).is_some_and(|rest| rest.starts_with(':')));
             match c.reach {

@@ -1,0 +1,60 @@
+//! What a command is: the descriptor the command table (`app/src/commands.rs`) and every feature's `register` function build with.
+
+pub struct Arg {
+    pub name: &'static str,
+    pub required: bool,
+}
+
+/// Where a command is listed besides its key: the palette and the shortcut editor list the ones that stand on their own (`cmd`), and the table says in its own
+/// source which two kinds are left out of one or both, so `scripts/guardrails.sh tables-check` can read it from there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reach {
+    /// In the palette (an entry, or an entry per useful value) and in the shortcut editor: `cmd`.
+    Listed,
+    /// In the palette, never on a key: it writes or posts, and a stray key must not do either: `unkeyed`. The shortcut editor leaves it out.
+    Unkeyed,
+    /// In neither: it needs a target only the control that runs it knows (an id, a terminal address, a place a drag dropped something), or it is the key of one view (the Changes
+    /// view's `j`, `q`, `Enter`) that the shortcut editor shows through the key itself: `internal`. A script can still run it by name.
+    Internal,
+}
+
+pub struct Command {
+    pub name: &'static str,
+    pub args: &'static [Arg],
+    pub reach: Reach,
+    /// The command's reference help, for whoever runs it by name: its arguments, their defaults and the literal values they take. Never shown in the window: the palette
+    /// says what a command does in its own words (`views::palette_about`).
+    pub about: &'static str,
+}
+
+impl Command {
+    /// Whether the shortcut editor lists the command from the palette's entries (a command that a shipped key is bound to is listed through its key either way).
+    pub fn keyable(&self) -> bool {
+        self.reach == Reach::Listed
+    }
+}
+
+/// A required argument.
+pub const fn req(name: &'static str) -> Arg {
+    Arg { name, required: true }
+}
+
+/// An optional argument.
+pub const fn opt(name: &'static str) -> Arg {
+    Arg { name, required: false }
+}
+
+/// A command the palette and the shortcut editor list.
+pub const fn cmd(name: &'static str, args: &'static [Arg], about: &'static str) -> Command {
+    Command { name, args, reach: Reach::Listed, about }
+}
+
+/// A command in the palette that is never on a key.
+pub const fn unkeyed(name: &'static str, args: &'static [Arg], about: &'static str) -> Command {
+    Command { name, args, reach: Reach::Unkeyed, about }
+}
+
+/// A command in neither the palette nor the shortcut editor.
+pub const fn internal(name: &'static str, args: &'static [Arg], about: &'static str) -> Command {
+    Command { name, args, reach: Reach::Internal, about }
+}

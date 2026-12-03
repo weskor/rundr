@@ -372,7 +372,7 @@ pub fn worktree_state(root: &Path) -> super::uncommitted::State {
         Probe { print: 1, files: loaded.index.files.len() as u32, additions, deletions }
     };
     let root = root.to_owned();
-    super::uncommitted::State { probe: Some(probe), fixed: Some(Arc::new(move || Ok(loaded_worktree(&root)))), shown: Some(1), ..Default::default() }
+    super::uncommitted::State { probe: Some(probe), fixed: Some(Arc::new(move || Ok(loaded_worktree(&root)))), fresh: super::uncommitted::fresh::State::Fresh { shown: Some(1) }, ..Default::default() }
 }
 
 fn cargo_lock(version: &str) -> Vec<String> {

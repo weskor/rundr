@@ -17,6 +17,7 @@
 //! again) and says so in a toast with "Open request".
 
 use super::ChangeView;
+use crate::overlay::machine::{How, Kind};
 use crate::state::{Overlay, Rundr};
 use rune::Tx;
 use rundr_explain::change::Origin;
@@ -283,7 +284,7 @@ impl Rundr {
     pub(super) fn change_send_begin(&mut self) -> Option<(String, Job)> {
         self.send.as_ref().filter(|s| matches!(s.phase, Phase::Preview))?;
         if !self.settings.allow_posting {
-            self.send_close();
+            self.send_close(How::Done);
             self.toast("Nothing was sent", "Sending reviews was turned off in Settings.", false, None);
             return None;
         }
@@ -309,7 +310,7 @@ impl Rundr {
             Ok(posted) => {
                 let (host, reference) = self.send.as_ref().map(|s| (s.plan.host.clone(), s.plan.reference())).unwrap_or_default();
                 self.send_mark(space, &posted, now);
-                self.send_close();
+                self.send_close(How::Done);
                 let who = self.requests.viewer_of(&host).map(|l| format!(" as {l}")).unwrap_or_default();
                 // The button opens the address the forge gave, where it is `https://` on the request's own host.
                 let address = forge::safe_url(&posted.url, &host).map(str::to_owned);
@@ -345,12 +346,12 @@ impl Rundr {
         if self.send.as_ref().is_some_and(Sending::working) {
             return;
         }
-        self.send_close();
+        self.send_close(How::Cancelled);
     }
 
-    fn send_close(&mut self) {
+    fn send_close(&mut self, how: How) {
         self.send = None;
-        self.overlays.retain(|o| !matches!(o, Overlay::SendReview));
+        self.close_overlay_as(Kind::SendReview, how);
     }
 
     /// The dialog's Cancel: closes the preview and the failure; while the drafts are being made, asks the worker to stop (it removes what it made); once
@@ -362,7 +363,7 @@ impl Rundr {
                     cancel.store(true, Ordering::SeqCst);
                 }
             }
-            Some(_) => self.send_close(),
+            Some(_) => self.send_close(How::Cancelled),
             None => {}
         }
     }

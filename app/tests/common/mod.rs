@@ -5,7 +5,7 @@
 
 pub mod fake_claude;
 pub mod repo;
-pub mod tmp;
+pub use rundr_testkit::tmp;
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};

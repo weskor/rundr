@@ -45,7 +45,7 @@ fn terminal(s: &mut Rundr, pane: &str, address: &str, record: Value, agent: Scen
         s.model.set_word(address, Some(word.into()), Some("claude-code".into()), true);
     }
     s.live.insert(address.to_owned(), record);
-    let term = rundr_term::Terminal::new(crate::theme::terminal_config(&s.settings, s.dark()));
+    let term = rundr_term::Terminal::new(crate::look::terminal_config(&s.settings, s.dark()));
     s.terms.insert(pane.to_owned(), crate::terms::TermSlot { key: pane.to_owned(), address: address.to_owned(), term, channel: None, token: 0, attaching: false, ended: None, lost: false, title: address.to_owned() });
     crate::scenes::agent::install(s, address, agent);
 }

@@ -10,6 +10,8 @@ anyhow.workspace = true
 async-channel.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+# `git::remote` reads a remote machine's `machine.exec` answer (base64).
+base64 = "0.22"
 
 [features]
 # A core of our own for tests (`fake`): the framed protocol served in process. The app's tests turn it on; nothing that ships does.

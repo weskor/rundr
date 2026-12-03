@@ -33,7 +33,7 @@ fn agent(s: &mut Rundr, pane: &str, address: &str) {
         address.to_owned(),
         json!({ "state": "live", "status": "idle", "status_ms": T0 - 60_000, "report": { "state": "idle", "app": "claude-code" }, "program": { "agent": true, "name": "Claude Code", "key": "claude" } }),
     );
-    let term = rundr_term::Terminal::new(crate::theme::terminal_config(&s.settings, s.dark()));
+    let term = rundr_term::Terminal::new(crate::look::terminal_config(&s.settings, s.dark()));
     s.terms.insert(pane.to_owned(), crate::terms::TermSlot { key: pane.to_owned(), address: address.to_owned(), term, channel: None, token: 0, attaching: false, ended: None, lost: false, title: address.to_owned() });
     crate::scenes::agent::install(s, address, crate::scenes::agent::SceneAgent::idle());
 }
@@ -93,7 +93,7 @@ fn the_old_switches_become_one_automation_per_space_once_and_the_switches_are_go
     let engine = &s.automations.as_ref().unwrap().engine;
     assert!(engine.definitions().iter().filter(|d| d.id.starts_with("aut_default-")).all(|d| d.status == rundr_automations::model::Status::Paused));
     // Nothing of the switches is left in the commands.
-    assert!(crate::commands::COMMANDS.iter().all(|c| !c.name.starts_with("request.tell")), "the commands are gone");
+    assert!(crate::commands::all().all(|c| !c.name.starts_with("request.tell")), "the commands are gone");
 }
 
 #[test]

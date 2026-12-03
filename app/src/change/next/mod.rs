@@ -17,7 +17,7 @@
 //! unchanged lines above a hunk says what it is in.
 
 pub mod cards;
-pub mod dialog;
+pub use rundr_ui::dialog;
 pub mod dialogs;
 pub mod diff;
 pub mod excerpt;

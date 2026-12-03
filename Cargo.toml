@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/rundr-core", "crates/rundr-term", "crates/rundr-explain", "crates/rundr-automations", "app"]
+members = ["crates/rundr-core", "crates/rundr-term", "crates/rundr-explain", "crates/rundr-automations", "crates/rundr-kernel", "crates/rundr-ui", "crates/rundr-testkit", "crates/features/open-in", "crates/features/worktree", "app"]
 
 [workspace.package]
 edition = "2024"
@@ -12,6 +12,12 @@ rundr-core = { path = "crates/rundr-core" }
 rundr-term = { path = "crates/rundr-term" }
 rundr-explain = { path = "crates/rundr-explain" }
 rundr-automations = { path = "crates/rundr-automations" }
+rundr-kernel = { path = "crates/rundr-kernel" }
+rundr-ui = { path = "crates/rundr-ui" }
+rundr-testkit = { path = "crates/rundr-testkit" }
+# The features (`crates/features/<id>`, docs/architecture.md): crates that depend on no other feature and never on `rundr`.
+rundr-feature-open-in = { path = "crates/features/open-in" }
+rundr-feature-worktree = { path = "crates/features/worktree" }
 # herdr-app's terminal core, pinned. To build against a local herdr-app checkout, put this in your own untracked
 # ~/.cargo/config.toml (or pass it with `cargo --config`), never in the repo:
 #   [patch."https://github.com/herdrdev/herdr-app"]

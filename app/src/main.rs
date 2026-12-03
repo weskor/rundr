@@ -19,7 +19,6 @@ mod folders;
 mod files;
 mod fonts;
 mod geometry;
-mod git;
 mod icons;
 mod keyedit;
 mod keys;
@@ -28,14 +27,14 @@ mod machine_add;
 #[cfg(test)]
 mod machine_table;
 mod menus;
-mod open_in;
+mod hosts;
+mod overlay;
 mod paste;
 mod process_cwd;
 mod programs;
 mod requests;
 mod scenes;
-mod progress_row;
-mod scrolls;
+mod look;
 mod settings;
 mod settings_page;
 mod space_colors;
@@ -53,20 +52,18 @@ mod term_find;
 mod term_safety;
 #[cfg(test)]
 mod term_tests;
-mod theme;
+// The foundation's modules and the feature crates, mounted at the app's root: the app's own paths (`crate::theme::kit`, `crate::scrolls::area`, `crate::open_in::menu::add`) name them.
+use rundr_core::git;
+use rundr_feature_open_in as open_in;
+use rundr_ui::{progress_row, scrolls, theme};
 mod theme_picker;
 mod titles;
 mod toasts;
 mod toolbox;
 mod views;
-mod worktree;
-mod worktree_dialog;
-mod worktree_scene;
-mod worktree_view;
 /// The scratch folder guard the integration tests use too: the only way a unit test makes a folder under the system temp dir.
 #[cfg(test)]
-#[path = "../tests/common/tmp.rs"]
-mod tmp;
+use rundr_testkit::tmp;
 
 use rune::{AppSpec, Cx, El, Ime, KeyEvent, Tx};
 use state::{Host, Rundr};

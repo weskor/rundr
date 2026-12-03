@@ -355,7 +355,7 @@ fn the_command_needs_a_space_on_this_computer_that_is_in_a_repository_and_the_pa
     // The palette lists it; no key is bound to it and the command makes no walkthrough.
     assert!(crate::commands::palette_entries().iter().any(|(label, action)| label == "Walkthrough instructions for this repository\u{2026}" && action == "change.instructions"));
     assert!(crate::keys::Keymap::defaults().listing().iter().all(|(_, _, a)| a != "change.instructions"));
-    assert!(s.changes["sp1"].generation.run.is_none());
+    assert!(!s.changes["sp1"].generation.running());
 }
 
 #[test]
@@ -375,7 +375,7 @@ fn the_overviews_more_menu_has_an_item_that_opens_the_dialog_and_makes_nothing()
     assert!(open_dialog(&rt), "choosing it opens the dialog");
     assert!(!rt.state.change_options_open, "and the menu is closed");
     assert!(matches!(rt.state.overlays.last(), Some(Overlay::Instructions { repo_key, .. }) if repo_key == KEY));
-    assert!(rt.state.changes["sp1"].generation.run.is_none(), "and starts no run");
+    assert!(!rt.state.changes["sp1"].generation.running(), "and starts no run");
     // Without a request the menu is the instructions alone.
     let mut s = scene("overview-button-none", "change-overview-none");
     s.change_apply_options();

@@ -80,9 +80,9 @@ pub fn space(s: &mut Rundr, space: &str, request: bool, at: [f32; 2], tx: &mut T
     // A worktree is made on this computer, in a repository there: a space on another machine shows the row off with its reason, one outside git has none.
     if s.change_is_remote(space) {
         // Wide enough for each disabled row's label and its reason side by side ("Open in Cursor" is the longest).
-        menu = menu.width(400.0).item(Item::new("worktree", crate::worktree_dialog::MENU_LABEL).enabled(false).note(crate::worktree_dialog::REMOTE_ONLY));
+        menu = menu.width(400.0).item(Item::new("worktree", rundr_feature_worktree::dialog::MENU_LABEL).enabled(false).note(rundr_feature_worktree::dialog::REMOTE_ONLY));
     } else if s.worktree_repo_known(space) {
-        menu = menu.item(keyed(s, "worktree", crate::worktree_dialog::MENU_LABEL, "worktree.new"));
+        menu = menu.item(keyed(s, "worktree", rundr_feature_worktree::dialog::MENU_LABEL, "worktree.new"));
     }
     if request {
         menu = menu.item(Item::new("request", "Open request in browser")).separator();

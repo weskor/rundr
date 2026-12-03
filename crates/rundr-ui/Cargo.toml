@@ -1,0 +1,13 @@
+[package]
+name = "rundr-ui"
+version = "0.0.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# The foundation every feature draws with (layer 1, `docs/architecture.md`): theme tokens, the scroller, the progress row and the small widgets. It knows nothing of
+# the window's state, the settings or the terminal, so it pulls in no terminal or engine crate.
+[dependencies]
+rune.workspace = true
+rune-kit.workspace = true
+opencode-ui.workspace = true

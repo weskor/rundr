@@ -5,8 +5,9 @@
 //! The generator reports its phases, not its steps (the model answers all of them at once), so what "arrives" while one is written is the phases: a list
 //! of 28 pt rows in the step list's place, the header's tab says `Writing… 2/5`, the ring spins in the header, and Cancel is a faint text button.
 
-use super::super::generate::{Last, phase_label};
-use super::super::plan::PlanState;
+use super::super::generate::machine::{Event, State};
+use super::super::generate::phase_label;
+use super::super::plan::Card;
 use super::super::{ChangeView, genview, instructions, view::leaves_keys};
 use super::frame::{ROW_H, text_button};
 use super::stepsview::LIST_W;
@@ -23,8 +24,8 @@ const PHASES: [Phase; 5] = [Phase::Resolve, Phase::Diff, Phase::Call, Phase::Val
 
 /// How far a run is, as the phases it has said of those every run goes through, and how many there are.
 pub fn written(v: &ChangeView) -> Option<(usize, usize)> {
-    let run = v.generation.run.as_ref()?;
-    let said = PHASES.iter().filter(|p| run.seen.iter().any(|s| s.phase == **p)).count();
+    let seen = v.generation.seen()?;
+    let said = PHASES.iter().filter(|p| seen.iter().any(|s| s.phase == **p)).count();
     Some((said.max(1), PHASES.len()))
 }
 
@@ -145,7 +146,7 @@ pub fn none(s: &Rundr, v: &ChangeView, p: &Pal, space: &str) -> El {
         c.push(line);
     }
     let mut buttons = vec![text_button(p, genview::GENERATE, "Generate walkthrough", true).on_press_tx(|s: &mut Rundr, tx: &mut Tx| s.run("change.generate", serde_json::Value::Null, tx))];
-    if matches!(s.walk_plan.state, PlanState::Failed(_)) {
+    if matches!(s.walk_plan.card(), Card::Failed(_)) {
         buttons.push(ghost(p, genview::CHOOSE_MODEL, "Choose model\u{2026}").on_press_tx(|s: &mut Rundr, tx: &mut Tx| s.run("app.settings", serde_json::json!({ "section": crate::settings_page::models::SECTION }), tx)));
     }
     buttons.push(review(p));
@@ -155,16 +156,16 @@ pub fn none(s: &Rundr, v: &ChangeView, p: &Pal, space: &str) -> El {
 
 /// A run's phases as rows of the step list's shape: a check for what is done, the ring for what is going on, a dot for what is to come.
 pub fn phases(v: &ChangeView, p: &Pal) -> El {
-    let Some(run) = v.generation.run.as_ref() else { return col().key("phases") };
+    let Some(seen) = v.generation.seen() else { return col().key("phases") };
     let mut list = col().key("generate-phases").w_full().px(8.0).role("list").label("Phases");
-    let last = run.seen.len();
-    let mut labels: Vec<(String, u8)> = run.seen.iter().enumerate().map(|(i, s)| (phase_label(s), if i + 1 == last { 1 } else { 0 })).collect();
+    let last = seen.len();
+    let mut labels: Vec<(String, u8)> = seen.iter().enumerate().map(|(i, s)| (phase_label(s), if i + 1 == last { 1 } else { 0 })).collect();
     if labels.is_empty() {
         labels.push(("Resolve the change".to_owned(), 1));
     }
     // What is still to come of the phases every run goes through.
     for (phase, label) in [(Phase::Validate, "Check the answer"), (Phase::Write, "Write the walkthrough")] {
-        if !run.seen.iter().any(|s| s.phase == phase) {
+        if !seen.iter().any(|s| s.phase == phase) {
             labels.push((label.to_owned(), 2));
         }
     }
@@ -223,8 +224,8 @@ pub fn generating(s: &Rundr, v: &ChangeView, p: &Pal) -> El {
 /// A run that could not use its model, or whose answer failed its checks twice, over a change with no steps: why, whole, and the one filled button.
 pub fn failed(s: &Rundr, v: &ChangeView, p: &Pal) -> El {
     let mut c = vec![title(p, "The walkthrough could not be made")];
-    match &v.generation.last {
-        Some(Last::Failed(error)) => {
+    match &v.generation.state {
+        State::Failed(error) => {
             // The first line of what the model CLI said, as the sentence under the title; the rest (a line for each CLI tried, what to do) behind Details.
             let whole = error.explain();
             let (first, rest) = whole.split_once('\n').map_or((whole.as_str(), ""), |(first, rest)| (first, rest.trim()));
@@ -255,13 +256,13 @@ pub fn failed(s: &Rundr, v: &ChangeView, p: &Pal) -> El {
                 }
             }
         }
-        Some(Last::Checks { reasons, .. }) => {
+        State::Summary { reasons } | State::Kept { reasons } => {
             c.push(detail(p, "The model\u{2019}s answer failed the checks twice, so nothing was written."));
             for (i, r) in reasons.iter().take(4).enumerate() {
                 c.push(text(r.clone()).font(UI_SMALL).color(p.muted).wrap().w_full().key(format!("reason-{i}")));
             }
         }
-        None => {}
+        _ => {}
     }
     let again = text_button(p, genview::TRY_AGAIN, "Try again", true).on_press_tx(|s: &mut Rundr, tx: &mut Tx| s.run("change.generate", serde_json::Value::Null, tx));
     let choose = ghost(p, genview::CHOOSE_MODEL, "Choose model\u{2026}").on_press_tx(|s: &mut Rundr, tx: &mut Tx| s.run("app.settings", serde_json::json!({ "section": crate::settings_page::models::SECTION }), tx));
@@ -296,9 +297,10 @@ pub fn kept_row(v: &ChangeView, p: &Pal) -> Option<El> {
     if v.steps().is_empty() {
         return None;
     }
-    let words = match v.generation.last.as_ref()? {
-        Last::Checks { .. } => "The new answer failed its checks, so this one was kept",
-        Last::Failed(_) => "It could not be written again, so this one was kept",
+    let words = match &v.generation.state {
+        State::Summary { .. } | State::Kept { .. } => "The new answer failed its checks, so this one was kept",
+        State::Failed(_) => "It could not be written again, so this one was kept",
+        _ => return None,
     };
     let dismiss = leaves_keys(
         row()
@@ -315,7 +317,7 @@ pub fn kept_row(v: &ChangeView, p: &Pal) -> Option<El> {
     )
     .on_press_tx(|s: &mut Rundr, tx: &mut Tx| {
         if let Some(v) = s.change_front().map(str::to_owned).and_then(|id| s.changes.get_mut(&id)) {
-            v.generation.last = None;
+            v.generation.send(Event::Dismiss);
         }
         tx.blur();
     });

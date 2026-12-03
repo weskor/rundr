@@ -78,7 +78,7 @@ impl Rundr {
                 self.settings_error = None;
                 if s != self.settings {
                     self.settings = s;
-                    crate::theme::apply(&self.settings);
+                    crate::look::apply(&self.settings);
                     self.restyle_terminals();
                     self.change_apply_options();
                     self.instructions_read_all();
@@ -134,7 +134,9 @@ impl Rundr {
         let sends = self.poll_sends(tx);
         // The "what rundr sees" panel's second look, when it is due.
         let why = self.poll_why();
-        watched || toasts || reveal || held || narrow || refocused || sends || why
+        // Last: the overlays that opened or closed since the last poll learn where the keyboard was, or give it back.
+        let overlays = self.overlays_turn(tx);
+        watched || toasts || reveal || held || narrow || refocused || sends || why || overlays
     }
 
     /// The twice-a-second work: settings.json and keys.json (live reload) and the agents' ages.

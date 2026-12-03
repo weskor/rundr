@@ -3,7 +3,7 @@
 //   machines       every module listed in machines.txt (`path | table test | note`) exports a `State` (or `Phase`, or `Nav`), a `pub enum Event` and a `pub fn step`, and has
 //                  a transition-table test: a file that calls `machine_table::check(` in a test named `every_state_meets_every_event`
 //   undeclared     a module that looks like a machine (an `enum Event` and a `fn step(` in the same non-test file) that machines.txt does not list
-//   flags          a field that is a bool in a phase's name (`pending`, `loading`, `running`, `checking`, ...) in non-test code of app/src: today's are the known flag-encoded
+//   flags          a field that is a bool in a phase's name (`pending`, `loading`, `running`, `checking`, ...) in non-test code of app/src and crates/features: today's are the known flag-encoded
 //                  behaviours of the inventory, a ratchet per file (machines-flags.txt, `path | count | note`). A new one fails: make the behaviour a machine; the count can only
 //                  go down (a conversion lowers it: run with --update).
 // Usage: scripts/guardrails.sh machines [-v] [--update [--allow-raise]]
@@ -60,7 +60,7 @@ for (const file of files()) {
   if (/\benum\s+Event\b/.test(bare) && /\bfn\s+step\s*\(/.test(bare) && !listed.has(file)) {
     report.error(`${file}: looks like a state machine (an \`enum Event\` and a \`fn step\`) and is not in ${LIST}: list it with its transition-table test`);
   }
-  if (file.startsWith("app/src/")) {
+  if (file.startsWith("app/src/") || file.startsWith("crates/features/")) {
     const lineOf = lineIndex(src);
     const hits = [...bare.matchAll(FLAG)];
     if (hits.length) {
@@ -101,7 +101,7 @@ const NOTES = {
   "app/src/spaces.rs": "the sidebar's held new spaces: started and a wake armed (leave: a debounce)",
   "app/src/speech/mod.rs": "speech: the utterance's playing and the sticky failed latch (convert with playback)",
   "app/src/toolbox/dictation/mod.rs": "dictation: the OS check beside its machine (convert)",
-  "app/src/worktree.rs": "a fact about a checkout (uncommitted changes), not a phase (leave)",
+  "crates/features/worktree/src/model.rs": "a fact about a checkout (uncommitted changes), not a phase (leave)",
 };
 
 const left = ratchet(report, {

@@ -170,7 +170,7 @@ fn a_reload_stays_on_the_snapshot_it_was_opened_with_even_when_a_newer_one_is_ta
     let second = take(&mut w, Kind::Stopped, 2_000);
     assert_ne!(first.id, second.id);
     write(&w, "c.rs", "fn c() {}\n");
-    w.s.changes.get_mut("sp1").unwrap().all_mut().worktree.behind = true;
+    w.s.changes.get_mut("sp1").unwrap().all_mut().worktree.fresh = super::uncommitted::fresh::State::Behind;
     let job = w.s.begin_uncommitted_reload("sp1", true).expect("a reload is due");
     let loaded = job.run();
     w.s.change_uncommitted_reloaded("sp1", job.load_id, loaded, 1.0, &mut Tx::default());

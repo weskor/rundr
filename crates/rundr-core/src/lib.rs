@@ -27,6 +27,7 @@
 //!   `~/.local/bin` and the other usual install places, the login shell's
 //!   PATH) and checks that it says `hc …`. [`hc::Core::connect`] uses it.
 //! - [`spawn`]: starts programs without a console window on Windows.
+//! - [`git`]: the one runner of `git` (with a deadline, no optional locks) and what it says about a terminal's folder: branch, distance from upstream, which repository.
 //!
 //! # API changes vs herdr-app
 //!
@@ -54,6 +55,7 @@ pub mod core_bin;
 pub mod fake;
 #[cfg(test)]
 mod fake_tests;
+pub mod git;
 pub mod hc;
 pub mod layout;
 pub mod layout_sync;

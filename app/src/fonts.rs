@@ -117,7 +117,7 @@ mod tests {
 
     #[test]
     fn the_settings_font_field_reaches_the_terminal_config() {
-        let config = |font: &str| crate::theme::terminal_config(&Settings { font: font.into(), ..Settings::default() }, true);
+        let config = |font: &str| crate::look::terminal_config(&Settings { font: font.into(), ..Settings::default() }, true);
         assert_eq!(config("opnemono").extra_fonts.len(), 0);
         let c = config("OpenMono Nerd Font");
         assert_eq!(c.extra_fonts.len(), 4);

@@ -47,19 +47,19 @@ pub const SCENES: &[Scene] = &[
     ("help", help),
     ("machines", machines),
     ("add-machine", add_machine),
-    ("worktree", crate::worktree_scene::empty),
-    ("worktree-valid", crate::worktree_scene::valid),
-    ("worktree-bad-name", crate::worktree_scene::bad_name),
-    ("worktree-duplicate", crate::worktree_scene::duplicate),
-    ("worktree-folder-exists", crate::worktree_scene::folder_exists),
-    ("worktree-inside", crate::worktree_scene::inside_repo),
-    ("worktree-base", crate::worktree_scene::base_list),
-    ("worktree-existing", crate::worktree_scene::existing),
-    ("worktree-existing-picked", crate::worktree_scene::existing_picked),
-    ("worktree-dirty", crate::worktree_scene::dirty),
-    ("worktree-notrepo", crate::worktree_scene::not_a_repo),
-    ("worktree-bare", crate::worktree_scene::bare),
-    ("worktree-unborn", crate::worktree_scene::unborn),
+    ("worktree", crate::hosts::worktree_scene::empty),
+    ("worktree-valid", crate::hosts::worktree_scene::valid),
+    ("worktree-bad-name", crate::hosts::worktree_scene::bad_name),
+    ("worktree-duplicate", crate::hosts::worktree_scene::duplicate),
+    ("worktree-folder-exists", crate::hosts::worktree_scene::folder_exists),
+    ("worktree-inside", crate::hosts::worktree_scene::inside_repo),
+    ("worktree-base", crate::hosts::worktree_scene::base_list),
+    ("worktree-existing", crate::hosts::worktree_scene::existing),
+    ("worktree-existing-picked", crate::hosts::worktree_scene::existing_picked),
+    ("worktree-dirty", crate::hosts::worktree_scene::dirty),
+    ("worktree-notrepo", crate::hosts::worktree_scene::not_a_repo),
+    ("worktree-bare", crate::hosts::worktree_scene::bare),
+    ("worktree-unborn", crate::hosts::worktree_scene::unborn),
     ("toast", toast),
     ("toasts", toasts),
     ("needs-you", needs_you),
@@ -419,7 +419,7 @@ pub(crate) fn listing(s: &mut Rundr, terminals: serde_json::Value) {
 /// A terminal on screen for `pane`, showing `screen` (plain bytes written from the top, so it
 /// reads the same at any size).
 pub(crate) fn screen(s: &mut Rundr, pane: &str, address: &str, bytes: &str) {
-    let term = Terminal::new(crate::theme::terminal_config(&s.settings, s.dark()));
+    let term = Terminal::new(crate::look::terminal_config(&s.settings, s.dark()));
     term.write(bytes.as_bytes());
     let slot = TermSlot { key: pane.to_owned(), address: address.to_owned(), term, channel: None, token: 0, attaching: false, ended: None, lost: false, title: address.to_owned() };
     s.terms.insert(pane.to_owned(), slot);
@@ -1171,21 +1171,21 @@ fn change_generating(s: &mut Rundr) {
 
 /// The card of a change that has no walkthrough, saying before a run what will be used: Auto, which chose omp and the model the user's omp default is.
 fn change_plan(s: &mut Rundr) {
-    use crate::change::plan::{PlanState, WalkPlan};
+    use crate::change::plan::{WalkPlan, machine::Shown};
     use crate::change::{ChangeView, fixture};
     use rundr_explain::generator::Plan;
     use rundr_explain::model::Cli;
     change_space(s, 3);
     in_player(s, ChangeView::ready(1, fixture::loaded(&explain_root(), fixture::Seed::default()), None));
     let plan = Plan { cli: Cli::Omp, model: Some("anthropic/claude-sonnet-5-5".into()), thinking: None, auto: true, notes: Vec::new() };
-    s.walk_plan = WalkPlan::fixed(s.settings.explain_cli, &s.settings.explain_model, PlanState::Ready(plan));
+    s.walk_plan = WalkPlan::fixed(s.settings.explain_cli, &s.settings.explain_model, Shown::Ready(plan));
 }
 
 /// What a run that could not use its model CLI leaves on the card of a change with no walkthrough: Auto tried omp, whose default model is on a provider with
 /// no OAuth login, then claude, which is signed in with an API key. The text is the library's wording for that case (the tests that run the real
 /// preflight against fakes hold it), written out here because a scene calls no CLI; the path is made up.
 fn change_auth_failed(s: &mut Rundr) {
-    use crate::change::generate::{Gen, Last};
+    use crate::change::generate::{Gen, machine::State};
     use crate::change::{ChangeView, fixture};
     use rundr_explain::generator::llm::{ModelCliError, Reason};
     use rundr_explain::model::Cli;
@@ -1197,7 +1197,7 @@ fn change_auth_failed(s: &mut Rundr) {
         "Neither omp nor claude can be used.\nomp \u{b7} anthropic/claude-opus-5-5: omp has no OAuth login for provider anthropic in the agent directory /Users/example/.omp/agent (the default profile) (`omp token anthropic --list` lists no account).\nclaude \u{b7} Anthropic \u{b7} its default model: claude is logged in through \"api_key\", not with a Claude subscription, and the generator never uses an API key.",
     )
     .with_fix("run `omp login anthropic` and sign in with a subscription, not an API key; or run `claude login` and sign in with your Claude subscription, not an API key");
-    v.generation = Gen { run: None, last: Some(Last::Failed(error)) };
+    v.generation = Gen { state: State::Failed(error) };
     in_player(s, v);
 }
 

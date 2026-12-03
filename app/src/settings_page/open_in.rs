@@ -67,7 +67,7 @@ pub fn shown(program: &str, args: &[String]) -> String {
 
 /// What a file at a line would run with the settings as they are (who runs it, in words, and the command), or why it would not.
 pub fn runs(s: &Rundr) -> Result<(String, String), String> {
-    let found = open_in::installed();
+    let found = open_in::installed(s);
     let target = Target::File { path: "/path/to/file".to_owned(), line: Some(42) };
     let choice = open_in::preferred(&s.settings.open_in, &s.settings.open_in_custom, &found);
     if choice == Choice::Files {
@@ -79,7 +79,7 @@ pub fn runs(s: &Rundr) -> Result<(String, String), String> {
 }
 
 fn editor(s: &Rundr, k: &Kit, layer: &mut Vec<El>) -> Vec<El> {
-    let found = open_in::installed();
+    let found = open_in::installed(s);
     let (options, current) = options(&s.settings.open_in, &found);
     let chooser = Combobox::new("open-in-box", &s.page.open_in_box, &options, |s: &mut Rundr| &mut s.page.open_in_box)
         .label("Open in")

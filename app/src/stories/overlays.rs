@@ -111,7 +111,7 @@ fn dialog_tall(ctx: &Ctx, layer: &mut Vec<El>) -> El {
 fn open_palette(s: &mut Rundr) {
     s.palette = Default::default();
     s.palette.edit.text = "sp".to_owned();
-    s.overlays.push(Overlay::Palette);
+    s.open_overlay(Overlay::Palette);
 }
 
 fn palette(ctx: &Ctx, layer: &mut Vec<El>) -> El {

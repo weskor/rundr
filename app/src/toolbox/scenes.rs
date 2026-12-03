@@ -64,7 +64,7 @@ fn dialog(s: &mut Rundr, query: &str, hits: Vec<GrepMatch>, run: Run) {
     let space = s.model.active.clone().unwrap_or_default();
     let root = s.files_folder(&space).unwrap_or_default();
     s.toolbox.find = Find::ended(&space, root, query, hits, run);
-    s.overlays.push(Overlay::FindFiles);
+    s.open_overlay(Overlay::FindFiles);
 }
 
 /// Results of a finished search: grouped by file, ranked, the words lit.

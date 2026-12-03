@@ -1,6 +1,6 @@
 // no-direct-spawn: the window starts a program through one of its seams, not wherever it likes.
 //
-// In app/src, outside test code, every place that starts a process is a "site": `Command::new(`, `spawn::command(` (rundr_core's
+// In app/src and crates/features (a feature crate starts a process only through a seam too), outside test code, every place that starts a process is a "site": `Command::new(`, `spawn::command(` (rundr_core's
 // `spawn::command`, which is `Command::new` with the Windows console window turned off), `openpty`, `forkpty`, `posix_spawn`. A site is allowed
 // only in a file listed in spawn-seams.txt (`path | sites | seam: what it starts and how it is faked`): the file is that seam, or the one place
 // that feeds it. A new site in a listed file, or in a new file, fails: go through the seam instead (`open_in::launch` for editors and file managers,
@@ -17,7 +17,7 @@ const found = new Map();
 let scanned = 0;
 let sites = 0;
 for (const file of files()) {
-  if (!file.endsWith(".rs") || !file.startsWith("app/src/") || isTestPath(file)) continue;
+  if (!file.endsWith(".rs") || !(file.startsWith("app/src/") || file.startsWith("crates/features/")) || isTestPath(file)) continue;
   scanned++;
   const src = text(file);
   const { bare } = dropTests(src);

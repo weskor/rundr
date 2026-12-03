@@ -243,7 +243,7 @@ impl TreeState {
         files.extend(loaded.iter().map(String::as_str));
         files.sort_unstable();
         files.dedup();
-        let mut hits: Vec<(i32, &str)> = files.into_iter().filter_map(|p| crate::change::commitpick::score(&query, p).map(|s| (s, p))).collect();
+        let mut hits: Vec<(i32, &str)> = files.into_iter().filter_map(|p| rundr_ui::fuzzy::score(&query, p).map(|s| (s, p))).collect();
         hits.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(b.1)));
         let total = hits.len();
         (hits.into_iter().take(FILTER_SHOWN).map(|(_, p)| p.to_owned()).collect(), total)

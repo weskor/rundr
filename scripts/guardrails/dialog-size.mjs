@@ -83,7 +83,7 @@ const add = (file, line, message, src) => {
 };
 
 for (const file of files()) {
-  if (!file.endsWith(".rs") || !file.startsWith("app/src/") || isTestPath(file)) continue;
+  if (!file.endsWith(".rs") || !(file.startsWith("app/src/") || file.startsWith("crates/features/") || file.startsWith("crates/rundr-ui/src/")) || isTestPath(file)) continue;
   const src = text(file);
   if (!/dialog|Spec::new/.test(src)) continue;
   const { code, bare } = dropTests(src);

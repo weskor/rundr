@@ -90,7 +90,7 @@ pub mod row {
     /// A line of code.
     pub const CODE: f32 = 20.0;
     /// A list row: tree, picker, menu, Overview check and commit, summary row, notes row, a hunk's bar.
-    pub const LIST: f32 = 28.0;
+    pub const LIST: f32 = rundr_ui::dialog::LIST_ROW;
     /// A two-line row: a rail step, a menu item with a description, a notes-list row.
     pub const TWO_LINE: f32 = 40.0;
     /// A file's head: Review's file row, the excerpt head in Read and Play.

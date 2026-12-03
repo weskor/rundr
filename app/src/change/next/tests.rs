@@ -527,7 +527,7 @@ fn outcome(s: &Rundr) -> String {
     format!(
         "mode {:?}, overlays {}, find {}, composer {}, selection {}, panel {:?}, files {files:?}, cursor in file {on:?}, running {}, sending {}, menu {}",
         v.mode,
-        s.overlays.len(),
+        s.overlays.iter().count(),
         v.search.open,
         v.compose.is_some(),
         v.selection.is_some(),

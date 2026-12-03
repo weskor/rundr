@@ -237,7 +237,7 @@ fn the_person_typing_counts_per_terminal_not_per_workspace_in_front_and_a_peeked
     let mut w = world(false);
     w.pin(T0);
     w.make("rundr", "Look at the job", checks_failed(), prompt("Look."), Mode::Wait);
-    let term = rundr_term::Terminal::new(crate::theme::terminal_config(&w.s.settings, w.s.dark()));
+    let term = rundr_term::Terminal::new(crate::look::terminal_config(&w.s.settings, w.s.dark()));
     w.s.terms.insert("peek:t1".into(), crate::terms::TermSlot { key: "peek:t1".into(), address: "t1".into(), term, channel: None, token: 0, attaching: false, ended: None, lost: false, title: "t1".into() });
     w.s.person_typed("peek:t1", b"x");
     w.happens("rundr", "forge", "checks.failed", "e1");

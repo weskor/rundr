@@ -3,6 +3,7 @@
 //! and the preview of a review before it is sent. What each does is what the classic dialog does: the same state, the same commands, the same keys; only what is drawn is new.
 
 use super::dialog::{self, Spec, cancel, primary};
+use crate::overlay::machine::Kind;
 use crate::state::Rundr;
 use opencode_ui::dialog::DialogSize;
 use opencode_ui::palette::{Pal, kit};
@@ -20,8 +21,8 @@ pub fn window(s: &Rundr) -> [f32; 2] {
     [size[0] / zoom, size[1] / zoom]
 }
 
-/// A footer button of a confirmation or the rename prompt takes the keyboard (Tab reaches it, Space and Enter press it, the focus ring shows): these dialogs have no
-/// other way to say "keep things as they are" from the keys. The Changes view's own buttons leave the keys with the view (`view::leaves_keys`); a dialog's do not.
+/// A footer button of a dialog takes the keyboard (Tab reaches it, Space presses it, the focus ring shows): a dialog has no other way to say "keep things as they are"
+/// from the keys, and a hand-built button takes no focus unless it is told to. The Changes view's own buttons leave the keys with the view (`view::leaves_keys`); a dialog's do not.
 pub(crate) fn focusable(p: &Pal, button: El) -> El {
     button.focusable(true).preserve_focus_on_press(false).focus_default(p)
 }
@@ -31,13 +32,13 @@ pub(crate) fn focusable(p: &Pal, button: El) -> El {
 pub fn confirm(s: &Rundr, p: &'static Pal, title: &str, detail: &str, action: &str, command: &str, args: &Value) -> Vec<El> {
     let (command, args) = (command.to_owned(), args.clone());
     let ok = focusable(p, primary(p, "confirm-ok", action, move |s: &mut Rundr, tx: &mut Tx| {
-        s.close_overlay();
+        s.finish_overlay(Kind::Confirm);
         s.run(&command, args.clone(), tx);
     }));
-    let spec = Spec::new("confirm", title, DialogSize::Normal, Rundr::close_overlay)
+    let spec = Spec::new("confirm", title, DialogSize::Normal, |s: &mut Rundr| s.cancel_overlay(Kind::Confirm))
         .body(text(detail.to_owned()).font(UI.lh(20.0)).color(p.muted).wrap().w_full().key("confirm-detail"))
         .own_keys()
-        .button(focusable(p, cancel(p, "confirm-cancel", "Cancel", Rundr::close_overlay)).autofocus())
+        .button(focusable(p, cancel(p, "confirm-cancel", "Cancel", |s: &mut Rundr| s.cancel_overlay(Kind::Confirm))).autofocus())
         .button(ok);
     dialog::layer(s, p, window(s), spec)
 }
@@ -55,10 +56,10 @@ pub fn prompt(s: &Rundr, p: &'static Pal, title: &str, hint: &str, command: &str
         .build(kit(p))
         .key("prompt-input");
     let body = col().key("prompt-body").w_full().gap(8.0).child(input).child(text(hint.to_owned()).font(rune::TextStyle::new(12.0, 440.0).lh(18.0)).color(p.faint).key("prompt-hint"));
-    let spec = Spec::new("prompt", title, DialogSize::Normal, Rundr::close_overlay)
+    let spec = Spec::new("prompt", title, DialogSize::Normal, |s: &mut Rundr| s.cancel_overlay(Kind::Prompt))
         .body(body)
         .own_keys()
-        .button(focusable(p, cancel(p, "prompt-cancel", "Cancel", Rundr::close_overlay)))
+        .button(focusable(p, cancel(p, "prompt-cancel", "Cancel", |s: &mut Rundr| s.cancel_overlay(Kind::Prompt))))
         .button(focusable(p, primary(p, "prompt-ok", "Rename", move |s: &mut Rundr, tx: &mut Tx| s.commit_prompt(&command, &args, tx))));
     dialog::layer(s, p, window(s), spec)
 }
@@ -131,11 +132,11 @@ pub fn help(s: &Rundr, p: &'static Pal) -> Vec<El> {
     notes = notes.child(text("Override them in keys.json in rundr\u{2019}s folder (herdr-app\u{2019}s format).").font(small).color(p.muted).wrap());
     // Not a key, so not in the lists above: the one thing of the change view that asks a model and can replace a file.
     notes = notes.child(text("Making a walkthrough has no key: use Generate walkthrough in the change view or in the palette.").font(small).color(p.muted).key("help-generate").wrap());
-    let spec = Spec::new("help", "Keyboard shortcuts", DialogSize::Large, Rundr::close_overlay)
+    let spec = Spec::new("help", "Keyboard shortcuts", DialogSize::Large, |s: &mut Rundr| s.cancel_overlay(Kind::Help))
         .pinned(shell.child(field))
         .own_keys()
         .body(col().key("help-list").w_full().children(rows).child(notes))
-        .button(cancel(p, "help-close", "Close", Rundr::close_overlay));
+        .button(focusable(p, cancel(p, "help-close", "Close", |s: &mut Rundr| s.cancel_overlay(Kind::Help))));
     dialog::layer(s, p, window(s), spec)
 }
 
@@ -185,7 +186,7 @@ pub fn instructions(s: &Rundr, p: &'static Pal, key: &str, name: &str) -> Vec<El
         // Return is a newline here; the platform's chord (Command or Ctrl with Return) saves, and Escape closes without writing.
         .on_key(move |s: &mut Rundr, ev: &KeyEvent, tx: &mut Tx| match ev.key {
             Key::Escape if !tx.key_repeat() => {
-                s.close_overlay();
+                s.cancel_overlay(Kind::Instructions);
                 true
             }
             Key::Enter if ev.mods.cmd || ev.mods.ctrl || ev.mods.logo => {
@@ -226,12 +227,12 @@ pub fn instructions(s: &Rundr, p: &'static Pal, key: &str, name: &str) -> Vec<El
     if !own {
         clear = clear.opacity(0.5).inert();
     }
-    let spec = Spec::new("instructions", "Walkthrough instructions", DialogSize::Normal, Rundr::close_overlay)
+    let spec = Spec::new("instructions", "Walkthrough instructions", DialogSize::Normal, |s: &mut Rundr| s.cancel_overlay(Kind::Instructions))
         .own_keys()
         .body(col().key(ins::SCROLL).w_full().child(body))
         .lead(clear)
-        .button(cancel(p, "instructions-cancel", "Cancel", Rundr::close_overlay))
-        .button(primary(p, "instructions-save", "Save", move |s: &mut Rundr, _tx: &mut Tx| s.instructions_save(&save_key)));
+        .button(focusable(p, cancel(p, "instructions-cancel", "Cancel", |s: &mut Rundr| s.cancel_overlay(Kind::Instructions))))
+        .button(focusable(p, primary(p, "instructions-save", "Save", move |s: &mut Rundr, _tx: &mut Tx| s.instructions_save(&save_key))));
     dialog::layer(s, p, window(s), spec)
 }
 

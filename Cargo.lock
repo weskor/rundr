@@ -3223,7 +3223,12 @@ dependencies = [
  "rundr-automations",
  "rundr-core",
  "rundr-explain",
+ "rundr-feature-open-in",
+ "rundr-feature-worktree",
+ "rundr-kernel",
  "rundr-term",
+ "rundr-testkit",
+ "rundr-ui",
  "rune",
  "rune-kit",
  "rune-knobs",
@@ -3256,6 +3261,7 @@ version = "0.0.0"
 dependencies = [
  "anyhow",
  "async-channel",
+ "base64",
  "serde",
  "serde_json",
  "tempfile",
@@ -3276,6 +3282,36 @@ dependencies = [
 ]
 
 [[package]]
+name = "rundr-feature-open-in"
+version = "0.0.0"
+dependencies = [
+ "opencode-ui",
+ "rundr-kernel",
+ "rundr-testkit",
+ "rune",
+ "rune-theme-opencode",
+ "serde_json",
+]
+
+[[package]]
+name = "rundr-feature-worktree"
+version = "0.0.0"
+dependencies = [
+ "opencode-ui",
+ "rundr-core",
+ "rundr-kernel",
+ "rundr-testkit",
+ "rundr-ui",
+ "rune",
+ "rune-kit",
+ "rune-theme-opencode",
+]
+
+[[package]]
+name = "rundr-kernel"
+version = "0.0.0"
+
+[[package]]
 name = "rundr-term"
 version = "0.0.0"
 dependencies = [
@@ -3294,6 +3330,23 @@ dependencies = [
  "tracing",
  "unicode-width",
  "wgpu",
+]
+
+[[package]]
+name = "rundr-testkit"
+version = "0.0.0"
+dependencies = [
+ "libc",
+ "tempfile",
+]
+
+[[package]]
+name = "rundr-ui"
+version = "0.0.0"
+dependencies = [
+ "opencode-ui",
+ "rune",
+ "rune-kit",
 ]
 
 [[package]]

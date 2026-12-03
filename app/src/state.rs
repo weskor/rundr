@@ -67,6 +67,7 @@ pub struct DividerDrag {
 }
 
 /// An overlay over the window. The last one is on top and holds the keyboard.
+#[derive(Clone, Debug)]
 pub enum Overlay {
     Palette,
     Help,
@@ -87,7 +88,7 @@ pub enum Overlay {
     PasteGuard,
     /// A terminal link that is not what it says, or not a web one, waiting for the person's answer (`term_safety`): it is `Rundr.safety.link`.
     LinkConfirm,
-    /// Making a git worktree of the repository a space is in (`worktree_dialog`).
+    /// Making a git worktree of the repository a space is in (`rundr_feature_worktree`).
     NewWorktree,
     /// The preview of "Send notes to the agent": the exact message, where it goes and the notes it holds (`change::tellnotes`).
     TellNotes(Box<crate::change::tellnotes::Preview>),
@@ -311,12 +312,17 @@ pub struct Rundr {
     pub terms: HashMap<String, TermSlot>,
     /// The terminal shown in a pane in place of its own (`terminal.show`), by pane.
     pub swapped: HashMap<String, String>,
-    pub overlays: Vec<Overlay>,
+    /// The overlays over the window, in order, and where the keyboard goes when each closes (`overlay::machine`).
+    pub overlays: crate::overlay::machine::State,
+    /// The controls an overlay would return the keyboard to that the view found are not in the window: the next turn hears of them (`Rundr::overlays_turn`).
+    pub overlay_gone: RefCell<Vec<String>>,
+    /// The view drew overlays whose opener no turn had read yet (`Event::Drawn`).
+    pub overlay_drawn: Cell<bool>,
     pub palette: crate::views::palette::PaletteState,
     pub prompt: rune::TextEdit,
     pub machine_add: crate::machine_add::MachineAdd,
-    /// The New worktree dialog: what it read of the repository, the form, and what git is doing (`worktree_dialog`).
-    pub worktree: crate::worktree_dialog::State,
+    /// The New worktree dialog: what it read of the repository, the form, and what git is doing (`rundr_feature_worktree::dialog`).
+    pub worktree: rundr_feature_worktree::dialog::State,
     /// Agent groups folded in the sidebar (`agents::Group::id`); a session's, as in herdr-app.
     pub folded_agents: HashSet<String>,
     /// What the unfolded agent rows count their times by (`activity`).
@@ -362,7 +368,7 @@ impl Rundr {
             Ok(s) => (s, None),
             Err(e) => (Settings::default(), Some(e)),
         };
-        crate::theme::apply(&settings);
+        crate::look::apply(&settings);
         let (keymap, keys_problems) = crate::keys::load();
         crate::change::keys::use_table(keymap.sequences.clone());
         let read = |name: &str| std::fs::read_to_string(settings::file(name)).ok();
@@ -458,11 +464,13 @@ impl Rundr {
             toolbox: Default::default(),
             terms: HashMap::new(),
             swapped: HashMap::new(),
-            overlays: Vec::new(),
+            overlays: Default::default(),
+            overlay_gone: Default::default(),
+            overlay_drawn: Default::default(),
             palette: Default::default(),
             prompt: rune::TextEdit::new(""),
             machine_add: Default::default(),
-            worktree: Default::default(),
+            worktree: rundr_feature_worktree::dialog::State::new(crate::hosts::default_git()),
             folded_agents: HashSet::new(),
             activity_clock: Default::default(),
             toasts: Default::default(),
@@ -599,31 +607,6 @@ impl Rundr {
     pub fn set_keymap(&mut self, keymap: crate::keys::Keymap) {
         crate::change::keys::use_table(keymap.sequences.clone());
         self.keymap = keymap;
-    }
-
-    pub fn close_overlay(&mut self) {
-        self.overlays.pop();
-    }
-
-    /// Opens an overlay once (a second palette press doesn't stack another).
-    pub fn open_overlay(&mut self, overlay: Overlay) {
-        let same = |a: &Overlay, b: &Overlay| std::mem::discriminant(a) == std::mem::discriminant(b);
-        if matches!(overlay, Overlay::Palette | Overlay::Help | Overlay::Machines | Overlay::AddMachine | Overlay::PasteGuard | Overlay::LinkConfirm) {
-            self.overlays.retain(|o| !same(o, &overlay));
-        }
-        if matches!(overlay, Overlay::Instructions { .. }) {
-            self.overlays.retain(|o| !matches!(o, Overlay::Instructions { .. }));
-        }
-        if matches!(overlay, Overlay::NewWorktree) {
-            self.overlays.retain(|o| !matches!(o, Overlay::NewWorktree));
-        }
-        if matches!(overlay, Overlay::Peek { .. }) {
-            self.overlays.retain(|o| !matches!(o, Overlay::Peek { .. }));
-        }
-        if matches!(overlay, Overlay::Help) {
-            self.help_search = rune::TextEdit::new("");
-        }
-        self.overlays.push(overlay);
     }
 
     pub fn is_peeking(&self) -> Option<&str> {

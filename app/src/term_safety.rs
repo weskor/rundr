@@ -24,6 +24,7 @@
 
 use crate::change::next::dialog::{self, Spec, cancel, primary};
 use crate::change::next::dialogs::{focusable, window};
+use crate::overlay::machine::Kind;
 use crate::state::{Overlay, Rundr};
 use opencode_ui::dialog::DialogSize;
 use opencode_ui::palette::{Pal, kit};
@@ -151,13 +152,13 @@ impl Rundr {
     /// Escape, the cross, a press outside and Cancel: nothing is pasted.
     pub fn paste_cancel(&mut self) {
         self.safety.paste = None;
-        self.overlays.retain(|o| !matches!(o, Overlay::PasteGuard));
+        self.cancel_overlay(Kind::PasteGuard);
     }
 
     /// Paste: the text goes to the terminal without its last line break, and a ticked "Don't ask again" turns the warning off for good.
     pub fn paste_confirm(&mut self, tx: &mut Tx) {
         let Some(p) = self.safety.paste.take() else { return };
-        self.overlays.retain(|o| !matches!(o, Overlay::PasteGuard));
+        self.finish_overlay(Kind::PasteGuard);
         if p.dont_ask {
             self.settings.terminal_paste_warning = false;
             self.settings_changed();
@@ -189,13 +190,13 @@ impl Rundr {
     /// Escape, the cross, a press outside and Cancel: nothing opens.
     pub fn link_cancel(&mut self) {
         self.safety.link = None;
-        self.overlays.retain(|o| !matches!(o, Overlay::LinkConfirm));
+        self.cancel_overlay(Kind::LinkConfirm);
     }
 
     /// Open: the link goes to the system's opener, the one way anything of a terminal opens.
     pub fn link_confirm(&mut self, tx: &mut Tx) {
         let Some(p) = self.safety.link.take() else { return };
-        self.overlays.retain(|o| !matches!(o, Overlay::LinkConfirm));
+        self.finish_overlay(Kind::LinkConfirm);
         links::open(&p.target);
         self.focus_element(tx);
     }

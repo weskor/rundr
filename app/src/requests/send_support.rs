@@ -23,7 +23,7 @@ pub fn reporting(s: &mut Rundr, address: &str, program: &str) {
 pub fn show(s: &mut Rundr, pane: &str, address: &str, agent: SceneAgent) {
     // A window has fitted its terminal to the pane already: keep it (a new one is resized by the next frame, and a screen that reflows between two looks is a screen that is changing).
     if s.terms.get(pane).is_none_or(|slot| slot.address != address) {
-        let term = rundr_term::Terminal::new(crate::theme::terminal_config(&s.settings, s.dark()));
+        let term = rundr_term::Terminal::new(crate::look::terminal_config(&s.settings, s.dark()));
         s.terms.insert(pane.to_owned(), crate::terms::TermSlot { key: pane.to_owned(), address: address.to_owned(), term, channel: None, token: 0, attaching: false, ended: None, lost: false, title: address.to_owned() });
     }
     crate::scenes::agent::install(s, address, agent);

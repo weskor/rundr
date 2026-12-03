@@ -1,6 +1,6 @@
 // tables-check: tables that must say the same thing, checked against each other.
 //
-//   commands   every command of app/src/commands.rs (COMMANDS) is in the palette (`palette_entries`) and in the shortcut editor (`keyedit::rows_of`: every
+//   commands   every command of app/src/commands.rs (COMMANDS) and every command a feature lists in its `register` function (crates/features/*/src: `r.command(cmd("name", …))`) is in the palette (`palette_entries`, and the feature's `r.palette("Title", "action", …)`) and in the shortcut editor (`keyedit::rows_of`: every
 //              palette entry a key may run, and every command a shipped key is bound to), unless the table itself says otherwise: `internal(…)` is in neither
 //              (it needs a target only the control that runs it knows, or is a key of the Changes view), `unkeyed(…)` is in the palette only (never on a key).
 //              Nothing is listed in tables-exceptions.txt for these two tables: a command is flagged in its own line of the table, or it is listed.
@@ -54,6 +54,14 @@ if (exists(cmdsRs)) {
   else {
     for (const m of body.code.matchAll(/"([a-z][a-z_-]*\.[a-z_-]+)(?::[^"]*)?"/g)) palette.add(m[1]);
     if (!palette.size) report.error(`${cmdsRs}: palette_entries names no command; tables-check.mjs reads its string literals`);
+  }
+  // The features list theirs: the `register` function of every crate under crates/features (`r.command(cmd("name", &[…], "about"))`, `r.palette("Title", "action", Some("after"))`).
+  for (const f of files()) {
+    if (!/^crates\/features\/[^/]+\/src\/.*\.rs$/.test(f) || isTestPath(f)) continue;
+    const reg = fnBody(text(f), "register");
+    if (!reg) continue;
+    for (const m of reg.code.matchAll(/\b(cmd|unkeyed|internal)\(\s*"([^"]+)"/g)) commands.set(m[2], { reach: m[1] === "cmd" ? "listed" : m[1] });
+    for (const m of reg.code.matchAll(/\.palette\(\s*"[^"]*"\s*,\s*"([a-z][a-z_-]*\.[a-z_-]+)(?::[^"]*)?"/g)) palette.add(m[1]);
   }
 }
 

@@ -18,12 +18,15 @@
 //!   model that made it (and says so when a model setting did not reach the CLI that ran, or omp could not be used and claude ran: the
 //!   library's `notes`). A summary (or an existing file kept) after two answers that failed the checks is a toast naming who answered and a
 //!   notice in the view with the reasons, muted. Any failure of the model CLI is a toast naming the cause in a line and giving the library's whole
-//!   text (who was tried, why, what to do), and the view keeps that text ([`Last::Failed`]) for the card to show, selectable, with "Try again" and
+//!   text (who was tried, why, what to do), and the view keeps that text (`State::Failed`) for the card to show, selectable, with "Try again" and
 //!   "Choose model…"; the file is not touched and what the view shows stays.
+
+pub mod machine;
 
 use super::{ChangeView, Mode};
 use crate::settings::Settings;
 use crate::state::{Overlay, Rundr};
+use machine::{Effect, Ending, Event, State};
 use rune::Tx;
 use rundr_explain::generator::llm::{Cancel, ModelCliError, Reason};
 use rundr_explain::generator::{GenError, GenOpts, Outcome, Phase, Progress, Status, tmp_in};
@@ -50,48 +53,91 @@ pub enum Msg {
     Done(Result<Outcome, GenError>),
 }
 
-/// A run that is going on: the flag that stops it, what it has said so far and the channel it says it on.
-pub struct Run {
+/// A worker making a walkthrough: the flag that stops it and the channel it says things on. The machine (`machine`) holds it while a run is going on, and dropping it stops
+/// the model.
+pub struct Worker {
     pub cancel: Cancel,
-    /// The progress events so far, in order.
-    pub seen: Vec<Progress>,
     rx: Receiver<Msg>,
     /// A scene's run has no worker: this keeps its channel open, and a raised flag ends it at the next look.
     simulated: Option<Sender<Msg>>,
 }
 
-impl Drop for Run {
+impl Drop for Worker {
     fn drop(&mut self) {
         self.cancel.cancel();
     }
 }
 
-/// What the last run that ended left to say besides a toast.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Last {
-    /// Two answers failed the checks: `kept` the existing walkthrough was left as it was, else a summary was written.
-    Checks { reasons: Vec<String>, kept: bool },
-    /// The model CLI could not be used or failed: who was tried, why and what to do, whole ([`ModelCliError::explain`]), for the card to show and
-    /// the person to copy. A toast says it in a line for a few seconds; this stays until the next run starts.
-    Failed(ModelCliError),
+/// What a look at a worker found.
+enum Look {
+    Said(Progress),
+    Ended(Result<Outcome, GenError>),
+    Nothing,
 }
 
-/// A view's generation: the run, if one is going on, and the notice the last one left.
-#[derive(Default)]
+impl Worker {
+    /// The next thing the worker said, if it said one; `wait` gives it a moment (a headless run steps its clock faster than a worker runs, so the poll waits for it).
+    fn look(&self, wait: bool) -> Look {
+        let next = if wait {
+            self.rx.recv_timeout(HEADLESS_WAIT).map_err(|e| match e {
+                RecvTimeoutError::Timeout => TryRecvError::Empty,
+                RecvTimeoutError::Disconnected => TryRecvError::Disconnected,
+            })
+        } else {
+            self.rx.try_recv()
+        };
+        match next {
+            Ok(Msg::Progress(p)) => Look::Said(p),
+            Ok(Msg::Done(result)) => Look::Ended(result),
+            Err(TryRecvError::Empty) if self.simulated.is_some() && self.cancel.is_cancelled() => Look::Ended(Err(GenError::Model(ModelCliError::cancelled()))),
+            Err(TryRecvError::Empty) => Look::Nothing,
+            // A worker that is gone without an end (it panicked, or there never was one): the run is over.
+            Err(TryRecvError::Disconnected) => Look::Ended(Err(if self.cancel.is_cancelled() { GenError::Model(ModelCliError::cancelled()) } else { GenError::Other("The generator stopped without an answer.".to_owned()) })),
+        }
+    }
+}
+
+/// A view's generation: one explicit state machine (`machine`), so a view has one run at most and what the last one left to say is the state it ended in.
 pub struct Gen {
-    pub run: Option<Run>,
-    pub last: Option<Last>,
+    pub state: State<Worker>,
+}
+
+impl Default for Gen {
+    fn default() -> Gen {
+        Gen { state: State::Idle }
+    }
 }
 
 impl Gen {
     pub fn running(&self) -> bool {
-        self.run.is_some()
+        self.state.running()
+    }
+
+    /// What the run going on has said so far, in order; `None` with no run.
+    pub fn seen(&self) -> Option<&[Progress]> {
+        match &self.state {
+            State::Starting { .. } => Some(&[]),
+            State::Running { seen, .. } => Some(seen),
+            _ => None,
+        }
+    }
+
+    /// Hears `event`; what it asks for.
+    pub fn send(&mut self, event: Event<Worker>) -> Vec<Effect<Worker>> {
+        machine::step(&mut self.state, event)
+    }
+
+    /// Raises the stop flag of the worker that is making it (the library kills the model's process group).
+    pub fn stop(&self) {
+        if let State::Running { worker, .. } = &self.state {
+            worker.cancel.cancel();
+        }
     }
 
     /// A running state with `seen` said already and no worker behind it: what a scene draws.
     pub fn simulated(seen: Vec<Progress>) -> Gen {
         let (tx, rx) = mpsc::channel();
-        Gen { run: Some(Run { cancel: Cancel::new(), seen, rx, simulated: Some(tx) }), last: None }
+        Gen { state: State::Running { worker: Worker { cancel: Cancel::new(), rx, simulated: Some(tx) }, replacing: false, seen, stopping: false } }
     }
 }
 
@@ -226,24 +272,32 @@ impl Rundr {
             return Err("the walkthrough covers all changes: choose All changes (space c) to make one".into());
         }
         let (Some(change), true) = (v.change.clone(), v.ready_to_read()) else { return Err("there is no change to make a walkthrough of".into()) };
-        if v.generation.running() {
-            return Err("a walkthrough is already being generated".into());
-        }
         let existing = v.has_walkthrough();
-        if existing && !confirmed {
-            // The `next` view names what happens to the file ("Replace"): the classic view keeps its words.
-            let next = self.changes_next();
-            self.open_overlay(Overlay::Confirm {
-                title: if next { "Replace walkthrough?" } else { "Regenerate walkthrough?" }.into(),
-                detail: "The current walkthrough is replaced only if the new one passes its checks. If it does not, or the model fails, the current one stays as it is.".into(),
-                action: if next { "Replace" } else { "Regenerate" }.into(),
-                command: "change.generate".into(),
-                args: serde_json::json!({ "confirmed": true }),
-            });
-            return Ok(());
+        for effect in self.generation_send(&id, Event::Ask { existing, confirmed }) {
+            match effect {
+                Effect::Confirm => {
+                    // The `next` view names what happens to the file ("Replace"): the classic view keeps its words.
+                    let next = self.changes_next();
+                    self.open_overlay(Overlay::Confirm {
+                        title: if next { "Replace walkthrough?" } else { "Regenerate walkthrough?" }.into(),
+                        detail: "The current walkthrough is replaced only if the new one passes its checks. If it does not, or the model fails, the current one stays as it is.".into(),
+                        action: if next { "Replace" } else { "Regenerate" }.into(),
+                        command: "change.generate".into(),
+                        args: serde_json::json!({ "confirmed": true }),
+                    });
+                }
+                Effect::Spawn { replacing } => self.start_generation(&id, change.clone(), replacing),
+                Effect::Refuse => return Err("a walkthrough is already being generated".into()),
+                // The rest is what the other events ask for.
+                _ => {}
+            }
         }
-        self.start_generation(&id, change, existing);
         Ok(())
+    }
+
+    /// The view `id`'s generation hears `event`.
+    fn generation_send(&mut self, id: &str, event: Event<Worker>) -> Vec<Effect<Worker>> {
+        self.change_all_mut(id).map(|v| v.generation.send(event)).unwrap_or_default()
     }
 
     fn start_generation(&mut self, id: &str, change: rundr_explain::model::ResolvedChange, force: bool) {
@@ -263,15 +317,15 @@ impl Rundr {
             let result = rundr_explain::generator::generate(opts, &|p: Progress| say(Msg::Progress(p)));
             say(Msg::Done(result));
         });
-        if let Some(v) = self.change_all_mut(id) {
-            v.generation = Gen { run: Some(Run { cancel, seen: Vec::new(), rx, simulated: None }), last: None };
-        }
+        // A worker the machine does not take (the view let go of the run meanwhile) comes back as a `Release` and is dropped here, which stops it.
+        drop(self.generation_send(id, Event::Spawned(Worker { cancel, rx, simulated: None })));
     }
 
     /// "Cancel": the model is stopped (the library kills its process group) and the run ends with a toast saying so.
     pub fn change_generate_cancel(&mut self) {
-        if let Some(run) = self.change_front().and_then(|id| self.changes.get(id)).map(ChangeView::all_ref).and_then(|v| v.generation.run.as_ref()) {
-            run.cancel.cancel();
+        let Some(v) = self.change_front().map(str::to_owned).and_then(|id| self.change_all_mut(&id)) else { return };
+        if v.generation.send(Event::Cancel).iter().any(|e| matches!(e, Effect::Stop)) {
+            v.generation.stop();
         }
     }
 
@@ -282,42 +336,22 @@ impl Rundr {
         let running: Vec<String> = self.changes.iter().filter(|(_, v)| v.all_ref().generation.running()).map(|(id, _)| id.clone()).collect();
         for id in running {
             let mut ended = None;
-            if let Some(run) = self.change_all_mut(&id).and_then(|v| v.generation.run.as_mut()) {
-                // A headless run (a scene) steps its clock faster than a worker runs, so the poll gives the worker a moment to say something
-                // before it goes on: what a script presses and `--at` stops at is then where the run really is.
-                let mut wait = crate::scenes::requested() && run.simulated.is_none();
-                loop {
-                    let next = if std::mem::take(&mut wait) {
-                        run.rx.recv_timeout(HEADLESS_WAIT).map_err(|e| match e {
-                            RecvTimeoutError::Timeout => TryRecvError::Empty,
-                            RecvTimeoutError::Disconnected => TryRecvError::Disconnected,
-                        })
-                    } else {
-                        run.rx.try_recv()
-                    };
-                    match next {
-                        Ok(Msg::Progress(p)) => {
-                            changed = true;
-                            run.seen.push(p);
-                        }
-                        Ok(Msg::Done(result)) => {
-                            changed = true;
-                            ended = Some(result);
-                            break;
-                        }
-                        Err(TryRecvError::Empty) if run.simulated.is_some() && run.cancel.is_cancelled() => {
-                            changed = true;
-                            ended = Some(Err(GenError::Model(ModelCliError::cancelled())));
-                            break;
-                        }
-                        Err(TryRecvError::Empty) => break,
-                        // A worker that is gone without an end (it panicked, or there never was one): the run is over.
-                        Err(TryRecvError::Disconnected) => {
-                            changed = true;
-                            ended = Some(Err(if run.cancel.is_cancelled() { GenError::Model(ModelCliError::cancelled()) } else { GenError::Other("The generator stopped without an answer.".to_owned()) }));
-                            break;
-                        }
+            // A headless run (a scene) steps its clock faster than a worker runs, so the poll gives the worker a moment to say something
+            // before it goes on: what a script presses and `--at` stops at is then where the run really is.
+            let mut wait = crate::scenes::requested() && self.change_all_mut(&id).is_some_and(|v| matches!(&v.generation.state, State::Running { worker, .. } if worker.simulated.is_none()));
+            while let Some(v) = self.change_all_mut(&id) {
+                let State::Running { worker, .. } = &v.generation.state else { break };
+                match worker.look(std::mem::take(&mut wait)) {
+                    Look::Said(p) => {
+                        changed = true;
+                        v.generation.send(Event::Said(p));
                     }
+                    Look::Ended(result) => {
+                        changed = true;
+                        ended = Some(result);
+                        break;
+                    }
+                    Look::Nothing => break,
                 }
             }
             match ended {
@@ -334,19 +368,70 @@ impl Rundr {
         rundr_explain::store::read_walkthrough(dir, index)
     }
 
-    /// A run ended with `result`: what the view shows, and the toast.
+    /// A run ended with `result`: the machine says what it left, and what it asks for is done here: what the view shows, and the toast.
     fn generation_ended(&mut self, id: &str, result: Result<Outcome, GenError>) {
-        let Some(v) = self.change_all_mut(id) else { return };
-        v.generation.run = None;
-        let outcome = match result {
-            Ok(outcome) => outcome,
-            // A file appeared since the view looked: the view takes it up, and the person is asked, as they are for any file. A run is
-            // never started again from here: only a walkthrough that was read and installed goes back to `change_generate`, which then
-            // asks (a view with a walkthrough never starts without the person's say). A file that cannot be read (a link to nothing, a
-            // folder, no permission, or one that was set aside as damaged) says so, naming it, and stops.
-            Err(GenError::Existing { path, .. }) => {
-                let found = self.walkthrough_in(id, path.parent());
-                match found {
+        let ending = match &result {
+            Ok(outcome) => match outcome.status {
+                Status::Walkthrough => Ending::Written,
+                Status::Summary => Ending::Summary(outcome.reasons.clone()),
+                Status::KeptExisting => Ending::Kept(outcome.reasons.clone()),
+            },
+            Err(GenError::Existing { .. }) => Ending::Existing,
+            Err(GenError::Model(err)) if err.reason == Reason::Cancelled => Ending::Cancelled,
+            Err(GenError::Model(err)) => Ending::Model(err.clone()),
+            Err(GenError::Other(_)) => Ending::Other,
+        };
+        for effect in self.generation_send(id, Event::Ended(ending)) {
+            match (effect, &result) {
+                (Effect::Install, Ok(outcome)) => {
+                    let written = self.walkthrough_in(id, Path::new(&outcome.path).parent()).ok().flatten();
+                    let Some(v) = self.change_all_mut(id) else { return };
+                    v.install_walkthrough(written);
+                    v.mode = Mode::Walkthrough;
+                    v.seq.reset();
+                    v.search.open = false;
+                    v.reset_layers();
+                    v.unwatch();
+                    if let Some(ui) = self.ui.change.get_mut(id) {
+                        ui.mode = Mode::Walkthrough;
+                    }
+                    self.save_ui();
+                    // The player opens by itself; the toast says who made it (the title is one line and cut, so the CLI is there and the model, which
+                    // can be long, is the body's first words) and, with the model setting, what did not reach it.
+                    let notes = outcome.notes.join(" ");
+                    let body = [outcome.model.as_ref().map(|m| format!("Model {m}.")), Some(notes).filter(|n| !n.is_empty())].into_iter().flatten().collect::<Vec<_>>().join(" ");
+                    self.toast(format!("Walkthrough made with {}", cli_word(outcome.cli)), body, false, None);
+                }
+                (Effect::SaySummary, Ok(outcome)) => {
+                    let written = self.walkthrough_in(id, Path::new(&outcome.path).parent()).ok().flatten();
+                    if let Some(v) = self.change_all_mut(id) {
+                        v.install_walkthrough(written);
+                    }
+                    let body = format!("The answer of {} failed its checks twice, so there are no steps. The reasons are in the view. {}", ran_with(outcome), outcome.notes.join(" "));
+                    self.toast("Only a walkthrough summary was made", body.trim_end().to_owned(), true, None);
+                }
+                (Effect::SayKept, Ok(outcome)) => {
+                    let body = format!("The new answer of {} failed its checks twice, so the current walkthrough was kept. The reasons are in the view. {}", ran_with(outcome), outcome.notes.join(" "));
+                    self.toast("The walkthrough is unchanged", body.trim_end().to_owned(), true, None);
+                }
+                (Effect::SayContradiction, _) => self.toast("Could not generate a walkthrough", "The generator said it kept a walkthrough that was not there, so nothing was changed.", true, None),
+                (Effect::SayFailed, Err(GenError::Model(err))) => {
+                    let (title, body) = failure_words(err);
+                    self.toast(title, body, true, None);
+                    // The toast goes in a few seconds and its title is one line: the view keeps the whole reason (`State::Failed`), with the way to the fix. What the
+                    // card said it would use may be what failed, so it is found again.
+                    self.forget_walk_plan();
+                }
+                (Effect::SayCancelled, Err(GenError::Model(err))) => {
+                    let (title, body) = failure_words(err);
+                    self.toast(title, body, false, None);
+                }
+                (Effect::SayOther, Err(GenError::Other(message))) => self.toast("Could not generate a walkthrough", message.clone(), true, None),
+                // A file appeared since the view looked: the view takes it up, and the person is asked, as they are for any file. A run is
+                // never started again from here: only a walkthrough that was read and installed goes back to `change_generate`, which then
+                // asks (a view with a walkthrough never starts without the person's say). A file that cannot be read (a link to nothing, a
+                // folder, no permission, or one that was set aside as damaged) says so, naming it, and stops.
+                (Effect::Adopt, Err(GenError::Existing { path, .. })) => match self.walkthrough_in(id, path.parent()) {
                     Ok(Some(found)) => {
                         if let Some(v) = self.change_all_mut(id) {
                             v.install_walkthrough(Some(found));
@@ -357,59 +442,9 @@ impl Rundr {
                     }
                     Ok(None) => self.toast("A walkthrough file is there but could not be used", format!("{} could not be read as a walkthrough (it may have been set aside as damaged). Press Generate walkthrough again to make a new one.", path.display()), true, None),
                     Err(e) => self.toast("A walkthrough file is there but could not be read", format!("{}: {e}. Remove or fix it, then generate again.", path.display()), true, None),
-                }
-                return;
-            }
-            Err(GenError::Model(err)) => {
-                let (title, body) = failure_words(&err);
-                let failed = err.reason != Reason::Cancelled;
-                self.toast(title, body, failed, None);
-                if failed {
-                    // The toast goes in a few seconds and its title is one line: the view keeps the whole reason, with the way to the fix. What the
-                    // card said it would use may be what failed, so it is found again.
-                    if let Some(v) = self.change_all_mut(id) {
-                        v.generation.last = Some(Last::Failed(err));
-                    }
-                    self.forget_walk_plan();
-                }
-                return;
-            }
-            Err(GenError::Other(message)) => {
-                self.toast("Could not generate a walkthrough", message, true, None);
-                return;
-            }
-        };
-        let written = self.walkthrough_in(id, Path::new(&outcome.path).parent()).ok().flatten();
-        let (who, notes) = (ran_with(&outcome), outcome.notes.join(" "));
-        let Some(v) = self.change_all_mut(id) else { return };
-        match outcome.status {
-            Status::Walkthrough => {
-                v.generation.last = None;
-                v.install_walkthrough(written);
-                v.mode = Mode::Walkthrough;
-                v.seq.reset();
-                v.search.open = false;
-                v.reset_layers();
-                v.unwatch();
-                if let Some(ui) = self.ui.change.get_mut(id) {
-                    ui.mode = Mode::Walkthrough;
-                }
-                self.save_ui();
-                // The player opens by itself; the toast says who made it (the title is one line and cut, so the CLI is there and the model, which
-                // can be long, is the body's first words) and, with the model setting, what did not reach it.
-                let body = [outcome.model.as_ref().map(|m| format!("Model {m}.")), Some(notes).filter(|n| !n.is_empty())].into_iter().flatten().collect::<Vec<_>>().join(" ");
-                self.toast(format!("Walkthrough made with {}", cli_word(outcome.cli)), body, false, None);
-            }
-            Status::Summary => {
-                v.generation.last = Some(Last::Checks { reasons: outcome.reasons, kept: false });
-                v.install_walkthrough(written);
-                let body = format!("The answer of {who} failed its checks twice, so there are no steps. The reasons are in the view. {notes}");
-                self.toast("Only a walkthrough summary was made", body.trim_end().to_owned(), true, None);
-            }
-            Status::KeptExisting => {
-                v.generation.last = Some(Last::Checks { reasons: outcome.reasons, kept: true });
-                let body = format!("The new answer of {who} failed its checks twice, so the current walkthrough was kept. The reasons are in the view. {notes}");
-                self.toast("The walkthrough is unchanged", body.trim_end().to_owned(), true, None);
+                },
+                // The machine asks for each of these only with the outcome it was told of, and the other effects belong to other events.
+                _ => {}
             }
         }
     }
@@ -420,19 +455,21 @@ impl Rundr {
     pub fn change_generate_stop_all(&mut self) {
         let deadline = Instant::now() + QUIT_WAIT;
         for v in self.changes.values_mut().map(ChangeView::all_mut) {
-            let Some(run) = v.generation.run.take() else { continue };
-            run.cancel.cancel();
-            if run.simulated.is_some() {
-                continue;
-            }
-            loop {
-                let left = deadline.saturating_duration_since(Instant::now());
-                match run.rx.recv_timeout(left) {
-                    Ok(Msg::Progress(_)) => {}
-                    Ok(Msg::Done(_)) | Err(RecvTimeoutError::Disconnected | RecvTimeoutError::Timeout) => break,
+            for effect in v.generation.send(Event::Dropped) {
+                let Effect::Release(worker) = effect else { continue };
+                worker.cancel.cancel();
+                if worker.simulated.is_some() {
+                    continue;
                 }
+                loop {
+                    let left = deadline.saturating_duration_since(Instant::now());
+                    match worker.rx.recv_timeout(left) {
+                        Ok(Msg::Progress(_)) => {}
+                        Ok(Msg::Done(_)) | Err(RecvTimeoutError::Disconnected | RecvTimeoutError::Timeout) => break,
+                    }
+                }
+                worker.cancel.kill_and_clean();
             }
-            run.cancel.kill_and_clean();
         }
     }
 }

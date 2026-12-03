@@ -58,7 +58,7 @@ fn a_mode_key_a_press_an_overlay_and_a_search_are_not_movement_and_end_the_one_t
     let others: [(&str, Go); 5] = [
         ("a mode key and back", |s, tx| keys(s, tx, &["1", "2"])),
         ("a press on a line", |s, tx| s.change_press(4, tx)),
-        ("a dialog", |s, _| s.overlays.push(crate::state::Overlay::Help)),
+        ("a dialog", |s, _| s.open_overlay(crate::state::Overlay::Help)),
         ("the search", |s, tx| keys(s, tx, &["/"])),
         ("the notes list", |s, tx| keys(s, tx, &[" ", "n"])),
     ];

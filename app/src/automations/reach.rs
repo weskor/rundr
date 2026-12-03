@@ -169,7 +169,7 @@ impl Rundr {
             queue.push_back(Input::Sent { workspace, now: self.autos_now(), result: Err("its size is not known yet".to_owned()) });
             return;
         };
-        let facts = crate::terms::display_facts(&crate::theme::terminal_config(&self.settings, self.dark()));
+        let facts = crate::terms::display_facts(&crate::look::terminal_config(&self.settings, self.dark()));
         self.auto_work("rundr-automation-type", move || {
             let result = core.type_once(&terminal, cols, rows, facts, &bytes).map_err(|e| format!("{e:#}"));
             Box::new(move |now| Input::Sent { workspace, now, result })
@@ -197,7 +197,7 @@ impl Rundr {
             queue.push_back(Input::Screen { workspace, now: self.autos_now(), terminal, result: Err("its size is not known yet".to_owned()) });
             return;
         };
-        let facts = crate::terms::display_facts(&crate::theme::terminal_config(&self.settings, self.dark()));
+        let facts = crate::terms::display_facts(&crate::look::terminal_config(&self.settings, self.dark()));
         self.auto_work("rundr-automation-read", move || {
             let result = core.observe_paint(&terminal, cols, rows, facts).map(|paint| screen_of(rundr_term::snapshot_of(&paint, cols, rows))).map_err(|e| format!("{e:#}"));
             Box::new(move |now| Input::Screen { workspace, now, terminal, result })

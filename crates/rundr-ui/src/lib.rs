@@ -1,0 +1,21 @@
+//! The UI foundation: what every feature of rundr draws with and none of them owns (layer `ui` of `docs/architecture.md`, under `crates/features/*` and `app/`).
+//!
+//! - [`theme`]: the colour themes' tokens (`pal`, `kit`, the accent, the status colours, the space tiles) for the theme in force on the thread.
+//! - [`scrolls`]: the scroller (gutter, pill, cue) every scrolling surface is built with.
+//! - [`progress_row`]: the one row a fraction is shown with.
+//! - [`widgets`]: keycaps, elevation, the modal and presence transitions, centring, tooltips and the busy ring.
+//! - [`buttons`]: the 28 pt text, ghost and icon buttons of the bars and dialogs.
+//! - [`dialog`]: the dialog presets (`Spec`, `layer`, `cancel`, `primary`) and the keys of a dialog's body, generic over the window's state ([`dialog::DialogHost`]).
+//! - [`fuzzy`]: the match every list filtered by typing ranks with.
+//!
+//! Nothing here reads the window's state, the settings or the terminal; a feature crate depends on this one and on no other feature.
+
+#![forbid(unsafe_code)]
+
+pub mod buttons;
+pub mod dialog;
+pub mod fuzzy;
+pub mod progress_row;
+pub mod scrolls;
+pub mod theme;
+pub mod widgets;

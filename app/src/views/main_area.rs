@@ -220,8 +220,8 @@ fn pane(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, n: &Node, content: &Content, tab
         Content::Context { .. } | Content::Agent { .. } => Some(placeholder(k, "layout block", "This block belongs to a herdr-app window layout; rundr doesn't draw it.")),
     };
     let dark = k.dark;
-    let bg = crate::theme::terminal_theme(dark, 1.0).bg;
-    let fill = crate::theme::color_of(bg);
+    let bg = crate::look::terminal_theme(dark, 1.0).bg;
+    let fill = crate::look::color_of(bg);
     let id = address.map_or_else(|| format!("pane-{}", n.id), flight_id);
     let mut frame = col()
         .key(if lifted { format!("hole-{}", n.id) } else { format!("pane-{}", n.id) })

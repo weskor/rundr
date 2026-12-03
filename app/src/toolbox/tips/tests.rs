@@ -127,13 +127,13 @@ fn a_hidden_window_is_not_use_and_a_dialog_keeps_the_card_away() {
     assert!(!use_for(&mut s, &clock, 3 * HOUR), "hours hidden are not an hour of use");
     s.toolbox.tips.set_shown(true);
     assert!(!use_for(&mut s, &clock, HOUR - 4 * CHECK_MS));
-    s.overlays.push(crate::state::Overlay::Help);
+    s.open_overlay(crate::state::Overlay::Help);
     assert!(!use_for(&mut s, &clock, 3 * HOUR), "never over a dialog");
     assert!(cards(&s).is_empty());
     s.overlays.clear();
     assert!(use_for(&mut s, &clock, 2 * CHECK_MS));
     // A dialog opening over it takes it away; closing the dialog brings the same card back.
-    s.overlays.push(crate::state::Overlay::Help);
+    s.open_overlay(crate::state::Overlay::Help);
     assert!(use_for(&mut s, &clock, 2 * CHECK_MS));
     assert!(cards(&s).is_empty());
     s.overlays.clear();

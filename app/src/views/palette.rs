@@ -7,6 +7,7 @@
 
 use super::keycaps;
 use crate::change::next::files::{LIST_MAX, SEARCH_ROW, WIDTH, place};
+use crate::overlay::machine::Kind;
 use crate::state::Rundr;
 use opencode_search::fuzzysort::{self, Target};
 use opencode_ui::palette::Pal;
@@ -146,7 +147,7 @@ pub fn entries(s: &Rundr) -> Vec<Entry> {
 impl Rundr {
     /// Chooses an entry: the palette closes, then it runs. A command is remembered as the latest one run.
     pub fn choose_palette(&mut self, pick: Pick, tx: &mut Tx) {
-        self.close_overlay();
+        self.finish_overlay(Kind::Palette);
         match pick {
             Pick::Action(a) => {
                 self.ui.recent.retain(|r| r != &a);
@@ -171,7 +172,7 @@ impl Rundr {
         let shown = visible(&all, &self.palette.edit.text, &self.ui.recent);
         let active = self.palette.active.min(shown.len().saturating_sub(1));
         if ev.key == Key::Escape {
-            self.close_overlay();
+            self.cancel_overlay(Kind::Palette);
             return true;
         }
         if ev.mods.alt || ev.mods.logo {
@@ -272,7 +273,7 @@ pub fn build(s: &Rundr, k: &Kit, layer: &mut Vec<El>) {
         .child(popover::search_row(p, "palette-search", field, Vec::new()))
         .child(crate::scrolls::bar(p, list.build("palette-list", list_h.clamp(LIST.row_h, LIST_MAX))));
     if narrow {
-        layer.extend(opencode_ui::sheet::sheet::<Rundr>(p, "palette-sheet", false, 0.0, win[1], content, |s: &mut Rundr, _tx: &mut Tx| s.close_overlay()));
+        layer.extend(opencode_ui::sheet::sheet::<Rundr>(p, "palette-sheet", false, 0.0, win[1], content, |s: &mut Rundr, _tx: &mut Tx| s.cancel_overlay(Kind::Palette)));
         return;
     }
     let surface = popover::surface::<Rundr>(p, LIST, "palette", "Command palette")
@@ -281,7 +282,7 @@ pub fn build(s: &Rundr, k: &Kit, layer: &mut Vec<El>) {
         .max_h(max_h)
         .shrink()
         .clip_rounded(LIST.radius())
-        .modal(true, |s: &mut Rundr| s.close_overlay())
+        .modal(true, |s: &mut Rundr| s.cancel_overlay(Kind::Palette))
         .child(content);
     layer.extend(opencode_ui::widgets::modal("palette", p, surface, Some(top)));
 }

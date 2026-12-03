@@ -403,7 +403,7 @@ impl Rundr {
             TerminalChange::Keep { space, tab, pane, name, target, axis } => {
                 // The peek showing it closes with the answer, whatever it is; when the pane
                 // arrives the card flies into it.
-                self.overlays.retain(|o| !matches!(o, Overlay::Peek { address: a } if *a == address));
+                self.finish_peek(&address);
                 if !self.live.contains_key(&address) {
                     return;
                 }
@@ -1254,7 +1254,7 @@ mod tests {
         // arguments or no core included, came from the command's own code.
         let (mut s, _home) = state("table");
         let mut tx = Tx::default();
-        for c in commands::COMMANDS {
+        for c in commands::all() {
             s.reply = None;
             s.dispatch(c.name, &json!({}), false, &mut tx);
             let answer = s.reply.take().unwrap_or_else(|| json!({ "ok": true }));

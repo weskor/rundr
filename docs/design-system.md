@@ -9,14 +9,17 @@ rundr is drawn with [rune](https://github.com/anomalyco/rune) in OpenCode's desi
   (`FocusExt`), **dialog presets** (`DialogSize`) and the **47 colour themes** (`themes`, `palette`).
 - **`rune-theme-opencode`** has the icons (`icons`, the file badges `file_icons`, the tree glyphs `tree_icons`) and the default
   tokens. rundr does not call `rune_theme_opencode::kit` any more: the colour of the whole window comes from **`theme::kit(dark)`**
-  and **`theme::pal(dark)`** (`app/src/theme.rs`), OpenCode's `Pal` and the kit built from it for the theme in force
+  and **`theme::pal(dark)`** (`crates/rundr-ui/src/theme.rs`), OpenCode's `Pal` and the kit built from it for the theme in force
   (`settings.json`'s `color_theme`, any of OpenCode's 47 by id, each with a light and a dark half). `k.c.*` (colours), `k.ty.*`
   (type), `k.radius.*`, `k.elevation.*` and `k.motion.*` are that kit's. rundr follows the system appearance unless the settings
   force one, so every surface has a light and a dark look in every theme.
 
 The look comes from the kit and the chosen theme. What rundr adds is its information (spaces, agents, panes) and the terminal
-itself: its ground, ink, cursor and selection are the theme's (`theme::terminal_theme`), its 16 ANSI colours rundr's own
-(`theme::ANSI_*`, tabulated against every theme in "Colour themes" below).
+itself: its ground, ink, cursor and selection are the theme's (`look::terminal_theme`, `app/src/look.rs`), its 16 ANSI colours rundr's own
+(`theme::ansi_set`, tabulated against every theme in "Colour themes" below).
+
+Where the code is: the foundation every feature draws with is the crate `crates/rundr-ui` (`theme`, `scrolls`, `progress_row`, `widgets`, `buttons`, `dialog`, `fuzzy`; see `docs/architecture.md`, "Crate map"). Below, `theme.rs`, `scrolls.rs` and
+`progress_row.rs` are its modules, `change::next::dialog` (the dialog presets: `Spec`, `layer`, `cancel`, `primary`) is `rundr_ui::dialog` and the buttons of `change::next::frame` are `rundr_ui::buttons`; the app mounts them under the old paths.
 
 ## Surfaces
 
@@ -1410,6 +1413,12 @@ document: controls (button, icon button, text input and area, switch, segmented 
 
 Behaviour with modes or phases is one explicit state machine, one `State` enum and one pure `step` ([`docs/architecture.md`](architecture.md), "Explicit state machines", with the
 list of the machines). A view reads its look off the state and never keeps a second flag beside it.
+
+**Overlays and where the keyboard goes** (`app/src/overlay/machine.rs`): the dialogs, the palette, the keys help, the peek and the previews are the layers of one stack. Opening one records what
+held the keyboard; closing it by Escape, the cross, a press outside or its Cancel gives the keyboard back to that control, or to the view's root (`host::SINK`, which takes no key) when the control
+has gone from the window, never to a neighbour that would act on Enter or Space. A close that did the work (a confirm that ran its command, a send that ended) asks for nothing: the work says
+where the keyboard goes. What a command of the palette or a drawn menu opens goes back to where the palette or menu was opened from. Every footer button of a dialog takes focus (Tab reaches it,
+Space presses it); the one a dialog opens on is its Cancel, and Enter on it does nothing.
 
 In a Since view (`Since agent stopped`, `Since you last looked`) the toolbar's source label is whole at 1280 and at 1000 wide: the totals (`+n −n`) move from the tree half to the
 diff half, after the file index, and the tree half is as wide as the label needs (`review.rs::left_cell`), so the label is never cut to `Since stop`.

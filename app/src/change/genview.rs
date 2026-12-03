@@ -3,7 +3,8 @@
 //! with a "Cancel" button either way), the header's icon button once a walkthrough exists, and the notice a run that failed its
 //! checks leaves. Kit tokens and components only.
 
-use super::generate::{Last, asked, phase_label};
+use super::generate::machine::{Event, State};
+use super::generate::{asked, phase_label};
 use super::ChangeView;
 use super::layout::{self, control, space, ty};
 use crate::state::Rundr;
@@ -11,7 +12,7 @@ use crate::views;
 use rune::{El, Tx, col, el, icon, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Kit};
 use rune_theme_opencode::icons as ic;
-use super::plan::PlanState;
+use super::plan::Card;
 use rundr_explain::generator::Phase;
 use rundr_explain::generator::llm::ModelCliError;
 use serde_json::Value;
@@ -63,15 +64,15 @@ fn cancel(k: &Kit) -> El {
 /// The phases a run has been through, in order, the one it is in last. After the last one said the rest of the way is shown dim: the
 /// write, which every run that ends well ends with.
 fn rows(v: &ChangeView) -> Vec<(String, Mark)> {
-    let Some(run) = v.generation.run.as_ref() else { return Vec::new() };
+    let Some(seen) = v.generation.seen() else { return Vec::new() };
     let mut out: Vec<(String, Mark)> = Vec::new();
-    for (i, p) in run.seen.iter().enumerate() {
-        out.push((phase_label(p), if i + 1 == run.seen.len() { Mark::Now } else { Mark::Done }));
+    for (i, p) in seen.iter().enumerate() {
+        out.push((phase_label(p), if i + 1 == seen.len() { Mark::Now } else { Mark::Done }));
     }
     if out.is_empty() {
         out.push(("Resolve the change".to_owned(), Mark::Now));
     }
-    if !run.seen.iter().any(|p| p.phase == Phase::Write) {
+    if !seen.iter().any(|p| p.phase == Phase::Write) {
         out.push(("Write the walkthrough".to_owned(), Mark::Later));
     }
     out
@@ -80,7 +81,7 @@ fn rows(v: &ChangeView) -> Vec<(String, Mark)> {
 /// Who the run asks, for the card's sentence: the CLI and model the model call named (`claude`, `omp (anthropic/claude-sonnet-5-5)`), or what the
 /// plan says will be used (`Auto: omp · anthropic/claude-sonnet-5-5`) before the call, or "The model" where neither is known.
 pub fn who(s: &Rundr, v: &ChangeView) -> String {
-    let call = v.generation.run.as_ref().and_then(|run| run.seen.iter().rev().find(|p| p.phase == Phase::Call));
+    let call = v.generation.seen().and_then(|seen| seen.iter().rev().find(|p| p.phase == Phase::Call));
     call.map(|p| asked(p).to_owned()).or_else(|| s.walk_plan.ready().map(|plan| plan.label())).unwrap_or_else(|| "The model".to_owned())
 }
 
@@ -134,8 +135,8 @@ pub fn card_extra(v: &ChangeView, k: &Kit) -> El {
 /// moment, not a notice: it is not a chip) with where the run is, and "Cancel".
 pub fn running_strip(v: &ChangeView, k: &Kit) -> Option<El> {
     let c = &k.c;
-    let run = v.generation.run.as_ref()?;
-    let label = run.seen.last().map_or_else(|| "Resolve the change".to_owned(), phase_label);
+    let seen = v.generation.seen()?;
+    let label = seen.last().map_or_else(|| "Resolve the change".to_owned(), phase_label);
     let strip = row()
         .key("change-generating")
         .w_full()
@@ -158,19 +159,10 @@ pub fn running_strip(v: &ChangeView, k: &Kit) -> Option<El> {
 /// it there), so this strip is for the player alone.
 pub fn notice(v: &ChangeView, k: &Kit) -> Option<El> {
     let c = &k.c;
-    let body: El = match v.generation.last.as_ref()? {
-        Last::Checks { reasons, kept } => {
-            let head = if *kept { "The new answer failed its checks twice, so the walkthrough was kept as it was." } else { "The answer failed its checks twice, so this is a summary." };
-            let mut body = col().key("generate-notice-body").grow(1.0).min_w(0.0).gap(space::XS).child(text(head).font(ty::card_title(k)).color(c.text_muted).key("head").wrap());
-            for (i, r) in reasons.iter().take(4).enumerate() {
-                body = body.child(text(r.clone()).font(ty::caption(k)).color(c.text_faint).key(format!("reason-{i}")).wrap());
-            }
-            if reasons.len() > 4 {
-                body = body.child(text(format!("and {} more", reasons.len() - 4)).font(k.ty.small).color(c.text_faint).key("more"));
-            }
-            body
-        }
-        Last::Failed(error) if !v.steps().is_empty() => col()
+    let body: El = match &v.generation.state {
+        State::Summary { reasons } => reasons_notice(k, "The answer failed its checks twice, so this is a summary.", reasons),
+        State::Kept { reasons } => reasons_notice(k, "The new answer failed its checks twice, so the walkthrough was kept as it was.", reasons),
+        State::Failed(error) if !v.steps().is_empty() => col()
             .key("generate-notice-body")
             .grow(1.0)
             .min_w(0.0)
@@ -178,7 +170,7 @@ pub fn notice(v: &ChangeView, k: &Kit) -> Option<El> {
             .child(text("The walkthrough could not be made again, so the current one was kept.").font(ty::card_title(k)).color(c.text_muted).key("head").wrap())
             .child(text(error.explain()).font(k.ty.small).color(c.text_base).key("generate-failure-reason").wrap().selectable(true))
             .child(failure_actions(k, ControlSize::Small)),
-        Last::Failed(_) => return None,
+        _ => return None,
     };
     let dismiss = IconButton::new(&ic::XMARK_SMALL)
         .control_size(ControlSize::Regular)
@@ -186,7 +178,7 @@ pub fn notice(v: &ChangeView, k: &Kit) -> Option<El> {
         .label("Dismiss")
         .on_press_tx(|s: &mut Rundr, _tx: &mut Tx| {
             if let Some(v) = s.change_front().map(str::to_owned).and_then(|id| s.changes.get_mut(&id)) {
-                v.generation.last = None;
+                v.generation.send(Event::Dismiss);
             }
         })
         .build(k)
@@ -203,6 +195,19 @@ pub fn notice(v: &ChangeView, k: &Kit) -> Option<El> {
             .child(body)
             .child(views::tip(dismiss, "Dismiss")),
     )
+}
+
+/// What a run that failed its checks left: the sentence, and the reasons under it (four, then "and N more").
+fn reasons_notice(k: &Kit, head: &str, reasons: &[String]) -> El {
+    let c = &k.c;
+    let mut body = col().key("generate-notice-body").grow(1.0).min_w(0.0).gap(space::XS).child(text(head.to_owned()).font(ty::card_title(k)).color(c.text_muted).key("head").wrap());
+    for (i, r) in reasons.iter().take(4).enumerate() {
+        body = body.child(text(r.clone()).font(ty::caption(k)).color(c.text_faint).key(format!("reason-{i}")).wrap());
+    }
+    if reasons.len() > 4 {
+        body = body.child(text(format!("and {} more", reasons.len() - 4)).font(k.ty.small).color(c.text_faint).key("more"));
+    }
+    body
 }
 
 /// The key a script presses "Choose model…" by, and "Try again".
@@ -274,9 +279,9 @@ pub fn failure_text(s: &Rundr, error: &ModelCliError, k: &Kit) -> El {
 /// spinner says so; where nothing can be used the reason is the card's, in full, as a failed run's is. Nothing before the first look (a scene).
 pub fn plan_line(s: &Rundr, k: &Kit) -> Option<El> {
     let c = &k.c;
-    match &s.walk_plan.state {
-        PlanState::Idle => None,
-        PlanState::Loading => Some(
+    match s.walk_plan.card() {
+        Card::Idle => None,
+        Card::Loading => Some(
             row()
                 .key("walk-plan")
                 .h(control::REGULAR)
@@ -286,7 +291,7 @@ pub fn plan_line(s: &Rundr, k: &Kit) -> Option<El> {
                 .child(views::spinner(k, layout::icon::SMALL))
                 .child(text("Checking which model will be used\u{2026}").font(k.ty.ui).color(c.text_faint).single_line()),
         ),
-        PlanState::Ready(plan) => {
+        Card::Ready(plan) => {
             let label = plan.label();
             Some(
                 row()
@@ -298,7 +303,7 @@ pub fn plan_line(s: &Rundr, k: &Kit) -> Option<El> {
                     .child(text(label).font(ty::row_title(k, true)).color(c.text_base).key("walk-plan-label").wrap().selectable(true)),
             )
         }
-        PlanState::Failed(error) => Some(
+        Card::Failed(error) => Some(
             col()
                 .key("walk-plan")
                 .gap(space::SM)

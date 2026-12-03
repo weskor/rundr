@@ -49,7 +49,6 @@ impl Rundr {
         let workspace = self.why_workspace(address);
         let now = self.autos_now();
         let window_copy = self.terms.values().find(|t| t.address == address).map(|slot| crate::automations::screen_of(slot.term.snapshot()));
-        self.overlays.retain(|o| !matches!(o, Overlay::WhyTerminal));
         self.open_overlay(Overlay::WhyTerminal);
         if let Some(screen) = window_copy {
             self.why = Panel::Looking { address: address.to_owned(), workspace, first: Ok(screen), due: now + BETWEEN };
@@ -111,7 +110,7 @@ impl Rundr {
 
     pub fn why_close(&mut self) {
         self.why = Panel::Closed;
-        self.overlays.retain(|o| !matches!(o, Overlay::WhyTerminal));
+        self.cancel_overlay(crate::overlay::machine::Kind::WhyTerminal);
     }
 
     /// The palette's command: what rundr sees in the terminal that has the keyboard.

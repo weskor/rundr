@@ -28,7 +28,7 @@ pub use machine::{Effect, Event, State, step};
 mod window_tests;
 
 /// Under this many points of window width the layout is narrow (OpenCode's 768, `features/narrow/src/machine.rs`).
-pub const BREAKPOINT: f32 = 768.0;
+pub const BREAKPOINT: f32 = rundr_ui::dialog::BREAKPOINT;
 /// The least width a pane gets while panes share the window: 360 points are about 44 columns of the 13 pt terminal font, where a shell's prompt and an agent's
 /// lines still fit. Panes that would get less are shown one at a time.
 pub const PANE_MIN_W: f32 = 360.0;

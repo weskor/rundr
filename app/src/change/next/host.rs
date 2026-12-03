@@ -168,6 +168,8 @@ impl Rundr {
             // element, which is a place for focus to rest and takes no key, is a request already made, so none of that happens.
             tx.focus(SINK, false);
             pick(s, id, tx);
+            // What the pick opened goes back to where the menu left the keyboard (`overlay::machine`).
+            s.overlays_opened_from(crate::overlay::machine::Back::Root);
         });
     }
 
@@ -176,7 +178,12 @@ impl Rundr {
     pub fn context_menu(&mut self, menu: Menu, at: [f32; 2], tx: &mut Tx, pick: impl FnOnce(&mut Rundr, Option<&str>, &mut Tx) + 'static) {
         self.oc.clock = tx.clock();
         let zoom = self.settings.zoom.max(0.1);
-        popup::open_drawn(self, menu, (at[0] / zoom, at[1] / zoom), tx, pick);
+        // Where the keyboard was when the menu opened is where an overlay the pick opens gives it back to (the popup hands it there too, as the pick is done).
+        let was = crate::overlay::machine::opener_of(tx.focused().map(str::to_owned));
+        popup::open_drawn(self, menu, (at[0] / zoom, at[1] / zoom), tx, move |s: &mut Rundr, id: Option<&str>, tx: &mut Tx| {
+            pick(s, id, tx);
+            s.overlays_opened_from(was);
+        });
     }
 
     /// Whether one of the window's menus is open.

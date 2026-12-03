@@ -4,9 +4,10 @@
 use super::palette;
 use crate::keys::Section;
 use crate::machine_add::target::State;
+use crate::overlay::machine::Kind;
 use crate::state::{Overlay, Rundr};
 use crate::change::next::dialog::{self, Spec, cancel, primary};
-use crate::change::next::dialogs::window;
+use crate::change::next::dialogs::{focusable, window};
 use crate::change::next::frame::{ghost_button, text_button};
 use crate::theme;
 use opencode_ui::dialog::DialogSize;
@@ -19,7 +20,15 @@ use rune_theme_opencode::icons as ic;
 use serde_json::{Value, json};
 
 pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>) {
-    for o in &s.overlays {
+    // The controls the overlays would give the keyboard back to that this build finds are not in the window (`overlay::machine`, `Back::Root`). The last build before a
+    // turn is the one it hears of: a read of a layout that has not settled yet says "none" once and the view runs again.
+    let missing = s.overlays.openers().into_iter().filter(|key| rune::memo::layout(key).is_none()).map(str::to_owned).collect();
+    s.overlay_openers_missing(missing);
+    // Drawn before any turn read what held the keyboard when they opened (an overlay a worker's answer opened): it is not known any more.
+    if s.overlays.unseen() {
+        s.overlay_drawn.set(true);
+    }
+    for o in s.overlays.iter() {
         match o {
             Overlay::Palette => palette::build(s, k, layer),
             Overlay::Help => layer.extend(crate::change::next::dialogs::help(s, crate::change::next::pal(s))),
@@ -31,7 +40,7 @@ pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>) {
             Overlay::SendReview => layer.extend(crate::change::next::send::dialog(s, crate::change::next::pal(s))),
             Overlay::PasteGuard => layer.extend(crate::term_safety::paste_dialog(s, theme::pal(k.dark))),
             Overlay::LinkConfirm => layer.extend(crate::term_safety::link_dialog(s, theme::pal(k.dark))),
-            Overlay::NewWorktree => layer.extend(crate::worktree_view::dialog(s, crate::change::next::pal(s))),
+            Overlay::NewWorktree => layer.extend(rundr_feature_worktree::view::view(s, crate::change::next::pal(s))),
             Overlay::TellNotes(p) => layer.extend(crate::change::next::tell::dialog(s, crate::change::next::pal(s), p)),
             Overlay::FindFiles => crate::toolbox::find_view::dialog(s, k, layer),
             Overlay::SendRefused => layer.extend(super::send_refused::dialog(s, theme::pal(k.dark))),
@@ -132,11 +141,11 @@ fn machines(s: &Rundr, p: &'static Pal) -> Vec<El> {
                 .child(text(m.state.replace('_', " ")).font(SMALL).color(if m.connected { p.muted } else { p.danger })),
         );
     }
-    let spec = Spec::new("machines", "Machines", DialogSize::Normal, Rundr::close_overlay)
+    let spec = Spec::new("machines", "Machines", DialogSize::Normal, |s: &mut Rundr| s.cancel_overlay(Kind::Machines))
         .own_keys()
         .body(col().key("machines-body").w_full().child(list))
-        .button(cancel(p, "machines-close", "Close", Rundr::close_overlay))
-        .button(primary(p, "machines-add", "Add machine", |s: &mut Rundr, tx: &mut Tx| s.run("machine.add", Value::Null, tx)));
+        .button(focusable(p, cancel(p, "machines-close", "Close", |s: &mut Rundr| s.cancel_overlay(Kind::Machines))))
+        .button(focusable(p, primary(p, "machines-add", "Add machine", |s: &mut Rundr, tx: &mut Tx| s.run("machine.add", Value::Null, tx))));
     dialog::layer(s, p, window(s), spec)
 }
 
@@ -261,7 +270,7 @@ fn add_machine(s: &Rundr, p: &'static Pal) -> Vec<El> {
         })
         // A Mac added by a typed target is in no row above: its note is here, whatever is typed now.
         .children(s.machine_add.macs().filter(|t| !listed.contains(t)).flat_map(|t| add_notes(s, p, t)));
-    let spec = Spec::new("add-machine", "Add a machine", DialogSize::Normal, Rundr::close_overlay).own_keys().body(body).button(cancel(p, "add-machine-close", "Close", Rundr::close_overlay));
+    let spec = Spec::new("add-machine", "Add a machine", DialogSize::Normal, |s: &mut Rundr| s.cancel_overlay(Kind::AddMachine)).own_keys().body(body).button(focusable(p, cancel(p, "add-machine-close", "Close", |s: &mut Rundr| s.cancel_overlay(Kind::AddMachine))));
     dialog::layer(s, p, window(s), spec)
 }
 
@@ -273,10 +282,11 @@ impl Rundr {
     pub(crate) fn commit_prompt(&mut self, command: &str, args: &Value, tx: &mut Tx) {
         let mut args = args.clone();
         args["name"] = json!(self.prompt.text.trim());
-        self.close_overlay();
+        self.finish_overlay(Kind::Prompt);
         self.run(command, args, tx);
     }
 
+    /// Escape in the field of a dialog (the rename prompt, the typed machine): the dialog that has the field closes, whichever it is.
     pub(crate) fn prompt_key(&mut self, ev: &KeyEvent) -> bool {
         if ev.key == Key::Escape {
             self.close_overlay();
@@ -324,14 +334,14 @@ fn peek(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, address: &str) -> [El; 2] {
                 // Going to its pane closes the peek with the move; keeping it as a tab closes the
                 // peek when the tab arrives (`apply_terminal_change`), so the card flies into it.
                 if home {
-                    s.close_overlay();
+                    s.finish_overlay(Kind::Peek);
                 }
                 s.run(if home { "pane.focus" } else { "terminal.keep" }, json!({ "terminal": addr }), tx);
             })
             .build(k)
             .key("peek-keep")
     };
-    let close = IconButton::new(&ic::XMARK_SMALL).variant(IconButtonVariant::GhostMuted).label("Close peek").on_press(|s: &mut Rundr| s.close_overlay()).build(k).key("peek-close");
+    let close = IconButton::new(&ic::XMARK_SMALL).variant(IconButtonVariant::GhostMuted).label("Close peek").on_press(|s: &mut Rundr| s.cancel_overlay(Kind::Peek)).build(k).key("peek-close");
     let close = super::tip(close, "Close peek");
     let mut bar = row()
         .key("peek-bar")
@@ -369,7 +379,7 @@ fn peek(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, address: &str) -> [El; 2] {
         .motion(k.motion.overlay)
         .role("dialog")
         .label("Peek")
-        .modal(true, |s: &mut Rundr| s.close_overlay())
+        .modal(true, |s: &mut Rundr| s.cancel_overlay(Kind::Peek))
         .child(bar)
         .child(body);
     super::modal(k, "peek", None, super::elevate(k, card, &k.elevation.overlay))

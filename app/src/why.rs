@@ -47,7 +47,7 @@ impl Source for CoreSource {
     }
 
     fn paint(&self, address: &str, cols: u16, rows: u16) -> Result<Vec<u8>, String> {
-        let facts = crate::terms::display_facts(&crate::theme::terminal_config(&crate::settings::Settings::default(), true));
+        let facts = crate::terms::display_facts(&crate::look::terminal_config(&crate::settings::Settings::default(), true));
         self.0.observe_paint(address, cols, rows, facts).map_err(|e| format!("{e:#}"))
     }
 }

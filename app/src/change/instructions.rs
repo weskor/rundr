@@ -224,6 +224,6 @@ impl Rundr {
             return;
         }
         self.instructions_read(key);
-        self.close_overlay();
+        self.finish_overlay(crate::overlay::machine::Kind::Instructions);
     }
 }

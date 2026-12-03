@@ -149,7 +149,7 @@ fn the_run_says_which_phase_it_is_in_and_the_generator_was_asked_with_the_librar
         w.s.poll_change_at(1.0, &mut Tx::default());
         w.fake.calls() == 1
     }));
-    let seen: Vec<_> = w.view().generation.run.as_ref().unwrap().seen.iter().map(|p| p.phase).collect();
+    let seen: Vec<_> = w.view().generation.seen().unwrap().iter().map(|p| p.phase).collect();
     assert!(seen.starts_with(&[rundr_explain::generator::Phase::Resolve, rundr_explain::generator::Phase::Diff, rundr_explain::generator::Phase::Call]), "{seen:?}");
     // The library's own guards, which the app passes through: the prompt is on stdin and the model runs with every tool off and no session kept.
     assert!(w.fake.prompt().contains("hunk"), "the diff went to the model");
@@ -320,7 +320,7 @@ fn omp_chosen_in_settings_with_a_model_writes_the_walkthrough_and_the_run_says_w
         w.fake.omp_calls() == 1
     }));
     w.s.poll_change_at(1.1, &mut Tx::default());
-    let labels: Vec<String> = w.view().generation.run.as_ref().unwrap().seen.iter().map(generate::phase_label).collect();
+    let labels: Vec<String> = w.view().generation.seen().unwrap().iter().map(generate::phase_label).collect();
     assert_eq!(labels.last().map(String::as_str), Some("Ask omp (anthropic/claude-fake-1)"), "{labels:?}");
     assert_eq!(genview::who(&w.s, w.view()), "omp (anthropic/claude-fake-1)");
     w.s.change_generate_cancel();
@@ -507,7 +507,7 @@ fn a_run_that_could_not_use_its_cli_leaves_the_whole_reason_on_the_card_with_try
     w.fake.omp_accounts("none");
     w.run("change.generate", Value::Null);
     assert!(w.finish());
-    let Some(generate::Last::Failed(error)) = w.view().generation.last.clone() else { panic!("the view keeps why the run failed") };
+    let generate::machine::State::Failed(error) = &w.view().generation.state else { panic!("the view keeps why the run failed") };
     let text = error.explain();
     for needle in ["omp \u{b7} anthropic/claude-fake-1 could not be used", "no OAuth login for provider anthropic", "the agent directory", "Run `omp login anthropic`"] {
         assert!(text.contains(needle), "{needle:?} is missing from: {text}");
@@ -550,7 +550,7 @@ fn try_again_starts_the_run_again_and_choose_model_is_the_settings_page_at_the_s
     w.fake.omp_accounts("none");
     w.run("change.generate", Value::Null);
     assert!(w.finish());
-    assert!(matches!(w.view().generation.last, Some(generate::Last::Failed(_))));
+    assert!(matches!(w.view().generation.state, generate::machine::State::Failed(_)));
     // Logged in meanwhile: the button runs the same command the first press did, and it works now (nothing was kept of the failure).
     w.fake.omp_accounts("oauth");
     w.fake.omp_set(OmpMode::Answer(good_answer(w.view().index.as_ref().unwrap(), "Made after logging in").to_string(), vec![]));
@@ -565,7 +565,7 @@ fn try_again_starts_the_run_again_and_choose_model_is_the_settings_page_at_the_s
         "the run ended"
     );
     let v = &rt.state.changes["sp1"];
-    assert!(v.generation.last.is_none() && v.walkthrough.as_ref().is_some_and(|x| x.title == "Made after logging in"), "{:?}", v.generation.last);
+    assert!(matches!(v.generation.state, generate::machine::State::Idle) && v.walkthrough.as_ref().is_some_and(|x| x.title == "Made after logging in"), "the run left nothing to say and the walkthrough was made");
     assert_eq!(w.fake.omp_calls(), 1);
     drop(rt);
     // "Choose model…" runs `app.settings` with the section the page scrolls to.
@@ -656,8 +656,9 @@ fn an_answer_that_fails_its_checks_twice_keeps_the_file_and_says_why_and_without
     assert!(w.finish());
     assert_eq!(w.fake.calls(), 2, "one retry");
     assert_eq!(w.sha(), Some(before), "invalid output replaces nothing");
-    let Some(generate::Last::Checks { reasons, kept }) = w.view().generation.last.clone() else { panic!("the state says the answer failed its checks") };
-    assert!(kept && !reasons.is_empty(), "{reasons:?}");
+    let generate::machine::State::Kept { reasons } = &w.view().generation.state else { panic!("the state says the answer failed its checks over the walkthrough that was kept") };
+    let reasons = reasons.clone();
+    assert!(!reasons.is_empty(), "{reasons:?}");
     assert_eq!(w.view().walkthrough.as_ref().map(|x| x.title.as_str()), Some("Keep me"));
     let said = w.toasts();
     assert!(said.iter().any(|t| t.starts_with("The walkthrough is unchanged")), "{said:?}");
@@ -677,7 +678,7 @@ fn an_answer_that_fails_its_checks_twice_keeps_the_file_and_says_why_and_without
     assert!(w2.finish());
     let v = w2.view();
     assert!(v.walkthrough.as_ref().is_some_and(|x| x.kind == WalkthroughKind::Summary) && v.steps().is_empty());
-    assert!(matches!(v.generation.last, Some(generate::Last::Checks { kept: false, .. })));
+    assert!(matches!(v.generation.state, generate::machine::State::Summary { .. }));
     assert!(w2.file().is_file());
 }
 

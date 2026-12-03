@@ -7,7 +7,7 @@
 //! `Rundr.change_picker` is, `change_open_files` opens it and a file chosen opens in the whole-file buffer (`Rundr::change_open_file`). Only the field's text and the
 //! lit row are the `next` view's own (`Rundr.next_files`), since the kit's combobox that holds the classic ones is not drawn here.
 
-use super::super::commitpick::score;
+use rundr_ui::fuzzy::score;
 use super::super::files::Files;
 use super::super::ChangeView;
 use crate::state::Rundr;

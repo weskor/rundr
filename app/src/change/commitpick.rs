@@ -17,6 +17,7 @@ use crate::views;
 use rune::{Color, Cursor, El, GrowthSpec, Key, KeyEvent, ScrollSpec, TextEdit, TextStyle, Tx, col, el, icon, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, Kit, Placement, TextInput, popover, scrim};
 use rune_theme_opencode::icons as ic;
+use rundr_ui::fuzzy::score;
 use serde_json::json;
 
 /// What the first row of the list, and the header's control without a commit, call the whole range.
@@ -170,24 +171,6 @@ pub fn entries(v: &ChangeView, now_ms: u64) -> Vec<Entry> {
         });
     }
     out
-}
-
-/// Case-insensitive subsequence matching, contiguous runs and word starts first: the kit's combobox scoring.
-pub(crate) fn score(query: &str, value: &str) -> Option<i32> {
-    let needle: Vec<char> = query.chars().collect();
-    let (mut n, mut score, mut previous, mut boundary) = (0, 0, false, true);
-    for c in value.to_lowercase().chars() {
-        if n < needle.len() && c == needle[n] {
-            score += 10 + if previous { 12 } else { 0 } + if boundary { 8 } else { 0 };
-            previous = true;
-            n += 1;
-        } else {
-            previous = false;
-            score -= 1;
-        }
-        boundary = !c.is_alphanumeric();
-    }
-    (n == needle.len()).then_some(score)
 }
 
 /// The rows the filter keeps, best match first (the list's own order for an empty filter): a commit matches by its subject or its id.

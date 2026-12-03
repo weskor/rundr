@@ -423,9 +423,10 @@ fn a_walkthrough_written_with_instructions_says_so_in_the_list_with_the_way_to_c
 
 #[test]
 fn a_regeneration_that_failed_leaves_one_row_that_says_the_walkthrough_was_kept() {
-    use super::super::generate::{Gen, Last};
+    use super::super::generate::Gen;
+    use super::super::generate::machine::State;
     let mut s = next("nw-kept", "next-read");
-    s.changes.get_mut("sp1").unwrap().generation = Gen { run: None, last: Some(Last::Checks { reasons: vec!["step s2: its excerpt is not lines 7 to 8 of hunk H2".to_owned()], kept: true }) };
+    s.changes.get_mut("sp1").unwrap().generation = Gen { state: State::Kept { reasons: vec!["step s2: its excerpt is not lines 7 to 8 of hunk H2".to_owned()] } };
     let mut rt = runtime(s, (1280.0, 800.0));
     frames(&mut rt, 6);
     assert!(has(&rt, "walk-kept") && has(&rt, "walk-kept-dismiss"));

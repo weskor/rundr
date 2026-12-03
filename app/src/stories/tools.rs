@@ -126,7 +126,7 @@ fn open_find(s: &mut Rundr) {
     let done = Done { backend: Backend::Rg, truncated: false, timed_out: false, cancelled: false };
     s.toolbox.find = Find::ended("rundr", "/home/dev/rundr".into(), "grep", hits, Run::Done(done));
     s.toolbox.find.case = false;
-    s.overlays.push(Overlay::FindFiles);
+    s.open_overlay(Overlay::FindFiles);
 }
 
 fn find_in_files(ctx: &Ctx, layer: &mut Vec<El>) -> El {

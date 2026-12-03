@@ -6,10 +6,10 @@
 //! components only; the one motion is a node coming in, on the kit's overlay spring (see [`super::diagram`]).
 
 use super::diagram;
-use super::generate::Last;
+use super::generate::machine::State;
 use super::genview;
 use super::pan;
-use super::plan::PlanState;
+use super::plan::Card;
 use super::layout::{self, band, space, ty};
 use super::sizing::{self, Ask, Sizes, CAPTION_LINE, CAPTION_PAD};
 use super::stepstrip;
@@ -75,7 +75,7 @@ fn none_state(s: &Rundr, v: &ChangeView, k: &Kit) -> El {
         let how = ("how", format!("{} is writing it for this change.", genview::who(s, v)), c.text_muted);
         return view::state_card(k, "change-generating-card", "Generating the walkthrough\u{2026}", vec![how], Some(genview::card_extra(v, k)));
     }
-    if let Some(Last::Failed(error)) = &v.generation.last {
+    if let State::Failed(error) = &v.generation.state {
         let after = col().key("after").gap(space::LG).child(genview::failure_text(s, error, k)).child(genview::failure_actions(k, ControlSize::Regular));
         return view::state_card(k, "change-walkthrough-failed", "The walkthrough could not be made", Vec::new(), Some(after));
     }
@@ -85,7 +85,7 @@ fn none_state(s: &Rundr, v: &ChangeView, k: &Kit) -> El {
         after = after.child(plan);
     }
     let mut actions = row().key("generate-actions").gap(space::SM).child(genview::button(k));
-    if matches!(s.walk_plan.state, PlanState::Failed(_)) {
+    if matches!(s.walk_plan.card(), Card::Failed(_)) {
         actions = actions.child(genview::choose_model(k, ControlSize::Regular));
     }
     after = after.child(actions).child(text("Press 2 to read the diff in the meantime.").font(k.ty.ui).color(c.text_faint).key("read").wrap());
@@ -109,7 +109,7 @@ fn summary_state(s: &Rundr, w: &Walkthrough, v: &ChangeView, k: &Kit) -> El {
     if v.generation.running() {
         return view::state_card(k, "change-generating-card", &w.title, paragraphs, Some(col().key("after").gap(space::LG).child(extra).child(genview::card_extra(v, k))));
     }
-    if let Some(Last::Failed(error)) = &v.generation.last {
+    if let State::Failed(error) = &v.generation.state {
         let failed = col().key("failed").gap(space::SM).child(text("The walkthrough could not be made again").font(ty::card_title(k)).color(c.text_muted).key("failed-title")).child(genview::failure_text(s, error, k));
         let after = col().key("after").gap(space::LG).child(extra).child(failed).child(genview::failure_actions(k, ControlSize::Regular));
         return view::state_card(k, "change-walkthrough-summary", &w.title, paragraphs, Some(after));
@@ -119,7 +119,7 @@ fn summary_state(s: &Rundr, w: &Walkthrough, v: &ChangeView, k: &Kit) -> El {
         after = after.child(plan);
     }
     let mut actions = row().key("generate-actions").gap(space::SM).child(genview::button(k));
-    if matches!(s.walk_plan.state, PlanState::Failed(_)) {
+    if matches!(s.walk_plan.card(), Card::Failed(_)) {
         actions = actions.child(genview::choose_model(k, ControlSize::Regular));
     }
     let after = after.child(actions);

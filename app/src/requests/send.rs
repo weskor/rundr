@@ -156,7 +156,7 @@ impl Rundr {
             return;
         }
         self.sends.asked = None;
-        self.overlays.retain(|o| !matches!(o, Overlay::SendRefused));
+        self.finish_overlay(crate::overlay::machine::Kind::SendRefused);
         let now = self.autos_now();
         self.sends_feed(Event::Answer { now, ticket: asked.ticket, answer }, tx);
     }
@@ -166,7 +166,7 @@ impl Rundr {
         if let Some(asked) = self.sends.asked.take() {
             self.sends.gave_up.push(asked.ticket);
         }
-        self.overlays.retain(|o| !matches!(o, Overlay::SendRefused));
+        self.cancel_overlay(crate::overlay::machine::Kind::SendRefused);
     }
 
     /// The person typed in `address`: the machine hears of it at the next poll and asks instead of typing over them.

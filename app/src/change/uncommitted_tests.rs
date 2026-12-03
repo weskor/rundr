@@ -286,10 +286,10 @@ fn a_reload_keeps_the_cursor_on_its_file_and_line_and_the_folded_files_folded() 
     w.put("c.txt", "one\ntwo\n");
     assert!(!w.reload(2.0, false), "nothing is behind until a look says so");
     w.look(3.0);
-    assert!(w.view().all_ref().worktree.behind);
+    assert!(w.view().all_ref().worktree.fresh.behind());
     assert!(w.reload(3.5, false));
     let v = w.view();
-    assert!(!v.all_ref().worktree.behind && v.is_worktree());
+    assert!(!v.all_ref().worktree.fresh.behind() && v.is_worktree());
     assert_eq!(w.cursor_line(), ("a.rs".to_owned(), "fn line_forty() {}".to_owned()), "the same line of the same file");
     let b = w.view().diff.file_index("b.rs").unwrap();
     assert!(w.view().diff.collapsed(b), "the folded file stays folded");
@@ -326,14 +326,14 @@ fn an_open_composer_or_a_selection_postpones_the_reload_and_the_chip_says_so_unt
     w.view_mut().compose_open(Target::Hunk { f, h }, None);
     w.put("c.txt", "one\ntwo\nthree\nfour\nfive\n");
     w.look(3.0);
-    assert!(w.view().all_ref().worktree.behind);
+    assert!(w.view().all_ref().worktree.fresh.behind());
     assert!(!w.reload(3.5, false), "the composer is in the way");
     assert!(w.view().compose.is_some(), "and it is still there");
     // The notice is up: its chip is in the sub-bar (see `notices`).
     assert!(uncommitted::notice(w.view()).is_some());
     // Pressing the chip reads it whatever is open (and the composer's text goes back under its hunk, which is still there).
     assert!(w.reload(4.0, true));
-    assert!(w.view().compose.is_some() && !w.view().all_ref().worktree.behind);
+    assert!(w.view().compose.is_some() && !w.view().all_ref().worktree.fresh.behind());
     assert!(uncommitted::notice(w.view()).is_none(), "no notice once it is read");
     // A selection waits too, and the reload goes ahead on its own once nothing is open.
     w.view_mut().compose_cancel();
@@ -417,16 +417,34 @@ fn nothing_is_asked_while_the_view_is_not_in_front_or_the_window_is_not_active()
     let mut w = window("uc-poll");
     w.s.window_active = false;
     w.s.poll_change_at(50.0, &mut Tx::default());
-    assert!(!w.view().worktree.probing, "an inactive window looks at nothing");
+    assert!(!w.view().worktree.look.looking(), "an inactive window looks at nothing");
     w.s.window_active = true;
     w.s.leave_change(&mut Tx::default());
     w.s.poll_change_at(60.0, &mut Tx::default());
-    assert!(!w.view().worktree.probing, "a view that is not in front looks at nothing");
+    assert!(!w.view().worktree.look.looking(), "a view that is not in front looks at nothing");
     w.s.open_change(None, &mut Tx::default()).unwrap();
     w.s.poll_change_at(70.0, &mut Tx::default());
-    assert!(w.view().worktree.probing, "in front and active, a look is out");
+    assert!(w.view().worktree.look.looking(), "in front and active, a look is out");
     // One look at a time.
     assert!(w.s.begin_uncommitted_probe("sp1").is_none());
+}
+
+#[test]
+fn a_look_that_is_out_when_a_refresh_moves_the_load_on_is_let_go_of_so_the_tree_is_looked_at_again() {
+    use super::refresh::{Newer, drift};
+    let mut w = window("uc-refresh-look");
+    w.s.open_change(None, &mut Tx::default()).unwrap();
+    w.s.poll_change_at(70.0, &mut Tx::default());
+    let asked = w.view().load_id;
+    assert!(w.s.begin_uncommitted_probe("sp1").is_none(), "a look is out");
+    // A refresh begins: the load moves on, and the answer of the look is for the one before.
+    w.s.changes.get_mut("sp1").unwrap().range = drift::State::behind(Newer { base: "0".repeat(40), head: "f".repeat(40), commits: 2 });
+    w.s.begin_refresh().expect("there is a newer range to refresh to");
+    assert_ne!(w.view().load_id, asked);
+    let probe = lib::probe(&w.wt).unwrap();
+    w.s.change_uncommitted_probed("sp1", asked, Ok(probe), 71.0);
+    // The old look's answer was dropped. It was the only thing the view waited for, so another look can be asked for (it used to wait for it for good).
+    assert!(w.s.begin_uncommitted_probe("sp1").is_some(), "the view looks at the tree again");
 }
 
 // ---- the other modes, and the way in from All changes ------------------------------------------------------------------------------

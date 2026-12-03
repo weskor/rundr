@@ -565,7 +565,7 @@ fn row_el(s: &Rundr, v: &ChangeView, l: &Look, k: &Kit, i: usize, r: Row, view_w
         return body;
     }
     // A right-click opens "Open in" for the file and line of the row (a line of the whole-file buffer is its own line).
-    body.on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.change_press(i, tx)).on_secondary_press(move |s: &mut Rundr, press, tx: &mut Tx| crate::open_in::menu::changes(s, crate::open_in::menu::Spot::Row(i), [press.x, press.y], tx))
+    body.on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.change_press(i, tx)).on_secondary_press(move |s: &mut Rundr, press, tx: &mut Tx| crate::hosts::open_in::changes(s, crate::hosts::open_in::Spot::Row(i), [press.x, press.y], tx))
 }
 
 /// A row as [`row_el`] draws it, with no press of its own (the composer has none either): what the Read layout shows of an also-file it unfolds in
@@ -724,9 +724,7 @@ fn changed_badge(l: &Look) -> El {
 /// (the start of every `space …` sequence, the player's play and pause) and `Enter` before the window's keys, which are the view's; so the
 /// button stays out of focus, a press leaves focus where it was, and closing leaves the keys with the view. Every action has its key or a
 /// palette command, and the element keeps its role, label and press action for assistive technology (only the Tab stop and the focus action go).
-pub(crate) fn leaves_keys(button: El) -> El {
-    button.focusable(false).preserve_focus_on_press(true)
-}
+pub(crate) use rundr_ui::buttons::leaves_keys;
 
 fn note_row(v: &ChangeView, l: &Look, f: usize, view_w: f32) -> El {
     let file = &v.diff.files()[f];

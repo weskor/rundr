@@ -156,7 +156,7 @@ fn the_pane_reaches_no_write_api() {
     }
     assert!(seen >= 14, "the pane's sources were read: {seen}");
     // The commands the window offers for the pane are all reads or window state: none names a write.
-    for c in crate::commands::COMMANDS.iter().filter(|c| c.name.starts_with("files.")) {
+    for c in crate::commands::all().filter(|c| c.name.starts_with("files.")) {
         for word in ["save", "write", "delete", "remove", "rename", "create", "edit"] {
             assert!(!c.name.contains(word), "{} names a write", c.name);
         }
@@ -644,7 +644,7 @@ fn q_lets_go_of_what_is_open_first_and_then_closes_the_tab_of_the_pane_and_escap
 fn every_command_the_pane_adds_runs_and_is_in_the_palette() {
     let mut s = state("files-code");
     let palette: Vec<String> = crate::commands::palette_entries().into_iter().map(|(_, a)| a).collect();
-    for c in crate::commands::COMMANDS.iter().filter(|c| c.name.starts_with("files.")) {
+    for c in crate::commands::all().filter(|c| c.name.starts_with("files.")) {
         assert!(palette.iter().any(|a| a == c.name || a.starts_with(&format!("{}:", c.name))), "{} is in the palette", c.name);
     }
     for (name, args) in [

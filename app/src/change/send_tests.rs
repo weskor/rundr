@@ -566,7 +566,7 @@ fn no_bound_key_no_sequence_and_no_palette_command_sends_and_the_one_command_tha
     assert_eq!(sending.len(), 2, "{sending:?}");
     assert_eq!((sending[0].0.as_str(), sending[0].1.as_str()), ("Send review\u{2026}", "change.send"));
     assert_eq!((sending[1].0.as_str(), sending[1].1.as_str()), ("Send notes to the agent\u{2026}", "change.tell_notes"));
-    let commands: Vec<&str> = crate::commands::COMMANDS.iter().map(|c| c.name).filter(|n| n.contains("send") || n.contains("post") || n.contains("publish")).collect();
+    let commands: Vec<&str> = crate::commands::all().map(|c| c.name).filter(|n| n.contains("send") || n.contains("post") || n.contains("publish")).collect();
     assert_eq!(commands, ["change.send"]);
     open_in_front(&mut s);
     s.changes.get_mut("sp1").unwrap().mode = Mode::Review;

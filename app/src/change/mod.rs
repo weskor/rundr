@@ -1975,7 +1975,7 @@ impl Rundr {
             v.reset_layers();
             v.unwatch();
             // The model stops with the view: closing it cancels a run that is going on, and says nothing.
-            v.all_mut().generation.run = None;
+            drop(v.all_mut().generation.send(generate::machine::Event::Dropped));
         }
         self.change_state_changed(tx);
     }

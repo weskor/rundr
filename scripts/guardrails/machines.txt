@@ -13,6 +13,11 @@ app/src/change/refresh/drift.rs | app/src/change/refresh/drift_tests.rs | a view
 app/src/machine_add/target.rs | app/src/machine_add/target_tests.rs | one machine being added
 app/src/files/pass.rs | app/src/files/pass_tests.rs | when the Files pane looks at the disk again
 app/src/requests/phase.rs | app/src/requests/phase_tests.rs | how a space's polls are going: back-off, and given up after 8 hard failures
+app/src/overlay/machine.rs | app/src/overlay/machine_tests.rs | the window's overlays: what is open, in what order, and where the keyboard goes when each closes
+app/src/change/generate/machine.rs | app/src/change/generate/machine_tests.rs | making a walkthrough: starting, running (stopping), what a run left (summary, kept, failed); one per view
+app/src/change/plan/machine.rs | app/src/change/plan/machine_tests.rs | which model a walkthrough run will use: looked for, found, stale, looked for again
+app/src/change/uncommitted/look.rs | app/src/change/uncommitted/look_tests.rs | the look at the working tree: nothing out, or a look out for one load of the range
+app/src/change/uncommitted/fresh.rs | app/src/change/uncommitted/fresh_tests.rs | whether the shown uncommitted changes are the disk's: fresh, behind, reloading
 crates/rundr-automations/src/timer.rs | crates/rundr-automations/src/timer_tests.rs | an automation's timer: when it fires, is late, retries, expires
 crates/rundr-automations/src/run.rs | crates/rundr-automations/src/run_tests.rs | one run of an automation: prepare, deliver or shell, commit
 crates/rundr-automations/src/deliver.rs | crates/rundr-automations/src/deliver_tests.rs | a delivery, an automation's (a message a minute, quiet while you type, join, wait, check the report and screen, type, confirm, press Enter, start an agent) and a person's own send (the same checks, then type or ask what to do: copy, type anyway, cancel)

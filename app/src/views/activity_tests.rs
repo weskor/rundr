@@ -26,7 +26,7 @@ fn window(scene: &str, dark: bool) -> Runtime<Rundr> {
     let (_, build) = crate::scenes::SCENES.iter().find(|(name, _)| *name == scene).unwrap_or_else(|| panic!("no scene {scene:?}"));
     build(&mut s);
     s.settings.theme = if dark { Theme::Dark } else { Theme::Light };
-    crate::theme::apply(&s.settings);
+    crate::look::apply(&s.settings);
     let text = rune::text::TextSystem::new(rune_theme_opencode::FONTS, rune_theme_opencode::FAMILIES);
     let mut rt = Runtime::with_text(s, super::view, (1280.0, 800.0), Env::new(dark, 1.0), text);
     frames(&mut rt, 6);

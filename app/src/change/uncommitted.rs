@@ -21,6 +21,9 @@
 //! - Walkthrough mode shows a card, "Walkthroughs cover committed changes" (nothing is generated for uncommitted changes); the Overview is the range's page with
 //!   a line, "N uncommitted files".
 
+pub mod fresh;
+pub mod look;
+
 use super::blobs::Blobs;
 use super::commits::Source;
 use super::rows::Row;
@@ -74,8 +77,8 @@ pub struct State {
     pub probe: Option<Probe>,
     /// Why the last look failed, if it did.
     pub failed: Option<String>,
-    /// A look is out.
-    pub probing: bool,
+    /// A look at the tree is out (`look`).
+    pub look: look::State,
     /// The scene's loader: the changes are not read from a disk.
     pub fixed: Option<Fixed>,
     /// The load a pick is waiting for.
@@ -84,12 +87,9 @@ pub struct State {
     pub checked_at: Option<f64>,
     /// When the tree last looked different from the look before it (or the shown changes were read): what the quiet minute is counted from.
     pub changed_at: f64,
-    /// The fingerprint the shown uncommitted changes were read at.
-    pub shown: Option<u64>,
-    /// The disk is no longer what is shown: a reload is wanted, and waits while a composer, a selection or a panel is open.
-    pub behind: bool,
-    /// A reload is out.
-    pub reloading: bool,
+    /// Whether the shown uncommitted changes are what the disk has, and the fingerprint they were read at (`fresh`): when it is not, a reload is wanted, and waits
+    /// while a composer, a selection or a panel is open.
+    pub fresh: fresh::State,
     /// The snapshots "Since the agent last stopped" and "Since my last look" are read against (see `since`).
     pub since: super::since::State,
 }
@@ -240,9 +240,7 @@ impl Rundr {
         view.mode = all.mode;
         view.tree.card_w = all.tree.card_w;
         view.scroll_box.set(all.scroll_box.get());
-        all.worktree.shown = print;
-        all.worktree.behind = false;
-        all.worktree.reloading = false;
+        all.worktree.fresh.send(fresh::Event::Shown { print });
         all.worktree.changed_at = tx.clock();
         view.parked = Some(Box::new(all));
         self.changes.insert(space.to_owned(), view);
@@ -258,9 +256,12 @@ impl Rundr {
     /// The state side of a look: where the repository is and the range's load the answer is for, for a view with a range and no look out. A scene's has
     /// no disk, so none.
     pub fn begin_uncommitted_probe(&mut self, space: &str) -> Option<(PathBuf, u64)> {
-        let all = self.change_all_mut(space).filter(|v| matches!(v.load, Load::Ready | Load::Empty) && !v.worktree.probing && v.worktree.fixed.is_none())?;
+        let all = self.change_all_mut(space).filter(|v| matches!(v.load, Load::Ready | Load::Empty) && v.worktree.fixed.is_none())?;
         let repo = PathBuf::from(&all.change.as_ref()?.repo_root);
-        all.worktree.probing = true;
+        let load_id = all.load_id;
+        if !all.worktree.look.send(look::Event::Ask { load_id }).contains(&look::Effect::Look) {
+            return None;
+        }
         Some((repo, all.load_id))
     }
 
@@ -281,7 +282,7 @@ impl Rundr {
     /// they are not what the disk has now, are marked behind (the poll reloads them, or the chip says why not yet).
     pub fn change_uncommitted_probed(&mut self, space: &str, load_id: u64, result: Result<Probe, String>, now: f64) {
         let Some(all) = self.change_for_load(space, load_id) else { return };
-        all.worktree.probing = false;
+        all.worktree.look.send(look::Event::Answered { load_id });
         all.worktree.checked_at = Some(now);
         let probe = match result {
             Ok(probe) => probe,
@@ -296,11 +297,7 @@ impl Rundr {
         }
         all.worktree.probe = Some(probe);
         if let Some(all) = self.changes.get_mut(space).filter(|v| v.is_local_tree()).and_then(|v| v.parked.as_deref_mut()) {
-            match all.worktree.shown {
-                None => all.worktree.shown = Some(probe.print),
-                Some(shown) if shown != probe.print => all.worktree.behind = true,
-                Some(_) => {}
-            }
+            all.worktree.fresh.send(fresh::Event::Saw { print: probe.print });
         }
     }
 
@@ -337,11 +334,10 @@ impl Rundr {
         let since = v.since_want();
         let (cover, notes) = (v.cover.clone(), v.notes.clone());
         let all = v.parked.as_deref_mut()?;
-        if !all.worktree.behind || all.worktree.reloading || (blocked && !force) {
+        let range = all.change.clone()?;
+        if !all.worktree.fresh.send(fresh::Event::Wanted { blocked: blocked && !force }).contains(&fresh::Effect::Reload) {
             return None;
         }
-        let range = all.change.clone()?;
-        all.worktree.reloading = true;
         let fixed = match &since {
             Some(want) => all.worktree.since.fixed.clone().map(|make| -> Fixed {
                 let kind = want.kind;
@@ -372,7 +368,7 @@ impl Rundr {
         }
         // A press is a reason to read the disk even when no look has said it changed.
         if let Some(all) = self.change_all_mut(&space) {
-            all.worktree.behind = true;
+            all.worktree.fresh.send(fresh::Event::Disagree);
         }
         match self.begin_uncommitted_reload(&space, true) {
             Some(job) => {
@@ -388,9 +384,6 @@ impl Rundr {
     pub fn change_uncommitted_reloaded(&mut self, space: &str, load_id: u64, loaded: Result<Loaded, String>, now: f64, tx: &mut Tx) {
         let draft = self.change_note_edit.text.clone();
         let Some(v) = self.changes.get_mut(space).filter(|v| v.is_local_tree() && v.load_id == load_id) else { return };
-        if let Some(all) = v.parked.as_deref_mut() {
-            all.worktree.reloading = false;
-        }
         match loaded {
             Ok(loaded) => {
                 let (warning, print) = (loaded.warning.clone(), loaded.extra.print);
@@ -401,8 +394,8 @@ impl Rundr {
                 let failed: Vec<(&str, String)> = [("coverage", v.cover.flush().err()), ("notes", v.notes.flush().err())].into_iter().filter_map(|(what, e)| e.map(|e| (what, e.to_string()))).collect();
                 if let Some(all) = v.parked.as_deref_mut() {
                     // What the new look will be compared with: what was read, or, with none, what the last look saw.
-                    all.worktree.shown = print.or(all.worktree.probe.map(|p| p.print));
-                    all.worktree.behind = false;
+                    let print = print.or(all.worktree.probe.map(|p| p.print));
+                    all.worktree.fresh.send(fresh::Event::Shown { print });
                     all.worktree.changed_at = now;
                 }
                 v.show_cursor(tx);
@@ -420,8 +413,8 @@ impl Rundr {
             // Not tried again until the disk changes again: a failure that stays would otherwise be asked about every two seconds.
             Err(message) => {
                 if let Some(all) = v.parked.as_deref_mut() {
-                    all.worktree.shown = all.worktree.probe.map(|p| p.print);
-                    all.worktree.behind = false;
+                    let print = all.worktree.probe.map(|p| p.print);
+                    all.worktree.fresh.send(fresh::Event::Shown { print });
                 }
                 self.toast("Could not read the uncommitted changes", message, true, None);
             }
@@ -533,5 +526,5 @@ pub(super) fn link(v: &ChangeView, k: &Kit) -> Option<El> {
 /// The sub-bar's "Changed on disk" notice while the disk has moved on and the reload waits for the composer, the selection or the panel (see
 /// [`super::notices`]): the sentence of its popover, whose "Refresh" reads the files again now (`change.reload`).
 pub(super) fn notice(v: &ChangeView) -> Option<&'static str> {
-    (v.is_local_tree() && v.all_ref().worktree.behind).then_some("The files changed on disk while a note or a selection was open, so this view still shows the earlier ones. Refresh reads them again.")
+    (v.is_local_tree() && v.all_ref().worktree.fresh.behind()).then_some("The files changed on disk while a note or a selection was open, so this view still shows the earlier ones. Refresh reads them again.")
 }

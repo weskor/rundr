@@ -5,12 +5,14 @@
 #   dialog-size     every dialog takes a DialogSize preset (or is the sheet), never its own width or height
 #   tables-check    commands <-> palette <-> shortcut editor, keys.json <-> keys.macos.json, Settings fields <-> Settings rows (cargo test),
 #                   scenes <-> the tests that draw them, vendor/opencode/REV <-> Cargo.toml / Cargo.lock, one anomalyco/rune rev
-#   theme-tokens    no colour literal in app/src outside theme.rs and test code
+#   theme-tokens    no colour literal in app/src, crates/rundr-ui and crates/features outside the token modules (rundr-ui's theme.rs, app/src/look.rs) and test code
 #   no-direct-spawn a process is started only in the files that are a seam
 #   forbidden       todo!, unimplemented!, dbg!, #[ignore] without a reason, println! outside CLI code, personal paths, *.ts.net hostnames
 #   no-desk         nothing reads or names `.desk/` (git-excluded): a test's input is a fixture next to its code; documents that only mention it are listed
 #   machines        behaviour with phases is an explicit state machine: every module in machines.txt has a State, an Event, a step and a transition-table test, a module
 #                   that looks like a machine is listed, and the bool flags in a phase's name (pending, loading, running, ...) are a ratchet that only shrinks
+#   arch            the crate graph keeps its layers (cargo metadata): crates depend only downward, zero feature -> feature and feature -> app dependencies, forbid(unsafe_code) in
+#                   the kernel, ui and feature crates, and app/src's root files, lines and Rundr's fields are ratchets that only shrink
 #
 # Opt-in, slow (it builds and runs the whole workspace's tests, minutes; never in the default set):
 #   tmp-clean       the whole suite (`cargo test --workspace --no-fail-fast`, every test target of every crate) runs with TMPDIR at a fresh folder under /var/tmp and leaves nothing in it
@@ -30,7 +32,7 @@
 set -u
 cd "$(dirname "${BASH_SOURCE[0]}")/.." || exit 2
 dir=scripts/guardrails
-all=(file-size dialog-size tables-check theme-tokens no-direct-spawn forbidden no-desk machines)
+all=(file-size dialog-size tables-check theme-tokens no-direct-spawn forbidden no-desk machines arch)
 slow=(tmp-clean)
 use_slow=0
 
@@ -39,7 +41,7 @@ chosen=()
 for a in "$@"; do
   case "$a" in
     -h | --help)
-      sed -n '2,29p' "$0" | sed 's/^# \{0,1\}//'
+      sed -n '2,31p' "$0" | sed 's/^# \{0,1\}//'
       exit 0
       ;;
     --no-cargo) export GUARDRAILS_NO_CARGO=1 ;;

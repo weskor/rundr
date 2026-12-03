@@ -296,7 +296,7 @@ impl Rundr {
     /// What follows a change to `self.settings` made on the page: it is put in range, written, and applied to the window as a reload of the file would.
     pub fn settings_changed(&mut self) {
         self.settings = self.settings.clone().clamped();
-        crate::theme::apply(&self.settings);
+        crate::look::apply(&self.settings);
         self.write_settings();
         self.change_apply_options();
         self.instructions_read_all();

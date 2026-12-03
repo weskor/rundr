@@ -242,7 +242,7 @@ fn rows(s: &Rundr, v: &ChangeView, k: &Kit, look: &Look) -> El {
     Tree::new(model_ref, model_mut, Node::label)
         .row(move |n, r| item(&decor, n, r))
         .on_select(|s: &mut Rundr, path: &str, tx: &mut Tx| s.change_tree_select(path, tx))
-        .on_menu(|s: &mut Rundr, path: &str, press, tx: &mut Tx| crate::open_in::menu::changes(s, crate::open_in::menu::Spot::Path(path.to_owned()), [press.x, press.y], tx))
+        .on_menu(|s: &mut Rundr, path: &str, press, tx: &mut Tx| crate::hosts::open_in::changes(s, crate::hosts::open_in::Spot::Path(path.to_owned()), [press.x, press.y], tx))
         .style(style)
         .scroll_bar_styled(crate::scrolls::pill(crate::theme::pal(k.dark)))
         .name("Files")

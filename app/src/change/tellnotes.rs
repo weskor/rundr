@@ -168,28 +168,28 @@ impl Rundr {
     /// Opens the preview of "Send notes to the agent": the exact text, where it goes, and the buttons. Nothing is typed.
     pub fn change_tell_notes_open(&mut self, single: Option<usize>) -> Result<(), String> {
         let preview = self.tell_notes_preview(single)?;
-        self.overlays.retain(|o| !matches!(o, crate::state::Overlay::TellNotes(_)));
+        // A second preview takes the first one's place (`overlay::machine`).
         self.open_overlay(crate::state::Overlay::TellNotes(Box::new(preview)));
         Ok(())
     }
 
     /// The preview's "Include the notes already sent" box.
     pub fn change_tell_notes_again(&mut self, again: bool) {
-        if let Some(crate::state::Overlay::TellNotes(p)) = self.overlays.last_mut() {
+        if let Some(p) = self.overlays.tell_notes_mut() {
             p.again = again;
         }
     }
 
     /// The preview's close: nothing is sent.
     pub fn change_tell_notes_close(&mut self) {
-        self.overlays.retain(|o| !matches!(o, crate::state::Overlay::TellNotes(_)));
+        self.cancel_overlay(crate::overlay::machine::Kind::TellNotes);
     }
 
     /// The preview's one filled button: the message is typed into the space's agent (or copied, or the person picks the agent), by the seam Ask uses.
     pub fn change_tell_notes_send(&mut self, tx: &mut rune::Tx) {
         let Some(crate::state::Overlay::TellNotes(p)) = self.overlays.iter().rev().find(|o| matches!(o, crate::state::Overlay::TellNotes(_))) else { return };
         let (space, draft) = (p.space.clone(), p.draft());
-        self.change_tell_notes_close();
+        self.finish_overlay(crate::overlay::machine::Kind::TellNotes);
         if draft.text.is_empty() {
             return;
         }

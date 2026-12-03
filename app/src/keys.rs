@@ -434,7 +434,7 @@ mod tests {
         let tx = Tx::default();
         assert!(map.find(&ev(Key::Text("x".into()), Mods::default()), &tx, Focus::Change).is_none());
         // Every command whose shorthand argument is `confirmed` is held to the same rule; the others are as free as before.
-        for c in commands::COMMANDS.iter().filter(|c| c.args.first().is_some_and(|a| a.name == "confirmed")) {
+        for c in commands::all().filter(|c| c.args.first().is_some_and(|a| a.name == "confirmed")) {
             let (_, problems) = Keymap::with_overrides(&format!(r#"{{"global": {{"x": "{}"}}}}"#, c.name));
             assert_eq!(problems.len(), 1, "{}: {problems:?}", c.name);
         }

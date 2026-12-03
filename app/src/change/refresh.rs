@@ -122,9 +122,10 @@ impl Rundr {
         // A write that fails here leaves the change unsaved in the handle, which the refresh carries.
         let _ = v.cover.flush();
         let _ = v.notes.flush();
-        v.generation.run = None;
+        drop(v.generation.send(super::generate::machine::Event::Dropped));
         // The refresh replaces a look that is out: its answer is dropped on the new load id, and the machine no longer waits for it.
         v.load_id = load_id;
+        drop(v.worktree.look.send(super::uncommitted::look::Event::Moved { load_id }));
         self.change_loads = load_id;
         Ok(Refresh { space, load_id, folder, root })
     }

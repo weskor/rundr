@@ -1,5 +1,5 @@
-# path | occurrences | why it stays: colour literals in app/src outside theme.rs and test code. A listed file may not get worse.
-# (`Color::TRANSPARENT` and `Color::from_oklab` are no literals and are not counted. The 16 ANSI colours live in theme.rs.)
+# path | occurrences | why it stays: colour literals in app/src, crates/rundr-ui and crates/features outside the token modules (crates/rundr-ui/src/theme.rs, app/src/look.rs) and test code. A listed file may not get worse.
+# (`Color::TRANSPARENT` and `Color::from_oklab` are no literals and are not counted. The 16 ANSI colours live in crates/rundr-ui/src/theme.rs.)
 # Refresh with scripts/guardrails.sh theme-tokens --update.
 app/src/change/next/play.rs | 2 | `Color::WHITE` / `Color::BLACK` (with alpha) for the play button's lit edge and shadows: OpenCode's `submit_surface` elevation, neutral highlights, not theme colours (wave 1 DONE.md)
 app/src/scenes/files.rs | 5 | the five fills of the demo diagram `DIAGRAM_SVG`, a picture the Files scene shows as a file's content: fixture data, not window chrome

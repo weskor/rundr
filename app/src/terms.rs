@@ -88,7 +88,7 @@ impl Rundr {
                 continue;
             }
             self.detach_slot(key);
-            let term = Terminal::new(crate::theme::terminal_config(&self.settings, self.dark()));
+            let term = Terminal::new(crate::look::terminal_config(&self.settings, self.dark()));
             self.token += 1;
             self.terms.insert(
                 key.clone(),
@@ -147,7 +147,7 @@ impl Rundr {
             Some((c, r)) if !fitted && c > 0 && r > 0 => (c.max(2), r.max(1)),
             _ => (cols.max(2), rows.max(1)),
         };
-        let facts = display_facts(&crate::theme::terminal_config(&self.settings, self.dark()));
+        let facts = display_facts(&crate::look::terminal_config(&self.settings, self.dark()));
         self.host.spawn("rundr-attach", move |host| {
             let attached = core.attach(&address, cols, rows, facts);
             host.post(move |s, tx| s.attached(&key, token, (cols, rows), attached, tx));
@@ -257,7 +257,7 @@ impl Rundr {
 
     /// Attaches to the same terminal on a (new) core connection.
     pub fn reattach(&mut self, key: &str) {
-        let config = crate::theme::terminal_config(&self.settings, self.dark());
+        let config = crate::look::terminal_config(&self.settings, self.dark());
         let Some(slot) = self.terms.get_mut(key) else { return };
         if matches!(slot.ended.as_deref(), Some("exited" | "killed" | "finished")) {
             return;
@@ -283,7 +283,7 @@ impl Rundr {
         let Some(slot) = self.terms.get(key) else { return };
         let (address, ended) = (slot.address.clone(), slot.ended.clone());
         if key.starts_with("peek:") {
-            self.overlays.retain(|o| !matches!(o, crate::state::Overlay::Peek { address: a } if *a == address));
+            self.finish_peek(&address);
             self.sync(tx);
             return;
         }
@@ -385,7 +385,7 @@ impl Rundr {
 
     /// Pushes new settings (font, colours, padding) into every terminal.
     pub fn restyle_terminals(&mut self) {
-        let config = crate::theme::terminal_config(&self.settings, self.dark());
+        let config = crate::look::terminal_config(&self.settings, self.dark());
         for slot in self.terms.values() {
             slot.term.set_config(config.clone());
         }

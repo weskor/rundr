@@ -11,6 +11,7 @@ base=/var/tmp
 scratch="$(mktemp -d "$base/guardrails-selftest.XXXXXX")" || exit 2
 trap 'rm -rf "$scratch"' EXIT
 export GUARDRAILS_NO_CARGO=1
+export GUARD_ARCH_METADATA=arch-meta.json
 
 total=0
 failed=0
@@ -385,6 +386,33 @@ run tables-check
 fails "tables-check: an unkeyed command that a shipped key runs fails" "a.four is unkeyed in COMMANDS"
 
 clean_tree
+put app/assets/keys.json <<'EOF'
+{ "global": { "ctrl-1": "a.one", "ctrl-2": "a.two", "ctrl-5": "a.five" }, "terminal": {}, "change": {} }
+EOF
+put app/assets/keys.macos.json <<'EOF'
+{ "global": { "cmd-1": "a.one", "cmd-2": "a.two", "cmd-5": "a.five" }, "terminal": {}, "change": {} }
+EOF
+put crates/features/five/src/lib.rs <<'EOF'
+pub fn register(r: &mut Registry) {
+    r.command(cmd("a.five", &[opt("with")], "five"));
+    r.command(cmd("a.six", &[], "six"));
+    r.palette("Five", "a.five", Some("a.two"));
+}
+EOF
+run tables-check
+fails "tables-check: a command a feature registers is held to the tables too (no palette entry: flagged)" "palette:a.six"
+put crates/features/five/src/lib.rs <<'EOF'
+pub fn register(r: &mut Registry) {
+    r.command(cmd("a.five", &[opt("with")], "five"));
+    r.command(unkeyed("a.six", &[], "six"));
+    r.palette("Five", "a.five", Some("a.two"));
+    r.palette("Six", "a.six", Some("a.five"));
+}
+EOF
+run tables-check
+passes "tables-check: a feature's registered command, flagged and palette entries are read from its register function"
+
+clean_tree
 put app/assets/keys.macos.json <<'EOF'
 { "global": { "cmd-1": "a.one", "cmd-h": "app.hide" }, "terminal": {}, "change": {} }
 EOF
@@ -505,9 +533,12 @@ run theme-tokens
 fails "theme-tokens: fewer than the ratchet fails with 'ratchet can be lowered'" "ratchet can be lowered"
 
 clean_tree
-put app/src/theme.rs <<'EOF'
+put crates/rundr-ui/src/theme.rs <<'EOF'
 const ANSI: [u32; 2] = [0x45484f, 0xff5555];
 const BRAND: &str = "#1d4ed8";
+EOF
+put app/src/look.rs <<'EOF'
+fn rgb(c: u32) -> u32 { c }
 EOF
 put app/src/view.rs <<'EOF'
 pub fn draw() {}
@@ -520,7 +551,13 @@ put app/src/view_tests.rs <<'EOF'
 fn fixture() -> &'static str { "#fedcba" }
 EOF
 run theme-tokens
-passes "theme-tokens: theme.rs and test code may hold literals"
+passes "theme-tokens: the token modules (rundr-ui's theme.rs, look.rs) and test code may hold literals"
+
+put crates/features/open-in/src/lib.rs <<'EOF'
+pub const BAD: &str = "#1d4ed8";
+EOF
+run theme-tokens
+fails "theme-tokens: a feature crate holding a colour literal fails" "crates/features/open-in/src/lib.rs"
 
 # ---- no-direct-spawn --------------------------------------------------------------------------------------------------------------------
 
@@ -853,21 +890,143 @@ run machines --update
 run machines
 passes "machines: --update lowers the ratchet"
 
+clean_tree
+put crates/features/loader/src/lib.rs <<'EOF'
+pub struct Loader {
+    pub loading: bool,
+}
+EOF
+run machines
+fails "machines: a phase flag in a feature crate is counted like one in app/src" "NEW .*crates/features/loader/src/lib.rs"
+
+# ---- arch -------------------------------------------------------------------------------------------------------------------------------
+
+# arch_meta name=dep,dep[:kind] ... : writes arch-meta.json, a `cargo metadata --no-deps` of the five crates of the arch tree with these normal dependencies
+arch_meta() {
+  node -e '
+    const dirs = { "rundr-core": "crates/rundr-core", "rundr-ui": "crates/rundr-ui", "rundr-feature-a": "crates/features/a", "rundr-feature-b": "crates/features/b", rundr: "app" };
+    const deps = Object.fromEntries(process.argv.slice(1).map((a) => { const [k, v] = a.split("="); return [k, v ? v.split(",") : []]; }));
+    const packages = Object.keys(dirs).map((name) => ({ name, manifest_path: `${dirs[name]}/Cargo.toml`, dependencies: (deps[name] ?? []).map((d) => { const [n, kind] = d.split(":"); return { name: n, kind: kind ?? null }; }) }));
+    console.log(JSON.stringify({ packages }));
+  ' "$@" | put arch-meta.json
+}
+
+# A tree the arch check is happy with: a domain crate, the ui foundation, two features, the app, their numbers in the ratchet file.
+arch_tree() {
+  clean_tree
+  arch_meta rundr-ui=rundr-core rundr-feature-a=rundr-ui,rundr-core rundr-feature-b=rundr-ui rundr=rundr-feature-a,rundr-feature-b,rundr-ui,rundr-core
+  put scripts/guardrails/arch-layers.txt <<'EOF'
+rundr-core | domain | the core
+rundr-ui | ui | the foundation
+rundr-feature-a | feature | a feature
+rundr-feature-b | feature | another feature
+rundr | app | the window
+EOF
+  for c in rundr-ui features/a features/b; do put "crates/$c/src/lib.rs" <<'EOF'
+#![forbid(unsafe_code)]
+pub fn f() {}
+EOF
+  done
+  put app/src/state.rs <<'EOF'
+pub struct Rundr {
+    pub host: Host,
+    pub settings: Settings,
+    pub terms: HashMap<String, (u32, u32)>,
+    pub callback: Box<dyn Fn(u32) -> u32>,
+}
+EOF
+  GUARD_ROOT="$T" node "$here/arch.mjs" --update --allow-raise >/dev/null
+}
+
+arch_tree
+run arch
+passes "arch: the clean tree passes"
+grep -q '^rundr-fields | 4$' "$T/scripts/guardrails/arch-exceptions.txt" && ok=ok || ok=fail
+verdict "arch: a struct's fields are counted at its own level (a boxed closure type is one)" "$ok" "rundr-fields is not 4"
+
+arch_meta rundr-ui=rundr-core rundr-feature-a=rundr-ui,rundr-core,rundr-feature-b rundr-feature-b=rundr-ui rundr=rundr-feature-a,rundr-feature-b,rundr-ui,rundr-core
+run arch
+fails "arch: a feature depending on a feature fails" "feature rundr-feature-a depends on feature rundr-feature-b"
+
+arch_meta rundr-ui=rundr-core rundr-feature-a=rundr-ui,rundr-core rundr-feature-b=rundr-ui,rundr:dev rundr=rundr-feature-a,rundr-feature-b,rundr-ui,rundr-core
+run arch
+fails "arch: a feature depending on the app, even as a dev-dependency, fails" "rundr-feature-b depends on the app crate"
+
+arch_meta rundr-ui=rundr-core rundr-feature-a=rundr-ui,rundr-core rundr-feature-b=rundr-ui rundr=rundr-feature-a,rundr-feature-b,rundr-ui,rundr-core rundr-core=rundr-ui
+run arch
+fails "arch: a domain crate depending on the ui layer fails (downward only)" "rundr-core (domain) depends on rundr-ui (ui)"
+
+arch_meta rundr-ui=rundr-core rundr-feature-a=rundr-ui,rundr-core rundr-feature-b=rundr-ui rundr=rundr-feature-a,rundr-feature-b,rundr-ui,rundr-core
+run arch
+passes "arch: the original graph passes again"
+
+put crates/features/b/src/lib.rs <<'EOF'
+pub fn f() {}
+EOF
+run arch
+fails "arch: a feature without forbid(unsafe_code) fails" "crates/features/b/src/lib.rs: no .#!\[forbid(unsafe_code)\]"
+fails "arch: an unlisted exception fails as NEW" "NEW .*unsafe:rundr-feature-b"
+printf 'unsafe:rundr-feature-b | 1 | needs a call into the OS\n' >>"$T/scripts/guardrails/arch-exceptions.txt"
+run arch
+passes "arch: the same crate passes when its exception is listed with a reason"
+grep -v '^unsafe:' "$T/scripts/guardrails/arch-exceptions.txt" >"$T/exc.txt"
+printf 'unsafe:rundr-feature-b | 1 |\n' >>"$T/exc.txt"
+mv "$T/exc.txt" "$T/scripts/guardrails/arch-exceptions.txt"
+run arch
+fails "arch: an exception with no reason fails" "must say why unsafe code is allowed"
+put crates/features/b/src/lib.rs <<'EOF'
+#![forbid(unsafe_code)]
+EOF
+run arch
+fails "arch: a listed exception that now forbids unsafe code fails with 'ratchet can be lowered'" "ratchet can be lowered: unsafe:rundr-feature-b"
+
+arch_tree
+put app/src/extra.rs <<'EOF'
+pub fn more() {}
+EOF
+run arch
+fails "arch: one more file at the app's root is WORSE" "WORSE .*app-root-files"
+rm "$T/app/src/extra.rs" "$T/app/src/ok.rs"
+run arch
+fails "arch: fewer files at the app's root fail with 'ratchet can be lowered'" "ratchet can be lowered: app-root-files"
+run arch --update
+run arch
+passes "arch: --update lowers the ratchet"
+
+arch_tree
+put app/src/state.rs <<'EOF'
+pub struct Rundr {
+    pub host: Host,
+    pub settings: Settings,
+    pub terms: HashMap<String, (u32, u32)>,
+    pub callback: Box<dyn Fn(u32) -> u32>,
+    pub one_more: bool,
+}
+EOF
+run arch
+fails "arch: a new field of the state root is WORSE" "WORSE .*rundr-fields"
+
+arch_tree
+arch_meta rundr-ui=rundr-core rundr-feature-a=rundr-ui,rundr-core rundr-feature-b=rundr-ui rundr=rundr-feature-a,rundr-feature-b,rundr-ui,rundr-core
+printf 'rundr-core | domain | the core\nrundr | app | the window\n' >"$T/scripts/guardrails/arch-layers.txt"
+run arch
+fails "arch: a workspace crate with no layer fails" "crate rundr-ui (crates/rundr-ui) has no layer"
+
 # ---- the entry --------------------------------------------------------------------------------------------------------------------------
 
-clean_tree
+arch_tree
 out="$(GUARD_ROOT="$T" "$here/../guardrails.sh" --no-cargo 2>&1)"
 rc=$?
 passes "guardrails.sh: the clean tree passes"
-[ "$(printf '%s\n' "$out" | grep -c '^ok  ')" -eq 8 ] && ok=ok || ok=fail
-verdict "guardrails.sh: one 'ok' line per check (8)" "$ok" "not eight ok lines"
+[ "$(printf '%s\n' "$out" | grep -c '^ok  ')" -eq 9 ] && ok=ok || ok=fail
+verdict "guardrails.sh: one 'ok' line per check (9)" "$ok" "not nine ok lines"
 
-put app/src/lib.rs <<'EOF'
+put crates/demo/src/lib.rs <<'EOF'
 pub fn f() { todo!() }
 EOF
 out="$(GUARD_ROOT="$T" "$here/../guardrails.sh" --no-cargo 2>&1)"
 rc=$?
-fails "guardrails.sh: a planted violation makes it exit non-zero and name the check" "guardrails: 1 of 8 failed: forbidden"
+fails "guardrails.sh: a planted violation makes it exit non-zero and name the check" "guardrails: 1 of 9 failed: forbidden"
 
 out="$(GUARD_ROOT="$T" "$here/../guardrails.sh" --no-cargo no-such-check 2>&1)"
 rc=$?

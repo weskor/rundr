@@ -1,6 +1,6 @@
 // theme-tokens: a colour in the window comes from the theme (`theme::kit(dark)`, `theme::pal(dark)`), never from a literal.
 //
-// In app/src, outside app/src/theme.rs and outside test code, these are violations: a hex colour in a string (`"#1d4ed8"`, `#rgb`, `#rrggbb`,
+// In app/src, crates/rundr-ui/src and crates/features, outside the two token modules (TOKENS: crates/rundr-ui/src/theme.rs, and app/src/look.rs, which maps the theme onto the terminal) and outside test code, these are violations: a hex colour in a string (`"#1d4ed8"`, `#rgb`, `#rrggbb`,
 // `#rrggbbaa`), an `0xRRGGBB` / `0xRRGGBBAA` number, the type `Rgba`, a call of `rgb(` or `rgba(`, and the colour constants and constructors
 // `Color::WHITE`, `Color::BLACK`, `Color::rgb…`, `Color::from_rgb…`, `Color::from_u8…`, `Color::from_hex…`. `Color::TRANSPARENT` is no colour (it is
 // the absence of a fill) and a mix of two theme colours (`Color::from_oklab`) holds no literal; neither is flagged.
@@ -20,11 +20,14 @@ const IN_CODE = [
   [/\bColor::(?:rgb|from_rgb|from_u8|from_hex)\w*/g, "a Color constructor from numbers"],
 ];
 
+const TOKENS = new Set(["crates/rundr-ui/src/theme.rs", "app/src/look.rs"]);
+const ROOTS = ["app/src/", "crates/rundr-ui/src/", "crates/features/"];
+
 const report = new Report("theme-tokens");
 const found = new Map();
 let scanned = 0;
 for (const file of files()) {
-  if (!file.endsWith(".rs") || !file.startsWith("app/src/") || file === "app/src/theme.rs" || isTestPath(file)) continue;
+  if (!file.endsWith(".rs") || !ROOTS.some((r) => file.startsWith(r)) || TOKENS.has(file) || isTestPath(file)) continue;
   scanned++;
   const src = text(file);
   const { code, bare } = dropTests(src);
@@ -41,6 +44,6 @@ const listed = ratchet(report, {
   found,
   file: "scripts/guardrails/theme-tokens-exceptions.txt",
   unit: "colour literals",
-  header: `# path | occurrences | why it stays: colour literals in app/src outside theme.rs and test code. A listed file may not get worse.\n# Refresh with scripts/guardrails.sh theme-tokens --update.`,
+  header: `# path | occurrences | why it stays: colour literals in app/src, crates/rundr-ui and crates/features outside the token modules and test code. A listed file may not get worse.\n# Refresh with scripts/guardrails.sh theme-tokens --update.`,
 });
 report.finish(`${scanned} source files, ${listed} files with leftover colour literals ratcheted`);

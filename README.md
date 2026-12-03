@@ -483,11 +483,19 @@ repository search and "Which agent?" are the same OpenCode dialogs as everywhere
 
 ## Layout
 
+The workspace is layered (the rules, the Host traits and the numbers are in [`docs/architecture.md`](docs/architecture.md), "Crate map"; `scripts/guardrails.sh arch` keeps them):
+
 - `crates/rundr-core`: the protocol and the shared model, no UI (`hc` connection, layout tree,
   layout documents, sync with the core).
 - `crates/rundr-term`: libghostty-vt screen state plus a rune element and a wgpu pass that draws
   the grid.
-- `app`: the window (`rundr` binary): sidebar, titlebar tabs, panes, palette, settings.
+- `crates/rundr-explain`, `crates/rundr-automations`: the walkthrough generator and the automation engine, no UI.
+- `crates/rundr-kernel`: what a feature may count on from the window with no UI (command descriptors, the registry a feature lists its commands and palette entries in, the host traits).
+- `crates/rundr-ui`: what every feature draws with (theme tokens, the scroller, the progress row, keycaps and the other small widgets).
+- `crates/features/<id>` (`rundr-feature-<id>`): one crate for each feature, with no dependency on another feature or on `app`: today `open-in` and `worktree`. The window implements each feature's `…Host` trait.
+- `crates/rundr-testkit`: test helpers (the scratch-folder guard), a dev-dependency only.
+- `app`: the window (`rundr` binary): sidebar, titlebar tabs, panes, palette, the wiring of the features (`hosts`), and the features that are not crates yet (the Changes view, the Files
+  pane, settings, automations, the toolbox).
 
 ## herdr-core and herdr-app
 
@@ -803,7 +811,7 @@ a UI change follows.
 
 ### Temp folders
 
-Every test makes its folders through one guard (`app/tests/common/tmp.rs`; `crates/rundr-explain/tests/common/mod.rs` for the library's tests) that removes
+Every test makes its folders through one guard (`crates/rundr-testkit/src/tmp.rs`, `rundr_testkit::tmp`, for the app's tests and every crate's; `crates/rundr-explain/tests/common/mod.rs` for that library's tests) that removes
 the folder when the test ends, passing or panicking, and fails the test with the folder's name when it cannot remove it. The folders are made
 under `std::env::temp_dir()`, so `TMPDIR` says where, and a process ended by `SIGINT`, `SIGTERM` or `SIGHUP` (a run that is cancelled or timed out)
 ends what its tests started and removes the folders of the tests that were running. `SIGKILL` cannot be caught: a run ended that way leaves the
