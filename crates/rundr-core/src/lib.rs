@@ -28,6 +28,7 @@
 //!   PATH) and checks that it says `hc …`. [`hc::Core::connect`] uses it.
 //! - [`spawn`]: starts programs without a console window on Windows.
 //! - [`git`]: the one runner of `git` (with a deadline, no optional locks) and what it says about a terminal's folder: branch, distance from upstream, which repository.
+//! - [`geometry`]: pane geometry from the rects a layout reported: the neighbour in a direction, where a dragged pane would land, how a divider drag resizes two siblings (pure).
 //!
 //! # API changes vs herdr-app
 //!
@@ -56,6 +57,7 @@ pub mod fake;
 #[cfg(test)]
 mod fake_tests;
 pub mod git;
+pub mod geometry;
 pub mod hc;
 pub mod layout;
 pub mod layout_sync;

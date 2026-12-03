@@ -195,7 +195,7 @@ fn table_row(p: &Pal, doc: &Arc<Table>, n: usize) -> El {
             .pin(None, Some(2.0), Some(4.0), None))
             .on_press_tx(move |_: &mut Rundr, tx: &mut Tx| tx.copy(src.cell(n, i).unwrap_or("").to_owned()))
             .child(icon(&ic::OUTLINE_COPY, 14.0).color(pal.icon_muted));
-        let words = text(value.to_owned()).key("value").font(if n == 0 { UI_MED } else { UI }).color(pal.text).grow(1.0).min_w(0.0).shrink().selectable(true).truncate();
+        let words = text(value.to_owned()).key("value").font(if n == 0 { UI_MED } else { UI }).color(pal.text).grow(1.0).min_w(0.0).shrink().selectable(true).truncate_fade();
         let cell = row()
             .key(format!("tc-{n}-{i}"))
             .role(if n == 0 { "columnheader" } else { "cell" })

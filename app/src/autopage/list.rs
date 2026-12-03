@@ -73,7 +73,7 @@ fn heading(p: &Pal, key: &str, title: &str, count: usize) -> El {
         .center_y()
         .role("heading")
         .label(title.to_owned())
-        .child(text(title.to_owned()).font(GROUP).color(p.muted).truncate())
+        .child(text(title.to_owned()).font(GROUP).color(p.muted).truncate_fade())
         .child(text(count.to_string()).font(GROUP).color(p.faint))
 }
 
@@ -189,13 +189,13 @@ pub fn list_row(s: &Rundr, p: &Pal, r: &Row, selected: bool, workspace_view: boo
             .on_press_tx(move |s: &mut Rundr, tx: &mut Tx| if resume { s.autos_resume_ask(&id, tx) } else { s.autos_pause(&id) })
             .child(text(label).font(ROW_SUB).color(p.muted))
     };
-    let mut head = row().w_full().gap(8.0).center_y().child(text(r.name.clone()).font(ROW_TITLE).color(name_ink).group_color(p.text).grow(1.0).shrink().min_w(0.0).truncate().dir(Direction::Auto));
+    let mut head = row().w_full().gap(8.0).center_y().child(text(r.name.clone()).font(ROW_TITLE).color(name_ink).group_color(p.text).grow(1.0).shrink().min_w(0.0).truncate_fade().dir(Direction::Auto));
     if workspace_view && r.is_global() {
         head = head.child(switch(s, r));
     } else {
         head = head.child(quick).child(more);
     }
-    let line = |t: String, key: &'static str| text(t).key(key).font(ROW_SUB).color(sub_ink).w_full().truncate().dir(Direction::Auto);
+    let line = |t: String, key: &'static str| text(t).key(key).font(ROW_SUB).color(sub_ink).w_full().truncate_fade().dir(Direction::Auto);
     let mut words = col().grow(1.0).shrink().min_w(0.0).gap(2.0).child(head).child(line(format!("{} \u{b7} {}", words::capital(&r.trigger), r.scope), "auto-when")).child(line(r.delivery.clone(), "auto-how"));
     words = words.child(times(p, r, now));
     if let Some(w) = &r.waiting {

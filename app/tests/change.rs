@@ -615,24 +615,24 @@ fn the_changes_tab_closes_by_its_close_button_by_a_middle_press_and_by_the_close
 }
 
 #[test]
-fn the_open_changes_button_opens_the_tab_and_is_gone_while_it_is_there_and_the_tabs_go_back_and_forth_with_the_view_kept() {
+fn the_open_changes_button_opens_the_tab_stays_on_while_it_is_in_front_and_the_tabs_go_back_and_forth_with_the_view_kept() {
     let mut s = Script::new();
-    // Closed: no tab, a quiet "Open changes" button. Pressing it opens the selected space's view, in front of the panes, as a selected tab.
+    // Closed: no tab, a quiet "Open changes" button (no fill). Pressing it opens the selected space's view, in front of the panes, as a selected tab.
     let closed = s.key("q").tree(REVIEW);
     assert!(closed.has("main") && !closed.changes_active() && !closed.has_changes_tab());
-    assert_eq!(closed.with_key("titlebar-changes")[0]["label"], "Open changes");
+    assert!(closed.with_key("titlebar-changes")[0]["label"] == "Open changes" && closed.with_key("titlebar-changes")[0]["fill"] == "#00000000", "a quiet button that says what it opens: off, no fill");
     let opened = s.tap("titlebar-changes").tree(REVIEW);
     assert!(opened.has("change") && !opened.has("main"), "the press opens the view");
     assert!(opened.changes_active() && opened.changes_tab_selected(), "its tab is the selected one");
-    assert!(!opened.has("titlebar-changes"), "and no second Changes beside the tab: the button is only the way in");
+    assert_ne!(opened.with_key("titlebar-changes")[0]["fill"], "#00000000", "the button stays and is on (the active panel tab's fill) while its view is in front");
     assert_eq!(opened.strip(), ["tab1", "tab2", CHANGES_TAB]);
     assert_eq!(opened.with_key("space-sp1")[0]["itemSelected"], true, "of the selected space");
-    // A press on the real tab that was shown before shows it; the Changes tab stays in the strip, the button stays away.
+    // A press on the real tab that was shown before shows it; the Changes tab stays in the strip and its button is off.
     s.key("j");
     let back_to_tabs = s.tap("t-tab1").tree(REVIEW);
     assert!(!back_to_tabs.has("change") && back_to_tabs.has("main"), "the panes are back");
     assert!(!back_to_tabs.changes_active() && back_to_tabs.has_changes_tab(), "the view is open behind: its tab is in the strip");
-    assert!(!back_to_tabs.has("titlebar-changes") && !back_to_tabs.has("changes-open"), "the tab says a view is open, the button is for a closed one");
+    assert_eq!(back_to_tabs.with_key("titlebar-changes")[0]["fill"], "#00000000", "another tab is in front: the button is off, and still there to bring the view back");
     assert_eq!(back_to_tabs.selected_tabs(), ["tab1"], "the tab that was shown before is shown again");
     // Another tab, then the Changes tab: selected, with the view where it was left.
     let other = s.primary("2").tree(REVIEW);
@@ -703,7 +703,7 @@ fn the_tab_says_changes_and_the_key_and_with_a_request_its_number_and_the_title_
     assert_eq!(with.strip(), ["tab1", "tab2", CHANGES_TAB]);
 }
 
-/// The titlebar holds the tabs' new-tab button and the Changes button and no other control: the palette, machines and
+/// The titlebar holds the tabs' new-tab button, the Changes button and the Files button and no other control: the palette, machines and
 /// settings have their keys, the palette's entries and the sidebar's footer instead.
 #[test]
 fn the_titlebar_has_the_new_tab_button_the_changes_button_and_the_files_button_and_nothing_else_to_press() {
@@ -725,9 +725,9 @@ fn the_titlebar_has_the_new_tab_button_the_changes_button_and_the_files_button_a
     let help = tree.with_key("titlebar-changes")[0]["help"].as_str().unwrap().to_owned();
     let key = if cfg!(target_os = "macos") { "\u{2318} \u{21e7} R" } else { "Ctrl Shift D" };
     assert_eq!(help, format!("Open changes {key}"));
-    // Nothing to review on the empty window: no button; and with the view open its tab is in the strip and the button is not.
+    // Nothing to review on the empty window: no button; with the view open the button stays (on).
     assert!(!Script::new().tree("empty").has("titlebar-changes"));
-    assert!(!Script::new().tree(REVIEW).has("titlebar-changes"), "no second Changes beside the Changes tab");
+    assert!(Script::new().tree(REVIEW).has("titlebar-changes"), "the Changes button stays beside the Changes tab");
 }
 
 #[test]

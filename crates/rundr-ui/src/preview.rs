@@ -60,7 +60,7 @@ pub fn card(k: &Kit, p: Preview) -> El {
             rich(format!("{} {}", line.title, line.says), vec![Span::new(line.title.len() + 1, line.title.len() + 1 + line.says.len()).color(c.faint)])
         };
         let mark = el().size(space::ICON, space::ICON).center().a11y_hidden().children(mark_el(k, line.mark));
-        card = card.child(row().key(format!("pane-{i}")).w_full().gap(space::S4).center_y().child(mark).child(said.font(ty::UI).color(c.text).truncate_fade().grow(1.0).min_w(0.0)));
+        card = card.child(row().key(format!("pane-{i}")).w_full().gap(space::S4).center_y().child(mark).child(said.font(ty::UI_TNUM).color(c.text).truncate_fade().grow(1.0).min_w(0.0)));
     }
     card
 }

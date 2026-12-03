@@ -97,7 +97,7 @@ pub fn loading(p: &Pal) -> El {
         .min_h(0.0)
         .role("status")
         .label("Loading the change")
-        .child(col().key("change-loading-tree").w(240.0).h_full().px(10.0).pt(8.0).child(text("Loading\u{2026}").font(opencode_ui::style::UI_SMALL).color(p.muted).single_line().key("loading-words")))
+        .child(col().key("change-loading-tree").w(240.0).h_full().pt(8.0).child(rundr_ui::skeleton::list(p, "loading-rows", 7, 28.0, 10.0, true)))
         .child(el().key("change-loading-rule").w(0.5).h_full().fill(p.border).a11y_hidden())
         .child(el().key("change-loading-code").grow(1.0).h_full().fill(p.code_bg).a11y_hidden())
 }

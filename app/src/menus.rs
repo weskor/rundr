@@ -60,6 +60,35 @@ pub fn terminal(s: &mut Rundr, address: &str, at: [f32; 2], link: Option<rundr_t
     });
 }
 
+/// A pane's own menu, from its header's ⋯ or a right-click on the header: that pane's splits, zoom and close, whichever pane has the keyboard.
+fn pane_menu(s: &Rundr, pane: &str) -> Menu {
+    let zoom = if s.model.active_tab().is_some_and(|t| t.zoomed.as_deref() == Some(pane)) { "Show all panes" } else { "Zoom pane" };
+    Menu::new("Pane").min_width(260.0).item(keyed(s, "right", "Split right", "pane.split:right")).item(keyed(s, "down", "Split down", "pane.split:down")).item(keyed(s, "zoom", zoom, "pane.zoom")).separator().item(keyed(s, "close", "Close pane", "pane.close").danger(true))
+}
+
+fn pane_pick(s: &mut Rundr, pane: &str, picked: Option<&str>, tx: &mut Tx) {
+    let (name, args) = match picked {
+        Some(way @ ("right" | "down")) => ("pane.split", json!({ "direction": way, "pane": pane })),
+        Some("zoom") => ("pane.zoom", json!({ "pane": pane })),
+        Some("close") => ("pane.close", json!({ "pane": pane })),
+        _ => return,
+    };
+    s.run(name, args, tx);
+}
+
+/// A right-click on a pane's header: the pane takes the keyboard and its menu opens at the press.
+pub fn pane_at(s: &mut Rundr, pane: &str, at: [f32; 2], tx: &mut Tx) {
+    s.run("pane.focus", json!({ "pane": pane }), tx);
+    let (menu, pane) = (pane_menu(s, pane), pane.to_owned());
+    s.context_menu(menu, at, tx, move |s: &mut Rundr, picked, tx| pane_pick(s, &pane, picked, tx));
+}
+
+/// The header's ⋯: the same menu under the button (`menu-<pane>`).
+pub fn pane_under(s: &mut Rundr, pane: &str, tx: &mut Tx) {
+    let (menu, anchor, pane) = (pane_menu(s, pane), format!("menu-{pane}"), pane.to_owned());
+    s.next_menu(menu, &anchor, tx, move |s: &mut Rundr, picked, tx| pane_pick(s, &pane, picked, tx));
+}
+
 /// The place a file link of the terminal at `address` is: the file itself, and, where it is in the folder of the terminal's space, its row in the Files pane
 /// ("Open in rundr").
 fn file_link_place(s: &Rundr, address: &str, path: &std::path::Path) -> crate::open_in::menu::Place {

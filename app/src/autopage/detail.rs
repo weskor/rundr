@@ -86,7 +86,7 @@ fn header(s: &Rundr, p: &Pal, r: &Row) -> El {
         });
     });
     actions = actions.child(more);
-    col().key("auto-detail-header").w_full().gap(24.0).child(row().w_full().gap(24.0).items_start().child(col().grow(1.0).shrink().min_w(0.0).child(text(r.name.clone()).key("auto-detail-name").font(TITLE).color(p.text).truncate().dir(Direction::Auto)).child(sub)).child(actions)).child(el().w_full().h(0.5).fill(p.border).a11y_hidden())
+    col().key("auto-detail-header").w_full().gap(24.0).child(row().w_full().gap(24.0).items_start().child(col().grow(1.0).shrink().min_w(0.0).child(text(r.name.clone()).key("auto-detail-name").font(TITLE).color(p.text).truncate_fade().dir(Direction::Auto)).child(sub)).child(actions)).child(el().w_full().h(0.5).fill(p.border).a11y_hidden())
 }
 
 /// The banner for what waits for you, stopped by itself, or cannot work here.
@@ -220,8 +220,8 @@ fn workspaces_section(s: &Rundr, p: &Pal, r: &Row, now: i64) -> El {
             .center_y().radius(crate::tokens::radius::CONTROL)
             .hover(p.hover)
             .on_press(move |s: &mut Rundr| s.open_autos(Some(key.clone())))
-            .child(text(w.name.clone()).font(BODY_MED).color(p.text).w(140.0).truncate())
-            .child(text(format!("{state} \u{b7} {last} \u{b7} {} runs", w.runs)).font(META).color(if w.status == Status::Paused && w.reason.is_some() { p.danger } else { p.muted }).grow(1.0).shrink().min_w(0.0).truncate());
+            .child(text(w.name.clone()).font(BODY_MED).color(p.text).w(140.0).truncate_fade())
+            .child(text(format!("{state} \u{b7} {last} \u{b7} {} runs", w.runs)).font(META).color(if w.status == Status::Paused && w.reason.is_some() { p.danger } else { p.muted }).grow(1.0).shrink().min_w(0.0).truncate_fade());
         if w.customised {
             line = line.child(chip(p, "its own version"));
         }

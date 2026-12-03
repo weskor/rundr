@@ -107,10 +107,11 @@ fn agent_row(cx: &Ctx, a: &Agent, label: &str, detail: Option<&str>, full: bool,
     let status = agents::family_status(&s.tracker, a, cx.kids, listed);
     let idle = a.status == "idle" && !a.focused;
     let program_name = program.and_then(|p| p["name"].as_str());
-    let (name, words) = if full {
-        (a.space_name.clone(), agents::detail_line(program_name, detail))
+    // The row is the name and the faint program, nothing else; what the tab says it is doing is in the tooltip.
+    let (name, said_words, row_words) = if full {
+        (a.space_name.clone(), agents::detail_line(program_name, detail), program_name.filter(|p| !p.is_empty()).map(str::to_owned))
     } else {
-        (detail.map(str::to_owned).or_else(|| program_name.filter(|p| !p.is_empty()).map(str::to_owned)).unwrap_or_else(|| label.to_owned()), None)
+        (detail.map(str::to_owned).or_else(|| program_name.filter(|p| !p.is_empty()).map(str::to_owned)).unwrap_or_else(|| label.to_owned()), None, None)
     };
     let since = s.tracker.since(&a.address);
     let age = (since > 0).then(|| agents::duration(rundr_core::model::now_ms().saturating_sub(since)));
@@ -126,7 +127,7 @@ fn agent_row(cx: &Ctx, a: &Agent, label: &str, detail: Option<&str>, full: bool,
     };
     let unfold = crate::views::activity::unfold(s, k, cx.kids, &a.address, &a.pane);
     let mut r = Row::new(format!("ag-{}", a.address), name.clone()).lead(lead).selected(a.focused).quiet(idle).mark(mark).glide("agents", epoch);
-    if let Some(words) = &words {
+    if let Some(words) = &row_words {
         r = r.detail(words.clone());
     }
     if let Some(age) = &age {
@@ -141,7 +142,7 @@ fn agent_row(cx: &Ctx, a: &Agent, label: &str, detail: Option<&str>, full: bool,
     let machine = a.address.split_once('/').map(|(m, _)| m.to_owned());
 
     let said = format!("{}{}", status, if status == "blocked" { ": needs you" } else { "" });
-    let tip = [Some(name.clone()), words, Some(said), age.map(|t| format!("{t} in this state")), machine.map(|m| format!("on {m}")), marked].into_iter().flatten().collect::<Vec<_>>().join("\n");
+    let tip = [Some(name.clone()), said_words, Some(said), age.map(|t| format!("{t} in this state")), machine.map(|m| format!("on {m}")), marked].into_iter().flatten().collect::<Vec<_>>().join("\n");
     let e = r.build(k).label(format!("{name} {status}")).on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.run("pane.focus", json!({ "pane": pane }), tx));
     let mut out = vec![agent_menu(crate::views::tip(e, &tip), a.address.clone())];
     out.extend(card);

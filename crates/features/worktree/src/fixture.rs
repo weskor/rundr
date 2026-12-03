@@ -67,6 +67,9 @@ fn facts(folder: &str, kind: &str) -> Facts {
     }
 }
 
+/// How often the fixture's add that never finishes looks again.
+const POLL: std::time::Duration = std::time::Duration::from_millis(50);
+
 /// What `git worktree add` does here.
 pub fn add(plan: &Plan) -> Result<(), Failed> {
     let outcome = std::env::var("RUNDR_WORKTREE_OUTCOME").unwrap_or_else(|_| "ok".to_owned());
@@ -75,7 +78,7 @@ pub fn add(plan: &Plan) -> Result<(), Failed> {
         "fail" => Err(refused(false)),
         "left" => Err(refused(true)),
         "forever" => loop {
-            std::thread::sleep(std::time::Duration::from_millis(50));
+            std::thread::sleep(POLL);
         },
         _ => Ok(()),
     }

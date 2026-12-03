@@ -87,7 +87,7 @@ fn words(p: &Pal, title: String, title_font: rune::TextStyle, description: Optio
         .key("words")
         .grow(1.0)
         .min_w(0.0)
-        .child(text(title).font(title_font).color(p.text).truncate().key("title"))
+        .child(text(title).font(title_font).color(p.text).truncate_fade().key("title"))
         .children(description.map(|d| text(d).font(UI).color(p.muted).truncate().key("description")))
 }
 
@@ -426,8 +426,8 @@ fn commit_row(p: &Pal, space: &str, i: usize, e: &Entry, slotted: bool, cursor: 
             .key("words")
             .grow(1.0)
             .min_w(0.0)
-            .child(text(e.subject.clone()).font(if e.current { UI_MED } else { UI }).color(p.text).truncate().key("subject"))
-            .child(text(sub.join(" \u{b7} ")).font(MONO).color(p.muted).truncate().key("sha")),
+            .child(text(e.subject.clone()).font(if e.current { UI_MED } else { UI }).color(p.text).truncate_fade().key("subject"))
+            .child(text(sub.join(" \u{b7} ")).font(MONO).color(p.muted).truncate_fade().key("sha")),
     );
     if e.adds > 0 || e.dels > 0 {
         r = r.child(text(format!("+{}", e.adds)).font(MONO).color(p.diff.add_text).single_line().key("adds")).child(text(format!("\u{2212}{}", e.dels)).font(MONO).color(p.diff.del_text).single_line().key("dels"));

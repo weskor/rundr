@@ -152,7 +152,7 @@ fn filter(s: &Rundr, p: &Pal) -> El {
 fn rows(s: &Rundr, v: &ChangeView, p: &'static Pal, nk: &'static Kit) -> El {
     let said = |words: &str| col().key("change-tree-empty").w_full().grow(1.0).min_h(0.0).items_center().px(10.0).pt(8.0).child(text(words.to_owned()).font(opencode_ui::style::UI_SMALL).color(p.muted).wrap().key("tree-said"));
     if v.tree.scope == tree::Scope::All && v.tree.model.is_empty() {
-        return said("Loading\u{2026}");
+        return rundr_ui::skeleton::list(p, "change-tree-loading", 7, 28.0, 10.0, true);
     }
     if v.tree.model.visible_len() == 0 {
         return said("No file matches");

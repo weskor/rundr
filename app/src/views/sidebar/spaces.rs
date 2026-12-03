@@ -80,7 +80,7 @@ pub(super) fn list(cx: &Ctx) -> El {
                 }
                 // Its spaces are on their way (held for their git facts): a skeleton row until they are there.
                 if g.rows.is_empty() && items.iter().any(|i| i.machine == name && !i.shown) {
-                    rows.push(skeleton(k, name));
+                    rows.push(rundr_ui::skeleton::line(theme::pal(k.dark), format!("machine-loading-{}", name.unwrap_or("local")), 0, space::H_CONTROL, space::S4, false));
                 }
                 rows.extend(group_rows(cx, &g.rows, epoch));
             }
@@ -185,7 +185,6 @@ fn change_chip(k: &Kit, id: &str, e: Entry) -> El {
         .center()
         .radius(radius::SMALL)
         .hover(tokens::colors(k.dark).hover)
-        .cursor(Cursor::Pointer)
         .role("button")
         .label(label)
         .child(rundr_ui::ring::progress(&tokens::colors(k.dark), share))
@@ -235,12 +234,6 @@ fn machine_header(s: &Rundr, k: &Kit, name: Option<&str>, count: usize, folded: 
     let id = id.to_owned();
     let built = head.build(k).on_press_tx(move |s: &mut Rundr, _tx: &mut Tx| s.toggle_folded(&id));
     if why.is_empty() { built } else { crate::views::tip(built, &why) }
-}
-
-/// A space on its way: one skeleton bar in the row's place (OpenCode's loading list), not a word.
-fn skeleton(k: &Kit, name: Option<&str>) -> El {
-    let c = tokens::colors(k.dark);
-    row().key(format!("machine-loading-{}", name.unwrap_or("local"))).w_full().h(space::H_CONTROL).px(space::S4).center_y().a11y_hidden().child(el().w(96.0).h(space::S4).radius(radius::SMALL).fill(c.layer2))
 }
 
 // ---- the rail ------------------------------------------------------------------

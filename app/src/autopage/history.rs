@@ -64,11 +64,11 @@ fn entry(s: &Rundr, p: &Pal, key: &str, i: usize, line: &Line, named: bool, now:
     let mut head = row().w_full().gap(8.0).center_y().flex_wrap();
     head = head.child(text(words::relative(line.at, now)).font(META).color(p.muted));
     if named {
-        head = head.child(text(line.name.clone()).font(META).color(p.text).truncate().max_w(220.0));
+        head = head.child(text(line.name.clone()).font(META).color(p.text).truncate_fade().max_w(220.0));
     } else if !line.workspace.is_empty() {
-        head = head.child(text(line.workspace.clone()).font(META).color(p.faint).truncate().max_w(160.0));
+        head = head.child(text(line.workspace.clone()).font(META).color(p.faint).truncate_fade().max_w(160.0));
     }
-    head = head.child(text(line.event.clone()).font(META).color(p.faint).truncate().dir(Direction::Auto));
+    head = head.child(text(line.event.clone()).font(META).color(p.faint).truncate_fade().dir(Direction::Auto));
     if line.replayed {
         head = head.child(row().key(format!("{key}-{i}-replayed")).h(18.0).px(6.0).radius(crate::tokens::radius::SMALL).center().line(p.border).help("It happened while this automation was not listening (paused, or rundr was closed) and was still true when it listened again").child(text("replayed").font(META).color(p.muted)));
     }

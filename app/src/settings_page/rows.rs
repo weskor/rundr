@@ -101,7 +101,7 @@ pub fn stepper_control(k: &Kit, key: &'static str, label: &str, value: String, s
         .gap(4.0)
         .center_y()
         .child(button(&ic::MINUS, format!("Decrease {label}"), false))
-        .child(text(value).key(format!("{key}-value")).font(k.ty.ui).color(c.text_muted).w(52.0))
+        .child(text(value).key(format!("{key}-value")).font(rundr_ui::tokens::ty::UI_TNUM).color(c.text_muted).w(52.0))
         .child(button(&ic::PLUS, format!("Increase {label}"), true))
         .child(
             rune_kit::Button::new("Reset")

@@ -183,7 +183,7 @@ pub fn phases(v: &ChangeView, p: &Pal) -> El {
                 .center_y()
                 .label(format!("{label}, {}", ["done", "now", "next"][mark as usize]))
                 .child(el().key("lead").w(16.0).center().child(lead))
-                .child(text(label).font(if mark == 1 { UI_MED } else { UI }).color(if mark == 1 { p.text } else { p.muted }).truncate().min_w(0.0).shrink().key("label")),
+                .child(text(label).font(if mark == 1 { UI_MED } else { UI }).color(if mark == 1 { p.text } else { p.muted }).truncate_fade().min_w(0.0).shrink().key("label")),
         );
     }
     list
@@ -404,7 +404,7 @@ pub fn source(v: &ChangeView, p: &Pal) -> El {
                         .hover_motion(INSTANT, INSTANT)
                         .role("button")
                         .label(format!("{}. {name}", n + 1))
-                        .child(text(format!("{}. {name}", n + 1)).font(UI).color(p.muted).truncate().min_w(0.0).shrink()),
+                        .child(text(format!("{}. {name}", n + 1)).font(UI).color(p.muted).truncate_fade().min_w(0.0).shrink()),
                 )
                 .on_press_tx(move |s: &mut Rundr, tx: &mut Tx| {
                     s.change_commit_step(n, tx);

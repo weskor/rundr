@@ -303,7 +303,7 @@ pub fn agents(s: &Rundr, v: &super::super::ChangeView, p: &'static Pal) -> Vec<E
                 .label(format!("{} in {}", agent.name, agent.tab_title))
                 .child(mark)
                 .child(text(agent.name.clone()).font(UI).color(p.text).single_line().key("agent-name"))
-                .child(text(agent.tab_title.clone()).font(UI).color(p.muted).truncate().min_w(0.0).shrink().key("agent-tab"))
+                .child(text(agent.tab_title.clone()).font(UI).color(p.muted).truncate_fade().min_w(0.0).shrink().key("agent-tab"))
                 .on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.change_ask_choose(n, tx))
         })
         .collect();

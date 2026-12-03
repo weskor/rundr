@@ -55,6 +55,7 @@ pub fn terminal_config(settings: &Settings, dark: bool) -> Config {
     let mut c = Config {
         font_size: settings.font_size,
         padding: settings.terminal_padding,
+        line_height: settings.terminal_line_height.factor(),
         opacity: settings.terminal_opacity,
         theme: terminal_theme(dark, settings.minimum_contrast),
         option_as_alt: cfg!(target_os = "macos"),

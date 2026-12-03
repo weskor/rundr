@@ -81,15 +81,17 @@ force it, `off` being the plain outlines rundr drew before. Emoji and box-drawin
 beside rundr's, give both the same face and size: herdr-app's `settings.json` (`~/.config/herdr-app/`) has `"font": "JetBrains Mono", "font_size": 14` by default and
 ships the font; for rundr, install JetBrains Mono and put the same two lines in rundr's `settings.json`.
 
+**The room round a terminal's text.** `terminal_padding` (`[12, 8]` points, across and down: OpenCode's 14 and 12 cost a column and half a row more) is the inset between a pane card's edge and its grid; a `settings.json` written before it was 12 and 8 keeps its own number (Settings › Terminal › Reset puts the new one back). `terminal_line_height` (`"comfortable"`, `"compact"`, `"tight"`; a row in Settings › Terminal › Line height) is how tall a row is as a multiple of the font's ascent plus descent: 1.15 (what rundr has always drawn), 1.05 and 1.0 (OpenCode's cell). Every pane has a 24 pt header; changing any of these re-fits each terminal once and its program is told the new size once.
+
 ## The Changes view
 
 What a worktree space has done, read in the window: `merge-base(target, HEAD)..HEAD` of its folder, committed work only, where the target is the branch it will merge
 into: the repository's default branch (`origin/HEAD`, else `origin/main`, `origin/master`, `main`, `master`), or the branch's own upstream when that is another
 branch (`--track origin/develop`). A pushed branch is not compared with its own remote copy, so it keeps its commits and diff. The header says which: "3 commits · vs
 origin/main". The sidebar's ahead number is the tracking branch's and is a different number. Open it with the palette ("Open changes"), the space's right-click menu,
-or `change.open` (Ctrl+Shift+D; ⌘⇧R on a Mac, where ⌘⇧D splits down), or the **Open changes** button at the right end of the tab strip (herdr-app's panel button; it is drawn only while the view is closed). While a space's view is open it is a **tab** of that space's tab strip, "Changes" (or the request's number, `!565`, where the space has a request), always the last one, with the tab's own look and close button.
+or `change.open` (Ctrl+Shift+D; ⌘⇧R on a Mac, where ⌘⇧D splits down), or the **Open changes** icon button at the right end of the tab strip (a 28 pt icon with a tooltip, always there; it is on, with the active tab's fill, while the view is in front, and pressing it shows the view). While a space's view is open it is a **tab** of that space's tab strip, "Changes" (or the request's number, `!565`, where the space has a request), always the last one, with the tab's own look and close button.
 It is rundr's own: it is kept in `ui.json` (and so is there, in front or behind, after a restart) and is never part of the layout the core syncs, so no other client sees it. It cannot be dragged, and real tabs cannot be dropped after it. While its tab is the selected one it takes over the space's pane area and no real tab looks selected.
-Pressing the tab, `tab.next` / `tab.prev` (which walk the real tabs and then it) or `tab.select:N` (it is the position after the last tab) shows the view; pressing a real tab shows that tab and leaves the Changes tab in the strip. The Open changes button opens it, selected, and is not drawn again while the tab is in the strip: the tab (or `cmd-1`…`cmd-9`) is the way back and forth.
+Pressing the tab, `tab.next` / `tab.prev` (which walk the real tabs and then it) or `tab.select:N` (it is the position after the last tab) shows the view; pressing a real tab shows that tab and leaves the Changes tab in the strip. The Open changes button opens it, selected, and stays where it is, on while the view is in front: it and the tab (or `cmd-1`…`cmd-9`) are the way back and forth.
 The tab's close button, a middle press, `q` in the view (after it has taken off whatever is over the diff) and the key for `tab.close` (Ctrl+Shift+W; ⌘W on a Mac) close the view and bring back the real tab that was shown before it; Escape never closes it. While it is in front, commands that act on "the shown tab" or "the focused pane" (rename, put away, split, close or zoom a pane, `pane.go`, `pane.swap`, …) are refused rather than acting on a terminal hidden behind the view.
 Whether it is open, its mode and its cursor are in `ui.json`, per space, and are never part of the layout the core syncs. It reads this computer's
 repositories only; a space on another machine says so.
@@ -100,9 +102,9 @@ lines between hunks are a bar that reads "N unchanged lines" and their line numb
 `Ctrl-u` half a page, `]c` `[c` hunks, `]` `[` files, `/` search then `n` `N` (smart case; Enter keeps it, Escape puts the cursor back), `Enter` or
 `z o` on a bar or a hunk's header opens lines (the file's two texts are read from git then), `z k` and `z j` on a bar open 20 more unchanged lines up or
 down (the bar's chevrons do the same), `z a` collapses a file, `m` marks the hunk under the cursor viewed and `M` every hunk of its file, `1`
-Walkthrough, `2` Review, `3` Overview, `p` and `space p`, `space m`, `space s`, `space u` in the walkthrough (see "Keys: one grammar" in design-system.md; `?` lists every key of the mode), `q` closes the tab (Escape takes off what is over the diff, a selection or an open input, and never closes it). Tab is never bound.
+Walkthrough, `2` Review, `3` Overview, `p` and `space p`, `space m`, `space s`, `space u` in the walkthrough (see "Keys: one grammar" in window-features.md; `?` lists every key of the mode), `q` closes the tab (Escape takes off what is over the diff, a selection or an open input, and never closes it). Tab is never bound.
 
-What has been seen and what has been viewed are kept, and they are two measures (design-system.md, "What progress means"). A changed line is **seen** once it has stayed in view for 600 ms (`RUNDR_EXPLAIN_DWELL_LINE_MS` sets another dwell, in
+What has been seen and what has been viewed are kept, and they are two measures (window-features.md, "What progress means"). A changed line is **seen** once it has stayed in view for 600 ms (`RUNDR_EXPLAIN_DWELL_LINE_MS` sets another dwell, in
 milliseconds, for a scene or a test only: a normal launch ignores it) while the window is active, the view is in front in Review with nothing over it, and the person has **moved in the diff** since Review was entered
 (`j`, `k`, `ctrl-d`, `ctrl-u`, `gg`, `G`, `]c`, `[c`, `]`, `[`, or a wheel or trackpad scroll; a mode key, a hop between sources, a press on a header or a link and opening a dialog are not movement, so passing through Review marks nothing). Seen lines carry a thin mark in the gutter and nothing more: a
 file is **viewed** only when you say so, with its box, `M` (the file) or `m` (a hunk), or when every hunk of it is marked. A hunk header shows a check once it is viewed (the lines seen are its tooltip), a file row its box, the sub-bar `N of M files viewed` (the lines and hunks are its tooltip), and a space's sidebar row a progress ring of the files viewed that opens its view. Lock files, deleted
@@ -626,7 +628,7 @@ herdr-app's `defaults/mods/spaces/main.js` (the picker draws the same):
   colour in both. A space herdr-app has not coloured yet is coloured by rundr with the same rule over what rundr
   has, and follows herdr-app's colour once it has one: until then the two may differ, as two herdr-app installs would.
 - rundr's letter is dark ink (the kit's black), not herdr-app's white: white on the hues is 2.8 to 3.4:1; the dark letter is
-  6.2 to 7.5:1 (the table is in `docs/design-system.md`).
+  6.2 to 7.5:1 (the table is in `docs/window-features.md`, "Space avatars").
 
 Where it is: in front of every space that is its own entry in the list (a worktree space nested under its checkout has the branch icon instead), and on the rail.
 Sub-agent rows have none, and the rail has numbers, as herdr-app's does.
@@ -750,7 +752,7 @@ It changes nothing in a window that really has the lights, and rune's headless w
 
 ### Tools: rewind, tips, search in files, dictation, stories
 
-Four small tools (`app/src/toolbox/`) and a story playground (`app/src/stories/`); the details are in `docs/design-system.md`, "Tools".
+Four small tools (`app/src/toolbox/`) and a story playground (`app/src/stories/`); the details are in `docs/window-features.md`, "Tools".
 
 - **Search in files** (Ctrl+Shift+G, ⌘⇧G; the palette's "Search in files"): a dialog over the space's folder, results grouped by file with the matches lit, case / whole-word / regex switches (Ctrl+Alt+C, Ctrl+Alt+W, Ctrl+Alt+R; ⌘⌥C, ⌘⌥W, ⌘⌥R on macOS, named in the switches' tooltips), Enter opens the file at the line in the Files pane. It uses `rg` when it is installed and a built-in matcher when not; the Changes view's repository search is the same engine (`rundr_explain::find`). Remote spaces: disabled, with the reason.
 - **Rewind** (Settings → Developer → "Frame rewind", off by default; Ctrl+Alt+Shift+R, ⌘⌥⇧R): freezes the window over its last minute of frames with a scrubber. "Send" writes a folder under `$RUNDR_HOME/rewind/` (a summary, a motion trace and a contact sheet: geometry and element names, no pixels, no terminal text) and types its path into the front space's agent terminal; "Save" only writes it.

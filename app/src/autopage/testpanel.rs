@@ -35,7 +35,7 @@ pub fn panel(s: &Rundr, k: &Kit, d: &Draft) -> El {
             .fill(k.c.layer_02)
             .hover(k.c.layer_03)
             .expanded(open)
-            .child(text(label).font(k.ty.ui).color(k.c.text_base).truncate().max_w(320.0))
+            .child(text(label).font(k.ty.ui).color(k.c.text_base).truncate_fade().max_w(320.0))
             .child(icon(&ic::CHEVRON_DOWN, 14.0).color(k.c.icon_muted))
             .menu_button("test-sample", move |s: &mut Rundr, tx: &mut Tx| {
                 let list = s.autos_test_samples();

@@ -120,6 +120,17 @@ impl TextSmoothing {
     }
 }
 
+/// How tall a terminal's rows are (`settings.json`'s `terminal_line_height`), as a multiple of the font's ascent + descent: `comfortable` is 1.15 (herdr-app's, what rundr has always drawn), `compact` 1.05 and `tight` 1.0, which is
+/// OpenCode's (its cell is the font's ascent + descent).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LineHeight { #[default] Comfortable, Compact, Tight }
+
+impl LineHeight {
+    pub const ALL: [LineHeight; 3] = [LineHeight::Comfortable, LineHeight::Compact, LineHeight::Tight];
+    pub fn factor(self) -> f32 { match self { LineHeight::Comfortable => 1.15, LineHeight::Compact => 1.05, LineHeight::Tight => 1.0 } }
+}
+
 /// How the Change view draws what a change added and removed (`settings.json`'s `change_style`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -328,6 +339,8 @@ pub struct Settings {
     pub minimum_contrast: f32,
     /// Stem thickening of the terminals' text: `auto`, `on` or `off`.
     pub terminal_smoothing: TextSmoothing,
+    /// How tall the terminals' rows are: `comfortable`, `compact` or `tight`.
+    pub terminal_line_height: LineHeight,
     /// Ask before text that would run commands is pasted into a terminal (several lines, or control characters, into a program that did not ask for
     /// bracketed paste): the question shows the text. "Don't ask again" in it turns this off.
     pub terminal_paste_warning: bool,
@@ -437,10 +450,11 @@ impl Default for Settings {
             theme: Theme::System,
             color_theme: opencode_ui::themes::DEFAULT.to_owned(),
             accent: String::new(),
-            terminal_padding: [8.0, 6.0],
+            terminal_padding: [12.0, 8.0],
             terminal_opacity: 1.0,
             minimum_contrast: 1.0,
             terminal_smoothing: TextSmoothing::Auto,
+            terminal_line_height: LineHeight::Comfortable,
             terminal_paste_warning: true,
             code_font: String::new(),
             coloured_file_icons: true,

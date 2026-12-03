@@ -3,7 +3,7 @@
 rundr watches the open request (a GitHub pull request or a GitLab merge request) of every space on this computer that is a checkout on a branch with a GitHub or
 GitLab `origin`. Everything it does on its own is a read: `gh pr list|view`, `gh api user`, `gh api graphql` with a query, `glab mr list|view`, `glab api` GETs, `glab api graphql`
 with a query and `glab auth status`. `crates/rundr-explain/tests/forge.rs` and `forge_glab.rs` fail if any call names a write subcommand or posts
-anything but a query. The one exception is [**Sending a review**](#sending-a-review): your own notes, to GitLab only, when you turn it on and confirm a preview. The design follows t3code's watch (MIT, T3 Tools Inc.); `README.md` and `design-system.md` ("Merge requests, found by rundr") give the details.
+anything but a query. The one exception is [**Sending a review**](#sending-a-review): your own notes, to GitLab only, when you turn it on and confirm a preview. The design follows t3code's watch (MIT, T3 Tools Inc.); `README.md` and `window-features.md` ("Requests, found by rundr") give the details.
 
 ## What it watches and how often
 
@@ -75,7 +75,7 @@ Your own questions are your own act and need no automation: **asking the agent a
 
 ## The request's discussion
 
-The review threads a request already has are shown in the Changes view (Review, the Read layout, the Overview), read-only: `README.md` ("The request's discussion") and `design-system.md` say what they look like. What is read, and when:
+The review threads a request already has are shown in the Changes view (Review, the Read layout, the Overview), read-only: `README.md` ("The request's discussion") and `window-features.md` say what they look like. What is read, and when:
 
 - **The call** (`rundr_explain::forge::discussions`, the same read-only rule: `tests/forge_discussions.rs` fails on a write subcommand, a method that is not GET, a GraphQL `mutation` or any variable but the four it knows). GitLab: `glab api --method GET [--hostname <h>]
   "projects/<encoded path>/merge_requests/<iid>/discussions?per_page=100&page=N"` until a page is short, at most 20 pages (then the list says it was cut). GitHub: one `gh api graphql` query of `reviewThreads(first: 100, after: …)` with each thread's first 100 comments, the same

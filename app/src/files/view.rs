@@ -190,8 +190,7 @@ fn tab(s: &Rundr, p: &'static Pal, space: &str, i: usize, t: &Tab, active: bool)
             .key("files-tab-name")
             .font(name_font)
             .color(if gone { p.faint } else if active { p.text } else { p.muted })
-            .single_line()
-            .truncate()
+            .single_line().truncate_fade()
             .shrink()
             .min_w(0.0),
     );
@@ -259,10 +258,10 @@ fn head(s: &Rundr, pane: &FilesPane, p: &'static Pal, space: &str, tab: &Tab) ->
     if !dir.is_empty() {
         crumb = crumb.child(text(dir.to_owned()).key("files-crumb-dir").font(UI_SMALL.lh(16.0)).color(p.muted).shrink().min_w(0.0).truncate_head());
     }
-    crumb = crumb.child(text(name.to_owned()).key("files-crumb-name").font(UI_MED).color(p.text).single_line().shrink().min_w(0.0).truncate());
+    crumb = crumb.child(text(name.to_owned()).key("files-crumb-name").font(UI_MED).color(p.text).single_line().shrink().min_w(0.0).truncate_fade());
     if let Some(real) = &tab.real {
         // A file the person let in from outside the folder says where it really is.
-        crumb = crumb.child(text(format!("  \u{2192} {}", real.display())).key("files-crumb-real").font(UI_SMALL.lh(16.0)).color(p.faint).single_line().truncate());
+        crumb = crumb.child(text(format!("  \u{2192} {}", real.display())).key("files-crumb-real").font(UI_SMALL.lh(16.0)).color(p.faint).single_line().elide_middle());
     }
     let mut meta = Vec::new();
     match &tab.body {
@@ -289,7 +288,7 @@ fn head(s: &Rundr, pane: &FilesPane, p: &'static Pal, space: &str, tab: &Tab) ->
     let need = if switch.is_some() { 640.0 } else { 400.0 };
     let mut row_ = row().key("files-head").role("group").label(format!("{}, {}", tab.path, meta.join(", "))).w_full().h(HEAD_H).px(12.0).gap(8.0).center_y().fill(p.bg_base).child(crumb);
     if !meta.is_empty() && room >= need {
-        row_ = row_.child(text(meta.join(" \u{b7} ")).key("files-meta").font(UI_SMALL.lh(16.0)).color(p.muted).single_line());
+        row_ = row_.child(text(meta.join(" \u{b7} ")).key("files-meta").font(rundr_ui::tokens::ty::UI_SMALL_TNUM).color(p.muted).single_line());
     }
     if let Some(sel) = tab.doc.selection().filter(|_| tab.is_source()) {
         let (a, b) = sel.ordered();

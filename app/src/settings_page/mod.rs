@@ -441,7 +441,7 @@ fn shortcuts_row(k: &Kit, r: &crate::keyedit::Row) -> El {
             s.page.shortcuts.filter = TextEdit::new("");
             s.page.search = TextEdit::new("");
         })
-        .child(text(r.title.clone()).font(k.ty.ui).color(k.c.text_base).grow(1.0).shrink().min_w(0.0).truncate())
+        .child(text(r.title.clone()).font(k.ty.ui).color(k.c.text_base).grow(1.0).shrink().min_w(0.0).truncate_fade())
         .child(keys)
 }
 
@@ -506,7 +506,7 @@ fn rail(s: &Rundr, k: &Kit, query: &str, width: f32) -> El {
                 }
             })
             .child(icon(section.icon(), 16.0).color(if on { c.icon_base } else { c.icon_muted }))
-            .child(text(section.title()).font(k.ty.ui).color(if on { c.text_base } else { c.text_muted }).truncate().grow(1.0));
+            .child(text(section.title()).font(k.ty.ui).color(if on { c.text_base } else { c.text_muted }).truncate_fade().grow(1.0));
         if counts[i] > 0 {
             item = item.child(text(counts[i].to_string()).font(k.ty.small).color(c.text_faint).key(format!("settings-nav-{}-count", section.id())));
         }

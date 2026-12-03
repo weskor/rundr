@@ -136,22 +136,26 @@ fn files_item<'a>(s: &'a Rundr) -> TabItem<'a, Rundr> {
     })
 }
 
-/// A 28 pt ghost icon button of the titlebar, named by its label.
-fn end_button(k: &Kit, key: &'static str, glyph: &'static rune::Icon, label: &'static str, press: impl Fn(&mut Rundr, &mut Tx) + 'static) -> El {
-    IconButton::new(glyph).control_size(ControlSize::Large).variant(IconButtonVariant::GhostMuted).label(label).on_press_tx(press).build(k).key(key)
+/// A 28 pt ghost icon button of the titlebar, named by its label. `on` is a toggled panel button's state while its view is in front (OpenCode's): the glyph `icon`, on the `layer2`
+/// fill the active panel tab has.
+fn end_button(k: &Kit, key: &'static str, glyph: &'static rune::Icon, label: &'static str, on: bool, press: impl Fn(&mut Rundr, &mut Tx) + 'static) -> El {
+    let button = IconButton::new(glyph).control_size(ControlSize::Large).variant(IconButtonVariant::GhostMuted).label(label).on_press_tx(press);
+    let button = if on { button.state(rune_kit::State::Pressed) } else { button };
+    let built = button.build(k).key(key);
+    if on { built.fill(tokens::colors(k.dark).layer2) } else { built }
 }
 
 /// [`end_button`] that runs `command`, with its tooltip's label and key.
-fn command_button(s: &Rundr, k: &Kit, key: &'static str, glyph: &'static rune::Icon, label: &'static str, command: &'static str) -> El {
-    let button = end_button(k, key, glyph, label, move |s: &mut Rundr, tx: &mut Tx| s.run(command, Value::Null, tx));
+fn command_button(s: &Rundr, k: &Kit, key: &'static str, glyph: &'static rune::Icon, label: &'static str, on: bool, command: &'static str) -> El {
+    let button = end_button(k, key, glyph, label, on, move |s: &mut Rundr, tx: &mut Tx| s.run(command, Value::Null, tx));
     super::tip_keys(&s.keymap, button, label, Some(command))
 }
 
-/// The trailing "Open files" button, beside "Open changes" while the pane is closed. For a space on another machine it is there and off, and says why in its tooltip (the folder is on
+/// The trailing "Open files" button, beside "Open changes", always there; on while the Files pane is in front. For a space on another machine it is there and off, and says why in its tooltip (the folder is on
 /// that machine, which this one does not read).
 fn files_button(s: &Rundr, k: &Kit) -> El {
     if !s.model.active.as_deref().is_some_and(|id| s.change_is_remote(id)) {
-        return command_button(s, k, "titlebar-files", &ic::FILETREE, "Open files", "files.open");
+        return command_button(s, k, "titlebar-files", &ic::FILETREE, "Open files", s.files_front().is_some(), "files.open");
     }
     let mark = icon(&ic::FILETREE, space::ICON).color(tokens::colors(k.dark).icon_faint).a11y_hidden();
     let button = row().key("titlebar-files").role("button").label("Open files (not available: files are read on this computer only)").size(space::H_CONTROL, space::H_CONTROL).center().radius(radius::CONTROL).child(mark);
@@ -201,7 +205,7 @@ pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>, lights
     } else {
         infos.iter().find(|t| t.active).map(|t| t.id.as_str())
     };
-    let plus = command_button(s, k, "new-tab", &ic::PLUS, "New tab", "tab.new");
+    let plus = command_button(s, k, "new-tab", &ic::PLUS, "New tab", false, "tab.new");
     let strip = TabStrip::new("tabs", TabOrientation::Horizontal)
         .tabs(infos.iter().map(|i| item_of(s, i, k)).chain(s.change_open().then(|| changes_item(s))).chain(s.files_open().then(|| files_item(s))))
         .active(active)
@@ -239,11 +243,12 @@ pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>, lights
     let count = infos.len() + usize::from(s.change_open()) + usize::from(s.files_open());
     let room = cx.layout_size("tabs").map(|z| z[0] + if cx.layout_size("tabs-all").is_some() { space::H_CONTROL + END_GAP } else { 0.0 } - space::H_CONTROL - TAB_GAP);
     let scrolls = room.is_some_and(|room| overflows(count, room));
-    // The buttons are not drawn on the empty window (nothing to review, no view to open); while a view is open its tab is in the strip and is the way in and back, so its button is not drawn.
-    let all = scrolls.then(|| end_button(k, "tabs-all", &ic::MENU, "All tabs", |s: &mut Rundr, tx: &mut Tx| s.tabs_menu(tx)));
-    let buttons: Vec<El> = [all, (!s.change_open()).then(|| command_button(s, k, "titlebar-changes", &crate::icons::CHANGES, "Open changes", "change.open")), (!s.files_open()).then(|| files_button(s, k))].into_iter().flatten().collect();
+    // The buttons are not drawn on the empty window (nothing to review, no view to open). Each is always there otherwise and is on, as a toggled panel button is, while its view is in front: pressing it then
+    // shows that view's tab again, as it does while the view is open behind another tab.
+    let all = scrolls.then(|| end_button(k, "tabs-all", &ic::MENU, "All tabs", false, |s: &mut Rundr, tx: &mut Tx| s.tabs_menu(tx)));
+    let buttons: Vec<El> = [all, Some(command_button(s, k, "titlebar-changes", &crate::icons::CHANGES, "Open changes", front, "change.open")), Some(files_button(s, k))].into_iter().flatten().collect();
     let built = match s.model.active_space() {
-        Some(_) if !buttons.is_empty() => bar.trailing(row().key("titlebar-views").gap(END_GAP).center_y().children(buttons)).build(k),
+        Some(_) => bar.trailing(row().key("titlebar-views").gap(END_GAP).center_y().children(buttons)).build(k),
         _ => bar.build(k),
     };
     // The band is where a tab or a pane header dragged onto it lands among the tabs (`drag`).

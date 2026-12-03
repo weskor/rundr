@@ -264,7 +264,7 @@ fn command_row(s: &Rundr, k: &Kit, r: &Row) -> El {
         .justify_between()
         // The row that is taking a key is lit, so what the next key will change is plain.
         .fill(if s.page.shortcuts.recorder.recording().is_some_and(|(now, _, _)| now == id) { c.layer_02 } else { rune::Color::TRANSPARENT })
-        .child(text(r.title.clone()).font(k.ty.ui).color(c.text_base).grow(1.0).shrink().min_w(0.0).truncate().help_when_truncated(r.title.clone()).key(format!("shortcut-{id}-title")))
+        .child(text(r.title.clone()).font(k.ty.ui).color(c.text_base).grow(1.0).shrink().min_w(0.0).truncate_fade().help_when_truncated(r.title.clone()).key(format!("shortcut-{id}-title")))
         .child(chips);
     match s.page.shortcuts.recorder.line_of(&id) {
         Some(notice) => col().key(format!("shortcut-{id}-block")).w_full().child(head).child(notice_row(k, notice)),

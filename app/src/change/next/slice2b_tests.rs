@@ -250,10 +250,10 @@ fn the_states_say_what_they_are_and_offer_the_one_thing_to_do_about_it() {
     let rt = shown("st-failed", "next-failed", (1280.0, 800.0));
     assert_eq!(texts_of(&rt, "change-failed").first().map(String::as_str), Some("Can\u{2019}t read this change"));
     assert!(has(&rt, "change-try-again"));
-    // Loading: the tree's column says so and there is nothing to press in the body.
+    // Loading: the tree's column is skeleton rows, no sentence and no spinner, and there is nothing to press in the body.
     let rt = shown("st-loading", "next-loading", (1280.0, 800.0));
-    assert!(has(&rt, "change-loading") && !has(&rt, "change-try-again"));
-    assert!(texts_of(&rt, "change-loading").iter().any(|t| t == "Loading\u{2026}"));
+    assert!(has(&rt, "change-loading") && !has(&rt, "change-try-again") && has(&rt, "loading-rows"));
+    assert!(texts_of(&rt, "change-loading").is_empty(), "a loading list says nothing");
     // Empty: compare against something else.
     let rt = shown("st-empty", "next-empty", (1280.0, 800.0));
     assert!(has(&rt, "change-empty") && has(&rt, "change-compare"));

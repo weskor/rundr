@@ -155,7 +155,7 @@ fn step_row(v: &ChangeView, p: &Pal, n: usize, current: bool) -> El {
     let room = ROW_INNER - NUMBER_W - GAP * (3 + trailing) as f32 - TRAILING_W * trailing as f32 - 1.0;
     let (title_natural, file_natural) = (measure(&step.title, font), measure(&file_words, UI));
     let (title_w, file_w) = share(title_natural, file_natural, room);
-    let mut title = text(step.title.clone()).key("label").font(font).color(ink).truncate().min_w(0.0).shrink().a11y_hidden();
+    let mut title = text(step.title.clone()).key("label").font(font).color(ink).truncate_fade().min_w(0.0).shrink().a11y_hidden();
     if title_w < title_natural {
         title = title.max_w(title_w);
     }
@@ -163,7 +163,7 @@ fn step_row(v: &ChangeView, p: &Pal, n: usize, current: bool) -> El {
         title = title.strike(0, step.title.len(), None);
     }
     let file_el = file_w.map(|w| {
-        let words = text(file_words).key("file").font(UI).color(p.muted).truncate().min_w(0.0).shrink().a11y_hidden();
+        let words = text(file_words).key("file").font(UI).color(p.muted).truncate_fade().min_w(0.0).shrink().a11y_hidden();
         if w < file_natural { words.max_w(w) } else { words }
     });
     let mut r = row()
@@ -226,7 +226,7 @@ fn group_row(v: &ChangeView, p: &Pal, g: usize) -> El {
         .label(format!("{}, {count}{}: {}", group.title, if open { ", open" } else { "" }, group.note))
         .help(group.note.clone())
         .child(icon(if open { &ic::CHEVRON_DOWN } else { &ic::CHEVRON_RIGHT }, 16.0).key("chevron").color(p.icon_muted))
-        .child(text(group.title.clone()).key("label").font(UI).color(p.muted).truncate().min_w(0.0).shrink())
+        .child(text(group.title.clone()).key("label").font(UI).color(p.muted).truncate_fade().min_w(0.0).shrink())
         .child(text(count).key("count").font(UI).color(p.muted).single_line())
         .child(el().key("grow").grow(1.0).min_w(0.0).a11y_hidden());
     if let Some((done, counted)) = v.group_figures(g) {
@@ -404,7 +404,7 @@ fn pop_step(v: &ChangeView, p: &Pal, n: usize, here: bool) -> El {
     let step = &v.steps()[n];
     let check = v.check_of(n);
     let current = !v.walk.closing && v.walk.step == n;
-    let mut title = text(step.title.clone()).font(if current { UI_MED } else { UI }).color(if check == Check::Outdated { p.muted } else { p.text }).truncate().min_w(0.0).shrink().grow(1.0).key("label");
+    let mut title = text(step.title.clone()).font(if current { UI_MED } else { UI }).color(if check == Check::Outdated { p.muted } else { p.text }).truncate_fade().min_w(0.0).shrink().grow(1.0).key("label");
     if check == Check::Outdated {
         title = title.strike(0, step.title.len(), None);
     }
@@ -468,7 +468,7 @@ pub fn popover_layer(s: &Rundr, v: &ChangeView, p: &'static Pal, layer: &mut Vec
                             .role("listitem")
                             .label(format!("The rest: {}, {}", group.title, files_word(group.files.len())))
                             .child(el().key("lead").w(16.0).a11y_hidden())
-                            .child(text(group.title.clone()).font(UI).color(p.muted).truncate().min_w(0.0).shrink().grow(1.0).key("label"))
+                            .child(text(group.title.clone()).font(UI).color(p.muted).truncate_fade().min_w(0.0).shrink().grow(1.0).key("label"))
                             .child(text(files_word(group.files.len())).font(UI).color(p.muted).single_line().key("count")),
                     )
                     .on_press_tx(|s: &mut Rundr, tx: &mut Tx| {

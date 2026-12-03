@@ -194,7 +194,7 @@ pub fn switcher(s: &Rundr, k: &Kit, tab: &Tab) -> El {
             .hover(if on { c.layer_02 } else { c.hover })
             .on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.run("pane.focus", serde_json::json!({ "pane": id }), tx))
             .child(lead)
-            .child(text(title).font(k.ty.ui).color(if on { c.text_base } else { c.text_muted }).truncate().shrink().min_w(0.0))
+            .child(text(title).font(k.ty.ui).color(if on { c.text_base } else { c.text_muted }).truncate_fade().shrink().min_w(0.0))
     });
     row().key("pane-switcher").role("tablist").label("Panes").w_full().h(28.0).mb(8.0).gap(4.0).center_y().children(chips)
 }

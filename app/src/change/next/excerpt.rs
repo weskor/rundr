@@ -493,10 +493,10 @@ fn header(p: &Pal, space: &str, i: usize, ex: &Ex, cursor: bool, width: f32) -> 
     if !fit.dir.is_empty() {
         title = title.child(text(fit.dir).key("dir").font(FILE_PATH).color(p.muted).single_line());
     }
-    title = title.child(text(name.to_owned()).key("name").font(FILE_NAME).color(p.text).truncate().min_w(0.0).shrink());
+    title = title.child(text(name.to_owned()).key("name").font(FILE_NAME).color(p.text).truncate_fade().min_w(0.0).shrink());
     // What the hunk is in, faint, in the code's face: the signature a separator shows in Review. It is what goes first.
     if let Some(room) = fit.signature {
-        title = title.child(text(ex.signature.clone()).key("signature").font(SIGNATURE).color(p.muted).truncate().min_w(0.0).shrink().max_w(room));
+        title = title.child(text(ex.signature.clone()).key("signature").font(SIGNATURE).color(p.muted).truncate_fade().min_w(0.0).shrink().max_w(room));
     }
     if ex.stale {
         title = title.child(text("outdated").key("outdated").font(COUNT).color(p.muted).single_line());
@@ -584,7 +584,7 @@ fn remark(p: &Pal, i: usize, n: usize, note: &ExcerptNote, line: u32) -> El {
         .gap(4.0)
         .role("note")
         .label(format!("{}. {}", note.title, note.body))
-        .child(row().key("head").w_full().gap(8.0).center_y().child(text(note.title.clone()).font(UI_MED).color(p.text).truncate().min_w(0.0).shrink().key("remark-title")).child(text(format!("line {line}")).font(SMALL).color(p.muted).single_line().key("remark-line")))
+        .child(row().key("head").w_full().gap(8.0).center_y().child(text(note.title.clone()).font(UI_MED).color(p.text).truncate_fade().min_w(0.0).shrink().key("remark-title")).child(text(format!("line {line}")).font(SMALL).color(p.muted).single_line().key("remark-line")))
         .child(text(note.body.clone()).font(BODY).color(p.muted).wrap().w_full().key("remark-body"))
 }
 

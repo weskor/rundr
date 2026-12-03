@@ -7,15 +7,12 @@ use crate::geometry;
 use crate::state::{DividerDrag, Rundr};
 use rundr_core::layout::{Axis, Content, Kind, Node, Size};
 use rundr_core::model::Tab;
-use rune::{Color, Cursor, Cx, Drag, El, Live, Phase, Tx, col, el, row, text};
+use rune::{Cursor, Cx, Drag, El, Live, Phase, Tx, col, el, row, text};
 use rune_kit::{IconButton, IconButtonVariant, Kit};
 use rune_theme_opencode::icons as ic;
-use rundr_ui::tokens::{border::Borders as _, motion, radius, space};
-use rundr_ui::{card, theme};
+use rundr_ui::tokens::{motion, radius, space};
+use rundr_ui::{card, pane, theme};
 use serde_json::{Value, json};
-
-/// A pane header's height: the 24 pt step (`space::H_SMALL`).
-const HEADER: f32 = space::H_SMALL;
 
 pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit) -> El {
     // The panes lie on the deep ground, `INSET` from the sidebar, the right edge and the bottom; each pane is its own raised card, `SEAM` from the next (`divider`).
@@ -128,15 +125,11 @@ fn node(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, n: &Node, tab: &Tab, multi: bool
     }
 }
 
-/// The seam between two siblings, which resizes them when dragged: `SEAM` of the deep ground between two cards, space and not a line; only while it is dragged is a line drawn in it, in the
-/// `focus` colour.
+/// The seam between two siblings, which resizes them when dragged: `SEAM` of the deep ground between two cards (`pane::seam`), space and not a line; the resize pill fades in on it, and a line while it is dragged.
 fn divider(s: &Rundr, k: &Kit, container: &Node, axis: Axis, index: usize, shown: &[&Node]) -> El {
     let horizontal = axis == Axis::Row;
     let dragging = s.divider_drag.as_ref().is_some_and(|d| d.container == container.id && d.index == index);
-    let line = el().fill(if dragging { k.c.border_focus } else { Color::TRANSPARENT }).a11y_hidden();
-    let line = if horizontal { line.w(space::S1).h_full() } else { line.h(space::S1).w_full() };
-    let hit = if horizontal { row().w(space::SEAM).h_full() } else { col().w_full().h(space::SEAM) };
-    let mut hit = hit.key(format!("divider-{}-{index}", container.id)).center().cursor(if horizontal { Cursor::ResizeColumn } else { Cursor::ResizeRow }).child(line);
+    let mut hit = pane::seam(theme::pal(k.dark), format!("divider-{}-{index}", container.id), horizontal, dragging, container.resizable());
     if container.resizable() {
         let (container_id, a_id, b_id) = (container.id.clone(), shown[index].id.clone(), shown[index + 1].id.clone());
         hit = hit.on_drag(move |s: &mut Rundr, d: &mut Drag, _tx: &mut Tx| {
@@ -221,15 +214,11 @@ fn pane(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, n: &Node, content: &Content, tab
     let bg = crate::look::terminal_theme(dark, 1.0).bg;
     let fill = crate::look::color_of(bg);
     let id = address.map_or_else(|| format!("pane-{}", n.id), flight_id);
-    // Each pane is its own raised card on the deep ground (`card::raised`), in the terminal's own ground; the focused pane is told by its title's ink (`header`), not by a border. Its content
-    // is `card::clipped` to the corners, and the clip is the element that flies (`matched_crop`): a clip nested under the flier takes its landed rectangle and hides the header while it flies.
-    let mut frame = card::raised(theme::pal(dark))
-        .key(if lifted { format!("hole-{}", n.id) } else { format!("pane-{}", n.id) })
-        .w_full()
-        .h_full()
-        .min_w(0.0)
-        .min_h(0.0)
-        .fill(fill);
+    // Each pane is its own raised card on the deep ground (`card::raised`), in the terminal's own ground; the focused pane is told by its title's ink and weight (`header`) and, while the keyboard put focus in a
+    // split, by the 2 pt `focus` ring inset in the card (an overlay painted after the content, which would cover the card's own edge), never by a border or a band. Its content is `card::clipped` to the corners,
+    // and the clip is the element that flies (`matched_crop`): a clip nested under the flier takes its landed rectangle and hides the header while it flies.
+    let pal = theme::pal(dark);
+    let mut frame = card::raised(pal).key(if lifted { format!("hole-{}", n.id) } else { format!("pane-{}", n.id) }).w_full().h_full().min_w(0.0).min_h(0.0).fill(fill);
     let mut clip = card::clipped(col().key(format!("clip-{}", n.id)));
     if !lifted {
         // A split, a close, a move or a zoom put the frame somewhere else in the tree: it flies there, its grid already at the size it lands at and cropped to the moving frame. The card
@@ -250,12 +239,12 @@ fn pane(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, n: &Node, content: &Content, tab
             f.clone()
         };
         let mut inner = col().key(format!("content-{}", n.id)).w_full().grow(1.0).min_h(0.0).live_offset(flight.shift.smooth(k.motion.overlay));
-        // A tab of one pane has no header; one where an automation typed a message that waits has it, for as long as the message waits.
-        let waiting = address.and_then(|a| s.autos.marks.get(a)).is_some_and(|m| m.header().is_some());
-        if multi || tab.zoomed.is_some() || waiting {
-            inner = inner.child(header(s, k, n, content, tab, focused));
-        }
-        frame = frame.child(clip.child(inner.child(body)));
+        inner = inner.child(header(s, k, n, content, tab, focused));
+        let ring = s.terms.get(&s.pane_key(&n.id)).filter(|_| multi).map(|slot| {
+            use opencode_ui::focus::{INSET, WIDTH, color};
+            el().key(format!("ring-{}", n.id)).pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).inert().a11y_hidden().focus_ring_for(slot.term.key(), WIDTH, INSET, color(pal)).focus_ring_radius(radius::CARD)
+        });
+        frame = frame.child(clip.child(inner.child(body))).children(ring);
         let (id, armed, shift) = (format!("{}#frame", n.id), flight.armed, flight.shift);
         return frame.on_layout_tx(move |s: &mut Rundr, r: [f32; 4], tx: &mut Tx| {
             let before = s.rects.get(&id).copied();
@@ -277,59 +266,37 @@ fn pane(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, n: &Node, content: &Content, tab
 }
 
 fn header(s: &Rundr, k: &Kit, n: &Node, content: &Content, tab: &Tab, focused: bool) -> El {
+    /// One of the header's 24 pt icon buttons; `keys` is the command whose keys its tooltip shows (they act on the focused pane, so only its header passes one).
+    fn action(s: &Rundr, k: &Kit, icon: &'static rune::Icon, label: &'static str, key: String, keys: Option<&'static str>, press: impl Fn(&mut Rundr, &mut Tx) + 'static) -> El {
+        super::tip_keys(&s.keymap, IconButton::new(icon).variant(IconButtonVariant::GhostMuted).label(label).on_press_tx(press).build(k).key(key), label, keys)
+    }
     let c = &k.c;
     let id = n.id.clone();
     let (title, icon) = face(s, n, content);
     let zoomed = tab.zoomed.as_deref() == Some(n.id.as_str());
-    let button = |icon: &'static rune::Icon, label: &'static str, key: String, action: &'static str, id: String| {
-        let button = IconButton::new(icon)
-            .variant(IconButtonVariant::GhostMuted)
-            .label(label)
-            .on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.run(action, json!({ "pane": id }), tx))
-            .build(k)
-            .key(key);
-        // The keys act on the focused pane, so only its header shows them.
-        super::tip_keys(&s.keymap, button, label, focused.then_some(action))
-    };
-    let buttons = row()
+    let (zoom_id, split_id, menu_id, close_id, press_id, drag_id, context_id) = (id.clone(), id.clone(), id.clone(), id.clone(), id.clone(), id.clone(), id.clone());
+    let (zoom_label, zoom_icon) = if zoomed { ("Show all panes", &ic::COLLAPSE) } else { ("Zoom pane", &ic::EXPAND) };
+    // Every action but close fades in on the pointer or the keyboard (`motion::reveal`); the dictation's mic is one, while no recording is on.
+    let mic = crate::toolbox::dictation::mic(s, k, focused);
+    let actions = row()
         .gap(0.0)
         .center_y()
-        // Dictation's mic, on the focused pane's header, while it is on (`toolbox::dictation`).
-        .children(crate::toolbox::dictation::mic(s, k, focused))
-        // Close stays; the other action fades in on the pointer or the keyboard (`motion::reveal`).
-        .child(motion::reveal(button(if zoomed { &ic::COLLAPSE } else { &ic::EXPAND }, if zoomed { "Show all panes" } else { "Zoom pane" }, format!("zoom-{id}"), "pane.zoom", id.clone())))
-        .child(button(&ic::XMARK_SMALL, "Close pane", format!("close-{id}"), "pane.close", id.clone()));
-    let drag_id = id.clone();
-    let press_id = id.clone();
+        .children(mic)
+        .child(motion::reveal(action(s, k, zoom_icon, zoom_label, format!("zoom-{id}"), focused.then_some("pane.zoom"), move |s, tx| s.run("pane.zoom", json!({ "pane": zoom_id }), tx))))
+        .child(motion::reveal(action(s, k, &ic::SPLIT, "Split right", format!("split-{id}"), focused.then_some("pane.split:right"), move |s, tx| s.run("pane.split", json!({ "direction": "right", "pane": split_id }), tx))))
+        .child(motion::reveal(action(s, k, &ic::OUTLINE_DOTS, "Pane menu", format!("menu-{id}"), None, move |s, tx| crate::menus::pane_under(s, &menu_id, tx))))
+        .child(action(s, k, &ic::XMARK_SMALL, "Close pane", format!("close-{id}"), focused.then_some("pane.close"), move |s, tx| s.run("pane.close", json!({ "pane": close_id }), tx)));
     let dragging = s.drag.state.dragging_pane() == Some(id.as_str());
-    // Panes move by their header; the grip takes the icon's place on hover (and while it's being
-    // dragged), so it never covers the title.
+    // Panes move by their header; the grip takes the icon's place on hover (and while it's being dragged), so it never covers the title.
     let movable = tab.zoomed.is_none();
     let program = match icon {
-        Some((icon, tint)) => super::program_icon(s, k, &icon, tint, 13.0, if focused { c.text_base } else { c.text_muted }),
-        None => el().size(13.0, 13.0),
-    };
-    let lead = if movable {
-        let program = if dragging { program.opacity(0.0) } else { motion::conceal(program) };
-        el().key(format!("lead-{id}")).size(13.0, 13.0).child(program).child(grip(k, &id, dragging))
-    } else {
-        program
+        Some((icon, tint)) => super::program_icon(s, k, &icon, tint, space::ICON, if focused { c.text_base } else { c.text_muted }),
+        None => el().size(space::ICON, space::ICON),
     };
     let marked = shown_address(s, n, content).and_then(|address| s.autos.marks.get(address)).and_then(|mark| mark.header());
-    // The card's own fill and a hairline under it: no band of another grey.
-    let header = motion::fade_group(row().key(format!("header-{id}")))
-        .w_full()
-        .h(HEADER)
-        .px(space::S4)
-        .gap(7.0)
-        .center_y()
-        .rule_bottom(c.border_muted)
-        .child(lead)
-        .child(text(title).font(k.ty.small).color(if focused { c.text_base } else { c.text_faint }).truncate().grow(1.0).shrink().min_w(0.0))
-        // A message an automation typed waits on the terminal's input line: the header says so until it is submitted or cleared (`autopage::mark`).
-        .children(marked.map(|words| text(words).key(format!("header-auto-{id}")).font(k.ty.small).color(c.warning.fg).single_line()))
-        .child(buttons)
-        .on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.run("pane.focus", json!({ "pane": press_id }), tx));
+    let header = pane::header(k, &id, pane::lead(k, &id, program, movable, dragging), &title, focused, marked, actions)
+        .on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.run("pane.focus", json!({ "pane": press_id }), tx))
+        .on_secondary_press(move |s: &mut Rundr, press, tx: &mut Tx| crate::menus::pane_at(s, &context_id, [press.x, press.y], tx));
     if movable { crate::drag::pane(header.cursor(if dragging { Cursor::Grabbing } else { Cursor::Grab }), &drag_id) } else { header }
 }
 
@@ -359,18 +326,6 @@ pub fn pane_face(s: &Rundr, pane: &str) -> (String, Option<(String, bool)>) {
         Some((n, content)) => face(s, n, content),
         None => (String::new(), None),
     }
-}
-
-/// The header's grip: two rows of three dots in the icon's slot, shown while the pointer is over
-/// the header (a fade on `motion::HOVER_FADE`, as the program icon's) and while the pane is dragged. It takes no input: the
-/// header drags.
-fn grip(k: &Kit, pane: &str, dragging: bool) -> El {
-    let c = &k.c;
-    let dot = || el().size(2.0, 2.0).radius(radius::round(2.0)).fill(if dragging { c.text_base } else { c.text_muted });
-    let line = || row().gap(2.0).child(dot()).child(dot()).child(dot());
-    let dots = col().key(format!("grip-{pane}")).gap(2.0).child(line()).child(line());
-    let dots = if dragging { dots } else { dots.group_opacity(0.0, 1.0) };
-    row().absolute(0.0, 0.0).w_full().h_full().center().inert().a11y_hidden().child(dots)
 }
 
 fn placeholder(k: &Kit, title: &str, detail: &str) -> El {

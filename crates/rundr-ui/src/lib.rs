@@ -12,6 +12,8 @@
 //! - [`rows`]: the one 28 pt row of every sidebar list (a lead, a name that fades, one trailing mark) and its section heads; the selected wash that glides.
 //! - [`tab_preview`] and [`preview`]: the machine that decides when a tab's hover card shows, and the card.
 //! - [`empty`]: the composed card of an empty window or tab, its launcher rows, and the empty pane's note.
+//! - [`skeleton`]: the placeholder rows of a list that is loading.
+//! - [`pane`]: a pane card's chrome: the 24 pt header (title, mark, hover-revealed actions) and the seam between two cards with OpenCode's resize pill.
 //!
 //! Nothing here reads the window's state, the settings or the terminal; a feature crate depends on this one and on no other feature.
 
@@ -22,11 +24,13 @@ pub mod card;
 pub mod dialog;
 pub mod empty;
 pub mod fuzzy;
+pub mod pane;
 pub mod preview;
 pub mod progress_row;
 pub mod ring;
 pub mod rows;
 pub mod scrolls;
+pub mod skeleton;
 pub mod tab_preview;
 pub mod theme;
 pub mod tokens;

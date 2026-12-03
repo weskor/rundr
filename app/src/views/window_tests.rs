@@ -233,7 +233,7 @@ fn the_changes_tab_takes_its_press_and_the_empty_strip_beside_it_still_drags_the
         assert!(rt.state.change_front().is_some(), "the last press selected the Changes tab");
         // The empty stretch between the new-tab button and the Changes button, and the strip's edge.
         let (plus, bar_end) = (rect(&rt, "new-tab"), bar[0] + bar[2]);
-        assert!(!rt.elements().iter().any(|e| e.key.as_deref() == Some("titlebar-changes")), "no Changes button beside the Changes tab");
+        assert!(element(&rt, "titlebar-changes").fill.a > 0.0, "the Changes button is there beside its tab and is on (a fill) while the view is in front");
         let gap = (plus[0] + plus[2] + bar_end) / 2.0;
         assert_eq!(dragged(&mut rt, gap, 22.0), Some(TitlebarAction::Drag), "the empty strip after the new-tab button drags");
         assert_eq!(dragged(&mut rt, bar[0] + 4.0, 4.0), Some(TitlebarAction::Drag), "the strip's corner drags");
@@ -242,11 +242,11 @@ fn the_changes_tab_takes_its_press_and_the_empty_strip_beside_it_still_drags_the
     }
 }
 
-/// The "Open changes" button is a control of the strip while the view is closed: it takes its press (no window drag) and runs the command, the
-/// strip beside it still drags, it is the height, spacing and baseline of the tabs' row, and once the view is open (its tab is in the strip) the
-/// button is gone: the tab is the way back and forth.
+/// The "Open changes" button is a control of the strip: it takes its press (no window drag) and runs the command, the strip beside it still drags, it is
+/// the height, spacing and baseline of the tabs' row, and once the view is open it stays, on (the active panel tab's `layer2` fill) while the view is in front:
+/// pressing it then shows that tab.
 #[test]
-fn the_open_changes_button_takes_its_press_opens_the_view_and_is_gone_while_the_tab_is_there() {
+fn the_open_changes_button_takes_its_press_opens_the_view_and_stays_on_while_the_tab_is_in_front() {
     for insets in [ChromeInsets::default(), mac_insets()] {
         let mut rt = window("split", SIZE, insets, Sidebar::Scene);
         let (bar, button) = (rect(&rt, "titlebar"), rect(&rt, "titlebar-changes"));
@@ -277,8 +277,16 @@ fn the_open_changes_button_takes_its_press_opens_the_view_and_is_gone_while_the_
         }
         assert!(rt.state.change_front().is_some(), "and it opened the view");
         rt.frame(0.5);
-        assert!(!rt.elements().iter().any(|e| e.key.as_deref() == Some("titlebar-changes")), "the view is open: its tab says so, the button is not drawn");
+        assert!(element(&rt, "titlebar-changes").fill.a > 0.0, "the view is in front: its button is on");
         assert!(element(&rt, "t-rundr:changes").item_selected, "the tab is the selected one");
+        let (x, y) = centre(rect(&rt, "titlebar-changes"));
+        let (tx, ty) = centre(rect(&rt, "t-tab1"));
+        assert_eq!(press(&mut rt, tx, ty), None, "a real tab takes its press");
+        (0..60).for_each(|_| _ = rt.frame(1.0 / 60.0));
+        assert!(rt.state.change_front().is_none() && element(&rt, "titlebar-changes").fill.a == 0.0, "another tab in front: the button is off but still there");
+        assert_eq!(press(&mut rt, x, y), None, "the button takes the press");
+        rt.frame(0.5);
+        assert!(rt.state.change_front().is_some(), "pressing it shows the open Changes tab again");
     }
 }
 

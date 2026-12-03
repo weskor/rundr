@@ -143,7 +143,7 @@ pub fn open_in_scene(s: &mut Rundr, space: &str) {
 fn rows(s: &Rundr, pane: &FilesPane, p: &'static Pal, nk: &'static Kit) -> El {
     let said = |words: String| col().key("files-tree-empty").w_full().grow(1.0).min_h(0.0).items_center().px(10.0).pt(8.0).child(text(words).font(UI_SMALL).color(p.muted).wrap().key("files-tree-said"));
     match pane.tree.dirs.get("") {
-        None | Some(Dir::Loading(_)) => return said("Loading\u{2026}".to_owned()),
+        None | Some(Dir::Loading(_)) => return rundr_ui::skeleton::list(p, "files-tree-loading", 7, ROW_H, 10.0, true),
         Some(Dir::Failed(why)) => return said(format!("Can\u{2019}t read this folder: {why}")),
         Some(Dir::Ready(_)) => {}
     }

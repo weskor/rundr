@@ -42,6 +42,10 @@ thread_local! {
     static CHOSEN: RefCell<Chosen> = const { RefCell::new(Chosen { saved: String::new(), preview: None, version: 1 }) };
 }
 
+/// The two neutral inks a lift is drawn with: a lit edge and a hover wash in white, a drop shadow and a press in black. OpenCode's `submit_surface` and its shadows use them as they are, whatever the theme.
+pub const WHITE: Color = Color::WHITE;
+pub const BLACK: Color = Color::BLACK;
+
 /// The accents the Appearance section offers beside the theme's own, by name.
 pub const ACCENTS: [(&str, &str); 8] = [
     ("Blue", "#4f8cf7"),

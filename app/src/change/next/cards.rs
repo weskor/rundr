@@ -148,7 +148,7 @@ fn saved(v: &ChangeView, p: &Pal, at: Row, n: usize, here: bool, menu_open: bool
     };
     // A press on a card puts the cursor on it.
     let mut c = leaves_keys(frame(p, at, here).hover_group().role("note").label(format!("Note: {}", note.body))).on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.next_card_press(at, tx));
-    let mut head = row().key("head").w_full().gap(8.0).center_y().min_h(20.0).child(text(place).font(SMALL).color(p.muted).truncate().min_w(0.0).shrink().key("place"));
+    let mut head = row().key("head").w_full().gap(8.0).center_y().min_h(20.0).child(text(place).font(SMALL).color(p.muted).truncate_fade().min_w(0.0).shrink().key("place"));
     if let Some(origin) = v.note_origin(n) {
         head = head.child(text(origin).font(SMALL).color(p.muted).single_line().key("commit"));
     }

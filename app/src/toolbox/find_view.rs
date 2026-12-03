@@ -192,7 +192,7 @@ pub fn dialog(s: &Rundr, k: &Kit, layer: &mut Vec<El>) {
     }
     if find.hits.is_empty() {
         match &find.run {
-            Run::Searching => list.other(row().key("find-searching").h(LIST.row_h).px(LIST.pad_l).gap(8.0).center_y().child(crate::views::spinner(k, 14.0)).child(text("Searching\u{2026}").font(UI).color(p.muted)), LIST.row_h),
+            Run::Searching => list.other(rundr_ui::skeleton::list(p, "find-searching", 4, LIST.row_h, LIST.pad_l, false), LIST.row_h * 4.0),
             Run::Done(_) => list.other(row().key("find-empty").h(LIST.row_h).px(LIST.pad_l).center_y().child(text("Nothing found.").font(UI).color(p.muted).key("empty-text")), LIST.row_h),
             _ => {}
         }

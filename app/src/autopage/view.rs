@@ -92,7 +92,7 @@ fn header(s: &Rundr, p: &Pal, k: &Kit, narrow: bool, window: f32) -> El {
         .child(icon(&ic::ARROW_LEFT, 16.0).color(p.icon_muted));
     let mut title = row().gap(8.0).center_y().min_w(0.0).shrink().child(text("Automations").key("autos-title").font(opencode_ui::widgets::LABEL).color(p.text));
     if let Some((_, name)) = &workspace {
-        title = title.child(text("\u{b7}").font(BODY).color(p.faint)).child(text(name.clone()).key("autos-workspace").font(BODY).color(p.muted).truncate());
+        title = title.child(text("\u{b7}").font(BODY).color(p.faint)).child(text(name.clone()).key("autos-workspace").font(BODY).color(p.muted).truncate_fade());
     }
     let mut bar = row().key("autos-header").w_full().h(48.0).px(12.0).gap(8.0).center_y().window_drag().child(back).child(title).child(el().grow(1.0));
     if workspace.is_some() {

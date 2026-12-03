@@ -21,7 +21,7 @@ use crate::state::Rundr;
 use crate::views;
 use opencode_ui::palette::{Pal, kit};
 use opencode_ui::style::{COMPOSER_RADIUS, CONTENT_W, INSTANT, MD, UI_MED, composer_fill};
-use rune::{Color, Cursor, Drag, El, Phase, ScrollPos, ScrollSpec, Shadow, Span, TextHighlight, Tx, col, el, icon, rich, row, text};
+use rune::{Color, Cursor, Drag, El, Phase, ScrollPos, ScrollSpec, Span, TextHighlight, Tx, col, el, icon, rich, row, text};
 use rundr_ui::tokens::border::Borders as _;
 use opencode_ui::popup::MenuButton as _;
 use rune_theme_opencode::icons as ic;
@@ -220,13 +220,8 @@ fn clock(seconds: f64) -> String {
 
 /// The play button in the look of the composer's send button (`submit_surface` of `session-view`): the submit fill, its ring and its lit edge, 28 square.
 fn submit(p: &Pal, playing: bool, label: &str, tip: String) -> El {
-    let shadow = |y: f32, blur: f32, spread: f32, color: Color, inset: bool| Shadow { y, blur, spread, color, inset, ..Shadow::default() };
-    let (white, black) = (Color::WHITE, Color::BLACK);
-    let elevation = if p.dark {
-        vec![shadow(1.0, 2.0, 0.0, black.alpha(0.4), false), shadow(0.0, 0.0, 0.5, p.q.submit_ring, false), shadow(-0.5, 0.0, 0.0, white.alpha(0.3), false)]
-    } else {
-        vec![shadow(1.0, 1.5, 0.0, black.alpha(0.2), false), shadow(0.0, 0.0, 0.5, p.q.submit_ring, false), shadow(1.0, 2.0, 0.0, white.alpha(0.14), true), shadow(-1.0, 2.0, 0.0, black.alpha(0.06), true)]
-    };
+    let (white, black) = (crate::theme::WHITE, crate::theme::BLACK);
+    let elevation = crate::tokens::elevation::submit(p);
     let (hover, pressed) = if p.dark { (black.alpha(0.08), black.alpha(0.4)) } else { (white.alpha(0.12), white.alpha(0.24)) };
     let b = el().key("walk-play").size(CONTROL_H, CONTROL_H).radius(crate::tokens::radius::CONTROL).center().role("button").label(label.to_owned()).help(tip);
     let b = elevation.into_iter().fold(b.fill(p.q.submit), El::box_shadow).gradient(white.alpha(if p.dark { 0.6 } else { 0.2 }), white.alpha(0.0));
@@ -382,7 +377,7 @@ fn code_pane(s: &Rundr, v: &ChangeView, p: &'static Pal, space: &str, n: usize, 
         .px(BAR_PAD)
         .gap(8.0)
         .center_y()
-        .child(text(words).font(UI_MED).color(p.text).truncate().min_w(0.0).shrink().key("walk-code-title"))
+        .child(text(words).font(UI_MED).color(p.text).truncate_fade().min_w(0.0).shrink().key("walk-code-title"))
         .child(row().key("grow").grow(1.0).min_w(0.0).a11y_hidden())
         .child(views::tip(open, "Open this step in Review").help_keys(["Enter"]));
     let cell = v.next.play.scroll.clone();

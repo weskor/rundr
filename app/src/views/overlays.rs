@@ -114,8 +114,8 @@ pub fn help_groups(s: &Rundr) -> Vec<HelpGroup> {
 
 // ---- machines --------------------------------------------------------------------
 
-/// 12 on 18, the dialogs' small words.
-const SMALL: TextStyle = TextStyle::new(12.0, 440.0).lh(18.0);
+/// 12 on 16, the dialogs' small words (`ty::UI_SMALL`).
+const SMALL: TextStyle = crate::tokens::ty::UI_SMALL;
 
 /// The machines the core knows: this computer first, each with whether it is connected, and "Add machine" (the dialog that follows).
 fn machines(s: &Rundr, p: &'static Pal) -> Vec<El> {
@@ -137,7 +137,7 @@ fn machines(s: &Rundr, p: &'static Pal) -> Vec<El> {
                         .grow(1.0)
                         .min_w(0.0)
                         .gap(2.0)
-                        .child(text(m.name.clone().unwrap_or_else(|| "This computer".into())).font(UI_MED).color(p.text).truncate())
+                        .child(text(m.name.clone().unwrap_or_else(|| "This computer".into())).font(UI_MED).color(p.text).truncate_fade())
                         .child(text(m.detail.clone()).font(SMALL).color(p.muted).wrap()),
                 )
                 .child(text(m.state.replace('_', " ")).font(SMALL).color(if m.connected { p.muted } else { p.danger })),
@@ -215,21 +215,21 @@ fn heading(p: &Pal, key: &str, label: &str, top: f32) -> El {
 
 fn add_machine(s: &Rundr, p: &'static Pal) -> Vec<El> {
     let hosts: Vec<El> = match &s.machine_add.hosts {
-        None => vec![text("Reading ~/.ssh/config\u{2026}").key("add-reading").font(SMALL).color(p.faint)],
+        None => vec![rundr_ui::skeleton::list(p, "add-reading", 3, space::H_LIST, space::S4, true)],
         Some(list) => list
             .iter()
             .flat_map(|h| {
                 let line = row()
                     .key(format!("add-row-{}", h.alias))
                     .w_full()
-                    .h(40.0)
+                    .h(space::H_LIST)
                     .px(8.0)
-                    .gap(10.0)
+                    .gap(space::S4)
                     .center_y().radius(crate::tokens::radius::CONTROL)
                     .hover(p.hover)
                     .child(rune::icon(&ic::SERVER, 16.0).color(p.icon_muted))
-                    .child(text(h.alias.clone()).font(UI).color(p.text))
-                    .child(text(h.sub()).font(SMALL).color(p.faint).truncate().grow(1.0).shrink())
+                    .child(text(h.alias.clone()).font(UI_MED).color(p.text))
+                    .child(text(h.sub()).font(UI).color(p.faint).truncate_fade().grow(1.0).shrink())
                     .child(add_state(s, p, &h.alias));
                 std::iter::once(line).chain(add_notes(s, p, &h.alias))
             })
@@ -356,12 +356,13 @@ fn peek(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, address: &str) -> [El; 2] {
             Some(icon) => super::program_icon(s, k, icon, prog.is_none_or(|p| p["tint"] != false), 16.0, c.text_base),
             None => el().size(16.0, 16.0),
         })
-        .child(text(name).key("peek-name").font(k.ty.ui_medium).color(c.text_base).truncate());
+        .child(text(name).key("peek-name").font(k.ty.ui_medium).color(c.text_base).truncate_fade());
+    // The state is a 7×7 dot and a word in the faint ink, never coloured text (`SPEC.md` 2.10).
     if let Some(w) = word {
-        bar = bar.child(text(words(w).to_owned()).key("peek-state").font(k.ty.small).color(st.of(w)));
+        bar = bar.child(row().key("peek-state").gap(space::S3).center_y().child(el().size(7.0, 7.0).radius(radius::round(7.0)).fill(st.of(w)).a11y_hidden()).child(text(words(w).to_owned()).font(crate::tokens::ty::UI).color(c.text_faint)));
     }
     if let Some(p) = parent {
-        bar = bar.child(text(format!("from {p}")).font(k.ty.small).color(c.text_faint).truncate());
+        bar = bar.child(text(format!("from {p}")).font(crate::tokens::ty::UI).color(c.text_faint).truncate_fade());
     }
     let bar = bar.child(el().grow(1.0)).child(go).child(close);
     let key = super::super::terms::peek_key(address);

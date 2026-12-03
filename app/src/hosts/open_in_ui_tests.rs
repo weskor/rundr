@@ -61,7 +61,7 @@ fn window_with(scene: &str, installed: &[&str], fail: Option<&'static str>) -> W
     // What the window does each frame of its clock: brings the `next` view's code view up to date with the model.
     s.poll_change_at(1.0, &mut Tx::default());
     let text = rune::text::TextSystem::new(rune_theme_opencode::FONTS, rune_theme_opencode::FAMILIES);
-    let mut rt = Runtime::with_text(s, crate::views::view, (1280.0, 800.0), Env::new(true, 1.0), text);
+    let mut rt = Runtime::with_text(s, crate::views::view, (1280.0, 900.0), Env::new(true, 1.0), text);
     for _ in 0..40 {
         rt.frame(1.0 / 60.0);
     }
@@ -487,6 +487,7 @@ fn the_row_lists_auto_every_editor_found_and_your_own_and_choosing_one_writes_th
     w.state().settings.open_in = "auto".to_owned();
     w.state().settings.open_in_custom = String::new();
     // Opening the chooser draws the page again with what was set.
+    // The Terminal section has one more row (Line height) than it had: its open-in card is under 800 pt, so the window is taller.
     w.tap("open-in-box-trigger");
     assert!(w.words_in("open-in-runs-text").contains("A file at a line opens in VS Code as: /usr/bin/code --goto /path/to/file:42"), "{}", w.words_in("open-in-runs-text"));
     let options: Vec<String> = w.rt.elements().iter().filter(|e| e.role == "option").filter_map(|e| e.label.clone()).collect();

@@ -94,7 +94,7 @@ fn agents(s: &Rundr, p: &'static Pal, pending: &Pending) -> Vec<El> {
                 .label(format!("{} in {}", agent.name, agent.tab_title))
                 .child(mark)
                 .child(text(agent.name.clone()).font(UI).color(p.text).single_line().key("agent-name"))
-                .child(text(agent.tab_title.clone()).font(UI).color(p.muted).truncate().min_w(0.0).shrink().key("agent-tab"))
+                .child(text(agent.tab_title.clone()).font(UI).color(p.muted).truncate_fade().min_w(0.0).shrink().key("agent-tab"))
                 .on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.files_ask_choose(n, tx))
         })
         .collect();

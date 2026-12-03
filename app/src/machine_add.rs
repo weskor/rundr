@@ -139,6 +139,8 @@ fn terminal_name(target: &str) -> String {
 
 /// How long `hc machine add` may take (the handshake, and copying hc there when it is asked to) before it is stopped.
 const ADD_TIMEOUT: Duration = Duration::from_secs(90);
+/// How long one `machine.exec` the core runs on a machine for the add flow may take.
+const EXEC_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Why a typed or picked target is not handed to `hc`: empty, starting with `-` (it would be read as an option), or
 /// with a space or control character in it (a target is one word of how ssh reaches a machine).
@@ -258,7 +260,7 @@ impl Rundr {
         let target = target.to_owned();
         self.host.spawn("rundr-machine-os", move |host| {
             let line = r#"uname; command -v herdr-core || echo "$HOME/.local/bin/herdr-core""#;
-            let reply = core.call_timeout("machine.exec", json!({ "argv": ["sh", "-c", line], "on": name, "timeout": 20 }), Duration::from_secs(30)).ok();
+            let reply = core.call_timeout("machine.exec", json!({ "argv": ["sh", "-c", line], "on": name, "timeout": 20 }), EXEC_TIMEOUT).ok();
             let stdout = reply.as_ref().and_then(|r| r["stdout"].as_str()).and_then(|b| base64::engine::general_purpose::STANDARD.decode(b).ok()).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
             let mut lines = stdout.trim().lines();
             let mac = (lines.next() == Some("Darwin")).then(|| (name, lines.next().unwrap_or("~/.local/bin/herdr-core").to_owned()));
@@ -277,7 +279,7 @@ impl Rundr {
         let Some(core) = self.core.clone() else { return };
         let name = name.to_owned();
         self.host.spawn("rundr-machine-setting", move |_| {
-            let _ = core.call_timeout("machine.exec", json!({ "argv": ["open", "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles"], "on": name, "timeout": 20 }), Duration::from_secs(30));
+            let _ = core.call_timeout("machine.exec", json!({ "argv": ["open", "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles"], "on": name, "timeout": 20 }), EXEC_TIMEOUT);
         });
     }
 }

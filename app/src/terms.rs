@@ -375,12 +375,12 @@ impl Rundr {
         }
     }
 
-    /// Asks rune to put the keyboard on the focused terminal's element, once this change is on
-    /// screen (`Tx::focus`): a pane made just now has its element in the very next frame.
+    /// Asks rune to put the keyboard on the focused terminal's element, once this change is on screen (`Tx::focus`): a pane made just now has its element in the very next frame. The keyboard ring
+    /// (`pane::header`'s card ring, in a split) shows when a key brought the change.
     pub fn focus_element(&mut self, tx: &mut Tx) {
         let Some(key) = self.focused_key.clone() else { return };
         let Some(slot) = self.terms.get(&key) else { return };
-        tx.focus(slot.term.key(), false);
+        tx.focus(slot.term.key(), tx.by_keys());
     }
 
     /// Pushes new settings (font, colours, padding) into every terminal.
@@ -439,6 +439,10 @@ impl Rundr {
             }
             Action::Command(name, args) => {
                 self.run(&name, args, tx);
+                // A key that moved the panes takes the keyboard to the pane it chose now, with the ring, not at the next poll.
+                if name.starts_with("pane.") {
+                    self.follow_focus(tx);
+                }
                 true
             }
             Action::Send(text) => {

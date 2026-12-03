@@ -11,6 +11,8 @@ use std::path::PathBuf;
 
 /// The core refuses larger files than this (8 MB raw).
 const PUT_LIMIT: usize = 8 * 1024 * 1024;
+/// How long the core may take to land one file on another machine.
+const PUT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// Paths as a shell reads them, space-separated with a trailing space: bare when plain, else
 /// single-quoted (`'` escaped as the shell wants it).
@@ -132,7 +134,7 @@ impl Rundr {
                 .into_iter()
                 .filter_map(|(name, bytes)| {
                     let data = base64::engine::general_purpose::STANDARD.encode(bytes);
-                    let reply = core.call_timeout("terminal.put", json!({ "terminal": address, "name": name, "data": data }), std::time::Duration::from_secs(60));
+                    let reply = core.call_timeout("terminal.put", json!({ "terminal": address, "name": name, "data": data }), PUT_TIMEOUT);
                     match reply {
                         Ok(v) => v.get("path").and_then(Value::as_str).map(str::to_owned),
                         Err(e) => {

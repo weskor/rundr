@@ -1,11 +1,11 @@
-//! Settings › Terminal: the room round a terminal's text, its background opacity, the minimum contrast of its text, its text smoothing and whether a paste that would run commands is asked about.
+//! Settings › Terminal: the room round a terminal's text, its background opacity, the minimum contrast and line height of its text, its text smoothing and whether a paste that would run commands is asked about.
 
-use super::rows::{segments, stepper, switch};
+use super::rows::{line, segments, stepper, switch};
 use super::{Entry, Section, always};
-use crate::settings::{Settings, TextSmoothing};
+use crate::settings::{LineHeight, Settings, TextSmoothing};
 use crate::state::Rundr;
-use rune::El;
-use rune_kit::Kit;
+use rune::{El, Tx};
+use rune_kit::{Kit, SegmentedControl};
 
 pub const ENTRIES: &[Entry] = &[
     Entry {
@@ -51,6 +51,17 @@ pub const ENTRIES: &[Entry] = &[
         find: "font weight rendering",
         shown: always,
         build: smoothing,
+    },
+    Entry {
+        key: "line-height",
+        section: Section::Terminal,
+        group: "Text",
+        title: "Line height",
+        detail: "How tall a row is: Comfortable is rundr's own, Tight is the font's ascent plus descent, as OpenCode draws it",
+        fields: &["terminal_line_height"],
+        find: "row spacing leading density compact",
+        shown: always,
+        build: line_height,
     },
     Entry {
         key: "paste-warning",
@@ -111,4 +122,14 @@ fn smoothing(s: &Rundr, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
         TextSmoothing::ALL.iter().position(|m| *m == s.settings.terminal_smoothing),
         |st, i| st.terminal_smoothing = TextSmoothing::ALL[i.min(2)],
     )]
+}
+
+/// Three words that do not fit the segments a `segments` row has: the control is as wide as the widest of them.
+fn line_height(s: &Rundr, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
+    let chosen = LineHeight::ALL.iter().position(|m| *m == s.settings.terminal_line_height);
+    let control = SegmentedControl::new(&["Comfortable", "Compact", "Tight"], chosen).label("Line height").fit().on_pick(|s: &mut Rundr, i: usize, _tx: &mut Tx| {
+        s.settings.terminal_line_height = LineHeight::ALL[i.min(2)];
+        s.settings_changed();
+    });
+    vec![line(k, "line-height", "Line height", "How tall a row is", control.build(k))]
 }

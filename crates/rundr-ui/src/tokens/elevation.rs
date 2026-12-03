@@ -30,6 +30,17 @@ pub fn lift(p: &Pal) -> [Shadow; 4] {
     opencode_ui::toast::neutral_lift(p)
 }
 
+/// The primary button's lift (`submit_surface` of OpenCode's `session-view`, the composer's send button): a 1 pt drop, the submit ring and a lit top edge; in light two inner washes too.
+pub fn submit(p: &Pal) -> Vec<Shadow> {
+    let shadow = |y: f32, blur: f32, spread: f32, color: Color, inset: bool| Shadow { y, blur, spread, color, inset, ..Shadow::default() };
+    let (white, black) = (crate::theme::WHITE, crate::theme::BLACK);
+    if p.dark {
+        vec![shadow(1.0, 2.0, 0.0, black.alpha(0.4), false), shadow(0.0, 0.0, 0.5, p.q.submit_ring, false), shadow(-0.5, 0.0, 0.0, white.alpha(0.3), false)]
+    } else {
+        vec![shadow(1.0, 1.5, 0.0, black.alpha(0.2), false), shadow(0.0, 0.0, 0.5, p.q.submit_ring, false), shadow(1.0, 2.0, 0.0, white.alpha(0.14), true), shadow(-1.0, 2.0, 0.0, black.alpha(0.06), true)]
+    }
+}
+
 /// A 0.5 pt hairline just inside the box (`Pal::ring_in`).
 pub fn ring_in(c: Color) -> Shadow {
     Pal::ring_in(c)

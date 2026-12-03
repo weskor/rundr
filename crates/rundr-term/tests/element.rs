@@ -8,6 +8,7 @@ struct State {
     term: Option<Terminal>,
     sent: Vec<u8>,
     grid: Option<(u16, u16)>,
+    resizes: u32,
     pressed: u32,
     menu: Option<[f32; 2]>,
     focus: Vec<bool>,
@@ -17,7 +18,10 @@ struct State {
 fn view(s: &State, cx: &mut Cx<State>) -> El {
     let hooks = Hooks::<State>::new()
         .on_input(|s, bytes| s.sent.extend_from_slice(bytes))
-        .on_resize(|s, cols, rows| s.grid = Some((cols, rows)))
+        .on_resize(|s, cols, rows| {
+            s.grid = Some((cols, rows));
+            s.resizes += 1;
+        })
         .on_press(|s, _| s.pressed += 1)
         .on_focus(|s, focused| s.focus.push(focused))
         .on_context_menu(|s, at, _, _| s.menu = Some(at))
@@ -142,4 +146,47 @@ fn a_right_click_is_the_apps_menu_unless_the_program_gets_right_clicks() {
     rt.frame(1.0 / 60.0);
     assert_eq!(rt.state.menu, None);
     assert!(String::from_utf8(rt.state.sent.clone()).unwrap().starts_with("\x1b[<2;"), "{:?}", rt.state.sent);
+}
+
+fn runtime_with(config: Config) -> (Runtime<State>, Terminal) {
+    let term = Terminal::new(config);
+    let mut rt = Runtime::new(State { term: Some(term.clone()), ..Default::default() }, view, (400.0, 200.0), Env::new(true, 1.0));
+    rt.frame(0.0);
+    rt.frame(1.0 / 60.0);
+    (rt, term)
+}
+
+#[test]
+fn the_inset_takes_its_room_from_the_grid_and_the_program_is_told_the_size_once() {
+    let (mut rt, term) = runtime_with(Config { padding: [12.0, 8.0], ..Config::default() });
+    let (cw, ch) = term.cell_px();
+    assert_eq!(term.size(), (((400 - 2 * 12) / cw) as u16, ((180 - 2 * 8) / ch) as u16), "12 pt each side across, 8 pt top and bottom");
+    assert_eq!(rt.state.resizes, 1, "the program is told when the view first fills its slot");
+    for _ in 0..30 {
+        rt.frame(1.0 / 60.0);
+    }
+    assert_eq!(rt.state.resizes, 1, "and not again while nothing changes");
+    let (bare, bare_term) = runtime_with(Config { padding: [0.0, 0.0], ..Config::default() });
+    assert!(bare_term.size().0 >= term.size().0 && bare_term.size().1 >= term.size().1, "the inset costs columns and rows, never gains them");
+    assert_eq!(bare.state.resizes, 1);
+}
+
+#[test]
+fn a_program_reflows_when_the_inset_narrows_the_grid() {
+    let (_rt, term) = runtime_with(Config { padding: [12.0, 8.0], ..Config::default() });
+    term.resize(20, 5);
+    term.write(b"abcdefghijklmnopqrstuvwxyz0123");
+    term.resize(10, 5);
+    assert_eq!(term.screen_text().join("").replace(' ', ""), "abcdefghijklmnopqrstuvwxyz0123", "the wrapped line reflows to the new width and loses nothing");
+}
+
+#[test]
+fn a_tighter_line_height_makes_the_rows_shorter_and_fits_more_of_them() {
+    let rows = |line_height: f32| {
+        let (_rt, term) = runtime_with(Config { padding: [12.0, 8.0], line_height, ..Config::default() });
+        (term.cell_px().1, term.size().1)
+    };
+    let (comfortable, compact, tight) = (rows(1.15), rows(1.05), rows(1.0));
+    assert!(comfortable.0 > tight.0 && comfortable.0 >= compact.0 && compact.0 >= tight.0, "{comfortable:?} {compact:?} {tight:?}");
+    assert!(tight.1 > comfortable.1, "more rows in the same card: {comfortable:?} {tight:?}");
 }

@@ -62,7 +62,7 @@ pub(crate) fn card(k: &Kit, t: &Swatch, selected: bool, dark: bool) -> El {
     let name = row()
         .gap(4.0)
         .center_y()
-        .child(text(t.name.clone()).font(k.ty.text_xsmall_medium).color(if selected { c.text_base } else { c.text_muted }).truncate().key("name"))
+        .child(text(t.name.clone()).font(k.ty.text_xsmall_medium).color(if selected { c.text_base } else { c.text_muted }).truncate_fade().key("name"))
         .children(selected.then(|| icon(&ic::CHECK, 14.0).color(c.icon_accent).key("check")));
     col()
         .key(format!("theme-{}", t.id))

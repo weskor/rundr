@@ -62,7 +62,7 @@ pub fn choice(k: &Kit, key: &'static str, title: &str, detail: &str, cards: Vec<
 pub fn card(k: &Kit, key: String, label: &'static str, sketch: Sketch, checked: bool) -> El {
     let c = &k.c;
     let ease = motion::HOVER_FADE;
-    let name = text(label).font(NAME).color(if checked { c.text_base } else { c.text_muted }).group_color(c.text_base).truncate();
+    let name = text(label).font(NAME).color(if checked { c.text_base } else { c.text_muted }).group_color(c.text_base).truncate_fade();
     let place = |e: El| e.pin(Some(10.0), Some(10.0), Some(10.0), None).h(WINDOW_H);
     // `mask-image: linear-gradient(to bottom, #000 45%, transparent calc(100% - 12px))`, as the card's ground laid over the window: fully faded before the name.
     let clear = c.bg_base.alpha(0.0);
@@ -79,7 +79,7 @@ pub fn card(k: &Kit, key: String, label: &'static str, sketch: Sketch, checked: 
         .label_static(label)
         .focusable(true)
         .focus_selected(checked)
-        .focus_ring(2.0, 2.0, c.border_focus)
+        .focus_ring(opencode_ui::focus::WIDTH, opencode_ui::focus::OFFSET, c.border_focus)
         .w(WIDTH)
         .shrink()
         .min_w(0.0).radius(crate::tokens::radius::CARD_INNER)

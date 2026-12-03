@@ -196,7 +196,7 @@ fn trigger<H: WorktreeHost>(s: &H, p: &'static Pal, chosen: Option<&str>, empty:
         .role("combobox")
         .label(format!("Branch: {}", chosen.unwrap_or("none chosen")))
         .child(icon(&ic::BRANCH, 16.0).color(p.icon_muted))
-        .child(word.truncate().grow(1.0).shrink().min_w(0.0))
+        .child(word.truncate_fade().grow(1.0).shrink().min_w(0.0))
         .child(icon(&ic::CHEVRON_DOWN, 16.0).color(p.icon_muted))
         .on_press(|s: &mut H| dialog::picker_toggle(s));
     let t = if s.worktree().creating() { t.disabled(true).opacity(0.5) } else { t };
@@ -243,7 +243,7 @@ fn option<H: WorktreeHost>(p: &'static Pal, c: &Choice, lit: bool, mode: Mode, w
     opt = match &c.disabled {
         Some(why) => opt.after(text(why.clone()).key("why").font(UI).color(p.muted).truncate().shrink().min_w(0.0)),
         None if c.id == HEAD => opt.after(text(c.detail.clone()).key("detail").font(UI).color(p.muted).single_line()),
-        None => opt.after(text(c.detail.clone()).key("detail").font(UI).color(p.faint).truncate().shrink().min_w(0.0)),
+        None => opt.after(text(c.detail.clone()).key("detail").font(UI).color(p.faint).truncate_fade().shrink().min_w(0.0)),
     };
     let (hover, pick) = (c.id.clone(), c.id.clone());
     popover::option_tx::<H>(p, LIST, opt, move |s: &mut H, _tx: &mut Tx| s.worktree_mut().highlight = Some(hover.clone()), move |s: &mut H, _tx: &mut Tx| dialog::choose(s, &pick))

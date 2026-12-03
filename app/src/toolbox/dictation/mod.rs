@@ -432,14 +432,15 @@ pub fn status(phase: &Phase) -> Option<String> {
     }
 }
 
-/// The mic in the focused pane's header, beside its zoom and close buttons: a mic that starts, a stop while it listens, a spinner while the words come; its words before it.
-/// Only while dictation is on, and not while Hex is known to be missing (the Settings row says why).
+/// The mic in the focused pane's header, beside its other actions: a mic that starts, a stop while it listens, a spinner while the words come; its words before it. It fades in on the pointer or
+/// the keyboard like the other actions, except while a recording is on: that stays in view. Only while dictation is on, and not while Hex is known to be missing (the Settings row says why).
 pub fn mic(s: &Rundr, k: &Kit, focused: bool) -> Option<El> {
     let d = &s.toolbox.dictation;
     if !focused || !s.settings.dictation || (d.presence == Some(Presence::Missing) && !d.machine.busy()) {
         return None;
     }
-    Some(mic_in(s, k, &d.machine.phase))
+    let mic = mic_in(s, k, &d.machine.phase);
+    Some(if d.machine.busy() { mic } else { crate::tokens::motion::reveal(mic) })
 }
 
 /// The mic as it is in `phase` (what a story draws side by side).

@@ -6,7 +6,7 @@ use crate::activity::{self, Activity, Mark as Status, Sub};
 use crate::agents::Kid;
 use crate::state::Rundr;
 use crate::theme;
-use rune::{Cursor, El, Tx, col, el, row};
+use rune::{El, Tx, col, el, row};
 use rune_kit::Kit;
 use rundr_ui::rows::{Mark, Row};
 use rundr_ui::tokens::{self, elevation::Elevated as _, radius, space};
@@ -46,8 +46,7 @@ fn chevron(k: &Kit, address: &str, open: bool) -> El {
         .radius(radius::SMALL)
         .hover(tokens::colors(k.dark).hover)
         .focusable(true)
-        .focus_ring(2.0, 0.0, tokens::colors(k.dark).focus)
-        .cursor(Cursor::Pointer)
+        .focus_ring(opencode_ui::focus::WIDTH, opencode_ui::focus::OFFSET, tokens::colors(k.dark).focus)
         .role("button")
         .label(label)
         .expanded(open)

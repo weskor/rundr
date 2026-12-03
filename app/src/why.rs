@@ -276,8 +276,11 @@ pub fn run(args: &[String], io: &mut Io, source: &dyn Fn() -> Result<Box<dyn Sou
     code
 }
 
-/// The command as the binary runs it: the user's core, 400 ms between the two looks.
+/// How long `rundr why` waits between its two looks at the terminal.
+const LOOKS_APART: Duration = Duration::from_millis(400);
+
+/// The command as the binary runs it: the user's core, [`LOOKS_APART`] between the two looks.
 pub fn main(args: &[String]) -> i32 {
     let mut io = Io::from_process();
-    run(args, &mut io, &|| Core::connect().map(|c| Box::new(CoreSource(c)) as Box<dyn Source>).map_err(|e| format!("{e:#}")), Duration::from_millis(400))
+    run(args, &mut io, &|| Core::connect().map(|c| Box::new(CoreSource(c)) as Box<dyn Source>).map_err(|e| format!("{e:#}")), LOOKS_APART)
 }

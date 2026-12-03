@@ -2,7 +2,7 @@
 //! where a dragged pane would land, and how a divider drag resizes two siblings. Ported from
 //! herdr-app's `window.rs` (`neighbor`, `drag_to`) and `window/pane_drag.rs` (`drop_zone`).
 
-use rundr_core::layout::{Edge, Size};
+use crate::layout::{Edge, Size};
 
 /// `[x, y, w, h]`, window points.
 pub type Rect = [f32; 4];

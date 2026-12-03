@@ -121,7 +121,7 @@ pub fn build(s: &Rundr, v: Option<&ChangeView>, space: &str, layer: &mut Vec<El>
     let mut name = row().key("change-name").grow(1.0).min_w(0.0).gap(8.0).center_y();
     if mode != Mode::Overview {
         let (title, tip) = title_of(s, v, space);
-        name = name.child(text(title).font(UI_MED).color(p.text).truncate().min_w(0.0).shrink().key("change-title").help(tip));
+        name = name.child(text(title).font(UI_MED).color(p.text).truncate_fade().min_w(0.0).shrink().key("change-title").help(tip));
     }
     // The request's number, a quiet link that opens it, and what fails in it: pressing that is the Overview at the checks.
     let request = super::super::request::link(s, space, opencode_ui::palette::kit(p));
