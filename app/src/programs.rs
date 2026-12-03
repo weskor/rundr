@@ -178,12 +178,6 @@ fn icon_name(path: &str) -> Option<&str> {
     path.strip_prefix("icons/")?.strip_suffix(".svg")
 }
 
-/// Every table entry's key and icon name (for the test that they are all embedded).
-#[cfg(test)]
-pub fn icons() -> Vec<(String, String)> {
-    table().programs.iter().filter_map(|(k, e)| Some((k.clone(), icon_name(e.icon.as_deref()?)?.to_owned()))).collect()
-}
-
 /// What a terminal runs now (core's `foreground`), else what it started with.
 pub fn running_argv(rec: &serde_json::Value) -> Vec<String> {
     let argv = |v: &serde_json::Value| -> Vec<String> { v.as_array().into_iter().flatten().filter_map(|a| a.as_str().map(str::to_owned)).collect() };

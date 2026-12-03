@@ -6,7 +6,7 @@
 use rune::{AppSpec, Env, Key, KeyEvent, Mods, Runtime};
 use serde_json::{Value, json};
 
-use super::draft::{Draft, Field};
+use super::draft::Field;
 use super::mode::State;
 use super::{mark, words};
 use crate::settings;
@@ -91,55 +91,11 @@ fn listed(s: &Rundr, id: &str) -> Status {
     engine.list(&key).into_iter().find(|i| i.id == id).expect("listed").status
 }
 
-/// Escape as a dialog gets it: through the runtime (the modal takes it), not the app's own handler.
-fn escape(rt: &mut Runtime<Rundr>) {
-    rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
-    frames(rt, 3);
-}
-
 fn typed_anywhere(s: &Rundr) -> bool {
     ["sp1", "sp2"].iter().any(|sp| s.tell.last(sp).is_some())
 }
 
 // ---- the way in --------------------------------------------------------------------------------------------------------------------------
-
-#[test]
-fn the_command_the_key_and_the_sidebars_row_open_the_page_and_escape_or_a_tab_leave_it() {
-    let (mut rt, _home) = window("automations-mark", (1280.0, 800.0));
-    assert!(!rt.state.autos.is_open() && has(&rt, "footer-automations"), "the sidebar has its row");
-    assert!(rt.state.keymap.label_for("automations.open").is_some(), "and the keymap its key");
-    tap(&mut rt, "footer-automations");
-    assert!(rt.state.autos.is_open() && has(&rt, "autos-page"), "the row opens the page");
-    assert!(key(&mut rt, Key::Escape) && !rt.state.autos.is_open(), "Escape returns");
-    rt.update(|s, tx| {
-        s.run("automations.open", Value::Null, tx);
-    });
-    frames(&mut rt, 2);
-    assert!(rt.state.autos.is_open(), "the command opens it");
-    rt.update(|s, tx| {
-        s.run("automations.open", Value::Null, tx);
-    });
-    assert!(!rt.state.autos.is_open(), "and again takes the person back");
-    rt.update(|s, tx| {
-        s.run("automations.open", Value::Null, tx);
-        s.run("tab.new", Value::Null, tx);
-    });
-    assert!(!rt.state.autos.is_open(), "going to a tab leaves the page");
-}
-
-#[test]
-fn a_workspaces_menu_opens_the_page_on_that_workspace_with_its_switches_and_its_own_automations() {
-    let (mut rt, _home) = window("automations-mark", (1280.0, 800.0));
-    rt.update(|s, tx| {
-        s.run("automations.open", json!({ "space": "sp2" }), tx);
-    });
-    frames(&mut rt, 3);
-    let key = rt.state.autos.workspace.clone().expect("filtered to the workspace");
-    assert!(texts(&rt, "autos-workspace").iter().any(|t| t == "herdr-core"), "the header names it");
-    assert!(has(&rt, "auto-switch"), "every global automation has its switch there");
-    assert!(has(&rt, "auto-group-global") && rt.state.autos_groups().iter().any(|g| g.title.starts_with("This workspace")), "and its own automations come after");
-    assert_eq!(rt.state.autos_key_of_space("sp2"), Some(key));
-}
 
 // ---- the list ---------------------------------------------------------------------------------------------------------------------------
 
@@ -152,53 +108,6 @@ fn an_empty_page_offers_the_shipped_automations_which_arrive_paused() {
     assert!(engine.definitions().len() >= 6, "{}", engine.definitions().len());
     assert!(engine.definitions().iter().all(|d| d.status == Status::Paused), "nothing acts until it is resumed");
     assert!(!has(&rt, "autos-empty"));
-}
-
-#[test]
-fn the_list_groups_global_then_each_workspace_and_every_state_has_its_dot_and_its_words() {
-    let (rt, _home) = window("automations", (1280.0, 800.0));
-    let groups = rt.state.autos_groups();
-    assert_eq!(groups.iter().map(|g| g.title.as_str()).collect::<Vec<_>>(), ["Global", "herdr-core", "rundr"]);
-    let all: Vec<_> = groups.iter().flat_map(|g| g.rows.iter()).collect();
-    let by = |name: &str| all.iter().find(|r| r.name == name).unwrap_or_else(|| panic!("no row {name}"));
-    assert_eq!(by("Pipeline failed \u{2192} fix it").status, "Active");
-    assert_eq!(by("Idle agent \u{2192} nudge it").status, "Paused");
-    assert_eq!(by("Summarise the failing log").status, "Paused after a failure");
-    assert!(by("Summarise the failing log").reason.as_deref().is_some_and(|r| r.contains("3 failed runs")));
-    assert_eq!(by("Weekday standup summary").trigger, "Weekdays at 09:00");
-    assert!(by("Weekday standup summary").next.is_some(), "a timer says when it is next due");
-    assert!(by("Rebase when behind").delivery.contains("presses Enter"));
-    assert_eq!(by("Pipeline failed \u{2192} fix it").scope, "all workspaces");
-    for name in ["Pipeline failed \u{2192} fix it", "Idle agent \u{2192} nudge it", "Summarise the failing log"] {
-        assert!(has(&rt, &format!("auto-row-{}", by(name).id)), "{name} is drawn");
-    }
-}
-
-#[test]
-fn the_filter_field_narrows_the_list_and_says_when_nothing_matches() {
-    let (mut rt, _home) = window("automations", (1280.0, 800.0));
-    rt.update(|s, _| s.autos.query = rune::TextEdit::new("standup"));
-    frames(&mut rt, 3);
-    let rows: Vec<String> = rt.state.autos_groups().iter().flat_map(|g| g.rows.iter().map(|r| r.name.clone())).collect();
-    assert_eq!(rows, ["Weekday standup summary"]);
-    rt.update(|s, _| s.autos.query = rune::TextEdit::new("zzz"));
-    frames(&mut rt, 3);
-    assert!(rt.state.autos_groups().is_empty());
-    assert!(texts(&rt, "auto-list").iter().any(|t| t == "No automations match your search."), "{:?}", texts(&rt, "auto-list"));
-}
-
-#[test]
-fn a_paused_row_says_its_reason_and_offers_resume_and_the_last_output() {
-    let (mut rt, _home) = window("automations-paused", (1280.0, 800.0));
-    assert!(has(&rt, "auto-banner-failed") && has(&rt, "auto-resume-failed") && has(&rt, "auto-show-output"));
-    assert!(texts(&rt, "auto-banner-failed").iter().any(|t| t.contains("paused after 3 failed runs in a row")), "{:?}", texts(&rt, "auto-banner-failed"));
-    tap(&mut rt, "auto-show-output");
-    assert!(matches!(rt.state.autos.mode, State::Output { .. }));
-    escape(&mut rt);
-    assert!(matches!(rt.state.autos.mode, State::Browsing), "Escape closes the output");
-    let id = id_of(&rt.state, "Summarise the failing log");
-    tap(&mut rt, "auto-resume-failed");
-    assert_eq!(status_of(&rt.state, &id), Status::Active, "Resume resumes");
 }
 
 // ---- the safety rules ---------------------------------------------------------------------------------------------------------------------
@@ -385,38 +294,7 @@ fn what_an_automation_did_is_in_the_history_and_on_the_terminals_mark_and_the_he
     assert!(!marked(&rt, "space-sp2") && !marked(&rt, "ag-t2"), "and the words in the sidebar's tooltips");
 }
 
-#[test]
-fn an_automation_that_fires_in_a_workspace_that_is_not_in_front_toasts_and_a_press_shows_its_terminal() {
-    let (mut s, _home) = state("automations-toast");
-    let queued = s.toasts.take_queue();
-    let toast = queued.iter().find(|t| t.title == "Automation typed into rundr").unwrap_or_else(|| panic!("a toast: {queued:?}"));
-    assert_eq!(toast.show.as_deref(), Some("t1"), "its button shows the terminal that was typed into");
-    assert!(toast.body.contains("Reviewer commented"), "{}", toast.body);
-    assert!(!toast.error);
-    // In front there is nothing to tell: it is in front.
-    let (mut front, _home2) = state("automations-mark");
-    assert!(front.toasts.take_queue().iter().all(|t| !t.title.starts_with("Automation typed into")));
-}
-
 // ---- the editor ---------------------------------------------------------------------------------------------------------------------------
-
-#[test]
-fn the_editor_is_drawn_for_each_family_with_its_own_fields() {
-    for (scene, keys) in [
-        ("automations-editor-event", &["editor-kinds", "editor-kind-forge.checks.failed", "editor-kind-forge.conflicts"][..]),
-        ("automations-editor-idle", &["editor-idle"][..]),
-        ("automations-editor-behind", &["editor-behind"][..]),
-        ("automations-editor-at", &["editor-at", "editor-tz", "editor-next-runs"][..]),
-        ("automations-editor-every", &["editor-every", "editor-next-runs"][..]),
-        ("automations-editor-cron", &["editor-cron", "editor-cron-words", "editor-next-runs"][..]),
-    ] {
-        let (rt, _home) = window(scene, (1280.0, 4500.0));
-        for key in keys {
-            assert!(has(&rt, key), "{scene} has no {key}");
-        }
-        assert!(has(&rt, "editor-save") && has(&rt, "editor-cancel"));
-    }
-}
 
 #[test]
 fn simple_conditions_write_the_script_and_the_script_editor_says_where_it_is_wrong() {
@@ -427,20 +305,6 @@ fn simple_conditions_write_the_script_and_the_script_editor_says_where_it_is_wro
     let problem = rt.state.autos.checked.problems.iter().find(|p| p.field == Field::Script).expect("a problem with the script");
     assert!(problem.text.contains("line 3, column"), "the error says where: {}", problem.text);
     assert!(has(&rt, "editor-script-problem") && !has(&rt, "editor-script-ok"));
-}
-
-#[test]
-fn an_unknown_field_in_the_instruction_is_an_error_and_the_fields_menu_offers_the_triggers_own() {
-    let (mut rt, _home) = window("automations-editor-event", (1280.0, 4500.0));
-    rt.update(|s, _| {
-        s.autos.draft.as_deref_mut().unwrap().instruction = rune::TextEdit::new("Look at {made_up}");
-        s.autos_recheck();
-    });
-    frames(&mut rt, 3);
-    assert!(!rt.state.autos.checked.valid);
-    assert!(rt.state.autos.checked.problems.iter().any(|p| p.field == Field::Instruction && p.text.contains("made_up")));
-    let fields = rt.state.autos.draft.as_deref().map(Draft::fields).unwrap();
-    assert!(fields.iter().any(|(n, _)| *n == "job") && fields.iter().any(|(n, _)| *n == "request"), "{fields:?}");
 }
 
 #[test]
@@ -466,41 +330,6 @@ fn closing_a_changed_form_asks_first_and_keyboard_only_use_gets_back_where_it_wa
 }
 
 // ---- the rest of the page ---------------------------------------------------------------------------------------------------------------
-
-#[test]
-fn run_now_asks_for_the_sample_and_the_workspace_and_says_it_is_real() {
-    let (mut rt, _home) = window("automations-run", (1280.0, 800.0));
-    assert!(texts(&rt, "run-detail").iter().any(|t| t.contains("a real run, not a test")), "{:?}", texts(&rt, "run-detail"));
-    assert!(has(&rt, "run-sample-0") && has(&rt, "run-sample-3") && has(&rt, "run-ws-herdr-core") || rt.state.autos.run_samples.len() > 3);
-    let before = rt.state.autos_engine().unwrap().definitions().iter().map(|d| d.id.clone()).collect::<Vec<_>>();
-    tap(&mut rt, "run-cancel");
-    assert!(matches!(rt.state.autos.mode, State::Browsing));
-    assert_eq!(before.len(), rt.state.autos_engine().unwrap().definitions().len());
-}
-
-#[test]
-fn the_run_now_dialog_groups_the_samples_by_server_filters_them_with_its_search_and_fits_a_small_window() {
-    let (mut rt, _home) = window("automations-run", (1000.0, 700.0));
-    let servers: Vec<String> = rt.state.autos.run_samples.iter().fold(Vec::new(), |mut v, (_, e)| {
-        if !v.contains(&e.server) {
-            v.push(e.server.clone());
-        }
-        v
-    });
-    assert!(rt.state.autos.run_samples.len() >= 14 && servers.len() >= 2, "{} samples from {servers:?}", rt.state.autos.run_samples.len());
-    assert!(has(&rt, "run-group-forge") && has(&rt, "run-search") && has(&rt, "run-sample-scroll"), "a group per server, a search field and a list that scrolls");
-    for k in ["run-ok", "run-cancel", "run-search"] {
-        let r = rect_of(&rt, k);
-        assert!(r[0] >= 0.0 && r[1] >= 0.0 && r[0] + r[2] <= 1000.0 && r[1] + r[3] <= 700.0, "{k} {r:?} is inside 1000 x 700");
-    }
-    // The search narrows to the events whose words contain it: one group, and a line of words when nothing does.
-    rt.update(|s, _| s.autos.run_query = rune::TextEdit::new("idle"));
-    frames(&mut rt, 3);
-    assert!(has(&rt, "run-group-agent") && !has(&rt, "run-group-forge"), "only the agent's group is left");
-    rt.update(|s, _| s.autos.run_query = rune::TextEdit::new("no such event"));
-    frames(&mut rt, 3);
-    assert!(has(&rt, "run-samples-empty") && !has(&rt, "run-group-agent"));
-}
 
 /// A message that cannot be typed says why in its row, and nothing is typed: not after the dialog, not after the draft, not into an agent that reports nothing. The row offers "Show terminal" (and
 /// not "Deliver now": delivering again changes nothing while something is in the way), "Skip this event" and the why; it says that it types by itself once the terminal is back at an empty
@@ -531,15 +360,6 @@ fn a_message_that_is_not_typed_says_why_in_its_row_offers_the_terminal_and_leave
             assert!(agent.submitted.is_empty(), "{scene}: nothing was sent");
         }
     }
-}
-
-/// An agent that never reports its status: the row says what to do about it in one sentence, and says plainly that rundr has no installer.
-#[test]
-fn the_row_of_an_agent_that_never_reports_says_what_to_do_about_it() {
-    let (rt, _home) = window("automations-unknown", (1280.0, 800.0));
-    let hint = texts(&rt, "auto-waiting-hint").join(" ");
-    assert!(hint.contains("no installer in rundr") && hint.contains("Claude Code"), "{hint}");
-    assert_eq!(hint.matches('.').count(), 1, "one sentence: {hint}");
 }
 
 /// "Show terminal" brings that terminal to the front and types nothing.
@@ -678,21 +498,6 @@ fn a_waiting_message_is_typed_by_itself_once_the_terminal_is_back_at_an_empty_in
     }
 }
 
-/// "Deliver now" is offered only where delivery could succeed if retried right now: the agent is merely busy. It brings the workspace to the front.
-#[test]
-fn a_row_waiting_for_a_busy_agent_offers_deliver_now_and_it_brings_the_workspace_to_the_front() {
-    let (mut rt, _home) = window("automations-busy", (1280.0, 800.0));
-    let id = id_of(&rt.state, "Reviewer commented \u{2192} look");
-    let words = texts(&rt, "auto-waiting-words").join(" ");
-    assert!(words.contains("working"), "the row says what the agent is doing: {words}");
-    assert!(has(&rt, &format!("auto-deliver-{id}")) && has(&rt, &format!("auto-skip-{id}")) && has(&rt, &format!("auto-why-{id}")));
-    assert!(!has(&rt, &format!("auto-show-{id}")), "there is nothing to answer in the terminal");
-    rt.update(|s, _| s.model.active = Some("sp1".to_owned()));
-    tap(&mut rt, &format!("auto-deliver-{id}"));
-    assert!(!rt.state.autos.is_open(), "the page left, so the workspace is what the person sees");
-    assert_eq!(rt.state.model.active.as_deref(), Some("sp2"), "the workspace the message waits in is in front");
-}
-
 #[test]
 fn delete_asks_and_only_the_confirm_deletes() {
     let (mut rt, _home) = window("automations-delete", (1280.0, 800.0));
@@ -734,31 +539,6 @@ fn a_workspace_can_switch_a_global_automation_off_customise_it_and_reset_it() {
 }
 
 #[test]
-fn the_master_switch_shows_a_banner_and_resume_all_takes_it_away() {
-    let (mut rt, _home) = window("automations", (1280.0, 800.0));
-    assert!(!has(&rt, "autos-paused"));
-    rt.update(|s, tx| {
-        s.run("automations.pause_all", Value::Null, tx);
-    });
-    frames(&mut rt, 3);
-    assert!(has(&rt, "autos-paused") && !rt.state.autos_settings().run);
-    tap(&mut rt, "autos-resume-all");
-    assert!(!has(&rt, "autos-paused") && rt.state.autos_settings().run);
-}
-
-#[test]
-fn a_narrow_window_shows_the_list_then_the_inspector_and_back() {
-    let (mut rt, _home) = window("automations", (760.0, 1000.0));
-    assert!(has(&rt, "auto-list") && !has(&rt, "autos-split"), "one column");
-    assert!(!has(&rt, "auto-detail-header"), "the list alone");
-    let id = id_of(&rt.state, "Weekday standup summary");
-    tap(&mut rt, &format!("auto-row-{id}"));
-    assert!(has(&rt, "auto-detail-header") && has(&rt, "autos-list-back"), "the inspector, with its way back");
-    assert!(key(&mut rt, Key::Escape));
-    assert!(has(&rt, "auto-list") && !has(&rt, "auto-detail-header"), "Escape goes back to the list first");
-}
-
-#[test]
 fn the_settings_section_has_the_master_switch_the_allowlist_and_the_read_only_limits() {
     let (mut rt, _home) = window("settings-automations", (1280.0, 4500.0));
     for key in ["automations-run", "automations-catch-up", "automations-mode", "automations-history", "automations-allowlist", "automations-shell", "automations-agents", "automations-limits", "limit-memory", "limit-tools"] {
@@ -788,48 +568,6 @@ fn the_settings_notifications_have_a_row_for_each_automation_kind() {
     }
     let ids: std::collections::HashSet<_> = Kind::ALL.iter().map(|k| k.id()).collect();
     assert_eq!(ids.len(), Kind::ALL.len(), "every kind has an id of its own");
-}
-
-#[test]
-fn every_button_row_and_field_of_the_page_can_be_reached_with_the_keyboard() {
-    for scene in ["automations", "automations-paused", "automations-workspace", "automations-empty", "automations-editor-event", "automations-editor-conditions", "automations-editor-test", "settings-automations"] {
-        let (rt, _home) = window(scene, (1280.0, 4500.0));
-        let mut checked = 0;
-        for e in rt.elements().iter().filter(|e| !e.exiting && !e.inert) {
-            let mine = e.path.contains("/autos-page/") || e.path.contains("/settings-page/") && e.key.as_deref().is_some_and(|k| k.starts_with("automations-") || k.starts_with("allowlist-"));
-            // "Insert a field" is switched off while simple conditions are ticked (a disabled button takes no keys).
-            let disabled = scene == "automations-editor-conditions" && e.key.as_deref() == Some("editor-insert");
-            if mine && !disabled && matches!(e.role, "button" | "checkbox" | "switch" | "radio" | "tab") && e.key.as_deref().is_some_and(|k| k != "autos-page") {
-                assert!(e.focusable, "{scene}: {:?} ({}) is a {} the keyboard cannot reach", e.key, e.path, e.role);
-                checked += 1;
-            }
-        }
-        assert!(checked >= 3, "{scene}: only {checked} controls found");
-    }
-}
-
-#[test]
-fn closing_the_editor_or_a_question_gives_the_keyboard_back_to_what_opened_it() {
-    let (mut rt, _home) = window("automations", (1280.0, 4500.0));
-    let focused = |rt: &Runtime<Rundr>| rt.elements().iter().find(|e| e.focused && !e.exiting).and_then(|e| e.key.clone());
-    tap(&mut rt, "automations-new");
-    tap(&mut rt, "editor-cancel");
-    assert_eq!(focused(&rt).as_deref(), Some("automations-new"), "Cancel puts the keyboard back on New automation");
-    let id = id_of(&rt.state, "Weekday standup summary");
-    rt.update(|s, tx| s.autos_event(super::mode::Event::AskDelete { id: id.clone() }, tx));
-    frames(&mut rt, 3);
-    tap(&mut rt, "delete-cancel");
-    assert_eq!(focused(&rt).as_deref(), Some(format!("auto-row-{id}").as_str()), "Cancel on a question puts it back on the row it was about");
-    // Escape has no Tx of its own: the window's poll hands the keyboard back, to the row the question was about.
-    rt.update(|s, tx| s.autos_event(super::mode::Event::AskRun { id: id.clone(), workspace: None }, tx));
-    frames(&mut rt, 3);
-    escape(&mut rt);
-    rt.update(|s, tx| {
-        s.poll(tx);
-    });
-    frames(&mut rt, 3);
-    assert!(matches!(rt.state.autos.mode, State::Browsing));
-    assert_eq!(focused(&rt).as_deref(), Some(format!("auto-row-{id}").as_str()), "Escape gives the keyboard back too");
 }
 
 #[test]

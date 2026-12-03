@@ -51,10 +51,6 @@ impl Fake {
         f
     }
 
-    pub fn advance(&self, ms: u64) {
-        self.wall.set(self.wall.get() + ms as i64);
-        self.mono.set(self.mono.get() + ms);
-    }
 }
 
 #[cfg(test)]

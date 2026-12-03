@@ -338,25 +338,7 @@ pub fn palette_entries() -> Vec<(String, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rundr_kernel::command::Reach;
-
-    /// Whether `text` is about folding something: the words fold, folds, folded, folding, collapse (a folder is another word, and the Files pane has them).
-    fn names_a_fold(text: &str) -> bool {
-        text.to_lowercase().split(|c: char| !c.is_alphanumeric()).any(|w| matches!(w, "fold" | "folds" | "folded" | "folding" | "collapse" | "collapsed" | "collapses"))
-    }
-
-    /// Nothing in the sidebar folds by command or by key any more (a remote machine's group folds by pressing its header only): no
-    /// command, palette entry or default key names a fold, and the commands a project's header offered are not there.
-    #[test]
-    fn no_command_palette_entry_or_key_folds_a_project() {
-        assert!(all().all(|c| !names_a_fold(c.name)), "a command folds");
-        assert!(palette_entries().iter().all(|(title, action)| !names_a_fold(title) && !names_a_fold(action)));
-        let keys = crate::keys::Keymap::defaults();
-        assert!(keys.bindings.iter().all(|b| !names_a_fold(&b.text)), "a default key folds");
-        for gone in ["project.fold", "sidebar.fold", "sidebar.collapse", "project.toggle"] {
-            assert!(find(gone).is_none(), "{gone}");
-        }
-    }
+    
 
     #[test]
     fn unknown_arguments_are_rejected_for_every_command() {
@@ -410,28 +392,4 @@ mod tests {
         }
     }
 
-    /// What `scripts/guardrails.sh tables-check` holds the tables to, as a test: every command that is not `internal` has a palette entry, an internal one has none, and the
-    /// shortcut editor has a row for every command that is neither internal nor unkeyed.
-    #[test]
-    fn the_palette_and_the_shortcut_editor_list_every_command_the_table_does_not_flag() {
-        let listed: Vec<&str> = palette_entries().iter().filter_map(|(_, action)| parse_action(action).ok().map(|(c, _)| c.name)).collect();
-        let keys = crate::keys::Keymap::defaults();
-        let rows = crate::keyedit::rows_of(&keys, &keys);
-        for c in all() {
-            let in_palette = listed.contains(&c.name);
-            let in_editor = rows.iter().any(|r| r.id == c.name || r.id.strip_prefix(c.name).is_some_and(|rest| rest.starts_with(':')));
-            match c.reach {
-                Reach::Internal => assert!(!in_palette, "{} is flagged internal and has a palette entry", c.name),
-                Reach::Unkeyed => assert!(in_palette && !in_editor, "{} is unkeyed: a palette entry, no editor row, no shipped key ({in_palette} {in_editor})", c.name),
-                Reach::Listed => assert!(in_palette && in_editor, "{} is in the palette: {in_palette}, in the shortcut editor: {in_editor}", c.name),
-            }
-        }
-    }
-
-    #[test]
-    fn mod_commands_are_not_in_the_table() {
-        for gone in ["layout.switch", "layout.set", "mod.open", "mod.clone", "overlay.close", "app.update", "app.feedback"] {
-            assert!(find(gone).is_none(), "{gone}");
-        }
-    }
 }

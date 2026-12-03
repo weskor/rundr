@@ -37,16 +37,6 @@ fn marked_words(lines: &[rune_kit::diff::Line], pair: Pair, quiet: bool, idx: u3
     if !quiet && ln.pair.map(|p| p as u32) == other { &ln.changes } else { &[] }
 }
 
-/// The words marked on the old half and on the new half of the row of line `line` of hunk `h` of file `f`.
-#[cfg(test)]
-pub(super) fn words_of(v: &ChangeView, f: usize, h: usize, line: u32) -> (Vec<Range<usize>>, Vec<Range<usize>>) {
-    let lines = &v.diff.files()[f].hunks[h].lines;
-    let pair = v.pair_at(f, h, line);
-    let quiet = pair.lines().all(|x| v.quiet_class(f, h, x as usize) != Ws::No);
-    let half = |idx: Option<u32>, old_side: bool| idx.map_or_else(Vec::new, |i| marked_words(lines, pair, quiet, i, old_side).to_vec());
-    (half(pair.old, true), half(pair.new, false))
-}
-
 /// Line `line` of hunk `h` of file `f` and the line it shares its row with.
 pub(super) fn line_row(v: &ChangeView, l: &Look, i: usize, f: usize, h: usize, line: usize, here: bool) -> El {
     let lines = &v.diff.files()[f].hunks[h].lines;

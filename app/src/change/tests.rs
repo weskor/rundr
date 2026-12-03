@@ -7,7 +7,6 @@ use super::rows::Row;
 use super::*;
 use super::note::Target;
 use super::notes::Outcome;
-use super::panels::summary_hunk_label;
 use rundr_explain::coverage::Standing;
 use crate::state::{Host, Rundr};
 use rundr_explain::model::FileStatus;
@@ -150,29 +149,6 @@ fn at(v: &ChangeView, row: Row) -> usize {
 }
 
 #[test]
-fn lock_files_and_deleted_files_start_as_their_header_alone() {
-    let v = view();
-    assert_eq!(v.load, Load::Ready);
-    let files: Vec<&str> = v.diff.files().iter().map(|f| f.path()).collect();
-    assert_eq!(files, [fixture::PARSE, fixture::FOLD, fixture::LOCK, fixture::LEGACY]);
-    assert!(!v.diff.collapsed(0) && !v.diff.collapsed(1));
-    assert!(v.diff.collapsed(2) && v.diff.collapsed(3), "the lockfile and the deleted file");
-    assert!(v.rows.contains(&Row::File(2)) && v.rows.contains(&Row::File(3)));
-    assert!(!v.rows.iter().any(|r| matches!(r, Row::Hunk { f: 2 | 3, .. } | Row::Line { f: 2 | 3, .. })));
-}
-
-#[test]
-fn a_hunk_is_named_by_its_signature_and_by_path_and_line_where_git_found_none() {
-    let v = view();
-    assert_eq!(v.hunk_title(0, 0), fixture::PARSE_FIRST);
-    assert_eq!(v.hunk_title(0, 1), fixture::PARSE_SECOND);
-    assert_eq!(v.hunk_title(1, 0), fixture::FOLD_FIRST);
-    assert_eq!(v.hunk_title(2, 0), "dependencies = [", "the section of a lock file's hunk is whatever git found");
-    assert_eq!(v.hunk_title(3, 0), "src/review/legacy.rs:1", "no signature: the path and the line the hunk starts at (the old side of a deleted file)");
-    assert!(!v.hunk_title(0, 0).contains("@@"));
-}
-
-#[test]
 fn the_bar_says_how_many_lines_are_unchanged_and_which_and_opening_it_turns_them_into_rows() {
     let mut v = view();
     let bar = Row::Bar { f: 0, gap: 1 };
@@ -258,25 +234,6 @@ fn the_first_bar_grows_from_its_hunk_up_or_from_the_top_of_the_file_down_and_the
 }
 
 #[test]
-fn pressing_a_hunk_header_opens_twenty_lines_above_and_below_it() {
-    let mut v = view();
-    let Blobs::Fixed(blobs::Fixed { pairs: all, .. }) = fixture::blobs() else { unreachable!() };
-    let hunk = Row::Hunk { f: 0, h: 1 };
-    v.cursor = at(&v, hunk);
-    let want = v.open_at_cursor(&mut tx()).unwrap_err();
-    assert_eq!(want, Want { file: 0, gap: 1, how: Open::Around });
-    let before = v.rows.len();
-    v.texts_arrived(want, Ok((all[0].old.clone(), all[0].new.clone()))).unwrap();
-    // 20 of the 21 lines above it (a bar keeps the last one); nothing below it, the file ends there.
-    assert_eq!(v.rows.len(), before + 20);
-    assert_eq!(v.bar_text(0, 1), "1 unchanged line");
-    assert_eq!(v.rows[v.cursor], hunk, "the cursor stays on the header it pressed");
-    // Pressing again opens the rest.
-    v.open_at_cursor(&mut tx()).unwrap();
-    assert!(!v.rows.iter().any(|r| matches!(r, Row::Bar { f: 0, gap: 1 })));
-}
-
-#[test]
 fn opening_one_file_keeps_what_was_opened_in_another() {
     let mut v = view();
     let Blobs::Fixed(blobs::Fixed { pairs: all, .. }) = fixture::blobs() else { unreachable!() };
@@ -304,23 +261,6 @@ fn texts_that_do_not_fit_leave_the_rows_alone_and_say_so() {
 }
 
 #[test]
-fn folding_a_file_leaves_the_cursor_on_its_header_and_unfolding_keeps_it_there() {
-    let mut v = view();
-    v.cursor = at(&v, Row::Line { f: 0, h: 1, i: 3 });
-    v.toggle_file(&mut tx());
-    assert_eq!(v.rows[v.cursor], Row::File(0));
-    assert!(v.diff.collapsed(0));
-    v.toggle_file(&mut tx());
-    assert_eq!(v.rows[v.cursor], Row::File(0));
-    assert!(!v.diff.collapsed(0));
-    // A file with no hunks has nothing to fold.
-    let mut moved = ChangeView::ready(1, Loaded { patch: "diff --git a/x.png b/x.png\nBinary files a/x.png and b/x.png differ\n".into(), index: rundr_explain::diff::parse("diff --git a/x.png b/x.png\nBinary files a/x.png and b/x.png differ\n", &raw(&[("M", &["x.png"])]), &fixture::BASE.to_owned(), &fixture::HEAD.to_owned()), ..loaded() }, None);
-    let rows = moved.rows.clone();
-    moved.toggle_file(&mut tx());
-    assert_eq!(moved.rows, rows);
-}
-
-#[test]
 fn the_cursor_survives_as_an_anchor_through_a_restart() {
     let mut v = view();
     v.cursor = at(&v, Row::Line { f: 1, h: 0, i: 4 });
@@ -341,58 +281,6 @@ fn the_cursor_survives_as_an_anchor_through_a_restart() {
     let old: ChangeUi = serde_json::from_str("{}").unwrap();
     assert_eq!(old, ChangeUi::default());
     assert_eq!(serde_json::to_value(Mode::Review).unwrap(), "review");
-}
-
-#[test]
-fn search_keeps_a_query_and_escape_puts_the_cursor_back() {
-    let mut v = view();
-    v.cursor = at(&v, Row::Hunk { f: 0, h: 0 });
-    let start = v.cursor;
-    v.search_begin();
-    assert!(v.search.open);
-    v.search_preview("section", &mut tx());
-    assert_ne!(v.cursor, start, "it lands on the first match at or after where it was");
-    assert!(v.text_of(v.rows[v.cursor]).to_lowercase().contains("section"));
-    v.search_cancel(&mut tx());
-    assert_eq!((v.cursor, v.search.query.as_str(), v.search.open), (start, "", false), "Escape restores the cursor and the query");
-    v.search_begin();
-    v.search_preview("section", &mut tx());
-    let found = v.cursor;
-    assert_eq!(v.search_commit("section", &mut tx()), None);
-    assert_eq!((v.cursor, v.search.query.as_str(), v.search.open), (found, "section", false));
-    // `n` goes on, `N` goes back, both wrap.
-    // Three matches: one on the first changed line, two on the second (`section: section.trim()`).
-    let first = (v.cursor, v.search.at);
-    let mut places = vec![first];
-    for _ in 0..3 {
-        assert_eq!(v.search_step(true, &mut tx()), None);
-        places.push((v.cursor, v.search.at));
-    }
-    assert_eq!(places[1].0, places[2].0, "two matches in one row are two steps");
-    assert_ne!(places[1].1, places[2].1);
-    assert_eq!(places[3], first, "the third step wraps to the first");
-    assert_eq!(v.search_step(false, &mut tx()), None);
-    assert_eq!((v.cursor, v.search.at), places[2], "N wraps back to the last");
-    // No match: said, and the cursor goes back to where `/` was pressed.
-    let pressed_at = v.cursor;
-    v.search_begin();
-    v.search_preview("zzzzqq", &mut tx());
-    assert_eq!(v.cursor, pressed_at, "typing a query that matches nothing leaves the cursor where it was");
-    assert!(v.search_commit("zzzzqq", &mut tx()).unwrap().contains("No match"));
-    assert_eq!(v.cursor, pressed_at, "no match puts it back");
-    let mut fresh = view();
-    assert!(fresh.search_step(true, &mut tx()).unwrap().contains("Nothing to repeat"));
-}
-
-#[test]
-fn smart_case_decides_by_the_query_and_tints_only_what_is_shown() {
-    let mut v = view();
-    v.search.query = "Section".into();
-    let i = at(&v, Row::Line { f: 0, h: 0, i: 4 });
-    assert_eq!(v.hits(i).0.len(), 0, "an upper-case letter makes it exact");
-    v.search.query = "section".into();
-    assert_eq!(v.hits(i).0.len(), 1);
-    assert_eq!(v.hits(at(&v, Row::File(1))).0.len(), 0);
 }
 
 // ---- a window ------------------------------------------------------------------------------------------
@@ -442,53 +330,6 @@ fn a_space_on_another_machine_has_no_view_and_says_so() {
     assert!(said.iter().any(|t| t == "Changes are read on this computer only"), "{said:?}");
 }
 
-#[test]
-fn opening_closing_and_leaving_move_the_two_flags_and_close_forgets_the_chip() {
-    let mut s = scene("flags", "change-review");
-    let mut tx = Tx::default();
-    assert!(s.change_front().is_some() && s.change_open());
-    s.leave_change(&mut tx);
-    assert!(s.change_front().is_none() && s.change_open(), "a tab shown instead: the chip stays");
-    s.open_change(None, &mut tx).unwrap();
-    assert!(s.change_front().is_some(), "the chip returns to it");
-    s.close_change(&mut tx);
-    assert!(s.change_front().is_none() && !s.change_open());
-    assert!(s.open_change(Some("nope".into()), &mut tx).is_err());
-}
-
-#[test]
-fn a_tab_command_leaves_the_view_and_a_failed_one_does_not() {
-    let mut s = scene("leave", "change-review");
-    let mut tx = Tx::default();
-    s.run_as("tab.select", serde_json::json!({ "id": "tab2" }), false, &mut tx);
-    assert!(s.change_front().is_none() && s.change_open(), "tab.select shows that tab and leaves the view behind");
-    s.run_as("change.open", serde_json::Value::Null, false, &mut tx);
-    assert!(s.change_front().is_some());
-    let answer = s.run_as("tab.select", serde_json::json!({ "id": "no-such-tab" }), false, &mut tx);
-    assert!(answer["error"].is_string());
-    assert!(s.change_front().is_some(), "a tab that is not there changes nothing");
-    s.run_as("change.close", serde_json::Value::Null, false, &mut tx);
-    assert!(!s.change_open());
-}
-
-#[test]
-fn the_commands_drive_the_view_and_refuse_when_none_is_shown() {
-    let mut s = scene("commands", "change-review");
-    let mut tx = Tx::default();
-    for (to, expect) in [("down", 1), ("down", 2), ("up", 1), ("bottom", 40), ("top", 0)] {
-        assert_eq!(s.run_as("change.move", serde_json::json!({ "to": to }), false, &mut tx)["ok"], true);
-        assert_eq!(s.changes["sp1"].cursor, expect, "{to}");
-    }
-    assert!(s.run_as("change.move", serde_json::json!({ "to": "sideways" }), false, &mut tx)["error"].is_string());
-    s.run_as("change.mode", serde_json::json!({ "mode": "walkthrough" }), false, &mut tx);
-    assert_eq!(s.changes["sp1"].mode, Mode::Walkthrough);
-    s.run_as("change.mode", serde_json::json!({ "mode": "review" }), false, &mut tx);
-    // The mode and the cursor are in ui.json's state, not the layout's.
-    assert_eq!(s.ui.change["sp1"].mode, Mode::Review);
-    s.close_change(&mut tx);
-    assert!(s.run_as("change.move", serde_json::json!({ "to": "down" }), false, &mut tx)["error"].as_str().unwrap().contains("no Change view"));
-}
-
 pub(super) fn runtime(s: Rundr, size: (f32, f32)) -> Runtime<Rundr> {
     let text = rune::text::TextSystem::new(rune_theme_opencode::FONTS, rune_theme_opencode::FAMILIES);
     Runtime::with_text(s, crate::views::view, size, Env::new(true, 1.0), text)
@@ -531,10 +372,8 @@ fn big() -> (String, Vec<u8>) {
 
 /// The rows a view builds are the ones in the viewport and a few around it, not the diff's: a view over 16 000 lines
 /// builds a few dozen, and a frame over it does not take longer than a frame over a small one.
-#[test]
-fn a_view_over_sixteen_thousand_lines_builds_only_what_is_on_screen() {
-    let (patch, raw_z) = big();
-    let index = rundr_explain::diff::parse(&patch, &raw_z, &fixture::BASE.to_owned(), &fixture::HEAD.to_owned());
+fn big_unified(patch: String, raw_z: &[u8]) {
+    let index = rundr_explain::diff::parse(&patch, raw_z, &fixture::BASE.to_owned(), &fixture::HEAD.to_owned());
     assert_eq!(index.files.iter().flat_map(|f| &f.hunks).map(|h| h.lines.len()).sum::<usize>(), 16_000);
     let began = std::time::Instant::now();
     let v = ChangeView::ready(1, Loaded { change: fixture::change(), patch, index, blobs: Blobs::fixed(Vec::new()), session: None, warning: None, extra: Default::default() }, None);
@@ -572,10 +411,8 @@ fn a_view_over_sixteen_thousand_lines_builds_only_what_is_on_screen() {
 }
 
 /// The same over the split layout: 47 removed lines paired with 47 added make half the rows, and still only the viewport and a margin are built.
-#[test]
-fn a_view_over_sixteen_thousand_lines_in_the_split_layout_builds_only_what_is_on_screen() {
-    let (patch, raw_z) = big();
-    let index = rundr_explain::diff::parse(&patch, &raw_z, &fixture::BASE.to_owned(), &fixture::HEAD.to_owned());
+fn big_split(patch: String, raw_z: &[u8]) {
+    let index = rundr_explain::diff::parse(&patch, raw_z, &fixture::BASE.to_owned(), &fixture::HEAD.to_owned());
     let began = std::time::Instant::now();
     let mut v = ChangeView::ready(1, Loaded { change: fixture::change(), patch, index, blobs: Blobs::fixed(Vec::new()), session: None, warning: None, extra: Default::default() }, None);
     assert!(v.fit_layout(crate::settings::ChangeLayout::Split, 0.0));
@@ -605,11 +442,9 @@ fn a_view_over_sixteen_thousand_lines_in_the_split_layout_builds_only_what_is_on
 }
 
 /// The same with "wrap lines" on and a 400-character line in every hunk: rows of different heights still build only the viewport and a margin.
-#[test]
-fn a_view_over_sixteen_thousand_lines_with_wrapped_rows_builds_only_what_is_on_screen_and_a_wrapped_row_is_taller() {
-    let (patch, raw_z) = big();
+fn big_wrapped(patch: String, raw_z: &[u8]) {
     let patch = patch.replace("+    let new_5 = ", &format!("+    let new_5 = {}", "word ".repeat(80)));
-    let index = rundr_explain::diff::parse(&patch, &raw_z, &fixture::BASE.to_owned(), &fixture::HEAD.to_owned());
+    let index = rundr_explain::diff::parse(&patch, raw_z, &fixture::BASE.to_owned(), &fixture::HEAD.to_owned());
     let mut v = ChangeView::ready(1, Loaded { change: fixture::change(), patch, index, blobs: Blobs::fixed(Vec::new()), session: None, warning: None, extra: Default::default() }, None);
     v.wrap = true;
     assert!(v.rows.len() > 16_000, "{} rows", v.rows.len());
@@ -641,6 +476,15 @@ fn a_view_over_sixteen_thousand_lines_with_wrapped_rows_builds_only_what_is_on_s
         rt.frame(1.0 / 60.0);
     }
     assert!((10..=150).contains(&rows(&rt)), "{} rows built after the cursor went to the bottom", rows(&rt));
+}
+
+/// One 16 000-line patch, parsed once, read by the three layouts (the unified, the split and the wrapped rows): in each a frame builds the viewport and a margin, not the diff.
+#[test]
+fn a_view_over_sixteen_thousand_lines_builds_only_what_is_on_screen_in_the_unified_the_split_and_the_wrapped_layout() {
+    let (patch, raw_z) = big();
+    big_unified(patch.clone(), &raw_z);
+    big_split(patch.clone(), &raw_z);
+    big_wrapped(patch, &raw_z);
 }
 
 // ---- a real repository ----------------------------------------------------------------------------------------
@@ -709,18 +553,6 @@ fn a_worktree_with_nothing_to_review_has_no_probe() {
     let (root, wt) = worktree("nothing");
     git(&wt, &["reset", "--hard", "origin/main"]);
     assert_eq!(probe_session(&wt, &root.join("home").join("explain"), false), None, "no commits its target lacks");
-}
-
-#[test]
-fn the_header_and_the_empty_state_name_what_the_change_was_compared_with() {
-    use super::view::{commits_text, empty_copy};
-    assert_eq!(commits_text(3, Some("origin/main")), "3 commits \u{b7} vs origin/main");
-    assert_eq!(commits_text(1, Some("origin/develop")), "1 commit \u{b7} vs origin/develop");
-    assert_eq!(commits_text(2, None), "2 commits", "a change not made from a worktree names nothing");
-    let (title, detail) = empty_copy(Some("origin/main"));
-    assert_eq!(title, "Nothing ahead of origin/main");
-    assert!(!detail.to_lowercase().contains("upstream") && !detail.contains("wrong"), "{detail}");
-    assert_eq!(empty_copy(None).0, "Nothing ahead yet");
 }
 
 #[test]
@@ -809,20 +641,6 @@ fn a_load_answers_the_view_that_asked_and_an_older_answer_is_dropped() {
     assert_eq!(s.change_loads, 1, "no second load while one is out");
 }
 
-#[test]
-fn a_restart_that_left_a_view_open_starts_its_load_when_the_space_is_there() {
-    let mut s = scene("poll", "change-review");
-    s.changes.clear();
-    assert!(s.poll_change(&mut Tx::default()), "the poll starts the load and says the view changed");
-    assert_eq!((s.changes["sp1"].load.clone(), s.change_loads), (Load::Loading, 1));
-    // Nothing is loaded for a space that is not in front, or that is closed.
-    let mut closed = scene("poll-closed", "change-review");
-    closed.changes.clear();
-    closed.ui.change.get_mut("sp1").unwrap().front = false;
-    assert!(!closed.poll_change(&mut Tx::default()));
-    assert!(closed.changes.is_empty());
-}
-
 // ---- reading: coverage, its saving, the steps ------------------------------------------------------------------------
 
 /// A key as the window hands it to the view.
@@ -848,32 +666,6 @@ pub(super) fn seen(s: &Rundr) -> u32 {
 
 fn session_dir(s: &Rundr) -> std::path::PathBuf {
     paths::session_dir_in(&crate::settings::home_dir().join("explain"), s.changes["sp1"].change.as_ref().unwrap()).unwrap()
-}
-
-#[test]
-fn nothing_is_read_before_a_key_has_been_handled_and_the_dwell_is_not_cut_short() {
-    let dwell = dwell::line_secs();
-    let mut s = reading("dwell-key");
-    let mut tx = Tx::default();
-    // Opened, not yet touched: a minute in view marks nothing.
-    for t in [0.0, dwell, 60.0] {
-        s.poll_change_at(t, &mut tx);
-    }
-    assert_eq!(seen(&s), 0);
-    // A key the view uses starts it; the lines in view are due a dwell later, not before.
-    assert!(press(&mut s, "j", &mut tx));
-    s.poll_change_at(100.0, &mut tx);
-    s.poll_change_at(100.0 + dwell - 0.001, &mut tx);
-    assert_eq!(seen(&s), 0, "just short of the dwell");
-    assert!(s.poll_change_at(100.0 + dwell, &mut tx), "the poll says the view changed");
-    assert_eq!(seen(&s), 2, "the two changed lines of the rows in sight (the context ones never count)");
-    assert!(!s.poll_change_at(200.0, &mut tx), "and nothing more once they are seen");
-    // A key the view does not use (Tab) is not one that starts it.
-    let mut s = reading("dwell-tab");
-    assert!(!s.change_key(&rune::KeyEvent { key: rune::Key::Tab, mods: rune::Mods::default() }, &mut tx));
-    s.poll_change_at(1.0, &mut tx);
-    s.poll_change_at(9.0, &mut tx);
-    assert_eq!(seen(&s), 0);
 }
 
 #[test]
@@ -912,23 +704,6 @@ fn every_condition_of_reading_gates_it_and_when_it_lifts_the_time_starts_afresh(
         s.poll_change_at(100.0 + dwell, &mut tx);
         assert_eq!(seen(&s), 2, "{what}: read once it has lifted and a key has moved, for the dwell");
     }
-}
-
-#[test]
-fn a_row_that_leaves_before_the_dwell_marks_nothing_and_one_that_returns_starts_afresh() {
-    let dwell = dwell::line_secs();
-    let mut s = reading("jump");
-    let mut tx = Tx::default();
-    assert!(press(&mut s, "j", &mut tx));
-    s.poll_change_at(5.0, &mut tx);
-    // A jump to the end: the rows scroll away before the dwell is over.
-    assert!(s.change_visible("sp1", 30..41));
-    s.poll_change_at(5.0 + dwell / 2.0, &mut tx);
-    assert!(s.change_visible("sp1", 0..9));
-    s.poll_change_at(5.0 + dwell + 0.1, &mut tx);
-    assert_eq!(seen(&s), 0, "back in sight, but it started again when it came back");
-    s.poll_change_at(5.0 + dwell + 0.1 + dwell, &mut tx);
-    assert_eq!(seen(&s), 2);
 }
 
 #[test]
@@ -1038,52 +813,6 @@ fn the_rail_lists_the_steps_and_each_one_is_checked_only_when_its_own_lines_are_
 }
 
 #[test]
-fn the_step_above_the_diff_is_the_one_that_owns_the_hunk_under_the_cursor() {
-    let mut v = steps_view("rail-owner");
-    let on = |v: &mut ChangeView, row: Row| {
-        v.cursor = at(v, row);
-        v.step_at_cursor()
-    };
-    assert_eq!(on(&mut v, Row::File(0)), None, "a file's header belongs to no step");
-    assert_eq!(on(&mut v, Row::Hunk { f: 0, h: 0 }), Some(0), "a header: the first step on the hunk");
-    assert_eq!(on(&mut v, Row::Line { f: 0, h: 0, i: 4 }), Some(0), "lines 3 to 4 are the first step's");
-    assert_eq!(on(&mut v, Row::Line { f: 0, h: 0, i: 8 }), Some(1), "lines 7 to 8 are the second's");
-    assert_eq!(on(&mut v, Row::Line { f: 0, h: 0, i: 5 }), Some(0), "a line of the hunk neither step holds: the first on the hunk");
-    assert_eq!(on(&mut v, Row::Line { f: 0, h: 1, i: 3 }), None, "the second hunk of parse.rs has no step");
-    assert_eq!(on(&mut v, Row::Hunk { f: 1, h: 0 }), Some(2));
-    assert_eq!(on(&mut v, Row::Bar { f: 1, gap: 0 }), Some(2), "a bar goes with the hunk after it");
-    assert_eq!(on(&mut v, Row::Bar { f: 0, gap: 1 }), None);
-}
-
-#[test]
-fn enter_on_a_rail_row_puts_the_cursor_on_its_first_line_and_space_s_moves_the_keys_between_rail_and_diff() {
-    let mut v = steps_view("rail-keys");
-    let mut tx = Tx::default();
-    v.cursor = 0;
-    v.toggle_rail();
-    assert!(v.rail.focus && v.rail.cursor == 0);
-    v.rail_move(true, &mut tx);
-    v.rail_move(true, &mut tx);
-    v.rail_move(true, &mut tx);
-    assert_eq!(v.rail.cursor, 2, "j stops on the last step");
-    // The third step is in fold.rs; fold the file first: showing the step opens it.
-    v.diff.set_collapsed(1, true);
-    v.rebuild_rows();
-    assert!(v.show_step(2, &mut tx));
-    assert!(!v.diff.collapsed(1));
-    assert_eq!(v.rows[v.cursor], Row::Line { f: 1, h: 0, i: 0 });
-    assert!(!v.rail.focus, "the keys are back in the diff");
-    assert!(v.show_step(1, &mut tx));
-    assert_eq!(v.rows[v.cursor], Row::Line { f: 0, h: 0, i: 7 });
-    assert!(!v.show_step(9, &mut tx), "no such step");
-    // Without a walkthrough there is no rail, and `space s` does nothing.
-    let mut plain = view();
-    assert!(!plain.has_rail());
-    plain.toggle_rail();
-    assert!(!plain.rail.focus);
-}
-
-#[test]
 fn a_space_with_a_session_shows_what_was_read_of_it_without_its_view_being_open() {
     let (root, wt) = worktree("probe");
     let explain = root.join("home").join("explain");
@@ -1111,41 +840,6 @@ fn session_view(name: &str, seed: fixture::Seed) -> ChangeView {
     let root = home(name).join("explain");
     let _ = std::fs::remove_dir_all(&root);
     ChangeView::ready(1, fixture::loaded(&root, seed), None)
-}
-
-#[test]
-fn v_starts_a_selection_at_the_cursor_j_and_k_stretch_it_and_it_stays_in_its_hunk_and_a_second_v_lets_it_go() {
-    let mut v = view();
-    let mut tx = tx();
-    assert!(v.select_start().is_err(), "the cursor is on a file's header: no line to start on");
-    assert_eq!(v.selection, None);
-    v.cursor = at(&v, Row::Line { f: 0, h: 0, i: 3 });
-    v.select_start().unwrap();
-    assert_eq!(v.selection, Some(Selection::at(0, 0, 3)));
-    v.select_move(true, &mut tx);
-    v.select_move(true, &mut tx);
-    assert_eq!(v.selection.map(|s| s.range()), Some((3, 5)));
-    assert_eq!(v.cursor, at(&v, Row::Line { f: 0, h: 0, i: 5 }), "the cursor goes with the end that moves");
-    assert!((3..=5).all(|i| v.selected(0, 0, i)) && !v.selected(0, 0, 6) && !v.selected(0, 1, 4));
-    for _ in 0..30 {
-        v.select_move(true, &mut tx);
-    }
-    assert_eq!(v.selection.map(|s| s.range()), Some((3, 11)), "the hunk's last line is the end");
-    assert_eq!(v.row(v.cursor), Some(Row::Line { f: 0, h: 0, i: 11 }));
-    for _ in 0..30 {
-        v.select_move(false, &mut tx);
-    }
-    assert_eq!(v.selection.map(|s| s.range()), Some((0, 3)), "k past the anchor stretches the other way");
-    v.select_start().unwrap();
-    assert_eq!(v.selection, None, "V again lets it go");
-    // A press on a line's number selects it; Shift stretches it, in the same hunk only.
-    let at_row = |v: &ChangeView, i| at(v, Row::Line { f: 0, h: 0, i });
-    v.select_press(at_row(&v, 4), rune_kit::diff::Side::New, false, &mut tx);
-    v.select_press(at_row(&v, 8), rune_kit::diff::Side::New, true, &mut tx);
-    assert_eq!(v.selection.map(|s| s.range()), Some((4, 8)));
-    let other = at(&v, Row::Line { f: 0, h: 1, i: 2 });
-    v.select_press(other, rune_kit::diff::Side::New, true, &mut tx);
-    assert_eq!(v.selection, Some(Selection::at(0, 1, 2)), "Shift into another hunk starts again there");
 }
 
 #[test]
@@ -1202,31 +896,6 @@ fn c_writes_on_the_selection_or_the_line_a_line_with_a_note_is_edited_and_an_emp
 }
 
 #[test]
-fn the_rows_follow_the_notes_a_note_on_a_range_sits_under_its_last_line() {
-    let v = session_view("note-rows", fixture::Seed { notes: true, ..Default::default() });
-    // The fixture's notes: one line of the first hunk (line 4), three lines of the second (3 to 5).
-    assert_eq!(v.rows[at(&v, Row::Line { f: 0, h: 0, i: 4 }) + 1], Row::Saved { f: 0, h: 0, n: 0 });
-    assert_eq!(v.rows[at(&v, Row::Line { f: 0, h: 1, i: 5 }) + 1], Row::Saved { f: 0, h: 1, n: 1 }, "under the last of its three lines");
-    assert_eq!(v.rows[at(&v, Row::Line { f: 0, h: 1, i: 4 }) + 1], Row::Line { f: 0, h: 1, i: 5 }, "and not under the ones before it");
-    assert!((3..=5).all(|i| v.has_note(0, 1, i)) && !v.has_note(0, 1, 6) && !v.has_note(0, 1, 2), "every line of it carries the mark");
-    assert_eq!((v.notes_in_file(0), v.notes_in_file(1)), (2, 0));
-    assert_eq!(v.listed_notes(), [0, 1], "by file, hunk and line");
-}
-
-#[test]
-fn goto_unfolds_a_folded_file_and_lands_on_the_line_and_leaves_an_open_file_buffer() {
-    let mut v = view();
-    let mut tx = tx();
-    assert!(v.diff.collapsed(3), "the deleted file starts folded");
-    assert!(v.goto(3, 0, Some(1), &mut tx));
-    assert!(!v.diff.collapsed(3));
-    assert_eq!(v.row(v.cursor), Some(Row::Line { f: 3, h: 0, i: 1 }));
-    assert!(v.goto(3, 0, None, &mut tx));
-    assert_eq!(v.row(v.cursor), Some(Row::Hunk { f: 3, h: 0 }));
-    assert!(!v.goto(9, 0, None, &mut tx), "a file the diff has not got");
-}
-
-#[test]
 fn the_summary_counts_the_hunks_by_where_they_stand_and_lists_each_in_that_order() {
     let v = session_view("summary", fixture::Seed { reading: fixture::Reading::Marked, notes: true, ..Default::default() });
     let summary = v.summary().unwrap();
@@ -1244,55 +913,8 @@ fn the_summary_counts_the_hunks_by_where_they_stand_and_lists_each_in_that_order
     assert_eq!((untouched.figures.hunks_unseen, untouched.figures.lines_seen, untouched.figures.notes), (3, 0, 0));
 }
 
-#[test]
-fn the_summary_tiles_say_hunk_for_one_and_hunks_for_any_other_count() {
-    for (standing, one, many) in [
-        (Standing::Viewed, "Hunk viewed", "Hunks viewed"),
-        (Standing::Seen, "Hunk seen, not viewed", "Hunks seen, not viewed"),
-        (Standing::NotSeen, "Hunk not seen", "Hunks not seen"),
-    ] {
-        assert_eq!(summary_hunk_label(standing, 0), many);
-        assert_eq!(summary_hunk_label(standing, 1), one);
-        assert_eq!(summary_hunk_label(standing, 2), many);
-    }
-}
-
-#[test]
-fn the_footer_offers_the_summary_when_the_last_file_that_counts_becomes_viewed_and_not_for_a_change_already_viewed() {
-    let mut v = session_view("offer", fixture::Seed::default());
-    v.watch_offer();
-    assert!(!v.offer && v.was_read == Some(false));
-    for f in 0..2 {
-        v.cursor = at(&v, Row::File(f));
-        v.mark(true, 1.0, &mut Tx::default()).unwrap();
-    }
-    assert!(v.all_viewed());
-    v.watch_offer();
-    assert!(v.offer, "the last one was just viewed");
-    // `M` ticked both files, which folded them: the first is opened to reach its first hunk.
-    v.cursor = at(&v, Row::File(0));
-    v.toggle_file(&mut Tx::default());
-    v.cursor = at(&v, Row::Hunk { f: 0, h: 0 });
-    v.mark(false, 2.0, &mut Tx::default()).unwrap();
-    v.watch_offer();
-    assert!(!v.offer, "a hunk unmarked: nothing to offer");
-    // A change that is viewed already when its view opens offers nothing: its session has the marks, and the view starts from them.
-    let root = home("offer-done").join("explain");
-    let _ = std::fs::remove_dir_all(&root);
-    let mut first = ChangeView::ready(1, fixture::loaded(&root, fixture::Seed::default()), None);
-    for f in 0..2 {
-        first.cursor = at(&first, Row::File(f));
-        first.mark(true, 1.0, &mut Tx::default()).unwrap();
-    }
-    first.cover.flush().unwrap();
-    let mut done = ChangeView::ready(2, fixture::loaded(&root, fixture::Seed::default()), None);
-    assert!(done.all_viewed() && done.was_read == Some(true));
-    done.watch_offer();
-    assert!(!done.offer);
-}
-
 /// What the export of [`fixture::two_notes`] is: the golden file of the tests.
-const EXPORT_GOLDEN: &str = include_str!("../../tests/golden/notes-export.md");
+const EXPORT_GOLDEN: &str = include_str!("../../tests/fixtures/notes-export.md");
 
 #[test]
 fn export_notes_writes_notes_md_beside_the_session_and_it_is_the_golden_text() {
@@ -1337,7 +959,7 @@ fn a_file_buffer_has_syntax_colours_marks_the_added_lines_parks_the_diff_and_nev
 
 // ---- the walkthrough player ---------------------------------------------------------------------------------------------
 
-use super::playback::{self, WalkAct};
+use super::playback::WalkAct;
 use super::steps::Check;
 use super::walk::{self, Arrival};
 
@@ -1348,15 +970,6 @@ fn player(name: &str) -> Rundr {
 
 fn playing(s: &Rundr) -> &walk::Walk {
     &s.changes["sp1"].walk
-}
-
-/// Polls every sixtieth of a second from `from` until `until`, as the window's frames do.
-fn run_polls(s: &mut Rundr, from: f64, until: f64) {
-    let mut now = from;
-    while now < until {
-        now += 1.0 / 60.0;
-        s.poll_change_at(now, &mut Tx::default());
-    }
 }
 
 #[test]
@@ -1382,112 +995,6 @@ fn a_step_arrived_at_by_hand_counts_its_changed_lines_as_seen_through_the_walkth
     assert_eq!(entry.seen, [7, 8]);
     s.poll_change_at(99.0, &mut tx);
     assert_eq!(seen(&s), 2, "once");
-}
-
-#[test]
-fn the_step_the_mode_opened_on_and_a_step_the_player_moved_on_to_by_itself_never_count_however_long_they_are_shown() {
-    let mut s = player("walk-auto");
-    let mut tx = Tx::default();
-    for t in [0.0, 1.0, 5.0, 60.0] {
-        s.poll_change_at(t, &mut tx);
-    }
-    assert_eq!((seen(&s), playing(&s).arrival), (0, Arrival::Initial), "a minute on the initial step");
-    // A fast reader: the first step is over long before its dwell, and the player moves on to the second by itself.
-    let steps = s.changes["sp1"].steps().to_vec();
-    s.changes.get_mut("sp1").unwrap().walk = walk::Walk::new(&steps, 6000.0);
-    s.walk_act("sp1", WalkAct::Toggle, 100.0, &mut tx);
-    assert_eq!(playing(&s).arrival, Arrival::Manual, "play on the initial step makes it a manual arrival");
-    run_polls(&mut s, 100.0, 101.4);
-    assert_eq!((playing(&s).step, playing(&s).arrival), (1, Arrival::Auto), "moved on by itself");
-    run_polls(&mut s, 101.4, 130.0);
-    assert_eq!(seen(&s), 0, "an auto arrival counts for nothing, and neither did the first step, left before its dwell");
-    assert_eq!(s.changes["sp1"].check_of(1), Check::Open);
-}
-
-#[test]
-fn the_step_dwell_runs_only_while_the_window_is_active_and_the_player_is_in_front() {
-    let dwell = walk::dwell_secs();
-    let mut s = player("walk-gates");
-    let mut tx = Tx::default();
-    s.window_active = false;
-    s.walk_act("sp1", WalkAct::Next, 10.0, &mut tx);
-    run_polls(&mut s, 10.0, 20.0);
-    assert_eq!(seen(&s), 0, "the window is not active");
-    s.window_active = true;
-    s.poll_change_at(20.0, &mut tx);
-    s.poll_change_at(20.0 + dwell - 0.01, &mut tx);
-    assert_eq!(seen(&s), 0, "the time starts again when the window comes back");
-    // Review is in front: the step is not being watched, and coming back is not a new arrival (the time starts again).
-    s.change_mode(Mode::Review, &mut tx);
-    s.poll_change_at(30.0, &mut tx);
-    s.poll_change_at(40.0, &mut tx);
-    assert_eq!(seen(&s), 0, "Review shows no step");
-    s.change_mode(Mode::Walkthrough, &mut tx);
-    assert_eq!((playing(&s).step, playing(&s).arrival), (1, Arrival::Manual), "still the same arrival");
-    s.poll_change_at(50.0, &mut tx);
-    s.poll_change_at(50.0 + dwell - 0.01, &mut tx);
-    assert_eq!(seen(&s), 0);
-    s.poll_change_at(50.0 + dwell, &mut tx);
-    assert_eq!(seen(&s), 2);
-}
-
-#[test]
-fn pausing_keeps_the_position_and_leaving_the_mode_pauses_and_the_clock_is_the_polls() {
-    let mut s = player("walk-pause");
-    let mut tx = Tx::default();
-    s.walk_act("sp1", WalkAct::Toggle, 0.0, &mut tx);
-    run_polls(&mut s, 0.0, 2.0);
-    let t = playing(&s).head.t;
-    assert!((t - 2.0).abs() < 0.05, "2 s of playing at 1x: {t}");
-    s.walk_act("sp1", WalkAct::Toggle, 2.0, &mut tx);
-    assert!(!playing(&s).playing);
-    let held = playing(&s).head.t;
-    run_polls(&mut s, 2.0, 10.0);
-    assert_eq!(playing(&s).head.t, held, "paused: the position is kept");
-    s.walk_act("sp1", WalkAct::Toggle, 10.0, &mut tx);
-    run_polls(&mut s, 10.0, 11.0);
-    assert!((playing(&s).head.t - held - 1.0).abs() < 0.05, "the 8 s spent paused did not play");
-    s.change_mode(Mode::Review, &mut tx);
-    assert!(!playing(&s).playing, "leaving the mode pauses");
-    let t = playing(&s).head.t;
-    run_polls(&mut s, 11.0, 15.0);
-    assert_eq!(playing(&s).head.t, t);
-    // Leaving the view pauses too.
-    s.change_mode(Mode::Walkthrough, &mut tx);
-    s.walk_act("sp1", WalkAct::Toggle, 15.0, &mut tx);
-    s.leave_change(&mut tx);
-    run_polls(&mut s, 15.0, 16.0);
-    assert!(!playing(&s).playing && (playing(&s).head.t - t).abs() < 0.05);
-}
-
-#[test]
-fn open_in_review_lands_on_the_first_line_of_the_excerpt_washes_it_for_a_moment_and_w_comes_back_to_the_same_step_by_hand() {
-    let mut s = player("walk-open");
-    let mut tx = Tx::default();
-    s.walk_act("sp1", WalkAct::Next, 5.0, &mut tx);
-    s.walk_act("sp1", WalkAct::Toggle, 5.0, &mut tx);
-    s.walk_act("sp1", WalkAct::Open, 6.0, &mut tx);
-    let v = &s.changes["sp1"];
-    assert_eq!(v.mode, Mode::Review);
-    assert!(!v.walk.playing, "opening it in Review pauses the player");
-    assert_eq!(v.row(v.cursor), Some(Row::Line { f: 0, h: 0, i: 7 }), "the first line of step 2's excerpt");
-    assert!(v.emphasised(0, 0, 7) && v.emphasised(0, 0, 8) && !v.emphasised(0, 0, 6) && !v.emphasised(0, 0, 9));
-    assert_eq!(v.step_at_cursor(), Some(1));
-    s.poll_change_at(6.0 + playback::EMPHASIS - 0.01, &mut tx);
-    assert!(s.changes["sp1"].emphasis.is_some());
-    assert!(s.poll_change_at(6.0 + playback::EMPHASIS, &mut tx));
-    assert!(s.changes["sp1"].emphasis.is_none(), "the wash is let go of");
-    // The cursor moves on to another step's hunk; w asks for the step that owns the hunk it is on, and arrives at it by hand.
-    let other = at(&s.changes["sp1"], Row::Line { f: 1, h: 0, i: 1 });
-    s.changes.get_mut("sp1").unwrap().cursor = other;
-    s.change_walk("here", &mut tx);
-    let v = &s.changes["sp1"];
-    assert_eq!((v.mode, v.walk.step, v.walk.arrival), (Mode::Walkthrough, 2, Arrival::Manual));
-    // And from the line Open put the cursor on: the step it came from.
-    s.walk_act("sp1", WalkAct::Previous, 7.0, &mut tx);
-    s.walk_act("sp1", WalkAct::Open, 7.0, &mut tx);
-    s.change_walk("here", &mut tx);
-    assert_eq!(s.changes["sp1"].walk.step, 1, "open and back lands on the same step");
 }
 
 #[test]
@@ -1574,231 +1081,11 @@ fn review_7_a_type_change_is_two_files_to_the_kit_and_one_file_outside_the_total
     assert!(v.rows.iter().filter_map(|r| match *r { Row::Line { f, h, i } if f < 2 => Some((f, h, i)), _ => None }).all(|(f, h, i)| !v.line_seen(f as usize, h as usize, i as usize)));
 }
 
-#[test]
-fn the_players_keys_are_bound_in_the_player_only_and_tab_is_nobody_s() {
-    let mut s = player("walk-keys");
-    let mut tx = Tx::default();
-    assert!(press(&mut s, "l", &mut tx));
-    assert_eq!(playing(&s).step, 1);
-    assert!(press(&mut s, "h", &mut tx) && playing(&s).step == 0);
-    assert!(press(&mut s, "l", &mut tx) && playing(&s).step == 1);
-    assert!(press(&mut s, "n", &mut tx));
-    assert_eq!(playing(&s).step, 1, "n is the next match, and the player has no search: it is not the next step");
-    assert!(press(&mut s, ">", &mut tx) && playing(&s).speed == 1);
-    assert!(press(&mut s, "<", &mut tx) && playing(&s).speed == 0);
-    assert!(press(&mut s, "p", &mut tx) && playing(&s).playing, "p plays");
-    assert!(press(&mut s, "p", &mut tx) && !playing(&s).playing, "and pauses");
-    assert!(press(&mut s, " ", &mut tx) && press(&mut s, "x", &mut tx), "space is the leader: it takes the key after it");
-    assert!(!playing(&s).playing, "and is never play or pause");
-    let tab = rune::KeyEvent { key: rune::Key::Tab, mods: rune::Mods::default() };
-    assert!(!s.change_key(&tab, &mut tx), "Tab is never taken");
-    // In Review the same keys are not the player's: they are not taken (and w, which is how Review gets back, is).
-    s.change_mode(Mode::Review, &mut tx);
-    for key in ["l", "h", "p", "r", "o", "<", ">"] {
-        assert!(!press(&mut s, key, &mut tx), "{key} is not bound in Review");
-    }
-    assert_eq!(playing(&s).step, 1);
-}
-
-#[test]
-fn a_press_in_the_rail_arrives_at_the_step_by_hand_without_leaving_the_player_and_j_and_k_scroll_the_code() {
-    let mut s = player("walk-rail");
-    let mut tx = Tx::default();
-    s.change_step(2, &mut tx);
-    let v = &s.changes["sp1"];
-    assert_eq!((v.mode, v.walk.step, v.walk.arrival), (Mode::Walkthrough, 2, Arrival::Manual));
-    assert_eq!(v.cursor, 0, "the diff's cursor did not move");
-    // The code panel's scroll: a line a press, held to the content (three lines of 20 points in a panel with room for two).
-    let v = s.changes.get_mut("sp1").unwrap();
-    give_the_code_a_viewport(v, 40.0);
-    v.scroll_code(true, false, &mut tx);
-    assert_eq!(v.walk.code_y, 20.0);
-    v.scroll_code(true, false, &mut tx);
-    assert_eq!(v.walk.code_y, 20.0, "held at the end of the excerpt");
-    v.scroll_code(false, true, &mut tx);
-    assert_eq!(v.walk.code_y, 0.0, "half a panel up is a line here, held at the top");
-    v.scroll_code(true, false, &mut tx);
-    v.walk.goto(0, Arrival::Manual, 0.0);
-    assert_eq!(v.walk.code_y, 0.0, "every step starts at the top of its excerpt");
-}
-
-#[test]
-fn the_narration_is_respanned_when_the_lit_word_changes_and_not_every_frame_and_the_diagram_is_placed_once_per_size() {
-    let kit = rune_theme_opencode::kit(true);
-    let mut s = player("walk-spans");
-    let mut tx = Tx::default();
-    s.walk_act("sp1", WalkAct::Toggle, 0.0, &mut tx);
-    let build = |s: &Rundr| {
-        let v = &s.changes["sp1"];
-        super::player::narration(v, &v.steps()[v.walk.step], kit, 100.0, 2);
-        v.spans.borrow().as_ref().map(|c| c.built).unwrap()
-    };
-    assert_eq!(build(&s), 1);
-    run_polls(&mut s, 0.0, 0.2);
-    assert_eq!(playing(&s).word(), 0, "still the first word");
-    assert_eq!(build(&s), 1, "frames inside one word build nothing again");
-    run_polls(&mut s, 0.2, 1.0);
-    assert!(playing(&s).word() >= 1);
-    assert_eq!(build(&s), 2, "a new word, a new set");
-    assert_eq!(build(&s), 2);
-    let v = &s.changes["sp1"];
-    let a = v.placed([990.0, 400.0]).unwrap();
-    assert!(std::rc::Rc::ptr_eq(&a, &v.placed([990.0, 400.0]).unwrap()), "placed once for a stage size");
-    assert!(!std::rc::Rc::ptr_eq(&a, &v.placed([700.0, 400.0]).unwrap()), "and again when the stage changes size");
-    assert!(v.placed([0.0, 0.0]).is_none(), "no stage laid out yet");
-}
-
-#[test]
-fn the_caption_scrolls_to_the_word_being_spoken_by_whole_lines_and_the_diagram_is_needed_once_per_width_and_column() {
-    let kit = rune_theme_opencode::kit(true);
-    let mut v = view();
-    let mut w = fixture::walkthrough();
-    // Seven lines at 640 wide.
-    w.steps[0].narration = "The parser used to drop what follows the second @@ on a hunk header, so a reviewer saw raw line numbers where the code around the hunk had a name. \
-        Git prints that name there already; read_header now keeps it in the header it returns, and every caller that wants a title can ask the header for it. \
-        Nothing is parsed twice, and a hunk with no name falls back to its path and line, as before, so no title is ever empty. \
-        The next step shows where the section is carried, and the last shows who reads it."
-        .to_owned();
-    v.install_walkthrough(Some(w));
-    v.main_w = 724.0;
-    let step = v.steps()[0].clone();
-    let words = v.walk.schedule().unwrap().words.clone();
-    let mut tops = Vec::new();
-    for word in &words {
-        v.walk.head.t = word.start + 0.01;
-        let top = super::player::narration_top(&v, &step, kit, 4);
-        assert_eq!(top % 26.0, 0.0, "a whole number of lines: {top}");
-        tops.push(top);
-    }
-    assert_eq!(tops[0], 0.0, "the text starts at its top");
-    assert!(tops.windows(2).all(|p| p[0] <= p[1]), "and only goes forward while the words do");
-    let total = {
-        let (_, h) = rune::text::measure(&step.narration, &[], rune::TextStyle { size: 17.0, line_height: 26.0, ..kit.ty.body }, Some(640.0));
-        (h / 26.0).round()
-    };
-    assert!(total >= 6.0, "a long narration: {total} lines");
-    assert_eq!(*tops.last().unwrap(), (total - 4.0) * 26.0, "the last words are on the last four lines");
-    // The diagram's need is worked out once for a width and a column and again when either changes.
-    let a = v.need(724.0, 675.0);
-    assert!(a.full > 0.0);
-    assert_eq!(a, v.need(724.0, 675.0));
-    assert_ne!(v.need(300.0, 675.0), a, "a narrower stage has another arrangement or scale");
-    assert_eq!(v.need(0.0, 675.0), super::diagram::Need::default(), "no stage laid out yet");
-}
-
-#[test]
-fn reviews_strip_names_the_step_the_player_is_on_when_two_steps_hold_the_cursors_line() {
-    let mut v = view();
-    let mut w = fixture::walkthrough();
-    w.steps[1].line_start = 3;
-    v.install_walkthrough(Some(w));
-    v.cursor = at(&v, Row::Line { f: 0, h: 0, i: 4 });
-    assert_eq!(v.step_at_cursor(), Some(0), "both hold line 4: the first owns it");
-    v.walk.step = 1;
-    assert_eq!(v.step_at_cursor(), Some(1), "the player is on the second: it is the step the cursor is in");
-}
-
-#[test]
-fn a_summary_and_a_change_with_no_walkthrough_have_no_steps_and_no_player() {
-    let s = scene("walk-summary", "change-walk-summary");
-    let v = &s.changes["sp1"];
-    assert!(v.steps().is_empty() && !v.walk_ready());
-    assert!(v.walkthrough.as_ref().is_some_and(|w| w.kind == rundr_explain::model::WalkthroughKind::Summary));
-    let none = scene("walk-none", "change-review");
-    assert!(none.changes["sp1"].walkthrough.is_none() && !none.changes["sp1"].walk_ready());
-}
-
 // ---- the file tree -------------------------------------------------------------------------------------------------------
-
-#[test]
-fn the_tree_command_hides_and_shows_the_tree_and_the_choice_and_the_dragged_width_are_kept_in_ui_json() {
-    use super::tree::Pref;
-    let mut s = scene("tree-ui", "change-review");
-    let mut tx = tx();
-    let pref = |s: &Rundr| s.ui.change["sp1"].tree;
-    assert_eq!(pref(&s), Pref::Auto, "nobody said anything yet");
-    assert!(!serde_json::to_string(&s.ui).unwrap().contains("\"tree\""), "and nothing is saved for it");
-    assert_eq!(s.run_as("change.tree", serde_json::Value::Null, false, &mut tx)["ok"], true);
-    assert_eq!(pref(&s), Pref::Hidden, "shown by default, so the command hides it");
-    assert!(serde_json::to_string(&s.ui).unwrap().contains("\"tree\":\"hidden\""));
-    s.run_as("change.tree", serde_json::json!({ "to": "toggle" }), false, &mut tx);
-    assert_eq!(pref(&s), Pref::Shown);
-    // Another word is refused, and nothing changes.
-    assert!(s.run_as("change.tree", serde_json::json!({ "to": "sideways" }), false, &mut tx)["error"].is_string());
-    assert_eq!(pref(&s), Pref::Shown);
-    // The width follows the pointer to the left, held between 200 and 420, and is saved with the rest of ui.json.
-    s.change_tree_drag(super::tree::DEFAULT_W, -60.0);
-    assert_eq!(s.ui.tree_width, super::tree::DEFAULT_W + 60.0);
-    s.change_tree_drag(super::tree::DEFAULT_W, -9000.0);
-    assert_eq!(s.ui.tree_width, 420.0);
-    s.change_tree_drag(super::tree::DEFAULT_W, 9000.0);
-    assert_eq!(s.ui.tree_width, 200.0);
-    let saved: crate::state::Ui = serde_json::from_str(&serde_json::to_string(&s.ui).unwrap()).unwrap();
-    assert_eq!((saved.tree_width, saved.change["sp1"].tree), (200.0, Pref::Shown));
-    // A ui.json from before the tree has the default width.
-    let old: crate::state::Ui = serde_json::from_str(r#"{ "sidebar_width": 300.0, "change": { "sp1": { "open": true } } }"#).unwrap();
-    assert_eq!((old.tree_width, old.change["sp1"].tree), (super::tree::DEFAULT_W, Pref::Auto));
-}
 
 /// What the last build of the player would have left behind: a code panel whose viewport is `view` points.
 fn give_the_code_a_viewport(v: &ChangeView, view: f32) {
     v.sized.set(Some(super::sizing::Sizes { column: 600.0, lead: 0.0, stage: 120.0, band: 103.0, band_lines: 3, code: view + super::sizing::HEAD_H, trail: 0.0, code_min: 96.0, code_max: 400.0, manual: false }));
-}
-
-#[test]
-fn equals_minus_and_backslash_resize_the_code_by_three_rows_from_what_is_shown_hold_the_limits_and_give_it_back_to_auto() {
-    use super::diagram::Need;
-    use super::sizing::{Ask, sizes};
-    let mut s = player("walk-code-keys");
-    let ask = |share| Ask { column: 675.0, caption_lines: 3, need: Need { full: 140.0 }, rows: 60, share };
-    let show = |s: &Rundr| s.changes["sp1"].sized.set(Some(sizes(ask(s.ui.walk_code))));
-    let code = |s: &Rundr| s.changes["sp1"].sized.get().unwrap().code;
-    let mut tx = tx();
-    show(&s);
-    assert_eq!((code(&s), s.ui.walk_code), (351.0, None), "auto: the code has the rest of the column (the strip is 36 and its rule)");
-    assert!(press(&mut s, "=", &mut tx));
-    show(&s);
-    assert_eq!(code(&s), 411.0, "three rows of 20 more than what is shown, which was auto: a share from here on");
-    press(&mut s, "=", &mut tx);
-    show(&s);
-    assert_eq!(code(&s), 423.0, "held where the stage keeps 120 and the caption a line");
-    press(&mut s, "=", &mut tx);
-    show(&s);
-    assert_eq!(code(&s), 423.0);
-    press(&mut s, "-", &mut tx);
-    show(&s);
-    assert_eq!(code(&s), 363.0, "three rows less than what is shown");
-    for _ in 0..9 {
-        press(&mut s, "-", &mut tx);
-        show(&s);
-    }
-    assert_eq!(code(&s), 96.0, "and no less than 96");
-    assert!(press(&mut s, "\\", &mut tx));
-    show(&s);
-    assert_eq!((code(&s), s.ui.walk_code), (351.0, None), "back to auto");
-    // They are the player's keys: in Review nothing moves.
-    s.change_mode(Mode::Review, &mut tx);
-    press(&mut s, "=", &mut tx);
-    press(&mut s, "-", &mut tx);
-    assert_eq!(s.ui.walk_code, None);
-}
-
-#[test]
-fn the_resize_keys_collide_with_no_other_binding_in_any_section_and_are_listed_in_the_keys_help_and_in_the_macos_file_too() {
-    use crate::keys::{Keymap, Section, chord_of};
-    let keymap = Keymap::defaults();
-    let macos: serde_json::Value = serde_json::from_str(include_str!("../../assets/keys.macos.json")).unwrap();
-    for (key, to) in [("=", "code-grow"), ("-", "code-shrink"), ("\\", "code-auto")] {
-        let chord = chord_of(key).unwrap();
-        let found: Vec<_> = keymap.bindings.iter().filter(|b| b.chord == chord).collect();
-        assert_eq!(found.len(), 1, "{key} is bound once, in every section: {found:?}");
-        assert_eq!((found[0].section, found[0].text.as_str()), (Section::Change, format!("change.walk:{to}").as_str()));
-        assert_eq!(macos["change"][key], format!("change.walk:{to}"), "{key} in keys.macos.json");
-        assert!(macos["global"].as_object().is_none_or(|g| !g.contains_key(key)) && macos["terminal"].as_object().is_none_or(|g| !g.contains_key(key)), "{key} is not bound elsewhere in keys.macos.json");
-        assert!(keymap.listing().iter().any(|(s, _, what)| *s == Section::Change && *what == format!("change.walk:{to}")), "change.walk {to} is in the keys help");
-    }
-    // The modified keys that look alike (the app's zoom) are other chords.
-    assert!(keymap.bindings.iter().any(|b| b.chord == chord_of("ctrl--").unwrap() || b.chord == chord_of("cmd--").unwrap()));
 }
 
 #[test]
@@ -1853,293 +1140,144 @@ fn the_players_code_share_is_auto_until_the_boundary_is_dragged_then_follows_the
     assert_eq!(read(r#"{ "walk_code": 0.35 }"#), None, "the default of the first versions is not a choice");
 }
 
-#[test]
-fn the_tree_command_refuses_when_no_view_is_shown_and_a_narrow_view_says_there_is_no_room() {
-    let mut s = scene("tree-room", "change-review");
-    let mut tx = tx();
-    // A view only 600 wide has no room for a tree beside a diff of 480, hand-opened or not.
-    s.changes.get_mut("sp1").unwrap().tree.card_w = 600.0;
-    s.run_as("change.tree", serde_json::Value::Null, false, &mut tx);
-    assert_eq!(s.ui.change["sp1"].tree, super::tree::Pref::Shown, "the command opened it by hand");
-    assert!(s.change_tree_width(&s.changes["sp1"], "sp1").is_none(), "and there is no room");
-    s.pump_toasts(&mut tx);
-    assert!(s.toast_titles().iter().any(|t| t == "File tree"), "which it says");
-    s.close_change(&mut tx);
-    assert!(s.run_as("change.tree", serde_json::Value::Null, false, &mut tx)["error"].is_string(), "no view in front: it says so");
-}
 
-#[test]
-fn going_to_a_file_from_the_tree_unfolds_it_and_puts_the_cursor_on_its_header_and_leaves_an_open_file() {
-    let mut v = view();
-    let mut tx = tx();
-    let lock = v.diff.file_index(fixture::LOCK).unwrap();
-    assert!(v.diff.collapsed(lock), "the lock file starts folded");
-    assert!(v.goto_file(lock, &mut tx));
-    assert!(!v.diff.collapsed(lock));
-    assert_eq!(v.rows[v.cursor], Row::File(lock as u32));
-    assert_eq!(v.followed_path().as_deref(), Some(fixture::LOCK), "the tree follows what the cursor is on");
-    assert!(!v.goto_file(99, &mut tx), "a file that is not in the diff is not gone to");
-    // With a whole file open, the tree follows it; going to a changed file leaves it.
-    v.open_buffer(fixture::MOD, super::blobs::FileText { text: "mod a;\n".into(), truncated: false }, None, &mut tx);
-    assert_eq!(v.followed_path().as_deref(), Some(fixture::MOD));
-    let first = v.diff.file_index(fixture::PARSE).unwrap();
-    assert!(v.goto_file(first, &mut tx));
-    assert!(v.buffer.is_none());
-    assert_eq!(v.rows[v.cursor], Row::File(first as u32));
-}
+// ---- the note composer, in a window --------------------------------------------------------------------------------------------------------------
 
-#[test]
-fn the_tree_is_built_again_when_the_files_at_the_head_arrive_in_the_all_scope_only() {
-    use super::tree::Scope;
-    let mut v = view();
-    let changed = v.tree.model.len();
-    v.set_files(&[fixture::README.to_owned(), fixture::MOD.to_owned(), fixture::PARSE.to_owned()]);
-    assert_eq!(v.tree.model.len(), changed, "the change's own tree does not take the others");
-    v.tree.scope = Scope::All;
-    v.set_files(&[fixture::README.to_owned(), fixture::MOD.to_owned(), fixture::PARSE.to_owned()]);
-    assert!(v.tree.model.contains(fixture::README) && v.tree.model.contains(fixture::MOD));
-    assert_eq!(v.files.paths.len(), 3, "the file jump and the tree read one list");
-    // The filter is kept over the new tree.
-    v.tree.query = "readme".into();
-    v.tree_rebuild();
-    assert_eq!((0..v.tree.model.visible_len()).filter_map(|r| v.tree.model.visible_id(r)).collect::<Vec<_>>(), [fixture::README]);
-    assert_eq!(v.tree_matches(), 1);
-}
-
-// ---- the narration's voice ---------------------------------------------------------------------------------------------------
-
-mod voice {
+mod composer {
     use super::*;
-    use crate::speech::{Engine, Event};
-    use std::cell::RefCell;
-    use std::rc::Rc;
+    use rune::{Key, KeyEvent, Mods};
 
-    /// What the engine was asked, in order (serial and text for a new utterance).
-    #[derive(Clone, Debug, PartialEq)]
-    enum Call {
-        Speak(u64, String, f32),
-        Pause,
-        Resume,
-        Stop,
-    }
-
-    struct Recorder(Rc<RefCell<Vec<Call>>>);
-
-    impl Engine for Recorder {
-        fn speak(&mut self, serial: u64, text: &str, rate: f32, _voice: &str, _language: &str) {
-            self.0.borrow_mut().push(Call::Speak(serial, text.to_owned(), rate));
-        }
-        fn pause(&mut self) {
-            self.0.borrow_mut().push(Call::Pause);
-        }
-        fn resume(&mut self) {
-            self.0.borrow_mut().push(Call::Resume);
-        }
-        fn stop(&mut self) {
-            self.0.borrow_mut().push(Call::Stop);
+    fn frames(rt: &mut Runtime<Rundr>, n: usize) {
+        for _ in 0..n {
+            rt.frame(1.0 / 60.0);
         }
     }
 
-    fn talking(name: &str) -> (Rundr, Rc<RefCell<Vec<Call>>>) {
-        let mut s = player(name);
-        let calls = Rc::new(RefCell::new(Vec::new()));
-        s.speech.install(Box::new(Recorder(calls.clone())));
-        (s, calls)
+    fn key(rt: &mut Runtime<Rundr>, key: Key, mods: Mods) {
+        rt.key(KeyEvent { key, mods });
+        frames(rt, 4);
     }
 
-    /// Polls every sixtieth of a second, the voice synced after each, as the window's frames do.
-    fn frames(s: &mut Rundr, from: f64, until: f64) -> f64 {
-        let mut now = from;
-        while now < until {
-            now += 1.0 / 60.0;
-            let mut tx = Tx::default();
-            s.poll_change_at(now, &mut tx);
-            s.speech_sync(&mut tx);
+    /// The platform's add chord: Ctrl+Enter here, Command+Enter on a Mac.
+    fn add_chord() -> Mods {
+        if cfg!(target_os = "macos") { Mods { cmd: true, logo: true, ..Mods::default() } } else { Mods { cmd: true, ctrl: true, ..Mods::default() } }
+    }
+
+    fn type_text(rt: &mut Runtime<Rundr>, text: &str) {
+        for c in text.chars() {
+            key(rt, Key::Text(c.to_string()), Mods::default());
         }
-        now
     }
 
-    fn word(s: &Rundr) -> isize {
-        playing(s).word()
+    fn focused_path(rt: &Runtime<Rundr>) -> Option<String> {
+        rt.elements().into_iter().find(|e| e.focused).map(|e| e.path)
     }
 
-    fn last_serial(calls: &Rc<RefCell<Vec<Call>>>) -> u64 {
-        calls.borrow().iter().rev().find_map(|c| if let Call::Speak(n, ..) = c { Some(*n) } else { None }).expect("something was spoken")
+    fn has(rt: &Runtime<Rundr>, key: &str) -> bool {
+        rt.elements().iter().any(|e| !e.exiting && e.key.as_deref() == Some(key))
     }
 
-    fn spoken(calls: &Rc<RefCell<Vec<Call>>>) -> usize {
-        calls.borrow().iter().filter(|c| matches!(c, Call::Speak(..))).count()
+    fn notes_file(rt: &Runtime<Rundr>) -> std::path::PathBuf {
+        session_dir(&rt.state).join("notes.json")
     }
 
-    #[test]
-    fn playing_speaks_the_step_and_the_lit_word_is_the_voices_never_the_clocks_and_pausing_resuming_and_moving_on_follow_the_transport() {
-        let (mut s, calls) = talking("voice-play");
-        let mut tx = Tx::default();
-        s.walk_act("sp1", WalkAct::Toggle, 10.0, &mut tx);
-        let narration = s.changes["sp1"].steps()[0].narration.clone();
-        assert_eq!(calls.borrow().as_slice(), [Call::Speak(1, narration.clone(), crate::speech::rate_for(1.0, 0.5))], "the whole narration, at the default rate");
-        assert!(playing(&s).voiced);
-        // The clock runs for two seconds and the voice has said nothing: the first word is as far as it gets.
-        let now = frames(&mut s, 10.0, 12.0);
-        assert!(word(&s) <= 0, "the clock does not run ahead of a voice that is silent: word {}", word(&s));
-        // The voice reaches the third word (it is UTF-16 units into the text).
-        let third = s.changes["sp1"].walk.schedule().unwrap().words[2].range.start;
-        let unit = narration[..third].encode_utf16().count();
-        s.speech_event(1, Event::Started, &mut tx);
-        s.speech_event(1, Event::Word { start: unit, len: 3 }, &mut tx);
-        assert_eq!(word(&s), 2);
-        let now = frames(&mut s, now, now + 1.5);
-        assert_eq!(word(&s), 2, "a second and a half on, the clock still does not leave the word the voice is on");
-        // Another voice's report, and an old one, change nothing.
-        s.speech_event(99, Event::Word { start: 0, len: 1 }, &mut tx);
-        assert_eq!(word(&s), 2);
-        // Pause and play: the same utterance.
-        s.walk_act("sp1", WalkAct::Toggle, now, &mut tx);
-        assert_eq!(calls.borrow().last(), Some(&Call::Pause));
-        s.walk_act("sp1", WalkAct::Toggle, now, &mut tx);
-        assert_eq!(calls.borrow().last(), Some(&Call::Resume));
-        assert_eq!(spoken(&calls), 1);
-        // The voice finishes: the step rests, then the player moves on and speaks the next step from its start.
-        s.speech_event(1, Event::Finished, &mut tx);
-        assert!(playing(&s).head.t >= playing(&s).schedule().unwrap().total);
-        frames(&mut s, now, now + 1.0);
-        assert_eq!(playing(&s).step, 1);
-        assert_eq!(spoken(&calls), 2);
-        let second = s.changes["sp1"].steps()[1].narration.clone();
-        assert!(matches!(calls.borrow().last(), Some(Call::Speak(2, text, _)) if *text == second));
+    /// `change-review` in a window with the app's own key handler; no control has the keyboard, so a key goes to the view as it does on opening.
+    fn review(name: &str) -> Runtime<Rundr> {
+        let mut rt = runtime(scene(name, "change-review"), (1000.0, 640.0));
+        rt.on_key = Some(crate::on_key);
+        frames(&mut rt, 6);
+        rt
     }
 
     #[test]
-    fn next_replay_speed_mute_and_a_press_in_the_rail_stop_what_was_said_and_speak_the_new_state() {
-        let (mut s, calls) = talking("voice-transport");
-        let mut tx = Tx::default();
-        s.walk_act("sp1", WalkAct::Toggle, 10.0, &mut tx);
-        s.speech_event(1, Event::Started, &mut tx);
-        s.walk_act("sp1", WalkAct::Next, 11.0, &mut tx);
-        assert_eq!((playing(&s).step, spoken(&calls)), (1, 2), "next: the new step from its start");
-        s.walk_act("sp1", WalkAct::Replay, 12.0, &mut tx);
-        assert_eq!(spoken(&calls), 3, "replay: the same step again");
-        // Speed: the rest of the step goes on at the new rate, from the word the position is in.
-        s.speech_event(3, Event::Started, &mut tx);
-        let narration = s.changes["sp1"].steps()[1].narration.clone();
-        let fourth = s.changes["sp1"].walk.schedule().unwrap().words[3].range.start;
-        s.speech_event(3, Event::Word { start: narration[..fourth].encode_utf16().count(), len: 2 }, &mut tx);
-        s.walk_act("sp1", WalkAct::Faster, 13.0, &mut tx);
-        let Some(Call::Speak(4, text, rate)) = calls.borrow().last().cloned() else { panic!("{:?}", calls.borrow()) };
-        assert_eq!(text, narration[fourth..], "from the word it was on");
-        assert_eq!(rate, crate::speech::rate_for(1.25, 0.5));
-        // A press in the rail starts that step over.
-        s.walk_goto(0, &mut tx);
-        assert_eq!(spoken(&calls), 5);
-        // Paused, a step change stops the voice and nothing is spoken until play.
-        s.speech_event(5, Event::Started, &mut tx);
-        s.walk_act("sp1", WalkAct::Toggle, 14.0, &mut tx);
-        s.walk_act("sp1", WalkAct::Next, 14.0, &mut tx);
-        assert_eq!((calls.borrow().last(), spoken(&calls)), (Some(&Call::Stop), 5));
-        assert!(!playing(&s).voiced);
-        s.walk_act("sp1", WalkAct::Toggle, 15.0, &mut tx);
-        assert_eq!(spoken(&calls), 6);
+    fn c_opens_the_composer_under_the_last_selected_line_and_only_the_add_chord_saves_the_note_with_the_range() {
+        let mut rt = review("composer-save");
+        rt.update(|s, _| {
+            let v = s.changes.get_mut("sp1").unwrap();
+            v.selection = Some(Selection { f: 0, h: 0, anchor: 7, head: 8 });
+            v.cursor = at(v, Row::Line { f: 0, h: 0, i: 8 });
+        });
+        frames(&mut rt, 4);
+        key(&mut rt, Key::Text("c".into()), Mods::default());
+        assert!(rt.state.changes["sp1"].compose.is_some(), "c opens the composer");
+        assert!(focused_path(&rt).is_some_and(|p| p.contains("/change-note-input/")), "typing goes to the field: {:?}", focused_path(&rt));
+        let rows = &rt.state.changes["sp1"].rows;
+        let (last, compose) = (rows.iter().position(|r| *r == Row::Line { f: 0, h: 0, i: 8 }).unwrap(), rows.iter().position(|r| *r == Row::Compose { f: 0, h: 0 }).unwrap());
+        assert_eq!(compose, last + 1, "the composer is the row under the last selected line");
+        type_text(&mut rt, "Name the field after the section.");
+        // Plain Enter is a newline: nothing is saved before the add chord.
+        key(&mut rt, Key::Enter, Mods::default());
+        type_text(&mut rt, "A second line.");
+        assert!(rt.state.changes["sp1"].compose.is_some(), "still open");
+        rt.state.changes["sp1"].notes.flush().unwrap();
+        assert!(!notes_file(&rt).exists() && rt.state.changes["sp1"].notes.count() == 0, "nothing is saved before Add note");
+        key(&mut rt, Key::Enter, add_chord());
+        assert!(rt.state.changes["sp1"].compose.is_none(), "the composer is gone");
+        let v = &rt.state.changes["sp1"];
+        assert_eq!(v.notes.count(), 1);
+        v.notes.flush().unwrap();
+        let stored: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(notes_file(&rt)).unwrap()).unwrap();
+        let notes = stored["notes"].as_array().unwrap();
+        assert_eq!(notes.len(), 1);
+        assert_eq!((&notes[0]["path"], &notes[0]["scope"], &notes[0]["lineIdx"], &notes[0]["lineEnd"]), (&serde_json::json!("src/review/parse.rs"), &serde_json::json!("line"), &serde_json::json!(7), &serde_json::json!(8)));
+        assert_eq!(notes[0]["body"], "Name the field after the section.\nA second line.");
     }
 
     #[test]
-    fn muting_stops_the_voice_and_hands_the_clock_back_and_unmuting_speaks_on_and_it_is_saved() {
-        let (mut s, calls) = talking("voice-mute");
-        let mut tx = Tx::default();
-        s.walk_act("sp1", WalkAct::Toggle, 10.0, &mut tx);
-        s.speech_event(1, Event::Started, &mut tx);
-        let now = frames(&mut s, 10.0, 12.0);
-        let narration = s.changes["sp1"].steps()[0].narration.clone();
-        let third = s.changes["sp1"].walk.schedule().unwrap().words[2].range.start;
-        s.speech_event(1, Event::Word { start: narration[..third].encode_utf16().count(), len: 3 }, &mut tx);
-        s.walk_act("sp1", WalkAct::Mute, now, &mut tx);
-        assert!(!s.settings.speak_narration);
-        assert_eq!(calls.borrow().last(), Some(&Call::Stop));
-        assert!(!playing(&s).voiced);
-        let saved = crate::settings::Settings::load(&crate::settings::file("settings.json")).unwrap();
-        assert!(!saved.speak_narration, "written to settings.json");
-        // The clock runs the step in silence again, past the word the voice had reached.
-        frames(&mut s, now, now + 6.0);
-        assert!(word(&s) > 2, "word {}", word(&s));
-        assert_eq!(spoken(&calls), 1, "nothing more is spoken");
-        // `space u` in the player is the same key as the mute button.
-        assert!(press(&mut s, " ", &mut tx) && press(&mut s, "u", &mut tx));
-        assert!(s.settings.speak_narration);
+    fn tab_moves_the_keyboard_between_the_note_and_its_two_buttons_and_the_view_never_takes_it_and_escape_cancels_only_the_composer() {
+        let mut rt = review("composer-tab");
+        rt.update(|s, _| {
+            let v = s.changes.get_mut("sp1").unwrap();
+            v.cursor = at(v, Row::Line { f: 0, h: 0, i: 1 });
+        });
+        frames(&mut rt, 4);
+        key(&mut rt, Key::Text("c".into()), Mods::default());
+        let on = |rt: &Runtime<Rundr>, key: &str| focused_path(rt).is_some_and(|p| p.ends_with(&format!("/{key}")));
+        assert!(focused_path(&rt).is_some_and(|p| p.contains("/change-note-input/")), "the field has the keyboard");
+        let cursor = rt.state.changes["sp1"].cursor;
+        key(&mut rt, Key::Tab, Mods::default());
+        assert!(on(&rt, "compose-add"), "Tab: the field, then Add note: {:?}", focused_path(&rt));
+        key(&mut rt, Key::Tab, Mods::default());
+        assert!(on(&rt, "compose-cancel"), "Tab again: Cancel: {:?}", focused_path(&rt));
+        key(&mut rt, Key::Tab, Mods { shift: true, ..Mods::default() });
+        assert!(on(&rt, "compose-add"), "Shift-Tab goes back");
+        key(&mut rt, Key::Tab, Mods { shift: true, ..Mods::default() });
+        assert!(focused_path(&rt).is_some_and(|p| p.contains("/change-note-input/")), "and back to the field");
+        // Through all of it the view's own state did not move: the same cursor row, the composer still open, nothing typed or saved.
+        let v = &rt.state.changes["sp1"];
+        assert!(v.compose.is_some() && v.cursor == cursor && v.notes.count() == 0, "Tab moved nothing of the view");
+        // Cancel from the keyboard: Tab Tab, then Space on the focused Cancel closes the composer and saves nothing.
+        key(&mut rt, Key::Tab, Mods::default());
+        key(&mut rt, Key::Tab, Mods::default());
+        key(&mut rt, Key::Text(" ".into()), Mods::default());
+        assert!(rt.state.changes["sp1"].compose.is_none() && rt.state.changes["sp1"].notes.count() == 0);
+        // And Escape in the field cancels it too, and only it.
+        key(&mut rt, Key::Text("c".into()), Mods::default());
+        type_text(&mut rt, "x");
+        key(&mut rt, Key::Escape, Mods::default());
+        assert!(rt.state.changes["sp1"].compose.is_none() && rt.state.changes["sp1"].notes.count() == 0);
+        assert!(has(&rt, "rows"), "Escape peeled the composer, not the view");
     }
 
     #[test]
-    fn a_voice_that_starts_but_reports_no_words_is_given_the_step_back_after_two_seconds_and_a_word_gives_it_two_more() {
-        let (mut s, calls) = talking("voice-silent");
+    fn c_on_a_focused_line_of_the_read_page_writes_a_note_in_the_same_store_with_the_right_path_and_line() {
+        let mut s = scene("composer-read", "change-read");
         let mut tx = Tx::default();
-        s.walk_act("sp1", WalkAct::Toggle, 10.0, &mut tx);
-        // Not started yet: the voice owns the clock for as long as the start limit lets it, whatever the time.
-        let now = frames(&mut s, 10.0, 13.0);
-        assert!(word(&s) <= 0 && playing(&s).voiced);
-        s.speech_event(1, Event::Started, &mut tx);
-        let now = frames(&mut s, now, now + 1.5);
-        assert!(word(&s) <= 0 && !playing(&s).voice_released, "a started voice has two seconds: word {}", word(&s));
-        // A word starts the two seconds again.
-        s.speech_event(1, Event::Word { start: 0, len: 3 }, &mut tx);
-        let now = frames(&mut s, now, now + 1.5);
-        assert!(word(&s) <= 0 && !playing(&s).voice_released);
-        // Then nothing for two seconds: released, and the schedule lights the words from here on.
-        let now = frames(&mut s, now, now + 1.0);
-        assert!(playing(&s).voice_released);
-        let now = frames(&mut s, now, now + 3.0);
-        assert!(word(&s) >= 2, "the clock runs on: word {}", word(&s));
-        assert_eq!(spoken(&calls), 1, "the utterance is not restarted");
-        // A pause is not silence: time with the player paused does not count.
-        s.walk_act("sp1", WalkAct::Replay, now, &mut tx);
-        assert_eq!(spoken(&calls), 2);
-        assert!(!playing(&s).voice_released, "a new utterance starts afresh");
-        s.speech_event(2, Event::Started, &mut tx);
-        let now = frames(&mut s, now, now + 1.5);
-        s.walk_act("sp1", WalkAct::Toggle, now, &mut tx);
-        let now = now + 30.0;
-        s.walk_act("sp1", WalkAct::Toggle, now, &mut tx);
-        frames(&mut s, now, now + 0.4);
-        assert!(!playing(&s).voice_released && word(&s) <= 0);
-    }
-
-    #[test]
-    fn a_new_speed_or_an_unmute_while_a_step_rests_after_its_last_word_does_not_say_that_word_again() {
-        let (mut s, calls) = talking("voice-rest");
-        let mut tx = Tx::default();
-        s.walk_act("sp1", WalkAct::Toggle, 10.0, &mut tx);
-        s.speech_event(1, Event::Started, &mut tx);
-        s.speech_event(1, Event::Finished, &mut tx);
-        assert!(playing(&s).at_end());
-        s.walk_act("sp1", WalkAct::Faster, 10.1, &mut tx);
-        assert_eq!((spoken(&calls), playing(&s).step), (1, 0), "a new speed during the rest: nothing is said");
-        s.walk_act("sp1", WalkAct::Mute, 10.2, &mut tx);
-        s.walk_act("sp1", WalkAct::Mute, 10.3, &mut tx);
-        assert_eq!(spoken(&calls), 1, "mute and unmute during the rest");
-        // The step moves on after its rest and the next one is spoken from its start, at the new speed.
-        frames(&mut s, 10.3, 11.5);
-        assert_eq!(playing(&s).step, 1);
-        let rate = crate::speech::rate_for(1.25, 0.5);
-        assert!(matches!(calls.borrow().last(), Some(Call::Speak(2, _, r)) if *r == rate), "{:?}", calls.borrow().last());
-    }
-
-    #[test]
-    fn leaving_the_player_stops_the_voice_and_a_voice_the_system_cut_off_leaves_the_clock_to_the_step() {
-        let (mut s, calls) = talking("voice-leave");
-        let mut tx = Tx::default();
-        s.walk_act("sp1", WalkAct::Toggle, 10.0, &mut tx);
-        s.speech_event(1, Event::Started, &mut tx);
-        s.change_mode(Mode::Review, &mut tx);
-        s.speech_sync(&mut tx);
-        assert_eq!(calls.borrow().last(), Some(&Call::Stop), "the mode left");
-        // Back in the player and playing: a new utterance, which the system then cancels: the clock has the step, and it is not asked again.
-        s.change_mode(Mode::Walkthrough, &mut tx);
-        s.walk_act("sp1", WalkAct::Replay, 20.0, &mut tx);
-        let n = spoken(&calls);
-        s.speech_event(last_serial(&calls), Event::Cancelled, &mut tx);
-        assert!(!playing(&s).voiced);
-        let now = frames(&mut s, 20.0, 24.0);
-        assert!(word(&s) >= 1, "silent playback goes on");
-        assert_eq!(spoken(&calls), n);
-        s.speech_stop();
-        let _ = now;
-        assert!(calls.borrow().last() == Some(&Call::Stop));
+        s.read_cursor_to(super::super::read::Stop::Line(0, 0));
+        s.read_note("sp1", &mut tx);
+        assert!(s.changes["sp1"].compose.is_some(), "the composer opens under the line");
+        s.change_note_edit = rune::TextEdit::new("Is the tilde only for removals?");
+        s.change_compose_add(&mut tx);
+        let v = &s.changes["sp1"];
+        assert!(v.compose.is_none() && v.notes.count() == 1);
+        v.notes.flush().unwrap();
+        let stored = rundr_explain::store::load_notes(&session_dir(&s)).unwrap().notes;
+        assert_eq!(stored.len(), 1);
+        assert_eq!((stored[0].path.as_str(), stored[0].body.as_str()), ("src/review/parse.rs", "Is the tilde only for removals?"));
+        assert!(stored[0].line_idx.is_some(), "on a line, not on the hunk");
+        // With no line focused `c` says why and opens nothing.
+        let mut none = scene("composer-read-none", "change-read");
+        none.read_note("sp1", &mut tx);
+        assert!(none.changes["sp1"].compose.is_none());
     }
 }

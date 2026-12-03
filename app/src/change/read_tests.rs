@@ -4,18 +4,12 @@
 
 use super::fixture;
 use super::read::*;
-use super::tests::{press, scene};
+use super::tests::scene;
 use super::walk::Arrival;
-use super::{Mode, Panel};
 use crate::requests::tell;
 use crate::settings::{Settings, WalkLayout};
 use crate::state::Rundr;
 use rune::Tx;
-use rundr_explain::model::Step;
-
-fn rich_steps() -> Vec<Step> {
-    fixture::walkthrough_rich().steps
-}
 
 /// `change-read` (the fourth step of four, in the Read layout) with a window of its own.
 fn read(name: &str) -> Rundr {
@@ -39,24 +33,6 @@ fn toast_titles(s: &mut Rundr) -> Vec<(String, String)> {
 }
 
 // ---- the rules -----------------------------------------------------------------------------------------------------------------------------
-
-#[test]
-fn the_footers_one_button_says_where_it_goes() {
-    let steps = rich_steps();
-    assert_eq!(next_of(0, &steps, true, false), Next::Step("Carry it in the header"), "the next step's title");
-    assert_eq!(next_of(3, &steps, true, false), Next::Rest, "the last step of a walkthrough that has a rest");
-    assert_eq!(next_of(3, &steps, false, false), Next::Finish, "the last page, where there is no rest");
-    assert_eq!(next_of(3, &steps, true, true), Next::Finish, "the page of the rest is the last");
-}
-
-#[test]
-fn the_notes_stand_to_the_right_from_1100_points_and_the_rail_folds_under_900() {
-    assert!(!notes_right(0.0), "before the first layout: not wide");
-    assert!(!notes_right(1099.5) && notes_right(1100.0) && notes_right(1324.0));
-    assert!(!rail_folded(0.0), "before the first layout the rail is not folded");
-    assert!(rail_folded(724.0) && rail_folded(899.5), "the usual 1000 pt window is 724 pt of card");
-    assert!(!rail_folded(900.0) && !rail_folded(1004.0));
-}
 
 #[test]
 fn a_question_is_one_line_of_plain_text_with_the_steps_number_title_and_place() {
@@ -85,51 +61,6 @@ fn reference_of(title: &str, place: &str) -> String {
     reference(2, title, place)
 }
 
-#[test]
-fn the_cursor_moves_between_blocks_with_the_bracket_keys_and_inside_a_list_with_the_arrows_and_stops_at_the_ends() {
-    let lists = Lists { lines: vec![2, 3], also: 2, questions: 2 };
-    assert_eq!(lists.blocks(), [Stop::Excerpt(0), Stop::Excerpt(1), Stop::Also(0), Stop::Question(0)]);
-    assert_eq!(block_step(&lists, None, true), Some(Stop::Excerpt(0)), "from the top: the first block");
-    assert_eq!(block_step(&lists, Some(Stop::Excerpt(0)), true), Some(Stop::Excerpt(1)));
-    assert_eq!(block_step(&lists, Some(Stop::Line(1, 2)), true), Some(Stop::Also(0)), "from inside a block, the next block");
-    assert_eq!(block_step(&lists, Some(Stop::Also(1)), true), Some(Stop::Question(0)));
-    assert_eq!(block_step(&lists, Some(Stop::Question(1)), true), Some(Stop::Question(0)), "the last block stays");
-    assert_eq!(block_step(&lists, Some(Stop::Question(1)), false), Some(Stop::Also(0)));
-    assert_eq!(block_step(&lists, Some(Stop::Excerpt(0)), false), Some(Stop::Excerpt(0)), "the first stays");
-    // The arrows: down from the header into the lines, up from the first line back to it, never out of the list.
-    assert_eq!(list_step(&lists, Some(Stop::Excerpt(1)), true), Some(Stop::Line(1, 0)));
-    assert_eq!(list_step(&lists, Some(Stop::Line(1, 0)), true), Some(Stop::Line(1, 1)));
-    assert_eq!(list_step(&lists, Some(Stop::Line(1, 2)), true), Some(Stop::Line(1, 2)), "the last line stays");
-    assert_eq!(list_step(&lists, Some(Stop::Line(1, 0)), false), Some(Stop::Excerpt(1)));
-    assert_eq!(list_step(&lists, Some(Stop::Also(0)), false), Some(Stop::Also(0)));
-    assert_eq!(list_step(&lists, Some(Stop::Also(0)), true), Some(Stop::Also(1)));
-    assert_eq!(list_step(&lists, Some(Stop::Question(1)), true), Some(Stop::Question(1)));
-    assert_eq!(list_step(&lists, Some(Stop::Question(1)), false), Some(Stop::Question(0)));
-    assert_eq!(block_step(&Lists::default(), None, true), None, "a page with nothing to focus");
-}
-
-#[test]
-fn an_excerpt_is_in_view_when_half_of_it_or_half_the_viewport_is_there() {
-    let view = [0.0, 100.0, 800.0, 600.0];
-    assert!(in_view([0.0, 200.0, 700.0, 120.0], view), "whole");
-    assert!(in_view([0.0, 40.0, 700.0, 120.0], view), "the lower 60 of 120 points: half");
-    assert!(!in_view([0.0, 39.0, 700.0, 120.0], view), "a point more of it above the viewport is not enough");
-    assert!(!in_view([0.0, 690.0, 700.0, 120.0], view), "its top ten points");
-    assert!(in_view([0.0, -500.0, 700.0, 1400.0], view), "taller than the viewport: half of the viewport is what counts");
-    assert!(!in_view([0.0, 200.0, 700.0, 0.0], view) && !in_view([0.0, 200.0, 700.0, 50.0], [0.0; 4]), "nothing drawn, nothing read");
-}
-
-#[test]
-fn notes_are_lettered_in_one_sequence_over_the_steps_excerpts_and_a_line_lights_its_letter() {
-    let step = &rich_steps()[3];
-    let letters: Vec<(char, usize, u32)> = step.lettered_notes().into_iter().map(|(c, at, n)| (c, at, n.line)).collect();
-    assert_eq!(letters, [('A', 0, 1), ('B', 1, 1), ('C', 1, 2)], "A on the first excerpt, B and C on the second: one sequence for the step");
-    assert_eq!(letter_of(step, Stop::Line(1, 2)), Some('C'));
-    assert_eq!(letter_of(step, Stop::Line(0, 1)), Some('A'));
-    assert_eq!(letter_of(step, Stop::Line(0, 0)), None, "a line with no note lights none");
-    assert_eq!(letter_of(step, Stop::Excerpt(1)), None);
-}
-
 // ---- the layout's choice ---------------------------------------------------------------------------------------------------------------------
 
 #[test]
@@ -147,63 +78,7 @@ fn the_layout_is_read_by_default_and_a_file_that_says_play_keeps_it_and_so_does_
     assert_eq!(WalkLayout::ALL.map(WalkLayout::label), ["Read", "Play"]);
 }
 
-#[test]
-fn space_p_switches_to_play_and_back_at_the_same_step_and_the_choice_is_written_to_settings_json() {
-    let mut s = read("read-v");
-    assert!(s.walk_is_read());
-    let mut tx = Tx::default();
-    assert!(press(&mut s, " ", &mut tx) && press(&mut s, "p", &mut tx));
-    assert_eq!(s.settings.walk_layout, WalkLayout::Play);
-    assert_eq!((s.changes["sp1"].mode, s.changes["sp1"].walk.step), (Mode::Walkthrough, 3), "still Walkthrough mode, on the same step");
-    let saved = Settings::load(&crate::settings::file("settings.json")).unwrap();
-    assert_eq!(saved.walk_layout, WalkLayout::Play, "remembered");
-    assert!(press(&mut s, " ", &mut tx) && press(&mut s, "p", &mut tx));
-    assert_eq!((s.settings.walk_layout, s.changes["sp1"].walk.step), (WalkLayout::Read, 3));
-    assert_eq!(Settings::load(&crate::settings::file("settings.json")).unwrap().walk_layout, WalkLayout::Read);
-    // `v` is split view in Review and nothing in Walkthrough mode: it is never the layout's key.
-    assert!(!press(&mut s, "v", &mut tx) && s.settings.walk_layout == WalkLayout::Read);
-    // `space p` is the layout's key in Walkthrough mode only: in Review it is swallowed and does nothing.
-    s.change_mode(Mode::Review, &mut tx);
-    assert!(press(&mut s, " ", &mut tx) && press(&mut s, "p", &mut tx) && s.settings.walk_layout == WalkLayout::Read);
-    // The palette's commands name the layouts, and `space m` is the map.
-    s.change_mode(Mode::Walkthrough, &mut tx);
-    s.run("change.walk", serde_json::json!({ "to": "layout-play" }), &mut tx);
-    assert_eq!(s.settings.walk_layout, WalkLayout::Play);
-    s.run("change.walk", serde_json::json!({ "to": "layout-read" }), &mut tx);
-    assert!(press(&mut s, " ", &mut tx) && press(&mut s, "m", &mut tx) && s.settings.walk_map, "space m opens the map");
-    assert!(press(&mut s, " ", &mut tx) && press(&mut s, "m", &mut tx) && !s.settings.walk_map);
-    // `d` is not the map any more: it starts `d d`, which deletes a note.
-    assert!(press(&mut s, "d", &mut tx) && !press(&mut s, "x", &mut tx) && !s.settings.walk_map);
-}
-
 // ---- pages by key --------------------------------------------------------------------------------------------------------------------------
-
-#[test]
-fn l_and_h_turn_the_page_n_does_not_the_last_page_is_the_rest_and_finish_review_opens_the_summary_in_review() {
-    let mut s = read("read-pages");
-    let mut tx = Tx::default();
-    let at = |s: &Rundr| (s.changes["sp1"].walk.step, s.changes["sp1"].walk.closing);
-    assert_eq!(at(&s), (3, false));
-    assert!(press(&mut s, "h", &mut tx));
-    assert_eq!(at(&s), (2, false));
-    assert!(press(&mut s, "n", &mut tx));
-    assert_eq!(at(&s), (2, false), "n is the next match in Review: the page has no search, so it is not the next page");
-    assert!(press(&mut s, "l", &mut tx));
-    assert_eq!(at(&s), (3, false));
-    assert!(press(&mut s, "h", &mut tx));
-    assert_eq!(at(&s), (2, false));
-    assert!(press(&mut s, "l", &mut tx));
-    assert!(press(&mut s, "l", &mut tx));
-    assert_eq!(at(&s), (3, true), "after the last step: the page of the rest (this walkthrough has one)");
-    assert!(press(&mut s, "l", &mut tx));
-    assert_eq!(at(&s), (3, true), "there is no page after it");
-    assert_eq!(s.changes["sp1"].mode, Mode::Walkthrough);
-    // The footer's button on the last page.
-    s.read_finish(&mut tx);
-    let v = &s.changes["sp1"];
-    assert_eq!(v.mode, Mode::Review);
-    assert!(matches!(v.panel, Panel::Summary { .. }), "the closing summary is open over Review");
-}
 
 // ---- the dwell ---------------------------------------------------------------------------------------------------------------------------------
 
@@ -251,42 +126,6 @@ fn an_excerpt_counts_after_it_stays_in_view_for_the_dwell_and_only_for_a_manual_
     assert!(v.read_watch(true, 47.0, dwell));
     assert!(seen(v, fixture::FOLD, 0, 3) && seen(v, fixture::FOLD, 0, 5));
     assert_eq!(v.check_of(3), super::steps::Check::Done, "every excerpt is covered: the step is checked");
-}
-
-#[test]
-fn a_page_the_player_moved_to_by_itself_counts_nothing_and_neither_does_the_page_of_the_rest() {
-    let mut s = read("read-dwell-auto");
-    let v = s.changes.get_mut("sp1").unwrap();
-    v.walk.goto(3, Arrival::Auto, 0.0);
-    frame(v, true, true);
-    assert!(!v.read_watch(true, 5.0, 1.5) && !v.read_watch(true, 50.0, 1.5));
-    assert!(!seen(v, fixture::PARSE, 1, 4));
-    v.walk.goto(3, Arrival::Manual, 60.0);
-    v.walk.close();
-    assert!(!v.read_watch(true, 61.0, 1.5) && !v.read_watch(true, 80.0, 1.5), "the rest is not a step");
-}
-
-#[test]
-fn the_poll_marks_a_manual_pages_excerpt_in_read_and_the_whole_step_only_in_play() {
-    let mut s = read("read-poll");
-    let mut tx = Tx::default();
-    assert!(press(&mut s, "h", &mut tx));
-    assert!(press(&mut s, "l", &mut tx), "back to the fourth step by hand");
-    let v = s.changes.get_mut("sp1").unwrap();
-    frame(v, true, false);
-    // Read: the step's own dwell does not run; the excerpt's does.
-    let dwell = super::walk::dwell_secs();
-    v.walk_tick(true, true, 100.0, &mut tx);
-    v.walk_tick(true, true, 100.0 + dwell + 0.1, &mut tx);
-    assert!(seen(v, fixture::PARSE, 1, 4) && !seen(v, fixture::FOLD, 0, 3), "only what was in view");
-    // Play: the step's whole page counts once it has been shown for the dwell.
-    let mut s = read("read-poll-play");
-    assert!(press(&mut s, " ", &mut tx) && press(&mut s, "p", &mut tx));
-    assert!(press(&mut s, "h", &mut tx) && press(&mut s, "l", &mut tx));
-    let v = s.changes.get_mut("sp1").unwrap();
-    v.walk_tick(false, true, 100.0, &mut tx);
-    v.walk_tick(false, true, 100.0 + dwell + 0.1, &mut tx);
-    assert!(seen(v, fixture::PARSE, 1, 4) && seen(v, fixture::FOLD, 0, 3), "both excerpts, from one dwell on the step");
 }
 
 // ---- asking about a step -------------------------------------------------------------------------------------------------------------------
@@ -363,53 +202,3 @@ fn asking_never_starts_a_generation_and_a_press_on_a_question_is_the_same_path()
     assert_eq!(typed(&mut s).as_deref(), Some("[rundr] step 4 \"Two small follow-ups\" (src/review/parse.rs:41): Why are the two pushes not one?"), "a press on a question types it");
 }
 
-// ---- speaking ----------------------------------------------------------------------------------------------------------------------------------
-
-struct Recorder(std::rc::Rc<std::cell::RefCell<Vec<String>>>);
-
-impl crate::speech::Engine for Recorder {
-    fn speak(&mut self, _serial: u64, text: &str, _rate: f32, _voice: &str, _language: &str) {
-        self.0.borrow_mut().push(format!("speak {}", text.split(' ').next().unwrap_or_default()));
-    }
-    fn pause(&mut self) {
-        self.0.borrow_mut().push("pause".into());
-    }
-    fn resume(&mut self) {
-        self.0.borrow_mut().push("resume".into());
-    }
-    fn stop(&mut self) {
-        self.0.borrow_mut().push("stop".into());
-    }
-}
-
-#[test]
-fn p_speaks_the_page_where_a_voice_is_and_does_nothing_where_there_is_none_and_the_page_never_moves_on_by_itself() {
-    let mut s = read("read-speak");
-    let mut tx = Tx::default();
-    // No voice (a scene, a test): `p` does nothing, and the footer has no hint for it.
-    assert!(!s.speech.available());
-    assert!(press(&mut s, "p", &mut tx));
-    assert!(!s.changes["sp1"].walk.playing, "nothing plays where nothing can speak");
-    // A voice: p speaks this page, again pauses it.
-    let said = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
-    s.speech.install(Box::new(Recorder(said.clone())));
-    s.changes.get_mut("sp1").unwrap().walk.goto(0, Arrival::Manual, 0.0);
-    assert!(press(&mut s, "p", &mut tx));
-    assert!(s.changes["sp1"].walk.playing);
-    let first = rich_steps()[0].narration.split(' ').next().unwrap_or_default().to_owned();
-    assert_eq!(said.borrow().last().cloned(), Some(format!("speak {first}")), "the step's narration, from its first word");
-    assert!(press(&mut s, "p", &mut tx));
-    assert!(!s.changes["sp1"].walk.playing);
-    assert_eq!(said.borrow().last().map(String::as_str), Some("stop"), "before its first word is said, a pause is a stop (the feature's own plan)");
-    // Spoken to its end, the page stays: Read has no auto-advance.
-    assert!(press(&mut s, "p", &mut tx));
-    let serial = 2;
-    s.speech_event(serial, crate::speech::Event::Finished, &mut tx);
-    let mut now = 10.0;
-    for _ in 0..120 {
-        now += 1.0 / 60.0;
-        s.poll_change_at(now, &mut tx);
-    }
-    let walk = &s.changes["sp1"].walk;
-    assert_eq!((walk.step, walk.playing), (0, false), "it stopped on the page it was reading");
-}

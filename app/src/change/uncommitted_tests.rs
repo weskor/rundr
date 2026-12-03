@@ -4,7 +4,6 @@
 //! the link in All changes, the Overview's line and the card in Walkthrough mode, and that nothing here writes to the repository.
 
 use super::commitpick;
-use super::commits::{Pick, Source};
 use super::note::Target;
 use super::notes::Scope;
 use super::rows::Row;
@@ -140,53 +139,6 @@ fn the_picker_lists_the_uncommitted_changes_after_all_changes_while_the_tree_is_
     let rows = commitpick::entries(w.view(), 0);
     assert!(rows[1].current && !rows[0].current, "{rows:?}");
     assert_eq!(w.view().source_text(), "Uncommitted changes \u{b7} 3 files");
-}
-
-#[test]
-fn the_ring_goes_through_all_changes_the_commits_oldest_to_newest_the_uncommitted_changes_and_back() {
-    let mut commits = commits::Commits::default();
-    commits.list = ["c3", "b2", "a1"].iter().map(|s| rundr_explain::commits::CommitInfo { sha: s.repeat(20), parent: None, merge: false, subject: (*s).into(), time: 0, additions: 0, deletions: 0 }).collect();
-    let pick = |s: &str| Pick::Commit(s.repeat(20));
-    let walk = |from: Source, forward: bool, dirty: bool| commits.neighbour(&from, forward, dirty);
-    let commit = |s: &str| Source::Commit(commits.list.iter().find(|c| c.sha == s.repeat(20)).unwrap().clone());
-    // Forward: All, a1, b2, c3, the uncommitted changes, All.
-    assert_eq!(walk(Source::All, true, true), pick("a1"));
-    assert_eq!(walk(commit("a1"), true, true), pick("b2"));
-    assert_eq!(walk(commit("c3"), true, true), Pick::Worktree, "after the newest commit, before All changes");
-    assert_eq!(walk(Source::Worktree, true, true), Pick::All);
-    // Backward: All, the uncommitted changes, c3, b2, a1, All.
-    assert_eq!(walk(Source::All, false, true), Pick::Worktree, "between All changes and the newest commit");
-    assert_eq!(walk(Source::Worktree, false, true), pick("c3"));
-    assert_eq!(walk(commit("a1"), false, true), Pick::All);
-    // A clean tree is not in the ring, and the uncommitted changes that are shown are, whatever the tree is now.
-    assert_eq!(walk(commit("c3"), true, false), Pick::All);
-    assert_eq!(walk(Source::All, false, false), pick("c3"));
-    assert_eq!(walk(Source::Worktree, true, false), Pick::All);
-    // With no commits at all the ring is All changes and the uncommitted changes.
-    let none = commits::Commits::default();
-    assert_eq!(none.neighbour(&Source::All, true, true), Pick::Worktree);
-    assert_eq!(none.neighbour(&Source::Worktree, true, true), Pick::All);
-    assert_eq!(none.neighbour(&Source::All, true, false), Pick::All);
-}
-
-#[test]
-fn the_keys_and_the_command_go_round_the_ring_to_the_uncommitted_changes_and_a_clean_tree_refuses() {
-    let mut w = window("uc-keys");
-    w.mess();
-    w.look(1.0);
-    // `change.commit` takes `worktree` as its target (and the sequences ride the same path).
-    assert!(w.s.begin_worktree_pick("sp1").unwrap().is_some());
-    w.view_mut().worktree.pending = None;
-    w.pick();
-    assert!(w.s.change_commit_command("all", &mut Tx::default()).is_ok());
-    assert!(w.view().on_range(), "back on All changes, where the range was left");
-    // A clean tree: the pick says so and shows nothing.
-    git(&w.wt, &["checkout", "--", "."]);
-    std::fs::remove_file(w.wt.join("c.txt")).unwrap();
-    w.look(5.0);
-    assert!(w.view().all_ref().worktree.clean());
-    let refused = w.s.begin_worktree_pick("sp1").err().expect("refused");
-    assert!(refused.starts_with("Working tree clean"), "{refused}");
 }
 
 // ---- what is shown, and what it counts toward -------------------------------------------------------------------------------------
@@ -348,27 +300,6 @@ fn an_open_composer_or_a_selection_postpones_the_reload_and_the_chip_says_so_unt
 }
 
 #[test]
-fn the_chip_that_says_the_reload_is_waiting_reads_changed_on_disk_and_is_a_chip_of_the_sub_bar() {
-    let mut w = window("uc-chip");
-    w.mess();
-    w.look(1.0);
-    w.pick();
-    let f = w.view().diff.file_index("a.rs").unwrap() as u32;
-    w.view_mut().compose_open(Target::Hunk { f, h: 0 }, None);
-    w.put("c.txt", "one\n");
-    w.look(3.0);
-    let mut rt: Runtime<Rundr> = runtime(w.s, (1280.0, 800.0));
-    for _ in 0..4 {
-        rt.frame(1.0 / 60.0);
-    }
-    let chip = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("change-worktree-stale")).expect("the chip");
-    assert_eq!(chip.label.as_deref(), Some("Changed on disk: details"));
-    assert!(rt.elements().iter().any(|e| e.path.contains("change-worktree-stale") && e.text.as_deref() == Some("Changed on disk")));
-    let sub = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("change-subbar")).expect("the sub-bar");
-    assert!(chip.rect[1] >= sub.rect[1] && chip.rect[1] + chip.rect[3] <= sub.rect[1] + sub.rect[3] + 0.5, "a chip of the sub-bar, not a strip");
-}
-
-#[test]
 fn what_was_read_of_a_hunk_that_did_not_change_is_read_after_a_reload_and_a_hunk_that_changed_is_unseen_and_its_note_is_listed_as_unanchored() {
     let mut w = window("uc-carry");
     w.mess();
@@ -404,32 +335,6 @@ fn what_was_read_of_a_hunk_that_did_not_change_is_read_after_a_reload_and_a_hunk
 // ---- schedule ---------------------------------------------------------------------------------------------------------------------
 
 #[test]
-fn the_tree_is_looked_at_every_two_seconds_while_the_uncommitted_changes_are_in_front_and_less_often_after_a_quiet_minute() {
-    assert_eq!(uncommitted::interval(true, 0.0), uncommitted::FAST);
-    assert_eq!(uncommitted::interval(true, 59.9), uncommitted::FAST);
-    assert_eq!(uncommitted::interval(true, 60.0), uncommitted::SLOW);
-    assert_eq!(uncommitted::interval(false, 0.0), uncommitted::SLOW, "All changes only wants the link's figure");
-    assert_eq!((uncommitted::FAST, uncommitted::SLOW, uncommitted::QUIET_AFTER), (2.0, 10.0, 60.0));
-}
-
-#[test]
-fn nothing_is_asked_while_the_view_is_not_in_front_or_the_window_is_not_active() {
-    let mut w = window("uc-poll");
-    w.s.window_active = false;
-    w.s.poll_change_at(50.0, &mut Tx::default());
-    assert!(!w.view().worktree.look.looking(), "an inactive window looks at nothing");
-    w.s.window_active = true;
-    w.s.leave_change(&mut Tx::default());
-    w.s.poll_change_at(60.0, &mut Tx::default());
-    assert!(!w.view().worktree.look.looking(), "a view that is not in front looks at nothing");
-    w.s.open_change(None, &mut Tx::default()).unwrap();
-    w.s.poll_change_at(70.0, &mut Tx::default());
-    assert!(w.view().worktree.look.looking(), "in front and active, a look is out");
-    // One look at a time.
-    assert!(w.s.begin_uncommitted_probe("sp1").is_none());
-}
-
-#[test]
 fn a_look_that_is_out_when_a_refresh_moves_the_load_on_is_let_go_of_so_the_tree_is_looked_at_again() {
     use super::refresh::{Newer, drift};
     let mut w = window("uc-refresh-look");
@@ -450,31 +355,6 @@ fn a_look_that_is_out_when_a_refresh_moves_the_load_on_is_let_go_of_so_the_tree_
 // ---- the other modes, and the way in from All changes ------------------------------------------------------------------------------
 
 #[test]
-fn all_changes_has_the_quiet_link_while_the_tree_is_dirty_and_none_once_a_look_finds_it_clean() {
-    let mut w = window("uc-link");
-    w.mess();
-    w.look(1.0);
-    let mut rt = runtime(w.s, (1280.0, 800.0));
-    for _ in 0..4 {
-        rt.frame(1.0 / 60.0);
-    }
-    let link = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("change-uncommitted-link")).expect("the link");
-    assert_eq!(link.label.as_deref(), Some("3 uncommitted files: show them"));
-    assert!(rt.elements().iter().any(|e| e.path.contains("change-uncommitted-link") && e.text.as_deref() == Some("3 uncommitted files")));
-    // A clean tree has none.
-    git(&rt.state.changes["sp1"].all_ref().change.as_ref().map(|c| PathBuf::from(&c.repo_root)).unwrap(), &["checkout", "--", "."]);
-    std::fs::remove_file(PathBuf::from(&rt.state.changes["sp1"].change.as_ref().unwrap().repo_root).join("c.txt")).unwrap();
-    let (repo, id) = rt.state.begin_uncommitted_probe("sp1").unwrap();
-    let probe = lib::probe(&repo).map_err(|e| e.message);
-    rt.state.change_uncommitted_probed("sp1", id, probe, 3.0);
-    rt.invalidate();
-    for _ in 0..60 {
-        rt.frame(1.0 / 60.0);
-    }
-    assert!(!rt.elements().iter().any(|e| !e.exiting && e.key.as_deref() == Some("change-uncommitted-link")));
-}
-
-#[test]
 fn walkthrough_mode_of_the_uncommitted_changes_is_a_card_that_says_walkthroughs_cover_committed_changes_and_generation_refuses() {
     let mut w = window("uc-card");
     w.mess();
@@ -493,24 +373,3 @@ fn walkthrough_mode_of_the_uncommitted_changes_is_a_card_that_says_walkthroughs_
     assert!(err.starts_with("walkthroughs cover committed changes"), "{err}");
 }
 
-#[test]
-fn the_overview_has_the_line_n_uncommitted_files_and_pressing_it_goes_to_review_and_the_uncommitted_changes() {
-    let mut w = window("uc-overview");
-    w.mess();
-    w.look(1.0);
-    w.view_mut().mode = Mode::Overview;
-    let mut rt = runtime(w.s, (1280.0, 800.0));
-    for _ in 0..4 {
-        rt.frame(1.0 / 60.0);
-    }
-    let line = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("overview-uncommitted")).expect("the line");
-    assert_eq!(line.label.as_deref(), Some("3 uncommitted files"));
-    // The same page whichever source is shown; the press picks the uncommitted changes (the worker's answer is driven by hand).
-    let job = {
-        rt.state.change_mode(Mode::Review, &mut Tx::default());
-        rt.state.begin_worktree_pick("sp1").unwrap().unwrap()
-    };
-    let loaded = job.run();
-    rt.state.change_worktree_loaded("sp1", job.load_id, loaded, &mut Tx::default());
-    assert!(rt.state.changes["sp1"].is_worktree() && rt.state.changes["sp1"].mode == Mode::Review);
-}

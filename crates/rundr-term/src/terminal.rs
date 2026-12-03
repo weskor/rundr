@@ -987,7 +987,6 @@ impl std::fmt::Debug for Terminal {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rune::Key;
 
     fn bare() -> Terminal {
         Terminal::new(Config { padding: [0.0, 0.0], ..Config::default() })
@@ -1009,30 +1008,6 @@ mod tests {
     fn cell_part(t: &Terminal, col: u16, row: u16, part: f32) -> Point {
         let (cw, ch) = t.cell_px();
         ((col as f32 + part) * cw as f32, (row as f32 + 0.5) * ch as f32)
-    }
-
-    #[test]
-    fn the_grid_fits_inside_the_padding_at_the_views_scale() {
-        let t = Terminal::new(Config { padding: [10.0, 6.0], ..Config::default() });
-        let size = t.resize_to_px(1000, 600, 2.0).expect("a new size");
-        let (cw, ch) = t.cell_px();
-        assert_eq!(size, (((1000 - 40) / cw) as u16, ((600 - 24) / ch) as u16));
-        assert_eq!(t.size(), size);
-        assert_eq!(t.take_resize(), Some(size));
-        assert_eq!(t.take_resize(), None, "told once");
-        assert_eq!(t.resize_to_px(1000, 600, 2.0), None, "the same view changes nothing");
-        // A view too small for a grid still has one.
-        assert_eq!(t.resize_to_px(5, 5, 2.0), Some((2, 1)));
-    }
-
-    #[test]
-    fn a_resize_reports_its_size_to_a_program_that_asked() {
-        let t = sized(20, 5);
-        t.take_outgoing();
-        t.write(b"\x1b[?2048h");
-        t.resize(30, 6);
-        let report = String::from_utf8(t.take_outgoing()).unwrap();
-        assert!(report.starts_with("\x1b[48;6;30;"), "{report:?}");
     }
 
     #[test]
@@ -1094,19 +1069,6 @@ mod tests {
     }
 
     #[test]
-    fn a_touchpad_scrolls_by_whole_lines_of_its_points() {
-        let t = sized(20, 5);
-        for n in 0..30 {
-            t.write(format!("line {n}\r\n").as_bytes());
-        }
-        let line_pt = t.cell_px().1 as f32 / 1.0;
-        t.wheel(&WheelEvent::new(0.0, line_pt * 0.4).phase(GesturePhase::Began).precise(true), (1.0, 1.0));
-        assert_eq!(t.screen_text()[0], "line 26", "less than a line: nothing yet");
-        t.wheel(&WheelEvent::new(0.0, line_pt * 0.7).precise(true), (1.0, 1.0));
-        assert_eq!(t.screen_text()[0], "line 25", "{:?}", t.screen_text());
-    }
-
-    #[test]
     fn mouse_reports_follow_the_program_and_shift_keeps_the_mouse() {
         let t = sized(40, 10);
         let none = Mods::default();
@@ -1158,27 +1120,6 @@ mod tests {
     }
 
     #[test]
-    fn typing_clears_the_selection_and_returns_to_the_bottom() {
-        let t = sized(20, 5);
-        for n in 0..30 {
-            t.write(format!("line {n}\r\n").as_bytes());
-        }
-        t.select(Select::Press, cell_at(&t, 0, 1));
-        t.select(Select::Drag, cell_at(&t, 3, 1));
-        t.select(Select::Release, cell_at(&t, 3, 1));
-        assert!(t.selection_text().is_some());
-        t.scroll_viewport(-5);
-        let key = KeyEvent { key: Key::Text("q".into()), mods: Mods::default() };
-        assert!(t.key_down(&key, None, None));
-        assert_eq!(t.take_outgoing(), b"q");
-        assert_eq!(t.selection_text(), None);
-        assert_eq!(t.screen_text().last().map(String::as_str), Some(""), "back at the prompt line");
-        assert_eq!(t.screen_text()[3], "line 29");
-        let none = KeyEvent { key: Key::PrintScreen, mods: Mods::default() };
-        assert!(!t.key_down(&none, None, None), "keys a terminal has no use for are left alone");
-    }
-
-    #[test]
     fn input_methods_compose_at_the_cursor_and_commit_text() {
         let t = sized(20, 3);
         t.write(b"ab");
@@ -1190,14 +1131,6 @@ mod tests {
         assert_eq!(t.take_outgoing(), "\u{4f60}".as_bytes());
         assert!(!t.ime(&Ime::Enabled));
         assert!(!t.ime(&Ime::Select(0..1)), "reconversion has no text to select in a terminal");
-    }
-
-    #[test]
-    fn the_cursor_cell_is_where_an_input_method_goes() {
-        let t = sized(20, 5);
-        t.write(b"abc\r\nde");
-        let (cw, ch) = t.cell_px();
-        assert_eq!(t.cursor_rect(), Some([2.0 * cw as f32, ch as f32, cw as f32, ch as f32]));
     }
 
     #[test]

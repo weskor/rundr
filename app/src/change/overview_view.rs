@@ -146,11 +146,6 @@ fn refresh_button(s: &Rundr, k: &Kit, fetching: bool) -> El {
 const MORE_W: f32 = 240.0;
 /// The head's "⋯" button, and the kit's menu under it: the keys of its items are `overview-more-menu-item{n}` (what the tests find them by).
 pub const MORE: &str = "overview-more";
-#[cfg(test)]
-pub const MORE_MENU: &str = "overview-more-menu-menu";
-/// The menu is "Walkthrough instructions…" alone.
-#[cfg(test)]
-pub const MORE_INSTRUCTIONS: &str = "overview-more-menu-item0";
 
 /// The head's "⋯" menu: "Walkthrough instructions…", which opens the dialog. A pick keeps the menu open; the button does not take the keyboard, and while it is open a key the menu does not
 /// use closes it and goes to the view ([`Rundr::change_options_key`], as in the Diff options' menu). None where there is no change to write instructions for. ("Tell the agent" was in this

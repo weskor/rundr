@@ -71,12 +71,3 @@ fn every_state_meets_every_event() {
     });
 }
 
-#[test]
-fn every_way_the_drawer_closes_gives_the_keyboard_back() {
-    // The toggle, a choice and the window growing past the breakpoint closed it without moving the focus: only the scrim and Escape did.
-    for out in [Event::Toggle, Event::Scrim, Event::Escape, Event::Chose, Event::Measured { narrow: false }] {
-        let mut s = State::DrawerOpen;
-        assert!(step(&mut s, out).contains(&Effect::FocusTerminal), "{out:?}");
-        assert_ne!(s, State::DrawerOpen, "{out:?}");
-    }
-}

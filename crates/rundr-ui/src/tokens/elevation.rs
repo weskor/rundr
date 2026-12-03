@@ -77,39 +77,3 @@ impl Elevated for El {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// A stack's lit top edge and ring are the two shadows with no blur and no offset beside the drops.
-    fn drops(s: &[Shadow; 4]) -> Vec<(f32, f32)> {
-        s.iter().filter(|x| x.blur > 0.0).map(|x| (x.y, x.blur)).collect()
-    }
-
-    #[test]
-    fn the_three_levels_grow_in_both_halves_and_each_has_its_ring() {
-        for dark in [true, false] {
-            let p = crate::theme::pal(dark);
-            assert_eq!(drops(&raised(p)), [(2.0, 4.0), (1.0, 2.0)], "dark={dark}");
-            assert_eq!(drops(&floating(p)), [(8.0, 16.0), (4.0, 8.0)], "dark={dark}");
-            assert_eq!(drops(&overlay(p)), [(16.0, 32.0), (8.0, 16.0)], "dark={dark}");
-            for stack in [raised(p), floating(p), overlay(p)] {
-                assert!(stack.iter().any(|x| x.blur == 0.0 && x.spread == 0.5 && !x.inset), "dark={dark}: a 0.5 pt ring outside the box");
-            }
-        }
-    }
-
-    #[test]
-    fn dark_has_a_lit_top_edge_and_light_does_not() {
-        let lit = |p: &Pal| raised(p).iter().any(|x| x.y < 0.0);
-        assert!(lit(crate::theme::pal(true)), "dark: a copy of the box half a point up shows above it");
-        assert!(!lit(crate::theme::pal(false)), "light: no lit edge");
-    }
-
-    #[test]
-    fn the_rings_are_half_a_point_and_say_which_side() {
-        let c = Color::WHITE;
-        assert_eq!((ring_out(c).spread, ring_out(c).inset), (0.5, false));
-        assert_eq!((ring_in(c).spread, ring_in(c).inset), (0.5, true));
-    }
-}

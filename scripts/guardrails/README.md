@@ -6,16 +6,15 @@ line per check, a non-zero exit on any failure. Bash, coreutils and Node >= 18 o
 ## Before pushing
 
 ```sh
-scripts/guardrails.sh              # ten checks, about 5 s, plus one cargo test (the Settings rows) that is quick on a warm target/
+scripts/guardrails.sh              # eleven checks, about 5 s, plus one cargo test (the Settings rows) that is quick on a warm target/
 scripts/guardrails.sh --no-cargo   # the same without that cargo step (the line says "skipped")
 scripts/guardrails.sh dialog-size  # one check
 scripts/guardrails.sh -v           # every failure and every warning, not the first 40
-scripts/guardrails/selftest.sh     # the checks' own tests (a planted violation fails, a clean tree passes), about 4 s
+scripts/guardrails/selftest.sh     # the checks' own tests (a planted violation fails, a clean tree passes), about 4 s; `scripts/test.sh gate` runs them too
 scripts/guardrails/lint.sh -j 1    # clippy, -D warnings: it compiles, so it is not in the fast set
-scripts/guardrails.sh tmp-clean    # opt-in and slow (the whole suite): no test target of any crate leaves anything in TMPDIR; `--slow` adds it to the cheap checks
 ```
 
-Then the tests as always: `cargo test -p rundr -p rundr-explain -p rundr-term -p rundr-core -p rundr-automations --no-fail-fast`, and `scripts/vendor-opencode.sh --check` when
+Then the tests: `scripts/test.sh fast` while you work and `scripts/test.sh gate` before a push (the gate runs these guardrails, their self-tests, clippy, and the suite with the leak check that no test leaves a folder in TMPDIR, in one command), and `scripts/vendor-opencode.sh --check` when
 `vendor/opencode/` or its patches changed.
 
 ## The checks
@@ -31,7 +30,7 @@ Then the tests as always: `cargo test -p rundr -p rundr-explain -p rundr-term -p
 | `forbidden` | `todo!`, `unimplemented!`, `dbg!`; `#[ignore]` without a reason string (and a doc test fenced ` ```ignore `); `println!`/`print!` outside CLI code; personal paths (`/home/<name>`, `/Users/<name>`, `C:\Users\<name>`) other than placeholder names; `*.ts.net` hostnames (not `*.example.ts.net`). `/home/<name>/.herdr` only in the files `forbidden-allow.txt` lists. |
 | `no-desk` | Nothing names `.desk` (the git-excluded working folder): a test's input is a fixture in a `fixtures/` folder next to the code that reads it, because a test that reads `.desk/` passes here and fails on a fresh clone. Documents that only say where a round of work was proven are listed with their number in `no-desk-allow.txt`. |
 | `machines` | Behaviour with modes or phases is one explicit state machine ([`docs/architecture.md`](../../docs/architecture.md)). Every module in `machines.txt` (`module \| its table test \| note`) has a `pub enum State` (or `Phase`, `Nav`), a `pub enum Event`, a `pub fn step`, and a test file with `fn every_state_meets_every_event` calling `machine_table::check(` (every state against every event). A non-test file with an `enum Event` and a `fn step` that is not listed fails. The bool fields in a phase's name (`pending`, `loading`, `running`, `checking`, ...) in non-test `app/src` code are a ratchet per file in `machines-flags.txt`: they are the behaviours that are not machines yet, a new one fails, a conversion lowers the number. |
-| `tmp-clean` (opt-in, slow) | `scripts/check-tmp-clean.sh`: `cargo test --workspace --no-fail-fast` (every test target of every crate, doc tests included) with `TMPDIR` at a fresh folder under `/var/tmp`; fails and names every entry a test left in it. Not in the default set and not a ratchet (it must always be empty); it needs a build and the whole suite, so run it after adding a test that makes folders or starts a process. |
+| `contrast` | Every text role is readable on every surface it is used on, in all 47 themes, dark and light, **computed from the theme tokens** (`cargo run -p rundr-ui --example theme_tokens` prints the real `theme::pal` of every theme as JSON; nothing is rendered). Body text 4.5:1 on deep, base, layer1, layer2 and the selection; muted 3:1; faint 2:1 (as a code view's line number 3:1); accent text 4.5:1; status inks 3:1; the primary button's ink 4.5:1; the code view's inks on their row, word and match washes; the search-hit wash and the find-match washes must be told from their surface by 1.25:1 (the bug that happened: a wash of `layer2` on the light dialog); `border_muted` 1.04:1 and `border` 1.06:1 against the surfaces they are drawn on. Today's shortfalls are a ratchet (`contrast-exceptions.txt`, `theme appearance role/surface \| 1 \| note`, seeded from the old `app/tests/themes_known.txt`); the file only shrinks. The roles and ratios are the table at the top of `contrast.mjs`. |
 | `arch` | The crate graph keeps its layers ([`docs/architecture.md`](../../docs/architecture.md), "Crate map"; after OpenCode (Rune)'s `scripts/arch-check.sh`). From `cargo metadata`: every workspace crate has a layer in `arch-layers.txt` (`crate \| layer \| note`: vendor, domain, engine, kernel, ui, feature, app, testkit) and depends only on a strictly lower one; no cycle; **zero feature → feature dependencies**, transitively and of any kind (a dev-dependency too); nothing but `rundr` depends on `rundr`; `#![forbid(unsafe_code)]` in every kernel, ui and feature crate (an exception is a line `unsafe:<crate> \| 1 \| reason` in `arch-exceptions.txt`); a testkit crate is reached by dev-dependencies only; features live in `crates/features/<id>`. Three ratchets in `arch-exceptions.txt` only shrink: `app-root-files` (`.rs` files directly in `app/src`), `app-lines` (lines of `.rs` under `app/src`) and `rundr-fields` (fields of `struct Rundr`). `GUARD_ARCH_METADATA=<file>` reads a saved metadata instead of running cargo (the self-tests). |
 
 ## Ratchets

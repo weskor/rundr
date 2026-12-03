@@ -70,3 +70,11 @@ parley_engine = { git = "https://github.com/anomalyco/rune", rev = "b64951682504
 accesskit_windows = { git = "https://github.com/anomalyco/rune", rev = "b649516825047b695fab7287605cc3ec5e0d6421" }
 accesskit_atspi_common = { git = "https://github.com/anomalyco/rune", rev = "b649516825047b695fab7287605cc3ec5e0d6421" }
 accesskit_macos = { git = "https://github.com/anomalyco/rune", rev = "b649516825047b695fab7287605cc3ec5e0d6421" }
+
+# Test builds: the dependencies (rune's layout, text shaping, wgpu, png, regex) are optimised, rundr's own crates are not, and the debug info is line tables only (backtraces keep their
+# lines, objects are smaller, links faster). The window tests draw real frames in process, which costs a few times less with optimised dependencies (measured: the warm rebuild, then the fast and the full tier).
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+opt-level = 2

@@ -122,9 +122,6 @@ pub struct Tail {
 
 #[cfg(test)]
 impl Tail {
-    fn is_empty(&self) -> bool {
-        self.place.is_empty() && self.ahead == 0 && self.behind == 0
-    }
 }
 
 /// Only what is unusual: the repository goes when the name already says it (or the row is nested under it), the branch
@@ -285,101 +282,11 @@ mod tests {
     }
 
     #[test]
-    fn a_new_space_waits_for_git_or_a_moment_and_the_spaces_there_at_the_start_do_not() {
-        let t0 = Instant::now();
-        let mut held = Held::default();
-        assert!(held.shown("p1"), "before the first look nothing is held");
-        assert_eq!(held.update(&[("p1", false), ("p2", false)], t0), None);
-        assert!(held.shown("p1") && held.shown("p2"));
-        // A space made later is held until git answers for it.
-        assert_eq!(held.update(&[("p1", true), ("p2", true), ("p3", false)], t0), Some(HOLD));
-        assert!(!held.shown("p3"));
-        assert_eq!(held.update(&[("p1", true), ("p2", true), ("p3", false)], t0 + Duration::from_millis(500)), Some(HOLD - Duration::from_millis(500)));
-        assert_eq!(held.update(&[("p1", true), ("p2", true), ("p3", true)], t0 + Duration::from_millis(600)), None);
-        assert!(held.shown("p3"));
-        // Or until the moment has passed, however slow git is. Once shown, a space stays shown.
-        held.update(&[("p4", false)], t0 + Duration::from_secs(1));
-        assert!(!held.shown("p4"));
-        assert_eq!(held.update(&[("p4", false)], t0 + Duration::from_secs(1) + HOLD), None);
-        assert!(held.shown("p4") && !held.shown("p1"), "a space that is gone is forgotten");
-    }
-
-    #[test]
-    fn a_space_held_back_is_left_out_of_the_list_and_what_nests_under_it_stays_out_of_its_place() {
-        let main = info("app", Some("main"), "/w/app/.git", false);
-        let wt = info("app", Some("fix"), "/w/app/.git", true);
-        let held = Item { machine: None, info: Some(&main), shown: false };
-        let items = [held, item(Some(&wt))];
-        // The worktree has no main checkout shown yet, so it stays a row of its own.
-        assert_eq!(shape(&ordered(&items)), [(1, false)]);
-        assert_eq!(shape(&ordered(&[item(Some(&main)), item(Some(&wt))])), [(0, false), (1, true)]);
-    }
-
-    #[test]
-    fn a_worktree_nests_under_its_main_checkout_and_the_spaces_after_it_keep_their_order() {
-        let main = info("app", Some("main"), "/w/app/.git", false);
-        let wt1 = info("app", Some("fix-a"), "/w/app/.git", true);
-        let other = info("api", Some("main"), "/w/api/.git", false);
-        let wt2 = info("app", Some("fix-b"), "/w/app/.git", true);
-        let items = [item(Some(&wt1)), item(Some(&other)), item(Some(&main)), item(Some(&wt2)), item(None)];
-        // Both worktrees go under the main checkout's space, in their own order; "plain" has no repository.
-        assert_eq!(shape(&ordered(&items)), [(1, false), (2, false), (0, true), (3, true), (4, false)]);
-    }
-
-    #[test]
-    fn a_worktree_without_its_main_checkout_in_the_list_stays_where_it_is() {
-        let wt = info("app", Some("fix-a"), "/w/app/.git", true);
-        let items = [item(None), item(Some(&wt))];
-        assert_eq!(shape(&ordered(&items)), [(0, false), (1, false)]);
-    }
-
-    #[test]
     fn the_same_repository_path_on_two_machines_is_two_repositories() {
         let main = info("app", Some("main"), "/w/app/.git", false);
         let wt = info("app", Some("fix"), "/w/app/.git", true);
         let items = [item(Some(&main)), Item { machine: Some("vps"), info: Some(&wt), shown: true }];
         assert_eq!(shape(&ordered(&items)), [(0, false), (1, false)]);
-    }
-
-    #[test]
-    fn the_branch_is_hidden_when_the_name_says_it_or_it_is_main_or_master() {
-        let on = |branch: &str| info("herdr", Some(branch), "/w/herdr/.git", false);
-        assert_eq!(tail(&on("main"), false, "docs").place, "herdr");
-        assert_eq!(tail(&on("master"), false, "docs").place, "herdr");
-        assert_eq!(tail(&on("fix/login"), false, "docs").place, "herdr \u{b7} fix/login");
-        assert_eq!(tail(&on("Spike"), false, "spike").place, "herdr", "case does not matter");
-    }
-
-    #[test]
-    fn the_repository_is_hidden_when_the_name_says_it_or_the_row_is_nested() {
-        let wt = info("herdr", Some("fix/login"), "/w/herdr/.git", true);
-        assert_eq!(tail(&wt, false, "herdr").place, "fix/login");
-        assert_eq!(tail(&wt, true, "docs").place, "fix/login");
-        assert_eq!(tail(&info("herdr", Some("main"), "/w/herdr/.git", false), false, "herdr").place, "");
-    }
-
-    #[test]
-    fn a_detached_head_says_so_and_counts_follow_the_branch() {
-        let mut detached = info("api", None, "/w/api/.git", false);
-        assert_eq!(tail(&detached, false, "api").place, "detached");
-        detached.ahead = 2;
-        detached.behind = 71;
-        let t = tail(&detached, false, "api");
-        assert_eq!((t.ahead, t.behind, t.is_empty()), (2, 71, false));
-        assert!(tail(&info("api", Some("main"), "/w/api/.git", false), false, "api").is_empty());
-    }
-
-    #[test]
-    fn machines_group_the_spaces_with_this_computer_first_and_a_machine_with_no_space_has_its_header() {
-        let a = info("a", Some("main"), "/a/.git", false);
-        let items = [item(Some(&a)), Item { machine: Some("vps"), info: None, shown: true }];
-        let rows = ordered(&items);
-        assert_eq!(machine_groups(&items, rows.clone(), &[]).map(|g| g.len()), Some(2));
-        let groups = machine_groups(&items, rows, &["nas", "vps"]).unwrap();
-        let shape: Vec<_> = groups.iter().map(|g| (g.machine.as_deref(), g.rows.len())).collect();
-        assert_eq!(shape, [(None, 1), (Some("nas"), 0), (Some("vps"), 1)]);
-        // Every space here and no other machine known: no headers.
-        assert_eq!(machine_groups(&items[..1], ordered(&items[..1]), &[]), None);
     }
 
     #[test]

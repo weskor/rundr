@@ -1,5 +1,4 @@
-//! Named, synthetic states for snapshots (`rundr --scene NAME --snap out.png`) and the golden
-//! tests (`app/tests/golden.rs`). A scene never reaches a core: the model, the core's terminal
+//! Named, synthetic states for looking at the window (`rundr --scene NAME --snap out.png`, `scripts/look.sh`) and for the tests that start from one. A scene never reaches a core: the model, the core's terminal
 //! records and the terminals' contents are built here from fixed values, so a render does not
 //! depend on `hc`, the machine's name, the shell's prompt or what is in `$RUNDR_HOME`.
 
@@ -16,6 +15,7 @@ use rundr_term::Terminal;
 use serde_json::json;
 
 pub mod activity_scenes;
+pub mod areas;
 
 mod term;
 

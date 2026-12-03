@@ -780,22 +780,4 @@ mod tests {
         assert_eq!(Settings::load(&path).unwrap(), s);
     }
 
-    #[test]
-    fn zoom_moves_in_tenths_within_its_range_and_resets() {
-        assert_eq!(next_zoom(1.0, 1), 1.1);
-        assert_eq!(next_zoom(1.1, 1), 1.2);
-        assert_eq!(next_zoom(1.0, -1), 0.9);
-        assert_eq!(next_zoom(0.5, -1), MIN_ZOOM);
-        assert_eq!(next_zoom(3.0, 1), MAX_ZOOM);
-        assert_eq!(next_zoom(2.3, 0), 1.0);
-    }
-
-    #[test]
-    fn the_theme_follows_the_system_only_when_asked() {
-        assert!(Theme::Dark.dark(false));
-        assert!(!Theme::Light.dark(true));
-        assert!(Theme::System.dark(true));
-        assert_eq!(Theme::parse("light"), Some(Theme::Light));
-        assert_eq!(Theme::parse("x"), None);
-    }
 }

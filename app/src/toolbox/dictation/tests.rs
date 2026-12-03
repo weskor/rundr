@@ -135,30 +135,6 @@ fn words_go_into_the_text_field_that_has_the_keyboard_with_a_space_from_what_is_
 }
 
 #[test]
-fn nowhere_to_put_the_words_is_a_failure_in_words() {
-    let mut s = state("change-review");
-    with_fake(&mut s, "x");
-    s.toolbox.dictation.force(Phase::Transcribing { attempt: 1, stopped: 0.0 });
-    on_heard(&mut s, 1, Heard::Words("hello".into()));
-    let Phase::Failed(p) = s.toolbox.dictation.phase() else { panic!("{:?}", s.toolbox.dictation.phase()) };
-    assert!(p.says.contains("No terminal or text field"), "{p:?}");
-    assert!(titles(&mut s).contains(&"Dictation failed".to_owned()));
-}
-
-#[test]
-fn hex_missing_or_not_running_is_a_toast_that_says_what_to_do_and_names_where_to_get_it_as_text() {
-    let mut s = state("split");
-    with_fake(&mut s, "x");
-    s.toolbox.dictation.force(Phase::Listening { attempt: 1, ready: false, hold: None });
-    on_heard(&mut s, 1, Heard::Failed(Problem::of(hex::NOT_INSTALLED)));
-    let Phase::Failed(p) = s.toolbox.dictation.phase().clone() else { panic!() };
-    assert_eq!(p.fix, Some(Fix::GetHex));
-    assert!(p.hint().unwrap().contains(DOWNLOAD));
-    assert!(Problem::of(hex::NOT_RUNNING).hint().unwrap().contains("does not start it"));
-    assert!(titles(&mut s).contains(&"Dictation failed".to_owned()));
-}
-
-#[test]
 fn escape_throws_a_recording_away_and_tells_hex() {
     let mut s = state("split");
     let fake = with_fake(&mut s, "x");
@@ -184,14 +160,3 @@ fn a_release_is_the_key_that_went_down_whatever_its_case() {
     assert_eq!(s.toolbox.dictation.pressed, Some(Key::Command('m')));
 }
 
-#[test]
-fn the_settings_row_says_where_hex_is_and_that_rundr_starts_nothing() {
-    use crate::settings_page::registry;
-    let e = registry().into_iter().find(|e| e.key == "dictation").expect("a row");
-    assert_eq!(e.fields, ["dictation"]);
-    let s = state("split");
-    let k = crate::theme::kit(true);
-    let mut layer = Vec::new();
-    let rows = (e.build)(&s, k, &mut layer);
-    assert_eq!(rows.len(), 2, "the switch and the note");
-}

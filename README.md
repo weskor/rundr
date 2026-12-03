@@ -11,9 +11,30 @@ herdr-app's: spaces with their worktrees nested under them, and the agents below
 ```sh
 cargo build -p rundr          # needs the Rust toolchain in rust-toolchain.toml; Zig 0.16 comes through scripts/zig (see below)
 cargo run -p rundr
-cargo test -p rundr -p rundr-explain -p rundr-term
-scripts/lint.sh               # clippy over every target of the three crates, warnings are errors (extra arguments go to cargo: -j 6)
+scripts/test.sh fast          # the tests a change is checked with (no spawned window, no waits): well under a minute on a warm tree; `full` adds the slow ones, `gate` is what must pass before a push
+scripts/look.sh --changed     # render what a change touched, dark and light, and look at it (below)
+scripts/lint.sh               # clippy over every target of every crate, warnings are errors (extra arguments go to cargo: -j 6)
 ```
+
+Dependencies are optimised in the dev and test profile (`[profile.dev.package."*"] opt-level = 2`, line-table debug info): a clean build takes minutes longer, every build after it is faster, and the in-process window tests run several times faster. Your own crates stay unoptimised.
+
+### Checking a change
+
+rundr is checked the way OpenCode (Rune) is: by running the app headless and looking at it, and by guardrails; it has no tests of how the window looks. Change something, then:
+
+```sh
+scripts/look.sh --changed          # the areas of `git diff --name-only`, rendered dark and light at 1280x800
+scripts/look.sh settings           # one area: shell, changes, walkthrough, diagrams, files, settings, automations, dialogs, tools, terminal (scripts/look.sh --areas)
+scripts/look.sh --all --size 1000x640 --theme light
+```
+
+Each prints the folder it made under `/var/tmp` (`index.md` lists the images); open the pictures, as the person who will use it would. An area is a table next to the scene registry (`app/src/scenes/areas.rs`):
+its scenes, its stories and the paths that select it. `rundr --story NAME` draws one component alone; `--scene NAME --script events.json --tree out.json` drives keys and reads the element tree.
+A scene or story that panics or draws an empty frame is caught by the one smoke test (`scripts/test.sh full`); how it looks, or that a key does what it did, is yours to look at.
+
+What is tested is harm, loss and silent wrong answers: what the model may see and do, what is sent and posted, what is written and where, what a script may do, what is typed into a terminal, whether a
+store survives a bad file; the state machines (every state against every event); the guardrails and their own tests; and pure logic with a rule. See `docs/architecture.md`, "Testing": a test of a position, a
+size, a colour or a label is not added back; contrast is held by the `contrast` guardrail over the theme tokens.
 
 The terminal core, `ghostty-sys`, is a git dependency on [herdr-app](https://github.com/herdrdev/herdr-app), pinned by `rev` in `Cargo.toml`
 (`Cargo.lock` records it; bump it with `cargo update -p ghostty-sys`). Cargo checks out herdr-app's `vendor/ghostty` submodule with it, so the first
@@ -785,10 +806,7 @@ run on top of them:
 target/debug/rundr --scene split --theme light --snap out.png --size 1280x800 --at 2
 ```
 
-The golden tests draw each scene headless in light and dark and compare it with the PNG in
-`app/tests/golden/`, allowing 12 levels per channel on up to 200 pixels. A scene's terminals use IBM Plex Mono (shipped
-with the app, so a family named `IBM Plex Mono` in `settings.json` works too). They run on macOS,
-where the goldens are made, and skip elsewhere.
+A scene's terminals use IBM Plex Mono (shipped with the app, so a family named `IBM Plex Mono` in `settings.json` works too). There are no golden images: `scripts/look.sh` renders scenes to look at.
 
 **Themes, icons and fonts.** The whole window, the terminal's ground, ink, cursor and selection, the space tiles and the agent status colours come from one of OpenCode's 47 colour themes, each with a
 light and a dark half (`color_theme` in `settings.json`, default `oc-2`). Settings has a **Theme** row that opens a searchable picker with swatches and live preview (Escape puts the saved theme back), and the
@@ -797,33 +815,23 @@ and do not change with the theme. Menus on right-click are drawn by the app on e
 badges in lists and headers; trees stay grey. The terminal font accepts `OpenMono` and `OpenMono Nerd Font` (Settings, Font), and `code_font` (`""` or `OpenMono`; Settings, Code font) is the diff's.
 Licences of the icons and fonts: `THIRD_PARTY_NOTICES.md`; the rules: `docs/design-system.md`.
 
-```sh
-cargo test -p rundr --test golden                          # compare
-RUNDR_UPDATE_GOLDENS=1 cargo test -p rundr --test golden   # rewrite after an intended change
-```
-
-`app/tests/motion.rs` checks motion the same way: frames at fixed times after a scripted split,
-zoom, keep-as-tab or sort (a scene's split starts a terminal that is a name only), the number of
-times a terminal's grid changes size, that the window goes back to drawing nothing, and Reduce
-Motion (`RUNDR_REDUCE_MOTION=1`), and folding the sidebar to its rail with the window settling afterwards.
-
-A failing scene writes its render to the temporary folder and names it in the failure. See
+`app/tests/all/slow/idle.rs` holds the one rule of motion that is a test: after a scripted split, zoom, keep-as-tab, sort, fold, drag or a pointer on a header, an idle window draws no frames (the run's own
+statistics at two times), and a terminal's grid changes size once per layout change. Reduce Motion is `RUNDR_REDUCE_MOTION=1`. See
 [docs/design-system.md](docs/design-system.md) for what the surfaces are built from and the rules
 a UI change follows.
 
 ### Temp folders
 
-Every test makes its folders through one guard (`crates/rundr-testkit/src/tmp.rs`, `rundr_testkit::tmp`, for the app's tests and every crate's; `crates/rundr-explain/tests/common/mod.rs` for that library's tests) that removes
+Every test makes its folders through one guard (`crates/rundr-testkit/src/tmp.rs`, `rundr_testkit::tmp`, for the app's tests and every crate's; `crates/rundr-explain/tests/all/common/mod.rs` for that library's tests) that removes
 the folder when the test ends, passing or panicking, and fails the test with the folder's name when it cannot remove it. The folders are made
 under `std::env::temp_dir()`, so `TMPDIR` says where, and a process ended by `SIGINT`, `SIGTERM` or `SIGHUP` (a run that is cancelled or timed out)
 ends what its tests started and removes the folders of the tests that were running. `SIGKILL` cannot be caught: a run ended that way leaves the
 folders of the tests that were running, named `rundr-<tag>-…` (the app), `rundr-explain-…` (the library) or `explain-mr-…` (the generator).
 
 ```sh
-scripts/check-tmp-clean.sh [cargo args]   # `cargo test --workspace --no-fail-fast` (every test target of every crate) with TMPDIR at a fresh folder under /var/tmp; fails and names whatever is left in it
-scripts/guardrails.sh tmp-clean           # the same, as the opt-in slow guardrail (`scripts/guardrails.sh --slow` adds it to the cheap ones); cargo arguments from GUARDRAILS_CARGO_ARGS
+scripts/test.sh gate [cargo args]   # `full` once with TMPDIR at a fresh folder under /var/tmp, then that folder must be empty (the names are printed), then the guardrails, their tests and clippy
 ```
 
-Run it after adding a test that makes folders (use the guard, not `std::env::temp_dir()` directly) or starts a process. A scene makes no folder of its own in the temp folder: what it needs
+The gate checks it on the run it already makes; run it after adding a test that makes folders (use the guard, not `std::env::temp_dir()` directly) or starts a process. A scene makes no folder of its own in the temp folder: what it needs
 (the Automations scenes' scratch store) is inside its `RUNDR_HOME`, which the caller's scratch folder or a test's guard removes, so a headless `--scene` run leaves no `rundr-*` in `/tmp`.
 A scene or proof script of your own should do the same: `mktemp -d` under `/var/tmp` and an `EXIT` trap that removes it (see `.desk/proof/*/commands.sh`).

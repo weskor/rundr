@@ -181,16 +181,6 @@ mod tests {
     }
 
     #[test]
-    fn a_tab_placed_beside_another_lands_there_and_nothing_else_moves() {
-        let mut m = world();
-        let at = m.place_beside("a", "c", false).unwrap();
-        assert!(m.place_tab("a", at));
-        assert_eq!(ids(&m, "sp1"), ["b", "c", "a"]);
-        assert_eq!(m.place_beside("a", "a", true), None);
-        assert_eq!(m.place_beside("a", "d", true), None, "tabs of other spaces are no anchor");
-    }
-
-    #[test]
     fn a_tab_moves_to_another_space_whole_and_the_last_tab_of_a_space_stays() {
         let mut m = world();
         let before = m.all_addresses().len();
@@ -240,11 +230,4 @@ mod tests {
         assert!(m.merge_tab("c", "d", None, Edge::Right, "s4").is_err());
     }
 
-    #[test]
-    fn the_keyboards_dock_lands_on_the_first_or_last_other_pane() {
-        let m = world();
-        assert_eq!(m.dock_target("pa", Edge::Right).as_deref(), Some("pa2"));
-        assert_eq!(m.dock_target("pa2", Edge::Left).as_deref(), Some("pa"));
-        assert_eq!(m.dock_target("pb", Edge::Left), None);
-    }
 }

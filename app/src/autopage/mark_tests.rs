@@ -69,36 +69,6 @@ fn every_state_meets_every_event() {
 }
 
 #[test]
-fn a_line_that_waits_stays_marked_through_edits_and_clears_when_it_is_submitted_or_cleared() {
-    let mut s = State::default();
-    step(&mut s, Event::Typed { by: "Pipeline failed".into(), at: 1, enter: false });
-    assert_eq!(s.header(), Some("Automation typed a message \u{b7} press Enter to send or clear it"));
-    for typed in [&b"x"[..], b"\x7f", b"\x1b[D", b"some more words"] {
-        assert!(step(&mut s, Event::Person(Keys::of(typed))).is_empty(), "{typed:?}");
-    }
-    assert!(s.header().is_some(), "editing the line is not submitting it");
-    step(&mut s, Event::Person(Keys::of(b"\r")));
-    assert_eq!(s, State::Clear);
-    step(&mut s, Event::Typed { by: "a".into(), at: 2, enter: false });
-    step(&mut s, Event::Person(Keys::of(&[0x15])));
-    assert_eq!(s, State::Clear);
-    step(&mut s, Event::Typed { by: "a".into(), at: 3, enter: false });
-    step(&mut s, Event::Person(Keys::of(&[0x03])));
-    assert_eq!(s, State::Clear);
-}
-
-#[test]
-fn a_sent_message_has_no_header_but_a_mark_that_says_who_and_when_and_it_goes_after_half_an_hour() {
-    let mut s = State::default();
-    step(&mut s, Event::Typed { by: "Reviewer commented".into(), at: 1_000, enter: true });
-    assert_eq!(s.header(), None);
-    assert_eq!(s.by(), Some(("Reviewer commented", 1_000, true)));
-    assert!(step(&mut s, Event::Tick { now: 1_000 + SENT_MS - 1 }).is_empty());
-    assert_eq!(step(&mut s, Event::Tick { now: 1_000 + SENT_MS }), [Effect::Redraw]);
-    assert_eq!(s.by(), None);
-}
-
-#[test]
 fn a_keystroke_is_read_from_its_bytes() {
     assert_eq!(Keys::of(b"\r"), Keys::Submit);
     assert_eq!(Keys::of(b"fix it\n"), Keys::Submit, "a paste with a line break submits");

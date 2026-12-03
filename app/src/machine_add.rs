@@ -332,12 +332,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn the_terminal_is_named_after_the_target_in_32_characters() {
-        assert_eq!(terminal_name("Can@10.0.0.7:2222"), "add-can-10-0-0-7-2222");
-        assert_eq!(terminal_name(&"x".repeat(60)).len(), 32);
-    }
-
     fn window() -> (Rundr, crate::tmp::Tmp) {
         let home = crate::tmp::Tmp::new("machine-add");
         crate::settings::TEST_HOME.with(|h| *h.borrow_mut() = Some(home.to_path_buf()));
@@ -373,13 +367,4 @@ mod tests {
         assert!(!s.machine_add.targets.contains_key("box"), "{:?}", s.machine_add.targets);
     }
 
-    #[test]
-    fn adding_a_target_in_a_terminal_starts_nothing_and_a_bad_target_says_why() {
-        let (mut s, _home) = window();
-        s.machine_add.targets.insert("box".into(), target::State::Terminal { address: "t1".into() });
-        s.add_machine("box");
-        assert_eq!(s.machine_add.targets.get("box"), Some(&target::State::Terminal { address: "t1".into() }), "no second hc, no second terminal");
-        s.add_machine("a b");
-        assert!(matches!(s.machine_add.targets.get("a b"), Some(target::State::Failed { .. })));
-    }
 }

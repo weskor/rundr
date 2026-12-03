@@ -8,8 +8,9 @@
 //              herdr-app leftovers `Keymap::defaults` drops are listed in tables-exceptions.txt (`keys:linux-only:<cmd>`, `keys:macos-only:<cmd>`, `keys:unknown:<cmd>`).
 //   settings   every `Settings` field has a row on the Settings page: `settings_page::tests::every_field_of_the_settings_has_a_row_…`, run with cargo
 //              (skipped, and said so, when GUARDRAILS_NO_CARGO=1; cargo arguments such as `-j 1` come from GUARDRAILS_CARGO_ARGS).
-//   scenes     every scene of `scenes::SCENES` (what `rundr --list-scenes` prints) is drawn by a test (its name as a literal in test code, a golden
-//              file, a test that sweeps a name prefix of the scene list) or by a script of the repository, or is listed in scenes-proof-only.txt.
+//   scenes     every scene of `scenes::SCENES` (what `rundr --list-scenes` prints) is drawn by a test (its name as a literal in test code, a test that sweeps a name
+//              prefix of the scene list, or the smoke test: test code that reads `SCENES`, says `const SHARDS: usize = N;` and has the tests `smoke_scenes_0` to
+//              `smoke_scenes_<N-1>`, which draw every scene and story) or by a script of the repository, or is listed in scenes-proof-only.txt.
 //   revs       vendor/opencode/REV is the rev of `opencode-i18n` and `opencode-search` in every Cargo.toml and in Cargo.lock, and every
 //              `anomalyco/rune` dependency and patch of every Cargo.toml and of Cargo.lock is on one rev.
 // Usage: scripts/guardrails.sh tables-check [-v] [--update [--allow-raise]]
@@ -136,6 +137,7 @@ if (exists(scenesRs)) {
 if (sceneNames.length) {
   const literals = new Set(); // every string literal of test code
   const prefixes = new Set(); // name prefixes a test that walks the scene list asks for
+  let smoke = null; // the file of the smoke test that draws every scene
   const scriptText = [];
   const stringRe = /"((?:[^"\\\n]|\\.)*)"/g;
   for (const f of files()) {
@@ -148,14 +150,21 @@ if (sceneNames.length) {
       const mine = [...tests.matchAll(stringRe)].map((m) => m[1]);
       for (const l of mine) literals.add(l);
       if (/--list-scenes|\bSCENES\b/.test(tests)) for (const m of tests.matchAll(/starts_with\(\s*"([^"]+)"\s*\)/g)) prefixes.add(m[1]);
+      // The smoke test: every shard is a test, so every scene is drawn by one of them.
+      const shards = /\bconst\s+SHARDS\s*:\s*usize\s*=\s*(\d+)\s*;/.exec(tests);
+      if (shards && /\bSCENES\b/.test(tests) && /\bsmoke_scenes_\d+\b/.test(tests)) {
+        const missing = [];
+        for (let k = 0; k < Number(shards[1]); k++) if (!new RegExp(`\\bfn\\s+smoke_scenes_${k}\\b`).test(tests)) missing.push(k);
+        if (missing.length) report.error(`${f}: SHARDS is ${shards[1]} and the smoke test has no \`fn smoke_scenes_${missing[0]}\`${missing.length > 1 ? ` (nor ${missing.length - 1} more)` : ""}: its scenes are drawn by nothing`);
+        else smoke = f;
+      }
     } else if (/\.(sh|mjs|cjs|js|ts|mts|json)$/.test(f) && (f.startsWith("scripts/") || f.startsWith("tools/"))) {
       scriptText.push(text(f));
-    } else if (/^app\/tests\/golden\/.+\.png$/.test(f)) {
-      literals.add(f.replace(/^.*\//, "").replace(/-(dark|light)\.png$/, ""));
     }
   }
   const scripts = scriptText.join("\n");
   const drawn = (name) => {
+    if (smoke) return true;
     if (literals.has(name)) return true;
     for (const l of literals) if (new RegExp(`--scene[ =]${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w-])`).test(l)) return true;
     for (const p of prefixes) if (name.startsWith(p)) return true;
@@ -169,7 +178,7 @@ if (sceneNames.length) {
     unit: "scenes",
     header: `# scene | 1 | note: scenes of app/src/scenes.rs that no test and no script of the repository draws: they are for looking at (\`rundr --scene NAME --snap\`).\n# Draw one in a test and its line must go. Refresh with scripts/guardrails.sh tables-check --update.`,
   });
-  summary.push(`${sceneNames.length} scenes, ${sceneNames.length - proof.size} drawn by a test or script, ${listed} proof-only`);
+  summary.push(`${sceneNames.length} scenes, ${sceneNames.length - proof.size} drawn by a test or script${smoke ? ` (the smoke test, ${smoke})` : ""}, ${listed} proof-only`);
 }
 
 // ---- revs --------------------------------------------------------------------------------------------------------------------------------

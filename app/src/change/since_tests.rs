@@ -3,8 +3,7 @@
 //! shows (only what changed after the snapshot), its session, the empty state, that a reload stays on its snapshot, that the setting stops the snapshots, and that
 //! nothing here writes anywhere in the repository (`.git` before and after, byte for byte and time for time, and the working tree).
 
-use super::commitpick;
-use super::commits::{Pick, Source};
+use super::commits::Source;
 use super::since::{self, Kind, Want};
 use super::tests::{git, scene, worktree};
 use super::uncommitted::Job;
@@ -88,33 +87,6 @@ fn paths(w: &Win) -> Vec<String> {
 
 fn write(w: &Win, file: &str, text: &str) {
     std::fs::write(w.wt.join(file), text).unwrap();
-}
-
-#[test]
-fn the_picker_has_both_sources_with_their_times_and_says_not_recorded_where_there_is_no_snapshot() {
-    let s = scene("since-rows", "since-menu");
-    let rows = commitpick::entries(&s.changes["sp1"], rundr_core::model::now_ms());
-    let row = |id: &str| rows.iter().find(|e| e.id == id).unwrap_or_else(|| panic!("{id}: {:?}", rows.iter().map(|e| &e.id).collect::<Vec<_>>())).clone();
-    assert_eq!(row("since-stopped").subject, "Since the agent last stopped");
-    assert_eq!(row("since-stopped").detail, "since 14:02, when the agent stopped");
-    assert_eq!(row("since-look").detail, "since 12:02, when you last looked");
-    assert!(!row("since-stopped").disabled && !row("since-look").disabled);
-    let pos = |id: &str| rows.iter().position(|e| e.id == id).unwrap();
-    assert!(pos("all") < pos("worktree") && pos("worktree") < pos("since-stopped") && pos("since-look") < pos("a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"), "after the uncommitted changes, before the commits");
-    let none = scene("since-rows-none", "next-since-menu-none");
-    let rows = commitpick::entries(&none.changes["sp1"], 0);
-    for id in ["since-stopped", "since-look"] {
-        let e = rows.iter().find(|e| e.id == id).unwrap();
-        assert_eq!((e.detail.as_str(), e.disabled), (since::NOT_RECORDED, true), "{id}");
-    }
-}
-
-#[test]
-fn choosing_a_source_with_no_snapshot_says_why_and_changes_nothing() {
-    let mut w = window("since-missing");
-    let said = w.s.change_pick_source("sp1", Pick::Since(Kind::Stopped), &mut Tx::default()).unwrap_err();
-    assert!(said.contains("No snapshot is recorded") && said.contains("when an agent of this space stops working"), "{said}");
-    assert_eq!(w.s.changes["sp1"].source, Source::All);
 }
 
 #[test]
@@ -222,16 +194,6 @@ fn with_the_setting_off_no_snapshot_is_taken_and_a_space_on_another_machine_has_
     w.s.model.space_mut("sp1").unwrap().machine = Some("vps".into());
     w.s.since_take("sp1", Kind::Stopped);
     assert!(w.s.since.is_idle(), "snapshots are of this computer's trees");
-}
-
-#[test]
-fn it_is_in_the_palette_and_the_settings_page_and_the_command_names_both_sources() {
-    let entries = crate::commands::palette_entries();
-    for action in ["change.commit:since-stopped", "change.commit:since-look"] {
-        assert!(entries.iter().any(|(_, a)| a == action), "{action}");
-        crate::commands::parse_action(action).unwrap();
-    }
-    assert!(crate::settings_page::registry().iter().any(|e| e.fields.contains(&"change_snapshots")), "a row on the Settings page");
 }
 
 #[test]

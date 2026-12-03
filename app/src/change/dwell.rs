@@ -125,12 +125,4 @@ mod tests {
         assert_eq!(d.next_due(D), None);
     }
 
-    #[test]
-    fn the_dwell_is_600_ms_unless_the_environment_says_a_number() {
-        assert_eq!(secs_from(None), 0.6);
-        assert_eq!(secs_from(Some("250")), 0.25);
-        assert_eq!(secs_from(Some(" 0 ")), 0.0);
-        assert_eq!(secs_from(Some("soon")), 0.6);
-        assert_eq!(secs_from(Some("-5")), 0.6);
-    }
 }

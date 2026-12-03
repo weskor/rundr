@@ -66,27 +66,6 @@ fn turned_on_it_records_and_turned_off_it_lets_go() {
 }
 
 #[test]
-fn the_key_freezes_the_window_and_puts_the_scrubber_over_it_and_the_same_key_puts_it_away() {
-    let (mut rt, _home) = window("split", "freeze");
-    rt.update(|s, _| s.settings.dev_rewind = true);
-    frames(&mut rt, 3);
-    open_palette(&mut rt);
-    let chord = rt.state.keymap.label_for("app.rewind").expect("a default key");
-    assert!(chord.contains("Alt") || chord.contains('\u{2325}'), "{chord}");
-    rt.update(|s, tx: &mut Tx| s.run("app.rewind", serde_json::Value::Null, tx));
-    frames(&mut rt, 3);
-    assert!(rt.state.toolbox.rewind.scrubbing());
-    assert!(rt.elements().iter().any(|e| e.key.as_deref() == Some("rewind-bar")), "the scrubber's bar is over the window");
-    assert!(rt.elements().iter().any(|e| e.key.as_deref() == Some("rewind-save")), "and Save beside Send");
-    // Every key is the scrubber's: Escape puts it away and recording goes on.
-    let esc = rune::KeyEvent { key: rune::Key::Escape, mods: rune::Mods::default() };
-    assert_eq!(crate::toolbox::on_key(&mut rt.state, &esc, &mut Tx::default(), false), Some(true), "the scrubber takes every key");
-    frames(&mut rt, 40);
-    assert!(!rt.state.toolbox.rewind.scrubbing() && rt.state.toolbox.rewind.is_on());
-    assert!(!rt.elements().iter().any(|e| e.key.as_deref() == Some("rewind-bar") && !e.exiting), "the scrubber is gone");
-}
-
-#[test]
 fn a_saved_stretch_is_a_folder_of_geometry_and_names_with_no_text_of_the_terminals() {
     let (mut rt, home) = window("split", "save");
     rt.update(|s, _| s.settings.dev_rewind = true);

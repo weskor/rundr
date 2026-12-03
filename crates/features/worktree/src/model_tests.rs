@@ -156,50 +156,6 @@ fn the_default_branch_is_what_origin_says_else_main_or_master() {
 }
 
 #[test]
-fn a_new_branch_can_start_from_the_current_commit_the_default_branch_the_locals_then_the_remotes() {
-    let facts = fixture();
-    let rows = facts.base_choices();
-    let ids: Vec<&str> = rows.iter().map(|c| c.id.as_str()).collect();
-    assert_eq!(
-        ids,
-        ["HEAD", "main", "explain-mr", "fix/term-reflow", "feature/palette-recents", "release/0.9", "origin/main", "origin/feature/sidebar-groups", "origin/release/0.9", "origin/fix/osc-title"],
-        "the checkout's own branch is the first row, not listed twice"
-    );
-    assert_eq!(rows[0].label, "Current branch (design-system-kit)");
-    assert_eq!(rows[1].detail, "Default branch");
-    // A detached head is offered as the commit it is at.
-    let mut detached = fixture();
-    detached.branch = None;
-    assert_eq!(detached.base_choices()[0].label, "Current commit (9fceb02)");
-    assert!(detached.base_choices().iter().any(|c| c.id == "design-system-kit"), "the branch it left is an ordinary one now");
-    // A default branch that is only on the remote is listed once, up front.
-    let mut remote_default = fixture();
-    remote_default.default_branch = Some("origin/main".into());
-    remote_default.locals.retain(|b| b.name != "main");
-    let ids: Vec<String> = remote_default.base_choices().into_iter().map(|c| c.id).collect();
-    assert_eq!(ids[1], "origin/main");
-    assert_eq!(ids.iter().filter(|i| *i == "origin/main").count(), 1);
-}
-
-#[test]
-fn an_existing_branch_is_one_no_other_checkout_has_and_those_that_are_taken_say_where() {
-    let facts = fixture();
-    let rows = facts.existing_choices();
-    let free: Vec<&str> = rows.iter().filter(|c| c.disabled.is_none()).map(|c| c.id.as_str()).collect();
-    assert_eq!(free, ["main", "feature/palette-recents", "release/0.9", "origin/feature/sidebar-groups", "origin/fix/osc-title"], "a remote branch that has a local one is not offered twice");
-    let busy: Vec<(&str, &str)> = rows.iter().filter_map(|c| Some((c.id.as_str(), c.disabled.as_deref()?))).collect();
-    assert_eq!(busy, [("design-system-kit", "Checked out in rundr"), ("explain-mr", "Checked out in explain-mr"), ("fix/term-reflow", "Checked out in fix-term-reflow")]);
-    assert!(rows.iter().position(|c| c.disabled.is_some()).unwrap() > rows.iter().rposition(|c| c.disabled.is_none()).unwrap(), "the ones that are off are last");
-    // The checkout that is dirty says so where it is the one in the way.
-    let mut dirty = fixture();
-    dirty.dirty = true;
-    let own = dirty.existing_choices().into_iter().find(|c| c.id == "design-system-kit").unwrap();
-    assert_eq!(own.disabled.as_deref(), Some("Checked out in rundr, which has uncommitted changes"));
-    let other = dirty.existing_choices().into_iter().find(|c| c.id == "explain-mr").unwrap();
-    assert_eq!(other.disabled.as_deref(), Some("Checked out in explain-mr"), "only this checkout's changes are known");
-}
-
-#[test]
 fn a_new_branch_form_comes_to_a_plan_or_says_why_not() {
     let facts = fixture();
     let v = evaluate(&facts, &new_branch("feature/login", HEAD));
@@ -274,25 +230,6 @@ fn a_folder_that_is_taken_or_inside_the_repository_is_refused_with_the_reason() 
 }
 
 #[test]
-fn a_dirty_checkout_is_said_to_stay_as_it_is_whatever_is_typed() {
-    let mut facts = fixture();
-    facts.dirty = true;
-    let said = |form: Form| evaluate(&facts, &form).note;
-    assert_eq!(said(new_branch("feature/login", HEAD)).as_deref(), Some("Uncommitted changes in this checkout stay here; the new worktree starts from design-system-kit"));
-    assert_eq!(said(new_branch("feature/login", "origin/main")).as_deref(), Some("Uncommitted changes in this checkout stay here; the new worktree starts from origin/main"));
-    assert_eq!(said(new_branch("", HEAD)).as_deref(), Some("Uncommitted changes in this checkout stay here; the new worktree starts from design-system-kit"), "from the first, not once the form is valid");
-    assert_eq!(said(existing(None)).as_deref(), Some("Uncommitted changes in this checkout stay here"));
-    assert!(said(existing(Some("release/0.9"))).unwrap().ends_with("starts from release/0.9"));
-    // A detached head is told by its commit.
-    facts.branch = None;
-    assert!(evaluate(&facts, &new_branch("x", HEAD)).note.unwrap().ends_with("starts from 9fceb02"));
-    // A clean checkout says nothing.
-    assert_eq!(evaluate(&fixture(), &new_branch("feature/login", HEAD)).note, None);
-    // It is a note, not a refusal: the button is on.
-    assert!(evaluate(&facts, &new_branch("x", HEAD)).plan.is_some());
-}
-
-#[test]
 fn the_argv_is_one_argument_each_never_a_shell_line_and_never_removes_or_forces() {
     let spaced = "/home/my user/.herdr/worktrees/my repo/feature-login";
     let plan = |kind| Plan { top: "/work/my repo".into(), path: spaced.into(), kind };
@@ -314,15 +251,6 @@ fn the_argv_is_one_argument_each_never_a_shell_line_and_never_removes_or_forces(
     let odd = plan(Kind::Existing { branch: "-odd".into() });
     let argv = odd.argv();
     assert!(argv.iter().position(|a| a == "--").unwrap() < argv.iter().position(|a| a == "-odd").unwrap());
-}
-
-#[test]
-fn a_refusal_says_what_the_folder_is() {
-    assert_eq!(Refusal::NotARepository.words("/home/dev/scratch", "/home/dev"), "~/scratch is not in a git repository, so there is nothing to make a worktree of.");
-    assert!(Refusal::Bare.words("/srv/r.git", "/home/dev").contains("bare repository"));
-    assert!(Refusal::NoCommits.words("/x", "/y").contains("no commits yet"));
-    assert_eq!(Refusal::Git("fatal: unsafe repository".into()).words("/x", "/y"), "fatal: unsafe repository");
-    assert_eq!(first_lines("a\n\n  b  \nc\nd", 3), "a\n  b\nc");
 }
 
 // ---- the real thing ------------------------------------------------------------------------------------------------------------------

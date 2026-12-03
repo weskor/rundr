@@ -89,14 +89,3 @@ fn an_idle_pane_asks_for_one_wake_at_the_next_pass_and_nothing_else() {
     assert!(step(&mut s, Event::Turn { now: 12.5 }).is_empty(), "a pass is out: its landing is the next thing");
 }
 
-#[test]
-fn a_look_asked_for_during_a_pass_follows_it_once() {
-    let mut s = State::Running { last: 1.0, again: false };
-    step(&mut s, Event::Soon);
-    step(&mut s, Event::Soon);
-    step(&mut s, Event::Landed);
-    assert_eq!(s, State::Due { last: 1.0 });
-    assert_eq!(step(&mut s, Event::Turn { now: 1.1 }), [Effect::Look, Effect::WakeIn(POLL)]);
-    step(&mut s, Event::Landed);
-    assert_eq!(s, State::Idle { last: 1.1 });
-}

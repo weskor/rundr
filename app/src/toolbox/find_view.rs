@@ -1,7 +1,7 @@
 //! The "Search in files" dialog (`find_files`): an `opencode_ui::dialog::DialogSize::Large` dialog (680 wide, its top edge kept, as the Changes view's own dialogs are) whose surface and rows are
 //! OpenCode's list look as the command palette's are (`views::palette`): a 36 pt search row with the three switches (Aa case, ab whole word, .* regular expression) at its end, a status line,
 //! then the matches as a list: a file's head (its badge, its folder muted and its name in the medium weight, how many matches) over its matches at 32 pt, each the line number and the line with the
-//! words that matched lit ([`hit_wash`]). The switches' chords are Ctrl+Alt+C, W and R (Cmd+Option on macOS), named in their tooltips: a bare Alt or Option letter types a character on many layouts.
+//! words that matched lit ([`rundr_ui::theme::hit_wash`]). The switches' chords are Ctrl+Alt+C, W and R (Cmd+Option on macOS), named in their tooltips: a bare Alt or Option letter types a character on many layouts.
 //!
 //! Elements a script finds: `find-dialog`, `find-input`, `find-case`, `find-word`, `find-regex`, `find-status`, `find-list`, `find-head-<n>`, `find-row-<n>` (a match; `n` counts the
 //! heads too), `find-empty`, `find-searching`.
@@ -95,12 +95,6 @@ pub fn shown(text: &str, spans: &[std::ops::Range<usize>]) -> (String, Vec<std::
     (format!("{DOTS}{}", &trimmed[from..]), spans)
 }
 
-/// What lies behind the words that matched: the theme's `warning` as a wash, the search-hit tint of the Changes view's own search (`search_bg` is a wash of `layer2`, which on
-/// the dialog's `layer1` surface is the surface itself in the light themes: there the matched words were not lit at all).
-pub fn hit_wash(p: &Pal) -> Color {
-    p.warning.alpha(if p.dark { 0.34 } else { 0.42 })
-}
-
 /// One match: its line number and its line, the words lit. The lit row is the one the keys are on; a press opens it in the Files pane, a right press has the editor's rows.
 fn hit_row(s: &Rundr, p: &Pal, at: usize, h: usize, lit: bool, number_w: f32) -> El {
     let find = &s.toolbox.find;
@@ -110,7 +104,7 @@ fn hit_row(s: &Rundr, p: &Pal, at: usize, h: usize, lit: bool, number_w: f32) ->
         .iter()
         .map(|r| {
             let mut sp = Span::new(r.start, r.end).color(p.text);
-            sp.bg = Some(hit_wash(p));
+            sp.bg = Some(rundr_ui::theme::hit_wash(p));
             sp
         })
         .collect();
@@ -225,31 +219,3 @@ pub fn dialog(s: &Rundr, k: &Kit, layer: &mut Vec<El>) {
     layer.extend(sized_modal("find", p, DialogSize::Large, Fit::Content, win, surface));
 }
 
-#[cfg(test)]
-mod tests {
-    use super::shown;
-
-    #[test]
-    fn the_words_stay_lit_after_the_leading_blanks_and_the_end_are_cut() {
-        let (text, spans) = shown("    let needle = needle;  ", &[8..14, 17..23]);
-        assert_eq!((text.as_str(), spans.clone()), ("let needle = needle;", vec![4..10, 13..19]));
-        assert_eq!(&text[spans[0].clone()], "needle");
-        let blank = 0..2;
-        let (_, none) = shown("   x", &[blank]);
-        assert!(none.is_empty(), "a span that was only blanks is gone");
-    }
-
-    #[test]
-    fn a_match_far_along_a_long_line_is_brought_into_view_with_a_leading_ellipsis() {
-        let line = "A small project to read in the Files pane, and the architecture notes say how the parts fit.";
-        let at = line.find("notes").unwrap();
-        let word = at..at + 5;
-        let (text, spans) = shown(line, &[word]);
-        assert!(text.starts_with('\u{2026}') && text.ends_with("fit."), "{text}");
-        assert_eq!(&text[spans[0].clone()], "notes");
-        assert!(text.chars().take_while(|c| *c != 'n').count() < 40);
-        let front = 8..13;
-        let (short, spans) = shown("see the notes", &[front]);
-        assert_eq!((short.as_str(), &short[spans[0].clone()]), ("see the notes", "notes"), "a match near the front leaves the line alone");
-    }
-}

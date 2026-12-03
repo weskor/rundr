@@ -135,3 +135,43 @@ graph TD
 
 Still in `app/src`, in the order they come out (each is blocked on what is named): the Files pane (`files/`; needs `change::next::*`'s menu and toast pieces, `FilesUi` of `ui.json`, and `Settings`), the toolbox's four tools (`toolbox/`; one crate each),
 the Automations page (`autopage/`, `automations/`; needs the merge-request/agent send, `requests/`, behind a host method), the Settings page (`settings_page/`; needs `Settings` in the kernel: every feature reads it), the Changes view (`change/`, 55 k lines; last, as a whole or not at all). `node scripts/arch-facts.mjs` and `--state` measure what each reaches into.
+
+## Testing
+
+rundr follows OpenCode (Rune) here: its position is that the app is checked by running it headless and looking at it, and by guardrails, not by a pile of tests. A test earns its place when its failure means
+**harm, loss or a silent wrong answer**, and for nothing else.
+
+**What is tested.**
+
+- *Harm and loss*: what the model may see and do (tools off, no keys, the prompt on stdin only, instructions never from the reviewed repository), what is sent to a forge and what a send does to the notes, what
+  is written and where (nothing overwritten unasked, atomic writes, a store survives a corrupt or older file), what a script may do (the sandbox's limits), what is typed into a terminal and what is never typed,
+  that the repository is only read, that a path, a ref or a model name cannot become an option, that untrusted text is inert, that no process outlives its owner and no test leaves a folder behind.
+  Each is a test whose failure would be harm, loss or a silent wrong answer, and it is kept by name and by rule when the suite is trimmed.
+- *Silent wrong answers*: pure logic with a rule (coverage and what counts as read, the diff and hunk ids, the walkthrough's validation, the forge readers, the caveat marks that say what a figure leaves out
+  (`change/caveat.rs`: the figure and its mark come from one function)); a figure that is not the whole thing carries its mark.
+- *State machines*: behaviour with phases is one `enum State`, one `enum Event` and one `step`; a table test meets every state with every event (`machine_table::check`).
+- *Guardrails*: tokens only, the crate layers, file sizes, the commands/palette/keys/Settings tables, the scenes, the ratchets; and the contrast of every text role on every surface in all 47 themes, computed
+  from the theme tokens (`scripts/guardrails/contrast.mjs`). Each has a self-test (`scripts/guardrails/selftest.sh`) that plants a violation and watches it fail.
+- *One smoke test*: every registered scene and story, dark and light, drawn in process; a panic or an empty frame fails it (`app/src/stories/smoke_tests.rs`, in the `slow` tier).
+- *One rule of motion*: an idle window draws no frames, and a terminal's grid changes size once per layout change (`app/tests/all/slow/idle.rs`; the GPU's frame statistics need a real process).
+
+**What is checked by looking.** How the window looks and how a key journey feels: `scripts/look.sh <area>|--all|--changed` renders the scenes and stories of an area (the table in `app/src/scenes/areas.rs`),
+dark and light, headless, into a folder under `/var/tmp`; `rundr --story NAME` draws a component alone. This is how a UI change is verified (README, "Checking a change"). The risks that moved from tests to
+looking are the ones the removed tests used to catch: a dialog that stops giving the keyboard back, a row that overflows, a theme with unreadable text (the contrast guardrail has that one), a key journey in the Changes view, Reduce Motion; `scripts/look.sh` on the area shows each.
+
+**What is not added back.** A test of a position, a size, a colour, a count of pixels, a label, an order of rows, a string of the interface, a key journey through a spawned window, or a sweep over themes and
+sizes. Those pinned incidental numbers (every design pass re-pinned them), cost most of a 13-minute suite and caught nothing a person looking would not. A new design rule goes
+into a token, a guardrail or a story, not into a test of the window.
+
+**How the suite runs.** `scripts/test.sh fast|full|gate`:
+
+| Tier | What | Costs |
+|---|---|---|
+| `fast` | every unit test and every integration test that starts no `rundr` process and waits no second (`-- --skip slow::`) | under a minute on a warm tree |
+| `full` | everything, `slow` included | a couple of minutes |
+| `gate` | `full` once with a fresh `TMPDIR` and the leak check on the same run, the guardrails, their self-test and clippy (on its own target folder, at the same time) | before a push |
+
+A test is `slow` when a module called `slow` is in its path: put a test that starts the real binary, a fake `claude` in a loop, or waits a second or more in a `slow` module (`app/tests/all/slow/`,
+`stories::smoke_tests::slow`). Each crate has one integration-test binary (`tests/all/main.rs`, one module a file, so `cargo test <file>` still filters); a file of tests that changes the process's environment
+while it runs is its own binary (`rundr-explain/tests/forge.rs` and three more, which hold a lock every test of theirs takes). A lib crate has `doctest = false`: documentation examples are text, not tests.
+A model that ignores SIGTERM is killed after a grace of 3 s; tests set it to 200 ms (`generator::llm::set_kill_grace`, `RUNDR_EXPLAIN_KILL_GRACE_MS`).

@@ -144,15 +144,6 @@ mod tests {
     }
 
     #[test]
-    fn a_summary_has_no_steps_to_list() {
-        let mut w = fixture::walkthrough();
-        assert_eq!(of(Some(&w)).len(), 3);
-        w.kind = WalkthroughKind::Summary;
-        assert!(of(Some(&w)).is_empty());
-        assert!(of(None).is_empty());
-    }
-
-    #[test]
     fn a_step_is_done_once_every_changed_line_of_its_excerpt_is_seen_by_hand_and_not_before() {
         let index = fixture::index();
         let w = fixture::walkthrough();

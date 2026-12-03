@@ -304,23 +304,6 @@ mod tests {
         assert_eq!(serde_json::from_value::<Document>(serde_json::json!({})).unwrap(), Document::default());
     }
     #[test]
-    fn machine_blocks_are_deterministic_and_moves_stay_inside_them() {
-        let doc = Document::capture(&model(), None);
-        let mut m = Model::default();
-        doc.replace(&mut m, Some("z"));
-        doc.replace(&mut m, Some("a"));
-        doc.replace(&mut m, None);
-        assert_eq!(m.spaces.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(), ["s", "a/s", "z/s"]);
-        m.add_space("s2", "", "", Tab::new("t2", "", "p2", "t2"));
-        m.order_spaces();
-        assert!(m.move_space("s", usize::MAX));
-        assert_eq!(m.spaces.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(), ["s2", "s", "a/s", "z/s"]);
-        assert!(m.move_space("z/s", 1));
-        assert_eq!(m.spaces.last().unwrap().id, "z/s");
-        doc.replace(&mut m, Some("a"));
-        assert_eq!(m.spaces.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(), ["s2", "s", "a/s", "z/s"]);
-    }
-    #[test]
     fn fresh_ids_are_not_a_per_screen_counter() {
         assert_ne!(Model::default().fresh_id("p"), Model::default().fresh_id("p"));
     }

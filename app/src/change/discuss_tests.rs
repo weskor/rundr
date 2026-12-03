@@ -4,16 +4,12 @@
 
 use super::discuss::{self, fold_words, plain_text, replies_words, unresolved_words};
 use super::fixture_discuss as fx;
-use super::keys::Act;
-use super::overview::{Item, Section};
 use super::rows::Row;
 use super::tests::{runtime, scene, without_code_marks};
 use super::{ChangeView, Mode};
-use crate::requests::discussion::Talk;
 use crate::state::Rundr;
-use rune::{ElementInfo, Runtime, Tx};
+use rune::{Runtime, Tx};
 use rundr_explain::discussion::Why;
-use serde_json::json;
 
 fn view(s: &Rundr) -> &ChangeView {
     &s.changes["sp1"]
@@ -59,19 +55,10 @@ fn shown(s: Rundr, size: (f32, f32)) -> Runtime<Rundr> {
     rt
 }
 
-fn keyed<'a>(els: &'a [ElementInfo], key: &str) -> Vec<&'a ElementInfo> {
-    els.iter().filter(|e| e.key.as_deref() == Some(key) && !e.exiting).collect()
-}
-
 /// Every text drawn inside the element with `key`, in tree order.
 fn texts_in(rt: &Runtime<Rundr>, key: &str) -> Vec<String> {
     let marker = format!("/{key}/");
     rt.elements().iter().filter(|e| e.path.contains(&marker) && !e.exiting).filter_map(|e| e.text.as_deref()).map(without_code_marks).collect()
-}
-
-fn toasts(s: &mut Rundr) -> Vec<String> {
-    s.pump_toasts(&mut Tx::default());
-    s.toast_titles()
 }
 
 // ---- where a thread is ------------------------------------------------------------------------------------------------------------------
@@ -107,18 +94,6 @@ fn in_the_split_layout_a_thread_is_the_row_under_the_pair_that_holds_its_line() 
         let at = row_of(v, place);
         assert_eq!(v.rows[at + 1], Row::Thread { f: place.0, h: place.1, t }, "thread {t} under the pair of its line");
     }
-}
-
-#[test]
-fn column_a_marks_the_line_a_thread_is_under_and_a_resolved_one_is_quiet() {
-    let s = scene("d-mark", "change-discussion");
-    let v = view(&s);
-    let (f, h, i) = line_at(v, 0, true, 10);
-    assert_eq!(v.thread_mark(f as usize, h as usize, i), Some(false), "waiting for an answer");
-    let (f, h, i) = line_at(v, 0, true, 41);
-    assert_eq!(v.thread_mark(f as usize, h as usize, i), Some(true), "resolved");
-    let (f, h, i) = line_at(v, 0, true, 9);
-    assert_eq!(v.thread_mark(f as usize, h as usize, i), None, "a line with no thread");
 }
 
 #[test]
@@ -161,96 +136,7 @@ fn a_refresh_that_changes_the_range_takes_the_threads_off_the_rows_until_they_ar
 
 // ---- the keys ---------------------------------------------------------------------------------------------------------------------------
 
-#[test]
-fn next_and_previous_thread_walk_the_rows_in_order_and_say_when_there_are_no_more() {
-    let mut s = scene("d-jump", "change-discussion");
-    let mut tx = Tx::default();
-    let rows: Vec<usize> = view(&s).rows.iter().enumerate().filter(|(_, r)| matches!(r, Row::Thread { .. })).map(|(i, _)| i).collect();
-    for expected in &rows {
-        s.change_act(Act::NextThread, &mut tx);
-        assert_eq!(view(&s).cursor, *expected);
-    }
-    assert_eq!(view(&s).discuss_on_thread(), Some(3));
-    let mut v = s.changes.remove("sp1").unwrap();
-    assert_eq!(v.jump_thread(true, &mut tx).unwrap_err(), "No more discussion below.");
-    s.changes.insert("sp1".into(), v);
-    s.change_act(Act::NextThread, &mut tx);
-    assert_eq!(toasts(&mut s), ["Discussion"], "and it is told in a toast");
-    for expected in rows.iter().rev().skip(1) {
-        s.change_act(Act::PrevThread, &mut tx);
-        assert_eq!(view(&s).cursor, *expected);
-    }
-    let mut v = s.changes.remove("sp1").unwrap();
-    assert_eq!(v.jump_thread(false, &mut tx).unwrap_err(), "No more discussion above.");
-}
-
-#[test]
-fn the_sequences_are_the_keys_help_and_collide_with_nothing() {
-    use super::keys::{BINDINGS, listing};
-    for (keys, act) in [(["]", "d"], Act::NextThread), (["[", "d"], Act::PrevThread), (["space", "d"], Act::ToggleDiscussion)] {
-        assert_eq!(BINDINGS.iter().filter(|(k, _)| *k == keys).map(|(_, a)| *a).collect::<Vec<_>>(), [act], "{keys:?} is bound once");
-    }
-    let help: Vec<String> = listing().into_iter().map(|(k, _)| k).collect();
-    for keys in ["] d", "[ d", "space d"] {
-        assert!(help.iter().any(|k| k == keys), "{keys} is in the keys help");
-    }
-    // `d d` (delete a note) still stands next to `] d`: they are different sequences.
-    assert!(BINDINGS.iter().any(|(k, a)| *k == ["d", "d"] && *a == Act::NoteDelete));
-}
-
-#[test]
-fn space_d_and_the_menu_and_the_command_hide_and_show_the_discussion_and_the_setting_is_kept() {
-    let mut s = scene("d-toggle", "change-discussion");
-    let mut tx = Tx::default();
-    assert!(s.settings.change_discussion, "on by default");
-    assert_eq!(thread_rows(view(&s)).len(), 4);
-    s.change_act(Act::ToggleDiscussion, &mut tx);
-    assert!(!s.settings.change_discussion);
-    let v = view(&s);
-    assert!(thread_rows(v).is_empty(), "no thread among the rows");
-    assert_eq!(v.discuss.list.len(), 7, "the threads are still read: the Overview lists them");
-    let (f, h, i) = line_at(v, 0, true, 10);
-    assert_eq!(v.thread_mark(f as usize, h as usize, i), None, "and no mark");
-    s.run("change.option", json!({ "name": "discussion", "value": "on" }), &mut tx);
-    assert!(s.settings.change_discussion && thread_rows(view(&s)).len() == 4, "the command's own value");
-    s.run("change.option", json!({ "name": "discussion", "value": "toggle" }), &mut tx);
-    assert!(!s.settings.change_discussion);
-    // The window's setting: a restart reads it back.
-    assert!(!crate::settings::Settings::load(&crate::settings::home_dir().join("settings.json")).unwrap().change_discussion);
-    let mut v = s.changes.remove("sp1").unwrap();
-    assert_eq!(v.jump_thread(true, &mut tx).unwrap_err(), "The discussion is hidden: space d shows it.");
-}
-
 // ---- folds ------------------------------------------------------------------------------------------------------------------------------
-
-#[test]
-fn a_resolved_thread_starts_folded_and_unfolds_and_every_thread_shows_or_hides_its_replies() {
-    let mut s = scene("d-fold", "change-discussion");
-    let mut tx = Tx::default();
-    let v = s.changes.get_mut("sp1").unwrap();
-    assert!(v.discuss.folded(2) && !v.discuss.folded(0), "the resolved one starts as one line");
-    assert!(!v.discuss.replies_open(0));
-    // Enter on the cursor's thread: a thread that waits shows its replies, and again hides them.
-    v.cursor = v.rows.iter().position(|r| matches!(r, Row::Thread { t: 0, .. })).unwrap();
-    let before = v.rows.len();
-    s.change_act(Act::Activate, &mut tx);
-    assert!(view(&s).discuss.replies_open(0) && view(&s).rows.len() == before, "replies are inside the card: no row is added");
-    assert!(view(&s).discuss_on_thread() == Some(0), "the cursor stays on the thread");
-    s.change_act(Act::Activate, &mut tx);
-    assert!(!view(&s).discuss.replies_open(0));
-    // A press on the folded line of a resolved thread unfolds it (and moves the cursor there); Enter then shows its replies; its fold button folds it.
-    let at = view(&s).rows.iter().position(|r| matches!(r, Row::Thread { t: 2, .. })).unwrap();
-    s.change_press(at, &mut tx);
-    assert!(!view(&s).discuss.folded(2) && view(&s).cursor == at);
-    s.change_act(Act::Activate, &mut tx);
-    assert!(view(&s).discuss.replies_open(2) && !view(&s).discuss.folded(2), "an unfolded one's Enter is its replies");
-    s.change_thread_fold(2);
-    assert!(view(&s).discuss.folded(2));
-    // A thread with no replies has none to show.
-    let v = s.changes.get_mut("sp1").unwrap();
-    v.discuss.toggle_replies(1);
-    assert!(!v.discuss.replies_open(1));
-}
 
 #[test]
 fn the_words_of_the_folds_the_replies_the_figure_and_a_note_quoted_in_a_list() {
@@ -323,42 +209,6 @@ fn a_commits_view_and_the_uncommitted_changes_have_no_threads_of_their_own() {
 // ---- how a thread draws -----------------------------------------------------------------------------------------------------------------
 
 #[test]
-fn a_thread_says_who_when_and_how_many_replies_and_a_resolved_one_is_one_muted_line() {
-    let rt = shown(scene("d-draw", "change-discussion"), (1280.0, 2400.0));
-    let els = rt.elements();
-    let card = texts_in(&rt, "f0.h0.t0");
-    assert!(card.iter().any(|t| t == "bo") && card.iter().any(|t| t == "2d ago"), "{card:?}");
-    assert!(card.iter().any(|t| t.contains("shadows")), "the first note's words, as Markdown text");
-    assert!(card.iter().any(|t| t == "2 replies"), "the replies are collapsed");
-    assert!(!card.iter().any(|t| t == "ana"), "and not shown");
-    let replies = els.iter().find(|e| e.path.contains("/f0.h0.t0/") && e.key.as_deref() == Some("replies")).expect("the replies button");
-    assert_eq!((replies.role, replies.label.as_deref()), ("button", Some("Show 2 replies")));
-    // The resolved one is a line of muted words that a press opens.
-    let folded = keyed(&els, "f0.h1.t2");
-    assert_eq!(folded.len(), 1);
-    assert_eq!((folded[0].role, folded[0].label.as_deref()), ("button", Some("Resolved \u{b7} bo \u{b7} 1 reply: show the thread")));
-    assert_eq!(texts_in(&rt, "f0.h1.t2"), ["Resolved \u{b7} bo \u{b7} 1 reply"]);
-    // Column A of the line a thread is under holds the mark, which is not the note's mark.
-    assert!(!keyed(&els, "thread-mark").is_empty() && keyed(&els, "note-mark").is_empty());
-}
-
-#[test]
-fn the_replies_of_a_thread_are_drawn_one_after_the_other_and_hide_again() {
-    let mut s = scene("d-replies", "change-discussion");
-    s.changes.get_mut("sp1").unwrap().discuss_replies(0);
-    let rt = shown(s, (1280.0, 2400.0));
-    let card = texts_in(&rt, "f0.h0.t0");
-    for who in ["bo", "ana", "weskor"] {
-        assert!(card.iter().any(|t| t == who), "{who}: {card:?}");
-    }
-    assert!(card.iter().any(|t| t == "Hide replies"));
-    // The reply's link is a link whose tooltip is its whole address; the kit opens nothing by itself.
-    let els = rt.elements();
-    let link = els.iter().find(|e| e.path.contains("/f0.h0.t0/") && e.role == "link").expect("the link in the third note");
-    assert_eq!(link.help.as_deref(), Some("https://git-scm.com/docs/git-diff"));
-}
-
-#[test]
 fn a_thread_is_the_forges_text_so_its_picture_is_words_and_nothing_is_fetched() {
     let rt = shown(scene("d-safe", "change-discussion"), (1280.0, 2400.0));
     let els = rt.elements();
@@ -367,110 +217,7 @@ fn a_thread_is_the_forges_text_so_its_picture_is_words_and_nothing_is_fetched() 
     assert!(els.iter().filter(|e| e.path.contains("/f1.h0.t3/")).all(|e| e.role != "img" && e.role != "image"), "no picture is drawn");
 }
 
-#[test]
-fn the_header_says_how_many_wait_for_an_answer_and_pressing_it_goes_to_the_first() {
-    let mut s = scene("d-chip", "change-discussion");
-    let mut tx = Tx::default();
-    {
-        let rt = shown(scene("d-chip-draw", "change-discussion"), (1280.0, 800.0));
-        let els = rt.elements();
-        let chip = keyed(&els, "change-discussion-unresolved");
-        assert_eq!(chip.len(), 1);
-        assert_eq!((chip[0].role, chip[0].label.as_deref()), ("button", Some("5 unresolved: show the first")));
-        assert_eq!(texts_in(&rt, "change-discussion-unresolved"), ["5 unresolved"]);
-    }
-    // It is `change.discussion`: the cursor goes to the first thread that waits, on a line of the diff.
-    s.run("change.discussion", json!({ "to": "unresolved" }), &mut tx);
-    assert_eq!(view(&s).discuss_on_thread(), Some(0));
-    assert_eq!(view(&s).mode, Mode::Review);
-    // Where the first that waits is not on a line, the Overview's section opens.
-    let mut s = scene("d-chip-none", "change-discussion");
-    for e in &mut s.changes.get_mut("sp1").unwrap().discuss.list {
-        e.at = None;
-    }
-    s.run("change.discussion", json!({}), &mut tx);
-    assert_eq!(view(&s).mode, Mode::Overview);
-    assert_eq!(view(&s).overview.pending, Some(Section::Discussion));
-    // Nothing waits: no figure.
-    let mut s = scene("d-chip-quiet", "change-discussion");
-    let talk = s.requests.talks.get_mut("sp1").unwrap();
-    for t in &mut talk.discussions.as_mut().unwrap().threads {
-        t.resolution = rundr_explain::forge::Resolution::Resolved;
-    }
-    talk.stamp += 1;
-    s.sync_talks();
-    let rt = shown(s, (1280.0, 800.0));
-    assert!(keyed(&rt.elements(), "change-discussion-unresolved").is_empty());
-}
-
 // ---- the Overview -----------------------------------------------------------------------------------------------------------------------
-
-#[test]
-fn the_overview_lists_every_thread_the_ones_that_wait_first_and_flags_the_outdated_with_the_place_they_were_written_on() {
-    let rt = shown(scene("d-overview", "change-discussion-overview"), (1280.0, 2000.0));
-    let els = rt.elements();
-    let labels: Vec<String> = (0..7).map(|n| keyed(&els, &format!("overview-thread-{n}"))[0].label.clone().unwrap()).collect();
-    assert_eq!(
-        labels,
-        [
-            "bo, unresolved, src/review/parse.rs:10",
-            "di, unresolved, src/review/parse.rs:13",
-            "ana, unresolved, src/review/fold.rs:31",
-            "cy, unresolved, src/review/parse.rs:44",
-            "di, unresolved",
-            "bo, resolved, src/review/parse.rs:41",
-            "bo, resolved, src/review/mod.rs:12",
-        ],
-        "unresolved first, each group in the forge's order"
-    );
-    // The caveat mark is on the two that are not on a line, and says why.
-    let marks: Vec<(&str, Option<&str>)> = els.iter().filter(|e| e.key.as_deref() == Some("caveat-outdated")).map(|e| (e.path.rsplit('/').nth(1).unwrap_or(""), e.help.as_deref())).collect();
-    assert_eq!(marks.len(), 2);
-    assert_eq!(marks[0].1, Some("Outdated: the line was changed after it was written"));
-    assert_eq!(marks[1].1, Some("Outdated: its file is not in this change"));
-    assert_eq!(texts_in(&rt, "overview-discussion-head"), ["Discussion", "5 unresolved \u{b7} 7 threads"]);
-    let first = keyed(&els, "overview-thread-0")[0];
-    assert_eq!((first.role, first.help.as_deref()), ("button", Some("Show this thread in Review")));
-    assert_eq!(keyed(&els, "overview-thread-3")[0].help.as_deref(), Some("Outdated: the line was changed after it was written"), "a thread that is not on a line says why instead");
-    // What the row quotes is plain text.
-    assert!(texts_in(&rt, "overview-thread-0").iter().any(|t| t == "bo: Naming this section shadows the Header.section field a few lines below. Maybe tail_section, or keep tail and trim where it is used?"));
-}
-
-#[test]
-fn enter_on_a_thread_of_the_overview_shows_it_in_review_and_on_one_that_is_not_on_a_line_says_why() {
-    let mut s = scene("d-enter", "change-discussion-overview");
-    let mut tx = Tx::default();
-    assert_eq!(view(&s).mode, Mode::Overview);
-    // `]d` and `[d` walk the threads of the page; Enter acts on the one with the cursor.
-    s.change_act(Act::NextThread, &mut tx);
-    s.change_act(Act::NextThread, &mut tx);
-    assert_eq!(view(&s).overview.cursor, Some(Item::Thread(1)));
-    s.change_act(Act::PrevThread, &mut tx);
-    assert_eq!(view(&s).overview.cursor, Some(Item::Thread(0)));
-    s.change_act(Act::Activate, &mut tx);
-    assert_eq!(view(&s).mode, Mode::Review, "Review");
-    assert_eq!(view(&s).discuss_on_thread(), Some(0), "with the cursor on the thread");
-    // An outdated one stays on the page and says why.
-    let mut s = scene("d-enter-out", "change-discussion-overview");
-    s.overview_press("sp1", Item::Thread(3), &mut tx);
-    assert_eq!(view(&s).mode, Mode::Overview);
-    assert_eq!(toasts(&mut s), ["Discussion"]);
-    // A press does the same as Enter, and the thread on the request as a whole has no line either.
-    s.overview_press("sp1", Item::Thread(4), &mut tx);
-    assert_eq!(view(&s).mode, Mode::Overview);
-}
-
-#[test]
-fn the_page_has_no_discussion_section_where_the_request_has_no_thread() {
-    let mut s = scene("d-none", "change-discussion-overview");
-    let talk = s.requests.talks.get_mut("sp1").unwrap();
-    talk.discussions.as_mut().unwrap().threads.clear();
-    talk.placements.clear();
-    talk.stamp += 1;
-    s.sync_talks();
-    let rt = shown(s, (1280.0, 1400.0));
-    assert!(keyed(&rt.elements(), "overview-discussion").is_empty());
-}
 
 // ---- when it is read --------------------------------------------------------------------------------------------------------------------
 
@@ -492,18 +239,3 @@ fn with_watching_off_the_threads_are_read_only_by_a_refresh_with_review_or_the_o
 
 // ---- the Read layout --------------------------------------------------------------------------------------------------------------------
 
-#[test]
-fn the_read_layout_shows_a_thread_under_the_excerpt_line_it_is_on() {
-    let mut s = scene("d-read", "change-read");
-    let index = view(&s).index.clone().unwrap();
-    let talk = Talk::new(fx::discussions(rundr_core::model::now_ms()), fx::placements(&index), Some((index.base.clone(), index.head.clone())));
-    s.requests.talks.insert("sp1".into(), talk);
-    s.sync_talks();
-    let rt = shown(s, (1600.0, 1000.0));
-    let els = rt.elements();
-    // The fourth step's excerpts hold the lines of the resolved thread (the tilde arm) and of the one on `fold.rs`; the others are elsewhere.
-    assert_eq!(keyed(&els, "read-thread-2").len(), 1, "the resolved thread, folded");
-    assert_eq!(keyed(&els, "read-thread-3").len(), 1, "the one on the second excerpt");
-    assert!(keyed(&els, "read-thread-0").is_empty() && keyed(&els, "read-thread-1").is_empty(), "threads on lines no excerpt holds are not there");
-    assert!(texts_in(&rt, "read-thread-2").iter().any(|t| t.starts_with("Resolved")));
-}

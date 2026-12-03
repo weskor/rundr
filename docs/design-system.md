@@ -88,7 +88,7 @@ OpenCode's three stacks of four shadows (`Pal::raised`, `floating`, `overlay`), 
 | `ring_in(c)`, `ring_out(c)` | a 0.5 hairline just inside, just outside the box | | an outline that is not a border |
 
 Measured on the window: the left edge of a pane card on the dark ground is `#080808`, `#070707`, `#060606`, the ring `#242424`, then the card's `#161616`; in light `#fafafa` … `#f6f6f6`, the ring `#d6d6d6`, then `#ffffff`
-(a white card on a 1.04:1 ground reads as a card only by its rim and its shadow, and `app/tests/design.rs` measures both). A card that clips itself has no shadow, which is why a card is two elements.
+(a white card on a 1.04:1 ground reads as a card only by its rim and its shadow: look at it, `scripts/look.sh shell`). A card that clips itself has no shadow, which is why a card is two elements.
 
 ### Radius (`tokens::radius`)
 
@@ -176,12 +176,12 @@ corners (`focus_visible_within_ring`; a click does not draw it). A single pane h
 **The seam** (`rundr_ui::pane::seam`, key `divider-<container>-<n>`): `SEAM` (8 pt) of the ground between two cards, nothing drawn in it at rest. The pointer over it is a resize cursor (`ResizeColumn` for cards side by side, `ResizeRow` one over the
 other). After resting 0.2 s OpenCode's resize pill fades in on it (4 by 40, `radius::MARK`, `icon_muted`, `raised`; `PILL_IN` 0.15 s, out in `PILL_OUT` 0.11 s; `seam-pill`); while the seam is dragged the pill is `icon` and a 2 pt `focus` line runs along
 it. The drag resizes the two siblings as before (`geometry::resize_pair`), the keyboard's resize is unchanged, and a split whose container is not resizable has neither cursor nor pill. Every fade settles: an idle window draws no frame
-(`app/tests/design3.rs`, `app/tests/motion.rs`).
+(`app/tests/all/slow/idle.rs`).
 
 ## Density and one type voice
 
-- **One voice.** Chrome text, the words under the sidebar, the titlebar and a pane's header, is set in four styles only: `UI` 13/440/16, `UI_MED` 13/530/16, `SECTION` 12/530/16 and `COUNT` 11/530/16. A fifth fails
-  `app/tests/design3.rs` over `--tree` in twelve scenes, dark and light. Dialogs and empty states add `BODY` and `TITLE`; pages add `UI_SMALL` and prose.
+- **One voice.** Chrome text, the words under the sidebar, the titlebar and a pane's header, is set in four styles only: `UI` 13/440/16, `UI_MED` 13/530/16, `SECTION` 12/530/16 and `COUNT` 11/530/16. A fifth is a defect to look for
+  (`scripts/look.sh shell`, dark and light). Dialogs and empty states add `BODY` and `TITLE`; pages add `UI_SMALL` and prose.
 - **Density.** At rest the sidebar carries at most about 1.7 visible text runs per 100 × 100 pt (OpenCode's is 1.0–1.25; rundr's was 2.75), and a pane header at most one text run and one control (OpenCode's panel header: 2.64 and 0.99).
   What is not needed at rest is hover-only (below).
 - **Names fade, sentences end in an ellipsis.** A single-line name, title, label, subject or file name that is cut fades out over 1.5 em (`truncate_fade`, OpenCode's eased 16-stop mask); a path in a crumb is cut in the middle (`elide_middle`); a
@@ -261,7 +261,7 @@ the gutters), which are the diff's, not chrome.
 2. **Springs.** State change `CONTROL` (0.2), open and close `OVERLAY` (0.24), layout that moves `DISCLOSURE` (0.3): the sidebar and its lists, the pane frames and the cards flying as a pane splits, closes, moves or zooms (`matched` +
    `matched_crop`). The selected-row wash is `GLIDE`. A modal enters scaled from 0.96 with a fade on `OVERLAY`; a screen replacing another uses a 1.5 pt blur and a fade.
 3. **The pill** waits 0.2 s, fades in 0.15 s and out in 0.11 s.
-4. **Everything settles.** No motion keeps the window drawing once it has landed: an idle window draws no frames (`app/tests/motion.rs`, `design2.rs`, `design3.rs`). **Reduce Motion** is rune's: transitions become fades and layout springs land at
+4. **Everything settles.** No motion keeps the window drawing once it has landed: an idle window draws no frames (`app/tests/all/slow/idle.rs`). **Reduce Motion** is rune's: transitions become fades and layout springs land at
    once; nothing here bypasses it (no hand-run timers for movement).
 5. **A terminal's grid changes once.** While a pane's frame flies, `matched_crop` draws it at its landed size cropped to the moving rect; the grid is fitted once to the landed size and the program gets one SIGWINCH.
 
@@ -290,7 +290,7 @@ The grid size is told to the program once when the view first fills its card and
 
 ## Themes
 
-Every one of the 47 themes works in its light and dark half: the body text is at least 4.5:1 and the muted ink 3:1 where it passes today (`app/tests/themes.rs`; the shortfalls that remain are in `themes_known.txt`, which only shrinks). The ground,
+Every one of the 47 themes works in its light and dark half: every text role is held to a least contrast on every surface it is drawn on, computed from the tokens (`scripts/guardrails/contrast.mjs`: body 4.5:1, muted 3:1, faint 2:1 and a code view's line number 3:1, accent 4.5:1, status 3:1, the diff inks on their washes, a search hit's wash told from its surface by 1.25:1, the hairlines 1.04 and 1.06:1); the shortfalls that remain are the ratchet `scripts/guardrails/contrast-exceptions.txt`, which only shrinks. The ground,
 card, hairlines and elevation come from each theme's own `Pal`; the cards of a light theme are told by rim and shadow. Scenes take `--theme dark`, `light`, `<id>`, `<id>:light` or `<id>:dark`.
 
 ## Rules
@@ -304,29 +304,29 @@ card, hairlines and elevation come from each theme's own `Pal`; the cards of a l
 7. **Copy.** Sentence case; proper nouns keep their capitals; one character for an ellipsis, `…`, for progress and for choices that open a further step; the action's name on a confirm button, never "OK".
 8. **Menus are drawn** on every platform (`opencode-ui`'s popup), never rune's pop-up menu.
 9. **State machines.** Behaviour with phases is one `enum State` and one `step` (`docs/architecture.md`).
-10. **Verify by looking**, in light and dark, headless (below), and rewrite the goldens only for a change you meant.
+10. **Verify by looking**, in light and dark, headless (below): `scripts/look.sh`. There is no test of how the window looks; do not add one.
 
 ## Verification
 
 Scenes are synthetic states in `app/src/scenes/`: they build the model, the core's records and the terminal contents from fixed values, so they need no core. `--scene` starts the window from one; nothing is written outside `$RUNDR_HOME`.
+The scenes and the stories are grouped into areas (`app/src/scenes/areas.rs`), and `scripts/look.sh` renders an area, everything, or what `git diff` touched, dark and light, headless:
 
 ```sh
+scripts/look.sh shell                  # an area: shell, changes, walkthrough, diagrams, files, settings, automations, dialogs, tools, terminal (--areas)
+scripts/look.sh --changed --size 1000x640 --theme light
+scripts/look.sh --all                  # every scene and story
+# One by hand:
 export RUNDR_HOME=$(mktemp -d /var/tmp/rundr-home.XXXX) RUNDR_NO_SOUND=1 RUNDR_NO_NOTIFY=1
-cargo build -p rundr
-target/debug/rundr --list-scenes
-for theme in dark light; do
-  target/debug/rundr --scene split --theme $theme --size 1280x800 --at 2 --snap /var/tmp/split-$theme.png --tree /var/tmp/split-$theme.json
-done
+target/debug/rundr --scene split --theme light --size 1280x800 --at 2 --snap /var/tmp/split-light.png --tree /var/tmp/split-light.json
 # Scripted input: the pointer, a press, a key, at times of the app's own (virtual) clock.
 target/debug/rundr --scene split --script ev.json --snap out.png --tree out.json --size 1280x800 --at 1.0
 ```
 
-A script is `[{"t":0.3,"type":"move","key":"header-p2"}, {"t":0.9,"type":"tap","key":"menu-p2"}, …]`; `--tree` writes every element's key, path, rect, fill, radius, shadows, text and text style, so a test measures what is drawn
-(`app/tests/design*.rs` read it back with `tests/common/shot.rs`). `--snap` writes the frame at `--at`; `rune:` lines on stderr give the animating and at-rest frame counts and the terminals' grid changes.
+A script is `[{"t":0.3,"type":"move","key":"header-p2"}, {"t":0.9,"type":"tap","key":"menu-p2"}, …]`; `--tree` writes every element's key, path, rect, fill, radius, shadows, text and text style; `--snap` writes the frame
+at `--at`; `rune:` lines on stderr give the animating and at-rest frame counts and the terminals' grid changes.
 
-Tests: `cargo test --workspace --exclude opencode-ui --exclude opencode-code-view --exclude opencode-kit` (run with `TMPDIR` under `/var/tmp`), `scripts/lint.sh`, `scripts/guardrails.sh` (tokens, arch, file size, state machines, …),
-`scripts/guardrails/selftest.sh`, `scripts/check-tmp-clean.sh`, `scripts/vendor-opencode.sh --check`. The golden PNGs (`app/tests/golden/`) are drawn on macOS only (text and blending differ elsewhere); the tests skip elsewhere. After an intended
-visual change: `RUNDR_UPDATE_GOLDENS=1 cargo test -p rundr --test golden` on a Mac, then look at every image.
+Checks: `scripts/test.sh fast` while working, `scripts/test.sh gate` before a push (the tests with a fresh `TMPDIR` and the leak check, the guardrails, their self-tests, clippy), `scripts/vendor-opencode.sh --check` when
+`vendor/opencode/` changed. Tests are for harm, loss and silent wrong answers (`docs/architecture.md`, "Testing"); the look of a window is looked at.
 
 **Crisp at scale 1.** A Mac without a Retina display draws at scale 1, where a stroke off whole pixels is a soft grey line. Terminal text is thickened like rune's own text (macOS only; `terminal_smoothing`), icons have strokes on half units
-(`app/src/icons.rs` carries the app's own drawing of those rune draws soft; the `icons` tests measure every icon), and surfaces the window centres have whole-point margins. Borders under one pixel are drawn as one (`HAIR`).
+(`app/src/icons.rs` carries the app's own drawing of those rune draws soft), and surfaces the window centres have whole-point margins. Borders under one pixel are drawn as one (`HAIR`).

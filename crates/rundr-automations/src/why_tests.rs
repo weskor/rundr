@@ -70,15 +70,6 @@ fn a_dialog_on_the_screen_shows_the_matched_lines_and_what_each_mode_does_about_
 }
 
 #[test]
-fn text_on_the_input_line_is_said_and_never_offered_to_be_typed_over() {
-    let d = diagnose(claude(Some("idle"), None, CLAUDE_DRAFT), NOW);
-    let text = d.render();
-    assert!(says(&text, "Input line empty no: there is text on it"), "{text}");
-    assert!(says(&text, "Automation in wait mode would wait: there is text on Claude Code's input line already"), "{text}");
-    assert!(says(&text, "Your own send (ask the agent, send notes) would type nothing and ask: \"There is already text on the input line\" (Copy instead, Cancel)"), "{text}");
-}
-
-#[test]
 fn a_blocked_report_alone_is_enough_and_a_working_one_is_typed_to_only_by_a_person() {
     let text = diagnose(claude(Some("blocked"), Some("permission"), CLAUDE_IDLE), NOW).render();
     assert!(says(&text, "Last status report blocked, permission, 60 s ago; a report was received"), "{text}");

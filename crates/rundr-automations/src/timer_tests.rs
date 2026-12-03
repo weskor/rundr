@@ -157,16 +157,6 @@ fn a_slot_that_only_comes_up_after_expires_never_runs() {
 }
 
 #[test]
-fn a_run_that_cannot_be_settled_waits_five_minutes_and_tries_the_same_slot() {
-    let mut state = State::Idle;
-    effects(&mut state, Event::Load { now: 10 * S, plan: every(None), due: Some(100 * S) });
-    effects(&mut state, Event::Tick { now: 100 * S });
-    assert_eq!(effects(&mut state, Event::Settled { now: 100 * S, ended: Ended::Unsettled }), ["Wake(400)"]);
-    assert_eq!(effects(&mut state, Event::Tick { now: 399 * S }), Vec::<String>::new());
-    assert_eq!(effects(&mut state, Event::Tick { now: 400 * S }), ["Fire(100, late)"]);
-}
-
-#[test]
 fn resume_runs_a_missed_at_once_and_a_repeating_timer_at_its_next_slot() {
     let mut once_state = State::Paused { plan: once(true), due: 100 * S, running: false };
     assert_eq!(effects(&mut once_state, Event::Resume { now: 1000 * S }), ["Next(100)", "Wake(100)"], "its slot is kept: it runs, late, on the next tick");

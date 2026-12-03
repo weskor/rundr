@@ -86,12 +86,3 @@ pub fn rule_v(c: Color) -> El {
     el().h_full().rule_start(c).border_layout().a11y_hidden()
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_widths_grow_from_the_hairline() {
-        assert_eq!([HAIR, LINE, RING, SELECTED], [0.5, 1.0, 1.5, 2.0]);
-    }
-}

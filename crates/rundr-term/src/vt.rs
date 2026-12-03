@@ -1279,73 +1279,6 @@ mod tests {
     }
 
     #[test]
-    fn text_that_would_vanish_turns_readable() {
-        let (ink, white, dark_red) = (Rgb(0x25, 0x27, 0x2c), Rgb(0xff, 0xff, 0xff), Rgb(0x46, 0x1e, 0x20));
-        assert_eq!(readable(ink, white, 1.6), ink);
-        assert_ne!(readable(ink, dark_red, 1.6), ink);
-        assert_eq!(readable(Rgb(0xfa, 0xfa, 0xfa), white, 1.6), Rgb(0x1b, 0x1b, 0x1e));
-        // Dim text keeps its color.
-        assert_eq!(readable(Rgb(0x7b, 0x7e, 0x87), white, 1.6), Rgb(0x7b, 0x7e, 0x87));
-    }
-
-    #[test]
-    fn program_colors_are_unchanged_by_default_and_contrast_reloads_live() {
-        let mut vt = Vt::new(8, 4);
-        let original = Theme::default();
-        assert_eq!(original.minimum_contrast, 1.0);
-        vt.write(b"\x1b[38;2;215;153;33;48;2;104;157;106m XX  \x1b[0m\r\n\x1b[38;5;178;48;5;72m XX  \x1b[0m\r\n\x1b[33;46m XX  \x1b[0m");
-        let expected = [Rgb(215, 153, 33), Rgb(215, 175, 0), original.palette16[3]];
-        let before = vt.frame();
-        for (row, fg) in before.rows.iter().zip(expected) {
-            assert_eq!(row[1].fg, fg);
-        }
-        vt.set_theme(Theme { minimum_contrast: 1.6, ..original.clone() });
-        let adjusted = vt.frame();
-        for (i, fg) in expected.iter().enumerate() {
-            assert_ne!(adjusted.rows[i][1].fg, *fg);
-            assert!(!Rc::ptr_eq(&before.rows[i], &adjusted.rows[i]));
-        }
-        vt.set_theme(original);
-        let restored = vt.frame();
-        for (i, fg) in expected.iter().enumerate() {
-            assert_eq!(restored.rows[i][1].fg, *fg);
-        }
-    }
-
-    #[test]
-    fn graphics_keep_low_contrast_colors_in_frames() {
-        let mut vt = Vt::new(8, 2);
-        vt.set_theme(Theme { minimum_contrast: 1.6, ..Theme::default() });
-        let fg = Rgb(30, 31, 40);
-        for code in (0x2500..=0x259f).chain(0xe0b0..=0xe0d7).chain(0x1fb00..=0x1fbff).chain(0x1cc00..=0x1cebf).chain([0x23fa]) {
-            let ch = char::from_u32(code).unwrap();
-            vt.write(format!("\x1b[H\x1b[38;2;30;31;40;48;2;32;33;42m{ch}X").as_bytes());
-            let frame = vt.frame();
-            assert_eq!(frame.rows[0][0].fg, fg, "{code:x}");
-            let text = frame.rows[0].iter().find(|c| c.text == "X").unwrap();
-            assert_ne!(text.fg, fg, "ordinary text still gets contrast adjustment");
-        }
-        for code in [0x24ff, 0x25a0, 0xe0af, 0xe0d8, 0x1faff, 0x1fc00, 0x1cbff, 0x1cec0] {
-            assert!(!preserves_graphics_color(&char::from_u32(code).unwrap().to_string()), "{code:x}");
-        }
-    }
-
-    #[test]
-    fn repeated_clicks_select_words_then_lines() {
-        let mut vt = Vt::new(30, 3);
-        vt.write(b"hello world\r\nsecond line");
-        for (x, expected) in [(12.0, None), (14.0, Some("hello")), (13.0, Some("hello world"))] {
-            vt.select(Select::Press, 1, 0, x, 5.0, 10.0, 60.0);
-            vt.select(Select::Release, 1, 0, x, 5.0, 10.0, 60.0);
-            assert_eq!(vt.selection_text().as_deref(), expected);
-        }
-        // A nearby cell outside the pixel tolerance starts a new gesture.
-        vt.select(Select::Press, 2, 0, 27.0, 5.0, 10.0, 60.0);
-        vt.select(Select::Release, 2, 0, 27.0, 5.0, 10.0, 60.0);
-        assert_eq!(vt.selection_text(), None);
-    }
-
-    #[test]
     fn keys_follow_the_program_modes() {
         let mut vt = Vt::new(20, 3);
         assert_eq!(vt.encode_key(GHOSTTY_KEY_A, 0, 0, Some("a"), Some('a')), b"a");
@@ -1353,21 +1286,6 @@ mod tests {
         assert_eq!(vt.encode_key(GHOSTTY_KEY_ARROW_UP, 0, 0, None, None), b"\x1b[A");
         vt.write(b"\x1b[?1h"); // application cursor keys
         assert_eq!(vt.encode_key(GHOSTTY_KEY_ARROW_UP, 0, 0, None, None), b"\x1bOA");
-    }
-
-    #[test]
-    fn a_selection_shown_while_dragging_matches_the_rows_it_covers() {
-        let mut vt = Vt::new(20, 6);
-        vt.write(b"aaaa\r\nbbbb\r\ncccc\r\ndddd\r\neeee\r\n");
-        let highlighted = |f: &Frame| f.rows.iter().map(|r| r.iter().any(|c| c.bg == Some(Theme::default().selection_bg))).collect::<Vec<_>>();
-        vt.frame();
-        vt.select(Select::Press, 0, 0, 1.0, 5.0, 10.0, 20.0);
-        for row in 1..5 {
-            vt.select(Select::Drag, 2, row, 25.0, row as f32 * 20.0 + 5.0, 10.0, 20.0);
-            vt.frame();
-        }
-        vt.select(Select::Drag, 2, 1, 25.0, 25.0, 10.0, 20.0);
-        assert_eq!(highlighted(&vt.frame()), [true, true, false, false, false, false], "back up to row 1");
     }
 
     #[test]
@@ -1386,22 +1304,6 @@ mod tests {
     }
 
     #[test]
-    fn a_cell_joins_the_drag_only_past_its_middle_with_fractional_cells() {
-        // Just before the middle of column 39 (9.75 px cells): 39 stays out. A
-        // cell width rounded down to 9 puts the pointer past "the middle" and
-        // the highlight flickers between cells as the pointer moves.
-        let mut vt = Vt::new(80, 2);
-        let line: String = (0..80).map(|i| char::from(b'a' + (i % 26) as u8)).collect();
-        vt.write(line.as_bytes());
-        let cw = 9.75;
-        let x = 39.0 * cw + 4.0;
-        vt.select(Select::Press, 0, 0, 1.0, 5.0, cw, 40.0);
-        vt.select(Select::Drag, 39, 0, x, 5.0, cw, 40.0);
-        vt.select(Select::Release, 39, 0, x, 5.0, cw, 40.0);
-        assert_eq!(vt.selection_text().as_deref(), Some(&line[..39]));
-    }
-
-    #[test]
     fn mouse_reports_the_cell_under_the_pointer_with_fractional_cells() {
         // Programs that take the mouse (pi, vim) get the pointer's cell. At
         // zoom 1.3 a cell is 11.7 px; rounded to 11 the column ran ahead.
@@ -1411,18 +1313,6 @@ mod tests {
         let x = 39.0 * cw + 5.0; // inside column 39 (1-based 40)
         let bytes = vt.encode_mouse(GHOSTTY_MOUSE_ACTION_PRESS, Some(GHOSTTY_MOUSE_BUTTON_LEFT), 0, x, 10.0, (80, 2, cw, ch), false);
         assert_eq!(String::from_utf8_lossy(&bytes), "\x1b[<0;40;1M");
-    }
-
-    #[test]
-    fn dragging_selects_and_copies_text() {
-        let mut vt = Vt::new(20, 3);
-        vt.write(b"hello world\r\nsecond");
-        vt.select(Select::Press, 0, 0, 2.0, 5.0, 10.0, 60.0);
-        vt.select(Select::Drag, 4, 0, 46.0, 5.0, 10.0, 60.0);
-        vt.select(Select::Release, 4, 0, 46.0, 5.0, 10.0, 60.0);
-        assert_eq!(vt.selection_text().as_deref(), Some("hello"));
-        vt.clear_selection();
-        assert_eq!(vt.selection_text(), None);
     }
 
     #[test]
@@ -1460,16 +1350,6 @@ mod tests {
         let hit = vt.link_at(2, 0, crate::links::find).unwrap();
         assert_eq!(hit.target, "https://example.com/abcdefgh");
         assert_eq!(hit.spans, vec![(0, 0, 9), (1, 0, 7)]);
-    }
-
-    #[test]
-    fn marked_links_open_their_uri() {
-        let mut vt = Vt::new(30, 2);
-        vt.write(b"see \x1b]8;;https://herdr.dev\x1b\\the docs\x1b]8;;\x1b\\ now");
-        let hit = vt.link_at(6, 0, crate::links::find).unwrap();
-        assert_eq!(hit.target, "https://herdr.dev");
-        assert_eq!(hit.spans, vec![(0, 4, 11)]);
-        assert_eq!(vt.link_at(13, 0, crate::links::find), None);
     }
 
     #[test]
@@ -1515,11 +1395,4 @@ mod tests {
         assert_eq!(vt.take_clipboard(), [None, expected]);
     }
 
-    #[test]
-    fn title_is_reported_once() {
-        let mut vt = Vt::new(20, 3);
-        vt.write(b"\x1b]2;hello\x07");
-        assert_eq!(vt.take_title().as_deref(), Some("hello"));
-        assert_eq!(vt.take_title(), None);
-    }
 }

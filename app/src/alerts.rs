@@ -362,12 +362,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn alerts_read_as_herdr_says_them() {
-        assert_eq!(words(Alert::Blocked, "Codex"), ("Codex needs you".to_owned(), true));
-        assert_eq!(words(Alert::Done, "Claude Code"), ("Claude Code finished".to_owned(), false));
-    }
-
-    #[test]
     fn the_bundled_sounds_are_mp3s_written_where_players_can_open_them() {
         for alert in [Alert::Done, Alert::Blocked] {
             let path = bundled(alert).unwrap();

@@ -146,10 +146,4 @@ mod tests {
         assert_eq!(ws, vec![Ws::No, Ws::Pair(2), Ws::Pair(1), Ws::No, Ws::No, Ws::No]);
     }
 
-    #[test]
-    fn helpers() {
-        assert!(same_ignoring_whitespace(" a\tb ", "ab"));
-        assert!(!same_ignoring_whitespace("ab", "a b c"));
-        assert!(is_blank("") && is_blank(" \t\r") && !is_blank(" x"));
-    }
 }

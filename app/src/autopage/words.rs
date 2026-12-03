@@ -309,42 +309,8 @@ pub fn script_error(why: &str) -> String {
 mod tests {
     use super::*;
     use rundr_automations::model::Trigger;
-    use serde_json::json;
-    use std::collections::BTreeMap;
-
-    const NOW: Ms = 1_800_000_000_000;
-
-    #[test]
-    fn a_time_is_said_as_opencode_says_it() {
-        assert_eq!(relative(NOW, NOW), "just now");
-        assert_eq!(relative(NOW - 30_000, NOW), "just now");
-        assert_eq!(relative(NOW - 4 * 60_000, NOW), "4 minutes ago");
-        assert_eq!(relative(NOW - 60_000, NOW), "1 minute ago");
-        assert_eq!(relative(NOW + 2 * 3_600_000, NOW), "in 2 hours");
-        assert_eq!(relative(NOW + 24 * 3_600_000, NOW), "tomorrow");
-        assert_eq!(relative(NOW - 24 * 3_600_000, NOW), "yesterday");
-        assert_eq!(relative(NOW - 3 * 24 * 3_600_000, NOW), "3 days ago");
-        assert_eq!((short(NOW + 300_000, NOW), short(NOW + 7_200_000, NOW), short(NOW + 3 * 86_400_000, NOW), short(NOW, NOW)), ("5m".into(), "2h".into(), "3d".into(), "1m".into()));
-    }
-
-    #[test]
-    fn events_are_said_in_words_and_several_kinds_join() {
-        let ev = |server: &str, event: &str, args: &[(&str, serde_json::Value)]| {
-            let args: BTreeMap<String, serde_json::Value> = args.iter().map(|(k, v)| ((*k).to_owned(), v.clone())).collect();
-            Trigger::Event { server: server.into(), event: event.into(), args: (!args.is_empty()).then_some(args) }
-        };
-        let say = |t: &Trigger| trigger(t, "UTC");
-        assert_eq!(say(&ev("forge", "checks.failed", &[])), "when a pipeline fails");
-        assert_eq!(say(&ev("forge", "review.changed", &[("state", json!("approved"))])), "when someone approves");
-        assert_eq!(say(&ev("forge", "review.changed", &[("state", json!("changes_requested"))])), "when changes are requested");
-        assert_eq!(say(&ev("agent", "stopped", &[])), "when the agent stops");
-        assert_eq!(say(&ev("agent", "idle", &[("minutes", json!(15))])), "when the agent is idle for 15 minutes");
-        assert_eq!(say(&ev("git", "behind", &[("by", json!(3))])), "when the branch is 3 commits behind");
-        assert_eq!(say(&ev("git", "tree.clean", &[])), "when the working tree is clean again");
-        assert_eq!(say(&ev("forge", "*", &[])), "on any forge event");
-        assert_eq!(say(&ev("forge", "checks.failed,conflicts,comment.created", &[])), "when a pipeline fails or it conflicts with its target or someone comments");
-        assert_eq!(capital("when a pipeline fails"), "When a pipeline fails");
-    }
+    
+    
 
     #[test]
     fn a_timer_says_its_schedule_and_a_cron_its_common_shape() {

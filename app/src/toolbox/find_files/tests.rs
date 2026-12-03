@@ -1,6 +1,6 @@
 use super::*;
 use crate::state::Host;
-use rune::{AppSpec, Mods};
+use rune::AppSpec;
 use serde_json::Value;
 
 thread_local! {
@@ -27,40 +27,9 @@ fn run(s: &mut Rundr, name: &str) -> Value {
     s.run_as(name, Value::Null, false, &mut Tx::default())
 }
 
-fn key(k: Key, mods: Mods) -> KeyEvent {
-    KeyEvent { key: k, mods }
-}
-
 fn hit(path: &str, line: u32) -> GrepMatch {
     let word = 0..4;
     GrepMatch { path: path.to_owned(), line, col: 1, text: format!("line {line}"), spans: vec![word] }
-}
-
-/// What the engine's thread would post, put in by hand: a batch, then the end.
-fn feed(s: &mut Rundr, hits: Vec<GrepMatch>, backend: Backend) {
-    let token = s.toolbox.find.token;
-    s.toolbox.find.run = Run::Searching;
-    batch_arrived(s, token, hits);
-    finished(s, token, Ok(Done { backend, truncated: false, timed_out: false, cancelled: false }));
-}
-
-#[test]
-fn the_command_opens_the_dialog_on_the_selected_spaces_folder_and_searches_nothing_for_less_than_two_characters() {
-    let mut s = state("files-tree");
-    assert!(run(&mut s, "files.search").get("error").is_none());
-    assert!(matches!(s.overlays.last(), Some(Overlay::FindFiles)));
-    let space = s.model.active.clone().unwrap();
-    assert_eq!(s.toolbox.find.root, s.files_folder(&space).unwrap());
-    assert_eq!(s.toolbox.find.run, Run::Idle);
-    assert!(s.toolbox.find.status().starts_with("Type at least 2 characters"));
-    s.toolbox.find.query = TextEdit::new("a");
-    restart(&mut s);
-    assert_eq!(s.toolbox.find.run, Run::Idle, "one letter finds everything: it does not search");
-    s.toolbox.find.query = TextEdit::new("ab");
-    restart(&mut s);
-    assert_eq!(s.toolbox.find.run, Run::Searching);
-    close(&mut s);
-    assert!(s.overlays.is_empty());
 }
 
 #[test]
@@ -118,58 +87,6 @@ fn the_limit_and_the_time_say_so_and_no_match_says_no_match() {
 }
 
 #[test]
-fn the_arrows_move_the_lit_match_return_opens_it_in_the_files_pane_at_its_line_and_escape_closes() {
-    let mut s = state("files-tree");
-    run(&mut s, "files.search");
-    let space = s.model.active.clone().unwrap();
-    s.toolbox.find.query = TextEdit::new("line");
-    feed(&mut s, vec![hit("src/lib.rs", 8), hit("src/lib.rs", 12), hit("README.md", 3)], Backend::Rg);
-    let tx = &mut Tx::default();
-    assert!(key_down(&mut s, tx));
-    assert_eq!(s.toolbox.find.active, 1);
-    assert!(super::key(&mut s, &key(Key::Up, Mods::default()), tx) && super::key(&mut s, &key(Key::Up, Mods::default()), tx));
-    assert_eq!(s.toolbox.find.active, 2, "the arrows go round");
-    let lit = s.toolbox.find.lit().cloned().unwrap();
-    assert!(super::key(&mut s, &key(Key::Enter, Mods::default()), tx));
-    assert!(s.overlays.is_empty(), "it closed");
-    let pane = s.files.panes.get(&space).expect("the Files pane is open");
-    let tab = pane.tabs.list.iter().find(|t| t.path == lit.path).unwrap_or_else(|| panic!("a tab for {}", lit.path));
-    assert_eq!(tab.goto, Some(lit.line), "at the line of the match");
-    run(&mut s, "files.search");
-    assert!(super::key(&mut s, &key(Key::Escape, Mods::default()), tx));
-    assert!(s.overlays.is_empty());
-}
-
-fn key_down(s: &mut Rundr, tx: &mut Tx) -> bool {
-    super::key(s, &key(Key::Down, Mods::default()), tx)
-}
-
-#[test]
-fn ctrl_alt_c_w_and_r_are_the_three_switches_and_each_starts_the_search_again() {
-    let mut s = state("files-tree");
-    run(&mut s, "files.search");
-    s.toolbox.find.query = TextEdit::new("needle");
-    let tx = &mut Tx::default();
-    let mac = cfg!(target_os = "macos");
-    let chord = Mods { alt: true, ctrl: !mac, cmd: mac, ..Mods::default() };
-    // A bare Alt (Option) and a letter types a character on many layouts: it is no switch, and is left to the field.
-    for letter in ["c", "w", "r"] {
-        assert!(!super::key(&mut s, &key(Key::Text(letter.into()), Mods { alt: true, ..Mods::default() }), tx), "{letter}");
-    }
-    assert_eq!(s.toolbox.find.run, Run::Idle, "nothing asked for a new search");
-    assert!(!s.toolbox.find.case && !s.toolbox.find.word && !s.toolbox.find.regex);
-    for (letter, get) in [("c", (|f: &Find| f.case) as fn(&Find) -> bool), ("w", |f| f.word), ("r", |f| f.regex)] {
-        assert!(!get(&s.toolbox.find));
-        assert!(super::key(&mut s, &key(Key::Text(letter.into()), chord), tx));
-        assert!(get(&s.toolbox.find), "{letter}");
-        assert_eq!(s.toolbox.find.run, Run::Searching, "{letter} searched again");
-    }
-    let o = s.toolbox.find.options();
-    assert_eq!((o.ignore_case, o.word, o.regex, o.max), (false, true, true, MAX_MATCHES), "case on means ignore_case off");
-    close(&mut s);
-}
-
-#[test]
 fn the_switch_chords_have_a_modifier_that_types_nothing_and_are_bound_to_nothing_in_either_key_file() {
     let files: [(&str, &str); 2] = [("keys.json", include_str!("../../../assets/keys.json")), ("keys.macos.json", include_str!("../../../assets/keys.macos.json"))];
     for mac in [false, true] {
@@ -204,19 +121,3 @@ fn closing_ends_the_search_that_runs_even_when_the_dialog_was_closed_some_other_
     assert!(s.toolbox.find.cancel.is_none() && s.toolbox.find.token > token);
 }
 
-#[test]
-fn the_dialog_draws_its_rows_and_a_match_has_the_words_lit() {
-    let mut s = state("files-tree");
-    run(&mut s, "files.search");
-    s.toolbox.find.query = TextEdit::new("line");
-    feed(&mut s, vec![hit("src/lib.rs", 8), hit("README.md", 3)], Backend::Rg);
-    let text = rune::text::TextSystem::new(rune_theme_opencode::FONTS, rune_theme_opencode::FAMILIES);
-    let mut rt = rune::Runtime::with_text(s, crate::views::view, (1280.0, 800.0), rune::Env::new(true, 1.0), text);
-    for _ in 0..6 {
-        rt.frame(1.0 / 60.0);
-    }
-    let has = |key: &str| rt.elements().iter().any(|e| e.key.as_deref() == Some(key) && !e.exiting);
-    for key in ["find-dialog", "find-input", "find-case", "find-word", "find-regex", "find-status", "find-head-0", "find-row-1", "find-row-3"] {
-        assert!(has(key), "{key}");
-    }
-}

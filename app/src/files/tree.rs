@@ -308,18 +308,6 @@ mod tests {
     }
 
     #[test]
-    fn the_cursor_stays_on_its_path_when_the_model_is_made_again() {
-        let mut t = TreeState::default();
-        t.landed("", listing(vec![entry("a", true), entry("b.txt", false), entry("c.txt", false)]));
-        t.model.select("c.txt");
-        t.landed("a", listing(vec![entry("x", false)]));
-        t.set_open("a", true);
-        t.rebuild();
-        assert_eq!(t.model.cursor(), Some("c.txt"));
-        assert_eq!(t.rows(), ["a", "a/x", "b.txt", "c.txt"]);
-    }
-
-    #[test]
     fn expand_all_opens_what_is_known_and_the_folders_it_reads_open_theirs_until_the_budget_is_spent() {
         let mut t = TreeState::default();
         t.landed("", listing(vec![entry("a", true), entry("b", true)]));

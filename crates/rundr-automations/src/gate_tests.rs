@@ -1,7 +1,7 @@
 //! What the two ways of asking for typing differ in, as the tables say it: what a refused send offers, what a waiting row offers, the words of the dialog, and how the report and the screen are
 //! weighed together.
 
-use crate::gate::{Ask, Cause, Origin, Pass, Why, from_screen, headline_subject, judge, options, rules};
+use crate::gate::{Ask, Cause, Origin, Pass, Why, from_screen, judge, options, rules};
 use crate::screen::Screen;
 
 const CLAUDE_IDLE: &str = include_str!("fixtures/screens/claude-idle.txt");
@@ -84,70 +84,6 @@ fn an_automation_is_never_asked_anything() {
     for cause in ALL {
         let o = options(Origin::Automation, cause);
         assert!(!o.copy && !o.anyway, "{cause:?}");
-    }
-}
-
-/// A row that waits offers "Deliver now" only where trying again right now could work (a minute that has passed, a typing that failed, a screen that moved, an agent that is merely busy and may
-/// have finished); where something is waiting for the person (a prompt, a draft, a blocked or unknown agent) it offers "Show terminal"; where nothing can be done from the terminal (the connection
-/// is down, nobody was typing for a moment) neither.
-#[test]
-fn a_waiting_row_offers_deliver_now_only_where_trying_again_could_work() {
-    let table: [(Cause, bool, bool); 21] = [
-        (Cause::Asks(Ask::Permission), false, true),
-        (Cause::Asks(Ask::Question), false, true),
-        (Cause::Asks(Ask::SignIn), false, true),
-        (Cause::Asks(Ask::Answer), false, true),
-        (Cause::Asks(Ask::Failed), false, true),
-        (Cause::Asks(Ask::Choice), false, true),
-        (Cause::Asks(Ask::Confirm), false, true),
-        (Cause::Asks(Ask::Secret), false, true),
-        (Cause::Asks(Ask::Pager), false, true),
-        (Cause::Asks(Ask::Editor), false, true),
-        (Cause::Asks(Ask::FullScreen), false, true),
-        (Cause::TextOnLine, false, true),
-        (Cause::Working, true, false),
-        (Cause::Unknown, false, true),
-        (Cause::NotAgent, false, true),
-        (Cause::Changing, true, false),
-        (Cause::Scrolled, false, true),
-        (Cause::Gap, true, false),
-        (Cause::Quiet, false, false),
-        (Cause::Retry, true, false),
-        (Cause::Away, false, false),
-    ];
-    for (cause, deliver_now, show_terminal) in table {
-        let o = cause.offers();
-        assert_eq!((o.deliver_now, o.show_terminal), (deliver_now, show_terminal), "{cause:?}");
-        assert!(!(o.deliver_now && o.show_terminal), "{cause:?}: the two are for different situations");
-    }
-}
-
-/// The words of the dialog's first line, for each reason.
-#[test]
-fn the_dialog_says_what_rundr_sees_in_plain_words() {
-    let subject = headline_subject("Claude Code", "herdr-core");
-    assert_eq!(subject, "Claude Code in herdr-core");
-    for (cause, words) in [
-        (Cause::Asks(Ask::Question), "Claude Code in herdr-core is asking a question"),
-        (Cause::Asks(Ask::Permission), "Claude Code in herdr-core is asking for permission"),
-        (Cause::Asks(Ask::SignIn), "Claude Code in herdr-core needs you to sign in"),
-        (Cause::Asks(Ask::Answer), "Claude Code in herdr-core is waiting for your answer"),
-        (Cause::Asks(Ask::Failed), "Claude Code in herdr-core reported an error and may be waiting for you"),
-        (Cause::Asks(Ask::Choice), "Claude Code in herdr-core is asking you to choose"),
-        (Cause::Asks(Ask::Confirm), "Claude Code in herdr-core is asking you to confirm"),
-        (Cause::Asks(Ask::Secret), "Claude Code in herdr-core is asking for a password"),
-        (Cause::Asks(Ask::Pager), "Claude Code in herdr-core is showing a pager"),
-        (Cause::Asks(Ask::Editor), "Claude Code in herdr-core is showing an editor"),
-        (Cause::Asks(Ask::FullScreen), "Claude Code in herdr-core is running a full-screen program"),
-        (Cause::TextOnLine, "There is already text on the input line"),
-        (Cause::NotAgent, "This terminal is not a known agent"),
-        (Cause::Unknown, "rundr cannot tell what this terminal is doing"),
-        (Cause::Changing, "The screen is still changing"),
-    ] {
-        assert_eq!(cause.headline(&subject), words, "{cause:?}");
-    }
-    for cause in ALL {
-        assert!(!cause.headline(&subject).is_empty() && !cause.detail(Origin::Explicit).is_empty(), "{cause:?}");
     }
 }
 

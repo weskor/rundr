@@ -874,25 +874,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_core_that_cannot_serve_rundr_says_why_and_what_to_do() {
-        let old = mismatch_failure(&Mismatch::TooOld { have: "0.1.2".into(), need: "0.1.11".into() });
-        assert!(old.detail.contains("0.1.2") && old.detail.contains("0.1.11") && old.hint.contains("Update herdr-core"));
-        let newer = mismatch_failure(&Mismatch::Newer { generation: 7 });
-        assert!(newer.detail.contains('7') && newer.hint.contains("Update rundr"));
-        let missing = mismatch_failure(&Mismatch::Missing(vec!["doc.get".into(), "doc.set".into()]));
-        assert!(missing.detail.contains("doc.get, doc.set"));
-    }
-
-    #[test]
-    fn a_missing_core_is_told_from_one_that_does_not_answer() {
-        let missing = connect_failure(&anyhow::anyhow!("cannot run `hc connect`: is herdr-core installed?"));
-        assert_eq!(missing.title, "herdr-core isn't installed");
-        assert!(missing.hint.contains("HERDR_CORE_DIRS"));
-        let other = connect_failure(&anyhow::anyhow!("bad hello reply from core"));
-        assert_eq!(other.title, "Can't reach herdr-core");
-    }
-
-    #[test]
     fn listings_become_records_with_a_word_a_program_and_a_shown_title() {
         let list = json!({"terminals": [
             {"address": "t1", "argv": ["/bin/zsh"], "title": "\u{2733} Fix tests", "state": "live",

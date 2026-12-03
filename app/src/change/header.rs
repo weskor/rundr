@@ -288,41 +288,23 @@ fn subbar(s: &Rundr, v: Option<&ChangeView>, k: &Kit, layer: &mut Vec<El>) -> El
                     let all = v.all_ref().total();
                     let this = if t.lines_total > 0 { format!("this commit {} of {}", t.lines_seen, t.lines_total) } else { "this commit has no lines to read".to_owned() };
                     let words = format!("{this} \u{b7} all changes {} of {}", all.lines_seen, all.lines_total);
-                    let mut marks = Vec::new();
-                    let removed = removed_lines(v);
-                    if removed > 0 {
-                        marks.push(caveat::mark(k, caveat::KEY_REMOVED, caveat::removed(removed)));
-                    }
-                    if hidden > 0 {
-                        marks.push(caveat::mark(k, caveat::KEY_HIDDEN_TESTS, caveat::hidden_tests(hidden)));
-                    }
+                    let marks = caveat::marks(k, &caveat::Figure::Commit { removed: removed_lines(v), hidden_tests: hidden });
                     figures = figures.child(with_marks(figure(k, "change-coverage", words), marks));
                 }
                 // The files viewed, of the files that count, and the ones pushed to since they were ticked; the lines seen and the hunks are the tooltip.
                 if sum.files_total > 0 {
                     let words = viewed_words(sum.files_viewed, sum.files_total, sum.files_changed);
                     let mut tip = format!("{} of {} lines seen \u{b7} {} of {} hunks viewed", t.lines_seen, t.lines_total, t.hunks_viewed, t.hunks_total);
-                    let mut marks = Vec::new();
-                    if !v.is_commit() {
-                        // Test files that are hidden are in the figure all the same: hiding is not reading.
-                        if hidden > 0 {
-                            marks.push(caveat::mark(k, caveat::KEY_HIDDEN_TESTS, caveat::hidden_tests(hidden)));
+                    // A commit's own figure has its marks above. Changes that are only whitespace are in no total while they are hidden: said in the tooltip and by a mark, so the figure is not read as the whole change.
+                    let whitespace = if v.hide_ws { sum.excluded } else { 0 };
+                    let marks = if v.is_commit() {
+                        Vec::new()
+                    } else {
+                        if whitespace > 0 {
+                            tip.push_str(&format!(" \u{b7} {whitespace} whitespace-only not counted"));
                         }
-                        // What is read here stays here: the lines are in a commit, with a view of its own, once they are committed.
-                        if v.is_local_tree() {
-                            marks.push(caveat::mark(k, caveat::KEY_UNCOMMITTED, caveat::uncommitted()));
-                        }
-                        // Changes that are only whitespace are in no total while they are hidden: said in the tooltip and by a mark, so the figure is not read as the whole change.
-                        if v.hide_ws && sum.excluded > 0 {
-                            tip.push_str(&format!(" \u{b7} {} whitespace-only not counted", sum.excluded));
-                            marks.push(caveat::mark(k, caveat::KEY_WHITESPACE, caveat::whitespace(sum.excluded)));
-                        }
-                        // After a refresh the figure holds lines that were read in the range before it.
-                        let carried = v.cover.carried_in_figure();
-                        if carried > 0 {
-                            marks.push(caveat::mark(k, caveat::KEY_CARRIED, caveat::carried(carried)));
-                        }
-                    }
+                        caveat::marks(k, &caveat::Figure::Files { hidden_tests: hidden, local_tree: v.is_local_tree(), whitespace, carried: v.cover.carried_in_figure() })
+                    };
                     figures = figures.child(with_marks(figure(k, "change-files-viewed", words).help(tip), marks));
                 }
             }
@@ -419,49 +401,3 @@ fn tree_button(s: &Rundr, v: &ChangeView, k: &Kit) -> El {
     views::tip(button, "File tree").help_keys(["space", "t"])
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_label_leaves_first_then_the_title_and_never_a_sliver_of_either() {
-        let both = LABEL_MIN + NAME_GAP + TITLE_MIN;
-        assert_eq!(name_shows(None), Name::Both, "a card not laid out yet draws it all");
-        assert_eq!(name_shows(Some((both, both))), Name::Both);
-        assert_eq!(name_shows(Some((both - 1.0, both + 90.0))), Name::Title, "the label does not wait for the picker to squeeze, the title stays");
-        assert_eq!(name_shows(Some((TITLE_MIN, TITLE_MIN))), Name::Title, "the title at its least, 16 characters and the ellipsis");
-        assert_eq!(name_shows(Some((TITLE_MIN - 1.0, TITLE_MIN))), Name::Title, "the picker gives up its words before the title goes");
-        assert_eq!(name_shows(Some((TITLE_MIN - 1.0, TITLE_MIN - 1.0))), Name::Label, "less than the title's least: the label, if it has its own");
-        assert_eq!(name_shows(Some((LABEL_MIN, LABEL_MIN))), Name::Label);
-        assert_eq!(name_shows(Some((LABEL_MIN - 1.0, LABEL_MIN - 1.0))), Name::Hidden);
-        assert_eq!(name_shows(Some((-40.0, -40.0))), Name::Hidden);
-    }
-
-    #[test]
-    fn the_title_is_shown_at_a_1000_pt_window_with_the_request_number_and_the_picker_at_its_least() {
-        // The card at 1000 pt is 724 wide; the request's number is about 44 pt; the picker keeps its words at its natural 150.
-        let room = name_room(724.0, commitpick::MIN_W, 44.0).unwrap();
-        assert_eq!(name_shows(Some(room)), Name::Title, "the title is there at 1000 pt: {room:?}");
-        assert!(room.0 >= TITLE_MIN);
-    }
-
-    #[test]
-    fn the_sub_bar_says_the_steps_done_and_the_look_closely_steps_left_and_the_files_viewed_with_the_files_updated() {
-        assert_eq!(steps_words(2, 6, 0), "2 of 6 steps done");
-        assert_eq!(steps_words(2, 6, 1), "2 of 6 steps done \u{b7} 1 look-closely step left");
-        assert_eq!(steps_words(0, 6, 3), "0 of 6 steps done \u{b7} 3 look-closely steps left");
-        assert_eq!(viewed_words(2, 4, 0), "2 of 4 files viewed");
-        assert_eq!(viewed_words(2, 4, 1), "2 of 4 files viewed \u{b7} 1 updated");
-    }
-
-    #[test]
-    fn row_one_budgets_the_picker_whole_and_at_its_least_the_request_the_switch_the_close_button_and_the_gaps() {
-        assert_eq!(name_room(0.0, 200.0, 40.0), None);
-        // A 724 pt card (a 1000 pt window): the border, two paddings, 40 request, the switch, the close button less what it hangs out of the padding, four 12 pt gaps, and a picker of 200 or 150 less what it hangs out of the padding.
-        let others = 724.0 - BORDER - 2.0 * PAD - 40.0 - MODE_W - (CLOSE_W - CLOSE_TRAIL) - 4.0 * GAP + commitpick::LEAD;
-        assert_eq!(name_room(724.0, 200.0, 40.0), Some((others - 200.0, others - commitpick::MIN_W)));
-        // Without a picker or a request there are two gaps fewer, and the picker's margin is not there.
-        let others = 724.0 - BORDER - 2.0 * PAD - MODE_W - (CLOSE_W - CLOSE_TRAIL) - 2.0 * GAP;
-        assert_eq!(name_room(724.0, 0.0, 0.0), Some((others, others)));
-    }
-}

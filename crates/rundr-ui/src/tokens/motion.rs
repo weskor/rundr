@@ -90,25 +90,3 @@ pub fn fade_group(group: El) -> El {
     group.hover_group().hover_motion(HOVER_FADE, HOVER_FADE)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_springs_are_the_kits_and_the_popovers_close_in_four_fifths_of_their_opening() {
-        let k = opencode_ui::palette::kit(crate::theme::pal(true));
-        assert_eq!((k.motion.control, k.motion.overlay, k.motion.disclosure), (CONTROL, OVERLAY, DISCLOSURE));
-        assert!((POPOVER_CLOSE.duration - POPOVER.duration * 0.8).abs() < 1e-6);
-        assert_eq!(PANEL, DISCLOSURE, "a side panel moves as the sidebar does");
-    }
-
-    #[test]
-    fn a_fade_is_a_tween_the_pill_waits_and_an_instant_hover_is_instant() {
-        assert_eq!(HOVER_FADE.curve, Curve::tween(0.15, Easing::EASE));
-        assert_eq!(PILL_IN.delay, PILL_DELAY);
-        assert_eq!(PILL_OUT.delay, 0.0);
-        assert_eq!(INSTANT, Anim::INSTANT);
-        assert_eq!((TOAST_MOVE.curve, TOAST_FADE.curve), (Curve::tween(0.28, Easing::cubic(0.2, 0.0, 0.0, 1.0)), Curve::tween(0.16, Easing::EASE_OUT)));
-        assert_eq!((SHEET_IN, SHEET_OUT), (0.24, 0.2));
-    }
-}

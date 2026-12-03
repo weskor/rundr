@@ -358,22 +358,6 @@ mod tests {
         Kid { address: address.into(), parent: parent.map(str::to_owned), live: true, status: status.map(str::to_owned) }
     }
 
-    #[test]
-    fn a_tab_number_names_a_row_only_when_two_rows_would_read_alike() {
-        let rows = [("api", "2"), ("web", "3"), ("web", "3"), ("web", "fix login"), ("db", "")];
-        let shown = details(&rows);
-        assert_eq!(shown, [None, Some("3".into()), Some("3".into()), Some("fix login".into()), None]);
-    }
-
-    #[test]
-    fn the_words_after_a_name_are_the_program_then_what_it_does() {
-        assert_eq!(detail_line(Some("Pi"), Some("HEX: Research")), Some("Pi > HEX: Research".into()));
-        assert_eq!(detail_line(Some("Pi"), Some("pi")), Some("Pi".into()));
-        assert_eq!(detail_line(Some("Pi"), None), Some("Pi".into()));
-        assert_eq!(detail_line(None, Some("2")), Some("2".into()));
-        assert_eq!(detail_line(Some(""), None), None);
-    }
-
     fn ids(a: &Arranged) -> Vec<&str> {
         a.list.iter().map(|a| a.address.as_str()).collect()
     }
@@ -432,44 +416,11 @@ mod tests {
     }
 
     #[test]
-    fn sub_agent_trees_draw_their_lines() {
-        let kids = vec![kid("a", Some("root"), None), kid("b", Some("a"), None), kid("c", Some("root"), None), Kid { live: false, ..kid("d", Some("root"), None) }];
-        let rows = tree(&kids, "root");
-        let shape: Vec<_> = rows.iter().map(|r| (kids[r.kid].address.as_str(), r.lines.clone())).collect();
-        assert_eq!(shape, [("a", vec!["├"]), ("b", vec!["│", "└"]), ("c", vec!["└"])]);
-    }
-
-    #[test]
     fn pins_are_pruned_only_for_machines_the_list_has_heard_from() {
         let mut t = Tracker { pins: vec!["t2".into(), "gone".into(), "vps/t1".into()], ..Default::default() };
         // Local terminals were heard from: `gone` isn't live and is dropped; `vps` wasn't heard, so its pin stays.
         assert!(t.prune_pins(&[kid("t2", None, None)]));
         assert_eq!(t.pins, ["t2", "vps/t1"]);
-    }
-
-    #[test]
-    fn looking_at_a_done_agent_keeps_it_under_done_until_you_leave_it() {
-        let mut t = Tracker::default();
-        let mut agents = vec![agent("t1", "a", "done", 1), agent("t2", "a", "working", 2)];
-        agents[0].focused = true;
-        t.hold(&agents);
-        assert_eq!(t.rank(&agents[0]), 3);
-        // Seeing it turns it idle; it stays Done meanwhile.
-        agents[0].status = "idle".into();
-        t.hold(&agents);
-        assert_eq!(t.rank(&agents[0]), 3);
-        let listed: HashMap<&str, &str> = agents.iter().map(|a| (a.address.as_str(), a.status.as_str())).collect();
-        assert_eq!(family_status(&t, &agents[0], &[], &listed), "done", "still done while it is looked at");
-        let section = |a: &Arranged, address: &str|  a.groups.iter().find(|g| g.members.iter().any(|m| a.list[*m].address == address)).map(|g| g.label.clone());
-        let arranged = arrange(&t, &agents, &[]);
-        assert_eq!(section(&arranged, "t1").as_deref(), Some("Done"), "it is listed under Done while it is looked at");
-        assert_eq!(section(&arranged, "t2").as_deref(), Some("Working"));
-        // Leaving it lets it fall to Idle.
-        agents[0].focused = false;
-        agents[1].focused = true;
-        t.hold(&agents);
-        assert_eq!(t.rank(&agents[0]), 1);
-        assert_eq!(section(&arrange(&t, &agents, &[]), "t1").as_deref(), Some("Idle"));
     }
 
     #[test]

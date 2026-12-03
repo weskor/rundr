@@ -9,8 +9,8 @@
 //! ```
 //!
 //! `--story NAME` is `--scene story` for the story `NAME` (the scene [`scene`] reads the name from the arguments), so every flag a scene takes works: `--snap`, `--tree`, `--script`,
-//! `--size`, `--scale`, `--at`. A story is for looking: no test compares its pixels. One test (`tests::every_story_draws_in_both_themes`) draws every story in both themes and fails on a
-//! panic or an empty stage; another holds the list to [`ORDER`], the file `app/src/stories/ORDER`, which `scripts/check-stories.sh` checks against `--list-stories` too, so a story
+//! `--size`, `--scale`, `--at`. A story is for looking: no test compares its pixels. The smoke test (`smoke_tests`) draws every story and every scene in both themes and fails on a
+//! panic or an empty frame; `scripts/look.sh` renders them to look at; another test holds the list to [`ORDER`], the file `app/src/stories/ORDER`, which `scripts/check-stories.sh` checks against `--list-stories` too, so a story
 //! cannot be added, renamed or dropped without the order file saying so.
 //!
 //! A story is a [`Story`]: its name, its group, a line on what it shows, the scene its state starts from (a component that draws a part of the Changes view needs that view's data), and
@@ -22,6 +22,8 @@ mod overlays;
 mod review;
 mod status;
 pub(crate) mod tools;
+#[cfg(test)]
+mod smoke_tests;
 #[cfg(test)]
 mod tests;
 

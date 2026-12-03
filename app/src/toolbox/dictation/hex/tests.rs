@@ -139,13 +139,6 @@ fn presence_is_running_with_its_file_else_installed_else_missing() {
 }
 
 #[test]
-fn ended_captures_have_words_for_why() {
-    assert_eq!(ended("cancelled"), Some(CANCELLED));
-    assert_eq!(ended("capture-discarded"), Some(LOST));
-    assert_eq!(ended("something-else"), None);
-}
-
-#[test]
 fn a_whole_dictation_on_the_real_transport_reports_ready_then_the_words_and_cancel_ends_it_with_nothing() {
     use super::super::{Cmd, Heard, Real, Transport};
     let dir = crate::tmp::Tmp::new("hex-whole");

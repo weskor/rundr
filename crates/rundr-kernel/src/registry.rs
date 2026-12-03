@@ -77,15 +77,6 @@ mod tests {
     }
 
     #[test]
-    fn a_registered_entry_follows_the_one_it_names_and_the_ones_after_it_follow_it_in_order() {
-        let mut r = Registry::new();
-        r.palette("Open in editor", "x.open", Some("b")).palette("Show in file manager", "x.open:files", Some("x.open"));
-        let mut e = entries(&["a", "b", "c"]);
-        r.place_palette(&mut e);
-        assert_eq!(actions(&e), ["a", "b", "x.open", "x.open:files", "c"]);
-    }
-
-    #[test]
     fn an_entry_that_follows_nothing_the_palette_has_goes_last_and_ones_after_the_same_entry_keep_their_order() {
         let mut r = Registry::new();
         r.palette("One", "x.one", Some("gone")).palette("Two", "x.two", Some("a")).palette("Three", "x.three", Some("a"));

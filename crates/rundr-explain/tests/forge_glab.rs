@@ -1,6 +1,7 @@
 //! How `glab` is asked and how its answers are read: the project and the host named in every call, paging, the output cap, a fork's merge
 //! request, the login variables, the failure kinds, `glab auth status`. `glab` and `gh` are the shim of `tests/common/shim.rs`; what they print is
 //! mostly t3code's fixtures (`tests/fixtures/glab/ORIGIN.md`). Every call is read by `assert_read_only`.
+#[path = "all/common/mod.rs"]
 mod common;
 
 use std::ffi::OsString;

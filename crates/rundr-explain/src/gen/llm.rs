@@ -323,6 +323,22 @@ pub(super) const PREFLIGHT_TIMEOUT: Duration = Duration::from_secs(20);
 pub(super) const PREFLIGHT_MAX_BYTES: usize = 1024 * 1024;
 /// SIGTERM to the group first; SIGKILL to whatever is left after this long.
 const KILL_GRACE: Duration = Duration::from_secs(3);
+/// What [`set_kill_grace`] put in place of [`KILL_GRACE`], in milliseconds; 0: nothing.
+static KILL_GRACE_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// How long a process group that was sent SIGTERM has before SIGKILL: 3 s, unless [`set_kill_grace`] or the environment variable `RUNDR_EXPLAIN_KILL_GRACE_MS` (milliseconds) says
+/// otherwise. A test that waits out a model that ignores SIGTERM sets 200 ms and does not sit through three seconds each time; it changes only how long the group is given.
+pub fn kill_grace() -> Duration {
+    match KILL_GRACE_MS.load(std::sync::atomic::Ordering::Relaxed) {
+        0 => std::env::var("RUNDR_EXPLAIN_KILL_GRACE_MS").ok().and_then(|v| v.parse::<u64>().ok()).filter(|ms| *ms > 0).map_or(KILL_GRACE, Duration::from_millis),
+        ms => Duration::from_millis(ms),
+    }
+}
+
+/// Sets the grace of [`kill_grace`] for this process (`None`: the default again).
+pub fn set_kill_grace(grace: Option<Duration>) {
+    KILL_GRACE_MS.store(grace.map_or(0, |d| d.as_millis().max(1) as u64), std::sync::atomic::Ordering::Relaxed);
+}
 /// After SIGKILL, how long to wait for the pipes before giving up on a process that left the group.
 const PIPE_GRACE: Duration = Duration::from_millis(500);
 const POLL: Duration = Duration::from_millis(10);
@@ -602,7 +618,7 @@ pub(super) fn run(command: &Path, o: &RunOptions<'_>) -> Result<RunResult, Model
             }
         }
         if let Some(at) = terminated_at {
-            if killed_at.is_none() && now >= at + KILL_GRACE {
+            if killed_at.is_none() && now >= at + kill_grace() {
                 if let Some(pgid) = pgid {
                     signal_group(pgid, libc::SIGKILL);
                 }

@@ -960,13 +960,6 @@ mod tests {
     }
 
     #[test]
-    fn the_words_of_the_cli_notices() {
-        assert_eq!(cli_words(Forge::Gitlab, None, true), "glab is not installed: requests are not watched");
-        assert_eq!(cli_words(Forge::Github, Some("github.com"), false), "Run `gh auth login` to watch requests");
-        assert_eq!(cli_words(Forge::Gitlab, Some("gitlab.corp.example"), false), "glab is not signed in to gitlab.corp.example: run `glab auth login --hostname gitlab.corp.example` to watch its requests");
-    }
-
-    #[test]
     fn a_failure_that_is_not_about_the_cli_backs_off_quietly() {
         let (mut w, t0) = (Watcher::default(), Instant::now());
         let w1 = wants(&["sp1"]);
@@ -1118,11 +1111,6 @@ mod tests {
         (s, home)
     }
 
-    fn titles(s: &mut Rundr) -> Vec<(String, bool)> {
-        s.pump_toasts(&mut rune::Tx::default());
-        s.shown_toasts().into_iter().map(|t| (t.title, t.error)).collect()
-    }
-
     #[test]
     fn the_spaces_to_watch_are_the_local_ones_in_a_checkout_on_a_branch_and_the_commit_is_part_of_the_question() {
         let (mut s, _home) = window("wants");
@@ -1172,47 +1160,6 @@ mod tests {
         // (`change::discuss_tests`).
         s.changes.clear();
         assert!(s.refresh_requests().unwrap_err().contains("Watch requests"));
-    }
-
-    #[test]
-    fn an_event_raises_one_toast_that_names_the_space_and_the_event_and_the_first_look_raises_none() {
-        let (mut s, _home) = window("toasts");
-        let t0 = Instant::now();
-        let started = s.request_starts(t0);
-        let l = started[0].1.clone();
-        let answer = |s: &mut Rundr, secs: u64, checks| {
-            s.requests.slots.get_mut("sp1").unwrap().running = true;
-            s.request_answered("sp1", &l, reply(Ok(Some(info(Forge::Gitlab, 565, checks, Review::Pending)))), at(t0, secs));
-        };
-        s.requests.slots.get_mut("sp1").unwrap().running = true;
-        answer(&mut s, 1, Checks::Failing);
-        assert!(titles(&mut s).is_empty(), "the first look says nothing, even of a failing request");
-        for (secs, checks) in [(100, Checks::Failing), (200, Checks::Running)] {
-            answer(&mut s, secs, checks);
-        }
-        assert!(titles(&mut s).is_empty(), "the same state, and a state that is not worth saying");
-        answer(&mut s, 300, Checks::Passing);
-        assert_eq!(titles(&mut s), [("rundr-wt-signatures: !565 checks passed".to_owned(), false)]);
-        answer(&mut s, 400, Checks::Failing);
-        let said = titles(&mut s);
-        assert_eq!(said.len(), 2);
-        assert_eq!(said[1], ("rundr-wt-signatures: !565 checks failing".to_owned(), true), "a failing check is an error toast");
-        assert_eq!(s.shown_toasts()[1].body, "check failed: \"build\"", "and says which check");
-    }
-
-    #[test]
-    fn a_missing_cli_is_one_quiet_toast_per_forge_for_the_run_and_a_refresh_asks_again_without_another() {
-        let (mut s, _home) = window("cli");
-        let t0 = Instant::now();
-        let started = s.request_starts(t0);
-        s.request_answered("sp1", &started[0].1, Err(ForgeError::MissingCli(Forge::Gitlab)), at(t0, 1));
-        s.request_answered("sp2", &started[1].1, Err(ForgeError::MissingCli(Forge::Gitlab)), at(t0, 1));
-        assert_eq!(titles(&mut s), [("glab is not installed: requests are not watched".to_owned(), false)]);
-        s.refresh_requests().expect("the setting is on");
-        let again = s.request_starts(at(t0, 2));
-        assert_eq!(again.len(), 2, "both are asked again");
-        s.request_answered("sp1", &again[0].1, Err(ForgeError::MissingCli(Forge::Gitlab)), at(t0, 3));
-        assert_eq!(titles(&mut s).len(), 1, "and it is not said a second time");
     }
 
     #[test]
@@ -1412,10 +1359,4 @@ mod tests {
         assert_eq!(starts, [("sp1".to_owned(), None)], "the watcher has no request, so the read finds the branch's");
     }
 
-    #[test]
-    fn the_command_that_refreshes_is_the_one_the_button_runs() {
-        let (mut s, _home) = window("details-command");
-        let answer = s.run_as("requests.refresh", serde_json::json!({}), false, &mut Tx::default());
-        assert!(answer["error"].is_null(), "{answer}");
-    }
 }

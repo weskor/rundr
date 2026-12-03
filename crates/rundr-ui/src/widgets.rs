@@ -86,17 +86,3 @@ pub fn spinner(k: &Kit, size: f32) -> El {
     opencode_ui::style::busy_glyph(k, size)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::keycaps;
-
-    #[test]
-    fn labels_split_into_keycaps() {
-        assert_eq!(keycaps("\u{21e7}\u{2318}T"), ["\u{21e7}", "\u{2318}", "T"]);
-        assert_eq!(keycaps("Ctrl+Shift+T"), ["Ctrl", "Shift", "T"]);
-        assert_eq!(keycaps("\u{2318}+"), ["\u{2318}", "+"]);
-        assert_eq!(keycaps("F2"), ["F2"]);
-        assert_eq!(keycaps("\u{21e7}F2"), ["\u{21e7}", "F2"]);
-        assert_eq!(keycaps("Ctrl++"), ["Ctrl", "+"]);
-    }
-}

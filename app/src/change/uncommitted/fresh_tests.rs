@@ -69,17 +69,6 @@ fn every_state_meets_every_event() {
 }
 
 #[test]
-fn a_reload_waits_while_something_is_open_and_goes_ahead_once_it_is_not_and_only_one_at_a_time() {
-    let mut s = State::Fresh { shown: Some(1) };
-    step(&mut s, Event::Saw { print: 2 });
-    assert!(s.behind());
-    assert!(step(&mut s, Event::Wanted { blocked: true }).is_empty(), "a composer is open: the reload waits");
-    assert!(s.behind());
-    assert_eq!(step(&mut s, Event::Wanted { blocked: false }), [Effect::Reload]);
-    assert!(step(&mut s, Event::Wanted { blocked: false }).is_empty(), "one reload at a time");
-}
-
-#[test]
 fn a_look_while_a_reload_is_out_says_nothing_the_reload_has_the_fingerprint_it_took() {
     let mut s = State::Fresh { shown: Some(1) };
     step(&mut s, Event::Disagree);

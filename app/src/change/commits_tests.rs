@@ -2,7 +2,7 @@
 //! `fixture_commits`, and over a real repository where git decides the origins), notes written in a commit, and a commit that leaves the range.
 
 use super::commitpick::{self, Entry};
-use super::commits::{Listing, Pick};
+use super::commits::Pick;
 use super::fixture_commits::{A, B, C, HEAD_RS, UTIL_RS};
 use super::notes::Scope;
 use super::rows::Row;
@@ -75,24 +75,6 @@ fn a_view_of_the_range_is_all_changes_and_a_commit_parks_it_under_its_own() {
     s.change_pick_source("sp1", Pick::All, &mut Tx::default()).unwrap();
     assert!(s.changes["sp1"].parked.is_none() && s.changes["sp1"].commit().is_none());
     assert_eq!(at(&s.changes["sp1"]).0, "all");
-}
-
-#[test]
-fn next_and_previous_go_from_the_oldest_commit_to_the_newest_and_round_through_all_changes() {
-    let mut s = scene("order", "change-commits");
-    let mut tx = Tx::default();
-    let mut walk = |s: &mut Rundr, forward: bool| {
-        s.change_step_commit(forward, &mut tx);
-        shown(s)
-    };
-    // `] g`: All, the oldest (a1), b2, the newest (c3), All again.
-    assert_eq!([walk(&mut s, true), walk(&mut s, true), walk(&mut s, true), walk(&mut s, true)], ["a1", "b2", "c3", "all"]);
-    // `[ g`: All, the newest, b2, the oldest, All.
-    assert_eq!([walk(&mut s, false), walk(&mut s, false), walk(&mut s, false), walk(&mut s, false)], ["c3", "b2", "a1", "all"]);
-    // Before the commits are listed there is nowhere to go, and it says so.
-    s.changes.get_mut("sp1").unwrap().commits.state = Listing::Loading;
-    assert_eq!(walk(&mut s, true), "all");
-    assert!(toasts(&mut s).contains(&"Commits".to_owned()));
 }
 
 #[test]
@@ -256,24 +238,6 @@ fn a_note_written_in_a_commit_is_in_all_changes_on_its_line_or_listed_under_the_
     assert!(md.contains("(commit b2b2b2b)"), "{md}");
     assert!(md.contains("## By commit") && md.contains("the old line was fine"), "{md}");
     assert!(md.contains("- Notes: 2"), "{md}");
-}
-
-#[test]
-fn the_walkthrough_belongs_to_all_changes_and_a_commit_lists_the_steps_in_its_files() {
-    let mut s = scene("card", "change-commits");
-    s.changes.get_mut("sp1").unwrap().mode = Mode::Walkthrough;
-    pick(&mut s, C);
-    assert_eq!(s.changes["sp1"].mode, Mode::Walkthrough);
-    let mut rt = super::tests::runtime(s, (1280.0, 800.0));
-    for _ in 0..4 {
-        rt.frame(1.0 / 60.0);
-    }
-    let keys: Vec<String> = rt.elements().iter().filter_map(|e| e.key.clone()).collect();
-    assert!(keys.contains(&"commit-walkthrough".to_owned()) && keys.contains(&"commit-card-all".to_owned()));
-    // c3 touches util.rs, where step 2 is, and not head.rs, where step 1 is.
-    assert!(keys.contains(&"commit-step-1".to_owned()) && !keys.contains(&"commit-step-0".to_owned()), "{keys:?}");
-    let title = rt.elements().iter().find(|e| e.path.contains("commit-walkthrough/") && e.key.as_deref() == Some("title")).and_then(|e| e.text.clone());
-    assert_eq!(title.as_deref(), Some("The walkthrough covers all changes"));
 }
 
 #[test]

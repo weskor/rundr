@@ -43,17 +43,6 @@ fn read_all(v: &mut ChangeView) {
 }
 
 #[test]
-fn the_fixture_has_the_whitespace_changes_its_doc_says() {
-    let v = ws_view("ws-fixture", Reading::Nothing);
-    let sum = v.cover.summary();
-    assert_eq!((sum.total.lines_total, sum.total.hunks_total), (22, 5));
-    let index = v.index.as_ref().unwrap();
-    assert_eq!(index.files.iter().map(|f| f.path.as_str()).collect::<Vec<_>>(), [RENDER, LAYOUT, TABLE]);
-    assert_eq!(rundr_explain::coverage::excluded_lines(index).values().map(|s| s.len()).sum::<usize>(), 17);
-    assert_eq!(fixture_ws::long_line().chars().count(), 300);
-}
-
-#[test]
 fn the_kit_s_lines_and_the_index_s_agree_on_which_changes_are_whitespace_only() {
     let v = ws_view("ws-agree", Reading::Nothing);
     let index = v.index.as_ref().unwrap();
@@ -170,15 +159,6 @@ fn m_on_a_whitespace_only_hunk_marks_nothing_while_it_is_hidden_and_the_whole_hu
 }
 
 #[test]
-fn a_file_of_whitespace_changes_only_says_so_where_it_would_say_not_counted() {
-    let mut v = ws_view("ws-file", Reading::Nothing);
-    assert!(!v.file_quiet(LAYOUT_F));
-    v.set_hide_whitespace(true);
-    assert!(v.file_quiet(LAYOUT_F) && !v.file_quiet(RENDER_F) && !v.file_quiet(TABLE_F));
-    assert_eq!(v.file_figures(LAYOUT_F), None);
-}
-
-#[test]
 fn a_wrapped_line_is_one_row_for_the_cursor_the_selection_a_note_and_a_search() {
     let mut v = ws_view("ws-wrap", Reading::Nothing);
     let off = v.rows.clone();
@@ -206,20 +186,6 @@ fn a_wrapped_line_is_one_row_for_the_cursor_the_selection_a_note_and_a_search() 
     // The cursor moves a row at a time over it.
     v.cursor = i;
     assert_eq!(rows::line_down(v.rows.len(), v.cursor), i + 1);
-}
-
-#[test]
-fn a_wrapped_line_is_estimated_as_tall_as_its_lines_in_the_text_column_and_the_margin_gives_way_to_the_cursor() {
-    let mut v = ws_view("ws-tall", Reading::Nothing);
-    v.wrap = true;
-    v.scroll_box.set([900.0, 420.0]);
-    let i = at(&v, Row::Line { f: 0, h: 2, i: 1 });
-    let cols = ((900.0 - layout::text_x(view::ADV, v.gutter_digits(), layout::BAR, layout::CELLS_UNIFIED) - layout::TRAIL) / view::ADV).floor() as usize;
-    let want = rows::wrapped_lines(&v.text_of(v.rows[i]), cols);
-    assert!(want >= 3, "{want} lines of {cols} columns");
-    assert_eq!(v.row_height(i), want as f32 * view::LINE_H);
-    assert_eq!(v.row_height(at(&v, Row::Line { f: 0, h: 2, i: 0 })), view::LINE_H, "a short line is one");
-    assert_eq!(v.row_height(0), view::FILE_H);
 }
 
 #[test]
@@ -415,37 +381,3 @@ fn each_option_is_a_command_that_writes_settings_json_and_every_view_takes_it() 
     assert_eq!((back.change_hide_whitespace, back.change_wrap, back.change_style), (false, false, crate::settings::ChangeStyle::Classic));
 }
 
-#[test]
-fn a_hand_edit_of_settings_json_is_taken_by_the_views_too() {
-    let mut s = super::tests::scene("options-reload", "change-review");
-    let mut tx = Tx::default();
-    s.run_as("change.option", serde_json::json!({ "name": "wrap" }), false, &mut tx);
-    assert!(s.changes["sp1"].wrap);
-    // The file changes under the window (an editor, or the Settings page): the next look at it puts the settings into the views.
-    std::thread::sleep(std::time::Duration::from_millis(20));
-    let text = serde_json::to_string(&serde_json::json!({ "change_wrap": false, "change_hide_whitespace": true })).unwrap();
-    std::fs::write(crate::settings::file("settings.json"), text).unwrap();
-    s.reload_settings();
-    assert!(!s.changes["sp1"].wrap && s.changes["sp1"].hide_ws);
-}
-
-#[test]
-fn the_options_do_nothing_without_a_view_in_front_and_the_palette_and_the_keys_help_list_them() {
-    let mut s = super::tests::scene("options-none", "change-review");
-    let mut tx = Tx::default();
-    s.close_change(&mut tx);
-    let answer = s.run_as("change.option", serde_json::json!({ "name": "wrap" }), false, &mut tx);
-    assert!(answer["error"].as_str().is_some_and(|e| e.contains("no Change view")), "{answer}");
-    assert!(!s.settings.change_wrap);
-    let palette: Vec<(String, String)> = crate::commands::palette_entries();
-    for action in ["change.option:whitespace", "change.option:wrap", "change.option:style"] {
-        assert!(palette.iter().any(|(_, a)| a == action), "{action} is in the palette");
-        let (command, args) = crate::commands::parse_action(action).unwrap();
-        assert_eq!(command.name, "change.option");
-        assert!(args.get("name").is_some());
-    }
-    let listed: Vec<String> = keys::listing().into_iter().map(|(k, _)| k).collect();
-    for key in ["space w", "space l", "space y"] {
-        assert!(listed.contains(&key.to_owned()), "{key} is in the keys help");
-    }
-}

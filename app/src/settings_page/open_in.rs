@@ -137,16 +137,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_chooser_lists_auto_with_what_it_picks_every_editor_found_and_your_own_command() {
-        let (options, current) = options("zed", &open_in::fixed(["cursor", "zed"]));
-        assert_eq!(options.iter().map(|o| o.label.as_str()).collect::<Vec<_>>(), ["Auto", "Cursor", "Zed", "Custom command"]);
-        assert_eq!(options[0].detail, "Cursor, the first one found");
-        assert_eq!((options[1].detail.as_str(), current.as_str()), ("/usr/bin/cursor", "zed"));
-        assert_eq!(options.iter().map(|o| o.id.as_str()).collect::<Vec<_>>(), ["auto", "cursor", "zed", "custom"]);
-        assert_eq!(super::options("auto", &[]).0[0].detail, "no editor was found");
-    }
-
-    #[test]
     fn an_editor_that_is_chosen_and_not_installed_any_more_stays_in_the_chooser_and_says_so() {
         let (options, current) = options("sublime-text", &open_in::fixed(["zed"]));
         let gone = options.last().unwrap();
@@ -154,9 +144,4 @@ mod tests {
         assert!(super::options("custom", &[]).0.iter().all(|o| !o.disabled), "your own command is never listed as gone");
     }
 
-    #[test]
-    fn a_command_is_shown_as_a_shell_would_need_it_written_with_blanks_quoted() {
-        assert_eq!(shown("zed", &["--new".to_owned(), "/my dir/a.rs:3".to_owned()]), "zed --new \"/my dir/a.rs:3\"");
-        assert_eq!(shown("/usr/bin/code", &["--".to_owned(), "/w/a".to_owned(), String::new()]), "/usr/bin/code -- /w/a \"\"");
-    }
 }

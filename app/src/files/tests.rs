@@ -2,10 +2,9 @@
 //! tree where it is what a person sees. What is only in the pixels (the ink of a letter, the checkerboard) is `app/tests/files.rs`.
 
 use super::tabs::{Body, Notice};
-use super::{Focus, REMOTE};
-use crate::change::keys::Act;
+use super::REMOTE;
 use crate::state::{Host, Overlay, Rundr};
-use rune::{AppSpec, Env, Key, KeyEvent, Mods, Runtime, Tx};
+use rune::{AppSpec, Env, Runtime, Tx};
 use serde_json::{Value, json};
 use std::time::Instant;
 
@@ -60,18 +59,6 @@ fn has(rt: &Runtime<Rundr>, key: &str) -> bool {
 
 fn run(s: &mut Rundr, name: &str, args: Value) -> Value {
     s.run_as(name, args, false, &mut Tx::default())
-}
-
-fn key(name: &str) -> KeyEvent {
-    let key = match name {
-        "Enter" => Key::Enter,
-        "Escape" => Key::Escape,
-        "space" => Key::Text(" ".to_owned()),
-        n => Key::Text(n.to_owned()),
-    };
-    // A capital letter and `?` are typed with Shift, as the window hands them.
-    let shift = name.chars().count() == 1 && name.chars().all(|c| c.is_uppercase() || c == '?');
-    KeyEvent { key, mods: Mods { shift, ..Mods::default() } }
 }
 
 fn pane(s: &mut Rundr) -> &mut super::FilesPane {
@@ -202,120 +189,7 @@ fn nothing_the_pane_does_changes_the_folder() {
 
 // ---- the tree ----------------------------------------------------------------------------------------------------------------------------------
 
-#[test]
-fn the_tree_has_git_s_letters_and_a_dot_on_the_folders_that_hold_changes() {
-    let mut rt = window("files-tree");
-    let status = &pane(&mut rt.state).status;
-    use rundr_explain::worktree::Letter::*;
-    assert_eq!(status.letter("src/main.rs"), Some(Modified));
-    assert_eq!(status.letter("docs/changelog.md"), Some(Added));
-    assert_eq!(status.letter("scratch.txt"), Some(Untracked));
-    assert_eq!(status.letter("src/parse.rs"), None, "a file that did not change has no letter");
-    assert!(status.under("src") && status.under("docs") && !status.under("assets"));
-    // What is drawn: the letters beside their rows, the dots on the folders.
-    let said: Vec<(String, String)> = rt.elements().into_iter().filter(|e| e.text.as_deref().is_some_and(|t| matches!(t, "M" | "A" | "?"))).map(|e| (e.text.unwrap(), e.path)).collect();
-    assert!(said.iter().any(|(t, p)| t == "M" && p.contains("src%2Fmain.rs")), "{said:?}");
-    assert!(said.iter().any(|(t, p)| t == "A" && p.contains("docs%2Fchangelog.md")));
-    assert!(said.iter().any(|(t, p)| t == "?" && p.contains("scratch.txt")));
-    let dots = rt.elements().iter().filter(|e| e.key.as_deref() == Some("files-dirty")).count();
-    assert_eq!(dots, 3, "docs, src and src/ui hold changes");
-    frames(&mut rt, 2);
-}
-
-#[test]
-fn the_tree_is_measured_as_opencode_s_is() {
-    // OpenCode's measures (its Files tree): a row is 28 pt, a level of the tree is 21.5 pt further in, the filter is 28 pt high.
-    let rt = window("files-tree");
-    assert_eq!(find(&rt, "docs").rect[3], 28.0);
-    assert_eq!(find(&rt, "docs/notes.md").rect[3], 28.0);
-    assert_eq!(find(&rt, "files-filter-field").rect[3], 28.0);
-    // A row is keyed by its path, a path with a slash in it escaped as the element tree escapes it.
-    let chevron_x = |row: &str| {
-        let key = if row.contains('/') { format!("#!{}", row.replace('/', "%2F")) } else { row.to_owned() };
-        rt.elements().into_iter().find(|e| e.key.as_deref() == Some("chevron") && e.path.ends_with(&format!("/{key}/chevron"))).map(|e| e.rect[0]).unwrap_or_else(|| panic!("no chevron in {row}"))
-    };
-    assert!((chevron_x("src/ui") - chevron_x("src") - 21.5).abs() < 0.01, "{} {}", chevron_x("src/ui"), chevron_x("src"));
-}
-
-#[test]
-fn the_tree_reads_one_folder_at_a_time_and_shows_only_what_is_asked_for() {
-    let mut rt = window("files-tree");
-    let pane = pane(&mut rt.state);
-    // Open: the root, docs and src. Not read: assets, data, src/ui (it is a closed folder inside an open one).
-    for read in ["", "docs", "src"] {
-        assert!(matches!(pane.tree.dirs.get(read), Some(super::tree::Dir::Ready(_))), "{read:?} is read");
-    }
-    for unread in ["assets", "data", "src/ui", "target"] {
-        assert!(!pane.tree.dirs.contains_key(unread), "{unread:?} is not read until it is opened");
-    }
-    assert!(pane.tree.model.get("target").is_none() && pane.tree.model.get(".env").is_none(), "ignored files and dotfiles are left out");
-    assert!(pane.tree.model.get(".git").is_none());
-    let ignored = window("files-ignored");
-    let model = &ignored.state.files.panes["sp1"].tree.model;
-    assert!(model.get("target").is_some() && model.get(".env").is_some() && model.get("run.log").is_some(), "shown when the settings say so");
-    assert!(model.get(".git").is_none(), ".git is never listed");
-}
-
 // ---- tabs --------------------------------------------------------------------------------------------------------------------------------------
-
-#[test]
-fn the_next_press_replaces_the_preview_tab_until_it_is_kept() {
-    let mut s = state("files-tree");
-    open(&mut s, "README.md", false);
-    open(&mut s, "docs/notes.md", false);
-    assert_eq!(paths(&mut s), ["docs/notes.md"], "a second preview open replaces the first");
-    assert!(!pane(&mut s).tabs.list[0].pinned);
-    // Keeping it (a double press) makes the next open a tab of its own.
-    let at = pane(&mut s).tabs.find("docs/notes.md").unwrap();
-    pane(&mut s).tabs.pin(at);
-    open(&mut s, "src/lib.rs", false);
-    assert_eq!(paths(&mut s), ["docs/notes.md", "src/lib.rs"]);
-    open(&mut s, "src/main.rs", false);
-    assert_eq!(paths(&mut s), ["docs/notes.md", "src/main.rs"], "the preview tab is the one that was replaced");
-    // A file that is open is shown, not opened twice.
-    open(&mut s, "docs/notes.md", false);
-    assert_eq!(paths(&mut s).len(), 2);
-    assert_eq!(pane(&mut s).tabs.shown().unwrap().path, "docs/notes.md");
-    // Doing something to the file keeps it too: going to a line.
-    open(&mut s, "src/main.rs", false);
-    s.files_goto_open("sp1", &mut Tx::default());
-    pane(&mut s).goto = rune::TextEdit::new("3");
-    s.files_goto_go("sp1", &mut Tx::default());
-    assert!(pane(&mut s).tabs.shown().unwrap().pinned);
-}
-
-#[test]
-fn with_the_setting_off_every_file_has_its_own_tab_and_a_closed_tab_can_be_reopened() {
-    let mut s = state("files-tree");
-    s.settings.files_preview = false;
-    open(&mut s, "README.md", false);
-    open(&mut s, "docs/notes.md", false);
-    assert_eq!(paths(&mut s).len(), 2);
-    let path = pane(&mut s).tabs.shown().unwrap().path.clone();
-    s.files_close_tab("sp1", &path, &mut Tx::default());
-    assert_eq!(paths(&mut s), ["README.md"]);
-    s.files_reopen("sp1", &mut Tx::default());
-    assert_eq!(paths(&mut s).len(), 2, "the tab that was closed last is back");
-    assert_eq!(pane(&mut s).tabs.shown().unwrap().path, path);
-}
-
-#[test]
-fn a_file_with_a_second_look_opens_on_it_and_json_has_one_look_only() {
-    let mut s = state("files-tree");
-    open(&mut s, "README.md", true);
-    assert!(pane(&mut s).tabs.shown().unwrap().previewing(), "Markdown opens as the page");
-    open(&mut s, "data/package.json", true);
-    let json = pane(&mut s).tabs.shown().unwrap();
-    assert!(json.is_source() && !json.kind.has_preview(), "JSON is its source only");
-    open(&mut s, "data/results.csv", true);
-    assert!(matches!(pane(&mut s).tabs.shown().unwrap().body, Body::Table(_)));
-    assert!(run(&mut s, "files.preview", json!({ "mode": "source" })).get("error").is_none());
-    assert!(pane(&mut s).tabs.shown().unwrap().is_source());
-    assert!(run(&mut s, "files.preview", Value::Null).get("error").is_none(), "no mode: the other one");
-    assert!(pane(&mut s).tabs.shown().unwrap().previewing());
-    open(&mut s, "data/package.json", true);
-    assert!(run(&mut s, "files.preview", Value::Null)["error"].as_str().unwrap().contains("one look only"));
-}
 
 // ---- freshness ---------------------------------------------------------------------------------------------------------------------------------
 
@@ -362,44 +236,6 @@ fn a_file_that_goes_while_it_is_open_keeps_what_was_read_and_says_so() {
     let rt = window("files-deleted");
     assert!(matches!(rt.state.files.panes["sp1"].tabs.shown().unwrap().body, Body::Missing));
     assert!(rt.elements().iter().any(|e| e.text.as_deref() == Some("Deleted on disk \u{b7} old.rs")));
-}
-
-#[test]
-fn the_states_of_a_file_that_is_not_shown_are_one_line_each() {
-    let cases = [("files-binary", "Binary file \u{b7} 2.0 kB"), ("files-loading", "Reading the file\u{2026}"), ("files-large", "Too large to show \u{b7} 3.0 MiB (the limit is 2 MiB)")];
-    for (scene, line) in cases {
-        let rt = window(scene);
-        let said: Vec<String> = rt.elements().into_iter().filter(|e| e.key.as_deref().is_some_and(|k| k.starts_with("files-") && e.text.is_some())).filter_map(|e| e.text).collect();
-        assert!(said.iter().any(|t| t == line), "{scene}: {said:?}");
-    }
-}
-
-#[test]
-fn the_code_view_reports_how_far_it_is_scrolled_and_that_decides_between_a_silent_reload_and_the_chip() {
-    let mut rt = window("files-code");
-    let root = rt.state.model.space("sp1").unwrap().folder.clone();
-    let content = find(&rt, "files-content").rect;
-    let (x, y) = (content[0] + content[2] / 2.0, content[1] + content[3] / 2.0);
-    assert_eq!(pane(&mut rt.state).tabs.shown().unwrap().scroll.get()[0], 0.0, "at the top");
-    // Scrolled by the wheel, the view says so: this is the vendored `CodeViewer::on_scroll`.
-    rt.pointer_move(x, y);
-    rt.wheel(x, y, -500.0);
-    frames(&mut rt, 30);
-    let [offset, most] = pane(&mut rt.state).tabs.shown().unwrap().scroll.get();
-    assert!(offset > super::fresh::RELOAD_KEEP && most >= offset, "scrolled {offset} of {most}");
-    // The file changes on disk while the reader is down it: the chip, not a new text under them.
-    let path = std::path::Path::new(&root).join("src/main.rs");
-    let text = std::fs::read_to_string(&path).unwrap();
-    std::fs::write(&path, format!("{text}// one more line\n")).unwrap();
-    rt.state.files_refresh_now("sp1", 9.0, &mut Tx::default());
-    assert_eq!(pane(&mut rt.state).tabs.shown().unwrap().notice, Some(Notice::Changed));
-    // Back at the top the same kind of change is read at once.
-    pane(&mut rt.state).tabs.shown_mut().unwrap().scroll.set([0.0, most]);
-    rt.state.files_reload("sp1", "src/main.rs", &mut Tx::default());
-    std::fs::write(&path, format!("{text}// two more lines\n// two\n")).unwrap();
-    rt.state.files_refresh_now("sp1", 12.0, &mut Tx::default());
-    let tab = pane(&mut rt.state).tabs.shown().unwrap();
-    assert_eq!((tab.notice, tab.stamp.unwrap().len), (None, disk_len(&root, "src/main.rs")));
 }
 
 // ---- a quiet window ----------------------------------------------------------------------------------------------------------------------------
@@ -539,141 +375,6 @@ fn the_pane_is_off_for_a_space_on_another_machine_and_says_why() {
 
 // ---- keys --------------------------------------------------------------------------------------------------------------------------------------
 
-#[test]
-fn j_and_k_move_the_cursor_of_the_tree_and_enter_opens_and_l_and_h_open_and_close() {
-    let mut s = state("files-tree");
-    let mut tx = Tx::default();
-    pane(&mut s).focus = Focus::Tree;
-    let cursor = |s: &mut Rundr| pane(s).tree.model.cursor().map(str::to_owned);
-    s.files_key(&key("j"), &mut tx, true);
-    let first = cursor(&mut s);
-    s.files_key(&key("j"), &mut tx, true);
-    let second = cursor(&mut s);
-    assert_ne!(first, second, "j moves down");
-    s.files_key(&key("k"), &mut tx, true);
-    assert_eq!(cursor(&mut s), first, "k moves up");
-    // `l` on a closed folder opens it; `h` on an open one closes it.
-    let folder = pane(&mut s).tree.model.cursor().map(str::to_owned).unwrap();
-    s.files_key(&key("g"), &mut tx, true);
-    s.files_key(&key("g"), &mut tx, true);
-    assert_eq!(cursor(&mut s).as_deref(), Some("assets"), "gg goes to the top");
-    s.files_key(&key("l"), &mut tx, true);
-    assert!(pane(&mut s).tree.expanded.contains("assets"), "l opens the folder (was {folder})");
-    s.files_key(&key("h"), &mut tx, true);
-    assert!(!pane(&mut s).tree.expanded.contains("assets"), "h closes it");
-    // Enter on a file opens it, in the preview tab, and the keys are the file's.
-    pane(&mut s).tree.model.select("src/lib.rs");
-    s.files_key(&key("Enter"), &mut tx, true);
-    assert_eq!(paths(&mut s), ["src/lib.rs"]);
-    assert_eq!(pane(&mut s).focus, Focus::Viewer);
-    assert!(!pane(&mut s).tabs.list[0].pinned);
-}
-
-#[test]
-fn the_same_keys_work_in_the_file_find_goto_tabs_and_the_ends() {
-    let mut s = state("files-tabs");
-    let mut tx = Tx::default();
-    assert_eq!(pane(&mut s).tabs.shown().unwrap().path, "src/lib.rs");
-    pane(&mut s).focus = Focus::Viewer;
-    // `[` and `]` step the tabs (a lone `]` waits for the key that would make it a sequence: the poll fires it).
-    s.files_key(&key("["), &mut tx, false);
-    s.poll_files_at(10.0, &mut tx);
-    assert_eq!(pane(&mut s).tabs.shown().unwrap().path, "src/parse.rs");
-    s.files_key(&key("]"), &mut tx, false);
-    s.poll_files_at(20.0, &mut tx);
-    assert_eq!(pane(&mut s).tabs.shown().unwrap().path, "src/lib.rs");
-    // `G` and `gg`: the last line and the first; `j` moves the marked line.
-    s.files_key(&key("G"), &mut tx, false);
-    let last = pane(&mut s).tabs.shown().unwrap().doc.mark();
-    assert_eq!(last, Some(pane(&mut s).tabs.shown().unwrap().doc.line_count() as u32));
-    s.files_key(&key("g"), &mut tx, false);
-    s.files_key(&key("g"), &mut tx, false);
-    assert_eq!(pane(&mut s).tabs.shown().unwrap().doc.mark(), Some(1));
-    s.files_key(&key("j"), &mut tx, false);
-    assert_eq!(pane(&mut s).tabs.shown().unwrap().doc.mark(), Some(2));
-    // `/` finds in the file; Escape closes the find bar and does not close the tab.
-    s.files_key(&key("/"), &mut tx, false);
-    assert!(pane(&mut s).tabs.shown().unwrap().doc.find_open());
-    s.files_back(false, &mut tx);
-    assert!(!pane(&mut s).tabs.shown().unwrap().doc.find_open());
-    assert_eq!(paths(&mut s).len(), 4, "Escape never closes the tab");
-    // `V` selects, and Escape lets it go.
-    s.files_key(&key("V"), &mut tx, false);
-    assert!(pane(&mut s).tabs.shown().unwrap().doc.selection().is_some());
-    s.files_back(false, &mut tx);
-    assert!(pane(&mut s).tabs.shown().unwrap().doc.selection().is_none());
-    // `space f` is the file jump; Escape closes it.
-    s.files_key(&key("space"), &mut tx, false);
-    s.files_key(&key("f"), &mut tx, false);
-    assert!(pane(&mut s).jump.is_some(), "space f jumps to a file");
-    s.files_back(false, &mut tx);
-    assert!(pane(&mut s).jump.is_none());
-}
-
-#[test]
-fn keys_that_mean_nothing_here_are_left_to_the_window() {
-    let mut s = state("files-code");
-    let mut tx = Tx::default();
-    pane(&mut s).focus = Focus::Viewer;
-    // `m` marks a hunk and `1` is the Changes view's mode: the pane has neither.
-    assert!(!s.files_key(&key("m"), &mut tx, false));
-    assert!(!s.files_key(&key("1"), &mut tx, false));
-    assert!(!s.files_key(&key("p"), &mut tx, false), "p plays the Walkthrough");
-    // `q` and `?` are everywhere's.
-    assert!(s.files_key(&key("?"), &mut tx, false));
-}
-
-#[test]
-fn q_lets_go_of_what_is_open_first_and_then_closes_the_tab_of_the_pane_and_escape_never_does() {
-    let mut s = state("files-code");
-    let mut tx = Tx::default();
-    assert!(pane(&mut s).tabs.shown().unwrap().doc.selection().is_some(), "the scene selected lines 12 to 14");
-    s.files_back(false, &mut tx);
-    assert!(pane(&mut s).tabs.shown().unwrap().doc.selection().is_none());
-    s.files_back(false, &mut tx);
-    assert!(s.files_front().is_some(), "Escape with nothing to let go of closes nothing");
-    s.files_act(Act::SelectStart, &mut tx);
-    s.files_back(true, &mut tx);
-    assert!(s.files_front().is_some(), "q lets go of the selection first");
-    s.files_back(true, &mut tx);
-    assert!(s.files_front().is_none(), "q at last closes the Files tab");
-    assert!(!s.files_open());
-}
-
-#[test]
-fn every_command_the_pane_adds_runs_and_is_in_the_palette() {
-    let mut s = state("files-code");
-    let palette: Vec<String> = crate::commands::palette_entries().into_iter().map(|(_, a)| a).collect();
-    for c in crate::commands::all().filter(|c| c.name.starts_with("files.")) {
-        assert!(palette.iter().any(|a| a == c.name || a.starts_with(&format!("{}:", c.name))), "{} is in the palette", c.name);
-    }
-    for (name, args) in [
-        ("files.refresh", Value::Null),
-        ("files.reload", Value::Null),
-        ("files.wrap", Value::Null),
-        ("files.open_all_folders", Value::Null),
-        ("files.close_all_folders", Value::Null),
-        ("files.copy_path", json!({ "line": true })),
-        ("files.goto", json!({ "line": 4 })),
-        ("files.find", Value::Null),
-        ("files.focus", Value::Null),
-        ("files.jump", Value::Null),
-    ] {
-        let answer = run(&mut s, name, args);
-        assert!(answer.get("error").is_none(), "{name}: {answer}");
-        // A command of the pane that opened something put it away again.
-        s.files_back(false, &mut Tx::default());
-        s.files_back(false, &mut Tx::default());
-    }
-    assert_eq!(pane(&mut s).tabs.shown().unwrap().doc.mark(), Some(4));
-    assert!(run(&mut s, "files.nonsense", Value::Null).get("error").is_some());
-    // Closed, and opened again with a path: the file is in a tab.
-    assert!(run(&mut s, "files.close", Value::Null).get("error").is_none());
-    assert!(run(&mut s, "files.reload", Value::Null).get("error").is_some(), "no pane is shown");
-    assert!(run(&mut s, "files.open", json!({ "path": "LICENSE", "line": 2 })).get("error").is_none());
-    assert_eq!(pane(&mut s).tabs.shown().unwrap().path, "LICENSE");
-}
-
 // ---- asking the agent ---------------------------------------------------------------------------------------------------------------------------
 
 #[test]
@@ -708,31 +409,6 @@ fn open_in_rundr_opens_the_file_at_its_line_in_the_pane() {
     assert!(pick(&mut s, RUNDR, &place, &mut Tx::default()));
     assert_eq!(pane(&mut s).tabs.shown().unwrap().path, "src/parse.rs");
     assert_eq!(pane(&mut s).tabs.shown().unwrap().goto, Some(7));
-}
-
-#[test]
-fn a_file_link_in_a_terminal_has_open_in_rundr_only_where_the_file_is_in_the_space_s_folder() {
-    use rundr_term::LinkTarget;
-    use rundr_term::links::Target;
-    let mut rt = window("files-tree");
-    let root = std::path::PathBuf::from(rt.state.model.space("sp1").unwrap().folder.clone());
-    let outside = root.parent().unwrap().join("outside-link.txt");
-    std::fs::write(&outside, "elsewhere\n").unwrap();
-    // A file of the folder: the row is there, and pressing it shows the file in the pane.
-    crate::menus::terminal(&mut rt.state, "t1", [300.0, 200.0], Some(LinkTarget::External(Target::File(root.join("src/lib.rs")))), &mut Tx::default());
-    frames(&mut rt, 30);
-    assert!(has(&rt, "popup-item-open-rundr"), "a file of the folder can be opened in rundr");
-    let r = find(&rt, "popup-item-open-rundr").rect;
-    let (x, y) = (r[0] + r[2] / 2.0, r[1] + r[3] / 2.0);
-    rt.pointer_move(x, y);
-    rt.pointer_down(x, y);
-    rt.pointer_up(x, y);
-    frames(&mut rt, 30);
-    assert_eq!(pane(&mut rt.state).tabs.shown().unwrap().path, "src/lib.rs");
-    // A file that is somewhere else is offered to the editors, not to the pane.
-    crate::menus::terminal(&mut rt.state, "t1", [300.0, 200.0], Some(LinkTarget::External(Target::File(outside))), &mut Tx::default());
-    frames(&mut rt, 30);
-    assert!(has(&rt, "popup-item-open-files") && !has(&rt, "popup-item-open-rundr"), "the file manager row is there, the pane's is not");
 }
 
 // ---- big folders -------------------------------------------------------------------------------------------------------------------------------

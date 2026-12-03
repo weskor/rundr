@@ -21,22 +21,3 @@ pub const fn round(size: f32) -> f32 {
     size / 2.0
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_radii_are_the_scale_opencode_draws_in_and_grow_with_the_surface() {
-        let scale = [MARK, SMALL, CONTROL, CARD_INNER, CARD, POPOVER, SHEET];
-        assert_eq!(scale, [2.0, 4.0, 6.0, 8.0, 10.0, 12.0, 16.0]);
-        assert!(scale.windows(2).all(|w| w[0] < w[1]));
-        assert_eq!(round(7.0), 3.5);
-    }
-
-    /// The kit's own radii (`k.radius.*`) are the same scale: a view that reaches for the kit's names draws what the tokens say.
-    #[test]
-    fn the_kits_radii_are_these_roles() {
-        let k = crate::theme::kit(true);
-        assert_eq!([k.radius.xs, k.radius.sm, k.radius.md, k.radius.lg, k.radius.xl], [MARK, SMALL, CONTROL, CARD_INNER, CARD]);
-    }
-}

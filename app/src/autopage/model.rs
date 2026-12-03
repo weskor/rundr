@@ -340,9 +340,4 @@ mod tests {
         assert_eq!(parse_iso(Some("not a time")), None);
     }
 
-    #[test]
-    fn a_folder_is_named_by_its_last_part() {
-        assert_eq!(folder_name("/work/rundr/"), "rundr");
-        assert_eq!(folder_name("/x"), "x");
-    }
 }

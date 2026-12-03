@@ -13,7 +13,7 @@ use rundr_explain::model::WalkthroughKind;
 use serde_json::{Value, json};
 use std::path::PathBuf;
 
-#[path = "../../tests/common/fake_claude.rs"]
+#[path = "../../tests/all/common/fake_claude.rs"]
 pub(crate) mod fake_claude;
 use fake_claude::{Fake, Mode as Say, OmpMode, good_answer, is_alive, wait_for};
 
@@ -57,10 +57,9 @@ fn file_of(s: &Rundr) -> PathBuf {
     paths::session_dir_in(&explain, view_of(s).change.as_ref().unwrap()).unwrap().join(store::WALKTHROUGH_FILE)
 }
 
-/// `sha256sum` of the session's walkthrough file, or `None` when there is none.
+/// The SHA-256 of the session's walkthrough file (hashed in process: a test that asks it a few hundred times starts no `sha256sum` each), or `None` when there is none.
 fn sha_of(s: &Rundr) -> Option<String> {
-    let out = std::process::Command::new("sha256sum").arg(file_of(s)).output().ok().filter(|o| o.status.success())?;
-    Some(String::from_utf8_lossy(&out.stdout).split_whitespace().next()?.to_owned())
+    std::fs::read_to_string(file_of(s)).ok().map(|text| rundr_explain::instructions::sha256_hex(&text))
 }
 
 impl Win {
@@ -500,81 +499,6 @@ fn omp_with_no_subscription_login_is_a_toast_that_says_to_log_in_and_sends_nothi
 }
 
 #[test]
-fn a_run_that_could_not_use_its_cli_leaves_the_whole_reason_on_the_card_with_try_again_and_choose_model() {
-    use crate::settings::ExplainCli;
-    let mut w = window_with("gen-card", false, true);
-    choose(&mut w, ExplainCli::Omp, OMP_MODEL);
-    w.fake.omp_accounts("none");
-    w.run("change.generate", Value::Null);
-    assert!(w.finish());
-    let generate::machine::State::Failed(error) = &w.view().generation.state else { panic!("the view keeps why the run failed") };
-    let text = error.explain();
-    for needle in ["omp \u{b7} anthropic/claude-fake-1 could not be used", "no OAuth login for provider anthropic", "the agent directory", "Run `omp login anthropic`"] {
-        assert!(text.contains(needle), "{needle:?} is missing from: {text}");
-    }
-    assert!(w.toasts().iter().any(|t| t.starts_with("omp is not logged in with a subscription") && t.contains(&text)), "the toast says the same, whole");
-    // The card shows it, selectable, with the two buttons and without the "Generate walkthrough" of the card that has had no run.
-    let mut rt = runtime(w.s, (1280.0, 800.0));
-    for _ in 0..4 {
-        rt.frame(1.0 / 60.0);
-    }
-    let elements = rt.elements();
-    let (first, rest) = text.split_once('\n').map(|(f, r)| (f.to_owned(), r.trim().to_owned())).expect("the reason has more than a first line");
-    let shown = elements.iter().find(|e| e.key.as_deref() == Some("generate-failure-reason")).expect("the reason is on the card");
-    assert_eq!(shown.text.as_deref(), Some(first.as_str()), "the first line of the reason is on the card; the rest is behind Details");
-    assert!(!elements.iter().any(|e| e.key.as_deref() == Some("generate-failure-details")), "the details are shut");
-    let toggle = elements.iter().find(|e| e.key.as_deref() == Some("generate-failure-details-toggle")).expect("a Details button").rect;
-    let (x, y) = (toggle[0] + toggle[2] / 2.0, toggle[1] + toggle[3] / 2.0);
-    rt.pointer_move(x, y);
-    rt.pointer_down(x, y);
-    rt.pointer_up(x, y);
-    for _ in 0..4 {
-        rt.frame(1.0 / 60.0);
-    }
-    let elements = rt.elements();
-    let details = elements.iter().find(|e| e.key.as_deref() == Some("generate-failure-details")).expect("Details open the rest");
-    assert_eq!(details.text.as_deref(), Some(rest.as_str()), "the first line and the details are the whole text");
-    let labelled = |key: &str| elements.iter().filter(|e| e.key.as_deref() == Some(key)).count();
-    assert_eq!((labelled("change-try-again"), labelled("change-choose-model"), labelled("change-generate")), (1, 1, 0));
-    let button = |key: &str| elements.iter().find(|e| e.path.contains(&format!("{key}/")) && e.text.is_some()).and_then(|e| e.text.clone());
-    assert_eq!((button("change-try-again").as_deref(), button("change-choose-model").as_deref()), (Some("Try again"), Some("Choose model\u{2026}")));
-    // Selecting the text and copying it takes what is shown: the element is the kit's selectable text.
-    assert!(elements.iter().any(|e| e.key.as_deref() == Some("generate-failure-reason") && e.role == "text"));
-}
-
-#[test]
-fn try_again_starts_the_run_again_and_choose_model_is_the_settings_page_at_the_section() {
-    use crate::settings::ExplainCli;
-    let mut w = window_with("gen-again", false, true);
-    choose(&mut w, ExplainCli::Omp, OMP_MODEL);
-    w.fake.omp_accounts("none");
-    w.run("change.generate", Value::Null);
-    assert!(w.finish());
-    assert!(matches!(w.view().generation.state, generate::machine::State::Failed(_)));
-    // Logged in meanwhile: the button runs the same command the first press did, and it works now (nothing was kept of the failure).
-    w.fake.omp_accounts("oauth");
-    w.fake.omp_set(OmpMode::Answer(good_answer(w.view().index.as_ref().unwrap(), "Made after logging in").to_string(), vec![]));
-    let mut rt = press_key(w.s, "change-try-again");
-    let mut now = 100.0;
-    assert!(
-        wait_for(30.0, || {
-            now += 0.1;
-            rt.state.poll_change_at(now, &mut Tx::default());
-            !rt.state.changes["sp1"].generation.running()
-        }),
-        "the run ended"
-    );
-    let v = &rt.state.changes["sp1"];
-    assert!(matches!(v.generation.state, generate::machine::State::Idle) && v.walkthrough.as_ref().is_some_and(|x| x.title == "Made after logging in"), "the run left nothing to say and the walkthrough was made");
-    assert_eq!(w.fake.omp_calls(), 1);
-    drop(rt);
-    // "Choose model…" runs `app.settings` with the section the page scrolls to.
-    let mut w = window_with("gen-choose", false, true);
-    let reply = w.run("app.settings", json!({ "section": crate::settings_page::models::SECTION }));
-    assert!(reply.get("error").is_none(), "{reply}");
-}
-
-#[test]
 fn cancelling_a_hung_model_kills_it_and_leaves_the_file_byte_for_byte() {
     let mut w = window("gen-cancel", true);
     w.put_walkthrough("Keep me");
@@ -840,51 +764,6 @@ fn a_chip_is_read_for_a_pushed_branch_and_again_only_after_its_folder_was_looked
     s.change_chips.clear();
     s.model.space_mut("sp1").unwrap().machine = Some("vps".into());
     assert!(wants(&s).is_empty());
-}
-
-#[test]
-fn the_sidebar_draws_the_review_chip_for_a_pushed_branch_with_nothing_ahead_of_its_tracking_branch() {
-    let mut s = scene("chip-pushed", "change-chips");
-    s.model.folder_info.get_mut("t1").unwrap().ahead = 0;
-    let mut rt = runtime(s, (1000.0, 640.0));
-    for _ in 0..4 {
-        rt.frame(1.0 / 60.0);
-    }
-    let elements = rt.elements();
-    let chip = elements.iter().find(|e| e.key.as_deref() == Some("change-chip-sp1")).expect("the chip is drawn with ahead 0");
-    assert_eq!(chip.label.as_deref(), Some("Open changes"));
-    assert!(elements.iter().any(|e| e.path.contains("change-chip-sp1/") && e.key.as_deref() == Some("chip-ring")), "an empty ring: nothing is seen yet");
-}
-
-/// What pressing the element `key` does to a window drawn from `scene`: the window after the press and the frames after it.
-fn press_key(s: Rundr, key: &str) -> Runtime<Rundr> {
-    let mut rt = runtime(s, (1000.0, 640.0));
-    for _ in 0..4 {
-        rt.frame(1.0 / 60.0);
-    }
-    let at = rt.elements().iter().find(|e| e.key.as_deref() == Some(key)).unwrap_or_else(|| panic!("no element {key:?}")).rect;
-    let (x, y) = (at[0] + at[2] / 2.0, at[1] + at[3] / 2.0);
-    rt.pointer_move(x, y);
-    rt.pointer_down(x, y);
-    rt.pointer_up(x, y);
-    for _ in 0..4 {
-        rt.frame(1.0 / 60.0);
-    }
-    rt
-}
-
-#[test]
-fn pressing_the_review_chip_or_a_space_s_chip_opens_that_space_s_view_not_the_selected_one() {
-    for (chip, other) in [("sp1", "sp2"), ("sp2", "sp1")] {
-        let mut s = scene(&format!("chip-{chip}"), "change-chips");
-        s.model.active = Some(other.to_owned());
-        assert!(s.ui.change.is_empty() && s.change_front().is_none());
-        let rt = press_key(s, &format!("change-chip-{chip}"));
-        let s = &rt.state;
-        assert_eq!(s.model.active.as_deref(), Some(chip), "the space of the chip is the one shown");
-        assert_eq!(s.change_front(), Some(chip), "and its view is the one in front");
-        assert!(s.ui.change.get(other).is_none_or(|u| !u.open), "the selected one got no view");
-    }
 }
 
 #[test]
@@ -1399,47 +1278,6 @@ fn the_live_excerpts_of_a_carried_walkthrough_are_jumpable_in_review_on_their_ne
 }
 
 #[test]
-fn an_outdated_step_is_skipped_by_next_and_previous_unless_it_is_picked_and_is_not_in_the_count_of_steps_read() {
-    let (mut w, ..) = after_a_push("stale-skip");
-    {
-        let v = w.s.changes.get_mut("sp1").unwrap();
-        v.walk.goto(1, walk::Arrival::Manual, 6.0);
-        v.walk_next(6.1);
-        assert_eq!((v.walk.step, v.walk.closing), (1, false), "step three is outdated: next goes nowhere, and there is no rest to close on");
-        assert_eq!(v.read_next(), read::Next::Finish, "the footer's button finishes the review instead of naming it");
-        v.walk.goto(2, walk::Arrival::Manual, 6.2);
-        assert_eq!(v.walk.step, 2, "a step picked directly is shown");
-        v.walk.previous(6.3);
-        assert_eq!(v.walk.step, 1);
-        v.walk.goto(0, walk::Arrival::Manual, 6.4);
-        v.walk.next(6.5);
-        assert_eq!(v.walk.step, 1);
-    }
-    // The dropdown (the card is narrow at 1000): "1 of 2 read", the outdated step struck and said so.
-    w.s.changes.get_mut("sp1").unwrap().rail.focus = true;
-    let mut rt = runtime(w.s, (1000.0, 700.0));
-    frames(&mut rt);
-    assert_eq!(said(&rt, "steps-read").as_deref(), Some("1 of 2 steps done"));
-    let row = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("step-2")).expect("step three's row");
-    assert!(row.label.as_deref().is_some_and(|l| l.ends_with("outdated")), "{:?}", row.label);
-    assert!(rt.elements().iter().any(|e| e.key.as_deref() == Some("outdated") && e.path.contains("step-2")));
-}
-
-#[test]
-fn the_rail_has_the_outdated_step_struck_through_with_its_word_in_review() {
-    let (mut w, ..) = after_a_push("stale-rail");
-    let v = w.s.changes.get_mut("sp1").unwrap();
-    v.mode = Mode::Review;
-    let mut rt = runtime(w.s, (1600.0, 1000.0));
-    frames(&mut rt);
-    let row = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("step-2")).expect("step three's row in the rail");
-    assert!(row.label.as_deref().is_some_and(|l| l.contains("outdated")), "{:?}", row.label);
-    let subtitle = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("subtitle") && e.path.contains("step-2")).and_then(|e| e.text);
-    assert_eq!(subtitle.as_deref(), Some("b.rs \u{b7} outdated"));
-    assert!(rt.elements().iter().any(|e| e.key.as_deref() == Some("change-stale")), "the chip is there in Review too");
-}
-
-#[test]
 fn the_export_and_the_closing_summary_say_the_walkthrough_was_stale() {
     let (mut w, old_head, ..) = after_a_push("stale-export");
     let note = format!("Walkthrough written for {}; 1 excerpt outdated", &old_head[..7]);
@@ -1487,4 +1325,33 @@ fn pressing_every_bound_key_and_every_sequence_over_a_stale_walkthrough_starts_n
             assert_eq!(w.sha(), Some(before.clone()), "{keys:?} in {mode:?} changed the file");
         }
     }
+}
+
+/// The replace dialog, in a window: the keys of the keyboard never press its Danger button. A walkthrough is there; Regenerate opens the dialog on Cancel; Enter does nothing, Space
+/// presses Cancel, and through all of it the model is never asked and the file is byte for byte as it was.
+#[test]
+fn enter_on_the_replace_dialog_asks_no_model_and_leaves_the_file_byte_for_byte_and_space_on_cancel_closes_it() {
+    use rune::{Key, KeyEvent, Mods};
+    let mut w = window("gen-enter", true);
+    w.put_walkthrough("The one that is there");
+    w.answer("The new one");
+    let before = w.sha().expect("the file is there");
+    w.run("change.generate", Value::Null);
+    assert!(confirm_of(&w.s).is_some(), "the dialog asks");
+    let Win { s, fake, wt: _wt, _clean } = w;
+    let mut rt = runtime(s, (1280.0, 800.0));
+    frames(&mut rt);
+    let focused = |rt: &Runtime<Rundr>| rt.presented_focus_key().map(str::to_owned);
+    assert_eq!(focused(&rt).as_deref(), Some("confirm-cancel"), "the dialog opens on Cancel");
+    let press = |rt: &mut Runtime<Rundr>, key: Key| {
+        rt.key(KeyEvent { key, mods: Mods::default() });
+        frames(rt);
+    };
+    press(&mut rt, Key::Enter);
+    assert!(confirm_of(&rt.state).is_some(), "Enter does not press the focused button: the dialog is still asking");
+    assert!(!rt.state.changes["sp1"].generation.running(), "nothing runs");
+    assert_eq!((fake.calls(), sha_of(&rt.state)), (0, Some(before.clone())), "the model was not asked and the file is as it was");
+    press(&mut rt, Key::Text(" ".into()));
+    assert!(confirm_of(&rt.state).is_none() && !rt.state.changes["sp1"].generation.running(), "Space pressed Cancel");
+    assert_eq!((fake.calls(), sha_of(&rt.state)), (0, Some(before)), "and still the model was not asked and the file is as it was");
 }

@@ -210,17 +210,6 @@ impl State {
         }
     }
 
-    pub fn pointer(&self) -> Option<([f32; 2], [f32; 2])> {
-        match self {
-            State::Dragging { at, grab, .. } => Some((*at, *grab)),
-            _ => None,
-        }
-    }
-
-    /// The tab held over `tab` long enough that a drop there combines them.
-    pub fn armed(&self, tab: &str) -> bool {
-        matches!(self, State::Dragging { dwell: Dwell::Armed(t), .. } if t == tab)
-    }
 }
 
 pub fn step(state: &mut State, event: Event) -> Effect {

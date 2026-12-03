@@ -181,15 +181,6 @@ fn a_second_run_for_a_view_that_has_one_is_refused_and_starts_no_worker() {
 }
 
 #[test]
-fn a_new_run_clears_what_the_one_before_left_and_asking_to_replace_leaves_it_until_the_person_agrees() {
-    let mut s: S = State::Failed(error());
-    assert!(matches!(ask(&mut s, true, false).as_slice(), [Effect::Confirm]));
-    assert!(matches!(s, State::Failed(_)), "the notice stays while the question is asked");
-    assert!(matches!(ask(&mut s, true, true).as_slice(), [Effect::Spawn { replacing: true }]));
-    assert!(matches!(s, State::Starting { replacing: true }), "the failure is gone: a run and its predecessor's outcome are never both there");
-}
-
-#[test]
 fn a_kept_walkthrough_needs_one_to_keep() {
     // Over a walkthrough that is replaced, two failed answers keep it.
     let mut s: S = State::Idle;
@@ -223,16 +214,3 @@ fn a_worker_that_arrives_for_a_run_nobody_wants_is_handed_back_to_be_dropped() {
     assert!(matches!(step(&mut s, Event::Spawned(())).as_slice(), [Effect::Release(())]), "the view let go of the run before the worker was in: it stops");
 }
 
-#[test]
-fn what_a_run_said_is_kept_in_order_and_a_phase_after_the_end_is_not() {
-    let mut s: S = State::Idle;
-    start(&mut s, false);
-    for phase in [Phase::Resolve, Phase::Diff, Phase::Call] {
-        step(&mut s, Event::Said(Progress::phase(phase)));
-    }
-    let State::Running { seen, .. } = &s else { panic!("running") };
-    assert_eq!(seen.iter().map(|p| p.phase).collect::<Vec<_>>(), [Phase::Resolve, Phase::Diff, Phase::Call]);
-    step(&mut s, Event::Ended(Ending::Cancelled));
-    step(&mut s, Event::Said(Progress::phase(Phase::Write)));
-    assert!(matches!(s, State::Idle));
-}

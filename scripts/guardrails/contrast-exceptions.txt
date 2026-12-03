@@ -1,0 +1,206 @@
+# theme appearance role/surface | 1 | note: a text role below its least contrast on a surface it is drawn on (scripts/guardrails/contrast.mjs lists the roles and the least ratios).
+# Findings, not choices: the ink is what OpenCode's theme gives the role. Fix the colour and the line goes; the file only shrinks. Refresh with scripts/guardrails.sh contrast --update.
+alabaster dark on-fill/interactive | 1 | found by the token run
+aura light accent/layer1 | 1 | found by the token run
+aura light number/diff-context | 1 | seeded from themes_known.txt: a line number
+aura light on-fill/interactive | 1 | found by the token run
+ayu dark on-fill/interactive | 1 | found by the token run
+ayu light accent/layer1 | 1 | found by the token run
+ayu light number/diff-context | 1 | seeded from themes_known.txt: a line number
+ayu light on-fill/interactive | 1 | found by the token run
+ayu light text/find-current | 1 | found by the token run
+ayu light text/hit-wash | 1 | found by the token run
+carbonfox dark text/find-current | 1 | found by the token run
+carbonfox light accent/layer1 | 1 | found by the token run
+catppuccin dark number/diff-context | 1 | seeded from themes_known.txt: a line number
+catppuccin dark on-fill/interactive | 1 | found by the token run
+catppuccin light accent/layer1 | 1 | found by the token run
+catppuccin light number/diff-context | 1 | seeded from themes_known.txt: a line number
+catppuccin light on-fill/interactive | 1 | found by the token run
+catppuccin light text/find-current | 1 | found by the token run
+catppuccin light text/hit-wash | 1 | found by the token run
+catppuccin-frappe dark number/diff-context | 1 | seeded from themes_known.txt: a line number
+catppuccin-frappe dark on-fill/interactive | 1 | found by the token run
+catppuccin-frappe dark text/diff-add-word | 1 | found by the token run
+catppuccin-frappe dark text/diff-del-word | 1 | found by the token run
+catppuccin-frappe dark text/find-current | 1 | found by the token run
+catppuccin-frappe dark text/hit-wash | 1 | found by the token run
+catppuccin-frappe dark text/selection | 1 | found by the token run
+catppuccin-frappe light accent/layer1 | 1 | found by the token run
+catppuccin-frappe light number/diff-context | 1 | seeded from themes_known.txt: a line number
+catppuccin-frappe light on-fill/interactive | 1 | found by the token run
+catppuccin-frappe light text/find-current | 1 | found by the token run
+catppuccin-frappe light text/hit-wash | 1 | found by the token run
+catppuccin-macchiato dark on-fill/interactive | 1 | found by the token run
+catppuccin-macchiato dark text/diff-add-word | 1 | found by the token run
+catppuccin-macchiato dark text/diff-del-word | 1 | found by the token run
+catppuccin-macchiato dark text/find-current | 1 | found by the token run
+catppuccin-macchiato light accent/layer1 | 1 | found by the token run
+catppuccin-macchiato light number/diff-context | 1 | seeded from themes_known.txt: a line number
+catppuccin-macchiato light on-fill/interactive | 1 | found by the token run
+catppuccin-macchiato light text/find-current | 1 | found by the token run
+catppuccin-macchiato light text/hit-wash | 1 | found by the token run
+cursor dark number/diff-context | 1 | seeded from themes_known.txt: a line number
+cursor dark on-fill/interactive | 1 | found by the token run
+cyberdream dark on-fill/interactive | 1 | found by the token run
+dracula dark on-fill/interactive | 1 | found by the token run
+dracula light on-fill/interactive | 1 | found by the token run
+dune dark on-fill/interactive | 1 | found by the token run
+eink dark on-fill/interactive | 1 | found by the token run
+espresso dark on-fill/interactive | 1 | found by the token run
+everforest dark muted/palette-lit-row | 1 | seeded from themes_known.txt: a command's description
+everforest dark number/diff-context | 1 | seeded from themes_known.txt: a line number
+everforest dark on-fill/interactive | 1 | found by the token run
+everforest dark text/diff-add-word | 1 | found by the token run
+everforest dark text/diff-del-word | 1 | found by the token run
+everforest dark text/find-current | 1 | found by the token run
+everforest dark text/find-match | 1 | found by the token run
+everforest dark text/hit-wash | 1 | found by the token run
+everforest dark text/selection | 1 | found by the token run
+everforest light accent/layer1 | 1 | found by the token run
+everforest light number/diff-context | 1 | seeded from themes_known.txt: a line number
+everforest light on-fill/interactive | 1 | found by the token run
+everforest light text/find-current | 1 | found by the token run
+everforest light text/hit-wash | 1 | found by the token run
+flexoki dark number/diff-context | 1 | seeded from themes_known.txt: a line number
+flexoki light number/diff-context | 1 | seeded from themes_known.txt: a line number
+github dark on-fill/interactive | 1 | found by the token run
+gruvbox dark number/diff-context | 1 | seeded from themes_known.txt: a line number
+gruvbox dark on-fill/interactive | 1 | found by the token run
+gruvbox dark text/find-current | 1 | found by the token run
+gruvbox light number/diff-context | 1 | seeded from themes_known.txt: a line number
+kanagawa dark muted/palette-lit-row | 1 | seeded from themes_known.txt: a command's description
+kanagawa dark number/diff-context | 1 | seeded from themes_known.txt: a line number
+kanagawa light number/diff-context | 1 | seeded from themes_known.txt: a line number
+kanagawa light text/find-current | 1 | found by the token run
+kanagawa light text/hit-wash | 1 | found by the token run
+lucent-orng dark muted/palette-lit-row | 1 | seeded from themes_known.txt: a command's description
+lucent-orng dark number/diff-context | 1 | seeded from themes_known.txt: a line number
+lucent-orng light number/diff-context | 1 | seeded from themes_known.txt: a line number
+lucent-orng light on-fill/interactive | 1 | found by the token run
+material dark muted/palette-lit-row | 1 | seeded from themes_known.txt: a command's description
+material dark number/diff-context | 1 | seeded from themes_known.txt: a line number
+material dark on-fill/interactive | 1 | found by the token run
+material light accent/layer1 | 1 | found by the token run
+material light number/diff-context | 1 | seeded from themes_known.txt: a line number
+material light on-fill/interactive | 1 | found by the token run
+matrix dark on-fill/interactive | 1 | found by the token run
+matrix light accent/layer1 | 1 | found by the token run
+matrix light number/diff-context | 1 | seeded from themes_known.txt: a line number
+matrix light on-fill/interactive | 1 | found by the token run
+mercury dark on-fill/interactive | 1 | found by the token run
+mercury light number/diff-context | 1 | seeded from themes_known.txt: a line number
+modus dark on-fill/interactive | 1 | found by the token run
+monokai light number/diff-context | 1 | seeded from themes_known.txt: a line number
+monokai light on-fill/interactive | 1 | found by the token run
+nightowl dark on-fill/interactive | 1 | found by the token run
+nightowl light accent/layer1 | 1 | found by the token run
+nightowl light number/diff-context | 1 | seeded from themes_known.txt: a line number
+nightowl light on-fill/interactive | 1 | found by the token run
+nightowl light text/hit-wash | 1 | found by the token run
+nord dark number/diff-context | 1 | seeded from themes_known.txt: a line number
+nord dark on-fill/interactive | 1 | found by the token run
+nord dark text/find-current | 1 | found by the token run
+nord light accent/layer1 | 1 | found by the token run
+nord light number/diff-context | 1 | seeded from themes_known.txt: a line number
+nord light on-fill/interactive | 1 | found by the token run
+oc-2 light warning/base | 1 | found by the token run
+oc-2 light warning/layer1 | 1 | found by the token run
+oc-2 light wash/find-match | 1 | found by the token run
+one-dark dark muted/palette-lit-row | 1 | seeded from themes_known.txt: a command's description
+one-dark dark number/diff-context | 1 | seeded from themes_known.txt: a line number
+one-dark dark on-fill/interactive | 1 | found by the token run
+one-dark dark text/diff-add-word | 1 | found by the token run
+one-dark dark text/diff-del-word | 1 | found by the token run
+one-dark dark text/find-current | 1 | found by the token run
+one-dark dark text/find-match | 1 | found by the token run
+one-dark dark text/hit-wash | 1 | found by the token run
+one-dark dark text/selection | 1 | found by the token run
+one-dark light number/diff-context | 1 | seeded from themes_known.txt: a line number
+one-dark light on-fill/interactive | 1 | found by the token run
+onedarkpro dark muted/palette-lit-row | 1 | seeded from themes_known.txt: a command's description
+onedarkpro dark number/diff-context | 1 | seeded from themes_known.txt: a line number
+onedarkpro dark on-fill/interactive | 1 | found by the token run
+onedarkpro dark text/diff-add-word | 1 | found by the token run
+onedarkpro dark text/diff-del-word | 1 | found by the token run
+onedarkpro dark text/find-current | 1 | found by the token run
+onedarkpro dark text/find-match | 1 | found by the token run
+onedarkpro dark text/hit-wash | 1 | found by the token run
+onedarkpro dark text/selection | 1 | found by the token run
+onedarkpro light accent/layer1 | 1 | found by the token run
+onedarkpro light number/diff-context | 1 | seeded from themes_known.txt: a line number
+onedarkpro light on-fill/interactive | 1 | found by the token run
+orng dark number/diff-context | 1 | seeded from themes_known.txt: a line number
+orng light number/diff-context | 1 | seeded from themes_known.txt: a line number
+orng light on-fill/interactive | 1 | found by the token run
+osaka-jade dark muted/palette-lit-row | 1 | seeded from themes_known.txt: a command's description
+osaka-jade dark number/diff-context | 1 | seeded from themes_known.txt: a line number
+osaka-jade dark on-fill/interactive | 1 | found by the token run
+osaka-jade dark text/diff-add-word | 1 | found by the token run
+osaka-jade dark text/find-current | 1 | found by the token run
+osaka-jade light accent/layer1 | 1 | found by the token run
+osaka-jade light on-fill/interactive | 1 | found by the token run
+oxocarbon dark on-fill/interactive | 1 | found by the token run
+palenight dark muted/palette-lit-row | 1 | seeded from themes_known.txt: a command's description
+palenight dark number/diff-context | 1 | seeded from themes_known.txt: a line number
+palenight dark on-fill/interactive | 1 | found by the token run
+palenight dark text/diff-add-word | 1 | found by the token run
+palenight dark text/diff-del-word | 1 | found by the token run
+palenight dark text/find-current | 1 | found by the token run
+palenight dark text/find-match | 1 | found by the token run
+palenight dark text/hit-wash | 1 | found by the token run
+palenight dark text/selection | 1 | found by the token run
+palenight light number/diff-context | 1 | seeded from themes_known.txt: a line number
+palenight light on-fill/interactive | 1 | found by the token run
+poimandres dark on-fill/interactive | 1 | found by the token run
+poimandres light accent/layer1 | 1 | found by the token run
+rosepine dark muted/palette-lit-row | 1 | seeded from themes_known.txt: a command's description
+rosepine dark number/diff-context | 1 | seeded from themes_known.txt: a line number
+rosepine dark on-fill/interactive | 1 | found by the token run
+rosepine light accent/layer1 | 1 | found by the token run
+rosepine light number/diff-context | 1 | seeded from themes_known.txt: a line number
+rosepine light text/find-current | 1 | found by the token run
+rosepine light text/hit-wash | 1 | found by the token run
+sakura light accent/layer1 | 1 | found by the token run
+shadesofpurple dark on-fill/interactive | 1 | found by the token run
+shadesofpurple light accent/layer1 | 1 | found by the token run
+shadesofpurple light number/diff-context | 1 | seeded from themes_known.txt: a line number
+shadesofpurple light on-fill/interactive | 1 | found by the token run
+solarized dark muted/palette-lit-row | 1 | seeded from themes_known.txt: a command's description
+solarized dark number/diff-context | 1 | seeded from themes_known.txt: a line number
+solarized dark text/diff-add-word | 1 | found by the token run
+solarized dark text/diff-del-word | 1 | found by the token run
+solarized dark text/find-current | 1 | found by the token run
+solarized dark text/find-match | 1 | found by the token run
+solarized dark text/hit-wash | 1 | found by the token run
+solarized dark text/selection | 1 | found by the token run
+solarized light accent/layer1 | 1 | found by the token run
+solarized light number/diff-context | 1 | seeded from themes_known.txt: a line number
+solarized light on-fill/interactive | 1 | found by the token run
+solarized light text/find-current | 1 | found by the token run
+solarized light text/hit-wash | 1 | found by the token run
+synthwave84 dark muted/palette-lit-row | 1 | seeded from themes_known.txt: a command's description
+synthwave84 dark number/diff-context | 1 | seeded from themes_known.txt: a line number
+synthwave84 dark on-fill/interactive | 1 | found by the token run
+synthwave84 light accent/layer1 | 1 | found by the token run
+synthwave84 light on-fill/interactive | 1 | found by the token run
+tokyonight dark number/diff-context | 1 | seeded from themes_known.txt: a line number
+tokyonight dark on-fill/interactive | 1 | found by the token run
+tokyonight dark text/find-current | 1 | found by the token run
+tokyonight light accent/layer1 | 1 | found by the token run
+tokyonight light number/diff-context | 1 | seeded from themes_known.txt: a line number
+tokyonight light on-fill/interactive | 1 | found by the token run
+vercel dark on-fill/interactive | 1 | found by the token run
+vesper dark on-fill/interactive | 1 | found by the token run
+vscode dark text/find-current | 1 | found by the token run
+witchhazel dark on-fill/interactive | 1 | found by the token run
+zenburn dark number/diff-context | 1 | seeded from themes_known.txt: a line number
+zenburn dark on-fill/interactive | 1 | found by the token run
+zenburn dark text/diff-add-word | 1 | found by the token run
+zenburn dark text/diff-del-word | 1 | found by the token run
+zenburn dark text/find-current | 1 | found by the token run
+zenburn dark text/hit-wash | 1 | found by the token run
+zenburn dark text/selection | 1 | found by the token run
+zenburn light accent/layer1 | 1 | found by the token run
+zenburn light number/diff-context | 1 | seeded from themes_known.txt: a line number
+zenburn light on-fill/interactive | 1 | found by the token run

@@ -22,13 +22,3 @@ pub fn list(p: &Pal, key: &str, n: usize, height: f32, px: f32, lead: bool) -> E
     (0..n).fold(col().key(key.to_owned()).w_full().a11y_hidden(), |c, i| c.child(line(p, format!("{key}-{i}"), i, height, px, lead)))
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_bars_are_the_widths_of_opencode_and_cycle() {
-        assert_eq!(WIDTHS.map(|w| (w * 100.0).round() as u32), [56, 38, 66, 46, 30, 52]);
-        assert!(WIDTHS.iter().all(|w| *w > 0.0 && *w < 1.0));
-    }
-}

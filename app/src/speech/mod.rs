@@ -79,7 +79,7 @@ pub trait Engine {
 /// What a voice reports about an utterance.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 // Only the macOS engine (`mac.rs`) reports events and maps their ranges; the other systems build the same pure code, which the tests of every platform run.
-#[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub enum Event {
     /// It began to speak.
     Started,
@@ -228,10 +228,10 @@ pub fn plan(active: Option<(&Key, Stage)>, want: Option<&Want>) -> Cmd {
 struct Active {
     key: Key,
     stage: Stage,
-    #[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     serial: u64,
     /// Where the text it was given begins in the narration (a byte), so its ranges are the narration's.
-    #[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     base: usize,
 }
 
@@ -256,13 +256,6 @@ impl Speech {
     /// Whether narration can be spoken in this window (for the Settings page's rows and the mute button's tooltip).
     pub fn available(&self) -> bool {
         self.allowed && !self.failed
-    }
-
-    /// A recorder in place of the system's voice, and speech allowed (tests).
-    #[cfg(test)]
-    pub fn install(&mut self, engine: Box<dyn Engine>) {
-        self.allowed = true;
-        self.engine = Some(engine);
     }
 
     fn stop(&mut self) {
@@ -352,7 +345,7 @@ impl Rundr {
 
     /// What the engine reported about utterance `serial` (posted from its callbacks). One that is not the utterance being spoken, or is of a step
     /// the player has left, is dropped.
-    #[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub fn speech_event(&mut self, serial: u64, event: Event, tx: &mut Tx) {
         let Some(active) = self.speech.active.as_mut().filter(|a| a.serial == serial) else { return };
         let Some(v) = self.changes.get_mut(&active.key.view).filter(|v| v.walk.step == active.key.step && v.walk.epoch == active.key.epoch) else { return };

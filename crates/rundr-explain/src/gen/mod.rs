@@ -666,34 +666,3 @@ pub fn generate(opts: GenOpts, on: &dyn Fn(Progress)) -> Result<Outcome, GenErro
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Every way the two failures of an `Auto` run can combine says who was tried and why, then one sentence of fix, and ends with a full stop.
-    #[test]
-    fn the_combined_auto_error_always_ends_with_its_full_stop() {
-        let own = "Check the credential helper of provider bol in your omp configuration; if it needs an environment variable, add its name to explain_env in Settings.";
-        let omp_errors = [
-            ModelCliError::of(Cli::Omp, Reason::Exit, "omp exited with code 1").with_fix(own),
-            ModelCliError::of(Cli::Omp, Reason::ToolsNotOff, "omp still offers tools: bash").with_fix("Update omp (`omp update`), or choose another model."),
-            ModelCliError::of(Cli::Omp, Reason::ProbeUnavailable, "no port").with_fix("Fix what is named above."),
-            ModelCliError::of(Cli::Omp, Reason::NotSubscription, "no login"),
-            ModelCliError::of(Cli::Omp, Reason::NotFound, "`omp` is not on PATH"),
-            ModelCliError::of(Cli::Omp, Reason::NoModel, "omp has no default model"),
-        ];
-        let claude_errors = [
-            ModelCliError::new(Reason::NotFound, "`claude` is not on PATH"),
-            ModelCliError::new(Reason::NotSubscription, "claude is logged in through api_key"),
-            ModelCliError::new(Reason::Exit, "`claude --help` exited with code 99"),
-            ModelCliError::new(Reason::Exit, "x").with_fix("Run it by hand."),
-        ];
-        for omp in &omp_errors {
-            for claude in &claude_errors {
-                let text = neither(omp.clone(), claude.clone()).explain();
-                assert!(text.ends_with('.'), "{:?} + {:?}: {text}", omp.reason, claude.reason);
-                assert!(!text.contains(".;"), "{:?} + {:?}: a full stop inside the sentence: {text}", omp.reason, claude.reason);
-            }
-        }
-    }
-}

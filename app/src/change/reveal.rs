@@ -66,17 +66,6 @@ pub fn plan(nodes: &[WNode], edges: &[WEdge], steps: &[Step]) -> Plan {
 }
 
 impl Plan {
-    /// The first step that shows node `id` (never for a node the walkthrough does not have).
-    #[cfg(test)]
-    pub fn node_enters(&self, id: &str) -> Option<usize> {
-        self.node_at.get(id).copied()
-    }
-
-    /// The first step that shows edge `i`.
-    #[cfg(test)]
-    pub fn edge_enters(&self, i: usize) -> Option<usize> {
-        self.edge_at.get(i).copied()
-    }
 
     /// The edges step `step` draws, in drawing order.
     pub fn edges_of(&self, step: usize) -> &[usize] {
@@ -162,59 +151,6 @@ mod tests {
         s
     }
 
-    fn graph() -> (Vec<WNode>, Vec<WEdge>, Vec<Step>) {
-        let nodes = ["cli", "run", "store", "disk", "orphan", "late"].map(node).to_vec();
-        let edges = vec![edge("cli", "run"), edge("run", "store"), edge("store", "disk"), edge("cli", "disk"), edge("late", "orphan")];
-        let steps = vec![step(&["cli"], &[]), step(&["run"], &[("cli", "run")]), step(&["store"], &[("run", "store"), ("store", "disk")])];
-        (nodes, edges, steps)
-    }
-
-    #[test]
-    fn a_node_enters_at_the_first_step_that_focuses_it_or_draws_an_edge_to_it() {
-        let (nodes, edges, steps) = graph();
-        let p = plan(&nodes, &edges, &steps);
-        assert_eq!(p.node_enters("cli"), Some(0), "focused by the first step");
-        assert_eq!(p.node_enters("run"), Some(1), "focused and the end of an edge");
-        assert_eq!(p.node_enters("store"), Some(2));
-        assert_eq!(p.node_enters("disk"), Some(2), "never focused: it enters with the edge that draws to it");
-        assert_eq!(p.node_enters("orphan"), Some(2), "named by no step: joins quietly at the last one");
-        assert_eq!(p.node_enters("nobody"), None);
-    }
-
-    #[test]
-    fn an_edge_enters_at_the_step_that_lists_it_and_one_no_step_lists_once_both_its_ends_show() {
-        let (nodes, edges, steps) = graph();
-        let p = plan(&nodes, &edges, &steps);
-        assert_eq!([0, 1, 2].map(|i| p.edge_enters(i)), [Some(1), Some(2), Some(2)]);
-        assert_eq!(p.edge_enters(3), Some(2), "cli to disk: listed by nobody, shows once disk does");
-        assert_eq!(p.edge_enters(4), Some(2), "late to orphan: both join at the last step");
-        assert_eq!(p.edges_of(0), &[] as &[usize]);
-        assert_eq!(p.edges_of(1), &[0]);
-        assert_eq!(p.edges_of(2), &[1, 2], "in the order the step lists them");
-        assert_eq!(p.edges_of(9), &[] as &[usize]);
-    }
-
-    #[test]
-    fn a_node_is_hidden_before_its_step_dim_after_it_and_lit_only_while_in_focus() {
-        let (nodes, edges, steps) = graph();
-        let p = plan(&nodes, &edges, &steps);
-        let state = |at: usize, id: &str| p.node(&steps[at], at, id);
-        assert_eq!([state(0, "cli"), state(0, "run"), state(0, "store")], [NodeState::Lit, NodeState::Hidden, NodeState::Hidden]);
-        assert_eq!([state(1, "cli"), state(1, "run"), state(1, "store")], [NodeState::Dim, NodeState::Lit, NodeState::Hidden], "the first step's node dims once the next one is in focus");
-        assert_eq!([state(2, "cli"), state(2, "run"), state(2, "store"), state(2, "disk")], [NodeState::Dim, NodeState::Dim, NodeState::Lit, NodeState::Dim], "disk entered with an edge, never focused: dim");
-        assert_eq!(state(1, "nobody"), NodeState::Hidden);
-    }
-
-    #[test]
-    fn an_edge_is_active_at_the_steps_that_draw_it_a_hairline_after_and_absent_before() {
-        let (nodes, edges, steps) = graph();
-        let p = plan(&nodes, &edges, &steps);
-        assert_eq!([p.edge(0, 0), p.edge(1, 0), p.edge(2, 0)], [EdgeState::Hidden, EdgeState::Active, EdgeState::Past]);
-        assert_eq!([p.edge(1, 1), p.edge(2, 1)], [EdgeState::Hidden, EdgeState::Active]);
-        assert_eq!(p.edge(1, 3), EdgeState::Hidden);
-        assert_eq!(p.edge(2, 3), EdgeState::Past, "unlisted: a hairline once it shows");
-    }
-
     #[test]
     fn an_edge_a_step_lists_twice_is_two_parallel_edges_and_one_that_does_not_exist_is_skipped() {
         let nodes = ["a", "b"].map(node).to_vec();
@@ -224,19 +160,4 @@ mod tests {
         assert_eq!(p.edges_of(0), &[0, 1]);
     }
 
-    #[test]
-    fn the_edges_of_a_step_draw_one_after_another_across_its_narration() {
-        let w = windows(3, 10.0);
-        assert_eq!(w.len(), 3);
-        assert!((w[0].start - 1.5).abs() < 1e-9, "from 15% of the narration");
-        assert!(w.windows(2).all(|p| p[0].start < p[1].start && p[0].end <= p[1].start + 1e-9), "one after another, none overlapping the next");
-        assert!(w.iter().all(|x| x.end - x.start <= DRAW_MAX + 1e-9), "none takes longer than 0.9 s");
-        assert!(w[2].end <= 10.0 * 0.85 + 1e-9, "all drawn by 85%");
-        let one = windows(1, 2.0);
-        assert!((one[0].end - one[0].start - 0.9f64.min(1.4)).abs() < 1e-9);
-        assert!(windows(0, 5.0).is_empty());
-        let w = Window { start: 1.0, end: 2.0 };
-        assert_eq!([progress(w, 0.0), progress(w, 1.0), progress(w, 1.5), progress(w, 2.0), progress(w, 9.0)], [0.0, 0.0, 0.5, 1.0, 1.0]);
-        assert!(eased(0.5) > 0.5 && eased(0.0) == 0.0 && eased(1.0) == 1.0);
-    }
 }

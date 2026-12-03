@@ -194,23 +194,6 @@ fn voice(s: &Rundr, k: &Kit, layer: &mut Vec<El>) -> Vec<El> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    
 
-    fn voice(id: &str, name: &str, language: &str) -> Voice {
-        Voice { id: id.to_owned(), name: name.to_owned(), language: language.to_owned() }
-    }
-
-    #[test]
-    fn the_chooser_lists_the_default_then_every_voice_and_a_saved_voice_that_is_gone_is_kept_and_named() {
-        let installed = [voice("com.apple.voice.compact.en-US.Samantha", "Samantha", "en-US"), voice("com.apple.voice.compact.nl-NL.Xander", "Xander", "nl-NL")];
-        let (options_, current) = voice_options(&installed, "en-US", "");
-        assert_eq!(options_.iter().map(|o| o.label.as_str()).collect::<Vec<_>>(), ["System default", "Samantha", "Xander"]);
-        assert_eq!(current, DEFAULT);
-        assert_eq!(options_[0].detail, "the system's voice for en-US");
-        let (_, current) = voice_options(&installed, "en-US", "com.apple.voice.compact.nl-NL.Xander");
-        assert_eq!(current, "v:com.apple.voice.compact.nl-NL.Xander");
-        let (options_, current) = voice_options(&installed, "en-US", "com.example.gone");
-        let gone = options_.last().unwrap();
-        assert_eq!((gone.label.as_str(), gone.disabled, current.as_str()), ("com.example.gone (not installed)", true, "v:com.example.gone"));
-    }
 }

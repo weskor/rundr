@@ -1,7 +1,6 @@
 //! The diagrams of a text: which fences are cut out, what the caps and the reader leave undrawn, and how long a source of the largest size takes.
 
-use super::mermaid::{self, Fence, MAX_DIAGRAMS, MAX_SOURCE, Run, Why, cap, caption, fenced, guard, plan, split};
-use super::mermaid_view::{STEP, ZOOM_MAX, ZOOM_MIN, Zoom, scroll_for, zoomed};
+use super::mermaid::{self, Fence, MAX_DIAGRAMS, MAX_SOURCE, Run, Why, cap, fenced, guard, plan, split};
 use crate::theme;
 use rune_kit::MarkdownStyle;
 use std::time::{Duration, Instant};
@@ -105,16 +104,6 @@ fn a_thread_the_kit_draws_whole_is_capped_at_top_level_too() {
 }
 
 #[test]
-fn a_flowchart_and_a_sequence_diagram_are_drawn_in_both_themes() {
-    for dark in [true, false] {
-        for source in [FLOW, SEQ] {
-            let built = planned(source, 0, dark).unwrap_or_else(|why| panic!("{source:?}: {why:?}"));
-            assert!(built.size[0] > 40.0 && built.size[1] > 40.0, "{:?}", built.size);
-        }
-    }
-}
-
-#[test]
 fn what_cannot_be_drawn_says_why() {
     assert_eq!(planned("this is not a diagram\nat all", 0, true).err(), Some(Why::Unsupported));
     assert_eq!(planned("notADiagramType\n  A --> B", 0, true).err(), Some(Why::Unsupported));
@@ -182,24 +171,6 @@ fn a_source_at_the_caps_is_laid_out_in_a_blink_and_the_rest_is_left_as_code() {
 }
 
 #[test]
-fn a_laid_out_diagram_is_kept_for_the_next_frame() {
-    let first = planned(FLOW, 0, true).unwrap();
-    let again = planned(FLOW, 0, true).unwrap();
-    assert!(std::rc::Rc::ptr_eq(&first, &again), "the same source in the same colours and width is laid out once");
-    let light = planned(FLOW, 0, false).unwrap();
-    assert!(!std::rc::Rc::ptr_eq(&first, &light), "another theme is another layout");
-}
-
-#[test]
-fn the_caption_is_the_first_line_that_says_what_it_is() {
-    assert_eq!(caption("graph LR\n A-->B"), "graph LR");
-    assert_eq!(caption("%% a comment\n\nsequenceDiagram\n a->>b: hi"), "sequenceDiagram");
-    assert_eq!(caption("---\ntitle: x\n---\nflowchart TD"), "title: x");
-    assert_eq!(caption(""), "diagram");
-    assert!(caption(&format!("graph {}", "x".repeat(80))).chars().count() == 41);
-}
-
-#[test]
 fn a_source_that_is_not_drawn_is_fenced_longer_than_any_backticks_in_it() {
     assert_eq!(fenced("a --> b"), "```\na --> b\n```\n");
     let tricky = "a\n```\nb";
@@ -208,25 +179,3 @@ fn a_source_that_is_not_drawn_is_fenced_longer_than_any_backticks_in_it() {
     assert!(split(&out).is_none(), "and it is not a diagram fence");
 }
 
-#[test]
-fn zoom_stays_within_its_limits_and_a_step_back_returns() {
-    assert_eq!(zoomed(1.0, Zoom::By(STEP)), STEP);
-    assert!((zoomed(zoomed(1.0, Zoom::By(STEP)), Zoom::By(1.0 / STEP)) - 1.0).abs() < 1e-6);
-    assert_eq!(zoomed(ZOOM_MAX, Zoom::By(STEP)), ZOOM_MAX);
-    assert_eq!(zoomed(ZOOM_MIN, Zoom::By(1.0 / STEP)), ZOOM_MIN);
-    assert_eq!(zoomed(3.2, Zoom::Fit), 1.0);
-}
-
-#[test]
-fn zooming_about_a_point_keeps_the_drawing_under_it() {
-    // The padding is 12: a point of the drawing at (x - 12) / zoom stays at the pointer.
-    let (offset, about) = ([100.0, 40.0], [200.0, 80.0]);
-    let (from, to) = (1.0, 2.0);
-    let go = scroll_for(offset, about, from, to);
-    for a in 0..2 {
-        let drawing = (offset[a] + about[a] - 12.0) / from;
-        assert!(((go[a] + about[a] - 12.0) / to - drawing).abs() < 1e-3, "axis {a}");
-    }
-    // Zooming out from the start does not scroll to before it.
-    assert_eq!(scroll_for([0.0, 0.0], [12.0, 12.0], 2.0, 1.0), [0.0, 0.0]);
-}

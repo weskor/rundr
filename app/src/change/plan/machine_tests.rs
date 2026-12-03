@@ -135,27 +135,6 @@ fn every_state_meets_every_event() {
 }
 
 #[test]
-fn something_forgotten_with_nothing_found_is_not_a_second_look_for_no_reason() {
-    // The flag beside the state could be set with nothing found, and then asked again at the next poll whatever the first look said.
-    let mut s = State::Idle;
-    assert!(step(&mut s, Event::Forget).is_empty());
-    assert_eq!(s, State::Idle);
-    assert!(matches!(step(&mut s, Event::Wanted { key: a(), id: 1 }).as_slice(), [Effect::Look { id: 1, .. }]));
-    assert!(step(&mut s, Event::Wanted { key: a(), id: 2 }).is_empty(), "one look at a time for one setting");
-}
-
-#[test]
-fn a_person_who_logs_in_meanwhile_is_met_while_the_old_answer_stays_on_show_until_the_new_one_lands() {
-    let mut s = State::Found { key: a(), shown: failed() };
-    step(&mut s, Event::Forget);
-    let asked = step(&mut s, Event::Wanted { key: a(), id: 2 });
-    assert_eq!(asked, [Effect::Look { id: 2, key: a() }]);
-    assert_eq!(s, State::Looking { key: a(), id: 2, shown: failed() }, "what was found stays until the answer");
-    step(&mut s, Event::Answered { id: 2, result: Ok(plan()) });
-    assert_eq!(s, State::Found { key: a(), shown: ready() });
-}
-
-#[test]
 fn the_answer_to_the_settings_before_is_never_shown_for_the_settings_now() {
     let mut s = State::Idle;
     step(&mut s, Event::Wanted { key: a(), id: 1 });

@@ -8,3 +8,7 @@ publish.workspace = true
 # What a feature of the window may count on from it, with no UI and no engine (layer `kernel` in docs/architecture.md): the descriptors of commands and the registry a
 # feature lists them (and its palette entries) in, and the host traits every feature host extends. No dependencies at all.
 [dependencies]
+
+# No doctest is run: the examples in the docs are not tests (docs/architecture.md, "Testing").
+[lib]
+doctest = false

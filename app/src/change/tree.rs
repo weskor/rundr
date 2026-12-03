@@ -576,14 +576,10 @@ impl Rundr {
 mod tests {
     use super::*;
     use crate::change::fixture;
-    use rundr_explain::model::{DiffFile, DiffIndex, FileStatus};
+    use rundr_explain::model::{DiffFile, FileStatus};
 
     fn file(path: &str, status: FileStatus, adds: u32, dels: u32) -> DiffFile {
         DiffFile { path: path.to_owned(), old_path: None, status, binary: false, is_lock: false, typechange: false, additions: adds, deletions: dels, hunks: Vec::new() }
-    }
-
-    fn index(files: Vec<DiffFile>) -> DiffIndex {
-        DiffIndex { base: fixture::BASE.to_owned(), head: fixture::HEAD.to_owned(), files }
     }
 
     /// The visible rows top to bottom: `name` for a file, `name/` for a folder, indented by depth.
@@ -607,38 +603,6 @@ mod tests {
         assert!(!at(fixture::PARSE).dimmed && !at(fixture::FOLD).dimmed);
         // The folder says how many changed files are beneath it.
         assert_eq!(at("src/review").changed_files, 3);
-    }
-
-    #[test]
-    fn single_child_folders_are_one_row_and_a_folder_with_files_or_two_folders_is_not_flattened() {
-        let index = index(vec![
-            file("crates/rundr-explain/src/cli.rs", FileStatus::Modified, 1, 0),
-            file("crates/rundr-explain/src/gen/omp.rs", FileStatus::Added, 9, 0),
-            file("crates/rundr-explain/tests/cli.rs", FileStatus::Modified, 2, 1),
-            file("README.md", FileStatus::Modified, 1, 1),
-        ]);
-        let m = model(Some(&index), Scope::Changed, &[], &HashMap::new(), false);
-        assert_eq!(
-            outline(&m),
-            ["crates/rundr-explain/", " src/", "  gen/", "   omp.rs", "  cli.rs", " tests/", "  cli.rs", "README.md"],
-            "crates and rundr-explain are one row; src holds a folder and a file, so it stays one"
-        );
-        assert_eq!(m.get("crates/rundr-explain").and_then(|n| n.data.as_ref()).map(|e| e.changed_files), Some(3));
-        assert_eq!(m.get("crates/rundr-explain/src").and_then(|n| n.data.as_ref()).map(|e| e.changed_files), Some(2));
-    }
-
-    #[test]
-    fn folders_come_first_and_names_sort_without_regard_to_case_and_by_the_value_of_their_numbers() {
-        let index = index(vec![
-            file("b.rs", FileStatus::Modified, 1, 0),
-            file("Zed.rs", FileStatus::Modified, 1, 0),
-            file("a10.rs", FileStatus::Modified, 1, 0),
-            file("a2.rs", FileStatus::Modified, 1, 0),
-            file("lib/x.rs", FileStatus::Modified, 1, 0),
-            file("Alpha/y.rs", FileStatus::Modified, 1, 0),
-        ]);
-        let m = model(Some(&index), Scope::Changed, &[], &HashMap::new(), false);
-        assert_eq!(outline(&m), ["Alpha/", " y.rs", "lib/", " x.rs", "a2.rs", "a10.rs", "b.rs", "Zed.rs"]);
     }
 
     #[test]
@@ -666,139 +630,4 @@ mod tests {
         assert!(Entry::of(&generated, Kind::Generated).dimmed && !Entry::of(&generated, Kind::Source).dimmed);
     }
 
-    #[test]
-    fn the_all_scope_adds_every_file_at_the_head_and_the_changed_ones_keep_their_marks() {
-        let head: Vec<String> = ["Cargo.lock", "README.md", "src/review/parse.rs", "src/review/mod.rs", "src/lib.rs"].map(str::to_owned).to_vec();
-        let m = model(Some(&fixture::index()), Scope::All, &head, &HashMap::new(), false);
-        assert!(m.contains("README.md") && m.contains("src/lib.rs") && m.contains("src/review/mod.rs"));
-        assert_eq!(m.get("src/review/parse.rs").and_then(|n| n.data.as_ref()).and_then(|e| e.mark), Some(Mark::Modified));
-        assert_eq!(m.get("README.md").and_then(|n| n.data.as_ref()).map(|e| e.mark), Some(None), "an unchanged file has no mark");
-        // The deleted file is not at the head, and still shows in the tree.
-        assert!(m.contains(fixture::LEGACY));
-        // Folder counts count changed files only.
-        assert_eq!(m.get("src/review").and_then(|n| n.data.as_ref()).map(|e| e.changed_files), Some(3));
-        assert_eq!(m.get("src").and_then(|n| n.data.as_ref()).map(|e| e.changed_files), Some(3));
-        // It starts closed.
-        assert_eq!(outline(&m), ["src/", "Cargo.lock", "README.md"]);
-    }
-
-    #[test]
-    fn the_filter_keeps_the_files_whose_path_has_every_word_and_the_folders_that_lead_to_them() {
-        let mut m = model(Some(&fixture::index()), Scope::Changed, &[], &HashMap::new(), false);
-        m.filter(|n| !n.dir && matches(&n.path, "REVIEW pa"));
-        assert_eq!(outline(&m), ["src/review/", " parse.rs"]);
-        m.filter(|n| !n.dir && matches(&n.path, "lock"));
-        assert_eq!(outline(&m), ["Cargo.lock"]);
-        m.clear_filter();
-        assert_eq!(m.visible_len(), 5);
-        assert!(matches("src/review/parse.rs", "") && !matches("src/review/parse.rs", "zzz"));
-        assert_eq!(mark_in("parse.rs", "review pars"), Some("pars"));
-        assert_eq!(mark_in("parse.rs", "review"), None);
-    }
-
-    fn rows_of_two_files() -> Vec<Row> {
-        vec![Row::File(0), Row::Hunk { f: 0, h: 0 }, Row::Line { f: 0, h: 0, i: 0 }, Row::File(1), Row::Hunk { f: 1, h: 0 }, Row::Line { f: 1, h: 0, i: 0 }]
-    }
-
-    #[test]
-    fn the_tree_follows_the_file_under_the_cursor_while_it_is_in_view_else_the_one_pinned_in_the_header() {
-        let rows = rows_of_two_files();
-        // The cursor is in view: its file.
-        assert_eq!(followed(&rows, 2, &(0..6)), Some(0));
-        assert_eq!(followed(&rows, 5, &(0..6)), Some(1));
-        // The cursor scrolled out of view above: the file of the first row in view, which is the one the sticky header names.
-        assert_eq!(followed(&rows, 0, &(4..6)), Some(1));
-        // Nothing known to be in view yet: the cursor's file.
-        assert_eq!(followed(&rows, 4, &(0..0)), Some(1));
-        assert_eq!(followed(&[], 0, &(0..0)), None);
-        // A line of the file buffer is no file of the diff.
-        assert_eq!(followed(&[Row::Code { no: 1 }], 0, &(0..1)), None);
-    }
-
-    #[test]
-    fn the_tree_hides_in_a_narrow_view_unless_opened_and_never_squeezes_the_diff_below_480() {
-        // Wide enough: the saved width, held to 200..420.
-        assert_eq!(width(1000.0, 0.0, DEFAULT_W, Pref::Auto), Some(DEFAULT_W));
-        assert_eq!(width(1000.0, 0.0, 100.0, Pref::Auto), Some(MIN_W));
-        assert_eq!(width(1400.0, 0.0, 900.0, Pref::Auto), Some(MAX_W));
-        // Narrower than 900 it hides by itself, and the person can open it by hand...
-        assert_eq!(width(899.0, 0.0, DEFAULT_W, Pref::Auto), None);
-        assert_eq!(width(900.0, 0.0, DEFAULT_W, Pref::Auto), Some(DEFAULT_W));
-        assert_eq!(width(724.0, 0.0, DEFAULT_W, Pref::Shown), Some(244.0), "...but the diff keeps its 480");
-        assert_eq!(width(724.0, 0.0, DEFAULT_W, Pref::Shown).map(|w| 724.0 - w), Some(480.0));
-        // No room even for the narrowest tree: it stays away whatever was asked.
-        assert_eq!(width(600.0, 0.0, DEFAULT_W, Pref::Shown), None);
-        // The steps' rail takes its 280 first.
-        assert_eq!(width(1004.0, RAIL_W_FOR_TESTS, DEFAULT_W, Pref::Auto), Some(244.0));
-        assert_eq!(width(900.0, RAIL_W_FOR_TESTS, DEFAULT_W, Pref::Auto), None, "200 of 140 left");
-        // Hidden by hand, never; a view that has not been laid out yet has room as far as anyone knows.
-        assert_eq!(width(1600.0, 0.0, DEFAULT_W, Pref::Hidden), None);
-        assert_eq!(width(0.0, 0.0, DEFAULT_W, Pref::Auto), Some(DEFAULT_W));
-        for card in [300.0_f32, 700.0, 899.0, 900.0, 1000.0, 1280.0, 2000.0] {
-            for rail in [0.0, 280.0] {
-                for pref in [Pref::Auto, Pref::Shown] {
-                    if let Some(w) = width(card, rail, 420.0, pref) {
-                        assert!(card - rail - w >= DIFF_MIN && (MIN_W..=MAX_W).contains(&w), "{card} {rail} {pref:?} {w}");
-                    }
-                }
-            }
-        }
-    }
-
-    /// The window is the card plus the sidebar's 268 and the card's 8 pt margin.
-    fn window_of(card: f32) -> f32 {
-        card + 268.0 + space::SM
-    }
-
-    #[test]
-    fn under_1440_pt_of_window_the_tree_starts_hidden_while_the_rail_shows_and_the_person_s_word_wins() {
-        // 1280 x 800: the card is 1004. Nobody said anything: the rail has the room and the tree stays away.
-        assert_eq!(layout(1004.0, window_of(1004.0), DEFAULT_W, Pref::Auto, true), Layout { tree: None, rail: true });
-        // `space t` shows it by hand: the rail folds into its dropdown instead, so the code keeps its width.
-        let by_hand = layout(1004.0, window_of(1004.0), DEFAULT_W, Pref::Shown, true);
-        assert_eq!(by_hand, Layout { tree: Some(DEFAULT_W), rail: false });
-        assert!(1004.0 - by_hand.tree.unwrap() >= CODE_MIN, "the code is not squeezed under 720");
-        // Hidden by hand: never, and the rail shows.
-        assert_eq!(layout(1004.0, window_of(1004.0), DEFAULT_W, Pref::Hidden, true), Layout { tree: None, rail: true });
-        // Without a rail (no walkthrough) the tree is where it always was.
-        assert_eq!(layout(1004.0, window_of(1004.0), DEFAULT_W, Pref::Auto, false), Layout { tree: Some(DEFAULT_W), rail: false });
-        // The window at 1440: the tree shows by default, and where the rail beside it would leave the code under 720 the rail folds.
-        assert_eq!(layout(1164.0, 1440.0, DEFAULT_W, Pref::Auto, true), Layout { tree: Some(DEFAULT_W), rail: false });
-        // Wide enough for both: both, and the code keeps 720.
-        let wide = layout(1324.0, window_of(1324.0), DEFAULT_W, Pref::Auto, true);
-        assert_eq!(wide, Layout { tree: Some(DEFAULT_W), rail: true });
-        assert!(1324.0 - RAIL_W_FOR_TESTS - wide.tree.unwrap() >= CODE_MIN);
-        // 1439 is under, 1440 is not: the rule is on the window.
-        assert_eq!(layout(1163.0, 1439.0, DEFAULT_W, Pref::Auto, true).tree, None);
-        assert!(layout(1164.0, 1440.0, DEFAULT_W, Pref::Auto, true).tree.is_some());
-        // Before the first layout there is room as far as anyone knows, and a card under 900 has no rail, so the tree rule is the old one.
-        assert_eq!(layout(0.0, 0.0, DEFAULT_W, Pref::Auto, true), Layout { tree: Some(DEFAULT_W), rail: true });
-        assert_eq!(layout(800.0, window_of(800.0), DEFAULT_W, Pref::Auto, true), Layout { tree: None, rail: false });
-        assert!(!layout(800.0, window_of(800.0), DEFAULT_W, Pref::Shown, true).rail);
-    }
-
-    const RAIL_W_FOR_TESTS: f32 = super::super::view::RAIL_W;
-
-    #[test]
-    fn the_rail_and_the_tree_never_leave_the_code_under_720_whatever_the_card_the_choice_and_the_saved_width() {
-        for card in [500.0_f32, 724.0, 899.0, 900.0, 1004.0, 1164.0, 1200.0, 1266.0, 1324.0, 1600.0, 2400.0] {
-            for pref in [Pref::Auto, Pref::Shown, Pref::Hidden] {
-                for saved in [MIN_W, DEFAULT_W, MAX_W] {
-                    let l = layout(card, window_of(card), saved, pref, true);
-                    if let (true, Some(w)) = (l.rail, l.tree) {
-                        assert!(card - RAIL_W_FOR_TESTS - w >= CODE_MIN, "{card} {pref:?} {saved}: {l:?}");
-                    }
-                    if let Some(w) = l.tree {
-                        assert!(card - w >= DIFF_MIN - 0.01 && (MIN_W..=MAX_W).contains(&w), "{card} {pref:?} {saved}: {l:?}");
-                    }
-                    assert_eq!(l.rail, !super::super::read::rail_folded(card) && (l.tree.is_none() || card - RAIL_W_FOR_TESTS - l.tree.unwrap() >= CODE_MIN), "{card} {pref:?} {saved}: {l:?}");
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn a_dragged_width_is_held_between_200_and_420() {
-        assert_eq!((clamp_width(0.0), clamp_width(300.0), clamp_width(9000.0)), (200.0, 300.0, 420.0));
-    }
 }

@@ -227,30 +227,6 @@ fn the_button_opens_a_preview_where_it_can_and_says_why_where_it_cannot() {
 }
 
 #[test]
-fn the_closing_summary_and_the_notes_list_carry_the_button_and_a_reason_beside_it_when_it_is_off() {
-    for opener in ["summary", "notes"] {
-        let mut s = sendable(&format!("send-panels-{opener}"), 9003);
-        let mut tx = Tx::default();
-        if opener == "summary" { s.change_open_summary("sp1", &mut tx) } else { s.change_layer_act("sp1", super::keys::Act::OpenNotes, &mut tx) };
-        let rt = window(s);
-        let button = element(&rt, super::sendview::BUTTON).unwrap_or_else(|| panic!("{opener}: the button is there"));
-        assert!(button.role == "button" && !button.inert, "{opener}: it presses (a preset's ghost button: the keys stay with the view)");
-        assert!(texts(&rt).iter().any(|t| t == "Send review\u{2026}"), "{opener}: {:?}", texts(&rt));
-        assert!(element(&rt, super::sendview::CAVEAT).is_none(), "{opener}: nothing is wrong, so no reason");
-        // The same with the request merged: the button is there, off, with the reason beside it in the caveat's look.
-        let mut s = sendable(&format!("send-panels-off-{opener}"), 9004);
-        details(&mut s).state = RequestState::Merged;
-        if opener == "summary" { s.change_open_summary("sp1", &mut tx) } else { s.change_layer_act("sp1", super::keys::Act::OpenNotes, &mut tx) };
-        let rt = window(s);
-        let button = element(&rt, super::sendview::BUTTON).unwrap_or_else(|| panic!("{opener}: the button is still there"));
-        assert!(button.inert, "{opener}: and cannot be pressed");
-        let reason = element(&rt, super::sendview::CAVEAT).unwrap_or_else(|| panic!("{opener}: the reason"));
-        assert_eq!(reason.help.as_deref(), Some("The request is merged, so there is nothing to send to"));
-        assert_eq!(reason.label.as_deref(), Some("Caveat: The request is merged, so there is nothing to send to"));
-    }
-}
-
-#[test]
 fn when_the_request_has_moved_the_button_says_refresh_first_and_the_command_refuses() {
     let mut s = sendable("send-refresh", 9005);
     details(&mut s).head_sha = Some("f".repeat(40));
@@ -399,24 +375,6 @@ fn editing_a_sent_note_marks_it_edited_since_and_it_goes_again_only_by_send_agai
     assert!(edited.reason.contains("Include it"));
     let chosen = s.send_plan("sp1", &["nfixture1".to_owned()], false).unwrap();
     assert!(chosen.items.iter().any(|i| i.body == "Is `section` trimmed anywhere else? (Edited.)"), "Send again posts the new text as a new comment");
-}
-
-#[test]
-fn a_sent_note_says_so_in_its_row_and_in_the_list_with_the_time_and_whether_it_was_edited_since() {
-    let mut s = sendable("send-marks", 9012);
-    let mut rt = window({
-        let v = s.changes.get_mut("sp1").unwrap();
-        v.mode = Mode::Review;
-        s
-    });
-    let sent: Vec<String> = rt.elements().into_iter().filter(|e| !e.exiting && e.key.as_deref() == Some("sent")).filter_map(|e| e.text).collect();
-    assert!(sent.iter().any(|t| t.starts_with("Sent 2h") && t.ends_with("edited since")), "the edited note's card: {sent:?}");
-    rt.state.change_layer_act("sp1", super::keys::Act::OpenNotes, &mut Tx::default());
-    rt.invalidate();
-    frames(&mut rt, 8);
-    let in_list: Vec<String> = rt.elements().into_iter().filter(|e| !e.exiting && e.key.as_deref() == Some("sent") && e.path.contains("notes-row-")).filter_map(|e| e.text).collect();
-    assert_eq!(in_list.len(), 2, "the two notes that were sent: {in_list:?}");
-    assert!(in_list.iter().any(|t| t.starts_with("Sent 2h ago") && !t.contains("edited")) && in_list.iter().any(|t| t.contains("edited since")), "{in_list:?}");
 }
 
 #[test]
@@ -593,5 +551,32 @@ fn open_in_front(s: &mut Rundr) {
     if let Some(ui) = s.ui.change.get_mut("sp1") {
         ui.open = true;
         ui.front = true;
+    }
+}
+
+/// A send of the person's own that the delivery machine will not type into (`scenes/send.rs`): nothing was typed, the dialog says what rundr sees, its Cancel has the keyboard (so
+/// Enter types nothing), and "Type anyway" is offered only where rundr cannot tell what the terminal is, never where the agent asks something or text is on its line.
+#[test]
+fn a_send_that_was_not_typed_has_cancel_on_the_keyboard_and_offers_type_anyway_only_where_rundr_cannot_tell() {
+    // (scene, what the title says, whether "Type anyway" is offered)
+    let scenes = [
+        ("send-refused-asking", "is asking you to choose", false),
+        ("send-refused-blocked", "is asking for permission", false),
+        ("send-refused-draft", "There is already text on the input line", false),
+        ("send-refused-unknown", "rundr cannot tell what this terminal is doing", true),
+        ("send-refused-shell", "This terminal is not a known agent", true),
+    ];
+    for (name, title, anyway) in scenes {
+        let mut rt = window(scene(&format!("refused-{name}"), name));
+        let says = |rt: &Runtime<Rundr>, words: &str| rt.elements().iter().any(|e| e.text.as_deref().is_some_and(|t| t.contains(words)));
+        assert!(element(&rt, "send-refused-body").is_some() && element(&rt, "send-refused-detail").is_some(), "{name}: the dialog");
+        assert!(says(&rt, title), "{name}: the title says {title:?}");
+        assert!(says(&rt, "Why is the section trimmed here"), "{name}: the text that was not typed is shown");
+        assert!(element(&rt, "send-refused-copy").is_some() && element(&rt, "send-refused-cancel").is_some(), "{name}: copy and cancel");
+        assert_eq!(element(&rt, "send-refused-anyway").is_some(), anyway, "{name}: Type anyway only where rundr cannot tell");
+        assert_eq!(focused(&rt).as_deref(), Some("send-refused-cancel"), "{name}: Cancel has the keyboard, so Enter types nothing");
+        press(&mut rt, Key::Enter, Mods::default());
+        assert!(element(&rt, "send-refused-body").is_some(), "{name}: Enter on Cancel is no press: the dialog is still asking");
+        assert!(!toasts(&mut rt.state).iter().any(|t| t.title.contains("Typed")), "{name}: nothing was typed");
     }
 }

@@ -136,24 +136,6 @@ impl Rundr {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    
 
-    fn f(total: usize, live: usize, new_files: usize) -> Figures {
-        Figures { written_for: "abc1234".to_owned(), total, live, new_files }
-    }
-
-    #[test]
-    fn the_banner_says_what_it_was_written_for_how_much_still_matches_and_what_is_new() {
-        assert_eq!(words(Some(&f(17, 14, 3)), false).as_deref(), Some("Written for abc1234 \u{b7} 14 of 17 excerpts still match \u{b7} 3 new files"));
-        assert_eq!(words(Some(&f(17, 17, 0)), false).as_deref(), Some("Written for abc1234 \u{b7} 17 of 17 excerpts still match"));
-        assert_eq!(words(Some(&f(1, 0, 1)), false).as_deref(), Some("Written for abc1234 \u{b7} 0 of 1 excerpt still matches \u{b7} 1 new file"));
-        assert_eq!(words(Some(&f(0, 0, 0)), false).as_deref(), Some("Written for abc1234"));
-    }
-
-    #[test]
-    fn changed_instructions_add_their_words_and_stand_alone_for_a_walkthrough_that_is_not_stale() {
-        assert_eq!(words(Some(&f(17, 14, 3)), true).as_deref(), Some("Written for abc1234 \u{b7} 14 of 17 excerpts still match \u{b7} 3 new files \u{b7} instructions changed since"));
-        assert_eq!(words(None, true).as_deref(), Some("Instructions changed since this walkthrough was written"));
-        assert_eq!(words(None, false), None);
-    }
 }

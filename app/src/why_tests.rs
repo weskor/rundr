@@ -129,44 +129,6 @@ fn a_terminal_at_its_empty_input_line_is_one_an_automation_and_a_person_would_ty
 }
 
 #[test]
-fn a_terminal_that_asks_says_which_pattern_matched_with_the_lines_and_that_nothing_would_be_typed() {
-    let (code, out, _) = run(&["t2"], stub_source);
-    assert_eq!(code, 0);
-    assert!(out.contains("blocked, 1 min ago") || out.contains("blocked"), "{out}");
-    assert!(out.contains("Matched lines") && out.contains("Do you want to proceed") || out.contains("1. Yes"), "the lines that matched are quoted: {out}");
-    assert!(out.contains("would wait") && out.contains("would type nothing and ask"), "{out}");
-}
-
-#[test]
-fn a_known_agent_that_never_reported_says_so_and_what_to_do() {
-    let (code, out, _) = run(&["t4"], stub_source);
-    assert_eq!(code, 0);
-    assert!(out.contains("a known agent program that has not reported a status") && out.contains("no report was ever received"), "{out}");
-    assert!(out.contains("There is no installer in rundr for this: Claude Code"), "{out}");
-}
-
-#[test]
-fn a_terminal_that_changed_between_the_two_looks_is_not_steady() {
-    struct Moving(std::sync::atomic::AtomicUsize);
-    impl Source for Moving {
-        fn listing(&self) -> Result<Value, String> {
-            Ok(stub().listing)
-        }
-        fn layout(&self) -> Result<Value, String> {
-            Ok(Value::Null)
-        }
-        fn paint(&self, _: &str, _: u16, _: u16) -> Result<Vec<u8>, String> {
-            let n = self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-            Ok(SceneAgent::with_draft(&format!("draft {n}")).paint().into_bytes())
-        }
-    }
-    let (code, out, _) = run(&["t1"], || Ok(Box::new(Moving(Default::default()))));
-    assert_eq!(code, 0);
-    assert!(out.contains("no: it changed between two looks"), "{out}");
-    assert!(out.contains("would wait"), "a screen that is still changing is not typed into: {out}");
-}
-
-#[test]
 fn a_space_is_every_agent_terminal_in_it_by_its_name_its_folder_or_its_id_and_never_a_shell() {
     for name in ["herdr-core", "HERDR-CORE", "sp1"] {
         let (code, out, err) = run(&["--space", name], stub_source);

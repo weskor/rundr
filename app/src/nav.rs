@@ -108,23 +108,7 @@ pub enum Effect {
 /// What the tests read of the history.
 #[cfg(test)]
 impl Nav {
-    pub fn places(&self) -> &[Place] {
-        match self {
-            Nav::Resting { stack, .. } | Nav::Going { stack, .. } => stack,
-        }
-    }
 
-    /// Where the cursor is: the entry the person is at, or the one they are going to.
-    pub fn index(&self) -> usize {
-        match self {
-            Nav::Resting { at, .. } => *at,
-            Nav::Going { target, .. } => *target,
-        }
-    }
-
-    pub fn going(&self) -> bool {
-        matches!(self, Nav::Going { .. })
-    }
 }
 
 /// The next state and what the app is to do. `alive` says whether a place still exists (its tab is not closed).

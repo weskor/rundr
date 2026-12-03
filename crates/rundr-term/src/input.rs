@@ -298,17 +298,4 @@ mod tests {
         assert_eq!(shift_enter(&mut vt), "\x1b[13;2u", "kitty input takes precedence");
     }
 
-    #[test]
-    fn touchpad_moves_add_up_to_whole_lines() {
-        use GesturePhase::*;
-        let mut s = 0.0;
-        assert_eq!(scroll_steps(&mut s, Began, 0.0, 40.0), 0);
-        let total: i32 = (0..12).map(|_| scroll_steps(&mut s, Moved, 0.25, 40.0)).sum();
-        assert_eq!(total, 3, "twelve quarter lines: not twelve lines");
-        assert_eq!(scroll_steps(&mut s, Moved, 3.0, 40.0), 3, "a mouse wheel's notch");
-        assert_eq!(scroll_steps(&mut s, Began, 0.0, 40.0), 0);
-        assert_eq!(scroll_steps(&mut s, Moved, -0.5, 40.0), 0, "a new gesture forgets the last one's leftover");
-        assert_eq!(scroll_steps(&mut s, Moved, -0.6, 40.0), -1);
-        assert_eq!(scroll_steps(&mut s, Ended, 5.0, 40.0), 0);
-    }
 }

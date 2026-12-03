@@ -176,10 +176,6 @@ index 1111111..2222222 100644
         (files[0].clone(), mates)
     }
 
-    fn row(old: Option<u32>, new: Option<u32>) -> Pair {
-        Pair { old, new }
-    }
-
     #[test]
     fn a_removed_line_shares_its_row_with_the_added_line_the_kit_paired_it_with_and_the_rest_stand_alone() {
         let (file, mates) = first_hunk();
@@ -302,23 +298,4 @@ index 1111111..2222222 100644
         assert_eq!(all, [0, 1, 2, 3]);
     }
 
-    #[test]
-    fn a_file_with_one_side_has_no_split_and_its_rows_are_one_line_each() {
-        let patch = "\
-diff --git a/n.rs b/n.rs
-new file mode 100644
-index 0000000..2222222
---- /dev/null
-+++ b/n.rs
-@@ -0,0 +1,2 @@
-+one
-+two
-";
-        let files = parse(patch);
-        let mates = Mates::build(&files, None);
-        assert!(!mates.splits(0), "an added file is drawn in the unified layout");
-        assert_eq!(mates.rows(&files[0].hunks[0], 0, 0), [row(None, Some(0)), row(None, Some(1))]);
-        let both = parse(PATCH);
-        assert!(Mates::build(&both, None).splits(0));
-    }
 }

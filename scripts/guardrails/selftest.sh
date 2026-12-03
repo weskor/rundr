@@ -12,6 +12,7 @@ scratch="$(mktemp -d "$base/guardrails-selftest.XXXXXX")" || exit 2
 trap 'rm -rf "$scratch"' EXIT
 export GUARDRAILS_NO_CARGO=1
 export GUARD_ARCH_METADATA=arch-meta.json
+export GUARD_CONTRAST_TOKENS=contrast-tokens.json
 
 total=0
 failed=0
@@ -30,6 +31,19 @@ put() {
 
 # lines <n> [text] : n lines of text on stdout
 lines() { awk -v n="$1" -v t="${2:-// line}" 'BEGIN { for (i = 0; i < n; i++) print t }'; }
+
+# The tokens of one theme (oc-2, the real values of both halves) in the scratch tree, which contrast.mjs reads through GUARD_CONTRAST_TOKENS. `contrast_tokens <node expression over t>` changes
+# the theme before it is written: `t.dark` and `t.light` are the two halves' colours.
+contrast_tokens() {
+  GUARD_TOKENS_JSON='{"themes": [{"id": "oc-2", "appearance": "dark", "c": {"deep": "#080808ff", "base": "#161616ff", "layer1": "#242424ff", "layer2": "#2e2e2eff", "text": "#fafafaff", "muted": "#aeaeaeff", "faint": "#808080ff", "accent": "#a2bcffff", "success": "#6bd586ff", "warning": "#f2cf76ff", "danger": "#f17471ff", "info": "#7698fdff", "selection": "#a2bcff4d", "border_muted": "#ffffff14", "border": "#ffffff1a", "on_fill": "#ffffffff", "interactive": "#1456f7ff", "row_active": "#ffffff1a", "code_bg": "#151515ff", "add_line": "#16211aff", "add_word": "#49c97066", "add_word_text": "#fafafaff", "add_number": "#96e3a6ff", "del_line": "#2b1a1bff", "del_word": "#f1484f66", "del_word_text": "#fafafaff", "del_number": "#f17471ff", "selected_row": "#1d2342ff", "match_bg": "#4a432fff", "active_match_bg": "#756743ff", "hit_wash": "#f2cf7657"}}, {"id": "oc-2", "appearance": "light", "c": {"deep": "#fafafaff", "base": "#ffffffff", "layer1": "#fafafaff", "layer2": "#f2f2f2ff", "text": "#161616ff", "muted": "#5c5c5cff", "faint": "#808080ff", "accent": "#3b5cf6ff", "success": "#198b43ff", "warning": "#cb9f34ff", "danger": "#b82d35ff", "info": "#3250dfff", "selection": "#3b5cf64d", "border_muted": "#00000014", "border": "#0000001a", "on_fill": "#ffffffff", "interactive": "#054dfdff", "row_active": "#0000000a", "code_bg": "#fcfcfcff", "add_line": "#f3f9f5ff", "add_word": "#49c97033", "add_word_text": "#14361dff", "add_number": "#1d783cff", "del_line": "#fbf3f3ff", "del_word": "#f1484f33", "del_word_text": "#461516ff", "del_number": "#b82d35ff", "selected_row": "#d6dcfbff", "match_bg": "#f1e8d4ff", "active_match_bg": "#ead9b6ff", "hit_wash": "#cb9f346b"}}]}' GUARD_EDIT="${1:-}" node -e '
+    const d = JSON.parse(process.env.GUARD_TOKENS_JSON);
+    const t = { dark: d.themes[0].c, light: d.themes[1].c };
+    // oc-2 as it ships has three shortfalls in its light half (a warning ink on a white card, the find-match wash); the fixture mends them so the clean tree is clean.
+    Object.assign(t.light, { warning: "#8a6100ff", match_bg: "#eadfb8ff" });
+    eval(process.env.GUARD_EDIT);
+    process.stdout.write(JSON.stringify(d));
+  ' | put contrast-tokens.json
+}
 
 # A tree every check is happy with. Each test copies it, plants one thing and runs one check.
 clean_tree() {
@@ -97,6 +111,7 @@ EOF
   put scripts/guardrails/forbidden-allow.txt <<'EOF'
 name: dev
 EOF
+  contrast_tokens ''
   put README.md <<'EOF'
 A readme with a placeholder path, /home/dev/work, and nothing personal.
 EOF
@@ -468,6 +483,52 @@ fn draws_both() {
 EOF
 run tables-check
 fails "tables-check: a proof-only scene a test now draws fails with 'ratchet can be lowered'" "ratchet can be lowered: two"
+
+# The smoke test draws every scene: test code that reads SCENES, says how many shards it has and has a test for each.
+clean_tree
+put app/src/scenes.rs <<'EOF'
+pub const SCENES: &[Scene] = &[
+    ("one", scene_one),
+    ("two", scene_two),
+];
+EOF
+put app/src/smoke_tests.rs <<'EOF'
+const SHARDS: usize = 2;
+fn draw_shard(k: usize) { for (n, _) in crate::scenes::SCENES.iter().skip(k).step_by(SHARDS) {} }
+mod slow {
+    #[test]
+    fn smoke_scenes_0() { super::draw_shard(0); }
+    #[test]
+    fn smoke_scenes_1() { super::draw_shard(1); }
+}
+EOF
+run tables-check
+passes "tables-check: the smoke test with a test for each of its shards draws every scene"
+grep -q "the smoke test" <<<"$out" && ok=ok || ok=fail
+verdict "tables-check: and the line says the scenes are the smoke test's" "$ok" "$out"
+put app/src/smoke_tests.rs <<'EOF'
+const SHARDS: usize = 3;
+fn draw_shard(k: usize) { for (n, _) in crate::scenes::SCENES.iter().skip(k).step_by(SHARDS) {} }
+mod slow {
+    #[test]
+    fn smoke_scenes_0() { super::draw_shard(0); }
+    #[test]
+    fn smoke_scenes_1() { super::draw_shard(1); }
+}
+EOF
+run tables-check
+fails "tables-check: a shard of the smoke test with no test of its own fails" "has no .fn smoke_scenes_2"
+put app/src/smoke_tests.rs <<'EOF'
+const SHARDS: usize = 2;
+mod slow {
+    #[test]
+    fn smoke_scenes_0() { check("one"); }
+    #[test]
+    fn smoke_scenes_1() { check("one"); }
+}
+EOF
+run tables-check
+fails "tables-check: shard tests that never read SCENES are not the smoke test" "NEW  *two"
 
 clean_tree
 printf '%s\n' "ffffffffffffffffffffffffffffffffffffffff" | put vendor/opencode/REV
@@ -1151,21 +1212,74 @@ printf 'rundr-core | domain | the core\nrundr | app | the window\n' >"$T/scripts
 run arch
 fails "arch: a workspace crate with no layer fails" "crate rundr-ui (crates/rundr-ui) has no layer"
 
+# ---- contrast ---------------------------------------------------------------------------------------------------------------------------
+
+clean_tree
+run contrast
+passes "contrast: the real oc-2 tokens pass with no exceptions"
+
+clean_tree
+contrast_tokens 't.dark.muted = "#2a2a2aff"'
+run contrast
+fails "contrast: a muted ink nobody can read on a dark card fails as new" "NEW .*oc-2 dark muted/base"
+
+printf 'oc-2 dark muted/deep | 1 | x\noc-2 dark muted/base | 1 | x\noc-2 dark muted/layer1 | 1 | x\noc-2 dark muted/layer2 | 1 | x\noc-2 dark muted/palette-lit-row | 1 | x\n' >"$T/scripts/guardrails/contrast-exceptions.txt"
+run contrast
+passes "contrast: a listed shortfall passes"
+
+contrast_tokens ''
+run contrast
+fails "contrast: a listed shortfall that is fixed fails with 'ratchet can be lowered'" "ratchet can be lowered"
+run contrast --update
+passes "contrast: --update drops it"
+run contrast
+passes "contrast: and the check passes without it"
+
+clean_tree
+contrast_tokens 't.dark.faint = "#1f1f1fff"; t.light.border_muted = "#ffffff00"'
+run contrast
+fails "contrast: a faint ink at 1.1:1 on its card fails" "NEW .*oc-2 dark faint/base"
+fails "contrast: a hairline that is not there fails" "NEW .*oc-2 light hairline/border_muted/base"
+
+clean_tree
+contrast_tokens 't.dark.add_word_text = "#4a8f5aff"'
+run contrast
+fails "contrast: changed-word ink that cannot be read on its fill fails" "NEW .*oc-2 dark text/diff-add-word"
+
+# The bug that happened: the search-hit wash was Pal::search_bg, a wash of layer2 at 60 %. On the dialog surface (layer1) in the light theme that is the surface itself. The old value:
+clean_tree
+contrast_tokens 't.light.hit_wash = t.light.layer2.slice(0, 7) + "99"'
+run contrast
+fails "contrast: the old search-hit wash (layer2 at 60 %) is invisible on the light dialog: it fails" "NEW .*oc-2 light wash/hit-wash"
+clean_tree
+run contrast
+passes "contrast: the warning tint that replaced it is told from the surface in both themes"
+
+clean_tree
+contrast_tokens 'delete t.dark.on_fill'
+run contrast
+fails "contrast: a colour missing from the tokens is an error, not a pass" "no colour on_fill"
+
+clean_tree
+printf '{"themes":[]}' | put contrast-tokens.json
+run contrast
+fails "contrast: tokens with no theme fail rather than pass on nothing" "no theme"
+
 # ---- the entry --------------------------------------------------------------------------------------------------------------------------
 
 arch_tree
 out="$(GUARD_ROOT="$T" "$here/../guardrails.sh" --no-cargo 2>&1)"
 rc=$?
 passes "guardrails.sh: the clean tree passes"
-[ "$(printf '%s\n' "$out" | grep -c '^ok  ')" -eq 10 ] && ok=ok || ok=fail
-verdict "guardrails.sh: one 'ok' line per check (10)" "$ok" "not ten ok lines"
+[ "$(printf '%s\n' "$out" | grep -c '^ok  ')" -eq 11 ] && ok=ok || ok=fail
+verdict "guardrails.sh: one 'ok' line per check (11)" "$ok" "not ten ok lines"
 
 put crates/demo/src/lib.rs <<'EOF'
 pub fn f() { todo!() }
 EOF
 out="$(GUARD_ROOT="$T" "$here/../guardrails.sh" --no-cargo 2>&1)"
 rc=$?
-fails "guardrails.sh: a planted violation makes it exit non-zero and name the check" "guardrails: 1 of 10 failed: forbidden"
+fails "guardrails.sh: a planted violation makes it exit non-zero and name the check" "guardrails: 1 of 11 failed: forbidden"
 
 out="$(GUARD_ROOT="$T" "$here/../guardrails.sh" --no-cargo no-such-check 2>&1)"
 rc=$?

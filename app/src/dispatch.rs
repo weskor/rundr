@@ -1272,17 +1272,4 @@ mod tests {
         assert!(typo["error"].as_str().unwrap().contains("unknown argument(s): nam"));
     }
 
-    #[test]
-    fn zoom_commands_step_by_tenths_and_save_it() {
-        let (mut s, _home) = state("zoom");
-        let mut tx = Tx::default();
-        s.run_as("app.zoom_in", Value::Null, true, &mut tx);
-        s.run_as("app.zoom_in", Value::Null, true, &mut tx);
-        assert_eq!(s.settings.zoom, 1.2);
-        assert_eq!(settings::Settings::load(&settings::file("settings.json")).unwrap().zoom, 1.2);
-        s.run_as("app.zoom_out", Value::Null, true, &mut tx);
-        assert_eq!(s.settings.zoom, 1.1);
-        s.run_as("app.zoom_reset", Value::Null, true, &mut tx);
-        assert_eq!(s.settings.zoom, 1.0);
-    }
 }

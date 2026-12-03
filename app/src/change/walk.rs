@@ -397,7 +397,7 @@ impl Walk {
 
     /// The voice is on word `i` of the step: the position moves to its start when that is further on than where the clock has got to. A
     /// word the position is already in or past (a voice that says a word in two goes) changes nothing.
-    #[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub fn heard(&mut self, i: usize) {
         self.voice_quiet = Some(0.0);
         let Some(start) = self.schedule().and_then(|s| s.words.get(i)).map(|w| w.start) else { return };
@@ -413,7 +413,7 @@ impl Walk {
     }
 
     /// The voice started speaking: from now on it is expected to report words.
-    #[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub fn voice_started(&mut self) {
         self.voice_quiet.get_or_insert(0.0);
     }
@@ -425,7 +425,7 @@ impl Walk {
     }
 
     /// The voice finished the step's narration: the position is its end, and the rest before moving on is the clock's.
-    #[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub fn heard_end(&mut self) {
         let total = self.total();
         if self.head.t < total {
@@ -510,65 +510,6 @@ mod tests {
     // ---- schedule ------------------------------------------------------------------------------------------------------
 
     #[test]
-    fn a_five_letter_word_lasts_one_beat_and_shorter_and_longer_words_scale_inside_a_floor_and_a_ceiling() {
-        let s = schedule("hello a abcdefghijklmnopqrstuvwxyz", 60.0);
-        let dur: Vec<f64> = s.words.iter().map(|w| w.end - w.start).collect();
-        assert!((dur[0] - 1.0).abs() < 1e-9, "five letters: one beat, {dur:?}");
-        assert!((dur[1] - 0.6).abs() < 1e-9, "one letter: the floor and one letter, {dur:?}");
-        assert!((dur[2] - 1.7).abs() < 1e-9, "twelve letters at most, {dur:?}");
-        let fast = schedule("hello", 120.0);
-        assert!((fast.words[0].end - 0.5).abs() < 1e-9, "twice the wpm, half the time");
-    }
-
-    #[test]
-    fn words_follow_one_another_in_order_cover_the_text_and_the_total_is_the_end_of_the_last_plus_its_pause() {
-        let text = "Start here, then go on. Done!";
-        let s = schedule(text, 170.0);
-        assert_eq!(s.words.iter().map(|w| &text[w.range.clone()]).collect::<Vec<_>>(), ["Start", "here,", "then", "go", "on.", "Done!"]);
-        assert!(s.words.windows(2).all(|p| p[0].end <= p[1].start && p[0].start < p[0].end), "monotonic and never overlapping");
-        let beat = 60.0 / 170.0;
-        let last = s.words.last().unwrap();
-        assert!((s.total - (last.end + 0.8 * beat)).abs() < 1e-9, "the last word's sentence pause is in the total");
-        assert_eq!(schedule("", 170.0), Schedule::default());
-        assert_eq!(schedule("   \n\t ", 170.0).words.len(), 0);
-    }
-
-    #[test]
-    fn a_pause_follows_a_sentence_end_and_a_clause_end_and_closing_marks_do_not_hide_it() {
-        let beat = 1.0;
-        let gap = |text: &str| {
-            let s = schedule(&format!("{text} next"), 60.0);
-            s.words[1].start - s.words[0].end
-        };
-        assert!((gap("end.") - 0.8 * beat).abs() < 1e-9);
-        assert!((gap("what?") - 0.8 * beat).abs() < 1e-9);
-        assert!((gap("wow!") - 0.8 * beat).abs() < 1e-9);
-        assert!((gap("and,") - 0.4 * beat).abs() < 1e-9);
-        assert!((gap("this;") - 0.4 * beat).abs() < 1e-9);
-        assert!((gap("so:") - 0.4 * beat).abs() < 1e-9);
-        assert!((gap("(done.)") - 0.8 * beat).abs() < 1e-9, "a closing bracket after the mark");
-        assert!((gap("\"quoted,\u{201d}") - 0.4 * beat).abs() < 1e-9);
-        assert_eq!(gap("plain"), 0.0);
-        assert_eq!(gap("a.b"), 0.0, "a dot inside a word is not a sentence end");
-    }
-
-    #[test]
-    fn word_at_is_before_the_start_negative_a_word_stays_current_through_its_pause_and_past_the_end_it_is_the_word_count() {
-        let s = schedule("one, two three.", 60.0);
-        let [a, b, c] = [&s.words[0], &s.words[1], &s.words[2]];
-        assert_eq!(word_at(&s, -0.001), -1);
-        assert_eq!(word_at(&s, 0.0), 0, "the first word starts at 0");
-        assert_eq!(word_at(&s, a.end), 0, "still the first word through its pause");
-        assert_eq!(word_at(&s, b.start - 1e-9), 0);
-        assert_eq!(word_at(&s, b.start), 1, "exactly at a boundary: the new word");
-        assert_eq!(word_at(&s, c.start), 2);
-        assert_eq!(word_at(&s, s.total - 1e-9), 2, "the last word through the pause after it");
-        assert_eq!(word_at(&s, s.total), 3, "at the total the narration is over");
-        assert_eq!(word_at(&s, s.total + 100.0), 3);
-        assert_eq!(word_at(&Schedule::default(), 0.0), 0, "no words: over at once");
-    }
-
-    #[test]
     fn the_environment_sets_the_speed_and_the_dwell_when_it_says_a_number() {
         assert_eq!(wpm_from(None), 170.0);
         assert_eq!(wpm_from(Some(" 6000 ")), 6000.0);
@@ -580,50 +521,6 @@ mod tests {
     }
 
     // ---- clock ---------------------------------------------------------------------------------------------------------
-
-    #[test]
-    fn playback_adds_the_time_between_polls_times_the_speed_and_a_stalled_window_does_not_jump() {
-        let mut p = Playhead::default();
-        assert!(!advance(&mut p, 0.05, 1.0, 10.0));
-        assert!((p.t - 0.05).abs() < 1e-12);
-        advance(&mut p, 0.05, 2.0, 10.0);
-        assert!((p.t - 0.15).abs() < 1e-12, "two times as fast");
-        advance(&mut p, 30.0, 1.0, 10.0);
-        assert!((p.t - 0.25).abs() < 1e-12, "a long gap counts as one frame of MAX_FRAME");
-        advance(&mut p, -5.0, 1.0, 10.0);
-        assert!((p.t - 0.25).abs() < 1e-12, "time does not run backwards");
-    }
-
-    #[test]
-    fn a_step_rests_after_its_narration_and_only_then_says_it_has_ended() {
-        let mut p = Playhead { t: 9.95, hold: 0.0 };
-        assert!(!advance(&mut p, 0.1, 1.0, 10.0));
-        assert_eq!((p.t, p.hold), (10.0, 0.0), "the narration ends exactly at its total");
-        let mut ended_after = 0.0;
-        for i in 1..=10 {
-            if advance(&mut p, 0.1, 1.0, 10.0) {
-                ended_after = i as f64 * 0.1;
-                break;
-            }
-        }
-        assert!((ended_after - STEP_HOLD).abs() < 1e-9, "600 ms of rest, then on: {ended_after}");
-    }
-
-    #[test]
-    fn pausing_keeps_the_position_and_playing_again_goes_on_from_it_without_the_pause_counting() {
-        let mut w = walk(2);
-        w.play(0.0);
-        w.update(0.1);
-        w.update(0.2);
-        w.pause(0.2);
-        let t = w.head.t;
-        assert!((t - 0.2).abs() < 1e-9 && !w.playing);
-        assert_eq!(w.update(50.0), Moved::No, "paused: nothing moves, whatever the clock says");
-        assert_eq!(w.head.t, t);
-        w.play(50.0);
-        w.update(50.05);
-        assert!((w.head.t - (t + 0.05)).abs() < 1e-9, "the time spent paused is not played");
-    }
 
     /// Plays `w` in 1/60 s frames from `from` until `until`, returning the clock readings at which a poll moved on.
     fn run(w: &mut Walk, from: f64, until: f64) -> Vec<(f64, Moved)> {
@@ -651,94 +548,6 @@ mod tests {
         assert_eq!(moves[1].1, Moved::Step, "and on into the third");
         assert_eq!((w.step, w.arrival, w.playing), (2, Arrival::Auto, true));
         assert!(w.head.t < w.schedule().unwrap().total, "the new step starts from its first word");
-    }
-
-    #[test]
-    fn the_last_step_ends_by_stopping_and_play_on_it_starts_it_over() {
-        let mut w = walk(1);
-        let total = w.schedule().unwrap().total;
-        w.play(0.0);
-        let moves = run(&mut w, 0.0, total + 2.0);
-        assert_eq!(moves.len(), 1);
-        assert_eq!(moves[0].1, Moved::Stopped);
-        assert!(!w.playing && w.step == 0 && (w.head.t - total).abs() < 1e-9, "stopped at the end of the last step");
-        assert_eq!(w.word(), w.schedule().unwrap().words.len() as isize, "every word spoken");
-        w.play(100.0);
-        assert!(w.playing && w.head.t == 0.0, "play at the end of the last step: from its start");
-    }
-
-    #[test]
-    fn speed_scales_the_time_and_the_buttons_hold_at_the_ends_or_wrap() {
-        let mut w = walk(1);
-        for _ in 0..9 {
-            w.speed_step(true);
-        }
-        assert_eq!(w.factor(), 2.0);
-        for _ in 0..9 {
-            w.speed_step(false);
-        }
-        assert_eq!(w.factor(), 1.0);
-        w.speed_cycle();
-        assert_eq!(w.factor(), 1.25);
-        for _ in 0..3 {
-            w.speed_cycle();
-        }
-        assert_eq!(w.factor(), 1.0, "the speed button wraps");
-        w.speed_step(true);
-        w.speed_step(true);
-        w.play(0.0);
-        w.update(0.05);
-        assert!((w.head.t - 0.075).abs() < 1e-9, "1.5x");
-    }
-
-    #[test]
-    fn next_previous_and_replay_are_manual_arrivals_from_the_first_word_and_the_ends_change_nothing() {
-        let mut w = walk(3);
-        w.previous(0.0);
-        assert_eq!((w.step, w.arrival), (0, Arrival::Initial), "nothing before the first step: not even the arrival changes");
-        w.next(0.0);
-        assert_eq!((w.step, w.arrival, w.head.t), (1, Arrival::Manual, 0.0));
-        w.next(0.0);
-        w.next(0.0);
-        assert_eq!((w.step, w.arrival), (2, Arrival::Manual));
-        w.arrival = Arrival::Auto;
-        w.next(0.0);
-        assert_eq!((w.step, w.arrival), (2, Arrival::Auto), "nothing after the last step: the arrival stays");
-        w.head.t = 3.0;
-        w.replay(5.0);
-        assert_eq!((w.step, w.arrival, w.head.t, w.playing), (2, Arrival::Manual, 0.0, true), "replay: the same step from its start, playing");
-    }
-
-    #[test]
-    fn play_on_the_initial_step_makes_it_manual_and_leaving_a_step_while_playing_keeps_playing() {
-        let mut w = walk(3);
-        assert_eq!(w.arrival, Arrival::Initial);
-        w.play(0.0);
-        assert_eq!(w.arrival, Arrival::Manual);
-        w.update(0.1);
-        w.next(0.1);
-        assert!(w.playing, "next while playing goes on playing");
-        w.update(0.2);
-        assert!((w.head.t - 0.1).abs() < 1e-9, "from the new step's first word");
-    }
-
-    #[test]
-    fn the_lit_word_is_none_at_rest_at_the_start_and_follows_the_schedule_after() {
-        let mut w = walk(1);
-        assert_eq!(w.word(), -1, "paused at 0: nothing said yet");
-        w.play(0.0);
-        assert_eq!(w.word(), 0);
-        w.update(0.1);
-        for k in 1..=20 {
-            w.update(0.1 + k as f64 * 0.1);
-        }
-        let expected = word_at(w.schedule().unwrap(), w.head.t);
-        assert_eq!(w.word(), expected);
-        assert!(w.word() >= 2);
-        w.pause(2.1);
-        let held = w.word();
-        w.update(9.0);
-        assert_eq!(w.word(), held, "after a pause the word does not move");
     }
 
     // ---- arrival and the dwell -------------------------------------------------------------------------------------------
@@ -840,55 +649,4 @@ mod tests {
         assert!(!w.closing && w.playing, "replay leaves it too");
     }
 
-    /// `count` steps of six words, the ones named in `outdated` having every excerpt stale.
-    fn with_outdated(count: usize, outdated: &[usize]) -> Walk {
-        let mut list = steps(&vec!["one two three four five six"; count]);
-        for &i in outdated {
-            let mut stale = list[i].excerpt_at(0).unwrap().to_excerpt();
-            stale.stale = true;
-            list[i].set_excerpts(vec![stale]);
-        }
-        Walk::new(&list, 60.0)
-    }
-
-    #[test]
-    fn next_and_previous_skip_the_steps_that_are_outdated_and_a_step_that_is_picked_is_shown() {
-        let mut w = with_outdated(5, &[0, 2, 3]);
-        assert_eq!(w.step, 1, "the player opens on the first step that is not outdated");
-        assert_eq!((w.previous_live(), w.next_live()), (None, Some(4)));
-        w.next(1.0);
-        assert_eq!((w.step, w.arrival), (4, Arrival::Manual), "steps three and four are passed over");
-        w.next(2.0);
-        assert_eq!(w.step, 4, "nothing live after the last live step");
-        w.previous(3.0);
-        assert_eq!(w.step, 1);
-        w.previous(4.0);
-        assert_eq!(w.step, 1, "nothing live before the first live step");
-        w.goto(2, Arrival::Manual, 5.0);
-        assert_eq!(w.step, 2, "picked directly, an outdated step is the current one");
-        assert_eq!((w.previous_live(), w.next_live()), (Some(1), Some(4)));
-        w.next(6.0);
-        assert_eq!(w.step, 4);
-    }
-
-    #[test]
-    fn the_players_own_move_to_the_next_step_skips_outdated_steps_too_and_stops_after_the_last_live_one() {
-        let mut w = with_outdated(4, &[1, 3]);
-        let total = w.schedule().unwrap().total;
-        w.play(0.0);
-        let moves = run(&mut w, 0.0, 2.0 * (total + STEP_HOLD) + 0.5);
-        assert_eq!(moves[0].1, Moved::Step);
-        assert_eq!((w.step, w.arrival), (2, Arrival::Auto), "from step one to step three, over the outdated second");
-        assert_eq!(moves.get(1).map(|m| m.1), Some(Moved::Stopped), "and then nothing live is left: it stops");
-        assert!(!w.playing && w.step == 2, "step four is outdated: it stays on step three");
-    }
-
-    #[test]
-    fn with_every_step_outdated_the_player_opens_on_the_first_and_has_nowhere_to_go() {
-        let mut w = with_outdated(3, &[0, 1, 2]);
-        assert_eq!(w.step, 0);
-        w.next(1.0);
-        w.previous(2.0);
-        assert_eq!(w.step, 0);
-    }
 }

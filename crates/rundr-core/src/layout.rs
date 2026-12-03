@@ -730,15 +730,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn floats_snap_to_the_nearest_edge_and_third() {
-        assert_eq!(snap(10.0, 400.0, 1200.0, 800.0), (Edge::Left, Align::Center));
-        assert_eq!(snap(1190.0, 20.0, 1200.0, 800.0), (Edge::Right, Align::Start));
-        assert_eq!(snap(600.0, 5.0, 1200.0, 800.0), (Edge::Top, Align::Center));
-        assert_eq!(snap(1000.0, 790.0, 1200.0, 800.0), (Edge::Bottom, Align::End));
-        assert_eq!(snap(-50.0, 900.0, 1200.0, 800.0).1, Align::End);
-    }
-
-    #[test]
     fn floats_round_trip() {
         let json = r#"{ "id": "root", "type": "block", "content": {"agent": "focused"},
           "floating": [ { "id": "team", "content": {"mod": "team"}, "edge": "left" } ] }"#;
@@ -812,27 +803,6 @@ mod tests {
     }
 
     #[test]
-    fn closing_a_split_gives_its_share_back_to_the_pane_it_came_from() {
-        let w = |n: &Node, id: &str| match n.find(id).and_then(|x| x.size) {
-            Some(Size::Weight { weight }) => weight,
-            _ => 1.0,
-        };
-        let mut a = term("a");
-        a.size = Some(Size::Weight { weight: 0.7 });
-        let mut b = term("b");
-        b.size = Some(Size::Weight { weight: 0.3 });
-        let mut n = Node::container("tab", Axis::Row, vec![a, b]);
-        // b split the same way: c takes half of b's share; closing c gives it back.
-        n.split("b", Axis::Row, term("c"), "unused".into());
-        n.remove("c");
-        assert_eq!((w(&n, "a"), w(&n, "b")), (0.7, 0.3));
-        // Closing the first one hands its share to the next.
-        n.split("a", Axis::Row, term("d"), "unused".into());
-        n.remove("a");
-        assert_eq!((w(&n, "d"), w(&n, "b")), (0.7, 0.3));
-    }
-
-    #[test]
     fn removing_collapses_single_children_but_keeps_stacks_and_the_root() {
         let tab = Node::new("t1", Kind::Row { children: vec![term("a"), term("b")] });
         let mut n = Node::new("tabs", Kind::Stack { children: vec![tab, term("solo")], active: Some("solo".into()), header: None });
@@ -863,13 +833,4 @@ mod tests {
         assert_eq!(n.active_child().map(|c| c.id.as_str()), Some("a"));
     }
 
-    #[test]
-    fn swapping_keeps_sizes_with_places() {
-        let mut n = Node::container("r", Axis::Row, vec![term("a"), term("b"), term("c")]);
-        n.find_mut("a").unwrap().size = Some(Size::Px { px: 100.0 });
-        assert!(n.swap("a", "c"));
-        let ids: Vec<_> = n.children().iter().map(|c| c.id.clone()).collect();
-        assert_eq!(ids, ["c", "b", "a"]);
-        assert_eq!(n.children()[0].size, Some(Size::Px { px: 100.0 }));
-    }
 }

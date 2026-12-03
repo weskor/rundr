@@ -174,6 +174,21 @@ fn main() {
         print!("{}", stories::list());
         return;
     }
+    // `--list-areas` and `--list-area NAME|--all` are what `scripts/look.sh` reads (`scenes::areas`).
+    if argv.iter().any(|a| a == "--list-areas") {
+        print!("{}", scenes::areas::list());
+        return;
+    }
+    if let Some(i) = argv.iter().position(|a| a == "--list-area") {
+        match argv.get(i + 1).and_then(|name| scenes::areas::items(name)) {
+            Some(items) => print!("{items}"),
+            None => {
+                eprintln!("--list-area needs an area or --all: --list-areas has them");
+                std::process::exit(2);
+            }
+        }
+        return;
+    }
     let story_argv = match stories::rewrite(&argv) {
         Ok(argv) => argv,
         Err(why) => {

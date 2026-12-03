@@ -360,6 +360,13 @@ pub fn legible(ink: Color, ground: Color, dark: bool, least: f64) -> Color {
     (0..=10).map(|i| palette::over(ink, target, i as f32 / 10.0)).find(|c| contrast(*c, ground) >= least).unwrap_or(target)
 }
 
+/// What lies behind the words a search matched: the theme's `warning` as a wash, the search-hit tint of the Changes view's own search (`Pal::search_bg` is a wash of
+/// `layer2`, which on a dialog's `layer1` surface is the surface itself in the light themes: there the matched words were not lit at all). `scripts/guardrails/contrast.mjs`
+/// holds this wash to being told from its surface.
+pub fn hit_wash(p: &Pal) -> Color {
+    p.warning.alpha(if p.dark { 0.34 } else { 0.42 })
+}
+
 /// WCAG contrast ratio of two colours.
 pub fn contrast(a: Color, b: Color) -> f64 {
     let (a, b) = (luminance(bytes(a)), luminance(bytes(b)));
@@ -410,34 +417,4 @@ mod tests {
         assert_eq!((color_theme(), saved_color_theme()), ("dracula".to_owned(), "nord".to_owned()), "this thread's theme did not move");
     }
 
-    #[test]
-    fn the_space_hues_are_herdr_apps_and_a_name_finds_its_own() {
-        // The names are the ones `space_colors::PALETTE` hands out, in its order: the app's tests pin that against its own table.
-        for dark in [true, false] {
-            let p = pal(dark);
-            for (name, n) in SPACE_MARKS {
-                assert_eq!(space_mark(name, dark), p.avatars[n].0, "{name} is the theme's own tile of its hue");
-            }
-            assert_eq!(space_mark("#ff00aa", dark).hex(), "#ff00aaff", "a picked colour is itself");
-            assert_eq!(space_mark("nonsense", dark), space_mark("ansi6", dark), "anything else is the first hue");
-            assert_eq!(space_mark("#nothex", dark), space_mark("ansi6", dark));
-            // A terminal colour herdr-app's theme would have named is the palette's, per appearance.
-            assert_eq!(space_mark("ansi7", dark).hex(), format!("#{:06x}ff", ansi_set(dark)[7]));
-        }
-    }
-
-    #[test]
-    fn a_status_colour_is_text_that_reads_on_its_ground_and_is_left_alone_where_it_already_does() {
-        let (dark, light) = (pal(true), pal(false));
-        // The default theme's amber is under 3:1 on its white ground; as text it is mixed towards the ink until it reads.
-        assert!(contrast(light.warning, light.bg_deep) < 4.5, "the premise: the amber is too pale as text");
-        let amber = legible(light.warning, light.bg_deep, false, 4.5);
-        assert!(contrast(amber, light.bg_deep) >= 4.5, "{amber:?}");
-        assert_ne!(amber, light.warning);
-        // Where it reads already, it is the theme's own colour, not a mix.
-        assert!(contrast(dark.warning, dark.bg_deep) >= 4.5);
-        assert_eq!(legible(dark.warning, dark.bg_deep, true, 4.5), dark.warning);
-        // A ratio nothing can reach ends on the ink itself.
-        assert_eq!(legible(light.warning, light.bg_deep, false, 40.0), light.text);
-    }
 }

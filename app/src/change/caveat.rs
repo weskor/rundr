@@ -37,6 +37,64 @@ fn plural(n: usize, one: &'static str, many: &'static str) -> &'static str {
     if n == 1 { one } else { many }
 }
 
+/// What a figure in the Review header counts, as the model knows it: the inputs that decide which marks stand beside it. One function ([`figure_marks`]) says which, so the figure
+/// and its marks are never two answers (a window draws them with [`marks`]; the tests ask the function).
+pub enum Figure {
+    /// A commit's own figure (`this commit 3 of 9 · all changes 4 of 20`): reading a commit is credited to All changes by added lines only.
+    Commit {
+        /// The removed lines of the commit's countable files.
+        removed: u32,
+        /// The test files that are not listed.
+        hidden_tests: usize,
+    },
+    /// The files viewed, of All changes or of the uncommitted changes.
+    Files {
+        /// The test files that are not listed (their lines are in every total all the same).
+        hidden_tests: usize,
+        /// The figure is of the uncommitted changes, whose coverage does not carry into commits.
+        local_tree: bool,
+        /// The whitespace-only lines left out of every total (0 where whitespace changes are shown).
+        whitespace: u32,
+        /// The lines read in the previous range of the change that the figure holds after a refresh.
+        carried: u32,
+    },
+}
+
+/// The marks that stand beside `figure`, in the order they are drawn: each a key and the tooltip's words. None where the figure says everything.
+pub fn figure_marks(figure: &Figure) -> Vec<(&'static str, String)> {
+    let mut marks = Vec::new();
+    match *figure {
+        Figure::Commit { removed, hidden_tests: hidden } => {
+            if removed > 0 {
+                marks.push((KEY_REMOVED, self::removed(removed)));
+            }
+            if hidden > 0 {
+                marks.push((KEY_HIDDEN_TESTS, hidden_tests(hidden)));
+            }
+        }
+        Figure::Files { hidden_tests: hidden, local_tree, whitespace: excluded, carried: n } => {
+            if hidden > 0 {
+                marks.push((KEY_HIDDEN_TESTS, hidden_tests(hidden)));
+            }
+            if local_tree {
+                marks.push((KEY_UNCOMMITTED, uncommitted().to_owned()));
+            }
+            if excluded > 0 {
+                marks.push((KEY_WHITESPACE, whitespace(excluded)));
+            }
+            if n > 0 {
+                marks.push((KEY_CARRIED, carried(n)));
+            }
+        }
+    }
+    marks
+}
+
+/// [`figure_marks`] drawn.
+pub fn marks(k: &Kit, figure: &Figure) -> Vec<El> {
+    figure_marks(figure).into_iter().map(|(key, what)| mark(k, key, what)).collect()
+}
+
 /// The most file names a tooltip lists before it says how many more there are.
 const NAMES: usize = 5;
 
@@ -133,48 +191,114 @@ mod tests {
         HunkNote { path: path.to_owned(), hunk_ref: format!("h{n}"), hunk_id: format!("id{n}") }
     }
 
-    #[test]
-    fn whitespace_says_how_many_lines_are_left_out_and_why() {
-        assert_eq!(whitespace(17), "17 whitespace-only lines are not counted while whitespace changes are hidden");
-        assert_eq!(whitespace(1), "1 whitespace-only line is not counted while whitespace changes are hidden");
+    // ---- the figure and its mark agree: pure functions of the model's numbers, no window ----------------------------------------------------
+
+    use crate::change::since::capped_text;
+    use rundr_explain::snapshot::Capped;
+
+    fn keys(marks: &[(&'static str, String)]) -> Vec<&'static str> {
+        marks.iter().map(|(k, _)| *k).collect()
+    }
+
+    fn says(marks: &[(&'static str, String)], key: &str) -> String {
+        marks.iter().find(|(k, _)| *k == key).unwrap_or_else(|| panic!("no mark {key} in {marks:?}")).1.clone()
     }
 
     #[test]
-    fn omitted_and_cut_hunks_name_their_files_once_each_and_say_how_many_hunks() {
-        assert_eq!(omitted(&[]), None);
-        assert_eq!(cut(&[]), None);
-        let two = [note("a.rs", 1), note("b.rs", 2), note("a.rs", 3)];
-        assert_eq!(omitted(&two).as_deref(), Some("The model did not see 3 hunks: a.rs, b.rs"));
-        assert_eq!(omitted(&two[..1]).as_deref(), Some("The model did not see 1 hunk: a.rs"));
-        assert_eq!(cut(&two).as_deref(), Some("The model saw only the start of 3 hunks: a.rs, b.rs"));
-        assert_eq!(cut(&two[1..2]).as_deref(), Some("The model saw only the start of 1 hunk: b.rs"));
+    fn a_figure_that_leaves_nothing_out_has_no_mark() {
+        assert!(figure_marks(&Figure::Files { hidden_tests: 0, local_tree: false, whitespace: 0, carried: 0 }).is_empty());
+        assert!(figure_marks(&Figure::Commit { removed: 0, hidden_tests: 0 }).is_empty());
     }
 
     #[test]
-    fn a_list_of_files_stops_at_five_and_counts_the_rest() {
-        let many: Vec<HunkNote> = (0..8).map(|n| note(&format!("f{n}.rs"), n)).collect();
-        assert_eq!(omitted(&many).as_deref(), Some("The model did not see 8 hunks: f0.rs, f1.rs, f2.rs, f3.rs, f4.rs and 3 more"));
-        assert_eq!(omitted(&many[..5]).as_deref(), Some("The model did not see 5 hunks: f0.rs, f1.rs, f2.rs, f3.rs, f4.rs"));
-        assert_eq!(omitted(&many[..6]).as_deref(), Some("The model did not see 6 hunks: f0.rs, f1.rs, f2.rs, f3.rs, f4.rs and 1 more"));
+    fn lines_carried_over_from_the_range_before_are_a_mark_that_says_how_many_and_only_while_there_are_some() {
+        for n in [1, 2, 27] {
+            let marks = figure_marks(&Figure::Files { hidden_tests: 0, local_tree: false, whitespace: 0, carried: n });
+            assert_eq!(keys(&marks), [KEY_CARRIED]);
+            assert!(says(&marks, KEY_CARRIED).contains(&format!("Includes {n} ")), "{marks:?}");
+        }
+        assert!(figure_marks(&Figure::Files { hidden_tests: 0, local_tree: false, whitespace: 0, carried: 0 }).is_empty());
+        // A commit's figure has no carried lines: reading a commit is credited by added lines, and says so with the removed ones.
+        assert!(!keys(&figure_marks(&Figure::Commit { removed: 4, hidden_tests: 0 })).contains(&KEY_CARRIED));
     }
 
     #[test]
-    fn the_uncommitted_and_hidden_test_caveats_say_what_is_not_carried_and_what_is_still_counted() {
-        assert_eq!(uncommitted(), "Coverage of uncommitted changes does not carry into commits");
-        assert_eq!(hidden_tests(12), "12 test files hidden, still counted");
-        assert_eq!(hidden_tests(1), "1 test file hidden, still counted");
+    fn test_files_that_are_hidden_are_still_counted_and_the_mark_says_so_on_both_figures() {
+        for figure in [Figure::Files { hidden_tests: 3, local_tree: false, whitespace: 0, carried: 0 }, Figure::Commit { removed: 0, hidden_tests: 3 }] {
+            let marks = figure_marks(&figure);
+            assert_eq!(keys(&marks), [KEY_HIDDEN_TESTS]);
+            assert_eq!(says(&marks, KEY_HIDDEN_TESTS), "3 test files hidden, still counted");
+        }
     }
 
     #[test]
-    fn the_other_caveats_say_exactly_what_was_left_out() {
-        assert_eq!(appended(3), "The generator added these 3 files: the model did not place them.");
-        assert_eq!(appended(1), "The generator added this file: the model did not place it.");
-        assert_eq!(grep(2000), "Showing the first 2000 matches; more were found");
-        assert_eq!(buffer(), "Only the first 2 MB of this file are shown");
-        assert_eq!(removed(4), "Removed lines count in All changes only: this commit's figure leaves out its 4 removed lines");
-        assert_eq!(removed(1), "Removed lines count in All changes only: this commit's figure leaves out its 1 removed line");
-        assert_eq!(checks(100), "Only the first 100 checks were read; the request has more");
-        assert_eq!(carried(12), "Includes 12 lines read in the previous range of this change");
-        assert_eq!(carried(1), "Includes 1 line read in the previous range of this change");
+    fn lines_a_figure_does_not_count_are_named_with_their_number_whitespace_in_all_changes_removed_lines_in_a_commit() {
+        let files = figure_marks(&Figure::Files { hidden_tests: 0, local_tree: false, whitespace: 17, carried: 0 });
+        assert_eq!(says(&files, KEY_WHITESPACE), "17 whitespace-only lines are not counted while whitespace changes are hidden");
+        let commit = figure_marks(&Figure::Commit { removed: 4, hidden_tests: 0 });
+        assert_eq!(says(&commit, KEY_REMOVED), "Removed lines count in All changes only: this commit's figure leaves out its 4 removed lines");
+        // Where whitespace changes are shown, `whitespace` is 0 and nothing is said: it is the caller's number, and a mark never outlives the lines it names.
+        assert!(figure_marks(&Figure::Files { hidden_tests: 0, local_tree: false, whitespace: 0, carried: 0 }).is_empty());
+    }
+
+    #[test]
+    fn the_uncommitted_figure_says_that_what_is_read_there_does_not_carry_into_commits() {
+        let marks = figure_marks(&Figure::Files { hidden_tests: 0, local_tree: true, whitespace: 0, carried: 0 });
+        assert_eq!(keys(&marks), [KEY_UNCOMMITTED]);
+        assert_eq!(says(&marks, KEY_UNCOMMITTED), "Coverage of uncommitted changes does not carry into commits");
+    }
+
+    #[test]
+    fn several_things_left_out_are_several_marks_in_one_order_each_with_its_own_numbers() {
+        let marks = figure_marks(&Figure::Files { hidden_tests: 2, local_tree: true, whitespace: 5, carried: 9 });
+        assert_eq!(keys(&marks), [KEY_HIDDEN_TESTS, KEY_UNCOMMITTED, KEY_WHITESPACE, KEY_CARRIED]);
+        assert_eq!(says(&marks, KEY_HIDDEN_TESTS), "2 test files hidden, still counted");
+        assert!(says(&marks, KEY_WHITESPACE).starts_with("5 whitespace-only lines"));
+        assert!(says(&marks, KEY_CARRIED).starts_with("Includes 9 lines"));
+    }
+
+    #[test]
+    fn hunks_the_model_did_not_see_whole_are_counted_as_hunks_and_each_file_is_named_once_however_many_of_its_hunks_there_are() {
+        let notes: Vec<HunkNote> = [("a.rs", 1), ("a.rs", 2), ("b.rs", 3), ("a.rs", 4), ("c.rs", 5), ("d.rs", 6), ("e.rs", 7), ("f.rs", 8)].iter().map(|(p, n)| note(p, *n)).collect();
+        // Not seen at all (`omitted`) and seen only at the start (`cut`) are two marks with the same count: hunks, not files, and the files after the fifth only counted.
+        assert_eq!(omitted(&notes).as_deref(), Some("The model did not see 8 hunks: a.rs, b.rs, c.rs, d.rs, e.rs and 1 more"));
+        assert_eq!(cut(&notes).as_deref(), Some("The model saw only the start of 8 hunks: a.rs, b.rs, c.rs, d.rs, e.rs and 1 more"));
+        assert_eq!(omitted(&notes[..2]).as_deref(), Some("The model did not see 2 hunks: a.rs"));
+        assert_eq!((omitted(&[]), cut(&[])), (None, None));
+    }
+
+    #[test]
+    fn a_snapshot_that_a_cap_cut_says_how_many_files_and_one_that_no_cap_touched_says_nothing() {
+        assert_eq!(capped_text(Capped::default()), None);
+        let text = capped_text(Capped { files_over: 3, unkept: 0 }).expect("a cap on the files");
+        assert!(text.contains("3 changed files past the"), "{text}");
+        let text = capped_text(Capped { files_over: 0, unkept: 1 }).expect("a cap on a file's text");
+        assert!(text.contains("1 file over"), "{text}");
+        let both = capped_text(Capped { files_over: 2, unkept: 2 }).expect("both");
+        assert!(both.contains("2 changed files") && both.contains("2 files over"), "{both}");
+    }
+
+    #[test]
+    fn every_caveat_kind_has_its_own_key_and_a_pure_text_naming_its_number_and_the_lists_stop_where_they_say() {
+        // The texts every mark can have, with the number each is given: the number is in the words, so a figure's mark cannot say another one.
+        let all: Vec<(&str, String)> = vec![
+            (KEY_WHITESPACE, whitespace(31)),
+            (KEY_APPENDED, appended(4)),
+            (KEY_GREP, grep(2000)),
+            (KEY_REMOVED, removed(31)),
+            (KEY_CHECKS, checks(31)),
+            (KEY_CARRIED, carried(31)),
+            (KEY_HIDDEN_TESTS, hidden_tests(31)),
+            (KEY_THREADS, threads(31)),
+        ];
+        for (key, words) in &all {
+            assert!(key.starts_with("caveat-"), "{key}");
+            assert!(words.contains("31") || words.contains('4') || words.contains("2000"), "{key}: {words}");
+        }
+        let keys: Vec<&str> = all.iter().map(|(k, _)| *k).collect();
+        let mut unique = keys.clone();
+        unique.sort_unstable();
+        unique.dedup();
+        assert_eq!(unique.len(), keys.len(), "one key a kind");
     }
 }

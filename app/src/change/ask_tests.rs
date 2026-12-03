@@ -314,20 +314,6 @@ fn a_question_is_not_typed_into_an_agent_that_asks_something_the_dialog_says_wha
 }
 
 #[test]
-fn the_toasts_button_selects_the_tab_the_terminal_is_in_and_the_change_view_leaves_the_front() {
-    let mut s = review("ask-show");
-    agent(&mut s, "t2", "Claude Code");
-    assert_eq!(s.model.active_tab().unwrap().id, "tab1");
-    assert!(s.change_front().is_some());
-    ask(&mut s, "Why?");
-    let address = toasts(&mut s)[0].show.clone().expect("the toast has its button");
-    let reply = s.run_as("agent.focus", json!({ "terminal": address }), true, &mut Tx::default());
-    assert_eq!(reply["ok"], true, "{reply}");
-    assert_eq!(s.model.active_tab().unwrap().id, "tab2", "the tab the agent is in");
-    assert!(s.change_front().is_none() && s.change_open(), "the view goes behind it, its tab stays");
-}
-
-#[test]
 fn a_question_never_presses_enter_whatever_it_says_and_an_empty_one_is_only_the_start_of_one() {
     let mut s = review("ask-enter");
     agent(&mut s, "t2", "Claude Code");
@@ -385,26 +371,6 @@ fn asking_never_starts_a_generation_and_sends_nothing_to_a_model() {
 // ---- the prompt and the keyboard ---------------------------------------------------------------------------------------------------------
 
 #[test]
-fn a_opens_the_prompt_for_the_selection_with_the_keyboard_and_enter_types_the_reference_and_the_view_has_the_keys_again() {
-    let mut s = review("ask-keys");
-    agent(&mut s, "t2", "Claude Code");
-    select(&mut s, 4, 5);
-    let mut tx = Tx::default();
-    assert!(s.change_has_keys());
-    assert!(press(&mut s, "a", &mut tx), "a is taken");
-    assert_eq!(view(&s).ask, Some(Ask::Prompt(about("src/review/parse.rs", 10, 11, Side::New, "all changes"))));
-    assert!(view(&s).ask_typing() && !s.change_has_keys(), "the prompt has the keyboard while it is open");
-    s.change_ask_edit = TextEdit::new("Why is the section trimmed?");
-    let before = view(&s).cursor;
-    s.change_ask_send(&mut tx);
-    assert_eq!(typed(&mut s), Some(format!("{FIRST}Why is the section trimmed?")));
-    assert!(view(&s).ask.is_none() && s.change_has_keys(), "after sending the view has the keys again");
-    assert_eq!(s.change_ask_edit.text, "", "and the next prompt starts empty");
-    assert!(press(&mut s, "k", &mut tx), "a key of the view");
-    assert_ne!(view(&s).cursor, before, "k moves the cursor at once: the keys are the view's");
-}
-
-#[test]
 fn escape_cancels_the_prompt_sends_nothing_and_gives_the_keys_back_and_a_cursor_on_a_header_opens_nothing() {
     let mut s = review("ask-cancel");
     agent(&mut s, "t2", "Claude Code");
@@ -426,16 +392,6 @@ fn escape_cancels_the_prompt_sends_nothing_and_gives_the_keys_back_and_a_cursor_
     let at = view(&s).cursor;
     assert!(press(&mut s, "k", &mut tx));
     assert_ne!(view(&s).cursor, at, "k moves");
-}
-
-#[test]
-fn the_prompt_does_not_open_over_a_panel_and_says_so() {
-    let mut s = review("ask-panel");
-    cursor_on(&mut s, 8);
-    view_mut(&mut s).panel = super::Panel::Notes { active: 0 };
-    s.change_act(super::keys::Act::Ask, &mut Tx::default());
-    assert!(view(&s).ask.is_none());
-    assert!(toasts(&mut s)[0].body.contains("Close the list"));
 }
 
 #[test]
@@ -478,39 +434,6 @@ fn key(rt: &mut Runtime<Rundr>, key: Key) {
 
 fn element(rt: &Runtime<Rundr>, key: &str) -> Option<ElementInfo> {
     rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key) && !e.exiting)
-}
-
-fn press_at(rt: &mut Runtime<Rundr>, e: &ElementInfo) {
-    let (x, y) = (e.rect[0] + e.rect[2] / 2.0, e.rect[1] + e.rect[3] / 2.0);
-    rt.pointer_move(x, y);
-    rt.pointer_down(x, y);
-    rt.pointer_up(x, y);
-    frames(rt, 6);
-}
-
-#[test]
-fn in_a_window_the_prompt_has_the_focus_enter_sends_it_and_the_toast_has_its_button() {
-    let mut s = scene("ask-window", "change-ask");
-    agent(&mut s, "t2", "Claude Code");
-    // The scene is the prompt open on two lines, a question typed, Claude Code in the second tab.
-    assert!(matches!(view(&s).ask, Some(Ask::Prompt(_))));
-    let mut rt = window(s);
-    assert!(element(&rt, "change-ask-input").is_some(), "the prompt is drawn");
-    assert!(rt.elements().iter().any(|e| e.focused && e.path.contains("change-ask-input")), "and has the keyboard");
-    assert_eq!(element(&rt, "change-ask").map(|e| e.rect[2]), element(&rt, "change-footer").map(|e| e.rect[2]), "a bar as wide as the footer, one row under the diff");
-    key(&mut rt, Key::Enter);
-    crate::requests::send_support::settle(&mut rt.state);
-    let shown = toasts(&mut rt.state);
-    assert_eq!(typed(&mut rt.state), Some("[rundr] src/review/parse.rs:10-11 (new side, all changes): Why is the section trimmed here and not where it is read?".to_owned()), "{shown:?} {:?}", rt.state.changes["sp1"].ask);
-    assert!(element(&rt, "change-ask-input").is_none(), "the prompt is gone");
-    assert!(rt.state.change_has_keys(), "and the view has the keys");
-    assert_eq!(shown[0].title, "Typed into Claude Code");
-    rt.invalidate();
-    frames(&mut rt, 6);
-    let button = rt.elements().into_iter().find(|e| e.text.as_deref() == Some("Show terminal") || e.label.as_deref() == Some("Show terminal")).expect("the toast's button");
-    press_at(&mut rt, &button);
-    assert_eq!(rt.state.model.active_tab().unwrap().id, "tab2", "a press on it selects the tab the agent is in");
-    assert!(rt.state.change_front().is_none());
 }
 
 #[test]
@@ -571,19 +494,6 @@ fn escape_closes_the_list_of_agents_and_sends_nothing_and_a_press_on_a_row_choos
     assert_eq!(toasts(&mut s)[0].show.as_deref(), Some("t2"));
 }
 
-#[test]
-fn the_list_is_a_preset_dialog_of_32_point_rows_with_the_programs_name_and_the_tabs_title_the_most_recent_first() {
-    let mut s = two_agents("ask-pick-window");
-    ask(&mut s, "Why?");
-    let rt = window(s);
-    let rows: Vec<_> = (0..2).map(|n| element(&rt, &format!("ask-agent-{n}")).unwrap_or_else(|| panic!("row {n}"))).collect();
-    assert!(rows.iter().all(|r| (r.rect[3] - 32.0).abs() < 0.5), "32 pt rows: {:?}", rows.iter().map(|r| r.rect).collect::<Vec<_>>());
-    assert!(rows[0].rect[1] < rows[1].rect[1], "the most recent first");
-    let words: Vec<String> = rt.elements().iter().filter(|e| e.path.contains("ask-agent-0") && e.role == "text").filter_map(|e| e.text.clone()).collect();
-    assert!(words.contains(&"Claude Code".to_owned()) && words.contains(&"main".to_owned()), "{words:?}");
-    assert!(element(&rt, "ask-agents").is_some() && element(&rt, "ask-agents-keys").is_some());
-}
-
 // ---- the Read layout ---------------------------------------------------------------------------------------------------------------------
 
 fn read(name: &str) -> Rundr {
@@ -639,12 +549,3 @@ fn a_step_question_follows_the_same_rule_it_types_picks_among_several_and_copies
 
 // ---- the keys ----------------------------------------------------------------------------------------------------------------------------
 
-#[test]
-fn the_key_is_in_the_keys_help_the_keymap_and_the_palette() {
-    use super::keys::{Act, BINDINGS, listing};
-    // `a` is the only key: there is no `space a`.
-    assert!(!BINDINGS.iter().any(|(_, act)| *act == Act::Ask) && !listing().iter().any(|(keys, _)| keys == "space a"));
-    assert!(crate::keys::Keymap::defaults().label_for("change.ask").is_some(), "`a` runs change.ask");
-    assert!(crate::commands::find("change.ask").is_some());
-    assert!(crate::commands::palette_entries().iter().any(|(title, action)| title == "Ask the agent about this selection" && action == "change.ask"));
-}

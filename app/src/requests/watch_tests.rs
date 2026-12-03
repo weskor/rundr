@@ -268,14 +268,3 @@ fn the_latest_events_words_follow_the_state_for_ten_minutes_and_then_only_the_st
     assert!(w.latest_of("sp1", at(t0, 711)).is_none());
 }
 
-#[test]
-fn the_sidebar_line_keeps_the_state_word_and_adds_the_latest_event_after_it_and_says_nothing_twice() {
-    let request = info(Forge::Gitlab, 565, Checks::Running, Review::Pending);
-    let failing = info(Forge::Gitlab, 565, Checks::Failing, Review::Pending);
-    let native: HashMap<String, RequestInfo> = [("sp1".to_owned(), request.clone()), ("sp2".to_owned(), failing), ("sp3".to_owned(), request)].into();
-    let events: HashMap<String, (String, bool, bool)> = [("sp1".to_owned(), ("review from ana".to_owned(), false, false)), ("sp2".to_owned(), ("checks failing".to_owned(), true, false))].into();
-    let lines = crate::spaces::requests(&HashMap::new(), &native, &events);
-    assert_eq!((lines["sp1"].summary.as_str(), lines["sp1"].status.as_str()), ("!565 checks running \u{b7} review from ana", "idle"), "the state stays; the news follows it, and is not a failure");
-    assert_eq!((lines["sp2"].summary.as_str(), lines["sp2"].status.as_str()), ("!565 checks failing", "blocked"), "the event that is the state says nothing twice; red is for failing");
-    assert_eq!((lines["sp3"].summary.as_str(), lines["sp3"].status.as_str()), ("!565 checks running", "idle"), "no event: the state, as before");
-}

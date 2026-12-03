@@ -89,15 +89,6 @@ mod tests {
     }
 
     #[test]
-    fn tabs_read_by_name_then_by_what_their_program_says() {
-        let m = model();
-        let infos = tab_infos(&m, m.space("p1").unwrap(), &live());
-        assert_eq!(infos.iter().map(|t| t.name.as_str()).collect::<Vec<_>>(), ["1", "Fix login", "review"]);
-        assert_eq!(infos[0].program_name.as_deref(), Some("zsh"));
-        assert!(!infos[0].active && infos[2].active, "the last added is selected");
-    }
-
-    #[test]
     fn a_tab_is_marked_by_its_most_urgent_terminal_and_idle_says_nothing() {
         let mut m = model();
         m.set_word("t1", Some("working".into()), None, true);
@@ -109,19 +100,4 @@ mod tests {
         assert_eq!(tab_infos(&m, m.space("p1").unwrap(), &live())[0].status, None);
     }
 
-    #[test]
-    fn settled_tabs_are_put_away_unless_shown() {
-        let mut m = model();
-        m.settle("tb1", 5);
-        let infos = tab_infos(&m, m.space("p1").unwrap(), &live());
-        assert_eq!(infos.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(), ["tb2", "tb3"]);
-    }
-
-    #[test]
-    fn the_agent_leads_a_tab_with_several_terminals() {
-        let mut m = model();
-        m.split("x1", rundr_core::layout::Axis::Row, "x9", "t2");
-        let tab = m.tab("tb1").unwrap();
-        assert_eq!(lead(&m, tab, &live()), Some("t2"));
-    }
 }

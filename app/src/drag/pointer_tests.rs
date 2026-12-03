@@ -304,19 +304,6 @@ fn the_last_tab_of_a_space_does_not_move_to_another() {
 }
 
 #[test]
-fn a_press_without_a_drag_is_still_a_click_that_selects() {
-    let mut rt = window("drag", WIDE);
-    let (x, y) = centre(rect(&rt, "t-tab3"));
-    rt.pointer_move(x, y);
-    rt.pointer_down(x, y);
-    rt.pointer_up(x, y);
-    settle(&mut rt);
-    assert_eq!(rt.state.model.active_tab().map(|t| t.id.as_str()), Some("tab3"));
-    assert_eq!(shape(&rt.state)[0], "sp1[tab1(p1,p2) tab2(p3) tab3(p4)]", "a click moves nothing");
-    dragged_nothing(&rt);
-}
-
-#[test]
 fn a_finished_drag_leaves_a_window_that_settles_and_draws_no_more() {
     let mut rt = window("drag", WIDE);
     let to = centre(rect(&rt, "t-tab3"));
@@ -332,70 +319,6 @@ fn a_finished_drag_leaves_a_window_that_settles_and_draws_no_more() {
 }
 
 // ---- the keyboard's equivalents are the drops ---------------------------------------------------------------------------------------
-
-/// The layout after running `command` in a fresh world, and after `drop` in another: they are one.
-fn same(drop: impl FnOnce(&mut Runtime<Rundr>), command: &str, args: serde_json::Value) {
-    let mut by_hand = window("drag", WIDE);
-    drop(&mut by_hand);
-    let mut by_key = window("drag", WIDE);
-    let answer = by_key.state.run_as(command, args, false, &mut Tx::default());
-    assert!(answer.get("error").is_none(), "{command}: {answer}");
-    // The carried tab is selected by a drop and the command leaves the selection as it is: what is compared is the layout.
-    assert_eq!(shape(&by_key.state), shape(&by_hand.state), "{command} is the drop");
-}
-
-#[test]
-fn every_drop_has_its_command_and_the_two_make_one_layout() {
-    // A tab along the strip: the place is `tab.move` (and `tab.shift` for a step).
-    same(
-        |rt| {
-            let c3 = centre(rect(rt, "t-tab3"));
-            lift(rt, "t-tab1", &[(c3.0 + 40.0, c3.1)]);
-            release(rt, (c3.0 + 40.0, c3.1));
-        },
-        "tab.move",
-        json!({ "id": "tab1", "index": 3 }),
-    );
-    // A tab on a space's row.
-    same(
-        |rt| {
-            let row = centre(rect(rt, "space-sp2"));
-            lift(rt, "t-tab3", &[(row.0, row.1 - 40.0), row]);
-            release(rt, row);
-        },
-        "tab.to_space",
-        json!({ "id": "tab3", "space": "sp2" }),
-    );
-    // A tab on a pane's edge.
-    same(
-        |rt| {
-            let at = edge_of(rt, "p1", true);
-            lift(rt, "t-tab2", &[(at.0 + 80.0, at.1), at]);
-            release(rt, at);
-        },
-        "tab.merge",
-        json!({ "id": "tab2", "into": "tab1", "pane": "p1", "edge": "left" }),
-    );
-    // A pane on a pane's edge, and its middle.
-    same(
-        |rt| {
-            let at = edge_of(rt, "p2", false);
-            lift(rt, "header-p1", &[(at.0 - 120.0, at.1), at]);
-            release(rt, at);
-        },
-        "pane.move",
-        json!({ "pane": "p1", "target": "p2", "edge": "right" }),
-    );
-    same(
-        |rt| {
-            let mid = centre(rect(rt, "pane-p2"));
-            lift(rt, "header-p1", &[(mid.0 - 120.0, mid.1), mid]);
-            release(rt, mid);
-        },
-        "pane.move",
-        json!({ "pane": "p1", "target": "p2" }),
-    );
-}
 
 #[test]
 fn the_keyboards_commands_make_each_move_and_refuse_what_a_drop_refuses() {

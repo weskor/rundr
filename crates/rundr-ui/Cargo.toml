@@ -12,3 +12,11 @@ rune.workspace = true
 rune-kit.workspace = true
 opencode-ui.workspace = true
 rune-theme-opencode.workspace = true
+
+# The contrast guardrail's token dump (examples/theme_tokens.rs) reads the code view's own colours.
+[dev-dependencies]
+opencode-code-view.workspace = true
+
+# No doctest is run: the examples in the docs are not tests (docs/architecture.md, "Testing").
+[lib]
+doctest = false

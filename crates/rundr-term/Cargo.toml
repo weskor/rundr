@@ -25,3 +25,7 @@ rune-theme-opencode = { git = "https://github.com/anomalyco/rune", rev = "b64951
 base64 = "0.22"
 portable-pty = "0.9"
 tempfile.workspace = true
+
+# No doctest is run: the examples in the docs are not tests (docs/architecture.md, "Testing").
+[lib]
+doctest = false

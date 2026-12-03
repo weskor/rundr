@@ -15,3 +15,7 @@ serde_json.workspace = true
 
 [dev-dependencies]
 rundr-testkit.workspace = true
+
+# No doctest is run: the examples in the docs are not tests (docs/architecture.md, "Testing").
+[lib]
+doctest = false

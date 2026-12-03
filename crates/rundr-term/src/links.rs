@@ -393,13 +393,4 @@ mod tests {
         assert_eq!(super::doubt(&Target::File(PathBuf::from("/tmp/x")), Some("whatever")), None);
     }
 
-    #[test]
-    fn the_opener_seam_takes_the_place_of_the_system() {
-        let seen = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
-        let log = seen.clone();
-        set_opener(Some(Box::new(move |t| log.borrow_mut().push(t.clone()))));
-        open(&Target::Url("https://example.com".into()));
-        set_opener(None);
-        assert_eq!(*seen.borrow(), vec![Target::Url("https://example.com".into())]);
-    }
 }

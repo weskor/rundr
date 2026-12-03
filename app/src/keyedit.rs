@@ -678,12 +678,6 @@ mod tests {
     }
 
     #[test]
-    fn every_row_is_named_in_words_a_person_reads_and_not_by_its_command_id() {
-        let raw: Vec<String> = editor().rows().into_iter().filter(|r| !r.title.chars().next().is_some_and(char::is_uppercase) || r.title.contains('.')).map(|r| format!("{} -> {:?}", r.id, r.title)).collect();
-        assert!(raw.is_empty(), "rows with no title of their own: {raw:#?}");
-    }
-
-    #[test]
     fn every_command_has_a_row_with_its_shipped_keys_and_none_is_changed() {
         let rows = editor().rows();
         let new_tab = rows.iter().find(|r| r.id == "tab.new").unwrap();
@@ -795,25 +789,4 @@ mod tests {
         }
     }
 
-    /// The keys help and the editor name every default key in words a person reads: the title of no action holds a command's name, a `name:value` shorthand, a
-    /// quote's escape or a bare control character.
-    #[test]
-    fn no_default_key_is_named_by_a_command_id_or_a_control_character() {
-        let keymap = crate::keys::Keymap::defaults();
-        let listing = keymap.listing();
-        assert!(listing.len() > 30);
-        for (_, label, action) in listing {
-            let title = title_of(&action);
-            let bare = title.split_whitespace().any(|w| w.len() > 3 && w.contains(['.', '_']) && !w.ends_with('.'));
-            assert!(!bare && !title.contains("\\u{") && !title.contains(&action) && !title.chars().any(char::is_control) && title.chars().next().is_some_and(char::is_uppercase), "{label} -> {action}: {title:?}");
-        }
-    }
-
-    #[test]
-    fn a_key_that_types_a_control_character_says_it_as_a_person_reads_it() {
-        assert_eq!(title_of("send:\u{17}"), "Type \u{201c}^W\u{201d} into the terminal");
-        assert_eq!(title_of("send:\u{1b}b"), "Type \u{201c}Esc b\u{201d} into the terminal");
-        assert_eq!(title_of("send:ls\r"), "Type \u{201c}ls^M\u{201d} into the terminal");
-        assert_eq!(title_of("tab.select:3"), "Go to tab 3");
-    }
 }

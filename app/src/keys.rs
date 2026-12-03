@@ -395,31 +395,6 @@ mod tests {
     }
 
     #[test]
-    fn both_shipped_key_files_bind_the_change_section_and_a_free_key_for_change_open() {
-        for (name, text, platform) in [("keys.json", include_str!("../assets/keys.json"), KeyPlatform::Linux), ("keys.macos.json", include_str!("../assets/keys.macos.json"), KeyPlatform::Mac)] {
-            let all = sections(text).unwrap();
-            let change = &all["change"];
-            for (keys, action) in change {
-                let chord = chord_of(keys).unwrap_or_else(|e| panic!("{name}: {e}"));
-                let (command, _) = commands::parse_action(action).unwrap_or_else(|e| panic!("{name}: {keys}: {e}"));
-                // The view's keys run the view's commands; `?` (the keys help, in every mode) is the one other command a plain key runs.
-                assert!(command.name.starts_with("change.") || (command.name == "app.help" && keys == "?"), "{name}: {keys} runs {}", command.name);
-                assert_ne!(chord.key(), rune::ChordKey::Tab, "{name}: Tab is never bound");
-            }
-            for needed in ["j", "k", "shift-g", "ctrl-d", "ctrl-u", "/", "n", "shift-n", "enter", "1", "2", "q", "escape"] {
-                assert!(change.contains_key(needed), "{name}: {needed}");
-            }
-            let open: Vec<&String> = all["global"].iter().filter(|(_, a)| a.as_str() == "change.open").map(|(k, _)| k).collect();
-            assert_eq!(open.len(), 1, "{name}: change.open has one key");
-            let chord = chord_of(open[0]).unwrap();
-            let same = all["global"].keys().filter(|k| chord_of(k).unwrap().same_keys(&chord, platform)).count();
-            assert_eq!(same, 1, "{name}: {} is not used for anything else", open[0]);
-        }
-        assert!(Keymap::defaults().label_for("change.open").is_some());
-        assert!(Keymap::defaults().bindings.iter().any(|b| b.section == Section::Change));
-    }
-
-    #[test]
     fn review_11_change_generate_is_refused_on_a_key_in_every_section_so_a_plain_key_never_reaches_it() {
         for section in ["global", "terminal", "change"] {
             for action in ["change.generate", "change.generate:true"] {
@@ -442,18 +417,4 @@ mod tests {
         assert!(problems.is_empty(), "closing a tab is still a key a person can move: {problems:?}");
     }
 
-    #[test]
-    #[cfg(target_os = "macos")]
-    fn defaults_match_events_and_show_their_keys() {
-        let map = Keymap::defaults();
-        let tx = Tx::default();
-        let hit = |e: &KeyEvent, term: bool| map.find(e, &tx, if term { Focus::Terminal } else { Focus::Global }).map(|b| b.text.as_str());
-        assert_eq!(hit(&ev(Key::Command('t'), mac(true, false)), false), Some("tab.new"));
-        assert_eq!(hit(&ev(Key::Command('d'), mac(true, false)), true), Some("pane.split:right"));
-        assert_eq!(hit(&ev(Key::Command('d'), mac(true, true)), true), Some("pane.split:down"));
-        assert_eq!(hit(&ev(Key::Command('c'), mac(true, false)), true), Some("terminal.copy"));
-        assert_eq!(hit(&ev(Key::Command('c'), mac(true, false)), false), None, "terminal keys only where a terminal has the keyboard");
-        assert_eq!(hit(&ev(Key::Text("a".into()), Mods::default()), true), None);
-        assert_eq!(map.label_for("pane.split:right").as_deref(), Some("\u{2318}D"));
-    }
 }

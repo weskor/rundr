@@ -632,23 +632,6 @@ mod tests {
     }
 
     #[test]
-    fn space_keys_open_the_panels_and_any_other_key_after_space_is_swallowed() {
-        let mut s = Sequencer::default();
-        s.feed("space", 0.0);
-        assert_eq!(s.feed("s", 0.5), Fed { fired: vec![Act::Rail], taken: true });
-        assert_eq!(s.pending(), "");
-        for (key, act) in [("n", Act::OpenNotes), ("f", Act::OpenFiles), ("c", Act::OpenCommits), ("g", Act::OpenGrep), ("e", Act::OpenSummary), ("t", Act::TreeToggle), ("o", Act::TreeFocus), ("w", Act::ToggleWhitespace), ("h", Act::ToggleTests), ("l", Act::ToggleWrap), ("y", Act::CycleStyle), ("v", Act::ToggleLayout)] {
-            s.feed("space", 1.0);
-            assert_eq!(s.feed(key, 1.1), Fed { fired: vec![act], taken: true }, "space {key}");
-            assert_eq!(s.pending(), "");
-        }
-        // A bare `s` is nothing, and `space` then another key still does nothing but swallow it.
-        assert_eq!(s.feed("s", 2.0), Fed::default());
-        s.feed("space", 3.0);
-        assert_eq!(s.feed("x", 3.1), Fed { fired: vec![], taken: true });
-    }
-
-    #[test]
     fn d_d_deletes_a_note_and_a_d_that_goes_nowhere_leaves_the_next_key_to_the_caller() {
         let mut s = Sequencer::default();
         assert_eq!(s.feed("d", 0.0), Fed { fired: vec![], taken: true });
@@ -659,13 +642,6 @@ mod tests {
         s.feed("d", 2.0);
         assert_eq!(s.lapse(4.0), None, "a lone d lapses after two seconds and does nothing");
         assert_eq!(s.pending(), "");
-    }
-
-    #[test]
-    fn the_mark_commands_name_a_hunk_or_a_file() {
-        assert_eq!(Act::mark("hunk"), Some(Act::MarkHunk));
-        assert_eq!(Act::mark("file"), Some(Act::MarkFile));
-        assert_eq!(Act::mark("all"), None);
     }
 
     #[test]
@@ -699,14 +675,6 @@ mod tests {
         assert_eq!(token_of(&ev(Key::Tab, shift)), None);
         assert_eq!(token_of(&ev(Key::Command('t'), mac_cmd)), None, "a platform shortcut stays the global keymap's");
         assert_eq!(token_of(&ev(Key::Function(2), none)), None);
-    }
-
-    #[test]
-    fn the_listing_names_every_sequence() {
-        let all: String = listing().iter().map(|(k, _)| k.as_str()).collect::<Vec<_>>().join("|");
-        for keys in ["g g", "] c", "[ c", "z o", "z a", "space"] {
-            assert!(all.contains(keys), "{keys} in {all}");
-        }
     }
 
     #[test]

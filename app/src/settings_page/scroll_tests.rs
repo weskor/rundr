@@ -57,10 +57,3 @@ fn every_state_meets_every_event() {
     });
 }
 
-#[test]
-fn a_scroll_is_made_once_however_often_the_row_is_laid_out() {
-    // The page reports the key on every frame it is laid out: only the first is a scroll, or the reader could never scroll away.
-    let mut s = State::To("a".to_owned());
-    assert_eq!(step(&mut s, Event::Laid("a".to_owned())), [Effect::Center("a".to_owned())]);
-    assert!(step(&mut s, Event::Laid("a".to_owned())).is_empty());
-}

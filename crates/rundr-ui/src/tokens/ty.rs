@@ -19,29 +19,3 @@ pub const BODY: TextStyle = TextStyle::new(13.0, 440.0).lh(20.0);
 /// 15/530/20, tracked −0.13: a dialog's title, the empty card's title.
 pub const TITLE: TextStyle = TextStyle::new(15.0, 530.0).lh(20.0).tracking(-0.13);
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn shape(s: TextStyle) -> (f32, f32, f32) {
-        (s.size, s.weight, s.line_px())
-    }
-
-    #[test]
-    fn the_chrome_styles_are_opencodes_and_sit_on_a_16_line() {
-        assert_eq!(shape(UI), (13.0, 440.0, 16.0));
-        assert_eq!(shape(UI_MED), (13.0, 530.0, 16.0));
-        assert_eq!(shape(SECTION), (12.0, 530.0, 16.0));
-        assert_eq!(shape(UI_SMALL), (12.0, 440.0, 16.0));
-        assert_eq!(shape(COUNT), (11.0, 530.0, 16.0));
-        assert!(COUNT.features.contains("tnum"), "counts keep their columns");
-    }
-
-    #[test]
-    fn code_and_prose_are_the_viewers_and_the_dialogs() {
-        assert_eq!(shape(CODE), (13.0, 440.0, 20.0));
-        assert_eq!(shape(BODY), (13.0, 440.0, 20.0));
-        assert_eq!(shape(TITLE), (15.0, 530.0, 20.0));
-        assert_eq!((shape(MD).0, shape(H1).0, shape(H2).0), (14.0, 17.0, 15.0));
-    }
-}

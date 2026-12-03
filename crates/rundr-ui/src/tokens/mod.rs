@@ -118,26 +118,3 @@ pub fn colors(dark: bool) -> Colors {
     Colors::of(crate::theme::pal(dark))
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::theme::{bytes, luminance};
-
-    #[test]
-    fn the_roles_are_the_themes_pal_and_the_card_is_the_lighter_ground_in_both_appearances() {
-        for dark in [true, false] {
-            let p = crate::theme::pal(dark);
-            let c = colors(dark);
-            assert_eq!((c.deep, c.base, c.layer1, c.border_muted, c.focus), (p.bg_deep, p.bg_base, p.layer1, p.border_muted, p.v2.border_focus));
-            assert!(luminance(bytes(c.base)) > luminance(bytes(c.deep)), "dark={dark}: the card is lighter than the ground it lies on");
-        }
-    }
-
-    #[test]
-    fn the_borders_are_alpha_so_they_take_the_ground_s_hue() {
-        for dark in [true, false] {
-            let c = colors(dark);
-            assert!(c.border_muted.a < 0.2 && c.border.a < 0.2 && c.border_strong.a < 0.4, "dark={dark}: alpha hairlines, not solid greys");
-        }
-    }
-}

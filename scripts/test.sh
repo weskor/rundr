@@ -1,0 +1,147 @@
+#!/usr/bin/env bash
+# The tests, in three tiers. One command, one exit code, one summary line for each part.
+#
+#   scripts/test.sh fast  [cargo args]   what a change is checked with: every unit test and every integration test that starts no process of `rundr` and waits no second or more.
+#                                        `cargo test --workspace --lib --bins --tests -- --skip slow::`
+#   scripts/test.sh full  [cargo args]   everything, `slow` included: the smoke test (every scene and story, dark and light), the spawned idle-window and grid cases, the generation
+#                                        tests against a fake `claude`, the tests that wait out a kill grace
+#   scripts/test.sh gate  [cargo args]   what must pass before a push, in one run: `full` once with TMPDIR at a fresh folder under /var/tmp, then that folder must be empty (a test that
+#                                        leaves a folder behind fails the gate, and the names are printed); the guardrails (`scripts/guardrails.sh`; the cargo test of the Settings rows
+#                                        is already in `full`), the guardrails' own tests (`scripts/guardrails/selftest.sh`) and clippy (`scripts/lint.sh`) with every warning an error.
+#                                        Clippy runs at the same time as the tests on its own target folder (`target/clippy`) so it does not wait on their build; `--serial` (or
+#                                        TEST_GATE_SERIAL=1) runs it after them on the shared target folder instead, for a machine where only one cargo may run at a time
+#
+# Which tests are `slow`: a test whose path has a module named `slow` in it (`stories::smoke_tests::slow::smoke_scenes_3`, `slow::idle::...`). The fast tier skips `slow::` by name, so a
+# test that starts a process of `rundr` or waits is put in a `slow` module; there is no attribute to forget. Cargo arguments after the tier (`-j 2`, `-p rundr`) go to every cargo call.
+# `TEST_TMP_BASE` (default /var/tmp) is where the fresh TMPDIR is made: never the small /tmp tmpfs. Needs bash, cargo and node (the guardrails).
+set -u
+cd "$(dirname "${BASH_SOURCE[0]}")/.." || exit 2
+
+tier=${1:-}
+case "$tier" in
+  fast | full | gate) shift ;;
+  -h | --help | "")
+    sed -n '2,/^set -u/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'
+    [ -n "$tier" ] || exit 2
+    exit 0
+    ;;
+  *)
+    echo "test.sh: the tier is fast, full or gate (not $tier)" >&2
+    exit 2
+    ;;
+esac
+serial=${TEST_GATE_SERIAL:-0}
+cargo_args=()
+for a in "$@"; do
+  case "$a" in
+    --serial) serial=1 ;;
+    *) cargo_args+=("$a") ;;
+  esac
+done
+
+packages=(--workspace --exclude opencode-ui --exclude opencode-code-view --exclude opencode-kit)
+base=${TEST_TMP_BASE:-/var/tmp}
+root=$(mktemp -d "$base/rundr-test.XXXXXX") || exit 2
+tmp=$root/tmp
+mkdir "$tmp" || exit 2
+lint_pid=""
+cleanup() {
+  [ -n "$lint_pid" ] && kill "$lint_pid" 2>/dev/null
+  rm -rf "$root"
+}
+trap cleanup EXIT
+
+started=$(date +%s)
+parts=()
+failed=0
+say() { # status name detail
+  parts+=("$1|$2")
+  [ "$1" = ok ] || failed=1
+  printf '%-4s  %-10s %s\n' "$1" "$2" "$3"
+}
+
+if [ "$tier" = fast ]; then
+  select=(--lib --bins --tests)
+  filter=(-- --skip slow::)
+else
+  select=()
+  filter=()
+fi
+
+if [ "$tier" = gate ] && [ "$serial" != 1 ]; then
+  # Clippy on its own target folder, started now, so the tests' build and run do not wait for it.
+  (
+    CARGO_TARGET_DIR=target/clippy scripts/lint.sh ${cargo_args[@]+"${cargo_args[@]}"} >"$root/lint.log" 2>&1
+    echo $? >"$root/lint.rc"
+  ) &
+  lint_pid=$!
+fi
+
+# Built with the ordinary TMPDIR: the compiler's own scratch files are not the tests'. Then run with TMPDIR at the fresh folder: every test makes its folders through the temp dir.
+if ! cargo test "${packages[@]}" ${select[@]+"${select[@]}"} --no-fail-fast --no-run ${cargo_args[@]+"${cargo_args[@]}"} >"$root/build.log" 2>&1; then
+  tail -40 "$root/build.log" >&2
+  say FAIL tests "the build failed"
+  echo "$tier: FAILED in $(($(date +%s) - started)) s"
+  exit 1
+fi
+run_started=$(date +%s)
+TMPDIR=$tmp cargo test "${packages[@]}" ${select[@]+"${select[@]}"} --no-fail-fast ${cargo_args[@]+"${cargo_args[@]}"} ${filter[@]+"${filter[@]}"} >"$root/test.log" 2>&1
+test_rc=$?
+passed=$(grep '^test result:' "$root/test.log" | awk '{p += $4} END {print p + 0}')
+failed_n=$(grep '^test result:' "$root/test.log" | awk '{f += $6} END {print f + 0}')
+binaries=$(grep -c '^     Running ' "$root/test.log")
+secs=$(($(date +%s) - run_started))
+if [ "$test_rc" = 0 ]; then
+  say ok tests "$tier: $passed passed in $binaries binaries, $secs s"
+else
+  grep -E '^(test .* FAILED|failures:|---- .* stdout ----|error: |thread .* panicked)' -A3 "$root/test.log" | head -60 >&2
+  say FAIL tests "$tier: $failed_n failed of $((passed + failed_n)), $secs s (rerun a failing test by its name)"
+fi
+
+if [ "$tier" = gate ]; then
+  left=$(find "$tmp" -mindepth 1 -maxdepth 1 | sort)
+  if [ -z "$left" ]; then
+    say ok tmp-clean "the run left nothing in TMPDIR"
+  else
+    printf '%s\n' "$left" | while IFS= read -r entry; do
+      echo "      left: ${entry#"$tmp"/}  ($(find "$entry" 2>/dev/null | wc -l | tr -d ' ') files; first: $(find "$entry" -mindepth 1 2>/dev/null | head -3 | sed "s|^$entry/||" | tr '\n' ' '))" >&2
+    done
+    say FAIL tmp-clean "the tests left $(printf '%s\n' "$left" | wc -l | tr -d ' ') entries in TMPDIR (named above: rundr-<tag> the app's tests, rundr-explain-* the library's, explain-mr-* the generator's, rundr-scene-* a scene's scratch store)"
+  fi
+
+  if out=$(scripts/guardrails.sh --no-cargo 2>&1); then
+    say ok guardrails "$(printf '%s\n' "$out" | tail -1)"
+  else
+    printf '%s\n' "$out" | grep -v '^ok ' >&2
+    say FAIL guardrails "$(printf '%s\n' "$out" | tail -1)"
+  fi
+
+  if out=$(scripts/guardrails/selftest.sh 2>&1); then
+    say ok selftest "$(printf '%s\n' "$out" | grep assertions | tail -1 | sed 's/^ *//')"
+  else
+    printf '%s\n' "$out" | grep -v '^ok ' | head -40 >&2
+    say FAIL selftest "$(printf '%s\n' "$out" | grep assertions | tail -1)"
+  fi
+
+  if [ "$serial" = 1 ]; then
+    scripts/lint.sh ${cargo_args[@]+"${cargo_args[@]}"} >"$root/lint.log" 2>&1
+    echo $? >"$root/lint.rc"
+  else
+    wait "$lint_pid" 2>/dev/null
+  fi
+  lint_pid=""
+  if [ "$(cat "$root/lint.rc" 2>/dev/null)" = 0 ]; then
+    say ok lint "clippy, every target, warnings are errors"
+  else
+    grep -E '^(warning|error)' -A6 "$root/lint.log" | head -60 >&2
+    say FAIL lint "clippy failed (scripts/lint.sh shows it)"
+  fi
+fi
+
+total=$(($(date +%s) - started))
+if [ "$failed" = 0 ]; then
+  echo "$tier: all ${#parts[@]} part(s) passed in $total s"
+  exit 0
+fi
+echo "$tier: FAILED in $total s: $(printf '%s\n' "${parts[@]}" | grep '^FAIL' | cut -d'|' -f2 | tr '\n' ' ')"
+exit 1

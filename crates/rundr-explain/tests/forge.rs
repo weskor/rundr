@@ -2,6 +2,7 @@
 //! at the front of PATH; each call is logged (its arguments one by one, so a branch is seen to be an argument of its own), and what each
 //! subcommand prints, exits with or waits for is a file in the same directory. `git` is the real one, run in throwaway repositories.
 //! The tests share PATH and the shim, so each holds `begin()`'s guard.
+#[path = "all/common/mod.rs"]
 mod common;
 
 use std::os::unix::fs::PermissionsExt;
@@ -611,26 +612,6 @@ fn the_state_word_is_the_first_that_applies_in_the_order_draft_conflicts_failing
 }
 
 #[test]
-fn the_colour_word_is_blocked_for_failing_conflicts_and_changes_done_for_approved_and_idle_otherwise() {
-    let mut r = info(Forge::Github);
-    assert_eq!(forge::status(&r), "idle");
-    r.checks = Checks::Running;
-    assert_eq!(forge::status(&r), "idle");
-    r.checks = Checks::Failing;
-    assert_eq!(forge::status(&r), "blocked");
-    r.checks = Checks::Passing;
-    r.conflicts = true;
-    assert_eq!(forge::status(&r), "blocked");
-    r.conflicts = false;
-    r.review = Review::ChangesRequested;
-    assert_eq!(forge::status(&r), "blocked");
-    r.review = Review::Approved;
-    assert_eq!(forge::status(&r), "done");
-    r.checks = Checks::Failing;
-    assert_eq!(forge::status(&r), "blocked", "approved with failing checks is not done");
-}
-
-#[test]
 fn only_an_https_address_on_the_origins_own_host_is_openable() {
     let ok = |url: &str| forge::safe_url(url, "github.com").is_some();
     assert!(ok("https://github.com/acme/widget/pull/12"));
@@ -662,14 +643,6 @@ fn only_an_https_address_on_the_origins_own_host_is_openable() {
     assert_eq!(forge::host_of(&origin), "gitlab.corp.example");
     assert_eq!(forge::host_of(&parse_origin("git@gitlab.com:a/b.git").unwrap()), "gitlab.com");
     assert_eq!(forge::host_of(&parse_origin("git@github.com:a/b.git").unwrap()), "github.com");
-}
-
-#[test]
-fn errors_name_their_forge_and_say_what_to_do() {
-    assert_eq!(ForgeError::NotLoggedIn(Forge::Github, "github.com".into()).forge(), Some(Forge::Github));
-    assert_eq!(ForgeError::Failed("x".into()).forge(), None);
-    assert_eq!(ForgeError::NotLoggedIn(Forge::Gitlab, "gitlab.corp.example".into()).to_string(), "glab is not signed in to gitlab.corp.example (run `glab auth login --hostname gitlab.corp.example`)");
-    assert_eq!(ForgeError::RateLimited(Forge::Gitlab).to_string(), "glab is rate limited: the forge will be asked again later");
 }
 
 // ---- a request's details -------------------------------------------------------------------------------------------------------

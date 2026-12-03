@@ -13,41 +13,36 @@
 #   no-desk         nothing reads or names `.desk/` (git-excluded): a test's input is a fixture next to its code; documents that only mention it are listed
 #   machines        behaviour with phases is an explicit state machine: every module in machines.txt has a State, an Event, a step and a transition-table test, a module
 #                   that looks like a machine is listed, and the bool flags in a phase's name (pending, loading, running, ...) are a ratchet that only shrinks
+#   contrast        every text role is readable on every surface it is used on, in all 47 themes dark and light, from the theme tokens (cargo run --example theme_tokens, no
+#                   rendering): body 4.5, muted 3, faint 2, status 3, diff inks, selection, the search-hit wash and the hairlines at stated least ratios; a ratchet
 #   arch            the crate graph keeps its layers (cargo metadata): crates depend only downward, zero feature -> feature and feature -> app dependencies, forbid(unsafe_code) in
 #                   the kernel, ui and feature crates, and app/src's root files, lines and Rundr's fields are ratchets that only shrink
-#
-# Opt-in, slow (it builds and runs the whole workspace's tests, minutes; never in the default set):
-#   tmp-clean       the whole suite (`cargo test --workspace --no-fail-fast`, every test target of every crate) runs with TMPDIR at a fresh folder under /var/tmp and leaves nothing in it
-#                   (scripts/check-tmp-clean.sh). Run it with `scripts/guardrails.sh tmp-clean`, or with every check as `scripts/guardrails.sh --slow`.
 #
 # Every check is a ratchet: today's violations are in scripts/guardrails/<check>-exceptions.txt with their numbers; a worse number or a new
 # violation fails, and so does a number that could be lowered ("ratchet can be lowered"), so the files only shrink.
 # Not in here (it compiles, minutes): scripts/guardrails/lint.sh, the clippy command.
 #
-# Usage: scripts/guardrails.sh [-v] [--no-cargo] [--slow] [--update [--allow-raise]] [check ...]
+# Usage: scripts/guardrails.sh [-v] [--no-cargo] [--update [--allow-raise]] [check ...]
 #   -v           list every failure and every warning, not just the first 40 failures
 #   --no-cargo   skip the one step that runs cargo (the Settings-rows test of tables-check); the line says it was skipped
-#   --slow       add the opt-in slow checks (tmp-clean) to the ones run
 #   --update     rewrite the exceptions files of the checks run with the lower numbers (adding a line or raising a number needs --allow-raise)
 #   cargo arguments for the cargo steps (-j 1, ...) come from GUARDRAILS_CARGO_ARGS.
-# Needs bash, coreutils, Node >= 18 (and cargo for the cargo steps); no Python. scripts/guardrails/selftest.sh tests the checks themselves.
+# Needs bash, coreutils, Node >= 18 (and cargo for the cargo steps); no Python. scripts/guardrails/selftest.sh tests the checks themselves. The suite's own leak check (no test leaves a folder in
+# TMPDIR) is a part of `scripts/test.sh gate`, on the run it already makes.
 set -u
 cd "$(dirname "${BASH_SOURCE[0]}")/.." || exit 2
 dir=scripts/guardrails
-all=(file-size dialog-size tables-check theme-tokens tokens no-direct-spawn forbidden no-desk machines arch)
-slow=(tmp-clean)
-use_slow=0
+all=(file-size dialog-size tables-check theme-tokens tokens no-direct-spawn forbidden no-desk machines arch contrast)
 
 flags=()
 chosen=()
 for a in "$@"; do
   case "$a" in
     -h | --help)
-      sed -n '2,33p' "$0" | sed 's/^# \{0,1\}//'
+      sed -n '2,31p' "$0" | sed 's/^# \{0,1\}//'
       exit 0
       ;;
     --no-cargo) export GUARDRAILS_NO_CARGO=1 ;;
-    --slow) use_slow=1 ;;
     -v | --verbose | --update | --allow-raise) flags+=("$a") ;;
     -*)
       echo "guardrails: unknown option $a" >&2
@@ -55,9 +50,9 @@ for a in "$@"; do
       ;;
     *)
       known=0
-      for c in "${all[@]}" "${slow[@]}"; do [ "$c" = "$a" ] && known=1; done
+      for c in "${all[@]}"; do [ "$c" = "$a" ] && known=1; done
       if [ "$known" = 0 ]; then
-        echo "guardrails: unknown check $a (checks: ${all[*]}; slow, opt-in: ${slow[*]})" >&2
+        echo "guardrails: unknown check $a (checks: ${all[*]})" >&2
         exit 2
       fi
       chosen+=("$a")
@@ -65,7 +60,6 @@ for a in "$@"; do
   esac
 done
 [ ${#chosen[@]} -eq 0 ] && chosen=("${all[@]}")
-[ "$use_slow" = 1 ] && chosen+=("${slow[@]}")
 
 if ! command -v node >/dev/null 2>&1; then
   echo "guardrails: node (>= 18) is needed and is not on PATH" >&2
@@ -79,20 +73,9 @@ fi
 
 failed=()
 for c in "${chosen[@]}"; do
-  case "$c" in
-    tmp-clean)
-      # A slow check that is not a node script: it prints its own line and says why it failed.
-      # shellcheck disable=SC2086
-      if ! scripts/check-tmp-clean.sh ${GUARDRAILS_CARGO_ARGS:-}; then
-        failed+=("$c")
-      fi
-      ;;
-    *)
-      if ! node "$dir/$c.mjs" ${flags[@]+"${flags[@]}"}; then
-        failed+=("$c")
-      fi
-      ;;
-  esac
+  if ! node "$dir/$c.mjs" ${flags[@]+"${flags[@]}"}; then
+    failed+=("$c")
+  fi
 done
 
 if [ ${#failed[@]} -gt 0 ]; then

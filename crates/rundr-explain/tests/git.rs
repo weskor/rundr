@@ -1,4 +1,5 @@
 //! Port of `tests/unit/core/git.test.ts`.
+#[path = "all/common/mod.rs"]
 mod common;
 
 use std::collections::BTreeMap;

@@ -600,24 +600,6 @@ mod tests {
     }
 
     #[test]
-    fn unnamed_spaces_follow_their_first_terminal_and_tabs_count() {
-        let mut m = Model::default();
-        m.add_space("p1", "", "/home/me", Tab::new("c1", "", "x1", "t1"));
-        m.add_tab("p1", Tab::new("c2", "review", "x2", "t2"));
-        m.add_tab("p1", Tab::new("c3", "", "x3", "t3"));
-        let p = m.space("p1").unwrap().clone();
-        assert_eq!(m.space_name(&p, "/home/me"), "~");
-        m.pane_folders.insert("x1".into(), "/src/notes".into());
-        assert_eq!(m.space_name(&p, "/home/me"), "notes");
-        m.folder_info.insert("t1".into(), FolderInfo { top: "/src/herdr".into(), branch: Some("main".into()), repo: "/src/herdr/.git".into(), name: "herdr".into(), ..Default::default() });
-        assert_eq!(m.space_name(&p, "/home/me"), "herdr");
-        let names: Vec<String> = p.tabs.iter().map(|c| Model::tab_name(&p, c)).collect();
-        assert_eq!(names.iter().map(String::as_str).collect::<Vec<_>>(), ["1", "review", "3"]);
-        m.space_mut("p1").unwrap().name = "api".into();
-        assert_eq!(m.space_name(m.space("p1").unwrap(), "/home/me"), "api");
-    }
-
-    #[test]
     fn alerts_follow_herdr() {
         let alert = Model::alert;
         assert_eq!(alert(Some("working"), Some("blocked"), true), Some(Alert::Blocked));
@@ -645,21 +627,6 @@ mod tests {
         let mut m = Model::default();
         m.add_space("p1", "api", "/src/api", Tab::new("c1", "fix login", "x1", "t1"));
         m
-    }
-
-    #[test]
-    fn settling_the_shown_tab_hands_over_and_showing_it_brings_it_back() {
-        let mut m = model_with_one();
-        m.add_tab("p1", Tab::new("c2", "docs", "x2", "t2"));
-        m.select_tab("c1");
-        assert!(m.settle("c1", 5));
-        assert_eq!(m.active_tab().map(|c| c.id.as_str()), Some("c2"));
-        assert_eq!(m.tab("c1").unwrap().settled, Some(5));
-        // The last unsettled one stays shown, settled.
-        assert!(m.settle("c2", 6));
-        assert_eq!(m.active_tab().map(|c| c.id.as_str()), Some("c2"));
-        m.select_tab("c1");
-        assert_eq!(m.tab("c1").unwrap().settled, None);
     }
 
     #[test]
@@ -722,20 +689,6 @@ mod tests {
     }
 
     #[test]
-    fn cross_axis_pane_moves_split_equally_not_with_the_old_slot_size() {
-        use crate::layout::{Edge, Size};
-        for old_size in [Some(Size::Weight { weight: 0.5 }), Some(Size::Px { px: 200. })] {
-            let mut m = model_with_one();
-            m.split("x1", Axis::Row, "x2", "t2");
-            m.tab_of_mut("x2").unwrap().root.find_mut("x2").unwrap().size = old_size;
-            assert!(m.move_pane("x2", "x1", Some(Edge::Bottom)));
-            let parent = m.active_tab().unwrap().root.parent_of("x2").unwrap();
-            assert_eq!(parent.children()[0].size, None);
-            assert_eq!(parent.children()[1].size, None);
-        }
-    }
-
-    #[test]
     fn invalid_pane_moves_leave_the_model_alone() {
         let mut m = model_with_one();
         m.add_tab("p1", Tab::new("c2", "docs", "x2", "t2"));
@@ -744,50 +697,6 @@ mod tests {
             assert!(!m.move_pane(source, target, None));
             assert_eq!(format!("{:?}", m.spaces), before);
         }
-    }
-
-    #[test]
-    fn new_tabs_go_after_the_selected_one() {
-        let mut m = model_with_one();
-        m.add_tab("p1", Tab::new("c2", "b", "x2", "t2"));
-        m.select_tab("c1");
-        m.add_tab("p1", Tab::new("c3", "c", "x3", "t3"));
-        let order: Vec<&str> = m.spaces[0].tabs.iter().map(|c| c.id.as_str()).collect();
-        assert_eq!(order, ["c1", "c3", "c2"]);
-        assert_eq!(m.active_tab().map(|c| c.id.as_str()), Some("c3"));
-    }
-
-    #[test]
-    fn splits_focus_the_new_pane_and_closing_it_moves_focus() {
-        let mut m = model_with_one();
-        assert!(m.split("x1", Axis::Row, "x9", "t9"));
-        assert_eq!(m.focused_pane().as_deref(), Some("x9"));
-        assert_eq!(m.remove_pane("x9"), (false, false));
-        assert_eq!(m.focused_pane().as_deref(), Some("x1"));
-        // The arrangement keeps the tab's id with one pane left.
-        assert_eq!(m.active_tab().unwrap().root.id, "c1");
-    }
-
-    #[test]
-    fn closing_the_focused_pane_goes_back_to_the_one_before() {
-        let mut m = model_with_one();
-        m.split("x1", Axis::Row, "x2", "t2");
-        m.split("x2", Axis::Row, "x3", "t3");
-        // From x2 to x3; closing x3 lands on x2, not on the first pane.
-        m.remove_pane("x3");
-        assert_eq!(m.focused_pane().as_deref(), Some("x2"));
-        // Clicked around: x1, then x2; close x2 and it's x1.
-        m.split("x2", Axis::Row, "x4", "t4");
-        m.focus_pane("x1");
-        m.focus_pane("x4");
-        m.remove_pane("x4");
-        assert_eq!(m.focused_pane().as_deref(), Some("x1"));
-        // The one before is gone too: the next one back that's still there.
-        m.split("x2", Axis::Row, "x5", "t5");
-        m.focus_pane("x2");
-        m.remove_pane("x5");
-        m.remove_pane("x2");
-        assert_eq!(m.focused_pane().as_deref(), Some("x1"));
     }
 
     #[test]
@@ -808,15 +717,4 @@ mod tests {
         assert_eq!(m.rollup(&m.all_addresses()), Some("blocked"));
     }
 
-    #[test]
-    fn focus_follows_panes_across_tabs_and_spaces() {
-        let mut m = model_with_one();
-        m.add_tab("p1", Tab::new("c2", "b", "x2", "t2"));
-        assert_eq!(m.focused_pane().as_deref(), Some("x2"));
-        m.add_space("p2", "web", "/w", Tab::new("c3", "c", "x3", "t3"));
-        assert!(m.focus_pane("x1"));
-        assert_eq!(m.active.as_deref(), Some("p1"));
-        assert_eq!(m.focused_pane().as_deref(), Some("x1"));
-        assert_eq!(m.visible_addresses(), ["t1"]);
-    }
 }

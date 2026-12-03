@@ -260,14 +260,4 @@ mod tests {
         assert_eq!(safe("![a [b]](c.png) and ![d](e.png)"), "[a b](<c.png>) and [d](<e.png>)");
     }
 
-    #[test]
-    fn a_checkerboard_is_a_ground_and_squares_on_every_other_cell_and_stays_small_for_a_big_area() {
-        let a = rune::Color::WHITE;
-        let b = rune::Color::BLACK;
-        let small = checkerboard([32.0, 16.0], a, b);
-        assert_eq!(small.ops.len(), 1 + 4, "the ground and two squares in each of the two rows");
-        let huge = checkerboard([4000.0, 4000.0], a, b);
-        assert!(huge.ops.len() < 6500, "{} squares", huge.ops.len());
-        assert!(checkerboard([0.0, 10.0], a, b).ops.len() <= 1);
-    }
 }

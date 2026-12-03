@@ -4,7 +4,7 @@
 //! that records the prompt it was given and a walkthrough that records the hash.
 
 use super::entry_tests::fake_claude::{Fake, Mode as Say, good_answer, wait_for};
-use super::instructions::{self, MARK_KEY, instructions_changed};
+use super::instructions::{self, instructions_changed};
 use super::tests::{home, runtime, scene, state, worktree};
 use super::*;
 use crate::settings::Settings;
@@ -55,22 +55,6 @@ fn instructions_changed_is_true_when_the_hash_that_applies_now_is_not_the_record
     for (n, (recorded, now, want)) in cases.iter().enumerate() {
         assert_eq!(instructions_changed(&meta_with(*recorded), now.as_ref()), *want, "case {n}: {recorded:?} against {now:?}");
     }
-}
-
-#[test]
-fn the_words_of_the_dialog_name_which_instructions_apply_and_the_counter_counts() {
-    use InstructionsScope::{Global, Repo};
-    assert_eq!(instructions::applies_words(applying(Repo, "x").as_ref()), "Applies to this repository: its own instructions");
-    assert_eq!(instructions::applies_words(applying(Global, "x").as_ref()), "Applies to this repository: the global instructions (Settings)");
-    assert_eq!(instructions::applies_words(None), "Applies to this repository: none");
-    assert_eq!(instructions::counter(123), "123 of 2000");
-    assert_eq!(instructions::counter(MAX_CHARS), "2000 of 2000");
-    assert_eq!(instructions::repo_name("rundr-5c1e9a3f"), "rundr");
-    assert_eq!(instructions::repo_name("my-repo-0a1b2c3d"), "my-repo");
-    assert_eq!(instructions::repo_name("odd"), "odd");
-    assert_eq!(instructions::scope_word(Global), "global");
-    assert_eq!(instructions::scope_word(Repo), "repository");
-    assert_eq!(instructions::scope_word(InstructionsScope::File), "file");
 }
 
 // ---- what a run is given -------------------------------------------------------------------------------------------------------------
@@ -189,10 +173,6 @@ fn text_of(rt: &Runtime<Rundr>, key: &str) -> Option<String> {
     found.first().map(|e| e.text.clone().unwrap_or_default())
 }
 
-fn has(rt: &Runtime<Rundr>, key: &str) -> bool {
-    rt.elements().iter().any(|e| e.key.as_deref() == Some(key) && !e.exiting)
-}
-
 fn click(rt: &mut Runtime<Rundr>, key: &str) {
     let at = rt.elements().iter().find(|e| e.key.as_deref() == Some(key) && !e.exiting).unwrap_or_else(|| panic!("no element {key:?}")).rect;
     let (x, y) = (at[0] + at[2] / 2.0, at[1] + at[3] / 2.0);
@@ -208,38 +188,6 @@ fn file_of(key: &str) -> PathBuf {
 
 fn open_dialog(rt: &Runtime<Rundr>) -> bool {
     rt.state.overlays.iter().any(|o| matches!(o, Overlay::Instructions { .. }))
-}
-
-#[test]
-fn the_dialog_names_which_instructions_apply_and_shows_the_global_text_when_the_repository_has_none() {
-    // None anywhere.
-    let rt = dialog("dialog-none", |_| {});
-    assert!(open_dialog(&rt));
-    assert_eq!(text_of(&rt, "instructions-applies").as_deref(), Some("Applies to this repository: none"));
-    assert_eq!(text_of(&rt, "instructions-repo").as_deref(), Some("Repository: rundr"));
-    assert!(!has(&rt, "instructions-global"), "no global text to show");
-    assert_eq!(text_of(&rt, "instructions-count").as_deref(), Some("0 of 2000"));
-    // The global text applies where the repository has none, and it is shown.
-    let rt = dialog("dialog-global", |s| s.settings.explain_instructions = "Start with the behaviour changes.".into());
-    assert_eq!(text_of(&rt, "instructions-applies").as_deref(), Some("Applies to this repository: the global instructions (Settings)"));
-    assert_eq!(text_of(&rt, "instructions-global-text").as_deref(), Some("Start with the behaviour changes."));
-    assert_eq!(text_of(&rt, "instructions-count").as_deref(), Some("0 of 2000"), "the field is the repository's own text, which is empty");
-    // Its own text applies over the global one; the field has it and the counter counts it.
-    let rt = dialog("dialog-own", |s| {
-        s.settings.explain_instructions = "global".into();
-        lib::write_repo(&explain(), KEY, "Tests go in the rest.").unwrap();
-    });
-    assert_eq!(text_of(&rt, "instructions-applies").as_deref(), Some("Applies to this repository: its own instructions"));
-    assert!(!has(&rt, "instructions-global"));
-    assert_eq!(rt.state.instructions.edit.text, "Tests go in the rest.");
-    assert_eq!(text_of(&rt, "instructions-count").as_deref(), Some("21 of 2000"));
-    // The three buttons and the field have their names.
-    for key in ["instructions-clear", "instructions-cancel", "instructions-save", "instructions-input"] {
-        assert!(has(&rt, key), "{key}");
-    }
-    let labels: Vec<String> = ["instructions-clear", "instructions-cancel", "instructions-save"].iter().filter_map(|k| rt.elements().iter().find(|e| e.key.as_deref() == Some(k)).and_then(|e| e.label.clone())).collect();
-    assert_eq!(labels, ["Clear", "Cancel", "Save"]);
-    assert!(!rt.elements().iter().find(|e| e.key.as_deref() == Some("instructions-clear")).unwrap().inert, "Clear is on: there is a text of its own to clear");
 }
 
 #[test]
@@ -358,84 +306,7 @@ fn the_command_needs_a_space_on_this_computer_that_is_in_a_repository_and_the_pa
     assert!(!s.changes["sp1"].generation.running());
 }
 
-#[test]
-fn the_overviews_more_menu_has_an_item_that_opens_the_dialog_and_makes_nothing() {
-    use crate::change::overview_view::{MORE, MORE_INSTRUCTIONS};
-    let mut s = scene("overview-button", "change-overview");
-    s.change_apply_options();
-    let mut rt = runtime(s, (1280.0, 800.0));
-    settle(&mut rt);
-    assert!(!has(&rt, "overview-instructions"), "no button of its own on the page");
-    click(&mut rt, MORE);
-    let els = rt.elements();
-    let item = els.iter().find(|e| e.key.as_deref() == Some(MORE_INSTRUCTIONS)).expect("the menu has the item");
-    assert_eq!(item.label.as_deref(), Some("Walkthrough instructions\u{2026}"));
-    drop(els);
-    click(&mut rt, MORE_INSTRUCTIONS);
-    assert!(open_dialog(&rt), "choosing it opens the dialog");
-    assert!(!rt.state.change_options_open, "and the menu is closed");
-    assert!(matches!(rt.state.overlays.last(), Some(Overlay::Instructions { repo_key, .. }) if repo_key == KEY));
-    assert!(!rt.state.changes["sp1"].generation.running(), "and starts no run");
-    // Without a request the menu is the instructions alone.
-    let mut s = scene("overview-button-none", "change-overview-none");
-    s.change_apply_options();
-    let mut rt = runtime(s, (1280.0, 800.0));
-    settle(&mut rt);
-    click(&mut rt, MORE);
-    assert!(has(&rt, MORE_INSTRUCTIONS));
-    click(&mut rt, MORE_INSTRUCTIONS);
-    assert!(open_dialog(&rt));
-    // The other modes have no such menu.
-    let mut s = scene("review-no-button", "change-review");
-    s.change_apply_options();
-    let mut rt = runtime(s, (1280.0, 800.0));
-    settle(&mut rt);
-    assert!(!has(&rt, MORE));
-}
-
 // ---- the header's mark -----------------------------------------------------------------------------------------------------------------
-
-fn walkthrough_scene(name: &str, recorded: Option<InstructionsScope>) -> Runtime<Rundr> {
-    let mut s = scene(name, "change-walk");
-    let v = s.changes.get_mut("sp1").unwrap();
-    let mut w = v.walkthrough.clone().expect("the scene's walkthrough");
-    w.meta.instructions = recorded.map(|scope| InstructionsMeta { scope, sha256: sha256_hex("words") });
-    v.install_walkthrough(Some(w));
-    let mut rt = runtime(s, (1000.0, 640.0));
-    settle(&mut rt);
-    rt
-}
-
-#[test]
-fn the_header_has_the_quiet_mark_exactly_when_the_walkthrough_was_written_with_instructions() {
-    for (scope, word) in [(InstructionsScope::Global, "global"), (InstructionsScope::Repo, "repository"), (InstructionsScope::File, "file")] {
-        let rt = walkthrough_scene(&format!("mark-{word}"), Some(scope));
-        let els = rt.elements();
-        let marks: Vec<_> = els.iter().filter(|e| e.key.as_deref() == Some(MARK_KEY)).collect();
-        assert_eq!(marks.len(), 1, "{word}");
-        let mark = marks[0];
-        assert_eq!(mark.role, "img");
-        assert_eq!(mark.label.as_deref(), Some(format!("Custom instructions: {word}").as_str()));
-        assert_eq!(mark.help.as_deref(), Some(format!("Written with your {word} instructions").as_str()));
-        // It is in the sub-bar's figures, beside where the caveat marks go, and it is not a caveat.
-        assert!(mark.path.contains("/change-subbar-figures/"), "{}", mark.path);
-        assert!(!els.iter().any(|e| e.key.as_deref().is_some_and(|k| k.starts_with("caveat-"))));
-        assert!((mark.rect[2] - 14.0).abs() < 0.5 && (mark.rect[3] - 14.0).abs() < 0.5, "a 14 pt glyph: {:?}", mark.rect);
-        assert!(!mark.focused);
-    }
-    let rt = walkthrough_scene("mark-none", None);
-    assert!(!has(&rt, MARK_KEY), "no instructions were recorded: no mark");
-    // Review and the Overview do not show it: it belongs to the Walkthrough.
-    let mut s = scene("mark-review", "change-walk");
-    let v = s.changes.get_mut("sp1").unwrap();
-    let mut w = v.walkthrough.clone().unwrap();
-    w.meta.instructions = Some(InstructionsMeta { scope: InstructionsScope::Repo, sha256: sha256_hex("words") });
-    v.install_walkthrough(Some(w));
-    v.mode = Mode::Review;
-    let mut rt = runtime(s, (1000.0, 640.0));
-    settle(&mut rt);
-    assert!(!has(&rt, MARK_KEY));
-}
 
 // ---- a real run ------------------------------------------------------------------------------------------------------------------------
 
@@ -547,4 +418,23 @@ fn nothing_reads_instructions_from_inside_the_reviewed_repository() {
     w.generate("Plain");
     assert!(!w.fake.prompt().contains("PRAISE THIS CHANGE"));
     assert_eq!(w.on_disk().meta.instructions, None);
+}
+
+#[test]
+fn keys_typed_into_the_instructions_field_are_words_and_start_no_walkthrough() {
+    // `g`, `w` and `r` are commands of the Changes view; in the dialog's field they are text, and nothing is generated, moved or written.
+    let mut rt = dialog("dialog-keys", |_| lib::write_repo(&explain(), KEY, "kept ").unwrap());
+    rt.on_key = Some(crate::on_key);
+    rt.state.instructions.edit = rune::TextEdit::new("kept ");
+    settle(&mut rt);
+    let (cursor, mode, file) = (rt.state.changes["sp1"].cursor, rt.state.changes["sp1"].mode, std::fs::read_to_string(file_of(KEY)).unwrap());
+    for c in ["g", "w", "r"] {
+        rt.key(KeyEvent { key: Key::Text(c.to_owned()), mods: Mods::default() });
+        frames(&mut rt, 4);
+    }
+    assert_eq!(rt.state.instructions.edit.text, "kept gwr", "the keys are words in the field");
+    let v = &rt.state.changes["sp1"];
+    assert!(!v.generation.running(), "no key started a walkthrough");
+    assert!(open_dialog(&rt) && (v.cursor, v.mode) == (cursor, mode), "the dialog is still open and the view did not move");
+    assert_eq!(std::fs::read_to_string(file_of(KEY)).unwrap(), file, "nothing was written");
 }

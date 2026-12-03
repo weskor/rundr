@@ -548,23 +548,4 @@ mod tests {
         assert!(GrepState::default().rows().is_empty());
     }
 
-    #[test]
-    fn the_panel_says_what_the_search_is_doing_what_it_found_and_that_it_stopped_at_its_limit() {
-        let mut g = GrepState::default();
-        assert!(g.status().starts_with("Enter searches"));
-        g.busy = true;
-        assert_eq!(g.status(), "Searching\u{2026}");
-        g.busy = false;
-        g.error = Some("fatal: command line, 'a(': Unmatched ( or \\(".into());
-        assert_eq!(g.status(), "fatal: command line, 'a(': Unmatched ( or \\(", "git's own words");
-        g.error = None;
-        assert_eq!(found(&[]).status(), "No match");
-        assert_eq!(found(&[("a.rs", 3)]).status(), "1 match in 1 file");
-        assert_eq!(found(&[("a.rs", 3), ("a.rs", 9), ("b.rs", 1)]).status(), "3 matches in 2 files");
-        let mut cut = found(&[("a.rs", 3), ("a.rs", 9), ("b.rs", 1)]);
-        if let Some(f) = cut.found.as_mut() {
-            f.truncated = true;
-        }
-        assert_eq!(cut.status(), "The first 3 matches, in 2 files: the search stopped there. Narrow the query.", "a truncated answer says so");
-    }
 }

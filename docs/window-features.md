@@ -4,6 +4,10 @@ What the Changes view (classic and next), the walkthrough, the Files pane, reque
 the behaviour of the pieces; how they are drawn (tokens, cards, components, motion) is `docs/design-system.md`. Where a paragraph here names an older value (a solid `border_weak`, a 268 pt sidebar, a 26 pt "Open changes" pill,
 a band of `layer_02`, a Changes button that is drawn only while its tab is closed), the design system's current one is the truth: `border_muted`, 240, a 28 pt icon button, no band, a button that is always there and on while its view is in front.
 
+**Tests named below.** Where a paragraph says a behaviour is "read back from `--tree`" by a test in `app/tests/change.rs`, `app/tests/golden.rs`, `app/tests/design*.rs`, `app/tests/motion.rs` and the like, or has a golden "drawn on a Mac", that test is gone
+(`docs/architecture.md`, "Testing": tests are for harm, loss and silent wrong answers; how the window looks and how its keys feel is looked at). The paragraph still says what the window does; look at it with `scripts/look.sh <area>`
+(the scene it names is in an area). What stays tested in process, in `app/src/change/*_tests.rs`, is the rule, not the picture.
+
 ## Verification
 
 Scenes are synthetic states in `app/src/scenes.rs`: they build the model, the core's records

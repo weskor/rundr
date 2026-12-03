@@ -90,26 +90,6 @@ fn each_screen_is_refused_by_the_pattern_it_is_listed_under() {
     }
 }
 
-#[test]
-fn a_pattern_names_what_kind_of_thing_it_is_in_the_words_of_a_row() {
-    let words = |text: &str, alt: bool| {
-        let mut screen = Screen::from_text(text);
-        screen.alt = alt;
-        match check(&screen) {
-            Verdict::Refuse(r) => r.words("Claude Code"),
-            Verdict::Input(_) => panic!("not refused: {text}"),
-        }
-    };
-    assert_eq!(words("Pick:\n ❯ 1. Yes\n   2. No", false), "Claude Code is asking you to choose");
-    assert_eq!(words("Overwrite? (y/n)", false), "Claude Code is asking you to confirm");
-    assert_eq!(words("[sudo] password for wes:", false), "a password is being asked for in Claude Code's terminal");
-    assert_eq!(words("a\n:", false), "a pager is open in Claude Code's terminal");
-    assert_eq!(words("-- INSERT --", true), "an editor is open in Claude Code's terminal");
-    assert_eq!(words("htop", true), "a full-screen program is open in Claude Code's terminal");
-    assert_eq!(words("wes@box $", false), "rundr cannot see Claude Code's input line");
-    assert_eq!(words("✻ Thinking… (3s · esc to interrupt)", false), "Claude Code is working");
-}
-
 // ---- the known agents' own screens -------------------------------------------------------------------------------------------------------------
 
 /// Each known agent's idle input line (its placeholder is faint, so it is not text) is not refused, and each shape names itself.

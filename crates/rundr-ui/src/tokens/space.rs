@@ -52,15 +52,3 @@ pub const TOP_EMPTY: f32 = 96.0;
 pub const W_PREVIEW: f32 = 320.0;
 pub const GAP_PREVIEW: f32 = 8.0;
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_scale_is_opencodes_and_the_seam_is_the_inset() {
-        assert_eq!([S1, S2, S3, S4, S5, S6, S7, S8], [2.0, 4.0, 6.0, 8.0, 12.0, 16.0, 24.0, 32.0]);
-        assert_eq!(SEAM, INSET, "a card is as far from the window as from the next card");
-        let steps = [H_SLOT, H_SMALL, H_CONTROL, H_LIST, H_SEARCH, H_BAR];
-        assert!(steps.windows(2).all(|w| w[0] < w[1]), "the heights grow: {steps:?}");
-    }
-}

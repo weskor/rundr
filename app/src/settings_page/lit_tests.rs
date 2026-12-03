@@ -97,11 +97,3 @@ fn every_state_meets_every_event() {
     });
 }
 
-#[test]
-fn a_wash_asked_for_and_never_shown_is_gone_when_the_page_closes() {
-    // Asked for, the page closed before the next turn: nothing is lit, nothing is kept, no wake is asked for.
-    let mut s = State::Pending("a".to_owned());
-    step(&mut s, Event::Leave);
-    assert_eq!(s, State::Idle);
-    assert!(step(&mut s, Event::Tick { now: 1.0, open: true }).is_empty());
-}

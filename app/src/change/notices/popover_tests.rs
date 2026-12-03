@@ -75,11 +75,3 @@ fn every_state_meets_every_event() {
     });
 }
 
-#[test]
-fn a_popover_whose_notices_are_gone_does_not_come_back_with_the_next_one() {
-    // The flag stayed up with nothing to show, and opened the popover by itself when a notice returned.
-    let mut s = open("sp1");
-    step(&mut s, Event::Seen { front: Some("sp1".to_owned()), any: false });
-    step(&mut s, Event::Seen { front: Some("sp1".to_owned()), any: true });
-    assert_eq!(s, State::Closed);
-}

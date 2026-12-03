@@ -212,13 +212,7 @@ pub fn clamp_pan(pan: [f32; 2], max: [f32; 2]) -> [f32; 2] {
 /// What the tests look a placed node or edge up by.
 #[cfg(test)]
 impl Placed {
-    pub fn node(&self, id: &str) -> Option<&PlacedNode> {
-        self.nodes.iter().find(|n| n.id == id)
-    }
 
-    pub fn edge(&self, index: usize) -> Option<&PlacedEdge> {
-        self.edges.iter().find(|e| e.index == index)
-    }
 }
 
 /// A node's box and what is drawn in it.

@@ -180,7 +180,16 @@ mod tests {
         let real = dir.join("herdr-core");
         std::fs::write(&real, "#!/bin/sh\necho 'hc 0.1.1'\n").unwrap();
         std::fs::set_permissions(&real, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
-        assert_eq!(version(&real).as_deref(), Some("hc 0.1.1"));
+        // A script just written can be refused with "text file busy" while another test thread's fork still holds its write handle: asked again, it runs.
+        let mut said = version(&real);
+        for _ in 0..40 {
+            if said.is_some() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(25));
+            said = version(&real);
+        }
+        assert_eq!(said.as_deref(), Some("hc 0.1.1"));
         assert_eq!(find(Some(real.to_str().unwrap())), Some(real.clone()));
     }
 }

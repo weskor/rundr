@@ -2,6 +2,7 @@
 //! directory at the front of it holds `git` (logs its arguments, then runs the real git), `gh` and `glab` (log, then
 //! print the JSON file named by EMR_FORGE_JSON, or fail). The log is the proof of what was spawned. The tests share
 //! that log and the environment, so each one holds `begin()`'s guard.
+#[path = "all/common/mod.rs"]
 mod common;
 
 use std::os::unix::fs::PermissionsExt;

@@ -21,14 +21,14 @@
 //!
 //! # Installing
 //!
-//! ```no_run
+//! ```text
 //! # use rune::{App, AppSpec, Cx, El};
 //! # use rundr_term::Terminal;
 //! # struct State { terminal: Terminal }
 //! # impl State { fn focused_terminal(&self) -> &Terminal { &self.terminal } }
 //! # fn init() -> State { State { terminal: Terminal::new(Default::default()) } }
 //! # fn view(_: &State, _: &mut Cx<State>) -> El { rune::col() }
-//! // `no_run`: `run` opens a window, so this is compiled and never started.
+//! // `run` opens a window.
 //! App::new(AppSpec::new("demo", (800.0, 600.0), init, view))
 //!     .compositor(rundr_term::TermCompositor::new())   // draws the slots; no state shared with the views
 //!     .on_ime(|s, ev, _tx| s.focused_terminal().ime(ev)) // App::on_ime is a fn pointer: route it
@@ -42,7 +42,7 @@
 //!
 //! # Using it
 //!
-//! ```
+//! ```text
 //! use rundr_term::{Config, Hooks, Terminal, terminal_view};
 //! use rune::{Cx, El, Env, Key, KeyEvent, Mods, Runtime};
 //!

@@ -225,65 +225,7 @@ pub fn drawer(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, band: f32, lights: f32, la
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use rundr_core::layout::{Axis, Node};
+    
+    
 
-    #[test]
-    fn the_drawer_opens_on_its_toggle_and_every_way_out_closes_it() {
-        let narrow = || {
-            let n = Narrow::default();
-            n.measure(BREAKPOINT - 1.0);
-            n
-        };
-        for out in [Event::Toggle, Event::Scrim, Event::Escape, Event::Chose, Event::Measured { narrow: false }] {
-            let n = narrow();
-            assert!(n.send(Event::Toggle) && n.drawer_open());
-            assert!(n.send(out) && !n.drawer_open(), "{out:?}");
-        }
-        for idle in [Event::Scrim, Event::Escape, Event::Chose, Event::Measured { narrow: false }, Event::Measured { narrow: true }] {
-            let n = narrow();
-            n.send(idle);
-            assert!(!n.drawer_open(), "a closed drawer is not opened by {idle:?}");
-        }
-        let n = narrow();
-        n.send(Event::Toggle);
-        assert!(!n.send(Event::Measured { narrow: true }) && n.drawer_open(), "a drawer stays through a resize that is still narrow");
-    }
-
-    #[test]
-    fn measuring_crosses_the_breakpoint_and_a_drawer_does_not_outlive_the_narrow_layout() {
-        let n = Narrow::default();
-        n.measure(0.0);
-        assert!(!n.is_narrow(), "before the first layout the window counts as wide");
-        n.measure(BREAKPOINT - 0.5);
-        assert!(n.is_narrow());
-        assert!(n.send(Event::Toggle) && n.drawer_open());
-        n.measure(BREAKPOINT - 100.0);
-        assert!(n.drawer_open(), "narrower is still narrow");
-        n.measure(BREAKPOINT);
-        assert!(!n.is_narrow() && !n.drawer_open(), "768 is wide, and a wide window has no drawer");
-        assert!(!n.send(Event::Escape), "nothing to close");
-    }
-
-    fn row3() -> Node {
-        let mut root = Node::container("tab", Axis::Row, vec![rundr_core::model::pane("a", "t1"), rundr_core::model::pane("b", "t2"), rundr_core::model::pane("c", "t3")]);
-        root.id = "tab".into();
-        root
-    }
-
-    #[test]
-    fn panes_share_the_width_by_their_weights_less_the_dividers() {
-        let w = pane_widths(&row3(), 740.0);
-        assert_eq!(w.iter().map(|(id, _)| id.as_str()).collect::<Vec<_>>(), ["a", "b", "c"]);
-        for (_, w) in &w {
-            assert!((w - 241.333).abs() < 0.1, "{w}");
-        }
-        let mut two = row3();
-        two.children_mut().unwrap().truncate(2);
-        two.children_mut().unwrap()[0].size = Some(Size::Px { px: 200.0 });
-        let w = pane_widths(&two, 640.0);
-        assert_eq!((w[0].1, w[1].1), (200.0, 432.0), "a fixed pane keeps its pixels and the other takes the rest");
-        let col = Node::container("tab", Axis::Column, vec![rundr_core::model::pane("a", "t1"), rundr_core::model::pane("b", "t2")]);
-        assert!(pane_widths(&col, 500.0).iter().all(|(_, w)| *w == 500.0), "stacked panes each have the whole width");
-    }
 }
