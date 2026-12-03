@@ -13,6 +13,7 @@ mod palette_about;
 pub mod send_refused;
 pub mod why_terminal;
 pub mod sidebar;
+pub mod tab_preview;
 pub mod titlebar;
 #[cfg(test)]
 mod activity_tests;
@@ -143,6 +144,8 @@ pub fn view(s: &Rundr, cx: &mut Cx<Rundr>) -> El {
     // The lifted tab or pane of a drag, and what it would land on (`drag`).
     crate::drag::overlay(s, k, &mut layer);
     overlays::build(s, cx, k, &mut layer);
+    // The hover card of the tab the pointer rests on (`tab_preview`): under the menus and toasts, over the window.
+    layer.extend(tab_preview::card(s, k));
     // The rewind scrubber, over everything while it is open (`toolbox::rewind`).
     crate::toolbox::rewind::overlay(s, crate::theme::pal(dark), &mut layer);
     // `opencode-ui`'s menus and toast stack, and the tooltip look of the same palette's kit (which `k` is).
@@ -166,6 +169,8 @@ pub fn view(s: &Rundr, cx: &mut Cx<Rundr>) -> El {
 /// here takes no focus, to one in the diff, a file's box, whose Space would mark it viewed instead of starting a sequence): `Tx::blur` in the
 /// same key press says nothing should take it. Seen before the field is, so the key is not taken here.
 fn keys_stay_with_the_view_when_the_file_jump_closes(s: &mut Rundr, ev: &rune::KeyEvent, tx: &mut rune::Tx) -> bool {
+    // A key puts a tab's hover card away (`tab_preview`); the key itself is the view's.
+    s.preview_dismiss(tx);
     // A menu of `opencode-ui` keeps the keys it uses and hands every other one to the view (`Rundr::next_menu_key`).
     if s.next_menu_open() {
         return s.next_menu_key(ev, tx);

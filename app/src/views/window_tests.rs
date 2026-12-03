@@ -102,8 +102,8 @@ const SIZE: (f32, f32) = (1000.0, 640.0);
 #[test]
 fn the_sidebar_runs_the_windows_height_and_the_tabs_start_at_its_edge() {
     for (what, insets, sidebar, width) in [
-        ("open", ChromeInsets::default(), Sidebar::Scene, 268.0),
-        ("open, traffic lights", mac_insets(), Sidebar::Scene, 268.0),
+        ("open", ChromeInsets::default(), Sidebar::Scene, 240.0),
+        ("open, traffic lights", mac_insets(), Sidebar::Scene, 240.0),
         ("rail", ChromeInsets::default(), Sidebar::Rail, RAIL_WIDTH),
         ("rail, traffic lights", mac_insets(), Sidebar::Rail, rail_width(mac_insets().leading)),
     ] {
@@ -123,7 +123,7 @@ fn the_sidebar_runs_the_windows_height_and_the_tabs_start_at_its_edge() {
 
 /// The test above used to draw a third, small window, 720 by 460; it is 800 by 460 now because a window under 768 points has no sidebar beside the panes (`narrow`): at the
 /// old size the window is narrow, the work column is the whole window with the toggle in the titlebar, and the sidebar is the drawer the toggle opens, over the panes, the
-/// window's whole height and 268 wide.
+/// window's whole height and 240 wide.
 #[test]
 fn at_720_by_460_the_sidebar_is_a_drawer_the_work_column_is_the_whole_window_and_the_toggle_opens_the_drawer() {
     let size = (720.0, 460.0);
@@ -250,15 +250,15 @@ fn the_open_changes_button_takes_its_press_opens_the_view_and_is_gone_while_the_
     for insets in [ChromeInsets::default(), mac_insets()] {
         let mut rt = window("split", SIZE, insets, Sidebar::Scene);
         let (bar, button) = (rect(&rt, "titlebar"), rect(&rt, "titlebar-changes"));
-        assert_eq!(button[3], 26.0, "herdr-app's panel button height");
+        assert_eq!(button[3], 28.0, "an icon button on the 28 pt grid");
         assert_eq!(button[1] + button[3] / 2.0, bar[3] / 2.0, "centred in the band, on the tabs' axis");
         let tab = rect(&rt, "tabs");
         assert_eq!(tab[1] + tab[3] / 2.0, bar[3] / 2.0, "as the tabs are");
-        // The Files button is the last, beside it: the same pill with only its icon, 10 points from the edge.
+        // The Files button is the last, beside it: a 28 pt icon button too, 8 points from the edge.
         let files = rect(&rt, "titlebar-files");
-        assert_eq!((files[2], files[3], files[1] + files[3] / 2.0), (26.0, 26.0, bar[3] / 2.0), "a 26 pt square on the tabs' axis");
+        assert_eq!((files[2], files[3], files[1] + files[3] / 2.0), (28.0, 28.0, bar[3] / 2.0), "a 28 pt square on the tabs' axis");
         assert!(files[0] >= button[0] + button[2], "after the Changes button");
-        assert_eq!(bar[0] + bar[2] - (files[0] + files[2]), 10.0, "10 points from the window's edge, as the tabs are from the sidebar's");
+        assert_eq!(bar[0] + bar[2] - (files[0] + files[2]), 8.0, "8 points from the window's edge, as the cards are from the sidebar's");
         assert_eq!(element(&rt, "titlebar-files").label.as_deref(), Some("Open files"));
         assert_eq!(element(&rt, "titlebar-changes").label.as_deref(), Some("Open changes"), "the way in is named for what it does");
         // Its tooltip: the label, then the keycaps of the key `change.open` has in the live keymap.
@@ -328,7 +328,7 @@ fn element(rt: &Runtime<Rundr>, key: &str) -> rune::ElementInfo {
 }
 
 /// The avatar of a space row that is its own entry (Other, a machine's, the flat list): herdr-app's colour for its place in
-/// the list and the first letter of its name, 18 points, at the row's leading end.
+/// the list and the first letter of its name, 16 points (OpenCode's tile), at the row's leading end.
 #[test]
 fn a_space_that_is_its_own_entry_has_its_avatar_in_herdr_apps_colour_with_its_letter() {
     let rt = window("avatars", SIZE, ChromeInsets::default(), Sidebar::Scene);
@@ -336,9 +336,9 @@ fn a_space_that_is_its_own_entry_has_its_avatar_in_herdr_apps_colour_with_its_le
     for (id, hue, letter) in [("sp1", "ansi6", "N"), ("sp2", "ansi3", "A"), ("sp4", "ansi5", "\u{c9}"), ("sp6", "ansi6", "~"), ("sp9", "ansi3", "SS")] {
         let avatar = element(&rt, &format!("avatar-{id}"));
         assert_eq!(avatar.fill.hex(), crate::theme::space_mark(hue, true).hex(), "{id}: colour");
-        assert_eq!((avatar.rect[2], avatar.rect[3]), (18.0, 18.0), "{id}: 18 points, as in herdr-app");
+        assert_eq!((avatar.rect[2], avatar.rect[3]), (16.0, 16.0), "{id}: 16 points, OpenCode's tile");
         assert_eq!(said_under(&rt, &avatar.path).as_deref(), Some(letter), "{id}: the first letter of the space's name");
         let row = rect(&rt, &format!("space-{id}"));
-        assert!(avatar.rect[0] >= row[0] && avatar.rect[0] + 18.0 < row[0] + 30.0, "{id}: at the row's leading end");
+        assert!(avatar.rect[0] >= row[0] && avatar.rect[0] + 16.0 < row[0] + 30.0, "{id}: at the row's leading end");
     }
 }

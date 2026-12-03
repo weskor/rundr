@@ -225,8 +225,3 @@ pub fn more_button(p: &Pal, key: &str, open: bool) -> El {
 pub fn chip(p: &Pal, words: &str) -> El {
     row().px(6.0).h(18.0).radius(crate::tokens::radius::SMALL).center().fill(p.layer2).child(text(words.to_owned()).font(ROW_SUB).color(p.muted))
 }
-
-/// The small mark an automation leaves on a workspace's row and on an agent's row of the sidebar: a clock, 14 pt, in the warning ink (the row's tooltip says which automation and when).
-pub fn mark_icon(k: &Kit, key: String) -> El {
-    el().key(key).size(14.0, 14.0).a11y_hidden().child(icon(&crate::icons::CLOCK, 14.0).color(k.c.warning.fg))
-}

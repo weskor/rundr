@@ -274,7 +274,7 @@ fn the_toggle_opens_the_rail_again_wherever_it_is_and_reduce_motion_lands_both_a
     const BACK: &str = r#"[{"t": 0.5, "type": "tap", "key": "sidebar-toggle"}, {"t": 2.0, "type": "tap", "key": "sidebar-toggle"}]"#;
     for env in [&[][..], &[("RUNDR_TRAFFIC_LIGHTS", "1")][..]] {
         let open = at("sidebar", BACK, 4.0, env);
-        assert_eq!(open.rect("sidebar").unwrap(), [0.0, 0.0, 268.0, WINDOW_HEIGHT], "{env:?}: open again, to the width it had");
+        assert_eq!(open.rect("sidebar").unwrap(), [0.0, 0.0, 240.0, WINDOW_HEIGHT], "{env:?}: open again, to the width it had");
         // On a rail under the traffic lights the toggle is in the head row; elsewhere in the top strip.
         let toggle = at("sidebar", TOGGLE, 3.0, env).rect("sidebar-toggle").unwrap();
         assert_eq!(toggle[1] > 44.0, !env.is_empty() || cfg!(target_os = "macos"), "{env:?}: the toggle's place on the rail: {toggle:?}");
@@ -283,7 +283,7 @@ fn the_toggle_opens_the_rail_again_wherever_it_is_and_reduce_motion_lands_both_a
     let landed = at("sidebar", TOGGLE, 3.0, reduced).rect("sidebar").unwrap()[2];
     for t in [0.54, 0.6, 0.7] {
         let width = at("sidebar", TOGGLE, t, reduced).rect("sidebar").unwrap()[2];
-        assert!(width == landed || width > 258.0, "at {t}s the sidebar is {width} wide: between its widths: it travelled");
+        assert!(width == landed || width > 230.0, "at {t}s the sidebar is {width} wide: between its widths: it travelled");
     }
 }
 
@@ -300,8 +300,8 @@ fn sized(scene: &str, script: &str, at: f64, size: &str) -> Run {
 }
 
 /// A tab carried over the strip to the far end and let go; the same carried and given up with Escape; one held over another tab long enough for its ring.
-const DROP: &str = r#"[{"t": 0.5, "type": "down", "key": "t-tab1"}, {"t": 0.6, "type": "move", "x": 900, "y": 22}, {"t": 0.75, "type": "move", "x": 760, "y": 22}, {"t": 0.8, "type": "up", "x": 760, "y": 22}]"#;
-const GIVE_UP: &str = r#"[{"t": 0.5, "type": "down", "key": "t-tab1"}, {"t": 0.6, "type": "move", "x": 900, "y": 22}, {"t": 0.75, "type": "move", "x": 760, "y": 22}, {"t": 1.0, "type": "key", "name": "Escape"}]"#;
+const DROP: &str = r#"[{"t": 0.5, "type": "down", "key": "t-tab1"}, {"t": 0.6, "type": "move", "x": 900, "y": 22}, {"t": 0.75, "type": "move", "x": 860, "y": 22}, {"t": 0.8, "type": "up", "x": 860, "y": 22}]"#;
+const GIVE_UP: &str = r#"[{"t": 0.5, "type": "down", "key": "t-tab1"}, {"t": 0.6, "type": "move", "x": 900, "y": 22}, {"t": 0.75, "type": "move", "x": 860, "y": 22}, {"t": 1.0, "type": "key", "name": "Escape"}]"#;
 const HOLD: &str = r#"[{"t": 0.5, "type": "down", "key": "t-tab3"}, {"t": 0.6, "type": "move", "x": 400, "y": 22}, {"t": 0.7, "type": "move", "key": "t-tab1"}]"#;
 
 fn tab_x(run: &Run, tab: &str) -> f64 {
@@ -340,7 +340,7 @@ fn the_narrow_drawer_opens_and_closes_on_its_spring_and_the_window_settles() {
     assert!(shut.rect("drawer").is_none() && shut.rect("sidebar").is_none(), "closed it draws nothing");
     assert_eq!(shut.after("animating frames"), 0, "{}", shut.stderr);
     let (soon, later) = (sized("drag", OPEN, 3.0, "640x800"), sized("drag", OPEN, 4.0, "640x800"));
-    assert_eq!(soon.rect("drawer").unwrap(), [0.0, 0.0, 268.0, 800.0], "landed over the left edge");
+    assert_eq!(soon.rect("drawer").unwrap(), [0.0, 0.0, 240.0, 800.0], "landed over the left edge");
     assert!(soon.after("animating frames") > 5, "{}", soon.stderr);
     assert_eq!(soon.after("animating frames"), later.after("animating frames"), "still drawing after 3 s");
     let (soon, later) = (sized("drag", OPEN_CLOSE, 4.0, "640x800"), sized("drag", OPEN_CLOSE, 5.0, "640x800"));

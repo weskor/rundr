@@ -1,0 +1,149 @@
+//! The sidebar, down the window's whole left side with the window's controls over its top strip (herdr-app's layout), in OpenCode's row: the strip, the spaces (a row each, worktrees
+//! nested under their main checkout's, a head per machine once there is more than one), the agents under a rule with a scroll of their own (Needs you, Done, Working, Idle) and the
+//! footer (Automations, Settings, Add machine). It collapses to a rail of avatars with their status dots, and its right edge drags to resize.
+//!
+//! Every list is one anatomy, `rundr_ui::rows::Row`: 28 pt, a 16 pt lead, a name that fades at the cut, one trailing mark (a 7x7 dot, the ring spinner or one count), and the selected
+//! row's wash is one element of its list that glides between the rows. Whatever else a row said is revealed on hover in the mark's place, or is in its tooltip and menu.
+
+mod agents;
+mod footer;
+mod spaces;
+
+use crate::agents::{Agent, Kid};
+use crate::spaces::Request;
+use crate::state::{RAIL_BELOW, Rundr, SIDEBAR_MAX, SIDEBAR_MIN};
+use crate::{space_colors, theme};
+use rune::{Cursor, Cx, Drag, El, Phase, SpringPair, Transition, Tx, col, el, row};
+use rundr_ui::tokens::{self, space};
+use rune_kit::{ControlSize, IconButton, IconButtonVariant, Kit};
+use serde_json::Value;
+use std::collections::HashMap;
+
+/// What every row of one build is drawn from: the state, the kit, the agents and sub-agents (once).
+pub(super) struct Ctx<'a> {
+    s: &'a Rundr,
+    k: &'a Kit,
+    st: &'a theme::Status,
+    agents: &'a [Agent],
+    kids: &'a [Kid],
+    /// Each space's colour (`space_colors::assign`) and the home folder, which names the spaces that have no name.
+    colors: &'a space_colors::Colors,
+    home: &'a str,
+    /// What each space's merge request watcher says, by space id.
+    requests: &'a HashMap<String, Request>,
+    /// The most urgent state of each space's agents, by space id.
+    space_status: &'a HashMap<String, &'static str>,
+    /// How tall the agents' part is: just under half the window (at its zoom), the spaces have the rest.
+    agents_height: f32,
+}
+
+/// How a list's row arrives and leaves (a new space, a row changing group): a fade on the control spring. Its
+/// neighbours slide to make or close the room on the list's own spring, and rows that stay slide to their new
+/// places the same way.
+pub(super) fn present(k: &Kit, rows: Vec<El>) -> Vec<El> {
+    let fade = Transition::opacity().springs(SpringPair::new(k.motion.control, k.motion.control));
+    rows.into_iter().map(|r| r.transition(fade)).collect()
+}
+
+/// The sidebar: its top strip (`band` points tall, like the tab strip beside it, with `lights` points of the
+/// window's controls at its leading edge), then the spaces, the agents and the footer, or the rail.
+pub fn build(s: &Rundr, cx_: &mut Cx<Rundr>, k: &Kit, _layer: &mut Vec<El>, band: f32, lights: f32) -> El {
+    let rail = s.rail();
+    s.drag.rows_begin();
+    let width = s.sidebar_width();
+    let st = theme::status(k.dark);
+    let home = s.home();
+    let names: Vec<String> = s.model.spaces.iter().map(|sp| s.model.space_name(sp, &home)).collect();
+    let named: Vec<(&str, &str)> = s.model.spaces.iter().zip(&names).map(|(sp, name)| (sp.id.as_str(), name.as_str())).collect();
+    let colors = space_colors::assign(&s.space_colors.kept, &named);
+    let agents = s.agent_rows();
+    let kids = s.kids();
+    let requests = crate::spaces::requests(&s.live, &s.requests.found, &s.request_events());
+    let listed: HashMap<&str, &str> = agents.iter().map(|a| (a.address.as_str(), a.status.as_str())).collect();
+    let mut space_status: HashMap<String, &'static str> = HashMap::new();
+    for a in &agents {
+        let word = crate::agents::family_status(&s.tracker, a, &kids, &listed);
+        let top = space_status.entry(a.space.clone()).or_insert(word);
+        if crate::agents::rank_of(word) > crate::agents::rank_of(top) {
+            *top = word;
+        }
+    }
+    let window_height = cx_.layout_size("window").map_or(700.0, |[_, h]| h) / s.settings.zoom.max(0.01);
+    let cx = Ctx { s, k, st: &st, agents: &agents, kids: &kids, colors: &colors, home: &home, requests: &requests, space_status: &space_status, agents_height: (window_height * 0.46).clamp(180.0, 560.0) };
+    let top = top(s, k, band, rail, lights);
+    let body: Vec<El> = if rail { vec![spaces::rail_head(&cx, lights > 0.0), spaces::rail_list(&cx), footer::footer(&cx, true)] } else { vec![spaces::head(&cx), spaces::list(&cx), agents::section(&cx), footer::footer(&cx, false)] };
+    let content = col().key("sidebar-content").w_full().h_full().min_h(0.0).child(top).children(body);
+    col().key("sidebar").w(width).h_full().min_h(0.0).fill(tokens::colors(k.dark).deep).child(content)
+}
+
+/// The top strip: it moves the window (a double press zooms it) and, where the window's controls are over it
+/// (macOS: the traffic lights), leaves them room. It holds the toggle that folds the sidebar to its rail and
+/// opens it again, at its trailing edge as in herdr-app; on a rail wide enough only for the traffic lights the
+/// toggle is in the head row below (herdr-app unfolds from a button of the list there).
+fn top(s: &Rundr, k: &Kit, band: f32, rail: bool, lights: f32) -> El {
+    let strip = row().key("sidebar-top").w_full().h(band).center_y().window_drag();
+    if rail && lights > 0.0 {
+        return strip;
+    }
+    if rail {
+        return strip.center().child(toggle(s, k));
+    }
+    strip.pr(space::INSET).child(el().grow(1.0)).child(toggle(s, k))
+}
+
+/// The button that folds the sidebar to its rail, or opens it again; in a narrow window it opens and closes the drawer.
+pub(super) fn toggle(s: &Rundr, k: &Kit) -> El {
+    let button = IconButton::new(&rune_kit::shell::SIDEBAR)
+        .control_size(ControlSize::Large)
+        .variant(IconButtonVariant::GhostMuted)
+        .label("Toggle sidebar")
+        .expanded(if crate::narrow::is(s) { s.narrow.drawer_open() } else { !s.rail() })
+        .on_press(|s: &mut Rundr| s.toggle_sidebar())
+        .build(k)
+        .key("sidebar-toggle");
+    super::tip_keys(&s.keymap, button, "Toggle sidebar", Some("sidebar.toggle"))
+}
+
+/// The sidebar's right edge, a few points either side of it: drag to resize; below the rail's
+/// threshold it settles on the rail. It sits over the main area's edge too, so it's the body's
+/// last child, not the sidebar's.
+pub fn resize_handle(s: &Rundr) -> El {
+    el()
+        .key("sidebar-resize")
+        .absolute(s.sidebar_width() - 4.0, 0.0)
+        .w(8.0)
+        .h_full()
+        .cursor(Cursor::ResizeColumn)
+        .on_drag(|s: &mut Rundr, d: &mut Drag, _tx: &mut Tx| match d.phase {
+            Phase::Down => s.sidebar_drag_from = Some(s.sidebar_width()),
+            Phase::Move => {
+                if let Some(from) = s.sidebar_drag_from {
+                    let w = (from + d.dx).clamp(SIDEBAR_MIN, SIDEBAR_MAX);
+                    // Narrower than the threshold it's the rail, whatever the pointer says.
+                    s.set_sidebar_width(if w < RAIL_BELOW { w.min(RAIL_BELOW - 1.0) } else { w });
+                }
+            }
+            Phase::Up => {
+                s.sidebar_drag_from = None;
+                s.finish_sidebar_drag();
+            }
+        })
+}
+
+/// A list with a scroll of its own, `inset` in from the sidebar's edges; its rows centred when it is the rail's cells.
+fn scroll_list(k: &Kit, key: &'static str, inset: f32, center: bool, rows: Vec<El>) -> El {
+    // At least 8 pt tall, as the list was with its own 8 pt of bottom padding: a window squeezed short leaves the first row a sliver to press.
+    let content = col().w_full().px(inset).pb(space::S4).motion(k.motion.disclosure).children(present(k, rows));
+    let content = if center { content.items_center() } else { content };
+    crate::scrolls::area(crate::theme::pal(k.dark), key, crate::scrolls::Cue::Side, col().w_full().grow(1.0).min_h(space::S4), content)
+}
+
+/// A sidebar section's `+`-style action: 20 pt, ghost, shown on hover and focus (`Row::action`, `Head::action`).
+fn small_action(k: &Kit, glyph: &'static rune::Icon, label: &str, key: &str, on_press: impl Fn(&mut Rundr, &mut Tx) + 'static) -> El {
+    IconButton::new(glyph).control_size(ControlSize::Small).variant(IconButtonVariant::GhostMuted).label(label.to_owned()).on_press_tx(on_press).build(k).key(key.to_owned())
+}
+
+/// The command `name` with no arguments.
+fn run(name: &'static str) -> impl Fn(&mut Rundr, &mut Tx) + 'static {
+    move |s: &mut Rundr, tx: &mut Tx| s.run(name, Value::Null, tx)
+}

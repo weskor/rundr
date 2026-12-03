@@ -397,6 +397,8 @@ impl Rundr {
     /// True when taken.
     pub fn handle_key(&mut self, ev: &KeyEvent, tx: &mut Tx, in_terminal: bool) -> bool {
         use crate::keys::{Action, Focus};
+        // A key puts a tab's hover card away (`tab_preview`); the key itself is the app's, the terminal's or the view's.
+        self.preview_dismiss(tx);
         if let Ok(chord) = crate::keys::chord_of(crate::keys::ESCAPE_HATCH)
             && chord.matches_tx(ev, tx)
         {

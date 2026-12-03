@@ -33,7 +33,7 @@ pub const BREAKPOINT: f32 = rundr_ui::dialog::BREAKPOINT;
 /// lines still fit. Panes that would get less are shown one at a time.
 pub const PANE_MIN_W: f32 = 360.0;
 /// The drawer's width: the sidebar's own default.
-pub const DRAWER_W: f32 = 268.0;
+pub const DRAWER_W: f32 = rundr_ui::tokens::space::W_SIDEBAR;
 /// The seam a divider leaves between panes (`views::main_area`) and the main area's margins, left and right (`card::area`).
 const GAP: f32 = rundr_ui::tokens::space::SEAM;
 const MARGIN: f32 = 2.0 * rundr_ui::tokens::space::INSET;

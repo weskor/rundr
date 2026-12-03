@@ -56,3 +56,56 @@ pub fn split_three(s: &mut Rundr) {
     screen(s, "p3", "t3", TESTS);
     focus(s, "p2");
 }
+
+/// Twelve tabs in one space (the third working, the fifth waiting for an answer, the eighth done), the sixth shown, the sidebar 400 wide: at the width of a small window the strip
+/// shares its room down to 28 pt a tab and then scrolls, with a menu of every tab at its end.
+pub fn tabs_many(s: &mut Rundr) {
+    base(s);
+    let titles = ["rundr", "cargo test", "Fix the failing palette test", "docs", "Delete the old tables?", "api", "edge logs", "Migrate the billing schema", "scratch", "explain-mr", "herdr-core", "notes"];
+    let states = [(3, "working"), (5, "blocked"), (8, "done")];
+    let record = |n: usize, title: &str| match states.iter().find(|(i, _)| *i == n) {
+        Some((_, state)) => json!({ "address": format!("t{n}"), "argv": ["claude"], "title": title, "state": "live", "status": { "state": state, "app": "claude-code" } }),
+        None => json!({ "address": format!("t{n}"), "argv": ["/bin/zsh"], "title": title, "state": "live", "status": "idle" }),
+    };
+    listing(s, serde_json::Value::Array(titles.iter().enumerate().map(|(i, t)| record(i + 1, t)).collect()));
+    s.model.add_space("sp1", "rundr", "/work/rundr", Tab::new("tab1", titles[0], "p1", "t1"));
+    for (i, title) in titles.iter().enumerate().skip(1) {
+        s.model.add_tab("sp1", Tab::new(&format!("tab{}", i + 1), title, &format!("p{}", i + 1), &format!("t{}", i + 1)));
+    }
+    for (n, word) in states {
+        s.model.set_word(&format!("t{n}"), Some(word.into()), Some("claude-code".into()), true);
+    }
+    s.model.set_word("t8", Some("idle".into()), Some("claude-code".into()), false);
+    repo(s, "t1", "/work/rundr", "/work/rundr", "design-system-kit");
+    s.model.select_tab("tab6");
+    s.model.focus_pane("p6");
+    for n in 1..=titles.len() {
+        screen(s, &format!("p{n}"), &format!("t{n}"), TESTS);
+    }
+    focus(s, "p6");
+    s.ui.sidebar_width = 400.0;
+    s.ui.wide_width = 400.0;
+}
+
+/// A space with no tab: the empty card of a new tab, with a launcher for each first thing to do.
+pub fn empty_tab(s: &mut Rundr) {
+    base(s);
+    // The folder is a real one (the app's own), so the launchers that need a folder (Open files) work in the scene.
+    let folder = env!("CARGO_MANIFEST_DIR");
+    s.model.add_space("sp1", "rundr", folder, Tab::new("tab1", "main", "p1", "t1"));
+    repo(s, "t1", folder, folder, "design-system-kit");
+    s.model.space_mut("sp1").unwrap().tabs.clear();
+}
+
+/// No spaces yet.
+pub fn empty(s: &mut Rundr) {
+    base(s);
+}
+
+pub fn pane(s: &mut Rundr) {
+    super::one_pane(s);
+}
+
+pub fn split(s: &mut Rundr) {
+    super::two_panes(s);
+}

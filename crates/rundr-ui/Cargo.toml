@@ -11,3 +11,4 @@ publish.workspace = true
 rune.workspace = true
 rune-kit.workspace = true
 opencode-ui.workspace = true
+rune-theme-opencode.workspace = true

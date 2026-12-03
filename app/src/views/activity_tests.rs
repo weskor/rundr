@@ -6,7 +6,6 @@ use crate::scenes::activity_scenes::NOW;
 use crate::settings::{self, Theme};
 use crate::state::{Host, Rundr};
 use rune::{AppSpec, Env, Key, KeyEvent, Mods, Runtime};
-use rune_kit::shell::{INDENT, ROW_HEIGHT};
 
 fn no_state() -> Rundr {
     unreachable!("the window under test is given its state")
@@ -77,18 +76,22 @@ fn a_chevron_is_on_the_rows_that_have_something_to_unfold_and_not_on_the_one_tha
 }
 
 #[test]
-fn pressing_the_chevron_unfolds_the_agent_one_indent_in_on_the_row_height_and_pressing_it_again_folds_it() {
+fn pressing_the_chevron_unfolds_the_agent_into_a_card_of_24_pt_rows_under_its_row_and_pressing_it_again_folds_it() {
     let mut rt = window("agents", true);
     let row = get(&rt, "ag-t1").rect;
     press(&mut rt, "ag-toggle-t1");
     assert_eq!(rt.state.ui.agents_open, ["t1"], "the choice is kept in the app's own state");
     assert_eq!(get(&rt, "ag-toggle-t1").label.as_deref(), Some("Hide activity"));
     assert_eq!(get(&rt, "ag-toggle-t1").help.as_deref(), Some("Hide activity"));
-    let mut under = row[1] + row[3];
+    // One card under the row (the 2 pt of its margin), as wide as the row, holding the rows one under the other, each 24 high.
+    let card = get(&rt, "act-card-t1").rect;
+    assert_eq!((card[0], card[2]), (row[0], row[2]), "the card is as wide as the row");
+    assert!((card[1] - (row[1] + row[3] + 2.0)).abs() < 0.5, "directly under the row ({card:?} under {row:?})");
+    assert_eq!(get(&rt, "act-card-t1").fill, crate::theme::kit(true).c.layer_01, "on layer1");
+    let mut under = card[1] + 4.0;
     for key in ["act-t1", "sub-t11", "sub-t12", "sub-t13"] {
         let r = get(&rt, key).rect;
-        assert_eq!((r[0], r[3]), (row[0] + INDENT, ROW_HEIGHT), "{key}: one indent in, a row high");
-        assert_eq!(r[2], row[2] - INDENT, "{key}: to the row's end");
+        assert_eq!((r[0], r[2], r[3]), (card[0], card[2], 24.0), "{key}: the card's width, 24 high");
         assert!((r[1] - under).abs() < 0.5, "{key}: directly under the one before it ({r:?}, expected y {under})");
         under = r[1] + r[3];
     }
@@ -167,16 +170,13 @@ fn a_running_sub_agent_counts_on_with_the_clock_and_a_done_one_keeps_the_time_it
 }
 
 #[test]
-fn the_empty_list_is_one_faint_line_and_the_old_paragraph_is_gone() {
+fn the_empty_list_is_nothing_at_all_not_a_sentence() {
     for dark in [true, false] {
         let rt = window("agents-empty", dark);
-        let line = get(&rt, "no-agents");
-        assert_eq!(line.rect[3], 28.0, "one line, not a paragraph");
-        let said: Vec<_> = rt.elements().into_iter().filter(|e| e.text.as_deref().is_some_and(|t| t.contains("agent"))).collect();
-        assert_eq!(said.len(), 1, "{said:?}");
-        assert_eq!(said[0].text.as_deref(), Some("No agents"));
-        assert_eq!(said[0].text_color, Some(crate::theme::kit(dark).c.text_faint), "dark: {dark}");
-        assert!(!rt.elements().iter().any(|e| e.text.as_deref().is_some_and(|t| t.contains("status yet"))));
+        assert!(find(&rt, "no-agents").is_none(), "no placeholder row");
+        let said: Vec<_> = rt.elements().into_iter().filter(|e| e.text.as_deref().is_some_and(|t| t.contains("agent") || t.contains("status yet"))).collect();
+        assert!(said.is_empty(), "no sentence about it: {said:?}");
+        assert!(find(&rt, "agents-head").is_some(), "the head is there, with its sort on hover");
     }
 }
 
@@ -201,10 +201,11 @@ fn within(path: &str, key: &str) -> bool {
 }
 
 #[test]
-fn the_group_headers_counts_and_status_marks_of_the_rows_are_as_they_were() {
+fn the_group_heads_say_their_count_in_the_one_run_and_the_chevron_is_before_the_status_mark() {
     let rt = window("agents-open", true);
-    assert_eq!(text_of(&rt, "agents-count-sec-4"), "2");
-    assert_eq!(text_of(&rt, "agents-count-sec-3"), "1");
+    let said_in = |key: &str| rt.elements().into_iter().find(|e| within(&e.path, key) && e.text.is_some()).and_then(|e| e.text).unwrap_or_default();
+    assert_eq!(said_in("agents-group-sec-4"), "Needs you 2");
+    assert_eq!(said_in("agents-group-sec-3"), "Done 1");
     // The agent's own status mark is still the last thing in its row, and the chevron is before it.
     let row = get(&rt, "ag-t1").rect;
     let chevron = get(&rt, "ag-toggle-t1").rect;

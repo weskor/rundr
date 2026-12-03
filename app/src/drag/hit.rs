@@ -34,7 +34,28 @@ pub fn hit_test(source: &Source, g: &Geometry, at: [f32; 2], armed: Option<&str>
     match source {
         Source::Tab { tab, shown, alone } => hit_tab(tab, *shown, *alone, g, at, armed),
         Source::Pane { pane, only } => hit_pane(pane, *only, g, at),
+        Source::Space { space } => hit_space(space, g, at),
     }
+}
+
+/// A space's row dragged over the rows of its list (`accepts`: the ones that take it, itself among them, top to bottom): the gap the pointer is nearest is where it would land,
+/// drawn as a line across the rows. Where it already is, a drop changes nothing: no line, no intent.
+fn hit_space(space: &str, g: &Geometry, at: [f32; 2]) -> Hit {
+    let rows: Vec<&super::machine::SpaceRow> = g.spaces.iter().filter(|r| r.accepts).collect();
+    let (Some(me), Some(first), Some(last)) = (rows.iter().position(|r| r.space == space), rows.first(), rows.last()) else { return Hit::none() };
+    let wide = |r: &super::machine::SpaceRow| at[0] >= r.rect[0] - 8.0 && at[0] <= r.rect[0] + r.rect[2] + 8.0;
+    if !wide(first) || at[1] < first.rect[1] - 16.0 || at[1] > last.rect[1] + last.rect[3] + 16.0 {
+        return Hit::none();
+    }
+    // The gap: before the first row whose middle the pointer is above, else after the last.
+    let gap = rows.iter().position(|r| at[1] < r.rect[1] + r.rect[3] / 2.0).unwrap_or(rows.len());
+    // Where the row ends up once it has left its own place.
+    let to = if gap > me { gap - 1 } else { gap };
+    if to == me {
+        return Hit::none();
+    }
+    let y = if gap == rows.len() { last.rect[1] + last.rect[3] } else { rows[gap].rect[1] };
+    Hit { indicator: Some(Indicator::RowLine { x: first.rect[0], y, w: first.rect[2] }), intent: Some(Intent::MoveSpace { space: space.to_owned(), target: rows[to].space.clone() }), candidate: None }
 }
 
 fn hit_tab(tab: &str, shown: bool, alone: bool, g: &Geometry, at: [f32; 2], armed: Option<&str>) -> Hit {

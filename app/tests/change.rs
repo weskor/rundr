@@ -323,9 +323,9 @@ fn the_scene_starts_on_the_first_file_with_its_header_its_hunks_named_and_its_co
     assert!(tree.texts("title").iter().all(|t| !t.contains("@@")));
     assert_eq!(tree.texts("bar-text"), ["6 unchanged lines", "21 unchanged lines", "26 unchanged lines"]);
     assert_eq!(tree.texts("folded"), ["collapsed", "collapsed"]);
-    // The header: the change and its commits, the coverage (nothing seen yet, the lock file and deletion left out), and its title; in a window with the room
-    // the label too (at 1000 pt the label has given way to the title: `the_label_leaves_the_header_first…`).
-    assert!(!tree.has("change-label") && tree.rect("change-title")[2] >= 112.0, "at the default 1000 pt the label has given way to the title, which keeps 16 characters and its ellipsis (`the_label_leaves_the_header_first…`)");
+    // The header: the change and its commits, the coverage and its title; the label only with the room (at 972 pt, as wide a card as 1000 pt was beside the old 268 pt sidebar, it gives way to the title).
+    let tight = Script::new().tree_run(REVIEW, &Run { size: Some("972x640"), ..Run::default() });
+    assert!(!tight.has("change-label") && tight.rect("change-title")[2] >= 112.0, "at 972 pt the label has given way to the title, which keeps 16 characters and its ellipsis (`the_label_leaves_the_header_first…`)");
     let wide = Script::new().tree_run(REVIEW, &Run { size: Some(WIDE), ..Run::default() });
     assert_eq!(wide.text("change-label"), "feature/hunk-signatures", "the label is the branch: the repository is the sidebar's row, and in the label's tooltip");
     assert_eq!(wide.text("change-title"), "Name each hunk by the signature above it");
@@ -1194,16 +1194,16 @@ fn a_step_in_a_folded_file_opens_it_when_the_cursor_goes_to_it() {
 #[test]
 fn pressing_a_chip_in_the_sidebar_opens_that_space_s_view_and_pressing_its_row_only_selects_the_space() {
     let tree = Script::new().tree(STEPS_SEEN);
-    // The chip is at the trailing edge of the row, after the commits ahead, and says what it is.
+    // The chip is the row's action: a 20 pt slot at the trailing edge of the row, in the place of the mark (the ahead count here), and it says what it is.
     assert_eq!((tree.chip("sp2"), tree.chip_lines("sp2")), ("1/3".to_owned(), "12/40".to_owned()));
     assert_eq!(tree.with_key("change-chip-sp2")[0]["help"], "Open changes \u{b7} 1 of 3 files viewed \u{b7} 12 of 40 lines seen");
     assert_eq!((tree.chip("sp1"), tree.chip_lines("sp1")), ("0/2".to_owned(), "5/10".to_owned()));
-    let (row, tail, chip, ahead) = (tree.rect("space-sp1"), tree.rect("tail-sp1"), tree.rect("change-chip-sp1"), tree.rect("ahead"));
-    assert!(chip[0] >= ahead[0] + ahead[2], "after the ahead count: {chip:?} {ahead:?}");
-    assert!(chip[0] + chip[2] <= row[0] + row[2] && tail[0] + tail[2] <= row[0] + row[2], "inside the row");
-    // The row's words (the repository and branch) do not fit beside the figure in a sidebar this wide: they are gone, not a bare "…".
-    let words: Vec<String> = tree.elements().iter().filter(|e| e["role"] == "text" && e["path"].as_str().is_some_and(|p| p.contains("/tail-sp1/"))).filter_map(|e| e["text"].as_str().map(str::to_owned)).collect();
-    assert_eq!(words, ["\u{2191}3"], "the counts, and a chip that is a ring and has no text: {words:?}");
+    let (row, chip) = (tree.rect("space-sp1"), tree.rect("change-chip-sp1"));
+    assert!((chip[2], chip[3]) == (20.0, 20.0) && chip[0] + chip[2] <= row[0] + row[2], "a 20 pt slot inside the row, at its end: {chip:?} in {row:?}");
+    assert_eq!(tree.with_key("change-chip-sp1")[0]["opacity"].as_f64(), Some(0.0), "it is shown on hover and focus, not at rest");
+    // At rest the row says its tile's letter, its name and the one count (the ahead count, in the chip's place); a ring has no text.
+    let words: Vec<String> = tree.elements().iter().filter(|e| e["role"] == "text" && e["path"].as_str().is_some_and(|p| p.contains("/space-sp1/"))).filter_map(|e| e["text"].as_str().map(str::to_owned)).collect();
+    assert!(words.last().is_some_and(|w| w == "\u{2191}3") && words.len() == 3, "the tile's letter, the name and the count, and a chip that is a ring and has no text: {words:?}");
     // Pressing the chip of the other space opens its Change view and selects it.
     let opened = Script::new().tap("change-chip-sp2").tree(STEPS_SEEN);
     assert!(opened.has("change") && !opened.has("main"), "the view is in front of the panes");
@@ -5848,9 +5848,9 @@ fn row_one_holds_the_names_and_the_switch_and_row_two_the_figures_and_the_tools_
 fn the_label_leaves_the_header_first_then_the_picker_gives_way_and_neither_text_is_ever_a_bare_ellipsis() {
     let at = |size: &str| Script::new().tree_run(REVIEW, &Run { size: Some(size), ..Run::default() });
     // The picker says only "All changes" (the count is the sub-bar's), and the title says what the change is: where there is not room for both the
-    // label (the branch, which the sidebar names too) goes and the title stays with at least 112 points (16 characters and an ellipsis): at 1000 pt too.
-    let narrow = at("1000x640");
-    assert!(narrow.has("change-title") && narrow.rect("change-title")[2] >= 112.0, "the title stays at 1000 pt: {:?}", narrow.rect("change-title"));
+    // label (the branch, which the sidebar names too) goes and the title stays with at least 112 points (16 characters and an ellipsis): at 972 pt too, the card the 240 pt sidebar leaves.
+    let narrow = at("972x640");
+    assert!(narrow.has("change-title") && narrow.rect("change-title")[2] >= 112.0, "the title stays at 972 pt: {:?}", narrow.rect("change-title"));
     assert!(!narrow.has("change-label"), "no room for the label beside it");
     assert!(narrow.with_key("change-title")[0]["help"].as_str().is_some_and(|h| h.contains("feature/hunk-signatures")), "the title's tooltip has the branch the label would have said");
     for size in ["1280x800", "1600x1000"] {

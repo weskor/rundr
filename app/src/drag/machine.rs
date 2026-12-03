@@ -37,6 +37,8 @@ pub enum Source {
     Tab { tab: String, shown: bool, alone: bool },
     /// A pane, by its header. `only`: it is the only pane of its tab (it already is a tab of its own).
     Pane { pane: String, only: bool },
+    /// A space's row in the sidebar, in a list whose rows are all one height and one level.
+    Space { space: String },
 }
 
 /// A space's row in the sidebar.
@@ -44,7 +46,7 @@ pub enum Source {
 pub struct SpaceRow {
     pub space: String,
     pub rect: Rect,
-    /// A tab may be dropped here: another space, on the same machine.
+    /// A tab may be dropped here (another space, on the same machine); a space row may be dropped beside it (a row of the same list).
     pub accepts: bool,
 }
 
@@ -75,6 +77,8 @@ pub enum Intent {
     MovePane { pane: String, target: String, edge: Option<Edge> },
     /// The pane becomes a tab of its own, before or after `anchor` (`pane.to_tab`).
     PaneToTab { pane: String, anchor: String, before: bool },
+    /// The space takes the place of `target` in the list (`space.move`).
+    MoveSpace { space: String, target: String },
 }
 
 /// What the view draws for the target of the lifted thing, in OpenCode's way: a 2 pt line where a tab would land between two, a ring on the tab or
@@ -82,6 +86,8 @@ pub enum Intent {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Indicator {
     Line { x: f32, y: f32, h: f32 },
+    /// A 2 pt line between two rows of a list: where a space would land.
+    RowLine { x: f32, y: f32, w: f32 },
     CombineTab { tab: String, rect: Rect },
     JoinSpace { space: String, rect: Rect },
     Zone { pane: String, edge: Option<Edge>, rect: Rect },
@@ -156,6 +162,14 @@ impl State {
     pub fn dragging_pane(&self) -> Option<&str> {
         match self {
             State::Dragging { source: Source::Pane { pane, .. }, .. } => Some(pane),
+            _ => None,
+        }
+    }
+
+    /// The space being dragged, while it is.
+    pub fn dragging_space(&self) -> Option<&str> {
+        match self {
+            State::Dragging { source: Source::Space { space }, .. } => Some(space),
             _ => None,
         }
     }

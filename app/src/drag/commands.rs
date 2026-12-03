@@ -36,6 +36,7 @@ pub fn command_of(model: &Model, intent: &Intent) -> Option<(&'static str, Value
             let at = space.tabs.iter().position(|t| t.id == *anchor)?;
             ("pane.to_tab", json!({ "pane": pane, "index": at + usize::from(!*before) + 1 }))
         }
+        Intent::MoveSpace { space, target } => ("space.move", json!({ "id": space, "index": model.spaces.iter().position(|sp| sp.id == *target)? + 1 })),
     })
 }
 

@@ -17,6 +17,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashMap, HashSet};
+use rundr_ui::tokens::space;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -141,7 +142,7 @@ pub struct Ui {
 
 impl Default for Ui {
     fn default() -> Self {
-        Ui { sidebar_width: 268.0, wide_width: 268.0, tree_width: crate::change::tree::DEFAULT_W, walk_code: None, walk_split: None, folded: Vec::new(), change: BTreeMap::new(), files: BTreeMap::new(), tell: BTreeMap::new(), changes_sidebar: None, recent: Vec::new(), agents_open: Vec::new() }
+        Ui { sidebar_width: space::W_SIDEBAR, wide_width: space::W_SIDEBAR, tree_width: crate::change::tree::DEFAULT_W, walk_code: None, walk_split: None, folded: Vec::new(), change: BTreeMap::new(), files: BTreeMap::new(), tell: BTreeMap::new(), changes_sidebar: None, recent: Vec::new(), agents_open: Vec::new() }
     }
 }
 
@@ -153,13 +154,13 @@ fn share_or_auto<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<f32>, 
     Ok(share.filter(|s| s.is_finite() && *s > 0.0 && (*s - crate::change::sizing::OLD_DEFAULT_SHARE).abs() > f32::EPSILON))
 }
 
-/// The sidebar is a rail below this width (herdr-app: a rail is anything narrower than 160).
-pub const RAIL_BELOW: f32 = 160.0;
+/// The sidebar is a rail below this width (OpenCode's `shell/view/sidebar.rs:27-29`: open it is 240 wide, 136 at least, 640 at most).
+pub const RAIL_BELOW: f32 = space::W_SIDEBAR_MIN;
 pub const RAIL_WIDTH: f32 = 52.0;
 /// Clear room between the traffic lights and a rail's edge.
 const LIGHTS_GAP: f32 = 4.0;
 pub const SIDEBAR_MIN: f32 = 44.0;
-pub const SIDEBAR_MAX: f32 = 520.0;
+pub const SIDEBAR_MAX: f32 = space::W_SIDEBAR_MAX;
 
 /// The collapsed sidebar's width when the window's controls take `lights` points at the leading edge.
 pub fn rail_width(lights: f32) -> f32 {
@@ -342,7 +343,7 @@ pub struct Rundr {
     pub nav: crate::nav::Nav,
     pub divider_drag: Option<DividerDrag>,
     pub tabs: rune_kit::shell::TabDragState,
-    pub reorder: rune_kit::shell::Reorder,
+    pub preview: rundr_ui::tab_preview::Machine,
     pub sidebar_drag_from: Option<f32>,
     /// The `where` label last written to the core for each terminal.
     pub written_where: HashMap<String, String>,
@@ -482,7 +483,7 @@ impl Rundr {
             nav: Default::default(),
             divider_drag: None,
             tabs: Default::default(),
-            reorder: rune_kit::shell::Reorder::new().gap(2.0),
+            preview: Default::default(),
             sidebar_drag_from: None,
             written_where: HashMap::new(),
             reply: None,

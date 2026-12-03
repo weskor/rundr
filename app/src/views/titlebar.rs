@@ -1,17 +1,22 @@
 //! The titlebar: the space's tabs (herdr-app's tabs mod) and, while its Change view is open, one more tab after them (the Changes tab,
-//! rundr's own), with a new-tab button, and the Changes button that opens or toggles that view. As in herdr-app it is the strip over the panes, right of the sidebar, which runs
-//! the window's whole height (its own top strip, with the sidebar toggle, is `sidebar::top`). The empty
+//! rundr's own), with a new-tab button, and at the end the Changes and Files buttons that open those views: 28 pt icon buttons on the 28 pt grid, each named by its tooltip (label and key).
+//! As in herdr-app it is the strip over the panes, right of the sidebar, which runs the window's whole height (its own top strip, with the sidebar toggle, is `sidebar::top`). The empty
 //! stretch of the strip drags the window and double-clicking it zooms it, as the sidebar's top strip does.
+//!
+//! Tabs are the kit's (OpenCode's title-bar tab: 28 pt, the avatar and the title that fades at its cut, the status mark that gives its place to the close button on hover, 1.5 pt
+//! separators); they share the strip from 224 pt down to 28 and then the strip scrolls, 24 pt fades at both edges. OpenCode has no menu of the tabs that did not fit: while the strip
+//! scrolls, rundr adds one, a 28 pt button at the end whose menu lists every tab with its state. Resting on a real tab shows its preview card (`tab_preview`).
 
 use super::data::{self, TabInfo};
 use crate::change::CHANGES_TAB;
 use crate::state::Rundr;
-use opencode_ui::focus::FocusExt as _;
-use rune::{Cx, Drag, El, Tx, icon, row, text};
-use rune_kit::shell::{TabItem, TabItemStatus, TabOrientation, TabStrip, WindowTitlebar};
+use opencode_ui::popup::{Indicator, Item, Menu};
+use rune::{Cx, Drag, El, Tx, icon, row};
+use rune_kit::shell::{TabItem, TabItemStatus, TabOrientation, TabOverflow, TabStrip, TabWords, WindowTitlebar};
 use rune_kit::{ControlSize, IconButton, IconButtonVariant, Kit};
 use rune_theme_opencode::icons as ic;
-use serde_json::json;
+use rundr_ui::tokens::{self, radius, space};
+use serde_json::{Value, json};
 
 /// The kit the tab strip is built with: `k`, but with what a tab is filled with while it is the selected one (`pressed`, a translucent white over the
 /// strip's ground in the kit) as OpenCode's panel tab has it: `layer_02`, opaque (`features/panels/src/view/strip.rs`, the tab at `side-tab-<id>`: h 28, r 6,
@@ -24,12 +29,12 @@ fn tab_kit(k: &Kit) -> Kit {
     tk
 }
 
-/// The Changes button's height (herdr-app's panel buttons) and its icon's size.
-const HEIGHT_BUTTON: f32 = 26.0;
-const ICON: f32 = 14.0;
-
 /// The titlebar's height at zoom 1, points.
 pub const HEIGHT: f32 = 44.0;
+
+/// The gap the strip leaves between tabs (the kit's), and between the controls at the titlebar's end.
+const TAB_GAP: f32 = 6.0;
+const END_GAP: f32 = space::S1;
 
 /// Where the traffic lights' last edge is from the window's leading edge on macOS: 16 points in, 14 wide, 23
 /// apart (rune places them there in a band this tall, and `rune::Chrome` has the pitch).
@@ -71,6 +76,12 @@ pub fn tabs_room(lights: f32, sidebar_width: f32) -> f32 {
     (lights - sidebar_width).max(0.0)
 }
 
+/// Whether `count` tabs at the strip's narrowest do not fit `room` points (the strip's width less its new-tab button): the strip then scrolls.
+pub fn overflows(count: usize, room: f32) -> bool {
+    let TabOverflow::ShrinkThenScroll { min_width, .. } = TabOverflow::HORIZONTAL_DEFAULT else { return false };
+    count > 1 && count as f32 * min_width + (count as f32 - 1.0) * TAB_GAP > room
+}
+
 fn item_of<'a>(s: &Rundr, info: &'a TabInfo, k: &Kit) -> TabItem<'a, Rundr> {
     let status = match info.status {
         Some("working") => Some(TabItemStatus::Busy),
@@ -90,7 +101,10 @@ fn item_of<'a>(s: &Rundr, info: &'a TabInfo, k: &Kit) -> TabItem<'a, Rundr> {
     let lifted = s.drag.state.dragging_tab() == Some(id.as_str());
     item.decorate(move |e, _| {
         let e = crate::drag::tab(e, &id, lifted);
-        e.on_secondary_press(move |s: &mut Rundr, press, tx: &mut Tx| crate::menus::tab(s, &id, [press.x, press.y], tx))
+        e.on_secondary_press(move |s: &mut Rundr, press, tx: &mut Tx| {
+            s.preview_dismiss(tx);
+            crate::menus::tab(s, &id, [press.x, press.y], tx)
+        })
     })
 }
 
@@ -122,58 +136,57 @@ fn files_item<'a>(s: &'a Rundr) -> TabItem<'a, Rundr> {
     })
 }
 
-/// The trailing "Open files" button, beside "Open changes" while the pane is closed: the same 26 pt pill with only its icon (a second label would take the tab
-/// strip's room), named by its tooltip and its label. For a space on another machine it is there and off, and says why in its tooltip (the folder is on that
-/// machine, which this one does not read).
-fn files_button(s: &Rundr, k: &Kit) -> El {
-    let c = &k.c;
-    let remote = s.model.active.as_deref().is_some_and(|id| s.change_is_remote(id));
-    let mark = icon(&ic::FILETREE, ICON).color(if remote { c.icon_faint } else { c.icon_muted }).a11y_hidden();
-    let button = row()
-        .key("titlebar-files")
-        .role("button")
-        .label(if remote { "Open files (not available: files are read on this computer only)" } else { "Open files" })
-        .size(HEIGHT_BUTTON, HEIGHT_BUTTON)
-        .center()
-        .radius(k.radius.md)
-        .fill(rune::Color::TRANSPARENT)
-        .focusable(true)
-        .focus_default(crate::theme::pal(k.dark))
-        .child(mark);
-    if remote {
-        return super::tip(button, crate::files::REMOTE);
-    }
-    let button = button.hover(c.hover).press(c.pressed).on_press_tx(|s: &mut Rundr, tx: &mut Tx| s.run("files.open", serde_json::Value::Null, tx));
-    super::tip_keys(&s.keymap, button, "Open files", Some("files.open"))
+/// A 28 pt ghost icon button of the titlebar, named by its label.
+fn end_button(k: &Kit, key: &'static str, glyph: &'static rune::Icon, label: &'static str, press: impl Fn(&mut Rundr, &mut Tx) + 'static) -> El {
+    IconButton::new(glyph).control_size(ControlSize::Large).variant(IconButtonVariant::GhostMuted).label(label).on_press_tx(press).build(k).key(key)
 }
 
-/// The trailing "Open changes" button, herdr-app's panel button (its tab strip's `panelButton`): a 14 pt icon and a label in a 26 pt
-/// pill on the tab's own radius, dim until hovered. The kit's `Button` has no 26 pt size and its icons are 16 (or 14 at 20 pt),
-/// so it is built here on the kit's tokens. It is the way in while the selected space's view is closed: pressing it opens the view (its
-/// Changes tab, selected). While the view is open the Changes tab is in the strip and says so, and the button is not drawn: it would only be a
-/// second "Changes" beside the tab, and the tab (or `cmd-1`…`cmd-9`) is what toggles between the view and the terminals. Shown for every
-/// space (not on the empty window, which has none); a space the view cannot read (another machine, not a git checkout) says so inside the view.
-fn changes_button(s: &Rundr, k: &Kit) -> El {
-    let c = &k.c;
-    let mark = row().key("icon").size(ICON, ICON).center().child(icon(&crate::icons::CHANGES, ICON).color(c.icon_muted).a11y_hidden());
-    let button = row()
-        .key("titlebar-changes")
-        .role("button")
-        .label("Open changes")
-        .h(HEIGHT_BUTTON)
-        .px(8.0)
-        .gap(5.0)
-        .center_y()
-        .radius(k.radius.md)
-        .fill(rune::Color::TRANSPARENT)
-        .focusable(true)
-        .focus_default(crate::theme::pal(k.dark))
-        .child(mark)
-        .children((!crate::narrow::is(s)).then(|| text("Open changes").key("label").font(k.ty.text_xsmall_medium).color(c.text_muted).a11y_hidden()))
-        .hover(c.hover)
-        .press(c.pressed)
-        .on_press_tx(|s: &mut Rundr, tx: &mut Tx| s.run("change.open", serde_json::Value::Null, tx));
-    super::tip_keys(&s.keymap, button, "Open changes", Some("change.open"))
+/// [`end_button`] that runs `command`, with its tooltip's label and key.
+fn command_button(s: &Rundr, k: &Kit, key: &'static str, glyph: &'static rune::Icon, label: &'static str, command: &'static str) -> El {
+    let button = end_button(k, key, glyph, label, move |s: &mut Rundr, tx: &mut Tx| s.run(command, Value::Null, tx));
+    super::tip_keys(&s.keymap, button, label, Some(command))
+}
+
+/// The trailing "Open files" button, beside "Open changes" while the pane is closed. For a space on another machine it is there and off, and says why in its tooltip (the folder is on
+/// that machine, which this one does not read).
+fn files_button(s: &Rundr, k: &Kit) -> El {
+    if !s.model.active.as_deref().is_some_and(|id| s.change_is_remote(id)) {
+        return command_button(s, k, "titlebar-files", &ic::FILETREE, "Open files", "files.open");
+    }
+    let mark = icon(&ic::FILETREE, space::ICON).color(tokens::colors(k.dark).icon_faint).a11y_hidden();
+    let button = row().key("titlebar-files").role("button").label("Open files (not available: files are read on this computer only)").size(space::H_CONTROL, space::H_CONTROL).center().radius(radius::CONTROL).child(mark);
+    super::tip(button, crate::files::REMOTE)
+}
+
+impl Rundr {
+    /// Opens the menu of every tab of the selected space, under its button: choosing one shows it, as pressing its tab does.
+    fn tabs_menu(&mut self, tx: &mut Tx) {
+        let Some(space) = self.model.active_space() else { return };
+        let front = self.change_front().is_some();
+        let files = self.files_front().is_some();
+        let mut menu = Menu::new("Tabs").width(260.0);
+        for t in data::tab_infos(&self.model, space, &self.live) {
+            let item = Item::new(t.id.clone(), t.name.clone()).checked(t.active && !front && !files);
+            menu = menu.item(match t.status {
+                Some("working") => item.status(Indicator::Connecting),
+                Some("blocked") => item.status(Indicator::Incompatible),
+                Some("done") => item.status(Indicator::Healthy),
+                _ => item,
+            });
+        }
+        if self.change_open() {
+            menu = menu.item(Item::new(CHANGES_TAB, "Changes").checked(front).icon(&crate::icons::CHANGES));
+        }
+        if self.files_open() {
+            menu = menu.item(Item::new(crate::files::FILES_TAB, "Files").checked(files).icon(&ic::FILETREE));
+        }
+        self.next_menu(menu, "tabs-all", tx, |s: &mut Rundr, picked, tx| {
+            if let Some(id) = picked {
+                s.run("tab.select", json!({ "id": id }), tx);
+                tx.scroll_into_view_in("tabs-scroll", format!("t-{id}"));
+            }
+        });
+    }
 }
 
 pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>, lights: f32) -> El {
@@ -188,14 +201,7 @@ pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>, lights
     } else {
         infos.iter().find(|t| t.active).map(|t| t.id.as_str())
     };
-    let plus = IconButton::new(&ic::PLUS)
-        .control_size(ControlSize::Large)
-        .variant(IconButtonVariant::GhostMuted)
-        .label("New tab")
-        .on_press_tx(|s: &mut Rundr, tx: &mut Tx| s.run("tab.new", serde_json::Value::Null, tx))
-        .build(k)
-        .key("new-tab");
-    let plus = super::tip_keys(&s.keymap, plus, "New tab", Some("tab.new"));
+    let plus = command_button(s, k, "new-tab", &ic::PLUS, "New tab", "tab.new");
     let strip = TabStrip::new("tabs", TabOrientation::Horizontal)
         .tabs(infos.iter().map(|i| item_of(s, i, k)).chain(s.change_open().then(|| changes_item(s))).chain(s.files_open().then(|| files_item(s))))
         .active(active)
@@ -204,8 +210,10 @@ pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>, lights
         .viewport_width(cx.layout_size("tabs").map(|z| z[0]))
         .drag_state(&s.tabs, |s: &mut Rundr| &mut s.tabs)
         .close_icon(&ic::XMARK_SMALL)
+        .words(TabWords { close: "Close tab", busy: "Working", attention: "Needs you", unread: "Done", failed: "Failed" })
         .trailing_action(plus)
         .on_select(|s: &mut Rundr, id: &str, tx: &mut Tx| s.run("tab.select", json!({ "id": id }), tx))
+        .on_hover(|s: &mut Rundr, id: &str, inside: bool, tx: &mut Tx| s.preview_hover(id, inside, tx))
         .on_close(|s: &mut Rundr, id: &str, tx: &mut Tx| s.run("tab.close", json!({ "id": id }), tx))
         .on_double_click(|s: &mut Rundr, id: &str, tx: &mut Tx| {
             if id != CHANGES_TAB && id != crate::files::FILES_TAB {
@@ -221,17 +229,21 @@ pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>, lights
     insets.leading = 0.0;
     insets.trailing /= zoom;
     insets.height /= zoom;
-    // 10 points at the trailing edge as at the leading one, and herdr-app's.
-    let mut bar = WindowTitlebar::from_insets(insets).leading_padding(tabs_room(lights, s.sidebar_taken()) + 10.0).trailing_padding(10.0).tabs(strip);
+    // 8 points at the trailing edge as at the leading one: the controls sit on the cards' own inset.
+    let mut bar = WindowTitlebar::from_insets(insets).leading_padding(tabs_room(lights, s.sidebar_taken()) + space::INSET).trailing_padding(space::INSET).tabs(strip);
     // A narrow window's sidebar is a drawer over the panes: its toggle is the titlebar's first control (`narrow`).
     if crate::narrow::is(s) {
         bar = bar.leading(super::sidebar::toggle(s, k).key("titlebar-sidebar-toggle"));
     }
-    // With no space (the empty window) there is nothing to review and no view to open: the buttons are not drawn. While a view is open its tab
-    // is in the strip and its button is not drawn either: it is the way in, and the tab is already the way back and forth.
-    let buttons: Vec<El> = [(!s.change_open()).then(|| changes_button(s, k)), (!s.files_open()).then(|| files_button(s, k))].into_iter().flatten().collect();
+    // The strip's width as it would be without the menu button, which takes room from it once it is there (measured, so nothing here guesses the titlebar's padding).
+    let count = infos.len() + usize::from(s.change_open()) + usize::from(s.files_open());
+    let room = cx.layout_size("tabs").map(|z| z[0] + if cx.layout_size("tabs-all").is_some() { space::H_CONTROL + END_GAP } else { 0.0 } - space::H_CONTROL - TAB_GAP);
+    let scrolls = room.is_some_and(|room| overflows(count, room));
+    // The buttons are not drawn on the empty window (nothing to review, no view to open); while a view is open its tab is in the strip and is the way in and back, so its button is not drawn.
+    let all = scrolls.then(|| end_button(k, "tabs-all", &ic::MENU, "All tabs", |s: &mut Rundr, tx: &mut Tx| s.tabs_menu(tx)));
+    let buttons: Vec<El> = [all, (!s.change_open()).then(|| command_button(s, k, "titlebar-changes", &crate::icons::CHANGES, "Open changes", "change.open")), (!s.files_open()).then(|| files_button(s, k))].into_iter().flatten().collect();
     let built = match s.model.active_space() {
-        Some(_) if !buttons.is_empty() => bar.trailing(row().key("titlebar-views").gap(2.0).center_y().children(buttons)).build(k),
+        Some(_) if !buttons.is_empty() => bar.trailing(row().key("titlebar-views").gap(END_GAP).center_y().children(buttons)).build(k),
         _ => bar.build(k),
     };
     // The band is where a tab or a pane header dragged onto it lands among the tabs (`drag`).

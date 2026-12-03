@@ -1,6 +1,6 @@
 # path | lines | note: files over their error limit (source 1500, test 3000 lines). A listed file may not grow; when it shrinks, lower its number.
 # Refresh with scripts/guardrails.sh file-size --update.
 app/src/change/mod.rs | 2539 | the Changes view's state and glue: split state, keys and tab handling into modules
-app/src/scenes.rs | 1758 | the scene registry and its builders: split by view the way scenes/ already is
+app/src/scenes.rs | 1747 | the scene registry and its builders: split by view the way scenes/ already is
 app/tests/change.rs | 7755 | the Changes view's integration tests, one file of every round: split by round (a test file; limit 3000)
 crates/rundr-term/src/vt.rs | 1525 | the terminal's VT parser

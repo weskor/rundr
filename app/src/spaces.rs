@@ -120,8 +120,9 @@ pub struct Tail {
     pub behind: u32,
 }
 
+#[cfg(test)]
 impl Tail {
-    pub fn is_empty(&self) -> bool {
+    fn is_empty(&self) -> bool {
         self.place.is_empty() && self.ahead == 0 && self.behind == 0
     }
 }

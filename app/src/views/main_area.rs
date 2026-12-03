@@ -8,7 +8,7 @@ use crate::state::{DividerDrag, Rundr};
 use rundr_core::layout::{Axis, Content, Kind, Node, Size};
 use rundr_core::model::Tab;
 use rune::{Color, Cursor, Cx, Drag, El, Live, Phase, Tx, col, el, row, text};
-use rune_kit::{Button, ButtonVariant, IconButton, IconButtonVariant, Kit};
+use rune_kit::{IconButton, IconButtonVariant, Kit};
 use rune_theme_opencode::icons as ic;
 use rundr_ui::tokens::{border::Borders as _, motion, radius, space};
 use rundr_ui::{card, theme};
@@ -37,33 +37,27 @@ pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit) -> El {
     frame.child(el().key("tree").w_full().h_full().child(tree))
 }
 
-/// Nothing to show: no spaces yet, or the layout hasn't arrived.
+/// Nothing to show: the layout has not arrived (the mark and one faint line), no space yet (the empty window), or a space with no tab (a new tab). The window and a tab are the composed card of
+/// `rundr_ui::empty`: a title, a sentence, and a launcher for each first thing worth doing, each the row of a command that exists.
 fn empty(s: &Rundr, k: &Kit) -> El {
-    let c = &k.c;
-    let local = s.documents.get("");
-    let waiting = local.is_none_or(|slot| !slot.available);
-    let (title, detail) = match local {
-        Some(slot) if !slot.available => (
-            "Reading the layout\u{2026}".to_owned(),
-            slot.error.clone().unwrap_or_else(|| "From the core, where spaces and tabs are kept.".into()),
-        ),
-        _ => ("No spaces yet".to_owned(), "A space holds work on one machine, usually in one repo.".to_owned()),
-    };
-    let mut note = col()
-        .key("empty")
-        .w(360.0)
-        .gap(10.0)
-        .items_center()
-        .child(text(title).font(k.ty.body_medium).color(c.text_base))
-        .child(text(detail).font(k.ty.ui).color(c.text_muted).wrap());
-    if waiting {
-        note = note.child(super::spinner(k, 16.0));
-    } else {
-        let button = Button::new("New space").variant(ButtonVariant::Contrast).on_press_tx(|s: &mut Rundr, tx: &mut Tx| s.run("space.new", Value::Null, tx)).build(k).key("empty-new-space");
-        note = note.child(super::tip_keys(&s.keymap, button, "New space", Some("space.new")));
+    let theme = theme::pal(k.dark);
+    if let Some(slot) = s.documents.get("").filter(|slot| !slot.available) {
+        return card::raised(theme).key("empty-card").w_full().h_full().child(card::clipped(col().key("empty")).child(rundr_ui::empty::note(k, &slot.error.clone().unwrap_or_else(|| "Reading the layout\u{2026}".into()))));
     }
-    // The empty window is a card too: the same raised slab the panes are, with its message in the middle.
-    card::raised(theme::pal(k.dark)).key("empty-card").w_full().h_full().child(card::clipped(col().center()).child(note))
+    let launch = |key: &str, glyph: &'static rune::Icon, title: &str, detail: &str, command: &'static str| {
+        let keys = s.keymap.label_for(command).map(|label| super::keycaps(&label)).unwrap_or_default();
+        rundr_ui::empty::launcher(k, key, glyph, title, detail, &keys).on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.run(command, Value::Null, tx))
+    };
+    let space = launch("launch-space", &ic::WORKSPACE_NEW, "New space", "A folder to work in, with its first terminal", "space.new");
+    let automations = launch("launch-automations", &crate::icons::CLOCK, "Automations", "What reacts to an agent, a branch or a timer", "automations.open");
+    if s.model.spaces.is_empty() {
+        let machine = launch("launch-machine", &ic::SERVER, "Add machine", "Work on another computer over ssh", "machine.add");
+        return rundr_ui::empty::card(k, "No spaces yet", "A space holds work on one machine, usually in one repo.", vec![space, machine, automations]);
+    }
+    let terminal = launch("launch-terminal", &ic::TERMINAL, "New terminal", "A tab with a shell in this space", "tab.new");
+    let changes = launch("launch-changes", &crate::icons::CHANGES, "Open changes", "This branch against the one it merges into", "change.open");
+    let files = launch("launch-files", &ic::FILETREE, "Open files", "Browse the files of this space", "files.open");
+    rundr_ui::empty::card(k, "Nothing open here", "This space has no tab yet.", vec![terminal, changes, files, space, automations])
 }
 
 fn slot_size(slot: El, n: &Node, axis: Axis, total_weight: f32) -> El {
@@ -398,9 +392,9 @@ fn terminal_body(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, n: &Node, own: &str) ->
     let key = s.pane_key(&n.id);
     let slot = s.terms.get(&key);
     let address = s.swapped.get(&n.id).map(String::as_str).unwrap_or(own);
-    let note = |title: &str, detail: String| placeholder(k, title, &detail);
     let Some(slot) = slot else {
-        return note("Attaching\u{2026}", address.to_owned());
+        // The terminal is on its way: the mark and one faint line, sitting high (OpenCode's empty pane).
+        return rundr_ui::empty::note(k, "Attaching\u{2026}");
     };
     let view = s.terminal_element(&key, cx, Some(&n.id));
     let mut body = col().key(format!("body-{}", n.id)).w_full().grow(1.0).min_h(0.0);

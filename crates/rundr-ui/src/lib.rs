@@ -9,6 +9,9 @@
 //! - [`buttons`]: the 28 pt text, ghost and icon buttons of the bars and dialogs.
 //! - [`dialog`]: the dialog presets (`Spec`, `layer`, `cancel`, `primary`) and the keys of a dialog's body, generic over the window's state ([`dialog::DialogHost`]).
 //! - [`fuzzy`]: the match every list filtered by typing ranks with.
+//! - [`rows`]: the one 28 pt row of every sidebar list (a lead, a name that fades, one trailing mark) and its section heads; the selected wash that glides.
+//! - [`tab_preview`] and [`preview`]: the machine that decides when a tab's hover card shows, and the card.
+//! - [`empty`]: the composed card of an empty window or tab, its launcher rows, and the empty pane's note.
 //!
 //! Nothing here reads the window's state, the settings or the terminal; a feature crate depends on this one and on no other feature.
 
@@ -17,9 +20,20 @@
 pub mod buttons;
 pub mod card;
 pub mod dialog;
+pub mod empty;
 pub mod fuzzy;
+pub mod preview;
 pub mod progress_row;
+pub mod ring;
+pub mod rows;
 pub mod scrolls;
+pub mod tab_preview;
 pub mod theme;
 pub mod tokens;
 pub mod widgets;
+
+#[cfg(test)]
+#[path = "../../../app/src/machine_table.rs"]
+mod machine_table;
+#[cfg(test)]
+mod tab_preview_tests;

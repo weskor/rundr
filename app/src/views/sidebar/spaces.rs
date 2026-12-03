@@ -1,0 +1,266 @@
+//! The spaces: a head with New space, a row each (worktrees nested under their main checkout's), a head per machine once there is more than one, and the rail the list folds to.
+//!
+//! A space's row says its name and, at its end, the one thing it has to say: its agents' most urgent state (a danger dot for needs you, the ring spinner for working, an accent dot for
+//! done), else the commits it is ahead of or behind its upstream (`↑3`), else nothing. The place, ahead and behind in words, the request and an automation's message are the row's tooltip;
+//! the change chip is its action on hover; "asleep" and "Not connected" are a dot and a tooltip on the machine's head.
+
+use super::{Ctx, small_action};
+use crate::change::Entry;
+use crate::space_colors;
+use crate::spaces::{self, Placed, Request, Tail};
+use crate::state::Rundr;
+use crate::theme;
+use rune::{Cursor, El, Tx, col, el, row, text};
+use rune_kit::Kit;
+use rune_theme_opencode::icons as ic;
+use rundr_ui::rows::{Head, Mark, Row, cell, epoch};
+use rundr_ui::tokens::{self, radius, space, ty};
+use serde_json::{Value, json};
+
+/// The head of the list: its name and New space, which shows on hover.
+pub(super) fn head(cx: &Ctx) -> El {
+    let (s, k) = (cx.s, cx.k);
+    let new = small_action(k, &ic::PLUS, "New space", "space-new", super::run("space.new"));
+    Head::new("spaces-head", "Spaces").action(crate::views::tip_keys(&s.keymap, new, "New space", Some("space.new"))).build(k)
+}
+
+/// The rail's head: New space, under the toggle above it (the toggle is in the head row on a rail that the traffic lights fill).
+pub(super) fn rail_head(cx: &Ctx, lights: bool) -> El {
+    let (s, k) = (cx.s, cx.k);
+    let new = rune_kit::IconButton::new(&ic::PLUS).control_size(rune_kit::ControlSize::Large).variant(rune_kit::IconButtonVariant::GhostMuted).label("New space").on_press_tx(super::run("space.new")).build(k).key("space-new");
+    let mut tools = row().gap(space::S1);
+    if lights {
+        tools = tools.child(super::toggle(s, k));
+    }
+    row().key("spaces-head").w_full().h(space::H_SEARCH).center().child(tools.child(crate::views::tip_keys(&s.keymap, new, "New space", Some("space.new"))))
+}
+
+/// A space's row as a place a tab can be dropped, and a space can be moved to (`drag`): the sidebar says it built the row, and layout says where it is.
+fn drop_row(s: &Rundr, e: El, id: &str, movable: bool) -> El {
+    s.drag.rows_add(id, movable);
+    let key = format!("space:{id}");
+    e.on_layout_tx(move |s: &mut Rundr, r: [f32; 4], tx: &mut Tx| {
+        s.drag.note(&key, r);
+        tx.live_only();
+    })
+}
+
+pub(super) fn list(cx: &Ctx) -> El {
+    let (s, k) = (cx.s, cx.k);
+    let items = s.space_items();
+    let placed = spaces::ordered(&items);
+    let all = s.space_ids();
+    let groups = spaces::machine_groups(&items, placed.clone(), &s.machine_names());
+    // What the list is made of, for the wash: a changed set of rows lands it with its row instead of gliding past the others.
+    let mut parts: Vec<String> = Vec::new();
+    match &groups {
+        None => parts.extend(placed.iter().map(|p| all[p.item].clone())),
+        Some(gs) => {
+            for g in gs {
+                let id = format!("machine:{}", g.machine.as_deref().unwrap_or_default());
+                parts.push(format!("{id}{}", s.folded(&id)));
+                if !s.folded(&id) {
+                    parts.extend(g.rows.iter().map(|p| all[p.item].clone()));
+                }
+            }
+        }
+    }
+    let epoch = epoch(parts.iter().map(String::as_str));
+    let mut rows: Vec<El> = Vec::new();
+    match groups {
+        None => rows.extend(group_rows(cx, &placed, epoch)),
+        Some(groups) => {
+            for g in groups {
+                let name = g.machine.as_deref();
+                let id = format!("machine:{}", name.unwrap_or_default());
+                let folded = s.folded(&id);
+                rows.push(machine_header(s, k, name, g.rows.len(), folded, &id));
+                if folded {
+                    continue;
+                }
+                // Its spaces are on their way (held for their git facts): a skeleton row until they are there.
+                if g.rows.is_empty() && items.iter().any(|i| i.machine == name && !i.shown) {
+                    rows.push(skeleton(k, name));
+                }
+                rows.extend(group_rows(cx, &g.rows, epoch));
+            }
+        }
+    }
+    // The spaces take what the agents leave (a share of the window), each list with a scroll of its own.
+    col().key("spaces").w_full().grow(1.0).min_h(0.0).child(super::scroll_list(k, "spaces-list", space::INSET, false, rows))
+}
+
+/// The rows of one group (all the spaces, or one machine's). A group can be reordered by dragging when its rows are one level: a nested row sits between the ones that move.
+fn group_rows(cx: &Ctx, placed: &[Placed], epoch: u64) -> Vec<El> {
+    let items = cx.s.space_items();
+    let movable = placed.iter().all(|p| !p.tree) && placed.len() > 1;
+    placed.iter().map(|p| space_row(cx, &items, *p, movable, epoch)).collect()
+}
+
+/// The request the space's branch has, if any (`spaces::requests` keys a remote machine's space by machine and id).
+fn request_of<'a>(cx: &'a Ctx, sp: &rundr_core::model::Space) -> Option<&'a Request> {
+    let key = match &sp.machine {
+        Some(machine) => format!("{machine}/{}", sp.id),
+        None => sp.id.clone(),
+    };
+    cx.requests.get(&key)
+}
+
+/// What a row says at its end when no agent of the space has anything more urgent: the commits it is ahead of or behind its upstream, as one count.
+fn counts(tail: &Tail) -> Mark {
+    match (tail.ahead, tail.behind) {
+        (0, 0) => Mark::None,
+        (a, 0) => Mark::Count(format!("\u{2191}{a}")),
+        (0, b) => Mark::Count(format!("\u{2193}{b}")),
+        (a, b) => Mark::Count(format!("\u{2191}{a}\u{2193}{b}")),
+    }
+}
+
+/// One space: its avatar (a worktree nested under its checkout: the branch icon), its name, and at its end its state; the words that used to follow are in its tooltip.
+fn space_row(cx: &Ctx, items: &[spaces::Item], p: Placed, movable: bool, epoch: u64) -> El {
+    let (s, k) = (cx.s, cx.k);
+    let sp = &s.model.spaces[p.item];
+    let name = s.model.space_name(sp, cx.home);
+    let id = sp.id.clone();
+    let selected = s.model.active.as_deref() == Some(id.as_str());
+    let tail = items[p.item].info.map(|info| spaces::tail(info, p.tree, &name)).unwrap_or_default();
+    let top = cx.space_status.get(&id).copied().unwrap_or_default();
+    // An automation typed into one of its agents' terminals and the line is not yet dealt with: a clock where nothing more urgent is (which and when are in the tooltip).
+    let waiting: Vec<String> = cx.agents.iter().filter(|a| a.space == id).filter_map(|a| s.autos_mark_words(&a.address)).collect();
+    let mark = match top {
+        "blocked" => Mark::Dot(cx.st.blocked),
+        "done" => Mark::Dot(cx.st.done),
+        "working" => Mark::Busy,
+        _ if !waiting.is_empty() => Mark::Glyph(&crate::icons::CLOCK, tokens::colors(k.dark).warning),
+        _ => counts(&tail),
+    };
+    let mut tip = vec![name.clone()];
+    tip.extend((!tail.place.is_empty()).then(|| tail.place.clone()));
+    tip.extend((tail.ahead > 0).then(|| format!("{} ahead of its upstream", tail.ahead)));
+    tip.extend((tail.behind > 0).then(|| format!("{} behind its upstream", tail.behind)));
+    let request = request_of(cx, sp);
+    tip.extend(request.filter(|r| !r.title.is_empty()).map(|r| format!("{} \u{b7} {}", r.summary, r.title)));
+    tip.extend(request.filter(|r| r.title.is_empty()).map(|r| r.summary.clone()));
+    tip.extend(match top {
+        "blocked" => Some("needs you".to_owned()),
+        "working" | "done" => Some(top.to_owned()),
+        _ => None,
+    });
+    tip.extend(waiting);
+    let lead = if p.tree { branch_mark(k, selected) } else { avatar(cx, &id, &name) };
+    let mut r = Row::new(format!("space-{id}"), name.clone()).lead(lead).depth(u8::from(p.tree)).selected(selected).quiet(true).mark(mark).glide("spaces", epoch);
+    if let Some(entry) = s.change_entry(&id) {
+        r = r.action(change_chip(k, &id, entry));
+    }
+    let mut e = r.build(k).label(name.clone());
+    let select = {
+        let id = id.clone();
+        move |s: &mut Rundr, tx: &mut Tx| s.run("space.select", json!({ "id": id }), tx)
+    };
+    e = if movable { crate::drag::space(e, &id, select) } else { e.on_press_tx(select) };
+    e = e.on_double_press_tx({
+        let id = id.clone();
+        move |s: &mut Rundr, tx: &mut Tx| s.run("space.rename", json!({ "id": id }), tx)
+    });
+    if s.drag.state.dragging_space() == Some(id.as_str()) {
+        e = e.opacity(0.35).cursor(Cursor::Grabbing);
+    }
+    space_menu(crate::views::tip(drop_row(s, e, &id, movable), &tip.join("\n")), id, request.is_some_and(|r| r.url.is_some()))
+}
+
+/// A space's chip: a progress ring for the share of the files viewed (empty for a worktree that is ahead with no session yet); pressed it opens the space's Changes view (the row's
+/// own press selects the space), and its tooltip has the numbers. It is the row's action: shown on hover and focus in the place of the row's mark.
+fn change_chip(k: &Kit, id: &str, e: Entry) -> El {
+    let space = id.to_owned();
+    let (label, tip, share) = match e {
+        Entry::Figure(t) => {
+            let said = format!("{} of {} files viewed \u{b7} {} of {} lines seen", t.files_viewed, t.files_total, t.lines_seen, t.lines_total);
+            (format!("Open changes, {said}"), format!("Open changes \u{b7} {said}"), if t.files_total > 0 { t.files_viewed as f32 / t.files_total as f32 } else { 0.0 })
+        }
+        Entry::Review => ("Open changes".to_owned(), "Open changes".to_owned(), 0.0),
+    };
+    let chip = row()
+        .key(format!("change-chip-{id}"))
+        .size(space::H_SLOT, space::H_SLOT)
+        .center()
+        .radius(radius::SMALL)
+        .hover(tokens::colors(k.dark).hover)
+        .cursor(Cursor::Pointer)
+        .role("button")
+        .label(label)
+        .child(rundr_ui::ring::progress(&tokens::colors(k.dark), share))
+        .on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.run("change.open", json!({ "space": space }), tx));
+    crate::views::tip(chip, &tip)
+}
+
+/// The worktree icon in front of a worktree's row: herdr-app's `branch.svg` (13 points, its dim text colour), here 14 points
+/// (whole points in the row's 16 point slot) in the colour of an icon at rest, active on the shown row.
+fn branch_mark(k: &Kit, selected: bool) -> El {
+    let c = tokens::colors(k.dark);
+    rune::icon(&ic::BRANCH, ic::BRANCH.view).key("branch").color(if selected { c.icon } else { c.icon_muted })
+}
+
+/// The avatar tile, 16 points, `radius::SMALL`: the space's colour (`space_colors`) and the first letter of its name in the count type.
+fn avatar(cx: &Ctx, id: &str, name: &str) -> El {
+    let colour = cx.colors.get(id).map_or(space_colors::FALLBACK, String::as_str);
+    el().size(space::ICON, space::ICON).radius(radius::SMALL).key(format!("avatar-{id}")).center().fill(theme::space_mark(colour, cx.k.dark)).child(text(space_colors::letter(name)).font(ty::COUNT).color(theme::space_letter(colour, cx.k.dark)))
+}
+
+/// A space's right-click menu (`menus::space`): opens at the press, drawn in the window.
+fn space_menu(e: El, space: String, request: bool) -> El {
+    e.on_secondary_press(move |s: &mut Rundr, press, tx: &mut Tx| crate::menus::space(s, &space, request, [press.x, press.y], tx))
+}
+
+// ---- machines ------------------------------------------------------------------
+
+fn machine_state<'a>(s: &'a Rundr, name: &str) -> Option<&'a str> {
+    s.machines.iter().find(|m| m["name"] == name).and_then(|m| m["state"].as_str())
+}
+
+/// A machine's head (`None`: this computer): its name and how many spaces, folding it; one that is connected has its own New space on hover, one that is not has a dot and says why
+/// (asleep, not connected) in a tooltip.
+fn machine_header(s: &Rundr, k: &Kit, name: Option<&str>, count: usize, folded: bool, id: &str) -> El {
+    let connected = name.is_none_or(|n| machine_state(s, n) == Some("connected"));
+    let key = format!("machine-{}", name.unwrap_or("local"));
+    let mut head = Head::new(key.clone(), name.unwrap_or("This computer").to_owned()).faint().count(count).folded(folded).pressable().inset(space::S4);
+    let mut why = String::new();
+    if connected {
+        let machine = name.map(str::to_owned);
+        let label = format!("New space on {}", name.unwrap_or("this computer"));
+        head = head.action(small_action(k, &ic::PLUS, &label, &format!("{key}-add"), move |s: &mut Rundr, tx: &mut Tx| s.run("space.new", machine.as_ref().map_or(Value::Null, |m| json!({ "machine": m })), tx)));
+    } else {
+        why = name.and_then(|n| machine_state(s, n)).unwrap_or("asleep").replace('_', " ");
+        head = head.dot(tokens::colors(k.dark).faint);
+    }
+    let id = id.to_owned();
+    let built = head.build(k).on_press_tx(move |s: &mut Rundr, _tx: &mut Tx| s.toggle_folded(&id));
+    if why.is_empty() { built } else { crate::views::tip(built, &why) }
+}
+
+/// A space on its way: one skeleton bar in the row's place (OpenCode's loading list), not a word.
+fn skeleton(k: &Kit, name: Option<&str>) -> El {
+    let c = tokens::colors(k.dark);
+    row().key(format!("machine-loading-{}", name.unwrap_or("local"))).w_full().h(space::H_CONTROL).px(space::S4).center_y().a11y_hidden().child(el().w(96.0).h(space::S4).radius(radius::SMALL).fill(c.layer2))
+}
+
+// ---- the rail ------------------------------------------------------------------
+
+/// The collapsed sidebar: a 28 pt cell per space with its avatar and a status dot at its top end, in the order the list shows them. The number a row had is the place in that
+/// order, what Alt+number selects: it is in the cell's tooltip.
+pub(super) fn rail_list(cx: &Ctx) -> El {
+    let (s, k) = (cx.s, cx.k);
+    let order = s.space_order();
+    let epoch = epoch(order.iter().map(String::as_str));
+    let mut rows: Vec<El> = Vec::new();
+    for (i, id) in order.iter().enumerate() {
+        let Some(sp) = s.model.space(id) else { continue };
+        let name = s.model.space_name(sp, cx.home);
+        let word = cx.space_status.get(id).copied().unwrap_or_default();
+        let dot = matches!(word, "blocked" | "done" | "working").then(|| cx.st.of(word));
+        let selected = s.model.active.as_deref() == Some(id.as_str());
+        let press = json!({ "id": id });
+        let e = cell(k, format!("space-{id}"), avatar(cx, id, &name), dot, selected, Some(("spaces", epoch))).label(format!("{name} {word}")).on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.run("space.select", press.clone(), tx));
+        rows.push(crate::views::tip(space_menu(drop_row(s, e, id, false), id.clone(), cx.requests.get(id).is_some_and(|r| r.url.is_some())), &format!("{name}\n{}", i + 1)));
+    }
+    col().key("spaces").w_full().grow(1.0).min_h(0.0).child(super::scroll_list(k, "spaces-list", space::S2, true, rows))
+}

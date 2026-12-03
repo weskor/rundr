@@ -109,7 +109,8 @@ fn finished_matches_are_grouped_by_file_ranked_and_say_which_engine_found_them()
         let (rt, _home) = window(sc);
         assert_eq!(text_of(&rt, "find-status-text"), format!("6 matches in 5 files \u{b7} {engine}"), "{sc}");
         assert_eq!(rows(&rt), (5, 6), "{sc}: five files, six matches");
-        assert_eq!(texts_of(&rt, "name")[0], "notes.md", "{sc}: the file named for the query is first");
+        let names: Vec<String> = live(&rt).into_iter().filter(|e| e.key.as_deref() == Some("name") && e.path.contains("/find-dialog/")).filter_map(|e| e.text).collect();
+        assert_eq!(names[0], "notes.md", "{sc}: the file named for the query is first (the dialog's own names: the sidebar's rows have a `name` too)");
         assert!(keyed(&rt, "find-empty").is_none() && keyed(&rt, "find-searching").is_none(), "{sc}");
     }
     let (rt, _home) = window("tools-find-builtin");

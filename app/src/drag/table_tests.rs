@@ -52,6 +52,7 @@ fn intent_name(intent: &Intent) -> &'static str {
         Intent::SplitInto { .. } => "split into a pane",
         Intent::MovePane { .. } => "move a pane",
         Intent::PaneToTab { .. } => "pane to a tab",
+        Intent::MoveSpace { .. } => "move a space",
     }
 }
 

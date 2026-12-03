@@ -16,6 +16,7 @@
 //! | `CHEVRON` | tween 0.15 `(0.4,0,0.2,1)` | a disclosure chevron turning |
 //! | `PEEK_DELAY`, `PEEK_IN`, `PEEK_OUT` | 0.08 s, 0.18, 0.13 | the sidebar peeking from a collapsed rail |
 //! | `TAB_PULSE` | tween 0.18 ease-out | a busy tab |
+//! | `TAB_PREVIEW_DELAY`, `TAB_PREVIEW_SKIP` | 0.75 s, 0.5 s (counts) | a tab's hover card: the rest before it shows, the streak after one closes |
 
 use rune::{Anim, Curve, Easing, El, Spring};
 
@@ -63,6 +64,11 @@ pub const CHEVRON: Anim = Anim::new(Curve::tween(0.15, Easing::cubic(0.4, 0.0, 0
 pub const PEEK_DELAY: f32 = 0.08;
 pub const PEEK_IN: f32 = 0.18;
 pub const PEEK_OUT: f32 = 0.13;
+
+/// A tab's preview card: resting on a tab this long (seconds) shows it (`tab_preview.rs` `OPEN_DELAY`); the next tab's shows at once while the pointer hops across tabs
+/// within `TAB_PREVIEW_SKIP` of the last one closing (`SKIP_WINDOW`). It comes and goes without animating.
+pub const TAB_PREVIEW_DELAY: f64 = 0.75;
+pub const TAB_PREVIEW_SKIP: f64 = 0.5;
 
 /// A busy tab's pulse (`rune-kit` `tab.rs`).
 pub const TAB_PULSE: Anim = Anim::new(Curve::tween(0.18, Easing::EASE_OUT));

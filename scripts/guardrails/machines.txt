@@ -25,3 +25,4 @@ crates/rundr-automations/src/sources/agent.rs | crates/rundr-automations/src/sou
 crates/rundr-automations/src/sources/git.rs | crates/rundr-automations/src/sources/git_tests.rs | a checkout's git events: target moved, behind, tree dirty or clean
 app/src/autopage/mode.rs | app/src/autopage/mode_tests.rs | what the Automations page is doing: browsing, editing, asking to discard, delete, run now, show an output, forget a workspace, resume one that presses Enter
 app/src/autopage/mark.rs | app/src/autopage/mark_tests.rs | the mark an automation leaves on a terminal: a typed line that waits, a sent one, cleared by the person
+crates/rundr-ui/src/tab_preview.rs | crates/rundr-ui/src/tab_preview_tests.rs | a tab's hover card: waiting for the pointer to rest, shown, a streak after the card goes, kept away until the pointer returns

@@ -34,6 +34,8 @@ pub struct Drags {
     rects: HashMap<String, Rect>,
     /// The spaces' rows the last build of the sidebar made (a folded machine's rows are not built, and their rects, from before, are not a target).
     rows: RefCell<HashSet<String>>,
+    /// Of those, the rows of a list that may be reordered by dragging (all one height and one level): where a space dragged by its row may land.
+    movable: RefCell<HashSet<String>>,
 }
 
 impl Drags {
@@ -47,10 +49,15 @@ impl Drags {
     /// A build of the sidebar starts: it says which spaces' rows it makes.
     pub fn rows_begin(&self) {
         self.rows.borrow_mut().clear();
+        self.movable.borrow_mut().clear();
     }
 
-    pub fn rows_add(&self, space: &str) {
+    /// A row of `space` was built; `movable`: it is in a list its rows may be reordered in.
+    pub fn rows_add(&self, space: &str, movable: bool) {
         self.rows.borrow_mut().insert(space.to_owned());
+        if movable {
+            self.movable.borrow_mut().insert(space.to_owned());
+        }
     }
 
     pub fn rect(&self, key: &str) -> Option<Rect> {
@@ -95,6 +102,20 @@ pub fn pane(e: El, id: &str) -> El {
     })
 }
 
+/// A space's row drags the space among the rows of its list; a press that is not a drag is `select`.
+pub fn space(e: El, id: &str, select: impl Fn(&mut Rundr, &mut Tx) + 'static) -> El {
+    let id = id.to_owned();
+    e.on_drag(move |s: &mut Rundr, d: &mut Drag, tx: &mut Tx| {
+        let id = id.clone();
+        handle(s, d, tx, move |_| Some(Source::Space { space: id }));
+    })
+    .on_press_tx(move |s: &mut Rundr, tx: &mut Tx| {
+        if step(&mut s.drag.state, Event::Press) == Effect::Click {
+            select(s, tx);
+        }
+    })
+}
+
 /// One gesture event of a draggable element, as the machine's event.
 fn handle(s: &mut Rundr, d: &mut Drag, tx: &mut Tx, source: impl FnOnce(&Rundr) -> Option<Source>) {
     let event = match d.phase {
@@ -117,6 +138,10 @@ fn handle(s: &mut Rundr, d: &mut Drag, tx: &mut Tx, source: impl FnOnce(&Rundr) 
 impl Rundr {
     /// Gives the machine `event` and does what comes of it.
     pub fn drag_step(&mut self, event: Event, tx: &mut Tx) {
+        // A press, a release or a cancel of a drag puts a tab's hover card away; a drag keeps it away.
+        if matches!(event, Event::Down { .. } | Event::Up | Event::Cancel) {
+            self.preview_dismiss(tx);
+        }
         let before = self.drag.state.indicator().cloned();
         let effect = step(&mut self.drag.state, event);
         match effect {
@@ -166,8 +191,10 @@ impl Rundr {
             .collect();
         let source_space = match self.drag.state.source() {
             Some(Source::Tab { tab, .. }) => self.model.space_of(tab).map(|sp| (sp.id.clone(), sp.machine.clone())),
+            Some(Source::Space { space }) => self.model.space(space).map(|sp| (sp.id.clone(), sp.machine.clone())),
             _ => None,
         };
+        let by_row = matches!(self.drag.state.source(), Some(Source::Space { .. }));
         let sidebar_out = crate::narrow::is(self) && !self.narrow.drawer_open();
         let spaces = if sidebar_out {
             Vec::new()
@@ -178,7 +205,8 @@ impl Rundr {
                 .filter(|sp| self.drag.rows.borrow().contains(&sp.id))
                 .filter_map(|sp| {
                     let rect = rects.rect(&format!("space:{}", sp.id))?;
-                    let accepts = source_space.as_ref().is_some_and(|(id, machine)| *id != sp.id && *machine == sp.machine);
+                    // A tab goes to another space of its machine; a space goes among the rows of its own list, itself included (where it already is).
+                    let accepts = source_space.as_ref().is_some_and(|(id, machine)| *machine == sp.machine && if by_row { self.drag.movable.borrow().contains(&sp.id) } else { *id != sp.id });
                     Some(SpaceRow { space: sp.id.clone(), rect, accepts })
                 })
                 .collect()

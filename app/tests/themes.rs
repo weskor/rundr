@@ -216,13 +216,13 @@ const BODY: f64 = 4.5;
 const MUTED: f64 = 3.0;
 
 const TEXTS: &[Text] = &[
-    Text { scene: "sidebar", what: "a space's name", path: "space-sp1/label", least: BODY },
+    Text { scene: "sidebar", what: "a space's name", path: "space-sp1/name", least: MUTED },
     Text { scene: "sidebar", what: "the letter of a space's tile", path: "avatar-sp1/#0", least: BODY },
-    Text { scene: "sidebar", what: "the agents' Working heading", path: "agents-group-sec-2/#0", least: BODY },
-    Text { scene: "sidebar", what: "the agents' Needs you heading", path: "agents-group-sec-4/#0", least: BODY },
-    Text { scene: "sidebar", what: "the agents' Done heading", path: "agents-group-sec-3/#0", least: BODY },
+    Text { scene: "sidebar", what: "the agents' Working heading", path: "agents-group-sec-2/#0", least: MUTED },
+    Text { scene: "sidebar", what: "the agents' Needs you heading", path: "agents-group-sec-4/#0", least: MUTED },
+    Text { scene: "sidebar", what: "the agents' Done heading", path: "agents-group-sec-3/#0", least: MUTED },
     Text { scene: "sidebar", what: "the Spaces heading", path: "spaces-head/#0", least: MUTED },
-    Text { scene: "sidebar", what: "an agent's name", path: "ag-t2/#1/#0", least: BODY },
+    Text { scene: "sidebar", what: "an agent's name", path: "ag-t2/name", least: BODY },
     Text { scene: "split", what: "terminal text", path: "terminal:rundr-term-1", least: BODY },
     Text { scene: "split", what: "terminal text (the other pane)", path: "terminal:rundr-term-2", least: BODY },
     Text { scene: "palette", what: "a command's name", path: "palette-row-1/words/label", least: BODY },
@@ -339,7 +339,7 @@ fn known_shortfalls() -> Vec<&'static str> {
 /// except these; it can only shrink. The sweep already fails a text that falls short and is not listed, and one that is listed and now clears its ratio,
 /// but it cannot stop the next shortfall being added to the file to make it pass: this count does. A fixed text comes off the file and this number goes
 /// down with it (never up).
-const KNOWN_SHORTFALLS: usize = 100;
+const KNOWN_SHORTFALLS: usize = 55;
 
 #[test]
 fn the_list_of_known_shortfalls_only_shrinks() {

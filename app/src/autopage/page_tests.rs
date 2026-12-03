@@ -374,13 +374,15 @@ fn what_an_automation_did_is_in_the_history_and_on_the_terminals_mark_and_the_he
     let mut rt = Runtime::with_text(s, crate::views::view, (1280.0, 800.0), Env::new(true, 1.0), text);
     frames(&mut rt, 4);
     assert!(texts(&rt, "header-auto-p2").iter().any(|t| t == "Automation typed a message \u{b7} press Enter to send or clear it"), "{:?}", texts(&rt, "header-auto-p2"));
-    assert!(has(&rt, "space-auto-sp2") && has(&rt, "ag-auto-t2"));
+    // The sidebar's rows have one mark each and this agent is working, so the spinner is it: the automation's message is in the rows' tooltips (the space's and the agent's).
+    let marked = |rt: &Runtime<Rundr>, row: &str| rt.elements().iter().any(|e| e.key.as_deref() == Some(row) && e.help.as_deref().is_some_and(|h| h.contains("waits for you")));
+    assert!(marked(&rt, "space-sp2") && marked(&rt, "ag-t2"));
     // The person submits the line: the mark and the header go.
     rt.update(|s, _| s.person_typed("p2", b"\r"));
     frames(&mut rt, 3);
     assert!(rt.state.autos.marks.get("t2").is_none_or(|m| m.header().is_none()), "the mark is dealt with");
     assert!(!has(&rt, "header-auto-p2"), "and so is the header");
-    assert!(!has(&rt, "space-auto-sp2") && !has(&rt, "ag-auto-t2"), "and the marks of the sidebar");
+    assert!(!marked(&rt, "space-sp2") && !marked(&rt, "ag-t2"), "and the words in the sidebar's tooltips");
 }
 
 #[test]

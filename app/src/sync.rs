@@ -127,6 +127,8 @@ impl Rundr {
         // Where the window is, for the history (it draws nothing), and a tab held over another long enough to combine (it draws the ring).
         self.nav_observe(tx.clock());
         let held = self.poll_drag(tx);
+        // A tab's hover card comes due.
+        let card = self.poll_preview(tx);
         // What the narrow machine asked for since the last poll (a drawer closed by the view's own measure, or by a caller that had no `Tx`).
         let narrow = self.narrow_effects(tx);
         let refocused = self.autos_refocus(tx);
@@ -136,7 +138,7 @@ impl Rundr {
         let why = self.poll_why();
         // Last: the overlays that opened or closed since the last poll learn where the keyboard was, or give it back.
         let overlays = self.overlays_turn(tx);
-        watched || toasts || reveal || held || narrow || refocused || sends || why || overlays
+        watched || toasts || reveal || held || card || narrow || refocused || sends || why || overlays
     }
 
     /// The twice-a-second work: settings.json and keys.json (live reload) and the agents' ages.

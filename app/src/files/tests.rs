@@ -419,8 +419,8 @@ fn quiet(rt: &mut Runtime<Rundr>, secs: usize) -> (u64, usize) {
 }
 
 /// A settled window draws nothing. Here a Files tab is open (its pass over the disk runs every two seconds, and finds nothing) and an agent's row is unfolded under
-/// its name with the time it has run: the one thing that is allowed to draw is that time's text changing, once for each time it reads differently (here each second;
-/// the odometer rolls the digit that changed, a fraction of a second of frames, and then nothing). A tick that reads the same words (the clock moved half a second) draws
+/// its name with the time it has run: the one thing that is allowed to draw is that time's text changing, once for each time it reads differently (here each second; the
+/// text changes in place, nothing rolls, so the one frame is all of it). A tick that reads the same words (the clock moved half a second) draws
 /// nothing, and a change on the disk is seen at once and settles again.
 #[test]
 fn a_quiet_window_with_a_files_tab_and_an_unfolded_agent_draws_only_when_a_visible_time_reads_differently() {
@@ -458,7 +458,7 @@ fn a_quiet_window_with_a_files_tab_and_an_unfolded_agent_draws_only_when_a_visib
     rt.state.activity_clock.pin(NOW + 1_000);
     let (built, rolling) = quiet(&mut rt, 1);
     assert_eq!(built, 1, "one frame built for the new words");
-    assert!((1..60).contains(&rolling), "the digit rolls and settles within the second: {rolling} frames");
+    assert_eq!(rolling, 0, "the time changes in place: nothing rolls, so nothing is left to settle");
     assert_eq!(text(&rt, "sub-time-t11"), "2m 06s");
     assert_eq!(quiet(&mut rt, 3), (0, 0), "and nothing after");
 

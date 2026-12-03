@@ -39,9 +39,9 @@ use basics::{AGENT_ASKS, AGENT_BUSY, TESTS, one_pane, two_panes, waiting};
 type Scene = (&'static str, fn(&mut Rundr));
 
 pub const SCENES: &[Scene] = &[
-    ("empty", empty),
-    ("pane", pane),
-    ("split", split),
+    ("empty", shell::empty),
+    ("pane", shell::pane),
+    ("split", shell::split),
     ("palette", palette),
     ("palette-recent", palette_recent),
     ("help", help),
@@ -372,6 +372,8 @@ pub const SCENES: &[Scene] = &[
     ("story", crate::stories::scene),
     ("drag", shell::drag),
     ("split-three", shell::split_three),
+    ("tabs-many", shell::tabs_many),
+    ("empty-tab", shell::empty_tab),
 ];
 
 /// Whether this run was asked for a scene: the window then starts from it, not from a core.
@@ -453,19 +455,6 @@ pub(crate) fn repo(s: &mut Rundr, address: &str, top: &str, main: &str, branch: 
             name,
             linked: top != main,
             ..Default::default() });
-}
-
-/// No spaces yet.
-fn empty(s: &mut Rundr) {
-    base(s);
-}
-
-fn pane(s: &mut Rundr) {
-    one_pane(s);
-}
-
-fn split(s: &mut Rundr) {
-    two_panes(s);
 }
 
 fn palette(s: &mut Rundr) {
