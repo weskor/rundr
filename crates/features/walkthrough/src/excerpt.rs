@@ -251,11 +251,14 @@ fn text_file(path: &str, quoted: &str) -> Option<Built> {
 
 /// The code view's state of excerpt `i` of the view of `space`; where there is none, an empty one.
 fn doc<'a, H: WalkHost>(s: &'a H, space: &str, i: usize) -> &'a DiffDocState {
-    s.excerpt_doc(space, i)
+    s.view(space).and_then(|v| v.views.walk().ex.list.get(i)).map_or(&s.walk().doc_none, |ex| &ex.doc)
 }
 
 fn doc_mut<'a, H: WalkHost>(s: &'a mut H, space: &str, i: usize) -> &'a mut DiffDocState {
-    s.excerpt_doc_mut(space, i)
+    if s.view(space).and_then(|v| v.views.walk().ex.list.get(i)).is_none() {
+        return &mut s.walk_mut().doc_none;
+    }
+    &mut s.view_mut(space).and_then(|v| v.views.walk_mut().ex.list.get_mut(i)).expect("the excerpt is there: checked above").doc
 }
 
 /// The key of excerpt `i`'s code view.

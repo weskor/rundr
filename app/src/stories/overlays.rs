@@ -2,7 +2,7 @@
 
 use super::{Ctx, Story};
 use rundr_ui::dialog::{self, Spec, cancel, primary};
-use crate::change::dialogs::window;
+use crate::views::dialogs::window;
 use crate::state::{Overlay, Rundr};
 use opencode_ui::dialog::DialogSize;
 use opencode_ui::popup::{Item, Menu};

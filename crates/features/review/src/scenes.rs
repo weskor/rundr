@@ -1,7 +1,7 @@
 //! The scenes of Review and of the Changes view's sources and states (`rundr --scene change-review`, `change-notes`, `change-commits`, `since-…` and the others of `look.sh changes`): each is a variant of the window's
-//! state, which the window builds (`ReviewHost::scene`: it owns the model of spaces, the fixtures' views, the request watcher and the agents these scenes put data in).
+//! state, which the window builds (`ReviewScenes::scene`: it owns the model of spaces, the fixtures' views, the request watcher and the agents these scenes put data in).
 
-use crate::ReviewHost;
+use crate::ReviewScenes;
 use rundr_kernel::host::SceneHost;
 use rundr_ui::story::Registry;
 
@@ -60,7 +60,7 @@ pub enum Scene {
 }
 
 /// Lists the scenes.
-pub fn register<H: ReviewHost + SceneHost>(r: &mut Registry<H>) {
+pub fn register<H: ReviewScenes + SceneHost>(r: &mut Registry<H>) {
     r.scene("change-review", |s: &mut H| s.scene(Scene::ChangeReview));
     r.scene("change-tree", |s: &mut H| s.scene(Scene::ChangeTree));
     r.scene("change-spaces", |s: &mut H| s.scene(Scene::ChangeSpaces));

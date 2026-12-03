@@ -9,13 +9,18 @@
 //   testkit    a crate of the testkit layer is reached only by dev-dependencies
 //   lint       scripts/lint.sh lints every workspace crate: it runs clippy with `--workspace`, `--all-targets` and `-D warnings` (or names each crate with `-p`), and only a vendored OpenCode
 //              crate (layer vendor) may be left out with `--exclude`: a crate that is not linted fails here, so a new crate is never outside the gate
+//   hosts      the size of every host trait: a `pub trait` under crates/ with at least one required method (the traits a window implements for a feature, and the extension traits a feature
+//              makes the window carry) is listed with its number of methods in arch-hosts.txt, which only shrinks; a trait that is not listed is new and may have at most HOST_CEILING (20)
+//              methods, and is listed with --update --allow-raise
+//   docs       every path a docs/*.md file names in backticks exists: with a slash and ending in a file extension (or a `/`), as a path of the repository or the tail of one; without a slash
+//              and ending in `.rs`, as the name of a file; `repo:path` (a path of another repository), `file:line` (a place in a reviewed repository), `<placeholders>` and `.desk/` are not paths of this one
 //   ratchets   three numbers that only shrink (arch-exceptions.txt): `app-root-files` (`.rs` files directly in app/src), `app-lines` (lines of every `.rs` file under app/src)
 //              and `rundr-fields` (fields of `struct Rundr`, the state root): a move out of the app lowers them, nothing may raise them
 //
 // GUARD_ARCH_METADATA=<file relative to the root> reads a saved `cargo metadata --no-deps` instead of running cargo (the self-tests).
 // Usage: scripts/guardrails.sh arch [-v] [--update [--allow-raise]]
 import { execFileSync } from "node:child_process";
-import { Report, countLines, dropTests, exists, files, ratchet, readExceptions, root, text } from "./lib.mjs";
+import { Report, countLines, dropTests, exists, files, isTestPath, ratchet, readExceptions, root, text } from "./lib.mjs";
 
 const report = new Report("arch");
 const LAYERS_FILE = "scripts/guardrails/arch-layers.txt";
@@ -189,6 +194,113 @@ function fieldsOf(rel, struct) {
 const fields = fieldsOf("app/src/state.rs", "Rundr");
 if (fields !== null) found1("rundr-fields", fields, `${fields} fields in \`struct Rundr\` (app/src/state.rs)`);
 
+// ---- host traits: how many methods each has ----------------------------------------------------------------------------------------------
+
+const HOSTS = "scripts/guardrails/arch-hosts.txt";
+/** The most methods a trait that is not in HOSTS may have when it is listed. */
+const HOST_CEILING = 20;
+
+/** The `pub trait`s of a Rust source (tests blanked) that have at least one required method (`fn f(..);`): `[{ name, methods }]`, methods being every `fn` at the trait's own level. */
+export function hostTraits(src) {
+  const { bare } = dropTests(src);
+  const out = [];
+  const head = /\bpub\s+trait\s+([A-Za-z_]\w*)\b[^{;]*\{/g;
+  for (let m = head.exec(bare); m; m = head.exec(bare)) {
+    let depth = 1;
+    let i = head.lastIndex;
+    const start = i;
+    while (i < bare.length && depth > 0) {
+      if (bare[i] === "{") depth++;
+      else if (bare[i] === "}") depth--;
+      i++;
+    }
+    const body = bare.slice(start, i - 1);
+    let methods = 0;
+    let required = 0;
+    let level = 0;
+    for (let k = 0; k < body.length; k++) {
+      const c = body[k];
+      if (c === "{") level++;
+      else if (c === "}") level--;
+      else if (level === 0 && c === "f" && /^fn\s+\w/.test(body.slice(k, k + 8)) && !/\w/.test(body[k - 1] ?? " ")) {
+        methods++;
+        let paren = 0;
+        let j = k;
+        for (; j < body.length; j++) {
+          const d = body[j];
+          if (d === "(" || d === "[") paren++;
+          else if (d === ")" || d === "]") paren--;
+          else if (paren === 0 && (d === ";" || d === "{")) break;
+        }
+        if (body[j] === ";") required++;
+        k = j - 1;
+      }
+    }
+    if (required > 0) out.push({ name: m[1], methods });
+  }
+  return out;
+}
+
+const crateOf = (rel) => {
+  let best = null;
+  for (const [name, p] of packages) if (rel.startsWith(`${p.dir}/`) && (!best || p.dir.length > packages.get(best).dir.length)) best = name;
+  return best;
+};
+const hostFound = new Map();
+const hostKnown = readExceptions(HOSTS);
+let tooBig = 0;
+for (const f of files()) {
+  if (!f.endsWith(".rs") || !f.startsWith("crates/") || isTestPath(f)) continue;
+  const crate = crateOf(f);
+  if (!crate) continue;
+  for (const t of hostTraits(text(f))) {
+    const key = `${crate}::${t.name}`;
+    if (!hostKnown.has(key) && t.methods > HOST_CEILING) {
+      report.error(`NEW      host trait ${key}: ${t.methods} methods in ${f}; a new trait has at most ${HOST_CEILING}: cut it by what each need is (request facts as data, effects, one trait for each capability)`);
+      tooBig++;
+      continue;
+    }
+    hostFound.set(key, { count: t.methods, lines: [`  ${f}: trait ${t.name}, ${t.methods} methods`] });
+  }
+}
+const hostsAtNumber = ratchet(report, {
+  found: hostFound,
+  file: HOSTS,
+  unit: "methods",
+  header: `# trait | methods | note. The size of every host trait (a \`pub trait\` under crates/ with a required method) and extension trait: it only shrinks. A new trait may have at most ${HOST_CEILING} methods (--update --allow-raise lists it).\n# Cut a wide one by what each need is: a fact the feature could be handed is data (a struct from one method), a thing it asks the window to do is an effect (rundr_ui::window), the agents, dialogs and the other features are a trait each; scene plumbing is never in the runtime host.`,
+  noteFor: () => "",
+});
+
+// ---- docs name only files that exist ------------------------------------------------------------------------------------------------------
+
+const EXT = "rs|md|sh|mjs|txt|toml|json|ts|js|lock|png|swift|zig|yml|yaml|plist|css|html";
+const everyFile = files();
+const basenames = new Set(everyFile.map((f) => f.slice(f.lastIndexOf("/") + 1)));
+const folders = new Set();
+for (const f of everyFile) {
+  const parts = f.split("/");
+  for (let i = 1; i < parts.length; i++) folders.add(parts.slice(0, i).join("/"));
+}
+const named = (token) => {
+  const t = token.replace(/\/$/, "");
+  return folders.has(t) || everyFile.some((f) => f === t || f.endsWith(`/${t}`) || f.includes(`/${t}/`) || f.startsWith(`${t}/`));
+};
+let docPaths = 0;
+for (const f of everyFile) {
+  if (!/^docs\/[^/]+\.md$/.test(f)) continue;
+  text(f).split(/\r?\n/).forEach((line, n) => {
+    for (const m of line.matchAll(/`([^`\s]+)`/g)) {
+      const token = m[1].replace(/^\.\//, "").replace(/[,;.)]+$/, "");
+      // A `file:line` names a place in a repository that is being reviewed (a fixture's, an example's), not a file of this one.
+      if (/[*{}<>$~\u2026|=()\\"':]/.test(token) || !/^[A-Za-z0-9_.-]/.test(token) || token.startsWith(".desk/") || token.includes("..")) continue;
+      const slash = token.includes("/");
+      if (slash ? !(new RegExp(`\\.(${EXT})$`).test(token) || token.endsWith("/")) : !token.endsWith(".rs") || token === ".rs") continue;
+      docPaths++;
+      if (!(slash ? named(token) : basenames.has(token))) report.error(`${f}:${n + 1}: \`${token}\` is not a file or folder of the repository (the doc names a path that moved or never was; a path of another repository is written \`repo:path\`)`);
+    }
+  });
+}
+
 const listed = ratchet(report, {
   found,
   file: EXCEPTIONS,
@@ -196,4 +308,4 @@ const listed = ratchet(report, {
   header: `# key | number | note. The ratchets that only shrink: \`app-root-files\` (.rs files directly in app/src), \`app-lines\` (lines of .rs under app/src), \`rundr-fields\` (fields of \`struct Rundr\`).\n# \`unsafe:<crate> | 1 | reason\` lets a kernel, ui or feature crate leave \`#![forbid(unsafe_code)]\` out. Refresh the numbers with scripts/guardrails.sh arch --update.`,
   noteFor: () => "",
 });
-report.finish(`${packages.size} crates in ${new Set(layerOf.values()).size} layers, ${forbidden} forbid unsafe code, ${listed} ratchets at their number`);
+report.finish(`${packages.size} crates in ${new Set(layerOf.values()).size} layers, ${forbidden} forbid unsafe code, ${listed} ratchets at their number, ${hostsAtNumber} host traits at their size (none over ${HOST_CEILING} but the listed), ${docPaths} paths in docs/ exist`);

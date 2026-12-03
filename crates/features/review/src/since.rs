@@ -39,7 +39,7 @@ pub trait SinceActs: ReviewHost {
 
     /// Takes a snapshot of `space`'s working tree off the UI thread, unless the settings say not, the space is on another machine or a scene is shown.
     fn since_take(&mut self, space: &str, kind: Kind) {
-        if self.scene_run() || !self.settings().change_snapshots || self.change_is_remote(space) || !self.space_exists(space) {
+        if self.around().scene || !self.settings().change_snapshots || self.place(space) != Place::Here {
             return;
         }
         let key = (space.to_owned(), kind);
@@ -69,7 +69,7 @@ pub trait SinceActs: ReviewHost {
 
     /// Reads which snapshots exist for the space's range, off the UI thread: what its picker's rows say. After the range loads.
     fn since_briefs(&mut self, space: &str) {
-        if self.scene_run() {
+        if self.around().scene {
             return;
         }
         let Some(change) = self.view(space).and_then(|v| v.all_ref().subject.change.clone()) else { return };
@@ -103,8 +103,7 @@ pub trait SinceActs: ReviewHost {
             (None, None) => return Err(missing(kind)),
             (_, brief) => brief.map(|b| b.id.clone()),
         };
-        *self.loads_mut() += 1;
-        let load_id = *self.loads_mut();
+        let load_id = self.next_load();
         if let Some(all) = self.change_all_mut(space) {
             all.subject.worktree.pending = Some(load_id);
         }
@@ -122,11 +121,6 @@ pub trait SinceActs: ReviewHost {
     }
 }
 impl<H: ReviewHost> SinceActs for H {}
-
-/// The time of a snapshot as the person reads it: local, and in UTC at a fixed hour in a scene (which reads the same on every machine and every day).
-pub fn clock(at: u64, seams: bool) -> String {
-    if seams { snapshot::clock_text(at, at, true) } else { snapshot::clock_text(at, rundr_core::model::now_ms(), false) }
-}
 
 /// The methods of the view the window keeps (they need the window); the model's are `rundr_change::Change`'s.
 pub trait SinceExt {
@@ -154,6 +148,6 @@ impl<V: ReviewViews> SinceExt for Change<V> {
     fn since_text(&self) -> Option<String> {
         let Source::Since(kind) = self.subject.source else { return None };
         let at = self.since_manifest().map(|m| m.taken_at).or_else(|| self.all_ref().subject.worktree.since.brief(kind).map(|b| b.taken_at))?;
-        Some(rundr_change::since::when_text(kind, &clock(at, self.views.seams_allowed())))
+        Some(rundr_change::since::when_text(kind, &rundr_change::since::clock(at, self.views.seams_allowed())))
     }
 }

@@ -33,6 +33,7 @@ pub mod themes;
 use opencode_ui::popup::PopupHost;
 use rundr_settings::{Settings, SettingsHost};
 use rundr_ui::dialog::DialogHost;
+use rundr_ui::window::Commands;
 use opencode_ui::popup::Menu;
 use rundr_settings::keys::Keymap;
 use rune::{Cx, El, KeyEvent, TextEdit, Tx, col, icon, row, text};
@@ -48,7 +49,7 @@ pub type Later<H> = Box<dyn FnOnce(&mut H, &mut Tx) + Send>;
 
 /// What the page asks of the window: its own state, the settings ([`SettingsHost`]), what the window does when the page opens and closes, the machines it lists, the keys it edits
 /// and the few facts of the window around it.
-pub trait PageHost: SettingsHost + DialogHost + Sized {
+pub trait PageHost: SettingsHost + DialogHost + Commands + Sized {
     /// What the window keeps in the page for the sections of its own.
     type App: Default + 'static;
 
@@ -72,8 +73,6 @@ pub trait PageHost: SettingsHost + DialogHost + Sized {
     /// A scene or a test runs: nothing is moved aside on the disk.
     fn headless(&self) -> bool;
 
-    /// The window's own command, by name (`machine.add`).
-    fn run(&mut self, command: &str, args: serde_json::Value, tx: &mut Tx);
 
     /// Opens a drawn menu under the element keyed `anchor`; the pick runs when a row is chosen or the menu closes. Whether the menu under `anchor` is open.
     fn show_menu(&mut self, menu: Menu, anchor: &str, tx: &mut Tx, pick: Pick<Self>);

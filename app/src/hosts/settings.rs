@@ -88,10 +88,6 @@ impl PageHost for Rundr {
         crate::scenes::requested()
     }
 
-    fn run(&mut self, command: &str, args: serde_json::Value, tx: &mut Tx) {
-        Rundr::run(self, command, args, tx);
-    }
-
     fn show_menu(&mut self, menu: Menu, anchor: &str, tx: &mut Tx, pick: Pick<Rundr>) {
         Rundr::show_menu(self, menu, anchor, tx, move |s: &mut Rundr, id, tx| pick(s, id, tx));
     }

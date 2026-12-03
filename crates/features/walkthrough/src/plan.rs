@@ -21,7 +21,7 @@ pub trait PlanActs: WalkHost {
     /// Finds the plan for the current model settings off the UI thread when the Walkthrough mode is in front and the machine asks for a look. A scene calls
     /// no CLI (unless a test seam names the folder to look in), so it never starts one.
     fn poll_walk_plan(&mut self) {
-        if (self.scene_run() && self.walk_mut().generate_env.is_none()) || !self.plan_wanted() {
+        if (self.around().scene && self.walk_mut().generate_env.is_none()) || !self.plan_wanted() {
             return;
         }
         let key = (self.settings().explain_cli, self.settings().explain_model.clone());

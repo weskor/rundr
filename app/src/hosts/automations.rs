@@ -71,10 +71,6 @@ impl AutosHost for Rundr {
         Rundr::why_open(self, address, tx);
     }
 
-    fn run(&mut self, command: &str, args: serde_json::Value, tx: &mut Tx) {
-        Rundr::run(self, command, args, tx);
-    }
-
     fn leave_other_pages(&mut self) {
         rundr_feature_settings::close_settings(self);
     }

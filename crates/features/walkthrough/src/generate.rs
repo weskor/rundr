@@ -107,7 +107,7 @@ pub trait GenerateActs: WalkHost {
             let mut ended = None;
             // A headless run (a scene) steps its clock faster than a worker runs, so the poll gives the worker a moment to say something
             // before it goes on: what a script presses and `--at` stops at is then where the run really is.
-            let mut wait = self.scene_run() && self.view_mut(&id).map(Change::all_mut).is_some_and(|v| matches!(&v.lesson.generation.state, State::Running { worker, .. } if worker.simulated.is_none()));
+            let mut wait = self.around().scene && self.view_mut(&id).map(Change::all_mut).is_some_and(|v| matches!(&v.lesson.generation.state, State::Running { worker, .. } if worker.simulated.is_none()));
             while let Some(v) = self.view_mut(&id).map(Change::all_mut) {
                 let State::Running { worker, .. } = &v.lesson.generation.state else { break };
                 match worker.look(std::mem::take(&mut wait)) {
@@ -161,7 +161,10 @@ pub trait GenerateActs: WalkHost {
                     v.nav.search.open = false;
                     v.reset_layers();
                     v.unwatch();
-                    self.remember_mode(id, Mode::Walkthrough);
+                    if self.change_ui(id).is_some() {
+                        self.change_ui_mut(id).mode = Mode::Walkthrough;
+                    }
+                    self.save_ui();
                     // The player opens by itself; the toast says who made it (the title is one line and cut, so the CLI is there and the model, which
                     // can be long, is the body's first words) and, with the model setting, what did not reach it.
                     let notes = outcome.notes.join(" ");

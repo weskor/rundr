@@ -1,5 +1,5 @@
 //! The Changes view's model: what a change is, what has been read of it, the notes and threads on it, the sources it is read from, the walkthrough's state and the machines
-//! over them (layer `model` of `docs/architecture.md`). Headless: nothing here draws, and no item of `rune` is used (the one thing it takes from the kit is the parsed diff).
+//! over them (layer `model` of `docs/architecture.md`). Headless: nothing here draws or starts anything (the one thing it takes from the kit is the parsed diff, and the one item of `rune` it names is `Tx`, in the signatures of [`host::ChangeHost`]).
 //!
 //! The window (`app/src/change/`) holds one [`ChangeView`] per space and drives it; the features (`crates/features/*`) draw what they are given of it.
 
@@ -20,6 +20,7 @@ pub mod commits;
 pub mod discuss;
 pub mod files;
 pub mod gate;
+pub mod host;
 pub mod instructions;
 pub mod kinds;
 pub mod layout;

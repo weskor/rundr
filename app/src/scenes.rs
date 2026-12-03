@@ -167,7 +167,7 @@ pub fn register(r: &mut crate::hosts::Registry) {
     }
 }
 
-/// Puts the window in the state of a Walkthrough scene (`WalkHost::scene`): the data of each (a Change view over a fixture, the plan, a run that is simulated) needs the model of spaces and the
+/// Puts the window in the state of a Walkthrough scene (`WalkScenes::scene`): the data of each (a Change view over a fixture, the plan, a run that is simulated) needs the model of spaces and the
 /// request watcher, which are the window's.
 pub fn walkthrough(s: &mut Rundr, scene: rundr_feature_walkthrough::scenes::Scene) {
     use rundr_feature_walkthrough::scenes::Scene;
@@ -209,7 +209,7 @@ pub fn walkthrough(s: &mut Rundr, scene: rundr_feature_walkthrough::scenes::Scen
     }
 }
 
-/// Puts the window in the state of a Review scene (`ReviewHost::scene`): the data of each (a Change view over a fixture, a request that is fixed data, the agents behind the terminals) needs the model of spaces, the
+/// Puts the window in the state of a Review scene (`ReviewScenes::scene`): the data of each (a Change view over a fixture, a request that is fixed data, the agents behind the terminals) needs the model of spaces, the
 /// request watcher and the agents, which are the window's.
 pub fn review(s: &mut Rundr, scene: rundr_feature_review::scenes::Scene) {
     use rundr_feature_review::scenes::Scene;

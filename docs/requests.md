@@ -77,7 +77,7 @@ Your own questions are your own act and need no automation: **asking the agent a
 
 The review threads a request already has are shown in the Changes view (Review, the Read layout, the Overview), read-only: `README.md` ("The request's discussion") and `window-features.md` say what they look like. What is read, and when:
 
-- **The call** (`rundr_explain::forge::discussions`, the same read-only rule: `tests/forge_discussions.rs` fails on a write subcommand, a method that is not GET, a GraphQL `mutation` or any variable but the four it knows). GitLab: `glab api --method GET [--hostname <h>]
+- **The call** (`rundr_explain::forge::discussions`, the same read-only rule: `crates/rundr-explain/tests/all/forge_discussions.rs` fails on a write subcommand, a method that is not GET, a GraphQL `mutation` or any variable but the four it knows). GitLab: `glab api --method GET [--hostname <h>]
   "projects/<encoded path>/merge_requests/<iid>/discussions?per_page=100&page=N"` until a page is short, at most 20 pages (then the list says it was cut). GitHub: one `gh api graphql` query of `reviewThreads(first: 100, after: …)` with each thread's first 100 comments, the same
   cap. A note's body is Markdown text cut at 20 KB; system notes are dropped; a thread keeps its id, whether it is resolved, unresolved or cannot be resolved, its notes (login, time, body) and, when it has one, its position: path (new and old), side, line (and the first line of a
   range) and the commits it was made against.
@@ -96,7 +96,7 @@ Until this existed rundr was read-only against forges and your notes never left 
 
 **Turning it on.** Settings, "Requests": **Allow sending reviews to GitLab** (`allow_posting` in `settings.json`, default off). With it off nothing about sending is drawn: no button, and the palette's
 "Send review…" says it is off. With it on, the summary (`space e`) and the notes list (`space n`) have a **Send review…** button, and the palette has "Send review…" (`change.send`). **No key and no key sequence
-leads to sending**: `keys.json` cannot bind `change.send` (it is refused like `change.generate`), and `app/src/change/send_tests.rs` presses every binding and every sequence and counts the calls.
+leads to sending**: `keys.json` cannot bind `change.send` (it is refused like `change.generate`), and `app/src/hosts/review_tests/send_tests.rs` presses every binding and every sequence and counts the calls.
 The button is there, off and with its reason beside it (the caveat mark), when the space has no open GitLab request, the request is still being read, is merged or closed, the view is a commit or the uncommitted changes
 (the review is about All changes), or there is no note left to send. It says **Refresh first** when the request's head is not the commit of the range you read; pressing it reads the request again (and loads the range again where
 the repository has moved on). Sending is refused until they agree.

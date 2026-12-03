@@ -47,7 +47,7 @@ pub trait CommitsActs: ReviewHost {
 
     /// Reads the commits of the range for the picker, then where their lines come from, off the UI thread. A scene has its own.
     fn change_load_commits(&mut self, space: &str) {
-        if self.scene_run() {
+        if self.around().scene {
             return;
         }
         let Some(v) = self.change_all_mut(space).filter(|v| v.ready_to_read()) else { return };
@@ -149,8 +149,7 @@ pub trait CommitsActs: ReviewHost {
                 }
                 let info = all.subject.commits.list.iter().find(|c| c.sha == sha).cloned().ok_or_else(|| format!("{} is not one of the first {} commits of the change", short(&sha), rundr_explain::commits::PICKER_MAX))?;
                 let (Some(loader), Some(change)) = (all.subject.commits.loader.clone(), all.subject.change.clone()) else { return Err("the change is not loaded".into()) };
-                *self.loads_mut() += 1;
-                let load_id = *self.loads_mut();
+                let load_id = self.next_load();
                 if let Some(all) = self.change_all_mut(space) {
                     all.subject.commits.pending = Some((sha, load_id));
                 }

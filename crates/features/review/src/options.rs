@@ -65,9 +65,7 @@ pub trait OptionsActs: ReviewHost {
         self.change_apply_kinds();
         self.change_fit_layouts();
         if moved {
-            for chip in self.chips_mut().values_mut() {
-                chip.look = u64::MAX;
-            }
+            self.forget_chips();
         }
     }
 

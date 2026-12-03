@@ -55,7 +55,7 @@ impl Pick {
 
 /// The rows, "All changes" first and then the uncommitted changes, the snapshots and the commits (see `rundr_change::commitpick::entries`), with the times the way the window says them.
 pub fn entries<V: ReviewViews>(v: &Change<V>, now_ms: u64) -> Vec<Entry> {
-    rundr_change::commitpick::entries(v, now_ms, &|at| crate::since::clock(at, v.views.seams_allowed()))
+    rundr_change::commitpick::entries(v, now_ms, &|at| rundr_change::since::clock(at, v.views.seams_allowed()))
 }
 
 /// The rows the filter keeps, best match first (the list's own order for an empty filter): a commit matches by its subject or its id.

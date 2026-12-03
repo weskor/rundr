@@ -5,6 +5,7 @@
 
 pub mod activity;
 pub mod data;
+pub mod dialogs;
 pub mod failure;
 pub mod main_area;
 pub mod overlays;

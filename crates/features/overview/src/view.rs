@@ -11,7 +11,7 @@
 //! - **A change with no request, and the uncommitted source,** get the same page with what applies: the first commit's subject and body, the branch it merges into,
 //!   what the watcher said, the commits and the uncommitted files.
 
-use crate::OverviewHost;
+use crate::{OverviewHost, Pages};
 use crate::checks::{check_key, commit_key, grouped, took};
 use crate::keys::{press, toggle_checks};
 use crate::state::{Item, Section};
@@ -19,7 +19,7 @@ use opencode_ui::palette::{Pal, kit};
 use opencode_ui::popover::divider;
 use opencode_ui::style::{CONTENT_W, H1, UI, UI_MED, markdown_style};
 use rundr_change::commitpick::Entry;
-use rundr_change::request::Fetch;
+use rundr_change::request::{Fetch, Watch};
 use rundr_change::{Change, Load};
 use rundr_explain::forge::{self, Check, CheckStatus, RequestDetails, RequestInfo, RequestState, ReviewState};
 use rundr_ui::buttons::leaves_keys;
@@ -144,7 +144,7 @@ fn meta<H: OverviewHost>(s: &H, v: &Change<H::Views>, p: &Pal, space: &str, info
     let number = text(reference.clone()).font(UI_MED).color(p.muted).single_line().a11y_hidden();
     let number = if openable {
         let space = space.to_owned();
-        let link = row().key("overview-open").h(20.0).px(4.0).ml(-4.0).center().radius(rundr_ui::tokens::radius::SMALL).hover(p.hover).role("link").label(format!("Open {reference} in the browser")).child(number).on_press_tx(move |s: &mut H, tx: &mut Tx| s.open_request(&space, tx));
+        let link = row().key("overview-open").h(20.0).px(4.0).ml(-4.0).center().radius(rundr_ui::tokens::radius::SMALL).hover(p.hover).role("link").label(format!("Open {reference} in the browser")).child(number).on_press_tx(move |s: &mut H, tx: &mut Tx| s.run("request.open", serde_json::json!({ "space": space }), tx));
         rundr_settings::keys::tip_keys(s.keymap(), leaves_keys(link), "Open request in browser", Some("change.walk:open"))
     } else {
         row().key("overview-open").h(20.0).center().child(number)
@@ -187,7 +187,7 @@ fn meta<H: OverviewHost>(s: &H, v: &Change<H::Views>, p: &Pal, space: &str, info
         // Not read yet: what the sidebar knows of it.
         line = part(line, "state", state_word(info, details), p.muted);
     }
-    if let Some((what, age)) = s.request_event(space) {
+    if let Some((what, age)) = s.request(space).event {
         let when = if age.as_secs() < 5 { "just now".to_owned() } else { format!("{} ago", rundr_core::model::duration(age.as_millis() as u64)) };
         line = part(line, "event", format!("{what} {when}"), p.muted);
     }
@@ -216,8 +216,8 @@ fn head<H: OverviewHost>(s: &H, v: &Change<H::Views>, p: &Pal, space: &str, foun
                 }).font(UI).color(p.muted).single_line().key("target"));
             }
             head = head.child(line);
-            let detail = s.request_detail(space);
-            let none = match (s.request_problem(space), detail.as_ref().map(|d| d.fetch)) {
+            let facts = s.request(space);
+            let none = match (facts.problem, facts.fetch) {
                 (Some(error), _) => problem_words(s, space, error),
                 (None, Some(Fetch::Failed(error))) => error.to_string(),
                 (None, _) if !s.settings().watch_requests => "Watching requests is off, so this branch's request is not looked for. Refresh looks once.".to_owned(),
@@ -228,7 +228,7 @@ fn head<H: OverviewHost>(s: &H, v: &Change<H::Views>, p: &Pal, space: &str, foun
     }
     // The watcher's own trouble (a rate limit, a login, 8 failed reads in a row) is said quietly under the line: what is shown may be old.
     if found.is_some()
-        && let Some(error) = s.request_problem(space)
+        && let Some(error) = s.request(space).problem
     {
         head = head.child(muted(p, "overview-problem", problem_words(s, space, error)));
     }
@@ -265,7 +265,7 @@ fn unread<H: OverviewHost>(p: &Pal, fetch: Option<&Fetch>) -> El {
             .gap(2.0)
             .child(text("Could not read the request").font(UI_MED).color(p.text))
             .child(text(error.to_string()).font(UI.lh(20.0)).color(p.muted).key("detail").wrap())
-            .child(row().key("overview-error-actions").pt(8.0).child(rundr_ui::buttons::ghost_button(p, "overview-try-again", "Try again").on_press_tx(|s: &mut H, tx: &mut Tx| s.refresh_requests(tx)))),
+            .child(row().key("overview-error-actions").pt(8.0).child(rundr_ui::buttons::ghost_button(p, "overview-try-again", "Try again").on_press_tx(|s: &mut H, tx: &mut Tx| s.run("requests.refresh", serde_json::Value::Null, tx)))),
         _ => row().key("overview-reading").w_full().px(16.0).py(12.0).gap(8.0).center_y().child(opencode_ui::style::activity_ring_sized(p, 14.0)).child(text("Reading the request\u{2026}").font(UI).color(p.muted)),
     }
 }
@@ -527,16 +527,20 @@ fn kinds<H: OverviewHost>(p: &Pal, v: &Change<H::Views>) -> Option<El> {
 
 // ---- the page --------------------------------------------------------------------------------------------------------------------------------
 
+/// The commits of the change as rows of the page: the picker's own entries without "All changes" and the snapshots (which are not commits).
+pub fn commit_rows<H: OverviewHost>(s: &H, v: &Change<H::Views>) -> Vec<Entry> {
+    rundr_change::commitpick::entries(v, rundr_core::model::now_ms(), &|at| rundr_change::since::clock(at, s.seams_allowed())).into_iter().skip(1).filter(|e| rundr_change::since::kind_of_id(&e.id).is_none()).collect()
+}
+
 /// The page, as the body of the card in Overview mode.
 pub fn build<H: OverviewHost>(s: &H, v: &Change<H::Views>, p: &'static Pal, space: &str) -> El {
     let state = s.overview(space);
     let frame = state.map(|o| o.frame.clone()).unwrap_or_default();
-    let seen = Seen { cursor: state.and_then(|o| o.cursor), checks_open: state.is_some_and(|o| o.checks_open), commits: s.commit_rows(space, rundr_core::model::now_ms()) };
+    let seen = Seen { cursor: state.and_then(|o| o.cursor), checks_open: state.is_some_and(|o| o.checks_open), commits: commit_rows(s, v) };
     let top = |section: Section| &frame.tops[section.index()];
-    let detail = s.request_detail(space);
-    let details = detail.as_ref().and_then(|d| d.details);
-    let fetch = detail.as_ref().map(|d| d.fetch);
-    let found = s.request_info(space).cloned().or_else(|| details.map(RequestDetails::info));
+    let facts = s.request(space);
+    let (details, fetch) = (facts.details, facts.fetch);
+    let found = facts.info.cloned().or_else(|| details.map(RequestDetails::info));
     let host = details.map(|d| d.host.as_str()).or(found.as_ref().map(|i| i.host.as_str())).unwrap_or("");
     let none = mermaid_view::Panes::default();
     let panes = s.mermaid(space).unwrap_or(&none);
@@ -579,7 +583,7 @@ pub fn build<H: OverviewHost>(s: &H, v: &Change<H::Views>, p: &'static Pal, spac
 
 /// What the watcher's last failure says, and, once the request was given up on after 8 failed reads in a row, what to do.
 pub fn problem_words<H: OverviewHost>(s: &H, space: &str, error: &rundr_explain::forge::ForgeError) -> String {
-    if s.request_given_up(space) {
+    if s.request(space).watch == Watch::GivenUp {
         format!("{error}. The request was not read 8 times in a row, so it is not watched until Refresh asks again.")
     } else {
         error.to_string()

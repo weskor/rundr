@@ -28,6 +28,11 @@ pub trait ShellHost: Background {
     fn dark(&self) -> bool;
 }
 
+/// What the window does with an address a feature has already decided may be opened (the request's page, a link in a forge's text): it goes to the system's opener.
+pub trait Opener {
+    fn open_url(&mut self, url: &str);
+}
+
 /// What a feature's scenes may arrange of the window (`rundr --scene NAME`): a scene is a synthetic state, built from fixed values, that never meets a core, so a render does not
 /// depend on the machine. A scene is `fn<H: <Feature>Host + SceneHost>(&mut H)`: its own state through its own host trait, the window around it through this one.
 pub trait SceneHost: ShellHost {

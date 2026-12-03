@@ -1252,6 +1252,88 @@ printf 'rundr-core | domain | the core\nrundr | app | the window\n' >"$T/scripts
 run arch
 fails "arch: a workspace crate with no layer fails" "crate rundr-ui (crates/rundr-ui) has no layer"
 
+# The size of a host trait: counted by its methods, a ratchet that only shrinks, a ceiling for a new one.
+arch_tree
+put crates/features/a/src/lib.rs <<'EOF'
+#![forbid(unsafe_code)]
+pub trait AHost {
+    fn one(&self);
+    fn two(&mut self, x: [u8; 2]) -> u32;
+    fn three(&self) -> u32 {
+        3
+    }
+}
+pub trait Acts: AHost {
+    fn only_default(&self) {}
+}
+#[cfg(test)]
+pub trait OnlyForTests {
+    fn t(&self);
+}
+EOF
+run arch
+fails "arch: a host trait that is not in the ratchet file fails as NEW" "NEW .*rundr-feature-a::AHost: 3 methods"
+run arch --update --allow-raise
+run arch
+passes "arch: the host trait is listed with --update --allow-raise"
+grep -q '^rundr-feature-a::AHost | 3$' "$T/scripts/guardrails/arch-hosts.txt" && ok=ok || ok=fail
+verdict "arch: a host trait is counted by every fn at its own level (a default method counts, a signature with [u8; 2] is one)" "$ok" "rundr-feature-a::AHost is not 3"
+grep -q 'Acts\|OnlyForTests' "$T/scripts/guardrails/arch-hosts.txt" && ok=fail || ok=ok
+verdict "arch: a trait with no required method, and a trait of test code, are not host traits" "$ok" "listed"
+put crates/features/a/src/lib.rs <<'EOF'
+#![forbid(unsafe_code)]
+pub trait AHost {
+    fn one(&self);
+    fn two(&mut self, x: [u8; 2]) -> u32;
+    fn three(&self) -> u32 {
+        3
+    }
+    fn four(&self);
+}
+EOF
+run arch
+fails "arch: one more method of a listed host trait is WORSE" "WORSE .*rundr-feature-a::AHost"
+put crates/features/a/src/lib.rs <<'EOF'
+#![forbid(unsafe_code)]
+pub trait AHost {
+    fn one(&self);
+}
+EOF
+run arch
+fails "arch: fewer methods in a listed host trait fail with 'ratchet can be lowered'" "ratchet can be lowered: rundr-feature-a::AHost"
+run arch --update
+run arch
+passes "arch: --update lowers a host trait's number"
+{ echo '#![forbid(unsafe_code)]'; echo 'pub trait Wide {'; for i in $(seq 1 21); do echo "    fn m$i(&self);"; done; echo '}'; } | put crates/features/b/src/lib.rs
+run arch
+fails "arch: a new host trait over the ceiling of 20 fails" "host trait rundr-feature-b::Wide: 21 methods.*at most 20"
+run arch --update --allow-raise
+run arch
+fails "arch: --update --allow-raise does not list a new host trait over the ceiling" "host trait rundr-feature-b::Wide: 21 methods"
+echo 'rundr-feature-b::Wide | 21 | grandfathered' >>"$T/scripts/guardrails/arch-hosts.txt"
+run arch
+passes "arch: a wide trait that is listed by hand passes at its number"
+
+# Every path a doc names exists.
+arch_tree
+put docs/x.md <<'EOF'
+The window is `app/src/ok.rs`, in `app/src/`, and `src/ok.rs` and `ok.rs` are its tail and its name.
+Not paths of this repository: `opencode:packages/a/b.ts`, `<module>.rs`, `parse.rs:10`, `.desk/proof/a/b.md`, `settings.json` and `Cargo.toml`.
+EOF
+run arch
+passes "arch: a doc that names existing paths, other repositories' paths, placeholders, file:line places and data files passes"
+put docs/x.md <<'EOF'
+The window is `app/src/gone.rs`.
+EOF
+run arch
+fails "arch: a doc that names a file that does not exist fails" "docs/x.md:1: .app/src/gone.rs. is not a file or folder"
+put docs/x.md <<'EOF'
+See `gone.rs` and `nowhere/` too, and `app/src/ok.rs`.
+EOF
+run arch
+fails "arch: a bare file name that no file has fails" "docs/x.md:1: .gone.rs."
+fails "arch: a folder that does not exist fails" "docs/x.md:1: .nowhere/."
+
 # ---- contrast ---------------------------------------------------------------------------------------------------------------------------
 
 clean_tree

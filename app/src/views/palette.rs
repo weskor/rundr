@@ -259,7 +259,7 @@ pub fn build(s: &Rundr, k: &Kit, layer: &mut Vec<El>) {
     if shown.is_empty() {
         list.other(row().key("palette-empty").h(LIST.row_h).px(LIST.pad_l).center_y().child(text("Nothing matches.").font(UI).color(p.muted).key("empty-text")), LIST.row_h);
     }
-    let win = crate::change::dialogs::window(s);
+    let win = crate::views::dialogs::window(s);
     let (top, max_h) = place(win);
     // In a narrow window the palette is a sheet from the bottom edge (`opencode_ui::sheet`, as the dialogs are): the list is as tall as the sheet leaves
     // (three quarters of the window, less its handle, its foot and the search row).

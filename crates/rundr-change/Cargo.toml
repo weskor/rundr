@@ -6,13 +6,14 @@ license.workspace = true
 publish.workspace = true
 
 # The Changes view's model (layer `model` of docs/architecture.md): what a change is, what has been read of it, the notes and threads on it, the sources it is read from, the
-# walkthrough's state and the machines over them. Headless: no `rune` item is used in its code (the window's effects come through `Window`). It holds the kit's parsed diff
-# (`rune_kit::diff`: plain data and the fold and expand rules), which is the one reason `rune-kit` is a dependency.
+# walkthrough's state and the machines over them. Headless: it draws nothing and starts nothing; the one item of `rune` it names is `Tx`, in the signatures of `host::ChangeHost` (what the
+# features that draw the view share of the window). It holds the kit's parsed diff (`rune_kit::diff`: plain data and the fold and expand rules), which is the reason `rune-kit` is a dependency.
 [dependencies]
 rundr-core.workspace = true
 rundr-explain.workspace = true
 rundr-settings.workspace = true
 rundr-automations.workspace = true
+rune.workspace = true
 rune-kit.workspace = true
 opencode-code-view.workspace = true
 serde.workspace = true

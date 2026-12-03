@@ -614,13 +614,6 @@ impl Rundr {
             .collect()
     }
 
-    /// The checkout of a space on this computer: where its request's calls run.
-    pub fn request_top(&self, space: &str) -> Option<std::path::PathBuf> {
-        let sp = self.model.space(space).filter(|sp| !self.change_is_remote(&sp.id))?;
-        let info = self.model.space_info(sp)?;
-        Some(std::path::PathBuf::from(if info.top.is_empty() { self.folder_for(&sp.id) } else { info.top.clone() }))
-    }
-
     /// The polls to start now (see [`Watcher::plan`]); none under `--scene`, which never calls a forge, and none with the setting off.
     pub fn request_starts(&mut self, now: Instant) -> Vec<(String, Look)> {
         self.requests.note_window(self.window_active, now);

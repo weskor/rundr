@@ -47,8 +47,7 @@ pub trait UncommittedActs: ReviewHost {
             return Err(format!("{CLEAN}: nothing on disk differs from the last commit"));
         }
         let fixed = all.subject.worktree.fixed.clone();
-        *self.loads_mut() += 1;
-        let load_id = *self.loads_mut();
+        let load_id = self.next_load();
         if let Some(all) = self.change_all_mut(space) {
             all.subject.worktree.pending = Some(load_id);
         }
@@ -143,7 +142,7 @@ pub trait UncommittedActs: ReviewHost {
 
     /// Looks at the worktree's changes off the UI thread: [`worktree::probe`].
     fn change_probe_uncommitted(&mut self, space: &str) {
-        if self.scene_run() {
+        if self.around().scene {
             return;
         }
         let Some((repo, load_id)) = self.begin_uncommitted_probe(space) else { return };
@@ -186,7 +185,7 @@ pub trait UncommittedActs: ReviewHost {
             self.spawn_uncommitted_reload(job);
             changed = true;
         }
-        if self.scene_run() || !self.window_active() {
+        if self.around().scene || !self.around().active {
             return changed;
         }
         let Some(v) = self.view(&space) else { return changed };

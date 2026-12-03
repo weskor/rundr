@@ -3,7 +3,7 @@
 //!
 //! What this crate is: Review's own state ([`View`] for each view: the code view's documents; [`State`] for the window: the text fields, the popovers, the review being sent), its keys, polls and drivers
 //! (the loads that read the commits and the working tree), how it is drawn, and its scenes. What it reads is the model (`rundr_change::Change`). What belongs to the window or to another feature
-//! (the overlay stack, the request watcher, the agents, the folders of spaces, the menus) is asked through [`ReviewHost`].
+//! (the overlay stack, the request watcher, the agents, the folders of spaces, the menus) is asked through [`ReviewHost`] and the traits of `host` it names.
 //!
 //! The crate depends on the model, the UI foundation and the vendored OpenCode crates, and on no other feature.
 
@@ -44,148 +44,20 @@ pub mod tree;
 pub mod treeview;
 pub mod uncommitted;
 pub mod fence;
+pub mod host;
 pub mod scenes;
 pub mod state;
 
 use rundr_change::Change;
-use rundr_settings::SettingsHost;
-use rundr_ui::dialog::DialogHost;
-use opencode_ui::popup::PopupHost;
+use rundr_change::host::ChangeHost;
 use rundr_kernel::command::{Arg, cmd, internal, opt, req, unkeyed};
 use rundr_kernel::registry::Area;
 use rundr_ui::story::Registry;
-use rune::Tx;
+pub use host::{OpenSpot, ReviewAgents, ReviewDialogs, ReviewHost, ReviewModes, ReviewRequests, ReviewScenes, ReviewViews, WalkRead};
 pub use state::State;
 
-/// What the window keeps beside the model of each view for Review (the code view's documents), and what the model asks of it (`rundr_change::Views`).
-pub trait ReviewViews: rundr_change::Views {
-    fn review(&self) -> &codeview::State;
-    fn review_mut(&mut self) -> &mut codeview::State;
-    /// Whether the test seams are honoured (a scene, or the window's own tests): a snapshot's time reads the same on every machine then.
-    fn seams_allowed(&self) -> bool;
-}
-
-/// Where a right-click in the Changes view is, for the Open in menu: a file's header in the diff (by its number), or a file or folder of the tree (by its path).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum OpenSpot {
-    File(usize),
-    Path(String),
-}
-
 /// The Change view of a host.
-pub type CV<H> = Change<<H as ReviewHost>::Views>;
-
-/// What Review asks of the window, besides the settings, the toast and the dialogs. Each method is there for a call site of this crate.
-pub trait ReviewHost: SettingsHost + DialogHost + PopupHost + Sized + 'static {
-    type Views: ReviewViews;
-
-    /// The window-level state of Review.
-    fn review(&self) -> &State;
-    fn review_mut(&mut self) -> &mut State;
-    /// The Change view of `space` (only for a space on this computer, made when its Changes view is opened), and the whole map of them: a view of a commit takes the place of the range's (see `commits`).
-    fn view(&self, space: &str) -> Option<&CV<Self>>;
-    fn view_mut(&mut self, space: &str) -> Option<&mut CV<Self>>;
-    fn views(&self) -> impl Iterator<Item = (&String, &CV<Self>)>;
-    fn views_mut(&mut self) -> impl Iterator<Item = (&String, &mut CV<Self>)>;
-    fn views_map(&mut self) -> &mut std::collections::HashMap<String, CV<Self>>;
-    /// A view made for a load (`load_id`) as the window makes them: its remembered mode and cursor, its options.
-    fn change_fresh_view(&self, load_id: u64) -> CV<Self>;
-    /// Counts the loads of Change views: an answer for an older one is dropped.
-    fn loads_mut(&mut self) -> &mut u64;
-    /// What the sidebar's rows show of the spaces whose view is not open (`rundr_change::Chip`).
-    fn chips_mut(&mut self) -> &mut std::collections::HashMap<String, rundr_change::Chip>;
-
-    /// The space whose Change view is in front, and whether a space is on another machine: its repository is not read here.
-    fn change_front(&self) -> Option<&str>;
-    fn change_is_remote(&self, space: &str) -> bool;
-    /// The folder of a space on this computer, and the top of its repository as the request watcher found it.
-    fn folder_for(&self, space: &str) -> String;
-    fn request_top(&self, space: &str) -> Option<std::path::PathBuf>;
-    /// Whether the model of spaces lists `space`, and the window is active (a scene is not).
-    fn space_exists(&self, space: &str) -> bool;
-    fn window_active(&self) -> bool;
-    /// This run is a headless scene (`--scene`): nothing starts a git or a thread that a scene would not wait for.
-    fn scene_run(&self) -> bool;
-    /// Something floats over the view (an overlay, the header's menu, the notices): the keys and the dwell are not the view's.
-    fn window_floats(&self) -> bool;
-    
-
-    /// A button runs a command of the table; the cursor and mode of the front view are written into `ui.json`; `settings.json` is written.
-    fn run(&mut self, command: &str, args: serde_json::Value, tx: &mut Tx);
-    fn change_remember(&mut self, tx: &mut Tx);
-    /// The menu of what Open in offers for a place in the Changes view, at the press (or at what the pointer is on).
-    fn open_in_menu(&mut self, spot: OpenSpot, at: [f32; 2], tx: &mut Tx);
-    fn open_in_menu_at_pointer(&mut self, at: [f32; 2], tx: &mut Tx);
-    /// Hands an address from the forge to the system's opener (the caller has decided that it may be opened).
-    fn open_url(&mut self, url: &str);
-    fn save_ui(&mut self);
-    fn write_settings(&mut self);
-    /// What `ui.json` keeps of a space's view (whether the tree is shown), its tree's width, and the width the sidebar takes of the window.
-    fn change_ui(&self, space: &str) -> Option<&rundr_change::ChangeUi>;
-    fn change_ui_mut(&mut self, space: &str) -> &mut rundr_change::ChangeUi;
-    fn tree_width(&self) -> f32;
-    fn sidebar_taken(&self) -> f32;
-
-    /// The view goes to `mode`, closes, or takes a key (the list of the notes popover has the keys of the view), and the sequencer reads a key.
-    fn change_mode(&mut self, mode: rundr_change::Mode, tx: &mut Tx);
-    fn close_change(&mut self, tx: &mut Tx);
-    fn change_key(&mut self, ev: &rune::KeyEvent, tx: &mut Tx) -> bool;
-    fn change_sequence(&mut self, space: &str, ev: &rune::KeyEvent, tx: &mut Tx) -> bool;
-    /// What other features show for Review: the Walkthrough's player goes to a step, says which layout it has, where the Read page's cursor is; the Overview scrolls to its discussion, lets go of its cursor and
-    /// opens an address from the forge's text.
-    fn walk_goto(&mut self, n: usize, tx: &mut Tx);
-    fn walk_is_read(&self) -> bool;
-    fn read_cursor_line(&self) -> Option<(usize, u32)>;
-    fn change_jump_step(&mut self, n: usize, tx: &mut Tx);
-    fn goto_discussion(&mut self, space: &str, tx: &mut Tx);
-    fn overview_has_cursor(&self, space: &str) -> bool;
-    fn clear_overview_cursor(&mut self, space: &str);
-    fn change_open_link(&mut self, url: &str, host: &str);
-
-    /// The menus the window draws: a menu under an element, the popup's state.
-    fn show_menu(&mut self, menu: opencode_ui::popup::Menu, anchor: &str, tx: &mut Tx, pick: impl FnOnce(&mut Self, Option<&str>, &mut Tx) + 'static);
-    /// Runs `work` on a thread of its own, named `name` (git and the forge's CLI are started there); it is given the way back to the window's thread.
-    fn spawn(&self, name: &str, work: rundr_ui::post::Work<Self>);
-
-    /// What the request watcher found of the space's request: its details, the sidebar's line, how the last read went; wanting the details read, polling them, reading again.
-    fn request_details_of(&self, space: &str) -> Option<&rundr_explain::forge::RequestDetails>;
-    fn request_info(&self, space: &str) -> Option<&rundr_explain::forge::RequestInfo>;
-    fn request_fetch(&self, space: &str) -> Option<&rundr_change::request::Fetch>;
-    fn want_request_details(&mut self, space: &str, unread: bool);
-    fn poll_request_details(&mut self);
-    fn refresh_requests(&mut self) -> Result<(), String>;
-    fn request_viewer(&self, host: &str) -> Option<String>;
-    fn request_origin(&self, space: &str) -> Option<rundr_explain::change::Origin>;
-
-    /// The agents of a space and how a text reaches one (typed into its terminal, copied where it has none): Ask and telling the agent about the notes share them with the Files pane.
-    fn ask_agents(&self, space: &str) -> Vec<rundr_automations::ask::Agent>;
-    fn ask_deliver(&mut self, space: &str, agent: &rundr_automations::ask::Agent, text: String, question: bool, tx: &mut Tx);
-    fn ask_deliver_as(&mut self, space: &str, agent: &rundr_automations::ask::Agent, text: String, told: Vec<rundr_automations::ask::Told>, copied: &str, tx: &mut Tx);
-    fn ask_unreachable(&mut self, choice: &rundr_automations::ask::Choice, text: String, tx: &mut Tx);
-    fn ask_unreachable_as(&mut self, choice: &rundr_automations::ask::Choice, text: String, copied: &str, tx: &mut Tx);
-    fn set_main_agent(&mut self, space: &str, agent: &rundr_automations::ask::Agent);
-    /// A toast with one button, "Show terminal", for the terminal at `address`.
-    fn toast_open(&mut self, title: &str, body: &str, address: Option<String>);
-    fn agent_icon(&self, nk: &rune_kit::Kit, name: &str, tint: bool, size: f32, color: rune::Color) -> rune::El;
-
-    /// The dialogs Review opens on the window's overlay stack: the preview of telling the agent about the notes, and the review being sent.
-    fn open_tell_notes(&mut self, preview: Box<rundr_change::tellnotes::Preview>);
-    fn tell_notes(&self) -> Option<&rundr_change::tellnotes::Preview>;
-    fn tell_notes_mut(&mut self) -> Option<&mut rundr_change::tellnotes::Preview>;
-    fn finish_tell_notes(&mut self);
-    fn cancel_tell_notes(&mut self);
-    fn open_send_dialog(&mut self);
-    fn finish_send_dialog(&mut self);
-    fn cancel_send_dialog(&mut self);
-
-    /// Puts the window in the state of a Review scene (`rundr --scene change-review`).
-    /// The code view's documents the fallbacks of a space with no view: the diff's, the whole-file buffer's and the tree's model (the window keeps them beside the views).
-    fn code_doc_mut(&mut self, space: &str) -> &mut opencode_code_view::diff::DiffDocState;
-    fn file_doc_mut(&mut self, space: &str) -> &mut opencode_code_view::file::CodeDocState;
-    fn tree_model_mut(&mut self) -> &mut rundr_change::tree::Model;
-
-    fn scene(&mut self, scene: scenes::Scene);
-}
+pub type CV<H> = Change<<H as ChangeHost>::Views>;
 
 /// The palette of the Changes view: OpenCode's, for the window's appearance. One source of truth for what it draws: `opencode_ui`'s palette and the kit built from it (`opencode_ui::palette::kit`), never the app's
 /// own kit for what the view puts on the screen.
@@ -256,7 +128,8 @@ pub mod prelude {
     pub use crate::tellnotes::{TellnotesActs};
     pub use crate::tree::{TreeActs, TreeExt};
     pub use crate::uncommitted::{UncommittedActs};
-    pub use crate::{CV, ReviewHost, ReviewViews};
+    pub use crate::{CV, OpenSpot, ReviewHost, ReviewViews, WalkRead};
+    pub use rundr_change::host::Place;
     pub use rundr_change::{Change, Views as _};
 }
 
@@ -267,7 +140,7 @@ const SCOPE: &[Arg] = &[req("scope")];
 const NONE: &[Arg] = &[];
 
 /// Lists the feature: its commands (the window keeps `change.open`, `change.close` and `change.mode`, which open, close and switch the view), its scenes and its `look.sh` area.
-pub fn register<H: ReviewHost + rundr_kernel::host::SceneHost>(r: &mut Registry<H>) {
+pub fn register<H: ReviewScenes + rundr_kernel::host::SceneHost>(r: &mut Registry<H>) {
     r.command(cmd("change.refresh", NONE, "In the Change view: take the newer commits the worktree has got since the view was opened. Coverage and notes carry over for the hunks that are unchanged; it never happens on its own."));
     r.command(internal("change.move", TO, "In the Change view: move the cursor (down, up, top, bottom, half-down, half-up, next-hunk, prev-hunk, next-file, prev-file)."));
     r.command(internal("change.search", TO, "In the Change view: search the diff (begin), or go to the next or previous match (next, prev)."));

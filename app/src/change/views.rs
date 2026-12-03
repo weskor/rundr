@@ -59,4 +59,26 @@ impl rundr_feature_review::ReviewViews for Views {
     fn seams_allowed(&self) -> bool {
         crate::scenes::seams_allowed()
     }
+
+    fn overview_has_cursor(&self) -> bool {
+        self.overview.cursor.is_some()
+    }
+
+    fn clear_overview_cursor(&mut self) {
+        self.overview.cursor = None;
+    }
+}
+
+impl rundr_feature_overview::OverviewViews for Views {
+    fn overview(&self) -> &rundr_feature_overview::State {
+        &self.overview
+    }
+
+    fn overview_mut(&mut self) -> &mut rundr_feature_overview::State {
+        &mut self.overview
+    }
+
+    fn mermaid(&self) -> &rundr_ui::mermaid_view::Panes {
+        &self.mermaid
+    }
 }

@@ -21,7 +21,6 @@
 
 pub mod notices;
 pub mod request;
-pub mod dialogs;
 pub mod frame;
 pub mod header;
 pub mod host;

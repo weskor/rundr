@@ -14,6 +14,7 @@ opencode-ui.workspace = true
 rune-theme-opencode.workspace = true
 rune-parts = { workspace = true, features = ["view"] }
 rundr-kernel.workspace = true
+serde_json.workspace = true
 pulldown-cmark = { version = "0.13", default-features = false }
 
 # The contrast guardrail's token dump (examples/theme_tokens.rs) reads the code view's own colours.

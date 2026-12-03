@@ -31,7 +31,10 @@ fn doc<'a, H: ReviewHost>(s: &'a H, space: &str) -> &'a CodeDocState {
 }
 
 fn doc_mut<'a, H: ReviewHost>(s: &'a mut H, space: &str) -> &'a mut CodeDocState {
-    s.file_doc_mut(space)
+    if s.view(space).is_none() {
+        return &mut s.review_mut().file_jump.none;
+    }
+    &mut s.view_mut(space).expect("the view is there: checked above").views.review_mut().file
 }
 
 /// The buffer as the diff's column: the head, then the code view with the find bar floating over it.
@@ -52,7 +55,7 @@ pub fn column<H: ReviewHost>(s: &H, v: &CV<H>, space: &str, p: &'static Pal) -> 
     let content = viewer.build(s, p);
     let find = crate::find::bar(s, v, space, p);
     // A right-click on the file opens "Open in" for the line it is on.
-    col().key("chg-file-col").w_full().grow(1.0).min_w(0.0).min_h(0.0).child(head::<H>(v, p)).child(rune::rule(0.5, p.border).w_full().key("buffer-rule").a11y_hidden()).child(opencode_code_view::find_bar::over(content, find)).on_secondary_press(|s: &mut H, press, tx: &mut Tx| s.open_in_menu_at_pointer([press.x, press.y], tx))
+    col().key("chg-file-col").w_full().grow(1.0).min_w(0.0).min_h(0.0).child(head::<H>(v, p)).child(rune::rule(0.5, p.border).w_full().key("buffer-rule").a11y_hidden()).child(opencode_code_view::find_bar::over(content, find)).on_secondary_press(|s: &mut H, press, tx: &mut Tx| s.open_in_menu(OpenSpot::Pointer, [press.x, press.y], tx))
 }
 
 /// The head: what is open, and the way back.

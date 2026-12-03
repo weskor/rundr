@@ -141,7 +141,7 @@ pub trait PlaybackActs: WalkHost {
     fn walk_act_run(&mut self, id: &str, act: WalkAct, now: f64, tx: &mut Tx) {
         let read = self.walk_is_read();
         let folded = self.view(id).is_some_and(|v| crate::read::rail_folded(v.browse.tree.card_w) || !read);
-        let speaks = self.speech_available();
+        let speaks = self.voice().available;
         let speak_narration = self.settings().speak_narration;
         let Some(v) = self.view_mut(id) else { return };
         if !v.ready_to_read() {
@@ -288,7 +288,7 @@ pub trait PlaybackActs: WalkHost {
     fn walk_code_key(&mut self, size: CodeSize) {
         // The two panes: `=` and `-` move the divider by a twentieth of the card, `\` gives the shares back.
         let stacked = self.change_front().and_then(|id| self.view(id)).is_some_and(crate::play::stacked);
-        let now = self.walk_split().unwrap_or(if stacked { crate::play::SHARE_STACKED } else { crate::play::SHARE });
+        let now = self.around().walk_split.unwrap_or(if stacked { crate::play::SHARE_STACKED } else { crate::play::SHARE });
         self.set_walk_split(match size {
             CodeSize::Grow => Some((now + 0.05).min(0.9)),
             CodeSize::Shrink => Some((now - 0.05).max(0.1)),

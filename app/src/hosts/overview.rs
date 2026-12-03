@@ -1,15 +1,10 @@
-//! The window's side of the Overview (`rundr-feature-overview`): the Change view of a space and the Overview's own state beside it, what the request watcher found, what a row opens in Review, the system's opener and
-//! the scenes' state. Thin verbs on `Rundr` keep the call sites of the command table, the poll and the keys as they were.
+//! The window's side of the Overview (`rundr-feature-overview`): what a row opens in Review and the scenes' state; the views, the request facts, the commands and the opener are `hosts/change.rs`. The system's opener is here. Thin verbs on `Rundr` keep the call sites of the command table, the poll and the keys as they were.
 
 use rundr_feature_review::traits::*;
 use crate::state::Rundr;
-use rundr_change::commitpick::Entry;
-use rundr_explain::forge::{ForgeError, RequestDetails, RequestInfo};
 use rundr_feature_overview::scenes::Scene;
-use rundr_feature_overview::{Facts, OverviewHost, Section, State, keys};
-use rundr_ui::mermaid_view::Panes;
+use rundr_feature_overview::{OverviewHost, OverviewScenes, Section, keys};
 use rune::Tx;
-use std::time::Duration;
 
 #[cfg(test)]
 thread_local! {
@@ -26,57 +21,6 @@ pub fn open_url(url: &str) {
 }
 
 impl OverviewHost for Rundr {
-    type Views = crate::change::views::Views;
-
-    fn change(&self, space: &str) -> Option<&crate::change::ChangeView> {
-        self.changes.get(space)
-    }
-
-    fn overview(&self, space: &str) -> Option<&State> {
-        self.changes.get(space).map(|v| &v.views.overview)
-    }
-
-    fn overview_mut(&mut self, space: &str) -> Option<&mut State> {
-        self.changes.get_mut(space).map(|v| &mut v.views.overview)
-    }
-
-    fn mermaid(&self, space: &str) -> Option<&Panes> {
-        self.changes.get(space).map(|v| &v.views.mermaid)
-    }
-
-    fn commit_rows(&self, space: &str, now_ms: u64) -> Vec<Entry> {
-        let Some(v) = self.changes.get(space) else { return Vec::new() };
-        rundr_feature_review::commitpick::entries(v, now_ms).into_iter().skip(1).filter(|e| rundr_change::since::kind_of_id(&e.id).is_none()).collect()
-    }
-
-    fn request_detail(&self, space: &str) -> Option<Facts<'_>> {
-        Rundr::request_detail(self, space).map(|d| Facts { fetch: &d.fetch, details: d.details.as_ref() })
-    }
-
-    fn request_details_of(&self, space: &str) -> Option<&RequestDetails> {
-        Rundr::request_details_of(self, space)
-    }
-
-    fn request_info(&self, space: &str) -> Option<&RequestInfo> {
-        Rundr::request_info(self, space)
-    }
-
-    fn request_event(&self, space: &str) -> Option<(&str, Duration)> {
-        Rundr::request_event(self, space)
-    }
-
-    fn request_problem(&self, space: &str) -> Option<&ForgeError> {
-        self.requests.problem(space)
-    }
-
-    fn request_given_up(&self, space: &str) -> bool {
-        self.requests.is_given_up(space)
-    }
-
-    fn refresh_requests(&mut self, tx: &mut Tx) {
-        self.run("requests.refresh", serde_json::Value::Null, tx);
-    }
-
     fn goto_thread(&mut self, space: &str, thread: usize, tx: &mut Tx) {
         self.change_goto_thread(space, thread, tx);
     }
@@ -85,22 +29,12 @@ impl OverviewHost for Rundr {
         self.change_pick_source(space, rundr_change::commits::Pick::Commit(sha), tx)
     }
 
-    fn show_mode(&mut self, mode: rundr_change::Mode, tx: &mut Tx) {
-        self.change_mode(mode, tx);
-    }
-
-    fn open_request(&mut self, space: &str, tx: &mut Tx) {
-        self.run("request.open", serde_json::json!({ "space": space }), tx);
-    }
-
     fn open_worktree(&mut self, space: &str, tx: &mut Tx) {
         self.overview_open_worktree(space, tx);
     }
+}
 
-    fn open_url(&mut self, url: &str) {
-        open_url(url);
-    }
-
+impl OverviewScenes for Rundr {
     fn scene_overview(&mut self, scene: Scene) {
         crate::scenes::overview(self, scene);
     }

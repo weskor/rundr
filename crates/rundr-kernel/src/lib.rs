@@ -3,7 +3,7 @@
 //! - [`command`]: what a command is (its name, arguments, where it is listed): the descriptors `app/src/commands.rs` and every feature's `register` use.
 //! - [`clock`]: the clock the paced tools read (a test moves time).
 //! - [`registry`]: what a feature lists itself in, once, from its own `register` function: its commands, palette entries, scenes, stories and `look.sh` area (the window's tables stop growing by hand).
-//! - [`host`]: the traits a feature's own Host trait extends: [`host::Background`] (work off the UI thread, then draw again) and [`host::ShellHost`] (a toast, the test seams), [`host::SceneHost`] (what a scene arranges of the window).
+//! - [`host`]: the traits a feature's own Host trait extends: [`host::Background`] (work off the UI thread, then draw again) and [`host::ShellHost`] (a toast, the test seams), [`host::SceneHost`] (what a scene arranges of the window), [`host::Opener`] (an address that may be opened goes to the system's opener).
 //!
 //! A feature crate depends on this and on no other feature; the window implements the host traits on its state and calls the registration functions.
 

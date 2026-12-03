@@ -1,7 +1,7 @@
 //! The scenes of the Walkthrough (`rundr --scene change-walk…`, `change-read…`, `change-generating` and the others of `look.sh walkthrough`, and the instructions' dialog): each is a variant of the window's state,
-//! which the window builds (`WalkHost::scene`: it owns the model of spaces, the fixtures' views and the request watcher these scenes put data in).
+//! which the window builds (`WalkScenes::scene`: it owns the model of spaces, the fixtures' views and the request watcher these scenes put data in).
 
-use crate::WalkHost;
+use crate::WalkScenes;
 use rundr_kernel::host::SceneHost;
 use rundr_ui::story::Registry;
 
@@ -45,7 +45,7 @@ pub enum Scene {
 }
 
 /// Lists the scenes.
-pub fn register<H: WalkHost + SceneHost>(r: &mut Registry<H>) {
+pub fn register<H: WalkScenes + SceneHost>(r: &mut Registry<H>) {
     r.scene("change-spaces-steps", |s: &mut H| s.scene(Scene::ChangeSpacesSteps));
     r.scene("change-steps", |s: &mut H| s.scene(Scene::ChangeSteps));
     r.scene("change-steps-seen", |s: &mut H| s.scene(Scene::ChangeStepsSeen));

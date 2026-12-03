@@ -1,7 +1,7 @@
 # Automations
 
 An automation is a trigger and an action: **when** something happens (or at a time), **do** something: send a prompt to an agent, run a script, run a command, or show a notification. They replace
-the old per-space "Tell the agent" switches, and follow OpenCode's automations (`packages/schema/src/automation.ts`, `packages/core/src/automation.ts`; MIT, see `THIRD_PARTY_NOTICES.md`): the same
+the old per-space "Tell the agent" switches, and follow OpenCode's automations (`opencode-rune:packages/schema/src/automation.ts`, `opencode-rune:packages/core/src/automation.ts`; MIT, see `THIRD_PARTY_NOTICES.md`): the same
 field names, tags and words, so what an agent knows of OpenCode's automations works here.
 
 The code is the crate `crates/rundr-automations` (no dependency on the app, rune or any UI crate), `crates/rundr-core/src/calls.rs` (the typed calls to herdr-core) and `app/src/automations.rs` (the window's side: it feeds the engine and carries out what it asks).

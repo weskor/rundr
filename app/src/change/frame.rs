@@ -76,7 +76,7 @@ pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>) -> El 
         }
         // The file jump (`space f`) is OpenCode's quick open, over whichever mode is in front.
         if s.changes.review.picker.is_open() {
-            rundr_feature_review::filejump::palette(s, v, p, super::dialogs::window(s), layer);
+            rundr_feature_review::filejump::palette(s, v, p, crate::views::dialogs::window(s), layer);
         }
     }
     card::area("change", p).child(card)

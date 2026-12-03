@@ -202,6 +202,6 @@ fn with_the_setting_off_no_snapshot_is_taken_and_a_space_on_another_machine_has_
 #[test]
 fn the_overviews_commit_list_does_not_list_the_snapshot_sources_as_commits() {
     let s = scene("since-overview", "since-menu");
-    let rows = rundr_feature_overview::OverviewHost::commit_rows(&s, "sp1", rundr_core::model::now_ms());
+    let rows = rundr_feature_overview::view::commit_rows(&s, s.changes.views.get("sp1").unwrap());
     assert!(!rows.is_empty() && rows.iter().all(|e| rundr_change::since::kind_of_id(&e.id).is_none()), "{:?}", rows.iter().map(|e| &e.subject).collect::<Vec<_>>());
 }

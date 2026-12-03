@@ -13,6 +13,7 @@
 //! - [`tab_preview`] and [`preview`]: the machine that decides when a tab's hover card shows, and the card.
 //! - [`empty`]: the composed card of an empty window or tab, its launcher rows, and the empty pane's note.
 //! - [`skeleton`]: the placeholder rows of a list that is loading.
+//! - [`window`]: what a feature asks the window to start or keep (`Commands`, `Effects`).
 //! - [`post`]: the way back to the window's thread from a thread of a feature's own (`Post`, `Then`, `Work`).
 //! - [`story`]: what a feature needs to list one of the playground's stories (`Story`, `Ctx`) and the `Registry` that carries them.
 //! - [`pane`]: a pane card's chrome: the 24 pt header (title, mark, hover-revealed actions) and the seam between two cards with OpenCode's resize pill.
@@ -50,6 +51,7 @@ pub mod tab_preview;
 pub mod theme;
 pub mod tokens;
 pub mod widgets;
+pub mod window;
 
 #[cfg(test)]
 mod tab_preview_tests;

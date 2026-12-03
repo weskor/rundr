@@ -1,7 +1,7 @@
 //! The person's own instructions for a walkthrough, in the window (`rundr_explain::instructions` is what they are and how they are kept).
 //!
 //! - **Where they are written.** Globally in the Settings page (`settings.json`'s `explain_instructions`, Walkthrough section), and per repository
-//!   in a dialog (`change::dialogs::instructions`) that the space menu's "Walkthrough instructions for this repository…", the Overview's "⋯" menu and the
+//!   in a dialog (drawn here) that the space menu's "Walkthrough instructions for this repository…", the Overview's "⋯" menu and the
 //!   palette's `change.instructions` open. The repository's text is rundr's own state, `$RUNDR_HOME/explain/instructions/<repoKey>.md`; nothing is ever read
 //!   from a file inside the reviewed repository.
 //! - **Which applies.** The repository's own where it has any, else the global text, else none (`instructions::applying`). A run reads that from
@@ -39,7 +39,7 @@ pub const MENU_LABEL: &str = "Walkthrough instructions for this repository\u{202
 pub trait InstructionsActs: WalkHost {
     /// The key of the repository `space` is in, where it is on this computer and in one: from its loaded view, else from the sidebar's reading of its folder.
     fn instructions_repo(&self, space: &str) -> Option<String> {
-        if self.change_is_remote(space) {
+        if self.place(space) == Place::Remote {
             return None;
         }
         let loaded = self.view(space).and_then(|v| v.all_ref().subject.change.as_ref()).map(|c| c.repo_key.clone());
@@ -85,11 +85,11 @@ pub trait InstructionsActs: WalkHost {
 
     /// `change.instructions`: the dialog for the repository of `space` (default: the selected one).
     fn open_instructions(&mut self, space: Option<String>, tx: &mut Tx) -> Result<(), String> {
-        let id = space.or_else(|| self.active_space()).ok_or("no space to write instructions for")?;
-        if !self.space_exists(&id) {
+        let id = space.or_else(|| self.around().selected.map(str::to_owned)).ok_or("no space to write instructions for")?;
+        if self.place(&id) == Place::Gone {
             return Err(format!("no space {id:?}"));
         }
-        if self.change_is_remote(&id) {
+        if self.place(&id) == Place::Remote {
             return Err("this space is on another machine: its repository is not on this computer".into());
         }
         let key = self.instructions_repo(&id).ok_or("this space is not in a git repository on this computer")?;

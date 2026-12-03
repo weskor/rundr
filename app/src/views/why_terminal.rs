@@ -5,7 +5,7 @@
 use rundr_automations::why::Diagnosis;
 
 use rundr_ui::dialog::{self, Spec, cancel, primary};
-use crate::change::dialogs::window;
+use crate::views::dialogs::window;
 use rundr_ui::dialog::focusable;
 use crate::state::Rundr;
 use crate::why_panel::Panel;

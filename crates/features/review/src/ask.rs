@@ -36,8 +36,7 @@ pub trait AskActs: ReviewHost {
     /// `a` and the button: the prompt for the lines the view's mode names, or a toast that says why not.
     fn change_ask_open(&mut self, id: &str, tx: &mut Tx) {
         let Some(v) = self.view(id) else { return };
-        let read = self.walk_is_read();
-        let read_line = self.read_cursor_line();
+        let WalkRead { reading: read, line: read_line } = self.walk_read();
         let found = match v.mode {
             Mode::Review if v.writing.panel != Panel::None || v.browse.buffer.is_some() => Err("Close the list or the file to ask about a line of the diff.".to_owned()),
             Mode::Review => v.ask_review(),

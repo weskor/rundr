@@ -56,7 +56,12 @@ pub fn words(kind: Kind) -> &'static str {
     }
 }
 
-/// `14:02` (`at`, the snapshot's time as the person reads it: `clock` of the window) and what the snapshot was for: "since 14:02, when the agent stopped".
+/// The time of a snapshot as the person reads it: local, and in UTC at a fixed hour in a scene (which reads the same on every machine and every day).
+pub fn clock(at: u64, seams: bool) -> String {
+    if seams { snapshot::clock_text(at, at, true) } else { snapshot::clock_text(at, rundr_core::model::now_ms(), false) }
+}
+
+/// `14:02` (`at`, the snapshot's time as the person reads it: `clock`) and what the snapshot was for: "since 14:02, when the agent stopped".
 pub fn when_text(kind: Kind, at: &str) -> String {
     match kind {
         Kind::Stopped => format!("since {at}, when the agent stopped"),

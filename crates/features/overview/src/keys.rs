@@ -4,7 +4,7 @@
 
 use crate::checks::{check_key, checks_collapsed, commit_key, listed};
 use crate::state::{Item, SCROLL, STEP, Section};
-use crate::OverviewHost;
+use crate::{OverviewHost, Pages};
 use rundr_change::Mode;
 use rundr_change::safe::{Link, open_rule};
 use rundr_settings::seq::Act;
@@ -12,10 +12,10 @@ use rune::Tx;
 
 /// How many threads, checks and commits the page lists for the space (none of the checks while they are collapsed to their summary).
 pub fn counts<H: OverviewHost>(s: &H, id: &str) -> (usize, usize, usize) {
-    let threads = s.change(id).map_or(0, |v| v.all_ref().discuss.list.len());
+    let threads = s.view(id).map_or(0, |v| v.all_ref().discuss.list.len());
     let opened = s.overview(id).is_some_and(|o| o.checks_open);
-    let checks = s.request_details_of(id).filter(|d| !checks_collapsed(d, opened)).map_or(0, |d| d.checks.len());
-    let commits = s.change(id).map_or(0, |v| v.all_ref().subject.commits.list.len());
+    let checks = s.request(id).details.filter(|d| !checks_collapsed(d, opened)).map_or(0, |d| d.checks.len());
+    let commits = s.view(id).map_or(0, |v| v.all_ref().subject.commits.list.len());
     (threads, checks, commits)
 }
 
@@ -63,7 +63,7 @@ fn row_key<H: OverviewHost>(s: &H, id: &str, item: Item) -> Option<String> {
     match item {
         Item::Thread(i) => Some(rundr_change::ids::thread_key(i)),
         Item::Check(i) => Some(check_key(i)),
-        Item::Commit(i) => s.change(id)?.all_ref().subject.commits.list.get(i).map(|c| commit_key(rundr_change::commits::short(&c.sha))),
+        Item::Commit(i) => s.view(id)?.all_ref().subject.commits.list.get(i).map(|c| commit_key(rundr_change::commits::short(&c.sha))),
     }
 }
 
@@ -198,7 +198,7 @@ pub fn goto<H: OverviewHost>(s: &mut H, id: &str, section: Section, tx: &mut Tx)
 /// Makes a jump that was asked for before the page was drawn, once its layout has settled (the section is where it was on the frame before:
 /// the first frames of a page of Markdown have not measured it all). Whether anything changed, which asks for the frame that makes it.
 pub fn poll<H: OverviewHost>(s: &mut H, id: &str, tx: &mut Tx) -> bool {
-    if s.change(id).is_none_or(|v| v.mode != Mode::Overview) {
+    if s.view(id).is_none_or(|v| v.mode != Mode::Overview) {
         return false;
     }
     let Some(o) = s.overview_mut(id) else { return false };
@@ -219,11 +219,11 @@ pub fn perform<H: OverviewHost>(s: &mut H, id: &str, item: Item, tx: &mut Tx) {
     match item {
         Item::Thread(n) => {
             // The page lists the threads unresolved first (`Threads::listed`): the n-th row is that thread.
-            let Some(t) = s.change(id).and_then(|v| v.all_ref().discuss.listed().get(n).copied()) else { return };
+            let Some(t) = s.view(id).and_then(|v| v.all_ref().discuss.listed().get(n).copied()) else { return };
             s.goto_thread(id, t, tx);
         }
         Item::Check(i) => {
-            let Some(details) = s.request_details_of(id) else { return };
+            let Some(details) = s.request(id).details else { return };
             let (host, check) = (details.host.clone(), listed(details).into_iter().nth(i));
             let Some(check) = check else { return };
             match check.link() {
@@ -232,11 +232,11 @@ pub fn perform<H: OverviewHost>(s: &mut H, id: &str, item: Item, tx: &mut Tx) {
             }
         }
         Item::Commit(i) => {
-            let Some(sha) = s.change(id).and_then(|v| v.all_ref().subject.commits.list.get(i)).map(|c| c.sha.clone()) else { return };
+            let Some(sha) = s.view(id).and_then(|v| v.all_ref().subject.commits.list.get(i)).map(|c| c.sha.clone()) else { return };
             // Review first: the commit's own view takes the mode it finds.
-            s.show_mode(Mode::Review, tx);
+            s.change_mode(Mode::Review, tx);
             if let Err(message) = s.pick_commit(id, sha, tx) {
-                s.show_mode(Mode::Overview, tx);
+                s.change_mode(Mode::Overview, tx);
                 s.toast("Commits", &message, false);
             }
         }

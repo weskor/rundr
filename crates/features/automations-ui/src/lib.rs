@@ -39,6 +39,7 @@ use opencode_ui::popup::{Menu, PopupHost};
 use rundr_automations::engine::{Engine, Output};
 use rundr_settings::SettingsHost;
 use rundr_ui::dialog::DialogHost;
+use rundr_ui::window::Commands;
 use rune::{TextEdit, Tx};
 
 /// What a menu's pick does once a row is chosen (or the menu closed).
@@ -48,8 +49,8 @@ pub type Pick = Box<dyn FnOnce(&mut dyn AutosHost, Option<&str>, &mut Tx)>;
 pub type Later = Box<dyn FnOnce(&mut dyn AutosHost, &mut Tx) + Send>;
 
 /// What the page asks of the window: its own state, the engine the window drives, the loop that carries the engine's answers out, the menus, the toast and the few things of
-/// the window around it (which space, which terminals are live, what can be started).
-pub trait AutosHost: SettingsHost + DialogHost {
+/// the window around it (which space, which terminals are live, what can be started). The window's own command by name (`space.select`, `agent.focus`) is `rundr_ui::window::Commands::run`.
+pub trait AutosHost: SettingsHost + DialogHost + Commands {
     /// The page's state, which the window owns.
     fn autos(&self) -> &Page;
 
@@ -93,8 +94,6 @@ pub trait AutosHost: SettingsHost + DialogHost {
     /// The "What rundr sees in this terminal" panel for the terminal at `address`.
     fn why_open(&mut self, address: &str, tx: &mut Tx);
 
-    /// The window's own command, by name (`space.select`, `agent.focus`).
-    fn run(&mut self, command: &str, args: serde_json::Value, tx: &mut Tx);
 
     /// The Settings page leaves when this page opens (one page is in front).
     fn leave_other_pages(&mut self);

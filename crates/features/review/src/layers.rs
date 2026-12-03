@@ -119,7 +119,7 @@ pub trait LayersActs: ReviewHost {
             self.change_ask_cancel(tx);
             return true;
         }
-        let overview_cursor = self.overview_has_cursor(&id);
+        let overview_cursor = self.view(&id).is_some_and(|v| v.views.overview_has_cursor());
         let Some(v) = self.view_mut(&id) else { return false };
         if v.writing.compose.is_some() {
             self.change_compose_cancel(tx);
@@ -135,7 +135,7 @@ pub trait LayersActs: ReviewHost {
             self.change_search_cancel(tx);
         } else if v.mode == rundr_change::Mode::Overview && overview_cursor {
             // The cursor on a check or a commit lets go, and `j` and `k` scroll the page again.
-            self.clear_overview_cursor(&id);
+            v.views.clear_overview_cursor();
         } else {
             return false;
         }

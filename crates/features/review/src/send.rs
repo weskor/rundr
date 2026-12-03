@@ -38,7 +38,7 @@ pub trait SendActs: ReviewHost {
     fn send_plan(&self, space: &str, again: &[String], with_worktree: bool) -> Option<ReviewPlan> {
         let all = self.view(space)?.all_ref();
         let (change, index) = (all.subject.change.as_ref()?, all.subject.index.as_ref()?);
-        let details = self.request_details_of(space)?;
+        let details = self.request(space).details?;
         let worktree = if with_worktree { uncommitted_notes(&rundr_settings::home_dir().join("explain"), all) } else { Vec::new() };
         let own = all.writing.notes.file();
         let commits = all.writing.notes.foreign();
@@ -55,8 +55,9 @@ pub trait SendActs: ReviewHost {
         if !v.on_range() {
             return no("Sending is from All changes, the whole range: choose it first");
         }
-        let details = self.request_details_of(space);
-        let forge = details.map(|d| d.forge).or_else(|| self.request_info(space).map(|i| i.forge));
+        let facts = self.request(space);
+        let details = facts.details;
+        let forge = details.map(|d| d.forge).or_else(|| facts.info.map(|i| i.forge));
         match forge {
             None => {}
             Some(Forge::Github) => return no("Sending reviews is for GitLab: this request is on GitHub"),
@@ -64,7 +65,7 @@ pub trait SendActs: ReviewHost {
         }
         let Some(d) = details else {
             use rundr_change::request::Fetch;
-            return match (self.request_fetch(space), self.request_info(space)) {
+            return match (facts.fetch, facts.info) {
                 (Some(Fetch::Failed(why)), _) => Some(Ready::No(format!("The request could not be read: {why}"))),
                 (Some(Fetch::Loading), _) | (_, Some(_)) => no("Reading the request\u{2026}"),
                 _ if !self.settings().watch_requests => no("Watching requests is off and this request has not been read: Refresh in the Overview reads it"),
@@ -86,12 +87,12 @@ pub trait SendActs: ReviewHost {
 
     /// Asks for what the button needs to know when a panel that has it opens: the request, read once. Reading only.
     fn change_send_wants(&mut self, space: &str) {
-        if !self.settings().allow_posting || self.scene_run() {
+        if !self.settings().allow_posting || self.around().scene {
             return;
         }
-        let unread = self.request_details_of(space).is_none() && self.request_fetch(space).is_none_or(|f| matches!(f, rundr_change::request::Fetch::Idle | rundr_change::request::Fetch::Empty));
-        self.want_request_details(space, unread);
-        self.poll_request_details();
+        let facts = self.request(space);
+        let unread = facts.details.is_none() && facts.fetch.is_none_or(|f| matches!(f, rundr_change::request::Fetch::Idle | rundr_change::request::Fetch::Empty));
+        self.read_request_details(space, unread);
     }
 
     /// `change.send` and the button: opens the preview, and nothing else. An error says why it did not.
@@ -159,8 +160,12 @@ pub trait SendActs: ReviewHost {
         let send = self.review_mut().send.as_mut()?;
         send.phase = Phase::Working { progress: Progress::Checking, cancel: cancel.clone() };
         let (space, plan, expect) = (send.space.clone(), send.plan.clone(), send.expect.clone());
-        let top = self.request_top(&space).unwrap_or_else(|| PathBuf::from(self.folder_for(&space)));
-        let origin = self.request_origin(&space);
+        let facts = self.request(&space);
+        let top = match (self.place(&space), facts.top) {
+            (Place::Here, Some(top)) => PathBuf::from(if top.is_empty() { self.folder_for(&space) } else { top.to_owned() }),
+            _ => PathBuf::from(self.folder_for(&space)),
+        };
+        let origin = facts.origin.cloned();
         Some((space, Job { top, origin, number: plan.number, plan, expect_head: expect, cancel }))
     }
 

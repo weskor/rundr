@@ -265,7 +265,7 @@ pub struct Rundr {
     pub oc: crate::change::host::OcHost,
     /// The Files panes of the spaces that have one open, and what decodes their pictures (`files`).
     pub files: rundr_feature_files::Files,
-    /// The keys help's search field (the Changes view's help is a list that is found in by typing: `change::dialogs`).
+    /// The keys help's search field (the Changes view's help is a list that is found in by typing: `views::dialogs`).
     pub help_search: rune::TextEdit,
     /// The drags of tabs and panes: the machine, and where the last layout put what a drop can land on (`drag`).
     pub drag: crate::drag::Drags,

@@ -7,7 +7,7 @@ use crate::machine_add::target::State;
 use crate::overlay::machine::Kind;
 use crate::state::{Overlay, Rundr};
 use rundr_ui::dialog::{self, Spec, cancel, primary};
-use crate::change::dialogs::window;
+use crate::views::dialogs::window;
 use rundr_ui::dialog::focusable;
 use rundr_ui::buttons::{ghost_button, text_button};
 use rundr_ui::theme;
@@ -34,11 +34,11 @@ pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>) {
     for o in s.overlays.iter() {
         match o {
             Overlay::Palette => palette::build(s, k, layer),
-            Overlay::Help => layer.extend(crate::change::dialogs::help(s, rundr_feature_review::pal(s))),
+            Overlay::Help => layer.extend(crate::views::dialogs::help(s, rundr_feature_review::pal(s))),
             Overlay::Machines => layer.extend(machines(s, theme::pal(k.dark))),
             Overlay::AddMachine => layer.extend(add_machine(s, theme::pal(k.dark))),
-            Overlay::Confirm { title, detail, action, command, args } => layer.extend(crate::change::dialogs::confirm(s, theme::pal(k.dark), title, detail, action, command, args)),
-            Overlay::Prompt { title, hint, command, args } => layer.extend(crate::change::dialogs::prompt(s, theme::pal(k.dark), title, hint, command, args)),
+            Overlay::Confirm { title, detail, action, command, args } => layer.extend(crate::views::dialogs::confirm(s, theme::pal(k.dark), title, detail, action, command, args)),
+            Overlay::Prompt { title, hint, command, args } => layer.extend(crate::views::dialogs::prompt(s, theme::pal(k.dark), title, hint, command, args)),
             Overlay::Instructions { repo_key, name } => layer.extend(rundr_feature_walkthrough::instructions::dialog(s, rundr_feature_review::pal(s), repo_key, name)),
             Overlay::SendReview => layer.extend(rundr_feature_review::sendview::dialog(s, rundr_feature_review::pal(s))),
             Overlay::PasteGuard => layer.extend(rundr_feature_terminal_safety::paste_dialog(s, theme::pal(k.dark))),
@@ -278,7 +278,7 @@ fn add_machine(s: &Rundr, p: &'static Pal) -> Vec<El> {
 
 // ---- confirm and prompt ------------------------------------------------------------
 //
-// Drawn by `change::dialogs` (OpenCode's `DialogSize::Normal` preset), whichever Changes view is chosen; what they do is here.
+// Drawn by `views::dialogs` (OpenCode's `DialogSize::Normal` preset), whichever Changes view is chosen; what they do is here.
 
 impl Rundr {
     pub(crate) fn commit_prompt(&mut self, command: &str, args: &Value, tx: &mut Tx) {

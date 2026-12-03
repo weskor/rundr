@@ -28,7 +28,7 @@ pub trait TreeActs: ReviewHost {
             return None;
         }
         let pref = self.change_ui(space).map_or(Pref::Auto, |c| c.tree);
-        layout(v.browse.tree.card_w, self.tree_width(), pref)
+        layout(v.browse.tree.card_w, self.around().tree_width, pref)
     }
 
     /// The Change view's width, as laid out.

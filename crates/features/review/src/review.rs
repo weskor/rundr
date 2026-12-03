@@ -41,7 +41,7 @@ const SOURCE_WEIGHT: f32 = opencode_ui::style::UI_MED.weight;
 /// Whether the window is under the breakpoint: the view's window is its card, the sidebar and the card's margins either side; before the first layout it is not known,
 /// so wide.
 pub fn narrow<H: ReviewHost>(s: &H, v: &CV<H>) -> bool {
-    v.browse.tree.card_w > 0.0 && v.browse.tree.card_w + 2.0 * space::INSET + s.sidebar_taken() < NARROW
+    v.browse.tree.card_w > 0.0 && v.browse.tree.card_w + 2.0 * space::INSET + s.around().sidebar_taken < NARROW
 }
 
 /// Whether the tree is open as a sheet over the diff: the window is narrow and the person opened it (the toggle, `space t`, `space o`).

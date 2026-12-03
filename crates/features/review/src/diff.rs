@@ -36,7 +36,10 @@ fn doc<'a, H: ReviewHost>(s: &'a H, space: &str) -> &'a opencode_code_view::diff
 }
 
 fn doc_mut<'a, H: ReviewHost>(s: &'a mut H, space: &str) -> &'a mut opencode_code_view::diff::DiffDocState {
-    s.code_doc_mut(space)
+    if s.view(space).is_none() {
+        return &mut s.review_mut().code_none;
+    }
+    &mut s.view_mut(space).expect("the view is there: checked above").views.review_mut().doc
 }
 
 /// The diff of the view of `space`, as the column of the code: the code view and the find bar floating over it.
@@ -99,7 +102,7 @@ pub fn column<H: ReviewHost>(s: &H, v: &CV<H>, space: &str, p: &'static Pal) -> 
     let content = viewer.build(s, p);
     let find = crate::find::bar(s, v, space, p);
     // A right-click on the code opens "Open in" for the file and line it is on (a file's header has its own, for its file).
-    col().key("chg-diff-col").w_full().grow(1.0).min_w(0.0).min_h(0.0).child(opencode_code_view::find_bar::over(content, find)).on_secondary_press(|s: &mut H, press, tx: &mut Tx| s.open_in_menu_at_pointer([press.x, press.y], tx))
+    col().key("chg-diff-col").w_full().grow(1.0).min_w(0.0).min_h(0.0).child(opencode_code_view::find_bar::over(content, find)).on_secondary_press(|s: &mut H, press, tx: &mut Tx| s.open_in_menu(OpenSpot::Pointer, [press.x, press.y], tx))
 }
 pub trait DiffActs: ReviewHost {
     /// A press on a separator's button or words: what opens is the model's (`reveals`, which the code view is then told: see `code_sync`), as it is for a bar.

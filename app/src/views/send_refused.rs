@@ -10,7 +10,7 @@ use rundr_automations::explicit::Answer;
 use rundr_automations::gate::{self, Cause};
 
 use rundr_ui::dialog::{self, Spec, cancel, primary};
-use crate::change::dialogs::window;
+use crate::views::dialogs::window;
 use rundr_ui::dialog::focusable;
 use rundr_ui::buttons::ghost_button;
 use crate::state::Rundr;

@@ -72,7 +72,7 @@ fn folded_head<H: WalkHost>(s: &H, v: &CV<H>, p: &'static Pal, layer: &mut Vec<E
 
 /// The speaker: speak this step (where the system speaks). A press leaves the keys with the view.
 fn speaker<H: WalkHost>(s: &H, v: &CV<H>, p: &Pal) -> Option<El> {
-    s.speech_supported().then(|| {
+    s.voice().supported.then(|| {
         let speaking = v.lesson.walk.playing;
         let label = if speaking { "Pause narration" } else { "Speak this step" };
         let b = icon_button(p, "read-speak", if s.settings().speak_narration { &rundr_ui::icons::SPEAKER } else { &rundr_ui::icons::SPEAKER_MUTED }, label, 28.0, speaking).on_press_tx(|s: &mut H, tx: &mut Tx| {
@@ -115,7 +115,7 @@ fn step_page<H: WalkHost>(s: &H, v: &CV<H>, p: &'static Pal, space: &str) -> El 
 fn head<H: WalkHost>(s: &H, v: &CV<H>, p: &Pal, space: &str, n: usize, step: &Step, width: f32) -> El {
     let nk = kit(p);
     let word = v.lesson.walk.word();
-    let lit = if s.speech_available() && v.lesson.walk.playing { usize::try_from(word).ok().and_then(|i| v.lesson.walk.schedule().and_then(|sc| sc.words.get(i))) } else { None };
+    let lit = if s.voice().available && v.lesson.walk.playing { usize::try_from(word).ok().and_then(|i| v.lesson.walk.schedule().and_then(|sc| sc.words.get(i))) } else { None };
     // A run of the narration that starts at `offset` in it.
     let paragraph = |run: &str, offset: usize, key: String| {
         let lit = lit.map(|w| w.range.clone()).filter(|r| r.start >= offset && r.end <= offset + run.len()).map(|r| r.start - offset..r.end - offset);

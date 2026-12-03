@@ -26,7 +26,11 @@ fn model_ref<H: ReviewHost>(s: &H) -> &Model {
 }
 
 fn model_mut<H: ReviewHost>(s: &mut H) -> &mut Model {
-    s.tree_model_mut()
+    let id = s.change_front().map(str::to_owned).filter(|id| s.view(id).is_some());
+    match id {
+        Some(id) => &mut s.view_mut(&id).expect("the view is there: checked above").browse.tree.model,
+        None => &mut s.review_mut().tree_none,
+    }
 }
 
 /// What the rows know that the model does not.

@@ -13,6 +13,7 @@ rundr-core.workspace = true
 rundr-explain.workspace = true
 rundr-kernel.workspace = true
 rundr-settings.workspace = true
+serde_json.workspace = true
 rundr-ui.workspace = true
 rune.workspace = true
 rune-kit = { workspace = true, features = ["markdown"] }

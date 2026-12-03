@@ -61,7 +61,7 @@ pub trait RefreshActs: ReviewHost {
 
     /// Resolves the worktree's range again, off the UI thread, for a view that has one pinned.
     fn change_check_newer(&mut self, space: &str) {
-        if self.scene_run() {
+        if self.around().scene {
             return;
         }
         let Some((folder, load_id)) = self.begin_check_newer(space) else { return };
@@ -108,7 +108,7 @@ pub trait RefreshActs: ReviewHost {
         let space = self.change_front().map(str::to_owned).ok_or("no Change view is shown")?;
         let folder = PathBuf::from(self.folder_for(&space));
         let root = rundr_settings::home_dir().join("explain");
-        let load_id = *self.loads_mut() + 1;
+        let load_id = self.next_load();
         let Some(v) = self.change_all_mut(&space).filter(|v| v.ready_to_read()) else { return Err("the change is not loaded".into()) };
         if drift::step(&mut v.subject.range, Event::Refresh).contains(&Effect::Declined) {
             return Err("there are no newer commits to refresh to".into());
@@ -120,7 +120,6 @@ pub trait RefreshActs: ReviewHost {
         // The refresh replaces a look that is out: its answer is dropped on the new load id, and the machine no longer waits for it.
         v.subject.load_id = load_id;
         drop(v.subject.worktree.look.send(rundr_change::uncommitted::look::Event::Moved { load_id }));
-        *self.loads_mut() = load_id;
         Ok(Refresh { space, load_id, folder, root })
     }
 

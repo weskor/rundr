@@ -7,7 +7,7 @@ use rune::{El, Tx, col, text};
 use rune_kit::TextArea;
 use rundr_ui::dialog::{self, Spec, cancel, focusable, primary};
 
-use crate::change::dialogs::window;
+use crate::views::dialogs::window;
 use crate::state::Rundr;
 
 /// The dialog, or nothing when no edit is open.

@@ -3280,6 +3280,7 @@ dependencies = [
  "rundr-explain",
  "rundr-settings",
  "rundr-testkit",
+ "rune",
  "rune-kit",
  "serde",
  "tempfile",
@@ -3407,6 +3408,7 @@ dependencies = [
  "rune",
  "rune-kit",
  "rune-theme-opencode",
+ "serde_json",
 ]
 
 [[package]]
@@ -3591,6 +3593,7 @@ dependencies = [
  "rune-kit",
  "rune-parts",
  "rune-theme-opencode",
+ "serde_json",
 ]
 
 [[package]]

@@ -1,6 +1,6 @@
-//! The window's dialogs in OpenCode's presets (`opencode_ui::dialog::DialogSize`; the anatomy is [`rundr_ui::dialog`]'s): "Replace walkthrough?" and every other confirmation
-//! the window asks (whichever Changes view is chosen), the rename prompt, the keys help, the walkthrough instructions, "Ask the agent" and "Which agent?", the summary,
-//! and the preview of a review before it is sent. What each does is in the model: the same state, the same commands and the same keys whatever draws them.
+//! The window's dialogs in OpenCode's presets (`opencode_ui::dialog::DialogSize`; the anatomy is [`rundr_ui::dialog`]'s): "Replace walkthrough?" and every other confirmation the window asks, the
+//! rename prompt and the keys help. They are the window's, not a view's: whichever view is chosen (or none) draws the same dialog, and what each does is the command or the overlay it names. The
+//! dialogs of a feature (the walkthrough's instructions, "Ask the agent", the summary, the review being sent) are drawn by the feature's own crate.
 
 use rundr_ui::dialog::{self, Spec, cancel, focusable, primary};
 use crate::overlay::machine::Kind;
@@ -131,5 +131,3 @@ pub fn help(s: &Rundr, p: &'static Pal) -> Vec<El> {
         .button(focusable(p, cancel(p, "help-close", "Close", |s: &mut Rundr| s.cancel_overlay(Kind::Help))));
     dialog::layer(s, p, window(s), spec)
 }
-
-// ---- the walkthrough instructions -------------------------------------------------------------------------------------------------------------

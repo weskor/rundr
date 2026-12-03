@@ -76,7 +76,7 @@ pub fn geo<H: WalkHost>(s: &H, v: &CV<H>, n: usize) -> Geo {
     let w = if v.views.walk().main_w > 0.0 { v.views.walk().main_w } else if v.browse.tree.card_w > 0.0 { v.browse.tree.card_w } else { 1000.0 };
     let h = if v.views.walk().main_h > 0.0 { v.views.walk().main_h } else { 600.0 };
     let stacked = stacked(v);
-    let share = s.walk_split().unwrap_or(if stacked { SHARE_STACKED } else { SHARE });
+    let share = s.around().walk_split.unwrap_or(if stacked { SHARE_STACKED } else { SHARE });
     let words = v.steps().get(n).map_or("", |st| st.narration.as_str());
     // Side by side the left pane is what the code leaves; stacked it is the card's width.
     let side_code = (share * w).clamp(RIGHT_MIN, (w - LEFT_MIN).max(RIGHT_MIN));
@@ -340,7 +340,7 @@ fn capsule<H: WalkHost>(s: &H, v: &CV<H>, p: &'static Pal, n: usize) -> El {
         .child(scrub::<H>(v, p, &totals, n))
         .child(time)
         .child(speed(s, v, p));
-    if s.speech_supported() {
+    if s.voice().supported {
         let speaking = s.settings().speak_narration;
         let tip = if speaking { "Mute narration" } else { "Speak narration" };
         let b = icon_button(p, "walk-mute", if speaking { &rundr_ui::icons::SPEAKER } else { &rundr_ui::icons::SPEAKER_MUTED }, tip, 28.0, false).on_press_tx(|s: &mut H, tx: &mut Tx| {

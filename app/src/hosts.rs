@@ -3,6 +3,7 @@
 //!
 //! The window also builds the [`Registry`] the features list their commands and palette entries in (`registry`), once.
 
+mod change;
 mod dialog;
 mod dictation;
 mod automations;

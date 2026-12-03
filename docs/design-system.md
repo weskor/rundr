@@ -288,7 +288,7 @@ A terminal app pays for chrome in rows, so the language bends where it would cos
 | Panels | panes stay a tiling tree of cards; no 800 pt side panel, no 696 pt column in a terminal |
 | Selection, find | the terminal's own washes (`look::terminal_theme_of`) |
 
-The grid size is told to the program once when the view first fills its card and again only when the card's size or the inset or the font change (`rundr-term/tests/element.rs`).
+The grid size is told to the program once when the view first fills its card and again only when the card's size or the inset or the font change (`crates/rundr-term/tests/all/element.rs`).
 
 ## Themes
 
