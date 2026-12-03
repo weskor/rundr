@@ -271,7 +271,7 @@ impl ChangeView {
 impl Rundr {
     /// The kit's disclosure spring: what the stage glides on.
     fn pan_spring(&self) -> Spring {
-        crate::theme::kit(self.dark()).motion.disclosure
+        rundr_ui::theme::kit(self.dark()).motion.disclosure
     }
 
     /// Hands `go` to the stage's scroll viewport.

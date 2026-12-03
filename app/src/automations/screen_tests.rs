@@ -2,7 +2,7 @@
 //! The screens are the scene agent's (`scenes/agent.rs`), a reconstruction of Claude Code's; the pure table has its own tests of every pattern and every known input line.
 
 use super::screen_of;
-use crate::scenes::agent::SceneAgent;
+use rundr_automations::scene_agent::SceneAgent;
 use rundr_automations::screen::{self, Kind, Verdict};
 use rundr_term::snapshot_of;
 

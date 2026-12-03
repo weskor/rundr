@@ -9,7 +9,7 @@ use crate::change::Entry;
 use crate::space_colors;
 use crate::spaces::{self, Placed, Request, Tail};
 use crate::state::Rundr;
-use crate::theme;
+use rundr_ui::theme;
 use rune::{Cursor, El, Tx, col, el, row, text};
 use rune_kit::Kit;
 use rune_theme_opencode::icons as ic;
@@ -21,7 +21,7 @@ use serde_json::{Value, json};
 pub(super) fn head(cx: &Ctx) -> El {
     let (s, k) = (cx.s, cx.k);
     let new = small_action(k, &ic::PLUS, "New space", "space-new", super::run("space.new"));
-    Head::new("spaces-head", "Spaces").action(crate::views::tip_keys(&s.keymap, new, "New space", Some("space.new"))).build(k)
+    Head::new("spaces-head", "Spaces").action(rundr_settings::keys::tip_keys(&s.keymap, new, "New space", Some("space.new"))).build(k)
 }
 
 /// The rail's head: New space, under the toggle above it (the toggle is in the head row on a rail that the traffic lights fill).
@@ -32,7 +32,7 @@ pub(super) fn rail_head(cx: &Ctx, lights: bool) -> El {
     if lights {
         tools = tools.child(super::toggle(s, k));
     }
-    row().key("spaces-head").w_full().h(space::H_SEARCH).center().child(tools.child(crate::views::tip_keys(&s.keymap, new, "New space", Some("space.new"))))
+    row().key("spaces-head").w_full().h(space::H_SEARCH).center().child(tools.child(rundr_settings::keys::tip_keys(&s.keymap, new, "New space", Some("space.new"))))
 }
 
 /// A space's row as a place a tab can be dropped, and a space can be moved to (`drag`): the sidebar says it built the row, and layout says where it is.
@@ -126,12 +126,12 @@ fn space_row(cx: &Ctx, items: &[spaces::Item], p: Placed, movable: bool, epoch: 
     let tail = items[p.item].info.map(|info| spaces::tail(info, p.tree, &name)).unwrap_or_default();
     let top = cx.space_status.get(&id).copied().unwrap_or_default();
     // An automation typed into one of its agents' terminals and the line is not yet dealt with: a clock where nothing more urgent is (which and when are in the tooltip).
-    let waiting: Vec<String> = cx.agents.iter().filter(|a| a.space == id).filter_map(|a| s.autos_mark_words(&a.address)).collect();
+    let waiting: Vec<String> = cx.agents.iter().filter(|a| a.space == id).filter_map(|a| rundr_feature_automations_ui::autos_mark_words(s, &a.address)).collect();
     let mark = match top {
         "blocked" => Mark::Dot(cx.st.blocked),
         "done" => Mark::Dot(cx.st.done),
         "working" => Mark::Busy,
-        _ if !waiting.is_empty() => Mark::Glyph(&crate::icons::CLOCK, tokens::colors(k.dark).warning),
+        _ if !waiting.is_empty() => Mark::Glyph(&rundr_ui::icons::CLOCK, tokens::colors(k.dark).warning),
         _ => counts(&tail),
     };
     let mut tip = vec![name.clone()];
@@ -165,7 +165,7 @@ fn space_row(cx: &Ctx, items: &[spaces::Item], p: Placed, movable: bool, epoch: 
     if s.drag.state.dragging_space() == Some(id.as_str()) {
         e = e.opacity(0.35).cursor(Cursor::Grabbing);
     }
-    space_menu(crate::views::tip(drop_row(s, e, &id, movable), &tip.join("\n")), id, request.is_some_and(|r| r.url.is_some()))
+    space_menu(rundr_ui::widgets::tip(drop_row(s, e, &id, movable), &tip.join("\n")), id, request.is_some_and(|r| r.url.is_some()))
 }
 
 /// A space's chip: a progress ring for the share of the files viewed (empty for a worktree that is ahead with no session yet); pressed it opens the space's Changes view (the row's
@@ -189,7 +189,7 @@ fn change_chip(k: &Kit, id: &str, e: Entry) -> El {
         .label(label)
         .child(rundr_ui::ring::progress(&tokens::colors(k.dark), share))
         .on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.run("change.open", json!({ "space": space }), tx));
-    crate::views::tip(chip, &tip)
+    rundr_ui::widgets::tip(chip, &tip)
 }
 
 /// The worktree icon in front of a worktree's row: herdr-app's `branch.svg` (13 points, its dim text colour), here 14 points
@@ -233,7 +233,7 @@ fn machine_header(s: &Rundr, k: &Kit, name: Option<&str>, count: usize, folded: 
     }
     let id = id.to_owned();
     let built = head.build(k).on_press_tx(move |s: &mut Rundr, _tx: &mut Tx| s.toggle_folded(&id));
-    if why.is_empty() { built } else { crate::views::tip(built, &why) }
+    if why.is_empty() { built } else { rundr_ui::widgets::tip(built, &why) }
 }
 
 // ---- the rail ------------------------------------------------------------------
@@ -253,7 +253,7 @@ pub(super) fn rail_list(cx: &Ctx) -> El {
         let selected = s.model.active.as_deref() == Some(id.as_str());
         let press = json!({ "id": id });
         let e = cell(k, format!("space-{id}"), avatar(cx, id, &name), dot, selected, Some(("spaces", epoch))).label(format!("{name} {word}")).on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.run("space.select", press.clone(), tx));
-        rows.push(crate::views::tip(space_menu(drop_row(s, e, id, false), id.clone(), cx.requests.get(id).is_some_and(|r| r.url.is_some())), &format!("{name}\n{}", i + 1)));
+        rows.push(rundr_ui::widgets::tip(space_menu(drop_row(s, e, id, false), id.clone(), cx.requests.get(id).is_some_and(|r| r.url.is_some())), &format!("{name}\n{}", i + 1)));
     }
     col().key("spaces").w_full().grow(1.0).min_h(0.0).child(super::scroll_list(k, "spaces-list", space::S2, true, rows))
 }

@@ -28,8 +28,6 @@ pub enum Row {
     Bar { f: u32, gap: u32 },
     /// An unchanged line opened from the range before hunk `gap`, by its old and new numbers.
     Ctx { f: u32, gap: u32, old: u32, new: u32 },
-    /// A hunk's header: the signature of what it is in, or `path:line`.
-    Hunk { f: u32, h: u32 },
     /// Line `i` of hunk `h`.
     Line { f: u32, h: u32, i: u32 },
     /// A saved note (note `n` of the view's notes) under the line or the hunk header it is on.
@@ -43,16 +41,14 @@ pub enum Row {
     /// A hunk whose every change is whitespace only, folded to one bar while "hide whitespace changes" is on; it opens like the bar of
     /// unmodified lines (see [`Quiet`]).
     Ws { f: u32, h: u32 },
-    /// The bar at the end of the buffer while "hide test files" is on and there are test files: "12 test files hidden · show". It belongs to no file.
-    HiddenTests { n: u32 },
 }
 
 impl Row {
     /// The file the row belongs to, as the kit's state numbers them. A line of the file buffer has none (`usize::MAX`).
     pub fn file(self) -> usize {
         match self {
-            Row::File(f) | Row::Note(f) | Row::Bar { f, .. } | Row::Ctx { f, .. } | Row::Hunk { f, .. } | Row::Ws { f, .. } | Row::Line { f, .. } | Row::Saved { f, .. } | Row::Thread { f, .. } | Row::Compose { f, .. } => f as usize,
-            Row::Code { .. } | Row::HiddenTests { .. } => usize::MAX,
+            Row::File(f) | Row::Note(f) | Row::Bar { f, .. } | Row::Ctx { f, .. } | Row::Ws { f, .. } | Row::Line { f, .. } | Row::Saved { f, .. } | Row::Thread { f, .. } | Row::Compose { f, .. } => f as usize,
+            Row::Code { .. } => usize::MAX,
         }
     }
 }
@@ -94,10 +90,6 @@ impl Reveals {
         true
     }
 
-    /// Lines opened at the top of the range before hunk `gap` of file `f` (under the hunk above it).
-    fn top(&self, f: usize, gap: usize) -> u32 {
-        self.get(f, gap).0
-    }
 }
 
 /// The first line number a hunk covers on one side (the line after its start when it covers none), and one past its last.
@@ -213,31 +205,12 @@ pub fn classify_kit(hunk: &Hunk) -> Vec<Ws> {
     whitespace::classify(&lines)
 }
 
-/// Every row of `diff`: under each file's header, unless it is collapsed, each unchanged range before a hunk (lines
-/// opened under the hunk above, the bar for what is still hidden, the hunk's header, lines opened above the hunk)
-/// and the hunk's lines; after the last hunk, the range to the end of the file when its length is known.
-#[cfg(test)]
-pub fn build(diff: &DiffState, reveals: &Reveals) -> Vec<Row> {
-    build_with(diff, reveals, &Inserts::default(), None, None, &HashSet::new())
-}
-
-/// [`build`] with the saved notes and the composer among the rows of the hunks, and, with `quiet`, whitespace-only changes hidden. With `split`
-/// a file that is drawn split has one row for a removed line and the added line beside it (see [`Mates`]), named by the added one; the rows of
-/// every other file are the unified layout's. The files in `skip` (the kit's numbers) have no rows, and when there are any the last row is the bar
-/// that says how many are not listed ([`Row::HiddenTests`]).
-pub fn build_with(diff: &DiffState, reveals: &Reveals, inserts: &Inserts, quiet: Option<&Quiet>, split: Option<&Mates>, skip: &HashSet<u32>) -> Vec<Row> {
-    build_rows(diff, reveals, inserts, quiet, split, skip, true)
-}
-
-/// [`build_with`] for the `next` view (`change::next`), which draws no row for a hunk's header: what the header said is in the bar of unchanged lines above
-/// the hunk, or, where there is none, in a label row the code view draws and the cursor never stops on. Hunk-level notes stand where the header was, before
-/// the hunk's first line. Whitespace-only changes (`quiet`) and test files (`skip`) are hidden as in the classic view, but the bar that says how many test
-/// files are hidden is the toolbar's (`next::review`), not a row.
-pub fn build_next(diff: &DiffState, reveals: &Reveals, inserts: &Inserts, quiet: Option<&Quiet>, split: Option<&Mates>, skip: &HashSet<u32>) -> Vec<Row> {
-    build_rows(diff, reveals, inserts, quiet, split, skip, false)
-}
-
-fn build_rows(diff: &DiffState, reveals: &Reveals, inserts: &Inserts, quiet: Option<&Quiet>, split: Option<&Mates>, skip: &HashSet<u32>, hunk_rows: bool) -> Vec<Row> {
+/// Every row of `diff` for the code view, which draws no row for a hunk's header: what the header said is in the bar of unchanged lines above the hunk, or,
+/// where there is none, in a label row the code view draws and the cursor never stops on. Under each file's row, unless it is collapsed: each unchanged range
+/// before a hunk (lines opened under the hunk above, the bar for what is still hidden, lines opened above the hunk) and the hunk's lines, with hunk-level notes
+/// before its first line; after the last hunk, the range to the end of the file when its length is known. Whitespace-only changes (`quiet`) and test files
+/// (`skip`) are hidden; the chip that says how many test files are hidden is the toolbar's (`review`), not a row.
+pub fn build_rows(diff: &DiffState, reveals: &Reveals, inserts: &Inserts, quiet: Option<&Quiet>, split: Option<&Mates>, skip: &HashSet<u32>) -> Vec<Row> {
     let mut rows = Vec::new();
     for (f, file) in diff.files().iter().enumerate() {
         let fu = f as u32;
@@ -265,8 +238,8 @@ fn build_rows(diff: &DiffState, reveals: &Reveals, inserts: &Inserts, quiet: Opt
             // A hunk of whitespace-only changes is one bar, unless something of the person's is in it.
             let folded = gap < file.hunks.len() && quiet.is_some_and(|q| q.only(diff, f, gap).is_some() && !q.open.contains(&(fu, gap as u32)) && !inserts.has_hunk(fu, gap as u32));
             if gap < file.hunks.len() {
-                if hunk_rows || folded {
-                    rows.push(if folded { Row::Ws { f: fu, h: gap as u32 } } else { Row::Hunk { f: fu, h: gap as u32 } });
+                if folded {
+                    rows.push(Row::Ws { f: fu, h: gap as u32 });
                 }
                 if !folded {
                     inserts.rows_at(fu, gap as u32, None, &mut rows);
@@ -298,29 +271,7 @@ fn build_rows(diff: &DiffState, reveals: &Reveals, inserts: &Inserts, quiet: Opt
             (old, new) = (old_end, new_end);
         }
     }
-    if !skip.is_empty() && hunk_rows {
-        rows.push(Row::HiddenTests { n: skip.len() as u32 });
-    }
     rows
-}
-
-/// The line numbers a bar stands for, first and last (the new side's; the old side's in a deleted file): the unchanged
-/// range before hunk `gap` of file `f` less the lines already opened at its two ends. `None` when none is left to open
-/// or its length is not known.
-pub fn bar_range(diff: &DiffState, reveals: &Reveals, f: usize, gap: usize) -> Option<(u32, u32)> {
-    let file = diff.files().get(f)?;
-    let hidden = diff.hidden(f, gap).filter(|n| *n > 0)?;
-    let old_side = file.status == FileStatus::Deleted;
-    // Where the range starts: the line after the hunk above it, or the file's first.
-    let start = match gap.checked_sub(1).and_then(|g| file.hunks.get(g)) {
-        Some(above) => {
-            let (old, new) = spans(above);
-            if old_side { old.1 } else { new.1 }
-        }
-        None => 1,
-    };
-    let first = start + reveals.top(f, gap);
-    Some((first, first + hidden - 1))
 }
 
 /// The paths that start folded to their file row: deleted files, lockfiles and binary files.
@@ -347,44 +298,6 @@ pub fn hunk_line(file: &FileDiff, h: &Hunk) -> u32 {
 /// The number a line row shows in the gutter on the new side, else on the old (a removed line).
 pub fn line_number(l: &Line) -> u32 {
     l.new.or(l.old).unwrap_or(0)
-}
-
-/// What the status line says about the cursor: `file 3 of 26 · hunk 7 of 41 · line 212`. `counted` is how many of the hunks count toward the figures
-/// (the sub-bar's "of 3 hunks"): where it is fewer than all of them (a lock file's, a deleted file's) the hunk says so, `hunk 1 of 5 (3 counted)`.
-pub fn position(diff: &DiffState, rows: &[Row], cursor: usize, counted: usize) -> String {
-    let Some(&row) = rows.get(cursor) else { return String::new() };
-    // A line of a whole-file buffer belongs to no file of the diff: the buffer says where the cursor is.
-    if matches!(row, Row::Code { .. } | Row::HiddenTests { .. }) {
-        return String::new();
-    }
-    let files = diff.files();
-    let f = row.file();
-    let total: usize = files.iter().map(|f| f.hunks.len()).sum();
-    let before: usize = files.iter().take(f).map(|f| f.hunks.len()).sum();
-    let mut out = format!("file {} of {}", f + 1, files.len());
-    let hunk = match row {
-        Row::Hunk { h, .. } | Row::Ws { h, .. } | Row::Line { h, .. } | Row::Saved { h, .. } | Row::Thread { h, .. } | Row::Compose { h, .. } => Some(h as usize),
-        Row::Bar { gap, .. } | Row::Ctx { gap, .. } => Some(gap as usize).filter(|g| *g < files[f].hunks.len()),
-        Row::File(_) | Row::Note(_) | Row::Code { .. } | Row::HiddenTests { .. } => None,
-    };
-    if let Some(h) = hunk {
-        out.push_str(&format!(" \u{b7} hunk {} of {total}", before + h + 1));
-        if counted != total {
-            out.push_str(&format!(" ({counted} counted)"));
-        }
-    }
-    match row {
-        Row::Line { h, i, .. } => {
-            if let Some(l) = files[f].hunks.get(h as usize).and_then(|h| h.lines.get(i as usize)) {
-                out.push_str(&format!(" \u{b7} line {}", line_number(l)));
-            }
-        }
-        Row::Ctx { new, .. } => out.push_str(&format!(" \u{b7} line {new}")),
-        Row::Saved { .. } => out.push_str(" \u{b7} note"),
-        Row::Thread { .. } => out.push_str(" \u{b7} thread"),
-        _ => {}
-    }
-    out
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -425,25 +338,11 @@ fn seek_backward(rows: &[Row], cursor: usize, test: impl Fn(Row) -> bool) -> usi
     (0..cursor.min(rows.len())).rev().find(|&i| test(rows[i])).unwrap_or_else(|| clamp(rows.len(), cursor))
 }
 
-fn is_hunk(r: Row) -> bool {
-    matches!(r, Row::Hunk { .. } | Row::Ws { .. })
-}
-
 fn is_file(r: Row) -> bool {
     matches!(r, Row::File(_))
 }
 
-/// `] c`: the next hunk's header, in this file or a later one. A collapsed file has none to stop at.
-pub fn next_hunk(rows: &[Row], cursor: usize) -> usize {
-    seek_forward(rows, cursor, is_hunk)
-}
-
-/// `[ c`: from inside a hunk, its header; from a header, the header before it.
-pub fn prev_hunk(rows: &[Row], cursor: usize) -> usize {
-    seek_backward(rows, cursor, is_hunk)
-}
-
-/// Where a hunk's block of rows starts in a buffer with no hunk headers (see [`build_next`]): its first line, or the note, thread or composer before it, or
+/// Where a hunk's block of rows starts in a buffer with no hunk headers (see [`build_rows`]): its first line, or the note, thread or composer before it, or
 /// the one bar a hunk of whitespace-only changes is.
 fn is_hunk_start(rows: &[Row], i: usize) -> bool {
     let of = |r: Row| match r {
@@ -619,14 +518,6 @@ pub fn search_rows<'a>(count: usize, text_at: impl Fn(usize) -> Cow<'a, str>, qu
     (0..count).flat_map(|row| find_in(&text_at(row), query).into_iter().map(move |h| Match { row, col: h.col, len: h.len })).collect()
 }
 
-/// The first match on or after `row`, wrapping to the first.
-pub fn match_from(matches: &[Match], row: usize) -> Option<usize> {
-    if matches.is_empty() {
-        return None;
-    }
-    Some(matches.iter().position(|m| m.row >= row).unwrap_or(0))
-}
-
 /// The match after (`forward`) or before the place `from` (a row and a column; a cursor that is not on a match
 /// counts as column `None`, before the row's first), wrapping round the buffer.
 pub fn next_match(matches: &[Match], from: (usize, Option<usize>), forward: bool) -> Option<usize> {
@@ -691,11 +582,11 @@ index 1111111..2222222 100644
 
     fn rows() -> Vec<Row> {
         let (diff, reveals) = state();
-        build(&diff, &reveals)
+        build_rows(&diff, &reveals, &Inserts::default(), None, None, &HashSet::new())
     }
 
     #[test]
-    fn rows_are_files_then_bars_headers_and_lines_and_a_collapsed_file_has_only_its_header() {
+    fn rows_are_files_then_bars_and_lines_and_a_collapsed_file_has_only_its_header() {
         use Row::*;
         let r = rows();
         assert_eq!(
@@ -703,20 +594,17 @@ index 1111111..2222222 100644
             [
                 File(0),
                 Bar { f: 0, gap: 0 },
-                Hunk { f: 0, h: 0 },
                 Line { f: 0, h: 0, i: 0 },
                 Line { f: 0, h: 0, i: 1 },
                 Line { f: 0, h: 0, i: 2 },
                 Line { f: 0, h: 0, i: 3 },
                 Bar { f: 0, gap: 1 },
-                Hunk { f: 0, h: 1 },
                 Line { f: 0, h: 1, i: 0 },
                 Line { f: 0, h: 1, i: 1 },
                 Line { f: 0, h: 1, i: 2 },
                 Line { f: 0, h: 1, i: 3 },
                 File(1),
                 File(2),
-                Hunk { f: 2, h: 0 },
                 Line { f: 2, h: 0, i: 0 },
                 Line { f: 2, h: 0, i: 1 },
                 Line { f: 2, h: 0, i: 2 },

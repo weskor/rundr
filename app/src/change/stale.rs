@@ -5,17 +5,13 @@
 //!   mark): "Walkthrough out of date", and in its popover "Written for abc1234 · 14 of 17 excerpts still match · 3 new files" with the one button
 //!   "Regenerate walkthrough", which is the ordinary generate path (`change.generate`: with a file there the replace dialog asks first, and only its
 //!   Danger button sets `force`). No key starts it.
-//! - **A stale excerpt** ([`excerpt_row`], drawn by `stack::part`): folded, with one row, "This excerpt no longer matches the change", and a disclosure
+//! - **A stale excerpt** (drawn by `excerpt`): folded, with one row, "This excerpt no longer matches the change", and a disclosure
 //!   that shows the old text dimmed. It is not a place in the diff: not jumpable, no seen marks, no letters on its notes, nothing counted.
 //! - The rules for steps (skipped by next and previous, struck through in the rail, left out of "x of y read") are `steps::Check::Outdated` and
 //!   `walk::Walk::next_live`.
 
-use super::layout::{TEXT_PAD, space};
-use super::view::{LINE_H, Look, leaves_keys};
-use super::{ChangeView, Mode, stack};
+use super::{ChangeView, Mode};
 use crate::state::Rundr;
-use rune::{El, Tx, el, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
 use rundr_explain::model::{Walkthrough, WalkthroughKind};
 
 /// The popover's button, by the key a script finds it by.
@@ -94,32 +90,6 @@ pub fn notice(v: &ChangeView, instructions_changed: bool) -> Option<(&'static st
     let said = words(f.as_ref(), instructions_changed)?;
     let chip = if f.is_some() { "Walkthrough out of date" } else { "Instructions changed" };
     Some((chip, vec![said, explanation(f.as_ref()).to_owned()]))
-}
-
-/// The one row a stale excerpt shows in place of its lines: its words in column C and the disclosure, `Show old text` or `Hide old text`, at the right
-/// (a `GhostMuted` `Small` button that does not take the keyboard, key `stale-toggle-<i>`; its row is `stale-<i>`).
-pub(super) fn excerpt_row(l: &Look, k: &Kit, digits: u32, i: usize, open: bool) -> El {
-    let [edge, slot, gutter] = stack::grid(l, digits, None);
-    let toggle = Button::new(if open { "Hide old text" } else { "Show old text" })
-        .variant(ButtonVariant::GhostMuted)
-        .control_size(ControlSize::Small)
-        .expanded(open)
-        .on_press_tx(move |s: &mut Rundr, _tx: &mut Tx| s.change_stale_toggle(i))
-        .build(k)
-        .key(format!("stale-toggle-{i}"));
-    let words = text("This excerpt no longer matches the change").font(l.dir).color(l.muted).truncate().min_w(0.0).shrink().key("stale-words");
-    let cell = row().key("cell").grow(1.0).min_w(0.0).items_center().gap(space::SM).pl(TEXT_PAD).pr(space::SM).py(space::NUDGE).child(words).child(el().key("grow").grow(1.0).a11y_hidden()).child(leaves_keys(toggle));
-    row()
-        .key(format!("stale-{i}"))
-        .w_full()
-        .min_h(LINE_H + 2.0 * space::NUDGE)
-        .items_center()
-        .label("This excerpt no longer matches the change")
-        .help("Written for an earlier version of the change: its lines are not in this one")
-        .child(edge)
-        .child(slot)
-        .child(gutter)
-        .child(cell)
 }
 
 impl Rundr {

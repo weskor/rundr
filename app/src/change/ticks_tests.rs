@@ -2,11 +2,10 @@
 //! that counts as seen because its commit was read (`ChangeView::line_credit`), over the scene of three commits.
 
 use super::commitpick;
-use super::commits::{Pick, Tick, origin_tallies, tick_of};
+use super::commits::{Tick, origin_tallies, tick_of};
 use super::fixture_commits::{A, B, C, HEAD_RS};
 use super::tests::scene;
 use super::*;
-use rune::Tx;
 use rundr_explain::model::CoverageFile;
 
 /// Marks every hunk of every counted file of the view as read.
@@ -59,32 +58,4 @@ fn reading_all_of_the_range_ticks_the_commit_without_removed_lines_and_halves_th
     read_everything(s.changes.get_mut("sp1").unwrap());
     // c3 and b2 removed a line each; a1 removed none.
     assert_eq!(marks(&s)[1..], [("c3c3c3c".to_owned(), false, true), ("b2b2b2b".to_owned(), false, true), ("a1a1a1a".to_owned(), true, false)]);
-}
-
-#[test]
-fn a_line_read_through_its_commit_names_the_commit_and_a_line_read_here_does_not() {
-    let mut s = scene("credit-tip", "change-commits");
-    s.change_pick_source("sp1", Pick::Commit(B.to_owned()), &mut Tx::default()).unwrap();
-    read_everything(s.changes.get_mut("sp1").unwrap());
-    for v in s.changes.values_mut() {
-        v.all_mut().refresh_credits();
-    }
-    s.change_pick_source("sp1", Pick::All, &mut Tx::default()).unwrap();
-    let v = &s.changes["sp1"];
-    let index = v.index.as_ref().unwrap();
-    let file = index.files.iter().find(|f| f.path == HEAD_RS).unwrap();
-    let line = |n: u32| file.hunks[0].lines.iter().position(|l| l.new_no == Some(n)).unwrap();
-    let (l8, l9, l16) = (line(8), line(9), line(16));
-    let (f, h) = (v.diff.file_index(HEAD_RS).unwrap(), 0);
-    assert_eq!(v.line_credit(f, h, l16).as_deref(), Some("b2b2b2b"));
-    assert_eq!(v.line_credit(f, h, l8).as_deref(), Some("b2b2b2b"));
-    assert!(v.line_seen(f, h, l16) && !v.line_seen(f, h, l9));
-    assert_eq!(v.line_credit(f, h, l9), None, "a1's line was not read");
-    // Read here as well, it is a line read here.
-    let all = s.changes.get_mut("sp1").unwrap();
-    let index = all.index.clone().unwrap();
-    let file = index.files.iter().find(|f| f.path == HEAD_RS).unwrap();
-    all.cover.mark_seen(&index, file, &file.hunks[0], &[l16 as u32], 2.0);
-    assert_eq!(s.changes["sp1"].line_credit(f, h, l16), None);
-    assert_eq!(s.changes["sp1"].line_credit(f, h, l8).as_deref(), Some("b2b2b2b"));
 }

@@ -3,7 +3,7 @@
 //! a test moves it with `activity_clock.pin`.
 
 use crate::scenes::activity_scenes::NOW;
-use crate::settings::{self, Theme};
+use rundr_settings::{Theme};
 use crate::state::{Host, Rundr};
 use rune::{AppSpec, Env, Runtime};
 
@@ -12,17 +12,17 @@ fn no_state() -> Rundr {
 }
 
 thread_local! {
-    static HOME: crate::tmp::Tmp = crate::tmp::Tmp::new("activity-test");
+    static HOME: rundr_testkit::tmp::Tmp = rundr_testkit::tmp::Tmp::new("activity-test");
 }
 
 fn window(scene: &str, dark: bool) -> Runtime<Rundr> {
     let home = HOME.with(|h| h.to_path_buf());
     let _ = std::fs::remove_dir_all(&home);
     std::fs::create_dir_all(&home).unwrap();
-    settings::TEST_HOME.with(|h| *h.borrow_mut() = Some(home.clone()));
+    rundr_settings::set_test_home(home.clone());
     let app = rune::App::new(AppSpec::new("test", (1.0, 1.0), no_state, super::view));
     let mut s = Rundr::new(Host { handle: app.handle() });
-    let (_, build) = crate::scenes::SCENES.iter().find(|(name, _)| *name == scene).unwrap_or_else(|| panic!("no scene {scene:?}"));
+    let (_, build) = crate::scenes::table().iter().find(|(name, _)| *name == scene).unwrap_or_else(|| panic!("no scene {scene:?}"));
     build(&mut s);
     s.settings.theme = if dark { Theme::Dark } else { Theme::Light };
     crate::look::apply(&s.settings);

@@ -13,13 +13,14 @@
 pub mod dialog;
 pub mod fixture;
 pub mod model;
+pub mod scenes;
 pub mod view;
 
 use rune::Tx;
 use rundr_core::model::FolderInfo;
 use rundr_kernel::command::{Arg, cmd, opt};
-use rundr_kernel::host::ShellHost;
-use rundr_kernel::registry::Registry;
+use rundr_kernel::host::{SceneHost, ShellHost};
+use rundr_kernel::registry::{Area, Registry};
 use rundr_ui::dialog::DialogHost;
 
 /// What a worker thread hands back: it runs on the UI thread, with the window.
@@ -61,8 +62,22 @@ pub trait WorktreeHost: ShellHost + DialogHost {
 }
 
 /// Lists what the feature adds to the window's tables: its command (`worktree.new`) and its palette entry, after "Rename space". The window calls it once.
-pub fn register(r: &mut Registry) {
+pub fn register<H: WorktreeHost + SceneHost + 'static, S>(r: &mut Registry<H, S>) {
     const SPACE: &[Arg] = &[opt("space")];
     r.command(cmd("worktree.new", SPACE, "Make a git worktree for a new or an existing branch of a space's repository (default: the selected space), and open it as a space. Never deletes or changes your checkout."));
     r.palette("New worktree\u{2026}", "worktree.new", Some("space.rename"));
+    r.scene("worktree", scenes::empty::<H>);
+    r.scene("worktree-valid", scenes::valid::<H>);
+    r.scene("worktree-bad-name", scenes::bad_name::<H>);
+    r.scene("worktree-duplicate", scenes::duplicate::<H>);
+    r.scene("worktree-folder-exists", scenes::folder_exists::<H>);
+    r.scene("worktree-inside", scenes::inside_repo::<H>);
+    r.scene("worktree-base", scenes::base_list::<H>);
+    r.scene("worktree-existing", scenes::existing::<H>);
+    r.scene("worktree-existing-picked", scenes::existing_picked::<H>);
+    r.scene("worktree-dirty", scenes::dirty::<H>);
+    r.scene("worktree-notrepo", scenes::not_a_repo::<H>);
+    r.scene("worktree-bare", scenes::bare::<H>);
+    r.scene("worktree-unborn", scenes::unborn::<H>);
+    r.area(Area { name: "worktree", about: "the New worktree dialog: every verdict, the base list, existing branches", paths: &["crates/features/worktree/"], scenes: &["worktree*"], stories: &[] });
 }

@@ -10,11 +10,11 @@ use rundr_automations::model::{Action, Event, Mode, Ms, Request, Scope, Source, 
 use rundr_automations::store::Store;
 use rune::{TextEdit, Tx};
 
-use super::agent::SceneAgent;
+use rundr_automations::scene_agent::SceneAgent;
 
 use super::waiting;
-use crate::autopage::draft::{Draft, Family, Kind, Where};
-use crate::autopage::{Tab, mode};
+use rundr_feature_automations_ui::draft::{Draft, Family, Kind, Where};
+use rundr_feature_automations_ui::{Tab, mode};
 use crate::state::Rundr;
 
 /// The instant every scene is drawn at: a Monday morning.
@@ -41,7 +41,7 @@ fn report_as(s: &mut Rundr, address: &str, word: &str, kind: Option<&str>) {
 
 /// The delivery machine's turns, which are a moment apart (its two looks at a screen are 400 ms apart): the pinned clock goes on in half seconds for ten seconds, as the window's own poll would.
 fn settle(s: &mut Rundr) {
-    let begin = s.autos_now();
+    let begin = rundr_feature_automations_ui::autos_now(s);
     for turn in 1..=20 {
         pin(s, begin + turn * 500);
         s.poll_automations();
@@ -62,7 +62,7 @@ fn open(s: &mut Rundr, name: &str, defaults: bool) {
     // guard), so nothing is left in the system temp folder.
     static COUNT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let n = COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let dir = crate::settings::home_dir().join("scene-automations").join(format!("{}-{n}-{name}", std::process::id()));
+    let dir = rundr_settings::home_dir().join("scene-automations").join(format!("{}-{n}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let mut engine = Engine::open(Store::open(dir), now(), Some("UTC".to_owned()));
     if defaults {
@@ -90,7 +90,7 @@ fn request(name: &str, trigger: Trigger, action: Action, scope: Scope, mode: Mod
 
 /// The key of the n-th workspace the engine knows, the one in front first (herdr-core), then rundr.
 fn workspace(s: &Rundr, n: usize) -> (String, String, String) {
-    let list = s.autos_engine().expect("an engine").workspaces();
+    let list = rundr_feature_automations_ui::autos_engine(s).expect("an engine").workspaces();
     let mut list: Vec<_> = list.into_iter().collect();
     list.sort_by_key(|w| !w.front);
     let w = &list[n];
@@ -103,8 +103,8 @@ fn make(s: &mut Rundr, mut r: Request, ws: usize) -> String {
     if r.scope == Some(Scope::Workspace) {
         r.directory = Some(directory.clone());
     }
-    let at = s.autos_now();
-    let created = s.autos_engine_mut().expect("an engine").create(r, Source::User, Some(&directory), &name, false, at).expect("a valid scene automation");
+    let at = rundr_feature_automations_ui::autos_now(s);
+    let created = rundr_feature_automations_ui::autos_engine_mut(s).expect("an engine").create(r, Source::User, Some(&directory), &name, false, at).expect("a valid scene automation");
     s.auto_apply(created.outputs);
     created.definition.id
 }
@@ -117,24 +117,24 @@ fn sample(server: &str, name: &str) -> Event {
 fn fire(s: &mut Rundr, id: &str, ws: usize, event: Option<Event>, when: Ms) {
     pin(s, when);
     let (key, ..) = workspace(s, ws);
-    let outs = s.autos_engine_mut().expect("an engine").run_now(id, &key, event, when).expect("a run");
+    let outs = rundr_feature_automations_ui::autos_engine_mut(s).expect("an engine").run_now(id, &key, event, when).expect("a run");
     s.auto_apply(outs);
 }
 
 fn pause(s: &mut Rundr, id: &str) {
-    let at = s.autos_now();
-    let outs = s.autos_engine_mut().expect("an engine").pause(id, None, at).expect("a pause");
+    let at = rundr_feature_automations_ui::autos_now(s);
+    let outs = rundr_feature_automations_ui::autos_engine_mut(s).expect("an engine").pause(id, None, at).expect("a pause");
     s.auto_apply(outs);
 }
 
 /// The page, open on every workspace.
 fn page(s: &mut Rundr) {
-    s.open_autos(None);
-    s.autos.selected = s.autos_groups().first().and_then(|g| g.rows.first()).map(|r| r.id.clone());
+    rundr_feature_automations_ui::open_autos(s, None);
+    s.autos.selected = rundr_feature_automations_ui::autos_groups(s).first().and_then(|g| g.rows.first()).map(|r| r.id.clone());
 }
 
 fn select(s: &mut Rundr, name: &str) {
-    let id = s.autos_groups().iter().flat_map(|g| g.rows.iter()).find(|r| r.name == name).map(|r| r.id.clone()).expect("the automation is listed");
+    let id = rundr_feature_automations_ui::autos_groups(s).iter().flat_map(|g| g.rows.iter()).find(|r| r.name == name).map(|r| r.id.clone()).expect("the automation is listed");
     s.autos.selected = Some(id);
 }
 
@@ -170,10 +170,10 @@ fn mixed(s: &mut Rundr, name: &str) {
 
 pub fn empty(s: &mut Rundr) {
     open(s, "empty", true);
-    let ids: Vec<String> = s.autos_engine().expect("an engine").definitions().iter().map(|d| d.id.clone()).collect();
+    let ids: Vec<String> = rundr_feature_automations_ui::autos_engine(s).expect("an engine").definitions().iter().map(|d| d.id.clone()).collect();
     for id in ids {
-        let at = s.autos_now();
-        s.autos_engine_mut().expect("an engine").delete(&id, at).expect("a delete");
+        let at = rundr_feature_automations_ui::autos_now(s);
+        rundr_feature_automations_ui::autos_engine_mut(s).expect("an engine").delete(&id, at).expect("a delete");
     }
     page(s);
 }
@@ -195,18 +195,18 @@ pub fn paused_reason(s: &mut Rundr) {
 
 pub fn paused_all(s: &mut Rundr) {
     mixed(s, "paused-all");
-    s.autos_run_all(false);
+    rundr_feature_automations_ui::autos_run_all(s, false);
 }
 
 /// A definitions file edited by hand: loaded paused, with its reason.
 pub fn edited_outside(s: &mut Rundr) {
     open(s, "outside", false);
     let id = make(s, request("Pipeline failed \u{2192} fix it", event_trigger("forge", "checks.failed"), prompt("Fix the failing job."), Scope::All, Mode::Wait), 0);
-    let path = s.autos_engine().expect("an engine").store().definitions_path();
+    let path = rundr_feature_automations_ui::autos_engine(s).expect("an engine").store().definitions_path();
     let text = std::fs::read_to_string(&path).expect("the definitions file");
     std::fs::write(&path, text.replace("Fix the failing job.", "Fix the failing job, then merge it.")).expect("a hand edit");
-    let at = s.autos_now();
-    let outs = s.autos_engine_mut().expect("an engine").refresh(at);
+    let at = rundr_feature_automations_ui::autos_now(s);
+    let outs = rundr_feature_automations_ui::autos_engine_mut(s).expect("an engine").refresh(at);
     s.auto_apply(outs);
     page(s);
     s.autos.selected = Some(id);
@@ -224,17 +224,17 @@ pub fn history(s: &mut Rundr) {
 pub fn workspace_view(s: &mut Rundr) {
     mixed(s, "workspace");
     let (key, ..) = workspace(s, 0);
-    let reviewer = s.autos_groups().iter().flat_map(|g| g.rows.iter()).find(|r| r.name.starts_with("Reviewer")).map(|r| r.id.clone()).expect("a global automation");
-    let idle = s.autos_groups().iter().flat_map(|g| g.rows.iter()).find(|r| r.name.starts_with("Idle")).map(|r| r.id.clone()).expect("a global automation");
-    s.autos_switch(&reviewer, &key, true);
+    let reviewer = rundr_feature_automations_ui::autos_groups(s).iter().flat_map(|g| g.rows.iter()).find(|r| r.name.starts_with("Reviewer")).map(|r| r.id.clone()).expect("a global automation");
+    let idle = rundr_feature_automations_ui::autos_groups(s).iter().flat_map(|g| g.rows.iter()).find(|r| r.name.starts_with("Idle")).map(|r| r.id.clone()).expect("a global automation");
+    rundr_feature_automations_ui::autos_switch(s, &reviewer, &key, true);
     // "Customise for this workspace": its own text, typed in the editor and saved as an override.
     let mut tx = Tx::default();
-    s.open_autos(Some(key.clone()));
-    s.autos_customise(&idle, &key, &mut tx);
+    rundr_feature_automations_ui::open_autos(s, Some(key.clone()));
+    rundr_feature_automations_ui::autos_customise(s, &idle, &key, &mut tx);
     if let Some(d) = s.autos.draft.as_deref_mut() {
         d.instruction = TextEdit::new("The agent here has been idle: check the list in TODO.md and take the first open item.");
     }
-    s.autos_save(&mut tx);
+    rundr_feature_automations_ui::autos_save(s, &mut tx);
     s.autos.tab = Tab::Automations;
     s.autos.selected = Some(idle);
 }
@@ -250,11 +250,11 @@ pub fn workspace_history(s: &mut Rundr) {
 fn editor(s: &mut Rundr, name: &str, tweak: impl FnOnce(&mut Draft)) {
     mixed(s, name);
     let mut tx = Tx::default();
-    s.autos_event(mode::Event::New, &mut tx);
+    rundr_feature_automations_ui::autos_event(s, mode::Event::New, &mut tx);
     if let Some(d) = s.autos.draft.as_deref_mut() {
         tweak(d);
     }
-    s.autos_recheck();
+    rundr_feature_automations_ui::autos_recheck(s);
     s.autos.scroll_to = match name {
         "ed-conditions" | "ed-script" => Some("editor-send"),
         "ed-enter" => Some("editor-goes"),
@@ -361,7 +361,7 @@ pub fn editor_test(s: &mut Rundr) {
         d.instruction = text("Request {request}: a pipeline job failed: {job} in stage {stage}. Its log tail is {log_tail}. Find the cause and fix it on this branch.");
     });
     let mut tx = Tx::default();
-    s.autos_test(&mut tx);
+    rundr_feature_automations_ui::autos_test(s, &mut tx);
 }
 
 pub fn editor_test_script(s: &mut Rundr) {
@@ -371,7 +371,7 @@ pub fn editor_test_script(s: &mut Rundr) {
         d.script = text("const failing = (input.event.data.jobs || []).filter((j) => j.name.includes(\"test\"));\nif (failing.length === 0) return;\nreturn { state: { seen: failing.length }, send: { prompt: \"Failing: \" + failing.map((j) => j.name).join(\", \") } };\n");
     });
     let mut tx = Tx::default();
-    s.autos_test(&mut tx);
+    rundr_feature_automations_ui::autos_test(s, &mut tx);
 }
 
 // ---- the questions ----------------------------------------------------------------------------------------------------------------------
@@ -379,7 +379,7 @@ pub fn editor_test_script(s: &mut Rundr) {
 fn ask(s: &mut Rundr, name: &str, event: impl FnOnce(&Rundr) -> mode::Event) {
     mixed(s, name);
     let event = event(s);
-    s.autos_event(event, &mut Tx::default());
+    rundr_feature_automations_ui::autos_event(s, event, &mut Tx::default());
 }
 
 pub fn delete(s: &mut Rundr) {
@@ -389,7 +389,7 @@ pub fn delete(s: &mut Rundr) {
 pub fn run_now(s: &mut Rundr) {
     mixed(s, "run");
     let id = s.autos.selected.clone().expect("a selection");
-    s.autos_ask_run(&id, &mut Tx::default());
+    rundr_feature_automations_ui::autos_ask_run(s, &id, &mut Tx::default());
 }
 
 pub fn resume_enter(s: &mut Rundr) {
@@ -397,19 +397,19 @@ pub fn resume_enter(s: &mut Rundr) {
     select(s, "Rebase when behind");
     let id = s.autos.selected.clone().expect("a selection");
     pause(s, &id);
-    s.autos_resume_ask(&id, &mut Tx::default());
+    rundr_feature_automations_ui::autos_resume_ask(s, &id, &mut Tx::default());
 }
 
 pub fn forget(s: &mut Rundr) {
     mixed(s, "forget");
     let (key, ..) = workspace(s, 0);
-    s.open_autos(Some(key.clone()));
-    s.autos_event(mode::Event::AskForget { workspace: key }, &mut Tx::default());
+    rundr_feature_automations_ui::open_autos(s, Some(key.clone()));
+    rundr_feature_automations_ui::autos_event(s, mode::Event::AskForget { workspace: key }, &mut Tx::default());
 }
 
 pub fn discard(s: &mut Rundr) {
     editor(s, "discard", |d| d.name = text("Something half written"));
-    s.autos_event(mode::Event::Close { dirty: true }, &mut Tx::default());
+    rundr_feature_automations_ui::autos_event(s, mode::Event::Close { dirty: true }, &mut Tx::default());
 }
 
 // ---- what an automation does -------------------------------------------------------------------------------------------------------------
@@ -417,21 +417,21 @@ pub fn discard(s: &mut Rundr) {
 /// An automation typed a message into the agent of the workspace in front: the pane's header says so, and so does the sidebar.
 pub fn mark(s: &mut Rundr) {
     mixed(s, "mark");
-    let id = s.autos_groups().iter().flat_map(|g| g.rows.iter()).find(|r| r.name.starts_with("Reviewer")).map(|r| r.id.clone()).expect("an automation");
+    let id = rundr_feature_automations_ui::autos_groups(s).iter().flat_map(|g| g.rows.iter()).find(|r| r.name.starts_with("Reviewer")).map(|r| r.id.clone()).expect("an automation");
     fire(s, &id, 0, Some(sample("forge", "comment.created")), now() - 3 * MIN);
     settle(s);
     pin(s, now());
     s.poll_automations();
-    s.close_autos();
+    rundr_feature_automations_ui::close_autos(s);
 }
 
 /// The same in a workspace that is not in front: a toast whose press shows the terminal.
 pub fn toast(s: &mut Rundr) {
     mixed(s, "toast");
-    let id = s.autos_groups().iter().flat_map(|g| g.rows.iter()).find(|r| r.name.starts_with("Reviewer")).map(|r| r.id.clone()).expect("an automation");
+    let id = rundr_feature_automations_ui::autos_groups(s).iter().flat_map(|g| g.rows.iter()).find(|r| r.name.starts_with("Reviewer")).map(|r| r.id.clone()).expect("an automation");
     fire(s, &id, 1, Some(sample("forge", "comment.created")), now());
     settle(s);
-    s.close_autos();
+    rundr_feature_automations_ui::close_autos(s);
 }
 
 // ---- when it does not type -----------------------------------------------------------------------------------------------------------------------
@@ -485,8 +485,8 @@ pub fn busy_row(s: &mut Rundr) {
 pub fn why_panel(s: &mut Rundr) {
     blocked_row(s);
     let (key, ..) = workspace(s, 0);
-    s.autos_why(&key, &mut rune::Tx::default());
-    let at = s.autos_now();
+    rundr_feature_automations_ui::autos_why(s, &key, &mut rune::Tx::default());
+    let at = rundr_feature_automations_ui::autos_now(s);
     pin(s, at + 500);
     s.poll_why();
 }
@@ -494,7 +494,7 @@ pub fn why_panel(s: &mut Rundr) {
 /// "Type it and press Enter": the message went in, the screen showed it on the input line, and Enter was pressed: the agent is working on it. The terminal is what the scene shows.
 pub fn confirmed_enter(s: &mut Rundr) {
     reviewer(s, "confirmed", Mode::Enter, |_| {});
-    s.close_autos();
+    rundr_feature_automations_ui::close_autos(s);
 }
 
 /// The same, but the screen never showed the text on the input line (the program does not echo it): Enter was not pressed, and the run says "Typed, not sent: could not confirm".
@@ -507,7 +507,7 @@ pub fn unconfirmed_enter(s: &mut Rundr) {
 /// "Reviewer commented" cannot type into the agent of herdr-core yet: the person typed in that terminal a moment ago. The row says what it waits for, with "Deliver now" and "Skip this event".
 pub fn waiting_row(s: &mut Rundr) {
     mixed(s, "waiting");
-    let id = s.autos_groups().iter().flat_map(|g| g.rows.iter()).find(|r| r.name.starts_with("Reviewer")).map(|r| r.id.clone()).expect("an automation");
+    let id = rundr_feature_automations_ui::autos_groups(s).iter().flat_map(|g| g.rows.iter()).find(|r| r.name.starts_with("Reviewer")).map(|r| r.id.clone()).expect("an automation");
     let (key, ..) = workspace(s, 0);
     let at = now();
     s.auto_run(vec![Input::PersonTyped { workspace: key, terminal: "t2".to_owned(), now: at }]);
@@ -547,7 +547,7 @@ pub fn fresh_tab(s: &mut Rundr) {
     let id = make(s, request("Pipeline failed \u{2192} fix it", event_trigger("forge", "checks.failed"), Action::Prompt { prompt: "Fix {job}.".to_owned(), to: Some(Target::Subagent { subagent: "claude".to_owned() }) }, Scope::All, Mode::Enter), 0);
     fire(s, &id, 0, Some(sample("forge", "checks.failed")), now());
     fire(s, &id, 1, Some(sample("forge", "checks.failed")), now());
-    s.close_autos();
+    rundr_feature_automations_ui::close_autos(s);
 }
 
 /// A request as one read of it shows it: the jobs that fail now.
@@ -601,7 +601,7 @@ pub fn replayed(s: &mut Rundr) {
     pause(s, &id);
     read(s, now() - 150 * MIN, "a1b2c3d4e5f6", &["lint"]);
     pin(s, resume_at);
-    let outs = s.autos_engine_mut().expect("an engine").resume(&id, None, resume_at).expect("a resume");
+    let outs = rundr_feature_automations_ui::autos_engine_mut(s).expect("an engine").resume(&id, None, resume_at).expect("a resume");
     s.auto_apply(outs);
     settle(s);
     super::agent::install(s, "t2", SceneAgent::idle());
@@ -614,7 +614,7 @@ pub fn replayed(s: &mut Rundr) {
     read(s, now() - 70 * MIN, "a1b2c3d4e5f6", &["lint", "e2e"]);
     let again = now() - 30 * MIN;
     pin(s, again);
-    let outs = s.autos_engine_mut().expect("an engine").resume(&id, None, again).expect("a resume");
+    let outs = rundr_feature_automations_ui::autos_engine_mut(s).expect("an engine").resume(&id, None, again).expect("a resume");
     s.auto_apply(outs);
     settle(s);
     pin(s, now());
@@ -628,7 +628,7 @@ pub fn replayed(s: &mut Rundr) {
 
 pub fn settings(s: &mut Rundr) {
     open(s, "settings", true);
-    s.autos_set_settings(|a| a.allowlist = vec!["alice".to_owned(), "bob".to_owned()]);
+    rundr_feature_automations_ui::autos_set_settings(s, |a| a.allowlist = vec!["alice".to_owned(), "bob".to_owned()]);
     s.page.open = true;
-    s.page.section = crate::settings_page::Section::Automations;
+    s.page.section = rundr_feature_settings::Section::Automations;
 }

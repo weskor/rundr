@@ -5,8 +5,8 @@
 //! The ranking is OpenCode's: `opencode-search`'s `fuzzysort` (fuzzysort 3.0.2, the matcher Desktop's lists filter with, ported line for line), so a query finds
 //! what OpenCode's finds and ranks it the same. Before anything is typed the commands last run come first, under "Recent".
 
-use super::keycaps;
-use crate::change::next::files::{LIST_MAX, SEARCH_ROW, WIDTH, place};
+use rundr_ui::widgets::keycaps;
+use rundr_ui::quick_open::{LIST_MAX, SEARCH_ROW, WIDTH, place};
 use crate::overlay::machine::Kind;
 use crate::state::Rundr;
 use opencode_search::fuzzysort::{self, Target};
@@ -140,7 +140,7 @@ pub fn entries(s: &Rundr) -> Vec<Entry> {
         out.push(Entry { title: format!("Agent {name} \u{b7} {space}"), kind: "Agent", about: "", pick: Pick::Agent(a) });
     }
     // Every row of the Settings page, "Settings: <row>": it opens the page at the row, scrolled to it and lit.
-    out.extend(crate::settings_page::reveal::palette_entries().into_iter().map(|(title, action)| Entry { title, kind: "Setting", about: "", pick: Pick::Action(action) }));
+    out.extend(rundr_feature_settings::reveal::palette_entries::<crate::state::Rundr>().into_iter().map(|(title, action)| Entry { title, kind: "Setting", about: "", pick: Pick::Action(action) }));
     out
 }
 
@@ -238,7 +238,7 @@ fn entry(s: &Rundr, p: &Pal, k: &Kit, e: &Entry, n: usize, lit: bool) -> El {
 }
 
 pub fn build(s: &Rundr, k: &Kit, layer: &mut Vec<El>) {
-    let p: &'static Pal = crate::theme::pal(k.dark);
+    let p: &'static Pal = rundr_ui::theme::pal(k.dark);
     let all = entries(s);
     let shown = visible(&all, &s.palette.edit.text, &s.ui.recent);
     let active = s.palette.active.min(shown.len().saturating_sub(1));
@@ -259,7 +259,7 @@ pub fn build(s: &Rundr, k: &Kit, layer: &mut Vec<El>) {
     if shown.is_empty() {
         list.other(row().key("palette-empty").h(LIST.row_h).px(LIST.pad_l).center_y().child(text("Nothing matches.").font(UI).color(p.muted).key("empty-text")), LIST.row_h);
     }
-    let win = crate::change::next::dialogs::window(s);
+    let win = crate::change::dialogs::window(s);
     let (top, max_h) = place(win);
     // In a narrow window the palette is a sheet from the bottom edge (`opencode_ui::sheet`, as the dialogs are): the list is as tall as the sheet leaves
     // (three quarters of the window, less its handle, its foot and the search row).
@@ -271,14 +271,14 @@ pub fn build(s: &Rundr, k: &Kit, layer: &mut Vec<El>) {
         .shrink()
         .min_h(0.0)
         .child(popover::search_row(p, "palette-search", field, Vec::new()))
-        .child(crate::scrolls::bar(p, list.build("palette-list", list_h.clamp(LIST.row_h, LIST_MAX))));
+        .child(rundr_ui::scrolls::bar(p, list.build("palette-list", list_h.clamp(LIST.row_h, LIST_MAX))));
     if narrow {
         layer.extend(opencode_ui::sheet::sheet::<Rundr>(p, "palette-sheet", false, 0.0, win[1], content, |s: &mut Rundr, _tx: &mut Tx| s.cancel_overlay(Kind::Palette)));
         return;
     }
     let surface = popover::surface::<Rundr>(p, LIST, "palette", "Command palette")
         .role("dialog")
-        .w((win[0] - 2.0 * crate::change::next::files::EDGE).clamp(0.0, WIDTH))
+        .w((win[0] - 2.0 * rundr_ui::quick_open::EDGE).clamp(0.0, WIDTH))
         .max_h(max_h)
         .shrink()
         .clip_rounded(LIST.radius())

@@ -1,5 +1,7 @@
 # rundr design system
 
+> Paths below are the ones the design system was written against (`app/src/views/`, `settings_page/`, `autopage/`, `files/`, `change/`). The Files pane, the Automations page, the Settings page and the tools have since moved into crates (`crates/features/<id>/`, `docs/architecture.md`, "Which crate do I touch"); the tokens and widgets are `crates/rundr-ui/`. The look is the same.
+
 rundr is a terminal app drawn in the language of OpenCode (Rune): lit, raised cards on a deeper ground, hairlines that take the theme's hue, one type voice, controls that answer the pointer. A terminal costs rows, so the
 language is kept everywhere it is free and bent in the few places it is not (the terminal's ground, inset, row height: "The terminal's exceptions").
 
@@ -154,7 +156,7 @@ Every style a number is set in is tabular (`SECTION`, `COUNT`, the `*_TNUM`): a 
 - **Two elements.** `card::raised(p)` is the card (fill, radius, shadows; the key and the size are the caller's) and holds one child, `card::clipped(content)`, which cuts the content to the corners. A card that clipped itself would have no
   shadow, because `clip_rounded` clips "this element and its descendants". A card that flies (a pane, the peek: `matched_crop`) holds its content unclipped instead: a clip inside a flight takes the flight's landed rectangle and hides the
   header while it flies. The card then flies as a second matched element beside its content on the same spring.
-- **No bands.** A header, a peek bar, a sub-bar or a footer has the card's own fill and a 0.5 pt rule against the content (`.rule_bottom(border_muted)`, `.rule_top(border_muted)`), never a grey of its own.
+- **No bands.** A header, a peek bar, a toolbar or a footer has the card's own fill and a 0.5 pt rule against the content (`.rule_bottom(border_muted)`, `.rule_top(border_muted)`), never a grey of its own.
 - **Light.** The card is `#fff` on `#fafafa`; the rim (a 0.5 ring at 12 %) and the drops at 4 and 8 % are what make it one.
 - **Overlays** keep `floating` and `overlay`; the peek is an `overlay` window on the `deep` ground with a `raised` card inside it, 8 pt in.
 
@@ -250,9 +252,9 @@ Every button is 28 high (`H_CONTROL`), icon buttons 28×28 (24 in a header or a 
 
 ### Pages in cards
 
-Settings, Automations, Files and the Changes views are cards (`card::area` + `card::raised`) with a header of `H_BAR` (48) that holds controls, a 0.5 pt rule under it and a content column at most `W_COLUMN` (696; 720 for Settings) wide. Settings groups are
-`layer1` `CARD_INNER` cards with a 0.5 `border_muted` rule between rows (a row at least 48 high); controls are the kit's. The classic Changes view is the same card under the same tokens; its diff keeps its own greys (the file and hunk headers,
-the gutters), which are the diff's, not chrome.
+Settings, Automations, Files and the Changes view are cards (`card::area` + `card::raised`) with a header of `H_BAR` (48) that holds controls, a 0.5 pt rule under it and a content column at most `W_COLUMN` (696; 720 for Settings) wide. Settings groups are
+`layer1` `CARD_INNER` cards with a 0.5 `border_muted` rule between rows (a row at least 48 high); controls are the kit's. The Changes view is the same card under the same tokens, drawn with OpenCode's `opencode-ui` and `opencode-code-view`; its code view keeps its own greys (the diff's gutters and tints),
+which are the diff's, not chrome.
 
 ## Motion policy
 

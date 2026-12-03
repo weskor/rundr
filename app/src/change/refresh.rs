@@ -113,7 +113,7 @@ impl Rundr {
     pub fn begin_refresh(&mut self) -> Result<Refresh, String> {
         let space = self.change_front().map(str::to_owned).ok_or("no Change view is shown")?;
         let folder = PathBuf::from(self.folder_for(&space));
-        let root = crate::settings::home_dir().join("explain");
+        let root = rundr_settings::home_dir().join("explain");
         let load_id = self.change_loads + 1;
         let Some(v) = self.change_all_mut(&space).filter(|v| v.ready_to_read()) else { return Err("the change is not loaded".into()) };
         if drift::step(&mut v.range, Event::Refresh).contains(&Effect::Declined) {

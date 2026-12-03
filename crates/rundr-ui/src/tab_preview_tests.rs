@@ -1,6 +1,6 @@
 //! The tab preview machine: every state against every event, then the stories of OpenCode's rules (a delay, a streak while hopping across tabs, nothing after a key).
 
-use crate::machine_table::{self, Spec, outcome};
+use rundr_testkit::machine_table::{self, Spec, outcome};
 use crate::tab_preview::{Effect, Event, State, step};
 
 fn label(s: &State) -> String {

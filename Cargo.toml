@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/rundr-core", "crates/rundr-term", "crates/rundr-explain", "crates/rundr-automations", "crates/rundr-kernel", "crates/rundr-ui", "crates/rundr-testkit", "crates/features/open-in", "crates/features/worktree", "app"]
+members = ["crates/rundr-core", "crates/rundr-term", "crates/rundr-explain", "crates/rundr-automations", "crates/rundr-kernel", "crates/rundr-ui", "crates/rundr-settings", "crates/rundr-testkit", "crates/features/open-in", "crates/features/worktree", "crates/features/tips", "crates/features/dictation", "crates/features/rewind", "crates/features/find-files", "crates/features/files", "crates/features/automations-ui", "crates/features/settings", "crates/features/terminal-safety", "app"]
 
 [workspace.package]
 edition = "2024"
@@ -14,10 +14,19 @@ rundr-explain = { path = "crates/rundr-explain" }
 rundr-automations = { path = "crates/rundr-automations" }
 rundr-kernel = { path = "crates/rundr-kernel" }
 rundr-ui = { path = "crates/rundr-ui" }
+rundr-settings = { path = "crates/rundr-settings" }
 rundr-testkit = { path = "crates/rundr-testkit" }
 # The features (`crates/features/<id>`, docs/architecture.md): crates that depend on no other feature and never on `rundr`.
 rundr-feature-open-in = { path = "crates/features/open-in" }
 rundr-feature-worktree = { path = "crates/features/worktree" }
+rundr-feature-tips = { path = "crates/features/tips" }
+rundr-feature-dictation = { path = "crates/features/dictation" }
+rundr-feature-rewind = { path = "crates/features/rewind" }
+rundr-feature-find-files = { path = "crates/features/find-files" }
+rundr-feature-files = { path = "crates/features/files" }
+rundr-feature-automations-ui = { path = "crates/features/automations-ui" }
+rundr-feature-settings = { path = "crates/features/settings" }
+rundr-feature-terminal-safety = { path = "crates/features/terminal-safety" }
 # herdr-app's terminal core, pinned. To build against a local herdr-app checkout, put this in your own untracked
 # ~/.cargo/config.toml (or pass it with `cargo --config`), never in the repo:
 #   [patch."https://github.com/herdrdev/herdr-app"]

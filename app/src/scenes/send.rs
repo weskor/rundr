@@ -11,7 +11,8 @@
 use rune::Tx;
 use serde_json::json;
 
-use super::agent::{self, SceneAgent};
+use super::agent;
+use rundr_automations::scene_agent::SceneAgent;
 use super::{change_space, explain_root, idle_agent, listing};
 use crate::state::Rundr;
 
@@ -35,7 +36,7 @@ fn refused(s: &mut Rundr, prepare: impl FnOnce(&mut Rundr)) {
     prepare(s);
     s.send_to_agent("sp1", &agent, QUESTION.to_owned(), "question copied", Vec::new(), &mut Tx::default());
     // The clock moves on by hand until the machine has had both looks.
-    let begin = s.autos_now();
+    let begin = rundr_feature_automations_ui::autos_now(s);
     for turn in 1..=4 {
         s.activity_clock.pin((begin + turn * 500) as u64);
         s.poll_sends(&mut Tx::default());
@@ -83,7 +84,8 @@ pub fn shell(s: &mut Rundr) {
 /// `t2`) runs Claude Code, so Enter types the question into it (nothing reaches a core here: the terminal is only a name) and the toast's "Show
 /// terminal" selects that tab.
 pub fn change_ask(s: &mut Rundr) {
-    use crate::change::{ChangeView, ask::Ask, fixture, rows::Row, select::Selection};
+    use crate::change::{ChangeView, fixture, rows::Row, select::Selection};
+    use rundr_automations::ask::Ask;
     change_space(s, 3);
     listing(
         s,

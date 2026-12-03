@@ -671,10 +671,10 @@ impl Rundr {
                     let name = self.model.space(&space).map(|sp| self.model.space_name(sp, &self.home())).unwrap_or_else(|| space.clone());
                     let title = format!("{name}: {} {}", forge::reference(&info), event.words());
                     let body = match &event {
-                        Event::ChecksFailed { .. } | Event::ChecksFinished { .. } => tell::line_of(&event, info.forge),
-                        _ => tell::clean(&info.title, 200),
+                        Event::ChecksFailed { .. } | Event::ChecksFinished { .. } => rundr_automations::legacy::line_of(&event, info.forge),
+                        _ => rundr_automations::text::clean(&info.title, 200),
                     };
-                    if self.settings.notifications && self.settings.alert_choice(crate::alerts::Kind::of_event(&event).id()).notify {
+                    if self.settings.notifications && self.settings.alert_choice(rundr_settings::alerts::Kind::of_event(&event).id()).notify {
                         crate::alerts::notify(&format!("request-{}", info.number), &title, &body, "");
                     }
                     self.toast(title, body, event.is_bad(), None);
@@ -1100,12 +1100,12 @@ mod tests {
     // ---- the window's side ------------------------------------------------------------------------------------------------
 
     /// A window over a folder of its own with the `change-review` scene's spaces: `sp1` a worktree on `feature/hunk-signatures`, `sp2` on `main`.
-    fn window(name: &str) -> (Rundr, crate::tmp::Tmp) {
-        let home = crate::tmp::Tmp::new(&format!("requests-{name}"));
-        crate::settings::TEST_HOME.with(|h| *h.borrow_mut() = Some(home.to_path_buf()));
+    fn window(name: &str) -> (Rundr, rundr_testkit::tmp::Tmp) {
+        let home = rundr_testkit::tmp::Tmp::new(&format!("requests-{name}"));
+        rundr_settings::set_test_home(home.to_path_buf());
         let app = rune::App::new(rune::AppSpec::new("test", (1.0, 1.0), || unreachable!("tests never open a window"), |_: &Rundr, _: &mut rune::Cx<Rundr>| rune::el()));
         let mut s = Rundr::new(crate::state::Host { handle: app.handle() });
-        let (_, build) = crate::scenes::SCENES.iter().find(|(n, _)| *n == "change-review").unwrap();
+        let (_, build) = crate::scenes::table().iter().find(|(n, _)| *n == "change-review").unwrap();
         build(&mut s);
         s.settings.notifications = false;
         (s, home)

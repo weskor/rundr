@@ -2,7 +2,7 @@
 //! for what's visible, seen marks, the saved view, keyboard focus), and the frame `poll`
 //! that watches settings.json and keys.json (live reload), toasts and the clock.
 
-use crate::settings::{self, Settings};
+use rundr_settings::{Settings};
 use crate::state::Rundr;
 use rune::Tx;
 use std::time::{Duration, Instant};
@@ -45,11 +45,11 @@ impl Rundr {
 
     /// Applies new settings and writes them (a hand edit that's broken is left alone).
     pub fn write_settings(&mut self) {
-        let path = settings::file("settings.json");
+        let path = rundr_settings::file("settings.json");
         let broken = Settings::load(&path).is_err() && path.exists();
         self.restyle_terminals();
-        if !broken && settings::write_atomic(&path, &self.settings.text()) {
-            self.settings_stamp = settings::mtime(&path);
+        if !broken && rundr_settings::write_atomic(&path, &self.settings.text()) {
+            self.settings_stamp = rundr_settings::mtime(&path);
         }
     }
 
@@ -67,8 +67,8 @@ impl Rundr {
 
     /// Reads settings.json again when it changed on disk: by hand (the Settings page writes it itself and is not told).
     pub fn reload_settings(&mut self) {
-        let path = settings::file("settings.json");
-        let stamp = settings::mtime(&path);
+        let path = rundr_settings::file("settings.json");
+        let stamp = rundr_settings::mtime(&path);
         if stamp == self.settings_stamp {
             return;
         }
@@ -83,6 +83,7 @@ impl Rundr {
                     self.change_apply_options();
                     self.instructions_read_all();
                     self.page.sync_edits(&self.settings);
+                    self.page.app.sync_edits(&self.settings);
                 }
             }
             Err(e) => {
@@ -93,7 +94,7 @@ impl Rundr {
     }
 
     pub fn reload_keys(&mut self) {
-        let stamp = settings::mtime(&settings::file("keys.json"));
+        let stamp = rundr_settings::mtime(&rundr_settings::file("keys.json"));
         if stamp == self.keys_stamp {
             return;
         }
@@ -116,14 +117,14 @@ impl Rundr {
         for shift in self.releases.drain(..) {
             shift.set([0.0, 0.0]);
         }
-        let files = self.poll_files(tx);
+        let files = rundr_feature_files::poll_files(self, tx);
         let changed = self.poll_change(tx) || files;
         self.speech_sync(tx);
         let watched = self.watch_files(tx) || changed;
         // Last, so a toast a watcher just queued shows now. They keep their own wakes, so they
         // run on every poll, not twice a second.
         let toasts = self.pump_toasts(tx);
-        let reveal = self.poll_reveal(tx);
+        let reveal = rundr_feature_settings::poll_reveal(self, tx);
         // Where the window is, for the history (it draws nothing), and a tab held over another long enough to combine (it draws the ring).
         self.nav_observe(tx.clock());
         let held = self.poll_drag(tx);
@@ -131,7 +132,7 @@ impl Rundr {
         let card = self.poll_preview(tx);
         // What the narrow machine asked for since the last poll (a drawer closed by the view's own measure, or by a caller that had no `Tx`).
         let narrow = self.narrow_effects(tx);
-        let refocused = self.autos_refocus(tx);
+        let refocused = rundr_feature_automations_ui::autos_refocus(self, tx);
         // A person's own send: its second look at the screen is due 400 ms after the first, and a dialog it asked may have been closed.
         let sends = self.poll_sends(tx);
         // The "what rundr sees" panel's second look, when it is due.
@@ -157,7 +158,7 @@ impl Rundr {
         changed |= self.sync_space_colors();
         changed |= self.poll_requests();
         changed |= self.poll_automations();
-        changed |= self.autos_tick();
+        changed |= rundr_feature_automations_ui::autos_tick(self);
         self.poll_walk_plan();
         // The agents list's ages ("5m") move on.
         if now.duration_since(self.aged) > AGES_MOVE_ON {

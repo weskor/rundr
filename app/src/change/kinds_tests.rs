@@ -8,14 +8,13 @@ use super::options::Opt;
 use super::rows::Row;
 use super::tests::{runtime, scene};
 use super::*;
-use crate::settings::Settings;
+use rundr_settings::Settings;
 use crate::state::Rundr;
 use rune::{Runtime, Tx};
 use rundr_explain::kinds::{Kind, KindRule};
-use serde_json::json;
 
 fn explain() -> std::path::PathBuf {
-    crate::settings::home_dir().join("explain")
+    rundr_settings::home_dir().join("explain")
 }
 
 /// A window over the kinds fixture, with test files hidden or not as the setting says.
@@ -79,39 +78,14 @@ fn the_persons_own_rules_come_first_and_a_change_of_them_works_the_kinds_out_aga
 }
 
 #[test]
-fn hidden_test_files_have_no_rows_and_a_bar_at_the_end_says_how_many_and_enter_on_it_shows_them() {
+fn hidden_test_files_have_no_rows_and_come_back_when_the_option_is_turned_off() {
     let mut s = window("kinds-bar", true);
     let mut tx = Tx::default();
-    let v = view(&s);
-    assert_eq!(files_in_rows(v).len(), 7);
-    assert_eq!(v.rows.last().copied(), Some(Row::HiddenTests { n: 2 }));
-    assert_eq!(v.text_of(Row::HiddenTests { n: 2 }), "2 test files hidden \u{b7} show");
-    assert_eq!(super::kinds::bar_text(1), "1 test file hidden \u{b7} show");
-    // `G` goes to it (the last row) and Enter turns the option off.
-    let last = v.rows.len() - 1;
-    s.changes.get_mut("sp1").unwrap().cursor = last;
-    assert!(s.change_key(&rune::KeyEvent { key: rune::Key::Enter, mods: rune::Mods::default() }, &mut tx));
+    assert_eq!(files_in_rows(view(&s)).len(), 7);
+    assert!(!view(&s).rows.iter().any(|r| matches!(r, Row::File(f) if view(&s).hidden_files().contains(f))), "no row at all for a hidden file");
+    s.change_pick_option(Opt::HideTests, Some("off"), &mut tx);
     assert!(!s.settings.change_hide_tests && !view(&s).hide_tests, "the setting is the way back");
     assert_eq!(files_in_rows(view(&s)).len(), 9);
-    assert!(!view(&s).rows.iter().any(|r| matches!(r, Row::HiddenTests { .. })), "no bar while none are hidden");
-    // A press on it does the same.
-    s.change_pick_option(Opt::HideTests, Some("on"), &mut tx);
-    let at = view(&s).rows.len() - 1;
-    s.change_press(at, &mut tx);
-    assert!(!s.settings.change_hide_tests);
-    // The bar is drawn, with its words, at the end of the buffer.
-    s.change_pick_option(Opt::HideTests, Some("on"), &mut tx);
-    let mut rt = runtime(s, (1280.0, 800.0));
-    s_scroll_to_end(&mut rt);
-    let words: Vec<String> = rt.elements().iter().filter(|e| e.path.contains("hidden-tests")).filter_map(|e| e.text.clone()).collect();
-    assert!(words.iter().any(|t| t == "2 test files hidden \u{b7} show"), "{words:?}");
-}
-
-/// The rows to the end of the list are built.
-fn s_scroll_to_end(rt: &mut Runtime<Rundr>) {
-    let mut tx = Tx::default();
-    rt.state.run_as("change.move", json!({ "to": "bottom" }), false, &mut tx);
-    frames(rt);
 }
 
 #[test]
@@ -122,7 +96,7 @@ fn hiding_is_not_reading_so_every_total_is_what_it_was_and_the_figure_says_how_m
     s.change_pick_option(Opt::HideTests, Some("on"), &mut tx);
     let v = view(&s);
     assert_eq!((v.total(), v.cover.summary().clone(), v.breakdown()), before, "the figures, the files' and the breakdown are the same");
-    assert_eq!(v.hidden_count(), 2);
+    assert_eq!(v.hidden_files().len(), 2);
     // The header's figure carries the shared caveat mark.
     let mut rt = runtime(s, (1280.0, 800.0));
     frames(&mut rt);
@@ -139,7 +113,7 @@ fn hiding_is_not_reading_so_every_total_is_what_it_was_and_the_figure_says_how_m
 
 #[test]
 fn the_breakdown_counts_files_lines_and_lines_seen_by_kind_with_a_total_that_is_the_headers_figure() {
-    let mut s = window("kinds-grid", false);
+    let s = window("kinds-grid", false);
     // The first hunks of head.rs, head_test.rs and app.min.js are read by the scene's rule; do the same here.
     let (index, kinds) = {
         let v = view(&s);
@@ -161,19 +135,6 @@ fn the_breakdown_counts_files_lines_and_lines_seen_by_kind_with_a_total_that_is_
     let t = view(&s).total();
     assert_eq!((b.total.seen, b.total.total), (t.lines_seen, t.lines_total));
     assert_eq!((b.total.files, b.total.additions, b.total.deletions), (9, 38, 4));
-    // In the Overview, under the commits.
-    s.changes.get_mut("sp1").unwrap().mode = Mode::Overview;
-    let mut rt = runtime(s, (1280.0, 800.0));
-    frames(&mut rt);
-    let texts = |rt: &Runtime<Rundr>, row: &str| -> Vec<String> {
-        let prefix = format!("overview-kinds-grid-{row}");
-        ["files", "adds", "dels", "seen"].iter().map(|cell| rt.elements().iter().find(|e| e.path.contains(&prefix) && e.path.contains(&format!("{cell}/")) && e.text.is_some()).and_then(|e| e.text.clone()).unwrap_or_default()).collect()
-    };
-    assert_eq!(texts(&rt, "tests"), ["2", "+17", "\u{2212}0", "6 of 17"]);
-    assert_eq!(texts(&rt, "total"), ["9", "+38", "\u{2212}4", "14 of 40"]);
-    assert_eq!(texts(&rt, "generated"), ["2", "+3", "\u{2212}1", "2 of 2"]);
-    let help = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("overview-kinds-grid")).and_then(|e| e.help);
-    assert!(help.as_deref().is_some_and(|h| h.contains("Lockfiles are outside every total") && h.contains("every other generated file counts")), "the tooltip tells what is counted: {help:?}");
 }
 
 #[test]

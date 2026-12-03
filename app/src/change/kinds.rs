@@ -14,12 +14,7 @@
 //! No option hides source files, and the kind never changes what counts toward coverage (`coverage::is_countable`: lockfiles out, every other
 //! generated file in).
 
-use super::layout::{self, space};
-use crate::progress_row::{self, Progress};
-use super::rows::Row;
 use super::{ChangeView, Rundr};
-use rune::El;
-use rune_kit::Kit;
 use rundr_explain::kinds::{self, Breakdown, Kind, KindRule};
 use std::collections::HashSet;
 use std::rc::Rc;
@@ -60,11 +55,6 @@ impl ChangeView {
             return HashSet::new();
         }
         self.diff.files().iter().enumerate().filter(|(_, file)| self.kind_of(file.path()) == Kind::Tests && self.visit.as_deref() != Some(file.path())).map(|(f, _)| f as u32).collect()
-    }
-
-    /// How many test files are not listed now.
-    pub fn hidden_count(&self) -> usize {
-        self.hidden_files().len()
     }
 
     /// "Hide test files" on or off for this view: the rows and the tree are made again, the figures are what they were. True when it was another
@@ -125,11 +115,6 @@ impl ChangeView {
         }
     }
 
-    /// Whether the cursor is on the bar that says test files are hidden.
-    pub fn on_hidden_bar(&self) -> bool {
-        matches!(self.rows.get(self.cursor), Some(Row::HiddenTests { .. }))
-    }
-
     /// The change by kind: files, `+N −M` and lines seen of the lines that count, with a total row (see `rundr_explain::kinds::breakdown`). Hiding test files
     /// changes none of it.
     pub fn breakdown(&self) -> Breakdown {
@@ -138,11 +123,6 @@ impl ChangeView {
             None => Breakdown::default(),
         }
     }
-}
-
-/// What the bar at the end of the diff says.
-pub fn bar_text(n: u32) -> String {
-    format!("{n} test {} hidden \u{b7} show", if n == 1 { "file" } else { "files" })
 }
 
 impl Rundr {
@@ -161,63 +141,12 @@ impl Rundr {
         }
     }
 
-    /// `Enter` or a press on the bar: test files are listed again, and the setting says so.
-    pub fn change_show_tests(&mut self, tx: &mut rune::Tx) {
-        let _ = self.change_set_option(super::options::Opt::HideTests, Some("off"), tx);
-    }
 }
 
 // ---- the breakdown as a grid ---------------------------------------------------------------------------------------------------
-
-/// The widths of the grid's columns after the kind's name, in points: files, `+`, `−` and lines seen.
-const FILES_W: f32 = 52.0;
-const ADDS_W: f32 = 60.0;
-const DELS_W: f32 = 60.0;
-const SEEN_W: f32 = 104.0;
-/// A row of the grid is the height of a Regular control.
-const ROW_H: f32 = layout::control::REGULAR;
-
-/// What the grid's tooltip says about what is counted: the kind decides nothing about it.
-pub const GRID_HELP: &str = "Lines seen are of the changed lines that count. Lockfiles are outside every total, whatever their kind; every other generated file counts, as does every test file, hidden or not.";
 
 /// The words of a figure that counts lines: `12 of 40`, or a dash where no line of the kind counts.
 pub fn seen_text(seen: u32, total: u32) -> String {
     if total == 0 { "\u{2013}".to_owned() } else { format!("{seen} of {total}") }
 }
 
-/// The breakdown as a compact grid: a row per kind that has a file (files, `+`, `−`, lines seen of the lines that count) and a Total row. In the Overview, under the
-/// commits, and in the closing summary. `key` names it for a script; rows are `<key>-<kind>` and `<key>-total`, and their cells `files`, `adds`, `dels` and `seen`.
-pub fn grid(b: &Breakdown, k: &Kit, key: &'static str) -> El {
-    use rune::{col, el, row, text};
-    let c = &k.c;
-    let p = crate::theme::pal(k.dark);
-    let cell = |key: &'static str, words: String, w: f32, h: f32, font: rune::TextStyle, ink: rune::Color| row().key(key).w(w).h(h).items_center().justify_end().child(text(words).font(font).color(ink).single_line());
-    // A kind is a progress row (the one component every fraction is shown with): its name, its files and lines, the lines seen of the lines that count.
-    let line = |label: String, t: &kinds::KindTally, row_key: String| {
-        let share = if t.total == 0 { 0.0 } else { t.seen as f32 / t.total as f32 };
-        let said = format!("{label}: {} files, {} added, {} removed, {} lines seen", t.files, t.additions, t.deletions, seen_text(t.seen, t.total));
-        let figures = vec![
-            cell("files", t.files.to_string(), FILES_W, 16.0, k.ty.small, c.text_muted),
-            cell("adds", format!("+{}", t.additions), ADDS_W, 16.0, layout::ty::list_code(k), c.success.fg),
-            cell("dels", format!("\u{2212}{}", t.deletions), DELS_W, 16.0, layout::ty::list_code(k), c.danger.fg),
-        ];
-        let progress = Progress::new(row_key, label, seen_text(t.seen, t.total), share).extra(figures).value_key("seen", Some(SEEN_W));
-        progress_row::build(p, progress).py(4.0).label(said)
-    };
-    let head = row()
-        .key(format!("{key}-head"))
-        .w_full()
-        .h(ROW_H)
-        .gap(space::MD)
-        .items_center()
-        .child(el().key("kind").grow(1.0).min_w(0.0))
-        .child(cell("files", "Files".to_owned(), FILES_W, ROW_H, k.ty.small, c.text_faint))
-        .child(cell("adds", "Added".to_owned(), ADDS_W, ROW_H, k.ty.small, c.text_faint))
-        .child(cell("dels", "Removed".to_owned(), DELS_W, ROW_H, k.ty.small, c.text_faint))
-        .child(cell("seen", "Lines seen".to_owned(), SEEN_W, ROW_H, k.ty.small, c.text_faint));
-    let mut grid = col().key(key).w_full().help(GRID_HELP).child(head);
-    for (kind, t) in &b.rows {
-        grid = grid.child(line(kind.label().to_owned(), t, format!("{key}-{}", kind.word())));
-    }
-    grid.child(el().key(format!("{key}-rule")).w_full().h(space::HAIR).fill(c.border_muted).a11y_hidden()).child(line("Total".to_owned(), &b.total, format!("{key}-total")))
-}

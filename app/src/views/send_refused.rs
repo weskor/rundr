@@ -1,5 +1,5 @@
 //! The dialog a person's own send asks when it was **not typed** (`requests::send`): what rundr sees, in plain words, and what can be done about it. It is OpenCode's Normal dialog preset
-//! (`change::next::dialog`) like every confirmation: the title is what rundr sees ("Claude Code in herdr-core is asking a question", "There is already text on the input line", "This terminal
+//! (`change::dialog`) like every confirmation: the title is what rundr sees ("Claude Code in herdr-core is asking a question", "There is already text on the input line", "This terminal
 //! is not a known agent", "rundr cannot tell what this terminal is doing"), the body says that nothing was typed and why, with the text that would have gone, and the footer is Cancel (the
 //! button it opens on, so Enter types nothing and copies nothing), "Type anyway" only where [`gate::options`] allows it for that cause, and the one filled button, "Copy instead".
 //!
@@ -9,9 +9,10 @@
 use rundr_automations::deliver::Answer;
 use rundr_automations::gate::{self, Cause, Origin};
 
-use crate::change::next::dialog::{self, Spec, cancel, primary};
-use crate::change::next::dialogs::{focusable, window};
-use crate::change::next::frame::ghost_button;
+use rundr_ui::dialog::{self, Spec, cancel, primary};
+use crate::change::dialogs::window;
+use rundr_ui::dialog::focusable;
+use rundr_ui::buttons::ghost_button;
 use crate::state::Rundr;
 use opencode_ui::dialog::DialogSize;
 use opencode_ui::palette::Pal;
@@ -41,8 +42,8 @@ pub fn dialog(s: &Rundr, p: &'static Pal) -> Vec<El> {
             .key("send-refused-text")
             .w_full()
             .max_h(96.0)
-            .padding(8.0).radius(crate::tokens::radius::SMALL)
-            .fill(p.layer2).clip_rounded(crate::tokens::radius::SMALL)
+            .padding(8.0).radius(rundr_ui::tokens::radius::SMALL)
+            .fill(p.layer2).clip_rounded(rundr_ui::tokens::radius::SMALL)
             .child(text(send.text.clone()).key("send-refused-text-words").font(CODE).color(p.text).wrap().w_full().selectable(true)),
     );
     let mut spec = Spec::new("send-refused", title, DialogSize::Normal, Rundr::send_dismiss).body(body).own_keys().button(focusable(p, cancel(p, "send-refused-cancel", "Cancel", Rundr::send_dismiss)).autofocus());

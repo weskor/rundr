@@ -1,10 +1,10 @@
 // arch: the crate graph keeps its layers (after OpenCode (Rune)'s scripts/arch-check.sh; docs/architecture.md, "Crate map").
 //
-//   layers     every workspace crate has a layer in scripts/guardrails/arch-layers.txt (`crate | layer | note`: vendor, domain, engine, kernel, ui, feature, app, testkit) and
+//   layers     every workspace crate has a layer in scripts/guardrails/arch-layers.txt (`crate | layer | note`: vendor, domain, engine, kernel, ui, settings, feature, app, testkit) and
 //              depends, in its normal and build dependencies (from `cargo metadata`), only on crates of a strictly lower layer; there is no cycle
 //   features   zero feature -> feature dependencies, of any kind and resolved transitively (decouple through the Host traits of `rundr-kernel`, never by a dependency)
 //   app        no crate other than `rundr` depends on `rundr`, and a feature never does, whatever the kind of dependency
-//   unsafe     every crate of the kernel, ui and feature layers has `#![forbid(unsafe_code)]` at the root of its `src/lib.rs`; the exceptions are listed with their reason
+//   unsafe     every crate of the kernel, ui, settings and feature layers has `#![forbid(unsafe_code)]` at the root of its `src/lib.rs`; the exceptions are listed with their reason
 //              in arch-exceptions.txt (`unsafe:<crate> | 1 | reason`)
 //   testkit    a crate of the testkit layer is reached only by dev-dependencies
 //   ratchets   three numbers that only shrink (arch-exceptions.txt): `app-root-files` (`.rs` files directly in app/src), `app-lines` (lines of every `.rs` file under app/src)
@@ -18,8 +18,8 @@ import { Report, countLines, dropTests, exists, files, ratchet, readExceptions, 
 const report = new Report("arch");
 const LAYERS_FILE = "scripts/guardrails/arch-layers.txt";
 const EXCEPTIONS = "scripts/guardrails/arch-exceptions.txt";
-const ORDER = ["vendor", "domain", "engine", "kernel", "ui", "feature", "app"];
-const FORBID = new Set(["kernel", "ui", "feature"]);
+const ORDER = ["vendor", "domain", "engine", "kernel", "ui", "settings", "feature", "app"];
+const FORBID = new Set(["kernel", "ui", "settings", "feature"]);
 
 // ---- the workspace -----------------------------------------------------------------------------------------------------------------------
 

@@ -1,7 +1,7 @@
 //! What the tests of the features that send text to an agent (ask the agent, send notes, Rewind's Send, a step's question) share, now that a person's send goes through the delivery machine
 //! ([`super::send`]): the terminal a send reads its screen from and types into, and the clock that carries the machine through its second look.
 
-use crate::scenes::agent::SceneAgent;
+use rundr_automations::scene_agent::SceneAgent;
 use crate::state::Rundr;
 use rune::Tx;
 use serde_json::json;
@@ -39,7 +39,7 @@ pub fn idle_agent(s: &mut Rundr, address: &str, program: &str) {
 
 /// The window's clock goes on in half seconds for two seconds from where it is, polling the sends at each: the machine looks at a screen twice, 400 ms apart, so a send is typed by the end.
 pub fn settle(s: &mut Rundr) {
-    let begin = s.autos_now();
+    let begin = rundr_feature_automations_ui::autos_now(s);
     for turn in 1..=4 {
         s.activity_clock.pin((begin + turn * 500) as u64);
         s.poll_sends(&mut Tx::default());

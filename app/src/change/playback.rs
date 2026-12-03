@@ -9,31 +9,17 @@
 
 use super::diagram::{self, Frame, Need, Placed};
 use rundr_explain::model::ExcerptRef;
-use super::keys::Act;
+use rundr_settings::seq::Act;
+use opencode_code_view::LINE_H;
 use super::pan::Way;
-use super::sizing::{self, Sizes};
 use super::steps;
 use super::walk::{self, Arrival, Moved};
 use super::{ChangeView, Mode};
 use crate::state::Rundr;
-use crate::settings::WalkLayout;
+use rundr_settings::WalkLayout;
 use rune::Tx;
 use std::rc::Rc;
 use std::time::Duration;
-
-/// How long the lines of a step opened in Review stay washed, in seconds.
-pub const EMPHASIS: f64 = 1.2;
-
-/// The lines of a step's excerpt, picked out in Review for a moment after "Open in Review".
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Emphasis {
-    pub f: u32,
-    pub h: u32,
-    pub from: u32,
-    pub to: u32,
-    /// The clock reading it ends at.
-    pub until: f64,
-}
 
 /// What a key or press asks of the player.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -129,6 +115,10 @@ impl WalkAct {
     }
 }
 
+/// The most of a column the diagram's stage takes of its own accord, and the least it is given: past that the drawing shrinks to 0.8 and then scrolls.
+const STAGE_SHARE_MAX: f32 = 0.4;
+const STAGE_MIN: f32 = 120.0;
+
 impl ChangeView {
     /// Takes `walkthrough` as the one the view plays: the player starts on its first step, not playing, and what was worked out for the
     /// last one (the reveal plan, the placed diagram, the narration's colours) is dropped.
@@ -139,7 +129,6 @@ impl ChangeView {
         self.placed.borrow_mut().take();
         self.needed.borrow_mut().take();
         self.spans.borrow_mut().take();
-        self.emphasis = None;
         self.pan.forget();
         self.stale_open.clear();
     }
@@ -151,7 +140,7 @@ impl ChangeView {
         if width < 1.0 {
             return Need::default();
         }
-        let cap = sizing::stage_cap(column);
+        let cap = (column * STAGE_SHARE_MAX).floor().max(STAGE_MIN);
         let key = [width.round() as i32, cap as i32];
         let mut cache = self.needed.borrow_mut();
         if let Some((at, need)) = cache.as_ref()
@@ -257,28 +246,14 @@ impl ChangeView {
         changed
     }
 
-    /// How many rows of [`super::view::LINE_H`] step `n`'s excerpts take in the code panel's scroll under its fixed head (see [`super::stack`]).
-    pub fn step_rows(&self, n: usize) -> usize {
-        self.steps().get(n).map_or(0, |step| super::stack::rows_of(self, step))
-    }
-
     /// Scrolls the code panel: a line, or half a panel (of what the last build gave its viewport).
     pub(super) fn scroll_code(&mut self, down: bool, half: bool, tx: &mut Tx) {
-        // The next view's code pane has the scroll it was last laid out with: (offset, end, viewport).
-        if self.next.on {
-            let [at, end, view] = self.next.play.scroll.get();
-            let by = if half { (view / 2.0).max(super::view::LINE_H) } else { 2.0 * super::view::LINE_H * 1.2 };
-            self.walk.code_y = (at + if down { by } else { -by }).clamp(0.0, end.max(0.0));
-            self.next.play.scroll.set([self.walk.code_y, end, view]);
-            tx.scroll_to_y(super::player::code_key(self.walk.step), self.walk.code_y);
-            return;
-        }
-        let view = self.sized.get().map_or(0.0, |s| s.code_view());
-        let content = self.step_rows(self.walk.step) as f32 * super::view::LINE_H;
-        let room = (content - view).max(0.0);
-        let by = if half { (view / super::view::LINE_H / 2.0).floor().max(1.0) } else { 1.0 } * super::view::LINE_H;
-        self.walk.code_y = (self.walk.code_y + if down { by } else { -by }).clamp(0.0, room);
-        tx.scroll_to_y(super::player::code_key(self.walk.step), self.walk.code_y);
+        // The code pane has the scroll it was last laid out with: (offset, end, viewport).
+        let [at, end, view] = self.code.play.scroll.get();
+        let by = if half { (view / 2.0).max(LINE_H) } else { 2.0 * LINE_H * 1.2 };
+        self.walk.code_y = (at + if down { by } else { -by }).clamp(0.0, end.max(0.0));
+        self.code.play.scroll.set([self.walk.code_y, end, view]);
+        tx.scroll_to_y(super::play::code_key(self.walk.step), self.walk.code_y);
     }
 
     /// "Open in Review": the player pauses, the view goes to Review with the cursor on the step's first line (its file unfolded) and the
@@ -298,7 +273,10 @@ impl ChangeView {
         let Some(excerpt) = self.steps().get(n).and_then(|s| s.excerpt_at(i)).filter(|e| !e.stale).map(|e| (e.path.to_owned(), e.hunk_id.to_owned(), e.line_start, e.line_end)) else { return Err(missing(self)) };
         let probe = ExcerptRef { hunk_id: &excerpt.1, hunk_ref: "", path: &excerpt.0, line_start: excerpt.2, line_end: excerpt.3, excerpt: "", caption: "", notes: &[], stale: false };
         let Some((f, h)) = self.excerpt_place(&probe) else { return Err(missing(self)) };
-        let Some((from, to)) = super::index_hunk(&self.index, &self.file_map, f as usize, h as usize).and_then(|(_, hunk)| steps::span(&probe, hunk.lines.len())) else { return Err(missing(self)) };
+        // An excerpt that is not wholly inside its hunk is no place to open.
+        if super::index_hunk(&self.index, &self.file_map, f as usize, h as usize).and_then(|(_, hunk)| steps::span(&probe, hunk.lines.len())).is_none() {
+            return Err(missing(self));
+        }
         self.walk.pause(now);
         self.walk.unwatch();
         let Some(at) = self.reveal(f as usize, h as usize, Some(excerpt.2)) else { return Err(missing(self)) };
@@ -308,21 +286,10 @@ impl ChangeView {
         self.mode = Mode::Review;
         self.forget_movement();
         self.back = Some(super::Back::Step(n));
-        self.emphasis = Some(Emphasis { f, h, from, to, until: now + EMPHASIS });
         self.rows_rev += 1;
         Ok(())
     }
 
-    /// Whether lines `from..=to` of hunk `h` of file `f` are the ones Review is picking out.
-    pub fn emphasised(&self, f: u32, h: u32, line: u32) -> bool {
-        self.emphasis.is_some_and(|e| e.f == f && e.h == h && (e.from..=e.to).contains(&line))
-    }
-
-    /// [`ChangeView::emphasised`] for a unified row: also when the line it is drawn with (the removed half of a whitespace-only pair, which has no row
-    /// of its own) is one of the excerpt's, so the row that stands for a line of the excerpt is washed whichever of the two the excerpt names.
-    pub fn emphasised_row(&self, f: u32, h: u32, line: u32) -> bool {
-        self.emphasised(f, h, line) || self.quiet_partner(f as usize, h as usize, line as usize).is_some_and(|p| self.emphasised(f, h, p))
-    }
 }
 
 // ---- the window's side ---------------------------------------------------------------------------------------------------------
@@ -349,7 +316,7 @@ impl Rundr {
 
     fn walk_act_run(&mut self, id: &str, act: WalkAct, now: f64, tx: &mut Tx) {
         let read = self.walk_is_read();
-        let folded = self.changes.get(id).is_some_and(|v| super::read::rail_folded(v.tree.card_w) || (v.next.on && !read));
+        let folded = self.changes.get(id).is_some_and(|v| super::read::rail_folded(v.tree.card_w) || !read);
         let Some(v) = self.changes.get_mut(id) else { return };
         if !v.ready_to_read() {
             return;
@@ -490,75 +457,17 @@ impl Rundr {
         }
     }
 
-    /// The code panel's boundary is dragged: `dy` is how far the pointer is below where it was pressed, which makes the panel shorter. The
-    /// panel was `from` points tall when pressed, and the pointer's travel since then is the whole of it (not the last move's), so the
-    /// boundary stays under the pointer, the limits hold the panel and coming back from past one is at once. The share is kept in `ui.json`
-    /// when the drag ends.
-    pub fn walk_code_drag(&mut self, from: f32, dy: f32, sizes: Sizes) {
-        // A press that has not moved a point is not a drag: auto stays auto.
-        if self.ui.walk_code.is_some() || dy.abs() >= 1.0 {
-            self.ui.walk_code = Some(sizes.dragged(from, dy));
-        }
-    }
-
-    /// The pointer went down on the boundary, the `clicks`th time in a run of presses: a second one is a double press, which gives the panel
-    /// back to auto. Returns whether a drag may start (it may not when it was a double press).
-    pub fn walk_code_press(&mut self, clicks: u32) -> bool {
-        if clicks >= 2 {
-            self.walk_code_set(None);
-            return false;
-        }
-        true
-    }
-
-    /// The drag ended: the share is kept.
-    pub fn walk_code_drag_done(&mut self) {
-        self.save_ui();
-    }
-
-    /// Sets the share, or gives the panel back to auto, and keeps it.
-    fn walk_code_set(&mut self, share: Option<f32>) {
-        self.ui.walk_code = share;
-        self.save_ui();
-    }
-
-    /// Scrolls the caption band to where the word being spoken is, when the poll said it moved: by whole lines, from the same measure the
-    /// band's height was counted with.
-    pub(super) fn walk_follow(&mut self, id: &str, tx: &mut Tx) {
-        let dark = self.dark();
-        let Some(v) = self.changes.get_mut(id) else { return };
-        if v.next.on {
-            // The next view follows the word by itself (`next::play`), after the poll has said it moved.
-            return;
-        }
-        if !std::mem::take(&mut v.follow) {
-            return;
-        }
-        let (Some(sizes), Some(step)) = (v.sized.get(), v.steps().get(v.walk.step)) else { return };
-        let y = super::player::narration_top(v, step, crate::theme::kit(dark), sizes.band_lines);
-        tx.scroll_to_y(super::player::words_key(v.walk.step), y);
-    }
-
     /// `=` and `-`: the code panel three rows taller or shorter than it is now (a share from here on, whether it was auto or not); `\`: back
     /// to auto. From what the last layout shared out, so what is on screen is what moves.
     fn walk_code_key(&mut self, size: CodeSize) {
-        // The next view's two panes: `=` and `-` move the divider by a twentieth of the card, `\` gives the shares back.
-        if self.change_front().and_then(|id| self.changes.get(id)).is_some_and(|v| v.next.on) {
-            let stacked = self.change_front().and_then(|id| self.changes.get(id)).is_some_and(super::next::play::stacked);
-            let now = self.ui.walk_split.unwrap_or(if stacked { super::next::play::SHARE_STACKED } else { super::next::play::SHARE });
-            self.ui.walk_split = match size {
-                CodeSize::Grow => Some((now + 0.05).min(0.9)),
-                CodeSize::Shrink => Some((now - 0.05).max(0.1)),
-                CodeSize::Auto => None,
-            };
-            self.save_ui();
-            return;
-        }
-        let Some(sizes) = self.change_front().and_then(|id| self.changes.get(id)).and_then(|v| v.sized.get()) else { return };
-        match size {
-            CodeSize::Grow => self.walk_code_set(Some(sizes.nudged(sizing::KEY_ROWS))),
-            CodeSize::Shrink => self.walk_code_set(Some(sizes.nudged(-sizing::KEY_ROWS))),
-            CodeSize::Auto => self.walk_code_set(None),
-        }
+        // The two panes: `=` and `-` move the divider by a twentieth of the card, `\` gives the shares back.
+        let stacked = self.change_front().and_then(|id| self.changes.get(id)).is_some_and(super::play::stacked);
+        let now = self.ui.walk_split.unwrap_or(if stacked { super::play::SHARE_STACKED } else { super::play::SHARE });
+        self.ui.walk_split = match size {
+            CodeSize::Grow => Some((now + 0.05).min(0.9)),
+            CodeSize::Shrink => Some((now - 0.05).max(0.1)),
+            CodeSize::Auto => None,
+        };
+        self.save_ui();
     }
 }

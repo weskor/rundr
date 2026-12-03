@@ -58,7 +58,7 @@ impl Rundr {
         let Some(key) = self.keyboard_key() else { return };
         tx.read_clipboard(move |s: &mut Rundr, content, _| {
             if !content.text().is_empty() {
-                s.paste_text(&key, content.text());
+                rundr_feature_terminal_safety::paste_text(s, &key, content.text());
             } else if let Some(image) = content.image() {
                 s.send_image(&key, image.png());
             }
@@ -109,7 +109,7 @@ impl Rundr {
         let Some(slot) = self.terms.get(key) else { return };
         if !slot.address.contains('/') {
             let text = quote_paths(paths.iter().map(|p| p.to_string_lossy().into_owned()));
-            return self.paste_text(key, &text);
+            return rundr_feature_terminal_safety::paste_text(self, key, &text);
         }
         let files: Vec<(String, Vec<u8>)> = paths
             .iter()
@@ -145,7 +145,7 @@ impl Rundr {
                 })
                 .collect();
             if !landed.is_empty() {
-                host.post(move |s, _| s.paste_text(&key, &quote_paths(landed)));
+                host.post(move |s, _| rundr_feature_terminal_safety::paste_text(s, &key, &quote_paths(landed)));
             }
         });
     }

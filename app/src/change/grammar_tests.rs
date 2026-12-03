@@ -1,15 +1,14 @@
 //! The keyboard grammar (`grammar.rs`): a key means one thing wherever it does anything, the table is built from the real bindings, every sequence is
-//! reachable where it is bound, and the footers show only keys the place has.
+//! reachable where it is bound.
 
-use super::grammar::{self, Place, Row, feeds, honours};
-use super::keys::{Act, BINDINGS};
+use rundr_settings::grammar::{Place, Row, feeds, honours};
+use rundr_settings::seq::{Act, BINDINGS};
 use super::tests::scene;
-use crate::keys::{Keymap, chord_of};
-use crate::settings::WalkLayout;
+use rundr_settings::keys::chord_of;
 use std::collections::BTreeSet;
 
 fn table() -> Vec<Row> {
-    grammar::rows(&Keymap::defaults())
+    rundr_settings::grammar::rows(&crate::keys::defaults())
 }
 
 /// A keymap key as the table spells it.
@@ -58,74 +57,12 @@ fn every_sequence_is_fed_to_the_sequencer_where_it_is_bound_and_no_single_key_hi
     assert!(!feeds(Place::Play, "g", false) && !feeds(Place::Overview, "d", false), "a key that starts nothing in a place is the keymap's there");
 }
 
-// ---- the footers --------------------------------------------------------------------------------------------------------------------------
-
-/// The keys a hint starts with: single characters (and `Enter`, `Escape`) up to the first word.
-fn leading_keys(hint: &str) -> Vec<&str> {
-    hint.split(' ').take_while(|w| w.chars().count() == 1 || matches!(*w, "Enter" | "Escape")).collect()
-}
-
-/// Whether `keys` (a hint's leading keys) are bound in `place`: as one sequence, or each as a key of its own.
-fn bound(table: &[Row], place: Place, keys: &[&str]) -> bool {
-    let key = |k: &str| match k {
-        "Enter" => label("enter"),
-        "Escape" => label("escape"),
-        k if k.chars().all(|c| c.is_ascii_uppercase()) && k.len() == 1 => label(&format!("shift-{}", k.to_lowercase())),
-        k => label(k),
-    };
-    let has = |keys: &str| table.iter().any(|r| r.place == place && r.keys == keys);
-    has(&keys.join(" ")) || keys.iter().all(|k| has(&key(k)) || has(k))
-}
-
-#[test]
-fn every_hint_of_every_footer_names_keys_the_place_has_and_there_are_at_most_three_before_all_keys() {
-    let table = table();
-    // Review: the cursor on every kind of row of the scene, with and without a search.
-    let mut s = scene("hints-review", "change-review");
-    let rows = s.changes["sp1"].rows.len();
-    let mut seen = BTreeSet::new();
-    for query in ["", "parse"] {
-        s.changes.get_mut("sp1").unwrap().search.query = query.to_owned();
-        for i in 0..rows {
-            s.changes.get_mut("sp1").unwrap().cursor = i;
-            let hints = s.changes["sp1"].hints();
-            assert!(hints.len() <= 3, "row {i}: {hints:?}");
-            for hint in hints {
-                let keys = leading_keys(&hint);
-                assert!(keys.is_empty() || bound(&table, Place::Review, &keys), "row {i}: {hint:?} names keys Review does not have: {keys:?}");
-                seen.insert(hint);
-            }
-        }
-    }
-    assert!(seen.len() > 8, "the scene has many kinds of row: {seen:?}");
-    // The Walkthrough, both layouts, on a step and on the closing page.
-    for (layout, place) in [(WalkLayout::Read, Place::Read), (WalkLayout::Play, Place::Play)] {
-        let mut s = scene("hints-walk", "change-walk");
-        s.settings.walk_layout = layout;
-        for step in 0..3 {
-            for closing in [false, true] {
-                let v = s.changes.get_mut("sp1").unwrap();
-                v.walk.goto(step, super::walk::Arrival::Manual, 0.0);
-                if closing {
-                    v.walk.close();
-                }
-                let hints = super::player::walk_hints(&s, &s.changes["sp1"]);
-                assert!(!hints.is_empty() && hints.len() <= 3, "{place:?} step {step} closing {closing}: {hints:?}");
-                for hint in hints {
-                    let keys = leading_keys(hint);
-                    assert!(!keys.is_empty() && bound(&table, place, &keys), "{place:?}: {hint:?} names keys it has not: {keys:?}");
-                }
-            }
-        }
-    }
-}
-
 // ---- the Files pane -----------------------------------------------------------------------------------------------------------------------
 
 #[test]
 fn the_files_pane_keeps_the_grammar_one_key_one_meaning_across_it_and_the_changes_modes() {
-    let keymap = Keymap::defaults();
-    let files = grammar::files_rows(&keymap);
+    let keymap = crate::keys::defaults();
+    let files = rundr_settings::grammar::files_rows(&keymap);
     let mut all = table();
     all.extend(files.iter().cloned());
     let allowed: Vec<String> = TWO_MEANINGS.iter().map(|k| label(k)).collect();
@@ -144,7 +81,7 @@ fn the_files_pane_keeps_the_grammar_one_key_one_meaning_across_it_and_the_change
     for seq in ["g g", "]", "[", "space f", "space t", "space o", "space l", "z R", "z M"] {
         assert!(!at(seq).is_empty(), "{seq} is a key of the Files pane");
     }
-    for key in ["m", "shift-m", "p", "c", "shift-c", "e", "o", "r", "0"] {
+    for key in ["shift-m", "p", "c", "shift-c", "e", "o", "r", "0"] {
         assert!(at(&label(key)).is_empty(), "{key} is not the Files pane's");
     }
     for seq in ["space c", "space g", "space n", "space w", "space h", "space v", "space s", "] c", "] d", "z a", "d d"] {
@@ -161,13 +98,13 @@ fn the_files_pane_keeps_the_grammar_one_key_one_meaning_across_it_and_the_change
             assert!(feeds(Place::Files, sequence[0], false), "{sequence:?} does something in the Files pane and its first key is not given to the sequencer");
         }
     }
-    assert!(!honours(Place::Files, Act::MarkHunk) && !honours(Place::Files, Act::OpenCommits) && !honours(Place::Files, Act::NextHunk));
-    assert!(grammar::single(Place::Files, "change.mode:review").is_none(), "the Changes view's modes are not the pane's");
-    assert!(grammar::single(Place::Files, "change.walk:play").is_none());
+    assert!(!honours(Place::Files, Act::NoteLine) && !honours(Place::Files, Act::OpenCommits) && !honours(Place::Files, Act::NextHunk));
+    assert!(rundr_settings::grammar::single(Place::Files, "change.mode:review").is_none(), "the Changes view's modes are not the pane's");
+    assert!(rundr_settings::grammar::single(Place::Files, "change.walk:play").is_none());
     // The keys help lists them under their own heading.
     let s = scene("files-help-table", "change-review");
     let help = crate::views::overlays::help_groups(&s);
     let group = help.iter().find(|g| g.key == "help-h-files").expect("a heading for the Files pane");
     assert_eq!(group.title, "In the Files pane");
-    assert!(group.rows.iter().any(|(_, keys, about)| keys == "space f" && about == grammar::about(Act::OpenFiles)));
+    assert!(group.rows.iter().any(|(_, keys, about)| keys == "space f" && about == rundr_settings::grammar::about(Act::OpenFiles)));
 }

@@ -2,7 +2,7 @@
 //! gone, in order when overlays are nested).
 
 use super::*;
-use crate::machine_table::{self, Spec, outcome};
+use rundr_testkit::machine_table::{self, Spec, outcome};
 
 const BTN: &str = "sidebar-new";
 

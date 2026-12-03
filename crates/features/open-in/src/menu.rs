@@ -86,7 +86,7 @@ impl Place {
 /// The editors installed, and what the setting comes to for them.
 pub fn state(host: &dyn OpenInHost) -> (Vec<Found>, Choice, bool) {
     let found = installed(host);
-    let (setting, custom) = host.open_in_settings();
+    let (setting, custom) = (host.settings().open_in.as_str(), host.settings().open_in_custom.as_str());
     let custom_ok = parse_custom(custom).is_ok();
     let choice = preferred(setting, custom, &found);
     (found, choice, custom_ok)
@@ -166,7 +166,7 @@ pub fn pick(s: &mut dyn OpenInHost, id: &str, place: &Place, tx: &mut Tx) -> boo
 /// Opens `target` with `choice`, through the launcher. A program that cannot be started is a toast with the reason (and "Copy details"); nothing waits.
 pub fn run(host: &mut dyn OpenInHost, choice: Choice, target: &Target) {
     let found = installed(host);
-    let launched = plan(choice, target, &found, host.open_in_settings().1, Platform::current()).and_then(|l| crate::launch(&*host, &l).map_err(|why| format!("{}: {why}", l.program)));
+    let launched = plan(choice, target, &found, host.settings().open_in_custom.as_str(), Platform::current()).and_then(|l| crate::launch(&*host, &l).map_err(|why| format!("{}: {why}", l.program)));
     if let Err(why) = launched {
         host.toast(&format!("Couldn't open in {}", name_of(choice, Platform::current())), &why, true);
     }

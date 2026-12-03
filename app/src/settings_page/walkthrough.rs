@@ -2,8 +2,9 @@
 //! with a counter of its 2000 characters: emphasis and ordering only, never the layout or which files are covered; a repository can have its own, which
 //! replace these for it) and, where the system speaks, the narration's switch and voice.
 
-use super::rows::{CONTROL_W, line, stacked, switch};
-use super::{Entry, Section, always};
+use rundr_settings::rows::{CONTROL_W, line, stacked};
+use rundr_feature_settings::rows::switch;
+use rundr_feature_settings::{Entry, Section, always};
 use crate::change::instructions::counter;
 use crate::speech::{self, Voice};
 use crate::state::Rundr;
@@ -23,7 +24,7 @@ fn speaks() -> bool {
     speech::supported()
 }
 
-pub const ENTRIES: &[Entry] = &[
+pub const ENTRIES: &[Entry<Rundr>] = &[
     Entry {
         key: "explain-provider",
         section: Section::Walkthrough,
@@ -82,7 +83,7 @@ pub const ENTRIES: &[Entry] = &[
 ];
 
 fn rich_blocks(s: &Rundr, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
-    vec![switch(
+    vec![switch::<Rundr>(
         k,
         "walk-rich-blocks",
         "Rich blocks in walkthroughs",
@@ -94,26 +95,26 @@ fn rich_blocks(s: &Rundr, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
 
 /// Cuts the field's text at the cap, the caret at the end.
 pub(super) fn cap_instructions(s: &mut Rundr) {
-    if let Some((at, _)) = s.page.instructions.text.char_indices().nth(MAX_CHARS) {
-        let kept = s.page.instructions.text[..at].to_owned();
-        s.page.instructions.replace_text(kept);
+    if let Some((at, _)) = s.page.app.instructions.text.char_indices().nth(MAX_CHARS) {
+        let kept = s.page.app.instructions.text[..at].to_owned();
+        s.page.app.instructions.replace_text(kept);
     }
 }
 
 fn instructions(s: &Rundr, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
     let c = &k.c;
-    let field = TextArea::new(&s.page.instructions)
+    let field = TextArea::new(&s.page.app.instructions)
         .placeholder("For example: start with the behaviour changes, and keep each narration short\u{2026}")
         .label("Walkthrough instructions")
         .width(None)
         .auto_grow(4, 10)
-        .on_edit(|s: &mut Rundr| &mut s.page.instructions)
+        .on_edit(|s: &mut Rundr| &mut s.page.app.instructions)
         // Return is a newline in this field; nothing in the page submits it.
         .on_key(|s: &mut Rundr, ev: &KeyEvent, _tx: &mut Tx| match ev.key {
             Key::Enter if !ev.mods.cmd && !ev.mods.ctrl && !ev.mods.logo && !ev.mods.shift && !ev.mods.alt => {
-                if s.page.instructions.text.chars().count() < MAX_CHARS {
-                    s.page.instructions.insert("\n");
-                    s.settings.explain_instructions = s.page.instructions.text.clone();
+                if s.page.app.instructions.text.chars().count() < MAX_CHARS {
+                    s.page.app.instructions.insert("\n");
+                    s.settings.explain_instructions = s.page.app.instructions.text.clone();
                     s.settings_changed();
                 }
                 true
@@ -122,19 +123,19 @@ fn instructions(s: &Rundr, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
         })
         .on_change(|s: &mut Rundr, _tx: &mut Tx| {
             cap_instructions(s);
-            s.settings.explain_instructions = s.page.instructions.text.clone();
+            s.settings.explain_instructions = s.page.app.instructions.text.clone();
             s.settings_changed();
         })
         .build(k)
         .key(INPUT);
-    let chars = s.page.instructions.text.chars().count();
+    let chars = s.page.app.instructions.text.chars().count();
     let count = row().key("explain-instructions-foot").w_full().justify_end().child(text(counter(chars)).font(k.ty.small).color(c.text_faint).single_line().key("explain-instructions-count"));
     let body = rune::col().w_full().gap(8.0).child(field).child(count);
     vec![stacked(k, "explain-instructions-row", "Instructions", "Emphasis and ordering only, not the layout or which files are covered. A repository can override them", body)]
 }
 
 fn speak(s: &Rundr, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
-    vec![switch(
+    vec![switch::<Rundr>(
         k,
         "speak-narration",
         "Speak narration",
@@ -179,8 +180,8 @@ impl Rundr {
 }
 
 fn voice(s: &Rundr, k: &Kit, layer: &mut Vec<El>) -> Vec<El> {
-    let (options, current) = voice_options(&s.page.voices, &s.page.voice_language, &s.settings.narration_voice);
-    let chooser = Combobox::new("narration-voice-box", &s.page.voice_box, &options, |s: &mut Rundr| &mut s.page.voice_box)
+    let (options, current) = voice_options(&s.page.app.voices, &s.page.app.voice_language, &s.settings.narration_voice);
+    let chooser = Combobox::new("narration-voice-box", &s.page.app.voice_box, &options, |s: &mut Rundr| &mut s.page.app.voice_box)
         .label("Narration voice")
         .current(Some(&current))
         .search_placeholder("Search voices")

@@ -27,17 +27,12 @@ pub mod look;
 use super::blobs::Blobs;
 use super::commits::Source;
 use super::rows::Row;
-use super::layout::{control, space};
-use super::view::leaves_keys;
 use super::{ChangeView, Extra, Left, Load, Loaded};
 use crate::state::{Host, Rundr};
-use crate::views;
-use rune::{Cursor, El, Tx, row, text};
-use rune_kit::Kit;
+use rune::Tx;
 use rundr_explain::model::ResolvedChange;
 use rundr_explain::worktree::{self, Probe};
 use rundr_explain::{kinds, store};
-use serde_json::json;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -139,7 +134,7 @@ pub struct Job {
 impl Job {
     /// The job of a "Since" source (`fixed`: a scene's loader).
     pub fn since(space: &str, load_id: u64, range: ResolvedChange, fixed: Option<Fixed>, want: super::since::Want) -> Job {
-        Job { space: space.to_owned(), load_id, range, root: crate::settings::home_dir().join("explain"), fixed, since: Some(want) }
+        Job { space: space.to_owned(), load_id, range, root: rundr_settings::home_dir().join("explain"), fixed, since: Some(want) }
     }
 
     /// Whether the answer comes from a scene's fixed data (at once, on the UI thread).
@@ -176,7 +171,7 @@ impl Rundr {
         if let Some(all) = self.change_all_mut(space) {
             all.worktree.pending = Some(load_id);
         }
-        Ok(Some(Job { space: space.to_owned(), load_id, range, root: crate::settings::home_dir().join("explain"), fixed, since: None }))
+        Ok(Some(Job { space: space.to_owned(), load_id, range, root: rundr_settings::home_dir().join("explain"), fixed, since: None }))
     }
 
     /// Shows the uncommitted changes as the space's source: read on a worker (at once for a scene's fixed data).
@@ -346,7 +341,7 @@ impl Rundr {
             None => all.worktree.fixed.clone(),
         };
         let _ = (cover.flush(), notes.flush());
-        Some(Job { space: space.to_owned(), load_id, range, root: crate::settings::home_dir().join("explain"), fixed, since })
+        Some(Job { space: space.to_owned(), load_id, range, root: rundr_settings::home_dir().join("explain"), fixed, since })
     }
 
     fn spawn_uncommitted_reload(&mut self, job: Job) {
@@ -447,7 +442,7 @@ impl ChangeView {
                 let l = file.hunks.get(h as usize).and_then(|hunk| hunk.lines.get(i as usize));
                 (l.map(super::rows::line_number), l.is_none_or(|l| l.new.is_some()))
             }
-            Row::Hunk { h, .. } | Row::Ws { h, .. } | Row::Saved { h, .. } | Row::Thread { h, .. } | Row::Compose { h, .. } => (file.hunks.get(h as usize).map(|hunk| super::rows::hunk_line(file, hunk)), true),
+            Row::Ws { h, .. } | Row::Saved { h, .. } | Row::Thread { h, .. } | Row::Compose { h, .. } => (file.hunks.get(h as usize).map(|hunk| super::rows::hunk_line(file, hunk)), true),
             _ => (None, true),
         };
         Some(Place { path: file.path().to_owned(), line, new_side })
@@ -502,26 +497,6 @@ impl ChangeView {
 }
 
 // ---- drawing --------------------------------------------------------------------------------------------------------------------
-
-/// The quiet link in All changes' sub-bar while the tree is dirty: "N uncommitted files". A press shows them (`change.commit` with `worktree`).
-pub(super) fn link(v: &ChangeView, k: &Kit) -> Option<El> {
-    let c = &k.c;
-    let dirty = v.all_ref().worktree.dirty()?;
-    let words = files_text(dirty.files);
-    let link = row()
-        .key("change-uncommitted-link")
-        .h(control::SMALL)
-        .px(space::XS)
-        .center()
-        .radius(k.radius.sm)
-        .hover(c.hover)
-        .cursor(Cursor::Pointer)
-        .role("button")
-        .label(format!("{words}: show them"))
-        .child(text(words).font(k.ty.text_xsmall).color(c.text_muted).single_line().a11y_hidden())
-        .on_press_tx(|s: &mut Rundr, tx: &mut Tx| s.run("change.commit", json!({ "to": "worktree" }), tx));
-    Some(leaves_keys(views::tip(link, &format!("Show what is on disk and not committed yet: {} added, {} removed", dirty.additions, dirty.deletions))))
-}
 
 /// The sub-bar's "Changed on disk" notice while the disk has moved on and the reload waits for the composer, the selection or the panel (see
 /// [`super::notices`]): the sentence of its popover, whose "Refresh" reads the files again now (`change.reload`).

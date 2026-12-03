@@ -1,6 +1,6 @@
 //! Caveat marks: wherever a figure is partial or something was left out, a small warning glyph next to it whose tooltip says exactly what.
 //! A figure is never a silent partial number. One helper draws every mark ([`mark`]) and one pure function per caveat says what the
-//! tooltip reads ([`whitespace`], [`omitted`], [`cut`], [`appended`], [`grep`], [`buffer`], [`removed`], [`checks`], [`carried`], [`uncommitted`], [`hidden_tests`]), so every
+//! tooltip reads ([`whitespace`], [`omitted`], [`cut`], [`appended`], [`grep`], [`buffer`], [`checks`], [`carried`], [`uncommitted`], [`hidden_tests`]), so every
 //! mark reads alike and the words are tested without a window. The keys are `caveat-<site>` (the `KEY_*` constants): what a script finds a
 //! mark by; the tooltip is the element's `help` and its accessible label is `Caveat: <what>`.
 
@@ -15,7 +15,6 @@ pub const KEY_CUT: &str = "caveat-cut";
 pub const KEY_APPENDED: &str = "caveat-appended";
 pub const KEY_GREP: &str = "caveat-grep";
 pub const KEY_BUFFER: &str = "caveat-buffer";
-pub const KEY_REMOVED: &str = "caveat-removed";
 pub const KEY_CHECKS: &str = "caveat-checks";
 pub const KEY_CARRIED: &str = "caveat-carried";
 pub const KEY_UNCOMMITTED: &str = "caveat-uncommitted";
@@ -24,7 +23,7 @@ pub const KEY_OUTDATED: &str = "caveat-outdated";
 pub const KEY_THREADS: &str = "caveat-threads";
 
 /// The mark's size, a 14 pt glyph: next to `text_xsmall` and `small` figures without outweighing them.
-pub const SIZE: f32 = super::layout::icon::SMALL;
+pub const SIZE: f32 = rundr_ui::layout::icon::SMALL;
 
 /// The mark: a 14 pt warning glyph (`warning.icon`) with `what` as its tooltip and `Caveat: <what>` as its accessible name, keyed `key`.
 /// It is a picture, not a control: nothing on it presses and it never takes the keyboard.
@@ -37,62 +36,31 @@ fn plural(n: usize, one: &'static str, many: &'static str) -> &'static str {
     if n == 1 { one } else { many }
 }
 
-/// What a figure in the Review header counts, as the model knows it: the inputs that decide which marks stand beside it. One function ([`figure_marks`]) says which, so the figure
-/// and its marks are never two answers (a window draws them with [`marks`]; the tests ask the function).
-pub enum Figure {
-    /// A commit's own figure (`this commit 3 of 9 · all changes 4 of 20`): reading a commit is credited to All changes by added lines only.
-    Commit {
-        /// The removed lines of the commit's countable files.
-        removed: u32,
-        /// The test files that are not listed.
-        hidden_tests: usize,
-    },
-    /// The files viewed, of All changes or of the uncommitted changes.
-    Files {
-        /// The test files that are not listed (their lines are in every total all the same).
-        hidden_tests: usize,
-        /// The figure is of the uncommitted changes, whose coverage does not carry into commits.
-        local_tree: bool,
-        /// The whitespace-only lines left out of every total (0 where whitespace changes are shown).
-        whitespace: u32,
-        /// The lines read in the previous range of the change that the figure holds after a refresh.
-        carried: u32,
-    },
+/// What the files-viewed figure of Review's toolbar counts, as the model knows it: the inputs that decide which marks stand beside it. One function ([`figure_marks`])
+/// says which, so the figure and its marks are never two answers (a window draws them with [`mark`]; the tests ask the function). The test files that are not
+/// listed have a chip of their own, whose mark is [`hidden_tests`].
+pub struct Figure {
+    /// The figure is of the uncommitted changes, whose coverage does not carry into commits.
+    pub local_tree: bool,
+    /// The whitespace-only lines left out of every total (0 where whitespace changes are shown).
+    pub whitespace: u32,
+    /// The lines read in the previous range of the change that the figure holds after a refresh.
+    pub carried: u32,
 }
 
 /// The marks that stand beside `figure`, in the order they are drawn: each a key and the tooltip's words. None where the figure says everything.
 pub fn figure_marks(figure: &Figure) -> Vec<(&'static str, String)> {
     let mut marks = Vec::new();
-    match *figure {
-        Figure::Commit { removed, hidden_tests: hidden } => {
-            if removed > 0 {
-                marks.push((KEY_REMOVED, self::removed(removed)));
-            }
-            if hidden > 0 {
-                marks.push((KEY_HIDDEN_TESTS, hidden_tests(hidden)));
-            }
-        }
-        Figure::Files { hidden_tests: hidden, local_tree, whitespace: excluded, carried: n } => {
-            if hidden > 0 {
-                marks.push((KEY_HIDDEN_TESTS, hidden_tests(hidden)));
-            }
-            if local_tree {
-                marks.push((KEY_UNCOMMITTED, uncommitted().to_owned()));
-            }
-            if excluded > 0 {
-                marks.push((KEY_WHITESPACE, whitespace(excluded)));
-            }
-            if n > 0 {
-                marks.push((KEY_CARRIED, carried(n)));
-            }
-        }
+    if figure.local_tree {
+        marks.push((KEY_UNCOMMITTED, uncommitted().to_owned()));
+    }
+    if figure.whitespace > 0 {
+        marks.push((KEY_WHITESPACE, whitespace(figure.whitespace)));
+    }
+    if figure.carried > 0 {
+        marks.push((KEY_CARRIED, carried(figure.carried)));
     }
     marks
-}
-
-/// [`figure_marks`] drawn.
-pub fn marks(k: &Kit, figure: &Figure) -> Vec<El> {
-    figure_marks(figure).into_iter().map(|(key, what)| mark(k, key, what)).collect()
 }
 
 /// The most file names a tooltip lists before it says how many more there are.
@@ -147,11 +115,6 @@ pub fn buffer() -> String {
     "Only the first 2 MB of this file are shown".to_owned()
 }
 
-/// A commit's figure leaves out its `n` removed lines: reading is credited between a commit and All changes by added lines only.
-pub fn removed(n: u32) -> String {
-    format!("Removed lines count in All changes only: this commit's figure leaves out its {n} removed {}", if n == 1 { "line" } else { "lines" })
-}
-
 /// A request's list of checks was cut at what was read: `n` of them are listed.
 pub fn checks(n: usize) -> String {
     format!("Only the first {n} checks were read; the request has more")
@@ -204,55 +167,50 @@ mod tests {
         marks.iter().find(|(k, _)| *k == key).unwrap_or_else(|| panic!("no mark {key} in {marks:?}")).1.clone()
     }
 
+    fn figure(local_tree: bool, whitespace: u32, carried: u32) -> Figure {
+        Figure { local_tree, whitespace, carried }
+    }
+
     #[test]
     fn a_figure_that_leaves_nothing_out_has_no_mark() {
-        assert!(figure_marks(&Figure::Files { hidden_tests: 0, local_tree: false, whitespace: 0, carried: 0 }).is_empty());
-        assert!(figure_marks(&Figure::Commit { removed: 0, hidden_tests: 0 }).is_empty());
+        assert!(figure_marks(&figure(false, 0, 0)).is_empty());
     }
 
     #[test]
     fn lines_carried_over_from_the_range_before_are_a_mark_that_says_how_many_and_only_while_there_are_some() {
         for n in [1, 2, 27] {
-            let marks = figure_marks(&Figure::Files { hidden_tests: 0, local_tree: false, whitespace: 0, carried: n });
+            let marks = figure_marks(&figure(false, 0, n));
             assert_eq!(keys(&marks), [KEY_CARRIED]);
             assert!(says(&marks, KEY_CARRIED).contains(&format!("Includes {n} ")), "{marks:?}");
         }
-        assert!(figure_marks(&Figure::Files { hidden_tests: 0, local_tree: false, whitespace: 0, carried: 0 }).is_empty());
-        // A commit's figure has no carried lines: reading a commit is credited by added lines, and says so with the removed ones.
-        assert!(!keys(&figure_marks(&Figure::Commit { removed: 4, hidden_tests: 0 })).contains(&KEY_CARRIED));
+        assert!(figure_marks(&figure(false, 0, 0)).is_empty());
     }
 
     #[test]
-    fn test_files_that_are_hidden_are_still_counted_and_the_mark_says_so_on_both_figures() {
-        for figure in [Figure::Files { hidden_tests: 3, local_tree: false, whitespace: 0, carried: 0 }, Figure::Commit { removed: 0, hidden_tests: 3 }] {
-            let marks = figure_marks(&figure);
-            assert_eq!(keys(&marks), [KEY_HIDDEN_TESTS]);
-            assert_eq!(says(&marks, KEY_HIDDEN_TESTS), "3 test files hidden, still counted");
-        }
+    fn test_files_that_are_hidden_are_still_counted_and_the_mark_says_so() {
+        assert_eq!(hidden_tests(3), "3 test files hidden, still counted");
+        assert_eq!(hidden_tests(1), "1 test file hidden, still counted");
     }
 
     #[test]
-    fn lines_a_figure_does_not_count_are_named_with_their_number_whitespace_in_all_changes_removed_lines_in_a_commit() {
-        let files = figure_marks(&Figure::Files { hidden_tests: 0, local_tree: false, whitespace: 17, carried: 0 });
+    fn lines_a_figure_does_not_count_are_named_with_their_number() {
+        let files = figure_marks(&figure(false, 17, 0));
         assert_eq!(says(&files, KEY_WHITESPACE), "17 whitespace-only lines are not counted while whitespace changes are hidden");
-        let commit = figure_marks(&Figure::Commit { removed: 4, hidden_tests: 0 });
-        assert_eq!(says(&commit, KEY_REMOVED), "Removed lines count in All changes only: this commit's figure leaves out its 4 removed lines");
         // Where whitespace changes are shown, `whitespace` is 0 and nothing is said: it is the caller's number, and a mark never outlives the lines it names.
-        assert!(figure_marks(&Figure::Files { hidden_tests: 0, local_tree: false, whitespace: 0, carried: 0 }).is_empty());
+        assert!(figure_marks(&figure(false, 0, 0)).is_empty());
     }
 
     #[test]
     fn the_uncommitted_figure_says_that_what_is_read_there_does_not_carry_into_commits() {
-        let marks = figure_marks(&Figure::Files { hidden_tests: 0, local_tree: true, whitespace: 0, carried: 0 });
+        let marks = figure_marks(&figure(true, 0, 0));
         assert_eq!(keys(&marks), [KEY_UNCOMMITTED]);
         assert_eq!(says(&marks, KEY_UNCOMMITTED), "Coverage of uncommitted changes does not carry into commits");
     }
 
     #[test]
     fn several_things_left_out_are_several_marks_in_one_order_each_with_its_own_numbers() {
-        let marks = figure_marks(&Figure::Files { hidden_tests: 2, local_tree: true, whitespace: 5, carried: 9 });
-        assert_eq!(keys(&marks), [KEY_HIDDEN_TESTS, KEY_UNCOMMITTED, KEY_WHITESPACE, KEY_CARRIED]);
-        assert_eq!(says(&marks, KEY_HIDDEN_TESTS), "2 test files hidden, still counted");
+        let marks = figure_marks(&figure(true, 5, 9));
+        assert_eq!(keys(&marks), [KEY_UNCOMMITTED, KEY_WHITESPACE, KEY_CARRIED]);
         assert!(says(&marks, KEY_WHITESPACE).starts_with("5 whitespace-only lines"));
         assert!(says(&marks, KEY_CARRIED).starts_with("Includes 9 lines"));
     }
@@ -285,7 +243,6 @@ mod tests {
             (KEY_WHITESPACE, whitespace(31)),
             (KEY_APPENDED, appended(4)),
             (KEY_GREP, grep(2000)),
-            (KEY_REMOVED, removed(31)),
             (KEY_CHECKS, checks(31)),
             (KEY_CARRIED, carried(31)),
             (KEY_HIDDEN_TESTS, hidden_tests(31)),

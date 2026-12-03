@@ -3,13 +3,13 @@
 //! proof scripts and the tests say), and nothing is ever started: a launch is dropped, or written to `RUNDR_TEST_OPEN_IN_LOG`.
 
 use super::*;
-use crate::open_in::{self, Choice, Found, How, Seam, Target};
+use rundr_feature_open_in::{self, Choice, Found, How, Seam, Target};
 use std::path::PathBuf;
 use std::rc::Rc;
 
 /// A folder of this scene's, made if it is not there.
 fn dir(name: &str) -> PathBuf {
-    let path = crate::settings::home_dir().join("openin").join(name);
+    let path = rundr_settings::home_dir().join("openin").join(name);
     let _ = std::fs::create_dir_all(&path);
     path
 }
@@ -80,27 +80,16 @@ fn real_repo(s: &mut Rundr) {
     }
 }
 
-/// The classic Change view over a repository on the scene's disk (the lock file and the deleted file of `change-review` included: the lock file is there, the
+/// The Change view over a repository on the scene's disk (the lock file and the deleted file of `change-review` included: the lock file is there, the
 /// deleted one is not).
 pub fn review(s: &mut Rundr) {
     change_review(s);
     real_repo(s);
 }
 
-/// The same in the `next` view.
-pub fn next(s: &mut Rundr) {
-    next_of(s, review);
-}
-
-/// A whole file open in the classic view, at line 10.
+/// A whole file open, at line 10.
 pub fn buffer(s: &mut Rundr) {
     review(s);
-    s.change_open_file("src/review/parse.rs", Some(10), &mut rune::Tx::default());
-}
-
-/// A whole file open in the `next` view.
-pub fn next_buffer(s: &mut Rundr) {
-    next_of(s, review);
     s.change_open_file("src/review/parse.rs", Some(10), &mut rune::Tx::default());
 }
 
@@ -119,24 +108,24 @@ pub fn commit(s: &mut Rundr) {
 /// The Settings page at "Open in", with a command of the person's own that is fine.
 pub fn settings(s: &mut Rundr) {
     two_panes(s);
-    s.settings.open_in = open_in::CUSTOM.to_owned();
+    s.settings.open_in = rundr_feature_open_in::CUSTOM.to_owned();
     s.settings.open_in_custom = "zed --new {path}:{line}".to_owned();
-    s.open_settings(Some("open-in"));
+    rundr_feature_settings::open_settings(s, Some("open-in"));
 }
 
 /// The same with a command that has no `{path}`, which is chosen: the row says what is wrong.
 pub fn settings_bad(s: &mut Rundr) {
     two_panes(s);
-    s.settings.open_in = open_in::CUSTOM.to_owned();
+    s.settings.open_in = rundr_feature_open_in::CUSTOM.to_owned();
     s.settings.open_in_custom = "zed --new".to_owned();
-    s.open_settings(Some("open-in"));
+    rundr_feature_settings::open_settings(s, Some("open-in"));
 }
 
 /// The editor the setting names is not installed any more: the chooser keeps it, says so, and Open in uses the first one found.
 pub fn settings_gone(s: &mut Rundr) {
     two_panes(s);
     s.settings.open_in = "sublime-text".to_owned();
-    s.open_settings(Some("open-in"));
+    rundr_feature_settings::open_settings(s, Some("open-in"));
 }
 
 /// An editor that cannot be started: its program is gone. The real launcher is asked, and says why.
@@ -144,9 +133,9 @@ pub fn failed(s: &mut Rundr) {
     two_panes(s);
     real_folders(s);
     let gone = Found { id: "zed", how: How::Program(PathBuf::from("/var/tmp/rundr-open-in-gone/zed")) };
-    let before = open_in::set_seam(Some(Seam { launcher: Some(Rc::new(open_in::System)), installed: Some(vec![gone]) }));
+    let before = rundr_feature_open_in::set_seam(Some(Seam { launcher: Some(Rc::new(rundr_feature_open_in::System)), installed: Some(vec![gone]) }));
     let folder = dir("sp1").to_string_lossy().into_owned();
     s.open_in_run(Choice::App("zed"), &Target::Folder(folder));
     s.pump_toasts(&mut rune::Tx::default());
-    open_in::set_seam(before);
+    rundr_feature_open_in::set_seam(before);
 }

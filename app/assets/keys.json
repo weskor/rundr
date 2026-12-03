@@ -74,7 +74,6 @@
     "n": "change.search:next",
     "shift-n": "change.search:prev",
     "enter": "change.expand",
-    "m": "change.mark:hunk",
     "shift-m": "change.mark:file",
     "1": "change.mode:walkthrough",
     "2": "change.mode:review",

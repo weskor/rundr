@@ -3,15 +3,14 @@
 //! [`Blobs`](super::blobs::Blobs), off the UI thread (a fixture answers at once); nothing here counts toward coverage.
 
 use super::blobs::FileText;
-use super::keys::Act;
+use rundr_settings::seq::Act;
 use super::layers::Panel;
 use super::rows::Row;
 use super::select::Selection;
-use super::{ChangeView, Search, columns, line_offsets, slice, view};
+use super::{ChangeView, Search, ids, line_offsets};
 use crate::state::{Host, Rundr};
 use rune::{Key, KeyEvent, TextEdit, Tx};
 use rune_kit::diff::LineKind;
-use rune_kit::syntax::Highlight;
 use rune_kit::{ComboboxEvent, ComboboxOption};
 use rundr_explain::find::{GrepMatch, GrepResult};
 use std::collections::HashMap;
@@ -54,12 +53,10 @@ pub struct Buffer {
     pub truncated: bool,
     text: String,
     lines: Vec<(u32, u32)>,
-    marks: Vec<Highlight>,
     /// The lines this change added, by line number: where each is in the diff (the kit's file, hunk, and line of the hunk).
     changed: HashMap<u32, (u32, u32, u32)>,
-    /// Most digits a line number takes, and the widest line in columns.
+    /// Most digits a line number takes.
     pub digits: u32,
-    pub columns: u32,
     parked: Parked,
     /// Which buffer this is: a new one (even of the same file) is a new number, so what draws it knows to take its text again.
     pub serial: u64,
@@ -124,7 +121,6 @@ impl ChangeView {
     /// search wait until the buffer closes; opening another file while one is open keeps those.
     pub fn open_buffer(&mut self, path: &str, file: FileText, at: Option<u32>, tx: &mut Tx) {
         let lines = line_offsets(&file.text);
-        let marks = self.highlighter.highlight(rune_kit::syntax::lang_for_path(path), &file.text).to_vec();
         let mut changed = HashMap::new();
         if let Some(f) = self.diff.file_index(path) {
             for (h, hunk) in self.diff.files()[f].hunks.iter().enumerate() {
@@ -136,21 +132,20 @@ impl ChangeView {
             }
         }
         let digits = ((lines.len() as u32).max(1).ilog10() + 1).max(3);
-        let widest = file.text.lines().map(columns).max().unwrap_or(0);
         let parked = match self.buffer.take() {
             Some(open) => open.parked,
             None => Parked { rows: std::mem::take(&mut self.rows), cursor: self.cursor, search: std::mem::take(&mut self.search), visible: std::mem::take(&mut self.visible), selection: self.selection.take() },
         };
         static SERIALS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
         let serial = SERIALS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        self.buffer = Some(Buffer { path: path.to_owned(), truncated: file.truncated, text: file.text, lines, marks, changed, digits, columns: widest, parked, serial, stale: false });
+        self.buffer = Some(Buffer { path: path.to_owned(), truncated: file.truncated, text: file.text, lines, changed, digits, parked, serial, stale: false });
         self.rows = (1..=self.buffer.as_ref().map_or(0, |b| b.len() as u32)).map(|no| Row::Code { no }).collect();
         self.rows_rev += 1;
         self.rail.focus = false;
         self.dwell.clear();
         self.cursor = at.map_or(0, |n| (n as usize).saturating_sub(1)).min(self.rows.len().saturating_sub(1));
         if let Some(row) = self.rows.get(self.cursor) {
-            tx.scroll_into_view(view::row_key(*row));
+            tx.scroll_into_view(ids::row_key(*row));
         }
     }
 
@@ -186,28 +181,9 @@ impl ChangeView {
         self.buffer.as_ref().map_or(self.digits, |b| b.digits)
     }
 
-    /// The widest line in columns of what is drawn.
-    pub fn content_columns(&self) -> u32 {
-        self.buffer.as_ref().map_or(self.columns, |b| b.columns)
-    }
-
     /// Line `no` of the open buffer.
     pub fn buffer_text(&self, no: u32) -> &str {
         self.buffer.as_ref().map_or("", |b| b.line(no))
-    }
-
-    /// Syntax colours of line `no` of the open buffer, relative to the line.
-    pub fn buffer_colours(&self, no: u32) -> Vec<Highlight> {
-        let Some(b) = &self.buffer else { return Vec::new() };
-        match b.lines.get((no as usize).wrapping_sub(1)) {
-            Some(&(a, z)) => slice(&b.marks, a as usize..z as usize),
-            None => Vec::new(),
-        }
-    }
-
-    /// Whether line `no` of the open buffer is one this change added (marked in its gutter).
-    pub fn buffer_changed(&self, no: u32) -> bool {
-        self.buffer.as_ref().is_some_and(|b| b.changed.contains_key(&no))
     }
 
     /// Where line `no` of the open buffer is in the diff, when this change added it: the kit's file, hunk and line.
@@ -225,13 +201,6 @@ impl ChangeView {
         found.map(|n| n as usize - 1)
     }
 
-    /// What the footer says of the cursor in the buffer: `path · line 12 of 40`.
-    pub fn buffer_position(&self) -> String {
-        match &self.buffer {
-            Some(b) => format!("{} \u{b7} line {} of {}", b.path, self.cursor + 1, b.len()),
-            None => String::new(),
-        }
-    }
 }
 
 // ---- grep --------------------------------------------------------------------------------------------------------------
@@ -327,8 +296,8 @@ impl Rundr {
         }
         if !self.change_picker.is_open() {
             self.change_picker.step(ComboboxEvent::Toggle { current: None });
-            // The `next` view's palette has a field of its own, empty each time it opens.
-            self.next_files.open();
+            // The Changes view's palette has a field of its own, empty each time it opens.
+            self.file_jump.open();
         }
         true
     }
@@ -434,7 +403,7 @@ impl Rundr {
             v.panel = Panel::Grep;
             self.change_grep_edit = TextEdit::new(v.grep.query.clone());
             self.change_grep_edit.focused = true;
-            tx.focus(view::GREP_INPUT, false);
+            tx.focus(ids::GREP_INPUT, false);
         }
         true
     }
@@ -463,7 +432,7 @@ impl Rundr {
         let len = v.grep.len();
         if len > 0 {
             v.grep.active = (v.grep.active as isize + step).rem_euclid(len as isize) as usize;
-            tx.scroll_into_view(view::grep_row_key(v.grep.row_of(v.grep.active)));
+            tx.scroll_into_view(ids::grep_row_key(v.grep.row_of(v.grep.active)));
         }
         true
     }

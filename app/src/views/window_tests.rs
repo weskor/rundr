@@ -6,6 +6,6 @@
 thread_local! {
     /// The folder the windows of this test keep their files in. Windows write to it after `window` returns (what `Rundr` saves as it goes), so
     /// the guard lives as long as the test's thread, which is the test.
-    static HOME: crate::tmp::Tmp = crate::tmp::Tmp::new("window-test");
+    static HOME: rundr_testkit::tmp::Tmp = rundr_testkit::tmp::Tmp::new("window-test");
 }
 

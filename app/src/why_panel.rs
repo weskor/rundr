@@ -47,7 +47,7 @@ impl Rundr {
     /// Opens the panel on `address`: the first look now, the second 400 ms later.
     pub fn why_open(&mut self, address: &str, tx: &mut Tx) {
         let workspace = self.why_workspace(address);
-        let now = self.autos_now();
+        let now = rundr_feature_automations_ui::autos_now(self);
         let window_copy = self.terms.values().find(|t| t.address == address).map(|slot| crate::automations::screen_of(slot.term.snapshot()));
         self.open_overlay(Overlay::WhyTerminal);
         if let Some(screen) = window_copy {
@@ -77,7 +77,7 @@ impl Rundr {
         if !matches!(&self.why, Panel::Reading { address: a } if a == address) {
             return;
         }
-        let now = self.autos_now();
+        let now = rundr_feature_automations_ui::autos_now(self);
         let record = self.live.get(address).cloned().unwrap_or_default();
         self.why = Panel::Shown(Box::new(diag::diagnose(crate::why::observed(address, &record, workspace, now, screen, steady), now)));
     }
@@ -85,7 +85,7 @@ impl Rundr {
     /// The window's turn: the second look of the window's own copy, once it is due.
     pub fn poll_why(&mut self) -> bool {
         let Panel::Looking { address, workspace, first, due } = &self.why else { return false };
-        let now = self.autos_now();
+        let now = rundr_feature_automations_ui::autos_now(self);
         if now < *due {
             return false;
         }

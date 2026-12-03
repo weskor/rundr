@@ -2,8 +2,9 @@
 //! note, cut to the cap), the preview that shows it first and types nothing, the seam it goes through (the same as Ask: one agent typed into with no Enter, several a
 //! choice, none a copy; needing no automation), the mark a typed note gets and a copied one does not, sending again, and the note's own menu.
 
-use super::ask::Ask;
-use super::tellnotes::{self, Item, MESSAGE_MAX, Preview, Told};
+use rundr_automations::ask::Ask;
+use super::tellnotes::{self, Item, MESSAGE_MAX, Preview};
+use rundr_automations::ask::{Told};
 use super::tests::scene;
 use crate::state::{Overlay, Rundr};
 use crate::toasts::ToastView;
@@ -132,7 +133,7 @@ fn a_note_that_was_sent_is_left_out_until_included_and_a_single_note_goes_whatev
     assert!(text.starts_with("[rundr] 1 review note on all changes: 1) src/review/parse.rs:41-42"), "{text}");
     assert!(!text.contains("parse.rs:10"), "{text}");
     // The person sent the first message from the agent's input line: the line is empty again.
-    crate::scenes::agent::install(&mut s, "t2", crate::scenes::agent::SceneAgent::idle());
+    crate::scenes::agent::install(&mut s, "t2", rundr_automations::scene_agent::SceneAgent::idle());
     send(&mut s);
     assert_eq!(typed(&mut s), Some(text));
 }

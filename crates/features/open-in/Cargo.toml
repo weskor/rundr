@@ -8,6 +8,7 @@ publish.workspace = true
 # A feature (layer `feature`, docs/architecture.md): it depends on the kernel and on what it draws its menus with, never on another feature or on `rundr`.
 [dependencies]
 rundr-kernel.workspace = true
+rundr-settings.workspace = true
 rune.workspace = true
 opencode-ui.workspace = true
 rune-theme-opencode.workspace = true

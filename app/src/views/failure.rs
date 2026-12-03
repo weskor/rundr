@@ -14,7 +14,7 @@ pub fn connecting(k: &Kit) -> El {
         .gap(14.0)
         .fill(k.c.bg_deep)
         .window_drag()
-        .child(super::spinner(k, 20.0))
+        .child(rundr_ui::widgets::spinner(k, 20.0))
         .child(text("Connecting to herdr-core\u{2026}").font(k.ty.ui).color(k.c.text_muted))
 }
 

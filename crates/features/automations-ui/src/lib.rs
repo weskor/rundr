@@ -1,0 +1,246 @@
+//! The Automations page of the main window, in OpenCode's anatomy (`packages/app/src/automations/`, and the Rune rewrite's `surfaces/automations/`): a header with the title, a search field and
+//! "New automation"; the list of every automation (Global, then each workspace's own) on the left with its status dot, its words and its last and next time; the inspector on the right (the
+//! title with its status and trigger, the Action, Arguments, Last output, the history, the quiet footer). rundr adds what OpenCode leaves to agents: the editor (an automation made by hand, with
+//! the trigger builder, simple conditions, the script and a Test panel that never sends), the per-workspace layer (a switch and "Customise for this workspace"), and the history.
+//!
+//! The page is a page of the main window like Settings (`settings_page`): it opens from the sidebar's Automations row, the palette, a space's menu and the Changes Overview's `⋯` menu, and
+//! Escape or any tab or space returns. What it is doing is one machine ([`mode`]); the form is a [`draft::Draft`]; what it lists is read from the engine each frame ([`model`]); the
+//! marks an automation leaves on a terminal are another machine ([`mark`]).
+
+#![forbid(unsafe_code)]
+
+pub mod actions;
+pub mod dialogs;
+pub mod draft;
+pub mod editor;
+pub mod history;
+pub mod list;
+pub mod mark;
+pub mod mode;
+pub mod model;
+pub mod parts;
+pub mod stories;
+pub mod detail;
+pub mod testpanel;
+pub mod view;
+pub mod words;
+
+pub use actions::*;
+
+#[cfg(test)]
+mod draft_tests;
+#[cfg(test)]
+mod mark_tests;
+#[cfg(test)]
+mod mode_tests;
+
+use std::collections::{HashMap, HashSet};
+
+use rundr_automations::model::{Event, Ms};
+use rundr_automations::preview::Preview;
+use opencode_ui::popup::{Menu, PopupHost};
+use rundr_automations::engine::{Engine, Output};
+use rundr_settings::SettingsHost;
+use rundr_ui::dialog::DialogHost;
+use rune::{TextEdit, Tx};
+
+/// What a menu's pick does once a row is chosen (or the menu closed).
+pub type Pick = Box<dyn FnOnce(&mut dyn AutosHost, Option<&str>, &mut Tx)>;
+
+/// What a later turn of the window does: the window's thread runs it.
+pub type Later = Box<dyn FnOnce(&mut dyn AutosHost, &mut Tx) + Send>;
+
+/// What the page asks of the window: its own state, the engine the window drives, the loop that carries the engine's answers out, the menus, the toast and the few things of
+/// the window around it (which space, which terminals are live, what can be started).
+pub trait AutosHost: SettingsHost + DialogHost {
+    /// The page's state, which the window owns.
+    fn autos(&self) -> &Page;
+
+    fn autos_mut(&mut self) -> &mut Page;
+
+    /// The engine, once the window opened it (the page is empty before).
+    fn engine(&self) -> Option<&Engine>;
+
+    fn engine_mut(&mut self) -> Option<&mut Engine>;
+
+    /// The window's clock in ms (a scene or a test pins it, so the times read the same in every render).
+    fn now_ms(&self) -> Ms;
+
+    /// The workspace key the engine has for a space, where it knows it.
+    fn workspace_key(&self, space: &str) -> Option<String>;
+
+    /// The ids of the window's spaces.
+    fn space_ids(&self) -> Vec<String>;
+
+    /// The addresses of the terminals that are live.
+    fn live_addresses(&self) -> HashSet<String>;
+
+    /// The agents rundr can start, `(key, name)`, the one a fresh-agent automation names first.
+    fn startable(&self) -> Vec<(String, String)>;
+
+    /// The space a workspace key is, where one is open.
+    fn auto_space(&self, workspace: &str) -> Option<String>;
+
+    /// The terminal a workspace has waiting for a person, if one.
+    fn auto_waiting_terminal(&self, workspace: &str) -> Option<String>;
+
+    /// Carries the engine's answers out through the window's own loop (a worker, typing, a spawn, a toast, a notification); true when something changed.
+    fn auto_apply(&mut self, outs: Vec<Output>) -> bool;
+
+    /// The "What rundr sees in this terminal" panel for the terminal at `address`.
+    fn why_open(&mut self, address: &str, tx: &mut Tx);
+
+    /// The window's own command, by name (`space.select`, `agent.focus`).
+    fn run(&mut self, command: &str, args: serde_json::Value, tx: &mut Tx);
+
+    /// The Settings page leaves when this page opens (one page is in front).
+    fn leave_other_pages(&mut self);
+
+    /// The window is the narrow one (the list and the inspector take turns).
+    fn is_narrow(&self) -> bool;
+
+    /// Opens a drawn menu under the element keyed `anchor`; the pick runs when a row is chosen or the menu closes.
+    fn show_menu(&mut self, menu: Menu, anchor: &str, tx: &mut Tx, pick: Pick);
+
+    /// Whether the menu under `anchor` is open.
+    fn menu_open_at(&self, anchor: &str) -> bool;
+
+    /// Runs `later` on the window's thread, at the next turn.
+    fn post(&self, later: Later);
+}
+
+/// What the page's views are generic over: the window's state, which the drawn menus of `opencode-ui` also ask for (the host trait itself is a trait object's).
+pub trait AutosView: AutosHost + PopupHost + 'static {}
+
+impl<T: AutosHost + PopupHost + 'static> AutosView for T {}
+
+/// What the workspace's own view shows: its automations, or its history.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tab {
+    Automations,
+    History,
+}
+
+/// What the form's last check found: the request it makes, or every problem with it; whether the script reads; the next runs of a timer.
+#[derive(Clone, Debug, Default)]
+pub struct Checked {
+    pub problems: Vec<draft::Problem>,
+    pub runs: Vec<String>,
+    pub valid: bool,
+}
+
+/// The Test panel: which sample, and what the last test said. Nothing here sends anything.
+#[derive(Clone, Debug, Default)]
+pub struct Test {
+    pub sample: usize,
+    /// "Last real event": the newest event of this automation in the history, with its data.
+    pub last_real: Option<Event>,
+    pub result: Option<Preview>,
+    /// The form as it was when the result was made: a result of an older form is not shown as this one's.
+    pub stamp: String,
+}
+
+/// What the page keeps.
+pub struct Page {
+    pub mode: mode::State,
+    pub query: TextEdit,
+    /// One workspace's own view (its key), else every workspace.
+    pub workspace: Option<String>,
+    /// The automation the inspector shows.
+    pub selected: Option<String>,
+    pub show_done: bool,
+    pub tab: Tab,
+    /// The open form, and the form as it was opened (to tell whether it changed).
+    pub draft: Option<Box<draft::Draft>>,
+    pub opened_with: String,
+    /// Editing a workspace's version of a global automation (its key), not the automation itself.
+    pub customising: Option<String>,
+    pub checked: Checked,
+    pub test: Test,
+    /// A line the page says in its banner: why an action did not happen.
+    pub notice: Option<String>,
+    /// The relative times the page drew last: a poll that finds the same words has nothing to draw.
+    pub seen: u64,
+    /// The folds of long texts that the person opened (`<automation>/<slot>`).
+    pub open_folds: HashSet<String>,
+    /// The marks automations left on terminals, by terminal address.
+    pub marks: HashMap<String, mark::State>,
+    /// When each terminal last produced output that was the agent's (what a status report is told from a stale one by), by terminal address; fed by the terminals the window shows.
+    pub outputs: HashMap<String, rundr_automations::report::Output>,
+    /// The agents a scene (or a test with no core) types into, by terminal address: what a real agent would show of what was typed (`scenes::agent`).
+    pub scene_agents: HashMap<String, rundr_automations::scene_agent::SceneAgent>,
+    /// The sample the "Run now" dialog stands on is in `mode`; its list is made when it opens.
+    pub run_samples: Vec<(String, Event)>,
+    /// What the "Run now" dialog's search field holds: the samples whose words contain it are listed.
+    pub run_query: TextEdit,
+    /// The allowlist field of Settings, as typed.
+    pub login: TextEdit,
+    /// What the shown keys is of the inspector's history (how many entries are listed).
+    pub history_shown: usize,
+    /// "Copied" feedback: the slot copied last and when (ms).
+    pub copied: Option<(String, Ms)>,
+    /// What a field handler that outlived its form edits instead (so none ever has nothing to edit).
+    pub stray: TextEdit,
+    /// A narrow window shows the inspector in place of the list while this is set.
+    pub show_detail: bool,
+    /// A section of the editor to bring into view once it is laid out (a scene, a refused save).
+    pub scroll_to: Option<String>,
+    /// The element a dialog closed without a `Tx` (Escape, the scrim) hands the keyboard back to, at the next poll.
+    pub refocus: Option<String>,
+}
+
+impl Default for Page {
+    fn default() -> Self {
+        Page {
+            mode: mode::State::Closed,
+            query: TextEdit::new(""),
+            workspace: None,
+            selected: None,
+            show_done: false,
+            tab: Tab::Automations,
+            draft: None,
+            opened_with: String::new(),
+            customising: None,
+            checked: Checked::default(),
+            test: Test::default(),
+            notice: None,
+            seen: 0,
+            open_folds: HashSet::new(),
+            marks: HashMap::new(),
+            outputs: HashMap::new(),
+            scene_agents: HashMap::new(),
+            run_samples: Vec::new(),
+            run_query: TextEdit::new(""),
+            login: TextEdit::new(""),
+            history_shown: 20,
+            copied: None,
+            refocus: None,
+            stray: TextEdit::new(""),
+            show_detail: false,
+            scroll_to: None,
+        }
+    }
+}
+
+impl Page {
+    /// Whether the page is in front: its machine is anywhere but Closed.
+    pub fn is_open(&self) -> bool {
+        self.mode != mode::State::Closed
+    }
+}
+
+/// The words of the mark an automation left on the terminal `address`, for a tooltip: which automation, when, and what waits.
+pub fn autos_mark_words(s: &dyn AutosHost, address: &str) -> Option<String> {
+    let state = s.autos().marks.get(address)?;
+    let (by, at, sent) = state.by()?;
+    let when = words::relative(at, autos_now(s));
+    Some(if sent { format!("\u{201c}{by}\u{201d} typed a message and pressed Enter {when}") } else { format!("\u{201c}{by}\u{201d} typed a message {when}: it waits for you to press Enter or clear it") })
+}
+
+
+/// Lists the page's stories in the window's tables. Its scenes, which need the window's engine and agents, are the window's.
+pub fn register<H: AutosView>(r: &mut rundr_ui::story::Registry<H>) {
+    for story in stories::stories::<H>() {
+        r.story(story);
+    }
+}

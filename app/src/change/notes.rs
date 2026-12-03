@@ -152,28 +152,6 @@ impl Notes {
         self.shared.borrow().generation
     }
 
-    /// How many notes are on a file: the saved ones and the foreign ones that are on its lines. A foreign note that has no line here (listed
-    /// under its commit) is on no file.
-    pub fn count_in_file(&self, path: &str) -> usize {
-        let s = self.shared.borrow();
-        let own = s.file.notes.iter().filter(|n| n.path == path).count();
-        own + s.foreign.iter().filter(|c| c.mapped && c.note.path == path).count()
-    }
-
-    /// How many notes are on lines `first` to `last` of hunk `hunk_id`: those whose lines overlap them, and a note on the whole hunk,
-    /// which is on every line of it. What a step of the walkthrough shows of its own excerpt.
-    pub fn count_in_lines(&self, hunk_id: &str, first: u32, last: u32) -> usize {
-        let s = self.shared.borrow();
-        let placed = s.file.notes.iter().chain(s.foreign.iter().filter(|c| c.mapped).map(|c| &c.note));
-        placed
-            .filter(|n| n.hunk_id == hunk_id)
-            .filter(|n| match (n.scope, n.line_idx) {
-                (NoteScope::Line, Some(from)) => from <= last && n.line_end.unwrap_or(from).max(from) >= first,
-                _ => true,
-            })
-            .count()
-    }
-
     /// Whether a note written in a commit view is on line `i` of hunk `hunk_id` (the line shows the note's mark; the note itself cannot be
     /// edited here).
     pub fn foreign_covers(&self, hunk_id: &str, i: u32) -> bool {
@@ -483,25 +461,8 @@ mod tests {
     }
 
     #[test]
-    fn counts_are_per_file_and_per_range_of_a_hunk() {
-        let index = fixture::index();
-        let parse = index.files.iter().find(|f| f.path == fixture::PARSE).unwrap();
-        let fold = index.files.iter().find(|f| f.path == fixture::FOLD).unwrap();
-        let notes = Notes::default();
-        notes.commit(parse, &parse.hunks[0], lines(3, 3), None, "a", 1.0);
-        notes.commit(parse, &parse.hunks[1], Scope::Hunk, None, "b", 1.0);
-        notes.commit(fold, &fold.hunks[0], lines(3, 4), None, "c", 1.0);
-        assert_eq!((notes.count_in_file(fixture::PARSE), notes.count_in_file(fixture::FOLD), notes.count_in_file("x")), (2, 1, 0));
-        let (first, second) = (&parse.hunks[0].id, &parse.hunks[1].id);
-        assert_eq!((notes.count_in_lines(first, 0, 2), notes.count_in_lines(first, 3, 4), notes.count_in_lines(first, 4, 8)), (0, 1, 0), "a note counts on the lines it is on");
-        assert_eq!((notes.count_in_lines(second, 0, 0), notes.count_in_lines(second, 7, 8)), (1, 1), "a note on the whole hunk is on every line of it");
-        notes.commit(parse, &parse.hunks[0], lines(5, 8), None, "d", 1.0);
-        assert_eq!((notes.count_in_lines(first, 3, 4), notes.count_in_lines(first, 4, 5), notes.count_in_lines(first, 8, 9)), (1, 1, 1), "a range counts on each step it touches");
-    }
-
-    #[test]
     fn notes_are_written_a_moment_after_the_last_change_and_once() {
-        let tmp = crate::tmp::Tmp::new("notes");
+        let tmp = rundr_testkit::tmp::Tmp::new("notes");
         let dir = tmp.join("session");
         let (file, hunk) = first();
         let notes = Notes::open(NotesFile::default(), Some(dir.clone()));
@@ -523,7 +484,7 @@ mod tests {
 
     #[test]
     fn review_2_a_note_whose_save_failed_is_kept_tried_again_and_reported_once() {
-        let base = crate::tmp::Tmp::new("notes-blocked");
+        let base = rundr_testkit::tmp::Tmp::new("notes-blocked");
         let dir = base.join("session");
         std::fs::write(&dir, "in the way").unwrap();
         let (file, hunk) = first();
@@ -541,7 +502,7 @@ mod tests {
 
     #[test]
     fn review_4_views_of_one_session_hold_the_same_notes_so_neither_deletes_what_the_other_added() {
-        let tmp = crate::tmp::Tmp::new("notes-shared");
+        let tmp = rundr_testkit::tmp::Tmp::new("notes-shared");
         let dir = tmp.join("session");
         let (file, hunk) = first();
         let a = Notes::open(NotesFile::default(), Some(dir.clone()));
@@ -562,7 +523,7 @@ mod tests {
         let old = Notes::default();
         old.commit(&file, &hunk, lines(3, 3), None, "typed during the refresh", 1.0);
         let shared = old.get(0).unwrap().id.clone();
-        let tmp = crate::tmp::Tmp::new("notes-new");
+        let tmp = rundr_testkit::tmp::Tmp::new("notes-new");
         let dir = tmp.join("session");
         let new = Notes::open(NotesFile { notes: vec![old.get(0).unwrap().clone()], ..NotesFile::default() }, Some(dir.clone()));
         old.commit(&file, &hunk, lines(8, 8), None, "and another", 2.0);
@@ -576,7 +537,7 @@ mod tests {
     #[test]
     fn notes_written_in_commits_are_after_the_saved_ones_counted_and_listed_but_never_written_or_edited() {
         use rundr_explain::credit::CommitNote;
-        let tmp = crate::tmp::Tmp::new("notes-foreign");
+        let tmp = rundr_testkit::tmp::Tmp::new("notes-foreign");
         let dir = tmp.join("session");
         let (file, hunk) = first();
         let notes = Notes::open(NotesFile::default(), Some(dir.clone()));
@@ -596,9 +557,7 @@ mod tests {
         assert_eq!(notes.get(1).unwrap().body, "written in a commit");
         assert_eq!((notes.foreign_of(0), notes.foreign_of(1).map(|(_, m)| m), notes.foreign_of(2).map(|(_, m)| m)), (None, Some(true), Some(false)));
         // The mapped one is on lines of this diff, the other is on none.
-        assert_eq!(notes.count_in_file(&file.path), 2);
         assert!(notes.foreign_covers(&hunk.id, 3) && !notes.foreign_covers(&hunk.id, 4) && !notes.foreign_covers("000000000000", 3));
-        assert_eq!(notes.count_in_lines(&hunk.id, 3, 3), 2);
         // Editing and deleting reach the saved ones only: a number past them is not a note of this session.
         assert_eq!(notes.find(&hunk, lines(3, 3)), Some(0), "writing on the line edits the saved note, never the foreign one");
         assert!(notes.delete(1, 2.0).is_none() && notes.delete(2, 2.0).is_none());

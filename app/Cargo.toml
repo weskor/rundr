@@ -16,16 +16,25 @@ rundr-explain.workspace = true
 rundr-automations.workspace = true
 rundr-kernel.workspace = true
 rundr-ui.workspace = true
+rundr-settings.workspace = true
 rundr-feature-open-in.workspace = true
 rundr-feature-worktree.workspace = true
+rundr-feature-tips.workspace = true
+rundr-feature-dictation.workspace = true
+rundr-feature-rewind.workspace = true
+rundr-feature-find-files.workspace = true
+rundr-feature-files.workspace = true
+rundr-feature-automations-ui.workspace = true
+rundr-feature-settings.workspace = true
+rundr-feature-terminal-safety.workspace = true
 rune.workspace = true
 rune-kit = { workspace = true, features = ["markdown"] }
 rune-theme-opencode = { git = "https://github.com/anomalyco/rune", rev = "b649516825047b695fab7287605cc3ec5e0d6421" }
 rune-notify = { git = "https://github.com/anomalyco/rune", rev = "b649516825047b695fab7287605cc3ec5e0d6421" }
-# OpenCode (Rune)'s design system and diff viewer, for the `next` Changes view (`change/next/`). The viewer is vendored with patches
+# OpenCode (Rune)'s design system and diff viewer, for the Changes view (`change/`). The viewer is vendored with patches
 # (`vendor/opencode/PATCHES.md`), and so is the design system.
 opencode-ui.workspace = true
-# Its popup menus and toasts keep their motion settings in this crate's `Knobs` (`change/next/host.rs`).
+# Its popup menus and toasts keep their motion settings in this crate's `Knobs` (`change/host.rs`).
 rune-knobs.workspace = true
 # OpenCode's own fuzzy matcher (fuzzysort 3.0.2, ported line for line), the command palette's ranking (`views/palette.rs`).
 opencode-search.workspace = true

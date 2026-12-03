@@ -211,3 +211,8 @@ fn keys(scroll: &Cell<[f32; 3]>, ev: &KeyEvent, tx: &mut Tx, key: &str) -> bool 
     tx.scroll_to_y(key, to.clamp(0.0, max));
     true
 }
+
+/// A multiline field in a dialog: `layer2` with 4 pt corners (the kit's text area, drawn on OpenCode's kit), no outline of its own.
+pub fn field_box(p: &Pal, field: El) -> El {
+    col().key("field-box").w_full().radius(crate::tokens::radius::SMALL).fill(p.layer2).child(field)
+}

@@ -1,6 +1,7 @@
 //! Stories: marks of state: the dots, the spinner, the odometer, the rings, and the empty, loading and failed states.
 
-use super::{Ctx, Story, states};
+use super::{Ctx, Story};
+use rundr_ui::story::states;
 use opencode_ui::odometer::odometer;
 use opencode_ui::style::{UI, UI_SMALL, activity_ring_sized};
 use opencode_ui::widgets::status_dot;
@@ -27,7 +28,7 @@ fn status_dots(ctx: &Ctx, _layer: &mut Vec<El>) -> El {
 }
 
 fn spinner(ctx: &Ctx, _layer: &mut Vec<El>) -> El {
-    states(ctx, "story-spinner", [12.0, 14.0, 16.0, 24.0, 32.0].into_iter().map(|size| (if size == 14.0 { "14, a row" } else { "" }, crate::views::spinner(ctx.k, size))).collect())
+    states(ctx, "story-spinner", [12.0, 14.0, 16.0, 24.0, 32.0].into_iter().map(|size| (if size == 14.0 { "14, a row" } else { "" }, rundr_ui::widgets::spinner(ctx.k, size))).collect())
 }
 
 fn odometer_story(ctx: &Ctx, _layer: &mut Vec<El>) -> El {
@@ -77,12 +78,12 @@ fn rings(ctx: &Ctx, _layer: &mut Vec<El>) -> El {
 
 fn agent_marks(ctx: &Ctx, _layer: &mut Vec<El>) -> El {
     let (k, p) = (ctx.k, ctx.p);
-    let pill = row().h(18.0).px(6.0).radius(crate::tokens::radius::round(18.0)).center().fill(p.danger.alpha(0.15)).child(text("Needs you").font(UI_SMALL.lh(14.0)).color(p.danger));
+    let pill = row().h(18.0).px(6.0).radius(rundr_ui::tokens::radius::round(18.0)).center().fill(p.danger.alpha(0.15)).child(text("Needs you").font(UI_SMALL.lh(14.0)).color(p.danger));
     states(
         ctx,
         "story-agent-marks",
         vec![
-            ("working", crate::views::spinner(k, 14.0)),
+            ("working", rundr_ui::widgets::spinner(k, 14.0)),
             ("idle", activity_ring_sized(p, 14.0)),
             ("done", status_dot(p, "done")),
             ("blocked", pill),
@@ -95,30 +96,30 @@ fn avatars(ctx: &Ctx, _layer: &mut Vec<El>) -> El {
     let tile = |i: usize, letter: &str| {
         let (bg, fg) = p.avatars[i % p.avatars.len()];
         // 18 pt, radius 5, the first letter in 10.5 pt at weight 700, in a 16 pt slot (1 pt overhangs each side).
-        el().size(18.0, 18.0).radius(crate::tokens::radius::CONTROL).fill(bg).center().child(text(letter.to_owned()).font(rune::TextStyle::new(10.5, 700.0)).color(fg))
+        el().size(18.0, 18.0).radius(rundr_ui::tokens::radius::CONTROL).fill(bg).center().child(text(letter.to_owned()).font(rune::TextStyle::new(10.5, 700.0)).color(fg))
     };
     states(ctx, "story-avatars", ["R", "H", "C", "O", "T", "W"].into_iter().enumerate().map(|(i, l)| ("", tile(i, l))).collect())
 }
 
 fn empty(ctx: &Ctx, _layer: &mut Vec<El>) -> El {
     let p = ctx.p;
-    col().key("story-empty").w(420.0).h(220.0).child(crate::change::next::frame::state(p, "story-empty-state", "Nothing to read here", "This branch has no commits that its base does not have.", false, Some(crate::change::next::frame::ghost_button(p, "story-empty-action", "Show uncommitted changes"))))
+    col().key("story-empty").w(420.0).h(220.0).child(rundr_ui::empty::state(p, "story-empty-state", "Nothing to read here", "This branch has no commits that its base does not have.", false, Some(rundr_ui::buttons::ghost_button(p, "story-empty-action", "Show uncommitted changes"))))
 }
 
 fn loading(ctx: &Ctx, _layer: &mut Vec<El>) -> El {
-    col().key("story-loading").w(420.0).h(220.0).child(crate::change::next::frame::loading(ctx.p))
+    col().key("story-loading").w(420.0).h(220.0).child(crate::change::frame::loading(ctx.p))
 }
 
 fn failed(ctx: &Ctx, _layer: &mut Vec<El>) -> El {
     let p = ctx.p;
-    col().key("story-failed").w(420.0).h(220.0).child(crate::change::next::frame::state(p, "story-failed-state", "Couldn\u{2019}t read the change", "git: fatal: not a git repository", false, Some(crate::change::next::frame::text_button(p, "story-failed-action", "Try again", true))))
+    col().key("story-failed").w(420.0).h(220.0).child(rundr_ui::empty::state(p, "story-failed-state", "Couldn\u{2019}t read the change", "git: fatal: not a git repository", false, Some(rundr_ui::buttons::text_button(p, "story-failed-action", "Try again", true))))
 }
 
 fn theme_card(ctx: &Ctx, _layer: &mut Vec<El>) -> El {
     // The picker's own cards (`theme-<id>`): the Settings page's grid, from the page's state.
     let mut grid = row().key("story-theme-cards").gap(12.0).flex_wrap().w(760.0);
-    for (i, t) in crate::settings_page::themes::matching("").into_iter().take(6).enumerate() {
-        grid = grid.child(crate::settings_page::themes::card(ctx.k, t, i == 0, ctx.dark));
+    for (i, t) in rundr_feature_settings::themes::matching("").into_iter().take(6).enumerate() {
+        grid = grid.child(rundr_feature_settings::themes::card::<crate::state::Rundr>(ctx.k, t, i == 0, ctx.dark));
     }
     grid
 }

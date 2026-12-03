@@ -4,28 +4,25 @@
 //! subject or its id. The kit has no list with rows of this shape (its combobox takes a label and a detail), so the popover is the kit's own
 //! pieces ([`popover::anchored`], [`popover::raised`], [`scrim`], a `TextInput` and a virtual column) with the combobox's keys.
 //!
-//! The control does not take the keyboard ([`super::view::leaves_keys`]), so however the popover closes the keys are the view's again;
+//! The control does not take the keyboard ([`rundr_ui::buttons::leaves_keys`]), so however the popover closes the keys are the view's again;
 //! `space c` opens it, and `]g` and `[g` move through the commits without it.
 
-use super::layout::{self, band, control, space, ty};
+use rundr_ui::layout::{self, space};
 use super::{ChangeView, since, uncommitted};
 use super::commits::{Listing, Pick as Source, Tick, short};
-use super::view::leaves_keys;
+use rundr_ui::buttons::leaves_keys;
 use crate::agents;
 use crate::state::Rundr;
-use crate::views;
-use rune::{Color, Cursor, El, GrowthSpec, Key, KeyEvent, ScrollSpec, TextEdit, TextStyle, Tx, col, el, icon, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize, Kit, Placement, TextInput, popover, scrim};
+use rune::{El, Key, KeyEvent, TextEdit, TextStyle, Tx, icon, row, text};
+use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
 use rune_theme_opencode::icons as ic;
 use rundr_ui::fuzzy::score;
-use serde_json::json;
 
 /// What the first row of the list, and the header's control without a commit, call the whole range.
 pub const ALL: &str = "All changes";
 /// What the footer of the popover says about removed lines: credit between a commit and the range goes by added lines.
 pub const FOOTER: &str = "Removed lines count in All changes only";
 
-const WIDTH: f32 = 560.0;
 const ROW_H: f32 = layout::row::LIST;
 const LIST_MAX: f32 = 336.0;
 /// The control's least and most width in the header's first row, in points: it shrinks to the least before the row gives anything else up (see
@@ -135,7 +132,7 @@ pub fn entries(v: &ChangeView, now_ms: u64) -> Vec<Entry> {
     }
     // "Since the agent last stopped" and "Since my last look", after the uncommitted changes and before the commits: pickable once a snapshot is recorded (or
     // while shown), "Not recorded yet" and disabled before.
-    for kind in [since::Kind::Stopped, since::Kind::Look] {
+    for kind in [rundr_explain::snapshot::Kind::Stopped, rundr_explain::snapshot::Kind::Look] {
         let brief = all.worktree.since.brief(kind);
         let shown = v.source == super::commits::Source::Since(kind);
         out.push(Entry {
@@ -210,12 +207,7 @@ pub(super) fn natural_w(v: &ChangeView, k: &Kit) -> f32 {
     (words + 2.0 * layout::icon::REGULAR + 2.0 * space::XS + 2.0 * LEAD).clamp(MIN_W, MAX_W)
 }
 
-/// The header's control and, while it is open, the popover under it.
-pub(super) fn build(s: &Rundr, v: &ChangeView, k: &Kit, layer: &mut Vec<El>) -> El {
-    build_with(s, v, k, layer, 560.0)
-}
-
-/// [`build`] with the source's words in the weight `weight` (the `next` view sets them as OpenCode's source menu does, in 530).
+/// [`build`] with the source's words in the weight `weight` (the Changes view sets them as OpenCode's source menu does, in 530).
 pub(super) fn build_with(s: &Rundr, v: &ChangeView, k: &Kit, layer: &mut Vec<El>, weight: f32) -> El {
     let muted = k.c.icon_muted;
     let words = v.source_text();
@@ -253,7 +245,7 @@ pub(super) fn build_with(s: &Rundr, v: &ChangeView, k: &Kit, layer: &mut Vec<El>
         (super::commits::Source::Since(kind), None) => format!("What changed in the working tree {}", v.since_text().unwrap_or_else(|| since::words(*kind).to_owned())),
         _ => "Choose what to read: All changes, the uncommitted changes or one commit".to_owned(),
     };
-    let button = views::tip(leaves_keys(button), &tip).help_keys(["space", "c"]);
+    let button = rundr_ui::widgets::tip(leaves_keys(button), &tip).help_keys(["space", "c"]);
     let anchor = row().key("change-commits-trigger").shrink().min_w(MIN_W).ml(-LEAD).child(button);
     if open {
         popover_under(s, v, k, layer, "change-commits-trigger");
@@ -262,68 +254,10 @@ pub(super) fn build_with(s: &Rundr, v: &ChangeView, k: &Kit, layer: &mut Vec<El>
 }
 
 /// The picker's popover (and the scrim that closes it) under the element keyed `anchor`: the header's control has it under itself; a header without that
-/// control (the next view's, outside Review) has it under what it has.
+/// control (the Changes view's, outside Review) has it under what it has.
 pub(super) fn popover_under(s: &Rundr, v: &ChangeView, k: &Kit, layer: &mut Vec<El>, anchor: &str) {
-    // The `next` view's picker is OpenCode's list popover (`next::source`).
-    if v.next.on {
-        return super::next::source::popover(s, v, layer, anchor);
-    }
-    layer.push(scrim("change-commits-scrim", |s: &mut Rundr| s.change_commits.close()));
-    layer.push(popover::anchored(k, popover::raised(k, content(s, v, k), k.radius.md), anchor, Placement::BottomStart, space::XS));
-}
-
-fn content(s: &Rundr, v: &ChangeView, k: &Kit) -> El {
-    let c = &k.c;
-    let entries = entries(v, rundr_core::model::now_ms());
-    let shown = filtered(&entries, &s.change_commits.search.text);
-    let at = active(&s.change_commits, &entries, &shown);
-    let ids: Vec<String> = shown.iter().map(|&i| entries[i].id.clone()).collect();
-    let key_ids = ids.clone();
-    let field = TextInput::new(&s.change_commits.search)
-        .plain()
-        .leading_icon(k.glyph.search)
-        .height(band::SECOND)
-        .width(None)
-        .placeholder("Find a commit by subject or id\u{2026}")
-        .label("Find a commit")
-        .on_edit(|s: &mut Rundr| &mut s.change_commits.search)
-        .on_change(|s: &mut Rundr, _tx: &mut Tx| s.change_commits.highlight = None)
-        .on_key(move |s: &mut Rundr, ev: &KeyEvent, tx: &mut Tx| s.change_commits_key(ev, &key_ids, at, tx))
-        .build(k)
-        .key("search");
-    let mut rows = col().key("rows").w_full().growth(GrowthSpec::default()).virtualize(ROW_H).reveal_selected(true);
-    for (pos, &i) in shown.iter().enumerate() {
-        rows = rows.child(entry_row(k, &entries[i], at == Some(pos), pos, shown.len()));
-    }
-    let empty = shown.is_empty();
-    let viewport = col()
-        .key("viewport")
-        .role("listbox")
-        .label("Commits")
-        .w_full()
-        .h((shown.len() as f32 * ROW_H).min(LIST_MAX))
-        .shrink()
-        .min_h(if empty { 0.0 } else { ROW_H })
-        .scroll(ScrollSpec { stick_bottom: false })
-        .clip_soft(0.0)
-        .child(rows);
-    let viewport = crate::scrolls::overlay(crate::theme::pal(k.dark), crate::scrolls::Cue::List, viewport);
-    let none = el().key("empty").h(if empty { ROW_H } else { 0.0 }).px(space::SM).center_y().clip_soft(0.0).opacity(if empty { 1.0 } else { 0.0 }).child(text(empty_words(v)).font(k.ty.ui_compact).color(c.text_weak));
-    let list = col().key("results").w_full().padding(space::XS).shrink().min_h(0.0).child(viewport).child(none);
-    let footer = row().key("footer").w_full().h(layout::row::TALL).px(space::MD).center_y().child(text(FOOTER).font(k.ty.small).color(c.text_faint).single_line().key("footer-text"));
-    col()
-        .key("change-commits-popover")
-        .role("dialog")
-        .label("Commits")
-        .w(WIDTH)
-        .shrink()
-        .min_h(0.0)
-        .max_h(layout::dialog::max_h(super::fence::window_h()))
-        .child(row().key("header").w_full().px(space::XS).child(field))
-        .child(el().key("divider").w_full().h(space::HAIR).fill(c.border_muted).a11y_hidden())
-        .child(list)
-        .child(el().key("footer-divider").w_full().h(space::HAIR).fill(c.border_muted).a11y_hidden())
-        .child(footer)
+    let _ = k;
+    super::source::popover(s, v, layer, anchor)
 }
 
 pub(super) fn empty_words(v: &ChangeView) -> String {
@@ -332,73 +266,6 @@ pub(super) fn empty_words(v: &ChangeView) -> String {
         Listing::Failed(message) => message.clone(),
         Listing::Ready => "No commit matches".to_owned(),
     }
-}
-
-/// One row: the tick's slot, the short id, the subject (cut with an ellipsis), the age, `+N` and `\u{2212}M`.
-fn entry_row(k: &Kit, e: &Entry, active: bool, pos: usize, of: usize) -> El {
-    let c = &k.c;
-    let id = e.id.clone();
-    let hover_id = e.id.clone();
-    let label = if e.id == ALL_ID {
-        format!("{ALL}, {}", e.detail)
-    } else if e.id == WORKTREE_ID {
-        if e.disabled { format!("{}, not available", e.subject) } else { format!("{}, {}", e.subject, e.detail) }
-    } else if since::kind_of_id(&e.id).is_some() {
-        format!("{}, {}", e.subject, e.detail)
-    } else {
-        format!("{} {}", e.short, e.subject)
-    };
-    // The tick is there only for a commit every line of which has been seen: a script finds it by its key.
-    let mut slot = el().key("tick-slot").size(control::BOX, control::BOX).center().a11y_hidden();
-    if e.done {
-        slot = slot.child(icon(k.glyph.check_small, layout::icon::SMALL).color(c.success.icon).key("tick"));
-    } else if e.half {
-        slot = slot.child(icon(&ic::MINUS, layout::icon::SMALL).color(c.success.icon).key("tick-half").help(FOOTER));
-    }
-    let mut item = row()
-        .key(row_key(&e.id))
-        .role("option")
-        .label(label)
-        .position_in_set(pos + 1, of)
-        .focus_selected(active)
-        .w_full()
-        .h(ROW_H)
-        .px(space::SM)
-        .gap(space::SM)
-        .center_y()
-        .radius(k.radius.sm)
-        .fill(if active { c.hover } else { Color::TRANSPARENT })
-        .cursor(Cursor::Pointer)
-        .child(slot);
-    if e.id == ALL_ID {
-        item = item
-            .child(text(ALL).font(k.ty.ui_compact).color(if e.current { c.text_accent } else { c.text_base }).single_line().key("subject"))
-            .child(text(e.detail.clone()).font(k.ty.small).color(c.text_faint).grow(1.0).min_w(0.0).truncate().key("detail"));
-    } else if e.id == WORKTREE_ID || since::kind_of_id(&e.id).is_some() {
-        // The uncommitted changes: no id and no age, the file count where the age is, and the same `+N −M` column as a commit's. Clean, the row is disabled.
-        // A "Since" source: the same, with the time of its snapshot where the count is, and no column of figures (the snapshot is only read when it is chosen).
-        let ink = if e.disabled { c.text_faint } else if e.current { c.text_accent } else { c.text_base };
-        item = item.child(el().key("sha").w(64.0).a11y_hidden());
-        item = item.child(text(e.subject.clone()).font(k.ty.ui_compact).color(ink).grow(1.0).shrink().min_w(0.0).truncate().key("subject"));
-        if e.id != WORKTREE_ID {
-            item = item.child(text(e.detail.clone()).font(k.ty.small).color(c.text_faint).single_line().key("detail"));
-        } else if !e.disabled {
-            item = item
-                .child(text(e.detail.clone()).font(k.ty.small).color(c.text_faint).single_line().key("detail"))
-                .child(row().key("delta").gap(space::XS).w(72.0).justify_end().child(text(format!("+{}", e.adds)).font(ty::list_code(k)).color(c.success.fg).single_line().key("adds")).child(text(format!("\u{2212}{}", e.dels)).font(ty::list_code(k)).color(c.danger.fg).single_line().key("dels")));
-        }
-    } else {
-        let sha_color = if e.current { c.text_accent } else { c.text_muted };
-        item = item.child(text(e.short.clone()).font(ty::list_code(k)).color(sha_color).single_line().key("sha").w(64.0));
-        item = item.child(text(e.subject.clone()).font(k.ty.ui_compact).color(c.text_base).grow(1.0).shrink().min_w(0.0).truncate().key("subject"));
-        if e.merge {
-            item = item.child(text("merge").font(k.ty.small).color(c.text_faint).single_line().key("merge"));
-        }
-        item = item
-            .child(text(e.age.clone()).font(k.ty.small).color(c.text_faint).single_line().key("age"))
-            .child(row().key("delta").gap(space::XS).w(72.0).justify_end().child(text(format!("+{}", e.adds)).font(ty::list_code(k)).color(c.success.fg).single_line().key("adds")).child(text(format!("\u{2212}{}", e.dels)).font(ty::list_code(k)).color(c.danger.fg).single_line().key("dels")));
-    }
-    item.disabled(e.disabled).on_hover(move |s: &mut Rundr| s.change_commits.highlight = Some(hover_id.clone())).on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.change_commits_choose(&id, tx))
 }
 
 impl Rundr {
@@ -410,8 +277,8 @@ impl Rundr {
         let want = match id {
             ALL_ID => Source::All,
             WORKTREE_ID => Source::Worktree,
-            since::STOPPED_ID => Source::Since(since::Kind::Stopped),
-            since::LOOK_ID => Source::Since(since::Kind::Look),
+            since::STOPPED_ID => Source::Since(rundr_explain::snapshot::Kind::Stopped),
+            since::LOOK_ID => Source::Since(rundr_explain::snapshot::Kind::Look),
             sha => Source::Commit(sha.to_owned()),
         };
         if let Err(message) = self.change_pick_source(&space, want, tx) {
@@ -471,33 +338,3 @@ impl Rundr {
 
 // ---- the walkthrough in a commit's view ---------------------------------------------------------------------------------------
 
-/// What Walkthrough mode shows while a commit or the uncommitted changes are the source: the walkthrough explains All changes, so a card says so, with the
-/// way back and, for a commit, the steps that are about its files, as links to them.
-pub(super) fn walkthrough_card(v: &ChangeView, k: &Kit) -> El {
-    let c = &k.c;
-    let paths: std::collections::HashSet<&str> = v.index.iter().flat_map(|i| i.files.iter().map(|f| f.path.as_str())).collect();
-    let steps: Vec<(usize, &str)> = v.all_ref().steps().iter().enumerate().filter(|(_, st)| st.paths().iter().any(|p| paths.contains(p))).map(|(n, st)| (n, st.title.as_str())).collect();
-    let back = Button::new("Go to All changes")
-        .variant(ButtonVariant::Neutral)
-        .control_size(ControlSize::Regular)
-        .on_press_tx(|s: &mut Rundr, tx: &mut Tx| s.run("change.commit", json!({ "to": "all" }), tx))
-        .build(k)
-        .key("commit-card-all");
-    // What is on disk and not committed has no walkthrough (nothing is generated for it): the card says so and nothing else.
-    let worktree = v.is_local_tree();
-    let (title, detail) = if worktree {
-        ("Walkthroughs cover committed changes", "They are written for the commits of the change. What is on disk and not committed yet is read in Review.")
-    } else {
-        ("The walkthrough covers all changes", "It explains the whole change, so it is read in All changes. This commit is one part of it.")
-    };
-    let mut under = col().key("commit-card-actions").gap(space::MD).child(leaves_keys(back));
-    if !steps.is_empty() && !worktree {
-        let mut list = col().key("commit-steps").w_full().items_start().child(text("Steps in this commit's files").font(ty::group_label(k)).color(c.text_faint).key("heading"));
-        for (n, title) in steps {
-            let link = Button::new(format!("{}. {title}", n + 1)).variant(ButtonVariant::Ghost).control_size(ControlSize::Small).on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.change_commit_step(n, tx)).build(k).key(format!("commit-step-{n}"));
-            list = list.child(leaves_keys(link));
-        }
-        under = under.child(list);
-    }
-    super::view::state_card(k, if worktree { "worktree-walkthrough" } else { "commit-walkthrough" }, title, vec![("detail", detail.to_owned(), c.text_muted)], Some(under))
-}

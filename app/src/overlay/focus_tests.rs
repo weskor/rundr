@@ -2,24 +2,23 @@
 //! the view's root (`host::SINK`: no key reaches a control there), and Enter or Space then does nothing.
 
 use super::machine::Kind;
-use crate::change::next::host::SINK;
-use crate::settings;
+use crate::change::host::SINK;
 use crate::state::{Host, Overlay, Rundr};
 use rune::{AppSpec, ElementInfo, Env, Key, KeyEvent, Mods, Runtime};
 
 thread_local! {
     /// The folder the window of this test keeps its files in; it lives as long as the test's thread.
-    static HOME: crate::tmp::Tmp = crate::tmp::Tmp::new("overlay-focus-test");
+    static HOME: rundr_testkit::tmp::Tmp = rundr_testkit::tmp::Tmp::new("overlay-focus-test");
 }
 
 fn state_of(scene: &str) -> Rundr {
     let home = HOME.with(|h| h.to_path_buf());
     let _ = std::fs::remove_dir_all(&home);
     std::fs::create_dir_all(&home).unwrap();
-    settings::TEST_HOME.with(|h| *h.borrow_mut() = Some(home.clone()));
+    rundr_settings::set_test_home(home.clone());
     let app = rune::App::new(AppSpec::new("test", (1.0, 1.0), || unreachable!("the window under test is given its state"), crate::views::view));
     let mut s = Rundr::new(Host { handle: app.handle() });
-    let (_, build) = crate::scenes::SCENES.iter().find(|(name, _)| *name == scene).unwrap_or_else(|| panic!("no scene {scene:?}"));
+    let (_, build) = crate::scenes::table().iter().find(|(name, _)| *name == scene).unwrap_or_else(|| panic!("no scene {scene:?}"));
     build(&mut s);
     s
 }

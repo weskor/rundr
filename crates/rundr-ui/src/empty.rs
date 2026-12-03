@@ -7,6 +7,8 @@ use crate::tokens::{self, border::Borders as _, radius, space, ty};
 use crate::{card as frame, theme};
 use rune::{El, Icon, col, el, icon, row, text};
 use rune_kit::{Keybind, Kit};
+use opencode_ui::palette::Pal;
+use opencode_ui::style::{UI, UI_MED};
 use rune_theme_opencode::icons as ic;
 
 /// The mark: the terminal glyph at 56 pt, at 10 % of the text ink.
@@ -66,3 +68,24 @@ pub fn note(k: &Kit, words: &str) -> El {
         .child(mark(k))
         .child(text(words.to_owned()).key("empty-pane-words").font(ty::MD).color(c.faint).wrap().max_w(space::W_NOTE))
 }
+
+/// A state with nothing to read: a title and a line under it, sitting high in the pane, and what can be done about it. OpenCode's empties: 13/530,
+/// then 13/440 in the muted ink, at most 282 wide, with 160 under them.
+pub fn state(p: &Pal, key: &'static str, title: &str, detail: &str, busy: bool, action: Option<El>) -> El {
+    let mut card = col()
+        .key(format!("{key}-card"))
+        .w(STATE_W)
+        .gap(4.0)
+        .child(text(title.to_owned()).font(UI_MED).color(p.text).key("state-title"))
+        .child(text(detail.to_owned()).font(UI.lh(20.0)).color(p.muted).wrap().key("state-detail"));
+    if busy {
+        card = card.child(el().h(8.0)).child(opencode_ui::style::activity_ring(p));
+    }
+    if let Some(action) = action {
+        card = card.child(el().h(12.0)).child(row().gap(8.0).child(action));
+    }
+    col().key(key).w_full().grow(1.0).min_h(0.0).items_center().justify_center().pb(160.0).child(card)
+}
+
+/// The width of a state's text: OpenCode's empty states hold theirs to 282.
+const STATE_W: f32 = 282.0;

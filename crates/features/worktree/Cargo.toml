@@ -11,6 +11,7 @@ rundr-core.workspace = true
 rundr-kernel.workspace = true
 rundr-ui.workspace = true
 rune.workspace = true
+serde_json.workspace = true
 rune-kit.workspace = true
 opencode-ui.workspace = true
 rune-theme-opencode.workspace = true

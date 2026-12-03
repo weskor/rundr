@@ -114,7 +114,7 @@ the one button that sends. Tab moves between them. Escape and Cancel close it.
 - A note that was sent before is left out; one that was **written to since** is listed with a checkbox, **Include: posts it as a new comment**, which sends its new text as a new comment (the first one stays on GitLab; rundr cannot remove it).
 
 **What is never sent.** An approval, a request for changes, a merge, a change of state, labels, assignees or description, a reply to a discussion, the resolving of one. The library has an allowlist
-(`crates/rundr-explain/tests/forge_post.rs`): the only calls it can build are listing your own drafts, creating a draft note, deleting a draft this call made, and publishing; a property test builds plans from random notes and checks every call and body against it.
+(`crates/rundr-explain/tests/all/forge_post.rs`): the only calls it can build are listing your own drafts, creating a draft note, deleting a draft this call made, and publishing; a property test builds plans from random notes and checks every call and body against it.
 
 **The order, so that a half-sent review never looks finished.** (t3code, MIT, T3 Tools Inc., posts each comment at once and puts the approval last; GitLab's draft notes allow better.)
 1. The request is read again: it must be open, its head must be the commit you read ("The request has new commits; refresh first"), and GitLab must have made its diff (`diff_refs`). Nothing is sent otherwise.
@@ -130,7 +130,7 @@ the one button that sends. Tab moves between them. Escape and Cancel close it.
 **After it went.** A toast "Review sent to !565" with **Open request**; each sent note stays in `notes.json` with `posted: { at, url, requestNumber, headSha }` and shows "Sent 2h ago" in its row and in the list (and "· edited since" once you change its text);
 a sent note is never sent again by itself. Files written before this load as they were.
 
-**Verified, and not.** Everything here has run against a **fake `glab`** only (`crates/rundr-explain/tests/common/shim.rs`; the argument vectors and bodies of a five-note review and of a failure at the third note are in
+**Verified, and not.** Everything here has run against a **fake `glab`** only (`crates/rundr-explain/tests/all/common/shim.rs`; the argument vectors and bodies of a five-note review and of a failure at the third note are in
 `tests/fixtures/glab/transcript_five_notes.txt` and `transcript_fail_at_3.txt`). GitLab's draft-note endpoints are its documented API (docs.gitlab.com/api/draft_notes); the position fields and the line codes are t3code's, whose
 tests' fixtures are used as written; t3code itself does not use draft notes. **It has not been run against a real GitLab or a real `glab`.** The first real use should be on a throwaway request. GitHub is not supported: `plan_review` works for it, sending answers "not supported", and there is no GitHub write code.
 

@@ -24,7 +24,7 @@
 pub mod machine;
 
 use super::{ChangeView, Mode};
-use crate::settings::Settings;
+use rundr_settings::Settings;
 use crate::state::{Overlay, Rundr};
 use machine::{Effect, Ending, Event, State};
 use rune::Tx;
@@ -253,10 +253,6 @@ impl ChangeView {
         self.walkthrough.is_some()
     }
 
-    /// Whether the card of a state with nothing to play shows the progress; the player and Review show it in the header.
-    pub fn gen_in_card(&self) -> bool {
-        self.mode == Mode::Walkthrough && self.steps().is_empty()
-    }
 }
 
 impl Rundr {
@@ -276,12 +272,10 @@ impl Rundr {
         for effect in self.generation_send(&id, Event::Ask { existing, confirmed }) {
             match effect {
                 Effect::Confirm => {
-                    // The `next` view names what happens to the file ("Replace"): the classic view keeps its words.
-                    let next = self.changes_next();
                     self.open_overlay(Overlay::Confirm {
-                        title: if next { "Replace walkthrough?" } else { "Regenerate walkthrough?" }.into(),
+                        title: "Replace walkthrough?".into(),
                         detail: "The current walkthrough is replaced only if the new one passes its checks. If it does not, or the model fails, the current one stays as it is.".into(),
-                        action: if next { "Replace" } else { "Regenerate" }.into(),
+                        action: "Replace".into(),
                         command: "change.generate".into(),
                         args: serde_json::json!({ "confirmed": true }),
                     });
@@ -301,7 +295,7 @@ impl Rundr {
     }
 
     fn start_generation(&mut self, id: &str, change: rundr_explain::model::ResolvedChange, force: bool) {
-        let root = crate::settings::home_dir().join("explain");
+        let root = rundr_settings::home_dir().join("explain");
         self.instructions_read(&change.repo_key);
         let cancel = Cancel::new();
         let opts = options(change, &root, force, cancel.clone(), self.generate_env.clone(), &self.settings);

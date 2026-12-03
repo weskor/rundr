@@ -3,7 +3,7 @@
 
 pub mod machine;
 
-use crate::change::next::host::SINK;
+use crate::change::host::SINK;
 use crate::state::{Overlay, Rundr};
 use machine::{Back, Effect, Event, How, Kind};
 use rune::Tx;

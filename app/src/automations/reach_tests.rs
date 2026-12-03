@@ -13,10 +13,10 @@ use rune::AppSpec;
 use serde_json::json;
 use std::sync::{Arc, Mutex};
 
-use crate::scenes::agent::SceneAgent;
+use rundr_automations::scene_agent::SceneAgent;
 
 use crate::state::{Host, Rundr};
-use crate::{settings, tmp};
+use rundr_testkit::tmp;
 
 fn no_state() -> Rundr {
     unreachable!("the window under test is given its state")
@@ -41,13 +41,13 @@ const FAKE_CLAUDE: &str = "#!/bin/sh\nlog=\"$FAKE_AGENT_LOG\"\n{ printf 'argv:';
 fn world(report: bool) -> World {
     use std::os::unix::fs::PermissionsExt;
     let home = tmp::Tmp::new("reach");
-    settings::TEST_HOME.with(|h| *h.borrow_mut() = Some(home.to_path_buf()));
+    rundr_settings::set_test_home(home.to_path_buf());
     let bin = tmp::Tmp::new("reach-bin");
     std::fs::write(bin.join("claude"), FAKE_CLAUDE).expect("the fake agent");
     std::fs::set_permissions(bin.join("claude"), std::fs::Permissions::from_mode(0o755)).expect("executable");
     let app = rune::App::new(AppSpec::new("test", (1.0, 1.0), no_state, crate::views::view));
     let mut s = Rundr::new(Host { handle: app.handle() });
-    let (_, build) = crate::scenes::SCENES.iter().find(|(n, _)| *n == "automations-empty").expect("the scene");
+    let (_, build) = crate::scenes::table().iter().find(|(n, _)| *n == "automations-empty").expect("the scene");
     build(&mut s);
     let options = Options { path: vec![bin.to_path_buf()], ready: "READY".into(), report: report.then(|| "claude".to_owned()), machines: vec!["vps".into()], env: vec![("FAKE_AGENT_LOG".into(), bin.join("agent.log").to_string_lossy().into_owned())] };
     let (core, fake) = fake::start(options).expect("a fake core");
@@ -134,12 +134,12 @@ impl World {
     }
 
     fn now(&self) -> Ms {
-        self.s.autos_now()
+        rundr_feature_automations_ui::autos_now(&self.s)
     }
 
     /// The key and folder of the workspace called `name`.
     fn workspace(&self, name: &str) -> (String, String) {
-        let w = self.s.autos_engine().expect("an engine").workspaces().into_iter().find(|w| w.name == name).unwrap_or_else(|| panic!("no workspace {name}"));
+        let w = rundr_feature_automations_ui::autos_engine(&self.s).expect("an engine").workspaces().into_iter().find(|w| w.name == name).unwrap_or_else(|| panic!("no workspace {name}"));
         (w.key, w.directory)
     }
 
@@ -148,7 +148,7 @@ impl World {
         let (_, dir) = self.workspace(workspace);
         let request = Request { name: name.to_owned(), trigger, action, expires: None, directory: Some(dir.clone()), session_id: None, scope: Some(Scope::Workspace), mode: Some(mode), catch_up: None, max_runs: None };
         let at = self.now();
-        let created = self.s.autos_engine_mut().expect("an engine").create(request, Source::User, Some(&dir), workspace, false, at).expect("created");
+        let created = rundr_feature_automations_ui::autos_engine_mut(&mut self.s).expect("an engine").create(request, Source::User, Some(&dir), workspace, false, at).expect("created");
         self.s.auto_apply(created.outputs);
         created.definition.id
     }
@@ -164,12 +164,12 @@ impl World {
 
     fn info(&self, workspace: &str, id: &str) -> rundr_automations::model::Info {
         let (key, _) = self.workspace(workspace);
-        self.s.autos_engine().expect("an engine").list(&key).into_iter().find(|i| i.id == id).expect("listed")
+        rundr_feature_automations_ui::autos_engine(&self.s).expect("an engine").list(&key).into_iter().find(|i| i.id == id).expect("listed")
     }
 
     fn history(&self, workspace: &str) -> Vec<rundr_automations::model::Run> {
         let (key, _) = self.workspace(workspace);
-        self.s.autos_engine().expect("an engine").history(&key)
+        rundr_feature_automations_ui::autos_engine(&self.s).expect("an engine").history(&key)
     }
 
     fn typed(&self, address: &str) -> String {
@@ -244,7 +244,7 @@ fn the_person_typing_counts_per_terminal_not_per_workspace_in_front_and_a_peeked
     w.quiet(15);
     assert!(w.fake.typed("t1").is_empty(), "they typed there a moment ago");
     let (key, _) = w.workspace("rundr");
-    let waiting = w.s.autos_engine().unwrap().list(&key).into_iter().find_map(|i| i.waiting);
+    let waiting = rundr_feature_automations_ui::autos_engine(&w.s).unwrap().list(&key).into_iter().find_map(|i| i.waiting);
     assert_eq!(waiting.as_deref(), Some("you typed in the agent's terminal a moment ago"));
     w.pin(T0 + 11_000);
     assert!(w.until(5.0, |w| !w.fake.typed("t1").is_empty()), "ten seconds on it is typed");
@@ -464,7 +464,7 @@ fn a_source_rundr_reads_on_this_computer_only_says_not_available_on_the_machine_
     assert_eq!(w.info("box", &id).unavailable.as_deref(), Some("not available on vps: rundr reads merge requests on this computer only"));
     let toast = w.s.toasts.take_queue();
     assert!(toast.iter().all(|t| t.title != "Automation typed into box"), "and nothing waits silently");
-    let rows: Vec<_> = w.s.autos_groups().into_iter().flat_map(|g| g.rows).collect();
+    let rows: Vec<_> = rundr_feature_automations_ui::autos_groups(&w.s).into_iter().flat_map(|g| g.rows).collect();
     let row = rows.iter().find(|r| r.id == id).expect("the row");
     assert_eq!(row.unavailable.as_deref(), Some("not available on vps: rundr reads merge requests on this computer only"), "the list row says it");
 }

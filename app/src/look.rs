@@ -2,7 +2,7 @@
 //! the process-wide places that keep them, and the terminal's colours and configuration are read from the theme in force here, because they name `Settings` and
 //! `rundr-term`, which the foundation does not know.
 
-use crate::settings::Settings;
+use rundr_settings::Settings;
 use opencode_ui::palette::{self, Pal};
 use rune::Color;
 use rundr_term::config::{Config, Rgb, Theme};
@@ -12,7 +12,7 @@ use rundr_ui::theme::{self, ansi_set, pal};
 pub fn apply(settings: &Settings) {
     theme::set_color_theme(&settings.color_theme);
     theme::set_accent(&settings.accent);
-    crate::icons::set_coloured_files(settings.coloured_file_icons);
+    rundr_ui::icons::set_coloured_files(settings.coloured_file_icons);
 }
 
 /// `#rrggbb` of an opaque colour.
@@ -50,6 +50,15 @@ pub fn terminal_theme_of(p: &Pal, minimum_contrast: f32) -> Theme {
     }
 }
 
+/// The terminal's text smoothing for the setting's choice.
+fn smoothing(choice: rundr_settings::TextSmoothing) -> rundr_term::Smoothing {
+    match choice {
+        rundr_settings::TextSmoothing::Auto => rundr_term::Smoothing::Auto,
+        rundr_settings::TextSmoothing::On => rundr_term::Smoothing::On,
+        rundr_settings::TextSmoothing::Off => rundr_term::Smoothing::Off,
+    }
+}
+
 /// The terminal's whole configuration from the settings, at the screen's look.
 pub fn terminal_config(settings: &Settings, dark: bool) -> Config {
     let mut c = Config {
@@ -59,7 +68,7 @@ pub fn terminal_config(settings: &Settings, dark: bool) -> Config {
         opacity: settings.terminal_opacity,
         theme: terminal_theme(dark, settings.minimum_contrast),
         option_as_alt: cfg!(target_os = "macos"),
-        smoothing: settings.terminal_smoothing.term(),
+        smoothing: smoothing(settings.terminal_smoothing),
         ..Config::default()
     };
     if !settings.font.trim().is_empty() {
@@ -80,11 +89,4 @@ pub const SHIPPED_MONO: &str = "IBM Plex Mono";
 fn shipped_mono() -> &'static std::sync::Arc<[u8]> {
     static FACE: std::sync::OnceLock<std::sync::Arc<[u8]>> = std::sync::OnceLock::new();
     FACE.get_or_init(|| std::sync::Arc::from(rune_theme_opencode::FONTS[1]))
-}
-
-#[cfg(test)]
-mod tests {
-    
-    
-
 }

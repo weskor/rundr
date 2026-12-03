@@ -7,7 +7,6 @@
 
 use super::{Ctx, small_action};
 use crate::agents::{self, Agent, Sort};
-use crate::icons;
 use crate::state::Rundr;
 use rune::{El, Tx, col, el, text};
 use rundr_ui::rows::{Head, Mark, Row, epoch};
@@ -21,11 +20,11 @@ pub(super) fn section(cx: &Ctx) -> El {
     let c = tokens::colors(k.dark);
     let by_priority = s.tracker.sort == Sort::Priority;
     let label = if by_priority { "Sorted by priority; press to group by space" } else { "Grouped by space; press to sort by priority" };
-    let sort = small_action(k, if by_priority { &icons::CLOCK } else { &icons::LAYERS }, label, "agents-sort", |s: &mut Rundr, _tx: &mut Tx| {
+    let sort = small_action(k, if by_priority { &rundr_ui::icons::CLOCK } else { &rundr_ui::icons::LAYERS }, label, "agents-sort", |s: &mut Rundr, _tx: &mut Tx| {
         s.tracker.sort = if s.tracker.sort == Sort::Priority { Sort::Grouped } else { Sort::Priority };
         s.save_tracker();
     });
-    let sort = crate::views::tip(sort, if by_priority { "Sorted by priority" } else { "Grouped by space" });
+    let sort = rundr_ui::widgets::tip(sort, if by_priority { "Sorted by priority" } else { "Grouped by space" });
     let head = Head::new("agents-head", "Agents").action(sort).build(k);
     let arranged = agents::arrange(&s.tracker, cx.agents, cx.kids);
     let listed: HashMap<&str, &str> = cx.agents.iter().map(|a| (a.address.as_str(), a.status.as_str())).collect();
@@ -115,13 +114,13 @@ fn agent_row(cx: &Ctx, a: &Agent, label: &str, detail: Option<&str>, full: bool,
     };
     let since = s.tracker.since(&a.address);
     let age = (since > 0).then(|| agents::duration(rundr_core::model::now_ms().saturating_sub(since)));
-    let marked = s.autos_mark_words(&a.address);
+    let marked = rundr_feature_automations_ui::autos_mark_words(s, &a.address);
     let mark = match status {
         "working" => Mark::Busy,
         "blocked" => Mark::Dot(st.blocked),
         "done" => Mark::Dot(st.done),
         // An automation's message waits on its input line: the clock, in the ring's place.
-        "idle" if marked.is_some() => Mark::Glyph(&crate::icons::CLOCK, c.warning),
+        "idle" if marked.is_some() => Mark::Glyph(&rundr_ui::icons::CLOCK, c.warning),
         "idle" => Mark::Ring(c.icon_faint),
         _ => Mark::None,
     };
@@ -144,7 +143,7 @@ fn agent_row(cx: &Ctx, a: &Agent, label: &str, detail: Option<&str>, full: bool,
     let said = format!("{}{}", status, if status == "blocked" { ": needs you" } else { "" });
     let tip = [Some(name.clone()), said_words, Some(said), age.map(|t| format!("{t} in this state")), machine.map(|m| format!("on {m}")), marked].into_iter().flatten().collect::<Vec<_>>().join("\n");
     let e = r.build(k).label(format!("{name} {status}")).on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.run("pane.focus", json!({ "pane": pane }), tx));
-    let mut out = vec![agent_menu(crate::views::tip(e, &tip), a.address.clone())];
+    let mut out = vec![agent_menu(rundr_ui::widgets::tip(e, &tip), a.address.clone())];
     out.extend(card);
     out
 }

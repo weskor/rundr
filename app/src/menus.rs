@@ -13,7 +13,7 @@ use serde_json::json;
 fn keyed(s: &Rundr, id: &str, title: &str, action: &str) -> Item {
     let item = Item::new(id, title);
     match s.keymap.label_for(action) {
-        Some(label) => item.keycaps(crate::views::keycaps(&label)),
+        Some(label) => item.keycaps(rundr_ui::widgets::keycaps(&label)),
         None => item,
     }
 }
@@ -35,15 +35,15 @@ pub fn terminal(s: &mut Rundr, address: &str, at: [f32; 2], link: Option<rundr_t
         _ => s.open_in_terminal(address),
     };
     if let Some(place) = &place {
-        if let (Some(shown), true) = (&place.shown, matches!(place.target, crate::open_in::Target::File { .. })) {
+        if let (Some(shown), true) = (&place.shown, matches!(place.target, rundr_feature_open_in::Target::File { .. })) {
             menu = menu.group(shown.clone());
         }
-        menu = crate::open_in::menu::add(s, menu, place).separator();
+        menu = rundr_feature_open_in::menu::add(s, menu, place).separator();
     }
     let menu = menu.item(keyed(s, "close", "Close pane", "pane.close").danger(true));
     s.context_menu(menu, at, tx, move |s: &mut Rundr, picked, tx| {
         if let (Some(id), Some(place)) = (picked, &place)
-            && crate::open_in::menu::pick(s, id, place, tx)
+            && rundr_feature_open_in::menu::pick(s, id, place, tx)
         {
             return;
         }
@@ -86,22 +86,22 @@ pub fn pane_at(s: &mut Rundr, pane: &str, at: [f32; 2], tx: &mut Tx) {
 /// The header's ⋯: the same menu under the button (`menu-<pane>`).
 pub fn pane_under(s: &mut Rundr, pane: &str, tx: &mut Tx) {
     let (menu, anchor, pane) = (pane_menu(s, pane), format!("menu-{pane}"), pane.to_owned());
-    s.next_menu(menu, &anchor, tx, move |s: &mut Rundr, picked, tx| pane_pick(s, &pane, picked, tx));
+    s.show_menu(menu, &anchor, tx, move |s: &mut Rundr, picked, tx| pane_pick(s, &pane, picked, tx));
 }
 
 /// The place a file link of the terminal at `address` is: the file itself, and, where it is in the folder of the terminal's space, its row in the Files pane
 /// ("Open in rundr").
-fn file_link_place(s: &Rundr, address: &str, path: &std::path::Path) -> crate::open_in::menu::Place {
+fn file_link_place(s: &Rundr, address: &str, path: &std::path::Path) -> rundr_feature_open_in::menu::Place {
     let space = s.model.pane_of(address).and_then(|p| s.model.tab_of(&p).map(|t| t.id.clone())).and_then(|t| s.model.space_of(&t).map(|sp| sp.id.clone()));
-    let pane = space.and_then(|sp| s.files_rel_of(&sp, path).map(|rel| crate::open_in::menu::InPane { space: sp, path: rel, line: None }));
-    crate::open_in::menu::Place::file(&path.to_string_lossy(), None, pane)
+    let pane = space.and_then(|sp| rundr_feature_files::files_rel_of(s, &sp, path).map(|rel| rundr_feature_open_in::menu::InPane { space: sp, path: rel, line: None }));
+    rundr_feature_open_in::menu::Place::file(&path.to_string_lossy(), None, pane)
 }
 
 /// A space's: a new tab, its Changes view, the walkthrough instructions of its repository, its request (a space whose request is watched also has "Open request in browser"), rename and close.
 pub fn space(s: &mut Rundr, space: &str, request: bool, at: [f32; 2], tx: &mut Tx) {
     let mut menu = Menu::new("Space").item(Item::new("tab", "New tab here")).item(Item::new("change", "Open change"));
     // The folder is read on this computer only: for a space on another machine the row is there and off, with its reason.
-    menu = if s.change_is_remote(space) { menu.width(400.0).item(Item::new("files", "Open files").enabled(false).note(crate::files::REMOTE)) } else { menu.item(Item::new("files", "Open files")) };
+    menu = if s.change_is_remote(space) { menu.width(400.0).item(Item::new("files", "Open files").enabled(false).note(rundr_feature_files::REMOTE)) } else { menu.item(Item::new("files", "Open files")) };
     // Only for a space whose repository is on this computer: the instructions are kept per repository.
     if s.instructions_repo(space).is_some() {
         menu = menu.item(Item::new("instructions", crate::change::instructions::MENU_LABEL));
@@ -120,13 +120,13 @@ pub fn space(s: &mut Rundr, space: &str, request: bool, at: [f32; 2], tx: &mut T
     }
     let place = s.open_in_space(space);
     if let Some(place) = &place {
-        menu = crate::open_in::menu::add(s, menu, place).separator();
+        menu = rundr_feature_open_in::menu::add(s, menu, place).separator();
     }
     let menu = menu.item(Item::new("automations", "Automations for this workspace\u{2026}")).item(Item::new("rename", "Rename")).separator().item(Item::new("close", "Close space").danger(true));
     let space = space.to_owned();
     s.context_menu(menu, at, tx, move |s: &mut Rundr, picked, tx| {
         if let (Some(id), Some(place)) = (picked, &place)
-            && crate::open_in::menu::pick(s, id, place, tx)
+            && rundr_feature_open_in::menu::pick(s, id, place, tx)
         {
             return;
         }
@@ -182,13 +182,13 @@ pub fn tab(s: &mut Rundr, id: &str, at: [f32; 2], tx: &mut Tx) {
     let mut menu = Menu::new("Tab").item(Item::new("rename", "Rename")).item(Item::new("settle", "Put away")).separator();
     let place = s.open_in_tab(id);
     if let Some(place) = &place {
-        menu = crate::open_in::menu::add(s, menu, place).separator();
+        menu = rundr_feature_open_in::menu::add(s, menu, place).separator();
     }
     let menu = menu.item(Item::new("close", "Close tab").danger(true));
     let id = id.to_owned();
     s.context_menu(menu, at, tx, move |s: &mut Rundr, picked, tx| {
         if let (Some(picked), Some(place)) = (picked, &place)
-            && crate::open_in::menu::pick(s, picked, place, tx)
+            && rundr_feature_open_in::menu::pick(s, picked, place, tx)
         {
             return;
         }
@@ -216,7 +216,7 @@ pub fn changes_tab(s: &mut Rundr, at: [f32; 2], tx: &mut Tx) {
 pub fn files_tab(s: &mut Rundr, at: [f32; 2], tx: &mut Tx) {
     let menu = Menu::new("Tab").item(Item::new("refresh", "Look at the disk again")).separator().item(Item::new("close", "Close tab").danger(true));
     s.context_menu(menu, at, tx, |s: &mut Rundr, picked, tx| match picked {
-        Some("close") => s.run("tab.close", json!({ "id": crate::files::FILES_TAB }), tx),
+        Some("close") => s.run("tab.close", json!({ "id": rundr_feature_files::FILES_TAB }), tx),
         Some("refresh") => s.run("files.refresh", serde_json::Value::Null, tx),
         _ => {}
     });

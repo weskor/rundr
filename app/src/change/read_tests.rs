@@ -4,10 +4,10 @@
 
 use super::fixture;
 use super::read::*;
+use rundr_automations::ask::{place_text, question_text};
 use super::tests::scene;
 use super::walk::Arrival;
-use crate::requests::tell;
-use crate::settings::{Settings, WalkLayout};
+use rundr_settings::{Settings, WalkLayout};
 use crate::state::Rundr;
 use rune::Tx;
 
@@ -19,7 +19,7 @@ fn read(name: &str) -> Rundr {
 /// Terminal `address` runs Claude Code, reported `idle` and shows an empty input line, as the core's listing says (a known agent program), and `pane` shows it.
 fn agent(s: &mut Rundr, pane: &str, address: &str) {
     crate::requests::send_support::reporting(s, address, "Claude Code");
-    crate::requests::send_support::show(s, pane, address, crate::scenes::agent::SceneAgent::idle());
+    crate::requests::send_support::show(s, pane, address, rundr_automations::scene_agent::SceneAgent::idle());
 }
 
 /// What was last typed for the space, as text, once the sends have settled.
@@ -50,7 +50,7 @@ fn a_question_is_one_line_of_plain_text_with_the_steps_number_title_and_place() 
     assert!(!asked.chars().any(|c| c.is_control()) && asked.ends_with("ask me now"), "{asked:?}");
     // One line of at most the feature's own length, cut with an ellipsis.
     let long = question_text(&reference, &"why ".repeat(200));
-    assert!(long.chars().count() <= tell::MESSAGE_MAX && long.ends_with('\u{2026}'), "{}", long.chars().count());
+    assert!(long.chars().count() <= rundr_automations::text::MESSAGE_MAX && long.ends_with('\u{2026}'), "{}", long.chars().count());
     assert!(!long.contains('\n'));
     assert_eq!(place_text("a.rs", Some((3, 9))), "a.rs:3-9");
     assert_eq!(place_text("a.rs", Some((3, 3))), "a.rs:3");
@@ -166,7 +166,7 @@ fn a_question_is_typed_into_the_agents_terminal_with_no_enter_a_toast_that_shows
     assert_eq!(s.sends.asked.as_ref().map(|a| a.why.cause), Some(rundr_automations::gate::Cause::TextOnLine));
     s.send_answer(rundr_automations::deliver::Answer::Cancel, &mut tx);
     // The person sent the first (the line is empty again): a second one at once is typed too, the watcher's one a minute is for the watcher's own lines.
-    crate::scenes::agent::install(&mut s, "t1", crate::scenes::agent::SceneAgent::idle());
+    crate::scenes::agent::install(&mut s, "t1", rundr_automations::scene_agent::SceneAgent::idle());
     s.read_ask("sp1", Some(1), &mut tx);
     assert_eq!(typed(&mut s).as_deref(), Some("[rundr] step 4 \"Two small follow-ups\" (src/review/parse.rs:41): Why are the two pushes not one?"), "the second question replaced the first, with no minute between");
     // The person's own press never presses Enter, and the button that asks nothing is only the start of a question.

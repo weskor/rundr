@@ -29,7 +29,7 @@ use rundr_automations::screen::{Row, Screen};
 use rundr_core::model::Tab;
 use serde_json::{Value, json};
 
-use crate::requests::ask::Agent;
+use rundr_automations::ask::Agent;
 use crate::state::Rundr;
 use crate::{launch, programs};
 
@@ -147,10 +147,10 @@ impl Rundr {
         let space = self.auto_space(&workspace);
         let agent = space.as_deref().and_then(|space| self.ask_agents(space).into_iter().find(|a| a.address == terminal));
         let Some((space, agent)) = space.zip(agent) else {
-            queue.push_back(Input::Sent { workspace, now: self.autos_now(), result: Err("the terminal went away".to_owned()) });
+            queue.push_back(Input::Sent { workspace, now: rundr_feature_automations_ui::autos_now(self), result: Err("the terminal went away".to_owned()) });
             return;
         };
-        let at = self.autos_now();
+        let at = rundr_feature_automations_ui::autos_now(self);
         self.autos.outputs.entry(terminal.clone()).or_default().explained(at);
         // The window's own attachment, or no core at all (a scene or a test: the typing is recorded, as `type_into` does).
         if agent.attached || self.core.is_none() {
@@ -160,13 +160,13 @@ impl Rundr {
             } else {
                 Err("the terminal went away".to_owned())
             };
-            queue.push_back(Input::Sent { workspace, now: self.autos_now(), result });
+            queue.push_back(Input::Sent { workspace, now: rundr_feature_automations_ui::autos_now(self), result });
             return;
         }
         let Some(core) = self.core.clone() else { return };
         let size = self.live.get(&terminal).map(|r| (r["cols"].as_u64().unwrap_or(0) as u16, r["rows"].as_u64().unwrap_or(0) as u16)).filter(|(c, r)| *c > 0 && *r > 0);
         let Some((cols, rows)) = size else {
-            queue.push_back(Input::Sent { workspace, now: self.autos_now(), result: Err("its size is not known yet".to_owned()) });
+            queue.push_back(Input::Sent { workspace, now: rundr_feature_automations_ui::autos_now(self), result: Err("its size is not known yet".to_owned()) });
             return;
         };
         let facts = crate::terms::display_facts(&crate::look::terminal_config(&self.settings, self.dark()));
@@ -183,18 +183,18 @@ impl Rundr {
         let space = self.auto_space(&workspace);
         let agent = space.as_deref().and_then(|space| self.ask_agents(space).into_iter().chain(self.auto_silent(space)).find(|a| a.address == terminal));
         let Some(agent) = agent else {
-            queue.push_back(Input::Screen { workspace, now: self.autos_now(), terminal, result: Err("the terminal went away".to_owned()) });
+            queue.push_back(Input::Screen { workspace, now: rundr_feature_automations_ui::autos_now(self), terminal, result: Err("the terminal went away".to_owned()) });
             return;
         };
         if agent.attached || self.core.is_none() {
             let result = self.terms.get(&agent.key).map(|slot| screen_of(slot.term.snapshot())).ok_or_else(|| "the window has no copy of its screen".to_owned());
-            queue.push_back(Input::Screen { workspace, now: self.autos_now(), terminal, result });
+            queue.push_back(Input::Screen { workspace, now: rundr_feature_automations_ui::autos_now(self), terminal, result });
             return;
         }
         let Some(core) = self.core.clone() else { return };
         let size = self.live.get(&terminal).map(|r| (r["cols"].as_u64().unwrap_or(0) as u16, r["rows"].as_u64().unwrap_or(0) as u16)).filter(|(c, r)| *c > 0 && *r > 0);
         let Some((cols, rows)) = size else {
-            queue.push_back(Input::Screen { workspace, now: self.autos_now(), terminal, result: Err("its size is not known yet".to_owned()) });
+            queue.push_back(Input::Screen { workspace, now: rundr_feature_automations_ui::autos_now(self), terminal, result: Err("its size is not known yet".to_owned()) });
             return;
         };
         let facts = crate::terms::display_facts(&crate::look::terminal_config(&self.settings, self.dark()));

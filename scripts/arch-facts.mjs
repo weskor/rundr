@@ -71,9 +71,8 @@ console.log(`Rundr methods: ${defs.size}`);
 const features = {
   open_in: ["open_in"],
   worktree: ["worktree", "worktree_dialog", "worktree_view", "worktree_scene"],
-  files: ["files"],
   toolbox: ["toolbox"],
-  automations_ui: ["autopage", "automations"],
+  automations_ui: ["automations"],
   settings: ["settings_page"],
   review: ["change"],
 };

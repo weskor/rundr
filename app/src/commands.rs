@@ -70,7 +70,7 @@ const COMMANDS: &[Command] = &[
     internal("change.search", &[req("to")], "In the Change view: search the diff (begin), or go to the next or previous match (next, prev)."),
     internal("change.expand", &[], "In the Change view: open what is under the cursor: the collapsed lines of a bar, the code around a hunk, a folded file; on a file's header fold or unfold it."),
     internal("change.toggle_file", &[], "In the Change view: fold the file under the cursor, or open it again."),
-    internal("change.mark", &[req("scope")], "In the Change view: mark the hunk under the cursor (\"hunk\") or every hunk of its file (\"file\") as read, or take the mark off when every one is already marked."),
+    internal("change.mark", &[req("scope")], "In the Change view: mark the file under the cursor (\"file\") as viewed (every hunk of it that counts is marked and the file folds), or take the mark off when it is viewed already."),
     cmd("change.mode", &[req("mode")], "In the Change view: show the \"overview\" (the request's description, reviewers and checks, and the commits), the \"walkthrough\" or the \"review\"."),
     internal("change.overview", &[req("section")], "In the Change view: show the overview scrolled to its \"description\", \"discussion\", \"checks\" or \"commits\", with the cursor on the first thread, check or commit. In the overview j and k scroll the page (or move the cursor once ]c has put it on a row), gg and G go to its ends, ]c and [c jump between the sections that are on the page, ] d and [ d move the cursor over the threads of the discussion, Enter acts on the row with the cursor (a thread on a line of the change shows it in Review, a check opens its page, a commit shows it in Review) and o opens the request in the browser."),
     cmd("change.discussion", &[opt("to")], "In the Change view: go to the first thread of the request's discussion that waits for an answer (\"unresolved\", the default; the header's \"N unresolved\" does it): in Review the cursor goes to it under its line, and where none is on a line of the change the overview's Discussion section opens. The discussion is the forge's, shown read-only; nothing here replies, resolves or writes."),
@@ -87,34 +87,11 @@ const COMMANDS: &[Command] = &[
     cmd("change.tell_notes", &[], "In the Change view: open the preview of one message made of the notes not yet sent to an agent (each as `<path>:<lines>`, the hunk's signature and the note's words) and, from its button, type it into the space's agent terminal, or copy it where the space has none. Several agents: you pick one. It types nothing itself: only the preview's button does, never presses Enter unless \"Press Enter after it\" is on, needs no \"Tell the agent\" switch and calls no forge. Stamps the notes it typed as sent to an agent."),
     cmd("change.reload", &[], "In the Change view: read the uncommitted changes again now (they are read again by themselves while they are shown, unless a note composer, a selection or a panel is open: the sub-bar's \"Changed on disk\" chip, whose popover has Refresh, is this)."),
     cmd("change.grep", &[], "In the Change view: search the whole repository at the head of the change (prefix re: for a regular expression)."),
-    // The Files pane (`files`): the space's folder as a tree, and its files in tabs. Nothing here writes.
-    cmd("files.open", &[opt("path"), opt("line"), opt("space"), opt("confirmed")],
-        "Open the Files pane of a space (default: the selected one) and bring it in front; with a path (relative to the space's folder, or an absolute one inside it) and optionally a line, open that file in the pane. A link that leaves the folder is asked about first unless confirmed."),
-    cmd("files.close", &[], "Close the Files pane of the selected space: its tab leaves the strip and the tab that was shown before it is back."),
-    cmd("files.jump", &[], "In the Files pane: jump to any file of the folder by fuzzy name (also the files the tree leaves out: ignored ones and dotfiles, when they are shown)."),
-    cmd("files.reload", &[], "In the Files pane: read the shown file again now (a file that changed on disk is read again by itself while the reader is near the top, else the \"Changed on disk\" chip offers it)."),
-    cmd("files.refresh", &[], "In the Files pane: look at the disk again now: the open folders of the tree, git's letters and every open file."),
-    cmd("files.reopen", &[], "In the Files pane: open the tab that was closed last (the last 20 are kept)."),
-    cmd("files.close_tab", &[opt("path")], "In the Files pane: close a file's tab (default: the shown one)."),
-    cmd("files.close_others", &[opt("path")], "In the Files pane: close every tab but one (default: the shown one)."),
-    cmd("files.preview", &[opt("mode")], "In the Files pane: show the shown file as \"source\" or as its \"preview\" (Markdown, SVG, a table, a picture); default: the other one."),
-    cmd("files.wrap", &[], "In the Files pane: wrap long lines of the code, or scroll them sideways again."),
-    cmd("files.ignored", &[], "In the Files pane: show the files git ignores in the tree, or leave them out again."),
-    cmd("files.hidden", &[], "In the Files pane: show the dotfiles in the tree, or leave them out again."),
-    cmd("files.open_all_folders", &[], "In the Files pane: open every folder of the tree that is read (a very big tree opens its first folders only)."),
-    cmd("files.close_all_folders", &[], "In the Files pane: close every folder of the tree."),
-    cmd("files.copy_path", &[opt("line")], "In the Files pane: copy the shown file's path relative to the folder; with line (true), as path:line of the line the reader is on."),
-    cmd("files.goto", &[opt("line")], "In the Files pane: go to a line of the shown file (default: ask for the number)."),
-    cmd("files.find", &[], "In the Files pane: find in the shown file (a preview is shown as source first)."),
-    cmd("files.focus", &[], "In the Files pane: move the keys into the tree and back to the file."),
     // The window's tools (`toolbox`): search in files, the frame rewind of the developer, dictation.
-    cmd("files.search", &[], "Search every file of the selected space's folder (a space on this computer): results by file with the line and the words lit, three switches (case, whole words, regular expression); Return opens a file at its line in the Files pane."),
-    cmd("app.rewind", &[], "Developer: freeze the window over the last minute of its frames and step back over what moved (Frame rewind in Settings, under Developer, must be on); Send or Save the stretch as a folder. The same command puts it away."),
-    cmd("app.dictate", &[], "Dictate: hold the key to talk and let go to stop (or press once to start and once to stop); the words from the Hex app (installed and running; Dictation on in Settings) go to the focused terminal, through the paste guard, or the text field that has the keyboard. Escape throws the recording away."),
     cmd("change.summary", &[], "In the Change view: the closing summary: hunks reviewed, only scrolled past and pending, lines seen, notes, and exporting the notes."),
     unkeyed("change.send", &[], "In the Change view: open the preview of a review made of your notes, to be sent to the space's GitLab merge request under your account. It sends nothing itself: only the preview's confirm button sends, and only with Allow sending reviews to GitLab on in Settings. Never approves, merges, replies or resolves. No key is bound to it."),
     cmd("change.tree", &[opt("to")], "In the Change view: show the file tree beside the diff or hide it (\"toggle\", the default), or move the keys into it and back (\"focus\"). It follows the file being read; Enter or a press on a file jumps the diff to it."),
-    cmd("change.option", &[req("name"), opt("value")], "In the Change view: a Diff option, as the Diff options menu has them. \"whitespace\" hides the changes that are only whitespace or shows them again (value \"on\", \"off\" or \"toggle\", the default): a display filter, so hunk ids, notes and stored coverage do not change, and those lines are outside the totals while it is on. \"tests\" hides the files of kind tests (in the diff and the file tree; a bar at the end says how many, and a jump to one shows it for that visit) or lists them again (the same values): they stay in every total. \"wrap\" wraps long lines inside the text column (the same values). \"style\" is the change style: \"fill\", \"bars\", \"classic\" or \"next\" (the default). \"layout\" is \"unified\" or \"split\" (old text left, new right; \"toggle\", the default): split needs a diff column of two halves and is drawn unified where there is less, keeping the choice. \"discussion\" shows the request's existing review threads under the lines they are on, read-only, or hides them (the same values as \"whitespace\"; on by default). Each is remembered in settings.json for every Change view."),
+    cmd("change.option", &[req("name"), opt("value")], "In the Change view: a Diff option, as the Diff options menu has them. \"whitespace\" hides the changes that are only whitespace or shows them again (value \"on\", \"off\" or \"toggle\", the default): a display filter, so hunk ids, notes and stored coverage do not change, and those lines are outside the totals while it is on. \"tests\" hides the files of kind tests (in the diff and the file tree; a bar at the end says how many, and a jump to one shows it for that visit) or lists them again (the same values): they stay in every total. \"wrap\" wraps long lines inside the text column (the same values). \"layout\" is \"unified\" or \"split\" (old text left, new right; \"toggle\", the default): split needs a diff column of two halves and is drawn unified where there is less, keeping the choice. \"discussion\" shows the request's existing review threads under the lines they are on, read-only, or hides them (the same values as \"whitespace\"; on by default). Each is remembered in settings.json for every Change view."),
     // Merge requests.
     cmd("request.open", &[opt("space")], "Open the pull or merge request of a space (default: the selected one) in the browser."),
     cmd("requests.refresh", &[], "Look for the pull or merge request of every space now, and ask again a forge that was given up on (its CLI is missing or not logged in). With the Change view's Overview in front it also reads that request's description and checks again, which it does even while Watch merge requests is off."),
@@ -262,7 +239,6 @@ pub fn palette_entries() -> Vec<(String, String)> {
     add("Toggle hide whitespace changes", "change.option:whitespace");
     add("Toggle hide test files", "change.option:tests");
     add("Toggle wrap lines", "change.option:wrap");
-    add("Next diff style", "change.option:style");
     add("Toggle split view", "change.option:layout");
     add("Toggle the request's discussion", "change.option:discussion");
     add("Go to the first unresolved thread", "change.discussion");
@@ -285,29 +261,6 @@ pub fn palette_entries() -> Vec<(String, String)> {
     add("Refresh uncommitted changes", "change.reload");
     add("Take the newer commits", "change.refresh");
     add("Search the repository", "change.grep");
-    add("Open files", "files.open");
-    add("Close files", "files.close");
-    add("Go to file", "files.jump");
-    add("Reload file", "files.reload");
-    add("Refresh files", "files.refresh");
-    add("Reopen closed file tab", "files.reopen");
-    add("Close file tab", "files.close_tab");
-    add("Close other file tabs", "files.close_others");
-    add("Show file as source", "files.preview:source");
-    add("Show file as preview", "files.preview:preview");
-    add("Wrap lines in file", "files.wrap");
-    add("Show ignored files", "files.ignored");
-    add("Show dotfiles", "files.hidden");
-    add("Open all folders", "files.open_all_folders");
-    add("Close all folders", "files.close_all_folders");
-    add("Copy file path", "files.copy_path");
-    add("Copy file path and line", "files.copy_path:true");
-    add("Go to line", "files.goto");
-    add("Find in file", "files.find");
-    add("Focus files tree", "files.focus");
-    add("Search in files", "files.search");
-    add("Rewind the window\u{2019}s frames", "app.rewind");
-    add("Dictate", "app.dictate");
     add("Open request in browser", "request.open");
     add("Refresh requests", "requests.refresh");
     add("Toggle sidebar", "sidebar.toggle");

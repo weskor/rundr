@@ -45,7 +45,7 @@ fn target(k: &Kit, indicator: &Indicator, zoom: f32) -> rune::El {
 
 /// The copy of the tab, the space's row or the pane's header that hangs from the pointer: its own width and height (a tab's 28, a row's 28, a header's 24), `layer2`, floating.
 fn lifted(s: &Rundr, k: &Kit, source: &Source, at: [f32; 2]) -> rune::El {
-    let p = crate::theme::pal(k.dark);
+    let p = rundr_ui::theme::pal(k.dark);
     let c = tokens::colors(k.dark);
     let (key, title, icon_of, w, h) = match source {
         Source::Tab { tab, .. } => {

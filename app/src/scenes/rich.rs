@@ -41,18 +41,3 @@ pub fn overview(s: &mut Rundr) {
     }
 }
 
-pub fn next_card(s: &mut Rundr) {
-    next_of(s, card);
-}
-pub fn next_facts(s: &mut Rundr) {
-    next_of(s, facts);
-}
-pub fn next_bad(s: &mut Rundr) {
-    next_of(s, bad);
-}
-pub fn next_many(s: &mut Rundr) {
-    next_of(s, many);
-}
-pub fn next_overview(s: &mut Rundr) {
-    next_of(s, overview);
-}

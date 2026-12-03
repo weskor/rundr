@@ -3,9 +3,9 @@
 //! the person pressing Create. Git is `worktree::Git`: here the feature's fixture for what it says and a recorder for what it is asked to make; the real git is
 //! `crates/features/worktree/src/model_tests.rs`'s.
 
-use crate::hosts::worktree_scene as scene;
+use rundr_feature_worktree::scenes as scene;
 use crate::state::{Host, Overlay, Rundr};
-use crate::tmp::Tmp;
+use rundr_testkit::tmp::Tmp;
 use rundr_feature_worktree::dialog::{Phase, State};
 use rundr_feature_worktree::fixture::{self, HOME, ROOT};
 use rundr_feature_worktree::model::{self as worktree, Failed, Kind, Plan, Refusal};
@@ -22,7 +22,7 @@ thread_local! {
 }
 
 fn state() -> Rundr {
-    crate::settings::TEST_HOME.with(|h| *h.borrow_mut() = Some(HOMES.with(|t| t.to_path_buf())));
+    rundr_settings::set_test_home(HOMES.with(|t| t.to_path_buf()));
     let app = rune::App::new(AppSpec::new("test", (1.0, 1.0), || unreachable!("tests never open a window"), |_: &Rundr, _: &mut rune::Cx<Rundr>| rune::el()));
     Rundr::new(Host { handle: app.handle() })
 }
@@ -57,7 +57,7 @@ fn open(s: &mut Rundr, space: &str) {
 fn read(s: &mut Rundr) {
     let (folder, token) = (s.worktree.folder.clone(), s.worktree.token);
     let answer = (s.worktree.git.inspect)(&folder, ROOT, HOME);
-    s.worktree_read(token, answer);
+    rundr_feature_worktree::dialog::read(s, token, answer);
 }
 
 fn type_name(s: &mut Rundr, name: &str) {
@@ -112,12 +112,12 @@ fn the_command_opens_one_dialog_for_a_space_on_this_computer_and_reads_the_repos
     assert_eq!(s.run_as("worktree.new", json!({ "space": "sp1" }), true, &mut Tx::default())["ok"], true);
     assert_eq!(s.overlays.iter().filter(|o| matches!(o, Overlay::NewWorktree)).count(), 1);
     assert!(matches!(s.worktree.phase, Phase::Reading));
-    s.worktree_read(old, Err(Refusal::Bare));
+    rundr_feature_worktree::dialog::read(&mut s, old, Err(Refusal::Bare));
     assert!(matches!(s.worktree.phase, Phase::Reading), "an answer for an older opening is dropped");
     // An answer after the dialog was closed is dropped too.
     s.worktree_close();
     let token = s.worktree.token;
-    s.worktree_read(token, Err(Refusal::Bare));
+    rundr_feature_worktree::dialog::read(&mut s, token, Err(Refusal::Bare));
     assert!(matches!(s.worktree.phase, Phase::Reading));
 }
 

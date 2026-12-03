@@ -51,6 +51,7 @@ fn settle(rt: &mut Runtime<Rundr>) {
 
 fn shown(s: Rundr, size: (f32, f32)) -> Runtime<Rundr> {
     let mut rt = runtime(s, size);
+    rt.poll = Some(crate::poll);
     settle(&mut rt);
     rt
 }
@@ -124,7 +125,7 @@ fn threads_are_in_no_row_while_their_places_are_not_known_and_come_back_when_the
 #[test]
 fn a_refresh_that_changes_the_range_takes_the_threads_off_the_rows_until_they_are_placed_for_it() {
     let mut s = scene("d-refresh", "change-discussion");
-    let loaded = super::fixture::loaded(&crate::settings::home_dir().join("explain"), super::fixture::Seed::default());
+    let loaded = super::fixture::loaded(&rundr_settings::home_dir().join("explain"), super::fixture::Seed::default());
     s.changes.get_mut("sp1").unwrap().fill(loaded, None);
     let v = view(&s);
     assert!(thread_rows(v).is_empty(), "the numbers the threads sat by were the old range's");
@@ -167,7 +168,7 @@ fn threads_change_no_figure_of_the_reading_and_are_never_written_into_the_notes(
     v.compose_open(target, None);
     assert!(v.compose_save("my own words", 1.0).is_some());
     v.notes.flush().unwrap();
-    let files: Vec<std::path::PathBuf> = walk(&crate::settings::home_dir().join("explain")).into_iter().filter(|p| p.file_name().is_some_and(|n| n == "notes.json")).collect();
+    let files: Vec<std::path::PathBuf> = walk(&rundr_settings::home_dir().join("explain")).into_iter().filter(|p| p.file_name().is_some_and(|n| n == "notes.json")).collect();
     assert_eq!(files.len(), 1, "one notes file");
     let text = std::fs::read_to_string(&files[0]).unwrap();
     assert!(text.contains("my own words"));

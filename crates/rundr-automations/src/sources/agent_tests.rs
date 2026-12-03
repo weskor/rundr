@@ -1,6 +1,6 @@
 //! The agent-events machine: every state against every look.
 
-use crate::machine_table::{self, Spec, outcome};
+use rundr_testkit::machine_table::{self, Spec, outcome};
 use crate::sources::agent::{Effect, Event, Seen, State, step};
 
 const MIN: i64 = 60_000;

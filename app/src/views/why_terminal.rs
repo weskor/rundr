@@ -1,11 +1,12 @@
 //! The panel of what rundr sees in one terminal (`why_panel`): what it is (an agent or not), the last status report and its age, what the screen says (the pattern that matched, quoted, or the
 //! input line it found), whether the input line is empty and the screen steady, and what each way of typing into it would do right now. It is OpenCode's Large dialog preset
-//! (`change::next::dialog`); its footer is Close (the button it opens on) and the one filled button, "Copy details", which puts the same answer as `rundr automation why` prints on the clipboard.
+//! (`change::dialog`); its footer is Close (the button it opens on) and the one filled button, "Copy details", which puts the same answer as `rundr automation why` prints on the clipboard.
 
 use rundr_automations::why::Diagnosis;
 
-use crate::change::next::dialog::{self, Spec, cancel, primary};
-use crate::change::next::dialogs::{focusable, window};
+use rundr_ui::dialog::{self, Spec, cancel, primary};
+use crate::change::dialogs::window;
+use rundr_ui::dialog::focusable;
 use crate::state::Rundr;
 use crate::why_panel::Panel;
 use opencode_ui::dialog::DialogSize;

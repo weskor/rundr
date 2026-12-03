@@ -6,8 +6,11 @@ license.workspace = true
 publish.workspace = true
 
 # What a feature of the window may count on from it, with no UI and no engine (layer `kernel` in docs/architecture.md): the descriptors of commands and the registry a
-# feature lists them (and its palette entries) in, and the host traits every feature host extends. No dependencies at all.
+# feature lists them (and its palette entries, scenes, stories and look.sh area) in, and the host traits every feature host extends. It draws nothing: the layout model
+# and JSON are all it names.
 [dependencies]
+rundr-core.workspace = true
+serde_json.workspace = true
 
 # No doctest is run: the examples in the docs are not tests (docs/architecture.md, "Testing").
 [lib]

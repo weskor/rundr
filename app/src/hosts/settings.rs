@@ -1,0 +1,136 @@
+//! The Settings page, in the window: what follows a change of the settings, and which page is in front. The page, its sections and the shortcut editor are the feature's
+//! (`crates/features/settings`).
+
+use crate::state::Rundr;
+use opencode_ui::popup::Menu;
+use rundr_feature_settings::machines::Machine;
+use crate::settings_page::AppPage;
+use rundr_feature_settings::{Entry, Later, Page, PageHost, PageView, Pick};
+use rundr_settings::keys::Keymap;
+use rune::Tx;
+
+impl Rundr {
+    /// Whether a full page (Settings or Automations) is in front of the panes.
+    pub fn page_front(&self) -> bool {
+        self.page.open || self.autos.is_open()
+    }
+
+    /// What follows a change to `self.settings` made on the page: it is put in range, written, and applied to the window as a reload of the file would.
+    pub fn settings_changed(&mut self) {
+        self.settings = self.settings.clone().clamped();
+        crate::look::apply(&self.settings);
+        self.write_settings();
+        self.change_apply_options();
+        self.instructions_read_all();
+    }
+
+    /// This computer first, then the machines of the layout documents, then the ones core lists that have none.
+    pub fn machine_list(&self) -> Vec<Machine> {
+    let mut names: Vec<Option<String>> = vec![None];
+    names.extend(self.documents.keys().filter(|m| !m.is_empty()).map(|m| Some(m.clone())));
+    for m in self.machines.iter().filter_map(|m| m["name"].as_str()) {
+        if !names.iter().any(|n| n.as_deref() == Some(m)) {
+            names.push(Some(m.to_owned()));
+        }
+    }
+    names
+        .into_iter()
+        .map(|name| {
+            let key = name.clone().unwrap_or_default();
+            let slot = self.documents.get(&key);
+            let state = name.as_ref().and_then(|n| self.machines.iter().find(|m| m["name"] == n.as_str()).and_then(|m| m["state"].as_str())).unwrap_or("connected").to_owned();
+            let connected = state == "connected";
+            let layout = slot.map(|sl| sl.layout()).unwrap_or("unavailable");
+            let spaces = self.model.spaces.iter().filter(|sp| sp.machine == name).count();
+            let detail = match slot.and_then(|sl| sl.error.clone()) {
+                Some(e) if !connected || layout != "ready" => e,
+                _ => format!("layout {layout} \u{b7} {spaces} space{}", if spaces == 1 { "" } else { "s" }),
+            };
+            Machine { name, state, detail, connected }
+        })
+        .collect()
+    }
+}
+
+impl PageHost for Rundr {
+    type App = AppPage;
+
+    fn page(&self) -> &Page<AppPage> {
+        &self.page
+    }
+
+    fn page_mut(&mut self) -> &mut Page<AppPage> {
+        &mut self.page
+    }
+
+    fn leave_other_pages(&mut self) {
+        rundr_feature_automations_ui::close_autos(self);
+    }
+
+    fn page_opened(&mut self) {
+        self.page.app.sync_edits(&self.settings);
+        self.page.app.voices = crate::speech::voices();
+        self.page.app.voice_language = crate::speech::narration_language(&crate::speech::system_language());
+        self.begin_offer();
+    }
+
+    fn forget_walk_plan(&mut self) {
+        Rundr::forget_walk_plan(self);
+    }
+
+    fn is_narrow(&self) -> bool {
+        crate::narrow::is(self)
+    }
+
+    fn headless(&self) -> bool {
+        crate::scenes::requested()
+    }
+
+    fn run(&mut self, command: &str, args: serde_json::Value, tx: &mut Tx) {
+        Rundr::run(self, command, args, tx);
+    }
+
+    fn show_menu(&mut self, menu: Menu, anchor: &str, tx: &mut Tx, pick: Pick<Rundr>) {
+        Rundr::show_menu(self, menu, anchor, tx, move |s: &mut Rundr, id, tx| pick(s, id, tx));
+    }
+
+    fn menu_open_at(&self, anchor: &str) -> bool {
+        self.oc.popup.open_at(anchor)
+    }
+
+    fn post(&self, later: Later<Rundr>) {
+        self.host.post(move |s: &mut Rundr, tx: &mut Tx| later(s, tx));
+    }
+
+    fn machines(&self) -> Vec<Machine> {
+        self.machine_list()
+    }
+
+    fn settings_error(&self) -> Option<&str> {
+        self.settings_error.as_deref()
+    }
+
+    fn keys_problems(&self) -> &[String] {
+        &self.keys_problems
+    }
+
+    fn set_keys(&mut self, keymap: Keymap, problems: Vec<String>, stamp: Option<std::time::SystemTime>) {
+        self.keys_stamp = stamp;
+        self.set_keymap(keymap);
+        self.keys_problems = problems;
+    }
+
+    fn choose_color_theme(&mut self, id: &str) {
+        Rundr::choose_color_theme(self, id);
+    }
+
+    fn alert_test(&mut self, kind: rundr_settings::alerts::Kind) {
+        Rundr::alert_test(self, kind);
+    }
+}
+
+impl PageView for Rundr {
+    fn registry() -> Vec<Entry<Rundr>> {
+        crate::settings_page::registry()
+    }
+}

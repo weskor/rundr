@@ -19,6 +19,9 @@ pub const MAX_BLOCKS: usize = 4;
 /// The line over a block that is not drawn.
 pub const COULD_NOT: &str = "Could not draw this block";
 
+/// What draws a text's generated `ui` blocks in the foundation's diagram view (`rundr_ui::mermaid_view::Site::ui`): the Changes view's prose holds them.
+pub static BLOCKS: rundr_ui::mermaid_view::UiBlocks = rundr_ui::mermaid_view::UiBlocks { plan, could_not: COULD_NOT };
+
 /// The kit's colours as the parts take them.
 pub fn theme(k: &Kit) -> PartsTheme {
     let c = &k.c;

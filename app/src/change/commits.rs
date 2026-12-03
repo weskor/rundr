@@ -45,7 +45,7 @@ pub enum Source {
     /// What is on disk against HEAD, before it is committed (see `uncommitted`).
     Worktree,
     /// What changed in the working tree since a snapshot of it: since the agent last stopped, or since the person last looked (see `since`).
-    Since(super::since::Kind),
+    Since(rundr_explain::snapshot::Kind),
 }
 
 /// Which source a request names.
@@ -57,7 +57,7 @@ pub enum Pick {
     /// The uncommitted changes of the worktree.
     Worktree,
     /// What changed since a snapshot of the working tree (see `since`).
-    Since(super::since::Kind),
+    Since(rundr_explain::snapshot::Kind),
 }
 
 /// Where the list of commits stands.
@@ -391,7 +391,7 @@ impl Rundr {
         let (Some(change), Some(index)) = (v.change.clone(), v.index.clone()) else { return };
         let load_id = v.load_id;
         v.commits = Commits { state: Listing::Loading, ..Commits::default() };
-        let root = crate::settings::home_dir().join("explain");
+        let root = rundr_settings::home_dir().join("explain");
         let space = space.to_owned();
         self.host.spawn("rundr-change-commits", move |host: Host| {
             let listed = list(&change);
@@ -409,7 +409,7 @@ impl Rundr {
 
     /// The commit list arrived. A commit that was shown and is not in the range any more (a rebase): back to All changes, with a toast.
     pub fn change_commits_listed(&mut self, space: &str, load_id: u64, listed: Result<Vec<CommitInfo>, String>, tx: &mut Tx) {
-        let root = crate::settings::home_dir().join("explain");
+        let root = rundr_settings::home_dir().join("explain");
         let Some(v) = self.change_for_load(space, load_id) else { return };
         match listed {
             Ok(list) => {
@@ -612,7 +612,6 @@ impl Rundr {
         v.compose_cancel();
         v.panel = super::Panel::None;
         self.change_picker.close();
-        self.change_options_open = false;
         // What is on disk now: the picker's uncommitted row is as fresh as opening it.
         self.change_probe_uncommitted(space);
         self.change_commits.open();
@@ -629,8 +628,8 @@ impl Rundr {
             }
             "all" => self.change_pick_source(&space, Pick::All, tx),
             "worktree" => self.change_pick_source(&space, Pick::Worktree, tx),
-            super::since::STOPPED_ID => self.change_pick_source(&space, Pick::Since(super::since::Kind::Stopped), tx),
-            super::since::LOOK_ID => self.change_pick_source(&space, Pick::Since(super::since::Kind::Look), tx),
+            super::since::STOPPED_ID => self.change_pick_source(&space, Pick::Since(rundr_explain::snapshot::Kind::Stopped), tx),
+            super::since::LOOK_ID => self.change_pick_source(&space, Pick::Since(rundr_explain::snapshot::Kind::Look), tx),
             prefix => {
                 let all = self.changes.get(&space).map(ChangeView::all_ref).ok_or("the change is not loaded")?;
                 let mut found = all.commits.list.iter().filter(|c| prefix.len() >= 4 && c.sha.starts_with(prefix));
@@ -700,25 +699,3 @@ pub fn origin_tallies(range: &DiffIndex, table: &OriginTable, cov: &CoverageFile
     out
 }
 
-impl ChangeView {
-    /// The seven-character id of the commit whose reading made line `i` of hunk `h` of file `f` count as seen, in All changes: the line was read
-    /// through that commit's own view and not here. `None` for a line read here, an unread one, and any line of a commit's view.
-    pub fn line_credit(&self, f: usize, h: usize, i: usize) -> Option<String> {
-        if self.is_commit() {
-            return None;
-        }
-        let (_, hunk) = super::index_hunk(&self.index, &self.file_map, f, h)?;
-        if !self.cover.line_credited(hunk, i as u32) {
-            return None;
-        }
-        self.commits.links.commit_of(&hunk.id, i as u32).map(|sha| short(sha).to_owned())
-    }
-
-    /// [`ChangeView::line_credit`] for the code line shown in row `row`; `None` for any other row.
-    pub fn row_credit(&self, row: usize) -> Option<String> {
-        match *self.rows.get(row)? {
-            super::rows::Row::Line { f, h, i } => self.line_credit(f as usize, h as usize, i as usize),
-            _ => None,
-        }
-    }
-}

@@ -38,7 +38,7 @@ fn a_file_of_the_rest_has_the_marks_the_file_tree_gives_it_and_a_group_is_checke
     // Ticking the file (its header's box, or `M` on it) checks the group.
     let f = v.diff.file_index(fixture::FOLD).unwrap();
     v.cursor = at(&v, Row::File(f as u32));
-    v.mark(true, 1.0, &mut Tx::default()).unwrap();
+    v.mark(1.0, &mut Tx::default()).unwrap();
     assert_eq!(v.rest_marks(fixture::FOLD).unwrap().tick, Some(Tick::Viewed));
     assert_eq!((v.group_figures(0), v.group_figures(1)), (None, Some((1, 1))));
     assert_eq!(v.group_figures(7), None);
@@ -88,8 +88,8 @@ fn a_look_step_is_not_done_by_scrolling_past_or_by_auto_play_and_is_by_a_manual_
     assert!(v.check_of(1) != steps::Check::Done && !v.looks()[0].done, "seen by scrolling past: the step is not done");
     // Marking the hunk does finish it.
     let (f, h) = (0u32, 0u32);
-    v.cursor = at(&v, Row::Hunk { f, h });
-    v.mark(false, 2.0, &mut tx).unwrap();
+    v.cursor = at(&v, Row::Line { f, h, i: 0 });
+    super::tests::mark_hunk(&mut v, 2.0).unwrap();
     assert!(v.looks()[0].done);
 }
 

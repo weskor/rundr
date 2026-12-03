@@ -8,6 +8,7 @@
 //! No dependency on the app, rune or any UI crate.
 #![forbid(unsafe_code)]
 
+pub mod ask;
 pub mod cli;
 pub mod conditions;
 pub mod defaults;
@@ -24,6 +25,7 @@ pub mod preview;
 pub mod prompt;
 pub mod report;
 pub mod run;
+pub mod scene_agent;
 pub mod screen;
 pub mod script;
 pub mod shell;
@@ -36,9 +38,6 @@ pub mod work;
 pub mod workspace;
 pub mod why;
 
-#[cfg(test)]
-#[path = "../../../app/src/machine_table.rs"]
-mod machine_table;
 
 #[cfg(test)]
 mod deliver_table;

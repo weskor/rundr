@@ -8,27 +8,14 @@
 //! view's again.
 
 use super::commits::Source;
-use super::keys::Act;
+use rundr_settings::seq::Act;
 use super::read::Stop;
 use super::rows::Row;
 use super::{ChangeView, Mode, Panel};
-use crate::requests::ask::{About, Choice, Pending, Side, choose};
-use crate::requests::tell;
+use rundr_automations::ask::{ASK_INPUT, About, Ask, Choice, PICKER, Pending, Side, choose};
 use crate::state::Rundr;
 use rune::{TextEdit, Tx};
 use rune_kit::diff::LineKind;
-
-/// The prompt's input.
-pub const ASK_INPUT: &str = "change-ask-input";
-/// The list of agents the keys move in.
-pub const PICKER: &str = "ask-agents";
-
-/// What of asking is on screen: the prompt for lines, or the choice of agent for a text that is ready.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Ask {
-    Prompt(About),
-    Pick(Pending),
-}
 
 impl ChangeView {
     /// Whether the prompt has the keyboard.
@@ -143,7 +130,7 @@ impl Rundr {
     fn change_ask_leave(&mut self, id: &str, tx: &mut Tx) {
         self.change_ask_edit = TextEdit::new("");
         if self.changes.get(id).is_some_and(|v| v.compose.is_some()) {
-            tx.focus(super::view::COMPOSE_INPUT, false);
+            tx.focus(super::ids::COMPOSE_INPUT, false);
         } else {
             tx.blur();
         }
@@ -164,7 +151,7 @@ impl Rundr {
         let question = self.change_ask_edit.text.clone();
         self.change_ask_leave(&id, tx);
         let text = about.message(&question);
-        self.ask_the_agent(&id, text, !tell::clean(&question, tell::MESSAGE_MAX).is_empty(), tx);
+        self.ask_the_agent(&id, text, !rundr_automations::text::clean(&question, rundr_automations::text::MESSAGE_MAX).is_empty(), tx);
     }
 
     /// Escape in the prompt, or in the list of agents: nothing is sent.
@@ -190,7 +177,7 @@ impl Rundr {
 
     /// [`Rundr::ask_the_agent`] for a text made of notes (`told`, see `tellnotes`): the same seam and rules, and the notes are stamped once the text was typed (not
     /// when it was copied instead).
-    pub fn ask_route(&mut self, id: &str, text: String, question: bool, told: Vec<super::tellnotes::Told>, tx: &mut Tx) {
+    pub fn ask_route(&mut self, id: &str, text: String, question: bool, told: Vec<rundr_automations::ask::Told>, tx: &mut Tx) {
         let copied = if told.is_empty() { None } else { Some(super::tellnotes::COPIED) };
         match choose(self.ask_agents(id)) {
             Choice::One(agent) => match copied {
@@ -216,7 +203,7 @@ impl Rundr {
             Act::Down | Act::Up => {
                 if let Some(Ask::Pick(pending)) = self.changes.get_mut(id).and_then(|v| v.ask.as_mut()) {
                     pending.moved(act == Act::Down);
-                    tx.scroll_into_view(super::askview::agent_key(pending.active));
+                    tx.scroll_into_view(rundr_automations::ask::agent_key(pending.active));
                 }
             }
             Act::Activate => {

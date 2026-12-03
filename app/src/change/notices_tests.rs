@@ -33,10 +33,12 @@ fn tap(rt: &mut Runtime<Rundr>, key: &str) {
     }
 }
 
-/// The stale walkthrough's scene (Walkthrough mode, the walkthrough written for an earlier range) with newer commits on top: two notices.
+/// The stale walkthrough's scene (the walkthrough written for an earlier range, in Review) with newer commits on top: two notices.
 fn two(size: (f32, f32)) -> Runtime<Rundr> {
     let mut s = scene("notices-two", "change-stale-walk");
     s.changes.get_mut("sp1").unwrap().range = State::behind(Newer { base: "0".repeat(40), head: "f".repeat(40), commits: 4 });
+    // The Walkthrough says the old walkthrough in its step list; Review has the chips.
+    s.changes.get_mut("sp1").unwrap().mode = super::Mode::Review;
     let mut rt = runtime(s, size);
     frames(&mut rt);
     rt

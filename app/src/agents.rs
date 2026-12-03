@@ -341,6 +341,15 @@ pub fn duration(ms: u64) -> String {
 mod tests {
     use super::*;
 
+    #[test]
+    fn an_odd_value_in_one_field_of_the_tracker_resets_that_field_not_the_file() {
+        let dir = rundr_testkit::tmp::Tmp::new("tracker-odd");
+        rundr_settings::set_test_home(dir.to_path_buf());
+        std::fs::write(dir.join("agents.json"), r#"{"pins": ["t4"], "sort": "sideways"}"#).unwrap();
+        let t: Tracker = rundr_settings::load_json("agents.json").unwrap();
+        assert_eq!((t.pins, t.sort), (vec!["t4".to_owned()], Sort::Priority));
+    }
+
     fn agent(address: &str, space: &str, status: &str, seq: u64) -> Agent {
         Agent {
             address: address.into(),

@@ -2,7 +2,7 @@
 //! (`requests::ask`, `Rundr::ask_route`). The rules are Ask's: an explicit act that needs no automation, no Enter (you press it), the text copied where nothing can be typed into, never a call to a
 //! forge and never a model. Nothing is sent before a preview shows the exact text and its button is pressed.
 //!
-//! **The message** is one line of plain text (`tell::clean`: a line break typed into a terminal would submit the line it ends):
+//! **The message** is one line of plain text (`rundr_automations::text::clean`: a line break typed into a terminal would submit the line it ends):
 //!
 //! ```text
 //! [rundr] 3 review notes on all changes: 1) src/a.rs:12-14 (in fn parse): why is this trimmed; 2) src/b.rs:5: rename this; 3) …
@@ -17,25 +17,18 @@
 //! is not (nothing reached an agent). The notes written in a commit's view are stamped in that commit's session, as sending a review does.
 
 use super::ChangeView;
-use crate::requests::tell;
+use rundr_automations::ask::Told;
 use crate::state::Rundr;
 use rundr_explain::model::{Note, Sha, TellMark};
 use rundr_explain::notes::{anchor_text, note_anchor};
 use rundr_explain::store;
 
-/// The longest message, in characters. Long enough for a dozen notes; a person's own question is 300 (`tell::MESSAGE_MAX`).
+/// The longest message, in characters. Long enough for a dozen notes; a person's own question is 300 (`rundr_automations::text::MESSAGE_MAX`).
 pub const MESSAGE_MAX: usize = 4000;
 /// The most characters of one note's words in the message.
 const NOTE_MAX: usize = 600;
 /// What the toast says was copied where the message could not be typed.
 pub const COPIED: &str = "notes copied";
-
-/// A note to stamp once it was typed: its id, and the commit whose session holds it (none: the shown view's own).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Told {
-    pub id: String,
-    pub commit: Option<Sha>,
-}
 
 /// A note as the message says it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -103,7 +96,7 @@ impl Preview {
             if !item.signature.is_empty() {
                 part.push_str(&format!(" (in {})", item.signature));
             }
-            part.push_str(&format!(": {}", tell::clean(&item.body, NOTE_MAX)));
+            part.push_str(&format!(": {}", rundr_automations::text::clean(&item.body, NOTE_MAX)));
             parts.push(part);
             if self.render(&parts).chars().count() > MESSAGE_MAX && !included.is_empty() {
                 parts.pop();
@@ -111,7 +104,7 @@ impl Preview {
             }
             included.push(item.told.clone());
         }
-        let text = if parts.is_empty() { String::new() } else { tell::clean(&self.render(&parts), MESSAGE_MAX) };
+        let text = if parts.is_empty() { String::new() } else { rundr_automations::text::clean(&self.render(&parts), MESSAGE_MAX) };
         Draft { text, left: chosen.len() - included.len(), included, skipped }
     }
 }

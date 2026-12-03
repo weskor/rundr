@@ -63,11 +63,16 @@ fn a_crlf_line_and_its_lf_twin_are_a_pair_in_the_kit_s_hunk_too() {
     assert_eq!(rows::classify_kit(&files[0].hunks[0]), [Ws::No, Ws::Pair(2), Ws::Pair(1)]);
 }
 
+/// Whether the rows have lines of hunk `h` of file `f`: the hunk is there, not folded to one bar.
+fn hunk_rows(v: &ChangeView, f: u32, h: u32) -> bool {
+    v.rows.iter().any(|r| matches!(r, Row::Line { f: rf, h: rh, .. } if (*rf, *rh) == (f, h)))
+}
+
 #[test]
 fn hiding_whitespace_makes_a_pair_one_row_and_folds_a_hunk_of_nothing_else_to_one_bar() {
     let mut v = ws_view("ws-rows", Reading::Nothing);
     assert_eq!(lines(&v, 0, 0), (0..16).collect::<Vec<_>>(), "shown: every line is a row");
-    assert!(v.rows.contains(&Row::Hunk { f: 0, h: 1 }));
+    assert!(hunk_rows(&v, 0, 1));
     assert!(v.set_hide_whitespace(true));
     // The four removed lines of the reindented block are drawn with their added twins: those twins are the rows.
     assert_eq!(lines(&v, 0, 0), [0, 1, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]);
@@ -77,15 +82,15 @@ fn hiding_whitespace_makes_a_pair_one_row_and_folds_a_hunk_of_nothing_else_to_on
     assert!(v.line_hidden(0, 0, 3) && !v.line_hidden(0, 0, 7));
     // The second hunk is whitespace only from end to end: one bar, no header, no lines.
     assert!(v.rows.contains(&Row::Ws { f: 0, h: 1 }));
-    assert!(!v.rows.contains(&Row::Hunk { f: 0, h: 1 }) && lines(&v, 0, 1).is_empty());
+    assert!(!hunk_rows(&v, 0, 1) && lines(&v, 0, 1).is_empty());
     assert_eq!(v.ws_text(0, 1), "whitespace only \u{b7} 4 lines");
     assert!(v.rows.contains(&Row::Ws { f: 1, h: 0 }), "layout.rs is one such hunk");
-    assert!(v.rows.contains(&Row::Hunk { f: 2, h: 0 }), "table.rs has a real change: nothing folds");
+    assert!(hunk_rows(&v, 2, 0), "table.rs has a real change: nothing folds");
     // It opens like the bar of unmodified lines: Enter, and the hunk is there as it is, its pairs still single rows.
     v.cursor = at(&v, Row::Ws { f: 0, h: 1 });
     v.open_at_cursor(&mut Tx::default()).unwrap();
     assert!(!v.rows.contains(&Row::Ws { f: 0, h: 1 }));
-    assert_eq!(v.rows[v.cursor], Row::Hunk { f: 0, h: 1 }, "the cursor is on the header that took its place");
+    assert!(matches!(v.rows[v.cursor], Row::Line { f: 0, h: 1, .. }), "the cursor is on the hunk that took its place");
     assert_eq!(lines(&v, 0, 1), [0, 1, 4, 5, 6]);
     // Shown again: all of it is back, and what was opened is forgotten.
     assert!(v.set_hide_whitespace(false));
@@ -100,7 +105,7 @@ fn a_hunk_with_a_note_or_the_selection_is_not_folded() {
     assert!(v.rows.contains(&Row::Ws { f: 0, h: 1 }));
     v.selection = Some(select::Selection::at(0, 1, 4));
     v.rebuild_rows();
-    assert!(v.rows.contains(&Row::Hunk { f: 0, h: 1 }) && !v.rows.contains(&Row::Ws { f: 0, h: 1 }), "what the person has selected stays in sight");
+    assert!(hunk_rows(&v, 0, 1) && !v.rows.contains(&Row::Ws { f: 0, h: 1 }), "what the person has selected stays in sight");
     v.selection = None;
     v.rebuild_rows();
     assert!(v.rows.contains(&Row::Ws { f: 0, h: 1 }));
@@ -144,18 +149,18 @@ fn whitespace_only_lines_are_not_marked_seen_by_dwell_while_hidden_and_come_back
 }
 
 #[test]
-fn m_on_a_whitespace_only_hunk_marks_nothing_while_it_is_hidden_and_the_whole_hunk_when_shown() {
+fn marking_a_whitespace_only_hunk_marks_nothing_while_it_is_hidden_and_the_whole_hunk_when_shown() {
     let mut v = ws_view("ws-mark", Reading::Nothing);
     v.set_hide_whitespace(true);
     v.cursor = at(&v, Row::Ws { f: 0, h: 1 });
     let before = v.cover.file().clone();
-    v.mark(false, 1.0, &mut Tx::default()).unwrap();
+    super::tests::mark_hunk(&mut v, 1.0).unwrap();
     assert_eq!(*v.cover.file(), before);
     assert!(!v.cover.unsaved());
     v.set_hide_whitespace(false);
-    v.cursor = at(&v, Row::Hunk { f: 0, h: 1 });
-    v.mark(false, 2.0, &mut Tx::default()).unwrap();
-    assert_eq!(v.hunk_figures(0, 1).map(|t| (t.viewed, t.tally.lines_seen)), Some((true, 4)));
+    v.cursor = at(&v, Row::Line { f: 0, h: 1, i: 0 });
+    super::tests::mark_hunk(&mut v, 2.0).unwrap();
+    assert_eq!((v.total().hunks_viewed, v.total().lines_seen), (1, 4));
 }
 
 #[test]
@@ -168,15 +173,12 @@ fn a_wrapped_line_is_one_row_for_the_cursor_the_selection_a_note_and_a_search() 
     let long = Row::Line { f: 0, h: 2, i: 1 };
     let i = at(&v, long);
     assert_eq!(v.text_of(long).chars().count(), 300, "the row's text is the whole line, not a visual line of it");
-    // The search sees the whole line: a match late in it is on this row, at its byte offset.
+    // The search sees the whole line: a match late in it is on this row.
     v.search.query = "of their rows".to_owned();
-    let (hits, _) = v.hits(i);
-    assert_eq!(hits.len(), 1);
-    assert!(hits[0].col > 100, "past where a 100-column line would have wrapped");
     assert_eq!(v.matches().iter().filter(|m| m.row == i).count(), 1, "one match, on one row");
     // A selection of it is that one row, and a note under it follows that one row.
     v.selection = Some(select::Selection::at(0, 2, 1));
-    assert!(v.selected(0, 2, 1) && !v.selected(0, 2, 0));
+    assert_eq!(v.selection, Some(select::Selection::at(0, 2, 1)));
     let hunk = v.index.as_ref().unwrap().files[0].hunks[2].clone();
     v.notes.commit(&v.index.as_ref().unwrap().files[0], &hunk, notes::Scope::Lines { start: 1, end: 1 }, None, "wide", 1.0);
     v.rebuild_rows();
@@ -272,8 +274,6 @@ fn a_refresh_keeps_a_file_whose_hunks_are_the_same_ticked_and_folded_and_opens_t
     let l = f(LAYOUT);
     assert_eq!(v.tick(l), Some(Tick::Changed));
     assert!(!v.diff.collapsed(l));
-    assert_eq!(v.hunk_figures(l, 0).map(|t| (t.viewed, t.tally.lines_seen)), Some((true, 4)), "the hunk whose id did not change is as it was");
-    assert_eq!(v.hunk_figures(l, 1).map(|t| (t.viewed, t.tally.lines_seen)), Some((false, 0)), "the new hunk is unseen");
     assert_eq!(v.cover.file().files[LAYOUT].digest, old_digest, "what was seen is what the digest says, so it differs from the file now");
     // A file that is new in the range has no badge and no entry.
     assert_eq!(v.tick(f(DEPTH)), None);
@@ -333,7 +333,7 @@ fn files_carry_across_a_different_session_folder_and_a_view_that_is_not_the_same
 
 /// What `settings.json` of the test's home says.
 pub(super) fn written() -> serde_json::Value {
-    serde_json::from_str(&std::fs::read_to_string(crate::settings::file("settings.json")).expect("settings.json is written")).unwrap()
+    serde_json::from_str(&std::fs::read_to_string(rundr_settings::file("settings.json")).expect("settings.json is written")).unwrap()
 }
 
 #[test]
@@ -350,7 +350,7 @@ fn each_option_is_a_command_that_writes_settings_json_and_every_view_takes_it() 
     // Whitespace: a toggle by default, "on" and "off" by value.
     assert!(run(&mut s, serde_json::json!({ "name": "whitespace" }), &mut tx).get("error").is_none());
     assert_eq!(written()["change_hide_whitespace"], true);
-    assert_eq!(both(&s), (true, true, false, false));
+    assert_eq!(both(&s), (true, true, true, true), "wrapping is on unless the settings say off");
     assert_eq!(s.change_chips["sp2"].look, u64::MAX, "the chips of the spaces are read again: they were counted the other way");
     assert!(s.changes["sp2"].rows.contains(&Row::Ws { f: 0, h: 1 }), "the rows of a view that is not in front are made again too");
     run(&mut s, serde_json::json!({ "name": "whitespace", "value": "on" }), &mut tx);
@@ -359,25 +359,16 @@ fn each_option_is_a_command_that_writes_settings_json_and_every_view_takes_it() 
     assert_eq!((written()["change_hide_whitespace"].clone(), both(&s).0, both(&s).1), (serde_json::json!(false), false, false));
     // Wrap.
     run(&mut s, serde_json::json!({ "name": "wrap" }), &mut tx);
-    assert_eq!((written()["change_wrap"].clone(), both(&s).2, both(&s).3), (serde_json::json!(true), true, true));
+    assert_eq!((written()["change_wrap_lines"].clone(), both(&s).2, both(&s).3), (serde_json::json!(false), false, false));
     run(&mut s, serde_json::json!({ "name": "wrap", "value": "toggle" }), &mut tx);
-    assert_eq!(written()["change_wrap"], false);
-    // The style: next, and by name; the Settings page's own key.
-    run(&mut s, serde_json::json!({ "name": "style" }), &mut tx);
-    assert_eq!(written()["change_style"], "bars");
-    run(&mut s, serde_json::json!({ "name": "style", "value": "next" }), &mut tx);
-    assert_eq!(written()["change_style"], "classic");
-    run(&mut s, serde_json::json!({ "name": "style", "value": "next" }), &mut tx);
-    assert_eq!(written()["change_style"], "fill");
-    run(&mut s, serde_json::json!({ "name": "style", "value": "classic" }), &mut tx);
-    assert_eq!((written()["change_style"].clone(), s.settings.change_style), (serde_json::json!("classic"), crate::settings::ChangeStyle::Classic));
+    assert_eq!(written()["change_wrap_lines"], true);
     // What a person could get wrong is said, and nothing changes.
-    for args in [serde_json::json!({ "name": "indent" }), serde_json::json!({ "name": "wrap", "value": "sometimes" }), serde_json::json!({ "name": "style", "value": "stripes" })] {
+    for args in [serde_json::json!({ "name": "indent" }), serde_json::json!({ "name": "wrap", "value": "sometimes" })] {
         assert!(run(&mut s, args.clone(), &mut tx)["error"].is_string(), "{args}");
     }
-    assert_eq!((written()["change_style"].clone(), written()["change_wrap"].clone()), (serde_json::json!("classic"), serde_json::json!(false)));
+    assert_eq!(written()["change_wrap_lines"], true);
     // What the file says is what the next window reads.
-    let back = crate::settings::Settings::load(&crate::settings::file("settings.json")).unwrap();
-    assert_eq!((back.change_hide_whitespace, back.change_wrap, back.change_style), (false, false, crate::settings::ChangeStyle::Classic));
+    let back = rundr_settings::Settings::load(&rundr_settings::file("settings.json")).unwrap();
+    assert_eq!((back.change_hide_whitespace, back.change_wrap_lines), (false, true));
 }
 

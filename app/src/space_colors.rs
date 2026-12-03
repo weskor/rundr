@@ -17,7 +17,6 @@
 //! shape) and, where herdr-app's file is there, takes herdr-app's colour for every space it names: that is
 //! what makes the same space the same colour in both. Nothing is ever written to herdr-app's file.
 
-use crate::settings;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::time::SystemTime;
@@ -83,7 +82,7 @@ pub struct SpaceColors {
 impl SpaceColors {
     /// What was kept (`$RUNDR_HOME/space-colors.json`); nothing in a scene.
     pub fn load() -> Self {
-        let kept: Colors = if crate::scenes::requested() { Colors::new() } else { settings::load_json("space-colors.json").unwrap_or_default() };
+        let kept: Colors = if crate::scenes::requested() { Colors::new() } else { rundr_settings::load_json("space-colors.json").unwrap_or_default() };
         SpaceColors { written: String::new(), kept, theirs: Colors::new(), theirs_at: None }
     }
 
@@ -93,7 +92,7 @@ impl SpaceColors {
             return;
         }
         let path = herdr_app_dir().join("shared.json");
-        let stamp = settings::mtime(&path).map(|at| (path.clone(), at));
+        let stamp = rundr_settings::mtime(&path).map(|at| (path.clone(), at));
         if stamp != self.theirs_at {
             self.theirs = std::fs::read_to_string(&path).map(|t| read_herdr_app(&t)).unwrap_or_default();
             self.theirs_at = stamp;
@@ -110,7 +109,7 @@ impl SpaceColors {
         }
         self.kept = next;
         let text = serde_json::to_string_pretty(&self.kept).unwrap_or_default() + "\n";
-        if text != self.written && settings::write_atomic(&settings::file("space-colors.json"), &text) {
+        if text != self.written && rundr_settings::write_atomic(&rundr_settings::file("space-colors.json"), &text) {
             self.written = text;
         }
         true

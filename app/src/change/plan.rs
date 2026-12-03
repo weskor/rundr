@@ -6,7 +6,7 @@
 
 pub mod machine;
 
-use crate::settings::ExplainCli;
+use rundr_settings::ExplainCli;
 use crate::state::Rundr;
 use machine::{Effect, Event, Shown, State};
 use rundr_explain::generator::llm::{Cancel, ModelCliError};

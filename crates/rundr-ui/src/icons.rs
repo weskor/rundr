@@ -1,0 +1,118 @@
+//! The interface icons rundr draws itself (the few OpenCode's set has no equivalent of: the statics below, on the pixel grid they are shown at), what swaps the kit's own for OpenCode's,
+//! and a file's badge (the coloured file-type logo, or the grey glyph the trees draw).
+
+use rune::Icon;
+use rune_theme_opencode::icons as ic;
+
+/// The titlebar's Changes button (herdr-app's `changes.svg`: a node at the top left and one at the bottom right, a line from the first
+/// turning a corner towards the second, ending in an arrowhead that touches its ring), drawn on the 14 units it is shown at: circles of radius 1 on
+/// pixel centres, the vertical on a pixel column, the horizontal on a pixel row and the head's two runs at 45 degrees through pixel
+/// centres.
+pub static CHANGES: Icon = Icon {
+    name: "rundr-changes",
+    view: 14.0,
+    body: r#"<circle cx="3.5" cy="3.5" r="1" stroke="currentColor" fill="none"/><circle cx="10.5" cy="10.5" r="1" stroke="currentColor" fill="none"/><path d="M3.5 4.5V8C3.5 9.4 4.6 10.5 6 10.5H8.5M6.5 8.5L8.5 10.5L6.5 12.5" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"/>"#,
+};
+
+/// The agents list's priority sort (Lucide's `clock`, drawn on the 16 unit grid with its strokes on pixel columns).
+pub static CLOCK: Icon = Icon {
+    name: "rundr-clock",
+    view: 16.0,
+    body: r#"<circle cx="8.5" cy="8.5" r="6" stroke="currentColor" fill="none"/><path d="M8.5 5V8.5L11 10" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"/>"#,
+};
+/// The agents list's grouped-by-space sort (Lucide's `layers`, drawn on the 16 unit grid).
+pub static LAYERS: Icon = Icon {
+    name: "rundr-layers",
+    view: 16.0,
+    body: r#"<path d="M8.5 2.5L14.5 5.5L8.5 8.5L2.5 5.5Z" stroke="currentColor" fill="none" stroke-linejoin="round"/><path d="M2.5 8.5L8.5 11.5L14.5 8.5M2.5 11.5L8.5 14.5L14.5 11.5" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"/>"#,
+};
+/// The diagram stage's "Recentre" (a crosshair): a ring and four ticks, on pixel centres.
+pub static RECENTRE: Icon = Icon {
+    name: "rundr-recentre",
+    view: 16.0,
+    body: r#"<circle cx="8.5" cy="8.5" r="3" stroke="currentColor" fill="none"/><path d="M8.5 1.5V4.5M8.5 12.5V15.5M1.5 8.5H4.5M12.5 8.5H15.5" stroke="currentColor" fill="none" stroke-linecap="round"/>"#,
+};
+
+// ---- the walkthrough's diagram and transport -----------------------------------------------------------------------
+//
+// One glyph per kind of node, in the corner of its box, and the transport's four. The kinds OpenCode has an icon of
+// (a file, angle brackets, a box with an arrow leaving it, a check, two sliders) draw it (`kind`); the four here have none.
+
+/// Four squares.
+pub static KIND_MODULE: Icon = Icon {
+    name: "rundr-kind-module",
+    view: 14.0,
+    body: r#"<path d="M2.5 2.5H6.5V6.5H2.5Z M8.5 2.5H12.5V6.5H8.5Z M2.5 8.5H6.5V12.5H2.5Z M8.5 8.5H12.5V12.5H8.5Z" stroke="currentColor" fill="none" stroke-linejoin="round"/>"#,
+};
+/// A hooked f, as a function is written.
+pub static KIND_FUNCTION: Icon = Icon {
+    name: "rundr-kind-function",
+    view: 14.0,
+    body: r#"<path d="M10.5 2.5H8.5C7.5 2.5 7.5 3.5 7.5 4.5V11.5C7.5 12.5 6.5 12.5 4.5 12.5M4.5 6.5H10.5" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"/>"#,
+};
+/// A cylinder.
+pub static KIND_DATA: Icon = Icon {
+    name: "rundr-kind-data",
+    view: 14.0,
+    body: r#"<path d="M2.5 3.5C2.5 2.4 4.5 1.5 7 1.5C9.5 1.5 11.5 2.4 11.5 3.5C11.5 4.6 9.5 5.5 7 5.5C4.5 5.5 2.5 4.6 2.5 3.5ZM2.5 3.5V10.5C2.5 11.6 4.5 12.5 7 12.5C9.5 12.5 11.5 11.6 11.5 10.5V3.5" stroke="currentColor" fill="none"/>"#,
+};
+/// A head and shoulders.
+pub static KIND_ACTOR: Icon = Icon {
+    name: "rundr-kind-actor",
+    view: 14.0,
+    body: r#"<path d="M5.5 2.5H9.5V6.5H5.5Z M3.5 12.5V10.5L5.5 8.5H9.5L11.5 10.5V12.5" stroke="currentColor" fill="none" stroke-linejoin="round"/>"#,
+};
+
+/// The transport's play and pause: solid shapes with their straight edges on whole units.
+pub static PLAY: Icon = Icon { name: "rundr-play", view: 16.0, body: r#"<path d="M5 3L13 8L5 13Z" fill="currentColor"/>"# };
+pub static PAUSE: Icon = Icon { name: "rundr-pause", view: 16.0, body: r#"<path d="M4 3H7V13H4Z M9 3H12V13H9Z" fill="currentColor"/>"# };
+
+/// The transport's narration switch: a speaker with sound coming out of it, and the same crossed out.
+pub static SPEAKER: Icon = Icon {
+    name: "rundr-speaker",
+    view: 16.0,
+    body: r#"<path d="M2 6H5L9 3V13L5 10H2Z" fill="currentColor"/><path d="M11 6H12V10H11Z M13 4H14V12H13Z" fill="currentColor"/>"#,
+};
+pub static SPEAKER_MUTED: Icon = Icon {
+    name: "rundr-speaker-muted",
+    view: 16.0,
+    body: r#"<path d="M2 6H5L9 3V13L5 10H2Z" fill="currentColor"/><path d="M11.5 6.5L14.5 9.5M14.5 6.5L11.5 9.5" stroke="currentColor" fill="none" stroke-linecap="round"/>"#,
+};
+
+/// What draws in place of an icon rune's kit asks for by `name`: OpenCode's equivalent (the kit's sidebar toggle and chevron
+/// have one), or `None` to keep the kit's own.
+pub fn swap(name: &str) -> Option<&'static Icon> {
+    Some(match name {
+        "kit-sidebar" => &ic::SIDEBAR,
+        "kit-chevron-down" => &ic::CHEVRON_DOWN,
+        _ => return None,
+    })
+}
+
+/// Every kit icon OpenCode has an equivalent of draws as OpenCode's, in every window (`swap`).
+pub fn install() {
+    rune::text::set_icon_swap(Some(|icon| swap(icon.name)));
+}
+
+/// Whether file-type badges are drawn in colour (`Settings::coloured_file_icons`): the whole app reads this one switch.
+static COLOURED_FILES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// Sets whether file-type badges are coloured (from the settings, at start and whenever the file changes).
+pub fn set_coloured_files(on: bool) {
+    COLOURED_FILES.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// A file's badge at `size`: the coloured file-type logo (Material Icon Theme's artwork, MIT, `THIRD_PARTY_NOTICES.md`) in lists, headers and the file palette,
+/// or, with "Coloured file icons" off, the grey glyph the trees draw in `grey`. A tree always takes [`grey_badge`]: OpenCode's trees are grey, its lists coloured.
+pub fn badge(path: &str, size: f32, grey: rune::Color) -> rune::El {
+    if COLOURED_FILES.load(std::sync::atomic::Ordering::Relaxed) {
+        rune::icon(rune_theme_opencode::file_icons::file(path), size)
+    } else {
+        grey_badge(path, size, grey)
+    }
+}
+
+/// A file's grey badge (OpenCode's tree glyph, `@pierre/trees`' set, MIT) at `size` in `ink`.
+pub fn grey_badge(path: &str, size: f32, ink: rune::Color) -> rune::El {
+    rune::icon(rune_theme_opencode::tree_icons::file(path).icon(), size).color(ink)
+}

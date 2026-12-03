@@ -1,15 +1,16 @@
 //! What's over the window: the keys help, the machines the core knows, adding one, the walkthrough instructions and the send review (the dialogs in OpenCode's
-//! presets, `change::next::dialog`, whichever Changes view is chosen), the confirm and rename dialogs and the peek over the tab.
+//! presets, `change::dialog`, whichever Changes view is chosen), the confirm and rename dialogs and the peek over the tab.
 
 use super::palette;
-use crate::keys::Section;
+use rundr_settings::keys::Section;
 use crate::machine_add::target::State;
 use crate::overlay::machine::Kind;
 use crate::state::{Overlay, Rundr};
-use crate::change::next::dialog::{self, Spec, cancel, primary};
-use crate::change::next::dialogs::{focusable, window};
-use crate::change::next::frame::{ghost_button, text_button};
-use crate::theme;
+use rundr_ui::dialog::{self, Spec, cancel, primary};
+use crate::change::dialogs::window;
+use rundr_ui::dialog::focusable;
+use rundr_ui::buttons::{ghost_button, text_button};
+use rundr_ui::theme;
 use opencode_ui::dialog::DialogSize;
 use opencode_ui::palette::{Pal, kit};
 use opencode_ui::popover;
@@ -33,18 +34,18 @@ pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>) {
     for o in s.overlays.iter() {
         match o {
             Overlay::Palette => palette::build(s, k, layer),
-            Overlay::Help => layer.extend(crate::change::next::dialogs::help(s, crate::change::next::pal(s))),
+            Overlay::Help => layer.extend(crate::change::dialogs::help(s, crate::change::pal(s))),
             Overlay::Machines => layer.extend(machines(s, theme::pal(k.dark))),
             Overlay::AddMachine => layer.extend(add_machine(s, theme::pal(k.dark))),
-            Overlay::Confirm { title, detail, action, command, args } => layer.extend(crate::change::next::dialogs::confirm(s, theme::pal(k.dark), title, detail, action, command, args)),
-            Overlay::Prompt { title, hint, command, args } => layer.extend(crate::change::next::dialogs::prompt(s, theme::pal(k.dark), title, hint, command, args)),
-            Overlay::Instructions { repo_key, name } => layer.extend(crate::change::next::dialogs::instructions(s, crate::change::next::pal(s), repo_key, name)),
-            Overlay::SendReview => layer.extend(crate::change::next::send::dialog(s, crate::change::next::pal(s))),
-            Overlay::PasteGuard => layer.extend(crate::term_safety::paste_dialog(s, theme::pal(k.dark))),
-            Overlay::LinkConfirm => layer.extend(crate::term_safety::link_dialog(s, theme::pal(k.dark))),
-            Overlay::NewWorktree => layer.extend(rundr_feature_worktree::view::view(s, crate::change::next::pal(s))),
-            Overlay::TellNotes(p) => layer.extend(crate::change::next::tell::dialog(s, crate::change::next::pal(s), p)),
-            Overlay::FindFiles => crate::toolbox::find_view::dialog(s, k, layer),
+            Overlay::Confirm { title, detail, action, command, args } => layer.extend(crate::change::dialogs::confirm(s, theme::pal(k.dark), title, detail, action, command, args)),
+            Overlay::Prompt { title, hint, command, args } => layer.extend(crate::change::dialogs::prompt(s, theme::pal(k.dark), title, hint, command, args)),
+            Overlay::Instructions { repo_key, name } => layer.extend(crate::change::dialogs::instructions(s, crate::change::pal(s), repo_key, name)),
+            Overlay::SendReview => layer.extend(crate::change::sendview::dialog(s, crate::change::pal(s))),
+            Overlay::PasteGuard => layer.extend(rundr_feature_terminal_safety::paste_dialog(s, theme::pal(k.dark))),
+            Overlay::LinkConfirm => layer.extend(rundr_feature_terminal_safety::link_dialog(s, theme::pal(k.dark))),
+            Overlay::NewWorktree => layer.extend(rundr_feature_worktree::view::view(s, crate::change::pal(s))),
+            Overlay::TellNotes(p) => layer.extend(crate::change::tell::dialog(s, crate::change::pal(s), p)),
+            Overlay::FindFiles => rundr_feature_find_files::view::dialog(s, k, layer),
             Overlay::SendRefused => layer.extend(super::send_refused::dialog(s, theme::pal(k.dark))),
             Overlay::WhyTerminal => layer.extend(super::why_terminal::dialog(s, theme::pal(k.dark))),
             Overlay::Peek { address } => layer.extend(peek(s, cx, k, address)),
@@ -63,13 +64,13 @@ pub struct HelpGroup {
 
 /// What the keys help lists: "Everywhere" first (the window's chords, then the change view's keys that mean the same in every mode: one list), then what is
 /// only a terminal's, then the keys that are one mode's own (Review's, the Walkthrough's, the Overview's), from the table the view's dispatch is
-/// built on (`change::grammar`) and the keymap as it really is.
+/// built on (`rundr_settings::grammar`) and the keymap as it really is.
 pub fn help_groups(s: &Rundr) -> Vec<HelpGroup> {
     let mut listing = s.keymap.listing();
     listing.sort_by(|a, b| (a.0, a.2.as_str()).cmp(&(b.0, b.2.as_str())));
     // The help says what a key does in the shortcut editor's words (`keyedit::title_of`: the palette's "Next agent", "Go to tab 3", "Paste an image"), never a command's name.
-    let about_of = |action: &str| crate::keyedit::title_of(action);
-    let groups = crate::change::grammar::groups(&crate::change::grammar::rows_for(&s.keymap, s.changes_next()));
+    let about_of = |action: &str| rundr_feature_settings::keyedit::title_of(action);
+    let groups = rundr_settings::grammar::groups(&rundr_settings::grammar::rows(&s.keymap));
     let mut out = Vec::new();
     let mut everywhere: Vec<(String, String, String)> = listing.iter().enumerate().filter(|(_, (section, ..))| *section == Section::Global).map(|(i, (_, label, action))| (format!("help-{i}"), label.clone(), about_of(action))).collect();
     everywhere.extend(groups.everywhere.iter().enumerate().map(|(n, (keys, about))| (format!("help-key-{n}"), keys.clone(), (*about).to_owned())));
@@ -94,7 +95,7 @@ pub fn help_groups(s: &Rundr) -> Vec<HelpGroup> {
         out.push(HelpGroup { key: format!("help-h-{}", mode.to_lowercase()), title, rows });
     }
     // The Files pane's own: the keys it answers to that are not already listed as meaning the same everywhere, in the Changes view's words.
-    let files: Vec<(String, String)> = crate::change::grammar::files_rows(&s.keymap)
+    let files: Vec<(String, String)> = rundr_settings::grammar::files_rows(&s.keymap)
         .into_iter()
         .filter(|r| !groups.everywhere.iter().any(|(keys, about)| *keys == r.keys && *about == r.about))
         .map(|r| (r.keys, r.about.to_owned()))
@@ -115,12 +116,12 @@ pub fn help_groups(s: &Rundr) -> Vec<HelpGroup> {
 // ---- machines --------------------------------------------------------------------
 
 /// 12 on 16, the dialogs' small words (`ty::UI_SMALL`).
-const SMALL: TextStyle = crate::tokens::ty::UI_SMALL;
+const SMALL: TextStyle = rundr_ui::tokens::ty::UI_SMALL;
 
 /// The machines the core knows: this computer first, each with whether it is connected, and "Add machine" (the dialog that follows).
 fn machines(s: &Rundr, p: &'static Pal) -> Vec<El> {
     let mut list = col().key("machines-list").w_full();
-    for (i, m) in crate::settings_page::machines::machines(s).into_iter().enumerate() {
+    for (i, m) in s.machine_list().into_iter().enumerate() {
         if i > 0 {
             list = list.child(popover::divider(p, &format!("machine-rule-{i}")));
         }
@@ -131,7 +132,7 @@ fn machines(s: &Rundr, p: &'static Pal) -> Vec<El> {
                 .py(10.0)
                 .gap(10.0)
                 .center_y()
-                .child(el().size(8.0, 8.0).radius(crate::tokens::radius::round(8.0)).fill(if m.connected { p.success } else { p.faint }))
+                .child(el().size(8.0, 8.0).radius(rundr_ui::tokens::radius::round(8.0)).fill(if m.connected { p.success } else { p.faint }))
                 .child(
                     col()
                         .grow(1.0)
@@ -161,7 +162,7 @@ fn add_state(s: &Rundr, p: &'static Pal, target: &str) -> El {
         return row().key(key("done")).gap(5.0).center_y().child(rune::icon(&ic::CHECK, 14.0).color(p.success)).child(text("Added").font(SMALL).color(p.success));
     }
     match s.machine_add.targets.get(target) {
-        Some(State::Adding | State::Listing | State::Asking) => row().key(key("adding")).gap(6.0).center_y().child(super::spinner(kit(p), 12.0)).child(text("Connecting").font(SMALL).color(p.muted)),
+        Some(State::Adding | State::Listing | State::Asking) => row().key(key("adding")).gap(6.0).center_y().child(rundr_ui::widgets::spinner(kit(p), 12.0)).child(text("Connecting").font(SMALL).color(p.muted)),
         Some(State::Terminal { address }) => {
             let address = address.clone();
             row().key(key("terminal")).gap(8.0).center_y().child(text("Waiting in its terminal").font(SMALL).color(st.blocked)).child(
@@ -192,7 +193,7 @@ fn add_notes(s: &Rundr, p: &'static Pal, target: &str) -> Vec<El> {
             .key(format!("add-mac-{target}"))
             .w_full()
             .padding(12.0)
-            .gap(8.0).radius(crate::tokens::radius::CONTROL)
+            .gap(8.0).radius(rundr_ui::tokens::radius::CONTROL)
             .fill(st.blocked.alpha(0.08))
             .child(text(format!("{} is a Mac: allow its folders once", mac.name)).font(UI_MED).color(p.text))
             .child(
@@ -201,7 +202,7 @@ fn add_notes(s: &Rundr, p: &'static Pal, target: &str) -> Vec<El> {
                     .color(p.muted)
                     .wrap(),
             )
-            .child(row().w_full().px(8.0).py(4.0).radius(crate::tokens::radius::SMALL).fill(p.layer2).child(text(mac.core).font(SMALL).color(p.text).wrap()))
+            .child(row().w_full().px(8.0).py(4.0).radius(rundr_ui::tokens::radius::SMALL).fill(p.layer2).child(text(mac.core).font(SMALL).color(p.text).wrap()))
             .child(row().gap(8.0).center_y().child(go).children(opened.then(|| text("It\u{2019}s open on the Mac\u{2019}s screen.").font(SMALL).color(p.faint))));
         out.push(col().key(format!("add-mac-slot-{target}")).w_full().pb(8.0).child(card));
     }
@@ -225,7 +226,7 @@ fn add_machine(s: &Rundr, p: &'static Pal) -> Vec<El> {
                     .h(space::H_LIST)
                     .px(8.0)
                     .gap(space::S4)
-                    .center_y().radius(crate::tokens::radius::CONTROL)
+                    .center_y().radius(rundr_ui::tokens::radius::CONTROL)
                     .hover(p.hover)
                     .child(rune::icon(&ic::SERVER, 16.0).color(p.icon_muted))
                     .child(text(h.alias.clone()).font(UI_MED).color(p.text))
@@ -260,7 +261,7 @@ fn add_machine(s: &Rundr, p: &'static Pal) -> Vec<El> {
         .w_full()
         .child(text("A VPS, a Mac mini, a box at home: rundr reaches it over ssh, and agents there keep running while your laptop sleeps.").font(SMALL).color(p.muted).wrap())
         .child(heading(p, "add-h-config", if s.machine_add.hosts.as_ref().is_some_and(Vec::is_empty) { "Your ssh config lists no hosts" } else { "From your ssh config" }, 12.0))
-        .child(crate::scrolls::area(p, "add-hosts", crate::scrolls::Cue::List, col().w_full().max_h(280.0).min_h(0.0), col().w_full().children(hosts)))
+        .child(rundr_ui::scrolls::area(p, "add-hosts", rundr_ui::scrolls::Cue::List, col().w_full().max_h(280.0).min_h(0.0), col().w_full().children(hosts)))
         .child(heading(p, "add-h-typed", "Or type how ssh reaches it", 12.0))
         .child(row().key("add-typed-row").w_full().gap(8.0).center_y().child(input.grow(1.0)).child(go))
         .children(match s.machine_add.targets.get(&typed) {
@@ -276,7 +277,7 @@ fn add_machine(s: &Rundr, p: &'static Pal) -> Vec<El> {
 
 // ---- confirm and prompt ------------------------------------------------------------
 //
-// Drawn by `change::next::dialogs` (OpenCode's `DialogSize::Normal` preset), whichever Changes view is chosen; what they do is here.
+// Drawn by `change::dialogs` (OpenCode's `DialogSize::Normal` preset), whichever Changes view is chosen; what they do is here.
 
 impl Rundr {
     pub(crate) fn commit_prompt(&mut self, command: &str, args: &Value, tx: &mut Tx) {
@@ -342,7 +343,7 @@ fn peek(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, address: &str) -> [El; 2] {
             .key("peek-keep")
     };
     let close = IconButton::new(&ic::XMARK_SMALL).variant(IconButtonVariant::GhostMuted).label("Close peek").on_press(|s: &mut Rundr| s.cancel_overlay(Kind::Peek)).build(k).key("peek-close");
-    let close = super::tip(close, "Close peek");
+    let close = rundr_ui::widgets::tip(close, "Close peek");
     // The card's own fill with a hairline under it, no band of another grey (`SPEC.md` 2.10).
     let mut bar = row()
         .key("peek-bar")
@@ -359,10 +360,10 @@ fn peek(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, address: &str) -> [El; 2] {
         .child(text(name).key("peek-name").font(k.ty.ui_medium).color(c.text_base).truncate_fade());
     // The state is a 7×7 dot and a word in the faint ink, never coloured text (`SPEC.md` 2.10).
     if let Some(w) = word {
-        bar = bar.child(row().key("peek-state").gap(space::S3).center_y().child(el().size(7.0, 7.0).radius(radius::round(7.0)).fill(st.of(w)).a11y_hidden()).child(text(words(w).to_owned()).font(crate::tokens::ty::UI).color(c.text_faint)));
+        bar = bar.child(row().key("peek-state").gap(space::S3).center_y().child(el().size(7.0, 7.0).radius(radius::round(7.0)).fill(st.of(w)).a11y_hidden()).child(text(words(w).to_owned()).font(rundr_ui::tokens::ty::UI).color(c.text_faint)));
     }
     if let Some(p) = parent {
-        bar = bar.child(text(format!("from {p}")).font(crate::tokens::ty::UI).color(c.text_faint).truncate_fade());
+        bar = bar.child(text(format!("from {p}")).font(rundr_ui::tokens::ty::UI).color(c.text_faint).truncate_fade());
     }
     let bar = bar.child(el().grow(1.0)).child(go).child(close);
     let key = super::super::terms::peek_key(address);
@@ -373,8 +374,8 @@ fn peek(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, address: &str) -> [El; 2] {
     let inner = card::raised(theme::pal(k.dark)).key("peek-card").w_full().grow(1.0).min_h(0.0).child(card::clipped(col()).child(bar).child(body));
     let card = col()
         .key("peek")
-        .w(super::centred(size[0], (size[0] * 0.8).max(480.0)))
-        .h(super::centred(size[1], (size[1] * 0.8).max(320.0)))
+        .w(rundr_ui::widgets::centred(size[0], (size[0] * 0.8).max(480.0)))
+        .h(rundr_ui::widgets::centred(size[1], (size[1] * 0.8).max(320.0)))
         .padding(space::INSET)
         .radius(radius::CARD)
         .fill(c.bg_deep)
@@ -385,6 +386,6 @@ fn peek(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, address: &str) -> [El; 2] {
         .label("Peek")
         .modal(true, |s: &mut Rundr| s.cancel_overlay(Kind::Peek))
         .child(inner);
-    super::modal(k, "peek", None, super::elevate(k, card, &k.elevation.overlay))
+    rundr_ui::widgets::modal(k, "peek", None, rundr_ui::widgets::elevate(k, card, &k.elevation.overlay))
 }
 

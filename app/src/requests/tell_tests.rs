@@ -14,12 +14,12 @@ use std::time::{Duration, Instant};
 const T0: i64 = 1_800_000_000_000;
 
 /// A window over the `change-review` scene: `sp1` has two tabs (panes `p1` on terminal `t1`, `p2` on `t2`) and `sp2` one (`p3` on `t3`). Its config folder is its own.
-fn window(name: &str) -> (Rundr, crate::tmp::Tmp) {
-    let home = crate::tmp::Tmp::new(&format!("tell-{name}"));
-    crate::settings::TEST_HOME.with(|h| *h.borrow_mut() = Some(home.to_path_buf()));
+fn window(name: &str) -> (Rundr, rundr_testkit::tmp::Tmp) {
+    let home = rundr_testkit::tmp::Tmp::new(&format!("tell-{name}"));
+    rundr_settings::set_test_home(home.to_path_buf());
     let app = rune::App::new(rune::AppSpec::new("test", (1.0, 1.0), || unreachable!("tests never open a window"), |_: &Rundr, _: &mut rune::Cx<Rundr>| rune::el()));
     let mut s = Rundr::new(crate::state::Host { handle: app.handle() });
-    let (_, build) = crate::scenes::SCENES.iter().find(|(n, _)| *n == "change-review").unwrap();
+    let (_, build) = crate::scenes::table().iter().find(|(n, _)| *n == "change-review").unwrap();
     build(&mut s);
     s.settings.notifications = false;
     s.activity_clock.pin(T0 as u64);
@@ -35,7 +35,7 @@ fn agent(s: &mut Rundr, pane: &str, address: &str) {
     );
     let term = rundr_term::Terminal::new(crate::look::terminal_config(&s.settings, s.dark()));
     s.terms.insert(pane.to_owned(), crate::terms::TermSlot { key: pane.to_owned(), address: address.to_owned(), term, channel: None, token: 0, attaching: false, ended: None, lost: false, title: address.to_owned() });
-    crate::scenes::agent::install(s, address, crate::scenes::agent::SceneAgent::idle());
+    crate::scenes::agent::install(s, address, rundr_automations::scene_agent::SceneAgent::idle());
 }
 
 /// The window's clock goes on in half seconds for ten seconds, polling the automations at each: the delivery machine looks at a screen twice, 400 ms apart.

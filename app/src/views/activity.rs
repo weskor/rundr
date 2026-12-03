@@ -5,7 +5,7 @@
 use crate::activity::{self, Activity, Mark as Status, Sub};
 use crate::agents::Kid;
 use crate::state::Rundr;
-use crate::theme;
+use rundr_ui::theme;
 use rune::{El, Tx, col, el, row};
 use rune_kit::Kit;
 use rundr_ui::rows::{Mark, Row};
@@ -52,7 +52,7 @@ fn chevron(k: &Kit, address: &str, open: bool) -> El {
         .expanded(open)
         .child(arrow)
         .on_press(move |s: &mut Rundr| s.toggle_activity(&address));
-    super::tip(button, label)
+    rundr_ui::widgets::tip(button, label)
 }
 
 /// The card of an open agent: its last line, then its sub-agents depth first, on `layer1`, `radius::CARD_INNER`, raised.
@@ -75,7 +75,7 @@ fn last_line(k: &Kit, address: &str, pane: &str, line: &str, since: Option<u64>)
         r = r.mark(Mark::Count(activity::elapsed(ms))).mark_key(format!("act-time-{address}"));
     }
     let e = r.build(k).label(line.to_owned()).on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.run("pane.focus", json!({ "pane": pane }), tx));
-    super::tip(e, line)
+    rundr_ui::widgets::tip(e, line)
 }
 
 fn word(mark: Status) -> &'static str {
@@ -94,7 +94,7 @@ fn mark(k: &Kit, address: &str, mark: Status) -> El {
     let slot = el().key(format!("sub-mark-{address}")).size(space::ICON, space::ICON).center().a11y_hidden();
     let pal = theme::pal(k.dark);
     match mark {
-        Status::Running => slot.child(super::spinner(k, 14.0)),
+        Status::Running => slot.child(rundr_ui::widgets::spinner(k, 14.0)),
         Status::Done => slot.child(opencode_ui::widgets::status_dot(pal, "connected")),
         Status::Failed => slot.child(opencode_ui::widgets::status_dot(pal, "failed")),
         Status::Waiting => slot.child(opencode_ui::widgets::status_dot(pal, "needs_auth")),
@@ -126,5 +126,5 @@ fn sub_row(s: &Rundr, k: &Kit, sub: &Sub) -> El {
             let address = address.clone();
             move |s: &mut Rundr, press, tx: &mut Tx| crate::menus::sub_agent(s, &address, [press.x, press.y], tx)
         });
-    super::tip(e, &said.join("\n"))
+    rundr_ui::widgets::tip(e, &said.join("\n"))
 }

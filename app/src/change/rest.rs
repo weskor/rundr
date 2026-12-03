@@ -1,13 +1,14 @@
 //! The rest of a walkthrough: the files that need no close reading (`Walkthrough.rest`, groups of renames, snapshots, lockfiles), the rail that
 //! lists them under the steps, the keys that move in it, and Review's jump to the steps that ask for a close look (`]l`, `[l`). Pure rules and
-//! the view's own state; [`super::restview`] draws them.
+//! the view's own state; `stepsview` and `read` draw them.
 
 use super::rows;
 use super::tree::Mark;
-use super::{ChangeView, Mode, index_file, view};
+use super::{ChangeView, Mode, ids, index_file};
 use crate::state::Rundr;
 use rune::Tx;
 use rundr_explain::coverage::{LookEntry, Tick, is_countable, look_entries};
+use rundr_explain::generator::rest::NOT_PLACED_TITLE;
 use rundr_explain::model::{RestGroup, WalkthroughKind};
 
 /// A row of the steps rail: the rail's cursor is an index into [`ChangeView::rail_items`], which lists every step, then every group of the rest
@@ -23,7 +24,7 @@ pub enum RailItem {
 /// The key of a rail row's element: what the rail scrolls to, and what a script finds it by.
 pub fn rail_key(item: RailItem) -> String {
     match item {
-        RailItem::Step(n) => view::step_key(n),
+        RailItem::Step(n) => ids::step_key(n),
         RailItem::Group(g) => format!("rest-{g}"),
         RailItem::File(g, i) => format!("rest-{g}-{i}"),
     }
@@ -53,6 +54,15 @@ impl ChangeView {
         }
     }
 
+    /// What the mark of group `g` of the rest says, when the generator filled it with files the model did not place (the group `Not on the tour`, or one whose files
+    /// are all among those the generator appended): how many. None for any other group. The steps list's row and the rest's page carry it.
+    pub fn appended_caveat(&self, g: usize) -> Option<String> {
+        let group = self.rest().get(g)?;
+        let appended = self.walkthrough.as_ref().and_then(|w| w.meta.appended_files.as_deref()).unwrap_or_default();
+        let placed_by_nobody = group.title == NOT_PLACED_TITLE || (!group.files.is_empty() && group.files.iter().all(|f| appended.contains(f)));
+        placed_by_nobody.then(|| super::caveat::appended(group.files.len()))
+    }
+
     /// The rail's rows in order: the steps, then each group of the rest followed by its files while it is open.
     pub fn rail_items(&self) -> Vec<RailItem> {
         let mut items: Vec<RailItem> = (0..self.steps().len()).map(RailItem::Step).collect();
@@ -63,14 +73,6 @@ impl ChangeView {
             }
         }
         items
-    }
-
-    /// The rail's row the keys are on, while the rail has them.
-    pub fn rail_here(&self) -> Option<RailItem> {
-        if !self.rail.focus {
-            return None;
-        }
-        self.rail_items().get(self.rail.cursor).copied()
     }
 
     /// The marks of the file at `path`, when the change has it.
@@ -157,12 +159,6 @@ impl ChangeView {
     /// The reason step `n` asks for a close look, when it does.
     pub fn look_of(&self, n: usize) -> Option<&str> {
         self.steps().get(n)?.look.as_ref().map(|l| l.reason.as_str())
-    }
-
-    /// The kind of judgement the walkthrough states for step `n`'s look, when it states one (a look with none is a risk, and the player says only
-    /// "Look closely" for it).
-    pub fn look_kind_of(&self, n: usize) -> Option<rundr_explain::model::LookKind> {
-        self.steps().get(n)?.look.as_ref()?.kind
     }
 
     /// The steps that ask for a close look, in walkthrough order, with where each one is and whether it is done (see

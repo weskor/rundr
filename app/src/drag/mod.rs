@@ -212,7 +212,7 @@ impl Rundr {
                 .collect()
         };
         // The panes are where they are drawn only while the shown tab's own panes are in front.
-        let in_front = !self.page_front() && self.change_front().is_none() && self.files_front().is_none();
+        let in_front = !self.page_front() && self.change_front().is_none() && rundr_feature_files::files_front(self).is_none();
         let panes = match self.model.active_tab().filter(|_| in_front) {
             Some(tab) => tab.shown().visible_blocks().into_iter().filter(|n| n.is_pane()).filter_map(|n| self.rects.get(&format!("{}#frame", n.id)).map(|r| (n.id.clone(), *r))).collect(),
             None => Vec::new(),

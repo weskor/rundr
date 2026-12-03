@@ -1,9 +1,8 @@
 //! Open in, in the window: a scene drawn by rune's runtime, right-clicked and pressed, with the launcher and the editors that are installed put in place by the seam
 //! (`Seam`): what was started is read back as the exact program and arguments. Nothing is started, and no editor is needed.
 
-use crate::open_in::menu::ONLY_HERE;
-use crate::open_in::{Launcher, Seam, fixed, set_seam};
-use crate::settings;
+use rundr_feature_open_in::menu::ONLY_HERE;
+use rundr_feature_open_in::{Launcher, Seam, fixed, set_seam};
 use crate::state::{Host, Rundr};
 use rune::{AppSpec, Env, Runtime, Tx};
 use serde_json::{Value, json};
@@ -16,7 +15,7 @@ fn no_state() -> Rundr {
 
 thread_local! {
     /// The folder the window of this test keeps its files (and the scenes' folders and repository) in, for the life of the test's thread.
-    static HOME: crate::tmp::Tmp = crate::tmp::Tmp::new("open-in-ui");
+    static HOME: rundr_testkit::tmp::Tmp = rundr_testkit::tmp::Tmp::new("open-in-ui");
 }
 
 type Launches = Rc<RefCell<Vec<(String, Vec<String>)>>>;
@@ -51,14 +50,14 @@ fn window_with(scene: &str, installed: &[&str], fail: Option<&'static str>) -> W
     let home = HOME.with(|h| h.to_path_buf());
     let _ = std::fs::remove_dir_all(&home);
     std::fs::create_dir_all(&home).unwrap();
-    settings::TEST_HOME.with(|h| *h.borrow_mut() = Some(home));
+    rundr_settings::set_test_home(home);
     let seen: Launches = Rc::default();
     set_seam(Some(Seam { launcher: Some(Rc::new(Rec { seen: seen.clone(), fail })), installed: Some(fixed(installed.iter().copied())) }));
     let app = rune::App::new(AppSpec::new("test", (1.0, 1.0), no_state, crate::views::view));
     let mut s = Rundr::new(Host { handle: app.handle() });
-    let (_, build) = crate::scenes::SCENES.iter().find(|(name, _)| *name == scene).unwrap_or_else(|| panic!("no scene {scene:?}"));
+    let (_, build) = crate::scenes::table().iter().find(|(name, _)| *name == scene).unwrap_or_else(|| panic!("no scene {scene:?}"));
     build(&mut s);
-    // What the window does each frame of its clock: brings the `next` view's code view up to date with the model.
+    // What the window does each frame of its clock: brings the code view up to date with the model.
     s.poll_change_at(1.0, &mut Tx::default());
     let text = rune::text::TextSystem::new(rune_theme_opencode::FONTS, rune_theme_opencode::FAMILIES);
     let mut rt = Runtime::with_text(s, crate::views::view, (1280.0, 900.0), Env::new(true, 1.0), text);
@@ -126,7 +125,7 @@ impl Drop for Window {
 }
 
 fn scene_dir(name: &str) -> String {
-    settings::home_dir().join("openin").join(name).to_string_lossy().into_owned()
+    rundr_settings::home_dir().join("openin").join(name).to_string_lossy().into_owned()
 }
 
 fn strings(words: &[&str]) -> Vec<String> {
@@ -157,9 +156,9 @@ fn a_command_of_the_persons_own_is_in_the_list_and_runs_with_the_path_as_one_arg
 // ---- the Changes view ---------------------------------------------------------------------------------------------------------------------------
 
 #[test]
-fn the_next_view_opens_the_line_under_the_pointer_a_header_its_first_change_and_a_line_of_context_its_new_number() {
+fn the_view_opens_the_line_under_the_pointer_a_header_its_first_change_and_a_line_of_context_its_new_number() {
     for (key, line) in [("df0", 10), ("df0.n10", 10), ("df0.o10", 10), ("df0.c11", 11), ("df0.n43", 43), ("df0.o41", 41)] {
-        let mut w = window("openin-next");
+        let mut w = window("openin-review");
         w.right_click(key);
         w.tap("popup-item-open-preferred");
         assert_eq!(w.launches(), started("/usr/bin/code", &["--goto", &format!("{}:{line}", repo_file("src/review/parse.rs"))]), "{key}");
@@ -167,21 +166,17 @@ fn the_next_view_opens_the_line_under_the_pointer_a_header_its_first_change_and_
 }
 
 #[test]
-fn a_line_of_the_whole_file_buffer_is_its_own_line_in_both_views() {
-    let mut classic = window("openin-buffer");
-    classic.right_click("code12");
-    classic.tap("popup-item-open-preferred");
-    assert_eq!(classic.launches(), started("/usr/bin/code", &["--goto", &(repo_file("src/review/parse.rs") + ":12")]));
-    let mut next = window("openin-next-buffer");
-    next.right_click("cl12");
-    next.tap("popup-item-open-preferred");
-    assert_eq!(next.launches(), started("/usr/bin/code", &["--goto", &(repo_file("src/review/parse.rs") + ":12")]));
+fn a_line_of_the_whole_file_buffer_is_its_own_line() {
+    let mut w = window("openin-buffer");
+    w.right_click("cl12");
+    w.tap("popup-item-open-preferred");
+    assert_eq!(w.launches(), started("/usr/bin/code", &["--goto", &(repo_file("src/review/parse.rs") + ":12")]));
 }
 
 #[test]
 fn the_uncommitted_view_opens_the_line_on_disk_and_a_commit_view_opens_the_working_tree_copy_without_one_and_says_so() {
     let mut w = window("openin-worktree");
-    w.right_click("f0");
+    w.right_click("df0");
     w.tap("popup-item-open-preferred");
     let launches = w.launches();
     assert_eq!(launches.len(), 1);
@@ -191,7 +186,7 @@ fn the_uncommitted_view_opens_the_line_on_disk_and_a_commit_view_opens_the_worki
     c.state().run("change.commit", json!({ "to": "next" }), &mut Tx::default());
     c.frames(12);
     assert!(matches!(c.state().changes.get("sp1").map(|v| &v.source), Some(crate::change::commits::Source::Commit(_))), "a commit is shown");
-    c.right_click("f0");
+    c.right_click("df0");
     assert!(c.rt.elements().iter().any(|e| e.text.as_deref().is_some_and(|t| t.ends_with("working tree copy"))), "the title says it is the working tree's copy");
     c.tap("popup-item-open-preferred");
     let launches = c.launches();

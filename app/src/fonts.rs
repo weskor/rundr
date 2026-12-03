@@ -3,17 +3,11 @@
 //! Four files, each one allocation shared by pointer (the terminal's font sets are keyed by it): the regular, bold and italic faces of
 //! OpenMono (built on Iosevka, SIL OFL 1.1) and `OpenMono Icons`, the Nerd Fonts 3.5.1 icons one cell wide. Licences: `app/assets/fonts/`.
 
-use crate::settings::Settings;
+use rundr_settings::{Settings, code_font};
 use rundr_term::config::Config;
 use rune::Tx;
 use std::cell::RefCell;
 use std::sync::{Arc, LazyLock};
-
-/// The family of the code font option, as it is written in `Settings::code_font`.
-pub const OPEN_MONO: &str = "OpenMono";
-
-/// The names the terminal's Font field and `code_font` take for it, lowercase.
-const NAMES: [&str; 2] = ["openmono", "openmono nerd font"];
 
 /// The mono slot while OpenMono is the code font: its icons for what it lacks, then the family the slot has otherwise.
 const CODE_STACK: &str = "OpenMono, OpenMono Icons, IBM Plex Mono";
@@ -32,14 +26,9 @@ pub fn open_mono() -> &'static [Arc<[u8]>; 4] {
     &FACES
 }
 
-fn is_open_mono(name: &str) -> bool {
-    let name = name.trim().trim_matches(['"', '\'']);
-    NAMES.iter().any(|n| name.eq_ignore_ascii_case(n))
-}
-
 /// Whether a font family list (the terminal's Font field) names OpenMono.
 pub fn wants_open_mono(family_list: &str) -> bool {
-    family_list.split(',').any(is_open_mono)
+    family_list.split(',').any(code_font::is_open_mono)
 }
 
 /// Gives the terminal the OpenMono files when its font list names it, so it works by name wherever it is installed or not.
@@ -47,11 +36,6 @@ pub fn add_to_terminal(config: &mut Config) {
     if wants_open_mono(&config.font_family) {
         config.extra_fonts.extend(open_mono().iter().cloned());
     }
-}
-
-/// A `code_font` as the settings keep it: `OpenMono` for any spelling of it, else empty (IBM Plex Mono).
-pub fn normalized(code_font: &str) -> String {
-    if is_open_mono(code_font) { OPEN_MONO.to_owned() } else { String::new() }
 }
 
 thread_local! {
@@ -62,7 +46,7 @@ thread_local! {
 /// Puts the code font of the settings behind the mono slot of every window (`Tx::set_font_families`): all the monospace text of the app is code
 /// (diffs, excerpts, paths, figures), and the kit takes its mono family from that slot. Costs nothing while it has not changed.
 pub fn apply(settings: &Settings, tx: &mut Tx) {
-    let want = normalized(&settings.code_font);
+    let want = code_font::normalized(&settings.code_font);
     if APPLIED.with(|a| *a.borrow() == want) {
         return;
     }

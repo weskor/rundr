@@ -2,19 +2,19 @@
 
 use super::{Ctx, Story};
 use crate::change::ChangeView;
-use crate::change::next::{diff, stepsview};
-use crate::settings::WalkLayout;
+use crate::change::{diff, stepsview};
+use rundr_settings::WalkLayout;
 use rune::{El, col, el, row};
 use rundr_ui::tokens::border::Borders as _;
 use rune_kit::shell::{TabItem, TabItemStatus, TabOrientation, TabStrip};
 use rune_theme_opencode::icons as ic;
 
 pub const STORIES: &[Story] = &[
-    Story::new("file-header", "Review", "A file\u{2019}s header: badge, name and folder, its status and counts", file_header).from("next-review"),
-    Story::new("diff-rows", "Review", "Diff rows: added, removed, context, with the words that changed marked; a fold between hunks", diff_rows).from("next-review"),
-    Story::new("diff-note", "Review", "A note on a line: the card under it, and the line it is on", diff_rows).from("next-notes"),
-    Story::new("diff-thread", "Review", "A thread of the request\u{2019}s discussion under its line", diff_rows).from("next-thread"),
-    Story::new("step-row", "Review", "The Walkthrough\u{2019}s steps: the current one, the ones read, the rest", step_rows).from("next-read"),
+    Story::new("file-header", "Review", "A file\u{2019}s header: badge, name and folder, its status and counts", file_header).from("change-review"),
+    Story::new("diff-rows", "Review", "Diff rows: added, removed, context, with the words that changed marked; a fold between hunks", diff_rows).from("change-review"),
+    Story::new("diff-note", "Review", "A note on a line: the card under it, and the line it is on", diff_rows).from("change-notes"),
+    Story::new("diff-thread", "Review", "A thread of the request\u{2019}s discussion under its line", diff_rows).from("change-discussion"),
+    Story::new("step-row", "Review", "The Walkthrough\u{2019}s steps: the current one, the ones read, the rest", step_rows).from("change-read"),
     Story::new("tile", "Review", "The summary\u{2019}s tiles: Viewed, Seen not viewed, Not seen", summary).from("change-summary"),
     Story::new("tree-row", "Review", "The Files tree: a filter row, folders, files with git\u{2019}s letters, a selected row", tree).from("files-tree"),
     Story::new("find-bar", "Review", "The find bar over a terminal: field, count, steps, case, close", find_bar).from("term-find-matches"),
@@ -50,20 +50,20 @@ fn step_rows(ctx: &Ctx, _layer: &mut Vec<El>) -> El {
 
 fn summary(ctx: &Ctx, layer: &mut Vec<El>) -> El {
     let Some((_, v)) = front(ctx) else { missing("story-summary", "a Changes view") };
-    layer.extend(crate::change::next::summary::dialog(ctx.s, v, ctx.p, 0));
+    layer.extend(crate::change::summary::dialog(ctx.s, v, ctx.p, 0));
     el().key("story-summary").size(1.0, 1.0)
 }
 
 fn tree(ctx: &Ctx, _layer: &mut Vec<El>) -> El {
-    let Some(space) = ctx.s.files_front().map(str::to_owned) else { missing("story-tree", "a Files pane") };
+    let Some(space) = rundr_feature_files::files_front(ctx.s).map(str::to_owned) else { missing("story-tree", "a Files pane") };
     let Some(pane) = ctx.s.files.panes.get(&space) else { missing("story-tree", "a Files pane") };
-    col().key("story-tree").w(300.0).h(520.0).radius(ctx.k.radius.md).clip_rounded(ctx.k.radius.md).fill(ctx.p.bg_base).edge(ctx.p.border_muted).child(crate::files::treeview::column(ctx.s, pane, ctx.p, &space, 300.0, false))
+    col().key("story-tree").w(300.0).h(520.0).radius(ctx.k.radius.md).clip_rounded(ctx.k.radius.md).fill(ctx.p.bg_base).edge(ctx.p.border_muted).child(rundr_feature_files::treeview::column(ctx.s, pane, ctx.p, &space, 300.0, false))
 }
 
 fn find_bar(ctx: &Ctx, _layer: &mut Vec<El>) -> El {
     let Some(key) = ctx.s.safety.find.key.clone() else { missing("story-find-bar", "a terminal find") };
     let stage = el().key("story-find-stage").w_full().h_full().fill(ctx.p.bg_base);
-    el().key("story-find-bar").w(640.0).h(120.0).radius(ctx.k.radius.md).clip_rounded(ctx.k.radius.md).edge(ctx.p.border_muted).child(crate::term_find::with_bar(ctx.s, &key, stage))
+    el().key("story-find-bar").w(640.0).h(120.0).radius(ctx.k.radius.md).clip_rounded(ctx.k.radius.md).edge(ctx.p.border_muted).child(rundr_feature_terminal_safety::with_bar(ctx.s, &key, stage))
 }
 
 fn tab_strip(ctx: &Ctx, layer: &mut Vec<El>) -> El {
@@ -72,7 +72,7 @@ fn tab_strip(ctx: &Ctx, layer: &mut Vec<El>) -> El {
         TabItem::<crate::state::Rundr>::new("a", "claude").status(Some(TabItemStatus::Busy)),
         TabItem::new("b", "cargo test").status(Some(TabItemStatus::Attention)),
         TabItem::new("c", "shell").status(Some(TabItemStatus::Unread)),
-        TabItem::new("d", "Changes").icon(&crate::icons::CHANGES),
+        TabItem::new("d", "Changes").icon(&rundr_ui::icons::CHANGES),
         TabItem::new("e", "Files").icon(&ic::FILETREE),
     ];
     let strip = TabStrip::new("story-tabs", TabOrientation::Horizontal).tabs(tabs).active(Some("a")).viewport_width(Some(640.0)).close_icon(&ic::XMARK_SMALL).build_layered(k, layer);

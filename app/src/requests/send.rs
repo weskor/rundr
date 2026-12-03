@@ -17,8 +17,8 @@ use rundr_automations::gate::{Cause, Options, Why};
 use rundr_automations::model::Ms;
 use rune::Tx;
 
-use super::ask::Agent;
-use crate::change::tellnotes::Told;
+use rundr_automations::ask::Agent;
+use rundr_automations::ask::Told;
 use crate::state::{Overlay, Rundr};
 
 /// A send on its way: where it goes, what it says, and what is done once it is typed.
@@ -105,7 +105,7 @@ impl Rundr {
         self.sends.next += 1;
         let ticket = self.sends.next;
         self.sends.sends.insert(ticket, Send { space: space.to_owned(), agent: agent.clone(), text: text.clone(), copied: copied.to_owned(), told });
-        let now = self.autos_now();
+        let now = rundr_feature_automations_ui::autos_now(self);
         let offer = Offer { ticket, text, clause: None, enter: false, dest: Dest::Explicit { terminal: agent.address.clone() } };
         self.sends_feed(Event::Offer { offer, now }, tx);
         let view = self.sends_view();
@@ -122,19 +122,19 @@ impl Rundr {
             self.sends.gave_up.push(asked.ticket);
         }
         for ticket in std::mem::take(&mut self.sends.gave_up) {
-            let now = self.autos_now();
+            let now = rundr_feature_automations_ui::autos_now(self);
             self.sends_feed(Event::Answer { now, ticket, answer: Answer::Cancel }, tx);
             changed = true;
         }
         for terminal in std::mem::take(&mut self.sends.typed) {
             if self.sends.machine.busy() {
-                let now = self.autos_now();
+                let now = rundr_feature_automations_ui::autos_now(self);
                 self.sends_feed(Event::PersonTyped { terminal, now }, tx);
                 changed = true;
             }
         }
         let Some(at) = self.sends.wake else { return changed };
-        let now = self.autos_now();
+        let now = rundr_feature_automations_ui::autos_now(self);
         if now < at {
             return changed;
         }
@@ -157,7 +157,7 @@ impl Rundr {
         }
         self.sends.asked = None;
         self.finish_overlay(crate::overlay::machine::Kind::SendRefused);
-        let now = self.autos_now();
+        let now = rundr_feature_automations_ui::autos_now(self);
         self.sends_feed(Event::Answer { now, ticket: asked.ticket, answer }, tx);
     }
 
@@ -195,10 +195,10 @@ impl Rundr {
         match effect {
             Effect::Read { terminal } => {
                 let result = self.send_for(&terminal).and_then(|(_, s)| self.terms.get(&s.agent.key)).map(|slot| crate::automations::screen_of(slot.term.snapshot())).ok_or_else(|| "the window has no copy of its screen".to_owned());
-                queue.push_back(Event::Screen { now: self.autos_now(), terminal, result });
+                queue.push_back(Event::Screen { now: rundr_feature_automations_ui::autos_now(self), terminal, result });
             }
             Effect::Type { terminal, bytes, tickets, .. } => {
-                let at = self.autos_now();
+                let at = rundr_feature_automations_ui::autos_now(self);
                 // What the program echoes is not its own output: the report's age is not judged by it.
                 self.autos.outputs.entry(terminal.clone()).or_default().explained(at);
                 let found = tickets.first().and_then(|t| self.sends.sends.get(t)).map(|s| (s.agent.key.clone(), s.space.clone()));
@@ -209,7 +209,7 @@ impl Rundr {
                     }
                     _ => Err("the terminal went away".to_owned()),
                 };
-                queue.push_back(Event::Sent { now: self.autos_now(), result });
+                queue.push_back(Event::Sent { now: rundr_feature_automations_ui::autos_now(self), result });
             }
             Effect::Accepted { ticket, .. } => {
                 if let Some(send) = self.sends.sends.remove(&ticket) {
@@ -236,7 +236,7 @@ impl Rundr {
             }
             Effect::Wake(at) => {
                 self.sends.wake = Some(self.sends.wake.map_or(at, |w| w.min(at)));
-                tx.wake_after(Duration::from_millis(u64::try_from((at - self.autos_now()).max(1)).unwrap_or(1)));
+                tx.wake_after(Duration::from_millis(u64::try_from((at - rundr_feature_automations_ui::autos_now(self)).max(1)).unwrap_or(1)));
             }
             // A person's send waits for nothing but its own look; it never presses Enter, starts an agent, notifies or gives up a run.
             Effect::Waiting { .. } | Effect::Press { .. } | Effect::Spawn { .. } | Effect::Notify { .. } | Effect::GaveUp { .. } => {}

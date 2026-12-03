@@ -8,7 +8,7 @@
 //! only after its whole address was in its tooltip, and only through the opener a link in a terminal uses (never by itself).
 
 use super::commitpick;
-use super::keys::Act;
+use rundr_settings::seq::Act;
 use super::{ChangeView, Mode};
 use crate::state::Rundr;
 use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd, TextMergeWithOffset};
@@ -397,7 +397,7 @@ impl Rundr {
 
     fn overview_row_key(&self, id: &str, item: Item) -> Option<String> {
         match item {
-            Item::Thread(i) => Some(super::discussview::thread_key(i)),
+            Item::Thread(i) => Some(super::ids::thread_key(i)),
             Item::Check(i) => Some(check_key(i)),
             Item::Commit(i) => self.changes.get(id)?.all_ref().commits.list.get(i).map(|c| commit_key(super::commits::short(&c.sha))),
         }
@@ -488,7 +488,7 @@ impl Rundr {
                         v.overview.cursor = Some(Item::Thread(to));
                         v.overview.section = Some(Section::Discussion);
                     }
-                    tx.scroll_into_view(super::discussview::thread_key(to));
+                    tx.scroll_into_view(super::ids::thread_key(to));
                 }
             }
             Act::Activate => {

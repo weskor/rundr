@@ -5,6 +5,6 @@
 
 thread_local! {
     /// The folder the window of this test keeps its files in; it lives as long as the test's thread.
-    static HOME: crate::tmp::Tmp = crate::tmp::Tmp::new("menus-test");
+    static HOME: rundr_testkit::tmp::Tmp = rundr_testkit::tmp::Tmp::new("menus-test");
 }
 

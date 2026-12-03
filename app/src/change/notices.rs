@@ -14,13 +14,12 @@
 //! itself: `Refresh` is the ordinary `change.refresh` / `change.reload`, and `Regenerate walkthrough` is `change.generate`, which asks before it replaces a walkthrough;
 //! no key starts it (the button is out of the keyboard's reach, as the strip's was, and the palette has the command).
 
-use super::view::leaves_keys;
-use super::layout::{self, control, space};
+use rundr_ui::buttons::leaves_keys;
+use rundr_ui::layout::{self, control, space};
 use super::{ChangeView, Mode};
 use crate::state::Rundr;
-use crate::views;
 use rune::{Cursor, El, Tx, col, el, icon, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize, Kit, Placement, Popover};
+use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
 use rune_theme_opencode::icons as ic;
 use serde_json::Value;
 
@@ -47,9 +46,6 @@ const LEAD_W: f32 = layout::icon::SMALL;
 const LEAD_GAP: f32 = space::XS;
 /// The gap between chips.
 const GAP: f32 = space::XS;
-/// What the sub-bar's figures keep before the chips take the room: the files viewed and the commits figure, whole.
-pub const FIGURES_LEAST: f32 = 240.0;
-
 /// What a notice is about.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -124,9 +120,9 @@ pub fn list(s: &Rundr, v: &ChangeView, space: &str) -> Vec<Notice> {
         let chip = if busy { "Refreshing\u{2026}" } else { "Newer commits" };
         out.push(Notice { kind: Kind::Newer, key: NEWER, chip: chip.to_owned(), title: "Newer commits available".to_owned(), detail: vec![detail], caveat: true, action: (!busy).then_some(Action::Refresh), busy });
     }
-    // The next view says it in the step list (a 32 pt row), not in a chip.
+    // The Walkthrough says it in the step list (a 32 pt row), not in a chip.
     if v.on_range()
-        && !(v.next.on && v.mode == Mode::Walkthrough)
+        && v.mode != Mode::Walkthrough
         && let Some((chip, detail)) = super::stale::notice(v, super::instructions::changed(v, s))
     {
         let running = v.generation.running();
@@ -171,15 +167,6 @@ pub fn separate(k: &Kit, notices: &[Notice], room: f32) -> bool {
     whole <= room
 }
 
-/// The room the sub-bar leaves the chips, for a card `card_w` wide whose right side holds tools `tools_w` wide: the width less the border and the 14 pt
-/// sides, the tools and the gap before them, and what the figures keep ([`FIGURES_LEAST`]).
-pub fn room(card_w: f32, tools_w: f32, gap: f32, side: f32) -> f32 {
-    if card_w <= 0.0 {
-        return f32::INFINITY;
-    }
-    (card_w - 2.0 - 2.0 * side - tools_w - gap - FIGURES_LEAST).max(0.0)
-}
-
 fn chip(k: &Kit, key: &str, words: &str, lead: Lead, caveat: bool) -> El {
     let c = &k.c;
     let mut r = row()
@@ -197,11 +184,11 @@ fn chip(k: &Kit, key: &str, words: &str, lead: Lead, caveat: bool) -> El {
     r = match lead {
         Lead::None => r,
         Lead::Warn => r.child(icon(&ic::CIRCLE_EXCLAMATION, LEAD_W).color(c.warning.icon).key("lead").a11y_hidden()),
-        Lead::Busy => r.child(views::spinner(k, LEAD_W).key("lead")),
+        Lead::Busy => r.child(rundr_ui::widgets::spinner(k, LEAD_W).key("lead")),
     };
     let color = if caveat { c.text_base } else { c.text_muted };
     let r = r.child(text(words.to_owned()).font(k.ty.text_xsmall).color(color).single_line().key(format!("{key}-text")).a11y_hidden());
-    leaves_keys(views::tip(r, "Notices").help_keys(["space", "r"]))
+    leaves_keys(rundr_ui::widgets::tip(r, "Notices").help_keys(["space", "r"]))
 }
 
 #[derive(Clone, Copy)]
@@ -232,35 +219,6 @@ pub(super) fn chips(k: &Kit, notices: &[Notice], room: f32) -> El {
     chips
 }
 
-/// The chips and the popover into `layer` while it is open; `room` is what [`room`] says. `None` where the view has no notice.
-pub(super) fn build(s: &Rundr, v: &ChangeView, space: &str, k: &Kit, layer: &mut Vec<El>, room: f32) -> Option<El> {
-    let notices = list(s, v, space);
-    if notices.is_empty() {
-        return None;
-    }
-    let chips = chips(k, &notices, room);
-    let open = s.change_notices.is_open_for(space);
-    let mut popover = Popover::new(POPOVER)
-        .title("Notices")
-        .trigger(chips)
-        .open(open)
-        .placement(Placement::BottomEnd)
-        .gutter(space::XS)
-        .padding(space::MD)
-        .on_close(|s: &mut Rundr| s.change_notices_close());
-    if open {
-        popover = popover.child(body(k, &notices));
-    }
-    let before = layer.len();
-    let trigger = popover.build(k, layer);
-    // The kit's popover is not modal: Escape and the focus trap are the modal's (the scrim, pushed first, is the press outside).
-    if open && layer.len() > before + 1 {
-        let surface = layer.pop().expect("the popover's surface");
-        layer.push(surface.modal(true, |s: &mut Rundr| s.change_notices_close()));
-    }
-    Some(trigger)
-}
-
 /// The popover's body: each notice's heading, its paragraphs and its button, a hairline between notices.
 pub(super) fn body(k: &Kit, notices: &[Notice]) -> El {
     let c = &k.c;
@@ -275,7 +233,7 @@ pub(super) fn body(k: &Kit, notices: &[Notice]) -> El {
             one = one.child(text(paragraph.clone()).font(k.ty.small).color(c.text_muted).key(format!("detail-{p}")).wrap());
         }
         if n.busy {
-            one = one.child(row().key("busy").gap(space::SM).center_y().child(views::spinner(k, LEAD_W)).child(text("Refreshing\u{2026}").font(k.ty.small).color(c.text_muted).single_line()));
+            one = one.child(row().key("busy").gap(space::SM).center_y().child(rundr_ui::widgets::spinner(k, LEAD_W)).child(text("Refreshing\u{2026}").font(k.ty.small).color(c.text_muted).single_line()));
         }
         if let Some(action) = n.action {
             let button = Button::new(action.label())

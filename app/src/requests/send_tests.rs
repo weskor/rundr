@@ -4,8 +4,8 @@
 //! the screen it reads is the terminal's own copy, the text goes through the keyboard's path after the second look and never with Enter, a refused send types **nothing**, the dialog offers what
 //! `gate::options` allows for the cause, and the answers do what they say.
 
-use super::ask::Agent;
-use crate::scenes::agent::SceneAgent;
+use rundr_automations::ask::Agent;
+use rundr_automations::scene_agent::SceneAgent;
 use crate::state::{Overlay, Rundr};
 use rundr_automations::deliver::Answer;
 use rundr_automations::gate::{Ask, Cause};
@@ -16,12 +16,12 @@ use serde_json::{Value, json};
 const T0: i64 = 1_800_000_000_000;
 
 /// A window over the `change-review` scene: `sp1` has two tabs (panes `p1` on terminal `t1`, `p2` on `t2`) and `sp2` one (`p3` on `t3`). Its config folder is its own.
-fn window(name: &str) -> (Rundr, crate::tmp::Tmp) {
-    let home = crate::tmp::Tmp::new(&format!("send-{name}"));
-    crate::settings::TEST_HOME.with(|h| *h.borrow_mut() = Some(home.to_path_buf()));
+fn window(name: &str) -> (Rundr, rundr_testkit::tmp::Tmp) {
+    let home = rundr_testkit::tmp::Tmp::new(&format!("send-{name}"));
+    rundr_settings::set_test_home(home.to_path_buf());
     let app = rune::App::new(rune::AppSpec::new("test", (1.0, 1.0), || unreachable!("tests never open a window"), |_: &Rundr, _: &mut rune::Cx<Rundr>| rune::el()));
     let mut s = Rundr::new(crate::state::Host { handle: app.handle() });
-    let (_, build) = crate::scenes::SCENES.iter().find(|(n, _)| *n == "change-review").unwrap();
+    let (_, build) = crate::scenes::table().iter().find(|(n, _)| *n == "change-review").unwrap();
     build(&mut s);
     s.settings.notifications = false;
     s.activity_clock.pin(T0 as u64);
@@ -58,7 +58,7 @@ fn idle(s: &mut Rundr, agent: SceneAgent) -> Agent {
 
 /// The window's clock goes on in half seconds for two seconds from where it is, polling the sends at each: the machine looks at a screen twice, 400 ms apart.
 fn turns(s: &mut Rundr) {
-    let begin = s.autos_now();
+    let begin = rundr_feature_automations_ui::autos_now(s);
     for turn in 1..=4 {
         s.activity_clock.pin((begin + turn * 500) as u64);
         s.poll_sends(&mut Tx::default());

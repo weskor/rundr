@@ -1,7 +1,7 @@
 //! The lifecycle of one target being added: every state against every event, then the ways it went wrong before.
 
 use super::*;
-use crate::machine_table::{self, IGNORED, Spec, outcome};
+use rundr_testkit::machine_table::{self, IGNORED, Spec, outcome};
 
 fn mac() -> (String, String) {
     ("m1".to_owned(), "core1".to_owned())

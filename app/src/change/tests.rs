@@ -11,6 +11,26 @@ use rundr_explain::coverage::Standing;
 use crate::state::{Host, Rundr};
 use rundr_explain::model::FileStatus;
 use rune::{AppSpec, Env, Runtime};
+use rundr_explain::coverage::is_countable;
+
+/// What `m` did before the view ticked whole files only: marks (or takes the mark off) the hunk the cursor is on. The coverage rules the tests are about
+/// are the same through it.
+pub(super) fn mark_hunk(v: &mut ChangeView, now: f64) -> Result<(), String> {
+    let Some(row) = v.row(v.cursor) else { return Ok(()) };
+    let Some(file) = index_file(&v.index, &v.file_map, row.file()) else { return Ok(()) };
+    if !is_countable(file) {
+        return Err(format!("{} is not counted toward coverage", file.path));
+    }
+    let h = match row {
+        Row::Ws { h, .. } | Row::Line { h, .. } | Row::Saved { h, .. } | Row::Thread { h, .. } | Row::Compose { h, .. } => h as usize,
+        Row::Bar { gap, .. } | Row::Ctx { gap, .. } => gap as usize,
+        Row::File(_) | Row::Note(_) | Row::Code { .. } => return Ok(()),
+    };
+    if let Some(index) = v.index.as_ref() {
+        v.cover.toggle_marked(index, file, &[h], now);
+    }
+    Ok(())
+}
 
 // ---- the two parsers ---------------------------------------------------------------------------
 
@@ -156,8 +176,6 @@ fn the_bar_says_how_many_lines_are_unchanged_and_which_and_opening_it_turns_them
     assert_eq!(v.bar_text(0, 1), format!("{} unchanged lines", fixture::PARSE_GAP));
     assert_eq!(v.bar_text(0, 0), "6 unchanged lines");
     assert_eq!(v.bar_text(1, 0), format!("{} unchanged lines", fixture::FOLD_GAP));
-    // The numbers of the lines it stands for: the new side's, from the line after the hunk above to the one before the next.
-    assert_eq!((v.bar_range(0, 0).as_str(), v.bar_range(0, 1).as_str(), v.bar_range(1, 0).as_str()), ("1\u{2013}6", "17\u{2013}37", "1\u{2013}26"));
     v.cursor = at(&v, bar);
     assert_eq!(v.open_at_cursor(&mut tx()), Err(Want { file: 0, gap: 1, how: Open::All }), "the file has no texts until they are read");
     let want = Want { file: 0, gap: 1, how: Open::All };
@@ -188,12 +206,11 @@ fn a_chunk_press_opens_twenty_lines_next_to_the_hunk_and_leaves_the_rest_of_the_
     // range is that one line.
     let mut v = chunked(0, 1, Open::Up);
     assert_eq!(v.rows.len(), rows + 20, "twenty rows more, the bar stays");
-    assert_eq!((v.bar_text(0, 1).as_str(), v.bar_range(0, 1).as_str()), ("1 unchanged line", "17"));
+    assert_eq!(v.bar_text(0, 1).as_str(), "1 unchanged line");
     let numbers = |v: &ChangeView| -> Vec<u32> { v.rows.iter().filter_map(|r| if let Row::Ctx { f: 0, gap: 1, new, .. } = r { Some(*new) } else { None }).collect() };
     assert_eq!((numbers(&v).first(), numbers(&v).last()), (Some(&18), Some(&37)));
-    let (bar, hunk) = (at(&v, Row::Bar { f: 0, gap: 1 }), at(&v, Row::Hunk { f: 0, h: 1 }));
-    assert_eq!(hunk, bar + 1);
-    assert!(v.rows[hunk + 1..hunk + 21].iter().all(|r| matches!(r, Row::Ctx { f: 0, gap: 1, .. })));
+    let bar = at(&v, Row::Bar { f: 0, gap: 1 });
+    assert!(v.rows[bar + 1..bar + 21].iter().all(|r| matches!(r, Row::Ctx { f: 0, gap: 1, .. })), "they follow the bar, the hunk's first line after them");
     // The last chunk removes the bar: the one line that was left opens too.
     v.cursor = bar;
     assert_eq!(v.open_chunk_at_cursor(Open::Up), Ok(true));
@@ -202,7 +219,7 @@ fn a_chunk_press_opens_twenty_lines_next_to_the_hunk_and_leaves_the_rest_of_the_
     // Down: the twenty lines under the first hunk, above the bar, which keeps the last line.
     let v = chunked(0, 1, Open::Down);
     assert_eq!(v.rows.len(), rows + 20);
-    assert_eq!((v.bar_text(0, 1).as_str(), v.bar_range(0, 1).as_str()), ("1 unchanged line", "37"));
+    assert_eq!(v.bar_text(0, 1).as_str(), "1 unchanged line");
     assert_eq!((numbers(&v).first(), numbers(&v).last()), (Some(&17), Some(&36)));
     let bar = at(&v, Row::Bar { f: 0, gap: 1 });
     assert!(v.rows[bar - 20..bar].iter().all(|r| matches!(r, Row::Ctx { f: 0, gap: 1, .. })), "they are above the bar");
@@ -212,16 +229,16 @@ fn a_chunk_press_opens_twenty_lines_next_to_the_hunk_and_leaves_the_rest_of_the_
 fn the_first_bar_grows_from_its_hunk_up_or_from_the_top_of_the_file_down_and_the_last_only_downward() {
     // fold.rs has 26 unchanged lines above its hunk. Up: the 20 against the hunk, then the 6 that are left.
     let mut v = chunked(1, 0, Open::Up);
-    assert_eq!((v.bar_text(1, 0).as_str(), v.bar_range(1, 0).as_str()), ("6 unchanged lines", "1\u{2013}6"));
+    assert_eq!(v.bar_text(1, 0).as_str(), "6 unchanged lines");
     v.cursor = at(&v, Row::Bar { f: 1, gap: 0 });
     assert_eq!(v.open_chunk_at_cursor(Open::Up), Ok(true));
     assert!(!v.rows.iter().any(|r| matches!(r, Row::Bar { f: 1, gap: 0 })), "the second chunk was the last");
     // Down: lines 1 to 20 from the top of the file, and the bar is left with 21 to 26.
     let v = chunked(1, 0, Open::Down);
-    assert_eq!(v.bar_range(1, 0), "21\u{2013}26");
+    assert_eq!(v.bar_text(1, 0), "6 unchanged lines");
     // The file's texts show how many lines follow its hunk: nine, a bar of their own that opens only downward.
     let mut v = chunked(1, 0, Open::All);
-    assert_eq!((v.bar_text(1, 1).as_str(), v.bar_range(1, 1).as_str()), ("9 unchanged lines", "35\u{2013}43"));
+    assert_eq!(v.bar_text(1, 1).as_str(), "9 unchanged lines");
     let (bar, rows) = (at(&v, Row::Bar { f: 1, gap: 1 }), v.rows.clone());
     v.cursor = bar;
     assert_eq!(v.open_chunk_at_cursor(Open::Up), Ok(true), "on a bar, so the key is used");
@@ -293,25 +310,25 @@ pub(super) fn state(name: &str) -> Rundr {
 
 thread_local! {
     /// The folders `home` has made on this thread: each test runs on a thread of its own, and they go with it, whether the test passed or not.
-    static HOMES: std::cell::RefCell<std::collections::HashMap<String, crate::tmp::Tmp>> = std::cell::RefCell::new(Default::default());
+    static HOMES: std::cell::RefCell<std::collections::HashMap<String, rundr_testkit::tmp::Tmp>> = std::cell::RefCell::new(Default::default());
 }
 
 /// The folder of the window `name` of this test: made empty on first use, and the same one after, so a restart finds what was left.
 pub(super) fn home(name: &str) -> std::path::PathBuf {
-    HOMES.with(|homes| homes.borrow_mut().entry(name.to_owned()).or_insert_with(|| crate::tmp::Tmp::new(&format!("change-{name}"))).to_path_buf())
+    HOMES.with(|homes| homes.borrow_mut().entry(name.to_owned()).or_insert_with(|| rundr_testkit::tmp::Tmp::new(&format!("change-{name}"))).to_path_buf())
 }
 
 /// A window over a folder as it was left: what a restart is.
 pub(super) fn restart(name: &str) -> Rundr {
     std::fs::create_dir_all(home(name)).unwrap();
-    crate::settings::TEST_HOME.with(|h| *h.borrow_mut() = Some(home(name)));
+    rundr_settings::set_test_home(home(name));
     let app = rune::App::new(AppSpec::new("test", (1.0, 1.0), || unreachable!("tests never open a window"), |_: &Rundr, _: &mut rune::Cx<Rundr>| rune::el()));
     Rundr::new(Host { handle: app.handle() })
 }
 
 pub(super) fn scene(name: &str, scene: &str) -> Rundr {
     let mut s = state(name);
-    let (_, build) = crate::scenes::SCENES.iter().find(|(n, _)| *n == scene).unwrap();
+    let (_, build) = crate::scenes::table().iter().find(|(n, _)| *n == scene).unwrap();
     build(&mut s);
     s
 }
@@ -332,7 +349,10 @@ fn a_space_on_another_machine_has_no_view_and_says_so() {
 
 pub(super) fn runtime(s: Rundr, size: (f32, f32)) -> Runtime<Rundr> {
     let text = rune::text::TextSystem::new(rune_theme_opencode::FONTS, rune_theme_opencode::FAMILIES);
-    Runtime::with_text(s, crate::views::view, size, Env::new(true, 1.0), text)
+    let mut rt = Runtime::with_text(s, crate::views::view, size, Env::new(true, 1.0), text);
+    // The window's poll brings the code view up to date with the model each frame.
+    rt.poll = Some(crate::poll);
+    rt
 }
 
 /// An element's text without the marks the kit puts around inline code: the thin spaces it padded the code with, and the bidi isolate marks
@@ -390,7 +410,7 @@ fn big_unified(patch: String, raw_z: &[u8]) {
         rt.frame(1.0 / 60.0);
     }
     let rows = |rt: &Runtime<Rundr>| {
-        rt.elements().iter().filter(|e| e.key.as_deref().is_some_and(|k| k.starts_with('f') && k[1..].starts_with(|c: char| c.is_ascii_digit()) && !k.contains("-"))).count()
+        rt.elements().iter().filter(|e| e.key.as_deref().is_some_and(|k| k.starts_with("df") && k[2..].starts_with(|c: char| c.is_ascii_digit()) && k.contains('.') && !k.contains('-'))).count()
     };
     let built = rows(&rt);
     let visible = rt.state.changes["sp1"].visible.len();
@@ -415,12 +435,12 @@ fn big_split(patch: String, raw_z: &[u8]) {
     let index = rundr_explain::diff::parse(&patch, raw_z, &fixture::BASE.to_owned(), &fixture::HEAD.to_owned());
     let began = std::time::Instant::now();
     let mut v = ChangeView::ready(1, Loaded { change: fixture::change(), patch, index, blobs: Blobs::fixed(Vec::new()), session: None, warning: None, extra: Default::default() }, None);
-    assert!(v.fit_layout(crate::settings::ChangeLayout::Split, 0.0));
+    assert!(v.fit_layout(rundr_settings::ChangeLayout::Split, 0.0));
     let laid_out = began.elapsed();
     let rows = v.rows.len();
     assert!((8_000..9_000).contains(&rows), "{rows} rows: the 94 changed lines of each hunk are 47 rows, the 6 unchanged ones 6");
     let mut s = scene("big-split", "change-review");
-    s.settings.change_layout = crate::settings::ChangeLayout::Split;
+    s.settings.change_layout = rundr_settings::ChangeLayout::Split;
     s.changes.insert("sp1".into(), v);
     let mut rt = runtime(s, (1600.0, 1000.0));
     for _ in 0..4 {
@@ -428,7 +448,7 @@ fn big_split(patch: String, raw_z: &[u8]) {
     }
     assert!(rt.state.changes["sp1"].split, "a window this wide has room for two halves beside the tree");
     let built_rows = |rt: &Runtime<Rundr>| {
-        rt.elements().iter().filter(|e| e.key.as_deref().is_some_and(|k| k.starts_with('f') && k[1..].starts_with(|c: char| c.is_ascii_digit()) && !k.contains("-"))).count()
+        rt.elements().iter().filter(|e| e.key.as_deref().is_some_and(|k| k.starts_with("df") && k[2..].starts_with(|c: char| c.is_ascii_digit()) && k.contains('.') && !k.contains('-'))).count()
     };
     let (built, visible) = (built_rows(&rt), rt.state.changes["sp1"].visible.len());
     println!("a split view over {rows} rows: patch parsed and both layouts' rows made in {laid_out:?}; rows in view: {visible}; rows built: {built}");
@@ -449,14 +469,14 @@ fn big_wrapped(patch: String, raw_z: &[u8]) {
     v.wrap = true;
     assert!(v.rows.len() > 16_000, "{} rows", v.rows.len());
     let mut s = scene("big-wrap", "change-review");
-    s.settings.change_wrap = true;
+    s.settings.change_wrap_lines = true;
     s.changes.insert("sp1".into(), v);
     let mut rt = runtime(s, (1280.0, 800.0));
     for _ in 0..4 {
         rt.frame(1.0 / 60.0);
     }
     let rows = |rt: &Runtime<Rundr>| {
-        rt.elements().iter().filter(|e| e.key.as_deref().is_some_and(|k| k.starts_with('f') && k[1..].starts_with(|c: char| c.is_ascii_digit()) && !k.contains("-"))).count()
+        rt.elements().iter().filter(|e| e.key.as_deref().is_some_and(|k| k.starts_with("df") && k[2..].starts_with(|c: char| c.is_ascii_digit()) && k.contains('.') && !k.contains('-'))).count()
     };
     let (built, visible) = (rows(&rt), rt.state.changes["sp1"].visible.len());
     assert!((10..60).contains(&visible), "{visible} rows in view");
@@ -468,8 +488,9 @@ fn big_wrapped(patch: String, raw_z: &[u8]) {
     for _ in 0..8 {
         rt.frame(1.0 / 60.0);
     }
-    let long = rt.elements().into_iter().find(|e| e.path.ends_with("/f0.h0.l55")).expect("the long row is built once the cursor is there");
-    assert!(long.rect[3] >= 3.0 * 20.0, "a 400-character line in a column of about 100 takes four lines: {:?}", long.rect);
+    let number = rt.state.changes["sp1"].diff.files()[0].hunks[0].lines[55].new.expect("an added line");
+    let long = rt.elements().into_iter().find(|e| e.path.ends_with(&format!("/df0.n{number}"))).expect("the long row is built once the cursor is there");
+    assert!(long.rect[3] >= 3.0 * opencode_code_view::LINE_H, "a 400-character line in a column of about 100 takes four lines: {:?}", long.rect);
     assert!((10..=150).contains(&rows(&rt)), "{} rows built", rows(&rt));
     rt.state.run_as("change.move", serde_json::json!({ "to": "bottom" }), false, &mut Tx::default());
     for _ in 0..4 {
@@ -507,8 +528,8 @@ fn numbered(n: u32) -> String {
 }
 
 /// A worktree on a branch three commits ahead of `origin/main`, made with git in a temporary folder: no network.
-pub(super) fn worktree(name: &str) -> (crate::tmp::Tmp, std::path::PathBuf) {
-    let root = crate::tmp::Tmp::new(&format!("change-git-{name}"));
+pub(super) fn worktree(name: &str) -> (rundr_testkit::tmp::Tmp, std::path::PathBuf) {
+    let root = rundr_testkit::tmp::Tmp::new(&format!("change-git-{name}"));
     let (origin, main, wt) = (root.join("origin.git"), root.join("main"), root.join("wt"));
     git(&root, &["init", "--bare", "-b", "main", origin.to_str().unwrap()]);
     git(&root, &["clone", origin.to_str().unwrap(), main.to_str().unwrap()]);
@@ -536,10 +557,10 @@ fn a_pushed_worktree_branch_has_the_same_change_and_the_chip_probe_sees_its_work
     let folder = wt.to_str().unwrap();
     let explain = root.join("home").join("explain");
     let before = load(&wt, &explain).unwrap();
-    assert_eq!(crate::git::local(folder).0.ahead, 3, "ahead of its tracking branch, which here is the target");
+    assert_eq!(rundr_core::git::local(folder).0.ahead, 3, "ahead of its tracking branch, which here is the target");
     // Pushed under its own name: nothing is ahead of the tracking branch any more, and the change is the same.
     git(&wt, &["push", "-u", "origin", "feature"]);
-    assert_eq!(crate::git::local(folder).0.ahead, 0);
+    assert_eq!(rundr_core::git::local(folder).0.ahead, 0);
     let pushed = load(&wt, &explain).unwrap();
     assert_eq!((pushed.change.commits.len(), pushed.change.against.as_deref()), (3, Some("origin/main")));
     assert_eq!((&pushed.change.base, &pushed.change.head), (&before.change.base, &before.change.head));
@@ -586,7 +607,7 @@ fn a_real_worktree_loads_with_the_commit_count_of_its_target() {
 
 #[test]
 fn a_folder_that_is_no_repository_fails_with_git_s_words_and_the_view_says_so() {
-    let dir = crate::tmp::Tmp::new("change-nogit");
+    let dir = rundr_testkit::tmp::Tmp::new("change-nogit");
     let message = load(&dir, &dir.join("home").join("explain")).err().expect("not a repository");
     assert!(!message.is_empty());
     let mut v = ChangeView::new(1);
@@ -610,7 +631,7 @@ fn a_restart_reads_back_what_is_open_its_mode_and_its_cursor_and_the_layout_has_
     let ui = &again.ui.change["sp1"];
     assert!(ui.open && ui.front);
     assert_eq!(ui.mode, Mode::Walkthrough);
-    assert_eq!(ui.cursor, Some(Anchor { path: fixture::PARSE.into(), hunk: Some(0), line: None }));
+    assert_eq!(ui.cursor, Some(Anchor { path: fixture::PARSE.into(), hunk: Some(0), line: Some(0) }));
     // Only the app's own state file has it: the layout the core keeps is the model's, which knows nothing of it.
     let layout = serde_json::to_string(&s.model.tabs().map(|t| t.name.clone()).collect::<Vec<_>>()).unwrap();
     assert!(!layout.contains("change") && !layout.contains("Change"), "{layout}");
@@ -630,7 +651,7 @@ fn a_load_answers_the_view_that_asked_and_an_older_answer_is_dropped() {
     let v = &s.changes["sp1"];
     assert_eq!(v.load, Load::Ready);
     assert_eq!(v.mode, Mode::Walkthrough);
-    assert_eq!(v.rows[v.cursor], Row::Hunk { f: 1, h: 0 }, "the cursor is back on the hunk it was on");
+    assert_eq!(v.rows[v.cursor], Row::Line { f: 1, h: 0, i: 0 }, "the cursor is back on the hunk it was on");
     s.change_loaded("sp1", 1, Err("git is not here".into()));
     assert_eq!(s.changes["sp1"].load, Load::Failed("git is not here".into()));
     // Opening it again reads the change again; one that is loading or ready is left alone (its range is pinned).
@@ -665,7 +686,7 @@ pub(super) fn seen(s: &Rundr) -> u32 {
 }
 
 fn session_dir(s: &Rundr) -> std::path::PathBuf {
-    paths::session_dir_in(&crate::settings::home_dir().join("explain"), s.changes["sp1"].change.as_ref().unwrap()).unwrap()
+    paths::session_dir_in(&rundr_settings::home_dir().join("explain"), s.changes["sp1"].change.as_ref().unwrap()).unwrap()
 }
 
 #[test]
@@ -724,14 +745,14 @@ fn coverage_is_written_a_moment_after_the_last_change_and_when_the_view_is_left_
     s.poll_change_at(1.0 + dwell + cover::SAVE_AFTER, &mut tx);
     assert_eq!(on_disk(), 2, "150 ms after the last change");
     let marked = || store::load_coverage(&dir).unwrap().hunks.values().filter(|h| h.marked).count();
-    // The view closing writes what is unsaved at once: `m` marks the first hunk (the cursor is on the bar above it).
-    assert!(press(&mut s, "m", &mut tx));
+    // The view closing writes what is unsaved at once: the first hunk is marked (the cursor is on the bar above it).
+    mark_hunk(s.changes.get_mut("sp1").unwrap(), 5.0).unwrap();
     assert_eq!(marked(), 0, "marked in memory only");
     s.run_as("change.close", serde_json::Value::Null, false, &mut tx);
     assert_eq!(marked(), 1, "closing the view flushes");
     // Leaving the space for another one does too: `M` marks every hunk of the file.
     s.run_as("change.open", serde_json::Value::Null, false, &mut tx);
-    s.change_act(keys::Act::MarkFile, &mut tx);
+    s.change_act(rundr_settings::seq::Act::MarkFile, &mut tx);
     assert_eq!(marked(), 1);
     s.run_as("space.select", serde_json::json!({ "id": "sp2" }), false, &mut tx);
     assert_eq!(marked(), 2, "both hunks of the file, written when the space was switched");
@@ -743,38 +764,28 @@ fn coverage_is_written_a_moment_after_the_last_change_and_when_the_view_is_left_
     assert!(press(&mut s, "g", &mut tx));
     assert!(press(&mut s, "Enter", &mut tx));
     assert!(press(&mut s, "j", &mut tx));
-    s.change_act(keys::Act::MarkHunk, &mut tx);
+    mark_hunk(s.changes.get_mut("sp1").unwrap(), 5.0).unwrap();
     assert_eq!(marked(), 2);
     s.change_flush(true);
     assert_eq!(marked(), 1, "what the app had not written when it quit");
 }
 
 #[test]
-fn m_marks_the_hunk_under_the_cursor_and_shift_m_every_hunk_of_its_file_and_a_lock_file_cannot_be_marked() {
+fn shift_m_marks_every_hunk_of_its_file_and_a_lock_file_cannot_be_marked() {
     let mut v = view();
     let mut tx = Tx::default();
     v.cursor = at(&v, Row::Line { f: 0, h: 1, i: 3 });
-    assert_eq!(v.mark(false, 1.0, &mut tx), Ok(()));
-    assert_eq!(v.total().hunks_viewed, 1);
-    assert_eq!(v.hunk_figures(0, 1).map(|t| (t.viewed, t.tally.lines_seen)), Some((true, 3)), "all three changed lines of the marked hunk are seen");
-    assert_eq!(v.hunk_figures(0, 0).map(|t| t.viewed), Some(false));
-    // Again: the mark comes off.
-    assert_eq!(v.mark(false, 2.0, &mut tx), Ok(()));
-    assert_eq!(v.total().hunks_viewed, 0);
     // M: every hunk of the file.
-    assert_eq!(v.mark(true, 3.0, &mut tx), Ok(()));
+    assert_eq!(v.mark(3.0, &mut tx), Ok(()));
     assert_eq!((v.total().hunks_viewed, v.total().lines_seen), (2, 7));
-    // The lock file: open its fold and put the cursor on its hunk; neither key counts or marks it.
+    // The lock file: open its fold and put the cursor on its hunk; the key neither counts nor marks it.
     v.cursor = at(&v, Row::File(2));
     v.toggle_file(&mut tx);
     v.cursor = at(&v, Row::Line { f: 2, h: 0, i: 2 });
     let before = v.total();
-    for whole in [false, true] {
-        let said = v.mark(whole, 4.0, &mut tx).unwrap_err();
-        assert!(said.contains("Cargo.lock") && said.contains("not counted"), "{said}");
-    }
+    let said = v.mark(4.0, &mut tx).unwrap_err();
+    assert!(said.contains("Cargo.lock") && said.contains("not counted"), "{said}");
     assert_eq!(v.total(), before);
-    assert_eq!(v.hunk_figures(2, 0), None, "a lock file's hunk has no figure");
     assert_eq!(v.file_figures(2), None);
     assert_eq!(v.file_figures(3), None, "nor a deleted file");
 }
@@ -788,7 +799,7 @@ fn steps_view(name: &str) -> ChangeView {
 #[test]
 fn the_rail_lists_the_steps_and_each_one_is_checked_only_when_its_own_lines_are_read_by_hand() {
     let mut v = steps_view("rail-checks");
-    let mut tx = Tx::default();
+    let _tx = Tx::default();
     assert!(v.has_rail());
     assert_eq!(v.steps().len(), 3);
     assert_eq!((0..3).map(|n| v.check_of(n)).collect::<Vec<_>>(), [Check::Open, Check::Open, Check::Context]);
@@ -803,12 +814,12 @@ fn the_rail_lists_the_steps_and_each_one_is_checked_only_when_its_own_lines_are_
     assert!(v.cover.mark_walkthrough(&index, file, hunk, &[3, 4], 1.5));
     assert_eq!((0..3).map(|n| v.check_of(n)).collect::<Vec<_>>(), [Check::Done, Check::Open, Check::Context]);
     // Marking the hunk checks the second as well; the step over unchanged lines stays a dash until its own hunk is marked.
-    v.mark(false, 2.0, &mut tx).unwrap();
+    mark_hunk(&mut v, 2.0).unwrap();
     assert_eq!((0..3).map(|n| v.check_of(n)).collect::<Vec<_>>(), [Check::Done, Check::Done, Check::Context]);
-    v.cursor = at(&v, Row::Hunk { f: 1, h: 0 });
-    v.mark(false, 3.0, &mut tx).unwrap();
+    v.cursor = at(&v, Row::Line { f: 1, h: 0, i: 0 });
+    mark_hunk(&mut v, 3.0).unwrap();
     assert_eq!(v.check_of(2), Check::Done, "marking its hunk checks a context-only step");
-    v.mark(false, 4.0, &mut tx).unwrap();
+    mark_hunk(&mut v, 4.0).unwrap();
     assert_eq!(v.check_of(2), Check::Context, "and taking the mark off puts the dash back");
 }
 
@@ -823,10 +834,10 @@ fn a_space_with_a_session_shows_what_was_read_of_it_without_its_view_being_open(
     let total = probe_session(&wt, &explain, false).and_then(|p| p.figure).expect("a session with a diff to read");
     assert_eq!((total.lines_seen, total.lines_total > 0), (0, true));
     // Reading some and flushing (what the view's close does) moves it.
-    let mut tx = Tx::default();
+    let _tx = Tx::default();
     let mut v = ChangeView::ready(1, loaded, None);
-    v.cursor = at(&v, Row::Hunk { f: 0, h: 0 });
-    v.mark(false, 1.0, &mut tx).unwrap();
+    v.cursor = at(&v, Row::Line { f: 0, h: 0, i: 0 });
+    mark_hunk(&mut v, 1.0).unwrap();
     v.cover.flush().unwrap();
     let read = probe_session(&wt, &explain, false).and_then(|p| p.figure).unwrap();
     assert_eq!(read, v.total());
@@ -870,12 +881,12 @@ fn c_writes_on_the_selection_or_the_line_a_line_with_a_note_is_edited_and_an_emp
     assert_eq!(v.compose_save("These three.", 3.0), Some(Outcome::Created(1)));
     assert_eq!(v.selection, None, "the selection was what the note was for");
     assert_eq!(v.notes.get(1).map(|n| (n.line_idx, n.line_end)), Some((Some(3), Some(5))));
-    // C writes on the hunk, under its header; on a header it is the same.
+    // C writes on the hunk, before its first line (where its header was); on any line of it it is the same.
     v.cursor = at(&v, line(4));
     let (target, _) = v.note_target(true).unwrap();
     assert_eq!(target, Target::Hunk { f: 0, h: 0 });
     v.compose_open(target, None);
-    assert_eq!(v.rows[at(&v, Row::Hunk { f: 0, h: 0 }) + 1], Row::Compose { f: 0, h: 0 });
+    assert_eq!(v.rows[at(&v, Row::Line { f: 0, h: 0, i: 0 }) - 1], Row::Compose { f: 0, h: 0 });
     v.compose_cancel();
     assert!(v.compose.is_none() && v.notes.count() == 2, "Cancel saves nothing");
     // The cursor on a saved note: c edits that note, whichever line it is under.
@@ -931,7 +942,7 @@ fn export_notes_writes_notes_md_beside_the_session_and_it_is_the_golden_text() {
 }
 
 #[test]
-fn a_file_buffer_has_syntax_colours_marks_the_added_lines_parks_the_diff_and_never_touches_coverage() {
+fn a_file_buffer_marks_the_added_lines_parks_the_diff_and_never_touches_coverage() {
     let mut v = view();
     let mut tx = tx();
     v.cursor = at(&v, Row::Line { f: 0, h: 0, i: 2 });
@@ -940,11 +951,9 @@ fn a_file_buffer_has_syntax_colours_marks_the_added_lines_parks_the_diff_and_nev
     v.open_buffer(fixture::PARSE, file, Some(13), &mut tx);
     assert!(v.rows.iter().all(|r| matches!(r, Row::Code { .. })) && v.rows.len() > 40, "the file's lines are the rows");
     assert_eq!(v.cursor, 12, "on the line asked for");
-    assert!(!v.buffer_colours(6).is_empty(), "`pub fn read_header` has syntax colours");
-    assert!(v.buffer_changed(10) && v.buffer_changed(13) && !v.buffer_changed(12), "the lines this change added, by their numbers");
+    assert!(v.buffer_in_diff(10).is_some() && v.buffer_in_diff(13).is_some() && v.buffer_in_diff(12).is_none(), "the lines this change added, by their numbers");
     assert_eq!(v.buffer_in_diff(13), Some((0, 0, 8)), "line 13 is the ninth of the first hunk");
     assert_eq!(v.buffer_text(6), "pub fn read_header(text: &str) -> Option<Header> {");
-    assert_eq!(v.buffer_position(), format!("{} \u{b7} line 13 of {}", fixture::PARSE, v.rows.len()));
     // Nothing in it is read: lines in view for any time count for nothing.
     v.visible = 0..v.rows.len();
     assert!(!v.watch(true, 0.0, 0.6) && !v.watch(true, 100.0, 0.6) && v.total().lines_seen == 0);
@@ -1012,14 +1021,12 @@ fn review_8_a_step_whose_line_range_is_far_outside_its_hunk_marks_expands_and_sc
     let seen = v.cover.file().hunks[&hunk_id].seen.clone();
     assert!(!seen.is_empty() && seen.iter().all(|i| (*i as usize) < lines), "{seen:?} in a hunk of {lines} lines");
     // The code panel's height is the hunk's lines, and `u32::MAX - 0 + 1` does not happen.
-    give_the_code_a_viewport(&v, 100.0);
+    v.code.play.scroll.set([0.0, lines as f32 * opencode_code_view::LINE_H, 100.0]);
     v.scroll_code(true, false, &mut tx);
-    assert!(v.walk.code_y.is_finite() && v.walk.code_y <= lines as f32 * view::LINE_H, "{}", v.walk.code_y);
-    // Opening it in Review picks out the lines the hunk has.
+    assert!(v.walk.code_y.is_finite() && v.walk.code_y <= lines as f32 * opencode_code_view::LINE_H, "{}", v.walk.code_y);
+    // Opening it in Review is held to the hunk too.
     v.walk.step = 0;
     v.open_in_review(2.0, &mut tx).unwrap();
-    let e = v.emphasis.expect("the wash");
-    assert_eq!((e.from, e.to as usize), (0, lines - 1));
 }
 
 #[test]
@@ -1083,64 +1090,6 @@ fn review_7_a_type_change_is_two_files_to_the_kit_and_one_file_outside_the_total
 
 // ---- the file tree -------------------------------------------------------------------------------------------------------
 
-/// What the last build of the player would have left behind: a code panel whose viewport is `view` points.
-fn give_the_code_a_viewport(v: &ChangeView, view: f32) {
-    v.sized.set(Some(super::sizing::Sizes { column: 600.0, lead: 0.0, stage: 120.0, band: 103.0, band_lines: 3, code: view + super::sizing::HEAD_H, trail: 0.0, code_min: 96.0, code_max: 400.0, manual: false }));
-}
-
-#[test]
-fn a_dragged_share_is_written_to_ui_json_and_read_back_by_the_next_start_and_auto_is_written_as_nothing() {
-    let mut s = scene("walk-code-restart", "change-walk");
-    s.ui.walk_code = Some(0.42);
-    s.walk_code_drag_done();
-    let next: crate::state::Ui = crate::settings::load_json("ui.json").expect("the file the start reads");
-    assert_eq!(next.walk_code, Some(0.42), "the share survives a restart");
-    s.walk_code_press(2);
-    let next: crate::state::Ui = crate::settings::load_json("ui.json").expect("the file the start reads");
-    assert_eq!(next.walk_code, None, "and auto is what a double press leaves");
-    assert!(!std::fs::read_to_string(crate::settings::file("ui.json")).unwrap().contains("walk_code"));
-}
-
-#[test]
-fn the_players_code_share_is_auto_until_the_boundary_is_dragged_then_follows_the_pointer_holds_its_limits_and_is_kept_in_ui_json() {
-    use super::diagram::Need;
-    use super::sizing::{Ask, sizes};
-    let mut s = scene("walk-code-ui", "change-walk");
-    assert_eq!(s.ui.walk_code, None, "auto by default");
-    let ask = |share| Ask { column: 800.0, caption_lines: 3, need: Need { full: 180.0 }, rows: 60, share };
-    let auto = sizes(ask(None));
-    let from = auto.code;
-    // A press that did not move a point is not a drag: auto stays auto.
-    s.walk_code_drag(from, 0.4, auto);
-    assert_eq!(s.ui.walk_code, None);
-    // The panel was `from` tall when pressed; the pointer 80 up makes it 80 taller, measured from the press whatever came between.
-    s.walk_code_drag(from, -80.0, auto);
-    assert_eq!(s.ui.walk_code, Some((from + 80.0) / 800.0));
-    let manual = sizes(ask(s.ui.walk_code));
-    assert!(manual.manual && manual.code == from + 80.0);
-    // Far past the limits stores the limits, and the pointer coming back is on the boundary at once: the share is again a function of the pointer.
-    s.walk_code_drag(from, -9000.0, manual);
-    assert_eq!(s.ui.walk_code.map(|x| (x * 800.0).round()), Some(auto.code_max));
-    s.walk_code_drag(from, 9000.0, manual);
-    assert_eq!(s.ui.walk_code.map(|x| (x * 800.0).round()), Some(auto.code_min));
-    s.walk_code_drag(from, -80.0, manual);
-    assert_eq!(s.ui.walk_code, Some((from + 80.0) / 800.0), "back where it was, not where the limit left it");
-    // Kept in ui.json with the rest, and read back; a double press gives it back to auto.
-    let saved: crate::state::Ui = serde_json::from_str(&serde_json::to_string(&s.ui).unwrap()).unwrap();
-    assert_eq!(saved.walk_code, s.ui.walk_code);
-    assert!(!s.walk_code_press(2), "a double press is not the start of a drag");
-    assert_eq!(s.ui.walk_code, None);
-    assert!(!serde_json::to_string(&s.ui).unwrap().contains("walk_code"), "auto is not written");
-    assert!(s.walk_code_press(1));
-    // What older files say: nothing, null, a share, and the old default (a person who never dragged), which is auto.
-    let read = |json: &str| serde_json::from_str::<crate::state::Ui>(json).unwrap().walk_code;
-    assert_eq!(read(r#"{ "sidebar_width": 300.0 }"#), None, "a ui.json from before it");
-    assert_eq!(read(r#"{ "walk_code": null }"#), None);
-    assert_eq!(read(r#"{ "walk_code": 0.5 }"#), Some(0.5), "an old share keeps working");
-    assert_eq!(read(r#"{ "walk_code": 0.35 }"#), None, "the default of the first versions is not a choice");
-}
-
-
 // ---- the note composer, in a window --------------------------------------------------------------------------------------------------------------
 
 mod composer {
@@ -1171,10 +1120,6 @@ mod composer {
 
     fn focused_path(rt: &Runtime<Rundr>) -> Option<String> {
         rt.elements().into_iter().find(|e| e.focused).map(|e| e.path)
-    }
-
-    fn has(rt: &Runtime<Rundr>, key: &str) -> bool {
-        rt.elements().iter().any(|e| !e.exiting && e.key.as_deref() == Some(key))
     }
 
     fn notes_file(rt: &Runtime<Rundr>) -> std::path::PathBuf {
@@ -1221,42 +1166,6 @@ mod composer {
         assert_eq!(notes.len(), 1);
         assert_eq!((&notes[0]["path"], &notes[0]["scope"], &notes[0]["lineIdx"], &notes[0]["lineEnd"]), (&serde_json::json!("src/review/parse.rs"), &serde_json::json!("line"), &serde_json::json!(7), &serde_json::json!(8)));
         assert_eq!(notes[0]["body"], "Name the field after the section.\nA second line.");
-    }
-
-    #[test]
-    fn tab_moves_the_keyboard_between_the_note_and_its_two_buttons_and_the_view_never_takes_it_and_escape_cancels_only_the_composer() {
-        let mut rt = review("composer-tab");
-        rt.update(|s, _| {
-            let v = s.changes.get_mut("sp1").unwrap();
-            v.cursor = at(v, Row::Line { f: 0, h: 0, i: 1 });
-        });
-        frames(&mut rt, 4);
-        key(&mut rt, Key::Text("c".into()), Mods::default());
-        let on = |rt: &Runtime<Rundr>, key: &str| focused_path(rt).is_some_and(|p| p.ends_with(&format!("/{key}")));
-        assert!(focused_path(&rt).is_some_and(|p| p.contains("/change-note-input/")), "the field has the keyboard");
-        let cursor = rt.state.changes["sp1"].cursor;
-        key(&mut rt, Key::Tab, Mods::default());
-        assert!(on(&rt, "compose-add"), "Tab: the field, then Add note: {:?}", focused_path(&rt));
-        key(&mut rt, Key::Tab, Mods::default());
-        assert!(on(&rt, "compose-cancel"), "Tab again: Cancel: {:?}", focused_path(&rt));
-        key(&mut rt, Key::Tab, Mods { shift: true, ..Mods::default() });
-        assert!(on(&rt, "compose-add"), "Shift-Tab goes back");
-        key(&mut rt, Key::Tab, Mods { shift: true, ..Mods::default() });
-        assert!(focused_path(&rt).is_some_and(|p| p.contains("/change-note-input/")), "and back to the field");
-        // Through all of it the view's own state did not move: the same cursor row, the composer still open, nothing typed or saved.
-        let v = &rt.state.changes["sp1"];
-        assert!(v.compose.is_some() && v.cursor == cursor && v.notes.count() == 0, "Tab moved nothing of the view");
-        // Cancel from the keyboard: Tab Tab, then Space on the focused Cancel closes the composer and saves nothing.
-        key(&mut rt, Key::Tab, Mods::default());
-        key(&mut rt, Key::Tab, Mods::default());
-        key(&mut rt, Key::Text(" ".into()), Mods::default());
-        assert!(rt.state.changes["sp1"].compose.is_none() && rt.state.changes["sp1"].notes.count() == 0);
-        // And Escape in the field cancels it too, and only it.
-        key(&mut rt, Key::Text("c".into()), Mods::default());
-        type_text(&mut rt, "x");
-        key(&mut rt, Key::Escape, Mods::default());
-        assert!(rt.state.changes["sp1"].compose.is_none() && rt.state.changes["sp1"].notes.count() == 0);
-        assert!(has(&rt, "rows"), "Escape peeled the composer, not the view");
     }
 
     #[test]

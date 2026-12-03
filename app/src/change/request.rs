@@ -4,7 +4,7 @@
 
 use crate::requests::targets_elsewhere;
 use crate::state::Rundr;
-use super::layout::{control, space};
+use rundr_ui::layout::{control, space};
 use rune::{Cursor, El, Tx, row, text};
 use rune_kit::Kit;
 use rundr_explain::forge::{self, RequestInfo};
@@ -35,7 +35,7 @@ pub fn link(s: &Rundr, space: &str, k: &Kit) -> Option<El> {
             .label(format!("Open {words} in the browser"))
             .child(label)
             .on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.run("request.open", json!({ "space": opening }), tx));
-        crate::views::tip(link, &request_tip(info, super::overview_view::checks_tip(Some(info), s.request_details_of(space)).as_deref()))
+        rundr_ui::widgets::tip(link, &request_tip(info, super::overview_view::checks_tip(Some(info), s.request_details_of(space)).as_deref()))
     };
     let Some(said) = failing_words(s, space, info) else { return Some(number) };
     let chip = row()
@@ -50,20 +50,8 @@ pub fn link(s: &Rundr, space: &str, k: &Kit) -> Option<El> {
         .label(format!("{said}: show the checks"))
         .child(text(said).font(k.ty.small_medium).color(c.danger.fg).single_line().a11y_hidden())
         .on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.run("change.overview", json!({ "section": "checks" }), tx));
-    let chip = super::view::leaves_keys(crate::views::tip(chip, "Show the failing checks"));
+    let chip = rundr_ui::buttons::leaves_keys(rundr_ui::widgets::tip(chip, "Show the failing checks"));
     Some(row().key("change-request-group").center_y().child(number).child(text("\u{b7}").font(k.ty.small_medium).color(c.text_faint).single_line().a11y_hidden()).child(chip))
-}
-
-/// How wide [`link`] takes in the header's row, in points (0 for a space with none): what the header budgets the name group's room with.
-/// The number's 4 pt padding either side less the 4 pt it hangs out to the left (its text is on the line, SPEC §4), and for failing checks the dot and the chip's own padding.
-pub fn link_width(s: &Rundr, space: &str, k: &Kit) -> f32 {
-    let Some(info) = s.request_info(space) else { return 0.0 };
-    let width = |words: &str| rune::text::measure(words, &[], k.ty.small_medium, None).0;
-    let number = width(&forge::reference(info)) + 2.0 * space::XS - space::XS;
-    match failing_words(s, space, info) {
-        Some(said) => number + width("\u{b7}") + width(&said) + 2.0 * space::XS,
-        None => number,
-    }
 }
 
 /// What the chip after the request's number says (`1 failing`, "failing" before the checks were read), or none where no check fails.

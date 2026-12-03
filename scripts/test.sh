@@ -14,6 +14,7 @@
 # Which tests are `slow`: a test whose path has a module named `slow` in it (`stories::smoke_tests::slow::smoke_scenes_3`, `slow::idle::...`). The fast tier skips `slow::` by name, so a
 # test that starts a process of `rundr` or waits is put in a `slow` module; there is no attribute to forget. Cargo arguments after the tier (`-j 2`, `-p rundr`) go to every cargo call.
 # `TEST_TMP_BASE` (default /var/tmp) is where the fresh TMPDIR is made: never the small /tmp tmpfs. Needs bash, cargo and node (the guardrails).
+# Everything the script starts (clippy in the background, cargo, and what they start) is recorded (`scripts/procs.sh`) and stopped when it ends: done, failed, Ctrl-C or TERM.
 set -u
 cd "$(dirname "${BASH_SOURCE[0]}")/.." || exit 2
 
@@ -44,12 +45,12 @@ base=${TEST_TMP_BASE:-/var/tmp}
 root=$(mktemp -d "$base/rundr-test.XXXXXX") || exit 2
 tmp=$root/tmp
 mkdir "$tmp" || exit 2
+# shellcheck source=procs.sh
+. scripts/procs.sh
 lint_pid=""
-cleanup() {
-  [ -n "$lint_pid" ] && kill "$lint_pid" 2>/dev/null
-  rm -rf "$root"
-}
-trap cleanup EXIT
+cleanup() { rm -rf "$root"; }
+# Whatever this script started (clippy in the background, cargo and everything under them) is stopped when it ends: done, failed or interrupted.
+procs_guard cleanup
 
 started=$(date +%s)
 parts=()
@@ -70,22 +71,19 @@ fi
 
 if [ "$tier" = gate ] && [ "$serial" != 1 ]; then
   # Clippy on its own target folder, started now, so the tests' build and run do not wait for it.
-  (
-    CARGO_TARGET_DIR=target/clippy scripts/lint.sh ${cargo_args[@]+"${cargo_args[@]}"} >"$root/lint.log" 2>&1
-    echo $? >"$root/lint.rc"
-  ) &
-  lint_pid=$!
+  track_bg bash -c 'CARGO_TARGET_DIR=target/clippy scripts/lint.sh "$@" >"$0/lint.log" 2>&1; echo $? >"$0/lint.rc"' "$root" ${cargo_args[@]+"${cargo_args[@]}"}
+  lint_pid=$tracked
 fi
 
 # Built with the ordinary TMPDIR: the compiler's own scratch files are not the tests'. Then run with TMPDIR at the fresh folder: every test makes its folders through the temp dir.
-if ! cargo test "${packages[@]}" ${select[@]+"${select[@]}"} --no-fail-fast --no-run ${cargo_args[@]+"${cargo_args[@]}"} >"$root/build.log" 2>&1; then
+if ! track cargo test "${packages[@]}" ${select[@]+"${select[@]}"} --no-fail-fast --no-run ${cargo_args[@]+"${cargo_args[@]}"} >"$root/build.log" 2>&1; then
   tail -40 "$root/build.log" >&2
   say FAIL tests "the build failed"
   echo "$tier: FAILED in $(($(date +%s) - started)) s"
   exit 1
 fi
 run_started=$(date +%s)
-TMPDIR=$tmp cargo test "${packages[@]}" ${select[@]+"${select[@]}"} --no-fail-fast ${cargo_args[@]+"${cargo_args[@]}"} ${filter[@]+"${filter[@]}"} >"$root/test.log" 2>&1
+TMPDIR=$tmp track cargo test "${packages[@]}" ${select[@]+"${select[@]}"} --no-fail-fast ${cargo_args[@]+"${cargo_args[@]}"} ${filter[@]+"${filter[@]}"} >"$root/test.log" 2>&1
 test_rc=$?
 passed=$(grep '^test result:' "$root/test.log" | awk '{p += $4} END {print p + 0}')
 failed_n=$(grep '^test result:' "$root/test.log" | awk '{f += $6} END {print f + 0}')
@@ -128,6 +126,7 @@ if [ "$tier" = gate ]; then
     echo $? >"$root/lint.rc"
   else
     wait "$lint_pid" 2>/dev/null
+    untrack "$lint_pid"
   fi
   lint_pid=""
   if [ "$(cat "$root/lint.rc" 2>/dev/null)" = 0 ]; then

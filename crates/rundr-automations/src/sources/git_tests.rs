@@ -1,6 +1,6 @@
 //! The git-events machine: every state against every look.
 
-use crate::machine_table::{self, Spec, outcome};
+use rundr_testkit::machine_table::{self, Spec, outcome};
 use crate::sources::git::{Effect, Event, Facts, State, step};
 
 fn facts(target: Option<&str>, sha: Option<&str>, behind: Option<u32>, dirty: u32) -> Facts {

@@ -237,7 +237,7 @@ fn rg_stops_at_the_match_limit_and_a_slow_one_is_ended_by_cancel() {
     assert_eq!((found.len(), done.truncated), (25, true));
     // A program that prints nothing and does not end.
     let slow = temp_dir();
-    let program = fake_rg(&slow.path, "sleep 30");
+    let program = fake_rg(&slow.path, "exec sleep 30");
     find::set_rg(Some(RgSeam::At(program)));
     let cancel = Cancel::new();
     let flag = cancel.clone();
@@ -255,7 +255,7 @@ fn rg_stops_at_the_match_limit_and_a_slow_one_is_ended_by_cancel() {
 #[test]
 fn rg_that_runs_out_of_time_has_its_matches_kept_and_the_search_called_cut() {
     let scripts = temp_dir();
-    let program = fake_rg(&scripts.path, r#"printf '{"type":"match","data":{"path":{"text":"./a.txt"},"lines":{"text":"zqx\\n"},"line_number":1,"submatches":[{"match":{"text":"zqx"},"start":0,"end":3}]}}\n'; sleep 30"#);
+    let program = fake_rg(&scripts.path, r#"printf '{"type":"match","data":{"path":{"text":"./a.txt"},"lines":{"text":"zqx\\n"},"line_number":1,"submatches":[{"match":{"text":"zqx"},"start":0,"end":3}]}}\n'; exec sleep 30"#);
     let _seam = seam(RgSeam::At(program));
     let work = temp_dir();
     let mut found = Vec::new();

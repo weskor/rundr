@@ -1,17 +1,17 @@
 # module | its transition-table test | note: the state machines (docs/architecture.md, "Explicit state machines"). Each exports a State (or Phase, or Nav), a pub enum Event
-# and a pub fn step, and its table test lists every state against every event (app/src/machine_table.rs). A module with an enum Event and a fn step that is not here fails.
+# and a pub fn step, and its table test lists every state against every event (crates/rundr-testkit/src/machine_table.rs). A module with an enum Event and a fn step that is not here fails.
 app/src/nav.rs | app/src/nav/table_tests.rs | the back and forward history (Nav)
 app/src/drag/machine.rs | app/src/drag/table_tests.rs | dragging a tab or a pane
-app/src/toolbox/tips.rs | app/src/toolbox/tips/table_tests.rs | the tips' pacing (Phase and History)
-app/src/toolbox/dictation/machine.rs | app/src/toolbox/dictation/machine/table_tests.rs | dictation (Phase)
+crates/features/tips/src/lib.rs | crates/features/tips/src/table_tests.rs | the tips' pacing (Phase and History)
+crates/features/dictation/src/machine.rs | crates/features/dictation/src/machine/table_tests.rs | dictation (Phase)
 app/src/narrow/machine.rs | app/src/narrow/machine_tests.rs | the narrow window and its sidebar drawer
-app/src/settings_page/recorder.rs | app/src/settings_page/recorder_tests.rs | the shortcut recorder and its line
-app/src/settings_page/lit.rs | app/src/settings_page/lit_tests.rs | the wash behind a revealed Settings row
-app/src/settings_page/scroll.rs | app/src/settings_page/scroll_tests.rs | the scroll the Settings page owes a row
+crates/features/settings/src/recorder.rs | crates/features/settings/src/recorder_tests.rs | the shortcut recorder and its line
+crates/features/settings/src/lit.rs | crates/features/settings/src/lit_tests.rs | the wash behind a revealed Settings row
+crates/features/settings/src/scroll.rs | crates/features/settings/src/scroll_tests.rs | the scroll the Settings page owes a row
 app/src/change/notices/popover.rs | app/src/change/notices/popover_tests.rs | the Changes view's notices popover
 app/src/change/refresh/drift.rs | app/src/change/refresh/drift_tests.rs | a view's pinned range against the repository's (a look, a refresh)
 app/src/machine_add/target.rs | app/src/machine_add/target_tests.rs | one machine being added
-app/src/files/pass.rs | app/src/files/pass_tests.rs | when the Files pane looks at the disk again
+crates/features/files/src/pass.rs | crates/features/files/src/pass_tests.rs | when the Files pane looks at the disk again
 app/src/requests/phase.rs | app/src/requests/phase_tests.rs | how a space's polls are going: back-off, and given up after 8 hard failures
 app/src/overlay/machine.rs | app/src/overlay/machine_tests.rs | the window's overlays: what is open, in what order, and where the keyboard goes when each closes
 app/src/change/generate/machine.rs | app/src/change/generate/machine_tests.rs | making a walkthrough: starting, running (stopping), what a run left (summary, kept, failed); one per view
@@ -23,6 +23,6 @@ crates/rundr-automations/src/run.rs | crates/rundr-automations/src/run_tests.rs 
 crates/rundr-automations/src/deliver.rs | crates/rundr-automations/src/deliver_tests.rs | a delivery, an automation's (a message a minute, quiet while you type, join, wait, check the report and screen, type, confirm, press Enter, start an agent) and a person's own send (the same checks, then type or ask what to do: copy, type anyway, cancel)
 crates/rundr-automations/src/sources/agent.rs | crates/rundr-automations/src/sources/agent_tests.rs | an agent's events: stopped, needs input, idle for minutes
 crates/rundr-automations/src/sources/git.rs | crates/rundr-automations/src/sources/git_tests.rs | a checkout's git events: target moved, behind, tree dirty or clean
-app/src/autopage/mode.rs | app/src/autopage/mode_tests.rs | what the Automations page is doing: browsing, editing, asking to discard, delete, run now, show an output, forget a workspace, resume one that presses Enter
-app/src/autopage/mark.rs | app/src/autopage/mark_tests.rs | the mark an automation leaves on a terminal: a typed line that waits, a sent one, cleared by the person
+crates/features/automations-ui/src/mode.rs | crates/features/automations-ui/src/mode_tests.rs | what the Automations page is doing: browsing, editing, asking to discard, delete, run now, show an output, forget a workspace, resume one that presses Enter
+crates/features/automations-ui/src/mark.rs | crates/features/automations-ui/src/mark_tests.rs | the mark an automation leaves on a terminal: a typed line that waits, a sent one, cleared by the person
 crates/rundr-ui/src/tab_preview.rs | crates/rundr-ui/src/tab_preview_tests.rs | a tab's hover card: waiting for the pointer to rest, shown, a streak after the card goes, kept away until the pointer returns

@@ -6,8 +6,8 @@
 use crate::change::ChangeView;
 use crate::change::commits::Source;
 use crate::change::rows::Row;
-use crate::open_in::menu::{COPY, DELETED, InPane, NOT_THERE, Place, add, pick};
-use crate::open_in::{Choice, OpenInHost, Target};
+use rundr_feature_open_in::menu::{COPY, DELETED, InPane, NOT_THERE, Place, add, pick};
+use rundr_feature_open_in::{Choice, OpenInHost, Target};
 use crate::state::Rundr;
 use opencode_ui::popup::Menu;
 use rune::Tx;
@@ -15,38 +15,34 @@ use rune_kit::diff::{FileDiff, FileStatus, Hunk, LineKind};
 use std::path::Path;
 
 impl OpenInHost for Rundr {
-    fn open_in_settings(&self) -> (&str, &str) {
-        (&self.settings.open_in, &self.settings.open_in_custom)
-    }
-
     fn open_in_pane(&mut self, at: &InPane, tx: &mut Tx) -> Result<(), String> {
-        self.files_open_path(&at.space, &at.path, at.line, false, false, tx)
+        rundr_feature_files::files_open_path(self, &at.space, &at.path, at.line, false, false, tx)
     }
 }
 
 impl Rundr {
     /// Opens `target` with `choice`, through the launcher. A program that cannot be started is a toast with the reason (and "Copy details"); nothing waits.
     pub fn open_in_run(&mut self, choice: Choice, target: &Target) {
-        crate::open_in::menu::run(self, choice, target);
+        rundr_feature_open_in::menu::run(self, choice, target);
     }
 
     /// The command `app.open_in`: opens what the window is on in `with` (an editor's id, `custom`, `files`, or the preferred editor). The error says why not.
     pub fn open_in_command(&mut self, with: Option<&str>) -> Result<(), String> {
         let place = self.open_in_here();
-        crate::open_in::menu::command(self, place, with)
+        rundr_feature_open_in::menu::command(self, place, with)
     }
 }
 
 /// Where a press in the Changes view is: a row of the diff or the buffer, or a file or folder of the tree.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Spot {
-    /// A row of the `next` view's code view, by its key (`df3.n12`: line 12 of the new text of the fourth file).
+    /// A row of the Changes view's code view, by its key (`df3.n12`: line 12 of the new text of the fourth file).
     Key(String),
     /// A row of the view (a file's header, a hunk, a line, a line of the buffer), by its index.
     Row(usize),
     /// A file or folder of the tree, by its path in the repository.
     Path(String),
-    /// A file's header in the `next` view, by its number in the diff.
+    /// A file's header in the Changes view, by its number in the diff.
     File(usize),
 }
 
@@ -88,7 +84,7 @@ impl Rundr {
         let mut place = self.changes.get(space)?.open_in_place(spot)?;
         // A file of this space's folder can also be opened in the Files pane.
         if let Target::File { path, line } = &place.target
-            && let Some(rel) = self.files_rel_of(space, Path::new(path))
+            && let Some(rel) = rundr_feature_files::files_rel_of(self, space, Path::new(path))
         {
             place.pane = Some(InPane { space: space.to_owned(), path: rel, line: *line });
         }
@@ -193,15 +189,14 @@ impl ChangeView {
             }
             Spot::Row(i) => match self.row(*i)? {
                 Row::Code { no } => (self.buffer.as_ref()?.path.clone(), Some(no), false, false),
-                Row::HiddenTests { .. } => return None,
                 row => {
                     let file = self.diff.files().get(row.file())?;
                     let line = match row {
                         Row::File(_) | Row::Note(_) | Row::Bar { .. } => file_line(file),
-                        Row::Hunk { h, .. } | Row::Ws { h, .. } | Row::Saved { h, .. } | Row::Thread { h, .. } | Row::Compose { h, .. } => file.hunks.get(h as usize).map(hunk_line),
+                        Row::Ws { h, .. } | Row::Saved { h, .. } | Row::Thread { h, .. } | Row::Compose { h, .. } => file.hunks.get(h as usize).map(hunk_line),
                         Row::Line { h, i, .. } => file.hunks.get(h as usize).map(|hunk| new_line(hunk, i as usize)),
                         Row::Ctx { new, .. } => Some(new),
-                        Row::Code { .. } | Row::HiddenTests { .. } => None,
+                        Row::Code { .. } => None,
                     };
                     (file.path().to_owned(), line, false, file.status == FileStatus::Deleted)
                 }
@@ -259,7 +254,7 @@ pub fn changes(s: &mut Rundr, spot: Spot, at: [f32; 2], tx: &mut Tx) {
     });
 }
 
-/// [`changes`] for what is under a right-click on the `next` view's code (the diff's lines and the buffer's): the line it is on, by the key of the row the
+/// [`changes`] for what is under a right-click on the Changes view's code (the diff's lines and the buffer's): the line it is on, by the key of the row the
 /// code view gave it; a press on nothing that has a line is on the cursor's.
 pub fn at_pointer(at: [f32; 2], tx: &mut Tx) {
     tx.element_at(at[0], at[1], move |s: &mut Rundr, picked: Option<rune::Picked>, tx: &mut Tx| {

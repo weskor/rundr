@@ -1,8 +1,13 @@
-//! What a feature lists itself in: its commands and its palette entries, from its own `register(&mut Registry)` function. The window builds one [`Registry`] at start-up,
-//! calls each feature's `register`, and reads the command table and the palette from it, so adding a feature adds no line to a table of the window.
+//! What a feature lists itself in: its commands, its palette entries, its scenes and stories and its `look.sh` area, from its own `register` function. The window builds one
+//! [`Registry`] at start-up, calls each feature's `register`, and reads the command table, the palette, the scene and story lists and the areas from it, so adding a feature
+//! adds no line to a table of the window.
 //!
 //! `scripts/guardrails.sh tables-check` reads the `register` functions of `crates/features/*` as text, as it reads the window's own tables: a command is a
-//! `r.command(cmd("name", &[…], "about"))` (or `unkeyed(…)`, `internal(…)`) and a palette entry a `r.palette("Title", "action", Some("after"))`.
+//! `r.command(cmd("name", &[…], "about"))` (or `unkeyed(…)`, `internal(…)`), a palette entry a `r.palette("Title", "action", Some("after"))` and a scene
+//! `r.scene("name", build)`.
+//!
+//! The registry is generic over the window's state type `H` (a scene is a `fn(&mut H)`, a feature's builds are written over its own host traits and registered as `build::<H>`)
+//! and over the kind of story `S` the UI foundation defines (`rundr_ui::story::Story`), which the kernel, with no UI in it, only carries.
 
 use crate::command::Command;
 
@@ -16,14 +21,38 @@ pub struct PaletteEntry {
     pub after: Option<&'static str>,
 }
 
-#[derive(Default)]
-pub struct Registry {
-    commands: Vec<Command>,
-    palette: Vec<PaletteEntry>,
+/// An area of the window for `scripts/look.sh`: which scenes and stories show it, and which files change what it looks like (`rundr --list-areas`).
+#[derive(Clone, Copy, Debug)]
+pub struct Area {
+    pub name: &'static str,
+    pub about: &'static str,
+    /// Changing a file under one of these selects the area for `look.sh --changed`.
+    pub paths: &'static [&'static str],
+    /// The scenes the area shows: a name is exact, or has `*` for any run of characters. A scene belongs to the first area (in registration order) that names it.
+    pub scenes: &'static [&'static str],
+    /// The groups of `Story::group` the area shows.
+    pub stories: &'static [&'static str],
 }
 
-impl Registry {
-    pub fn new() -> Registry {
+/// A scene: a name and the function that puts the window's state in it.
+pub type Scene<H> = (&'static str, fn(&mut H));
+
+pub struct Registry<H, S = ()> {
+    commands: Vec<Command>,
+    palette: Vec<PaletteEntry>,
+    scenes: Vec<Scene<H>>,
+    stories: Vec<S>,
+    areas: Vec<Area>,
+}
+
+impl<H, S> Default for Registry<H, S> {
+    fn default() -> Self {
+        Registry { commands: Vec::new(), palette: Vec::new(), scenes: Vec::new(), stories: Vec::new(), areas: Vec::new() }
+    }
+}
+
+impl<H, S> Registry<H, S> {
+    pub fn new() -> Self {
         Registry::default()
     }
 
@@ -39,14 +68,42 @@ impl Registry {
         self
     }
 
+    /// Lists a scene (`rundr --scene NAME`).
+    pub fn scene(&mut self, name: &'static str, build: fn(&mut H)) -> &mut Self {
+        self.scenes.push((name, build));
+        self
+    }
+
+    /// Lists a story (`rundr --story NAME`), after the ones listed before it: the order file (`app/src/stories/ORDER`) says the order.
+    pub fn story(&mut self, story: S) -> &mut Self {
+        self.stories.push(story);
+        self
+    }
+
+    /// Lists an area of `look.sh`.
+    pub fn area(&mut self, area: Area) -> &mut Self {
+        self.areas.push(area);
+        self
+    }
+
     /// The commands listed, in the order they were registered.
     pub fn commands(&self) -> &[Command] {
         &self.commands
     }
 
-    /// Takes the commands out (the window keeps them for its lifetime).
-    pub fn into_commands(self) -> Vec<Command> {
-        self.commands
+    /// The scenes listed, in the order they were registered.
+    pub fn scenes(&self) -> &[Scene<H>] {
+        &self.scenes
+    }
+
+    /// The stories listed, in the order they were registered.
+    pub fn stories(&self) -> &[S] {
+        &self.stories
+    }
+
+    /// The areas listed, in the order they were registered.
+    pub fn areas(&self) -> &[Area] {
+        &self.areas
     }
 
     /// The registered entries put into `entries` (`(title, action)`, the window's own): each after the entry its `after` names (and after the registered ones that already
@@ -78,7 +135,7 @@ mod tests {
 
     #[test]
     fn an_entry_that_follows_nothing_the_palette_has_goes_last_and_ones_after_the_same_entry_keep_their_order() {
-        let mut r = Registry::new();
+        let mut r: Registry<()> = Registry::new();
         r.palette("One", "x.one", Some("gone")).palette("Two", "x.two", Some("a")).palette("Three", "x.three", Some("a"));
         let mut e = entries(&["a", "b"]);
         r.place_palette(&mut e);

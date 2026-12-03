@@ -15,8 +15,8 @@
 //! - **Environment for custom providers** (`explain_env`, a text field of names separated by commas, shown unless Claude Code is the pick): extra
 //!   environment variables passed to omp when the model is a custom provider's, for a credential helper that needs one.
 
-use super::rows::{CONTROL_W, line, note};
-use crate::settings::ModelPick;
+use rundr_settings::rows::{CONTROL_W, line, note};
+use rundr_settings::ModelPick;
 use crate::state::Rundr;
 use rune::{El, Tx, col, row, text};
 use rune_kit::{Button, ButtonVariant, Combobox, ComboboxOption, ControlSize, Kit, TextInput};
@@ -70,9 +70,9 @@ impl Rundr {
     /// Asks again what omp and claude offer, off the UI thread: the rows show a spinner until the answer lands. An answer for an older ask is dropped. A scene
     /// and a test never start a process: they hold whatever offer they were given.
     pub fn begin_offer(&mut self) {
-        self.page.offer_id += 1;
-        let id = self.page.offer_id;
-        self.page.offer = Offer::Loading;
+        self.page.app.offer_id += 1;
+        let id = self.page.app.offer_id;
+        self.page.app.offer = Offer::Loading;
         if crate::scenes::requested() || cfg!(test) {
             return;
         }
@@ -84,13 +84,13 @@ impl Rundr {
     }
 
     pub(crate) fn offer_found(&mut self, id: u64, offer: Offer) {
-        if id == self.page.offer_id {
-            self.page.offer = offer;
+        if id == self.page.app.offer_id {
+            self.page.app.offer = offer;
         }
     }
 
     fn omp(&self) -> Option<&OmpCatalogue> {
-        match &self.page.offer {
+        match &self.page.app.offer {
             Offer::Ready(found) => found.omp.as_ref().ok(),
             _ => None,
         }
@@ -121,7 +121,7 @@ impl Rundr {
             options.push(option);
         }
         let mut claude = ComboboxOption::new(CLAUDE, "Claude Code");
-        if let Offer::Ready(found) = &self.page.offer
+        if let Offer::Ready(found) = &self.page.app.offer
             && let Err(error) = &found.claude.ready
         {
             claude.detail = claude_detail(error).to_owned();
@@ -182,7 +182,7 @@ impl Rundr {
         let ModelPick::Omp(Some(provider)) = self.settings.model_pick() else { return None };
         let saved = &self.settings.explain_model;
         let kept = " It is kept as it is until you choose another.";
-        let Offer::Ready(found) = &self.page.offer else { return None };
+        let Offer::Ready(found) = &self.page.app.offer else { return None };
         let Ok(omp) = &found.omp else { return Some(format!("The saved model {saved} cannot be checked while omp cannot be used.{kept}")) };
         match omp.provider(&provider) {
             None => Some(format!("The saved model {saved} is unavailable: omp does not list the provider {provider}.{kept}")),
@@ -198,7 +198,7 @@ impl Rundr {
         match id {
             AUTO => self.settings.pick_auto(),
             CLAUDE => {
-                let alias = self.page.alias.text.trim().to_owned();
+                let alias = self.page.app.alias.text.trim().to_owned();
                 self.settings.pick_claude(if alias.contains('/') { "" } else { &alias });
             }
             other => {
@@ -239,12 +239,12 @@ pub fn rows(s: &Rundr, k: &Kit, layer: &mut Vec<El>) -> Vec<El> {
         ModelPick::Omp(_) => "omp runs it, with no tools: with a subscription login, or with the credential you configured for a custom provider of your omp configuration. A provider you are not logged in to cannot be chosen (omp login <provider>)".to_owned(),
     };
     if pick == ModelPick::Auto
-        && let Offer::Ready(found) = &s.page.offer
+        && let Offer::Ready(found) = &s.page.app.offer
     {
         about.push_str(". ");
         about.push_str(&auto_now(found));
     }
-    let chooser = Combobox::new("explain-provider-box", &s.page.provider_box, &options, |s: &mut Rundr| &mut s.page.provider_box)
+    let chooser = Combobox::new("explain-provider-box", &s.page.app.provider_box, &options, |s: &mut Rundr| &mut s.page.app.provider_box)
         .label("Walkthrough provider")
         .current(Some(&current))
         .search_placeholder("Search providers")
@@ -258,7 +258,7 @@ pub fn rows(s: &Rundr, k: &Kit, layer: &mut Vec<El>) -> Vec<El> {
         ModelPick::Omp(Some(provider)) => {
             let (options, current) = s.model_options(provider);
             let about = format!("What omp lists for {provider}. Provider default is your omp default when it is on {provider}, else the first model omp lists for it");
-            let chooser = Combobox::new("explain-model-box", &s.page.model_box, &options, |s: &mut Rundr| &mut s.page.model_box)
+            let chooser = Combobox::new("explain-model-box", &s.page.app.model_box, &options, |s: &mut Rundr| &mut s.page.app.model_box)
                 .label("Walkthrough model")
                 .current(current.as_deref())
                 .search_placeholder("Search models")
@@ -273,14 +273,14 @@ pub fn rows(s: &Rundr, k: &Kit, layer: &mut Vec<El>) -> Vec<El> {
             rows.push(line(k, "explain-model", "Model", "This file names no model, so omp runs your own default. Choose a provider above to name one", control));
         }
         ModelPick::Claude => {
-            let field = TextInput::new(&s.page.alias)
+            let field = TextInput::new(&s.page.app.alias)
                 .placeholder("Claude's own default")
                 .label("Claude Code model")
                 .width(Some(CONTROL_W))
-                .on_edit(|s: &mut Rundr| &mut s.page.alias)
+                .on_edit(|s: &mut Rundr| &mut s.page.app.alias)
                 .on_key(|_: &mut Rundr, _: &rune::KeyEvent, _: &mut Tx| false)
                 .on_change(|s: &mut Rundr, _tx: &mut Tx| {
-                    let alias = s.page.alias.text.trim().to_owned();
+                    let alias = s.page.app.alias.text.trim().to_owned();
                     s.settings.pick_claude(&alias);
                     s.settings_changed();
                 })
@@ -292,14 +292,14 @@ pub fn rows(s: &Rundr, k: &Kit, layer: &mut Vec<El>) -> Vec<El> {
     }
 
     if pick != ModelPick::Claude {
-        let field = TextInput::new(&s.page.env_input)
+        let field = TextInput::new(&s.page.app.env_input)
             .placeholder("NAME, NAME")
             .label("Environment variables for custom providers")
             .width(Some(CONTROL_W))
-            .on_edit(|s: &mut Rundr| &mut s.page.env_input)
+            .on_edit(|s: &mut Rundr| &mut s.page.app.env_input)
             .on_key(|_: &mut Rundr, _: &rune::KeyEvent, _: &mut Tx| false)
             .on_change(|s: &mut Rundr, _tx: &mut Tx| {
-                s.settings.explain_env = crate::settings::env_names_from_text(&s.page.env_input.text);
+                s.settings.explain_env = rundr_settings::env_names_from_text(&s.page.app.env_input.text);
                 s.settings_changed();
             })
             .build(k)
@@ -313,14 +313,14 @@ pub fn rows(s: &Rundr, k: &Kit, layer: &mut Vec<El>) -> Vec<El> {
         ));
     }
 
-    match &s.page.offer {
+    match &s.page.app.offer {
         Offer::Loading => rows.push(note(
             "explain-status",
             row()
                 .gap(8.0)
                 .center_y()
                 .label("Reading omp's providers and logins")
-                .child(crate::views::spinner(k, 14.0))
+                .child(rundr_ui::widgets::spinner(k, 14.0))
                 .child(text("Reading omp\u{2019}s providers and logins\u{2026}").font(k.ty.small).color(c.text_muted).single_line()),
         )),
         Offer::Ready(found) => {
@@ -332,7 +332,7 @@ pub fn rows(s: &Rundr, k: &Kit, layer: &mut Vec<El>) -> Vec<El> {
         Offer::NotAsked => {}
     }
     if let Some(why) = s.unavailable() {
-        rows.push(note("explain-unavailable", text(why).font(k.ty.small).color(crate::theme::status(k.dark).blocked).wrap()));
+        rows.push(note("explain-unavailable", text(why).font(k.ty.small).color(rundr_ui::theme::status(k.dark).blocked).wrap()));
     }
     rows
 }
@@ -405,7 +405,7 @@ mod tests {
 
     #[test]
     fn the_offer_is_read_from_the_two_clis_without_asking_a_model_and_logins_are_counted_never_named() {
-        let root = crate::tmp::Tmp::new("offer");
+        let root = rundr_testkit::tmp::Tmp::new("offer");
         let fake = Fake::new(&root, true).with_omp();
         let offer = read_offer(&fake.env(), &fake.tmp());
         let omp = omp_of(&offer);
@@ -422,7 +422,7 @@ mod tests {
         let offer = read_offer(&fake.env(), &fake.tmp());
         assert!(omp_of(&offer).providers.iter().all(|p| p.kind == ProviderKind::NotLoggedIn));
         // No omp at all: the reason is what the page shows, and claude is still read.
-        let bare = crate::tmp::Tmp::new("offer-bare");
+        let bare = rundr_testkit::tmp::Tmp::new("offer-bare");
         let none = Fake::new(&bare, true);
         let Offer::Ready(found) = read_offer(&none.env(), &none.tmp()) else { panic!("read") };
         assert!(found.omp.as_ref().is_err_and(|e| e.reason == Reason::NotFound) && found.claude.ready.is_ok());

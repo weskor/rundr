@@ -39,11 +39,6 @@ impl Pair {
         }
     }
 
-    /// Whether the row holds a removed line beside an added one (two lines, not the one an unchanged line is on both halves).
-    pub fn is_change(self) -> bool {
-        matches!((self.old, self.new), (Some(o), Some(n)) if o != n)
-    }
-
     /// The row's distinct lines: its old half's, then its new half's when that is another line.
     pub fn lines(self) -> impl Iterator<Item = u32> {
         let second = self.new.filter(|n| Some(*n) != self.old);
@@ -200,7 +195,6 @@ index 1111111..2222222 100644
             ],
             "context on both halves, a pair on one row, a pure removal has no new half and a pure addition no old one"
         );
-        assert!(rows[1].is_change() && !rows[0].is_change() && !rows[5].is_change() && !rows[7].is_change());
     }
 
     #[test]

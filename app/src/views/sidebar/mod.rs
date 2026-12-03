@@ -12,7 +12,8 @@ mod spaces;
 use crate::agents::{Agent, Kid};
 use crate::spaces::Request;
 use crate::state::{RAIL_BELOW, Rundr, SIDEBAR_MAX, SIDEBAR_MIN};
-use crate::{space_colors, theme};
+use crate::space_colors;
+use rundr_ui::theme;
 use rune::{Cursor, Cx, Drag, El, Phase, SpringPair, Transition, Tx, col, el, row};
 use rundr_ui::tokens::{self, space};
 use rune_kit::{ControlSize, IconButton, IconButtonVariant, Kit};
@@ -101,7 +102,7 @@ pub(super) fn toggle(s: &Rundr, k: &Kit) -> El {
         .on_press(|s: &mut Rundr| s.toggle_sidebar())
         .build(k)
         .key("sidebar-toggle");
-    super::tip_keys(&s.keymap, button, "Toggle sidebar", Some("sidebar.toggle"))
+    rundr_settings::keys::tip_keys(&s.keymap, button, "Toggle sidebar", Some("sidebar.toggle"))
 }
 
 /// The sidebar's right edge, a few points either side of it: drag to resize; below the rail's
@@ -135,7 +136,7 @@ fn scroll_list(k: &Kit, key: &'static str, inset: f32, center: bool, rows: Vec<E
     // At least 8 pt tall, as the list was with its own 8 pt of bottom padding: a window squeezed short leaves the first row a sliver to press.
     let content = col().w_full().px(inset).pb(space::S4).motion(k.motion.disclosure).children(present(k, rows));
     let content = if center { content.items_center() } else { content };
-    crate::scrolls::area(crate::theme::pal(k.dark), key, crate::scrolls::Cue::Side, col().w_full().grow(1.0).min_h(space::S4), content)
+    rundr_ui::scrolls::area(rundr_ui::theme::pal(k.dark), key, rundr_ui::scrolls::Cue::Side, col().w_full().grow(1.0).min_h(space::S4), content)
 }
 
 /// A sidebar section's `+`-style action: 20 pt, ghost, shown on hover and focus (`Row::action`, `Head::action`).

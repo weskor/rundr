@@ -5,7 +5,7 @@
 //! and the command refuses); the person pressing "Send review…" or running the palette's "Send review…", either of which only **opens the preview**; the
 //! preview (`sendview`) showing every comment exactly as it will be posted, what is not sent and why, and whose account it goes under; and its confirm
 //! button, "Send 5 comments", which is not the focused button (Cancel is, so Enter sends nothing). **No key and no sequence leads to sending**: the keymap
-//! refuses to bind `change.send` (`keys::never_on_a_key`), and `app/src/change/send_tests.rs` presses every binding and every sequence and counts the calls.
+//! refuses to bind `change.send` (`rundr_settings::seq::never_on_a_key`), and `app/src/change/send_tests.rs` presses every binding and every sequence and counts the calls.
 //!
 //! The review is made of the range's own notes and of the notes written in commit views where the origin table moved them onto the range; notes on
 //! uncommitted changes are listed as not sent. It is always about All changes: a commit's view or the uncommitted changes is left for the range first
@@ -174,7 +174,7 @@ impl Rundr {
         let all = self.changes.get(space)?.all_ref();
         let (change, index) = (all.change.as_ref()?, all.index.as_ref()?);
         let details = self.request_details_of(space)?;
-        let worktree = if with_worktree { uncommitted_notes(&crate::settings::home_dir().join("explain"), all) } else { Vec::new() };
+        let worktree = if with_worktree { uncommitted_notes(&rundr_settings::home_dir().join("explain"), all) } else { Vec::new() };
         let own = all.notes.file();
         let commits = all.notes.foreign();
         Some(post::plan_review(change, index, &NoteSet { own: &own, commits: &commits, worktree: &worktree }, details, again))

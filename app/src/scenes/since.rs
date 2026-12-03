@@ -1,11 +1,11 @@
-//! The scenes of the "Since" sources (`since-*`, `next-since-*`) and of the notes sent to the agent (`tell-*`, `next-tell-*`): the Changes view over the fixed change of
+//! The scenes of the "Since" sources (`since-*`) and of the notes sent to the agent (`tell-*`): the Changes view over the fixed change of
 //! three commits, the working tree read against a snapshot of it (`change::fixture_commits::loaded_since`: no git, no disk of the repository), and the notes of the
 //! `change-notes` scene typed into an agent. A scene calls no model and no forge, and nothing is typed anywhere: the agent is a record in the scene's listing.
 
 use super::*;
 use crate::change::commits::Source;
 use crate::change::fixture_commits::{self, SinceShape};
-use crate::change::since::Kind;
+use rundr_explain::snapshot::Kind;
 use crate::change::{ChangeView, Panel};
 use serde_json::json;
 
@@ -70,25 +70,6 @@ pub fn menu_none(s: &mut Rundr) {
     }
 }
 
-pub fn next_stopped(s: &mut Rundr) {
-    next_of(s, stopped);
-}
-pub fn next_look(s: &mut Rundr) {
-    next_of(s, look);
-}
-pub fn next_nothing(s: &mut Rundr) {
-    next_of(s, nothing);
-}
-pub fn next_capped(s: &mut Rundr) {
-    next_of(s, capped);
-}
-pub fn next_menu(s: &mut Rundr) {
-    next_of(s, menu);
-}
-pub fn next_menu_none(s: &mut Rundr) {
-    next_of(s, menu_none);
-}
-
 // ---- the notes, sent to the agent --------------------------------------------------------------------------------------------------------------
 
 /// Claude Code runs in the space's first terminal.
@@ -103,18 +84,10 @@ pub fn tell(s: &mut Rundr) {
     let _ = s.change_tell_notes_open(None);
 }
 
-pub fn next_tell(s: &mut Rundr) {
-    next_of(s, tell);
-}
-
 /// The same with no agent in the space: the message is copied, and the button says so.
 pub fn tell_none(s: &mut Rundr) {
     change_notes(s);
     let _ = s.change_tell_notes_open(None);
-}
-
-pub fn next_tell_none(s: &mut Rundr) {
-    next_of(s, tell_none);
 }
 
 /// One of the two notes was sent, the other not: the card of the sent note says so, and so does the notes' list, which is open.
@@ -130,20 +103,12 @@ pub fn sent(s: &mut Rundr) {
     }
 }
 
-pub fn next_sent(s: &mut Rundr) {
-    next_of(s, sent);
-}
-
 /// The same with the list closed, so the diff's cards and their `⋯` menus can be reached: the sent note's card says when and to which agent.
 pub fn sent_card(s: &mut Rundr) {
     sent(s);
     if let Some(v) = s.changes.get_mut("sp1") {
         v.panel = Panel::None;
     }
-}
-
-pub fn next_sent_card(s: &mut Rundr) {
-    next_of(s, sent_card);
 }
 
 /// Every note was sent already: the preview opens with them included, so there is something to see, and says how many were sent.
@@ -159,6 +124,3 @@ pub fn tell_again(s: &mut Rundr) {
     let _ = s.change_tell_notes_open(None);
 }
 
-pub fn next_tell_again(s: &mut Rundr) {
-    next_of(s, tell_again);
-}

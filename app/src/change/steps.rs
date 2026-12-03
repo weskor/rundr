@@ -85,26 +85,6 @@ pub fn check(step: &Step, index: &DiffIndex, coverage: &CoverageFile, excluded: 
     }
 }
 
-/// How many changed lines of the step's excerpts are not seen yet (all of them where their hunks have no coverage), `None` where none of the
-/// excerpts' hunks is in the diff. A marked hunk has none to read, and neither does a line that is outside the totals (whitespace only, while
-/// those are hidden).
-pub fn unread(step: &Step, index: &DiffIndex, coverage: &CoverageFile, excluded: &Excluded) -> Option<usize> {
-    let mut found = false;
-    let mut count = 0;
-    for excerpt in step.live_excerpts() {
-        let Some(hunk) = hunk_of(index, &excerpt) else { continue };
-        found = true;
-        let entry = coverage.hunks.get(&hunk.id);
-        if entry.is_some_and(|e| e.marked) {
-            continue;
-        }
-        let end = (excerpt.line_end as usize).min(hunk.lines.len().saturating_sub(1));
-        let seen = |i: usize| entry.is_some_and(|e| e.seen.contains(&(i as u32))) || excluded.get(&hunk.id).is_some_and(|set| set.contains(&(i as u32)));
-        count += (excerpt.line_start as usize..=end).filter(|&i| hunk.lines.get(i).is_some_and(|l| l.is_changed()) && !seen(i)).count();
-    }
-    found.then_some(count)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -166,25 +146,6 @@ mod tests {
     }
 
     #[test]
-    fn the_unread_count_is_the_changed_lines_of_the_excerpt_not_seen_and_none_where_the_hunk_is_gone() {
-        let index = fixture::index();
-        let w = fixture::walkthrough();
-        let first = &w.steps[0];
-        let all = lines(&index, fixture::PARSE, 0);
-        let inside: Vec<u32> = all.iter().copied().filter(|i| (first.line_start..=first.line_end).contains(i)).collect();
-        let mut cov = CoverageFile::default();
-        assert_eq!(unread(first, &index, &cov, &none()), Some(inside.len()), "nothing read: every changed line of it");
-        let entry = |seen: Vec<u32>, marked: bool| HunkCoverage { seen, marked, via: Default::default() };
-        cov.hunks.insert(first.hunk_id.clone(), entry(vec![inside[0]], false));
-        assert_eq!(unread(first, &index, &cov, &none()), Some(inside.len() - 1));
-        cov.hunks.insert(first.hunk_id.clone(), entry(vec![], true));
-        assert_eq!(unread(first, &index, &cov, &none()), Some(0), "a marked hunk has none to read");
-        let mut gone = first.clone();
-        gone.hunk_id = "ffffffffffff".into();
-        assert_eq!(unread(&gone, &index, &CoverageFile::default(), &none()), None);
-    }
-
-    #[test]
     fn a_step_over_context_only_is_a_dash_until_its_hunk_is_marked() {
         let index = fixture::index();
         let w = fixture::walkthrough();
@@ -221,7 +182,6 @@ mod tests {
         cov.hunks.insert(live.hunk_id.clone(), HunkCoverage { seen: vec![], marked: true, via: Default::default() });
         assert_eq!(check(&live, &index, &cov, &none()), Check::Done);
         assert_eq!(check(&stale, &index, &cov, &none()), Check::Outdated);
-        assert_eq!(unread(&stale, &index, &CoverageFile::default(), &none()), None, "nothing of it is left to read");
         assert!(!holds(&stale, &live.hunk_id, live.line_start));
         assert_eq!(owner(&[stale.clone()], &live.hunk_id, Some(live.line_start)), None);
         assert_eq!(owner(&[stale, live], &live_hunk(), Some(0)), Some(1), "the step that is live owns the hunk");

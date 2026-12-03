@@ -4,7 +4,6 @@
 //! terminal is lost in any of them (the test counts them before and after).
 
 use super::machine::{Event, State};
-use crate::settings;
 use crate::state::{Host, Rundr};
 use rune::{AppSpec, Env, Key, KeyEvent, Mods, Runtime, Tx};
 use serde_json::json;
@@ -15,17 +14,17 @@ fn no_state() -> Rundr {
 
 thread_local! {
     /// The folder the windows of this test keep their files in (see `views::window_tests`).
-    static HOME: crate::tmp::Tmp = crate::tmp::Tmp::new("drag-test");
+    static HOME: rundr_testkit::tmp::Tmp = rundr_testkit::tmp::Tmp::new("drag-test");
 }
 
 pub(crate) fn window(scene: &str, size: (f32, f32)) -> Runtime<Rundr> {
     let home = HOME.with(|h| h.to_path_buf());
     let _ = std::fs::remove_dir_all(&home);
     std::fs::create_dir_all(&home).unwrap();
-    settings::TEST_HOME.with(|h| *h.borrow_mut() = Some(home.clone()));
+    rundr_settings::set_test_home(home.clone());
     let app = rune::App::new(AppSpec::new("test", (1.0, 1.0), no_state, crate::views::view));
     let mut s = Rundr::new(Host { handle: app.handle() });
-    let (_, build) = crate::scenes::SCENES.iter().find(|(name, _)| *name == scene).unwrap_or_else(|| panic!("no scene {scene:?}"));
+    let (_, build) = crate::scenes::table().iter().find(|(name, _)| *name == scene).unwrap_or_else(|| panic!("no scene {scene:?}"));
     build(&mut s);
     let _ = std::fs::remove_dir_all(&home);
     let text = rune::text::TextSystem::new(rune_theme_opencode::FONTS, rune_theme_opencode::FAMILIES);

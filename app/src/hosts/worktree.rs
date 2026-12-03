@@ -10,7 +10,7 @@ use rundr_core::model::FolderInfo;
 use rundr_feature_worktree::WorktreeHost;
 use rundr_feature_worktree::dialog::{self, REMOTE_ONLY, State};
 use rundr_feature_worktree::fixture;
-use rundr_feature_worktree::model::{Facts, Git, Mode, REAL, REFUSES, Refusal};
+use rundr_feature_worktree::model::{Git, REAL, REFUSES};
 use rune::Tx;
 use serde_json::json;
 
@@ -88,11 +88,6 @@ impl Rundr {
         dialog::open(self, space.as_deref())
     }
 
-    /// Git has answered about the repository.
-    pub fn worktree_read(&mut self, token: u64, answer: Result<Facts, Refusal>) {
-        dialog::read(self, token, answer);
-    }
-
     /// Whether git has said that the folder of `space` is in a repository (the sidebar's facts for it): the space menu offers the dialog only there.
     pub fn worktree_repo_known(&self, space: &str) -> bool {
         self.model.space(space).and_then(|p| self.model.space_info(p)).is_some_and(|i| !i.repo.is_empty())
@@ -101,17 +96,5 @@ impl Rundr {
     /// Escape, the cross, a press outside, Cancel: it closes, unless git is at work.
     pub fn worktree_close(&mut self) {
         dialog::close(self);
-    }
-
-    pub fn worktree_mode(&mut self, mode: Mode) {
-        dialog::set_mode(self, mode);
-    }
-
-    pub fn worktree_picker_toggle(&mut self) {
-        dialog::picker_toggle(self);
-    }
-
-    pub fn worktree_choose(&mut self, id: &str) {
-        dialog::choose(self, id);
     }
 }

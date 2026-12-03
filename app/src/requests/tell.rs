@@ -10,8 +10,6 @@ use std::time::{Duration, Instant};
 
 use crate::state::Rundr;
 
-pub use rundr_automations::legacy::line_of;
-pub use rundr_automations::text::{MESSAGE_MAX, clean};
 
 /// A terminal the person typed in less than this ago is left alone.
 pub const QUIET_FOR: Duration = Duration::from_secs(10);
@@ -60,7 +58,7 @@ impl Teller {
 impl Rundr {
     /// The person typed in the terminal `key`: what a question asked of the agent and what Automations type obey it (ten seconds of quiet).
     pub fn person_typed(&mut self, key: &str, bytes: &[u8]) {
-        let at = self.autos_now();
+        let at = rundr_feature_automations_ui::autos_now(self);
         if let Some(address) = self.terms.get(key).map(|t| t.address.clone()) {
             self.autos.outputs.entry(address).or_default().explained(at);
         }

@@ -9,7 +9,7 @@ use super::send::{Job, Phase, Ready, Sending};
 use super::tests::{runtime, scene, without_code_marks};
 use super::{ChangeView, Mode};
 use crate::requests::{Detail, Fetch};
-use crate::settings::Settings;
+use rundr_settings::Settings;
 use crate::state::{Overlay, Rundr};
 use crate::toasts::ToastView;
 use rune::{ElementInfo, Key, KeyEvent, Mods, Runtime, Tx};
@@ -147,7 +147,7 @@ fn focused(rt: &Runtime<Rundr>) -> Option<String> {
 }
 
 fn session_dir(s: &Rundr) -> std::path::PathBuf {
-    paths::session_dir_in(&crate::settings::home_dir().join("explain"), s.changes["sp1"].change.as_ref().unwrap()).unwrap()
+    paths::session_dir_in(&rundr_settings::home_dir().join("explain"), s.changes["sp1"].change.as_ref().unwrap()).unwrap()
 }
 
 fn notes_on_disk(s: &Rundr) -> Vec<Note> {
@@ -456,7 +456,7 @@ fn turning_the_setting_off_while_the_preview_is_open_means_its_button_sends_noth
 
 #[test]
 fn notes_marked_as_sent_are_written_at_once_and_survive_a_restart() {
-    let tmp = crate::tmp::Tmp::new("send-mark");
+    let tmp = rundr_testkit::tmp::Tmp::new("send-mark");
     let mut note = Note {
         id: "n1".into(),
         hunk_id: "h".into(),
@@ -486,12 +486,12 @@ fn notes_marked_as_sent_are_written_at_once_and_survive_a_restart() {
 
 #[test]
 fn no_bound_key_no_sequence_and_no_palette_command_sends_and_the_one_command_that_leads_there_only_opens_the_preview() {
-    use crate::keys::{Keymap, Section};
+    use rundr_settings::keys::Section;
     let mut s = sendable("send-keys", 9020);
-    let bound: Vec<String> = Keymap::defaults().listing().into_iter().filter(|(sec, ..)| *sec == Section::Change).map(|(_, label, _)| label).collect();
+    let bound: Vec<String> = crate::keys::defaults().listing().into_iter().filter(|(sec, ..)| *sec == Section::Change).map(|(_, label, _)| label).collect();
     let mut tx = Tx::default();
     let mut presses: Vec<Vec<KeyEvent>> = bound.iter().map(|l| vec![event_of(l)]).collect();
-    presses.extend(super::keys::BINDINGS.iter().map(|(keys, _)| keys.iter().map(|k| event_of(if *k == "space" { "Space" } else { k })).collect()));
+    presses.extend(rundr_settings::seq::BINDINGS.iter().map(|(keys, _)| keys.iter().map(|k| event_of(if *k == "space" { "Space" } else { k })).collect()));
     let mut now = 0.0;
     let mut used = 0usize;
     for mode in [Mode::Review, Mode::Walkthrough, Mode::Overview] {

@@ -1,7 +1,7 @@
 //! The poll health machine: every state against every event, and the counts that tell the story.
 
 use super::phase::{Effect, Event, State, step};
-use crate::machine_table::{self, Spec, outcome};
+use rundr_testkit::machine_table::{self, Spec, outcome};
 
 fn label(s: &State) -> String {
     match s {

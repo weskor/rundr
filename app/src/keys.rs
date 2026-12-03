@@ -18,102 +18,18 @@
 //! (`gg`, `]c`) are `change::keys`'s and are not remappable. Where the view has the keyboard its unmodified keys win over
 //! `global`'s; with a modifier held, `global` wins.
 
-use crate::commands;
-use rune::{Chord, ChordMod, KeyEvent, KeyPlatform, Tx};
-use std::collections::BTreeMap;
 
-/// The reserved shortcut that sets keys.json and the view aside.
-pub const ESCAPE_HATCH: &str = "ctrl-alt-shift-escape";
 
 #[cfg(target_os = "macos")]
 const DEFAULTS: &str = include_str!("../assets/keys.macos.json");
 #[cfg(not(target_os = "macos"))]
 const DEFAULTS: &str = include_str!("../assets/keys.json");
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Section {
-    Global,
-    Terminal,
-    /// The Change view's single keys.
-    Change,
-}
-
-/// Which part of the window has the keyboard, which decides the sections a key is looked up in.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Focus {
-    /// Nothing that takes keys of its own.
-    Global,
-    /// A terminal: its `terminal` keys come first.
-    Terminal,
-    /// The Change view: its `change` keys come first, for keys with no modifier.
-    Change,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub enum Action {
-    /// A command name and its JSON arguments.
-    Command(String, serde_json::Value),
-    /// Text typed into the focused terminal.
-    Send(String),
-    /// The program gets the key: off where this section applies.
-    Terminal,
-}
-
-#[derive(Clone, Debug)]
-pub struct Binding {
-    pub section: Section,
-    /// The action string as written (`pane.split:right`).
-    pub text: String,
-    pub chord: Chord,
-    pub action: Action,
-}
-
-#[derive(Clone, Debug)]
-pub struct Keymap {
-    pub bindings: Vec<Binding>,
-    /// The Change view's keys that are more than one key (`g g`, `] c`, `space f`): the shipped ones with the person's own over them. Not a
-    /// `rune::Chord`, which is one key, so they are the sequencer's (`change::keys`).
-    pub sequences: Vec<crate::change::keys::Seq>,
-}
-
-impl Default for Keymap {
-    fn default() -> Self {
-        Keymap { bindings: Vec::new(), sequences: crate::change::keys::default_table() }
-    }
-}
-
-/// Whether `word` is a key the sequencer can be given in a sequence (`change::keys::token_of`): one character, `space`, `escape`, `enter` or `ctrl-` and one character.
-pub fn is_sequence_token(word: &str) -> bool {
-    matches!(word, "space" | "escape" | "enter") || word.chars().count() == 1 || word.strip_prefix("ctrl-").is_some_and(|rest| rest.chars().count() == 1)
-}
-
-/// herdr-app's key words as a rune chord: `cmd-shift-]` is `cmd+shift+]`.
-pub fn chord_of(keys: &str) -> Result<Chord, String> {
-    let lower = keys.to_ascii_lowercase();
-    // The key is whatever follows the last separator that isn't part of the key itself: `cmd--`, `ctrl-+`.
-    let (mods, key) = match lower.rfind('-') {
-        Some(i) if i + 1 == lower.len() && i > 0 => (&lower[..i - 1], "-"),
-        Some(0) if lower.len() == 1 => ("", "-"),
-        Some(i) => (&lower[..i], &lower[i + 1..]),
-        None => ("", lower.as_str()),
-    };
-    let mut parts: Vec<String> = mods.split('-').filter(|m| !m.is_empty()).map(str::to_owned).collect();
-    let key = match key {
-        "-" => "minus",
-        "+" => "plus",
-        "?" => {
-            if !parts.iter().any(|p| p == "shift") {
-                parts.push("shift".into());
-            }
-            "/"
-        }
-        "pgup" => "pageup",
-        "pgdn" => "pagedown",
-        k => k,
-    };
-    parts.push(key.to_owned());
-    Chord::parse(&parts.join("+")).map_err(|e| format!("{keys}: {e}"))
-}
+use crate::commands;
+use rundr_settings::keys::{Action, Binding, ESCAPE_HATCH, Keymap, Section, chord_of, is_sequence_token};
+use rundr_settings::seq;
+use rune::KeyPlatform;
+use std::collections::BTreeMap;
 
 /// Whether command `name` is one a key may never run: `change.generate` (a model run that can replace a file; its bare form is refused
 /// too), `change.send` (the way into sending a review to a forge, which only a button or the palette opens, and then only a preview) and any command
@@ -146,155 +62,153 @@ fn sections(text: &str) -> Result<BTreeMap<String, BTreeMap<String, String>>, St
     serde_json::from_str(text).map_err(|e| e.to_string())
 }
 
-impl Keymap {
-    /// herdr-app's shipped keys, minus what rundr doesn't have.
-    pub fn defaults() -> Keymap {
-        let mut map = BTreeMap::new();
-        for (section, keys) in sections(DEFAULTS).expect("assets/keys.json is valid") {
-            for (k, a) in keys {
-                if let Some(a) = adapt(&a) {
-                    map.insert((section.clone(), k), a);
-                }
+/// herdr-app's shipped keys, minus what rundr doesn't have.
+pub fn defaults() -> Keymap {
+    let mut map = BTreeMap::new();
+    for (section, keys) in sections(DEFAULTS).expect("assets/keys.json is valid") {
+        for (k, a) in keys {
+            if let Some(a) = adapt(&a) {
+                map.insert((section.clone(), k), a);
             }
         }
-        Keymap::build(map).0
     }
+    build(map).0
+}
 
-    /// The defaults with a person's keys.json on top; the problems with their file. An entry whose action is `none` takes the key off (a default's or
-    /// another entry's), which is how a key is freed without giving it to the program. In the `change` section a key of several words (`space f`) is a
-    /// sequence, and so is a key written for `seq:<name>` (an act that has no command: `change::keys::ACTS`).
-    pub fn with_overrides(text: &str) -> (Keymap, Vec<String>) {
-        let mut map: BTreeMap<(String, String), String> = BTreeMap::new();
-        for (section, keys) in sections(DEFAULTS).expect("assets/keys.json is valid") {
-            for (k, a) in keys {
-                if let Some(a) = adapt(&a) {
-                    map.insert((section.clone(), k), a);
-                }
+/// The defaults with a person's keys.json on top; the problems with their file. An entry whose action is `none` takes the key off (a default's or
+/// another entry's), which is how a key is freed without giving it to the program. In the `change` section a key of several words (`space f`) is a
+/// sequence, and so is a key written for `seq:<name>` (an act that has no command: `change::keys::ACTS`).
+pub fn with_overrides(text: &str) -> (Keymap, Vec<String>) {
+    let mut map: BTreeMap<(String, String), String> = BTreeMap::new();
+    for (section, keys) in sections(DEFAULTS).expect("assets/keys.json is valid") {
+        for (k, a) in keys {
+            if let Some(a) = adapt(&a) {
+                map.insert((section.clone(), k), a);
             }
         }
-        let mut sequences = crate::change::keys::default_table();
-        let mut problems = Vec::new();
-        match sections(text) {
-            Err(e) => problems.push(e),
-            Ok(mine) => {
-                for (section, keys) in mine {
-                    if !matches!(section.as_str(), "global" | "terminal" | "change") {
-                        problems.push(format!("{section}: rundr has the sections global, terminal and change"));
-                        continue;
-                    }
-                    for (k, a) in keys {
-                        let action = action_of(&a);
-                        let words: Vec<String> = k.split_whitespace().map(str::to_owned).collect();
-                        if k == ESCAPE_HATCH {
-                            problems.push(format!("{ESCAPE_HATCH} is reserved for resetting rundr"));
-                        } else if a == "none" {
-                            if let Ok(chord) = chord_of(&k) {
-                                map.retain(|(s, key), _| !(*s == section && chord_of(key).is_ok_and(|c| c.same_keys(&chord, KeyPlatform::current()))));
-                            }
-                            if section == "change" {
-                                sequences.retain(|(tokens, _)| *tokens != words);
-                            }
-                        } else if section == "change" && (words.len() > 1 || a.starts_with("seq:")) {
-                            let act = match a.strip_prefix("seq:") {
-                                Some(name) => crate::change::keys::Act::from_name(name).ok_or_else(|| format!("{a}: no such sequence (the names are in change::keys::ACTS)")),
-                                None => crate::change::keys::Act::of_command(&a).ok_or_else(|| format!("{a} has no form of several keys: bind one key to it")),
-                            };
-                            match act {
-                                _ if words.is_empty() || words.len() > 4 || !words.iter().all(|w| is_sequence_token(w)) => problems.push(format!("{section}.{k}: a sequence is one to four keys (a character, space, enter, escape or ctrl- and a character) written with spaces between")),
-                                Ok(act) => {
-                                    sequences.retain(|(tokens, _)| *tokens != words);
-                                    sequences.push((words, act));
-                                }
-                                Err(e) => problems.push(format!("{section}.{k}: {e}")),
-                            }
-                        } else if let Ok(Action::Command(name, _)) = &action
-                            && never_on_a_key(name)
-                        {
-                            // Generation asks a model and can replace a file, and its `confirmed` is the answer to a dialog; sending a review is
-                            // the one write to a forge: the palette and the buttons are the only ways in, never a key, in any section (the Change
-                            // view lets a key it does not bind fall through to global). The same goes for any command whose shorthand argument is
-                            // `confirmed`.
-                            problems.push(format!("{section}.{k}: {name} is never bound to a key; use the palette or its button in the Change view"));
-                        } else if let Err(e) = chord_of(&k).and(action) {
-                            problems.push(format!("{section}.{k}: {e}"));
-                        } else if let Ok(chord) = chord_of(&k) {
-                            // An entry takes the key over from whatever else had it in the section, however the two are spelled.
+    }
+    let mut sequences = seq::default_table();
+    let mut problems = Vec::new();
+    match sections(text) {
+        Err(e) => problems.push(e),
+        Ok(mine) => {
+            for (section, keys) in mine {
+                if !matches!(section.as_str(), "global" | "terminal" | "change") {
+                    problems.push(format!("{section}: rundr has the sections global, terminal and change"));
+                    continue;
+                }
+                for (k, a) in keys {
+                    let action = action_of(&a);
+                    let words: Vec<String> = k.split_whitespace().map(str::to_owned).collect();
+                    if k == ESCAPE_HATCH {
+                        problems.push(format!("{ESCAPE_HATCH} is reserved for resetting rundr"));
+                    } else if a == "none" {
+                        if let Ok(chord) = chord_of(&k) {
                             map.retain(|(s, key), _| !(*s == section && chord_of(key).is_ok_and(|c| c.same_keys(&chord, KeyPlatform::current()))));
-                            map.insert((section.clone(), k), a);
                         }
+                        if section == "change" {
+                            sequences.retain(|(tokens, _)| *tokens != words);
+                        }
+                    } else if section == "change" && (words.len() > 1 || a.starts_with("seq:")) {
+                        let act = match a.strip_prefix("seq:") {
+                            Some(name) => seq::Act::from_name(name).ok_or_else(|| format!("{a}: no such sequence (the names are in change::keys::ACTS)")),
+                            None => seq::Act::of_command(&a).ok_or_else(|| format!("{a} has no form of several keys: bind one key to it")),
+                        };
+                        match act {
+                            _ if words.is_empty() || words.len() > 4 || !words.iter().all(|w| is_sequence_token(w)) => problems.push(format!("{section}.{k}: a sequence is one to four keys (a character, space, enter, escape or ctrl- and a character) written with spaces between")),
+                            Ok(act) => {
+                                sequences.retain(|(tokens, _)| *tokens != words);
+                                sequences.push((words, act));
+                            }
+                            Err(e) => problems.push(format!("{section}.{k}: {e}")),
+                        }
+                    } else if let Ok(Action::Command(name, _)) = &action
+                        && never_on_a_key(name)
+                    {
+                        // Generation asks a model and can replace a file, and its `confirmed` is the answer to a dialog; sending a review is
+                        // the one write to a forge: the palette and the buttons are the only ways in, never a key, in any section (the Change
+                        // view lets a key it does not bind fall through to global). The same goes for any command whose shorthand argument is
+                        // `confirmed`.
+                        problems.push(format!("{section}.{k}: {name} is never bound to a key; use the palette or its button in the Change view"));
+                    } else if let Err(e) = chord_of(&k).and(action) {
+                        problems.push(format!("{section}.{k}: {e}"));
+                    } else if let Ok(chord) = chord_of(&k) {
+                        // An entry takes the key over from whatever else had it in the section, however the two are spelled.
+                        map.retain(|(s, key), _| !(*s == section && chord_of(key).is_ok_and(|c| c.same_keys(&chord, KeyPlatform::current()))));
+                        map.insert((section.clone(), k), a);
                     }
                 }
             }
         }
-        let (mut keymap, more) = Keymap::build(map);
-        keymap.sequences = sequences;
-        problems.extend(more);
-        (keymap, problems)
     }
+    let (mut keymap, more) = build(map);
+    keymap.sequences = sequences;
+    problems.extend(more);
+    (keymap, problems)
+}
 
-    fn build(map: BTreeMap<(String, String), String>) -> (Keymap, Vec<String>) {
-        let mut problems = Vec::new();
-        let mut bindings = Vec::new();
-        for ((section, keys), text) in map {
-            let section = match section.as_str() {
-                "global" => Section::Global,
-                "change" => Section::Change,
-                _ => Section::Terminal,
-            };
-            match (chord_of(&keys), action_of(&text)) {
-                (Ok(chord), Ok(action)) => {
-                    // Off globally: simply not bound.
-                    if action == Action::Terminal && section == Section::Global {
-                        continue;
-                    }
-                    bindings.push(Binding { section, text, chord, action });
+fn build(map: BTreeMap<(String, String), String>) -> (Keymap, Vec<String>) {
+    let mut problems = Vec::new();
+    let mut bindings = Vec::new();
+    for ((section, keys), text) in map {
+        let section = match section.as_str() {
+            "global" => Section::Global,
+            "change" => Section::Change,
+            _ => Section::Terminal,
+        };
+        match (chord_of(&keys), action_of(&text)) {
+            (Ok(chord), Ok(action)) => {
+                // Off globally: simply not bound.
+                if action == Action::Terminal && section == Section::Global {
+                    continue;
                 }
-                (Err(e), _) | (_, Err(e)) => problems.push(e),
+                bindings.push(Binding { section, text, chord, action });
             }
-        }
-        (Keymap { bindings, sequences: crate::change::keys::default_table() }, problems)
-    }
-
-    /// What `ev` is bound to. The terminal section wins where a terminal has the keyboard. The change section wins over
-    /// global where the Change view has it, for a key with no modifier but Shift (`j`, `G`); a key with another modifier
-    /// held (`ctrl-d`) is global's if global binds it, and the view's otherwise.
-    pub fn find(&self, ev: &KeyEvent, tx: &Tx, focus: Focus) -> Option<&Binding> {
-        let hit = |s: Section| self.bindings.iter().find(|b| b.section == s && b.chord.matches_tx(ev, tx));
-        match focus {
-            Focus::Terminal => hit(Section::Terminal).or_else(|| hit(Section::Global)),
-            Focus::Change => {
-                let plain = |b: &&Binding| b.chord.mods_on(KeyPlatform::current()).iter().all(|m| *m == ChordMod::Shift);
-                self.bindings.iter().filter(plain).find(|b| b.section == Section::Change && b.chord.matches_tx(ev, tx)).or_else(|| hit(Section::Global)).or_else(|| hit(Section::Change))
-            }
-            Focus::Global => hit(Section::Global),
+            (Err(e), _) | (_, Err(e)) => problems.push(e),
         }
     }
+    (Keymap { bindings, sequences: seq::default_table() }, problems)
+}
+/// The commands as the shortcut editor reads them (`rundr_settings::keys::Catalog`): this file's loaders over the window's command table and its palette.
+struct Catalog;
 
-    /// The key that runs `action` (`pane.split:right`), as it's drawn on this platform.
-    pub fn label_for(&self, action: &str) -> Option<String> {
-        let mut of = self.bindings.iter().filter(|b| b.text == action);
-        // The Walkthrough's commands that are `space` keys have no single key in the keymap: their sequence (`space u`) is the label.
-        of.clone().find(|b| b.section == Section::Global).or_else(|| of.next()).map(|b| b.chord.label()).or_else(|| crate::change::keys::sequence_label(action, &self.sequences))
+impl rundr_settings::keys::Catalog for Catalog {
+    fn defaults(&self) -> Keymap {
+        defaults()
     }
 
-    /// Every binding as (section, label, action text), for the keys help.
-    pub fn listing(&self) -> Vec<(Section, String, String)> {
-        self.bindings.iter().map(|b| (b.section, b.chord.label(), b.text.clone())).collect()
+    fn with_overrides(&self, text: &str) -> (Keymap, Vec<String>) {
+        with_overrides(text)
     }
+
+    fn palette_entries(&self) -> Vec<(String, String)> {
+        commands::palette_entries()
+    }
+
+    fn keyable(&self, action: &str) -> bool {
+        commands::parse_action(action).is_ok_and(|(c, _)| c.keyable())
+    }
+}
+
+/// Puts the window's catalog where the shortcut editor finds it; the window does it before it reads the keys, a test of the editor before it opens one.
+pub fn install() {
+    rundr_settings::keys::install(&Catalog);
 }
 
 /// Reads `$RUNDR_HOME/keys.json` over the defaults.
 pub fn load() -> (Keymap, Vec<String>) {
-    match std::fs::read_to_string(crate::settings::file("keys.json")) {
-        Ok(text) => Keymap::with_overrides(&text),
-        Err(_) => (Keymap::defaults(), Vec::new()),
+    install();
+    match std::fs::read_to_string(rundr_settings::file("keys.json")) {
+        Ok(text) => with_overrides(&text),
+        Err(_) => (defaults(), Vec::new()),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rune::{Key, KeyPlatform, Mods};
+    use rundr_settings::keys::Focus;
+    use rune::{Chord, Key, KeyEvent, KeyPlatform, Mods, Tx};
 
     fn ev(key: Key, mods: Mods) -> KeyEvent {
         KeyEvent { key, mods }
@@ -330,7 +244,7 @@ mod tests {
 
     #[test]
     fn the_shipped_defaults_parse_and_leave_out_mods() {
-        let map = Keymap::defaults();
+        let map = defaults();
         assert!(map.bindings.len() > 40);
         let texts: Vec<&str> = map.bindings.iter().map(|b| b.text.as_str()).collect();
         assert!(texts.contains(&"sidebar.toggle") && texts.contains(&"pane.split:right") && texts.contains(&"tab.select:3"));
@@ -348,7 +262,7 @@ mod tests {
             "layout:x": {"ctrl-l": "tab.next"},
             "terminal": {"cmd-c": "terminal"}
         }"#;
-        let (map, problems) = Keymap::with_overrides(text);
+        let (map, problems) = with_overrides(text);
         let find = |keys: &str, section| {
             let wanted = chord_of(keys).unwrap();
             map.bindings.iter().find(|b| b.section == section && (b.chord.same_keys(&wanted, KeyPlatform::Mac) || b.chord.same_keys(&wanted, KeyPlatform::Linux)))
@@ -360,7 +274,7 @@ mod tests {
         assert!(problems.iter().any(|p| p.contains("reserved")));
         assert!(problems.iter().any(|p| p.contains("layout.switch")));
         assert!(problems.iter().any(|p| p.contains("layout:x")));
-        assert!(Keymap::with_overrides("{").1[0].contains("EOF") || !Keymap::with_overrides("{").1.is_empty());
+        assert!(with_overrides("{").1[0].contains("EOF") || !with_overrides("{").1.is_empty());
     }
 
     /// A Ctrl+`c` key press as this platform reports it: off macOS the platform shortcut modifier is Ctrl, so it is a
@@ -376,7 +290,7 @@ mod tests {
     #[test]
     fn the_change_section_wins_over_global_for_keys_without_a_modifier_only() {
         // A person's global keys on `j` (unmodified) and on ctrl-d (modified), both also bound in the change section.
-        let (map, problems) = Keymap::with_overrides(r#"{"global": {"j": "tab.next", "ctrl-d": "tab.prev"}}"#);
+        let (map, problems) = with_overrides(r#"{"global": {"j": "tab.next", "ctrl-d": "tab.prev"}}"#);
         assert!(problems.is_empty(), "{problems:?}");
         let tx = Tx::default();
         let found = |e: &KeyEvent, focus| map.find(e, &tx, focus).map(|b| b.text.as_str());
@@ -398,22 +312,22 @@ mod tests {
     fn review_11_change_generate_is_refused_on_a_key_in_every_section_so_a_plain_key_never_reaches_it() {
         for section in ["global", "terminal", "change"] {
             for action in ["change.generate", "change.generate:true"] {
-                let (map, problems) = Keymap::with_overrides(&format!(r#"{{"{section}": {{"x": "{action}"}}}}"#));
+                let (map, problems) = with_overrides(&format!(r#"{{"{section}": {{"x": "{action}"}}}}"#));
                 assert_eq!(problems.len(), 1, "{section} {action}: {problems:?}");
                 assert!(problems[0].starts_with(&format!("{section}.x: change.generate")), "{problems:?}");
                 assert!(!map.listing().iter().any(|(_, _, a)| a.starts_with("change.generate")), "{section} {action}: nothing was bound");
             }
         }
         // In the Change view a key the change section does not bind falls through to global: nothing is there to fall to.
-        let (map, _) = Keymap::with_overrides(r#"{"global": {"x": "change.generate"}}"#);
+        let (map, _) = with_overrides(r#"{"global": {"x": "change.generate"}}"#);
         let tx = Tx::default();
         assert!(map.find(&ev(Key::Text("x".into()), Mods::default()), &tx, Focus::Change).is_none());
         // Every command whose shorthand argument is `confirmed` is held to the same rule; the others are as free as before.
         for c in commands::all().filter(|c| c.args.first().is_some_and(|a| a.name == "confirmed")) {
-            let (_, problems) = Keymap::with_overrides(&format!(r#"{{"global": {{"x": "{}"}}}}"#, c.name));
+            let (_, problems) = with_overrides(&format!(r#"{{"global": {{"x": "{}"}}}}"#, c.name));
             assert_eq!(problems.len(), 1, "{}: {problems:?}", c.name);
         }
-        let (_, problems) = Keymap::with_overrides(r#"{"global": {"ctrl-shift-w": "tab.close"}}"#);
+        let (_, problems) = with_overrides(r#"{"global": {"ctrl-shift-w": "tab.close"}}"#);
         assert!(problems.is_empty(), "closing a tab is still a key a person can move: {problems:?}");
     }
 

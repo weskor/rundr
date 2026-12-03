@@ -227,7 +227,7 @@ impl Rundr {
         let space = self.model.active.clone()?;
         let (at, detail) = if self.change_front().is_some() {
             (Where::Changes, self.nav_change_detail(&space))
-        } else if self.files_front().is_some() {
+        } else if rundr_feature_files::files_front(self).is_some() {
             let file = self.files.panes.get(&space).and_then(|p| p.tabs.shown()).map(|t| t.path.clone());
             (Where::Files, file.map_or(Detail::None, Detail::File))
         } else {
@@ -284,7 +284,7 @@ impl Rundr {
 
     /// Shows `place`: its space and tab, and where in it as far as the view can say (a Changes view that has not loaded keeps the cursor it has).
     fn nav_show(&mut self, place: &Place, tx: &mut rune::Tx) {
-        self.close_settings();
+        rundr_feature_settings::close_settings(self);
         self.model.active = Some(place.space.clone());
         let shown = match &place.at {
             Where::Tab(id) => crate::change::Place::Tab(id.clone()),

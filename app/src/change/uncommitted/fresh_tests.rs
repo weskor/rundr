@@ -1,7 +1,7 @@
 //! Whether what a view shows is what the disk has: every state against every event, then what a person sees of them.
 
 use super::*;
-use crate::machine_table::{self, Spec, outcome};
+use rundr_testkit::machine_table::{self, Spec, outcome};
 
 fn state_variant(s: &State) -> &'static str {
     match s {

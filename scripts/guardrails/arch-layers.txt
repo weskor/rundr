@@ -1,5 +1,5 @@
 # crate | layer | note. Every workspace crate has one layer; a crate depends (normal and build dependencies) only on crates of a strictly lower layer.
-# Bottom to top: vendor (the vendored OpenCode crates, `vendor/opencode`: not ours, their own dependencies are not checked), domain, engine, kernel, ui, feature, app. `testkit` crates are reached by dev-dependencies only. Features (crates/features/<id>) depend on no other feature.
+# Bottom to top: vendor (the vendored OpenCode crates, `vendor/opencode`: not ours, their own dependencies are not checked), domain, engine, kernel, ui, settings, feature, app. `testkit` crates are reached by dev-dependencies only. Features (crates/features/<id>) depend on no other feature.
 # `scripts/guardrails.sh arch` reads this with `cargo metadata`; docs/architecture.md, "Crate map", says what each layer is for.
 rundr-core | domain | herdr-core client: protocol, model, layout documents
 opencode-ui | vendor | OpenCode (Rune)'s design system, vendored with patches (vendor/opencode/PATCHES.md)
@@ -10,7 +10,16 @@ rundr-explain | domain | walkthrough model, generator, store, coverage
 rundr-automations | engine | the automation engine, over the walkthrough crate's forge and git runners
 rundr-kernel | kernel | what a feature may count on from the window with no UI: command descriptors, the registry a feature lists itself in, the host traits every feature host extends (no dependencies)
 rundr-ui | ui | what every feature draws with: theme tokens, scroller, progress row, small widgets, buttons, the dialog presets, the fuzzy match
+rundr-settings | settings | the typed settings.json, rundr's own folder and the host trait that gives a feature its settings
 rundr-feature-open-in | feature | Open in: the editors, the launcher, the menu rows and the app.open_in command
 rundr-feature-worktree | feature | New worktree: what git says of the repository, the form, the run, the dialog and its view, the worktree.new command
+rundr-feature-tips | feature | Tips: the pacing of the tip cards (a machine over an injectable clock), the tips and their history
+rundr-feature-dictation | feature | Dictation: hold to talk through the Hex app, the machine, the mic and where the words go
+rundr-feature-rewind | feature | Rewind: the frame recorder and its scrubber, the folders it writes, Send and Save
+rundr-feature-find-files | feature | Search in files: the dialog over one space's folder, its state, the search it starts and its view
+rundr-feature-automations-ui | feature | The Automations page: the list, the inspector, the editor, the Test panel and the marks an automation leaves on a terminal
+rundr-feature-settings | feature | The Settings page: its sections, search and rail, and the shortcut editor (the page's rows, the recorder, the keys.json editor)
+rundr-feature-terminal-safety | feature | What a paste and a link in terminal text may do before they reach anything (the paste rule and the two questions), and the find bar over a terminal
+rundr-feature-files | feature | The Files pane: a space's folder as a tree and its files in tabs, previews, the file jump, "ask the agent" about lines; reads and never writes
 rundr-testkit | testkit | test helpers (scratch folders): a dev-dependency only
 rundr | app | the window and its wiring

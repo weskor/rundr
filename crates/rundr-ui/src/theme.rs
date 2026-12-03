@@ -1,5 +1,5 @@
 //! The tokens module: where every colour of the app comes from. The chosen colour theme (one of OpenCode's 47, `Settings::color_theme`, in the
-//! appearance the window draws) is the one source: the kit the views are built with, `opencode_ui`'s `Pal` (the next Changes view, menus, toasts),
+//! appearance the window draws) is the one source: the kit the views are built with, `opencode_ui`'s `Pal` (the Changes view, menus, toasts),
 //! the terminal's ground, ink, cursor and selection (`app/src/look.rs` maps them onto `rundr-term`), the status colours of agents and the space tiles
 //! are all read from it ([`pal`], [`kit`]).
 //! What stays here as literals is only what no theme carries: the 16 ANSI colours of the terminal (OpenCode keeps its own fixed too, `themes.json`

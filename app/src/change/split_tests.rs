@@ -7,9 +7,23 @@ use super::rows::Row;
 use super::split::Side;
 use super::tests::home;
 use super::*;
-use crate::settings::ChangeLayout;
+use rundr_settings::ChangeLayout;
 
 const PAIR_F: u32 = 0;
+
+/// A press on the number of `side` of the row's pair, as the code view's gutter makes it: the line on that side is the selection.
+fn press_number(v: &mut ChangeView, row: usize, side: Side) {
+    v.code_sync(false);
+    let Row::Line { f, h, i } = v.rows[row] else { panic!("not a line row") };
+    let pair = v.pair_at(f as usize, h as usize, i);
+    let (at, kit_side) = match side {
+        Side::Old => (pair.old.expect("an old line"), rune_kit::diff::Side::Old),
+        Side::New => (pair.new.expect("a new line"), rune_kit::diff::Side::New),
+    };
+    let line = &v.diff.files()[f as usize].hunks[h as usize].lines[at as usize];
+    let number = if side == Side::Old { line.old } else { line.new }.expect("a number on that side");
+    v.select_lines(f as usize, opencode_code_view::notes::LineRange::line(number, Some(kit_side)));
+}
 
 // The lines of the first hunk of `pair.rs` the tests name (their text, trimmed).
 const FOR_OLD: &str = "for line in hunk.lines.drain(..) {";
@@ -146,15 +160,15 @@ fn a_press_on_either_number_selects_that_line_and_c_targets_the_new_line_unless_
     v.cursor = row;
     assert_eq!(v.note_target(false).unwrap().0, Target::Lines { f: 0, h: 0, start: new, end: new });
     // The old number selects the removed line, the new number the added one.
-    v.select_press(row, Side::Old, false, &mut tx);
+    press_number(&mut v, row, Side::Old);
     assert_eq!(v.selection, Some(select::Selection::at(0, 0, old)));
     assert_eq!(v.note_target(false).unwrap().0, Target::Lines { f: 0, h: 0, start: old, end: old }, "made on the old side: the old line");
-    v.select_press(row, Side::New, false, &mut tx);
+    press_number(&mut v, row, Side::New);
     assert_eq!(v.selection, Some(select::Selection::at(0, 0, new)));
     // V: the cursor's line, which is the new one; the old half's cell is not selected.
     v.selection = None;
     v.select_start().unwrap();
-    assert!(v.selected(0, 0, new) && !v.selected(0, 0, old));
+    assert!(v.selection.is_some_and(|s| s.range() == (new, new)) && v.selection != Some(select::Selection::at(0, 0, old)));
     // j stretches the selection by a row, to the same half of the next row (the unchanged line under the pair).
     v.select_move(true, &mut tx);
     assert_eq!(v.selection.map(|s| s.range()), Some((new, new + 1)));
@@ -163,7 +177,7 @@ fn a_press_on_either_number_selects_that_line_and_c_targets_the_new_line_unless_
     v.selection = None;
     let (join_old, push_old, empty) = (ix(&v, 0, JOIN_OLD), ix(&v, 0, PUSH_OLD), ix(&v, 0, PUSH_EMPTY));
     let row = row_of(&v, 0, ix(&v, 0, JOIN_NEW));
-    v.select_press(row, Side::Old, false, &mut tx);
+    press_number(&mut v, row, Side::Old);
     assert_eq!(v.selection, Some(select::Selection::at(0, 0, join_old)));
     v.select_move(true, &mut tx);
     assert_eq!(v.selection.map(|s| s.head), Some(push_old), "the next row's old line");
@@ -182,7 +196,7 @@ fn a_press_on_either_number_selects_that_line_and_c_targets_the_new_line_unless_
 #[test]
 fn a_note_from_either_half_sits_under_the_row_of_the_pair_and_the_composer_with_it() {
     let mut v = split_view("split-notes");
-    let mut tx = Tx::default();
+    let _tx = Tx::default();
     let (for_old, for_new) = (ix(&v, 0, FOR_OLD), ix(&v, 0, FOR_NEW));
     let row = row_of(&v, 0, for_new);
     v.cursor = row;
@@ -197,7 +211,7 @@ fn a_note_from_either_half_sits_under_the_row_of_the_pair_and_the_composer_with_
     // that come between the two in the unified layout).
     let (join_old, join_new) = (ix(&v, 0, JOIN_OLD), ix(&v, 0, JOIN_NEW));
     let second = row_of(&v, 0, join_new);
-    v.select_press(second, Side::Old, false, &mut tx);
+    press_number(&mut v, second, Side::Old);
     let (target, existing) = v.note_target(false).unwrap();
     assert_eq!(target, Target::Lines { f: 0, h: 0, start: join_old, end: join_old });
     v.compose_open(target, existing);
@@ -227,7 +241,7 @@ fn hiding_whitespace_makes_a_whitespace_only_pair_one_untinted_row_in_the_split_
     assert_eq!(lines_of(&v, PAIR_F, 1).len(), 10, "the pairs stay rows: whitespace pairs are paired by the whitespace rule");
     for i in [5, 6] {
         let row = v.pair_at(0, 1, i);
-        assert!(row.is_change(), "the reindented line is still a pair of its old and its new line");
+        assert!(row.old.is_some() && row.new.is_some(), "the reindented line is still a pair of its old and its new line");
         assert!(v.quiet_class(0, 1, row.old.unwrap() as usize) != Ws::No, "and it is quiet: no tint, no marked words");
     }
     // The coverage leaves those lines out, as it does unified.

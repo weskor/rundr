@@ -1,7 +1,7 @@
-//! The one smoke test (`stories/smoke_tests.rs`): every registered scene (`scenes::SCENES`) and every story (`stories::all`) is built and drawn in the dark and the light theme, in this process (no
+//! The one smoke test (`stories/smoke_tests.rs`): every registered scene (`scenes::table()`) and every story (`stories::all`) is built and drawn in the dark and the light theme, in this process (no
 //! window, no GPU, no spawn), and a panic or an empty frame fails. How the window looks is checked by looking at it (`scripts/look.sh`, `README.md` "Checking a change"); this only says
 //! that nothing of what can be looked at is broken beyond drawing. The items are dealt over `SHARDS` tests so they run on every core; they are in the `slow` module, which the
-//! `fast` tier of `scripts/test.sh` skips (`--skip slow::`). `scripts/guardrails/tables-check.mjs` counts this test as drawing every scene: it needs `SCENES`, `SHARDS` and one
+//! `fast` tier of `scripts/test.sh` skips (`--skip slow::`). `scripts/guardrails/tables-check.mjs` counts this test as drawing every scene: it needs `scenes::table()`, `SHARDS` and one
 //! `smoke_scenes_<k>` test for each shard.
 
 use crate::state::{Host, Rundr};
@@ -11,7 +11,7 @@ use rune::{AppSpec, Env, Runtime};
 const SHARDS: usize = 8;
 
 thread_local! {
-    static HOME: crate::tmp::Tmp = crate::tmp::Tmp::new("smoke");
+    static HOME: rundr_testkit::tmp::Tmp = rundr_testkit::tmp::Tmp::new("smoke");
 }
 
 /// What is drawn: a scene by name, or a story by name.
@@ -32,7 +32,7 @@ impl Item {
 
 /// Every scene (but `story`, the stories' own scene, which the stories draw) and every story, in the order of their registers.
 fn items() -> Vec<Item> {
-    let scenes = crate::scenes::SCENES.iter().filter(|(name, _)| *name != "story").map(|(name, build)| Item::Scene(name, *build));
+    let scenes = crate::scenes::table().iter().filter(|(name, _)| *name != "story").map(|(name, build)| Item::Scene(name, *build));
     scenes.chain(crate::stories::all().into_iter().map(|s| Item::Story(s.name))).collect()
 }
 
@@ -40,7 +40,7 @@ fn window(item: Item, dark: bool) -> Runtime<Rundr> {
     let home = HOME.with(|h| h.to_path_buf());
     let _ = std::fs::remove_dir_all(&home);
     std::fs::create_dir_all(&home).unwrap();
-    crate::settings::TEST_HOME.with(|h| *h.borrow_mut() = Some(home));
+    rundr_settings::set_test_home(home);
     let app = rune::App::new(AppSpec::new("test", (1.0, 1.0), || unreachable!("the window under test is given its state"), crate::views::view));
     let mut s = Rundr::new(Host { handle: app.handle() });
     match item {

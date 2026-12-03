@@ -22,6 +22,10 @@ impl ShellHost for Quiet {
     fn seams_allowed(&self) -> bool {
         true
     }
+
+    fn dark(&self) -> bool {
+        true
+    }
 }
 
 fn ids(found: &[Found]) -> Vec<&str> {

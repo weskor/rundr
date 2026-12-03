@@ -1,8 +1,8 @@
 //! The narrow window, the whole app's (OpenCode's `features/narrow`, `opencode-ui/src/sheet.rs`): under [`BREAKPOINT`] points of window width (the window's
 //! width over the zoom, as OpenCode measures CSS pixels) the sidebar is not beside the panes but a drawer over them; Settings' rail is a selector at the top
-//! (`settings_page::narrow`); the palette and the dialogs are sheets (`palette`, `change::next::dialog`); a tab whose panes would each be under
+//! (`settings_page::narrow`); the palette and the dialogs are sheets (`palette`, `change::dialog`); a tab whose panes would each be under
 //! [`PANE_MIN_W`] shows its focused pane alone under a switcher; and the Changes and Files panes fold their trees into sheets and lists at the same
-//! breakpoint (`change::next::review`, `files::view`), which is the same constant.
+//! breakpoint (`change::review`, `files::view`), which is the same constant.
 //!
 //! The drawer is [`Drawer`], one enum and one [`step`] (OpenCode's `TabsDrawer`, which keeps the same events: the trigger, a press outside, Escape, a choice,
 //! the viewport leaving narrow). Its exit and entrance are rune's transitions of the elements (a drawer that is not in the tree is gone, and the scrim with
@@ -187,7 +187,7 @@ pub fn switcher(s: &Rundr, k: &Kit, tab: &Tab) -> El {
             .h(28.0)
             .px(10.0)
             .gap(6.0)
-            .center_y().radius(crate::tokens::radius::CONTROL)
+            .center_y().radius(rundr_ui::tokens::radius::CONTROL)
             .shrink()
             .min_w(0.0)
             .fill(if on { c.layer_02 } else { rune::Color::TRANSPARENT })
@@ -220,7 +220,7 @@ pub fn drawer(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, band: f32, lights: f32, la
         .child(sidebar)
         .modal_tx(true, |s: &mut Rundr, tx: &mut Tx| s.narrow_drawer(Event::Escape, tx));
     layer.push(scrim);
-    layer.push(crate::views::elevate(k, panel, &k.elevation.overlay));
+    layer.push(rundr_ui::widgets::elevate(k, panel, &k.elevation.overlay));
 }
 
 #[cfg(test)]

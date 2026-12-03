@@ -2,11 +2,11 @@
 //! the rows. The rules (what a note anchors to, which note a `c` edits, what an empty note does) are `notes.rs`'s and
 //! `select.rs`'s; this is the view's state around them, and the window's side of the keys.
 
-use super::keys::Act;
+use rundr_settings::seq::Act;
 use super::notes::{Outcome, Scope};
 use super::rows::{ComposeAt, Inserts, Placed, Row};
 use super::select::Selection;
-use super::{ChangeView, Panel, index_hunk, view};
+use super::{ChangeView, Panel, ids, index_hunk};
 use crate::state::Rundr;
 use rune::{TextEdit, Tx};
 use rundr_explain::model::{Note, NoteScope};
@@ -117,19 +117,9 @@ impl ChangeView {
         Inserts { threads: self.discuss.inserts(), notes, compose }
     }
 
-    /// Whether line `i` of hunk `h` of file `f` is in the selection.
-    pub fn selected(&self, f: u32, h: u32, i: u32) -> bool {
-        self.selection.is_some_and(|s| s.contains(f, h, i))
-    }
-
     /// Whether a note covers line `i` of hunk `h` of file `f`: the line carries a note mark in the gutter.
     pub fn has_note(&self, f: usize, h: usize, i: u32) -> bool {
         index_hunk(&self.index, &self.file_map, f, h).is_some_and(|(_, hunk)| self.notes.find(hunk, Scope::Lines { start: i, end: i }).is_some() || self.notes.foreign_covers(&hunk.id, i))
-    }
-
-    /// Notes on a file of the diff, by the kit's number for it.
-    pub fn notes_in_file(&self, f: usize) -> usize {
-        self.diff.files().get(f).map_or(0, |file| self.notes.count_in_file(file.path()))
     }
 
     // ---- the selection ---------------------------------------------------------------------------
@@ -146,16 +136,6 @@ impl ChangeView {
             }
             _ => Err("Put the cursor on a line of a hunk to select lines.".to_owned()),
         }
-    }
-
-    /// A press on a number of the line in row `row` (the old half's number is on `Side::Old`, every number of a unified row is the new
-    /// side's): a selection of that line, or with Shift one that stretches to it.
-    pub fn select_press(&mut self, row: usize, side: Side, shift: bool, tx: &mut Tx) {
-        let Some(Row::Line { f, h, i }) = self.row(row) else { return };
-        let line = if self.split_file(f as usize) { self.pair_at(f as usize, h as usize, i).on(side).unwrap_or(i) } else { i };
-        self.selection = Some(Selection::press(self.selection, f, h, line, shift));
-        self.rail.focus = false;
-        self.move_to(row, tx);
     }
 
     /// `j` and `k` with a selection: the end that moves goes a line (in the split layout a row: the same half of the next row, or the other
@@ -214,7 +194,7 @@ impl ChangeView {
             return self.note_target_of(n as usize).map(|t| (t, Some(n as usize))).ok_or_else(|| "That note's hunk is not in this diff.".to_owned());
         }
         match (whole_hunk, self.selection, row) {
-            (true, _, Row::Hunk { f, h } | Row::Line { f, h, .. } | Row::Saved { f, h, .. } | Row::Thread { f, h, .. }) => hunk_note(f, h),
+            (true, _, Row::Line { f, h, .. } | Row::Saved { f, h, .. } | Row::Thread { f, h, .. }) => hunk_note(f, h),
             (true, ..) => Err("Put the cursor in a hunk to write a note on it.".to_owned()),
             (false, Some(sel), _) => {
                 let (start, end) = sel.range();
@@ -227,7 +207,6 @@ impl ChangeView {
                 let existing = index_hunk(&self.index, &self.file_map, f as usize, h as usize).and_then(|(_, hunk)| self.notes.find(hunk, target.scope()));
                 Ok((target, existing))
             }
-            (false, None, Row::Hunk { f, h }) => hunk_note(f, h),
             _ => Err("Notes go on the lines of a hunk: put the cursor on one.".to_owned()),
         }
     }
@@ -330,10 +309,10 @@ impl Rundr {
         let seed = v.compose_open(target, existing);
         let (f, h) = target.hunk();
         // The note (or the line) it is written under is where the screen goes.
-        tx.scroll_into_view(view::row_key(Row::Compose { f, h }));
+        tx.scroll_into_view(ids::row_key(Row::Compose { f, h }));
         self.change_note_edit = TextEdit::new(seed);
         self.change_note_edit.focused = true;
-        tx.focus(view::COMPOSE_INPUT, false);
+        tx.focus(ids::COMPOSE_INPUT, false);
     }
 
     /// Add note (cmd-enter, ctrl-enter, the button): saves the text and closes the composer.
@@ -402,13 +381,4 @@ impl Rundr {
         true
     }
 
-    /// A press on a line's number (Shift extends): the line is selected. `side` is the half whose number it is.
-    pub fn change_select_press(&mut self, row: usize, side: rune_kit::diff::Side, tx: &mut Tx) {
-        let Some(id) = self.change_front().map(str::to_owned) else { return };
-        let shift = tx.mods().shift;
-        if let Some(v) = self.changes.get_mut(&id) {
-            v.select_press(row, side, shift, tx);
-        }
-        self.change_remember(tx);
-    }
 }

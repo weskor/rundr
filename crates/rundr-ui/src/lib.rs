@@ -13,6 +13,8 @@
 //! - [`tab_preview`] and [`preview`]: the machine that decides when a tab's hover card shows, and the card.
 //! - [`empty`]: the composed card of an empty window or tab, its launcher rows, and the empty pane's note.
 //! - [`skeleton`]: the placeholder rows of a list that is loading.
+//! - [`post`]: the way back to the window's thread from a thread of a feature's own (`Post`, `Then`, `Work`).
+//! - [`story`]: what a feature needs to list one of the playground's stories (`Story`, `Ctx`) and the `Registry` that carries them.
 //! - [`pane`]: a pane card's chrome: the 24 pt header (title, mark, hover-revealed actions) and the seam between two cards with OpenCode's resize pill.
 //!
 //! Nothing here reads the window's state, the settings or the terminal; a feature crate depends on this one and on no other feature.
@@ -24,20 +26,27 @@ pub mod card;
 pub mod dialog;
 pub mod empty;
 pub mod fuzzy;
+pub mod icons;
+pub mod layout;
+pub mod menu;
+pub mod mermaid;
+pub mod mermaid_view;
+#[cfg(test)]
+mod mermaid_tests;
 pub mod pane;
+pub mod post;
 pub mod preview;
 pub mod progress_row;
+pub mod quick_open;
 pub mod ring;
 pub mod rows;
 pub mod scrolls;
 pub mod skeleton;
+pub mod story;
 pub mod tab_preview;
 pub mod theme;
 pub mod tokens;
 pub mod widgets;
 
-#[cfg(test)]
-#[path = "../../../app/src/machine_table.rs"]
-mod machine_table;
 #[cfg(test)]
 mod tab_preview_tests;

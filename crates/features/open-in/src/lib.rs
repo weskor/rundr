@@ -27,23 +27,20 @@ use rune::Tx;
 use rundr_kernel::command::{Arg, cmd, opt};
 use rundr_kernel::host::{Background, ShellHost};
 use rundr_kernel::registry::Registry;
+use rundr_settings::SettingsHost;
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::{Mutex, Once, OnceLock};
 
 /// What this feature asks of the window, besides what every feature gets ([`ShellHost`]).
-pub trait OpenInHost: ShellHost {
-    /// The settings `open_in` (`auto`, an editor's id, or `custom`) and `open_in_custom` (the person's own command): what the person prefers to open things with
-    /// (`menu::state`, `menu::run`).
-    fn open_in_settings(&self) -> (&str, &str);
-
+pub trait OpenInHost: SettingsHost {
     /// Shows the file at `at` in the window's Files pane (the "Open in rundr" row, `menu::pick`). The error is why it cannot be shown.
     fn open_in_pane(&mut self, at: &menu::InPane, tx: &mut Tx) -> Result<(), String>;
 }
 
 /// Lists what the feature adds to the window's tables: its command (`app.open_in`) and its two palette entries, after "Machines" in the palette. The window calls it once.
-pub fn register(r: &mut Registry) {
+pub fn register<H, S>(r: &mut Registry<H, S>) {
     const WITH: &[Arg] = &[opt("with")];
     r.command(cmd("app.open_in", WITH, "Open the folder you are in, or the file and line the Changes view is on, in your editor."));
     r.palette("Open in editor", "app.open_in", Some("app.machines"));
@@ -394,7 +391,7 @@ pub enum Choice {
 }
 
 /// The setting's word for "the first editor found".
-pub const AUTO: &str = "auto";
+pub const AUTO: &str = rundr_settings::OPEN_IN_AUTO;
 /// The setting's word for the person's own command.
 pub const CUSTOM: &str = "custom";
 

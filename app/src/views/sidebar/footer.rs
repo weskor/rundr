@@ -18,14 +18,14 @@ pub(super) fn footer(cx: &Ctx, rail: bool) -> El {
     let entry = |n: usize, glyph: &'static rune::Icon, label: &'static str, key: &'static str, command: &'static str| -> El {
         if rail {
             let b = IconButton::new(glyph).control_size(ControlSize::Large).variant(IconButtonVariant::GhostMuted).label(label).on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.run(command, Value::Null, tx)).build(k).key(key);
-            return crate::views::tip_keys(&s.keymap, b, label, Some(command));
+            return rundr_settings::keys::tip_keys(&s.keymap, b, label, Some(command));
         }
         let lead = icon(glyph, space::ICON).color(if open[n] { c.icon } else { c.icon_muted });
         let row = Row::new(key, label).lead(lead).selected(open[n]).quiet(true).glide("footer", epoch).build(k).label(label).on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.run(command, Value::Null, tx));
-        crate::views::tip_keys(&s.keymap, row, label, Some(command))
+        rundr_settings::keys::tip_keys(&s.keymap, row, label, Some(command))
     };
     let items = [
-        entry(0, &crate::icons::CLOCK, "Automations", "footer-automations", "automations.open"),
+        entry(0, &rundr_ui::icons::CLOCK, "Automations", "footer-automations", "automations.open"),
         entry(1, &ic::SETTINGS_GEAR, "Settings", "footer-settings", "app.settings"),
         entry(2, &ic::PLUS, "Add machine", "footer-add-machine", "machine.add"),
     ];

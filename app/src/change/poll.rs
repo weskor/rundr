@@ -15,7 +15,7 @@ impl Rundr {
     /// [`Rundr::poll_change`] at `now` on the window's clock.
     pub fn poll_change_at(&mut self, now: f64, tx: &mut Tx) -> bool {
         self.probe_chips();
-        let mut changed = self.next_apply();
+        let mut changed = self.filter_sync();
         changed |= self.change_generate_pump(tx);
         changed |= self.poll_uncommitted(now, tx);
         // A notices popover whose notices are gone, or whose view is not in front, closes now and not when the next notice comes.
@@ -76,18 +76,7 @@ impl Rundr {
             let watching = self.change_watching_walk();
             if let Some(v) = self.changes.get_mut(&id) {
                 changed |= v.walk_tick(read, watching, now, tx);
-                // The lines Review picked out after "Open in Review" are let go of when their moment is over.
-                if let Some(e) = v.emphasis {
-                    if now >= e.until {
-                        v.emphasis = None;
-                        v.rows_rev += 1;
-                        changed = true;
-                    } else {
-                        tx.wake_at(e.until);
-                    }
-                }
             }
-            self.walk_follow(&id, tx);
             changed |= self.pan_poll(&id, now, tx);
             changed |= self.change_tree_follow(&id, tx);
         }
@@ -97,11 +86,11 @@ impl Rundr {
         }
         let play = !self.walk_is_read();
         for v in self.changes.values_mut() {
-            changed |= v.next_sync(play);
+            changed |= v.code_sync(play);
         }
         if let Some(id) = self.change_front().map(str::to_owned) {
-            self.next_walk_follow(&id, tx);
-            self.next_buffer_follow(&id, tx);
+            self.walk_follow(&id, tx);
+            self.buffer_follow(&id, tx);
         }
         self.change_save(now, tx);
         if let Some(at) = self.change_dirty

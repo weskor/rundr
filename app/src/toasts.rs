@@ -1,4 +1,4 @@
-//! Toasts: what `Rundr::toast` queues. `opencode-ui`'s stack shows them (`change::next::host`: newest in front, the pointer over the stack spreads it and
+//! Toasts: what `Rundr::toast` queues. `opencode-ui`'s stack shows them (`change::host`: newest in front, the pointer over the stack spreads it and
 //! holds the timers, so does a hidden window, a failure has "Copy details").
 //!
 //! Callers have no clock, so they queue; the next poll, which has one, shows them.
@@ -35,7 +35,7 @@ impl Toasts {
         self.queue.push(view);
     }
 
-    /// What was queued and not yet shown, for the stack (`change::next::host`).
+    /// What was queued and not yet shown, for the stack (`change::host`).
     pub(crate) fn take_queue(&mut self) -> Vec<ToastView> {
         std::mem::take(&mut self.queue)
     }
@@ -70,9 +70,9 @@ mod tests {
     
 
     /// A window with nothing in it, over a folder of its own.
-    fn window(name: &str) -> (Rundr, crate::tmp::Tmp) {
-        let home = crate::tmp::Tmp::new(&format!("toasts-{name}"));
-        crate::settings::TEST_HOME.with(|h| *h.borrow_mut() = Some(home.to_path_buf()));
+    fn window(name: &str) -> (Rundr, rundr_testkit::tmp::Tmp) {
+        let home = rundr_testkit::tmp::Tmp::new(&format!("toasts-{name}"));
+        rundr_settings::set_test_home(home.to_path_buf());
         let app = rune::App::new(rune::AppSpec::new("test", (1.0, 1.0), || unreachable!("tests never open a window"), |_: &Rundr, _: &mut rune::Cx<Rundr>| rune::el()));
         (Rundr::new(crate::state::Host { handle: app.handle() }), home)
     }

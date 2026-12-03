@@ -10,7 +10,7 @@
 //!
 //! Threads live on the view of the range (All changes): a commit's view and the uncommitted changes have none of their own.
 
-use super::keys::Act;
+use rundr_settings::seq::Act;
 use super::rows::{self, Row, ThreadAt};
 use super::ChangeView;
 use crate::requests::discussion::{Range, Talk};
@@ -395,23 +395,6 @@ impl ChangeView {
         }
     }
 
-    /// The thread that has a line of the diff under it, for a mark in column A: whether it is resolved.
-    pub fn thread_mark(&self, f: usize, h: usize, line: u32) -> Option<bool> {
-        if !self.discuss.shown {
-            return None;
-        }
-        let mut found = None;
-        for e in &self.discuss.list {
-            if e.at.is_some_and(|at| (at.f as usize, at.h as usize, at.line) == (f, h, line)) {
-                // One that waits for an answer wins over a resolved one on the same line.
-                if !e.is_resolved() {
-                    return Some(false);
-                }
-                found = Some(true);
-            }
-        }
-        found
-    }
 }
 
 // ---- the window's side -------------------------------------------------------------------------------------------------------------------

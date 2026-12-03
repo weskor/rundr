@@ -8,7 +8,7 @@
 //! moved a file, as herdr-app's spaces list does (`defaults/mods/spaces/main.js`: the stamp is taken when a look starts, a
 //! look is never started while one of the same folder is out, and what is asked meanwhile is looked at once more).
 
-use crate::git;
+use rundr_core::git;
 use crate::state::Host;
 use rundr_core::hc::Core;
 use rundr_core::model::FolderInfo;

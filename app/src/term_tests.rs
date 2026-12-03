@@ -2,7 +2,7 @@
 //! the link question, the find bar and the prompt jumps. Nothing has a core and nothing opens: what is typed is read back from `Safety::typed`, what
 //! would be opened from the opener seam (`rundr_term::links::set_opener`).
 
-use crate::settings::{self, Settings};
+use rundr_settings::{Settings};
 use crate::state::{Host, Overlay, Rundr};
 use rune::{AppSpec, Env, Key, KeyEvent, Mods, Runtime};
 use rundr_term::LinkTarget;
@@ -22,12 +22,12 @@ fn frames(rt: &mut Runtime<Rundr>, n: usize) {
 }
 
 /// The scene drawn at 1280 by 800 over a folder of its own for settings.json.
-fn window(scene: &str) -> (Runtime<Rundr>, crate::tmp::Tmp) {
-    let home = crate::tmp::Tmp::new(&format!("term-{scene}"));
-    settings::TEST_HOME.with(|h| *h.borrow_mut() = Some(home.to_path_buf()));
+fn window(scene: &str) -> (Runtime<Rundr>, rundr_testkit::tmp::Tmp) {
+    let home = rundr_testkit::tmp::Tmp::new(&format!("term-{scene}"));
+    rundr_settings::set_test_home(home.to_path_buf());
     let app = rune::App::new(AppSpec::new("test", (1.0, 1.0), no_state, crate::views::view));
     let mut s = Rundr::new(Host { handle: app.handle() });
-    let (_, build) = crate::scenes::SCENES.iter().find(|(n, _)| *n == scene).unwrap_or_else(|| panic!("no scene {scene:?}"));
+    let (_, build) = crate::scenes::table().iter().find(|(n, _)| *n == scene).unwrap_or_else(|| panic!("no scene {scene:?}"));
     build(&mut s);
     let text = rune::text::TextSystem::new(rune_theme_opencode::FONTS, rune_theme_opencode::FAMILIES);
     let mut rt = Runtime::with_text(s, crate::views::view, (1280.0, 800.0), Env::new(true, 1.0), text);
@@ -62,8 +62,8 @@ fn text_of(rt: &Runtime<Rundr>, key: &str) -> String {
 }
 
 /// What was typed or pasted into terminals so far, by slot key.
-fn typed(rt: &Runtime<Rundr>) -> Vec<(String, Vec<u8>)> {
-    rt.state.safety.typed.borrow().clone()
+fn typed(_rt: &Runtime<Rundr>) -> Vec<(String, Vec<u8>)> {
+    crate::terms::typed()
 }
 
 fn open_dialog(rt: &Runtime<Rundr>, which: fn(&Overlay) -> bool) -> bool {
@@ -80,7 +80,7 @@ fn link_open(rt: &Runtime<Rundr>) -> bool {
 
 /// The paste of `text` into the pane's terminal, as the paste key and the menu's Paste do it.
 fn paste(rt: &mut Runtime<Rundr>, text: &str) {
-    rt.update(|s, _| s.paste_text("p1", text));
+    rt.update(|s, _| rundr_feature_terminal_safety::paste_text(s, "p1", text));
     frames(rt, 3);
 }
 
@@ -215,7 +215,7 @@ fn url(u: &str) -> LinkTarget {
 fn a_link_that_is_not_what_it_says_waits_and_nothing_opens_without_open() {
     let (mut rt, _home) = window("pane");
     let opened = recorder();
-    rt.update(|s, _| s.open_link(url("https://github.com.evil.example/x"), Some("github.com")));
+    rt.update(|s, _| rundr_feature_terminal_safety::open_link(s, url("https://github.com.evil.example/x"), Some("github.com")));
     frames(&mut rt, 3);
     assert!(link_open(&rt), "the text and the target differ: asked");
     assert!(opened.borrow().is_empty(), "nothing opened by itself");
@@ -226,11 +226,11 @@ fn a_link_that_is_not_what_it_says_waits_and_nothing_opens_without_open() {
     assert!(link_open(&rt) && opened.borrow().is_empty(), "Enter opens nothing");
     press(&mut rt, Key::Text(" ".into()));
     assert!(!link_open(&rt) && opened.borrow().is_empty(), "Space on Cancel closes it, nothing opened");
-    rt.update(|s, _| s.open_link(url("https://github.com.evil.example/x"), Some("github.com")));
+    rt.update(|s, _| rundr_feature_terminal_safety::open_link(s, url("https://github.com.evil.example/x"), Some("github.com")));
     frames(&mut rt, 3);
     press(&mut rt, Key::Escape);
     assert!(opened.borrow().is_empty(), "nor does Escape");
-    rt.update(|s, _| s.open_link(url("https://github.com.evil.example/x"), Some("github.com")));
+    rt.update(|s, _| rundr_feature_terminal_safety::open_link(s, url("https://github.com.evil.example/x"), Some("github.com")));
     frames(&mut rt, 3);
     tap(&mut rt, "link-confirm");
     assert!(!link_open(&rt));
@@ -242,14 +242,14 @@ fn a_link_that_is_not_what_it_says_waits_and_nothing_opens_without_open() {
 fn a_link_that_is_not_a_web_page_asks_whatever_its_text_says() {
     let (mut rt, _home) = window("pane");
     let opened = recorder();
-    rt.update(|s, _| s.open_link(url("ssh://deploy@build-7.example:2222"), None));
+    rt.update(|s, _| rundr_feature_terminal_safety::open_link(s, url("ssh://deploy@build-7.example:2222"), None));
     frames(&mut rt, 3);
     assert!(link_open(&rt) && opened.borrow().is_empty());
     assert!(!has(&rt, "link-shown"), "a link with no text of its own shows only its target");
     assert_eq!(text_of(&rt, "link-target"), "ssh://deploy@build-7.example:2222");
     tap(&mut rt, "link-cancel");
     assert!(opened.borrow().is_empty());
-    rt.update(|s, _| s.open_link(url("mailto:a@b.example"), Some("a@b.example")));
+    rt.update(|s, _| rundr_feature_terminal_safety::open_link(s, url("mailto:a@b.example"), Some("a@b.example")));
     frames(&mut rt, 3);
     assert!(link_open(&rt), "a mail link is asked about, though its text is its target");
     links::set_opener(None);
@@ -260,11 +260,11 @@ fn a_link_that_is_what_it_says_and_a_web_or_file_one_opens_as_it_always_did() {
     let (mut rt, _home) = window("pane");
     let opened = recorder();
     rt.update(|s, _| {
-        s.open_link(url("https://example.com/a"), None);
-        s.open_link(url("http://example.com/b"), None);
-        s.open_link(url("https://example.com/c"), Some("https://example.com/c"));
-        s.open_link(url("https://example.com"), Some("https://example.com/"));
-        s.open_link(LinkTarget::External(Target::File("/tmp/x.txt".into())), None);
+        rundr_feature_terminal_safety::open_link(s, url("https://example.com/a"), None);
+        rundr_feature_terminal_safety::open_link(s, url("http://example.com/b"), None);
+        rundr_feature_terminal_safety::open_link(s, url("https://example.com/c"), Some("https://example.com/c"));
+        rundr_feature_terminal_safety::open_link(s, url("https://example.com"), Some("https://example.com/"));
+        rundr_feature_terminal_safety::open_link(s, LinkTarget::External(Target::File("/tmp/x.txt".into())), None);
     });
     frames(&mut rt, 3);
     assert!(!link_open(&rt), "no question");
@@ -282,7 +282,7 @@ fn an_osc_8_link_in_the_grid_carries_its_text_to_the_question() {
         let cell = (30.0, term.cell_px().1 as f32 / 2.0);
         term.link_with_text_at(cell).expect("the link is under the pointer")
     };
-    rt.update(|s, _| s.open_link(target, shown.as_deref()));
+    rt.update(|s, _| rundr_feature_terminal_safety::open_link(s, target, shown.as_deref()));
     frames(&mut rt, 3);
     assert!(link_open(&rt) && opened.borrow().is_empty());
     assert_eq!(text_of(&rt, "link-shown"), "https://bank.example");

@@ -1,6 +1,7 @@
 //! Stories: the controls (`rune-kit`'s, as the window sets them in the theme's tokens) and the small things that stand beside them.
 
-use super::{Ctx, Story, states};
+use super::{Ctx, Story};
+use rundr_ui::story::states;
 use crate::state::Rundr;
 use opencode_ui::popover;
 use rune::{El, TextEdit, col, el, row, text};
@@ -57,7 +58,7 @@ fn icon_buttons(ctx: &Ctx, _layer: &mut Vec<El>) -> El {
     let k = ctx.k;
     let one = |icon: &'static rune::Icon, v: IconButtonVariant, size: ControlSize, label: &'static str| {
         let b = IconButton::new(icon).variant(v).control_size(size).label(label).build(k);
-        crate::views::tip_keys(&ctx.s.keymap, b, label, Some("app.palette"))
+        rundr_settings::keys::tip_keys(&ctx.s.keymap, b, label, Some("app.palette"))
     };
     states(
         ctx,
@@ -88,7 +89,7 @@ fn text_input(ctx: &Ctx, _layer: &mut Vec<El>) -> El {
             ("empty", field(&empty, "Branch name", "Branch name", false)),
             ("typed", field(&typed, "Branch name", "Branch name", false)),
             ("invalid", field(&bad, "Branch name", "Branch name", true)),
-            ("a list's search row", el().w(320.0).radius(crate::tokens::radius::POPOVER).fill(ctx.p.layer1).child(list_search)),
+            ("a list's search row", el().w(320.0).radius(rundr_ui::tokens::radius::POPOVER).fill(ctx.p.layer1).child(list_search)),
         ],
     )
 }
@@ -135,8 +136,8 @@ fn keybind(ctx: &Ctx, _layer: &mut Vec<El>) -> El {
 
 fn tooltip(ctx: &Ctx, _layer: &mut Vec<El>) -> El {
     let k = ctx.k;
-    let with_keys = crate::views::tip_keys(&ctx.s.keymap, IconButton::new(&ic::MAGNIFYING_GLASS).variant(IconButtonVariant::Neutral).label("Search in files").build(k).key("story-tooltip-keys"), "Search in files", Some("files.search"));
-    let plain = crate::views::tip(IconButton::new(&ic::SIDEBAR).variant(IconButtonVariant::Neutral).label("Toggle sidebar").build(k).key("story-tooltip-plain"), "Toggle sidebar");
+    let with_keys = rundr_settings::keys::tip_keys(&ctx.s.keymap, IconButton::new(&ic::MAGNIFYING_GLASS).variant(IconButtonVariant::Neutral).label("Search in files").build(k).key("story-tooltip-keys"), "Search in files", Some("files.search"));
+    let plain = rundr_ui::widgets::tip(IconButton::new(&ic::SIDEBAR).variant(IconButtonVariant::Neutral).label("Toggle sidebar").build(k).key("story-tooltip-plain"), "Toggle sidebar");
     states(ctx, "story-tooltip", vec![("a label (hover it)", plain), ("a label and its keys (hover it)", with_keys)])
 }
 
@@ -168,7 +169,7 @@ fn chips(ctx: &Ctx, _layer: &mut Vec<El>) -> El {
             ("a count", count("12")),
             ("a notice chip", notice("Changed on disk")),
             ("lines added and removed", added),
-            ("a status tile", el().key("story-chip-dot").size(8.0, 8.0).radius(crate::tokens::radius::round(8.0)).fill(p.success)),
+            ("a status tile", el().key("story-chip-dot").size(8.0, 8.0).radius(rundr_ui::tokens::radius::round(8.0)).fill(p.success)),
         ],
     )
 }
@@ -180,7 +181,7 @@ fn scroller(ctx: &Ctx, _layer: &mut Vec<El>) -> El {
     let rows = |n: usize| col().w_full().padding(8.0).gap(4.0).children((1..=n).map(|i| text(format!("Row {i}")).font(k.ty.ui).color(k.c.text_base).h(24.0).px(8.0)));
     let boxed = |key: &'static str, n: usize| {
         let viewport = col().w(280.0).h(200.0).radius(k.radius.md).fill(k.c.layer_01).edge(p.border_muted);
-        crate::scrolls::area(p, key, crate::scrolls::Cue::Body, viewport, rows(n))
+        rundr_ui::scrolls::area(p, key, rundr_ui::scrolls::Cue::Body, viewport, rows(n))
     };
     states(ctx, "story-scroller", vec![("overflows: gutter, pill, cut edge", boxed("story-scroller-long", 40)), ("fits: no gutter, no pill", boxed("story-scroller-fits", 3))])
 }

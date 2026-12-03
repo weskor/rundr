@@ -457,7 +457,7 @@ impl Rundr {
         let view = serde_json::to_string_pretty(&view).unwrap_or_default() + "\n";
         if self.documents.values().any(|s| s.document.is_some())
             && view != self.written_view
-            && crate::settings::write_atomic(&crate::settings::file("view.json"), &view)
+            && rundr_settings::write_atomic(&rundr_settings::file("view.json"), &view)
         {
             self.written_view = view;
         }

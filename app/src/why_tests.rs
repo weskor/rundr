@@ -12,7 +12,7 @@ use rundr_core::fake::{self, Options};
 use serde_json::{Value, json};
 
 use super::why::{self, CoreSource, Source};
-use crate::scenes::agent::SceneAgent;
+use rundr_automations::scene_agent::SceneAgent;
 
 const NOW: i64 = 1_800_000_000_000;
 
@@ -161,7 +161,7 @@ fn a_command_that_does_not_make_sense_says_the_usage_and_asks_for_nothing_from_t
 /// Nothing is written anywhere unless `--capture` is given; with it, one file, and the words say what it holds.
 #[test]
 fn a_capture_is_written_only_when_asked_says_it_may_hold_the_screen_and_reads_back_as_the_same_answer() {
-    let dir = crate::tmp::Tmp::new("why-capture");
+    let dir = rundr_testkit::tmp::Tmp::new("why-capture");
     let file = dir.join("claude-idle.txt");
     let (code, plain, _) = run(&["t1"], stub_source);
     assert_eq!(code, 0);
@@ -188,7 +188,7 @@ fn a_capture_is_written_only_when_asked_says_it_may_hold_the_screen_and_reads_ba
 
 #[test]
 fn a_capture_with_an_expect_line_is_checked_against_what_rundr_reads() {
-    let dir = crate::tmp::Tmp::new("why-expect");
+    let dir = rundr_testkit::tmp::Tmp::new("why-expect");
     let file = dir.join("c.txt");
     run(&["t1", "--capture", file.to_str().unwrap()], stub_source);
     let text = std::fs::read_to_string(&file).unwrap();

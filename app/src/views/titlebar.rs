@@ -92,7 +92,7 @@ fn item_of<'a>(s: &Rundr, info: &'a TabInfo, k: &Kit) -> TabItem<'a, Rundr> {
     let title = if info.zoomed { format!("{} (zoomed)", info.name) } else { info.name.clone() };
     let id = info.id.clone();
     // The tab that was shown looks selected, and so has no status dot (the busy ring apart), unless the Changes tab is in front of it.
-    let selected = info.active && s.change_front().is_none() && s.files_front().is_none();
+    let selected = info.active && s.change_front().is_none() && rundr_feature_files::files_front(s).is_none();
     let item = TabItem::new(info.id.clone(), title).status(status.filter(|st| !selected || *st == TabItemStatus::Busy));
     let item = match info.icon.as_deref() {
         Some(icon) => item.avatar(super::program_icon(s, k, icon, info.tint, 14.0, k.c.text_muted)),
@@ -116,23 +116,23 @@ fn item_of<'a>(s: &Rundr, info: &'a TabInfo, k: &Kit) -> TabItem<'a, Rundr> {
 /// tabs), it has no rename and no status, and its menu has only Close tab.
 fn changes_item<'a>(s: &'a Rundr) -> TabItem<'a, Rundr> {
     let (label, tip) = crate::change::request::tab_words(s, s.model.active.as_deref().unwrap_or_default());
-    TabItem::new(CHANGES_TAB, label).icon(&crate::icons::CHANGES).decorate(move |e, _| {
+    TabItem::new(CHANGES_TAB, label).icon(&rundr_ui::icons::CHANGES).decorate(move |e, _| {
         let e = e
             .on_drag(|_: &mut Rundr, _: &mut Drag, _: &mut Tx| {})
             .offset(0.0, 0.0)
             .on_secondary_press(|s: &mut Rundr, press, tx: &mut Tx| crate::menus::changes_tab(s, [press.x, press.y], tx));
-        super::tip_keys(&s.keymap, e, &tip, Some("change.open"))
+        rundr_settings::keys::tip_keys(&s.keymap, e, &tip, Some("change.open"))
     })
 }
 
 /// The Files tab: after the Changes one, built like it (the kit's tab, never dragged, closed with its cross or `tab.close`).
 fn files_item<'a>(s: &'a Rundr) -> TabItem<'a, Rundr> {
-    TabItem::new(crate::files::FILES_TAB, "Files").icon(&ic::FILETREE).decorate(move |e, _| {
+    TabItem::new(rundr_feature_files::FILES_TAB, "Files").icon(&ic::FILETREE).decorate(move |e, _| {
         let e = e
             .on_drag(|_: &mut Rundr, _: &mut Drag, _: &mut Tx| {})
             .offset(0.0, 0.0)
             .on_secondary_press(|s: &mut Rundr, press, tx: &mut Tx| crate::menus::files_tab(s, [press.x, press.y], tx));
-        super::tip_keys(&s.keymap, e, "The files of this space", Some("files.open"))
+        rundr_settings::keys::tip_keys(&s.keymap, e, "The files of this space", Some("files.open"))
     })
 }
 
@@ -148,18 +148,18 @@ fn end_button(k: &Kit, key: &'static str, glyph: &'static rune::Icon, label: &'s
 /// [`end_button`] that runs `command`, with its tooltip's label and key.
 fn command_button(s: &Rundr, k: &Kit, key: &'static str, glyph: &'static rune::Icon, label: &'static str, on: bool, command: &'static str) -> El {
     let button = end_button(k, key, glyph, label, on, move |s: &mut Rundr, tx: &mut Tx| s.run(command, Value::Null, tx));
-    super::tip_keys(&s.keymap, button, label, Some(command))
+    rundr_settings::keys::tip_keys(&s.keymap, button, label, Some(command))
 }
 
 /// The trailing "Open files" button, beside "Open changes", always there; on while the Files pane is in front. For a space on another machine it is there and off, and says why in its tooltip (the folder is on
 /// that machine, which this one does not read).
 fn files_button(s: &Rundr, k: &Kit) -> El {
     if !s.model.active.as_deref().is_some_and(|id| s.change_is_remote(id)) {
-        return command_button(s, k, "titlebar-files", &ic::FILETREE, "Open files", s.files_front().is_some(), "files.open");
+        return command_button(s, k, "titlebar-files", &ic::FILETREE, "Open files", rundr_feature_files::files_front(s).is_some(), "files.open");
     }
     let mark = icon(&ic::FILETREE, space::ICON).color(tokens::colors(k.dark).icon_faint).a11y_hidden();
     let button = row().key("titlebar-files").role("button").label("Open files (not available: files are read on this computer only)").size(space::H_CONTROL, space::H_CONTROL).center().radius(radius::CONTROL).child(mark);
-    super::tip(button, crate::files::REMOTE)
+    rundr_ui::widgets::tip(button, rundr_feature_files::REMOTE)
 }
 
 impl Rundr {
@@ -167,7 +167,7 @@ impl Rundr {
     fn tabs_menu(&mut self, tx: &mut Tx) {
         let Some(space) = self.model.active_space() else { return };
         let front = self.change_front().is_some();
-        let files = self.files_front().is_some();
+        let files = rundr_feature_files::files_front(self).is_some();
         let mut menu = Menu::new("Tabs").width(260.0);
         for t in data::tab_infos(&self.model, space, &self.live) {
             let item = Item::new(t.id.clone(), t.name.clone()).checked(t.active && !front && !files);
@@ -179,12 +179,12 @@ impl Rundr {
             });
         }
         if self.change_open() {
-            menu = menu.item(Item::new(CHANGES_TAB, "Changes").checked(front).icon(&crate::icons::CHANGES));
+            menu = menu.item(Item::new(CHANGES_TAB, "Changes").checked(front).icon(&rundr_ui::icons::CHANGES));
         }
-        if self.files_open() {
-            menu = menu.item(Item::new(crate::files::FILES_TAB, "Files").checked(files).icon(&ic::FILETREE));
+        if rundr_feature_files::files_open(self) {
+            menu = menu.item(Item::new(rundr_feature_files::FILES_TAB, "Files").checked(files).icon(&ic::FILETREE));
         }
-        self.next_menu(menu, "tabs-all", tx, |s: &mut Rundr, picked, tx| {
+        self.show_menu(menu, "tabs-all", tx, |s: &mut Rundr, picked, tx| {
             if let Some(id) = picked {
                 s.run("tab.select", json!({ "id": id }), tx);
                 tx.scroll_into_view_in("tabs-scroll", format!("t-{id}"));
@@ -197,17 +197,17 @@ pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>, lights
     let infos: Vec<TabInfo> = s.model.active_space().map(|sp| data::tab_infos(&s.model, sp, &s.live)).unwrap_or_default();
     // While the Change view is in front its tab is the selected one and no real tab is.
     let front = s.change_front().is_some();
-    let files_front = s.files_front().is_some();
+    let files_front = rundr_feature_files::files_front(s).is_some();
     let active = if front {
         Some(CHANGES_TAB)
     } else if files_front {
-        Some(crate::files::FILES_TAB)
+        Some(rundr_feature_files::FILES_TAB)
     } else {
         infos.iter().find(|t| t.active).map(|t| t.id.as_str())
     };
     let plus = command_button(s, k, "new-tab", &ic::PLUS, "New tab", false, "tab.new");
     let strip = TabStrip::new("tabs", TabOrientation::Horizontal)
-        .tabs(infos.iter().map(|i| item_of(s, i, k)).chain(s.change_open().then(|| changes_item(s))).chain(s.files_open().then(|| files_item(s))))
+        .tabs(infos.iter().map(|i| item_of(s, i, k)).chain(s.change_open().then(|| changes_item(s))).chain(rundr_feature_files::files_open(s).then(|| files_item(s))))
         .active(active)
         // A tab can be the place a peek flies to (keep as tab).
         .matched_prefix(Some("tab"))
@@ -220,7 +220,7 @@ pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>, lights
         .on_hover(|s: &mut Rundr, id: &str, inside: bool, tx: &mut Tx| s.preview_hover(id, inside, tx))
         .on_close(|s: &mut Rundr, id: &str, tx: &mut Tx| s.run("tab.close", json!({ "id": id }), tx))
         .on_double_click(|s: &mut Rundr, id: &str, tx: &mut Tx| {
-            if id != CHANGES_TAB && id != crate::files::FILES_TAB {
+            if id != CHANGES_TAB && id != rundr_feature_files::FILES_TAB {
                 s.run("tab.rename", json!({ "id": id }), tx);
             }
         })
@@ -240,13 +240,13 @@ pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>, lights
         bar = bar.leading(super::sidebar::toggle(s, k).key("titlebar-sidebar-toggle"));
     }
     // The strip's width as it would be without the menu button, which takes room from it once it is there (measured, so nothing here guesses the titlebar's padding).
-    let count = infos.len() + usize::from(s.change_open()) + usize::from(s.files_open());
+    let count = infos.len() + usize::from(s.change_open()) + usize::from(rundr_feature_files::files_open(s));
     let room = cx.layout_size("tabs").map(|z| z[0] + if cx.layout_size("tabs-all").is_some() { space::H_CONTROL + END_GAP } else { 0.0 } - space::H_CONTROL - TAB_GAP);
     let scrolls = room.is_some_and(|room| overflows(count, room));
     // The buttons are not drawn on the empty window (nothing to review, no view to open). Each is always there otherwise and is on, as a toggled panel button is, while its view is in front: pressing it then
     // shows that view's tab again, as it does while the view is open behind another tab.
     let all = scrolls.then(|| end_button(k, "tabs-all", &ic::MENU, "All tabs", false, |s: &mut Rundr, tx: &mut Tx| s.tabs_menu(tx)));
-    let buttons: Vec<El> = [all, Some(command_button(s, k, "titlebar-changes", &crate::icons::CHANGES, "Open changes", front, "change.open")), Some(files_button(s, k))].into_iter().flatten().collect();
+    let buttons: Vec<El> = [all, Some(command_button(s, k, "titlebar-changes", &rundr_ui::icons::CHANGES, "Open changes", front, "change.open")), Some(files_button(s, k))].into_iter().flatten().collect();
     let built = match s.model.active_space() {
         Some(_) => bar.trailing(row().key("titlebar-views").gap(END_GAP).center_y().children(buttons)).build(k),
         _ => bar.build(k),

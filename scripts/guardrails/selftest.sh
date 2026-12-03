@@ -443,6 +443,14 @@ pub const SCENES: &[Scene] = &[
 EOF
 run tables-check
 fails "tables-check: a scene no test draws fails" "NEW  *two"
+put crates/features/five/src/lib.rs <<'EOF'
+pub fn register<H, S>(r: &mut Registry<H, S>) {
+    r.scene("five-one", scenes::one::<H>);
+}
+EOF
+run tables-check
+fails "tables-check: a scene a feature registers is held to being drawn too" "NEW  *five-one"
+rm -rf "$T/crates/features/five"
 put app/tests/scene.rs <<'EOF'
 #[test]
 fn draws_both() {
@@ -1264,6 +1272,55 @@ clean_tree
 printf '{"themes":[]}' | put contrast-tokens.json
 run contrast
 fails "contrast: tokens with no theme fail rather than pass on nothing" "no theme"
+
+# ---- scripts/procs.sh: the helpers of scripts/test.sh are stopped however it ends -------------------------------------------------------
+
+# procs_case <mode> <guarded|unguarded>: a script that starts a helper (a shell with a `sleep` under it, as clippy has rustc under cargo) and ends
+# by `mode` (done, failed, int: Ctrl-C, term). Sets rc to the script's exit code and `alive` to whether that `sleep` still runs afterwards (then it is stopped here).
+procs_case() {
+  local mode="$1" guard="$2" script="$scratch/procs-case.sh" pidfile="$scratch/procs.pid" i
+  rm -f "$pidfile"
+  {
+    echo 'set -u'
+    echo ". '$here/../procs.sh'"
+    [ "$guard" = guarded ] && echo "procs_guard 'true'"
+    echo "track_bg sh -c \"sleep 6173 & echo \\\$! > '$pidfile'; wait\""
+    echo "for _ in \$(seq 50); do [ -s '$pidfile' ] && break; sleep 0.1; done"
+    case "$mode" in
+      done) echo 'exit 0' ;;
+      failed) echo 'exit 3' ;;
+      int) echo 'kill -INT $$; wait' ;;
+      term) echo 'kill -TERM $$; wait' ;;
+    esac
+  } >"$script"
+  bash "$script" >/dev/null 2>&1
+  rc=$?
+  out="$(cat "$script")"
+  alive=no
+  [ -s "$pidfile" ] || return 0
+  local pid
+  pid="$(cat "$pidfile")"
+  for i in 1 2 3 4 5 6 7 8 9 10; do
+    kill -0 "$pid" 2>/dev/null || return 0
+    sleep 0.1
+  done
+  alive=yes
+  kill "$pid" 2>/dev/null
+}
+
+for mode in done failed int term; do
+  procs_case "$mode" guarded
+  [ "$alive" = no ] && verdict "procs: a helper and its child are stopped when the script ends ($mode)" ok || verdict "procs: a helper and its child are stopped when the script ends ($mode)" fail "the sleep under the helper was left running (script exit $rc)"
+done
+procs_case int guarded
+[ "$rc" -eq 130 ] && verdict "procs: Ctrl-C ends the script with 130" ok || verdict "procs: Ctrl-C ends the script with 130" fail "exit $rc"
+procs_case term guarded
+[ "$rc" -eq 143 ] && verdict "procs: TERM ends the script with 143" ok || verdict "procs: TERM ends the script with 143" fail "exit $rc"
+procs_case failed guarded
+[ "$rc" -eq 3 ] && verdict "procs: a failing script keeps its own exit code" ok || verdict "procs: a failing script keeps its own exit code" fail "exit $rc"
+# The control: without the guard the same script does leave the sleep behind, so the cases above are able to fail.
+procs_case failed unguarded
+[ "$alive" = yes ] && verdict "procs: without the guard the sleep is left behind (the check can fail)" ok || verdict "procs: without the guard the sleep is left behind (the check can fail)" fail "the sleep was gone: the cases above prove nothing"
 
 # ---- the entry --------------------------------------------------------------------------------------------------------------------------
 

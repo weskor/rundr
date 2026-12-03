@@ -191,7 +191,7 @@ OpenCode's rules (a slot missed while closed runs once, late; `catchUp: false` s
 
 ## The page, the master switch and the marks (the window's side)
 
-`app/src/autopage/` is the Automations page of the main window; `docs/window-features.md` ("The Automations page") says how it behaves, `docs/design-system.md` how it is drawn (a card with a 48 pt header, `layer1` groups) and `README.md` ("Automations") what it does for a person.
+`crates/features/automations-ui/` is the Automations page of the main window; `docs/window-features.md` ("The Automations page") says how it behaves, `docs/design-system.md` how it is drawn (a card with a 48 pt header, `layer1` groups) and `README.md` ("Automations") what it does for a person.
 
 * **Several kinds in one trigger.** The editor's checkboxes make one `event` trigger whose `event` is a comma list (`"checks.failed,conflicts"`) of one source's kinds: it fires on each of them, and a list that
   names another source's kind, an unknown kind or nothing is refused. A field in the text must be one the trigger's own events carry (`{job}` of a pipeline trigger; not `{status}`).

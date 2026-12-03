@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use crate::deliver::{Answer, Dest, Effect, Event, Flight, Memory, Offer, READ_WITHIN, Reach, SETTLE, State, Step, Target, Typed, View, step, typed_text};
 use crate::deliver_table::TABLE;
 use crate::gate::{Ask, Cause, Why};
-use crate::machine_table::{self, Spec, outcome};
+use rundr_testkit::machine_table::{self, Spec, outcome};
 use crate::screen::Screen;
 
 fn offer(ticket: u64, dest: Dest) -> Offer {

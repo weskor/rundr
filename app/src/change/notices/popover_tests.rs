@@ -1,7 +1,7 @@
 //! The popover's transitions: every state against every event.
 
 use super::*;
-use crate::machine_table::{self, Spec, outcome};
+use rundr_testkit::machine_table::{self, Spec, outcome};
 
 fn open(space: &str) -> State {
     State::Open { space: space.to_owned() }

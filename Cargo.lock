@@ -3223,9 +3223,18 @@ dependencies = [
  "rundr-automations",
  "rundr-core",
  "rundr-explain",
+ "rundr-feature-automations-ui",
+ "rundr-feature-dictation",
+ "rundr-feature-files",
+ "rundr-feature-find-files",
  "rundr-feature-open-in",
+ "rundr-feature-rewind",
+ "rundr-feature-settings",
+ "rundr-feature-terminal-safety",
+ "rundr-feature-tips",
  "rundr-feature-worktree",
  "rundr-kernel",
+ "rundr-settings",
  "rundr-term",
  "rundr-testkit",
  "rundr-ui",
@@ -3248,6 +3257,7 @@ dependencies = [
  "jiff",
  "rquickjs",
  "rundr-explain",
+ "rundr-testkit",
  "schemars",
  "serde",
  "serde_json",
@@ -3282,14 +3292,143 @@ dependencies = [
 ]
 
 [[package]]
+name = "rundr-feature-automations-ui"
+version = "0.0.0"
+dependencies = [
+ "opencode-ui",
+ "rundr-automations",
+ "rundr-kernel",
+ "rundr-settings",
+ "rundr-testkit",
+ "rundr-ui",
+ "rune",
+ "rune-kit",
+ "rune-theme-opencode",
+ "serde_json",
+]
+
+[[package]]
+name = "rundr-feature-dictation"
+version = "0.0.0"
+dependencies = [
+ "opencode-ui",
+ "rundr-kernel",
+ "rundr-settings",
+ "rundr-testkit",
+ "rundr-ui",
+ "rune",
+ "rune-kit",
+ "rune-theme-opencode",
+ "serde_json",
+]
+
+[[package]]
+name = "rundr-feature-files"
+version = "0.0.0"
+dependencies = [
+ "libc",
+ "opencode-code-view",
+ "opencode-ui",
+ "pulldown-cmark",
+ "rundr-automations",
+ "rundr-core",
+ "rundr-explain",
+ "rundr-kernel",
+ "rundr-settings",
+ "rundr-testkit",
+ "rundr-ui",
+ "rune",
+ "rune-kit",
+ "rune-theme-opencode",
+ "serde",
+ "serde_json",
+ "tracing",
+]
+
+[[package]]
+name = "rundr-feature-find-files"
+version = "0.0.0"
+dependencies = [
+ "opencode-ui",
+ "rundr-explain",
+ "rundr-kernel",
+ "rundr-settings",
+ "rundr-testkit",
+ "rundr-ui",
+ "rune",
+ "rune-kit",
+]
+
+[[package]]
 name = "rundr-feature-open-in"
 version = "0.0.0"
 dependencies = [
  "opencode-ui",
  "rundr-kernel",
+ "rundr-settings",
  "rundr-testkit",
  "rune",
  "rune-theme-opencode",
+ "serde_json",
+]
+
+[[package]]
+name = "rundr-feature-rewind"
+version = "0.0.0"
+dependencies = [
+ "opencode-ui",
+ "rundr-automations",
+ "rundr-kernel",
+ "rundr-settings",
+ "rundr-testkit",
+ "rundr-ui",
+ "rune",
+]
+
+[[package]]
+name = "rundr-feature-settings"
+version = "0.0.0"
+dependencies = [
+ "opencode-ui",
+ "rundr-automations",
+ "rundr-core",
+ "rundr-explain",
+ "rundr-kernel",
+ "rundr-settings",
+ "rundr-testkit",
+ "rundr-ui",
+ "rune",
+ "rune-kit",
+ "rune-theme-opencode",
+ "serde_json",
+]
+
+[[package]]
+name = "rundr-feature-terminal-safety"
+version = "0.0.0"
+dependencies = [
+ "opencode-ui",
+ "rundr-kernel",
+ "rundr-settings",
+ "rundr-term",
+ "rundr-testkit",
+ "rundr-ui",
+ "rune",
+ "rune-kit",
+ "rune-theme-opencode",
+]
+
+[[package]]
+name = "rundr-feature-tips"
+version = "0.0.0"
+dependencies = [
+ "opencode-ui",
+ "rundr-kernel",
+ "rundr-settings",
+ "rundr-testkit",
+ "rundr-ui",
+ "rune",
+ "serde",
  "serde_json",
 ]
 
@@ -3305,11 +3444,32 @@ dependencies = [
  "rune",
  "rune-kit",
  "rune-theme-opencode",
+ "serde_json",
 ]
 
 [[package]]
 name = "rundr-kernel"
 version = "0.0.0"
+dependencies = [
+ "rundr-core",
+ "serde_json",
+]
+
+[[package]]
+name = "rundr-settings"
+version = "0.0.0"
+dependencies = [
+ "opencode-ui",
+ "rundr-core",
+ "rundr-explain",
+ "rundr-kernel",
+ "rundr-testkit",
+ "rundr-ui",
+ "rune",
+ "rune-kit",
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "rundr-term"
@@ -3337,6 +3497,7 @@ name = "rundr-testkit"
 version = "0.0.0"
 dependencies = [
  "libc",
+ "rundr-kernel",
  "tempfile",
 ]
 
@@ -3346,6 +3507,9 @@ version = "0.0.0"
 dependencies = [
  "opencode-code-view",
  "opencode-ui",
+ "pulldown-cmark",
+ "rundr-kernel",
+ "rundr-testkit",
  "rune",
  "rune-kit",
  "rune-theme-opencode",

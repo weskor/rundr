@@ -1,7 +1,7 @@
 //! Which model a run will use: every state against every event, then the stories the flag beside the state let go wrong.
 
 use super::*;
-use crate::machine_table::{self, Spec, outcome};
+use rundr_testkit::machine_table::{self, Spec, outcome};
 use rundr_explain::generator::llm::Reason;
 use rundr_explain::model::Cli;
 

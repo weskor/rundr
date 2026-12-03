@@ -54,7 +54,6 @@ const ABOUT: &[(&str, &str)] = &[
     ("change.option:whitespace", "Hide lines that only differ in spacing"),
     ("change.option:tests", "Hide the files that are tests"),
     ("change.option:wrap", "Break long lines instead of scrolling"),
-    ("change.option:style", "Switch how a change is drawn"),
     ("change.option:layout", "Switch between side by side and one column"),
     ("change.option:discussion", "Show the conversation on its lines"),
     ("change.discussion", "Jump to a thread waiting for an answer"),

@@ -4,27 +4,64 @@
 //! The window also builds the [`Registry`] the features list their commands and palette entries in (`registry`), once.
 
 mod dialog;
+mod dictation;
+mod automations;
+#[cfg(test)]
+mod automations_tests;
+mod files;
+#[cfg(test)]
+mod files_tests;
+mod find_files;
+#[cfg(test)]
+mod keyedit_tests;
+#[cfg(test)]
+mod find_files_tests;
+mod rewind;
+#[cfg(test)]
+mod rewind_tests;
+mod settings;
+mod terminal_safety;
+#[cfg(test)]
+mod dictation_tests;
+mod tips;
+#[cfg(test)]
+mod tips_tests;
 pub(crate) mod open_in;
 #[cfg(test)]
 mod open_in_ui_tests;
 mod worktree;
-pub(crate) mod worktree_scene;
 #[cfg(test)]
 mod worktree_tests;
 
 pub(crate) use worktree::default_git;
 
 use crate::state::{Host, Rundr};
-use rundr_kernel::host::{Background, ShellHost};
-use rundr_kernel::registry::Registry;
+use rundr_kernel::host::{Background, SceneHost, ShellHost};
+use rundr_core::model::Model;
+use serde_json::Value;
+use rundr_settings::{Settings, SettingsHost};
 use std::sync::LazyLock;
 
-/// What every feature lists in the window's tables: their commands and palette entries (`commands::all`, `commands::palette_entries`).
+/// The registry of the window's state: its commands, scenes, stories and areas.
+pub type Registry = rundr_ui::story::Registry<Rundr>;
+
+/// What the features list in the window's tables, with the window's own, built once: the commands (`commands::all`), the palette's entries, the scenes (`scenes::table`),
+/// the stories (`stories::all`) and the areas of `look.sh` (`scenes::areas`). The order is the window's own areas that must come first, the features', then the catch-all areas.
 pub fn registry() -> &'static Registry {
     static REGISTRY: LazyLock<Registry> = LazyLock::new(|| {
         let mut r = Registry::new();
-        crate::open_in::register(&mut r);
+        crate::scenes::register(&mut r);
+        crate::scenes::areas::register_first(&mut r);
+        crate::stories::register(&mut r);
+        rundr_feature_open_in::register(&mut r);
         rundr_feature_worktree::register(&mut r);
+        rundr_feature_files::register(&mut r);
+        rundr_feature_automations_ui::register(&mut r);
+        rundr_feature_find_files::register(&mut r);
+        rundr_feature_rewind::register(&mut r);
+        rundr_feature_tips::register(&mut r);
+        rundr_feature_dictation::register(&mut r);
+        crate::scenes::areas::register_last(&mut r);
         r
     });
     &REGISTRY
@@ -56,5 +93,76 @@ impl ShellHost for Rundr {
 
     fn seams_allowed(&self) -> bool {
         crate::scenes::seams_allowed()
+    }
+
+    fn dark(&self) -> bool {
+        Rundr::dark(self)
+    }
+}
+
+impl SettingsHost for Rundr {
+    fn settings(&self) -> &Settings {
+        &self.settings
+    }
+
+    fn settings_mut(&mut self) -> &mut Settings {
+        &mut self.settings
+    }
+
+    fn settings_changed(&mut self) {
+        Rundr::settings_changed(self);
+    }
+
+    fn keymap(&self) -> &rundr_settings::keys::Keymap {
+        &self.keymap
+    }
+}
+
+impl SceneHost for Rundr {
+    fn model_mut(&mut self) -> &mut Model {
+        &mut self.model
+    }
+
+    fn machines_mut(&mut self) -> &mut Vec<Value> {
+        &mut self.machines
+    }
+
+    fn scene_base(&mut self) {
+        crate::scenes::base(self);
+    }
+
+    fn scene_listing(&mut self, terminals: Value) {
+        crate::scenes::listing(self, terminals);
+    }
+
+    fn scene_from(&mut self, name: &str) {
+        let (_, build) = crate::scenes::table().iter().find(|(n, _)| *n == name).unwrap_or_else(|| panic!("no scene {name:?}"));
+        build(self);
+    }
+
+    fn scene_screen(&mut self, pane: &str, address: &str, bytes: &str) {
+        crate::scenes::screen(self, pane, address, bytes);
+    }
+
+    fn scene_focus(&mut self, pane: &str) {
+        crate::scenes::focus(self, pane);
+    }
+
+    fn scene_repo(&mut self, address: &str, top: &str, main: &str, branch: &str) {
+        crate::scenes::repo(self, address, top, main, branch);
+    }
+
+    fn scene_cwd(&mut self, address: &str, folder: &str) {
+        self.cwds.insert(address.to_owned(), folder.to_owned());
+    }
+}
+
+impl rundr_ui::mermaid_view::DiagramHost for Rundr {
+    /// The zoom state of a home's diagrams: a Change view's, or a Files tab's.
+    fn diagram_panes(&mut self, space: &str, home: rundr_ui::mermaid_view::Home) -> Option<&mut rundr_ui::mermaid_view::Panes> {
+        match home {
+            rundr_ui::mermaid_view::Home::Change => self.changes.get_mut(space).map(|v| &mut v.mermaid),
+            rundr_ui::mermaid_view::Home::Files(id) => self.files.panes.get_mut(space)?.tabs.list.iter_mut().find(|t| t.id == id).map(|t| &mut t.diagrams),
+        }
     }
 }

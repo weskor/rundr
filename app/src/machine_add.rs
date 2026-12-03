@@ -7,7 +7,7 @@
 
 pub mod target;
 
-use crate::git;
+use rundr_core::git;
 use crate::state::{Overlay, Rundr};
 use base64::Engine;
 use rundr_core::spawn;
@@ -332,9 +332,9 @@ mod tests {
         }
     }
 
-    fn window() -> (Rundr, crate::tmp::Tmp) {
-        let home = crate::tmp::Tmp::new("machine-add");
-        crate::settings::TEST_HOME.with(|h| *h.borrow_mut() = Some(home.to_path_buf()));
+    fn window() -> (Rundr, rundr_testkit::tmp::Tmp) {
+        let home = rundr_testkit::tmp::Tmp::new("machine-add");
+        rundr_settings::set_test_home(home.to_path_buf());
         let app = rune::App::new(rune::AppSpec::new("test", (1.0, 1.0), || unreachable!("the window under test is given its state"), crate::views::view));
         (Rundr::new(crate::state::Host { handle: app.handle() }), home)
     }

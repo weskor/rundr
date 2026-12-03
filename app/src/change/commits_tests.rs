@@ -64,7 +64,7 @@ fn a_view_of_the_range_is_all_changes_and_a_commit_parks_it_under_its_own() {
     assert_eq!(v.change.as_ref().unwrap().base, A, "a commit is read against its first parent");
     assert_eq!(v.change.as_ref().unwrap().head, B);
     // The commit's own session: `<parent12>..<sha12>`, made by the store.
-    let dir = rundr_explain::paths::session_dir_in(&crate::settings::home_dir().join("explain"), v.change.as_ref().unwrap()).unwrap();
+    let dir = rundr_explain::paths::session_dir_in(&rundr_settings::home_dir().join("explain"), v.change.as_ref().unwrap()).unwrap();
     assert!(dir.ends_with(format!("{}..{}", &A[..12], &B[..12])), "{dir:?}");
     assert!(dir.join(rundr_explain::store::SESSION_FILE).is_file());
     // The merge is read against its first parent too.
@@ -196,7 +196,7 @@ fn a_commit_that_is_not_in_the_range_any_more_gives_nothing_and_a_shown_one_goes
     v.relink();
     assert_eq!(seen(v), (0, 27), "the credit of a commit that is not in the range is dropped");
     // Its session is where it was (kept on disk, not credited).
-    let dir = rundr_explain::paths::session_dir_in(&crate::settings::home_dir().join("explain"), &rundr_explain::commits::change_of(v.change.as_ref().unwrap(), &super::fixture_commits::infos()[1])).unwrap();
+    let dir = rundr_explain::paths::session_dir_in(&rundr_settings::home_dir().join("explain"), &rundr_explain::commits::change_of(v.change.as_ref().unwrap(), &super::fixture_commits::infos()[1])).unwrap();
     assert!(dir.join(rundr_explain::store::COVERAGE_FILE).is_file());
 }
 
@@ -276,7 +276,7 @@ fn over_a_real_worktree_git_decides_where_each_line_came_from_and_a_rewritten_ra
     let (_root, wt) = worktree("commits");
     let mut s = scene("real", "change-review");
     s.model.space_mut("sp1").unwrap().folder = wt.to_string_lossy().into_owned();
-    let explain = crate::settings::home_dir().join("explain");
+    let explain = rundr_settings::home_dir().join("explain");
     let loaded = load(&wt, &explain).unwrap();
     let change = loaded.change.clone();
     let index = loaded.index.clone();

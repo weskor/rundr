@@ -1,9 +1,9 @@
 //! The Review's split layout, the view's and the window's side: which layout the diff is drawn in at the width there is, which lines share a
-//! row, and the keys that move the code sideways. What a split row is, as data, is [`super::split`]; how it is drawn is `view`.
+//! row, and the keys that move the code sideways. What a split row is, as data, is [`super::split`].
 //!
 //! `settings.json`'s `change_layout` is the person's choice (a window setting, as the other Diff options are). What a view draws is
 //! [`ChangeView::split`]: the choice, when the diff column has room for two halves of [`layout::MIN_HALF`] points (the card less the
-//! steps' rail and the file tree, from the card's own layout, so nothing waits for a frame to be built). Where it has not, the view is
+//! file tree, from the card's own layout, so nothing waits for a frame to be built). Where it has not, the view is
 //! drawn unified and keeps the choice; it comes back when there is room. The rows of the two layouts are different lists over the same
 //! lines, so a change of the answer builds them again with the cursor kept on its line.
 
@@ -11,7 +11,7 @@ use super::layout;
 use super::rows::Row;
 use super::split::Pair;
 use super::ChangeView;
-use crate::settings::ChangeLayout;
+use rundr_settings::ChangeLayout;
 use crate::state::Rundr;
 use rundr_explain::whitespace::Ws;
 use rune::Tx;
@@ -76,7 +76,6 @@ impl ChangeView {
         }
         self.split = split;
         self.search.at = None;
-        self.xscroll = 0.0;
         if self.index.is_some() {
             let before = self.rows.get(self.cursor).copied();
             self.rebuild_rows_keeping(before);
@@ -91,16 +90,15 @@ impl ChangeView {
 }
 
 impl Rundr {
-    /// The width of the diff column of the view of `space`: the Change view's card less its border, the steps' rail and the file tree (0
-    /// while the card has not been laid out).
+    /// The width of the diff column of the view of `space`: the Change view's card less its border and the file tree (0 while the card has not been laid
+    /// out).
     pub fn change_diff_width(&self, space: &str) -> f32 {
         let Some(v) = self.changes.get(space) else { return 0.0 };
         if v.tree.card_w <= 0.0 {
             return 0.0;
         }
-        let rail = if self.change_rail_shown(v, space) { super::view::RAIL_W } else { 0.0 };
         let tree = self.change_tree_width(v, space).unwrap_or(0.0);
-        (v.tree.card_w - 2.0 - rail - tree).max(0.0)
+        (v.tree.card_w - 2.0 - tree).max(0.0)
     }
 
     /// Every view takes the layout the choice and its width come to. True when one of them changed what it draws.
@@ -117,32 +115,20 @@ impl Rundr {
         changed
     }
 
-    /// `z l` and `z h`: the code scrolls sideways by eight columns. In the split layout both halves of every row are shifted by the same offset
-    /// (the halves clip their text; see `layout`); in the unified layout the list's own scroll viewport is moved to it. Nothing while lines wrap,
-    /// since nothing is wider than the view then.
+    /// `z l` and `z h`: the code scrolls sideways by eight columns, from where they last put it (`ChangeView::scrolled_x`). Nothing while lines wrap, since
+    /// nothing is wider than the view then, and nothing in a whole-file buffer.
     pub(super) fn change_scroll_x(&mut self, right: bool, tx: &mut Tx) {
-        let bar = layout::bar_w(self.settings.change_style);
-        let Some(v) = self.change_front().map(str::to_owned).and_then(|id| self.changes.get_mut(&id)) else { return };
+        let Some(v) = self.change_front().and_then(|id| self.changes.get(id)) else { return };
         if v.wrap || v.buffer.is_some() {
             return;
         }
-        let step = 8.0 * super::view::ADV;
-        let [view_w, _] = v.scroll_box.get();
-        let reach = if v.drawn_split() {
-            layout::split_reach(super::view::ADV, v.gutter_digits(), bar, v.content_columns(), view_w)
-        } else {
-            let content = layout::text_x(super::view::ADV, v.gutter_digits(), bar, layout::CELLS_UNIFIED) + v.content_columns() as f32 * super::view::ADV + layout::TRAIL;
-            (content - view_w).max(0.0)
-        };
-        let to = (v.xscroll + if right { step } else { -step }).clamp(0.0, reach);
-        if to == v.xscroll {
-            return;
-        }
-        v.xscroll = to;
-        if v.drawn_split() {
-            v.rows_rev += 1;
-        } else {
-            tx.scroll_to_x("rows", to);
-        }
+        let area = format!("{}/scroll-scroll-area/scroll", super::codeview::DIFF_KEY);
+        let [now, span] = v.scrolled_x.get();
+        let to = (now + if right { SIDEWAYS } else { -SIDEWAYS }).clamp(0.0, span);
+        v.scrolled_x.set([to, span]);
+        tx.scroll_to_x(area, to);
     }
 }
+
+/// How far `z l` and `z h` scroll: eight columns of the code.
+const SIDEWAYS: f32 = 8.0 * super::CODE_ADV;

@@ -3,8 +3,8 @@
 //! limits a script runs under (read-only). These are the engine's own settings (`automations/settings.json`, `rundr_automations::model::Settings`), not `settings.json`'s, so the rows name no
 //! field of the app's settings; every one is applied at once.
 
-use super::rows::{CONTROL_W, line, note, stacked};
-use super::{Entry, Section, always};
+use rundr_settings::rows::{CONTROL_W, line, note, stacked};
+use rundr_feature_settings::{Entry, Section, always};
 use crate::state::Rundr;
 use rundr_automations::model::{Mode, Settings as Auto};
 use rundr_automations::script::LIMITS;
@@ -12,7 +12,7 @@ use rune::{El, Tx, col, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Kit, SegmentedControl, Switch, TextInput};
 use rune_theme_opencode::icons as ic;
 
-pub const ENTRIES: &[Entry] = &[
+pub const ENTRIES: &[Entry<Rundr>] = &[
     Entry {
         key: "automations-run",
         section: Section::Automations,
@@ -116,7 +116,7 @@ pub const ENTRIES: &[Entry] = &[
 
 /// A switch row of the engine's settings: its press changes one and applies it.
 fn switch(s: &Rundr, k: &Kit, key: &'static str, title: &str, detail: &str, on: fn(&Auto) -> bool, flip: fn(&mut Auto)) -> Vec<El> {
-    let control = Switch::new(on(&s.autos_settings())).label(title.to_owned()).hide_label().on_toggle(move |s: &mut Rundr| s.autos_set_settings(flip)).build(k);
+    let control = Switch::new(on(&rundr_feature_automations_ui::autos_settings(s))).label(title.to_owned()).hide_label().on_toggle(move |s: &mut Rundr| rundr_feature_automations_ui::autos_set_settings(s, flip)).build(k);
     vec![line(k, key, title, detail, control)]
 }
 
@@ -137,11 +137,11 @@ fn agents(s: &Rundr, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
 }
 
 fn default_mode(s: &Rundr, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
-    let now = s.autos_settings().default_mode;
+    let now = rundr_feature_automations_ui::autos_settings(s).default_mode;
     let control = SegmentedControl::new(&["Type it and wait for me", "Type it and press Enter"], Some(if now == Mode::Wait { 0 } else { 1 }))
         .label("Default mode".to_owned())
         .fit()
-        .on_pick(|s: &mut Rundr, i: usize, _tx: &mut Tx| s.autos_set_settings(move |a| a.default_mode = if i == 0 { Mode::Wait } else { Mode::Enter }))
+        .on_pick(|s: &mut Rundr, i: usize, _tx: &mut Tx| rundr_feature_automations_ui::autos_set_settings(s, move |a| a.default_mode = if i == 0 { Mode::Wait } else { Mode::Enter }))
         .build(k);
     vec![line(k, "automations-mode", "Default mode", "What a new automation starts with. Pressing Enter for you is always your explicit choice in its editor", control)]
 }
@@ -150,13 +150,13 @@ fn default_mode(s: &Rundr, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
 const SIZES: [usize; 4] = [50, 200, 500, 1000];
 
 fn history(s: &Rundr, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
-    let now = s.autos_settings().history;
+    let now = rundr_feature_automations_ui::autos_settings(s).history;
     let labels: Vec<String> = SIZES.iter().map(usize::to_string).collect();
     let refs: Vec<&str> = labels.iter().map(String::as_str).collect();
     let control = SegmentedControl::new(&refs, SIZES.iter().position(|n| *n == now))
         .label("History size".to_owned())
         .fit()
-        .on_pick(|s: &mut Rundr, i: usize, _tx: &mut Tx| s.autos_set_settings(move |a| a.history = SIZES[i.min(SIZES.len() - 1)]))
+        .on_pick(|s: &mut Rundr, i: usize, _tx: &mut Tx| rundr_feature_automations_ui::autos_set_settings(s, move |a| a.history = SIZES[i.min(SIZES.len() - 1)]))
         .build(k);
     vec![line(k, "automations-history", "History size", "How many runs each workspace's history keeps", control)]
 }
@@ -165,34 +165,34 @@ fn history(s: &Rundr, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
 const FRESH_TABS: [usize; 5] = [1, 2, 3, 5, 8];
 
 fn fresh_tabs(s: &Rundr, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
-    let now = s.autos_settings().fresh_tabs_max;
+    let now = rundr_feature_automations_ui::autos_settings(s).fresh_tabs_max;
     let labels: Vec<String> = FRESH_TABS.iter().map(usize::to_string).collect();
     let refs: Vec<&str> = labels.iter().map(String::as_str).collect();
     let control = SegmentedControl::new(&refs, FRESH_TABS.iter().position(|n| *n == now))
         .label("Agent tabs per workspace".to_owned())
         .fit()
-        .on_pick(|s: &mut Rundr, i: usize, _tx: &mut Tx| s.autos_set_settings(move |a| a.fresh_tabs_max = FRESH_TABS[i.min(FRESH_TABS.len() - 1)]))
+        .on_pick(|s: &mut Rundr, i: usize, _tx: &mut Tx| rundr_feature_automations_ui::autos_set_settings(s, move |a| a.fresh_tabs_max = FRESH_TABS[i.min(FRESH_TABS.len() - 1)]))
         .build(k);
     vec![line(k, "automations-fresh-tabs", "Agent tabs per workspace", "How many tabs that automations started for a fresh agent may be open at once in one workspace. Past it a run is skipped, with that reason", control)]
 }
 
 /// The allowlist: its logins as chips that can be removed, and a field to add one.
 fn allowlist(s: &Rundr, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
-    let list = s.autos_settings().allowlist;
+    let list = rundr_feature_automations_ui::autos_settings(s).allowlist;
     let mut chips = row().key("allowlist-chips").w_full().gap(6.0).flex_wrap();
     for (i, login) in list.iter().enumerate() {
         let remove = IconButton::new(&ic::CLOSE)
             .control_size(ControlSize::Small)
             .variant(IconButtonVariant::GhostMuted)
             .label(format!("Remove {login}"))
-            .on_press(move |s: &mut Rundr| s.autos_set_settings(move |a| {
+            .on_press(move |s: &mut Rundr| rundr_feature_automations_ui::autos_set_settings(s, move |a| {
                 if i < a.allowlist.len() {
                     a.allowlist.remove(i);
                 }
             }))
             .build(k)
             .key(format!("allowlist-remove-{i}"));
-        chips = chips.child(row().key(format!("allowlist-{i}")).h(24.0).pl(8.0).gap(2.0).center_y().radius(crate::tokens::radius::CONTROL).fill(k.c.layer_02).child(text(login.clone()).font(k.ty.ui).color(k.c.text_base)).child(crate::views::tip(remove, &format!("Remove {login}"))));
+        chips = chips.child(row().key(format!("allowlist-{i}")).h(24.0).pl(8.0).gap(2.0).center_y().radius(rundr_ui::tokens::radius::CONTROL).fill(k.c.layer_02).child(text(login.clone()).font(k.ty.ui).color(k.c.text_base)).child(rundr_ui::widgets::tip(remove, &format!("Remove {login}"))));
     }
     let add = |s: &mut Rundr| {
         let login = s.autos.login.text.trim().trim_start_matches('@').to_owned();
@@ -200,7 +200,7 @@ fn allowlist(s: &Rundr, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
             return;
         }
         s.autos.login = rune::TextEdit::new("");
-        s.autos_set_settings(move |a| {
+        rundr_feature_automations_ui::autos_set_settings(s, move |a| {
             if !a.allowlist.iter().any(|l| l.eq_ignore_ascii_case(&login)) {
                 a.allowlist.push(login);
             }

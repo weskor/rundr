@@ -1,7 +1,7 @@
 //! The drag machine's transitions: every state against every event (geometry is given, never measured).
 
 use super::machine::{Dwell, Effect, Event, Geometry, Intent, SLOP, Source, SpaceRow, State, step};
-use crate::machine_table::{self, IGNORED, Spec, outcome};
+use rundr_testkit::machine_table::{self, IGNORED, Spec, outcome};
 
 fn geometry() -> Geometry {
     Geometry {

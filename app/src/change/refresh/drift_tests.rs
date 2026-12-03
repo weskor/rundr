@@ -1,7 +1,7 @@
 //! The range's drift: every state against every event, and the failure the flags allowed.
 
 use super::*;
-use crate::machine_table::{self, IGNORED, Spec, outcome};
+use rundr_testkit::machine_table::{self, IGNORED, Spec, outcome};
 
 fn newer(commits: usize) -> Newer {
     Newer { base: "0".repeat(40), head: "f".repeat(40), commits }

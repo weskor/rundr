@@ -1,7 +1,7 @@
 //! The person's own instructions for a walkthrough, in the window (`rundr_explain::instructions` is what they are and how they are kept).
 //!
 //! - **Where they are written.** Globally in the Settings page (`settings.json`'s `explain_instructions`, Walkthrough section), and per repository
-//!   in a dialog (`change::next::dialogs::instructions`) that the space menu's "Walkthrough instructions for this repository…", the Overview's "⋯" menu and the
+//!   in a dialog (`change::dialogs::instructions`) that the space menu's "Walkthrough instructions for this repository…", the Overview's "⋯" menu and the
 //!   palette's `change.instructions` open. The repository's text is rundr's own state, `$RUNDR_HOME/explain/instructions/<repoKey>.md`; nothing is ever read
 //!   from a file inside the reviewed repository.
 //! - **Which applies.** The repository's own where it has any, else the global text, else none (`instructions::applying`). A run reads that from
@@ -12,18 +12,14 @@
 //!   (read where it can have changed: a view loads, the dialog saves, settings.json reloads, a run starts), and the dialog's text. Nothing reads
 //!   the disk in a frame.
 
-use super::{ChangeView, caveat};
+use super::ChangeView;
 use crate::state::{Overlay, Rundr};
-use rune::{El, TextEdit, Tx, icon};
-use rune_kit::Kit;
-use rune_theme_opencode::icons as ic;
+use rune::{TextEdit, Tx};
 use rundr_explain::instructions::{self, Instructions, MAX_CHARS};
 use rundr_explain::model::{InstructionsScope, WalkthroughMeta};
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-/// The header's mark and the dialog's field.
-pub const MARK_KEY: &str = "instructions-mark";
 pub const INPUT: &str = "instructions-input";
 /// What the dialog's body scrolls in.
 pub const SCROLL: &str = "instructions-scroll";
@@ -71,7 +67,7 @@ impl State {
 
 /// Where rundr keeps the explain data, and so the repositories' instructions.
 fn root() -> PathBuf {
-    crate::settings::home_dir().join("explain")
+    rundr_settings::home_dir().join("explain")
 }
 
 /// Whether a walkthrough written with `meta`'s instructions was not written with the ones that `applying` is: true where the hash of the text that applies
@@ -126,18 +122,6 @@ pub fn counter(chars: usize) -> String {
 }
 
 // ---- the header's mark ----------------------------------------------------------------------------------------------------------
-
-/// The quiet mark for a walkthrough written with instructions: a 14 pt document glyph in the muted icon colour (the sliders are the Diff options'; this is
-/// information, not a warning, so it is not a caveat), with the scope in its accessible name and the tooltip. A picture, not a control.
-pub fn mark(k: &Kit, scope: InstructionsScope) -> El {
-    let word = scope_word(scope);
-    icon(&ic::FILE_DOCUMENT, caveat::SIZE).color(k.c.icon_muted).key(MARK_KEY).role("img").label(format!("Custom instructions: {word}")).help(format!("Written with your {word} instructions"))
-}
-
-/// The mark of the walkthrough `v` shows, when it was written with instructions.
-pub fn mark_of(v: &ChangeView, k: &Kit) -> Option<El> {
-    v.walkthrough.as_ref()?.meta.instructions.as_ref().map(|i| mark(k, i.scope))
-}
 
 // ---- opening it -------------------------------------------------------------------------------------------------------------------
 

@@ -1,6 +1,6 @@
 // dialog-size: a dialog takes one of OpenCode's presets, never a width or a height of its own.
 //
-// rundr builds a dialog through `change::next::dialog::Spec::new(key, title, size, close)`, which lays the card out with
+// rundr builds a dialog through `rundr_ui::dialog::Spec::new(key, title, size, close)`, which lays the card out with
 // `opencode_ui::widgets::sized_modal` for an `opencode_ui::dialog::DialogSize` (Normal 480 x 368, Tall 480 x 600, Large 680 x 600,
 // XLarge 880 x 680, Fullscreen). A surface that carries the accessibility role `dialog` or `alertdialog` and does not go through a preset is
 // a violation, as is a width or height literal of 380 or more inside the function that draws one, and a `Spec::new` whose third argument is

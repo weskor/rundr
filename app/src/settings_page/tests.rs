@@ -1,9 +1,10 @@
 //! The Settings page, in process: rune's runtime draws the window (a scene's state with the page open) at a size, the tests read rects, roles and texts back
-//! and press at points, and every change is read back from the `settings.json` it was written to (the folder is the test's own: `settings::TEST_HOME`).
+//! and press at points, and every change is read back from the `settings.json` it was written to (the folder is the test's own: `rundr_settings::TEST_HOME`).
 //! The tests of the separate Settings window's rows moved here with them: the same rows, the same assertions.
 
 use super::*;
-use crate::settings::{self, Settings};
+use rundr_feature_settings::Section;
+use rundr_settings::{Settings};
 use crate::state::{Host, Rundr};
 use rune::{AppSpec, Env, Key, KeyEvent, Mods, Runtime};
 use rundr_explain::generator::catalogue::ClaudeState;
@@ -21,12 +22,12 @@ fn frames(rt: &mut Runtime<Rundr>, n: usize) {
 }
 
 /// The page at `section`, drawn at `size` over a folder of its own for settings.json and keys.json.
-fn window_sized(name: &str, size: (f32, f32), section: Section) -> (Runtime<Rundr>, crate::tmp::Tmp) {
-    let home = crate::tmp::Tmp::new(&format!("settings-page-{name}"));
-    settings::TEST_HOME.with(|h| *h.borrow_mut() = Some(home.to_path_buf()));
+fn window_sized(name: &str, size: (f32, f32), section: Section) -> (Runtime<Rundr>, rundr_testkit::tmp::Tmp) {
+    let home = rundr_testkit::tmp::Tmp::new(&format!("settings-page-{name}"));
+    rundr_settings::set_test_home(home.to_path_buf());
     let app = rune::App::new(AppSpec::new("test", (1.0, 1.0), no_state, crate::views::view));
     let mut s = Rundr::new(Host { handle: app.handle() });
-    let (_, build) = crate::scenes::SCENES.iter().find(|(n, _)| *n == "settings").expect("the settings scene");
+    let (_, build) = crate::scenes::table().iter().find(|(n, _)| *n == "settings").expect("the settings scene");
     build(&mut s);
     s.page.section = section;
     let text = rune::text::TextSystem::new(rune_theme_opencode::FONTS, rune_theme_opencode::FAMILIES);
@@ -37,16 +38,16 @@ fn window_sized(name: &str, size: (f32, f32), section: Section) -> (Runtime<Rund
 
 /// A window tall enough to hold a whole section, so that every control is on screen and pressable: the Appearance section holds 47 theme cards, and the
 /// Shortcuts section a row for every command.
-fn window(name: &str, section: Section) -> (Runtime<Rundr>, crate::tmp::Tmp) {
+fn window(name: &str, section: Section) -> (Runtime<Rundr>, rundr_testkit::tmp::Tmp) {
     window_sized(name, (1280.0, if section == Section::Shortcuts { 12000.0 } else { 4500.0 }), section)
 }
 
 /// A window whose settings are `settings` and whose offer is `offer`, at `size`, on the Walkthrough section.
-fn window_with(name: &str, size: (f32, f32), settings: Settings, offer: Offer) -> (Runtime<Rundr>, crate::tmp::Tmp) {
+fn window_with(name: &str, size: (f32, f32), settings: Settings, offer: Offer) -> (Runtime<Rundr>, rundr_testkit::tmp::Tmp) {
     let (mut rt, home) = window_sized(name, size, Section::Walkthrough);
     rt.update(|s, _| {
         s.settings = settings;
-        s.page.offer = offer;
+        s.page.app.offer = offer;
         let st = s.settings.clone();
         s.page.sync_edits(&st);
     });
@@ -86,7 +87,7 @@ fn texts_in(rt: &Runtime<Rundr>, key: &str) -> Vec<String> {
     rt.elements().iter().filter(|e| e.path.contains(&format!("/{key}/")) && e.text.is_some()).filter_map(|e| e.text.clone()).collect()
 }
 
-fn written(home: &crate::tmp::Tmp) -> Settings {
+fn written(home: &rundr_testkit::tmp::Tmp) -> Settings {
     Settings::parse(&std::fs::read_to_string(home.join("settings.json")).unwrap()).unwrap()
 }
 
@@ -148,7 +149,7 @@ fn omp_missing() -> Offer {
 }
 
 fn omp_pick(model: &str) -> Settings {
-    Settings { explain_cli: settings::ExplainCli::Omp, explain_model: model.to_owned(), ..Default::default() }
+    Settings { explain_cli: rundr_settings::ExplainCli::Omp, explain_model: model.to_owned(), ..Default::default() }
 }
 
 /// The rows of an open chooser whose list rows are keyed `<prefix><id>`: the ids, top to bottom, and the row's rect.
@@ -178,7 +179,7 @@ fn the_provider_chooser_lists_auto_every_omp_provider_and_claude_code_and_never_
     // It cannot be chosen: pressing it changes nothing and writes nothing.
     let xai = listed[2].1;
     press(&mut rt, xai);
-    assert_eq!(rt.state.settings.explain_cli, settings::ExplainCli::Auto);
+    assert_eq!(rt.state.settings.explain_cli, rundr_settings::ExplainCli::Auto);
     assert_eq!(std::fs::read_to_string(home.join("settings.json")).ok(), before, "nothing was written");
     // A provider that has a login: omp, and the model is the user's own default when it is on that provider, else the provider's first.
     if options_of(&rt, "explain-provider-box-option-").is_empty() {
@@ -186,7 +187,7 @@ fn the_provider_chooser_lists_auto_every_omp_provider_and_claude_code_and_never_
     }
     let anthropic = options_of(&rt, "explain-provider-box-option-")[1].1;
     press(&mut rt, anthropic);
-    assert_eq!((rt.state.settings.explain_cli, rt.state.settings.explain_model.as_str()), (settings::ExplainCli::Omp, "anthropic/claude-sonnet-5-5"));
+    assert_eq!((rt.state.settings.explain_cli, rt.state.settings.explain_model.as_str()), (rundr_settings::ExplainCli::Omp, "anthropic/claude-sonnet-5-5"));
     let file = std::fs::read_to_string(home.join("settings.json")).unwrap();
     assert!(file.contains(r#""explain_cli": "omp""#) && file.contains(r#""explain_model": "anthropic/claude-sonnet-5-5""#), "{file}");
     assert_eq!(written(&home), rt.state.settings, "what the next start reads");
@@ -199,12 +200,12 @@ fn the_provider_chooser_lists_auto_every_omp_provider_and_claude_code_and_never_
     tap(&mut rt, "explain-provider-box-value-trigger");
     let claude = options_of(&rt, "explain-provider-box-option-")[4].1;
     press(&mut rt, claude);
-    assert_eq!((rt.state.settings.explain_cli, rt.state.settings.explain_model.as_str()), (settings::ExplainCli::Claude, ""));
+    assert_eq!((rt.state.settings.explain_cli, rt.state.settings.explain_model.as_str()), (rundr_settings::ExplainCli::Claude, ""));
     let field = rect_in(&rt, "explain-model", "explain-model-input");
     press(&mut rt, field);
     rt.paste(" sonnet ");
     frames(&mut rt, 3);
-    assert_eq!((rt.state.settings.explain_cli, rt.state.settings.explain_model.as_str()), (settings::ExplainCli::Claude, "sonnet"));
+    assert_eq!((rt.state.settings.explain_cli, rt.state.settings.explain_model.as_str()), (rundr_settings::ExplainCli::Claude, "sonnet"));
     assert_eq!(written(&home), rt.state.settings);
     // Auto again: the two keys are `auto` and nothing.
     tap(&mut rt, "explain-provider-box-value-trigger");
@@ -260,7 +261,7 @@ fn the_environment_row_writes_exact_names_to_explain_env_and_is_not_there_for_cl
     assert!(Settings::parse(r#"{"explain_cli": "auto"}"#).unwrap().explain_env.is_empty());
     assert_eq!(Settings::parse(r#"{"explain_env": [" A ", "A", "B-C", "OMP_PROFILE", "D_1"]}"#).unwrap().explain_env, ["A", "D_1"]);
     // Claude Code runs no custom provider: the row is not there.
-    let claude = Settings { explain_cli: settings::ExplainCli::Claude, explain_model: "sonnet".into(), ..Default::default() };
+    let claude = Settings { explain_cli: rundr_settings::ExplainCli::Claude, explain_model: "sonnet".into(), ..Default::default() };
     let (mut rt, _home) = window_with("explain-env-claude", (1280.0, 1500.0), claude, offered(Ok(())));
     frames(&mut rt, 90);
     let leftover: Vec<String> = rt.elements().iter().filter(|e| e.key.as_deref().is_some_and(|k| k.contains("explain-env"))).map(|e| format!("{:?} {}", e.key, e.path)).collect();
@@ -281,7 +282,7 @@ fn a_saved_model_that_omp_no_longer_offers_is_shown_as_unavailable_with_why_and_
         assert!(warning.contains(&format!("The saved model {saved} is unavailable")) && warning.contains(why) && warning.contains("kept as it is until you choose another"), "{what}: {warning}");
         assert!(texts_in(&rt, "explain-model-chooser").iter().any(|t| t == shown) || texts_in(&rt, "explain-model").iter().any(|t| t == shown), "{what}: the chooser shows {shown:?}: {:?}", texts_in(&rt, "explain-model"));
         // Reading it again (the page opened again) changes nothing it holds.
-        rt.update(|s, _| s.page.offer = offered(Ok(())));
+        rt.update(|s, _| s.page.app.offer = offered(Ok(())));
         frames(&mut rt, 4);
         assert_eq!(rt.state.settings.explain_model, saved, "{what}: never silently replaced");
         assert_eq!(std::fs::read_to_string(home.join("settings.json")).ok(), before, "{what}: nothing was written");
@@ -307,16 +308,16 @@ fn a_spinner_row_says_the_list_is_being_read_and_an_error_row_has_the_reason_in_
     tap(&mut rt, "explain-provider-box-value-trigger");
     assert_eq!(options_of(&rt, "explain-provider-box-option-").iter().map(|(id, _)| id.as_str()).collect::<Vec<_>>(), ["auto", "claude-code"]);
     tap_option(&mut rt, "explain-provider-box-option-", 1);
-    assert_eq!(rt.state.settings.explain_cli, settings::ExplainCli::Claude);
+    assert_eq!(rt.state.settings.explain_cli, rundr_settings::ExplainCli::Claude);
     // Retry reads again; an answer for an older read is dropped, the one waited for is taken.
-    let before = rt.state.page.offer_id;
+    let before = rt.state.page.app.offer_id;
     tap(&mut rt, "explain-retry");
-    assert!(matches!(rt.state.page.offer, Offer::Loading) && rt.state.page.offer_id == before + 1, "the rows go back to the spinner until the answer lands");
+    assert!(matches!(rt.state.page.app.offer, Offer::Loading) && rt.state.page.app.offer_id == before + 1, "the rows go back to the spinner until the answer lands");
     assert!(has(&rt, "explain-status"));
     rt.update(|s, _| s.offer_found(before, offered(Ok(()))));
-    assert!(matches!(rt.state.page.offer, Offer::Loading), "an answer for an older read is dropped");
+    assert!(matches!(rt.state.page.app.offer, Offer::Loading), "an answer for an older read is dropped");
     rt.update(|s, _| s.offer_found(before + 1, offered(Ok(()))));
-    assert!(matches!(rt.state.page.offer, Offer::Ready(_)), "the one waited for is taken");
+    assert!(matches!(rt.state.page.app.offer, Offer::Ready(_)), "the one waited for is taken");
 }
 
 // ---- the instructions and the narration -----------------------------------------------------------------------------------------------
@@ -327,7 +328,7 @@ fn a_hand_edit_of_the_file_fills_the_fields_when_the_app_reads_it() {
     std::fs::write(home.join("settings.json"), r#"{ "explain_instructions": "  put the tests in the rest  ", "font": "Menlo" }"#).unwrap();
     rt.update(|s, _| s.reload_settings());
     frames(&mut rt, 3);
-    assert_eq!(rt.state.page.instructions.text, "put the tests in the rest");
+    assert_eq!(rt.state.page.app.instructions.text, "put the tests in the rest");
     assert_eq!(rt.state.settings.explain_instructions, "put the tests in the rest");
     assert_eq!(rt.state.page.font.text, "Menlo");
 }
@@ -353,15 +354,16 @@ fn the_kind_rules_row_reads_and_writes_one_rule_a_line() {
 
 #[test]
 fn a_kind_that_is_off_does_not_notify_and_an_old_file_has_every_kind_on() {
-    use crate::alerts::{Kind, Sent, take_sent};
+    use crate::alerts::{Sent, take_sent};
+    use rundr_settings::alerts::Kind;
     assert!(Settings::parse("{}").unwrap().alert_kinds.is_empty());
     for kind in Kind::ALL {
-        assert_eq!(Settings::parse(r#"{"sounds": true}"#).unwrap().alert_choice(kind.id()), crate::settings::AlertChoice::default());
+        assert_eq!(Settings::parse(r#"{"sounds": true}"#).unwrap().alert_choice(kind.id()), rundr_settings::AlertChoice::default());
     }
     let (mut rt, _home) = window("kind-off", Section::Notifications);
     let _ = take_sent();
     rt.update(|s, _| {
-        s.settings.alert_kinds.insert("finished".into(), crate::settings::AlertChoice { notify: false, sound: false });
+        s.settings.alert_kinds.insert("finished".into(), rundr_settings::AlertChoice { notify: false, sound: false });
         s.alert("t1", rundr_core::model::Alert::Done, false);
     });
     let sent = take_sent();
@@ -384,8 +386,8 @@ fn a_kind_that_is_off_does_not_notify_and_an_old_file_has_every_kind_on() {
 
 // ---- shortcuts -------------------------------------------------------------------------------------------------------------------------
 
-fn shortcut(id: &str) -> crate::keyedit::Row {
-    crate::keyedit::Editor::new(&std::fs::read_to_string(settings::file("keys.json")).unwrap_or_default()).unwrap().row(id).unwrap_or_else(|| panic!("no row {id}"))
+fn shortcut(id: &str) -> rundr_feature_settings::keyedit::Row {
+    rundr_feature_settings::keyedit::Editor::new(&std::fs::read_to_string(rundr_settings::file("keys.json")).unwrap_or_default()).unwrap().row(id).unwrap_or_else(|| panic!("no row {id}"))
 }
 
 fn ctrl_event(c: char, shift: bool) -> (Key, Mods) {

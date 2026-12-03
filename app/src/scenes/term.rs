@@ -3,7 +3,7 @@
 
 use super::{focus, one_pane, screen};
 use crate::state::{Overlay, Rundr};
-use crate::term_safety::{PendingLink, PendingPaste};
+use rundr_feature_terminal_safety::{PendingLink, PendingPaste};
 use rune::TextEdit;
 use rundr_term::links::{Doubt, Target};
 
@@ -98,7 +98,7 @@ fn found(s: &mut Rundr, query: &str, case: bool) {
     s.safety.find.key = Some("p1".into());
     s.safety.find.edit = TextEdit::new(query);
     s.safety.find.case = case;
-    s.term_find_run();
+    rundr_feature_terminal_safety::term_find_run(s);
 }
 
 pub fn find_matches(s: &mut Rundr) {
@@ -116,12 +116,12 @@ pub fn find_case(s: &mut Rundr) {
 /// The jump to the previous prompt, twice: the second-last command's prompt is the top row.
 pub fn prompt_landed(s: &mut Rundr) {
     shell(s, true);
-    s.term_prompt_jump(-1);
-    s.term_prompt_jump(-1);
+    rundr_feature_terminal_safety::term_prompt_jump(s, -1);
+    rundr_feature_terminal_safety::term_prompt_jump(s, -1);
 }
 
 /// The same jump in a shell that marks nothing: a quiet toast says so.
 pub fn prompt_none(s: &mut Rundr) {
     shell(s, false);
-    s.term_prompt_jump(-1);
+    rundr_feature_terminal_safety::term_prompt_jump(s, -1);
 }

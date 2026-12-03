@@ -17,7 +17,7 @@
 //!
 //! No state here is a flag beside the stack: `Open` cannot be empty, and a return that is owed is part of the state that owes it.
 
-use crate::change::next::host::SINK;
+use crate::change::host::SINK;
 use crate::state::Overlay;
 
 /// Which overlay, apart from what it holds.

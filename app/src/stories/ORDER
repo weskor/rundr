@@ -49,14 +49,20 @@ tree-row
 find-bar
 tab-strip
 
-# Tools
-rewind
-tip-card
-find-in-files
-dictation-mic
-
 # Automations
 automation-row
 automation-status-dots
 trigger-builder
 test-panel
+
+# Find in files (crates/features/find-files)
+find-in-files
+
+# Rewind (crates/features/rewind)
+rewind
+
+# Tips (crates/features/tips)
+tip-card
+
+# Dictation (crates/features/dictation)
+dictation-mic

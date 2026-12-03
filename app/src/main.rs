@@ -6,7 +6,6 @@
 mod activity;
 mod agents;
 mod alerts;
-mod autopage;
 mod automations;
 mod change;
 mod commands;
@@ -16,15 +15,11 @@ mod drag;
 mod narrow;
 mod nav;
 mod folders;
-mod files;
 mod fonts;
 mod icons;
-mod keyedit;
 mod keys;
 mod launch;
 mod machine_add;
-#[cfg(test)]
-mod machine_table;
 mod menus;
 mod hosts;
 mod overlay;
@@ -34,7 +29,6 @@ mod programs;
 mod requests;
 mod scenes;
 mod look;
-mod settings;
 mod settings_page;
 mod space_colors;
 mod spaces;
@@ -47,22 +41,13 @@ mod state;
 mod stories;
 mod sync;
 mod terms;
-mod term_find;
-mod term_safety;
 #[cfg(test)]
 mod term_tests;
-// The foundation's modules and the feature crates, mounted at the app's root: the app's own paths (`crate::theme::kit`, `crate::tokens::radius::CARD`, `crate::scrolls::area`, `crate::open_in::menu::add`) name them.
-use rundr_core::{geometry, git};
-use rundr_feature_open_in as open_in;
-use rundr_ui::{progress_row, scrolls, theme, tokens};
 mod theme_picker;
 mod titles;
 mod toasts;
 mod toolbox;
 mod views;
-/// The scratch folder guard the integration tests use too: the only way a unit test makes a folder under the system temp dir.
-#[cfg(test)]
-use rundr_testkit::tmp;
 
 use rune::{AppSpec, Cx, El, Ime, KeyEvent, Tx};
 use state::{Host, Rundr};
@@ -116,8 +101,8 @@ fn on_focus(s: &mut Rundr, active: bool, tx: &mut Tx) {
     // Back from a terminal where a login may have been made, or a CLI installed: what the Walkthrough card says will be used is asked again.
     if active {
         s.forget_walk_plan();
-        if let Some(space) = s.files_front().map(str::to_owned) {
-            s.files_refresh_soon(&space);
+        if let Some(space) = rundr_feature_files::files_front(s).map(str::to_owned) {
+            rundr_feature_files::files_refresh_soon(s, &space);
         }
     }
     if let Some(key) = s.focused_key.clone() {
@@ -146,6 +131,8 @@ fn on_quit(s: &mut Rundr, _tx: &mut Tx) {
 }
 
 fn main() {
+    // A scene is a fixture: it never writes a person's files.
+    rundr_settings::set_fixture(scenes::requested());
     // `rundr explain …` is a command line, not a window: run it and leave before anything else (no GPU, no core
     // connection, no settings read).
     let mut args = std::env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned());
@@ -199,13 +186,13 @@ fn main() {
     #[cfg(target_os = "macos")]
     rundr_core::core_bin::fill_path();
     rune::prewarm_gpu();
-    icons::install();
+    rundr_ui::icons::install();
     let spec = AppSpec {
         fonts: rune_theme_opencode::FONTS,
         families: rune_theme_opencode::FAMILIES,
         min_size: Some((720.0, 460.0)),
         poll: Some(poll),
-        scenes: scenes::SCENES,
+        scenes: scenes::table(),
         on_key: Some(on_key),
         ..AppSpec::new("rundr", (1280.0, 800.0), init, view)
     };

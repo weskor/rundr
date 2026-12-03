@@ -5,8 +5,8 @@
 
 use crate::agents::Tracker;
 use crate::icons::Icons;
-use crate::keys::Keymap;
-use crate::settings::{self, Settings};
+use rundr_settings::keys::Keymap;
+use rundr_settings::{Settings};
 use crate::terms::TermSlot;
 use rundr_core::hc::Core;
 use rundr_core::mirror::View;
@@ -110,12 +110,8 @@ pub struct Ui {
     pub wide_width: f32,
     /// The width of the Change view's file tree (`change::tree`), kept between its minimum and maximum.
     pub tree_width: f32,
-    /// The share of the Walkthrough player's column its code panel takes once the person has dragged its boundary (`change::sizing`), or
-    /// none: auto, where the code panel has all the height the diagram and the caption leave.
-    #[serde(deserialize_with = "share_or_auto", skip_serializing_if = "Option::is_none")]
-    pub walk_code: Option<f32>,
-    /// The share of the Change card's width the `next` Walkthrough's code pane takes once the person has dragged the divider between its two panes
-    /// (`change::next::play`), or none: the default share.
+    /// The share of the Change card's width the Walkthrough's code pane takes once the person has dragged the divider between its two panes
+    /// (`change::play`), or none: the default share. A `ui.json` from before the one Changes view may have a `walk_code` (the old player's column share): it is ignored.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub walk_split: Option<f32>,
     /// Machine groups folded in the sidebar (`machine:<name>`).
@@ -124,10 +120,10 @@ pub struct Ui {
     /// the layout the core syncs.
     pub change: BTreeMap<String, crate::change::ChangeUi>,
     /// Each space's Files pane (`files`): whether it is open and in front, its tree's width and what is open in it. The app's own, never synced.
-    pub files: BTreeMap<String, crate::files::FilesUi>,
+    pub files: BTreeMap<String, rundr_feature_files::FilesUi>,
     /// Each space's old "Tell the agent" choice (`requests::tell`): the app's own, never synced. Read once to make the automation of that name (`automations`); nothing writes it any more.
     pub tell: BTreeMap<String, crate::requests::tell::Setting>,
-    /// The sidebar while a `next` Changes view is in front (`change::next`): it is a rail unless the person opened it there, and the person's last
+    /// The sidebar while a Changes view is in front: it is a rail unless the person opened it there, and the person's last
     /// word (open or closed) is kept. `None`: they never touched it there, so it is the rail.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub changes_sidebar: Option<bool>,
@@ -142,16 +138,8 @@ pub struct Ui {
 
 impl Default for Ui {
     fn default() -> Self {
-        Ui { sidebar_width: space::W_SIDEBAR, wide_width: space::W_SIDEBAR, tree_width: crate::change::tree::DEFAULT_W, walk_code: None, walk_split: None, folded: Vec::new(), change: BTreeMap::new(), files: BTreeMap::new(), tell: BTreeMap::new(), changes_sidebar: None, recent: Vec::new(), agents_open: Vec::new() }
+        Ui { sidebar_width: space::W_SIDEBAR, wide_width: space::W_SIDEBAR, tree_width: crate::change::tree::DEFAULT_W, walk_split: None, folded: Vec::new(), change: BTreeMap::new(), files: BTreeMap::new(), tell: BTreeMap::new(), changes_sidebar: None, recent: Vec::new(), agents_open: Vec::new() }
     }
-}
-
-/// `ui.json`'s `walk_code`: absent or null is "auto" (the code panel takes what the diagram and the caption leave); a number is the share
-/// of the column the person dragged it to. What the first versions saved for a person who never dragged, their default 0.35, is auto too:
-/// nobody chose it, and it would keep the old layout for everyone who ran them.
-fn share_or_auto<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<f32>, D::Error> {
-    let share = Option::<f32>::deserialize(d)?;
-    Ok(share.filter(|s| s.is_finite() && *s > 0.0 && (*s - crate::change::sizing::OLD_DEFAULT_SHARE).abs() > f32::EPSILON))
 }
 
 /// The sidebar is a rail below this width (OpenCode's `shell/view/sidebar.rs:27-29`: open it is 240 wide, 136 at least, 640 at most).
@@ -246,22 +234,16 @@ pub struct Rundr {
     pub change_tree_edit: rune::TextEdit,
     /// What a view's tree model stands in for where it has none (a `Tree` finds its model by a plain function of the state).
     pub change_tree_none: crate::change::tree::Model,
-    /// The tree's width when its hairline was pressed, while it is dragged.
-    pub tree_drag_from: Option<f32>,
-    /// The height the player's code panel had when its boundary was pressed, while it is dragged.
-    pub walk_drag_from: Option<f32>,
     /// The file jump's popover: open or not, its query and the row the keys are on (the kit's `Combobox`).
     pub change_picker: rune_kit::ComboboxState,
-    /// The `next` Changes view's file jump (its field and lit row) and the whole-file buffer's fallback document (see `change::next::files`).
-    pub next_files: crate::change::next::files::Next,
+    /// The Changes view's file jump (its field and lit row) and the whole-file buffer's fallback document (see `change::filejump`).
+    pub file_jump: crate::change::filejump::FileJump,
     /// The source picker's popover (see `change::commitpick`): open or not, its filter and the row the keys are on.
     pub change_commits: crate::change::commitpick::Pick,
-    /// The classic Change view's Diff options menu (the kit's `Menu`) is open; the `next` view's menus are `opencode-ui`'s popups (`oc`).
-    pub change_options_open: bool,
-    /// The `next` Changes view's code view state for a space with no view, so a handler that outlives the view has something to read.
-    pub next_none: opencode_code_view::diff::DiffDocState,
-    /// The share of the code pane when the pointer went down on the `next` Play divider, while it is dragged.
-    pub next_split_from: Option<f32>,
+    /// The Changes view's code view state for a space with no view, so a handler that outlives the view has something to read.
+    pub code_none: opencode_code_view::diff::DiffDocState,
+    /// The share of the code pane when the pointer went down on the Play divider, while it is dragged.
+    pub walk_split_from: Option<f32>,
     /// The sub-bar's notices popover (see `change::notices`): closed, or open for a space (`change::notices::popover`).
     pub change_notices: crate::change::notices::popover::State,
     /// When the cursor of the Change view last moved and is not saved yet (`Tx::clock`).
@@ -306,7 +288,7 @@ pub struct Rundr {
     pub tracker: Tracker,
     pub tracker_written: String,
     /// The terminal safety guards and the find bar (`term_safety`, `term_find`).
-    pub safety: crate::term_safety::Safety,
+    pub safety: rundr_feature_terminal_safety::Safety,
     /// The window's tools that belong to no one view: frame rewind, tips, search in files, dictation (`toolbox`).
     pub toolbox: crate::toolbox::Toolbox,
 
@@ -329,11 +311,11 @@ pub struct Rundr {
     /// What the unfolded agent rows count their times by (`activity`).
     pub activity_clock: crate::activity::Clock,
     pub toasts: crate::toasts::Toasts,
-    /// What `opencode-ui`'s menu engine and toast stack keep for the window: the `next` Changes view's menus and toasts (`change::next::host`).
-    pub oc: crate::change::next::host::OcHost,
+    /// What `opencode-ui`'s menu engine and toast stack keep for the window: the Changes view's menus and toasts (`change::host`).
+    pub oc: crate::change::host::OcHost,
     /// The Files panes of the spaces that have one open, and what decodes their pictures (`files`).
-    pub files: crate::files::Files,
-    /// The keys help's search field (the `next` view's help is a list that is found in by typing: `change::next::dialogs`).
+    pub files: rundr_feature_files::Files,
+    /// The keys help's search field (the Changes view's help is a list that is found in by typing: `change::dialogs`).
     pub help_search: rune::TextEdit,
     /// The drags of tabs and panes: the machine, and where the last layout put what a drop can land on (`drag`).
     pub drag: crate::drag::Drags,
@@ -350,9 +332,9 @@ pub struct Rundr {
     /// What the command just run made, or why not (`run_as` reads it).
     pub reply: Option<Value>,
     /// Settings, the page of the main window (`settings_page`).
-    pub page: crate::settings_page::Page,
-    /// Automations, the other page of the main window (`autopage`).
-    pub autos: crate::autopage::Page,
+    pub page: rundr_feature_settings::Page<crate::settings_page::AppPage>,
+    /// Automations, the other page of the main window (`rundr_feature_automations_ui`).
+    pub autos: rundr_feature_automations_ui::Page,
     /// Counts attaches: an answer for an older one is dropped.
     pub token: u64,
     /// The slot that has the keyboard.
@@ -363,19 +345,19 @@ pub struct Rundr {
 
 impl Rundr {
     pub fn new(host: Host) -> Rundr {
-        crate::open_in::detect(&host);
-        let settings_path = settings::file("settings.json");
+        rundr_feature_open_in::detect(&host);
+        let settings_path = rundr_settings::file("settings.json");
         let (settings, settings_error) = match Settings::load(&settings_path) {
             Ok(s) => (s, None),
             Err(e) => (Settings::default(), Some(e)),
         };
         crate::look::apply(&settings);
         let (keymap, keys_problems) = crate::keys::load();
-        crate::change::keys::use_table(keymap.sequences.clone());
-        let read = |name: &str| std::fs::read_to_string(settings::file(name)).ok();
-        let mut ui: Ui = settings::load_json("ui.json").unwrap_or_default();
+        rundr_settings::seq::use_table(keymap.sequences.clone());
+        let read = |name: &str| std::fs::read_to_string(rundr_settings::file(name)).ok();
+        let mut ui: Ui = rundr_settings::load_json("ui.json").unwrap_or_default();
         ui.folded.retain(|id| id.starts_with("machine:"));
-        let tracker: Tracker = settings::load_json("agents.json").unwrap_or_default();
+        let tracker: Tracker = rundr_settings::load_json("agents.json").unwrap_or_default();
         let initial_view = read("view.json").and_then(|s| serde_json::from_str(&s).ok());
         let wake = host.handle.clone();
         let wake_files = host.handle.clone();
@@ -415,12 +397,12 @@ impl Rundr {
             quitting: false,
             window_active: true,
             system_dark: true,
-            theme_seen: Cell::new(crate::theme::version()),
+            theme_seen: Cell::new(rundr_ui::theme::version()),
             rects: HashMap::new(),
-            settings_stamp: settings::mtime(&settings_path),
+            settings_stamp: rundr_settings::mtime(&settings_path),
             settings,
             settings_error,
-            keys_stamp: settings::mtime(&settings::file("keys.json")),
+            keys_stamp: rundr_settings::mtime(&rundr_settings::file("keys.json")),
             keymap,
             keys_problems,
             ui,
@@ -433,14 +415,11 @@ impl Rundr {
             change_grep_edit: rune::TextEdit::new(""),
             change_tree_edit: rune::TextEdit::new(""),
             change_tree_none: Default::default(),
-            tree_drag_from: None,
-            walk_drag_from: None,
             change_picker: Default::default(),
             change_commits: Default::default(),
-            next_files: Default::default(),
-            change_options_open: false,
-            next_none: Default::default(),
-            next_split_from: None,
+            file_jump: Default::default(),
+            code_none: Default::default(),
+            walk_split_from: None,
             change_notices: Default::default(),
             change_dirty: None,
             change_chips: HashMap::new(),
@@ -476,7 +455,7 @@ impl Rundr {
             activity_clock: Default::default(),
             toasts: Default::default(),
             oc: Default::default(),
-            files: crate::files::Files::new(move || wake_files.update(|_, _| {})),
+            files: rundr_feature_files::Files::new(move || wake_files.update(|_, _| {})),
             help_search: rune::TextEdit::new(""),
             drag: Default::default(),
             narrow: Default::default(),
@@ -509,7 +488,7 @@ impl Rundr {
         if self.rail() {
             rail_width(self.lights.get())
         } else if self.ui.sidebar_width < RAIL_BELOW {
-            // Opened over the rail's width by the person (while a `next` Changes view is in front): it opens to the width it had.
+            // Opened over the rail's width by the person (while a Changes view is in front): it opens to the width it had.
             self.ui.wide_width
         } else {
             self.ui.sidebar_width
@@ -521,9 +500,9 @@ impl Rundr {
         if self.narrow.is_narrow() { 0.0 } else { self.sidebar_width() }
     }
 
-    /// Whether a `next` Changes view is in front, which owns whether the sidebar is out: the rail unless the person opened it there.
+    /// Whether a Changes view is in front, which owns whether the sidebar is out: the rail unless the person opened it there.
     fn changes_owns_sidebar(&self) -> Option<bool> {
-        (self.change_front().is_some() && self.changes_next()).then(|| self.ui.changes_sidebar.unwrap_or(false))
+        self.change_front().is_some().then(|| self.ui.changes_sidebar.unwrap_or(false))
     }
 
     pub fn rail(&self) -> bool {
@@ -550,7 +529,7 @@ impl Rundr {
         if self.page.open {
             return;
         }
-        // With a `next` Changes view in front the person's choice is about that state, and is remembered; the sidebar's usual width is not touched.
+        // With a Changes view in front the person's choice is about that state, and is remembered; the sidebar's usual width is not touched.
         if self.changes_owns_sidebar().is_some() {
             self.ui.changes_sidebar = Some(self.rail());
             self.save_ui();
@@ -575,14 +554,14 @@ impl Rundr {
 
     pub fn save_ui(&mut self) {
         let text = serde_json::to_string_pretty(&self.ui).unwrap_or_default() + "\n";
-        if text != self.ui_written && settings::write_atomic(&settings::file("ui.json"), &text) {
+        if text != self.ui_written && rundr_settings::write_atomic(&rundr_settings::file("ui.json"), &text) {
             self.ui_written = text;
         }
     }
 
     pub fn save_tracker(&mut self) {
         let text = serde_json::to_string_pretty(&self.tracker).unwrap_or_default() + "\n";
-        if text != self.tracker_written && settings::write_atomic(&settings::file("agents.json"), &text) {
+        if text != self.tracker_written && rundr_settings::write_atomic(&rundr_settings::file("agents.json"), &text) {
             self.tracker_written = text;
         }
     }
@@ -605,8 +584,8 @@ impl Rundr {
     }
 
     /// Makes `keymap` the one the window answers to: its sequences too, which the Change views' sequencers read (`change::keys::use_table`).
-    pub fn set_keymap(&mut self, keymap: crate::keys::Keymap) {
-        crate::change::keys::use_table(keymap.sequences.clone());
+    pub fn set_keymap(&mut self, keymap: rundr_settings::keys::Keymap) {
+        rundr_settings::seq::use_table(keymap.sequences.clone());
         self.keymap = keymap;
     }
 

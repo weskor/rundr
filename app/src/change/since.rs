@@ -21,22 +21,18 @@
 
 use super::blobs::Blobs;
 use super::commits::Source;
-use super::layout::space;
 use super::{ChangeView, Extra, Load, Loaded};
 use crate::agents::Agent;
-use crate::settings;
 use crate::state::{Host, Rundr};
-use rune::{El, Tx};
-use rune_kit::Kit;
+use rune::Tx;
 use rundr_explain::model::ResolvedChange;
-use rundr_explain::snapshot::{self, Brief, Capped, Manifest};
+use rundr_explain::snapshot::{self, Brief, Capped, Kind, Manifest};
 use rundr_explain::worktree;
 use rundr_explain::{kinds, store};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-pub use rundr_explain::snapshot::Kind;
 
 /// The id of the source's row in the picker, and the argument `change.commit` takes.
 pub const STOPPED_ID: &str = "since-stopped";
@@ -160,7 +156,7 @@ fn missing(kind: Kind) -> String {
 /// writes nothing in the repository).
 pub fn load(range: &ResolvedChange, root: &Path, want: &Want) -> Result<Loaded, String> {
     let repo = Path::new(&range.repo_root);
-    let dir = snapshot::dir_for(&settings::home_dir(), &range.repo_key, &range.repo_root).map_err(|e| e.message)?;
+    let dir = snapshot::dir_for(&rundr_settings::home_dir(), &range.repo_key, &range.repo_root).map_err(|e| e.message)?;
     let manifest = match &want.id {
         Some(id) => snapshot::find(&dir, id),
         None => snapshot::latest(&dir, want.kind),
@@ -240,16 +236,6 @@ fn capitalised(text: &str) -> String {
     c.next().map_or_else(String::new, |f| f.to_uppercase().chain(c).collect())
 }
 
-/// The Review header's quiet line for a "Since" view: the snapshot's time, and the caveat mark where a cap left something out.
-pub(super) fn figure(v: &ChangeView, k: &Kit) -> Option<El> {
-    let words = v.since_text()?;
-    let mut line = rune::row().key("change-since").gap(space::XS).center_y().child(rune::text(words).font(super::layout::ty::figure(k)).color(k.c.text_muted).single_line().key("change-since-text"));
-    if let Some(what) = v.since_capped() {
-        line = line.child(super::caveat::mark(k, KEY_CAPPED, what));
-    }
-    Some(line)
-}
-
 /// The key of the caveat mark of a capped snapshot.
 pub const KEY_CAPPED: &str = "caveat-snapshot";
 
@@ -302,7 +288,7 @@ impl Rundr {
             return;
         }
         self.since.out.insert(key, false);
-        let (folder, home, space) = (PathBuf::from(self.folder_for(space)), settings::home_dir(), space.to_owned());
+        let (folder, home, space) = (PathBuf::from(self.folder_for(space)), rundr_settings::home_dir(), space.to_owned());
         self.host.spawn("rundr-since-take", move |host: Host| {
             let taken = take(&folder, &home, kind, rundr_core::model::now_ms());
             host.post(move |s: &mut Rundr, _tx: &mut Tx| s.since_taken(&space, kind, taken));
@@ -327,7 +313,7 @@ impl Rundr {
             return;
         }
         let Some(change) = self.changes.get(space).and_then(|v| v.all_ref().change.clone()) else { return };
-        let (home, space) = (settings::home_dir(), space.to_owned());
+        let (home, space) = (rundr_settings::home_dir(), space.to_owned());
         self.host.spawn("rundr-since-briefs", move |host: Host| {
             let Ok(dir) = snapshot::dir_for(&home, &change.repo_key, &change.repo_root) else { return };
             let (stopped, look) = snapshot::briefs(&dir);

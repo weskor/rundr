@@ -2,10 +2,11 @@
 //! them (`run`), each producing what it made or why not. Ported from herdr-app's `window.rs`
 //! (`run_as`, `dispatch`, the creating helpers) without the mod and layout commands.
 
-use crate::change::{CHANGES_TAB, Mode, Place, keys::Act};
-use crate::files::FILES_TAB;
+use crate::change::{CHANGES_TAB, Mode, Place};
+use rundr_settings::seq::Act;
+use rundr_feature_files::FILES_TAB;
 use crate::state::{Overlay, Rundr};
-use crate::{agents, commands, launch, settings, titles};
+use crate::{agents, commands, launch, titles};
 use rundr_core::layout::Axis;
 use rundr_core::model::{self, Tab};
 use rune::Tx;
@@ -38,7 +39,7 @@ impl Rundr {
     /// move on the folding spring (the sidebar, the pane frames) would fade a focus ring or a
     /// selection on it too. Commits that change them say colours land on the control spring.
     pub fn colours_on_control(&self, tx: &mut Tx) {
-        tx.color_motion(crate::theme::kit(self.dark()).motion.control);
+        tx.color_motion(rundr_ui::theme::kit(self.dark()).motion.control);
     }
 
     /// Runs an action string (`pane.split:right`) for the person.
@@ -63,8 +64,8 @@ impl Rundr {
         self.colours_on_control(tx);
         // What takes a person to a space, a tab, a pane, an agent or the Changes view leaves Settings first: the page is a place, and they are going somewhere else.
         if ["tab.", "space.", "pane.", "agent.", "terminal.", "change."].iter().any(|prefix| name.starts_with(prefix)) {
-            self.close_settings();
-            self.close_autos();
+            rundr_feature_settings::close_settings(self);
+            rundr_feature_automations_ui::close_autos(self);
         }
         let Some(command) = commands::find(name) else {
             return json!({ "error": format!("unknown command {name:?}") });
@@ -117,7 +118,7 @@ impl Rundr {
         let failed = self.reply.as_ref().is_some_and(|r| r.get("error").is_some());
         if !failed && matches!(name, "tab.new" | "terminal.open" | "agent.focus" | "agent.next" | "agent.prev" | "pane.focus" | "pane.to_tab" | "tab.merge") {
             self.leave_change(tx);
-            self.leave_files(tx);
+            rundr_feature_files::leave_files(self, tx);
         }
         // Where the window is now is a place of the history (`nav`).
         self.nav_observe(tx.clock());
@@ -148,7 +149,7 @@ impl Rundr {
     fn closes_files_tab(&self, a: &Value) -> bool {
         match arg(a, "id") {
             Some(id) => id == FILES_TAB,
-            None => self.files_front().is_some(),
+            None => rundr_feature_files::files_front(self).is_some(),
         }
     }
 
@@ -166,7 +167,7 @@ impl Rundr {
         }
         let shown = if self.change_front().is_some() {
             "Changes"
-        } else if self.files_front().is_some() {
+        } else if rundr_feature_files::files_front(self).is_some() {
             "Files"
         } else {
             return None;
@@ -552,14 +553,14 @@ impl Rundr {
                     }
                     let panes: usize = p.tabs.iter().map(|c| c.root.panes().len()).sum();
                     let mut detail = format!("{} \u{2014} {} tabs, {} terminals", self.model.space_name(p, &self.home()), p.tabs.len(), panes);
-                    if let Some(line) = self.autos_space_forgetting(&id) {
+                    if let Some(line) = rundr_feature_automations_ui::autos_space_forgetting(self, &id) {
                         detail.push_str(&format!("\n{line}"));
                     }
                     self.confirm("Close space?", &detail, "Close space", "space.close", json!({ "id": id, "confirmed": true }));
                     return;
                 }
                 // Its automations' own overrides and state go with it (the confirm said so).
-                self.autos_forget_space(&id);
+                rundr_feature_automations_ui::autos_forget_space(self, &id);
                 let addrs = self.model.remove_space(&id);
                 self.kill(&addrs);
             }
@@ -612,7 +613,7 @@ impl Rundr {
                     return;
                 }
                 if self.closes_files_tab(a) {
-                    self.close_files(tx);
+                    rundr_feature_files::close_files(self, tx);
                     return;
                 }
                 let Some(id) = owned(a, "id").or(active_ctx) else { return self.fail("no tab to close") };
@@ -659,14 +660,14 @@ impl Rundr {
                 // By position among the tabs the lists show (settled ones are put away), the Changes tab (while the view is open) the one after them.
                 let place = match owned(a, "id") {
                     Some(id) if id == CHANGES_TAB => self.change_open().then_some(Place::Changes),
-                    Some(id) if id == FILES_TAB => self.files_open().then_some(Place::Files),
+                    Some(id) if id == FILES_TAB => rundr_feature_files::files_open(self).then_some(Place::Files),
                     Some(id) => Some(Place::Tab(id)),
                     None => a.get("index").and_then(Value::as_u64).and_then(|i| {
                         let k = (i as usize).checked_sub(1)?;
                         let tabs: Vec<&Tab> = self.model.active_space()?.tabs.iter().filter(|c| c.settled.is_none()).collect();
                         match tabs.get(k) {
                             Some(tab) => Some(Place::Tab(tab.id.clone())),
-                            None => [(self.change_open(), Place::Changes), (self.files_open(), Place::Files)].into_iter().filter(|(open, _)| *open).map(|(_, p)| p).nth(k - tabs.len()),
+                            None => [(self.change_open(), Place::Changes), (rundr_feature_files::files_open(self), Place::Files)].into_iter().filter(|(open, _)| *open).map(|(_, p)| p).nth(k - tabs.len()),
                         }
                     }),
                 };
@@ -837,15 +838,15 @@ impl Rundr {
                 return;
             }
             "terminal.find" => {
-                self.term_find_open(tx);
+                rundr_feature_terminal_safety::term_find_open(self, tx);
                 return;
             }
             "terminal.prompt-prev" => {
-                self.term_prompt_jump(-1);
+                rundr_feature_terminal_safety::term_prompt_jump(self, -1);
                 return;
             }
             "terminal.prompt-next" => {
-                self.term_prompt_jump(1);
+                rundr_feature_terminal_safety::term_prompt_jump(self, 1);
                 return;
             }
             // ---- agents
@@ -881,7 +882,7 @@ impl Rundr {
             }
             // ---- the Change view
             name if name.starts_with("files.") => {
-                if let Err(e) = self.files_command(name, a, tx) {
+                if let Err(e) = rundr_feature_files::files_command(self, name, a, tx) {
                     return self.fail(e);
                 }
                 return;
@@ -928,8 +929,8 @@ impl Rundr {
                 return;
             }
             "change.back" | "change.peel" => {
-                if self.files_front().is_some() {
-                    self.files_back(name == "change.back", tx);
+                if rundr_feature_files::files_front(self).is_some() {
+                    rundr_feature_files::files_back(self, name == "change.back", tx);
                     return;
                 }
                 if self.change_front().is_none() {
@@ -963,8 +964,8 @@ impl Rundr {
                     _ => Some(Act::FoldFile),
                 };
                 let Some(act) = act else { return self.fail(format!("{name}: no such motion {:?}", arg(a, "to").or_else(|| arg(a, "scope")).unwrap_or_default())) };
-                if self.files_front().is_some() {
-                    self.files_act(act, tx);
+                if rundr_feature_files::files_front(self).is_some() {
+                    rundr_feature_files::files_act(self, act, tx);
                     return;
                 }
                 if self.change_front().is_none() {
@@ -975,8 +976,8 @@ impl Rundr {
             }
             "change.option" => {
                 let Some(opt) = arg(a, "name").and_then(crate::change::options::Opt::parse) else { return self.fail("change.option: name is \"whitespace\", \"tests\", \"wrap\", \"style\", \"layout\" or \"discussion\"") };
-                if arg(a, "name") == Some("wrap") && let Some(space) = self.files_front().map(str::to_owned) {
-                    self.files_toggle_wrap(&space, tx);
+                if arg(a, "name") == Some("wrap") && let Some(space) = rundr_feature_files::files_front(self).map(str::to_owned) {
+                    rundr_feature_files::files_toggle_wrap(self, &space, tx);
                     return;
                 }
                 if self.change_front().is_none() {
@@ -1094,9 +1095,9 @@ impl Rundr {
                 let section = arg(a, "section");
                 // The key and the sidebar's row open the page, and press again to go back; a section asked for opens at it.
                 if self.page.open && section.is_none() {
-                    self.close_settings();
+                    rundr_feature_settings::close_settings(self);
                 } else {
-                    self.open_settings(section);
+                    rundr_feature_settings::open_settings(self, section);
                 }
                 return;
             }
@@ -1104,19 +1105,19 @@ impl Rundr {
                 let space = arg(a, "space").map(str::to_owned);
                 // The key and the sidebar's row open the page, and press again to go back; a space asked for opens on its own layer.
                 if self.autos.is_open() && space.is_none() {
-                    self.close_autos();
+                    rundr_feature_automations_ui::close_autos(self);
                 } else {
-                    let workspace = space.as_deref().and_then(|sp| self.autos_key_of_space(sp));
-                    self.open_autos(workspace);
+                    let workspace = space.as_deref().and_then(|sp| rundr_feature_automations_ui::autos_key_of_space(self, sp));
+                    rundr_feature_automations_ui::open_autos(self, workspace);
                 }
                 return;
             }
             "automations.pause_all" => {
-                self.autos_run_all(false);
+                rundr_feature_automations_ui::autos_run_all(self, false);
                 return;
             }
             "automations.resume_all" => {
-                self.autos_run_all(true);
+                rundr_feature_automations_ui::autos_run_all(self, true);
                 return;
             }
             "automations.why" => {
@@ -1126,7 +1127,7 @@ impl Rundr {
             "app.reset" => self.reset(),
             "app.theme" => {
                 let name = arg(a, "name").unwrap_or_default();
-                let Some(theme) = settings::Theme::parse(name) else { return self.fail(format!("no theme {name:?}: dark, light or system")) };
+                let Some(theme) = rundr_settings::Theme::parse(name) else { return self.fail(format!("no theme {name:?}: dark, light or system")) };
                 self.settings.theme = theme;
                 self.write_settings();
             }
@@ -1136,7 +1137,7 @@ impl Rundr {
                     return;
                 }
                 Some(id) => {
-                    if crate::theme::known(id) != id {
+                    if rundr_ui::theme::known(id) != id {
                         return self.fail(format!("no colour theme {id:?}: see Theme\u{2026} in the palette for the list"));
                     }
                     self.choose_color_theme(id);
@@ -1148,7 +1149,7 @@ impl Rundr {
                     "app.zoom_out" => -1,
                     _ => 0,
                 };
-                self.settings.zoom = settings::next_zoom(self.settings.zoom, steps);
+                self.settings.zoom = rundr_settings::next_zoom(self.settings.zoom, steps);
                 self.write_settings();
             }
             "app.quit" => {
@@ -1177,7 +1178,7 @@ impl Rundr {
     /// The escape hatch: set keys.json and the saved view aside, back to the default screen.
     fn reset(&mut self) {
         for name in ["keys.json", "view.json", "ui.json"] {
-            let path = settings::file(name);
+            let path = rundr_settings::file(name);
             if path.exists() && !crate::scenes::requested() {
                 let aside = path.with_extension(format!("old-{}", model::now_ms()));
                 let _ = std::fs::rename(&path, aside);
@@ -1211,7 +1212,7 @@ impl Rundr {
             .filter(|n| n.is_pane() && n.id != from)
             .filter_map(|n| Some((n.id.clone(), *self.rects.get(&n.id)?)))
             .collect();
-        crate::geometry::neighbor(cur, &candidates, dir).map(str::to_owned)
+        rundr_core::geometry::neighbor(cur, &candidates, dir).map(str::to_owned)
     }
 
     /// The address of the terminal that has the keyboard: the focused pane's (or what's swapped into it).
@@ -1239,9 +1240,9 @@ mod tests {
     }
 
     /// A state with no core and its files in a folder of its own, as a headless test needs; the folder goes when the guard does.
-    fn state(name: &str) -> (Rundr, crate::tmp::Tmp) {
-        let home = crate::tmp::Tmp::new(&format!("dispatch-{name}"));
-        crate::settings::TEST_HOME.with(|h| *h.borrow_mut() = Some(home.to_path_buf()));
+    fn state(name: &str) -> (Rundr, rundr_testkit::tmp::Tmp) {
+        let home = rundr_testkit::tmp::Tmp::new(&format!("dispatch-{name}"));
+        rundr_settings::set_test_home(home.to_path_buf());
         // The handle is only for posting to a window that never opens in a test.
         let app = rune::App::new(rune::AppSpec::new("test", (1.0, 1.0), || unreachable!("tests never open a window"), |_: &Rundr, _: &mut rune::Cx<Rundr>| rune::el()));
         (Rundr::new(crate::state::Host { handle: app.handle() }), home)

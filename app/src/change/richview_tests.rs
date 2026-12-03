@@ -1,9 +1,9 @@
 //! Generated `ui` blocks in prose: which blocks are drawn and which are refused (and why), that they are cut out of a Change view's prose only, and what a Read page
 //! shows for each case: a card, the code block under one muted line, the cap, and no change at all for a text with no block.
 
-use super::mermaid::{Run, split, split_with};
+use rundr_ui::mermaid::{Run, split_with};
 use super::richview::{self, MAX_BLOCKS, MAX_SOURCE};
-use crate::settings::Settings;
+use rundr_settings::Settings;
 
 const CARD: &str = "box Risks\n  item {risk} Callers relied on endless retries\n  item {done} The loop stops\n";
 
@@ -22,7 +22,7 @@ fn a_block_that_passes_the_checker_is_drawn_and_the_others_are_refused_with_a_re
 #[test]
 fn ui_fences_are_cut_out_of_a_change_views_prose_and_nowhere_else() {
     let text = format!("Words.\n\n```ui\n{CARD}```\n\nMore.");
-    assert!(split(&text).is_none(), "the diagram split knows no ui block: the Files pane's prose keeps it as code");
+    assert!(split_with(&text, false).is_none(), "the diagram split knows no ui block: the Files pane's prose keeps it as code");
     assert!(split_with(&text, false).is_none());
     let runs = split_with(&text, true).expect("cut");
     let fences: Vec<_> = runs.iter().filter_map(|r| if let Run::Fence(f) = r { Some(f) } else { None }).collect();

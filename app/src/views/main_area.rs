@@ -3,7 +3,7 @@
 //! an inert placeholder naming the mod. Dividers resize, a pane's header drags it to a new
 //! place, zoom shows one pane alone.
 
-use crate::geometry;
+use rundr_core::geometry;
 use crate::state::{DividerDrag, Rundr};
 use rundr_core::layout::{Axis, Content, Kind, Node, Size};
 use rundr_core::model::Tab;
@@ -42,17 +42,17 @@ fn empty(s: &Rundr, k: &Kit) -> El {
         return card::raised(theme).key("empty-card").w_full().h_full().child(card::clipped(col().key("empty")).child(rundr_ui::empty::note(k, &slot.error.clone().unwrap_or_else(|| "Reading the layout\u{2026}".into()))));
     }
     let launch = |key: &str, glyph: &'static rune::Icon, title: &str, detail: &str, command: &'static str| {
-        let keys = s.keymap.label_for(command).map(|label| super::keycaps(&label)).unwrap_or_default();
+        let keys = s.keymap.label_for(command).map(|label| rundr_ui::widgets::keycaps(&label)).unwrap_or_default();
         rundr_ui::empty::launcher(k, key, glyph, title, detail, &keys).on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.run(command, Value::Null, tx))
     };
     let space = launch("launch-space", &ic::WORKSPACE_NEW, "New space", "A folder to work in, with its first terminal", "space.new");
-    let automations = launch("launch-automations", &crate::icons::CLOCK, "Automations", "What reacts to an agent, a branch or a timer", "automations.open");
+    let automations = launch("launch-automations", &rundr_ui::icons::CLOCK, "Automations", "What reacts to an agent, a branch or a timer", "automations.open");
     if s.model.spaces.is_empty() {
         let machine = launch("launch-machine", &ic::SERVER, "Add machine", "Work on another computer over ssh", "machine.add");
         return rundr_ui::empty::card(k, "No spaces yet", "A space holds work on one machine, usually in one repo.", vec![space, machine, automations]);
     }
     let terminal = launch("launch-terminal", &ic::TERMINAL, "New terminal", "A tab with a shell in this space", "tab.new");
-    let changes = launch("launch-changes", &crate::icons::CHANGES, "Open changes", "This branch against the one it merges into", "change.open");
+    let changes = launch("launch-changes", &rundr_ui::icons::CHANGES, "Open changes", "This branch against the one it merges into", "change.open");
     let files = launch("launch-files", &ic::FILETREE, "Open files", "Browse the files of this space", "files.open");
     rundr_ui::empty::card(k, "Nothing open here", "This space has no tab yet.", vec![terminal, changes, files, space, automations])
 }
@@ -268,7 +268,7 @@ fn pane(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, n: &Node, content: &Content, tab
 fn header(s: &Rundr, k: &Kit, n: &Node, content: &Content, tab: &Tab, focused: bool) -> El {
     /// One of the header's 24 pt icon buttons; `keys` is the command whose keys its tooltip shows (they act on the focused pane, so only its header passes one).
     fn action(s: &Rundr, k: &Kit, icon: &'static rune::Icon, label: &'static str, key: String, keys: Option<&'static str>, press: impl Fn(&mut Rundr, &mut Tx) + 'static) -> El {
-        super::tip_keys(&s.keymap, IconButton::new(icon).variant(IconButtonVariant::GhostMuted).label(label).on_press_tx(press).build(k).key(key), label, keys)
+        rundr_settings::keys::tip_keys(&s.keymap, IconButton::new(icon).variant(IconButtonVariant::GhostMuted).label(label).on_press_tx(press).build(k).key(key), label, keys)
     }
     let c = &k.c;
     let id = n.id.clone();
@@ -277,7 +277,7 @@ fn header(s: &Rundr, k: &Kit, n: &Node, content: &Content, tab: &Tab, focused: b
     let (zoom_id, split_id, menu_id, close_id, press_id, drag_id, context_id) = (id.clone(), id.clone(), id.clone(), id.clone(), id.clone(), id.clone(), id.clone());
     let (zoom_label, zoom_icon) = if zoomed { ("Show all panes", &ic::COLLAPSE) } else { ("Zoom pane", &ic::EXPAND) };
     // Every action but close fades in on the pointer or the keyboard (`motion::reveal`); the dictation's mic is one, while no recording is on.
-    let mic = crate::toolbox::dictation::mic(s, k, focused);
+    let mic = rundr_feature_dictation::mic(s, k, focused);
     let actions = row()
         .gap(0.0)
         .center_y()
@@ -369,7 +369,7 @@ fn banner(k: &Kit, message: &str) -> El {
         .key("banner")
         .absolute(8.0, 8.0)
         .px(10.0)
-        .py(4.0).radius(crate::tokens::radius::CONTROL)
+        .py(4.0).radius(rundr_ui::tokens::radius::CONTROL)
         .fill(k.c.layer_03)
         .child(text(message.to_owned()).font(k.ty.small).color(k.c.text_base))
 }

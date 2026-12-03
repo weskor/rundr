@@ -35,16 +35,15 @@ fn the_owner_of_a_line_considers_every_excerpt_of_every_step() {
 fn a_step_is_checked_when_both_excerpts_are_read_and_not_before_and_counts_the_lines_of_both() {
     let v = rich("rich-check");
     assert_eq!(v.check_of(3), Check::Open);
-    assert_eq!(v.unread_of(3), Some(5), "two changed lines in the first excerpt and three in the second");
     let index = v.index.clone().unwrap();
     let parse = index.files.iter().find(|f| f.path == fixture::PARSE).unwrap();
     let fold = index.files.iter().find(|f| f.path == fixture::FOLD).unwrap();
     // The first excerpt read alone: the step is still open.
     assert!(v.cover.mark_walkthrough(&index, parse, &parse.hunks[1], &[3, 4], 1.0));
-    assert_eq!((v.check_of(3), v.unread_of(3)), (Check::Open, Some(3)));
+    assert_eq!(v.check_of(3), Check::Open);
     // The second excerpt too: checked, nothing left.
     assert!(v.cover.mark_walkthrough(&index, fold, &fold.hunks[0], &[3, 4, 5], 2.0));
-    assert_eq!((v.check_of(3), v.unread_of(3)), (Check::Done, Some(0)));
+    assert_eq!(v.check_of(3), Check::Done);
     // The third step shares fold.rs's hunk and reads only context: it is not made read by this.
     assert_eq!(v.check_of(2), Check::Context);
 }

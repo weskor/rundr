@@ -3,7 +3,7 @@
 //! window, its menus and its terminals take the colours at once); Escape, or a press outside, puts the saved theme back; Enter or a press on a row saves it
 //! (`settings.json`'s `color_theme`). The palette's "Theme…" opens it; the Settings page has its own cards for the themes (`settings_page::themes`).
 
-use crate::theme;
+use rundr_ui::theme;
 use opencode_ui::popup::{self, Item, Menu, PopupHost};
 use rune::{PopupAnchor, Tx};
 

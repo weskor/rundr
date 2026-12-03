@@ -4,7 +4,7 @@ use serde_json::json;
 
 use crate::deliver::Dest;
 use crate::gate::{Cause, Why};
-use crate::machine_table::{self, Spec, outcome};
+use rundr_testkit::machine_table::{self, Spec, outcome};
 use crate::model::{Action, Event as Auto, Mode, Outcome, Target};
 use crate::run::{Begin, Effect, Event, Fail, Outgoing, Plan, Prepared, State, step};
 

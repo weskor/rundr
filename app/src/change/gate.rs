@@ -7,7 +7,7 @@
 //! What the dwell marks is only the thin per-line "seen" mark. It never ticks a file, never completes a hunk and never feeds the sidebar's chip
 //! (see `rundr_explain::coverage`: "viewed" is a mark the person puts, with the box, `M` or `m`).
 
-use super::keys::Act;
+use rundr_settings::seq::Act;
 use super::{ChangeView, Mode, Rundr};
 
 /// How long after a key or a press a change of the scroll is taken to be the view following its own cursor, in seconds: the scroll to the cursor

@@ -2,7 +2,7 @@
 //! intent a release would run and, for a tab, the tab it is held over that the dwell would arm (`CombineTabs`).
 
 use super::machine::{Geometry, Indicator, Intent, Rect, Source};
-use crate::geometry::{drop_preview, drop_zone};
+use rundr_core::geometry::{drop_preview, drop_zone};
 
 pub struct Hit {
     pub indicator: Option<Indicator>,

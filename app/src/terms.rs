@@ -42,6 +42,18 @@ pub(crate) fn display_facts(config: &rundr_term::config::Config) -> Value {
     json!({"fg": hex(config.theme.fg), "bg": hex(config.theme.bg), "cursor": hex(config.theme.cursor)})
 }
 
+// What a test reads back: every byte the person typed or pasted into a terminal, in order, since there is no core to send it to (per thread, so tests don't meet).
+#[cfg(test)]
+thread_local! {
+    static TYPED: std::cell::RefCell<Vec<(String, Vec<u8>)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Every byte sent to a terminal on this thread, by its slot key.
+#[cfg(test)]
+pub fn typed() -> Vec<(String, Vec<u8>)> {
+    TYPED.with(|t| t.borrow().clone())
+}
+
 impl Rundr {
     /// What should be attached: each pane of the shown tab (what's swapped into it, if
     /// anything), and a peeked terminal.
@@ -155,7 +167,7 @@ impl Rundr {
     }
 
     fn attached(&mut self, key: &str, token: u64, size: (u16, u16), attached: anyhow::Result<Attached>, tx: &mut Tx) {
-        let at = self.autos_now();
+        let at = rundr_feature_automations_ui::autos_now(self);
         let Some(core) = self.core.clone() else { return };
         let Some(slot) = self.terms.get_mut(key).filter(|s| s.token == token) else {
             // The pane went away while the attach was in flight.
@@ -217,7 +229,7 @@ impl Rundr {
     /// Feeds relayed bytes in: output, then the stream's end.
     fn stream_batch(&mut self, key: &str, token: u64, batch: Vec<Stream>, tx: &mut Tx) {
         let Some(core) = self.core.clone() else { return };
-        let at = self.autos_now();
+        let at = rundr_feature_automations_ui::autos_now(self);
         let Some(slot) = self.terms.get_mut(key).filter(|s| s.token == token) else { return };
         let mut ended = false;
         for item in batch {
@@ -305,7 +317,7 @@ impl Rundr {
     pub fn terminal_input(&self, key: &str, bytes: &[u8]) {
         // What a test reads back: every byte the person typed or pasted into a terminal, in order, since there is no core to send it to.
         #[cfg(test)]
-        self.safety.typed.borrow_mut().push((key.to_owned(), bytes.to_vec()));
+        TYPED.with(|t| t.borrow_mut().push((key.to_owned(), bytes.to_vec())));
         if let (Some(core), Some(ch)) = (self.core.as_ref(), self.terms.get(key).and_then(|t| t.channel)) {
             core.input(ch, bytes);
         }
@@ -314,7 +326,7 @@ impl Rundr {
     pub fn terminal_resized(&mut self, key: &str, cols: u16, rows: u16) {
         if let Some(address) = self.terms.get(key).map(|t| t.address.clone()) {
             // The program redraws at a new size: that is not the agent's output.
-            let at = self.autos_now();
+            let at = rundr_feature_automations_ui::autos_now(self);
             self.autos.outputs.entry(address).or_default().explained(at);
         }
         if let (Some(core), Some(ch)) = (self.core.as_ref(), self.terms.get(key).and_then(|t| t.channel)) {
@@ -345,7 +357,7 @@ impl Rundr {
         if let Some(a) = self.is_peeking() {
             return Some(peek_key(a));
         }
-        if self.change_front().is_some() || self.files_front().is_some() {
+        if self.change_front().is_some() || rundr_feature_files::files_front(self).is_some() {
             return None;
         }
         let pane = self.model.focused_pane()?;
@@ -396,10 +408,10 @@ impl Rundr {
     /// A key the app might own: reserved reset, the keymap's `global`, `terminal` and `change` sections.
     /// True when taken.
     pub fn handle_key(&mut self, ev: &KeyEvent, tx: &mut Tx, in_terminal: bool) -> bool {
-        use crate::keys::{Action, Focus};
+        use rundr_settings::keys::{Action, Focus};
         // A key puts a tab's hover card away (`tab_preview`); the key itself is the app's, the terminal's or the view's.
         self.preview_dismiss(tx);
-        if let Ok(chord) = crate::keys::chord_of(crate::keys::ESCAPE_HATCH)
+        if let Ok(chord) = rundr_settings::keys::chord_of(rundr_settings::keys::ESCAPE_HATCH)
             && chord.matches_tx(ev, tx)
         {
             self.run("app.reset", Value::Null, tx);
@@ -410,15 +422,15 @@ impl Rundr {
             return taken;
         }
         // The Settings page, while it is open: recording a shortcut takes every key, and Escape goes back.
-        if !in_terminal && self.settings_key(ev, tx) {
+        if !in_terminal && rundr_feature_settings::settings_key(self, ev, tx) {
             return true;
         }
         // A menu of `opencode-ui` keeps the keys it uses; any other key closes it and is the view's.
-        if !in_terminal && self.next_menu_open() {
-            return self.next_menu_key(ev, tx);
+        if !in_terminal && self.change_menu_open() {
+            return self.menu_key(ev, tx);
         }
         // The Automations page, where no menu has the keys: Escape clears the search, leaves the editor, then the page.
-        if !in_terminal && self.autos_key(ev, tx) {
+        if !in_terminal && rundr_feature_automations_ui::autos_key(self, ev, tx) {
             return true;
         }
         // The Change view, where it has the keyboard: its sequences first, then its keys, then the global ones.
@@ -426,7 +438,7 @@ impl Rundr {
             return self.change_key(ev, tx);
         }
         // The Files pane, where it has the keyboard: the same grammar over the pane, then the global keys.
-        if !in_terminal && self.files_has_keys() && self.files_key(ev, tx, false) {
+        if !in_terminal && rundr_feature_files::files_has_keys(self) && rundr_feature_files::files_key(self, ev, tx, false) {
             return true;
         }
         let focus = if in_terminal { Focus::Terminal } else { Focus::Global };
@@ -478,12 +490,12 @@ impl Rundr {
             })
             .on_focus(move |s: &mut Rundr, focused| s.terminal_focused(&k_focus, focused))
             .on_context_menu(move |s: &mut Rundr, at: [f32; 2], link, tx: &mut Tx| crate::menus::terminal(s, &k_menu, at, link, tx))
-            .on_link(|s: &mut Rundr, link, shown: Option<&str>| s.open_link(link, shown))
-            .on_paste(move |s: &mut Rundr, text: &str, _tx: &mut Tx| s.paste_text(&k_paste, text))
+            .on_link(|s: &mut Rundr, link, shown: Option<&str>| rundr_feature_terminal_safety::open_link(s, link, shown))
+            .on_paste(move |s: &mut Rundr, text: &str, _tx: &mut Tx| rundr_feature_terminal_safety::paste_text(s, &k_paste, text))
             .intercept(|s: &mut Rundr, ev: &KeyEvent, tx: &mut Tx| s.handle_key(ev, tx, true));
         // The grid is laid out in the zoomed window's points: its pixels are display pixels times zoom.
         let view = rundr_term::terminal_view(&slot.term, cx.env().scale * self.settings.zoom, hooks);
         let view = view.on_drop_files(move |s: &mut Rundr, files, _tx| s.dropped(&k_drop, files));
-        Some(crate::term_find::with_bar(self, key, view))
+        Some(rundr_feature_terminal_safety::with_bar(self, key, view))
     }
 }

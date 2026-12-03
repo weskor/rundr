@@ -19,6 +19,7 @@ schemars = "1"
 
 [dev-dependencies]
 tempfile.workspace = true
+rundr-testkit.workspace = true
 
 # No doctest is run: the examples in the docs are not tests (docs/architecture.md, "Testing").
 [lib]

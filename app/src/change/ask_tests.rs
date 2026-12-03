@@ -3,16 +3,16 @@
 //! minute, never over what the person is typing), the toast and its button, the picker's keys, the prompt's keyboard (it has it while open, the view has
 //! it again after), the composer's button, the Read layout's lines and its step questions under the same rule.
 
-use super::ask::Ask;
+use rundr_automations::ask::Ask;
 use super::commits::Source;
 use super::note::Target;
 use super::rows::Row;
 use super::select::Selection;
 use super::tests::{press, runtime, scene};
 use super::{ChangeView, Mode};
-use crate::requests::ask::{About, Agent, Choice, Side, choose, pane_order};
+use crate::requests::ask::{pane_order};
+use rundr_automations::ask::{About, Agent, Choice, Side, choose};
 use crate::requests::send_support::{idle_agent, show, typed_text};
-use crate::requests::tell;
 use crate::state::Rundr;
 use crate::toasts::ToastView;
 use rune::{ElementInfo, Key, KeyEvent, Mods, Runtime, TextEdit, Tx};
@@ -97,10 +97,10 @@ fn a_message_is_one_line_of_plain_text_whatever_the_path_and_the_question_hold_a
     assert!(!text.chars().any(char::is_control), "no escape, no control character, no newline: {text:?}");
     // A long question and a long path: at most the cap, one ellipsis, the reference first.
     let long = about(&format!("{}/a.rs", "d".repeat(400)), 1, 2, Side::New, "all changes").message(&"why ".repeat(200));
-    assert!(long.chars().count() <= tell::MESSAGE_MAX, "{}", long.chars().count());
+    assert!(long.chars().count() <= rundr_automations::text::MESSAGE_MAX, "{}", long.chars().count());
     assert!(long.starts_with("[rundr] "), "{long}");
     let cut = about("src/a.rs", 1, 2, Side::New, "all changes").message(&"why ".repeat(200));
-    assert!(cut.chars().count() <= tell::MESSAGE_MAX && cut.starts_with("[rundr] src/a.rs:1-2 (new side, all changes): why why") && cut.ends_with('\u{2026}'), "{cut}");
+    assert!(cut.chars().count() <= rundr_automations::text::MESSAGE_MAX && cut.starts_with("[rundr] src/a.rs:1-2 (new side, all changes): why why") && cut.ends_with('\u{2026}'), "{cut}");
 }
 
 // ---- which lines, which side ---------------------------------------------------------------------------------------------------------------
@@ -231,7 +231,7 @@ fn ask(s: &mut Rundr, question: &str) {
 
 /// The person sent what is on the agent's input line (pressed Enter there): the line is empty again, and the agent is back between turns.
 fn line_sent(s: &mut Rundr) {
-    crate::scenes::agent::install(s, "t2", crate::scenes::agent::SceneAgent::idle());
+    crate::scenes::agent::install(s, "t2", rundr_automations::scene_agent::SceneAgent::idle());
 }
 
 const ASKED: &str = "[rundr] src/a.rs:1-2 (new side, all changes): ";
@@ -272,7 +272,7 @@ fn with_one_agent_the_question_is_typed_plain_with_no_enter_and_a_toast_shows_th
 /// what rundr sees. (This was "warn, and type anyway": `2` in a numbered dialog picks option 2.)
 #[test]
 fn a_question_is_not_typed_into_an_agent_that_asks_something_the_dialog_says_what_rundr_sees() {
-    use crate::scenes::agent::SceneAgent;
+    use rundr_automations::scene_agent::SceneAgent;
     use rundr_automations::gate::{Ask as Asks, Cause};
     let asked = |s: &Rundr| s.sends.asked.as_ref().map(|a| (a.why.cause, a.options.anyway, s.sends.asked_send().map(|send| send.text.clone())));
     // Its report says it waits for an answer.
@@ -506,7 +506,7 @@ fn in_the_read_layout_the_prompt_opens_for_the_excerpts_line_on_its_side_and_wit
     let mut s = read("ask-read");
     assert_eq!(view(&s).mode, Mode::Walkthrough);
     let mut tx = Tx::default();
-    s.change_act(super::keys::Act::Ask, &mut tx);
+    s.change_act(rundr_settings::seq::Act::Ask, &mut tx);
     assert!(view(&s).ask.is_none(), "no line has the cursor");
     assert!(toasts(&mut s)[0].body.contains("Move to a line of an excerpt"));
     // The fourth step's first excerpt is the tilde arm: its first line is the removed one, its second the added one.

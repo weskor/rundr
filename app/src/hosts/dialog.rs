@@ -12,7 +12,7 @@ impl DialogHost for Rundr {
     }
 
     fn window_size(&self) -> [f32; 2] {
-        crate::change::next::dialogs::window(self)
+        crate::change::dialogs::window(self)
     }
 
     /// What a press on the drawer's scrim does: closes the dialog that is open, whichever it is.

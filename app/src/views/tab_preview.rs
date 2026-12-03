@@ -53,7 +53,7 @@ pub fn card(s: &Rundr, k: &Kit) -> Option<El> {
     let space = s.model.space_of(id)?;
     let info = super::data::tab_infos(&s.model, space, &s.live).into_iter().find(|t| t.id == id)?;
     let tab = space.tabs.iter().find(|t| t.id == id)?;
-    let st = crate::theme::status(k.dark);
+    let st = rundr_ui::theme::status(k.dark);
     let c = rundr_ui::tokens::colors(k.dark);
     let kids = s.kids();
     let now = rundr_core::model::now_ms();

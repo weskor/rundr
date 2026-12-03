@@ -3,7 +3,7 @@
 
 use super::dwell;
 use super::fixture;
-use super::keys::Act;
+use rundr_settings::seq::Act;
 use super::tests::{home, press, reading, scene, seen};
 use super::*;
 use crate::state::Rundr;

@@ -1,7 +1,7 @@
 //! The look at the working tree: every state against every event, then the story the flag let go wrong.
 
 use super::*;
-use crate::machine_table::{self, Spec, outcome};
+use rundr_testkit::machine_table::{self, Spec, outcome};
 
 fn state_variant(s: &State) -> &'static str {
     match s {

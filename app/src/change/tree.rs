@@ -10,9 +10,9 @@
 //! The tree never marks anything as read: selecting a file is a jump (`ChangeView::goto_file`, or the whole-file buffer for a file
 //! the change does not touch), and what lands in view counts after the usual dwell, only once a key has been pressed in the view.
 
-use super::keys::Act;
+use rundr_settings::seq::Act;
 use super::rows::{self, Row};
-use super::layout::{PANEL_W, space};
+use super::layout::PANEL_W;
 use super::{ChangeView, Mode};
 use crate::state::Rundr;
 use rune::{Key, KeyEvent, TextEdit, Tx};
@@ -43,15 +43,6 @@ pub enum Scope {
     #[default]
     Changed,
     All,
-}
-
-impl Scope {
-    pub fn index(self) -> usize {
-        match self {
-            Scope::Changed => 0,
-            Scope::All => 1,
-        }
-    }
 }
 
 /// Whether the person has said anything about showing the tree in a space: `Auto` shows it when there is room, `Shown` also when the
@@ -92,35 +83,11 @@ pub fn width(card: f32, rail: f32, saved: f32, pref: Pref) -> Option<f32> {
     (room >= MIN_W).then(|| clamp_width(saved).min(room))
 }
 
-/// A window at least this wide shows the tree beside the steps' rail by default; narrower, the tree stays away while the rail is there (the person can
-/// still show it: `space t`, and then the rail folds into its dropdown). The window is the card plus the sidebar and the card's own 8 pt margin.
-pub const WIDE_WINDOW: f32 = 1440.0;
-/// The code column's least width where the rail and the tree both stand beside it: with less room, the rail folds into the strip's dropdown.
-pub const CODE_MIN: f32 = 720.0;
-
-/// What stands beside Review's diff: the tree at this width (if any) and whether the steps' rail is drawn (a rail folded into the strip's dropdown
-/// is not).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Layout {
-    pub tree: Option<f32>,
-    pub rail: bool,
-}
-
-/// What Review draws beside the diff, for a card `card` points wide in a window `window` wide (0 for both before the first layout: there is room as
-/// far as anyone knows), the tree's `saved` width, the person's `pref` and whether the view has steps (`has_rail`).
-/// - While the rail shows and the window is under [`WIDE_WINDOW`], an `Auto` tree stays away. `Shown` and `Hidden` are the person's word and win.
-/// - The rail and the tree never leave the code under [`CODE_MIN`]: where both are wanted and do not fit, the rail folds into its dropdown and the
-///   tree keeps its place (the tree is what was asked for; the steps are one press away).
-pub fn layout(card: f32, window: f32, saved: f32, pref: Pref, has_rail: bool) -> Layout {
-    let rail_fits = has_rail && !super::read::rail_folded(card);
-    let pref = if pref == Pref::Auto && rail_fits && window > 0.0 && window < WIDE_WINDOW { Pref::Hidden } else { pref };
-    if rail_fits {
-        let beside = width(card, super::view::RAIL_W + (CODE_MIN - DIFF_MIN), saved, pref);
-        if beside.is_some() || pref == Pref::Hidden {
-            return Layout { tree: beside, rail: true };
-        }
-    }
-    Layout { tree: width(card, 0.0, saved, pref), rail: false }
+/// What Review draws beside the diff, for a card `card` points wide (0 before the first layout: there is room as far as anyone knows), the tree's `saved` width
+/// and the person's `pref`: the tree's width, or `None` when it is not drawn. `Shown` and `Hidden` are the person's word and win; `Auto` draws it where the code
+/// keeps its [`CODE_MIN`].
+pub fn layout(card: f32, saved: f32, pref: Pref) -> Option<f32> {
+    width(card, 0.0, saved, pref)
 }
 
 /// A file's git status, as the tree marks it.
@@ -143,16 +110,6 @@ impl Mark {
             FileStatus::Modified => Mark::Modified,
             FileStatus::Deleted => Mark::Deleted,
             FileStatus::Renamed => Mark::Renamed,
-        }
-    }
-
-    pub fn letter(self) -> &'static str {
-        match self {
-            Mark::Added => "A",
-            Mark::Modified => "M",
-            Mark::Deleted => "D",
-            Mark::Renamed => "R",
-            Mark::TypeChanged => "T",
         }
     }
 
@@ -290,11 +247,6 @@ impl ChangeView {
         }
     }
 
-    /// How many files the filter leaves.
-    pub fn tree_matches(&self) -> usize {
-        (0..self.tree.model.visible_len()).filter_map(|r| self.tree.model.visible_id(r)).filter(|id| self.tree.model.get(id).is_some_and(|n| !n.dir)).count()
-    }
-
     /// The path of the file being read: the open file buffer's, else the diff's file under the cursor or pinned in the sticky header
     /// ([`followed`]).
     pub fn followed_path(&self) -> Option<String> {
@@ -323,10 +275,11 @@ impl ChangeView {
         let Some(at) = rows::file_row(&self.rows, f) else { return false };
         self.rail.focus = false;
         self.cursor = at;
-        let key = self.next.on.then(|| self.next_key_of(at)).flatten().unwrap_or_else(|| super::view::row_key(self.rows[at]));
         // Reveal first (the row may not be built), then hold it at the top of the view.
-        tx.scroll_into_view(key.clone());
-        tx.scroll_key_to(key, 0.0);
+        if let Some(key) = self.code_key_of(at) {
+            tx.scroll_into_view(key.clone());
+            tx.scroll_key_to(key, 0.0);
+        }
         true
     }
 }
@@ -340,28 +293,8 @@ impl Rundr {
         if v.mode != Mode::Review || !v.ready_to_read() {
             return None;
         }
-        self.change_layout(v, space).tree
-    }
-
-    /// What stands beside Review's diff for the view of `space`: the tree and the steps' rail (see [`layout`]). The window is the card, the sidebar
-    /// and the card's 8 pt margins either side; before the first layout it is 0 (unknown, so wide).
-    pub fn change_layout(&self, v: &ChangeView, space: &str) -> Layout {
         let pref = self.ui.change.get(space).map_or(Pref::Auto, |c| c.tree);
-        let window = if v.tree.card_w > 0.0 { v.tree.card_w + 2.0 * space::SM + self.sidebar_taken() } else { 0.0 };
-        // The `next` view draws no rail of steps in Review, so none is made room for.
-        layout(v.tree.card_w, window, self.ui.tree_width, pref, v.has_rail() && !v.next.on)
-    }
-
-    /// Whether Review draws the steps' rail beside the diff of `v`: it has steps, the card has room for the rail, and the tree, if it is shown, leaves
-    /// the code its 720 pt.
-    pub fn change_rail_shown(&self, v: &ChangeView, space: &str) -> bool {
-        v.has_rail() && self.change_layout(v, space).rail
-    }
-
-    /// Whether the steps are the strip's dropdown rather than a rail, in the mode `v` is in: in Review the tree takes part in the choice, in Walkthrough
-    /// only the card's width does.
-    pub fn change_rail_folded(&self, v: &ChangeView, space: &str) -> bool {
-        if v.mode == Mode::Review { v.has_rail() && !self.change_layout(v, space).rail } else { super::read::rail_folded(v.tree.card_w) }
+        layout(v.tree.card_w, self.ui.tree_width, pref)
     }
 
     /// The Change view's width, as laid out.
@@ -374,9 +307,9 @@ impl Rundr {
 
     /// `space t`: shows the tree or hides it. Where there is no room for it the person is told.
     pub(super) fn change_tree_toggle(&mut self, id: &str, tx: &mut Tx) -> bool {
-        // In the `next` view of a narrow window the tree is a sheet over the diff, which this opens and closes; there is always room for that.
-        let sheet_view = self.changes.get(id).is_some_and(|v| v.next.on && super::next::review::narrow(self, v));
-        let shown = self.changes.get(id).is_some_and(|v| if sheet_view { super::next::review::sheet_open(self, v, id) } else { self.change_tree_width(v, id).is_some() });
+        // In a narrow window the tree is a sheet over the diff, which this opens and closes; there is always room for that.
+        let sheet_view = self.changes.get(id).is_some_and(|v| super::review::narrow(self, v));
+        let shown = self.changes.get(id).is_some_and(|v| if sheet_view { super::review::sheet_open(self, v, id) } else { self.change_tree_width(v, id).is_some() });
         let pref = if shown { Pref::Hidden } else { Pref::Shown };
         self.ui.change.entry(id.to_owned()).or_default().tree = pref;
         self.save_ui();
@@ -439,8 +372,8 @@ impl Rundr {
                 v.goto_file(f, tx);
                 self.change_remember(tx);
                 // The tree of a narrow window is a sheet over the diff: a file chosen in it closes it.
-                if self.changes.get(&id).is_some_and(|v| v.next.on && super::next::review::sheet_open(self, v, &id)) {
-                    self.next_close_sheet(tx);
+                if self.changes.get(&id).is_some_and(|v| super::review::sheet_open(self, v, &id)) {
+                    self.close_sheet(tx);
                 }
             }
             None => self.change_open_file(path, None, tx),
@@ -552,16 +485,6 @@ impl Rundr {
         }
     }
 
-    /// The tree's width while its hairline is dragged: the pointer moved `dx` since the press, to the left makes it wider.
-    pub fn change_tree_drag(&mut self, from: f32, dx: f32) {
-        self.ui.tree_width = clamp_width(from - dx);
-    }
-
-    /// The drag ended: the width is kept.
-    pub fn change_tree_drag_done(&mut self) {
-        self.save_ui();
-    }
-
     /// The acts of the keys `space t` and `space o`.
     pub(super) fn change_tree_act(&mut self, id: &str, act: Act, tx: &mut Tx) -> bool {
         match act {
@@ -606,19 +529,19 @@ mod tests {
     }
 
     #[test]
-    fn every_kind_of_file_has_its_letter_and_a_type_change_is_not_a_modification() {
+    fn every_kind_of_file_has_its_mark_and_a_type_change_is_not_a_modification() {
         let mut typed = file("link", FileStatus::Modified, 1, 1);
         typed.typechange = true;
         let kinds = [
-            (file("a", FileStatus::Added, 1, 0), Mark::Added, "A", false),
-            (file("m", FileStatus::Modified, 1, 0), Mark::Modified, "M", false),
-            (file("d", FileStatus::Deleted, 0, 4), Mark::Deleted, "D", true),
-            (file("r", FileStatus::Renamed, 0, 0), Mark::Renamed, "R", false),
-            (typed, Mark::TypeChanged, "T", true),
+            (file("a", FileStatus::Added, 1, 0), Mark::Added, false),
+            (file("m", FileStatus::Modified, 1, 0), Mark::Modified, false),
+            (file("d", FileStatus::Deleted, 0, 4), Mark::Deleted, true),
+            (file("r", FileStatus::Renamed, 0, 0), Mark::Renamed, false),
+            (typed, Mark::TypeChanged, true),
         ];
-        for (file, mark, letter, dimmed) in kinds {
+        for (file, mark, dimmed) in kinds {
             let entry = Entry::of(&file, Kind::Source);
-            assert_eq!((entry.mark, entry.mark.map(Mark::letter), entry.dimmed), (Some(mark), Some(letter), dimmed), "{}", file.path);
+            assert_eq!((entry.mark, entry.dimmed), (Some(mark), dimmed), "{}", file.path);
         }
         let mut lock = file("Cargo.lock", FileStatus::Modified, 3, 3);
         lock.is_lock = true;

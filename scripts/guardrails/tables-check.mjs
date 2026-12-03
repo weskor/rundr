@@ -132,6 +132,12 @@ if (exists(scenesRs)) {
   const end = at < 0 ? -1 : src.indexOf("\n];", at);
   if (at < 0 || end < 0) report.error(`${scenesRs}: no \`const SCENES: &[Scene] = &[ … ];\` found; tables-check.mjs reads it`);
   else for (const m of src.slice(at, end).matchAll(/^\s*\(\s*"([^"]+)"\s*,/gm)) sceneNames.push(m[1]);
+  // The features list theirs: `r.scene("name", build)` in the `register` function of every crate under crates/features.
+  for (const f of files()) {
+    if (!/^crates\/features\/[^/]+\/src\/.*\.rs$/.test(f) || isTestPath(f)) continue;
+    const reg = fnBody(text(f), "register");
+    if (reg) for (const m of reg.code.matchAll(/\.scene\(\s*"([^"]+)"/g)) sceneNames.push(m[1]);
+  }
 }
 
 if (sceneNames.length) {
@@ -143,16 +149,16 @@ if (sceneNames.length) {
   for (const f of files()) {
     if (f.startsWith("vendor/") || f.startsWith("scripts/guardrails/") || f.includes("node_modules/")) continue;
     if (f.endsWith(".rs") && (f.startsWith("app/") || f.startsWith("crates/"))) {
-      if (f === scenesRs || /(^|\/)scenes\//.test(f) || /(^|\/)[\w]*_scenes?\.rs$/.test(f)) continue; // the scenes themselves
+      if (f === scenesRs || /(^|\/)scenes\//.test(f) || /(^|\/)[\w]*_scenes?\.rs$/.test(f) || /^crates\/features\/[^/]+\/src\/scenes\.rs$/.test(f)) continue; // the scenes themselves
       const src = text(f);
       const tests = isTestPath(f) ? scan(src).code.join("") : onlyTests(src);
       if (!tests.trim()) continue;
       const mine = [...tests.matchAll(stringRe)].map((m) => m[1]);
       for (const l of mine) literals.add(l);
-      if (/--list-scenes|\bSCENES\b/.test(tests)) for (const m of tests.matchAll(/starts_with\(\s*"([^"]+)"\s*\)/g)) prefixes.add(m[1]);
+      if (/--list-scenes|\bSCENES\b|\bscenes::table\(\)/.test(tests)) for (const m of tests.matchAll(/starts_with\(\s*"([^"]+)"\s*\)/g)) prefixes.add(m[1]);
       // The smoke test: every shard is a test, so every scene is drawn by one of them.
       const shards = /\bconst\s+SHARDS\s*:\s*usize\s*=\s*(\d+)\s*;/.exec(tests);
-      if (shards && /\bSCENES\b/.test(tests) && /\bsmoke_scenes_\d+\b/.test(tests)) {
+      if (shards && /\bSCENES\b|\bscenes::table\(\)/.test(tests) && /\bsmoke_scenes_\d+\b/.test(tests)) {
         const missing = [];
         for (let k = 0; k < Number(shards[1]); k++) if (!new RegExp(`\\bfn\\s+smoke_scenes_${k}\\b`).test(tests)) missing.push(k);
         if (missing.length) report.error(`${f}: SHARDS is ${shards[1]} and the smoke test has no \`fn smoke_scenes_${missing[0]}\`${missing.length > 1 ? ` (nor ${missing.length - 1} more)` : ""}: its scenes are drawn by nothing`);

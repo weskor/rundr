@@ -12,29 +12,23 @@
 //! - **Keys.** `]c` and `[c` move between the page's blocks (the excerpts, the also-files, the questions), the arrows move inside one (the lines of an
 //!   excerpt, the rows of a list), `Enter` and `o` act on what has the cursor, `c` writes a note on a focused line. Nothing here starts a generation.
 
-use super::keys::Act;
-use super::stack;
+use rundr_settings::seq::Act;
+use super::steps;
+use rundr_automations::ask::{place_text, question_text};
+use rundr_explain::model::ExcerptRef;
 use super::walk::Arrival;
 use super::{ChangeView, Mode};
-use crate::requests::tell;
-use crate::settings::WalkLayout;
+use rundr_settings::WalkLayout;
 use crate::state::Rundr;
 use rune::{Live, Tx};
-use rundr_explain::model::{ExcerptRef, Step};
+use rundr_explain::model::Step;
 use std::cell::Cell;
 use std::collections::BTreeSet;
 use std::ops::Range;
 use std::rc::Rc;
 
-/// The Change card's width from which the notes of an excerpt stand in a column to the right of it (the page is about a column's width less than
-/// this: the rail, when it is there, takes 280); under it they are listed under the excerpt.
-pub const NOTES_RIGHT_AT: f32 = 1100.0;
 /// The Change card's width under which the steps' rail folds into a dropdown of the strip's "Step n of m".
 pub const RAIL_FOLDS_BELOW: f32 = 900.0;
-/// The longest a line of prose is, in characters.
-pub const MEASURE_CHARS: usize = 72;
-/// The most rows of an also-file the page unfolds in place; the rest is for Review.
-pub const ALSO_CAP: usize = 400;
 /// How far `j` and `k` scroll the page.
 pub const STEP: f32 = 48.0;
 /// The most excerpts a step has.
@@ -45,11 +39,6 @@ pub fn scroll_key(page: usize) -> String {
 }
 
 // ---- the rules ------------------------------------------------------------------------------------------------------------------------
-
-/// Whether the notes of an excerpt stand to the right of it, for a Change card `card_w` points wide (0, before the first layout, is not wide).
-pub fn notes_right(card_w: f32) -> bool {
-    card_w >= NOTES_RIGHT_AT
-}
 
 /// Whether the steps' rail is folded into a dropdown, for a Change card `card_w` points wide (not before the first layout).
 pub fn rail_folded(card_w: f32) -> bool {
@@ -83,26 +72,7 @@ pub fn next_of<'a>(step: usize, steps: &'a [Step], has_rest: bool, closing: bool
 /// The reference a question carries, in the words of the feature it is typed by (`requests::tell`): the step's number, its title and where its first
 /// excerpt is, each cleaned like everything that is typed.
 pub fn reference(number: usize, title: &str, place: &str) -> String {
-    format!("[rundr] step {number} \"{}\" ({})", tell::clean(title, 60), tell::clean(place, 100))
-}
-
-/// What is typed (or copied) for `question` of the step `reference` names: `[rundr] step 3 "<title>" (<path>:<lines>): <question>`, one line of plain
-/// text, cut at the feature's [`tell::MESSAGE_MAX`]. With no question it ends in `: ` for the person to go on from.
-pub fn question_text(reference: &str, question: &str) -> String {
-    let question = tell::clean(question, 160);
-    if question.is_empty() {
-        return format!("{}: ", tell::clean(reference, tell::MESSAGE_MAX - 2));
-    }
-    tell::clean(&format!("{reference}: {question}"), tell::MESSAGE_MAX)
-}
-
-/// `path:12-18`, `path:12` or the path alone.
-pub fn place_text(path: &str, lines: Option<(u32, u32)>) -> String {
-    match lines {
-        Some((a, b)) if a != b => format!("{path}:{a}-{b}"),
-        Some((a, _)) => format!("{path}:{a}"),
-        None => path.to_owned(),
-    }
+    format!("[rundr] step {number} \"{}\" ({})", rundr_automations::text::clean(title, 60), rundr_automations::text::clean(place, 100))
 }
 
 /// Whether a block `block` (x, y, width, height) has been in a viewport `view` enough to count as read: at least half of it, or half of the viewport
@@ -192,16 +162,6 @@ pub fn list_step(lists: &Lists, from: Option<Stop>, down: bool) -> Option<Stop> 
         }
         Some(Stop::Also(j)) => Some(Stop::Also(if down { (j + 1).min(lists.also.saturating_sub(1)) } else { j.saturating_sub(1) })),
         Some(Stop::Question(q)) => Some(Stop::Question(if down { (q + 1).min(lists.questions.saturating_sub(1)) } else { q.saturating_sub(1) })),
-    }
-}
-
-/// The key of the element a stop is, for scrolling it into view: `step`'s excerpts start at the line `starts` give.
-pub fn stop_key(stop: Stop, starts: &[u32]) -> String {
-    match stop {
-        Stop::Excerpt(i) => head_key(i),
-        Stop::Line(i, k) => stack::line_key(i, (starts.get(i).copied().unwrap_or(0) + k) as usize),
-        Stop::Also(j) => also_key(j),
-        Stop::Question(q) => question_key(q),
     }
 }
 
@@ -308,12 +268,7 @@ impl ChangeView {
     /// The things each list of this page's step holds (nothing on the rest page).
     pub fn read_lists(&self) -> Lists {
         let Some(step) = self.steps().get(self.walk.step).filter(|_| !self.walk.closing) else { return Lists::default() };
-        Lists { lines: step.excerpts().map(|e| stack::line_count(self, &e) as u32).collect(), also: step.also.len(), questions: step.questions.len() }
-    }
-
-    /// The line of the hunk each excerpt of the step starts at, for the keys of its lines.
-    pub fn read_starts(&self) -> Vec<u32> {
-        self.steps().get(self.walk.step).map(|s| s.excerpts().map(|e| e.line_start).collect()).unwrap_or_default()
+        Lists { lines: step.excerpts().map(|e| line_count(self, &e) as u32).collect(), also: step.also.len(), questions: step.questions.len() }
     }
 
     /// The cursor, where this page has one.
@@ -390,14 +345,6 @@ impl ChangeView {
         self.diff.file_index(&step.also.get(j)?.path)
     }
 
-    /// The rows of kit file `f` that the page unfolds in place: its hunks, bars and lines (not its header, which is the also-file's own row), at most
-    /// [`ALSO_CAP`], and how many there are in all.
-    pub fn also_rows(&self, f: usize) -> (Range<usize>, usize) {
-        let start = self.rows.iter().position(|r| r.file() == f && !matches!(r, super::rows::Row::File(_)));
-        let Some(start) = start else { return (0..0, 0) };
-        let len = self.rows[start..].iter().take_while(|r| r.file() == f).count();
-        (start..start + len.min(ALSO_CAP), len)
-    }
 }
 
 // ---- the window's side ----------------------------------------------------------------------------------------------------------------
@@ -417,7 +364,7 @@ impl Rundr {
 
     /// A key's act in the Walkthrough (both layouts): while the steps' dropdown is open it has the keys that move and pick; `true` when it took the act.
     pub(super) fn walk_rail_key(&mut self, id: &str, act: Act, tx: &mut Tx) -> bool {
-        if !self.changes.get(id).is_some_and(|v| v.rail.focus && (rail_folded(v.tree.card_w) || (v.next.on && !self.walk_is_read()))) {
+        if !self.changes.get(id).is_some_and(|v| v.rail.focus && (rail_folded(v.tree.card_w) || !self.walk_is_read())) {
             return false;
         }
         match act {
@@ -489,7 +436,6 @@ impl Rundr {
             && self.overlays.is_empty()
             && !self.change_picker.is_open()
             && !self.change_commits.is_open()
-            && !self.change_options_open
             && self.change_front().and_then(|id| self.changes.get(id)).is_some_and(|v| v.started && v.mode == Mode::Walkthrough && v.walk_ready() && !v.walk.closing && v.compose.is_none())
     }
 
@@ -558,19 +504,17 @@ impl Rundr {
         let Some(to) = to else { return };
         v.read.cursor = Some(to);
         v.read.hot = v.steps().get(v.walk.step).and_then(|s| letter_of(s, to));
-        tx.scroll_into_view(if v.next.on { v.next_stop_key(to) } else { stop_key(to, &v.read_starts()) });
+        tx.scroll_into_view(v.stop_key(to));
     }
 
     /// A press or `Enter` (`open`: the Open in Review button) on what has the cursor: an excerpt (or one of its lines) opens in Review, an also-file unfolds (`open`: opens in
     /// Review), a question is asked.
     pub(super) fn read_activate(&mut self, id: &str, open: bool, tx: &mut Tx) {
         let Some(v) = self.changes.get(id).filter(|v| v.walk_ready()) else { return };
-        // The next view opens an also-file in Review (its page has no place to unfold it).
-        let next = v.next.on;
         match v.read_cursor() {
             Some(Stop::Excerpt(i) | Stop::Line(i, _)) => self.read_open_excerpt(id, i, tx),
-            Some(Stop::Also(j)) if open || next => self.read_open_also(id, j, tx),
-            Some(Stop::Also(j)) => self.read_toggle_also(id, j, tx),
+            // An also-file opens in Review (the page has no place to unfold it).
+            Some(Stop::Also(j)) => self.read_open_also(id, j, tx),
             Some(Stop::Question(q)) if !open => self.read_ask(id, Some(q), tx),
             Some(Stop::Question(_)) => {}
             // Nothing has the cursor: the step's first excerpt, or the first file of the rest, in Review (what "Open in Review" does in the player).
@@ -599,33 +543,6 @@ impl Rundr {
         self.speech_sync(tx);
     }
 
-    /// An also-file's row: its diff unfolds in place, or folds again.
-    pub fn read_toggle_also(&mut self, id: &str, j: usize, tx: &mut Tx) {
-        let Some(v) = self.changes.get_mut(id).filter(|v| v.walk_ready()) else { return };
-        let page = v.read_page();
-        v.read.enter(page, v.walk.epoch);
-        v.read.cursor = Some(Stop::Also(j));
-        if v.read.also.remove(&j) {
-            v.read.visible.clear();
-            return;
-        }
-        let path = v.steps().get(v.walk.step).and_then(|s| s.also.get(j)).map(|a| a.path.clone()).unwrap_or_default();
-        match v.also_file(j) {
-            Some(f) => {
-                // The rows of a folded file are its header's alone: opening it in place opens it in Review too (the fold is the file's, one for both).
-                if v.diff.collapsed(f) {
-                    v.diff.set_collapsed(f, false);
-                    v.rebuild_rows();
-                }
-                v.read.also.insert(j);
-            }
-            None => {
-                self.toast("Step", format!("{path} is not in this diff."), true, None);
-            }
-        }
-        let _ = tx;
-    }
-
     /// An also-file's header in Review.
     pub fn read_open_also(&mut self, id: &str, j: usize, tx: &mut Tx) {
         let now = tx.clock();
@@ -648,7 +565,7 @@ impl Rundr {
         let Some(reference) = v.read_reference(n) else { return };
         let words = question.and_then(|q| v.steps().get(n).and_then(|s| s.questions.get(q))).cloned().unwrap_or_default();
         let text = question_text(&reference, &words);
-        self.ask_the_agent(id, text, !tell::clean(&words, 160).is_empty(), tx);
+        self.ask_the_agent(id, text, !rundr_automations::text::clean(&words, 160).is_empty(), tx);
     }
 
     /// "Finish review": Review, with the closing summary over it.
@@ -659,13 +576,6 @@ impl Rundr {
         let _ = id;
     }
 
-    /// The pointer is on a note or on the line it is about (`Some(letter)`), or has left.
-    pub fn read_hot(&mut self, letter: Option<char>) {
-        if let Some(v) = self.change_front().map(str::to_owned).and_then(|id| self.changes.get_mut(&id)) {
-            v.read.hot = letter;
-        }
-    }
-
     /// A press on a line of an excerpt, or on a question, an also-file or a header: the cursor goes there.
     pub fn read_cursor_to(&mut self, stop: Stop) {
         if let Some(v) = self.change_front().map(str::to_owned).and_then(|id| self.changes.get_mut(&id)) {
@@ -673,17 +583,6 @@ impl Rundr {
             v.read.enter(page, v.walk.epoch);
             v.read.cursor = Some(stop);
             v.read.hot = v.steps().get(v.walk.step).and_then(|s| letter_of(s, stop));
-        }
-    }
-
-    /// An unfolded also-file's row came into view or left it.
-    pub fn read_row_visible(&mut self, row: usize, visible: bool) {
-        if let Some(v) = self.change_front().map(str::to_owned).and_then(|id| self.changes.get_mut(&id)) {
-            if visible {
-                v.read.visible.insert(row);
-            } else {
-                v.read.visible.remove(&row);
-            }
         }
     }
 
@@ -705,7 +604,7 @@ impl Rundr {
         tx.scroll_into_view(READ_COMPOSE);
         self.change_note_edit = rune::TextEdit::new(seed);
         self.change_note_edit.focused = true;
-        tx.focus(super::view::COMPOSE_INPUT, false);
+        tx.focus(super::ids::COMPOSE_INPUT, false);
     }
 
     /// `d d` on a focused line: the note written on it is deleted (the same notes as Review's, one that was written in a commit's view is not
@@ -741,5 +640,17 @@ impl ChangeView {
         let Some((from, to)) = super::steps::span(&probe, hunk.lines.len()) else { return false };
         let lines: Vec<u32> = (from..=to).collect();
         self.cover.mark_walkthrough(index, file, hunk, &lines, now)
+    }
+}
+
+/// How many lines of `excerpt` the page's code has: those of its hunk when the hunk is in the diff (the range held to it), else those of its own text.
+fn line_count(v: &ChangeView, excerpt: &ExcerptRef) -> usize {
+    // A stale excerpt has no lines of the change to move over: its old text is shown folded, dimmed, and the cursor never goes into it.
+    if excerpt.stale {
+        return 0;
+    }
+    match steps::hunk_len(&v.index, excerpt.hunk_id) {
+        Some(len) => steps::span(excerpt, len).map_or(0, |(a, b)| (b - a) as usize + 1),
+        None => excerpt.excerpt.split('\n').count(),
     }
 }

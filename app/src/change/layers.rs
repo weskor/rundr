@@ -2,7 +2,7 @@
 //! closing summary), and the way `Escape` and `q` peel them off one at a time; with nothing left to peel `q` closes the view's tab and
 //! `Escape` does nothing. The keys the panels take are routed here first (`Rundr::change_layer_act`); everything else is the diff's.
 
-use super::keys::Act;
+use rundr_settings::seq::Act;
 use super::{ChangeView, index_file};
 use crate::state::Rundr;
 use rune::Tx;
@@ -189,7 +189,7 @@ impl Rundr {
             Act::OpenGrep => return self.change_open_grep(id, tx),
             Act::OpenSummary => return self.change_open_summary(id, tx),
             Act::TreeToggle | Act::TreeFocus => return self.change_tree_act(id, act, tx),
-            Act::ToggleWhitespace | Act::ToggleTests | Act::ToggleWrap | Act::CycleStyle | Act::ToggleLayout | Act::ToggleDiscussion => return self.change_option_act(act, tx),
+            Act::ToggleWhitespace | Act::ToggleTests | Act::ToggleWrap | Act::ToggleLayout | Act::ToggleDiscussion => return self.change_option_act(act, tx),
             Act::NextThread | Act::PrevThread => {
                 if let Some(message) = self.change_thread_act(id, act, tx) {
                     self.toast("Discussion", message, false, None);
@@ -230,9 +230,9 @@ impl Rundr {
             Panel::Summary { active } => (true, active),
             _ => return false,
         };
-        // The `next` view's summary is three or four rows, each of which goes to what of it is not read yet (`next::summary`).
-        if summary && v.next.on {
-            let len = super::next::summary::rows(v).len();
+        // The summary is three or four rows, each of which goes to what of it is not read yet (`summary`); the notes list is the popover's rows.
+        if summary {
+            let len = super::summary::rows(v).len();
             let current = active.min(len.saturating_sub(1));
             let moved = match act {
                 Act::Down => Some((current + 1).min(len.saturating_sub(1))),
@@ -244,14 +244,12 @@ impl Rundr {
             if let Some(to) = moved {
                 v.panel = Panel::Summary { active: to };
             } else if act == Act::Activate {
-                self.next_summary_go(id, current, tx);
+                self.summary_go(id, current, tx);
             }
             return true;
         }
-        let (notes, summary_rows) = (v.listed_notes(), v.summary());
-        // The summary has one cursor over its rows as drawn: the look-closely steps, then the hunks.
-        let (looks, hunks) = summary_rows.map_or_else(|| (Vec::new(), Vec::new()), |s| (s.looks, s.hunks));
-        let len = if summary { looks.len() + hunks.len() } else { notes.len() };
+        let notes = v.listed_notes();
+        let len = notes.len();
         let current = active.min(len.saturating_sub(1));
         let moved = match act {
             Act::Down => Some((current + 1).min(len.saturating_sub(1))),
@@ -261,22 +259,14 @@ impl Rundr {
             _ => None,
         };
         if let Some(to) = moved {
-            v.panel = if summary { Panel::Summary { active: to } } else { Panel::Notes { active: to } };
-            tx.scroll_into_view(if summary { super::panels::summary_row_key(to, &looks) } else { super::panels::notes_row_key(to) });
+            v.panel = Panel::Notes { active: to };
+            tx.scroll_into_view(super::pop::notes_row_key(to));
             return true;
         }
-        if act == Act::Activate {
-            if summary {
-                if let Some(l) = looks.get(current) {
-                    self.change_jump_step(l.step, tx);
-                } else if let Some(h) = hunks.get(current - looks.len()) {
-                    v.panel = Panel::None;
-                    v.goto(h.f, h.h, None, tx);
-                    self.change_remember(tx);
-                }
-            } else if let Some(n) = notes.get(current).copied() {
-                self.change_jump_note(id, n, tx);
-            }
+        if act == Act::Activate
+            && let Some(n) = notes.get(current).copied()
+        {
+            self.change_jump_note(id, n, tx);
         }
         true
     }
@@ -386,16 +376,6 @@ impl Rundr {
         };
         v.panel = Panel::None;
         v.goto(f as usize, h as usize, line, tx);
-        self.change_remember(tx);
-    }
-
-    /// A press on a hunk of the summary: the cursor goes there.
-    pub fn change_jump_hunk(&mut self, f: usize, h: usize, tx: &mut Tx) {
-        let Some(id) = self.change_front().map(str::to_owned) else { return };
-        if let Some(v) = self.changes.get_mut(&id) {
-            v.panel = Panel::None;
-            v.goto(f, h, None, tx);
-        }
         self.change_remember(tx);
     }
 

@@ -3,7 +3,7 @@
 //! cap; seven in a row, one over the count cap) and a request whose description does. Fixed data.
 
 use super::fixture::walkthrough_rich;
-use super::mermaid::{MAX_DIAGRAMS, MAX_SOURCE};
+use rundr_ui::mermaid::{MAX_DIAGRAMS, MAX_SOURCE};
 use rundr_explain::model::Walkthrough;
 
 /// A flowchart and a sequence diagram with prose around them.

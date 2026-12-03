@@ -1,3 +1,3 @@
 # kind:path | occurrences | why it stays: borders, radii, shadows, durations and colours chosen at the call site in app/src, crates/rundr-ui and crates/features, outside the tokens module, theme.rs, look.rs and test code. A listed file may not get worse.
 # Refresh with scripts/guardrails.sh tokens --update.
-hex:app/src/scenes/files.rs | 5 | the fixture diagram a scene shows as a file's content: data, not window chrome
+hex:crates/features/files/src/scenes.rs | 5 | the fixture diagram a scene shows as a file's content: data, not window chrome

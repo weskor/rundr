@@ -7,7 +7,7 @@ use super::entry_tests::fake_claude::{Fake, Mode as Say, good_answer, wait_for};
 use super::instructions::{self, instructions_changed};
 use super::tests::{home, runtime, scene, state, worktree};
 use super::*;
-use crate::settings::Settings;
+use rundr_settings::Settings;
 use crate::state::{Overlay, Rundr};
 use rune::{Key, KeyEvent, Mods, Runtime, Tx};
 use rundr_explain::instructions::{self as lib, Instructions, MAX_CHARS, sha256_hex};
@@ -18,7 +18,7 @@ use std::path::PathBuf;
 const KEY: &str = "rundr-5c1e9a3f";
 
 fn explain() -> PathBuf {
-    crate::settings::home_dir().join("explain")
+    rundr_settings::home_dir().join("explain")
 }
 
 fn meta_with(recorded: Option<(InstructionsScope, &str)>) -> WalkthroughMeta {
@@ -117,7 +117,7 @@ fn the_global_instructions_round_trip_through_settings_json_cut_at_the_cap_and_s
     // Through the file: written, read back.
     let dir = home("settings-round-trip");
     let path = dir.join("settings.json");
-    assert!(crate::settings::write_atomic(&path, &long.text()) || crate::scenes::requested());
+    assert!(rundr_settings::write_atomic(&path, &long.text()) || crate::scenes::requested());
     if path.exists() {
         assert_eq!(Settings::load(&path).unwrap().explain_instructions, long.explain_instructions);
     }
@@ -302,7 +302,7 @@ fn the_command_needs_a_space_on_this_computer_that_is_in_a_repository_and_the_pa
     assert!(s.run_as("change.instructions", json!({ "space": "nope" }), true, &mut Tx::default())["error"].as_str().unwrap().contains("no space"));
     // The palette lists it; no key is bound to it and the command makes no walkthrough.
     assert!(crate::commands::palette_entries().iter().any(|(label, action)| label == "Walkthrough instructions for this repository\u{2026}" && action == "change.instructions"));
-    assert!(crate::keys::Keymap::defaults().listing().iter().all(|(_, _, a)| a != "change.instructions"));
+    assert!(crate::keys::defaults().listing().iter().all(|(_, _, a)| a != "change.instructions"));
     assert!(!s.changes["sp1"].generation.running());
 }
 
@@ -316,7 +316,7 @@ struct Win {
     s: Rundr,
     fake: Fake,
     key: String,
-    _clean: crate::tmp::Tmp,
+    _clean: rundr_testkit::tmp::Tmp,
 }
 
 fn window(name: &str) -> Win {
@@ -368,7 +368,7 @@ fn a_run_puts_the_instructions_in_the_prompt_records_their_hash_and_changed_says
     assert_eq!(w.on_disk().meta.instructions, None);
     assert!(!w.fake.prompt().contains("Start with the behaviour"));
     assert!(!w.changed());
-    assert!(instructions::mark_of(&w.s.changes["sp1"], rune_theme_opencode::kit(true)).is_none());
+    assert!(w.s.changes["sp1"].walkthrough.as_ref().is_some_and(|w| w.meta.instructions.is_none()));
 
     // The global text, from Settings.
     w.s.settings.explain_instructions = "Start with the behaviour changes.".into();
@@ -379,7 +379,7 @@ fn a_run_puts_the_instructions_in_the_prompt_records_their_hash_and_changed_says
     let recorded = w.on_disk().meta.instructions.unwrap();
     assert_eq!((recorded.scope, recorded.sha256.as_str()), (InstructionsScope::Global, sha256_hex("Start with the behaviour changes.").as_str()));
     assert!(!w.changed());
-    assert!(instructions::mark_of(&w.s.changes["sp1"], rune_theme_opencode::kit(true)).is_some(), "the walkthrough in front was written with instructions");
+    assert!(w.s.changes["sp1"].walkthrough.as_ref().is_some_and(|w| w.meta.instructions.is_some()), "the walkthrough in front was written with instructions");
 
     // The repository's own text, saved in the dialog, wins over it in the next run, and the view knows the walkthrough in front is not from them.
     w.s.run_as("change.instructions", json!({ "space": "sp1" }), true, &mut Tx::default());

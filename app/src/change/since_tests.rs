@@ -4,7 +4,8 @@
 //! nothing here writes anywhere in the repository (`.git` before and after, byte for byte and time for time, and the working tree).
 
 use super::commits::Source;
-use super::since::{self, Kind, Want};
+use super::since::{self, Want};
+use rundr_explain::snapshot::Kind;
 use super::tests::{git, scene, worktree};
 use super::uncommitted::Job;
 use super::*;
@@ -17,14 +18,14 @@ use std::path::{Path, PathBuf};
 struct Win {
     s: Rundr,
     wt: PathBuf,
-    _clean: crate::tmp::Tmp,
+    _clean: rundr_testkit::tmp::Tmp,
 }
 
 fn window(name: &str) -> Win {
     let (root, wt) = worktree(name);
     let mut s = scene(name, "change-review");
     s.model.space_mut("sp1").unwrap().folder = wt.to_string_lossy().into_owned();
-    let loaded = load(&wt, &crate::settings::home_dir().join("explain")).unwrap();
+    let loaded = load(&wt, &rundr_settings::home_dir().join("explain")).unwrap();
     let mut v = ChangeView::ready(1, loaded, None);
     v.mode = Mode::Review;
     s.changes.insert("sp1".into(), v);
@@ -59,7 +60,7 @@ fn state(dir: &Path) -> BTreeMap<String, (u64, u128, String)> {
 }
 
 fn home() -> PathBuf {
-    crate::settings::home_dir()
+    rundr_settings::home_dir()
 }
 
 /// Takes a snapshot the way the worker does and tells the view's picker about it.

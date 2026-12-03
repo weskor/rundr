@@ -9,7 +9,7 @@
 //!
 //! The flag this replaced was `stale: bool` beside the state: it could be true with nothing found, or while a first look was out, and then asked again for no reason.
 
-use crate::settings::ExplainCli;
+use rundr_settings::ExplainCli;
 use rundr_explain::generator::Plan;
 use rundr_explain::generator::llm::ModelCliError;
 

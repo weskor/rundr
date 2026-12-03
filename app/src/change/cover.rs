@@ -140,6 +140,26 @@ impl Cover {
         true
     }
 
+    /// Marks the hunks as viewed, or, when every one already is, takes the mark off: what the tests mark one hunk with (the view ticks a whole file, `set_file_viewed`).
+    /// Hunks of files that are not counted are left out; false when none is left.
+    #[cfg(test)]
+    pub fn toggle_marked(&self, index: &DiffIndex, file: &DiffFile, hunks: &[usize], now: f64) -> bool {
+        if !is_countable(file) {
+            return false;
+        }
+        let mut s = self.shared.borrow_mut();
+        let State { coverage, excluded, .. } = &mut *s;
+        // A hunk with no line that counts (no change at all, or every change whitespace only while those are hidden) has nothing to mark.
+        let counts = |h: &Hunk| h.lines.iter().enumerate().any(|(i, l)| l.is_changed() && !excluded.get(&h.id).is_some_and(|set| set.contains(&(i as u32))));
+        let ids: Vec<&str> = hunks.iter().filter_map(|h| file.hunks.get(*h)).filter(|h| counts(h)).map(|h| h.id.as_str()).collect();
+        if !coverage::toggle_marked(coverage, &ids) {
+            return false;
+        }
+        coverage::sync_file(coverage, file, excluded);
+        s.changed(index, now);
+        true
+    }
+
     /// Whether line `i` of `hunk` has been seen: marked with the hunk, dwelt on, or credited. Only a changed line ever is, and not one that
     /// is outside the totals.
     pub fn line_seen(&self, hunk: &Hunk, i: u32) -> bool {
@@ -148,15 +168,6 @@ impl Cover {
         }
         let s = self.shared.borrow();
         !s.excluded.get(&hunk.id).is_some_and(|lines| lines.contains(&i)) && s.effective.hunks.get(&hunk.id).is_some_and(|e| e.marked || e.seen.binary_search(&i).is_ok())
-    }
-
-    /// Whether line `i` of `hunk` is seen only because the commit that wrote it was read: credited, and not read here itself.
-    pub fn line_credited(&self, hunk: &Hunk, i: u32) -> bool {
-        if !self.line_seen(hunk, i) {
-            return false;
-        }
-        let s = self.shared.borrow();
-        s.credit.get(&hunk.id).is_some_and(|lines| lines.contains(&i)) && !s.coverage.hunks.get(&hunk.id).is_some_and(|e| e.marked || e.seen.contains(&i))
     }
 
     /// Whether this handle and `other` are the one coverage.
@@ -186,25 +197,6 @@ impl Cover {
             return false;
         }
         // Seeing lines changes no mark, so no file's tick (`c.files`) either: nothing to sync.
-        s.changed(index, now);
-        true
-    }
-
-    /// `m` and `M`: marks the hunks as viewed, or, when every one already is, takes the mark off. Hunks of files that are
-    /// not counted are left out; false when none is left.
-    pub fn toggle_marked(&self, index: &DiffIndex, file: &DiffFile, hunks: &[usize], now: f64) -> bool {
-        if !is_countable(file) {
-            return false;
-        }
-        let mut s = self.shared.borrow_mut();
-        let State { coverage, excluded, .. } = &mut *s;
-        // A hunk with no line that counts (no change at all, or every change whitespace only while those are hidden) has nothing to mark.
-        let counts = |h: &Hunk| h.lines.iter().enumerate().any(|(i, l)| l.is_changed() && !excluded.get(&h.id).is_some_and(|set| set.contains(&(i as u32))));
-        let ids: Vec<&str> = hunks.iter().filter_map(|h| file.hunks.get(*h)).filter(|h| counts(h)).map(|h| h.id.as_str()).collect();
-        if !coverage::toggle_marked(coverage, &ids) {
-            return false;
-        }
-        coverage::sync_file(coverage, file, excluded);
         s.changed(index, now);
         true
     }
@@ -372,8 +364,8 @@ mod tests {
     use crate::change::fixture;
 
     /// A coverage over a scratch folder, which goes when the returned guard does: keep it for as long as the coverage is used.
-    fn setup() -> (DiffIndex, Cover, crate::tmp::Tmp) {
-        let dir = crate::tmp::Tmp::new("cover");
+    fn setup() -> (DiffIndex, Cover, rundr_testkit::tmp::Tmp) {
+        let dir = rundr_testkit::tmp::Tmp::new("cover");
         let index = fixture::index();
         let cover = Cover::open(&index, CoverageFile::default(), Some(dir.to_path_buf()));
         (index, cover, dir)
@@ -491,8 +483,8 @@ mod tests {
     }
 
     /// A session folder that cannot be written to: a file stands where its folder should be.
-    fn blocked() -> (crate::tmp::Tmp, PathBuf) {
-        let base = crate::tmp::Tmp::new("cover-blocked");
+    fn blocked() -> (rundr_testkit::tmp::Tmp, PathBuf) {
+        let base = rundr_testkit::tmp::Tmp::new("cover-blocked");
         let dir = base.join("session");
         std::fs::write(&dir, "in the way").unwrap();
         (base, dir)
@@ -554,7 +546,7 @@ mod tests {
         // The new range knows the second hunk already, with another line seen, and does not have the first.
         let mut start = CoverageFile::default();
         start.hunks.insert(file.hunks[1].id.clone(), HunkCoverage { seen: vec![changed_lines(&file.hunks[1])[1]], marked: false, via: Default::default() });
-        let other = crate::tmp::Tmp::new("cover-new");
+        let other = rundr_testkit::tmp::Tmp::new("cover-new");
         let new = Cover::open(&index, start, Some(other.to_path_buf()));
         assert!(new.absorb(&index, &old, 2.0));
         assert!(new.file().hunks[&file.hunks[0].id].marked);
@@ -575,7 +567,7 @@ mod tests {
         old.mark_seen(&index, file, &file.hunks[1], &changed_lines(&file.hunks[1])[..1], 1.0);
         let mut start = CoverageFile::default();
         start.hunks.insert(file.hunks[1].id.clone(), HunkCoverage { seen: vec![changed_lines(&file.hunks[1])[1]], marked: false, via: Default::default() });
-        let other = crate::tmp::Tmp::new("cover-carried");
+        let other = rundr_testkit::tmp::Tmp::new("cover-carried");
         let new = Cover::open(&index, start, Some(other.to_path_buf()));
         assert_eq!((old.carried(), new.carried()), (0, 0), "nothing was carried before the refresh");
         let before = new.summary().total.lines_seen;
@@ -618,7 +610,7 @@ mod tests {
         // A file that says `via.commit` (written by hand, or by something older than this) is opened as read there: the claim is dropped.
         let mut claimed = CoverageFile::default();
         claimed.hunks.insert(file.hunks[1].id.clone(), HunkCoverage { seen: vec![3], marked: false, via: rundr_explain::model::Via { review: true, walkthrough: false, commit: true } });
-        let other = crate::tmp::Tmp::new("cover-claim");
+        let other = rundr_testkit::tmp::Tmp::new("cover-claim");
         let opened = Cover::open(&index, claimed, Some(other.to_path_buf()));
         assert!(!opened.file().hunks[&file.hunks[1].id].via.commit);
         // No credits: the effective coverage is the own one.

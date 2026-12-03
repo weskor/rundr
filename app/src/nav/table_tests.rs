@@ -1,7 +1,7 @@
 //! The history's transitions: every state against every event (the tables below say where the cursor ends and what the app is asked to show).
 
 use super::*;
-use crate::machine_table::{self, IGNORED, Spec, outcome};
+use rundr_testkit::machine_table::{self, IGNORED, Spec, outcome};
 
 fn tab(space: &str, id: &str) -> Place {
     Place { space: space.into(), at: Where::Tab(id.into()), detail: Detail::None }

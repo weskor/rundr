@@ -20,14 +20,14 @@ use std::path::PathBuf;
 struct Win {
     s: Rundr,
     wt: PathBuf,
-    _clean: crate::tmp::Tmp,
+    _clean: rundr_testkit::tmp::Tmp,
 }
 
 fn window(name: &str) -> Win {
     let (root, wt) = worktree(name);
     let mut s = scene(name, "change-review");
     s.model.space_mut("sp1").unwrap().folder = wt.to_string_lossy().into_owned();
-    let loaded = load(&wt, &crate::settings::home_dir().join("explain")).unwrap();
+    let loaded = load(&wt, &rundr_settings::home_dir().join("explain")).unwrap();
     let mut v = ChangeView::ready(1, loaded, None);
     v.mode = Mode::Review;
     s.changes.insert("sp1".into(), v);
@@ -157,7 +157,7 @@ fn the_view_is_head_against_the_working_tree_in_a_session_of_its_own_and_the_ran
     let paths: Vec<&str> = v.index.as_ref().unwrap().files.iter().map(|f| f.path.as_str()).collect();
     assert_eq!(paths, ["a.rs", "b.rs", "c.txt"], "tracked changes (staged and unstaged together), then the untracked file as an added one");
     // Its session is `<head12>..worktree`, under the explain root, and it is a session with a `session.json` that says so.
-    let dir = rundr_explain::paths::session_dir_in(&crate::settings::home_dir().join("explain"), change).unwrap();
+    let dir = rundr_explain::paths::session_dir_in(&rundr_settings::home_dir().join("explain"), change).unwrap();
     assert!(dir.ends_with(format!("{}..worktree", &range_head[..12])), "{}", dir.display());
     assert!(dir.join(store::SESSION_FILE).is_file());
     // The range is under it, untouched.
@@ -183,10 +183,10 @@ fn reading_the_uncommitted_changes_counts_toward_no_other_view_and_the_sidebar_c
     assert_eq!(w.s.change_figure("sp1"), figure, "the sidebar's chip is the range's figure, not this one's");
     assert_eq!(w.view().all_ref().total().lines_seen, figure.map_or(0, |t| t.lines_seen), "and All changes did not move");
     // The coverage is in the session of the uncommitted changes, written there.
-    let dir = rundr_explain::paths::session_dir_in(&crate::settings::home_dir().join("explain"), w.view().change.as_ref().unwrap()).unwrap();
+    let dir = rundr_explain::paths::session_dir_in(&rundr_settings::home_dir().join("explain"), w.view().change.as_ref().unwrap()).unwrap();
     w.view().cover.flush().unwrap();
     assert!(!store::load_coverage(&dir).unwrap().hunks.is_empty());
-    let range_dir = rundr_explain::paths::session_dir_in(&crate::settings::home_dir().join("explain"), w.view().all_ref().change.as_ref().unwrap()).unwrap();
+    let range_dir = rundr_explain::paths::session_dir_in(&rundr_settings::home_dir().join("explain"), w.view().all_ref().change.as_ref().unwrap()).unwrap();
     assert!(store::load_coverage(&range_dir).unwrap().hunks.is_empty(), "nothing of it is in the range's");
     // The closing summary and its offer are All changes' alone.
     w.view_mut().watch_offer();
@@ -365,7 +365,7 @@ fn walkthrough_mode_of_the_uncommitted_changes_is_a_card_that_says_walkthroughs_
     for _ in 0..4 {
         rt.frame(1.0 / 60.0);
     }
-    let text_of = |rt: &Runtime<Rundr>, key: &str| rt.elements().iter().find(|e| e.path.ends_with(&format!("{key}/title"))).and_then(|e| e.text.clone());
+    let text_of = |rt: &Runtime<Rundr>, key: &str| rt.elements().iter().find(|e| e.path.contains(&format!("/{key}/")) && e.key.as_deref() == Some("state-title")).and_then(|e| e.text.clone());
     assert_eq!(text_of(&rt, "worktree-walkthrough").as_deref(), Some("Walkthroughs cover committed changes"));
     assert!(rt.elements().iter().any(|e| e.key.as_deref() == Some("commit-card-all")), "the way back");
     // Nothing can start a run for them.

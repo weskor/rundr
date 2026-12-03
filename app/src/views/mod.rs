@@ -22,28 +22,16 @@ mod menus_tests;
 #[cfg(test)]
 mod window_tests;
 
-use crate::keys::Keymap;
 use crate::state::{Phase, Rundr};
 use rune::{Anim, Color, Cx, El, col, el, row};
 use rune_kit::Kit;
-
-// The foundation's small widgets (`rundr_ui::widgets`) under the names the window's views use.
-pub use rundr_ui::widgets::{centred, elevate, keycaps, modal, presence, spinner, tip, tooltips};
+use rundr_ui::widgets::{presence, tooltips};
 
 /// Tests force Reduce Motion with `RUNDR_REDUCE_MOTION=1` (or `true`); rune takes it from the
 /// system otherwise. Read once.
 pub(crate) fn force_reduced_motion() -> bool {
     static FORCED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *FORCED.get_or_init(|| matches!(std::env::var("RUNDR_REDUCE_MOTION").as_deref(), Ok("1" | "true")))
-}
-
-/// `e`'s tooltip: `label`, with the keycaps of `action`'s key in the live keymap when it has one.
-pub fn tip_keys(keymap: &Keymap, e: El, label: &str, action: Option<&str>) -> El {
-    let e = tip(e, label);
-    match action.and_then(|a| keymap.label_for(a)) {
-        Some(binding) => e.shortcut_hint(binding.clone()).help_keys(keycaps(&binding)),
-        None => e,
-    }
 }
 
 /// A shipped program icon (`claude`, `vim`) at `size` points, in `color` when it's a one-colour
@@ -86,11 +74,11 @@ pub fn view(s: &Rundr, cx: &mut Cx<Rundr>) -> El {
     }
     let dark = s.settings.theme.dark(cx.system_dark());
     // A colour theme chosen or previewed since the terminals were coloured: they take its ground, ink and selection.
-    if s.theme_seen.get() != crate::theme::version() {
-        s.theme_seen.set(crate::theme::version());
+    if s.theme_seen.get() != rundr_ui::theme::version() {
+        s.theme_seen.set(rundr_ui::theme::version());
         s.host.post(|s, _| s.restyle_terminals());
     }
-    let k = crate::theme::kit(dark);
+    let k = rundr_ui::theme::kit(dark);
     let zoom = s.settings.zoom;
     s.pixel_scale.set(cx.env().scale * zoom);
     // Before anything is laid out: the rail is as wide as the window's controls need.
@@ -115,14 +103,14 @@ pub fn view(s: &Rundr, cx: &mut Cx<Rundr>) -> El {
     let band = titlebar::band(cx, zoom);
     let bar = titlebar::build(s, cx, k, &mut layer, lights);
     // Right of the sidebar: the tabs over the panes, over the Change view when the space has it in front, or over the Settings page while it is open.
-    let main = if s.settings_open() {
-        crate::settings_page::build(s, cx, k, &mut layer)
+    let main = if rundr_feature_settings::settings_open(s) {
+        rundr_feature_settings::build(s, cx, k, &mut layer)
     } else if s.autos.is_open() {
-        crate::autopage::view::build(s, cx, k, &mut layer)
+        rundr_feature_automations_ui::view::build(s, cx, k, &mut layer)
     } else if s.change_front().is_some() {
-        if s.changes_next() { crate::change::next::frame::build(s, cx, k, &mut layer) } else { crate::change::view::build(s, cx, k, &mut layer) }
-    } else if s.files_front().is_some() {
-        crate::files::view::build(s, cx, k, &mut layer)
+        crate::change::frame::build(s, cx, k, &mut layer)
+    } else if rundr_feature_files::files_front(s).is_some() {
+        rundr_feature_files::view::build(s, cx, k, &mut layer)
     } else {
         main_area::build(s, cx, k)
     };
@@ -147,20 +135,20 @@ pub fn view(s: &Rundr, cx: &mut Cx<Rundr>) -> El {
     // The hover card of the tab the pointer rests on (`tab_preview`): under the menus and toasts, over the window.
     layer.extend(tab_preview::card(s, k));
     // The rewind scrubber, over everything while it is open (`toolbox::rewind`).
-    crate::toolbox::rewind::overlay(s, crate::theme::pal(dark), &mut layer);
+    rundr_feature_rewind::overlay(s, rundr_ui::theme::pal(dark), &mut layer);
     // `opencode-ui`'s menus and toast stack, and the tooltip look of the same palette's kit (which `k` is).
-    s.next_floating(crate::theme::pal(dark), &mut layer);
+    s.menu_floating(rundr_ui::theme::pal(dark), &mut layer);
     tooltips(cx, k);
     // One keyboard focus ring for every control that does not set its own: OpenCode's (`opencode_ui::focus`), 2 points of `border-focus` out from the control.
     // The kit's widgets draw the same ring from the kit's `border_focus` token (`theme::kit`, built from the same `Pal`); the rows and tabs that sit flush with
     // an edge draw it inside with `FocusExt::focus_inset`.
-    cx.focus_ring(opencode_ui::focus::WIDTH, opencode_ui::focus::OFFSET, opencode_ui::focus::color(crate::theme::pal(dark)));
+    cx.focus_ring(opencode_ui::focus::WIDTH, opencode_ui::focus::OFFSET, opencode_ui::focus::color(rundr_ui::theme::pal(dark)));
     let window = cx.layout_size("kit-root");
     // Hover lands at once, in both directions, for everything below, popups and the kit's controls included.
     let base = col().key("window").w_full().h_full().fill(k.c.bg_deep).hover_motion_within(Anim::INSTANT, Anim::INSTANT).child(body);
     // Paused under the rewind scrubber; and, only while a dictation key is held, the one handler that hears its release.
-    let base = crate::toolbox::rewind::pause(s, base);
-    let base = if s.toolbox.dictation.holding() { base.on_key_up(crate::toolbox::dictation::key_up) } else { base };
+    let base = rundr_feature_rewind::pause(s, base);
+    let base = if s.toolbox.dictation.holding() { base.on_key_up(rundr_feature_dictation::key_up::<Rundr>) } else { base };
     root(base, layer, zoom, window).on_key_preview(keys_stay_with_the_view_when_the_file_jump_closes).transition(presence(k))
 }
 
@@ -171,9 +159,9 @@ pub fn view(s: &Rundr, cx: &mut Cx<Rundr>) -> El {
 fn keys_stay_with_the_view_when_the_file_jump_closes(s: &mut Rundr, ev: &rune::KeyEvent, tx: &mut rune::Tx) -> bool {
     // A key puts a tab's hover card away (`tab_preview`); the key itself is the view's.
     s.preview_dismiss(tx);
-    // A menu of `opencode-ui` keeps the keys it uses and hands every other one to the view (`Rundr::next_menu_key`).
-    if s.next_menu_open() {
-        return s.next_menu_key(ev, tx);
+    // A menu of `opencode-ui` keeps the keys it uses and hands every other one to the view (`Rundr::menu_key`).
+    if s.change_menu_open() {
+        return s.menu_key(ev, tx);
     }
     if ev.key == rune::Key::Escape && s.change_picker.is_open() {
         tx.blur();

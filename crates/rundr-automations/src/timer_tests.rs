@@ -1,6 +1,6 @@
 //! The timer machine: every state against every event, then the rules of OpenCode's scheduling that tell a story.
 
-use crate::machine_table::{self, Spec, outcome};
+use rundr_testkit::machine_table::{self, Spec, outcome};
 use crate::timer::{Ended, Effect, Event, Plan, State, Why, step};
 
 const S: i64 = 1000;

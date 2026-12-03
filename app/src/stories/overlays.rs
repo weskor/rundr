@@ -1,8 +1,8 @@
 //! Stories: what floats over the window: OpenCode's drawn menus, the toast stack, the dialog presets and the palette's list.
 
 use super::{Ctx, Story};
-use crate::change::next::dialog::{self, Spec, cancel, primary};
-use crate::change::next::dialogs::window;
+use rundr_ui::dialog::{self, Spec, cancel, primary};
+use crate::change::dialogs::window;
 use crate::state::{Overlay, Rundr};
 use opencode_ui::dialog::DialogSize;
 use opencode_ui::popup::{Item, Menu};
@@ -41,7 +41,7 @@ fn open_menu(s: &mut Rundr) {
 
 fn menu(ctx: &Ctx, _layer: &mut Vec<El>) -> El {
     // The menu is `opencode-ui`'s own, drawn by the window's floating layer; the stage holds what it opened from.
-    el().key("story-menu").size(280.0, 28.0).radius(crate::tokens::radius::CONTROL).fill(ctx.p.layer2).child(text("A space\u{2019}s menu opens at the pointer").font(UI).color(ctx.p.muted))
+    el().key("story-menu").size(280.0, 28.0).radius(rundr_ui::tokens::radius::CONTROL).fill(ctx.p.layer2).child(text("A space\u{2019}s menu opens at the pointer").font(UI).color(ctx.p.muted))
 }
 
 fn one_toast(s: &mut Rundr) {
@@ -84,12 +84,12 @@ fn dialog_large(ctx: &Ctx, layer: &mut Vec<El>) -> El {
     let p = ctx.p;
     let mut list = col().key("story-large-list").w_full().gap(2.0);
     for (i, name) in ["src/lib.rs", "src/find.rs", "src/git.rs", "tests/find.rs"].into_iter().enumerate() {
-        list = list.child(row().key(format!("story-large-row-{i}")).h(32.0).px(8.0).center_y().radius(crate::tokens::radius::CONTROL).child(text(name).font(UI).color(p.text)));
+        list = list.child(row().key(format!("story-large-row-{i}")).h(32.0).px(8.0).center_y().radius(rundr_ui::tokens::radius::CONTROL).child(text(name).font(UI).color(p.text)));
     }
     let spec = Spec::new("story-large", "Notes of the change", DialogSize::Large, |_: &mut Rundr| {})
         .body(list)
         .own_keys()
-        .lead(crate::change::next::frame::ghost_button(p, "story-clear", "Clear"))
+        .lead(rundr_ui::buttons::ghost_button(p, "story-clear", "Clear"))
         .button(cancel(p, "story-cancel", "Close", |_: &mut Rundr| {}))
         .button(primary(p, "story-export", "Export notes", |_: &mut Rundr, _: &mut Tx| {}));
     layer.extend(dialog::layer(ctx.s, p, window(ctx.s), spec));
@@ -98,7 +98,7 @@ fn dialog_large(ctx: &Ctx, layer: &mut Vec<El>) -> El {
 
 fn dialog_tall(ctx: &Ctx, layer: &mut Vec<El>) -> El {
     let p = ctx.p;
-    let field = row().key("story-tall-field").w_full().h(32.0).px(10.0).center_y().radius(crate::tokens::radius::SMALL).fill(p.layer2).child(text("feature/search-in-files").font(UI).color(p.text));
+    let field = row().key("story-tall-field").w_full().h(32.0).px(10.0).center_y().radius(rundr_ui::tokens::radius::SMALL).fill(p.layer2).child(text("feature/search-in-files").font(UI).color(p.text));
     let spec = Spec::new("story-tall", "New worktree", DialogSize::Tall, |_: &mut Rundr| {})
         .body(col().key("story-tall-body").w_full().gap(10.0).child(text("Branch name").font(UI).color(p.muted)).child(field).child(confirm_body(ctx, "~/.herdr/worktrees/rundr/feature-search-in-files")))
         .own_keys()

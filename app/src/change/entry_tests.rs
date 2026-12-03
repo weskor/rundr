@@ -24,7 +24,7 @@ struct Win {
     s: Rundr,
     wt: PathBuf,
     fake: Fake,
-    _clean: crate::tmp::Tmp,
+    _clean: rundr_testkit::tmp::Tmp,
 }
 
 fn window(name: &str, claude: bool) -> Win {
@@ -36,7 +36,7 @@ fn window_with(name: &str, claude: bool, omp: bool) -> Win {
     let (root, wt) = worktree(name);
     let mut s = scene(name, "change-review");
     s.model.space_mut("sp1").unwrap().folder = wt.to_string_lossy().into_owned();
-    let loaded = load(&wt, &crate::settings::home_dir().join("explain")).unwrap();
+    let loaded = load(&wt, &rundr_settings::home_dir().join("explain")).unwrap();
     let mut v = ChangeView::ready(1, loaded, None);
     v.mode = Mode::Walkthrough;
     s.changes.insert("sp1".into(), v);
@@ -53,7 +53,7 @@ fn view_of(s: &Rundr) -> &ChangeView {
 
 /// Where the session's `walkthrough.json` is (or would be).
 fn file_of(s: &Rundr) -> PathBuf {
-    let explain = crate::settings::home_dir().join("explain");
+    let explain = rundr_settings::home_dir().join("explain");
     paths::session_dir_in(&explain, view_of(s).change.as_ref().unwrap()).unwrap().join(store::WALKTHROUGH_FILE)
 }
 
@@ -170,7 +170,7 @@ fn with_a_file_there_the_command_opens_the_dialog_and_nothing_runs_until_the_dan
     let before = w.sha().unwrap();
     assert_eq!(w.run("change.generate", Value::Null)["ok"], true);
     let (title, action, command, args) = confirm_of(&w.s).expect("a dialog");
-    assert_eq!((title, action, command), ("Regenerate walkthrough?", "Regenerate", "change.generate"));
+    assert_eq!((title, action, command), ("Replace walkthrough?", "Replace", "change.generate"));
     assert_eq!(args["confirmed"], true);
     assert!(!w.view().generation.running() && w.fake.calls() == 0, "asking starts nothing");
     // Cancel: the dialog closes, nothing ran, the file is the same.
@@ -244,7 +244,7 @@ fn review_1_a_view_opens_over_a_walkthrough_file_that_cannot_be_read_with_its_co
     let mut w = window("load-unreadable", true);
     let file = w.file();
     std::os::unix::fs::symlink(file.with_file_name("nowhere.json"), &file).unwrap();
-    let root = crate::settings::home_dir().join("explain");
+    let root = rundr_settings::home_dir().join("explain");
     let loaded = load(&w.wt, &root).unwrap();
     assert!(loaded.session.is_some() && loaded.warning.is_none(), "the session is opened: coverage and notes do not depend on the walkthrough");
     let id = w.view().load_id;
@@ -295,7 +295,7 @@ fn a_model_that_exits_with_an_error_is_a_toast_and_the_file_stays_byte_for_byte(
 const OMP_MODEL: &str = "anthropic/claude-fake-1";
 
 /// Settings: the CLI `cli` and the model `model`, as the Settings page would have written them.
-fn choose(w: &mut Win, cli: crate::settings::ExplainCli, model: &str) {
+fn choose(w: &mut Win, cli: rundr_settings::ExplainCli, model: &str) {
     w.s.settings.explain_cli = cli;
     w.s.settings.explain_model = model.to_owned();
 }
@@ -307,7 +307,7 @@ fn meta_of(w: &Win) -> (rundr_explain::model::Cli, Option<String>) {
 
 #[test]
 fn omp_chosen_in_settings_with_a_model_writes_the_walkthrough_and_the_run_says_which_cli_and_model_it_asks() {
-    use crate::settings::ExplainCli;
+    use rundr_settings::ExplainCli;
     let mut w = window_with("gen-omp-ok", false, true);
     choose(&mut w, ExplainCli::Omp, OMP_MODEL);
 
@@ -321,7 +321,7 @@ fn omp_chosen_in_settings_with_a_model_writes_the_walkthrough_and_the_run_says_w
     w.s.poll_change_at(1.1, &mut Tx::default());
     let labels: Vec<String> = w.view().generation.seen().unwrap().iter().map(generate::phase_label).collect();
     assert_eq!(labels.last().map(String::as_str), Some("Ask omp (anthropic/claude-fake-1)"), "{labels:?}");
-    assert_eq!(genview::who(&w.s, w.view()), "omp (anthropic/claude-fake-1)");
+    assert_eq!(super::states::who(&w.s, w.view()), "omp (anthropic/claude-fake-1)");
     w.s.change_generate_cancel();
     assert!(w.finish());
 
@@ -346,7 +346,7 @@ fn omp_chosen_in_settings_with_a_model_writes_the_walkthrough_and_the_run_says_w
 
 #[test]
 fn auto_asks_omp_first_even_when_claude_is_installed_and_falls_back_to_claude_saying_what_the_model_setting_did() {
-    use crate::settings::ExplainCli;
+    use rundr_settings::ExplainCli;
     // Both installed, no model: omp, with its own default. Claude is not started.
     let mut w = window_with("gen-auto-omp-first", true, true);
     choose(&mut w, ExplainCli::Auto, "");
@@ -406,7 +406,7 @@ fn auto_asks_omp_first_even_when_claude_is_installed_and_falls_back_to_claude_sa
 
 #[test]
 fn omp_with_no_model_in_settings_runs_the_users_own_default_and_without_one_the_toast_says_so_and_nothing_is_sent() {
-    use crate::settings::ExplainCli;
+    use rundr_settings::ExplainCli;
     // No model in Settings: omp's own default (`omp config get modelRoles`), with its thinking level as --thinking.
     let mut w = window_with("gen-omp-default", false, true);
     choose(&mut w, ExplainCli::Omp, "");
@@ -454,7 +454,7 @@ fn omp_with_no_model_in_settings_runs_the_users_own_default_and_without_one_the_
 
 #[test]
 fn omp_that_still_offers_tools_is_a_toast_naming_them_and_the_file_stays_byte_for_byte() {
-    use crate::settings::ExplainCli;
+    use rundr_settings::ExplainCli;
     // The probe finds them: no diff is sent.
     let mut w = window_with("gen-omp-probe-tools", false, true);
     w.put_walkthrough("Keep me");
@@ -486,7 +486,7 @@ fn omp_that_still_offers_tools_is_a_toast_naming_them_and_the_file_stays_byte_fo
 
 #[test]
 fn omp_with_no_subscription_login_is_a_toast_that_says_to_log_in_and_sends_nothing() {
-    use crate::settings::ExplainCli;
+    use rundr_settings::ExplainCli;
     let mut w = window_with("gen-omp-login", false, true);
     choose(&mut w, ExplainCli::Omp, OMP_MODEL);
     w.fake.omp_accounts("none");
@@ -586,14 +586,17 @@ fn an_answer_that_fails_its_checks_twice_keeps_the_file_and_says_why_and_without
     assert_eq!(w.view().walkthrough.as_ref().map(|x| x.title.as_str()), Some("Keep me"));
     let said = w.toasts();
     assert!(said.iter().any(|t| t.starts_with("The walkthrough is unchanged")), "{said:?}");
-    // The view says so, with the reasons.
+    // The view says so, with the reasons in the row's tooltip.
+    w.s.changes.get_mut("sp1").unwrap().mode = Mode::Walkthrough;
     let mut rt = runtime(w.s, (1280.0, 800.0));
+    rt.poll = Some(crate::poll);
     for _ in 0..4 {
         rt.frame(1.0 / 60.0);
     }
-    let notice: Vec<String> = rt.elements().iter().filter(|e| e.path.contains("generate-notice-body") && e.text.is_some()).filter_map(|e| e.text.clone()).collect();
-    assert!(notice.iter().any(|t| t.contains("failed its checks")), "{notice:?}");
-    assert!(notice.iter().any(|t| reasons.iter().any(|r| t == r)), "the reasons are listed: {notice:?}");
+    let row = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("walk-kept")).expect("the row that says the old walkthrough was kept");
+    let help = row.help.unwrap_or_default();
+    assert!(help.contains("failed its checks"), "{help}");
+    assert!(reasons.iter().all(|r| help.contains(r.as_str())), "the reasons are listed: {help}");
     drop(rt);
     // No file: the library writes the summary.
     let mut w2 = window("gen-invalid-none", true);
@@ -636,9 +639,9 @@ pub(super) fn event_of(label: &str) -> rune::KeyEvent {
 
 #[test]
 fn no_bound_key_and_no_sequence_makes_a_walkthrough_or_sends_a_review_and_the_keymap_refuses_to_bind_either() {
-    use crate::keys::{Keymap, Section};
+    use rundr_settings::keys::Section;
     // Every binding of the keymap's change section, and of the whole keymap: none is a generation and none is the way into sending a review.
-    let keymap = Keymap::defaults();
+    let keymap = crate::keys::defaults();
     let listing = keymap.listing();
     assert!(listing.iter().filter(|(s, ..)| *s == Section::Change).count() > 20);
     for (section, label, action) in &listing {
@@ -647,9 +650,9 @@ fn no_bound_key_and_no_sequence_makes_a_walkthrough_or_sends_a_review_and_the_ke
     }
     // Every sequence the sequencer has fires an act, and no act is a generation: the acts are what each `change.*` command but the
     // generating ones name, so this is the whole of what a sequence can do.
-    for (keys, act) in keys::BINDINGS {
-        let mut seq = keys::Sequencer::default();
-        let mut fired: Vec<keys::Act> = Vec::new();
+    for (keys, act) in rundr_settings::seq::BINDINGS {
+        let mut seq = rundr_settings::seq::Sequencer::default();
+        let mut fired: Vec<rundr_settings::seq::Act> = Vec::new();
         for k in *keys {
             fired.extend(seq.feed(k, 0.0).fired);
         }
@@ -659,7 +662,7 @@ fn no_bound_key_and_no_sequence_makes_a_walkthrough_or_sends_a_review_and_the_ke
     // A keys.json that binds either in any section is a problem, not a binding.
     for command in ["change.generate", "change.send"] {
         for section in ["change", "global", "terminal"] {
-            let (map, problems) = Keymap::with_overrides(&format!(r#"{{"{section}": {{"x": "{command}"}}}}"#));
+            let (map, problems) = crate::keys::with_overrides(&format!(r#"{{"{section}": {{"x": "{command}"}}}}"#));
             assert!(problems.iter().any(|p| p.contains("never bound to a key")), "{section} {command}: {problems:?}");
             assert!(map.listing().iter().all(|(_, _, a)| !a.starts_with(command)), "{section} {command}: nothing was bound");
         }
@@ -668,12 +671,12 @@ fn no_bound_key_and_no_sequence_makes_a_walkthrough_or_sends_a_review_and_the_ke
 
 #[test]
 fn pressing_every_bound_key_and_every_sequence_in_both_modes_starts_no_run_and_leaves_the_file_alone() {
-    use crate::keys::{Keymap, Section};
+    use rundr_settings::keys::Section;
     let mut w = window("gen-keys", true);
     w.put_walkthrough("Keep me");
     w.answer("Never asked for");
     let before = w.sha().unwrap();
-    let bound: Vec<String> = Keymap::defaults().listing().into_iter().filter(|(s, ..)| *s == Section::Change).map(|(_, label, _)| label).collect();
+    let bound: Vec<String> = crate::keys::defaults().listing().into_iter().filter(|(s, ..)| *s == Section::Change).map(|(_, label, _)| label).collect();
     let mut tx = Tx::default();
     let mut now = 0.0;
     let mut used = 0usize;
@@ -684,7 +687,7 @@ fn pressing_every_bound_key_and_every_sequence_in_both_modes_starts_no_run_and_l
         presses.push(vec![event_of("Shift+G")]);
         presses.push(vec![event_of("g"), event_of("g")]);
         // Every sequence there is.
-        presses.extend(keys::BINDINGS.iter().map(|(keys, _)| keys.iter().map(|k| event_of(if *k == "space" { "Space" } else { k })).collect()));
+        presses.extend(rundr_settings::seq::BINDINGS.iter().map(|(keys, _)| keys.iter().map(|k| event_of(if *k == "space" { "Space" } else { k })).collect()));
         for keys in presses {
             // The view is open, in front, in `mode`, with nothing over it.
             w.s.open_change(None, &mut tx).unwrap();
@@ -781,7 +784,7 @@ fn the_space_menu_s_open_change_and_the_command_open_the_view_of_the_space_they_
     assert_eq!(s.change_front(), Some("sp2"));
     // The palette lists it and the key is bound.
     assert!(crate::commands::palette_entries().iter().any(|(label, action)| label == "Open changes" && action == "change.open"));
-    assert!(crate::keys::Keymap::defaults().listing().iter().any(|(_, _, a)| a == "change.open"));
+    assert!(crate::keys::defaults().listing().iter().any(|(_, _, a)| a == "change.open"));
     // A space on another machine has no view to open.
     s.close_change(&mut Tx::default());
     s.changes.clear();
@@ -802,8 +805,8 @@ fn a_commit_after_the_load_raises_the_notice_and_refreshing_carries_coverage_and
         let index = v.index.clone().unwrap();
         let a = index.files.iter().position(|f| f.path == "a.rs").unwrap();
         let b = index.files.iter().position(|f| f.path == "b.rs").unwrap();
-        v.cursor = v.rows.iter().position(|r| *r == Row::Hunk { f: a as u32, h: 0 }).unwrap();
-        v.mark(false, 1.0, &mut rune::Tx::default()).unwrap();
+        v.cursor = v.rows.iter().position(|r| *r == Row::Line { f: a as u32, h: 0, i: 0 }).unwrap();
+        super::tests::mark_hunk(v, 1.0).unwrap();
         v.notes.commit(&index.files[a], &index.files[a].hunks[0], Scope::Hunk, None, "stays anchored", 1.0);
         v.notes.commit(&index.files[b], &index.files[b].hunks[0], Scope::Hunk, None, "loses its hunk", 1.0);
         assert!(v.total().lines_seen > 0);
@@ -877,7 +880,7 @@ fn a_refresh_over_a_commit_that_edits_one_viewed_file_shows_it_changed_and_open_
         // The box (or M) on each file's header: every hunk marked, the file folded.
         for f in [a, b] {
             v.cursor = v.rows.iter().position(|r| *r == Row::File(f as u32)).unwrap();
-            v.mark(true, 1.0, &mut Tx::default()).unwrap();
+            v.mark(1.0, &mut Tx::default()).unwrap();
             assert_eq!(v.tick(f), Some(Tick::Viewed));
             assert!(v.diff.collapsed(f));
         }
@@ -900,23 +903,11 @@ fn a_refresh_over_a_commit_that_edits_one_viewed_file_shows_it_changed_and_open_
     assert_eq!((v.tick(b), v.diff.collapsed(b)), (Some(Tick::Changed), false), "b.rs: pushed to since it was viewed: not ticked, and open");
     let s = v.cover.summary().clone();
     assert_eq!((s.files_viewed, s.files_changed, s.files_total), (1, 1, 2));
-    // What the window draws: the badge on b.rs's header (its tooltip says why), none on a.rs's, and the count in the header.
-    let mut rt = runtime(w.s, (1280.0, 800.0));
-    for _ in 0..4 {
-        rt.frame(1.0 / 60.0);
-    }
-    let els = rt.elements();
-    let badge = |f: usize| els.iter().filter(|e| e.key.as_deref() == Some("changed") && e.path.contains(&format!("/f{f}/"))).count();
-    assert_eq!((badge(a), badge(b)), (0, 1));
-    let badge = els.iter().find(|e| e.key.as_deref() == Some("changed")).unwrap();
-    assert_eq!(badge.help.as_deref(), Some("Pushed to since you viewed it"));
-    let counted = els.iter().find(|e| e.key.as_deref() == Some("change-files-viewed")).and_then(|e| e.text.clone());
-    assert_eq!(counted.as_deref(), Some("1 of 2 files viewed \u{b7} 1 updated"));
     // On disk, in the new session's folder: both files are recorded, b.rs with the digest it was viewed with, which is not the file's now.
-    let s = &mut rt.state;
+    let s = &mut w.s;
     s.change_flush(true);
     let v = view_of(s);
-    let dir = paths::session_dir_in(&crate::settings::home_dir().join("explain"), v.change.as_ref().unwrap()).unwrap();
+    let dir = paths::session_dir_in(&rundr_settings::home_dir().join("explain"), v.change.as_ref().unwrap()).unwrap();
     let stored = store::load_coverage(&dir).unwrap();
     let now = |path: &str| rundr_explain::coverage::file_digest(v.index.as_ref().unwrap().files.iter().find(|f| f.path == path).unwrap());
     assert_eq!(stored.files.keys().map(String::as_str).collect::<Vec<_>>(), ["a.rs", "b.rs"]);
@@ -1006,8 +997,8 @@ fn review_3_what_is_marked_and_noted_while_the_refresh_loads_is_in_the_new_range
         let v = w.s.changes.get_mut("sp1").unwrap();
         let (f, file, hunk) = first_hunk(v, "a.rs");
         // A hunk read and a note written after the refresh began (the view stays usable while it loads).
-        v.cursor = v.rows.iter().position(|r| *r == Row::Hunk { f, h: 0 }).unwrap();
-        v.mark(false, 1.0, &mut rune::Tx::default()).unwrap();
+        v.cursor = v.rows.iter().position(|r| *r == Row::Line { f, h: 0, i: 0 }).unwrap();
+        super::tests::mark_hunk(v, 1.0).unwrap();
         v.notes.commit(&file, &hunk, Scope::Hunk, None, "typed while it loaded", 1.0);
         assert!(v.cover.unsaved() && v.notes.unsaved(), "not on disk yet: inside the debounce");
     }
@@ -1068,7 +1059,7 @@ fn review_3_a_half_typed_note_on_a_hunk_the_new_commits_rewrote_is_saved_as_an_u
 #[test]
 fn review_4_two_views_of_one_worktree_share_one_coverage_and_one_set_of_notes_so_a_write_keeps_both_views_edits() {
     let mut w = window("two-views", true);
-    let root = crate::settings::home_dir().join("explain");
+    let root = rundr_settings::home_dir().join("explain");
     // A second space on the same worktree, loaded the way the first was.
     w.s.changes.insert("sp2".into(), ChangeView::ready(2, load(&w.wt, &root).unwrap(), None));
     let (f, file, hunk0) = first_hunk(w.view(), "a.rs");
@@ -1079,8 +1070,8 @@ fn review_4_two_views_of_one_worktree_share_one_coverage_and_one_set_of_notes_so
     w.s.changes.get_mut("sp2").unwrap().notes.commit(&file, &hunk1, Scope::Hunk, None, "n2 from the second space", 1.1);
     {
         let v = w.s.changes.get_mut("sp2").unwrap();
-        v.cursor = v.rows.iter().position(|r| *r == Row::Hunk { f, h: 0 }).unwrap();
-        v.mark(false, 1.2, &mut rune::Tx::default()).unwrap();
+        v.cursor = v.rows.iter().position(|r| *r == Row::Line { f, h: 0, i: 0 }).unwrap();
+        super::tests::mark_hunk(v, 1.2).unwrap();
     }
     assert!(w.s.changes["sp1"].cover.file().hunks[&hunk0.id].marked, "what the second space read, the first shows");
     // The first space is the one that writes (a poll of the window past the debounce), as the quit hook does for every view.
@@ -1103,9 +1094,9 @@ fn review_2_a_save_that_fails_is_tried_again_on_the_next_tick_and_again_when_the
     {
         let v = w.s.changes.get_mut("sp1").unwrap();
         let (f, _, _) = first_hunk(v, "a.rs");
-        v.cursor = v.rows.iter().position(|r| *r == Row::Hunk { f, h: 0 }).unwrap();
+        v.cursor = v.rows.iter().position(|r| *r == Row::Line { f, h: 0, i: 0 }).unwrap();
         set_mode(0o555);
-        v.mark(false, 1.0, &mut rune::Tx::default()).unwrap();
+        super::tests::mark_hunk(v, 1.0).unwrap();
     }
     for i in 0..12 {
         w.s.poll_change_at(1.2 + 0.2 * f64::from(i), &mut tx);
@@ -1121,8 +1112,8 @@ fn review_2_a_save_that_fails_is_tried_again_on_the_next_tick_and_again_when_the
     {
         let v = w.s.changes.get_mut("sp1").unwrap();
         let (f, _, _) = first_hunk(v, "a.rs");
-        v.cursor = v.rows.iter().position(|r| *r == Row::Hunk { f, h: 1 }).unwrap();
-        v.mark(false, 11.0, &mut rune::Tx::default()).unwrap();
+        v.cursor = v.rows.iter().position(|r| *r == Row::Line { f, h: 1, i: 0 }).unwrap();
+        super::tests::mark_hunk(v, 11.0).unwrap();
     }
     set_mode(0o555);
     w.s.close_change(&mut tx);
@@ -1195,68 +1186,52 @@ fn a_refresh_carries_the_walkthrough_refitted_with_the_live_excerpts_and_their_c
 }
 
 #[test]
-fn the_chip_counts_what_still_matches_in_its_popover_and_regenerate_asks_first_and_nothing_runs_until_the_danger_button() {
-    let (mut w, old_head, ..) = after_a_push("stale-banner");
+fn regenerate_of_a_stale_walkthrough_asks_first_and_nothing_runs_until_the_danger_button() {
+    let (w, ..) = after_a_push("stale-banner");
     let asked = w.fake.calls();
     w.answer("Rewritten for this range");
-    w.s.settings.walk_layout = crate::settings::WalkLayout::Read;
-    let mut rt = runtime(w.s, (1600.0, 1000.0));
-    frames(&mut rt);
-    assert_eq!(said(&rt, "change-stale-text").as_deref(), Some("Walkthrough out of date"), "a chip of the sub-bar");
-    assert!(rt.elements().iter().all(|e| e.key.as_deref() != Some("change-rewrite")), "the button is in the popover, which is closed");
-    rt.state.change_notices_open_act();
-    frames(&mut rt);
-    let in_notice = |rt: &Runtime<Rundr>, key: &str| rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key) && e.path.contains("notice-change-stale")).and_then(|e| e.text);
-    assert_eq!(in_notice(&rt, "detail-0"), Some(format!("Written for {} \u{b7} 2 of 3 excerpts still match", &old_head[..7])));
-    let button = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("change-rewrite")).expect("the Regenerate button of the popover");
-    assert!(button.path.contains("change-notices"), "{}", button.path);
-    assert!(!button.focusable, "no key reaches it: Regenerate is a press, never a key");
-    // The button is the header's regenerate: with a file there it asks, and the model is not asked until the Danger button says so.
+    let mut s = w.s;
     let mut tx = Tx::default();
-    assert_eq!(rt.state.run_as("change.generate", Value::Null, true, &mut tx)["ok"], true);
-    let (title, action, command, args) = confirm_of(&rt.state).expect("the replace dialog");
-    assert_eq!((title, action, command, &args["confirmed"]), ("Regenerate walkthrough?", "Regenerate", "change.generate", &json!(true)));
-    assert!(!rt.state.changes["sp1"].generation.running() && w.fake.calls() == asked, "asking starts nothing");
-    rt.state.close_overlay();
-    assert!(rt.state.changes["sp1"].walkthrough.as_ref().unwrap().is_stale(), "cancelled: it is still the carried one");
-    rt.state.run_as("change.generate", json!({ "confirmed": true }), true, &mut tx);
+    // The notice says what still matches, and it is Review's and the Overview's: the Walkthrough says it in its step list.
+    s.changes.get_mut("sp1").unwrap().mode = Mode::Review;
+    let notices = super::notices::list(&s, &s.changes["sp1"], "sp1");
+    let stale = notices.iter().find(|n| n.key == super::notices::STALE).expect("a notice that the walkthrough is out of date");
+    assert_eq!(stale.chip, "Walkthrough out of date");
+    assert!(stale.detail.iter().any(|d| d.contains("2 of 3 excerpts still match")), "{:?}", stale.detail);
+    // Regenerate is a press, never a key: with a file there it asks, and the model is not asked until the Danger button says so.
+    assert_eq!(s.run_as("change.generate", Value::Null, true, &mut tx)["ok"], true);
+    let (title, action, command, args) = confirm_of(&s).expect("the replace dialog");
+    assert_eq!((title, action, command, &args["confirmed"]), ("Replace walkthrough?", "Replace", "change.generate", &json!(true)));
+    assert!(!s.changes["sp1"].generation.running() && w.fake.calls() == asked, "asking starts nothing");
+    s.close_overlay();
+    assert!(s.changes["sp1"].walkthrough.as_ref().unwrap().is_stale(), "cancelled: it is still the carried one");
+    s.run_as("change.generate", json!({ "confirmed": true }), true, &mut tx);
     let mut now = 100.0;
     assert!(wait_for(30.0, || {
         now += 0.1;
-        rt.state.poll_change_at(now, &mut Tx::default());
-        !rt.state.changes["sp1"].generation.running()
+        s.poll_change_at(now, &mut Tx::default());
+        !s.changes["sp1"].generation.running()
     }));
     assert_eq!(w.fake.calls(), asked + 1);
-    let v = &rt.state.changes["sp1"];
+    let v = &s.changes["sp1"];
     assert_eq!(v.walkthrough.as_ref().map(|x| x.title.as_str()), Some("Rewritten for this range"));
     assert!(!v.walkthrough.as_ref().unwrap().is_stale(), "a rewrite is written for this range");
-    frames(&mut rt);
-    frames(&mut rt);
-    assert!(rt.elements().iter().all(|e| e.exiting || e.key.as_deref() != Some("change-stale")), "and the chip is gone");
+    assert!(super::notices::list(&s, &s.changes["sp1"], "sp1").iter().all(|n| n.key != super::notices::STALE), "and the notice is gone");
 }
 
 #[test]
-fn a_stale_excerpt_is_folded_with_its_words_and_a_disclosure_that_shows_the_old_text_and_nothing_of_it_is_a_place_in_the_diff() {
+fn a_stale_excerpt_is_not_a_place_in_the_diff_it_is_not_jumpable_and_marks_nothing() {
     let (mut w, ..) = after_a_push("stale-fold");
-    w.s.settings.walk_layout = crate::settings::WalkLayout::Read;
+    w.s.settings.walk_layout = rundr_settings::WalkLayout::Read;
     w.s.changes.get_mut("sp1").unwrap().walk.goto(2, walk::Arrival::Manual, 6.0);
-    let mut rt = runtime(w.s, (1600.0, 1000.0));
-    frames(&mut rt);
-    assert_eq!(said(&rt, "stale-words").as_deref(), Some("This excerpt no longer matches the change"));
-    assert!(rt.elements().iter().any(|e| e.path.contains("stale-toggle-0") && e.text.as_deref() == Some("Show old text")), "the disclosure says what it shows");
-    let code_rows = |rt: &Runtime<Rundr>| rt.elements().iter().filter(|e| !e.exiting && e.key.as_deref().is_some_and(|k| k.len() > 1 && k.starts_with('l') && k[1..].chars().all(|c| c.is_ascii_digit()))).count();
-    assert_eq!(code_rows(&rt), 0, "folded: none of its lines is drawn");
-    let head = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("read-head-0")).expect("its header");
-    assert_ne!(head.role, "button", "it opens nothing in Review");
-    rt.state.change_stale_toggle(0);
-    frames(&mut rt);
-    assert!(code_rows(&rt) >= 2, "the old text is drawn, dimmed");
-    rt.state.change_stale_toggle(0);
-    frames(&mut rt);
-    assert_eq!(code_rows(&rt), 0);
+    let mut s = w.s;
+    s.change_stale_toggle(0);
+    assert!(s.changes["sp1"].stale_open.contains(&(2, 0)), "the disclosure opens the old text");
+    s.change_stale_toggle(0);
+    assert!(s.changes["sp1"].stale_open.is_empty());
     // Not jumpable, and it marks nothing: the lines are not in the change.
     let mut tx = Tx::default();
-    let v = rt.state.changes.get_mut("sp1").unwrap();
+    let v = s.changes.get_mut("sp1").unwrap();
     let seen = v.total().lines_seen;
     assert!(v.open_in_review(7.0, &mut tx).unwrap_err().contains("no longer matches"));
     assert!(!v.mark_excerpt(2, 0, 8.0) && v.total().lines_seen == seen);
@@ -1294,17 +1269,17 @@ fn the_export_and_the_closing_summary_say_the_walkthrough_was_stale() {
 
 #[test]
 fn pressing_every_bound_key_and_every_sequence_over_a_stale_walkthrough_starts_no_run_and_opens_no_dialog() {
-    use crate::keys::{Keymap, Section};
+    use rundr_settings::keys::Section;
     let (mut w, ..) = after_a_push("stale-keys");
     w.answer("Never asked for");
     let before = w.sha().unwrap();
     let asked = w.fake.calls();
-    let bound: Vec<String> = Keymap::defaults().listing().into_iter().filter(|(s, ..)| *s == Section::Change).map(|(_, label, _)| label).collect();
+    let bound: Vec<String> = crate::keys::defaults().listing().into_iter().filter(|(s, ..)| *s == Section::Change).map(|(_, label, _)| label).collect();
     let mut tx = Tx::default();
     let mut now = 10.0;
     for mode in [Mode::Walkthrough, Mode::Review] {
         let mut presses: Vec<Vec<rune::KeyEvent>> = bound.iter().map(|l| vec![event_of(l)]).collect();
-        presses.extend(keys::BINDINGS.iter().map(|(keys, _)| keys.iter().map(|k| event_of(if *k == "space" { "Space" } else { k })).collect()));
+        presses.extend(rundr_settings::seq::BINDINGS.iter().map(|(keys, _)| keys.iter().map(|k| event_of(if *k == "space" { "Space" } else { k })).collect()));
         for keys in presses {
             w.s.open_change(None, &mut tx).unwrap();
             let v = w.s.changes.get_mut("sp1").unwrap();

@@ -13,7 +13,7 @@ use std::rc::Rc;
 use std::sync::mpsc::{Receiver, Sender};
 use std::time::{Duration, Instant};
 
-use crate::autopage::mark;
+use rundr_feature_automations_ui::mark;
 use rundr_automations::engine::{Act, Engine, Input, Output, Tell};
 use rundr_automations::model::{Action, Event as Auto, Ms, Trigger};
 use rundr_automations::run::{Begin, Fail};
@@ -25,7 +25,6 @@ use rundr_automations::workspace::Workspace;
 use rundr_explain::forge;
 use serde_json::{Value, json};
 
-use crate::settings;
 use crate::state::{Host, Rundr};
 
 mod reach;
@@ -125,9 +124,9 @@ impl Rundr {
     /// Opens the engine (the window calls this once the app is up): the store under the config folder, the shipped defaults (once, paused), a definitions file that does not read is said in a toast
     /// and left alone.
     pub fn automations_open(&mut self) {
-        let now = self.autos_now();
+        let now = rundr_feature_automations_ui::autos_now(self);
         let zone = Some(rundr_automations::time::system_zone());
-        let mut engine = Engine::open(Store::at_home(&settings::home_dir()), now, zone);
+        let mut engine = Engine::open(Store::at_home(&rundr_settings::home_dir()), now, zone);
         if let Err(why) = engine.seed_defaults(now) {
             self.toast("Automations", format!("The shipped automations could not be saved: {why}"), true, None);
         }
@@ -195,7 +194,7 @@ impl Rundr {
         if self.automations.is_none() {
             return false;
         }
-        let now = self.autos_now();
+        let now = rundr_feature_automations_ui::autos_now(self);
         self.auto_migrate(now);
         let list: Vec<Workspace> = self.model.spaces.iter().map(|sp| self.auto_workspace(sp)).collect();
         let key_of: HashMap<String, String> = self.model.spaces.iter().zip(&list).map(|(sp, w)| (sp.id.clone(), w.key.clone())).collect();
@@ -264,7 +263,7 @@ impl Rundr {
                     if let Some(a) = s.automations.as_mut() {
                         a.git_running.remove(&key);
                     }
-                    s.auto_run(vec![Input::Git { workspace: key, now: s.autos_now(), facts }]);
+                    s.auto_run(vec![Input::Git { workspace: key, now: rundr_feature_automations_ui::autos_now(s), facts }]);
                 });
             });
         }
@@ -291,12 +290,12 @@ impl Rundr {
     /// What an automation did that the person is shown: the mark on the terminal it typed into, a toast when its workspace is not in front (a press on it shows the terminal), and the system
     /// notification the Settings allow for its kind.
     fn auto_acted(&mut self, workspace: &str, automation: &str, name: &str, act: Act) {
-        use crate::alerts::Kind;
+        use rundr_settings::alerts::Kind;
         let space = self.auto_space(workspace);
         let front = space.as_deref().is_some_and(|s| self.model.active.as_deref() == Some(s));
         let wname = space.as_deref().and_then(|s| self.model.space(s)).map(|sp| self.model.space_name(sp, &self.home())).unwrap_or_default();
         let id = format!("automation-{automation}");
-        let now = self.autos_now();
+        let now = rundr_feature_automations_ui::autos_now(self);
         match act {
             Act::Typed { terminal, enter, .. } => {
                 let state = self.autos.marks.entry(terminal.clone()).or_default();
@@ -325,7 +324,7 @@ impl Rundr {
     }
 
     /// The system notification of an automation's kind, where Notifications and that kind's own switch are on.
-    fn auto_notify(&self, kind: crate::alerts::Kind, id: &str, title: &str, body: &str) {
+    fn auto_notify(&self, kind: rundr_settings::alerts::Kind, id: &str, title: &str, body: &str) {
         if self.settings.notifications && self.settings.alert_choice(kind.id()).notify {
             crate::alerts::notify(id, title, body, "");
         }
@@ -366,7 +365,7 @@ impl Rundr {
             Output::NeedView { workspace } => {
                 if let Some(space) = self.auto_space(&workspace) {
                     let view = self.auto_view(&space);
-                    queue.push_back(Input::View { workspace, now: self.autos_now(), view });
+                    queue.push_back(Input::View { workspace, now: rundr_feature_automations_ui::autos_now(self), view });
                 }
             }
             Output::Read { workspace, terminal } => self.auto_read(workspace, terminal, queue),
@@ -375,11 +374,11 @@ impl Rundr {
             Output::Press { workspace, terminal, .. } => self.auto_type(workspace, terminal, b"\r".to_vec(), queue),
             Output::Spawn { workspace, automation, name, program, first, .. } => {
                 let result = self.auto_space(&workspace).ok_or_else(|| "the workspace went away".to_owned()).and_then(|space| self.auto_new_agent(&space, &name, &automation, &program, first.as_deref()));
-                queue.push_back(Input::Started { workspace, now: self.autos_now(), result });
+                queue.push_back(Input::Started { workspace, now: rundr_feature_automations_ui::autos_now(self), result });
             }
             Output::Notify { workspace, automation, title, text, bad } => {
                 let id = format!("automation-{automation}");
-                if self.settings.notifications && self.settings.alert_choice(crate::alerts::Kind::AutomationNotice.id()).notify {
+                if self.settings.notifications && self.settings.alert_choice(rundr_settings::alerts::Kind::AutomationNotice.id()).notify {
                     crate::alerts::notify(&id, &title, &text, "");
                 }
                 let _ = workspace;
@@ -398,7 +397,7 @@ impl Rundr {
                     let info = Space { name: workspace.name.clone(), repo: workspace.repo.clone(), branch: workspace.branch.clone(), away_minutes };
                     let ctx = AppContext { dir: PathBuf::from(&workspace.directory), allowlist, request: Value::Null, agent: Value::Null };
                     let result = work::prepare(&begin, info, Rc::new(ctx), now);
-                    queue.push_back(Input::Prepared { ticket, now: self.autos_now(), result });
+                    queue.push_back(Input::Prepared { ticket, now: rundr_feature_automations_ui::autos_now(self), result });
                 } else {
                     self.auto_prepare(ticket, workspace, begin, allowlist, away_minutes, now);
                 }
@@ -443,6 +442,6 @@ impl Rundr {
         }
         let Some(a) = self.automations.as_ref() else { return };
         let Some(workspace) = a.key_of.get(&space).cloned() else { return };
-        self.auto_run(vec![Input::PersonTyped { workspace, terminal: address, now: self.autos_now() }]);
+        self.auto_run(vec![Input::PersonTyped { workspace, terminal: address, now: rundr_feature_automations_ui::autos_now(self) }]);
     }
 }

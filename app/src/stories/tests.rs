@@ -25,7 +25,7 @@ fn the_order_file_is_the_list_of_stories_in_order() {
 fn every_scene_a_story_starts_from_is_there() {
     for s in all() {
         if let Some(scene) = s.from {
-            assert!(crate::scenes::SCENES.iter().any(|(n, _)| *n == scene), "{} starts from {scene}", s.name);
+            assert!(crate::scenes::table().iter().any(|(n, _)| *n == scene), "{} starts from {scene}", s.name);
         }
     }
 }
