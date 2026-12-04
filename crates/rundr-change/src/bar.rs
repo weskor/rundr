@@ -25,7 +25,7 @@ pub const GAP: f32 = 8.0;
 /// What a bar holds that can give way, and what each level of it is (0 is the richest; a piece with no level of that number is not asked to go there).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Id {
-    /// The mode switch: 0 the three tabs in words with their counts (`Overview · Walkthrough 2/4 · Review 4`), 1 the tabs in words alone, 2 three icons with tooltips. Its level is
+    /// The mode switch: 0 the three tabs in words with their counts (`Review 4 · Walkthrough 2/4 · Overview`), 1 the tabs in words alone, 2 three icons with tooltips. Its level is
     /// [`switch_form`]'s, not a step of an order.
     Switch,
     /// Review: the faint counts that are buttons ("5 open", "2 notes"): 0 shown, 1 gone (items of the menu).

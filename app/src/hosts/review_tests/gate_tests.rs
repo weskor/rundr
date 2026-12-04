@@ -91,7 +91,7 @@ fn passing_through_review_to_a_failing_check_leaves_no_file_viewed_and_at_most_t
     let mut s = scene("journey-checks", "change-overview");
     let mut tx = Tx::default();
     assert_eq!(s.changes["sp1"].mode, Mode::Overview);
-    keys(&mut s, &mut tx, &["2"]);
+    keys(&mut s, &mut tx, &["1"]);
     assert_eq!(s.changes["sp1"].mode, Mode::Review);
     s.change_visible("sp1", 0..9);
     for t in [1.0, 1.0 + dwell, 3.0] {
@@ -105,7 +105,7 @@ fn passing_through_review_to_a_failing_check_leaves_no_file_viewed_and_at_most_t
     let t = s.changes["sp1"].total();
     assert_eq!((t.lines_seen, t.files_viewed, t.hunks_viewed), (0, 0, 0), "not one line: Review was in front and nothing moved in it");
     // With one movement on the way the lines in sight are seen, and still no file is viewed.
-    keys(&mut s, &mut tx, &["2"]);
+    keys(&mut s, &mut tx, &["1"]);
     s.change_visible("sp1", 0..9);
     keys(&mut s, &mut tx, &["j"]);
     for t in [30.0, 30.0 + dwell] {

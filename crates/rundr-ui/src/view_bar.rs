@@ -1,5 +1,5 @@
-//! The mode switch of the Changes view's bar: Overview, Walkthrough and Review, in the three forms the bar gives it as the panel narrows (`rundr_change::bar::Id::Switch`): the
-//! three tabs in words with their counts, the three tabs in words, and three icons in one group with a tooltip each (the keys `3`, `1` and `2` are in them). The anatomy is
+//! The mode switch of the Changes view's bar: Review, Walkthrough and Overview, in the three forms the bar gives it as the panel narrows (`rundr_change::bar::Id::Switch`): the
+//! three tabs in words with their counts, the three tabs in words, and three icons in one group with a tooltip each (the keys `1`, `2` and `3` are in them). The anatomy is
 //! OpenCode's tab: 28 tall, 6 pt corners, 10 pt of padding; the active one on `layer2` and in the medium weight, the others quiet; a count after a name is muted. The icon form is
 //! a segmented control: a 96 pt `layer1` track, the half that is on in `layer2` (the other pairs of the bar light theirs in `bg_base`, which in a group of three would read as two disabled halves and a hole).
 //!
@@ -18,7 +18,7 @@ pub struct Item {
     /// What follows the name when the bar has the room: `2/4`, `7`.
     pub count: Option<String>,
     pub glyph: &'static Icon,
-    /// The tooltip, with the key: `Review (2)`.
+    /// The tooltip, with the key: `Review (1)`.
     pub tip: &'static str,
     pub active: bool,
     pub enabled: bool,

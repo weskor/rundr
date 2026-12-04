@@ -31,9 +31,9 @@ fn items(v: Option<&ChangeView>, mode: Mode) -> Vec<Item> {
     let (walk_name, walk) = rundr_feature_walkthrough::states::tab(v);
     let item = |mode_name: &'static str, name: &str, count: Option<String>, glyph, tip, active, enabled| Item { mode: mode_name, name: name.to_owned(), count, glyph, tip, active, enabled };
     vec![
+        item("review", "Review", files.map(|n| n.to_string()), &ic::REVIEW, "Review (1)", mode == Mode::Review, !empty),
+        item("walkthrough", walk_name, walk, &rundr_ui::icons::PLAY, "Walkthrough (2)", mode == Mode::Walkthrough, !empty),
         item("overview", "Overview", None, &ic::BULLET_LIST, "Overview (3)", mode == Mode::Overview, true),
-        item("walkthrough", walk_name, walk, &rundr_ui::icons::PLAY, "Walkthrough (1)", mode == Mode::Walkthrough, !empty),
-        item("review", "Review", files.map(|n| n.to_string()), &ic::REVIEW, "Review (2)", mode == Mode::Review, !empty),
     ]
 }
 
