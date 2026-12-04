@@ -321,7 +321,6 @@ pub fn set_by_hand(list: Vec<(String, String)>) -> bool {
 mod tests {
     use super::*;
 
-
     #[test]
     fn unknown_arguments_are_rejected_for_every_command() {
         for c in all() {

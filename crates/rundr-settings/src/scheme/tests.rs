@@ -213,7 +213,8 @@ fn the_store_keeps_a_copy_that_outlives_its_source() {
     let s = store::read_source(&source, &env).unwrap();
     assert_eq!(s.name, "Solarized Dark");
     assert!(s.is_single());
-    assert_eq!(store::save(&s).unwrap(), "Solarized Dark");
+    let saved = store::save(&s).unwrap();
+    assert_eq!((saved.name.as_str(), saved.replaced), ("Solarized Dark", false));
     std::fs::remove_file(&source).unwrap();
     assert_eq!(store::load("Solarized Dark").unwrap(), s, "the source moved; the copy works");
     assert_eq!(store::list(), vec!["Solarized Dark".to_owned()]);
@@ -224,6 +225,36 @@ fn the_store_keeps_a_copy_that_outlives_its_source() {
     // A broken file is refused whole.
     std::fs::write(home.join("terminal-colors/Bad.json"), "{ not json").unwrap();
     assert!(error(store::load("Bad")).contains("not a colour scheme file"));
+}
+
+/// Harm: a scheme listed that cannot be loaded, and one import silently taking the place of another.
+#[test]
+fn the_store_lists_only_what_load_can_load_and_says_when_an_import_replaces_another() {
+    let home = Tmp::new("scheme-store-names");
+    crate::set_test_home(home.to_path_buf());
+    let mut scheme = Scheme { name: "a:b".into(), light: None, dark: Some(ghostty::parse_theme(MOCHA).unwrap()) };
+    let first = store::save(&scheme).unwrap();
+    assert_eq!((first.name.as_str(), first.replaced), ("a_b", false));
+    // Another source whose name cleans to the same file: the import says it replaced one.
+    scheme.name = "a/b".into();
+    let second = store::save(&scheme).unwrap();
+    assert_eq!((second.name.as_str(), second.replaced), ("a_b", true));
+    // A file dropped in by hand under a name `load` would clean into another is not offered.
+    std::fs::write(home.join("terminal-colors/c:d.json"), scheme.to_json()).unwrap();
+    assert_eq!(store::list(), vec!["a_b".to_owned()]);
+    assert!(error(store::load("c:d")).contains("cannot be read"), "it could not be loaded");
+    assert!(store::load("a_b").is_ok());
+}
+
+#[test]
+fn a_source_file_over_the_cap_is_refused_unread() {
+    let home = Tmp::new("scheme-cap");
+    let big = home.join("big.itermcolors");
+    std::fs::write(&big, vec![b' '; (1 << 20) + 1]).unwrap();
+    assert!(error(store::read_source(&big, &Env { home: home.to_path_buf(), ..Env::default() })).contains("is not a colour scheme file"));
+    let link = home.join("zero.conf");
+    std::os::unix::fs::symlink("/dev/zero", &link).unwrap();
+    assert!(error(store::read_source(&link, &Env { home: home.to_path_buf(), ..Env::default() })).contains("is not a colour scheme file"), "a device is not a file");
 }
 
 #[test]

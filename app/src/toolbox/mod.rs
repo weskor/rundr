@@ -7,7 +7,6 @@
 //!
 //! Adapted from OpenCode (Rune): `surfaces/glitch` (the rewind host), `features/tips`, `features/dictation` and `crates/hex-client` (`THIRD_PARTY_NOTICES.md`).
 
-
 use crate::state::Rundr;
 use rune::{KeyEvent, Tx};
 

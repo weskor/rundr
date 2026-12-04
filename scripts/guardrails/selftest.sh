@@ -1411,6 +1411,16 @@ EOF
 run machines
 fails "machines: a phase flag in a feature crate is counted like one in app/src" "NEW .*crates/features/loader/src/lib.rs"
 
+clean_tree
+put crates/rundr-core/src/held.rs <<'EOF'
+pub struct Held {
+    started: bool,
+    pub armed: bool,
+}
+EOF
+run machines
+fails "machines: a phase flag in rundr-core is counted like one in app/src" "NEW .*crates/rundr-core/src/held.rs: 2 phase flags"
+
 # ---- arch -------------------------------------------------------------------------------------------------------------------------------
 
 # arch_meta name=dep,dep[:kind] ... : writes arch-meta.json, a `cargo metadata --no-deps` of the five crates of the arch tree with these normal dependencies

@@ -102,7 +102,6 @@ fn sends(w: &World) -> Vec<rundr_core::fake::SendCall> {
     w.fake.sends()
 }
 
-
 fn agent_of(w: &World, address: &str) -> rundr_automations::ask::Agent {
     w.s.ask_agents("sp1").into_iter().chain(w.s.ask_agents("sp2")).find(|a| a.address == address).expect("an agent")
 }

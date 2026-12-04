@@ -199,6 +199,11 @@ pub fn version() -> u64 {
     CHOSEN.with_borrow(|c| c.version)
 }
 
+/// Something the terminals are coloured from changed beside the theme (a terminal colour scheme came into force or went): the version moves, so the window restyles them.
+pub fn terminals_recoloured() {
+    CHOSEN.with_borrow_mut(|c| c.version += 1);
+}
+
 /// Hands the theme in force to this thread's `opencode_ui::themes` (it keeps it per thread) when it has changed.
 fn sync() {
     let version = version();

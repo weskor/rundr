@@ -435,3 +435,11 @@ fn a_persons_old_keys_file_loads_and_shows_in_the_editor_and_a_file_that_does_no
     assert_eq!(std::fs::read_to_string(home.join("keys.json")).unwrap(), "{ nope", "left alone");
 }
 
+#[test]
+fn loading_a_terminal_colour_scheme_leaves_settings_json_byte_for_byte_as_it_was() {
+    let mut s = crate::change::tests::state("colours-load");
+    let (file, hand) = (crate::change::tests::home("colours-load").join("settings.json"), "{\n\t\"terminal_colors\"   :\"Mocha\",\n  \"somebody_elses_key\": [1,   2],\n\"font_size\":13}");
+    std::fs::write(&file, hand).unwrap();
+    rundr_feature_settings::colours::apply(&mut s, "Mocha", Err(rundr_settings::scheme::Problem("gone".into())));
+    assert_eq!(std::fs::read_to_string(file).unwrap(), hand, "written when a scheme is picked, not when one is loaded");
+}

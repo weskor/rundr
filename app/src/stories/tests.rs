@@ -30,7 +30,6 @@ fn every_scene_a_story_starts_from_is_there() {
     }
 }
 
-
 #[test]
 fn a_name_that_is_not_a_story_is_refused_with_the_way_to_the_list() {
     let argv = |a: &[&str]| a.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();

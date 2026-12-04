@@ -124,7 +124,6 @@ pub fn tell_again(s: &mut Rundr) {
     let _ = s.change_tell_notes_open(None);
 }
 
-
 // ---- what came of the notes sent to an agent ---------------------------------------------------------------------------------------------------
 
 use rundr_automations::sendrec::{End, Kind as SendKind, Record, Seed, State};

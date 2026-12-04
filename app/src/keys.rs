@@ -18,8 +18,6 @@
 //! (`gg`, `]c`) are `change::keys`'s and are not remappable. Where the view has the keyboard its unmodified keys win over
 //! `global`'s; with a modifier held, `global` wins.
 
-
-
 #[cfg(target_os = "macos")]
 const DEFAULTS: &str = include_str!("../assets/keys.macos.json");
 #[cfg(not(target_os = "macos"))]

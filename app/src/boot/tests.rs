@@ -19,7 +19,6 @@ fn a_snapshot_keeps_no_terminal_contents() {
     assert!(!text.contains("screen"), "nor a field for one");
 }
 
-
 // ---- keys before the core's layout is in -----------------------------------------------------------------------------------------------------------------------------------------------
 
 fn no_state() -> Rundr {

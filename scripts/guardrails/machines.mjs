@@ -60,7 +60,7 @@ for (const file of files()) {
   if (/\benum\s+Event\b/.test(bare) && /\bfn\s+step\s*\(/.test(bare) && !listed.has(file)) {
     report.error(`${file}: looks like a state machine (an \`enum Event\` and a \`fn step\`) and is not in ${LIST}: list it with its transition-table test`);
   }
-  if (file.startsWith("app/src/") || file.startsWith("crates/features/") || file.startsWith("crates/rundr-change/")) {
+  if (file.startsWith("app/src/") || file.startsWith("crates/features/") || file.startsWith("crates/rundr-change/") || file.startsWith("crates/rundr-core/")) {
     const lineOf = lineIndex(src);
     const hits = [...bare.matchAll(FLAG)];
     if (hits.length) {
@@ -100,7 +100,7 @@ const NOTES = {
   "app/src/requests/details.rs": "request details: forced and running, as the watcher's slots (convert with the watcher)",
   "app/src/requests/discussion.rs": "request discussions: forced and running, as the watcher's slots (convert with the watcher)",
   "crates/features/settings/src/lib.rs": "Page.open: whether the page is shown; its machines hear Leave (leave)",
-  "app/src/spaces.rs": "the sidebar's held new spaces: started and a wake armed (leave: a debounce)",
+  "crates/rundr-core/src/spaces.rs": "the sidebar's held new spaces: started and a wake armed (leave: a debounce)",
   "app/src/speech/mod.rs": "speech: the utterance's playing and the sticky failed latch (convert with playback)",
   "app/src/toolbox/dictation/mod.rs": "dictation: the OS check beside its machine (convert)",
   "crates/features/worktree/src/model.rs": "a fact about a checkout (uncommitted changes), not a phase (leave)",
@@ -110,7 +110,7 @@ const left = ratchet(report, {
   found: flagged,
   file: FLAGS,
   unit: "phase flags",
-  header: `# path | phase flags | the behaviour: the bool fields in a phase's name (pending, loading, running, checking, ...) left in non-test code of app/src. They are the inventory's\n# flag-encoded behaviours that are not machines yet. A new one fails; a conversion lowers its file's number: scripts/guardrails.sh machines --update.`,
+  header: `# path | phase flags | the behaviour: the bool fields in a phase's name (pending, loading, running, checking, ...) left in non-test code of app/src, crates/features, crates/rundr-change and crates/rundr-core. They are the inventory's\n# flag-encoded behaviours that are not machines yet. A new one fails; a conversion lowers its file's number: scripts/guardrails.sh machines --update.`,
   noteFor: (key) => NOTES[key] ?? "(name the behaviour)",
 });
 const total = [...flagged.values()].reduce((n, f) => n + f.count, 0);

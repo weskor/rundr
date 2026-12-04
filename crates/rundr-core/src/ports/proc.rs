@@ -51,12 +51,13 @@ fn address(hex: &str) -> Option<IpAddr> {
     }
 }
 
-/// A process: its pid, its parent's and its `comm`.
+/// A process: its pid, its parent's, its `comm` and when it started (clock ticks after boot: with the pid, what names one process and not a later one that got the number).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Process {
     pub pid: u32,
     pub parent: u32,
     pub name: String,
+    pub start: Option<u64>,
 }
 
 /// `/proc/<pid>/stat`: `pid (comm) state ppid ...`. The name may hold spaces and parentheses, so it ends at the last `)`.
@@ -65,7 +66,9 @@ pub fn parse_stat(text: &str) -> Option<Process> {
     let pid = text.get(..open)?.trim().parse().ok()?;
     let mut rest = text.get(close + 1..)?.split_whitespace();
     let (_state, parent) = (rest.next()?, rest.next()?.parse().ok()?);
-    Some(Process { pid, parent, name: text.get(open + 1..close)?.to_owned() })
+    // `starttime` is field 22 of the line; `state` (field 3) and `ppid` (field 4) are read, so it is the 18th after them.
+    let start = rest.nth(17).and_then(|s| s.parse().ok());
+    Some(Process { pid, parent, name: text.get(open + 1..close)?.to_owned(), start })
 }
 
 /// The inode of a `/proc/<pid>/fd` link that is a socket (`socket:[12345]`).
@@ -76,6 +79,7 @@ pub fn socket_inode(link: &str) -> Option<u64> {
 /// The processes read, by pid, and who is whose child.
 pub struct Procs {
     names: HashMap<u32, String>,
+    starts: HashMap<u32, Option<u64>>,
     children: HashMap<u32, Vec<u32>>,
 }
 
@@ -85,7 +89,13 @@ impl Procs {
         for p in &all {
             children.entry(p.parent).or_default().push(p.pid);
         }
-        Procs { names: all.into_iter().map(|p| (p.pid, p.name)).collect(), children }
+        let starts = all.iter().map(|p| (p.pid, p.start)).collect();
+        Procs { names: all.into_iter().map(|p| (p.pid, p.name)).collect(), starts, children }
+    }
+
+    /// When `pid` started, as read with the list.
+    pub fn start(&self, pid: u32) -> Option<u64> {
+        self.starts.get(&pid).copied().flatten()
     }
 
     /// `root` and every process that descends from it, each once; none for a pid that is not running.
@@ -137,6 +147,17 @@ fn held_sockets(pid: u32) -> Vec<u64> {
     dir.flatten().filter_map(|e| socket_inode(std::fs::read_link(e.path()).ok()?.to_str()?)).collect()
 }
 
+/// What `read` found of a process that started at `start` (as the list read it), unless the start time read again now differs: the pid then names another process (the number was
+/// reused between the list and the look at its sockets), whose sockets are nobody's of this terminal.
+fn same_process(start: Option<u64>, read: impl FnOnce() -> Vec<u64>, start_now: impl FnOnce() -> Option<u64>) -> Vec<u64> {
+    let held = read();
+    if start == start_now() { held } else { Vec::new() }
+}
+
+fn start_now(pid: u32) -> Option<u64> {
+    parse_stat(&std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?)?.start
+}
+
 /// The listening ports of each root's tree. A root of 0 (no pid) has none.
 pub fn probe(roots: &[(String, u32)]) -> Vec<(String, Vec<Port>)> {
     let listeners = read_listeners();
@@ -146,7 +167,7 @@ pub fn probe(roots: &[(String, u32)]) -> Vec<(String, Vec<Port>)> {
         .iter()
         .map(|(key, root)| {
             let ports = match &procs {
-                Some(procs) if *root != 0 => attribute(procs, *root, |pid| held.entry(pid).or_insert_with(|| held_sockets(pid)).clone(), &listeners),
+                Some(procs) if *root != 0 => attribute(procs, *root, |pid| held.entry(pid).or_insert_with(|| same_process(procs.start(pid), || held_sockets(pid), || start_now(pid))).clone(), &listeners),
                 _ => Vec::new(),
             };
             (key.clone(), ports)
@@ -206,6 +227,21 @@ mod tests {
     }
 
     #[test]
+    fn a_stat_line_has_its_start_time_after_boot_and_one_that_is_too_short_has_none() {
+        let line = "4242 (a b) S 4100 4242 4100 34816 4242 4194304 1 0 0 0 0 0 0 0 20 0 1 0 987654 1000 100";
+        assert_eq!(parse_stat(line).unwrap().start, Some(987654));
+        assert_eq!(parse_stat("4242 (x) S 4100 4242").unwrap().start, None);
+    }
+
+    /// Harm: a pid that was reused between the list of processes and the look at its sockets is another process, and its ports are not this terminal's.
+    #[test]
+    fn the_sockets_of_a_pid_that_changed_process_while_they_were_read_are_dropped() {
+        assert_eq!(same_process(Some(500), || vec![5001], || Some(500)), [5001], "the same process, read twice");
+        assert!(same_process(Some(500), || vec![5001], || Some(731)).is_empty(), "another process got the pid");
+        assert!(same_process(Some(500), || vec![5001], || None).is_empty(), "it ended while its sockets were read");
+    }
+
+    #[test]
     fn only_a_socket_link_has_an_inode() {
         assert_eq!(socket_inode("socket:[5001]"), Some(5001));
         for not in ["pipe:[5001]", "anon_inode:[eventpoll]", "/dev/null", "socket:[x]", "socket:[5001", ""] {
@@ -214,7 +250,7 @@ mod tests {
     }
 
     fn procs() -> Procs {
-        let p = |pid, parent, name: &str| Process { pid, parent, name: name.to_owned() };
+        let p = |pid, parent, name: &str| Process { pid, parent, name: name.to_owned(), start: Some(u64::from(pid) * 10) };
         // 100 is a terminal's shell: it started 101 (a dev server), which started 102 (a worker), and 103 which ended its own child. 200 is another terminal's shell, 300 is not
         // in either (a daemon, adopted by init), and 400's parent is 400 (a loop in the table the kernel never makes, but a pid read late may seem to make).
         Procs::new(vec![p(1, 0, "init"), p(100, 1, "bash"), p(101, 100, "vite"), p(102, 101, "node"), p(103, 100, "sh"), p(200, 1, "bash"), p(201, 200, "ruby"), p(300, 1, "postgres"), p(400, 400, "odd")])

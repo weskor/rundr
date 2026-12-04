@@ -76,7 +76,6 @@ impl Icons {
     }
 }
 
-
 // ---- the interface icons OpenCode's set has no equivalent of --------------------------------------------------------
 //
 // Every interface icon with an equivalent in OpenCode's set (`rune_theme_opencode::icons`) is drawn from it, at the call

@@ -122,16 +122,21 @@ pub fn sync<H: PageHost + Effects>(s: &mut H) {
 }
 
 fn loaded<H: PageHost + Effects>(s: &mut H, ticket: u64, name: &str, read: Result<Scheme, Problem>) {
-    if s.page().colours.ticket != ticket {
-        return;
+    if s.page().colours.ticket == ticket {
+        apply(s, name, read);
     }
+}
+
+/// Puts what a read of the scheme `name` came to in force; the window restyles the terminals when it sees the theme's version move. It never writes `settings.json`: that is written when the person picks a scheme
+/// (`settings_changed`), not each time one is loaded (at every start, after every reload of the file from outside).
+pub fn apply<H: PageHost + Effects>(s: &mut H, name: &str, read: Result<Scheme, Problem>) {
     let applied = Applied::of(name, read);
     if let Some(why) = &applied.notice {
         s.toast("Terminal colours", why, true);
     }
     s.page_mut().colours.notice = applied.notice;
     scheme::set_active(applied.scheme);
-    Effects::write_settings(s);
+    theme::terminals_recoloured();
 }
 
 /// Reads the imported schemes and whether there is a Ghostty config: when the page opens.
@@ -160,9 +165,9 @@ fn import<H: PageHost + Effects>(s: &mut H, read: impl FnOnce(&ghostty::Env) -> 
     Effects::spawn(s, "rundr-terminal-colours-import", Box::new(move |post| {
         let done = read(&ghostty::Env::current()).and_then(|scheme| store::save(&scheme));
         post(Box::new(move |s: &mut H, _tx: &mut Tx| match done {
-            Ok(name) => {
+            Ok(store::Saved { name, replaced }) => {
                 let c = &mut s.page_mut().colours;
-                c.notice = None;
+                c.notice = replaced.then(|| format!("The scheme imported as \u{201c}{name}\u{201d} before was replaced."));
                 if !c.saved.contains(&name) {
                     c.saved.push(name.clone());
                     c.saved.sort_by_key(|n| n.to_lowercase());

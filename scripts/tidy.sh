@@ -15,7 +15,10 @@
 #     `target/`). Of the units that link one (`bin-`, `test-`, `example-`, `bench-` in `.fingerprint`) the newest `--keep` per name and kind stay, whatever their age; the rest go with
 #     their files in `deps/` and `examples/`. Libraries are not touched by this rule: removing one in use would rebuild all that depends on it, a binary costs only its own link
 # All of it is rebuilt by the next build (a missing output makes cargo's fingerprint stale: nothing is left half-fresh), so the cost of tidying is a longer next build, never a wrong one.
-# Never while cargo uses the folder: every `.cargo-lock` under `target/` must be free (`flock`, else `lsof`; with neither the script refuses); `--yes` checks again right before it removes.
+# Never while cargo uses the folder: every `.cargo-lock` under `target/` must be free (`flock`, else `lsof`; with neither the script refuses). `--yes` takes each lock (`flock -n`) and holds
+# them until it has finished removing, so a cargo that starts meanwhile waits; one that cannot be taken stops the script before anything goes. Where there is no `flock` (macOS) the lock
+# can only be looked at (`lsof`), not held: a build that starts during the removal is not kept out.
+# The older-builds rule reads file times with GNU `find -printf`; where `find` has none (macOS, BSD) the script says the rule is skipped and does not apply it.
 # On a filesystem mounted `noatime` the age is the modification time alone, and a dependency built long ago looks unused: the script says so; `--days` is then the knob.
 set -u
 cd "$(dirname "${BASH_SOURCE[0]}")/.." || exit 2
@@ -38,6 +41,8 @@ win=$((days * 1440))
 work=$(mktemp -d /var/tmp/rundr-tidy.XXXXXX) || exit 2
 trap 'rm -rf "$work"' EXIT
 : >"$work/profile"; : >"$work/incr"; : >"$work/unit"; : >"$work/deps"; : >"$work/old"
+# Whether this `find` has GNU's -printf (the older-builds rule needs it).
+if find . -maxdepth 0 -printf '' >/dev/null 2>&1; then has_printf=1; else has_printf=0; fi
 # fresh <dir>: some file in it was read or written inside the window
 fresh() { [ -n "$(find "$1" \( -type f -o -type l \) \( -mmin -"$win" -o -amin -"$win" \) -print -quit 2>/dev/null)" ]; }
 
@@ -94,7 +99,7 @@ while read -r fp; do
   done
   [ -d "$p/deps" ] && find "$p/deps" -maxdepth 1 -mindepth 1 -type f -mmin +"$win" -amin +"$win" 2>/dev/null >>"$work/deps"
   # Older builds of one binary: per name and kind, all but the newest `keep` units that link an executable.
-  if [ "$keep" -gt 0 ]; then
+  if [ "$keep" -gt 0 ] && [ "$has_printf" = 1 ]; then
     find "$p/.fingerprint" -mindepth 2 -maxdepth 2 -type f -name '*.json' -printf '%T@ %h %f\n' 2>/dev/null |
       awk '{ kind = $3; sub(/\.json$/, "", kind); if (kind !~ /^(bin|test|example|bench)-/) next
              if (!($2 in at) || $1 > at[$2]) at[$2] = $1; if (!($2 in k) || kind < k[$2]) k[$2] = kind }
@@ -121,6 +126,9 @@ human() { awk -v k="$1" 'BEGIN { split("KiB MiB GiB TiB", u, " "); i = 1; while 
 
 total=$(du -sk target 2>/dev/null | awk '{print $1}')
 echo "tidy: target/ is $(human "${total:-0}"); the window is $days day(s) (a build that has not read or written an artefact since)"
+if [ "$keep" -gt 0 ] && [ "$has_printf" = 0 ]; then
+  echo "tidy: note: this find has no -printf (not GNU find), so the rule for older builds of one binary is skipped"
+fi
 atime_kept || echo "tidy: note: this filesystem is mounted noatime, so the age is the modification time alone and a dependency built long ago counts as unused"
 sum=0
 for row in "profile|whole folders of target/" "incr|incremental folders" "unit|fingerprint and build folders of crates" "deps|files in deps/" "old|older builds of one binary (beyond $keep)"; do
@@ -144,6 +152,18 @@ if [ "$yes" = 0 ]; then
   exit 0
 fi
 [ "$sum" -gt 0 ] || { echo "tidy: nothing to remove"; exit 0; }
+
+# Hold every `.cargo-lock` until the removal is done (the files stay open on descriptors 20 and up); one that cannot be taken stops the script before anything goes.
+if command -v flock >/dev/null 2>&1; then
+  fd=19
+  while read -r lock; do
+    fd=$((fd + 1))
+    if ! eval "exec $fd>>\"\$lock\"" 2>/dev/null || ! flock -n "$fd"; then
+      echo "tidy: cannot take the lock $lock (cargo is using it); nothing removed; try again when it is done" >&2
+      exit 3
+    fi
+  done < <(find target -maxdepth 3 -name .cargo-lock -type f 2>/dev/null)
+fi
 
 # Only a path under target/ is removed, by an explicit check on each.
 removed=0
