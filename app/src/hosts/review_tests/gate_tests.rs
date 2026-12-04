@@ -52,6 +52,36 @@ fn each_of_the_movement_keys_starts_the_dwell_and_not_before() {
     }
 }
 
+/// A scroll inside one file does not ask the view to run again (`tree::follow_moves`), so the dwell has only the poll and the wake it asks for. The
+/// lines that were being watched and left the view are never seen, though their time comes while nothing has drawn since; the lines scrolled to are
+/// seen once they have stayed, counted from the first poll that finds them in view.
+#[test]
+fn lines_scrolled_away_are_not_seen_and_the_lines_scrolled_to_are_with_nothing_running_the_view_again() {
+    use rundr_change::rows::Row;
+    let dwell = crate::change::seams::line_secs();
+    let mut s = reading("scroll-dwell");
+    let mut tx = Tx::default();
+    let (here, there) = (0..9usize, 9..15usize);
+    let changed = |s: &Rundr, rows: std::ops::Range<usize>| {
+        let v = &s.changes["sp1"];
+        v.body.rows[rows].iter().filter(|row| matches!(**row, Row::Line { f, h, i } if v.unseen(f, h, i))).count() as u32
+    };
+    let (first, second) = (changed(&s, here), changed(&s, there.clone()));
+    assert!(first > 0 && second > 0, "both screenfuls hold changed lines: {first} and {second}");
+    keys(&mut s, &mut tx, &["j"]);
+    s.poll_change_at(1.0, &mut tx);
+    assert_eq!(s.changes["sp1"].next_due(dwell), Some(1.0 + dwell), "the first screenful is being watched");
+    // Half the dwell later the wheel takes it away. No frame follows: the next poll is the wake the last one asked for.
+    assert!(!s.change_visible("sp1", there), "the same file is followed, so the view is not asked to run again");
+    s.poll_change_at(1.0 + dwell, &mut tx);
+    assert_eq!(seen(&s), 0, "the lines whose time came had left the view");
+    assert_eq!(s.changes["sp1"].next_due(dwell), Some(1.0 + 2.0 * dwell), "the lines scrolled to are watched from this poll, and it has their time to wake at");
+    s.poll_change_at(1.0 + 2.0 * dwell - 0.001, &mut tx);
+    assert_eq!(seen(&s), 0, "not before they stayed");
+    s.poll_change_at(1.0 + 2.0 * dwell, &mut tx);
+    assert_eq!(seen(&s), second, "only the lines scrolled to");
+}
+
 /// The audit's journey 4: from the Overview to Review and, at once, a press on the header's failing checks that goes back. Review was in front for a moment and
 /// the sidebar went from 0/27 to 23/27 lines, with every file ticked. Now nothing is seen without a movement, no file is ever viewed by looking, and a
 /// movement in between sees at most what was in sight.

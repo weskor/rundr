@@ -6,35 +6,15 @@
 //! what OpenCode's finds and ranks it the same. Before anything is typed the commands last run come first, under "Recent".
 
 use rundr_ui::widgets::keycaps;
+use rundr_ui::palette_list::{Entry, Line, List, Pick, rows_for};
 use rundr_ui::quick_open::{LIST_MAX, SEARCH_ROW, WIDTH, place};
 use crate::overlay::machine::Kind;
 use crate::state::Rundr;
-use opencode_search::fuzzysort::{self, Target};
 use opencode_ui::palette::Pal;
 use opencode_ui::popover::{self, LIST, Opt};
 use opencode_ui::style::UI;
 use rune::{Color, El, Key, KeyEvent, TextEdit, Tx, row, text};
 use rune_kit::{Keybind, Kit};
-
-/// What choosing an entry does.
-#[derive(Clone, Debug, PartialEq)]
-pub enum Pick {
-    /// An action string (`pane.split:right`).
-    Action(String),
-    Space(String),
-    Tab(String),
-    Agent(String),
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct Entry {
-    pub title: String,
-    /// The group it belongs to ("Command", "Space", "Tab", "Agent").
-    pub kind: &'static str,
-    /// What a command does in a few plain words (`palette_about`), shown on the lit row; empty where its name says it, and for the rest.
-    pub about: &'static str,
-    pub pick: Pick,
-}
 
 pub struct PaletteState {
     pub edit: TextEdit,
@@ -53,95 +33,10 @@ impl Default for PaletteState {
 /// How many commands the palette remembers as recent.
 const RECENT: usize = 5;
 
-/// The entries matching `query`, best first (the table's order for an empty query): OpenCode's fuzzysort over the titles.
-pub fn filter(entries: &[Entry], query: &str) -> Vec<usize> {
-    let query = query.trim();
-    if query.is_empty() {
-        return (0..entries.len()).collect();
-    }
-    let targets = targets_of(entries);
-    let objects: Vec<&[Target]> = targets.iter().map(|t| t.as_slice()).collect();
-    fuzzysort::go(query, &objects)
-}
-
-type Targets = std::rc::Rc<Vec<[Target; 1]>>;
-
-thread_local! {
-    /// The entries' titles as the matcher keeps them (lower-cased, split into words): made once for a list of entries, not on each keystroke.
-    static TARGETS: std::cell::RefCell<Option<(u64, Targets)>> = const { std::cell::RefCell::new(None) };
-}
-
-fn targets_of(entries: &[Entry]) -> Targets {
-    let version = hash_of(entries, "", &[]);
-    if let Some(kept) = TARGETS.with_borrow(|t| t.as_ref().filter(|(v, _)| *v == version).map(|(_, t)| t.clone())) {
-        return kept;
-    }
-    let made = std::rc::Rc::new(entries.iter().map(|e| [Target::new(&e.title)]).collect::<Vec<_>>());
-    TARGETS.with_borrow_mut(|t| *t = Some((version, made.clone())));
-    made
-}
-
-/// The group an entry is listed under.
-fn group_of(kind: &str) -> &'static str {
-    match kind {
-        "Command" => "Commands",
-        "Space" => "Spaces",
-        "Tab" => "Tabs",
-        "Setting" => "Settings",
-        _ => "Agents",
-    }
-}
-
-/// One listed row: the entry it is, and the group it is listed under.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Shown {
-    pub group: &'static str,
-    pub entry: usize,
-}
-
-/// The rows as listed. Typed: the matches, best first, grouped by the group of the best match of each and ranked within it. Empty: "Recent" (the commands last
-/// run, newest first, that are still commands), then each group in the table's order.
-pub fn visible(entries: &[Entry], query: &str, recent: &[String]) -> Vec<Shown> {
-    let typed = !query.trim().is_empty();
-    let mut rows: Vec<Shown> = Vec::new();
-    if !typed {
-        for action in recent {
-            if let Some(entry) = entries.iter().position(|e| matches!(&e.pick, Pick::Action(a) if a == action)) {
-                rows.push(Shown { group: "Recent", entry });
-            }
-        }
-    }
-    for entry in filter(entries, query) {
-        // The settings' rows are found by typing; an empty palette lists the commands, not forty rows of the page.
-        if !typed && entries[entry].kind == "Setting" {
-            continue;
-        }
-        let kept = !typed && rows.iter().any(|r| r.group == "Recent" && r.entry == entry);
-        if !kept {
-            rows.push(Shown { group: group_of(entries[entry].kind), entry });
-        }
-    }
-    // A group's rows together, the groups in the order their best row came.
-    let mut order: Vec<&'static str> = Vec::new();
-    for r in &rows {
-        if !order.contains(&r.group) {
-            order.push(r.group);
-        }
-    }
-    rows.sort_by_key(|r| order.iter().position(|g| *g == r.group));
-    rows
-}
-
-/// Everything the palette can run now.
-pub fn entries(s: &Rundr) -> Vec<Entry> {
-    let mut out: Vec<Entry> = crate::commands::palette_entries()
-        .into_iter()
-        .map(|(title, action)| {
-            let about = super::palette_about::about(&action);
-            Entry { title, kind: "Command", about, pick: Pick::Action(action) }
-        })
-        .collect();
+/// The entries of the spaces, the shown space's tabs and the agents: what a window changes while it runs.
+fn live(s: &Rundr) -> Vec<Entry> {
     let home = s.home();
+    let mut out: Vec<Entry> = Vec::with_capacity(s.model.spaces.len() + 8);
     for sp in &s.model.spaces {
         out.push(Entry { title: format!("Go to space {}", s.model.space_name(sp, &home)), kind: "Space", about: "", pick: Pick::Space(sp.id.clone()) });
     }
@@ -156,12 +51,53 @@ pub fn entries(s: &Rundr) -> Vec<Entry> {
         let space = s.model.pane_of(&a).and_then(|p| s.model.space_of(&p)).map(|sp| s.model.space_name(sp, &home)).unwrap_or_default();
         out.push(Entry { title: format!("Agent {name} \u{b7} {space}"), kind: "Agent", about: "", pick: Pick::Agent(a) });
     }
-    // A stress scene's own commands (`scenes::perf`): none in a window.
-    #[cfg(feature = "dev")]
-    out.extend((0..crate::scenes::perf::palette_extra()).map(|i| Entry { title: format!("Go to space {i}: project {}", i * 7 % 1013), kind: "Command", about: "", pick: Pick::Action("space.next".to_owned()) }));
-    // Every row of the Settings page, "Settings: <row>": it opens the page at the row, scrolled to it and lit.
-    out.extend(rundr_feature_settings::reveal::palette_entries::<crate::state::Rundr>().into_iter().map(|(title, action)| Entry { title, kind: "Setting", about: "", pick: Pick::Action(action) }));
     out
+}
+
+/// How many commands a stress scene adds to the palette (`scenes::perf`): none in a window.
+fn extra_commands() -> usize {
+    #[cfg(feature = "dev")]
+    return crate::scenes::perf::palette_extra();
+    #[cfg(not(feature = "dev"))]
+    0
+}
+
+/// The whole list: the commands (the table's, which a process makes once), what the window has now (`live`), the stress scene's commands, and every row of the Settings page,
+/// "Settings: <row>" (it opens the page at the row, scrolled to it and lit).
+fn assemble(live: Vec<Entry>, extra: usize) -> List {
+    let mut out: Vec<Entry> = crate::commands::palette_entries()
+        .into_iter()
+        .map(|(title, action)| {
+            let about = super::palette_about::about(&action);
+            Entry { title, kind: "Command", about, pick: Pick::Action(action) }
+        })
+        .collect();
+    let from = out.len();
+    out.extend(live);
+    let live = from..out.len();
+    out.extend((0..extra).map(|i| Entry { title: format!("Go to space {i}: project {}", i * 7 % 1013), kind: "Command", about: "", pick: Pick::Action("space.next".to_owned()) }));
+    out.extend(rundr_feature_settings::reveal::palette_entries::<crate::state::Rundr>().into_iter().map(|(title, action)| Entry { title, kind: "Setting", about: "", pick: Pick::Action(action) }));
+    List::new(out, live, extra)
+}
+
+thread_local! {
+    static KEPT: std::cell::RefCell<Option<std::rc::Rc<List>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Everything the palette can run now, the one list kept between frames. What a window changes is small (its spaces, the shown space's tabs, its agents); the commands and the
+/// Settings rows are a table of the build (a platform's rows are fixed for the process), and the stress scene's commands are one number. So a frame makes the entries of the first, and the
+/// list is made again only when they, or that number, differ from the ones it was made from: every field `live` reads (a name, an id, the order of the agents, a program's name) is in
+/// an entry it makes, and the comparison is of whole entries. A frame in which none changed gets the same `Rc` back.
+pub fn entries(s: &Rundr) -> std::rc::Rc<List> {
+    let (live, extra) = (live(s), extra_commands());
+    KEPT.with_borrow_mut(|kept| {
+        if let Some(list) = kept.as_ref().filter(|l| l.made_from(&live, extra)) {
+            return list.clone();
+        }
+        let list = std::rc::Rc::new(assemble(live, extra));
+        *kept = Some(list.clone());
+        list
+    })
 }
 
 impl Rundr {
@@ -188,8 +124,8 @@ impl Rundr {
         if self.palette.edit.is_composing() {
             return false;
         }
-        let all = entries(self);
-        let shown = visible(&all, &self.palette.edit.text, &self.ui.recent);
+        let rows = rows_for(entries(self), &self.palette.edit.text, &self.ui.recent);
+        let shown = &rows.shown;
         let active = self.palette.active.min(shown.len().saturating_sub(1));
         if ev.key == Key::Escape {
             self.cancel_overlay(Kind::Palette);
@@ -200,7 +136,7 @@ impl Rundr {
         }
         if ev.key == Key::Enter {
             if !tx.key_repeat() && let Some(r) = shown.get(active) {
-                let pick = all[r.entry].pick.clone();
+                let pick = rows.all[r.entry].pick.clone();
                 self.choose_palette(pick, tx);
             }
             return true;
@@ -255,65 +191,6 @@ fn entry(s: &Rundr, p: &Pal, k: &Kit, e: &Entry, n: usize, lit: bool) -> El {
     let pick = e.pick.clone();
     popover::option_tx::<Rundr>(p, LIST, opt, move |s: &mut Rundr, _tx: &mut Tx| s.palette.active = n, move |s: &mut Rundr, tx: &mut Tx| s.choose_palette(pick.clone(), tx))
         .fill(if lit { p.row_active } else { Color::TRANSPARENT })
-}
-
-/// One line of the list: a group's title, or the row `shown[n]`.
-#[derive(Clone, Copy)]
-enum Line {
-    Head(&'static str),
-    Row(usize),
-}
-
-/// What the palette lists for a query: the entries, the rows as listed and the lines they make, found once and kept while none of the three (the entries, the query, the recent commands) changes.
-/// Ranking every entry takes a few milliseconds when there are thousands, and nothing about a frame (a toast, a status, a hover) changes the answer.
-struct Rows {
-    all: Vec<Entry>,
-    shown: Vec<Shown>,
-    lines: Vec<Line>,
-    /// The height of the list with every line in.
-    height: f32,
-    /// Changes whenever the lines' keys do, so layout does not ask for each row's key again.
-    version: u64,
-}
-
-thread_local! {
-    static ROWS: std::cell::RefCell<Option<(u64, std::rc::Rc<Rows>)>> = const { std::cell::RefCell::new(None) };
-}
-
-fn hash_of(all: &[Entry], query: &str, recent: &[String]) -> u64 {
-    use std::hash::{Hash, Hasher};
-    let mut h = std::collections::hash_map::DefaultHasher::new();
-    query.trim().hash(&mut h);
-    recent.hash(&mut h);
-    for e in all {
-        e.title.hash(&mut h);
-        e.kind.hash(&mut h);
-    }
-    h.finish()
-}
-
-fn rows_for(all: Vec<Entry>, query: &str, recent: &[String]) -> std::rc::Rc<Rows> {
-    let version = hash_of(&all, query, recent);
-    if let Some(kept) = ROWS.with_borrow(|r| r.as_ref().filter(|(v, _)| *v == version).map(|(_, rows)| rows.clone())) {
-        return kept;
-    }
-    let shown = visible(&all, query, recent);
-    let mut lines = Vec::with_capacity(shown.len() + 4);
-    let mut group = "";
-    let mut height = 2.0 * LIST.inset;
-    for (n, r) in shown.iter().enumerate() {
-        if r.group != group {
-            group = r.group;
-            let top = if lines.is_empty() { (LIST.head - LIST.inset).max(0.0) } else { LIST.head };
-            height += top + popover::HEADER_H + if lines.is_empty() { 0.0 } else { LIST.row_gap };
-            lines.push(Line::Head(r.group));
-        }
-        height += LIST.row_h + if lines.is_empty() { 0.0 } else { LIST.row_gap };
-        lines.push(Line::Row(n));
-    }
-    let rows = std::rc::Rc::new(Rows { all, shown, lines, height, version });
-    ROWS.with_borrow_mut(|r| *r = Some((version, rows.clone())));
-    rows
 }
 
 pub fn build(s: &Rundr, k: &Kit, layer: &mut Vec<El>) {
@@ -389,41 +266,104 @@ pub fn build(s: &Rundr, k: &Kit, layer: &mut Vec<El>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rundr_ui::palette_list::visible;
 
-    fn entry(title: &str) -> Entry {
-        Entry { title: title.into(), kind: "Command", about: "", pick: Pick::Action(title.into()) }
+    // ---- the entries kept between frames, and the ranking narrowed ----------------------------------------------------------------------
+
+    fn no_state() -> Rundr {
+        unreachable!("the state under test is given")
     }
 
-    fn names<'a>(entries: &'a [Entry], q: &str) -> Vec<&'a str> {
-        filter(entries, q).into_iter().map(|i| entries[i].title.as_str()).collect()
+    /// A scene's state: the window as the scene leaves it, in a settings folder of its own.
+    fn scene(name: &str) -> (Rundr, rundr_testkit::tmp::Tmp) {
+        let home = rundr_testkit::tmp::Tmp::new(&format!("palette-{name}"));
+        rundr_settings::set_test_home(home.to_path_buf());
+        let app = rune::App::new(rune::AppSpec::new("test", (1.0, 1.0), no_state, crate::views::view));
+        let mut s = Rundr::new(crate::state::Host { handle: app.handle() });
+        let (_, build) = crate::scenes::table().iter().find(|(n, _)| *n == name).unwrap_or_else(|| panic!("no scene {name:?}"));
+        build(&mut s);
+        (s, home)
     }
 
-    // The order is `opencode-search`'s `fuzzysort` (fuzzysort 3.0.2: a match is scored by where its letters fall and how much of the title is left over, half of the
-    // extra length counts against it), so each expectation below was worked out from that scoring, and says where it differs from the old table-order scorer.
+    // A narrowed ranking that left out a match or ordered ties another way would list the wrong row first, with nothing to say so.
     #[test]
-    fn prefixes_beat_word_starts_beat_substrings_beat_letters_in_order() {
-        let entries = [entry("Close pane"), entry("Split right"), entry("New space"), entry("Zoom pane"), entry("Settings")];
-        // Both "Split right" and "New space" hold "sp" at the start of a word, and fuzzysort puts the shorter title first, so "New space" now comes before "Split right"
-        // (the old scorer put every prefix of the whole title before every word start). Either way, a person typing "sp" gets the two commands that have a word
-        // beginning with it, one row apart, and the one that only holds the letters in order ("Close pane") is below both.
-        assert_eq!(names(&entries, "sp"), ["New space", "Split right", "Close pane"], "word starts before letters in order, the shorter title first");
-        // The same, with "pane": both end in it at a word start, and the shorter title ("Zoom pane") is first; the old table order had `Close pane` first.
-        assert_eq!(names(&entries, "pane"), ["Zoom pane", "Close pane"]);
-        assert_eq!(names(&entries, "ttin"), ["Settings"], "inside a word");
-        assert_eq!(names(&entries, "zp"), ["Zoom pane"], "letters in order");
-        assert_eq!(names(&entries, "xyz"), Vec::<&str>::new());
-        assert_eq!(names(&entries, ""), ["Close pane", "Split right", "New space", "Zoom pane", "Settings"], "an empty query lists everything in the table's order");
+    fn a_query_ranked_from_the_last_ones_matches_is_the_full_ranking() {
+        let (s, _home) = scene("perf-palette");
+        let list = assemble(live(&s), extra_commands());
+        assert!(list.len() > 2_000, "the fixture is the stress scene's: {} entries", list.len());
+        fn chars(q: &str) -> Vec<&str> {
+            q.char_indices().map(|(i, c)| &q[..i + c.len_utf8()]).collect()
+        }
+        for query in ["go to space 9", "sp", "set th", "go to space 9: project 63", "  Go to  SPACE 1 ", "zqxj", "go\u{a0}to sp\u{e4}ce"] {
+            // Typing it letter by letter, then deleting it letter by letter: each answer is the full ranking of that start.
+            let prefixes = chars(query);
+            for (n, prefix) in prefixes.iter().chain(prefixes.iter().rev()).enumerate() {
+                if prefix.trim().is_empty() {
+                    assert_eq!(list.filter(prefix), (0..list.len()).collect::<Vec<_>>(), "an empty query is every entry");
+                } else {
+                    assert_eq!(list.filter(prefix), list.rank_all(prefix), "{query:?}: {prefix:?} (step {n})");
+                }
+            }
+            // The same again, from a list that has not seen the query: the first word's start ranks everything, the rest narrow it.
+            let fresh = assemble(live(&s), extra_commands());
+            for prefix in &prefixes {
+                if !prefix.trim().is_empty() {
+                    assert_eq!(fresh.filter(prefix), fresh.rank_all(prefix), "{query:?}: {prefix:?}, typed once");
+                }
+            }
+        }
+        // Changed in the middle, cleared, and typed again: the memory of the other query is not used.
+        let list = assemble(live(&s), extra_commands());
+        for query in ["go to space 9", "go to spce 9", "go to", "", "sp", "spa", "s", "sp", "xyz", "go", "go to space 99", "go to space 9"] {
+            let found = list.filter(query);
+            if query.is_empty() {
+                assert_eq!(found.len(), list.len());
+            } else {
+                assert_eq!(found, list.rank_all(query), "{query:?}");
+            }
+        }
+        let wide = list.filter("go");
+        let narrow = list.filter("go to space 9");
+        assert!(!narrow.is_empty() && narrow.len() < wide.len() && wide.len() > 2_000, "the chain narrows: {} then {}", wide.len(), narrow.len());
+        assert!(list.filter("zqxj").is_empty(), "a query that matches nothing");
     }
 
+    fn titles(list: &List) -> Vec<(String, Pick)> {
+        list.iter().map(|e| (e.title.clone(), e.pick.clone())).collect()
+    }
+
+    // A list that went on showing a renamed space or a closed tab would run the wrong command; one made again at every frame would be the cost this removed.
     #[test]
-    fn the_exact_title_is_first_then_titles_that_begin_with_it_then_the_ones_that_only_contain_it() {
-        assert_eq!(names(&[entry("Open settings"), entry("Settings page"), entry("Settings")], "settings"), ["Settings", "Settings page", "Open settings"]);
-        assert_eq!(names(&[entry("Open settings"), entry("Settings page"), entry("Settings")], "SETTINGS "), ["Settings", "Settings page", "Open settings"], "case and the edges do not matter");
+    fn the_list_is_made_again_when_a_space_tab_or_agent_changed_and_not_otherwise() {
+        type Change = fn(&mut Rundr);
+        let table: [(&str, Change, bool); 10] = [
+            ("nothing changed", |_| {}, false),
+            ("the row the keys are on", |s| s.palette.active = 1, false),
+            ("the recent commands", |s| s.ui.recent = vec!["tab.new".into()], false),
+            ("a space renamed", |s| s.model.spaces[0].name = "renamed".into(), true),
+            ("a tab added", |s| assert!(s.model.add_tab("sp1", rundr_core::model::Tab::new("tab9", "extra", "p9", "t9"))), true),
+            ("a tab closed", |s| assert!(!s.model.remove_tab("tab9").0.is_empty()), true),
+            ("an agent appears", |s| assert!(s.model.set_word("t1", Some("working".into()), Some("claude-code".into()), true)), true),
+            ("an agent's program is named otherwise", |s| s.live.get_mut("t1").expect("t1 is listed")["program"]["name"] = "omp".into(), true),
+            ("an agent goes", |s| assert!(s.model.set_word("t2", None, None, true)), true),
+            ("a second space", |s| s.model.add_space("sp2", "other", "/work/other", rundr_core::model::Tab::new("tab5", "main", "p5", "t5")), true),
+        ];
+        let (mut s, _home) = scene("palette");
+        for (what, change, rebuilt) in table {
+            let before = entries(&s);
+            change(&mut s);
+            let after = entries(&s);
+            assert_eq!(!std::rc::Rc::ptr_eq(&before, &after), rebuilt, "{what}: whether the list was made again");
+            let fresh = assemble(live(&s), extra_commands());
+            assert_eq!(titles(&after), titles(&fresh), "{what}: the list is what a fresh one is");
+            assert!(std::rc::Rc::ptr_eq(&after, &entries(&s)), "{what}: a second frame has the same list");
+            // The rows drawn are of that list, and a row's entry is the one listed in it: what is run is what was shown.
+            let rows = rows_for(after.clone(), "go to", &s.ui.recent);
+            assert!(std::rc::Rc::ptr_eq(&rows.all, &after), "{what}: the rows are of the list");
+            let drawn: Vec<(String, Pick)> = rows.shown.iter().map(|r| (rows.all[r.entry].title.clone(), rows.all[r.entry].pick.clone())).collect();
+            let expected: Vec<(String, Pick)> = visible(&fresh, "go to", &s.ui.recent).iter().map(|r| (fresh[r.entry].title.clone(), fresh[r.entry].pick.clone())).collect();
+            assert_eq!(drawn, expected, "{what}: the rows");
+        }
     }
-
-    // ---- drawn, in process --------------------------------------------------------------------------------------------------------------
-
-    
-    
 
 }

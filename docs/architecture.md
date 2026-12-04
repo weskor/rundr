@@ -287,8 +287,7 @@ frame-like work: allocations, strings, a tree walk, a sort), so a slower or busi
 for each frame) and **a frame costs the second lowest of its 5 runs**: the script is the same, so frame k is the same work in each, a preemption, a cold cache or a stepped clock only add time, and one run that came cheap (a first frame that skipped something) must not decide a scene's max. The p50, p95 and max
 are those of the frames so made, over the lowest calibration of the runs (`scripts/perf/report.mjs`). Twenty passes of the gate on a quiet machine moved every scene's p95 and max by under 2 % (the lowest of each
 run's own figures, which this replaced, moved them by up to 9 %: the calibration loop's own jitter and one preempted frame). The table's `margin` is how far the nearer of p95 and max is from its limit. A scene that cannot
-meet the target has a **ceiling** in the file with its reason: a ratchet that `--update` only lowers, and that is dropped when the scene meets the target. The ceilings now are `perf-palette` and
-`perf-review-unified`, each with why.
+meet the target has a **ceiling** in the file with its reason: a ratchet that `--update` only lowers, and that is dropped when the scene meets the target. No scene has one now.
 
 **How to run it.** `scripts/test.sh perf` (the same as `scripts/perf.sh`; `--no-build`, `--runs N`, `--out DIR`, one scene by name, `--startup-only`; `--update` lowers a budget, never raises one). It builds
 `--release` (about 30 s warm, 3 minutes cold), measures every stress scene in its own process with a temporary `RUNDR_HOME` and `TMPDIR`, no sound, no notification and no window, and prints a table. It takes about three

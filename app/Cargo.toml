@@ -46,8 +46,6 @@ rune-notify = { git = "https://github.com/anomalyco/rune", rev = "b649516825047b
 opencode-ui.workspace = true
 # Its popup menus and toasts keep their motion settings in this crate's `Knobs` (`change/host.rs`).
 rune-knobs.workspace = true
-# OpenCode's own fuzzy matcher (fuzzysort 3.0.2, ported line for line), the command palette's ranking (`views/palette.rs`).
-opencode-search.workspace = true
 opencode-code-view.workspace = true
 # The generated `ui` blocks of a walkthrough's prose, drawn as cards, lists and facts (`change/richview.rs`).
 rune-parts = { workspace = true, features = ["view"] }

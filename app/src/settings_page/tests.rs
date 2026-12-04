@@ -117,7 +117,8 @@ fn every_field_of_the_settings_has_a_row_and_every_row_names_fields_that_exist()
 
 #[test]
 fn every_row_of_the_page_is_in_the_palette_as_settings_and_its_name_and_opens_it() {
-    use crate::views::palette::{Pick, entries, visible};
+    use crate::views::palette::entries;
+    use rundr_ui::palette_list::{Pick, visible};
     let (rt, _home) = window_sized("palette-rows", (1280.0, 700.0), Section::Appearance);
     let all = entries(&rt.state);
     for e in registry().into_iter().filter(|e| (e.shown)()) {

@@ -14,11 +14,5 @@
     "idle_cpu_percent": 0.2,
     "idle_wakeups_per_s": 1
   },
-  "ceilings": {
-    "perf-palette": {
-      "p95": 18.225,
-      "max": 20.206,
-      "reason": "2,000 extra commands (a real palette lists about 250; not measured separately): every keystroke ranks them (about 1 ms, the targets are cached per entry list) and rune re-keys the virtual rows it shows (about 2 ms)."
-    }
-  }
+  "ceilings": {}
 }
