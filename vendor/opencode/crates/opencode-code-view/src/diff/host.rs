@@ -223,9 +223,34 @@ pub(crate) struct HostRows {
     pub(crate) bare: bool,
     /// Added to the file number in the rows' keys (`df<file + key_base>…`).
     pub(crate) key_base: usize,
+    /// Inside [`DiffDocState::batch`]: whether a setter asked for the rows to be built.
+    pub(crate) defer: Option<bool>,
+    /// How many times the rows were built.
+    pub(crate) rebuilds: u64,
 }
 
 impl DiffDocState {
+    /// Runs `f`, which may call any of the setters that change the rows (`set_gap_shown`, `set_collapsed`, `set_hidden_files`, `set_quiet`,
+    /// `set_signed`, `set_mode`, `reveal`, ...), and builds the rows once when it ends, if any of them asked. Each setter builds the whole doc on
+    /// its own, so a host that sets the folds of every range of a large change one by one builds it once per range. The rows are those of
+    /// before `f` until it ends: do not read them inside it. A `batch` inside a `batch` is part of the outer one.
+    pub fn batch<R>(&mut self, f: impl FnOnce(&mut Self) -> R) -> R {
+        if self.host.defer.is_some() {
+            return f(self);
+        }
+        self.host.defer = Some(false);
+        let out = f(self);
+        if self.host.defer.take() == Some(true) {
+            self.rebuild();
+        }
+        out
+    }
+
+    /// How many times the rows were built, by any setter that changes them.
+    pub fn rebuilds(&self) -> u64 {
+        self.host.rebuilds
+    }
+
     /// A doc of the hunks' lines alone, with no separators (an excerpt of a walkthrough), whose rows' keys count files from `key_base`. Set before the
     /// first rows are used; True when this changed the rows.
     pub fn set_bare(&mut self, key_base: usize) -> bool {

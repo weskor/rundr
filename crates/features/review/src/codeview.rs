@@ -21,7 +21,7 @@ use rundr_change::rows::Row;
 use opencode_code_view::diff::{DiffDocState, Quiet, RowLoc};
 use opencode_ui::palette::Pal;
 use rune::Tx;
-use rune_kit::diff::{DiffMode, LineKind, Side};
+use rune_kit::diff::{DiffMode, FileDiff, LineKind, Side};
 use rundr_explain::whitespace::Ws;
 use std::collections::{HashMap, HashSet};
 
@@ -203,8 +203,10 @@ impl<V: ReviewViews> CodeviewExt for Change<V> {
         let mut changed = false;
         let fp = fingerprint(self.body.diff.files());
         let files_changed = fp != self.views.review_mut().files_fp;
+        // A change of files and what follows from it (the folds and the rest) build the doc's rows once, in the plan.
+        let mut new_files = None;
         if files_changed {
-            self.views.review_mut().doc.set_files(self.body.diff.files().to_vec());
+            new_files = Some(self.body.diff.files().to_vec());
             self.views.review_mut().files_fp = fp;
             let (mut by_new, mut by_old) = (HashMap::new(), HashMap::new());
             for (f, file) in self.body.diff.files().iter().enumerate() {
@@ -229,22 +231,19 @@ impl<V: ReviewViews> CodeviewExt for Change<V> {
         if self.views.review_mut().rows_seen != self.body.rows_rev {
             self.views.review_mut().rows_seen = self.body.rows_rev;
             let mode = if self.drawn_split() { DiffMode::Split } else { DiffMode::Unified };
-            self.views.review_mut().doc.set_mode(mode);
-            self.views.review_mut().doc.set_wrap(self.body.wrap);
-            for f in 0..self.body.diff.files().len() {
-                self.views.review_mut().doc.set_collapsed(f, self.body.diff.collapsed(f));
-                for gap in 0..=self.body.diff.files()[f].hunks.len() {
-                    let (top, bottom) = self.body.reveals.get(f, gap);
-                    self.views.review_mut().doc.set_gap_shown(f, gap, top, bottom);
-                }
-            }
+            let files = self.body.diff.files();
+            let plan = DocPlan {
+                files: new_files.take(),
+                mode,
+                wrap: self.body.wrap,
+                collapsed: (0..files.len()).map(|f| self.body.diff.collapsed(f)).collect(),
+                shown: files.iter().enumerate().map(|(f, file)| (0..=file.hunks.len()).map(|gap| self.body.reveals.get(f, gap)).collect()).collect(),
+                hidden: self.hidden_files().into_iter().map(|f| f as usize).collect(),
+                quiet: self.code_quiet(),
+                signed: self.code_signed(),
+            };
             self.views.review_mut().index = self.body.rows.iter().enumerate().map(|(i, r)| (*r, i)).collect();
-            let hidden = self.hidden_files().into_iter().map(|f| f as usize).collect();
-            self.views.review_mut().doc.set_hidden_files(hidden);
-            let quiet = self.code_quiet();
-            self.views.review_mut().doc.set_quiet(quiet);
-            let signed = self.code_signed();
-            self.views.review_mut().doc.set_signed(signed);
+            plan.apply(&mut self.views.review_mut().doc);
             let mut under: HashMap<(u32, u32, u32), Vec<Row>> = HashMap::new();
             let inserts = self.inserts();
             // A card hangs under its line; under a line that is not a row (the removed half of a whitespace-only pair) it hangs under the line it is drawn with.
@@ -322,5 +321,102 @@ impl<V: ReviewViews> CodeviewExt for Change<V> {
             Side::New => self.views.review().by_new.get(&(f, n)).copied(),
             Side::Old => self.views.review().by_old.get(&(f, n)).copied(),
         }
+    }
+}
+
+/// What the model asks of the code view's doc when its rows changed: the layout, which files are folded, how many lines each separator shows at
+/// its two ends, and what the host draws other than the lines as they are.
+struct DocPlan {
+    /// New files for the doc, which the rest is then set over.
+    files: Option<Vec<FileDiff>>,
+    mode: DiffMode,
+    wrap: bool,
+    /// By file.
+    collapsed: Vec<bool>,
+    /// By file, then by gap: the lines shown under the hunk above and over the hunk below.
+    shown: Vec<Vec<(u32, u32)>>,
+    hidden: HashSet<usize>,
+    quiet: Quiet,
+    signed: HashSet<(usize, usize)>,
+}
+
+impl DocPlan {
+    /// Sets all of it, building the doc's rows once however much of it differs from what the doc holds (a setter builds them on its own: a change of
+    /// a large change has thousands of separators, and each of them is the whole doc).
+    fn apply(self, doc: &mut DiffDocState) {
+        doc.batch(|doc| {
+            if let Some(files) = self.files {
+                doc.set_files(files);
+            }
+            doc.set_mode(self.mode);
+            doc.set_wrap(self.wrap);
+            for (f, shown) in self.shown.into_iter().enumerate() {
+                doc.set_collapsed(f, self.collapsed[f]);
+                for (gap, (top, bottom)) in shown.into_iter().enumerate() {
+                    doc.set_gap_shown(f, gap, top, bottom);
+                }
+            }
+            doc.set_hidden_files(self.hidden);
+            doc.set_quiet(self.quiet);
+            doc.set_signed(self.signed);
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rune_kit::diff::parse;
+
+    /// A patch of `files` files with `hunks` hunks of two changed lines each, far enough apart to have a separator between them.
+    fn patch(files: usize, hunks: usize) -> String {
+        let mut out = String::new();
+        for f in 0..files {
+            out += &format!("diff --git a/f{f}.rs b/f{f}.rs\nindex 1111111..2222222 100644\n--- a/f{f}.rs\n+++ b/f{f}.rs\n");
+            for h in 0..hunks {
+                let at = 1 + h * 100;
+                out += &format!("@@ -{at},3 +{at},3 @@\n keep\n-old\n+new\n keep\n");
+            }
+        }
+        out
+    }
+
+    fn plan(doc: &DiffDocState, open: u32) -> DocPlan {
+        let files = doc.files();
+        DocPlan {
+            files: None,
+            mode: DiffMode::Split,
+            wrap: false,
+            collapsed: (0..files.len()).map(|f| f % 3 == 0).collect(),
+            shown: files.iter().map(|file| (0..=file.hunks.len()).map(|_| (open, open)).collect()).collect(),
+            hidden: (0..files.len()).filter(|f| f % 5 == 0).collect(),
+            quiet: Quiet::default(),
+            signed: (0..files.len()).map(|f| (f, 0)).collect(),
+        }
+    }
+
+    #[test]
+    fn a_change_of_every_file_and_range_builds_the_rows_once() {
+        let files = parse(&patch(120, 4));
+        let mut doc = DiffDocState::new(files);
+        let ranges: usize = doc.files().iter().map(|f| f.hunks.len() + 1).sum();
+        assert_eq!(ranges, 600);
+        let before = doc.rebuilds();
+        plan(&doc, 7).apply(&mut doc);
+        assert_eq!(doc.rebuilds() - before, 1, "one build for the mode, the folds, the hidden files and the signatures");
+        let before = doc.rebuilds();
+        let mut again = plan(&doc, 2);
+        again.files = Some(doc.files().to_vec());
+        again.apply(&mut doc);
+        assert_eq!(doc.rebuilds() - before, 1, "new files and the folds over them build once too");
+        assert_eq!(doc.gap_shown(1, 2), Some((2, 2)));
+        plan(&doc, 7).apply(&mut doc);
+        assert_eq!(doc.gap_shown(1, 2), Some((7, 7)), "the folds were set");
+        assert!(doc.file_row(0).is_none() && doc.file_row(1).is_some(), "the rows are those of the new plan: file 0 is hidden");
+        assert_eq!(doc.mode(), DiffMode::Split);
+        // The same again changes nothing and builds nothing.
+        let before = doc.rebuilds();
+        plan(&doc, 7).apply(&mut doc);
+        assert_eq!(doc.rebuilds(), before);
     }
 }

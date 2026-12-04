@@ -704,6 +704,12 @@ impl DiffDocState {
     }
 
     pub(super) fn rebuild(&mut self) {
+        // rundr's patch: inside `batch` the rows are built once, when it ends.
+        if let Some(dirty) = &mut self.host.defer {
+            *dirty = true;
+            return;
+        }
+        self.host.rebuilds += 1;
         self.rev += 1;
         self.nav = None;
         let mut rows = Vec::new();
