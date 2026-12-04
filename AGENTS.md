@@ -44,7 +44,7 @@ A new command goes in the command table, the palette and the shortcut editor; a 
 | `scripts/look.sh <area>` | renders an area's scenes dark and light, headless, to a folder under /var/tmp: how a UI change is checked. `--changed`, `--all`, `--areas`; `--watch <area>` re-renders on each save | seconds |
 | `scripts/guardrails.sh [check]` | the static rules: tokens, layers, sizes, tables, machines, docs paths | ~5 s |
 | `scripts/vendor-opencode.sh --check` | `vendor/opencode/` still equals its pinned revision plus its patches; run when it changed | seconds |
-| `scripts/tidy.sh` | what the build folder holds that no build has used for 7 days (dry run; `--yes` removes it) | seconds |
+| `scripts/tidy.sh` | what the build folder holds that no build has used for 7 days, and older builds of each binary beyond the newest three (dry run; `--yes` removes it) | ~15 s |
 
 First build is several minutes (`cargo build -p rundr --features dev`); a rebuild after one edit is 5 to 7 s. Pass `-j N` to the scripts on a shared machine.
 

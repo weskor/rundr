@@ -46,7 +46,7 @@ compared by their bytes (`changed`, `new`, or "no render changed"); the folder i
 prints its errors and waits for the next save. Ctrl-C stops it.
 
 Other helpers for the loop: `scripts/test.sh changed` runs the fast tests of only the crates your diff touches and the crates that depend on them (it prints which and why; `--plan` only prints), and `scripts/tidy.sh` shows
-(dry run) what `target/` holds that no build has used for 7 days; `scripts/tidy.sh --yes` removes it (never while cargo is using the folder, never anything outside `target/`). `AGENTS.md` is the short map of the repository for
+(dry run) what `target/` holds that no build has used for 7 days, and every build of a test binary or the program beyond its newest three (cargo keeps them all: a week of work was 280 GiB of them); `scripts/tidy.sh --yes` removes it (never while cargo is using the folder, never anything outside `target/`). `AGENTS.md` is the short map of the repository for
 an agent or a person arriving cold. The workflows in `.github/workflows/` (`gate.yml`, `mac.yml`) do nothing until they are enabled: the comment at the top of each says how, and what it costs.
 
 What is tested is harm, loss and silent wrong answers: what the model may see and do, what is sent and posted, what is written and where, what a script may do, what is sent to a terminal, whether a
