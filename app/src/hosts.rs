@@ -6,6 +6,7 @@
 mod change;
 mod dialog;
 mod dictation;
+mod ports;
 mod automations;
 #[cfg(test)]
 mod automations_tests;
@@ -73,6 +74,7 @@ pub fn registry() -> &'static Registry {
         rundr_feature_rewind::register(&mut r);
         rundr_feature_tips::register(&mut r);
         rundr_feature_dictation::register(&mut r);
+        rundr_feature_ports::register(&mut r);
         rundr_feature_overview::register(&mut r);
         rundr_feature_walkthrough::register(&mut r);
         rundr_feature_review::register(&mut r);

@@ -812,7 +812,7 @@ impl Rundr {
                 self.focus_agent(&addr);
             }
             // The tools of the window (`toolbox`): frame rewind, search in files (before the Files pane's own `files.*`), dictation.
-            "app.rewind" | "files.search" | "app.dictate" => {
+            "app.rewind" | "files.search" | "app.dictate" | "terminal.open-port" => {
                 if let Err(e) = crate::toolbox::run(self, name, tx) {
                     return self.fail(e);
                 }

@@ -300,7 +300,8 @@ fn header(s: &Rundr, k: &Kit, n: &Node, content: &Content, tab: &Tab, focused: b
         None => el().size(space::ICON, space::ICON),
     };
     let marked = shown_address(s, n, content).and_then(|address| held_strip(s, k, &id, address).or_else(|| s.sends.waiting_ticket(address).map(|_| waiting_strip(k, &id, address))).or_else(|| s.sends.marked(address).then(|| pane::sent(k, &id, "Sent"))));
-    let header = pane::header(k, &id, pane::lead(k, &id, program, movable, dragging), &title, focused, marked, actions)
+    let ports = shown_address(s, n, content).and_then(|address| rundr_feature_ports::chip(s, k, &id, address));
+    let header = pane::header(k, &id, pane::lead(k, &id, program, movable, dragging), &title, focused, marked.into_iter().chain(ports).collect(), actions)
         .on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.run("pane.focus", json!({ "pane": press_id }), tx))
         .on_secondary_press(move |s: &mut Rundr, press, tx: &mut Tx| crate::menus::pane_at(s, &context_id, [press.x, press.y], tx));
     if movable { crate::drag::pane(header.cursor(if dragging { Cursor::Grabbing } else { Cursor::Grab }), &drag_id) } else { header }

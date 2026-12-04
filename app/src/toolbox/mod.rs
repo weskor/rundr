@@ -18,6 +18,7 @@ pub struct Toolbox {
     pub tips: rundr_feature_tips::Tips,
     pub find: rundr_feature_find_files::search::Find,
     pub dictation: rundr_feature_dictation::Dictation,
+    pub ports: rundr_feature_ports::Ports,
     /// The story the window shows instead of itself (`--story NAME`, `stories`), by its name; none in a normal window.
     pub story: Option<&'static str>,
 }
@@ -32,6 +33,10 @@ pub fn run(s: &mut Rundr, name: &str, tx: &mut Tx) -> Result<(), String> {
         "files.search" => rundr_feature_find_files::search::open(s, tx),
         "app.dictate" => {
             rundr_feature_dictation::press(s, tx);
+            Ok(())
+        }
+        "terminal.open-port" => {
+            rundr_feature_ports::open_focused(s, tx);
             Ok(())
         }
         _ => Err(format!("unknown command {name:?}")),
@@ -58,7 +63,7 @@ pub fn poll(s: &mut Rundr, tx: &mut Tx) -> bool {
     let tips = rundr_feature_tips::poll(s, tx);
     let dictation = rundr_feature_dictation::poll(s, tx);
     rundr_feature_find_files::search::watch(s);
-    rewind || tips || dictation
+    rundr_feature_ports::poll(s, tx) || rewind || tips || dictation
 }
 
 /// The window is closing: what the tips counted of the time of use is kept.
@@ -70,4 +75,5 @@ pub fn quit(s: &mut Rundr) {
 /// The window was hidden or shown again.
 pub fn visibility(s: &mut Rundr, shown: bool) {
     s.toolbox.tips.set_shown(shown);
+    rundr_feature_ports::visibility(s, shown);
 }

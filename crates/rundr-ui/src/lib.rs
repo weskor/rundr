@@ -60,6 +60,7 @@ pub mod stale;
 pub mod story;
 pub mod tab_preview;
 pub mod theme;
+pub mod theme_menu;
 pub mod tokens;
 pub mod view_bar;
 pub mod widgets;

@@ -131,7 +131,7 @@ fn agent_row(cx: &Ctx, a: &Agent, label: &str, detail: Option<&str>, full: bool,
     let machine = a.address.split_once('/').map(|(m, _)| m.to_owned());
 
     let said = format!("{}{}", status, if status == "blocked" { ": needs you" } else { "" });
-    let tip = [Some(name.clone()), said_words, Some(said), age.map(|t| format!("{t} in this state")), machine.map(|m| format!("on {m}")), marked].into_iter().flatten().collect::<Vec<_>>().join("\n");
+    let tip = [Some(name.clone()), said_words, Some(said), age.map(|t| format!("{t} in this state")), machine.map(|m| format!("on {m}")), rundr_feature_ports::tip_line(s, &a.address), marked].into_iter().flatten().collect::<Vec<_>>().join("\n");
     let e = r.build(k).label(format!("{name} {status}")).on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.run("pane.focus", json!({ "pane": pane }), tx));
     let mut out = vec![agent_menu(rundr_ui::widgets::tip(e, &tip), a.address.clone())];
     out.extend(card);

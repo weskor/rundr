@@ -18,6 +18,7 @@ rundr-change | model | the Changes view's model: the change, what has been read 
 rundr-feature-open-in | feature | Open in: the editors, the launcher, the menu rows and the app.open_in command
 rundr-feature-worktree | feature | New worktree: what git says of the repository, the form, the run, the dialog and its view, the worktree.new command
 rundr-feature-tips | feature | Tips: the pacing of the tip cards (a machine over an injectable clock), the tips and their history
+rundr-feature-ports | feature | Ports: the TCP ports a terminal's programs listen on, the chip in the pane's header, the poll's machine (shown, hidden, one look at a time) and the rule of two looks
 rundr-feature-dictation | feature | Dictation: hold to talk through the Hex app, the machine, the mic and where the words go
 rundr-feature-rewind | feature | Rewind: the frame recorder and its scrubber, the folders it writes, Send and Save
 rundr-feature-find-files | feature | Search in files: the dialog over one space's folder, its state, the search it starts and its view

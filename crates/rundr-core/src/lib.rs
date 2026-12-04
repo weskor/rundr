@@ -78,6 +78,7 @@ pub mod spaces;
 pub mod narrow;
 pub mod nav;
 pub mod model;
+pub mod ports;
 pub mod process_cwd;
 pub mod programs;
 pub mod spawn;

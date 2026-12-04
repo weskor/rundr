@@ -25,6 +25,7 @@ rundr-feature-open-in.workspace = true
 rundr-feature-worktree.workspace = true
 rundr-feature-tips.workspace = true
 rundr-feature-side.workspace = true
+rundr-feature-ports.workspace = true
 rundr-feature-dictation.workspace = true
 rundr-feature-rewind.workspace = true
 rundr-feature-find-files.workspace = true

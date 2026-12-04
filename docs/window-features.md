@@ -854,6 +854,24 @@ slow start or a failure. A locally running core answers in milliseconds, so the 
 core has answered: a placeholder is left out of the document and of the saved window (`mirror::Document::capture`, `boot::Snapshot::capture`; tests in `starts_tests.rs`), so herdr-app never sees half a pane. Two quick presses are two panes in the order pressed, each with its own request, whichever answers first.
 Pictures: `scripts/look.sh terminal` (`term-starting`, `term-still-starting`, `term-start-failed`, dark and light).
 
+### Ports: what a terminal listens on
+
+A dev server an agent started is on :5173, and nothing said so. A pane's header now carries a quiet chip, **`localhost:5173`**, for the TCP ports its terminal's programs listen on (`crates/features/ports`, the finding in `crates/rundr-core/src/ports.rs`). Several ports: the first and **`+2`**.
+
+| What | How |
+|---|---|
+| Press the chip | One port: `http://localhost:5173` opens in the browser (the window's opener, `Opener::open_url`). Several: a menu of them, **`5173 · vite`**, **`9229 · node`** (the program's name; a port bound to one other interface shows that address: `192.168.1.20:8080 · python3`), and a pick opens it |
+| Right press | A menu under the chip: **Open** each port, **Copy address** each (`localhost:5173`) |
+| Hover | The tooltip lists every port with its program. The tooltip of the agent's row in the sidebar lists them too ("Listening on …") |
+| Palette | **Open the port of this terminal…** (`terminal.open-port`, listed in the shortcut editor, no key by default): the only port opens, several are the menu under the focused pane's chip, none says so in a toast |
+| `0.0.0.0`, `::`, `127.0.0.1`, `::1` | All `localhost`; a port bound to both loopback and another interface is one entry, `localhost` |
+
+**Which ports.** Only sockets in the LISTEN state, held by a process of the terminal's own process tree: the pid the core's record of the terminal holds and every process that descends from it by parent. A port of an unrelated process (a database, another terminal's server, a daemon that left its shell) is never attributed to the pane; a terminal's tree is read, not the computer's listeners. Linux reads `/proc` (`/proc/net/tcp` and `tcp6`, state `0A`, matched by inode against `/proc/<pid>/fd/*`, and `/proc/*/stat` for the tree; no program is started). macOS asks `libproc` (`proc_listchildpids`, `proc_pidinfo`, `proc_pidfdinfo`): **it compiles for macOS (`scripts/mac.sh`) and has never run on a Mac**, and reads the few fields it needs at the offsets of `bsd/sys/proc_info.h` because `libc` has no `socket_fdinfo`. Windows finds nothing. **A terminal on another machine shows nothing** (no remote probing). Programs in a network namespace of their own are not seen (the socket table read is this one's).
+
+**When.** On a worker (`rundr-ports`, the host's `spawn_check`: a look that finds nothing new draws no frame), for the terminals of the space on screen only, at most every 2 s, and only while the window is shown (`on_visibility`): `crates/features/ports/src/poll.rs` is the machine (resting, looking, hidden, hidden with a look out; one look at a time; no timer of its own, the window's one-second poll is its clock), so a hidden window does no work. A port shows once **two looks in a row** found it and goes at the **first** that does not (`board.rs`: a test that binds a port for a second, an ephemeral listener, never flashes in a header). Terminals of other spaces show nothing, so a stale answer is never kept for them.
+
+**Where the chip is.** The pane's header, before the actions (`rundr_ui::pane::header`), always: no pane header is ever left out, so there is no second place (a tab) to carry it; the narrow window's pane switcher shows the header of the pane it shows. Pictures: `scripts/look.sh ports` (`ports-one`, `ports-several` with its menu open, `ports-context`, dark and light). Tests: the parsers and the tree (`crates/rundr-core/src/ports/proc.rs`: fixtures as strings, a port of an unrelated process never attributed, and the real kernel's answer for a socket this test holds), the two-looks rule and the poll's table (`crates/features/ports/src`).
+
 ### Quitting
 
 Quitting closes the window at once. What is the window's is written first on the UI thread (the saved window, `view.json`, `ui.json`, the notes and coverage, the first-quit notice's state); what is left (the last write of the layout to herdr-core, and the stop of an engine this window started when "Keep automations

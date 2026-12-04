@@ -17,8 +17,8 @@ pub const HEADER: f32 = space::H_SMALL;
 /// The size of the 7 by 7 status dot of a mark (OpenCode's `sections/row.rs`).
 const DOT: f32 = 7.0;
 
-/// The header: `lead` (the program's mark, 16 pt), the title, the strip of a message an automation holds for this agent ([`held`]) if there is one, and `actions` at the end. `id` is the pane's.
-pub fn header(k: &Kit, id: &str, lead: El, title: &str, focused: bool, held: Option<El>, actions: El) -> El {
+/// The header: `lead` (the program's mark, 16 pt), the title, `marks` (the strip of a message an automation holds for this agent, [`held`], if there is one, and the chip of the ports its terminal listens on), and `actions` at the end. `id` is the pane's.
+pub fn header(k: &Kit, id: &str, lead: El, title: &str, focused: bool, marks: Vec<El>, actions: El) -> El {
     let c = &k.c;
     let (font, ink) = if focused { (ty::UI_MED, c.text_base) } else { (ty::UI, c.text_faint) };
     motion::fade_group(row().key(format!("header-{id}")))
@@ -30,7 +30,7 @@ pub fn header(k: &Kit, id: &str, lead: El, title: &str, focused: bool, held: Opt
         .rule_bottom(c.border_base)
         .child(lead)
         .child(text(title.to_owned()).key(format!("title-{id}")).font(font).color(ink).truncate_fade().grow(1.0).shrink().min_w(0.0))
-        .children(held)
+        .children(marks)
         .child(actions)
 }
 
