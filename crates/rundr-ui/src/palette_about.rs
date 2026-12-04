@@ -1,7 +1,6 @@
 //! What the palette says about a command on its lit row: one short sentence in plain words, written for the person using the window. A command that is as plain
 //! as its name ("Next tab") has none. These are never the command table's help (`commands::Command::about`: arguments, defaults and literal values for the scripts
-//! that run the commands), so a command that is added has no description until it gets one here, and the palette shows only its name. The test
-//! `no_description_is_command_help` holds every row of every table to that.
+//! that run the commands), so a command that is added has no description until it gets one here, and the palette shows only its name.
 
 /// The description of each palette entry that has one, by the action it runs (`pane.split:right`).
 const ABOUT: &[(&str, &str)] = &[
@@ -142,11 +141,4 @@ const ABOUT: &[(&str, &str)] = &[
 /// The description of the palette entry that runs `action`, or `""` (the palette then shows the name alone).
 pub fn about(action: &str) -> &'static str {
     ABOUT.iter().find(|(a, _)| *a == action).map_or("", |(_, words)| words)
-}
-
-#[cfg(test)]
-mod tests {
-    
-    
-
 }

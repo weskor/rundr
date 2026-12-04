@@ -1,13 +1,13 @@
 //! The shortcut editor's model: every command with the keys it has now, and the changes a person makes to them, written to `keys.json` in the format
 //! `keys.rs` loads (herdr-app's key words, `none` to take a key off, a `change` key of several words for a sequence, `seq:<name>` for an act that has
 //! no command). Nothing here draws or touches the window: an [`Editor`] holds the person's file and the shipped keys, answers what the keys are, and
-//! refuses a change that would clash, would break the Changes view's grammar (one key, one meaning, in every mode: `rundr_settings::grammar`) or would not load.
+//! refuses a change that would clash, would break the Changes view's grammar (one key, one meaning, in every mode: `crate::grammar`) or would not load.
 //!
 //! The recording of a key press is adapted from `anomalyco/opencode-rune@be828df features/settings/src/pages/shortcuts.rs` (MIT): `chord_of` and the
 //! rule that a key a sequence starts with, or that starts with it, is refused.
 
-use rundr_settings::seq::{self as seq, Act};
-use rundr_settings::keys::{Action, Keymap, Section, is_sequence_token};
+use crate::seq::{self as seq, Act};
+use crate::keys::{Action, Keymap, Section, is_sequence_token};
 use rune::{Chord, ChordKey, ChordMod, Key, KeyEvent, KeyPlatform, Tx};
 use std::collections::BTreeMap;
 
@@ -184,7 +184,7 @@ pub fn stroke_of(ev: &KeyEvent, tx: &Tx) -> Option<Stroke> {
         // A shifted letter or symbol is its own key as the sequencer knows it (`G`), and Shift with the unshifted key as a chord.
         chord = chord.with(ChordMod::Shift);
     }
-    Some(Stroke { chord, token: rundr_settings::seq::token_of(ev) })
+    Some(Stroke { chord, token: crate::seq::token_of(ev) })
 }
 
 /// The shipped title of a command, in the palette's words; the fallbacks say what a key does when the palette has no entry for it.
@@ -192,7 +192,7 @@ pub fn title_of(action: &str) -> String {
     if let Some(act) = action.strip_prefix("seq:").and_then(Act::from_name) {
         return act.title().to_owned();
     }
-    if let Some((title, _)) = rundr_settings::keys::catalog().palette_entries().into_iter().find(|(_, a)| a == action) {
+    if let Some((title, _)) = crate::keys::catalog().palette_entries().into_iter().find(|(_, a)| a == action) {
         return title;
     }
     if let Some(act) = Act::of_command(action) {
@@ -312,7 +312,7 @@ fn seq_id(act: Act) -> String {
     act.command().map(str::to_owned).unwrap_or_else(|| format!("seq:{}", act.name().unwrap_or("?")))
 }
 
-fn key_of_binding(b: &rundr_settings::keys::Binding) -> Press {
+fn key_of_binding(b: &crate::keys::Binding) -> Press {
     Press { section: section_of(b.section), words: chord_words(&b.chord), label: b.chord.label(), sequence: false, canon: canon_chord(&b.chord) }
 }
 
@@ -346,7 +346,7 @@ impl Editor {
     /// An editor over the text of the person's keys file (empty: no file); an error where it does not read, which the person fixes by hand first.
     pub fn new(text: &str) -> Result<Editor, String> {
         let overrides = if text.trim().is_empty() { BTreeMap::new() } else { serde_json::from_str(text).map_err(|e| format!("keys.json does not read: {e}"))? };
-        Ok(Editor { overrides, defaults: rundr_settings::keys::catalog().defaults() })
+        Ok(Editor { overrides, defaults: crate::keys::catalog().defaults() })
     }
 
     /// What the file says now.
@@ -360,7 +360,7 @@ impl Editor {
 
     /// The keymap the file makes, and what is wrong with it.
     pub fn keymap(&self) -> (Keymap, Vec<String>) {
-        rundr_settings::keys::catalog().with_overrides(&self.text())
+        crate::keys::catalog().with_overrides(&self.text())
     }
 
     /// Every command with its keys, the unassigned too, by group and title.
@@ -435,8 +435,8 @@ impl Editor {
         if home == "global" && matches!(chord_words(&strokes[0].chord).as_str(), "escape") {
             return Err(Refusal::Said("Escape belongs to the window: it closes what is open".into()));
         }
-        if rundr_settings::keys::chord_of(rundr_settings::keys::ESCAPE_HATCH).is_ok_and(|c| c.same_keys(&strokes[0].chord, KeyPlatform::current()) && strokes.len() == 1) {
-            return Err(Refusal::Said(format!("{} is reserved for resetting rundr", rundr_settings::keys::ESCAPE_HATCH)));
+        if crate::keys::chord_of(crate::keys::ESCAPE_HATCH).is_ok_and(|c| c.same_keys(&strokes[0].chord, KeyPlatform::current()) && strokes.len() == 1) {
+            return Err(Refusal::Said(format!("{} is reserved for resetting rundr", crate::keys::ESCAPE_HATCH)));
         }
         // The key may be the one this row already has under another spelling: nothing to do.
         if let Some(own) = rows.iter().find(|r| r.id == id).and_then(|r| r.keys.iter().find(|k| same_press(k, &key)))
@@ -474,9 +474,9 @@ impl Editor {
             return Err(Refusal::Said(format!("{problem} ({wrote})")));
         }
         if home == "change" {
-            let (old_rows, new_rows) = (rundr_settings::grammar::rows(&before.keymap().0), rundr_settings::grammar::rows(&keymap));
-            let known: Vec<String> = rundr_settings::grammar::ambiguous(&old_rows).into_iter().map(|(k, _)| k).collect();
-            if let Some((bad, meanings)) = rundr_settings::grammar::ambiguous(&new_rows).into_iter().find(|(k, _)| !known.contains(k)) {
+            let (old_rows, new_rows) = (crate::grammar::rows(&before.keymap().0), crate::grammar::rows(&keymap));
+            let known: Vec<String> = crate::grammar::ambiguous(&old_rows).into_iter().map(|(k, _)| k).collect();
+            if let Some((bad, meanings)) = crate::grammar::ambiguous(&new_rows).into_iter().find(|(k, _)| !known.contains(k)) {
                 *self = before;
                 return Err(Refusal::Said(format!("{bad} would mean \u{201c}{}\u{201d} and \u{201c}{}\u{201d} in different modes: in the Changes view one key keeps one meaning in every mode", meanings[0], meanings[1])));
             }
@@ -559,7 +559,7 @@ fn canonical_of(section: &str, words: &str) -> String {
     if section == "change" && words.contains(' ') {
         return format!("seq {words}");
     }
-    match rundr_settings::keys::chord_of(words) {
+    match crate::keys::chord_of(words) {
         Ok(chord) => canon_chord(&chord),
         Err(_) => format!("raw {words}"),
     }
@@ -579,7 +579,7 @@ fn is_plain(chord: &Chord) -> bool {
 
 /// The sequencer's word for a key written as a keys-file chord, where it has one.
 fn token_of_words(words: &str) -> Option<String> {
-    let chord = rundr_settings::keys::chord_of(words).ok()?;
+    let chord = crate::keys::chord_of(words).ok()?;
     let mods = chord.mods_on(KeyPlatform::current());
     match chord.key() {
         ChordKey::Char(c) if mods.is_empty() => Some(c.to_string()),
@@ -614,8 +614,8 @@ pub fn rows_of(keymap: &Keymap, defaults: &Keymap) -> Vec<Row> {
         add(id, Group::Changes, Some(key_of_sequence(tokens)));
     }
     // Every command the palette lists that a key may run, bound or not (`Command::keyable`); and every act with a sequence.
-    for (_, action) in rundr_settings::keys::catalog().palette_entries() {
-        if rundr_settings::keys::catalog().keyable(&action) {
+    for (_, action) in crate::keys::catalog().palette_entries() {
+        if crate::keys::catalog().keyable(&action) {
             add(action.clone(), group_of(home_of(&action, defaults)), None);
         }
     }

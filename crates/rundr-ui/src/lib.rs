@@ -48,6 +48,7 @@ pub mod pane;
 pub mod post;
 pub mod preview;
 pub mod progress_row;
+pub mod palette_about;
 pub mod palette_list;
 pub mod quick_open;
 pub mod richview;

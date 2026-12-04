@@ -26,6 +26,9 @@ dialog-normal
 dialog-large
 dialog-tall
 palette
+palette-recording
+palette-clash
+palette-saved
 
 # Status
 status-dots

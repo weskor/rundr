@@ -5,12 +5,13 @@
 //! refused with the reason. What is chosen is written to `keys.json` (`keyedit`) and put to work at once. Layout after OpenCode's Shortcuts page
 //! (`features/settings/src/pages/shortcuts.rs`: the Idle, Saved and Recording states and the Stroke, Backspace and Escape events).
 
-use super::recorder::{self, At, Edit, Effect, Event, Line, Notice, State as Recorder};
+use rundr_settings::recorder::{self, At, Edit, Effect, Event, Line, Notice, State as Recorder, record_words};
 use rundr_settings::rows::{ROW_MIN};
-use crate::keyedit::{Editor, Group, MAX_STROKES, Press, Refusal, Row, Stroke, stroke_of};
+use rundr_settings::keyedit::{Editor, Group, Press, Row};
+use rundr_settings::keysave::{self, Keyed};
 use crate::*;
 use rundr_ui::widgets::keycaps;
-use rune::{El, Key, KeyEvent, TextEdit, Tx, col, row, text};
+use rune::{El, KeyEvent, TextEdit, Tx, col, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Keybind, Kit, TextInput};
 use rune_theme_opencode::icons as ic;
 
@@ -18,6 +19,8 @@ pub struct State {
     pub filter: TextEdit,
     /// What the page is doing about a key and what it says about the last change: one machine ([`recorder`]).
     pub recorder: Recorder,
+    /// The command palette's row recording a shortcut (`rebind`): the same machine, one more of it.
+    pub rebind: Recorder,
     /// The person's keys file as the editor holds it; read when the page opens and again when the file changes on disk ([`shortcuts_reload`]): a view reads nothing.
     pub editor: Option<Editor>,
     /// Why the keys file does not read, while it does not: the page says so and changes nothing.
@@ -26,7 +29,7 @@ pub struct State {
 
 impl Default for State {
     fn default() -> Self {
-        State { filter: TextEdit::new(""), recorder: Recorder::Idle, editor: None, problem: None }
+        State { filter: TextEdit::new(""), recorder: Recorder::Idle, rebind: Recorder::Idle, editor: None, problem: None }
     }
 }
 
@@ -67,70 +70,53 @@ pub fn shortcut_rows<H: PageView>(s: &mut H) -> Result<Vec<Row>, String> {
     Ok(keys_editor(s)?.rows())
 }
 
-/// Writes the editor's file and makes its keys the window's. False, with the window's keys as they were, where the file could not be written.
-pub fn keys_apply<H: PageView>(s: &mut H) -> bool {
-    let Some(editor) = s.page().shortcuts.editor.clone() else { return true };
-    let path = rundr_settings::file("keys.json");
-    let text = editor.text();
-    if editor.is_default() && !path.exists() {
-        // Nothing to keep: no file is made for a person who changed nothing (or changed it all back).
-    } else if !rundr_settings::write_atomic(&path, &text) {
-        return false;
-    }
-    let (keymap, problems) = editor.keymap();
-    s.set_keys(keymap, problems, rundr_settings::mtime(&path));
-    true
-}
 
-/// The recorder takes `event`; what it asks for is done here, and what that came to goes back to it.
-pub fn shortcut_event<H: PageView>(s: &mut H, event: Event, tx: &mut Tx) {
-    for effect in recorder::step(&mut s.page_mut().shortcuts.recorder, event) {
+/// The recorder takes `event`; what it asks for is done here, and what that came to goes back to it. `held` finds the recorder and the text field that must let go of the
+/// keyboard (the page's own: both rows are recorded by this one function, and edit one keys file through [`shortcut_edit`]); the command palette's search field is what
+/// takes the keys there, so it answers `None` and keeps them.
+pub fn recorder_event<H: PageView>(s: &mut H, event: Event, tx: &mut Tx, held: fn(&mut H) -> (&mut Recorder, Option<&mut TextEdit>)) {
+    for effect in recorder::step(held(s).0, event) {
         match effect {
             Effect::Blur => {
-                tx.blur();
-                s.page_mut().shortcuts.filter.focused = false;
+                if let Some(field) = held(s).1 {
+                    tx.blur();
+                    field.focused = false;
+                }
             }
             Effect::Edit(edit) => {
                 let came_to = shortcut_edit(s, edit);
-                shortcut_event(s, came_to, tx);
+                recorder_event(s, came_to, tx, held);
             }
         }
     }
 }
 
-/// Makes one edit of the keys file, writes it and puts it to work: what it came to. A file that cannot be written leaves the editor as it was, so the page
-/// never shows a key the window does not have.
+/// [`recorder_event`] for the Settings page's own row.
+pub fn shortcut_event<H: PageView>(s: &mut H, event: Event, tx: &mut Tx) {
+    recorder_event(s, event, tx, |s: &mut H| {
+        let page = &mut s.page_mut().shortcuts;
+        (&mut page.recorder, Some(&mut page.filter))
+    });
+}
+
+/// Makes one edit of the keys file, writes it and puts it to work: what it came to (`keysave::edit`, which the palette's rows use as well). A file that cannot be written
+/// leaves the editor as it was, so the page never shows a key the window does not have.
 pub fn shortcut_edit<H: PageView>(s: &mut H, edit: Edit) -> Event {
-    let at = match &edit {
-        Edit::Set { id, .. } | Edit::Remove { id, .. } | Edit::ResetOne { id } => At::Row(id.clone()),
-        Edit::ResetAll => At::Page,
-    };
     if edit == Edit::ResetAll {
         return shortcuts_reset_all(s);
     }
-    let before = match keys_editor(s) {
-        Ok(editor) => editor.clone(),
+    let at = keysave::at_of(&edit);
+    let editor = match keys_editor(s) {
+        Ok(editor) => editor,
         Err(why) => return Event::Declined { at, why },
     };
-    let editor = s.page_mut().shortcuts.editor.as_mut().expect("read just now");
-    let said = match edit {
-        Edit::Set { id, replacing, strokes, reassign } => match editor.set(&id, replacing.as_deref(), &strokes, reassign) {
-            Ok(said) => said,
-            Err(Refusal::Clash { title, key, .. }) => return Event::Clashed { title, key },
-            Err(Refusal::Said(why)) => return Event::Declined { at, why },
-        },
-        Edit::Remove { id, words } => {
-            editor.remove(&id, &words);
-            format!("{} has one key fewer", crate::keyedit::title_of(&id))
+    match keysave::edit(editor, edit) {
+        Ok((said, written)) => {
+            s.set_keys(written.keymap, written.problems, written.stamp);
+            Event::Applied { at, said }
         }
-        Edit::ResetOne { id } => editor.reset_one(&id),
-        Edit::ResetAll => unreachable!("handled above"),
-    };
-    if !keys_apply(s) {
-        s.page_mut().shortcuts.editor = Some(before);
-        return Event::Declined { at, why: "keys.json could not be written".into() };
+        Err(event) => event,
     }
-    Event::Applied { at, said }
 }
 
 /// Every key as shipped. The file it replaces is kept beside it (`keys.old-<time>.json`), and where that cannot be done nothing changes.
@@ -150,30 +136,15 @@ pub fn shortcuts_reset_all<H: PageView>(s: &mut H) -> Event {
 }
 
 
-/// Whether the strokes typed so far start a longer sequence of the Changes view: recording goes on for the next key.
-fn is_leader(strokes: &[Stroke]) -> bool {
-    let Some(tokens) = strokes.iter().map(|s| s.token.clone()).collect::<Option<Vec<String>>>() else { return false };
-    rundr_settings::seq::table().iter().any(|(seq, _)| seq.len() > tokens.len() && seq[..tokens.len()] == tokens[..])
-}
-
 /// A key while the page is recording: true when it was taken.
 pub fn key<H: PageView>(s: &mut H, ev: &KeyEvent, tx: &mut Tx) -> bool {
-    let Some((id, _, strokes)) = s.page().shortcuts.recorder.recording() else { return false };
-    let (id, mut typed) = (id.to_owned(), strokes.to_vec());
+    let keyed = keysave::key_event(&s.page().shortcuts.recorder, s.page().shortcuts.editor.as_ref(), ev, tx);
+    if keyed == Keyed::NotRecording {
+        return false;
+    }
     tx.instant();
-    let bare = !(ev.mods.cmd || ev.mods.ctrl || ev.mods.alt || ev.mods.shift || ev.mods.logo);
-    match &ev.key {
-        Key::Escape => shortcut_event(s, Event::Escape, tx),
-        Key::Backspace | Key::Delete if bare => shortcut_event(s, Event::Erase, tx),
-        Key::Enter if bare && !typed.is_empty() => shortcut_event(s, Event::Commit, tx),
-        Key::Modifier { .. } => {}
-        _ => {
-            let Some(stroke) = stroke_of(ev, tx) else { return true };
-            typed.push(stroke.clone());
-            let changes = shortcut_rows(s).ok().and_then(|rows| rows.into_iter().find(|r| r.id == id)).is_some_and(|r| r.group == Group::Changes);
-            let leader = changes && typed.len() < MAX_STROKES && is_leader(&typed);
-            shortcut_event(s, Event::Stroke { stroke, leader }, tx);
-        }
+    if let Keyed::Event(event) = keyed {
+        shortcut_event(s, event, tx);
     }
     true
 }
@@ -192,10 +163,6 @@ fn chip_words<H: PageView>(s: &H, id: &str, key: &Press) -> (String, bool) {
         Some((now, Some(replacing), strokes)) if now == id && replacing == key.words => (record_words(strokes), true),
         _ => (key.label.clone(), false),
     }
-}
-
-fn record_words(strokes: &[Stroke]) -> String {
-    if strokes.is_empty() { "Press keys\u{2026}".to_owned() } else { format!("{} \u{2026}", strokes.iter().map(|s| s.token.clone().unwrap_or_else(|| s.chord.label())).collect::<Vec<_>>().join(" ")) }
 }
 
 fn chip<H: PageView>(k: &Kit, key: String, label: String, words: String, on: bool, muted: bool, press: impl Fn(&mut H, &mut Tx) + 'static) -> El {
@@ -292,12 +259,8 @@ fn line_row(k: &Kit, key: &'static str, line: &Line) -> El {
 /// What the last change said, under its row.
 fn notice_row<H: PageView>(k: &Kit, notice: Notice<'_>) -> El {
     let c = &k.c;
-    let (words, ink) = match notice {
-        Notice::Said(Line::Done(words)) => (words.clone(), c.text_muted),
-        Notice::Said(Line::Failed(words)) => (words.clone(), c.danger.fg),
-        Notice::Why(words) => (words.to_owned(), c.danger.fg),
-        Notice::Clash { title, key } => (format!("{key} is already {title}. Give it to this command instead?"), c.danger.fg),
-    };
+    let (words, danger) = notice.words();
+    let ink = if danger { c.danger.fg } else { c.text_muted };
     let mut line = row().key("shortcut-notice").w_full().px(16.0).pb(10.0).gap(10.0).center_y().child(text(words).font(k.ty.small).color(ink).wrap().grow(1.0).shrink().min_w(0.0).key("shortcut-notice-text"));
     if matches!(notice, Notice::Clash { .. }) {
         line = line

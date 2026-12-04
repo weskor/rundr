@@ -5,7 +5,7 @@ crates/rundr-core/src/drag/mod.rs | crates/rundr-core/src/drag/table_tests.rs | 
 crates/features/tips/src/lib.rs | crates/features/tips/src/table_tests.rs | the tips' pacing (Phase and History)
 crates/features/dictation/src/machine.rs | crates/features/dictation/src/machine/table_tests.rs | dictation (Phase)
 crates/rundr-core/src/narrow.rs | crates/rundr-core/src/narrow_tests.rs | the narrow window and its sidebar drawer
-crates/features/settings/src/recorder.rs | crates/features/settings/src/recorder_tests.rs | the shortcut recorder and its line
+crates/rundr-settings/src/recorder.rs | crates/rundr-settings/src/recorder_tests.rs | the shortcut recorder and its line
 crates/features/settings/src/lit.rs | crates/features/settings/src/lit_tests.rs | the wash behind a revealed Settings row
 crates/features/settings/src/scroll.rs | crates/features/settings/src/scroll_tests.rs | the scroll the Settings page owes a row
 crates/rundr-change/src/notices/popover.rs | crates/rundr-change/src/notices/popover_tests.rs | the Changes view's notices popover

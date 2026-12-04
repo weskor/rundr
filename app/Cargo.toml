@@ -71,7 +71,7 @@ rundr-change = { workspace = true, features = ["test-support"] }
 # A developer build: what exists to measure the window and to look at it with, and nothing a person's build has. `cargo build --release -p rundr` has none of it (the fake core, `rundr-perf`, the
 # stress scenes and their fixtures, the frame-time overlay); `scripts/look.sh` and `scripts/perf.sh` build with it.
 [features]
-dev = ["dep:rundr-perf", "dep:procwatch", "rundr-ui/dev", "rundr-feature-settings/dev", "rundr-core/fake", "rundr-change/test-support", "rundr-automations/dev"]
+dev = ["dep:rundr-perf", "dep:procwatch", "rundr-ui/dev", "rundr-settings/dev", "rundr-core/fake", "rundr-change/test-support", "rundr-automations/dev"]
 
 # Narration speech (`src/speech`): the system's AVSpeechSynthesizer.
 [target.'cfg(target_os = "macos")'.dependencies]

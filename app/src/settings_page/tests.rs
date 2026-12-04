@@ -387,8 +387,8 @@ fn a_kind_that_is_off_does_not_notify_and_an_old_file_has_every_kind_on() {
 
 // ---- shortcuts -------------------------------------------------------------------------------------------------------------------------
 
-fn shortcut(id: &str) -> rundr_feature_settings::keyedit::Row {
-    rundr_feature_settings::keyedit::Editor::new(&std::fs::read_to_string(rundr_settings::file("keys.json")).unwrap_or_default()).unwrap().row(id).unwrap_or_else(|| panic!("no row {id}"))
+fn shortcut(id: &str) -> rundr_settings::keyedit::Row {
+    rundr_settings::keyedit::Editor::new(&std::fs::read_to_string(rundr_settings::file("keys.json")).unwrap_or_default()).unwrap().row(id).unwrap_or_else(|| panic!("no row {id}"))
 }
 
 fn ctrl_event(c: char, shift: bool) -> (Key, Mods) {

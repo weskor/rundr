@@ -10,7 +10,10 @@
 pub mod grammar;
 pub mod alerts;
 pub mod code_font;
+pub mod keyedit;
 pub mod keys;
+pub mod keysave;
+pub mod recorder;
 pub mod rendering;
 pub mod rows;
 pub mod scheme;

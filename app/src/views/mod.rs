@@ -10,7 +10,6 @@ pub mod failure;
 pub mod main_area;
 pub mod overlays;
 pub mod palette;
-mod palette_about;
 pub mod held_edit;
 pub mod queue;
 pub mod send_refused;

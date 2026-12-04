@@ -15,6 +15,8 @@ use opencode_ui::popover::{self, LIST, Opt};
 use opencode_ui::style::UI;
 use rune::{Color, El, Key, KeyEvent, TextEdit, Tx, row, text};
 use rune_kit::{Keybind, Kit};
+use rundr_feature_settings::rebind;
+use rundr_settings::recorder::record_words;
 
 pub struct PaletteState {
     pub edit: TextEdit,
@@ -27,6 +29,14 @@ impl Default for PaletteState {
         let mut edit = TextEdit::new("");
         edit.focused = true;
         PaletteState { edit, active: 0 }
+    }
+}
+
+/// The command an entry is, where a key may run it: the rows that are not commands (spaces, tabs, agents, Settings rows) have no shortcut to set.
+fn command_of(e: &Entry) -> Option<&str> {
+    match &e.pick {
+        Pick::Action(a) if e.kind == "Command" && rundr_settings::keys::catalog().keyable(a) => Some(a),
+        _ => None,
     }
 }
 
@@ -68,7 +78,7 @@ fn assemble(live: Vec<Entry>, extra: usize) -> List {
     let mut out: Vec<Entry> = crate::commands::palette_entries()
         .into_iter()
         .map(|(title, action)| {
-            let about = super::palette_about::about(&action);
+            let about = rundr_ui::palette_about::about(&action);
             Entry { title, kind: "Command", about, pick: Pick::Action(action) }
         })
         .collect();
@@ -127,6 +137,11 @@ impl Rundr {
         let rows = rows_for(entries(self), &self.palette.edit.text, &self.ui.recent);
         let shown = &rows.shown;
         let active = self.palette.active.min(shown.len().saturating_sub(1));
+        let lit = shown.get(active).map(|r| &rows.all[r.entry]);
+        let lit_action = lit.and_then(command_of).map(str::to_owned);
+        if rebind::rebind_key(self, ev, lit_action.as_deref(), tx) {
+            return true;
+        }
         if ev.key == Key::Escape {
             self.cancel_overlay(Kind::Palette);
             return true;
@@ -174,19 +189,26 @@ fn row_key(n: usize) -> String {
     format!("palette-row-{n}")
 }
 
-/// One row: the command's name, what it does after it (muted, on the lit row only, so the list stays as quiet as OpenCode's), its keys as caps at the end.
+/// One row: the command's name, what it does after it (muted, on the lit row only, so the list stays as quiet as OpenCode's), its keys as caps at the end. A command's lit row has
+/// "Set shortcut" before its keys; while its key is being recorded the keys give way to what is typed and how to stop.
 fn entry(s: &Rundr, p: &Pal, k: &Kit, e: &Entry, n: usize, lit: bool) -> El {
-    let action = match &e.pick {
-        Pick::Action(a) => Some(a.as_str()),
-        _ => None,
-    };
+    let action = command_of(e);
+    let recording = action.and_then(|a| s.page.shortcuts.rebind.recording().filter(|(id, _, _)| *id == a));
     let mut opt = Opt::new(row_key(n), e.title.clone()).role("option").active(lit);
-    if lit && !e.about.is_empty() {
+    if lit && !e.about.is_empty() && recording.is_none() {
         // At most 280 wide, so the name is never what is squeezed: the description gives way to it.
         opt = opt.after(text(e.about).key("about").font(UI).color(p.muted).shrink().min_w(0.0).max_w(280.0).truncate());
     }
-    if let Some(label) = action.and_then(|a| s.keymap.label_for(a)) {
-        opt = opt.trailing(Keybind::new(&keycaps(&label)).build(k).key("keys"));
+    if let Some((_, _, strokes)) = recording {
+        opt = opt.trailing(text(format!("{}  Esc to cancel", record_words(strokes))).key("recording").font(UI).color(p.text).shrink().min_w(0.0).truncate());
+    } else {
+        if let (true, Some(a)) = (lit, action) {
+            let a = a.to_owned();
+            opt = opt.trailing(rundr_ui::buttons::text_button(p, "set-shortcut", "Set shortcut", false).on_press_tx(move |s: &mut Rundr, tx: &mut Tx| rebind::rebind_start(s, &a, tx)));
+        }
+        if let Some(label) = action.and_then(|a| s.keymap.label_for(a)) {
+            opt = opt.trailing(Keybind::new(&keycaps(&label)).build(k).key("keys"));
+        }
     }
     let pick = e.pick.clone();
     popover::option_tx::<Rundr>(p, LIST, opt, move |s: &mut Rundr, _tx: &mut Tx| s.palette.active = n, move |s: &mut Rundr, tx: &mut Tx| s.choose_palette(pick.clone(), tx))
@@ -237,7 +259,8 @@ pub fn build(s: &Rundr, k: &Kit, layer: &mut Vec<El>) {
     // In a narrow window the palette is a sheet from the bottom edge (`opencode_ui::sheet`, as the dialogs are): the list is as tall as the sheet leaves
     // (three quarters of the window, less its handle, its foot and the search row).
     let narrow = crate::narrow::is(s);
-    let room = if narrow { (win[1] * 0.75).min(win[1] - 16.0) - 40.0 - SEARCH_ROW } else { max_h - SEARCH_ROW };
+    let room = if narrow { (win[1] * 0.75).min(win[1] - 16.0) - 40.0 - SEARCH_ROW - rebind::FOOT } else { max_h - SEARCH_ROW - rebind::FOOT };
+    let lit = rows.shown.get(s.palette.active.min(rows.shown.len().saturating_sub(1))).map(|r| &rows.all[r.entry]);
     let content = rune::col()
         .key("palette-content")
         .w_full()
@@ -247,7 +270,9 @@ pub fn build(s: &Rundr, k: &Kit, layer: &mut Vec<El>) {
         .child(rundr_ui::scrolls::bar(
             p,
             opencode_ui::scroller::scroller("palette-list").hidden(rune::col().w_full().h(list_h.min(room.clamp(LIST.row_h, LIST_MAX))).shrink().min_h(0.0).scroll_fade(rune::ScrollFade::strength(8.0)), list),
-        ));
+        ))
+        .child(popover::divider(p, "palette-foot-rule"))
+        .child(rebind::foot(s, p, k, lit.and_then(command_of).map_or(rebind::Lit::Other, rebind::Lit::Command)));
     if narrow {
         layer.extend(opencode_ui::sheet::sheet::<Rundr>(p, "palette-sheet", false, 0.0, win[1], content, |s: &mut Rundr, _tx: &mut Tx| s.cancel_overlay(Kind::Palette)));
         return;

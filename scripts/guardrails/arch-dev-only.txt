@@ -7,7 +7,7 @@
 crate | rundr-perf | what a frame costs and how long the start takes: `--measure`, `--measure-startup`, the ring of frame times (it links the fake core)
 feature | rundr:dev | the developer build
 feature | rundr-ui:dev | the frame-time overlay
-feature | rundr-feature-settings:dev | the title of the developer command in the shortcut editor
+feature | rundr-settings:dev | the title of the developer command in the shortcut editor
 feature | rundr-automations:dev | the history file of the stress scenes
 feature | rundr-core:fake | a core of our own in process: tests and the startup measurement
 feature | rundr-change:test-support | helpers and fixtures of tests and of the stress scenes

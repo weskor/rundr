@@ -1073,6 +1073,7 @@ impl Rundr {
             }
             "app.palette" => {
                 self.palette = Default::default();
+                self.page.shortcuts.rebind = rundr_settings::recorder::State::Idle;
                 self.open_overlay(Overlay::Palette);
                 return;
             }

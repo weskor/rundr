@@ -19,6 +19,9 @@ pub const STORIES: &[Story] = &[
     Story::new("dialog-large", "Menus and overlays", "Dialog preset Large: 680 wide, a body and a footer", dialog_large),
     Story::new("dialog-tall", "Menus and overlays", "Dialog preset Tall: a short form that reveals a list", dialog_tall),
     Story::new("palette", "Menus and overlays", "The command palette's list look: search row, groups, rows with keycaps", palette).setup(open_palette),
+    Story::new("palette-recording", "Menus and overlays", "The palette's lit command row recording a new shortcut", palette).setup(|s| open_palette_on(s, Recorder::Recording { id: "tab.new".into(), replacing: Some("mod-t".into()), strokes: Vec::new() })),
+    Story::new("palette-clash", "Menus and overlays", "The palette asking whether a shortcut another command has may be given over", palette).setup(|s| open_palette_on(s, Recorder::Clash { id: "tab.new".into(), title: "Close tab".into(), key: "Ctrl+W".into(), strokes: Vec::new(), replacing: Some("mod-t".into()) })),
+    Story::new("palette-saved", "Menus and overlays", "The palette's command row after a shortcut was saved: its keycaps and what was said", palette).setup(|s| open_palette_on(s, Recorder::Said { at: At::Row("tab.new".into()), line: Line::Done("Ctrl+T is now New tab".into()) })),
 ];
 
 /// Where the story's menu is opened: under the caption, at the left.
@@ -108,9 +111,19 @@ fn dialog_tall(ctx: &Ctx, layer: &mut Vec<El>) -> El {
     el().key("story-dialog-tall").size(1.0, 1.0)
 }
 
+use rundr_settings::recorder::{At, Line, State as Recorder};
+
 fn open_palette(s: &mut Rundr) {
     s.palette = Default::default();
     s.palette.edit.text = "sp".to_owned();
+    s.open_overlay(Overlay::Palette);
+}
+
+/// The palette with "new tab" lit and the recorder in `state`.
+fn open_palette_on(s: &mut Rundr, state: Recorder) {
+    s.palette = Default::default();
+    s.palette.edit.text = "new tab".to_owned();
+    s.page.shortcuts.rebind = state;
     s.open_overlay(Overlay::Palette);
 }
 

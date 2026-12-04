@@ -105,6 +105,14 @@ impl State {
         }
     }
 
+    /// The command the recorder is about (recording it, saying something under it, asking about its clash).
+    pub fn subject(&self) -> Option<&str> {
+        match self {
+            State::Said { at: At::Row(id), .. } | State::Recording { id, .. } | State::Refused { id, .. } | State::Clash { id, .. } => Some(id),
+            State::Said { at: At::Page, .. } | State::Idle => None,
+        }
+    }
+
     /// What is said about the whole page.
     pub fn page_line(&self) -> Option<&Line> {
         match self {
@@ -125,6 +133,23 @@ pub enum Notice<'a> {
     Said(&'a Line),
     Why(&'a str),
     Clash { title: &'a str, key: &'a str },
+}
+
+impl Notice<'_> {
+    /// The words of the line and whether they are a refusal (the danger ink) or a report (muted): the one text the Settings page and the command palette both show.
+    pub fn words(&self) -> (String, bool) {
+        match self {
+            Notice::Said(Line::Done(words)) => (words.clone(), false),
+            Notice::Said(Line::Failed(words)) => (words.clone(), true),
+            Notice::Why(words) => ((*words).to_owned(), true),
+            Notice::Clash { title, key } => (format!("{key} is already {title}. Give it to this command instead?"), true),
+        }
+    }
+}
+
+/// What a key's place says while it records: the keys typed so far (`Press keys…` before the first).
+pub fn record_words(strokes: &[Stroke]) -> String {
+    if strokes.is_empty() { "Press keys\u{2026}".to_owned() } else { format!("{} \u{2026}", strokes.iter().map(|s| s.token.clone().unwrap_or_else(|| s.chord.label())).collect::<Vec<_>>().join(" ")) }
 }
 
 /// The strokes after a refusal: the last one is what was refused, so it goes; a single stroke leaves nothing.

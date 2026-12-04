@@ -23,7 +23,7 @@ pub struct Command {
     pub args: &'static [Arg],
     pub reach: Reach,
     /// The command's reference help, for whoever runs it by name: its arguments, their defaults and the literal values they take. Never shown in the window: the palette
-    /// says what a command does in its own words (`views::palette_about`).
+    /// says what a command does in its own words (`rundr_ui::palette_about`).
     pub about: &'static str,
 }
 

@@ -71,7 +71,7 @@ pub fn help_groups(s: &Rundr) -> Vec<HelpGroup> {
     let mut listing = s.keymap.listing();
     listing.sort_by(|a, b| (a.0, a.2.as_str()).cmp(&(b.0, b.2.as_str())));
     // The help says what a key does in the shortcut editor's words (`keyedit::title_of`: the palette's "Next agent", "Go to tab 3", "Paste an image"), never a command's name.
-    let about_of = |action: &str| rundr_feature_settings::keyedit::title_of(action);
+    let about_of = |action: &str| rundr_settings::keyedit::title_of(action);
     let groups = rundr_settings::grammar::groups(&rundr_settings::grammar::rows(&s.keymap));
     let mut out = Vec::new();
     let mut everywhere: Vec<(String, String, String)> = listing.iter().enumerate().filter(|(_, (section, ..))| *section == Section::Global).map(|(i, (_, label, action))| (format!("help-{i}"), label.clone(), about_of(action))).collect();

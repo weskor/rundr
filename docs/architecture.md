@@ -48,7 +48,7 @@ the list of variant names, and a table of `state × event → outcome` (`"ignore
 | `crates/features/ports/src/poll.rs` | when the window looks for the ports a terminal listens on: resting (a look at most every 2 s), looking (one at a time), hidden (nothing is looked at), hidden with a look out | `lib.rs` (`poll`, `visibility`), `app/src/toolbox/mod.rs` |
 | `crates/features/side/src/machine.rs` | a space's side region beside its terminals: closed, open (the keyboard in the terminals or in the panel), maximised (by the person or by a narrow window); which panels are open and which is in front; who has the keyboard is its one answer (`owner`) | `app/src/side/mod.rs` |
 | `crates/features/side/src/resize.rs` | the divider between the terminals and the side panel: idle, dragging (a double press resets the width) | `app/src/side/mod.rs` (`side_drag`) |
-| `crates/features/settings/src/recorder.rs` | the shortcut recorder and the line under its row | `shortcuts.rs` |
+| `crates/rundr-settings/src/recorder.rs` | the shortcut recorder and the line under its row (the Settings page's row and the command palette's row each own one) | `crates/features/settings/src/shortcuts.rs`, `app/src/views/palette.rs` |
 | `crates/features/settings/src/lit.rs` | the wash behind a revealed Settings row | `reveal.rs` |
 | `crates/features/settings/src/scroll.rs` | the scroll the Settings page owes a row | `reveal.rs` |
 | `crates/rundr-change/src/notices/popover.rs` | the Changes view's notices popover | `app/src/change/notices.rs` |

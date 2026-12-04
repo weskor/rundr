@@ -1,6 +1,6 @@
 //! The shortcut editor's model over the window's real commands: every command has a row, a key is taken from one and given to another, a file that does not read is refused.
 
-use rundr_feature_settings::keyedit::*;
+use rundr_settings::keyedit::*;
 use rune::{Chord, Key, KeyEvent, KeyPlatform, Mods, Tx};
 use rundr_settings::seq::Act;
 
@@ -132,5 +132,64 @@ fn chord_words_read_back_as_the_same_chord() {
         let chord = Chord::parse(spec).unwrap();
         let back = rundr_settings::keys::chord_of(&chord_words(&chord)).unwrap_or_else(|e| panic!("{spec}: {e}"));
         assert!(chord.same_keys(&back, KeyPlatform::current()), "{spec} -> {} -> {back:?}", chord_words(&chord));
+    }
+}
+
+// ---- the palette's shortcut row records with the same machine and writes the same file (`rundr_settings::{recorder, keysave}`) ----
+
+mod rebind {
+    use super::*;
+    use rundr_settings::keysave;
+    use rundr_settings::recorder::{self, Edit, Effect, Event, State};
+
+    fn home(name: &str) -> (rundr_testkit::tmp::Tmp, std::path::PathBuf) {
+        let home = rundr_testkit::tmp::Tmp::new(name);
+        rundr_settings::set_test_home(home.to_path_buf());
+        let file = rundr_settings::file("keys.json");
+        (home, file)
+    }
+
+    fn set(id: &str, stroke: Stroke, reassign: bool) -> Edit {
+        Edit::Set { id: id.to_owned(), replacing: None, strokes: vec![stroke], reassign }
+    }
+
+    #[test]
+    fn a_key_another_command_has_is_never_saved_until_it_is_given_over() {
+        let (_home, file) = home("rebind-clash");
+        let mut ed = editor();
+        let before = ed.rows();
+        let Err(Event::Clashed { title, .. }) = keysave::edit(&mut ed, set("pane.zoom", ctrl('t', true), false)) else { panic!("a key New tab has was taken without asking") };
+        assert_eq!(title, "New tab");
+        assert!(!file.exists(), "a clash wrote keys.json");
+        assert_eq!(ed.rows(), before, "a clash changed the editor");
+        assert!(keysave::edit(&mut ed, set("pane.zoom", ctrl('t', true), true)).is_ok());
+        assert!(file.exists() && ed.row("tab.new").unwrap().keys.is_empty());
+    }
+
+    #[test]
+    fn escape_while_recording_leaves_keys_json_as_it_was() {
+        let (_home, file) = home("rebind-escape");
+        let mut state = State::Idle;
+        assert_eq!(recorder::step(&mut state, Event::Press { id: "tab.new".into(), replacing: None }), vec![Effect::Blur]);
+        assert!(recorder::step(&mut state, Event::Escape).is_empty() && state == State::Idle);
+        assert!(!file.exists());
+    }
+
+    #[test]
+    fn the_keys_the_editor_refuses_are_refused_from_the_palette_too() {
+        let (_home, file) = home("rebind-refused");
+        let mut ed = editor();
+        let escape = stroke_of(&KeyEvent { key: Key::Escape, mods: Mods::default() }, &Tx::default()).unwrap();
+        let hatch = stroke_of(&KeyEvent { key: Key::Escape, mods: Mods { cmd: true, ctrl: true, alt: true, shift: true, ..Default::default() } }, &Tx::default()).unwrap();
+        for stroke in [escape, hatch] {
+            // The recorder asks for the edit, the edit says no, and the recorder goes on recording with the reason.
+            let mut state = State::Recording { id: "pane.zoom".into(), replacing: None, strokes: Vec::new() };
+            let effects = recorder::step(&mut state, Event::Stroke { stroke, leader: false });
+            let [Effect::Edit(edit)] = effects.as_slice() else { panic!("one edit asked for") };
+            let Err(came_to) = keysave::edit(&mut ed, edit.clone()) else { panic!("a key that belongs to the window was saved") };
+            recorder::step(&mut state, came_to);
+            assert!(matches!(state, State::Refused { .. }));
+            assert!(!file.exists(), "a refused key wrote keys.json");
+        }
     }
 }

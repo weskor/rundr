@@ -9,9 +9,7 @@
 
 #![forbid(unsafe_code)]
 
-pub mod keyedit;
 pub mod lit;
-pub mod recorder;
 pub mod reveal;
 pub mod scroll;
 pub mod cards;
@@ -23,6 +21,7 @@ pub mod machines;
 pub mod notifications;
 pub mod requests;
 pub mod rows;
+pub mod rebind;
 pub mod shortcuts;
 
 pub use reveal::*;
@@ -358,7 +357,7 @@ pub fn settings_key<H: PageView>(s: &mut H, ev: &KeyEvent, tx: &mut Tx) -> bool 
         if !s.page().search.text.is_empty() {
             s.page_mut().search = TextEdit::new("");
         } else if s.page().shortcuts.recorder.says() {
-            shortcut_event(s, recorder::Event::Dismiss, tx);
+            shortcut_event(s, rundr_settings::recorder::Event::Dismiss, tx);
         } else {
             close_settings(s);
         }
@@ -443,7 +442,7 @@ fn results<H: PageView>(s: &H, k: &Kit, layer: &mut Vec<El>, query: &str) -> Vec
     let shortcut_rows: Vec<El> = {
         let all = match &s.page().shortcuts.editor {
             Some(e) => e.clone().rows(),
-            None => crate::keyedit::Editor::new("").map(|e| e.rows()).unwrap_or_default(),
+            None => rundr_settings::keyedit::Editor::new("").map(|e| e.rows()).unwrap_or_default(),
         };
         all.iter().filter(|r| r.keys.iter().any(|key| key.label.to_lowercase().contains(&query.to_lowercase())) || query.split_whitespace().all(|w| r.title.to_lowercase().contains(&w.to_lowercase()))).take(12).map(|r| shortcuts_row::<H>(k, r)).collect()
     };
@@ -458,7 +457,7 @@ fn results<H: PageView>(s: &H, k: &Kit, layer: &mut Vec<El>, query: &str) -> Vec
 }
 
 /// A command with a shortcut found by the search: its title and keys, read-only (the Shortcuts section edits them).
-fn shortcuts_row<H: PageView>(k: &Kit, r: &crate::keyedit::Row) -> El {
+fn shortcuts_row<H: PageView>(k: &Kit, r: &rundr_settings::keyedit::Row) -> El {
     let keys = if r.keys.is_empty() { text("Unassigned").font(k.ty.ui).color(k.c.text_muted) } else { text(r.keys.iter().map(|key| key.label.clone()).collect::<Vec<_>>().join(", ")).font(k.ty.ui_medium).color(k.c.text_base) };
     let id = r.id.clone();
     row()
