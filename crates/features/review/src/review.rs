@@ -1,17 +1,17 @@
-//! Review in the Changes view, OpenCode's anatomy: a 48 pt toolbar split into two columns that line up with what is under them, the file tree's
-//! (the tree toggle, the source of the change, the change's `+N −M`) and the diff's (previous and next file, where the cursor is, the expand-all and
-//! collapse-all pair, the layout, and the viewed toggle of the file being read), then the tree with its filter and the diff. Every control is an icon
-//! button of one height; every key is in a tooltip, nothing is printed under the diff.
+//! Review in the Changes view, OpenCode's anatomy: the file tree beside the diff. Review has no bar of its own: its controls (the tree toggle, the source of the change and its
+//! `+N −M`, previous and next file, where the cursor is, the expand-all and collapse-all pair, the layout, and the viewed toggle of the file being read) are the Changes
+//! view's one bar (`app/src/change/header.rs`), after the mode switch; this file draws them ([`controls`]) and says how wide each is in each of its forms ([`parts`]), and
+//! `rundr_change::bar` says which form each is drawn in at the width there is. Every control is an icon button of one height; every key is in a tooltip, nothing is printed under the diff.
 //!
-//! Where the width is short the diff's half gives controls up in a fixed order ([`Folded`]) and they are items of the header's `⋯` menu instead, and
-//! below OpenCode's breakpoint (768 pt, `features/narrow`) the tree is not beside the diff but a sheet over it, which the toggle opens.
+//! Below OpenCode's breakpoint (768 pt, `features/narrow`) the tree is not beside the diff but a sheet over it, which the toggle opens.
 
 use crate::prelude::*;
 use rundr_ui::tokens::border::Borders as _;
 use rundr_ui::caveat;
+use rundr_change::bar::{GAP, Id, Part, Plan};
 use rundr_change::options::SPLIT_CRAMPED;
 use rundr_change::tree::{Pref, followed};
-use rundr_ui::layout::bar::{BAR_H, BAR_PAD};
+use rundr_ui::layout::bar::BAR_PAD;
 use rundr_change::layout::TREE_W;
 use rundr_ui::buttons::{CONTROL_H, icon_button};
 use rundr_settings::ChangeLayout;
@@ -51,11 +51,10 @@ pub fn sheet_open<H: ReviewHost>(s: &H, v: &CV<H>, space: &str) -> bool {
 /// What a faint link beside the index does when it is pressed.
 type Press<H> = Box<dyn Fn(&mut H, &mut Tx)>;
 
-/// Review: the toolbar over the tree and the diff.
-pub fn build<H: ReviewHost>(s: &H, _cx: &mut Cx<H>, k: &Kit, v: &CV<H>, space: &str, layer: &mut Vec<El>) -> El {
+/// Review: the tree and the diff (its controls are the view's bar: [`controls`]).
+pub fn build<H: ReviewHost>(s: &H, _cx: &mut Cx<H>, _k: &Kit, v: &CV<H>, space: &str) -> El {
     let p = crate::pal(s);
     let tree_w = tree_width(s, v, space);
-    let toolbar = toolbar(s, k, v, space, p, tree_w, layer);
     let mut body = row().key("chg-body").w_full().grow(1.0).min_h(0.0);
     if let Some(w) = tree_w {
         body = body.child(crate::treeview::column(s, v, p, w));
@@ -64,9 +63,9 @@ pub fn build<H: ReviewHost>(s: &H, _cx: &mut Cx<H>, k: &Kit, v: &CV<H>, space: &
     if sheet_open(s, v, space) {
         body = body.children(sheet(s, v, p, space));
     }
-    // What became of the question just asked about lines (the notes carry their own status): one quiet line under the toolbar while it is going or unseen.
+    // What became of the question just asked about lines (the notes carry their own status): one quiet line over the tree and the diff while it is going or unseen.
     let asked = v.sends.ask_news().map(|r| row().key("change-ask-result").w_full().px(BAR_PAD).py(4.0).rule_bottom(p.border_muted).child(crate::sends::line::<H>(v, p, "ask-result", r)));
-    col().key("chg-review").w_full().grow(1.0).min_h(0.0).child(toolbar).children(asked).child(body)
+    col().key("chg-review").w_full().grow(1.0).min_h(0.0).children(asked).child(body)
 }
 
 /// The tree as a sheet over the diff's left edge, on a scrim that a press on closes it: the tree is the same column, 240 wide at most and never more
@@ -157,7 +156,7 @@ fn layout_group<H: ReviewHost>(s: &H, v: &CV<H>, p: &Pal) -> El {
     group(p, "change-layout", "Layout", side("layout-unified", &ic::UNIFIED, "Unified", ChangeLayout::Unified, "unified"), side("layout-split", &ic::SPLIT, "Split", ChangeLayout::Split, "split"))
 }
 
-/// What the diff's half of the toolbar says: the index, the marks, the counts that are links.
+/// What the bar says of the diff that is not a control: the index, the marks, the counts that are links.
 pub struct Bits {
     at: Option<usize>,
     index: String,
@@ -168,8 +167,6 @@ pub struct Bits {
     unlisted: usize,
     open: usize,
     notes: Option<String>,
-    /// The room the totals take in this half (with the gap before them) where the source's long name has the tree's column to itself, else nothing.
-    figures: f32,
 }
 
 const FONT: rune::TextStyle = rune::TextStyle::new(11.0, 440.0).lh(16.0);
@@ -192,9 +189,8 @@ impl Bits {
             n => format!("{n} notes"),
         });
         let sum = v.reading.cover.summary();
-        let figures = if v.since_text().is_some() { GAP + totals_w(v) } else { 0.0 };
         let marks = rundr_change::caveat::figure_marks(&rundr_change::caveat::Figure { local_tree: v.is_local_tree(), whitespace: if v.body.hide_ws { sum.excluded } else { 0 }, carried: v.reading.cover.carried_in_figure() });
-        Bits { at, index, marks, unlisted: unlisted.len(), open: v.all_ref().discuss.unresolved(), notes, figures }
+        Bits { at, index, marks, unlisted: unlisted.len(), open: v.all_ref().discuss.unresolved(), notes }
     }
 
     /// The words of the chip that says how many test files are hidden.
@@ -203,119 +199,110 @@ impl Bits {
     }
 }
 
-/// What the diff's half of the toolbar has given up for the `⋯` menu at the width it has, in the order controls go when there is not enough: first the
-/// expand-all and collapse-all pair, then the layout pair (the menu's Diff options has it all along), then the faint counts ("5 open", "2 notes"), and
-/// then the viewed toggle, and, in a panel only a few hundred points wide (beside the terminals), the arrows and the index. The marks stay at any width. A control that has gone is an item
-/// of the menu (`menu`), so nothing is out of reach.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Folded {
-    pub fold: bool,
-    pub layout: bool,
-    pub counts: bool,
-    pub viewed: bool,
-    pub nav: bool,
+/// The words of the way back to the step Review was opened from (`w`), where there is one: after "Open in Review" from a step or from the page of the rest.
+fn back_words<V: ReviewViews>(v: &Change<V>) -> Option<String> {
+    Some(match v.lesson.back? {
+        rundr_change::Back::Step(n) => format!("Back to step {}", n + 1),
+        rundr_change::Back::Rest => "Back to the rest".to_owned(),
+    })
 }
 
-/// The width a control takes in the diff's half, with the 8 pt before it.
-const GAP: f32 = 8.0;
-
-impl Folded {
-    /// What gives way in a column `avail` points wide (0: not known yet, so nothing).
-    pub fn at(avail: f32, bits: &Bits, has_viewed: bool) -> Folded {
-        let mut f = Folded::default();
-        if avail <= 0.0 {
-            return f;
-        }
-        let said = |words: &str| rune::text::measure(words, &[], FONT, None).0;
-        let mut counts = 0.0;
-        if bits.open > 0 {
-            counts += GAP + 12.0 + said(&format!("{} open", bits.open));
-        }
-        if let Some(n) = &bits.notes {
-            counts += GAP + 12.0 + said(n);
-        }
-        let nav = 36.0 + GAP + 36.0 + GAP + said(&bits.index);
-        let mut need = 2.0 * BAR_PAD + nav + GAP + bits.figures;
-        need += bits.marks.len() as f32 * (GAP + rundr_ui::caveat::SIZE);
-        if bits.unlisted > 0 {
-            need += GAP + 12.0 + 4.0 + rundr_ui::caveat::SIZE + said(&bits.hidden_words());
-        }
-        let (fold, layout, viewed) = (GAP + 4.0 + 80.0, GAP + 4.0 + 80.0, if has_viewed { GAP + 36.0 } else { 0.0 });
-        need += counts + fold + layout + viewed;
-        f.fold = need > avail;
-        if f.fold {
-            need -= fold;
-        }
-        f.layout = need > avail;
-        if f.layout {
-            need -= layout;
-        }
-        f.counts = need > avail && counts > 0.0;
-        if f.counts {
-            need -= counts;
-        }
-        f.viewed = need > avail && has_viewed;
-        if f.viewed {
-            need -= viewed;
-        }
-        f.nav = need > avail;
-        f
-    }
+/// The way back, a ghost text button after the controls (`w` does the same).
+fn back<H: ReviewHost>(p: &Pal, label: String) -> El {
+    let b = row()
+        .key("step-back")
+        .h(24.0)
+        .px(8.0).radius(rundr_ui::tokens::radius::CONTROL)
+        .center()
+        .shrink()
+        .hover(p.hover)
+        .press(p.pressed)
+        .hover_motion(INSTANT, INSTANT)
+        .role("button")
+        .label(label.clone())
+        .help(format!("{label} (w)"))
+        .child(text(label).font(opencode_ui::style::UI_MED).color(p.muted).single_line());
+    rundr_ui::buttons::leaves_keys(b).on_press_tx(|s: &mut H, tx: &mut Tx| s.run("change.mode", json!({ "mode": "walkthrough" }), tx))
 }
 
-/// What the toolbar of the view of `space` has given up for the menu (see [`Folded`]).
-pub fn folded<H: ReviewHost>(s: &H, v: &CV<H>, space: &str) -> Folded {
+/// The width of a piece of text in the bar's small type.
+fn said(words: &str) -> f32 {
+    rune::text::measure(words, &[], FONT.features("'tnum' 1"), None).0
+}
+
+/// What Review's controls take in the bar in each of their forms (`rundr_change::bar::Id` says what the levels are), and the width of what does not give way: the tree toggle, the
+/// marks and the room the source's name has at least. Every width has the gap before it.
+pub fn parts<H: ReviewHost>(s: &H, v: &CV<H>) -> (Vec<Part>, f32) {
     let bits = Bits::of(v);
-    // The diff's column is what the tree's column leaves; with no tree beside it, what the left group (toggle, source picker at its narrowest, totals) leaves.
-    let left = tree_width(s, v, space).map(|w| left_cell(s, v, w)).unwrap_or_else(|| {
-        let (adds, dels) = v.body.diff.files().iter().fold((0, 0), |(a, d), f| (a + f.additions(), d + f.deletions()));
-        let said = |words: &str| rune::text::measure(words, &[], rune::TextStyle::new(11.0, 440.0).lh(16.0).tracking(0.05).features("'tnum' 1"), None).0;
-        let totals = said(&format!("+{adds}")) + 8.0 + said(&format!("\u{2212}{dels}"));
-        BAR_PAD + 36.0 + if v.has_picker() { 8.0 + crate::commitpick::MIN_W } else { 0.0 } + 8.0 + totals + 8.0
-    });
-    let avail = if v.browse.tree.card_w > 0.0 { v.browse.tree.card_w - left } else { 0.0 };
-    Folded::at(avail, &bits, bits.at.is_some_and(|f| v.tick_allowed(f)))
-}
-
-/// The width of the toolbar's left cell: the tree's column `w`, or what the source's long name needs where that is more. A snapshot's source ("Since agent stopped") is
-/// longer than the column has room for beside the toggle, so it keeps the whole cell and the totals stand in the diff's half (the cell is as wide as the name, never narrower
-/// than the column).
-fn left_cell<H: ReviewHost>(s: &H, v: &CV<H>, w: f32) -> f32 {
-    if v.since_text().is_none() || !v.has_picker() {
-        return w;
-    }
     let k = rundr_ui::theme::kit(s.dark());
-    w.max(2.0 * BAR_PAD + 36.0 + 8.0 + crate::commitpick::natural_w(v, k) - crate::commitpick::LEAD)
+    let mut counts = 0.0;
+    if bits.open > 0 {
+        counts += GAP + 12.0 + said(&format!("{} open", bits.open));
+    }
+    if let Some(n) = &bits.notes {
+        counts += GAP + 12.0 + said(n);
+    }
+    let mut parts = vec![
+        Part::new(Id::Totals, &[GAP + totals_w(v), 0.0]),
+        Part::new(Id::Nav, &[GAP + 36.0 + GAP + 36.0, 0.0]),
+        Part::new(Id::Index, &[GAP + said(&bits.index), 0.0]),
+        Part::new(Id::Fold, &[GAP + 4.0 + 80.0, 0.0]),
+        Part::new(Id::Layout, &[GAP + 4.0 + 80.0, 0.0]),
+    ];
+    if v.has_picker() {
+        parts.push(Part::new(Id::Source, &[GAP + crate::commitpick::natural_w(v, k).min(SOURCE_MAX), GAP + crate::commitpick::ICON_W]));
+    }
+    if counts > 0.0 {
+        parts.push(Part::new(Id::Counts, &[counts, 0.0]));
+    }
+    if bits.unlisted > 0 {
+        parts.push(Part::new(Id::Hidden, &[GAP + 12.0 + 4.0 + rundr_ui::caveat::SIZE + said(&bits.hidden_words()), GAP + 12.0 + rundr_ui::caveat::SIZE]));
+    }
+    if bits.at.is_some() {
+        parts.push(Part::new(Id::Viewed, &[GAP + 36.0, 0.0]));
+    }
+    if let Some(words) = back_words(v) {
+        parts.push(Part::new(Id::Back, &[GAP + 16.0 + rune::text::measure(&words, &[], opencode_ui::style::UI_MED, None).0, 0.0]));
+    }
+    // The tree toggle (36) and the marks do not give way. The bar adds the switch, the menu and the notices' least.
+    // What a snapshot's source is read against ("since 14:02, when the agent stopped") takes what is left and is cut with an ellipsis: it is held at least this much.
+    let fixed = GAP + 36.0 + bits.marks.len() as f32 * (GAP + rundr_ui::caveat::SIZE) + if v.since_text().is_some() { GAP + SINCE_MIN } else { 0.0 };
+    (parts, fixed)
 }
 
-/// The 48 pt toolbar: the tree's column, then the diff's.
-fn toolbar<H: ReviewHost>(s: &H, k: &Kit, v: &CV<H>, space: &str, p: &Pal, tree_w: Option<f32>, layer: &mut Vec<El>) -> El {
-    let shown = tree_w.is_some() || sheet_open(s, v, space);
+/// The least room the "since …" words are given beside a snapshot's source.
+const SINCE_MIN: f32 = 96.0;
+
+/// The most the source's name is counted at: a long subject is cut with an ellipsis before the bar gives anything else up.
+const SOURCE_MAX: f32 = 220.0;
+
+/// Review's controls in the bar, as `plan` says, in two runs: the first goes after the mode switch (the tree toggle, the source and its totals, the arrows and the index, the
+/// marks and chips), the second at the right (the expand and collapse pair, the layout pair, the viewed toggle). `layer` takes the source's popover.
+pub struct Controls {
+    pub lead: Vec<El>,
+    pub trail: Vec<El>,
+}
+
+pub fn controls<H: ReviewHost>(s: &H, k: &Kit, v: &CV<H>, space: &str, p: &Pal, plan: &Plan, layer: &mut Vec<El>) -> Controls {
+    let shown = tree_width(s, v, space).is_some() || sheet_open(s, v, space);
     let toggle = rundr_settings::keys::tip_keys(s.keymap(), icon_button(p, "change-tree-toggle", &opencode_ui::panel_chrome::FILETREE, "Toggle file tree", 36.0, shown).on_press_tx(|s: &mut H, tx: &mut Tx| s.run("change.tree", serde_json::Value::Null, tx)), "Toggle file tree", Some("change.tree"));
-    let mut left = row().key("chg-toolbar-tree").h(BAR_H).px(BAR_PAD).gap(8.0).center_y().child(toggle);
-    if v.has_picker() {
-        left = left.child(row().key("chg-source").shrink().min_w(0.0).child(crate::commitpick::build_with(s, v, k, layer, SOURCE_WEIGHT)));
-    }
-    let figures_right = v.since_text().is_some();
-    if !figures_right {
-        left = left.child(row().key("space").grow(1.0).min_w(0.0).a11y_hidden()).child(totals(v, p));
-    }
-    left = match tree_w {
-        Some(w) => left.w(left_cell(s, v, w)),
-        None => left.pr(8.0),
-    };
-    // The diff's column: where the cursor is, in files, and what is still to do.
     let bits = Bits::of(v);
-    let gone = folded(s, v, space);
-    let mut right = row().key("chg-toolbar-diff").grow(1.0).min_w(0.0).h(BAR_H).px(BAR_PAD).gap(GAP).center_y();
-    let nav = |key: &'static str, glyph: &'static rune::Icon, label: &'static str, to: &'static str, keys: &'static str| icon_button(p, key, glyph, &format!("{label} ({keys})"), 36.0, false).on_press_tx(move |s: &mut H, tx: &mut Tx| s.run("change.move", json!({ "to": to }), tx));
-    if !gone.nav {
-        right = right.child(nav("file-prev", &ic::ARROW_LEFT, "Previous file", "prev-file", "[")).child(nav("file-next", &ic::ARROW_RIGHT, "Next file", "next-file", "]"));
-        right = right.child(text(bits.index.clone()).font(FONT.features("'tnum' 1")).color(p.muted).single_line().key("chg-index"));
+    let mut lead = vec![toggle];
+    if v.has_picker() {
+        let icon_only = plan.level(Id::Source) == 1;
+        let source = row().key("chg-source").min_w(0.0).child(crate::commitpick::build_with(s, v, k, layer, SOURCE_WEIGHT, icon_only));
+        lead.push(if icon_only { source } else { source.shrink() });
     }
-    // The snapshot's long source ("Since agent stopped") needs the width of the tree's column, so the totals stand here, after the index, instead of beside it.
-    if figures_right {
-        right = right.child(totals(v, p));
+    if plan.shown(Id::Totals) {
+        lead.push(totals(v, p));
+    }
+    let nav = |key: &'static str, glyph: &'static rune::Icon, label: &'static str, to: &'static str, keys: &'static str| icon_button(p, key, glyph, &format!("{label} ({keys})"), 36.0, false).on_press_tx(move |s: &mut H, tx: &mut Tx| s.run("change.move", json!({ "to": to }), tx));
+    if plan.shown(Id::Nav) {
+        lead.push(nav("file-prev", &ic::ARROW_LEFT, "Previous file", "prev-file", "["));
+        lead.push(nav("file-next", &ic::ARROW_RIGHT, "Next file", "next-file", "]"));
+        if plan.shown(Id::Index) {
+            lead.push(text(bits.index.clone()).font(FONT.features("'tnum' 1")).color(p.muted).single_line().key("chg-index"));
+        }
     }
     // A figure that is partial says so, as everywhere in the view: the warning mark is the caveat's.
     let nk = opencode_ui::palette::kit(p);
@@ -325,16 +312,16 @@ fn toolbar<H: ReviewHost>(s: &H, k: &Kit, v: &CV<H>, space: &str, p: &Pal, tree_
         if let Some(what) = v.since_capped() {
             chip = chip.child(caveat::mark(nk, rundr_change::since::KEY_CAPPED, what));
         }
-        right = right.child(chip);
+        lead.push(chip);
     }
     for (key, what) in &bits.marks {
-        right = right.child(caveat::mark(nk, *key, what.clone()));
+        lead.push(caveat::mark(nk, *key, what.clone()));
     }
     if bits.unlisted > 0 {
         // Hiding is not reading: the hidden files are in every total. The chip says so, with a way to show them again ("N test files hidden · show").
         let n = bits.unlisted;
         let words = bits.hidden_words();
-        let chip = row()
+        let mut chip = row()
             .key("change-hidden-tests")
             .h(CONTROL_H)
             .px(6.0)
@@ -345,9 +332,14 @@ fn toolbar<H: ReviewHost>(s: &H, k: &Kit, v: &CV<H>, space: &str, p: &Pal, tree_
             .role("button")
             .label(format!("{words}. Show them"))
             .help(format!("{} (space h shows them)", rundr_change::caveat::hidden_tests(n)))
-            .child(caveat::mark(nk, rundr_change::caveat::KEY_HIDDEN_TESTS, rundr_change::caveat::hidden_tests(n)))
-            .child(text(words).font(FONT.features("'tnum' 1")).color(p.muted).single_line());
-        right = right.child(rundr_ui::buttons::leaves_keys(chip.on_press_tx(|s: &mut H, tx: &mut Tx| s.run("change.option", json!({ "name": "tests", "value": "off" }), tx))));
+            .child(caveat::mark(nk, rundr_change::caveat::KEY_HIDDEN_TESTS, rundr_change::caveat::hidden_tests(n)));
+        if plan.shown(Id::Hidden) {
+            chip = chip.child(text(words).font(FONT.features("'tnum' 1")).color(p.muted).single_line());
+        }
+        lead.push(rundr_ui::buttons::leaves_keys(chip.on_press_tx(|s: &mut H, tx: &mut Tx| s.run("change.option", json!({ "name": "tests", "value": "off" }), tx))));
+    }
+    if plan.shown(Id::Back) && let Some(words) = back_words(v) {
+        lead.push(back::<H>(p, words));
     }
     // The counts that are to do something about sit beside the index, muted, and are buttons: "5 open" goes to the first thread that waits for an answer,
     // "2 notes" opens the notes of the change (also while it is open, with none).
@@ -355,24 +347,24 @@ fn toolbar<H: ReviewHost>(s: &H, k: &Kit, v: &CV<H>, space: &str, p: &Pal, tree_
         let b = row().key(key).h(CONTROL_H).px(6.0).radius(rundr_ui::tokens::radius::CONTROL).center_y().hover(p.hover).hover_motion(INSTANT, INSTANT).role("button").label(words.clone()).help(tip.to_owned()).child(text(words).font(FONT.features("'tnum' 1")).color(p.muted).single_line());
         rundr_ui::buttons::leaves_keys(b.on_press_tx(move |s: &mut H, tx: &mut Tx| on_press(s, tx)))
     };
-    if !gone.counts {
+    if plan.shown(Id::Counts) {
         if bits.open > 0 {
-            right = right.child(link("change-open-threads", format!("{} open", bits.open), "Go to the first thread that waits for an answer (] d)", Box::new(|s, tx| s.run("change.discussion", json!({ "to": "unresolved" }), tx))));
+            lead.push(link("change-open-threads", format!("{} open", bits.open), "Go to the first thread that waits for an answer (] d)", Box::new(|s, tx| s.run("change.discussion", json!({ "to": "unresolved" }), tx))));
         }
         if let Some(words) = bits.notes.clone() {
-            right = right.child(link("change-notes-trigger", words, "Notes of the change (space n)", Box::new(|s, tx| s.run("change.notes", serde_json::Value::Null, tx))));
+            lead.push(link("change-notes-trigger", words, "Notes of the change (space n)", Box::new(|s, tx| s.run("change.notes", serde_json::Value::Null, tx))));
         }
     }
-    right = right.child(row().key("space").grow(1.0).min_w(0.0).a11y_hidden());
+    let mut trail = Vec::new();
     // The groups are 12 apart (OpenCode's), the 8 of the row and 4 more.
-    if !gone.fold {
-        right = right.child(fold_group::<H>(p).mr(4.0));
+    if plan.shown(Id::Fold) {
+        trail.push(fold_group::<H>(p).mr(4.0));
     }
-    if !gone.layout {
-        right = right.child(layout_group(s, v, p).mr(4.0));
+    if plan.shown(Id::Layout) {
+        trail.push(layout_group(s, v, p).mr(4.0));
     }
     // The viewed toggle of the file being read.
-    if let Some(f) = bits.at.filter(|_| !gone.viewed) {
+    if let Some(f) = bits.at.filter(|_| plan.shown(Id::Viewed)) {
         let on = v.tick(f) == Some(Tick::Viewed);
         let allowed = v.tick_allowed(f);
         let b = el()
@@ -389,7 +381,7 @@ fn toolbar<H: ReviewHost>(s: &H, k: &Kit, v: &CV<H>, space: &str, p: &Pal, tree_
             .help(if !allowed { "This file is not counted".to_owned() } else if on { "Viewed (M)".to_owned() } else { "Mark as viewed (M)".to_owned() })
             .child(icon(&ic::CHECK, 16.0).color(if on { p.success } else { p.icon }));
         let b = rundr_ui::buttons::leaves_keys(b);
-        right = right.child(if allowed { b.on_press_tx(move |s: &mut H, tx: &mut Tx| s.change_tick(f, tx)) } else { b.opacity(0.5).inert() });
+        trail.push(if allowed { b.on_press_tx(move |s: &mut H, tx: &mut Tx| s.change_tick(f, tx)) } else { b.opacity(0.5).inert() });
     }
-    row().key("chg-toolbar").w_full().h(BAR_H).child(left).child(right)
+    Controls { lead, trail }
 }

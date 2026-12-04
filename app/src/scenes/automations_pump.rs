@@ -97,12 +97,13 @@ impl Rundr {
     }
 
     /// A fresh agent in a scene: a new tab of the space (named after the automation, not selected) over a terminal that is a name only.
-    fn local_spawn(&mut self, workspace: &str, automation: &str, name: &str, program: &str) -> Result<Spawned, String> {
+    fn local_spawn(&mut self, workspace: &str, name: &str, program: &str) -> Result<Spawned, String> {
         let space = self.auto_space(workspace).ok_or("the workspace went away")?;
-        let argv = crate::programs::run_argv(program).ok_or_else(|| format!("{program:?} is not an agent rundr knows how to start"))?;
+        crate::programs::run_argv(program).ok_or_else(|| format!("{program:?} is not an agent rundr knows how to start"))?;
         let on = self.machine_of(&space);
         let (ctx, pane) = (self.model.fresh_id_on("tb", on.as_deref()), self.model.fresh_id_on("p", on.as_deref()));
-        let address = self.spawn_with(Some(argv), self.folder_for(&space), &space, &ctx, on.as_deref(), serde_json::json!({ "rundr.automation": automation }))?;
+        let address = format!("scene-t{}", self.starts.born_count() + 1);
+        self.starts.born(&address);
         let keep = self.model.space(&space).and_then(|p| p.active.clone());
         self.model.add_tab(&space, rundr_core::model::Tab::new(&ctx, name, &pane, &address));
         if let Some(p) = self.model.space_mut(&space) {
@@ -150,8 +151,8 @@ impl Rundr {
             Output::ReadHeld { workspace, terminal } => queue.push_back(Input::HeldScreen { workspace, terminal, now, result: Ok(String::new()) }),
             Output::DropRecord { .. } => {}
             Output::WaitTurn { workspace, automation, terminal, .. } => queue.push_back(Input::TurnEnded { workspace, automation, terminal, now, result: Err("there is no core to wait on".to_owned()) }),
-            Output::Spawn { workspace, automation, name, program, .. } => {
-                let result = self.local_spawn(&workspace, &automation, &name, &program);
+            Output::Spawn { workspace, name, program, .. } => {
+                let result = self.local_spawn(&workspace, &name, &program);
                 queue.push_back(Input::Started { workspace, now, result });
             }
             Output::Notify { .. } | Output::Acted { .. } => return true,

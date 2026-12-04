@@ -120,43 +120,37 @@ fn read_script(frames: usize) -> String {
 
 /// 200 files of 50 changed lines each (10,000 lines) in Review, unified, scrolled by a script.
 pub fn review_unified(s: &mut Rundr) {
-    use crate::change::ChangeView;
     change_space(s, 3);
-    s.changes.insert("sp1".into(), ChangeView::ready(1, rundr_change::fixture_stress::lines(200, 50), None));
+    put_view(s, 1, rundr_change::fixture_stress::lines(200, 50));
 }
 
 /// The same change in the split layout.
 pub fn review_split(s: &mut Rundr) {
-    use crate::change::ChangeView;
     change_space(s, 2);
     s.settings.change_layout = rundr_settings::ChangeLayout::Split;
-    let mut v = ChangeView::new(1);
-    v.fit_layout(rundr_settings::ChangeLayout::Split, 0.0);
+    let mut v = s.change_fresh_view(1);
     v.fill(rundr_change::fixture_stress::lines(200, 50), None);
     s.changes.insert("sp1".into(), v);
 }
 
 /// 5,000 files of one changed line each: the file tree, its filter typed into by a script.
 pub fn tree_filter(s: &mut Rundr) {
-    use crate::change::ChangeView;
     change_space(s, 3);
-    s.changes.insert("sp1".into(), ChangeView::ready(1, rundr_change::fixture_stress::tree(5000), None));
+    put_view(s, 1, rundr_change::fixture_stress::tree(5000));
 }
 
 /// A walkthrough of 40 steps, the first with a large flowchart, in the Read layout.
 pub fn walk_read(s: &mut Rundr) {
-    use crate::change::ChangeView;
     change_space(s, 3);
     s.settings.walk_layout = Settings::default().walk_layout;
-    let mut v = ChangeView::ready(1, rundr_change::fixture_stress::read_loaded(), None);
+    let mut v = s.change_view(1, rundr_change::fixture_stress::read_loaded());
     v.install_walkthrough(Some(rundr_change::fixture_stress::walk(40)));
     v.lesson.walk.step = 0;
-    in_player(s, v);
+    in_walkthrough(s, v);
 }
 
 /// The Overview of a request with 400 threads of discussion.
 pub fn overview_threads(s: &mut Rundr) {
-    use crate::change::ChangeView;
     use rundr_change::{discuss::Talk, fixture_overview, fixture_stress};
     use rundr_explain::forge::{Checks, Review};
     use rundr_explain::model::Forge;
@@ -168,7 +162,7 @@ pub fn overview_threads(s: &mut Rundr) {
     let range = (index.base.clone(), index.head.clone());
     found(s, "sp1", request(Forge::Gitlab, 565, "Carry the section git prints after the second @@", "acme/rundr", Checks::Running, Review::ChangesRequested, "main"));
     s.requests.talks.insert("sp1".into(), Talk::new(discussions, placements, Some(range)));
-    s.changes.insert("sp1".into(), ChangeView::ready(1, loaded, None));
+    put_view(s, 1, loaded);
     s.sync_talks();
     s.requests.details.insert("sp1".into(), crate::requests::Detail::new(rundr_change::request::Fetch::Ready, Some(fixture_overview::details(now))));
     in_overview(s);

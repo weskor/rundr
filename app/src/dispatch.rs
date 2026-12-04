@@ -7,12 +7,14 @@ use rundr_feature_walkthrough::traits::*;
 use rundr_change::Mode;
 use rundr_settings::seq::Act;
 use crate::state::{Overlay, Rundr};
-use crate::{agents, commands, launch, titles};
+use crate::starts::New;
+use rundr_core::launch;
+use crate::{agents, commands, titles};
+use rundr_core::starts::Place;
 use rundr_core::layout::Axis;
 use rundr_core::model::{self, Tab};
 use rune::Tx;
 use serde_json::{Value, json};
-use std::time::Instant;
 
 fn arg<'a>(args: &'a Value, k: &str) -> Option<&'a str> {
     args.get(k).and_then(Value::as_str)
@@ -193,45 +195,10 @@ impl Rundr {
 
     // ---- creating terminals -------------------------------------------------
 
-    /// Starts a terminal for `space`, on `on` (another machine) or here. An empty `cwd`: the
-    /// machine's home. With no argv, that machine's core picks its own shell.
-    pub fn spawn(&self, argv: Option<Vec<String>>, cwd: String, space: &str, ctx: &str, on: Option<&str>) -> Result<String, String> {
-        self.spawn_with(argv, cwd, space, ctx, on, json!({}))
-    }
-
-    /// [`Rundr::spawn`] with more labels on the terminal (a label is free-form `key=value` the core keeps with it: Automations stamp `rundr.automation` on the terminals they start, so the tabs
-    /// that are still open can be counted from the core's own records).
-    pub fn spawn_with(&self, argv: Option<Vec<String>>, cwd: String, space: &str, ctx: &str, on: Option<&str>, extra: Value) -> Result<String, String> {
-        // A scene has no core: its new terminals are names only, so a script can split, open
-        // tabs and spaces on top of one.
-        if self.core.is_none() && crate::scenes::requested() {
-            let address = format!("scene-t{}", self.born.borrow().len() + 1);
-            self.born.borrow_mut().insert(address.clone(), Instant::now());
-            return Ok(address);
-        }
-        let core = self.core.clone().ok_or("not connected to the core")?;
-        let argv = argv.unwrap_or_default();
-        let cwd = Some(cwd).filter(|c| !c.is_empty());
-        self.require_document(on)?;
-        let mut labels = json!({ "herdr.space": rundr_core::mirror::local(space, on), "herdr.tab": rundr_core::mirror::local(ctx, on) });
-        if let (Some(map), Some(more)) = (labels.as_object_mut(), extra.as_object()) {
-            map.extend(more.clone());
-        }
-        let addr = match core.run(argv.clone(), cwd.clone(), labels.clone(), on) {
-            // An agent on a machine without `sh` (Windows): in its PowerShell instead.
-            Err(e) if on.is_some() && argv.first().map(String::as_str) == Some("sh") && format!("{e:#}").contains("not found") => {
-                core.run(launch::powershell_argv(&argv), cwd, labels, on)
-            }
-            r => r,
-        }
-        .map_err(|e| format!("cannot start a terminal: {e:#}"))?;
-        self.born.borrow_mut().insert(addr.clone(), Instant::now());
-        Ok(addr)
-    }
-
-    /// A space with its first tab and terminal, shown at once.
+    /// A space with its first tab and terminal, shown at once: the pane is a placeholder (`starts`) while herdr-core is asked, off the UI thread, for its terminal.
     /// `machine`: another machine (`hc machine ls`); its space starts in that machine's home.
-    pub fn new_space(&mut self, name: &str, folder: Option<String>, ctx_name: Option<&str>, argv: Option<Vec<String>>, task: Option<&str>, machine: Option<String>) -> Result<Value, String> {
+    pub fn new_space(&mut self, a: &Value, tx: &mut Tx) -> Result<Value, String> {
+        let (name, folder, ctx_name, argv, task, machine) = (arg(a, "name").unwrap_or_default(), owned(a, "folder"), arg(a, "tab"), argv(a), arg(a, "task"), owned(a, "machine").filter(|m| !m.is_empty()));
         let on = machine.as_deref();
         // The focused pane's folder only means something on its own machine.
         let here = || {
@@ -243,17 +210,15 @@ impl Rundr {
         };
         let folder = folder.or_else(here).unwrap_or_else(|| if on.is_some() { String::new() } else { self.home() });
         let (space, ctx, pane) = (self.model.fresh_id_on("sp", on), self.model.fresh_id_on("tb", on), self.model.fresh_id_on("p", on));
-        let addr = self.spawn(launch::agent_argv(argv.clone(), task, on).or(argv), folder.clone(), &space, &ctx, on)?;
         let ctx_name = ctx_name.map(str::trim).unwrap_or_default();
-        self.model.add_space(&space, name.trim(), &folder, Tab::new(&ctx, ctx_name, &pane, &addr));
-        if let Some(p) = self.model.space_mut(&space) {
-            p.machine = machine;
-        }
-        Ok(json!({ "space": space, "tab": ctx, "terminal": addr }))
+        let place = Place::Space { space: space.clone(), tab: ctx.clone(), name: name.trim().to_owned(), folder: folder.clone(), machine: machine.clone(), tab_name: ctx_name.to_owned() };
+        let run = launch::agent_argv(argv.clone(), task, on).or(argv.clone());
+        self.start_terminal(New { pane: &pane, place, asked: argv, run, name: ctx_name, cwd: folder, space: &space, ctx: &ctx, on }, json!({}), tx)?;
+        Ok(json!({ "space": space, "tab": ctx, "pane": pane, "pending": true }))
     }
 
     /// A tab in a space (default: the shown one), shown at once.
-    fn new_tab(&mut self, space: Option<String>, name: &str, folder: Option<String>, argv: Option<Vec<String>>, task: Option<&str>) -> Result<Value, String> {
+    fn new_tab(&mut self, space: Option<String>, name: &str, folder: Option<String>, argv: Option<Vec<String>>, task: Option<&str>, tx: &mut Tx) -> Result<Value, String> {
         let space = space.or_else(|| self.model.active_space().map(|p| p.id.clone())).ok_or("no space yet: make one first (space.new)")?;
         if self.model.space(&space).is_none() {
             return Err(format!("no space {space:?}"));
@@ -261,13 +226,13 @@ impl Rundr {
         let folder = folder.unwrap_or_else(|| self.folder_for(&space));
         let on = self.machine_of(&space);
         let (ctx, pane) = (self.model.fresh_id_on("tb", on.as_deref()), self.model.fresh_id_on("p", on.as_deref()));
-        let addr = self.spawn(launch::agent_argv(argv.clone(), task, on.as_deref()).or(argv), folder, &space, &ctx, on.as_deref())?;
-        self.model.add_tab(&space, Tab::new(&ctx, name.trim(), &pane, &addr));
-        self.model.active = Some(space.clone());
-        Ok(json!({ "space": space, "tab": ctx, "terminal": addr }))
+        let place = Place::Tab { space: space.clone(), tab: ctx.clone(), tab_name: name.trim().to_owned() };
+        let run = launch::agent_argv(argv.clone(), task, on.as_deref()).or(argv.clone());
+        self.start_terminal(New { pane: &pane, place, asked: argv, run, name: name.trim(), cwd: folder, space: &space, ctx: &ctx, on: on.as_deref() }, json!({}), tx)?;
+        Ok(json!({ "space": space, "tab": ctx, "pane": pane, "pending": true }))
     }
 
-    fn split(&mut self, pane: Option<String>, axis: Axis, argv: Option<Vec<String>>) -> Result<Value, String> {
+    fn split(&mut self, pane: Option<String>, axis: Axis, argv: Option<Vec<String>>, tx: &mut Tx) -> Result<Value, String> {
         let target = pane.or_else(|| self.model.focused_pane()).ok_or("no pane to split")?;
         let (Some(p), Some(c)) = (self.model.space_of(&target), self.model.tab_of(&target)) else { return Err(format!("no pane {target:?}")) };
         let (space, ctx, folder) = (p.id.clone(), c.id.clone(), p.folder.clone());
@@ -276,9 +241,9 @@ impl Rundr {
         // A split stays on the machine of the pane it splits (else its space's).
         let on = target_addr.and_then(|a| a.split_once('/').map(|(m, _)| m.to_owned())).or_else(|| self.machine_of(&space));
         let new = self.model.fresh_id_on("p", on.as_deref());
-        let addr = self.spawn(argv, cwd, &space, &ctx, on.as_deref())?;
-        self.model.split(&target, axis, &new, &addr);
-        Ok(json!({ "pane": new, "terminal": addr }))
+        let place = Place::Split { target, axis };
+        self.start_terminal(New { pane: &new, place, asked: argv.clone(), run: argv, name: "", cwd, space: &space, ctx: &ctx, on: on.as_deref() }, json!({}), tx)?;
+        Ok(json!({ "pane": new, "pending": true }))
     }
 
     /// Gives a running terminal without a pane (a sub-agent, say) one in the shown space and
@@ -429,10 +394,12 @@ impl Rundr {
             }
             i += 1;
         }
-        // Off the UI thread: a kill waits for the program to go, and for slow machines.
-        std::thread::spawn(move || {
-            for a in &doomed {
-                let _ = core.call("terminal.kill", json!({ "terminal": a }));
+        // Off the UI thread: a kill waits for the program to go, and for slow machines. The pane is gone at once; a kill the core refused says so, and the terminal, still running with its labels, comes back
+        // in its tab by the adoption of terminals by their labels (`core_sync::reconcile`).
+        self.host.spawn("rundr-kill", move |host| {
+            let failed: Vec<String> = doomed.iter().filter_map(|a| core.call("terminal.kill", json!({ "terminal": a })).err().map(|e| format!("{a}: {e:#}"))).collect();
+            if !failed.is_empty() {
+                host.post(move |s: &mut Rundr, _| s.toast("Could not end a terminal", failed.join("\n"), true, None));
             }
         });
     }
@@ -510,8 +477,7 @@ impl Rundr {
         match name {
             // ---- spaces
             "space.new" => {
-                let name = arg(a, "name").unwrap_or_default();
-                let r = self.new_space(name, owned(a, "folder"), arg(a, "tab"), argv(a), arg(a, "task"), owned(a, "machine").filter(|m| !m.is_empty()));
+                let r = self.new_space(a, tx);
                 self.answer(r);
             }
             "space.close" => {
@@ -573,7 +539,7 @@ impl Rundr {
             // ---- tabs
             "tab.new" => {
                 let name = arg(a, "name").unwrap_or_default();
-                let r = self.new_tab(owned(a, "space"), name, owned(a, "folder"), argv(a), arg(a, "task"));
+                let r = self.new_tab(owned(a, "space"), name, owned(a, "folder"), argv(a), arg(a, "task"), tx);
                 self.answer(r);
             }
             "tab.close" => {
@@ -650,7 +616,7 @@ impl Rundr {
                     Some("down") => Axis::Column,
                     other => return self.fail(format!("pane.split direction is \"right\" or \"down\", not {other:?}")),
                 };
-                let r = self.split(owned(a, "pane"), axis, argv(a));
+                let r = self.split(owned(a, "pane"), axis, argv(a), tx);
                 self.answer(r);
             }
             "pane.close" => {
@@ -658,6 +624,11 @@ impl Rundr {
                 let Some(c) = self.model.tab_of(&pane) else { return self.fail(format!("no pane {pane:?}")) };
                 if c.root.find(&pane).is_some_and(|n| !n.closable()) {
                     return;
+                }
+                // A pane that is starting has nothing to lose: it closes without asking (its start is cancelled, `starts`), the tab and the space with it when it was all they had.
+                if rundr_core::starts::is_starting(&self.model, &pane) {
+                    self.model.remove_pane(&pane);
+                    return self.sync(tx);
                 }
                 if c.root.panes().len() == 1 {
                     let id = c.id.clone();
@@ -712,13 +683,13 @@ impl Rundr {
             "terminal.open" => {
                 let argv = argv(a);
                 let r = match arg(a, "place").unwrap_or("tab") {
-                    "right" => self.split(None, Axis::Row, argv),
-                    "down" => self.split(None, Axis::Column, argv),
+                    "right" => self.split(None, Axis::Row, argv, tx),
+                    "down" => self.split(None, Axis::Column, argv, tx),
                     _ => {
                         let name = owned(a, "name")
                             .or_else(|| argv.as_ref().and_then(|v| v.first()).map(|p| p.rsplit('/').next().unwrap_or(p).to_owned()))
                             .unwrap_or_else(|| "shell".into());
-                        self.new_tab(None, &name, owned(a, "folder"), argv, None)
+                        self.new_tab(None, &name, owned(a, "folder"), argv, None, tx)
                     }
                 };
                 self.answer(r);
@@ -1148,6 +1119,13 @@ impl Rundr {
                     self.choose_color_theme(id);
                 }
             },
+            "app.text_rendering" => {
+                let (facts, now) = (rundr_settings::rendering::Facts::here(), self.settings.text_renderer);
+                let next = arg(a, "name").map_or(Some(now.cycle(facts)), |n| Some(rundr_settings::rendering::TextRenderer::parse(n)).filter(|r| r.name() == n));
+                let Some(next) = next else { return self.fail("no such text rendering: see Settings \u{203a} Appearance \u{203a} Text rendering for the list".to_owned()) };
+                self.settings.text_renderer = next;
+                self.write_settings();
+            }
             "app.zoom_in" | "app.zoom_out" | "app.zoom_reset" => {
                 let steps = match name {
                     "app.zoom_in" => 1,
@@ -1162,7 +1140,7 @@ impl Rundr {
                 if !self.keep_quit(arg(a, "notice").is_some()) {
                     return;
                 }
-                self.drain_documents();
+                // The window quits at once: `on_quit` saves what is the window's and leaves the rest to the goodbye (`rundr_core::goodbye`).
                 self.change_flush(true);
                 tx.quit();
                 return;

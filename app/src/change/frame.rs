@@ -1,7 +1,7 @@
-//! The window of the Changes view: the card, its 48 pt header ([`super::header`]) and what is under it, which is Review ([`rundr_feature_review::review`]) or
+//! The window of the Changes view: the card, its one 48 pt bar ([`super::header`]) and what is under it, which is Review ([`rundr_feature_review::review`]) or
 //! the other modes' pages, or a state with nothing to read (loading, empty,
-//! failed). OpenCode's pane is a fill with no border and a 10 pt corner on the window's own fill, 8 pt from the window's edge; its header and
-//! toolbar are 48 pt on the pane's fill, with one hairline under the header.
+//! failed). OpenCode's pane is a fill with no border and a 10 pt corner on the window's own fill, 8 pt from the window's edge; its bar is 48 pt on the pane's fill,
+//! with one hairline under it.
 
 use rundr_feature_review::traits::*;
 use super::ChangeView;
@@ -55,8 +55,8 @@ pub fn content(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>) -> E
                 state(p, "change-empty", &title, &detail, false, action)
             }
             Load::Ready if v.mode == Mode::Walkthrough && !v.on_range() => rundr_feature_walkthrough::states::source::<Rundr>(v, p),
-            Load::Ready if v.mode == Mode::Walkthrough => rundr_feature_walkthrough::walkview::build(s, v, p, &space, layer),
-            Load::Ready => rundr_feature_review::review::build(s, cx, k, v, &space, layer),
+            Load::Ready if v.mode == Mode::Walkthrough => rundr_feature_walkthrough::walkview::build(s, v, p, &space),
+            Load::Ready => rundr_feature_review::review::build(s, cx, k, v, &space),
         },
     };
     // Its width is the panel's: the breakpoints of the three modes are measured against it.
@@ -79,7 +79,7 @@ pub fn content(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>) -> E
         layer.extend(rundr_feature_review::askview::agents(s, v, p));
         // The source control is Review's toolbar's; where there is none, "Compare against…" opens the same picker under the tabs.
         if v.mode != Mode::Review && s.changes.review.commits_pick.is_open() {
-            rundr_feature_review::commitpick::popover_under(s, v, k, layer, "tab-overview");
+            rundr_feature_review::commitpick::popover_under(s, v, k, layer, "view-switch");
         }
         // The file jump (`space f`) is OpenCode's quick open, over whichever mode is in front.
         if s.changes.review.picker.is_open() {

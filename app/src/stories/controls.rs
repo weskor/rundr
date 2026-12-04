@@ -21,6 +21,7 @@ pub const STORIES: &[Story] = &[
     Story::new("tooltip", "Controls", "Tooltips: a label, a label with its keycaps (hover a button)", tooltip),
     Story::new("focus-ring", "Controls", "The focus ring: 2 pt of border-focus, 2 out (press Tab)", focus_ring),
     Story::new("chips", "Controls", "Badges and chips: counts, a mark, a notice", chips),
+    Story::new("code-weights", "Controls", "The mono weights the app sets (400 to 700) in OpenMono and IBM Plex Mono: which cut each lands on", rundr_ui::fonts::weights),
     Story::new("scroller", "Controls", "The scroller: a box that overflows (the 8 pt gutter, the pill, the fading edge) and one that fits (none of them)", scroller),
 ];
 

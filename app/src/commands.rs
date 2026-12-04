@@ -92,6 +92,7 @@ const COMMANDS: &[Command] = &[
     cmd("app.reset", &[], "The escape hatch: set keys.json and the saved view aside, back to the default keys and screen."),
     cmd("app.theme", &[req("name")], "Use a theme: dark, light or system."),
     cmd("app.color_theme", &[opt("name")], "Choose the colour theme (one of OpenCode's 47, by id: `oc-2`, `dracula`, `nord`, …) or, with no name, open the picker: a list to search, each theme shown on the window as it is lit, Escape puts the saved one back."),
+    cmd("app.text_rendering", &[opt("name")], "Draw the window's own text with a renderer by name (default, windfoil, windfoil-chromium, slug, windfoil-rgb, chromium, cleartype, retina, hinted-gpu), or with no name the next one this machine can draw; each says which it is in a toast. The default draws without font smoothing's heavier stems on a Mac, as OpenCode does."),
     cmd("app.zoom_in", &[], "Draw the whole window bigger, terminals included."),
     cmd("app.zoom_out", &[], "Draw the whole window smaller."),
     cmd("app.zoom_reset", &[], "Back to the normal size."),
@@ -268,6 +269,7 @@ pub fn palette_entries() -> Vec<(String, String)> {
     add("Theme: light", "app.theme:light");
     add("Theme: system", "app.theme:system");
     add("Theme\u{2026}", "app.color_theme");
+    add("Cycle text rendering", "app.text_rendering");
     add("Zoom in", "app.zoom_in");
     add("Zoom out", "app.zoom_out");
     add("Actual size", "app.zoom_reset");

@@ -135,6 +135,36 @@ impl Engine {
         })
     }
 
+    /// [`Engine::command`] once for the request id `request` ([`crate::once`]): a command whose id was done before is answered with the first answer and nothing is done again; one that makes, types or runs
+    /// something is written down as begun before it is done and as done after (a retry of one that was begun and never finished is answered "it may have been made / sent" and does nothing); one that was
+    /// refused is forgotten. No id: the command is done as it is (the engine's own, a reader's).
+    pub fn command_once(&mut self, by: By, command: Command, request: Option<&str>, now: Ms) -> Result<(Reply, Vec<Output>), String> {
+        use crate::once::{Class, Table, Verdict, class};
+        let Some(id) = request.filter(|r| !r.is_empty()).filter(|_| !self.reader) else { return self.command(by, command, now) };
+        let dir = crate::lease::dir_of(self.store.root());
+        let class = class(&command);
+        let table = self.once.get_or_insert_with(|| Table::read(&dir));
+        table.prune(now);
+        match table.check(id, class) {
+            Verdict::Replay(reply) => return Ok((reply, Vec::new())),
+            Verdict::Refuse(why) => return Err(why.to_owned()),
+            Verdict::Run => {}
+        }
+        if class != Class::Repeat {
+            table.begin(id, now);
+            table.write(&dir).map_err(|e| format!("the request could not be written down, so nothing was done: {e}"))?;
+        }
+        let result = self.command(by, command, now);
+        let table = self.once.get_or_insert_with(|| Table::read(&dir));
+        match &result {
+            Ok((reply, _)) => table.finish(id, reply, now),
+            Err(_) => table.forget(id),
+        }
+        // A write that fails here leaves what was written before (a begun id: a retry is answered "may have been"); a command that is repeatable is simply done again.
+        let _ = table.write(&dir);
+        result
+    }
+
     /// The workspaces a command line or a window gives a writer engine that is not the running one (what a per-workspace pause or a held message needs to find): each as the engine knows it.
     pub fn with_workspaces(&mut self, list: Vec<Workspace>, now: Ms) {
         let _ = self.handle(Input::Workspaces { now, list });

@@ -314,7 +314,7 @@ pub fn made(host: &mut dyn WorktreeHost, token: u64, plan: Plan, result: Result<
             if open {
                 match (host.worktree_open_space(&plan.path, tx), info) {
                     (Err(error), _) => host.toast("The worktree was created, but its space was not", &error, true),
-                    (Ok(Some(terminal)), Some(info)) => host.worktree_folder_info(&terminal, info),
+                    (Ok(Some(pane)), Some(info)) => host.worktree_folder_info(&pane, info),
                     _ => {}
                 }
             }

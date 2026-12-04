@@ -11,12 +11,18 @@
 #                                        Clippy runs at the same time as the tests on its own target folder (`target/clippy`) so it does not wait on their build; `--serial` (or
 #                                        TEST_GATE_SERIAL=1) runs it after them on the shared target folder instead, for a machine where only one cargo may run at a time
 #
+#   scripts/test.sh mac   [cargo args]   `cargo check` of the whole workspace for macOS (aarch64-apple-darwin) from any host, on its own target folder (`target/mac`): a Mac-only build break
+#                                        (`process_cwd` moved to rundr-core without its `libc`) fails here, not on a Mac (`scripts/mac.sh` says how it is possible without Apple's SDK, and what is not
+#                                        seen: a check is not a link or a run). Cold about two minutes (Zig builds libghostty-vt for the Mac once), warm under ten seconds, so the gate runs it as its seventh part
+#
 #   scripts/test.sh perf  [options]      the frame, startup and engine budgets (`scripts/perf.sh`): a release build, every stress scene measured headless, 10 s of the engine idle; about a minute and a half
 #                                        with its three runs of each, so it is not part of the gate (docs/architecture.md, "Performance")
 #
 # Which tests are `slow`: a test whose path has a module named `slow` in it (`stories::smoke_tests::slow::smoke_scenes_3`, `slow::idle::...`). The fast tier skips `slow::` by name, so a
 # test that starts a process of `rundr` or waits is put in a `slow` module; there is no attribute to forget. Cargo arguments after the tier (`-j 2`, `-p rundr`) go to every cargo call.
 # `TEST_TMP_BASE` (default /var/tmp) is where the fresh TMPDIR is made: never the small /tmp tmpfs. Needs bash, cargo and node (the guardrails).
+# The tripwire (scripts/tripwire.sh) is armed for every tier: a `claude`, `omp`, `codex`, `opencode`, `gemini`, `aider`, `amp`, `cursor-agent`, `gh`, `glab` or `hc` that a test starts by name is a fake that logs and exits 97, and a
+# non-empty log fails the tier (`FAIL  tripwire`, with each start: the tool, argv, folder, the starting process). No test starts a real agent or forge tool (docs/architecture.md, "Testing").
 # Everything the script starts (clippy in the background, cargo, and what they start) is recorded (`scripts/procs.sh`) and stopped when it ends: done, failed, Ctrl-C or TERM.
 set -u
 cd "$(dirname "${BASH_SOURCE[0]}")/.." || exit 2
@@ -24,6 +30,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.." || exit 2
 tier=${1:-}
 case "$tier" in
   perf) shift; exec scripts/perf.sh "$@" ;;
+  mac) shift; exec scripts/mac.sh "$@" ;;
   fast | full | gate) shift ;;
   -h | --help | "")
     sed -n '2,/^set -u/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'
@@ -31,7 +38,7 @@ case "$tier" in
     exit 0
     ;;
   *)
-    echo "test.sh: the tier is fast, full, gate or perf (not $tier)" >&2
+    echo "test.sh: the tier is fast, full, gate, perf or mac (not $tier)" >&2
     exit 2
     ;;
 esac
@@ -56,6 +63,11 @@ lint_pid=""
 cleanup() { rm -rf "$root"; }
 # Whatever this script started (clippy in the background, cargo and everything under them) is stopped when it ends: done, failed or interrupted.
 procs_guard cleanup
+
+# The tripwire (scripts/tripwire.sh): a `claude`, `omp`, `gh`, ... that logs and exits 97 is first on PATH for everything this script runs; a non-empty log fails the tier.
+# shellcheck source=tripwire.sh
+. scripts/tripwire.sh
+tripwire_arm "$root/tripwire" || exit 2
 
 started=$(date +%s)
 parts=()
@@ -140,7 +152,26 @@ if [ "$tier" = gate ]; then
     grep -E '^(warning|error)' -A6 "$root/lint.log" | head -60 >&2
     say FAIL lint "clippy failed (scripts/lint.sh shows it)"
   fi
+
+  # The workspace for macOS, checked (not linked), on its own target folder: the build break only a Mac sees (docs: scripts/mac.sh).
+  if track scripts/mac.sh ${cargo_args[@]+"${cargo_args[@]}"} >"$root/mac.log" 2>&1; then
+    say ok mac "the workspace checks for aarch64-apple-darwin ($(tail -1 "$root/mac.log" | sed 's/.*(\([0-9]*\) s).*/\1/') s)"
+  else
+    grep -E '^(warning: unused|error)' -A8 "$root/mac.log" | head -60 >&2
+    tail -5 "$root/mac.log" >&2
+    say FAIL mac "the workspace does not check for aarch64-apple-darwin (scripts/test.sh mac shows it)"
+  fi
 fi
+
+say_tripwire() {
+  if [ -z "$(tripwire_hits)" ]; then
+    say ok tripwire "no test tried to start a real agent or forge tool"
+  else
+    tripwire_report test
+    say FAIL tripwire "a test tried to start a real agent or forge tool (named above; the log is $RUNDR_TRIPWIRE_LOG until this script ends)"
+  fi
+}
+say_tripwire
 
 total=$(($(date +%s) - started))
 if [ "$failed" = 0 ]; then

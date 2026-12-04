@@ -1,11 +1,14 @@
-//! A command to the automation engine that is in flight, as one explicit machine (one per command, by key): idle, pending, failed.
+//! A command to the automation engine that is in flight, as one explicit machine (one per command, by key): idle, pending, timed out (unknown), failed.
 //!
 //! The window never waits for the engine: a press asks the machine ([`Event::Send`]), which says to send the command off the UI thread ([`Effect::Run`]) and is **pending** at once, so the control that
 //! asked is disabled and, after the loading delay, shows the one busy glyph (`rundr_ui::loading`). The answer comes back as an event ([`Event::Answered`]) and a deadline as another ([`Event::Tick`]):
-//! a yes is idle again ([`Effect::Done`]: the caller carries on, a toast, a selection, a dialog), a no or no answer in [`TIMEOUT`] is **failed**, and the row says why with "Try again" ([`Event::Send`]
-//! again). An answer to a command the machine has given up on is dropped, except a late yes: the change did happen, so the failure is forgotten ([`Effect::Done`]).
+//! a yes is idle again ([`Effect::Done`]: the caller carries on, a toast, a selection, a dialog), a no is **failed** (the engine did nothing), and no answer in [`TIMEOUT`] is **timed out**: the window does
+//! not know whether the engine did it. The row says so with "Try again", which is safe: every press has a **request id** that "Try again" sends again ([`Calls::retry`]) and the engine does a command of
+//! one id once (`rundr_automations::once`). The window also looks at the store ([`Event::Confirmed`]): the id found among the engine's done requests is the engine saying it did it, and the row stops
+//! saying it did not. A late yes does the same.
 //!
-//! `step` is pure: time and the answer are in the events. [`Calls`] is the keyed set of machines the page keeps, and hands out the tickets that tell an answer's command from an older one's.
+//! `step` is pure: time and the answer are in the events. [`Calls`] is the keyed set of machines the page keeps, and hands out the tickets that tell an answer's command from an older one's, and the
+//! request ids.
 
 use std::collections::BTreeMap;
 
@@ -13,7 +16,7 @@ use std::collections::BTreeMap;
 pub const TIMEOUT: f64 = 2.0;
 
 /// What the row says when the engine did not answer in time.
-pub const TIMED_OUT: &str = "The automation engine did not answer in 2 seconds";
+pub const TIMED_OUT: &str = "The automation engine did not answer in 2 seconds. It may have done it: Try again does it once";
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub enum State {
@@ -21,7 +24,9 @@ pub enum State {
     Idle,
     /// The command was sent (ticket `ticket`) at `since`: its control is disabled until it is answered or [`TIMEOUT`] passes.
     Pending { ticket: u64, since: f64 },
-    /// It was refused, or not answered in time: `why`, with the ticket of the command (a late yes still clears it).
+    /// Not answered in [`TIMEOUT`]: the engine may have done it, and the window does not know. The row says so with "Try again" (the same request id); an answer, or the store showing the id done, ends it.
+    TimedOut { ticket: u64 },
+    /// It was refused (the engine did nothing): `why`, with the ticket of the command (a late yes still clears it).
     Failed { ticket: u64, why: String },
 }
 
@@ -31,8 +36,10 @@ pub enum Event {
     Send { now: f64, ticket: u64 },
     /// The worker's answer to command `ticket`.
     Answered { ticket: u64, result: Result<(), String> },
-    /// The clock: a pending command that has waited [`TIMEOUT`] is failed.
+    /// The clock: a pending command that has waited [`TIMEOUT`] is timed out.
     Tick { now: f64 },
+    /// The store shows the engine did command `ticket` (its request id is among the engine's done ones): confirmed, as a yes is.
+    Confirmed { ticket: u64 },
     /// The person closes the failure.
     Dismiss,
     /// The page or the window was left: nothing is waited for or shown any more.
@@ -51,11 +58,12 @@ pub enum Effect {
 
 pub fn step(state: &mut State, event: Event) -> Vec<Effect> {
     let (next, effects) = match (state.clone(), event) {
-        (State::Idle | State::Failed { .. }, Event::Send { now, ticket }) => (State::Pending { ticket, since: now }, vec![Effect::Run { ticket }, Effect::WakeAt(now + TIMEOUT)]),
-        (State::Pending { ticket, .. } | State::Failed { ticket, .. }, Event::Answered { ticket: answered, result: Ok(()) }) if answered == ticket => (State::Idle, vec![Effect::Done]),
-        (State::Pending { ticket, .. }, Event::Answered { ticket: answered, result: Err(why) }) if answered == ticket => (State::Failed { ticket, why }, Vec::new()),
-        (State::Pending { ticket, since }, Event::Tick { now }) if now + 1e-9 >= since + TIMEOUT => (State::Failed { ticket, why: TIMED_OUT.to_owned() }, Vec::new()),
-        (State::Failed { .. }, Event::Dismiss) => (State::Idle, Vec::new()),
+        (State::Idle | State::TimedOut { .. } | State::Failed { .. }, Event::Send { now, ticket }) => (State::Pending { ticket, since: now }, vec![Effect::Run { ticket }, Effect::WakeAt(now + TIMEOUT)]),
+        (State::Pending { ticket, .. } | State::TimedOut { ticket } | State::Failed { ticket, .. }, Event::Answered { ticket: answered, result: Ok(()) }) if answered == ticket => (State::Idle, vec![Effect::Done]),
+        (State::Pending { ticket, .. } | State::TimedOut { ticket }, Event::Answered { ticket: answered, result: Err(why) }) if answered == ticket => (State::Failed { ticket, why }, Vec::new()),
+        (State::Pending { ticket, since }, Event::Tick { now }) if now + 1e-9 >= since + TIMEOUT => (State::TimedOut { ticket }, Vec::new()),
+        (State::Pending { ticket, .. } | State::TimedOut { ticket }, Event::Confirmed { ticket: seen }) if seen == ticket => (State::Idle, vec![Effect::Done]),
+        (State::Failed { .. } | State::TimedOut { .. }, Event::Dismiss) => (State::Idle, Vec::new()),
         (_, Event::Leave) => (State::Idle, Vec::new()),
         (other, _) => (other, Vec::new()),
     };
@@ -69,9 +77,19 @@ impl State {
         matches!(self, State::Pending { .. })
     }
 
+    /// What the row says of a command that did not come to a yes: the engine's refusal, or that it did not answer.
     pub fn failure(&self) -> Option<&str> {
         match self {
             State::Failed { why, .. } => Some(why),
+            State::TimedOut { .. } => Some(TIMED_OUT),
+            _ => None,
+        }
+    }
+
+    /// The ticket of a command that was not answered in time and is not known to be done.
+    pub fn unknown(&self) -> Option<u64> {
+        match self {
+            State::TimedOut { ticket } => Some(*ticket),
             _ => None,
         }
     }
@@ -81,18 +99,30 @@ impl State {
 pub struct Calls<C> {
     entries: BTreeMap<String, State>,
     commands: BTreeMap<String, C>,
+    /// The request id of each command in flight or failed: made once for a press, and sent again by "Try again".
+    requests: BTreeMap<String, String>,
     next: u64,
+    /// What this window's request ids start with: ids of two windows (or two runs of one) never meet.
+    session: String,
 }
 
 impl<C> Default for Calls<C> {
     fn default() -> Self {
-        Calls { entries: BTreeMap::new(), commands: BTreeMap::new(), next: 0 }
+        use std::hash::{BuildHasher, Hasher};
+        let random = std::collections::hash_map::RandomState::new().build_hasher().finish();
+        Calls { entries: BTreeMap::new(), commands: BTreeMap::new(), requests: BTreeMap::new(), next: 0, session: format!("w{random:016x}").chars().take(9).collect() }
     }
 }
 
 impl<C: Clone> Calls<C> {
-    /// `command` is asked for under `key` at `now`. The ticket to send it under; none while the same command is still waiting (one at a time).
-    pub fn send(&mut self, key: &str, now: f64, command: C) -> Option<u64> {
+    /// `command` is asked for under `key` at `now`, as a new thing the person asked for. The ticket to send it under and its request id; none while the same command is still waiting (one at a time).
+    pub fn send(&mut self, key: &str, now: f64, command: C) -> Option<(u64, String)> {
+        self.next += 1;
+        let request = format!("{}-{}", self.session, self.next);
+        self.sent(key, now, command, request)
+    }
+
+    fn sent(&mut self, key: &str, now: f64, command: C, request: String) -> Option<(u64, String)> {
         self.next += 1;
         let ticket = self.next;
         let state = self.entries.entry(key.to_owned()).or_default();
@@ -102,14 +132,30 @@ impl<C: Clone> Calls<C> {
         });
         if sent.is_some() {
             self.commands.insert(key.to_owned(), command);
+            self.requests.insert(key.to_owned(), request.clone());
         }
-        sent
+        sent.map(|ticket| (ticket, request))
     }
 
-    /// "Try again": the failed command of `key` is sent again at `now`, as a command of its own: its ticket and the command.
-    pub fn retry(&mut self, key: &str, now: f64) -> Option<(u64, C)> {
+    /// "Try again": the failed or unanswered command of `key` is sent again at `now`, as an attempt of its own (a new ticket) of the **same request**: its ticket, the command and the request id the
+    /// engine knows it by.
+    pub fn retry(&mut self, key: &str, now: f64) -> Option<(u64, C, String)> {
         let command = self.commands.get(key).filter(|_| self.failure(key).is_some())?.clone();
-        self.send(key, now, command.clone()).map(|ticket| (ticket, command))
+        let request = self.requests.get(key)?.clone();
+        self.sent(key, now, command.clone(), request.clone()).map(|(ticket, request)| (ticket, command, request))
+    }
+
+    /// The commands that were not answered in time and are not known to be done: `(key, ticket, request id)`. What the window looks for in the store.
+    pub fn unknown(&self) -> Vec<(String, u64, String)> {
+        self.entries.iter().filter_map(|(k, s)| Some((k.clone(), s.unknown()?, self.requests.get(k)?.clone()))).collect()
+    }
+
+    /// The store shows the engine did command `ticket` of `key`. True when the machine was waiting for it: the caller carries on, as for a yes.
+    pub fn confirmed(&mut self, key: &str, ticket: u64) -> bool {
+        let Some(state) = self.entries.get_mut(key) else { return false };
+        let done = step(state, Event::Confirmed { ticket }).contains(&Effect::Done);
+        self.forget_idle(key);
+        done
     }
 
     /// Command `ticket` of `key` was answered. True when the answer was a yes the machine was waiting for (or had failed on): the caller carries on.
@@ -148,6 +194,7 @@ impl<C: Clone> Calls<C> {
     pub fn leave(&mut self) {
         self.entries.clear();
         self.commands.clear();
+        self.requests.clear();
     }
 
     pub fn is_pending(&self, key: &str) -> bool {
@@ -177,6 +224,7 @@ impl<C: Clone> Calls<C> {
         if self.entries.get(key) == Some(&State::Idle) {
             self.entries.remove(key);
             self.commands.remove(key);
+            self.requests.remove(key);
         }
     }
 }

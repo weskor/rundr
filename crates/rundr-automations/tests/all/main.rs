@@ -7,6 +7,7 @@ mod engine_automations;
 mod engine_defaults;
 mod engine_held;
 mod engine_journal;
+mod engine_once;
 mod engine_queue;
 mod engine_reach;
 mod engine_review;

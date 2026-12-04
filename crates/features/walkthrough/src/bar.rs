@@ -1,0 +1,97 @@
+//! Walkthrough's controls in the Changes view's one bar (`rundr_change::bar`): the steps button (`Step 2 of 4 ▾`, or `2/4 ▾`), the previous and next step, the speaker, "Open in
+//! Review" (the player's), and the Read | Play pair; while a walkthrough is being written, Cancel in place of the arrows. They were three 48 pt heads of their own (the list's,
+//! the folded page's and the player's two panes'); they are the bar's now, so switching modes does not move it and the code starts under one bar.
+
+use crate::prelude::*;
+use rundr_change::bar::{GAP, Id, Part, Plan};
+use rundr_ui::buttons::{CONTROL_H, ghost_button, icon_button};
+use rundr_settings::WalkLayout;
+use opencode_ui::palette::Pal;
+use opencode_ui::style::UI_MED;
+use rune::{El, Tx};
+use rune_theme_opencode::icons as ic;
+use serde_json::json;
+
+/// Whether the bar has walkthrough controls: the change is read, its source is the range, and a walkthrough with steps is there to read or play.
+pub fn applies<V: WalkViews>(v: &Change<V>) -> bool {
+    v.on_range() && v.ready_to_read() && v.lesson.walkthrough.is_some() && !v.steps().is_empty()
+}
+
+/// The words of the steps button, whole or short.
+pub fn steps_words<V: WalkViews>(v: &Change<V>, short: bool) -> String {
+    let count = v.steps().len();
+    match (v.lesson.walk.closing, short) {
+        (true, false) => format!("After step {count}"),
+        (true, true) => format!("{count}/{count}"),
+        (false, false) => format!("Step {} of {count}", v.lesson.walk.step + 1),
+        (false, true) => format!("{}/{count}", v.lesson.walk.step + 1),
+    }
+}
+
+fn said(words: &str, style: rune::TextStyle) -> f32 {
+    rune::text::measure(words, &[], style, None).0
+}
+
+/// What the controls take in each form, and what does not give way.
+pub fn parts<H: WalkHost>(s: &H, v: &CV<H>) -> (Vec<Part>, f32) {
+    let button = |short| GAP + 2.0 * 10.0 + said(&steps_words(v, short), UI_MED) + 4.0 + 16.0;
+    let mut parts = vec![Part::new(Id::Steps, &[button(false), button(true)])];
+    // The arrows, or Cancel while it is being written (which does not go).
+    parts.push(if v.lesson.generation.running() { Part::new(Id::Arrows, &[GAP + 2.0 * 8.0 + said("Cancel", UI_MED); 2]) } else { Part::new(Id::Arrows, &[GAP + 56.0, 0.0]) });
+    if s.voice().supported {
+        parts.push(Part::new(Id::Speak, &[GAP + 28.0, 0.0]));
+    }
+    if !s.walk_is_read() {
+        parts.push(Part::new(Id::Open, &[GAP + 2.0 * 11.0 + said("Open in Review", UI_MED), GAP + 28.0, 0.0]));
+    }
+    parts.push(Part::new(Id::Read, &[GAP + 80.0, GAP + 28.0]));
+    (parts, unseen(v).iter().flatten().count() as f32 * (GAP + rundr_ui::caveat::SIZE))
+}
+
+/// What the model did not see whole of the change, as the caveats say it: hunks left out of its prompt for size and hunks it saw only the start of. A figure that is the whole of
+/// the change says nothing; a walkthrough that is not is never read as one. They are marks after the controls, in room that does not give way.
+fn unseen<V: WalkViews>(v: &Change<V>) -> [Option<(&'static str, String)>; 2] {
+    let (Some(w), Some(index)) = (v.lesson.walkthrough.as_ref(), v.subject.index.as_ref()) else { return [None, None] };
+    let unseen = w.meta.unseen_hunks(index);
+    [rundr_change::caveat::omitted(&unseen.omitted).map(|what| (rundr_change::caveat::KEY_OMITTED, what)), rundr_change::caveat::cut(&unseen.cut).map(|what| (rundr_change::caveat::KEY_CUT, what))]
+}
+
+pub struct Controls {
+    pub lead: Vec<El>,
+    pub trail: Vec<El>,
+}
+
+/// The controls as `plan` says. `layer` takes the steps popover.
+pub fn controls<H: WalkHost>(s: &H, v: &CV<H>, p: &'static Pal, plan: &Plan, layer: &mut Vec<El>) -> Controls {
+    let read = s.walk_is_read();
+    let layout = if read { WalkLayout::Read } else { WalkLayout::Play };
+    let keys = if read { ["read-prev", "read-next-step"] } else { ["walk-prev", "walk-next"] };
+    crate::stepsview::popover_layer(s, v, p, layer);
+    let mut lead = vec![crate::stepsview::menu_button::<H>(v, p, plan.level(Id::Steps) == 1)];
+    if v.lesson.generation.running() {
+        lead.push(crate::states::cancel::<H>(p));
+    } else if plan.shown(Id::Arrows) {
+        lead.push(crate::stepsview::arrows(s, v, p, keys));
+    }
+    if plan.shown(Id::Speak) {
+        lead.extend(crate::readview::speaker(s, v, p));
+    }
+    let nk = opencode_ui::palette::kit(p);
+    lead.extend(unseen(v).into_iter().flatten().map(|(key, what)| rundr_ui::caveat::mark(nk, key, what)));
+    let mut trail = Vec::new();
+    if !read && plan.level(Id::Open) < 2 {
+        let label = "Open this step in Review";
+        let open = if plan.level(Id::Open) == 0 {
+            ghost_button(p, "walk-code-open", "Open in Review")
+        } else {
+            icon_button(p, "walk-code-open", &ic::CODE, "Open in Review", CONTROL_H, false)
+        };
+        let open = open.on_press_tx(|s: &mut H, tx: &mut Tx| {
+            s.run("change.walk", json!({ "to": "open" }), tx);
+            tx.blur();
+        });
+        trail.push(rundr_ui::widgets::tip(open, label).help_keys(["Enter"]));
+    }
+    trail.push(if plan.level(Id::Read) == 0 { crate::stepsview::layout_pair(s, p, layout) } else { crate::stepsview::layout_toggle(s, p, layout) });
+    Controls { lead, trail }
+}

@@ -9,15 +9,17 @@ use crate::state::{Rundr, Ui};
 pub(crate) fn base(s: &mut Rundr) {
     s.boot.state = rundr_core::boot::State::Live;
     crate::dev::frames_off();
-    // The mono font the app ships, so a render never depends on the machine's fonts.
+    // A scene draws what the app draws with nothing in `settings.json`: every setting is `Settings::default()` (the code font OpenMono, the diff's lines wrapped, the
+    // Walkthrough as Read, the text rendering the platform's default), except what a seam asks for. A scene that is about another value sets it itself, and a view is
+    // made from these settings by the window's own constructor (`Rundr::change_view`).
     // `RUNDR_TERM_SMOOTHING=auto|on|off` renders the terminals' text with that smoothing: a scene ignores settings.json, so
     // this is the one way to draw it both ways headless.
     let smoothing = std::env::var("RUNDR_TERM_SMOOTHING").ok().and_then(|v| rundr_settings::TextSmoothing::parse(&v)).unwrap_or_default();
-    // `RUNDR_FONT` and `RUNDR_CODE_FONT` put another terminal font and code font in the scene (`OpenMono`), for the proofs of the bundled fonts.
-    // Walkthrough mode is drawn as the player in every scene (what their pictures and tests were made of); the scenes of the Read layout choose it themselves.
+    // `RUNDR_FONT` and `RUNDR_CODE_FONT` put another terminal font and code font in the scene (`IBM Plex Mono`, `System monospace`, a family), for the proofs of the fonts;
+    // the terminal's own font is the shipped IBM Plex Mono, so a render never depends on the machine's fonts.
     let font = seam("RUNDR_FONT").unwrap_or_else(|| crate::look::SHIPPED_MONO.into());
-    let code_font = rundr_settings::code_font::normalized(&seam("RUNDR_CODE_FONT").unwrap_or_default());
-    s.settings = Settings { font, code_font, terminal_smoothing: smoothing, walk_layout: rundr_settings::WalkLayout::Play, ..Settings::default() };
+    let code_font = seam("RUNDR_CODE_FONT").map_or_else(|| Settings::default().code_font, |name| rundr_settings::code_font::normalized(&name));
+    s.settings = Settings { font, code_font, terminal_smoothing: smoothing, ..Settings::default() };
     // `--theme dracula` draws OpenCode's theme of that id (dark, as a headless run is); `dracula:light` and `dracula:dark` force the appearance; `dark` and `light`
     // are rune's own (the default theme in that appearance).
     let (color, appearance) = theme_arg(std::env::args().skip_while(|a| a != "--theme").nth(1).as_deref());

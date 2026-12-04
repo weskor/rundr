@@ -129,10 +129,34 @@ change is asked of the engine instead, and "the engine has just started" is the 
 | `requests.json` in the engine's folder (what the one forge poller found) | the engine | atomic replace | it is the facts of the engine whose pid and start it names; a window reads it only while that engine runs |
 | `lease.json` with `lease.lock`, in the engine's folder | whoever claims, renews or releases it, and the store-level editors | an exclusive `flock` around each read-decide-write step; atomic replace | a record whose heartbeat is older than 60 s, or whose process is gone, holds nothing |
 | `engine/session/<id>` | the engine makes it; the window that was told its name reads it once and deletes it | 0600 file in a 0700 folder | a hand-off of one token, gone after it is read |
+| `requests-done.json` in the engine's folder (the request ids of the commands the engine has done, and what each answered) | the engine; the lock-holding writer above when no engine runs | atomic replace, synced, **before** a command that makes, types or runs something is done and again after | an id found with its answer is a command that was done; an id without one is a command that was begun and may not have finished |
 | `<repo snapshots>/sends.json` (the send records) | the window (a new record, "seen") and the engine (a delivery moves a record) | read, change and write **under `sends.lock`**, atomic replace | records are never lost to the other writer's write |
 
 Every write is "a temporary file in the same folder, synced, renamed over" (`store::write_atomic`; the temporary name carries the process and a counter, so two writers never share one): a reader sees the old file or the new one. A file that does not read is an error, shown, and never reset. Tests that hold it:
 `crates/rundr-automations/tests/all/one_writer.rs` runs an engine and a window at the same time over one store and loses nothing of a cursor, a run counter, a held message, a queue gate, a journal entry, a history row or the requests the engine wrote.
+
+## Request ids: what "Try again" does
+
+A window that asked the engine for something and heard nothing in two seconds does not know whether the engine did it. So **every command has a request id**: the window makes one for each thing a person asked (a press, not an attempt), sends it with the
+command, and sends **the same id** when it asks again ("Try again"). The engine keeps the last 256 request ids it did, none older than a day, with what each answered, in `requests-done.json` in its folder (so they survive its restart, beside the lease and the
+journal), and a command whose id is there is **not done again**: it is answered with the first answer (a creation answers with the automation it made, the same one).
+
+| Command | What the same id again does | Held by |
+|---|---|---|
+| create, duplicate, queue a message | the first answer; no second automation, no second queued message. Begun and never finished (the engine stopped between): "it may have been done: look in the list", nothing made | `once::Class::Makes`, `engine_once.rs` |
+| run now, deliver now, replay, send a held message (Send, Edit's send, a queued message's Send now) | the first answer; nothing is typed or run twice. Begun and never finished: "it may have been sent or run: look at the terminal", never done again (the same words the journal uses for a send, `RECOVERED`) | `once::Class::Types`, `engine_once.rs`, the journal |
+| approve a shell command | the first answer: a retry that comes after the command was edited approves **nothing** (a new press, a new id, approves what is shown now) | `engine_once.rs` |
+| pause, resume, delete, update, settings, override, skip, forget, discard, edit, move | done again, with the same result; once done, the first answer | `once::Class::Repeat` |
+| a command the engine refused | forgotten: it did nothing, so a retry after the cause is gone is a new try | `Engine::command_once` |
+
+The window also **reconciles from the store**: after a timeout the row says "did not answer … it may have done it" (the command is *unknown*, not failed), and the window's once-a-second look at the engine's files finds the request id among the done ones, which is the engine saying it did
+it: the row stops saying it did not and the page carries on as it does for a yes (a created automation is selected, a duplicate opens its editor). "Try again" is safe at any moment: it sends the same id. (`crates/features/automations-ui/src/calls.rs`; tests: `calls_tests.rs`,
+`crates/rundr-automations/tests/all/engine_once.rs`, `client_window.rs`, `crates/rundr-service/tests/all/request_ids.rs`.) What is not covered: an engine killed in the microseconds between a command's change to the store and the write of its id (a repeatable command is simply done again; a creation is
+begun first, so it is covered); a human who runs `rundr automation create` again is asking again (a new process, a new id: **the command line makes one id for each run and uses it for both of its ways in** (the engine's socket and the change over the store), so
+that the two never do it twice between them).
+
+A person's own **send through the window** to a terminal (`terminal.send`: ask, notes, Rewind) is not the engine's and has no id (herdr-core's call has no message id). What the window does instead is never offer to send it again: after two seconds the agent's pane says "Waiting
+for you to finish typing in the terminal…" with Cancel (the core holds a send for the person's own draft, up to 60 s), and after 75 s or a Cancel it says "It may have been sent: check the terminal" with a button that shows it. An answer that comes late still lands.
 
 ## Limits
 

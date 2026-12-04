@@ -8,6 +8,9 @@
 //                                    (forbidden-allow.txt, `name: dev`). `/home/<name>/.herdr` is allowed only where forbidden-allow.txt lists the file
 //                                    (`herdr: <path> | why`): rundr's worktree convention is `~/.herdr/worktrees/<repo>/<branch>`
 //   tailnet                          a `*.ts.net` hostname (except `*.example.ts.net`)
+//   scene-view                       a scene makes a Changes view by any way but the window's own (`Rundr::change_fresh_view`, `change_view`): `ChangeView::new(` or
+//                                    `ChangeView::ready(` in a scene file (app/src/scenes.rs, app/src/scenes/, crates/features/*/src/scenes*) draws a view with none of the
+//                                    person's settings (wrapped lines, hidden whitespace, layout, discussion, kind rules), so a render shows what nobody has
 // Not looked at: vendor/, target/, lockfiles, binary files, and scripts/guardrails/ itself. Violations are a ratchet per rule and file
 // (forbidden-exceptions.txt, `<rule>:<path> | count | note`).
 // Usage: scripts/guardrails.sh forbidden [-v] [--update [--allow-raise]]
@@ -61,6 +64,9 @@ for (const file of files()) {
       if (reason === undefined || reason.trim() === "") add("ignore", file, lineOf(m.index), "#[ignore] without a reason", src);
     }
     for (const m of src.matchAll(/^\s*\/\/[/!]\s*`{3,}[a-z,]*\bignore\b/gm)) add("ignore", file, lineOf(m.index), "a doc test fenced ignore", src);
+    if (/^(app\/src\/scenes\.rs|app\/src\/scenes\/|crates\/features\/[^/]+\/src\/scenes)/.test(file) && !isTestPath(file)) {
+      for (const m of dropTests(src).bare.matchAll(/\b(?:Change|ChangeView)\s*(?:::\s*<[^>]*>\s*)?::\s*(?:new|ready)\s*\(/g)) add("scene-view", file, lineOf(m.index), "a scene makes a Changes view without the window's settings (use Rundr::change_view or change_fresh_view)", src);
+    }
     if (!isTestPath(file) && !isCliPath(file)) {
       const live = dropTests(src).bare;
       for (const m of live.matchAll(/\b(?:println|print)!/g)) add("println", file, lineOf(m.index), "println! outside CLI code", src);

@@ -1,0 +1,16 @@
+#!/bin/sh
+# A C compiler for aarch64-apple-darwin that needs no Apple SDK: Zig's (`scripts/zig`), which cross-compiles C and assembly for the Mac by itself. `scripts/mac.sh` hands it to
+# build scripts that use `cc-rs` (`psm` assembles a file for the target) as CC_aarch64_apple_darwin. cc-rs knows this is clang and adds its own target (`--target=arm64-apple-macosx`,
+# `-arch`, `-mmacosx-version-min`), which Zig's clang does not take beside its own `-target`: those are left out, the target is Zig's `aarch64-macos`.
+n=$#
+while [ "$n" -gt 0 ]; do
+  a=$1
+  shift
+  n=$((n - 1))
+  case "$a" in
+    --target=* | -mmacosx-version-min=*) ;;
+    -arch) shift; n=$((n - 1)) ;;
+    *) set -- "$@" "$a" ;;
+  esac
+done
+exec "$(dirname "$0")/zig" cc -target aarch64-macos "$@"

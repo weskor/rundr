@@ -1,0 +1,28 @@
+--- a/crates/opencode-code-view/src/diff/chrome.rs
++++ b/crates/opencode-code-view/src/diff/chrome.rs
+@@ -42,8 +42,8 @@
+ const FILE_NAME: TextStyle = TextStyle::new(13.0, 530.0).lh(16.0).tracking(-0.04).features("'tnum' 1, 'lnum' 1");
+ const FILE_PATH: TextStyle = TextStyle::new(13.0, 440.0).lh(16.0).tracking(-0.04).features("'tnum' 1, 'lnum' 1");
+ const COUNT: TextStyle = TextStyle::new(11.0, 440.0).lh(11.0).tracking(0.05);
+-/// rundr's patch: a separator's hunk signature: the code's face at 12 on the separator's row.
+-const SIGNATURE: TextStyle = TextStyle::new(12.0, 440.0).mono().lh(GAP_H);
++/// rundr's patch: a separator's hunk signature: the code's face at its small size (`CodeLook::mono_small`) on the separator's row.
++const SIGNATURE: TextStyle = TextStyle::new(11.5, 400.0).mono().lh(GAP_H);
+ 
+ /// Default per-file header chrome (`session-review-v2-file-header`, 33 tall with its bottom rule):
+ /// its status letter, the file's coloured icon, its name and folder, and `+N -M` counts.
+@@ -262,10 +262,11 @@
+     gap_row_finish(st, fill, count, inner, cursor)
+ }
+ 
+-/// rundr's patch: the words after a separator's count, in the code's face: what the hunk below it is in. The muted ink, as the count is: the faint one is under
+-/// 4.5:1 on the separator's fill (4.22 in dark, 3.65 in light).
++/// rundr's patch: the words after a separator's count, in the code's face: what the hunk below it is in. The count is the label (OpenCode's, `muted`); the signature is what
++/// is useful beside it and not what is read first, so it is the faintest ink at the small mono size, on one line that fades at the cut and never wraps. (The faint ink is
++/// 4.22:1 on the separator's fill in dark and 3.65:1 in light: the words are a hint the count and the hunk's own code say again.)
+ fn gap_hint_base(p: &Pal, text_: &str) -> El {
+-    text(text_.to_owned()).key("hint").font(SIGNATURE).color(p.muted).shrink().min_w(0.0).truncate_fade()
++    text(text_.to_owned()).key("hint").font(SIGNATURE).color(p.faint).single_line().shrink().min_w(0.0).truncate_fade()
+ }
+ 
+ fn gap_row_finish(st: &DiffDocState, fill: Color, count: String, mut inner: El, cursor: Option<Color>) -> El {

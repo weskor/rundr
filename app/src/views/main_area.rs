@@ -210,6 +210,8 @@ fn pane(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, n: &Node, content: &Content, tab
         Content::Terminal { terminal } => Some(terminal_body(s, cx, k, n, terminal)),
         Content::Mod { name, .. } => Some(placeholder(k, &format!("mod: {name}"), "This pane is a herdr-app mod. rundr keeps it in the layout untouched but can't show it.")),
         Content::Context { .. } | Content::Agent { .. } => Some(placeholder(k, "layout block", "This block belongs to a herdr-app window layout; rundr doesn't draw it.")),
+        // A terminal that is being started: its title is the header's, the body the empty pane (`starts`).
+        Content::Starting { .. } => Some(crate::starts::body(s, k, &n.id)),
     };
     let dark = k.dark;
     let bg = crate::look::terminal_theme(dark, 1.0).bg;
@@ -242,9 +244,11 @@ fn pane(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, n: &Node, content: &Content, tab
         };
         let mut inner = rundr_ui::motion::instant(col().key(format!("content-{}", n.id)).w_full().grow(1.0).min_h(0.0).live_offset(flight.shift.smooth(k.motion.overlay)));
         inner = inner.child(header(s, k, n, content, tab, focused));
-        let ring = s.terms.get(&s.pane_key(&n.id)).filter(|_| multi).map(|slot| {
+        // The element that has the keyboard for the pane: its terminal, or, while it starts, the placeholder.
+        let holder = s.terms.get(&s.pane_key(&n.id)).map(|slot| slot.term.key().to_owned()).or_else(|| s.starts.get(&n.id).map(|_| crate::starts::element_key(&n.id)));
+        let ring = holder.filter(|_| multi).map(|holder| {
             use opencode_ui::focus::{INSET, WIDTH, color};
-            el().key(format!("ring-{}", n.id)).pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).inert().a11y_hidden().focus_ring_for(slot.term.key(), WIDTH, INSET, color(pal)).focus_ring_radius(radius::CARD)
+            el().key(format!("ring-{}", n.id)).pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).inert().a11y_hidden().focus_ring_for(holder, WIDTH, INSET, color(pal)).focus_ring_radius(radius::CARD)
         });
         frame = frame.child(clip.child(inner.child(body))).children(ring);
         let (id, armed, shift) = (format!("{}#frame", n.id), flight.armed, flight.shift);
@@ -295,7 +299,7 @@ fn header(s: &Rundr, k: &Kit, n: &Node, content: &Content, tab: &Tab, focused: b
         Some((icon, tint)) => super::program_icon(s, k, &icon, tint, space::ICON, if focused { c.text_base } else { c.text_muted }),
         None => el().size(space::ICON, space::ICON),
     };
-    let marked = shown_address(s, n, content).and_then(|address| held_strip(s, k, &id, address).or_else(|| s.sends.marked(address).then(|| pane::sent(k, &id, "Sent"))));
+    let marked = shown_address(s, n, content).and_then(|address| held_strip(s, k, &id, address).or_else(|| s.sends.waiting_ticket(address).map(|_| waiting_strip(k, &id, address))).or_else(|| s.sends.marked(address).then(|| pane::sent(k, &id, "Sent"))));
     let header = pane::header(k, &id, pane::lead(k, &id, program, movable, dragging), &title, focused, marked, actions)
         .on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.run("pane.focus", json!({ "pane": press_id }), tx))
         .on_secondary_press(move |s: &mut Rundr, press, tx: &mut Tx| crate::menus::pane_at(s, &context_id, [press.x, press.y], tx));
@@ -317,6 +321,7 @@ fn face(s: &Rundr, n: &Node, content: &Content) -> (String, Option<(String, bool
             (title, prog.and_then(|p| p["icon"].as_str()).map(|i| (i.to_owned(), prog.is_none_or(|p| p["tint"] != false))))
         }
         Content::Mod { name, .. } => (format!("mod: {name}"), Some(("program".to_owned(), true))),
+        Content::Starting { starting } => (starting.clone(), None),
         _ => ("layout block".into(), Some(("program".to_owned(), true))),
     }
 }
@@ -381,6 +386,13 @@ impl Rundr {
     pub fn find_node_mut(&mut self, id: &str) -> Option<&mut Node> {
         self.model.spaces.iter_mut().flat_map(|p| p.tabs.iter_mut()).find_map(|c| c.root.find_mut(id))
     }
+}
+
+/// The strip a pane's header draws while the core holds a person's own send for them to finish typing there: what it is waiting for, and Cancel (the window stops waiting; the core may still type it).
+fn waiting_strip(k: &Kit, id: &str, address: &str) -> El {
+    let address = address.to_owned();
+    let cancel = pane::held_action(k, id, "Cancel").on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.send_give_up(&address, tx));
+    pane::held(k, id, "Waiting for you to finish typing in the terminal\u{2026}", vec![cancel])
 }
 
 /// The strip a pane's header draws for the messages an automation holds for its terminal (wait mode: nothing was typed): "An automation has a message for this agent", and Send, Edit and Discard. While

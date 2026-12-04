@@ -988,6 +988,27 @@ run no-blocking-ui
 fails "no-blocking-ui: a socket and a call to herdr-core count" "act.rs: 2 blocking sites"
 rm "$T/crates/features/automations-ui/src/act.rs"
 
+put app/src/starts.rs <<'EOF'
+pub fn press(s: &mut State) {
+    let a = s.core.run(argv, cwd, labels, None);
+    let b = core.read("t1", 5);
+    let c = core.wait("t1", &options);
+    let d = core.templates();
+    let e = core.attach("t1", 80, 24, facts);
+    let f = core.get("t1");
+    let g = mirror_sync::round_timeout(&core, work, limit);
+    s.host.spawn("rundr-ok", move |host| {
+        let _ = core.run(argv, cwd, labels, None);
+    });
+    bye.add("layout", move || {
+        let _ = mirror_sync::round_timeout(&core, work, limit);
+    });
+}
+EOF
+run no-blocking-ui
+fails "no-blocking-ui: every blocking function of the core's client and the layout round count on the window's thread; a worker's and the goodbye's do not" "starts.rs: 7 blocking sites"
+rm "$T/app/src/starts.rs"
+
 printf 'app/src/ui.rs | 1 | the person'"'"'s file\n' >"$T/scripts/guardrails/no-blocking-ui-seams.txt"
 run no-blocking-ui
 fails "no-blocking-ui: a listed file must name its seam and why it is bounded" "must say"
@@ -1136,6 +1157,29 @@ fn t() { println!("in a test"); }
 EOF
 run forbidden
 passes "forbidden: eprintln!, println! in tests, main.rs and src/bin/ pass"
+
+clean_tree
+put app/src/scenes.rs <<'EOF'
+fn change_review(s: &mut Rundr) {
+    let v = ChangeView::ready(1, loaded(), None);
+    s.changes.insert("sp1".into(), v);
+}
+EOF
+run forbidden
+fails "forbidden: a scene that builds a Changes view itself, not by the window's own constructor, fails" "scene-view:app/src/scenes.rs"
+
+clean_tree
+put app/src/scenes/since.rs <<'EOF'
+fn since_of(s: &mut Rundr) {
+    let v = s.change_view(1, loaded());
+    let loading = s.change_fresh_view(2);
+}
+EOF
+put app/src/change/tests.rs <<'EOF'
+fn t() { let v = ChangeView::new(1); }
+EOF
+run forbidden
+passes "forbidden: a scene that uses the window's constructor, and a test that builds a view itself, pass"
 
 clean_tree
 put docs/notes.md <<'EOF'
@@ -1700,6 +1744,65 @@ procs_case failed guarded
 # The control: without the guard the same script does leave the sleep behind, so the cases above are able to fail.
 procs_case failed unguarded
 [ "$alive" = yes ] && verdict "procs: without the guard the sleep is left behind (the check can fail)" ok || verdict "procs: without the guard the sleep is left behind (the check can fail)" fail "the sleep was gone: the cases above prove nothing"
+
+# ---- scripts/tripwire.sh: a test that starts a real agent or forge tool is caught and fails the tier -------------------------------------
+
+# tripwire_case <command...>: runs the command in a shell with the tripwire armed in a scratch folder; sets rc (the command's), hits (the log's lines) and report (what the tier prints).
+tripwire_case() {
+  local dir="$scratch/tripwire-case"
+  rm -rf "$dir"
+  hits=$(bash -c '. "$1"; tripwire_arm "$2" || exit 99; shift 2; "$@" >/dev/null; echo "rc=$?" >"$TRIPWIRE_RC"; tripwire_hits' _ "$here/../tripwire.sh" "$dir" "$@" 2>/dev/null)
+  rc=$?
+  report=$(bash -c '. "$1"; RUNDR_TRIPWIRE_LOG="$2/log"; tripwire_report test' _ "$here/../tripwire.sh" "$dir" 2>&1)
+  out="$hits"
+}
+
+TRIPWIRE_RC="$scratch/tripwire.rc" tripwire_case sh -c 'cd /var/tmp && claude -p "a prompt with spaces" --flag'
+tripwire_rc=$(cat "$scratch/tripwire.rc" 2>/dev/null)
+[ "$tripwire_rc" = "rc=97" ] && verdict "tripwire: a started claude exits 97" ok || verdict "tripwire: a started claude exits 97" fail "$tripwire_rc"
+[ "$(printf '%s\n' "$hits" | grep -c .)" -eq 1 ] && verdict "tripwire: one line in the log for one start" ok || verdict "tripwire: one line in the log for one start" fail "$hits"
+printf '%s' "$hits" | grep -q $'claude\037-p a prompt with spaces --flag\037/var/tmp\037' && verdict "tripwire: the log has the name, argv and cwd" ok || verdict "tripwire: the log has the name, argv and cwd" fail "$hits"
+printf '%s' "$report" | grep -q 'tried to start a real `claude`: argv \[-p a prompt with spaces --flag\] in /var/tmp' && verdict "tripwire: the report names the tool, argv and cwd" ok || verdict "tripwire: the report names the tool, argv and cwd" fail "$report"
+# shellcheck source=../tripwire.sh
+. "$here/../tripwire.sh"
+for name in $tripwire_names; do
+  TRIPWIRE_RC="$scratch/tripwire.rc" tripwire_case sh -c "$name --version"
+  [ "$(printf '%s' "$hits" | cut -d$'\037' -f1)" = "$name" ] && verdict "tripwire: $name is caught" ok || verdict "tripwire: $name is caught" fail "$hits"
+done
+TRIPWIRE_RC="$scratch/tripwire.rc" tripwire_case sh -c 'echo nothing offending'
+[ -z "$hits" ] && [ -z "$report" ] && verdict "tripwire: a run that starts nothing leaves no hit" ok || verdict "tripwire: a run that starts nothing leaves no hit" fail "$hits"
+
+# The harness: scripts/test.sh with a stand-in `cargo` whose test run starts a `claude` (or does not). The tier must fail naming it, or pass with its `ok tripwire` line.
+tripwire_harness() { # <offend|clean>
+  local fake="$scratch/tripwire-cargo" base="$scratch/tripwire-base"
+  rm -rf "$fake" "$base"
+  mkdir -p "$fake" "$base"
+  {
+    echo '#!/bin/sh'
+    echo 'case " $* " in *" --no-run "*) exit 0 ;; esac'
+    [ "$1" = offend ] && echo 'claude -p "a test that starts a real agent"'
+    echo 'echo "     Running unittests (stand-in)"'
+    echo 'echo "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out"'
+  } >"$fake/cargo"
+  chmod +x "$fake/cargo"
+  out=$(PATH="$fake:$PATH" TEST_TMP_BASE="$base" "$here/../test.sh" fast 2>&1)
+  rc=$?
+}
+tripwire_harness offend
+if [ "$rc" -eq 1 ] && printf '%s\n' "$out" | grep -q 'tried to start a real `claude`: argv \[-p a test that starts a real agent\]' && printf '%s\n' "$out" | grep -q '^FAIL  tripwire'; then
+  verdict "tripwire: scripts/test.sh fails a tier whose tests start a claude, and names it" ok
+else
+  verdict "tripwire: scripts/test.sh fails a tier whose tests start a claude, and names it" fail "exit $rc"
+fi
+tripwire_harness clean
+if [ "$rc" -eq 0 ] && printf '%s\n' "$out" | grep -q '^ok    tripwire   no test tried to start a real agent or forge tool'; then
+  verdict "tripwire: scripts/test.sh reports ok tripwire when nothing was started" ok
+else
+  verdict "tripwire: scripts/test.sh reports ok tripwire when nothing was started" fail "exit $rc"
+fi
+armed=0
+for script in test.sh look.sh perf.sh; do grep -q '^tripwire_arm ' "$here/../$script" && armed=$((armed + 1)); done
+[ "$armed" -eq 3 ] && verdict "tripwire: test.sh, look.sh and perf.sh each arm it" ok || verdict "tripwire: test.sh, look.sh and perf.sh each arm it" fail "$armed of 3"
 
 # ---- the entry --------------------------------------------------------------------------------------------------------------------------
 

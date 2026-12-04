@@ -1,7 +1,7 @@
-//! OpenMono, the monospace font the app carries as an option beside IBM Plex Mono (the theme crate's), with Nerd Font icons: the terminal takes it
-//! by name in the Font field (`OpenMono`, `OpenMono Nerd Font`, alone or in a list) and the code of the windows by `Settings::code_font`.
-//! Four files, each one allocation shared by pointer (the terminal's font sets are keyed by it): the regular, bold and italic faces of
-//! OpenMono (built on Iosevka, SIL OFL 1.1) and `OpenMono Icons`, the Nerd Fonts 3.5.1 icons one cell wide. Licences: `app/assets/fonts/`.
+//! OpenMono, the default code font, with Nerd Font icons: the faces the app hands to every window (`SPEC_FONTS`, so the weights are declared for them,
+//! `rundr_ui::fonts`), the terminal's by name in the Font field (`OpenMono`, `OpenMono Nerd Font`, alone or in a list), and the code font of the windows
+//! (`Settings::code_font`). Four files, each one allocation shared by pointer (the terminal's font sets are keyed by it): the regular, bold and italic faces of
+//! OpenMono (built on Iosevka, SIL OFL 1.1; advance 0.6 em, as the code view assumes) and `OpenMono Icons`, the Nerd Fonts 3.5.1 icons one cell wide. Licences: `app/assets/fonts/`.
 
 use rundr_settings::{Settings, code_font};
 use rundr_term::config::Config;
@@ -9,16 +9,16 @@ use rune::Tx;
 use std::cell::RefCell;
 use std::sync::{Arc, LazyLock};
 
-/// The mono slot while OpenMono is the code font: its icons for what it lacks, then the family the slot has otherwise.
-const CODE_STACK: &str = "OpenMono, OpenMono Icons, IBM Plex Mono";
-
 /// Regular, bold, italic, icons.
-static FILES: [&[u8]; 4] = [
+const FILES: [&[u8]; 4] = [
     include_bytes!("../assets/fonts/OpenMono-Regular.ttf"),
     include_bytes!("../assets/fonts/OpenMono-Bold.ttf"),
     include_bytes!("../assets/fonts/OpenMono-Italic.ttf"),
     include_bytes!("../assets/fonts/OpenMono-Icons.ttf"),
 ];
+
+/// The fonts of every window: the theme's (Inter, IBM Plex Mono) and OpenMono's four, registered with the app so that OpenMono's weights are declared.
+pub static SPEC_FONTS: [&[u8]; 7] = [rune_theme_opencode::FONTS[0], rune_theme_opencode::FONTS[1], rune_theme_opencode::FONTS[2], FILES[0], FILES[1], FILES[2], FILES[3]];
 
 /// The four files as shared allocations, made once.
 pub fn open_mono() -> &'static [Arc<[u8]>; 4] {
@@ -26,14 +26,9 @@ pub fn open_mono() -> &'static [Arc<[u8]>; 4] {
     &FACES
 }
 
-/// Whether a font family list (the terminal's Font field) names OpenMono.
-pub fn wants_open_mono(family_list: &str) -> bool {
-    family_list.split(',').any(code_font::is_open_mono)
-}
-
 /// Gives the terminal the OpenMono files when its font list names it, so it works by name wherever it is installed or not.
 pub fn add_to_terminal(config: &mut Config) {
-    if wants_open_mono(&config.font_family) {
+    if config.font_family.split(',').any(code_font::is_open_mono) {
         config.extra_fonts.extend(open_mono().iter().cloned());
     }
 }
@@ -50,15 +45,6 @@ pub fn apply(settings: &Settings, tx: &mut Tx) {
     if APPLIED.with(|a| *a.borrow() == want) {
         return;
     }
-    let stack = if want.is_empty() {
-        rune_theme_opencode::FAMILIES.1
-    } else {
-        for face in open_mono() {
-            tx.add_font(face.clone());
-        }
-        CODE_STACK
-    };
-    tx.set_font_families(rune_theme_opencode::FAMILIES.0, stack);
+    tx.set_font_families(rune_theme_opencode::FAMILIES.0, code_font::stack(&want));
     APPLIED.with(|a| *a.borrow_mut() = want);
 }
-

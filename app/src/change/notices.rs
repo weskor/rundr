@@ -179,7 +179,7 @@ fn chip(k: &Kit, key: &str, words: &str, lead: Lead, caveat: bool) -> El {
         .hover(c.hover)
         .cursor(Cursor::Pointer)
         .role("button")
-        .label(format!("{words}: details"))
+        .label(if words.is_empty() { "Notices".to_owned() } else { format!("{words}: details") })
         .on_press(|s: &mut Rundr| s.change_notices_open_act());
     r = match lead {
         Lead::None => r,
@@ -187,7 +187,7 @@ fn chip(k: &Kit, key: &str, words: &str, lead: Lead, caveat: bool) -> El {
         Lead::Busy => r.child(rundr_ui::widgets::spinner(k, LEAD_W).key("lead")),
     };
     let color = if caveat { c.text_base } else { c.text_muted };
-    let r = r.child(text(words.to_owned()).font(k.ty.text_xsmall).color(color).single_line().key(format!("{key}-text")).a11y_hidden());
+    let r = if words.is_empty() { r } else { r.child(text(words.to_owned()).font(k.ty.text_xsmall).color(color).single_line().key(format!("{key}-text")).a11y_hidden()) };
     leaves_keys(rundr_ui::widgets::tip(r, "Notices").help_keys(["space", "r"]))
 }
 
@@ -198,23 +198,21 @@ enum Lead {
     Busy,
 }
 
-/// The chips (or the one chip that stands for them): one per notice where `room` has the room for them whole, else the one that says how many there are.
+/// The chips (or the one chip that stands for them): one per notice where `room` has the room for them whole, else the one that says how many there are, else (a panel with
+/// room for neither) the warning mark alone, whose tooltip and popover say what the notices are: a chip is never cut mid-word.
 pub(super) fn chips(k: &Kit, notices: &[Notice], room: f32) -> El {
     let mut chips = row().key(CHIPS).gap(GAP).center_y();
-    if separate(k, notices, room) {
+    let warn = notices.iter().any(|n| n.caveat);
+    let one = collapsed_words(notices.len());
+    if separate(k, notices, room) && (notices.len() > 1 || chip_w(k, &notices[0].chip, warn || notices[0].busy) <= room) {
         for n in notices {
-            let lead = if n.busy {
-                Lead::Busy
-            } else if n.caveat {
-                Lead::Warn
-            } else {
-                Lead::None
-            };
+            let lead = if n.busy { Lead::Busy } else if n.caveat { Lead::Warn } else { Lead::None };
             chips = chips.child(chip(k, n.key, &n.chip, lead, n.caveat));
         }
+    } else if notices.len() > 1 && chip_w(k, &one, warn) <= room {
+        chips = chips.child(chip(k, COLLAPSED, &one, if warn { Lead::Warn } else { Lead::None }, true));
     } else {
-        let lead = if notices.iter().any(|n| n.caveat) { Lead::Warn } else { Lead::None };
-        chips = chips.child(chip(k, COLLAPSED, &collapsed_words(notices.len()), lead, true));
+        chips = chips.child(chip(k, COLLAPSED, "", Lead::Warn, true));
     }
     chips
 }

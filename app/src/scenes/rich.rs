@@ -2,7 +2,6 @@
 //! narrations end in blocks, and the Overview with a description that holds one. Fixed data; nothing is generated.
 
 use super::*;
-use crate::change::ChangeView;
 use rundr_change::{fixture, fixture_rich};
 
 /// The Read layout at step `n` (0 to 3) of the rich walkthrough, saved in the scene's session before the view loads it.
@@ -13,9 +12,9 @@ fn read_rich(s: &mut Rundr, n: usize) {
     if let Ok(dir) = rundr_explain::paths::session_dir_in(&root, &fixture::change()) {
         let _ = rundr_explain::store::save_walkthrough(&dir, &fixture_rich::walkthrough());
     }
-    let mut v = ChangeView::ready(1, fixture::loaded(&root, fixture::Seed::default()), None);
+    let mut v = s.change_view(1, fixture::loaded(&root, fixture::Seed::default()));
     v.lesson.walk.step = n;
-    in_player(s, v);
+    in_walkthrough(s, v);
 }
 
 /// A card of risks and a before and after in two columns.

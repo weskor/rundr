@@ -8,11 +8,11 @@
 //! moved a file, as herdr-app's spaces list does (`defaults/mods/spaces/main.js`: the stamp is taken when a look starts, a
 //! look is never started while one of the same folder is out, and what is asked meanwhile is looked at once more).
 
-use rundr_core::git;
-use crate::state::Host;
-use rundr_core::hc::Core;
-use rundr_core::model::FolderInfo;
+use crate::git;
+use crate::hc::Core;
+use crate::model::FolderInfo;
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -58,7 +58,7 @@ impl Queue {
 
     /// The next look to run, now counted as running. A remote machine has one look at a time (its calls can take
     /// seconds), so a slow machine cannot take every worker.
-    pub fn next(&mut self) -> Option<Key> {
+    pub fn take(&mut self) -> Option<Key> {
         let at = self.pending.iter().position(|(on, _)| on.as_ref().is_none_or(|m| !self.running.iter().any(|(r, _)| r.as_ref() == Some(m))))?;
         let key = self.pending.remove(at)?;
         self.running.insert(key.clone());
@@ -158,16 +158,33 @@ impl Shared {
     }
 }
 
+/// What git said of a folder: the machine and path asked about, what it found, and whether it is a repository.
+pub struct Answered {
+    pub on: Option<String>,
+    pub cwd: String,
+    pub info: FolderInfo,
+    pub repo: bool,
+}
+
+/// What a worker does after it left an answer: the window posts an update that takes the answers ([`Folders::take_answers`]).
+pub type Wake = Arc<dyn Fn() + Send + Sync>;
+
 /// The workers and the watcher; they start with the first look and end with this.
 pub struct Folders {
     shared: Arc<Shared>,
-    host: Host,
+    wake: Wake,
+    answers: (Sender<Answered>, Receiver<Answered>),
     started: bool,
 }
 
 impl Folders {
-    pub fn new(host: Host) -> Self {
-        Folders { shared: Arc::new(Shared { state: Mutex::new(State::default()), work: Condvar::new(), tick: Condvar::new() }), host, started: false }
+    pub fn new(wake: Wake) -> Self {
+        Folders { shared: Arc::new(Shared { state: Mutex::new(State::default()), work: Condvar::new(), tick: Condvar::new() }), wake, answers: channel(), started: false }
+    }
+
+    /// The answers the workers left, in the order they came.
+    pub fn take_answers(&self) -> Vec<Answered> {
+        self.answers.1.try_iter().collect()
     }
 
     /// Wants a look at `key`.
@@ -175,8 +192,8 @@ impl Folders {
         if !self.started {
             self.started = true;
             for _ in 0..WORKERS {
-                let (shared, host) = (self.shared.clone(), self.host.clone());
-                let _ = std::thread::Builder::new().name("rundr-git".into()).spawn(move || work(&shared, &host));
+                let (shared, wake, answers) = (self.shared.clone(), self.wake.clone(), self.answers.0.clone());
+                let _ = std::thread::Builder::new().name("rundr-git".into()).spawn(move || work(&shared, &wake, &answers));
             }
             let shared = self.shared.clone();
             let _ = std::thread::Builder::new().name("rundr-git-watch".into()).spawn(move || watch(&shared));
@@ -217,7 +234,7 @@ fn look(key: &Key, job: &Job) -> Option<(FolderInfo, bool)> {
     }
 }
 
-fn work(shared: &Shared, host: &Host) {
+fn work(shared: &Shared, wake: &Wake, answers: &Sender<Answered>) {
     loop {
         let (key, job) = {
             let mut state = shared.lock();
@@ -225,7 +242,7 @@ fn work(shared: &Shared, host: &Host) {
                 if state.closed {
                     return;
                 }
-                match state.queue.next() {
+                match state.queue.take() {
                     Some(key) => match state.jobs.get(&key).cloned() {
                         Some(job) => break (key, job),
                         None => {
@@ -250,7 +267,9 @@ fn work(shared: &Shared, host: &Host) {
         }
         if let Some((info, repo)) = answer {
             let (on, cwd) = key;
-            host.post(move |s, tx| s.folder_answered(on, cwd, info, repo, tx));
+            if answers.send(Answered { on, cwd, info, repo }).is_ok() {
+                wake();
+            }
         }
     }
 }
@@ -298,14 +317,14 @@ mod tests {
         let src = key(None, "/src");
         assert!(q.ask(src.clone()));
         assert!(!q.ask(src.clone()), "one is already waiting");
-        assert_eq!(q.next(), Some(src.clone()));
-        assert!(q.next().is_none());
+        assert_eq!(q.take(), Some(src.clone()));
+        assert!(q.take().is_none());
         assert!(!q.ask(src.clone()), "one is running: no second one starts");
-        assert!(q.next().is_none());
+        assert!(q.take().is_none());
         assert!(q.done(&src), "what was asked meanwhile is looked at once more");
-        assert_eq!(q.next(), Some(src.clone()));
+        assert_eq!(q.take(), Some(src.clone()));
         assert!(!q.done(&src));
-        assert!(q.next().is_none());
+        assert!(q.take().is_none());
     }
 
     #[test]
@@ -315,11 +334,11 @@ mod tests {
         for k in [&a, &b, &here] {
             q.ask(k.clone());
         }
-        assert_eq!(q.next(), Some(a.clone()));
-        assert_eq!(q.next(), Some(here), "the second look at vps waits, this computer's does not");
-        assert!(q.next().is_none());
+        assert_eq!(q.take(), Some(a.clone()));
+        assert_eq!(q.take(), Some(here), "the second look at vps waits, this computer's does not");
+        assert!(q.take().is_none());
         q.done(&a);
-        assert_eq!(q.next(), Some(b));
+        assert_eq!(q.take(), Some(b));
     }
 
     #[test]
@@ -329,8 +348,8 @@ mod tests {
         q.ask(a.clone());
         q.ask(b.clone());
         q.retain(&[b.clone()].into());
-        assert_eq!(q.next(), Some(b));
-        assert!(q.next().is_none());
+        assert_eq!(q.take(), Some(b));
+        assert!(q.take().is_none());
     }
 
     #[test]

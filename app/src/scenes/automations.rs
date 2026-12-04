@@ -794,7 +794,7 @@ pub const SCENES: &[super::Scene] = &[("automations-call-pending", call_pending)
 /// Sends `command` as `key` and answers it with `result` (none: it waits).
 fn call(s: &mut Rundr, key: String, command: rundr_automations::engine::Command, result: Option<&str>) {
     let now = rundr_feature_automations_ui::autos_now(s) as f64 / 1000.0;
-    let ticket = s.autos.calls.send(&key, now, command).expect("the first press sends");
+    let (ticket, _) = s.autos.calls.send(&key, now, command).expect("the first press sends");
     if let Some(why) = result {
         s.autos.calls.answered(&key, ticket, Err(why.to_owned()));
     }

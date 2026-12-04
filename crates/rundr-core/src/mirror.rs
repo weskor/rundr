@@ -86,7 +86,23 @@ fn map_node(node: &mut Node, map: &impl Fn(&str) -> String) {
     }
 }
 
+/// `root` without the panes that are being started; none when that leaves a tab that had panes with none.
+pub fn without_starting(root: &Node) -> Option<Node> {
+    let starting: Vec<String> = root.walk().into_iter().filter(|n| matches!(n.content(), Some(Content::Starting { .. }))).map(|n| n.id.clone()).collect();
+    if starting.is_empty() {
+        return Some(root.clone());
+    }
+    let mut root = root.clone();
+    for id in &starting {
+        root.remove(id);
+    }
+    (!root.panes().is_empty()).then_some(root)
+}
+
 impl Document {
+    /// The layout document of `machine` as the model has it. A pane whose terminal is being started ([`Content::Starting`]) is not in it: it is left out as if it were not there (what a split made room for
+    /// goes back to a single child), and a tab or a space that has only such panes is left out whole, so herdr-app never sees half a pane. The document changes when the core has answered and the pane is a
+    /// terminal.
     pub fn capture(model: &Model, machine: Option<&str>) -> Self {
         let map = |s: &str| local(s, machine).to_owned();
         Self {
@@ -94,19 +110,17 @@ impl Document {
                 .spaces
                 .iter()
                 .filter(|s| s.machine.as_deref() == machine)
-                .map(|s| SharedSpace {
-                    id: map(&s.id),
-                    name: s.name.clone(),
-                    folder: s.folder.clone(),
-                    tabs: s
+                .filter_map(|s| {
+                    let tabs: Vec<SharedTab> = s
                         .tabs
                         .iter()
-                        .map(|t| {
-                            let mut root = t.root.clone();
+                        .filter_map(|t| {
+                            let mut root = without_starting(&t.root)?;
                             map_node(&mut root, &map);
-                            SharedTab { id: map(&t.id), name: t.name.clone(), root }
+                            Some(SharedTab { id: map(&t.id), name: t.name.clone(), root })
                         })
-                        .collect(),
+                        .collect();
+                    (tabs.is_empty() == s.tabs.is_empty()).then(|| SharedSpace { id: map(&s.id), name: s.name.clone(), folder: s.folder.clone(), tabs })
                 })
                 .collect(),
         }

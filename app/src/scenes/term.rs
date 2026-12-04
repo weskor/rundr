@@ -1,11 +1,16 @@
 //! The scenes of the terminal's safety and navigation (`term_safety`, `term_find`): the paste question, the link question, the find bar and the prompt jumps,
-//! over a shell session with scrollback whose prompts are marked (OSC 133) or not. Fixed text, no core.
+//! over a shell session with scrollback whose prompts are marked (OSC 133) or not. Fixed text, no core. And a terminal that is still being asked for (`starts`): a new tab, and a split beside a shell, asked for
+//! two seconds ago ("Still starting…", with what was typed let go) and failed.
 
 use super::{focus, one_pane, screen};
 use crate::state::{Overlay, Rundr};
 use rundr_feature_terminal_safety::{PendingLink, PendingPaste};
 use rune::TextEdit;
 use rundr_term::links::{Doubt, Target};
+use rundr_core::layout::Axis;
+use rundr_core::start::Event;
+use rundr_core::starts::{Place, Spec};
+use serde_json::json;
 
 /// A shell session of nine commands over 120 lines of scrollback: each prompt is marked as OSC 133 marks it when `marked`, and the same text is shown
 /// plain when not. The commands before the last are scrolled out of the 40-odd rows a 1280 by 800 window shows.
@@ -124,4 +129,31 @@ pub fn prompt_landed(s: &mut Rundr) {
 pub fn prompt_none(s: &mut Rundr) {
     shell(s, false);
     rundr_feature_terminal_safety::term_prompt_jump(s, -1);
+}
+
+pub const STARTING: &[super::Scene] = &[("term-starting", starting), ("term-still-starting", still_starting), ("term-start-failed", start_failed)];
+
+/// A pane for a terminal asked for at second `at` of the window's clock, beside the shell of `p1` (or, with `place`, where that says), the keyboard in it. A time the scene's clock never reaches keeps it starting.
+fn asking(s: &mut Rundr, at: f64, place: Place) {
+    shell(s, false);
+    let spec = Spec { pane: "p9".into(), title: "zsh".into(), place, argv: Vec::new(), cwd: Some("/work/rundr".into()), labels: json!({}), on: None, after: None };
+    s.starts.begin(&mut s.model, at, spec);
+}
+
+/// A new tab: its pane is there in the frame the key was pressed, the mark and (after the loading delay) the one busy ring.
+pub fn starting(s: &mut Rundr) {
+    asking(s, 1.0e6, Place::Tab { space: "sp1".into(), tab: "tb9".into(), tab_name: "shell".into() });
+}
+
+/// A split asked for two seconds ago: "Still starting…" with Cancel, and what was typed in the meantime let go (said under the line).
+pub fn still_starting(s: &mut Rundr) {
+    asking(s, 0.0, Place::Split { target: "p1".into(), axis: Axis::Row });
+    s.starts.feed(&mut s.model, 0.0, "p9", Event::Typed { bytes: b"ls".to_vec() });
+    s.starts.tick(&mut s.model, rundr_core::start::SLOW_AFTER);
+}
+
+/// The core said no (or did not answer in ten seconds): why, with "Try again" and "Close".
+pub fn start_failed(s: &mut Rundr) {
+    asking(s, 0.0, Place::Split { target: "p1".into(), axis: Axis::Row });
+    s.starts.feed(&mut s.model, 0.5, "p9", Event::Answered { now: 0.5, result: Err(rundr_core::start::TIMED_OUT.into()) });
 }

@@ -12,10 +12,9 @@ use crate::diagram::{self, Frame};
 use rundr_ui::mermaid_view;
 use crate::read::{self, Stop};
 use rundr_ui::buttons::leaves_keys;
-use rundr_ui::layout::bar::{BAR_H, BAR_PAD, ROW_H};
+use rundr_ui::layout::bar::{BAR_PAD, ROW_H};
 use rundr_ui::buttons::{icon_button, text_button};
 use super::{excerpt, stepsview};
-use rundr_settings::WalkLayout;
 use opencode_ui::palette::{Pal, kit};
 use opencode_ui::style::{CONTENT_W, INSTANT, MD, UI, UI_MED, arrow, markdown_style};
 use rune::{El, ScrollPos, Span, TextHighlight, Tx, col, el, icon, rich, row, text};
@@ -37,9 +36,8 @@ fn page_width<V: WalkViews>(v: &Change<V>) -> f32 {
     if v.views.walk().main_w > 0.0 { (v.views.walk().main_w - 2.0 * SIDE).clamp(240.0, CONTENT_W) } else { CONTENT_W }
 }
 
-/// Read: the list and the page (or, where the card is narrow, the page under a header that holds the steps as a button).
-pub fn build<H: WalkHost>(s: &H, v: &CV<H>, p: &'static Pal, space: &str, layer: &mut Vec<El>, layout: WalkLayout) -> El {
-    let keys = if layout == WalkLayout::Read { ["read-prev", "read-next-step"] } else { ["walk-prev", "walk-next"] };
+/// Read: the list and the page (or, where the card is narrow, the page alone: the bar's steps button stands for the list).
+pub fn build<H: WalkHost>(s: &H, v: &CV<H>, p: &'static Pal, space: &str) -> El {
     let listed = stepsview::list_shown(v);
     let rest = v.lesson.walk.closing && !v.rest().is_empty();
     let key = space.to_owned();
@@ -51,27 +49,18 @@ pub fn build<H: WalkHost>(s: &H, v: &CV<H>, p: &'static Pal, space: &str, layer:
     let scroll = rundr_ui::scrolls::area(p, &read::scroll_key(page), rundr_ui::scrolls::Cue::Body, viewport, content);
     let mut main = col().key("walk-main").grow(1.0).min_w(0.0).min_h(0.0).on_layout(move |s: &mut H, r: [f32; 4]| s.walk_main_box(&key, [r[2], r[3]]));
     if !listed {
-        main = main.child(folded_head(s, v, p, layer, layout, keys));
         main = main.child(col().key("walk-notes-bar").w_full().px(BAR_PAD).children(stepsview::notes(s, v, p)));
     }
     main = main.child(scroll);
     let mut body = row().key("walk").w_full().grow(1.0).min_h(0.0);
     if listed {
-        body = body.child(stepsview::column(s, v, p, layout, keys)).child(el().key("walk-rule").w(0.5).h_full().fill(p.border).a11y_hidden());
+        body = body.child(stepsview::column(s, v, p)).child(el().key("walk-rule").w(0.5).h_full().fill(p.border).a11y_hidden());
     }
     body.child(main)
 }
 
-/// Where the card is too narrow for the list: a 48 pt header with `Step 4 of 4 ▾` (the steps as a popover), the arrows and the layout pair.
-fn folded_head<H: WalkHost>(s: &H, v: &CV<H>, p: &'static Pal, layer: &mut Vec<El>, layout: WalkLayout, keys: [&'static str; 2]) -> El {
-    stepsview::popover_layer(s, v, p, layer);
-    let mut bar = row().key("steps-head").w_full().h(BAR_H).px(BAR_PAD).gap(8.0).center_y().child(stepsview::menu_button::<H>(v, p)).child(stepsview::arrows(s, v, p, keys));
-    bar = bar.child(row().key("grow").grow(1.0).min_w(0.0).a11y_hidden());
-    bar.children(speaker(s, v, p)).child(stepsview::layout_pair(s, p, layout))
-}
-
 /// The speaker: speak this step (where the system speaks). A press leaves the keys with the view.
-fn speaker<H: WalkHost>(s: &H, v: &CV<H>, p: &Pal) -> Option<El> {
+pub(crate) fn speaker<H: WalkHost>(s: &H, v: &CV<H>, p: &Pal) -> Option<El> {
     s.voice().supported.then(|| {
         let speaking = v.lesson.walk.playing;
         let label = if speaking { "Pause narration" } else { "Speak this step" };

@@ -242,6 +242,10 @@ pub struct Page<A> {
     pub section: Section,
     pub search: TextEdit,
     pub font: TextEdit,
+    /// The installed family typed for the code font (empty while one of the choices is in force).
+    pub code_font: TextEdit,
+    /// The Text rendering chooser.
+    pub render_box: rune_kit::ComboboxState,
     /// The person's own kind rules, a line each.
     pub kinds: TextEdit,
     pub theme_search: TextEdit,
@@ -260,6 +264,8 @@ impl<A: Default> Default for Page<A> {
             section: Section::Appearance,
             search: TextEdit::new(""),
             font: TextEdit::new(""),
+            code_font: TextEdit::new(""),
+            render_box: rune_kit::ComboboxState::default(),
             kinds: TextEdit::new(""),
             theme_search: TextEdit::new(""),
             shortcuts: shortcuts::State::default(),
@@ -275,6 +281,13 @@ impl<A> Page<A> {
     pub fn sync_edits(&mut self, s: &Settings) {
         if self.font.text.trim() != s.font {
             self.font = TextEdit::new(s.font.clone());
+        }
+        let family = match rundr_settings::code_font::choice(&s.code_font) {
+            rundr_settings::code_font::Choice::Family(name) => name,
+            _ => "",
+        };
+        if self.code_font.text.trim() != family {
+            self.code_font = TextEdit::new(family.to_owned());
         }
         if changes::rules_from_text(&self.kinds.text) != s.change_kinds {
             self.kinds = TextEdit::new(changes::rules_text(&s.change_kinds));

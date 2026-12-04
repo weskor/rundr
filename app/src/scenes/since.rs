@@ -6,7 +6,6 @@ use super::*;
 use rundr_change::commits::Source;
 use rundr_change::fixture_commits::{self, SinceShape};
 use rundr_explain::snapshot::Kind;
-use crate::change::ChangeView;
 use rundr_change::layers::Panel;
 use serde_json::json;
 
@@ -17,12 +16,12 @@ fn since_of(s: &mut Rundr, shape: SinceShape, kind: Kind) {
     // The load ids of the views made later start after the range's (1) and this one's (2).
     s.changes.loads = 2;
     let root = explain_root();
-    let mut all = ChangeView::ready(1, fixture_commits::loaded(&root), None);
+    let mut all = s.change_view(1, fixture_commits::loaded(&root));
     all.subject.commits = fixture_commits::commits(&root);
     all.relink();
     all.subject.worktree = fixture_commits::worktree_state(&root);
     all.subject.worktree.since = fixture_commits::since_state(&root, shape);
-    let mut v = ChangeView::new(2);
+    let mut v = s.change_fresh_view(2);
     v.fill(fixture_commits::loaded_since(&root, kind, shape), None);
     v.subject.source = Source::Since(kind);
     v.parked = Some(Box::new(all));
@@ -54,7 +53,7 @@ pub fn menu(s: &mut Rundr) {
     change_space(s, 3);
     s.changes.loads = 1;
     let root = explain_root();
-    let mut v = ChangeView::ready(1, fixture_commits::loaded(&root), None);
+    let mut v = s.change_view(1, fixture_commits::loaded(&root));
     v.subject.commits = fixture_commits::commits(&root);
     v.relink();
     v.subject.worktree = fixture_commits::worktree_state(&root);

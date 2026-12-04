@@ -14,6 +14,7 @@ keybind
 tooltip
 focus-ring
 chips
+code-weights
 scroller
 
 # Menus and overlays
@@ -43,6 +44,9 @@ file-header
 diff-rows
 diff-note
 diff-thread
+change-bar-review
+change-bar-walk
+change-bar-overview
 step-row
 tile
 tree-row

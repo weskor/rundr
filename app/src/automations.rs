@@ -240,18 +240,18 @@ impl Rundr {
 
     /// Sends `command` to the engine **off the UI thread**, as command `ticket` of the control `key`: a worker waits for the engine (two seconds at most) and posts the answer back
     /// ([`Rundr::engine_answered_call`]). An engine of this process (a scene) answers at once.
-    pub(crate) fn engine_ask_send(&mut self, key: &str, ticket: u64, command: Command) {
+    pub(crate) fn engine_ask_send(&mut self, key: &str, ticket: u64, command: Command, request: String) {
         let now = rundr_feature_automations_ui::autos_now(self);
         let Some(a) = self.automations.as_mut() else {
             return self.engine_answered(key, ticket, Err("automations are not open".to_owned()), &mut Tx::default());
         };
         if a.client.is_local() {
-            let result = a.client.run(command, now);
+            let result = a.client.run_once(command, Some(request), now);
             return self.engine_answered(key, ticket, result, &mut Tx::default());
         }
         let (call, key) = (a.client.call(), key.to_owned());
         self.host.spawn("rundr-engine-ask", move |host| {
-            let done = call.run(command, now);
+            let done = call.run(command, Some(request), now);
             host.post(move |s: &mut Rundr, tx: &mut Tx| s.engine_answered_call(key, ticket, done, tx));
         });
     }

@@ -47,6 +47,8 @@ pub struct OcHost {
     pub toast: StatusToast<ToastAct>,
     /// The frame clock of the last poll or key, in seconds (what the submenu's aiming and the toasts' timers read).
     pub clock: f64,
+    /// Which mode the windows draw their text in (`rundr_settings::rendering`).
+    pub rendering: rundr_settings::rendering::State,
 }
 
 impl PopupHost for Rundr {

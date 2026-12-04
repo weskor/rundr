@@ -13,7 +13,7 @@ use serde_json::json;
 
 use super::agent;
 use rundr_automations::scene_agent::SceneAgent;
-use super::{change_space, explain_root, idle_agent, listing};
+use super::{change_space, explain_root, idle_agent, listing, put_view};
 use crate::state::Rundr;
 
 const QUESTION: &str = "[rundr] src/review/parse.rs:10-11 (new side, all changes): Why is the section trimmed here and not where it is read?";
@@ -27,11 +27,10 @@ fn records(second: serde_json::Value) -> serde_json::Value {
 
 /// Review over `sp1` with Claude Code in its second tab at its empty input line, the question asked for it; `prepare` then changes what the terminal is or shows, and the question is sent.
 fn refused(s: &mut Rundr, prepare: impl FnOnce(&mut Rundr)) {
-    use crate::change::ChangeView;
     use rundr_change::fixture;
     change_space(s, 3);
     listing(s, records(json!({ "address": "t2", "argv": ["claude"], "title": "herdr-core", "state": "live", "status": { "state": "idle", "app": "claude-code" } })));
-    s.changes.insert("sp1".into(), ChangeView::ready(1, fixture::loaded(&explain_root(), fixture::Seed::default()), None));
+    put_view(s, 1, fixture::loaded(&explain_root(), fixture::Seed::default()));
     idle_agent(s, "p2", "t2");
     let agent = s.ask_agents("sp1").into_iter().next().expect("the scene's agent");
     prepare(s);
@@ -71,7 +70,6 @@ pub fn shell(s: &mut Rundr) {
 /// `t2`) runs Claude Code, so Enter types the question into it (nothing reaches a core here: the terminal is only a name) and the toast's "Show
 /// terminal" selects that tab.
 pub fn change_ask(s: &mut Rundr) {
-    use crate::change::ChangeView;
     use rundr_change::{fixture, rows::Row, select::Selection};
     use rundr_automations::ask::Ask;
     change_space(s, 3);
@@ -83,7 +81,7 @@ pub fn change_ask(s: &mut Rundr) {
         ]),
     );
     idle_agent(s, "p2", "t2");
-    let mut v = ChangeView::ready(1, fixture::loaded(&explain_root(), fixture::Seed { reading: fixture::Reading::Partial, ..Default::default() }), None);
+    let mut v = s.change_view(1, fixture::loaded(&explain_root(), fixture::Seed { reading: fixture::Reading::Partial, ..Default::default() }));
     v.writing.selection = Some(Selection { f: 0, h: 0, anchor: 4, head: 5 });
     if let Some(at) = v.body.rows.iter().position(|r| *r == (Row::Line { f: 0, h: 0, i: 5 })) {
         v.nav.cursor = at;
@@ -97,7 +95,6 @@ pub fn change_ask(s: &mut Rundr) {
 /// Review with a question waiting for an agent to go to: the space has two (Claude Code on `t1`, Codex on `t2`), so "Which agent?" is open over it, the most recent
 /// first, nothing typed yet.
 pub fn change_ask_agents(s: &mut Rundr) {
-    use crate::change::ChangeView;
     use rundr_change::fixture;
     change_space(s, 3);
     listing(
@@ -107,7 +104,7 @@ pub fn change_ask_agents(s: &mut Rundr) {
             { "address": "t2", "argv": ["codex"], "title": "herdr-core", "state": "live", "status": { "state": "idle", "app": "codex" } },
         ]),
     );
-    s.changes.insert("sp1".into(), ChangeView::ready(1, fixture::loaded(&explain_root(), fixture::Seed { reading: fixture::Reading::Partial, ..Default::default() }), None));
+    put_view(s, 1, fixture::loaded(&explain_root(), fixture::Seed { reading: fixture::Reading::Partial, ..Default::default() }));
     s.ask_the_agent("sp1", "[rundr] src/review/parse.rs:10-11 (new side, all changes): Why is the section trimmed here?".to_owned(), true, &mut rune::Tx::default());
 }
 

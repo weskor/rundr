@@ -62,8 +62,12 @@ impl Rundr {
     /// machine (a local program reads the clipboard itself).
     pub fn paste(&mut self, tx: &mut Tx) {
         let Some(key) = self.keyboard_key() else { return };
-        tx.read_clipboard(move |s: &mut Rundr, content, _| {
+        tx.read_clipboard(move |s: &mut Rundr, content, tx| {
             if !content.text().is_empty() {
+                // A pane that is still starting holds a one-line paste for itself, or says it did not (`starts`): there is no terminal yet to ask the paste rule about.
+                if s.starts.get(&key).is_some() {
+                    return s.start_paste(&key, content.text(), tx);
+                }
                 rundr_feature_terminal_safety::paste_text(s, &key, content.text());
             } else if let Some(image) = content.image() {
                 s.send_image(&key, image.png());

@@ -96,7 +96,6 @@ const NOTES = {
   "crates/rundr-change/src/walk.rs": "walkthrough playback: playing and closing beside the voice fields (convert)",
   "app/src/core_sync.rs": "a fact about a terminal's folder, not a phase (leave)",
   "crates/features/files/src/lib.rs": "FilesUi.open: whether the pane's tab exists, persisted (leave)",
-  "app/src/folders.rs": "the folder watcher's one start (leave)",
   "app/src/requests.rs": "the request watcher's slots: running, open and given_up (convert)",
   "app/src/requests/details.rs": "request details: forced and running, as the watcher's slots (convert with the watcher)",
   "app/src/requests/discussion.rs": "request discussions: forced and running, as the watcher's slots (convert with the watcher)",

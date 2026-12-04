@@ -28,6 +28,9 @@ pub enum Content {
     },
     /// An agent's terminal, full size (`"focused"`: the selected agent).
     Agent { agent: String },
+    /// A pane whose terminal is being started (`crate::starts`): the title it will have. Only the window's own model has one: it is never in a layout document (`mirror::Document::capture` leaves it out),
+    /// so herdr-app never sees a pane without a terminal.
+    Starting { starting: String },
 }
 
 /// Which side of its node a floating block sits on. Left/right make it
@@ -465,9 +468,9 @@ impl Node {
         }
     }
 
-    /// A pane in a tab: a terminal, or a mod beside them (a viewer, a board).
+    /// A pane in a tab: a terminal, a mod beside them (a viewer, a board), or a terminal that is being started.
     pub fn is_pane(&self) -> bool {
-        matches!(self.content(), Some(Content::Terminal { .. } | Content::Mod { .. }))
+        matches!(self.content(), Some(Content::Terminal { .. } | Content::Mod { .. } | Content::Starting { .. }))
     }
 
     pub fn closable(&self) -> bool {

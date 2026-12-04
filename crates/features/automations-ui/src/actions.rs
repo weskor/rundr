@@ -37,16 +37,16 @@ fn secs(s: &dyn AutosHost) -> f64 {
 /// disabled (the view reads [`crate::calls::Calls::is_pending`]); a press that gets here anyway is the same press and sends nothing.
 pub fn autos_send(s: &mut dyn AutosHost, key: String, command: Command) {
     let now = secs(s);
-    if let Some(ticket) = s.autos_mut().calls.send(&key, now, command.clone()) {
-        s.engine_send(&key, ticket, command);
+    if let Some((ticket, request)) = s.autos_mut().calls.send(&key, now, command.clone()) {
+        s.engine_send(&key, ticket, command, request);
     }
 }
 
-/// "Try again" on the failure of `key`: the same command again, as a new one.
+/// "Try again" on the failure of `key`: the same command again, with the **same request id**, so that an engine that did it the first time does not do it twice.
 pub fn autos_retry(s: &mut dyn AutosHost, key: &str) {
     let now = secs(s);
-    if let Some((ticket, command)) = s.autos_mut().calls.retry(key, now) {
-        s.engine_send(key, ticket, command);
+    if let Some((ticket, command, request)) = s.autos_mut().calls.retry(key, now) {
+        s.engine_send(key, ticket, command, request);
     }
 }
 
@@ -61,9 +61,24 @@ pub fn autos_answered(s: &mut dyn AutosHost, key: &str, ticket: u64, result: Res
     let flat = result.as_ref().map(|_| ()).map_err(Clone::clone);
     let yes = s.autos_mut().calls.answered(key, ticket, flat);
     let Ok(reply) = result else { return };
-    if !yes {
-        return;
+    if yes {
+        autos_done(s, key, reply, tx);
     }
+}
+
+/// The commands that were not answered in time are looked for in the store: the engine's file of done request ids says it did one (what it answered is there too), and the row stops saying it did not,
+/// as a late yes would. The window's poll, once a second.
+pub fn autos_reconcile(s: &mut dyn AutosHost, tx: &mut Tx) {
+    for (key, ticket, request) in s.autos().calls.unknown() {
+        let Some(reply) = s.engine().and_then(|e| e.request_done(&request)).cloned() else { continue };
+        if s.autos_mut().calls.confirmed(&key, ticket) {
+            autos_done(s, &key, reply, tx);
+        }
+    }
+}
+
+/// What follows a command that the engine did: the selection, the editor, the Saved event.
+fn autos_done(s: &mut dyn AutosHost, key: &str, reply: Reply, tx: &mut Tx) {
     let (kind, rest) = key.split_once(':').unwrap_or((key, ""));
     match (kind, reply) {
         ("save", Reply::Created { definition }) => autos_saved(s, *definition, tx),

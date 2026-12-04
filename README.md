@@ -39,6 +39,9 @@ What is tested is harm, loss and silent wrong answers: what the model may see an
 store survives a bad file; the state machines (every state against every event); the guardrails and their own tests; and pure logic with a rule. See `docs/architecture.md`, "Testing": a test of a position, a
 size, a colour or a label is not added back; contrast is held by the `contrast` guardrail over the theme tokens.
 
+No test, scene or script starts a real agent or forge tool: the fake core runs only a stub on its own `Options::path`, a file in a folder the test owns, or a short list of harmless system programs (`sh` and `sleep`, from `/usr/bin` and `/bin`, never the caller's `PATH`), and every
+tier of `scripts/test.sh`, `scripts/look.sh` and `scripts/perf.sh` puts a tripwire first on `PATH` (`scripts/tripwire.sh`: a `claude`, `omp`, `codex`, `gh`, ... that logs and exits 97) and fails with its log when anything started one by name (`docs/architecture.md`, "Testing").
+
 The terminal core, `ghostty-sys`, is a git dependency on [herdr-app](https://github.com/herdrdev/herdr-app), pinned by `rev` in `Cargo.toml`
 (`Cargo.lock` records it; bump it with `cargo update -p ghostty-sys`). Cargo checks out herdr-app's `vendor/ghostty` submodule with it, so the first
 build fetches a few hundred MB into `~/.cargo/git`. Plain `cargo build -p rundr` works with nothing set up by hand: `.cargo/config.toml` points `ZIG` at
@@ -781,13 +784,13 @@ run on top of them:
 target/debug/rundr --scene split --theme light --snap out.png --size 1280x800 --at 2
 ```
 
-A scene's terminals use IBM Plex Mono (shipped with the app, so a family named `IBM Plex Mono` in `settings.json` works too). There are no golden images: `scripts/look.sh` renders scenes to look at.
+A scene's terminals use IBM Plex Mono (shipped with the app, so a family named `IBM Plex Mono` in `settings.json` works too); everything else in a scene is `Settings::default()`: the code font is OpenMono, the diff's lines wrap, a Changes view is made by the window's own constructor (`Rundr::change_view`). There are no golden images: `scripts/look.sh` renders scenes to look at.
 
 **Themes, icons and fonts.** The whole window, the terminal's ground, ink, cursor and selection, the space tiles and the agent status colours come from one of OpenCode's 47 colour themes, each with a
 light and a dark half (`color_theme` in `settings.json`, default `oc-2`). Settings has a **Theme** row that opens a searchable picker with swatches and live preview (Escape puts the saved theme back), and the
 command palette has **Theme…**. Scenes take `--theme <id>` (`--theme dracula`, `--theme nord:light`; `light` and `dark` alone are the appearance as before). The terminal's 16 ANSI colours are rundr's own
 and do not change with the theme. Menus on right-click are drawn by the app on every OS. **Coloured file icons** (`coloured_file_icons`, default on; Settings has the switch) draws OpenCode's coloured file
-badges in lists and headers; trees stay grey. The terminal font accepts `OpenMono` and `OpenMono Nerd Font` (Settings, Font), and `code_font` (`""` or `OpenMono`; Settings, Code font) is the diff's.
+badges in lists and headers; trees stay grey. The terminal font accepts `OpenMono` and `OpenMono Nerd Font` (Settings, Font); the windows' code font is **OpenMono** by default (`code_font`: `OpenMono`, `IBM Plex Mono`, `System monospace` or an installed family; Settings, Code font) and **Text rendering** (Settings, Appearance; the palette's "Cycle text rendering") draws a Mac's text without font smoothing by default, as OpenCode does.
 Licences of the icons and fonts: `THIRD_PARTY_NOTICES.md`; the rules: `docs/design-system.md`.
 
 `app/tests/all/slow/idle.rs` holds the one rule of motion that is a test: after a scripted split, zoom, keep-as-tab, sort, fold, drag or a pointer on a header, an idle window draws no frames (the run's own
