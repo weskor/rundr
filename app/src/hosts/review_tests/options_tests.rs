@@ -351,16 +351,17 @@ fn each_option_is_a_command_that_writes_settings_json_and_every_view_takes_it() 
     let mut s = crate::change::tests::scene("options-persist", "change-review");
     let root = home("options-persist").join("explain");
     // A second space with a view of its own: the options are the window's, not a view's.
-    s.changes.insert("sp2".into(), ChangeView::ready(2, fixture_ws::loaded(&root, Reading::Nothing), None));
+    let sp2 = s.change_view(2, fixture_ws::loaded(&root, Reading::Nothing));
+    s.changes.insert("sp2".into(), sp2);
     s.changes.chips.insert("sp2".into(), Chip { look: 3, session: Some(true), figure: None });
     let mut tx = Tx::default();
     let run = |s: &mut Rundr, args: serde_json::Value, tx: &mut Tx| s.run_as("change.option", args, false, tx);
     let both = |s: &Rundr| (s.changes["sp1"].body.hide_ws, s.changes["sp2"].body.hide_ws, s.changes["sp1"].body.wrap, s.changes["sp2"].body.wrap);
-    assert_eq!(both(&s), (false, false, false, false));
+    assert_eq!(both(&s), (false, false, true, true), "both views are made from the settings: wrapping is on by default");
     // Whitespace: a toggle by default, "on" and "off" by value.
     assert!(run(&mut s, serde_json::json!({ "name": "whitespace" }), &mut tx).get("error").is_none());
     assert_eq!(written()["change_hide_whitespace"], true);
-    assert_eq!(both(&s), (true, true, true, true), "wrapping is on unless the settings say off");
+    assert_eq!(both(&s), (true, true, true, true), "and a toggle of another option leaves it on");
     assert_eq!(s.changes.chips["sp2"].look, u64::MAX, "the chips of the spaces are read again: they were counted the other way");
     assert!(s.changes["sp2"].body.rows.contains(&Row::Ws { f: 0, h: 1 }), "the rows of a view that is not in front are made again too");
     run(&mut s, serde_json::json!({ "name": "whitespace", "value": "on" }), &mut tx);

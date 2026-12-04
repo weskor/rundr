@@ -9,6 +9,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod bar;
 pub mod diagram;
 pub mod excerpt;
 pub mod generate;

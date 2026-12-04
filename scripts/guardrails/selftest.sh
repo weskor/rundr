@@ -1159,6 +1159,29 @@ run forbidden
 passes "forbidden: eprintln!, println! in tests, main.rs and src/bin/ pass"
 
 clean_tree
+put app/src/scenes.rs <<'EOF'
+fn change_review(s: &mut Rundr) {
+    let v = ChangeView::ready(1, loaded(), None);
+    s.changes.insert("sp1".into(), v);
+}
+EOF
+run forbidden
+fails "forbidden: a scene that builds a Changes view itself, not by the window's own constructor, fails" "scene-view:app/src/scenes.rs"
+
+clean_tree
+put app/src/scenes/since.rs <<'EOF'
+fn since_of(s: &mut Rundr) {
+    let v = s.change_view(1, loaded());
+    let loading = s.change_fresh_view(2);
+}
+EOF
+put app/src/change/tests.rs <<'EOF'
+fn t() { let v = ChangeView::new(1); }
+EOF
+run forbidden
+passes "forbidden: a scene that uses the window's constructor, and a test that builds a view itself, pass"
+
+clean_tree
 put docs/notes.md <<'EOF'
 Work happens in /home/alice/work and C:\Users\bob\src.
 EOF

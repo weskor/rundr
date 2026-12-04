@@ -5,6 +5,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod bar;
 pub mod blobs;
 pub mod caveat;
 pub mod splitview;

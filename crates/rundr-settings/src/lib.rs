@@ -9,7 +9,9 @@
 
 pub mod grammar;
 pub mod alerts;
+pub mod code_font;
 pub mod keys;
+pub mod rendering;
 pub mod rows;
 pub mod seq;
 
@@ -67,26 +69,6 @@ pub fn set_fixture(on: bool) {
 /// Whether this run is a fixture (a scene): it writes no file of a person's.
 pub fn is_fixture() -> bool {
     FIXTURE.load(std::sync::atomic::Ordering::Relaxed)
-}
-
-/// How the code font is named in `settings.json`: OpenMono, the monospace face the app carries beside IBM Plex Mono, or none (IBM Plex Mono).
-pub mod code_font {
-    /// The family of the code font option, as it is written in `Settings::code_font`.
-    pub const OPEN_MONO: &str = "OpenMono";
-
-    /// The names the terminal's Font field and `code_font` take for it, lowercase.
-    const NAMES: [&str; 2] = ["openmono", "openmono nerd font"];
-
-    /// Whether `name` is one of the spellings of OpenMono.
-    pub fn is_open_mono(name: &str) -> bool {
-        let name = name.trim().trim_matches(['"', '\'']);
-        NAMES.iter().any(|n| name.eq_ignore_ascii_case(n))
-    }
-
-    /// A `code_font` as the settings keep it: `OpenMono` for any spelling of it, else empty (IBM Plex Mono).
-    pub fn normalized(code_font: &str) -> String {
-        if is_open_mono(code_font) { OPEN_MONO.to_owned() } else { String::new() }
-    }
 }
 
 /// The value of `open_in` that follows the editor the system has (the open-in feature's `Auto`).
@@ -166,9 +148,9 @@ impl Theme {
     }
 }
 
-/// Whether the terminals' text gets macOS font smoothing's stem thickening (`rundr_term::Smoothing`): `auto` does what rune
-/// does to its own text on this platform (thickens on macOS; Windows and Linux draw Chromium's weight, plain), so the terminal weighs what the chrome beside it does;
-/// `on` and `off` force it either way, to see the difference or to turn it off.
+/// Whether the terminals' text gets macOS font smoothing's stem thickening (`rundr_term::Smoothing`): `auto` does what the window's own text does, which is what Appearance ›
+/// Text rendering says (`rendering`): thickened where that mode dilates (the Mac's classic smoothing, "Retina-like", "Windfoil, macOS weight"), plain where it does not (the
+/// default on every platform, a Mac's included: OpenCode draws its text there without font smoothing); `on` and `off` force it either way, for the terminals alone.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum TextSmoothing {
@@ -366,6 +348,19 @@ impl Default for AlertChoice {
 }
 
 impl Settings {
+    /// Whether the terminals' text is drawn with stem thickening: `on` and `off` decide; `auto` follows the window's own text (what Appearance › Text rendering comes to on this machine,
+    /// `rendering::thickens`), so a Mac, whose default draws without font smoothing, has plain terminal text beside plain labels.
+    pub fn terminal_thickened(&self) -> bool {
+        match self.terminal_smoothing {
+            TextSmoothing::On => true,
+            TextSmoothing::Off => false,
+            TextSmoothing::Auto => {
+                let facts = rendering::Facts::here();
+                rendering::thickens(rendering::resolve(self.text_renderer, facts).mode(facts.system))
+            }
+        }
+    }
+
     /// What the alert kind `kind` (`alerts::Kind::id`) does: both, unless the settings say otherwise.
     pub fn alert_choice(&self, kind: &str) -> AlertChoice {
         self.alert_kinds.get(kind).copied().unwrap_or_default()
@@ -403,8 +398,11 @@ pub struct Settings {
     /// Ask before text that would run commands is pasted into a terminal (several lines, or control characters, into a program that did not ask for
     /// bracketed paste): the question shows the text. "Don't ask again" in it turns this off.
     pub terminal_paste_warning: bool,
-    /// The font of the code and every other monospace text of the windows: empty, IBM Plex Mono; `OpenMono` (with Nerd Font icons).
+    /// The font of the code and every other monospace text of the windows, by name (`code_font`): `OpenMono` (the default, with its icons), `IBM Plex Mono`,
+    /// `System monospace`, or an installed family typed by name. A file from before the list says `""`, which is the default.
     pub code_font: String,
+    /// How the windows' own text is rasterised (`rendering`): OpenCode's Text rendering. The default draws without font smoothing on a Mac, as OpenCode does.
+    pub text_renderer: rendering::TextRenderer,
     /// File-type badges in colour (Material Icon Theme's artwork) in lists, headers and the file palette; off, they are the grey glyphs the trees have. Trees are
     /// grey either way (OpenCode's rule).
     pub coloured_file_icons: bool,
@@ -522,7 +520,8 @@ impl Default for Settings {
             reduce_motion: ReduceMotion::System,
             terminal_line_height: LineHeight::Comfortable,
             terminal_paste_warning: true,
-            code_font: String::new(),
+            code_font: code_font::OPEN_MONO.to_owned(),
+            text_renderer: rendering::TextRenderer::Default,
             coloured_file_icons: true,
             change_hide_whitespace: false,
             change_hide_tests: false,
@@ -711,17 +710,6 @@ mod tests {
         assert_eq!(TextSmoothing::parse("heavy"), None);
         let s = Settings { terminal_smoothing: TextSmoothing::Off, ..Default::default() };
         assert!(s.text().contains(r#""terminal_smoothing": "off""#), "written where a person looks for it");
-        assert_eq!(Settings::parse(&s.text()).unwrap(), s);
-    }
-
-    #[test]
-    fn the_code_font_is_plex_by_default_and_openmono_by_name_and_nothing_else() {
-        assert_eq!(Settings::default().code_font, "");
-        assert_eq!(Settings::parse(r#"{"code_font": "openmono"}"#).unwrap().code_font, "OpenMono");
-        assert_eq!(Settings::parse(r#"{"code_font": "OpenMono Nerd Font"}"#).unwrap().code_font, "OpenMono");
-        assert_eq!(Settings::parse(r#"{"code_font": "Comic Sans"}"#).unwrap().code_font, "", "a hand edit that names no option is the default");
-        let s = Settings { code_font: "OpenMono".into(), ..Default::default() };
-        assert!(s.text().contains(r#""code_font": "OpenMono""#));
         assert_eq!(Settings::parse(&s.text()).unwrap(), s);
     }
 

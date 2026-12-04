@@ -224,6 +224,14 @@ impl Rundr {
         view
     }
 
+    /// A view whose change is already read: the window's own fresh view (`change_fresh_view`), filled. The one way a scene makes a view (a guardrail, `scene-view`), so
+    /// what a render shows is what the person's settings would draw.
+    pub(crate) fn change_view(&self, load_id: u64, loaded: Loaded) -> ChangeView {
+        let mut view = self.change_fresh_view(load_id);
+        view.fill(loaded, None);
+        view
+    }
+
     /// Makes sure a view exists for an open space and is loading, when it can: this computer's spaces only.
     pub fn ensure_change(&mut self, id: &str) {
         // One that is loading or ready stays (its range is pinned); one that failed or was empty is read again.

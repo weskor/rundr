@@ -1,4 +1,4 @@
-//! The header's `⋯` menu: everything the old header and sub-bar spread over their controls, one list of 28 pt rows, drawn by `opencode-ui`'s popup engine
+//! The bar's `⋯` menu: everything the old header and sub-bar spread over their controls, one list of 28 pt rows, drawn by `opencode-ui`'s popup engine
 //! (`menu-v2`: a 6 pt surface on `layer1`, submenus beside their row, the keys that do the same as keycaps at the row's end, a check at the right). Each entry
 //! runs the command it always had (a key, the palette and a press are one path), none of them starts a generation or a send by itself: "Regenerate
 //! walkthrough…" asks first (its own dialog), "Send review…" opens the preview whose confirm button is the only thing that sends. The request's own
@@ -6,6 +6,7 @@
 
 use rundr_feature_review::traits::*;
 use rundr_change::options::{Opt, SPLIT_CRAMPED};
+use rundr_change::bar::Id;
 use rundr_change::tree::followed;
 use super::ChangeView;
 use rundr_feature_walkthrough::traits::InstructionsActs;
@@ -49,6 +50,12 @@ fn act(s: &mut Rundr, id: &str, space: &str, tx: &mut Tx) {
         "send" => run(s, "change.send", Value::Null, tx),
         "refresh" => run(s, "requests.refresh", Value::Null, tx),
         "prev-file" | "next-file" => run(s, "change.move", json!({ "to": id }), tx),
+        "back" => run(s, "change.mode", json!({ "mode": "walkthrough" }), tx),
+        "step-previous" | "step-next" => run(s, "change.walk", json!({ "to": &id[5..] }), tx),
+        "speak" => run(s, "change.walk", json!({ "to": "play" }), tx),
+        "open-review" => run(s, "change.walk", json!({ "to": "open" }), tx),
+        "request" => run(s, "request.open", json!({ "space": space }), tx),
+        "checks" => run(s, "change.overview", json!({ "section": "checks" }), tx),
         "expand" => s.fold_every_range(true, tx),
         "collapse" => s.fold_every_range(false, tx),
         "threads" => run(s, "change.discussion", json!({ "to": "unresolved" }), tx),
@@ -89,12 +96,14 @@ fn menu_of(s: &Rundr, v: Option<&ChangeView>, space: &str) -> Menu {
     if has_request {
         menu = menu.separator().item(row("refresh", "Refresh request", "", true));
     }
-    // What the toolbar has no room for at this width (see `review::Folded`), in the order it gave them up.
-    let gone = v.filter(|v| v.mode == Mode::Review && v.ready_to_read()).map(|v| rundr_feature_review::review::folded(s, v, space)).unwrap_or_default();
-    if gone.fold {
+    // What the bar has no room for at this width (`rundr_change::bar`), in the order it gave them up: each is an item here, so nothing is out of reach.
+    let (plan, _) = super::header::plan_of(s, v, space);
+    let gone = |id: Id| !plan.shown(id);
+    let review = v.is_some_and(|v| v.mode == Mode::Review && v.ready_to_read());
+    if review && gone(Id::Fold) {
         menu = menu.separator().item(row("expand", "Expand all unmodified lines", "z R", true)).item(row("collapse", "Collapse all unmodified lines", "z M", true));
     }
-    if gone.counts {
+    if review && gone(Id::Counts) {
         let (open, notes) = v.map_or((0, 0), |v| (v.all_ref().discuss.unresolved(), v.listed_notes().len()));
         menu = menu.separator();
         if open > 0 {
@@ -102,13 +111,30 @@ fn menu_of(s: &Rundr, v: Option<&ChangeView>, space: &str) -> Menu {
         }
         menu = menu.item(row("notes", &if notes == 0 { "Notes".to_owned() } else { format!("{notes} {}", if notes == 1 { "note" } else { "notes" }) }, "space n", true));
     }
-    if gone.viewed
+    if review
+        && gone(Id::Viewed)
         && let Some((viewed, allowed)) = v.and_then(|v| followed(&v.body.rows, v.nav.cursor, &v.nav.visible).map(|f| (v.tick(f) == Some(Tick::Viewed), v.tick_allowed(f))))
     {
         menu = menu.separator().item(row("viewed", "Viewed", "M", allowed).checked(viewed));
     }
-    if gone.nav {
+    if review && gone(Id::Nav) {
         menu = menu.separator().item(row("prev-file", "Previous file", "[", true)).item(row("next-file", "Next file", "]", true));
+    }
+    if review && gone(Id::Back) {
+        menu = menu.separator().item(row("back", "Back to the walkthrough", "w", true));
+    }
+    let walk = v.is_some_and(|v| v.mode == Mode::Walkthrough && rundr_feature_walkthrough::bar::applies(v));
+    let writing = v.is_some_and(|v| v.lesson.generation.running());
+    let speaks = rundr_feature_walkthrough::host::WalkSpeech::voice(s).supported;
+    type Group<'a> = (bool, &'a [(&'a str, &'a str)], &'a str);
+    let groups: [Group; 4] = [
+        (walk && gone(Id::Arrows) && !writing, &[("step-previous", "Previous step"), ("step-next", "Next step")], ""),
+        (walk && plan.level(Id::Open) == 2, &[("open-review", "Open this step in Review")], "Enter"),
+        (walk && gone(Id::Speak) && speaks, &[("speak", "Speak this step")], ""),
+        (gone(Id::Request) && has_request, &[("request", "Open the request in the browser"), ("checks", "Show the checks")], ""),
+    ];
+    for (_, items, keys) in groups.into_iter().filter(|g| g.0) {
+        menu = items.iter().fold(menu.separator(), |m, (id, label)| m.item(row(id, label, keys, true)));
     }
     let st = &s.settings;
     let mut options = Menu::new("Diff options").min_width(OPTIONS_W)

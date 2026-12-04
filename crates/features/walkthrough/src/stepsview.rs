@@ -1,6 +1,5 @@
-//! The steps of a walkthrough in OpenCode's language: a list like the file tree (240 wide, a 48 pt header holding `Steps`, how many are done, the arrows
-//! and the Read | Play pair; rows of 28 with the number, the title, the file muted after it and the check or the eye at the right; "The rest" as groups in
-//! the same rows), the `Step 4 of 4 ▾` button that stands for it where there is no room for the list, the popover that button opens, and the one 32 pt
+//! The steps of a walkthrough in OpenCode's language: a list like the file tree (240 wide, how many are done; rows of 28 with the number, the title, the file muted after it and the check or the eye at the right; "The rest" as groups in
+//! the same rows), the `Step 4 of 4 ▾` button of the bar, which stands for it where there is no room for the list, the popover that button opens, and the one 32 pt
 //! row a stale walkthrough puts at the top.
 
 use crate::prelude::*;
@@ -9,7 +8,7 @@ use rundr_change::rest::{RailItem, rail_key};
 use rundr_change::steps::Check;
 use super::{stale};
 use rundr_ui::buttons::leaves_keys;
-use rundr_ui::layout::bar::{BAR_H, BAR_PAD, ROW_H};
+use rundr_ui::layout::bar::{BAR_PAD, ROW_H};
 use rundr_ui::buttons::{CONTROL_H, icon_button};
 use rundr_settings::WalkLayout;
 use opencode_ui::palette::{Pal, kit};
@@ -66,6 +65,20 @@ pub fn layout_pair<H: WalkHost>(s: &H, p: &Pal, now: WalkLayout) -> El {
         .child(half::<H>(p, "layout-play", &rundr_ui::icons::PLAY, "Play", "Play: the narration with the diagram and the code (space p)".to_owned(), now == WalkLayout::Play, "layout-play"))
 }
 
+/// Read | Play as one 28 pt button, where the bar has no room for the pair: it shows the layout that is on and switches to the other.
+pub fn layout_toggle<H: WalkHost>(s: &H, p: &Pal, now: WalkLayout) -> El {
+    let _ = s;
+    let (glyph, to, tip) = match now {
+        WalkLayout::Read => (&ic::FILE_DOCUMENT, "layout-play", "Read. Switch to Play: the narration with the diagram and the code (space p)"),
+        _ => (&rundr_ui::icons::PLAY, "layout-read", "Play. Switch to Read: a page per step (space p)"),
+    };
+    let b = icon_button(p, "walk-layout", glyph, tip, CONTROL_H, false);
+    b.on_press_tx(move |s: &mut H, tx: &mut Tx| {
+        s.run("change.walk", serde_json::json!({ "to": to }), tx);
+        tx.blur();
+    })
+}
+
 /// The previous and next step arrows, 28 wide: `keys` are their element keys.
 pub fn arrows<H: WalkHost>(s: &H, v: &CV<H>, p: &Pal, keys: [&'static str; 2]) -> El {
     let closing = v.lesson.walk.closing;
@@ -93,21 +106,7 @@ fn progress<V: WalkViews>(v: &Change<V>, p: &Pal) -> El {
     let (done, total) = v.steps_done();
     let share = if total == 0 { 0.0 } else { done as f32 / total as f32 };
     let row = rundr_ui::progress_row::Progress::new("steps-progress", "Steps done", format!("{done} of {total}"), share);
-    rundr_ui::progress_row::build(p, row).px(BAR_PAD).pb(8.0).help("Steps done")
-}
-
-/// The list's 48 pt header: its name, how far along it is, the arrows and the layout pair. While a walkthrough is being written, "Cancel" is the faint
-/// text button in place of the arrows.
-fn head<H: WalkHost>(s: &H, v: &CV<H>, p: &Pal, keys: [&'static str; 2], layout: WalkLayout) -> El {
-    let mut bar = row().key("steps-head").w_full().h(BAR_H).px(BAR_PAD).gap(6.0).center_y();
-    bar = bar.child(text("Steps").font(UI_MED).color(p.text).single_line().key("steps-title"));
-    bar = bar.child(row().key("grow").grow(1.0).min_w(0.0).a11y_hidden());
-    if v.lesson.generation.running() {
-        bar = bar.child(crate::states::cancel::<H>(p));
-    } else {
-        bar = bar.child(arrows(s, v, p, keys)).child(el().key("gap").w(2.0).a11y_hidden());
-    }
-    bar.child(layout_pair(s, p, layout))
+    rundr_ui::progress_row::build(p, row).px(BAR_PAD).py(8.0).help("Steps done")
 }
 
 /// `1 file`, `2 files`.
@@ -311,8 +310,8 @@ fn rest_section<H: WalkHost>(v: &CV<H>, p: &Pal) -> Option<El> {
     Some(section)
 }
 
-/// The list column. `layout` is what the pair shows on; the stale row (and a note that instructions were changed) is its first row.
-pub fn column<H: WalkHost>(s: &H, v: &CV<H>, p: &Pal, layout: WalkLayout, keys: [&'static str; 2]) -> El {
+/// The list column; the stale row (and a note that instructions were changed) is its first row. Its arrows, its Cancel and the Read | Play pair are the Changes view's bar's.
+pub fn column<H: WalkHost>(s: &H, v: &CV<H>, p: &Pal) -> El {
     let current = (!v.lesson.walk.closing).then_some(v.lesson.walk.step);
     let mut rows = col().key("steps").w_full().px(8.0).pb(8.0).role("list").label("Steps").children(notes(s, v, p));
     for n in 0..v.steps().len() {
@@ -320,7 +319,7 @@ pub fn column<H: WalkHost>(s: &H, v: &CV<H>, p: &Pal, layout: WalkLayout, keys: 
     }
     rows = rows.children(rest_section::<H>(v, p));
     let scroll = rundr_ui::scrolls::area(p, "step-scroll", rundr_ui::scrolls::Cue::Body, col().w_full().grow(1.0).min_h(0.0), rows);
-    col().key("step-list").w(LIST_W).h_full().fill(p.bg_base).child(head(s, v, p, keys, layout)).children((!v.steps().is_empty()).then(|| progress(v, p))).child(scroll)
+    col().key("step-list").w(LIST_W).h_full().fill(p.bg_base).children((!v.steps().is_empty()).then(|| progress(v, p))).child(scroll)
 }
 
 // ---- stale ---------------------------------------------------------------------------------------------------------------------------
@@ -376,10 +375,9 @@ pub fn stale_row<H: WalkHost>(s: &H, v: &CV<H>, p: &Pal) -> Option<El> {
 
 // ---- the button and the popover for a window with no room for the list -------------------------------------------------------------
 
-/// "Step 4 of 4 ▾": the steps as a button, the popover's anchor.
-pub fn menu_button<H: WalkHost>(v: &CV<H>, p: &Pal) -> El {
-    let count = v.steps().len();
-    let label = if v.lesson.walk.closing { format!("After step {count}") } else { format!("Step {} of {count}", v.lesson.walk.step + 1) };
+/// "Step 4 of 4 ▾" (or "4/4 ▾" where the bar is short): the steps as a button, the popover's anchor.
+pub fn menu_button<H: WalkHost>(v: &CV<H>, p: &Pal, short: bool) -> El {
+    let label = crate::bar::steps_words(v, short);
     let open = v.lesson.rail.focus;
     let b = row()
         .key("step-rail-button")

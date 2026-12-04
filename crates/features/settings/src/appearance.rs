@@ -1,14 +1,16 @@
 //! Settings › Appearance: the theme (its 47 pictures to choose from, with a search and the light, dark or system appearance), the accent, the zoom, the code
 //! font, the terminal's font and its size, reduce motion and coloured file icons.
 
-use rundr_settings::rows::{CONTROL_W, line};
+use rundr_settings::rows::{CONTROL_W, line, stacked};
 use super::rows::{segments, stepper, switch};
 use super::{Entry, Section, always};
+use rundr_settings::rendering::{Facts, TextRenderer};
 use rundr_settings::{DEFAULT_FONT, MAX_FONT, MAX_ZOOM, MIN_FONT, MIN_ZOOM, ReduceMotion};
+use rune::SmoothingSupport;
 use crate::*;
-use rune::{El, KeyEvent, Tx, el, row};
+use rune::{El, KeyEvent, Tx, col, el, row, text};
 use rundr_ui::tokens::border::Borders as _;
-use rune_kit::{Kit, TextInput};
+use rune_kit::{Combobox, ComboboxOption, Kit, SegmentedControl, TextInput};
 
 pub fn entries<H: PageView>() -> Vec<Entry<H>> {
     vec![
@@ -57,7 +59,28 @@ pub fn entries<H: PageView>() -> Vec<Entry<H>> {
         shown: always,
         build: coloured_icons::<H>,
     },
-    Entry { key: "code-font", section: Section::Appearance, group: "Fonts", title: "Code font", detail: "The font of diffs, excerpts, paths and figures", fields: &["code_font"], find: "monospace mono openmono plex", shown: always, build: code_font },
+    Entry {
+        key: "code-font",
+        section: Section::Appearance,
+        group: "Fonts",
+        title: "Code font",
+        detail: "The font of diffs, excerpts, paths and figures. OpenMono is the default; or an installed family, by name",
+        fields: &["code_font"],
+        find: "monospace mono openmono plex ibm system ui-monospace sf mono menlo",
+        shown: always,
+        build: code_font,
+    },
+    Entry {
+        key: "text-rendering",
+        section: Section::Appearance,
+        group: "Fonts",
+        title: "Text rendering",
+        detail: "How the window's own text is drawn, switched live. The default draws as OpenCode does: on a Mac without font smoothing's heavier stems",
+        fields: &["text_renderer"],
+        find: "font smoothing antialiasing antialiased windfoil subpixel cleartype slug stems weight blurry heavy",
+        shown: always,
+        build: text_rendering,
+    },
     Entry { key: "font", section: Section::Appearance, group: "Fonts", title: "Terminal font", detail: "A family name, or a list; empty is the system monospace", fields: &["font"], find: "monospace mono openmono menlo", shown: always, build: terminal_font },
     Entry { key: "font-size", section: Section::Appearance, group: "Fonts", title: "Terminal font size", detail: "Points at zoom 100%", fields: &["font_size"], find: "text", shown: always, build: terminal_size },
     ]
@@ -116,10 +139,78 @@ fn coloured_icons<H: PageView>(s: &H, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> 
     })]
 }
 
+/// The code font: the three choices as a segmented control, an installed family typed beside them, and a line of code in the font in force, so what a choice looks like is
+/// seen where it is made.
 fn code_font<H: PageView>(s: &H, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
-    vec![segments::<H>(k, "code-font", "Code font", "The font of diffs, excerpts, paths and figures", &["IBM Plex Mono", "OpenMono"], Some(usize::from(!s.settings().code_font.is_empty())), |st, i| {
-        st.code_font = if i == 1 { rundr_settings::code_font::OPEN_MONO.into() } else { String::new() };
-    })]
+    use rundr_settings::code_font::{self as cf, Choice};
+    const CHOICES: [&str; 3] = [cf::OPEN_MONO, cf::PLEX, cf::SYSTEM];
+    let chosen = match cf::choice(&s.settings().code_font) {
+        Choice::OpenMono => Some(0),
+        Choice::Plex => Some(1),
+        Choice::System => Some(2),
+        Choice::Family(_) => None,
+    };
+    let choices = SegmentedControl::new(&CHOICES, chosen).label("Code font").fit().on_pick(|s: &mut H, i: usize, _tx: &mut Tx| {
+        s.settings_mut().code_font = CHOICES[i.min(2)].to_owned();
+        s.page_mut().code_font = rune::TextEdit::new("");
+        s.settings_changed();
+    });
+    let field = TextInput::new(&s.page().code_font)
+        .placeholder("or an installed family, by name")
+        .label("Installed code font family")
+        .width(Some(CONTROL_W))
+        .on_edit(|s: &mut H| &mut s.page_mut().code_font)
+        .on_key(|_: &mut H, _: &KeyEvent, _: &mut Tx| false)
+        .on_change(|s: &mut H, _tx: &mut Tx| {
+            s.settings_mut().code_font = cf::normalized(s.page().code_font.text.trim());
+            s.settings_changed();
+        })
+        .build(k)
+        .key("code-font-input");
+    let sample = row()
+        .key("code-font-sample")
+        .w_full()
+        .px(12.0)
+        .py(8.0)
+        .radius(rundr_ui::tokens::radius::CONTROL)
+        .fill(k.c.layer_02)
+        .child(text(cf::SAMPLE).font(rundr_ui::tokens::ty::CODE).color(k.c.text_base).wrap().selectable(true).grow(1.0).shrink().min_w(0.0).key("code-font-sample-text"));
+    let control = col().key("code-font-control").w_full().gap(8.0).items_start().child(choices.build(k)).child(field).child(sample);
+    vec![stacked(k, "code-font", "Code font", "The font of diffs, excerpts, paths and figures. OpenMono is the default; or an installed family, by name", control)]
+}
+
+/// Text rendering: OpenCode's list of ways to draw text, the one this machine draws by default first; a choice it cannot draw is listed disabled with its reason.
+fn text_rendering<H: PageView>(s: &H, k: &Kit, layer: &mut Vec<El>) -> Vec<El> {
+    let facts = Facts::here();
+    let options: Vec<ComboboxOption> = TextRenderer::ALL
+        .iter()
+        .map(|r| {
+            let mut o = ComboboxOption::new(r.name(), r.label(facts));
+            if let SmoothingSupport::No(reason) | SmoothingSupport::Fallback(reason) = r.support(facts) {
+                o.detail = reason.to_owned();
+                o.disabled = matches!(r.support(facts), SmoothingSupport::No(_));
+            }
+            o
+        })
+        .collect();
+    let chooser = Combobox::new("text-rendering-box", &s.page().render_box, &options, |s: &mut H| &mut s.page_mut().render_box)
+        .label("Text rendering")
+        .current(Some(s.settings().text_renderer.name()))
+        .search_placeholder("Search text rendering")
+        .empty_message("Nothing matches")
+        .width(CONTROL_W)
+        .on_choose(|s: &mut H, id: &str, _tx: &mut Tx| {
+            s.settings_mut().text_renderer = TextRenderer::parse(id);
+            s.settings_changed();
+        })
+        .build(k, layer);
+    vec![line(
+        k,
+        "text-rendering",
+        "Text rendering",
+        "How the window's own text is drawn, switched live. The default draws as OpenCode does: on a Mac without font smoothing's heavier stems",
+        row().key("text-rendering-chooser").child(chooser),
+    )]
 }
 
 fn terminal_font<H: PageView>(s: &H, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {

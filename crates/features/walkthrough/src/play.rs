@@ -15,10 +15,9 @@ use crate::prelude::*;
 use crate::diagram;
 use rundr_change::walk;
 use rundr_ui::buttons::leaves_keys;
-use rundr_ui::layout::bar::{BAR_H, BAR_PAD};
+use rundr_ui::layout::bar::BAR_PAD;
 use rundr_ui::buttons::{CONTROL_H, icon_button};
 use super::{excerpt, stepsview};
-use rundr_settings::WalkLayout;
 use opencode_ui::palette::{Pal, kit};
 use opencode_ui::style::{COMPOSER_RADIUS, CONTENT_W, INSTANT, MD, UI_MED, composer_fill};
 use rune::{Color, Cursor, Drag, El, Phase, ScrollPos, ScrollSpec, Span, TextHighlight, Tx, col, el, icon, rich, row, text};
@@ -86,8 +85,8 @@ pub fn geo<H: WalkHost>(s: &H, v: &CV<H>, n: usize) -> Geo {
     // Stacked, in a short card the narration gives up a line before the stage or the code does.
     let lines_shown = lines.min(if !stacked { 4 } else if h < 640.0 { 2 } else { 3 });
     let code = if stacked {
-        // What leaves the stage its least with the header, the narration and the capsule above, and the code at least 140.
-        let most = (h - BAR_H - STAGE_MIN - lines_shown as f32 * LINE - 2.0 * NARRATION_PAD - CAPSULE_H - 24.0).max(140.0);
+        // What leaves the stage its least with the narration and the capsule above, and the code at least 140.
+        let most = (h - STAGE_MIN - lines_shown as f32 * LINE - 2.0 * NARRATION_PAD - CAPSULE_H - 24.0).max(140.0);
         (share * h).clamp(140.0_f32.min(most), most)
     } else {
         side_code
@@ -109,13 +108,12 @@ pub fn code_scroll_key(step: usize) -> String {
 // ---- the page ---------------------------------------------------------------------------------------------------------------------
 
 /// Play: the two panes. After the last step of a walkthrough that has a rest, the page of the rest.
-pub fn build<H: WalkHost>(s: &H, v: &CV<H>, p: &'static Pal, space: &str, layer: &mut Vec<El>) -> El {
+pub fn build<H: WalkHost>(s: &H, v: &CV<H>, p: &'static Pal, space: &str) -> El {
     if v.lesson.walk.closing && !v.rest().is_empty() {
-        return crate::readview::build(s, v, p, space, layer, WalkLayout::Play);
+        return crate::readview::build(s, v, p, space);
     }
     let n = v.lesson.walk.step.min(v.steps().len().saturating_sub(1));
     let g = geo(s, v, n);
-    stepsview::popover_layer(s, v, p, layer);
     let key = space.to_owned();
     let left = left_pane(s, v, p, space, n, &g);
     let right = code_pane(s, v, p, space, n, &g);
@@ -127,18 +125,7 @@ pub fn build<H: WalkHost>(s: &H, v: &CV<H>, p: &'static Pal, space: &str, layer:
 
 /// The left pane.
 fn left_pane<H: WalkHost>(s: &H, v: &CV<H>, p: &'static Pal, space: &str, n: usize, g: &Geo) -> El {
-    let head = row()
-        .key("steps-head")
-        .w_full()
-        .h(BAR_H)
-        .px(BAR_PAD)
-        .gap(8.0)
-        .center_y()
-        .child(stepsview::menu_button::<H>(v, p))
-        .child(stepsview::arrows(s, v, p, ["walk-prev", "walk-next"]))
-        .child(row().key("grow").grow(1.0).min_w(0.0).a11y_hidden())
-        .child(stepsview::layout_pair(s, p, WalkLayout::Play));
-    let mut pane = col().key("walk-left").grow(1.0).min_w(0.0).min_h(0.0).fill(p.bg_base).child(head);
+    let mut pane = col().key("walk-left").grow(1.0).min_w(0.0).min_h(0.0).fill(p.bg_base);
     pane = pane.child(col().key("walk-notes-bar").w_full().px(BAR_PAD).children(stepsview::notes(s, v, p)));
     let step = &v.steps()[n];
     pane.child(stage(s, v, p, space)).child(narration(v, p, step, g)).child(capsule(s, v, p, n))
@@ -354,25 +341,9 @@ fn capsule<H: WalkHost>(s: &H, v: &CV<H>, p: &'static Pal, n: usize) -> El {
 
 // ---- the code pane and the divider ---------------------------------------------------------------------------------------------
 
-/// The right pane: its header (`Step 2 · parse.rs`, and `Open in Review`) over the excerpts of the step, the lines the narration has reached lit.
+/// The right pane: the excerpts of the step, the lines the narration has reached lit ("Open in Review" is the bar's).
 fn code_pane<H: WalkHost>(s: &H, v: &CV<H>, p: &'static Pal, space: &str, n: usize, g: &Geo) -> El {
     let step = &v.steps()[n];
-    let file = step.excerpts().next().map(|e| e.path.rsplit('/').next().unwrap_or(e.path).to_owned()).unwrap_or_default();
-    let words = if file.is_empty() { format!("Step {}", n + 1) } else { format!("Step {} \u{b7} {file}", n + 1) };
-    let open = rundr_ui::buttons::ghost_button(p, "walk-code-open", "Open in Review").on_press_tx(|s: &mut H, tx: &mut Tx| {
-        s.run("change.walk", json!({ "to": "open" }), tx);
-        tx.blur();
-    });
-    let head = row()
-        .key("walk-code-head")
-        .w_full()
-        .h(BAR_H)
-        .px(BAR_PAD)
-        .gap(8.0)
-        .center_y()
-        .child(text(words).font(UI_MED).color(p.text).truncate_fade().min_w(0.0).shrink().key("walk-code-title"))
-        .child(row().key("grow").grow(1.0).min_w(0.0).a11y_hidden())
-        .child(rundr_ui::widgets::tip(open, "Open this step in Review").help_keys(["Enter"]));
     let cell = v.views.walk().play.scroll.clone();
     let mut list = col().key("walk-code-list").w_full().padding(12.0).gap(16.0);
     for i in 0..step.excerpt_count().min(excerpt::MAX) {
@@ -380,7 +351,7 @@ fn code_pane<H: WalkHost>(s: &H, v: &CV<H>, p: &'static Pal, space: &str, n: usi
     }
     let viewport = col().w_full().grow(1.0).min_h(0.0).fill(p.bg_base).on_scroll_offset(move |pos: ScrollPos| cell.set([pos.offset[1], pos.max[1], pos.viewport[1]]));
     let scroll = rundr_ui::scrolls::area(p, &code_scroll_key(n), rundr_ui::scrolls::Cue::Body, viewport, list);
-    let pane = col().key("walk-code").min_w(0.0).min_h(0.0).fill(p.bg_base).child(head).child(scroll);
+    let pane = col().key("walk-code").min_w(0.0).min_h(0.0).fill(p.bg_base).child(scroll);
     if g.stacked { pane.w_full().h(g.code).rule_top(p.border_muted).border_layout() } else { pane.w(g.code).h_full() }
 }
 

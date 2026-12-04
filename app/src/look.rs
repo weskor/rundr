@@ -50,15 +50,6 @@ pub fn terminal_theme_of(p: &Pal, minimum_contrast: f32) -> Theme {
     }
 }
 
-/// The terminal's text smoothing for the setting's choice.
-fn smoothing(choice: rundr_settings::TextSmoothing) -> rundr_term::Smoothing {
-    match choice {
-        rundr_settings::TextSmoothing::Auto => rundr_term::Smoothing::Auto,
-        rundr_settings::TextSmoothing::On => rundr_term::Smoothing::On,
-        rundr_settings::TextSmoothing::Off => rundr_term::Smoothing::Off,
-    }
-}
-
 /// The terminal's whole configuration from the settings, at the screen's look.
 pub fn terminal_config(settings: &Settings, dark: bool) -> Config {
     let mut c = Config {
@@ -68,7 +59,7 @@ pub fn terminal_config(settings: &Settings, dark: bool) -> Config {
         opacity: settings.terminal_opacity,
         theme: terminal_theme(dark, settings.minimum_contrast),
         option_as_alt: cfg!(target_os = "macos"),
-        smoothing: smoothing(settings.terminal_smoothing),
+        smoothing: if settings.terminal_thickened() { rundr_term::Smoothing::On } else { rundr_term::Smoothing::Off },
         ..Config::default()
     };
     if !settings.font.trim().is_empty() {

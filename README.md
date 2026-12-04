@@ -784,13 +784,13 @@ run on top of them:
 target/debug/rundr --scene split --theme light --snap out.png --size 1280x800 --at 2
 ```
 
-A scene's terminals use IBM Plex Mono (shipped with the app, so a family named `IBM Plex Mono` in `settings.json` works too). There are no golden images: `scripts/look.sh` renders scenes to look at.
+A scene's terminals use IBM Plex Mono (shipped with the app, so a family named `IBM Plex Mono` in `settings.json` works too); everything else in a scene is `Settings::default()`: the code font is OpenMono, the diff's lines wrap, a Changes view is made by the window's own constructor (`Rundr::change_view`). There are no golden images: `scripts/look.sh` renders scenes to look at.
 
 **Themes, icons and fonts.** The whole window, the terminal's ground, ink, cursor and selection, the space tiles and the agent status colours come from one of OpenCode's 47 colour themes, each with a
 light and a dark half (`color_theme` in `settings.json`, default `oc-2`). Settings has a **Theme** row that opens a searchable picker with swatches and live preview (Escape puts the saved theme back), and the
 command palette has **Theme…**. Scenes take `--theme <id>` (`--theme dracula`, `--theme nord:light`; `light` and `dark` alone are the appearance as before). The terminal's 16 ANSI colours are rundr's own
 and do not change with the theme. Menus on right-click are drawn by the app on every OS. **Coloured file icons** (`coloured_file_icons`, default on; Settings has the switch) draws OpenCode's coloured file
-badges in lists and headers; trees stay grey. The terminal font accepts `OpenMono` and `OpenMono Nerd Font` (Settings, Font), and `code_font` (`""` or `OpenMono`; Settings, Code font) is the diff's.
+badges in lists and headers; trees stay grey. The terminal font accepts `OpenMono` and `OpenMono Nerd Font` (Settings, Font); the windows' code font is **OpenMono** by default (`code_font`: `OpenMono`, `IBM Plex Mono`, `System monospace` or an installed family; Settings, Code font) and **Text rendering** (Settings, Appearance; the palette's "Cycle text rendering") draws a Mac's text without font smoothing by default, as OpenCode does.
 Licences of the icons and fonts: `THIRD_PARTY_NOTICES.md`; the rules: `docs/design-system.md`.
 
 `app/tests/all/slow/idle.rs` holds the one rule of motion that is a test: after a scripted split, zoom, keep-as-tab, sort, fold, drag or a pointer on a header, an idle window draws no frames (the run's own

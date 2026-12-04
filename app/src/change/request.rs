@@ -58,6 +58,17 @@ pub fn link(s: &Rundr, space: &str, k: &Kit) -> Option<El> {
     Some(row().key("change-request-group").center_y().child(number).child(text("\u{b7}").font(k.ty.small_medium).color(c.text_faint).single_line().a11y_hidden()).child(chip))
 }
 
+/// How wide [`link`] is (the number, and the chip after it where checks fail), or none where the space has no request.
+pub fn width(s: &Rundr, space: &str, k: &Kit) -> Option<f32> {
+    let info = s.request_info(space)?;
+    let said = |words: &str| rune::text::measure(words, &[], k.ty.small_medium, None).0;
+    let mut w = said(&forge::reference(info)) + space::XS;
+    if let Some(failing) = failing_words(s, space, info) {
+        w += said("\u{b7}") + said(&failing) + 2.0 * space::XS;
+    }
+    Some(w)
+}
+
 /// What the chip after the request's number says (`1 failing`, "failing" before the checks were read), or none where no check fails.
 fn failing_words(s: &Rundr, space: &str, info: &RequestInfo) -> Option<String> {
     let failing = match s.request_details_of(space) {
@@ -95,12 +106,6 @@ pub fn freshness(s: &Rundr, space: &str) -> Option<String> {
     }
     let at = s.requests.checked_at(space)?;
     Some(format!("Checked {} by the automation engine. Refresh reads it again.", rundr_feature_automations_ui::words::relative(at, rundr_service::system_now())))
-}
-
-/// The request's title, for the header's: from its details where they were read, else the watcher's.
-pub fn title(s: &Rundr, space: &str) -> Option<String> {
-    let title = s.request_details_of(space).map(|d| d.title.as_str()).filter(|t| !t.is_empty()).or_else(|| s.request_info(space).map(|i| i.title.as_str()));
-    title.filter(|t| !t.is_empty()).map(str::to_owned)
 }
 
 /// The notice of the sub-bar's "N commits · vs origin/main" when the request is aimed at another branch than the one the view compared the work with

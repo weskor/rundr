@@ -12,6 +12,16 @@ use rundr_settings::keys::Keymap;
 use rune::Tx;
 
 impl Rundr {
+    /// Draws the windows' text as Appearance › Text rendering says (`rundr_settings::rendering`: the default is the text without font smoothing on a Mac).
+    pub fn text_rendering_poll(&mut self, tx: &mut Tx) {
+        for effect in rundr_settings::rendering::apply(&mut self.oc.rendering, self.settings.text_renderer, tx) {
+            match effect {
+                rundr_settings::rendering::Effect::Announce(name) => rundr_kernel::host::ShellHost::toast(self, &format!("Text rendering: {name}"), "", false),
+                rundr_settings::rendering::Effect::Log(line) => eprintln!("{line}"),
+            }
+        }
+    }
+
     /// Whether a full page (Settings or Automations) is in front of the panes.
     pub fn page_front(&self) -> bool {
         self.page.open || self.autos.is_open()

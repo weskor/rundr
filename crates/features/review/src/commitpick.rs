@@ -26,6 +26,8 @@ pub(super) const MIN_W: f32 = 150.0;
 /// header gives it this as a leading margin, and the control pads its content by the same, so the branch glyph is on the 14 pt line.
 pub(super) const LEAD: f32 = space::LINE;
 const MAX_W: f32 = 440.0;
+/// What the control takes with its name gone: the branch glyph, the chevron and the button's padding (the bar's `Source` at its leanest).
+pub(super) const ICON_W: f32 = 2.0 * layout::icon::REGULAR + 2.0 * LEAD + space::XS;
 /// The popover's state: whether it is open, the filter, and the row the keys or the pointer chose.
 #[derive(Debug, Default)]
 pub struct Pick {
@@ -95,8 +97,9 @@ pub(super) fn natural_w<V: ReviewViews>(v: &Change<V>, k: &Kit) -> f32 {
     (words + 2.0 * layout::icon::REGULAR + 2.0 * space::XS + 2.0 * LEAD).clamp(MIN_W, MAX_W)
 }
 
-/// [`build`] with the source's words in the weight `weight` (the Changes view sets them as OpenCode's source menu does, in 530).
-pub(super) fn build_with<H: ReviewHost>(s: &H, v: &CV<H>, k: &Kit, layer: &mut Vec<El>, weight: f32) -> El {
+/// [`build`] with the source's words in the weight `weight` (the Changes view sets them as OpenCode's source menu does, in 530). `icon_only`: the words are left out, the
+/// branch glyph and the chevron stay (the tooltip says what is shown).
+pub(super) fn build_with<H: ReviewHost>(s: &H, v: &CV<H>, k: &Kit, layer: &mut Vec<El>, weight: f32, icon_only: bool) -> El {
     let muted = k.c.icon_muted;
     let words = v.source_text();
     let open = s.review().commits_pick.is_open();
@@ -110,7 +113,12 @@ pub(super) fn build_with<H: ReviewHost>(s: &H, v: &CV<H>, k: &Kit, layer: &mut V
         .icon(&ic::BRANCH)
         .expanded(open)
         .label_with(move |font, ink| {
-            row().key("source").gap(space::XS).center_y().min_w(0.0).shrink().child(text(words).font(TextStyle { weight, ..font }).color(ink).truncate().shrink().min_w(0.0).key("source-text")).child(icon(&ic::CHEVRON_DOWN, layout::icon::REGULAR).color(muted).key("source-chevron"))
+            let chevron = icon(&ic::CHEVRON_DOWN, layout::icon::REGULAR).color(muted).key("source-chevron");
+            let mut label = row().key("source").gap(space::XS).center_y().min_w(0.0).shrink();
+            if !icon_only {
+                label = label.child(text(words).font(TextStyle { weight, ..font }).color(ink).truncate().shrink().min_w(0.0).key("source-text"));
+            }
+            label.child(chevron)
         })
         .on_press_tx(|s: &mut H, _tx: &mut Tx| {
             if s.review_mut().commits_pick.is_open() {
@@ -123,10 +131,8 @@ pub(super) fn build_with<H: ReviewHost>(s: &H, v: &CV<H>, k: &Kit, layer: &mut V
         .px(LEAD)
         .gap(space::XS)
         .justify_start()
-        .key("change-commits-button")
-        .shrink()
-        .min_w(MIN_W)
-        .max_w(MAX_W);
+        .key("change-commits-button");
+    let button = if icon_only { button } else { button.shrink().min_w(MIN_W).max_w(MAX_W) };
     let tip = match (&v.subject.source, v.commit()) {
         (_, Some(commit)) => format!("Commit {} against {}", short(&commit.sha), commit.parent.as_deref().map_or("the empty tree".to_owned(), |p| format!("{}{}", if commit.merge { "its first parent " } else { "its parent " }, short(p)))),
         (rundr_change::commits::Source::Worktree, None) => "Uncommitted changes: the last commit against what is on disk now, staged, unstaged and untracked files together".to_owned(),
@@ -134,7 +140,8 @@ pub(super) fn build_with<H: ReviewHost>(s: &H, v: &CV<H>, k: &Kit, layer: &mut V
         _ => "Choose what to read: All changes, the uncommitted changes or one commit".to_owned(),
     };
     let button = rundr_ui::widgets::tip(leaves_keys(button), &tip).help_keys(["space", "c"]);
-    let anchor = row().key("change-commits-trigger").shrink().min_w(MIN_W).ml(-LEAD).child(button);
+    let anchor = row().key("change-commits-trigger").ml(-LEAD).child(button);
+    let anchor = if icon_only { anchor } else { anchor.shrink().min_w(MIN_W) };
     if open {
         popover_under(s, v, k, layer, "change-commits-trigger");
     }

@@ -127,8 +127,12 @@ Retired: 3, 3.5 (but for dots), 5, 7, 9 and 14.
 | `UI_SMALL` | 12 / 440 / 16 | captions under rows |
 | `COUNT` | 11 / 530 / 16, +0.05 | counts, avatar initials, keycaps, badges |
 | `BODY`, `TITLE` | 13 / 440 / 20; 15 / 530 / 20, −0.13 | the sentences and titles of a dialog or an empty state |
-| `MD`, `H1`, `H2`, `CODE` | 14 / 440 / 22.4; 17 / 600 / 24; 15 / 600 / 24; 13 mono / 20 | prose, code blocks |
+| `MD`, `H1`, `H2`, `CODE` | 14 / 440 / 22.4; 17 / 600 / 24; 15 / 600 / 24; 13 mono / 440 / 20 | prose, code blocks |
 | `UI_TNUM`, `UI_SMALL_TNUM`, `TNUM` | `UI` and `UI_SMALL` with `'tnum' 1, 'lnum' 1` | a run that holds a number |
+
+**The code font** (`rundr_settings::code_font`; every `mono()` style, the kit's mono slot): **OpenMono**, by default, as OpenCode's; IBM Plex Mono, the system's monospace or an installed family are Settings choices. It is set at 13 / 440 in the diff and 12 / 440 elsewhere, and a mono style's weight lands on a cut by OpenCode's declaration (`rundr_ui::fonts`): **OpenMono Regular answers every weight below 600, Bold answers 600 and up**, so 400, 440, 450 and 530 are Regular and 600 and 700 are Bold; IBM Plex Mono has Regular and Medium and needs none. OpenMono's advance is 0.6 em (measured from the font: 600 of 1000 units), which the code view's gutter and sideways scroll width assume. The terminal's font is its own setting.
+
+**Text rendering** (`rundr_settings::rendering`, OpenCode's Appearance › Text rendering): the windows' own text is rasterised in one `rune::FontSmoothing` mode, picked live; the default is **the text without font smoothing on a Mac** (`FontSmoothing::default()` is the stem-thickened `On` there, which draws heavier and more saturated than OpenCode's) and rune's own elsewhere. The terminal's `Auto` follows the window's mode. Nothing is drawn in a mode this machine cannot draw: it says why and draws the default.
 
 Every style a number is set in is tabular (`SECTION`, `COUNT`, the `*_TNUM`): a count or a time does not shift as it changes. Retired in chrome: 10.5, 11 / 440 / 12, 12 / 500 / 18, 12 / 400 / 18 and weight 700.
 
@@ -218,7 +222,7 @@ The Changes view and the Files pane are panels of a **side region** to the right
 
 Numbers (`crates/features/side/src/width.rs`, layout points): the panel is at least **320**; it wants **480** (unified diff, a file, the Overview), **840** (a split diff: two halves of 420), **1 000** (the Walkthrough's Play); the terminals' floor is **80 columns** (their drag floor 40), their default **100**; a column is 8 pt at the default 13 pt font (the cell is the advance rounded to a device pixel), a card adds the 12 pt inset each side, so 80 columns are 664 pt, 100 are 824 pt. The terminals' card keeps its width and the panel takes the rest.
 
-Breakpoints are measured on the **panel**, never the window: under 768 the Changes tree is a sheet and the Files tree and file take turns; under 900 the Walkthrough's rail folds; under 1 000 Play stacks; under 360 the Changes header's tabs are closer and the toolbar folds its arrows.
+Breakpoints are measured on the **panel**, never the window: under 768 the Changes tree is a sheet and the Files tree and file take turns; under 900 the Walkthrough's rail folds; under 1 000 Play stacks; the Changes bar's mode switch is three icons under 640 and has its counts from 840 ("The Changes view's bar", below).
 
 ## Components
 
@@ -284,6 +288,16 @@ In a row of a list the words are one line that fades at the cut and the actions 
 Settings, Automations, Files and the Changes view are cards (`card::area` + `card::raised`) with a header of `H_BAR` (48) that holds controls, a 0.5 pt rule under it and a content column at most `W_COLUMN` (696; 720 for Settings) wide. Settings groups are
 `layer1` `CARD_INNER` cards with a 0.5 `border_muted` rule between rows (a row at least 48 high); controls are the kit's. The Changes view is the same card under the same tokens, drawn with OpenCode's `opencode-ui` and `opencode-code-view`; its code view keeps its own greys (the diff's gutters and tints),
 which are the diff's, not chrome.
+
+### The Changes view's bar
+
+Under the side panel's strip (48) there is **one** bar (48, `H_BAR`, 12 in, a 0.5 `border_muted` rule under it) for all three modes: two bars of chrome above the code, as OpenCode has (its strip, then one toolbar), not three. The same height in the same place in every mode, so switching modes does not move it. Anatomy, left to right: the **mode switch** (`rundr_ui::view_bar`), the mode's own controls (Review: the tree toggle, the source and its totals, the arrows and the index, the chips; Walkthrough: the steps button, the arrows, the speaker; Overview: the request's number), a space, the mode's controls at the right (Review: expand/collapse, the layout pair, viewed; Walkthrough: Open in Review and the Read | Play pair), then the notices' chips, the spinner and `⋯`. Controls are the 28 pt ghost icon buttons of the system, a pair is a 80 pt `layer1` group with the half that is on in `bg_base`; every control has a tooltip with its key.
+
+**The switch** has three forms chosen by the panel's width alone (`rundr_change::bar::switch_form`): from 840 the three tabs in words with their counts, from 640 in words, below 640 a segmented control of three icons (a 96 pt `layer1` track, the half that is on in `layer2`, the system's selected segment). A mode never changes it. **What gives way** around it, in a fixed order per mode (`rundr_change::bar::order`, table-tested at each width): Review: the request's number; the faint counts; the hidden-tests words; the way back; the index `1/4`; the totals; expand/collapse; the layout pair; the source's name (it is its icon); the viewed toggle; previous and next file. Walkthrough: the request's number; Open in Review to its icon; the speaker; `Step 2 of 4` to `2/4`; the arrows; Open in Review; Read | Play to one button. Overview: the request's number. A control that has gone is an item of `⋯` or has its key; nothing overlaps or is cut mid-glyph; the tree toggle, the steps button and the source's icon never go. The change's title is the Overview's page title and the panel tab's tooltip, not in the bar.
+
+### Separators
+
+"N unmodified lines" is OpenCode's label: the sans at 13 on the 24 pt row, in `muted`, with the button in the gutter. The enclosing signature (`pub fn read_header(text: &str)`, useful, so kept) is **subordinate**: after the count, in the code font at its small size (11.5 / 400), in `faint`, on one line that fades at the cut and never wraps (`vendor/opencode/patches/0016`).
 
 ## Motion policy
 

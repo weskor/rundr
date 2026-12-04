@@ -1119,6 +1119,13 @@ impl Rundr {
                     self.choose_color_theme(id);
                 }
             },
+            "app.text_rendering" => {
+                let (facts, now) = (rundr_settings::rendering::Facts::here(), self.settings.text_renderer);
+                let next = arg(a, "name").map_or(Some(now.cycle(facts)), |n| Some(rundr_settings::rendering::TextRenderer::parse(n)).filter(|r| r.name() == n));
+                let Some(next) = next else { return self.fail("no such text rendering: see Settings \u{203a} Appearance \u{203a} Text rendering for the list".to_owned()) };
+                self.settings.text_renderer = next;
+                self.write_settings();
+            }
             "app.zoom_in" | "app.zoom_out" | "app.zoom_reset" => {
                 let steps = match name {
                     "app.zoom_in" => 1,

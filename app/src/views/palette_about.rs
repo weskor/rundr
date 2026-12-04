@@ -126,6 +126,7 @@ const ABOUT: &[(&str, &str)] = &[
     ("app.theme:light", "Always use the light theme"),
     ("app.theme:system", "Follow your system\u{2019}s theme"),
     ("app.color_theme", "Pick one of the colour themes"),
+    ("app.text_rendering", "Switch how text is drawn, to compare"),
     ("app.zoom_in", "Draw everything bigger"),
     ("app.zoom_out", "Draw everything smaller"),
     ("app.zoom_reset", "Draw everything at its normal size"),

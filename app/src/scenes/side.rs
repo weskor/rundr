@@ -14,6 +14,17 @@ pub fn put(s: &mut Rundr, base: &str, state: State) {
     let (_, build) = crate::scenes::table().iter().find(|(n, _)| *n == base).unwrap_or_else(|| panic!("no scene {base}"));
     build(s);
     s.side_put("sp1", state);
+    // `RUNDR_PANEL_W=352` draws the region's panel that wide (the terminals take the rest of a window `--size` wide), `max` maximises it: what the bar gives up at each width, looked at.
+    let window = std::env::args().skip_while(|a| a != "--size").nth(1).and_then(|v| v.split('x').next().and_then(|w| w.parse::<f32>().ok())).unwrap_or(1280.0);
+    match super::seam("RUNDR_PANEL_W").as_deref() {
+        Some("max") => s.side_put("sp1", State::Maximised { tabs: Tabs::one(Changes), by: rundr_feature_side::By::Person }),
+        Some(w) => {
+            if let Ok(w) = w.parse::<f32>() {
+                s.ui.side.entry("sp1".to_owned()).or_default().terminal_width = Some(window - 240.0 - 24.0 - w);
+            }
+        }
+        None => {}
+    }
     screen(s, "p1", "t1", TESTS);
     focus(s, "p1");
 }

@@ -84,6 +84,7 @@ fn on_key(s: &mut Rundr, ev: &KeyEvent, tx: &mut Tx) -> bool {
 /// state, and a poll that means a motion says so where it does (`rundr_ui::motion::animate`).
 fn poll(s: &mut Rundr, t: f64, tx: &mut Tx) -> bool {
     fonts::apply(&s.settings, tx);
+    s.text_rendering_poll(tx);
     // Colours land with the frame as everything else does: a control's fill is the state it is in, not a fade towards it.
     rundr_ui::motion::colours_at_once(tx);
     let tools = toolbox::poll(s, tx);
@@ -217,9 +218,10 @@ fn main() {
     rundr_core::core_bin::fill_path();
     rune::prewarm_gpu();
     rundr_ui::icons::install();
+    rundr_ui::fonts::install();
     let spec = AppSpec {
-        fonts: rune_theme_opencode::FONTS,
-        families: rune_theme_opencode::FAMILIES,
+        fonts: &fonts::SPEC_FONTS,
+        families: (rune_theme_opencode::FAMILIES.0, rundr_settings::code_font::OPEN_MONO_STACK),
         min_size: Some((720.0, 460.0)),
         poll: Some(poll),
         scenes: scenes::table(),
