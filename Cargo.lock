@@ -3577,6 +3577,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "rundr-power"
+version = "0.0.0"
+
+[[package]]
 name = "rundr-service"
 version = "0.0.0"
 dependencies = [
@@ -3585,6 +3589,7 @@ dependencies = [
  "rundr-core",
  "rundr-explain",
  "rundr-perf",
+ "rundr-power",
  "rundr-testkit",
  "serde",
  "serde_json",

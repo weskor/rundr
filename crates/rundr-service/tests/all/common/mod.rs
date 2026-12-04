@@ -247,6 +247,19 @@ impl Lab {
         }
     }
 
+    /// The machine woke from sleep, as the system tells the engine.
+    pub fn woke(&self) {
+        if let Some(h) = &self.handle {
+            h.woke();
+        }
+    }
+
+    /// The heartbeat the engine's lease holds now.
+    pub fn heartbeat(&self) -> Ms {
+        let text = std::fs::read_to_string(self.dir().join("lease.json")).expect("the lease file");
+        serde_json::from_str::<rundr_automations::lease::Record>(&text).expect("a lease record").heartbeat
+    }
+
     /// The clock goes on by `ms`, and the engine looks at it.
     pub fn advance(&self, ms: Ms) {
         self.clock.fetch_add(ms, Ordering::SeqCst);

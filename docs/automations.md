@@ -25,7 +25,7 @@ engine**, or "running since 3 hours ago · version · pid · herdr-core 0.1.22")
 You can watch it: `hc attach rundr-automations` (or `hc read rundr-automations`) shows its log, one plain line per run, send and refusal.
 
 **One engine.** A **lease** (`lease.json` in the store's `engine` folder: owner, process, version, heartbeat; 60 s, renewed every 20 s, taken again before each run) makes sure of it; a second `serve` finds it held and exits with
-status 3. A process that is gone, or silent past the 60 s, loses it at once. If the lease passes to another engine mid-run, nothing more is sent.
+status 3. A process that is gone, or silent past the 60 s, loses it at once. If the lease passes to another engine mid-run, nothing more is sent. When the machine wakes from sleep (macOS: the system's power notification) the engine renews at once instead of at the end of its wait, whose clock stops while the machine sleeps, so a sleep longer than the 60 s does not show as a stopped engine.
 
 **What waits for you.** A message in wait mode stays held (24 h by default) with no window open; the engine posts a system notification (Settings › Notifications are read; `notify-send` on Linux, a banner through
 `osascript` on macOS) and the marks wait in the store: the pane's strip, the sidebar, and on the page **"Since you were last here: N runs, M waiting for you"**. A shell action still needs the approval only the page can

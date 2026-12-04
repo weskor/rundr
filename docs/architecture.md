@@ -100,7 +100,7 @@ it reads, with `cargo metadata`).
 | Layer | Crate | What it is | Depends on |
 |---|---|---|---|
 | vendor | `opencode-ui`, `opencode-code-view`, `opencode-kit` (`vendor/opencode/`) | OpenCode (Rune)'s design system, viewer and two kit modules, vendored with patches | rune |
-| domain | `rundr-core`, `rundr-term`, `rundr-explain` | the herdr-core client, the layout model, the drag of a tab or a pane (`rundr_core::drag`: a machine and what the pointer is over), pane geometry (`rundr_core::geometry`: the neighbour in a direction, where a drag would land, how a seam resizes two siblings) and the git runner (`rundr_core::git`: the one place `git` is started, with a deadline); the terminal grid and renderer; the walkthrough model, generator, store and coverage. No window | std, rune (term only) |
+| domain | `rundr-core`, `rundr-term`, `rundr-explain`, `rundr-power` | the herdr-core client, the layout model, the drag of a tab or a pane (`rundr_core::drag`: a machine and what the pointer is over), pane geometry (`rundr_core::geometry`: the neighbour in a direction, where a drag would land, how a seam resizes two siblings) and the git runner (`rundr_core::git`: the one place `git` is started, with a deadline); the terminal grid and renderer; the walkthrough model, generator, store and coverage; the machine's wake from the system (`rundr-power`, IOKit by hand: the one crate with `unsafe`). No window | std, rune (term only) |
 | engine | `rundr-automations` | the automation engine (pure machines, the store, the lease, the socket's protocol, the window's `Client`) | domain |
 | service | `rundr-service` | the automation engine as a process with no window (`rundr automation serve`): the host loop over the engine, the link to herdr-core, the forge and git polls, delivery through the core, the command socket, the log, the notifications; no GPU, no rune | domain, engine |
 | kernel | `rundr-kernel` | what a feature may count on from the window with no UI: `Command` descriptors, the `Registry<H, S>` a feature lists its commands, palette entries, scenes, stories and `look.sh` area in, `Area`, the host traits every feature host extends (`Background`, `ShellHost`, `SceneHost`, `Opener`) and the clock (`clock`). No UI | rundr-core, serde_json |
@@ -115,7 +115,7 @@ it reads, with `cargo metadata`).
 ```mermaid
 graph TD
   app[rundr: window, state root, command table, Changes view's composition, side region's driver, hosts] --> features[features: open-in, worktree, tips, dictation, rewind, find-files, files, automations-ui, settings, terminal-safety, overview, walkthrough, review, side]
-  app --> settings[rundr-settings] & model[rundr-change] & ui[rundr-ui] & kernel[rundr-kernel] & engine[rundr-automations] & service[rundr-service] & domain[rundr-core, rundr-term, rundr-explain]
+  app --> settings[rundr-settings] & model[rundr-change] & ui[rundr-ui] & kernel[rundr-kernel] & engine[rundr-automations] & service[rundr-service] & domain[rundr-core, rundr-term, rundr-explain, rundr-power]
   features --> settings & ui & kernel & model & domain
   model --> settings & engine & kernel & domain
   settings --> ui & kernel & domain
