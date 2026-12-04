@@ -176,7 +176,7 @@ fn walk_layout<H: PageView>(s: &H, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
 }
 
 fn walk_map<H: PageView>(s: &H, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
-    vec![switch::<H>(k, "walk-map", "Open the Map in Read", "The Read layout's diagram section is open, not folded", s.settings().walk_map, |st| st.walk_map = !st.walk_map)]
+    vec![switch::<H>(k, "walk-map", "Open the Map in Read", "The Read layout's diagram section is open where the page has room; a narrow panel keeps it folded until you open it there", s.settings().walk_map, |st| st.walk_map = !st.walk_map)]
 }
 
 /// The person's kind rules as the field holds them: one a line, the glob and then the kind.

@@ -39,12 +39,12 @@ fn toast_titles(s: &mut Rundr) -> Vec<(String, String)> {
 #[test]
 fn the_layout_is_read_by_default_and_a_file_that_says_play_keeps_it_and_so_does_the_map() {
     assert_eq!(Settings::default().walk_layout, WalkLayout::Read);
-    assert!(!Settings::default().walk_map, "the map is folded until it is opened");
+    assert!(Settings::default().walk_map, "the map is open where the page has room");
     assert_eq!(Settings::parse("{}").unwrap().walk_layout, WalkLayout::Read, "a file from before the setting existed");
     for (layout, word) in [(WalkLayout::Read, "read"), (WalkLayout::Play, "play")] {
         assert_eq!(Settings::parse(&format!(r#"{{"walk_layout": "{word}"}}"#)).unwrap().walk_layout, layout);
-        let s = Settings { walk_layout: layout, walk_map: true, ..Default::default() };
-        assert!(s.text().contains(&format!(r#""walk_layout": "{word}""#)) && s.text().contains(r#""walk_map": true"#), "{}", s.text());
+        let s = Settings { walk_layout: layout, walk_map: false, ..Default::default() };
+        assert!(s.text().contains(&format!(r#""walk_layout": "{word}""#)) && s.text().contains(r#""walk_map": false"#), "{}", s.text());
         assert_eq!(Settings::parse(&s.text()).unwrap(), s);
     }
     assert!(Settings::parse(r#"{"walk_layout": "scroll"}"#).is_err());

@@ -15,6 +15,7 @@ pub mod excerpt;
 pub mod generate;
 pub mod host;
 pub mod instructions;
+pub mod layout;
 pub mod pan;
 pub mod plan;
 pub mod play;

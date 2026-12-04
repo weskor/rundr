@@ -106,8 +106,9 @@ pub fn arrows<H: WalkHost>(s: &H, v: &CV<H>, p: &Pal, keys: [&'static str; 2]) -
 fn progress<V: WalkViews>(v: &Change<V>, p: &Pal) -> El {
     let (done, total) = v.steps_done();
     let share = if total == 0 { 0.0 } else { done as f32 / total as f32 };
-    let row = rundr_ui::progress_row::Progress::new("steps-progress", "Steps done", format!("{done} of {total}"), share);
-    rundr_ui::progress_row::build(p, row).px(BAR_PAD).py(8.0).help("Steps done")
+    let detail = if done < total { "Read a page to tick it" } else { "Every step is read" };
+    let row = rundr_ui::progress_row::Progress::new("steps-progress", "Steps done", format!("{done} of {total}"), share).detail(Some(detail.to_owned()));
+    rundr_ui::progress_row::build(p, row).px(BAR_PAD).py(8.0).help("A step is done once you reached its page yourself and stayed on it for a moment")
 }
 
 /// `1 file`, `2 files`.
@@ -199,7 +200,7 @@ fn step_row<H: WalkHost>(v: &CV<H>, p: &Pal, n: usize, current: bool) -> El {
         .children(file_el);
     r = r.child(el().key("grow").grow(1.0).min_w(0.0).a11y_hidden());
     if let Some(reason) = v.look_of(n) {
-        r = r.child(el().key("look").size(14.0, 14.0).center().role("status").label(format!("Look closely: {reason}")).help(reason.to_owned()).child(icon(&ic::EYE, 14.0).color(p.icon_faint)));
+        r = r.child(el().key("look").size(14.0, 14.0).center().role("status").label(format!("Look closely: {reason}")).help(reason.to_owned()).child(icon(&ic::EYE, 14.0).color(p.icon_muted)));
     }
     if check == Check::Done {
         r = r.child(el().key("done").size(14.0, 14.0).center().help("Done").child(icon(&ic::CHECK, 14.0).color(p.success)));

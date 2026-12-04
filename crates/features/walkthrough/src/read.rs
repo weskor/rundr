@@ -27,7 +27,7 @@ use std::collections::BTreeSet;
 use std::rc::Rc;
 
 /// The Change card's width under which the steps' rail folds into a dropdown of the strip's "Step n of m".
-pub const RAIL_FOLDS_BELOW: f32 = 900.0;
+pub use crate::layout::RAIL_FOLDS_BELOW;
 /// How far `j` and `k` scroll the page.
 pub const STEP: f32 = 48.0;
 /// The most excerpts a step has.
@@ -212,6 +212,8 @@ pub struct State {
     /// The rows of `ChangeView::rows` of the unfolded also-files that are in the viewport.
     pub visible: BTreeSet<usize>,
     pub frame: Frame,
+    /// The Map is open in a narrow panel (where it is folded until the person opens it; elsewhere `settings.walk_map` says).
+    pub map_narrow: bool,
     /// Since when each excerpt has been in the viewport, and whether its lines were marked for this arrival.
     since: [Option<f64>; MAX_BLOCKS],
     done: [bool; MAX_BLOCKS],
@@ -363,6 +365,15 @@ pub trait ReadActs: WalkHost {
 
     /// `d`: the Read layout's Map section (the diagram) opens or folds, remembered.
     fn change_toggle_map(&mut self) {
+        let front = self.change_front().map(str::to_owned);
+        let narrow = front.as_deref().and_then(|id| self.view(id)).is_some_and(|v| crate::layout::plan(v.browse.tree.card_w, v.views.walk().main_w).band == crate::layout::Band::Narrow);
+        if narrow {
+            if let Some(v) = front.as_deref().and_then(|id| self.view_mut(id)) {
+                let open = &mut v.views.walk_mut().read.map_narrow;
+                *open = !*open;
+            }
+            return;
+        }
         self.settings_mut().walk_map = !self.settings().walk_map;
         self.write_settings();
     }

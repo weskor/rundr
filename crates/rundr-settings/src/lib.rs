@@ -459,7 +459,7 @@ pub struct Settings {
     /// How Walkthrough mode lays a step out: `read` (default), a page per step, or `play`, the player (`v` in Walkthrough mode, the Read | Play
     /// control in the step strip).
     pub walk_layout: WalkLayout,
-    /// The Read layout's "Map" section (the walkthrough's diagram) is open (`d`); folded by default.
+    /// The Read layout's "Map" section (the walkthrough's diagram) is open (`space m`); open by default where the page has room (a narrow panel folds it until it is opened there).
     pub walk_map: bool,
     /// The model CLI that makes walkthroughs: `auto` (omp when it passes its checks, else claude), `omp` or `claude`.
     pub explain_cli: ExplainCli,
@@ -554,7 +554,7 @@ impl Default for Settings {
             change_discussion: true,
             change_layout: ChangeLayout::Unified,
             walk_layout: WalkLayout::Read,
-            walk_map: false,
+            walk_map: true,
             explain_cli: ExplainCli::Auto,
             explain_model: String::new(),
             explain_env: Vec::new(),

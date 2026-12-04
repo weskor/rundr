@@ -8,7 +8,7 @@
 
 use crate::prelude::*;
 use rundr_ui::caveat;
-use crate::diagram::{self, Frame};
+use crate::{diagram::{self, Frame}, layout};
 use rundr_ui::mermaid_view;
 use crate::read::{self, Stop};
 use rundr_ui::buttons::leaves_keys;
@@ -16,7 +16,7 @@ use rundr_ui::layout::bar::{BAR_PAD, ROW_H};
 use rundr_ui::buttons::{icon_button, text_button};
 use super::{excerpt, stepsview};
 use opencode_ui::palette::{Pal, kit};
-use opencode_ui::style::{CONTENT_W, INSTANT, MD, UI, UI_MED, arrow, markdown_style};
+use opencode_ui::style::{INSTANT, MD, UI, UI_MED, arrow, markdown_style};
 use rune::{El, ScrollPos, Span, TextHighlight, Tx, col, el, icon, rich, row, text};
 use rundr_ui::tokens::border::Borders as _;
 use rune_theme_opencode::{icons as ic, tree_icons};
@@ -24,16 +24,16 @@ use rundr_explain::model::{Look as StepLook, Step};
 use serde_json::json;
 
 /// The page's side padding and its room above the first block.
-const SIDE: f32 = 24.0;
+const SIDE: f32 = layout::SIDE;
 /// The space between two blocks of the page.
 const GAP: f32 = 24.0;
 
 const HEAD: rune::TextStyle = opencode_ui::style::H1;
 const SMALL: rune::TextStyle = rune::TextStyle::new(11.0, 440.0).lh(16.0).features("'tnum' 1");
 
-/// The width the page's content has: the column the last layout reported less the sides, at most OpenCode's 696.
+/// The width the rest page's content has (see [`layout::plan`]).
 fn page_width<V: WalkViews>(v: &Change<V>) -> f32 {
-    if v.views.walk().main_w > 0.0 { (v.views.walk().main_w - 2.0 * SIDE).clamp(240.0, CONTENT_W) } else { CONTENT_W }
+    layout::plan(v.browse.tree.card_w, v.views.walk().main_w).prose
 }
 
 /// Read: the list and the page (or, where the card is narrow, the page alone: the bar's steps button stands for the list).
@@ -76,18 +76,27 @@ pub(crate) fn speaker<H: WalkHost>(s: &H, v: &CV<H>, p: &Pal) -> Option<El> {
 fn step_page<H: WalkHost>(s: &H, v: &CV<H>, p: &'static Pal, space: &str) -> El {
     let n = v.lesson.walk.step.min(v.steps().len().saturating_sub(1));
     let step = &v.steps()[n];
-    let width = page_width(v);
-    let mut page = col().key("read-page").w_full().max_w(width).pt(SIDE).pb(40.0).gap(GAP);
-    page = page.child(head(s, v, p, space, n, step, width));
-    if let Some(look) = &step.look {
-        page = page.child(callout(p, look));
-    }
-    if let Some(map) = map(s, v, p, n, width) {
-        page = page.child(map);
-    }
+    let plan = layout::plan(v.browse.tree.card_w, v.views.walk().main_w);
     let cursor = v.read_cursor();
+    let mut page = col().key("read-page").w_full().max_w(plan.page).pt(SIDE).pb(40.0).gap(GAP);
+    let lead = head(s, v, p, space, n, step, &plan, cursor);
+    let map_open = map_open(s, v, &plan);
+    match plan.map {
+        // Wide: the Map is a column at the right of the lead, level with its title.
+        layout::Place::Beside(w) if map_open => {
+            let figure = map(s, v, p, n, &plan, w, 520.0);
+            page = page.child(row().key("read-top").w_full().gap(layout::GAP).items_start().child(lead.w(plan.prose).shrink()).children(figure.map(|m| m.w(w).shrink())));
+        }
+        // Elsewhere it is under the lead, the page's width (folded to its row where it is not open).
+        _ => {
+            page = page.child(lead);
+            if let Some(m) = map(s, v, p, n, &plan, plan.page, 220.0) {
+                page = page.child(m);
+            }
+        }
+    }
     for i in 0..step.excerpt_count().min(read::MAX_BLOCKS) {
-        page = page.child(excerpt::card(s, v, p, space, i, cursor == Some(Stop::Excerpt(i)), page_width(v)));
+        page = page.child(excerpt::card(s, v, p, space, i, cursor == Some(Stop::Excerpt(i)), plan.page));
     }
     if let Some(also) = also::<H>(v, p, step, cursor) {
         page = page.child(also);
@@ -99,9 +108,65 @@ fn step_page<H: WalkHost>(s: &H, v: &CV<H>, p: &'static Pal, space: &str) -> El 
     row().key("read-center").w_full().justify_center().px(SIDE).child(page)
 }
 
-/// The title and the narration. Spoken, the word being said is lit; at rest the prose is plain. A fenced ```` ```mermaid ```` block in the narration is a diagram
-/// (see `mermaid_view`), the prose around it as plain as it was; a narration with no such block is one paragraph.
-fn head<H: WalkHost>(s: &H, v: &CV<H>, p: &Pal, space: &str, n: usize, step: &Step, width: f32) -> El {
+/// What orients the person on the page: "Step 4 of 4" and, for a step that asks for a close look, that it does.
+fn eyebrow(p: &Pal, n: usize, of: usize, look: bool) -> El {
+    let mut line = row().key("read-eyebrow").gap(6.0).center_y().child(text(format!("Step {} of {of}", n + 1)).font(UI).color(p.muted).single_line().key("read-step-of"));
+    if look {
+        line = line
+            .child(text("\u{b7}").font(UI).color(p.muted).a11y_hidden())
+            .child(icon(&ic::EYE, 14.0).color(p.icon).a11y_hidden())
+            .child(text("Look closely").font(UI_MED).color(p.text).single_line().key("read-eyebrow-look"));
+    }
+    line
+}
+
+/// The files the step quotes, a chip each: a press goes to that excerpt on the page.
+fn files<H: WalkHost>(v: &CV<H>, p: &Pal, step: &Step, cursor: Option<Stop>) -> Option<El> {
+    let count = step.excerpt_count().min(read::MAX_BLOCKS);
+    let list = &v.views.walk().ex.list;
+    if list.is_empty() {
+        return None;
+    }
+    let mut chips = row().key("read-files").w_full().gap(8.0).flex_wrap().center_y().role("list").label("Files of this step");
+    for i in 0..count {
+        let Some(ex) = list.get(i) else { continue };
+        let name = ex.path.rsplit('/').next().unwrap_or(&ex.path).to_owned();
+        let mut chip = row()
+            .key(format!("read-chip-{i}"))
+            .h(24.0)
+            .px(8.0)
+            .gap(6.0)
+            .center_y()
+            .radius(rundr_ui::tokens::radius::SMALL)
+            .edge(p.border)
+            .hover(p.hover)
+            .hover_motion(INSTANT, INSTANT)
+            .cursor(rune::Cursor::Pointer)
+            .role("button")
+            .label(format!("{}: go to its excerpt", ex.path))
+            .help(format!("Go to this excerpt\n{}", ex.path))
+            .child(icon(tree_icons::file(&ex.path).icon(), 14.0).key("file-icon").color(p.icon_muted))
+            .child(text(name).font(UI).color(p.text).single_line().key("name"));
+        if ex.adds + ex.dels > 0 {
+            chip = chip.child(text(format!("+{}", ex.adds)).font(SMALL).color(p.success).single_line().key("adds")).child(text(format!("\u{2212}{}", ex.dels)).font(SMALL).color(p.danger).single_line().key("dels"));
+        }
+        if cursor == Some(Stop::Excerpt(i)) {
+            chip = chip.edge(p.q.border_strong);
+        }
+        chips = chips.child(leaves_keys(chip).on_press_tx(move |s: &mut H, tx: &mut Tx| {
+            s.read_cursor_to(Stop::Excerpt(i));
+            tx.scroll_into_view(read::head_key(i));
+            tx.blur();
+        }));
+    }
+    Some(chips)
+}
+
+/// The lead of the page: where the step is, the title and the narration (spoken, the word being said is lit; at rest the prose is plain; a fenced ```` ```mermaid ```` block in the narration is a
+/// diagram, see `mermaid_view`), the callout for a step that needs a close look, and the files the step quotes. All of it is as wide as the prose measure.
+#[allow(clippy::too_many_arguments)]
+fn head<H: WalkHost>(s: &H, v: &CV<H>, p: &Pal, space: &str, n: usize, step: &Step, plan: &layout::Plan, cursor: Option<Stop>) -> El {
+    let width = plan.prose;
     let nk = kit(p);
     let word = v.lesson.walk.word();
     let lit = if s.voice().available && v.lesson.walk.playing { usize::try_from(word).ok().and_then(|i| v.lesson.walk.schedule().and_then(|sc| sc.words.get(i))) } else { None };
@@ -118,41 +183,62 @@ fn head<H: WalkHost>(s: &H, v: &CV<H>, p: &Pal, space: &str, n: usize, step: &St
         prose.wrap().key(key).max_w(width)
     };
     let site = mermaid_view::Site { panes: v.views.mermaid(), home: mermaid_view::Home::Change, ui: Some(&rundr_ui::richview::BLOCKS), k: nk, style: markdown_style(p, p.text, width), space, scope: format!("read-{n}"), width };
-    let head = col().key("read-head").w_full().gap(12.0).child(text(step.title.clone()).font(HEAD).color(p.text).wrap().key("read-title").max_w(width));
-    match site.flow::<H>(&step.narration, |range, i| paragraph(&step.narration[range.clone()], range.start, if i == 0 { "read-prose".to_owned() } else { format!("read-prose-{i}") })) {
+    let head = col()
+        .key("read-head")
+        .w_full()
+        .gap(12.0)
+        .child(eyebrow(p, n, v.steps().len(), step.look.is_some()))
+        .child(text(step.title.clone()).font(HEAD).color(p.text).wrap().key("read-title").max_w(width));
+    let mut head = match site.flow::<H>(&step.narration, |range, i| paragraph(&step.narration[range.clone()], range.start, if i == 0 { "read-prose".to_owned() } else { format!("read-prose-{i}") })) {
         Some(runs) => head.children(runs),
         None => head.child(paragraph(&step.narration, 0, "read-prose".to_owned())),
+    };
+    if let Some(look) = &step.look {
+        head = head.child(callout(p, look, width));
     }
+    head.children(files::<H>(v, p, step, cursor))
 }
 
-/// A step that needs a close look: a `layer1` fill, no outline and no hue, an eye, the kind of judgement it is and why.
-fn callout(p: &Pal, look: &StepLook) -> El {
+/// A step that needs a close look, as a notice of the design system: an inner card (`layer1` under the 0.5 `border_muted` ring) with a stripe at its edge, the eye, the kind of judgement it is
+/// and why. No warning hue: the stripe is the accent.
+fn callout(p: &Pal, look: &StepLook, width: f32) -> El {
     row()
         .key("read-look")
         .role("status")
         .label(format!("Look closely: {}: {}", look.kind().label(), look.reason))
         .w_full()
-        .px(12.0)
-        .py(10.0)
-        .gap(8.0)
-        .items_start().radius(rundr_ui::tokens::radius::CONTROL)
+        .max_w(width)
+        .radius(rundr_ui::tokens::radius::CONTROL)
+        .clip_rounded(rundr_ui::tokens::radius::CONTROL)
         .fill(p.layer1)
-        .child(row().key("read-look-icon").size(16.0, 20.0).center().a11y_hidden().child(icon(&ic::EYE, 14.0).color(p.icon_muted)))
+        .box_shadow(rundr_ui::tokens::elevation::ring_in(p.border_muted))
+        .child(el().key("read-look-stripe").w(3.0).self_stretch().fill(p.accent).a11y_hidden())
         .child(
-            col()
-                .key("read-look-words")
-                .gap(2.0)
-                .shrink()
+            row()
+                .key("read-look-body")
+                .grow(1.0)
                 .min_w(0.0)
-                .child(text(look.kind().label()).font(UI_MED).color(p.text).key("read-look-kind"))
-                .child(text(look.reason.clone()).font(MD).color(p.text).wrap().key("read-look-reason")),
+                .px(12.0)
+                .py(12.0)
+                .gap(10.0)
+                .items_start()
+                .child(row().key("read-look-icon").size(16.0, 20.0).center().a11y_hidden().child(icon(&ic::EYE, 16.0).color(p.icon)))
+                .child(
+                    col()
+                        .key("read-look-words")
+                        .gap(2.0)
+                        .shrink()
+                        .min_w(0.0)
+                        .child(text(look.kind().label()).font(UI_MED).color(p.text).key("read-look-kind"))
+                        .child(text(look.reason.clone()).font(MD).color(p.text).wrap().key("read-look-reason")),
+                ),
         )
 }
 
 /// "Map · 6 nodes": a collapsible row like OpenCode's "Edited 4 files ▾" (13 muted and the triangle), the diagram at this step's state under it while it is open.
-fn map<H: WalkHost>(s: &H, v: &CV<H>, p: &'static Pal, n: usize, width: f32) -> Option<El> {
+fn map<H: WalkHost>(s: &H, v: &CV<H>, p: &'static Pal, n: usize, plan: &layout::Plan, width: f32, max_h: f32) -> Option<El> {
     let w = v.lesson.walkthrough.as_ref().filter(|w| !w.nodes.is_empty())?;
-    let open = s.settings().walk_map;
+    let open = map_open(s, v, plan);
     let words = format!("Map \u{b7} {} node{}", w.nodes.len(), if w.nodes.len() == 1 { "" } else { "s" });
     let head = leaves_keys(
         row()
@@ -179,9 +265,10 @@ fn map<H: WalkHost>(s: &H, v: &CV<H>, p: &'static Pal, n: usize, width: f32) -> 
         let nk = kit(p);
         let column = if v.views.walk().main_h > 0.0 { v.views.walk().main_h } else { 600.0 };
         let need = v.need(width, column);
-        let height = need.full.clamp(160.0, 480.0);
+        // Sized to its drawing: no taller than it needs, and never a sliver.
+        let height = need.full.clamp(160.0, max_h);
         if let (Some(placed), Some(total)) = (v.placed([width, height]), v.lesson.walk.schedule().map(|sc| sc.total)) {
-            // At rest at the start of the step, its edges are whole.
+            // At rest at the start of the step, its edges are whole, and the step's nodes are the lit ones.
             let frame = Frame { walkthrough: w, plan: &v.lesson.plan, step: n, t: 0.0, total, playing: false };
             let drawing = diagram::draw(&placed, &frame, nk);
             let stage = col().key("read-map-stage").w_full().h(height).fill(p.bg_base).radius(rundr_ui::tokens::radius::CONTROL).clip_rounded(rundr_ui::tokens::radius::CONTROL).edge(p.border);
@@ -189,6 +276,11 @@ fn map<H: WalkHost>(s: &H, v: &CV<H>, p: &'static Pal, n: usize, width: f32) -> 
         }
     }
     Some(section)
+}
+
+/// Whether the Map is open: the setting says where the page has room; a narrow panel folds it until the person opens it there.
+fn map_open<H: WalkHost>(s: &H, v: &CV<H>, plan: &layout::Plan) -> bool {
+    if plan.band == layout::Band::Narrow { v.views.walk().read.map_narrow } else { s.settings().walk_map }
 }
 
 /// A heading of a section of the page: 13/530.
@@ -287,11 +379,15 @@ fn questions<H: WalkHost>(v: &CV<H>, p: &Pal, step: &Step, cursor: Option<Stop>)
     Some(section.child(rundr_ui::widgets::tip(ask, "Types this step's reference into the agent's terminal, or copies it")))
 }
 
-/// The pager: Previous, quiet, at the left, and after the last block the one filled button at the right: "Next step →", "The rest →" or "Finish walkthrough".
+/// The pager: Previous, quiet, at the left, and at the right what comes next (its title, muted) and the one filled button: "Next step →", "Open the rest →" or "Finish walkthrough".
 fn footer<H: WalkHost>(v: &CV<H>, p: &Pal, rest: bool) -> El {
+    let next_title = match v.read_next() {
+        read::Next::Step(title) => Some(title.to_owned()),
+        _ => None,
+    };
     let (label, key, to) = match v.read_next() {
         read::Next::Step(_) => ("Next step \u{2192}", "read-next", "next"),
-        read::Next::Rest => ("The rest \u{2192}", "read-next", "next"),
+        read::Next::Rest => ("Open the rest \u{2192}", "read-next", "next"),
         read::Next::Finish => ("Finish walkthrough", "read-finish", "finish"),
     };
     let next = text_button(p, key, label, true).on_press_tx(move |s: &mut H, tx: &mut Tx| {
@@ -302,12 +398,16 @@ fn footer<H: WalkHost>(v: &CV<H>, p: &Pal, rest: bool) -> El {
         }
     });
     let next = if to == "finish" { rundr_ui::widgets::tip(next, "Opens Review with the summary") } else { rundr_ui::widgets::tip(next, "The next page").help_keys(["l"]) };
-    let mut bar = row().key("read-footer").w_full().pt(8.0).gap(8.0).center_y();
+    let mut bar = row().key("read-footer").w_full().gap(12.0).center_y();
     if rest || v.lesson.walk.step > 0 {
         let previous = rundr_ui::buttons::ghost_button(p, "read-previous", "Previous").on_press_tx(|s: &mut H, tx: &mut Tx| s.run("change.walk", json!({ "to": "previous" }), tx));
         bar = bar.child(rundr_ui::widgets::tip(previous, "The previous page").help_keys(["h"]));
     }
-    bar.child(el().key("space").grow(1.0).a11y_hidden()).child(next)
+    bar = bar.child(el().key("space").grow(1.0).a11y_hidden());
+    if let Some(title) = next_title {
+        bar = bar.child(text(title).font(UI).color(p.muted).truncate().min_w(0.0).shrink().key("read-next-title"));
+    }
+    col().key("read-pager").w_full().gap(16.0).child(rundr_ui::tokens::border::line_h(p.border_muted).key("read-pager-rule")).child(bar.child(next))
 }
 
 // ---- the rest --------------------------------------------------------------------------------------------------------------------------

@@ -12,7 +12,6 @@
 use crate::prelude::*;
 use crate::read::Stop;
 use rundr_change::rows::Row;
-use rundr_change::layout::CARD_MEASURE;
 use opencode_code_view::diff::{DiffDocState, DiffViewer, RowLoc};
 use opencode_code_view::notes::{Handoff, LineNotes, LineRange};
 use opencode_ui::palette::Pal;
@@ -45,10 +44,6 @@ pub const HEAD_H: f32 = 32.0;
 const TITLE_GAP: f32 = 6.0;
 /// The gap the header's own children (the title, the counts, the words and the chevron) keep.
 const HEAD_GAP: f32 = 8.0;
-/// The least a signature is worth showing in: under this it is left out whole.
-const SIGNATURE_MIN: f32 = 56.0;
-/// The most room a signature is given.
-const SIGNATURE_MAX: f32 = 240.0;
 /// The words that stand for the directory's start when it is cut.
 const CUT: &str = "\u{2026}/";
 const SIGNATURE: rune::TextStyle = rune::TextStyle::new(12.0, 440.0).mono().lh(16.0);
@@ -58,44 +53,47 @@ fn width_of(words: &str, style: rune::TextStyle) -> f32 {
     rune::text::measure(words, &[], style, None).0
 }
 
-/// What the header's title shows of an excerpt at its width: the directory (whole, cut from its start as `…/regions/`, or none) and the room the
-/// signature has (none: it is left out).
+/// What the header's title shows of an excerpt at its width: the directory (whole, cut from its start as `…/regions/`, or none) and whether the signature
+/// fits after the name on the same line (else it is a line of its own, whole).
 #[derive(Debug, PartialEq)]
 pub struct Fit {
     pub dir: String,
-    pub signature: Option<f32>,
+    pub inline: bool,
 }
 
-/// The directory of `path` at `room` points of title after the icon, with the file name's width kept first: the signature goes first (it has what the
-/// directory and the name leave, and is left out under [`SIGNATURE_MIN`]); then the directory loses its leading folders (`…/regions/`, the last folder
-/// that still fits with the name, whole folders only); then the directory goes. The name is never cut while a directory or a signature is still shown.
+/// The directory of `path` at `room` points of title after the icon, with the file name's width kept first: the signature stays on the name's line only where it fits there whole (it is never
+/// cut: where it does not it has a line of its own); then the directory loses its leading folders (`…/regions/`, the last folder that still fits with the name, whole folders only); then the
+/// directory goes. The name is never cut while a directory is still shown.
 pub fn fit_dir(path: &str, signature: &str, room: f32) -> Fit {
     let (dir, name) = path.rsplit_once('/').map_or(("", path), |(d, n)| (&path[..d.len() + 1], n));
     let name_w = width_of(name, FILE_NAME);
     let whole = if dir.is_empty() { 0.0 } else { width_of(dir, FILE_PATH) + TITLE_GAP };
     if whole + name_w <= room {
-        let left = (room - whole - name_w - TITLE_GAP).min(SIGNATURE_MAX);
-        return Fit { dir: dir.to_owned(), signature: (!signature.is_empty() && left >= SIGNATURE_MIN).then_some(left) };
+        let inline = !signature.is_empty() && whole + name_w + TITLE_GAP + width_of(signature, SIGNATURE) <= room;
+        return Fit { dir: dir.to_owned(), inline };
     }
     let folders: Vec<&str> = dir.trim_end_matches('/').split('/').filter(|f| !f.is_empty()).collect();
     for keep in (1..folders.len()).rev() {
         let cut = format!("{CUT}{}/", folders[folders.len() - keep..].join("/"));
         if width_of(&cut, FILE_PATH) + TITLE_GAP + name_w <= room {
-            return Fit { dir: cut, signature: None };
+            return Fit { dir: cut, inline: false };
         }
     }
-    Fit { dir: String::new(), signature: None }
+    Fit { dir: String::new(), inline: false }
 }
 
+/// The width under which "Open in Review" is the chevron alone.
+const WORDS_FROM: f32 = 420.0;
+
 /// What an excerpt's header has for its title, in a card `width` wide: the card less the header's padding, its counts, the words and the chevron at the
-/// right (both are laid out, one of them faint), then what is after the title's icon.
+/// right, then what is after the title's icon.
 fn fit_title(ex: &Ex, width: f32) -> Fit {
     let counts = if ex.adds + ex.dels > 0 { width_of(&format!("+{}", ex.adds), COUNT) + HEAD_GAP + width_of(&format!("\u{2212}{}", ex.dels), COUNT) } else { 0.0 };
     let mut room = width - 12.0 - 8.0 - counts - HEAD_GAP;
     if ex.stale {
         room -= TITLE_GAP + width_of("outdated", COUNT);
     } else {
-        room -= HEAD_GAP + width_of(OPEN_WORDS, SMALL) + 2.0 + 16.0 + HEAD_GAP + 16.0;
+        room -= HEAD_GAP + if width >= WORDS_FROM { width_of(OPEN_WORDS, SMALL) + 2.0 } else { 0.0 } + 16.0;
     }
     // A pixel of room for the rounding of the measure.
     fit_dir(&ex.path, if ex.stale { "" } else { &ex.signature }, room - 16.0 - TITLE_GAP - 1.0)
@@ -300,7 +298,8 @@ pub fn card<H: WalkHost>(s: &H, v: &CV<H>, p: &'static Pal, space: &str, i: usiz
     col().key(format!("read-block-{i}")).w_full().gap(8.0).children(caption).child(body)
 }
 
-/// The header: badge, path, counts, and at the right what a press does. A stale excerpt's is not a press.
+/// The header: badge, path, counts, and at the right what a press does ("Open in Review", in words from 420 points of card). The signature (what the hunk is in) is on the name's line where it fits
+/// whole, else a line of its own under it, wrapped, never cut. A stale excerpt's is not a press.
 fn header<H: WalkHost>(p: &Pal, space: &str, i: usize, ex: &Ex, cursor: bool, width: f32) -> El {
     let fit = fit_title(ex, width);
     let name = ex.path.rsplit_once('/').map_or(ex.path.as_str(), |(_, n)| n);
@@ -310,9 +309,9 @@ fn header<H: WalkHost>(p: &Pal, space: &str, i: usize, ex: &Ex, cursor: bool, wi
         title = title.child(text(fit.dir).key("dir").font(FILE_PATH).color(p.muted).single_line());
     }
     title = title.child(text(name.to_owned()).key("name").font(FILE_NAME).color(p.text).truncate_fade().min_w(0.0).shrink());
-    // What the hunk is in, faint, in the code's face: the signature a separator shows in Review. It is what goes first.
-    if let Some(room) = fit.signature {
-        title = title.child(text(ex.signature.clone()).key("signature").font(SIGNATURE).color(p.muted).truncate_fade().min_w(0.0).shrink().max_w(room));
+    let signature = (!ex.stale && !ex.signature.is_empty()).then_some(ex.signature.as_str());
+    if let Some(sig) = signature.filter(|_| fit.inline) {
+        title = title.child(text(sig.to_owned()).key("signature").font(SIGNATURE).color(p.muted).single_line());
     }
     if ex.stale {
         title = title.child(text("outdated").key("outdated").font(COUNT).color(p.muted).single_line());
@@ -323,28 +322,23 @@ fn header<H: WalkHost>(p: &Pal, space: &str, i: usize, ex: &Ex, cursor: bool, wi
         .center_y()
         .children((ex.adds + ex.dels > 0).then(|| text(format!("+{}", ex.adds)).dir(rune::Direction::Ltr).key("adds").font(COUNT).color(p.success)))
         .children((ex.adds + ex.dels > 0).then(|| text(format!("\u{2212}{}", ex.dels)).dir(rune::Direction::Ltr).key("dels").font(COUNT).color(p.danger)));
-    let mut bar = row()
-        .key(crate::read::head_key(i))
-        .w_full()
-        .h(HEAD_H)
-        .pl(12.0)
-        .pr(8.0)
-        .gap(8.0)
-        .center_y()
-        .fill(p.bg_base)
-        .hover_group()
-        .child(title)
-        .child(counts);
+    let mut top = row().key("top").w_full().h(HEAD_H).pl(12.0).pr(8.0).gap(8.0).center_y().child(title).child(counts);
+    if !ex.stale {
+        let open = row().key("open").gap(2.0).center_y().children((width >= WORDS_FROM).then(|| text(OPEN_WORDS).font(SMALL).color(p.muted).single_line().key("open-words"))).child(icon(&ic::CHEVRON_RIGHT, 16.0).key("chevron").color(p.icon_muted));
+        top = top.child(open);
+    }
+    let mut bar = col().key(crate::read::head_key(i)).w_full().fill(p.bg_base).child(top);
+    // The signature that did not fit on the name's line: its own, whole.
+    if let Some(sig) = signature.filter(|_| !fit.inline) {
+        bar = bar.child(text(sig.to_owned()).key("signature").font(SIGNATURE).color(p.muted).wrap().w_full().pl(34.0).pr(12.0).pb(8.0));
+    }
     if cursor {
         bar = bar.child(el().key("cursor").absolute(0.0, 0.0).w(2.0).h_full().fill(p.accent).a11y_hidden());
     }
     if ex.stale {
         return bar.label(format!("{}: outdated", ex.path)).help("This excerpt no longer matches the change");
     }
-    let open = row().key("open").gap(2.0).center_y().child(text("Open in Review").font(SMALL).color(p.muted).single_line().key("open-words")).child(icon(&ic::CHEVRON_RIGHT, 16.0).color(p.icon_muted));
     let bar = bar
-        .child(rundr_ui::tokens::motion::reveal(open))
-        .child(rundr_ui::tokens::motion::conceal(icon(&ic::CHEVRON_RIGHT, 16.0).key("chevron").color(p.icon_muted)))
         .hover(p.hover)
         .hover_motion(INSTANT, INSTANT)
         .cursor(rune::Cursor::Pointer)
@@ -389,19 +383,35 @@ fn stale_row<H: WalkHost>(p: &Pal, v: &CV<H>, i: usize) -> El {
         .child(toggle)
 }
 
-/// The walkthrough's remark on a line: a `layer1` card of Review's anatomy, its title in the medium weight with the line it is on faint, its words muted.
-fn remark(p: &Pal, i: usize, n: usize, note: &ExcerptNote, line: u32) -> El {
-    col()
-        .key(format!("remark-{i}-{n}"))
-        .w_full()
-        .max_w(CARD_MEASURE).radius(rundr_ui::tokens::radius::CONTROL)
-        .fill(p.layer1)
-        .padding(12.0)
+/// The walkthrough's remark on a line, a band across the code under it (the left edge of the code, not the gutter's): a stripe in the accent, its words aligned with the code's text. A remark whose
+/// title is a question is marked "Question" and its body is the "Answer"; any other is a "Remark". `indent` is the width of the code's number column plus the annotation slot's padding, which
+/// the band takes back so it starts where the code does.
+fn remark(p: &Pal, i: usize, n: usize, note: &ExcerptNote, line: u32, indent: f32) -> El {
+    let question = note.title.trim_end().ends_with('?');
+    let mark = if question { "Question" } else { "Remark" };
+    let mut words = col()
+        .key("remark-words")
+        .grow(1.0)
+        .min_w(0.0)
+        .pl(indent - 15.0)
+        .pr(24.0)
+        .py(10.0)
         .gap(4.0)
+        .child(row().key("head").w_full().gap(8.0).center_y().child(text(mark).font(UI_MED).color(p.text).single_line().key("remark-mark")).child(text(format!("line {line}")).font(SMALL).color(p.muted).single_line().key("remark-line")))
+        .child(text(note.title.clone()).font(UI_MED).color(p.text).wrap().w_full().key("remark-title"));
+    if question {
+        words = words.child(text("Answer").font(SMALL).color(p.muted).single_line().key("remark-answer"));
+    }
+    row()
+        .key(format!("remark-{i}-{n}"))
+        .ml(-indent)
+        .mr(-12.0)
+        .items_stretch()
+        .fill(p.layer1)
         .role("note")
-        .label(format!("{}. {}", note.title, note.body))
-        .child(row().key("head").w_full().gap(8.0).center_y().child(text(note.title.clone()).font(UI_MED).color(p.text).truncate_fade().min_w(0.0).shrink().key("remark-title")).child(text(format!("line {line}")).font(SMALL).color(p.muted).single_line().key("remark-line")))
-        .child(text(note.body.clone()).font(BODY).color(p.muted).wrap().w_full().key("remark-body"))
+        .label(format!("{mark}: {}. {}", note.title, note.body))
+        .child(el().key("remark-stripe").w(3.0).self_stretch().fill(p.accent).a11y_hidden())
+        .child(words.child(text(note.body.clone()).font(BODY).color(p.text).wrap().w_full().key("remark-body")))
 }
 
 /// The host of an excerpt's line notes: which lines carry one, what hangs under a line, and what a press on the numbers means.
@@ -443,7 +453,8 @@ impl<H: WalkHost> LineNotes<H> for Notes {
     fn annotations(&self, s: &H, p: &Pal, _path: &str, side: Side, line: u32) -> Vec<El> {
         let Some((_, ex)) = self.ex(s) else { return Vec::new() };
         let Some(k) = ex.by_line.get(&(side, line)).copied() else { return Vec::new() };
-        let mut out: Vec<El> = ex.notes.iter().enumerate().filter(|(_, n)| n.line == k).map(|(n, note)| remark(p, self.i, n, note, line)).collect();
+        let indent = opencode_code_view::CodeLook::new(p).number_w(ex.doc.digits(0)) + 12.0;
+        let mut out: Vec<El> = ex.notes.iter().enumerate().filter(|(_, n)| n.line == k).map(|(n, note)| remark(p, self.i, n, note, line, indent)).collect();
         if let Some(rows) = ex.under.get(&k) {
             for r in rows {
                 let card = s.line_card(p, &self.space, *r);
