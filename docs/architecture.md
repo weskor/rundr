@@ -283,22 +283,31 @@ The window is held to a frame budget the way it is held to a layer rule: it is m
 
 **Budgets** (`scripts/perf/budgets.json`). A frame: p95 under 4 ms and max under 8.3 ms of CPU (half of a 120 Hz frame, the rest being the GPU's and the compositor's). The start: the first frame in 150 ms, the
 first complete frame in 400 ms. The engine: ready in 300 ms, idle under 0.2 % of a core and 1 wakeup a second. **A budget is a ratio** to a calibration loop the same process runs (a fixed piece of
-frame-like work: allocations, strings, a tree walk, a sort), so a slower or busier machine moves the figure and the loop together; the milliseconds are the report. Each figure is the lowest of the runs (`--runs`,
-2 by default), so a run that was preempted is not the code's. A scene that cannot meet the target has a **ceiling** in the file with its reason: a ratchet that `--update` only lowers, and that is
-dropped when the scene meets the target. The ceilings now are `perf-palette`, `perf-overview-threads` and `perf-review-unified`, each with why.
+frame-like work: allocations, strings, a tree walk, a sort), so a slower or busier machine moves the figure and the loop together; the milliseconds are the report. **A scene is run 5 times** (`--runs`, `--per-frame`: one record
+for each frame) and **a frame costs the second lowest of its 5 runs**: the script is the same, so frame k is the same work in each, a preemption, a cold cache or a stepped clock only add time, and one run that came cheap (a first frame that skipped something) must not decide a scene's max. The p50, p95 and max
+are those of the frames so made, over the lowest calibration of the runs (`scripts/perf/report.mjs`). Twenty passes of the gate on a quiet machine moved every scene's p95 and max by under 2 % (the lowest of each
+run's own figures, which this replaced, moved them by up to 9 %: the calibration loop's own jitter and one preempted frame). The table's `margin` is how far the nearer of p95 and max is from its limit. A scene that cannot
+meet the target has a **ceiling** in the file with its reason: a ratchet that `--update` only lowers, and that is dropped when the scene meets the target. The ceilings now are `perf-palette` and
+`perf-review-unified`, each with why.
 
 **How to run it.** `scripts/test.sh perf` (the same as `scripts/perf.sh`; `--no-build`, `--runs N`, `--out DIR`, one scene by name, `--startup-only`; `--update` lowers a budget, never raises one). It builds
-`--release` (about 30 s warm, 3 minutes cold), measures every stress scene in its own process with a temporary `RUNDR_HOME`, no sound, no notification and no window, and prints a table. It takes about two
+`--release` (about 30 s warm, 3 minutes cold), measures every stress scene in its own process with a temporary `RUNDR_HOME`, no sound, no notification and no window, and prints a table. It takes about three
 minutes, which is too long for the gate: it is its own command, run before a push that touches a view, a list or the start. To look at one frame's cost in a debug build or a real window, **Developer: frame times**
 (the palette; `RUNDR_DEVELOPER=1` in a release build) draws the last second of frames as a graph with p50, p95 and max against the budget, how many built the view again and what animated. It asks for
 no frame of its own.
 
 **What not to do in view code** (each of these was found by the numbers):
 
-- *Do not build what is not on the screen.* A list that can grow past a screenful is a `virtual_rows` list (the palette, the Automations list; a keyed row each, an estimated height), not a column of everything.
-  The palette's 2,000 rows cost 46 ms a frame before; 3.5 ms now.
+- *Do not build what is not on the screen.* A list that can grow past a screenful is a `virtual_rows` list (the palette, the Automations list, the Overview's threads, checks and commits; a keyed row each, an
+  estimated height), not a column of everything. The palette's 2,000 rows cost 46 ms a frame before; 3.5 ms now. The Overview's 400 threads were 7 elements and 58 allocations a row built and laid out at every
+  frame the page changed (4.7 ms at p95, 26,500 allocations); they are 41 to 69 rows now (2.3 ms, 5,400). A rule between the rows of such a list is the row's own top border (`ruled`), not an element of its own:
+  a virtual list holds no other children, and a border on the row is one element less in the layout.
+- *A `memo` of a row names everything the row shows in its version*, the palette among it (`std::ptr::from_ref(p)`: a theme or an accent that changes while the window's appearance does not is a new `Pal`, and a row
+  kept from before the change would be drawn in the old one) and the minutes since a time it shows; what it reads from the window at build time (the cursor) joins it. A handler in a kept row sees what it captured:
+  it holds the row's place and the space's id, never a reference.
 - *Do not rank, sort, parse or format what has not changed.* Cache it where it is made, by a key of what it came from (the palette's rows and fuzzysort targets, the Automations history). A view may run on
-  every frame the window draws; a cache keyed by the data makes that cheap.
+  every frame the window draws; a cache keyed by the data makes that cheap (the Overview's thread order is kept with the list it is the order of, `Threads::listed`; the checks are an index into the request's, not
+  a copy of each).
 - *No socket, process or disk on the UI thread, and none in a view.* What a view build, a key or pointer handler and a poll tick run never waits for the automation engine, herdr-core, a process or the
   disk, except where `scripts/guardrails/no-blocking-ui-seams.txt` says why that one site is bounded (`scripts/guardrails.sh no-blocking-ui`: a new site fails, the list only shrinks). The engine is a
   **worker's**: its files are looked at on a thread of their own (`rundr_automations::client::Look`, once a second, posted back only when something changed, and the copy of the store the views read is

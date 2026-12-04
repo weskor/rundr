@@ -12,7 +12,7 @@
 //!   what the watcher said, the commits and the uncommitted files.
 
 use crate::{OverviewHost, Pages};
-use crate::checks::{check_key, commit_key, grouped, took};
+use crate::checks::{check_key, commit_key, group_of, order, took};
 use crate::keys::{press, toggle_checks};
 use crate::state::{Item, Section};
 use opencode_ui::palette::{Pal, kit};
@@ -25,15 +25,18 @@ use rundr_ui::buttons::leaves_keys;
 use rundr_ui::progress_row::{self, Progress};
 use rundr_ui::tokens::border::Borders as _;
 use rundr_ui::{mermaid, mermaid_view};
-use rune::{Color, El, ScrollPos, Tx, col, el, icon, row, text};
+use rune::{Color, El, GrowthSpec, ScrollPos, Tx, col, el, icon, memo, row, text};
 use rune_kit::Markdown;
 use rune_theme_opencode::icons as ic;
+use std::borrow::Cow;
+use std::rc::Rc;
 
-/// What the page reads of the view's own state while it is drawn: the row the cursor is on, whether the checks were opened, and the commits as rows.
+/// What the page reads of the view's own state while it is drawn: whether the checks were opened, and the commits as rows (the working tree's row is drawn apart, so `listed`
+/// has only the commits; `slot` is whether any row of the picker's own list has a tick).
 struct Seen {
-    cursor: Option<Item>,
     checks_open: bool,
-    commits: Vec<Entry>,
+    slot: bool,
+    listed: Rc<Vec<Entry>>,
 }
 
 /// A row of a card: at least this high.
@@ -53,30 +56,76 @@ fn dot(p: &Pal) -> El {
 
 // ---- the sections' anatomy -----------------------------------------------------------------------------------------------------------------
 
-/// A section: its title (13/530) with what it counts after it (13/440; `tone` gives it a colour: the danger ink for "1 failing"), then the card of its rows.
-/// `rows` are the card's rows in order; a rule is drawn between two of them.
-fn section(p: &Pal, key: &'static str, head_key: &'static str, title: &str, note: Option<(String, Color)>, mark: Option<El>, rows: Vec<El>) -> El {
+/// What a card is made of, top to bottom: a row, or a list whose rows are built by index when they are in and near the view.
+enum Part<H> {
+    Row(El),
+    List(List<H>),
+}
+
+/// Row `i` of a list, and whether a rule goes over it.
+type Build<H> = Rc<dyn Fn(&H, usize, bool) -> El>;
+
+/// `count` rows that are built (and laid out) only while they are in and near the view (`virtual_rows`, as the palette's and the Automations' lists are): 400 threads cost what a
+/// screenful does. A row is asked for by its place and reads what it shows from the window's state, which holds the same data the view was made from.
+struct List<H> {
+    count: usize,
+    /// Where an unmeasured row is taken to end: what a row of this list measures.
+    estimate: f32,
+    /// The key of row `i`, and a stamp of all of them: a list whose keys are its places has a constant one (the keys are not asked for again while it holds), one whose keys are
+    /// its contents' (the commits') has a hash of them.
+    key: Rc<dyn Fn(usize) -> String>,
+    keys: u64,
+    /// Row `i`, and whether a rule goes over it.
+    build: Build<H>,
+}
+
+/// A rule over a row of a card: the row's own top border (0.5 pt, taking its room as a CSS border does), not an element of its own.
+fn ruled(p: &Pal, r: El) -> El {
+    r.rule_top(p.border).border_layout()
+}
+
+/// A section: its title (13/530) with what it counts after it (13/440; `tone` gives it a colour: the danger ink for "1 failing"), then the card of its parts.
+/// A rule is drawn over every row of the card but the first.
+fn section<H: OverviewHost>(p: &'static Pal, key: &'static str, head_key: &'static str, title: &str, note: Option<(String, Color)>, mark: Option<El>, parts: Vec<Part<H>>) -> El {
     let mut head = row().key(head_key).w_full().h(28.0).gap(8.0).center_y().child(text(title.to_owned()).font(UI_MED).color(p.text).single_line());
     if let Some((note, tone)) = note {
         head = head.child(text(note).font(UI).color(tone).single_line().key("note").shrink().min_w(0.0));
     }
     head = head.children(mark);
     let mut card = col().key(format!("{key}-card")).w_full().radius(rundr_ui::tokens::radius::CONTROL).fill(p.layer1).clip_rounded(rundr_ui::tokens::radius::CONTROL).box_shadow(rundr_ui::tokens::elevation::ring_in(p.border_muted));
-    for (n, r) in rows.into_iter().enumerate() {
-        if n > 0 {
-            card = card.child(rundr_ui::tokens::border::rule_h(p.border).key(format!("{key}-rule-{n}")));
+    let mut over = false;
+    for part in parts {
+        match part {
+            Part::Row(r) => {
+                card = card.child(if over { ruled(p, r) } else { r });
+                over = true;
+            }
+            Part::List(list) if list.count > 0 => {
+                let (rule_first, estimate, count, keys) = (over, list.estimate, list.count, list.keys);
+                let (key_of, build) = (list.key, list.build);
+                card = card.child(
+                    col()
+                        .key(format!("{key}-rows"))
+                        .w_full()
+                        .growth(GrowthSpec::default())
+                        .virtual_rows(count, estimate, move |_: &H, i| Cow::Owned(key_of(i)), move |s: &H, i| build(s, i, rule_first || i > 0))
+                        .virtual_rows_version(keys),
+                );
+                over = true;
+            }
+            Part::List(_) => {}
         }
-        card = card.child(r);
     }
     col().key(key).w_full().gap(8.0).child(head).child(card)
 }
 
-/// A row of a card: 48 at least, 16 in from each side, the cursor (the `pressed` fill and a 3 pt bar of the focus ink, the key `cursor` inside it) when it is the
-/// one the keys are on.
+/// A row of a card: 48 at least, 16 in from each side, the cursor (the `pressed` wash and a 3 pt bar of the focus ink, the key `cursor` inside it) when it is the
+/// one the keys are on. The wash is a child, inside the row's padding box, and not the row's fill: a row's rule is its own top border (`ruled`), and a fill would run under it.
 fn shell(p: &Pal, key: String, cursor: bool) -> El {
     let r = row().key(key).w_full().min_h(ROW_MIN).px(16.0).py(8.0).gap(12.0).center_y();
     if cursor {
-        r.fill(p.pressed).child(el().key("cursor").absolute(0.0, 6.0).w(3.0).h_full().radius(rundr_ui::tokens::radius::round(3.0)).fill(p.accent).inert())
+        r.child(el().key("wash").absolute(0.0, 0.0).w_full().h_full().fill(p.pressed).inert())
+            .child(el().key("cursor").absolute(0.0, 6.0).w(3.0).h_full().radius(rundr_ui::tokens::radius::round(3.0)).fill(p.accent).inert())
     } else {
         r
     }
@@ -286,16 +335,28 @@ fn check_row<H: OverviewHost>(p: &Pal, space: &str, i: usize, check: &Check, gro
     r
 }
 
+/// What a row of a list is when its data is no longer in the window's state: nothing (the view and the layout of one frame read the same state, so no handler lands between them).
+fn gone(key: String) -> El {
+    el().key(key)
+}
+
+/// A row of a list, with its rule over it where one goes.
+fn with_rule(p: &Pal, r: El, rule: bool) -> El {
+    if rule { ruled(p, r) } else { r }
+}
+
+/// What a card's row measures: `ROW_MIN` and the 0.5 pt rule over it.
+const ROW_ESTIMATE: f32 = ROW_MIN + 0.5;
+
 /// Checks. The title carries what is failing; while every check passed or was skipped the card is one row (`8 passing`) that opens the list and closes it again;
 /// a check that failed, runs or waits keeps the list open.
-fn checks<H: OverviewHost>(p: &Pal, space: &str, details: Option<&RequestDetails>, fetch: Option<&Fetch>, seen: &Seen) -> El {
-    let cursor = seen.cursor;
+fn checks<H: OverviewHost>(p: &'static Pal, space: &str, details: Option<&RequestDetails>, fetch: Option<&Fetch>, seen: &Seen) -> El {
     let counts = details.map(RequestDetails::counts);
     let note = counts.as_ref().and_then(|c| (c.failing > 0).then(|| (format!("{} failing", c.failing), p.danger)));
     let more = details.filter(|d| d.checks_more).map(|d| rundr_ui::caveat::mark(kit(p), rundr_change::caveat::KEY_CHECKS, rundr_change::caveat::checks(d.checks.len())));
-    let Some(d) = details else { return section(p, "overview-checks", "overview-checks-head", "Checks", None, None, vec![unread::<H>(p, fetch)]) };
+    let Some(d) = details else { return section::<H>(p, "overview-checks", "overview-checks-head", "Checks", None, None, vec![Part::Row(unread::<H>(p, fetch))]) };
     if d.checks.is_empty() {
-        return section(p, "overview-checks", "overview-checks-head", "Checks", None, more, vec![plain(p, "overview-no-checks", "This request has no checks.")]);
+        return section::<H>(p, "overview-checks", "overview-checks-head", "Checks", None, more, vec![Part::Row(plain(p, "overview-no-checks", "This request has no checks."))]);
     }
     let opened = seen.checks_open;
     if crate::checks::checks_passed(d) {
@@ -309,35 +370,35 @@ fn checks<H: OverviewHost>(p: &Pal, space: &str, details: Option<&RequestDetails
             .child(words(p, summary, UI_MED, None))
             .child(icon(glyph, 16.0).color(p.icon_muted).key("overview-checks-chevron").a11y_hidden());
         let top = pressable(p, top, words_on).on_press_tx(move |s: &mut H, _tx: &mut Tx| toggle_checks(s, &target));
-        let mut rows = vec![top];
+        let mut parts = vec![Part::Row(top)];
         if !crate::checks::checks_collapsed(d, opened) {
-            rows.extend(check_rows::<H>(p, space, d, cursor));
+            parts.push(Part::List(check_list::<H>(p, space, d)));
         }
-        return section(p, "overview-checks", "overview-checks-head", "Checks", None, more, rows);
+        return section::<H>(p, "overview-checks", "overview-checks-head", "Checks", None, more, parts);
     }
-    let mut rows = check_rows::<H>(p, space, d, cursor);
+    let mut parts = vec![Part::List(check_list::<H>(p, space, d))];
     if d.checks_more {
-        rows.push(plain(p, "overview-checks-more", "There are more checks than are listed here."));
+        parts.push(Part::Row(plain(p, "overview-checks-more", "There are more checks than are listed here.")));
     }
-    section(p, "overview-checks", "overview-checks-head", "Checks", note, more, rows).help("The checks of the request's latest commit")
+    section::<H>(p, "overview-checks", "overview-checks-head", "Checks", note, more, parts).help("The checks of the request's latest commit")
 }
 
-fn check_rows<H: OverviewHost>(p: &Pal, space: &str, d: &RequestDetails, cursor: Option<Item>) -> Vec<El> {
-    let mut rows = Vec::new();
-    let mut index = 0;
-    let groups = grouped(d);
-    let named = groups.iter().any(|g| g.name.is_some());
-    for group in &groups {
-        for check in &group.checks {
-            rows.push(check_row::<H>(p, space, index, check, group.name.as_deref().filter(|_| named), cursor == Some(Item::Check(index))));
-            index += 1;
-        }
-    }
-    rows
+/// The checks in the page's order (`crate::checks::order`, worked out once for the frame; no check is copied): row `i` is the check at `order[i]` of the request's.
+fn check_list<H: OverviewHost>(p: &'static Pal, space: &str, d: &RequestDetails) -> List<H> {
+    let rows = Rc::new(order(d));
+    let any_named = d.checks.iter().any(|c| c.group.is_some());
+    let space = space.to_owned();
+    let count = rows.len();
+    let build = move |s: &H, i: usize, rule: bool| {
+        let Some(check) = s.request(&space).details.and_then(|d| d.checks.get(rows[i])) else { return gone(check_key(i)) };
+        let cursor = s.overview(&space).and_then(|o| o.cursor) == Some(Item::Check(i));
+        with_rule(p, check_row::<H>(p, &space, i, check, group_of(check, any_named), cursor), rule)
+    };
+    List { count, estimate: ROW_ESTIMATE, key: Rc::new(check_key), keys: 0, build: Rc::new(build) }
 }
 
 /// Discussion: a row per thread of the request, the ones that wait for an answer first.
-fn discussion<H: OverviewHost>(p: &Pal, v: &Change<H::Views>, space: &str, cursor: Option<Item>) -> Option<El> {
+fn discussion<H: OverviewHost>(p: &'static Pal, v: &Change<H::Views>, space: &str) -> Option<El> {
     let d = &v.all_ref().discuss;
     if d.list.is_empty() {
         return None;
@@ -347,12 +408,33 @@ fn discussion<H: OverviewHost>(p: &Pal, v: &Change<H::Views>, space: &str, curso
     let threads = format!("{total} {}", if total == 1 { "thread" } else { "threads" });
     let note = if unresolved > 0 { format!("{} \u{b7} {threads}", rundr_change::discuss::unresolved_words(unresolved)) } else { threads };
     let more = d.truncated.then(|| rundr_ui::caveat::mark(kit(p), rundr_change::caveat::KEY_THREADS, rundr_change::caveat::threads(total)));
-    let mut rows = Vec::new();
-    for (n, t) in d.listed().into_iter().enumerate() {
-        let e = &v.all_ref().discuss.list[t];
+    let space = space.to_owned();
+    let build = move |s: &H, n: usize, rule: bool| thread_row::<H>(p, s, &space, n, rule);
+    // The keys are the rows' places, so they are the same for as long as there are as many.
+    let list = List { count: total, estimate: ROW_ESTIMATE, key: Rc::new(rundr_change::ids::thread_key), keys: 0, build: Rc::new(build) };
+    Some(section::<H>(p, "overview-discussion", "overview-discussion-head", "Discussion", Some((note, p.muted)), more, vec![Part::List(list)]).help("The request's existing review threads: read-only"))
+}
+
+/// The n-th row of the discussion, as it stands now: built again only when something it shows changed (`memo`: the version is what it shows, the minutes since the first note
+/// among it, and where the cursor is), so the words of a note are read out of its Markdown once, not at every frame its row is in view.
+fn thread_row<H: OverviewHost>(p: &'static Pal, s: &H, space: &str, n: usize, rule: bool) -> El {
+    let Some(v) = s.view(space) else { return gone(rundr_change::ids::thread_key(n)) };
+    let d = &v.all_ref().discuss;
+    let Some(e) = d.listed().get(n).and_then(|t| d.list.get(*t)) else { return gone(rundr_change::ids::thread_key(n)) };
+    let cursor = s.overview(space).and_then(|o| o.cursor) == Some(Item::Thread(n));
+    let now_ms = rundr_core::model::now_ms();
+    let first = e.thread.notes.first();
+    let minutes = first.and_then(|n| n.created_at).map(|at| now_ms.saturating_sub(at.max(0) as u64 * 1000) / 60_000);
+    let version = (
+        (n, cursor, rule, e.thread.id.as_str(), e.is_resolved(), e.is_unresolved(), e.at.is_some(), e.outdated().map(|why| why as u8), std::ptr::from_ref(p) as usize),
+        (e.thread.notes.len(), first.map(|n| (n.author.as_str(), n.body.as_str())), minutes),
+        e.thread.position.as_ref().map(|at| (at.path.as_str(), at.line, at.start)),
+    );
+    let space = space.to_owned();
+    memo(rundr_change::ids::thread_key(n), version, move || {
         let who = if e.author().is_empty() { "someone" } else { e.author() };
         let state = if e.is_resolved() { "resolved" } else if e.is_unresolved() { "unresolved" } else { "comment" };
-        let body: String = e.thread.notes.first().map(|n| rundr_change::discuss::plain_text(&n.body)).unwrap_or_default();
+        let body: String = first.map(|n| rundr_change::discuss::plain_text(&n.body)).unwrap_or_default();
         let place = e.place_words();
         let mut sub = Vec::new();
         if let Some(place) = &place {
@@ -361,11 +443,11 @@ fn discussion<H: OverviewHost>(p: &Pal, v: &Change<H::Views>, space: &str, curso
         if e.replies() > 0 {
             sub.push(rundr_change::discuss::replies_words(e.replies()));
         }
-        if let Some(at) = e.thread.notes.first().and_then(|n| n.created_at) {
-            sub.push(rundr_change::safe::ago(rundr_core::model::now_ms(), at));
+        if let Some(at) = first.and_then(|n| n.created_at) {
+            sub.push(rundr_change::safe::ago(now_ms, at));
         }
         let bubble = el().key("mark").size(16.0, 16.0).center().label(state).help(state).child(icon(&ic::SPEECH_BUBBLE, 16.0).color(if e.is_resolved() { p.icon_faint } else { p.icon }));
-        let mut r = shell(p, rundr_change::ids::thread_key(n), cursor == Some(Item::Thread(n)))
+        let mut r = shell(p, rundr_change::ids::thread_key(n), cursor)
             .label(format!("{who}, {state}{}", place.as_ref().map(|p| format!(", {p}")).unwrap_or_default()))
             .child(bubble)
             .child(words(p, format!("{who}: {body}"), if e.is_resolved() { UI } else { UI_MED }, (!sub.is_empty()).then(|| sub.join(" \u{b7} "))));
@@ -373,10 +455,8 @@ fn discussion<H: OverviewHost>(p: &Pal, v: &Change<H::Views>, space: &str, curso
             r = r.child(rundr_ui::caveat::mark(kit(p), rundr_change::caveat::KEY_OUTDATED, rundr_change::caveat::outdated(why)));
         }
         let help = if e.at.is_some() { "Show this thread in Review" } else { e.outdated().map_or("This thread is not on a line of this change", rundr_change::discuss::outdated_words) };
-        let space = space.to_owned();
-        rows.push(pressable(p, r, help).on_press_tx(move |s: &mut H, tx: &mut Tx| press(s, &space, Item::Thread(n), tx)));
-    }
-    Some(section(p, "overview-discussion", "overview-discussion-head", "Discussion", Some((note, p.muted)), more, rows).help("The request's existing review threads: read-only"))
+        with_rule(p, pressable(p, r, help).on_press_tx(move |s: &mut H, tx: &mut Tx| press(s, &space, Item::Thread(n), tx)), rule)
+    })
 }
 
 /// The description as the kit draws Markdown on OpenCode's type: headings, lists, code, tables, task lists (read-only), links that may be pressed (see
@@ -409,8 +489,8 @@ fn description_body<H: OverviewHost>(p: &Pal, panes: &mermaid_view::Panes, space
     }
 }
 
-fn description(p: &Pal, body: El, note: Option<String>) -> El {
-    section(p, "overview-description", "overview-description-head", "Description", note.map(|n| (n, p.muted)), None, vec![row().key("overview-body").w_full().px(16.0).py(12.0).child(col().w_full().min_w(0.0).child(body))])
+fn description<H: OverviewHost>(p: &'static Pal, body: El, note: Option<String>) -> El {
+    section::<H>(p, "overview-description", "overview-description-head", "Description", note.map(|n| (n, p.muted)), None, vec![Part::Row(row().key("overview-body").w_full().px(16.0).py(12.0).child(col().w_full().min_w(0.0).child(body)))])
 }
 
 fn commit_row<H: OverviewHost>(p: &Pal, space: &str, i: usize, e: &Entry, slotted: bool, cursor: bool) -> El {
@@ -457,7 +537,7 @@ fn uncommitted_row<H: OverviewHost>(v: &Change<H::Views>, p: &Pal, space: &str, 
     Some(pressable(p, r, help).on_press_tx(move |s: &mut H, tx: &mut Tx| s.open_worktree(&space, tx)))
 }
 
-fn commits<H: OverviewHost>(p: &Pal, v: &Change<H::Views>, space: &str, seen: &Seen) -> El {
+fn commits<H: OverviewHost>(p: &'static Pal, v: &Change<H::Views>, space: &str, seen: &Seen) -> El {
     use rundr_change::commits::Listing;
     let all = v.all_ref();
     let total = all.subject.commits.total.max(all.subject.change.as_ref().map_or(0, |ch| ch.commits.len()));
@@ -467,42 +547,48 @@ fn commits<H: OverviewHost>(p: &Pal, v: &Change<H::Views>, space: &str, seen: &S
         (n, _) => n,
     };
     let note = note.map(|n| (n, p.muted));
-    let head = |rows: Vec<El>| section(p, "overview-commits", "overview-commits-head", "Commits", note.clone(), None, rows);
+    let head = |parts: Vec<Part<H>>| section::<H>(p, "overview-commits", "overview-commits-head", "Commits", note.clone(), None, parts);
     // A slot for the "every line seen" tick only where some row has one: else the titles start where the section's own start.
-    let slot = seen.commits.iter().any(|e| e.done || e.half);
-    let mut rows: Vec<El> = uncommitted_row::<H>(v, p, space, slot).into_iter().collect();
-    let say = |rows: Vec<El>, words: String| {
-        let mut rows = rows;
-        rows.push(plain(p, "overview-commits-state", words));
-        head(rows)
+    let slot = seen.slot;
+    let mut parts: Vec<Part<H>> = uncommitted_row::<H>(v, p, space, slot).into_iter().map(Part::Row).collect();
+    let say = |parts: Vec<Part<H>>, words: String| {
+        let mut parts = parts;
+        parts.push(Part::Row(plain(p, "overview-commits-state", words)));
+        head(parts)
     };
     match (&all.subject.load, &all.subject.commits.state) {
-        (Load::Loading, _) => return say(rows, "Loading the change\u{2026}".to_owned()),
-        (Load::Failed(message), _) => return say(rows, message.clone()),
+        (Load::Loading, _) => return say(parts, "Loading the change\u{2026}".to_owned()),
+        (Load::Failed(message), _) => return say(parts, message.clone()),
         (Load::Empty, _) => {
             let (title, detail) = rundr_change::words::empty_copy(all.subject.change.as_ref().and_then(|ch| ch.against.as_deref()));
-            return say(rows, format!("{title}. {detail}"));
+            return say(parts, format!("{title}. {detail}"));
         }
-        (Load::Ready, Listing::Failed(message)) => return say(rows, message.clone()),
-        (Load::Ready, Listing::NotAsked | Listing::Loading) => return say(rows, "Reading the commits\u{2026}".to_owned()),
+        (Load::Ready, Listing::Failed(message)) => return say(parts, message.clone()),
+        (Load::Ready, Listing::NotAsked | Listing::Loading) => return say(parts, "Reading the commits\u{2026}".to_owned()),
         (Load::Ready, Listing::Ready) => {}
     }
     // The working tree is the row before them (`uncommitted_row`), and `Item::Commit(i)` counts the commits only.
-    let listed: Vec<_> = seen.commits.iter().filter(|e| e.id != rundr_change::commitpick::WORKTREE_ID).collect();
+    let listed = seen.listed.clone();
     if listed.is_empty() {
-        return say(rows, "No commits.".to_owned());
+        return say(parts, "No commits.".to_owned());
     }
-    for (i, e) in listed.iter().enumerate() {
-        rows.push(commit_row::<H>(p, space, i, e, slot, seen.cursor == Some(Item::Commit(i))));
+    let listed_count = listed.len();
+    let keys = listed.iter().fold(0u64, |h, e| e.short.bytes().fold(h.wrapping_mul(1_000_003).wrapping_add(1), |h, b| h.wrapping_mul(31).wrapping_add(u64::from(b))));
+    let space = space.to_owned();
+    let key_of = listed.clone();
+    let build = move |s: &H, i: usize, rule: bool| {
+        let cursor = s.overview(&space).and_then(|o| o.cursor) == Some(Item::Commit(i));
+        with_rule(p, commit_row::<H>(p, &space, i, &listed[i], slot, cursor), rule)
+    };
+    parts.push(Part::List(List { count: listed_count, estimate: ROW_ESTIMATE, key: Rc::new(move |i| commit_key(&key_of[i].short)), keys, build: Rc::new(build) }));
+    if total > listed_count {
+        parts.push(Part::Row(plain(p, "overview-commits-more", format!("The newest {listed_count} of {total} commits are listed."))));
     }
-    if total > listed.len() {
-        rows.push(plain(p, "overview-commits-more", format!("The newest {} of {total} commits are listed.", listed.len())));
-    }
-    head(rows)
+    head(parts)
 }
 
 /// By kind: the files, the lines and the lines seen of each kind of file, and the total (the closing summary's table, moved here).
-fn kinds<H: OverviewHost>(p: &Pal, v: &Change<H::Views>) -> Option<El> {
+fn kinds<H: OverviewHost>(p: &'static Pal, v: &Change<H::Views>) -> Option<El> {
     let b = v.all_ref().breakdown();
     if b.rows.is_empty() {
         return None;
@@ -519,9 +605,9 @@ fn kinds<H: OverviewHost>(p: &Pal, v: &Change<H::Views>) -> Option<El> {
         let progress = Progress::new(key, label, format!("{seen} seen"), share).extra(figures).value_key("seen", None);
         progress_row::build(p, progress).min_h(ROW_MIN).px(16.0).py(12.0)
     };
-    let mut rows: Vec<El> = b.rows.iter().map(|(kind, t)| line(format!("overview-kinds-grid-{}", kind.word()), kind.label().to_owned(), t, false)).collect();
-    rows.push(line("overview-kinds-grid-total".to_owned(), "Total".to_owned(), &b.total, true));
-    Some(section(p, "overview-kinds", "overview-kinds-head", "By kind", Some((note, p.muted)), None, rows))
+    let mut rows: Vec<Part<H>> = b.rows.iter().map(|(kind, t)| Part::Row(line(format!("overview-kinds-grid-{}", kind.word()), kind.label().to_owned(), t, false))).collect();
+    rows.push(Part::Row(line("overview-kinds-grid-total".to_owned(), "Total".to_owned(), &b.total, true)));
+    Some(section::<H>(p, "overview-kinds", "overview-kinds-head", "By kind", Some((note, p.muted)), None, rows))
 }
 
 // ---- the page --------------------------------------------------------------------------------------------------------------------------------
@@ -535,7 +621,10 @@ pub fn commit_rows<H: OverviewHost>(s: &H, v: &Change<H::Views>) -> Vec<Entry> {
 pub fn build<H: OverviewHost>(s: &H, v: &Change<H::Views>, p: &'static Pal, space: &str) -> El {
     let state = s.overview(space);
     let frame = state.map(|o| o.frame.clone()).unwrap_or_default();
-    let seen = Seen { cursor: state.and_then(|o| o.cursor), checks_open: state.is_some_and(|o| o.checks_open), commits: commit_rows(s, v) };
+    let all_commits = commit_rows(s, v);
+    let slot = all_commits.iter().any(|e| e.done || e.half);
+    let listed = Rc::new(all_commits.into_iter().filter(|e| e.id != rundr_change::commitpick::WORKTREE_ID).collect::<Vec<_>>());
+    let seen = Seen { checks_open: state.is_some_and(|o| o.checks_open), slot, listed };
     let top = |section: Section| &frame.tops[section.index()];
     let facts = s.request(space);
     let (details, fetch) = (facts.details, facts.fetch);
@@ -553,7 +642,7 @@ pub fn build<H: OverviewHost>(s: &H, v: &Change<H::Views>, p: &'static Pal, spac
         Some(_) => {
             page = page.child(checks::<H>(p, space, sections, fetch, &seen).drawn_rect_into(top(Section::Checks)));
             // The request's existing review threads, after its checks (none: no section, and `]c` skips it).
-            match discussion::<H>(p, v, space, seen.cursor) {
+            match discussion::<H>(p, v, space) {
                 Some(section) => page = page.child(section.drawn_rect_into(top(Section::Discussion))),
                 None => {
                     top(Section::Discussion).set([0.0; 4]);
@@ -564,12 +653,12 @@ pub fn build<H: OverviewHost>(s: &H, v: &Change<H::Views>, p: &'static Pal, spac
                 Some(d) => (description_body::<H>(p, panes, space, &d.description, host), d.description_cut.then(|| "cut at 200 KB".to_owned())),
                 None => (unread::<H>(p, fetch), None),
             };
-            page = page.child(description(p, body, note).drawn_rect_into(top(Section::Description)));
+            page = page.child(description::<H>(p, body, note).drawn_rect_into(top(Section::Description)));
         }
         None => {
             let (_, body) = v.first_commit().unwrap_or(("", ""));
             let (body, note) = if body.trim().is_empty() { (plain(p, "overview-no-description", "No description."), None) } else { (description_body::<H>(p, panes, space, body, ""), Some("from the first commit".to_owned())) };
-            page = page.child(description(p, body, note).drawn_rect_into(top(Section::Description)));
+            page = page.child(description::<H>(p, body, note).drawn_rect_into(top(Section::Description)));
             top(Section::Checks).set([0.0; 4]);
             top(Section::Discussion).set([0.0; 4]);
         }
@@ -589,7 +678,7 @@ pub fn build<H: OverviewHost>(s: &H, v: &Change<H::Views>, p: &'static Pal, spac
 
 /// "Sent to agents": the notes and questions this space sent that are still going, need the person or were answered and not looked at yet, each with what became of it and the same two actions the notes
 /// carry (the Review source "Since your note" and the agent's terminal). None while there is nothing to say: the section is not an empty card.
-fn sent<H: OverviewHost>(p: &Pal, v: &Change<H::Views>) -> Option<El> {
+fn sent<H: OverviewHost>(p: &'static Pal, v: &Change<H::Views>) -> Option<El> {
     let k = rundr_ui::theme::kit(p.dark);
     let now = rundr_core::model::now_ms() as i64;
     let ago = |now: i64, then: i64| rundr_change::safe::ago(now.max(0) as u64, then / 1000);
@@ -621,10 +710,10 @@ fn sent<H: OverviewHost>(p: &Pal, v: &Change<H::Views>) -> Option<El> {
                 rundr_change::sends::Tone::Needs => rundr_ui::send_line::Tone::Needs,
                 rundr_change::sends::Tone::Muted => rundr_ui::send_line::Tone::Muted,
             };
-            col().key(format!("sent-row-{}", r.id)).w_full().px(16.0).py(8.0).gap(2.0).child(text(what).font(rune::TextStyle::new(12.0, 440.0).mono().lh(16.0)).color(p.muted).truncate_head().w_full().key("sent-place")).child(rundr_ui::send_line::line(k, &format!("sent-line-{}", r.id), tone, &l.text, l.why.as_deref(), acts, false))
+            Part::Row(col().key(format!("sent-row-{}", r.id)).w_full().px(16.0).py(8.0).gap(2.0).child(text(what).font(rune::TextStyle::new(12.0, 440.0).mono().lh(16.0)).color(p.muted).truncate_head().w_full().key("sent-place")).child(rundr_ui::send_line::line(k, &format!("sent-line-{}", r.id), tone, &l.text, l.why.as_deref(), acts, false)))
         })
         .collect();
-    Some(section(p, "overview-sent", "overview-sent-head", "Sent to agents", Some((open.len().to_string(), p.muted)), None, rows))
+    Some(section::<H>(p, "overview-sent", "overview-sent-head", "Sent to agents", Some((open.len().to_string(), p.muted)), None, rows))
 }
 
 /// What the watcher's last failure says, and, once the request was given up on after 8 failed reads in a row, what to do.

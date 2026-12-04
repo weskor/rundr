@@ -15,20 +15,10 @@
     "idle_wakeups_per_s": 1
   },
   "ceilings": {
-    "perf-overview-threads": {
-      "p95": 15.66,
-      "max": 20.639,
-      "reason": "400 threads of discussion on one page: the Overview builds every thread's card (it is not a virtual list) and scrolling a screenful re-lays them out. A real request has far fewer (not measured separately); to fix it, virtualise the discussion section like the review's lines."
-    },
     "perf-palette": {
       "p95": 18.225,
-      "max": 20.384,
+      "max": 20.206,
       "reason": "2,000 extra commands (a real palette lists about 250; not measured separately): every keystroke ranks them (about 1 ms, the targets are cached per entry list) and rune re-keys the virtual rows it shows (about 2 ms)."
-    },
-    "perf-review-unified": {
-      "p95": 15.1,
-      "max": 21.6,
-      "reason": "A 10,000-line unified diff scrolling: rune's commit and paint of a screenful of code plus the code view's own per-frame work, 10% over the target at p95; the split view of the same lines meets it. Raised from 14.699 / 21.143 by diff-style: the scene is made by the window's own constructor and so draws the default (the lines wrap, as they do in the app), which costs about 0.4 ratio points at p95 and 0.5 at max over the same scene with wrapping off (paired runs, 4 each: 14.24 / 19.71 off, 14.61-14.94 / 20.26-21.19 on); the code font (OpenMono or IBM Plex Mono) moves it by less than the run-to-run noise (14.64 and 14.66)."
     }
   }
 }

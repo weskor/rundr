@@ -1,7 +1,7 @@
 //! What the Automations page lists, read from the engine: every definition as a row (its status, its words), grouped Global and per workspace, filtered by a query and, in a workspace's own
 //! view, seen from that workspace (its switch, its override, its own state). Pure over the engine's data and a clock, so a table test reads every state.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
 
 use rundr_automations::client::Client;
@@ -160,7 +160,7 @@ fn reason_of(info: &Info) -> Option<String> {
 }
 
 /// The dot and the words of one definition as seen through `infos` (one per workspace it applies to).
-fn state_of(def: &Definition, flagged: bool, infos: &[(&Workspace, Info)], seen_from: Option<&str>) -> (Dot, String, Option<String>) {
+fn state_of(def: &Definition, flagged: bool, infos: &[(&Workspace, &Info)], seen_from: Option<&str>) -> (Dot, String, Option<String>) {
     if flagged {
         return (Dot::Waiting, "Waiting for your review".to_owned(), Some(rundr_automations::definition::OUTSIDE.to_owned()));
     }
@@ -170,7 +170,7 @@ fn state_of(def: &Definition, flagged: bool, infos: &[(&Workspace, Info)], seen_
     if def.status == Status::Paused {
         return (Dot::Paused, "Paused".to_owned(), None);
     }
-    let own: Vec<&Info> = infos.iter().filter(|(w, _)| seen_from.is_none_or(|k| w.key == k)).map(|(_, i)| i).collect();
+    let own: Vec<&Info> = infos.iter().filter(|(w, _)| seen_from.is_none_or(|k| w.key == k)).map(|(_, i)| *i).collect();
     if let Some(i) = own.iter().find(|i| i.unavailable.as_deref() == Some("switched off for this workspace")) && seen_from.is_some() {
         let _ = i;
         return (Dot::Off, "Off for this workspace".to_owned(), None);
@@ -192,7 +192,7 @@ fn target_of(action: &Action) -> Option<&Target> {
 }
 
 /// Whether an automation listens now, seen through the workspaces shown: the first that does, else the reason of the first that does not.
-fn listens_of(client: &Client, def: &Definition, dot: Dot, shown: &[&(&Workspace, Info)]) -> Listens {
+fn listens_of(client: &Client, def: &Definition, dot: Dot, shown: &[&(&Workspace, &Info)]) -> Listens {
     if dot != Dot::Active {
         return Listens::No(Not::NotActive);
     }
@@ -211,6 +211,18 @@ pub fn groups(client: &Client, filter: &Filter) -> Vec<Group> {
     let workspaces = engine.workspaces();
     let overrides: &[Override] = engine.overrides();
     let infos: BTreeMap<String, Vec<Info>> = workspaces.iter().map(|w| (w.key.clone(), engine.list(&w.key))).collect();
+    // Each workspace's infos by the automation they are of (the first of an id, as a search of the list found it): a definition's info is one lookup, not a walk of the list.
+    let by_id: BTreeMap<&str, HashMap<&str, &Info>> = infos
+        .iter()
+        .map(|(key, list)| {
+            let mut of: HashMap<&str, &Info> = HashMap::with_capacity(list.len());
+            for i in list {
+                of.entry(i.id.as_str()).or_insert(i);
+            }
+            (key.as_str(), of)
+        })
+        .collect();
+    let held = engine.held();
     let seen_from = filter.workspace.as_deref();
     let seen_ws = seen_from.and_then(|k| workspaces.iter().find(|w| w.key == k));
     let query = filter.query.trim().to_lowercase();
@@ -224,9 +236,9 @@ pub fn groups(client: &Client, filter: &Filter) -> Vec<Group> {
         if seen_from.is_some() && seen_ws.is_none() {
             continue;
         }
-        let mine: Vec<(&Workspace, Info)> = workspaces.iter().filter(|w| applies(def, w)).filter_map(|w| infos.get(&w.key).and_then(|l| l.iter().find(|i| i.id == def.id)).map(|i| (w, i.clone()))).collect();
+        let mine: Vec<(&Workspace, &Info)> = workspaces.iter().filter(|w| applies(def, w)).filter_map(|w| by_id.get(w.key.as_str()).and_then(|of| of.get(def.id.as_str())).map(|i| (w, *i))).collect();
         let (dot, status, reason) = state_of(def, engine.is_flagged(&def.id), &mine, seen_from);
-        let shown: Vec<&(&Workspace, Info)> = mine.iter().filter(|(w, _)| seen_from.is_none_or(|k| w.key == k)).collect();
+        let shown: Vec<&(&Workspace, &Info)> = mine.iter().filter(|(w, _)| seen_from.is_none_or(|k| w.key == k)).collect();
         let lines: Vec<WsLine> = mine
             .iter()
             .map(|(w, i)| {
@@ -263,7 +275,7 @@ pub fn groups(client: &Client, filter: &Filter) -> Vec<Group> {
             last_outcome: newest.and_then(|(_, i)| i.last_outcome),
             unavailable: shown_info.and_then(|i| i.unavailable.clone()),
             waiting: shown.iter().find_map(|(w, _)| engine.waiting_why(&w.key, &def.id).map(|why| Waiting { key: w.key.clone(), workspace: w.name.clone(), why })),
-            held: engine.held().into_iter().find(|h| h.items.iter().any(|i| i.automation == def.id)).map(|h| Held { workspace: h.workspace, workspace_name: h.workspace_name, terminal: h.terminal, count: h.items.len(), text: h.text, phase: h.phase, failure: h.failure }),
+            held: held.iter().find(|h| h.items.iter().any(|i| i.automation == def.id)).map(|h| Held { workspace: h.workspace.clone(), workspace_name: h.workspace_name.clone(), terminal: h.terminal.clone(), count: h.items.len(), text: h.text.clone(), phase: h.phase, failure: h.failure.clone() }),
             listens: listens_of(client, def, dot, &shown),
             off: seen_from.is_some() && lines.iter().any(|l| seen_from == Some(l.key.as_str()) && l.off),
             customised: seen_from.is_some() && lines.iter().any(|l| seen_from == Some(l.key.as_str()) && l.customised),
@@ -275,25 +287,33 @@ pub fn groups(client: &Client, filter: &Filter) -> Vec<Group> {
         rows.push(row);
     }
     rows.sort_by(|a, b| rank(a.dot).cmp(&rank(b.dot)).then_with(|| a.def.time.created.cmp(&b.def.time.created)).then_with(|| a.name.cmp(&b.name)).then_with(|| a.id.cmp(&b.id)));
+    // Each row is in one group, so the rows move into theirs (a row is a definition with its words: 300 of them were cloned again at every frame the page was built).
     let mut out: Vec<Group> = Vec::new();
-    let global: Vec<Row> = rows.iter().filter(|r| r.is_global()).cloned().collect();
+    let (global, local): (Vec<Row>, Vec<Row>) = rows.into_iter().partition(Row::is_global);
     if !global.is_empty() {
         out.push(Group { key: "global".to_owned(), title: if seen_from.is_some() { "Global automations".to_owned() } else { "Global".to_owned() }, rows: global });
     }
-    let mut folders: Vec<String> = Vec::new();
-    for r in rows.iter().filter(|r| !r.is_global()) {
+    let mut folders: Vec<(String, Vec<Row>)> = Vec::new();
+    for r in &local {
         let dir = r.def.directory.clone().unwrap_or_default();
-        if !folders.iter().any(|f| same_folder(f, &dir)) {
-            folders.push(dir);
+        if !folders.iter().any(|(f, _)| same_folder(f, &dir)) {
+            folders.push((dir, Vec::new()));
         }
     }
-    for dir in folders {
+    // A workspace-scoped row with no folder is in no group (it has none to be listed under).
+    for r in local {
+        if let Some(d) = r.def.directory.as_deref()
+            && let Some(at) = folders.iter().position(|(f, _)| same_folder(d, f))
+        {
+            folders[at].1.push(r);
+        }
+    }
+    for (dir, rows) in folders {
         let title = match workspaces.iter().find(|w| same_folder(&w.directory, &dir)) {
             Some(w) if seen_from.is_some() => format!("This workspace \u{b7} {}", w.name),
             Some(w) => w.name.clone(),
             None => format!("{} (not open)", folder_name(&dir)),
         };
-        let rows: Vec<Row> = rows.iter().filter(|r| !r.is_global() && r.def.directory.as_deref().is_some_and(|d| same_folder(d, &dir))).cloned().collect();
         out.push(Group { key: format!("ws:{dir}"), title, rows });
     }
     out

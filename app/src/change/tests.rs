@@ -687,7 +687,7 @@ pub(crate) fn press(s: &mut Rundr, name: &str, tx: &mut Tx) -> bool {
 /// lines: the changed ones are the 4th and 5th of the hunk), as the list would report them.
 pub(crate) fn reading(name: &str) -> Rundr {
     let mut s = scene(name, "change-review");
-    assert!(s.change_visible("sp1", 0..9));
+    s.change_visible("sp1", 0..9);
     s
 }
 

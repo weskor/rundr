@@ -194,6 +194,11 @@ pub fn followed(rows: &[Row], cursor: usize, visible: &Range<usize>) -> Option<u
     row.map(|r| r.file()).filter(|f| *f != usize::MAX)
 }
 
+/// Whether the rows in view moving from `before` to `after` change the file [`followed`]: what the page draws of the rows in view, so the only thing that asks for the view to run again.
+pub fn follow_moves(rows: &[Row], cursor: usize, before: &Range<usize>, after: &Range<usize>) -> bool {
+    followed(rows, cursor, before) != followed(rows, cursor, after)
+}
+
 /// What the tree keeps in a [`ChangeView`].
 pub struct Pane {
     pub model: Model,
@@ -303,6 +308,25 @@ mod tests {
         // A generated file that is not a lockfile still counts toward the totals, and is drawn dimmed like one.
         let generated = file("dist/app.min.js", FileStatus::Added, 4, 0);
         assert!(Entry::of(&generated, Kind::Generated).dimmed && !Entry::of(&generated, Kind::Source).dimmed);
+    }
+
+    /// The page draws the visible rows only as the file it follows (the bar's `3/200`, the tree's highlight), so it is built again when scrolling moves that and not before: a bar that is not
+    /// built again would say the file that was in view a moment ago.
+    #[test]
+    fn scrolling_asks_for_the_view_only_when_the_file_that_is_followed_changes() {
+        // Rows 0 to 3 are file 0 (its header and three lines), 4 to 7 file 1, 8 to 11 file 2.
+        let rows: Vec<Row> = (0..3u32).flat_map(|f| std::iter::once(Row::File(f)).chain((0..3).map(move |i| Row::Line { f, h: 0, i }))).collect();
+        // The cursor is out of view (row 11, file 2): the file of the first row in view is the one followed.
+        assert!(!follow_moves(&rows, 11, &(0..3), &(1..4)), "the first row in view is file 0's still");
+        assert!(!follow_moves(&rows, 11, &(0..3), &(0..3)), "nothing moved");
+        assert!(follow_moves(&rows, 11, &(3..6), &(4..7)), "row 3 is file 0's, row 4 file 1's");
+        // The cursor in view (row 5, file 1) is the file, wherever the rest of the view goes.
+        assert!(!follow_moves(&rows, 5, &(3..8), &(4..9)));
+        // The cursor left the view: the first row in view is the file again, the same one or another.
+        assert!(!follow_moves(&rows, 5, &(3..8), &(6..10)), "row 6 is file 1's, the cursor's file");
+        assert!(follow_moves(&rows, 5, &(3..8), &(8..12)), "row 8 is file 2's");
+        // With nothing known to be in view the cursor's file is followed (file 0); a view that holds another file's first row follows that.
+        assert!(follow_moves(&rows, 1, &(0..0), &(8..11)));
     }
 
 }

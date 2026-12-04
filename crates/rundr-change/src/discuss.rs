@@ -9,6 +9,7 @@ use crate::rows::{ThreadAt};
 use rundr_explain::discussion::{Why};
 use rundr_explain::forge::{Resolution, Thread};
 use rundr_explain::model::Forge;
+use std::cell::OnceCell;
 use std::collections::HashSet;
 
 /// The range a diff is: what the threads were placed against.
@@ -91,6 +92,9 @@ pub struct Threads {
     pub replies: HashSet<String>,
     /// Threads whose first note is shown whole (a long one is cut to three lines, with "Show all"), by id.
     pub whole: HashSet<String>,
+    /// [`Threads::listed`], worked out the first time it is asked and kept: a list is replaced whole (`discuss_sync` makes a new `Threads`), and the order reads nothing that changes in
+    /// place (the placements do, the resolutions do not).
+    order: OnceCell<Vec<usize>>,
 }
 
 impl Threads {
@@ -167,15 +171,17 @@ impl Threads {
 
     /// The threads in the order the Overview lists them: the ones that wait for an answer first, then the plain comments, then the resolved ones;
     /// each group in the forge's order. Indices into the list.
-    pub fn listed(&self) -> Vec<usize> {
-        let rank = |e: &Entry| match e.thread.resolution {
-            Resolution::Unresolved => 0,
-            Resolution::NotResolvable => 1,
-            Resolution::Resolved => 2,
-        };
-        let mut order: Vec<usize> = (0..self.list.len()).collect();
-        order.sort_by_key(|&t| rank(&self.list[t]));
-        order
+    pub fn listed(&self) -> &[usize] {
+        self.order.get_or_init(|| {
+            let rank = |e: &Entry| match e.thread.resolution {
+                Resolution::Unresolved => 0,
+                Resolution::NotResolvable => 1,
+                Resolution::Resolved => 2,
+            };
+            let mut order: Vec<usize> = (0..self.list.len()).collect();
+            order.sort_by_key(|&t| rank(&self.list[t]));
+            order
+        })
     }
 
     /// The thread that is on row `at` of the view, if it is one.
@@ -283,7 +289,7 @@ impl<V: Views> Change<V> {
         let unfolded = self.discuss.unfolded.iter().filter(|id| ids.contains(id.as_str())).cloned().collect();
         let replies = self.discuss.replies.iter().filter(|id| ids.contains(id.as_str())).cloned().collect();
         let whole = self.discuss.whole.iter().filter(|id| ids.contains(id.as_str())).cloned().collect();
-        self.discuss = Threads { list, shown, host: host.to_owned(), forge: Some(d.forge), truncated: d.truncated, stamp: talk.stamp, range, unfolded, replies, whole };
+        self.discuss = Threads { list, shown, host: host.to_owned(), forge: Some(d.forge), truncated: d.truncated, stamp: talk.stamp, range, unfolded, replies, whole, order: OnceCell::new() };
         if self.subject.index.is_some() {
             self.rebuild_rows();
         }
@@ -388,5 +394,42 @@ impl Talk {
         self.forced = true;
         self.next = None;
         self.failures = 0;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rank(e: &Entry) -> u8 {
+        match e.thread.resolution {
+            Resolution::Unresolved => 0,
+            Resolution::NotResolvable => 1,
+            Resolution::Resolved => 2,
+        }
+    }
+
+    /// The Overview's order is kept with the list it is the order of: a sync that brings another list (a thread resolved since) lists by that one, never by the order that was kept for
+    /// the list it replaced (row n would then be another thread than the one a press on it opens).
+    #[test]
+    fn the_overviews_thread_order_is_that_of_the_list_a_sync_brought_not_of_the_one_it_replaced() {
+        let mut v = Change::<()>::new(1);
+        let mut talk = Talk::new(crate::fixture_discuss::discussions(0), Vec::new(), None);
+        assert!(v.discuss_sync(&talk, "gitlab.com", true));
+        let from_scratch = |v: &Change<()>| {
+            let mut order: Vec<usize> = (0..v.discuss.list.len()).collect();
+            order.sort_by_key(|&t| rank(&v.discuss.list[t]));
+            order
+        };
+        let first = v.discuss.listed().to_vec();
+        assert_eq!(first, from_scratch(&v), "the waiting threads first, then the plain comments, then the resolved ones, each in the forge's order");
+        assert_eq!(first.len(), 7);
+        // The forge says thread 0, which waited, is resolved now.
+        talk.discussions.as_mut().expect("read").threads[0].resolution = Resolution::Resolved;
+        talk.stamp += 1;
+        assert!(v.discuss_sync(&talk, "gitlab.com", true));
+        let after = v.discuss.listed().to_vec();
+        assert_ne!(after, first, "a thread that is resolved now is listed after the ones that wait");
+        assert_eq!(after, from_scratch(&v));
     }
 }

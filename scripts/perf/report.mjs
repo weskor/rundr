@@ -1,9 +1,12 @@
 #!/usr/bin/env node
-// The table of a perf run and the verdict against scripts/perf/budgets.json. Reads <dir>/<scene>.<n>.json (`rundr --scene NAME --measure`) and <dir>/startup.<n>.json (`rundr --measure-startup`).
+// The table of a perf run and the verdict against scripts/perf/budgets.json. Reads <dir>/<scene>.<n>.json (`rundr --scene NAME --measure --per-frame`) and <dir>/startup.<n>.json (`rundr --measure-startup`).
 //
-// A figure is held as a RATIO to the calibration loop the same process ran (ms of the figure / ms of the loop), the lowest of the runs: a slower or busier machine moves both. The budget
-// is the target in milliseconds (frame: p95 4 ms, max 8.3 ms; startup: 150 ms to the first frame, 400 ms to the first complete one) divided by the calibration of the machine the budget was
-// set on (`calibration_ms`), unless the scene has a ceiling (its real number, with the reason it cannot meet the target): a ratchet that --update only lowers.
+// A scene is measured in several runs (processes) of the same script, so frame k is the same work in each. A FRAME costs the second lowest of its runs: a preemption, a cold cache or a clock that
+// stepped only ever add time, so the low end is the work, and the second lowest keeps one run that skipped something (a first frame that came cheap) from deciding the scene's max. The scene's p50, p95 and max
+// are those of the frames so made; the calibration is the lowest of the runs'. Reading a scene's runs whole (an old directory with no per-frame records) falls back to the lowest of each run's own
+// figures. A figure is held as a RATIO to the calibration loop (ms of the figure / ms of the loop): a slower or busier machine
+// moves both. The budget is the target in milliseconds (frame: p95 4 ms, max 8.3 ms; startup: 150 ms to the first frame, 400 ms to the first complete one) divided by the calibration of the
+// machine the budget was set on (`calibration_ms`), unless the scene has a ceiling (its real number, with the reason it cannot meet the target): a ratchet that --update only lowers.
 //
 //   node scripts/perf/report.mjs DIR [--update [--reason WORDS]]     --reason: why a scene that is newly over its target cannot meet it (a ceiling without a reason is not written)
 import fs from 'node:fs';
@@ -44,13 +47,32 @@ for (const f of files) {
 const rows = [];
 let failed = false;
 const lowest = (runs, pick) => runs.map(pick).reduce((a, b) => (b < a ? b : a), Infinity);
+/** Nearest-rank percentile of `sorted` (the run's own, `crates/rundr-perf/src/measure.rs` `pct`). */
+const pct = (sorted, p) => sorted[Math.round((sorted.length - 1) * p)];
+/** The second lowest of `xs` (the lowest where there is one): see [`framesOf`]. */
+const second = (xs) => [...xs].sort((a, b) => a - b)[Math.min(1, xs.length - 1)];
+/** The warm frames of a scene's runs, each frame at the second lowest of the runs; none when a run has no per-frame record or the runs do not have the same frames. */
+function framesOf(runs) {
+  const n = runs[0].frames?.length;
+  if (!n || n < 2 || !runs.every((d) => d.frames?.length === n)) return null;
+  const cpu = [];
+  const allocs = [];
+  for (let k = 1; k < n; k++) {
+    cpu.push(second(runs.map((d) => d.frames[k].cpu_ms)));
+    allocs.push(second(runs.map((d) => d.frames[k].allocations)));
+  }
+  cpu.sort((a, b) => a - b);
+  allocs.sort((a, b) => a - b);
+  return { unit: lowest(runs, (d) => d.calibration_ms), ms: { p50: pct(cpu, 0.5), p95: pct(cpu, 0.95), max: pct(cpu, 1) }, allocs: pct(allocs, 0.95) };
+}
 const next = JSON.parse(JSON.stringify(budgets));
 next.ceilings ??= {};
 
 for (const [scene, runs] of [...byScene].sort()) {
   if (scene === 'startup' || scene === 'engine') continue;
-  const ratio = (k) => lowest(runs, (d) => d.ratio[k]);
-  const ms = (k) => lowest(runs, (d) => d.warm.cpu_ms[k]);
+  const perFrame = framesOf(runs);
+  const ratio = (k) => (perFrame ? perFrame.ms[k] / perFrame.unit : lowest(runs, (d) => d.ratio[k]));
+  const ms = (k) => (perFrame ? perFrame.ms[k] : lowest(runs, (d) => d.warm.cpu_ms[k]));
   const ceil = budgets.ceilings?.[scene];
   const limit = { p95: ceil?.p95 ?? budgets.frame.p95_ms / cal, max: ceil?.max ?? budgets.frame.max_ms / cal };
   const got = { p95: ratio('p95'), max: ratio('max') };
@@ -61,7 +83,7 @@ for (const [scene, runs] of [...byScene].sort()) {
     scene,
     cold: lowest(runs, (d) => d.cold.update_ms + d.cold.encode_ms),
     p50: ms('p50'), p95: ms('p95'), max: ms('max'),
-    allocs: lowest(runs, (d) => d.warm.allocations.p95),
+    allocs: perFrame ? perFrame.allocs : lowest(runs, (d) => d.warm.allocations.p95),
     got, limit, over, ceil: !!ceil, meets,
     calibration: lowest(runs, (d) => d.calibration_ms),
   });
@@ -78,11 +100,12 @@ for (const [scene, runs] of [...byScene].sort()) {
 
 const pad = (s, n) => String(s).padEnd(n);
 const num = (x, n = 7) => String(typeof x === 'number' ? x.toFixed(3) : x).padStart(n);
-console.log('| scene | cold ms | p50 | p95 | max (CPU ms) | allocs p95 | ratio p95 / budget | ratio max / budget | verdict |');
-console.log('|---|---:|---:|---:|---:|---:|---:|---:|---|');
+console.log('| scene | cold ms | p50 | p95 | max (CPU ms) | allocs p95 | ratio p95 / budget | ratio max / budget | margin | verdict |');
+console.log('|---|---:|---:|---:|---:|---:|---:|---:|---:|---|');
 for (const r of rows) {
   const verdict = r.over ? 'OVER' : r.ceil ? 'ok (ceiling)' : 'ok';
-  console.log(`| ${r.scene} | ${r.cold.toFixed(1)} | ${r.p50.toFixed(3)} | ${r.p95.toFixed(3)} | ${r.max.toFixed(3)} | ${Math.round(r.allocs)} | ${r.got.p95.toFixed(2)} / ${r.limit.p95.toFixed(2)} | ${r.got.max.toFixed(2)} / ${r.limit.max.toFixed(2)} | ${verdict} |`);
+  const margin = Math.min(1 - r.got.p95 / r.limit.p95, 1 - r.got.max / r.limit.max) * 100;
+  console.log(`| ${r.scene} | ${r.cold.toFixed(1)} | ${r.p50.toFixed(3)} | ${r.p95.toFixed(3)} | ${r.max.toFixed(3)} | ${Math.round(r.allocs)} | ${r.got.p95.toFixed(2)} / ${r.limit.p95.toFixed(2)} | ${r.got.max.toFixed(2)} / ${r.limit.max.toFixed(2)} | ${margin.toFixed(1)} % | ${verdict} |`);
 }
 if (rows.length) console.log(`\ncalibration loop on this run: ${rows.map((r) => r.calibration).sort((a, b) => a - b)[0].toFixed(3)} ms (budgets were set at ${cal} ms); frame target p95 ${budgets.frame.p95_ms} ms, max ${budgets.frame.max_ms} ms`);
 

@@ -3,6 +3,7 @@
 use crate::prelude::*;
 use rundr_change::rows::{self, Row};
 use rundr_change::{Open, Want, index_file};
+use rundr_change::tree::follow_moves;
 use rundr_explain::coverage::{Tick, is_countable};
 use rune::Tx;
 use rundr_change::Mode;
@@ -120,13 +121,14 @@ pub trait CursorActs: ReviewHost {
         let Some(id) = self.change_front().map(str::to_owned) else { return };
         self.find_bar_close(&id, tx);
     }
-    /// The scroll viewport's rows, as the list reports them.
+    /// The scroll viewport's rows, as the list reports them. True when the view must run again: what it draws of them is the file the toolbar and the tree follow (`followed`, the bar's
+    /// "3/200"); the dwell (`Change::watch`) and the tree's follow read the range in the poll, which runs at every frame, and the sticky file header is the code view's own.
     fn change_visible(&mut self, space: &str, rows: Range<usize>) -> bool {
         match self.view_mut(space) {
-            // The sticky file header and the dwell both read it: the view runs again when it moves.
             Some(v) if v.nav.visible != rows => {
+                let moves = follow_moves(&v.body.rows, v.nav.cursor, &v.nav.visible, &rows);
                 v.nav.visible = rows;
-                true
+                moves
             }
             _ => false,
         }

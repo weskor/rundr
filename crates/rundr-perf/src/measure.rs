@@ -1,4 +1,4 @@
-//! `rundr --scene NAME --measure [--script FILE] [--frames N]`: what a frame of a scene costs on the CPU, headless, as JSON on stdout.
+//! `rundr --scene NAME --measure [--script FILE] [--frames N] [--per-frame]`: what a frame of a scene costs on the CPU, headless, as JSON on stdout (`--per-frame` adds one record per frame: which frames are the dear ones).
 //!
 //! It is rune's own headless run (the one `--scene … --snap` uses: the state is the scene's, no window, an offscreen GPU target) with a frame hook (`App::on_frame_encoded`) that reads, for each
 //! frame, rune's phase clocks (`take_frame_phases`: view, commit, layout, text, paint, apply), the update and the encode times it reports, this thread's CPU clock and the thread's allocation
@@ -32,6 +32,7 @@ pub struct Plan {
     /// The arguments rune reads: ours without `--measure`, with the defaults a measurement needs.
     rune_args: Vec<String>,
     calibration_before: f64,
+    per_frame: bool,
 }
 
 /// The phases rune times, in the order of `take_frame_phases`.
@@ -83,7 +84,7 @@ fn plan_of(argv: &[String], workload: fn(&str) -> Option<Workload>) -> Result<Pl
             continue;
         }
         match a.as_str() {
-            "--measure" => {}
+            "--measure" | "--per-frame" => {}
             // Replaced below, whatever the caller said, so the numbers do not depend on where they were typed.
             "--frames" | "--fps" | "--size" | "--scale" => skip = argv.get(i + 1).is_some(),
             _ => rune_args.push(a.clone()),
@@ -117,6 +118,7 @@ fn plan_of(argv: &[String], workload: fn(&str) -> Option<Workload>) -> Result<Pl
         script,
         rune_args,
         calibration_before: calibrate(),
+        per_frame: argv.iter().any(|a| a == "--per-frame"),
     })
 }
 
@@ -135,6 +137,7 @@ impl Plan {
             size: self.size.clone(),
             scale: self.scale.clone(),
             before: self.calibration_before,
+            per_frame: self.per_frame,
             samples: samples.clone(),
         };
         let script = self.script.take();
@@ -181,6 +184,7 @@ pub struct Report {
     size: String,
     scale: String,
     before: f64,
+    per_frame: bool,
     samples: Rc<RefCell<Vec<Sample>>>,
 }
 
@@ -232,7 +236,7 @@ impl Report {
                 "phases_ms": PHASE_NAMES.iter().enumerate().map(|(i, n)| ((*n).to_owned(), json!(r(s.phases_wall[i])))).collect::<serde_json::Map<_, _>>(),
             })
         });
-        let out = json!({
+        let mut out = json!({
             "scene": self.plan_scene,
             "frames": self.frames,
             "warm_frames": warm.len(),
@@ -252,6 +256,18 @@ impl Report {
             "calibration_ms": r(unit),
             "ratio": { "p50": ratio("p50"), "p95": ratio("p95"), "max": ratio("max") },
         });
+        if self.per_frame {
+            // One record per frame, frame 0 (the cold one) first: the cpu milliseconds, the allocations and the CPU milliseconds of each phase (commit and layout include their nested phases).
+            let frames: Vec<Value> = samples
+                .iter()
+                .enumerate()
+                .map(|(k, s)| {
+                    let phases: serde_json::Map<String, Value> = PHASE_NAMES.iter().enumerate().map(|(i, n)| ((*n).to_owned(), json!(r(s.phases_cpu[i])))).collect();
+                    json!({ "k": k, "cpu_ms": r(s.cpu_ms), "encode_ms": r(s.encode_ms), "allocations": s.allocs, "phases_cpu_ms": phases })
+                })
+                .collect();
+            out["frames"] = Value::Array(frames);
+        }
         {
             use std::io::Write;
             let _ = writeln!(

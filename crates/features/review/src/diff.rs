@@ -90,13 +90,14 @@ pub fn column<H: ReviewHost>(s: &H, v: &CV<H>, space: &str, p: &'static Pal) -> 
         let sp = sp.clone();
         move |s: &mut H, rows: std::ops::Range<usize>| s.rows_visible(&sp, rows)
     });
-    // Where the scroll margin is measured (see `Change::show`): the code view's scroll area, as the last frame laid it out.
+    // Where the scroll margin is measured (see `Change::show`): the code view's scroll area, as the last frame laid it out. Only its size and the width of its rows are read, so the view runs again when
+    // those change and not at every step of a scroll (the rows' box moves up the page with the offset).
     let area = format!("{DIFF_KEY}/scroll-scroll-area/scroll");
-    if let Some(r) = rune::memo::layout(&area) {
-        v.nav.scroll_box.set([r[2], r[3]]);
-        if let Some(rows) = rune::memo::layout(&format!("{area}/rows")) {
+    if let Some([width, height]) = rune::memo::layout_size(&area) {
+        v.nav.scroll_box.set([width, height]);
+        if let Some(rows_width) = rune::memo::layout_with(&format!("{area}/rows"), |r| r[2]) {
             let [at, _] = v.nav.scrolled_x.get();
-            v.nav.scrolled_x.set([at, (rows[2] - r[2]).max(0.0)]);
+            v.nav.scrolled_x.set([at, (rows_width - width).max(0.0)]);
         }
     }
     let content = viewer.build(s, p);

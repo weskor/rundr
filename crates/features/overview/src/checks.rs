@@ -5,36 +5,42 @@ use rundr_explain::forge::{Check, CheckStatus, RequestDetails};
 
 /// The checks as the page lists them: by workflow or stage in the order the forge gave them, the groups with a failing check first, and in a
 /// group failing first, then what is running or waiting, and passing last. A check with no group is listed under none while there are no groups
-/// at all, else under "Other".
-pub struct Group {
-    pub name: Option<String>,
-    pub checks: Vec<Check>,
-}
-
-pub fn grouped(details: &RequestDetails) -> Vec<Group> {
+/// at all, else under "Other". Nothing is copied: the answer is the index into `details.checks` of each row, in the page's order (the index of
+/// [`crate::Item::Check`] is a place in it), and the group a row stands under is [`group_of`] its check.
+pub fn order(details: &RequestDetails) -> Vec<usize> {
     let any_named = details.checks.iter().any(|c| c.group.is_some());
-    let mut groups: Vec<Group> = Vec::new();
-    for check in &details.checks {
-        let name = match (&check.group, any_named) {
-            (Some(g), _) => Some(g.clone()),
-            (None, true) => Some("Other".to_owned()),
-            (None, false) => None,
-        };
-        match groups.iter_mut().find(|g| g.name == name) {
-            Some(group) => group.checks.push(check.clone()),
-            None => groups.push(Group { name, checks: vec![check.clone()] }),
+    let mut names: Vec<Option<&str>> = Vec::new();
+    let mut members: Vec<Vec<usize>> = Vec::new();
+    for (i, check) in details.checks.iter().enumerate() {
+        let name = group_of(check, any_named);
+        match names.iter().position(|n| *n == name) {
+            Some(g) => members[g].push(i),
+            None => {
+                names.push(name);
+                members.push(vec![i]);
+            }
         }
     }
-    for group in &mut groups {
-        group.checks.sort_by_key(|c| c.status.rank());
+    for group in &mut members {
+        group.sort_by_key(|&i| details.checks[i].status.rank());
     }
-    groups.sort_by_key(|g| !g.checks.iter().any(|c| c.status == CheckStatus::Failing));
-    groups
+    let mut groups: Vec<usize> = (0..members.len()).collect();
+    groups.sort_by_key(|&g| !members[g].iter().any(|&i| details.checks[i].status == CheckStatus::Failing));
+    groups.into_iter().flat_map(|g| members[g].iter().copied()).collect()
+}
+
+/// The heading a check is listed under: its group; "Other" for one with none while another has one; none where no check has a group.
+pub fn group_of(check: &Check, any_named: bool) -> Option<&str> {
+    match (&check.group, any_named) {
+        (Some(g), _) => Some(g.as_str()),
+        (None, true) => Some("Other"),
+        (None, false) => None,
+    }
 }
 
 /// Every check in the order the page lists them (the index of [`Item::Check`]).
 pub fn listed(details: &RequestDetails) -> Vec<Check> {
-    grouped(details).into_iter().flat_map(|g| g.checks).collect()
+    order(details).into_iter().map(|i| details.checks[i].clone()).collect()
 }
 
 /// Whether the request has checks and every one passed (or was skipped): then the page offers its checks as one summary line. A failing, running or
@@ -76,11 +82,12 @@ mod tests {
         d.checks.clear();
         let c = |name: &str, status: CheckStatus, group: Option<&str>| rundr_explain::forge::Check { name: name.into(), status, url: None, external_url: None, duration: None, group: group.map(str::to_owned) };
         d.checks = vec![c("a", CheckStatus::Passing, Some("one")), c("b", CheckStatus::Failing, Some("two")), c("c", CheckStatus::Unknown, None), c("d", CheckStatus::Running, Some("one")), c("e", CheckStatus::Passing, Some("two"))];
-        let groups = grouped(&d);
-        let order: Vec<(Option<String>, Vec<&str>)> = groups.iter().map(|g| (g.name.clone(), g.checks.iter().map(|c| c.name.as_str()).collect())).collect();
-        assert_eq!(order, [(Some("two".into()), vec!["b", "e"]), (Some("one".into()), vec!["d", "a"]), (Some("Other".into()), vec!["c"])]);
+        let any_named = d.checks.iter().any(|c| c.group.is_some());
+        let page: Vec<(Option<&str>, &str)> = order(&d).into_iter().map(|i| (group_of(&d.checks[i], any_named), d.checks[i].name.as_str())).collect();
+        assert_eq!(page, [(Some("two"), "b"), (Some("two"), "e"), (Some("one"), "d"), (Some("one"), "a"), (Some("Other"), "c")]);
         d.checks.retain(|c| c.group.is_none());
-        assert_eq!(grouped(&d).iter().map(|g| g.name.clone()).collect::<Vec<_>>(), [None], "no group names at all: one group with no heading");
+        let any_named = d.checks.iter().any(|c| c.group.is_some());
+        assert_eq!(order(&d).into_iter().map(|i| group_of(&d.checks[i], any_named)).collect::<Vec<_>>(), [None], "no group names at all: one group with no heading");
         assert_eq!(listed(&d).len(), 1);
     }
 }

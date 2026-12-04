@@ -63,7 +63,7 @@ fn passing_through_review_to_a_failing_check_leaves_no_file_viewed_and_at_most_t
     assert_eq!(s.changes["sp1"].mode, Mode::Overview);
     keys(&mut s, &mut tx, &["2"]);
     assert_eq!(s.changes["sp1"].mode, Mode::Review);
-    assert!(s.change_visible("sp1", 0..9));
+    s.change_visible("sp1", 0..9);
     for t in [1.0, 1.0 + dwell, 3.0] {
         s.poll_change_at(t, &mut tx);
     }
