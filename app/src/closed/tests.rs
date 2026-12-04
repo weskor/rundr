@@ -1,0 +1,51 @@
+//! What the window adds to the pending closes (`rundr_core::closing`'s own tests hold the rest): the question a space's close still asks, and the keys a pane that is away does not get.
+
+use crate::state::{Host, Rundr};
+use rune::Tx;
+use rundr_core::{fake, model::Tab};
+use serde_json::{Value, json};
+
+/// A window made live by a scene, over a fake core that runs `t1` and `t2` (the panes `p1` and `p2` of the tab `tab1` of the space `sp1`).
+fn world() -> (Rundr, fake::Fake, rundr_testkit::tmp::Tmp) {
+    let home = rundr_testkit::tmp::Tmp::new("closed");
+    rundr_settings::set_test_home(home.to_path_buf());
+    let app = rune::App::new(rune::AppSpec::new("test", (1.0, 1.0), || unreachable!("the window under test is given its state"), crate::views::view));
+    let mut s = Rundr::new(Host { handle: app.handle() });
+    (crate::scenes::table().iter().find(|(n, _)| *n == "automations-empty").expect("the scene").1)(&mut s);
+    let (core, fake) = fake::start(fake::Options::default()).expect("a fake core");
+    (s.core, s.model) = (Some(core), Default::default());
+    s.documents.entry(String::new()).or_default().available = true;
+    s.model.add_space("sp1", "one", "/work", Tab::new("tab1", "a", "p1", "t1"));
+    s.model.split("p1", rundr_core::layout::Axis::Row, "p2", "t2");
+    for a in ["t1", "t2"] { fake.add_terminal(a, &["sh"], "/work", json!({ "herdr.space": "sp1", "herdr.tab": "tab1" })) }
+    s.live = crate::core_sync::shape_listing(&fake.live());
+    (s, fake, home)
+}
+
+fn run(s: &mut Rundr, name: &str, person: bool, args: Value) -> Value {
+    s.run_as(name, args, person, &mut Tx::default())
+}
+
+#[test]
+fn a_space_still_asks_first_and_a_script_must_say_it_is_sure() {
+    let (mut s, _fake, _home) = world();
+    assert_eq!(run(&mut s, "space.close", true, json!({ "id": "sp1" }))["error"], Value::Null);
+    assert!(s.model.space("sp1").is_some() && s.model.closed.items().is_empty(), "the question comes first: nothing is closed");
+    assert!(run(&mut s, "space.close", false, json!({ "id": "sp1" }))["error"].is_string());
+    run(&mut s, "space.close", true, json!({ "id": "sp1", "confirmed": true }));
+    assert!(s.model.space("sp1").is_none() && s.model.closed.items().len() == 1, "closed, and held");
+}
+
+#[test]
+fn a_restored_pane_got_no_key_that_was_typed_while_it_was_away() {
+    let (mut s, fake, _home) = world();
+    s.sync_terms();
+    assert!(s.terms.contains_key("p2"), "the pane has its terminal slot");
+    run(&mut s, "pane.close", true, json!({ "pane": "p2" }));
+    s.sync_terms();
+    assert!(!s.terms.contains_key("p2"), "away, it has no slot to type into");
+    s.terminal_input("p2", b"echo hi\n");
+    run(&mut s, "closed.reopen", true, json!({}));
+    s.sync_terms();
+    assert!(s.terms.contains_key("p2") && fake.typed("t2").is_empty(), "nothing reached it");
+}

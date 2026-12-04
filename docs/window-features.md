@@ -880,6 +880,16 @@ Quitting closes the window at once. What is the window's is written first on the
 running" is off) runs on threads of the exiting process that it waits for **at most one second** after the window is gone (`rundr_core::goodbye`), then exits whatever is left. What the cap can cut: the last layout change if the core takes more than a second to take it (the next launch
 reads the core's layout and puts back, by their labels, the terminals it does not show), and the confirmation that an engine stopped (the stop is sent first, and the engine ends on its own time).
 
+### Undo a close
+
+Closing a pane, a tab or a space (`pane.close`, `tab.close`, `space.close`, after its question) takes it off the screen at once, but its terminals are **not ended**: they keep running, agents included, for the window set in Settings › Terminal › "Keep closed terminals for" (Off, 10 s (the default), 30 s, 1 min; `rundr_settings::KeepClosed`). Off ends them at once, as closing always did. The notice says it plainly: "Closed “name”", "still running for 10 s" counted down in whole seconds, and **Undo**. When the window runs out the terminals end (`terminal.kill`, sub-agents under them too, as before); a terminal that is in a pane again by then (another window's layout brought it back) is not ended.
+
+**Undo** (the notice's button, the palette's "Reopen closed", `ctrl-alt-z` on Linux and Windows and `cmd-shift-t` on a Mac; Files' own "Reopen closed file tab" has no chord, and `ctrl-shift-t` was taken by New tab) puts back the newest close, again and again for the ones before it. It is the same terminals (same addresses, nothing started, scrollback intact) in the same place: a tab at its index in its space; a pane at its place in its row with its share (a pane of two goes back on its side, with its share, though its row was folded away); a space at its position with all its tabs. Where the place is gone (the tab that held the pane was closed for good) it comes back as a tab in its space, or as a space if that is gone too. Focus returns to it. Keys typed while it was away went to the pane that had the keyboard, never to it.
+
+**What the shared layout says meanwhile.** The layout document (`rundr_core::mirror`) is captured from the model, so a closed thing is out of it at once, and Undo puts it in again: nothing is duplicated. A closed terminal is represented as `terminal.park` represents a terminal with no pane: its `herdr.space` and `herdr.tab` labels are cleared and its core `keep` is off, so no other window adopts it as an orphan tab; this window does not either (`closed.holds`). Undo labels it again and turns `keep` on. The core calls are made in the order they were asked (a close and an Undo a moment later cannot cross). A `rundr.closed` label holds the wall-clock time it must end by: a window that quit or crashed during the window, or a connection that dropped, leaves nothing running for ever, because the next listing in any window ends a terminal that is past that time and that no window holds (`rundr_core::closed::overdue`). A quit ends what is pending in the goodbye (at most a second); a core that comes back after a lost connection ends it at once.
+
+**The machine** (`crates/rundr-core/src/closed.rs`, in the machines table): pending (until a time), ended (time, quit, lost connection), restored (Undo); one list (`Closed`, in the model) of pending closes, newest last, and closing the same terminals twice is one pending close. The window wakes at the next whole second only while a notice is up: an idle window with nothing pending draws no frames. The Changes view's coverage and the side region's state of a closed space are let go of when it ends, not when it closes. A space's own automations are forgotten when it is closed, as its question says, and Undo does not bring them back.
+
 ### Narrow windows, back and forward, and dragging tabs and panes
 
 **Narrow** is a window under OpenCode's 768 pt (`app/src/narrow.rs`; the Changes tree sheet, the Files pane and the app all read `narrow::BREAKPOINT`). It is
@@ -926,7 +936,7 @@ place.
 
 ### Space avatars
 
-The colour and letter are herdr-app's rules (`space_colors.rs`; the cases in its tests are outputs of herdr-app's own
+The colour and letter are herdr-app's rules (`crates/rundr-settings/src/space_colors.rs`; the cases in its tests are outputs of herdr-app's own
 code). The ink is `k.c.black`, not herdr-app's white, because white does not read on the hues (the hues are one set in both
 appearances; the letter's ratio does not depend on the theme, the chip's against the sidebar does):
 

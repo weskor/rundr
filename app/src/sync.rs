@@ -142,7 +142,8 @@ impl Rundr {
         let watched = self.watch_files(tx) || changed;
         // Last, so a toast a watcher just queued shows now. They keep their own wakes, so they
         // run on every poll, not once a second.
-        let toasts = self.pump_toasts(tx);
+        let closing = self.closed_turn(tx);
+        let toasts = self.pump_toasts(tx) || closing;
         let reveal = rundr_feature_settings::poll_reveal(self, tx);
         // Where the window is, for the history (it draws nothing), and a tab held over another long enough to combine (it draws the ring).
         self.nav_observe(tx.clock());

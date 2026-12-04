@@ -7,6 +7,7 @@ mod activity;
 mod alerts;
 mod automations;
 mod change;
+mod closed;
 mod commands;
 mod core_sync;
 mod dev;
@@ -140,6 +141,7 @@ fn on_quit(s: &mut Rundr, _tx: &mut Tx) {
     rundr_feature_automations_ui::close_autos(s);
     let mut bye = rundr_core::goodbye::Goodbye::default();
     s.keep_closing(&mut bye);
+    rundr_core::closing::quit(s, &mut bye);
     s.drain_documents(&mut bye);
     s.speech_stop();
     s.change_generate_stop_all();

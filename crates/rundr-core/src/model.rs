@@ -82,6 +82,8 @@ pub struct Model {
     seq: u64,
     /// Where each terminal works now: its repo (worktrees included) and branch.
     pub folder_info: HashMap<String, FolderInfo>,
+    /// The panes, tabs and spaces that were closed and can be brought back for a while (`closed`).
+    pub closed: crate::closed::Closed,
 }
 
 /// Herdr's attention priority: blocked > done > working > idle > nothing.

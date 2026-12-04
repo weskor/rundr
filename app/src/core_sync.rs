@@ -154,6 +154,7 @@ impl Rundr {
         self.core = Some(core.clone());
         if !first {
             tracing::info!("reconnected to the core");
+            rundr_core::closing::lost(self);
             let keys: Vec<String> = self.terms.keys().cloned().collect();
             for key in keys {
                 self.reattach(&key);
@@ -626,7 +627,7 @@ impl Rundr {
         let mut orphans = self
             .live
             .iter()
-            .filter(|(a, _)| self.model.pane_of(a).is_none() && !self.changing_terminals.contains(*a))
+            .filter(|(a, _)| self.model.pane_of(a).is_none() && !self.changing_terminals.contains(*a) && !self.model.closed.holds(a))
             .filter_map(|(a, r)| {
                 let machine = a.split_once('/').map(|(m, _)| m);
                 if !self.documents.get(machine.unwrap_or("")).is_some_and(|s| s.available) {
@@ -639,6 +640,7 @@ impl Rundr {
             })
             .collect::<Vec<_>>();
         orphans.sort();
+        rundr_core::closing::reap(self);
         for (addr, space, tab) in orphans {
             // A terminal one of this window's own requests made (its `rundr.start` label) is for the pane that waits for it, or is killed when none does (`starts`): it is not placed by its labels.
             let token = self.live.get(&addr).and_then(|r| r.pointer("/labels/rundr.start")).and_then(Value::as_str).map(str::to_owned);

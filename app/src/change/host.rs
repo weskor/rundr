@@ -31,6 +31,8 @@ pub enum ToastAct {
     Changes { space: String, id: String },
     /// "Show agent": select this agent's terminal.
     Agent(String),
+    /// "Undo": put the close with this id back (`closed`).
+    Undo(u64),
     /// "Copy details": put this text (the toast's words) on the clipboard.
     Copy(String),
     /// A tip card's button (`rundr_feature_tips`): run this action (a command, `files.open`) and close the card.
@@ -99,6 +101,7 @@ impl ToastHost for Rundr {
             ToastAct::Changes { id, .. } => ActionMeta { key: "toast-changes", label: "Show changes".to_owned(), dedup: id.clone() },
             ToastAct::Open(address) => ActionMeta { key: "toast-open", label: "Open request".to_owned(), dedup: address.clone() },
             ToastAct::Agent(address) => ActionMeta { key: "toast-agent", label: "Show agent".to_owned(), dedup: address.clone() },
+            ToastAct::Undo(id) => ActionMeta { key: "toast-undo", label: "Undo".to_owned(), dedup: id.to_string() },
             ToastAct::Copy(text) => ActionMeta { key: "toast-copy-details", label: "Copy details".to_owned(), dedup: text.clone() },
             ToastAct::TipDo { label, action } => ActionMeta { key: "toast-tip-do", label: label.clone(), dedup: action.clone() },
             ToastAct::TipOff => ActionMeta { key: "toast-tip-off", label: "Don't show tips".to_owned(), dedup: String::new() },
@@ -121,6 +124,7 @@ impl ToastHost for Rundr {
             ToastAct::Show(address) | ToastAct::Agent(address) => self.run("agent.focus", json!({ "terminal": address }), tx),
             ToastAct::Changes { space, id } => self.record_show_changes(&space, &id, tx),
             ToastAct::Open(address) => crate::hosts::overview::open_url(&address),
+            ToastAct::Undo(id) => self.closed_undo(Some(id), tx),
             ToastAct::Copy(text) => tx.copy_rich(rune::ClipboardContent::new(text)),
             ToastAct::TipDo { action, .. } => self.run_action(&action, tx),
             ToastAct::TipOff => rundr_feature_tips::off(self),

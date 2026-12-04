@@ -222,6 +222,35 @@ impl LineHeight {
     pub fn factor(self) -> f32 { match self { LineHeight::Comfortable => 1.15, LineHeight::Compact => 1.05, LineHeight::Tight => 1.0 } }
 }
 
+/// How long a closed pane, tab or space can be brought back (`settings.json`'s `terminal_keep_closed`, Settings › Terminal): its terminals keep running for that long (`rundr_core::closed`) and then end;
+/// `off` ends them at once, as closing always did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum KeepClosed {
+    #[serde(rename = "off")]
+    Off,
+    #[default]
+    #[serde(rename = "10s")]
+    Seconds10,
+    #[serde(rename = "30s")]
+    Seconds30,
+    #[serde(rename = "1m")]
+    Minute,
+}
+
+impl KeepClosed {
+    pub const ALL: [KeepClosed; 4] = [KeepClosed::Off, KeepClosed::Seconds10, KeepClosed::Seconds30, KeepClosed::Minute];
+
+    /// The window in seconds (0: none).
+    pub fn secs(self) -> u32 {
+        match self {
+            KeepClosed::Off => 0,
+            KeepClosed::Seconds10 => 10,
+            KeepClosed::Seconds30 => 30,
+            KeepClosed::Minute => 60,
+        }
+    }
+}
+
 /// How the Change view lays out a changed line (`settings.json`'s `change_layout`): one column with the removed line above the added one
 /// (`unified`), or the old text on the left and the new on the right (`split`). Split needs room (two halves of at least
 /// `change::layout::MIN_HALF` points); where the diff column is narrower the view draws unified and keeps this choice.
@@ -426,6 +455,8 @@ pub struct Settings {
     /// Ask before text that would run commands is pasted into a terminal (several lines, or control characters, into a program that did not ask for
     /// bracketed paste): the question shows the text. "Don't ask again" in it turns this off.
     pub terminal_paste_warning: bool,
+    /// How long a closed pane, tab or space can be brought back, its programs running meanwhile: `off`, `10s` (default), `30s` or `1m`. Settings › Terminal.
+    pub terminal_keep_closed: KeepClosed,
     /// The colours of code and diffs: Pierre's (default) or the colour theme's own. Appearance › Code colours.
     pub code_colors: CodeColors,
     /// The font of the code and every other monospace text of the windows, by name (`code_font`): `OpenMono` (the default, with its icons), `IBM Plex Mono`,
@@ -551,6 +582,7 @@ impl Default for Settings {
             reduce_motion: ReduceMotion::System,
             terminal_line_height: LineHeight::Comfortable,
             terminal_paste_warning: true,
+            terminal_keep_closed: KeepClosed::default(),
             code_font: code_font::OPEN_MONO.to_owned(),
             code_colors: CodeColors::Pierre,
             text_renderer: rendering::TextRenderer::Default,

@@ -20,6 +20,7 @@ const COMMANDS: &[Command] = &[
     internal("tab.move", &[req("id"), req("index")], "Move a tab to a position in its space (1 = first)."),
     cmd("pane.split", &[req("direction"), opt("pane"), opt("argv")], "Split a pane (default: the focused one) \"right\" or \"down\" with a new terminal."),
     cmd("pane.close", &[opt("pane")], "Close a pane and end its terminal."),
+    cmd("closed.reopen", &[], "Bring back what was closed last (a pane, a tab or a space) while its terminals are still running: the same terminals, in the same place."),
     cmd("terminal.open", &[opt("argv"), opt("folder"), opt("place"), opt("name")], "Start a terminal: as a new tab (place \"tab\", default), or \"right\"/\"down\" of the focused pane."),
     internal("terminal.keep", &[req("terminal"), opt("place")], "Give a running terminal without a pane (a sub-agent) a pane: a new tab, or \"right\"/\"down\"."),
     internal("terminal.park", &[req("terminal")], "Take a terminal's pane away and disable core keep; it keeps running (a sub-agent shows under its parent again)."),
@@ -196,6 +197,7 @@ pub fn palette_entries() -> Vec<(String, String)> {
     add("Float pane / dock the floating pane", "pane.float");
     add("Minimise the floating pane / restore it", "float.minimise");
     add("Dock the floating pane", "float.dock");
+    add("Reopen closed", "closed.reopen");
     for d in ["left", "right", "up", "down"] {
         add(&format!("Focus pane {d}"), &format!("pane.go:{d}"));
         add(&format!("Swap pane {d}"), &format!("pane.swap:{d}"));

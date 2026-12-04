@@ -60,6 +60,7 @@
     "ctrl-shift-x": "pane.close",
     "ctrl-shift-z": "pane.zoom",
     "ctrl-shift-i": "pane.float",
+    "ctrl-alt-z": "closed.reopen",
     "ctrl-shift-d": "change.open",
     "ctrl-shift-l": "side.focus",
     "ctrl-shift-enter": "side.maximize",

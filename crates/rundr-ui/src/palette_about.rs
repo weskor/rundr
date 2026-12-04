@@ -17,6 +17,7 @@ const ABOUT: &[(&str, &str)] = &[
     ("pane.split:right", "A new terminal to the right of this one"),
     ("pane.split:down", "A new terminal below this one"),
     ("pane.close", "End the terminal in this pane"),
+    ("closed.reopen", "Bring back the pane, tab or space you closed last, still running"),
     ("pane.zoom", "Focus on this pane, then back again"),
     ("pane.go:left", "Move to the pane on the left"),
     ("pane.go:right", "Move to the pane on the right"),

@@ -3,7 +3,7 @@
 use rundr_settings::rows::{line};
 use super::rows::{segments, stepper, switch};
 use super::{Entry, Section, always};
-use rundr_settings::{LineHeight, Settings, TextSmoothing};
+use rundr_settings::{KeepClosed, LineHeight, Settings, TextSmoothing};
 use crate::*;
 use rune::{El, Tx};
 use rune_kit::{Kit, SegmentedControl};
@@ -77,8 +77,31 @@ pub fn entries<H: PageView>() -> Vec<Entry<H>> {
         shown: always,
         build: paste_warning::<H>,
     },
+    Entry {
+        key: "keep-closed",
+        section: Section::Terminal,
+        group: "Safety",
+        title: "Keep closed terminals for",
+        detail: "After a pane, tab or space is closed its programs keep running for this long, so Undo can bring it back; then they end. Off ends them at once",
+        fields: &["terminal_keep_closed"],
+        find: "undo close reopen restore closed pane tab space",
+        shown: always,
+        build: keep_closed::<H>,
+    },
     ]);
     all
+}
+
+fn keep_closed<H: PageView>(s: &H, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
+    vec![segments::<H>(
+        k,
+        "keep-closed",
+        "Keep closed terminals for",
+        "After a pane, tab or space is closed its programs keep running for this long, so Undo can bring it back; then they end. Off ends them at once",
+        &["Off", "10 s", "30 s", "1 min"],
+        KeepClosed::ALL.iter().position(|m| *m == s.settings().terminal_keep_closed),
+        |st, i| st.terminal_keep_closed = KeepClosed::ALL[i.min(3)],
+    )]
 }
 
 fn paste_warning<H: PageView>(s: &H, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {

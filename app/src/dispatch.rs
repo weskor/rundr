@@ -126,11 +126,7 @@ impl Rundr {
         if name == "space.close" {
             // A closed space's view goes with it: what it has not written yet is written first.
             self.change_flush(true);
-            let model = &self.model;
-            self.ui.change.retain(|id, _| model.space(id).is_some());
-            self.ui.side.retain(|id, _| model.space(id).is_some());
-            self.changes.retain(|id, _| model.space(id).is_some());
-            self.save_ui();
+            self.prune_views();
         }
         self.flush_documents(false);
         self.reply.take().unwrap_or_else(|| json!({ "ok": true }))
@@ -381,6 +377,19 @@ impl Rundr {
     /// sub-agents (given a tab) are the person's: spared.
     pub fn kill(&self, addresses: &[String]) {
         let Some(core) = self.core.clone() else { return };
+        let doomed = self.doomed(addresses);
+        // Off the UI thread: a kill waits for the program to go, and for slow machines. The pane is gone at once; a kill the core refused says so, and the terminal, still running with its labels, comes back
+        // in its tab by the adoption of terminals by their labels (`core_sync::reconcile`).
+        self.host.spawn("rundr-kill", move |host| {
+            let failed: Vec<String> = doomed.iter().filter_map(|a| core.call("terminal.kill", json!({ "terminal": a })).err().map(|e| format!("{a}: {e:#}"))).collect();
+            if !failed.is_empty() {
+                host.post(move |s: &mut Rundr, _| s.toast("Could not end a terminal", failed.join("\n"), true, None));
+            }
+        });
+    }
+
+    /// The terminals to end for `addresses`: themselves and the sub-agents under them, all the way down.
+    pub(crate) fn doomed(&self, addresses: &[String]) -> Vec<String> {
         let mut doomed: Vec<String> = addresses.to_vec();
         let mut i = 0;
         while i < doomed.len() {
@@ -394,14 +403,7 @@ impl Rundr {
             }
             i += 1;
         }
-        // Off the UI thread: a kill waits for the program to go, and for slow machines. The pane is gone at once; a kill the core refused says so, and the terminal, still running with its labels, comes back
-        // in its tab by the adoption of terminals by their labels (`core_sync::reconcile`).
-        self.host.spawn("rundr-kill", move |host| {
-            let failed: Vec<String> = doomed.iter().filter_map(|a| core.call("terminal.kill", json!({ "terminal": a })).err().map(|e| format!("{a}: {e:#}"))).collect();
-            if !failed.is_empty() {
-                host.post(move |s: &mut Rundr, _| s.toast("Could not end a terminal", failed.join("\n"), true, None));
-            }
-        });
+        doomed
     }
 
     // ---- the agent list's order ---------------------------------------------
@@ -497,8 +499,7 @@ impl Rundr {
                 }
                 // Its automations' own overrides and state go with it (the confirm said so).
                 rundr_feature_automations_ui::autos_forget_space(self, &id);
-                let addrs = self.model.remove_space(&id);
-                self.kill(&addrs);
+                self.close_space(&id, tx);
             }
             "space.rename" => {
                 let Some(id) = owned(a, "id").or_else(|| self.model.active.clone()) else { return self.fail("no space to rename") };
@@ -562,8 +563,7 @@ impl Rundr {
                     args["confirmed"] = a.get("confirmed").cloned().unwrap_or(Value::Null);
                     return self.dispatch("space.close", &args, person, tx);
                 }
-                let (addrs, _) = self.model.remove_tab(&id);
-                self.kill(&addrs);
+                self.close_tab(&id, tx);
             }
             "tab.rename" => {
                 let Some(id) = owned(a, "id").or(active_ctx) else { return self.fail("no tab to rename") };
@@ -650,9 +650,7 @@ impl Rundr {
                     let id = c.id.clone();
                     return self.dispatch("tab.close", &json!({ "id": id }), person, tx);
                 }
-                let addr = self.model.address_of(&pane);
-                self.model.remove_pane(&pane);
-                self.kill(&addr.into_iter().collect::<Vec<_>>());
+                self.close_pane(&pane, tx);
             }
             "pane.zoom" => {
                 let pane = owned(a, "pane").or_else(|| self.model.focused_pane());
@@ -717,6 +715,7 @@ impl Rundr {
                 let r = self.keep_terminal(arg(a, "terminal").unwrap_or_default(), arg(a, "place").unwrap_or("tab"));
                 self.answer(r);
             }
+            "closed.reopen" => self.closed_undo(None, tx),
             "terminal.park" => {
                 let r = self.park_terminal(arg(a, "terminal").unwrap_or_default());
                 self.answer(r);

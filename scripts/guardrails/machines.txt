@@ -42,3 +42,4 @@ crates/rundr-settings/src/rendering.rs | crates/rundr-settings/src/rendering_tes
 crates/features/ports/src/poll.rs | crates/features/ports/src/poll_tests.rs | when the window looks for ports: resting, looking (one at a time), hidden (nothing is looked at), hidden with a look still out
 crates/features/float/src/machine.rs | crates/features/float/src/machine_tests.rs | a space's floating pane: docked, floating (and who has the keyboard), minimised
 crates/features/float/src/grip.rs | crates/features/float/src/grip_tests.rs | the gesture on the floating card: moving it, sizing it
+crates/rundr-core/src/closed.rs | crates/rundr-core/src/closed_tests.rs | a pending close (a pane, tab or space closed, its terminals still running): pending, ended (the time, the quit, a lost connection), restored (Undo)
