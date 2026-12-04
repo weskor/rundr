@@ -75,7 +75,7 @@ pub fn definition(d: &Default, now: Ms) -> Definition {
         directory: None,
         session_id: None,
         tz: "UTC".to_owned(),
-        mode: Mode::Wait,
+        mode: Mode::Hold,
         catch_up: true,
         max_runs: None,
         wait_turn: false,

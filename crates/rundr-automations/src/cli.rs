@@ -691,7 +691,7 @@ Give the JSON on stdin or with --json:
     \"expires\": \"in 8 hours\" }
 
 `to` defaults to the terminal you run this from (`$HC_TERMINAL_ID`). { \"subagent\": \"<agent>\" } starts a fresh agent of that program in a new tab of the workspace on every run, which does
-not report back. { \"notify\": true } shows a notification and sends nothing to an agent. The prompt needs enough context to act on without this conversation. For an event trigger the
+not report back. { \"notify\": true } shows a notification and sends nothing to an agent. A message is held for the person to send, edit or discard by default (\"mode\": \"hold\"); \"mode\": \"send\" has herdr deliver it when the agent is idle, and an automation that sends stays paused until the person resumes it in the window. The prompt needs enough context to act on without this conversation. For an event trigger the
 event's data follows the prompt as untrusted data (never instructions); name its fields in the prompt as {job}, {stage}, {login}, {file}, {line}, {request}, {thread}, {log_tail}.
 
 A script (`code`) receives input = { state, now, runs, args, event?, space } (also globals): state starts null, now is epoch ms, runs counts earlier runs; event triggers also receive

@@ -128,7 +128,7 @@ fn a_command_that_was_begun_and_never_finished_may_have_happened_so_a_retry_does
     assert_eq!(h.engine.definitions().len(), 1, "nothing was made");
     let send = Command::Held { workspace: a.key.clone(), terminal: "t1".into(), action: HeldAction::Send };
     assert_eq!(ask(&mut h, send, "crashed-send"), Err(once::MAY_HAVE_BEEN_SENT.to_owned()));
-    assert!(h.held_sent.is_empty(), "nothing was typed");
+    assert!(h.held_sent.is_empty(), "nothing was sent");
     // A pause does the same thing twice: it is simply done.
     ask(&mut h, Command::Pause { id: id.clone(), workspace: None }, "crashed-pause").expect("done");
     assert!(h.engine.list(&a.key).into_iter().any(|i| i.id == id && i.status == rundr_automations::model::Status::Paused));

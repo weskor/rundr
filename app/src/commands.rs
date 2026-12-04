@@ -85,7 +85,7 @@ const COMMANDS: &[Command] = &[
     cmd("automations.resume_all", &[], "Turn the master switch back on: every automation that was active runs again."),
     cmd("automations.start_engine", &[], "Start the automation engine, the process that runs the automations whether or not this window is open (a terminal in herdr-core), or hand over to this build if an older one runs. It never starts herdr-core."),
     cmd("automations.why", &[], "Show what rundr sees in the terminal that has the keyboard: whether it is an agent, its last status report, what its screen says and whether rundr would send to it now. The window's own `rundr automation why`."),
-    cmd("automations.held_send", &[], "Send the message an automation holds for the terminal that has the keyboard (wait mode: nothing was typed). Everything held for it goes together as one message; a blocked agent refuses it."),
+    cmd("automations.held_send", &[], "Send the message an automation holds for the terminal that has the keyboard (Hold for me: nothing was sent). Everything held for it goes together as one message; a blocked agent refuses it."),
     cmd("automations.held_edit", &[], "Edit the message an automation holds for the terminal that has the keyboard in a small dialog; nothing is sent until the dialog's Send."),
     cmd("automations.held_discard", &[], "Discard the message an automation holds for the terminal that has the keyboard; the history says it was discarded."),
     cmd("app.machines", &[], "Show the machines the core knows and whether they are connected."),

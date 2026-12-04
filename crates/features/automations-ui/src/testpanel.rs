@@ -1,5 +1,5 @@
-//! The Test panel: pick a sample event (one per kind, and "Last real event" from the history), see what the script returned, the exact line that would be typed (the untrusted block visibly set
-//! apart), where it would go and whether Enter would be pressed. **Nothing is ever sent from here**: the run is `rundr_automations::preview::test`, which reads no forge, types nothing, starts
+//! The Test panel: pick a sample event (one per kind, and "Last real event" from the history), see what the script returned, what herdr will be asked to send (the untrusted block visibly set
+//! apart), where it would go and whether it would be sent or held for the person. **Nothing is ever sent from here**: the run is `rundr_automations::preview::test`, which reads no forge, sends nothing, starts
 //! nothing, notifies nobody and saves nothing; the reads a script or a template makes (the log tail, the thread) are sample text.
 
 use opencode_ui::popup::{Align, Item, Menu, MenuButton as _};
@@ -91,10 +91,10 @@ fn outcome<H: AutosView>(s: &H, k: &Kit, r: &rundr_automations::preview::Preview
                 ));
             }
             if !*notice {
-                c = c.child(block(k, "test-typed", "The exact line that would be sent", surface(k, "test-typed-text", typed, k.c.text_base)));
+                c = c.child(block(k, "test-typed", "What herdr will be asked to send", surface(k, "test-typed-text", typed, k.c.text_base)));
             }
-            let how = if *notice { "A notification is shown and a history entry is written: no agent hears it." } else if *enter { "Enter is pressed after it: the agent acts on it without you." } else { "No Enter is pressed: the line waits in the terminal for you." };
-            c = c.child(block(k, "test-where", "Where it would go", col().w_full().gap(2.0).child(text(to.clone()).font(k.ty.ui).color(k.c.text_base).wrap()).child(text(how).font(k.ty.text_xsmall).color(k.c.text_muted).wrap())));
+            let how = if *notice { "A notification is shown and a history entry is written: no agent hears it." } else if *enter { "Send: herdr delivers it when the agent is idle, and the agent acts on it without you." } else { "Hold for me: rundr keeps it until you send, edit or discard it. Nothing is sent before." };
+            c = c.child(block(k, "test-where", "Where it would go, and how", col().w_full().gap(2.0).child(text(to.clone()).font(k.ty.ui).color(k.c.text_base).wrap()).child(text(how).font(k.ty.text_xsmall).color(k.c.text_muted).wrap())));
         }
         Verdict::Nothing => c = c.child(text("The script sent nothing for this event: it would be ignored.").font(k.ty.ui).color(k.c.text_base).wrap().key("test-nothing")),
         Verdict::Skipped(why) => c = c.child(text(format!("It would not be sent: {why}")).font(k.ty.ui).color(rundr_ui::theme::status(k.dark).working).wrap().key("test-skipped")),

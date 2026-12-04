@@ -242,7 +242,7 @@ impl Draft {
         d.tz = TextEdit::new(def.tz.clone());
         d.catch_up = def.catch_up;
         d.session_id = def.session_id.clone();
-        d.enter_chosen = def.mode == Mode::Enter;
+        d.enter_chosen = def.mode == Mode::Send;
         d.wait_turn = def.wait_turn;
         d.tell_parent = def.tell_parent;
         d.expires = TextEdit::new(def.expires.clone().unwrap_or_default());
@@ -490,8 +490,8 @@ impl Draft {
                 None
             }
         };
-        if self.mode == Mode::Enter && !self.enter_chosen && matches!(self.kind, Kind::Message | Kind::Script) && self.to != Where::Notify {
-            problems.push(Problem { field: Field::Mode, text: "Press \u{201c}Press Enter\u{201d} yourself to choose it: the agent then acts without you".to_owned() });
+        if self.mode == Mode::Send && !self.enter_chosen && matches!(self.kind, Kind::Message | Kind::Script) && self.to != Where::Notify {
+            problems.push(Problem { field: Field::Mode, text: "Choose \u{201c}Send\u{201d} yourself: the agent then acts on the message without you".to_owned() });
         }
         if let Some(Action::Shell { command }) = &action
             && !self.shell_approved

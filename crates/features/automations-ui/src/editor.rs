@@ -92,22 +92,26 @@ pub fn form<H: AutosView>(s: &H, _cx: &mut Cx<H>, k: &Kit, narrow: bool) -> El {
         (None, Some(_)) => "Edit automation".to_owned(),
         (None, None) => "New automation".to_owned(),
     };
-    let about = if customising.is_some() { "This is this workspace's own version of a global automation: its instruction or script, where it goes and how. The global one stays as it is." } else { "When something happens, have an agent react. Nothing here is sent while you edit: the Test panel at the end shows exactly what would be typed." };
+    let about = if customising.is_some() { "This is this workspace's own version of a global automation: its instruction or script, where it goes and how. The global one stays as it is." } else { "When something happens, have an agent react. Nothing here is sent while you edit: the Test panel at the end shows what herdr will be asked to send, and where." };
     blocks.push(col().key("editor-header").w_full().gap(4.0).child(text(title).font(k.ty.body_medium).color(k.c.text_base).key("editor-title")).child(text(about).font(k.ty.ui).color(k.c.text_muted).wrap()));
     if customising.is_none() {
         blocks.push(heading(k, "editor-h-general", "General"));
         blocks.push(card(k, "editor-general", general(s, k, draft)));
         blocks.push(heading(k, "editor-h-when", "When"));
         blocks.push(card(k, "editor-when", when(s, k, draft)));
-        blocks.push(heading(k, "editor-h-send", "What it does"));
+        blocks.push(heading(k, "editor-h-send", "What"));
         blocks.push(card(k, "editor-send", send(s, k, draft)));
     } else {
-        blocks.push(heading(k, "editor-h-send", "What it does here"));
+        blocks.push(heading(k, "editor-h-send", "What, here"));
         blocks.push(card(k, "editor-send", send(s, k, draft)));
     }
     if draft.kind != Kind::Shell {
-        blocks.push(heading(k, "editor-h-goes", "Where it goes"));
+        blocks.push(heading(k, "editor-h-goes", "Where"));
         blocks.push(card(k, "editor-goes", goes(s, k, draft)));
+        if draft.to != Where::Notify {
+            blocks.push(heading(k, "editor-h-deliver", "How it is delivered"));
+            blocks.push(card(k, "editor-deliver", delivered(s, k, draft)));
+        }
     }
     if customising.is_none() {
         blocks.push(heading(k, "editor-h-limits", "Limits"));
@@ -303,8 +307,8 @@ fn send<H: AutosView>(s: &H, k: &Kit, d: &Draft) -> Vec<El> {
             }
         });
         let hint = match d.kind {
-            Kind::Message if d.family == Family::Event => "Types an instruction into an agent; the event follows it as data, labelled untrusted",
-            Kind::Message => "Types an instruction into an agent at the time you set",
+            Kind::Message if d.family == Family::Event => "Sends an instruction to an agent; the event follows it as data, labelled untrusted",
+            Kind::Message => "Sends an instruction to an agent at the time you set",
             Kind::Script => "A small script with no model decides whether to wake an agent, and with what text",
             Kind::Shell => "A fixed command in the workspace folder, with no model and no agent",
         };
@@ -355,7 +359,7 @@ fn instruction<H: AutosView>(s: &H, k: &Kit, d: &Draft) -> El {
     if let Some(p) = problems(s, k, Field::Instruction, "problem") {
         c = c.child(p);
     }
-    let source = if d.family == Family::Event { "Everything an event says reaches it as labelled data, never as part of this text." } else { "A timer has no event words to hold back: this text is what is typed." };
+    let source = if d.family == Family::Event { "Everything an event says reaches it as labelled data, never as part of this text." } else { "A timer has no event words to hold back: this text is what is sent." };
     stacked(k, "editor-instruction", "Instruction", &format!("What to tell the agent. {source}"), c)
 }
 
@@ -460,7 +464,7 @@ fn goes<H: AutosView>(s: &H, k: &Kit, d: &Draft) -> Vec<El> {
         Where::Fresh(_) => 1,
         Where::Notify => 2,
     };
-    let control = segments(k, "editor-to", "Where it goes", &labels, sel, |s: &mut H, i, _tx| {
+    let control = segments(k, "editor-to", "Where the message goes", &labels, sel, |s: &mut H, i, _tx| {
         let fresh = s.startable().first().map(|(key, _)| key.clone()).unwrap_or_else(|| "claude".to_owned());
         if let Some(d) = s.autos_mut().draft.as_deref_mut() {
             d.to = match i {
@@ -479,7 +483,7 @@ fn goes<H: AutosView>(s: &H, k: &Kit, d: &Draft) -> Vec<El> {
         Where::Fresh(_) => "A new agent in a new tab of the workspace each time, started the way rundr starts agents; it does not report back",
         Where::Notify => "A notification and a history entry, no agent",
     };
-    let mut rows = vec![stacked_row(s, k, "editor-to-row", "Where it goes", detail, Field::Target, control)];
+    let mut rows = vec![stacked_row(s, k, "editor-to-row", "Goes to", detail, Field::Target, control)];
     if let Where::Fresh(program) = &d.to {
         let name = s.startable().into_iter().find(|(key, _)| key == program).map_or_else(|| program.clone(), |(_, name)| name);
         let open = s.menu_open_at("editor-program");
@@ -498,40 +502,43 @@ fn goes<H: AutosView>(s: &H, k: &Kit, d: &Draft) -> Vec<El> {
         });
         rows.push(line(k, "editor-program-row", "Agent", "The program its command starts: the same command the New tab button runs for it", pick));
     }
-    if d.to != Where::Notify {
-        let sel = if d.mode == Mode::Wait { 0 } else { 1 };
-        let control = segments(k, "editor-mode", "What happens once the message is ready", &["Wait for me", "Press Enter"], sel, |s: &mut H, i, _tx| {
+    if matches!(d.to, Where::Fresh(_)) {
+        rows.push(line(k, "editor-tell-parent-row", "When it finishes", "Tell the workspace's agent when the fresh agent finishes. Off: nobody is notified.", tick(k, "editor-tell-parent-box".to_owned(), "Tell the workspace's agent", d.tell_parent, |s: &mut H| {
             if let Some(d) = s.autos_mut().draft.as_deref_mut() {
-                d.mode = if i == 0 { Mode::Wait } else { Mode::Enter };
-                // Pressing the second choice is the choice: nothing else makes an automation press Enter.
-                if i == 1 {
-                    d.enter_chosen = true;
-                }
+                d.tell_parent = !d.tell_parent;
             }
-        });
-        let detail = if d.mode == Mode::Enter { "The message is sent to the agent when it is idle, and the agent then acts on it without you." } else { "Nothing is typed. The message is held in rundr: the agent's pane says so, and you Send it, Edit it or Discard it (held messages expire after the time in Settings)." };
-        let mut c = col().w_full().gap(6.0).child(control);
-        if d.mode == Mode::Enter {
-            c = c.child(text("The message is sent and Enter is pressed for you: the agent starts working on it as soon as it arrives.").font(k.ty.text_xsmall).color(rundr_ui::theme::status(k.dark).working).wrap().key("editor-enter-warning"));
+        })));
+    }
+    rows
+}
+
+/// How the message is delivered: Hold for me (rundr keeps it until the person sends it) or Send (herdr delivers it when the agent is idle).
+fn delivered<H: AutosView>(s: &H, k: &Kit, d: &Draft) -> Vec<El> {
+    let mut rows = Vec::new();
+    let sel = if d.mode == Mode::Hold { 0 } else { 1 };
+    let control = segments(k, "editor-mode", "How the message is delivered", &[words::HOLD, words::SEND], sel, |s: &mut H, i, _tx| {
+        if let Some(d) = s.autos_mut().draft.as_deref_mut() {
+            d.mode = if i == 0 { Mode::Hold } else { Mode::Send };
+            // Choosing Send is the choice: nothing else makes an automation act without the person.
+            if i == 1 {
+                d.enter_chosen = true;
+            }
         }
-        if let Some(p) = problems(s, k, Field::Mode, "problem") {
-            c = c.child(p);
-        }
-        rows.push(stacked(k, "editor-mode-row", "Mode", detail, c));
-        if d.mode == Mode::Enter {
-            rows.push(line(k, "editor-wait-turn-row", "Turn", "After the message is sent, wait for the agent's turn to end and record how it ended in the history. Nothing is retried.", tick(k, "editor-wait-turn-box".to_owned(), "Wait for the turn to end", d.wait_turn, |s: &mut H| {
-                if let Some(d) = s.autos_mut().draft.as_deref_mut() {
-                    d.wait_turn = !d.wait_turn;
-                }
-            })));
-        }
-        if matches!(d.to, Where::Fresh(_)) {
-            rows.push(line(k, "editor-tell-parent-row", "When it finishes", "Tell the workspace's agent when the fresh agent finishes. Off: nobody is notified.", tick(k, "editor-tell-parent-box".to_owned(), "Tell the workspace's agent", d.tell_parent, |s: &mut H| {
-                if let Some(d) = s.autos_mut().draft.as_deref_mut() {
-                    d.tell_parent = !d.tell_parent;
-                }
-            })));
-        }
+    });
+    let mut c = col().w_full().gap(6.0).child(control);
+    if d.mode == Mode::Send {
+        c = c.child(text("The agent starts working on the message as soon as herdr delivers it.").font(k.ty.text_xsmall).color(rundr_ui::theme::status(k.dark).working).wrap().key("editor-enter-warning"));
+    }
+    if let Some(p) = problems(s, k, Field::Mode, "problem") {
+        c = c.child(p);
+    }
+    rows.push(stacked(k, "editor-mode-row", "Delivery", &format!("{}: {}", if d.mode == Mode::Send { words::SEND } else { words::HOLD }, words::how(d.mode)), c));
+    if d.mode == Mode::Send {
+        rows.push(line(k, "editor-wait-turn-row", "Turn", "After the message is sent, wait for the agent's turn to end and record how it ended in the history. Nothing is retried.", tick(k, "editor-wait-turn-box".to_owned(), "Wait for the turn to end", d.wait_turn, |s: &mut H| {
+            if let Some(d) = s.autos_mut().draft.as_deref_mut() {
+                d.wait_turn = !d.wait_turn;
+            }
+        })));
     }
     rows
 }

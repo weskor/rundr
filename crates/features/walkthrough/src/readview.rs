@@ -263,7 +263,7 @@ fn questions<H: WalkHost>(v: &CV<H>, p: &Pal, step: &Step, cursor: Option<Stop>)
                 .hover_motion(INSTANT, INSTANT)
                 .role("button")
                 .label(words.clone())
-                .help("Ask the agent this: typed into its terminal when this space tells its agent, else copied")
+                .help("Ask the agent this: sent to its agent when this space tells its agent, else copied")
                 .on_press_tx(move |s: &mut H, tx: &mut Tx| {
                     s.read_cursor_to(Stop::Question(q));
                     if let Some(id) = s.change_front().map(str::to_owned) {

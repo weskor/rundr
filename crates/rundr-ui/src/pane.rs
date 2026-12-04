@@ -34,7 +34,7 @@ pub fn header(k: &Kit, id: &str, lead: El, title: &str, focused: bool, held: Opt
         .child(actions)
 }
 
-/// The strip of a message an automation holds for the agent (wait mode: nothing was typed): a warning dot and its words, always shown, then `actions` (Send, Edit, Discard: [`held_action`]).
+/// The strip of a message an automation holds for the agent (Hold for me: nothing was sent): a warning dot and its words, always shown, then `actions` (Send, Edit, Discard: [`held_action`]).
 pub fn held(k: &Kit, id: &str, words: &str, actions: Vec<El>) -> El {
     let c = &k.c;
     let dot = el().key(format!("header-dot-{id}")).size(DOT, DOT).radius(radius::round(DOT)).fill(c.warning.fg).a11y_hidden();

@@ -65,11 +65,11 @@ Your own questions are your own act and need no automation: **asking the agent a
   (<path>:<lines>): <question>`). The agent opens the lines itself; no code is pasted into the terminal. It is cleaned and cut exactly as the watcher's line is (escape sequences, control characters,
   line breaks and invisible marks out; at most 300 characters); with no question it ends in `: ` and no Enter is ever sent for it.
 - **Where it goes.** The terminals of the space that run a known agent program (`programs.rs`: the terminal reports itself as an agent), the most recently focused first: the tab in front's focused pane, the
-  panes it left, then each other tab's. One agent: it. Several: the Changes view lists them (`j` `k` `Enter`, `Escape`, or a press) and nothing is typed until you choose. None: the text is copied and the toast
+  panes it left, then each other tab's. One agent: it. Several: the Changes view lists them (`j` `k` `Enter`, `Escape`, or a press) and nothing is sent until you choose. None: the text is copied and the toast
   says "No agent in this space · question copied". Only a terminal the window has attached can be typed into, so an agent in a tab that is not in front is not chosen: if that is all the space has, the text is
   copied and the toast says "<agent> is in another tab · question copied".
 - **What is typed.** Plain text through the same input as the keyboard (`Rundr::type_into`), and **no Enter**: you press it (the old "Press Enter after it" is an automation's `mode` now). It is not held to the
-  one message a minute (that rule is the automations'), though what it types counts for that minute afterwards. It is typed only where an automation would type (the agent between turns, its empty input line on screen, two looks 400 ms apart): otherwise nothing is typed and a dialog says what rundr sees, with "Copy instead" (`docs/automations.md`). The ten quiet seconds still apply: a terminal you typed in a moment ago is not typed over; the text is
+  one message a minute (that rule is the automations'), though what it types counts for that minute afterwards. It is typed only where an automation would type (the agent between turns, its empty input line on screen, two looks 400 ms apart): otherwise nothing is sent and a dialog says what rundr sees, with "Copy instead" (`docs/automations.md`). The ten quiet seconds still apply: a terminal you typed in a moment ago is not typed over; the text is
   copied and the toast says "You typed in the agent's terminal a moment ago. · question copied".
 - **After.** A toast "Typed into Claude Code" with a "Show terminal" button that selects that terminal's tab (the Changes view goes behind it). Nothing is sent to any model by rundr and no key starts a generation.
 

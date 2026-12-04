@@ -1,5 +1,5 @@
 //! The list beside the inspector (`packages/app/src/automations/{route,view}.tsx`): Global first, then each workspace's own, each group with a quiet heading; Completed ones fold behind a
-//! disclosure. A row is a status dot, the name, the trigger in words, the scope, where it goes and how, when it last fired and, for a timer, when it is next due; on hover the row offers
+//! disclosure. A row is a status dot, the name, what it does in one sentence ("When a pipeline fails, sends to the agent in each workspace") and the one state it is in ("Active · fired 26m ago", "Waiting: …", "Held for you: 1 message"); on hover the row offers
 //! Pause or Resume, and its `⋯` menu has pause or resume, run now, duplicate, edit and delete. In a workspace's own view each global automation has its switch.
 
 use opencode_ui::odometer::odometer;
@@ -148,10 +148,17 @@ fn done_toggle<H: AutosView>(p: &Pal, group: &str, count: usize, open: bool) -> 
         .child(icon(&ic::FILL_TRIANGLE_DOWN, 14.0).color(p.icon_muted).rotate(if open { 0.0 } else { -FRAC_PI_2 }).rotate_motion(Anim::INSTANT))
 }
 
-/// The time a row's last line says: "fired 4m ago" with the number rolling (the odometer), "never fired", and for a timer "next in 2h".
-fn times(p: &Pal, r: &Row, now: i64) -> El {
+/// The status line of a row, the one state it is in: "Active · fired 4m ago" (the number rolls: the odometer), "Paused · never fired", and for a timer "· next in 2h". A message that is held or waits says that instead
+/// ([`held_line`], [`waiting_line`]).
+fn status_line(p: &Pal, r: &Row, now: i64) -> El {
     let font = ROW_SUB;
-    let mut line = row().gap(0.0).center_y().min_w(0.0);
+    let ink = match r.dot {
+        Dot::Active => p.muted,
+        Dot::Failed => p.danger,
+        Dot::Waiting => warn(p),
+        _ => p.faint,
+    };
+    let mut line = row().key("auto-status").gap(0.0).center_y().min_w(0.0).child(text(r.status.clone()).font(font).color(ink)).child(text(" \u{b7} ").font(font).color(p.faint));
     match r.last {
         Some(at) => {
             let short = words::short(at, now);
@@ -251,15 +258,17 @@ pub fn list_row<H: AutosView>(s: &H, p: &Pal, r: &Row, selected: bool, workspace
     } else {
         head = head.child(quick).child(more);
     }
-    let line = |t: String, key: &'static str| text(t).key(key).font(ROW_SUB).color(sub_ink).w_full().truncate_fade().dir(Direction::Auto);
-    let mut words = col().grow(1.0).shrink().min_w(0.0).gap(2.0).child(head).child(line(format!("{} \u{b7} {}", words::capital(&r.trigger), r.scope), "auto-when")).child(line(r.delivery.clone(), "auto-how"));
-    words = words.child(times(p, r, now));
+    // The name, then what it does in one sentence, then the one state it is in.
+    let line = |t: String, key: &'static str| text(t).key(key).font(ROW_SUB).color(sub_ink).w_full().wrap().dir(Direction::Auto);
+    let mut words = col().grow(1.0).shrink().min_w(0.0).gap(2.0).child(head).child(line(r.summary.clone(), "auto-summary"));
     if let Some(h) = &r.held {
         words = words.child(held_line::<H>(s, p, r, h));
     } else if let Some(w) = &r.waiting {
         words = words.child(waiting_line::<H>(p, r, w));
     } else if let Some(why) = r.unavailable.as_deref().filter(|w| w.starts_with("not available")) {
         words = words.child(line(words::capital(why), "auto-unavailable"));
+    } else {
+        words = words.child(status_line(p, r, now));
     }
     if workspace_view && r.is_global() {
         words = words.child(workspace_actions::<H>(p, r));
@@ -288,7 +297,7 @@ pub fn list_row<H: AutosView>(s: &H, p: &Pal, r: &Row, selected: bool, workspace
         .child(words)
 }
 
-/// A message that waits to be sent: why, in the warning ink, and what the person can do about it, by the cause ([`rundr_automations::gate::Cause::offers`]). "Deliver now" only where delivery could
+/// A message that waits to be delivered: why, in the warning ink, and what the person can do about it, by the cause ([`rundr_automations::gate::Cause::offers`]). "Deliver now" only where delivery could
 /// succeed if it were retried right now (the terminal is merely busy): it brings the workspace to the front and asks for the message at once. Where something on the terminal is in the way (it asks
 /// a question, it is blocked, rundr does not know the terminal) the row offers "Show terminal" instead, and says that the message goes by itself once the agent is idle. "Skip this event" passes it over
 /// (recorded as skipped, never delivered); "Why isn't it sending?" says what rundr sees.
@@ -313,7 +322,7 @@ fn waiting_line<H: AutosView>(p: &Pal, r: &Row, w: &Waiting) -> El {
     let why_key = key;
     buttons = buttons.child(pill(format!("auto-why-{}", r.id), "Why isn\u{2019}t it sending?", "Shows what rundr sees in the terminal and what it would do".to_owned()).on_press_tx(move |s: &mut H, tx: &mut Tx| autos_why(s, &why_key, tx)));
     let line = |t: String, key: &'static str, color| text(t).key(key).font(ROW_SUB).color(color).w_full().wrap().dir(Direction::Auto);
-    let mut words = col().key(format!("auto-waiting-{}", r.id)).w_full().gap(4.0).pt(2.0).child(line(format!("Waiting to send to {}: {}", w.workspace, w.why.words), "auto-waiting-words", warn(p)));
+    let mut words = col().key(format!("auto-waiting-{}", r.id)).w_full().gap(4.0).pt(2.0).child(line(format!("Waiting in {}: {}", w.workspace, w.why.words), "auto-waiting-words", warn(p)));
     if let Some(hint) = &w.why.hint {
         words = words.child(line(hint.clone(), "auto-waiting-hint", p.muted));
     }
@@ -324,7 +333,7 @@ fn waiting_line<H: AutosView>(p: &Pal, r: &Row, w: &Waiting) -> El {
     words.child(buttons)
 }
 
-/// A message held for the person (wait mode; nothing was typed): what it says, and what the person can do with it: Send (everything held for that terminal goes together, as one message), Edit (a small
+/// A message held for the person (Hold for me; nothing was sent): what it says, and what the person can do with it: Send (everything held for that terminal goes together, as one message), Edit (a small
 /// dialog with the text first) and Discard (recorded). While it is being sent there are no buttons; when the send failed the reason is shown and the message is kept.
 fn held_line<H: AutosView>(s: &H, p: &Pal, r: &Row, h: &Held) -> El {
     let pill = |key: String, label: &'static str, tip: String| {
@@ -334,9 +343,9 @@ fn held_line<H: AutosView>(s: &H, p: &Pal, r: &Row, h: &Held) -> El {
     // The instruction as it reads (its `[field]` references put as the values of the data block that follows them); the block itself is not repeated here: the Edit dialog has the whole text.
     let (instruction, has_data) = rundr_automations::prompt::reading(&h.text);
     let shown: String = if instruction.chars().count() > 240 { format!("{}\u{2026}", instruction.chars().take(240).collect::<String>()) } else { instruction };
-    let shown = if has_data { format!("{shown} (and the event\u{2019}s data)") } else { shown };
-    let more = if h.count > 1 { format!(" ({} messages, sent together as one)", h.count) } else { String::new() };
-    let mut words = col().key(format!("auto-held-{}", r.id)).w_full().gap(4.0).pt(2.0).child(line(format!("Waiting for you in {}: a message for the agent{more}", h.workspace_name), "auto-held-words", warn(p))).child(line(format!("\u{201c}{shown}\u{201d}"), "auto-held-text", p.muted));
+
+    let count = if h.count > 1 { format!("{} messages, sent together as one", h.count) } else { "1 message".to_owned() };
+    let mut words = col().key(format!("auto-held-{}", r.id)).w_full().gap(4.0).pt(2.0).child(line(format!("Held for you in {}: {count}", h.workspace_name), "auto-held-words", warn(p))).child(line(if has_data { format!("\u{201c}{shown}\u{201d} and the event\u{2019}s data") } else { format!("\u{201c}{shown}\u{201d}") }, "auto-held-text", p.muted));
     if let Some(why) = &h.failure {
         words = words.child(line(format!("Not sent: {why}"), "auto-held-failed", p.danger));
     }

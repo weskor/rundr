@@ -13,7 +13,7 @@
 //! * **Text is one plain line** ([`typed_text`]): the core pastes what it is given and takes nothing out of it but the paste end, so every control character, line break and escape is removed here, from
 //!   every part of it (the instruction, an event's fields, a script's `send.prompt`, what a forge says).
 //! * **Messages join**: what waits for the same terminal when its moment comes is sent as one message (legacy one-liners of one request are worded as before: `a; b`).
-//! * **Wait mode sends nothing** (`enter: false`): the message is handed to the engine to be *held* for the person ([`Effect::Hold`], [`crate::held`]); it is accepted (the run is committed) as held.
+//! * **Hold for me sends nothing** (`enter: false`): the message is handed to the engine to be *held* for the person ([`Effect::Hold`], [`crate::held`]); it is accepted (the run is committed) as held.
 //! * **Nothing is dropped.** A message that cannot be sent (the terminal's machine is not connected, the core is not, there is no agent, the agent is not at rest, the core refused) waits, and says why
 //!   (`not available on vps: the connection dropped`); the run machine pauses the automation with that reason after [`crate::run::UNDELIVERABLE_AFTER`]. A call that failed is tried again after
 //!   [`RETRY_AFTER`], a refusal after [`SCREEN_RETRY`]. A workspace that is not in front is not one of those reasons.
@@ -169,9 +169,9 @@ pub enum Effect {
     Read { terminal: String },
     /// `terminal.send` `text` to `terminal`, never with `force`, for these tickets; answer with [`Event::Sent`]. `at`: `idle` goes with `if: "idle"`, `done` with no `if` (the core has none for it).
     Send { terminal: String, text: String, tickets: Vec<u64>, at: Rest },
-    /// Start a fresh agent of `program` in a new tab of the workspace and answer with [`Event::Started`]. `task`: its first message (the run sends it); none: start it bare (wait mode).
+    /// Start a fresh agent of `program` in a new tab of the workspace and answer with [`Event::Started`]. `task`: its first message (the run sends it); none: start it bare (Hold for me).
     Spawn { ticket: u64, program: String, tell_parent: bool, task: Option<String> },
-    /// Hold this message for the person, for `terminal` (wait mode): nothing is typed.
+    /// Hold this message for the person, for `terminal` (Hold for me): nothing is sent.
     Hold { ticket: u64, terminal: String, text: String, clause: Option<(String, String)> },
     /// Show a notification.
     Notify { ticket: u64, title: String, text: String, bad: bool },
@@ -371,7 +371,7 @@ fn settle(memory: Memory, offers: Vec<Offer>, previous: Option<Why>, now: Ms, vi
                     continue;
                 };
                 if !offer.enter {
-                    // Wait mode: nothing is sent. The message is held for the person, for this terminal, whatever it is doing.
+                    // Hold for me: nothing is sent. The message is held for the person, for this terminal, whatever it is doing.
                     effects.push(Effect::Hold { ticket: offer.ticket, terminal: address, text: offer.text.clone(), clause: offer.clause.clone() });
                     effects.push(Effect::Accepted { ticket: offer.ticket, summary: "Held for you".to_owned(), delivered: None });
                     continue;
@@ -600,7 +600,7 @@ fn started(memory: Memory, offer: Offer, rest: Vec<Offer>, spawned: Spawned, now
     memory.told = Some(now);
     let Spawned { address, first } = spawned;
     if !offer.enter {
-        // Wait mode: the agent is up and bare; its message is held for the person.
+        // Hold for me: the agent is up and bare; its message is held for the person.
         let mut effects = vec![Effect::Hold { ticket: offer.ticket, terminal: address, text: offer.text.clone(), clause: offer.clause.clone() }, Effect::Accepted { ticket: offer.ticket, summary: summary_of(&offer), delivered: None }];
         if rest.is_empty() {
             return (State::Open(memory), effects);

@@ -1,4 +1,4 @@
-//! The messages held for the person (wait mode): one [`held::State`] per terminal that has some, kept in the workspace's state file so a restart does not lose them, and settled into the history
+//! The messages held for the person (Hold for me): one [`held::State`] per terminal that has some, kept in the workspace's state file so a restart does not lose them, and settled into the history
 //! with what became of each (sent, discarded, expired, failed). The window shows them (the pane's header, the workspace's row, a toast, the Automations page) and the person's Send, Edit and
 //! Discard come back as [`Input::Held`](super::Input::Held).
 
@@ -74,7 +74,7 @@ const UNSTARTED_WAIT: Ms = 120_000;
 const CLOSED_WHILE_SENDING: &str = "rundr was closed while it was being sent: look at the terminal before sending it again";
 
 impl Engine {
-    /// Every workspace's messages held for the person by automations (wait mode), oldest first.
+    /// Every workspace's messages held for the person by automations (Hold for me), oldest first.
     pub fn held(&self) -> Vec<HeldView> {
         self.holds_of(false)
     }

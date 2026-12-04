@@ -1,7 +1,7 @@
 //! The transition table of the held machine, one block per state and one outcome per event in the order `every_state_meets_every_event` lists them (the comment says which). `ignored`: the state stays and nothing is asked. Written from what `step` does and read by hand.
 //!
 //! The person's own queue is in the same table: `queued-two` (their messages wait for the agent), `queued-behind-automation` (an automation's message that waits for them does not hold their messages up), `checking` (the
-//! screen of an agent found at rest is being looked at), `editing-one` (one queued message is in the dialog) and `sending-queued` (the queue's own delivery: a refusal puts the message back, nothing is typed).
+//! screen of an agent found at rest is being looked at), `editing-one` (one queued message is in the dialog) and `sending-queued` (the queue's own delivery: a refusal puts the message back, nothing is sent).
 
 pub const I: &str = "ignored";
 

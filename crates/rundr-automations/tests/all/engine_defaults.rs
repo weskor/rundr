@@ -1,4 +1,4 @@
-//! The shipped automations, end to end through the engine with fakes: an event comes in, the exact text is held for the person (wait mode, the default) or sent (enter mode), or nothing is, or the
+//! The shipped automations, end to end through the engine with fakes: an event comes in, the exact text is held for the person (Hold for me, the default) or sent (Send), or nothing is, or the
 //! automation pauses with its reason.
 
 use crate::common;
@@ -16,7 +16,7 @@ fn resume(h: &mut Harness, key: &str) {
     h.run(out);
 }
 
-/// A default, resumed, as it ships: wait mode.
+/// A default, resumed, as it ships: Hold for me.
 fn setup(key: &str) -> (Harness, rundr_automations::workspace::Workspace) {
     let mut h = Harness::new();
     let a = ws("alpha");
@@ -30,7 +30,7 @@ fn setup(key: &str) -> (Harness, rundr_automations::workspace::Workspace) {
 /// The same, with this workspace's own version of it on send mode (`terminal.send`).
 fn setup_send(key: &str) -> (Harness, rundr_automations::workspace::Workspace) {
     let (mut h, a) = setup(key);
-    let ov = rundr_automations::model::Override { automation: format!("aut_default-{key}"), workspace: a.key.clone(), disabled: false, action: None, to: None, mode: Some(Mode::Enter) };
+    let ov = rundr_automations::model::Override { automation: format!("aut_default-{key}"), workspace: a.key.clone(), disabled: false, action: None, to: None, mode: Some(Mode::Send) };
     h.engine.set_override(ov, h.now).unwrap();
     (h, a)
 }
@@ -58,7 +58,7 @@ fn the_seven_defaults_are_shipped_once_and_paused() {
         "Target branch moved \u{2192} notify",
         "Agent stopped \u{2192} notify",
     ]);
-    assert!(listed.iter().all(|i| i.mode == Mode::Wait), "new automations start on wait for me");
+    assert!(listed.iter().all(|i| i.mode == Mode::Hold), "new automations start on wait for me");
     // Paused: an event does nothing.
     h.forge(&a, vec![failed_event("unit", "test", "1")]);
     assert!(h.typed.is_empty() && h.prepared == 0);
@@ -76,7 +76,7 @@ fn pipeline_failed_holds_the_instruction_and_the_data_for_the_person_and_types_n
     let (mut h, a) = setup("pipeline-failed");
     *h.fake.log.borrow_mut() = Some("compiling\nerror: boom\nFAILED".into());
     h.forge(&a, vec![failed_event("unit", "test", "1")]);
-    assert!(h.typed.is_empty(), "wait mode: nothing is typed");
+    assert!(h.typed.is_empty(), "Hold for me: nothing is sent");
     let held = h.engine.held_in(&a.key);
     assert_eq!(held.len(), 1);
     assert_eq!(held[0].terminal, "t1");
@@ -98,7 +98,7 @@ fn sending_is_a_mode_of_the_automation() {
     h.forge(&a, vec![failed_event("unit", "test", "1")]);
     assert_eq!(h.typed.len(), 1);
     assert!(h.engine.held_in(&a.key).is_empty());
-    assert!(h.engine.definitions()[0].mode == Mode::Wait, "the global one stays as it is");
+    assert!(h.engine.definitions()[0].mode == Mode::Hold, "the global one stays as it is");
 }
 
 #[test]
@@ -205,7 +205,7 @@ fn global_automations_keep_their_own_memory_per_workspace_and_a_workspace_can_sw
     let out = h.engine.seed_defaults(h.now).unwrap();
     h.run(out);
     resume(&mut h, "pipeline-failed");
-    let send = |w: &rundr_automations::workspace::Workspace, disabled: bool| rundr_automations::model::Override { automation: "aut_default-pipeline-failed".into(), workspace: w.key.clone(), disabled, action: None, to: None, mode: Some(Mode::Enter) };
+    let send = |w: &rundr_automations::workspace::Workspace, disabled: bool| rundr_automations::model::Override { automation: "aut_default-pipeline-failed".into(), workspace: w.key.clone(), disabled, action: None, to: None, mode: Some(Mode::Send) };
     h.engine.set_override(send(&a, false), h.now).unwrap();
     h.engine.set_override(send(&b, true), h.now).unwrap();
     h.forge(&a, vec![failed_event("unit", "test", "1")]);
@@ -221,7 +221,7 @@ fn global_automations_keep_their_own_memory_per_workspace_and_a_workspace_can_sw
         disabled: false,
         action: Some(rundr_automations::model::Action::Prompt { prompt: "Beta: fix {job}.".into(), to: None }),
         to: None,
-        mode: Some(Mode::Enter),
+        mode: Some(Mode::Send),
     };
     h.engine.set_override(ov, h.now).unwrap();
     h.advance(61);
@@ -275,7 +275,7 @@ fn the_rules_of_tell_one_message_a_minute_and_messages_join() {
     assert_eq!(h.typed[1].text, "[rundr] !565: check failed: \"lint\" (stage test); check failed: \"e2e\" (stage deploy). See Overview.");
 }
 
-/// The migrated switch that did not press Enter is the wait mode that holds: the old one-liner is held, and the ones that follow queue behind it and go together when the person sends.
+/// The migrated switch that did not press Enter is the Hold for me that holds: the old one-liner is held, and the ones that follow queue behind it and go together when the person sends.
 #[test]
 fn messages_held_for_one_terminal_queue_in_order_and_go_together_as_one_when_sent() {
     let mut h = Harness::new();
@@ -285,7 +285,7 @@ fn messages_held_for_one_terminal_queue_in_order_and_go_together_as_one_when_sen
     h.run(out);
     h.forge(&a, vec![failed_event("unit", "test", "1")]);
     h.forge(&a, vec![failed_event("lint", "test", "2")]);
-    assert!(h.typed.is_empty(), "nothing is typed");
+    assert!(h.typed.is_empty(), "nothing is sent");
     let held = h.engine.held_in(&a.key);
     assert_eq!(held.len(), 1, "one terminal, one queue");
     assert_eq!(held[0].items.len(), 2);
@@ -300,7 +300,7 @@ fn a_terminal_that_cannot_be_reached_waits_and_says_so_and_is_reached_when_it_ca
     let (mut h, a) = setup_send("pipeline-failed");
     h.views.insert(a.key.clone(), View { agents: vec![Reach { address: "t1".into(), name: "Claude Code".into(), ready: Err(Why::new(Cause::Away, "not available on vps: the connection dropped")) }], default: Some("t1".into()), ..View::default() });
     h.forge(&a, vec![failed_event("unit", "test", "1")]);
-    assert!(h.typed.is_empty(), "nothing is dropped, and nothing is typed");
+    assert!(h.typed.is_empty(), "nothing is dropped, and nothing is sent");
     let i = info(&h, &a, "pipeline-failed");
     assert_eq!((i.last_output.as_deref(), i.run_count, i.status), (Some("waiting: not available on vps: the connection dropped"), 0, Status::Active));
     assert_eq!(i.waiting.as_deref(), Some("not available on vps: the connection dropped"), "the list says what it waits for");
@@ -349,3 +349,14 @@ fn typing_that_fails_saves_nothing_and_is_tried_again() {
     assert_eq!(info(&h, &a, "pipeline-failed").run_count, 1);
 }
 
+
+#[test]
+fn the_two_ways_to_deliver_are_read_by_their_old_and_new_names_and_written_as_the_old_ones() {
+    for (word, mode) in [("wait", Mode::Hold), ("hold", Mode::Hold), ("enter", Mode::Send), ("send", Mode::Send)] {
+        let read: Mode = serde_json::from_value(serde_json::json!(word)).unwrap_or_else(|e| panic!("{word}: {e}"));
+        assert_eq!(read, mode, "{word}");
+    }
+    // What is written stays what an older build reads, so a store shared with one (an engine asked to hand over) still loads.
+    assert_eq!(serde_json::to_value(Mode::Hold).unwrap(), serde_json::json!("wait"));
+    assert_eq!(serde_json::to_value(Mode::Send).unwrap(), serde_json::json!("enter"));
+}

@@ -1103,7 +1103,7 @@ impl Rundr {
             }
             "automations.held_send" | "automations.held_edit" | "automations.held_discard" => {
                 let held = self.focused_address().and_then(|address| self.automations.as_ref()?.client.held_for(&address));
-                let Some(held) = held else { return self.toast("Nothing is held for this terminal", "An automation in wait mode holds its message for the agent; none has one for the terminal that has the keyboard", false, None) };
+                let Some(held) = held else { return self.toast("Nothing is held for this terminal", "An automation that holds for you keeps its message for the agent; none has one for the terminal that has the keyboard", false, None) };
                 match name {
                     "automations.held_send" => rundr_feature_automations_ui::autos_held_send(self, &held.workspace, &held.terminal),
                     "automations.held_edit" => rundr_feature_automations_ui::autos_held_edit(self, &held.workspace, &held.terminal, tx),

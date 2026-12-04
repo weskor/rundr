@@ -90,7 +90,7 @@ impl Engine {
                 directory: Some(tell.workspace.directory.clone()),
                 session_id: None,
                 tz: "UTC".to_owned(),
-                mode: if tell.enter { Mode::Enter } else { Mode::Wait },
+                mode: if tell.enter { Mode::Send } else { Mode::Hold },
                 catch_up: true,
                 max_runs: None,
                 wait_turn: false,

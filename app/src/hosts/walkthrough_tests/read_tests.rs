@@ -111,7 +111,7 @@ fn a_question_is_copied_with_a_toast_where_the_space_has_no_agent_and_typed_wher
     let mut tx = Tx::default();
     s.read_ask("sp1", Some(0), &mut tx);
     assert_eq!(toast_titles(&mut s).first().map(|t| t.0.as_str()), Some("No agent in this space \u{b7} question copied"));
-    assert_eq!(typed(&mut s), None, "nothing was typed anywhere");
+    assert_eq!(typed(&mut s), None, "nothing was sent anywhere");
     // A terminal that is not an agent is none either.
     s.live.insert("t1".to_owned(), serde_json::json!({ "title": "t1", "program": { "name": "zsh", "key": "zsh", "shell": true, "agent": false } }));
     s.read_ask("sp1", Some(1), &mut tx);

@@ -288,7 +288,7 @@ impl Rundr {
         } else if run.outcome != Outcome::Fired && run.outcome != Outcome::Late {
             return false;
         } else if run.held && run.output.starts_with("Held for you") {
-            (format!("An automation has a message for an agent in {wname}"), format!("\u{201c}{name}\u{201d}: nothing was typed. Send it, edit it or discard it."), run.to.clone())
+            (format!("An automation has a message for an agent in {wname}"), format!("\u{201c}{name}\u{201d}: held for you. Send it, edit it or discard it."), run.to.clone())
         } else if run.output.starts_with("Started ") {
             (format!("Automation started an agent in {wname}"), format!("\u{201c}{name}\u{201d}: {}", run.output.to_lowercase()), run.to.clone())
         } else if run.delivered.is_some() && !run.held {

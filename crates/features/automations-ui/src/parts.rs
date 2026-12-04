@@ -245,6 +245,104 @@ pub fn more_button(p: &Pal, key: &str, open: bool) -> El {
         .child(icon(&ic::OUTLINE_DOTS, 16.0).color(p.icon))
 }
 
+/// A template split into its words and its data references: `{job}` is a field (shaped as [`rundr_automations::prompt::braces`] reads one), everything else is prose.
+fn pieces(template: &str) -> Vec<(bool, String)> {
+    let mut out: Vec<(bool, String)> = Vec::new();
+    let mut rest = template;
+    while let Some(open) = rest.find('{') {
+        let after = &rest[open + 1..];
+        let field = after.find('}').map(|end| &after[..end]).filter(|n| n.bytes().next().is_some_and(|c| c.is_ascii_alphabetic() || c == b'_') && n.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_'));
+        match field {
+            Some(name) => {
+                out.push((false, rest[..open].to_owned()));
+                out.push((true, name.to_owned()));
+                rest = &after[name.len() + 1..];
+            }
+            None => {
+                out.push((false, rest[..=open].to_owned()));
+                rest = after;
+            }
+        }
+    }
+    out.push((false, rest.to_owned()));
+    out
+}
+
+/// The message of an automation as a surface (the same card as [`code_card`], with its copy button): the template's words as prose and each data reference (`{job}`, `{request}`) as a chip, so what is the
+/// automation's own text and what is the event's data can be told apart. Long templates fold as code does.
+pub fn message_card<H: AutosView>(s: &H, p: &Pal, slot: &str, template: &str) -> El {
+    let lines = template.lines().count();
+    let long = lines > FOLD_LINES;
+    let open = s.autos().open_folds.contains(slot);
+    let mut flow = col().key(format!("{slot}-text")).w_full().gap(2.0);
+    for (n, line) in template.split('\n').enumerate() {
+        let mut line_row = row().key(format!("{slot}-line-{n}")).w_full().flex_wrap().center_y().gap(4.0);
+        // Words and chips are laid out as a wrapping row; punctuation that touches a chip stays with it (`{job}:` is one unit).
+        let mut group: Vec<El> = Vec::new();
+        let flush = |group: &mut Vec<El>, line_row: El| -> El {
+            if group.is_empty() {
+                return line_row;
+            }
+            line_row.child(row().gap(0.0).center_y().children(std::mem::take(group)))
+        };
+        for (is_field, piece) in pieces(line) {
+            if is_field {
+                group.push(row().px(6.0).h(20.0).radius(rundr_ui::tokens::radius::SMALL).center().fill(p.layer2).edge(p.border).child(text(piece).font(META).color(p.text)));
+                continue;
+            }
+            let leading = piece.starts_with(char::is_whitespace);
+            let trailing = piece.ends_with(char::is_whitespace);
+            let tokens: Vec<&str> = piece.split_whitespace().collect();
+            if tokens.is_empty() {
+                line_row = flush(&mut group, line_row);
+                continue;
+            }
+            for (i, word) in tokens.iter().enumerate() {
+                if i > 0 || leading {
+                    line_row = flush(&mut group, line_row);
+                }
+                group.push(text((*word).to_owned()).font(BODY).color(p.text));
+            }
+            if trailing {
+                line_row = flush(&mut group, line_row);
+            }
+        }
+        line_row = flush(&mut group, line_row);
+        flow = flow.child(line_row);
+    }
+    if long && !open {
+        flow = flow.max_h(FOLD_LINES as f32 * BODY.line_px()).clip_fade(0.0, 0.0, 0.0, 24.0);
+    }
+    let mut main = col().grow(1.0).shrink().min_w(0.0).pl(6.0).pt(2.0).pb(2.0).child(flow);
+    if long {
+        let key = slot.to_owned();
+        let label = if open { "Show less" } else { "Read more" };
+        main = main.child(
+            row()
+                .key("fold-toggle")
+                .role("button")
+                .reach()
+                .label(label)
+                .expanded(open)
+                .self_start()
+                .h(24.0)
+                .mt(4.0)
+                .gap(2.0)
+                .center_y().radius(rundr_ui::tokens::radius::SMALL)
+                .hover(p.hover)
+                .on_press_tx(move |s: &mut H, tx: &mut Tx| {
+                    tx.instant();
+                    if !s.autos_mut().open_folds.remove(&key) {
+                        s.autos_mut().open_folds.insert(key.clone());
+                    }
+                })
+                .child(text(label).font(BODY_MED).color(p.muted))
+                .child(icon(&ic::CHEVRON_DOWN, 16.0).color(p.icon_muted).rotate(if open { std::f32::consts::PI } else { 0.0 })),
+        );
+    }
+    row().key(slot.to_owned()).w_full().items_start().gap(8.0).padding(8.0).radius(rundr_ui::tokens::radius::CONTROL).fill(p.layer1).box_shadow(rundr_ui::tokens::elevation::ring_in(p.border_muted)).child(main).child(copy_button(s, p, slot, template))
+}
+
 /// A small pill of words (a chip): `layer2`, 4 pt corners.
 pub fn chip(p: &Pal, words: &str) -> El {
     row().px(6.0).h(18.0).radius(rundr_ui::tokens::radius::SMALL).center().fill(p.layer2).child(text(words.to_owned()).font(ROW_SUB).color(p.muted))

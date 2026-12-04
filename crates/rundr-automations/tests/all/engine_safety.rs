@@ -1,5 +1,5 @@
 //! Sending on the person's behalf, end to end with fakes: an unattended send goes only to an agent the core says is idle (never a blocked, busy, never-reporting or non-agent terminal), never past a
-//! screen that asks, wait mode sends nothing and holds the message until the person sends it, and nothing in any field can submit or carry a control character.
+//! screen that asks, Hold for me sends nothing and holds the message until the person sends it, and nothing in any field can submit or carry a control character.
 
 use crate::common;
 
@@ -199,12 +199,12 @@ fn a_call_that_failed_commits_nothing_and_is_tried_again() {
     assert_eq!(info(&h, &a, &id).run_count, 1);
 }
 
-/// Wait mode sends nothing, reads nothing and holds the message for the terminal it would have gone to, until the person says Send.
+/// Hold for me sends nothing, reads nothing and holds the message for the terminal it would have gone to, until the person says Send.
 #[test]
 fn wait_mode_sends_nothing_until_the_person_sends_it() {
     let (mut h, a, id) = setup("wait", "Fix {job}.");
     fail(&mut h, &a, "e1");
-    assert!(h.typed.is_empty(), "nothing is typed");
+    assert!(h.typed.is_empty(), "nothing is sent");
     assert_eq!(h.held(&a).iter().map(|(t, _)| t.as_str()).collect::<Vec<_>>(), ["t1"]);
     let held_text = h.held(&a)[0].1.clone();
     assert!(held_text.starts_with("Fix [job]. External forge event"), "{held_text}");

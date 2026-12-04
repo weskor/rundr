@@ -1,6 +1,6 @@
 //! The Test panel's engine: what one run of an automation would do for an event, **without doing it**. It runs the same preparation a real run does ([`crate::work::prepare`]: the
 //! confined script, or the template with its fields and its data block) over a [`Sample`] context whose reads (the job's log, the thread, the request) are fixed example text, so
-//! nothing is read from a forge and nothing is typed, started, notified or saved. The result says what would be typed, where it would go, what the script returned and what state it
+//! nothing is read from a forge and nothing is sent, started, notified or saved. The result says what would be typed, where it would go, what the script returned and what state it
 //! would keep.
 
 use std::rc::Rc;
@@ -73,7 +73,7 @@ pub enum Verdict {
         to: String,
         /// Whether Enter would be pressed after it.
         enter: bool,
-        /// A notification, not a message: nothing is typed anywhere.
+        /// A notification, not a message: nothing is sent anywhere.
         notice: bool,
     },
     /// The script decided to send nothing (an event it ignores).
@@ -146,7 +146,7 @@ pub fn test(t: Test<'_>) -> Preview {
                         Some((before, after)) => (before.to_owned(), Some(format!("External {after}"))),
                         None => (out.text.clone(), None),
                     };
-                    Verdict::Sends { typed: flatten(&out.text), to: destination(&dest, t.creator), enter: begin.mode == Mode::Enter && !notice, instruction, block, notice }
+                    Verdict::Sends { typed: flatten(&out.text), to: destination(&dest, t.creator), enter: begin.mode == Mode::Send && !notice, instruction, block, notice }
                 }
             };
             Preview { verdict, state: p.state, done: p.done, logs: p.logs }

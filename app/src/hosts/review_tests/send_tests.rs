@@ -581,6 +581,6 @@ fn a_send_that_was_not_typed_has_cancel_on_the_keyboard_and_offers_type_anyway_o
         assert_eq!(focused(&rt).as_deref(), Some("send-refused-cancel"), "{name}: Cancel has the keyboard, so Enter types nothing");
         press(&mut rt, Key::Enter, Mods::default());
         assert!(element(&rt, "send-refused-body").is_some(), "{name}: Enter on Cancel is no press: the dialog is still asking");
-        assert!(!toasts(&mut rt.state).iter().any(|t| t.title.contains("Typed")), "{name}: nothing was typed");
+        assert!(!toasts(&mut rt.state).iter().any(|t| t.title.contains("Typed")), "{name}: nothing was sent");
     }
 }

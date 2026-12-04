@@ -180,9 +180,9 @@ pub fn make(request: Request, maker: &Maker<'_>, settings: &Settings, paused: bo
     {
         return Err(format!("Directory must be an absolute path: {d}"));
     }
-    let mode = request.mode.unwrap_or(Mode::Wait);
+    let mode = request.mode.unwrap_or(Mode::Hold);
     let from_agent = matches!(maker.source, Source::Agent { .. });
-    let may_activate = settings.agents_activate && !matches!(request.action, Action::Shell { .. }) && mode != Mode::Enter;
+    let may_activate = settings.agents_activate && !matches!(request.action, Action::Shell { .. }) && mode != Mode::Send;
     let status = if paused || (from_agent && !may_activate) { Status::Paused } else { Status::Active };
     let approval = (from_agent && status == Status::Paused).then(|| Approval {
         by: match &maker.source {

@@ -5,7 +5,7 @@
 //!
 //! The page is a page of the main window like Settings (`settings_page`): it opens from the sidebar's Automations row, the palette, a space's menu and the Changes Overview's `⋯` menu, and
 //! Escape or any tab or space returns. What it is doing is one machine ([`mode`]); the form is a [`draft::Draft`]; what it lists is read from the engine each frame ([`model`]); the
-//! messages held for the person (wait mode) are the engine's ([`rundr_automations::held`]); the page lists them on the rows of the automations that made them.
+//! messages held for the person (Hold for me) are the engine's ([`rundr_automations::held`]); the page lists them on the rows of the automations that made them.
 
 #![forbid(unsafe_code)]
 

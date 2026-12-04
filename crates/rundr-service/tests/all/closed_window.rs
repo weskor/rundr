@@ -12,7 +12,7 @@ use crate::common::*;
 fn a_message_for_an_idle_agent_is_one_send_with_if_idle_never_force_and_the_agent_gets_it_with_no_window() {
     let mut lab = lab();
     lab.start();
-    let id = lab.make("rundr", "Look at the job", checks_failed(), prompt("Look at {job}."), Mode::Enter);
+    let id = lab.make("rundr", "Look at the job", checks_failed(), prompt("Look at {job}."), Mode::Send);
     lab.run_now("rundr", &id, "e1");
     assert!(lab.until(8.0, |l| l.agent("t1").lock().unwrap().submitted.len() == 1), "the agent got it: {:?}", lab.said.lines());
     let calls = lab.sends();
@@ -36,7 +36,7 @@ fn an_unattended_message_is_never_sent_to_a_working_blocked_or_never_reported_ag
         let mut lab = lab();
         lab.fake.report("t1", "claude-code", word);
         lab.start();
-        let id = lab.make("rundr", "Look at the job", checks_failed(), prompt("Look at {job}."), Mode::Enter);
+        let id = lab.make("rundr", "Look at the job", checks_failed(), prompt("Look at {job}."), Mode::Send);
         lab.run_now("rundr", &id, "e1");
         lab.advance(3_000);
         lab.quiet(600);
@@ -48,14 +48,14 @@ fn an_unattended_message_is_never_sent_to_a_working_blocked_or_never_reported_ag
     lab.fake.add_terminal("t9", &["claude"], "/work/rundr", serde_json::json!({ "herdr.space": "sp1", "herdr.tab": "tab9" }));
     lab.fake.report("t1", "claude-code", "working");
     lab.start();
-    let id = lab.make("rundr", "Look", checks_failed(), prompt("Look."), Mode::Enter);
+    let id = lab.make("rundr", "Look", checks_failed(), prompt("Look."), Mode::Send);
     lab.run_now("rundr", &id, "e1");
     lab.quiet(600);
     assert!(lab.sends().is_empty(), "a terminal that never reported is not called");
     // A shell: not an agent.
     let mut lab = crate::common::lab();
     lab.start();
-    let id = lab.make("herdr-core", "Look", checks_failed(), prompt("Look."), Mode::Enter);
+    let id = lab.make("herdr-core", "Look", checks_failed(), prompt("Look."), Mode::Send);
     // herdr-core has t2 (an agent, idle) and t3 (a shell): the message goes to the agent, never the shell.
     lab.run_now("herdr-core", &id, "e1");
     assert!(lab.until(8.0, |l| !l.sends().is_empty()), "{:?}", lab.said.lines());
@@ -69,7 +69,7 @@ fn an_agent_whose_screen_asks_a_question_is_not_sent_to_even_when_its_report_say
     lab.agent("t1").lock().unwrap().asking = true;
     lab.fake.paint("t1", lab.agent("t1").lock().unwrap().paint().into_bytes());
     lab.start();
-    let id = lab.make("rundr", "Look", checks_failed(), prompt("Look at {job}."), Mode::Enter);
+    let id = lab.make("rundr", "Look", checks_failed(), prompt("Look at {job}."), Mode::Send);
     lab.run_now("rundr", &id, "e1");
     for _ in 0..4 {
         lab.advance(6_000);
@@ -87,18 +87,18 @@ fn an_agent_whose_screen_asks_a_question_is_not_sent_to_even_when_its_report_say
     assert_eq!(lab.sends().len(), 1, "answered, it goes: {:?}", lab.said.lines());
 }
 
-/// Wait mode with no window: nothing is called, the message is held in the store, the person is told by a notification, and it is sent only by their Send, without `if` and never forced.
+/// Hold for me with no window: nothing is called, the message is held in the store, the person is told by a notification, and it is sent only by their Send, without `if` and never forced.
 #[test]
 fn a_held_message_waits_for_a_person_with_the_window_closed_is_announced_and_is_sent_only_by_their_send_without_if_and_never_forced() {
     let mut lab = lab();
     lab.start();
-    let id = lab.make("rundr", "Look at the job", checks_failed(), prompt("Look at {job}."), Mode::Wait);
+    let id = lab.make("rundr", "Look at the job", checks_failed(), prompt("Look at {job}."), Mode::Hold);
     lab.run_now("rundr", &id, "e1");
     assert!(lab.until(8.0, |l| !l.store().load_state(&l.key("rundr"), "").unwrap().held.is_empty()), "held in the state file: {:?}", lab.said.lines());
     lab.advance(60_000);
     lab.quiet(300);
-    assert!(lab.sends().is_empty(), "wait mode calls the core for nothing");
-    assert!(lab.posted.all().iter().any(|(_, title, body)| title.contains("message for an agent in rundr") && body.contains("nothing was typed")), "the person is told: {:?}", lab.posted.all());
+    assert!(lab.sends().is_empty(), "Hold for me calls the core for nothing");
+    assert!(lab.posted.all().iter().any(|(_, title, body)| title.contains("message for an agent in rundr") && body.contains("held for you")), "the person is told: {:?}", lab.posted.all());
     // A day later (but inside its expiry) it is still held.
     lab.advance(3_600_000);
     lab.quiet(300);
@@ -115,7 +115,7 @@ fn a_held_message_waits_for_a_person_with_the_window_closed_is_announced_and_is_
 fn a_held_message_for_a_blocked_agent_is_refused_by_the_core_kept_and_never_forced() {
     let mut lab = lab();
     lab.start();
-    let id = lab.make("rundr", "Look", checks_failed(), prompt("Look."), Mode::Wait);
+    let id = lab.make("rundr", "Look", checks_failed(), prompt("Look."), Mode::Hold);
     lab.run_now("rundr", &id, "e1");
     assert!(lab.until(8.0, |l| !l.store().load_state(&l.key("rundr"), "").unwrap().held.is_empty()));
     lab.fake.block("t1", "claude-code", "permission");
@@ -140,7 +140,7 @@ fn a_shell_action_that_nobody_approved_is_not_run_by_the_engine() {
         directory: Some(dir.clone()),
         session_id: None,
         scope: Some(rundr_automations::model::Scope::Workspace),
-        mode: Some(Mode::Enter),
+        mode: Some(Mode::Send),
         catch_up: None,
         max_runs: None,
         wait_turn: None,
@@ -189,7 +189,7 @@ fn a_command_that_activates_approves_or_sends_needs_the_windows_session() {
     use rundr_automations::ipc::{NO_SESSION, SESSION_STALE};
     let mut lab = lab();
     lab.start();
-    let id = lab.make("rundr", "Look at the job", checks_failed(), prompt("Look at {job}."), Mode::Wait);
+    let id = lab.make("rundr", "Look at the job", checks_failed(), prompt("Look at {job}."), Mode::Hold);
     lab.run_now("rundr", &id, "e1");
     assert!(lab.until(8.0, |l| !l.store().load_state(&l.key("rundr"), "").unwrap().held.is_empty()));
     let paused = || lab.window(Command::Pause { id: id.clone(), workspace: None }).expect("a pause needs no session");

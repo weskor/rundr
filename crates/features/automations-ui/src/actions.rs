@@ -210,7 +210,7 @@ pub(crate) fn zone() -> String {
 }
 
 pub(crate) fn autos_open_editor(s: &mut dyn AutosHost, id: Option<String>) {
-    let default_mode = autos_engine(s).map_or(Mode::Wait, |e| e.settings().default_mode);
+    let default_mode = autos_engine(s).map_or(Mode::Hold, |e| e.settings().default_mode);
     let directory = s.autos().workspace.as_ref().and_then(|k| autos_engine(s)?.workspaces().into_iter().find(|w| &w.key == k).map(|w| w.directory));
     let draft = match &id {
         None => Draft::new(directory, default_mode, &zone()),
@@ -359,9 +359,9 @@ pub(crate) fn autos_pause(s: &mut dyn AutosHost, id: &str) {
     autos_send(s, calls::keys::pause(id, ws.as_deref()), Command::Pause { id: id.to_owned(), workspace: ws });
 }
 
-/// "Resume" as a person presses it: an automation that presses Enter asks first (the agent then acts without them), every other resumes at once. No key or palette command resumes one.
+/// "Resume" as a person presses it: an automation that sends asks first (the agent then acts without them), every other resumes at once. No key or palette command resumes one.
 pub fn autos_resume_ask(s: &mut dyn AutosHost, id: &str, tx: &mut Tx) {
-    let enter = autos_engine(s).is_some_and(|e| e.definitions().iter().any(|d| d.id == id && d.mode == Mode::Enter) || e.overrides().iter().any(|o| o.automation == id && o.mode == Some(Mode::Enter)));
+    let enter = autos_engine(s).is_some_and(|e| e.definitions().iter().any(|d| d.id == id && d.mode == Mode::Send) || e.overrides().iter().any(|o| o.automation == id && o.mode == Some(Mode::Send)));
     if enter {
         autos_event(s, mode::Event::AskResume { id: id.to_owned() }, tx);
     } else {
@@ -420,7 +420,7 @@ pub fn autos_ask_run(s: &mut dyn AutosHost, id: &str, tx: &mut Tx) {
     autos_event(s, mode::Event::AskRun { id: id.to_owned(), workspace }, tx);
 }
 
-/// "Deliver now" on a message that waits to be typed into a workspace's terminal: the workspace comes to the front (the page closes, and the terminal is in view when the message lands), and
+/// "Deliver now" on a message that waits to be delivered to a workspace's terminal: the workspace comes to the front (the page closes, and the terminal is in view when the message lands), and
 /// what waits there is asked for at once: the minute between messages and the wait after a failed typing no longer hold it. What the person typed in that terminal a moment ago still does.
 pub(crate) fn autos_deliver_now(s: &mut dyn AutosHost, workspace: &str, tx: &mut Tx) {
     if let Some(space) = s.auto_space(workspace) {
@@ -430,7 +430,7 @@ pub(crate) fn autos_deliver_now(s: &mut dyn AutosHost, workspace: &str, tx: &mut
     autos_send(s, calls::keys::deliver(workspace), Command::DeliverNow { workspace: workspace.to_owned() });
 }
 
-/// "Show terminal" on a message that waits because something on the terminal is in the way: the terminal that has the message waiting comes to the front, the page closes. Nothing is typed.
+/// "Show terminal" on a message that waits because something on the terminal is in the way: the terminal that has the message waiting comes to the front, the page closes. Nothing is sent.
 pub(crate) fn autos_show_terminal(s: &mut dyn AutosHost, workspace: &str, tx: &mut Tx) {
     match s.auto_waiting_terminal(workspace) {
         Some(address) => {
@@ -564,7 +564,7 @@ pub fn autos_test_samples(s: &dyn AutosHost) -> Vec<(String, Event)> {
     samples
 }
 
-/// Runs the form's automation over the picked sample, as a real run would prepare it, and keeps what it would do. Nothing is typed, started, shown or saved.
+/// Runs the form's automation over the picked sample, as a real run would prepare it, and keeps what it would do. Nothing is sent, started, shown or saved.
 pub fn autos_test(s: &mut dyn AutosHost, tx: &mut Tx) {
     let Some(d) = s.autos().draft.as_deref().cloned() else { return };
     let _ = tx;

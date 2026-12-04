@@ -63,7 +63,7 @@ impl Rundr {
         });
     }
 
-    /// The record is written: the engine is asked to hold the message (off the UI thread; its answer is [`Rundr::queued_to_agent_answered`]). Nothing is typed here.
+    /// The record is written: the engine is asked to hold the message (off the UI thread; its answer is [`Rundr::queued_to_agent_answered`]). Nothing is sent here.
     fn queued_to_agent(&mut self, q: Queued, _tx: &mut Tx) {
         let record_id = q.record.as_ref().filter(|_| q.stored).map(|r| r.id.clone());
         // One command each (a second message is not the first one's press): its own key.

@@ -23,7 +23,7 @@ pub fn dialog(s: &Rundr, p: &'static Pal) -> Vec<El> {
         .on_edit(|s: &mut Rundr| &mut s.delivery.held_edit.as_mut().expect("the dialog is open").field)
         .build(kit(p))
         .key("held-edit-input");
-    let body = col().key("held-edit-body").w_full().gap(8.0).child(input).child(text(if one { "Nothing was typed: Save keeps this message in the queue, in its place, as one line (line breaks become spaces). It is sent when the agent is idle." } else { "Nothing was typed: Send puts this in the agent\u{2019}s terminal as one line (line breaks become spaces) and presses Enter. Cancel keeps the message held." }.to_owned()).font(rune::TextStyle::new(12.0, 440.0).lh(18.0)).color(p.faint).wrap().w_full().key("held-edit-hint"));
+    let body = col().key("held-edit-body").w_full().gap(8.0).child(input).child(text(if one { "Nothing is sent yet: Save keeps this message in the queue, in its place, as one line (line breaks become spaces). It is sent when the agent is idle." } else { "Nothing is sent yet: Send hands this to herdr as one line (line breaks become spaces), which delivers it to the agent. Cancel keeps the message held." }.to_owned()).font(rune::TextStyle::new(12.0, 440.0).lh(18.0)).color(p.faint).wrap().w_full().key("held-edit-hint"));
     // Send waits for the engine's answer: the button is disabled while it is out, and the dialog says why when the engine would not take it (Send again is "Try again").
     let key = rundr_feature_automations_ui::calls::keys::held_send(&edit.terminal);
     let sending = s.autos.calls.is_pending(&key);

@@ -395,7 +395,7 @@ fn waiting_strip(k: &Kit, id: &str, address: &str) -> El {
     pane::held(k, id, "Waiting for you to finish typing in the terminal\u{2026}", vec![cancel])
 }
 
-/// The strip a pane's header draws for the messages an automation holds for its terminal (wait mode: nothing was typed): "An automation has a message for this agent", and Send, Edit and Discard. While
+/// The strip a pane's header draws for the messages an automation holds for its terminal (Hold for me: nothing was sent): "An automation has a message for this agent", and Send, Edit and Discard. While
 /// the send is in flight there are no actions; when it failed the reason is the words and Send tries again.
 fn held_strip(s: &Rundr, k: &Kit, id: &str, address: &str) -> Option<El> {
     use rundr_automations::engine::HeldPhase;

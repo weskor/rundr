@@ -19,7 +19,7 @@ fn some_null<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Value>, D:
 /// The files' schema version: a file with a newer one is read as an error, never reset.
 pub const VERSION: u32 = 2;
 
-/// The version before the core did the sending: history and state written by it hold messages that were typed into a terminal and waited there for Enter (see [`Run::previous`]).
+/// The version before the core did the sending: history and state written by it hold messages that were put in a terminal and left there unsent (see [`Run::previous`]).
 pub const TYPED_BEFORE: u32 = 2;
 
 fn is_none<T>(v: &Option<T>) -> bool {
@@ -192,15 +192,16 @@ impl Outcome {
     }
 }
 
-/// **rundr**: what a prompt does when its moment comes. New automations are `wait`.
+/// **rundr**: how a prompt is delivered when its moment comes: **Hold for me** (the default) or **Send**. The stored words are the ones older builds wrote (`wait`, `enter`); `hold` and `send` are read too.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "lowercase")]
 pub enum Mode {
-    /// Hold it for the person: nothing is typed into the terminal; the message is shown where they will see it, with Send, Edit and Discard.
+    /// Hold for me: rundr keeps the message until the person sends, edits or discards it; it is shown where they will see it, with Send, Edit and Discard.
     #[default]
-    Wait,
-    /// Send it (`terminal.send`: the core pastes it and presses Enter): the agent acts on it.
-    Enter,
+    #[serde(rename = "wait", alias = "hold")]
+    Hold,
+    /// Send: herdr-core delivers the message (`terminal.send`) when the agent is idle, and the agent acts on it without the person.
+    #[serde(rename = "enter", alias = "send")]
+    Send,
 }
 
 /// **rundr**: global (every workspace, each with its own state, cursor, counts and history) or one workspace (OpenCode's way, in `directory`).
@@ -285,7 +286,7 @@ pub struct Request {
     /// **rundr**: after a message went in, wait for the agent's turn to end and record how it ended (`terminal.wait`). No retry: only the fact.
     #[serde(default, skip_serializing_if = "is_none")]
     pub wait_turn: Option<bool>,
-    /// **rundr**: a fresh agent (`to: { subagent }`) tells this workspace's agent when it finishes (the core types a note into its parent). Off by default: nothing is typed.
+    /// **rundr**: a fresh agent (`to: { subagent }`) tells this workspace's agent when it finishes (the core types a note into its parent). Off by default: nothing is sent.
     #[serde(default, skip_serializing_if = "is_none")]
     pub tell_parent: Option<bool>,
 }
@@ -362,7 +363,7 @@ pub struct Override {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct Settings {
-    /// "Run automations": the master switch. Off: nothing runs, nothing is typed, timers wait.
+    /// "Run automations": the master switch. Off: nothing runs, nothing is sent, timers wait.
     #[serde(default = "default_true")]
     pub run: bool,
     /// "Catch up missed timers on start": a slot missed while rundr was closed runs once at the start (when its automation also says so); off: it is skipped.
@@ -371,7 +372,7 @@ pub struct Settings {
     /// How many runs each workspace's history keeps.
     #[serde(default = "default_history")]
     pub history: usize,
-    /// The mode a new automation starts with in the editor. Choosing `enter` still takes the explicit choice in the editor.
+    /// The mode a new automation starts with in the editor. Choosing Send still takes the explicit choice in the editor.
     #[serde(default)]
     pub default_mode: Mode,
     /// Logins whose comment bodies are sent to an agent. Empty by default: otherwise only "comment from <login> on <file>:<line>".
@@ -380,13 +381,13 @@ pub struct Settings {
     /// "Allow shell actions in automations".
     #[serde(default)]
     pub allow_shell: bool,
-    /// "Let agents activate their own automations": prompt and code actions only, never shell, never "press Enter".
+    /// "Let agents activate their own automations": prompt and code actions only, never shell, never one that sends.
     #[serde(default)]
     pub agents_activate: bool,
     /// How many tabs started for a fresh agent (`to: { subagent }`) may be open at once in one workspace; past it a run is skipped, with that reason.
     #[serde(default = "default_fresh_tabs")]
     pub fresh_tabs_max: usize,
-    /// How many hours a message held for the person (wait mode) is kept before it expires; it is recorded as expired.
+    /// How many hours a message held for the person (Hold for me) is kept before it expires; it is recorded as expired.
     #[serde(default = "default_held_hours")]
     pub held_hours: u64,
 }
@@ -415,7 +416,7 @@ fn default_history() -> usize {
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { run: true, catch_up: true, history: HISTORY_DEFAULT, default_mode: Mode::Wait, allowlist: Vec::new(), allow_shell: false, agents_activate: false, fresh_tabs_max: FRESH_TABS_DEFAULT, held_hours: crate::held::EXPIRES_DEFAULT_HOURS }
+        Settings { run: true, catch_up: true, history: HISTORY_DEFAULT, default_mode: Mode::Hold, allowlist: Vec::new(), allow_shell: false, agents_activate: false, fresh_tabs_max: FRESH_TABS_DEFAULT, held_hours: crate::held::EXPIRES_DEFAULT_HOURS }
     }
 }
 
@@ -536,7 +537,7 @@ pub struct WorkspaceState {
     pub name: String,
     #[serde(default)]
     pub automations: BTreeMap<String, Runtime>,
-    /// Messages held for the person, by terminal (wait mode): they survive a restart.
+    /// Messages held for the person, by terminal (Hold for me): they survive a restart.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub held: Vec<Hold>,
     /// **rundr**: the journal. A send or a start that was begun and whose answer is not yet committed, written before the call: an engine that stops between the call and its commit finds these at the
@@ -605,7 +606,7 @@ pub struct Hold {
 /// What the core said when a message went in (`terminal.send`'s answer): the status word then, whether the agent started working on it, and the turn.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Delivered {
-    /// The program's status word when the text went in; none: it never reported, and the core typed anyway.
+    /// The program's status word when the text went in; none: it never reported, and the core sent anyway.
     #[serde(default, skip_serializing_if = "is_none")]
     pub status: Option<String>,
     /// Whether the agent went `working` within a few seconds; none when it does not report.
@@ -673,7 +674,7 @@ pub struct Run {
     pub event: Option<String>,
     /// What was sent, to whom, or why nothing was.
     pub output: String,
-    /// What was typed or shown, exactly (cut to [`crate::run::HISTORY_TEXT_MAX`]).
+    /// What was sent or shown, exactly (cut to [`crate::run::HISTORY_TEXT_MAX`]).
     #[serde(default, skip_serializing_if = "is_none")]
     pub sent: Option<String>,
     #[serde(default, skip_serializing_if = "is_none")]
@@ -684,7 +685,7 @@ pub struct Run {
     /// The event's data as it was (cut by [`crate::run::HISTORY_DATA_MAX`]): what "last real event" in the Test panel replays.
     #[serde(default, skip_serializing_if = "is_none")]
     pub data: Option<Value>,
-    /// The terminal the message was typed into, when one was.
+    /// The terminal the message was sent to, when one was.
     #[serde(default, skip_serializing_if = "is_none")]
     pub to: Option<String>,
     /// **rundr**: the event was replayed on resume or start (it happened while the automation was not listening and is still true), not seen live.
@@ -696,10 +697,10 @@ pub struct Run {
     /// **rundr**: how the turn the message started ended, when the automation waits for it.
     #[serde(default, skip_serializing_if = "is_none")]
     pub turn_end: Option<TurnEnd>,
-    /// **rundr**: a message held for the person (wait mode), or what the person then did with it (`output` says which).
+    /// **rundr**: a message held for the person (Hold for me), or what the person then did with it (`output` says which).
     #[serde(default, skip_serializing_if = "is_false")]
     pub held: bool,
-    /// **rundr**: written by the version before the core did the sending: the message was typed into the terminal and waited there for Enter. Nothing acts on such a row.
+    /// **rundr**: written by the version before the core did the sending: the message was put in the terminal and left there unsent. Nothing acts on such a row.
     #[serde(default, skip_serializing_if = "is_false")]
     pub previous: bool,
 }

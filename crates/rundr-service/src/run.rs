@@ -915,7 +915,7 @@ impl Host {
             }
             Act::Held { terminal, text } => {
                 self.said("held", &format!("\"{name}\" in {wname}: held for you for {terminal}: {}", crate::log::plain(&text, 120)));
-                self.notify(Kind::Typed, &id, &format!("An automation has a message for an agent in {wname}"), &format!("\u{201c}{name}\u{201d}: nothing was typed. Send it, edit it or discard it."));
+                self.notify(Kind::Typed, &id, &format!("An automation has a message for an agent in {wname}"), &format!("\u{201c}{name}\u{201d}: held for you. Send it, edit it or discard it."));
             }
             Act::Started { program, enter, terminal } => {
                 self.said("started", &format!("\"{name}\" in {wname}: started {program} in {}", terminal.unwrap_or_else(|| "a new terminal".to_owned())));

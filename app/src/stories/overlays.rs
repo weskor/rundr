@@ -45,14 +45,14 @@ fn menu(ctx: &Ctx, _layer: &mut Vec<El>) -> El {
 }
 
 fn one_toast(s: &mut Rundr) {
-    s.toast("Typed into Claude Code", "", false, None);
+    s.toast("Sent to Claude Code", "", false, None);
     s.show_queued_toasts();
 }
 
 fn three_toasts(s: &mut Rundr) {
     s.toast("Settings saved", "", false, None);
     s.toast("Diagram source copied", "", false, None);
-    s.toast_show("Typed into Claude Code", "t1");
+    s.toast_show("Sent to Claude Code", "t1");
     s.show_queued_toasts();
 }
 

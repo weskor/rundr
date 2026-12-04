@@ -98,7 +98,7 @@ fn a_paste_that_would_run_commands_waits_and_cancel_escape_and_enter_on_cancel_p
     let (mut rt, _home) = window("pane");
     paste(&mut rt, "cd ~/work\ngit pull\n");
     assert!(paste_open(&rt) && has(&rt, "terminal-paste-dialog"), "the question is asked");
-    assert!(typed(&rt).is_empty(), "and nothing is typed while it is");
+    assert!(typed(&rt).is_empty(), "and nothing is sent while it is");
     assert_eq!(text_of(&rt, "title"), "Paste 2 lines into the terminal?");
     assert_eq!((text_of(&rt, "paste-line-0"), text_of(&rt, "paste-line-1")), ("cd ~/work".to_owned(), "git pull".to_owned()), "it shows what would run");
     assert!(rt.elements().iter().find(|e| e.key.as_deref() == Some("paste-cancel")).unwrap().focused, "Cancel is what the keyboard is on");

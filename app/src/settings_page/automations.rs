@@ -51,7 +51,7 @@ pub const ENTRIES: &[Entry<Rundr>] = &[
         section: Section::Automations,
         group: "Automations",
         title: "Default mode",
-        detail: "What a new automation starts with. Wait for me: its message is held in rundr until you send it. Pressing Enter for you is always your explicit choice in its editor",
+        detail: "What a new automation starts with. Hold for me: its message is held in rundr until you send it. Send (herdr delivers it when the agent is idle) is always your explicit choice in its editor",
         fields: &[],
         find: "automation mode enter wait hold send",
         shown: always,
@@ -62,7 +62,7 @@ pub const ENTRIES: &[Entry<Rundr>] = &[
         section: Section::Automations,
         group: "Automations",
         title: "Held messages expire after",
-        detail: "A message an automation holds for you (wait mode) that is still unsent after this long is dropped, and the history says it expired",
+        detail: "A message an automation holds for you (Hold for me) that is still unsent after this long is dropped, and the history says it expired",
         fields: &[],
         find: "automation held message expire hold wait time hours",
         shown: always,
@@ -117,7 +117,7 @@ pub const ENTRIES: &[Entry<Rundr>] = &[
         section: Section::Automations,
         group: "What automations may do",
         title: "Let agents activate their own automations",
-        detail: "An agent may create an automation and turn it on, for messages and scripts only: never a shell command, never one that presses Enter. Off: what an agent creates waits paused for you",
+        detail: "An agent may create an automation and turn it on, for messages and scripts only: never a shell command, never one that sends without you. Off: what an agent creates waits paused for you",
         fields: &[],
         find: "automation agent activate create own",
         shown: always,
@@ -170,17 +170,17 @@ fn shell(s: &Rundr, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
 }
 
 fn agents(s: &Rundr, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
-    switch(s, k, "automations-agents", "Let agents activate their own automations", "An agent may create an automation and turn it on, for messages and scripts only: never a shell command, never one that presses Enter. Off: what an agent creates waits paused for you", |a| a.agents_activate, |a| a.agents_activate = !a.agents_activate)
+    switch(s, k, "automations-agents", "Let agents activate their own automations", "An agent may create an automation and turn it on, for messages and scripts only: never a shell command, never one that sends without you. Off: what an agent creates waits paused for you", |a| a.agents_activate, |a| a.agents_activate = !a.agents_activate)
 }
 
 fn default_mode(s: &Rundr, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
     let now = rundr_feature_automations_ui::autos_settings(s).default_mode;
-    let control = SegmentedControl::new(&["Wait for me", "Press Enter"], Some(if now == Mode::Wait { 0 } else { 1 }))
+    let control = SegmentedControl::new(&[rundr_feature_automations_ui::words::HOLD, rundr_feature_automations_ui::words::SEND], Some(if now == Mode::Hold { 0 } else { 1 }))
         .label("Default mode".to_owned())
         .fit()
-        .on_pick(|s: &mut Rundr, i: usize, _tx: &mut Tx| rundr_feature_automations_ui::autos_set_settings(s, move |a| a.default_mode = if i == 0 { Mode::Wait } else { Mode::Enter }))
+        .on_pick(|s: &mut Rundr, i: usize, _tx: &mut Tx| rundr_feature_automations_ui::autos_set_settings(s, move |a| a.default_mode = if i == 0 { Mode::Hold } else { Mode::Send }))
         .build(k);
-    vec![line(k, "automations-mode", "Default mode", "What a new automation starts with. Pressing Enter for you is always your explicit choice in its editor", control)]
+    vec![line(k, "automations-mode", "Default mode", "What a new automation starts with. Send (herdr delivers it when the agent is idle) is always your explicit choice in its editor", control)]
 }
 
 /// The history sizes offered.
@@ -210,7 +210,7 @@ fn held(s: &Rundr, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
         .fit()
         .on_pick(|s: &mut Rundr, i: usize, _tx: &mut Tx| rundr_feature_automations_ui::autos_set_settings(s, move |a| a.held_hours = HELD_HOURS[i.min(HELD_HOURS.len() - 1)]))
         .build(k);
-    vec![line(k, "automations-held", "Held messages expire after", "A message an automation holds for you (wait mode) that is still unsent after this long is dropped, and the history says it expired", control)]
+    vec![line(k, "automations-held", "Held messages expire after", "A message an automation holds for you (Hold for me) that is still unsent after this long is dropped, and the history says it expired", control)]
 }
 
 /// How many tabs for a fresh agent a workspace may have open at once.

@@ -1,9 +1,9 @@
 //! The dialog a person's own send asks when it was **not sent** yet (`requests::send`): what rundr sees, in plain words, and what can be done about it. It is OpenCode's Normal dialog preset
 //! (`change::dialog`) like every confirmation: the title is what rundr sees ("Claude Code in herdr-core is asking a question", "This terminal is not a known agent", "herdr-core has no status for this
 //! terminal"), the body says that nothing was sent and why, with the text that would have gone, and the footer is Cancel (the button it opens on, so Enter sends nothing and copies nothing),
-//! "Type anyway" only where [`gate::options`] allows it for that cause, and the one filled button, "Copy instead".
+//! "Send anyway" only where [`gate::options`] allows it for that cause, and the one filled button, "Copy instead".
 //!
-//! "Type anyway" is for the cases where sending cannot answer anything: herdr-core has no status for the terminal, or it is not a known agent. Where the program asks the person something it is not drawn
+//! "Send anyway" is for the cases where sending cannot answer anything: herdr-core has no status for the terminal, or it is not a known agent. Where the program asks the person something it is not drawn
 //! and the machine would not take it; the core would refuse it as well.
 
 use rundr_automations::explicit::Answer;
@@ -48,7 +48,7 @@ pub fn dialog(s: &Rundr, p: &'static Pal) -> Vec<El> {
     );
     let mut spec = Spec::new("send-refused", title, DialogSize::Normal, Rundr::send_dismiss).body(body).own_keys().button(focusable(p, cancel(p, "send-refused-cancel", "Cancel", Rundr::send_dismiss)).autofocus());
     if asked.options.anyway {
-        spec = spec.button(focusable(p, ghost_button(p, "send-refused-anyway", "Type anyway").on_press_tx(|s: &mut Rundr, tx: &mut Tx| s.send_answer(Answer::Anyway, tx))));
+        spec = spec.button(focusable(p, ghost_button(p, "send-refused-anyway", "Send anyway").on_press_tx(|s: &mut Rundr, tx: &mut Tx| s.send_answer(Answer::Anyway, tx))));
     }
     if asked.options.copy {
         spec = spec.button(focusable(p, primary(p, "send-refused-copy", "Copy instead", |s: &mut Rundr, tx: &mut Tx| s.send_answer(Answer::Copy, tx))));

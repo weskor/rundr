@@ -76,7 +76,6 @@ pub fn build<H: AutosView>(s: &H, cx: &mut Cx<H>, k: &Kit, layer: &mut Vec<El>) 
 /// The automation engine's state, first on the page: running (since when, which build, which core), an older build, or not running and why, with the button that starts it.
 fn engine_row<H: AutosView>(s: &H, p: &Pal, k: &Kit) -> El {
     use rundr_automations::engine::live::EngineState;
-    use rundr_automations::engine::CoreFact;
     let Some(client) = autos_engine(s) else { return el().w(0.0).h(0.0) };
     let now = autos_now(s);
     let starting = s.autos().start.is_starting();
@@ -84,26 +83,35 @@ fn engine_row<H: AutosView>(s: &H, p: &Pal, k: &Kit) -> El {
     let start_button = |label: &str| Button::new(label.to_owned()).variant(ButtonVariant::Contrast).control_size(ControlSize::Small).disabled(starting).on_press_tx(|s: &mut H, tx: &mut Tx| s.engine_start(tx)).build(k).key("autos-engine-start");
     match client.engine() {
         EngineState::NotRunning(why) => {
-            let mut detail = format!("{}. Nothing is listening: automations run in their own process, in herdr-core, so they keep working when this window is closed, and none runs until it is started.", words::capital(&why.words_with(&|at| words::relative(at, now))));
+            let mut detail = format!("{}. Nothing is listening. Automations run in their own process, in herdr-core, so they keep working when this window is closed; none runs until it is started.", words::capital(&why.words_with(&|at| words::relative(at, now))));
             if let Some(f) = failure {
                 detail.push_str(&format!(" The last start failed: {f}."));
             }
             banner_row(banner(p, "autos-engine", Tone::Warning, "The automation engine is not running", &detail, vec![start_button(if starting { "Starting\u{2026}" } else { "Start the engine" })]))
         }
         EngineState::Running { older: true, version, .. } => banner_row(banner(p, "autos-engine", Tone::Warning, "The automation engine is an older version", &format!("It is {}. Restart it to run this version: the run in flight finishes first.", version.words()), vec![start_button(if starting { "Restarting\u{2026}" } else { "Restart the engine" })])),
-        EngineState::Running { since, version, pid, core, draining, .. } => {
-            let on = match core {
-                Some(CoreFact::Connected { version, .. }) => format!("herdr-core {version}"),
-                Some(CoreFact::Waiting { why, .. }) => format!("waiting for herdr-core ({why})"),
-                None => "herdr-core".to_owned(),
-            };
-            let mut words = format!("Automation engine running since {} \u{b7} {} \u{b7} pid {pid} \u{b7} {on}", words::relative(*since, now), version.words());
-            if *draining {
-                words.push_str(" \u{b7} handing over");
-            }
-            row().key("autos-engine").w_full().px(16.0).py(6.0).gap(8.0).center_y().child(parts::dot(p, model::Dot::Active)).child(text(words).key("autos-engine-fact").font(parts::META).color(p.muted).truncate_fade())
-        }
+        // Running and current: nothing to say on the page; the facts are the tooltip of the dot in the header ([`engine_facts`]).
+        EngineState::Running { .. } => el().w(0.0).h(0.0),
     }
+}
+
+/// The facts of an engine that runs as it should: since when, which build, which process, which core. `None` where the page says something else (not running, an older build).
+fn engine_facts<H: AutosView>(s: &H) -> Option<String> {
+    use rundr_automations::engine::live::EngineState;
+    use rundr_automations::engine::CoreFact;
+    let client = autos_engine(s)?;
+    let now = autos_now(s);
+    let EngineState::Running { since, version, pid, core, draining, older: false, .. } = client.engine() else { return None };
+    let on = match core {
+        Some(CoreFact::Connected { version, .. }) => format!("herdr-core {version}"),
+        Some(CoreFact::Waiting { why, .. }) => format!("waiting for herdr-core ({why})"),
+        None => "herdr-core".to_owned(),
+    };
+    let mut words = format!("Automation engine running since {} \u{b7} {} \u{b7} pid {pid} \u{b7} {on}", words::relative(*since, now), version.words());
+    if *draining {
+        words.push_str(" \u{b7} handing over");
+    }
+    Some(words)
 }
 
 fn frame(page: El, p: &Pal) -> El {
@@ -162,6 +170,9 @@ fn header<H: AutosView>(s: &H, p: &Pal, k: &Kit, narrow: bool, window: f32) -> E
         bar = bar.child(search);
     }
     let editing = matches!(s.autos().mode, State::Editing { .. } | State::Discarding { .. });
+    if let Some(facts) = engine_facts(s) {
+        bar = bar.child(row().key("autos-engine-fact").size(16.0, 16.0).center().help(facts).child(parts::dot(p, model::Dot::Active)));
+    }
     if !editing {
         bar = bar.child(button("New automation", ButtonVariant::Contrast).control_size(ControlSize::Small).on_press_tx(|s: &mut H, tx: &mut Tx| autos_event(s, mode::Event::New, tx)).build(k).key("automations-new"));
     }
@@ -185,7 +196,7 @@ fn empty<H: AutosView>(s: &H, p: &Pal, k: &Kit) -> El {
         .px(24.0)
         .gap(16.0)
         .items_center()
-        .child(col().w_full().gap(4.0).items_center().child(text("No automations yet").font(BODY_MED).color(p.text)).child(text("When something happens, have an agent react: a pipeline fails, a reviewer comments, the agent stops, a timer fires. The shipped ones arrive paused: nothing acts until you resume it.").font(BODY).color(p.muted).wrap().align(rune::Align::Center)))
+        .child(col().w_full().gap(4.0).items_center().child(text("No automations yet").font(BODY_MED).color(p.text)).child(text("An automation reacts to something (a pipeline fails, a reviewer comments, a timer fires) by sending a message to an agent, which rundr holds for you or sends when the agent is idle.").font(BODY).color(p.muted).wrap().align(rune::Align::Center)).child(text("The shipped ones are a start: they arrive paused, and nothing acts until you resume one.").font(BODY).color(p.faint).wrap().align(rune::Align::Center)))
         .child(row().gap(8.0).center_y().child(defaults).child(new));
     col().w_full().grow(1.0).min_h(0.0).center().child(inner)
 }

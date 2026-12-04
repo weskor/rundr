@@ -18,7 +18,7 @@ fn begin(action: Action, failures: u32) -> Begin {
         slot: None,
         late: false,
         action,
-        mode: Mode::Wait,
+        mode: Mode::Hold,
         to: None,
         creator: Some("t3".into()),
         state: None,
@@ -193,5 +193,5 @@ const TABLE: &[(&str, &[&str])] = &[
 
 #[allow(dead_code)]
 fn unused() -> (&'static str, Mode, Outcome) {
-    (I, Mode::Wait, Outcome::Fired)
+    (I, Mode::Hold, Outcome::Fired)
 }

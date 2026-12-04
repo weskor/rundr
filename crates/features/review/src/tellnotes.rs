@@ -45,7 +45,7 @@ pub trait TellnotesActs: ReviewHost {
         Ok(preview)
     }
 
-    /// Opens the preview of "Send notes to the agent": the exact text, where it goes, and the buttons. Nothing is typed.
+    /// Opens the preview of "Send notes to the agent": the exact text, where it goes, and the buttons. Nothing is sent.
     fn change_tell_notes_open(&mut self, single: Option<usize>) -> Result<(), String> {
         let preview = self.tell_notes_preview(single)?;
         // A second preview takes the first one's place (`overlay::machine`).

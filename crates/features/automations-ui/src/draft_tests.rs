@@ -15,7 +15,7 @@ fn text(t: &str) -> TextEdit {
 
 /// A form that is valid as it stands: a name, an instruction, the default trigger (a pipeline fails).
 fn valid() -> Draft {
-    let mut d = Draft::new(None, Mode::Wait, "UTC");
+    let mut d = Draft::new(None, Mode::Hold, "UTC");
     d.name = text("Fix it");
     d.instruction = text("Job {job} failed in {stage}. Fix it.");
     d
@@ -146,7 +146,7 @@ fn an_instruction_may_name_the_fields_of_its_events_and_no_others() {
 #[test]
 fn pressing_enter_for_the_person_needs_their_explicit_choice_in_the_form() {
     let mut d = valid();
-    d.mode = Mode::Enter;
+    d.mode = Mode::Send;
     let found = problems(&d);
     assert_eq!(found.len(), 1);
     assert_eq!(found[0].0, Field::Mode);
@@ -161,9 +161,9 @@ fn pressing_enter_for_the_person_needs_their_explicit_choice_in_the_form() {
 
 #[test]
 fn a_form_opened_on_an_automation_that_already_presses_enter_keeps_that_choice_and_a_new_one_never_has_it() {
-    assert!(!Draft::new(None, Mode::Enter, "UTC").enter_chosen, "the Settings' default mode is not a choice");
+    assert!(!Draft::new(None, Mode::Send, "UTC").enter_chosen, "the Settings' default mode is not a choice");
     let mut d = valid();
-    d.mode = Mode::Enter;
+    d.mode = Mode::Send;
     d.enter_chosen = true;
     let tmp = rundr_testkit::tmp::Tmp::new("draft-enter");
     let mut engine = rundr_automations::engine::Engine::open(rundr_automations::store::Store::open(tmp.path()), NOW, Some("UTC".to_owned()));

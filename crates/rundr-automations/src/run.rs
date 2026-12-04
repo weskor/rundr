@@ -222,7 +222,7 @@ pub fn step(state: &mut State, event: Event) -> Vec<Effect> {
                 }
                 Some(out) => {
                     let dest = dest_of(&begin, out.subagent.as_ref());
-                    let enter = begin.mode == Mode::Enter && !matches!(dest, Dest::Notify { .. });
+                    let enter = begin.mode == Mode::Send && !matches!(dest, Dest::Notify { .. });
                     let plan = Plan { state: prepared.state, done: prepared.done, logs: prepared.logs, text: out.text.clone() };
                     let effects = vec![Effect::Offer { ticket, text: out.text, clause: out.clause, enter, dest, wait_turn: begin.wait_turn }];
                     (State::Delivering { begin, ticket, plan, since: now, why: None }, effects)

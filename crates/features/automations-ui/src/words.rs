@@ -249,23 +249,60 @@ pub fn target(action: &Action, to: Option<&Target>) -> String {
     }
 }
 
-/// What happens once the message is there: "waits for you" or "presses Enter". A notification and a command have no mode.
+/// The two ways a message is delivered, by their names on the page: "Send" (herdr delivers it when the agent is idle) and "Hold for me" (rundr keeps it until the person sends it). A notification and a command have no mode.
 pub fn mode(action: &Action, to: Option<&Target>, mode: Mode) -> Option<&'static str> {
     if matches!(action, Action::Shell { .. }) || matches!(to, Some(Target::Notify { .. })) {
         return None;
     }
     Some(match mode {
-        Mode::Wait => "waits for you",
-        Mode::Enter => "presses Enter",
+        Mode::Hold => HOLD,
+        Mode::Send => SEND,
     })
 }
 
-/// "existing agent · waits for you".
+/// The name of the mode that holds a message for the person.
+pub const HOLD: &str = "Hold for me";
+/// The name of the mode that has herdr deliver it.
+pub const SEND: &str = "Send";
+
+/// What a mode means, in one sentence (the editor, the inspector and the Settings row say it the same way).
+pub fn how(mode: Mode) -> &'static str {
+    match mode {
+        Mode::Send => "herdr delivers the message when the agent is idle, and the agent acts on it without you.",
+        Mode::Hold => "rundr keeps the message until you send, edit or discard it. Nothing reaches the agent before.",
+    }
+}
+
+/// "existing agent · Hold for me".
 pub fn delivery(action: &Action, to: Option<&Target>, m: Mode) -> String {
     match mode(action, to, m) {
         Some(m) => format!("{} \u{b7} {m}", target(action, to)),
         None => target(action, to),
     }
+}
+
+/// What an automation does, in one sentence, as the list says it: "When a pipeline fails, sends to the agent in each workspace" / "Weekdays at 09:00, holds a message for you in each workspace".
+/// `trigger` is [`trigger`]'s words; `place` is where it works ("in each workspace", "in alpha").
+pub fn summary(trigger: &str, action: &Action, to: Option<&Target>, m: Mode, place: &str) -> String {
+    let lead = capital(trigger);
+    // "sends to the agent" / "holds a message for you", with `may` the same before a script's possible send ("may send to the agent").
+    let deliver = |may: bool| -> String {
+        let (sends, holds) = if may { ("send to", "hold a message for you") } else { ("sends to", "holds a message for you") };
+        match (to, m) {
+            (Some(Target::Notify { .. }), _) => if may { "show a notification" } else { "shows a notification" }.to_owned(),
+            (Some(Target::Subagent { subagent }), Mode::Send) => format!("{} a fresh {subagent} agent and {sends} it", if may { "start" } else { "starts" }),
+            (Some(Target::Subagent { subagent }), Mode::Hold) => format!("{} a fresh {subagent} agent and {holds}", if may { "start" } else { "starts" }),
+            (Some(Target::Session { session }), Mode::Send) => format!("{sends} the agent in {session}"),
+            (_, Mode::Send) => format!("{sends} the agent"),
+            (_, Mode::Hold) => holds.to_owned(),
+        }
+    };
+    let what = match action {
+        Action::Prompt { .. } => deliver(false),
+        Action::Code { .. } => format!("runs a script that may {}", deliver(true)),
+        Action::Shell { .. } => "runs a command".to_owned(),
+    };
+    format!("{lead}, {what} {place}")
 }
 
 /// "all workspaces · off in 2", or the workspace's name.
@@ -277,16 +314,16 @@ pub fn scope(scope: Scope, name: &str, off_in: usize) -> String {
     }
 }
 
-/// What an action is, for its section's heading line: OpenCode's "Sends a prompt to …", "Runs a script and messages the session if it returns send", "Runs a shell command".
+/// What an action does and where it goes, for its section's first line: "Goes to the agent terminal that already runs in the workspace", "Runs a shell command".
 pub fn does(action: &Action, to: Option<&Target>) -> String {
     match action {
         Action::Prompt { .. } => match to {
             Some(Target::Notify { .. }) => "Shows a notification with this text. No agent is woken.".to_owned(),
-            Some(Target::Subagent { subagent }) => format!("Sends a prompt to a new {subagent} agent in a new tab"),
-            Some(Target::Session { session }) => format!("Sends a prompt to the agent terminal {session}"),
-            None => "Sends a prompt to the agent terminal that already runs in the workspace".to_owned(),
+            Some(Target::Subagent { subagent }) => format!("Goes to a new {subagent} agent, started in a new tab of the workspace each time"),
+            Some(Target::Session { session }) => format!("Goes to the agent terminal {session}"),
+            None => "Goes to the agent terminal that already runs in the workspace".to_owned(),
         },
-        Action::Code { .. } => "Runs a script and messages the agent if it returns send".to_owned(),
+        Action::Code { .. } => "Runs a script; what it returns goes to the agent".to_owned(),
         Action::Shell { .. } => "Runs a shell command in the workspace folder".to_owned(),
     }
 }
@@ -332,14 +369,14 @@ mod tests {
     #[test]
     fn where_it_goes_and_what_happens_there_are_said_together_and_a_notice_has_no_mode() {
         let prompt = |to: Option<Target>| Action::Prompt { prompt: "x".into(), to };
-        assert_eq!(delivery(&prompt(None), None, Mode::Wait), "existing agent \u{b7} waits for you");
+        assert_eq!(delivery(&prompt(None), None, Mode::Hold), "existing agent \u{b7} Hold for me");
         let fresh = Target::Subagent { subagent: "claude".into() };
-        assert_eq!(delivery(&prompt(Some(fresh.clone())), Some(&fresh), Mode::Enter), "fresh claude agent \u{b7} presses Enter");
+        assert_eq!(delivery(&prompt(Some(fresh.clone())), Some(&fresh), Mode::Send), "fresh claude agent \u{b7} Send");
         let notify = Target::Notify { notify: true };
-        assert_eq!(delivery(&prompt(Some(notify.clone())), Some(&notify), Mode::Enter), "notification only");
+        assert_eq!(delivery(&prompt(Some(notify.clone())), Some(&notify), Mode::Send), "notification only");
         let session = Target::Session { session: "local/3".into() };
         assert_eq!(target(&prompt(None), Some(&session)), "agent terminal local/3");
-        assert_eq!(delivery(&Action::Shell { command: "make".into() }, None, Mode::Wait), "runs a command, no agent");
+        assert_eq!(delivery(&Action::Shell { command: "make".into() }, None, Mode::Hold), "runs a command, no agent");
         assert_eq!((scope(Scope::All, "", 0), scope(Scope::All, "", 2), scope(Scope::Workspace, "alpha", 0)), ("all workspaces".to_owned(), "all workspaces \u{b7} off in 2".to_owned(), "alpha".to_owned()));
         assert!(does(&Action::Code { code: "x".into(), args: None, to: None }, None).starts_with("Runs a script"));
     }

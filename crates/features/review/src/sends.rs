@@ -28,7 +28,7 @@ pub fn queue_strip<H: ReviewHost>(s: &H, p: &opencode_ui::palette::Pal, queue: &
     let k = kit(p);
     let (space, terminal) = (s.change_front().unwrap_or_default().to_owned(), queue.terminal.clone());
     let show = send_line::act(k, &format!("notes-queue-show-{n}"), "Show").help("The messages queued for this agent, in the order they go").on_press_tx(move |s: &mut H, tx: &mut Tx| s.send_queue_open(&space, &terminal, tx));
-    send_line::line(k, &format!("notes-queue-{n}"), Lead::Waiting, &queue.words(), Some("They are typed one at a time, each when the agent is idle. Nothing is typed until then."), vec![show], false)
+    send_line::line(k, &format!("notes-queue-{n}"), Lead::Waiting, &queue.words(), Some("They are sent one at a time, each when the agent is idle. Nothing is sent until then."), vec![show], false)
 }
 
 /// The window's clock in milliseconds, as the line's words read it (a scene pins it).

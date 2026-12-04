@@ -270,16 +270,16 @@
         "type": "object"
       },
       "Mode": {
-        "description": "**rundr**: what a prompt does when its moment comes. New automations are `wait`.",
+        "description": "**rundr**: how a prompt is delivered when its moment comes: **Hold for me** (the default) or **Send**. The stored words are the ones older builds wrote (`wait`, `enter`); `hold` and `send` are read too.",
         "oneOf": [
           {
             "const": "wait",
-            "description": "Hold it for the person: nothing is typed into the terminal; the message is shown where they will see it, with Send, Edit and Discard.",
+            "description": "Hold for me: rundr keeps the message until the person sends, edits or discards it; it is shown where they will see it, with Send, Edit and Discard.",
             "type": "string"
           },
           {
             "const": "enter",
-            "description": "Send it (`terminal.send`: the core pastes it and presses Enter): the agent acts on it.",
+            "description": "Send: herdr-core delivers the message (`terminal.send`) when the agent is idle, and the agent acts on it without the person.",
             "type": "string"
           }
         ]
@@ -347,7 +347,7 @@
         "properties": {
           "agentsActivate": {
             "default": false,
-            "description": "\"Let agents activate their own automations\": prompt and code actions only, never shell, never \"press Enter\".",
+            "description": "\"Let agents activate their own automations\": prompt and code actions only, never shell, never one that sends.",
             "type": "boolean"
           },
           "allowShell": {
@@ -371,7 +371,7 @@
           "defaultMode": {
             "$ref": "#/$defs/Mode",
             "default": "wait",
-            "description": "The mode a new automation starts with in the editor. Choosing `enter` still takes the explicit choice in the editor."
+            "description": "The mode a new automation starts with in the editor. Choosing Send still takes the explicit choice in the editor."
           },
           "freshTabsMax": {
             "default": 3,
@@ -382,7 +382,7 @@
           },
           "heldHours": {
             "default": 24,
-            "description": "How many hours a message held for the person (wait mode) is kept before it expires; it is recorded as expired.",
+            "description": "How many hours a message held for the person (Hold for me) is kept before it expires; it is recorded as expired.",
             "format": "uint64",
             "minimum": 0,
             "type": "integer"
@@ -396,7 +396,7 @@
           },
           "run": {
             "default": true,
-            "description": "\"Run automations\": the master switch. Off: nothing runs, nothing is typed, timers wait.",
+            "description": "\"Run automations\": the master switch. Off: nothing runs, nothing is sent, timers wait.",
             "type": "boolean"
           }
         },
@@ -785,16 +785,16 @@
         ]
       },
       "Mode": {
-        "description": "**rundr**: what a prompt does when its moment comes. New automations are `wait`.",
+        "description": "**rundr**: how a prompt is delivered when its moment comes: **Hold for me** (the default) or **Send**. The stored words are the ones older builds wrote (`wait`, `enter`); `hold` and `send` are read too.",
         "oneOf": [
           {
             "const": "wait",
-            "description": "Hold it for the person: nothing is typed into the terminal; the message is shown where they will see it, with Send, Edit and Discard.",
+            "description": "Hold for me: rundr keeps the message until the person sends, edits or discards it; it is shown where they will see it, with Send, Edit and Discard.",
             "type": "string"
           },
           {
             "const": "enter",
-            "description": "Send it (`terminal.send`: the core pastes it and presses Enter): the agent acts on it.",
+            "description": "Send: herdr-core delivers the message (`terminal.send`) when the agent is idle, and the agent acts on it without the person.",
             "type": "string"
           }
         ]
@@ -1017,7 +1017,7 @@
         ]
       },
       "tellParent": {
-        "description": "**rundr**: a fresh agent (`to: { subagent }`) tells this workspace's agent when it finishes (the core types a note into its parent). Off by default: nothing is typed.",
+        "description": "**rundr**: a fresh agent (`to: { subagent }`) tells this workspace's agent when it finishes (the core types a note into its parent). Off by default: nothing is sent.",
         "type": [
           "boolean",
           "null"

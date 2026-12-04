@@ -10,7 +10,7 @@ fn a_fresh_agent_is_started_by_the_core_in_the_workspace_folder_labelled_for_its
     let mut lab = lab();
     lab.start();
     let action = Action::Prompt { prompt: "Fix {job}.".to_owned(), to: Some(Target::Subagent { subagent: "claude".to_owned() }) };
-    let id = lab.make("rundr", "Fix it in a new agent", checks_failed(), action, Mode::Enter);
+    let id = lab.make("rundr", "Fix it in a new agent", checks_failed(), action, Mode::Send);
     lab.run_now("rundr", &id, "e1");
     assert!(lab.until(10.0, |l| !l.fake.runs().is_empty()), "the core was asked to start a terminal: {:?}", lab.said.lines());
     let run = lab.fake.runs().remove(0);

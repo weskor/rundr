@@ -121,7 +121,7 @@ impl Store {
                     // Written when rundr typed a message into the terminal and left it there for Enter: that line is nobody's to act on now.
                     for rt in state.automations.values_mut() {
                         if let Some(out) = rt.last_output.as_mut().filter(|o| typed_and_waiting(o)) {
-                            *out = format!("typed under the previous version: {out}");
+                            *out = format!("left in the terminal by the previous version: {out}");
                         }
                     }
                     state.version = VERSION;

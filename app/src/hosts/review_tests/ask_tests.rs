@@ -399,7 +399,7 @@ fn with_several_agents_a_list_asks_which_the_most_recent_first_and_j_k_and_enter
     let mut s = two_agents("ask-pick");
     let mut tx = Tx::default();
     ask(&mut s, "Why?");
-    assert_eq!(typed(&mut s), None, "nothing is typed until one is chosen");
+    assert_eq!(typed(&mut s), None, "nothing is sent until one is chosen");
     let Some(Ask::Pick(pending)) = view(&s).ask.clone() else { panic!("the list is open: {:?}", view(&s).ask) };
     assert_eq!(pending.agents.iter().map(|a| a.address.as_str()).collect::<Vec<_>>(), ["t1", "t2"], "the focused pane of the tab in front first");
     assert_eq!(pending.active, 0, "the most recent is the one the keys are on");

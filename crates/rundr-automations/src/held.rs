@@ -13,12 +13,12 @@
 //!
 //! **Send** is `terminal.send` (the core waits for the person's draft, and refuses a blocked program: never forced, so a refusal is a [`State::Failed`] that says why); several held messages for one
 //! terminal are sent **together as one** (the joining automations have always had: [`crate::deliver::join`]). **Edit** puts the text of all of them in a dialog first; what it gives back is sent as one
-//! message. A message that is held longer than its time (default 24 h, a setting) is **expired** and recorded as such. Nothing is typed in any of these states but the one the person asked for.
+//! message. A message that is held longer than its time (default 24 h, a setting) is **expired** and recorded as such. Nothing is sent in any of these states but the one the person asked for.
 //!
 //! **The person's own queue** is the same store and machine. A note, a question or a message the person sends **when the agent is idle** is an [`Item`] whose [`Origin`] is theirs: it is not held for
 //! a decision but goes by itself, **one message at a time, in order**, when the core's record puts the agent at rest ([`Event::Rest`]) and the screen asks nothing ([`Event::Screen`]); the next waits for
 //! that turn to end. An automation's wait-mode message in the same queue still waits for the person and does not hold it up. The person can edit one message ([`Event::Edit`] with its id: what the dialog
-//! gives back replaces it and it stays queued), send one now ([`Event::SendOne`]), remove one, and move one up or down ([`Event::Move`]); expiry is the same. Nothing is typed in a state that is not asked for:
+//! gives back replaces it and it stays queued), send one now ([`Event::SendOne`]), remove one, and move one up or down ([`Event::Move`]); expiry is the same. Nothing is sent in a state that is not asked for:
 //! only [`State::Sending`] types, and it is entered by the person's Send or by an agent at rest (and an agent that is blocked, working or asks something is never typed into by the queue).
 //!
 //! No I/O: the driver (the engine) answers [`Effect::Deliver`] with [`Event::Delivered`] or [`Event::Refused`], [`Effect::Read`] with [`Event::Screen`], and ticks it with the time.
@@ -63,7 +63,7 @@ pub struct Item {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "from", rename_all = "snake_case")]
 pub enum Origin {
-    /// An automation in wait mode ([`Item::automation`], [`Item::name`]).
+    /// An automation in Hold for me ([`Item::automation`], [`Item::name`]).
     #[default]
     Automation,
     /// The person's note on `place` (`src/a.rs:12`).
@@ -363,7 +363,7 @@ fn advance(state: State, event: Event) -> (State, Vec<Effect>) {
         (State::Sending { items, queued, .. }, Event::Delivered { delivered }) => {
             (State::Sent { items: items.clone(), delivered: delivered.clone(), queued }, vec![Effect::Settled { items, outcome: Outcome::Sent(delivered) }, Effect::Changed])
         }
-        // The queue's own delivery that the core refused (the agent turned blocked or busy between the look and the call): nothing was typed, the message waits for the next look.
+        // The queue's own delivery that the core refused (the agent turned blocked or busy between the look and the call): nothing was sent, the message waits for the next look.
         (State::Sending { mut items, queued, at: Some(_), .. }, Event::Refused { .. }) => {
             items.extend(queued);
             (State::Held { items }, vec![Effect::Changed])

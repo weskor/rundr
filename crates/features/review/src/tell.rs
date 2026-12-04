@@ -21,7 +21,7 @@ const CODE: rune::TextStyle = rune::TextStyle::new(12.0, 440.0).mono().lh(18.0);
 pub fn target<H: ReviewHost>(s: &H, space: &str) -> (String, String) {
     let enter = "The core presses Enter: the agent acts on it.";
     if let Some(Agent { name, .. }) = rundr_automations::ask::queueing(s.ask_agents(space)) {
-        return (format!("{name} is working. It is sent when {name} is idle, after anything you queued before it (in order, one message at a time); Send now types it now. {enter}"), rundr_automations::ask::WHEN_IDLE.to_owned());
+        return (format!("{name} is working. It is sent when {name} is idle, after anything you queued before it (in order, one message at a time); Send now sends it now. {enter}"), rundr_automations::ask::WHEN_IDLE.to_owned());
     }
     match choose(s.ask_agents(space)) {
         Choice::One(Agent { name, tab_title, .. }) => (format!("Sent to {name}, in the {tab_title} tab. {enter}"), format!("Send to {name}")),

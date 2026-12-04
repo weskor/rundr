@@ -1,4 +1,4 @@
-//! Messages held for the person (wait mode) and the turn an automation waits for, end to end with fakes: a hold survives a restart, expires, is discarded or sent and each is in the history; a send
+//! Messages held for the person (Hold for me) and the turn an automation waits for, end to end with fakes: a hold survives a restart, expires, is discarded or sent and each is in the history; a send
 //! that was in flight when rundr closed is a failure that says so; a one-shot automation that waits for its turn is done when the turn has ended.
 
 use crate::common;

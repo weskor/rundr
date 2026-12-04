@@ -14,7 +14,7 @@ fn every_hour() -> Trigger {
 fn an_hourly_timer_missed_for_five_hours_runs_once_when_the_engine_is_back() {
     let mut lab = lab();
     lab.start();
-    let id = lab.make("rundr", "Hourly look", every_hour(), prompt("Look at the build."), Mode::Enter);
+    let id = lab.make("rundr", "Hourly look", every_hour(), prompt("Look at the build."), Mode::Send);
     lab.stop();
     lab.advance(5 * 3_600_000 + 60_000);
     lab.start();
@@ -35,7 +35,7 @@ fn a_missed_timer_is_skipped_when_catching_up_is_off() {
     settings.catch_up = false;
     lab.window(Command::ApplySettings { settings }).expect("settings");
     let _ = By::Window;
-    lab.make("rundr", "Hourly look", every_hour(), prompt("Look at the build."), Mode::Enter);
+    lab.make("rundr", "Hourly look", every_hour(), prompt("Look at the build."), Mode::Send);
     lab.stop();
     lab.advance(5 * 3_600_000 + 60_000);
     lab.start();

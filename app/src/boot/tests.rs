@@ -57,7 +57,7 @@ fn a_key_typed_before_the_core_answers_reaches_no_terminal_and_is_not_kept() {
         press(&mut rt, Key::Text(c.to_string()));
     }
     press(&mut rt, Key::Enter);
-    assert!(crate::terms::typed().is_empty(), "nothing was typed into any terminal");
+    assert!(crate::terms::typed().is_empty(), "nothing was sent into any terminal");
     assert!(rt.state.boot_marked(), "the dropped key is said at once, not after the 300 ms");
     // The core answers: the window is live, its terminals attach. The keys typed before are not replayed.
     rt.state.boot_landed(true);

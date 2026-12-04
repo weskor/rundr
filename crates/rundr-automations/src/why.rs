@@ -105,14 +105,14 @@ pub fn diagnose(observed: Observed) -> Diagnosis {
         }
         Err(_) => (None, Vec::new()),
     };
-    // An automation in enter mode: the core's record first, then the screen guard.
+    // An automation that sends: the core's record first, then the screen guard.
     let enter = match (&judged, &observed.screen, guard) {
         (Err(why), _, _) => Decision { who: "Automation, send mode", sends: false, words: format!("would wait: {}", why.words) },
         (Ok(_), Err(why), _) => Decision { who: "Automation, send mode", sends: false, words: format!("would wait: could not read the screen ({why})") },
         (Ok(_), Ok(_), Some(refusal)) => Decision { who: "Automation, send mode", sends: false, words: format!("would wait: {}", refusal.words(&who)) },
         (Ok(rest), Ok(_), None) => Decision { who: "Automation, send mode", sends: true, words: calls(*rest).to_owned() },
     };
-    let held = Decision { who: "Automation, hold mode", sends: false, words: "would hold the message for you: nothing is typed until you press Send".to_owned() };
+    let held = Decision { who: "Automation, hold mode", sends: false, words: "would hold the message for you: it waits in rundr until you send, edit or discard it".to_owned() };
     // A person's own send: no `if`, no screen guard, never `force`; only a terminal the core has no word for is asked about first.
     let own = match &report {
         Some(why) if gate::options(why.cause).anyway => {

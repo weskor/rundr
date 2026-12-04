@@ -1,7 +1,7 @@
 //! The note → agent → change loop and the person's queue, end to end with no window: a fake herdr-core, the engine as a process, a real git working tree, and the test playing the window and the agent's program.
 //! The window's half here is the library calls the window makes (`ledger`, `sendstore`, `snapshot`), in the order it makes them.
 //!
-//! * A note goes to an agent that is working "when it's idle": nothing is typed; when the turn ends the engine types it once; the agent's next turn edits a file and ends; the record follows the core's turn, says
+//! * A note goes to an agent that is working "when it's idle": nothing is sent; when the turn ends the engine types it once; the agent's next turn edits a file and ends; the record follows the core's turn, says
 //!   *answered* only then, and the snapshot taken just before the send against the tree now is exactly that edit.
 //! * Two messages queued behind a working agent: the first goes at the first turn end, the second waits for the next.
 
@@ -77,7 +77,7 @@ fn a_note_queued_behind_a_working_agent_is_typed_at_the_turn_end_answered_by_the
     let id = sendstore::add(&dir, now, record).expect("a record");
     queue(&lab, "[rundr] 1 review note on all changes", Origin::Note { place: "a.txt:2".into() }, Some(id.clone()));
     lab.quiet(600);
-    assert!(lab.sends().is_empty(), "the agent works: nothing is typed: {:?}", lab.sends());
+    assert!(lab.sends().is_empty(), "the agent works: nothing is sent: {:?}", lab.sends());
     assert_eq!(sendstore::load(&dir).records[0].state, State::Queued);
 
     // The turn ends (the first working → idle): the engine types the note once, `if: idle`, never forced.

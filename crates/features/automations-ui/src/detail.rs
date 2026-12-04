@@ -1,5 +1,6 @@
-//! The inspector (`packages/app/src/automations/view.tsx:AutomationInspector`): the title with its status, trigger and scope on one line and its actions; the banner of what waits for you
-//! or stopped by itself; When, Action (its prompt, script or command in a surface), Arguments, Last output, the workspaces a global one is in, the history; and the quiet footer.
+//! The inspector (`packages/app/src/automations/view.tsx:AutomationInspector`): the title with its status and its actions; the banner of what waits for you or stopped by itself; one sentence of what it
+//! does, with when it listens; the message (its prompt with the data references as chips, or its script or command) and how it is delivered; what happened (the last output and the history); the
+//! workspaces a global one is in; and the quiet footer.
 
 use opencode_ui::palette::Pal;
 use opencode_ui::popup::{Align, Menu, MenuButton as _};
@@ -12,7 +13,7 @@ use rundr_ui::tokens::border::Borders as _;
 
 use super::mode;
 use super::model::{Dot, Row};
-use super::parts::{CODE, META, META_MED, Reach as _, TITLE, Tone, banner, chip, code_card, field, row_dot, more_button, section, warn};
+use super::parts::{self, CODE, META, META_MED, Reach as _, TITLE, Tone, banner, chip, code_card, field, row_dot, more_button, section, warn};
 use super::{history, model, words};
 use crate::*;
 
@@ -26,20 +27,16 @@ pub fn inspector<H: AutosView>(s: &H, p: &Pal, r: &Row, workspace_view: bool) ->
     if let Some(b) = notice::<H>(p, r) {
         article = article.child(b);
     }
-    article = article.child(when_section(p, r, now));
-    article = article.child(action_section(s, p, r));
+    article = article.child(summary_block(p, r, now));
+    article = article.child(message_section(s, p, r));
     if let Action::Code { args: Some(args), .. } = &r.def.action {
         let pretty = serde_json::to_string_pretty(args).unwrap_or_else(|_| args.to_string());
         article = article.child(section("auto-section-args", p, "Arguments", Some(text("Passed to the script as input.args").font(BODY).color(p.muted).wrap()), code_card(s, p, &format!("{}/args", r.id), &pretty, CODE)));
     }
-    if let Some(out) = r.last_output.as_deref().map(str::trim_end).filter(|o| !o.is_empty()).filter(|_| r.dot != Dot::Failed && r.dot != Dot::Waiting) {
-        let when = r.last.map(|at| row().w_full().flex_wrap().gap(8.0).center_y().child(text(words::relative(at, now)).font(BODY).color(p.muted)).child(text("\u{b7}").font(BODY).color(p.faint)).child(text(words::clock(at, &r.def.tz)).font(BODY).color(p.text).help(r.def.tz.clone()).help_above()));
-        article = article.child(section("auto-section-output", p, "Last output", when, code_card(s, p, &format!("{}/last", r.id), out, CODE)));
-    }
+    article = article.child(happened_section(s, p, r, now));
     if r.is_global() && !workspace_view && !r.workspaces.is_empty() {
         article = article.child(workspaces_section(s, p, r, now));
     }
-    article = article.child(history_section(s, p, r));
     article.child(footer(p, r, now))
 }
 
@@ -51,17 +48,10 @@ fn header<H: AutosView>(s: &H, p: &Pal, r: &Row) -> El {
         _ => p.muted,
     };
     let status = row().gap(6.0).center_y().child(row_dot(p, r.dot, &r.listens)).child(text(r.status.clone()).font(BODY).color(status_ink));
-    let trigger = text(words::capital(&r.trigger)).key("auto-detail-trigger").font(BODY).color(p.muted).dir(Direction::Auto);
-    let sub = row()
-        .key("auto-detail-status")
-        .w_full()
-        .mt(4.0)
-        .flex_wrap()
-        .gap(8.0)
-        .center_y()
-        .child(row().gap(8.0).center_y().child(status).child(text("\u{b7}").font(BODY).color(p.faint)))
-        .child(row().gap(8.0).center_y().child(trigger).child(text("\u{b7}").font(BODY).color(p.faint)))
-        .child(text(r.scope.clone()).font(BODY).color(p.muted).dir(Direction::Auto));
+    let mut sub = row().key("auto-detail-status").w_full().mt(4.0).flex_wrap().gap(8.0).center_y().child(status);
+    if let Some(at) = r.last {
+        sub = sub.child(text("\u{b7}").font(BODY).color(p.faint)).child(text(format!("fired {}", words::relative(at, autos_now(s)))).font(BODY).color(p.muted));
+    }
     let id = r.id.clone();
     let mut actions = row().key("auto-detail-actions").gap(8.0).center_y();
     if !r.finished() {
@@ -138,14 +128,14 @@ fn notice<H: AutosView>(p: &Pal, r: &Row) -> Option<El> {
     }
 }
 
-/// How a trigger is said under "When": the words, the zone and the next runs of a timer, the kinds an event trigger lists.
-fn when_section(p: &Pal, r: &Row, now: i64) -> El {
-    let mut lines = col().w_full().gap(2.0).child(text(words::capital(&r.trigger)).font(BODY).color(p.text).wrap());
+/// What the automation does, in one sentence, and under it what is quiet to know: where a timer's next run falls, the source of an event, and whether it is listening.
+fn summary_block(p: &Pal, r: &Row, now: i64) -> El {
+    let mut lines = col().key("auto-summary-block").w_full().gap(2.0).child(text(r.summary.clone()).key("auto-detail-summary").font(BODY).color(p.text).wrap().dir(Direction::Auto));
     match &r.def.trigger {
         Trigger::Event { server, event, .. } => {
             let kinds = rundr_automations::events::kinds(event);
             let list: Vec<String> = kinds.iter().map(|k| format!("{server} {k}")).collect();
-            lines = lines.child(text(format!("From the {server} source: {}", list.join(", "))).font(META).color(p.muted).wrap());
+            lines = lines.child(text(format!("Event: {}", list.join(", "))).font(META).color(p.muted).wrap());
         }
         Trigger::Cron { cron, .. } => {
             lines = lines.child(text(format!("{cron} \u{b7} {}", r.def.tz)).font(CODE).color(p.muted));
@@ -167,34 +157,36 @@ fn when_section(p: &Pal, r: &Row, now: i64) -> El {
         }
         _ => {}
     }
-    section("auto-section-when", p, "When", None, lines)
+    lines
 }
 
-/// What the automation does, where it goes and how, in a surface.
-fn action_section<H: AutosView>(s: &H, p: &Pal, r: &Row) -> El {
+/// The message: what the automation sends (its prompt, with the data references as chips; its script; its command), where it goes and how it is delivered.
+fn message_section<H: AutosView>(s: &H, p: &Pal, r: &Row) -> El {
     let to: Option<Target> = r.def.action.to().cloned();
-    let (body, style) = match &r.def.action {
-        Action::Prompt { prompt, .. } => (prompt.as_str(), BODY),
-        Action::Code { code, .. } => (code.as_str(), CODE),
-        Action::Shell { command } => (command.as_str(), CODE),
-    };
-    let how = match words::mode(&r.def.action, to.as_ref(), r.def.mode) {
-        Some("presses Enter") => "It is sent to the agent when it is idle, with Enter: the agent acts on it without you.",
-        Some(_) => "Nothing is typed: the message is held in rundr until you Send it, Edit it or Discard it.",
-        None => "",
+    let how = words::mode(&r.def.action, to.as_ref(), r.def.mode).map(|name| (name, words::how(r.def.mode)));
+    let title = match &r.def.action {
+        Action::Prompt { .. } => "Message",
+        Action::Code { .. } => "Script",
+        Action::Shell { .. } => "Command",
     };
     let mut words_col = col().w_full().gap(2.0).child(text(words::does(&r.def.action, to.as_ref())).font(BODY).color(p.muted).wrap());
     if r.customised {
         words_col = words_col.child(text("This workspace has its own version: the global automation stays as it is.").font(META).color(warn(p)).wrap().key("auto-customised"));
     }
-    words_col = words_col.child(text(format!("Goes to: {}", r.delivery)).font(META).color(p.muted).wrap());
-    if !how.is_empty() {
-        words_col = words_col.child(text(how).font(META).color(if r.def.mode == Mode::Enter { warn(p) } else { p.muted }).wrap());
+    if let Some((name, says)) = how {
+        let ink = if r.def.mode == Mode::Send { warn(p) } else { p.muted };
+        words_col = words_col.child(text(format!("{name}: {says}")).key("auto-delivery").font(META).color(ink).wrap());
     }
+    let slot = format!("{}/action", r.id);
+    let mut content = col().w_full().gap(10.0);
+    content = content.child(match &r.def.action {
+        Action::Prompt { prompt, .. } => parts::message_card(s, p, &slot, prompt),
+        Action::Code { code, .. } => code_card(s, p, &slot, code, CODE),
+        Action::Shell { command } => code_card(s, p, &slot, command, CODE),
+    });
     if matches!(r.def.trigger, Trigger::Event { .. }) && !matches!(r.def.action, Action::Shell { .. }) && !matches!(to, Some(Target::Notify { .. })) {
-        words_col = words_col.child(text("The event follows the text as data, in a block labelled untrusted: what the forge says is never an instruction.").font(META).color(p.faint).wrap());
+        content = content.child(text("The event follows as data in a block labelled untrusted: what the forge says is never an instruction.").font(META).color(p.faint).wrap());
     }
-    let mut content = col().w_full().gap(10.0).child(code_card(s, p, &format!("{}/action", r.id), body, style));
     if let Action::Shell { command } = &r.def.action {
         let approved = r.def.shell_approved.as_deref() == Some(command.as_str());
         let allowed = autos_settings(s).allow_shell;
@@ -208,7 +200,22 @@ fn action_section<H: AutosView>(s: &H, p: &Pal, r: &Row) -> El {
     if !matches!(r.def.action, Action::Shell { .. }) {
         content = content.child(text("rundr never merges, approves, replies or resolves for you, and no automation can post to a forge. The agent it sends to has its own tools: what it does with them is outside rundr.").font(META).color(p.faint).wrap().key("auto-outside-note"));
     }
-    section("auto-section-action", p, "Action", Some(words_col), content)
+    section("auto-section-action", p, title, Some(words_col), content)
+}
+
+/// What happened: the last output (when it was), then the history, newest first.
+fn happened_section<H: AutosView>(s: &H, p: &Pal, r: &Row, now: i64) -> El {
+    let lines = match autos_engine(s) {
+        Some(engine) => model::history(engine, &autos_workspaces(s), Some(&r.id)),
+        None => Default::default(),
+    };
+    let mut content = col().w_full().gap(16.0);
+    if let Some(out) = r.last_output.as_deref().map(str::trim_end).filter(|o| !o.is_empty()).filter(|_| r.dot != Dot::Failed && r.dot != Dot::Waiting) {
+        let when = r.last.map(|at| row().w_full().flex_wrap().gap(8.0).center_y().child(text("Last run").font(META_MED).color(p.muted)).child(text(words::relative(at, now)).font(META).color(p.muted)).child(text("\u{b7}").font(META).color(p.faint)).child(text(words::clock(at, &r.def.tz)).font(META).color(p.muted).help(r.def.tz.clone()).help_above()));
+        content = content.child(col().key("auto-section-output").w_full().gap(6.0).children(when).child(code_card(s, p, &format!("{}/last", r.id), out, CODE)));
+    }
+    content = content.child(history::list(s, p, "auto-history", &lines, false, s.autos().history_shown));
+    section("auto-section-history", p, "What happened", Some(text("Each run, newest first: the exact text sent or held, or why nothing was.").font(BODY).color(p.muted).wrap()), content)
 }
 
 /// A global automation's workspaces: where it works, where it is off, where it has its own version.
@@ -251,14 +258,6 @@ fn workspaces_section<H: AutosView>(s: &H, p: &Pal, r: &Row, now: i64) -> El {
     let words = if off == 0 { "Each workspace keeps its own state, count and history. Open one to switch it off there or to give it its own instruction." } else { "Switched off in some workspaces: open one to switch it back on." };
     let _ = s;
     section("auto-section-workspaces", p, "Workspaces", Some(text(words).font(BODY).color(p.muted).wrap()), list)
-}
-
-fn history_section<H: AutosView>(s: &H, p: &Pal, r: &Row) -> El {
-    let lines = match autos_engine(s) {
-        Some(engine) => model::history(engine, &autos_workspaces(s), Some(&r.id)),
-        None => Default::default(),
-    };
-    section("auto-section-history", p, "History", Some(text("What it did, newest first: the exact text sent, or why nothing was.").font(BODY).color(p.muted).wrap()), history::list(s, p, "auto-history", &lines, false, s.autos().history_shown))
 }
 
 /// Who made it, in words.

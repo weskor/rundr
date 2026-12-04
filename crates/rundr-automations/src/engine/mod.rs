@@ -122,7 +122,7 @@ pub enum Output {
 pub enum Act {
     /// A message was sent to `terminal` (the core pasted it and pressed Enter: the agent acts on it).
     Sent { terminal: String, text: String },
-    /// A message is held for the person for `terminal` (wait mode): nothing was typed; Send, Edit or Discard.
+    /// A message is held for the person for `terminal` (Hold for me): nothing was sent; Send, Edit or Discard.
     Held { terminal: String, text: String },
     /// A fresh agent of `program` was started in a new tab, in terminal `terminal` (`enter`: with the prompt as its first message).
     Started { program: String, enter: bool, terminal: Option<String> },
@@ -166,7 +166,7 @@ pub(crate) struct Slot {
     /// This workspace's state file cannot be read: nothing of it runs.
     blocked: Option<String>,
     deliver: deliver::State,
-    /// Messages held for the person (wait mode), one machine per terminal ([`crate::held`]).
+    /// Messages held for the person (Hold for me), one machine per terminal ([`crate::held`]).
     holds: BTreeMap<String, held::State>,
     /// When the person last typed in any terminal of the workspace: what `awayFor(minutes)` reads.
     present: Option<Ms>,

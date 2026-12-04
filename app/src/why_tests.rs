@@ -190,5 +190,5 @@ fn through_a_core_the_terminal_is_read_with_terminal_read_and_nothing_is_sent_or
     assert_eq!((code, err.as_str()), (0, ""), "{out}");
     assert!(out.contains("an agent") && out.contains("idle"), "{out}");
     assert!(out.contains("Unattended send  would be attempted") && out.contains("holds an unattended message"), "the record says idle, the screen asks something: {out}");
-    assert!(fake.typed("t1").is_empty() && fake.sends().is_empty(), "reading is read-only: nothing was typed or sent");
+    assert!(fake.typed("t1").is_empty() && fake.sends().is_empty(), "reading is read-only: nothing was sent or sent");
 }

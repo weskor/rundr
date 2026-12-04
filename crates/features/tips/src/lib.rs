@@ -120,7 +120,7 @@ impl Tip {
             Tip::Files => "The Files pane shows a space's folder as a tree, with previews of Markdown, pictures and tables, and lets you ask the agent about a line.".to_owned(),
             Tip::SearchFiles => with("files.search", "searches every file of the space: results by file, with the line, case, whole-word and regular-expression switches.", "Searches every file of the space: the palette has Search in files."),
             Tip::TermFind => with("terminal.find", "searches a terminal's screen and everything that scrolled off it.", "The palette has Find in terminal: it searches the screen and everything that scrolled off it."),
-            Tip::AskAgent => "In the Changes view, a asks the agent about the lines you are on, and c writes a note on them. The text is typed into its terminal; nothing is sent until you press Enter.".to_owned(),
+            Tip::AskAgent => "In the Changes view, a asks the agent about the lines you are on, and c writes a note on them. The question is sent to its agent; nothing is sent until you press Enter in the box.".to_owned(),
             Tip::Themes => "OpenCode's themes, each with a light and a dark half. The terminal follows the one you choose.".to_owned(),
         }
     }

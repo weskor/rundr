@@ -64,7 +64,7 @@ fn prompt<H: FilesView>(s: &H, p: &'static Pal, about: &About) -> Vec<El> {
     let queueing = files_front(s).is_some_and(|space| rundr_automations::ask::queueing(s.ask_agents(space)).is_some());
     let mut spec = Spec::new("files-ask", "Ask the agent", DialogSize::Normal, |s: &mut H| files_ask_dismiss(s))
         .own_keys()
-        .body(col().key("files-ask-body").w_full().gap(12.0).child(place).child(field_box(p, input)).child(text("The question is typed into the agent\u{2019}s terminal with a reference to these lines, never the code. Enter asks, Escape cancels.").font(rune::TextStyle::new(12.0, 440.0).lh(18.0)).color(p.muted).wrap().key("files-ask-help")))
+        .body(col().key("files-ask-body").w_full().gap(12.0).child(place).child(field_box(p, input)).child(text("The question is sent to the agent with a reference to these lines, never the code. Enter asks, Escape cancels.").font(rune::TextStyle::new(12.0, 440.0).lh(18.0)).color(p.muted).wrap().key("files-ask-help")))
         .button(cancel(p, "files-ask-cancel", "Cancel", |s: &mut H| files_ask_dismiss(s)));
     if queueing {
         spec = spec.button(rundr_ui::buttons::ghost_button(p, "files-ask-now", rundr_automations::ask::SEND_NOW).on_press_tx(|s: &mut H, tx: &mut Tx| files_ask_send_now(s, tx)));

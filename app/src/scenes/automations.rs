@@ -172,12 +172,12 @@ fn select(s: &mut Rundr, name: &str) {
 /// A set of automations in every state a list shows.
 fn mixed(s: &mut Rundr, name: &str) {
     open(s, name, false);
-    let failed = make(s, request("Pipeline failed \u{2192} fix it", event_trigger("forge", "checks.failed"), prompt("Request {request}: a pipeline job failed: {job} in stage {stage}. Find the cause and fix it on this branch."), Scope::All, Mode::Wait), 0);
-    make(s, request("Reviewer commented \u{2192} look", event_trigger("forge", "comment.created"), prompt("{login} commented on {request}. Read the thread and say what you would change."), Scope::All, Mode::Wait), 0);
-    let idle = make(s, request("Idle agent \u{2192} nudge it", args_trigger("agent", "idle", "minutes", 20), prompt("You have been idle for a while: pick up the next item on the list."), Scope::All, Mode::Wait), 0);
-    make(s, request("Rebase when behind", args_trigger("git", "behind", "by", 5), prompt("The branch is behind {target}: rebase it and run the tests."), Scope::Workspace, Mode::Enter), 0);
-    let standup = make(s, request("Weekday standup summary", Trigger::Cron { cron: "0 9 * * 1-5".to_owned(), tz: Some("UTC".to_owned()) }, Action::Prompt { prompt: "Summarise yesterday's changes.".to_owned(), to: Some(Target::Notify { notify: true }) }, Scope::All, Mode::Wait), 0);
-    let scripted = make(s, request("Summarise the failing log", event_trigger("forge", "checks.failed"), Action::Code { code: "return { send: { prompt: input.event.nothing.here } };".to_owned(), args: None, to: None }, Scope::Workspace, Mode::Wait), 1);
+    let failed = make(s, request("Pipeline failed \u{2192} fix it", event_trigger("forge", "checks.failed"), prompt("Request {request}: a pipeline job failed: {job} in stage {stage}. Find the cause and fix it on this branch."), Scope::All, Mode::Hold), 0);
+    make(s, request("Reviewer commented \u{2192} look", event_trigger("forge", "comment.created"), prompt("{login} commented on {request}. Read the thread and say what you would change."), Scope::All, Mode::Hold), 0);
+    let idle = make(s, request("Idle agent \u{2192} nudge it", args_trigger("agent", "idle", "minutes", 20), prompt("You have been idle for a while: pick up the next item on the list."), Scope::All, Mode::Hold), 0);
+    make(s, request("Rebase when behind", args_trigger("git", "behind", "by", 5), prompt("The branch is behind {target}: rebase it and run the tests."), Scope::Workspace, Mode::Send), 0);
+    let standup = make(s, request("Weekday standup summary", Trigger::Cron { cron: "0 9 * * 1-5".to_owned(), tz: Some("UTC".to_owned()) }, Action::Prompt { prompt: "Summarise yesterday's changes.".to_owned(), to: Some(Target::Notify { notify: true }) }, Scope::All, Mode::Hold), 0);
+    let scripted = make(s, request("Summarise the failing log", event_trigger("forge", "checks.failed"), Action::Code { code: "return { send: { prompt: input.event.nothing.here } };".to_owned(), args: None, to: None }, Scope::Workspace, Mode::Hold), 1);
     fire(s, &failed, 0, Some(sample("forge", "checks.failed")), now() - 26 * MIN);
     // The held message was sent by the person: nothing is held for the agent any more, and the history says who sent it.
     let held = rundr_feature_automations_ui::autos_engine(s).and_then(|e| e.held_for("t2")).map(|h| (h.workspace, h.terminal));
@@ -234,7 +234,7 @@ pub fn paused_all(s: &mut Rundr) {
 /// A definitions file edited by hand: loaded paused, with its reason.
 pub fn edited_outside(s: &mut Rundr) {
     open(s, "outside", false);
-    let id = make(s, request("Pipeline failed \u{2192} fix it", event_trigger("forge", "checks.failed"), prompt("Fix the failing job."), Scope::All, Mode::Wait), 0);
+    let id = make(s, request("Pipeline failed \u{2192} fix it", event_trigger("forge", "checks.failed"), prompt("Fix the failing job."), Scope::All, Mode::Hold), 0);
     let path = rundr_feature_automations_ui::autos_engine(s).expect("an engine").store().definitions_path();
     let text = std::fs::read_to_string(&path).expect("the definitions file");
     std::fs::write(&path, text.replace("Fix the failing job.", "Fix the failing job, then merge it.")).expect("a hand edit");
@@ -323,7 +323,7 @@ fn editor(s: &mut Rundr, name: &str, tweak: impl FnOnce(&mut Draft)) {
     rundr_feature_automations_ui::autos_recheck(s);
     s.autos.scroll_to = match name {
         "ed-conditions" | "ed-script" => Some("editor-send"),
-        "ed-enter" => Some("editor-goes"),
+        "ed-enter" => Some("editor-deliver"),
         "ed-test" | "ed-test-script" => Some("editor-test"),
         n if n.starts_with("ed-") => Some("editor-when"),
         _ => None,
@@ -416,7 +416,7 @@ pub fn editor_enter(s: &mut Rundr) {
         d.name = text("Rebase and go");
         d.instruction = text("The branch is behind {target}: rebase it and run the tests.");
         d.kinds = vec!["git.behind".to_owned()];
-        d.mode = Mode::Enter;
+        d.mode = Mode::Send;
         d.enter_chosen = false;
     });
 }
@@ -517,17 +517,17 @@ fn reviewer(s: &mut Rundr, name: &str, mode: Mode, prepare: impl FnOnce(&mut Run
     s.autos.selected = Some(id);
 }
 
-/// The agent is asking for permission (its report says `blocked`, its screen shows the dialog): the row says so, and nothing was typed.
+/// The agent is asking for permission (its report says `blocked`, its screen shows the dialog): the row says so, and nothing was sent.
 pub fn blocked_row(s: &mut Rundr) {
-    reviewer(s, "blocked", Mode::Enter, |s| {
+    reviewer(s, "blocked", Mode::Send, |s| {
         report_as(s, "t2", "blocked", Some("permission"));
         super::agent::install(s, "t2", SceneAgent::asking());
     });
 }
 
-/// An agent CLI that does not report a status at all (Claude Code without the status integration): rundr cannot tell where it is, so nothing is typed.
+/// An agent CLI that does not report a status at all (Claude Code without the status integration): rundr cannot tell where it is, so nothing is sent.
 pub fn unknown_row(s: &mut Rundr) {
-    reviewer(s, "unknown", Mode::Enter, |s| {
+    reviewer(s, "unknown", Mode::Send, |s| {
         if let Some(record) = s.live.get_mut("t2") {
             record["status"] = serde_json::Value::Null;
             record["status_ms"] = serde_json::Value::Null;
@@ -537,9 +537,9 @@ pub fn unknown_row(s: &mut Rundr) {
     });
 }
 
-/// Wait mode: "Reviewer commented" has a message for the agent of herdr-core and **nothing was typed**: the row says it waits for the person, with Send, Edit and Discard.
+/// Hold for me: "Reviewer commented" has a message for the agent of herdr-core and **nothing was sent**: the row says it waits for the person, with Send, Edit and Discard.
 pub fn held_row(s: &mut Rundr) {
-    reviewer(s, "held", Mode::Wait, |_| {});
+    reviewer(s, "held", Mode::Hold, |_| {});
 }
 
 /// The same with its "Edit" dialog open: the message in a small field first; Cancel keeps it held, Send sends what it says.
@@ -560,7 +560,7 @@ pub fn held_failed(s: &mut Rundr) {
 
 /// The agent is working on something (its report says `working`, its screen shows it): the message waits for it to finish, and "Deliver now" is a way to ask again at once, as it may have finished.
 pub fn busy_row(s: &mut Rundr) {
-    reviewer(s, "busy", Mode::Enter, |s| {
+    reviewer(s, "busy", Mode::Send, |s| {
         report_as(s, "t2", "working", None);
         super::agent::install(s, "t2", SceneAgent { working: Some("Remove the old toast code".to_owned()), ..SceneAgent::idle() });
     });
@@ -575,7 +575,7 @@ pub fn why_panel(s: &mut Rundr) {
 
 /// "Press Enter": the message was sent when the agent was idle (`terminal.send`, `if: idle`), and the history keeps what the core said: the status it went in on, whether the agent started, the turn.
 pub fn sent_row(s: &mut Rundr) {
-    reviewer(s, "sent", Mode::Enter, |_| {});
+    reviewer(s, "sent", Mode::Send, |_| {});
 }
 
 // ---- reaching a workspace, a fresh agent, replay -------------------------------------------------------------------------------------------
@@ -600,8 +600,8 @@ pub fn unavailable_row(s: &mut Rundr) {
     slot.available = false;
     slot.error = Some("ssh: connection reset by peer".to_owned());
     s.poll_automations();
-    let sources = make(s, request("Pipeline failed \u{2192} fix it", event_trigger("forge", "checks.failed"), prompt("Fix the failing job."), Scope::Workspace, Mode::Wait), 2);
-    let stopped = make(s, request("Agent stopped \u{2192} tell it", event_trigger("agent", "stopped"), prompt("You stopped: say what is left."), Scope::Workspace, Mode::Enter), 2);
+    let sources = make(s, request("Pipeline failed \u{2192} fix it", event_trigger("forge", "checks.failed"), prompt("Fix the failing job."), Scope::Workspace, Mode::Hold), 2);
+    let stopped = make(s, request("Agent stopped \u{2192} tell it", event_trigger("agent", "stopped"), prompt("You stopped: say what is left."), Scope::Workspace, Mode::Send), 2);
     fire(s, &stopped, 2, Some(sample("agent", "stopped")), now());
     s.poll_automations();
     let _ = s.toasts.take_queue();
@@ -612,7 +612,7 @@ pub fn unavailable_row(s: &mut Rundr) {
 /// A fresh agent in a new tab of the workspace in front (named after the automation, not selected) and another in the workspace behind (a toast whose press shows its terminal).
 pub fn fresh_tab(s: &mut Rundr) {
     open(s, "fresh-tab", false);
-    let id = make(s, request("Pipeline failed \u{2192} fix it", event_trigger("forge", "checks.failed"), Action::Prompt { prompt: "Fix {job}.".to_owned(), to: Some(Target::Subagent { subagent: "claude".to_owned() }) }, Scope::All, Mode::Enter), 0);
+    let id = make(s, request("Pipeline failed \u{2192} fix it", event_trigger("forge", "checks.failed"), Action::Prompt { prompt: "Fix {job}.".to_owned(), to: Some(Target::Subagent { subagent: "claude".to_owned() }) }, Scope::All, Mode::Send), 0);
     fire(s, &id, 0, Some(sample("forge", "checks.failed")), now());
     fire(s, &id, 1, Some(sample("forge", "checks.failed")), now());
     rundr_feature_automations_ui::close_autos(s);
@@ -657,7 +657,7 @@ fn read_of(head: &str, failing: &[&str]) -> rundr_explain::forge::watch::Watched
 /// History with replayed lines: an automation was paused while jobs failed, and delivered what was still true when it was resumed, twice; a live one is among them.
 pub fn replayed(s: &mut Rundr) {
     open(s, "replayed", false);
-    let id = make(s, request("Pipeline failed \u{2192} fix it", event_trigger("forge", "checks.failed"), prompt("Fix {job} in stage {stage}."), Scope::All, Mode::Wait), 0);
+    let id = make(s, request("Pipeline failed \u{2192} fix it", event_trigger("forge", "checks.failed"), prompt("Fix {job} in stage {stage}."), Scope::All, Mode::Hold), 0);
     let (key, ..) = workspace(s, 0);
     let read = |s: &mut Rundr, at: Ms, head: &str, failing: &[&str]| {
         pin(s, at);
@@ -703,7 +703,7 @@ pub fn settings(s: &mut Rundr) {
 
 // ---- the person's queue --------------------------------------------------------------------------------------------------------------------
 
-/// The agent of herdr-core is `word`, and the person queued two messages for it (a note and a question): nothing is typed; the pane's header says "2 queued for Claude Code" and why they wait.
+/// The agent of herdr-core is `word`, and the person queued two messages for it (a note and a question): nothing is sent; the pane's header says "2 queued for Claude Code" and why they wait.
 fn queued(s: &mut Rundr, name: &str, word: &str) {
     use rundr_automations::held::Origin;
     open(s, name, false);
@@ -720,7 +720,7 @@ pub fn queue_strip(s: &mut Rundr) {
     queued(s, "queue-strip", "working");
 }
 
-/// The agent asks for permission: the queue waits, and says so ("waiting: the agent needs you"); nothing is typed.
+/// The agent asks for permission: the queue waits, and says so ("waiting: the agent needs you"); nothing is sent.
 pub fn queue_blocked(s: &mut Rundr) {
     queued(s, "queue-blocked", "blocked");
 }
@@ -757,7 +757,7 @@ pub fn stress(s: &mut Rundr) {
             2 => Trigger::At { at: format!("2030-01-{:02}T09:00", 1 + i % 28), tz },
             _ => Trigger::Event { server: "forge".to_owned(), event: "checks.failed".to_owned(), args: None },
         };
-        let r = request(&format!("Auto {i:03}"), trigger, prompt(&format!("Stress prompt {i:03}")), Scope::Workspace, Mode::Wait);
+        let r = request(&format!("Auto {i:03}"), trigger, prompt(&format!("Stress prompt {i:03}")), Scope::Workspace, Mode::Hold);
         let id = make(s, r, i % 2);
         if i % 3 == 0 {
             pause(s, &id);

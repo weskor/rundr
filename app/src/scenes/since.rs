@@ -1,6 +1,6 @@
 //! The scenes of the "Since" sources (`since-*`) and of the notes sent to the agent (`tell-*`): the Changes view over the fixed change of
 //! three commits, the working tree read against a snapshot of it (`rundr_change::fixture_commits::loaded_since`: no git, no disk of the repository), and the notes of the
-//! `change-notes` scene typed into an agent. A scene calls no model and no forge, and nothing is typed anywhere: the agent is a record in the scene's listing.
+//! `change-notes` scene typed into an agent. A scene calls no model and no forge, and nothing is sent anywhere: the agent is a record in the scene's listing.
 
 use super::*;
 use rundr_change::commits::Source;

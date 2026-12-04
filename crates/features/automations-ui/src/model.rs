@@ -52,7 +52,7 @@ pub struct Waiting {
     pub why: rundr_automations::gate::Why,
 }
 
-/// The messages of an automation that are held for the person for one terminal (wait mode): where, what, and what the person may do with them.
+/// The messages of an automation that are held for the person for one terminal (Hold for me): where, what, and what the person may do with them.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Held {
     pub workspace: String,
@@ -77,6 +77,8 @@ pub struct Row {
     pub reason: Option<String>,
     pub trigger: String,
     pub scope: String,
+    /// What it does, in one sentence: "When a pipeline fails, sends to the agent in each workspace".
+    pub summary: String,
     pub delivery: String,
     pub last: Option<Ms>,
     pub next: Option<Ms>,
@@ -85,9 +87,9 @@ pub struct Row {
     pub last_outcome: Option<Outcome>,
     /// Why it cannot work in the workspace seen (another machine, switched off).
     pub unavailable: Option<String>,
-    /// A message of it waits to be typed into a workspace's terminal (or a fresh agent's tab started there): the first workspace of the rows shown.
+    /// A message of it waits to be delivered to a workspace's terminal (or a fresh agent's tab started there): the first workspace of the rows shown.
     pub waiting: Option<Waiting>,
-    /// A message of it is held for the person (wait mode): the first terminal that holds one.
+    /// A message of it is held for the person (Hold for me): the first terminal that holds one.
     pub held: Option<Held>,
     /// Whether it is listening right now: the one answer ([`rundr_automations::listening`]) every surface reads. "Active" is its own status; this is the engine's and its source's.
     pub listens: Listens,
@@ -257,6 +259,9 @@ pub fn groups(client: &Client, filter: &Filter) -> Vec<Group> {
         let next = shown.iter().filter(|(_, i)| i.status == Status::Active).filter_map(|(_, i)| parse_iso(i.next_due_at.as_deref())).min();
         let last = shown.iter().filter_map(|(_, i)| parse_iso(i.last_run_at.as_deref())).max();
         let newest = shown.iter().filter(|(_, i)| i.last_run_at.is_some()).max_by_key(|(_, i)| parse_iso(i.last_run_at.as_deref()));
+        let trigger_words = words::trigger(&def.trigger, tz);
+        let ws_name = workspaces.iter().find(|w| def.directory.as_deref().is_some_and(|d| same_folder(d, &w.directory))).map_or_else(|| def.directory.as_deref().map(folder_name).unwrap_or_default(), |w| w.name.clone());
+        let place = if def.scope == Scope::All { "in each workspace".to_owned() } else { format!("in {ws_name}") };
         let row = Row {
             id: def.id.clone(),
             name: def.name.clone(),
@@ -265,8 +270,9 @@ pub fn groups(client: &Client, filter: &Filter) -> Vec<Group> {
             dot,
             status,
             reason,
-            trigger: words::trigger(&def.trigger, tz),
-            scope: words::scope(def.scope, workspaces.iter().find(|w| def.directory.as_deref().is_some_and(|d| same_folder(d, &w.directory))).map_or_else(|| def.directory.as_deref().map(folder_name).unwrap_or_default(), |w| w.name.clone()).as_str(), off_in),
+            trigger: trigger_words.clone(),
+            scope: words::scope(def.scope, &ws_name, off_in),
+            summary: words::summary(&trigger_words, &action, to.as_ref(), to_mode, &place),
             delivery: words::delivery(&action, to.as_ref(), to_mode),
             last,
             next,

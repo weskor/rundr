@@ -1,5 +1,5 @@
 //! A history list: one line per thing an automation did, newest first: when, what happened in words, what the script returned (what was sent, to whom, or why nothing was), the exact text
-//! typed, or the failure. The same list is an automation's own (the inspector) and a workspace's (its view's History tab).
+//! sent, or the failure. The same list is an automation's own (the inspector) and a workspace's (its view's History tab).
 
 use opencode_ui::palette::Pal;
 use opencode_ui::widgets::{BODY, BODY_MED};
@@ -13,10 +13,10 @@ use super::parts::{CODE, META, Reach as _, code_card, dot};
 use super::words;
 use crate::*;
 
-/// How an outcome reads beside its time: nothing for a plain run (OpenCode: "a run that fired says nothing").
+/// How an outcome reads beside its time: every run says how it ended (fired, late, skipped, failed, …), the failures in the danger ink.
 fn note(outcome: Outcome) -> Option<&'static str> {
     match outcome {
-        Outcome::Fired => None,
+        Outcome::Fired => Some("fired"),
         Outcome::Late => Some("late"),
         Outcome::Skipped => Some("skipped"),
         Outcome::Disabled => Some("not run"),
@@ -79,7 +79,7 @@ fn entry<H: AutosView>(s: &H, p: &Pal, key: &str, i: usize, line: &Line, named: 
         head = head.child(row().key(format!("{key}-{i}-warned")).gap(4.0).center_y().help("The agent was no longer at rest when the text went in (the core cannot send only to an agent that is done). It was not sent again").child(dot(p, super::model::Dot::Waiting)).child(text("sent into a changed state").font(META).color(p.muted)));
     }
     if let Some(n) = note(line.outcome) {
-        head = head.child(row().gap(4.0).center_y().child(dot(p, if failed { super::model::Dot::Failed } else { super::model::Dot::Paused })).child(text(n).font(META).color(if failed { p.danger } else { p.muted })));
+        head = head.child(row().gap(4.0).center_y().child(dot(p, if failed { super::model::Dot::Failed } else if line.outcome == Outcome::Fired { super::model::Dot::Active } else { super::model::Dot::Paused })).child(text(n).font(META).color(if failed { p.danger } else { p.muted })));
     }
     let to = match &line.to {
         Some(t) => format!("{} \u{2192} {t}", line.output),
@@ -88,7 +88,7 @@ fn entry<H: AutosView>(s: &H, p: &Pal, key: &str, i: usize, line: &Line, named: 
     let mut body = col().grow(1.0).shrink().min_w(0.0).gap(2.0).child(head).child(text(to.lines().next().unwrap_or("").to_owned()).font(BODY).color(if failed { p.danger } else { p.muted }).w_full().truncate());
     if open {
         if let Some(sent) = &line.sent {
-            body = body.child(col().w_full().pt(4.0).child(text("Typed exactly").font(META).color(p.faint)).child(code_card(s, p, &format!("{slot}/sent"), sent, CODE)));
+            body = body.child(col().w_full().pt(4.0).child(text("Sent exactly").font(META).color(p.faint)).child(code_card(s, p, &format!("{slot}/sent"), sent, CODE)));
         }
         if to.lines().count() > 1 {
             body = body.child(col().w_full().pt(4.0).child(code_card(s, p, &format!("{slot}/output"), &to, CODE)));

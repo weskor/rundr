@@ -1,4 +1,4 @@
-//! The messages an automation holds for the person (wait mode), in the window: what the pane's header, the workspace's row, the toast and the Automations page show is read from the engine
+//! The messages an automation holds for the person (Hold for me), in the window: what the pane's header, the workspace's row, the toast and the Automations page show is read from the engine
 //! (`Engine::held`); what the person does with them (Send, Edit, Discard) is [`rundr_automations::engine::Input::Held`]. This file is the small "Edit" dialog's state: the text of what is held, in
 //! a field, and Send (everything goes as one message) or Cancel (the messages stay held). Nothing is sent until its own Send.
 

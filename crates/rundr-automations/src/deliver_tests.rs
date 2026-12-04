@@ -1,5 +1,5 @@
 //! The delivery machine: every state against every event, then the rules that are rundr's own (a message a minute, messages join, a message is never dropped, a guard over the screen, nothing but
-//! one plain line, wait mode sends nothing, a fresh agent), and what the core's answers become. The sending itself is herdr-core's (`terminal.send`): see `rundr-core`'s fake and
+//! one plain line, Hold for me sends nothing, a fresh agent), and what the core's answers become. The sending itself is herdr-core's (`terminal.send`): see `rundr-core`'s fake and
 //! `examples/send_conformance.rs`.
 
 use crate::deliver::{Dest, Effect, Event, First, Flight, Memory, Offer, READ_WITHIN, Reach, SCREEN_RETRY, Spawned, State, View, join, step, typed_text};
@@ -18,7 +18,7 @@ fn send(ticket: u64) -> Offer {
     offer(ticket, Dest::Agent { preferred: None, strict: false }, true)
 }
 
-/// The same in wait mode: held for the person.
+/// The same in Hold for me: held for the person.
 fn hold(ticket: u64) -> Offer {
     offer(ticket, Dest::Agent { preferred: None, strict: false }, false)
 }
@@ -226,7 +226,7 @@ fn a_message_is_sent_after_one_look_at_the_screen_and_the_cores_answer_is_what_i
     assert_eq!(label(&state), "Open told@1000");
 }
 
-/// Wait mode: nothing is read, nothing is sent; the message is held for the person and the run is handed over as held. No state of the machine in wait mode ever asks for a send.
+/// Hold for me: nothing is read, nothing is sent; the message is held for the person and the run is handed over as held. No state of the machine in Hold for me ever asks for a send.
 #[test]
 fn wait_mode_sends_nothing_and_holds_the_message_for_the_terminal_it_would_have_gone_to() {
     let mut state = State::new();
@@ -382,7 +382,7 @@ fn a_fresh_agent_is_started_with_its_task_and_a_first_message_that_did_not_go_in
     assert_eq!(effects, ["Send(t9, \"message 1\", [1])", "Accepted(1, Sent; the agent started working, turn 3)"]);
 }
 
-/// Wait mode and a fresh agent: it is started bare, and its message is held for the person.
+/// Hold for me and a fresh agent: it is started bare, and its message is held for the person.
 #[test]
 fn a_fresh_agent_in_wait_mode_is_started_bare_and_its_message_is_held() {
     let mut state = State::new();

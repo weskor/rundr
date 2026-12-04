@@ -290,7 +290,7 @@ fn a_fresh_agent_in_wait_mode_is_started_bare_and_the_prompt_is_held_for_its_ter
     fresh(&mut h, &a, "wait");
     fail(&mut h, &a, "lint");
     assert_eq!(h.spawned, [(a.key.clone(), "claude".to_owned(), None)], "started bare: the core is asked to send nothing");
-    assert!(h.typed.is_empty(), "nothing is typed");
+    assert!(h.typed.is_empty(), "nothing is sent");
     let held = h.engine.held_in(&a.key);
     assert_eq!(held.len(), 1);
     assert_eq!((held[0].terminal.as_str(), about(&held[0].text).as_str()), ("t101", "lint"), "held for the new terminal");

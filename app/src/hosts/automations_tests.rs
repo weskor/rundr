@@ -166,7 +166,7 @@ fn a_new_automation_cannot_be_saved_with_press_enter_until_the_person_presses_th
     let before = rundr_feature_automations_ui::autos_engine(&rt.state).unwrap().definitions().len();
     // Even with Enter as the Settings' default mode, a new form starts on it without having chosen it.
     rt.update(|s, tx| {
-        rundr_feature_automations_ui::autos_set_settings(s, |a| a.default_mode = Mode::Enter);
+        rundr_feature_automations_ui::autos_set_settings(s, |a| a.default_mode = Mode::Send);
         rundr_feature_automations_ui::autos_event(s, rundr_feature_automations_ui::mode::Event::New, tx);
         let d = s.autos.draft.as_deref_mut().unwrap();
         d.name = rune::TextEdit::new("Rebase and go");
@@ -175,7 +175,7 @@ fn a_new_automation_cannot_be_saved_with_press_enter_until_the_person_presses_th
     });
     frames(&mut rt, 3);
     let d = rt.state.autos.draft.as_deref().unwrap();
-    assert_eq!(d.mode, Mode::Enter);
+    assert_eq!(d.mode, Mode::Send);
     assert!(!rt.state.autos.checked.valid, "not valid yet");
     assert!(rt.state.autos.checked.problems.iter().any(|p| p.field == Field::Mode));
     assert!(texts(&rt, "editor-mode-row").iter().any(|t| t.contains("acts on it without you")), "the one line that says it: {:?}", texts(&rt, "editor-mode-row"));
@@ -230,10 +230,10 @@ fn the_test_panel_never_types_starts_notifies_or_saves() {
     let queued = rt.state.toasts.take_queue();
     let after = (rundr_feature_automations_ui::autos_engine(&rt.state).unwrap().history(&rundr_feature_automations_ui::autos_workspaces(&rt.state)[0].0).len(), rundr_feature_automations_ui::autos_engine(&rt.state).unwrap().definitions().len(), held_count(&rt.state));
     assert_eq!(before, after, "nothing was written, created or held");
-    assert_eq!(typed_anywhere(&rt.state), typed_before, "nothing was typed");
+    assert_eq!(typed_anywhere(&rt.state), typed_before, "nothing was sent");
     assert!(queued.is_empty(), "nothing was shown: {queued:?}");
     assert!(texts(&rt, "test-nothing-sent").iter().any(|t| t == "Nothing was sent."));
-    // A script that would send: the line it would type is shown, and still nothing is typed.
+    // A script that would send: the line it would type is shown, and still nothing is sent.
     let (mut rt, _home) = window("automations-editor-test-script", (1280.0, 4500.0));
     assert!(texts(&rt, "test-typed-text").iter().any(|t| t == "Failing: test"), "the exact line it would type: {:?}", texts(&rt, "test-typed-text"));
     assert!(has(&rt, "test-state"), "and the state it would keep");
@@ -281,14 +281,14 @@ fn a_workspace_that_shares_its_folder_with_another_keeps_what_is_kept_when_one_c
     assert!(rundr_feature_automations_ui::autos_space_forgetting(&s, "sp2").is_none(), "another space still has the folder: nothing is forgotten with this one");
 }
 
-/// Wait mode holds the message in rundr: nothing is typed, the pane's header says so with Send, Edit and Discard, the sidebar's tooltips too; the person's Send is the one call, and what was sent is in
+/// Hold for me holds the message in rundr: nothing is sent, the pane's header says so with Send, Edit and Discard, the sidebar's tooltips too; the person's Send is the one call, and what was sent is in
 /// the history word for word.
 #[test]
 fn a_message_held_for_the_person_is_nothing_typed_the_header_and_the_sidebar_say_so_and_sending_it_is_in_the_history() {
     let (s, _home) = state("automations-mark");
     let (key, _) = rundr_feature_automations_ui::autos_workspaces(&s).into_iter().find(|(_, n)| n == "herdr-core").unwrap();
     // (The scene's other held message, "Pipeline failed", was sent by the person before: only this one is held.)
-    assert!(s.delivery.sent.last("sp2").is_none_or(|t| !t.contains("commented on")), "nothing was typed");
+    assert!(s.delivery.sent.last("sp2").is_none_or(|t| !t.contains("commented on")), "nothing was sent");
     assert!(s.autos.scene_agents["t2"].input.is_empty() && s.autos.scene_agents["t2"].submitted.iter().all(|m| !m.contains("commented on")), "not a byte of it reached the agent");
     let submitted_before = s.autos.scene_agents["t2"].submitted.len();
     let held = rundr_feature_automations_ui::autos_engine(&s).unwrap().held_for("t2").expect("held for the terminal");
@@ -367,7 +367,7 @@ fn a_message_that_is_not_sent_says_why_in_its_row_offers_the_terminal_and_leaves
         // It says it is sent by itself where the agent can come back to rest, and not for an agent that never reports: that will not change by itself.
         assert_eq!(has(&rt, "auto-waiting-itself"), scene != "automations-unknown", "{scene}");
         assert!(rt.state.delivery.sent.last("sp2").is_none(), "{scene}: nothing sent");
-        assert_eq!(held_count(&rt.state), 0, "{scene}: enter mode holds nothing");
+        assert_eq!(held_count(&rt.state), 0, "{scene}: Send holds nothing");
         if let Some(agent) = rt.state.autos.scene_agents.get("t2") {
             assert!(agent.input.is_empty() && agent.submitted.is_empty(), "{scene}: the agent got nothing");
         }
@@ -416,7 +416,7 @@ fn a_message_in_enter_mode_is_sent_once_and_the_history_keeps_what_the_core_said
     let run = rundr_feature_automations_ui::autos_engine(&rt.state).unwrap().history(&key).pop().expect("a run");
     assert!(run.output.starts_with("Sent"), "{:?}", run.output);
     assert!(run.delivered.as_ref().is_some_and(|d| d.turn >= 1 && d.status.as_deref() == Some("idle")), "{:?}", run.delivered);
-    assert_eq!(held_count(&rt.state), 0, "nothing is held in enter mode");
+    assert_eq!(held_count(&rt.state), 0, "nothing is held in Send");
 }
 
 /// The Edit dialog: nothing is sent until its Send; Cancel keeps the message held; what it says is what is sent, as one message in place of what was held.

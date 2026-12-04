@@ -276,7 +276,7 @@ fn history_and_state_from_the_version_that_typed_into_terminals_are_marked_and_n
     assert_eq!(loaded.runs.iter().map(|r| r.previous).collect::<Vec<_>>(), [true, true, false, false], "only what waited in a terminal for Enter, or was left there");
     assert!(loaded.runs.iter().all(|r| !r.held && r.delivered.is_none()), "nothing of it is a held or a delivered message of this version");
     let loaded_state = store.load_state("local:/w", "alpha").unwrap();
-    assert_eq!(loaded_state.automations["aut_1"].last_output.as_deref(), Some("typed under the previous version: Typed, waiting for you"));
+    assert_eq!(loaded_state.automations["aut_1"].last_output.as_deref(), Some("left in the terminal by the previous version: Typed, waiting for you"));
     assert_eq!(loaded_state.automations["aut_1"].run_count, 3, "the rest of what it remembered is as it was");
     assert!(loaded_state.held.is_empty(), "nothing is held on the strength of it");
 }

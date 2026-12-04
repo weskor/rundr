@@ -41,7 +41,7 @@ pub fn ask<H: ReviewHost>(s: &H, v: &super::CV<H>, p: &'static Pal) -> Vec<El> {
     let queueing = s.change_front().is_some_and(|id| rundr_automations::ask::queueing(s.ask_agents(id)).is_some());
     let mut spec = Spec::new("change-ask", "Ask the agent", DialogSize::Normal, |s: &mut H| s.change_dialog_close())
         .own_keys()
-        .body(col().key("ask-body").w_full().gap(12.0).child(place).child(field_box(p, input)).child(text("The question is typed into the agent\u{2019}s terminal with a reference to these lines, never the code. Enter asks, Escape cancels.").font(rune::TextStyle::new(12.0, 440.0).lh(18.0)).color(p.muted).wrap().key("change-ask-help")))
+        .body(col().key("ask-body").w_full().gap(12.0).child(place).child(field_box(p, input)).child(text("The question is sent to the agent with a reference to these lines, never the code. Enter asks, Escape cancels.").font(rune::TextStyle::new(12.0, 440.0).lh(18.0)).color(p.muted).wrap().key("change-ask-help")))
         .button(cancel(p, "change-ask-cancel", "Cancel", |s: &mut H| s.change_dialog_close()));
     if queueing {
         spec = spec.button(rundr_ui::buttons::ghost_button(p, "change-ask-now", rundr_automations::ask::SEND_NOW).on_press_tx(|s: &mut H, tx: &mut Tx| s.change_ask_send_now(tx)));
@@ -51,7 +51,7 @@ pub fn ask<H: ReviewHost>(s: &H, v: &super::CV<H>, p: &'static Pal) -> Vec<El> {
 }
 
 /// "Which agent?": where a space has several, the list of them (the most recently focused first, the keys on one: `j` `k` move, Enter sends the question to
-/// that terminal), as rows of 32 in the list look. Escape and a press outside cancel; nothing is typed.
+/// that terminal), as rows of 32 in the list look. Escape and a press outside cancel; nothing is sent.
 pub fn agents<H: ReviewHost>(s: &H, v: &super::CV<H>, p: &'static Pal) -> Vec<El> {
     use rundr_automations::ask::{Ask, PICKER};
     let Some(Ask::Pick(pending)) = &v.ask else { return Vec::new() };

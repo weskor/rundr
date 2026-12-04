@@ -7,7 +7,7 @@ use crate::common::*;
 
 fn create(lab: &Lab) -> Command {
     let dir = lab.folder("alpha");
-    let request = Request { name: "fix it".to_owned(), trigger: checks_failed(), action: prompt("Fix {job}."), expires: None, directory: Some(dir.clone()), session_id: None, scope: Some(Scope::Workspace), mode: Some(Mode::Wait), catch_up: None, max_runs: None, wait_turn: None, tell_parent: None };
+    let request = Request { name: "fix it".to_owned(), trigger: checks_failed(), action: prompt("Fix {job}."), expires: None, directory: Some(dir.clone()), session_id: None, scope: Some(Scope::Workspace), mode: Some(Mode::Hold), catch_up: None, max_runs: None, wait_turn: None, tell_parent: None };
     Command::Create { request, source: Source::User, directory: Some(dir), workspace_name: "alpha".to_owned(), paused: false }
 }
 

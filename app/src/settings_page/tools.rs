@@ -48,7 +48,7 @@ pub const ENTRIES: &[Entry<Rundr>] = &[
 
 fn rewind(s: &Rundr, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
     let key = s.keymap.label_for("app.rewind").map_or_else(|| "The Rewind command in the palette".to_owned(), |l| l.to_owned());
-    let detail = format!("Records the last minute of the window's frames (each element's rect and opacity, never pixels or text). {key} freezes it and steps back over what moved; Send writes the stretch as a folder and types its path into the agent. Off: nothing is recorded.");
+    let detail = format!("Records the last minute of the window's frames (each element's rect and opacity, never pixels or text). {key} freezes it and steps back over what moved; Send writes the stretch as a folder and sends its path to the agent. Off: nothing is recorded.");
     vec![switch::<Rundr>(k, "dev-rewind", "Frame rewind", &detail, s.settings.dev_rewind, |st| st.dev_rewind = !st.dev_rewind)]
 }
 

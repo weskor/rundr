@@ -231,7 +231,7 @@ fn messages_expire_one_by_one_when_their_time_has_passed_and_are_recorded() {
 #[test]
 fn the_queue_delivers_one_message_per_rest_in_order_and_only_to_a_screen_that_asks_nothing() {
     let mut state = State::Held { items: vec![mine(1, "first"), mine(2, "second")] };
-    // Nothing is typed by waiting, by time, or by an agent that is not at rest.
+    // Nothing is sent by waiting, by time, or by an agent that is not at rest.
     let asked = play(&mut state, vec![Event::Tick { now: T + 1 }, Event::Screen { asks: false }, Event::Delivered { delivered: delivered() }]);
     assert!(asked.iter().all(|e| !e.starts_with("Deliver")), "{asked:?}");
     // At rest: the screen is read; a screen that asks something is a reason to wait, and nothing goes.

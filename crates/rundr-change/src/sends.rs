@@ -115,7 +115,7 @@ pub fn line(record: &Record, now: Ms, place: Option<usize>, snapshot_kept: bool,
     let agent = &record.agent;
     let can_show = record.snapshot.is_some() && snapshot_kept;
     match &record.state {
-        State::Queued => Line { tone: Tone::Waiting, short: match place { Some(n) if n > 1 => format!("Queued \u{b7} {}", ordinal(n)), _ => "Queued".to_owned() }, text: match place { Some(n) if n > 1 => format!("Queued for {agent} \u{b7} {}", ordinal(n)), _ => format!("Queued for {agent}") }, why: Some(format!("It is sent when {agent} is idle, and not before: until then nothing was typed.")), acts: Vec::new() },
+        State::Queued => Line { tone: Tone::Waiting, short: match place { Some(n) if n > 1 => format!("Queued \u{b7} {}", ordinal(n)), _ => "Queued".to_owned() }, text: match place { Some(n) if n > 1 => format!("Queued for {agent} \u{b7} {}", ordinal(n)), _ => format!("Queued for {agent}") }, why: Some(format!("It is sent when {agent} is idle, and not before: until then nothing was sent.")), acts: Vec::new() },
         State::Sent => Line { tone: Tone::Waiting, short: "Sending\u{2026}".to_owned(), text: format!("Sending to {agent}\u{2026}"), why: None, acts: Vec::new() },
         State::Working { .. } => Line { tone: Tone::Busy, short: "Working\u{2026}".to_owned(), text: format!("{agent} is working on this\u{2026}"), why: Some("rundr knows the agent's turn is going on. What it says and does is in its terminal.".to_owned()), acts: vec![Act::ShowTerminal] },
         State::Answered { at, .. } => {

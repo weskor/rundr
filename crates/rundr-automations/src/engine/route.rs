@@ -136,7 +136,7 @@ impl Engine {
             }
             Input::HeldScreen { workspace, terminal, now, result } => {
                 self.clock = now;
-                // A screen that could not be read is a screen that asks: nothing is typed on a guess.
+                // A screen that could not be read is a screen that asks: nothing is sent on a guess.
                 let asks = result.map_or(true, |text| crate::screen::guard(&text).is_some());
                 self.held_step(&workspace, &terminal, held::Event::Screen { asks }, now, &mut out);
             }
