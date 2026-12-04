@@ -28,6 +28,9 @@ pub struct Fake {
     pub log: RefCell<Option<String>>,
     pub thread: RefCell<Option<Value>>,
     pub calls: RefCell<Vec<String>>,
+    /// What a person answers to the questions a script asks, in order (none left: nobody answers), and the questions asked.
+    pub answers: RefCell<std::collections::VecDeque<Result<Value, String>>>,
+    pub asked: RefCell<Vec<rundr_automations::asking::Prompt>>,
 }
 
 impl Context for Fake {
@@ -51,6 +54,13 @@ impl Context for Fake {
     }
     fn agent_state(&self) -> Result<Value, String> {
         Ok(json!({ "status": "idle" }))
+    }
+}
+
+impl rundr_automations::work::Asks for Fake {
+    fn ask(&self, prompt: rundr_automations::asking::Prompt) -> Result<Value, String> {
+        self.asked.borrow_mut().push(prompt);
+        self.answers.borrow_mut().pop_front().unwrap_or_else(|| Err("nobody answered".to_owned()))
     }
 }
 
@@ -243,7 +253,7 @@ impl Harness {
                 };
                 self.engine.handle(Input::HeldScreen { workspace, terminal, now, result })
             }
-            Output::DropRecord { .. } => Vec::new(),
+            Output::DropRecord { .. } | Output::Answered { .. } => Vec::new(),
             Output::SendHeld { workspace, terminal, text, .. } => {
                 assert!(!text.chars().any(char::is_control), "a control character was sent: {text:?}");
                 let word = self.terms.entry(format!("{workspace}|{terminal}")).or_default().word.clone();

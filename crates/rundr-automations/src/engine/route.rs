@@ -35,7 +35,7 @@ struct Entry<'a> {
 }
 
 fn is_timer(def: &Definition) -> bool {
-    !matches!(def.trigger, Trigger::Event { .. })
+    matches!(def.trigger, Trigger::At { .. } | Trigger::Every { .. } | Trigger::Cron { .. })
 }
 
 fn cut(text: &str) -> String {
@@ -90,6 +90,10 @@ impl Engine {
             Input::Tick { now } => {
                 self.clock = now;
                 self.tick(now, &mut out);
+            }
+            Input::Asked { id, ticket, now, prompt } => {
+                self.clock = now;
+                self.asked(id, ticket, prompt, now, &mut out);
             }
             Input::Prepared { ticket, now, result } => {
                 self.clock = now;
@@ -409,6 +413,7 @@ impl Engine {
             shell,
             wait_turn: def.wait_turn,
             tell_parent: def.tell_parent,
+            by: run::Starter::Trigger,
         }
     }
 
@@ -470,7 +475,7 @@ impl Engine {
             run::Effect::Pause { reason, keep } => self.pause_with(ws, id, reason, keep.then_some(begin).flatten(), now, out),
             run::Effect::Note(text) => {
                 if let Some(inst) = self.slots.get_mut(ws).and_then(|s| s.instances.get_mut(id)) {
-                    inst.note = Some(text);
+                    inst.note = Some(text).filter(|t| !t.is_empty());
                 }
                 out.push(Output::Changed);
             }
@@ -745,6 +750,7 @@ impl Engine {
     // ---- time ------------------------------------------------------------------------------------------------------------------------------
 
     fn tick(&mut self, now: Ms, out: &mut Vec<Output>) {
+        self.expire_asks(now, out);
         self.tick_holds(now, out);
         let keys: Vec<(String, Vec<String>)> = self.slots.iter().map(|(k, s)| (k.clone(), s.instances.keys().cloned().collect())).collect();
         for (ws, ids) in keys {

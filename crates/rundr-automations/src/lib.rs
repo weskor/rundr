@@ -9,6 +9,7 @@
 #![forbid(unsafe_code)]
 
 pub mod ask;
+pub mod asking;
 pub mod cli;
 pub mod client;
 pub mod conditions;

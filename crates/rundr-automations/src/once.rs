@@ -64,6 +64,7 @@ pub fn class(command: &Command) -> Class {
         | Command::ApplySettings { .. }
         | Command::RestoreDefaults
         | Command::SkipWaiting { .. }
+        | Command::Answer { .. }
         | Command::ForgetWorkspace { .. }
         | Command::Refresh
         | Command::Present { .. }

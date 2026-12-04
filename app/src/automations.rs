@@ -228,6 +228,22 @@ impl Rundr {
         if notice {
             self.keep_launch();
         }
+        // What is run by hand is a command each, and a question a script asks is shown in the palette.
+        if let Some(a) = self.automations.as_ref() {
+            let by_hand: Vec<(String, String)> = a.client.definitions().iter().filter(|d| d.trigger == rundr_automations::model::Trigger::Manual).map(|d| (d.id.clone(), d.name.clone())).collect();
+            changed |= crate::commands::set_by_hand(by_hand);
+        }
+        match rundr_feature_automations_ui::ask::sync(self) {
+            Some(true) => {
+                self.open_overlay(crate::state::Overlay::Palette);
+                changed = true;
+            }
+            Some(false) => {
+                self.finish_overlay(crate::overlay::machine::Kind::Palette);
+                changed = true;
+            }
+            None => {}
+        }
         if launch {
             if let Some(a) = self.automations.as_mut() {
                 a.launched = true;
@@ -266,6 +282,13 @@ impl Rundr {
 
     /// The answer to a command: the page's machine takes it (and does what follows a yes), then what the window sends for itself (a held message's Edit, a queued note) carries on.
     fn engine_answered(&mut self, key: &str, ticket: u64, result: Result<Reply, String>, tx: &mut Tx) {
+        // "Run: <name>" from the palette or a key has no row in front to say why it was refused.
+        if let (Some(id), Err(why)) = (key.strip_prefix("run:"), &result) {
+            let name = self.automations.as_ref().and_then(|a| a.client.definition_of(id)).map_or_else(|| id.to_owned(), |d| d.name.clone());
+            self.toast(format!("Could not run \u{201c}{name}\u{201d}"), why.clone(), true, None);
+        } else if let (Some(_), Err(why)) = (key.strip_prefix("answer:"), &result) {
+            self.toast("The answer was not taken", why.clone(), false, None);
+        }
         rundr_feature_automations_ui::autos_answered(self, key, ticket, result.clone(), tx);
         self.engine_answered_here(key, result.map(|_| ()), tx);
     }

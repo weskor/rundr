@@ -149,7 +149,7 @@ impl Rundr {
                 queue.push_back(Input::HeldSent { workspace, terminal, now, result });
             }
             Output::ReadHeld { workspace, terminal } => queue.push_back(Input::HeldScreen { workspace, terminal, now, result: Ok(String::new()) }),
-            Output::DropRecord { .. } => {}
+            Output::DropRecord { .. } | Output::Answered { .. } => {}
             Output::WaitTurn { workspace, automation, terminal, .. } => queue.push_back(Input::TurnEnded { workspace, automation, terminal, now, result: Err("there is no core to wait on".to_owned()) }),
             Output::Spawn { workspace, name, program, .. } => {
                 let result = self.local_spawn(&workspace, &name, &program);

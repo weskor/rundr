@@ -87,6 +87,8 @@ const COMMANDS: &[Command] = &[
     cmd("automations.pause_all", &[], "Pause every automation at once with the master switch (Settings › Automations › Run automations): nothing fires, no timer is caught up, the ones sending are stopped. Resume all undoes it."),
     cmd("automations.resume_all", &[], "Turn the master switch back on: every automation that was active runs again."),
     cmd("automations.start_engine", &[], "Start the automation engine, the process that runs the automations whether or not this window is open (a terminal in herdr-core), or hand over to this build if an older one runs. It never starts herdr-core."),
+    cmd("automation.run", &[req("id")], "Run an automation that is set to \"When I run it\" (by its id) in the workspace in front, as Run now on its row does: nothing runs by itself. Its script may ask you something (`ui.pick`, `ui.input`): the palette shows the question and Enter answers it. The palette lists one \"Run: <name>\" for each, and each can have a key of its own."),
+    internal("automation.ask_done", &[], "A question a script asked was answered or cancelled: the palette that showed it closes."),
     cmd("automations.why", &[], "Show what rundr sees in the terminal that has the keyboard: whether it is an agent, its last status report, what its screen says and whether rundr would send to it now. The window's own `rundr automation why`."),
     cmd("automations.held_send", &[], "Send the message an automation holds for the terminal that has the keyboard (Hold for me: nothing was sent). Everything held for it goes together as one message; a blocked agent refuses it."),
     cmd("automations.held_edit", &[], "Edit the message an automation holds for the terminal that has the keyboard in a small dialog; nothing is sent until the dialog's Send."),
@@ -288,7 +290,29 @@ pub fn palette_entries() -> Vec<(String, String)> {
     add("Maximize window", "window.maximize");
     add("Quit", "app.quit");
     crate::hosts::registry().place_palette(&mut out);
+    // The automations that are run by hand, one command each (the window keeps the list: `set_by_hand`): after the built-in commands, in the palette and in the shortcut editor.
+    for (id, name) in by_hand() {
+        out.push((format!("Run: {name}"), format!("automation.run:{id}")));
+    }
     out
+}
+
+thread_local! {
+    static BY_HAND: std::cell::RefCell<Vec<(String, String)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// The automations whose trigger is "When I run it", as `(id, name)`: what the window last read of the engine's definitions. Each is a command (`automation.run:<id>`).
+pub fn by_hand() -> Vec<(String, String)> {
+    BY_HAND.with_borrow(Clone::clone)
+}
+
+/// Keeps the list of [`by_hand`]; true when it changed.
+pub fn set_by_hand(list: Vec<(String, String)>) -> bool {
+    BY_HAND.with_borrow_mut(|kept| {
+        let changed = *kept != list;
+        *kept = list;
+        changed
+    })
 }
 
 #[cfg(test)]

@@ -59,6 +59,7 @@ find-bar
 automation-row
 automation-status-dots
 trigger-builder
+ask-prompt
 test-panel
 
 # Find in files (crates/features/find-files)

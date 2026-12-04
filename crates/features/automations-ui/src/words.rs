@@ -95,6 +95,7 @@ pub fn trigger(t: &Trigger, tz: &str) -> String {
             format!("Every {interval}")
         }
         Trigger::Cron { cron, .. } => describe_cron(cron).unwrap_or_else(|| cron.clone()),
+        Trigger::Manual => "Run from the palette".to_owned(),
         Trigger::Event { server, event, args } => {
             let number = |key: &str| args.as_ref().and_then(|a| a.get(key)).and_then(|v| v.as_u64());
             let state = args.as_ref().and_then(|a| a.get("state")).and_then(|v| v.as_str());

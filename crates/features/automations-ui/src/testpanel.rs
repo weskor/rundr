@@ -50,6 +50,8 @@ pub fn panel<H: AutosView>(s: &H, k: &Kit, d: &Draft) -> El {
                 }));
             });
         controls = controls.child(pick);
+    } else if d.family == Family::Manual {
+        controls = controls.child(text("Nothing starts it by itself, and a question it asks (ui.pick, ui.input) is not asked in a test.").font(k.ty.text_xsmall).color(k.c.text_faint));
     } else if d.family != Family::Event {
         controls = controls.child(text("A timer has no event: the text is sent as written.").font(k.ty.text_xsmall).color(k.c.text_faint));
     }

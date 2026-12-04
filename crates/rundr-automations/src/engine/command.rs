@@ -40,6 +40,9 @@ pub enum Command {
     Replay { id: String },
     /// Read the store again (something wrote a file the engine does not watch).
     Refresh,
+    /// A person answers a question a script asked (`ui.pick`, `ui.input`): `value` is the id of the choice (a list of them for a pick of several) or the text; none: Esc, the script gets `null`. The first answer
+    /// wins. Needs an engine that runs, and the window's session: the command line cannot answer for a person.
+    Answer { prompt: String, value: Option<serde_json::Value> },
     /// The person is at the keyboard in a workspace (what `awayFor` reads).
     Present { workspace: String },
     /// Carry the old per-space "Tell the agent" switches over, once.
@@ -57,7 +60,7 @@ pub enum By {
 impl Command {
     /// Whether the command can only be done by an engine that runs: it needs a core, a terminal or a run in flight.
     pub fn needs_engine(&self) -> bool {
-        matches!(self, Command::RunNow { .. } | Command::DeliverNow { .. } | Command::SkipWaiting { .. } | Command::Held { .. } | Command::Queue { .. } | Command::Replay { .. } | Command::Present { .. })
+        matches!(self, Command::RunNow { .. } | Command::DeliverNow { .. } | Command::SkipWaiting { .. } | Command::Held { .. } | Command::Queue { .. } | Command::Replay { .. } | Command::Present { .. } | Command::Answer { .. })
     }
 
     /// Whether a window must carry a session to give it ([`crate::ipc::authorise`]): everything the command line cannot do, but what only tells the engine something harmless (the person is here, a
@@ -68,7 +71,7 @@ impl Command {
 
     /// Whether the command starts an automation working (the command line shows what it will do and needs `--yes` when it has no terminal).
     pub fn activates(&self) -> bool {
-        matches!(self, Command::Resume { .. })
+        matches!(self, Command::Resume { .. } | Command::RunNow { .. })
     }
 
     /// What the command line may ask: create (an agent's automation arrives paused), pause, resume (not what waits for the person's review), delete, and a re-read. Everything else is the window's page:
@@ -91,7 +94,9 @@ impl Engine {
     /// Does what `command` says at `now`. The answer, and what the change sets going.
     pub fn command(&mut self, by: By, command: Command, now: Ms) -> Result<(Reply, Vec<Output>), String> {
         if by == By::Cli {
-            if !command.allowed_by_cli() {
+            // `rundr automation run`: only an automation a person set to "When I run it" (and activated), and it is shown what it does first ([`Command::activates`]).
+            let manual_run = matches!(&command, Command::RunNow { id, .. } if self.definition(id).is_some_and(|d| d.trigger == crate::model::Trigger::Manual));
+            if !command.allowed_by_cli() && !manual_run {
                 return Err("that is the Automations page's to do in rundr's window: the command line only creates (paused), pauses, resumes, deletes and lists".to_owned());
             }
             if let Command::Resume { id, .. } = &command {
@@ -117,7 +122,8 @@ impl Engine {
             Command::SetOverride { ov } => done(self.set_override(ov, now)?),
             Command::ApplySettings { settings } => done(self.apply_settings(settings, now)?),
             Command::RestoreDefaults => done(self.restore_defaults(now)?),
-            Command::RunNow { id, workspace, event } => done(self.run_now(&id, &workspace, event, now)?),
+            Command::RunNow { id, workspace, event } => done(self.run_now(by, &id, &workspace, event, now)?),
+            Command::Answer { prompt, value } => done(self.answer_prompt(&prompt, value, now)?),
             Command::DeliverNow { workspace } => done(self.deliver_now(&workspace, now)),
             Command::SkipWaiting { id, workspace } => done(self.skip_waiting(&id, &workspace, now)?),
             Command::ForgetWorkspace { workspace } => done(self.forget_workspace(&workspace, now)?),

@@ -39,6 +39,9 @@ pub struct LiveWorkspace {
 pub struct Live {
     #[serde(default)]
     pub workspaces: BTreeMap<String, LiveWorkspace>,
+    /// The questions a script asks a person while its run waits: every window shows the one in front of it, the first to answer wins.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub asking: Vec<crate::asking::Waiting>,
 }
 
 /// Where the engine's core is.
@@ -152,7 +155,7 @@ pub fn state_of(store_root: &Path, now: Ms, mine: &Version, alive: &dyn Fn(u32) 
 impl Engine {
     /// What only this engine knows, for [`write`].
     pub fn live(&self) -> Live {
-        let mut out = Live::default();
+        let mut out = Live { asking: self.asking(), ..Live::default() };
         for (key, slot) in &self.slots {
             let mut w = LiveWorkspace::default();
             for (id, inst) in &slot.instances {
@@ -177,6 +180,7 @@ impl Engine {
 
     /// Takes what the running engine knows ([`Engine::live`]) into a read-only copy.
     pub fn apply_live(&mut self, live: &Live) {
+        self.remote_asks = live.asking.clone();
         for (key, slot) in &mut self.slots {
             let w = live.workspaces.get(key);
             slot.phases = w.map(|w| w.phases.clone()).unwrap_or_default();

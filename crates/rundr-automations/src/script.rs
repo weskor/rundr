@@ -400,6 +400,8 @@ fn prelude(input: &Input, tools: &[(String, String)]) -> String {
     Object.freeze(t[ns]);
   }}
   globalThis.tools = Object.freeze(t);
+  const ask = (name) => (a) => JSON.parse(tool('ui', name, JSON.stringify(a === undefined ? {{}} : a)));
+  globalThis.ui = Object.freeze({{ pick: ask('pick'), input: ask('input') }});
 {helpers}
 }})"#,
         now = input.now,
@@ -416,13 +418,15 @@ pub fn run(code: &str, input: &Input, tools: ToolFn, limits: &Limits) -> Result<
     runtime.set_max_stack_size(limits.stack);
     let started = Instant::now();
     let polls = Rc::new(Cell::new(0u64));
+    // Time a prompt spent waiting for the person: it is the person's, not the script's (`ui.pick`, `ui.input`).
+    let waited: Rc<Cell<Duration>> = Rc::new(Cell::new(Duration::ZERO));
     // 0: running, 1: wall time, 2: operations.
     let stopped = Rc::new(Cell::new(0u8));
     {
-        let (polls, stopped, wall, budget) = (polls.clone(), stopped.clone(), limits.wall, limits.polls);
+        let (polls, stopped, wall, budget, waited) = (polls.clone(), stopped.clone(), limits.wall, limits.polls, waited.clone());
         runtime.set_interrupt_handler(Some(Box::new(move || {
             polls.set(polls.get() + 1);
-            if started.elapsed() > wall {
+            if started.elapsed().saturating_sub(waited.get()) > wall {
                 stopped.set(1);
                 return true;
             }
@@ -452,6 +456,7 @@ pub fn run(code: &str, input: &Input, tools: ToolFn, limits: &Limits) -> Result<
         let tool_calls = calls.clone();
         let cap = limits.tool_calls;
         let tool_error_in = tool_error.clone();
+        let waited_in = waited.clone();
         let tool_fn = Function::new(ctx.clone(), move |ctx: Ctx<'_>, ns: String, name: String, args: String| -> rquickjs::Result<String> {
             if tool_calls.get() >= cap {
                 *tool_error_in.borrow_mut() = Some(format!("more than {cap} tool calls"));
@@ -459,7 +464,12 @@ pub fn run(code: &str, input: &Input, tools: ToolFn, limits: &Limits) -> Result<
             }
             tool_calls.set(tool_calls.get() + 1);
             let args: Json = serde_json::from_str(&args).unwrap_or(Json::Null);
-            match tools(&ns, &name, args) {
+            let asked = Instant::now();
+            let answer = tools(&ns, &name, args);
+            if ns == "ui" {
+                waited_in.set(waited_in.get() + asked.elapsed());
+            }
+            match answer {
                 Ok(v) => {
                     let text = v.to_string();
                     if text.len() > LIMITS.output {

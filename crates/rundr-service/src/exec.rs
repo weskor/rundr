@@ -8,13 +8,14 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use rundr_automations::deliver::Spawned;
+use rundr_automations::asking::Prompt;
 use rundr_automations::engine::{Input, Output};
 use rundr_automations::gate::{Cause, Why};
 use rundr_automations::model::{Action, Event as Auto, Ms, TurnEnd};
 use rundr_automations::report::Rest;
 use rundr_automations::script::Space;
 use rundr_automations::sources::forge as forge_events;
-use rundr_automations::work::{self, Context};
+use rundr_automations::work::{self, Asks, Context};
 use rundr_core::calls::{If, Start, WaitOptions};
 use rundr_explain::forge;
 use serde_json::{Value, json};
@@ -36,12 +37,50 @@ pub struct RunContext {
     allowlist: Vec<String>,
     request: Value,
     agent: Value,
+    asker: Option<Asker>,
 }
+
+/// Where a script's questions go: the host (which gives them to the engine, which shows them to the person) and the answers' way back, one channel for each question.
+#[derive(Clone)]
+pub(crate) struct Asker {
+    ticket: u64,
+    tx: std::sync::mpsc::Sender<Msg>,
+    replies: Replies,
+}
+
+/// The workers waiting for an answer, by question id.
+pub(crate) type Replies = std::sync::Arc<std::sync::Mutex<std::collections::BTreeMap<String, std::sync::mpsc::Sender<Result<Value, String>>>>>;
 
 impl RunContext {
     /// What a run of the workspace in `dir` may read: `request` and `agent` are what the caller knows of the workspace's request and agent (null: nothing).
     pub fn new(dir: PathBuf, allowlist: Vec<String>, request: Value, agent: Value) -> RunContext {
-        RunContext { dir, allowlist, request, agent }
+        RunContext { dir, allowlist, request, agent, asker: None }
+    }
+
+    fn asking(mut self, asker: Asker) -> RunContext {
+        self.asker = Some(asker);
+        self
+    }
+}
+
+impl Asks for RunContext {
+    /// Hands the question to the host and blocks this worker until a person answers it, it times out (the engine's deadline) or the run is let go. The place of the run is not held: see [`Host::exec`].
+    fn ask(&self, prompt: Prompt) -> Result<Value, String> {
+        static COUNT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let asker = self.asker.as_ref().ok_or("this run has no one to ask")?;
+        let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.subsec_nanos());
+        let id = format!("q{}-{nanos:09}-{}", std::process::id(), COUNT.fetch_add(1, std::sync::atomic::Ordering::SeqCst));
+        let (reply, answer) = std::sync::mpsc::channel();
+        asker.replies.lock().unwrap_or_else(|e| e.into_inner()).insert(id.clone(), reply);
+        // The engine has its own deadline and answers at it; this one is the backstop for an engine that went away with the question.
+        let backstop = std::time::Duration::from_millis(prompt.wait.max(0) as u64 + 30_000);
+        let (ticket, asked) = (asker.ticket, id.clone());
+        if asker.tx.send(Msg::Done { counted: false, work: Box::new(move |now| Input::Asked { id: asked, ticket, now, prompt }) }).is_err() {
+            return Err("the engine stopped before the question was asked".to_owned());
+        }
+        let result = answer.recv_timeout(backstop).unwrap_or_else(|_| Err("the engine stopped before the question was answered".to_owned()));
+        asker.replies.lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
+        result
     }
 }
 
@@ -183,6 +222,14 @@ impl Host {
                 self.acted(&workspace, &automation, &name, act);
                 self.mark_dirty();
             }
+            Output::Answered { prompt, result } => {
+                // The first answer is the only one: the engine took it and removed the question, so there is one entry and one send.
+                let reply = self.replies.lock().unwrap_or_else(|e| e.into_inner()).remove(&prompt);
+                if let Some(reply) = reply {
+                    let _ = reply.send(result);
+                }
+                self.mark_dirty();
+            }
             Output::Prepare { ticket, workspace, begin, allowlist, away_minutes, now: at } => {
                 if !self.confirm() {
                     return;
@@ -193,7 +240,7 @@ impl Host {
                 // A plain prompt that names no log, thread or file is only text to fill in: no worker needed.
                 let local = matches!(&begin.action, Action::Prompt { prompt, .. } if { let n = rundr_automations::prompt::needs(prompt); !n.log_tail && !n.thread && !n.changed });
                 if local {
-                    let ctx = RunContext { dir, allowlist, request: Value::Null, agent: Value::Null };
+                    let ctx = RunContext::new(dir, allowlist, Value::Null, Value::Null);
                     let result = work::prepare(&begin, info, Rc::new(ctx), at);
                     queue.push_back(Input::Prepared { ticket, now, result });
                     return;
@@ -202,11 +249,22 @@ impl Host {
                 let agent = self.agent_state_of(&workspace.key);
                 let tx = self.tx.clone();
                 self.calls += 1;
-                self.pool.run("rundr-run", move || {
-                    let ctx = RunContext { dir, allowlist, request, agent };
+                // A script a person started may ask them something and then waits for as long as they take: it does not hold one of the pool's four places meanwhile (four questions left open would stop every other run).
+                let person = begin.by == rundr_automations::run::Starter::Person && matches!(begin.action, Action::Code { .. });
+                let asker = person.then(|| Asker { ticket, tx: tx.clone(), replies: self.replies.clone() });
+                let job = move || {
+                    let mut ctx = RunContext::new(dir, allowlist, request, agent);
+                    if let Some(asker) = asker {
+                        ctx = ctx.asking(asker);
+                    }
                     let result = work::prepare(&begin, info, Rc::new(ctx), at);
                     let _ = tx.send(Msg::Done { counted: true, work: Box::new(move |now| Input::Prepared { ticket, now, result }) });
-                });
+                };
+                if person {
+                    let _ = std::thread::Builder::new().name("rundr-run".into()).spawn(job);
+                } else {
+                    self.pool.run("rundr-run", job);
+                }
             }
             Output::RunShell { ticket, workspace, command } => {
                 if !self.confirm() {

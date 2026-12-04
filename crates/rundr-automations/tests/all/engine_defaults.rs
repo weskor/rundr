@@ -7,7 +7,7 @@ use common::*;
 use rundr_automations::deliver::{Reach, View};
 use rundr_automations::gate::{Cause, Why};
 use rundr_automations::engine::{Input, Tell};
-use rundr_automations::model::{Mode, Outcome, Paused, Settings, Status};
+use rundr_automations::model::{Mode, Outcome, Paused, Settings, Status, Trigger};
 use rundr_automations::sources::{agent, git};
 use serde_json::json;
 
@@ -40,14 +40,14 @@ fn info(h: &Harness, ws: &rundr_automations::workspace::Workspace, key: &str) ->
 }
 
 #[test]
-fn the_seven_defaults_are_shipped_once_and_paused() {
+fn the_nine_defaults_are_shipped_once_and_paused() {
     let mut h = Harness::new();
     let a = ws("alpha");
     h.workspaces(std::slice::from_ref(&a));
     let out = h.engine.seed_defaults(h.now).unwrap();
     h.run(out);
     let listed = h.engine.list(&a.key);
-    assert_eq!(listed.len(), 7);
+    assert_eq!(listed.len(), 9);
     assert!(listed.iter().all(|i| i.status == Status::Paused), "nothing starts acting on upgrade");
     assert_eq!(listed.iter().map(|i| i.name.as_str()).collect::<Vec<_>>(), [
         "Pipeline failed \u{2192} fix it",
@@ -57,8 +57,11 @@ fn the_seven_defaults_are_shipped_once_and_paused() {
         "Conflicts \u{2192} rebase on target",
         "Target branch moved \u{2192} notify",
         "Agent stopped \u{2192} notify",
+        "Send to agent\u{2026}",
+        "Summarise since yesterday",
     ]);
-    assert!(listed.iter().all(|i| i.mode == Mode::Hold), "new automations start on wait for me");
+    assert!(listed.iter().filter(|i| !matches!(i.trigger, Trigger::Manual)).all(|i| i.mode == Mode::Hold), "new automations start on wait for me");
+    assert_eq!(listed.iter().filter(|i| matches!(i.trigger, Trigger::Manual)).count(), 2, "the two that are run by hand and ask: a person's own run is sent, never forced");
     // Paused: an event does nothing.
     h.forge(&a, vec![failed_event("unit", "test", "1")]);
     assert!(h.typed.is_empty() && h.prepared == 0);
@@ -68,7 +71,7 @@ fn the_seven_defaults_are_shipped_once_and_paused() {
     h.restart();
     h.workspaces(std::slice::from_ref(&a));
     assert!(h.engine.seed_defaults(h.now).unwrap().is_empty());
-    assert_eq!(h.engine.list(&a.key).len(), 6);
+    assert_eq!(h.engine.list(&a.key).len(), 8);
 }
 
 #[test]

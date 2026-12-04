@@ -223,7 +223,7 @@ pub struct Made {
 pub fn make(trigger: &Trigger, expires: Option<&str>, code: bool, catch_up: bool, default_tz: Option<&str>, now: Ms) -> Result<Made, String> {
     let named = match trigger {
         Trigger::At { tz, .. } | Trigger::Every { tz, .. } | Trigger::Cron { tz, .. } => tz.as_deref(),
-        Trigger::Event { .. } => None,
+        Trigger::Event { .. } | Trigger::Manual => None,
     };
     let tz = time::zone(named, default_tz)?;
     let expires_at = match expires {
@@ -231,7 +231,7 @@ pub fn make(trigger: &Trigger, expires: Option<&str>, code: bool, catch_up: bool
         Some(text) => Some(time::parse_time(text, &tz, now).ok_or_else(|| format!("Invalid time: {text}"))?),
     };
     let (stored, plan) = match trigger {
-        Trigger::Event { .. } => (trigger.clone(), None),
+        Trigger::Event { .. } | Trigger::Manual => (trigger.clone(), None),
         Trigger::At { at, tz: z } => {
             let when = time::parse_time(at, &tz, now).ok_or_else(|| format!("Invalid time: {at}"))?;
             if when <= now {
@@ -270,7 +270,7 @@ pub fn make(trigger: &Trigger, expires: Option<&str>, code: bool, catch_up: bool
 pub fn plan_of(trigger: &Trigger, tz: &str, expires_at: Option<Ms>, catch_up: bool, created: Ms) -> Option<Plan> {
     let zone = time::zone(Some(tz), None).ok()?;
     match trigger {
-        Trigger::Event { .. } => None,
+        Trigger::Event { .. } | Trigger::Manual => None,
         Trigger::At { at, .. } => time::parse_time(at, &zone, created).map(|at| Plan::Once { at, expires: expires_at, catch_up }),
         Trigger::Every { every, .. } => time::parse_duration(every).map(|every| Plan::Every { first: created + every, every, expires: expires_at, catch_up }),
         Trigger::Cron { cron, .. } => Cron::parse(cron).ok().map(|cron| Plan::Cron { cron, tz: zone, expires: expires_at, catch_up }),

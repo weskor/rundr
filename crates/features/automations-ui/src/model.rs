@@ -91,6 +91,8 @@ pub struct Row {
     pub waiting: Option<Waiting>,
     /// A message of it is held for the person (Hold for me): the first terminal that holds one.
     pub held: Option<Held>,
+    /// A script of it asks the person something and the run waits: the question's title. The palette shows the question.
+    pub asking: Option<String>,
     /// Whether it is listening right now: the one answer ([`rundr_automations::listening`]) every surface reads. "Active" is its own status; this is the engine's and its source's.
     pub listens: Listens,
     /// Seen from one workspace: it is switched off there / it has its own version there.
@@ -281,6 +283,7 @@ pub fn groups(client: &Client, filter: &Filter) -> Vec<Group> {
             last_outcome: newest.and_then(|(_, i)| i.last_outcome),
             unavailable: shown_info.and_then(|i| i.unavailable.clone()),
             waiting: shown.iter().find_map(|(w, _)| engine.waiting_why(&w.key, &def.id).map(|why| Waiting { key: w.key.clone(), workspace: w.name.clone(), why })),
+            asking: engine.asking().into_iter().find(|w| w.automation == def.id).map(|w| w.prompt.title),
             held: held.iter().find(|h| h.items.iter().any(|i| i.automation == def.id)).map(|h| Held { workspace: h.workspace.clone(), workspace_name: h.workspace_name.clone(), terminal: h.terminal.clone(), count: h.items.len(), text: h.text.clone(), phase: h.phase, failure: h.failure.clone() }),
             listens: listens_of(client, def, dot, &shown),
             off: seen_from.is_some() && lines.iter().any(|l| seen_from == Some(l.key.as_str()) && l.off),

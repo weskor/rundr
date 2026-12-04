@@ -261,7 +261,10 @@ pub fn list_row<H: AutosView>(s: &H, p: &Pal, r: &Row, selected: bool, workspace
     // The name, then what it does in one sentence, then the one state it is in.
     let line = |t: String, key: &'static str| text(t).key(key).font(ROW_SUB).color(sub_ink).w_full().wrap().dir(Direction::Auto);
     let mut words = col().grow(1.0).shrink().min_w(0.0).gap(2.0).child(head).child(line(r.summary.clone(), "auto-summary"));
-    if let Some(h) = &r.held {
+    if let Some(title) = &r.asking {
+        // A script of it asked a question and the run waits for the answer: the palette has it, and shows it to whichever window is open.
+        words = words.child(text(format!("Waiting for your answer: {title}")).key(format!("auto-asking-{}", r.id)).font(ROW_SUB).color(warn(p)).w_full().wrap().dir(Direction::Auto));
+    } else if let Some(h) = &r.held {
         words = words.child(held_line::<H>(s, p, r, h));
     } else if let Some(w) = &r.waiting {
         words = words.child(waiting_line::<H>(p, r, w));

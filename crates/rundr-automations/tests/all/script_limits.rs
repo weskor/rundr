@@ -228,3 +228,13 @@ fn a_program_that_waits_for_something_that_cannot_come_fails_instead_of_hanging(
     let failure = run("await new Promise(() => {}); return").unwrap_err();
     assert!(matches!(&failure, Failure::Error { message, .. } if message.contains("did not finish")), "{failure:?}");
 }
+
+#[test]
+fn time_spent_waiting_for_a_person_is_not_the_scripts_time_but_spinning_after_it_still_is() {
+    let limits = Limits { wall: Duration::from_millis(300), ..LIMITS };
+    let asks: ToolFn = Rc::new(|ns, _, _| if ns == "ui" { std::thread::sleep(Duration::from_millis(700)); Ok(json!("week")) } else { Err("no tool".into()) });
+    let ran = script::run("const range = await ui.input({ title: 'x' }); return { state: range }", &input(), asks.clone(), &limits).expect("the wait was the person's");
+    assert_eq!(ran.result.and_then(|r| r.state), Some(json!("week")));
+    let spins = script::run("await ui.input({ title: 'x' }); while (true) {}", &input(), asks, &limits);
+    assert!(matches!(spins, Err(Failure::Limit { .. })), "its own time still counts: {spins:?}");
+}

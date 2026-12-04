@@ -25,6 +25,18 @@ pub const UNDELIVERABLE_AFTER: Ms = 10 * MINUTE;
 /// What of a message is kept in the history, in characters.
 pub const HISTORY_TEXT_MAX: usize = 2000;
 
+/// Who started a run. Only a person may be asked a question by a script ([`crate::asking`]): an unattended run does not pop a dialog at 3 a.m.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Starter {
+    /// Its trigger: a timer's slot, an event.
+    #[default]
+    Trigger,
+    /// A person in a window (Run now, the palette's "Run: <name>").
+    Person,
+    /// The command line: a process that may be an agent's, not known to be a person.
+    Cli,
+}
+
 /// Everything a run starts from: the automation as this workspace sees it (overrides applied) and what it remembers.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Begin {
@@ -49,6 +61,8 @@ pub struct Begin {
     pub wait_turn: bool,
     /// A fresh agent tells the workspace's agent when it finishes ([`crate::model::Request::tell_parent`]).
     pub tell_parent: bool,
+    /// Who started it: only a person may be asked a question by its script.
+    pub by: Starter,
 }
 
 impl Begin {
@@ -107,6 +121,8 @@ pub enum State {
     Idle,
     /// On a worker: the script runs, or the prompt is rendered with its context.
     Preparing { begin: Begin, ticket: u64 },
+    /// The script is waiting for a person's answer (`ui.pick`, `ui.input`); the worker is blocked in it, and the run's wall time stops.
+    Asking { begin: Begin, ticket: u64, title: String },
     /// Offered to delivery; `why` is the last thing it said about the wait.
     Delivering { begin: Begin, ticket: u64, plan: Plan, since: Ms, why: Option<Why> },
     /// The shell command runs.
@@ -117,6 +133,10 @@ pub enum State {
 pub enum Event {
     Begin { begin: Box<Begin>, ticket: u64, now: Ms },
     Prepared { ticket: u64, now: Ms, result: Result<Prepared, Fail> },
+    /// The script asked a person (the question is `title`) and waits.
+    Asked { ticket: u64, title: String },
+    /// The question was answered, cancelled or gave up: the script runs on.
+    Answered { ticket: u64 },
     /// Delivery handed the message over: sent (what the core said then: `delivered`), started, or held for the person (`held`).
     Accepted { ticket: u64, now: Ms, summary: String, delivered: Option<Delivered>, held: bool },
     /// Delivery says why the message waits.
@@ -168,7 +188,7 @@ pub enum Effect {
     Record { record: Record, failed: bool },
     /// Pause with this reason. `keep`: the event stays, to run again on resume.
     Pause { reason: String, keep: bool },
-    /// What the list shows as the last output while the run waits.
+    /// What the list shows as the last output while the run waits; empty: nothing to say now.
     Note(String),
 }
 
@@ -205,7 +225,12 @@ pub fn step(state: &mut State, event: Event) -> Vec<Effect> {
             },
             _ => (State::Preparing { begin: (*begin).clone(), ticket }, vec![Effect::Prepare { ticket, begin }]),
         },
-        (State::Preparing { begin, ticket }, Event::Prepared { ticket: t, now, result }) if t == ticket => match result {
+        (State::Preparing { begin, ticket }, Event::Asked { ticket: t, title }) if t == ticket => {
+            let note = format!("waiting for your answer: {title}");
+            (State::Asking { begin, ticket, title }, vec![Effect::Note(note)])
+        }
+        (State::Asking { begin, ticket, .. }, Event::Answered { ticket: t }) if t == ticket => (State::Preparing { begin, ticket }, vec![Effect::Note(String::new())]),
+        (State::Preparing { begin, ticket } | State::Asking { begin, ticket, .. }, Event::Prepared { ticket: t, now, result }) if t == ticket => match result {
             Err(Fail::Skip { words }) => (State::Idle, vec![Effect::Record { record: Record { key: begin.key(), outcome: Outcome::Skipped, output: words }, failed: false }]),
             Err(Fail::Failed { words }) => {
                 let mut effects = vec![Effect::Record { record: Record { key: begin.key(), outcome: Outcome::Failed, output: words.clone() }, failed: true }];
@@ -280,7 +305,7 @@ impl State {
     pub fn ticket(&self) -> Option<u64> {
         match self {
             State::Idle => None,
-            State::Preparing { ticket, .. } | State::Delivering { ticket, .. } | State::Shelling { ticket, .. } => Some(*ticket),
+            State::Preparing { ticket, .. } | State::Asking { ticket, .. } | State::Delivering { ticket, .. } | State::Shelling { ticket, .. } => Some(*ticket),
         }
     }
 
@@ -288,7 +313,7 @@ impl State {
     pub fn begin(&self) -> Option<&Begin> {
         match self {
             State::Idle => None,
-            State::Preparing { begin, .. } | State::Delivering { begin, .. } | State::Shelling { begin, .. } => Some(begin),
+            State::Preparing { begin, .. } | State::Asking { begin, .. } | State::Delivering { begin, .. } | State::Shelling { begin, .. } => Some(begin),
         }
     }
 }

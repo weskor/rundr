@@ -10,6 +10,7 @@
 #![forbid(unsafe_code)]
 
 pub mod actions;
+pub mod ask;
 pub mod calls;
 pub mod dialogs;
 pub mod draft;
@@ -161,6 +162,9 @@ pub struct Since {
 
 /// What the page keeps.
 pub struct Page {
+    /// The question a script asks, shown in the window's palette, and what the person has typed in its field ([`ask`]).
+    pub ask: Option<ask::Ask>,
+    pub ask_edit: TextEdit,
     /// When the page was last in front, in ms (the window keeps it in `ui.json`); 0: never. "Since you were last here" counts from it.
     pub last_here: Ms,
     /// Starting the engine from the page (and at launch): [`start`].
@@ -217,6 +221,8 @@ pub struct Page {
 impl Default for Page {
     fn default() -> Self {
         Page {
+            ask: None,
+            ask_edit: TextEdit::new(""),
             last_here: 0,
             start: start::State::Idle,
             calls: calls::Calls::default(),

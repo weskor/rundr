@@ -19,6 +19,8 @@ pub struct Sample;
 
 pub const SAMPLE_LOG: &str = "(a sample log: a test never reads a forge)\n   Compiling app v0.1.0\nerror[E0308]: mismatched types\n  --> src/upload.rs:42:9\nerror: could not compile `app` (lib test) due to 1 previous error";
 
+impl crate::work::Asks for Sample {}
+
 impl Context for Sample {
     fn log_tail(&self, _: Option<&Event>, _: Option<&str>, lines: usize) -> Result<String, String> {
         let all: Vec<&str> = SAMPLE_LOG.lines().collect();
@@ -132,6 +134,7 @@ pub fn test(t: Test<'_>) -> Preview {
         shell: Err("a test runs nothing".to_owned()),
         wait_turn: false,
         tell_parent: false,
+        by: Default::default(),
     };
     match work::prepare(&begin, t.space, Rc::new(Sample), t.now) {
         Err(Fail::Failed { words }) => Preview { verdict: Verdict::Failed(words), state: None, done: false, logs: None },

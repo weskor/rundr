@@ -52,6 +52,8 @@ pub enum Trigger {
         #[serde(default, skip_serializing_if = "is_none")]
         tz: Option<String>,
     },
+    /// Never by itself: when a person runs it (the palette's "Run: <name>", the row's Run now, `rundr automation run`).
+    Manual,
     /// An event of one of rundr's sources (`forge`, `agent`, `git`; `rundr automation events [server]` lists them), with the arguments the event takes.
     Event {
         server: String,

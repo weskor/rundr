@@ -125,6 +125,7 @@ fn group_of(kind: &str) -> &'static str {
         "Space" => "Spaces",
         "Tab" => "Tabs",
         "Setting" => "Settings",
+        "Automations" => "Automations",
         _ => "Agents",
     }
 }

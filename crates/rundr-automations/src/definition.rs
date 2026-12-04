@@ -91,6 +91,7 @@ pub fn trigger_words(trigger: &Trigger) -> String {
         Trigger::Every { every, .. } => format!("every {every}"),
         Trigger::Cron { cron, .. } => format!("cron \"{cron}\""),
         Trigger::Event { server, event, .. } => format!("on {server} {event}"),
+        Trigger::Manual => "when you run it".to_owned(),
     }
 }
 

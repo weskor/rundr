@@ -16,13 +16,15 @@ use serde_json::{Value, json};
 
 use super::words;
 
-/// The four families of triggers.
+/// The five families of triggers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Family {
     Event,
     At,
     Every,
     Cron,
+    /// "When I run it": never by itself.
+    Manual,
 }
 
 /// What the automation does: sends a message (an instruction, with simple conditions if ticked), runs a script, or runs a shell command.
@@ -279,6 +281,7 @@ impl Draft {
                 d.family = Family::Cron;
                 d.cron = TextEdit::new(cron.clone());
             }
+            Trigger::Manual => d.family = Family::Manual,
         }
         let to = match &def.action {
             Action::Prompt { prompt, to } => {
@@ -385,6 +388,7 @@ impl Draft {
                 }
                 Ok(Trigger::Event { server: server.to_owned(), event: names.join(","), args: (!args.is_empty()).then_some(args) })
             }
+            Family::Manual => Ok(Trigger::Manual),
             Family::At => {
                 let at = self.at.text.trim();
                 if at.is_empty() {

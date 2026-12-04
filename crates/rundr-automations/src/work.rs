@@ -7,12 +7,12 @@ use serde_json::Value;
 
 use crate::model::{Action, Event, Target};
 use crate::prompt::{self, Fetched, LOG_TAIL_CHARS, LOG_TAIL_LINES, PROMPT_MAX};
-use crate::run::{Begin, Fail, Outgoing, Prepared};
+use crate::run::{Begin, Fail, Outgoing, Prepared, Starter};
 use crate::script::{self, Failure, Input, LIMITS, Space};
 use crate::text::clean_block;
 
 /// What a run may read, all read-only. Each call blocks (a forge call can take seconds): they run on the worker.
-pub trait Context {
+pub trait Context: Asks {
     /// The failing job's log, the last `lines` lines at most. `job`: its name, else the event's first failing job.
     fn log_tail(&self, event: Option<&Event>, job: Option<&str>, lines: usize) -> Result<String, String>;
     /// The thread of the event's comment, as [`crate::sources::forge::thread_view`] makes it (bodies only of allowlisted logins).
@@ -25,6 +25,24 @@ pub trait Context {
     fn git_status(&self) -> Result<Value, String>;
     /// `{ status, since }` of the workspace's agent.
     fn agent_state(&self) -> Result<Value, String>;
+}
+
+/// Where a script's questions go (`ui.pick`, `ui.input`): a context that has no one to ask says so.
+pub trait Asks {
+    /// Asks the person a question and waits for the answer: its value (`null`: cancelled), or why there is none. Blocks, for as long as the question may wait.
+    fn ask(&self, prompt: crate::asking::Prompt) -> Result<Value, String> {
+        let _ = prompt;
+        Err("this run has no one to ask".to_owned())
+    }
+}
+
+/// Why a script that was not started by a person may not ask one.
+pub fn unattended(kind: &str, by: Starter) -> String {
+    let who = match by {
+        Starter::Cli => "the command line, which is not known to be a person",
+        _ => "its trigger (a timer or an event), and nobody is there",
+    };
+    format!("ui.{kind} asks a person, and this run was started by {who}: an automation that runs by itself never opens a question. Run it from the palette or with Run now.")
 }
 
 fn failed(error: String, what: &str) -> String {
@@ -81,9 +99,12 @@ pub fn prepare(begin: &Begin, space: Space, ctx: Rc<dyn Context>, now: i64) -> R
             let seed = begin.event.as_ref().map(|e| e.id.clone()).unwrap_or_else(|| format!("{}/{}", begin.id, begin.runs));
             let input = Input { state: begin.state.clone().unwrap_or(Value::Null), now, runs: begin.runs, args: args.clone().unwrap_or(Value::Null), event: begin.event.clone(), space, seed };
             let event = begin.event.clone();
+            let by = begin.by;
             let tool: script::ToolFn = {
                 let ctx = ctx.clone();
                 Rc::new(move |ns: &str, name: &str, a: Value| match (ns, name) {
+                    ("ui", kind @ ("pick" | "input")) if by != Starter::Person => Err(unattended(kind, by)),
+                    ("ui", kind @ ("pick" | "input")) => ctx.ask(crate::asking::Prompt::from_args(kind, &a)?),
                     ("forge", "job_log") => {
                         let lines = a.get("lines").and_then(Value::as_u64).map_or(LOG_TAIL_LINES, |n| (n as usize).clamp(1, 200));
                         let job = a.get("job").and_then(Value::as_str);

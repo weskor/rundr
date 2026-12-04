@@ -1122,6 +1122,16 @@ impl Rundr {
                 self.why_focused(tx);
                 return;
             }
+            "automation.ask_done" => {
+                self.finish_overlay(crate::overlay::machine::Kind::Palette);
+                return;
+            }
+            "automation.run" => {
+                // The workspace in front, as the palette's "Run: <name>" says; its key was the automation's id.
+                let id = arg(a, "id").unwrap_or_default().to_owned();
+                rundr_feature_automations_ui::autos_run_now(self, &id, 0, None);
+                return;
+            }
             "automations.held_send" | "automations.held_edit" | "automations.held_discard" => {
                 let held = self.focused_address().and_then(|address| self.automations.as_ref()?.client.held_for(&address));
                 let Some(held) = held else { return self.toast("Nothing is held for this terminal", "An automation that holds for you keeps its message for the agent; none has one for the terminal that has the keyboard", false, None) };

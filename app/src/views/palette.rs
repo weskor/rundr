@@ -40,13 +40,26 @@ fn command_of(e: &Entry) -> Option<&str> {
     }
 }
 
+/// "Run: <name>" for each automation that is run by hand and can run in the workspace in front now: active, not waiting for review, available.
+fn by_hand_entries(s: &Rundr) -> Vec<Entry> {
+    let Some(a) = s.automations.as_ref() else { return Vec::new() };
+    let Some(front) = rundr_feature_automations_ui::autos_workspaces(s).into_iter().next() else { return Vec::new() };
+    a.client
+        .list(&front.0)
+        .into_iter()
+        .filter(|i| i.trigger == rundr_automations::model::Trigger::Manual && i.status == rundr_automations::model::Status::Active && i.approval.is_none() && i.unavailable.is_none())
+        .map(|i| Entry { title: format!("Run: {}", i.name), kind: "Automations", about: "", pick: Pick::Action(format!("automation.run:{}", i.id)) })
+        .collect()
+}
+
 /// How many commands the palette remembers as recent.
 const RECENT: usize = 5;
 
 /// The entries of the spaces, the shown space's tabs and the agents: what a window changes while it runs.
 fn live(s: &Rundr) -> Vec<Entry> {
     let home = s.home();
-    let mut out: Vec<Entry> = Vec::with_capacity(s.model.spaces.len() + 8);
+    // The automations run by hand first: their group comes right after the commands'.
+    let mut out: Vec<Entry> = by_hand_entries(s);
     for sp in &s.model.spaces {
         out.push(Entry { title: format!("Go to space {}", s.model.space_name(sp, &home)), kind: "Space", about: "", pick: Pick::Space(sp.id.clone()) });
     }
@@ -77,6 +90,8 @@ fn extra_commands() -> usize {
 fn assemble(live: Vec<Entry>, extra: usize) -> List {
     let mut out: Vec<Entry> = crate::commands::palette_entries()
         .into_iter()
+        // The automations run by hand are listed by what is in front now (`live`), not as a table of the build.
+        .filter(|(_, action)| !action.starts_with("automation.run:"))
         .map(|(title, action)| {
             let about = rundr_ui::palette_about::about(&action);
             Entry { title, kind: "Command", about, pick: Pick::Action(action) }
@@ -131,6 +146,9 @@ impl Rundr {
     /// A key typed in the search field: Escape closes, Enter runs the lit row, the arrows (and ctrl-n and ctrl-p) move it, wrapping, PageUp and PageDown (and Home and
     /// End with an empty field) jump, as the file palette's do. Whether it was taken.
     fn palette_key(&mut self, ev: &KeyEvent, tx: &mut Tx) -> bool {
+        if self.autos.ask.is_some() {
+            return rundr_feature_automations_ui::ask::key(self, ev, tx);
+        }
         if self.palette.edit.is_composing() {
             return false;
         }
@@ -216,6 +234,10 @@ fn entry(s: &Rundr, p: &Pal, k: &Kit, e: &Entry, n: usize, lit: bool) -> El {
 }
 
 pub fn build(s: &Rundr, k: &Kit, layer: &mut Vec<El>) {
+    // A question a script of an automation asks takes the palette's place until it is answered (`rundr_feature_automations_ui::ask`).
+    if s.autos.ask.is_some() {
+        return rundr_feature_automations_ui::ask::build(s, k.dark, layer);
+    }
     let p: &'static Pal = rundr_ui::theme::pal(k.dark);
     // The rows are built later, in layout, so they hold the theme's kit and not the caller's.
     let k: &'static Kit = rundr_ui::theme::kit(k.dark);
@@ -254,12 +276,9 @@ pub fn build(s: &Rundr, k: &Kit, layer: &mut Vec<El>) {
             .virtual_rows_version(rows.version)
     };
     let list_h = rows.height;
-    let win = crate::views::dialogs::window(s);
-    let (top, max_h) = place(win);
     // In a narrow window the palette is a sheet from the bottom edge (`opencode_ui::sheet`, as the dialogs are): the list is as tall as the sheet leaves
     // (three quarters of the window, less its handle, its foot and the search row).
-    let narrow = crate::narrow::is(s);
-    let room = if narrow { (win[1] * 0.75).min(win[1] - 16.0) - 40.0 - SEARCH_ROW - rebind::FOOT } else { max_h - SEARCH_ROW - rebind::FOOT };
+    let room = room_of(s) - rebind::FOOT;
     let lit = rows.shown.get(s.palette.active.min(rows.shown.len().saturating_sub(1))).map(|r| &rows.all[r.entry]);
     let content = rune::col()
         .key("palette-content")
@@ -267,23 +286,45 @@ pub fn build(s: &Rundr, k: &Kit, layer: &mut Vec<El>) {
         .shrink()
         .min_h(0.0)
         .child(popover::search_row(p, "palette-search", field, Vec::new()))
-        .child(rundr_ui::scrolls::bar(
-            p,
-            opencode_ui::scroller::scroller("palette-list").hidden(rune::col().w_full().h(list_h.min(room.clamp(LIST.row_h, LIST_MAX))).shrink().min_h(0.0).scroll_fade(rune::ScrollFade::strength(8.0)), list),
-        ))
+        .child(list_in(p, list, list_h, room))
         .child(popover::divider(p, "palette-foot-rule"))
         .child(rebind::foot(s, p, k, lit.and_then(command_of).map_or(rebind::Lit::Other, rebind::Lit::Command)));
-    if narrow {
-        layer.extend(opencode_ui::sheet::sheet::<Rundr>(p, "palette-sheet", false, 0.0, win[1], content, |s: &mut Rundr, _tx: &mut Tx| s.cancel_overlay(Kind::Palette)));
+    shell(s, p, content, "Command palette", (|s: &mut Rundr| s.cancel_overlay(Kind::Palette), |s: &mut Rundr, _tx: &mut Tx| s.cancel_overlay(Kind::Palette)), layer);
+}
+
+/// The list as the palette's one scroller: at most `room` tall, and as tall as its rows.
+pub(super) fn list_in(p: &'static Pal, list: El, list_h: f32, room: f32) -> El {
+    rundr_ui::scrolls::bar(
+        p,
+        opencode_ui::scroller::scroller("palette-list").hidden(rune::col().w_full().h(list_h.min(room.clamp(LIST.row_h, LIST_MAX))).shrink().min_h(0.0).scroll_fade(rune::ScrollFade::strength(8.0)), list),
+    )
+}
+
+/// How tall the list may be: what the window leaves under the search row.
+pub(super) fn room_of(s: &Rundr) -> f32 {
+    let win = crate::views::dialogs::window(s);
+    let (_, max_h) = place(win);
+    if crate::narrow::is(s) { (win[1] * 0.75).min(win[1] - 16.0) - 40.0 - SEARCH_ROW } else { max_h - SEARCH_ROW }
+}
+
+/// What a press outside does: in the card, and in the narrow window's sheet.
+pub(super) type Dismiss = (fn(&mut Rundr), fn(&mut Rundr, &mut Tx));
+
+/// The palette's frame around `content`: a sheet from the bottom edge in a narrow window, else the card under the top edge. `dismiss`: a press outside.
+pub(super) fn shell(s: &Rundr, p: &'static Pal, content: El, label: &'static str, dismiss: Dismiss, layer: &mut Vec<El>) {
+    let win = crate::views::dialogs::window(s);
+    let (top, max_h) = place(win);
+    if crate::narrow::is(s) {
+        layer.extend(opencode_ui::sheet::sheet::<Rundr>(p, "palette-sheet", false, 0.0, win[1], content, dismiss.1));
         return;
     }
-    let surface = popover::surface::<Rundr>(p, LIST, "palette", "Command palette")
+    let surface = popover::surface::<Rundr>(p, LIST, "palette", label)
         .role("dialog")
         .w((win[0] - 2.0 * rundr_ui::quick_open::EDGE).clamp(0.0, WIDTH))
         .max_h(max_h)
         .shrink()
         .clip_rounded(LIST.radius())
-        .modal(true, |s: &mut Rundr| s.cancel_overlay(Kind::Palette))
+        .modal(true, dismiss.0)
         .child(content);
     layer.extend(opencode_ui::widgets::modal("palette", p, surface, Some(top)));
 }

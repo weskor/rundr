@@ -3,6 +3,7 @@
 //! start an agent, show a notification, run a prepare job or a shell command on a worker, look at the terminals), and answers them with more inputs. A run waiting for an answer holds a
 //! **ticket**; an answer whose ticket is gone (the automation was paused or deleted meanwhile) is dropped.
 
+mod asks;
 mod commands;
 mod command;
 mod holds;
@@ -49,6 +50,8 @@ pub enum Input {
     Git { workspace: String, now: Ms, facts: Option<git::Facts> },
     /// Time passes: timers fire, a message that cannot be delivered is given up on.
     Tick { now: Ms },
+    /// A script asked a person (`ui.pick`, `ui.input`): `id` is the one the host made for it and answers to. The run waits.
+    Asked { id: String, ticket: u64, now: Ms, prompt: crate::asking::Prompt },
     /// A worker prepared a run.
     Prepared { ticket: u64, now: Ms, result: Result<Prepared, Fail> },
     /// A shell command ended.
@@ -81,6 +84,8 @@ pub enum Input {
 /// What the engine asks the app to do.
 #[derive(Debug, PartialEq)]
 pub enum Output {
+    /// A question was answered, or gave up (`Err`: why): hand it to the worker whose script waits in it.
+    Answered { prompt: String, result: Result<serde_json::Value, String> },
     /// Prepare a run on a worker ([`crate::work::prepare`]) and answer with [`Input::Prepared`].
     Prepare { ticket: u64, workspace: Workspace, begin: Box<Begin>, allowlist: Vec<String>, away_minutes: Option<u64>, now: Ms },
     /// `terminal.send` the one plain line `text` to `terminal`, never `force`, as `caller` (so a wait from the same caller follows this send's turn), and answer with [`Input::Sent`]: with
@@ -222,6 +227,10 @@ pub struct Engine {
     histories: BTreeMap<String, (crate::store::FileSig, Vec<Run>)>,
     /// The request ids of the commands this engine has done ([`crate::once`]): read from the engine's folder the first time a command carries one.
     once: Option<crate::once::Table>,
+    /// The questions scripts ask while their runs wait ([`Engine::asking`]).
+    asks: BTreeMap<String, asks::Pending>,
+    /// What the running engine says waits for a person, in a read-only copy.
+    remote_asks: Vec<crate::asking::Waiting>,
 }
 
 /// What an automation is in a workspace, resolved: the definition with that workspace's override applied.
@@ -240,7 +249,7 @@ impl Engine {
             Err(e) => (File::default(), Some(e.0)),
         };
         let sig = store.signature();
-        let mut engine = Engine { store, file, error, slots: BTreeMap::new(), agents: BTreeMap::new(), tickets: BTreeMap::new(), next_ticket: 1, default_tz, clock: now, sig, flagged: BTreeSet::new(), handed: BTreeMap::new(), handed_to: None, next_hold: 1 << 40, reader: false, recovers: true, histories: BTreeMap::new(), once: None };
+        let mut engine = Engine { store, file, error, slots: BTreeMap::new(), agents: BTreeMap::new(), tickets: BTreeMap::new(), next_ticket: 1, default_tz, clock: now, sig, flagged: BTreeSet::new(), handed: BTreeMap::new(), handed_to: None, next_hold: 1 << 40, reader: false, recovers: true, histories: BTreeMap::new(), once: None, asks: BTreeMap::new(), remote_asks: Vec::new() };
         engine.find_flagged();
         engine
     }
@@ -489,6 +498,9 @@ impl Engine {
                     take(w);
                 }
             }
+        }
+        if let Some(w) = self.next_ask_deadline() {
+            take(w);
         }
         at
     }

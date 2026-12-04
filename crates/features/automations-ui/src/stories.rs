@@ -13,11 +13,12 @@ use rundr_automations::model::{Action, Definition, Mode, Ms, Scope, Source, Stat
 use rune::{El, col, row, text};
 
 /// The stories of the page's own components, listed in the window's tables.
-pub fn stories<H: AutosView>() -> [Story<H>; 4] {
+pub fn stories<H: AutosView>() -> [Story<H>; 5] {
     [
         Story::new("automation-row", "Automations", "A row of the list: active, paused by you, waiting for review, paused after a failure, done, held for the person, waiting to be sent, not available on a machine", automation_row::<H>),
         Story::new("automation-status-dots", "Automations", "The status dot of an automation and the words it has in the tooltip: every state", status_dots::<H>),
         Story::new("trigger-builder", "Automations", "The editor's trigger: an event with its checkboxes and numbers, a cron line with its next three runs", trigger_builder::<H>),
+        Story::new("ask-prompt", "Automations", "A question a script asks, in the palette: a list to choose from, one of several with ticks, and a line to type", ask_prompt::<H>),
         Story::new("test-panel", "Automations", "The Test panel: what herdr will be asked to send, the untrusted block set apart, and where it goes", test_panel::<H>).from("automations-editor-test"),
     ]
 }
@@ -66,6 +67,7 @@ fn stub(name: &str, dot: Dot, status: &str, reason: Option<&str>, trigger: &str,
         last_outcome: None,
         unavailable: None,
         waiting: None,
+        asking: None,
         held: None,
         listens: rundr_automations::listening::Listens::Yes,
         off: false,
@@ -102,12 +104,39 @@ fn automation_row<H: AutosView>(ctx: &Ctx<H>, _layer: &mut Vec<El>) -> El {
                 ..stub("Conflicts \u{2192} rebase on target", Dot::Active, "Active", None, "when it conflicts with its target", "existing agent \u{b7} Hold for me", Some(now - 9 * 60_000), None)
             },
         ),
+        ("a script is asking you something", Row { asking: Some("Which range?".to_owned()), ..stub("Summarise since yesterday", Dot::Active, "Active", None, "Run from the palette", "existing agent \u{b7} Send", Some(now - 2 * 60_000), None) }),
         (
             "not available on a machine",
             Row { unavailable: Some("not available on vps: rundr reads merge requests on this computer only".to_owned()), ..stub("Pipeline failed \u{2192} fix it", Dot::Active, "Active", None, "when a pipeline fails", "existing agent \u{b7} Hold for me", None, None) },
         ),
     ];
     states(ctx, "story-automation-row", rows.into_iter().enumerate().map(|(i, (label, r))| (label, col().key(format!("story-row-{i}")).w(340.0).child(list::list_row(s, p, &r, i == 0, false, now)))).collect())
+}
+
+fn ask_prompt<H: AutosView>(ctx: &Ctx<H>, _layer: &mut Vec<El>) -> El {
+    use crate::ask::{Ask, content};
+    use rundr_automations::asking::{Form, Item, Prompt, Waiting};
+    let p = ctx.p;
+    let item = |id: &str, title: &str, subtitle: Option<&str>| Item { id: id.to_owned(), title: title.to_owned(), subtitle: subtitle.map(str::to_owned) };
+    let ask = |title: &str, placeholder: &str, form: Form, ticked: &[&str]| Ask {
+        waiting: Waiting { id: "q1".to_owned(), workspace: "local:/work/rundr".to_owned(), automation: "aut_story".to_owned(), name: "Summarise since yesterday".to_owned(), since: 0, deadline: 600_000, prompt: Prompt { title: title.to_owned(), placeholder: placeholder.to_owned(), form, wait: 600_000 } },
+        ticked: ticked.iter().map(|t| (*t).to_owned()).collect(),
+        active: 1,
+    };
+    let items = vec![item("yesterday", "Since yesterday", None), item("week", "In the last week", Some("seven days")), item("branch", "On this branch", Some("since it left its target"))];
+    let card = |key: &'static str, a: Ask, typed: &str| {
+        let edit = rune::TextEdit::new(typed);
+        col().key(key).w(560.0).child(opencode_ui::popover::surface::<H>(p, opencode_ui::popover::LIST, key, "Question from an automation").w(560.0).shrink().clip_rounded(opencode_ui::popover::LIST.radius()).child(content::<H>(p, &a, &edit, 400.0)))
+    };
+    states(
+        ctx,
+        "story-ask-prompt",
+        vec![
+            ("ui.pick: one of a list", card("story-ask-pick", ask("Summarise what changed", "Since when?", Form::Pick { items: items.clone(), many: false }, &[]), "")),
+            ("ui.pick, several: Tab ticks", card("story-ask-many", ask("Which files?", "Tab ticks, Enter confirms", Form::Pick { items: items.clone(), many: true }, &["yesterday", "branch"]), "")),
+            ("ui.input", card("story-ask-input", ask("Send to the agent", "What should it do?", Form::Input { value: String::new() }, &[]), "Add a test for the parser")),
+        ],
+    )
 }
 
 fn status_dots<H: AutosView>(ctx: &Ctx<H>, _layer: &mut Vec<El>) -> El {

@@ -11,6 +11,7 @@
 //!
 //! rundr automation create [--json '<Request>'] [--by NAME] [--directory DIR]    (the Request on stdin when no --json)
 //! rundr automation list|show <id>|pause <id>|resume <id>|delete <id>   [--json]
+//! rundr automation run <id> [--space NAME] [--yes]  an automation whose trigger is "When I run it": shown what it does, needs `--yes` (or a typed yes), and a script of it cannot ask a question
 //! rundr automation events [server] [--json]        rundr automation help --for-agents
 //!
 //! rundr automation serve [--ensure]      the engine, with no window (`--ensure`: in a herdr-core terminal, started if it is not already running)
@@ -81,6 +82,7 @@ rundr automations test <file> --event <json> [--log-file <file>] [--json]
 
 rundr automation create [--json '<Request>'] [--by NAME] [--directory DIR]
 rundr automation list | show <id> | pause <id> | resume <id> | delete <id> [--json]
+rundr automation run <id> [--space NAME] [--yes]      (an automation set to \"When I run it\"; its questions need the window)
 rundr automation events [server] [--json]
 rundr automation serve [--ensure]
 rundr automation engine status | stop | restart
@@ -150,6 +152,7 @@ pub fn run(family: &str, args: &[String], io: &mut Io) -> i32 {
         ("automations", "history") => history(&store, rest, io),
         ("automations", "validate") => validate_file(rest, io),
         ("automations", "test") => test_file(rest, io),
+        ("automation", "run") => run_by_hand(&store, rest, io),
         ("automation", "create") => create(&store, rest, io),
         ("automation", "delete") => delete(&store, rest, io),
         ("automation", "events") => discover(rest, io),
@@ -345,6 +348,58 @@ fn via_engine(store: &Store, io: &Io, command: Command, confirmed: bool, request
     {
         let _ = (store, io, command, confirmed, request);
         None
+    }
+}
+
+/// `rundr automation run <id> [--space NAME] [--yes]`: runs an automation set to "When I run it" now, in the workspace of the folder this is run in (or `--space`). The engine says what it is shown: it is
+/// not known to be a person who types this (an agent can), so what it does is printed first and it needs `--yes` or a typed yes, and its script cannot ask a question (that needs a window).
+fn run_by_hand(store: &Store, args: &[String], io: &mut Io) -> i32 {
+    let f = match parse(args, &["space"]) {
+        Ok(f) => f,
+        Err(e) => return usage(io, &e),
+    };
+    let Some(id) = f.positional.first() else { return usage(io, "an id is needed") };
+    let engine = Engine::open(store.clone(), io.now, None);
+    if let Some(e) = engine.error() {
+        return fail(io, e);
+    }
+    let Some(def) = engine.definition(id).cloned() else { return fail(io, &format!("Automation not found: {id}")) };
+    if def.trigger != crate::model::Trigger::Manual {
+        return fail(io, "that automation runs on its trigger, not by hand: set its When to \"When I run it\" in the window");
+    }
+    let known = store.known_workspaces();
+    let cwd = io.cwd.to_string_lossy().into_owned();
+    let found = match f.values.get("space") {
+        Some(s) => known.iter().find(|(key, name)| name.eq_ignore_ascii_case(s) || key == s),
+        None => known.iter().filter(|(key, _)| key.split_once(':').is_some_and(|(_, d)| cwd == d || cwd.starts_with(&format!("{}/", d.trim_end_matches('/'))))).max_by_key(|(key, _)| key.len()),
+    };
+    let Some((key, name)) = found else { return fail(io, "no workspace: run this in a workspace's folder, or name one with --space") };
+    let _ = writeln!(io.stderr, "This runs \u{201c}{}\u{201d} ({}) now in {name}.", def.name, action_words(&def.action));
+    let confirmed = if f.switches.iter().any(|s| s == "yes" || s == "y") {
+        true
+    } else if io.interactive {
+        let _ = write!(io.stderr, "Run it? [y/N] ");
+        let _ = io.stderr.flush();
+        let mut line = String::new();
+        let mut byte = [0u8; 1];
+        while io.stdin.read(&mut byte).is_ok_and(|n| n == 1) && byte[0] != b'\n' {
+            line.push(byte[0] as char);
+        }
+        matches!(line.trim().to_lowercase().as_str(), "y" | "yes")
+    } else {
+        return fail(io, "nothing was run: input is not a terminal, so this needs --yes");
+    };
+    if !confirmed {
+        return fail(io, "nothing was run");
+    }
+    let command = Command::RunNow { id: id.clone(), workspace: key.clone(), event: None };
+    match via_engine(store, io, command, true, &request_id()) {
+        Some(Ok(_)) => {
+            out(io, &format!("Started: {}", def.name));
+            0
+        }
+        Some(Err(e)) => fail(io, &e),
+        None => fail(io, "the automation engine is not running: start rundr (or `rundr automation serve --ensure`) first"),
     }
 }
 
@@ -565,6 +620,8 @@ struct Offline {
     log: Option<String>,
 }
 
+impl crate::work::Asks for Offline {}
+
 impl Context for Offline {
     fn log_tail(&self, _: Option<&Event>, _: Option<&str>, _: usize) -> Result<String, String> {
         self.log.clone().ok_or_else(|| "this test has no log: pass --log-file".to_owned())
@@ -636,6 +693,7 @@ fn test_file(args: &[String], io: &mut Io) -> i32 {
         shell: Err("a test never runs a shell command".into()),
         wait_turn: false,
         tell_parent: false,
+        by: Default::default(),
     };
     if matches!(request.action, Action::Shell { .. }) {
         return fail(io, "a shell action is never run by a test");

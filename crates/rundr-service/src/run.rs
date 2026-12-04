@@ -95,6 +95,8 @@ pub(crate) struct Host {
     git_asked: BTreeMap<String, Ms>,
     git_running: BTreeSet<String>,
     pub(crate) pool: Pool,
+    /// The workers whose scripts wait for a person's answer, by question id ([`crate::exec`]).
+    pub(crate) replies: crate::exec::Replies,
     /// Calls begun and not answered that a drain waits for.
     pub(crate) calls: usize,
     pub(crate) templates: Vec<Template>,
@@ -227,6 +229,7 @@ fn run_with(cfg: Config, tx: Sender<Msg>, rx: Receiver<Msg>, settled: Arc<Atomic
         git_asked: BTreeMap::new(),
         git_running: BTreeSet::new(),
         pool: Pool::new(pool::WIDTH),
+        replies: Default::default(),
         calls: 0,
         templates: Vec::new(),
         wake: None,

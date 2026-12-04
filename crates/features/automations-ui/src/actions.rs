@@ -454,7 +454,7 @@ pub(crate) fn autos_skip_waiting(s: &mut dyn AutosHost, id: &str, workspace: &st
     autos_send(s, calls::keys::skip(id, workspace), Command::SkipWaiting { id: id.to_owned(), workspace: workspace.to_owned() });
 }
 
-pub(crate) fn autos_run_now(s: &mut dyn AutosHost, id: &str, sample: usize, workspace: Option<String>) {
+pub fn autos_run_now(s: &mut dyn AutosHost, id: &str, sample: usize, workspace: Option<String>) {
     let event = s.autos().run_samples.get(sample).map(|(_, e)| e.clone());
     let Some(ws) = workspace.or_else(|| autos_workspaces(s).into_iter().next().map(|(k, _)| k)) else { return autos_say(s, "There is no workspace to run it in") };
     autos_send(s, calls::keys::run_now(id), Command::RunNow { id: id.to_owned(), workspace: ws, event });

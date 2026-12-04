@@ -607,6 +607,19 @@
             "type": "object"
           },
           {
+            "description": "Never by itself: when a person runs it (the palette's \"Run: <name>\", the row's Run now, `rundr automation run`).",
+            "properties": {
+              "type": {
+                "const": "manual",
+                "type": "string"
+              }
+            },
+            "required": [
+              "type"
+            ],
+            "type": "object"
+          },
+          {
             "description": "An event of one of rundr's sources (`forge`, `agent`, `git`; `rundr automation events [server]` lists them), with the arguments the event takes.",
             "properties": {
               "args": {
@@ -914,6 +927,19 @@
             "required": [
               "type",
               "cron"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Never by itself: when a person runs it (the palette's \"Run: <name>\", the row's Run now, `rundr automation run`).",
+            "properties": {
+              "type": {
+                "const": "manual",
+                "type": "string"
+              }
+            },
+            "required": [
+              "type"
             ],
             "type": "object"
           },

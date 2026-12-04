@@ -834,3 +834,51 @@ pub fn held_strip_pending(s: &mut Rundr) {
 pub fn held_strip_failed(s: &mut Rundr) {
     strip_of(s, Some("The automation engine is not running: start it, then try again"));
 }
+
+// ---- run by hand, and a script that asks ---------------------------------------------------------------------------------------------------
+
+const ASK_PICK: &str = "const range = await ui.pick({ title: 'Summarise what changed', placeholder: 'Since when?', items: [{ id: 'yesterday', title: 'Since yesterday' }, { id: 'week', title: 'In the last week', subtitle: 'seven days' }] }); if (!range) return; return { send: { prompt: 'Summarise since ' + range } };";
+const ASK_INPUT: &str = "const text = await ui.input({ title: 'Send to the agent', placeholder: 'What should it do?' }); if (!text) return; return { send: { prompt: text } };";
+
+/// An automation set to "When I run it" whose script asks `prompt`: run by a person, prepared on a worker that is blocked in the question (the scene stands in for the worker: it feeds the engine the question).
+fn asking(s: &mut Rundr, name: &str, code: &str, prompt: serde_json::Value, kind: &str) {
+    open(s, name, false);
+    let id = make(s, request("Summarise since yesterday", Trigger::Manual, Action::Code { code: code.to_owned(), args: None, to: None }, Scope::All, Mode::Send), 0);
+    let (key, ..) = workspace(s, 0);
+    let at = now();
+    let engine = s.automations.as_mut().and_then(|a| a.client.local_engine()).expect("a local engine");
+    let outs = engine.run_now(rundr_automations::engine::By::Window, &id, &key, None, at).expect("a run by a person");
+    let ticket = outs.iter().find_map(|o| if let rundr_automations::engine::Output::Prepare { ticket, .. } = o { Some(*ticket) } else { None }).expect("prepared on a worker");
+    let prompt = rundr_automations::asking::Prompt::from_args(kind, &prompt).expect("a question");
+    engine.handle(Input::Asked { id: "q1".to_owned(), ticket, now: at, prompt });
+    s.poll_automations();
+    page(s);
+}
+
+/// The palette lists "Run: <name>" for an automation that is run by hand, after the commands.
+pub fn by_hand_palette(s: &mut Rundr) {
+    open(s, "by-hand", false);
+    make(s, request("Send to agent\u{2026}", Trigger::Manual, Action::Code { code: ASK_INPUT.to_owned(), args: None, to: None }, Scope::All, Mode::Send), 0);
+    make(s, request("Summarise since yesterday", Trigger::Manual, Action::Code { code: ASK_PICK.to_owned(), args: None, to: None }, Scope::All, Mode::Send), 0);
+    s.poll_automations();
+    s.palette.edit = TextEdit::new("run");
+    s.open_overlay(crate::state::Overlay::Palette);
+}
+
+/// `ui.pick`: the palette is the question, a list to choose from.
+pub fn ask_pick(s: &mut Rundr) {
+    asking(s, "ask-pick", ASK_PICK, serde_json::json!({ "title": "Summarise what changed", "placeholder": "Since when?", "items": [{ "id": "yesterday", "title": "Since yesterday" }, { "id": "week", "title": "In the last week", "subtitle": "seven days" }, { "id": "branch", "title": "On this branch", "subtitle": "since it left its target" }] }), "pick");
+}
+
+/// `ui.input`: the palette is the question, a field.
+pub fn ask_input(s: &mut Rundr) {
+    asking(s, "ask-input", ASK_INPUT, serde_json::json!({ "title": "Send to the agent", "placeholder": "What should it do?" }), "input");
+    s.autos.ask_edit = TextEdit::new("Add a test for the parser");
+}
+
+/// The row of an automation whose run waits for an answer, with the question closed in this window (it is still asked, in any window that opens): "Waiting for your answer".
+pub fn asking_row(s: &mut Rundr) {
+    asking(s, "asking-row", ASK_INPUT, serde_json::json!({ "title": "Send to the agent", "placeholder": "What should it do?" }), "input");
+    s.autos.ask = None;
+    s.finish_overlay(crate::overlay::machine::Kind::Palette);
+}

@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 
 use common::*;
 use rundr_automations::definition::OUTSIDE;
-use rundr_automations::engine::{Act, Engine, Input};
+use rundr_automations::engine::{Act, By, Engine, Input};
 use rundr_automations::events;
 use rundr_automations::model::{Action, Mode, Outcome, Override, Paused, Request, Settings, Source, Status, Trigger};
 use rundr_automations::preview::{self, Test, Verdict};
@@ -191,7 +191,7 @@ fn run_now_on_a_sample_event_really_sends_and_counts_as_a_run() {
     let (mut h, a) = setup();
     let id = make(&mut h, &a, failing_prompt());
     let sample = events::sample("forge", "checks.failed", None, h.now).unwrap();
-    let out = h.engine.run_now(&id, &a.key, Some(sample), h.now).unwrap();
+    let out = h.engine.run_now(By::Window, &id, &a.key, Some(sample), h.now).unwrap();
     h.run(out);
     assert_eq!(h.typed.len(), 1);
     assert!(h.typed[0].text.starts_with("Job [job] failed in [stage]"), "{}", h.typed[0].text);
@@ -203,19 +203,19 @@ fn run_now_on_a_sample_event_really_sends_and_counts_as_a_run() {
 fn run_now_is_refused_for_what_waits_for_review_for_an_event_with_no_sample_and_with_the_switch_off() {
     let (mut h, a) = setup();
     let id = make(&mut h, &a, failing_prompt());
-    assert!(h.engine.run_now(&id, &a.key, None, h.now).unwrap_err().contains("needs an event"));
+    assert!(h.engine.run_now(By::Window, &id, &a.key, None, h.now).unwrap_err().contains("needs an event"));
     let mut file = read_file(&h);
     file["automations"][0]["mode"] = json!("wait");
     write_file(&h, &file);
     refresh(&mut h);
     let sample = events::sample("forge", "checks.failed", None, h.now);
-    assert_eq!(h.engine.run_now(&id, &a.key, sample.clone(), h.now).unwrap_err(), OUTSIDE);
+    assert_eq!(h.engine.run_now(By::Window, &id, &a.key, sample.clone(), h.now).unwrap_err(), OUTSIDE);
     let resumed = h.engine.resume(&id, None, h.now).unwrap();
     h.run(resumed);
     let off = settings(&h, |s| s.run = false);
     let out = h.engine.apply_settings(off, h.now).unwrap();
     h.run(out);
-    assert!(h.engine.run_now(&id, &a.key, sample, h.now).unwrap_err().contains("Run automations is off"));
+    assert!(h.engine.run_now(By::Window, &id, &a.key, sample, h.now).unwrap_err().contains("Run automations is off"));
     assert!(h.typed.is_empty());
 }
 

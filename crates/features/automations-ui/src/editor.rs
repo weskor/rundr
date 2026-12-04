@@ -195,20 +195,22 @@ fn when<H: AutosView>(s: &H, k: &Kit, d: &Draft) -> Vec<El> {
         Family::At => 1,
         Family::Every => 2,
         Family::Cron => 3,
+        Family::Manual => 4,
     };
-    let control = segments(k, "editor-family", "What starts it", &["Something happens", "Once", "Every", "Cron"], family, |s: &mut H, i, _tx| {
+    let control = segments(k, "editor-family", "What starts it", &["Something happens", "Once", "Every", "Cron", "When I run it"], family, |s: &mut H, i, _tx| {
         if let Some(d) = s.autos_mut().draft.as_deref_mut() {
-            d.family = [Family::Event, Family::At, Family::Every, Family::Cron][i.min(3)];
+            d.family = [Family::Event, Family::At, Family::Every, Family::Cron, Family::Manual][i.min(4)];
         }
     });
-    let mut rows = vec![stacked_row(s, k, "editor-family-row", "Starts", "An event of rundr's own sources, or a timer: once, every so often, or a cron line", Field::Trigger, control)];
+    let mut rows = vec![stacked_row(s, k, "editor-family-row", "Starts", "An event of rundr's own sources, a timer (once, every so often, or a cron line), or you: from the palette", Field::Trigger, control)];
     match d.family {
         Family::Event => rows.push(events(s, k, d)),
+        Family::Manual => rows.push(stacked(k, "editor-by-hand", "Run from the palette", "", text("Never by itself: you run it from the palette (\u{201c}Run: <name>\u{201d}, once it is active), from its row (Run now) or with `rundr automation run`, and it can have a key of its own in Settings. A script of it may ask you something.").font(k.ty.ui).color(k.c.text_muted))),
         Family::At => rows.extend(timer(s, k, d, "editor-at", ("When", "A time such as \u{201c}in 10 minutes\u{201d} or 2026-10-27T09:00"), (&d.at, |d| &mut d.at), true)),
         Family::Every => rows.extend(timer(s, k, d, "editor-every", ("Every", "An interval such as \u{201c}5 minutes\u{201d} or \u{201c}2 hours\u{201d} (at least a minute for a message)"), (&d.every, |d| &mut d.every), false)),
         Family::Cron => rows.extend(timer(s, k, d, "editor-cron", ("Cron line", "Five fields: minute hour day month weekday, such as 0 9 * * 1-5"), (&d.cron, |d| &mut d.cron), true)),
     }
-    if d.family != Family::Event {
+    if !matches!(d.family, Family::Event | Family::Manual) {
         rows.push(line(k, "editor-catch-up", "Missed runs", "A run missed while rundr was closed happens once at the start; off: it is skipped", tick(k, "editor-catch-up-box".to_owned(), "Catch up", d.catch_up, |s: &mut H| {
             if let Some(d) = s.autos_mut().draft.as_deref_mut() {
                 d.catch_up = !d.catch_up;

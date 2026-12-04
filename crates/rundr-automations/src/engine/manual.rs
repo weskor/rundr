@@ -1,7 +1,7 @@
 //! What the person does by hand that is not editing a definition: run one now (on a sample event, for real), duplicate one, switch every automation off or on, change the Settings, skip a
 //! message that waits or ask for it now, and forget a workspace's overrides and state.
 
-use super::{Engine, Output};
+use super::{By, Engine, Output};
 use crate::model::{Definition, Event, Ms, Scope, Settings, Source, Status, new_id};
 use crate::run;
 
@@ -9,7 +9,7 @@ impl Engine {
     /// Runs an automation in a workspace now, for real: its action is carried out as if its trigger had happened (a message is typed into the agent, a notification shown, a command run), under the
     /// delivery rules and with the history entry a run has. `event`: the event it is run on (an event trigger needs one: a sample); a timer's needs none. The person's own press: it is refused
     /// while the automation waits for review (made by an agent, or changed outside rundr), is off for the workspace, is not available there, or **Run automations** is off.
-    pub fn run_now(&mut self, id: &str, workspace: &str, event: Option<Event>, now: Ms) -> Result<Vec<Output>, String> {
+    pub fn run_now(&mut self, by: By, id: &str, workspace: &str, event: Option<Event>, now: Ms) -> Result<Vec<Output>, String> {
         self.reload_if_changed();
         if !self.file.settings.run {
             return Err("Run automations is off: turn it on in Settings first".to_owned());
@@ -37,7 +37,13 @@ impl Engine {
         if matches!(def.trigger, crate::model::Trigger::Event { .. }) && event.is_none() {
             return Err("An automation that waits for an event needs an event to run on: pick a sample".to_owned());
         }
-        let begin = self.make_begin(&def, workspace, event, None, false);
+        // Paused (by anyone: an agent's automation arrives so) or finished: a person resumes it first. The page does not offer it, and the palette's command is not listed, but the engine is the one that says no.
+        if def.status != Status::Active || self.slots.get(workspace).and_then(|s| s.state.automations.get(id)).is_none_or(|rt| rt.status != Status::Active) {
+            return Err("It is paused or finished: resume it before running it".to_owned());
+        }
+        let mut begin = self.make_begin(&def, workspace, event, None, false);
+        // Only a person in a window may be asked a question by the script: the command line is not known to be one.
+        begin.by = if by == By::Window { crate::run::Starter::Person } else { crate::run::Starter::Cli };
         let ticket = self.ticket(workspace, id);
         let mut out = Vec::new();
         self.feed_run(workspace, id, ticket, run::Event::Begin { begin: Box::new(begin), ticket, now }, now, &mut out);

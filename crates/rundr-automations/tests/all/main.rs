@@ -14,6 +14,7 @@ mod engine_review;
 mod engine_safety;
 mod forge_source;
 mod legacy_text;
+mod manual_run;
 mod one_writer;
 mod prompt;
 mod script_limits;

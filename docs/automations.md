@@ -52,12 +52,41 @@ reboot and macOS's launchd were not tried here (the lab used a stand-in agent, a
 | `{ "type": "every", "every": "1 hour" }` | every interval (at least a minute for a prompt, 15 seconds for a script) |
 | `{ "type": "cron", "cron": "0 9 * * 1-5", "tz": "Europe/Paris" }` | five fields, in the zone (stays at its local hour across a daylight-saving change) |
 | `{ "type": "event", "server": "forge", "event": "checks.failed", "args": {} }` | when rundr sees it. `rundr automation events` lists them |
+| `{ "type": "manual" }` | never by itself: when a person runs it (**When I run it**; see "Run by hand") |
 
 Events: `forge` (the request watcher's: `checks.failed`, `checks.passed`, `checks.finished`, `comment.created`, `review.changed`, `conflicts`, `request.ended`; `*` is every one), `agent`
 (`stopped`, `needs_input`, `idle` for `minutes`) and `git` (`target.moved`, `behind` by `by` commits, `tree.dirty`, `tree.clean`). Each is a small state machine (`sources/`), so an event is raised
 when something **changes**, not while it stays so.
 
 A timer that was due while rundr was closed runs **once**, late, and keeps its phase (`catchUp: false` skips it). A slot that comes after `expires` never runs.
+
+## Run by hand
+
+An automation whose trigger is **When I run it** (`manual`) has no timer and listens to nothing: it runs only when a person runs it. In the editor it is the last choice of the When step; the list says "Run from the palette" where other rows show their schedule. Ways to run it, all the same run (`Command::RunNow`: the delivery, the history entry, the paused / off / not-available refusals of "Run now"):
+
+* **The palette**: one **"Run: <name>"** for each, in the group *Automations* after the built-in commands, for the workspace in front. Each is a real command, `automation.run:<id>`, so it is in the shortcut editor (Settings › Shortcuts) and can have a key of its own. Only an *active* automation that nobody has to review is listed.
+* **Its row**: Run now (the menu), which for this trigger needs no sample event.
+* **The command line**: `rundr automation run <id> [--space NAME] [--yes]` in a workspace's folder. It prints what it will run and needs `--yes` (or a typed yes at a terminal), like `resume`; it runs only an automation set to When I run it, and its script **cannot ask a question** (the command line is not known to be a person: an agent can type it too). The engine must run.
+
+What a run by hand does not change: an automation an agent made arrives **paused** and cannot be run, from the palette, a key or the command line, until a person resumes it (the engine refuses a paused one); a **shell** action needs Allow shell actions and the person's approval of that exact command; what it sends goes through the automation's own delivery (Send: one `terminal.send` with `if: idle` when the agent is at rest, the screen guard, never `force`; Hold for me: held for the person's own Send). The shipped examples *Send to agent…* and *Summarise since yesterday* (paused, like every default) are two small scripts that ask: read them as documentation.
+
+## Asking from a script
+
+A `code` action may ask the person while it runs. `await` is optional (the answer is there when the call returns):
+
+```js
+const range = await ui.pick({ title: "Summarise what changed", placeholder: "Since when?", timeout: 120,
+  items: [{ id: "yesterday", title: "Since yesterday" }, { id: "week", title: "In the last week", subtitle: "seven days" }], many: false });
+const text = await ui.input({ title: "Send to the agent", placeholder: "What should it do?", value: "" });
+```
+
+* `ui.pick({ title, placeholder?, items: [{ id, title, subtitle? }], many?, timeout? })` returns the chosen `id` (a list of ids with `many`), or `null`. 1 to 200 items, ids unique. `ui.input({ title, placeholder?, value?, timeout? })` returns the text or `null`. `null` is Esc: the script goes on and decides.
+* The engine has no screen, so a question makes the run **wait for a person**: the row says "Waiting for your answer: <title>" and every open window shows it in the palette (a list or a field; Enter answers, Esc cancels, Tab ticks one of several). **The first window to answer wins** and the question closes in the others: the answer is a command (`Command::Answer`) under the question's request id, so it is taken once. An answer that is not one of the choices offered is refused and the question stays.
+* With no window open it waits until one opens, for `timeout` seconds (default 600, at most 3600); then the run **fails** with "nobody answered within N minutes". Pausing or deleting the automation lets go of it.
+* **The wait is not the script's time**: the 2 s wall limit stops while a question is open (the operation budget, memory and the other limits apply as ever). A script may ask as often as its 20 tool calls allow (a question counts as one).
+* **Only a run a person started may ask**: from the palette, a key or Run now in a window. A run started by a timer, an event or the command line that calls `ui.*` fails at once with "never opens a question" and nothing is shown: an unattended script cannot pop a dialog at 3 a.m. The Test panel and `rundr automations test` are not asked either.
+* Text a question shows (titles, subtitles) is cleaned like every text rundr draws; a script cannot make a window answer with a choice it did not offer.
+* Tests: `crates/rundr-automations/tests/all/manual_run.rs` (never by itself, delivery, agent-made and shell refusals, unattended runs, the table of questions, deadline), `crates/rundr-service/tests/all/by_hand.rs` (the whole path with the engine over a fake core: palette → question in `live.json` → answer → the prompt in the agent's terminal), the run machine's table (`run_tests.rs`, state `Asking`).
 
 ## Actions
 
@@ -105,14 +134,14 @@ does not know sends nothing and the message stays queued ("waiting: the agent ne
 
 * **A session token for what only the window may do.** Everything the command line cannot do (create for yourself, edit, approve a shell command, run now, change settings, **send or queue a message**, the held messages' Send/Edit/Discard, replay) is refused by the engine unless the command carries the **session token** its window made (`ipc.rs`: `Ask::Session` opens one; the engine keeps at most 16, a new window's replaces the oldest). The token is a random 128-bit value written to a **file readable only by you**
   (`engine/session/<id>`, mode 0600 in a 0700 folder; swept when the engine starts) and handed to the window on the socket; it is **never in an environment variable**, so an agent that runs `env` does not see it, and the terminals' environment is an allowlist (`rundr_service::ensure::ENVIRONMENT`). A command that arrives without one, or with a token the engine does not know, is answered "no session" / "session stale" and does nothing.
-* **The command line (`rundr automation …`) can do what an agent is expected to:** create (it arrives **paused**, with a banner naming the agent and its terminal), pause, delete, ask what is going on, and **resume** — and resume **shows what the automation will do** (its trigger, its action, its target) and needs `--yes` (or a typed "yes" at a terminal) before it activates anything; an automation an **agent** made cannot be resumed from the command line at all, only in the window. Approving a shell action, running one, and everything that types is the window's.
+* **The command line (`rundr automation …`) can do what an agent is expected to:** create (it arrives **paused**, with a banner naming the agent and its terminal), pause, delete, ask what is going on, and **resume** — and resume **shows what the automation will do** (its trigger, its action, its target) and needs `--yes` (or a typed "yes" at a terminal) before it activates anything; an automation an **agent** made cannot be resumed from the command line at all, only in the window. Approving a shell action and everything that types is the window's; running one is too, except `rundr automation run` for an automation set to When I run it (shown, `--yes`, no questions: see "Run by hand").
 * **"Agent-created arrive paused" is a guard against ordinary tool use, not a boundary:** a process that edits `automations.json` by hand is caught on the next read (a definition that arrives active from outside is loaded **paused**, with the reason), but one that also edits the state files is as able as you are. Tests: `crates/rundr-service/tests/all/closed_window.rs` (`a_command_that_activates_approves_or_sends_needs_the_windows_session`, `a_session_token_lives_in_a_file_only_the_user_reads_and_in_no_environment`) and `crates/rundr-automations/tests/all/store_cli.rs`.
 
 ## Files
 
 `$RUNDR_HOME/automations/automations.json` (definitions, overrides, settings; schema: `crates/rundr-automations/schema/automations.schema.json`), `state/<sha8 of the workspace key>.json` (each
 workspace's memory: state, run count, handled event ids), `history/<…>.json` (the last 200 runs). Writes are atomic. A file that does not read, or is from a newer version, is an error shown and
-**never reset**. Defaults (seven, paused) are shipped once; a deleted one does not come back on its own, and the page's empty state offers them again ("Add the shipped automations": the ones that are missing, paused). The old "Tell the agent" switches become one automation per space once.
+**never reset**. Defaults (nine, paused: the seven that react to events, and the two by hand that ask) are shipped once; a deleted one does not come back on its own, and the page's empty state offers them again ("Add the shipped automations": the ones that are missing, paused). The old "Tell the agent" switches become one automation per space once.
 
 ## Who writes what (one writer per file)
 
@@ -161,7 +190,7 @@ for you to finish typing in the terminal…" with Cancel (the core holds a send 
 ## Limits
 
 Script: 2 s wall time, 500,000 interrupt polls, 64 MiB, 512 KiB stack, 32 KiB output, 20 tool calls. Delivery: 60 s between messages, a refusal is looked at again after 5 s, a failed call is retried after 30 s, give up after 10 minutes. Held messages: 24 h by default.
-A script that fails 3 runs in a row pauses its automation. 64 handled event ids per workspace are remembered. A prompt is at most 32 KiB.
+A question a script asks waits 10 minutes unless the script says (at most an hour), and that wait is not counted in the 2 s. A script that fails 3 runs in a row pauses its automation. 64 handled event ids per workspace are remembered. A prompt is at most 32 KiB.
 
 ## Where it differs from OpenCode
 
