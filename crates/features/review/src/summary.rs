@@ -103,6 +103,22 @@ pub trait SummaryActs: ReviewHost {
         }
     }
 }
+
+/// Review, with the cursor on the first hunk whose changed lines are not all seen (else the first one not viewed); where all of it is read, Review as it was.
+pub fn show_unseen<H: ReviewHost>(s: &mut H, tx: &mut Tx) {
+    let Some(id) = s.change_front().map(str::to_owned) else { return };
+    let at = s.view(&id).and_then(|v| {
+        let summary = v.summary()?;
+        let first = |standing: Standing| summary.hunks.iter().find(|h| h.standing == standing).map(|h| (h.f, h.h));
+        first(Standing::NotSeen).or_else(|| first(Standing::Seen))
+    });
+    s.change_mode(rundr_change::Mode::Review, tx);
+    if let (Some((f, h)), Some(v)) = (at, s.view_mut(&id)) {
+        v.goto(f, h, None, tx);
+    }
+    s.change_remember(tx);
+}
+
 impl<H: ReviewHost> SummaryActs for H {}
 
 fn one<H: ReviewHost>(p: &Pal, r: &Row, here: bool, n: usize) -> El {

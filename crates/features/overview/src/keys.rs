@@ -2,7 +2,7 @@
 //! the row, and a jump asked for before the page was drawn waits for its layout. All of it over the window's [`OverviewHost`]: the page's own state (`State`) is the feature's, the change is the
 //! model's, and what a row opens in Review is the window's.
 
-use crate::checks::{check_key, checks_collapsed, commit_key, listed};
+use crate::checks::{check_key, commit_key, listed, visible};
 use crate::state::{Item, SCROLL, STEP, Section};
 use crate::{OverviewHost, Pages};
 use rundr_change::Mode;
@@ -10,13 +10,19 @@ use rundr_change::safe::{Link, open_rule};
 use rundr_settings::seq::Act;
 use rune::Tx;
 
-/// How many threads, checks and commits the page lists for the space (none of the checks while they are collapsed to their summary).
+/// How many threads, checks and commits the page lists for the space: the threads that are not resolved (and the resolved ones once the person opened them), the checks that are not
+/// passing (and the passing ones once the person asked for all).
 pub fn counts<H: OverviewHost>(s: &H, id: &str) -> (usize, usize, usize) {
-    let threads = s.view(id).map_or(0, |v| v.all_ref().discuss.list.len());
-    let opened = s.overview(id).is_some_and(|o| o.checks_open);
-    let checks = s.request(id).details.filter(|d| !checks_collapsed(d, opened)).map_or(0, |d| d.checks.len());
+    let (all_checks, all_threads) = s.overview(id).map_or((false, false), |o| (o.checks_open, o.resolved_open));
+    let threads = s.view(id).map_or(0, |v| threads_listed(v.all_ref().discuss.list.iter().filter(|e| e.is_resolved()).count(), v.all_ref().discuss.list.len(), all_threads));
+    let checks = s.request(id).details.map_or(0, |d| visible(d, all_checks).len());
     let commits = s.view(id).map_or(0, |v| v.all_ref().subject.commits.list.len());
     (threads, checks, commits)
+}
+
+/// How many threads the page lists: the resolved ones are the last of the order it lists them in, so they are a suffix that `all` adds.
+pub fn threads_listed(resolved: usize, total: usize, all: bool) -> usize {
+    if all { total } else { total - resolved }
 }
 
 /// The n-th row of the page, which lists the checks, then the threads, then the commits.
@@ -39,11 +45,31 @@ fn position<H: OverviewHost>(s: &H, id: &str, item: Item) -> usize {
     }
 }
 
-/// Opens the checks of a request whose checks all passed, or collapses them to their summary again. The cursor leaves a row that goes.
+/// "Show all" under the checks' summary: every check is listed, or only the ones that are not passing again. The cursor leaves a row that goes.
 pub fn toggle_checks<H: OverviewHost>(s: &mut H, id: &str) {
     let Some(o) = s.overview_mut(id) else { return };
     o.checks_open = !o.checks_open;
-    if !o.checks_open && matches!(o.cursor, Some(Item::Check(_))) {
+    clamp_cursor(s, id);
+}
+
+/// "N resolved" under the discussion: the resolved threads are listed, or folded away again. The cursor leaves a row that goes.
+pub fn toggle_resolved<H: OverviewHost>(s: &mut H, id: &str) {
+    let Some(o) = s.overview_mut(id) else { return };
+    o.resolved_open = !o.resolved_open;
+    clamp_cursor(s, id);
+}
+
+/// The cursor goes when the row it was on is not listed any more.
+fn clamp_cursor<H: OverviewHost>(s: &mut H, id: &str) {
+    let (threads, checks, commits) = counts(s, id);
+    let Some(o) = s.overview_mut(id) else { return };
+    let gone = match o.cursor {
+        Some(Item::Thread(i)) => i >= threads,
+        Some(Item::Check(i)) => i >= checks,
+        Some(Item::Commit(i)) => i >= commits,
+        None => false,
+    };
+    if gone {
         o.cursor = None;
     }
 }
@@ -223,8 +249,9 @@ pub fn perform<H: OverviewHost>(s: &mut H, id: &str, item: Item, tx: &mut Tx) {
             s.goto_thread(id, t, tx);
         }
         Item::Check(i) => {
+            let all = s.overview(id).is_some_and(|o| o.checks_open);
             let Some(details) = s.request(id).details else { return };
-            let (host, check) = (details.host.clone(), listed(details).into_iter().nth(i));
+            let (host, check) = (details.host.clone(), listed(details, all).into_iter().nth(i));
             let Some(check) = check else { return };
             match check.link() {
                 Some(url) => open_link(s, url, &host),
@@ -241,6 +268,11 @@ pub fn perform<H: OverviewHost>(s: &mut H, id: &str, item: Item, tx: &mut Tx) {
             }
         }
     }
+}
+
+/// "Your review" in the status block: Review at the first lines the person has not seen (`change.unseen`: it is Review's to find them).
+pub fn show_unseen<H: OverviewHost>(s: &mut H, tx: &mut Tx) {
+    s.run("change.unseen", serde_json::Value::Null, tx);
 }
 
 /// A press on a row of the page: the cursor goes to it, and it acts.

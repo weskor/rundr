@@ -993,9 +993,9 @@ impl Rundr {
                 if self.change_front().is_none() {
                     return self.fail("no Change view is shown");
                 }
-                self.change_discussion_jump(tx);
-                return;
+                return self.change_discussion_jump(tx);
             }
+            "change.unseen" => return rundr_feature_review::summary::show_unseen(self, tx),
             "change.overview" => {
                 let Some(section) = arg(a, "section").and_then(rundr_feature_overview::Section::parse) else { return self.fail("change.overview: section is \"description\", \"discussion\", \"checks\" or \"commits\"") };
                 let Some(id) = self.change_front().map(str::to_owned) else { return self.fail("no Change view is shown") };

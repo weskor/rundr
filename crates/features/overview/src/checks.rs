@@ -38,20 +38,33 @@ pub fn group_of(check: &Check, any_named: bool) -> Option<&str> {
     }
 }
 
-/// Every check in the order the page lists them (the index of [`Item::Check`]).
-pub fn listed(details: &RequestDetails) -> Vec<Check> {
-    order(details).into_iter().map(|i| details.checks[i].clone()).collect()
+/// A check that needs nobody: it passed or was skipped. The page lists the others first, and the rest behind "Show all".
+pub fn is_quiet(status: CheckStatus) -> bool {
+    matches!(status, CheckStatus::Passing | CheckStatus::Skipped)
 }
 
-/// Whether the request has checks and every one passed (or was skipped): then the page offers its checks as one summary line. A failing, running or
-/// waiting check keeps the list open: that is what the section is for.
-pub fn checks_passed(details: &RequestDetails) -> bool {
-    !details.checks.is_empty() && details.checks.iter().all(|c| matches!(c.status, CheckStatus::Passing | CheckStatus::Skipped))
+/// The checks the page lists, as indexes into `details.checks` in the page's order: every one while `all` (the person pressed "Show all"), else the ones that are not quiet.
+/// A row's cursor (`Item::Check(i)`) is a place in this list.
+pub fn visible(details: &RequestDetails, all: bool) -> Vec<usize> {
+    order(details).into_iter().filter(|&i| all || !is_quiet(details.checks[i].status)).collect()
 }
 
-/// Whether the page shows the checks as their summary line only: they all passed and the person has not opened them.
-pub fn checks_collapsed(details: &RequestDetails, opened: bool) -> bool {
-    !opened && checks_passed(details)
+/// The checks the page lists ([`visible`]), copied.
+pub fn listed(details: &RequestDetails, all: bool) -> Vec<Check> {
+    visible(details, all).into_iter().map(|i| details.checks[i].clone()).collect()
+}
+
+/// The summary row's words, in the order a person acts on them: `1 failing`, `2 running`, `1 pending`, `5 passing`, and what is left (cancelled, unknown, skipped) as its own word where it is
+/// one kind and as `N other` where it is several; the ones that are none are left out.
+pub fn summary(c: &rundr_explain::forge::CheckCounts) -> Vec<String> {
+    let mut out: Vec<String> = [(c.failing, "failing"), (c.running, "running"), (c.pending, "pending"), (c.passing, "passing")].into_iter().filter(|(n, _)| *n > 0).map(|(n, word)| format!("{n} {word}")).collect();
+    let rest: Vec<(usize, &str)> = [(c.cancelled, "cancelled"), (c.unknown, "unknown"), (c.skipped, "skipped")].into_iter().filter(|(n, _)| *n > 0).collect();
+    match rest.as_slice() {
+        [] => {}
+        [(n, word)] => out.push(format!("{n} {word}")),
+        many => out.push(format!("{} other", many.iter().map(|(n, _)| n).sum::<usize>())),
+    }
+    out
 }
 
 pub fn check_key(i: usize) -> String {
@@ -88,6 +101,25 @@ mod tests {
         d.checks.retain(|c| c.group.is_none());
         let any_named = d.checks.iter().any(|c| c.group.is_some());
         assert_eq!(order(&d).into_iter().map(|i| group_of(&d.checks[i], any_named)).collect::<Vec<_>>(), [None], "no group names at all: one group with no heading");
-        assert_eq!(listed(&d).len(), 1);
+        assert_eq!(listed(&d, false).len(), 1, "an unknown check needs somebody");
+        d.checks[0].status = CheckStatus::Passing;
+        assert_eq!(listed(&d, false).len(), 0, "a check that passed is not listed until all are asked for");
+        assert_eq!(listed(&d, true).len(), 1);
+    }
+
+    #[test]
+    fn the_page_lists_what_needs_a_person_and_the_summary_says_it_in_that_order() {
+        let mut d = rundr_change::fixture_overview::details(0);
+        let all = visible(&d, true);
+        assert_eq!(all.len(), d.checks.len());
+        let quiet: Vec<&str> = visible(&d, false).into_iter().map(|i| d.checks[i].name.as_str()).collect();
+        assert_eq!(quiet.first(), Some(&"unit"), "the failing one is first");
+        assert!(visible(&d, false).iter().all(|&i| !is_quiet(d.checks[i].status)));
+        assert_eq!(summary(&d.counts()), ["1 failing", "1 running", "1 pending", "3 passing", "2 other"]);
+        for c in &mut d.checks {
+            c.status = CheckStatus::Passing;
+        }
+        assert!(visible(&d, false).is_empty());
+        assert_eq!(summary(&d.counts()), ["8 passing"]);
     }
 }

@@ -1,4 +1,4 @@
-//! What the Overview keeps per view: the row the cursor is on, the section the keys went to, the checks the person opened, a jump that waits for the page to be drawn, and where the last frame drew it.
+//! What the Overview keeps per view: the row the cursor is on, the section the keys went to, the checks and the resolved threads the person opened, a jump that waits for the page to be drawn, and where the last frame drew it.
 
 use rune::Live;
 use std::cell::Cell;
@@ -8,8 +8,8 @@ pub const SCROLL: &str = "overview-scroll";
 /// How far `j` and `k` scroll the page when no row has the cursor.
 pub const STEP: f32 = 48.0;
 
-/// The page's sections, in the order it draws them (and `]c` visits them): the request's checks first (collapsed to their summary while all of them
-/// passed), then what people said, then the description and the commits.
+/// The page's sections, in the order the cursor visits them (and `]c`): the request's checks first (in the right rail where the page is wide, else under the head;
+/// only the ones that are not passing, until the person asks for all), then what people said, then the description and the commits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Section {
     Checks,
@@ -54,11 +54,18 @@ pub struct Frame {
     pub scroll: Rc<Cell<[f32; 3]>>,
     pub view: Live<[f32; 4]>,
     pub tops: [Live<[f32; 4]>; 4],
+    /// Whether the last frame put the checks in the right rail: the rail is beside the page's top whatever the scroll, so that is where `]c` takes the person to them.
+    pub in_rail: Rc<Cell<bool>>,
 }
 
 impl Default for Frame {
     fn default() -> Frame {
-        Frame { scroll: Rc::new(Cell::new([0.0; 3])), view: Live::new([0.0; 4]), tops: [Live::new([0.0; 4]), Live::new([0.0; 4]), Live::new([0.0; 4]), Live::new([0.0; 4])] }
+        Frame {
+            scroll: Rc::new(Cell::new([0.0; 3])),
+            view: Live::new([0.0; 4]),
+            tops: [Live::new([0.0; 4]), Live::new([0.0; 4]), Live::new([0.0; 4]), Live::new([0.0; 4])],
+            in_rail: Rc::new(Cell::new(false)),
+        }
     }
 }
 
@@ -66,7 +73,11 @@ impl Frame {
     /// Where the section starts in the page's own coordinates, once it has been drawn.
     pub fn top_of(&self, section: Section) -> Option<f32> {
         let (view, at) = (self.view.get(), self.tops[section.index()].get());
-        (at[2] > 0.0 && view[2] > 0.0).then(|| at[1] - view[1] + self.scroll.get()[0])
+        let drawn = at[2] > 0.0 && view[2] > 0.0;
+        if section == Section::Checks && self.in_rail.get() {
+            return drawn.then_some(0.0);
+        }
+        drawn.then(|| at[1] - view[1] + self.scroll.get()[0])
     }
 }
 
@@ -77,8 +88,10 @@ pub struct State {
     pub cursor: Option<Item>,
     /// The section the keys last went to; none while the page is above its first section.
     pub section: Option<Section>,
-    /// Whether the person opened the checks of a request whose checks all passed (they are collapsed to their summary until then).
+    /// Whether the person asked for every check (the page lists the ones that are not passing and, under their summary, "Show all" the rest).
     pub checks_open: bool,
+    /// Whether the person opened the resolved threads (the page lists the ones that wait for an answer or are plain comments, then "N resolved").
+    pub resolved_open: bool,
     /// A jump asked for before the page was drawn (by `change.overview`): made once it has been laid out.
     pub pending: Option<Section>,
     /// Where the pending jump's section was, and how far the page could scroll, at the last poll.

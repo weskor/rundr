@@ -11,6 +11,10 @@
 
 pub mod checks;
 pub mod keys;
+pub mod layout;
+pub mod needs;
+pub mod parts;
+pub mod rail;
 pub mod scenes;
 pub mod state;
 pub mod view;
