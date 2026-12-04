@@ -95,7 +95,7 @@ impl Rundr {
         }
         if matches!(
                 name,
-                "space.new" | "space.close" | "space.rename" | "space.move" | "tab.new" | "tab.close" | "tab.rename" | "tab.move" | "pane.split" | "pane.close" | "pane.swap" | "terminal.keep" | "terminal.park" | "tab.shift" | "tab.to_space" | "tab.merge" | "pane.move" | "pane.to_tab" | "pane.dock"
+                "space.new" | "space.close" | "space.rename" | "space.move" | "space.shift" | "tab.new" | "tab.close" | "tab.rename" | "tab.move" | "pane.split" | "pane.close" | "pane.swap" | "terminal.keep" | "terminal.park" | "tab.shift" | "tab.to_space" | "tab.merge" | "pane.move" | "pane.to_tab" | "pane.dock"
             )
         {
             let node = ["id", "space", "pane"].into_iter().find_map(|k| arg(&args, k));
@@ -507,9 +507,20 @@ impl Rundr {
                 p.name = name.trim().to_owned();
             }
             "space.move" => {
-                let (Some(id), Some(i)) = (arg(a, "id"), a.get("index").and_then(Value::as_u64)) else { return self.fail("space.move needs id and index") };
-                if !self.model.move_space(id, i as usize) {
-                    return self.fail(format!("no space {id:?}"));
+                let (Some(id), Some(target)) = (arg(a, "id"), arg(a, "target")) else { return self.fail("space.move needs id and target") };
+                if let Err(error) = self.space_move(id, target, a.get("before").and_then(Value::as_bool).unwrap_or(true)) {
+                    return self.fail(error);
+                }
+            }
+            "space.shift" => {
+                let up = match arg(a, "to") {
+                    Some("up") => true,
+                    Some("down") => false,
+                    _ => return self.fail("space.shift needs to: \"up\" or \"down\""),
+                };
+                let Some(id) = owned(a, "id").or_else(|| self.model.active.clone()) else { return self.fail("no space to move") };
+                if let Err(error) = self.space_shift(&id, up) {
+                    return self.fail(error);
                 }
             }
             "space.select" => {

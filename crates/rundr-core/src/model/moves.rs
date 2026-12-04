@@ -2,10 +2,34 @@
 //! differ. Every one either makes its move whole or refuses and changes nothing; none ends a terminal (a move only changes where a pane is shown),
 //! which the tests count.
 
-use super::{Model, Tab};
+use super::{Model, Space, Tab};
 use crate::layout::{Axis, Edge, Node};
 
 impl Model {
+    /// Moves the spaces `moving` (in the order the model has them) to just before the first or just after the last of the spaces `target`, as one run. The sidebar's rows are
+    /// blocks (a checkout and the worktrees nested under it move together; its nesting is derived from git, so only the order is stored): the caller names the blocks. Refused,
+    /// changing nothing, for a space that is not there, a space in both lists, or spaces on more than one machine (a machine's spaces keep their machine, and one order is kept per machine).
+    pub fn move_block(&mut self, moving: &[String], target: &[String], before: bool) -> Result<(), String> {
+        let find = |id: &String| self.spaces.iter().find(|s| s.id == *id).ok_or_else(|| format!("no space {id:?}"));
+        let first = moving.first().ok_or("nothing to move")?;
+        let machine = find(first)?.machine.clone();
+        for id in moving.iter().chain(target) {
+            if find(id)?.machine != machine {
+                return Err("a space stays on the machine its terminals run on".into());
+            }
+        }
+        if target.is_empty() || moving.iter().any(|id| target.contains(id)) {
+            return Err("a space cannot be moved beside itself".into());
+        }
+        let (moved, mut rest): (Vec<Space>, Vec<Space>) = std::mem::take(&mut self.spaces).into_iter().partition(|s| moving.contains(&s.id));
+        let at = if before { rest.iter().position(|s| target.contains(&s.id)) } else { rest.iter().rposition(|s| target.contains(&s.id)).map(|i| i + 1) };
+        let at = at.expect("the target was found above");
+        rest.splice(at..at, moved);
+        self.spaces = rest;
+        self.order_spaces();
+        Ok(())
+    }
+
     /// Where tab `tab` is among the tabs of its space, and the space's index.
     fn tab_place(&self, tab: &str) -> Option<(usize, usize)> {
         self.spaces.iter().enumerate().find_map(|(s, sp)| sp.tabs.iter().position(|t| t.id == tab).map(|t| (s, t)))

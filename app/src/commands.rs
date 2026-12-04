@@ -12,7 +12,7 @@ const COMMANDS: &[Command] = &[
         "Make a space: its name (default: none, so it's called after where its first terminal is), the folder its terminals start in (default: the focused terminal's), its first tab's name, optionally an agent (argv) and its first message (task), and the machine it lives on (`hc machine ls`; default this one)."),
     cmd("space.close", &[opt("id"), opt("confirmed")], "Close a space and end its terminals (asks first unless confirmed)."),
     cmd("space.rename", &[opt("id"), opt("name")], "Rename a space (asks when no name; an empty name: called after where its first terminal is again)."),
-    internal("space.move", &[req("id"), req("index")], "Move a space to a position (1 = first)."),
+    internal("space.move", &[req("id"), req("target"), opt("before")], "Move a space (with the worktrees nested under it) before target's block, or after it with before: false. A checkout moves among the checkouts of its machine, a worktree among the worktrees of its checkout. What dropping a space's row between two rows does."),
     cmd("tab.new", &[opt("name"), opt("space"), opt("folder"), opt("argv"), opt("task")],
         "Make a tab in a space (default: the selected one) with a terminal in folder (default: the focused terminal's), optionally an agent (argv) and its first message (task)."),
     cmd("tab.close", &[opt("id"), opt("confirmed")], "Close a tab and end its terminals."),
@@ -25,6 +25,7 @@ const COMMANDS: &[Command] = &[
     internal("terminal.park", &[req("terminal")], "Take a terminal's pane away and disable core keep; it keeps running (a sub-agent shows under its parent again)."),
     cmd("terminal.right_click", &[req("to"), opt("terminal")], "Where right-clicks in a terminal (default: the focused one) go when its program takes the mouse: \"program\" or \"menu\"."),
     internal("terminal.kill", &[req("terminal")], "End a terminal and its sub-agents."),
+    cmd("space.shift", &[req("to"), opt("id")], "Move a space (default: the selected one) one place \"up\" or \"down\" the list, with the worktrees nested under it; a worktree moves among its checkout's. What dragging its row does, one place at a time."),
     // Arranging, from the keyboard: what the drags of tabs and panes do (`drag::commands`).
     cmd("tab.shift", &[req("to"), opt("id")], "Move a tab one place \"left\" or \"right\" in its space, or to the \"first\" or \"last\" place (default: the shown tab). What dragging it along the strip does."),
     cmd("tab.to_space", &[req("space"), opt("id")], "Move a tab (default: the shown one) with its panes to another space on the same machine: a space's id, \"next\" or \"previous\". A space keeps at least one tab. What dropping it on a space's row does."),
@@ -174,6 +175,8 @@ pub fn palette_entries() -> Vec<(String, String)> {
     add("Rename space", "space.rename");
     add("Next space", "space.next");
     add("Previous space", "space.prev");
+    add("Move space up", "space.shift:up");
+    add("Move space down", "space.shift:down");
     add("New tab", "tab.new");
     add("Close tab", "tab.close");
     add("Rename tab", "tab.rename");
@@ -316,8 +319,8 @@ mod tests {
         assert_eq!(shorthand(find("tab.select").unwrap(), "3"), json!({ "index": 3 }));
         assert_eq!(shorthand(find("pane.split").unwrap(), "right"), json!({ "direction": "right" }));
         let move_ = find("space.move").unwrap();
-        assert_eq!(missing(move_, &json!({ "id": " ", "index": 1 })), Some("id"));
-        assert_eq!(missing(move_, &json!({ "id": "sp1", "index": 1 })), None);
+        assert_eq!(missing(move_, &json!({ "id": " ", "target": "sp2" })), Some("id"));
+        assert_eq!(missing(move_, &json!({ "id": "sp1", "target": "sp2" })), None);
         assert_eq!(missing(find("space.new").unwrap(), &json!({})), None);
     }
 

@@ -202,6 +202,11 @@ const SCENES: &[Scene] = &[
     // The story playground (`stories`).
     ("story", crate::stories::scene),
     ("drag", shell::drag),
+    ("spaces-nested", shell::spaces_nested),
+    ("spaces-menu", shell::spaces_menu),
+    ("spaces-drag-block", shell::spaces_drag_block),
+    ("spaces-drag-nested", shell::spaces_drag_nested),
+    ("spaces-drag-invalid", shell::spaces_drag_invalid),
     ("split-three", shell::split_three),
     ("tabs-many", shell::tabs_many),
     ("empty-tab", shell::empty_tab),

@@ -74,6 +74,7 @@ pub mod layout_sync;
 pub mod machine_add;
 pub mod mirror;
 pub mod mirror_sync;
+pub mod spaces;
 pub mod narrow;
 pub mod nav;
 pub mod model;

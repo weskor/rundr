@@ -40,6 +40,8 @@
     "alt-[": "tab.prev",
     "ctrl-shift-pagedown": "space.next",
     "ctrl-shift-pageup": "space.prev",
+    "ctrl-alt-up": "space.shift:up",
+    "ctrl-alt-down": "space.shift:down",
     "alt-down": "agent.next",
     "alt-up": "agent.prev",
     "ctrl-alt-left": "nav.back",

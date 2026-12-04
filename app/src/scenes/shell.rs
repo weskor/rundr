@@ -1,4 +1,4 @@
-//! Scenes for the window's own arrangement: tabs and panes that can be dragged (`drag`), three panes in one tab (`split-three`, the narrow window's pane switcher).
+//! Scenes for the window's own arrangement: tabs and panes that can be dragged (`drag`), spaces with worktrees nested under them and dragged (`spaces-nested`, `spaces-drag-*`), three panes in one tab (`split-three`, the narrow window's pane switcher).
 
 use super::{AGENT_BUSY, TESTS, base, focus, listing, repo, screen};
 use crate::state::Rundr;
@@ -32,6 +32,67 @@ pub fn drag(s: &mut Rundr) {
     screen(s, "p1", "t1", TESTS);
     screen(s, "p2", "t2", AGENT_BUSY);
     focus(s, "p1");
+}
+
+/// A list with worktrees nested under their checkouts, in the order the core keeps: `rundr` (two worktrees, which the core keeps after the other checkouts), `api` (one), `docs`
+/// (no repository) and `edge` on another machine.
+pub fn spaces_nested(s: &mut Rundr) {
+    base(s);
+    let shell = |t: &str, title: &str| json!({ "address": t, "argv": ["/bin/zsh"], "title": title, "state": "live", "status": "idle" });
+    listing(s, json!([shell("t1", "rundr"), shell("t2", "api"), shell("t3", "notes"), shell("t4", "rundr"), shell("t5", "rundr"), shell("t6", "api"), shell("vps/t7", "edge")]));
+    s.model.add_space("sp1", "rundr", "/work/rundr", Tab::new("tab1", "main", "p1", "t1"));
+    s.model.add_space("sp2", "api", "/work/api", Tab::new("tab2", "main", "p2", "t2"));
+    s.model.add_space("sp3", "docs", "/work/docs", Tab::new("tab3", "main", "p3", "t3"));
+    s.model.add_space("sp4", "lane1", "/work/rundr-lane1", Tab::new("tab4", "main", "p4", "t4"));
+    s.model.add_space("sp5", "lane3", "/work/rundr-lane3", Tab::new("tab5", "main", "p5", "t5"));
+    s.model.add_space("sp6", "api-fix", "/work/api-fix", Tab::new("tab6", "main", "p6", "t6"));
+    s.model.add_space("vps/sp7", "edge", "/srv/edge", Tab::new("vps/tab7", "main", "vps/p7", "vps/t7"));
+    s.model.space_mut("vps/sp7").unwrap().machine = Some("vps".into());
+    s.machines = vec![json!({ "name": "vps", "state": "connected" })];
+    repo(s, "t1", "/work/rundr", "/work/rundr", "main");
+    repo(s, "t2", "/work/api", "/work/api", "main");
+    repo(s, "t4", "/work/rundr-lane1", "/work/rundr", "spaces-order");
+    repo(s, "t5", "/work/rundr-lane3", "/work/rundr", "design-system-kit");
+    repo(s, "t6", "/work/api-fix", "/work/api", "retry-deploy");
+    s.model.order_spaces();
+    s.model.select_tab("tab1");
+    s.model.active = Some("sp1".into());
+}
+
+/// `spaces-nested` with the row of `source` lifted and the pointer at `at`, as the machine has it after a press and a move over the rows the sidebar lays out in this scene (216 wide at x 8,
+/// 28 tall, from y 100, in the order the list draws: `rundr` and its two worktrees, `api` and its one, `docs`; `edge` below its machine's head): the line is wherever the machine puts it.
+fn dragging_space(s: &mut Rundr, source: &str, at: [f32; 2]) {
+    use crate::drag::machine::{Event, Source, State, step};
+    spaces_nested(s);
+    for (id, y) in [("sp1", 100.0), ("sp4", 128.0), ("sp5", 156.0), ("sp2", 184.0), ("sp6", 212.0), ("sp3", 240.0), ("vps/sp7", 296.0)] {
+        s.drag.note(&format!("space:{id}"), [8.0, y, 216.0, 28.0]);
+        s.drag.rows_add(id, true);
+    }
+    s.drag.state = State::Pending { source: Source::Space { space: source.into() }, touch: false };
+    let geometry = s.drag_geometry();
+    step(&mut s.drag.state, Event::Move { at, dx: 40.0, dy: 0.0, grab: [60.0, 14.0], geometry: Some(geometry), now: 0.0 });
+}
+
+/// A checkout dragged with its worktrees (all three rows dimmed, the copy holds them) between the blocks of its level: the line is above `docs`.
+pub fn spaces_drag_block(s: &mut Rundr) {
+    dragging_space(s, "sp1", [100.0, 250.0]);
+}
+
+/// A worktree dragged among its checkout's: the line is above the first of the two.
+pub fn spaces_drag_nested(s: &mut Rundr) {
+    dragging_space(s, "sp5", [100.0, 134.0]);
+}
+
+/// A worktree held over another checkout's worktree: not a place it may go to, so no line and a release does nothing.
+pub fn spaces_drag_invalid(s: &mut Rundr) {
+    dragging_space(s, "sp5", [100.0, 224.0]);
+}
+
+/// The menu of the last worktree of a checkout: Move space up is there, Move space down is off (it is the last of its level), both with their keys.
+pub fn spaces_menu(s: &mut Rundr) {
+    spaces_nested(s);
+    let mut tx = rune::Tx::default();
+    crate::menus::space(s, "sp5", false, [120.0, 170.0], &mut tx);
 }
 
 /// Three terminals side by side in one tab: where a narrow window cannot give each 360 points, one shows at a time.

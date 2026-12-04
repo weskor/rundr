@@ -7,7 +7,7 @@
 
 use super::machine::{Indicator, Source, State};
 use crate::state::Rundr;
-use rune::{Spring, el, icon, row, text};
+use rune::{Spring, col, el, icon, row, text};
 use rune_kit::Kit;
 use rundr_ui::tokens::{self, elevation::Elevated as _, radius, space, ty};
 
@@ -58,16 +58,27 @@ fn lifted(s: &Rundr, k: &Kit, source: &Source, at: [f32; 2]) -> rune::El {
             let w = s.rects.get(&format!("{pane}#frame")).map_or(200.0, |r| r[2] / s.settings.zoom.max(0.01)).min(240.0);
             ("drag-lifted-pane", title, icon_of, w, space::H_SMALL)
         }
-        Source::Space { space: id } => {
-            let w = s.drag.rect(&format!("space:{id}")).map_or(200.0, |r| r[2] / s.settings.zoom.max(0.01));
-            ("drag-lifted-space", s.model.space(id).map_or_else(String::new, |sp| s.model.space_name(sp, &s.home())), None, w, space::H_CONTROL)
-        }
+        Source::Space { space: id } => return lifted_space(s, k, id, at),
     };
     let mut chip = row().key(key).absolute(at[0], at[1]).size(w, h).px(space::S4).gap(space::S4).center_y().radius(radius::CONTROL).fill(c.layer2).scale(LIFT).floating(p).inert().a11y_hidden().motion(Spring::NONE);
     match icon_of {
         Some((name, tint)) => chip = chip.child(crate::views::program_icon(s, k, &name, tint, space::ICON_ROW, c.icon_muted)),
-        None if !matches!(source, Source::Space { .. }) => chip = chip.child(icon(&rune_theme_opencode::icons::EDIT, space::ICON_ROW).color(c.icon_muted)),
-        None => {}
+        None => chip = chip.child(icon(&rune_theme_opencode::icons::EDIT, space::ICON_ROW).color(c.icon_muted)),
     }
     chip.child(text(title).font(ty::UI_MED).color(c.text).truncate_fade().grow(1.0).min_w(0.0))
+}
+
+/// The copy of a space's row: one card holding its name and, under it, the worktrees nested under it, which follow it where it goes.
+fn lifted_space(s: &Rundr, k: &Kit, id: &str, at: [f32; 2]) -> rune::El {
+    let p = rundr_ui::theme::pal(k.dark);
+    let c = tokens::colors(k.dark);
+    let w = s.drag.rect(&format!("space:{id}")).map_or(200.0, |r| r[2] / s.settings.zoom.max(0.01));
+    let names: Vec<String> = s.space_block(id).iter().map(|i| s.model.space(i).map_or_else(String::new, |sp| s.model.space_name(sp, &s.home()))).collect();
+    let mut card = col().key("drag-lifted-space").absolute(at[0], at[1]).size(w, space::H_CONTROL * names.len() as f32).radius(radius::CONTROL).fill(c.layer2).scale(LIFT).floating(p).inert().a11y_hidden().motion(Spring::NONE);
+    for (n, name) in names.into_iter().enumerate() {
+        let line = row().w_full().h(space::H_CONTROL).px(space::S4).gap(space::S4).center_y();
+        let line = if n > 0 { line.child(el().size(space::INDENT, 1.0)) } else { line };
+        card = card.child(line.child(text(name).font(ty::UI_MED).color(c.text).truncate_fade().grow(1.0).min_w(0.0)));
+    }
+    card
 }

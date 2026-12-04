@@ -7,7 +7,7 @@ fn geometry() -> Geometry {
     Geometry {
         strip: Some([0.0, 0.0, 1000.0, 44.0]),
         tabs: vec![("a".into(), [10.0, 8.0, 130.0, 28.0]), ("b".into(), [146.0, 8.0, 130.0, 28.0]), ("c".into(), [282.0, 8.0, 130.0, 28.0])],
-        spaces: vec![SpaceRow { space: "sp1".into(), rect: [0.0, 60.0, 260.0, 28.0], accepts: false }, SpaceRow { space: "sp2".into(), rect: [0.0, 90.0, 260.0, 28.0], accepts: true }],
+        spaces: vec![SpaceRow { space: "sp1".into(), rect: [0.0, 60.0, 260.0, 28.0], accepts: false, parent: None }, SpaceRow { space: "sp2".into(), rect: [0.0, 90.0, 260.0, 28.0], accepts: true, parent: None }],
         panes: vec![("p1".into(), [270.0, 60.0, 400.0, 500.0]), ("p2".into(), [680.0, 60.0, 300.0, 500.0])],
     }
 }
@@ -21,6 +21,20 @@ fn lifted(at: [f32; 2]) -> State {
     let mut state = State::Idle;
     step(&mut state, Event::Down { source: tab("a"), touch: false });
     step(&mut state, Event::Move { at, dx: 40.0, dy: 0.0, grab: [5.0, 5.0], geometry: Some(geometry()), now: 0.0 });
+    state
+}
+
+/// A list of spaces far below everything else: a checkout `a` with two worktrees, then a checkout `b`; 28 tall rows from y 400.
+fn space_list() -> Geometry {
+    let row = |space: &str, y: f32, parent: Option<&str>| SpaceRow { space: space.into(), rect: [0.0, y, 240.0, 28.0], accepts: true, parent: parent.map(str::to_owned) };
+    Geometry { spaces: vec![row("a", 400.0, None), row("a1", 428.0, Some("a")), row("a2", 456.0, Some("a")), row("b", 484.0, None)], ..Geometry::default() }
+}
+
+/// A space's row pressed and dragged to `at` over that list.
+fn lifted_space(space: &str, at: [f32; 2]) -> State {
+    let mut state = State::Idle;
+    step(&mut state, Event::Down { source: Source::Space { space: space.into() }, touch: false });
+    step(&mut state, Event::Move { at, dx: 40.0, dy: 0.0, grab: [5.0, 5.0], geometry: Some(space_list()), now: 0.0 });
     state
 }
 
@@ -103,18 +117,24 @@ fn every_state_meets_every_event() {
             ("dragging over nothing", &[I, MOVED, MOVED, MOVED, I, I, "Dropped [Cancelled]", "Idle [Cancelled]", I]),
             ("dragging at a pane's edge", &[I, MOVED, MOVED, MOVED, I, I, "Dropped [Commit: split into a pane]", "Idle [Cancelled]", I]),
             ("dragging in the strip", &[I, MOVED, MOVED, MOVED, I, I, "Dropped [Commit: place the tab]", "Idle [Cancelled]", I]),
+            ("dragging a block between blocks", &[I, MOVED, MOVED, MOVED, I, I, "Dropped [Commit: move a space]", "Idle [Cancelled]", I]),
+            ("dragging a worktree among its siblings", &[I, MOVED, MOVED, MOVED, I, I, "Dropped [Commit: move a space]", "Idle [Cancelled]", I]),
+            ("dragging a worktree over another block", &[I, MOVED, MOVED, MOVED, I, I, "Dropped [Cancelled]", "Idle [Cancelled]", I]),
             ("dragging over a tab, waiting", &[I, MOVED, MOVED, MOVED, "Dragging(waiting on b, no target) [Redraw, wake in 120ms]", "Dragging(armed on b, combine tabs) [Redraw]", "Dropped [Cancelled]", "Idle [Cancelled]", I]),
             ("dropped", &["Pending", I, I, I, I, I, I, I, "Idle"]),
         ],
     );
     machine_table::check(Spec {
-        what: "dragging a tab or a pane",
+        what: "dragging a tab, a pane or a space",
         states: vec![
             ("idle", State::Idle),
             ("pending", State::Pending { source: tab("a"), touch: false }),
             ("dragging over nothing", lifted([20.0, 300.0])),
             ("dragging at a pane's edge", lifted([280.0, 300.0])),
             ("dragging in the strip", lifted([800.0, 20.0])),
+            ("dragging a block between blocks", lifted_space("a", [20.0, 520.0])),
+            ("dragging a worktree among its siblings", lifted_space("a2", [20.0, 430.0])),
+            ("dragging a worktree over another block", lifted_space("a1", [20.0, 495.0])),
             ("dragging over a tab, waiting", lifted([200.0, 20.0])),
             ("dropped", State::Dropped),
         ],

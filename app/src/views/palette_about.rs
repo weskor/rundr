@@ -8,6 +8,8 @@ const ABOUT: &[(&str, &str)] = &[
     ("space.new", "A new space with its first terminal"),
     ("space.close", "End a space and its terminals"),
     ("space.rename", "Change the name of a space"),
+    ("space.shift:up", "Move the space, with its worktrees, up the list"),
+    ("space.shift:down", "Move the space, with its worktrees, down the list"),
     ("tab.new", "A new tab with a terminal"),
     ("tab.close", "End a tab and its terminals"),
     ("tab.rename", "Change the name of a tab"),

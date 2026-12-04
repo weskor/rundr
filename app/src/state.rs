@@ -190,8 +190,8 @@ pub struct Rundr {
     /// The git looks at those folders, run off the UI thread.
     pub folders: rundr_core::folders::Folders,
     pub listed_once: bool,
-    /// Which spaces the sidebar shows yet: a new one waits for its git facts (`spaces::Held`).
-    pub held: crate::spaces::Held,
+    /// Which spaces the sidebar shows yet: a new one waits for its git facts (`rundr_core::spaces::Held`).
+    pub held: rundr_core::spaces::Held,
     /// The panes that are starting a terminal, and the terminals this window started (`starts`).
     pub starts: rundr_core::starts::Starts,
     pub changing_terminals: HashSet<String>,
@@ -356,7 +356,7 @@ impl Rundr {
             cwds: HashMap::new(),
             folders_checked: HashMap::new(),
             listed_once: false,
-            held: crate::spaces::Held::default(),
+            held: rundr_core::spaces::Held::default(),
             starts: rundr_core::starts::Starts::new(),
             changing_terminals: HashSet::new(),
             keeping: HashMap::new(),

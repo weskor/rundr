@@ -18,6 +18,8 @@
 
 mod hit;
 #[cfg(test)]
+mod space_tests;
+#[cfg(test)]
 mod table_tests;
 
 use crate::layout::Edge;
@@ -41,7 +43,7 @@ pub enum Source {
     Tab { tab: String, shown: bool, alone: bool },
     /// A pane, by its header. `only`: it is the only pane of its tab (it already is a tab of its own).
     Pane { pane: String, only: bool },
-    /// A space's row in the sidebar, in a list whose rows are all one height and one level.
+    /// A space's row in the sidebar: a checkout moves as a block with the worktrees nested under it, a nested worktree among its checkout's.
     Space { space: String },
 }
 
@@ -52,6 +54,9 @@ pub struct SpaceRow {
     pub rect: Rect,
     /// A tab may be dropped here (another space, on the same machine); a space row may be dropped beside it (a row of the same list).
     pub accepts: bool,
+    /// The checkout this row is nested under (a worktree's row); none for a row of the list's first level. A space dragged by its row lands among the rows that have the
+    /// same parent as it, and a checkout's block is its row and the rows that have it for a parent.
+    pub parent: Option<String>,
 }
 
 /// Where everything a drop can land on is, as the last layout put it (the view reports it; the hit test reads only this).
@@ -81,8 +86,8 @@ pub enum Intent {
     MovePane { pane: String, target: String, edge: Option<Edge> },
     /// The pane becomes a tab of its own, before or after `anchor` (`pane.to_tab`).
     PaneToTab { pane: String, anchor: String, before: bool },
-    /// The space takes the place of `target` in the list (`space.move`).
-    MoveSpace { space: String, target: String },
+    /// The space (with the rows nested under it) goes before or after `target`'s block (`space.move`).
+    MoveSpace { space: String, target: String, before: bool },
 }
 
 /// What the view draws for the target of the lifted thing, in OpenCode's way: a 2 pt line where a tab would land between two, a ring on the tab or

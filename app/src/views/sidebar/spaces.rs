@@ -7,7 +7,8 @@
 use super::{Ctx, small_action};
 use rundr_change::Entry;
 use crate::space_colors;
-use crate::spaces::{self, Placed, Request, Tail};
+use crate::spaces::Request;
+use rundr_core::spaces::{self, Placed, Tail};
 use crate::state::Rundr;
 use rundr_ui::theme;
 use rune::{Cursor, El, Tx, col, el, row, text};
@@ -35,7 +36,7 @@ pub(super) fn rail_head(cx: &Ctx, lights: bool) -> El {
     row().key("spaces-head").w_full().h(space::H_SEARCH).center().child(tools.child(rundr_settings::keys::tip_keys(&s.keymap, new, "New space", Some("space.new"))))
 }
 
-/// A space's row as a place a tab can be dropped, and a space can be moved to (`drag`): the sidebar says it built the row, and layout says where it is.
+/// A space's row as a place a tab can be dropped, and a space can be moved beside (`drag`): the sidebar says it built the row, and layout says where it is.
 fn drop_row(s: &Rundr, e: El, id: &str, movable: bool) -> El {
     s.drag.rows_add(id, movable);
     let key = format!("space:{id}");
@@ -80,11 +81,18 @@ pub(super) fn list(cx: &Ctx) -> El {
     col().key("spaces").w_full().grow(1.0).min_h(0.0).child(super::scroll_list(k, "spaces-list", space::INSET, false, rows))
 }
 
-/// The rows of one group (all the spaces, or one machine's). A group can be reordered by dragging when its rows are one level: a nested row sits between the ones that move.
+/// The rows of one group (all the spaces, or one machine's). A row can be dragged when there is another row at its level to change places with: a checkout moves as a block with the
+/// worktrees nested under it (they are lifted with it), a worktree among the worktrees of its checkout.
 fn group_rows(cx: &Ctx, placed: &[Placed]) -> Vec<El> {
     let items = cx.s.space_items();
-    let movable = placed.iter().all(|p| !p.tree) && placed.len() > 1;
-    placed.iter().map(|p| space_row(cx, &items, *p, movable)).collect()
+    let lifted = cx.s.drag.state.dragging_space().map(|id| cx.s.space_block(id)).unwrap_or_default();
+    placed
+        .iter()
+        .map(|p| {
+            let (up, down) = spaces::can_shift(&items, placed, p.item);
+            space_row(cx, &items, *p, up || down, lifted.contains(&cx.s.model.spaces[p.item].id))
+        })
+        .collect()
 }
 
 /// The request the space's branch has, if any (`spaces::requests` keys a remote machine's space by machine and id).
@@ -107,7 +115,7 @@ fn counts(tail: &Tail) -> Mark {
 }
 
 /// One space: its avatar (a worktree nested under its checkout: the branch icon), its name, and at its end its state; the words that used to follow are in its tooltip.
-fn space_row(cx: &Ctx, items: &[spaces::Item], p: Placed, movable: bool) -> El {
+fn space_row(cx: &Ctx, items: &[spaces::Item], p: Placed, movable: bool, lifted: bool) -> El {
     let (s, k) = (cx.s, cx.k);
     let sp = &s.model.spaces[p.item];
     let name = s.model.space_name(sp, cx.home);
@@ -152,7 +160,7 @@ fn space_row(cx: &Ctx, items: &[spaces::Item], p: Placed, movable: bool) -> El {
         let id = id.clone();
         move |s: &mut Rundr, tx: &mut Tx| s.run("space.rename", json!({ "id": id }), tx)
     });
-    if s.drag.state.dragging_space() == Some(id.as_str()) {
+    if lifted {
         e = e.opacity(0.35).cursor(Cursor::Grabbing);
     }
     space_menu(rundr_ui::widgets::tip(drop_row(s, e, &id, movable), &tip.join("\n")), id, request.is_some_and(|r| r.url.is_some()))

@@ -9,6 +9,8 @@
     "cmd-shift-[": "tab.prev",
     "cmd-alt-]": "space.next",
     "cmd-alt-[": "space.prev",
+    "cmd-ctrl-up": "space.shift:up",
+    "cmd-ctrl-down": "space.shift:down",
     "cmd-]": "agent.next",
     "cmd-[": "agent.prev",
     "cmd-shift-r": "change.open",

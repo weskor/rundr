@@ -170,18 +170,6 @@ impl Model {
         self.spaces.sort_by(|a, b| a.machine.cmp(&b.machine));
     }
 
-    pub fn move_space(&mut self, id: &str, index: usize) -> bool {
-        self.order_spaces();
-        let Some(from) = self.spaces.iter().position(|s| s.id == id) else { return false };
-        let machine = self.spaces[from].machine.clone();
-        let first = self.spaces.iter().position(|s| s.machine == machine).unwrap();
-        let last = self.spaces.iter().rposition(|s| s.machine == machine).unwrap();
-        let to = index.saturating_sub(1).clamp(first, last);
-        let space = self.spaces.remove(from);
-        self.spaces.insert(to, space);
-        true
-    }
-
     pub fn active_index(&self) -> Option<usize> {
         let id = self.active.as_deref()?;
         self.spaces.iter().position(|p| p.id == id).or((!self.spaces.is_empty()).then_some(0))

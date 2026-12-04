@@ -38,7 +38,7 @@ pub struct Drags {
     rects: HashMap<String, Rect>,
     /// The spaces' rows the last build of the sidebar made (a folded machine's rows are not built, and their rects, from before, are not a target).
     rows: RefCell<HashSet<String>>,
-    /// Of those, the rows of a list that may be reordered by dragging (all one height and one level): where a space dragged by its row may land.
+    /// Of those, the rows that a drag of a space's row may land among (a row that has a place to go to: `rundr_core::spaces::can_shift`).
     movable: RefCell<HashSet<String>>,
 }
 
@@ -203,15 +203,23 @@ impl Rundr {
         let spaces = if sidebar_out {
             Vec::new()
         } else {
-            self.model
-                .spaces
-                .iter()
-                .filter(|sp| self.drag.rows.borrow().contains(&sp.id))
-                .filter_map(|sp| {
+            // In the order the list draws them (a worktree under its checkout), each with the checkout it hangs under.
+            let items = self.space_items();
+            let mut parent: Option<&str> = None;
+            rundr_core::spaces::ordered(&items)
+                .into_iter()
+                .filter_map(|row| {
+                    let sp = &self.model.spaces[row.item];
+                    if !row.tree {
+                        parent = Some(sp.id.as_str());
+                    }
+                    if !self.drag.rows.borrow().contains(&sp.id) {
+                        return None;
+                    }
                     let rect = rects.rect(&format!("space:{}", sp.id))?;
                     // A tab goes to another space of its machine; a space goes among the rows of its own list, itself included (where it already is).
                     let accepts = source_space.as_ref().is_some_and(|(id, machine)| *machine == sp.machine && if by_row { self.drag.movable.borrow().contains(&sp.id) } else { *id != sp.id });
-                    Some(SpaceRow { space: sp.id.clone(), rect, accepts })
+                    Some(SpaceRow { space: sp.id.clone(), rect, accepts, parent: parent.filter(|_| row.tree).map(str::to_owned) })
                 })
                 .collect()
         };

@@ -1,167 +1,13 @@
 //! What the sidebar's spaces list knows, ported from herdr-app's `defaults/mods/spaces/main.js`: worktree spaces nested
-//! under their main checkout's space, the words after a space's name (repository and branch, only where unusual, with
-//! the commits ahead and behind), machine groups, and the request line some worktrees carry (the data of herdr-app's
-//! `spaces-mr` mod). Pure data in, rows out.
+//! under their main checkout's space, the words after a space's name, machine groups (`rundr_core::spaces`), and the request line some worktrees carry (the data of herdr-app's
+//! `spaces-mr` mod), what holds a new space back, and the window's commands that move a space. Pure data in, rows out.
 
 use crate::state::Rundr;
-use rundr_core::model::FolderInfo;
+use rundr_core::spaces::{Item, Placed, Shift, block_items, can_shift, machine_groups, ordered, relocate, shift};
 use rundr_explain::forge::{self, RequestInfo};
 use serde_json::Value;
-use std::collections::{HashMap, HashSet};
-use std::time::{Duration, Instant};
-
-/// How long a space made while rundr runs waits for git to say where it belongs, so a worktree appears under its
-/// repository instead of jumping there (herdr-app's `born`, `spaces/main.js`).
-pub const HOLD: Duration = Duration::from_millis(1500);
-
-/// Which spaces the list shows yet. Those there when it first looked are shown; a space made after is shown once git has
-/// answered for its folder or `HOLD` has passed.
-#[derive(Debug, Default)]
-pub struct Held {
-    shown: HashSet<String>,
-    born: HashMap<String, Instant>,
-    started: bool,
-    /// A wake-up is on its way (`Rundr::sync` sets and clears it).
-    pub armed: bool,
-}
-
-impl Held {
-    /// Looks at the spaces now, each with whether git has answered for it: the time until the first held space is due, if any.
-    pub fn update(&mut self, spaces: &[(&str, bool)], now: Instant) -> Option<Duration> {
-        self.shown.retain(|id| spaces.iter().any(|(s, _)| s == id));
-        self.born.retain(|id, _| spaces.iter().any(|(s, _)| s == id));
-        if !self.started {
-            self.started = !spaces.is_empty();
-            self.shown.extend(spaces.iter().map(|(id, _)| (*id).to_owned()));
-            return None;
-        }
-        let mut due: Option<Duration> = None;
-        for (id, answered) in spaces {
-            if self.shown.contains(*id) {
-                continue;
-            }
-            let born = *self.born.entry((*id).to_owned()).or_insert(now);
-            let waited = now.saturating_duration_since(born);
-            if *answered || waited >= HOLD {
-                self.shown.insert((*id).to_owned());
-                self.born.remove(*id);
-            } else {
-                let left = HOLD - waited;
-                due = Some(due.map_or(left, |d| d.min(left)));
-            }
-        }
-        due
-    }
-
-    /// Before the first look nothing is held.
-    pub fn shown(&self, id: &str) -> bool {
-        !self.started || self.shown.contains(id)
-    }
-}
-
-/// A space as the list sees it.
-#[derive(Clone, Copy, Debug)]
-pub struct Item<'a> {
-    /// The machine it lives on; `None` for this computer.
-    pub machine: Option<&'a str>,
-    /// What git said of its folder; `None` until it has (or when it is no repository).
-    pub info: Option<&'a FolderInfo>,
-    /// Shown yet (`Held`); a space held back is left out of the list.
-    pub shown: bool,
-}
-
-impl Item<'_> {
-    /// The repository this space's folder belongs to, per machine (the same path on two machines is two repositories).
-    fn repo(&self) -> Option<(Option<&str>, &str)> {
-        self.info.filter(|i| !i.repo.is_empty()).map(|i| (self.machine, i.repo.as_str()))
-    }
-
-    fn linked(&self) -> bool {
-        self.info.is_some_and(|i| i.linked)
-    }
-}
-
-/// One row of the list: the space (an index into the items) and whether it is a worktree nested under its main checkout.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Placed {
-    pub item: usize,
-    pub tree: bool,
-}
-
-/// Spaces in their order, each worktree space moved under its repository's main checkout space (the first space whose
-/// folder is that repository's own checkout). A worktree whose main checkout is not a space stays where it is.
-pub fn ordered(items: &[Item]) -> Vec<Placed> {
-    let mains: HashSet<(Option<&str>, &str)> = items.iter().filter(|i| i.shown && !i.linked()).filter_map(Item::repo).collect();
-    let nested = |i: &Item| i.linked() && i.repo().is_some_and(|r| mains.contains(&r));
-    let mut out = Vec::new();
-    let mut placed: HashSet<(Option<&str>, &str)> = HashSet::new();
-    for (n, item) in items.iter().enumerate() {
-        if !item.shown || nested(item) {
-            continue;
-        }
-        out.push(Placed { item: n, tree: false });
-        let Some(repo) = item.repo().filter(|_| !item.linked()) else {
-            continue;
-        };
-        if !placed.insert(repo) {
-            continue;
-        }
-        out.extend(items.iter().enumerate().filter(|(_, k)| k.shown && nested(k) && k.repo() == Some(repo)).map(|(k, _)| Placed { item: k, tree: true }));
-    }
-    out
-}
-
-/// The words after a space's name.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Tail {
-    /// `repository · branch`, each only where the name does not already say it.
-    pub place: String,
-    pub ahead: u32,
-    pub behind: u32,
-}
-
-#[cfg(test)]
-impl Tail {
-}
-
-/// Only what is unusual: the repository goes when the name already says it (or the row is nested under it), the branch
-/// when the name says it or it is `main` or `master` (nearly every space is on one). A detached head is `detached`.
-pub fn tail(info: &FolderInfo, tree: bool, name: &str) -> Tail {
-    let same = |a: &str| a.eq_ignore_ascii_case(name);
-    let raw = info.branch.as_deref().unwrap_or("detached");
-    let branch = if same(raw) || matches!(raw, "main" | "master") { "" } else { raw };
-    let repo = if tree || same(&info.name) { "" } else { info.name.as_str() };
-    let place = [repo, branch].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" \u{b7} ");
-    Tail { place, ahead: info.ahead, behind: info.behind }
-}
-
-/// A machine's rows under its header.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct MachineGroup {
-    /// `None` is this computer.
-    pub machine: Option<String>,
-    pub rows: Vec<Placed>,
-}
-
-/// With every space on this computer and no other machine known, the plain list (`None`); else a group per machine: this
-/// computer first, then the others by name, including machines the core knows that have no space yet.
-pub fn machine_groups(items: &[Item], rows: Vec<Placed>, known: &[&str]) -> Option<Vec<MachineGroup>> {
-    let mut remote: Vec<&str> = items.iter().filter_map(|i| i.machine).chain(known.iter().copied()).collect();
-    remote.sort_unstable();
-    remote.dedup();
-    if remote.is_empty() {
-        return None;
-    }
-    let mut groups = vec![MachineGroup { machine: None, rows: Vec::new() }];
-    groups.extend(remote.into_iter().map(|m| MachineGroup { machine: Some(m.to_owned()), rows: Vec::new() }));
-    for row in rows {
-        let machine = items[row.item].machine;
-        if let Some(g) = groups.iter_mut().find(|g| g.machine.as_deref() == machine) {
-            g.rows.push(row);
-        }
-    }
-    Some(groups)
-}
+use std::collections::HashMap;
+use std::time::Instant;
 
 /// What a space's merge request line says: the line under the space (`!565 in review`) and its colour word.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -222,8 +68,7 @@ impl Rundr {
         self.model.spaces.iter().map(|sp| Item { machine: sp.machine.as_deref(), info: self.model.space_info(sp), shown: self.held.shown(&sp.id) }).collect()
     }
 
-    /// The spaces' ids in the core's order, as `space_items` has them.
-    /// Holds a new space back until git has said where it belongs (`spaces::Held`), and wakes the window when the wait ends.
+    /// Holds a new space back until git has said where it belongs (`rundr_core::spaces::Held`), and wakes the window when the wait ends.
     pub fn hold_new_spaces(&mut self) {
         let spaces: Vec<(&str, bool)> = self.model.spaces.iter().map(|sp| (sp.id.as_str(), self.model.space_info(sp).is_some())).collect();
         let Some(wait) = self.held.update(&spaces, Instant::now()) else {
@@ -240,6 +85,44 @@ impl Rundr {
                 s.sync(tx);
             });
         });
+    }
+
+    /// The move `plan` makes of the list as it is now, done.
+    fn space_plan(&mut self, plan: impl FnOnce(&[Item], &[Placed]) -> Result<Shift, String>) -> Result<(), String> {
+        let items = self.space_items();
+        let plan = plan(&items, &ordered(&items))?;
+        let ids = |v: &[usize]| v.iter().map(|&i| self.model.spaces[i].id.clone()).collect::<Vec<_>>();
+        self.model.move_block(&ids(&plan.moving), &ids(&plan.beside), plan.before)
+    }
+
+    fn space_at(&self, id: &str) -> Result<usize, String> {
+        self.model.spaces.iter().position(|s| s.id == id).ok_or_else(|| format!("no space {id:?}"))
+    }
+
+    /// The space `id` moved to just before or after the block of `target` (`space.move`: what a drop of its row does).
+    pub fn space_move(&mut self, id: &str, target: &str, before: bool) -> Result<(), String> {
+        let (a, b) = (self.space_at(id)?, self.space_at(target)?);
+        self.space_plan(|items, rows| relocate(items, rows, a, b, before))
+    }
+
+    /// The space `id` one place up or down among those it takes turns with (`space.shift`).
+    pub fn space_shift(&mut self, id: &str, up: bool) -> Result<(), String> {
+        let a = self.space_at(id)?;
+        self.space_plan(|items, rows| shift(items, rows, a, up).ok_or_else(|| format!("it is already the {} of its level", if up { "first" } else { "last" })))
+    }
+
+    /// Whether the space can move up, and whether down, in the list (`space.shift`): the menu's two rows.
+    pub fn space_shifts(&self, id: &str) -> (bool, bool) {
+        let items = self.space_items();
+        self.space_at(id).map_or((false, false), |i| can_shift(&items, &ordered(&items), i))
+    }
+
+    /// The ids of the rows that move with the row of `id`: itself first, then the worktrees nested under it.
+    pub fn space_block(&self, id: &str) -> Vec<String> {
+        let items = self.space_items();
+        let rows = ordered(&items);
+        let Some(at) = self.space_at(id).ok().and_then(|i| rows.iter().position(|r| r.item == i)) else { return vec![id.to_owned()] };
+        block_items(&rows, at).into_iter().map(|i| self.model.spaces[i].id.clone()).collect()
     }
 
     /// The machines the core lists, by name.
@@ -264,26 +147,6 @@ impl Rundr {
 mod tests {
     use super::*;
     use serde_json::json;
-
-    fn info(name: &str, branch: Option<&str>, repo: &str, linked: bool) -> FolderInfo {
-        FolderInfo { name: name.into(), branch: branch.map(str::to_owned), repo: repo.into(), linked, ..Default::default() }
-    }
-
-    fn item(info: Option<&FolderInfo>) -> Item<'_> {
-        Item { machine: None, info, shown: true }
-    }
-
-    fn shape(rows: &[Placed]) -> Vec<(usize, bool)> {
-        rows.iter().map(|r| (r.item, r.tree)).collect()
-    }
-
-    #[test]
-    fn the_same_repository_path_on_two_machines_is_two_repositories() {
-        let main = info("app", Some("main"), "/w/app/.git", false);
-        let wt = info("app", Some("fix"), "/w/app/.git", true);
-        let items = [item(Some(&main)), Item { machine: Some("vps"), info: Some(&wt), shown: true }];
-        assert_eq!(shape(&ordered(&items)), [(0, false), (1, false)]);
-    }
 
     #[test]
     fn a_running_watcher_names_the_request_of_its_space_and_a_dead_one_says_nothing() {

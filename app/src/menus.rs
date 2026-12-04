@@ -103,7 +103,7 @@ fn file_link_place(s: &Rundr, address: &str, link: &rundr_term::PathLink) -> run
 
 /// A space's: a new tab, its Changes view, the walkthrough instructions of its repository, its request (a space whose request is watched also has "Open request in browser"), rename and close.
 pub fn space(s: &mut Rundr, space: &str, request: bool, at: [f32; 2], tx: &mut Tx) {
-    let mut menu = Menu::new("Space").item(Item::new("tab", "New tab here")).item(Item::new("change", "Open change"));
+    let mut menu = Menu::new("Space").min_width(280.0).item(Item::new("tab", "New tab here")).item(Item::new("change", "Open change"));
     // The folder is read on this computer only: for a space on another machine the row is there and off, with its reason.
     menu = if s.change_is_remote(space) { menu.width(400.0).item(Item::new("files", "Open files").enabled(false).note(rundr_feature_files::REMOTE)) } else { menu.item(Item::new("files", "Open files")) };
     // Only for a space whose repository is on this computer: the instructions are kept per repository.
@@ -126,7 +126,16 @@ pub fn space(s: &mut Rundr, space: &str, request: bool, at: [f32; 2], tx: &mut T
     if let Some(place) = &place {
         menu = rundr_feature_open_in::menu::add(s, menu, place).separator();
     }
-    let menu = menu.item(Item::new("automations", "Automations for this workspace\u{2026}")).item(Item::new("rename", "Rename")).separator().item(Item::new("close", "Close space").danger(true));
+    // Where it is in the list, without a pointer (what dragging its row does): off at the ends of its level.
+    let (up, down) = s.space_shifts(space);
+    let menu = menu
+        .item(keyed(s, "up", "Move space up", "space.shift:up").enabled(up))
+        .item(keyed(s, "down", "Move space down", "space.shift:down").enabled(down))
+        .separator()
+        .item(Item::new("automations", "Automations for this workspace\u{2026}"))
+        .item(Item::new("rename", "Rename"))
+        .separator()
+        .item(Item::new("close", "Close space").danger(true));
     let space = space.to_owned();
     s.context_menu(menu, at, tx, move |s: &mut Rundr, picked, tx| {
         if let (Some(id), Some(place)) = (picked, &place)
@@ -142,6 +151,8 @@ pub fn space(s: &mut Rundr, space: &str, request: bool, at: [f32; 2], tx: &mut T
             Some("worktree") => s.run("worktree.new", json!({ "space": space }), tx),
             Some("request") => s.run("request.open", json!({ "space": space }), tx),
             Some("automations") => s.run("automations.open", json!({ "space": space }), tx),
+            Some("up") => s.run("space.shift", json!({ "id": space, "to": "up" }), tx),
+            Some("down") => s.run("space.shift", json!({ "id": space, "to": "down" }), tx),
             Some("rename") => s.run("space.rename", json!({ "id": space }), tx),
             Some("close") => s.run("space.close", json!({ "id": space }), tx),
             _ => {}

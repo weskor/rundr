@@ -8,6 +8,7 @@
 //! | a tab held over a tab; a tab on a pane's edge | `tab.merge` |
 //! | a pane on a pane's edge or middle | `pane.move` (`pane.swap` for the middle, by direction) and `pane.dock` (a side of the whole tab) |
 //! | a pane header on the strip | `pane.to_tab` |
+//! | a space's row between two rows (a checkout with its worktrees, or a worktree among its checkout's) | `space.move` (`space.shift`, one place) |
 //!
 //! Every one is the model's move (`rundr_core::model::moves`), which makes it whole or refuses and changes nothing, and none ends a terminal.
 
@@ -36,7 +37,7 @@ pub fn command_of(model: &Model, intent: &Intent) -> Option<(&'static str, Value
             let at = space.tabs.iter().position(|t| t.id == *anchor)?;
             ("pane.to_tab", json!({ "pane": pane, "index": at + usize::from(!*before) + 1 }))
         }
-        Intent::MoveSpace { space, target } => ("space.move", json!({ "id": space, "index": model.spaces.iter().position(|sp| sp.id == *target)? + 1 })),
+        Intent::MoveSpace { space, target, before } => ("space.move", json!({ "id": space, "target": target, "before": before })),
     })
 }
 

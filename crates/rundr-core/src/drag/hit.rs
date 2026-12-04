@@ -1,7 +1,7 @@
 //! What a pointer at a point would drop on: a pure function of the geometry, as OpenCode's `drag/hit.rs` is. Returns the target's drawing, the
 //! intent a release would run and, for a tab, the tab it is held over that the dwell would arm (`CombineTabs`).
 
-use super::{Geometry, Indicator, Intent, Rect, Source};
+use super::{Geometry, Indicator, Intent, Rect, Source, SpaceRow};
 use crate::geometry::{drop_preview, drop_zone};
 
 pub struct Hit {
@@ -38,24 +38,45 @@ pub fn hit_test(source: &Source, g: &Geometry, at: [f32; 2], armed: Option<&str>
     }
 }
 
-/// A space's row dragged over the rows of its list (`accepts`: the ones that take it, itself among them, top to bottom): the gap the pointer is nearest is where it would land,
-/// drawn as a line across the rows. Where it already is, a drop changes nothing: no line, no intent.
+/// A space's row dragged over the rows of its list (`accepts`: the ones in a list that may be reordered). It lands among the rows that take turns with it: the rows
+/// of the same parent (a checkout among the checkouts, a worktree among its checkout's), each a block of itself and the rows nested under it. The gap the pointer is nearest is where
+/// it would land, drawn as a line across the rows. Where it already is, a drop changes nothing, and over another level's rows there is no target: no line, no intent.
 fn hit_space(space: &str, g: &Geometry, at: [f32; 2]) -> Hit {
-    let rows: Vec<&super::SpaceRow> = g.spaces.iter().filter(|r| r.accepts).collect();
-    let (Some(me), Some(first), Some(last)) = (rows.iter().position(|r| r.space == space), rows.first(), rows.last()) else { return Hit::none() };
-    let wide = |r: &super::SpaceRow| at[0] >= r.rect[0] - 8.0 && at[0] <= r.rect[0] + r.rect[2] + 8.0;
-    if !wide(first) || at[1] < first.rect[1] - 16.0 || at[1] > last.rect[1] + last.rect[3] + 16.0 {
+    let rows: Vec<&SpaceRow> = g.spaces.iter().filter(|r| r.accepts).collect();
+    let Some(me) = rows.iter().find(|r| r.space == space) else { return Hit::none() };
+    // The blocks that take turns with it, top to bottom, each with the rect of all its rows.
+    let mut blocks: Vec<(&str, Rect)> = rows
+        .iter()
+        .filter(|r| r.parent == me.parent)
+        .map(|r| {
+            let rect = rows.iter().filter(|n| n.parent.as_deref() == Some(r.space.as_str())).fold(r.rect, |a, n| join(a, n.rect));
+            (r.space.as_str(), rect)
+        })
+        .collect();
+    blocks.sort_by(|a, b| a.1[1].total_cmp(&b.1[1]));
+    let (Some(mine), Some(first), Some(last)) = (blocks.iter().position(|b| b.0 == space), blocks.first(), blocks.last()) else { return Hit::none() };
+    // Past the last row, a list's own rows give the pointer room (the end of the list); the worktrees of one checkout end where the checkout's block ends.
+    let slack = if me.parent.is_some() { 6.0 } else { 16.0 };
+    if at[0] < first.1[0] - 8.0 || at[0] > first.1[0] + first.1[2] + 8.0 || at[1] < first.1[1] - slack || at[1] > last.1[1] + last.1[3] + slack {
         return Hit::none();
     }
-    // The gap: before the first row whose middle the pointer is above, else after the last.
-    let gap = rows.iter().position(|r| at[1] < r.rect[1] + r.rect[3] / 2.0).unwrap_or(rows.len());
-    // Where the row ends up once it has left its own place.
-    let to = if gap > me { gap - 1 } else { gap };
-    if to == me {
+    // The gap: before the first block whose middle the pointer is above, else after the last.
+    let gap = blocks.iter().position(|b| at[1] < b.1[1] + b.1[3] / 2.0).unwrap_or(blocks.len());
+    // Where the block ends up once it has left its own place.
+    if (if gap > mine { gap - 1 } else { gap }) == mine {
         return Hit::none();
     }
-    let y = if gap == rows.len() { last.rect[1] + last.rect[3] } else { rows[gap].rect[1] };
-    Hit { indicator: Some(Indicator::RowLine { x: first.rect[0], y, w: first.rect[2] }), intent: Some(Intent::MoveSpace { space: space.to_owned(), target: rows[to].space.clone() }), candidate: None }
+    let (y, target, before) = match blocks.get(gap) {
+        Some(b) => (b.1[1], b.0, true),
+        None => (last.1[1] + last.1[3], last.0, false),
+    };
+    Hit { indicator: Some(Indicator::RowLine { x: first.1[0], y, w: first.1[2] }), intent: Some(Intent::MoveSpace { space: space.to_owned(), target: target.to_owned(), before }), candidate: None }
+}
+
+/// The smallest rect that holds both.
+fn join(a: Rect, b: Rect) -> Rect {
+    let (x, y) = (a[0].min(b[0]), a[1].min(b[1]));
+    [x, y, (a[0] + a[2]).max(b[0] + b[2]) - x, (a[1] + a[3]).max(b[1] + b[3]) - y]
 }
 
 fn hit_tab(tab: &str, shown: bool, alone: bool, g: &Geometry, at: [f32; 2], armed: Option<&str>) -> Hit {
