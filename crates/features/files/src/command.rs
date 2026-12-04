@@ -79,7 +79,7 @@ pub fn files_command(s: &mut dyn FilesHost, name: &str, a: &Value, tx: &mut Tx) 
             let id = files_space(s)?;
             let line = number(a, "line");
             if Path::new(path).is_absolute() {
-                return files_open_abs(s, &id, Path::new(path), line, tx);
+                return files_open_abs(s, &id, Path::new(path), line, flag(a, "dir"), flag(a, "confirmed"), tx);
             }
             files_open_path(s, &id, path, line, false, flag(a, "confirmed"), tx)
         }
@@ -161,22 +161,28 @@ pub fn files_md_link(s: &mut dyn FilesHost, space: &str, from: &str, url: &str, 
                 let line = url.split_once("#L").and_then(|(_, n)| n.split(['-', 'C']).next()).and_then(|n| n.parse::<u32>().ok());
                 let is_dir = s.files().panes.get(space).is_some_and(|p| p.root.join(&rel).is_dir());
                 if is_dir {
-                    if let Some(pane) = s.files_mut().panes.get_mut(space) {
-                        for dir in pane.tree.reveal(&rel) {
-                            files_ensure_dir(s, space, &dir, tx);
-                        }
-                        files_ensure_dir(s, space, &rel, tx);
-                        if let Some(pane) = s.files_mut().panes.get_mut(space) {
-                            pane.tree.set_open(&rel, true);
-                            pane.tree.model.select(&rel);
-                        }
-                    }
+                    drop(files_show_dir(s, space, &rel, tx));
                 } else if let Err(why) = files_open_path(s, space, &rel, line, false, false, tx) {
                     s.toast("Link", &why, false);
                 }
             }
         },
     }
+}
+
+/// The folder `rel` of the space's folder, open and selected in the tree (the pane opens if it is not).
+pub fn files_show_dir(s: &mut dyn FilesHost, space: &str, rel: &str, tx: &mut Tx) -> Result<(), String> {
+    open_files(s, Some(space.to_owned()), tx)?;
+    let Some(pane) = s.files_mut().panes.get_mut(space) else { return Err("the Files pane did not open".to_owned()) };
+    let need = pane.tree.reveal(rel);
+    for dir in need.iter().map(String::as_str).chain([rel]) {
+        files_ensure_dir(s, space, dir, tx);
+    }
+    if let Some(pane) = s.files_mut().panes.get_mut(space) {
+        pane.tree.set_open(rel, true);
+        pane.tree.model.select(rel);
+    }
+    Ok(())
 }
 
 /// A web or mail address in a file: the link dialog asks before it opens (a file's words are not the person's), whatever the address.
@@ -188,10 +194,13 @@ pub fn files_confirm_link(s: &mut dyn FilesHost, from: &str, url: &str) {
 
 /// A path of the pane is a link that leaves the folder: nothing of it is read before the person says so.
 pub fn files_ask_outside(s: &mut dyn FilesHost, space: &str, path: &str, real: &Path, line: Option<u32>) {
-    let detail = format!("{path} is a link to {}, which is outside this space\u{2019}s folder. Opening it shows that file here.", rundr_settings::shown(real));
+    let detail = if Path::new(path) == real {
+        format!("{} is outside this space\u{2019}s folder. Opening it shows that file here.", rundr_settings::shown(real))
+    } else {
+        format!("{path} is a link to {}, which is outside this space\u{2019}s folder. Opening it shows that file here.", rundr_settings::shown(real))
+    };
     s.confirm("Open a file outside the folder?", detail, "Open", "files.open", json!({ "space": space, "path": path, "line": line, "confirmed": true }));
 }
-
 
 #[cfg(test)]
 mod tests {

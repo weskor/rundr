@@ -8,6 +8,7 @@ use crate::draw::{Atlas, Geometry, ImageDraw, Inst, Painter, RowInsts, Scene, St
 use crate::font::FontSet;
 use crate::input;
 use crate::links;
+use crate::paths::{self, Job, Key, Looks, Spot};
 use crate::snapshot::Snapshot;
 use crate::vt::{Cell, CursorShape, Found, Select, Spans, Vt};
 use ghostty_sys::*;
@@ -35,11 +36,37 @@ pub(crate) fn lookup(mark: u32) -> Option<Terminal> {
 /// What a link under the pointer opens.
 #[derive(Clone, Debug, PartialEq)]
 pub enum LinkTarget {
-    /// A URL, or a file that exists.
+    /// An address the system opens.
     External(links::Target),
+    /// A file or folder of this computer the look at the disk found: it opens in the window's own viewer.
+    Path(PathLink),
     /// Another terminal, named by an address in the text ([`Terminal::set_address_resolver`]).
     Terminal(String),
 }
+
+/// A path in the text that names a file (or, with a slash at its end, a folder) that exists: what it says on the screen is what it opens, and the place in the file it names.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PathLink {
+    /// The path as the text has it, without its place.
+    pub shown: String,
+    /// Where it really is, every link followed.
+    pub real: PathBuf,
+    /// Its path under the space's folder when it is inside it.
+    pub rel: Option<String>,
+    pub dir: bool,
+    pub spot: Spot,
+}
+
+/// Where a terminal's paths are looked for: its own folder, then the space's (the one an outside path is judged against). A terminal on another computer has none:
+/// nothing on this disk is its.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Places {
+    pub cwd: Option<PathBuf>,
+    pub folder: Option<PathBuf>,
+}
+
+/// What runs a look at the disk on a thread of the window's choosing, which draws the window again when it is done.
+type Looker = Rc<dyn Fn(Job)>;
 
 /// A mouse button, as a program tracking the mouse knows them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -119,7 +146,9 @@ struct Inner {
     link_spans: Spans,
     /// Text an input method is still composing, drawn at the cursor.
     marked: Option<String>,
-    cwd: Option<PathBuf>,
+    places: Option<Places>,
+    looks: Looks,
+    looker: Option<Looker>,
     resolver: Option<Resolver>,
     /// Each row's quads by position, kept while the row is the same (`Rc`).
     painted: Vec<Option<(Rc<Vec<Cell>>, Rc<RowInsts>)>>,
@@ -178,7 +207,9 @@ impl Terminal {
             link: None,
             link_spans: Vec::new(),
             marked: None,
-            cwd: None,
+            places: None,
+            looks: Looks::default(),
+            looker: None,
             resolver: None,
             painted: Vec::new(),
             painted_with: (geo, 0),
@@ -426,9 +457,15 @@ impl Terminal {
         self.inner.borrow_mut().send(bytes);
     }
 
-    /// The terminal's folder, for links to relative paths.
-    pub fn set_cwd(&self, cwd: Option<PathBuf>) {
-        self.inner.borrow_mut().cwd = cwd;
+    /// Where the terminal's paths are looked for (none: they are not looked for).
+    pub fn set_places(&self, places: Option<Places>) {
+        self.inner.borrow_mut().places = places;
+    }
+
+    /// What runs the look at the disk that tells whether a path in the text is a file: it gets a job to run on a thread, and when the job has run the link under the
+    /// pointer is to be looked for again ([`refresh_link`](Self::refresh_link)). Without one the look runs on a thread of its own and nothing redraws.
+    pub fn set_looker(&self, looker: Option<impl Fn(Job) + 'static>) {
+        self.inner.borrow_mut().looker = looker.map(|l| Rc::new(l) as Looker);
     }
 
     /// Words in the text that name another terminal: maps one to its address.
@@ -824,13 +861,16 @@ impl Inner {
     fn link_at_px(&self, x: f32, y: f32) -> Option<(LinkTarget, Spans, Option<String>)> {
         let (cw, ch) = (self.geo.cell_w as f32, self.geo.cell_h as f32);
         let (col, row) = (x / cw, y / ch);
-        let cwd = self.cwd.as_deref();
         let mut target = None;
         let hit = self.vt.link_at(col as u16, row as u16, |text, at| {
             if let Some(range) = links::find(text, at)
-                && let Some(link) = links::resolve(&text[range.clone()], cwd)
+                && let Some(link) = links::url(&text[range.clone()])
             {
                 target = Some(LinkTarget::External(link));
+                return Some(range);
+            }
+            if let Some((range, link)) = self.path_at(text, at) {
+                target = Some(LinkTarget::Path(link));
                 return Some(range);
             }
             let range = links::word(text, at)?;
@@ -839,8 +879,20 @@ impl Inner {
             Some(range)
         })?;
         // OSC 8 links bypass text detection.
-        let target = target.or_else(|| links::resolve(&hit.target, cwd).map(LinkTarget::External))?;
+        let target = target.or_else(|| links::url(&hit.target).map(LinkTarget::External))?;
         Some((target, hit.spans, hit.shown))
+    }
+
+    /// The path under `at` of `text`, if the disk (as a look has found it) says it is a file. Looks at nothing itself: a path nobody has looked at is handed to the looker.
+    fn path_at(&self, text: &str, at: usize) -> Option<(std::ops::Range<usize>, PathLink)> {
+        let places = self.places.as_ref()?;
+        let mut token = paths::token(text, at)?;
+        let key = Key { cwd: places.cwd.clone(), folder: places.folder.clone(), names: token.names.clone(), dir: token.dir };
+        let found = match &self.looker {
+            Some(looker) => self.looks.ask(&key, &**looker),
+            None => self.looks.ask(&key, &|job| drop(std::thread::spawn(job))),
+        }?;
+        Some((token.range, PathLink { shown: token.names.swap_remove(0), real: found.real, rel: found.rel, dir: token.dir, spot: token.spot }))
     }
 
     fn scene(&mut self, atlas: &mut dyn Atlas, slot: (f32, f32), t: f64) -> (Scene, bool) {

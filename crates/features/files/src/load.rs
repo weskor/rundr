@@ -229,11 +229,39 @@ pub fn files_open_path(s: &mut dyn FilesHost, space: &str, path: &str, line: Opt
     Ok(())
 }
 
-/// Opens a file by its absolute path, as a link in a terminal or the Changes view's menu gives it: it is made relative to the space's folder, or the
-/// answer says why not.
-pub fn files_open_abs(s: &mut dyn FilesHost, space: &str, abs: &Path, line: Option<u32>, tx: &mut Tx) -> Result<(), String> {
-    let rel = files_rel_of(s, space, abs).ok_or_else(|| "that file is not in this space's folder".to_owned())?;
-    files_open_path(s, space, &rel, line, false, false, tx)
+/// Opens a file (or, with `dir`, a folder) by its absolute path, as a link in a terminal or the Changes view's menu gives it: it is made relative to the space's
+/// folder; one outside it (a `..` out of it, an absolute path elsewhere, a link that leaves it) is asked about first and shown only once `confirmed`.
+pub fn files_open_abs(s: &mut dyn FilesHost, space: &str, abs: &Path, line: Option<u32>, dir: bool, confirmed: bool, tx: &mut Tx) -> Result<(), String> {
+    match (files_rel_of(s, space, abs), dir) {
+        (Some(rel), true) => files_show_dir(s, space, &rel, tx),
+        (Some(rel), false) => files_open_path(s, space, &rel, line, false, false, tx),
+        (None, true) => Err("Only folders of this space are opened here".to_owned()),
+        (None, false) if confirmed => files_open_outside(s, space, abs, line, tx),
+        (None, false) => {
+            files_ask_outside(s, space, &abs.to_string_lossy(), abs, line);
+            Ok(())
+        }
+    }
+}
+
+/// Shows the file at `real`, outside the space's folder, in its own tab (the person said it may be read): read from where it really is, never held to the folder.
+pub fn files_open_outside(s: &mut dyn FilesHost, space: &str, real: &Path, line: Option<u32>, tx: &mut Tx) -> Result<(), String> {
+    open_files(s, Some(space.to_owned()), tx)?;
+    let wrap = s.settings().files_wrap;
+    let label = real.to_string_lossy().into_owned();
+    let Some(pane) = s.files_mut().panes.get_mut(space) else { return Err("the Files pane did not open".to_owned()) };
+    let (i, created) = pane.tabs.open(&label, Some(real.to_path_buf()), true, true);
+    pane.focus = super::Focus::Viewer;
+    let tab = &mut pane.tabs.list[i];
+    tab.doc.set_wrap(wrap);
+    tab.goto = line;
+    if created {
+        files_read(s, space, &label, true, tx);
+    } else {
+        files_follow_now(s, space, tx);
+    }
+    tx.blur();
+    Ok(())
 }
 
 /// Reads the tab of `path` again, or for the first time: its answer lands in it.
@@ -313,6 +341,8 @@ pub fn files_follow_now(s: &mut dyn FilesHost, space: &str, tx: &mut Tx) {
     let Some(tab) = pane.tabs.shown_mut() else { return };
     if let (Some(line), true, Body::Text | Body::Table(_) | Body::Picture(Pic { svg: true, .. })) = (tab.goto, tab.laid.get(), &tab.body) {
         tab.goto = None;
+        // A line past the end of the file is its last line.
+        let line = if matches!(tab.body, Body::Text) { line.clamp(1, (tab.doc.line_count() as u32).max(1)) } else { line };
         let key = format!("{}-scroll", tab.key());
         tab.doc.set_mark(Some(line));
         tab.doc.scroll_to_line(&key, line, false, tx);

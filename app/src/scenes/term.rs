@@ -2,7 +2,7 @@
 //! over a shell session with scrollback whose prompts are marked (OSC 133) or not. Fixed text, no core. And a terminal that is still being asked for (`starts`): a new tab, and a split beside a shell, asked for
 //! two seconds ago ("Still starting…", with what was typed let go) and failed.
 
-use super::{focus, one_pane, screen};
+use super::{focus, one_pane, screen, side};
 use crate::state::{Overlay, Rundr};
 use rundr_feature_terminal_safety::{PendingLink, PendingPaste};
 use rune::TextEdit;
@@ -156,4 +156,58 @@ pub fn still_starting(s: &mut Rundr) {
 pub fn start_failed(s: &mut Rundr) {
     asking(s, 0.0, Place::Split { target: "p1".into(), axis: Axis::Row });
     s.starts.feed(&mut s.model, 0.5, "p9", Event::Answered { now: 0.5, result: Err(rundr_core::start::TIMED_OUT.into()) });
+}
+
+// ---- paths in an agent's output ----------------------------------------------------------------------------------------------------------------------
+
+/// An agent's output with a path of each shape: one that is a file here, with its place, in prose, in quotes, as a diff has it; and words that only look like paths.
+const AGENT_PATHS: &str = "\x1b[1mClaude Code\x1b[0m\r\n\r\n\x1b[2m> Fix the failing parse test\x1b[0m\r\n\r\n\x1b[36m\u{25cf}\x1b[0m Read(src/main.rs:12)\r\n  \u{23bf} Read 24 lines\r\n\x1b[36m\u{25cf}\x1b[0m Update(src/parse.rs)\r\n  \u{23bf} src/parse.rs:9:5: unclosed quote, see `README.md`\r\n\x1b[36m\u{25cf}\x1b[0m Still failing: run ./scripts/test.sh or read \"docs/architecture.md\"\r\n    +++ b/src/lib.rs   and/or  src/gone.rs:1  v0.3.1  1/2\r\n\r\n\x1b[33mWorking\u{2026}\x1b[0m ";
+
+/// The point over the middle of the text `at` of the terminal's screen, in the terminal's own points.
+fn over(term: &rundr_term::Terminal, at: &str) -> (f32, f32) {
+    let (cw, ch) = term.cell_px();
+    let (row, col) = AGENT_PATHS.lines().position(|l| l.contains(at)).zip(AGENT_PATHS.lines().find_map(|l| l.split_once(at).map(|(head, _)| head.chars().count()))).expect("text on screen");
+    ((col as f32 + at.chars().count() as f32 / 2.0) * cw as f32, (row as f32 + 0.5) * ch as f32)
+}
+
+/// The agent's output over the files of the Files scene's folder, the terminal looking in it for paths (the look runs at once here: no worker).
+fn agent_paths(s: &mut Rundr, base: &str, panel: rundr_ui::window::Panel) {
+    side::put(s, base, side::beside(panel, None, rundr_feature_side::Focus::Terminal));
+    screen(s, "p1", "t1", AGENT_PATHS);
+    focus(s, "p1");
+    let folder = s.files.panes.get("sp1").map(|p| p.root.clone());
+    let term = &s.terms["p1"].term;
+    term.set_places(Some(rundr_term::Places { cwd: folder.clone(), folder }));
+    term.set_looker(Some(|job: rundr_term::paths::Job| job()));
+}
+
+/// The pointer over `at` with the link modifier: the first look finds the file, the second shows its link.
+fn hover(s: &Rundr, at: &str) {
+    let term = &s.terms["p1"].term;
+    let point = over(term, at);
+    for _ in 0..2 {
+        term.hover(Some(point), true);
+    }
+}
+
+/// The modifier held over `src/parse.rs:9:5`: it is underlined with its place, the words that only look like paths are not.
+pub fn path_hover(s: &mut Rundr) {
+    agent_paths(s, "files-tree", rundr_ui::window::Panel::Files);
+    hover(s, "src/parse.rs:9:5");
+}
+
+/// After the click: the file is in the Files pane beside the terminal at line 9, the keyboard in the terminal.
+pub fn path_files(s: &mut Rundr) {
+    agent_paths(s, "files-tree", rundr_ui::window::Panel::Files);
+    hover(s, "src/parse.rs:9:5");
+    if let Some((rundr_term::LinkTarget::Path(link), _)) = s.terms["p1"].term.link_with_text_at(over(&s.terms["p1"].term, "src/parse.rs:9:5")) {
+        s.open_path("p1", &link, false, &mut rune::Tx::default());
+    }
+}
+
+/// After the click on a file that the open change touches: Review beside the terminal, on that line of the diff.
+pub fn path_review(s: &mut Rundr) {
+    agent_paths(s, "change-review", rundr_ui::window::Panel::Changes);
+    let link = rundr_term::PathLink { shown: "src/review/parse.rs".into(), real: "/work/rundr/src/review/parse.rs".into(), rel: Some("src/review/parse.rs".into()), dir: false, spot: rundr_term::paths::Spot { line: Some(42), ..Default::default() } };
+    s.open_path("p1", &link, false, &mut rune::Tx::default());
 }

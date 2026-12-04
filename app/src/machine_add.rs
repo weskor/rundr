@@ -5,7 +5,7 @@
 //! once it is added. A Mac that was added gets the one note herdr gives: macOS asks on its own screen before anything
 //! reads Desktop, Documents or Downloads.
 
-pub mod target;
+pub use rundr_core::machine_add::{Answer, target};
 
 use rundr_core::git;
 use crate::state::{Overlay, Rundr};
@@ -62,15 +62,6 @@ pub fn parse_config(text: &str) -> Vec<Host> {
         }
     }
     hosts
-}
-
-/// What `hc machine add` came to.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Answer {
-    Added,
-    /// It needs the person: the same command is opened in a terminal.
-    Terminal,
-    Failed(String),
 }
 
 /// The answer from the command's exit code and what it printed (JSON on stdout, or on stderr).

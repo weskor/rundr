@@ -190,6 +190,9 @@ const SCENES: &[Scene] = &[
     ("term-link-text", term::link_text),
     ("term-link-scheme", term::link_scheme),
     ("term-link-both", term::link_both),
+    ("term-path-hover", term::path_hover),
+    ("term-path-files", term::path_files),
+    ("term-path-review", term::path_review),
     ("term-find", term::find),
     ("term-find-matches", term::find_matches),
     ("term-find-none", term::find_none),
@@ -330,11 +333,11 @@ pub fn draw_scenes_as_a_run() {
     MAXIMISED.set(true);
 }
 
-/// Whether a panel that a scene opens is drawn maximised, the whole main area, as the tab was: in every scene but the ones about the side region (`side-*`), whose panel is beside the terminals
+/// Whether a panel that a scene opens is drawn maximised, the whole main area, as the tab was: in every scene but the ones about the side region (`side-*`, and the terminal's paths, `term-path-*`), whose panel is beside the terminals
 /// (`side::hosts`).
 pub fn panels_maximised() -> bool {
     let args: Vec<String> = std::env::args().collect();
-    let beside = args.iter().position(|a| a == "--scene").and_then(|i| args.get(i + 1)).is_some_and(|name| name.starts_with("side-"));
+    let beside = args.iter().position(|a| a == "--scene").and_then(|i| args.get(i + 1)).is_some_and(|name| name.starts_with("side-") || name.starts_with("term-path-"));
     (requested() && !beside) || MAXIMISED.get()
 }
 

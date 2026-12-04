@@ -172,6 +172,14 @@ pub fn run(host: &mut dyn OpenInHost, choice: Choice, target: &Target) {
     }
 }
 
+/// Opens the file at `path` (or the folder, with `dir`), at `line`, in the preferred editor: a terminal's path with Shift. A toast says why not.
+pub fn open_path(host: &mut dyn OpenInHost, path: &str, dir: bool, line: Option<u32>) {
+    let place = if dir { Place::folder(path) } else { Place::file(path, line, None) };
+    if let Err(why) = command(host, Some(place), None) {
+        host.toast("Open in editor", &why, false);
+    }
+}
+
 /// The command `app.open_in`: opens `place` (what the window is on; `None` where it is on nothing) in `with` (an editor's id, `custom`, `files`, or the preferred
 /// editor). The error says why not.
 pub fn command(host: &mut dyn OpenInHost, place: Option<Place>, with: Option<&str>) -> Result<(), String> {

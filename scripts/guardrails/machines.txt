@@ -10,7 +10,7 @@ crates/features/settings/src/lit.rs | crates/features/settings/src/lit_tests.rs 
 crates/features/settings/src/scroll.rs | crates/features/settings/src/scroll_tests.rs | the scroll the Settings page owes a row
 crates/rundr-change/src/notices/popover.rs | crates/rundr-change/src/notices/popover_tests.rs | the Changes view's notices popover
 crates/rundr-change/src/refresh/drift.rs | crates/rundr-change/src/refresh/drift_tests.rs | a view's pinned range against the repository's (a look, a refresh)
-app/src/machine_add/target.rs | app/src/machine_add/target_tests.rs | one machine being added
+crates/rundr-core/src/machine_add/target.rs | crates/rundr-core/src/machine_add/target_tests.rs | one machine being added
 crates/features/files/src/pass.rs | crates/features/files/src/pass_tests.rs | when the Files pane looks at the disk again
 crates/rundr-automations/src/phase.rs | crates/rundr-automations/src/phase_tests.rs | how a space's request polls are going: back-off, and given up after 8 hard failures (the window's watcher and the engine's)
 app/src/overlay/machine.rs | app/src/overlay/machine_tests.rs | the window's overlays: what is open, in what order, and where the keyboard goes when each closes

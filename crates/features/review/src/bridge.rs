@@ -157,3 +157,21 @@ impl<V: ReviewViews> OpenInReviewExt for Change<V> {
         Ok(())
     }
 }
+
+/// A path of a terminal's text (`rel`: under the repository's top, as the diff names it) at the new-side `line`: Review shows that row, its file unfolded. A line the
+/// hunks do not show is the nearest line they do (a line past the end of the file is the last one); no line is the file's first hunk. False when the file is not in this
+/// change: nothing moved.
+pub fn open_path_in_review<V: ReviewViews>(v: &mut Change<V>, rel: &str, line: Option<u32>, tx: &mut Tx) -> bool {
+    let Some(f) = v.body.diff.file_index(rel) else { return false };
+    let Some(file) = rundr_change::index_file(&v.subject.index, &v.body.file_map, f) else { return false };
+    let near = |n: u32| file.hunks.iter().enumerate().flat_map(|(h, hunk)| hunk.lines.iter().enumerate().filter_map(move |(i, l)| l.new_no.map(|no| (no.abs_diff(n), h, i as u32)))).min();
+    let (h, i) = line.and_then(near).map_or((0, None), |(_, h, i)| (h, Some(i)));
+    let Some(at) = v.reveal(f, h, i) else { return false };
+    v.lesson.walk.pause(tx.clock());
+    v.lesson.walk.unwatch();
+    v.move_to(at, tx);
+    v.mode = Mode::Review;
+    v.forget_movement();
+    v.body.rows_rev += 1;
+    true
+}

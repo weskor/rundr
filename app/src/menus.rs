@@ -32,7 +32,7 @@ pub fn terminal(s: &mut Rundr, address: &str, at: [f32; 2], link: Option<rundr_t
         .item(keyed(s, "zoom", "Zoom pane", "pane.zoom"))
         .separator();
     let place = match link {
-        Some(rundr_term::LinkTarget::External(rundr_term::links::Target::File(path))) if !address.contains('/') => Some(file_link_place(s, address, &path)),
+        Some(rundr_term::LinkTarget::Path(path)) if !address.contains('/') => Some(file_link_place(s, address, &path)),
         _ => s.open_in_terminal(address),
     };
     if let Some(place) = &place {
@@ -90,12 +90,15 @@ pub fn pane_under(s: &mut Rundr, pane: &str, tx: &mut Tx) {
     s.show_menu(menu, &anchor, tx, move |s: &mut Rundr, picked, tx| pane_pick(s, &pane, picked, tx));
 }
 
-/// The place a file link of the terminal at `address` is: the file itself, and, where it is in the folder of the terminal's space, its row in the Files pane
+/// The place a path link of the terminal at `address` is: the file or folder itself, and, where it is in the folder of the terminal's space, its row in the Files pane
 /// ("Open in rundr").
-fn file_link_place(s: &Rundr, address: &str, path: &std::path::Path) -> rundr_feature_open_in::menu::Place {
-    let space = s.model.pane_of(address).and_then(|p| s.model.tab_of(&p).map(|t| t.id.clone())).and_then(|t| s.model.space_of(&t).map(|sp| sp.id.clone()));
-    let pane = space.and_then(|sp| rundr_feature_files::files_rel_of(s, &sp, path).map(|rel| rundr_feature_open_in::menu::InPane { space: sp, path: rel, line: None }));
-    rundr_feature_open_in::menu::Place::file(&path.to_string_lossy(), None, pane)
+fn file_link_place(s: &Rundr, address: &str, link: &rundr_term::PathLink) -> rundr_feature_open_in::menu::Place {
+    let path = link.real.to_string_lossy();
+    if link.dir {
+        return rundr_feature_open_in::menu::Place::folder(&path);
+    }
+    let pane = link.rel.clone().zip(s.space_of_address(address)).map(|(path, space)| rundr_feature_open_in::menu::InPane { space, path, line: link.spot.line });
+    rundr_feature_open_in::menu::Place::file(&path, link.spot.line, pane)
 }
 
 /// A space's: a new tab, its Changes view, the walkthrough instructions of its repository, its request (a space whose request is watched also has "Open request in browser"), rename and close.

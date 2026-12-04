@@ -256,7 +256,7 @@ fn a_link_that_is_not_a_web_page_asks_whatever_its_text_says() {
 }
 
 #[test]
-fn a_link_that_is_what_it_says_and_a_web_or_file_one_opens_as_it_always_did() {
+fn a_link_that_is_what_it_says_and_a_web_one_opens_as_it_always_did() {
     let (mut rt, _home) = window("pane");
     let opened = recorder();
     rt.update(|s, _| {
@@ -264,11 +264,10 @@ fn a_link_that_is_what_it_says_and_a_web_or_file_one_opens_as_it_always_did() {
         rundr_feature_terminal_safety::open_link(s, url("http://example.com/b"), None);
         rundr_feature_terminal_safety::open_link(s, url("https://example.com/c"), Some("https://example.com/c"));
         rundr_feature_terminal_safety::open_link(s, url("https://example.com"), Some("https://example.com/"));
-        rundr_feature_terminal_safety::open_link(s, LinkTarget::External(Target::File("/tmp/x.txt".into())), None);
     });
     frames(&mut rt, 3);
     assert!(!link_open(&rt), "no question");
-    assert_eq!(opened.borrow().len(), 5);
+    assert_eq!(opened.borrow().len(), 4);
     links::set_opener(None);
 }
 
@@ -331,3 +330,31 @@ fn the_find_bar_opens_over_the_terminal_searches_the_scrollback_and_keeps_every_
 
 // ---- the setting --------------------------------------------------------------------------------------------------------------------------------
 
+
+// ---- paths in a terminal's text ------------------------------------------------------------------------------------------------------------------
+
+#[test]
+fn a_path_outside_the_space_folder_asks_before_anything_of_it_is_shown() {
+    let (mut rt, _home) = window("files-tree");
+    rt.update(|s, tx| s.run("files.open", serde_json::json!({ "path": "/etc/hosts", "line": 1 }), tx));
+    frames(&mut rt, 3);
+    assert!(!rt.state.overlays.is_empty(), "the question is on the stack");
+    assert!(rt.state.files.panes["sp1"].tabs.list.is_empty(), "no tab, so nothing was read");
+}
+
+#[test]
+fn a_path_in_the_change_opens_review_on_the_nearest_line_and_a_file_it_does_not_touch_moves_nothing() {
+    use rundr_change::rows::Row;
+    let (mut rt, _home) = window("change-review");
+    let mut tx = rune::Tx::default();
+    let v = rt.state.changes.get_mut("sp1").expect("the change is open");
+    let before = v.nav.cursor;
+    assert!(!rundr_feature_review::bridge::open_path_in_review(v, "src/not/in/the/change.rs", Some(3), &mut tx));
+    assert_eq!(v.nav.cursor, before);
+    // A line past the end of the file is the last line the hunks have.
+    assert!(rundr_feature_review::bridge::open_path_in_review(v, "src/review/parse.rs", Some(9999), &mut tx));
+    let Row::Line { f, h, i } = v.body.rows[v.nav.cursor] else { panic!("the cursor is on a line") };
+    let file = rundr_change::index_file(&v.subject.index, &v.body.file_map, f as usize).expect("the file");
+    let last = file.hunks.iter().flat_map(|h| h.lines.iter()).filter_map(|l| l.new_no).max();
+    assert_eq!(file.hunks[h as usize].lines[i as usize].new_no, last);
+}

@@ -2,7 +2,7 @@
 //! the grid into it) with handlers that feed rune's keys, pointer, wheel and input-method
 //! events to the [`Terminal`] and pass what it produces on to the app's hooks.
 
-use crate::terminal::{Button, LinkTarget, MouseAction, Terminal};
+use crate::terminal::{Button, LinkTarget, MouseAction, PathLink, Terminal};
 use crate::vt::Select;
 use rune::{Cursor, Drag, El, Key, KeyEvent, Mods, Phase, PhysicalInput, PointerButton, PointerEvent, Tx, effect, el};
 use std::rc::Rc;
@@ -18,6 +18,7 @@ pub struct Hooks<S> {
     on_focus: Option<Hook<S, bool>>,
     on_context_menu: Option<Rc<dyn Fn(&mut S, [f32; 2], Option<LinkTarget>, &mut Tx)>>,
     on_link: Option<Rc<dyn Fn(&mut S, LinkTarget, Option<&str>)>>,
+    on_path: Option<Rc<dyn Fn(&mut S, PathLink, bool, &mut Tx)>>,
     on_paste: Option<Rc<dyn Fn(&mut S, &str, &mut Tx)>>,
     intercept: Option<Rc<dyn Fn(&mut S, &KeyEvent, &mut Tx) -> bool>>,
 }
@@ -34,6 +35,7 @@ impl<S> Clone for Hooks<S> {
             on_focus: self.on_focus.clone(),
             on_context_menu: self.on_context_menu.clone(),
             on_link: self.on_link.clone(),
+            on_path: self.on_path.clone(),
             on_paste: self.on_paste.clone(),
             intercept: self.intercept.clone(),
         }
@@ -42,7 +44,7 @@ impl<S> Clone for Hooks<S> {
 
 impl<S> Default for Hooks<S> {
     fn default() -> Self {
-        Hooks { on_input: None, on_resize: None, on_press: None, on_focus: None, on_context_menu: None, on_link: None, on_paste: None, intercept: None }
+        Hooks { on_input: None, on_resize: None, on_press: None, on_focus: None, on_context_menu: None, on_link: None, on_path: None, on_paste: None, intercept: None }
     }
 }
 
@@ -87,6 +89,13 @@ impl<S: 'static> Hooks<S> {
     /// external one); the terminal never opens anything itself.
     pub fn on_link(mut self, f: impl Fn(&mut S, LinkTarget, Option<&str>) + 'static) -> Self {
         self.on_link = Some(Rc::new(f));
+        self
+    }
+
+    /// The link modifier was held over a path that names a file or folder when it was clicked: the path, and whether Shift was held too (the secondary way to open it).
+    /// Opening it is the app's; the terminal never opens anything itself.
+    pub fn on_path(mut self, f: impl Fn(&mut S, PathLink, bool, &mut Tx) + 'static) -> Self {
+        self.on_path = Some(Rc::new(f));
         self
     }
 
@@ -137,9 +146,9 @@ impl<S: 'static> Hooks<S> {
     }
 }
 
-/// The link modifier: Cmd on macOS, Ctrl elsewhere, with nothing else held.
-fn link_modifier(m: Mods) -> bool {
-    m.cmd && !m.alt && !m.shift && if cfg!(target_os = "macos") { !m.ctrl } else { !m.logo }
+/// The link modifier: Cmd on macOS, Ctrl elsewhere. Shift may be held with it: a path then opens in the editor ([`Hooks::on_path`]), the other links as without it.
+pub fn link_modifier(m: Mods) -> bool {
+    m.cmd && !m.alt && if cfg!(target_os = "macos") { !m.ctrl } else { !m.logo }
 }
 
 fn is_chord(ev: &KeyEvent, letter: char) -> bool {
@@ -233,8 +242,17 @@ pub fn terminal_view<S: 'static>(term: &Terminal, scale: f32, hooks: Hooks<S>) -
                         if link_modifier(mods)
                             && let Some((target, shown)) = t.link_with_text_at(at)
                         {
-                            if let Some(f) = &h.on_link {
-                                f(s, target, shown.as_deref());
+                            match target {
+                                LinkTarget::Path(path) => {
+                                    if let Some(f) = &h.on_path {
+                                        f(s, path, mods.shift, tx);
+                                    }
+                                }
+                                other => {
+                                    if let Some(f) = &h.on_link {
+                                        f(s, other, shown.as_deref());
+                                    }
+                                }
                             }
                             t.set_link_click(true);
                         } else if !t.mouse(MouseAction::Press, Some(Button::Left), at, mods) {

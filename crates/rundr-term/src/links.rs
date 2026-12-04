@@ -3,7 +3,6 @@
 
 use fancy_regex::Regex;
 use std::ops::Range;
-use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
 /// Ghostty's default link pattern (`src/config/url.zig`), unchanged.
@@ -67,49 +66,18 @@ pub fn terminal_address<'a>(word: &str, source: &str, live: impl IntoIterator<It
     live.into_iter().any(|a| a == address).then_some(address)
 }
 
+/// What a link opens with the system: an address. (A file path is not one: it opens in rundr's own viewer, `terminal::PathLink`.)
 #[derive(Clone, Debug, PartialEq)]
 pub enum Target {
     Url(String),
-    File(PathBuf),
 }
 
-/// What a link opens. File paths count only when they exist here; relative
-/// ones need the terminal's folder.
-pub fn resolve(link: &str, cwd: Option<&Path>) -> Option<Target> {
+/// The address a link is, if it has a scheme (`https:`, `mailto:`, `ssh:`...); a word without one is not an address.
+pub fn url(link: &str) -> Option<Target> {
     let scheme = link.split_once(':').is_some_and(|(s, _)| {
         s.len() > 1 && s.starts_with(|c: char| c.is_ascii_alphabetic()) && s.chars().all(|c| c.is_ascii_alphanumeric() || "+-.".contains(c))
     });
-    if scheme {
-        return Some(Target::Url(link.to_owned()));
-    }
-    let home = std::env::home_dir();
-    let expanded = if let Some(rest) = link.strip_prefix("~/") {
-        home?.join(rest)
-    } else if let Some(var) = link.strip_prefix('$') {
-        let (name, rest) = var.split_once('/').unwrap_or((var, ""));
-        let base = match name {
-            "PWD" => cwd?.to_path_buf(),
-            "HOME" => home?,
-            _ => PathBuf::from(std::env::var_os(name)?),
-        };
-        base.join(rest)
-    } else {
-        PathBuf::from(link)
-    };
-    let full = if expanded.is_absolute() { expanded } else { cwd?.join(expanded) };
-    // Windows ignores a trailing period when checking whether a path exists.
-    if !(cfg!(windows) && full.extension().is_some_and(|ext| ext.is_empty())) && full.exists() {
-        return Some(Target::File(full));
-    }
-    // The period ending a sentence, or `:42` / `:42:7` naming a place in the file.
-    let mut bare = full.to_str()?.strip_suffix('.').unwrap_or(full.to_str()?);
-    for _ in 0..2 {
-        match bare.rsplit_once(':') {
-            Some((head, n)) if !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()) => bare = head,
-            _ => break,
-        }
-    }
-    Path::new(bare).exists().then(|| Target::File(PathBuf::from(bare)))
+    scheme.then(|| Target::Url(link.to_owned()))
 }
 
 /// What a link's target says that makes it worth asking about before it opens (OpenCode's OSC 8 rule,
@@ -125,9 +93,9 @@ pub struct Doubt {
 }
 
 /// Whether the link `target`, shown as `shown` when the program marked it (OSC 8; none for a URL or path found in
-/// the text, which is its own text), must be confirmed first: see [`Doubt`]. A file that exists is never in doubt.
+/// the text, which is its own text), must be confirmed first: see [`Doubt`].
 pub fn doubt(target: &Target, shown: Option<&str>) -> Option<Doubt> {
-    let Target::Url(url) = target else { return None };
+    let Target::Url(url) = target;
     let bare = |s: &str| s.trim().trim_end_matches('/').to_owned();
     let text_differs = shown.is_some_and(|text| bare(text) != bare(url));
     let scheme = url.split_once(':').map_or("", |(s, _)| s);
@@ -155,7 +123,6 @@ pub fn open(target: &Target) {
     }
     let arg = match target {
         Target::Url(u) => std::ffi::OsStr::new(u),
-        Target::File(p) => p.as_os_str(),
     };
     let opener = if cfg!(target_os = "macos") {
         "open"
@@ -347,28 +314,12 @@ mod tests {
     }
 
     #[test]
-    fn files_resolve_only_when_they_exist() {
-        let tmp = tempfile::Builder::new().prefix("rundr-links-").tempdir().unwrap();
-        let dir = tmp.path().to_path_buf();
-        std::fs::create_dir_all(dir.join("src")).unwrap();
-        std::fs::write(dir.join("src/main.rs"), "").unwrap();
-        let file = Target::File(dir.join("src/main.rs"));
-        assert_eq!(resolve("src/main.rs", Some(&dir)), Some(file.clone()));
-        assert_eq!(resolve("src/main.rs:42:7", Some(&dir)), Some(file.clone()));
-        assert_eq!(resolve("src/main.rs.", Some(&dir)), Some(file.clone()));
-        assert_eq!(resolve("src/.", Some(&dir)), Some(Target::File(dir.join("src/."))));
-        assert_eq!(resolve("src/..", Some(&dir)), Some(Target::File(dir.join("src/.."))));
-        assert_eq!(resolve("$PWD/src/main.rs", Some(&dir)), Some(file.clone()));
-        assert_eq!(resolve(dir.join("src/main.rs").to_str().unwrap(), None), Some(file));
-        assert_eq!(resolve("src/gone.rs", Some(&dir)), None);
-        assert_eq!(resolve("src/main.rs", None), None);
-        assert_eq!(resolve("https://a.com/x", None), Some(Target::Url("https://a.com/x".into())));
-        #[cfg(unix)]
-        {
-            let dotted = dir.join("src/main.rs.");
-            std::fs::write(&dotted, "").unwrap();
-            assert_eq!(resolve("src/main.rs.", Some(&dir)), Some(Target::File(dotted)));
-        }
+    fn only_addresses_with_a_scheme_are_urls() {
+        assert_eq!(url("https://a.com/x"), Some(Target::Url("https://a.com/x".into())));
+        assert_eq!(url("mailto:a@b.example"), Some(Target::Url("mailto:a@b.example".into())));
+        assert_eq!(url("src/main.rs"), None);
+        assert_eq!(url("src/main.rs:42:7"), None);
+        assert_eq!(url("/etc/hosts"), None);
     }
 
     #[test]
@@ -389,8 +340,6 @@ mod tests {
         assert_eq!(doubt("mailto:a@b.c", Some("a@b.c")), Some(Doubt { text_differs: true, odd_scheme: true }));
         assert_eq!(doubt("tel:+123", Some("tel:+123")), Some(Doubt { text_differs: false, odd_scheme: true }));
         assert_eq!(doubt("HTTPS://example.com", None), None, "schemes are case-blind");
-        // A file that exists is a file, not an address.
-        assert_eq!(super::doubt(&Target::File(PathBuf::from("/tmp/x")), Some("whatever")), None);
     }
 
 }

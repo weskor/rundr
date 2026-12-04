@@ -71,6 +71,7 @@ pub mod hc;
 pub mod launch;
 pub mod layout;
 pub mod layout_sync;
+pub mod machine_add;
 pub mod mirror;
 pub mod mirror_sync;
 pub mod narrow;

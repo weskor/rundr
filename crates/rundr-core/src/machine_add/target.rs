@@ -5,7 +5,7 @@
 //!
 //! This was four maps of the dialog (`progress`, `checking`, `macs`, `opened`) that agreed by convention. Sharing one state lets a target in a terminal be added a second time
 //! (a second `hc`, a second terminal) and keeps every in-flight state out of reach of a late answer: an answer that does not belong to the state the target is in is ignored.
-//! [`step`] returns what to do ([`Effect`]); the dialog's driver (`machine_add.rs`) does it and sends what came of it back as an [`Event`].
+//! [`step`] returns what to do ([`Effect`]); the dialog's driver (`app/src/machine_add.rs`) does it and sends what came of it back as an [`Event`].
 
 use super::Answer;
 
@@ -31,7 +31,7 @@ pub enum State {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Event {
-    /// Add was pressed (or Enter in the field); `valid` is [`super::check_target`] of the target.
+    /// Add was pressed (or Enter in the field); `valid` is the window's check of the target.
     Add { valid: Result<(), String> },
     /// What `hc machine add` came to. `terminal`: where the same command was opened, for an answer that needs the person; `command` is what to run by hand where it could not be.
     Answered { answer: Answer, terminal: Option<String>, command: String },

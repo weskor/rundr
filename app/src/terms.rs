@@ -8,7 +8,7 @@
 
 use crate::state::Rundr;
 use rundr_core::hc::{Attached, Stream};
-use rundr_term::Terminal;
+use rundr_term::{PathLink, Places, Terminal};
 use rune::{Cx, El, KeyEvent, Tx};
 use serde_json::{Value, json};
 
@@ -115,13 +115,56 @@ impl Rundr {
         }
     }
 
+    /// The space whose pane shows the terminal at `address`.
+    pub fn space_of_address(&self, address: &str) -> Option<String> {
+        let tab = self.model.tab_of(&self.model.pane_of(address)?)?;
+        self.model.space_of(&tab.id).map(|sp| sp.id.clone())
+    }
+
+    /// A path of the terminal `key`'s text, clicked with the link modifier: shown beside the terminal (in Review at its line when the file is in the open change, else in the
+    /// Files pane, which asks first about one outside the space's folder) with the keyboard staying in the terminal; with Shift (`editor`) in Open in's editor. Never the
+    /// system's opener, never for a terminal on another computer.
+    pub fn open_path(&mut self, key: &str, link: &PathLink, editor: bool, tx: &mut Tx) {
+        let address = self.terms.get(key).map(|t| t.address.clone()).unwrap_or_default();
+        let Some(space) = self.space_of_address(&address).filter(|_| !address.contains('/')) else { return self.toast("Open file", rundr_feature_files::REMOTE, false, None) };
+        let (path, line) = (link.real.to_string_lossy(), link.spot.line);
+        if editor {
+            return rundr_feature_open_in::menu::open_path(self, &path, link.dir, line);
+        }
+        let rel = link.rel.as_deref().filter(|_| !link.dir);
+        if rel.zip(self.changes.get_mut(&space)).is_some_and(|(rel, view)| rundr_feature_review::bridge::open_path_in_review(view, rel, line, tx)) {
+            rundr_ui::window::Panels::panel_show(self, rundr_ui::window::Panel::Changes, &space, tx);
+        } else {
+            self.run("files.open", json!({ "space": space, "path": path, "line": line, "dir": link.dir }), tx);
+        }
+        // The keyboard stays in the terminal, unless the panel took the room (maximised) or a question waits for its answer.
+        if self.overlays.is_empty() && matches!(self.side_state(), rundr_feature_side::machine::State::Open { .. }) {
+            let fits = self.side_fits();
+            self.side_event(rundr_feature_side::machine::Event::LeavePanel { fits }, tx);
+        }
+    }
+
     /// What a terminal takes from the core's facts: its folder (for links to files), the
     /// words that name other terminals, where right-clicks go.
     pub fn tell_term(&self, key: &str) {
         let Some(slot) = self.terms.get(key) else { return };
         let machine = slot.address.split_once('/').map(|(m, _)| m.to_owned());
         let live = self.live_addresses.clone();
-        slot.term.set_cwd(self.cwds.get(&slot.address).map(std::path::PathBuf::from));
+        // A terminal's paths are looked for on this computer's disk only, off the window's thread (the job runs on a worker; the link is looked for again when it is back).
+        let folder = self.space_of_address(&slot.address).and_then(|sp| self.model.space(&sp).map(|sp| sp.folder.clone())).filter(|f| !f.is_empty());
+        slot.term.set_places((!slot.address.contains('/')).then(|| Places { cwd: self.cwds.get(&slot.address).map(std::path::PathBuf::from), folder: folder.map(std::path::PathBuf::from) }));
+        let (host, key) = (self.host.clone(), key.to_owned());
+        slot.term.set_looker(Some(move |job: rundr_term::paths::Job| {
+            let key = key.clone();
+            host.spawn("rundr-path-look", move |host| {
+                job();
+                host.post(move |s: &mut Rundr, tx: &mut Tx| {
+                    if s.terms.get(&key).is_some_and(|t| t.term.refresh_link(rundr_term::link_modifier(tx.mods()))) {
+                        tx.live_only();
+                    }
+                });
+            });
+        }));
         slot.term.set_address_resolver(Some(move |word: &str| {
             // `t7` is on the machine of the terminal showing it; `vps/t7` names one elsewhere.
             let address = if word.contains('/') { word.to_owned() } else { rundr_core::mirror::qualify(word, machine.as_deref()) };
@@ -503,7 +546,7 @@ impl Rundr {
         let slot = self.terms.get(key)?;
         let (k_input, k_resize, k_focus, k_drop, k_paste) = (key.to_owned(), key.to_owned(), key.to_owned(), key.to_owned(), key.to_owned());
         let pane = pane.map(str::to_owned);
-        let k_menu = slot.address.clone();
+        let (k_menu, k_path) = (slot.address.clone(), key.to_owned());
         let hooks = Hooks::<Rundr>::new()
             .on_input(move |s: &mut Rundr, bytes: &[u8]| {
                 s.auto_person_typed(&k_input);
@@ -518,6 +561,7 @@ impl Rundr {
             .on_focus(move |s: &mut Rundr, focused| s.terminal_focused(&k_focus, focused))
             .on_context_menu(move |s: &mut Rundr, at: [f32; 2], link, tx: &mut Tx| crate::menus::terminal(s, &k_menu, at, link, tx))
             .on_link(|s: &mut Rundr, link, shown: Option<&str>| rundr_feature_terminal_safety::open_link(s, link, shown))
+            .on_path(move |s: &mut Rundr, link: PathLink, editor: bool, tx: &mut Tx| s.open_path(&k_path, &link, editor, tx))
             .on_paste(move |s: &mut Rundr, text: &str, _tx: &mut Tx| rundr_feature_terminal_safety::paste_text(s, &k_paste, text))
             .intercept(|s: &mut Rundr, ev: &KeyEvent, tx: &mut Tx| s.handle_key(ev, tx, true));
         // The grid is laid out in the zoomed window's points: its pixels are display pixels times zoom.

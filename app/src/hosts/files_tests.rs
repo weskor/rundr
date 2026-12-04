@@ -285,8 +285,9 @@ fn a_path_that_leaves_the_folder_is_refused_before_anything_is_looked_at() {
         assert!(rundr_feature_files::files_open_path(&mut s, "sp1", bad, None, false, false, &mut Tx::default()).is_err(), "{bad:?}");
     }
     assert!(paths(&mut s).is_empty());
+    // An absolute path outside the folder is asked about (the question is the window's) and nothing of it is shown until the person says so.
     let answer = run(&mut s, "files.open", json!({ "path": "/etc/hostname" }));
-    assert!(answer.get("error").is_some(), "an absolute path outside the folder: {answer}");
+    assert!(answer.get("error").is_none() && paths(&mut s).is_empty(), "an absolute path outside the folder: {answer}");
 }
 
 // ---- other machines ----------------------------------------------------------------------------------------------------------------------------

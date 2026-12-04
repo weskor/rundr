@@ -52,7 +52,7 @@ the list of variant names, and a table of `state × event → outcome` (`"ignore
 | `crates/features/settings/src/scroll.rs` | the scroll the Settings page owes a row | `reveal.rs` |
 | `crates/rundr-change/src/notices/popover.rs` | the Changes view's notices popover | `app/src/change/notices.rs` |
 | `crates/rundr-change/src/refresh/drift.rs` | a view's pinned range against the repository's: a look, a refresh | `crates/features/review/src/refresh.rs` |
-| `app/src/machine_add/target.rs` | one machine being added (one instance per target) | `machine_add.rs` |
+| `crates/rundr-core/src/machine_add/target.rs` | one machine being added (one instance per target) | `app/src/machine_add.rs` |
 | `crates/features/files/src/pass.rs` | when the Files pane looks at the disk again | `fresh.rs` |
 | `crates/rundr-automations/src/{ledger,sendstore,listening,requests}.rs` | the send records (`sends.json` beside the working tree's snapshots: kept, followed by the core's turns, resolved when a window opens again), **whether an automation is listening** (one function every surface asks: the engine runs, is not older, is not handing over, the source works, no trouble), and the request facts the engine's one forge poller writes for the windows to read (the `requests.json` file of the engine's folder) | `app/src/requests/records.rs`, `app/src/requests.rs`, `crates/rundr-service/src/{run,forge}.rs` |
 | `crates/rundr-automations/src/phase.rs` | how a space's request polls are going: back-off, given up after 8 hard failures (the window's sidebar watcher and the engine's poller both run it) | `crates/rundr-change/src/watcher.rs`, `crates/rundr-service/src/forge.rs` |

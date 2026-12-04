@@ -21,6 +21,9 @@
 //! A link opens at once when it is what it says and is a web or a file one: found in the text (its text is its target), or marked by the program (OSC 8)
 //! with text equal to its target, and `http`, `https` or `file`, or a file that exists. Otherwise (the text shown differs from the target, or the scheme is
 //! another one: `ssh`, `mailto`, `tel`, `magnet`, ...) the dialog says both and asks.
+//!
+//! A path in the text (`src/a.rs:42`) is no part of this rule: it is a link only when the file exists, it opens in the window's own viewer and never in the system's
+//! opener, and it shows what it opens, so nothing is asked, except for a file outside the space's folder (the Files pane's own question).
 
 use rundr_ui::dialog::{self, Spec, cancel, primary};
 use rundr_ui::dialog::focusable;
@@ -164,6 +167,8 @@ pub fn open_link(s: &mut dyn SafetyHost, link: LinkTarget, shown: Option<&str>) 
                 s.peek(&address);
             }
         }
+        // A path never gets here: it opens in the window's own viewer (`Rundr::open_path`), never through the system's opener, and what it shows is what it opens.
+        LinkTarget::Path(_) => {}
         LinkTarget::External(target) => match links::doubt(&target, shown) {
             None => links::open(&target),
             Some(doubt) => {
@@ -237,10 +242,8 @@ pub fn paste_dialog<H: SafetyHost + 'static>(s: &H, p: &'static Pal) -> Vec<El> 
 /// The question a link that is not what it says, or not a web one, asks: the text shown beside the full target.
 pub fn link_dialog<H: SafetyHost + 'static>(s: &H, p: &'static Pal) -> Vec<El> {
     let Some(pending) = &s.safety().link else { return Vec::new() };
-    let target = match &pending.target {
-        Target::Url(u) => u.clone(),
-        Target::File(f) => f.to_string_lossy().into_owned(),
-    };
+    let Target::Url(target) = &pending.target;
+    let target = target.clone();
     let scheme = target.split_once(':').map_or("", |(sc, _)| sc).to_ascii_lowercase();
     let why = match (&pending.file, pending.doubt.text_differs, pending.doubt.odd_scheme) {
         (Some(file), _, true) => format!("This link is in {file}, and what a file says is not what is on the other end. It is not a web page: it opens a {scheme} link."),

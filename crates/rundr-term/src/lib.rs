@@ -162,6 +162,7 @@ mod element;
 mod font;
 mod input;
 pub mod links;
+pub mod paths;
 mod render;
 mod smooth;
 mod snapshot;
@@ -171,8 +172,8 @@ pub mod vt;
 pub mod win32_keys;
 
 pub use config::{Config, Rgb, Smoothing, Theme};
-pub use element::{Hooks, terminal_view};
+pub use element::{Hooks, link_modifier, terminal_view};
 pub use render::TermCompositor;
 pub use snapshot::{Line, Snapshot, snapshot_of};
 pub use vt::Select;
-pub use terminal::{Button, FindStatus, LinkTarget, MARK_BASE, MouseAction, Point, PromptJump, Terminal};
+pub use terminal::{Button, FindStatus, LinkTarget, MARK_BASE, MouseAction, PathLink, Places, Point, PromptJump, Terminal};
