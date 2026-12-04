@@ -876,7 +876,7 @@ impl Inner {
             if let Some(range) = links::find(text, at)
                 && let Some(link) = links::url(&text[range.clone()])
             {
-                target = Some(LinkTarget::External(link));
+                target = Some(self.routed(link));
                 return Some(range);
             }
             if let Some((range, link)) = self.path_at(text, at) {
@@ -889,7 +889,7 @@ impl Inner {
             Some(range)
         })?;
         // OSC 8 links bypass text detection.
-        let target = target.or_else(|| links::url(&hit.target).map(LinkTarget::External))?;
+        let target = target.or_else(|| links::url(&hit.target).map(|link| self.routed(link)))?;
         Some((target, hit.spans, hit.shown))
     }
 
@@ -905,15 +905,33 @@ impl Inner {
         });
     }
 
-    /// The path under `at` of `text`, if the disk (as a look has found it) says it is a file. Looks at nothing itself: a path nobody has looked at is handed to the looker.
-    fn path_at(&self, text: &str, at: usize) -> Option<(std::ops::Range<usize>, PathLink)> {
+    /// What an address found in the text or marked by the program opens: a `file:` URL is the path it names, looked for like a path in the text (so it opens in rundr's
+    /// own viewer, never the system's); one a look has not found (another computer's terminal, a file that is not there, yet) stays an address that opens nothing.
+    fn routed(&self, link: links::Target) -> LinkTarget {
+        let links::Target::Url(url) = &link;
+        let Some(path) = links::file_path(url) else { return LinkTarget::External(link) };
+        let dir = path.len() > 1 && path.ends_with('/');
+        match self.looked(vec![path.clone()], dir) {
+            Some(found) => LinkTarget::Path(PathLink { shown: path, real: found.real, rel: found.rel, dir, spot: Spot::default() }),
+            None => LinkTarget::External(link),
+        }
+    }
+
+    /// What the disk says of the file `names` name (a folder, with `dir`), as a look has found it; a look nobody has made is handed to the looker. Touches no disk itself.
+    fn looked(&self, names: Vec<String>, dir: bool) -> Option<paths::Found> {
         let places = self.places.as_ref()?;
-        let mut token = paths::token(text, at)?;
-        let key = Key { cwd: places.cwd.clone(), folder: places.folder.clone(), names: token.names.clone(), dir: token.dir };
-        let found = match &self.looker {
+        let key = Key { cwd: places.cwd.clone(), folder: places.folder.clone(), names, dir };
+        match &self.looker {
             Some(looker) => self.looks.ask(&key, &**looker),
             None => self.looks.ask(&key, &|job| drop(std::thread::spawn(job))),
-        }?;
+        }
+    }
+
+    /// The path under `at` of `text`, if the disk (as a look has found it) says it is a file. Looks at nothing itself: a path nobody has looked at is handed to the looker.
+    fn path_at(&self, text: &str, at: usize) -> Option<(std::ops::Range<usize>, PathLink)> {
+        self.places.as_ref()?;
+        let mut token = paths::token(text, at)?;
+        let found = self.looked(token.names.clone(), token.dir)?;
         Some((token.range, PathLink { shown: token.names.swap_remove(0), real: found.real, rel: found.rel, dir: token.dir, spot: token.spot }))
     }
 
@@ -1205,6 +1223,30 @@ mod tests {
         assert_eq!(t.take_outgoing(), "\u{4f60}".as_bytes());
         assert!(!t.ime(&Ime::Enabled));
         assert!(!t.ime(&Ime::Select(0..1)), "reconversion has no text to select in a terminal");
+    }
+
+    #[test]
+    fn a_file_url_is_a_path_when_the_disk_has_the_file_and_otherwise_an_address_that_opens_nothing() {
+        let tmp = tempfile::Builder::new().prefix("rundr-term-").tempdir().unwrap();
+        let real = tmp.path().canonicalize().unwrap().join("a b.command");
+        std::fs::write(&real, "x").unwrap();
+        let url = format!("file://{}/a%20b.command", tmp.path().canonicalize().unwrap().display());
+        let t = sized(200, 3);
+        t.write(format!("\x1b]8;;{url}\x07click\x1b]8;;\x07 and {url}\r\n{url}x").as_bytes());
+        let (over_osc, over_text, gone) = (cell_at(&t, 1, 0), cell_at(&t, 20, 0), cell_at(&t, 3, 1));
+        // No places (a terminal on another computer): an address, never a path.
+        assert!(matches!(t.link_at(over_osc), Some((LinkTarget::External(_), _))));
+        assert!(matches!(t.link_at(over_text), Some((LinkTarget::External(_), _))));
+        t.set_places(Some(Places { cwd: Some(tmp.path().to_path_buf()), folder: None }));
+        t.set_looker(Some(|job: Job| job()));
+        for at in [over_osc, over_text] {
+            let _ = t.link_at(at);
+            let found = t.link_at(at); let Some((LinkTarget::Path(link), _)) = found else { panic!("a path at {at:?}: {found:?}") };
+            assert_eq!(link.real, real);
+        }
+        // A file that is not there stays an address.
+        let _ = t.link_at(gone);
+        assert!(matches!(t.link_at(gone), Some((LinkTarget::External(_), _))));
     }
 
     #[test]

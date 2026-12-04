@@ -231,8 +231,15 @@ pub fn files_open_path(s: &mut dyn FilesHost, space: &str, path: &str, line: Opt
 
 /// Opens a file (or, with `dir`, a folder) by its absolute path, as a link in a terminal or the Changes view's menu gives it: it is made relative to the space's
 /// folder; one outside it (a `..` out of it, an absolute path elsewhere, a link that leaves it) is asked about first and shown only once `confirmed`.
-pub fn files_open_abs(s: &mut dyn FilesHost, space: &str, abs: &Path, line: Option<u32>, dir: bool, confirmed: bool, tx: &mut Tx) -> Result<(), String> {
-    match (files_rel_of(s, space, abs), dir) {
+/// `known`: where the caller already found the path under the folder, off the window's thread (`Some(Some(rel))`, or `Some(None)` for outside it: a terminal's link looked at
+/// the disk); without it the path is judged by its words alone, nothing of the disk is touched here.
+#[allow(clippy::too_many_arguments)]
+pub fn files_open_abs(s: &mut dyn FilesHost, space: &str, abs: &Path, known: Option<Option<String>>, line: Option<u32>, dir: bool, confirmed: bool, tx: &mut Tx) -> Result<(), String> {
+    let rel = match known {
+        Some(rel) => rel,
+        None => s.location(space).and_then(|l| lexical(Path::new(&l.folder), abs)),
+    };
+    match (rel, dir) {
         (Some(rel), true) => files_show_dir(s, space, &rel, tx),
         (Some(rel), false) => files_open_path(s, space, &rel, line, false, false, tx),
         (None, true) => Err("Only folders of this space are opened here".to_owned()),
@@ -244,12 +251,45 @@ pub fn files_open_abs(s: &mut dyn FilesHost, space: &str, abs: &Path, line: Opti
     }
 }
 
+/// The path of `abs` under `root` by its words alone (no disk): none for a path that is not below it or climbs with `..`.
+fn lexical(root: &Path, abs: &Path) -> Option<String> {
+    let rel = abs.strip_prefix(root).ok()?;
+    if rel.components().any(|c| !matches!(c, std::path::Component::Normal(_))) {
+        return None;
+    }
+    let text = rel.to_string_lossy().replace('\\', "/");
+    (!text.is_empty()).then_some(text)
+}
+
 /// Shows the file at `real`, outside the space's folder, in its own tab (the person said it may be read): read from where it really is, never held to the folder.
+/// The question named `real`; what it is now is looked at on a worker first, and a path that has turned into a link to somewhere else since is refused, not read.
 pub fn files_open_outside(s: &mut dyn FilesHost, space: &str, real: &Path, line: Option<u32>, tx: &mut Tx) -> Result<(), String> {
     open_files(s, Some(space.to_owned()), tx)?;
+    let (space, named) = (space.to_owned(), real.to_path_buf());
+    files_job(s, "rundr-files-outside", tx, move || {
+        let now = still_named(&named);
+        Box::new(move |s: &mut dyn FilesHost, tx: &mut Tx| match now {
+            Ok(()) => files_show_outside(s, &space, &named, line, tx),
+            Err(why) => s.toast("Not opened", &why, true),
+        })
+    });
+    Ok(())
+}
+
+/// Whether `named` is still the real path of what it names (no link on the way has changed), held to the same rules the read is (`safe::resolve`): **blocks**, a worker's.
+fn still_named(named: &Path) -> Result<(), String> {
+    let rel = named.strip_prefix("/").map_err(|_| format!("{} is not an absolute path", named.display()))?;
+    match safe::resolve(Path::new("/"), &rel.to_string_lossy()) {
+        Ok(Place::Inside(now) | Place::Outside(now)) if now == named => Ok(()),
+        Ok(Place::Inside(now) | Place::Outside(now)) => Err(format!("{} is now a link to {}, not the file you were asked about", named.display(), now.display())),
+        Err(e) => Err(format!("{}: {}", named.display(), e.words())),
+    }
+}
+
+fn files_show_outside(s: &mut dyn FilesHost, space: &str, real: &Path, line: Option<u32>, tx: &mut Tx) {
     let wrap = s.settings().files_wrap;
     let label = real.to_string_lossy().into_owned();
-    let Some(pane) = s.files_mut().panes.get_mut(space) else { return Err("the Files pane did not open".to_owned()) };
+    let Some(pane) = s.files_mut().panes.get_mut(space) else { return };
     let (i, created) = pane.tabs.open(&label, Some(real.to_path_buf()), true, true);
     pane.focus = super::Focus::Viewer;
     let tab = &mut pane.tabs.list[i];
@@ -261,7 +301,6 @@ pub fn files_open_outside(s: &mut dyn FilesHost, space: &str, real: &Path, line:
         files_follow_now(s, space, tx);
     }
     tx.blur();
-    Ok(())
 }
 
 /// Reads the tab of `path` again, or for the first time: its answer lands in it.
@@ -370,3 +409,29 @@ pub fn files_reload(s: &mut dyn FilesHost, space: &str, path: &str, tx: &mut Tx)
     files_read(s, space, path, false, tx);
 }
 
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_path_that_turned_into_a_link_since_the_question_is_not_the_file_it_named() {
+        let tmp = rundr_testkit::tmp::Tmp::new("files-named");
+        let (notes, other, named) = (tmp.canonicalize().unwrap().join("notes.txt"), tmp.join("other.txt"), tmp.join("named.txt"));
+        std::fs::write(&notes, "x").unwrap();
+        std::fs::write(&other, "y").unwrap();
+        assert_eq!(still_named(&notes), Ok(()));
+        std::os::unix::fs::symlink(&other, &named).unwrap();
+        assert!(still_named(&named).is_err_and(|e| e.contains("is now a link to") && e.contains("other.txt")));
+        assert!(still_named(&tmp.join("gone.txt")).is_err());
+    }
+
+    #[test]
+    fn a_path_is_inside_the_folder_by_its_words_and_one_that_climbs_out_is_not() {
+        let root = Path::new("/work/space");
+        assert_eq!(lexical(root, Path::new("/work/space/src/a.rs")).as_deref(), Some("src/a.rs"));
+        for outside in ["/work/space", "/work/space/../other/a.rs", "/work/space/src/../../x", "/work/spacey/a.rs", "/etc/hosts", "/work"] {
+            assert_eq!(lexical(root, Path::new(outside)), None, "{outside}");
+        }
+    }
+}

@@ -341,6 +341,17 @@ fn a_path_outside_the_space_folder_asks_before_anything_of_it_is_shown() {
     assert!(rt.state.files.panes["sp1"].tabs.list.is_empty(), "no tab, so nothing was read");
 }
 
+/// Shift+click sends a path to the editor: one outside the space's folder asks first, and the question's own command is what would start the editor.
+#[test]
+fn a_path_outside_the_space_asks_before_it_goes_to_the_editor() {
+    let (mut rt, _home) = window("split");
+    let key = rt.state.terms.iter().find(|(_, t)| !t.address.contains('/') && rt.state.space_of_address(&t.address).is_some()).map(|(k, _)| k.clone()).expect("a terminal of a space on this computer");
+    let link = rundr_term::PathLink { shown: "/etc/hosts".into(), real: "/etc/hosts".into(), rel: None, dir: false, spot: Default::default() };
+    rt.update(|s, tx| s.open_path(&key, &link, true, tx));
+    let asked = rt.state.overlays.iter().any(|o| matches!(o, crate::state::Overlay::Confirm { command, .. } if command == "app.open_in"));
+    assert!(asked, "the question is on the stack, and nothing ran before it");
+}
+
 #[test]
 fn a_path_in_the_change_opens_review_on_the_nearest_line_and_a_file_it_does_not_touch_moves_nothing() {
     use rundr_change::rows::Row;
@@ -348,10 +359,12 @@ fn a_path_in_the_change_opens_review_on_the_nearest_line_and_a_file_it_does_not_
     let mut tx = rune::Tx::default();
     let v = rt.state.changes.get_mut("sp1").expect("the change is open");
     let before = v.nav.cursor;
-    assert!(!rundr_feature_review::bridge::open_path_in_review(v, "src/not/in/the/change.rs", Some(3), &mut tx));
+    let top = std::path::PathBuf::from(&v.subject.change.as_ref().expect("a change").repo_root);
+    assert!(!rundr_feature_review::bridge::open_path_in_review(v, &top.join("src/not/in/the/change.rs"), Some(3), &mut tx));
+    assert!(!rundr_feature_review::bridge::open_path_in_review(v, &top.join("sub/src/review/parse.rs"), Some(3), &mut tx));
     assert_eq!(v.nav.cursor, before);
     // A line past the end of the file is the last line the hunks have.
-    assert!(rundr_feature_review::bridge::open_path_in_review(v, "src/review/parse.rs", Some(9999), &mut tx));
+    assert!(rundr_feature_review::bridge::open_path_in_review(v, &top.join("src/review/parse.rs"), Some(9999), &mut tx));
     let Row::Line { f, h, i } = v.body.rows[v.nav.cursor] else { panic!("the cursor is on a line") };
     let file = rundr_change::index_file(&v.subject.index, &v.body.file_map, f as usize).expect("the file");
     let last = file.hunks.iter().flat_map(|h| h.lines.iter()).filter_map(|l| l.new_no).max();

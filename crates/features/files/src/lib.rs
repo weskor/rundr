@@ -352,7 +352,7 @@ pub fn files_remember(s: &mut dyn FilesHost, space: &str) {
 /// Why a space on another machine has no Files pane: the folder is not on this computer.
 pub const REMOTE: &str = "Files are read on this computer only";
 
-const OPEN: &[Arg] = &[opt("path"), opt("line"), opt("space"), opt("confirmed"), opt("dir")];
+const OPEN: &[Arg] = &[opt("path"), opt("line"), opt("space"), opt("confirmed"), opt("dir"), opt("rel")];
 const PATH: &[Arg] = &[opt("path")];
 const LINE: &[Arg] = &[opt("line")];
 const MODE: &[Arg] = &[opt("mode")];
@@ -360,7 +360,7 @@ const MODE: &[Arg] = &[opt("mode")];
 /// Lists the pane's commands, palette entries, scenes, story and area in the window's tables.
 pub fn register<H: FilesHost + SceneHost + 'static>(r: &mut Registry<H>) {
     r.command(cmd("files.open", OPEN,
-        "Open the Files pane of a space (default: the selected one) and bring it in front; with a path (relative to the space's folder, or an absolute one) and optionally a line, open that file in the pane (`dir`: the path is a folder, shown in the tree). An absolute path that leaves the folder is asked about first unless confirmed."));
+        "Open the Files pane of a space (default: the selected one) and bring it in front; with a path (relative to the space's folder, or an absolute one) and optionally a line, open that file in the pane (`dir`: the path is a folder, shown in the tree). An absolute path that leaves the folder is asked about first unless confirmed (`rel`: where the caller already found it under the folder, null for outside it)."));
     r.command(cmd("files.close", &[], "Close the Files pane of the selected space: its tab leaves the strip and the tab that was shown before it is back."));
     r.command(cmd("files.jump", &[], "In the Files pane: jump to any file of the folder by fuzzy name (also the files the tree leaves out: ignored ones and dotfiles, when they are shown)."));
     r.command(cmd("files.reload", &[], "In the Files pane: read the shown file again now (a file that changed on disk is read again by itself while the reader is near the top, else the \"Changed on disk\" chip offers it)."));

@@ -41,8 +41,8 @@ pub trait OpenInHost: SettingsHost {
 
 /// Lists what the feature adds to the window's tables: its command (`app.open_in`) and its two palette entries, after "Machines" in the palette. The window calls it once.
 pub fn register<H, S>(r: &mut Registry<H, S>) {
-    const WITH: &[Arg] = &[opt("with")];
-    r.command(cmd("app.open_in", WITH, "Open the folder you are in, or the file and line the Changes view is on, in your editor."));
+    const WITH: &[Arg] = &[opt("with"), opt("path"), opt("dir"), opt("line")];
+    r.command(cmd("app.open_in", WITH, "Open the folder you are in, or the file and line the Changes view is on, in your editor; with a path (`dir`: it is a folder) and optionally a line, that one in the preferred editor."));
     r.palette("Open in editor", "app.open_in", Some("app.machines"));
     r.palette("Show in file manager", "app.open_in:files", Some("app.open_in"));
 }

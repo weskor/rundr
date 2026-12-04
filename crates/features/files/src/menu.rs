@@ -178,7 +178,7 @@ pub fn relative(root: &Path, abs: &Path) -> Option<String> {
     (!text.is_empty()).then_some(text)
 }
 
-/// The path of `abs` relative to the space's folder, for a file that is in it (the pane's "Open in rundr" and a terminal link's).
+/// The path of `abs` relative to the space's folder, for a file that is in it (the pane's "Open in rundr"; a terminal's link brings what its worker found).
 pub fn files_rel_of(s: &dyn FilesHost, space: &str, abs: &Path) -> Option<String> {
     relative(&files_folder(s, space).ok()?, abs)
 }

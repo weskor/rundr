@@ -1066,6 +1066,7 @@ impl Rundr {
             }
             "app.machines" => self.open_overlay(Overlay::Machines),
             "app.open_in" => {
+                if rundr_feature_open_in::menu::open_given(self, a) { return; }
                 if let Err(e) = self.open_in_command(arg(a, "with")) {
                     return self.fail(e);
                 }

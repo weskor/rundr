@@ -18,9 +18,12 @@
 //!
 //! ## The link rule (`rundr_term::links::doubt`)
 //!
-//! A link opens at once when it is what it says and is a web or a file one: found in the text (its text is its target), or marked by the program (OSC 8)
-//! with text equal to its target, and `http`, `https` or `file`, or a file that exists. Otherwise (the text shown differs from the target, or the scheme is
+//! A link opens at once when it is what it says and is a web one: found in the text (its text is its target), or marked by the program (OSC 8)
+//! with text equal to its target, and `http` or `https`. Otherwise (the text shown differs from the target, or the scheme is
 //! another one: `ssh`, `mailto`, `tel`, `magnet`, ...) the dialog says both and asks.
+//!
+//! A `file:` URL (in the text, or marked by the program) is a path: when it names a file of this computer that exists, it is taken as a path in the text is (below);
+//! otherwise (a terminal on another computer, no such file) nothing opens and a toast says so. The system's opener never gets one: on macOS it would run a `.command`.
 //!
 //! A path in the text (`src/a.rs:42`) is no part of this rule: it is a link only when the file exists, it opens in the window's own viewer and never in the system's
 //! opener, and it shows what it opens, so nothing is asked, except for a file outside the space's folder (the Files pane's own question).
@@ -157,7 +160,7 @@ pub fn paste_confirm(s: &mut dyn SafetyHost, tx: &mut Tx) {
     s.focus_element(tx);
 }
 
-/// A link in terminal text: a terminal address peeks; anything else opens at once when it is what it says and a web or file one, and is asked
+/// A link in terminal text: a terminal address peeks; anything else opens at once when it is what it says and a web one, and is asked
 /// about otherwise (`links::doubt`). `shown` is the text a link the program marked (OSC 8) carries.
 pub fn open_link(s: &mut dyn SafetyHost, link: LinkTarget, shown: Option<&str>) {
     match link {
@@ -169,14 +172,32 @@ pub fn open_link(s: &mut dyn SafetyHost, link: LinkTarget, shown: Option<&str>) 
         }
         // A path never gets here: it opens in the window's own viewer (`Rundr::open_path`), never through the system's opener, and what it shows is what it opens.
         LinkTarget::Path(_) => {}
-        LinkTarget::External(target) => match links::doubt(&target, shown) {
-            None => links::open(&target),
-            Some(doubt) => {
-                s.safety_mut().link = Some(PendingLink { target, shown: shown.map(str::to_owned), doubt, file: None });
-                s.open_gate(Gate::Link);
+        LinkTarget::External(target) => {
+            if refuses_file(s, &target) {
+                return;
             }
-        },
+            match links::doubt(&target, shown) {
+                None => links::open(&target),
+                Some(doubt) => {
+                    s.safety_mut().link = Some(PendingLink { target, shown: shown.map(str::to_owned), doubt, file: None });
+                    s.open_gate(Gate::Link);
+                }
+            }
+        }
     }
+}
+
+/// What a toast says when a `file:` URL could not be taken as a path.
+pub const FILE_LINK: &str = "A file: link opens only a file that exists on this computer, from a terminal on this computer";
+
+/// A `file:` URL that got here is one the path route could not take (`rundr_term::Terminal` routes the others): it opens nothing, and the toast says why.
+fn refuses_file(s: &mut dyn SafetyHost, target: &Target) -> bool {
+    let Target::Url(url) = target;
+    let file = links::is_file(url);
+    if file {
+        s.toast("Not opened", FILE_LINK, false);
+    }
+    file
 }
 
 /// Escape, the cross, a press outside and Cancel: nothing opens.
@@ -189,7 +210,9 @@ pub fn link_cancel<H: SafetyHost>(s: &mut H) {
 pub fn link_confirm(s: &mut dyn SafetyHost, tx: &mut Tx) {
     let Some(p) = s.safety_mut().link.take() else { return };
     s.finish_gate(Gate::Link);
-    links::open(&p.target);
+    if !refuses_file(s, &p.target) {
+        links::open(&p.target);
+    }
     s.focus_element(tx);
 }
 

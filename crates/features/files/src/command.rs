@@ -79,7 +79,13 @@ pub fn files_command(s: &mut dyn FilesHost, name: &str, a: &Value, tx: &mut Tx) 
             let id = files_space(s)?;
             let line = number(a, "line");
             if Path::new(path).is_absolute() {
-                return files_open_abs(s, &id, Path::new(path), line, flag(a, "dir"), flag(a, "confirmed"), tx);
+                // `rel`: where a terminal's link was found under the folder by its worker (null: outside it).
+                let known = match a.get("rel") {
+                    Some(Value::String(rel)) => Some(Some(rel.clone())),
+                    Some(Value::Null) => Some(None),
+                    _ => None,
+                };
+                return files_open_abs(s, &id, Path::new(path), known, line, flag(a, "dir"), flag(a, "confirmed"), tx);
             }
             files_open_path(s, &id, path, line, false, flag(a, "confirmed"), tx)
         }
@@ -188,7 +194,7 @@ pub fn files_show_dir(s: &mut dyn FilesHost, space: &str, rel: &str, tx: &mut Tx
 /// A web or mail address in a file: the link dialog asks before it opens (a file's words are not the person's), whatever the address.
 pub fn files_confirm_link(s: &mut dyn FilesHost, from: &str, url: &str) {
     let scheme = url.split_once(':').map_or("", |(s, _)| s);
-    let odd_scheme = !["http", "https", "file"].iter().any(|ok| scheme.eq_ignore_ascii_case(ok));
+    let odd_scheme = !["http", "https"].iter().any(|ok| scheme.eq_ignore_ascii_case(ok));
     s.confirm_link(url, from, odd_scheme);
 }
 

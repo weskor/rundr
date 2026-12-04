@@ -297,3 +297,10 @@ fn a_launch_in_a_test_without_a_seam_starts_nothing_and_the_seam_receives_the_la
     assert_eq!(*seen.borrow(), [("/usr/bin/zed".to_owned(), words_of(&["a b", "c"]))]);
     assert_eq!(ids(&installed_now), ["zed"]);
 }
+
+#[test]
+fn the_question_for_a_path_outside_the_folder_names_it_and_its_open_runs_the_command_with_that_exact_path() {
+    let (detail, args) = menu::outside_question(Path::new("/etc/hosts"), false, Some(3));
+    assert!(detail.contains("/etc/hosts") && detail.contains("outside"), "{detail}");
+    assert_eq!(args, serde_json::json!({ "path": "/etc/hosts", "dir": false, "line": 3 }));
+}

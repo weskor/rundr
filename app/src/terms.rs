@@ -6,7 +6,7 @@
 //! when shown again. A terminal is attached at the core's size until its pane has been laid out,
 //! and only then is it resized.
 
-use crate::state::Rundr;
+use crate::state::{Overlay, Rundr};
 use rundr_core::hc::{Attached, Stream};
 use rundr_term::{PathLink, Places, Terminal};
 use rune::{Cx, El, KeyEvent, Tx};
@@ -123,20 +123,26 @@ impl Rundr {
     }
 
     /// A path of the terminal `key`'s text, clicked with the link modifier: shown beside the terminal (in Review at its line when the file is in the open change, else in the
-    /// Files pane, which asks first about one outside the space's folder) with the keyboard staying in the terminal; with Shift (`editor`) in Open in's editor. Never the
-    /// system's opener, never for a terminal on another computer.
+    /// Files pane, which asks first about one outside the space's folder) with the keyboard staying in the terminal; with Shift (`editor`) in Open in's editor, which asks
+    /// first about one outside the space's folder too. Never the system's opener, never for a terminal on another computer.
     pub fn open_path(&mut self, key: &str, link: &PathLink, editor: bool, tx: &mut Tx) {
-        let address = self.terms.get(key).map(|t| t.address.clone()).unwrap_or_default();
-        let Some(space) = self.space_of_address(&address).filter(|_| !address.contains('/')) else { return self.toast("Open file", rundr_feature_files::REMOTE, false, None) };
+        let address = self.terms.get(key).map(|t| t.address.clone());
+        let Some(space) = address.as_deref().filter(|a| !a.contains('/')).and_then(|a| self.space_of_address(a)) else {
+            return self.toast("Open file", address.map_or("That terminal is not open any more", |a| if a.contains('/') { rundr_feature_files::REMOTE } else { "That terminal is in no space" }), false, None);
+        };
         let (path, line) = (link.real.to_string_lossy(), link.spot.line);
         if editor {
-            return rundr_feature_open_in::menu::open_path(self, &path, link.dir, line);
+            if link.rel.is_some() {
+                return rundr_feature_open_in::menu::open_path(self, &path, link.dir, line);
+            }
+            let (detail, args) = rundr_feature_open_in::menu::outside_question(&link.real, link.dir, line);
+            return self.open_overlay(Overlay::Confirm { title: "Open outside the folder in the editor?".into(), detail, action: "Open".into(), command: "app.open_in".into(), args });
         }
-        let rel = link.rel.as_deref().filter(|_| !link.dir);
-        if rel.zip(self.changes.get_mut(&space)).is_some_and(|(rel, view)| rundr_feature_review::bridge::open_path_in_review(view, rel, line, tx)) {
+        let in_folder = link.rel.is_some() && !link.dir;
+        if in_folder && self.changes.get_mut(&space).is_some_and(|view| rundr_feature_review::bridge::open_path_in_review(view, &link.real, line, tx)) {
             rundr_ui::window::Panels::panel_show(self, rundr_ui::window::Panel::Changes, &space, tx);
         } else {
-            self.run("files.open", json!({ "space": space, "path": path, "line": line, "dir": link.dir }), tx);
+            self.run("files.open", json!({ "space": space, "path": path, "line": line, "dir": link.dir, "rel": link.rel }), tx);
         }
         // The keyboard stays in the terminal, unless the panel took the room (maximised) or a question waits for its answer.
         if self.overlays.is_empty() && matches!(self.side_state(), rundr_feature_side::machine::State::Open { .. }) {
@@ -156,15 +162,15 @@ impl Rundr {
         slot.term.set_places((!slot.address.contains('/')).then(|| Places { cwd: self.cwds.get(&slot.address).map(std::path::PathBuf::from), folder: folder.map(std::path::PathBuf::from) }));
         let (host, key) = (self.host.clone(), key.to_owned());
         slot.term.set_looker(Some(move |job: rundr_term::paths::Job| {
-            let key = key.clone();
-            host.spawn("rundr-path-look", move |host| {
+            let (host, key) = (host.clone(), key.clone());
+            rundr_term::paths::queue().push(Box::new(move || {
                 job();
                 host.post(move |s: &mut Rundr, tx: &mut Tx| {
                     if s.terms.get(&key).is_some_and(|t| t.term.refresh_link(rundr_term::link_modifier(tx.mods()))) {
                         tx.live_only();
                     }
                 });
-            });
+            }));
         }));
         slot.term.set_address_resolver(Some(move |word: &str| {
             // `t7` is on the machine of the terminal showing it; `vps/t7` names one elsewhere.

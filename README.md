@@ -487,7 +487,7 @@ The scenes are `files-tree`, `files-code`, `files-code-wrap`, `files-find`, `fil
 
 ## OpenCode adoption, wave 2b
 
-rundr asks before a paste that would run commands (several lines or control characters into a program without bracketed paste; Settings > Terminal), asks before opening a terminal link whose text differs from its target or that is not http/https/file, and has Find in terminal (Ctrl+Shift+F) and prompt jumps (Ctrl+Shift+Up/Down, for shells that send OSC 133 marks).
+rundr asks before a paste that would run commands (several lines or control characters into a program without bracketed paste; Settings > Terminal), asks before opening a terminal link whose text differs from its target or that is not http/https (a `file:` URL is a path: it opens in rundr's own viewer, never in the system's opener), and has Find in terminal (Ctrl+Shift+F) and prompt jumps (Ctrl+Shift+Up/Down, for shells that send OSC 133 marks).
 
 **Open in.** Right-click a space, a terminal, a tab, a file header, a tree row or a line of the Changes view and choose "Open in <your editor>" (VS Code, Cursor, Zed, Sublime Text on Linux and
 Windows, and more on macOS, found on your `PATH`), pick another from "Open in", or "Show in file manager". A file opens at the line you clicked. Choose the editor, or write your own command with

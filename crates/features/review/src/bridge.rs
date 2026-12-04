@@ -158,11 +158,13 @@ impl<V: ReviewViews> OpenInReviewExt for Change<V> {
     }
 }
 
-/// A path of a terminal's text (`rel`: under the repository's top, as the diff names it) at the new-side `line`: Review shows that row, its file unfolded. A line the
-/// hunks do not show is the nearest line they do (a line past the end of the file is the last one); no line is the file's first hunk. False when the file is not in this
-/// change: nothing moved.
-pub fn open_path_in_review<V: ReviewViews>(v: &mut Change<V>, rel: &str, line: Option<u32>, tx: &mut Tx) -> bool {
-    let Some(f) = v.body.diff.file_index(rel) else { return false };
+/// A path of a terminal's text (`real`: where it really is; the diff names a file by its path under the repository's top, which a space's folder may be below) at the
+/// new-side `line`: Review shows that row, its file unfolded. A line the hunks do not show is the nearest line they do (a line past the end of the file is the last one); no
+/// line is the file's first hunk. False when the file is not in this change: nothing moved.
+pub fn open_path_in_review<V: ReviewViews>(v: &mut Change<V>, real: &std::path::Path, line: Option<u32>, tx: &mut Tx) -> bool {
+    let Some(top) = v.subject.change.as_ref().map(|c| &c.repo_root) else { return false };
+    let Ok(rel) = real.strip_prefix(top) else { return false };
+    let Some(f) = v.body.diff.file_index(&rel.to_string_lossy().replace('\\', "/")) else { return false };
     let Some(file) = rundr_change::index_file(&v.subject.index, &v.body.file_map, f) else { return false };
     let near = |n: u32| file.hunks.iter().enumerate().flat_map(|(h, hunk)| hunk.lines.iter().enumerate().filter_map(move |(i, l)| l.new_no.map(|no| (no.abs_diff(n), h, i as u32)))).min();
     let (h, i) = line.and_then(near).map_or((0, None), |(_, h, i)| (h, Some(i)));

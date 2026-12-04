@@ -83,12 +83,13 @@ pub fn url(link: &str) -> Option<Target> {
 /// What a link's target says that makes it worth asking about before it opens (OpenCode's OSC 8 rule,
 /// `terminal-surface/src/osc8.rs`: a link whose text and target differ, or whose scheme is not a web one, is
 /// confirmed so a program can't dress one address up as another). A link that is plainly what it says and
-/// goes to `http`, `https` or a file opens as it always has, with no question; nothing opens by itself.
+/// goes to `http` or `https` opens as it always has, with no question; nothing opens by itself. (A `file:` URL
+/// never goes to the system: see [`file_path`].)
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Doubt {
     /// The program marked the link (OSC 8) with text that is not its target.
     pub text_differs: bool,
-    /// The target is not `http`, `https` or `file`.
+    /// The target is not `http` or `https`.
     pub odd_scheme: bool,
 }
 
@@ -99,8 +100,50 @@ pub fn doubt(target: &Target, shown: Option<&str>) -> Option<Doubt> {
     let bare = |s: &str| s.trim().trim_end_matches('/').to_owned();
     let text_differs = shown.is_some_and(|text| bare(text) != bare(url));
     let scheme = url.split_once(':').map_or("", |(s, _)| s);
-    let odd_scheme = !["http", "https", "file"].iter().any(|ok| scheme.eq_ignore_ascii_case(ok));
+    let odd_scheme = !["http", "https"].iter().any(|ok| scheme.eq_ignore_ascii_case(ok));
     (text_differs || odd_scheme).then_some(Doubt { text_differs, odd_scheme })
+}
+
+/// Whether `url` is a `file:` URL.
+pub fn is_file(url: &str) -> bool {
+    url.split_once(':').is_some_and(|(scheme, _)| scheme.eq_ignore_ascii_case("file"))
+}
+
+/// The path on this computer a `file:` URL names (`file:///a/b`, `file://localhost/a/b`, `file:/a/b`), percent-decoded, without a query or fragment. None for
+/// another host or what is not an absolute path. A file is never opened by the system (on macOS `open x.command` runs it): the path goes the way a path in the
+/// text does, to rundr's own viewer (`terminal::PathLink`).
+pub fn file_path(url: &str) -> Option<String> {
+    if !is_file(url) {
+        return None;
+    }
+    let rest = url.get("file:".len()..)?;
+    let path = match rest.strip_prefix("//") {
+        Some(authority) => {
+            let (host, path) = authority.split_at(authority.find('/')?);
+            (host.is_empty() || host.eq_ignore_ascii_case("localhost")).then_some(path)?
+        }
+        None => rest,
+    };
+    let path = path.split(['?', '#']).next().unwrap_or_default();
+    if !path.starts_with('/') {
+        return None;
+    }
+    let bytes = path.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%'
+            && let Some(hex) = path.get(i + 1..i + 3)
+            && let Ok(b) = u8::from_str_radix(hex, 16)
+        {
+            out.push(b);
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).ok().filter(|p| !p.chars().any(char::is_control))
 }
 
 type Opener = Box<dyn Fn(&Target)>;
@@ -116,8 +159,13 @@ pub fn set_opener(opener: Option<Opener>) {
     OPENER.with(|o| *o.borrow_mut() = opener);
 }
 
-/// Hands the target to the system (xdg-open, open on macOS, explorer on Windows).
+/// Hands the target to the system (xdg-open, open on macOS, explorer on Windows). Never a `file:` URL: the system would open or run the file; it is dropped.
 pub fn open(target: &Target) {
+    let Target::Url(url) = target;
+    if is_file(url) {
+        tracing::warn!("a file: link is not handed to the system");
+        return;
+    }
     if OPENER.with(|o| o.borrow().as_ref().map(|f| f(target)).is_some()) {
         return;
     }
@@ -323,13 +371,41 @@ mod tests {
     }
 
     #[test]
+    fn a_file_url_names_a_path_of_this_computer_and_never_goes_to_the_system() {
+        for (url, path) in [
+            ("file:///tmp/x.command", Some("/tmp/x.command")),
+            ("FILE:///tmp/a%20b.txt", Some("/tmp/a b.txt")),
+            ("file://localhost/etc/hosts", Some("/etc/hosts")),
+            ("file:/etc/hosts", Some("/etc/hosts")),
+            ("file:///tmp/x.rs#L3", Some("/tmp/x.rs")),
+            ("file:///tmp/d/", Some("/tmp/d/")),
+            ("file://other-host/etc/hosts", None),
+            ("file://", None),
+            ("file:relative", None),
+            ("file:///tmp/a%00b", None),
+            ("file:///tmp/%ff", None),
+            ("https://example.com/", None),
+        ] {
+            assert_eq!(file_path(url).as_deref(), path, "{url}");
+        }
+        let seen = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let log = seen.clone();
+        set_opener(Some(Box::new(move |t| log.borrow_mut().push(t.clone()))));
+        open(&Target::Url("file:///tmp/x.command".into()));
+        open(&Target::Url("FILE:///Applications/Some.app".into()));
+        open(&Target::Url("https://example.com/".into()));
+        set_opener(None);
+        assert_eq!(*seen.borrow(), [Target::Url("https://example.com/".into())]);
+    }
+
+    #[test]
     fn only_links_that_are_not_what_they_say_or_not_web_ones_are_in_doubt() {
         let url = |u: &str| Target::Url(u.to_owned());
         let doubt = |u: &str, shown: Option<&str>| doubt(&url(u), shown);
         // Found in the text: its own text. Web and file links open as they always did.
         assert_eq!(doubt("https://example.com/a", None), None);
         assert_eq!(doubt("http://example.com", None), None, "plain http is what it says");
-        assert_eq!(doubt("file:///tmp/x", None), None);
+        assert_eq!(doubt("file:///tmp/x", None), Some(Doubt { text_differs: false, odd_scheme: true }), "a file: URL is never trusted like a web page");
         // The program's own text, when it is the target (with or without a closing slash), is nothing to ask.
         assert_eq!(doubt("https://example.com/", Some("https://example.com")), None);
         assert_eq!(doubt("https://example.com", Some(" https://example.com/ ")), None);

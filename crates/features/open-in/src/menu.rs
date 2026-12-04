@@ -180,6 +180,19 @@ pub fn open_path(host: &mut dyn OpenInHost, path: &str, dir: bool, line: Option<
     }
 }
 
+/// What the question asks before the editor is started on a terminal's path outside the space's folder (what a terminal prints is not the person's word), and the
+/// arguments of `app.open_in` its Open runs.
+pub fn outside_question(real: &Path, dir: bool, line: Option<u32>) -> (String, serde_json::Value) {
+    (format!("{} is outside this space\u{2019}s folder. Opening it sends it to your editor.", rundr_settings::shown(real)), serde_json::json!({ "path": real.to_string_lossy(), "dir": dir, "line": line }))
+}
+
+/// The command `app.open_in` with a `path` argument: that file (`dir`: folder) at `line` in the preferred editor. False when it has no path: the command is the other one.
+pub fn open_given(host: &mut dyn OpenInHost, args: &serde_json::Value) -> bool {
+    let Some(path) = args.get("path").and_then(|p| p.as_str()) else { return false };
+    open_path(host, path, args.get("dir").and_then(|d| d.as_bool()) == Some(true), args.get("line").and_then(|l| l.as_u64()).and_then(|n| u32::try_from(n).ok()));
+    true
+}
+
 /// The command `app.open_in`: opens `place` (what the window is on; `None` where it is on nothing) in `with` (an editor's id, `custom`, `files`, or the preferred
 /// editor). The error says why not.
 pub fn command(host: &mut dyn OpenInHost, place: Option<Place>, with: Option<&str>) -> Result<(), String> {

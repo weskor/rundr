@@ -6,10 +6,10 @@
 //! The look at the disk is made by a job the window hands to a thread ([`Looks::ask`]): hovering finds nothing until the answer is in, and never waits for it. The pointer resting on a path starts its
 //! look even without the link modifier (nothing is underlined then), so a right press on it, which asks the same question, finds the answer in.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 /// Where in a file a path points: a line, the end of a range of lines, a column.
@@ -39,17 +39,24 @@ fn digits(s: &str) -> Option<u32> {
     (!s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())).then(|| s.parse().ok()).flatten()
 }
 
-/// `head` without the punctuation a sentence puts after a path (and a `)` that closes nothing in it).
-fn trimmed(mut s: &str) -> &str {
+/// The longest word looked at: a longer run of non-space text is no path (and costs a pointer move nothing).
+const LONGEST: usize = 4096;
+
+/// `head` without the punctuation a sentence puts after a path (and a `)` that closes nothing in it): one pass, the brackets counted once.
+fn trimmed(s: &str) -> &str {
+    let (opens, mut closes) = s.bytes().fold((0usize, 0usize), |(o, c), b| (o + usize::from(b == b'('), c + usize::from(b == b')')));
+    let mut end = s.len();
     loop {
-        let before = s.len();
-        s = s.trim_end_matches(['.', ',', ';', ':', '!', '?']);
-        if s.ends_with(')') && s.matches(')').count() > s.matches('(').count() {
-            s = &s[..s.len() - 1];
+        let head = s[..end].trim_end_matches(['.', ',', ';', ':', '!', '?']);
+        let mut next = head.len();
+        if head.ends_with(')') && closes > opens {
+            next -= 1;
+            closes -= 1;
         }
-        if s.len() == before {
-            return s;
+        if next == end {
+            return &s[..end];
         }
+        end = next;
     }
 }
 
@@ -86,6 +93,9 @@ pub fn token(text: &str, at: usize) -> Option<Token> {
     }
     let start = text[..at].char_indices().rev().find(|(_, c)| breaks(*c)).map_or(0, |(i, c)| i + c.len_utf8());
     let end = text[at..].char_indices().find(|(_, c)| breaks(*c)).map_or(text.len(), |(i, _)| at + i);
+    if end - start > LONGEST {
+        return None;
+    }
     let word = &text[start..end];
     let lead = word.len() - word.trim_start_matches('(').len();
     let word = &word[lead..];
@@ -204,14 +214,85 @@ impl Looks {
             slots.insert(key.clone(), Slot::Asking(prior.clone()));
             prior
         };
-        let (shared, key) = (self.slots.clone(), key.clone());
+        let mut pending = Pending { slots: self.slots.clone(), key: Some(key.clone()) };
         start(Box::new(move || {
+            let Some(key) = pending.key.take() else { return };
             let found = look(&key);
-            if let Ok(mut slots) = shared.lock() {
+            if let Ok(mut slots) = pending.slots.lock() {
                 slots.insert(key, Slot::Known(found, Instant::now()));
             }
         }));
         prior
+    }
+}
+
+/// A look that is out: if its job is dropped without having run (a [`Queue`] that was full), the key is free to be asked again.
+struct Pending {
+    slots: Arc<Mutex<HashMap<Key, Slot>>>,
+    key: Option<Key>,
+}
+
+impl Drop for Pending {
+    fn drop(&mut self) {
+        if let Some(key) = self.key.take()
+            && let Ok(mut slots) = self.slots.lock()
+        {
+            slots.remove(&key);
+        }
+    }
+}
+
+/// The window's one [`Queue`] for the looks at the disk of every terminal: two threads, started on first use. Not a thread per word: a mount that does not answer holds one.
+pub fn queue() -> &'static Queue {
+    static QUEUE: std::sync::LazyLock<Queue> = std::sync::LazyLock::new(|| Queue::start("rundr-path-look", 2));
+    &QUEUE
+}
+
+/// Most jobs waiting in a [`Queue`].
+const WAITING: usize = 4;
+
+/// The line the window's looks wait in for the few threads that run them: bounded, newest first. A look waits only while the pointer can still be on its word, so when the
+/// line is full the oldest is dropped (its [`Looks`] slot is freed), and a look that hangs (a mount that does not answer) holds one thread, never one more per word.
+#[derive(Clone, Default)]
+pub struct Queue {
+    shared: Arc<(Mutex<VecDeque<Job>>, Condvar)>,
+}
+
+impl Queue {
+    /// Starts `threads` workers, named `name`, that run what is pushed.
+    pub fn start(name: &str, threads: usize) -> Queue {
+        let queue = Queue::default();
+        for _ in 0..threads {
+            let shared = queue.shared.clone();
+            let _ = std::thread::Builder::new().name(name.to_owned()).spawn(move || {
+                let (jobs, ready) = &*shared;
+                loop {
+                    let mut line = jobs.lock().unwrap_or_else(PoisonError::into_inner);
+                    let job = loop {
+                        match line.pop_back() {
+                            Some(job) => break job,
+                            None => line = ready.wait(line).unwrap_or_else(PoisonError::into_inner),
+                        }
+                    };
+                    drop(line);
+                    job();
+                }
+            });
+        }
+        queue
+    }
+
+    /// Puts `job` first in line; the oldest waiting one goes when there are [`WAITING`] already.
+    pub fn push(&self, job: Job) {
+        let (jobs, ready) = &*self.shared;
+        let dropped = {
+            let mut line = jobs.lock().unwrap_or_else(PoisonError::into_inner);
+            let dropped = (line.len() >= WAITING).then(|| line.pop_front()).flatten();
+            line.push_back(job);
+            dropped
+        };
+        ready.notify_one();
+        drop(dropped);
     }
 }
 
@@ -322,5 +403,55 @@ mod tests {
         jobs.borrow_mut().pop().unwrap()();
         assert!(looks.ask(&key, &start).is_some());
         assert_eq!(jobs.borrow().len(), 0, "an answer is kept");
+    }
+
+    #[test]
+    fn a_huge_word_costs_nothing_and_is_no_path() {
+        let start = Instant::now();
+        for word in [")".repeat(100_000), "(".repeat(100_000), format!("src/{}", "a)".repeat(50_000)), "a/b.rs".repeat(20_000)] {
+            assert_eq!(token(&word, word.len() / 2), None, "{} chars", word.len());
+            // The punctuation trim itself is one pass over any length.
+            let _ = trimmed(&word);
+        }
+        assert!(start.elapsed() < Duration::from_secs(2), "{:?}", start.elapsed());
+        // The trim keeps what the sentence does not own: a closing bracket that closes one, and every other one it strips.
+        assert_eq!(trimmed("f(a)."), "f(a)");
+        assert_eq!(trimmed("f(a))).,"), "f(a)");
+        assert_eq!(trimmed("a.rs):"), "a.rs");
+        assert_eq!(trimmed("a.rs)),)"), "a.rs");
+    }
+
+    #[test]
+    fn a_full_line_drops_its_oldest_look_and_frees_its_key_and_a_look_that_hangs_holds_one_thread() {
+        use std::sync::mpsc;
+        let looks = Looks::default();
+        let key = |n: usize| Key { cwd: None, folder: None, names: vec![format!("n{n}")], dir: false };
+        // No worker yet: the line only holds.
+        let queue = Queue::default();
+        for n in 0..=WAITING {
+            looks.ask(&key(n), &|job| queue.push(job));
+        }
+        assert_eq!(queue.shared.0.lock().unwrap().len(), WAITING, "bounded");
+        // The oldest (n0) was dropped unrun: its key is asked again, not stuck as being looked at.
+        let again = std::cell::Cell::new(0);
+        looks.ask(&key(0), &|job| {
+            again.set(again.get() + 1);
+            drop(job);
+        });
+        assert_eq!(again.get(), 1);
+        // One worker stuck in a look: what is pushed after it never starts a thread, and never more than WAITING wait.
+        let (stuck, hold) = mpsc::channel::<()>();
+        let (started, running) = mpsc::channel::<()>();
+        let queue = Queue::start("rundr-test-look", 1);
+        queue.push(Box::new(move || {
+            started.send(()).unwrap();
+            let _ = hold.recv();
+        }));
+        running.recv_timeout(Duration::from_secs(10)).unwrap();
+        for n in 0..50 {
+            looks.ask(&key(100 + n), &|job| queue.push(job));
+        }
+        assert_eq!(queue.shared.0.lock().unwrap().len(), WAITING);
+        drop(stuck);
     }
 }
