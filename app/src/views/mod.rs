@@ -4,7 +4,6 @@
 //! dialogs and toasts.
 
 pub mod activity;
-pub mod data;
 pub mod dialogs;
 pub mod failure;
 pub mod main_area;
@@ -118,6 +117,7 @@ pub fn view(s: &Rundr, cx: &mut Cx<Rundr>) -> El {
     } else {
         crate::side::view::build(s, cx, k, &mut layer)
     };
+    let main = crate::float::wrap(s, cx, k, main);
     let work = col().key("work").grow(1.0).min_w(0.0).h_full().child(bar).child(main);
     let body = row().key("body").w_full().grow(1.0).min_h(0.0);
     // A narrow window has no sidebar beside the panes: it is a drawer over them (`narrow::drawer`), opened from the titlebar.

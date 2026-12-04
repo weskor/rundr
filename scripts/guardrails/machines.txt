@@ -40,3 +40,5 @@ crates/features/automations-ui/src/calls.rs | crates/features/automations-ui/src
 crates/rundr-core/src/start.rs | crates/rundr-core/src/start_tests.rs | a pane that is starting a terminal: starting (typed text held for it), slow (Still starting…, Cancel), failed (Try again, Close); one per pane
 crates/rundr-settings/src/rendering.rs | crates/rundr-settings/src/rendering_tests.rs | which mode the windows draw their text in (Text rendering): unapplied, applied, fell back and why
 crates/features/ports/src/poll.rs | crates/features/ports/src/poll_tests.rs | when the window looks for ports: resting, looking (one at a time), hidden (nothing is looked at), hidden with a look still out
+crates/features/float/src/machine.rs | crates/features/float/src/machine_tests.rs | a space's floating pane: docked, floating (and who has the keyboard), minimised
+crates/features/float/src/grip.rs | crates/features/float/src/grip_tests.rs | the gesture on the floating card: moving it, sizing it

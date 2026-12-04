@@ -34,7 +34,7 @@ mod rich;
 mod spaces;
 use spaces::{avatars, names, rail, sidebar, sidebar_local, trees};
 mod shell;
-mod side;
+pub(crate) mod side;
 use rundr_feature_side::{By, Focus, State, Tabs};
 use rundr_ui::window::Panel::{Changes, Files};
 mod automations;
@@ -144,6 +144,10 @@ const SCENES: &[Scene] = &[
     // At 700x500 the window cannot give the terminals their columns and the panel its minimum: the region maximises itself.
     ("side-narrow", |s| side::put(s, "change-review", side::beside(Changes, None, Focus::Panel))),
     ("side-dragging", side::dragging),
+    ("float-terminals", crate::float::scenes::terminals),
+    ("float-over-changes", crate::float::scenes::over_changes),
+    ("float-capsule", crate::float::scenes::capsule),
+    ("float-dragging", crate::float::scenes::dragging),
     ("files-remote-menu", files::remote_menu),
     ("files-help", files::help),
     ("files-link", files::link),

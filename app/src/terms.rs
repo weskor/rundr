@@ -78,6 +78,7 @@ impl Rundr {
                 out.push((key, address));
             }
         }
+        out.extend(self.float_wanted().filter(|(key, _)| !out.iter().any(|(k, _)| k == key)));
         if let Some(a) = self.is_peeking() {
             out.push((peek_key(a), a.to_owned()));
         }
@@ -410,10 +411,13 @@ impl Rundr {
         if let Some(a) = self.is_peeking() {
             return Some(peek_key(a));
         }
+        if let Some(pane) = self.float_keys() {
+            return Some(self.pane_key(pane));
+        }
         if self.side_keys() {
             return None;
         }
-        let pane = self.model.focused_pane()?;
+        let pane = self.model.focused_pane().filter(|p| self.float_pane() != Some(p.as_str()))?;
         self.model.tab_of(&pane)?;
         Some(self.pane_key(&pane))
     }

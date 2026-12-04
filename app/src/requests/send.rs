@@ -213,8 +213,11 @@ impl Rundr {
     }
 
     /// Whether the terminal at `address` is on screen: a pane of the tab shown in the selected space, with the terminals not hidden under a maximised panel or a page.
-    fn terminal_in_view(&self, address: &str) -> bool {
+    pub(crate) fn terminal_in_view(&self, address: &str) -> bool {
         let Some(pane) = self.model.pane_of(address) else { return false };
+        if self.float_shows() == Some(pane.as_str()) {
+            return true;
+        }
         !self.page_front() && !self.side_state().is_maximised() && self.model.active_tab().is_some_and(|t| t.shown().visible_blocks().iter().any(|n| n.id == pane))
     }
 

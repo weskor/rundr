@@ -10,6 +10,7 @@ rundr-feature-dictation::DictationHost | 7
 rundr-feature-dictation::Transport | 2
 rundr-feature-files::FilesHost | 29 | the Files pane's host predates the ceiling: the agents it shares with Review, its menus and the open-in rows are the cuts to make
 rundr-feature-find-files::FindFilesHost | 11
+rundr-feature-float::FloatHost | 7
 rundr-feature-open-in::Launcher | 1
 rundr-feature-open-in::OpenInHost | 1
 rundr-feature-overview::OverviewHost | 3

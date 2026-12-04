@@ -11,7 +11,6 @@ app/src/dispatch.rs | 2 | seam: `app.reset`: three stats and renames of rundr's 
 app/src/hosts/open_in.rs | 2 | seam: one stat of the folder or file a menu row opens in, when the menu opens (a handler: the row says "not there" up front)
 app/src/keys.rs | 1 | seam: `keys::load`: the small `keys.json`, read at the start and again when its signature changed (`reload_keys`, once a second at most)
 app/src/main.rs | 1 | seam: one `exists()` of rundr's own `boot.json` at the start, before the first frame (`dev::begin`)
-app/src/space_colors.rs | 2 | seam: the colours of spaces: a stat and, when it changed, a small read of herdr-app's `shared.json`, and a small atomic write of rundr's own `space-colors.json` on change; once a second at most (`watch_files`)
 app/src/state.rs | 5 | seam: the start (`Ui::load`, `Rundr::new`: ui.json, view.json, agents.json, the keys and settings, read once before the first frame) and `save_ui`/`save_tracker`: one small atomic write of rundr's own state when it changed
 app/src/sync.rs | 2 | seam: `write_settings`: one small atomic write of `settings.json` when a setting changed (a stat first: a file that does not read is not written over)
 crates/features/dictation/src/hex.rs | 8 | seam: the Hex app's presence and its local socket: called only from the `rundr-dictation-hex` worker (`Real::presence`, `Real::dictate` inside `spawn`), 1 s connect timeout

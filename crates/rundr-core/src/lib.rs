@@ -89,3 +89,4 @@ pub mod starts;
 #[cfg(test)]
 mod starts_tests;
 pub mod titles;
+pub mod view_data;

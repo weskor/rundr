@@ -30,6 +30,7 @@ pub fn terminal(s: &mut Rundr, address: &str, at: [f32; 2], link: Option<rundr_t
         .item(keyed(s, "right", "Split right", "pane.split:right"))
         .item(keyed(s, "down", "Split down", "pane.split:down"))
         .item(keyed(s, "zoom", "Zoom pane", "pane.zoom"))
+        .item(keyed(s, "float", float_label(s, None), "pane.float"))
         .separator();
     let place = match link {
         Some(rundr_term::LinkTarget::Path(path)) if !address.contains('/') => Some(file_link_place(s, address, &path)),
@@ -54,6 +55,7 @@ pub fn terminal(s: &mut Rundr, address: &str, at: [f32; 2], link: Option<rundr_t
             Some("right") => "pane.split:right",
             Some("down") => "pane.split:down",
             Some("zoom") => "pane.zoom",
+            Some("float") => "pane.float",
             Some("close") => "pane.close",
             _ => return,
         };
@@ -61,16 +63,26 @@ pub fn terminal(s: &mut Rundr, address: &str, at: [f32; 2], link: Option<rundr_t
     });
 }
 
+/// The menu row of `pane.float`: it docks the pane that floats and floats any other (which docks the one that does: said where it matters).
+fn float_label(s: &Rundr, pane: Option<&str>) -> &'static str {
+    match (s.float_pane(), pane) {
+        (Some(f), Some(p)) if f == p => "Dock floating pane",
+        (Some(_), _) => "Float pane (docks the floating one)",
+        _ => "Float pane",
+    }
+}
+
 /// A pane's own menu, from its header's ⋯ or a right-click on the header: that pane's splits, zoom and close, whichever pane has the keyboard.
 fn pane_menu(s: &Rundr, pane: &str) -> Menu {
     let zoom = if s.model.active_tab().is_some_and(|t| t.zoomed.as_deref() == Some(pane)) { "Show all panes" } else { "Zoom pane" };
-    Menu::new("Pane").min_width(260.0).item(keyed(s, "right", "Split right", "pane.split:right")).item(keyed(s, "down", "Split down", "pane.split:down")).item(keyed(s, "zoom", zoom, "pane.zoom")).separator().item(keyed(s, "close", "Close pane", "pane.close").danger(true))
+    Menu::new("Pane").min_width(260.0).item(keyed(s, "right", "Split right", "pane.split:right")).item(keyed(s, "down", "Split down", "pane.split:down")).item(keyed(s, "zoom", zoom, "pane.zoom")).item(keyed(s, "float", float_label(s, Some(pane)), "pane.float")).separator().item(keyed(s, "close", "Close pane", "pane.close").danger(true))
 }
 
 fn pane_pick(s: &mut Rundr, pane: &str, picked: Option<&str>, tx: &mut Tx) {
     let (name, args) = match picked {
         Some(way @ ("right" | "down")) => ("pane.split", json!({ "direction": way, "pane": pane })),
         Some("zoom") => ("pane.zoom", json!({ "pane": pane })),
+        Some("float") => ("pane.float", json!({ "pane": pane })),
         Some("close") => ("pane.close", json!({ "pane": pane })),
         _ => return,
     };

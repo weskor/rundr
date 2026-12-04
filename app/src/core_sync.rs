@@ -562,6 +562,11 @@ impl Rundr {
     /// The addresses on screen now, for done-vs-seen.
     pub fn visible_addresses(&self) -> Vec<String> {
         let mut out = self.model.visible_addresses();
+        // The pane that floats is looked at as its card is on screen, in any tab (a capsule shows none of it).
+        if let Some(address) = self.float_pane().and_then(|pane| self.model.address_of(pane)) {
+            out.retain(|a| *a != address);
+            out.extend(self.float_shows().map(|_| address));
+        }
         out.extend(self.is_peeking().map(str::to_owned));
         out
     }

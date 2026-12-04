@@ -7,7 +7,7 @@
 //! separators); they share the strip from 224 pt down to 28 and then the strip scrolls, 24 pt fades at both edges. OpenCode has no menu of the tabs that did not fit: while the strip
 //! scrolls, rundr adds one, a 28 pt button at the end whose menu lists every tab with its state. Resting on a real tab shows its preview card (`tab_preview`).
 
-use super::data::{self, TabInfo};
+use rundr_core::view_data::{self as data, TabInfo};
 use crate::state::Rundr;
 use opencode_ui::popup::{Indicator, Item, Menu};
 use rune::{Cx, El, Tx, icon, row, text};

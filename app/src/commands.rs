@@ -46,6 +46,9 @@ const COMMANDS: &[Command] = &[
     cmd("tab.next", &[], "Show the next tab."),
     cmd("tab.prev", &[], "Show the previous tab."),
     cmd("pane.zoom", &[opt("pane")], "Show only this pane of its tab, or all again."),
+    cmd("pane.float", &[opt("pane")], "Float a pane (default: the one with the keyboard, else the focused one) as a card above the main area, in every tab of its space and over the side panel, or dock it back where it came from if it floats. One pane floats in a space: floating another docks the first."),
+    cmd("float.minimise", &[], "Minimise the floating pane to a capsule at the bottom right, or bring its card back."),
+    cmd("float.dock", &[], "Dock the floating pane back into its tab's panes."),
     internal("pane.focus", &[opt("pane"), opt("terminal")], "Focus a pane (or the pane showing a terminal)."),
     cmd("pane.go", &[req("direction")], "Focus the pane to the \"left\", \"right\", \"up\" or \"down\"."),
     cmd("pane.swap", &[req("direction")], "Swap the focused pane with its neighbor in a direction."),
@@ -67,7 +70,7 @@ const COMMANDS: &[Command] = &[
     cmd("change.mode", &[req("mode")], "In the Change view: show the \"overview\" (the request's description, reviewers and checks, and the commits), the \"walkthrough\" or the \"review\"."),
     // The side panel (`side`): the Changes view and the Files pane beside the terminals.
     cmd("side.toggle", &[req("panel")], "Toggle a panel of the side region, \"changes\" or \"files\": off, it opens beside the terminals with the keyboard; on and in front, the region closes; on behind the other, it comes forward."),
-    cmd("side.focus", &[], "Move the keyboard between the terminals and the side panel: to the panel while a terminal has it, back to the terminal while the panel has it (Escape at the top level of the panel does the same). The panel stays open."),
+    cmd("side.focus", &[], "Move the keyboard between the terminals, the side panel and the floating pane: to the panel while a terminal has it, to the floating pane (when one is on screen) while the panel has it, back to the terminals from there (Escape at the top level of the panel does the same). The panel stays open."),
     cmd("side.maximize", &[], "Maximize the side panel over the terminals (they stay alive, hidden), or restore it beside them at the width the person gave them."),
     cmd("side.close", &[], "Close the side region: every panel in it."),
     // The window's tools (`toolbox`): search in files, the frame rewind of the developer, dictation.
@@ -188,6 +191,9 @@ pub fn palette_entries() -> Vec<(String, String)> {
     add("Split down", "pane.split:down");
     add("Close pane", "pane.close");
     add("Zoom pane", "pane.zoom");
+    add("Float pane / dock the floating pane", "pane.float");
+    add("Minimise the floating pane / restore it", "float.minimise");
+    add("Dock the floating pane", "float.dock");
     for d in ["left", "right", "up", "down"] {
         add(&format!("Focus pane {d}"), &format!("pane.go:{d}"));
         add(&format!("Swap pane {d}"), &format!("pane.swap:{d}"));
@@ -218,7 +224,7 @@ pub fn palette_entries() -> Vec<(String, String)> {
     add("Previous agent", "agent.prev");
     add("Open changes", "change.open");
     add("Close changes", "change.close");
-    add("Focus terminal / focus side panel", "side.focus");
+    add("Focus terminal / side panel / floating pane", "side.focus");
     add("Maximize or restore the side panel", "side.maximize");
     add("Close the side panel", "side.close");
     add("Toggle the changes panel", "side.toggle:changes");

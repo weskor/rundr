@@ -45,7 +45,7 @@ impl Rundr {
 
     /// The keyboard is in the region: the panel in front has the keys and no terminal has them.
     pub fn side_keys(&self) -> bool {
-        self.side_state().owner() == Owner::Panel
+        self.side_state().owner() == Owner::Panel && self.float_keys().is_none()
     }
 
     /// The terminals' column width in layout points: the one of a terminal that has been laid out, else the font's advance (0.6 em) rounded.
@@ -85,6 +85,9 @@ impl Rundr {
     /// The machine hears `event` for the selected space, and what it asks for is done. True when its state changed.
     pub fn side_event(&mut self, event: Event, tx: &mut Tx) -> bool {
         let Some(space) = self.model.active.clone() else { return false };
+        if !matches!(event, Event::Measured { .. }) {
+            self.float_yield(tx);
+        }
         let before = self.side_state();
         // A region that is not there changes only by being asked for a panel: nothing else makes an entry for the space.
         if before == State::Closed && !matches!(event, Event::Show { .. } | Event::Toggle { .. }) {

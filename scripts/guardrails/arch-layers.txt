@@ -30,5 +30,6 @@ rundr-feature-overview | feature | The Overview of the Changes view: the request
 rundr-feature-walkthrough | feature | The Walkthrough mode of the Changes view: Read, Play, the steps and the rest, the figures, making a walkthrough, the person's instructions for it
 rundr-feature-review | feature | Review: the diff, the file tree and its filter, notes, threads and the composer, the sources, sending a review and telling the agent
 rundr-feature-side | feature | The side region: the one machine of the Changes and Files panels beside the terminals (closed, open, maximised, who has the keyboard), the divider's gesture, the widths, the held resizes, what ui.json keeps, and the strip, card and divider
+rundr-feature-float | feature | The floating pane: one pane of a space kept in view above everything else (the machine: docked, floating, minimised; the gesture on its card; what ui.json keeps; the card, the capsule and the layer over the main area)
 rundr-testkit | testkit | test helpers (scratch folders): a dev-dependency only
 rundr | app | the window and its wiring

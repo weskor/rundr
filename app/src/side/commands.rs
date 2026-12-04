@@ -27,6 +27,9 @@ impl Rundr {
 
     /// `side.toggle`, `side.focus`, `side.maximize` and `side.close`.
     pub fn side_command(&mut self, name: &str, a: &Value, tx: &mut Tx) -> Result<(), String> {
+        if name == "side.focus" && self.float_cycle(tx) {
+            return Ok(());
+        }
         let state = self.side_state();
         if name != "side.toggle" && state == State::Closed {
             return Err("no side panel is open: open one with change.open or files.open".to_owned());

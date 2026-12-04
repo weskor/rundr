@@ -135,7 +135,7 @@ impl Rundr {
             shift.set([0.0, 0.0]);
         }
         // First: what the window measured says whether the panel sits beside the terminals or over them, and the terminals' held resizes go out.
-        let side = self.poll_side(tx);
+        let side = self.poll_side(tx) | self.poll_float();
         let files = rundr_feature_files::poll_files(self, tx) || side;
         let changed = self.poll_change(tx) || files;
         self.speech_sync(tx);

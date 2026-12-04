@@ -6,7 +6,7 @@
 
 use super::{Ctx, small_action};
 use rundr_change::Entry;
-use crate::space_colors;
+use rundr_settings::space_colors;
 use crate::spaces::Request;
 use rundr_core::spaces::{self, Placed, Tail};
 use crate::state::Rundr;

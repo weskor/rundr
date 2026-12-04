@@ -77,22 +77,23 @@ pub struct SpaceColors {
     written: String,
     theirs: Colors,
     theirs_at: Option<(PathBuf, SystemTime)>,
+    scene: bool,
 }
 
 impl SpaceColors {
-    /// What was kept (`$RUNDR_HOME/space-colors.json`); nothing in a scene.
-    pub fn load() -> Self {
-        let kept: Colors = if crate::scenes::requested() { Colors::new() } else { rundr_settings::load_json("space-colors.json").unwrap_or_default() };
-        SpaceColors { written: String::new(), kept, theirs: Colors::new(), theirs_at: None }
+    /// What was kept (`$RUNDR_HOME/space-colors.json`); nothing in a `scene` (a run asked for one meets no person's files).
+    pub fn load(scene: bool) -> Self {
+        let kept: Colors = if scene { Colors::new() } else { crate::load_json("space-colors.json").unwrap_or_default() };
+        SpaceColors { written: String::new(), kept, theirs: Colors::new(), theirs_at: None, scene }
     }
 
     /// Reads herdr-app's colours again when its file changed (a scene reads none: it never meets a person's files).
     fn read_theirs(&mut self) {
-        if crate::scenes::requested() {
+        if self.scene {
             return;
         }
         let path = herdr_app_dir().join("shared.json");
-        let stamp = rundr_settings::mtime(&path).map(|at| (path.clone(), at));
+        let stamp = crate::mtime(&path).map(|at| (path.clone(), at));
         if stamp != self.theirs_at {
             self.theirs = std::fs::read_to_string(&path).map(|t| read_herdr_app(&t)).unwrap_or_default();
             self.theirs_at = stamp;
@@ -109,7 +110,7 @@ impl SpaceColors {
         }
         self.kept = next;
         let text = serde_json::to_string_pretty(&self.kept).unwrap_or_default() + "\n";
-        if text != self.written && rundr_settings::write_atomic(&rundr_settings::file("space-colors.json"), &text) {
+        if text != self.written && crate::write_atomic(&crate::file("space-colors.json"), &text) {
             self.written = text;
         }
         true

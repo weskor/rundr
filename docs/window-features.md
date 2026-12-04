@@ -1190,5 +1190,15 @@ has gone from the window, never to a neighbour that would act on Enter or Space.
 where the keyboard goes. What a command of the palette or a drawn menu opens goes back to where the palette or menu was opened from. Every footer button of a dialog takes focus (Tab reaches it,
 Space presses it); the one a dialog opens on is its Cancel, and Enter on it does nothing.
 
+**The floating pane** (`crates/features/float`, driver `app/src/float/`): "Float pane" (the pane's ⋯ menu and right-click menu, the palette's `pane.float`, `Ctrl+Shift+I`, `Cmd+Shift+I` on a Mac) lifts a pane out of its tab's tree into a card above the main
+area: above the terminals and the side panel (also while the Changes panel is maximised), below the dialogs, the palette and the menus, in **every tab of its space** and hidden while another space is in front. It is the same terminal, attached once, never restarted or
+detached by floating or docking. The card is `floating`-elevated (lifted while it is dragged), 480 by 320 at the bottom right of the main area the first time (the place the last card had after that), moved by its header, sized by its edges and corners
+(at least 320 by 200), kept inside the area when the window shrinks, and remembered for each space in `ui.json` (`float`). Its header has Minimise (a 240 by 32 capsule at the bottom right with the program's mark, the title and the state's dot; a press
+brings the card back; `float.minimise`), Dock back (`float.dock`: the pane is where it was in the tab, since the shared layout document never stopped holding it) and Close (`pane.close`: the terminal's normal close path). One pane floats in a space: floating another
+docks the first (the menu row says "Float pane (docks the floating one)"); a tab whose only pane floats shows an empty tab. A pane that closes stops floating. Motion: none (instant, as the rest of the window; Reduce motion is the same).
+**Keyboard:** a press in the card gives it the keyboard; Escape does not take it away (a terminal needs Escape). `side.focus` (`Ctrl+Shift+L`) cycles terminal → side panel → floating pane → terminal (without a region: terminal → floating pane). Anything else that moves the keyboard (a tab,
+a pane, a panel, an agent) takes it from the card. The terminal-typing rules count a card on screen as the terminal being in view (no "Sent to … in another tab · Show" for it, no "needs you" alert for the pane being looked at); a capsule does not count.
+The shared layout (herdr-app reads it) is untouched: the floating pane stays in its tree there, and only rundr's `ui.json` knows it floats.
+
 In a Since view (`Since agent stopped`, `Since you last looked`) the toolbar's source label is whole at 1280 and at 1000 wide: the totals (`+n −n`) move from the tree half to the
 diff half, after the file index, and the tree half is as wide as the label needs (`review.rs::left_cell`), so the label is never cut to `Since stop`.

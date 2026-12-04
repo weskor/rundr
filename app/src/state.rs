@@ -111,6 +111,8 @@ pub struct Ui {
     /// Each space's side region (`side`): which panels are open beside its terminals, which is in front, whether it is maximised, and the width the person gave the terminals. The app's own,
     /// never synced. A space with none has its region closed.
     pub side: BTreeMap<String, rundr_feature_side::SideUi>,
+    /// Each space's floating pane (`float`): which pane, where, or minimised. The app's own, never synced (the layout document keeps the pane where it was docked).
+    pub float: rundr_feature_float::Floats,
     /// Each space's old "Tell the agent" choice (`requests::tell`): the app's own, never synced. Read once to make the automation of that name (`automations`); nothing writes it any more.
     pub tell: BTreeMap<String, crate::requests::tell::Setting>,
     /// When the Automations page was last in front, in ms: "Since you were last here" counts from it. 0: never.
@@ -148,7 +150,7 @@ impl Ui {
 
 impl Default for Ui {
     fn default() -> Self {
-        Ui { sidebar_width: space::W_SIDEBAR, wide_width: space::W_SIDEBAR, tree_width: rundr_change::tree::DEFAULT_W, walk_split: None, folded: Vec::new(), change: BTreeMap::new(), files: BTreeMap::new(), side: BTreeMap::new(), tell: BTreeMap::new(), autos_seen: 0, keep_notice: Default::default(), changes_sidebar: None, recent: Vec::new(), agents_open: Vec::new() }
+        Ui { sidebar_width: space::W_SIDEBAR, wide_width: space::W_SIDEBAR, tree_width: rundr_change::tree::DEFAULT_W, walk_split: None, folded: Vec::new(), change: BTreeMap::new(), files: BTreeMap::new(), side: BTreeMap::new(), float: Default::default(), tell: BTreeMap::new(), autos_seen: 0, keep_notice: Default::default(), changes_sidebar: None, recent: Vec::new(), agents_open: Vec::new() }
     }
 }
 
@@ -218,7 +220,7 @@ pub struct Rundr {
     /// there are none or in full screen), as the last view found them: the rail is as wide as they are.
     pub lights: Cell<f32>,
     /// Each space's avatar colour (`space_colors`).
-    pub space_colors: crate::space_colors::SpaceColors,
+    pub space_colors: rundr_settings::space_colors::SpaceColors,
     /// Per pane, how its frame last flew (`views::main_area::Flight`).
     pub flights: RefCell<HashMap<String, crate::views::main_area::Flight>>,
     /// Flights whose start has been drawn: the next poll lets them go to their spring.
@@ -321,6 +323,7 @@ impl Rundr {
         for entry in ui.side.values_mut() {
             entry.state = entry.state.restored();
         }
+        ui.float = std::mem::take(&mut ui.float).restored();
         let tracker: Tracker = rundr_settings::load_json("agents.json").unwrap_or_default();
         let initial_view = read("view.json").and_then(|s| serde_json::from_str(&s).ok());
         let wake = host.handle.clone();
@@ -330,7 +333,7 @@ impl Rundr {
             pixel_scale: Cell::new(1.0),
             dialog_scroll: std::rc::Rc::new(Cell::new([0.0; 3])),
             lights: Cell::new(0.0),
-            space_colors: crate::space_colors::SpaceColors::load(),
+            space_colors: rundr_settings::space_colors::SpaceColors::load(crate::scenes::requested()),
             flights: RefCell::new(HashMap::new()),
             releases: Vec::new(),
             folders: rundr_core::folders::Folders::new({

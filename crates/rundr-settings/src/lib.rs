@@ -18,6 +18,7 @@ pub mod rendering;
 pub mod rows;
 pub mod scheme;
 pub mod seq;
+pub mod space_colors;
 
 use rundr_explain::generator::env::{is_env_name, is_reserved};
 use rundr_kernel::host::ShellHost;

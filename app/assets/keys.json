@@ -59,6 +59,7 @@
     "ctrl-shift-w": "tab.close",
     "ctrl-shift-x": "pane.close",
     "ctrl-shift-z": "pane.zoom",
+    "ctrl-shift-i": "pane.float",
     "ctrl-shift-d": "change.open",
     "ctrl-shift-l": "side.focus",
     "ctrl-shift-enter": "side.maximize",

@@ -123,3 +123,22 @@ pub static PANEL_RIGHT: Icon = Icon {
     view: 20.0,
     body: r#"<g transform="matrix(-1 0 0 1 20 0)"><path d="M2.917 2.916H7.917V17.083H2.917Z" fill="currentColor"/><path d="M2.917 2.916H17.084V17.083H2.917ZM7.917 2.916V17.083" stroke="currentColor" stroke-linecap="square"/></g>"#,
 };
+
+/// The floating pane's "float this pane" (a pane with an arrow leaving its top right corner).
+pub static FLOAT: Icon = Icon {
+    name: "rundr-float",
+    view: 16.0,
+    body: r#"<path d="M6.5 3.5H3.5V12.5H12.5V9.5M8 8L12.5 3.5M9 3.5H12.5V7" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"/>"#,
+};
+/// Its "dock back" (an arrow going into the bottom left of a pane).
+pub static DOCK: Icon = Icon {
+    name: "rundr-dock",
+    view: 16.0,
+    body: r#"<path d="M9.5 3.5H12.5V12.5H3.5V9.5M3.5 3.5L8 8M3.5 6.5V9.5H6.5" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"/>"#,
+};
+/// Its "minimise to a capsule" (a rule along the bottom).
+pub static MINIMISE: Icon = Icon {
+    name: "rundr-minimise",
+    view: 16.0,
+    body: r#"<path d="M4 11.5H12" stroke="currentColor" fill="none" stroke-linecap="round"/>"#,
+};

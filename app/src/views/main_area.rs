@@ -97,7 +97,7 @@ fn node(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, n: &Node, tab: &Tab, multi: bool
         Kind::Block { content } => pane(s, cx, k, n, content, tab, multi),
         Kind::Row { children } | Kind::Column { children } => {
             let axis = n.axis().unwrap();
-            let shown: Vec<&Node> = children.iter().filter(|c| !c.hidden).collect();
+            let shown: Vec<&Node> = children.iter().filter(|c| !c.hidden && s.float_pane() != Some(c.id.as_str())).collect();
             // Weights are shares of what the fixed-size siblings leave, so they always fill it.
             let total: f32 = shown
                 .iter()
@@ -201,7 +201,7 @@ pub struct Flight {
 }
 
 fn pane(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, n: &Node, content: &Content, tab: &Tab, multi: bool) -> El {
-    let focused = tab.focused_pane().as_deref() == Some(n.id.as_str()) && s.model.active_tab().is_some_and(|t| t.id == tab.id) && !s.side_keys();
+    let focused = tab.focused_pane().as_deref() == Some(n.id.as_str()) && s.model.active_tab().is_some_and(|t| t.id == tab.id) && !s.side_keys() && s.float_keys().is_none();
     let address = shown_address(s, n, content);
     // The peek card shows this terminal: the frame leaves a hole.
     let lifted = address.is_some() && s.is_peeking() == address;

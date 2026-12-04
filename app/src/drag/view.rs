@@ -49,7 +49,7 @@ fn lifted(s: &Rundr, k: &Kit, source: &Source, at: [f32; 2]) -> rune::El {
     let c = tokens::colors(k.dark);
     let (key, title, icon_of, w, h) = match source {
         Source::Tab { tab, .. } => {
-            let info = s.model.space_of(tab).and_then(|sp| crate::views::data::tab_infos(&s.model, sp, &s.live).into_iter().find(|i| i.id == *tab));
+            let info = s.model.space_of(tab).and_then(|sp| rundr_core::view_data::tab_infos(&s.model, sp, &s.live).into_iter().find(|i| i.id == *tab));
             let w = s.drag.rect(&format!("tab:{tab}")).map_or(160.0, |r| r[2] / s.settings.zoom.max(0.01));
             ("drag-lifted-tab", info.as_ref().map_or_else(String::new, |i| i.name.clone()), info.and_then(|i| i.icon.map(|icon| (icon, i.tint))), w, space::H_CONTROL)
         }

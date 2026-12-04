@@ -2,7 +2,7 @@
 //! tested): how a tab is called and marked, how a space reads, the machines' states.
 
 use crate::titles;
-use rundr_core::model::{Model, Space, Tab};
+use crate::model::{Model, Space, Tab};
 use serde_json::Value;
 use std::collections::HashMap;
 
@@ -53,7 +53,7 @@ pub fn tab_infos(model: &Model, space: &Space, live: &HashMap<String, Value>) ->
             // A tab named after its program shows what that program says it's doing.
             let shown = titles::tab_title(&named, program_name.as_deref(), program_key, live_title);
             let name = titles::tab_label(&shown, program_name.as_deref());
-            let addrs = rundr_core::model::addresses(&tab.root);
+            let addrs = crate::model::addresses(&tab.root);
             let status = model.rollup(&addrs).filter(|s| *s != "idle");
             TabInfo {
                 id: tab.id.clone(),
@@ -72,7 +72,7 @@ pub fn tab_infos(model: &Model, space: &Space, live: &HashMap<String, Value>) ->
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rundr_core::model::Tab;
+    use crate::model::Tab;
     use serde_json::json;
 
     fn live() -> HashMap<String, Value> {

@@ -15,6 +15,7 @@
     "cmd-[": "agent.prev",
     "cmd-shift-r": "change.open",
     "cmd-shift-l": "side.focus",
+    "cmd-shift-i": "pane.float",
     "cmd-alt-enter": "side.maximize",
     "cmd-n": "space.new",
     "cmd-shift-p": "app.palette",

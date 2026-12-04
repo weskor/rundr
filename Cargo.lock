@@ -3236,6 +3236,7 @@ dependencies = [
  "rundr-feature-dictation",
  "rundr-feature-files",
  "rundr-feature-find-files",
+ "rundr-feature-float",
  "rundr-feature-open-in",
  "rundr-feature-overview",
  "rundr-feature-ports",
@@ -3393,6 +3394,20 @@ dependencies = [
  "rundr-ui",
  "rune",
  "rune-kit",
+]
+
+[[package]]
+name = "rundr-feature-float"
+version = "0.0.0"
+dependencies = [
+ "opencode-ui",
+ "rundr-testkit",
+ "rundr-ui",
+ "rune",
+ "rune-kit",
+ "rune-theme-opencode",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

@@ -115,7 +115,7 @@ impl Rundr {
         self.dispatch(name, &args, person, tx);
         // A terminal asked for (a tab shown, a pane or an agent chosen) has the keyboard, and the region's panel stays beside it; a maximised panel gives the room back.
         let failed = self.reply.as_ref().is_some_and(|r| r.get("error").is_some());
-        if !failed && matches!(name, "tab.new" | "tab.select" | "tab.next" | "tab.prev" | "terminal.open" | "agent.focus" | "agent.next" | "agent.prev" | "pane.focus" | "pane.go" | "pane.to_tab" | "tab.merge") {
+        if !failed && !(name == "pane.focus" && self.float_keys().is_some()) && matches!(name, "tab.new" | "tab.select" | "tab.next" | "tab.prev" | "terminal.open" | "agent.focus" | "agent.next" | "agent.prev" | "pane.focus" | "pane.go" | "pane.to_tab" | "tab.merge") {
             self.side_reveal(tx);
         }
         // Where the window is now is a place of the history (`nav`).
@@ -146,7 +146,7 @@ impl Rundr {
         }
         let named = match name {
             "tab.rename" | "tab.settle" | "tab.unsettle" | "tab.shift" | "tab.to_space" | "tab.merge" => arg(a, "id"),
-            "pane.split" | "pane.close" | "pane.zoom" | "terminal.show" | "pane.move" | "pane.to_tab" | "pane.dock" => arg(a, "pane"),
+            "pane.split" | "pane.close" | "pane.float" | "pane.zoom" | "terminal.show" | "pane.move" | "pane.to_tab" | "pane.dock" => arg(a, "pane"),
             "terminal.right_click" => arg(a, "terminal"),
             "pane.go" | "pane.swap" => None,
             "terminal.open" | "terminal.keep" if matches!(arg(a, "place"), Some("right" | "down")) => None,
@@ -630,8 +630,13 @@ impl Rundr {
                 let r = self.split(owned(a, "pane"), axis, argv(a), tx);
                 self.answer(r);
             }
+            "pane.float" | "float.minimise" | "float.dock" => {
+                if let Err(e) = self.float_command(name, a, tx) {
+                    return self.fail(e);
+                }
+            }
             "pane.close" => {
-                let Some(pane) = owned(a, "pane").or_else(|| self.model.focused_pane()) else { return self.fail("no pane to close") };
+                let Some(pane) = owned(a, "pane").or_else(|| self.float_keys().map(str::to_owned)).or_else(|| self.model.focused_pane()) else { return self.fail("no pane to close") };
                 let Some(c) = self.model.tab_of(&pane) else { return self.fail(format!("no pane {pane:?}")) };
                 if c.root.find(&pane).is_some_and(|n| !n.closable()) {
                     return;
@@ -662,6 +667,9 @@ impl Rundr {
             "pane.focus" => {
                 let pane = owned(a, "pane").or_else(|| arg(a, "terminal").and_then(|t| self.model.pane_of(t)));
                 let Some(p) = pane.filter(|p| self.model.tab_of(p).is_some()) else { return self.fail("no such pane") };
+                if self.float_focus(&p, tx) {
+                    return;
+                }
                 self.model.focus_pane(&p);
                 self.swapped.remove(&p);
             }

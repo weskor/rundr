@@ -12,7 +12,7 @@ mod spaces;
 use crate::agents::{Agent, Kid};
 use crate::spaces::Request;
 use crate::state::{RAIL_BELOW, Rundr, SIDEBAR_MAX, SIDEBAR_MIN};
-use crate::space_colors;
+use rundr_settings::space_colors;
 use rundr_ui::theme;
 use rune::{Cursor, Cx, Drag, El, Phase, Tx, col, el, row};
 use rundr_ui::tokens::{self, space};
