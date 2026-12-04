@@ -2,7 +2,7 @@
 //! utterance it was made for (its `serial`); the one before is stopped and let go of. The callbacks come on the main run loop or another
 //! thread, and are posted to the window's state (`Host::post`): nothing here waits for the voice.
 
-use super::{Engine, Event, Voice};
+use rundr_feature_walkthrough::speech::{Engine, Event, Voice};
 use crate::state::Host;
 use objc2::rc::Retained;
 use objc2::runtime::ProtocolObject;

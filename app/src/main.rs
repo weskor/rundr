@@ -34,8 +34,6 @@ mod starts;
 mod speech;
 mod why;
 mod why_panel;
-#[cfg(test)]
-mod why_tests;
 mod state;
 mod stories;
 mod sync;

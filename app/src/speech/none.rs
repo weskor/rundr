@@ -1,6 +1,6 @@
 //! Where there is no speech engine (every platform but macOS): the narration plays in silence, at its schedule's pace.
 
-use super::{Engine, Voice};
+use rundr_feature_walkthrough::speech::{Engine, Voice};
 use crate::state::Host;
 
 pub fn engine(_host: Host) -> Option<Box<dyn Engine>> {

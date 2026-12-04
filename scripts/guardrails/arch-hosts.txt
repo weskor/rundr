@@ -46,6 +46,7 @@ rundr-feature-settings::PageView | 1
 rundr-feature-side::SideHost | 8
 rundr-feature-terminal-safety::SafetyHost | 11
 rundr-feature-tips::TipsHost | 7
+rundr-feature-walkthrough::Engine | 4
 rundr-feature-walkthrough::ExcerptExt | 5
 rundr-feature-walkthrough::PanExt | 3
 rundr-feature-walkthrough::PlaybackExt | 5
@@ -66,6 +67,7 @@ rundr-kernel::ShellHost | 4
 rundr-service::Connect | 2
 rundr-service::Log | 1
 rundr-service::Notifier | 1
+rundr-service::Source | 3
 rundr-settings::Catalog | 4
 rundr-settings::SettingsHost | 4
 rundr-term::Atlas | 3

@@ -24,6 +24,7 @@ pub mod read;
 pub mod readview;
 pub mod rest;
 pub mod scenes;
+pub mod speech;
 pub mod stale;
 pub mod state;
 pub mod states;

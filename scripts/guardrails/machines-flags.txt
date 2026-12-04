@@ -2,7 +2,8 @@
 # flag-encoded behaviours that are not machines yet. A new one fails; a conversion lowers its file's number: scripts/guardrails.sh machines --update.
 app/src/change/notices.rs | 1 | a notice's busy mark: derived each frame from the view (leave)
 app/src/core_sync.rs | 1 | a fact about a terminal's folder, not a phase (leave)
-app/src/speech/mod.rs | 2 | speech: the utterance's playing and the sticky failed latch (convert with playback)
+app/src/speech/mod.rs | 1 | speech: the sticky failed latch (convert with playback)
+crates/features/walkthrough/src/speech.rs | 1 | speech: what the player asks of the voice, `playing` (convert with playback)
 crates/features/dictation/src/lib.rs | 1 | dictation: the OS check beside its machine (convert)
 crates/features/review/src/commitpick.rs | 1 | the source picker's listing: open and done (convert with the review source)
 crates/features/settings/src/lib.rs | 1 | Page.open: whether the page is shown; its machines hear Leave (leave)
