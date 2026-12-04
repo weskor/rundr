@@ -53,6 +53,8 @@ pub(crate) enum Msg {
     Request { ask: Ask, reply: Sender<Answer> },
     /// Look again now (a stop was asked, a signal came).
     Nudge,
+    /// The machine woke from sleep. The loop's waits run on a clock that stops while it sleeps, so what was due (the lease's renewal above all) is done now, not when the wait runs out.
+    Woke,
 }
 
 /// How a `run` ended.
@@ -124,6 +126,11 @@ impl Handle {
         let _ = self.tx.send(Msg::Nudge);
     }
 
+    /// Says the machine woke from sleep, as the system's power notification does ([`rundr_power`]).
+    pub fn woke(&self) {
+        let _ = self.tx.send(Msg::Woke);
+    }
+
     pub fn stop(&self) {
         self.stop.store(true, Ordering::SeqCst);
         let _ = self.tx.send(Msg::Nudge);
@@ -147,6 +154,11 @@ pub fn start(config: Config) -> Handle {
 /// Runs the engine on this thread until it ends.
 pub fn run(config: Config) -> Outcome {
     let (tx, rx) = mpsc::channel();
+    let woke = tx.clone();
+    match rundr_power::on_wake(move || drop(woke.send(Msg::Woke))) {
+        Ok(()) => config.log.line("engine", "watching the machine's sleep and wake"),
+        Err(why) => config.log.line("error", &format!("the machine's wake cannot be watched, so the lease is renewed late after a sleep: {why}")),
+    }
     run_with(config, tx, rx)
 }
 
@@ -336,6 +348,12 @@ impl Host {
         let now = self.now();
         match msg {
             Msg::Nudge => {}
+            Msg::Woke => {
+                self.said("engine", "the machine woke: renewing the lease now");
+                self.last_renew = now.saturating_sub(self.cfg.timing.renew);
+                self.next_reread = now;
+                self.wake = Some(now);
+            }
             Msg::Connected(result) => self.connected(result, now),
             Msg::Core(bytes) => {
                 let pushed = self.lines.push_at(&bytes, now.max(0) as u64);
