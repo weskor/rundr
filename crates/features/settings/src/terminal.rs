@@ -9,7 +9,8 @@ use rune::{El, Tx};
 use rune_kit::{Kit, SegmentedControl};
 
 pub fn entries<H: PageView>() -> Vec<Entry<H>> {
-    vec![
+    let mut all = crate::colours::entries();
+    all.extend(vec![
     Entry {
         key: "padding-x",
         section: Section::Terminal,
@@ -76,7 +77,8 @@ pub fn entries<H: PageView>() -> Vec<Entry<H>> {
         shown: always,
         build: paste_warning::<H>,
     },
-    ]
+    ]);
+    all
 }
 
 fn paste_warning<H: PageView>(s: &H, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {

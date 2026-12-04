@@ -31,6 +31,7 @@ impl Rundr {
     pub fn settings_changed(&mut self) {
         self.settings = self.settings.clone().clamped();
         crate::look::apply(&self.settings);
+        rundr_feature_settings::colours::sync(self);
         self.write_settings();
         self.change_apply_options();
         self.instructions_read_all();
@@ -84,6 +85,7 @@ impl PageHost for Rundr {
         self.page.app.voices = crate::speech::voices();
         self.page.app.voice_language = crate::speech::narration_language(&crate::speech::system_language());
         self.begin_offer();
+        rundr_feature_settings::colours::refresh(self);
     }
 
     fn forget_walk_plan(&mut self) {

@@ -36,8 +36,9 @@ pub fn confirm(s: &Rundr, p: &'static Pal, title: &str, detail: &str, action: &s
     dialog::layer(s, p, window(s), spec)
 }
 
-/// The rename prompt (a space or a tab): a field with the name it has, what an empty name does under it, Cancel and "Rename". Return in the field renames; Escape closes.
+/// The prompt (a rename of a space or a tab, a colour scheme to import): a field, what it means under it, Cancel and "Rename" ("Import"). Return in the field renames; Escape closes.
 pub fn prompt(s: &Rundr, p: &'static Pal, title: &str, hint: &str, command: &str, args: &Value) -> Vec<El> {
+    let ok = if command.starts_with("terminal.colors") { "Import" } else { "Rename" };
     let (command, args) = (command.to_owned(), args.clone());
     let again = (command.clone(), args.clone());
     let input = TextInput::new(&s.prompt)
@@ -53,7 +54,7 @@ pub fn prompt(s: &Rundr, p: &'static Pal, title: &str, hint: &str, command: &str
         .body(body)
         .own_keys()
         .button(focusable(p, cancel(p, "prompt-cancel", "Cancel", |s: &mut Rundr| s.cancel_overlay(Kind::Prompt))))
-        .button(focusable(p, primary(p, "prompt-ok", "Rename", move |s: &mut Rundr, tx: &mut Tx| s.commit_prompt(&command, &args, tx))));
+        .button(focusable(p, primary(p, "prompt-ok", ok, move |s: &mut Rundr, tx: &mut Tx| s.commit_prompt(&command, &args, tx))));
     dialog::layer(s, p, window(s), spec)
 }
 

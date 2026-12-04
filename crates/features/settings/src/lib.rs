@@ -27,6 +27,7 @@ pub mod shortcuts;
 
 pub use reveal::*;
 pub use shortcuts::*;
+pub mod colours;
 pub mod terminal;
 pub mod themes;
 
@@ -253,6 +254,8 @@ pub struct Page<A> {
     /// The row a search or the palette opened, while it is lit and fading (`lit`), and the scroll the page owes it (`scroll`).
     pub lit: lit::State,
     pub scroll: scroll::State,
+    /// Settings › Terminal › Colours.
+    pub colours: colours::Colours,
     /// What the window keeps for the sections of its own.
     pub app: A,
 }
@@ -271,6 +274,7 @@ impl<A: Default> Default for Page<A> {
             shortcuts: shortcuts::State::default(),
             lit: lit::State::Idle,
             scroll: scroll::State::None,
+            colours: Default::default(),
             app: A::default(),
         }
     }
@@ -587,4 +591,17 @@ pub fn build<H: PageView>(s: &H, cx: &mut Cx<H>, k: &Kit, layer: &mut Vec<El>) -
         card::clipped(row().key("settings-page").fill(p.bg_base)).child(rail(s, k, &query, rail_width)).child(scroll)
     };
     card::area("main", p).child(card::raised(p).w_full().grow(1.0).min_h(0.0).child(page))
+}
+
+/// The commands of the page that are not in the window's table: the terminal colours' (`colours`).
+pub fn register<H, S>(r: &mut rundr_kernel::registry::Registry<H, S>) {
+    use rundr_kernel::command::{Arg, cmd, opt};
+    const NAME: &[Arg] = &[opt("name")];
+    const PATH: &[Arg] = &[opt("path")];
+    r.command(cmd("terminal.colors", NAME, "Choose the colours the terminals draw in: an imported colour scheme by name, or, with no name, the app's theme."));
+    r.command(cmd("terminal.colors-import", PATH, "Import a Ghostty theme or config, or an iTerm2 .itermcolors file, as a terminal colour scheme and use it (asks for the file when there is no path)."));
+    r.command(cmd("terminal.colors-ghostty", &[], "Use the theme your Ghostty config names as the terminal colour scheme (the light and the dark one when it names both)."));
+    r.palette("Terminal colours: follow the app's theme", "terminal.colors", Some("terminal.prompt-next"));
+    r.palette("Terminal colours: import a scheme\u{2026}", "terminal.colors-import", Some("terminal.colors"));
+    r.palette("Terminal colours: use my Ghostty config", "terminal.colors-ghostty", Some("terminal.colors-import"));
 }

@@ -214,8 +214,7 @@ fn pane(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, n: &Node, content: &Content, tab
         Content::Starting { .. } => Some(crate::starts::body(s, k, &n.id)),
     };
     let dark = k.dark;
-    let bg = crate::look::terminal_theme(dark, 1.0).bg;
-    let fill = crate::look::color_of(bg);
+    let fill = rundr_feature_settings::colours::color_of(rundr_feature_settings::colours::terminal_theme(dark, 1.0).bg);
     let id = address.map_or_else(|| format!("pane-{}", n.id), flight_id);
     // Each pane is its own raised card on the deep ground (`card::raised`), in the terminal's own ground; the focused pane is told by its title's ink and weight (`header`) and, while the keyboard put focus in a
     // split, by the 2 pt `focus` ring inset in the card (an overlay painted after the content, which would cover the card's own edge), never by a border or a band. Its content is `card::clipped` to the corners,

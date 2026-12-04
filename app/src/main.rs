@@ -62,6 +62,7 @@ fn init() -> Rundr {
     // A scene is its own state; it never meets a core.
     if !scenes::requested() {
         s.boot_restore();
+        rundr_feature_settings::colours::sync(&mut s);
         s.connect(0.0);
         s.automations_open();
     } else if scenes::seam("RUNDR_AUTOMATIONS").is_some() {

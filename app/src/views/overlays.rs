@@ -291,7 +291,7 @@ fn add_machine(s: &Rundr, p: &'static Pal) -> Vec<El> {
 impl Rundr {
     pub(crate) fn commit_prompt(&mut self, command: &str, args: &Value, tx: &mut Tx) {
         let mut args = args.clone();
-        args["name"] = json!(self.prompt.text.trim());
+        args[if command == "terminal.colors-import" { "path" } else { "name" }] = json!(self.prompt.text.trim());
         self.finish_overlay(Kind::Prompt);
         self.run(command, args, tx);
     }

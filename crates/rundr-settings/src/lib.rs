@@ -13,6 +13,7 @@ pub mod code_font;
 pub mod keys;
 pub mod rendering;
 pub mod rows;
+pub mod scheme;
 pub mod seq;
 
 use rundr_explain::generator::env::{is_env_name, is_reserved};
@@ -412,6 +413,8 @@ pub struct Settings {
     pub minimum_contrast: f32,
     /// Stem thickening of the terminals' text: `auto`, `on` or `off`.
     pub terminal_smoothing: TextSmoothing,
+    /// The imported colour scheme the terminals draw in (`terminal-colors/<name>.json` in rundr's folder), or empty: the colours of the app's theme. Settings › Terminal › Colours.
+    pub terminal_colors: String,
     /// Reduce motion: `system` (default), `on` or `off`. Appearance › Reduce motion.
     pub reduce_motion: ReduceMotion,
     /// How tall the terminals' rows are: `comfortable`, `compact` or `tight`.
@@ -540,6 +543,7 @@ impl Default for Settings {
             terminal_opacity: 1.0,
             minimum_contrast: 1.0,
             terminal_smoothing: TextSmoothing::Auto,
+            terminal_colors: String::new(),
             reduce_motion: ReduceMotion::System,
             terminal_line_height: LineHeight::Comfortable,
             terminal_paste_warning: true,
@@ -723,6 +727,13 @@ mod tests {
         assert_eq!(Settings::parse(r#"{"font_size": 15}"#).unwrap().code_colors, CodeColors::Pierre);
         assert_eq!(Settings::parse(r#"{"code_colors": "theme"}"#).unwrap().code_colors, CodeColors::Theme);
         assert_eq!(Settings::parse(r#"{"code_colors": "pierre"}"#).unwrap().code_colors, CodeColors::Pierre);
+    }
+
+    #[test]
+    fn a_settings_file_from_before_terminal_colours_follows_the_app_theme() {
+        let s = Settings::parse(r#"{"font_size": 15}"#).unwrap();
+        assert_eq!(s.terminal_colors, "", "absent is the colours of the app's theme");
+        assert_eq!(Settings::parse(r#"{"terminal_colors": "Solarized Dark"}"#).unwrap().terminal_colors, "Solarized Dark");
     }
 
     #[test]

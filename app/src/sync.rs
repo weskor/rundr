@@ -95,6 +95,7 @@ impl Rundr {
                 if s != self.settings {
                     self.settings = s;
                     crate::look::apply(&self.settings);
+                    rundr_feature_settings::colours::sync(self);
                     self.restyle_terminals();
                     self.change_apply_options();
                     self.instructions_read_all();

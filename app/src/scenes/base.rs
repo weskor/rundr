@@ -27,6 +27,12 @@ pub(crate) fn base(s: &mut Rundr) {
     if let Some(dark) = appearance {
         s.settings.theme = if dark { rundr_settings::Theme::Dark } else { rundr_settings::Theme::Light };
     }
+    // `RUNDR_TERMINAL_COLORS=<name>` draws the terminals in the imported scheme `terminal-colors/<name>.json` of `RUNDR_HOME`; every other scene has the app's theme.
+    let colours = seam("RUNDR_TERMINAL_COLORS").unwrap_or_default();
+    let applied = rundr_feature_settings::colours::Applied::of(&colours, rundr_settings::scheme::store::load(&colours));
+    rundr_settings::scheme::set_active(applied.scheme.filter(|_| !colours.is_empty()));
+    s.page.colours.notice = applied.notice.filter(|_| !colours.is_empty());
+    s.settings.terminal_colors = colours;
     // `RUNDR_GREY_FILE_ICONS=1`: a render with "Coloured file icons" off (a scene ignores settings.json, so this is the one way to see it).
     s.settings.coloured_file_icons = std::env::var("RUNDR_GREY_FILE_ICONS").as_deref() != Ok("1");
     crate::look::apply(&s.settings);

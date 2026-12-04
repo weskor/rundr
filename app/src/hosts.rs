@@ -67,6 +67,7 @@ pub fn registry() -> &'static Registry {
         crate::scenes::areas::register_first(&mut r);
         crate::stories::register(&mut r);
         rundr_feature_open_in::register(&mut r);
+        rundr_feature_settings::register(&mut r);
         rundr_feature_worktree::register(&mut r);
         rundr_feature_files::register(&mut r);
         rundr_feature_automations_ui::register(&mut r);

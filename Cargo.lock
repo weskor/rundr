@@ -3484,6 +3484,7 @@ dependencies = [
  "rundr-explain",
  "rundr-kernel",
  "rundr-settings",
+ "rundr-term",
  "rundr-testkit",
  "rundr-ui",
  "rune",
