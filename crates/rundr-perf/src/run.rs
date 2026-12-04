@@ -8,7 +8,8 @@ use rune::App;
 pub struct Run {
     frames: Option<measure::Plan>,
     report: Option<measure::Report>,
-    startup: bool,
+    /// A startup run's `--measure-out` file; `None` for the other runs.
+    startup: Option<std::path::PathBuf>,
 }
 
 /// `--scene NAME --print-workload` prints the script of a stress scene's workload (what `--measure` feeds it) and says it did; a name with none leaves the process.
@@ -37,14 +38,25 @@ pub fn plan(argv: &[String], workload: fn(&str) -> Option<measure::Workload>) ->
         }
         None => None,
     };
-    Run { frames, report: None, startup: startup::measuring() }
+    let startup = if startup::measuring() {
+        match crate::out_file(argv) {
+            Ok(out) => Some(out),
+            Err(why) => {
+                eprintln!("{why}");
+                std::process::exit(2);
+            }
+        }
+    } else {
+        None
+    };
+    Run { frames, report: None, startup }
 }
 
 impl Run {
     /// What rune says of each frame: the overlay's graph (a hook that is not asked for costs a check of an option per frame; this one writes one record into a ring), then the measuring runs' own.
     pub fn attach<S: 'static>(&mut self, mut app: App<S>, argv: &[String]) -> App<S> {
         app = app.on_frame_encoded(frames::record);
-        if self.startup {
+        if self.startup.is_some() {
             match startup::plan(argv) {
                 Ok(rune_args) => app = app.args(rune_args).on_frame_encoded(|_| startup::drawn()),
                 Err(why) => {
@@ -63,10 +75,10 @@ impl Run {
 
     /// Runs the window to its end and prints what was measured, if anything was.
     pub fn run<S: 'static>(self, app: App<S>) {
-        if self.startup {
+        if let Some(out) = &self.startup {
             let before = measure::calibrate();
             match app.try_run() {
-                Ok(()) => startup::print(before.min(measure::calibrate()), startup::saved_window()),
+                Ok(()) => finish(startup::print(out, before.min(measure::calibrate()), startup::saved_window())),
                 Err(why) => {
                     eprintln!("{why}");
                     std::process::exit(2);
@@ -76,7 +88,7 @@ impl Run {
         }
         match self.report {
             Some(report) => match app.try_run() {
-                Ok(()) => report.print(),
+                Ok(()) => finish(report.print()),
                 Err(why) => {
                     eprintln!("{why}");
                     std::process::exit(2);
@@ -84,5 +96,13 @@ impl Run {
             },
             None => app.run(),
         }
+    }
+}
+
+/// A result that could not be written leaves the process with the reason: the run produced nothing.
+fn finish(written: Result<(), String>) {
+    if let Err(why) = written {
+        eprintln!("{why}");
+        std::process::exit(2);
     }
 }

@@ -184,8 +184,8 @@ fn process_to_main() -> Option<f64> {
 /// Clock ticks a second: 100 on Linux, where the system's own is read from `sysconf(_SC_CLK_TCK)` and has been 100 on every kernel built for desktops since 2.6.
 const CLK_TCK: f64 = 100.0;
 
-/// The JSON of a finished run, on stdout.
-pub fn print(calibration_ms: f64, saved: bool) {
+/// The JSON of a finished run, written to the `--measure-out` file.
+pub fn print(out_file: &std::path::Path, calibration_ms: f64, saved: bool) -> Result<(), String> {
     let marks = MARKS.lock().unwrap_or_else(|e| e.into_inner()).clone();
     let get = |name: &str| {
         marks
@@ -210,14 +210,7 @@ pub fn print(calibration_ms: f64, saved: bool) {
         "rss_kb": rss_kb(),
         "calibration_ms": (calibration_ms * 1000.0).round() / 1000.0,
     });
-    {
-        use std::io::Write;
-        let _ = writeln!(
-            std::io::stdout(),
-            "{}",
-            serde_json::to_string_pretty(&out).unwrap_or_default()
-        );
-    }
+    crate::write_out(out_file, &serde_json::to_string_pretty(&out).unwrap_or_default())
 }
 
 /// The arguments rune reads for a startup run: headless, on the wall clock (`--realtime`: the app's own threads answer between frames, as in a window), a second and a quarter of 120 frames.
@@ -233,7 +226,7 @@ pub fn plan(argv: &[String]) -> Result<Vec<String>, String> {
         }
         match a.as_str() {
             "--measure-startup" => {}
-            "--connect-delay" => skip = true,
+            "--measure-out" | "--connect-delay" => skip = true,
             _ => args.push(a.clone()),
         }
     }

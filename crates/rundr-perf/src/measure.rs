@@ -1,4 +1,4 @@
-//! `rundr --scene NAME --measure [--script FILE] [--frames N] [--per-frame]`: what a frame of a scene costs on the CPU, headless, as JSON on stdout (`--per-frame` adds one record per frame: which frames are the dear ones).
+//! `rundr --scene NAME --measure --measure-out FILE [--script FILE] [--frames N] [--per-frame]`: what a frame of a scene costs on the CPU, headless, as JSON in FILE (`--per-frame` adds one record per frame: which frames are the dear ones).
 //!
 //! It is rune's own headless run (the one `--scene … --snap` uses: the state is the scene's, no window, an offscreen GPU target) with a frame hook (`App::on_frame_encoded`) that reads, for each
 //! frame, rune's phase clocks (`take_frame_phases`: view, commit, layout, text, paint, apply), the update and the encode times it reports, this thread's CPU clock and the thread's allocation
@@ -31,6 +31,8 @@ pub struct Plan {
     script: Option<std::path::PathBuf>,
     /// The arguments rune reads: ours without `--measure`, with the defaults a measurement needs.
     rune_args: Vec<String>,
+    /// Where the JSON goes (`--measure-out`); the scene's script is written beside it.
+    out: std::path::PathBuf,
     calibration_before: f64,
     per_frame: bool,
 }
@@ -77,6 +79,7 @@ fn plan_of(argv: &[String], workload: fn(&str) -> Option<Workload>) -> Result<Pl
         .unwrap_or("1280x800")
         .to_owned();
     let scale = value(argv, "--scale").unwrap_or("2").to_owned();
+    let out = crate::out_file(argv)?;
     let mut rune_args: Vec<String> = Vec::new();
     let mut skip = false;
     for (i, a) in argv.iter().enumerate() {
@@ -85,6 +88,7 @@ fn plan_of(argv: &[String], workload: fn(&str) -> Option<Workload>) -> Result<Pl
         }
         match a.as_str() {
             "--measure" | "--per-frame" => {}
+            "--measure-out" => skip = true,
             // Replaced below, whatever the caller said, so the numbers do not depend on where they were typed.
             "--frames" | "--fps" | "--size" | "--scale" => skip = argv.get(i + 1).is_some(),
             _ => rune_args.push(a.clone()),
@@ -94,7 +98,7 @@ fn plan_of(argv: &[String], workload: fn(&str) -> Option<Workload>) -> Result<Pl
     if value(argv, "--script").is_none()
         && let Some(r) = recipe
     {
-        let path = std::env::temp_dir().join(format!("rundr-measure-{}.json", std::process::id()));
+        let path = crate::beside(&out, ".script");
         std::fs::write(&path, (r.script)(frames))
             .map_err(|e| format!("{}: {e}", path.display()))?;
         rune_args.extend(["--script".to_owned(), path.display().to_string()]);
@@ -117,6 +121,7 @@ fn plan_of(argv: &[String], workload: fn(&str) -> Option<Workload>) -> Result<Pl
         scale,
         script,
         rune_args,
+        out,
         calibration_before: calibrate(),
         per_frame: argv.iter().any(|a| a == "--per-frame"),
     })
@@ -132,6 +137,7 @@ impl Plan {
     pub fn hook(&mut self) -> (impl FnMut(&FrameEncoded) + 'static, Report) {
         let samples: Rc<RefCell<Vec<Sample>>> = Rc::default();
         let report = Report {
+            out: self.out.clone(),
             plan_scene: self.scene.clone(),
             frames: self.frames,
             size: self.size.clone(),
@@ -186,6 +192,7 @@ pub struct Report {
     before: f64,
     per_frame: bool,
     samples: Rc<RefCell<Vec<Sample>>>,
+    out: std::path::PathBuf,
 }
 
 /// Nearest-rank percentile of `sorted`.
@@ -204,8 +211,8 @@ fn stat(values: impl Iterator<Item = f64>) -> Value {
 }
 
 impl Report {
-    /// The JSON of the run, on stdout.
-    pub fn print(&self) {
+    /// Writes the JSON of the run to the `--measure-out` file.
+    pub fn print(&self) -> Result<(), String> {
         let samples = self.samples.borrow();
         let calibration = calibrate();
         // The calibration before and after the frames, the lower: the machine at its quietest in the run.
@@ -268,14 +275,7 @@ impl Report {
                 .collect();
             out["frames"] = Value::Array(frames);
         }
-        {
-            use std::io::Write;
-            let _ = writeln!(
-                std::io::stdout(),
-                "{}",
-                serde_json::to_string_pretty(&out).unwrap_or_default()
-            );
-        }
+        crate::write_out(&self.out, &serde_json::to_string_pretty(&out).unwrap_or_default())
     }
 }
 

@@ -2,9 +2,8 @@
 //! wakeups over a window (10 s by default), by thread. The core is the fake core of the tests, in this process (the real command connects to a real herdr-core, which a measurement never touches); the engine's own
 //! timings are its production ones (`Timing::default()`) and its clock the wall clock, so what it does when idle is what it does for a person. The fake core's threads are counted apart, as `other`.
 //!
-//!   cargo run --release -p rundr-service --example measure -- [SECONDS]     prints one JSON object
+//!   RUNDR_HOME=DIR cargo run --release -p rundr-service --example measure -- [SECONDS] --measure-out FILE     writes one JSON object to FILE; the store goes in RUNDR_HOME (a folder the caller removes)
 
-use std::io::Write as _;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
@@ -110,11 +109,20 @@ fn threads() -> Vec<(String, u64, u64)> {
 
 fn main() {
     let calibration = rundr_perf::measure::calibrate();
-    let secs: f64 = std::env::args()
-        .nth(1)
-        .and_then(|s| s.parse().ok())
-        .unwrap_or(10.0);
-    let home = tempfile::tempdir_in("/var/tmp").expect("a scratch home");
+    let argv: Vec<String> = std::env::args().skip(1).collect();
+    let out_file = rundr_perf::out_file(&argv).unwrap_or_else(|why| {
+        eprintln!("{why}");
+        std::process::exit(2);
+    });
+    let secs: f64 = argv.first().and_then(|s| s.parse().ok()).unwrap_or(10.0);
+    // The engine's store goes in the caller's own folder: nothing of this run is made in the system's temp folder.
+    let home = std::env::var_os("RUNDR_HOME")
+        .filter(|h| !h.is_empty())
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| {
+            eprintln!("this measurement needs RUNDR_HOME at a temporary folder of the caller's: the engine's store goes there");
+            std::process::exit(2);
+        });
     let (core, fake) = fake::start(Options::default()).expect("a fake core");
     fake.add_terminal(
         "t1",
@@ -145,7 +153,7 @@ fn main() {
     );
     fake.set_document(serde_json::to_value(Document::capture(&model, None)).expect("a document"));
 
-    let base = home.path().to_string_lossy().into_owned();
+    let base = home.to_string_lossy().into_owned();
     let probes = Probes {
         forge: Arc::new(|_, _| {
             Ok(rundr_service::forge::Reply {
@@ -168,7 +176,7 @@ fn main() {
     let begun = Instant::now();
     let quiet = Arc::new(Quiet(begun, Default::default(), Default::default()));
     let config = Config {
-        home: home.path().to_path_buf(),
+        home: home.clone(),
         version: Version {
             semver: "0.0.0".into(),
             built: 1,
@@ -189,7 +197,7 @@ fn main() {
         stop: Arc::new(AtomicBool::new(false)),
     };
     let dir = rundr_automations::lease::dir_of(
-        rundr_automations::store::Store::at_home(home.path()).root(),
+        rundr_automations::store::Store::at_home(&home).root(),
     );
     let handle = rundr_service::start(config);
     let ready = loop {
@@ -245,9 +253,8 @@ fn main() {
         "first_lines": quiet.1.lock().expect("the lines").clone(),
         "note": "the core is the fake core of the tests in this process; the engine's timings are its production ones",
     });
-    let _ = writeln!(
-        std::io::stdout(),
-        "{}",
-        serde_json::to_string_pretty(&out).unwrap_or_default()
-    );
+    if let Err(why) = rundr_perf::write_out(&out_file, &serde_json::to_string_pretty(&out).unwrap_or_default()) {
+        eprintln!("{why}");
+        std::process::exit(2);
+    }
 }
