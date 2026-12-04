@@ -76,7 +76,9 @@ mod slow {
         let last = lab.history("rundr").into_iter().rfind(|r| r.automation == id).expect("a run");
         assert_eq!(last.outcome, Outcome::Failed);
         assert!(last.output.contains("nobody answered"), "{:?}", last.output);
-        assert!(asking(&lab).is_empty() && lab.sends().is_empty());
+        // `live.json` is written after the history (it is debounced): the question leaves it a moment later.
+        assert!(lab.until(8.0, |l| asking(l).is_empty()), "the question is gone from the windows: {:?}", lab.said.lines());
+        assert!(lab.sends().is_empty());
         lab.stop();
     }
 }
